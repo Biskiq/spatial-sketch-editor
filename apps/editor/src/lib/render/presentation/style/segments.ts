@@ -4,6 +4,11 @@
  * A boundary edge is used by one triangle; a crease edge is shared by two whose
  * normals disagree. Both come from the actual geometry, so an opening clips the
  * line at the real reveal and a fold draws where it folds.
+ *
+ * A **smooth shared edge** is not a crease and is never inked for its own sake.
+ * It is exported as a silhouette candidate with both adjacent normals, so the
+ * ink shader can draw it only while the two faces sit on opposite sides of the
+ * view. Arbitrary tessellation therefore never becomes a crease.
  */
 import type { ChartDomain } from "@portfolio/geometry-core";
 
@@ -19,6 +24,11 @@ export type StyleSegment = {
   readonly crease: boolean;
   /** The surface normal of the owning triangle, for coplanar ink ribbons. */
   readonly normal: StyleVec3;
+  /**
+   * The two adjacent face normals of a shared edge. Present means "draw this
+   * only at a view-facing silhouette sign change"; absent means always draw.
+   */
+  readonly adjacent?: readonly [StyleVec3, StyleVec3];
 };
 
 const CREASE_COSINE = 0.82;
@@ -60,6 +70,7 @@ export function domainBoundarySegments(domain: ChartDomain): StyleSegment[] {
       readonly a: StyleVec3;
       readonly b: StyleVec3;
       readonly normal: StyleVec3;
+      adjacent: StyleVec3 | null;
       count: number;
       feature: boolean;
     }
@@ -82,12 +93,14 @@ export function domainBoundarySegments(domain: ChartDomain): StyleSegment[] {
           a: [world[corner]![0]!, world[corner]![1]!, world[corner]![2]!],
           b: [world[next]![0]!, world[next]![1]!, world[next]![2]!],
           normal,
+          adjacent: null,
           count: 1,
           feature: false,
         });
         continue;
       }
       existing.count += 1;
+      existing.adjacent = existing.adjacent ?? normal;
       if (dot(existing.normal, normal) < CREASE_COSINE) existing.feature = true;
     }
   }
@@ -101,13 +114,17 @@ export function domainBoundarySegments(domain: ChartDomain): StyleSegment[] {
         crease: false,
         normal: edge.normal,
       });
-    } else if (edge.feature) {
+    } else {
+      // Every shared edge is a silhouette candidate; a crease is inked always.
       segments.push({
         roleKey: domain.roleKey,
         a: edge.a,
         b: edge.b,
-        crease: true,
+        crease: edge.feature,
         normal: edge.normal,
+        ...(edge.adjacent === null || edge.feature
+          ? {}
+          : { adjacent: [edge.normal, edge.adjacent] as const }),
       });
     }
   }

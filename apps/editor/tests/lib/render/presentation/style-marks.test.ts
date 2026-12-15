@@ -61,6 +61,17 @@ describe('X1 · chart marks', () => {
 			expect(mark.position.every(Number.isFinite)).toBe(true);
 			expect(Math.hypot(...mark.normal)).toBeCloseTo(1, 6);
 			expect(Math.hypot(...mark.tangent)).toBeCloseTo(1, 6);
+			// Every footprint fragment is inside the chart and on the surface.
+			expect(mark.footprints.length).toBeGreaterThan(0);
+			for (const footprint of mark.footprints) {
+				expect(footprint.vertices.length).toBeGreaterThanOrEqual(3);
+				for (const vertex of footprint.vertices) {
+					expect(Math.abs(vertex.uv[0])).toBeLessThanOrEqual(1.0001);
+					expect(Math.abs(vertex.uv[1])).toBeLessThanOrEqual(1.0001);
+					if (mark.roleKey === WALL.roleKey) expect(Math.abs(vertex.position[2])).toBeLessThan(1e-9);
+					else expect(Math.abs(vertex.position[1])).toBeLessThan(1e-9);
+				}
+			}
 		}
 		// Marks lie on the surface plane: the wall is z = 0, the floor y = 0.
 		expect(first.marks.filter((mark) => mark.roleKey === WALL.roleKey).every((mark) => Math.abs(mark.position[2]) < 1e-9)).toBe(true);
@@ -109,8 +120,11 @@ describe('X1 · chart marks', () => {
 
 	it('draws only keyed physical boundaries and creases', () => {
 		const segments = domainBoundarySegments(WALL);
-		expect(segments).toHaveLength(4);
+		// Four boundary edges and one smooth shared edge. The shared edge is a
+		// silhouette candidate, never a crease.
+		expect(segments).toHaveLength(5);
 		expect(segments.every((segment) => !segment.crease)).toBe(true);
+		expect(segments.filter((segment) => segment.adjacent !== undefined)).toHaveLength(1);
 		// A folded pair shares an edge whose normals disagree: that edge is a crease,
 		// and the outer boundary is still drawn once.
 		const fold: ChartDomain = {
@@ -127,6 +141,14 @@ describe('X1 · chart marks', () => {
 		const folded = domainBoundarySegments(fold);
 		expect(folded.some((segment) => segment.crease)).toBe(true);
 		expect(folded.filter((segment) => !segment.crease)).toHaveLength(4);
+	});
+
+	it('coarsens the chart before allocation when the cell budget is exceeded', () => {
+		const bounded = chartStyleLayout([WALL, FLOOR], recipe, { maxCells: 40 });
+		expect(bounded.counts.coarsened).toBeGreaterThan(1);
+		expect(bounded.counts.cellMeters).toBeGreaterThan(recipe.markMeters);
+		expect(bounded.work).toBeLessThanOrEqual(40 * 2);
+		expect(bounded.marks.length).toBeGreaterThan(0);
 	});
 
 	it('thins deterministically above its mark budget', () => {

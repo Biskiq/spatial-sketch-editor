@@ -27,6 +27,7 @@ import { isScenePrimitiveEntity } from '@portfolio/project-model/scene';
 import { layoutWallChart } from '$lib/render/correspondence/layout-correspondence';
 import { triangleLocalDomain } from '$lib/render/correspondence/triangle-local-chart';
 import { chartStyleLayout, type ChartMarkOptions, type StyleLayout } from './marks';
+import { createStyleLighting } from './illumination';
 import { styleIdentity, type StyleRecipe } from './recipe';
 
 type Vec3 = readonly [number, number, number];
@@ -196,10 +197,18 @@ export function createStyleSurfaceSource(input: {
 	return {
 		layout(recipe, options = {}) {
 			if (disposed) throw new Error('the style surface source has been disposed');
-			const key = styleIdentity(recipe);
+			// The light field is scene state, not recipe state: the cache key names
+			// both, so a relight cannot reuse a layout built under other lights.
+			const lighting = options.lightAt === undefined
+				? createStyleLighting(input.scene, recipe.bounce)
+				: null;
+			const key = `${styleIdentity(recipe)}|${lighting?.key ?? 'caller-light'}`;
 			const hit = cache.get(key);
 			if (hit !== undefined) return hit;
-			const layout = chartStyleLayout(domains, recipe, options);
+			const layout = chartStyleLayout(domains, recipe, {
+				...options,
+				...(lighting === null ? {} : { lightAt: lighting.sample }),
+			});
 			cache.set(key, layout);
 			return layout;
 		},

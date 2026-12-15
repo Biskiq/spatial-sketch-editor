@@ -1,9 +1,13 @@
 /**
- * X1 · the qualification World: a small room with a keyed window opening and an
- * occluding panel. Charts and rendered triangles come from the same source, so
- * what the plates show is exactly what the marks are attached to.
+ * X1 · the qualification World: a small room with a keyed window opening, an
+ * occluding panel, a folded screen, a cylinder and a sphere. Charts and rendered
+ * triangles come from the same source, so what the plates show is exactly what
+ * the marks are attached to. The curved and folded parts exist to prove that a
+ * footprint is clipped to the real surface, not to one tangent plane.
  */
+import { CylinderGeometry, SphereGeometry } from "three";
 import type { ChartDomain } from "@portfolio/geometry-core";
+import { triangleLocalDomain } from "$lib/render/correspondence/triangle-local-chart";
 
 type ChartTriangle = ChartDomain["chart"][number];
 type WorldTriangle = ChartDomain["world"][number];
@@ -44,8 +48,14 @@ export const ROOM = {
 } as const;
 
 /** Back wall in its own chainage/height chart, with the Window as a hole. */
-export function backWallDomain(): ChartDomain {
-  const { width, height, window: opening } = ROOM;
+export function backWallDomain(shift = 0): ChartDomain {
+  const { width, height } = ROOM;
+  const opening = {
+    x0: Math.min(width - 1.6, Math.max(0.2, ROOM.window.x0 + shift)),
+    x1: Math.min(width - 0.2, Math.max(1.8, ROOM.window.x1 + shift)),
+    y0: ROOM.window.y0,
+    y1: ROOM.window.y1,
+  };
   const pieces = [
     rectangle(0, 0, opening.x0, height, (u, v) => [u, v, 0]),
     rectangle(opening.x1, 0, width, height, (u, v) => [u, v, 0]),
@@ -85,12 +95,70 @@ export function panelDomain(): ChartDomain {
   return { roleKey: "panel:qualification", ...piece };
 }
 
-export function roomDomains(): ChartDomain[] {
+/**
+ * A folded screen: two planes meeting at a real crease. The shared edge is a
+ * keyed physical fold, and a mark that spans it must bend, not bridge.
+ */
+export function foldedDomain(): ChartDomain {
+  const left = rectangle(0, 0, 1.2, 1.8, (u, v) => [5.5 + u, 0.4 + v, 2.2]);
+  const right = rectangle(0, 0, 1.2, 1.8, (u, v) => [
+    6.7 + v * 0.45,
+    0.4 + u,
+    2.2 - v * 0.45,
+  ]);
+  return {
+    roleKey: "folded-screen:qualification",
+    chart: [...left.chart, ...right.chart],
+    world: [...left.world, ...right.world],
+  };
+}
+
+function meshDomains(
+  roleKey: string,
+  geometry: CylinderGeometry | SphereGeometry,
+  place: (x: number, y: number, z: number) => [number, number, number],
+): ChartDomain[] {
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  const triangles = index === null ? position.count / 3 : index.count / 3;
+  const corner = (triangle: number, k: number): [number, number, number] => {
+    const vertex = index === null ? triangle * 3 + k : index.getX(triangle * 3 + k);
+    return place(position.getX(vertex), position.getY(vertex), position.getZ(vertex));
+  };
+  const domains: ChartDomain[] = [];
+  for (let triangle = 0; triangle < triangles; triangle += 1) {
+    const local = triangleLocalDomain(`${roleKey}/t${triangle}`, [
+      corner(triangle, 0),
+      corner(triangle, 1),
+      corner(triangle, 2),
+    ]);
+    if (local !== null) domains.push(local);
+  }
+  geometry.dispose();
+  return domains;
+}
+
+/** A stood cylinder: many small charts, each with its own plane. */
+export function cylinderDomains(): ChartDomain[] {
+  const geometry = new CylinderGeometry(0.42, 0.42, 1.35, 20, 1);
+  return meshDomains("primitive/cylinder", geometry, (x, y, z) => [5.7 + x, 0.85 + y, 3.4 + z]);
+}
+
+/** A sphere: curvature in two directions, the hardest footprint case. */
+export function sphereDomains(): ChartDomain[] {
+  const geometry = new SphereGeometry(0.42, 20, 14);
+  return meshDomains("primitive/sphere", geometry, (x, y, z) => [4.55 + x, 0.55 + y, 2.55 + z]);
+}
+
+export function roomDomains(shift = 0): ChartDomain[] {
   return [
-    backWallDomain(),
+    backWallDomain(shift),
     floorDomain(),
     leftWallDomain(),
     rightWallDomain(),
     panelDomain(),
+    foldedDomain(),
+    ...cylinderDomains(),
+    ...sphereDomains(),
   ];
 }

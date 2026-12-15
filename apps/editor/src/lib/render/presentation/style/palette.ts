@@ -11,8 +11,8 @@ import type { LinearRgb } from "../reproduction";
 import type { StylePalette } from "./recipe";
 
 /** A warm and a cool artistic temperature, as a pigment multiplier. */
-const WARM: LinearRgb = [0.75, 0.52, 0.36];
-const COOL: LinearRgb = [0.36, 0.44, 0.58];
+const WARM: LinearRgb = [0.78, 0.46, 0.26];
+const COOL: LinearRgb = [0.24, 0.34, 0.56];
 
 /** Two limited inks: a deep prussian and a burnt sienna. */
 const INK_BLUE: LinearRgb = [0.045, 0.075, 0.13];
@@ -56,7 +56,9 @@ export function stylePigment(
     // luminance survives through the multiply blend, and density controls how
     // far the wash departs from the untouched surface.
     const tint = mix(COOL, WARM, temperature);
-    const amount = 0.5 + 0.3 * ink;
+    // A painted stroke carries more chroma than a wash: it must read as a
+    // separate mark, not as a tint over the whole surface.
+    const amount = 0.8 + 0.14 * ink;
     return mix([1, 1, 1], tint, amount);
   }
   // The dominant hatch family prints cool, the sparser cross family sepia.

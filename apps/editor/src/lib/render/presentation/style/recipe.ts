@@ -84,9 +84,9 @@ export type StyleRecipe = {
  *
  * - **illustrated** is a printed plate: crisp directional hatch families in ink,
  *   keyed boundary and crease lines, a limited palette and posterised tone.
- * - **painterly** is a painted sketch: broad soft dabs with a warm/cool pigment
- *   temperature that follows orientation, a light warm contour and an emphasis
- *   on clean bounce separation.
+ * - **painterly** is a painted sketch: loaded directional brush strokes with a
+ *   warm light / cool shade temperature, bristle lanes, a light warm contour
+ *   and an emphasis on clean bounce separation.
  */
 export const STYLE_PRESETS: Readonly<Record<StyleKind, StyleRecipe>> = {
 	illustrated: Object.freeze({
@@ -100,7 +100,7 @@ export const STYLE_PRESETS: Readonly<Record<StyleKind, StyleRecipe>> = {
 	painterly: Object.freeze({
 		kind: 'painterly',
 		seed: 11417,
-		markMeters: 0.35,
+		markMeters: 0.28,
 		edge: 0.28,
 		tone: 0.3,
 		palette: 'warm-cool',

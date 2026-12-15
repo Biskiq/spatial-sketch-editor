@@ -15,10 +15,17 @@ X1_PORT=5356 X1_BACKENDS=webgpu,webgl2 \
   node tests/e2e/x1-qualification/run.mjs tests/e2e/x1-qualification/evidence
 ```
 
-`run.mjs` writes `<backend>.json` (plates, layouts, cost, browser errors) and
-`<backend>-{physical,illustrated,painterly}.png` plus five orbit frames per
-style. It exits non-zero on any failed expectation, including a browser or
-shader error.
+`run.mjs` writes `<backend>.json` (plates, layouts, footprint, opening,
+frames, cost, browser errors) and plates for physical, illustrated, painterly,
+five orbit frames per style, six motion frames, near/far zoom, the moved
+opening, relight, recolour and cold reopen. It exits non-zero on any failed
+expectation, including a browser or shader error.
+
+The in-page readback (`footprint()`) measures visible footprint integrity
+against a white-surface mask, physical frame hash restoration, and Artwork-proxy
+pixel invariance. `opening()` checks every mark vertex against the moved
+opening. A cold page reopen must reproduce both layouts and the styled frame
+hash.
 
 The harness is deliberately not part of `vitest`: it needs a browser with
 WebGPU and it measures the renderer, not a model. The model-level qualification
@@ -26,16 +33,17 @@ lives in `qualification.test.ts` and runs in the normal test lane.
 
 ## What the page contains
 
-- a room with a **keyed Window opening** (four chart pieces, one hole), a floor,
-  two side walls and a free-standing panel that really occludes the wall behind
-  it;
+- an 8 × 3.2 × 6 m room with a **keyed Window opening**, floor, folded screen,
+  two side walls, a free-standing occluding panel, a cylinder and a sphere;
+- an Artwork proxy plane that is rendered but never part of a style domain, so
+  its pixels must survive every style change;
 - the same triangles are the rendered geometry and the S1 chart domains, so the
   plates show exactly the surfaces the marks attach to;
 - one warm sun, one cool fill and a neutral ambient; the treatment multiplies the
   already shaded, tone-mapped frame colour, so it inherits both material colour
   and illumination without a second lighting solve;
-- five poses: an interior arc at normal viewing distance, including a close
-  grazing view of the panel.
+- orbit, zoom and a six-pose normal-speed orbit-and-zoom path; keyed opening,
+  relight and recolour paths mirror the authoring edits.
 
 ## Notes
 

@@ -4,6 +4,7 @@
  * reach. Nothing here reads or writes a physical producer.
  */
 import { describe, expect, it } from 'vitest';
+import { worldSignature } from '$lib/render/presentation/style/session.svelte';
 import { PerspectiveCamera, Vector3 } from 'three';
 import {
 	STYLE_PRESETS,
@@ -194,5 +195,14 @@ describe('X1 · explicit reach', () => {
 		const id = styleIdentity(STYLE_PRESETS.illustrated);
 		expect(id).toMatch(/^illustrated-v1@/);
 		expect(id).not.toMatch(/iv|irradiance|bounce|flux/i);
+	});
+
+	it('scopes a transient style to one accepted World', () => {
+		const room = { roomId: 'a' } as never;
+		const geometry = { rooms: [room], walls: [] } as never;
+		const first = worldSignature(geometry, null);
+		const second = worldSignature({ rooms: [{ roomId: 'b' }], walls: [] } as never, null);
+		expect(first).not.toBe(second);
+		expect(worldSignature(geometry, null)).toBe(first);
 	});
 });

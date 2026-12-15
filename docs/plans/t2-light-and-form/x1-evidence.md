@@ -4,35 +4,49 @@ All figures below were produced on this branch, on the owner's machine, from the
 code in this worktree. The session vocabulary is described in
 `x1-presentation-proposal.md`; nothing here is a persisted Scene contract.
 
-## What was built
+## What is implemented
 
-- A pure style engine under `apps/editor/src/lib/render/presentation/style/`:
-  stable hashing, bounded recipe, tonal and palette models, qualified artistic
-  bounce emphasis, metric chart marks with nested LOD, keyed boundary and crease
-  segments, S1 survival, imported islands, projection and reach.
-- An instanced **pigment overlay** on render layer 4: one instanced quad mesh
-  (five vec4/vec3 instance streams) and one ink-ribbon mesh. The blend is
-  `destination × source` with `source = 1 − coverage·strength·(1 − pigment)`, so a
-  mark **multiplies the already shaded, tone-mapped frame colour**. The renderer
-  writes an sRGB-encoded target, so this is a display-space pigment law, not a
-  scene-linear one. Material colour and illumination are still inherited, with
-  no second light solve, no per-frame sampling and no temporal history.
-- Ink is a world-metre ribbon on the chart's real boundary/crease edges, with
-  polygon offset against its own surface. No depth writes, no picking, no shadow
-  casting or receiving, never registered for capture, reflection or bounce.
-- Mounted in the production Stage (`StageCanvas`) and Preview
-  (`VisitorPreviewSurface`), with `stageCameraLayerMask` including layer 4 only
-  when the World is visible, so Paper hides the treatment with the World.
-- The existing Looks panel gains a Physical / Illustrated / Painterly comparison
-  and a reading. Selection is session-only (`styleSession`).
+- **Surface-owned footprints.** A mark is an oriented quad in the metric chart.
+  `footprint.ts` clips it against every overlapped chart triangle in chart space
+  and evaluates each fragment through `chartDomainPoint`. Pigment therefore stops
+  at wall ends, openings, folds and removed regions because the geometry ends
+  there; depth testing is not the clamp. Triangles, not tangent-plane rectangles,
+  are what the GPU draws.
+- **Continuous tonal response from scene lights.** `illumination.ts` samples the
+  accepted Scene's Spot (direct), Point (first diffuse) and Area/sky (higher
+  diffuse) contributions, keeps them separate and runs them through
+  `bounce.ts`'s tagged artistic emphasis once. `tonal.ts` bands the normalized
+  luminance continuously; the overlay uses that level to set ink load and
+  pigment temperature. The frame is still multiplied in display space after
+  tone mapping, so the pigment law is artistic, not a second physical solve.
+- **Two art directions.** Illustrated is a printed plate: coherent hatch bands
+  along the chart direction, three pen striations inside each stroke, ink load
+  from shade, contour-directed strokes on curved native parts, and boundary /
+  crease / silhouette ink. Painterly is loaded brushwork: opaque directional
+  strokes with warm light and cool shade, bristle lanes, value variation and a
+  light ink line. Both stop at the same footprints.
+- **LOD and bounds.** Marks are born at a nested level; the fragment shader
+  measures the projected footprint with `fwidth(position)` and fades a
+  refinement over a finite pixel range, and prefilter marks below a pixel by
+  coverage. Cell enumeration is bounded before allocation (`maxCells`; the chart
+  coarsens deterministically if needed) and candidates are capped.
+- **Ink silhouettes.** Shared edges carry two adjacent face normals. Boundaries
+  and creases always draw; a smooth shared edge draws only when the two normals
+  straddle the view. Edge keys merge across chart domains, so tessellation does
+  not become a wireframe.
+- **Authority.** The layout is keyed by recipe plus World signature; selections
+  are per-World and session-only. Flat/Clay, neutral inspection, editor ink and
+  Stage camera masks keep their existing ownership; the overlay is on layer 4,
+  casts/receives no shadow, is not pickable and is not registered for capture.
+- **Reach.** Walls, floors, panels, folded charts and native primitive (Form)
+  triangle charts go through `surface-source.ts`. Artwork is never a surface
+  source. Imported islands have qualified domains (`import-domains.ts`) and
+  survival tests, but production `surface-source` does not yet consume imported
+  model geometry (see limitations).
 
-Artwork is not a surface source at all (`surface-source.ts`), so a calibrated
-image plane is never marked or abstracted. Models are absent for the same reason
-in this slice; their own shaded colour still receives no rewrite.
+## Correspondence and survival (Study wall, Window moved +0.5 m)
 
-## Correspondence and survival (the accepted Study, Window moved +0.5 m)
-
-`tests/e2e/x1-qualification/qualification.test.ts`, evidence in
+`tests/e2e/x1-qualification/qualification.test.ts`, evidence
 `tests/e2e/x1-qualification/evidence/style-qualification.json`:
 
 | Reading | Illustrated | Painterly |
@@ -42,107 +56,95 @@ in this slice; their own shaded colour still receives no rewrite.
 | surface area | 25.126 m² | 25.126 m² |
 | refused cells (inside the old opening) | 686 | — |
 | cold layout build | 25.93 ms | — |
-| instance bytes | 179,768 (1,954 × 92 B) | — |
+| GPU bytes | 179,768 | — |
 
-Survival through S1's own transition:
+- 1,812 marks survived, 142 were refused, **90 of the refused were inside the
+  new opening**, and **0 marks were drawn inside it**;
+- every survivor is present in the fresh next layout at its mapped intrinsic
+  coordinate (`missing = 0`) and moved 0 m on the unchanged wall;
+- worst reprojection residual over five camera poses: **5.95 × 10⁻¹² px**
+  (mean 1.4 × 10⁻¹³ px), 0 unmapped;
+- a second build is byte-identical and generating either style leaves the
+  serialized project bytes unchanged.
 
-- 1,812 marks survived, 142 refused, **90 of the refused were inside the new
-  opening**, and **0 marks were drawn inside it**;
-- every surviving mark was present in the freshly generated next layout at its
-  mapped intrinsic coordinate (`missing = 0`);
-- 1,812 surviving marks on the unchanged part of the wall moved **0 m**;
-- worst actual reprojection residual over five camera poses: **5.95 × 10⁻¹² px**
-  (mean 1.4 × 10⁻¹³ px), with **0 unmapped** marks — far inside the 1 px
-  criterion, and the criterion holds away from visibility/LOD boundaries because
-  the surviving marks are a subset of the same layout;
-- a second build from the same inputs in the same process is byte-identical,
-  and generating either style leaves the serialized project bytes identical;
-- a qualified imported island keeps its mark ids through a rigid move and
-  regenerates on a replaced source.
-
-## Browser plates and cost (production overlay code, WebGPU and WebGL2)
+## Browser qualification (production overlay, WebGPU and WebGL2)
 
 `tests/e2e/x1-qualification/run.mjs`, evidence `webgpu.json`, `webgl2.json` and
-the PNGs beside them. The harness World is a room with a keyed window hole, a
-floor, two side walls and an occluding panel (113.92 m² of surface).
+the PNG plates beside them. The World is an 8 × 3.2 × 6 m room (124.28 m² of
+styled surface) with a keyed window opening, floor, folded screen, occluding
+panel, cylinder, sphere, three lights, and an Artwork proxy that renders but is
+never in a style domain.
 
-| Backend | Illustrated | Painterly | Plates | Errors |
-| --- | --- | --- | --- | --- |
-| WebGPU | 8,905 marks · 28 segments · 820,604 B | 3,686 marks · 28 segments · 340,456 B | 3 styles + 5 orbit frames each | 0 |
-| WebGL2 | same layouts | same layouts | same | 0 |
+| Reading | Illustrated | Painterly |
+| --- | --- | --- |
+| marks / footprint fragments / vertices | 19,285 / 21,971 / 88,101 | 17,079 / 19,691 / 79,132 |
+| boundary + crease segments | 941 (49 creases) | 941 (49 creases) |
+| refused cells | 14,351 | 33,477 |
+| chart cell (coarsened factor) | 0.16 m (1) | 0.28 m (1) |
+| GPU bytes (attributes + indices) | 6,356,572 | 5,729,648 |
+| frame call, WebGPU | 1.77 ms | 1.83 ms (physical 1.86) |
+| frame call, WebGL2 | 2.16 ms | 2.16 ms (physical 2.15) |
 
-- Both styles differ from the physical frame; removing the style restores it.
-- Cost is the renderer call, not the display interval: WebGPU 0.86 / 0.26 /
-  0.31 ms (physical / illustrated / painterly), WebGL2 0.20 / 0.19 / 0.18 ms.
-  These are single runs after the module split; earlier runs read 0.34 / 0.33 /
-  0.31 and 0.28 / 0.27 / 0.28 ms, so the spread is machine noise.
-  The overlay is **two extra draw calls** and no per-frame CPU work; the
-  difference is inside run-to-run noise at this resolution. Instance data is
-  92 B per mark and 48 B per segment.
-- The same five-pose interior orbit runs on both backends without a shader or
-  browser error; LOD refinement fades by camera distance (per-mark thresholds in
-  `overlay.ts`), and level 0 never fades.
+Byte accounting is now per vertex: position 12 + normal 12 + uv 8 + pigment 12 +
+params 16 + phase 4 = **64 B per vertex**, plus 4 B per index. The old “92 B per
+mark” figure belonged to the instanced-quad design and is retired.
+
+Checks that passed on **both** backends with 0 browser/shader errors:
+
+- **Footprint integrity:** of 311,969 pixels changed by the illustrated style,
+  **0** fall outside the visible surface mask (1200 × 760).
+- **Physical invariance:** removing the style restores every pixel; the
+  physical frame hash is identical before and after (`resetDeltaPixels = 0`).
+- **Artwork protection:** 5,626 Artwork-proxy pixels in Physical and
+  Illustrated, identical count and unaffected by style, edits or relighting.
+- **Opening edit:** after `moveOpening(+0.35 m)` the layout rebuilds
+  (19,285 → 19,286 marks; 21,971 → 21,961 fragments) and **0 of 88,058** mark
+  vertices lie inside the moved opening.
+- **Relight and recolour** change the styled frame hash; cold reopen reproduces
+  the layouts exactly and the same styled frame hash on WebGPU and WebGL2.
+- **Projected LOD:** zoom is camera-only (mark counts unchanged), far/near
+  plates show coverage prefiltering and continuous refinement; motion frames run
+  a 6-pose orbit-and-zoom path at normal-speed increments.
+- **Motion / orbit plates:** 5 orbit frames per style, 6 motion frames, far/near
+  zoom, opening/relight/recolour and reopened plates are committed.
 
 ## Production Stage (real `/project/<id>/spatial` route)
 
-`tests/e2e/x1-qualification/stage.mjs`, two seeded LF1 Study projects
-(`webgpu-stage.json`, `webgl2-stage.json`):
+`tests/e2e/x1-qualification/stage.mjs`, two seeded LF1 Study projects:
 
 | Reading | WebGPU | WebGL2 |
 | --- | --- | --- |
 | Stage draws the World (luma σ) | 61.12 | 61.14 |
-| mean │Δ│ physical → illustrated | 2.055 | 2.091 |
-| mean │Δ│ physical → painterly | 8.004 | 8.008 |
-| mean │Δ│ physical → physical reset | 0.000 | 0.000 |
+| mean │Δ│ physical → illustrated | 2.967 | 2.983 |
+| mean │Δ│ physical → painterly | 17.625 | 17.624 |
+| mean │Δ│ physical reset | 0.000 | 0.000 |
 | browser/shader errors | 0 | 0 |
 
-Both Stages show the treatment on the accepted room, with the Artwork plane left
-untouched, and the reset is pixel-identical to the physical frame. Plates:
-`*-stage-{physical,illustrated,painterly}.png`.
+Plates: `*-stage-{physical,illustrated,painterly}.png`. The framed Artwork in
+the Stage plate stays untouched under both treatments.
 
-## Performance implications
+## Unresolved limitations and genuine blockers
 
-- One extra instanced draw and one ribbon draw when a style is selected; nothing
-  when Physical.
-- No per-frame CPU work, no readback, no history, no shadow-map or pick
-  participation, no optical capture registration.
-- Layout build is CPU-only and only on a recipe or accepted-geometry identity
-  change: 25.93 ms for the 25 m² Study, 8,905 marks for the 114 m² harness room.
-- GPU memory: 0.82 MB of instance data for the largest qualified layout here
-  (8,905 marks), 0.34 MB for painterly.
-
-## Unresolved limitations
-
-1. **No view-dependent silhouette ink on smooth curved surfaces.** Boundaries,
-   openings and creases are inked from real chart edges; a sphere or cylinder
-   silhouette is not derived per view in this slice.
-2. **No impasto / light-adding pigment.** A mark can only multiply the shaded
-   surface, so the treatment cannot add a highlight. That is deliberate: an
-   additive term would be an optical claim the style has not qualified.
-3. **Tone and artistic bounce are qualified models, not per-pixel composites.**
-   `tonal.ts` and `bounce.ts` are pure, tested and bounded, but the visible
-   treatment does not posterise the frame (that would be screen-space
-   quantisation) and does not add a second bounce solve. The proposal records
-   them as vocabulary with explicit semantics.
-4. **Live Preview was entered on both backends but its detached surface stayed
-   blank in this headless profile — in Physical as well** (`previewContrast` 0,
-   recorded in the stage JSON). The Stage result is the visual qualification;
-   Preview needs an owner check on a real display. Its mount and layer enabling
-   are covered by the component and the camera-mask test.
-5. **Hardware coverage.** Both backends run on the same ANGLE/Metal stack; no
-   other GPU, driver or a physical 32-bit float check was performed.
-6. **Scene schema is not decided.** The record is session-only. Scene 26 versus
-   accepting the optional key at Scene 25 is the owner's call in the proposal.
-7. The production Stage plate is a bird's-eye of a small room; at that distance
-   the painterly wash reads as a mottled surface rather than individual strokes.
-   The close harness plates are the art-direction reference for normal viewing
-   distance.
-8. **Curved native parts are untested.** Every qualified surface is planar, so a
-   mark quad never spans a strong curvature. On a small cylinder or sphere the
-   quad corners could sink below the surface and clip; a curvature-aware mark
-   size or a per-vertex conform is not in this slice.
-9. **AOV hashes were not compared.** The determinism check covers the layout,
-   the serialized project bytes and the Stage readings; it does not hash the
-   physical AOV set before and after a style change. The overlay is layer 4 with
-   no shadow, capture or optical registration, but that is an argument, not a
-   measured hash.
+1. **Imported model islands are not in production surface reach.** The
+   qualified island domains and survival path exist and are tested, but
+   `surface-source.ts` consumes layout geometry, panels and native primitives
+   only. Imported objects keep their physical shading and are explicitly
+   unmarked; wiring evaluated model geometry is the remaining production gap.
+2. **Curved native parts are conformed but faceted.** Each sphere/cylinder
+   triangle is its own chart with its own plane normal, so footprints and
+   contour hatching follow curvature, but illumination and marks change per
+   triangle and show seams/mosaic patches. A smooth normal field across
+   triangle-local charts is needed for clean curved shading.
+3. **Live Preview stayed blank in headless on both backends, in Physical too**
+   (`previewContrast` 0, `previewRendered: false` in the stage JSON). Its mount
+   and layer enabling are covered by component tests; visual Preview acceptance
+   still needs an owner check on a real display.
+4. **Pigment multiplies only.** The blend runs on the tone-mapped sRGB target, so
+   a mark can darken/tint but cannot add a highlight or a second light bounce.
+   Tone and artistic bounce drive mark choice and temperature, not a per-pixel
+   relight.
+5. **Scene schema is proposed, not activated.** Selection is session-only; the
+   Scene 26 migration/validation decision is in `x1-presentation-proposal.md`
+   and awaits owner approval.
+6. **Hardware coverage.** Both backends ran on the same ANGLE/Metal stack; no
+   other GPU or driver was tested.

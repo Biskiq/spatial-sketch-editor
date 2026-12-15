@@ -113,7 +113,7 @@ list, with the bounds above enforced and `bounce` accepted only when
       "kind": "painterly",
       "version": 1,
       "seed": 11417,
-      "markMeters": 0.35,
+      "markMeters": 0.28,
       "edge": 0.28,
       "tone": 0.3,
       "palette": "warm-cool",
@@ -132,9 +132,12 @@ list, with the bounds above enforced and `bounce` accepted only when
 | name a tonal/palette response | claim a physical radiance or a second bounce solve |
 | carry a **tagged** artistic bounce emphasis | replace, duplicate or rescale a physical contribution |
 
-The implemented models enforce this split: `styleIdentity` is a
-presentation-derived key, `tonal.ts` and `palette.ts` are pure functions of the
-recipe, and `bounce.ts` refuses a contribution list it has not qualified. The
+The implemented models enforce this split, and they are wired into the
+production overlay: `styleIdentity` is a presentation-derived key, `tonal.ts`
+and `palette.ts` are pure functions of the recipe, `illumination.ts` samples the
+actual Scene lights, and `bounce.ts` applies the tagged artistic emphasis to the
+separately retained contributions exactly once before `tonalLevel` drives the
+ink load and pigment temperature. The
 optical-product key tests (`optical-key-independence.test.ts`) stay green with a
 style selected, and the style overlay never joins a capture, snapshot or shadow
 camera.
@@ -160,5 +163,8 @@ persisted record.
 - X2 miniature optics, general post-processing, procedural material authoring;
 - styled snapshots or styled exports (the overlay is excluded from capture and
   snapshot cameras today; exporting a styled image is a separate contract);
-- view-dependent silhouette ink on smooth curved surfaces and an impasto
-  highlight layer (see the limitations in `x1-evidence.md`).
+- an impasto highlight layer (pigment multiplies only; see the limitations in
+  `x1-evidence.md`).
+
+View-dependent silhouette ink is implemented: shared smooth edges carry their
+two adjacent normals and draw only when they straddle the view.

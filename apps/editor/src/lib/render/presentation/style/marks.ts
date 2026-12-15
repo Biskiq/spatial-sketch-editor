@@ -27,8 +27,28 @@ import {
   type ChartDomain,
 } from "@portfolio/geometry-core";
 import { cellSeed, hash32, unitOf } from "./hash";
+import {
+  birthLevel,
+  boundsOfChart,
+  buildCellIndex,
+  chartWeights,
+  domainBounds,
+  markStyle,
+  referenceAxis,
+  triangleArea,
+  trianglesInBox,
+  worldAxis,
+  type Bounds2,
+  type TriangleCellIndex,
+} from "./mark-chart";
 import { STYLE_VERSION, styleIdentity, type StyleRecipe } from "./recipe";
 import { domainBoundarySegments, type StyleSegment } from "./segments";
+import {
+  chartTangentOf,
+  markFootprint,
+  quadCorners,
+  type StyleFootprint,
+} from "./footprint";
 
 export type { StyleSegment };
 export { domainBoundarySegments };
@@ -55,6 +75,17 @@ export type StyleMark = {
   readonly stipple: number;
   /** `cos(2·angle)` in [-1, 1]: the palette temperature family. */
   readonly family: number;
+  /**
+   * Surface-owned fragments: the quad clipped to the chart's real triangles.
+   * Every vertex lies inside the domain, so pigment cannot cross a reveal.
+   */
+  readonly footprints: readonly StyleFootprint[];
+  /** Scene-relative linear illumination at the mark, after artistic gains. */
+  readonly illumination: number;
+  /** Normalized light chroma at the mark, for palette temperature. */
+  readonly lightTint: StyleVec3;
+  /** 0 is a drawn stroke, 1 is a broad low-contrast ground wash. */
+  readonly layer: 0 | 1;
 };
 
 export type StyleLayoutCounts = {
@@ -65,6 +96,9 @@ export type StyleLayoutCounts = {
   readonly level0: number;
   readonly stipple: number;
   readonly refusedCells: number;
+  /** Chart cell size actually used after the resource bound coarsened it. */
+  readonly cellMeters: number;
+  readonly coarsened: number;
 };
 
 export type StyleLayout = {
@@ -85,21 +119,25 @@ export type ChartMarkOptions = {
   readonly maxMarks?: number;
   /** Deterministic cap on boundary/crease segments. */
   readonly maxSegments?: number;
+  /** Deterministic cap on enumerated cells; a larger chart coarsens first. */
+  readonly maxCells?: number;
+  /** Scene-relative linear illumination at a point, after artistic gains. */
+  readonly lightAt?: (
+    position: StyleVec3,
+    normal: StyleVec3,
+  ) => { readonly luminance: number; readonly tint: StyleVec3 };
 };
 
 const DEFAULT_LEVELS = 5;
 const DEFAULT_MAX_MARKS = 48_000;
 const DEFAULT_MAX_SEGMENTS = 12_000;
+const DEFAULT_MAX_CELLS = 260_000;
 /** Two triangles sharing an edge count as a crease below this cosine. */
 const CREASE_COSINE = 0.82;
+/** Domains whose chart U is not a fabrication direction: use a world frame. */
+const WORLD_FRAME_ROLE = /^(primitive\/|import-style\/|folded-|panel-|screen-)/;
 const GRID_EPSILON = 1e-9;
 
-type Bounds2 = {
-  readonly minU: number;
-  readonly minV: number;
-  readonly maxU: number;
-  readonly maxV: number;
-};
 
 type Candidate = {
   readonly mark: StyleMark;
@@ -141,145 +179,6 @@ function smoothstep(edge0: number, edge1: number, value: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function triangleArea(a: StyleVec3, b: StyleVec3, c: StyleVec3): number {
-  return (
-    0.5 *
-    Math.hypot(
-      ...cross(
-        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
-        [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
-      ),
-    )
-  );
-}
-
-function boundsOfChart(triangle: ChartDomain["chart"][number]): Bounds2 {
-  const [a, b, c] = triangle;
-  return {
-    minU: Math.min(a[0], b[0], c[0]),
-    minV: Math.min(a[1], b[1], c[1]),
-    maxU: Math.max(a[0], b[0], c[0]),
-    maxV: Math.max(a[1], b[1], c[1]),
-  };
-}
-
-function domainBounds(domain: ChartDomain): Bounds2 | null {
-  let box: Bounds2 | null = null;
-  for (const triangle of domain.chart) {
-    const next = boundsOfChart(triangle);
-    box =
-      box === null
-        ? next
-        : {
-            minU: Math.min(box.minU, next.minU),
-            minV: Math.min(box.minV, next.minV),
-            maxU: Math.max(box.maxU, next.maxU),
-            maxV: Math.max(box.maxV, next.maxV),
-          };
-  }
-  return box !== null && box.maxU > box.minU && box.maxV > box.minV
-    ? box
-    : null;
-}
-
-/** Barycentric weights of a chart point in a chart triangle, or null if degenerate. */
-function chartWeights(
-  point: Chart2,
-  a: Chart2,
-  b: Chart2,
-  c: Chart2,
-): readonly [number, number, number] | null {
-  const v0x = b[0] - a[0];
-  const v0y = b[1] - a[1];
-  const v1x = c[0] - a[0];
-  const v1y = c[1] - a[1];
-  const det = v0x * v1y - v1x * v0y;
-  if (!(Math.abs(det) > 1e-300)) return null;
-  const dx = point[0] - a[0];
-  const dy = point[1] - a[1];
-  const wb = (dx * v1y - v1x * dy) / det;
-  const wc = (v0x * dy - dx * v0y) / det;
-  return [1 - wb - wc, wb, wc];
-}
-
-/** The domain's construction reference: its first valid world chart tangent. */
-function referenceAxis(domain: ChartDomain): StyleVec3 | null {
-  for (let index = 0; index < domain.chart.length; index += 1) {
-    const point = chartDomainPoint(domain, index, [1 / 3, 1 / 3, 1 / 3]);
-    if (point === null) continue;
-    const axis = normalize(point.dPda as unknown as StyleVec3);
-    if (axis !== null) return axis;
-  }
-  return null;
-}
-
-type TriangleCellIndex = {
-  readonly get: (cellX: number, cellY: number) => readonly number[];
-  readonly cells: number;
-};
-
-function buildCellIndex(domain: ChartDomain, cell: number): TriangleCellIndex {
-  const grid = new Map<string, number[]>();
-  const key = (x: number, y: number): string => `${x},${y}`;
-  for (let triangle = 0; triangle < domain.chart.length; triangle += 1) {
-    const box = boundsOfChart(domain.chart[triangle]!);
-    const x0 = Math.floor((box.minU - GRID_EPSILON) / cell);
-    const x1 = Math.floor((box.maxU + GRID_EPSILON) / cell);
-    const y0 = Math.floor((box.minV - GRID_EPSILON) / cell);
-    const y1 = Math.floor((box.maxV + GRID_EPSILON) / cell);
-    for (let x = x0; x <= x1; x += 1) {
-      for (let y = y0; y <= y1; y += 1) {
-        const id = key(x, y);
-        const list = grid.get(id);
-        if (list === undefined) grid.set(id, [triangle]);
-        else list.push(triangle);
-      }
-    }
-  }
-  return { get: (x, y) => grid.get(key(x, y)) ?? [], cells: grid.size };
-}
-
-/** The first `levels` digits of the nested birth sequence: ~50 % per level. */
-function birthLevel(hash: number, levels: number): number {
-  let remaining = unitOf(hash);
-  let level = 0;
-  while (level < levels - 1 && remaining > 0.5) {
-    remaining = (remaining - 0.5) * 2;
-    level += 1;
-  }
-  return level;
-}
-
-type MarkStyle = {
-  readonly lengthFactor: readonly [number, number];
-  readonly widthFactor: readonly [number, number];
-  readonly density: readonly [number, number];
-  readonly angleJitter: number;
-  readonly crossHatch: boolean;
-};
-
-function markStyle(recipe: StyleRecipe): MarkStyle {
-  return recipe.kind === "illustrated"
-    ? {
-        // Long, thin printed strokes: longer than one cell so neighbouring
-        // strokes knit into a hatch rather than reading as dashes. Two passes
-        // per cell cross the families into a plate texture.
-        lengthFactor: [3.4, 2.4],
-        widthFactor: [0.09, 0.045],
-        density: [0.9, 0.35],
-        angleJitter: 0.04,
-        crossHatch: true,
-      }
-    : {
-        // Broad, soft brush loads: long enough to read as a stroke, wide enough
-        // to overlap its neighbours, with a light secondary scumble.
-        lengthFactor: [3.0, 2.2],
-        widthFactor: [1.1, 0.85],
-        density: [0.7, 0.3],
-        angleJitter: 0.12,
-        crossHatch: true,
-      };
-}
 
 /**
  * Build the deterministic mark layout for S1 chart domains.
@@ -305,18 +204,61 @@ export function chartStyleLayout(
     0,
     Math.round(options.maxSegments ?? DEFAULT_MAX_SEGMENTS),
   );
-  const cell = recipe.markMeters;
+  const maxCells = Math.max(
+    1,
+    Math.round(options.maxCells ?? DEFAULT_MAX_CELLS),
+  );
+  // Bound enumeration **before** allocating any mark: estimate the cells the
+  // chart bounds would visit, and coarsen the cell deterministically until the
+  // estimate fits. A cap applied after building every candidate is not a bound.
+  const boxes = domains.map((domain) => domainBounds(domain));
+  let estimatedCells = 0;
+  for (const box of boxes) {
+    if (box === null) continue;
+    estimatedCells +=
+      (Math.floor(box.maxU / recipe.markMeters) -
+        Math.floor(box.minU / recipe.markMeters) +
+        2) *
+      (Math.floor(box.maxV / recipe.markMeters) -
+        Math.floor(box.minV / recipe.markMeters) +
+        2);
+  }
+  const coarseFactor =
+    estimatedCells > maxCells
+      ? Math.ceil(Math.sqrt(estimatedCells / maxCells))
+      : 1;
+  const cell = recipe.markMeters * coarseFactor;
+  const cellMeters = cell;
   const style = markStyle(recipe);
   const candidates: Candidate[] = [];
-  const segments: StyleSegment[] = [];
-  const seenSegments = new Set<string>();
+  // Edges are merged across domains: a curved primitive is many triangle-local
+  // charts, and one tessellation edge must not become an ink boundary in each.
+  const mergedSegments = new Map<
+    string,
+    {
+      roleKey: string;
+      a: StyleVec3;
+      b: StyleVec3;
+      normal: StyleVec3;
+      crease: boolean;
+      adjacent?: readonly StyleVec3[];
+    }
+  >();
   let work = 0;
   let refusedCells = 0;
   let surfaceAreaMeters = 0;
   let stippleCount = 0;
+  let generated = 0;
+  const keepBest = (): void => {
+    candidates.sort((a, b) =>
+      a.rank !== b.rank ? a.rank - b.rank : a.mark.id.localeCompare(b.mark.id),
+    );
+    candidates.length = Math.min(candidates.length, maxMarks * 2);
+  };
 
-  for (const domain of domains) {
-    const box = domainBounds(domain);
+  for (let domainIndex = 0; domainIndex < domains.length; domainIndex += 1) {
+    const domain = domains[domainIndex]!;
+    const box = boxes[domainIndex]!;
     if (box === null) continue;
     for (const triangle of domain.world) {
       surfaceAreaMeters += triangleArea(
@@ -325,21 +267,28 @@ export function chartStyleLayout(
         triangle[2] as unknown as StyleVec3,
       );
     }
-    const reference = referenceAxis(domain) ?? [1, 0, 0];
+              const chartReference = referenceAxis(domain) ?? [1, 0, 0];
     const index = buildCellIndex(domain, cell);
     const x0 = Math.floor((box.minU - GRID_EPSILON) / cell);
     const x1 = Math.floor((box.maxU + GRID_EPSILON) / cell);
     const y0 = Math.floor((box.minV - GRID_EPSILON) / cell);
     const y1 = Math.floor((box.maxV + GRID_EPSILON) / cell);
     // A painted ground is layered: three dabs per cell, each offset and turned.
-    // A printed hatch is two passes, so its families cross into a weave.
-    const perCell = recipe.kind === "painterly" ? 4 : 2;
+    // A printed hatch is two passes, so its families cross into a weave. The
+    // last candidate is a broad ground wash, so the strokes sit on tonal mass.
+    const perCell = recipe.kind === "painterly" ? 12 : 5;
     for (let cellX = x0; cellX <= x1; cellX += 1) {
       for (let cellY = y0; cellY <= y1; cellY += 1) {
         work += 1;
         const cellId = cellSeed(recipe.seed, domain.roleKey, 0, cellX, cellY);
         for (let sub = 0; sub < perCell; sub += 1) {
           const seed = hash32(cellId, 11, sub);
+          const wash =
+            style.wash !== null &&
+            sub === perCell - 1 &&
+            unitOf(hash32(seed, 31)) < style.wash.probability;
+          if (sub === perCell - 1 && !wash) continue;
+          const factors = wash && style.wash !== null ? style.wash : style;
           const pointU = (cellX + 0.12 + 0.76 * unitOf(hash32(seed, 1))) * cell;
           const pointV = (cellY + 0.12 + 0.76 * unitOf(hash32(seed, 2))) * cell;
           let best = -1;
@@ -376,10 +325,28 @@ export function chartStyleLayout(
             refusedCells += 1;
             continue;
           }
+          // A chart's own U axis is the fabrication direction on a wall. A
+          // triangle-local chart (curve, import) has no such meaning, so it
+          // takes a stable world axis projected into its plane; neighbouring
+          // triangles then share one direction instead of the tessellation's.
+          // On a curved native part, a contour follows the surface: the
+          // horizontal tangent of the normal turns with the form, so a sphere
+          // hatches in latitude bands and a cylinder in rings, instead of each
+          // triangle choosing its own world axis.
+          const triangleLocal = /\/t\d+$/.test(domain.roleKey);
+          const contour =
+            triangleLocal && !/^(folded-|panel-|screen-)/.test(domain.roleKey)
+              ? normalize(cross(normal, [0, 1, 0])) ?? null
+              : null;
+          const reference =
+            contour ??
+            (WORLD_FRAME_ROLE.test(domain.roleKey)
+              ? worldAxis(normal)
+              : chartReference);
           // Local frame agreement: a chart whose tangent turns far from the
           // role's reference is at a fold or a singularity. Blend to stipple
           // there instead of forcing a direction that would flip.
-          const coherence = Math.abs(dot(dPda, reference));
+          const coherence = Math.abs(dot(dPda, chartReference));
           const degenerateArea = triangleArea(
             domain.world[best]![0] as unknown as StyleVec3,
             domain.world[best]![1] as unknown as StyleVec3,
@@ -392,17 +359,26 @@ export function chartStyleLayout(
           const jitter = style.angleJitter * (unitOf(hash32(seed, 3)) * 2 - 1);
           // Deliberate hatch direction: one dominant family with a sparser
           // cross-hatch, not an even scatter of directions.
-          const familyRoll = unitOf(hash32(seed, 4));
-          const familyAngle = style.crossHatch
-            ? recipe.kind === "painterly"
-              ? familyRoll < 0.8
-                ? 0
-                : 1.2
-              : familyRoll < 0.72
-                ? 0.12
-                : 0.95
-            : 0;
-          const direction = rotateAround(dPda, normal, familyAngle + jitter);
+          // A printed plate hatches in broad bands: four bands follow the
+          // surface direction, one crosses it and one turns back. A painted
+          // stroke follows the form almost everywhere, with a sparse scumble.
+          const band = Math.abs(
+            Math.floor((cellX * 0.63 + cellY * 0.37) / 2.6),
+          ) % 6;
+          const familyAngle = !style.crossHatch
+            ? 0
+            : recipe.kind === "painterly"
+              ? band === 5
+                ? 0.9
+                : band === 4
+                  ? -0.55
+                  : 0.04
+              : band === 4
+                ? 0.82
+                : band === 5
+                  ? -0.7
+                  : 0.06;
+          const direction = rotateAround(reference, normal, familyAngle + jitter);
           // Undirected orientation resolution: never let a neighbouring mark
           // adopt the opposite sign of the role reference.
           const signed =
@@ -413,7 +389,7 @@ export function chartStyleLayout(
           // At a stipple singularity the direction is deliberately isotropic:
           // a hashed in-plane angle, still stable for that cell.
           const isotropic = rotateAround(
-            dPda,
+            reference,
             normal,
             (unitOf(hash32(seed, 5)) * 2 - 1) * Math.PI,
           );
@@ -425,12 +401,15 @@ export function chartStyleLayout(
             ] as StyleVec3) ?? tangent;
           const lengthUnit = unitOf(hash32(seed, 6));
           const widthUnit = unitOf(hash32(seed, 7));
+          const contourScale = contour === null ? 1 : 0.62;
           const length =
             recipe.markMeters *
-            (style.lengthFactor[0] - style.lengthFactor[1] * lengthUnit);
+            (factors.lengthFactor[0] - factors.lengthFactor[1] * lengthUnit) *
+            contourScale;
           const width =
             recipe.markMeters *
-            (style.widthFactor[0] - style.widthFactor[1] * widthUnit);
+            (factors.widthFactor[0] - factors.widthFactor[1] * widthUnit) *
+            (contour === null ? 1 : 0.9);
           const round = stipple;
           const level = birthLevel(hash32(seed, 8), levels);
           // Print ink keys its temperature to the hatch family; a painted dab
@@ -441,8 +420,47 @@ export function chartStyleLayout(
               ? unitOf(hash32(seed, 12)) * 2 - 1
               : Math.cos(2 * (familyAngle + jitter));
           const density =
-            style.density[0] - style.density[1] * unitOf(hash32(seed, 9));
+            factors.density[0] - factors.density[1] * unitOf(hash32(seed, 9));
           if (round > 0) stippleCount += 1;
+          const lengthMeters =
+            length * (1 - round) + Math.min(width, length) * round;
+          const widthMeters =
+            width * (1 - round) + Math.min(width, length) * round;
+          const chartTangent =
+            chartTangentOf(
+              point.dPda as unknown as StyleVec3,
+              point.dPdb as unknown as StyleVec3,
+              blended,
+            ) ?? [1, 0];
+          const quad = {
+            centre: [pointU, pointV] as const,
+            tangent: chartTangent,
+            halfLength: Math.max(1e-5, lengthMeters * 0.5),
+            halfWidth: Math.max(1e-5, widthMeters * 0.5),
+          };
+          const corners = quadCorners(quad);
+          const quadBox: Bounds2 = {
+            minU: Math.min(...corners.map((corner) => corner[0])),
+            minV: Math.min(...corners.map((corner) => corner[1])),
+            maxU: Math.max(...corners.map((corner) => corner[0])),
+            maxV: Math.max(...corners.map((corner) => corner[1])),
+          };
+          const footprint = markFootprint({
+            domain,
+            quad,
+            candidates: trianglesInBox(index, quadBox, cell),
+          });
+          // A mark whose quad leaves the domain has no surface to draw on.
+          if (footprint.length === 0) {
+            refusedCells += 1;
+            continue;
+          }
+          generated += 1;
+          const lightSample = options.lightAt?.(
+            point.position as unknown as StyleVec3,
+            normal,
+          );
+          if (candidates.length >= maxMarks * 4) keepBest();
           candidates.push({
             rank: hash32(seed, 10),
             mark: {
@@ -453,13 +471,15 @@ export function chartStyleLayout(
               position: point.position as unknown as StyleVec3,
               normal,
               tangent: blended,
-              lengthMeters:
-                length * (1 - round) + Math.min(width, length) * round,
-              widthMeters:
-                width * (1 - round) + Math.min(width, length) * round,
+              lengthMeters,
+              widthMeters,
               density: Math.min(1, density + round * 0.1),
               stipple: round,
               family,
+              footprints: footprint,
+              illumination: lightSample?.luminance ?? 0,
+              lightTint: lightSample?.tint ?? [1, 1, 1],
+              layer: wash ? 1 : 0,
             },
           });
         }
@@ -468,17 +488,36 @@ export function chartStyleLayout(
     if (recipe.edge > 0.015) {
       for (const segment of domainBoundarySegments(domain)) {
         const key = segmentKey(segment);
-        if (seenSegments.has(key)) continue;
-        seenSegments.add(key);
-        if (segments.length >= maxSegments) continue;
-        segments.push(segment);
+        const existing = mergedSegments.get(key);
+        if (existing === undefined) {
+          if (mergedSegments.size >= maxSegments) continue;
+          mergedSegments.set(key, { ...segment });
+          continue;
+        }
+        // A second owner means the edge is shared. Its two normals decide
+        // whether it is a real crease or a silhouette candidate; tessellation
+        // alone never makes it ink.
+        if (existing.adjacent === undefined) {
+          existing.adjacent = [existing.normal, segment.normal];
+          existing.crease = dot(existing.normal, segment.normal) < CREASE_COSINE;
+        }
       }
     }
   }
+  const segments: StyleSegment[] = [...mergedSegments.values()].map((segment) => ({
+    roleKey: segment.roleKey,
+    a: segment.a,
+    b: segment.b,
+    crease: segment.crease,
+    normal: segment.normal,
+    ...(segment.crease || segment.adjacent === undefined
+      ? {}
+      : { adjacent: [segment.adjacent[0]!, segment.adjacent[1]!] as const }),
+  }));
 
-  const thinned = Math.max(0, candidates.length - maxMarks);
+  const thinned = Math.max(0, generated - maxMarks);
   const kept =
-    thinned === 0
+    candidates.length <= maxMarks
       ? candidates
       : [...candidates]
           .sort((a, b) =>
@@ -498,6 +537,8 @@ export function chartStyleLayout(
     level0: marks.filter((mark) => mark.level === 0).length,
     stipple: stippleCount,
     refusedCells,
+    cellMeters,
+    coarsened: coarseFactor,
   };
   return {
     identity: layoutIdentity(marks, segments, recipe, counts),

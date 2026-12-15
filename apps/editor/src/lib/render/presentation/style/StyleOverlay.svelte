@@ -15,7 +15,7 @@
 	import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import { T } from '@threlte/core';
-	import { styleSession } from '$lib/render/presentation/style/session.svelte';
+	import { styleSession, worldSignature } from '$lib/render/presentation/style/session.svelte';
 	import { createStyleOverlay } from '$lib/render/presentation/style/overlay';
 	import { createStyleSurfaceSource } from '$lib/render/presentation/style/surface-source';
 	import { STYLE_RENDER_LAYER } from '$lib/render/render-layers';
@@ -46,8 +46,18 @@
 		};
 	});
 
+	// The accepted World owns the session's choice. A different World has its
+	// own (absent) choice, so one project's transient style cannot leak.
 	$effect(() => {
-		const recipe = styleSession.choice;
+		styleSession.register(worldSignature(geometry, scene));
+	});
+
+	$effect(() => {
+		// Flat and Clay are inspection treatments of the same World. The
+		// expressive presentation is a reading of the physical World, so an
+		// inspection treatment wins and the style is absent, not composited.
+		const inspection = scene?.environment?.treatment !== undefined;
+		const recipe = inspection ? null : styleSession.choice;
 		if (recipe === null) {
 			if (overlay.stats().visible) {
 				overlay.clear();
