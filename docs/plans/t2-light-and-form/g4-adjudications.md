@@ -58,9 +58,19 @@ specular branch. Both are distinct histories, not two estimates of one path.
 prefix would create `L S⁺ D D …`, which the retained solve owns; continuing specular creates
 `L S⁺ S D …`, which is still the caustic class.
 
-**Verdict: accepted.** The forward transport rule is: at an eligible hit, record `Φ` if the surface
-has a qualified diffuse component; then sample only `S` (all specular lobes, including rough GGX and
-clearcoat) and continue. A surface with no diffuse component records nothing.
+**Verdict: accepted, with the split stated explicitly.** At an eligible hit:
+
+1. If the surface has a qualified diffuse component, add `Φ` to the incident field and **end that
+   scored history**. The field is an illumination measurement, not a power budget.
+2. Independently continue the specular lobe as a **separate history** with a specular-only proposal
+   `q_S` and weight `f_S c_o / q_S` (preferred), or with the existing mixture conditioned on `S` and
+   weight `f_S c_o / (q p_S)`. Deterministic evaluation of the mixture with weight `f_S c_o / q` is
+   the third valid option.
+
+The score does not set `seenDiffuse` on the continued history: that branch did not take the diffuse
+lobe, so a later diffuse hit is its own first-diffuse opportunity. A surface with no diffuse
+component records nothing. Using the selected-lobe weight without this split would attach a mixture
+weight that includes the diffuse lobe, and would let a later deposit inherit the scored event.
 
 **Consequence of error.** Continuing both branches duplicates diffuse energy in the caustic channel;
 continuing neither loses caustics after the first mixed surface.
@@ -100,9 +110,10 @@ at least one designated specular event before the first diffuse event (`causticP
 (`refracted-path-required`). So the excluded class is exactly `L S⁺ D … E`; G4 must produce it.
 
 **Experiment** (enumeration of every `S`/`D` sequence of length ≤ 7, 254 sequences). 120 are caustic
-class, 0 receive no claim under the state rule, 0 ordinary paths are claimed, and the terminal rule
-`L S⁺ D⁺ S* E` misses **64 of the 120** (it covers only sequences with no `D` after an `S` following
-the first `D`). Example miss: `L S D S D E`, the mirror-mediated diffuse transfer.
+class; the terminal rule `L S⁺ D⁺ S* E` misses **64 of the 120** (it covers only sequences with no `D`
+after an `S` following the first `D`). Example miss: `L S D S D E`, the mirror-mediated diffuse
+transfer. The state rule's "no claim" count is structural rather than measured, because every caustic
+sequence has an eye-first diffuse vertex; P1 must test an independent implementation of the rule.
 
 **Verdict: accepted; corrected claim.** Adopt the state-gated continuation as the production target.
 The terminal closure remains the fallback, but its coverage is `LS⁺Q⁺S*E` and must be labelled.

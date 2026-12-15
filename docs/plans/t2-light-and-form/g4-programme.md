@@ -41,10 +41,10 @@ in the brief or the adjudications.
 | ID | Decision | Basis |
 | --- | --- | --- |
 | D1 | Caustic class is `L S⁺ D X* E` in light-to-eye order: at least one designated specular event before the first diffuse event. Classification is by physical lobe, anchored at the source. | [`directional-optics.md`](./directional-optics.md#g4--caustic-flux-on-actual-receivers), code `causticPrefix` |
-| D2 | Deposit **incident power** at the first eligible diffuse opportunity, before outgoing-lobe selection. Continue only the specular branch. | Adjudications §1–2; D1 `B/π` closure and `ρ` |
+| D2 | Deposit **incident power** at the first eligible diffuse opportunity, before outgoing-lobe selection. The scored history ends there; the specular lobe continues as a separate history with its own proposal and weight. | Adjudications §1–2; D1 `B/π` closure and `ρ` |
 | D3 | Photon throughput is power transport: dielectric importance mode, no `η²`, no radiance `etaScale`. | [`dielectric.ts`](../../../packages/project-model/src/materials/dielectric.ts) |
 | D4 | One receiver lattice: D1 chart cells, area means, 2:1 adaptive refinement. Patches stay D1's 0.5 m exchange lattice. | Brief; §3.2 |
-| D5 | D1's solve splits into existing `B₀` plus caustic `B_c`; the local closure returns `B₀/π + (ρ/π)(E_c + F B_c)` and never adds `B_c` twice. `B₀` stays byte-identical. | Brief, adjudications §4, counterexample 6 |
+| D5 | D1's solve splits into existing `B₀` plus caustic `B_c`; the local closure returns `B₀/π + (ρ E_c + B_c − b_c)/π`, which reduces to `B₀/π + (ρ/π)(E_c + F B_c)` for patch-constant `ρ`. It never adds `B_c` twice. `B₀` stays byte-identical. | Brief, adjudications §4, counterexample 6 |
 | D6 | Conservative reconstruction: finite-volume flux accumulation plus a deferred, doubly stochastic publish. Pointwise clipped KDE is not a production estimator. | Adjudications §7 |
 | D7 | Normalise by **cumulative root emissions**; deposits carry gain-free power per root. Empty batches are safe. | Adjudications §8 |
 | D8 | Source channels are gain-free; a gain edit rescales `g'/g`, never a recomputed selection probability. | Adjudications §10 |
@@ -55,6 +55,20 @@ in the brief or the adjudications.
 | D13 | No MIS between G3 and G4: the classes are disjoint by construction. | Brief |
 | D14 | Emissive meshes stay withheld unless a P1 spike proves an exclusive contract. | Adjudications §12 |
 | D15 | Adaptive diffuse patch refinement is in scope (P9), not deferred to I2. | Commission |
+
+### 2.1 Brief sections superseded
+
+The brief remains the record of its own experiments. These sections conflict with the decisions above
+and are not authoritative.
+
+| Brief section | Replaced by | Reason |
+| --- | --- | --- |
+| §4.3 deposit predicate (deposit only when the sampled lobe is diffuse) | D2 | Selection is an estimator property; the deposit is incident power before lobe choice |
+| §5.2–5.4 kernel support, radius recursion and clipped normalisation | D6, D7 | Conservative cell flux with deferred reconstruction; no pointwise clipped kernel |
+| §5.6 gain edit through a recomputed global normaliser | D8 | Photons keep their original sampling compensation; scale by `g'/g` |
+| §5.7 per-deposit wavelength with RGB reconstruction at gather | D9, D10 | Signed continuous dual accumulation with a fourth radiometric channel |
+| §8.1 settled rows that assume a selected-lobe deposit or the normaliser gain rule | D2, D8 | The remaining rows stand |
+| §12 corrections C1–C8 | Adjudications | The reconciliation confirms, narrows or replaces each one |
 
 ---
 
@@ -116,12 +130,14 @@ publish E_i    = conservative reconstruction of E_i at bandwidth Z(E_root)
 ```text
 b_c      = P(ρ · E_c)                     area- and reflectance-weighted restriction
 A B_c    = b_c                            same operator and factorization as B₀, new RHS
-H_c(x,j) = B₀[j]/π + (B_c[j] + ρ_j (E_c(x) − (P E_c)[j]))/π
+H_c(x,j) = B₀[j]/π + (ρ_j E_c(x) + B_c[j] − b_c[j])/π
 ```
 
-The patch mean of `H_c` is `(B₀+B_c)/π`, so detail does not change the coarse solution. `B₀` is
-untouched; the caustic RHS is an additional column of the retained solve. When only incident light is
-needed, consumers read `E_c`; when radiance is needed, they read `H_c`.
+The patch mean of `H_c` is `(B₀+B_c)/π`, so detail does not change the coarse solution. For
+patch-constant `ρ` (every accepted D1 patch today) the bracket equals `B_c + ρ(E_c − P E_c)`, the
+brief's form; the general form is what P9's refined patches need. `B₀` is untouched; the caustic
+RHS is an additional column of the retained solve. When only incident light is needed, consumers read
+`E_c`; when radiance is needed, they read `H_c`.
 
 ### 3.5 Ownership
 
@@ -224,9 +240,12 @@ tests, no V1 dependency, one operator adopted and the other retired.
   prefix without double counting proxy lighting? If not, keep withheld and label.
 
 **Evidence.** Lossless slab and prism match analytic transmission and dispersion; aperture test
-encloses the receiver; no deposit without a specular prefix; source channels sum to the emitted power
-within tolerance; batch-size invariance; a cancelled job publishes nothing; a gain edit changes only
-the channel scale.
+encloses the receiver; no deposit without a specular prefix; batch-size invariance; a cancelled job
+publishes nothing; a gain edit changes only the channel scale. Energy is audited with the brief's
+accounting identity: launched power is partitioned into first-`D` with and without a specular
+prefix, absorption, escape, opaque and emitter termination, and unresolved power, per source and
+channel. The caustic channel must equal the with-prefix term; a deliberately duplicated control must
+fail.
 
 **Depends.** P1, P2 (sink interface). Uses G3 code but does not change its classification yet.
 
@@ -243,9 +262,10 @@ medium stack, measurement against G3's path cost.
 - `B₀` byte-identity check across a caustic rebuild.
 
 **Evidence.** Isolated patch counterexample (no doubling); accounting identity across classes;
-`B₀` byte-identical; D1 regression suite; the caustic appears on a receiver, in a mirror and in the
-bounce; gain-only edit matches a fresh per-source render; an edit removes the old spot before the new
-one.
+`B₀` byte-identical; D1 regression suite; the caustic appears on a receiver, through a specular view
+(`L S D S E`, terminal-covered) and in the bounce; gain-only edit matches a fresh per-source render;
+an edit removes the old spot before the new one. The mirror-mediated transfer (`L S D S D E`) is P5's
+evidence, not P4's.
 
 **Depends.** P2, P3.
 
@@ -257,6 +277,13 @@ permanent test; the accounting identity is a release gate.
 **Purpose.** Recover the suffixes the simple closure cannot.
 
 - Add `allowClosure` to G3's path state and the bounded continuation through diffuse vertices.
+- Change the closure vertex's sampling contract. [`surface.ts`](../../../apps/editor/src/lib/render/transport/surface.ts)
+  currently removes the diffuse lobe from the proposal after a closure (`diffuseClosed`) and
+  [`vertex.ts`](../../../apps/editor/src/lib/render/transport/vertex.ts) returns when no specular lobe
+  remains. The gated mode must keep the diffuse lobe sampleable, add `H_c` with the **incoming camera
+  throughput, before the new BSDF weight** (the closure already contains the response), and continue
+  through the diffuse event with its sampling weight. Without this change the tracer follows the
+  current early-return path and `L S D S D E` is lost again.
 - Align G3's exclusion predicate with the new producer. When no caustic product exists, G3 keeps its
   current behaviour and labels the omission.
 - Measure the cost of the extra continuation; choose the production default (terminal or gated) from
@@ -264,8 +291,9 @@ permanent test; the accounting identity is a release gate.
 - Qualify `L S D D E`, `L S D S E`, `L S D S D E`, `L D S D E` independently.
 
 **Evidence.** Tagged-reference agreement per sequence; exactly one owner; no duplicate diffuse
-transfer; `L D S D E` stays ordinary; cost and memory measured; terminal mode's deficit quantified
-(64 of 120 sequences at length ≤ 7).
+transfer; `L D S D E` stays ordinary; cost and memory measured. Terminal mode's **sequence**
+coverage is quantified (56 of 120 caustic sequences at length ≤ 7); the image deficit is measured
+here, not inferred from that count.
 
 **Depends.** P1, P4. Touches shared G3 state: coordinate with concurrent G3/LF work.
 
@@ -442,7 +470,7 @@ only; `rej` rejected with evidence.
 | B3 | Surface ownership, connected components, chart boundaries | P2 | Impl |
 | B4 | Bounded tile/cell allocation | P2 | Impl |
 | B5 | Non-planar, non-rectangular, patch-crossing charts | P2 | Impl, qualification |
-| C1 | Corrected progressive density estimation | P4 | Impl, corrected normalisation |
+| C1 | Corrected progressive density estimation | P4 | Impl; `D += ΔΦ/Z`, divide by cumulative roots; empty-batch and batch-invariance tests |
 | C2 | Cumulative-emission bandwidth schedule | P2, P4 | Impl |
 | C3 | Deferred reconstruction from unsmoothed flux | P2 | Impl |
 | C4 | Conservative finite-volume accumulation | P2 | Impl |
@@ -459,7 +487,7 @@ only; `rej` rejected with evidence.
 | D6 | Variance-balanced allocation | P8 | exp |
 | D7 | Pilot-trained directional guiding | P8 | exp, optional |
 | D8 | Bounded rough-interface splitting | P8 | exp |
-| D9 | Source-domain stratification | P8 | qual |
+| D9 | Source-domain stratification | P8 | Control only: does not survive rough transmission; measured as a negative result |
 | D10 | Equal-work and equal-quality comparisons | P8, P11 | Impl, qualification |
 | E1 | Continuous signed dual reconstruction | P7 | Impl |
 | E2 | Basis-consistent non-negative projection | P7 | Impl, corrected vector |
@@ -470,6 +498,8 @@ only; `rej` rejected with evidence.
 | E7 | Neutral, coloured, dispersive, mixed references | P1, P7 | Impl |
 | E8 | Bounded spectral multi-bounce diffuse experiment | P7 | exp |
 | E9 | Preserve D1 RGB unless a better product is proved | P7 | gate |
+| E10 | Joint-field versus separate-channel spectral reconstruction | P7 | exp; compare conditioning, memory, attribution and cost |
+| E11 | Local and propagated caustic colour agree | P4, P7 | qualification; one field, one projection |
 | F1 | Directional records and gathers | P6 | Impl |
 | F2 | Sufficient moments for separable receivers | P6 | exp |
 | F3 | Coupled dielectric diffuse and sheen | P6 | Impl |
@@ -477,6 +507,7 @@ only; `rej` rejected with evidence.
 | F5 | Exclusive ownership across retained and explicit transport | P5, P6 | Impl, qualification |
 | F6 | Demonstrate each scattering sequence independently | P1, P5 | Impl, qualification |
 | F7 | No blanket coverage claims | P5, P6 | Impl, labels |
+| F8 | Error-bounded angular compression for directional receivers | P6 | exp; only if the compact basis meets the receiver falsifiers |
 | G1 | Refinement from concentrated illumination and near-field geometry | P9 | Impl |
 | G2 | Conservative fine/coarse transfer | P9 | Impl |
 | G3 | Correct patchwise source and reflectance integration | P9 | Impl |
@@ -485,6 +516,7 @@ only; `rej` rejected with evidence.
 | G6 | Conditioning and convergence | P9 | Impl, measured |
 | G7 | Interaction with D2/D4 | P9, P10 | Integration |
 | G8 | Flux versus spatial origin of secondary illumination | P9 | qualification |
+| C10 | Conservative fine-to-coarse and coarse-to-fine restriction | P2, P9 | Impl; area and reflectance weights; conservation test |
 | H1 | Effective sample size and zero-hit variance | P2, P4 | Impl |
 | H2 | Independent replicates, covariance | P7, P8 | Impl |
 | H3 | Bias versus variance separation | P2, P11 | Impl |
@@ -680,5 +712,6 @@ decisions, rejected alternatives, known failures and the next ready work. The re
 single source of coverage truth; a row moves only with evidence.
 
 **Acceptance boundary.** The plan is accepted when the owner approves the decomposition, the
-dependency order and the qualification criteria, and adjudicates U1, U3 and U4 after their evidence
-exists. Until then PR #586 stays draft and no implementation starts.
+dependency order and the qualification criteria. U1, U3 and U4 stay open at acceptance: their
+evidence arrives at C3, C4 and C5, and the owner adjudicates them there. Implementation starts only
+after plan acceptance; until then PR #586 stays draft and no production code is written.

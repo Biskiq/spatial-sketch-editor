@@ -240,6 +240,11 @@ and why the receiver estimate stays an irradiance.
 
 ### 4.3 Deposit predicate
 
+> **Superseded by D2** in [`g4-programme.md`](./g4-programme.md#2-settled-decisions): score incident
+> power at the first diffuse opportunity, before lobe selection, and end that scored history. The
+> selected-lobe rule below is the original design and is not authoritative. The matched-index
+> paragraph stands.
+
 A photon deposits **only if at least one designated specular event has occurred since emission**
 and the sampled lobe at the current opaque surface is diffuse. A photon that reaches a diffuse
 surface with no specular event is the direct class `L D`, which D1 already owns (including its
@@ -341,6 +346,10 @@ per-cell table is small and may stay in the worker.
 
 ### 5.6 Per-source channels and the exact form of a gain edit
 
+> **Superseded by D8** and adjudications §10: photons keep their original sampling compensation, and
+> a gain edit scales the retained source channel by `g'/g`. The normaliser derivation below is the
+> rejected alternative.
+
 Each deposit records its source index and a **gain-free weight** `Φ_i / w_i`, where `w_i` is the same
 selection weight `transport/lights.ts` uses. The query applies the current normaliser `Σw / N` and
 the current gain. This is the "separately accumulated source channel" that provably scales, and the
@@ -358,6 +367,10 @@ per-wavelength power, and invalidates the channel globally. A point-source gain 
 Sun-angle edit is not.
 
 ### 5.7 Spectral storage and the RGB estimate
+
+> **Superseded by D9/D10**: accumulate the signed continuous dual weights plus a radiometric channel
+> and project once after summation. The per-deposit wavelength storage below is not the production
+> design.
 
 Deposits store `(position, normal, cell, source, λ, flux)`. The RGB estimate is produced at gather
 time. Two candidate reconstructions and their problems are the subject of Packet 1; the brief's
