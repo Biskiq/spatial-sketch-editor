@@ -394,7 +394,7 @@ export function cubeFaceUV(
 	let v: number;
 	if (ax >= ay && ax >= az) {
 		face = normal[0] >= 0 ? 0 : 1;
-		u = ((rel[2] / hz) * (normal[0] >= 0 ? 1 : -1));
+		u = (rel[2] / hz) * (normal[0] >= 0 ? 1 : -1);
 		v = rel[1] / hy;
 	} else if (ay >= az) {
 		face = normal[1] >= 0 ? 2 : 3;
@@ -409,12 +409,7 @@ export function cubeFaceUV(
 }
 
 /** Project a point onto a named cube face's face-local UV (no normal needed). */
-function projectFaceUV(
-	point: Vec3,
-	face: number,
-	center: Vec3,
-	half: Vec3,
-): [number, number] {
+function projectFaceUV(point: Vec3, face: number, center: Vec3, half: Vec3): [number, number] {
 	const rel = sub(point, center);
 	const hx = Math.max(1e-9, half[0]);
 	const hy = Math.max(1e-9, half[1]);
@@ -574,22 +569,14 @@ function cellAt(
 		if (!(dot(hit.geometricNormal, d) > 0)) return invalidCell();
 		const rawOutward = normalize(hit.shadingNormal) ?? normalize(hit.geometricNormal);
 		if (rawOutward === null) return invalidCell();
-		const outward =
-			dot(rawOutward, hit.geometricNormal) < 0 ? mul(rawOutward, -1) : rawOutward;
+		const outward = dot(rawOutward, hit.geometricNormal) < 0 ? mul(rawOutward, -1) : rawOutward;
 		// G3 frame at an exit: +z is the arrival-side (inward) normal, so the
 		// direction away from the surface back into the solid is `-d` in local
 		// coordinates and eta = n_outside / n_inside = 1 / ior.
 		const inward = mul(outward, -1);
 		const [tx, bx] = tangentFrame(inward);
 		const wo = toLocal(mul(d, -1), tx, bx, inward);
-		const sample = sampleDielectric(
-			{ eta: 1 / ior, roughness: 0 },
-			wo,
-			1,
-			0.5,
-			0.5,
-			'radiance',
-		);
+		const sample = sampleDielectric({ eta: 1 / ior, roughness: 0 }, wo, 1, 0.5, 0.5, 'radiance');
 		if (sample === null || sample.event === 'reflection') {
 			tir += 1;
 			if (tir > SOLID_EXIT_MAX_TIR) return invalidCell();
@@ -607,8 +594,7 @@ function cellAt(
 		// Independent derivation must agree with the production dielectric
 		// sample at the final exit; disagreement is a convention defect.
 		const independent = refractFromInside(d, outward, ior);
-		if (independent === null || dot(independent, outgoing) < 0.99999)
-			return invalidCell();
+		if (independent === null || dot(independent, outgoing) < 0.99999) return invalidCell();
 		sequence.push(branchOf(hit.triangle));
 		return {
 			offset: sub(hit.point, entry),
@@ -626,11 +612,7 @@ function cellAt(
 	return invalidCell();
 }
 
-function matchesCell(
-	stored: Cell,
-	exact: Cell,
-	size: number,
-): boolean {
+function matchesCell(stored: Cell, exact: Cell, size: number): boolean {
 	if (stored.valid !== exact.valid) return false;
 	if (!stored.valid) return true;
 	if (stored.branch !== exact.branch) return false;
@@ -755,7 +737,15 @@ function fitCellGradients(
 				ndvb += t * daBeta;
 			}
 		}
-		return { ...base, offsetA, offsetB, normalDUA: ndua, normalDUB: ndub, normalDVA: ndva, normalDVB: ndvb };
+		return {
+			...base,
+			offsetA,
+			offsetB,
+			normalDUA: ndua,
+			normalDUB: ndub,
+			normalDVA: ndva,
+			normalDVB: ndvb,
+		};
 	}
 	const accumulate = (pick: (cell: Cell, base: Cell) => number) => {
 		let ra1 = 0;
@@ -806,8 +796,7 @@ const PROBE_DIRECTIONS: readonly Vec3[] = (() => {
 		[1, 0],
 		[1, 1],
 	] as const)
-		for (let face = 0; face < 6; face += 1)
-			out.push(cubeDirectionDecode(face, fx, fy));
+		for (let face = 0; face < 6; face += 1) out.push(cubeDirectionDecode(face, fx, fy));
 	return out;
 })();
 
@@ -851,11 +840,7 @@ function rawNode(
 	};
 }
 
-function decodeRowCells(
-	table: SolidExitTable,
-	patch: number,
-	row: number,
-): Cell | null {
+function decodeRowCells(table: SolidExitTable, patch: number, row: number): Cell | null {
 	const raw = rawNode(table, patch, row);
 	if (!raw.valid) return null;
 	const direction = refractFromInside(raw.internal, raw.normal, table.ior);
@@ -1075,8 +1060,7 @@ export function sampleSolidExitTable(
 	// solid; it needs no directional interpolation. Only a TIR chain blends
 	// the final internal exit direction. The outgoing direction and exit
 	// Fresnel are then derived analytically by Snell/Fresnel.
-	const internal =
-		c00.tir === 0 ? queryInternal : normalize(blendedInternal);
+	const internal = c00.tir === 0 ? queryInternal : normalize(blendedInternal);
 	if (internal === null) return invalid;
 	const directionOut = refractFromInside(internal, normalOut, table.ior);
 	if (directionOut === null) return invalid;
@@ -1132,13 +1116,29 @@ function clipPolygon(poly: P2[], u0: number, u1: number, v0: number, v1: number)
 		const t = (edge - a[1]) / (b[1] - a[1]);
 		return [a[0] + t * (b[0] - a[0]), edge];
 	};
-	let p = clip(poly, (q) => q[0] >= u0, (a, b) => ix(a, b, u0));
+	let p = clip(
+		poly,
+		(q) => q[0] >= u0,
+		(a, b) => ix(a, b, u0),
+	);
 	if (p.length < 3) return [];
-	p = clip(p, (q) => q[0] <= u1, (a, b) => ix(a, b, u1));
+	p = clip(
+		p,
+		(q) => q[0] <= u1,
+		(a, b) => ix(a, b, u1),
+	);
 	if (p.length < 3) return [];
-	p = clip(p, (q) => q[1] >= v0, (a, b) => iy(a, b, v0));
+	p = clip(
+		p,
+		(q) => q[1] >= v0,
+		(a, b) => iy(a, b, v0),
+	);
 	if (p.length < 3) return [];
-	p = clip(p, (q) => q[1] <= v1, (a, b) => iy(a, b, v1));
+	p = clip(
+		p,
+		(q) => q[1] <= v1,
+		(a, b) => iy(a, b, v1),
+	);
 	return p.length >= 3 ? p : [];
 }
 
@@ -1159,18 +1159,11 @@ function polygonAreaCentroid(poly: readonly P2[]): { area: number; x: number; y:
 	return { area: Math.abs(area), x: cx / (6 * area), y: cy / (6 * area) };
 }
 
-function uvBarycentric(
-	p: P2,
-	u0: P2,
-	u1: P2,
-	u2: P2,
-): [number, number, number] | null {
+function uvBarycentric(p: P2, u0: P2, u1: P2, u2: P2): [number, number, number] | null {
 	const det = (u1[0] - u0[0]) * (u2[1] - u0[1]) - (u2[0] - u0[0]) * (u1[1] - u0[1]);
 	if (Math.abs(det) < 1e-15) return null;
-	const w1 =
-		((p[0] - u0[0]) * (u2[1] - u0[1]) - (u2[0] - u0[0]) * (p[1] - u0[1])) / det;
-	const w2 =
-		((u1[0] - u0[0]) * (p[1] - u0[1]) - (p[0] - u0[0]) * (u1[1] - u0[1])) / det;
+	const w1 = ((p[0] - u0[0]) * (u2[1] - u0[1]) - (u2[0] - u0[0]) * (p[1] - u0[1])) / det;
+	const w2 = ((u1[0] - u0[0]) * (p[1] - u0[1]) - (p[0] - u0[0]) * (u1[1] - u0[1])) / det;
 	const w0 = 1 - w1 - w2;
 	if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) return null;
 	const sum = w0 + w1 + w2;
@@ -1204,7 +1197,10 @@ function multiplySample(
 }
 
 /** Weld triangles into smooth branches: shared position+normal corners connect. */
-function buildBranches(triangles: readonly SolidExitTriangle[], size: number): {
+function buildBranches(
+	triangles: readonly SolidExitTriangle[],
+	size: number,
+): {
 	ids: number[];
 	count: number;
 } {
@@ -1348,7 +1344,12 @@ function pickProbeSamples(samples: readonly Sample[], rep: Sample): Sample[] {
 	return picks;
 }
 
-function probeDiffers(state: BuildState, rep: Sample, sample: Sample, directions: readonly Vec3[]): boolean {
+function probeDiffers(
+	state: BuildState,
+	rep: Sample,
+	sample: Sample,
+	directions: readonly Vec3[],
+): boolean {
 	for (const direction of directions) {
 		const a = cellAt(
 			rep.point,
@@ -1466,16 +1467,7 @@ function reconstructFromCells(
 		c00.tir === 0
 			? queryInternal
 			: normalize(
-					blendRange(
-						c00.internal,
-						c10.internal,
-						c01.internal,
-						c11.internal,
-						w00,
-						w10,
-						w01,
-						w11,
-					),
+					blendRange(c00.internal, c10.internal, c01.internal, c11.internal, w00, w10, w01, w11),
 				);
 	if (internal === null) return null;
 	const directionOut = refractFromInside(internal, normal, ior);
@@ -1499,13 +1491,7 @@ function reconstructFromCells(
 	};
 }
 
-function queryPointDirection(
-	face: number,
-	ix: number,
-	iy: number,
-	fx: number,
-	fy: number,
-): Vec3 {
+function queryPointDirection(face: number, ix: number, iy: number, fx: number, fy: number): Vec3 {
 	const res = SOLID_EXIT_DIRECTION_FACE_RES;
 	return cubeDirectionDecode(face, (ix + fx) / (res - 1), (iy + fy) / (res - 1));
 }
@@ -1671,11 +1657,7 @@ function* validateLeaf(
 	return leaf.cells.some((cell) => cell.valid) ? 'ok' : 'refused';
 }
 
-function pickExtremeSamples(
-	samples: readonly Sample[],
-	rep: Sample,
-	max: number,
-): Sample[] {
+function pickExtremeSamples(samples: readonly Sample[], rep: Sample, max: number): Sample[] {
 	if (samples.length <= 1) return [];
 	const scored = samples
 		.filter((sample) => sample !== rep)
@@ -1813,11 +1795,9 @@ function detectAnalyticSphere(
 		const phi = i * Math.PI * (3 - Math.sqrt(5));
 		const n: Vec3 = [Math.cos(phi) * ring, y, Math.sin(phi) * ring];
 		const [t, b] = sphereTangentPair(n);
-		const tilt = (i % 2 === 0 ? 0.0 : 0.35);
+		const tilt = i % 2 === 0 ? 0.0 : 0.35;
 		const tangent = add(mul(t, Math.cos(i * 1.7)), mul(b, Math.sin(i * 1.7)));
-		const d = normalize(
-			add(mul(n, -Math.cos(tilt)), mul(tangent, Math.sin(tilt))),
-		);
+		const d = normalize(add(mul(n, -Math.cos(tilt)), mul(tangent, Math.sin(tilt))));
 		if (d === null) return null;
 		const p = add(center, mul(n, radius));
 		const expectedDistance = -2 * dot(sub(p, center), d);
@@ -1913,7 +1893,9 @@ function buildAnalyticSphereTable(
 	};
 }
 
-function* buildGenerator(input: SolidExitTableInput): Generator<number, SolidExitTable | null, void> {
+function* buildGenerator(
+	input: SolidExitTableInput,
+): Generator<number, SolidExitTable | null, void> {
 	const started = performance.now();
 	const { bounds, triangles, cast } = input;
 	if (triangles.length === 0) return null;
@@ -2082,13 +2064,9 @@ function* buildGenerator(input: SolidExitTableInput): Generator<number, SolidExi
 		a.face !== b.face ? a.face - b.face : a.y !== b.y ? a.y - b.y : a.x - b.x,
 	);
 	const patchCount = leaves.length;
-	const lookup = new Float32Array(6 * SOLID_EXIT_LOOKUP_RES ** 2).fill(
-		SOLID_EXIT_LOOKUP_SENTINEL,
-	);
+	const lookup = new Float32Array(6 * SOLID_EXIT_LOOKUP_RES ** 2).fill(SOLID_EXIT_LOOKUP_SENTINEL);
 	const intervals = SOLID_EXIT_DIRECTION_INTERVALS;
-	const support = new Uint8Array(
-		patchCount * 6 * SOLID_EXIT_INTERVALS_PER_FACE,
-	);
+	const support = new Uint8Array(patchCount * 6 * SOLID_EXIT_INTERVALS_PER_FACE);
 	const width = patchCount * SOLID_EXIT_TEXELS;
 	const height = SOLID_EXIT_DIRECTION_COUNT;
 	const table = new Float32Array(width * (height + 1) * 4);
@@ -2100,8 +2078,7 @@ function* buildGenerator(input: SolidExitTableInput): Generator<number, SolidExi
 				const lx = leaf.x + dx;
 				const ly = leaf.y + dy;
 				if (lx >= SOLID_EXIT_LOOKUP_RES || ly >= SOLID_EXIT_LOOKUP_RES) continue;
-				lookup[leaf.face * SOLID_EXIT_LOOKUP_RES ** 2 + ly * SOLID_EXIT_LOOKUP_RES + lx] =
-					patch;
+				lookup[leaf.face * SOLID_EXIT_LOOKUP_RES ** 2 + ly * SOLID_EXIT_LOOKUP_RES + lx] = patch;
 			}
 		for (let s = 0; s < 6 * SOLID_EXIT_INTERVALS_PER_FACE; s += 1)
 			support[s * patchCount + patch] = leaf.support[s]!;
@@ -2253,8 +2230,7 @@ export async function buildSolidExitTableCooperative(
 	const generator = buildGenerator(input);
 	const sliceMs = options.sliceMs ?? 8;
 	let sliceStart = performance.now();
-	const aborted = () =>
-		options.signal?.aborted === true || options.cancelled?.() === true;
+	const aborted = () => options.signal?.aborted === true || options.cancelled?.() === true;
 	try {
 		for (;;) {
 			if (aborted()) return null;

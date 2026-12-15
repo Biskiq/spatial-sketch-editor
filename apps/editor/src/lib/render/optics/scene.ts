@@ -314,19 +314,25 @@ export class OpticalScene {
 		materialIndices: readonly number[],
 	): {
 		triangles: SolidExitTriangle[];
-		cast: (origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number) => SolidExitCastHit | null;
+		cast: (
+			origin: readonly [number, number, number],
+			direction: readonly [number, number, number],
+			maxDistance: number,
+		) => SolidExitCastHit | null;
 		bounds: { min: [number, number, number]; max: [number, number, number] };
 	} | null {
 		const mesh = this.#meshes.get(meshKey);
 		if (!mesh) return null;
-		const ranges = mesh.ranges.filter(({ range }) =>
-			materialIndices.includes(range.materialIndex),
-		);
+		const ranges = mesh.ranges.filter(({ range }) => materialIndices.includes(range.materialIndex));
 		if (ranges.length === 0) return null;
 		const position = mesh.data.position;
 		const normalAttribute = mesh.data.attributes.normal;
 		const triangles: SolidExitTriangle[] = [];
-		const readVec = (values: Float32Array | undefined, id: number, fallback: [number, number, number]): [number, number, number] => {
+		const readVec = (
+			values: Float32Array | undefined,
+			id: number,
+			fallback: [number, number, number],
+		): [number, number, number] => {
 			if (!values) return fallback;
 			return [values[id * 3]!, values[id * 3 + 1]!, values[id * 3 + 2]!];
 		};
@@ -352,7 +358,8 @@ export class OpticalScene {
 					ab[0] * ac[1] - ab[1] * ac[0],
 				];
 				const l = Math.hypot(cross[0], cross[1], cross[2]);
-				const geom: [number, number, number] = l > 0 ? [cross[0] / l, cross[1] / l, cross[2] / l] : [0, 0, 1];
+				const geom: [number, number, number] =
+					l > 0 ? [cross[0] / l, cross[1] / l, cross[2] / l] : [0, 0, 1];
 				triangles.push({
 					a,
 					b,
@@ -430,7 +437,10 @@ export class OpticalScene {
 		return {
 			triangles,
 			cast,
-			bounds: { min: mesh.bounds.min.toArray() as [number, number, number], max: mesh.bounds.max.toArray() as [number, number, number] },
+			bounds: {
+				min: mesh.bounds.min.toArray() as [number, number, number],
+				max: mesh.bounds.max.toArray() as [number, number, number],
+			},
 		};
 	}
 

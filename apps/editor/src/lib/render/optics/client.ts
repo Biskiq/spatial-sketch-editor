@@ -276,7 +276,10 @@ export function createWorldOpticalQueries(
 		if (combined.aborted) return aborted();
 		const install = await accept();
 		if (stale(expected, combined) || install.status !== 'installed')
-			return { status: 'superseded', reason: install.status === 'installed' ? 'superseded' : install.reason };
+			return {
+				status: 'superseded',
+				reason: install.status === 'installed' ? 'superseded' : install.reason,
+			};
 		try {
 			const response = await request(
 				{
@@ -292,7 +295,8 @@ export function createWorldOpticalQueries(
 			if (stale(expected, combined)) return aborted();
 			const lost = incompleteGeometry();
 			if (lost !== null) return { status: 'superseded', reason: 'incomplete-world:' + lost };
-			if (response.kind !== 'solid-table') return { status: 'error', reason: 'unexpected-worker-response' };
+			if (response.kind !== 'solid-table')
+				return { status: 'error', reason: 'unexpected-worker-response' };
 			if (response.table !== null) return { status: 'ready', table: response.table };
 			const reason = response.reason ?? 'solid-table-refused';
 			if (reason === 'superseded') return { status: 'superseded', reason };

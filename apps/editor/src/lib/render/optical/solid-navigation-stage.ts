@@ -64,7 +64,10 @@ export type SolidReflectionScope = {
 	at(
 		anchor: readonly [number, number, number],
 		compiled?: CompiledLayoutGeometry,
-		bounds?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] },
+		bounds?: {
+			readonly min: readonly [number, number, number];
+			readonly max: readonly [number, number, number];
+		},
 	): ReflectionBinding | null;
 	readonly localPhase: 'none' | 'fallback' | 'local';
 };
@@ -133,10 +136,10 @@ type Binding = {
 	reflectionId: number | null;
 };
 
-const qualified = (admission: SolidAdmission | undefined): admission is Extract<
-	SolidAdmission,
-	{ status: 'qualified' }
-> => admission?.status === 'qualified' && typeof admission.mesh === 'string';
+const qualified = (
+	admission: SolidAdmission | undefined,
+): admission is Extract<SolidAdmission, { status: 'qualified' }> =>
+	admission?.status === 'qualified' && typeof admission.mesh === 'string';
 
 const centre = (admission: Extract<SolidAdmission, { status: 'qualified' }>) =>
 	[
@@ -222,11 +225,7 @@ export function createSolidNavigationStage(options: SolidNavigationStageOptions)
 			bindings: currentBindings,
 			pending: pending.size,
 			refusals:
-				nestedRefusals +
-				deformingRefusals +
-				componentRefusals +
-				scaledRefusals +
-				tableRefusals,
+				nestedRefusals + deformingRefusals + componentRefusals + scaledRefusals + tableRefusals,
 			tableRefusals,
 			nestedRefusals,
 			deformingRefusals,
@@ -446,9 +445,7 @@ export function createSolidNavigationStage(options: SolidNavigationStageOptions)
 		all: readonly Extract<SolidAdmission, { status: 'qualified' }>[],
 	): boolean {
 		return all.some(
-			(other) =>
-				other !== admission &&
-				(contains(admission, other) || contains(other, admission)),
+			(other) => other !== admission && (contains(admission, other) || contains(other, admission)),
 		);
 	}
 
@@ -536,11 +533,7 @@ export function createSolidNavigationStage(options: SolidNavigationStageOptions)
 					restore(mesh);
 					continue;
 				}
-				const key = solidTableKey(
-					admission.mesh,
-					admission.medium.key,
-					admission.materialIndices,
-				);
+				const key = solidTableKey(admission.mesh, admission.medium.key, admission.materialIndices);
 				const existing = bindings.get(mesh);
 				if (existing) {
 					if (existing.tableKey !== key || mesh.material !== existing.material.material) {

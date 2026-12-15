@@ -169,13 +169,15 @@ function fresnelNode(cosI: TslNode, n1: TslNode, n2: TslNode): TslNode {
 	const eta = n1.div(n2);
 	const sinT2 = eta.mul(eta).mul(float(1).sub(cosI.mul(cosI)));
 	const cosT = sqrt(float(1).sub(sinT2).max(0));
-	const rs = n1.mul(cosI).sub(n2.mul(cosT)).div(n1.mul(cosI).add(n2.mul(cosT)));
-	const rp = n2.mul(cosI).sub(n1.mul(cosT)).div(n2.mul(cosI).add(n1.mul(cosT)));
-	return select(
-		sinT2.greaterThanEqual(1),
-		1,
-		rs.mul(rs).add(rp.mul(rp)).mul(0.5),
-	);
+	const rs = n1
+		.mul(cosI)
+		.sub(n2.mul(cosT))
+		.div(n1.mul(cosI).add(n2.mul(cosT)));
+	const rp = n2
+		.mul(cosI)
+		.sub(n1.mul(cosT))
+		.div(n2.mul(cosI).add(n1.mul(cosT)));
+	return select(sinT2.greaterThanEqual(1), 1, rs.mul(rs).add(rp.mul(rp)).mul(0.5));
 }
 
 export type SolidNavigationTableTextures = {
@@ -345,14 +347,10 @@ export function createSolidNavigationMaterial(
 	};
 
 	const screenSample = (point: TslNode): { sample: TslNode; valid: TslNode } => {
-		const exitClip = cameraProjectionMatrix
-			.mul(cameraViewMatrix)
-			.mul(vec4(point, 1));
+		const exitClip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(point, 1));
 		const exitNdc = exitClip.xy.div(exitClip.w);
 		const exitUv = exitNdc.mul(0.5).add(0.5);
-		const fragClip = cameraProjectionMatrix
-			.mul(cameraViewMatrix)
-			.mul(vec4(positionWorld, 1));
+		const fragClip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(positionWorld, 1));
 		const fragUv = fragClip.xy.div(fragClip.w).mul(0.5).add(0.5);
 		const uv = screenUV.add(exitUv.sub(fragUv));
 		const valid = exitClip.w
@@ -367,11 +365,7 @@ export function createSolidNavigationMaterial(
 		};
 	};
 
-	const radiance = (
-		point: TslNode,
-		direction: TslNode,
-		preferPmrem: boolean,
-	): TslNode => {
+	const radiance = (point: TslNode, direction: TslNode, preferPmrem: boolean): TslNode => {
 		const screen = screenSample(point);
 		const local = localActive.mul(reflectionActive).greaterThan(0.5);
 		const analytic = reflectionActive.greaterThan(0.5);
@@ -382,21 +376,13 @@ export function createSolidNavigationMaterial(
 			return select(
 				local,
 				pmremValue,
-				select(
-					analytic,
-					pmremValue,
-					select(screen.valid, screen.sample, vec3(0.04)),
-				),
+				select(analytic, pmremValue, select(screen.valid, screen.sample, vec3(0.04))),
 			);
 		}
 		return select(
 			local,
 			pmremValue,
-			select(
-				screen.valid,
-				screen.sample,
-				select(analytic, pmremValue, vec3(0.04)),
-			),
+			select(screen.valid, screen.sample, select(analytic, pmremValue, vec3(0.04))),
 		);
 	};
 
@@ -421,7 +407,10 @@ export function createSolidNavigationMaterial(
 			const r2 = sphereRadius.mul(sphereRadius);
 			const c = dot(o, o).sub(r2);
 			const disc = b.mul(b).sub(a.mul(4).mul(c));
-			const t = b.negate().add(sqrt(disc.max(0))).div(a.mul(2));
+			const t = b
+				.negate()
+				.add(sqrt(disc.max(0)))
+				.div(a.mul(2));
 			const exit = entryLocal.add(d.mul(t));
 			const normalOut = exit.sub(sphereCenter).normalize();
 			const cosI = dot(d, normalOut).max(0).min(1);
@@ -479,15 +468,16 @@ export function createSolidNavigationMaterial(
 			int(0),
 		).x;
 		const patchFloat = floor(lookupValue.add(0.5));
-		const lookupValid = patchFloat
-			.greaterThanEqual(0)
-			.and(patchFloat.lessThan(table.patchCount));
+		const lookupValid = patchFloat.greaterThanEqual(0).and(patchFloat.lessThan(table.patchCount));
 		const patch = int(patchFloat.clamp(0, table.patchCount - 1));
 
 		const res = table.directionFaceRes;
 		const intervals = res - 1;
 		const dir = cubeDirectionNode(directionLocal, res);
-		const r00 = dir.face.mul(res * res).add(dir.iy.mul(res)).add(dir.ix);
+		const r00 = dir.face
+			.mul(res * res)
+			.add(dir.iy.mul(res))
+			.add(dir.ix);
 		const r10 = r00.add(1);
 		const r01 = r00.add(res);
 		const r11 = r01.add(1);
@@ -508,11 +498,7 @@ export function createSolidNavigationMaterial(
 			.mul(intervals * intervals)
 			.add(dir.iy.mul(intervals))
 			.add(dir.ix);
-		const supportValue = textureLoad(
-			supportNode,
-			ivec2(patch, supportRow),
-			int(0),
-		).x;
+		const supportValue = textureLoad(supportNode, ivec2(patch, supportRow), int(0)).x;
 		const supportValid = supportValue.greaterThan(0.0);
 
 		const f00 = k00.t4.z;
@@ -543,11 +529,7 @@ export function createSolidNavigationMaterial(
 			.and(tirsEqual);
 
 		// Affine entry-position model: metadata row stores each patch representative.
-		const meta = textureLoad(
-			tableNode,
-			ivec2(nodeBase, int(table.directionCount)),
-			int(0),
-		);
+		const meta = textureLoad(tableNode, ivec2(nodeBase, int(table.directionCount)), int(0));
 		// The affine entry model is expressed in the ENTRY patch face plane,
 		// not the direction cube face used for directional interpolation.
 		const faceF = float(face);
@@ -570,10 +552,7 @@ export function createSolidNavigationMaterial(
 			const bitangent = crossNode(baseNormal, tangent);
 			const alpha = node.t3.z.mul(da).add(node.t3.w.mul(db));
 			const beta = node.t4.x.mul(da).add(node.t4.y.mul(db));
-			const normal = baseNormal
-				.add(tangent.mul(alpha))
-				.add(bitangent.mul(beta))
-				.normalize();
+			const normal = baseNormal.add(tangent.mul(alpha)).add(bitangent.mul(beta)).normalize();
 			return {
 				offset,
 				normal,
@@ -671,21 +650,13 @@ export function createSolidNavigationMaterial(
 	const exitDirWorldFront = (
 		mat3(modelWorldMatrix).mul(frontTable.direction) as TslNode
 	).normalize();
-	const distanceScaleFront = (
-		mat3(modelWorldMatrix).mul(dInLocal) as TslNode
-	).length();
-	const attenuationFront = exp(
-		sigma.negate().mul(frontTable.distance.mul(distanceScaleFront)),
-	);
+	const distanceScaleFront = (mat3(modelWorldMatrix).mul(dInLocal) as TslNode).length();
+	const attenuationFront = exp(sigma.negate().mul(frontTable.distance.mul(distanceScaleFront)));
 	const transmittedFront = radiance(exitWorldFront, exitDirWorldFront, false)
 		.mul(frontTable.transmission)
 		.mul(attenuationFront)
 		.mul(float(1).sub(entryFresnel));
-	const reflectedFront = radiance(
-		positionWorld,
-		wi.reflect(nEntry),
-		true,
-	).mul(entryFresnel);
+	const reflectedFront = radiance(positionWorld, wi.reflect(nEntry), true).mul(entryFresnel);
 	const frontColor = reflectedFront.add(transmittedFront);
 
 	const cosIOut = dot(wi, nGeomWorld).max(0).min(1);
@@ -706,22 +677,12 @@ export function createSolidNavigationMaterial(
 	const reflectedBack = radiance(positionWorld, dReflectWorld, true)
 		.mul(attenuationInside)
 		.mul(exitFresnel);
-	const dReflectLocal = (
-		mat3(modelWorldMatrixInverse).mul(dReflectWorld) as TslNode
-	).normalize();
+	const dReflectLocal = (mat3(modelWorldMatrixInverse).mul(dReflectWorld) as TslNode).normalize();
 	const tirTable = sampleTable(pLocal, nLocal, dReflectLocal);
-	const exitWorldTir = modelWorldMatrix.mul(
-		vec4(pLocal.add(tirTable.offset), 1),
-	).xyz;
-	const exitDirWorldTir = (
-		mat3(modelWorldMatrix).mul(tirTable.direction) as TslNode
-	).normalize();
-	const distanceScaleTir = (
-		mat3(modelWorldMatrix).mul(dReflectLocal) as TslNode
-	).length();
-	const attenuationTir = exp(
-		sigma.negate().mul(tirTable.distance.mul(distanceScaleTir)),
-	);
+	const exitWorldTir = modelWorldMatrix.mul(vec4(pLocal.add(tirTable.offset), 1)).xyz;
+	const exitDirWorldTir = (mat3(modelWorldMatrix).mul(tirTable.direction) as TslNode).normalize();
+	const distanceScaleTir = (mat3(modelWorldMatrix).mul(dReflectLocal) as TslNode).length();
+	const attenuationTir = exp(sigma.negate().mul(tirTable.distance.mul(distanceScaleTir)));
 	const transmittedTir = radiance(exitWorldTir, exitDirWorldTir, false)
 		.mul(tirTable.transmission)
 		.mul(attenuationTir)

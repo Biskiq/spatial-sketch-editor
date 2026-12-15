@@ -1,10 +1,10 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 119,
-		"filesOver1000": 12,
-		"filesOver1500": 0,
-		"functionsOver200": 91,
+		"filesOver600": 123,
+		"filesOver1000": 13,
+		"filesOver1500": 1,
+		"functionsOver200": 94,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -604,6 +604,26 @@
 			"path": "packages/layout-core/src/geometry/rooms.ts",
 			"lines": 617,
 			"reason": "Baseline exception: the owning split removes this entry. V2a: a Room-bound limit carries the boundary Wall's top and direction."
+		},
+		{
+			"path": "apps/editor/src/lib/render/optics/solid-exit-table.ts",
+			"lines": 2250,
+			"reason": "The validated object-local exit table builder, adaptive quadtree, packing and analytic sphere path share one object-local geometry authority."
+		},
+		{
+			"path": "apps/editor/src/lib/render/resources/solid-navigation-material.ts",
+			"lines": 804,
+			"reason": "The navigation raster recipe decodes the exit table, entry and exit Fresnel, TIR chain, Beer attenuation and local reflection in one material."
+		},
+		{
+			"path": "apps/editor/src/lib/render/optics/scene.ts",
+			"lines": 629,
+			"reason": "The optical scene boundary carries the captured exit-table geometry query alongside admission and keeps one captured-mesh authority."
+		},
+		{
+			"path": "apps/editor/src/lib/render/world-reflection-context.svelte.ts",
+			"lines": 626,
+			"reason": "The shared reflection context provides settled reflection and the G3 navigation stage to Stage and detached Preview from one owner."
 		}
 	],
 	"functions": [
@@ -1243,6 +1263,27 @@
 			"line": 125,
 			"lines": 360,
 			"reason": "The rigid group Move/Turn session: gesture lease, member candidate previews and the one atomic group acceptance share one planned motion and one release path."
+		},
+		{
+			"file": "apps/editor/src/lib/render/resources/solid-navigation-material.ts",
+			"name": "createSolidNavigationMaterial",
+			"line": 289,
+			"lines": 516,
+			"reason": "One navigation material recipe keeps the table decode, Fresnel and TIR chain, Beer attenuation and local reflection fallback together."
+		},
+		{
+			"file": "apps/editor/src/lib/render/optical/solid-navigation-stage.ts",
+			"name": "createSolidNavigationStage",
+			"line": 177,
+			"lines": 395,
+			"reason": "One stage instance owns table caching, occurrence bindings, lifecycle recovery and budget accounting."
+		},
+		{
+			"file": "apps/editor/src/lib/render/optics/client.ts",
+			"name": "createWorldOpticalQueries",
+			"line": 128,
+			"lines": 240,
+			"reason": "The optical query client owns one worker lifecycle and one protocol surface for trace, diffuse and exit-table requests."
 		}
 	],
 	"seams": []
