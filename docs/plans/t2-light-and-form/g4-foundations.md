@@ -123,8 +123,11 @@ a human Stage 1 exit review after Stage 1b.
   remain withheld while preserving ordinary geometry hits; admitted sources are owned frozen
   field-only data registered by private identity, with sampling structures derived privately and
   caller-retained candidate buffers unable to alter accepted sampling or plans; validated producer
-  bindings consume immutable owned input generations and refuse scene-generation drift; non-`iid`
-  sampling laws and mismatched producer identity/gain/unit bindings are refused before tracing;
+  bindings consume immutable owned input generations, refuse accessor transport properties and
+  scene-generation drift, and permit token reuse only inside planned `iid` intervals; the resolver
+  function reference is snapshotted while external state read inside its closure remains outside
+  producer ownership; non-`iid` sampling laws and mismatched producer identity/gain/unit bindings
+  are refused before tracing;
   unshaded opaque materials, invalid/stale/ambiguous/uncertain receiver support,
   exhausted medium-stack discovery and V1 uncertainty terminate as `unresolved` with explicit
   `omittedMassBound` and are refused from exact measurement commitment (never converted into

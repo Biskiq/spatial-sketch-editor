@@ -82,17 +82,15 @@ type ValidatedForwardGeneration = {
 	readonly scene: ForwardSceneGeneration;
 };
 
-const VERIFIED_BINDINGS = new WeakMap<
-	object,
-	{
-		readonly ctx: ForwardTransportContext;
-		readonly replicateId: string;
-		readonly firstOrdinal: number;
-		readonly count: number;
-		readonly proposalId: string;
-		readonly generation: ValidatedForwardGeneration;
-	}
->();
+type VerifiedBinding = {
+	readonly ctx: ForwardTransportContext;
+	readonly replicateId: string;
+	readonly firstOrdinal: number;
+	readonly count: number;
+	readonly proposalId: string;
+	readonly generation: ValidatedForwardGeneration;
+};
+const VERIFIED_BINDINGS = new WeakMap<object, VerifiedBinding>();
 
 function captureSceneGeneration(scene: OpticalScene, epoch: Epoch): ForwardSceneGeneration {
 	return Object.freeze({
@@ -104,21 +102,14 @@ function captureSceneGeneration(scene: OpticalScene, epoch: Epoch): ForwardScene
 	});
 }
 
-function sceneGenerationCurrent(g: ForwardSceneGeneration): boolean {
-	return (
-		g.scene.current(g.epoch) &&
-		g.scene.occurrences === g.occurrences &&
-		g.scene.index === g.index &&
-		g.scene.unqualified === g.unqualified
-	);
-}
-
 function assertSceneGenerationCurrent(g: ForwardSceneGeneration): void {
-	if (!sceneGenerationCurrent(g)) {
-		throw new Error(
-			'Producer binding refused (scene-generation-changed): OpticalScene generation changed after validation.',
-		);
-	}
+	if (
+		!g.scene.current(g.epoch) ||
+		g.scene.occurrences !== g.occurrences ||
+		g.scene.index !== g.index ||
+		g.scene.unqualified !== g.unqualified
+	)
+		throw new Error('Producer binding refused (scene-generation-changed).');
 }
 
 /** Resolve the immutable validated transport context bound to a verified token, or null if forged/refused. */
@@ -129,15 +120,26 @@ export function validatedForwardTransportContextFor(
 	return VERIFIED_BINDINGS.get(binding)?.generation.context ?? null;
 }
 
+type ForwardHandles = Pick<ForwardTransportContext, 'scene' | 'domain' | 'plan' | 'source'>;
+
 function ownForwardTransportContext(
 	ctx: ForwardTransportContext,
 	proposalId: string,
+	handles: ForwardHandles,
 ): OwnedForwardTransportContext {
-	const { shading, scene, domain, plan, source, resolveSurfaceAddress, ...inputs } = ctx;
+	const {
+		shading,
+		resolveSurfaceAddress,
+		scene: _scene,
+		domain: _domain,
+		plan: _plan,
+		source: _source,
+		...inputs
+	} = ctx;
 	const ownedInputs = freezeContract({
 		...inputs,
-		limits: { ...DEFAULT_FORWARD_LIMITS, ...(ctx.limits ?? {}) },
-		opaqueProposalMode: ctx.opaqueProposalMode ?? 'label-after-direction',
+		limits: { ...DEFAULT_FORWARD_LIMITS, ...(inputs.limits ?? {}) },
+		opaqueProposalMode: inputs.opaqueProposalMode ?? 'label-after-direction',
 		proposalId,
 	});
 	const ownedShading = new Map<string, SurfaceShading>(
@@ -145,10 +147,7 @@ function ownForwardTransportContext(
 	);
 	return Object.freeze({
 		...ownedInputs,
-		scene,
-		domain,
-		plan,
-		source,
+		...handles,
 		shading: ownedShading,
 		...(resolveSurfaceAddress !== undefined ? { resolveSurfaceAddress } : {}),
 	}) as OwnedForwardTransportContext;
@@ -161,55 +160,45 @@ export function validateForwardProducerBinding(
 	firstOrdinal: number,
 	count: number,
 ): ProducerBindingCheck {
-	const spec = ctx.plan.getSpec();
 	const fail = (reason: string, message: string): ProducerBindingCheck => ({
 		ok: false,
 		reason,
 		message,
 	});
-	if (ctx.source.kind === 'sky' && !ctx.source.field)
+	if (Object.values(Object.getOwnPropertyDescriptors(ctx)).some((d) => !('value' in d)))
+		return fail('invalid-transport-input', 'Accessor properties are not accepted.');
+	const { scene, domain, plan, source } = ctx;
+	const requestedProposalId = ctx.proposalId;
+	const spec = plan.getSpec();
+	if (source.kind === 'sky' && !source.field)
 		return fail('unverifiable-sky-identity', 'Sky field data is missing.');
-	if (!isRegisteredAdmittedForwardSource(ctx.source))
+	if (!isRegisteredAdmittedForwardSource(source))
 		return fail('unregistered-forward-source', 'Source is not admitted.');
-	if (ctx.source.sourceId !== spec.sourceId)
-		return fail(
-			'source-id-mismatch',
-			`Admitted source "${ctx.source.sourceId}" disagrees with SamplingPlan sourceId "${spec.sourceId}".`,
-		);
-	if (Math.abs(ctx.source.storedGain - spec.baseGain) > 1e-12 * Math.max(1, spec.baseGain))
-		return fail(
-			'stored-gain-mismatch',
-			`Admitted source storedGain ${ctx.source.storedGain} disagrees with SamplingPlan baseGain ${spec.baseGain}.`,
-		);
-	if (ctx.domain.snapshotKey !== spec.snapshotKey)
+	if (source.sourceId !== spec.sourceId)
+		return fail('source-id-mismatch', `Source "${source.sourceId}" != "${spec.sourceId}".`);
+	if (Math.abs(source.storedGain - spec.baseGain) > 1e-12 * Math.max(1, spec.baseGain))
+		return fail('stored-gain-mismatch', `Source gain ${source.storedGain} != ${spec.baseGain}.`);
+	if (domain.snapshotKey !== spec.snapshotKey)
 		return fail('snapshot-mismatch', 'Domain snapshotKey disagrees with plan.');
-	const snapshot = ctx.domain.getSnapshot();
-	if (!ctx.scene.current(snapshot.epoch))
+	const snapshot = domain.getSnapshot();
+	if (!scene.current(snapshot.epoch))
 		return fail('scene-epoch-mismatch', 'Scene epoch disagrees with snapshot.');
-	if (ctx.scene.occurrences.size !== snapshot.participants.length)
-		return fail(
-			'scene-snapshot-mismatch',
-			`OpticalScene occurrence count (${ctx.scene.occurrences.size}) disagrees with AcceptedSnapshot participants (${snapshot.participants.length}).`,
-		);
+	if (scene.occurrences.size !== snapshot.participants.length)
+		return fail('scene-snapshot-mismatch', 'Scene occurrence count mismatch.');
 	for (const p of snapshot.participants) {
-		const occ = ctx.scene.occurrences.get(p.path);
+		const occ = scene.occurrences.get(p.path);
 		if (!occ || occ.mesh.data.key !== p.meshRevision || occ.parity !== p.parity)
-			return fail(
-				'scene-snapshot-mismatch',
-				`OpticalScene occurrence "${p.path}" disagrees with AcceptedSnapshot participant.`,
-			);
+			return fail('scene-snapshot-mismatch', 'Scene occurrence disagrees.');
 		for (let i = 0; i < 16; i += 1) {
 			if (Math.abs((occ.record.world[i] ?? 0) - (p.matrix[i] ?? 0)) > 1e-12)
-				return fail(
-					'scene-snapshot-mismatch',
-					`OpticalScene transform for "${p.path}" disagrees with AcceptedSnapshot participant matrix.`,
-				);
+				return fail('scene-snapshot-mismatch', 'Scene transform disagrees.');
 		}
 	}
 	let owned: OwnedForwardTransportContext;
 	let recipe: ReturnType<typeof deriveForwardProducerRecipe>;
+	const handles: ForwardHandles = { scene, domain, plan, source };
 	try {
-		owned = ownForwardTransportContext(ctx, ctx.proposalId ?? '');
+		owned = ownForwardTransportContext(ctx, requestedProposalId ?? '', handles);
 		recipe = deriveForwardProducerRecipe(owned);
 	} catch (error) {
 		const detail = error instanceof Error ? error.message : 'Invalid transport input.';
@@ -224,7 +213,7 @@ export function validateForwardProducerBinding(
 		);
 	if (spec.samplingRecipeKey !== recipe.samplingRecipeKey)
 		return fail('sampling-recipe-mismatch', 'Sampling config disagrees with plan.');
-	const proposalId = ctx.proposalId ?? recipe.proposalKey;
+	const proposalId = requestedProposalId ?? recipe.proposalKey;
 	if (proposalId !== recipe.proposalKey)
 		return fail(
 			'proposal-mismatch',
@@ -235,7 +224,7 @@ export function validateForwardProducerBinding(
 			'unknown-proposal-id',
 			`Implemented proposal "${proposalId}" is not declared in SamplingPlan proposalKeys.`,
 		);
-	const planned = ctx.plan.isIntervalPlanned(replicateId, firstOrdinal, count);
+	const planned = plan.isIntervalPlanned(replicateId, firstOrdinal, count);
 	if (!planned.ok)
 		return fail(
 			planned.issues[0]?.code ?? 'interval-outside-plan',
@@ -269,7 +258,7 @@ export function validateForwardProducerBinding(
 	const context = owned.proposalId === proposalId ? owned : Object.freeze({ ...owned, proposalId });
 	const generation: ValidatedForwardGeneration = Object.freeze({
 		context,
-		scene: captureSceneGeneration(ctx.scene, snapshot.epoch),
+		scene: captureSceneGeneration(scene, snapshot.epoch),
 	});
 	const result: ProducerBindingCheck = Object.freeze({ ok: true, proposalId });
 	VERIFIED_BINDINGS.set(result, {

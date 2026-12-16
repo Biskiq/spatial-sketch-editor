@@ -190,11 +190,6 @@ function physicalSourceDescriptor(source: AdmittedForwardSource): unknown {
 		];
 	}
 	if (source.kind === 'sky') {
-		if (!source.field) {
-			throw new Error(
-				'unverifiable-sky-identity: Cannot derive physicalRecipeKey from an opaque sky closure without complete field data.',
-			);
-		}
 		return source.field.kind === 'uniform'
 			? ['sky', 'uniform', source.field.radiance, source.field.radiancePower ?? null]
 			: [

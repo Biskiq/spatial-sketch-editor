@@ -1993,6 +1993,81 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		expect(revalidated.ok).toBe(false);
 	});
 
+	it('Ownership seam: binding tokens permit only planned iid interval reuse and reject transport accessors', async () => {
+		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const { scene } = await buildV1Scene([
+			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1], uuid: 's1' },
+		]);
+		const source = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-token',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0.05 },
+				irradiance: [10, 10, 10],
+				irradiancePower: 10,
+				storedGain: 1,
+			},
+		]).admitted[0]!;
+		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
+		const rig = buildRig(scene, radiometricRgbUnits(), [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
+			source,
+			shading,
+			sourceId: 'sun-token',
+			baseGain: 1,
+			count: 4,
+		});
+		const ctx: ForwardTransportContext = {
+			scene,
+			domain: rig.domain,
+			plan: rig.plan,
+			source,
+			aperture: computeOpticalSceneAperture(scene),
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress: rig.resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		};
+		const token = validateForwardProducerBinding(ctx, 'r0', 0, 1);
+		expect(token.ok).toBe(true);
+		expect(() => traceForwardRoot(ctx, 'r0', 1, token)).not.toThrow();
+		expect(() => traceForwardRoot(ctx, 'r0', 4, token)).toThrow('interval-outside-plan');
+
+		const mixedPlan = createSamplingPlan({
+			...rig.plan.getSpec(),
+			plannedIntervals: [
+				{
+					replicateId: 'r0',
+					sequenceId: 'seq-iid',
+					firstOrdinal: 0,
+					count: 2,
+					samplingLaw: { kind: 'iid', lawKey: 'iid-v1' },
+				},
+				{
+					replicateId: 'r0',
+					sequenceId: 'seq-rqmc',
+					firstOrdinal: 2,
+					count: 2,
+					samplingLaw: { kind: 'rqmc-prefix', lawKey: 'sobol-v1', scrambleKind: 'owens' },
+				},
+			],
+		});
+		const mixedCtx: ForwardTransportContext = { ...ctx, plan: mixedPlan };
+		const mixedToken = validateForwardProducerBinding(mixedCtx, 'r0', 0, 1);
+		expect(mixedToken.ok).toBe(true);
+		expect(() => traceForwardRoot(mixedCtx, 'r0', 2, mixedToken)).toThrow('unsupported-sampling-law');
+
+		const accessorCtx = { ...ctx } as Record<string, unknown>;
+		Object.defineProperty(accessorCtx, 'scene', { enumerable: true, get: () => scene });
+		const accessorRes = validateForwardProducerBinding(
+			accessorCtx as unknown as ForwardTransportContext,
+			'r0',
+			0,
+			1,
+		);
+		expect(accessorRes.ok).toBe(false);
+		if (!accessorRes.ok) expect(accessorRes.reason).toBe('invalid-transport-input');
+	});
+
 	it('Ownership seam: live transport mutation between roots cannot contaminate an accepted range', async () => {
 		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
 		const { scene } = await buildV1Scene([
@@ -2069,7 +2144,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		const mutatedCtx = makeContext();
 		const live = mutatedCtx as unknown as Record<string, unknown>;
 		const mutated = run(mutatedCtx, 'range-mutated', (i) => {
-			if (i === 0) {
+			if (i === 1) {
 				(shading as Map<string, SurfaceShading>).clear();
 				(shading as Map<string, SurfaceShading>).set(
 					sensorMat.uuid,
