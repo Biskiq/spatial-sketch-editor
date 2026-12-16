@@ -246,7 +246,7 @@ export type ExperienceRegionViews = ReturnType<typeof createExperienceRegionView
 /** The retained visitor surface reads its frozen entry and the live display options. */
 export function createExperiencePreviewView(input: {
 	readonly preview: ExperiencePreviewHost;
-	readonly assets: Pick<StageAssetLeases, 'urls' | 'textureScope'>;
+	readonly assets: Pick<StageAssetLeases, 'urls' | 'modelPins' | 'textureScope'>;
 	readonly look: {
 		readonly reducedMotion: () => boolean;
 		readonly sky: () => ComponentProps<typeof VisitorPreviewSurface>['sky'];
@@ -280,6 +280,7 @@ export function createExperiencePreviewView(input: {
 				active: preview.openState,
 				resolveTexture: (uri: string) => (isAllowedShippedTextureUri(uri) ? uri : null),
 				modelUrls: assets.urls,
+				modelPins: assets.modelPins,
 				textureScope: assets.textureScope,
 				artworkScope: preview.artworkScope,
 				reducedMotion: look.reducedMotion(),

@@ -16,6 +16,20 @@ without conversion, sniffing or fallback.
 - **One number per Layout unit.** `LAYOUT_UNIT_FORMAT_VERSION` is the Layout payload's
   `formatVersion` itself (`LAYOUT_WALL_FIRST_FORMAT_VERSION`), so one authority governs the unit
   header and the payload. No second version exists.
+- **Scene 26 presentation.** The Scene unit's current version is 26
+  (`SCENE_UNIT_FORMAT_VERSION`); `environment.presentation` is the only Scene 26
+  addition and absence means Physical. Scene 25 is admitted on read as a
+  one-way, lossless migration: a Scene 25 document with no `presentation`
+  member keeps its authored meaning, normalizes to Scene 26 with
+  `presentation` absent, and a Scene 25 document carrying `presentation` is
+  refused. This explicit migration exists only because X1 widens the persisted
+  Scene grammar while existing Scene 25 documents must keep their meaning; it
+  adds no second writer or dual-version reader. Presentation is authored
+  source: acceptance, Save, cold reopen and Undo/Redo carry it, while derived
+  marks, overlay layouts and renderer resources are never serialized. Stage and
+  Preview consume the same accepted record and Preview has no separate
+  persisted presentation. See
+  [X1 presentation](../plans/t2-light-and-form/x1-presentation-proposal.md).
 - **Refused source preserves the session.** Opening refused source leaves the current editor
   session, history and saved base intact. A refused Save leaves the stored head and receipt
   untouched.

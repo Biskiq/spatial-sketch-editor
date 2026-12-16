@@ -144,7 +144,7 @@ export function memoryLedger(
 	const held = retainedBytes(next, gatherBytes, multigridBytes);
 	const n = next.set.patches.length;
 	const points = product?.stats.points ?? 0;
-	const scratch = 8 * (SCRATCH_PER_PATCH * n + (product?.components ? 12 : 3) * points);
+	const scratch = 8 * (SCRATCH_PER_PATCH * n + (product?.components ? 15 : 3) * points);
 	const transfer = product
 		? product.irradiance.byteLength + (product.surface?.values.byteLength ?? 0)
 		: 0;

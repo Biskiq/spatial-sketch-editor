@@ -78,6 +78,7 @@ export function resultTransfers(
 				display.components.remaining,
 				display.components.direct,
 			);
+		if (display.components?.directTotal) arrays.push(display.components.directTotal);
 	}
 	const out = new Set<ArrayBuffer>();
 	for (const array of arrays) if (!retained.has(array.buffer)) out.add(array.buffer as ArrayBuffer);

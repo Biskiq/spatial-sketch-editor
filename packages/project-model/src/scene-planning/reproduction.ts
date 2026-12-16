@@ -64,6 +64,7 @@ export function createSceneReproductionSetPlanner(): DomainPlanner<ProjectEnvelo
 				previous?.treatment,
 				next,
 				previous?.exposureHold,
+				previous?.presentation,
 			);
 			return prepared(
 				request,

@@ -727,12 +727,19 @@ export function createWorldOpticalQueries(
 		diffuse,
 		trace,
 		solidTable,
+		/**
+		 * Stable content identity of the accepted World's optical capture. This is
+		 * the authority for geometry, asset and material-structure changes; it is
+		 * null until an accepted install exists and after invalidation/release.
+		 */
+		dependencyKey: () => (settled?.status === 'installed' ? (lease?.dependency ?? null) : null),
 		/** The current accepted epoch (G3 hides a tile of any other). */
 		epoch: () => epoch,
 		invalidate,
 		stats: () => ({
 			rejectedJobs,
 			install: settled,
+			dependency: settled?.status === 'installed' ? (lease?.dependency ?? null) : null,
 			workerFailures,
 			workerRestarts,
 			passiveFallback,

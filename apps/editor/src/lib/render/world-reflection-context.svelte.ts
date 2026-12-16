@@ -10,7 +10,10 @@ import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import type { Object3D, Scene } from 'three';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
-import type { SceneSkySource } from '@portfolio/project-model/units';
+import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
+import { solvePresentationProbe } from './illumination/probe';
+import { probePhaseOf, skyContentIdentity } from './illumination/probe-schedule';
+import { illuminationFieldIdentity, type IlluminationField } from './illumination/field';
 import { worldReflectionRequest } from './materials/world-reflection-pmrem';
 import { createReflectionStore, type InstalledReflection } from './resources/reflection-store';
 import {
@@ -61,6 +64,7 @@ import {
 	type WorldReflectionOptions,
 } from './world-reflection';
 import { receiverReflections } from './weather/receivers';
+import { localReflectionAdmission } from './reflection/local-admission';
 import { faceSummary } from './reflection/face-summary';
 const KEY = Symbol('World reflections');
 const ORIGIN_CLEARANCE = 0.02;
@@ -112,8 +116,8 @@ export function provideWorldReflections(
 	let localPhase = $state<'none' | 'fallback' | 'local'>('none');
 	let localStats = $state<LocalCaptureStats | null>(null);
 	let epoch = 0;
-	let layoutIdentity: CompiledLayoutGeometry | null = null;
-	let skyIdentity: SceneSkySource | null | undefined;
+	let layoutIdentity: string | CompiledLayoutGeometry | null = null;
+	let skyIdentity: string | null | undefined;
 	let appliedSourcesKey: string | null | undefined;
 	let receiverMode = false;
 	const registrations: Registration[] = [];
@@ -126,6 +130,7 @@ export function provideWorldReflections(
 	let refreshQueued = false;
 	let localEnabled = true;
 	let disposed = false;
+	let documentHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
 	const stageLifetime = new AbortController();
 
 	const installed = () => {
@@ -174,7 +179,24 @@ export function provideWorldReflections(
 		opticalCoordinator,
 	);
 	opticalQueriesRef = opticalQueries;
-	const releaseOpticalAssets = casters?.subscribe(() => opticalQueries.invalidate('assets'));
+	let skylightIllumination = $state.raw<IlluminationField | null>(null);
+	let probeIllumination = $state.raw<IlluminationField | null>(null);
+	let illuminationDemand = $state(0);
+	let illuminationDemandRevision = 0;
+	let illuminationProductions = 0;
+	let illuminationProbes = 0;
+	let illuminationReuses = 0;
+	let illuminationInvalidations = 0;
+	let illuminationAttempts = 0;
+	let illuminationFailures = 0;
+	let illuminationCancellations = 0;
+	/** Incremented on every change to optical inputs; never on suspend/resume. */
+	let opticalDependencyRevision = 0;
+	const releaseOpticalAssets = casters?.subscribe(() => {
+		opticalQueries.invalidate('assets');
+		illuminationInvalidations += 1;
+		markOpticalDependencyChanged();
+	});
 
 	// The navigation stage is registered before the settled G3 stage so its
 	// material restoration runs before G3's refused-solid fallback swap. It
@@ -202,31 +224,234 @@ export function provideWorldReflections(
 		},
 		options.publication,
 		opticalQueries,
+		(field) => {
+			if (
+				(skylightIllumination === null) !== (field === null) ||
+				(skylightIllumination !== null &&
+					field !== null &&
+					illuminationFieldIdentity(skylightIllumination) !== illuminationFieldIdentity(field))
+			) {
+				illuminationProductions += 1;
+			}
+			skylightIllumination = field;
+		},
 	);
 
-	function localAdmission() {
-		const accepted = opticalQueries.epoch();
-		const acceptedRevision = `${accepted.source}:${accepted.assets}:${accepted.acceptance}`;
-		const dependencySignature = [
-			accepted.project,
-			acceptedRevision,
-			sources?.interior.key ?? 'none',
-			pendingPlan?.contentKey ?? selection?.plan.contentKey ?? 'none',
-		].join('|');
-		opticalCoordinator.bindAccepted({
-			project: accepted.project,
-			epoch: accepted,
-			acceptedRevision,
-		});
-		opticalCoordinator.setDependency('local-reflection', dependencySignature);
-		return {
-			project: accepted.project,
-			epoch: accepted,
-			acceptedRevision,
-			dependencySignature,
-			deviceGeneration: opticalCoordinator.stats().deviceGeneration,
-		};
+	/**
+	 * Bounded, cancellable probe lifecycle. One probe job at a time, keyed by
+	 * the current optical dependency and demand revisions. A failed probe gets
+	 * one restart, then stays passive until a dependency or demand change. The
+	 * optical client's own epoch/cancellation still guards actual worker work.
+	 */
+	const PROBE_FIRST_DELAY_MS = 20;
+	const PROBE_RETRY_DELAY_MS = 250;
+	const PROBE_MAX_ATTEMPTS = 2;
+	let probeTimer: ReturnType<typeof setTimeout> | null = null;
+	let probeController: AbortController | null = null;
+	let probeToken = 0;
+	let probeAttempts = 0;
+	let probeGeneration = 0;
+	let probeFieldRevision = -1;
+	/** False while a suspected optical change awaits dependency verification. */
+	let probeFieldCurrent = $state(false);
+	let probeFailureSignature: string | null = null;
+	let probeFailureReason: string | null = null;
+	let probeRunningSignature: string | null = null;
+	const probeSignature = () => `${opticalDependencyRevision}|${illuminationDemandRevision}`;
+	const probePhase = () => probePhaseOf(probeController, probeTimer, probeFailureSignature);
+	function clearProbeTimer(): void {
+		if (probeTimer !== null) clearTimeout(probeTimer);
+		probeTimer = null;
 	}
+	function cancelProbe(): void {
+		if (probeTimer !== null || probeController !== null) illuminationCancellations += 1;
+		clearProbeTimer();
+		probeController?.abort();
+		probeController = null;
+		probeAttempts = 0;
+		probeRunningSignature = null;
+		probeToken += 1;
+	}
+	function clearProbeField(): void {
+		if (untrack(() => probeIllumination) === null) {
+			probeFieldCurrent = false;
+			return;
+		}
+		probeIllumination = null;
+		probeFieldCurrent = false;
+		probeFieldRevision = -1;
+		invalidate();
+	}
+	function markOpticalDependencyChanged(): void {
+		opticalDependencyRevision += 1;
+		probeFailureSignature = null;
+		probeFailureReason = null;
+		probeAttempts = 0;
+		// A cached field from unverified inputs is never exposed to presentation;
+		// the verification attempt reuses it only if the capture dependency and
+		// stable probe key are unchanged (for example a presentation edit).
+		if (untrack(() => probeIllumination) !== null && untrack(() => probeFieldCurrent)) {
+			probeFieldCurrent = false;
+			invalidate();
+		}
+		untrack(() => scheduleProbe());
+	}
+	function armProbe(sky: SceneSkySource | null, delay: number): void {
+		clearProbeTimer();
+		const signature = probeSignature();
+		const skyKey = skyContentIdentity(sky);
+		probeRunningSignature = signature;
+		probeTimer = setTimeout(() => {
+			probeTimer = null;
+			if (disposed || probeRunningSignature !== signature) return;
+			if (
+				untrack(() => illuminationDemand) === 0 ||
+				untrack(() => captureSuspended) ||
+				documentHidden
+			) {
+				probeRunningSignature = null;
+				return;
+			}
+			const currentSky = untrack(() => acceptedSky);
+			// Sky identity is content, not object reference: an equivalent
+			// republication keeps the same dependency revision and may start.
+			if (probeSignature() !== signature || skyContentIdentity(currentSky) !== skyKey) {
+				probeRunningSignature = null;
+				scheduleProbe(currentSky);
+				return;
+			}
+			if (currentSky !== null && isGeographicSky(currentSky)) {
+				probeRunningSignature = null;
+				scheduleProbe(currentSky);
+				return;
+			}
+			probeAttempts += 1;
+			runProbeAttempt(currentSky, signature);
+		}, delay);
+	}
+	function runProbeAttempt(sky: SceneSkySource | null, signature: string): void {
+		const controller = new AbortController();
+		const token = ++probeToken;
+		probeController = controller;
+		const generation = probeGeneration + 1;
+		illuminationAttempts += 1;
+		void solvePresentationProbe({
+			client: opticalQueries,
+			scene,
+			roots: roots(),
+			sky,
+			signal: controller.signal,
+			generation,
+			reuse: untrack(() => probeIllumination),
+		})
+			.catch(() => ({ status: 'failed' as const, reason: 'probe-error' }))
+			.then((outcome) => {
+				if (token !== probeToken || controller.signal.aborted || disposed) return;
+				probeController = null;
+				probeRunningSignature = null;
+				if (probeSignature() !== signature) {
+					scheduleProbe();
+					return;
+				}
+				if (outcome.status === 'published' || outcome.status === 'reused') {
+					probeFieldRevision = opticalDependencyRevision;
+					probeAttempts = 0;
+					probeFailureSignature = null;
+					probeFailureReason = null;
+					if (outcome.status === 'published') {
+						probeGeneration = generation;
+						illuminationProbes += 1;
+					} else {
+						illuminationReuses += 1;
+					}
+					probeIllumination = outcome.field;
+					probeFieldCurrent = true;
+					invalidate();
+					return;
+				}
+				if (outcome.status === 'cancelled') {
+					illuminationCancellations += 1;
+					probeFailureSignature = signature;
+					probeFailureReason = outcome.reason;
+					return;
+				}
+				if (outcome.status === 'superseded') {
+					// Wait for the acceptance/dependency change that resolves refusal or
+					// incomplete assets; do not poll.
+					probeFailureSignature = signature;
+					probeFailureReason = outcome.reason;
+					return;
+				}
+				illuminationFailures += 1;
+				probeFailureReason = outcome.reason;
+				if (probeAttempts < PROBE_MAX_ATTEMPTS) {
+					armProbe(sky, PROBE_RETRY_DELAY_MS);
+					return;
+				}
+				// Terminal failure never leaves an old field exposed; a later
+				// dependency or demand change starts a fresh generation.
+				if (untrack(() => probeIllumination) !== null) clearProbeField();
+				probeFailureSignature = signature;
+			});
+	}
+	function scheduleProbe(
+		sky: SceneSkySource | null = untrack(() => acceptedSky),
+		currentGeometry: CompiledLayoutGeometry = untrack(() => geometry),
+	): void {
+		void currentGeometry;
+		if (disposed) return;
+		if (untrack(() => illuminationDemand) === 0) {
+			cancelProbe();
+			return;
+		}
+		// A hidden document or previewing surface does no optical work; its
+		// resume effect or visibility event schedules the probe again when active.
+		if (untrack(() => captureSuspended) || documentHidden) {
+			cancelProbe();
+			return;
+		}
+		if (sky !== null && isGeographicSky(sky)) {
+			cancelProbe();
+			probeFailureSignature = null;
+			probeFailureReason = null;
+			clearProbeField();
+			return;
+		}
+		if (
+			untrack(() => probeIllumination) !== null &&
+			probeFieldRevision !== opticalDependencyRevision &&
+			untrack(() => probeFieldCurrent)
+		) {
+			probeFieldCurrent = false;
+		}
+		const signature = probeSignature();
+		if (probeFailureSignature !== null && probeFailureSignature !== signature) {
+			probeFailureSignature = null;
+			probeFailureReason = null;
+			probeAttempts = 0;
+		}
+		// Terminal or blocked until a meaningful dependency or demand change.
+		if (probeFailureSignature === signature) return;
+		// A verified cached field for these inputs needs no solve on resume/reacquire.
+		if (
+			untrack(() => probeIllumination) !== null &&
+			probeFieldRevision === opticalDependencyRevision &&
+			untrack(() => probeFieldCurrent)
+		)
+			return;
+		if (roots().length === 0) return;
+		if (probeRunningSignature === signature) {
+			// A live timer or attempt owns this signature. A stale signature with
+			// neither is stranded and must be re-armed instead of ignored.
+			if (probeTimer !== null || probeController !== null) return;
+			probeRunningSignature = null;
+		}
+		cancelProbe();
+		armProbe(sky, PROBE_FIRST_DELAY_MS);
+	}
+
+	const localAdmission = () =>
+		localReflectionAdmission(opticalQueries, opticalCoordinator, sources, pendingPlan, selection);
 	const capture = createLocalReflectionCapture({
 		renderer: () => rendererState?.renderer ?? null,
 		backend: () => rendererState?.backend ?? 'webgpu',
@@ -377,10 +602,15 @@ export function provideWorldReflections(
 			far,
 			originChoice: origin.choice,
 		};
+		const previousRoom = selection?.room ?? null;
+		const roomChanged =
+			previousRoom === null ||
+			previousRoom.roomId !== room.roomId ||
+			boxKey(previousRoom.box) !== boxKey(room.box);
 		selection = { room, plan };
 		// Surfaces and scene models that already hold an analytic binding must
 		// re-evaluate their owner when the local Room is first selected or moves.
-		selectionRevision += 1;
+		if (roomChanged) selectionRevision += 1;
 		pendingPlan = plan;
 		captureRequestedKey = null;
 		localPhase = 'fallback';
@@ -403,15 +633,18 @@ export function provideWorldReflections(
 	const onVisibility = () => {
 		if (typeof document === 'undefined') return;
 		const hidden = document.visibilityState === 'hidden';
+		documentHidden = hidden;
 		opticalCoordinator.setHidden(hidden);
 		if (hidden) {
-			// Hiding aborts the in-flight local capture token; clear the request
-			// gate so a visibility return can retry the same accepted key once.
+			// Hiding aborts the in-flight probe and local capture token; clear the
+			// request gate so a visibility return can retry the same accepted key once.
+			cancelProbe();
 			clearFallbackTimer();
 			captureRequestedKey = null;
 			return;
 		}
 		skylight?.resume();
+		scheduleProbe();
 		if (pendingPlan !== null && installedLocal?.local === undefined) {
 			clearFallbackTimer();
 			requestCapture(true);
@@ -428,6 +661,7 @@ export function provideWorldReflections(
 		wasSuspended = suspended;
 		opticalQueries.invalidate();
 		if (suspended) {
+			cancelProbe();
 			clearFallbackTimer();
 			if (installedLocal?.local === undefined) {
 				epoch += 1;
@@ -435,26 +669,34 @@ export function provideWorldReflections(
 				captureRequestedKey = null;
 				if (sources !== null && rendererState?.renderer !== null) requestFallback();
 			}
-		} else if (installedLocal?.local === undefined) {
-			scheduleRefresh();
+		} else {
+			scheduleProbe();
+			if (installedLocal?.local === undefined) scheduleRefresh();
 		}
 	});
 
 	$effect(() => {
 		const next = geometry;
-		if (layoutIdentity === next) return;
-		layoutIdentity = next;
+		// A layout geometry object is republished on unrelated document updates;
+		// its surface revision names the actual geometry content.
+		const identity = next.surfaceRevision ?? next;
+		if (layoutIdentity === identity) return;
+		layoutIdentity = identity;
 		opticalQueries.invalidate();
 		skylight?.geometryChanged();
+		markOpticalDependencyChanged();
 		untrack(receiversMoved);
 		epoch += 1;
 		scheduleRefresh();
 	});
 	$effect(() => {
 		const next = acceptedSky;
-		if (skyIdentity === next) return;
-		skyIdentity = next;
+		// A presentation edit can republish an equal sky object; compare content.
+		const identity = skyContentIdentity(next);
+		if (skyIdentity === identity) return;
+		skyIdentity = identity;
 		opticalQueries.invalidate();
+		markOpticalDependencyChanged();
 		epoch += 1;
 		scheduleRefresh();
 	});
@@ -518,12 +760,14 @@ export function provideWorldReflections(
 			registrations.push(registration);
 			opticalQueries.invalidate();
 			skylight?.geometryChanged();
+			markOpticalDependencyChanged();
 			scheduleRefresh();
 			return () => {
 				const index = registrations.indexOf(registration);
 				if (index >= 0) registrations.splice(index, 1);
 				opticalQueries.invalidate();
 				skylight?.geometryChanged();
+				markOpticalDependencyChanged();
 				scheduleRefresh();
 			};
 		},
@@ -531,8 +775,40 @@ export function provideWorldReflections(
 			if (kind === 'source') receiversMoved();
 			opticalQueries.invalidate(kind);
 			skylight?.geometryChanged();
+			markOpticalDependencyChanged();
 			epoch += 1;
 			scheduleRefresh();
+		},
+		/**
+		 * Presentation acquires its read-only illumination field lazily. The returned
+		 * release is idempotent; releasing all demand cancels pending or in-flight
+		 * optical work while keeping a field already published for reuse.
+		 */
+		acquireIllumination(): () => void {
+			const before = untrack(() => illuminationDemand);
+			illuminationDemand = before + 1;
+			// Only the 0 -> 1 transition is a meaningful demand change; another
+			// consumer (for example a second styled surface) must not restart work.
+			if (before === 0) {
+				illuminationDemandRevision += 1;
+				probeFailureSignature = null;
+				probeFailureReason = null;
+				probeAttempts = 0;
+			}
+			untrack(() => scheduleProbe());
+			let released = false;
+			return () => {
+				if (released) return;
+				released = true;
+				illuminationDemand = Math.max(0, untrack(() => illuminationDemand) - 1);
+				if (untrack(() => illuminationDemand) === 0) {
+					illuminationDemandRevision += 1;
+					cancelProbe();
+				} else untrack(() => scheduleProbe());
+			};
+		},
+		get illumination() {
+			return skylightIllumination ?? (probeFieldCurrent ? probeIllumination : null);
 		},
 		refresh: refreshLocal,
 		get spatialSkylight() {
@@ -635,6 +911,47 @@ export function provideWorldReflections(
 		});
 	}
 
+	if (import.meta.env.DEV) {
+		Object.assign(window, {
+			__biskiqIlluminationControl: {
+				state: () => ({
+					revision,
+					wanted: illuminationDemand,
+					demand: illuminationDemand,
+					demandRevision: illuminationDemandRevision,
+					dependencyRevision: opticalDependencyRevision,
+					productions: illuminationProductions,
+					probes: illuminationProbes,
+					reuses: illuminationReuses,
+					attempts: illuminationAttempts,
+					failures: illuminationFailures,
+					cancellations: illuminationCancellations,
+					phase: probePhase(),
+					failure: probeFailureReason,
+					invalidations: illuminationInvalidations,
+					skylight:
+						skylightIllumination === null
+							? null
+							: {
+									key: skylightIllumination.key,
+									generation: skylightIllumination.generation,
+									source: skylightIllumination.source,
+									qualified: skylightIllumination.qualified,
+								},
+					probe:
+						probeIllumination === null
+							? null
+							: {
+									key: probeIllumination.key,
+									generation: probeIllumination.generation,
+									source: probeIllumination.source,
+									qualified: probeIllumination.qualified,
+								},
+				}),
+			},
+		});
+	}
+
 	if (options.transfer?.() === true) {
 		const owner = Symbol('local-reflection-transfer');
 		const transfer: LocalReflectionTransfer = {
@@ -680,6 +997,7 @@ export function provideWorldReflections(
 
 	onDestroy(() => {
 		disposed = true;
+		cancelProbe();
 		stageLifetime.abort();
 		releaseOpticalAssets?.();
 		if (typeof document !== 'undefined') {

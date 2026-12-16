@@ -17,6 +17,29 @@ const environments = [
 	{ sky, reproduction: { kind: 'spatial-v1' as const, exposureEV: 0 } },
 	{ sky, reproduction: { kind: 'spatial-v1' as const, exposureEV: 1.5 } },
 	{ sky, reproduction: { kind: 'spatial-v1' as const, exposureEV: -2 } },
+	{
+		sky,
+		presentation: {
+			kind: 'illustrated' as const,
+			seed: 7031,
+			markMeters: 0.16,
+			edge: 0.9,
+			tone: 0.55,
+			palette: 'limited' as const,
+		},
+	},
+	{
+		sky,
+		presentation: {
+			kind: 'painterly' as const,
+			seed: 11417,
+			markMeters: 0.28,
+			edge: 0.28,
+			tone: 0.3,
+			palette: 'warm-cool' as const,
+			bounce: { kind: 'artistic' as const, firstDiffuse: 1.35, higherDiffuse: 1.6 },
+		},
+	},
 ];
 
 describe('optical keys do not depend on the display response', () => {

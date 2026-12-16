@@ -23,6 +23,7 @@ import {
 } from '../optical/pane-admission';
 import { worldTriangles } from '../optical/pane-geometry';
 import { transformAperture } from '../layout-apertures';
+import { captureDependency, digest } from './capture-dependency';
 import type { OpticalAperture } from './types';
 
 const ATTRIBUTES = ['normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color'];
@@ -64,10 +65,6 @@ function copyAttribute(attr: Attribute, size: number) {
 }
 
 async function contentKey(data: Omit<MeshBytes, 'key'>) {
-	const digest = async (array: Uint8Array<ArrayBuffer>) =>
-		Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', array)), (byte) =>
-			byte.toString(16).padStart(2, '0'),
-		).join('');
 	const parts = [
 		data.position,
 		data.index,
@@ -219,6 +216,15 @@ export type CaptureLease = {
 	meshes: ReadonlySet<string>;
 	materials: ReadonlySet<string>;
 	coveragePlanes: CoveragePlanes;
+	/**
+	 * Stable SHA-256 of the accepted optical structure: occurrence identities,
+	 * mesh content keys, resolved optical material content (side, interface and
+	 * coverage pixels/sampling), local roles, quantized world transforms and
+	 * apertures. Independent of runtime UUIDs and presentation state, so an
+	 * internal geometry edit, asset replacement, alpha-cutout or transmission
+	 * change in the same bounds changes it while equivalent rebuilds stay equal.
+	 */
+	dependency: string;
 };
 
 type PaneLook = { colour: string; roughness: number };
@@ -390,6 +396,7 @@ export function createOpticalCapture() {
 		const unqualified: string[] = [];
 		const apertures = new Map<string, OpticalAperture>();
 		const coverage = captureCoverage(previous?.coveragePlanes);
+		const stableOccurrences: Occurrence[] = [];
 		let bytes = 0;
 
 		const resolver = createMaterialResolver(coverage, resolved, materials);
@@ -515,6 +522,7 @@ export function createOpticalCapture() {
 					localRoles,
 					...(repeat === undefined ? {} : { repeat }),
 				};
+				stableOccurrences.push(record);
 				const structure = JSON.stringify([
 					record.identity,
 					record.mesh,
@@ -542,6 +550,11 @@ export function createOpticalCapture() {
 			unqualified,
 			apertures: [...apertures.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
 		};
+		const dependency = await captureDependency(
+			stableOccurrences,
+			resolved.values(),
+			update.apertures ?? [],
+		);
 		return {
 			update,
 			lease: {
@@ -549,6 +562,7 @@ export function createOpticalCapture() {
 				meshes,
 				materials,
 				coveragePlanes: coverage.retained,
+				dependency,
 			} satisfies CaptureLease,
 		};
 	};

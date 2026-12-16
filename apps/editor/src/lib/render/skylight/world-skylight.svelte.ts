@@ -10,6 +10,7 @@ import {
 import { tryUseCanvasRendererState } from '../renderer-context';
 import { tryUseRenderResources } from '../resources/render-resources';
 import type { DiffuseClient } from './bounce-d1';
+import type { IlluminationField } from '../illumination/field';
 import { createSpatialSkylight } from './producer';
 import { provideG3Stage } from '../transport/world-g3.svelte';
 import type { TraceClient } from '../transport/stage';
@@ -28,6 +29,7 @@ export function provideSpatialSkylight(
 	notifyOpticalChange: () => void,
 	given?: SkylightPublication,
 	optical?: DiffuseClient & TraceClient,
+	onIllumination?: (field: IlluminationField | null) => void,
 ) {
 	// Published even without a skylight, so the World below shows every product at once.
 	const publication = provideSkylightPublication(given);
@@ -47,10 +49,12 @@ export function provideSpatialSkylight(
 	}
 	// Bumped on every publication or detach, so `presents` is reactive.
 	let publications = $state(0);
+	let producer: ReturnType<typeof createSpatialSkylight> = null;
 	const bump = () => {
 		publications = untrack(() => publications) + 1;
+		onIllumination?.(producer?.illumination() ?? null);
 	};
-	const producer = createSpatialSkylight(
+	producer = createSpatialSkylight(
 		owner,
 		resources.skylight,
 		roots,

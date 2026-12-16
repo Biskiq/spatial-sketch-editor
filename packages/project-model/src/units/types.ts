@@ -64,6 +64,16 @@ import {
 } from '../scene';
 
 export {
+	SCENE_PRESENTATION_BOUNCE_GAIN_MAX,
+	SCENE_PRESENTATION_EDGE_MAX,
+	SCENE_PRESENTATION_EDGE_MIN,
+	SCENE_PRESENTATION_KINDS,
+	SCENE_PRESENTATION_MARK_METERS_MAX,
+	SCENE_PRESENTATION_MARK_METERS_MIN,
+	SCENE_PRESENTATION_PALETTES,
+	SCENE_PRESENTATION_SEED_MAX,
+	SCENE_PRESENTATION_TONE_MAX,
+	SCENE_PRESENTATION_TONE_MIN,
 	SCENE_EXPOSURE_BASELINE_EV_MAX,
 	SCENE_EXPOSURE_BASELINE_EV_MIN,
 	SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO,
@@ -81,7 +91,7 @@ export {
 	SCENE_REPRODUCTION_KINDS,
 	SCENE_SKY_PRESETS,
 	SCENE_TREATMENTS,
-};
+} from '../scene';
 export type {
 	SceneArtisticSky,
 	SceneColor,
@@ -93,6 +103,10 @@ export type {
 	SceneGeographicSite,
 	SceneGeographicSky,
 	ScenePaletteSlot,
+	ScenePresentation,
+	ScenePresentationBounce,
+	ScenePresentationKind,
+	ScenePresentationPalette,
 	SceneSky,
 	SceneSkySource,
 	SceneSkyTriple,
@@ -107,7 +121,9 @@ export const UNIT_ENVELOPE_FORMAT_VERSION = 1 as const;
 
 /** Admitted unit versions (AM-2). Layout tracks the landed wall-first format. */
 export const LAYOUT_UNIT_FORMAT_VERSION = LAYOUT_WALL_FIRST_FORMAT_VERSION;
-export const SCENE_UNIT_FORMAT_VERSION = 25 as const;
+export const SCENE_UNIT_FORMAT_VERSION = 26 as const;
+/** Scene 25 is the last admitted pre-presentation authority; it migrates on read. */
+export const LEGACY_SCENE_UNIT_FORMAT_VERSION = 25 as const;
 export const CAMERA_UNIT_FORMAT_VERSION = 1 as const;
 export const EXPERIENCE_UNIT_FORMAT_VERSION = 4 as const;
 export const RESOURCE_UNIT_FORMAT_VERSION = 12 as const;
