@@ -50,11 +50,12 @@ const round = (v: number) => Number(v.toPrecision(9));
 function roundedKeyValue(value: unknown): unknown {
 	// Absolute 1e-6 quantization: relative precision would preserve noise on
 	// near-zero components (a direction z of -2.87e-17 vs -2.94e-17).
-	if (typeof value === 'number') return Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : value;
+	if (typeof value === 'number')
+		return Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : value;
 	if (Array.isArray(value)) return value.map(roundedKeyValue);
 	if (value !== null && typeof value === 'object') {
 		return Object.fromEntries(
-			Object.entries(value).map(([key, item]) => [key, roundedKeyValue(item)])
+			Object.entries(value).map(([key, item]) => [key, roundedKeyValue(item)]),
 		);
 	}
 	return value;

@@ -24,7 +24,7 @@
 	import VisitorEntities from './VisitorEntities.svelte';
 	import VisitorFirstFrame from './VisitorFirstFrame.svelte';
 	import VisitorLayoutShell from './VisitorLayoutShell.svelte';
-	import StyleOverlay from '$lib/render/presentation/style/StyleOverlay.svelte';
+	import StyleOverlayBound from '$lib/render/StyleOverlayBound.svelte';
 	import WorldReflectionScope from '$lib/render/WorldReflectionScope.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import StoreMaterial from '$lib/render/resources/StoreMaterial.svelte';
@@ -422,7 +422,7 @@
 				{modelUrls}
 				includeLights={sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio')}
 			/>
-			<StyleOverlay {geometry} {scene} {modelUrls} {modelPins} enableStyleLayer surface="preview" />
+			<StyleOverlayBound {geometry} {scene} {modelUrls} {modelPins} enableStyleLayer surface="preview" />
 			<VisitorFirstFrame {runEpoch} {active} />
 			</WorldReflectionScope>
 			{/snippet}

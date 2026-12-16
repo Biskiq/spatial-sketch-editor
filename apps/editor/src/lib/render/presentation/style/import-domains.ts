@@ -49,9 +49,15 @@ function transform(m: ArrayLike<number>, p: Vec3): Vec3 {
 
 /** Transform a normal by the inverse-transpose of the linear part, then normalize. */
 function transformNormal(m: ArrayLike<number>, n: Vec3): Vec3 {
-	const a = m[0]!, b = m[4]!, c = m[8]!;
-	const d = m[1]!, e = m[5]!, f = m[9]!;
-	const g = m[2]!, h = m[6]!, i = m[10]!;
+	const a = m[0]!,
+		b = m[4]!,
+		c = m[8]!;
+	const d = m[1]!,
+		e = m[5]!,
+		f = m[9]!;
+	const g = m[2]!,
+		h = m[6]!,
+		i = m[10]!;
 	const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
 	if (!(Math.abs(det) > 1e-15)) return [0, 0, 0];
 	// Inverse-transpose columns = cofactors of the original matrix / det.
@@ -98,13 +104,17 @@ export function importStyleDomains(occurrence: ImportStyleOccurrence): ChartDoma
 				];
 				return transformNormal(occurrence.matrixWorld, localNormal);
 			};
-			const cornerNormals = primitive.normals === undefined
-				? undefined
-				: ([cornerNormal(0), cornerNormal(1), cornerNormal(2)] as const);
+			const cornerNormals =
+				primitive.normals === undefined
+					? undefined
+					: ([cornerNormal(0), cornerNormal(1), cornerNormal(2)] as const);
 			const local = triangleLocalDomain(roleKey, [corner(0), corner(1), corner(2)], cornerNormals);
 			if (local === null) continue;
 			const world = local.world.map(
-				(tri) => tri.map((point) => transform(occurrence.matrixWorld, point as Vec3)) as unknown as ChartDomain['world'][number],
+				(tri) =>
+					tri.map((point) =>
+						transform(occurrence.matrixWorld, point as Vec3),
+					) as unknown as ChartDomain['world'][number],
 			);
 			domains.push({
 				roleKey,

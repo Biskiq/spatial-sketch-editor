@@ -58,7 +58,7 @@ export const PRESENTATION_LAYERS = {
 	capture: CAPTURE_RENDER_LAYER,
 	ink: 2,
 	lifted: LIFTED_RENDER_LAYER,
-	style: STYLE_RENDER_LAYER
+	style: STYLE_RENDER_LAYER,
 } as const;
 
 /** Hiding a Wall for the session leaves its physical triangles in the World. */

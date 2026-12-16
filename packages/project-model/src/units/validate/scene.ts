@@ -285,7 +285,14 @@ export function readPresentation(
 			`${path}.palette must be one of ${SCENE_PRESENTATION_PALETTES.join(', ')}`,
 		);
 	}
-	const seed = readBoundedNumber(reader, record.seed, `${path}.seed`, 0, SCENE_PRESENTATION_SEED_MAX, true);
+	const seed = readBoundedNumber(
+		reader,
+		record.seed,
+		`${path}.seed`,
+		0,
+		SCENE_PRESENTATION_SEED_MAX,
+		true,
+	);
 	const markMeters = readBoundedNumber(
 		reader,
 		record.markMeters,
@@ -316,7 +323,11 @@ export function readPresentation(
 		]);
 		if (bounceRecord !== null) {
 			if (bounceRecord.kind !== 'artistic') {
-				reader.problem(`${path}.bounce.kind`, 'invalid_value', `${path}.bounce.kind must be "artistic"`);
+				reader.problem(
+					`${path}.bounce.kind`,
+					'invalid_value',
+					`${path}.bounce.kind must be "artistic"`,
+				);
 			}
 			bounce = {
 				kind: 'artistic',
@@ -702,8 +713,7 @@ export function validateCameraFreeScenePayload(
 	]);
 	if (record === null) return failed(reader);
 	const legacy =
-		record.formatVersion === LEGACY_SCENE_UNIT_FORMAT_VERSION &&
-		SCENE_UNIT_FORMAT_VERSION === 26;
+		record.formatVersion === LEGACY_SCENE_UNIT_FORMAT_VERSION && SCENE_UNIT_FORMAT_VERSION === 26;
 	if (record.formatVersion !== SCENE_UNIT_FORMAT_VERSION && !legacy) {
 		reader.problem(
 			'$.formatVersion',

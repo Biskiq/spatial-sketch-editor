@@ -38,7 +38,11 @@ export function createScenePresentationSetPlanner(): DomainPlanner<ProjectEnvelo
 			const reader = new ShapeReader();
 			const payload = reader.object(request.intent.payload, '$.payload', ['presentation']);
 			if (payload === null || reader.issues.length !== 0) {
-				return refuse('invalid-payload', 'Supply a presentation or null for Physical', reader.issues);
+				return refuse(
+					'invalid-payload',
+					'Supply a presentation or null for Physical',
+					reader.issues,
+				);
 			}
 			let next: ScenePresentation | undefined;
 			if (payload.presentation !== null) {

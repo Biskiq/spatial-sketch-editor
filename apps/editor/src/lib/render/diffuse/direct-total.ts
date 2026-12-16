@@ -21,11 +21,7 @@ import type { OpticalScene } from '../optics/scene';
 import type { SkyInput } from '../skylight/atlas';
 import { stream } from './random';
 import { dot } from '../skylight/sampling';
-import {
-	ENVELOPE,
-	pointAttenuation,
-	radiometry,
-} from './sources';
+import { ENVELOPE, pointAttenuation, radiometry } from './sources';
 import type { DiffuseLight, Rgb } from './types';
 import type { CastWork } from './exchange';
 import type { Vec3 } from '../atmosphere/types';
@@ -52,7 +48,7 @@ function trace(
 	blockBackfaces: boolean,
 	work?: CastWork,
 ): Rgb | null {
-	const result = (
+	const result =
 		end === null
 			? queryOpticalScene(scene, {
 					kind: 'incident',
@@ -64,21 +60,25 @@ function trace(
 					end,
 					mip: 0,
 					blockBackfaces,
-				})
-	);
+				});
 	if (work) {
 		work.triangles += result.work.triangles;
 		if (result.status === 'uncertain') work.uncertain++;
 	}
-	const open = end === null
-		? result.status === 'incident' && result.termination === 'environment'
-		: result.status === 'segment' && result.termination === 'endpoint';
+	const open =
+		end === null
+			? result.status === 'incident' && result.termination === 'environment'
+			: result.status === 'segment' && result.termination === 'endpoint';
 	return open && (result.status === 'incident' || result.status === 'segment')
 		? [result.transmission[0], result.transmission[1], result.transmission[2]]
 		: null;
 }
 
-function cloudTransmission(weather: SkyInput['field']['weather'], origin: Vec3, direction: Vec3): number {
+function cloudTransmission(
+	weather: SkyInput['field']['weather'],
+	origin: Vec3,
+	direction: Vec3,
+): number {
 	if (!weather || !weather.bodies.some((body) => cloudDot(body.direction, direction) > 0.999999))
 		return 1;
 	return shadow(weather.layer, origin, direction);
@@ -128,8 +128,7 @@ export function directTotalAt(
 					const facing = Math.max(0, dot(normals[i]!, sample.direction));
 					if (facing === 0) continue;
 					const scale = weight * facing;
-					for (let c = 0; c < 3; c++)
-						out[i * 3 + c] += scale * radiance[c]! * transmission[c]!;
+					for (let c = 0; c < 3; c++) out[i * 3 + c] += scale * radiance[c]! * transmission[c]!;
 				}
 			}
 			continue;
@@ -159,9 +158,7 @@ export function directTotalAt(
 		}
 		if (transmission === null) continue;
 		const cloud =
-			light.kind === 'distant'
-				? cloudTransmission(options.weather, origin, light.direction)
-				: 1;
+			light.kind === 'distant' ? cloudTransmission(options.weather, origin, light.direction) : 1;
 		const medium = options.fog?.length
 			? Math.exp(-fogDepth(options.fog, origin, toLight, distance))
 			: 1;
@@ -170,8 +167,7 @@ export function directTotalAt(
 			const facing = Math.max(0, dot(normals[i]!, toLight));
 			if (facing === 0) continue;
 			const weight = scale * facing;
-			for (let c = 0; c < 3; c++)
-				out[i * 3 + c] += weight * radiance[c]! * transmission[c]!;
+			for (let c = 0; c < 3; c++) out[i * 3 + c] += weight * radiance[c]! * transmission[c]!;
 		}
 	}
 	return out;

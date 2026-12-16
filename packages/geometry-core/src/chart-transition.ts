@@ -42,7 +42,11 @@ export type ChartDomain = {
 	 * hatching interpolate these by barycentrics; ink creases and silhouettes
 	 * continue to use flat face normals, so tessellation stays uninked.
 	 */
-	readonly cornerNormals?: readonly (readonly [readonly number[], readonly number[], readonly number[]])[];
+	readonly cornerNormals?: readonly (readonly [
+		readonly number[],
+		readonly number[],
+		readonly number[],
+	])[];
 };
 
 export type ChartSource = {
@@ -548,16 +552,27 @@ export function chartDomainPoint(
 	];
 	const length = Math.sqrt(cross[0]! * cross[0]! + cross[1]! * cross[1]! + cross[2]! * cross[2]!);
 	if (!(length > 0)) return null;
-	const faceNormal = cross.map((value) => value / length) as unknown as readonly [number, number, number];
+	const faceNormal = cross.map((value) => value / length) as unknown as readonly [
+		number,
+		number,
+		number,
+	];
 	const corners = domain.cornerNormals?.[triangle];
 	let normal = faceNormal;
 	if (corners !== undefined) {
-		const smooth = [0, 1, 2].map((axis) =>
-			wa * (corners[0][axis] ?? 0) + wb * (corners[1][axis] ?? 0) + wc * (corners[2][axis] ?? 0),
+		const smooth = [0, 1, 2].map(
+			(axis) =>
+				wa * (corners[0][axis] ?? 0) + wb * (corners[1][axis] ?? 0) + wc * (corners[2][axis] ?? 0),
 		);
-		const smoothLength = Math.sqrt(smooth[0]! * smooth[0]! + smooth[1]! * smooth[1]! + smooth[2]! * smooth[2]!);
+		const smoothLength = Math.sqrt(
+			smooth[0]! * smooth[0]! + smooth[1]! * smooth[1]! + smooth[2]! * smooth[2]!,
+		);
 		if (smoothLength > 1e-12 && Number.isFinite(smoothLength)) {
-			normal = smooth.map((value) => value / smoothLength) as unknown as readonly [number, number, number];
+			normal = smooth.map((value) => value / smoothLength) as unknown as readonly [
+				number,
+				number,
+				number,
+			];
 		}
 	}
 	return {

@@ -74,10 +74,7 @@ export function projectStylePoint(camera: StyleCamera, point: StyleVec3): StyleP
 	};
 }
 
-export function pixelDistance(
-	a: StyleProjection | null,
-	b: StyleProjection | null,
-): number | null {
+export function pixelDistance(a: StyleProjection | null, b: StyleProjection | null): number | null {
 	if (a === null || b === null) return null;
 	return Math.hypot(a.x - b.x, a.y - b.y);
 }

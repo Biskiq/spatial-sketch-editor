@@ -12,7 +12,12 @@
  * counts marks whose intrinsic point lies outside the new chart: those are not
  * drawn, which is the "no old pigment on a cut reveal" check.
  */
-import { chartDomainPoint, locateChartTriangle, type Chart2, type ChartDomain } from '@portfolio/geometry-core';
+import {
+	chartDomainPoint,
+	locateChartTriangle,
+	type Chart2,
+	type ChartDomain,
+} from '@portfolio/geometry-core';
 import { pixelDistance, projectStylePoint, type StyleCamera, type StyleVec3 } from './projection';
 import type { StyleMark } from './marks';
 

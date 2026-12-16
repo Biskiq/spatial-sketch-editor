@@ -23,7 +23,7 @@
 	import { createStyleOverlay } from '$lib/render/presentation/style/overlay';
 	import { artisticBounceEnabled } from '$lib/render/presentation/style/illumination';
 	import { createStyleSurfaceSource } from '$lib/render/presentation/style/surface-source';
-	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
+	import type { IlluminationField } from '$lib/render/illumination/field';
 	import { STYLE_RENDER_LAYER } from '$lib/render/render-layers';
 
 	let {
@@ -32,7 +32,8 @@
 		modelUrls = null,
 		modelPins = null,
 		enableStyleLayer = false,
-		surface = 'stage'
+		surface = 'stage',
+		reflections = null
 	}: {
 		geometry: CompiledLayoutGeometry;
 		scene?: RuntimeScene | null;
@@ -44,6 +45,14 @@
 		enableStyleLayer?: boolean;
 		/** DEV inspection identity, so a hidden Preview never masks the Stage's stats. */
 		surface?: 'stage' | 'preview';
+		/**
+		 * The World scope's read-only illumination field and demand lease. The
+		 * presenter receives them as data; it never imports the reflection scope.
+		 */
+		reflections?: {
+			readonly illumination: IlluminationField | null;
+			acquireIllumination(): () => void;
+		} | null;
 	} = $props();
 	function publishStats(value: unknown): void {
 		if (!import.meta.env.DEV) return;
@@ -53,7 +62,6 @@
 	}
 
 	const { invalidate, camera } = useThrelte();
-	const worldReflections = useWorldReflections();
 	// Accepted Scene 26 presentation is the authority; session comparison is a
 	// transient A/B overlay only and never writes the document.
 	const acceptedRecipe = $derived.by(() => styleRecipeOfPresentation(scene?.environment?.presentation));
@@ -73,7 +81,7 @@
 		// Demand is a side effect keyed only by style presence: keep the
 		// acquisition untracked so a published field never releases and
 		// reacquires demand in a loop.
-		return untrack(() => worldReflections?.acquireIllumination());
+		return untrack(() => reflections?.acquireIllumination());
 	});
 	const NO_IMPORTS: readonly ImportStyleOccurrence[] = [];
 	let source: ReturnType<typeof createStyleSurfaceSource> | null = null;
@@ -165,7 +173,7 @@
 		// expressive presentation is a reading of the physical World, so an
 		// inspection treatment wins and the style is absent, not composited.
 		const recipe = effectiveRecipe;
-		const illumination = worldReflections?.illumination ?? null;
+		const illumination = reflections?.illumination ?? null;
 		if (recipe === null) {
 			if (overlay.stats().visible) {
 				overlay.clear();

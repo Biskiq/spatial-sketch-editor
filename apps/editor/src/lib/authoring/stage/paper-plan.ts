@@ -928,7 +928,9 @@ export function buildPaperPlan(
  * must be visible on the mat without another mask decision here.
  */
 export function stageCameraLayerMask(paperVisible: boolean): readonly number[] {
-	return paperVisible ? [STAGE_OVERLAY_LAYER] : [STAGE_WORLD_LAYER, STAGE_OVERLAY_LAYER, STYLE_RENDER_LAYER];
+	return paperVisible
+		? [STAGE_OVERLAY_LAYER]
+		: [STAGE_WORLD_LAYER, STAGE_OVERLAY_LAYER, STYLE_RENDER_LAYER];
 }
 
 /**

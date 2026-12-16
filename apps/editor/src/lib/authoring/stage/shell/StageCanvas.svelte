@@ -57,7 +57,7 @@ import StageMatGround from './StageMatGround.svelte';
 	import type { TextureLoadScope } from '$lib/render/resources/texture-store';
 	import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 	import StageEntities from './StageEntities.svelte';
-	import StyleOverlay from '$lib/render/presentation/style/StyleOverlay.svelte';
+	import StyleOverlayBound from '$lib/render/StyleOverlayBound.svelte';
 	import StageStudioMute from './StageStudioMute.svelte';
 	import StageFormGhost from './StageFormGhost.svelte';
 	import StagePrimitiveGhost from './StagePrimitiveGhost.svelte';
@@ -518,7 +518,7 @@ import StageMatGround from './StageMatGround.svelte';
 			onIdentity={scenePick.registerLayoutIdentity} />
 	</T.Group>
 	{/if}
-	<StyleOverlay {geometry} {scene} {modelUrls} {modelPins} surface="stage" />
+	<StyleOverlayBound {geometry} {scene} {modelUrls} {modelPins} surface="stage" />
 	<!-- The unfolded Wall's body: a Canvas child, never a pick root. -->
 	<StageWallDevelopment {geometry} {datumMeters} {layoutRevision}
 		selected={selection?.reference.domain === 'layout' && selection.reference.subject.kind === 'wall' &&

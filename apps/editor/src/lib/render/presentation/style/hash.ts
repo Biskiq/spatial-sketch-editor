@@ -58,5 +58,9 @@ export function cellSeed(
 	for (let index = 0; index < roleKey.length; index += 1) {
 		role = mix32(role ^ roleKey.charCodeAt(index));
 	}
-	return nestedSeed(hash32(seed, role, level), level, Math.imul(cellX, 73856093) ^ Math.imul(cellY, 19349663));
+	return nestedSeed(
+		hash32(seed, role, level),
+		level,
+		Math.imul(cellX, 73856093) ^ Math.imul(cellY, 19349663),
+	);
 }

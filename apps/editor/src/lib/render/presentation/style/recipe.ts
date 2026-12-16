@@ -132,16 +132,8 @@ export function normalizeStyleRecipe(recipe: StyleRecipe): StyleRecipe {
 			? undefined
 			: {
 					kind: 'artistic',
-					firstDiffuse: clamp(
-						finiteOr(bounce.firstDiffuse, 1),
-						0,
-						STYLE_BOUNCE_GAIN_MAX,
-					),
-					higherDiffuse: clamp(
-						finiteOr(bounce.higherDiffuse, 1),
-						0,
-						STYLE_BOUNCE_GAIN_MAX,
-					),
+					firstDiffuse: clamp(finiteOr(bounce.firstDiffuse, 1), 0, STYLE_BOUNCE_GAIN_MAX),
+					higherDiffuse: clamp(finiteOr(bounce.higherDiffuse, 1), 0, STYLE_BOUNCE_GAIN_MAX),
 				};
 	return {
 		kind,

@@ -51,7 +51,9 @@ function add(target: Vec3, source: Vec3, scale = 1): [number, number, number] {
 }
 
 /** The exact physical grouping: every contribution once, gains of 1. */
-export function physicalContributions(sample: QualifiedContributions): [number, number, number] | null {
+export function physicalContributions(
+	sample: QualifiedContributions,
+): [number, number, number] | null {
 	if (
 		(sample.sky !== undefined && !finiteNonNegative(sample.sky)) ||
 		!finiteNonNegative(sample.direct) ||

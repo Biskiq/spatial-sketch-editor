@@ -48,6 +48,7 @@ vi.mock('@threlte/core', async () => {
 			invalidate: vi.fn(),
 			scene: new Scene(),
 		}),
+		useTask: () => ({ start: vi.fn(), stop: vi.fn() }),
 	};
 });
 

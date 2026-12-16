@@ -64,16 +64,13 @@ export function shapeTone(
 	options: TonalBands = TONAL_BANDS_DEFAULT,
 ): [number, number, number] {
 	const base: [number, number, number] = [rgb[0], rgb[1], rgb[2]];
-	if (
-		!(amount > 0) ||
-		!base.every((channel) => Number.isFinite(channel) && channel >= 0)
-	) {
+	if (!(amount > 0) || !base.every((channel) => Number.isFinite(channel) && channel >= 0)) {
 		return base;
 	}
 	const luminance = sceneLuminance(base);
 	if (!(luminance > 1e-6)) return base;
 	const level = tonalLevel(Math.min(1, luminance), options);
-	const scale = (level * (Math.max(1, Math.min(1.5, luminance)))) / luminance;
+	const scale = (level * Math.max(1, Math.min(1.5, luminance))) / luminance;
 	const mixed = Math.min(1, Math.max(0, amount));
 	const factor = 1 + (scale - 1) * mixed;
 	return [base[0] * factor, base[1] * factor, base[2] * factor];

@@ -85,7 +85,14 @@ export function createSceneLookApplyPlanner(): DomainPlanner<ProjectEnvelope> {
 				return refuse('no-change', 'The World already uses this Look.');
 			}
 
-			let data = sceneWithEnvironment(scene, valid.value, treatment, reproduction, exposureHold, presentation);
+			let data = sceneWithEnvironment(
+				scene,
+				valid.value,
+				treatment,
+				reproduction,
+				exposureHold,
+				presentation,
+			);
 			if (seedsPalette) data = { ...data, palette: [...sceneLookPaletteSlots(look)] };
 			return prepared(
 				request,
