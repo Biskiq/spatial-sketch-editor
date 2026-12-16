@@ -1,0 +1,296 @@
+/**
+ * G4 · domain partition validation (leaf schema and half-open non-overlap).
+ */
+import {
+	G4_IDENTITY_VERSION,
+	encodeCanonicalTuple,
+	issue,
+	isFiniteNumber,
+	isNonEmptyString,
+	isNonNegativeFinite,
+	isNonNegativeInteger,
+	isPlainObject,
+	isPositiveFinite,
+	type ValidationIssue,
+} from './contract';
+import type { DomainLeaf, SupportCoverageStatus, SupportRectBounds } from './domain';
+import { acceptedSnapshotKey, type AcceptedSnapshot, type ParticipantTransform } from './snapshot';
+import { IMPLICIT_MATERIAL_GROUP } from './surface-address';
+
+export function chartKeyOfLeaf(leaf: DomainLeaf): string {
+	if (leaf.chart.kind === 's1-chart')
+		return encodeCanonicalTuple([
+			leaf.domainKey,
+			leaf.occurrencePath,
+			leaf.side,
+			leaf.component,
+			's1-chart',
+			leaf.chart.chartId,
+		]);
+	return encodeCanonicalTuple([
+		leaf.domainKey,
+		leaf.occurrencePath,
+		leaf.side,
+		leaf.component,
+		'triangle-barycentric',
+		leaf.chart.activeRange,
+		leaf.chart.group,
+		leaf.chart.triangle,
+	]);
+}
+
+function rectsOverlapHalfOpen(a: SupportRectBounds, b: SupportRectBounds): boolean {
+	return a.uMin < b.uMax && b.uMin < a.uMax && a.vMin < b.vMax && b.vMin < a.vMax;
+}
+
+function validateDomainLeaf(
+	raw: unknown,
+	base: string,
+	participants: ReadonlyMap<string, ParticipantTransform>,
+	seenLeafIds: Set<string>,
+	issues: ValidationIssue[],
+): DomainLeaf | null {
+	if (!isPlainObject(raw)) {
+		issues.push(issue(base, 'invalid-domain-leaf', 'A domain leaf must be a plain object.'));
+		return null;
+	}
+	const startIssues = issues.length;
+	if (!isNonEmptyString(raw.leafId))
+		issues.push(issue(`${base}.leafId`, 'invalid-leaf-id', 'Leaf id is required.'));
+	else if (seenLeafIds.has(raw.leafId))
+		issues.push(issue(`${base}.leafId`, 'duplicate-leaf-id', 'Leaf ids must be unique.'));
+	else seenLeafIds.add(raw.leafId);
+	if (!isNonEmptyString(raw.domainKey))
+		issues.push(issue(`${base}.domainKey`, 'invalid-domain-key', 'Domain key is required.'));
+	if (!isNonEmptyString(raw.occurrencePath))
+		issues.push(
+			issue(`${base}.occurrencePath`, 'invalid-occurrence-path', 'Occurrence path is required.'),
+		);
+	else {
+		const participant = participants.get(raw.occurrencePath);
+		if (!participant)
+			issues.push(
+				issue(
+					`${base}.occurrencePath`,
+					'unknown-participant',
+					'Leaf occurrence is not in snapshot.',
+				),
+			);
+		else if (raw.meshRevision !== participant.meshRevision)
+			issues.push(
+				issue(
+					`${base}.meshRevision`,
+					'mesh-revision-mismatch',
+					'Leaf mesh revision disagrees with snapshot.',
+				),
+			);
+	}
+	if (!isNonEmptyString(raw.meshRevision))
+		issues.push(
+			issue(`${base}.meshRevision`, 'invalid-mesh-revision', 'Mesh revision is required.'),
+		);
+	if (raw.side !== 'front' && raw.side !== 'back')
+		issues.push(issue(`${base}.side`, 'invalid-side', 'Side must be front or back.'));
+	if (!isNonEmptyString(raw.component))
+		issues.push(issue(`${base}.component`, 'invalid-component', 'Component is required.'));
+	const chart = raw.chart;
+	if (!isPlainObject(chart)) {
+		issues.push(issue(`${base}.chart`, 'missing-chart', 'Leaf chart domain is required.'));
+	} else if (chart.kind === 's1-chart') {
+		if (!isNonEmptyString(chart.chartId))
+			issues.push(issue(`${base}.chart.chartId`, 'invalid-chart-id', 'Chart id is required.'));
+	} else if (chart.kind === 'triangle-barycentric') {
+		if (!isNonNegativeInteger(chart.activeRange))
+			issues.push(
+				issue(
+					`${base}.chart.activeRange`,
+					'invalid-index',
+					'activeRange must be nonnegative integer.',
+				),
+			);
+		if (!(isNonNegativeInteger(chart.group) || chart.group === IMPLICIT_MATERIAL_GROUP))
+			issues.push(
+				issue(
+					`${base}.chart.group`,
+					'invalid-material-group',
+					'group must be nonnegative integer or -1.',
+				),
+			);
+		if (!isNonNegativeInteger(chart.triangle))
+			issues.push(
+				issue(`${base}.chart.triangle`, 'invalid-index', 'triangle must be nonnegative integer.'),
+			);
+	} else {
+		issues.push(issue(`${base}.chart.kind`, 'unknown-chart-kind', 'Unknown leaf chart kind.'));
+	}
+	const bounds = raw.bounds;
+	if (!isPlainObject(bounds)) {
+		issues.push(issue(`${base}.bounds`, 'missing-bounds', 'Half-open bounds are required.'));
+	} else {
+		for (const key of ['uMin', 'uMax', 'vMin', 'vMax'] as const)
+			if (!isFiniteNumber(bounds[key]))
+				issues.push(issue(`${base}.bounds.${key}`, 'invalid-bound', 'Bounds must be finite.'));
+		if (isFiniteNumber(bounds.uMin) && isFiniteNumber(bounds.uMax) && !(bounds.uMax > bounds.uMin))
+			issues.push(issue(`${base}.bounds`, 'empty-bounds', 'uMax must exceed uMin.'));
+		if (isFiniteNumber(bounds.vMin) && isFiniteNumber(bounds.vMax) && !(bounds.vMax > bounds.vMin))
+			issues.push(issue(`${base}.bounds`, 'empty-bounds', 'vMax must exceed vMin.'));
+	}
+	if (!isPositiveFinite(raw.geometricAreaM2))
+		issues.push(
+			issue(
+				`${base}.geometricAreaM2`,
+				'invalid-geometric-area',
+				'Geometric area must be positive.',
+			),
+		);
+	if (!isNonNegativeFinite(raw.coveredAreaM2))
+		issues.push(
+			issue(`${base}.coveredAreaM2`, 'invalid-covered-area', 'Covered area must be nonnegative.'),
+		);
+	if (
+		isPositiveFinite(raw.geometricAreaM2) &&
+		isNonNegativeFinite(raw.coveredAreaM2) &&
+		raw.coveredAreaM2 > raw.geometricAreaM2 + 1e-9
+	)
+		issues.push(
+			issue(
+				`${base}.coveredAreaM2`,
+				'covered-area-exceeds-geometric',
+				'Covered area cannot exceed geometric area.',
+			),
+		);
+	if (!isNonNegativeFinite(raw.supportErrorM2))
+		issues.push(
+			issue(
+				`${base}.supportErrorM2`,
+				'invalid-support-error',
+				'Support error must be nonnegative.',
+			),
+		);
+	if (
+		isNonNegativeFinite(raw.coveredAreaM2) &&
+		isNonNegativeFinite(raw.supportErrorM2) &&
+		raw.supportErrorM2 > raw.coveredAreaM2 + 1e-9
+	)
+		issues.push(
+			issue(
+				`${base}.supportErrorM2`,
+				'support-error-exceeds-covered',
+				'Support error cannot exceed covered area.',
+			),
+		);
+	const validStatuses: readonly SupportCoverageStatus[] = [
+		'supported',
+		'unavailable',
+		'excluded',
+		'uncertain',
+	];
+	if (!validStatuses.includes(raw.coverageStatus as SupportCoverageStatus))
+		issues.push(
+			issue(
+				`${base}.coverageStatus`,
+				'unknown-coverage-status',
+				'Unknown support coverage status.',
+			),
+		);
+	if (
+		raw.coverageStatus === 'supported' &&
+		isNonNegativeFinite(raw.coveredAreaM2) &&
+		!(raw.coveredAreaM2 > 0)
+	)
+		issues.push(
+			issue(
+				`${base}.coveredAreaM2`,
+				'supported-zero-area',
+				'Supported leaf must have positive covered area.',
+			),
+		);
+	return issues.length === startIssues ? (raw as unknown as DomainLeaf) : null;
+}
+
+export function validateDomainPartition(
+	partitionInput: unknown,
+	snapshot: AcceptedSnapshot,
+	path = '$',
+): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (!isPlainObject(partitionInput)) {
+		issues.push(issue(path, 'missing-domain-partition', 'A domain partition is required.'));
+		return issues;
+	}
+	const snapKey = acceptedSnapshotKey(snapshot);
+	if (partitionInput.identityVersion !== G4_IDENTITY_VERSION)
+		issues.push(
+			issue(
+				`${path}.identityVersion`,
+				'unsupported-identity-version',
+				'Unsupported identity version.',
+			),
+		);
+	if (!isNonEmptyString(partitionInput.partitionGeneration))
+		issues.push(
+			issue(
+				`${path}.partitionGeneration`,
+				'invalid-partition-generation',
+				'Partition generation is required.',
+			),
+		);
+	if (partitionInput.snapshotKey !== snapKey)
+		issues.push(
+			issue(
+				`${path}.snapshotKey`,
+				'snapshot-key-mismatch',
+				'Partition snapshot key must match accepted snapshot.',
+			),
+		);
+	if (partitionInput.coverageRevision !== snapshot.coverage.revision)
+		issues.push(
+			issue(
+				`${path}.coverageRevision`,
+				'coverage-revision-mismatch',
+				'Partition coverage revision must match snapshot.',
+			),
+		);
+	if (partitionInput.contactRevision !== snapshot.coverage.contactRevision)
+		issues.push(
+			issue(
+				`${path}.contactRevision`,
+				'contact-revision-mismatch',
+				'Partition contact revision must match snapshot.',
+			),
+		);
+	if (!Array.isArray(partitionInput.leaves) || partitionInput.leaves.length === 0) {
+		issues.push(
+			issue(`${path}.leaves`, 'missing-leaves', 'Domain partition needs at least one leaf.'),
+		);
+		return issues;
+	}
+	const participants = new Map(snapshot.participants.map((p) => [p.path, p]));
+	const seenLeafIds = new Set<string>();
+	const byChartDomain = new Map<string, { leaf: DomainLeaf; index: number }[]>();
+	partitionInput.leaves.forEach((raw, index) => {
+		const leaf = validateDomainLeaf(
+			raw,
+			`${path}.leaves[${index}]`,
+			participants,
+			seenLeafIds,
+			issues,
+		);
+		if (!leaf) return;
+		const key = chartKeyOfLeaf(leaf);
+		const group = byChartDomain.get(key) ?? [];
+		for (const other of group) {
+			if (rectsOverlapHalfOpen(other.leaf.bounds, leaf.bounds))
+				issues.push(
+					issue(
+						`${path}.leaves[${index}]`,
+						'overlapping-domain-leaves',
+						`Leaf ${leaf.leafId} overlaps ${other.leaf.leafId} in half-open chart bounds.`,
+					),
+				);
+		}
+		group.push({ leaf, index });
+		byChartDomain.set(key, group);
+	});
+	return issues;
+}

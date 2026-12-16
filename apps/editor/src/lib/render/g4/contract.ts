@@ -1,0 +1,303 @@
+/**
+ * G4 · shared contract primitives, canonical tuple codec and ownership freeze.
+ *
+ * Every boundary validates shape, rejects malformed or borrowed mutable inputs
+ * without throwing on read, and issues owned immutable plain data. Recipe,
+ * identity and packing versions evolve independently and fail closed on
+ * unsupported versions.
+ */
+import type { Rgb } from '../atmosphere/types';
+
+export const G4_CONTRACT_VERSION = 1 as const;
+export const G4_RECIPE_VERSION = 1 as const;
+export const G4_IDENTITY_VERSION = 1 as const;
+export const G4_PACKING_VERSION = 1 as const;
+export const G4_UNITS_VERSION = 1 as const;
+export const G4_SPECTRAL_VERSION = 1 as const;
+export const G4_DIMENSION_MAP_VERSION = 1 as const;
+export const G4_BRANCH_MAP_VERSION = 1 as const;
+
+export type G4ContractVersion = typeof G4_CONTRACT_VERSION;
+export type G4RecipeVersion = typeof G4_RECIPE_VERSION;
+export type G4IdentityVersion = typeof G4_IDENTITY_VERSION;
+export type G4PackingVersion = typeof G4_PACKING_VERSION;
+export type G4UnitsVersion = typeof G4_UNITS_VERSION;
+export type G4SpectralVersion = typeof G4_SPECTRAL_VERSION;
+
+/** One deterministic refusal. `path` is a JSON-like member path from `$`. */
+export type ValidationIssue = {
+	readonly path: string;
+	readonly code: string;
+	readonly message: string;
+};
+
+export type ValidationResult<T> =
+	| { readonly ok: true; readonly value: T }
+	| { readonly ok: false; readonly issues: readonly ValidationIssue[] };
+
+export class G4ContractError extends Error {
+	readonly issues: readonly ValidationIssue[];
+
+	constructor(contract: string, issues: readonly ValidationIssue[]) {
+		super(`${contract}: ${issues.map((entry) => `${entry.path} ${entry.code}`).join('; ')}`);
+		this.name = 'G4ContractError';
+		this.issues = issues;
+	}
+}
+
+export function issue(path: string, code: string, message: string): ValidationIssue {
+	return { path, code, message };
+}
+
+export function valid<T>(value: T): ValidationResult<T> {
+	return { ok: true, value };
+}
+
+export function invalid<T = never>(issues: readonly ValidationIssue[]): ValidationResult<T> {
+	return { ok: false, issues };
+}
+
+export function resultOf<T>(
+	issues: readonly ValidationIssue[],
+	value: unknown,
+): ValidationResult<T> {
+	return issues.length ? invalid<T>(issues) : valid(value as T);
+}
+
+/** Throw one structured error when a value violates a contract. */
+export function assertValid<T>(contract: string, result: ValidationResult<T>): T {
+	if (!result.ok) throw new G4ContractError(contract, result.issues);
+	return result.value;
+}
+
+/** Deterministic code-unit string comparison (never locale-sensitive). */
+export function compareCodeUnits(a: string, b: string): number {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function tagCanonicalValue(value: unknown, seen: WeakSet<object>): unknown {
+	if (value === null) return ['null'];
+	if (value === undefined) return ['undef'];
+	if (typeof value === 'boolean') return ['bool', value];
+	if (typeof value === 'number') {
+		if (!Number.isFinite(value)) return ['nonfinite', String(value)];
+		return ['num', Object.is(value, -0) ? 0 : value];
+	}
+	if (typeof value === 'string') return ['str', value];
+	if (typeof value !== 'object')
+		throw new Error(`Canonical tuple codec rejects unsupported value type: ${typeof value}`);
+	if (seen.has(value)) throw new Error('Canonical tuple codec rejects circular references.');
+	seen.add(value);
+	try {
+		if (Array.isArray(value)) {
+			return ['arr', value.map((entry) => tagCanonicalValue(entry, seen))];
+		}
+		const proto = Object.getPrototypeOf(value);
+		if (proto !== Object.prototype && proto !== null)
+			throw new Error('Canonical tuple codec accepts only plain objects and arrays.');
+		const keys = Object.keys(value).sort(compareCodeUnits);
+		const entries: [string, unknown][] = [];
+		for (const key of keys) {
+			const descriptor = Object.getOwnPropertyDescriptor(value, key);
+			if (descriptor && (descriptor.get || descriptor.set))
+				throw new Error(`Canonical tuple codec rejects getter/setter property "${key}".`);
+			entries.push([key, tagCanonicalValue((value as Record<string, unknown>)[key], seen)]);
+		}
+		return ['obj', entries];
+	} finally {
+		seen.delete(value);
+	}
+}
+
+/**
+ * Global collision-free typed tuple codec.
+ *
+ * Preserves primitive types (`null` vs `"null"`, `1` vs `"1"`), array
+ * boundaries (`["a|b", "c"]` vs `["a", "b|c"]`), and code-unit key order.
+ */
+export function encodeCanonicalTuple(tuple: readonly unknown[]): string {
+	return JSON.stringify(tagCanonicalValue(tuple, new WeakSet<object>()));
+}
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+	const proto = Object.getPrototypeOf(value);
+	if (proto !== Object.prototype && proto !== null) return false;
+	return !hasAccessorProperty(value);
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+	return isPlainObject(value);
+}
+
+export function hasAccessorProperty(value: object): boolean {
+	for (const key of Object.keys(value)) {
+		const descriptor = Object.getOwnPropertyDescriptor(value, key);
+		if (descriptor && (descriptor.get || descriptor.set)) return true;
+	}
+	return false;
+}
+
+function isBorrowedOrMutableBuiltin(value: object): boolean {
+	if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return true;
+	if (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer) return true;
+	if (
+		value instanceof Map ||
+		value instanceof Set ||
+		value instanceof WeakMap ||
+		value instanceof WeakSet ||
+		value instanceof Date ||
+		value instanceof RegExp
+	)
+		return true;
+	return false;
+}
+
+/**
+ * Deep-clone owned plain data and recursively freeze it.
+ *
+ * Rejects ArrayBuffer, SharedArrayBuffer, typed-array views, Maps, Sets,
+ * non-plain class instances, functions, circular graphs and getter/setter
+ * accessors. Cloning ensures caller-retained references can never mutate an
+ * owned immutable generation.
+ */
+export function freezeContract<T>(value: T): T {
+	const active = new WeakSet<object>();
+	const cloneAndFreeze = (item: unknown, path: string): unknown => {
+		if (item === null || item === undefined) return item;
+		const kind = typeof item;
+		if (kind === 'boolean' || kind === 'number' || kind === 'string') return item;
+		if (kind !== 'object')
+			throw new Error(`freezeContract rejects non-data value at ${path} (${kind}).`);
+		const object = item as object;
+		if (isBorrowedOrMutableBuiltin(object))
+			throw new Error(
+				`freezeContract rejects borrowed buffers, typed arrays and mutable collections at ${path}. Use createBytePayload for byte ownership.`,
+			);
+		if (active.has(object))
+			throw new Error(`freezeContract rejects circular reference at ${path}.`);
+		active.add(object);
+		try {
+			if (Array.isArray(object)) {
+				const copy = new Array<unknown>(object.length);
+				for (let index = 0; index < object.length; index++) {
+					const descriptor = Object.getOwnPropertyDescriptor(object, index);
+					if (descriptor && (descriptor.get || descriptor.set))
+						throw new Error(`freezeContract rejects accessor element at ${path}[${index}].`);
+					copy[index] = cloneAndFreeze(object[index], `${path}[${index}]`);
+				}
+				return Object.freeze(copy);
+			}
+			if (!isPlainObject(object))
+				throw new Error(`freezeContract rejects non-plain object instance at ${path}.`);
+			const copy: Record<string, unknown> = {};
+			for (const key of Object.keys(object)) {
+				const descriptor = Object.getOwnPropertyDescriptor(object, key);
+				if (descriptor && (descriptor.get || descriptor.set))
+					throw new Error(`freezeContract rejects getter/setter property at ${path}.${key}.`);
+				copy[key] = cloneAndFreeze(object[key], `${path}.${key}`);
+			}
+			return Object.freeze(copy);
+		} finally {
+			active.delete(object);
+		}
+	};
+	return cloneAndFreeze(value, '$') as T;
+}
+
+export type SafeArithmeticResult =
+	| { readonly ok: true; readonly value: number }
+	| { readonly ok: false; readonly reason: 'unsafe-integer' | 'negative-operand' };
+
+/** Checked multiplication of nonnegative safe integers. */
+export function safeMul(a: number, b: number): SafeArithmeticResult {
+	if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 0 || b < 0)
+		return { ok: false, reason: 'negative-operand' };
+	if (a === 0 || b === 0) return { ok: true, value: 0 };
+	if (a > Math.floor(Number.MAX_SAFE_INTEGER / b)) return { ok: false, reason: 'unsafe-integer' };
+	return { ok: true, value: a * b };
+}
+
+/** Checked sum of nonnegative safe integers. */
+export function safeSum(values: readonly number[]): SafeArithmeticResult {
+	let total = 0;
+	for (const value of values) {
+		if (!Number.isSafeInteger(value) || value < 0) return { ok: false, reason: 'negative-operand' };
+		if (total > Number.MAX_SAFE_INTEGER - value) return { ok: false, reason: 'unsafe-integer' };
+		total += value;
+	}
+	return { ok: true, value: total };
+}
+
+export function isNonEmptyString(value: unknown): value is string {
+	return typeof value === 'string' && value.length > 0;
+}
+
+export function isFiniteNumber(value: unknown): value is number {
+	return typeof value === 'number' && Number.isFinite(value);
+}
+
+export function isNonNegativeFinite(value: unknown): value is number {
+	return isFiniteNumber(value) && value >= 0;
+}
+
+export function isPositiveFinite(value: unknown): value is number {
+	return isFiniteNumber(value) && value > 0;
+}
+
+export function isNonNegativeInteger(value: unknown): value is number {
+	return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+export function isPositiveInteger(value: unknown): value is number {
+	return Number.isSafeInteger(value) && (value as number) > 0;
+}
+
+export function isRgb(value: unknown): value is Rgb {
+	return (
+		Array.isArray(value) && value.length === 3 && value.every((entry) => isFiniteNumber(entry))
+	);
+}
+
+export function isVec3(value: unknown): value is readonly [number, number, number] {
+	return isRgb(value);
+}
+
+export function vec3Length(value: readonly [number, number, number]): number {
+	return Math.hypot(value[0], value[1], value[2]);
+}
+
+export function dot3(
+	a: readonly [number, number, number],
+	b: readonly [number, number, number],
+): number {
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+export function cross3(
+	a: readonly [number, number, number],
+	b: readonly [number, number, number],
+): [number, number, number] {
+	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+export function isUnitVec3(
+	value: unknown,
+	tolerance = 1e-6,
+): value is readonly [number, number, number] {
+	if (!isVec3(value)) return false;
+	return Math.abs(vec3Length(value) - 1) <= tolerance;
+}
+
+export function countIssues(
+	target: ValidationIssue[],
+	path: string,
+	issues: readonly ValidationIssue[],
+): void {
+	for (const entry of issues)
+		target.push({
+			path: path ? `${path}.${entry.path.replace(/^\$\.?/, '')}` : entry.path,
+			code: entry.code,
+			message: entry.message,
+		});
+}

@@ -1,0 +1,177 @@
+# G4 Stage 1 · Reconciled foundation & Stage 1b qualification candidate
+
+**Stage 1b candidate checkpoint on PR #588 (continuing from Stage 1a head `91a7599098cc01e7d305180869b897a266b5c8ef`).**
+
+- **Stage 1a narrow qualification disposition (coordinator findings):** 39/40 independent comparisons
+  passed with zero disagreements; 12/12 source mutation controls distinguished incorrect
+  implementations; 14/14 mathematical identities and 26/26 analytical negative controls passed;
+  fresh repository certification passed. The reconciled five-authority architecture (exact 32
+  modules under `apps/editor/src/lib/render/g4/`) is accepted.
+- **Preserved Stage 2b obligation:** The sole outstanding Stage 1a observation—**pilot-only
+  provisional publication**—is explicitly deferred to **Stage 2b** alongside its actual consumer.
+  Pilot and training data remain excluded from independent `RawMeasureStore` measurement.
+- **Stage 1b independent physical qualification:** Adds reproducible L0 F2 scene manifests, a
+  standalone Python 3 stdlib FP64 physical reference (`apps/editor/tests/e2e/g4-stage-1b/reference/g4_stage1b_reference.py`,
+  zero shared code with TypeScript/Three/BVH/`render/g4`), tagged transport witnesses, and **19**
+  discriminating Stage 1b mutation controls across W1–W8 (**37/37 independent FP64 checks passed**,
+  **19/19 Stage 1b mutants killed** = 17 observation-payload + 2 L0 geometry-export, 0 survivors;
+  12 actual runtime source mutations remain under coordinator custody in the Stage 1a acceptance
+  package). A7 emissive-proxy producer admission is explicitly deferred to **Stage 2a** (reference
+  expectation retained in Stage 1b), and W6 two-patch radiosity enforces exact area-weighted
+  exchange reciprocity (`A = [1, 3]`, `F = [[0, 0.6], [0.2, 0]]`, `A_0 F_{01} = A_1 F_{10} = 0.6`)
+  with a reciprocity-violation negative control (`W6-M19`). Zero new production modules and zero
+  Stage 2 producers, reconstruction, solver or publication machinery were introduced.
+
+**Stop at the Stage 1 exit review.** Do not merge, enqueue, freeze the foundation unilaterally or
+begin Stage 2. The separately held independent Stage 1a acceptance package remains under
+coordinator custody outside this branch.
+
+## Five retained authorities and observation interfaces
+
+All retained modules live under `apps/editor/src/lib/render/g4/` (32 pure TypeScript modules
+strictly within the five pre-Stage 2 authorities, zero `export *`, zero barrel `index.ts`, zero
+withdrawn downstream authorities, zero imports from `apps/editor/src/` outside `render/g4/` except
+the pinned `LAMBDA_MIN_NM`/`LAMBDA_MAX_NM` interval from
+`apps/editor/src/lib/render/transport/spectrum.ts`).
+
+| Authority | Modules under `apps/editor/src/lib/render/g4/` | Primary observation entry points |
+| --- | --- | --- |
+| Primitives, units & ownership | `contract.ts`, `payload.ts`, `units.ts`, `basis-layout.ts` | `encodeCanonicalTuple`, `freezeContract`, `safeMul`, `safeSum`, `createBytePayload`, `validateBytePayload`, `copyBytes`, `transferBytePayload`, `sameBytePayload`, `readSourceUnits`, `readFieldUnits`, `samePowerBasis`, `validateQualifiedUnitConversion`, `resolveUnitConversionFactor`, `createBasisLayout`, `validateBasisUnitsCompatibility`, `basisHasPowerChannel`, `resolveGain`, `applyGain` |
+| 1 · Accepted domain | `snapshot.ts`, `reuse.ts`, `surface-address.ts`, `domain-validation.ts`, `domain.ts` | `createAcceptedSnapshot`, `acceptedSnapshotKey`, `snapshotCurrencyKey`, `sameSnapshotCurrency`, `sameSnapshotContentDigests`, `evaluateFoundationReuse`, `readSurfaceAddress`, `resolveHalfOpenScoreTie`, `validateDomainPartition`, `createAcceptedDomain` (`resolvePoint(addr, domainKey?, expectedPartitionGeneration?)`, `resolveLeaf(leafId, expectedPartitionGeneration?)`, `listLeafIds`, `listDomainKeys`) |
+| 2 · Sampling plan | `random-coordinates.ts`, `sampling-plan-validation.ts`, `sampling-plan.ts`, `replay-verify.ts` | `createSamplingPlan` (`resolveDraw`, `isIntervalPlanned`, `deriveCoordinate`, `SpectralSamplingSpec`, `ProposalOrigin`), `validateProposalOrigin`, `launchIdentityKey`, `samplingPlanKey`, `randomCoordinateKey`, `launchDimension`, `bounceDimension`, `validateCheckedOrdinalIntervals`, `verifyReplayMetadata` |
+| 3 · Incident history & quantity | `prefix.ts`, `path.ts`, `reverse-cut.ts`, `incident-normalization.ts`, `incident-spectral-binding.ts`, `incident-quantity.ts`, `incident-ancestry.ts`, `incident-history.ts`, `incident-ledgers.ts` | `advancePrefixFlags`, `prefixAllowsIncidentDeposit`, `initialForwardState`, `advanceForwardPhoton`, `mixedSpecularContinuationFactor`, `stepReverseCut`, `walkReverseCut`, `parseUniformPathWord`, `evaluatePathWordCut`, `normalizeFullDomainSample`, `normalizeSelectedStratumSample`, `normalizeStratifiedBundle`, `normalizeDiscreteQuadratureNode`, `validateLawLaneCorrespondence`, `validatePayloadAgainstPlan`, `admitClosedRootHistory`, `computeSensorLedgerPower`, `evaluateExclusiveLedger` |
+| 4 · Range & raw measure | `moments.ts`, `measure-types.ts`, `measure-uncertainty.ts`, `measure-stage.ts`, `measure-read.ts`, `measure-store.ts` | `upperTriangleIndex`, `upperTriangleDiagonalIndices`, `outerProductUpperTriangle`, `checkedOuterProductUpperTriangle`, `expandUpperTriangleToFullMatrix`, `packFullMatrixToUpperTriangle`, `quadraticFormUpperTriangle`, `validateSecondMomentWitness`, `iidMeanCovariance`, `replicateMeanCovariance`, `evaluateDesignCovariance`, `findMissingDesignReplicates`, `createRawMeasureStore` (`commitRange`, `getCommittedCounts`, `deriveReplayMetadata`, `readRawMeasure`, `readDomainIntegral`, `tryCreateReadSnapshot`, `createReadSnapshot`, `release`, `isReleased`, `listResidentHandles`) |
+| 5 · Ownership & reservation | `allocation-validation.ts`, `allocation.ts`, `ownership-residents.ts`, `ownership.ts` | `validateAllocationPlan`, `admitSimultaneousAllocation`, `evaluateAllocationPlan`, `isRegisteredResidentHolding`, `createOwnershipLedger` (`getStatus` with `peakReservedBytes`/`peakResidentBytes`/`peakLiveBytes`, `isCurrentSnapshot`, `advanceSnapshot`, `reserveRange`, `cancelReservation`, `releaseReservation`, `releaseResident`, `isResidentLive`, `inspectCommitRight`) |
+
+## Qualification observation mappings (`surface.bound`, `raw.zero`, `raw.epoch`)
+
+| Observation | Retained interface mapping | Status / boundary closed |
+| --- | --- | --- |
+| `surface.bound` | Partition validity against snapshot: `validateDomainPartition(partition, snapshot)` / `createAcceptedDomain(snapshot, partition)` (rejects mismatched `snapshotKey`, `coverageRevision`, `contactRevision`, `meshRevision`, `parity`). Generation-bound lookup: `domain.resolveLeaf(leafId, expectedPartitionGeneration)` and `domain.resolvePoint(address, domainKey?, expectedPartitionGeneration?)`; also `store.readRawMeasure({ support: { ..., expectedPartitionGeneration } })` and `store.readDomainIntegral({ expectedPartitionGeneration, ... })` returning `unavailable` with `reason: 'stale-partition-generation'` on mismatch. Snapshot currency: `createRawMeasureStore` rejects a stale `domain` relative to `ownership.isCurrentSnapshot`, and live reads return `unavailable` (`reason: 'stale-snapshot'`) after `ownership.advanceSnapshot`. | Existing partition/snapshot checks plus explicit `expectedPartitionGeneration` guard and stale-domain store-construction check closed in this pass. |
+| `raw.zero` | Pilot/training refusal: `createRawMeasureStore` rejects every non-estimation purpose (`discovery`, `split-a`, `split-b`, `training`). Bounded truncation: `admitClosedRootHistory` / `commitRange` reject truncated roots unless `allowBoundedTruncation: true`; provisional stores return `unavailable` (`provisional-not-permitted`) unless `allowProvisional: true`, and when permitted return `status: 'provisional'`, `isSampledZero: false`, `omittedMassBound > 0`. Genuine measured zero: untruncated complete-design zero-deposit reads with at least one positive-gain source return `status: 'measured'`, `isSampledZero: true`, `omittedMassBound: 0`; zero-gain masked reads return `isSampledZero: false`. | Existing pilot/provisional gating plus fix preventing `isSampledZero: true` on provisional truncated reads or all-zero-gain masked reads. |
+| `raw.epoch` | Estimation plans (`purpose: 'estimation' \| 'external-audit'`) validated by `readSamplingPlanSpec` / `createSamplingPlan` / `validateProposalOrigin`: reject `proposalEpoch === measurementEpoch` (`proposal-epoch-collides-with-measurement-epoch`); accept `proposalOrigin: { kind: 'analytic-fixed' }` or `{ kind: 'frozen-pilot', pilotPurpose, pilotMeasurementEpoch, pilotDesignEpoch, pilotRandomizationIds }` only when pilot epochs and randomizations are strictly disjoint from reported estimation (`self-fitted-estimation-epoch`, `shared-pilot-design-epoch`, `shared-pilot-randomization`); reject `{ kind: 'in-sample-fitted', fittedMeasurementEpoch }` for estimation (`self-fitted-estimation-epoch`) and verify `proposalOrigin` verbatim in `verifyReplayMetadata` (`replay-proposal-origin-mismatch`). Pilot/training plans remain free to fit in-sample and are refused from `RawMeasureStore`. | Genuine implementation gap closed in Authority 2 (`random-coordinates.ts`, `sampling-plan-validation.ts`, `replay-verify.ts`) and enforced at Authority 4 (`measure-store.ts`). |
+
+## Retirement proof
+
+Every premature downstream module from the `f3df22576` baseline remains deleted from
+`apps/editor/src/lib/render/g4/`:
+
+- **Withdrawn modules (re-entry only with first qualified consumer):**
+  - Page codecs / packed storage (`field-page-validation.ts`) → Stage 2b/2c
+  - Omnibus reconstructed field and general physical query (`reconstructed.ts`, `reconstructed-moment-validation.ts`, `field-query.ts`, `field-query-validation.ts`) → Stage 2b/2c/3a/3b
+  - Speculative response span and family validators (`response.ts`, `response-types.ts`, `response-output.ts`, `response-span.ts`) → Stage 3/4a
+  - Standalone explicit U evaluator and store (`u-receiver.ts`, `u-receiver-types.ts`, `u-receiver-geometry.ts`, `u-receiver-event-validation.ts`, `u-receiver-validation.ts`, `u-receiver-eval.ts`) → Stage 3b/4a/4b
+  - Area-declaration overlap admission (`overlap.ts`) → Stage 2b/3a/5b
+  - Placeholder D1 operator lease and factor cache (`operator.ts`, `operator-validation.ts`) → Stage 3a
+  - Physical publication, composition policy and pixel ownership (`composition-policy.ts`, `publication-binding.ts`, `publication.ts`) → Stage 3c
+  - Parallel worker message parser, attempt rotation and completion state machine (`protocol.ts`, `protocol-lifecycle.ts`, `protocol-tokens.ts`) → Stage 2c in existing `optics/protocol.ts`
+  - Prospective render-purpose / playback masks (`coverage.ts`) and speculative downstream lifetime matrix (`lifetime.ts`, `lifetime-types.ts`, `lifetime-matrix.ts`) → Stage 2c/3c
+  - Production experiment manifests (`experiment-definitions.ts`, `experiments.ts`) → moved to planning documentation below (`Stage 2c/3c feasibility bounds`)
+- **Architectural guard:** `apps/editor/tests/lib/render/g4-retirement-boundary.arch.case.ts` (run
+  by `apps/editor/tests/arch/render.arch.test.ts` and `npm run test:arch`) asserts the exact
+  32-module allowlist under `apps/editor/src/lib/render/g4/`, confirms zero production imports of
+  `render/g4` across editor, Stage, detached Preview and workers, confirms zero `export *`,
+  zero barrel files, zero exported withdrawn symbols, and verifies the scanner catches a
+  deliberately reintroduced deep import of retired G4 APIs.
+
+## Dated evidence register
+
+Date: **2026-12-15**. Status values: `proposed`, `witnessed`, `accepted`, `withdrawn`,
+`deferred`. **"Witnessed" describes a local observation only; it never grants acceptance or stage
+authority.** Acceptance requires independent qualification against the separately held suite and
+a human Stage 1 exit review after Stage 1b.
+
+| Item | Owner | Exact input / observable | Stage | Independent standard | Falsifier | Status | Evidence / test | Unavailable fallback |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Canonical tuple, TOCTOU guard & byte ownership | `contract.ts`, `payload.ts` | `encodeCanonicalTuple`, `isPlainObject`, `freezeContract`, `createBytePayload`/`copyBytes` | 1a | Collision-free typed tuples; private byte copies; getter/buffer/collection rejection | Delimiter/null collision; getter-trapped TOCTOU input; caller mutation altering owned bytes | `witnessed` | `domain-and-primitives.test.ts`, `retained-core-corrections.test.ts` | Fail closed on read |
+| Accepted domain & half-open support | `snapshot.ts`, `domain.ts`, `surface-address.ts`, `reuse.ts` | `createAcceptedDomain.resolvePoint`/`resolveLeaf` (`expectedPartitionGeneration`), `validateDomainPartition`, `sameSnapshotCurrency`, `evaluateFoundationReuse` | 1a | Exact `[uMin, uMax) × [vMin, vMax)` resolution across 2 domains; group `-1 ≠ 0`; ABA currency separation; generation-bound lookup & stale partition/snapshot rejection | Boundary tie misassignment, cross-triangle barycentric match, ABA content hit granting currency, stale `partitionGeneration` admitted, uncertain support forming density | `witnessed` | `domain-and-primitives.test.ts`, `qualification-corrections.test.ts` | `stale-partition-generation` / `stale-snapshot` / `ineligible-support` / `outside-domain-support` |
+| Sampling plan, draw identity, independent proposal epoch, spectral membership & replay | `sampling-plan.ts`, `sampling-plan-validation.ts`, `random-coordinates.ts`, `replay-verify.ts` | `resolveDraw`, `launchIdentityKey`, `deriveCoordinate`, `SpectralSamplingSpec`, `ProposalOrigin`, `validateProposalOrigin`, `verifyReplayMetadata` | 1a | Launch identity excludes `proposalId`; independent frozen estimation (`proposalEpoch !== measurementEpoch`, disjoint pilot epochs/randomizations); `spectralSampling` & `proposalOrigin` bind plan/coordinate/replay; disjoint intervals across sequences | Proposal label buying a 2nd launch, in-sample-fitted or shared-pilot estimation plan admitted, missing/incompatible `spectralSampling`, overlapping sequences | `witnessed` | `sampling-path-and-history.test.ts`, `mutation-and-boundary-controls.test.ts`, `retained-core-corrections.test.ts`, `qualification-corrections.test.ts` | Refuse plan / draw / fail replay verification |
+| Path cut & mixed continuation | `prefix.ts`, `path.ts`, `reverse-cut.ts` | `advanceForwardPhoton`, `mixedSpecularContinuationFactor`, `evaluatePathWordCut` | 1a | `S+` before diffuse with `C`/`T` transparent; `label-after-direction` `f_S\|cos\|/(q·p_S)`; per-link `T` preserved; ungated `U`; single `Q` per run | Sheet gate blocking `STQ`, duplicate `Q` on `SQQ`, gated `U`, dropped `p_S`, lossy `T` projection | `witnessed` | `sampling-path-and-history.test.ts`, `mutation-and-boundary-controls.test.ts` | Explicit refusal / uneligible arrival |
+| Incident quantity, complete spectral normalization, unit compatibility & closed history | `incident-normalization.ts`, `incident-spectral-binding.ts`, `incident-quantity.ts`, `incident-history.ts`, `units.ts`, `basis-layout.ts` | 4 normalization laws, `validateLawLaneCorrespondence`, `validatePayloadAgainstPlan`, `resolveUnitConversionFactor`, `validateBasisUnitsCompatibility`, `admitClosedRootHistory` | 1a | Unconditional prefix gate BEFORE magnitude; exact plan ↔ law ↔ lane ↔ closed-history correspondence; exact algebraic weighting check; compatible physical units or explicitly qualified `W ↔ lm` conversion bound to observer/efficacy/spectrum | Incomplete bundle, duplicate lane, double-weighted/wrong weight, ancestry mismatch, `lm`/relative power entering `W` channel without qualified conversion | `witnessed` | `sampling-path-and-history.test.ts`, `mutation-and-boundary-controls.test.ts`, `retained-core-corrections.test.ts` | Reject history before commit |
+| Atomic numerical commit, design-complete raw measure, provisional separation & sampling-law-aware uncertainty | `measure-store.ts`, `measure-stage.ts`, `measure-read.ts`, `measure-uncertainty.ts`, `moments.ts` | 3-phase atomic `commitRange`, `findMissingDesignReplicates` (`missingReplicates`), worked vertical example (`13/2`, `38/9`, `115/6`, jackknife `17/16`), `evaluateDesignCovariance`, `iidMeanCovariance`, `replicateMeanCovariance` | 1a | Complete numerical & memory staging before irreversible commit; every declared replicate of positive-gain sources must have `roots > 0` before `measured` / `isSampledZero`; provisional truncated & zero-gain reads never set `isSampledZero: true`; uncertainty bound to actual `samplingLaw` | Torn commit or consumed handle on overflow; incomplete multi-replicate plan reporting `measured` / `isSampledZero: true`; truncated zero reporting `isSampledZero: true`; IID covariance minted on RQMC/mixture/heterogeneous draws | `witnessed` | `joined-measure-and-ownership.test.ts`, `mutation-and-boundary-controls.test.ts`, `retained-core-corrections.test.ts`, `qualification-corrections.test.ts` | `pending` (`missingReplicates`) / `provisional` / zero state change / withhold uncertainty |
+| Authoritative resident memory ownership & lifetime | `allocation.ts`, `ownership.ts`, `ownership-residents.ts`, `measure-store.ts` | `admitSimultaneousAllocation`, `createOwnershipLedger` (`reserveRange`, `advanceSnapshot`, `releaseResident`, `isResidentLive`, `getStatus`), `tryCreateReadSnapshot`, `store.release()`, `reader.release()` | 1a | Single authoritative lifetime binding storage, resident charge and observation availability across direct external `releaseResident`, sibling holdings, retained read snapshots, same-store vs cross-store `replacesResident` and explicit release; retiring charge drops backing storage synchronously | Readable measurement after external `releaseResident`; zombie sibling holding; cross-store replacement leaving prior store readable; over-capacity admission while prior holding remains resident | `witnessed` | `joined-measure-and-ownership.test.ts`, `mutation-and-boundary-controls.test.ts`, `retained-core-corrections.test.ts`, `qualification-corrections.test.ts` | `allocation-refused` / `store-released` / `snapshot-released` |
+| Retirement of premature downstream APIs | `g4-retirement-boundary.arch.case.ts` | 32-module allowlist, zero production imports, zero withdrawn symbols, deep-import scanner check | 1a | Zero withdrawn files/exports; zero production consumers; scanner flags reintroduced deep import | Any surviving withdrawn module, hidden barrel, or uncaught deep import | `witnessed` | `apps/editor/tests/arch/render.arch.test.ts` | Fail `test:arch` |
+| Independent W1–W8 reference suite & L0 manifests (A1, E3, E7, E13, F6, I6; A7 reference expectation) | `apps/editor/tests/e2e/g4-stage-1b/` | 4 L0 F2 manifests (`furnace-plane`, `sealed-room`, `partition-plane`, `lf1-study` + F4 `study-l0` ABA replay), 37 independent Python 3 FP64 checks across W1–W8, 19 Stage 1b mutation controls (17 observation-payload including W6 reciprocity control `W6-M19` + 2 L0 geometry-export `L0-M17`/`L0-M18`; 12 actual runtime source mutations remain in coordinator Stage 1a custody) | 1b | Standalone Python 3 stdlib FP64 reference (exhaustive Möller–Trumbore, Gauss–Legendre quadrature aligned to `C¹` smoothstep knots, direct XYZ dual elimination, exact `Fraction` normalization/measure, 97,655-word forward/reverse automata, `(I−K)x=b` & area-reciprocal two-patch solve `A_0 F_{01}=A_1 F_{10}=0.6`, ABA/ownership state machine) | Any of 19 Stage 1b mutants surviving, non-reciprocal two-patch exchange, L0 audit/bounds error, SHA-256 drift between live candidate and committed Python FP64 reference | `witnessed` | `g4-stage-1b.test.ts`, `g4-stage-1b-parity.heavy.test.ts`, `evidence/l0-manifests.json`, `evidence/reference-comparison.json`, `evidence/mutation-evidence.json` | Hold Stage 1 exit review / Stage 2 |
+| Emissive proxy exclusion producer admission (A7) | Stage 2a forward source producer | Executable source admission counting G1 Area once, excluding Glow/proxy and withholding unnormalized emissive meshes | 2a | Exclusive normalized source emission ledger against Stage 1b A7 reference expectation | Duplicated Glow/proxy launch power or unnormalized mesh emission admitted | `deferred` | Reference expectation retained in Stage 1b (`W1.A7.emissive_proxy_reference_expectation`) + ledger control (`W1-M04`); producer qualification deferred to Stage 2a | Withhold unnormalized emissive meshes |
+| Pilot-only provisional publication | Stage 2b consumer (deferred from 1a) | Provisional publication of pilot-only discovery state without contaminating independent estimation | 2b | Separate pilot publication boundary preserving exclusion of pilot/training data from independent `RawMeasureStore` measurement | Pilot or training data admitted into independent estimation store | `deferred` | Preserved from Stage 1a narrow disposition (39/40) | Refuse non-estimation plans in `RawMeasureStore` |
+| Page codecs, I1 worker delivery & progressive streaming | Stage 2c | Tested encoder/decoder, worker protocol, attempt/retry & resume | 2c | Round-trip vs dense reference + worker fault injection | Corrupted decode, duplicate partial commit, leaked lease | `withdrawn` (from 1a) | Re-enters at Stage 2c | Unpacked in-memory reference store / ordinary fallback |
+| Reconstruction, clipped overlap, D1 operator, U eval, response spans, publication | Stages 2b, 3a–3c, 4a–4c | Real consumers over retained incident measure | 2b–4c | W2, W3, W4, W6, W7 gates per [programme](./g4-programme.md#qualification-contract) | Area loss, double reflection, duplicate primary, out-of-span projection | `withdrawn` (from 1a) | Re-enters with first qualified consumer | Explicit fallback / ordinary G1–G3 + D1 |
+
+## Remaining limitations (explicit Stage 1 scope)
+
+- Stage 1a + 1b establish pure contracts, validators, in-memory reference store, joined-operation
+  checks and finite mathematical/physical reference qualification (L0 manifests, standalone Python 3
+  FP64 references, tagged transport witnesses, 18 mutation controls). No Stage 2–6 producer,
+  worker delivery, reconstruction, fine D1 solver, explicit eye walk, Stage/Preview, WebGPU/WebGL2
+  or UI integration exists on this branch.
+- **Mutation evidence taxonomy:** (a) **12 actual runtime source mutations** live in the separately
+  held Stage 1a coordinator acceptance package (12/12 killed against the 32 retained runtime
+  modules on `91a759909`); (b) **17 observation-payload mutations** (`W1-M01`..`W8-M16`, `W6-M19`)
+  verify Stage 1b comparator discrimination; (c) **2 geometry-export mutations** (`L0-M17`, `L0-M18`)
+  verify Stage 1b L0 export audit and exhaustive geometry discrimination.
+- **Deferred producer obligations:** A7 emissive-proxy producer admission is deferred to **Stage 2a**
+  (reference expectation retained in Stage 1b); pilot-only provisional publication is deferred to
+  **Stage 2b** alongside its actual consumer (pilot/training plans remain excluded from independent
+  `RawMeasureStore` measurement).
+- Uncertainty estimation covers homogeneous within-replicate IID (`N >= 2`) and balanced
+  independent replicates (`R >= 2` with identical homogeneous `iid` or identical-prefix
+  `rqmc-prefix` geometry); mixture designs, unequal-count replicates, mismatched RQMC prefixes and
+  heterogeneous sampling laws explicitly withhold uncertainty.
+- Qualified unit conversion is limited to explicit calibrated `W ↔ lm` conversions bound to
+  `cie-1931-2deg`, positive finite `efficacyLmPerW` and matching `spectrumKey`; `relative` scales
+  never convert to or from calibrated physical units.
+- Stage 1b numerical investigations recorded: (a) on elongated `sealed-room`, the overhead `+Y`
+  direction exposes corner clipping under a max-coordinate radius (`17.05 m < 17.173 m`), whereas
+  the half-diagonal enclosing sphere (`17.262 m`) encloses all 8 corners across every direction;
+  (b) composite 16-point Gauss–Legendre spectral quadrature must align subinterval boundaries to
+  the exact `C¹` smoothstep basis knots `[380, 480, 510, 570, 600, 780]` nm to avoid `O(h³)`
+  derivative-jump degradation.
+
+## Stage 2c/3c feasibility bounds (planning specification, not production code)
+
+Withdrawn from `apps/editor/src/lib/render/g4/` and retained here as planning hypotheses for
+Stages 2c and 3c (no timing, residency or quality claim is made in Stage 1):
+
+- **Bounds:** deterministic seeds, viewport ≤ 320×320 (default 160×90), finite caps ≤ 2048 roots
+  and ≤ 64 MiB incremental optical budget, `scheduledCiGate: false`,
+  `wallClockThresholdIsCorrectnessGate: false`, `suspendedComprehensiveBenchmark: true`.
+- **Stage 2c (7 cases):** progressive complete publication; cancellation after pilot, split, solve,
+  rebin, transfer and before install; chunk invariance and rollback/release; first-pass validity.
+- **Stage 3c (4 cases):** WebGPU and forced WebGL2 vertical slices; real pixel replacement;
+  protection of captures, shadows, Artwork and marks; exclusive-vs-duplicate negative control.
+- **Required measurement kinds across the manifest union:** first useful illumination,
+  accepted-edit recovery, settling and concurrent D1/G3 contention (each with explicit start/end
+  markers and cap key; `correctnessGate: false`).
+- **Hall trial planning assumptions (test fixtures only):** 128 MiB CPU and 64 MiB GPU ceilings
+  with 32 MiB shared incumbent prior live solely in `apps/editor/tests/lib/render/g4/g4-fixtures.ts`
+  and `docs/plans/t2-light-and-form/fixtures/g4-contract-fixtures.mjs`, subject to smaller real
+  device ceilings.
+
+## Reproducible local commands
+
+Run from repository root:
+
+```sh
+node docs/plans/t2-light-and-form/fixtures/g4-contract-fixtures.mjs
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-1b/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4 apps/editor/tests/e2e/g4-stage-1b/g4-stage-1b.test.ts
+npx vitest run --mode arch apps/editor/tests/arch/render.arch.test.ts
+npx biome check apps/editor/src/lib/render/g4 apps/editor/tests/e2e/g4-stage-1b
+npx vite-node tools/metrics/metrics.ts --check
+npm run check -w @portfolio/editor
+npm run check:docs
+git diff --check
+```
+
+## Qualification handoff (Stage 1 exit review candidate)
+
+This combined Stage 1a + 1b candidate is ready for **independent requalification** and **Stage 1
+exit review** by the coordinator:
+
+1. Run the separately held Stage 1a independent acceptance suite (remaining under coordinator
+   custody outside this branch) against the exact pushed head of PR #588.
+2. Re-run `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-1b/run.ts`
+   to verify all 4 L0 F2 manifests, 37/37 independent Python 3 FP64 checks, and 19/19 Stage 1b
+   mutation kills (17 observation-payload + 2 geometry-export) at that exact revision.
+3. Do not merge, enqueue, freeze the foundation unilaterally or begin Stage 2 until independent
+   requalification and human Stage 1 exit review authorize it.
