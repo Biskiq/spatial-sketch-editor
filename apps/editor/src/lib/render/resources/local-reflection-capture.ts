@@ -360,7 +360,9 @@ async function realizeLocalCapture(context: {
 			return done;
 		};
 		const beginFilter = (activeFilter as Partial<PmremFilter>).beginFilter;
-		const slicedCapable = activeFilter.slicedCapable();
+		const slicedCapable =
+			typeof (activeFilter as Partial<PmremFilter>).slicedCapable === 'function' &&
+			activeFilter.slicedCapable();
 		if (typeof beginFilter === 'function') {
 			// WebGL2 and other non-WebGPU backends expose the same bounded job
 			// interface, but it is a one-step compatibility filter there. Only count
