@@ -24,9 +24,11 @@
       "sensorW": 150,
       "exclusiveDiffW": 0
     },
-    "emissiveProxy": {
-      "acceptedSources": 1,
-      "proxyRejected": true
+    "emissiveProxyExpectation": {
+      "areaSourceCount": 1,
+      "glowProxyIncluded": false,
+      "executableProducerAdmission": false,
+      "deferredToStage": "2a"
     }
   },
   "w2": {
@@ -383,9 +385,24 @@
     "replayVerified": true
   },
   "w6": {
+    "twoPatchAreas": [
+      1,
+      3
+    ],
+    "twoPatchFormFactors": [
+      [
+        0,
+        0.6
+      ],
+      [
+        0.2,
+        0
+      ]
+    ],
+    "reciprocityResidual": 1.1102230246251565e-16,
     "twoPatchRadiosity": [
-      2.0353982300884956,
-      1.0884955752212389
+      2.00339558573854,
+      0.8404074702886248
     ],
     "extensiveConserved": true
   },

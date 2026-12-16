@@ -47,7 +47,7 @@ async function main() {
 		readonly allPassed: boolean;
 	};
 
-	console.log('[Stage 1b] 4/4 Running 18 discriminating mutation controls against Python reference...');
+	console.log('[Stage 1b] 4/4 Running 19 discriminating mutation controls (17 observation-payload + 2 geometry-export)...');
 	const mutationReport = await runMutationControls({
 		workDir,
 		referenceScript,

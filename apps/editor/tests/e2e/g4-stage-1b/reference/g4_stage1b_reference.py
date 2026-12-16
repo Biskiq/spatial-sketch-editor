@@ -353,10 +353,37 @@ def verify_w1_and_l0(work_dir: Path, cand: dict[str, Any]) -> list[dict[str, Any
     eta_ratio_ok = isinstance(eta_ratio_act, (int, float)) and abs(eta_ratio_act - eta_ratio_ref) <= 1e-12
     record("W1.dielectric.radiance_vs_importance_eta2", "W1", eta_ratio_ref, eta_ratio_act, 1e-12, eta_ratio_ok)
 
-    # 6. Sensor ledger (150 W) vs Exclusive ledger (100 W) + A7 proxy exclusion
+    # 6. Sensor ledger (150 W) vs Exclusive ledger (100 W) + A7 reference expectation (producer deferred to Stage 2a)
     led = w1["ledgers"]
-    record("W1.H7.sensor_vs_exclusive_ledger", "W1", {"sensorW": 150.0, "exclusiveDiffW": 0.0}, led, 1e-12, abs(led["sensorW"] - 150.0) <= 1e-12 and abs(led["exclusiveDiffW"]) <= 1e-12)
-    record("W1.A7.emissive_proxy_exclusion", "W1", {"acceptedSources": 1, "proxyRejected": True}, w1["emissiveProxy"], 0.0, w1["emissiveProxy"]["acceptedSources"] == 1 and w1["emissiveProxy"]["proxyRejected"] is True)
+    record(
+        "W1.H7.sensor_vs_exclusive_ledger",
+        "W1",
+        {"sensorW": 150.0, "exclusiveDiffW": 0.0},
+        led,
+        1e-12,
+        isinstance(led.get("sensorW"), (int, float))
+        and isinstance(led.get("exclusiveDiffW"), (int, float))
+        and abs(led["sensorW"] - 150.0) <= 1e-12
+        and abs(led["exclusiveDiffW"]) <= 1e-12,
+    )
+    a7 = w1["emissiveProxyExpectation"]
+    record(
+        "W1.A7.emissive_proxy_reference_expectation",
+        "W1",
+        {
+            "areaSourceCount": 1,
+            "glowProxyIncluded": False,
+            "executableProducerAdmission": False,
+            "deferredToStage": "2a",
+        },
+        a7,
+        0.0,
+        a7.get("areaSourceCount") == 1
+        and a7.get("glowProxyIncluded") is False
+        and a7.get("executableProducerAdmission") is False
+        and a7.get("deferredToStage") == "2a",
+        "Reference expectation retained in Stage 1b; executable producer-side source admission is explicitly deferred to Stage 2a.",
+    )
 
     return checks
 
@@ -893,13 +920,18 @@ def verify_w2_and_w6(cand: dict[str, Any]) -> list[dict[str, Any]]:
         ),
     })
 
-    # W6: Converged two-patch radiosity solve (I - diag(rho) F) B = rho H0
+    # W6: Converged two-patch radiosity solve (I - diag(rho) F) B = rho H0 with exact area-weighted reciprocity
+    # Areas A = [1, 3], F = [[0, 0.6], [0.2, 0]] => A_0 * F_01 = 0.6 == A_1 * F_10 = 0.6, row sums <= 1.
+    areas_w6 = [1.0, 3.0]
     rho = [0.8, 0.6]
-    F = [[0.0, 0.5], [0.4, 0.0]]
+    F = [[0.0, 0.6], [0.2, 0.0]]
     H0 = [2.0, 1.0]
+    ref_recip = abs(areas_w6[0] * F[0][1] - areas_w6[1] * F[1][0])
     rhs = [rho[i] * H0[i] for i in range(2)]
     A_sys = [[(1.0 if i == j else 0.0) - rho[i] * F[i][j] for j in range(2)] for i in range(2)]
     B_exact = solve_linear(A_sys, rhs)
+    # Exact rational cross-check: B_0 = 1180/589, B_1 = 495/589
+    B_rat = [float(Fraction(1180, 589)), float(Fraction(495, 589))]
     # 40-order Neumann series cross-check
     B_neum = [0.0, 0.0]
     term = list(rhs)
@@ -908,16 +940,41 @@ def verify_w2_and_w6(cand: dict[str, Any]) -> list[dict[str, Any]]:
         B_neum[1] += term[1]
         term = [rho[i] * sum(F[i][j] * term[j] for j in range(2)) for i in range(2)]
     neum_err = max(abs(B_exact[i] - B_neum[i]) for i in range(2))
-    # Verify single albedo application (never rho^2 * H0)
+    rat_err = max(abs(B_exact[i] - B_rat[i]) for i in range(2))
+
+    cand_areas = w6["twoPatchAreas"]
+    cand_F = w6["twoPatchFormFactors"]
+    cand_recip = abs(cand_areas[0] * cand_F[0][1] - cand_areas[1] * cand_F[1][0])
+    cand_passive = all(0.0 <= sum(row) <= 1.0 + 1e-12 and all(v >= 0.0 for v in row) for row in cand_F)
     cand_b = w6["twoPatchRadiosity"]
     checks.append({
         "id": "W6.converged_two_patch_radiosity",
         "witness": "W6",
-        "expected": {"B": B_exact, "neumannErr": neum_err},
-        "actual": {"B": cand_b, "extensiveConserved": w6["extensiveConserved"]},
+        "expected": {
+            "areas": areas_w6,
+            "formFactors": F,
+            "reciprocityResidual": ref_recip,
+            "B": B_exact,
+            "rationalErr": rat_err,
+            "neumannErr": neum_err,
+        },
+        "actual": {
+            "areas": cand_areas,
+            "formFactors": cand_F,
+            "reciprocityResidual": cand_recip,
+            "reportedReciprocityResidual": w6["reciprocityResidual"],
+            "passive": cand_passive,
+            "B": cand_b,
+            "extensiveConserved": w6["extensiveConserved"],
+        },
         "tolerance": 1e-11,
         "passed": (
-            neum_err <= 1e-11
+            ref_recip <= 1e-15
+            and cand_recip <= 1e-12
+            and w6["reciprocityResidual"] <= 1e-12
+            and cand_passive
+            and rat_err <= 1e-15
+            and neum_err <= 1e-11
             and max(abs(cand_b[i] - B_exact[i]) for i in range(2)) <= 1e-11
             and w6["extensiveConserved"] is True
         ),

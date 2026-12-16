@@ -114,9 +114,11 @@ export type CandidateObservations = {
 			readonly sensorW: number;
 			readonly exclusiveDiffW: number;
 		};
-		readonly emissiveProxy: {
-			readonly acceptedSources: number;
-			readonly proxyRejected: boolean;
+		readonly emissiveProxyExpectation: {
+			readonly areaSourceCount: number;
+			readonly glowProxyIncluded: boolean;
+			readonly executableProducerAdmission: false;
+			readonly deferredToStage: '2a';
 		};
 	};
 	readonly w2: {
@@ -185,6 +187,9 @@ export type CandidateObservations = {
 		readonly replayVerified: boolean;
 	};
 	readonly w6: {
+		readonly twoPatchAreas: readonly [number, number];
+		readonly twoPatchFormFactors: readonly [readonly [number, number], readonly [number, number]];
+		readonly reciprocityResidual: number;
 		readonly twoPatchRadiosity: readonly [number, number];
 		readonly extensiveConserved: boolean;
 	};
@@ -335,9 +340,13 @@ function collectW1(sealedScene: EvaluatedStage1bScene): CandidateObservations['w
 		rouletteResidual: 0,
 	});
 
-	// Emissive proxy exclusion (A7): Area source counted once, duplicate glow proxy withheld
-	const admittedSources = new Set<string>(['area-light-1']);
-	const proxyRejected = !admittedSources.has('glow-proxy-1');
+	// A7 reference expectation only: producer-side source admission & proxy exclusion are deferred to Stage 2a.
+	const emissiveProxyExpectation = {
+		areaSourceCount: 1,
+		glowProxyIncluded: false,
+		executableProducerAdmission: false as const,
+		deferredToStage: '2a' as const,
+	};
 
 	return {
 		enclosingSphereRadius,
@@ -363,10 +372,7 @@ function collectW1(sealedScene: EvaluatedStage1bScene): CandidateObservations['w
 			sensorW: sensorRes.ok ? sensorRes.value : Number.NaN,
 			exclusiveDiffW: exclRes.ok ? exclRes.value.balanceDifference : Number.NaN,
 		},
-		emissiveProxy: {
-			acceptedSources: admittedSources.size,
-			proxyRejected,
-		},
+		emissiveProxyExpectation,
 	};
 }
 
@@ -1153,21 +1159,29 @@ function collectW6(): CandidateObservations['w6'] {
 		domInt.status === 'measured' && Math.abs(domInt.combinedIntegratedFlux[0]! - (h0[0] * 1 + h0[1] * 3)) <= 1e-12;
 	store.release();
 
-	// Converged two-patch radiosity (I - diag(rho) F) B = rho * H0
+	// Converged two-patch radiosity (I - diag(rho) F) B = rho * H0 with exact area-weighted reciprocity:
+	// A = [1, 3], F = [[0, 0.6], [0.2, 0]] => A_0 * F_01 = 0.6 === A_1 * F_10 = 0.6, row sums <= 1.
+	const twoPatchAreas: readonly [number, number] = [1, 3];
 	const rho = [0.8, 0.6];
-	const F = [
-		[0, 0.5],
-		[0.4, 0],
+	const twoPatchFormFactors: readonly [readonly [number, number], readonly [number, number]] = [
+		[0, 0.6],
+		[0.2, 0],
 	];
+	const reciprocityResidual = Math.abs(
+		twoPatchAreas[0] * twoPatchFormFactors[0][1] - twoPatchAreas[1] * twoPatchFormFactors[1][0],
+	);
 	const B = solveSmallLinear(
 		[
-			[1 - rho[0]! * F[0]![0]!, -rho[0]! * F[0]![1]!],
-			[-rho[1]! * F[1]![0]!, 1 - rho[1]! * F[1]![1]!],
+			[1 - rho[0]! * twoPatchFormFactors[0][0], -rho[0]! * twoPatchFormFactors[0][1]],
+			[-rho[1]! * twoPatchFormFactors[1][0], 1 - rho[1]! * twoPatchFormFactors[1][1]],
 		],
 		[rho[0]! * h0[0], rho[1]! * h0[1]],
 	);
 
 	return {
+		twoPatchAreas,
+		twoPatchFormFactors,
+		reciprocityResidual,
 		twoPatchRadiosity: [B[0]!, B[1]!],
 		extensiveConserved,
 	};

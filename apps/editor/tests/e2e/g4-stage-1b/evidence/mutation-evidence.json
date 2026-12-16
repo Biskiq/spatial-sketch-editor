@@ -1,13 +1,30 @@
 {
-  "version": "g4-stage-1b-mutations@1",
-  "totalMutants": 18,
-  "killedMutants": 18,
+  "version": "g4-stage-1b-mutations@2",
+  "totalMutants": 19,
+  "killedMutants": 19,
   "survivingMutants": 0,
   "allKilled": true,
+  "taxonomy": {
+    "observationPayload": {
+      "total": 17,
+      "killed": 17
+    },
+    "geometryExport": {
+      "total": 2,
+      "killed": 2
+    },
+    "runtimeSource": {
+      "countInStage1bPackage": 0,
+      "coordinatorStage1aPackageCount": 12,
+      "coordinatorCustody": true,
+      "note": "Actual runtime source mutations against the 32 retained Stage 1a modules remain in the separately held coordinator acceptance package (12/12 killed on 91a759909); Stage 1b does not recreate or substitute for that gate."
+    }
+  },
   "results": [
     {
       "id": "W1-M01",
       "witness": "W1",
+      "category": "observation-payload",
       "description": "Use max-coordinate bounding radius instead of half-diagonal enclosing sphere",
       "expectedFailedCheck": "W1.enclosing_sphere.bounds",
       "killed": true,
@@ -18,6 +35,7 @@
     {
       "id": "W1-M02",
       "witness": "W1",
+      "category": "observation-payload",
       "description": "Drop 1/eta^2 distinction between radiance and importance dielectric transmission",
       "expectedFailedCheck": "W1.dielectric.radiance_vs_importance_eta2",
       "killed": true,
@@ -28,6 +46,7 @@
     {
       "id": "W1-M03",
       "witness": "W1",
+      "category": "observation-payload",
       "description": "Fail to invert normal when rect emitter winding u<->v is swapped",
       "expectedFailedCheck": "W1.A1.rect_winding_reversal",
       "killed": true,
@@ -38,16 +57,18 @@
     {
       "id": "W1-M04",
       "witness": "W1",
-      "description": "Double-count emissive glow proxy alongside Area light (2x launch power)",
-      "expectedFailedCheck": "W1.A7.emissive_proxy_exclusion",
+      "category": "observation-payload",
+      "description": "Double-count terminal emission (duplicated proxy/output) breaking exclusive ledger balance",
+      "expectedFailedCheck": "W1.H7.sensor_vs_exclusive_ledger",
       "killed": true,
       "failedCheckIds": [
-        "W1.A7.emissive_proxy_exclusion"
+        "W1.H7.sensor_vs_exclusive_ledger"
       ]
     },
     {
       "id": "W2-M05",
       "witness": "W2",
+      "category": "observation-payload",
       "description": "Use unweighted cell averaging instead of area-weighted diffusion on (1,3,2,4)",
       "expectedFailedCheck": "W2.irregular_area_conservation_and_halfplane",
       "killed": true,
@@ -58,6 +79,7 @@
     {
       "id": "W2-M06",
       "witness": "W2",
+      "category": "observation-payload",
       "description": "Divide raw measure by hit count instead of total completed roots N_i",
       "expectedFailedCheck": "W2.exact_rational_measure_and_jackknife",
       "killed": true,
@@ -68,6 +90,7 @@
     {
       "id": "W3-M07",
       "witness": "W3",
+      "category": "observation-payload",
       "description": "Gate U in reverse cut, dropping SUQ from owned caustic words",
       "expectedFailedCheck": "W3.F6.sentinel_words",
       "killed": true,
@@ -78,6 +101,7 @@
     {
       "id": "W3-M08",
       "witness": "W3",
+      "category": "observation-payload",
       "description": "Ignore exchange-breaking sheet T in reverse cut on SQTQ",
       "expectedFailedCheck": "W3.F6.sentinel_words",
       "killed": true,
@@ -88,6 +112,7 @@
     {
       "id": "W3-M09",
       "witness": "W3",
+      "category": "observation-payload",
       "description": "Drop specular label probability p_S in label-after-direction continuation",
       "expectedFailedCheck": "W3.A9.mixed_continuation_and_linear_system",
       "killed": true,
@@ -98,6 +123,7 @@
     {
       "id": "W3-M10",
       "witness": "W3",
+      "category": "observation-payload",
       "description": "Duplicate Q scoring on SQQ (both Q positions claim ownership)",
       "expectedFailedCheck": "W3.F6.sentinel_words",
       "killed": true,
@@ -108,6 +134,7 @@
     {
       "id": "W4-M11",
       "witness": "W4",
+      "category": "observation-payload",
       "description": "Substitute green-target integral vector for photometric CIE Y vector (E3)",
       "expectedFailedCheck": "W4.E3.independent_xyz_dual_and_photometric_y",
       "killed": true,
@@ -118,6 +145,7 @@
     {
       "id": "W4-M12",
       "witness": "W4",
+      "category": "observation-payload",
       "description": "Invert Cauchy dispersion sign so red deviates more than violet (E7)",
       "expectedFailedCheck": "W4.E7.cauchy_prism_dispersion_order",
       "killed": true,
@@ -128,6 +156,7 @@
     {
       "id": "W4-M13",
       "witness": "W4",
+      "category": "observation-payload",
       "description": "Clamp negative dual projection weights to zero (biases spectral projection)",
       "expectedFailedCheck": "W4.E3.independent_xyz_dual_and_photometric_y",
       "killed": true,
@@ -138,6 +167,7 @@
     {
       "id": "W5-M14",
       "witness": "W5",
+      "category": "observation-payload",
       "description": "Mint IID covariance on single-replicate RQMC draws instead of withholding",
       "expectedFailedCheck": "W5.H6_H8.proposal_epoch_and_rqmc_withholding",
       "killed": true,
@@ -148,7 +178,19 @@
     {
       "id": "W6-M15",
       "witness": "W6",
+      "category": "observation-payload",
       "description": "Apply diffuse albedo rho twice in two-patch radiosity RHS",
+      "expectedFailedCheck": "W6.converged_two_patch_radiosity",
+      "killed": true,
+      "failedCheckIds": [
+        "W6.converged_two_patch_radiosity"
+      ]
+    },
+    {
+      "id": "W6-M19",
+      "witness": "W6",
+      "category": "observation-payload",
+      "description": "Violate area-weighted exchange reciprocity (A_0*F_01=0.6 != A_1*F_10=1.2) on two-patch solve",
       "expectedFailedCheck": "W6.converged_two_patch_radiosity",
       "killed": true,
       "failedCheckIds": [
@@ -158,6 +200,7 @@
     {
       "id": "W8-M16",
       "witness": "W8",
+      "category": "observation-payload",
       "description": "Grant snapshot currency from ABA content-digest equality after Undo",
       "expectedFailedCheck": "W8.I3.l0_study_aba_currency_separation",
       "killed": true,
@@ -168,6 +211,7 @@
     {
       "id": "L0-M17",
       "witness": "W1",
+      "category": "geometry-export",
       "description": "Export sealed-room triangles in centimetres instead of metres (unit fault)",
       "expectedFailedCheck": "L0.audit.sealed-room",
       "killed": true,
@@ -179,6 +223,7 @@
     {
       "id": "L0-M18",
       "witness": "W1",
+      "category": "geometry-export",
       "description": "Drop sealed-room top lid triangles while keeping bounds intact (corrupted physics)",
       "expectedFailedCheck": "W1.v1_exhaustive.sealed_room_closure",
       "killed": true,

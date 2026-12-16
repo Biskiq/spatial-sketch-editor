@@ -12,10 +12,15 @@
   Pilot and training data remain excluded from independent `RawMeasureStore` measurement.
 - **Stage 1b independent physical qualification:** Adds reproducible L0 F2 scene manifests, a
   standalone Python 3 stdlib FP64 physical reference (`apps/editor/tests/e2e/g4-stage-1b/reference/g4_stage1b_reference.py`,
-  zero shared code with TypeScript/Three/BVH/`render/g4`), tagged transport witnesses, and 18
-  discriminating mutation controls across W1–W8 (**37/37 independent FP64 checks passed**,
-  **18/18 mutants killed**, 0 survivors). Zero new production modules and zero Stage 2 producers,
-  reconstruction, solver or publication machinery were introduced.
+  zero shared code with TypeScript/Three/BVH/`render/g4`), tagged transport witnesses, and **19**
+  discriminating Stage 1b mutation controls across W1–W8 (**37/37 independent FP64 checks passed**,
+  **19/19 Stage 1b mutants killed** = 17 observation-payload + 2 L0 geometry-export, 0 survivors;
+  12 actual runtime source mutations remain under coordinator custody in the Stage 1a acceptance
+  package). A7 emissive-proxy producer admission is explicitly deferred to **Stage 2a** (reference
+  expectation retained in Stage 1b), and W6 two-patch radiosity enforces exact area-weighted
+  exchange reciprocity (`A = [1, 3]`, `F = [[0, 0.6], [0.2, 0]]`, `A_0 F_{01} = A_1 F_{10} = 0.6`)
+  with a reciprocity-violation negative control (`W6-M19`). Zero new production modules and zero
+  Stage 2 producers, reconstruction, solver or publication machinery were introduced.
 
 **Stop at the Stage 1 exit review.** Do not merge, enqueue, freeze the foundation unilaterally or
 begin Stage 2. The separately held independent Stage 1a acceptance package remains under
@@ -86,7 +91,8 @@ a human Stage 1 exit review after Stage 1b.
 | Atomic numerical commit, design-complete raw measure, provisional separation & sampling-law-aware uncertainty | `measure-store.ts`, `measure-stage.ts`, `measure-read.ts`, `measure-uncertainty.ts`, `moments.ts` | 3-phase atomic `commitRange`, `findMissingDesignReplicates` (`missingReplicates`), worked vertical example (`13/2`, `38/9`, `115/6`, jackknife `17/16`), `evaluateDesignCovariance`, `iidMeanCovariance`, `replicateMeanCovariance` | 1a | Complete numerical & memory staging before irreversible commit; every declared replicate of positive-gain sources must have `roots > 0` before `measured` / `isSampledZero`; provisional truncated & zero-gain reads never set `isSampledZero: true`; uncertainty bound to actual `samplingLaw` | Torn commit or consumed handle on overflow; incomplete multi-replicate plan reporting `measured` / `isSampledZero: true`; truncated zero reporting `isSampledZero: true`; IID covariance minted on RQMC/mixture/heterogeneous draws | `witnessed` | `joined-measure-and-ownership.test.ts`, `mutation-and-boundary-controls.test.ts`, `retained-core-corrections.test.ts`, `qualification-corrections.test.ts` | `pending` (`missingReplicates`) / `provisional` / zero state change / withhold uncertainty |
 | Authoritative resident memory ownership & lifetime | `allocation.ts`, `ownership.ts`, `ownership-residents.ts`, `measure-store.ts` | `admitSimultaneousAllocation`, `createOwnershipLedger` (`reserveRange`, `advanceSnapshot`, `releaseResident`, `isResidentLive`, `getStatus`), `tryCreateReadSnapshot`, `store.release()`, `reader.release()` | 1a | Single authoritative lifetime binding storage, resident charge and observation availability across direct external `releaseResident`, sibling holdings, retained read snapshots, same-store vs cross-store `replacesResident` and explicit release; retiring charge drops backing storage synchronously | Readable measurement after external `releaseResident`; zombie sibling holding; cross-store replacement leaving prior store readable; over-capacity admission while prior holding remains resident | `witnessed` | `joined-measure-and-ownership.test.ts`, `mutation-and-boundary-controls.test.ts`, `retained-core-corrections.test.ts`, `qualification-corrections.test.ts` | `allocation-refused` / `store-released` / `snapshot-released` |
 | Retirement of premature downstream APIs | `g4-retirement-boundary.arch.case.ts` | 32-module allowlist, zero production imports, zero withdrawn symbols, deep-import scanner check | 1a | Zero withdrawn files/exports; zero production consumers; scanner flags reintroduced deep import | Any surviving withdrawn module, hidden barrel, or uncaught deep import | `witnessed` | `apps/editor/tests/arch/render.arch.test.ts` | Fail `test:arch` |
-| Independent W1–W8 reference suite & L0 manifests (A1, A7, E3, E7, E13, F6, I6) | `apps/editor/tests/e2e/g4-stage-1b/` | 4 L0 F2 manifests (`furnace-plane`, `sealed-room`, `partition-plane`, `lf1-study` + F4 `study-l0` ABA replay), 37 independent Python 3 FP64 checks across W1–W8, 18 discriminating mutation controls (`W1-M01`..`W8-M16`, `L0-M17`, `L0-M18`) | 1b | Standalone Python 3 stdlib FP64 reference (exhaustive Möller–Trumbore, Gauss–Legendre quadrature aligned to `C¹` smoothstep knots, direct XYZ dual elimination, exact `Fraction` normalization/measure, 97,655-word forward/reverse automata, `(I−K)x=b` & two-patch solves, ABA/ownership state machine) | Any of 18 mutants surviving (`W1-M01`..`L0-M18`), L0 audit/bounds error, SHA-256 drift between live candidate and committed Python FP64 reference | `witnessed` | `g4-stage-1b.test.ts`, `evidence/l0-manifests.json`, `evidence/reference-comparison.json`, `evidence/mutation-evidence.json` | Hold Stage 1 exit review / Stage 2 |
+| Independent W1–W8 reference suite & L0 manifests (A1, E3, E7, E13, F6, I6; A7 reference expectation) | `apps/editor/tests/e2e/g4-stage-1b/` | 4 L0 F2 manifests (`furnace-plane`, `sealed-room`, `partition-plane`, `lf1-study` + F4 `study-l0` ABA replay), 37 independent Python 3 FP64 checks across W1–W8, 19 Stage 1b mutation controls (17 observation-payload including W6 reciprocity control `W6-M19` + 2 L0 geometry-export `L0-M17`/`L0-M18`; 12 actual runtime source mutations remain in coordinator Stage 1a custody) | 1b | Standalone Python 3 stdlib FP64 reference (exhaustive Möller–Trumbore, Gauss–Legendre quadrature aligned to `C¹` smoothstep knots, direct XYZ dual elimination, exact `Fraction` normalization/measure, 97,655-word forward/reverse automata, `(I−K)x=b` & area-reciprocal two-patch solve `A_0 F_{01}=A_1 F_{10}=0.6`, ABA/ownership state machine) | Any of 19 Stage 1b mutants surviving, non-reciprocal two-patch exchange, L0 audit/bounds error, SHA-256 drift between live candidate and committed Python FP64 reference | `witnessed` | `g4-stage-1b.test.ts`, `g4-stage-1b-parity.heavy.test.ts`, `evidence/l0-manifests.json`, `evidence/reference-comparison.json`, `evidence/mutation-evidence.json` | Hold Stage 1 exit review / Stage 2 |
+| Emissive proxy exclusion producer admission (A7) | Stage 2a forward source producer | Executable source admission counting G1 Area once, excluding Glow/proxy and withholding unnormalized emissive meshes | 2a | Exclusive normalized source emission ledger against Stage 1b A7 reference expectation | Duplicated Glow/proxy launch power or unnormalized mesh emission admitted | `deferred` | Reference expectation retained in Stage 1b (`W1.A7.emissive_proxy_reference_expectation`) + ledger control (`W1-M04`); producer qualification deferred to Stage 2a | Withhold unnormalized emissive meshes |
 | Pilot-only provisional publication | Stage 2b consumer (deferred from 1a) | Provisional publication of pilot-only discovery state without contaminating independent estimation | 2b | Separate pilot publication boundary preserving exclusion of pilot/training data from independent `RawMeasureStore` measurement | Pilot or training data admitted into independent estimation store | `deferred` | Preserved from Stage 1a narrow disposition (39/40) | Refuse non-estimation plans in `RawMeasureStore` |
 | Page codecs, I1 worker delivery & progressive streaming | Stage 2c | Tested encoder/decoder, worker protocol, attempt/retry & resume | 2c | Round-trip vs dense reference + worker fault injection | Corrupted decode, duplicate partial commit, leaked lease | `withdrawn` (from 1a) | Re-enters at Stage 2c | Unpacked in-memory reference store / ordinary fallback |
 | Reconstruction, clipped overlap, D1 operator, U eval, response spans, publication | Stages 2b, 3a–3c, 4a–4c | Real consumers over retained incident measure | 2b–4c | W2, W3, W4, W6, W7 gates per [programme](./g4-programme.md#qualification-contract) | Area loss, double reflection, duplicate primary, out-of-span projection | `withdrawn` (from 1a) | Re-enters with first qualified consumer | Explicit fallback / ordinary G1–G3 + D1 |
@@ -98,8 +104,15 @@ a human Stage 1 exit review after Stage 1b.
   FP64 references, tagged transport witnesses, 18 mutation controls). No Stage 2–6 producer,
   worker delivery, reconstruction, fine D1 solver, explicit eye walk, Stage/Preview, WebGPU/WebGL2
   or UI integration exists on this branch.
-- Pilot-only provisional publication is explicitly deferred to Stage 2b alongside its actual
-  consumer; pilot and training plans remain excluded from independent `RawMeasureStore` measurement.
+- **Mutation evidence taxonomy:** (a) **12 actual runtime source mutations** live in the separately
+  held Stage 1a coordinator acceptance package (12/12 killed against the 32 retained runtime
+  modules on `91a759909`); (b) **17 observation-payload mutations** (`W1-M01`..`W8-M16`, `W6-M19`)
+  verify Stage 1b comparator discrimination; (c) **2 geometry-export mutations** (`L0-M17`, `L0-M18`)
+  verify Stage 1b L0 export audit and exhaustive geometry discrimination.
+- **Deferred producer obligations:** A7 emissive-proxy producer admission is deferred to **Stage 2a**
+  (reference expectation retained in Stage 1b); pilot-only provisional publication is deferred to
+  **Stage 2b** alongside its actual consumer (pilot/training plans remain excluded from independent
+  `RawMeasureStore` measurement).
 - Uncertainty estimation covers homogeneous within-replicate IID (`N >= 2`) and balanced
   independent replicates (`R >= 2` with identical homogeneous `iid` or identical-prefix
   `rqmc-prefix` geometry); mixture designs, unequal-count replicates, mismatched RQMC prefixes and
@@ -158,7 +171,7 @@ exit review** by the coordinator:
 1. Run the separately held Stage 1a independent acceptance suite (remaining under coordinator
    custody outside this branch) against the exact pushed head of PR #588.
 2. Re-run `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-1b/run.ts`
-   to verify all 4 L0 F2 manifests, 37/37 independent Python 3 FP64 checks, and 18/18 mutation
-   kills at that exact revision.
+   to verify all 4 L0 F2 manifests, 37/37 independent Python 3 FP64 checks, and 19/19 Stage 1b
+   mutation kills (17 observation-payload + 2 geometry-export) at that exact revision.
 3. Do not merge, enqueue, freeze the foundation unilaterally or begin Stage 2 until independent
    requalification and human Stage 1 exit review authorize it.

@@ -69,14 +69,19 @@ describe('G4 Stage 1b · Independent physical qualification contract (fast)', ()
 		}
 	});
 
-	it('records 18/18 killed discriminating mutation controls with zero survivors', () => {
+	it('records 19/19 killed discriminating mutation controls with explicit 3-way mutation taxonomy', () => {
 		const mutReport = JSON.parse(
 			readFileSync(path.join(evidenceDir, 'mutation-evidence.json'), 'utf8'),
 		) as MutationRunReport;
 		expect(mutReport.allKilled).toBe(true);
-		expect(mutReport.totalMutants).toBe(18);
-		expect(mutReport.killedMutants).toBe(18);
+		expect(mutReport.totalMutants).toBe(19);
+		expect(mutReport.killedMutants).toBe(19);
 		expect(mutReport.survivingMutants).toBe(0);
+		expect(mutReport.taxonomy.observationPayload).toEqual({ total: 17, killed: 17 });
+		expect(mutReport.taxonomy.geometryExport).toEqual({ total: 2, killed: 2 });
+		expect(mutReport.taxonomy.runtimeSource.countInStage1bPackage).toBe(0);
+		expect(mutReport.taxonomy.runtimeSource.coordinatorStage1aPackageCount).toBe(12);
+		expect(mutReport.taxonomy.runtimeSource.coordinatorCustody).toBe(true);
 		for (const res of mutReport.results) {
 			expect(res.killed, `Mutant ${res.id} survived`).toBe(true);
 			expect(res.failedCheckIds).toContain(res.expectedFailedCheck);

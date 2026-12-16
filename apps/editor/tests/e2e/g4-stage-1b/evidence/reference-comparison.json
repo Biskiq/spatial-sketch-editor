@@ -1,7 +1,7 @@
 {
   "version": "g4-stage-1b-python-ref@1",
   "pythonVersion": "3.13.1",
-  "candidateSha256": "ee385c113728b88f412dcd74bd6bb2884df068f5b30ffe4ae5f5fb3a1c3e2712",
+  "candidateSha256": "da137244f36cb9ac88ffa20bf7d7c65f256bbe2548c6fa2a7c7cc7937a7deaf0",
   "totalChecks": 37,
   "passedChecks": 37,
   "failedCheckIds": [],
@@ -235,19 +235,23 @@
       "detail": ""
     },
     {
-      "id": "W1.A7.emissive_proxy_exclusion",
+      "id": "W1.A7.emissive_proxy_reference_expectation",
       "witness": "W1",
       "expected": {
-        "acceptedSources": 1,
-        "proxyRejected": true
+        "areaSourceCount": 1,
+        "glowProxyIncluded": false,
+        "executableProducerAdmission": false,
+        "deferredToStage": "2a"
       },
       "actual": {
-        "acceptedSources": 1,
-        "proxyRejected": true
+        "areaSourceCount": 1,
+        "glowProxyIncluded": false,
+        "executableProducerAdmission": false,
+        "deferredToStage": "2a"
       },
       "tolerance": 0.0,
       "passed": true,
-      "detail": ""
+      "detail": "Reference expectation retained in Stage 1b; executable producer-side source admission is explicitly deferred to Stage 2a."
     },
     {
       "id": "W3.F6.exhaustive_97655_words",
@@ -469,16 +473,49 @@
       "id": "W6.converged_two_patch_radiosity",
       "witness": "W6",
       "expected": {
-        "B": [
-          2.0353982300884956,
-          1.0884955752212389
+        "areas": [
+          1.0,
+          3.0
         ],
-        "neumannErr": 8.881784197001252e-16
+        "formFactors": [
+          [
+            0.0,
+            0.6
+          ],
+          [
+            0.2,
+            0.0
+          ]
+        ],
+        "reciprocityResidual": 1.1102230246251565e-16,
+        "B": [
+          2.00339558573854,
+          0.8404074702886248
+        ],
+        "rationalErr": 4.440892098500626e-16,
+        "neumannErr": 1.3322676295501878e-15
       },
       "actual": {
+        "areas": [
+          1,
+          3
+        ],
+        "formFactors": [
+          [
+            0,
+            0.6
+          ],
+          [
+            0.2,
+            0
+          ]
+        ],
+        "reciprocityResidual": 1.1102230246251565e-16,
+        "reportedReciprocityResidual": 1.1102230246251565e-16,
+        "passive": true,
         "B": [
-          2.0353982300884956,
-          1.0884955752212389
+          2.00339558573854,
+          0.8404074702886248
         ],
         "extensiveConserved": true
       },
