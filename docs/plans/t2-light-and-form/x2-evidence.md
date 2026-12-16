@@ -1,7 +1,7 @@
 # X2 · Miniature optics and the Living Maquette: evidence
 
-**Status: implemented on `x2-living-maquette`; owner review and acceptance
-pending. Not merged or enqueued.** All figures below were produced from this
+**Status: implemented on `x2-living-maquette`; engineering acceptance granted
+(2026-12-16). Not merged or enqueued.** All figures below were produced from this
 worktree on the owner's machine with the real production renderer on WebGPU and
 WebGL2, unless a section says otherwise. The Scene 27 contract extends X1's
 `x1-evidence.md` and `x1-presentation-proposal.md`.
@@ -313,7 +313,7 @@ extending X1's presentation authority. A true World rescale or material-source
 edit was rejected because the commission requires unchanged geometry,
 dimensions and Camera framing.
 
-## Approximation limits, assumptions and owner visual checks
+## Approximation limits, assumptions and owner disposition
 
 ### Numerical and visual limits
 
@@ -375,8 +375,11 @@ dimensions and Camera framing.
   paths restore it; the lens physically images the Artwork plane at its scene
   depth (a defocused artwork blurs with its wall) rather than masking it.
 - **Aesthetic observations:** the harness and Stage/Preview plates are the
-  specimen for owner judgment. The numerical checks do not assert that a
-  particular `lookScale`/`aperture`/`halo` combination is artistically best.
+  specimen for owner judgment of final aesthetic defaults. The numerical
+  checks do not assert that a particular `lookScale`/`aperture`/`halo`
+  combination is artistically best. The owner accepted the engineering
+  commission and deferred final aesthetic defaults and broader hardware
+  observations to showcase preparation.
   In the Stage specimen the authored `k = 0.05`, `N = 2`, 0.65 halo and
   auto focus (evaluated Camera target) give a visible miniature read with
   protected ink and sun-path overlay sharp; the effect is subtle at the
@@ -385,30 +388,24 @@ dimensions and Camera framing.
   were replaced by auto focus so the saved specimen follows the Camera's
   evaluated target; explicit 6 m remains covered by the harness.
 
-### Outstanding owner visual checks
+### Owner acceptance disposition
 
-1. **Aesthetic acceptance of the miniature look:** judge the Stage and
-   detached Preview plates and live app on both backends. In particular choose
-   the default `lookScale`, `aperture`, `focusMeters`/auto-focus and `halo`
-   values; the harness and Stage specimen use strong settings to make the
-   optics measurable (halo 0.65 visibly blooms bright walls/windows).
-2. **Detached Preview on a real display:** Preview plates come from real
-   seeded Stage sessions via Playwright, so confirm scope, exposure and
-   falloff on a physical display; the harness Preview/Stage run uses headless
-   ANGLE/Metal.
-3. **Protected Artwork interpretation:** confirm whether calibrated Artwork
-   should image like a physical surface under lens defocus (implemented; it
-   blurs with its wall when out of focus) or should be forced sharp with an
-   exclusion mask. X1's Artwork exclusion from marks/tone is preserved; zero
-   aperture and architectural/physical paths restore exact pixels.
-4. **Artistic source and material variant:** review the C1 miniature wood
-   plates and G1 angular-size departure in the Looks controls; the source-size
-   control is tagged artistic and explicitly opt-in.
-5. **Optional bloom/motion blur:** confirm the rejection is acceptable for the
-   Living Maquette exit; if shutter blur is later requested, it needs an
-   explicit motion-history budget, Artwork/overlay mask and idle/reset design.
-6. **Hardware breadth:** verify on a second GPU/driver if owner acceptance
-   requires broader device evidence than ANGLE/Metal WebGPU + WebGL2.
+Engineering acceptance was granted for X2 on 2026-12-16. The implemented
+Living Maquette, thin-lens presentation, C1 material variants, tagged G1
+artistic source sizing, source compatibility and on-demand Stage/Preview
+rendering satisfy the engineering commission.
+
+- **Accepted:** the documented bounded depth-reconstruction approximation and
+  the current orthographic-sharp behaviour.
+- **Accepted:** calibrated Artwork participates naturally in lens defocus while
+  preserving its existing material and colour protections; X1's Artwork
+  exclusion from marks and tone is retained, and no exclusion mask is added.
+- **Accepted:** separate bloom and motion blur are deferred.
+- **Deferred to showcase preparation:** final aesthetic defaults (including
+  the Study specimen's `lookScale`, `aperture`, focus and `halo` values),
+  detached Preview judgment on a physical display, and broader hardware
+  observations beyond ANGLE/Metal WebGPU + WebGL2. X2 is not reopened solely
+  to tune the Study specimen.
 
 ## Regression tests and final certification
 
