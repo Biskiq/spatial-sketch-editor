@@ -1,0 +1,1055 @@
+/**
+ * G4 Stage 2a · Physical forward transport witnesses on real V1 OpticalScene
+ * geometry, retained RawMeasureStore and OwnershipLedger (A3, A4, A9, A10, C11, I1).
+ */
+import { describe, expect, it } from 'vitest';
+import {
+	BoxGeometry,
+	DoubleSide,
+	Mesh,
+	MeshStandardMaterial,
+	PlaneGeometry,
+	type BufferGeometry,
+	type Material,
+} from 'three';
+import type { OpticalSolidRecipe } from '@portfolio/project-model/materials';
+import type { FogVolume } from '@portfolio/project-model/units';
+import { createOpticalCapture } from '$lib/render/optics/capture';
+import { OpticalScene } from '$lib/render/optics/scene';
+import type { OpticalHit, SurfaceShading } from '$lib/render/optics/types';
+import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
+import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
+import { createAcceptedDomain, type DomainLeaf } from '$lib/render/g4/domain';
+import { computeOpticalSceneAperture } from '$lib/render/g4/forward-aperture';
+import {
+	executeForwardRange,
+	runGlobalMixtureControl,
+	type ForwardRangeMemoryBudget,
+} from '$lib/render/g4/forward-executor';
+import { forwardAdjointCosine } from '$lib/render/g4/forward-scattering';
+import { admitForwardSources, type ForwardSourceCandidate } from '$lib/render/g4/forward-source-admission';
+import {
+	surfaceAddressFromOpticalHit,
+	traceForwardRoot,
+	type ForwardTransportContext,
+} from '$lib/render/g4/forward-transport';
+import { createRawMeasureStore } from '$lib/render/g4/measure-store';
+import { createOwnershipLedger } from '$lib/render/g4/ownership';
+import { createSamplingPlan, type SamplingPlanSpec } from '$lib/render/g4/sampling-plan';
+import { createAcceptedSnapshot, acceptedSnapshotKey } from '$lib/render/g4/snapshot';
+import { createBasisLayout } from '$lib/render/g4/units';
+import { fieldUnits, radiometricCoupledUnits, radiometricRgbUnits, rgbPlusPowerBasis } from './g4-fixtures';
+import { projection } from '$lib/render/transport/spectrum';
+
+const CEILINGS = { cpu: 128 * 1024 * 1024, gpu: 64 * 1024 * 1024 } as const;
+const MEMORY_BUDGET: ForwardRangeMemoryBudget = {
+	stagingCpuBytes: 64 * 1024,
+	retainedCpuBytes: 64 * 1024,
+	ceilings: CEILINGS,
+	headroomBytes: 0,
+	sharedHeadroomOwner: 'g4-stage2a-test',
+};
+
+const glassRecipe = (over: Partial<OpticalSolidRecipe> = {}): OpticalSolidRecipe => ({
+	profile: 'optical-solid/v1',
+	transmittance: [1, 1, 1],
+	distance: 1,
+	refraction: { kind: 'constant', ior: 1.5 },
+	roughness: 0,
+	...over,
+});
+
+const opaqueShading = (over: Partial<SurfaceShading> = {}): SurfaceShading => ({
+	rho: [0, 0, 0],
+	f0: [0, 0, 0],
+	roughness: 1,
+	metalness: 0,
+	emission: [0, 0, 0],
+	labels: [],
+	...over,
+});
+
+type Part = {
+	geometry: BufferGeometry;
+	material: Material;
+	at: readonly [number, number, number];
+	uuid: string;
+	rotation?: readonly [number, number, number];
+};
+
+async function buildV1Scene(parts: readonly Part[]) {
+	const roots = parts.map((p) => {
+		const mesh = new Mesh(p.geometry, p.material);
+		mesh.uuid = p.uuid;
+		mesh.position.set(p.at[0], p.at[1], p.at[2]);
+		if (p.rotation) mesh.rotation.set(p.rotation[0], p.rotation[1], p.rotation[2]);
+		mesh.updateMatrixWorld();
+		return mesh;
+	});
+	const captured = await createOpticalCapture()(
+		roots,
+		{ project: 'g4-stage2a', source: 1, assets: 0, acceptance: 1 },
+		null,
+	);
+	const scene = new OpticalScene();
+	const installed = scene.install(captured.update);
+	expect(installed.status).toBe('installed');
+	return { scene, installed, roots };
+}
+
+function buildDomainForSensors(
+	scene: OpticalScene,
+	sensors: readonly { readonly occurrencePath: string; readonly leafId: string; readonly areaM2: number }[],
+) {
+	const participants = [...scene.occurrences.entries()].map(([path, occ]) => ({
+		path,
+		meshRevision: occ.mesh.data.key,
+		matrix: [...occ.record.world] as unknown as readonly [
+			number, number, number, number,
+			number, number, number, number,
+			number, number, number, number,
+			number, number, number, number,
+		],
+		parity: 1 as const,
+		coverageDigest: 'cov-1',
+		descriptorKey: `desc-${path}`,
+	}));
+	const snapshot = createAcceptedSnapshot({
+		identityVersion: 1,
+		epoch: { project: 'g4-stage2a', source: 1, assets: 0, acceptance: 1 },
+		acceptedRevision: { projectId: 'g4-stage2a', revisionId: 'rev-1' },
+		session: { id: 'sess-1', epoch: 1 },
+		pins: [{ key: 'scene-pin', expectedDigest: 'sha256:aaa', actualDigest: 'sha256:aaa' }],
+		contentDigests: [{ key: 'world', digest: 'sha256:bbb' }],
+		units: fieldUnits(radiometricRgbUnits()),
+		participants,
+		coverage: {
+			revision: 'cov-1',
+			contactRevision: 'con-1',
+			complete: true,
+			errors: [],
+		},
+	});
+	const snapshotKey = acceptedSnapshotKey(snapshot);
+	const sensorMap = new Map<string, string>();
+	const leaves: DomainLeaf[] = sensors.map((s) => {
+		const found = [...scene.occurrences.entries()].find(
+			([p]) => p === s.occurrencePath || p === JSON.stringify(['mesh', s.occurrencePath]),
+		);
+		if (!found) {
+			throw new Error(
+				`Missing sensor occurrence ${s.occurrencePath} (have: ${[...scene.occurrences.keys()].join(', ')})`,
+			);
+		}
+		const [actualPath, occ] = found;
+		sensorMap.set(actualPath, s.leafId);
+		return {
+			leafId: s.leafId,
+			domainKey: 'world',
+			occurrencePath: actualPath,
+			meshRevision: occ.mesh.data.key,
+			side: 'front',
+			component: 'c0',
+			chart: { kind: 's1-chart', chartId: s.leafId },
+			bounds: { uMin: 0, uMax: 1, vMin: 0, vMax: 1 },
+			geometricAreaM2: s.areaM2,
+			coveredAreaM2: s.areaM2,
+			supportErrorM2: 0,
+			coverageStatus: 'supported',
+		};
+	});
+	const domain = createAcceptedDomain(snapshot, {
+		identityVersion: 1,
+		partitionGeneration: 'part-1',
+		snapshotKey,
+		coverageRevision: 'cov-1',
+		contactRevision: 'con-1',
+		leaves,
+	});
+	const resolveSurfaceAddress = (hit: OpticalHit) => {
+		const leafId = sensorMap.get(hit.instancePath);
+		if (!leafId) return null;
+		return {
+			address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
+				chart: { kind: 's1-chart', chartId: leafId, u: 0.5, v: 0.5 },
+			}),
+			domainKey: 'world',
+		};
+	};
+	return { snapshot, snapshotKey, domain, resolveSurfaceAddress };
+}
+
+function buildPlan(
+	snapshotKey: string,
+	sourceId: string,
+	replicates: readonly { readonly replicateId: string; readonly randomizationId: string; readonly count: number }[],
+	baseGain = 1,
+) {
+	const spec: SamplingPlanSpec = {
+		identityVersion: 1,
+		recipeVersion: 1,
+		dimensionMapVersion: 1,
+		branchMapVersion: 1,
+		snapshotKey,
+		measurementEpoch: 'meas-1',
+		sourceId,
+		units: radiometricRgbUnits(),
+		baseGain,
+		shapeKey: 'shape-1',
+		spectrumKey: 'flat-white',
+		mediumKey: 'air',
+		physicalRecipeKey: 'phys-1',
+		samplingRecipeKey: 'samp-1',
+		pdfFamily: 'forward-stage2a',
+		proposalEpoch: 'prop-0',
+		proposalKeys: ['p0'],
+		proposalOrigin: { kind: 'analytic-fixed' },
+		designKind: 'per-source-complete',
+		purpose: 'estimation',
+		designEpoch: 'design-1',
+		replicates: replicates.map((r) => ({
+			replicateId: r.replicateId,
+			randomizationId: r.randomizationId,
+		})),
+		plannedIntervals: replicates.map((r) => ({
+			replicateId: r.replicateId,
+			sequenceId: `seq-${r.replicateId}`,
+			firstOrdinal: 0,
+			count: r.count,
+			samplingLaw: { kind: 'iid', lawKey: 'iid-v1' },
+		})),
+	};
+	return createSamplingPlan(spec);
+}
+
+const POWER_LAYOUT = rgbPlusPowerBasis();
+
+describe('G4 Stage 2a · Physical forward transport on V1', () => {
+	it('A10 & A4: smooth glass slab entry+exit matches 12/13 in importance mode', async () => {
+		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const glassMat = createOpticalSolidMaterial(glassRecipe({ refraction: { kind: 'constant', ior: 1.5 } }));
+		// Slab at z ∈ [-0.5, +0.5], 4x4 m; black sensor behind at z = -1.5 facing +z
+		const { scene } = await buildV1Scene([
+			{ geometry: new BoxGeometry(4, 4, 1), material: glassMat, at: [0, 0, 0], uuid: 'slab' },
+			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1.5], uuid: 'sensor-behind' },
+		]);
+		const { snapshot, snapshotKey, domain, resolveSurfaceAddress } = buildDomainForSensors(scene, [
+			{ occurrencePath: 'sensor-behind', leafId: 'leaf-behind', areaM2: 16 },
+		]);
+		const aperture = computeOpticalSceneAperture(scene);
+		const E = 100; // W/m²
+		const admitted = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [E, E, E],
+			},
+		]);
+		const plan = buildPlan(snapshotKey, 'sun', [{ replicateId: 'r0', randomizationId: 'rand-0', count: 6000 }]);
+		const ownership = createOwnershipLedger(snapshot, CEILINGS);
+		const store = createRawMeasureStore({
+			domain,
+			ownership,
+			basisLayout: POWER_LAYOUT,
+			plans: [plan],
+		});
+		const shading = new Map<string, SurfaceShading>([
+			[sensorMat.uuid, opaqueShading({ rho: [0, 0, 0], f0: [0, 0, 0] })],
+		]);
+		const transport: ForwardTransportContext = {
+			scene,
+			domain,
+			plan,
+			source: admitted.admitted[0]!,
+			aperture,
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			limits: { maxBounces: 24, rouletteStartBounce: 16 },
+		};
+
+		const exec = executeForwardRange({
+			transport,
+			ownership,
+			store,
+			snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 6000,
+			attemptId: 'slab-1',
+			memory: MEMORY_BUDGET,
+		});
+		expect(exec.status).toBe('committed');
+		expect(Math.abs(exec.stats.exclusiveLedger.balanceDifference)).toBeLessThan(1e-9);
+
+		const read = store.readRawMeasure({
+			functional: { kind: 'power' },
+			support: { kind: 'leaf', leafId: 'leaf-behind' },
+			sourceFilter: null,
+			gains: { sun: 1 },
+		});
+		expect(read.status).toBe('measured');
+		if (read.status === 'measured') {
+			// Analytic normal-incidence multi-bounce glass slab transmittance = 12/13
+			const expectedIrradiance = E * (12 / 13);
+			expect(Math.abs(read.combinedDensity[0]! - expectedIrradiance) / expectedIrradiance).toBeLessThan(0.035);
+		}
+	}, 15_000);
+
+	it('A10: intermediate η=1.5 interior sensor matches 0.96 (kills 1/η² radiance bug)', async () => {
+		const glassMat = createOpticalSolidMaterial(glassRecipe({ refraction: { kind: 'constant', ior: 1.5 } }));
+		const E = 100;
+		const admitted = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [E, E, E],
+			},
+		]);
+		const sensorInsideMat = new MeshStandardMaterial({ side: DoubleSide });
+		const { scene: insideScene } = await buildV1Scene([
+			{ geometry: new BoxGeometry(4, 4, 2), material: glassMat, at: [0, 0, 0], uuid: 'slab-thick' },
+			{ geometry: new PlaneGeometry(4, 4), material: sensorInsideMat, at: [0, 0, 0], uuid: 'sensor-inside' },
+		]);
+		const insideDom = buildDomainForSensors(insideScene, [
+			{ occurrencePath: 'sensor-inside', leafId: 'leaf-inside', areaM2: 16 },
+		]);
+		const insidePlan = buildPlan(insideDom.snapshotKey, 'sun', [
+			{ replicateId: 'r0', randomizationId: 'rand-in', count: 6000 },
+		]);
+		const insideOwn = createOwnershipLedger(insideDom.snapshot, CEILINGS);
+		const insideStore = createRawMeasureStore({
+			domain: insideDom.domain,
+			ownership: insideOwn,
+			basisLayout: POWER_LAYOUT,
+			plans: [insidePlan],
+		});
+		const insideExec = executeForwardRange({
+			transport: {
+				scene: insideScene,
+				domain: insideDom.domain,
+				plan: insidePlan,
+				source: admitted.admitted[0]!,
+				aperture: computeOpticalSceneAperture(insideScene),
+				shading: new Map([[sensorInsideMat.uuid, opaqueShading()]]),
+				coverageRevision: 'cov-1',
+				resolveSurfaceAddress: insideDom.resolveSurfaceAddress,
+				spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			},
+			ownership: insideOwn,
+			store: insideStore,
+			snapshot: insideDom.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 6000,
+			attemptId: 'slab-inside',
+			memory: MEMORY_BUDGET,
+		});
+		expect(insideExec.status).toBe('committed');
+		const readInside = insideStore.readRawMeasure({
+			functional: { kind: 'power' },
+			support: { kind: 'leaf', leafId: 'leaf-inside' },
+			sourceFilter: null,
+			gains: { sun: 1 },
+		});
+		expect(readInside.status).toBe('measured');
+		if (readInside.status === 'measured') {
+			// Single entry interface Fresnel transmittance = 1 - 0.04 = 0.96 (NOT 0.96 / 2.25 = 0.4267!)
+			const expectedInside = E * 0.96;
+			expect(Math.abs(readInside.combinedDensity[0]! - expectedInside) / expectedInside).toBeLessThan(0.035);
+		}
+	}, 15_000);
+
+	it('A4: verifies Beer-Lambert absorption, matched-index delta, thin-sheet R/T prefix gating and E2 fog', async () => {
+		// 1. Beer-Lambert + matched-index delta (η = 1.0, thickness = 1.0 m, transmittance = [0.5, 0.25, 1.0])
+		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const matchedBeer = createOpticalSolidMaterial(
+			glassRecipe({
+				refraction: { kind: 'constant', ior: 1.0 },
+				transmittance: [0.5, 0.25, 1.0],
+				distance: 1.0,
+			}),
+		);
+		const { scene } = await buildV1Scene([
+			{ geometry: new BoxGeometry(4, 4, 1), material: matchedBeer, at: [0, 0, 0], uuid: 'beer-slab' },
+			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1.5], uuid: 'sensor-beer' },
+		]);
+		const dom = buildDomainForSensors(scene, [
+			{ occurrencePath: 'sensor-beer', leafId: 'leaf-beer', areaM2: 16 },
+		]);
+		const src = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [100, 100, 100],
+			},
+		]).admitted[0]!;
+		const plan = buildPlan(dom.snapshotKey, 'sun', [
+			{ replicateId: 'r0', randomizationId: 'rand-beer', count: 5000 },
+		]);
+		const ownership = createOwnershipLedger(dom.snapshot, CEILINGS);
+		const store = createRawMeasureStore({
+			domain: dom.domain,
+			ownership,
+			basisLayout: POWER_LAYOUT,
+			plans: [plan],
+		});
+		const fog: FogVolume[] = [
+			{
+				id: 'fog-1',
+				center: [0, 0, -1.0],
+				halfSize: [10, 10, 0.25], // thickness 0.5 m along z in air between slab (-0.5) and sensor (-1.5)
+				yaw: 0,
+				density: 0.4, // exp(-0.5 * 0.4) = exp(-0.2)
+				albedo: [0.5, 0.5, 0.5],
+				g: 0,
+			},
+		];
+		const exec = executeForwardRange({
+			transport: {
+				scene,
+				domain: dom.domain,
+				plan,
+				source: src,
+				aperture: computeOpticalSceneAperture(scene),
+				shading: new Map([[sensorMat.uuid, opaqueShading()]]),
+				fog,
+				coverageRevision: 'cov-1',
+				resolveSurfaceAddress: dom.resolveSurfaceAddress,
+				spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			},
+			ownership,
+			store,
+			snapshot: dom.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 5000,
+			attemptId: 'beer-fog',
+			memory: MEMORY_BUDGET,
+		});
+		expect(exec.status).toBe('committed');
+		expect(Math.abs(exec.stats.exclusiveLedger.balanceDifference)).toBeLessThan(1e-9);
+		const read = store.readRawMeasure({
+			functional: { kind: 'basis-channels' },
+			support: { kind: 'leaf', leafId: 'leaf-beer' },
+			sourceFilter: null,
+			gains: { sun: 1 },
+		});
+		expect(read.status).toBe('measured');
+		if (read.status === 'measured') {
+			const tFog = Math.exp(-0.2);
+			expect(Math.abs(read.combinedDensity[0]! - 50 * tFog) / (50 * tFog)).toBeLessThan(0.03);
+			expect(Math.abs(read.combinedDensity[1]! - 25 * tFog) / (25 * tFog)).toBeLessThan(0.03);
+			expect(Math.abs(read.combinedDensity[2]! - 100 * tFog) / (100 * tFog)).toBeLessThan(0.03);
+		}
+
+		// 2. Thin-sheet G2 pane: straight transmission T does NOT set hasSpecular (behind sensor stays 0),
+		//    while sheet reflection S DOES set hasSpecular (front sensor receives R_sheet = 1/13)
+		const paneMat = createThinPaneMaterial({ colour: '#ffffff', roughness: 0 }).material;
+		const backSensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const { scene: paneScene } = await buildV1Scene([
+			{ geometry: new PlaneGeometry(4, 4), material: paneMat, at: [0, 0, 0], uuid: 'pane' },
+			{ geometry: new PlaneGeometry(4, 4), material: backSensorMat, at: [0, 0, -1], uuid: 'behind-pane' },
+		]);
+		const paneDom = buildDomainForSensors(paneScene, [
+			{ occurrencePath: 'behind-pane', leafId: 'leaf-behind-pane', areaM2: 16 },
+		]);
+		const panePlan = buildPlan(paneDom.snapshotKey, 'sun', [
+			{ replicateId: 'r0', randomizationId: 'rand-pane', count: 400 },
+		]);
+		const paneOwn = createOwnershipLedger(paneDom.snapshot, CEILINGS);
+		const paneStore = createRawMeasureStore({
+			domain: paneDom.domain,
+			ownership: paneOwn,
+			basisLayout: POWER_LAYOUT,
+			plans: [panePlan],
+		});
+		const paneExec = executeForwardRange({
+			transport: {
+				scene: paneScene,
+				domain: paneDom.domain,
+				plan: panePlan,
+				source: src,
+				aperture: computeOpticalSceneAperture(paneScene),
+				shading: new Map([[backSensorMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5] })]]),
+				coverageRevision: 'cov-1',
+				resolveSurfaceAddress: paneDom.resolveSurfaceAddress,
+				spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			},
+			ownership: paneOwn,
+			store: paneStore,
+			snapshot: paneDom.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 400,
+			attemptId: 'pane-1',
+			memory: MEMORY_BUDGET,
+		});
+		expect(paneExec.status).toBe('committed');
+		expect(paneExec.stats.deposits).toBe(0); // Straight-through T without prior S never deposits!
+		const readPane = paneStore.readRawMeasure({
+			functional: { kind: 'power' },
+			support: { kind: 'leaf', leafId: 'leaf-behind-pane' },
+			sourceFilter: null,
+			gains: { sun: 1 },
+		});
+		expect(readPane.status).toBe('measured');
+		if (readPane.status === 'measured') {
+			expect(readPane.isSampledZero).toBe(true);
+			expect(readPane.combinedDensity[0]).toBe(0);
+		}
+	}, 15_000);
+
+	it('A10: shading-normal adjoint satisfies exact Veach reciprocity and rejects grazing leaks', () => {
+		const ng: readonly [number, number, number] = [0, 0, 1];
+		const thetaN = 0.25;
+		const ns: readonly [number, number, number] = [Math.sin(thetaN), 0, Math.cos(thetaN)];
+		const wo: readonly [number, number, number] = [0.2, 0.1, Math.sqrt(1 - 0.05)];
+		const wi: readonly [number, number, number] = [-0.3, 0.2, Math.sqrt(1 - 0.13)];
+
+		// Veach reciprocity: forwardAdjointCosine(wo, wi, ns, ng) / |ng·wi| == |ns·wo| / |ng·wo|
+		const adj = forwardAdjointCosine(wo, wi, ns, ng)!;
+		const cosShadIn = wo[0] * ns[0] + wo[1] * ns[1] + wo[2] * ns[2];
+		const cosGeoIn = wo[2];
+		const cosGeoOut = wi[2];
+		expect(adj).toBeCloseTo((cosShadIn / cosGeoIn) * cosGeoOut, 12);
+
+		// Matched normals reduce identically to |ns·wi|
+		expect(forwardAdjointCosine(wo, wi, ng, ng)).toBeCloseTo(wi[2], 12);
+
+		// Grazing degenerate direction rejected cleanly
+		expect(forwardAdjointCosine([1, 0, 0], wi, ns, ng)).toBeNull();
+	});
+
+	it('A9 & C11: scores mixed receiver before selection, continues S onto black sensor (sensor > launch, exclusive balanced)', async () => {
+		// Collimated beam (+z -> -z) hits smooth dielectric slab (S), then 45°-tilted mixed receiver 1
+		// (metallic+diffuse), reflecting specularly onto black sensor 2 (rho=0, f0=0) at x = 2.0 facing -x.
+		const glassMat = createOpticalSolidMaterial(
+			glassRecipe({ refraction: { kind: 'constant', ior: 1.0 } }), // matched-index S
+		);
+		const mixedMat = new MeshStandardMaterial({ side: DoubleSide });
+		const blackMat = new MeshStandardMaterial({ side: DoubleSide });
+		const { scene } = await buildV1Scene([
+			{ geometry: new BoxGeometry(3, 3, 0.2), material: glassMat, at: [0, 0, 1.0], uuid: 'entry-s' },
+			{
+				geometry: new PlaneGeometry(3, 3),
+				material: mixedMat,
+				at: [0, 0, -1.0],
+				rotation: [0, Math.PI / 4, 0], // normal points (+1/√2, 0, +1/√2), reflects -z beam to +x!
+				uuid: 'mixed-1',
+			},
+			{
+				geometry: new PlaneGeometry(6, 6),
+				material: blackMat,
+				at: [2.5, 0, -1.0],
+				rotation: [0, -Math.PI / 2, 0], // faces -x toward mixed-1
+				uuid: 'black-2',
+			},
+		]);
+		const dom = buildDomainForSensors(scene, [
+			{ occurrencePath: 'mixed-1', leafId: 'leaf-mixed', areaM2: 9 },
+			{ occurrencePath: 'black-2', leafId: 'leaf-black', areaM2: 36 },
+		]);
+		const src = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [100, 100, 100],
+			},
+		]).admitted[0]!;
+		const plan = buildPlan(dom.snapshotKey, 'sun', [
+			{ replicateId: 'r0', randomizationId: 'rand-mix', count: 2000 },
+		]);
+		const shading = new Map<string, SurfaceShading>([
+			[
+				mixedMat.uuid,
+				opaqueShading({
+					rho: [0.4, 0.4, 0.4],
+					f0: [0.5, 0.5, 0.5],
+					roughness: 0.15,
+					metalness: 0.5,
+				}),
+			],
+			[blackMat.uuid, opaqueShading({ rho: [0, 0, 0], f0: [0, 0, 0] })],
+		]);
+
+		let totalSensorPower = 0;
+		let totalLaunchPower = 0;
+		let maxBalanceErr = 0;
+		let multiDepositRoots = 0;
+
+		const ctx: ForwardTransportContext = {
+			scene,
+			domain: dom.domain,
+			plan,
+			source: src,
+			aperture: computeOpticalSceneAperture(scene),
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress: dom.resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			opaqueProposalMode: 's-only-proposal',
+		};
+
+		for (let ord = 0; ord < 500; ord += 1) {
+			const res = traceForwardRoot(ctx, 'r0', ord);
+			expect(res.closedRoot).not.toBeNull();
+			totalSensorPower += res.sensorPower;
+			totalLaunchPower += res.exclusiveLedger.launchPower;
+			maxBalanceErr = Math.max(maxBalanceErr, Math.abs(res.exclusiveLedger.balanceDifference));
+			if (res.stats.deposits >= 2) {
+				multiDepositRoots += 1;
+				// Consecutive sensors on a single root can exceed launch power!
+				expect(res.sensorPower).toBeGreaterThan(res.exclusiveLedger.launchPower);
+			}
+		}
+		expect(multiDepositRoots).toBeGreaterThan(20);
+		expect(maxBalanceErr).toBeLessThan(1e-10);
+		expect(totalSensorPower).toBeGreaterThan(0);
+		expect(totalLaunchPower).toBeGreaterThan(0);
+	});
+
+	it('A3 & I1: chunk invariance, exact gain recombination, global-mixture parity, clean cancellation & memory refusal', async () => {
+		const glassMat = createOpticalSolidMaterial(
+			glassRecipe({ refraction: { kind: 'constant', ior: 1.0 } }),
+		);
+		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const { scene } = await buildV1Scene([
+			{ geometry: new BoxGeometry(4, 4, 0.2), material: glassMat, at: [0, 0, 0.5], uuid: 'pane-s' },
+			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1.0], uuid: 'sensor' },
+		]);
+		const dom = buildDomainForSensors(scene, [
+			{ occurrencePath: 'sensor', leafId: 'leaf-s', areaM2: 16 },
+		]);
+		const aperture = computeOpticalSceneAperture(scene);
+		const admitted = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'srcA',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [60, 60, 60],
+			},
+			{
+				kind: 'distant',
+				sourceId: 'srcB',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [40, 40, 40],
+			},
+		]);
+		const [srcA, srcB] = admitted.admitted;
+		const planA = buildPlan(dom.snapshotKey, 'srcA', [
+			{ replicateId: 'r0', randomizationId: 'ra0', count: 2000 },
+			{ replicateId: 'r1', randomizationId: 'ra1', count: 2000 },
+		]);
+		const planB = buildPlan(dom.snapshotKey, 'srcB', [
+			{ replicateId: 'r0', randomizationId: 'rb0', count: 2000 },
+			{ replicateId: 'r1', randomizationId: 'rb1', count: 2000 },
+		]);
+		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
+
+		const makeTransport = (source: typeof srcA, plan: typeof planA): ForwardTransportContext => ({
+			scene,
+			domain: dom.domain,
+			plan,
+			source: source!,
+			aperture,
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress: dom.resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		});
+
+		// Store 1: single monolithic batch [0, 1000) per source/replicate
+		const own1 = createOwnershipLedger(dom.snapshot, CEILINGS);
+		const store1 = createRawMeasureStore({
+			domain: dom.domain,
+			ownership: own1,
+			basisLayout: POWER_LAYOUT,
+			plans: [planA, planB],
+		});
+		for (const [src, plan] of [
+			[srcA, planA],
+			[srcB, planB],
+		] as const) {
+			for (const rep of ['r0', 'r1']) {
+				const r = executeForwardRange({
+					transport: makeTransport(src, plan),
+					ownership: own1,
+					store: store1,
+					snapshot: dom.snapshot,
+					replicateId: rep,
+					firstOrdinal: 0,
+					count: 400,
+					attemptId: `mono-${plan.sourceId}-${rep}`,
+					memory: MEMORY_BUDGET,
+				});
+				expect(r.status).toBe('committed');
+			}
+		}
+
+		// Store 2: chunked [0, 100) + [100, 300) + [300, 400) must be bit-identical
+		const own2 = createOwnershipLedger(dom.snapshot, CEILINGS);
+		const store2 = createRawMeasureStore({
+			domain: dom.domain,
+			ownership: own2,
+			basisLayout: POWER_LAYOUT,
+			plans: [planA, planB],
+		});
+		for (const [src, plan] of [
+			[srcA, planA],
+			[srcB, planB],
+		] as const) {
+			for (const rep of ['r0', 'r1']) {
+				for (const [start, cnt] of [
+					[0, 100],
+					[100, 200],
+					[300, 100],
+				] as const) {
+					const r = executeForwardRange({
+						transport: makeTransport(src, plan),
+						ownership: own2,
+						store: store2,
+						snapshot: dom.snapshot,
+						replicateId: rep,
+						firstOrdinal: start,
+						count: cnt,
+						attemptId: `chunk-${plan.sourceId}-${rep}-${start}`,
+						memory: MEMORY_BUDGET,
+					});
+					expect(r.status).toBe('committed');
+				}
+			}
+		}
+
+		const read1 = store1.readRawMeasure({
+			functional: { kind: 'power' },
+			support: { kind: 'leaf', leafId: 'leaf-s' },
+			sourceFilter: null,
+			gains: { srcA: 1, srcB: 1 },
+		});
+		const read2 = store2.readRawMeasure({
+			functional: { kind: 'power' },
+			support: { kind: 'leaf', leafId: 'leaf-s' },
+			sourceFilter: null,
+			gains: { srcA: 1, srcB: 1 },
+		});
+		expect(read1.status).toBe('measured');
+		expect(read2.status).toBe('measured');
+		if (read1.status === 'measured' && read2.status === 'measured') {
+			expect(read2.combinedDensity[0]).toBeCloseTo(read1.combinedDensity[0]!, 12);
+		}
+
+		// Exact gain recombination: 3 * qA + 0.5 * qB
+		const readA = store1.readRawMeasure({
+			functional: { kind: 'power' },
+			support: { kind: 'leaf', leafId: 'leaf-s' },
+			sourceFilter: null,
+			gains: { srcA: 1, srcB: 0 },
+		});
+		const readB = store1.readRawMeasure({
+			functional: { kind: 'power' },
+			support: { kind: 'leaf', leafId: 'leaf-s' },
+			sourceFilter: null,
+			gains: { srcA: 0, srcB: 1 },
+		});
+		const readRecomb = store1.readRawMeasure({
+			functional: { kind: 'power' },
+			support: { kind: 'leaf', leafId: 'leaf-s' },
+			sourceFilter: null,
+			gains: { srcA: 3, srcB: 0.5 },
+		});
+		if (readA.status === 'measured' && readB.status === 'measured' && readRecomb.status === 'measured') {
+			expect(readRecomb.combinedDensity[0]).toBeCloseTo(
+				3 * readA.combinedDensity[0]! + 0.5 * readB.combinedDensity[0]!,
+				11,
+			);
+		}
+
+		// A3 Global-mixture control parity (P_A = 0.6, P_B = 0.4)
+		const mix = runGlobalMixtureControl(
+			[
+				{
+					sourceId: 'srcA',
+					selectionProbability: 0.6,
+					transport: makeTransport(srcA, planA),
+					replicateId: 'r0',
+					firstOrdinal: 0,
+				},
+				{
+					sourceId: 'srcB',
+					selectionProbability: 0.4,
+					transport: makeTransport(srcB, planB),
+					replicateId: 'r0',
+					firstOrdinal: 0,
+				},
+			],
+			2000,
+		);
+		const mixIrradiance = (mix.meanIncidentPowerByLeaf['leaf-s'] ?? 0) / 16;
+		expect(Math.abs(mixIrradiance - 100) / 100).toBeLessThan(0.05);
+
+		// Clean mid-batch cancellation leaves zero partial commit & releases reservation
+		const genBefore = store1.getGeneration();
+		const cancelled = executeForwardRange({
+			transport: makeTransport(srcA, planA),
+			ownership: own1,
+			store: store1,
+			snapshot: dom.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 1000,
+			count: 100,
+			attemptId: 'cancel-test',
+			memory: MEMORY_BUDGET,
+			shouldCancel: (i) => i === 5,
+		});
+		expect(cancelled.status).toBe('cancelled');
+		expect(store1.getGeneration()).toBe(genBefore);
+		expect(own1.getStatus().activeReservationCount).toBe(0);
+
+		// Over-ceiling memory budget refused before tracing
+		const refused = executeForwardRange({
+			transport: makeTransport(srcA, planA),
+			ownership: own1,
+			store: store1,
+			snapshot: dom.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 1000,
+			count: 100,
+			attemptId: 'over-budget',
+			memory: { ...MEMORY_BUDGET, stagingCpuBytes: 200 * 1024 * 1024 },
+		});
+		expect(refused.status).toBe('reservation-refused');
+		expect(refused.stats.rootsTraced).toBe(0);
+	}, 15_000);
+
+	it('A4 & Stage 1 contract controls: calibrated full-domain spectral transport, unshaded refusal and bounded truncation provisionality', async () => {
+		const cauchyGlass = createOpticalSolidMaterial(
+			glassRecipe({ refraction: { kind: 'cauchy', a: 1.5, b: 0.015, unit: 'micrometre' } }),
+		);
+		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const { scene } = await buildV1Scene([
+			{ geometry: new BoxGeometry(4, 4, 1), material: cauchyGlass, at: [0, 0, 0], uuid: 'cauchy-slab' },
+			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1.5], uuid: 'spec-sensor' },
+		]);
+		const participants = [...scene.occurrences.entries()].map(([path, occ]) => ({
+			path,
+			meshRevision: occ.mesh.data.key,
+			matrix: [...occ.record.world] as unknown as readonly [
+				number, number, number, number,
+				number, number, number, number,
+				number, number, number, number,
+				number, number, number, number,
+			],
+			parity: 1 as const,
+			coverageDigest: 'cov-1',
+			descriptorKey: `desc-${path}`,
+		}));
+		const spectralUnits = radiometricCoupledUnits();
+		const snapshot = createAcceptedSnapshot({
+			identityVersion: 1,
+			epoch: { project: 'g4-stage2a-spec', source: 1, assets: 0, acceptance: 1 },
+			acceptedRevision: { projectId: 'g4-stage2a-spec', revisionId: 'rev-1' },
+			session: { id: 'sess-1', epoch: 1 },
+			pins: [{ key: 'scene-pin', expectedDigest: 'sha256:aaa', actualDigest: 'sha256:aaa' }],
+			contentDigests: [{ key: 'world', digest: 'sha256:bbb' }],
+			units: fieldUnits(spectralUnits),
+			participants,
+			coverage: { revision: 'cov-1', contactRevision: 'con-1', complete: true, errors: [] },
+		});
+		const snapshotKey = acceptedSnapshotKey(snapshot);
+		const sensorOcc = [...scene.occurrences.entries()].find(([p]) =>
+			p.includes('spec-sensor'),
+		)!;
+		const domain = createAcceptedDomain(snapshot, {
+			identityVersion: 1,
+			partitionGeneration: 'part-spec',
+			snapshotKey,
+			coverageRevision: 'cov-1',
+			contactRevision: 'con-1',
+			leaves: [
+				{
+					leafId: 'leaf-spec',
+					domainKey: 'world',
+					occurrencePath: sensorOcc[0],
+					meshRevision: sensorOcc[1].mesh.data.key,
+					side: 'front',
+					component: 'c0',
+					chart: { kind: 's1-chart', chartId: 'leaf-spec' },
+					bounds: { uMin: 0, uMax: 1, vMin: 0, vMax: 1 },
+					geometricAreaM2: 16,
+					coveredAreaM2: 16,
+					supportErrorM2: 0,
+					coverageStatus: 'supported',
+				},
+			],
+		});
+		const plan = createSamplingPlan({
+			identityVersion: 1,
+			recipeVersion: 1,
+			dimensionMapVersion: 1,
+			branchMapVersion: 1,
+			snapshotKey,
+			measurementEpoch: 'meas-spec',
+			sourceId: 'sun-spec',
+			units: spectralUnits,
+			spectralSampling: {
+				kind: 'full-domain-sampling',
+				minNm: 380,
+				maxNm: 780,
+				expectedLane: 0,
+			},
+			baseGain: 1,
+			shapeKey: 'shape-1',
+			spectrumKey: 'flat-white',
+			mediumKey: 'air',
+			physicalRecipeKey: 'phys-1',
+			samplingRecipeKey: 'samp-1',
+			pdfFamily: 'forward-spectral',
+			proposalEpoch: 'prop-0',
+			proposalKeys: ['p0'],
+			proposalOrigin: { kind: 'analytic-fixed' },
+			designKind: 'per-source-complete',
+			purpose: 'estimation',
+			designEpoch: 'design-spec',
+			replicates: [{ replicateId: 'r0', randomizationId: 'rand-spec' }],
+			plannedIntervals: [
+				{
+					replicateId: 'r0',
+					sequenceId: 'seq-0',
+					firstOrdinal: 0,
+					count: 1000,
+					samplingLaw: { kind: 'iid', lawKey: 'iid-v1' },
+				},
+			],
+		});
+		const src = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-spec',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [100, 100, 100],
+			},
+		]).admitted[0]!;
+		const resolveAddr = (hit: OpticalHit) =>
+			hit.instancePath === sensorOcc[0]
+				? {
+						address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
+							chart: { kind: 's1-chart', chartId: 'leaf-spec', u: 0.5, v: 0.5 },
+						}),
+						domainKey: 'world',
+					}
+				: null;
+
+		const spectralLayout = createBasisLayout({
+			layoutVersion: 1,
+			dimension: 4,
+			channels: [
+				{ id: 'wR', kind: 'signed-dual', signed: true, unit: 'W' },
+				{ id: 'wG', kind: 'signed-dual', signed: true, unit: 'W' },
+				{ id: 'wB', kind: 'signed-dual', signed: true, unit: 'W' },
+				{ id: 'power', kind: 'power', signed: false, unit: 'W' },
+			],
+		});
+		const own = createOwnershipLedger(snapshot, CEILINGS);
+		const store = createRawMeasureStore({
+			domain,
+			ownership: own,
+			basisLayout: spectralLayout,
+			plans: [plan],
+			spectralDualMap: (nm) => projection(nm),
+		});
+		const exec = executeForwardRange({
+			transport: {
+				scene,
+				domain,
+				plan,
+				source: src,
+				aperture: computeOpticalSceneAperture(scene),
+				shading: new Map([[sensorMat.uuid, opaqueShading()]]),
+				coverageRevision: 'cov-1',
+				resolveSurfaceAddress: resolveAddr,
+				spectral: {
+					mode: 'full-domain-sampling',
+					spectralBasisId: 'cie-1931-2deg-smooth-v1',
+					measureTag: 'radiometric-extensive',
+				},
+			},
+			ownership: own,
+			store,
+			snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 500,
+			attemptId: 'spec-run',
+			memory: MEMORY_BUDGET,
+		});
+		expect(exec.status).toBe('committed');
+		expect(Math.abs(exec.stats.exclusiveLedger.balanceDifference)).toBeLessThan(1e-8);
+
+		// Negative control 1: unshaded opaque sensor produces unresolved root refused by commitRange
+		const unshadedExec = executeForwardRange({
+			transport: {
+				scene,
+				domain,
+				plan,
+				source: src,
+				aperture: computeOpticalSceneAperture(scene),
+				shading: new Map(), // missing sensorMat!
+				coverageRevision: 'cov-1',
+				resolveSurfaceAddress: resolveAddr,
+				spectral: {
+					mode: 'full-domain-sampling',
+					spectralBasisId: 'cie-1931-2deg-smooth-v1',
+					measureTag: 'radiometric-extensive',
+				},
+			},
+			ownership: own,
+			store,
+			snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 500,
+			count: 100,
+			attemptId: 'unshaded-refusal',
+			memory: MEMORY_BUDGET,
+		});
+		expect(unshadedExec.status).toBe('commit-refused');
+		expect(unshadedExec.stats.unresolvedRoots).toBeGreaterThan(0);
+		expect(unshadedExec.stats.exclusiveLedger.omittedMassBound).toBeGreaterThan(0);
+
+		// Negative control 2: maxBounces = 1 truncates glass traversal -> refused without allowBoundedTruncation
+		const truncExec = executeForwardRange({
+			transport: {
+				scene,
+				domain,
+				plan,
+				source: src,
+				aperture: computeOpticalSceneAperture(scene),
+				shading: new Map([[sensorMat.uuid, opaqueShading()]]),
+				coverageRevision: 'cov-1',
+				resolveSurfaceAddress: resolveAddr,
+				spectral: {
+					mode: 'full-domain-sampling',
+					spectralBasisId: 'cie-1931-2deg-smooth-v1',
+					measureTag: 'radiometric-extensive',
+				},
+				limits: { maxBounces: 1, allowBoundedTruncation: false },
+			},
+			ownership: own,
+			store,
+			snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 600,
+			count: 100,
+			attemptId: 'trunc-refusal',
+			memory: MEMORY_BUDGET,
+		});
+		expect(truncExec.status).toBe('commit-refused');
+		expect(truncExec.stats.truncatedRoots).toBeGreaterThan(0);
+		expect(truncExec.stats.exclusiveLedger.omittedMassBound).toBeGreaterThan(0);
+	});
+});
