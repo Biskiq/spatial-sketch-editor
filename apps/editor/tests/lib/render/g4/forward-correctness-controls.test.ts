@@ -27,6 +27,7 @@ import { createAcceptedDomain, type DomainLeaf } from '$lib/render/g4/domain';
 import { computeOpticalSceneAperture } from '$lib/render/g4/forward-aperture';
 import {
 	computeConservativeForwardRangeBytes,
+	computeForwardRangeMemoryBoundsForStore,
 	executeForwardRange,
 	runGlobalMixtureControl,
 	type ForwardRangeMemoryBudget,
@@ -38,11 +39,14 @@ import {
 	type OpaqueProposalMode,
 } from '$lib/render/g4/forward-scattering';
 import { computeOpaqueDirectionalAlbedo } from '$lib/render/g4/forward-walk-handlers';
-import { admitForwardSources } from '$lib/render/g4/forward-source-admission';
+import { admitForwardSources, type AdmittedForwardSource } from '$lib/render/g4/forward-source-admission';
 import {
+	deriveForwardProducerRecipe,
 	surfaceAddressFromOpticalHit,
 	traceForwardRoot,
+	type ForwardSpectralConfig,
 	type ForwardTransportContext,
+	type ForwardTransportLimits,
 } from '$lib/render/g4/forward-transport';
 import type { ResolvedReceiverAddress } from '$lib/render/g4/forward-surface-address';
 import { createRawMeasureStore } from '$lib/render/g4/measure-store';
@@ -52,7 +56,7 @@ import { createAcceptedSnapshot, acceptedSnapshotKey } from '$lib/render/g4/snap
 import { createBasisLayout, type SourceUnits } from '$lib/render/g4/units';
 import { fieldUnits, radiometricCoupledUnits, radiometricRgbUnits, rgbPlusPowerBasis } from './g4-fixtures';
 
-const CEILINGS = { cpu: 128 * 1024 * 1024, gpu: 64 * 1024 * 1024 } as const;
+const CEILINGS = { cpu: 512 * 1024 * 1024, gpu: 64 * 1024 * 1024 } as const;
 const POWER_LAYOUT = rgbPlusPowerBasis();
 const SPECTRAL_LAYOUT = createBasisLayout({
 	layoutVersion: 1,
@@ -89,6 +93,32 @@ const budgetFor = (
 		ceilings,
 		headroomBytes: 0,
 		sharedHeadroomOwner: 'g4-stage2a-closeout',
+		basisDimension,
+	};
+};
+
+const budgetForStore = (
+	store: ReturnType<typeof createRawMeasureStore>,
+	transport: ForwardTransportContext,
+	replicateId: string,
+	count: number,
+	basisDimension = 4,
+	ceilings = CEILINGS,
+): ForwardRangeMemoryBudget => {
+	const est = computeForwardRangeMemoryBoundsForStore({
+		store,
+		transport,
+		replicateId,
+		count,
+		basisDimension,
+	});
+	return {
+		stagingCpuBytes: est.minStagingCpuBytes,
+		retainedCpuBytes: est.minRetainedCpuBytes,
+		ceilings,
+		headroomBytes: 0,
+		sharedHeadroomOwner: 'g4-stage2a-closeout',
+		basisDimension,
 	};
 };
 
@@ -132,11 +162,16 @@ function buildRig(
 		readonly chart?: DomainLeaf['chart'];
 	}[],
 	planOver: {
+		source?: AdmittedForwardSource;
 		sourceId?: string;
 		baseGain?: number;
 		samplingLaw?: SamplingLaw;
+		spectral?: ForwardSpectralConfig;
 		spectralSampling?: { kind: 'full-domain-sampling'; minNm: number; maxNm: number; expectedLane: number };
+		opaqueProposalMode?: OpaqueProposalMode;
+		limits?: Partial<ForwardTransportLimits>;
 		count?: number;
+		replicates?: readonly { readonly replicateId: string; readonly randomizationId: string; readonly count: number }[];
 		proposalKeys?: readonly string[];
 	} = {},
 ) {
@@ -192,6 +227,27 @@ function buildRig(
 		contactRevision: 'con-1',
 		leaves,
 	});
+	const aperture = computeOpticalSceneAperture(scene);
+	const derivedRecipe = planOver.source
+		? deriveForwardProducerRecipe({
+				source: planOver.source,
+				aperture,
+				spectral:
+					planOver.spectral ??
+					(planOver.spectralSampling
+						? {
+								mode: 'full-domain-sampling',
+								spectralBasisId: 'cie-1931-2deg-smooth-v1',
+								measureTag: 'radiometric-extensive',
+							}
+						: { mode: 'rgb-control', powerBasis: 'calibrated-W' }),
+				opaqueProposalMode: planOver.opaqueProposalMode,
+				limits: planOver.limits,
+			})
+		: null;
+	const repList = planOver.replicates ?? [
+		{ replicateId: 'r0', randomizationId: 'rand-0', count: planOver.count ?? 1000 },
+	];
 	const plan = createSamplingPlan({
 		identityVersion: 1,
 		recipeVersion: 1,
@@ -199,32 +255,30 @@ function buildRig(
 		branchMapVersion: 1,
 		snapshotKey,
 		measurementEpoch: 'meas-1',
-		sourceId: planOver.sourceId ?? 'sun',
+		sourceId: planOver.sourceId ?? planOver.source?.sourceId ?? 'sun',
 		units,
 		...(planOver.spectralSampling ? { spectralSampling: planOver.spectralSampling } : {}),
-		baseGain: planOver.baseGain ?? 1,
+		baseGain: planOver.baseGain ?? planOver.source?.storedGain ?? 1,
 		shapeKey: 'shape-1',
 		spectrumKey: 'spec-1',
 		mediumKey: 'air',
-		physicalRecipeKey: 'phys-1',
-		samplingRecipeKey: 'samp-1',
-		pdfFamily: 'forward-v1',
+		physicalRecipeKey: derivedRecipe?.physicalRecipeKey ?? 'phys-1',
+		samplingRecipeKey: derivedRecipe?.samplingRecipeKey ?? 'samp-1',
+		pdfFamily: derivedRecipe?.pdfFamily ?? 'g4-forward-transport/v1',
 		proposalEpoch: 'prop-0',
-		proposalKeys: planOver.proposalKeys ?? ['p0'],
+		proposalKeys: planOver.proposalKeys ?? (derivedRecipe ? [derivedRecipe.proposalKey] : ['p0']),
 		proposalOrigin: { kind: 'analytic-fixed' },
 		designKind: 'per-source-complete',
 		purpose: 'estimation',
 		designEpoch: 'design-1',
-		replicates: [{ replicateId: 'r0', randomizationId: 'rand-0' }],
-		plannedIntervals: [
-			{
-				replicateId: 'r0',
-				sequenceId: 'seq-0',
-				firstOrdinal: 0,
-				count: planOver.count ?? 1000,
-				samplingLaw: planOver.samplingLaw ?? { kind: 'iid', lawKey: 'iid-v1' },
-			},
-		],
+		replicates: repList.map((r) => ({ replicateId: r.replicateId, randomizationId: r.randomizationId })),
+		plannedIntervals: repList.map((r) => ({
+			replicateId: r.replicateId,
+			sequenceId: `seq-${r.replicateId}`,
+			firstOrdinal: 0,
+			count: r.count,
+			samplingLaw: planOver.samplingLaw ?? { kind: 'iid', lawKey: 'iid-v1' },
+		})),
 	});
 	const resolveSurfaceAddress = (hit: OpticalHit): ResolvedReceiverAddress => {
 		const leafId = sensorMap.get(hit.instancePath);
@@ -249,23 +303,12 @@ function lcg(seed: number): () => number {
 }
 
 describe('G4 Stage 2a · Producer correctness closeout controls', () => {
-	it('P1 Producer identity: refuses mismatched sourceId, storedGain, snapshot, recipes, proposalId and non-iid sampling laws before tracing', async () => {
+	it('P1 Producer identity: unconditionally binds actual physical emitter contents, implemented proposals and sampling law to SamplingPlan', async () => {
 		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
 		const { scene } = await buildV1Scene([
 			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1], uuid: 's1' },
 		]);
 		const units = radiometricRgbUnits();
-		const rig = buildRig(scene, units, [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
-			sourceId: 'sun-a',
-			baseGain: 2,
-		});
-		const own = createOwnershipLedger(rig.snapshot, CEILINGS);
-		const store = createRawMeasureStore({
-			domain: rig.domain,
-			ownership: own,
-			basisLayout: POWER_LAYOUT,
-			plans: [rig.plan],
-		});
 		const srcRight = admitForwardSources([
 			{
 				kind: 'distant',
@@ -296,6 +339,50 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				storedGain: 1, // plan baseGain is 2
 			},
 		]).admitted[0]!;
+		// Same-ID, same-gain, same-plan physical emitter substitutions (no caller expected strings!)
+		const srcSubstIrradiance = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-a',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [25, 10, 10],
+				irradiancePower: 10,
+				storedGain: 2,
+			},
+		]).admitted[0]!;
+		const srcSubstDirection = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-a',
+				cone: { kind: 'cone', direction: [0, 0.1, Math.sqrt(0.99)], angularRadius: 0 },
+				irradiance: [10, 10, 10],
+				irradiancePower: 10,
+				storedGain: 2,
+			},
+		]).admitted[0]!;
+		const srcSubstKind = admitForwardSources([
+			{
+				kind: 'rect',
+				sourceId: 'sun-a',
+				emitter: { kind: 'rect', center: [0, 0, 2], u: [1, 0, 0], v: [0, 1, 0] },
+				radiance: [10, 10, 10],
+				radiancePower: 10,
+				storedGain: 2,
+			},
+		]).admitted[0]!;
+
+		const rig = buildRig(scene, units, [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
+			source: srcRight,
+			sourceId: 'sun-a',
+			baseGain: 2,
+		});
+		const own = createOwnershipLedger(rig.snapshot, CEILINGS);
+		const store = createRawMeasureStore({
+			domain: rig.domain,
+			ownership: own,
+			basisLayout: POWER_LAYOUT,
+			plans: [rig.plan],
+		});
 		const baseCtx: ForwardTransportContext = {
 			scene,
 			domain: rig.domain,
@@ -323,12 +410,16 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		for (const [over, expectedReason] of [
 			[{ source: srcWrongId }, 'source-id-mismatch'],
 			[{ source: srcWrongGain }, 'stored-gain-mismatch'],
-			[{ expectedPhysicalRecipeKey: 'wrong-phys' }, 'physical-recipe-mismatch'],
-			[{ expectedSamplingRecipeKey: 'wrong-samp' }, 'sampling-recipe-mismatch'],
-			[{ proposalId: 'unknown-proposal' }, 'unknown-proposal-id'],
+			[{ source: srcSubstIrradiance }, 'physical-recipe-mismatch'],
+			[{ source: srcSubstDirection }, 'physical-recipe-mismatch'],
+			[{ source: srcSubstKind }, 'physical-recipe-mismatch'],
+			[{ opaqueProposalMode: 's-only-proposal' }, 'sampling-recipe-mismatch'],
+			[{ opaqueProposalMode: 'full-mixture' }, 'sampling-recipe-mismatch'],
+			[{ limits: { maxBounces: 8 } }, 'sampling-recipe-mismatch'],
+			[{ proposalId: 'spoofed-proposal' }, 'proposal-mismatch'],
 		] as const) {
-			const res = run(over, `refuse-${expectedReason}`);
-			expect(res.status).toBe('producer-refused');
+			const res = run(over, `refuse-${expectedReason}-${Math.random()}`);
+			expect(res.status, expectedReason).toBe('producer-refused');
 			if (res.status === 'producer-refused') expect(res.reason).toContain(expectedReason);
 			expect(res.stats.rootsTraced).toBe(0);
 		}
@@ -339,6 +430,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			{ kind: 'mixture', lawKey: 'mix-v1', componentKeys: ['a', 'b'] } as const,
 		]) {
 			const lawRig = buildRig(scene, units, [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
+				source: srcRight,
 				sourceId: 'sun-a',
 				baseGain: 2,
 				samplingLaw: law,
@@ -391,14 +483,6 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			spectrumScale: 0.5,
 			powerConversion: 2.5,
 		};
-		const rgbRig = buildRig(scene, rgbUnits, [{ uuid: 's-unit', leafId: 'leaf-u', areaM2: 16 }]);
-		const ownRgb = createOwnershipLedger(rgbRig.snapshot, CEILINGS);
-		const storeRgb = createRawMeasureStore({
-			domain: rgbRig.domain,
-			ownership: ownRgb,
-			basisLayout: POWER_LAYOUT,
-			plans: [rgbRig.plan],
-		});
 		const srcNoPower = admitForwardSources([
 			{
 				kind: 'distant',
@@ -407,21 +491,31 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				irradiance: [100, 0, 0],
 			},
 		]).admitted[0]!;
+		const noPowerRig = buildRig(scene, rgbUnits, [{ uuid: 's-unit', leafId: 'leaf-u', areaM2: 16 }], {
+			source: srcNoPower,
+		});
+		const ownNoPower = createOwnershipLedger(noPowerRig.snapshot, CEILINGS);
+		const storeNoPower = createRawMeasureStore({
+			domain: noPowerRig.domain,
+			ownership: ownNoPower,
+			basisLayout: POWER_LAYOUT,
+			plans: [noPowerRig.plan],
+		});
 		const refusedNoPower = executeForwardRange({
 			transport: {
 				scene,
-				domain: rgbRig.domain,
-				plan: rgbRig.plan,
+				domain: noPowerRig.domain,
+				plan: noPowerRig.plan,
 				source: srcNoPower,
 				aperture: computeOpticalSceneAperture(scene),
 				shading: new Map([[sensorMat.uuid, opaqueShading()]]),
 				coverageRevision: 'cov-1',
-				resolveSurfaceAddress: rgbRig.resolveSurfaceAddress,
+				resolveSurfaceAddress: noPowerRig.resolveSurfaceAddress,
 				spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
 			},
-			ownership: ownRgb,
-			store: storeRgb,
-			snapshot: rgbRig.snapshot,
+			ownership: ownNoPower,
+			store: storeNoPower,
+			snapshot: noPowerRig.snapshot,
 			replicateId: 'r0',
 			firstOrdinal: 0,
 			count: 50,
@@ -443,6 +537,16 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				irradiancePower: 40,
 			},
 		]).admitted[0]!;
+		const rgbRig = buildRig(scene, rgbUnits, [{ uuid: 's-unit', leafId: 'leaf-u', areaM2: 16 }], {
+			source: srcColouredRgb,
+		});
+		const ownRgb = createOwnershipLedger(rgbRig.snapshot, CEILINGS);
+		const storeRgb = createRawMeasureStore({
+			domain: rgbRig.domain,
+			ownership: ownRgb,
+			basisLayout: POWER_LAYOUT,
+			plans: [rgbRig.plan],
+		});
 		const execRgb = executeForwardRange({
 			transport: {
 				scene,
@@ -501,10 +605,21 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			}
 			analyticIrradiance *= spectrumScale * powerConversion;
 
+			const srcSpec = admitForwardSources([
+				{
+					kind: 'distant',
+					sourceId: `sun-${label}`,
+					cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+					irradiance: [rgb[0], rgb[1], rgb[2]],
+				},
+			]).admitted[0]!;
+			const specLimits: Partial<ForwardTransportLimits> = { maxBounces: 4 };
 			const specRig = buildRig(scene, specUnits, [{ uuid: 's-unit', leafId: 'leaf-u', areaM2: 16 }], {
+				source: srcSpec,
 				sourceId: `sun-${label}`,
 				spectralSampling: { kind: 'full-domain-sampling', minNm: 380, maxNm: 780, expectedLane: 0 },
-				count: 4000,
+				limits: specLimits,
+				count: 8000,
 			});
 			const ownSpec = createOwnershipLedger(specRig.snapshot, CEILINGS);
 			const storeSpec = createRawMeasureStore({
@@ -514,14 +629,6 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				plans: [specRig.plan],
 				spectralDualMap: (nm) => projection(nm),
 			});
-			const srcSpec = admitForwardSources([
-				{
-					kind: 'distant',
-					sourceId: `sun-${label}`,
-					cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
-					irradiance: [rgb[0], rgb[1], rgb[2]],
-				},
-			]).admitted[0]!;
 			const execSpec = executeForwardRange({
 				transport: {
 					scene,
@@ -537,15 +644,16 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 						spectralBasisId: 'cie-1931-2deg-smooth-v1',
 						measureTag: 'radiometric-extensive',
 					},
+					limits: specLimits,
 				},
 				ownership: ownSpec,
 				store: storeSpec,
 				snapshot: specRig.snapshot,
 				replicateId: 'r0',
 				firstOrdinal: 0,
-				count: 4000,
+				count: 8000,
 				attemptId: `spec-${label}`,
-				memory: budgetFor(4000),
+				memory: budgetFor(8000, 4, 1, 4),
 			});
 			expect(execSpec.status).toBe('committed');
 			const readSpec = storeSpec.readRawMeasure({
@@ -561,7 +669,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				).toBeLessThan(0.05);
 			}
 		}
-	}, 20_000);
+	}, 45_000);
 
 	it('P1 Receiver resolution: verifies V1 multi-group/triangle identity, distinguishes intentional exclusion from invalid/stale/uncertain support (never sampled-zero)', async () => {
 		// Multi-group geometry (2 triangles in PlaneGeometry: group 0 = tri 0, group 1 = tri 1)
@@ -585,26 +693,6 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			{ geometry: new PlaneGeometry(2, 2), material: matB, at: [5, 0, -1], uuid: 'excluded-plane' },
 		]);
 		const units = radiometricRgbUnits();
-		const rig = buildRig(scene, units, [
-			{
-				uuid: 'multi-plane',
-				leafId: 'leaf-tri-0',
-				areaM2: 8,
-				chart: { kind: 'triangle-barycentric', activeRange: 0, group: 0, triangle: 0 },
-			},
-			{
-				uuid: 'multi-plane',
-				leafId: 'leaf-tri-1',
-				areaM2: 8,
-				chart: { kind: 'triangle-barycentric', activeRange: 1, group: 1, triangle: 1 },
-			},
-			{
-				uuid: 'excluded-plane',
-				leafId: 'leaf-excl',
-				areaM2: 4,
-				coverageStatus: 'excluded',
-			},
-		]);
 		const src = admitForwardSources([
 			{
 				kind: 'distant',
@@ -614,11 +702,44 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				irradiancePower: 50,
 			},
 		]).admitted[0]!;
+		const rig = buildRig(
+			scene,
+			units,
+			[
+				{
+					uuid: 'multi-plane',
+					leafId: 'leaf-tri-0',
+					areaM2: 8,
+					chart: { kind: 'triangle-barycentric', activeRange: 0, group: 0, triangle: 0 },
+				},
+				{
+					uuid: 'multi-plane',
+					leafId: 'leaf-tri-1',
+					areaM2: 8,
+					chart: { kind: 'triangle-barycentric', activeRange: 1, group: 1, triangle: 1 },
+				},
+				{
+					uuid: 'excluded-plane',
+					leafId: 'leaf-excl',
+					areaM2: 4,
+					coverageStatus: 'excluded',
+				},
+			],
+			{ source: src },
+		);
 		const seenGroups = new Set<number>();
 		const seenTriangles = new Set<number>();
+		// For excluded-plane, return its real domain address to prove `coverageStatus: 'excluded'`
+		// is recognized as proven intentional exclusion via AcceptedDomain!
 		const resolveTri = (hit: OpticalHit): ResolvedReceiverAddress => {
 			if (hit.instancePath.includes('excluded-plane')) {
-				return { kind: 'excluded', reason: 'explicitly-excluded-surface' };
+				return {
+					kind: 'address',
+					address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
+						chart: { kind: 's1-chart', chartId: 'leaf-excl', u: 0.5, v: 0.5 },
+					}),
+					domainKey: 'world',
+				};
 			}
 			const addr = surfaceAddressFromOpticalHit(hit, 'cov-1');
 			seenGroups.add(addr.group);
@@ -697,25 +818,73 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 					domainKey: 'world',
 				}),
 			},
+			{
+				name: 'null-resolver-result',
+				resolver: () => null as unknown as ResolvedReceiverAddress,
+			},
+			{
+				name: 'nonexistent-domain-key',
+				resolver: (hit) => ({
+					kind: 'address',
+					address: surfaceAddressFromOpticalHit(hit, 'cov-1'),
+					domainKey: 'nonexistent-domain',
+				}),
+			},
+			{
+				name: 'wrong-chart-id',
+				resolver: (hit) => ({
+					kind: 'address',
+					address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
+						chart: { kind: 's1-chart', chartId: 'wrong-chart-id', u: 0.5, v: 0.5 },
+					}),
+					domainKey: 'world',
+				}),
+			},
+			{
+				name: 'out-of-bounds-chart-uv',
+				resolver: (hit) => ({
+					kind: 'address',
+					address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
+						chart: { kind: 's1-chart', chartId: 'leaf-tri-0', u: 1.5, v: 0.5 },
+					}),
+					domainKey: 'world',
+				}),
+			},
+			{
+				name: 'wrong-triangle-index',
+				resolver: (hit) => ({
+					kind: 'address',
+					address: {
+						...surfaceAddressFromOpticalHit(hit, 'cov-1'),
+						triangle: 999,
+					},
+					domainKey: 'world',
+				}),
+			},
 		];
 
 		for (const c of unresolvedCases) {
-			const cRig = buildRig(scene, units, [
-				{
-					uuid: 'multi-plane',
-					leafId: 'leaf-tri-0',
-					areaM2: 8,
-					chart: { kind: 'triangle-barycentric', activeRange: 0, group: 0, triangle: 0 },
-					...c.leafOver,
-				},
-				{
-					uuid: 'multi-plane',
-					leafId: 'leaf-tri-1',
-					areaM2: 8,
-					chart: { kind: 'triangle-barycentric', activeRange: 1, group: 1, triangle: 1 },
-					...c.leafOver,
-				},
-			]);
+			const cRig = buildRig(
+				scene,
+				units,
+				[
+					{
+						uuid: 'multi-plane',
+						leafId: 'leaf-tri-0',
+						areaM2: 8,
+						chart: { kind: 'triangle-barycentric', activeRange: 0, group: 0, triangle: 0 },
+						...c.leafOver,
+					},
+					{
+						uuid: 'multi-plane',
+						leafId: 'leaf-tri-1',
+						areaM2: 8,
+						chart: { kind: 'triangle-barycentric', activeRange: 1, group: 1, triangle: 1 },
+						...c.leafOver,
+					},
+				],
+				{ source: src },
+			);
 			const cOwn = createOwnershipLedger(cRig.snapshot, CEILINGS);
 			const cStore = createRawMeasureStore({
 				domain: cRig.domain,
@@ -876,9 +1045,6 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		const { scene: furnaceScene } = await buildV1Scene([
 			{ geometry: new BoxGeometry(4, 4, 4), material: wallMat, at: [0, 0, 0], uuid: 'furnace-box' },
 		]);
-		const furnaceRig = buildRig(furnaceScene, radiometricRgbUnits(), [
-			{ uuid: 'furnace-box', leafId: 'leaf-furnace', areaM2: 96, side: 'back' },
-		]);
 		const ptSrc = admitForwardSources([
 			{
 				kind: 'point',
@@ -887,6 +1053,12 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				intensityPower: 10,
 			},
 		]).admitted[0]!;
+		const furnaceRig = buildRig(
+			furnaceScene,
+			radiometricRgbUnits(),
+			[{ uuid: 'furnace-box', leafId: 'leaf-furnace', areaM2: 96, side: 'back' }],
+			{ source: ptSrc },
+		);
 		const fOwn = createOwnershipLedger(furnaceRig.snapshot, CEILINGS);
 		const fStore = createRawMeasureStore({
 			domain: furnaceRig.domain,
@@ -924,7 +1096,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		);
 		expect(fExec.stats.nonPassiveEvents).toBe(0);
 
-		// 4. Non-passive negative control (R_D + R_S > 1): MUST be explicitly flagged!
+		// 4. Non-passive negative control (R_D + R_S > 1): MUST refuse commitment and NEVER publish exact measurement!
 		const nonPassiveMat = opaqueShading({
 			rho: [0.85, 0.85, 0.85],
 			f0: [0.6, 0.6, 0.6],
@@ -935,6 +1107,13 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		expect(npAlbedo.passive).toBe(false);
 		expect(npAlbedo.passivityExcess).toBeGreaterThan(0.1);
 
+		const npOwn = createOwnershipLedger(furnaceRig.snapshot, CEILINGS);
+		const npStore = createRawMeasureStore({
+			domain: furnaceRig.domain,
+			ownership: npOwn,
+			basisLayout: POWER_LAYOUT,
+			plans: [furnaceRig.plan],
+		});
 		const npExec = executeForwardRange({
 			transport: {
 				scene: furnaceScene,
@@ -947,18 +1126,28 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				resolveSurfaceAddress: furnaceRig.resolveSurfaceAddress,
 				spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
 			},
-			ownership: fOwn,
-			store: fStore,
+			ownership: npOwn,
+			store: npStore,
 			snapshot: furnaceRig.snapshot,
 			replicateId: 'r0',
-			firstOrdinal: 500,
+			firstOrdinal: 0,
 			count: 50,
 			attemptId: 'non-passive-control',
 			memory: budgetFor(50),
 		});
+		expect(npExec.status).toBe('commit-refused');
 		expect(npExec.stats.nonPassiveEvents).toBeGreaterThan(0);
+		expect(npExec.stats.unresolvedRoots).toBeGreaterThan(0);
 		expect(npExec.stats.exclusiveBreakdown.passivityExcess).toBeGreaterThan(0);
 		expect(npExec.labels).toContain('non-passive-surface');
+		expect(npOwn.getStatus().activeReservationCount).toBe(0);
+		const npRead = npStore.readRawMeasure({
+			functional: { kind: 'power' },
+			support: { kind: 'leaf', leafId: 'leaf-furnace' },
+			sourceFilter: null,
+			gains: { sun: 1 },
+		});
+		expect(npRead.status).toBe('pending');
 	});
 
 	it('P1 Bounded execution & additional controls: underdeclared memory, V1 triangle budget, exception reservation retirement, medium-stack exhaustion and fail-closed global mixture', async () => {
@@ -975,9 +1164,6 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			{ geometry: new BoxGeometry(4, 4, 2), material: glassMat, at: [0, 0, 0], uuid: 'slab-b' },
 			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -2], uuid: 'sensor-b' },
 		]);
-		const rig = buildRig(scene, radiometricRgbUnits(), [
-			{ uuid: 'sensor-b', leafId: 'leaf-b', areaM2: 16 },
-		]);
 		const src = admitForwardSources([
 			{
 				kind: 'distant',
@@ -987,6 +1173,18 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				irradiancePower: 100,
 			},
 		]).admitted[0]!;
+		const rig = buildRig(
+			scene,
+			radiometricRgbUnits(),
+			[{ uuid: 'sensor-b', leafId: 'leaf-b', areaM2: 16 }],
+			{
+				source: src,
+				replicates: [
+					{ replicateId: 'r0', randomizationId: 'rand-0', count: 1000 },
+					{ replicateId: 'r1', randomizationId: 'rand-1', count: 1000 },
+				],
+			},
+		);
 		const own = createOwnershipLedger(rig.snapshot, CEILINGS);
 		const store = createRawMeasureStore({
 			domain: rig.domain,
@@ -1029,12 +1227,159 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		expect(under.stats.rootsTraced).toBe(0);
 		expect(own.getStatus().activeReservationCount).toBe(0);
 
-		// 2. Tight V1 triangle budget enforced inside queryOpticalScene -> truncated & provisional
+		// 2. Deep history (O(B²) splitAncestry) & accumulated replicate state bounds
+		const shallowEst = computeConservativeForwardRangeBytes({
+			count: 20,
+			maxBounces: 16,
+			basisDimension: 4,
+			leafCount: 1,
+		});
+		const deepEst = computeConservativeForwardRangeBytes({
+			count: 20,
+			maxBounces: 128,
+			basisDimension: 4,
+			leafCount: 1,
+		});
+		// Superlinear scaling: 8x bounce depth requires > 8x staging due to O(B²) splitAncestry
+		expect(deepEst.minStagingCpuBytes).toBeGreaterThan(shallowEst.minStagingCpuBytes * 8);
+		const deepRig = buildRig(
+			scene,
+			radiometricRgbUnits(),
+			[{ uuid: 'sensor-b', leafId: 'leaf-b', areaM2: 16 }],
+			{ source: src, limits: { maxBounces: 128 } },
+		);
+		const deepOwn = createOwnershipLedger(deepRig.snapshot, CEILINGS);
+		const deepStore = createRawMeasureStore({
+			domain: deepRig.domain,
+			ownership: deepOwn,
+			basisLayout: POWER_LAYOUT,
+			plans: [deepRig.plan],
+		});
+		const deepCtx: ForwardTransportContext = {
+			...baseCtx,
+			domain: deepRig.domain,
+			plan: deepRig.plan,
+			limits: { maxBounces: 128 },
+		};
+		// Naive linear-in-maxBounces staging budget MUST be refused on deep histories
+		const deepUnder = executeForwardRange({
+			transport: deepCtx,
+			ownership: deepOwn,
+			store: deepStore,
+			snapshot: deepRig.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 20,
+			attemptId: 'deep-linear-under',
+			memory: {
+				stagingCpuBytes: shallowEst.minStagingCpuBytes * 8,
+				retainedCpuBytes: deepEst.minRetainedCpuBytes,
+				ceilings: CEILINGS,
+				headroomBytes: 0,
+				sharedHeadroomOwner: 'g4-stage2a-closeout',
+			},
+		});
+		expect(deepUnder.status).toBe('reservation-refused');
+		expect(deepUnder.stats.rootsTraced).toBe(0);
+		const deepOk = executeForwardRange({
+			transport: deepCtx,
+			ownership: deepOwn,
+			store: deepStore,
+			snapshot: deepRig.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 20,
+			attemptId: 'deep-ok',
+			memory: budgetForStore(deepStore, deepCtx, 'r0', 20),
+		});
+		expect(deepOk.status).toBe('committed');
+
+		// Accumulated replicate state: committing range 1 grows both staging (cloneReplicateState)
+		// and retained (committedLaunchKeys + intervals[].rootDigests) bounds for range 2!
+		const freshBounds = computeForwardRangeMemoryBoundsForStore({
+			store,
+			transport: baseCtx,
+			replicateId: 'r0',
+			count: 200,
+		});
+		const range1 = executeForwardRange({
+			transport: baseCtx,
+			ownership: own,
+			store,
+			snapshot: rig.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 200,
+			attemptId: 'accum-r0-1',
+			memory: budgetForStore(store, baseCtx, 'r0', 200),
+		});
+		expect(range1.status).toBe('committed');
+		const staleBudgetReuse = executeForwardRange({
+			transport: baseCtx,
+			ownership: own,
+			store,
+			snapshot: rig.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 200,
+			count: 200,
+			attemptId: 'accum-r0-stale',
+			memory: {
+				stagingCpuBytes: freshBounds.minStagingCpuBytes,
+				retainedCpuBytes: freshBounds.minRetainedCpuBytes,
+				ceilings: CEILINGS,
+				headroomBytes: 0,
+				sharedHeadroomOwner: 'g4-stage2a-closeout',
+			},
+		});
+		expect(staleBudgetReuse.status).toBe('reservation-refused');
+		if (staleBudgetReuse.status === 'reservation-refused') {
+			expect(staleBudgetReuse.reason).toContain('underdeclared-memory-budget');
+		}
+		expect(staleBudgetReuse.stats.rootsTraced).toBe(0);
+		const accumBounds = computeForwardRangeMemoryBoundsForStore({
+			store,
+			transport: baseCtx,
+			replicateId: 'r0',
+			count: 200,
+		});
+		expect(accumBounds.minStagingCpuBytes).toBeGreaterThan(freshBounds.minStagingCpuBytes);
+		expect(accumBounds.minRetainedCpuBytes).toBeGreaterThan(freshBounds.minRetainedCpuBytes);
+		const range2 = executeForwardRange({
+			transport: baseCtx,
+			ownership: own,
+			store,
+			snapshot: rig.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 200,
+			count: 200,
+			attemptId: 'accum-r0-2',
+			memory: budgetForStore(store, baseCtx, 'r0', 200),
+		});
+		expect(range2.status).toBe('committed');
+		const multiRepBounds = computeForwardRangeMemoryBoundsForStore({
+			store,
+			transport: baseCtx,
+			replicateId: 'r1',
+			count: 200,
+		});
+		expect(multiRepBounds.minRetainedCpuBytes).toBeGreaterThan(accumBounds.minRetainedCpuBytes);
+
+		// 3. Tight V1 triangle budget enforced inside queryOpticalScene -> truncated & provisional
+		const tightLimits: Partial<ForwardTransportLimits> = {
+			maxTrianglesPerRoot: 1,
+			allowBoundedTruncation: true,
+		};
+		const tightRig = buildRig(
+			scene,
+			radiometricRgbUnits(),
+			[{ uuid: 'sensor-b', leafId: 'leaf-b', areaM2: 16 }],
+			{ source: src, limits: tightLimits },
+		);
 		let truncatedCount = 0;
 		let totalOmitted = 0;
 		for (let ord = 0; ord < 40; ord += 1) {
 			const tightRoot = traceForwardRoot(
-				{ ...baseCtx, limits: { maxTrianglesPerRoot: 1, allowBoundedTruncation: true } },
+				{ ...baseCtx, domain: tightRig.domain, plan: tightRig.plan, limits: tightLimits },
 				'r0',
 				ord,
 			);
@@ -1047,7 +1392,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		expect(truncatedCount).toBeGreaterThan(0);
 		expect(totalOmitted).toBeGreaterThan(0);
 
-		// 3. Exception thrown mid-batch STILL retires ownership reservation via finally!
+		// 4. Exception thrown mid-batch STILL retires ownership reservation via finally!
 		expect(() =>
 			executeForwardRange({
 				transport: baseCtx,
@@ -1055,10 +1400,10 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				store,
 				snapshot: rig.snapshot,
 				replicateId: 'r0',
-				firstOrdinal: 0,
+				firstOrdinal: 400,
 				count: 100,
 				attemptId: 'throw-mid-batch',
-				memory: budgetFor(100),
+				memory: budgetForStore(store, baseCtx, 'r0', 100),
 				shouldCancel: (i) => {
 					if (i === 3) throw new Error('injected-mid-batch-fault');
 					return false;

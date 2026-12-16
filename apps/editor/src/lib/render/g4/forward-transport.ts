@@ -17,18 +17,22 @@ import {
 	isCoincidentDuplicateCrossing,
 	mediumSigmaAt,
 } from './forward-scattering';
-import { pointDistanceFalloffResidual } from './forward-source-admission';
+import {
+	pointDistanceFalloffResidual,
+	type AdmittedForwardSource,
+} from './forward-source-admission';
 import {
 	DEFAULT_FORWARD_LIMITS,
+	deriveForwardProducerRecipe,
 	fallbackRelativePower,
 	nearestRectEmitterHit,
 	toLedgerStack,
-	validateForwardProducerBinding,
 	type ForwardRootTraceResult,
 	type ForwardTransportContext,
 	type ForwardTransportLimits,
 	type ForwardWalkState,
 	type MutableWalkNode,
+	type ProducerBindingCheck,
 } from './forward-surface-address';
 import {
 	curWalkPower,
@@ -47,9 +51,11 @@ import { EMPTY_PREFIX_FLAGS } from './path';
 
 export {
 	DEFAULT_FORWARD_LIMITS,
+	FORWARD_PDF_FAMILY,
+	deriveForwardProducerRecipe,
 	surfaceAddressFromOpticalHit,
-	validateForwardProducerBinding,
 	type ExclusiveEnergyBreakdown,
+	type ForwardProducerRecipe,
 	type ForwardRootStats,
 	type ForwardRootTraceResult,
 	type ForwardSpectralConfig,
@@ -58,6 +64,106 @@ export {
 	type ProducerBindingCheck,
 	type ResolvedReceiverAddress,
 } from './forward-surface-address';
+
+function sourceHasIndependentPower(source: AdmittedForwardSource): boolean {
+	if (source.kind === 'rect' || source.kind === 'disc') return source.radiancePower !== null;
+	if (source.kind === 'point') return source.intensityPower !== null;
+	if (source.kind === 'distant') return source.irradiancePower !== null;
+	if (source.kind === 'sky') return source.radiancePower !== null;
+	return source.hasIndependentPower;
+}
+
+/** Unconditionally bind actual source, gain, snapshot, recipes, proposal and law to SamplingPlan. */
+export function validateForwardProducerBinding(
+	ctx: ForwardTransportContext,
+	replicateId: string,
+	firstOrdinal: number,
+	count: number,
+): ProducerBindingCheck {
+	const spec = ctx.plan.getSpec();
+	const fail = (reason: string, message: string): ProducerBindingCheck => ({
+		ok: false,
+		reason,
+		message,
+	});
+	if (ctx.source.sourceId !== spec.sourceId)
+		return fail(
+			'source-id-mismatch',
+			`Admitted source "${ctx.source.sourceId}" disagrees with SamplingPlan sourceId "${spec.sourceId}".`,
+		);
+	if (Math.abs(ctx.source.storedGain - spec.baseGain) > 1e-12 * Math.max(1, spec.baseGain))
+		return fail(
+			'stored-gain-mismatch',
+			`Admitted source storedGain ${ctx.source.storedGain} disagrees with SamplingPlan baseGain ${spec.baseGain}.`,
+		);
+	if (ctx.domain.snapshotKey !== spec.snapshotKey)
+		return fail(
+			'snapshot-mismatch',
+			'AcceptedDomain snapshotKey disagrees with SamplingPlan snapshotKey.',
+		);
+	const recipe = deriveForwardProducerRecipe(ctx);
+	if (spec.physicalRecipeKey !== recipe.physicalRecipeKey)
+		return fail(
+			'physical-recipe-mismatch',
+			'Actual physical emitter contents disagree with SamplingPlan physicalRecipeKey.',
+		);
+	if (spec.pdfFamily !== recipe.pdfFamily)
+		return fail(
+			'pdf-family-mismatch',
+			`SamplingPlan pdfFamily "${spec.pdfFamily}" disagrees with producer "${recipe.pdfFamily}".`,
+		);
+	if (spec.samplingRecipeKey !== recipe.samplingRecipeKey)
+		return fail(
+			'sampling-recipe-mismatch',
+			'Actual producer sampling configuration disagrees with SamplingPlan samplingRecipeKey.',
+		);
+	const proposalId = ctx.proposalId ?? recipe.proposalKey;
+	if (proposalId !== recipe.proposalKey)
+		return fail(
+			'proposal-mismatch',
+			`Requested proposalId "${proposalId}" disagrees with implemented producer proposal.`,
+		);
+	if (!spec.proposalKeys.includes(proposalId))
+		return fail(
+			'unknown-proposal-id',
+			`Implemented proposal "${proposalId}" is not declared in SamplingPlan proposalKeys.`,
+		);
+	const planned = ctx.plan.isIntervalPlanned(replicateId, firstOrdinal, count);
+	if (!planned.ok)
+		return fail(
+			planned.issues[0]?.code ?? 'interval-outside-plan',
+			planned.issues[0]?.message ?? 'Requested range is not planned.',
+		);
+	if (planned.value.samplingLaw.kind !== 'iid')
+		return fail(
+			'unsupported-sampling-law',
+			`Stage 2a forward producer supports only iid sampling laws; refused "${planned.value.samplingLaw.kind}".`,
+		);
+	if (ctx.spectral.mode === 'rgb-control') {
+		if (spec.units.spectral.kind !== 'rgb')
+			return fail(
+				'spectral-mode-mismatch',
+				`rgb-control producer requires rgb SamplingPlan units, got "${spec.units.spectral.kind}".`,
+			);
+		if (ctx.spectral.powerBasis !== undefined && !sourceHasIndependentPower(ctx.source))
+			return fail(
+				'missing-independent-source-power',
+				'Cannot emit a power channel from rgb-control without explicit independent source power.',
+			);
+	} else {
+		if (spec.units.spectral.kind !== 'coupled-spectral')
+			return fail(
+				'spectral-mode-mismatch',
+				`full-domain-sampling requires coupled-spectral SamplingPlan units, got "${spec.units.spectral.kind}".`,
+			);
+		if (spec.spectralSampling?.kind !== 'full-domain-sampling')
+			return fail(
+				'spectral-sampling-mismatch',
+				'SamplingPlan spectralSampling must declare full-domain-sampling.',
+			);
+	}
+	return { ok: true, proposalId };
+}
 
 function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 	if (step >= ws.limits.maxBounces) {

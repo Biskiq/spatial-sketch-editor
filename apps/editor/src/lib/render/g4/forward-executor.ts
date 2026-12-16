@@ -33,29 +33,88 @@ export type ConservativeRangeMemoryBounds = {
 	readonly minRetainedCpuBytes: number;
 };
 
-/**
- * Conservative worst-case CPU memory bounds for staging and retaining a
- * deterministic root range of `count` roots with up to `maxBounces` bounces.
- */
-export function computeConservativeForwardRangeBytes(input: {
+export type ForwardRangeMemoryEstimateInput = {
 	readonly count: number;
 	readonly maxBounces: number;
 	readonly basisDimension: number;
 	readonly leafCount: number;
-}): ConservativeRangeMemoryBounds {
+	readonly domainCount?: number;
+	readonly priorReplicateRoots?: number;
+	readonly priorReplicateIntervals?: number;
+	readonly priorTotalStoreRoots?: number;
+	readonly priorReplicateCount?: number;
+	readonly isNewReplicate?: boolean;
+};
+
+/**
+ * Conservative worst-case CPU bounds from the actual `RawMeasureStore` layout
+ * and simultaneously live staging, history (O(B²) splitAncestry), admission
+ * (`PreparedRootItem[]`) and cloned `ReplicateState` commitment structures.
+ */
+export function computeConservativeForwardRangeBytes(
+	input: ForwardRangeMemoryEstimateInput,
+): ConservativeRangeMemoryBounds {
 	const count = Math.max(0, Math.floor(input.count));
 	const maxBounces = Math.max(0, Math.floor(input.maxBounces));
+	const nodes = maxBounces + 1;
 	const d = Math.max(1, Math.floor(input.basisDimension));
 	const leaves = Math.max(1, Math.floor(input.leafCount));
-	// Worst-case per-root staging: root envelope + (maxBounces + 1) HistoryNode/Sink records
-	const bytesPerNodeAndSink = 256;
-	const baseRootBytes = 384;
-	const minStagingCpuBytes = count * (baseRootBytes + (maxBounces + 1) * bytesPerNodeAndSink);
-	// Retained per-leaf mean vector + upper-triangle second-moment matrix in FP64 + interval metadata
-	const upperTri = (d * (d + 1)) / 2;
-	const bytesPerLeaf = (d + upperTri) * 8 + 128;
-	const minRetainedCpuBytes = leaves * bytesPerLeaf + count * 32 + 1024;
+	const domains = Math.max(1, Math.floor(input.domainCount ?? 1));
+	const priorRepRoots = Math.max(0, Math.floor(input.priorReplicateRoots ?? 0));
+	const priorRepIntervals = Math.max(0, Math.floor(input.priorReplicateIntervals ?? 0));
+	const priorStoreRoots = Math.max(priorRepRoots, Math.floor(input.priorTotalStoreRoots ?? 0));
+	const priorRepCount = Math.max(0, Math.floor(input.priorReplicateCount ?? 0));
+	const isNewRep = input.isNewReplicate ?? priorRepRoots === 0;
+
+	const momentAccumBytes = (d + (d * (d + 1)) / 2) * 8 + 160;
+	const perRootHistoryBytes = 384 + nodes * 704 + 4 * maxBounces * nodes;
+	const perRootClosedBytes = 640 + nodes * 448;
+	const perRootPreparedBytes =
+		perRootClosedBytes +
+		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
+		256;
+	const stagedRepCloneBytes =
+		(leaves + domains) * momentAccumBytes + priorRepIntervals * 160 + priorRepRoots * 384 + 512;
+	const minStagingCpuBytes =
+		count * (perRootHistoryBytes + perRootClosedBytes + perRootPreparedBytes) + stagedRepCloneBytes;
+
+	const totalReplicates = Math.max(1, priorRepCount + (isNewRep ? 1 : 0));
+	const totalIntervals = Math.max(totalReplicates, priorRepIntervals + 1);
+	const retainedReplicatesBytes = totalReplicates * ((leaves + domains) * momentAccumBytes + 512);
+	const retainedRootsBytes =
+		priorStoreRoots * 544 + count * (416 + nodes * 192) + totalIntervals * 160;
+	const minRetainedCpuBytes = retainedReplicatesBytes + retainedRootsBytes + 1024;
 	return freezeContract({ minStagingCpuBytes, minRetainedCpuBytes });
+}
+
+/** Compute conservative staging and retained CPU bounds from a live `RawMeasureStore`. */
+export function computeForwardRangeMemoryBoundsForStore(input: {
+	readonly store: RawMeasureStore;
+	readonly transport: ForwardTransportContext;
+	readonly replicateId: string;
+	readonly count: number;
+	readonly basisDimension?: number;
+}): ConservativeRangeMemoryBounds {
+	const counts = input.store.getCommittedCounts();
+	const sourceId = input.transport.source.sourceId;
+	const existingRep = counts.bySourceReplicate.find(
+		(r) => r.sourceId === sourceId && r.replicateId === input.replicateId,
+	);
+	const priorReplicateIntervals = counts.committedIntervals.filter(
+		(iv) => iv.sourceId === sourceId && iv.replicateId === input.replicateId,
+	).length;
+	return computeConservativeForwardRangeBytes({
+		count: input.count,
+		maxBounces: input.transport.limits?.maxBounces ?? DEFAULT_FORWARD_LIMITS.maxBounces,
+		basisDimension: input.basisDimension ?? 4,
+		leafCount: input.transport.domain.listLeafIds().length,
+		domainCount: input.transport.domain.listDomainKeys().length,
+		priorReplicateRoots: existingRep?.roots ?? 0,
+		priorReplicateIntervals,
+		priorTotalStoreRoots: counts.bySource.reduce((s, r) => s + r.roots, 0),
+		priorReplicateCount: counts.bySourceReplicate.length,
+		isNewReplicate: existingRep === undefined,
+	});
 }
 
 export type ExecuteForwardRangeRequest = {
@@ -265,12 +324,12 @@ export function executeForwardRange(
 		});
 	}
 
-	const maxBounces = transport.limits?.maxBounces ?? DEFAULT_FORWARD_LIMITS.maxBounces;
-	const bounds = computeConservativeForwardRangeBytes({
+	const bounds = computeForwardRangeMemoryBoundsForStore({
+		store,
+		transport,
+		replicateId,
 		count,
-		maxBounces,
 		basisDimension: memory.basisDimension ?? 4,
-		leafCount: transport.domain.listLeafIds().length,
 	});
 	if (
 		memory.stagingCpuBytes < bounds.minStagingCpuBytes ||
@@ -343,6 +402,18 @@ export function executeForwardRange(
 		}
 
 		const agg = aggregateRoots(traced);
+		if (agg.stats.nonPassiveEvents > 0) {
+			ownership.releaseReservation(reservation.handle);
+			settled = true;
+			return freezeContract({
+				status: 'commit-refused',
+				reason:
+					'non-passive-transport: materially non-passive transport cannot publish a qualified measurement.',
+				stats: agg.stats,
+				ownershipStatus: ownership.getStatus(),
+				labels: agg.labels,
+			});
+		}
 		const rawHistories = traced.map((r) => r.rawHistory);
 		const commit = store.commitRange(reservation.handle, rawHistories);
 		if (!commit.ok) {

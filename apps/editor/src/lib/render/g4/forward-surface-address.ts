@@ -11,7 +11,7 @@ import type { OpticalHit, SurfaceShading } from '../optics/types';
 import { luminance, type From } from '../transport/context';
 import { LAMBDA_PDF } from '../transport/spectrum';
 import type { Weather } from '../weather/clouds';
-import { G4_IDENTITY_VERSION, cross3, dot3 } from './contract';
+import { G4_IDENTITY_VERSION, cross3, dot3, encodeCanonicalTuple } from './contract';
 import type { AcceptedDomain, SurfaceAddress } from './domain';
 import type { SceneAperture } from './forward-aperture';
 import type { ForwardEmissionSample } from './forward-emission';
@@ -80,9 +80,7 @@ export type ForwardTransportContext = {
 	readonly weather?: Weather;
 	readonly coverageRevision: string;
 	readonly expectedPartitionGeneration?: string;
-	readonly expectedPhysicalRecipeKey?: string;
-	readonly expectedSamplingRecipeKey?: string;
-	readonly resolveSurfaceAddress?: (hit: OpticalHit) => ResolvedReceiverAddress | null;
+	readonly resolveSurfaceAddress?: (hit: OpticalHit) => ResolvedReceiverAddress;
 	readonly spectral: ForwardSpectralConfig;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly proposalId?: string;
@@ -126,127 +124,152 @@ export type ForwardRootTraceResult = {
 	readonly labels: readonly string[];
 };
 
+export const FORWARD_PDF_FAMILY = 'g4-forward-transport/v1' as const;
+
+export type ForwardProducerRecipe = {
+	readonly physicalRecipeKey: string;
+	readonly samplingRecipeKey: string;
+	readonly proposalKey: string;
+	readonly pdfFamily: typeof FORWARD_PDF_FAMILY;
+};
+
+const SKY_PROBES = [
+	[1, 0, 0],
+	[-1, 0, 0],
+	[0, 1, 0],
+	[0, -1, 0],
+	[0, 0, 1],
+	[0, 0, -1],
+] as const;
+
+function physicalSourceDescriptor(source: AdmittedForwardSource): unknown {
+	if (source.kind === 'rect') {
+		const { center, u, v } = source.emitter;
+		return ['rect', center, u, v, source.radiance, source.radiancePower, source.shadow];
+	}
+	if (source.kind === 'disc') {
+		const { center, normal, radius } = source.emitter;
+		return ['disc', center, normal, radius, source.radiance, source.radiancePower, source.shadow];
+	}
+	if (source.kind === 'point') {
+		const { light: l } = source;
+		const cone = l.cone ? [l.cone.axis, l.cone.cosOuter, l.cone.cosInner] : null;
+		const prof = l.profile
+			? [l.profile.digest, l.profile.peak, l.profile.integral, l.profile.axes]
+			: null;
+		return [
+			'point',
+			l.position,
+			l.intensity,
+			l.decay ?? 2,
+			l.range ?? 0,
+			l.shadow !== false,
+			cone,
+			prof,
+			source.intensityPower,
+		];
+	}
+	if (source.kind === 'distant') {
+		return [
+			'distant',
+			source.cone.direction,
+			source.cone.angularRadius,
+			source.irradiance,
+			source.irradiancePower,
+			source.calibration,
+			source.cloud,
+		];
+	}
+	if (source.kind === 'sky') {
+		return [
+			'sky',
+			source.sampler.cells,
+			source.sampler.power,
+			SKY_PROBES.map((d) => [
+				source.radiance(d),
+				source.radiancePower ? source.radiancePower(d) : null,
+				source.sampler.pdf(d),
+			]),
+		];
+	}
+	return [
+		'emissive-mesh',
+		source.occurrencePath,
+		source.materialId,
+		source.totalArea,
+		source.triangles.map((t) => [
+			t.a,
+			t.b,
+			t.c,
+			t.normal,
+			t.area,
+			t.radiance,
+			t.radiancePower ?? null,
+		]),
+	];
+}
+
+function sourceProposalFamily(source: AdmittedForwardSource): string {
+	if (source.kind === 'rect') return 'rect-uniform-area-cosine';
+	if (source.kind === 'disc') return 'disc-uniform-area-cosine';
+	if (source.kind === 'point')
+		return source.proposal ? 'point-profile-table' : 'point-uniform-sphere';
+	if (source.kind === 'distant')
+		return source.cone.angularRadius > 0
+			? 'distant-uniform-cone-aperture'
+			: 'distant-delta-aperture';
+	if (source.kind === 'sky') return 'sky-tabulated-aperture';
+	return 'emissive-mesh-power-area-cdf';
+}
+
+/** Derive canonical physical, sampling and proposal keys from actual producer contents. */
+export function deriveForwardProducerRecipe(input: {
+	readonly source: AdmittedForwardSource;
+	readonly aperture: SceneAperture;
+	readonly spectral: ForwardSpectralConfig;
+	readonly opaqueProposalMode?: OpaqueProposalMode;
+	readonly limits?: Partial<ForwardTransportLimits>;
+}): ForwardProducerRecipe {
+	const limits: ForwardTransportLimits = { ...DEFAULT_FORWARD_LIMITS, ...input.limits };
+	const opaqueMode: OpaqueProposalMode = input.opaqueProposalMode ?? 'label-after-direction';
+	const physicalRecipeKey = encodeCanonicalTuple([
+		'g4-forward-physical/v1',
+		input.source.sourceId,
+		input.source.storedGain,
+		physicalSourceDescriptor(input.source),
+	]);
+	const proposalKey = encodeCanonicalTuple([
+		'g4-forward-proposal/v1',
+		sourceProposalFamily(input.source),
+		opaqueMode,
+		input.spectral.mode,
+	]);
+	const apertureTerm =
+		input.source.kind === 'distant' || input.source.kind === 'sky'
+			? [input.aperture.center, input.aperture.radius]
+			: null;
+	const spectralTerm =
+		input.spectral.mode === 'rgb-control'
+			? ['rgb-control', input.spectral.powerBasis ?? null]
+			: ['full-domain-sampling', input.spectral.spectralBasisId, input.spectral.measureTag];
+	const samplingRecipeKey = encodeCanonicalTuple([
+		'g4-forward-sampling/v1',
+		FORWARD_PDF_FAMILY,
+		proposalKey,
+		spectralTerm,
+		apertureTerm,
+		limits.maxBounces,
+		limits.maxTrianglesPerRoot,
+		limits.rouletteStartBounce,
+		limits.allowBoundedTruncation,
+		limits.maxMediumProbeSteps,
+	]);
+	return { physicalRecipeKey, samplingRecipeKey, proposalKey, pdfFamily: FORWARD_PDF_FAMILY };
+}
+
 export type ProducerBindingCheck =
 	| { readonly ok: true; readonly proposalId: string }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
-
-function sourceHasIndependentPower(source: AdmittedForwardSource): boolean {
-	if (source.kind === 'rect' || source.kind === 'disc') return source.radiancePower !== null;
-	if (source.kind === 'point') return source.intensityPower !== null;
-	if (source.kind === 'distant') return source.irradiancePower !== null;
-	if (source.kind === 'sky') return source.radiancePower !== null;
-	return source.hasIndependentPower;
-}
-
-/**
- * Bind actual source, stored gain, snapshot, physical/sampling recipe,
- * proposal, spectral units and sampling law to `SamplingPlan` BEFORE tracing.
- */
-export function validateForwardProducerBinding(
-	ctx: ForwardTransportContext,
-	replicateId: string,
-	firstOrdinal: number,
-	count: number,
-): ProducerBindingCheck {
-	const spec = ctx.plan.getSpec();
-	if (ctx.source.sourceId !== spec.sourceId) {
-		return {
-			ok: false,
-			reason: 'source-id-mismatch',
-			message: `Admitted source "${ctx.source.sourceId}" disagrees with SamplingPlan sourceId "${spec.sourceId}".`,
-		};
-	}
-	if (Math.abs(ctx.source.storedGain - spec.baseGain) > 1e-12 * Math.max(1, spec.baseGain)) {
-		return {
-			ok: false,
-			reason: 'stored-gain-mismatch',
-			message: `Admitted source storedGain ${ctx.source.storedGain} disagrees with SamplingPlan baseGain ${spec.baseGain}.`,
-		};
-	}
-	if (ctx.domain.snapshotKey !== spec.snapshotKey) {
-		return {
-			ok: false,
-			reason: 'snapshot-mismatch',
-			message: 'AcceptedDomain snapshotKey disagrees with SamplingPlan snapshotKey.',
-		};
-	}
-	if (
-		ctx.expectedPhysicalRecipeKey !== undefined &&
-		spec.physicalRecipeKey !== ctx.expectedPhysicalRecipeKey
-	) {
-		return {
-			ok: false,
-			reason: 'physical-recipe-mismatch',
-			message: `Expected physicalRecipeKey "${ctx.expectedPhysicalRecipeKey}", got "${spec.physicalRecipeKey}".`,
-		};
-	}
-	if (
-		ctx.expectedSamplingRecipeKey !== undefined &&
-		spec.samplingRecipeKey !== ctx.expectedSamplingRecipeKey
-	) {
-		return {
-			ok: false,
-			reason: 'sampling-recipe-mismatch',
-			message: `Expected samplingRecipeKey "${ctx.expectedSamplingRecipeKey}", got "${spec.samplingRecipeKey}".`,
-		};
-	}
-	const proposalId = ctx.proposalId ?? spec.proposalKeys[0]!;
-	if (!spec.proposalKeys.includes(proposalId)) {
-		return {
-			ok: false,
-			reason: 'unknown-proposal-id',
-			message: `Proposal "${proposalId}" is not declared in SamplingPlan proposalKeys.`,
-		};
-	}
-	const planned = ctx.plan.isIntervalPlanned(replicateId, firstOrdinal, count);
-	if (!planned.ok) {
-		return {
-			ok: false,
-			reason: planned.issues[0]?.code ?? 'interval-outside-plan',
-			message: planned.issues[0]?.message ?? 'Requested range is not planned.',
-		};
-	}
-	if (planned.value.samplingLaw.kind !== 'iid') {
-		return {
-			ok: false,
-			reason: 'unsupported-sampling-law',
-			message: `Stage 2a forward producer supports only iid sampling laws; refused "${planned.value.samplingLaw.kind}".`,
-		};
-	}
-	if (ctx.spectral.mode === 'rgb-control') {
-		if (spec.units.spectral.kind !== 'rgb') {
-			return {
-				ok: false,
-				reason: 'spectral-mode-mismatch',
-				message: `rgb-control producer requires rgb SamplingPlan units, got "${spec.units.spectral.kind}".`,
-			};
-		}
-		if (ctx.spectral.powerBasis !== undefined && !sourceHasIndependentPower(ctx.source)) {
-			return {
-				ok: false,
-				reason: 'missing-independent-source-power',
-				message:
-					'Cannot emit a power channel from rgb-control without explicit independent source power; never infer watts from RGB luminance.',
-			};
-		}
-	} else {
-		if (spec.units.spectral.kind !== 'coupled-spectral') {
-			return {
-				ok: false,
-				reason: 'spectral-mode-mismatch',
-				message: `full-domain-sampling requires coupled-spectral SamplingPlan units, got "${spec.units.spectral.kind}".`,
-			};
-		}
-		if (spec.spectralSampling?.kind !== 'full-domain-sampling') {
-			return {
-				ok: false,
-				reason: 'spectral-sampling-mismatch',
-				message: 'SamplingPlan spectralSampling must declare full-domain-sampling.',
-			};
-		}
-	}
-	return { ok: true, proposalId };
-}
 
 /**
  * Default adapter mapping a V1 `OpticalHit` to a Stage 1 `SurfaceAddress`

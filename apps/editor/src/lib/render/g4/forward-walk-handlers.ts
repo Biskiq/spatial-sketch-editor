@@ -29,6 +29,7 @@ import {
 	fallbackRelativePower,
 	surfaceAddressFromOpticalHit,
 	type ForwardWalkState,
+	type ResolvedReceiverAddress,
 } from './forward-surface-address';
 import type { HistoryNode } from './incident-history';
 import { prefixAllowsIncidentDeposit } from './path';
@@ -202,19 +203,39 @@ function resolveOpaqueReceiverDeposit(
 	incomingDir: Vec3,
 	pArrive: number,
 ): 'deposited' | 'excluded' | 'unresolved' {
-	const rawResolved = ws.ctx.resolveSurfaceAddress
+	const rawResolved: ResolvedReceiverAddress | null | undefined = ws.ctx.resolveSurfaceAddress
 		? ws.ctx.resolveSurfaceAddress(hit)
 		: {
 				kind: 'address' as const,
 				address: surfaceAddressFromOpticalHit(hit, ws.ctx.coverageRevision),
 			};
 
-	if (rawResolved === null || rawResolved.kind === 'excluded') return 'excluded';
+	if (rawResolved === null || rawResolved === undefined) {
+		const reason = 'resolver-returned-null';
+		ws.omittedMassBound += pArrive;
+		ws.unresolved = true;
+		ws.unresolvedReason = reason;
+		terminateNoDepositWalk(ws, 'unresolved', reason, pArrive);
+		return 'unresolved';
+	}
+	if (rawResolved.kind === 'excluded') return 'excluded';
 	if (rawResolved.kind === 'unresolved') {
 		ws.omittedMassBound += pArrive;
 		ws.unresolved = true;
 		ws.unresolvedReason = rawResolved.reason;
 		terminateNoDepositWalk(ws, 'unresolved', rawResolved.reason, pArrive);
+		return 'unresolved';
+	}
+
+	if (
+		rawResolved.domainKey !== undefined &&
+		!ws.ctx.domain.listDomainKeys().includes(rawResolved.domainKey)
+	) {
+		const reason = 'support:unknown-domain-key';
+		ws.omittedMassBound += pArrive;
+		ws.unresolved = true;
+		ws.unresolvedReason = reason;
+		terminateNoDepositWalk(ws, 'unresolved', reason, pArrive);
 		return 'unresolved';
 	}
 
@@ -224,9 +245,11 @@ function resolveOpaqueReceiverDeposit(
 		ws.ctx.expectedPartitionGeneration,
 	);
 	if (!supportCheck.ok) {
+		// Only a resolved leaf explicitly marked `excluded` proves intentional exclusion.
+		// `outside-domain-support` (wrong chart/UV/triangle/domain) is failed correspondence.
 		if (
-			supportCheck.reason === 'outside-domain-support' ||
-			(supportCheck.reason === 'ineligible-support' && supportCheck.coverageStatus === 'excluded')
+			supportCheck.reason === 'ineligible-support' &&
+			supportCheck.coverageStatus === 'excluded'
 		) {
 			return 'excluded';
 		}
@@ -279,15 +302,6 @@ export function handleOpaqueWalkHit(ws: ForwardWalkState, hit: OpticalHit, step:
 
 	const pArrive = curWalkPower(ws);
 	const incomingDir = neg(ws.direction);
-	const canDeposit = prefixAllowsIncidentDeposit(ws.flags) && hit.receives;
-	let depositedHere = false;
-
-	if (canDeposit) {
-		const depState = resolveOpaqueReceiverDeposit(ws, hit, incomingDir, pArrive);
-		if (depState === 'unresolved') return false;
-		depositedHere = depState === 'deposited';
-	}
-
 	const ns = hit.shading.normal as Vec3;
 	const [tx, bx] = tangentFrame(ns);
 	const woL = toLocal(incomingDir, tx, bx, ns);
@@ -306,6 +320,20 @@ export function handleOpaqueWalkHit(ws: ForwardWalkState, hit: OpticalHit, step:
 		ws.nonPassiveEvents += 1;
 		ws.passivityExcess += pArrive * albedo.passivityExcess;
 		ws.labels.add('non-passive-surface');
+		ws.omittedMassBound += pArrive;
+		ws.unresolved = true;
+		ws.unresolvedReason = 'non-passive-surface';
+		terminateNoDepositWalk(ws, 'unresolved', 'non-passive-surface', pArrive);
+		return false;
+	}
+
+	const canDeposit = prefixAllowsIncidentDeposit(ws.flags) && hit.receives;
+	let depositedHere = false;
+
+	if (canDeposit) {
+		const depState = resolveOpaqueReceiverDeposit(ws, hit, incomingDir, pArrive);
+		if (depState === 'unresolved') return false;
+		depositedHere = depState === 'deposited';
 	}
 
 	const specRes = hasSpecularLobe(shading)
@@ -388,6 +416,16 @@ export function handleNonOpaqueWalkHit(
 		const pBefore = curWalkPower(ws);
 		const cos = Math.min(1, Math.abs(dot(ws.direction, hit.normal as Vec3)));
 		const sheetAlb = computeSheetDirectionalAlbedo(face, cos, ws.lambdaNm);
+		if (!sheetAlb.passive) {
+			ws.nonPassiveEvents += 1;
+			ws.passivityExcess += pBefore * Math.max(0, sheetAlb.reflected + sheetAlb.transmitted - 1);
+			ws.labels.add('non-passive-surface');
+			ws.omittedMassBound += pBefore;
+			ws.unresolved = true;
+			ws.unresolvedReason = 'non-passive-sheet';
+			terminateNoDepositWalk(ws, 'unresolved', 'non-passive-sheet', pBefore);
+			return false;
+		}
 		const res = scatterForwardSheet(hit, ws.direction, ws.lambdaNm, ws.rng.bounce(step, 'fresnel'));
 		if (res.outcome === 'absorbed') {
 			ws.absorbedPower += pBefore * sheetAlb.absorbed;
@@ -443,9 +481,13 @@ export function handleNonOpaqueWalkHit(
 			ws.nonPassiveEvents += 1;
 			ws.passivityExcess += pAfter - pBefore;
 			ws.labels.add('non-passive-surface');
-		} else {
-			ws.absorbedPower += Math.max(0, pBefore - pAfter);
+			ws.omittedMassBound += pBefore;
+			ws.unresolved = true;
+			ws.unresolvedReason = 'non-passive-dielectric';
+			terminateNoDepositWalk(ws, 'unresolved', 'non-passive-dielectric', pBefore);
+			return false;
 		}
+		ws.absorbedPower += Math.max(0, pBefore - pAfter);
 		ws.stack = res.nextStack;
 		ws.origin = hit.position;
 		ws.direction = res.outgoingDirection;

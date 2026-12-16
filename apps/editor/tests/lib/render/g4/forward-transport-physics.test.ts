@@ -23,16 +23,26 @@ import { createAcceptedDomain, type DomainLeaf } from '$lib/render/g4/domain';
 import { computeOpticalSceneAperture } from '$lib/render/g4/forward-aperture';
 import {
 	computeConservativeForwardRangeBytes,
+	computeForwardRangeMemoryBoundsForStore,
 	executeForwardRange,
 	runGlobalMixtureControl,
 	type ForwardRangeMemoryBudget,
 } from '$lib/render/g4/forward-executor';
-import { forwardAdjointCosine } from '$lib/render/g4/forward-scattering';
-import { admitForwardSources, type ForwardSourceCandidate } from '$lib/render/g4/forward-source-admission';
+import { forwardAdjointCosine, type OpaqueProposalMode } from '$lib/render/g4/forward-scattering';
 import {
+	admitForwardSources,
+	type AdmittedForwardSource,
+	type ForwardSourceCandidate,
+} from '$lib/render/g4/forward-source-admission';
+import {
+	deriveForwardProducerRecipe,
 	surfaceAddressFromOpticalHit,
 	traceForwardRoot,
+	type ForwardProducerRecipe,
+	type ForwardSpectralConfig,
 	type ForwardTransportContext,
+	type ForwardTransportLimits,
+	type ResolvedReceiverAddress,
 } from '$lib/render/g4/forward-transport';
 import { createRawMeasureStore } from '$lib/render/g4/measure-store';
 import { createOwnershipLedger } from '$lib/render/g4/ownership';
@@ -42,18 +52,21 @@ import { createBasisLayout } from '$lib/render/g4/units';
 import { fieldUnits, radiometricCoupledUnits, radiometricRgbUnits, rgbPlusPowerBasis } from './g4-fixtures';
 import { projection } from '$lib/render/transport/spectrum';
 
-const CEILINGS = { cpu: 128 * 1024 * 1024, gpu: 64 * 1024 * 1024 } as const;
+const CEILINGS = { cpu: 512 * 1024 * 1024, gpu: 64 * 1024 * 1024 } as const;
 const budgetFor = (
 	count: number,
 	maxBounces = 32,
 	leafCount = 2,
 	basisDimension = 4,
+	priorTotalStoreRoots = 0,
 ): ForwardRangeMemoryBudget => {
 	const est = computeConservativeForwardRangeBytes({
 		count,
 		maxBounces,
 		leafCount,
 		basisDimension,
+		priorReplicateRoots: priorTotalStoreRoots,
+		priorTotalStoreRoots,
 	});
 	return {
 		stagingCpuBytes: est.minStagingCpuBytes,
@@ -63,7 +76,30 @@ const budgetFor = (
 		sharedHeadroomOwner: 'g4-stage2a-test',
 	};
 };
-const MEMORY_BUDGET: ForwardRangeMemoryBudget = budgetFor(2000, 32, 2, 4);
+const budgetForStore = (
+	store: ReturnType<typeof createRawMeasureStore>,
+	transport: ForwardTransportContext,
+	replicateId: string,
+	count: number,
+	basisDimension = 4,
+): ForwardRangeMemoryBudget => {
+	const est = computeForwardRangeMemoryBoundsForStore({
+		store,
+		transport,
+		replicateId,
+		count,
+		basisDimension,
+	});
+	return {
+		stagingCpuBytes: est.minStagingCpuBytes,
+		retainedCpuBytes: est.minRetainedCpuBytes,
+		ceilings: CEILINGS,
+		headroomBytes: 0,
+		sharedHeadroomOwner: 'g4-stage2a-test',
+		basisDimension,
+	};
+};
+const MEMORY_BUDGET: ForwardRangeMemoryBudget = budgetFor(2000, 32, 2, 4, 2000);
 
 const glassRecipe = (over: Partial<OpticalSolidRecipe> = {}): OpticalSolidRecipe => ({
 	profile: 'optical-solid/v1',
@@ -181,10 +217,11 @@ function buildDomainForSensors(
 		contactRevision: 'con-1',
 		leaves,
 	});
-	const resolveSurfaceAddress = (hit: OpticalHit) => {
+	const resolveSurfaceAddress = (hit: OpticalHit): ResolvedReceiverAddress => {
 		const leafId = sensorMap.get(hit.instancePath);
-		if (!leafId) return null;
+		if (!leafId) return { kind: 'excluded', reason: 'non-sensor-surface' };
 		return {
+			kind: 'address',
 			address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
 				chart: { kind: 's1-chart', chartId: leafId, u: 0.5, v: 0.5 },
 			}),
@@ -196,10 +233,23 @@ function buildDomainForSensors(
 
 function buildPlan(
 	snapshotKey: string,
-	sourceId: string,
+	source: AdmittedForwardSource,
+	aperture: ReturnType<typeof computeOpticalSceneAperture>,
 	replicates: readonly { readonly replicateId: string; readonly randomizationId: string; readonly count: number }[],
-	baseGain = 1,
+	options: {
+		readonly baseGain?: number;
+		readonly spectral?: ForwardSpectralConfig;
+		readonly opaqueProposalMode?: OpaqueProposalMode;
+		readonly limits?: Partial<ForwardTransportLimits>;
+	} = {},
 ) {
+	const recipe: ForwardProducerRecipe = deriveForwardProducerRecipe({
+		source,
+		aperture,
+		spectral: options.spectral ?? { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		opaqueProposalMode: options.opaqueProposalMode,
+		limits: options.limits,
+	});
 	const spec: SamplingPlanSpec = {
 		identityVersion: 1,
 		recipeVersion: 1,
@@ -207,17 +257,17 @@ function buildPlan(
 		branchMapVersion: 1,
 		snapshotKey,
 		measurementEpoch: 'meas-1',
-		sourceId,
+		sourceId: source.sourceId,
 		units: radiometricRgbUnits(),
-		baseGain,
+		baseGain: options.baseGain ?? source.storedGain,
 		shapeKey: 'shape-1',
 		spectrumKey: 'flat-white',
 		mediumKey: 'air',
-		physicalRecipeKey: 'phys-1',
-		samplingRecipeKey: 'samp-1',
-		pdfFamily: 'forward-stage2a',
+		physicalRecipeKey: recipe.physicalRecipeKey,
+		samplingRecipeKey: recipe.samplingRecipeKey,
+		pdfFamily: recipe.pdfFamily,
 		proposalEpoch: 'prop-0',
-		proposalKeys: ['p0'],
+		proposalKeys: [recipe.proposalKey],
 		proposalOrigin: { kind: 'analytic-fixed' },
 		designKind: 'per-source-complete',
 		purpose: 'estimation',
@@ -262,7 +312,13 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				irradiancePower: E,
 			},
 		]);
-		const plan = buildPlan(snapshotKey, 'sun', [{ replicateId: 'r0', randomizationId: 'rand-0', count: 6000 }]);
+		const plan = buildPlan(
+			snapshotKey,
+			admitted.admitted[0]!,
+			aperture,
+			[{ replicateId: 'r0', randomizationId: 'rand-0', count: 6000 }],
+			{ limits: { maxBounces: 24, rouletteStartBounce: 16 } },
+		);
 		const ownership = createOwnershipLedger(snapshot, CEILINGS);
 		const store = createRawMeasureStore({
 			domain,
@@ -337,7 +393,8 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		const insideDom = buildDomainForSensors(insideScene, [
 			{ occurrencePath: 'sensor-inside', leafId: 'leaf-inside', areaM2: 16 },
 		]);
-		const insidePlan = buildPlan(insideDom.snapshotKey, 'sun', [
+		const insideAperture = computeOpticalSceneAperture(insideScene);
+		const insidePlan = buildPlan(insideDom.snapshotKey, admitted.admitted[0]!, insideAperture, [
 			{ replicateId: 'r0', randomizationId: 'rand-in', count: 6000 },
 		]);
 		const insideOwn = createOwnershipLedger(insideDom.snapshot, CEILINGS);
@@ -409,7 +466,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				irradiancePower: 100,
 			},
 		]).admitted[0]!;
-		const plan = buildPlan(dom.snapshotKey, 'sun', [
+		const plan = buildPlan(dom.snapshotKey, src, computeOpticalSceneAperture(scene), [
 			{ replicateId: 'r0', randomizationId: 'rand-beer', count: 5000 },
 		]);
 		const ownership = createOwnershipLedger(dom.snapshot, CEILINGS);
@@ -482,7 +539,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		const paneDom = buildDomainForSensors(paneScene, [
 			{ occurrencePath: 'behind-pane', leafId: 'leaf-behind-pane', areaM2: 16 },
 		]);
-		const panePlan = buildPlan(paneDom.snapshotKey, 'sun', [
+		const panePlan = buildPlan(paneDom.snapshotKey, src, computeOpticalSceneAperture(paneScene), [
 			{ replicateId: 'r0', randomizationId: 'rand-pane', count: 400 },
 		]);
 		const paneOwn = createOwnershipLedger(paneDom.snapshot, CEILINGS);
@@ -587,9 +644,13 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				irradiancePower: 100,
 			},
 		]).admitted[0]!;
-		const plan = buildPlan(dom.snapshotKey, 'sun', [
-			{ replicateId: 'r0', randomizationId: 'rand-mix', count: 2000 },
-		]);
+		const plan = buildPlan(
+			dom.snapshotKey,
+			src,
+			computeOpticalSceneAperture(scene),
+			[{ replicateId: 'r0', randomizationId: 'rand-mix', count: 2000 }],
+			{ opaqueProposalMode: 's-only-proposal' },
+		);
 		const shading = new Map<string, SurfaceShading>([
 			[
 				mixedMat.uuid,
@@ -669,11 +730,11 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			},
 		]);
 		const [srcA, srcB] = admitted.admitted;
-		const planA = buildPlan(dom.snapshotKey, 'srcA', [
+		const planA = buildPlan(dom.snapshotKey, srcA!, aperture, [
 			{ replicateId: 'r0', randomizationId: 'ra0', count: 2000 },
 			{ replicateId: 'r1', randomizationId: 'ra1', count: 2000 },
 		]);
-		const planB = buildPlan(dom.snapshotKey, 'srcB', [
+		const planB = buildPlan(dom.snapshotKey, srcB!, aperture, [
 			{ replicateId: 'r0', randomizationId: 'rb0', count: 2000 },
 			{ replicateId: 'r1', randomizationId: 'rb1', count: 2000 },
 		]);
@@ -851,7 +912,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			firstOrdinal: 1000,
 			count: 100,
 			attemptId: 'over-budget',
-			memory: { ...MEMORY_BUDGET, stagingCpuBytes: 200 * 1024 * 1024 },
+			memory: { ...MEMORY_BUDGET, stagingCpuBytes: 600 * 1024 * 1024 },
 		});
 		expect(refused.status).toBe('reservation-refused');
 		expect(refused.stats.rootsTraced).toBe(0);
@@ -918,6 +979,25 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				},
 			],
 		});
+		const src = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-spec',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [100, 100, 100],
+			},
+		]).admitted[0]!;
+		const specAperture = computeOpticalSceneAperture(scene);
+		const spectralCfg: ForwardSpectralConfig = {
+			mode: 'full-domain-sampling',
+			spectralBasisId: 'cie-1931-2deg-smooth-v1',
+			measureTag: 'radiometric-extensive',
+		};
+		const specRecipe = deriveForwardProducerRecipe({
+			source: src,
+			aperture: specAperture,
+			spectral: spectralCfg,
+		});
 		const plan = createSamplingPlan({
 			identityVersion: 1,
 			recipeVersion: 1,
@@ -937,11 +1017,11 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			shapeKey: 'shape-1',
 			spectrumKey: 'flat-white',
 			mediumKey: 'air',
-			physicalRecipeKey: 'phys-1',
-			samplingRecipeKey: 'samp-1',
-			pdfFamily: 'forward-spectral',
+			physicalRecipeKey: specRecipe.physicalRecipeKey,
+			samplingRecipeKey: specRecipe.samplingRecipeKey,
+			pdfFamily: specRecipe.pdfFamily,
 			proposalEpoch: 'prop-0',
-			proposalKeys: ['p0'],
+			proposalKeys: [specRecipe.proposalKey],
 			proposalOrigin: { kind: 'analytic-fixed' },
 			designKind: 'per-source-complete',
 			purpose: 'estimation',
@@ -957,23 +1037,16 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				},
 			],
 		});
-		const src = admitForwardSources([
-			{
-				kind: 'distant',
-				sourceId: 'sun-spec',
-				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
-				irradiance: [100, 100, 100],
-			},
-		]).admitted[0]!;
-		const resolveAddr = (hit: OpticalHit) =>
+		const resolveAddr = (hit: OpticalHit): ResolvedReceiverAddress =>
 			hit.instancePath === sensorOcc[0]
 				? {
+						kind: 'address',
 						address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
 							chart: { kind: 's1-chart', chartId: 'leaf-spec', u: 0.5, v: 0.5 },
 						}),
 						domainKey: 'world',
 					}
-				: null;
+				: { kind: 'excluded', reason: 'non-sensor-surface' };
 
 		const spectralLayout = createBasisLayout({
 			layoutVersion: 1,
@@ -1055,31 +1128,53 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		expect(unshadedExec.stats.exclusiveLedger.omittedMassBound).toBeGreaterThan(0);
 
 		// Negative control 2: maxBounces = 1 truncates glass traversal -> refused without allowBoundedTruncation
+		const truncLimits: Partial<ForwardTransportLimits> = {
+			maxBounces: 1,
+			allowBoundedTruncation: false,
+		};
+		const truncRecipe = deriveForwardProducerRecipe({
+			source: src,
+			aperture: specAperture,
+			spectral: spectralCfg,
+			limits: truncLimits,
+		});
+		const truncPlan = createSamplingPlan({
+			...plan.getSpec(),
+			physicalRecipeKey: truncRecipe.physicalRecipeKey,
+			samplingRecipeKey: truncRecipe.samplingRecipeKey,
+			pdfFamily: truncRecipe.pdfFamily,
+			proposalKeys: [truncRecipe.proposalKey],
+		});
+		const truncOwn = createOwnershipLedger(snapshot, CEILINGS);
+		const truncStore = createRawMeasureStore({
+			domain,
+			ownership: truncOwn,
+			basisLayout: spectralLayout,
+			plans: [truncPlan],
+			spectralDualMap: (nm) => projection(nm),
+		});
+		const truncTransport: ForwardTransportContext = {
+			scene,
+			domain,
+			plan: truncPlan,
+			source: src,
+			aperture: specAperture,
+			shading: new Map([[sensorMat.uuid, opaqueShading()]]),
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress: resolveAddr,
+			spectral: spectralCfg,
+			limits: truncLimits,
+		};
 		const truncExec = executeForwardRange({
-			transport: {
-				scene,
-				domain,
-				plan,
-				source: src,
-				aperture: computeOpticalSceneAperture(scene),
-				shading: new Map([[sensorMat.uuid, opaqueShading()]]),
-				coverageRevision: 'cov-1',
-				resolveSurfaceAddress: resolveAddr,
-				spectral: {
-					mode: 'full-domain-sampling',
-					spectralBasisId: 'cie-1931-2deg-smooth-v1',
-					measureTag: 'radiometric-extensive',
-				},
-				limits: { maxBounces: 1, allowBoundedTruncation: false },
-			},
-			ownership: own,
-			store,
+			transport: truncTransport,
+			ownership: truncOwn,
+			store: truncStore,
 			snapshot,
 			replicateId: 'r0',
 			firstOrdinal: 600,
 			count: 100,
 			attemptId: 'trunc-refusal',
-			memory: MEMORY_BUDGET,
+			memory: budgetForStore(truncStore, truncTransport, 'r0', 100, 4),
 		});
 		expect(truncExec.status).toBe('commit-refused');
 		expect(truncExec.stats.truncatedRoots).toBeGreaterThan(0);
