@@ -29,10 +29,11 @@ contract and the shared optical illumination field.
   Paper World with no LF6 display product lazily solves a bounded D1 probe
   (`solvePresentationProbe`: `PROBE_BUDGET = 32` sites, `charts: null`,
   `components: true`, `PRODUCTION_DIFFUSE_OPTIONS`). The probe identity binds
-  the incumbent V1 capture dependency (stable occurrence identities, mesh
-  content keys, material slot counts, local roles and quantized world
-  transforms) to the accepted sources, reflectance, sky and probe lattice: a
-  same-bounds internal geometry move or asset replacement changes it, while
+  the   incumbent V1 capture dependency (stable occurrence identities, mesh
+  content keys, complete optical material content, declared apertures, local
+  roles and quantized world transforms) to the accepted sources, reflectance,
+  sky and probe lattice: a same-bounds internal geometry move, asset
+  replacement, or optical material/coverage change changes it, while
   camera motion, presentation edits and cold reopen do not. Its publication
   generation advances on every publication, and LF6 uses a per-stage
   `fieldGeneration`; `illuminationFieldIdentity(field)` combines key and
@@ -59,9 +60,11 @@ contract and the shared optical illumination field.
   the capture dependency and stable probe key are unchanged (for example a
   presentation edit republishing scene/sky objects), otherwise it solves the new
   key as a new generation. Layout geometry and sky effects compare content
-  identities, not republished object references. Registration and demand effects
-  keep lifecycle state untracked so a published field cannot re-trigger
-  invalidation.
+  identities, not republished object references. Hiding the document cancels
+  pending and in-flight work through the incumbent optical coordinator,
+  scheduling while hidden waits, and showing resumes outstanding demand or
+  pending dependency verification once. Registration and demand effects keep
+  lifecycle state untracked so a published field cannot re-trigger invalidation.
 - **Accepted Scene 26 presentation.** `environment.presentation` holds
   `{ kind, seed, markMeters, edge, tone, palette, bounce? }` under
   `SceneEnvironment`; absence is **Physical**. The Looks panel writes that
@@ -145,8 +148,8 @@ but is never in a style domain.
 | refused cells | 20,839 | 49,102 |
 | chart cell (coarsened factor) | 0.16 m (1) | 0.28 m (1) |
 | GPU bytes (attributes + indices) | 5,496,384 | 4,941,016 |
-| frame call, WebGPU | 3.20 ms | 3.31 ms (physical 3.99) |
-| frame call, WebGL2 | 5.13 ms | 4.85 ms (physical 5.53) |
+| frame call, WebGPU | 3.35 ms | 3.36 ms (physical 3.51) |
+| frame call, WebGL2 | 3.29 ms | 3.22 ms (physical 3.39) |
 
 Mark byte accounting is per vertex: position 12 + uv 8 + pigment 12 + params 16
 + phase 4 = **52 B per vertex**, plus 4 B per index. The reported
@@ -189,16 +192,15 @@ Checks that passed on **both** backends with 0 browser/shader errors:
   zoom, imported move/replace, opening/relight/recolour and reopened plates are
   committed.
 
-### Updated plates compared with the pre-change evidence
+### Refreshed plates compared with the preceding evidence
 
-The refreshed plates were compared pixel by pixel with the plates committed at
-the branch head. Physical harness plates are pixel-identical (mean │Δ│ 0.000,
-0 changed pixels on both backends). Stage plates reproduce the committed
-shared-field plates (mean │Δ│ 0.00 illustrated, 0.06 painterly; physical 0.00
-on both backends, run-to-run frame noise). Harness styled plates differ (mean
-│Δ│ 2.48 illustrated, 4.63 painterly) while layout counts (marks, fragments,
-segments, refused cells) are identical; the Artwork, openings and mark
-placement are unchanged. Preview plates are real live-Preview captures rather
+The final refreshed plates were compared pixel by pixel with the plates at the
+preceding head (`c8780c546`). All Stage and harness plates are pixel-identical;
+`webgpu-preview-painterly.png` differs in 5 channel samples of 1,776,960 (mean
+│Δ│ < 0.0001, run-to-run noise). JSON changes are confined to the
+content-bound probe keys, frame-time samples and layout build timings; mark,
+fragment and segment counts, Artwork, openings, leak pixels and qualification
+readings are unchanged. Preview plates remain real live-Preview captures rather
 than blank headless CDP crops.
 
 ## Production Stage and Preview (real `/project/<id>/spatial` route)
@@ -267,10 +269,12 @@ neither the capture lease nor the field carried a dependency/generation.
 Corrections:
 
 - **Dependency and generation.** `CaptureLease.dependency` is a SHA-256 of the
-  accepted optical structure (sorted occurrence identity, mesh content key,
-  material-slot count, local roles and `1e-6`-quantized world transform),
-  independent of runtime UUIDs and presentation; `createWorldOpticalQueries`
-  exposes `dependencyKey()`. Probe identity is
+  accepted optical structure: sorted occurrence identity, mesh content key,
+  complete optical material content (side, surface classification, coverage
+  cutoff/opacity/vertex and texture content hashes) and declared apertures,
+  local roles and `1e-6`-quantized world transform, independent of runtime UUIDs
+  and presentation; `createWorldOpticalQueries` exposes `dependencyKey()`. Probe
+  identity is
   `presentation-probe|stylizedKey|sourcesKey|reflectanceKey|dependency|gridKey`.
   `IlluminationField` carries stable input `key` and publication `generation`,
   combined by `illuminationFieldIdentity`. LF6 uses
@@ -285,11 +289,14 @@ Corrections:
   incumbent optical client's `accept()` capture; if the capture dependency and
   stable key are unchanged (for example a presentation edit republishing scene
   or sky objects), the field is reused with its existing generation and solve
-  count (`reused`); a same-bounds geometry edit or asset replacement changes the
-  dependency, solves a new key, and publishes a new generation. Layout geometry
-  effects compare `surfaceRevision` and sky effects compare serialized sky
-  content instead of republished object references. Artwork structural changes
-  invalidate through `markWorldChanged('assets')`, not a raw client epoch bump.
+  count (`reused`); a same-bounds geometry move or an alpha-cutout, transmission
+  coverage or aperture change changes the dependency, solves a new key, and
+  publishes a new generation. Layout geometry effects compare `surfaceRevision`
+  and sky effects compare serialized sky content instead of republished object
+  references; a timer callback clears a stale running signature before
+  rescheduling, so equivalent sky republication during a pending timer does not
+  strand scheduling. Artwork structural changes invalidate through
+  `markWorldChanged('assets')`, not a raw client epoch bump.
 - **Qualification gate.** `artisticBounceEnabled(field, bounce)` requires a
   `qualified` field and a defined bounce. Provisional fields still modulate
   ordinary marks with their physical terms, but artistic bounce gain is
@@ -301,20 +308,65 @@ Corrections:
   client epoch/abort (no second coordinator): 20 ms start delay, at most two
   attempts (250 ms retry), then passive until a dependency or demand change.
   Hidden/suspended Preview, Physical, terminal failure and disposal cancel
-  timers and in-flight work; terminal failure clears the cached field. Demand
-  and registration effects keep lifecycle state untracked so a publish cannot
-  release and reacquire demand or invalidate the new field in a loop.
-- **Regression witnesses.** `illumination-currency.test.ts` (14 tests) covers
-  same-bounds geometry move, asset replacement, stable capture dependency across
+  timers and in-flight work; terminal failure clears the cached field. Document
+  visibility is handled independently of Preview suspension: hiding cancels
+  pending and in-flight probes through the coordinator, no probe schedules or
+  fires while hidden, and showing resumes valid outstanding demand and pending
+  dependency verification once without polling. Demand and registration effects
+  keep lifecycle state untracked so a publish cannot release and reacquire
+  demand or invalidate the new field in a loop.
+- **Regression witnesses.** `illumination-currency.test.ts` (17 tests) covers
+  same-bounds geometry move, asset replacement, alpha-cutout and thin-sheet
+  transmission dependency changes, equivalent-rebuild dependency stability,
+  probe field refusal after cutout change, stable capture dependency across
   rebuilt/camera/presentation changes, probe key/outcomes/reuse without
   re-solving, provisional vs qualified bounce, LF6 coarse→fine key/generation/
   qualification, layout cache/identity freshness and field generation.
-  `illumination-lifecycle.svelte.test.ts` (5 tests) covers bounded failure and
-  one restart, hidden Preview cancel/resume, effect-held demand stability across
-  publish, dependency verification reuse, demand release/reacquire cache reuse,
-  second-consumer sharing, immediate masking of stale fields, disposal abort and
-  no late publish. The focused presentation + lifecycle suite passes 82 tests;
-  `npm run check` reports 0 errors and root `npm run check:project-model` passes.
+  `illumination-lifecycle.svelte.test.ts` (9 tests) covers bounded failure and
+  one restart, hidden Preview cancel/resume, equivalent sky republication
+  during a pending timer, document hide/show cancelling pending and in-flight
+  probes and resuming demand once, demand/dependency acquisition while hidden,
+  effect-held demand stability across publish, dependency verification reuse,
+  demand release/reacquire cache reuse, second-consumer sharing, immediate
+  masking of stale fields, disposal abort and no late publish. The focused
+  presentation + lifecycle suite passes 89 tests; `npm run check` reports 0
+  errors and root `npm run check:project-model` passes.
+
+### Final review closeout and CI disposition
+
+- **Incomplete dependency identity (P1).** Reproduced before correction: an
+  alpha-cutout edit and a thin-sheet transmission edit on the same geometry
+  produced the same capture dependency (`bb4505a6…` and `39fdddb…`), and a probe
+  field was reused after the cutout change. Corrected by hashing complete
+  optical material content (side, double-sided flag, surface classification,
+  coverage cutoff/opacity/vertex and texture content digests) and declared
+  apertures alongside stable occurrence identities; equivalent realizations and
+  cold reopen keep the same identity, and no runtime UUID is used.
+- **Stranded sky scheduling (P2).** Reproduced before correction: republishing
+  an equivalent sky object while the probe timer was pending left zero solves
+  and no armed timer despite a matching running signature. Corrected by
+  comparing sky content identity in both the effect and scheduling path, and by
+  clearing stale running state before rescheduling; a matching signature with
+  neither timer nor controller re-arms.
+- **Document visibility recovery (P2).** Reproduced before correction: hiding
+  while a timer was pending let the timer fire while hidden, hiding did not
+  abort an in-flight probe signal, and demand acquired while hidden armed work.
+  Corrected with visibility-driven `cancelProbe`/`scheduleProbe` and a hidden
+  gate in scheduling and the timer callback; the witnesses dispatch actual
+  browser `visibilitychange` events without Preview suspension and verify one
+  resume on show, no polling, no duplicate work and no indefinite retries.
+- **CI failure disposition.** Readiness run [49696484465](https://github.com/Biskiq/spatial-sketch-editor/actions/runs/49696484465)
+  fast shard 4 failed only `atmosphere-residency.test.ts:47`
+  (`keeps at most the current and one retired aerial texture`) with
+  `Test timed out in 5000ms` at 5013 ms; the remaining 2,086 tests passed. The
+  test was added by E1 commit `889185f9e` (2026-12-12), which is on
+  `origin/main`; this branch touches none of its test, atmosphere, aerial
+  perspective or geographic environment modules. Five local runs of the exact
+  test passed in 1.35–1.43 s (full file 1.67–2.05 s), about 3.5× faster than the
+  CI timeout crossing. Disposition: inherited runner timing sensitivity under
+  shard load, not a regression of this branch. The 5 s timeout and assertions
+  are unchanged and were not weakened or bypassed; repository certification is
+  re-run on the final pushed head.
 
 Qualification below separates **provisional illumination** (the Study field is
 `qualified: false`; ordinary marks read its solved physical terms, while

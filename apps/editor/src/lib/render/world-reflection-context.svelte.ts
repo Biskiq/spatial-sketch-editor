@@ -12,6 +12,7 @@ import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
 import { solvePresentationProbe } from './illumination/probe';
+import { probePhaseOf, skyContentIdentity } from './illumination/probe-schedule';
 import { illuminationFieldIdentity, type IlluminationField } from './illumination/field';
 import { worldReflectionRequest } from './materials/world-reflection-pmrem';
 import { createReflectionStore, type InstalledReflection } from './resources/reflection-store';
@@ -63,6 +64,7 @@ import {
 	type WorldReflectionOptions,
 } from './world-reflection';
 import { receiverReflections } from './weather/receivers';
+import { localReflectionAdmission } from './reflection/local-admission';
 import { faceSummary } from './reflection/face-summary';
 const KEY = Symbol('World reflections');
 const ORIGIN_CLEARANCE = 0.02;
@@ -255,17 +257,8 @@ export function provideWorldReflections(
 	let probeFailureSignature: string | null = null;
 	let probeFailureReason: string | null = null;
 	let probeRunningSignature: string | null = null;
-	const skyContentIdentity = (sky: SceneSkySource | null): string | null =>
-		sky === null ? null : JSON.stringify(sky);
 	const probeSignature = () => `${opticalDependencyRevision}|${illuminationDemandRevision}`;
-	const probePhase = () =>
-		probeController !== null
-			? 'running'
-			: probeTimer !== null
-				? 'scheduled'
-				: probeFailureSignature !== null
-					? 'failed'
-					: 'idle';
+	const probePhase = () => probePhaseOf(probeController, probeTimer, probeFailureSignature);
 	function clearProbeTimer(): void {
 		if (probeTimer !== null) clearTimeout(probeTimer);
 		probeTimer = null;
@@ -457,29 +450,8 @@ export function provideWorldReflections(
 		armProbe(sky, PROBE_FIRST_DELAY_MS);
 	}
 
-	function localAdmission() {
-		const accepted = opticalQueries.epoch();
-		const acceptedRevision = `${accepted.source}:${accepted.assets}:${accepted.acceptance}`;
-		const dependencySignature = [
-			accepted.project,
-			acceptedRevision,
-			sources?.interior.key ?? 'none',
-			pendingPlan?.contentKey ?? selection?.plan.contentKey ?? 'none',
-		].join('|');
-		opticalCoordinator.bindAccepted({
-			project: accepted.project,
-			epoch: accepted,
-			acceptedRevision,
-		});
-		opticalCoordinator.setDependency('local-reflection', dependencySignature);
-		return {
-			project: accepted.project,
-			epoch: accepted,
-			acceptedRevision,
-			dependencySignature,
-			deviceGeneration: opticalCoordinator.stats().deviceGeneration,
-		};
-	}
+	const localAdmission = () =>
+		localReflectionAdmission(opticalQueries, opticalCoordinator, sources, pendingPlan, selection);
 	const capture = createLocalReflectionCapture({
 		renderer: () => rendererState?.renderer ?? null,
 		backend: () => rendererState?.backend ?? 'webgpu',

@@ -23,6 +23,7 @@ import {
 } from '../optical/pane-admission';
 import { worldTriangles } from '../optical/pane-geometry';
 import { transformAperture } from '../layout-apertures';
+import { captureDependency, digest } from './capture-dependency';
 import type { OpticalAperture } from './types';
 
 const ATTRIBUTES = ['normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color'];
@@ -61,65 +62,6 @@ function copyAttribute(attr: Attribute, size: number) {
 		if (size > 3) data[start + 3] = attr.getW(vertex);
 	}
 	return data;
-}
-
-async function digest(array: Uint8Array<ArrayBuffer>) {
-	return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', array)), (byte) =>
-		byte.toString(16).padStart(2, '0'),
-	).join('');
-}
-
-const planeDigests = new WeakMap<Uint8Array, Promise<string>>();
-
-function digestPlane(pixels: Uint8Array): Promise<string> {
-	let cached = planeDigests.get(pixels);
-	if (cached === undefined) {
-		cached = digest(new Uint8Array(pixels));
-		planeDigests.set(pixels, cached);
-	}
-	return cached;
-}
-
-type CoveragePlane = NonNullable<NonNullable<OpticalMaterial['coverage']>['map']>;
-
-async function stableCoveragePlane(plane: CoveragePlane) {
-	return {
-		width: plane.width,
-		height: plane.height,
-		channel: plane.channel,
-		matrix: plane.matrix,
-		wrapS: plane.wrapS,
-		wrapT: plane.wrapT,
-		flipY: plane.flipY,
-		nearest: plane.nearest,
-		pixels: await digestPlane(plane.pixels),
-	};
-}
-
-/**
- * Stable content identity of one resolved optical material. Runtime UUIDs and
- * texture resource keys never enter: equal optical content (side, interface,
- * cutoff/opacity/vertex coverage and decoded coverage pixels) yields one key,
- * and any alpha-cutout or transmission change yields another.
- */
-async function stableMaterialContent(material: OpticalMaterial): Promise<string> {
-	const coverage = material.coverage;
-	const content = {
-		side: material.side,
-		blockBothSides: material.blockBothSides === true,
-		surface: material.surface,
-		coverage:
-			coverage === null
-				? null
-				: {
-						cutoff: coverage.cutoff,
-						opacity: coverage.opacity,
-						vertex: coverage.vertex,
-						map: coverage.map === null ? null : await stableCoveragePlane(coverage.map),
-						alpha: coverage.alpha === null ? null : await stableCoveragePlane(coverage.alpha),
-					},
-	};
-	return digest(new TextEncoder().encode(JSON.stringify(content)));
 }
 
 async function contentKey(data: Omit<MeshBytes, 'key'>) {
@@ -454,13 +396,7 @@ export function createOpticalCapture() {
 		const unqualified: string[] = [];
 		const apertures = new Map<string, OpticalAperture>();
 		const coverage = captureCoverage(previous?.coveragePlanes);
-		const stableOccurrences: {
-			identity: OpticalIdentity | null;
-			mesh: string;
-			materials: readonly (string | null)[];
-			localRoles: Occurrence['localRoles'];
-			world: readonly number[];
-		}[] = [];
+		const stableOccurrences: Occurrence[] = [];
 		let bytes = 0;
 
 		const resolver = createMaterialResolver(coverage, resolved, materials);
@@ -586,13 +522,7 @@ export function createOpticalCapture() {
 					localRoles,
 					...(repeat === undefined ? {} : { repeat }),
 				};
-				stableOccurrences.push({
-					identity: record.identity,
-					mesh: record.mesh,
-					materials: record.materials,
-					localRoles,
-					world: record.world.map((value) => Math.round(value * 1e6) / 1e6),
-				});
+				stableOccurrences.push(record);
 				const structure = JSON.stringify([
 					record.identity,
 					record.mesh,
@@ -620,23 +550,11 @@ export function createOpticalCapture() {
 			unqualified,
 			apertures: [...apertures.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
 		};
-		const stableMaterial = new Map<string, string>();
-		await Promise.all(
-			[...resolved.values()].map(async (material) => {
-				stableMaterial.set(material.id, await stableMaterialContent(material));
-			}),
+		const dependency = await captureDependency(
+			stableOccurrences,
+			resolved.values(),
+			update.apertures ?? [],
 		);
-		const stable = stableOccurrences.map((entry) =>
-			JSON.stringify([
-				entry.identity,
-				entry.mesh,
-				entry.materials.map((id) => (id === null ? null : (stableMaterial.get(id) ?? id))),
-				entry.localRoles,
-				entry.world,
-			]),
-		);
-		stable.push(JSON.stringify(['apertures', update.apertures ?? []]));
-		const dependency = await digest(new TextEncoder().encode(stable.sort().join('\n')));
 		return {
 			update,
 			lease: {

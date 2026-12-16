@@ -72,7 +72,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/world-reflection-context.svelte.ts",
-			"lines": 1027,
+			"lines": 1022,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
