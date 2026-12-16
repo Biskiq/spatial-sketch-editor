@@ -771,7 +771,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: biskiq
           POSTGRES_PASSWORD: biskiq
@@ -1287,7 +1287,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: biskiq
           POSTGRES_PASSWORD: biskiq
