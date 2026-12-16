@@ -1,16 +1,16 @@
 # Lean Engineering & Repository Gardening
 
-**Status:** Proposed planning blueprint — awaiting owner approval. No consequential removals are implemented here.
+**Status:** Proposed planning blueprint — awaiting final dispatch. No consequential removals are implemented here.
 **Baseline audited:** `origin/main` @ `88b26f066` (949 test files, 150 CI/verification files / 39.3k LOC, ~230 MB of non-runtime captures and duplicate research exports).
-**Objective:** Subtraction. Remove low-value tests, overbuilt verification machinery, dead code, and accumulated binary/doc weight without weakening product invariants, physical witnesses, or fail-closed merge integrity. Do not replace retired complexity with new governance or frameworks.
+**Objective:** Subtraction. Remove low-value tests, overbuilt verification machinery, dead code, and accumulated binary/doc weight without weakening meaningful physical, behavioral, or performance invariants, or fail-closed merge integrity. Do not replace retired complexity with new governance or frameworks.
 
-**Dispatch instructions:** Self-contained implementation-agent prompts for every cleanup packet live in [dispatch-prompts.md](./dispatch-prompts.md).
+**Dispatch instructions:** Self-contained implementation-agent prompts for every cleanup packet live in [dispatch-prompts.md](./dispatch-prompts.md). **Prioritize P1 first** so all remaining open PRs immediately benefit from lean, flake-free CI.
 
 ---
 
 ## Owner decisions flagged upfront
 
-Three items touch explicit repository policy or GitHub settings and are flagged for explicit sign-off when accepting this plan:
+Three items touch explicit repository policy or GitHub settings:
 
 1. **GitHub branch ruleset (`.github/rulesets/main-branch.json`):** Retiring `.github/workflows/verifier-anchor.yml` requires removing `verifier anchor` from required status checks so `merge gate` is the sole required check. (Per `tools/harness/README.md`, on GitHub Free the candidate's own workflow YAML runs anyway, so `verifier-anchor` does not close its stated threat model.)
 2. **Locality size ratchet (`tools/metrics/budgets.json` & `AGENTS.md` Invariant #6):** Retiring the 1,344-line shrink-only file/function line-count ratchet (`budgets.json`) removes artificial file-splitting churn (which directly drove 65 mechanically sharded test files) while keeping structural boundary guards (`test:arch`).
@@ -20,7 +20,7 @@ Three items touch explicit repository policy or GitHub settings and are flagged 
 
 ## 1. CI & Verification Pruning
 
-### Current footprint & empirical waste
+### Current footprint, empirical waste & `onTaskUpdate` root cause
 
 Biskiq's CI and verification tooling spans **150 files / 39,313 LOC** (`tools/verify/`: 60 files / 26,594 LOC incl. a 9,738-line `fixtures/historical.json`; `tools/harness/`: 30 files / 5,431 LOC; `tools/canaries/`: 51 files / 1,643 LOC; `tools/admission/`: 4 files / 1,297 LOC; `.github/workflows/`: 2 files / 1,944 LOC).
 
@@ -29,7 +29,9 @@ Recent GitHub Actions runs on `origin/main` demonstrate the cost:
 - **Design study PR (`codex/observatory-design-study`, run `49888635778`):** Executed **13 jobs** — **~38 runner-minutes** (24m28s wall clock).
 - **Single-file visitor fix (`claude/recursing-aryabhata-11aea2`, run `49896901983`):** Executed **10 jobs** (`test:heavy` alone took 12m31s) — **~34 runner-minutes**.
 - **Daily isolated audit (run `49832355732`):** Executed **13 jobs** (`audit discover` 9m01s, `audit test:heavy` 12m37s) — **~45 runner-minutes** every day at 04:17 UTC.
-- **Redundant setup:** A Full run invokes `npm ci` **11–12×**, `svelte-kit sync` **7–10×**, and `git fetch origin main` **10–12×** across separate jobs.
+- **Redundant setup & duplication:** A Full run invokes `npm ci` **11–12×**, `svelte-kit sync` **7–10×**, and `git fetch origin main` **10–12×**, and runs the entire expensive matrix **twice** (once on ready PR, then identically on `merge_group`).
+- **Docker Hub rate limits (#598):** Pulling `postgres:16` from Docker Hub hits rate limits; PR #598 switches the Postgres service image to `public.ecr.aws/docker/library/postgres:16`. **P1 incorporates this directly.**
+- **Recurring Vitest `onTaskUpdate` timeout (run `49901979939`):** In PR #598's own run (`49901979939`), all 23 files / 157 tests in `npm run test:heavy` **passed**, yet Vitest exited 1 with `Error: [vitest-worker]: Timeout calling "onTaskUpdate"`. The log shows why: `d1-chain.heavy.test.ts` (467s), `d1-witnesses.heavy.test.ts` (247s), and `d1-depth-one.heavy.test.ts` (165s) consumed **878s (70% of all `test:heavy` CPU time)**, saturating the runner and starving Vitest's worker RPC even after PR #598 added `yieldToWorker()`. **P1 brings forward pruning the 13 research/parity `*.heavy.test.ts` files** to eliminate `onTaskUpdate` timeouts at the root and unblock the CI transition immediately. (Fast analytical diffuse witnesses remain live in `e2e/d{1..4}-qualification/` until P4 consolidates them into `tests/lib/render/diffuse/`.)
 
 ### Root causes of unnecessary Full fallbacks
 
@@ -44,33 +46,47 @@ Recent GitHub Actions runs on `origin/main` demonstrate the cost:
 | --- | --- | --- | --- |
 | Cryptographic receipts, upstream reuse & admission | `tools/verify/{admission,upstream,reuse,records,snapshot,computations,collect,store,zip,canonical,context,discovery,accounting,cli}.mjs` + tests | ~32 files, ~9.5k LOC | **Retire.** ~10k LOC of artifact-hashing/download machinery to avoid re-running a ~2.5 min sharded `fast` suite. |
 | Verifier anchor & base-overlay qualification | `.github/workflows/verifier-anchor.yml`, `tools/verify/{anchor,overlay}.mjs`, `qualify` job | 4 files + workflow, ~900 LOC | **Retire.** Does not close its threat model on GitHub Free; owner review + ruleset is the real boundary. |
-| Custom import-graph planner & obligations registry | `tools/verify/{planner,graph,integration,safetynet,manifest,activation,pr3-fixtures}.mjs`, `obligations.json`, `fixtures/historical.json` | ~20 files, ~14.5k LOC | **Retire.** Replace with a ~60-LOC fail-closed path classifier (`tools/ci/classify.mjs`). |
+| Custom import-graph planner & obligations registry | `tools/verify/{planner,graph,integration,safetynet,manifest,activation,pr3-fixtures}.mjs`, `obligations.json`, `fixtures/historical.json` | ~20 files, ~14.5k LOC | **Retire.** Replace with a ~70-LOC fail-closed path classifier (`tools/ci/classify.mjs`). |
 | Postsubmit certification, promotion binding, daily isolated audit & red-main bot | `tools/verify/{postsubmit,promotion,audit,redmain,drill,scratch,project-docs-execute,fetch-historical}.mjs`, `merge-gate.yml:1069–1566` | ~14 files + 500L YAML | **Retire.** `ALLGREEN` merge queue already certifies the exact merge commit before fast-forwarding `main`. Promotion host is unchosen. |
-| `verify` label / diagnostic failure dance | `tools/verify/readiness.mjs`, diagnostic path in `gate.mjs` | ~530 LOC | **Retire.** Use native `github.event.pull_request.draft`: drafts run fast checks; marking ready runs full PR gate. |
-| Harness manifest/discovery/evidence/sharding suite | `tools/harness/` (30 files) | 5,431 LOC | **Collapse to ~3–4 files (~250 LOC).** Use native Vitest `--shard=i/n` and Biome/Vitest no-skip checks. Keep `check-docs.mjs` and API shard runner (or plain `node --test`). |
+| `verify` label / diagnostic failure dance | `tools/verify/readiness.mjs`, diagnostic path in `gate.mjs` | ~530 LOC | **Retire.** Use native `github.event.pull_request.draft`: drafts run fast checks; ready PRs run lightweight feedback; `merge_group` is authoritative. |
+| Harness manifest/discovery/evidence/sharding suite | `tools/harness/` (30 files) | 5,431 LOC | **Collapse to ~3–4 files (~250 LOC).** Use native Vitest `--shard=i/n` and Biome/Vitest no-skip checks. Keep `check-docs.mjs` and API runner. |
 | Shared-isolation cohort | `apps/editor/vitest.cohort*.config.ts`, `isolation-cohort.ts`, `cohort-order.test.mjs` | 4 files | **Retire.** Extra Vitest lane + shuffle harness for 10 files totaling 5.0 seconds. Fold back into `fast`. |
 | Local admission daemon | `tools/admission/` | 4 files, 1,297 LOC | **Retire.** Zero CI usage; Vitest natively supports `--maxWorkers`. |
 | Mutation canaries | `tools/canaries/` | 51 files, 1,643 LOC | **Retire.** Never runs in CI; 46 static patches decay on refactors; only consumers are retired `tools/verify/*.test.mjs`. |
 
 ### Target lean CI architecture
 
-- **One workflow:** `.github/workflows/ci.yml` (~200 LOC, down from 1,944 LOC across 2 workflows).
+- **One workflow:** `.github/workflows/ci.yml` (~200 LOC, down from 1,944 LOC across 2 workflows), using `public.ecr.aws/docker/library/postgres:16` for the `api` service (incorporating PR #598).
 - **One required status check:** `merge gate`.
-- **One fail-closed classifier (`tools/ci/classify.mjs`, ~60 LOC):**
-  - **Explicit non-runtime allowlist** (`docs_only=true`, including deletes/renames within the allowlist): `docs/**`, `broad-research/**`, `prototypes/**`, `README.md`, `AGENTS.md`, `apps/api/AGENTS.md`, `.agents/**`, `.claude/**`, `.git-blame-ignore-revs`. Runs only `check:docs` + `git diff --check` (~30s, zero Vitest/Postgres).
-  - **Fail-closed routing for everything else:**
+- **One fail-closed classifier (`tools/ci/classify.mjs`, ~70 LOC — no dependency graph):**
+  - **Explicit non-runtime allowlist** (`docs_only=true`, including deletes/renames within the allowlist):
+    - `docs/**`, `broad-research/**`, `README.md`, `AGENTS.md`, `apps/api/AGENTS.md`, `.agents/**`, `.claude/**`, `.git-blame-ignore-revs`.
+    - `prototypes/**` **except** `prototypes/appearance-ux/shared/**` while `apps/editor/tests/e2e/{p5-reflection,p10-integrated}/` still imports `prototypes/appearance-ux/shared/measure.js`. (Once P4 removes those scripts and P7 verifies zero remaining imports, remove the exclusion.) Note `docs_only` still runs `check:docs`, which validates `prototypes/README.md`.
+  - **Explicit heavy-lane ownership boundaries (`run_heavy=true`):**
+    The 10 surviving heavy suites (`normalize-asset`, `wall-mesh-watertight-matrices`, `skylight-bounce-contrast`, `camera-motion-dense-sweeps`, and 6 `layout-core` dense/scale/noding/correspondence sweeps) are owned by **4 coarse directory prefixes** — no dependency graph needed:
+    1. `packages/layout-core/**` or `apps/editor/src/lib/layout/**`
+    2. `packages/camera-core/**`
+    3. `packages/geometry-core/**`, `packages/project-model/**`, or `apps/editor/src/lib/content/**`
+    4. `apps/editor/src/lib/render/**`
+    - Plus `**/*.heavy.test.*`, root build/vitest configs, `.github/workflows/**`, `tools/**`, or **any unknown/unmatched path** (fail-closed).
+    - Changes confined to `apps/editor/src/lib/authoring/**`, `apps/editor/src/routes/**`, `apps/editor/src/lib/experience/**`, `apps/editor/src/lib/platform/**`, `apps/editor/src/lib/visitor/**`, or `apps/api/**` do **not** trigger `heavy`.
+  - **Standard lane routing:**
     - `apps/api/**` → `run_api=true`
-    - `apps/editor/**` → `run_editor=true`, `run_heavy=true`
-    - `packages/**` → `run_editor=true`, `run_api=true`, `run_heavy=true`
-    - Root configs (`package*.json`, `tsconfig.json`, `vitest.config.ts`, `biome.json`, `.github/workflows/**`, `tools/**`) or **any unknown path** → all lanes (`run_editor`, `run_api`, `run_heavy`).
-- **Lifecycle:**
-  - **Docs-only (PR or `merge_group`):** `classify` → `docs` → `merge gate`.
-  - **Draft PR (code):** `classify` → `static` (`biome ci`, typechecks, `check:docs`) + `arch` (`test:arch`) → `merge gate`. (GitHub natively blocks merging drafts; no `verify` label or synthetic failures.)
-  - **Ready PR (code):** `classify` → `static` (biome + typechecks + `test:tooling` + `check:docs`) + `build` + `arch` + `fast` (native `--shard`) + `heavy` (if `run_heavy`) + `api` (if `run_api`) → `merge gate`, with `cancel-in-progress: true`.
-  - **`merge_group` (`checks_requested`):** Same path-routed fail-closed matrix with `fail-fast: true` → `merge gate`.
-  - **`push` to `main`:** None (merge queue already certified the exact commit). Optional single lightweight nightly `schedule` running `npm test` + `test:api` + `build` if desired for drift detection.
+    - `apps/editor/**` → `run_editor=true`
+    - `packages/**` → `run_editor=true`, `run_api=true`
+    - Root configs / `.github/workflows/**` / `tools/**` / unknown path → `run_editor=true`, `run_api=true`, `run_heavy=true` (fail-closed).
 
-**Net CI reduction:** **~140 files and ~36,000 LOC deleted** (>90% of CI/verification code), ~85% less workflow YAML, and near-zero CI spend on docs, illustrations, design specimens, and prototypes.
+- **Lifecycle — lightweight PR feedback, authoritative `merge_group`:**
+
+| Event | Jobs executed | Rationale |
+| --- | --- | --- |
+| **Docs-only (PR or `merge_group`)** | `classify` → `docs` (`check:docs` + `git diff --check`) → `merge gate` | ~30s; zero Vitest/Postgres for docs, specimens, illustrations, or isolated prototypes. |
+| **Draft PR (code)** | `classify` → `static` (`biome ci`, typechecks, `check:docs`) + `arch` (`test:arch`) → `merge gate` | ~2 min fast loop; GitHub natively blocks merging drafts. No `verify` label or synthetic failures. |
+| **Ready PR (code)** | `classify` → `static` + `arch` + `build` + `fast` (native `--shard=1/2, 2/2`), plus `api` *only* if `apps/api/**` changed → `merge gate` (`cancel-in-progress: true`) | Fast, high-signal PR feedback without duplicating `heavy` or unrelated Postgres runs before queue entry. |
+| **`merge_group` (`checks_requested`)** | `classify` → `static` + `arch` + `build` + `fast` + `heavy` (only if `run_heavy`) + `api` (if `run_api`), `fail-fast: true` → `merge gate` | Authoritative fail-closed landing gate on the exact merge commit before GitHub fast-forwards `main`. |
+| **`push` to `main`** | **None** (optional single lightweight nightly `schedule` running `build` + `npm test` + `test:api` for drift detection) | Eliminates postsubmit re-certification and red-main bot automation. |
+
+**Net CI reduction:** **~153 files and ~39,000 LOC deleted** (>90% of CI/verification code + 13 research/parity heavy tests), ~85% less workflow YAML, elimination of `onTaskUpdate` timeouts and Docker Hub rate-limit failures, and no duplicated `heavy` runs across PR + merge queue.
 
 ---
 
@@ -78,20 +94,31 @@ Recent GitHub Actions runs on `origin/main` demonstrate the cost:
 
 Current footprint: **949 test files** (~320k+ test LOC) plus **~171 MB** of committed media/JSON artifacts under `apps/editor/tests/e2e/`.
 
+### Retention bar & challenging surviving ordinary tests
+
+**Consolidation must not blindly preserve low-value coverage.** Across P4, P5, and P6, agents must challenge surviving ordinary tests (not only historical experiments) against a strict bar:
+
+- **Delete** tests or assertions that:
+  - Exercise speculative or contrived edge cases unreachable through authoring/codecs or with harmless fallback behavior.
+  - Enumerate redundant input permutations (e.g., 6–10 orientations/sizes/variants of the same invariant where 2 boundary cases prove the property).
+  - Mount heavyweight Scene/World/DOM fixtures to assert trivial pure logic.
+  - Pin incidental implementation details: internal formatting, non-contractual UI copy/error wording, intermediate array ordering, private helper plumbing, or `setWorkObserver`/`countWork` counter names.
+- **Retain** tests that protect:
+  - **Meaningful physical invariants & independent witnesses:** coaxial form factor (`0.19982`), white-furnace energy identity, open-sky `πL`, Beer/Snell/TIR (`g3-witnesses.test.ts`), exhaustive raycast reference (`v1`), `preview + correction = settled` (`g1`), S1/S2 correspondence, X1 ≤1px survival, runtime `createProductRenderer` tone-mapping.
+  - **Mathematical, geometric & codec integrity:** single Camera authority (`camera-core`), `geometry-core` math, `layout-core` topology/face/planner invariants, and `unsupported_format_version` refusal per format family.
+  - **Meaningful behavioral & product regressions:** F4 atomic acceptance, undo/redo history, refusal-without-mutation, visitor/preview parity & isolation, API auth/write-lease/save/R2 contracts.
+  - **Meaningful performance invariants:** user-facing budget guards such as first-load bundle isolation (`studio-entry.test.ts`), bounded optical residency/admission, and real watertight/scale/motion stress sweeps — *not* unasserted console-logging benchmarks or internal work-counter names.
+
 ### Grouped deletions, consolidations & re-lanings
 
 | Group | Concrete paths | Proposed action | Rationale | Surviving protections |
 | --- | --- | --- | --- | --- |
-| **1. CI/verification meta-tests** | `tools/verify/*.test.mjs` (25 files, 5,997L), `tools/harness/*.test.mjs` (7 files, 1,551L), `tools/admission/admission.test.mjs` (420L), `apps/editor/tooling-tests/perf/*.test.ts` (5 files), `apps/editor/perf/{bundle-report.test.mjs,flows/*.spec.ts}` | **Delete** with P1 | ~8.5k LOC testing retired verification machinery and a suspended perf matrix (`tests/README.md`). | `tooling-tests/docs/documentation-references.test.ts`, `shipped-asset-audit.test.ts`, `test-projects.test.ts`, `tools/local-dev/stack.test.mjs`, and 1 tiny test for `classify.mjs`. |
-| **2. Over-restrictive arch & budget guards** | `locality-budgets.arch.arch.case.ts` + `tools/metrics/budgets.json` (1,344L), `integration-ownership.arch.case.ts` (1,730L) + manifest, `stage-shell-composition.arch.case.ts` (866L), `slice-ink-wiring.arch.case.ts` (126L), `experience-structure-tokens.arch.case.ts` (133L), `presentation-tokens.arch.case.ts` (325L), `authoring-selection-primary.arch.test.ts` (209L), `save-call-sites.arch.case.ts` (61L), `g4-retirement-boundary.arch.case.ts` (204L), regex half of `canvas-tone-mapping.arch.case.ts` | **Delete / trim** (~4.3k LOC + 1.3k JSON) | Polices line counts, CSS literals, exact helper names, and deleted symbols (`saveProject(`); forces artificial file sharding and breaks on routine refactors. | Retain all true boundary guards: `visitor.arch.test.ts` + Vite preview/public boundary plugins, `camera.arch.test.ts`, `layout.arch.test.ts`, `geometry.arch.test.ts`, `layout-geometry-boundary.arch.test.ts`, `legacy-isolation.arch.case.ts`, `optics-bvh-boundary.arch.case.ts`, `presentation-boundary.arch.case.ts`, `render-layer-boundary.arch.case.ts`, `f4-public-isolation.arch.case.ts`. Keep ~40L check for no `OrbitControls`/`TransformControls` + single `<CanvasHost>`, and keep the 12L runtime `createProductRenderer` tone-mapping check. |
-| **3. Mis-laned jsdom route suite in `test:arch`** | `apps/editor/tests/arch/authoring-route-experience.arch.test.ts` → `spatial-route-experience-homes.arch.case.ts` (1,672L) | **Move out of `arch`** | Full jsdom `+page.svelte` UI suite with 15s timeouts forcing every `test:arch` run to boot jsdom. | Move to `test:fast` (and trim/split into controller unit tests + slim route smoke test in P6). |
-| **4. Heavy-lane research experiments** | `apps/editor/tests/lib/render/diffuse/d{1,2,3,4}-*.heavy.test.ts` (9 files, 2,797L, timeouts up to 3,600s), `g4/g4-stage-1b-parity.heavy.test.ts` (97,655-word exhaustive enum), `t1s06-persistent-{pipeline,spatial}.heavy.test.ts`, `p23b-room-unit-proposal-parity.heavy.test.ts` (13 of 23 `.heavy.test.ts` files) | **Delete / downgrade from CI** | Multi-minute solver comparisons (sweeps vs CG, clamp vs balance, negative-result preservation) and retired optimization-parity checks make `test:heavy` take 10–13 min on every Full run. | Retain the 10 genuine geometric/watertight/scale/motion/correspondence heavy sweeps (`normalize-asset`, `wall-mesh-watertight-matrices`, `skylight-bounce-contrast`, `camera-motion-dense-sweeps`, `angled-plan-noding-sweeps`, `correspondence-reference-differential`, `layout-level-compile*`, `layout-scale-compile`, `layout-section-dense`) plus fast deterministic physical witnesses in `tests/lib/render/diffuse/` and `g4/`. |
-| **5. `e2e/` historical captures, probes & misplaced qualification suites** | 26+ capture dirs (~170 MB / ~1,300 media+JSON files), `d8c2-production-verdict.test.js`, `lf1-study/*.test.ts`, `l0-laboratory/` (172 files), `g4-stage-1b/g4-stage-1b.test.ts` (asserts static committed JSONs `allPassed === true`), plus 36 misplaced Vitest files in `e2e/{d1..d4,g1,v1,s1,s2,x1}-qualification/` | **Delete archives/probes; consolidate live witnesses** into `tests/lib/render/{diffuse,emitters,optics,correspondence,presentation}/` | Eliminates ~170 MB of committed PNG/WebM captures and removes 120s–300s qualification timeouts from `test:fast`. Note: active `src/lib/render/g4/` unit tests stay intact (PR #592 builds on G4 Stage 1a/1b). | All analytical physical witnesses preserved in owning `tests/lib/render/` dirs: coaxial form factor `0.19982`, white furnace, open-sky `πL`, Beer/Snell/TIR (`g3-witnesses.test.ts`), exhaustive raycast (`v1`), `preview + correction = settled` (`g1`), S1/S2 correspondence, X1 ≤1px survival, plus `e2e/test-auth.test.ts`. |
-| **6. Dead, spike, falsifier, benchmark & brittle snapshot tests** | Orphaned `authoring/__snapshots__/light-adapter-sessions.test.ts.snap` (2,382L), `layout/spikes/s1-connected-curves.{test.ts,ts}` (641L), `layout/p23b8-d5-identity-falsifier.test.ts` (120s timeout, imports Svelte private `proxy()`), `cutaway-benchmark.test.ts` & `slice-cap-performance.test.ts` (unasserted benchmarks in `test:fast`), `stage-pick-differential.test.ts` + `stage-pick-baseline.json` | **Delete** (~3,660L) | Superseded spikes, orphaned snapshots, unasserted CPU benchmarks in the fast lane, and a brittle raycast baseline re-recorded 3×. | `packages/layout-core/tests/layout-connected-curves.test.ts` (2,440L) and live behavioral picking/cutaway/slice tests. |
-| **7. Source-regex & internal work-counter tests** | `stage-shell-coarse-targets.test.ts`, `sky-panel-cancel-scope.test.ts`, `appearance-shared-regions.test.ts`, `slice-press-refusal.test.ts`, `stage-clip-shadows.test.ts` (reads `node_modules/three/.../WebGLClipping.js` via `readFileSync`), `stage-counting.test.ts` (60s `beforeAll`), `x2-stationary-work.test.ts`, 9 `t1s06-*` files (1,327L), `ml11a-single-base.test.ts` | **Delete** (fold behavioral `material.clipShadows === false` into `stage-clip.test.ts`) | Pins CSS text, Three.js internal source files, and internal `setWorkObserver`/`countWork` counters instead of product behavior. | Behavioral tests for sky cancel, slice clip, layout compilation, and cutaway output. |
-| **8. Mechanically sharded jsdom/adapter suites** | `spatial-route-gesture.*.test.ts` (17 files, 10,602L), `layout-wall-manipulation.*.test.ts` (13 files, 6,777L), `stage-facade.*.test.ts` (10 files, 2,286L), `unit-acceptance-conformance.*.test.ts` (8 files, 2,636L), `scene-editing-surface.*.test.ts` (6 files, 4,017L) + `scene-operation-acceptance.*.test.ts` (6 files, 3,177L) — **65 files / 31,478L** | **Consolidate** into ~12–15 cohesive behavioral suites | Copy-pastes ~100-line `vi.mock` + full Svelte `+page.svelte` mount preambles into dozens of shards to stay under `budgets.json`. | Keep 2–3 slim route-mount smoke tests for real route wiring; keep headless adapter/host tests for F4 atomic acceptance, undo/redo, and refusal-without-mutation. |
-| **9. Milestone-sprint differential sprawl & micro-files** | `p23b*` in `layout-core/tests` (11 files, ~5,260L), `ml*` (14 files, 4,656L), `sp1*/sp3*` (12 files, 5,088L), 47 tiny `<=60L` files (1,881L), 22 fragmented files in `stage/slice/` (4,310L) | **Prune shadow oracles; fold useful assertions into owning domain suites** | Re-implements unpruned shadow oracles from completed optimization sprints (`P23B`) and scatters 10–30L plumbing checks across dozens of files. | Core `layout-core/tests/` topology, face extraction, wall/opening/void/region/level planners, `precision/`, `camera-core/tests/`, `geometry-core/tests/`, and `apps/api/tests/`. |
-| **10. Misplaced package tests in `apps/editor/tests/lib/`** | 7 files in `apps/editor/tests/lib/project-model/` (7,108L) and 8 files in `apps/editor/tests/lib/layout/` with zero `$lib/` imports | **Move & deduplicate** into `packages/{project-model,layout-core}/tests/` | Eliminates duplicate coverage (e.g., `layout-round-room.test.ts` vs `layout-circular-room.test.ts`; `shipped-model-files.test.ts` vs `shipped-model-pins.test.ts`) and aligns test ownership with package boundaries. | Full codec & format-version refusal (`unsupported_format_version`) coverage per family in owning packages. |
+| **1. CI/verification meta-tests & heavy research experiments (P1)** | `tools/verify/*.test.mjs` (25 files, 5,997L), `tools/harness/*.test.mjs` (7 files, 1,551L), `tools/admission/admission.test.mjs` (420L), `apps/editor/tooling-tests/perf/*.test.ts` (5 files), `apps/editor/perf/{bundle-report.test.mjs,flows/*.spec.ts}`, plus **13 `.heavy.test.ts` files** (`diffuse/d{1..4}-*.heavy.test.ts`, `g4/g4-stage-1b-parity.heavy.test.ts`, `t1s06-persistent-{pipeline,spatial}.heavy.test.ts`, `p23b-room-unit-proposal-parity.heavy.test.ts`) | **Delete in P1** (~11.5k LOC) | Meta-tests for retired CI machinery plus the multi-minute Monte Carlo research experiments causing `onTaskUpdate` worker timeouts (`49901979939`) and 12.5-min `test:heavy` runs. | `documentation-references.test.ts`, `shipped-asset-audit.test.ts`, `test-projects.test.ts`, `tools/local-dev/stack.test.mjs`, 1 tiny test for `classify.mjs`, the 10 surviving heavy sweeps, and fast analytical diffuse/G4 witnesses. |
+| **2. Over-restrictive arch & budget guards (P3)** | `locality-budgets.arch.arch.case.ts` + `tools/metrics/budgets.json` (1,344L), `integration-ownership.arch.case.ts` (1,730L) + manifest, `stage-shell-composition.arch.case.ts` (866L), `slice-ink-wiring.arch.case.ts` (126L), `experience-structure-tokens.arch.case.ts` (133L), `presentation-tokens.arch.case.ts` (325L), `authoring-selection-primary.arch.test.ts` (209L), `save-call-sites.arch.case.ts` (61L), `g4-retirement-boundary.arch.case.ts` (204L), regex half of `canvas-tone-mapping.arch.case.ts` | **Delete / trim** (~4.3k LOC + 1.3k JSON) | Polices line counts, CSS literals, exact helper names, and deleted symbols (`saveProject(`); forces artificial file sharding and breaks on routine refactors. | Retain all true boundary guards (`visitor`, `camera`, `layout`, `geometry`, `layout-geometry-boundary`, `legacy-isolation`, `optics-bvh-boundary`, `presentation-boundary`, `render-layer-boundary`, `f4-public-isolation`), ~40L Stage canvas invariant check (no `OrbitControls`/`TransformControls`, single `<CanvasHost>`), and 12L runtime `createProductRenderer` tone-mapping check. |
+| **3. Mis-laned jsdom route suite in `test:arch` (P3)** | `apps/editor/tests/arch/authoring-route-experience.arch.test.ts` → `spatial-route-experience-homes.arch.case.ts` (1,672L) | **Move out of `arch`** | Full jsdom `+page.svelte` UI suite with 15s timeouts forcing every `test:arch` run to boot jsdom. | Move to `test:fast` in P3, then prune redundant permutations and consolidate in P6. |
+| **4. `e2e/` captures, probes, misplaced qualification & ordinary render suites (P4)** | 26+ capture dirs (~170 MB / ~1,300 media+JSON files), `d8c2-production-verdict.test.js`, `lf1-study/*.test.ts`, `l0-laboratory/`, `g4-stage-1b/g4-stage-1b.test.ts` (asserts static committed JSONs), 36 Vitest files in `e2e/{d1..d4,g1,v1,s1,s2,x1}-qualification/`, plus oversized ordinary render suites (`solid-wood-render.test.ts`, `finish-views.test.ts`, `scene-*-representation.test.ts`, `twilight-reference.test.ts`) | **Delete archives/probes; consolidate live witnesses; prune redundant permutations in ordinary render suites** | Reclaims ~170 MB, removes 60s–300s timeouts from `test:fast`, and trims redundant material/representation permutations while keeping active `src/lib/render/g4/` unit tests intact (PR #592). | All analytical physical witnesses in owning `tests/lib/render/` dirs, `g3-witnesses.test.ts`, `observatory-exit.test.ts`, and `e2e/test-auth.test.ts`. |
+| **5. Core & layout dead/parity/ordinary-test pruning (P5)** | Orphaned `authoring/__snapshots__/light-adapter-sessions.test.ts.snap` (2,382L), `layout/spikes/s1-connected-curves.*`, `p23b8-d5-identity-falsifier.test.ts`, `cutaway-benchmark.test.ts`, `slice-cap-performance.test.ts`, `stage-pick-differential.test.ts`, `p23b*` / `t1s06-*` / `ml11a` parity/work-counter files, 15 zero-editor-import files in `apps/editor/tests/lib/{project-model,layout}/`, plus redundant permutations in large ordinary suites (`layout-section-representation.test.ts` 2,563L, `layout-connected-curves.test.ts` 2,440L, `layout-wall-chain.test.ts` 1,342L, `surface-lineage.test.ts` 1,157L) | **Delete dead/parity; move & deduplicate package tests; actively prune speculative/redundant cases in ordinary suites** | Removes superseded spikes, unasserted benchmarks, optimization-parity shadow oracles, cross-package duplication, and combinatorial input bloat. | Core mathematical/geometric invariants (`camera-core`, `geometry-core`, `layout-core` planners + `precision/`), format-version refusal per family, and `apps/api/tests/`. |
+| **6. Authoring, Stage & Experience test pruning & consolidation (P6)** | Source-regex & work-counter tests (`stage-shell-coarse-targets`, `sky-panel-cancel-scope`, `appearance-shared-regions`, `slice-press-refusal`, `stage-clip-shadows`, `stage-counting`, `x2-stationary-work`), 65 mechanically sharded suites (`spatial-route-gesture`, `layout-wall-manipulation`, `stage-facade`, `unit-acceptance-conformance`, `scene-editing-surface`, `scene-operation-acceptance` — 31.5kL), 47 micro-files, 22 `stage/slice/` fragments, plus oversized ordinary suites (`experience-controller.test.ts` 1,272L, `experience-runtime.test.ts` 1,266L, `appearance-issues.test.ts` 1,227L, `finish-card.test.ts` 1,032L) | **Delete regex/counter tests; consolidate shards while aggressively cutting speculative edge cases, redundant UI/DOM fixtures & non-contractual copy checks** | Eliminates copy-pasted 100-line `vi.mock` + jsdom mount preambles and cuts low-value permutations instead of blindly merging them. | 2–3 slim route-mount smoke tests, headless F4 atomic acceptance / undo-redo / correspondence / refusal-without-mutation suites, and `studio-entry.test.ts` first-load performance invariant. |
 
 ---
 
@@ -117,21 +144,22 @@ All non-usage claims below were verified via full-repo import/reference scans:
   - `apps/editor/tests/e2e/*/evidence/` (~165 MB, 725 PNG/JPG/WebP captures) — cleaned in P4.
   - `docs/qa/` (16 MB) + `docs/evidence/` (4.8 MB) — 147 historical PR screenshots with 0 code references (`AGENTS.md` puts single-PR evidence on its PR) — cleaned in P2.
   - `broad-research/*.html` — **6 duplicate HTML exports (8.3 MB)** duplicating sibling `.md` originals — cleaned in P2.
-  - `prototypes/` (13 MB): break the `tests/e2e/` → `prototypes/appearance-ux/shared/measure.js` import by moving `ciede2000`/`patchLabs` into `apps/editor/tests/helpers/`; delete stray `prototypes/p3-vellum/.claude/` and trim unused prototype captures/vendor copies — cleaned in P7.
+  - `prototypes/` (13 MB): `p5-reflection` and `p10-integrated` scripts importing `prototypes/appearance-ux/shared/measure.js` are deleted in P4; P7 verifies zero remaining `prototypes/` test imports, removes the `prototypes/appearance-ux/shared/**` exclusion from `tools/ci/classify.mjs`, and deletes stray `prototypes/p3-vellum/.claude/`.
 
 ---
 
 ## 4. Cleanup Packets & Merge Order
 
-Each packet is an independently reviewable, mergeable PR. Self-contained agent prompts live in [dispatch-prompts.md](./dispatch-prompts.md).
+Each packet is an independently reviewable, mergeable PR. Self-contained agent prompts live in [dispatch-prompts.md](./dispatch-prompts.md). **Dispatch P1 immediately** so all open PRs benefit from lean CI, Public ECR Postgres, and `onTaskUpdate`-free heavy runs.
 
 ```mermaid
 flowchart LR
-  P1["P1: Lean CI & Verification Pruning"] --> P3["P3: Arch Guards & Budgets"]
-  P1 --> P4["P4: Render, Heavy & E2E Tests"]
+  P1["P1: Lean CI, Registry Fix & Heavy Pruning"] --> P3["P3: Arch Guards & Budgets"]
+  P1 --> P4["P4: Render & E2E Tests"]
   P1 --> P5["P5: Core & Layout Tests"]
   P2["P2: Dead Code, Configs & Bloat"] --> P7["P7: Dev Stack, v25 Shim & Prototypes"]
-  P3 --> P6["P6: Authoring & Stage Consolidation"]
+  P3 --> P6["P6: Authoring, Stage & Experience Tests"]
+  P4 --> P7
   P4 --> P8["P8: Docs & Programme Closeout"]
   P5 --> P8
   P6 --> P8
@@ -140,11 +168,11 @@ flowchart LR
 
 | Packet | Scope | Depends on | Expected subtraction |
 | --- | --- | --- | --- |
-| **P1** | Replace `merge-gate.yml` + `verifier-anchor.yml` with lean `ci.yml` + `tools/ci/classify.mjs`; delete `tools/verify/`, `tools/canaries/`, `tools/admission/`, cohort configs, and redundant `tools/harness/` files; remove `verifier anchor` from ruleset. | Owner approval (ruleset) | ~140 files, ~36,000 LOC, ~1,700L YAML, ~8.5k meta-test LOC |
+| **P1 (Priority 1)** | Replace `merge-gate.yml` + `verifier-anchor.yml` with lean `ci.yml` (incorporating #598's Public ECR Postgres image, lightweight PR feedback, authoritative `merge_group`, explicit 4-prefix heavy ownership, and prototype allowlist guard) + `tools/ci/classify.mjs`; delete `tools/verify/`, `tools/canaries/`, `tools/admission/`, cohort configs, redundant `tools/harness/` files, and the **13 research/parity `*.heavy.test.ts` files** causing `onTaskUpdate` timeouts; remove `verifier anchor` from ruleset. | Owner approval (ruleset) | ~153 files, ~39,000 LOC, ~1,700L YAML, `test:heavy` slashed from ~12.5m to ~1–2m |
 | **P2** | Delete 11 dead source files, `legacyBezierToAutoBezier`, `static/s8-fixtures/`, `apps/docs/`, `tools/migrations/`, `@sveltejs/adapter-auto`, 6 duplicate `broad-research/*.html` exports, and `docs/qa/` + `docs/evidence/`. | None (parallel with P1) | ~200+ files, ~30 MB disk, ~850 dead LOC |
 | **P3** | Retire `tools/metrics/budgets.json` size ratchet, over-restrictive source/CSS/allowlist arch guards (`integration-ownership`, `stage-shell-composition`, `slice-ink-wiring`, `experience-structure-tokens`, `presentation-tokens`, `authoring-selection-primary`, `save-call-sites`, `g4-retirement-boundary`, regex half of `canvas-tone-mapping`); re-lane `spatial-route-experience-homes` out of `test:arch`. | P1 + owner approval (`budgets.json`) | ~12 files, ~4,300 LOC + 1,344L JSON |
-| **P4** | Remove 13 research/parity `*.heavy.test.ts` files from CI; delete 26+ `e2e/` capture archives (~170 MB) and probe/lab/static-JSON tests; consolidate live physical witnesses from `e2e/{d1..d4,g1,v1,s1,s2,x1}-qualification/` into owning `tests/lib/render/` dirs; trim 60s–120s timeouts in `test:fast`. | P1 | ~1,300+ files, ~170 MB disk, ~8k+ test LOC, `test:heavy` slashed from ~12.5m to <3m |
-| **P5** | Delete orphaned snapshot, `s1-connected-curves` spike, `p23b8-d5-identity-falsifier`, unasserted benchmarks, `stage-pick-differential`; prune `p23b*` / `t1s06-*` / `ml11a` optimization-parity & work-counter scaffolding; move & deduplicate 15 zero-editor-import tests from `apps/editor/tests/lib/{project-model,layout}/` into `packages/*`. | P1 | ~40+ files, ~10k+ test LOC |
-| **P6** | Delete source-regex & work-counter authoring tests (`stage-counting`, `x2-stationary-work`, CSS/markup greps); consolidate 65 mechanically sharded suites (`spatial-route-gesture`, `layout-wall-manipulation`, `stage-facade`, `unit-acceptance-conformance`, `scene-editing-surface`, `scene-operation-acceptance`) into ~12–15 cohesive behavioral suites; fold 47 micro-files and 22 `stage/slice/` fragments. | P3 (removes size ratchet) | ~100+ files, ~20k+ duplicated test LOC |
-| **P7** | Add `test:api:local` for `dev:local` and retire legacy `docker-compose.yml` + `stack:*`; retire `LEGACY_SCENE_UNIT_FORMAT_VERSION = 25` (after DB check); move `ciede2000`/`patchLabs` out of `prototypes/` into `apps/editor/tests/helpers/` and delete `prototypes/p3-vellum/.claude/`. | P2 + owner confirmation (v25 DB check) | Legacy stack + compatibility shim + prototype coupling |
+| **P4** | Delete 26+ `e2e/` capture archives (~170 MB) and probe/lab/static-JSON tests; consolidate live physical witnesses from `e2e/{d1..d4,g1,v1,s1,s2,x1}-qualification/` into owning `tests/lib/render/` dirs; trim 60s–120s `test:fast` timeouts; prune speculative edge cases and redundant permutations in surviving ordinary render/material suites. | P1 | ~1,300+ files, ~170 MB disk, ~6k+ test LOC |
+| **P5** | Delete orphaned snapshot, `s1-connected-curves` spike, `p23b8-d5-identity-falsifier`, unasserted benchmarks, `stage-pick-differential`; prune `p23b*` / `t1s06-*` / `ml11a` optimization-parity & work-counter scaffolding; move & deduplicate 15 zero-editor-import tests to `packages/*`; prune redundant permutations & speculative edge cases in large ordinary `layout-core`/`project-model` suites. | P1 | ~40+ files, ~12k+ test LOC |
+| **P6** | Delete source-regex & work-counter authoring tests; consolidate 65 mechanically sharded suites into ~12–15 cohesive behavioral suites **while cutting low-value permutations, unnecessary DOM fixtures, and non-contractual copy assertions**; fold micro-files and `stage/slice/` fragments; trim oversized ordinary `experience/` and `look/` suites. | P3 (removes size ratchet) | ~100+ files, ~25k+ test LOC |
+| **P7** | Add `test:api:local` for `dev:local` and retire legacy `docker-compose.yml` + `stack:*`; retire `LEGACY_SCENE_UNIT_FORMAT_VERSION = 25` (after DB check); verify zero remaining `prototypes/` test imports, remove `prototypes/appearance-ux/shared/**` exclusion from `classify.mjs`, and delete `prototypes/p3-vellum/.claude/`. | P2, P4 + owner confirmation (v25 DB check) | Legacy stack + compatibility shim + prototype coupling |
 | **P8** | Update `AGENTS.md`, `apps/api/AGENTS.md`, `apps/editor/tests/README.md`, `tools/harness/README.md` (or remove if collapsed), and delete `docs/plans/lean-engineering/` + its `docs/plans/README.md` entry. | P4, P5, P6, P7 | Closes programme cleanly |
