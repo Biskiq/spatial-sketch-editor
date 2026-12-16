@@ -31,25 +31,38 @@ renderer, independent solver authority, mandatory GPU compute or delivery format
 
 ## 1. Interfaces frozen before producer work
 
-Names below denote responsibilities and units. Use existing types where they already express them.
-Version the recipe, identity and packing independently. Validate at creation and on every read.
+Predeclare the full mathematical obligations. Before producer work bind the **accepted domain**,
+**sampling plan**, **incident history and quantity**, **range and raw measurement**, and
+**current ownership/reservation rules**. A downstream authority becomes executable only with its
+first qualified consumer. Preserve independent recipe, identity and packing versions. Validate at
+creation and on every read, rebinding untrusted inputs to local owned facts and issuing
+process-local immutable results.
 
-| Contract | Required content and owner |
+| Authority (bound before Stage 2) | Sole decision and executable pre-Stage 2 scope |
 | --- | --- |
-| Accepted snapshot | V1 epoch (project, source, assets, acceptance), accepted revision and session, pin and actual content digests, units, participant transforms, coverage and optical descriptors. Never infer currency from a content hit. |
-| Surface address and measure | Occurrence path and mesh revision, original active range/group and triangle, side, component, S1 chart or triangle-local barycentrics, world m², normal/frame and parity, contact/coverage revision, support error. Map to zero or one eligible leaf, plus geometric overlaps with exchange patches and display footprints. |
-| Response descriptor | Resolved lobe terms and their Q/U/S classification (§5), frame and material generation, spectral model, angular basis, required input moments, permissible compression/error and replay recipe. Include propagation membership separately from incident measurement eligibility. |
-| Source stratum | Stable physical emitter ID, radiometric or relative scale and exponent, source shape/spectrum/medium keys, unit or positive base gain, PDF family and frozen proposal epochs, sequence and independent randomization IDs, complete root ranges and counts including misses. |
-| Root transaction | Source, replicate, ordinal and proposal ID. Each descendant carries lane, split ancestry, bounce/event, measure (mass or density), current medium stack, pre-response throughput, prefix flags, diagnostics. The sink sees hit address, incoming direction, wavelength or RGB mode, score weight and history ID. One commit counts **one** root. |
-| Field page | Partition and basis generations, covered areas with uncertainty, sparse occupied (source, replicate, leaf, moment) blocks, raw sums and required cross-products, bandwidth, complete sample ranges, replay/retention class, boundary links and error flags. Zero scores consume no block. Missing coverage is distinct from a sampled zero. |
-| Reconstructed field | Immutable normalized source moments, valid domain, reconstruction settings, error and support maps. Separate queries for incident data, local Q exitance, U radiance at an outgoing direction and propagated Q radiance. Reject an unsupported query before reading bytes. |
-| Operator lease | D1 patches, overlap map, covered measure, frozen reciprocal operator and generation, Q masks/reflectance, solver options, factors keyed by actual matrix and basis, per-RHS residual, withheld mask and solution generation. |
-| Publication | Above dependencies plus composition policy, path coverage, gain vector, pass, quality, lease and request token. Distinguish physical measurements, signed intermediates, differences, and publishable totals by type. Only view products add Camera, viewport and view purpose. GPU bindings add format and renderer generation. |
+| Accepted domain | Current surface identity, measured support and area. Pins project/source/asset/acceptance epochs, accepted revision, session, pins and content digests (equal bytes never confer install currency after ABA/Undo), invertible transforms with matching parity, original occurrence/range/group (implicit `-1` distinct from `0`)/triangle, side, component, S1 chart or triangle-local barycentrics, coverage/contact revision, and domain-scoped half-open leaf resolution. Unsupported, excluded, uncertain or nonpositive support cannot form a density. No caller-supplied patch lists. |
+| Sampling plan | One recoverable draw, probability law and replay identity per ordinal. Binds snapshot, measurement epoch, source scale/units and positive base gain, physical/sampling recipes, `proposalEpoch` and evaluable `proposalKeys`, dimension/branch map versions, purpose (excluding discovery/training/split pilots from estimation), design epoch, independent replicate randomizations and checked half-open intervals disjoint across sequences. Launch identity is `(measurementEpoch, sourceId, replicateId, ordinal)`; changing a proposal label on an existing ordinal never buys a second launch. Global collision-free typed tuple codec throughout. |
+| Incident history and quantity | Legal first arrivals, weighted payloads and closed launches. Shared light-side prefix classification removes identity `C` and straight sheet `T` only for classification; first-arrival eligibility (`hasSpecular && !hasDiffuse`) applies unconditionally to every incident observation BEFORE inspecting scalar magnitude or spectral lanes. Pure reverse-cut specification preserves per-link `T` qualification and `C` identity. Single sink quantity (`rgb-control` without inferred watts, `spectral-contribution` with one explicit `normalizationLaw` and no loose boolean flags, or typed `no-deposit`), explicit unweighted-to-extensive normalization edge, executable child/ancestry closure (`expectedChildCount`, contiguous `0..k-1`, medium stacks, unique event IDs, hemisphere side), and separate sensor versus exclusive energy ledgers. |
+| Range and raw measurement | Atomic commitment of exact reserved ranges over ONE private committed draw set. All denominators (`N_ir`, `N_i`), sequence provenance subtotals, replay intervals and scoped raw reads are derived reductions of that single set. Extensive sums `F_ir(c, h)`, raw density `q_i(c, h) = Σ_r F_ir / (A_c Σ_r N_ir)`, gain-recombined `E(c, h) = Σ_i (g_i/base_i) q_i`, and second-moment upper-triangle-by-rows linear algebra witness (`i*d - i(i-1)/2 + j - i`, `v^T M v >= 0`, IID mean covariance only for `N >= 2`). Output-specific zeros: a zero belongs to one functional on one domain; sampled-zero primary never answers a propagated query. Scoped states (`pending`, `unavailable`, `provisional`, `measured`); a measured read never mints a `CertifiedClaim`. |
+| Ownership and reservation | Current right to commit and checked simultaneous CPU/GPU memory admission across live intervals (including idle retained entries regardless of `phase.active`, transfers with live sources, generation-safe shared dedupe and conservative overlap or refusal for incomparable timelines). Binds one-use commit rights to current install generation and snapshot currency; stale work releases only its own reservation; cancelling a pending replacement leaves compatible committed state untouched. |
 
-Data flows from immutable snapshot → root transactions → raw pages → reconstructed moments →
-local response and restricted RHS → qualified solution → world bindings and matched view products.
-Jobs exchange immutable generations, never another job's mutable accumulators. Derived arrays may
-be streamed, recomputed or discarded only with the corresponding capability and cost recorded.
+### Downstream authorities (predeclared obligations; executable only with first qualified consumer)
+
+| Obligation | First qualified consumer |
+| --- | --- |
+| Physical page codecs, packed triangle storage, progressive worker delivery and attempt/retry protocol | Stage 2b/2c (requires tested encoder/decoder round-trip against dense reference and existing optics worker) |
+| Clipped overlap restriction, conservative reconstruction and fine D1 operator/RHS lease | Stage 2b (reconstruction/restriction) and Stage 3a (fine D1 solve and certificate) |
+| Standalone directional U receiver evaluation, support polygons and explicit eye suffixes | Stage 3b (exact first-arrival U) and Stage 4a–4c (proven response spans, joint sheen, compression) |
+| Physical publication binding, composition policy and pixel ownership | Stage 3c (Stage and detached Preview on both backends) |
+| Bounded 2c/3c interactive feasibility experiments | Stage 2c and 3c execution (hypotheses and bounds live in programme/foundations docs, not production source) |
+
+Data flows from immutable accepted domain and frozen sampling plan → reserved range and commit
+right → closed root histories → atomic range commit into one private committed draw set →
+attributable raw incident measurement (and later reconstruction, Q and U consumers).
+Typed-array payloads follow explicit ownership semantics: `OwnedBytePayload` keeps a private copy
+in its WeakMap ledger, exposes only immutable metadata, and `copyBytes` returns a fresh
+caller-owned copy. `freezeContract` deep-clones owned plain data and rejects raw buffers, typed
+arrays, Maps, Sets, non-plain instances and getter/setter accessors.
 
 ## 2. Emission, units and progressive normalization
 
@@ -115,6 +128,21 @@ K_i      = Recon_{i,N_i}(q_i)                               reconstructed at bas
 E_c      = Σ_i (g_i / baseGain_i) K_i                       linear incident field
 Σ_C A_C K_i(C) = Σ_C F_i(C) / N_i                           componentwise
 ```
+
+Root completeness is executable rather than declared: every non-launch descendant names a
+parent with bounce+1 and split ancestry extended by one child index; the single launch has the
+`launch` event, bounce 0 and empty ancestry; no other history carries the `launch` event; every
+descendant carries a required medium stack and an explicit `expectedChildCount`; terminal and
+cancelled leaves expect no children, and every history has exactly its declared direct children
+with sibling split indices covering contiguous unique values `0..expectedChildCount-1`.
+`expectedChildCount` is the additional closure evidence needed to detect a dropped split branch:
+per-history exact counts plus contiguous indices and the single launch close every branch, so a
+separate root-level total is unnecessary. Malformed descendant/sink entries are refused without
+throwing. Terminal and cancelled leaves have one matching sink; continuing histories carry at
+most one incident observation; sink event IDs are unique. Multiple incident observations along
+a specular lineage use distinct histories and event IDs, while duplicate scoring of one event is
+rejected. Only a complete root with closed terminal leaves enters `N_i`; incomplete, cancelled
+and duplicate root identities are excluded from the denominator.
 
 `F_i` contains W-valued scores summed over roots, **not** deposited physical power of a pass.
 `F_i/N_i` is W, `q_i` and `K_i` are W/m² for h=1. Moments carry the additional units of h.
@@ -197,6 +225,25 @@ a spot. Quantize only after FP64 reference, FP32 accumulation with declared expo
 cancellation/underflow tests. Keep compensated sums or deterministic wider reductions where needed.
 Choose leaf and event sizes per recipe. A full photon log is optional. Replay keys include exact source and
 proposal generations. Unsupported queries fail closed and report the missing functional.
+For the Stage 3b explicit U receiver, surface identity alone never establishes compatibility:
+the query point must lie inside the store's simple, nondegenerate covered support polygon in the
+matching chart, the leaf, snapshot, field generation, response generation, material generation
+and frame generation must match, and coverage states must be distinguishable. Support polygons
+reject duplicate vertices, zero or negligible area, self-intersection and backtracking.
+Barycentric polygons must stay inside the original triangle domain and bind its active
+range/group/triangle identity, so coincident barycentric coordinates on another triangle fail
+as `support-mismatch`; S1 chart polygons preserve legitimate same-chart continuity across
+triangles. Store coverage must agree with incident evidence: `sampled-zero` forbids positive
+events, `supported` requires positive events, and unavailable coverage forbids positive
+evidence. Family and source evidence checks precede any store-wide sampled-zero result: a query
+whose declared family or requested source has no exact incident events returns
+`evidence-unavailable`, even when store coverage is `sampled-zero`; an empty source filter is
+invalid. Selected zero-score evidence returns `sampled-zero`, while missing evidence, an empty
+event list or an unsampled source never becomes an empty radiance result or a measured zero.
+`sampled-zero` is a resolved supported outcome, not an unsupported fallback; uncovered, missing,
+uncertain or withheld support and support/leaf mismatch fail closed. Each source has its own
+kernel call and contribution record (output plus tag), so gain recombination stays attributable
+and no inseparable multi-source aggregate is emitted.
 
 ## 4. Adaptive conservative reconstruction
 
@@ -294,8 +341,10 @@ Test seam phase sweeps. A failing interpolant falls back to measured finite-volu
 ### Path partition
 
 Read a word from the physical source L to the eye E. Remove C (identity/rejected duplicate)
-and T (straight-through sheet) **for classification**. Keep attenuation and provenance. Use
-the actual nonzero scattering terms in the resolved BSDF.
+and T (straight-through sheet) **for classification**. Keep attenuation and provenance. The
+connector C (`C` in the eye-walk alphabet) preserves the complete reverse eye-walk state
+(`allowQ`, `gap`, eligibility) rather than being rejected or resetting state. Use the actual
+nonzero scattering terms in the resolved BSDF.
 
 | Letter | Meaning |
 | --- | --- |
@@ -324,13 +373,23 @@ For a first Q, photons plus the solve own the **maximal contiguous initial run o
 admitted exchange segments**. Everything closer to the eye is sampled explicitly by the
 caustic-only camera estimator. This unique cut partitions paths, irrespective of the direction
 proposal. No cross-class MIS. Within ordinary G3 retain its MIS and ordinary closure.
+At a mixed receiver after at least one S event, arrival scores incident power once for the
+scored diffuse branch and records that event ID. A selected non-S lobe terminates that scored
+branch; a selected S lobe is independently admitted and continues the specular branch with
+bounce+1 and `hasSpecular: true`. The scored diffuse branch ending never terminates the
+independently admitted specular continuation. Multiple incident observations along one
+specular lineage are allowed only with distinct histories and event IDs; re-scoring the same
+event ID is rejected. Proposal weights retain the S-only, full-mixture or
+label-after-direction denominators defined above.
 
-A nontrivially attenuating T is transparent to the class flags, yet D1 `exchange.classify`
-currently rejects such inter-patch connections. Carry an independent segment marker for that
-break. `S Q T Q` therefore cuts at the light-side Q and traverses the sheet explicitly. If a
-qualified new operator includes that transmission, clear the break for that recipe and cut at
-the eye-side Q. The exchange and traversal predicates must switch together. Distinguish unit
-transmission and coincident duplicate crossings. Test multiple connectors around every event.
+Throughout this document `T` means an exchange-breaking straight-sheet transmission: it is
+transparent to the class flags, yet D1 `exchange.classify` rejects such inter-patch connections.
+Carry an independent segment marker for that break. `S Q T Q` therefore cuts at the light-side Q
+and traverses the sheet explicitly. A unit sheet transmission admitted by the current qualified
+exchange link stays traversable and does not set the gap. If a qualified new operator includes
+that transmission, clear the break for that recipe and cut at the eye-side Q. The exchange and
+traversal predicates must switch together. Distinguish unit transmission and coincident duplicate
+crossings. Test multiple connectors around every event.
 
 ### Retained scalar solution
 
@@ -394,7 +453,7 @@ The reference algorithm, in eye order, is
 β = 1, allowQ = true, gap = false
 for each valid hit after segment transmittance:
     if identity: continue
-    if straight sheet chosen: multiply T / branchMass, mark any exchange gap, continue
+    if exchange-breaking straight sheet chosen: multiply T / branchMass, set exchange gap, continue
     if Q present and (allowQ or gap): add β H_Q
     if U present:                    add β H_U(outgoing)   // independent of allowQ
     choose one physical continuation term and direction, including diffuse when needed
@@ -411,6 +470,10 @@ When walking across a retained Q run, only its eye-most vertex can supply that p
 A later U can still supply a different light-side prefix (`S U Q`), even while Q is disabled.
 An intervening S or U, or an exchange break, makes a new Q prefix eligible. At mixed vertices
 score each eligible term once and apply selection probabilities only to continuing paths.
+Identity connector C preserves the incoming `allowQ`/`gap` state without scoring; an
+exchange-breaking straight-sheet T sets `gap` and preserves `allowQ` (a unit transmission
+admitted by the current exchange link does not create a gap); S and U reopen `allowQ`; Q scores
+when `allowQ || gap` and then closes it; `gap` clears after a non-T vertex decision.
 Bound extra traversal with unbiased roulette, separately labelled tail/work caps and measured
 error. A terminal approximation is a labelled fallback. The full state-gated walk is the target.
 
@@ -616,20 +679,31 @@ non-null replacement closure alone protects a mid-tile update.
    restarts by reserving a finite tile interval between field promotions. Never mix samples
    from different fields. Renderers receive fresh transfer buffers, never live engine arrays.
 5. Hidden state suspends work. Cancel, failure, replacement and loss release scratch and
-   leases once, reject late callbacks including ABA, and drain submissions. Preserve only
-   revalidated immutable CPU data on renderer replacement. Restart a crashed worker once
-   from the accepted manifest, then fall back until a changed key or explicit retry.
-   No idle polling. Bind Stage and detached Preview independently on WebGPU and forced
+   leases once, reject late callbacks including ABA and revoked tokens, and drain submissions.
+   Preserve only revalidated immutable CPU data on renderer replacement. Restart a crashed
+   worker once from the accepted manifest, consuming the retry atomically, rotating attempt
+   identity and rejecting obsolete completions; then fall back until a changed key or explicit
+   retry. No idle polling. Bind Stage and detached Preview independently on WebGPU and forced
    WebGL2. Report capable, provisional, withheld, capped and unsupported coverage per term.
+
+Each change class yields one explicit decision per artifact: **reuse-unconditional**,
+**reuse-conditional** (only with a verified `DependencyProof` matching change, artifact,
+dependency, edit identity and the current artifact key), **invalidate**, or **delegate** to the
+incumbent
+ordinary render, shadow or transport owner. G4 isolation never prevents an ordinary owner from
+performing its own required invalidation. Material changes (roughness, IOR, absorption and
+lobe composition) make accumulated incident fields and remote receivers or earlier misses
+conditional or invalidated; unchanged receiver coverage never proves field validity. Missing,
+stale, unverified or unknown dependency proofs default to withholding, never reuse.
 
 | Change | Reuse boundary |
 | --- | --- |
-| Camera motion, projection, viewport | Drop affected tiles/history. Consume valid world light without launching new world sampling, exchange or view accumulation during motion. Exposure and grading never enter physical keys. |
+| Camera motion, projection, viewport | Drop affected tiles/history and invalidate cached directional U radiance while preserving incident evidence. Consume valid world light without launching new world sampling, exchange or view accumulation during motion. Exposure and grading never enter physical keys. |
 | Gain only | Reuse raw source channels and frozen PDFs with `g'/baseGain` (unit basis 1). Positive→zero hides data. Zero→positive re-enables a retained channel, otherwise emit a fresh stratum. A zero-light edit that removes an emitter surface, changes sky or sampling support is not gain only. Recompute statistics, projections, RHS, ordinary dependencies and tiles. |
 | Final response only | Re-evaluate only with sufficient moments and a proof that coverage, frame, earlier S transport, other paths through that material and source proposals remain valid. Otherwise replay/retrace. Any change of exchange response requires global closure. |
 | Source shape, spectrum, position, direction, profile | Retrace the affected source(s), also other channels if emitter geometry, shadowing, global band recipe or medium changed. Invalidate any guide/table based on obsolete data. |
 | Geometry, roughness, IOR, Beer, coverage, pins, material lobe, weather, fog | Broad invalidation including earlier misses and hidden channels unless complete dependency proofs permit selective reuse. Retest remote effects, basis, V1 install and ordinary operator. Unknown dependencies rebuild. |
-| Refinement or storage pressure | Refine only with §4 history rules. A different exchange partition invalidates the corresponding operator, factors, gather and solution. Eviction only removes unleased reproducible detail. Lost channels lose exact gain reuse and trigger replay. |
+| Refinement or storage pressure | Refine only with §4 history rules. A different exchange partition invalidates the corresponding operator, factors, gather and solution. Conditional preservation needs a verified edit-scoped proof; pending publications whose inputs are invalidated are invalidated, not promoted. Eviction only removes unleased reproducible detail. Lost channels lose exact gain reuse and trigger replay. |
 | Gesture, Escape, Save, Undo/Redo, asset arrival, new project | Keep preview tokens separate. Restore compatible accepted leases on cancel. Revalidate dependencies with fresh acceptance and operation tokens even when bytes recur. No persisted derived data. A Save with unchanged inputs needs no physical rebuild. |
 
 ### Capacity admission
@@ -642,6 +716,23 @@ geometry, BVH build and coverage, D1/D2/D3 rows, old state and factors, G2 targe
 G3 sums, lights, staged textures and pending transfers. Distinguish CPU, GPU, transferred
 ownership and duplicate copies, allocator overhead, driver padding and device headroom. Compute
 the maximum of simultaneous live allocations over actual phases. A missing term is unmeasured.
+Simultaneous admission combines overlapping plans rather than trusting per-plan headroom:
+plans share headroom owner, reservation and ordered phase timelines; every phase lists all
+live entries explicitly. Shared allocations dedupe once per frame only when physical identity
+matches: domain + sharedKey + generationKey with consistent bytes, category, generation state
+and live flag; a duplicate physical identity inside one plan is refused, and distinct resident
+generations are charged independently even when they share a logical key. Independent
+allocations sum per plan occurrence; transfer entries require their source live in the same
+phase and both overlapping generations count; retained-but-live generations count and are
+reported as a subset breakdown. Every listed live entry is charged regardless of `phase.active`,
+and ordered phase lists are compared structurally including length, so idle retained bytes cannot
+hide from the peak. Refusal reports the phase/domain/category/offending entry/plan. The admission
+contract enforces the 128 MiB CPU and 64 MiB GPU policy ceilings and is not a competing
+production allocation authority. Bounded 2c/3c feasibility manifests distribute explicit
+measurements for first useful illumination, accepted-edit recovery, settling and concurrent
+D1/G3 contention across the experiments; every experiment declares at least one measurement
+and their union covers all four kinds, each with start/end markers and a cap key; their
+`correctnessGate` is false and they are not scheduled CI or performance gates.
 
 ```text
 N = Σ_i Σ_r N_ir
