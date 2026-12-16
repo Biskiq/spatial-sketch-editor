@@ -145,8 +145,8 @@ but is never in a style domain.
 | refused cells | 20,839 | 49,102 |
 | chart cell (coarsened factor) | 0.16 m (1) | 0.28 m (1) |
 | GPU bytes (attributes + indices) | 5,496,384 | 4,941,016 |
-| frame call, WebGPU | 4.27 ms | 4.40 ms (physical 4.33) |
-| frame call, WebGL2 | 4.30 ms | 4.07 ms (physical 3.90) |
+| frame call, WebGPU | 5.30 ms | 5.09 ms (physical 4.81) |
+| frame call, WebGL2 | 3.93 ms | 4.26 ms (physical 4.75) |
 
 Mark byte accounting is per vertex: position 12 + uv 8 + pigment 12 + params 16
 + phase 4 = **52 B per vertex**, plus 4 B per index. The reported
@@ -181,7 +181,7 @@ Checks that passed on **both** backends with 0 browser/shader errors:
 - **Camera-only LOD:** perspective zoom, orthographic wide/close
   (`ortho(1.8)`, `ortho(0.42)`) and grazing-angle projection (`grazing(6°)`)
   leave every qualified layout byte-identical; each LOD plate changes
-  84,106–342,902 styled pixels with **0 leak pixels**, keeps the qualified
+  84,106–342,906 styled pixels with **0 leak pixels**, keeps the qualified
   mark count and keyed ink, and renders the `fwidth` continuous refinement /
   coverage prefilter. Plates: `illustrated-ortho-wide`,
   `illustrated-ortho-close`, `illustrated-grazing`.
