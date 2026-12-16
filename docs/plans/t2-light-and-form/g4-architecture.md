@@ -587,8 +587,8 @@ No change to incumbent G3's projection, spectral switch or ordinary colour contr
 
 ### Worker and presentation lifecycle
 
-Use the existing `optics/protocol.ts`, client and `scene.worker.ts` with a discriminated
-`photons` product and cancellation by job ID. Extend the single installation barrier.
+Use the existing bounded scene worker (`optics/scene-host.ts`, client and `scene.worker.ts`)
+with a `photons` product recipe and cancellation by token ID. Extend the single installation barrier.
 Coordinate with [I1/I2](./instrument.md) through install, request, cancel and release semantics.
 No worker-visible scene graph. A token binds snapshot, dependency signature, purpose, producer
 and encoding version, seed range, pass/quality, ownership mask, operation generation and leases.

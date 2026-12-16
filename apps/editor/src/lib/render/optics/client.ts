@@ -8,13 +8,23 @@ import {
 	type OpticalPurpose,
 	type OpticalRequestDescriptor,
 } from './coordinator';
-import type { Request, Response } from './protocol';
+import { createBoundedWorkerClient, type BoundedWorkerLike } from './bounded-worker';
+import { MAX_BOUNDED_PAGE_BYTES, type BoundedHandle, type ProductToken } from './bounded-protocol';
+import { decodePayload, encodePackedPayload, encodeReferencePayload } from './payload';
+import {
+	SCENE_MANIFEST_VERSION,
+	SCENE_PAGE_RANGE,
+	SCENE_RECIPES,
+	type QueryOutput,
+	type SolidTableOutput,
+} from './scene-recipes';
 import { planMeshUploads } from './upload-batches';
 import {
 	sameEpoch,
 	uncertainty,
 	type Epoch,
 	type Install,
+	type MeshBytes,
 	type Query,
 	type QueryResult,
 	type SolidMedium,
@@ -26,99 +36,33 @@ export type SolidTableOutcome =
 	| { status: 'refused'; reason: string }
 	| { status: 'superseded' | 'cancelled' | 'error'; reason: string };
 
-type WorkRequest = Exclude<Request, { kind: 'cancel' }>;
-type Pending = {
-	resolve(value: Response): void;
-	reject(reason: unknown): void;
-	/** Non-final G3 passes under the same id. */
-	progress?(value: Response): void;
-	/** True after cancellation was requested; normal replies are ignored. */
-	cancelling: boolean;
-	/** True when posting the cancel message threw; the worker may still own the job. */
-	cancelDispatchFailed: boolean;
-	/** The worker confirmed the cancelled job actually settled. */
-	acknowledgeCancel(): void;
-	/** The worker's terminal reply proves settlement after cancel dispatch failed. */
-	retireCancelled(): void;
-};
+type Recipe = (typeof SCENE_RECIPES)[keyof typeof SCENE_RECIPES];
+
 let nextWorldScope = 0;
 const optionsSignalAborted = (signal?: AbortSignal) => signal?.aborted === true;
+/** The scene dependency every product token of an installed snapshot carries. */
+const SCENE_DEPENDENCY = 'v1-scene';
 
-type JobHost = {
-	epoch(): Epoch;
-	lifetime(): AbortSignal;
-	accept(): Promise<Install>;
-	stale(expected: Epoch, signal: AbortSignal): boolean;
-	request(
-		message: WorkRequest,
-		signal?: AbortSignal,
-		progress?: (value: Response) => void,
-	): Promise<Response>;
-	incompleteGeometry(): string | null;
-	id(): number;
-	rejected(): void;
-};
+/** Mesh arrays are fresh capture scratch: only they transfer, everything else is copied. */
+function meshBuffers(meshes: readonly MeshBytes[]): Set<ArrayBufferLike> {
+	const owned = new Set<ArrayBufferLike>();
+	for (const mesh of meshes) {
+		owned.add(mesh.position.buffer);
+		if (mesh.index) owned.add(mesh.index.buffer);
+		for (const { values } of Object.values(mesh.attributes)) owned.add(values.buffer);
+	}
+	return owned;
+}
 
 /**
- * One worker job on the accepted World (D1 solve or G3 tile). Nothing from an
- * obsolete epoch, or from geometry that became incomplete meanwhile, is
- * delivered: progress included.
+ * The production V1/D1/G3 worker client. Work crosses the boundary only as
+ * I1's four bounded families: the accepted capture is an InstallSnapshot
+ * whose acknowledgement carries the install result; every query, table, solve
+ * and tile is a RequestProduct whose packed payload pages are released after
+ * decoding; Cancel holds the coordinator's slot until the worker proves the
+ * cancelled work settled; a crash restarts once and repeated failure keeps
+ * passive fallback until the accepted key changes or Retry.
  */
-async function work<O extends { status: string; epoch: Epoch }>(
-	host: JobHost,
-	message: (id: number, epoch: Epoch) => WorkRequest,
-	read: (response: Response) => O | null,
-	signal?: AbortSignal,
-	progress?: (outcome: O) => void,
-): Promise<O | { status: 'cancelled' | 'superseded'; epoch: Epoch; reason: string }> {
-	const expected = host.epoch();
-	const lifetime = host.lifetime();
-	const combined = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
-	const refused = (status: 'cancelled' | 'superseded', reason: string) => ({
-		status,
-		epoch: expected,
-		reason,
-	});
-	if (combined.aborted) return refused('cancelled', 'cancelled');
-	const install = await host.accept();
-	if (host.stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
-	if (install.status !== 'installed') return refused('superseded', install.reason);
-	const fit = () => !host.stale(expected, combined) && host.incompleteGeometry() === null;
-	try {
-		const response = await host.request(message(host.id(), expected), combined, (value) => {
-			const outcome = read(value);
-			if (outcome && fit()) progress?.(outcome);
-		});
-		if (host.stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
-		// Geometry that became incomplete during the job makes the reply unfit, as for queries.
-		const lost = host.incompleteGeometry();
-		if (lost !== null) return refused('superseded', 'incomplete-world:' + lost);
-		return read(response) ?? refused('cancelled', 'unexpected-worker-response');
-	} catch {
-		host.rejected();
-		return combined.aborted
-			? refused('cancelled', 'cancelled')
-			: refused('superseded', 'worker-job-error');
-	}
-}
-
-/** Mesh arrays are fresh capture scratch. Only the worker owns them after posting. */
-function meshTransfers(meshes: readonly import('./types').MeshBytes[]): ArrayBuffer[] {
-	return meshes.flatMap((mesh) =>
-		[
-			mesh.position,
-			mesh.index,
-			...Object.values(mesh.attributes).map(({ values }) => values),
-		].flatMap((array) => (array ? [array.buffer as ArrayBuffer] : [])),
-	);
-}
-
-function installTransfers(message: WorkRequest): ArrayBuffer[] {
-	if (message.kind === 'install') return meshTransfers(message.update.meshes);
-	if (message.kind === 'upload-meshes') return meshTransfers(message.meshes);
-	return [];
-}
-
 export function createWorldOpticalQueries(
 	roots: () => readonly Object3D[],
 	suspended: () => boolean = () => false,
@@ -130,30 +74,49 @@ export function createWorldOpticalQueries(
 	const capture = createOpticalCapture();
 	const project = 'world:' + ++nextWorldScope;
 	let epoch: Epoch = { project, source: 0, assets: 0, acceptance: 0 };
-	let worker: Worker | null = null;
 	let lease: CaptureLease | null = null;
+	/** The accepted snapshot `lease` describes; any other means a full capture. */
+	let leased: { readonly snapshotId: string; readonly generation: number } | null = null;
 	let controller = new AbortController();
 	let disposed = false;
-	let serial = 0;
 	let settled: Install | null = null;
 	let building: Promise<Install> | null = null;
 	let queue = Promise.resolve();
-	const pending = new Map<number, Pending>();
+	let tokenSerial = 0;
 	let rejectedJobs = 0;
-	let workerFailures = 0;
-	let workerRestarts = 0;
-	let passiveFallback = false;
-	let passiveKey: string | null = null;
-	let uploadSerial = 0;
 	let uploadBatches = 0;
 	let uploadBytes = 0;
 	let peakUploadBatchBytes = 0;
 	let peakMeshUploadBytes = 0;
 	let discardedUploads = 0;
+	const generation = () => coordinator?.stats().deviceGeneration ?? 0;
+	const worker = createBoundedWorkerClient({
+		createWorker: () => spawnWorker() as unknown as BoundedWorkerLike,
+		// The next accepted request recaptures the whole World on the new realm.
+		restoreManifest: () => 'on-demand',
+		deviceGeneration: generation,
+	});
 	const stale = (expected: Epoch, signal: AbortSignal) =>
 		signal.aborted || suspended() || !sameEpoch(epoch, expected);
-	const revisionKey = () => `${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
-	const epochKey = () => JSON.stringify(epoch);
+	const revisionOf = (at: Epoch) => `${at.source}:${at.assets}:${at.acceptance}`;
+	const revisionKey = () => revisionOf(epoch);
+	const epochKey = (at: Epoch = epoch) => JSON.stringify(at);
+	const snapshotIdOf = (at: Epoch) => `${at.project}/${revisionOf(at)}`;
+	/** True while the worker's accepted snapshot is the one this client installed. */
+	const resident = () => {
+		const stats = worker.stats();
+		return (
+			leased !== null &&
+			stats.snapshotId === leased.snapshotId &&
+			stats.snapshotGeneration === leased.generation &&
+			!stats.passiveFallback
+		);
+	};
+	const currentInstall = () => (settled !== null && resident() ? settled : null);
+	const passiveFor = (at: Epoch) => {
+		const stats = worker.stats();
+		return stats.passiveFallback && stats.passiveKey === epochKey(at);
+	};
 
 	function syncCoordinator(): void {
 		coordinator?.bindAccepted({
@@ -164,151 +127,130 @@ export function createWorldOpticalQueries(
 	}
 	syncCoordinator();
 
-	function clearPassiveFallbackOnChangedKey(): void {
-		if (!passiveFallback) return;
-		const key = epochKey();
-		if (key === passiveKey) return;
-		passiveFallback = false;
-		passiveKey = null;
-		workerRestarts = 0;
-	}
-
-	function dropWorker(reason: unknown): void {
-		worker?.terminate();
-		worker = null;
-		lease = null;
-		settled = null;
-		building = null;
-		for (const { reject } of pending.values()) reject(reason);
-		pending.clear();
+	/**
+	 * One product on the accepted snapshot. Payload pages are decoded as they
+	 * complete; non-final payloads go to `progress`. Leases are released once
+	 * the final page arrived (the worker refuses Release of a live token).
+	 */
+	function product<T>(
+		recipe: Recipe,
+		at: Epoch,
+		value: unknown,
+		signal: AbortSignal,
+		purpose: string,
+		progress?: (value: T) => void,
+	): Promise<T> {
+		const snapshotId = worker.snapshotId();
+		if (snapshotId === null || !resident())
+			return Promise.reject(new Error('snapshot-not-acknowledged'));
+		if (signal.aborted) return Promise.reject(signal.reason ?? new Error('cancelled'));
+		const encoded = encodePackedPayload(value, MAX_BOUNDED_PAGE_BYTES);
+		const token: ProductToken = {
+			id: ++tokenSerial,
+			project: at.project,
+			epoch: at,
+			acceptedRevision: revisionOf(at),
+			dependencySignature: SCENE_DEPENDENCY,
+			producer: recipe.name,
+			producerVersion: recipe.version,
+			purpose,
+			deviceGeneration: generation(),
+		};
+		const pages: ArrayBuffer[] = [];
+		const leases: BoundedHandle[] = [];
+		let result: { readonly value: T } | null = null;
+		const request = worker.requestProduct(
+			{
+				family: 'request-product',
+				token,
+				snapshotId,
+				recipe: {
+					name: recipe.name,
+					version: recipe.version,
+					sourceMask: [],
+					pathMask: [],
+					pageRange: SCENE_PAGE_RANGE,
+					resolution: 1,
+					seedRange: [0, 0],
+				},
+				input: encoded.schema,
+				inputBuffers: encoded.buffers,
+			},
+			{
+				onPage: (page) => {
+					pages.push(page.bytes);
+					leases.push(page.lease);
+					if (page.payload === undefined) return;
+					const decoded = decodePayload<T>(page.payload, pages);
+					pages.length = 0;
+					if (page.final) result = { value: decoded };
+					else progress?.(decoded);
+				},
+			},
+		);
+		const abort = () => request.cancel();
+		signal.addEventListener('abort', abort, { once: true });
+		return request.promise.then(
+			() => {
+				signal.removeEventListener('abort', abort);
+				worker.release(leases, token.id);
+				if (result === null) throw new Error('product-without-payload');
+				return result.value;
+			},
+			(error: unknown) => {
+				signal.removeEventListener('abort', abort);
+				throw error;
+			},
+		);
 	}
 
 	/**
-	 * A crash retires the worker realm. Restart once from the current accepted
-	 * manifest on the next request; repeated failure keeps passive fallback
-	 * until the accepted key changes or Retry is called. No restart loop.
+	 * One worker job on the accepted World (D1 solve or G3 tile). Nothing from an
+	 * obsolete epoch, or from geometry that became incomplete meanwhile, is
+	 * delivered: progress included.
 	 */
-	function workerCrashed(reason: string): void {
-		if (disposed) return;
-		dropWorker(new Error(reason));
-		workerFailures += 1;
-		if (workerRestarts === 0) {
-			workerRestarts += 1;
-			return;
-		}
-		passiveFallback = true;
-		passiveKey = epochKey();
-	}
-
-	function ensureWorker(): Worker {
-		if (worker) return worker;
-		const next = spawnWorker();
-		worker = next;
-		next.onmessage = ({ data }: MessageEvent<Response>) => {
-			if (worker !== next) return;
-			const entry = pending.get(data.id);
-			if (data.kind === 'cancel-ack') {
-				if (entry?.cancelling === true) entry.acknowledgeCancel();
-				return;
-			}
-			if (entry === undefined) return;
-			// While a cancellation is pending, normal replies cannot release the
-			// scheduling slot; only the worker's cancel-ack or termination can —
-			// unless cancel dispatch failed, when a terminal reply is the worker's
-			// only evidence that the still-live job actually settled.
-			if (entry.cancelling) {
-				if (entry.cancelDispatchFailed) {
-					if (data.kind === 'trace' && !data.final) return;
-					entry.retireCancelled();
-				}
-				return;
-			}
-			if (data.kind === 'trace' && !data.final) entry.progress?.(data);
-			else entry.resolve(data);
-		};
-		next.onerror = () => {
-			if (worker === next) workerCrashed('optical-worker-error');
-		};
-		next.onmessageerror = () => {
-			if (worker === next) workerCrashed('optical-worker-message-error');
-		};
-		return next;
-	}
-
-	function request(
-		message: WorkRequest,
+	async function work<O extends { status: string; epoch: Epoch }>(
+		recipe: Recipe,
+		job: unknown,
+		purpose: string,
 		signal?: AbortSignal,
-		progress?: (value: Response) => void,
-	) {
-		if (passiveFallback) return Promise.reject(new Error('optical-worker-passive-fallback'));
-		const target = ensureWorker();
-		return new Promise<Response>((resolve, reject) => {
-			let entry: Pending;
-			const finish = () => {
-				if (pending.get(message.id) === entry) pending.delete(message.id);
-				signal?.removeEventListener('abort', abort);
-			};
-			const abort = () => {
-				if (entry.cancelling || pending.get(message.id) !== entry) return;
-				// Do not release the worker scheduling slot yet: the legacy worker
-				// may still be executing this job. Keep the request registered until
-				// its cancel-ack arrives, or until the worker is terminated/dropped.
-				entry.cancelling = true;
-				if (target !== worker) {
-					finish();
-					reject(signal?.reason ?? 'cancelled');
-					return;
-				}
-				try {
-					target.postMessage({
-						kind: 'cancel',
-						id: message.id,
-						...(message.kind === 'upload-meshes' ? { uploadId: message.uploadId } : {}),
-					} satisfies Request);
-				} catch {
-					// No cancel message was delivered; the worker may still execute this
-					// job. Keep the request pending so the coordinator cannot release
-					// the slot until a terminal reply or worker termination confirms
-					// settlement.
-					entry.cancelDispatchFailed = true;
-				}
-			};
-			entry = {
-				cancelling: false,
-				cancelDispatchFailed: false,
-				progress,
-				resolve: (value) => {
-					finish();
-					resolve(value);
-				},
-				reject: (reason) => {
-					finish();
-					reject(reason);
-				},
-				acknowledgeCancel: () => {
-					finish();
-					reject(signal?.reason ?? 'cancelled');
-				},
-				retireCancelled: () => {
-					finish();
-					reject(signal?.reason ?? 'cancelled');
-				},
-			};
-			try {
-				signal?.throwIfAborted();
-			} catch (error) {
-				reject(error);
-				return;
-			}
-			pending.set(message.id, entry);
-			signal?.addEventListener('abort', abort, { once: true });
-			try {
-				target.postMessage(message, installTransfers(message));
-			} catch (error) {
-				finish();
-				reject(error);
-			}
+		progress?: (outcome: O) => void,
+	): Promise<O | { status: 'cancelled' | 'superseded'; epoch: Epoch; reason: string }> {
+		const expected = epoch;
+		const lifetime = controller.signal;
+		const combined = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+		const refused = (status: 'cancelled' | 'superseded', reason: string) => ({
+			status,
+			epoch: expected,
+			reason,
 		});
+		if (combined.aborted) return refused('cancelled', 'cancelled');
+		const install = await accept();
+		if (stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
+		if (install.status !== 'installed') return refused('superseded', install.reason);
+		const fit = () => !stale(expected, combined) && incompleteGeometry() === null;
+		try {
+			const { outcome } = await product<{ outcome: O }>(
+				recipe,
+				expected,
+				{ epoch: expected, job },
+				combined,
+				purpose,
+				(value) => {
+					if (fit()) progress?.(value.outcome);
+				},
+			);
+			if (stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
+			// Geometry that became incomplete during the job makes the reply unfit, as for queries.
+			const lost = incompleteGeometry();
+			if (lost !== null) return refused('superseded', 'incomplete-world:' + lost);
+			return outcome;
+		} catch {
+			rejectedJobs++;
+			return combined.aborted
+				? refused('cancelled', 'cancelled')
+				: refused('superseded', 'worker-job-error');
+		}
 	}
 
 	function invalidate(kind: 'source' | 'assets' = 'source') {
@@ -318,7 +260,6 @@ export function createWorldOpticalQueries(
 		epoch = { ...epoch, [kind]: epoch[kind] + 1, acceptance: epoch.acceptance + 1 };
 		settled = null;
 		building = null;
-		clearPassiveFallbackOnChangedKey();
 		syncCoordinator();
 	}
 
@@ -331,93 +272,81 @@ export function createWorldOpticalQueries(
 			return { status, epoch: expected, reason };
 		};
 		if (!current()) return Promise.resolve(refused('refused', 'world-not-accepted'));
-		if (passiveFallback && passiveKey === epochKey())
-			return Promise.resolve(refused('refused', 'worker-passive-fallback'));
+		if (passiveFor(expected)) return Promise.resolve(refused('refused', 'worker-passive-fallback'));
 		const incomplete = incompleteGeometry();
 		if (incomplete !== null)
 			return Promise.resolve(refused('refused', 'incomplete-world:' + incomplete));
-		if (settled?.status === 'installed' && sameEpoch(settled.epoch, expected))
-			return Promise.resolve(settled);
+		const installed = currentInstall();
+		if (installed?.status === 'installed' && sameEpoch(installed.epoch, expected))
+			return Promise.resolve(installed);
 		if (building) return building;
 		const job = queue.then(async (): Promise<Install> => {
 			if (!current()) return refused('superseded', 'obsolete-acceptance');
-			let uploadId: number | null = null;
-			const discardUpload = () => {
-				if (uploadId === null) return;
-				const discarded = uploadId;
-				uploadId = null;
-				if (worker !== null) {
-					try {
-						worker.postMessage({ kind: 'cancel', id: -1, uploadId: discarded } satisfies Request);
-					} catch {
-						// A dead worker has already released its staged bytes.
-					}
-				}
-				discardedUploads += 1;
-			};
 			try {
-				const captured = await capture(roots(), expected, lease, signal);
+				// A delta is only valid against the snapshot the worker still holds.
+				const base = resident() ? lease : null;
+				const captured = await capture(roots(), expected, base, signal);
 				if (!current()) return refused('superseded', 'obsolete-acceptance');
-				const update = captured.update;
-				let stagedMeshKeys: string[] | undefined;
-				if (update.meshes.length > 0) {
-					const plan = planMeshUploads(update.meshes);
-					uploadBatches += plan.batches.length;
-					uploadBytes += plan.totalBytes;
-					peakUploadBatchBytes = Math.max(peakUploadBatchBytes, plan.peakBatchBytes);
-					peakMeshUploadBytes = Math.max(peakMeshUploadBytes, plan.peakMeshBytes);
-					uploadId = ++uploadSerial;
-					stagedMeshKeys = [];
-					for (const batch of plan.batches) {
-						if (!current()) {
-							discardUpload();
-							return refused('superseded', 'obsolete-acceptance');
-						}
-						const uploadResponse = await request(
-							{ kind: 'upload-meshes', id: ++serial, uploadId, epoch: expected, meshes: batch },
-							signal,
-						);
-						if (uploadResponse.kind !== 'upload-meshes' || !uploadResponse.ok) {
-							throw new Error(
-								uploadResponse.kind === 'upload-meshes'
-									? (uploadResponse.reason ?? 'upload-failed')
-									: 'unexpected-worker-response',
-							);
-						}
-						stagedMeshKeys.push(...batch.map((mesh) => mesh.key));
-					}
-					if (!current()) {
-						discardUpload();
-						return refused('superseded', 'obsolete-acceptance');
-					}
-				}
-				// Drain an in-flight install before preparing the next delta, even when its output is obsolete.
-				const response = await request(
-					stagedMeshKeys === undefined
-						? { kind: 'install', id: ++serial, update }
-						: {
-								kind: 'install',
-								id: ++serial,
-								update: { ...update, meshes: [] },
-								stagedMeshKeys,
-							},
-					signal,
+				const { update } = captured;
+				const plan = planMeshUploads(update.meshes);
+				uploadBatches += plan.batches.length;
+				uploadBytes += plan.totalBytes;
+				peakUploadBatchBytes = Math.max(peakUploadBatchBytes, plan.peakBatchBytes);
+				peakMeshUploadBytes = Math.max(peakMeshUploadBytes, plan.peakMeshBytes);
+				const owned = meshBuffers(update.meshes);
+				const encoded = encodeReferencePayload(
+					{ update: { ...update, meshes: [] }, meshes: update.meshes },
+					(buffer) => owned.has(buffer),
 				);
-				uploadId = null;
-				if (response.kind !== 'install') throw new Error('unexpected-worker-response');
-				const result = response.result;
-				if (result.status === 'installed') lease = captured.lease;
-				else {
-					dropWorker(new Error(result.reason));
-					rejectedJobs++;
+				const byteLength = encoded.buffers.reduce((sum, bytes) => sum + bytes.byteLength, 0);
+				const snapshotId = snapshotIdOf(expected);
+				const ack = await worker.installSnapshot(
+					{
+						family: 'install-snapshot',
+						requestId: worker.nextRequestId(),
+						epoch: expected,
+						acceptedRevision: revisionOf(expected),
+						dependencySignature: SCENE_DEPENDENCY,
+						snapshotId,
+						manifest: {
+							version: SCENE_MANIFEST_VERSION,
+							hash: epochKey(expected),
+							geometryHash: '',
+							coverageHash: '',
+							textureHash: '',
+							byteLength,
+						},
+						changed: encoded.buffers.map((bytes, index) => ({
+							name: `c${index}`,
+							bytes,
+							byteLength: bytes.byteLength,
+						})),
+						content: encoded.schema,
+						released: [],
+					},
+					{ signal },
+				);
+				if (!ack.ok) {
+					// An abandoned install never reached its commit; any other refusal
+					// leaves the worker scene untrusted, so the next capture is whole.
+					if (ack.reason === 'cancelled') discardedUploads += 1;
+					else {
+						lease = null;
+						leased = null;
+					}
+					return current()
+						? refused('refused', ack.reason ?? 'install-refused')
+						: refused('superseded', 'obsolete-acceptance');
 				}
+				const result = ack.detail as Install;
+				lease = captured.lease;
+				leased = { snapshotId, generation: worker.stats().snapshotGeneration };
 				if (!current()) return refused('superseded', 'obsolete-acceptance');
-				const incomplete = incompleteGeometry();
-				if (incomplete !== null) return refused('refused', 'incomplete-world:' + incomplete);
+				const lost = incompleteGeometry();
+				if (lost !== null) return refused('refused', 'incomplete-world:' + lost);
 				settled = result;
 				return result;
 			} catch (error) {
-				discardUpload();
 				return current()
 					? refused('refused', error instanceof Error ? error.message : 'optical-capture-error')
 					: refused('superseded', 'obsolete-acceptance');
@@ -440,20 +369,23 @@ export function createWorldOpticalQueries(
 		const unavailable = (reason: string) => queries.map(() => uncertainty(reason));
 		if (combined.aborted) return unavailable('cancelled');
 		if (queries.length > 4096) return unavailable('query-batch-budget');
-		if (passiveFallback) return unavailable('worker-passive-fallback');
+		if (passiveFor(expected)) return unavailable('worker-passive-fallback');
 		const install = await accept();
 		if (stale(expected, combined)) return unavailable('superseded');
 		if (install.status !== 'installed') return unavailable(install.reason);
 		try {
-			const response = await request(
-				{ kind: 'query', id: ++serial, epoch: expected, queries },
+			const { results } = await product<QueryOutput>(
+				SCENE_RECIPES.query,
+				expected,
+				{ epoch: expected, queries },
 				combined,
+				'visibility',
 			);
 			if (stale(expected, combined)) return unavailable('superseded');
 			const incomplete = incompleteGeometry();
 			if (incomplete !== null) return unavailable('incomplete-world:' + incomplete);
-			return response.kind === 'query'
-				? response.results
+			return results.length === queries.length
+				? results
 				: unavailable('unexpected-worker-response');
 		} catch {
 			rejectedJobs++;
@@ -523,17 +455,6 @@ export function createWorldOpticalQueries(
 		} as unknown as T;
 	}
 
-	const jobs: JobHost = {
-		epoch: () => epoch,
-		lifetime: () => controller.signal,
-		accept,
-		stale,
-		request,
-		incompleteGeometry,
-		id: () => ++serial,
-		rejected: () => void rejectedJobs++,
-	};
-
 	/** One retained diffuse epoch on the accepted World; never installs a stale result. */
 	const diffuse = (job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome> =>
 		coordinated(
@@ -549,10 +470,10 @@ export function createWorldOpticalQueries(
 			),
 			signal,
 			(combined) =>
-				work(
-					jobs,
-					(id, at) => ({ kind: 'diffuse', id, epoch: at, job }),
-					(r) => (r.kind === 'diffuse' ? r.outcome : null),
+				work<DiffuseOutcome>(
+					SCENE_RECIPES.diffuse,
+					job,
+					job.display?.level === 'fine' ? 'refined' : 'coarse',
 					combined,
 				),
 			{
@@ -578,14 +499,7 @@ export function createWorldOpticalQueries(
 				},
 			}),
 			signal,
-			(combined) =>
-				work(
-					jobs,
-					(id, at) => ({ kind: 'trace', id, epoch: at, job }),
-					(r) => (r.kind === 'trace' ? r.outcome : null),
-					combined,
-					onPass,
-				),
+			(combined) => work<TraceOutcome>(SCENE_RECIPES.trace, job, 'settled', combined, onPass),
 			{
 				coalesceKey: `trace-g3|${job.view.key}|${job.sources.key}|${job.view.width}x${job.view.height}`,
 			},
@@ -611,22 +525,16 @@ export function createWorldOpticalQueries(
 				reason: install.status === 'installed' ? 'superseded' : install.reason,
 			};
 		try {
-			const response = await request(
-				{
-					kind: 'solid-table',
-					id: ++serial,
-					epoch: expected,
-					mesh,
-					medium,
-					materialIndices,
-				},
+			const response = await product<SolidTableOutput>(
+				SCENE_RECIPES.solidTable,
+				expected,
+				{ epoch: expected, mesh, medium, materialIndices },
 				combined,
+				'visibility',
 			);
 			if (stale(expected, combined)) return aborted();
 			const lost = incompleteGeometry();
 			if (lost !== null) return { status: 'superseded', reason: 'incomplete-world:' + lost };
-			if (response.kind !== 'solid-table')
-				return { status: 'error', reason: 'unexpected-worker-response' };
 			if (response.table !== null) return { status: 'ready', table: response.table };
 			const reason = response.reason ?? 'solid-table-refused';
 			if (reason === 'superseded') return { status: 'superseded', reason };
@@ -730,45 +638,44 @@ export function createWorldOpticalQueries(
 		/** The current accepted epoch (G3 hides a tile of any other). */
 		epoch: () => epoch,
 		invalidate,
-		stats: () => ({
-			rejectedJobs,
-			install: settled,
-			workerFailures,
-			workerRestarts,
-			passiveFallback,
-			uploadBatches,
-			uploadBytes,
-			peakUploadBatchBytes,
-			peakMeshUploadBytes,
-			discardedUploads,
-		}),
+		stats: () => {
+			const bounded = worker.stats();
+			return {
+				rejectedJobs,
+				install: currentInstall(),
+				workerFailures: bounded.workerFailures,
+				workerRestarts: bounded.restarts,
+				passiveFallback: bounded.passiveFallback,
+				uploadBatches,
+				uploadBytes,
+				peakUploadBatchBytes,
+				peakMeshUploadBytes,
+				discardedUploads,
+				/** The bounded boundary itself: realm, snapshot, leases, cancellations. */
+				bounded,
+			};
+		},
 		/** Reset repeat-failure fallback after a changed key or explicit Retry. */
 		retry(): void {
 			if (disposed) return;
-			passiveFallback = false;
-			passiveKey = null;
-			workerRestarts = 0;
-			if (worker === null) return;
-			dropWorker(new Error('optical-worker-retry'));
+			worker.retry();
 		},
 		/** Renderer replacement: old-generation work cannot publish into it. */
-		setDeviceGeneration(generation: number): void {
+		setDeviceGeneration(next: number): void {
 			if (disposed) return;
-			coordinator?.setDeviceGeneration(generation);
+			coordinator?.setDeviceGeneration(next);
 			// Preserve only immutable CPU data: drop the realm and let the next
-			// accepted request reinstall the current manifest on the new generation.
-			if (worker !== null) dropWorker(new Error('device-generation-changed'));
-			workerFailures = 0;
-			workerRestarts = 0;
-			passiveFallback = false;
-			passiveKey = null;
+			// accepted request reinstall the whole manifest on the new generation.
+			worker.setDeviceGeneration(next);
+			lease = null;
+			leased = null;
 			syncCoordinator();
 		},
 		coordinatorStats: () => coordinator?.stats() ?? null,
 		dispose() {
 			disposed = true;
 			controller.abort('disposed');
-			dropWorker(new Error('disposed'));
+			worker.dispose();
 		},
 	};
 }

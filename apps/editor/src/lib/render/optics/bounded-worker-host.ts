@@ -27,23 +27,54 @@ import {
 	type Release,
 	type RequestProduct,
 } from './bounded-protocol';
+import {
+	isArrayBuffer,
+	stringArray,
+	validateInstall,
+	validHeaderShape,
+	validPageShape,
+	validProductToken,
+	validRecipe,
+} from './bounded-validation';
+import { encodePackedPayload } from './payload';
+
+/** Page metadata for a structured payload; byte lengths and page numbers are filled in. */
+export type PayloadPageMeta = Omit<
+	ProductPage,
+	'kind' | 'page' | 'lease' | 'bytes' | 'byteLength' | 'final' | 'payload'
+>;
 
 export type BoundedProductContext = {
 	readonly token: ProductToken;
 	readonly snapshot: InstallSnapshot;
 	readonly recipe: ProductRecipe;
+	/** Structured request input and the transferred buffers it addresses. */
+	readonly input: RequestProduct['input'];
+	readonly inputBuffers: readonly ArrayBuffer[];
 	readonly signal: AbortSignal;
 	/** Emit the one complete coarse header; false when cancelled/stale/invalid. */
 	readonly emitHeader: (header: Omit<ProductHeader, 'lease'>) => boolean;
 	/** Emit a bounded page; false when cancelled/stale/invalid. */
 	readonly emitPage: (page: Omit<ProductPage, 'lease'>) => boolean;
+	/**
+	 * Pack one structured value into consecutive bounded pages (the last
+	 * carries its schema); false when cancelled/stale/invalid.
+	 */
+	readonly emitPayload: (value: unknown, meta: PayloadPageMeta, final: boolean) => boolean;
 };
 
 export type BoundedSnapshotIntegration = {
 	readonly snapshot: InstallSnapshot;
 	readonly previous: InstallSnapshot | null;
 	readonly changed: ReadonlyMap<string, ArrayBuffer>;
+	/** `changed` in posted order, as addressed by `snapshot.content`. */
+	readonly buffers: readonly ArrayBuffer[];
 	readonly released: readonly string[];
+	/**
+	 * Aborted when the client abandons this install. An integration checks it
+	 * only before its atomic commit; once committed it must report success.
+	 */
+	readonly signal: AbortSignal;
 };
 
 export type BoundedWorkerHostOptions = {
@@ -57,10 +88,13 @@ export type BoundedWorkerHostOptions = {
 	 */
 	readonly integrateSnapshot?: (
 		input: BoundedSnapshotIntegration,
-	) => void | boolean | Promise<void | boolean>;
+	) => IntegrationResult | Promise<IntegrationResult>;
 	/** Produce the header/pages through the supplied emit functions. */
 	readonly requestProduct?: (context: BoundedProductContext) => void | Promise<void>;
 };
+
+/** false refuses; `{ detail }` accepts and returns a plain structured result. */
+export type IntegrationResult = void | boolean | { readonly detail: unknown };
 
 export type BoundedWorkerHostStats = {
 	readonly realm: number | null;
@@ -88,6 +122,14 @@ type HostToken = {
 	lastPage: number;
 	final: boolean;
 	cancelled: boolean;
+	/** Cancelled by a Cancel message: a terminal reply follows settlement. */
+	cancelRequested: boolean;
+	/** Producer call has returned; a durable token may still be open. */
+	settled: boolean;
+	/** Terminal Cancel reply: settlement proof that frees the client's slot. */
+	sendCancelled: () => void;
+	/** Pages emitted since the last completed payload. */
+	payloadPages: number;
 };
 
 type HostLease = {
@@ -108,134 +150,6 @@ function reasonOf(error: unknown, fallback: string): string {
 	return error instanceof Error && error.message ? error.message : fallback;
 }
 
-function isArrayBuffer(value: unknown): value is ArrayBuffer {
-	return (
-		value instanceof ArrayBuffer || Object.prototype.toString.call(value) === '[object ArrayBuffer]'
-	);
-}
-
-function stringArray(value: unknown): value is string[] {
-	return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
-}
-
-function finiteNonnegative(value: unknown): value is number {
-	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
-function validateInstall(message: InstallSnapshot): string | null {
-	if (message.family !== 'install-snapshot') return 'invalid-family';
-	if (!Number.isInteger(message.requestId) || message.requestId < 0) return 'invalid-request-id';
-	if (!Number.isInteger(message.realm) || message.realm < 0) return 'invalid-realm';
-	if (!finiteNonnegative(message.deviceGeneration)) return 'invalid-device-generation';
-	if (!completeEpoch(message.epoch)) return 'incomplete-epoch';
-	if (typeof message.acceptedRevision !== 'string' || message.acceptedRevision.length === 0)
-		return 'invalid-accepted-revision';
-	if (typeof message.dependencySignature !== 'string' || message.dependencySignature.length === 0)
-		return 'invalid-dependency-signature';
-	if (typeof message.snapshotId !== 'string' || message.snapshotId.length === 0)
-		return 'invalid-snapshot-id';
-	const manifest = message.manifest;
-	if (
-		typeof manifest !== 'object' ||
-		manifest === null ||
-		typeof manifest.version !== 'string' ||
-		manifest.version.length === 0 ||
-		typeof manifest.hash !== 'string' ||
-		manifest.hash.length === 0 ||
-		typeof manifest.geometryHash !== 'string' ||
-		typeof manifest.coverageHash !== 'string' ||
-		typeof manifest.textureHash !== 'string' ||
-		!finiteNonnegative(manifest.byteLength)
-	)
-		return 'invalid-manifest';
-	if (!Array.isArray(message.changed)) return 'invalid-changed';
-	const names = new Set<string>();
-	let changedBytes = 0;
-	for (const buffer of message.changed) {
-		if (
-			typeof buffer !== 'object' ||
-			buffer === null ||
-			typeof buffer.name !== 'string' ||
-			buffer.name.length === 0 ||
-			names.has(buffer.name) ||
-			!isArrayBuffer(buffer.bytes) ||
-			!finiteNonnegative(buffer.byteLength) ||
-			!Number.isInteger(buffer.byteLength) ||
-			buffer.bytes.byteLength !== buffer.byteLength
-		)
-			return 'invalid-snapshot-buffer';
-		names.add(buffer.name);
-		changedBytes += buffer.byteLength;
-	}
-	if (changedBytes > manifest.byteLength) return 'changed-bytes-exceed-manifest';
-	if (!stringArray(message.released)) return 'invalid-released-handles';
-	return null;
-}
-
-function validProductToken(token: ProductToken): boolean {
-	if (typeof token !== 'object' || token === null) return false;
-	if (!Number.isInteger(token.id) || token.id < 0) return false;
-	if (typeof token.project !== 'string' || token.project.length === 0) return false;
-	if (!completeEpoch(token.epoch)) return false;
-	if (typeof token.acceptedRevision !== 'string' || token.acceptedRevision.length === 0)
-		return false;
-	if (typeof token.dependencySignature !== 'string' || token.dependencySignature.length === 0)
-		return false;
-	if (typeof token.producer !== 'string' || token.producer.length === 0) return false;
-	if (typeof token.producerVersion !== 'string' || token.producerVersion.length === 0) return false;
-	if (typeof token.purpose !== 'string' || token.purpose.length === 0) return false;
-	if (!finiteNonnegative(token.deviceGeneration)) return false;
-	if (token.view !== undefined) {
-		const view = token.view;
-		if (
-			typeof view !== 'object' ||
-			view === null ||
-			typeof view.cameraKey !== 'string' ||
-			view.cameraKey.length === 0 ||
-			typeof view.projection !== 'string' ||
-			typeof view.displayPurpose !== 'string' ||
-			!Array.isArray(view.viewport) ||
-			view.viewport.length !== 2 ||
-			!Number.isFinite(view.viewport[0]) ||
-			!Number.isFinite(view.viewport[1])
-		)
-			return false;
-	}
-	return true;
-}
-
-function validRecipe(recipe: ProductRecipe): string | null {
-	if (typeof recipe !== 'object' || recipe === null) return 'invalid-recipe';
-	if (typeof recipe.name !== 'string' || recipe.name.length === 0) return 'invalid-recipe-name';
-	if (typeof recipe.version !== 'string' || recipe.version.length === 0)
-		return 'invalid-recipe-version';
-	if (!stringArray(recipe.sourceMask) || !stringArray(recipe.pathMask))
-		return 'invalid-recipe-mask';
-	if (
-		!Array.isArray(recipe.pageRange) ||
-		recipe.pageRange.length !== 2 ||
-		!Number.isInteger(recipe.pageRange[0]) ||
-		!Number.isInteger(recipe.pageRange[1]) ||
-		recipe.pageRange[0] < 0 ||
-		recipe.pageRange[1] < recipe.pageRange[0]
-	)
-		return 'invalid-page-range';
-	if (
-		typeof recipe.resolution !== 'number' ||
-		!Number.isFinite(recipe.resolution) ||
-		recipe.resolution <= 0
-	)
-		return 'invalid-resolution';
-	if (
-		!Array.isArray(recipe.seedRange) ||
-		recipe.seedRange.length !== 2 ||
-		!Number.isFinite(recipe.seedRange[0]) ||
-		!Number.isFinite(recipe.seedRange[1])
-	)
-		return 'invalid-seed-range';
-	return null;
-}
-
 export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) {
 	const maxPageBytes = options.maxPageBytes ?? MAX_BOUNDED_PAGE_BYTES;
 	let activeRealm: number | null = options.realm ?? null;
@@ -253,6 +167,8 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		releasedLeases: 0,
 	};
 	let installChain: Promise<void> = Promise.resolve();
+	/** Queued or integrating installs, by request id, for abandonment. */
+	const installs = new Map<number, AbortController>();
 
 	function ackFor(
 		message: Partial<InstallSnapshot>,
@@ -315,15 +231,25 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		const changed = new Map<string, ArrayBuffer>();
 		for (const buffer of message.changed) changed.set(buffer.name, buffer.bytes);
 		const previous = snapshot;
+		const abandon = installs.get(message.requestId) ?? new AbortController();
+		if (abandon.signal.aborted) {
+			counters.rejectedInstalls += 1;
+			send(ackFor(message, false, 'cancelled'));
+			return;
+		}
 		let accepted = true;
+		let detail: unknown;
 		try {
 			const integrated = await options.integrateSnapshot?.({
 				snapshot: message,
 				previous,
 				changed,
+				buffers: message.changed.map((buffer) => buffer.bytes),
 				released: message.released,
+				signal: abandon.signal,
 			});
 			if (integrated === false) accepted = false;
+			else if (typeof integrated === 'object' && integrated !== null) detail = integrated.detail;
 		} catch (error) {
 			counters.rejectedInstalls += 1;
 			send(ackFor(message, false, reasonOf(error, 'snapshot-integration-failed')));
@@ -338,7 +264,7 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		snapshotGeneration += 1;
 		counters.installedSnapshots += 1;
 		cancelTokensFromOldSnapshot(message.snapshotId);
-		send(ackFor(message, true, undefined));
+		send({ ...ackFor(message, true, undefined), ...(detail === undefined ? {} : { detail }) });
 		// Handles from the replaced snapshot are invalid after the acknowledgement;
 		// the host releases its allocator records and never lets a stale Release
 		// touch a newer snapshot's lease, even if a raw name were reused.
@@ -390,6 +316,11 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		if (token.deviceGeneration !== snapshot.deviceGeneration) return 'generation-mismatch';
 		const recipeError = validRecipe(message.recipe);
 		if (recipeError !== null) return recipeError;
+		if (
+			message.inputBuffers !== undefined &&
+			(!Array.isArray(message.inputBuffers) || !message.inputBuffers.every(isArrayBuffer))
+		)
+			return 'invalid-input-buffers';
 		if (activeTokens.has(token.id)) return 'duplicate-token';
 		return null;
 	}
@@ -417,6 +348,10 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			lastPage: -1,
 			final: false,
 			cancelled: false,
+			cancelRequested: false,
+			settled: false,
+			sendCancelled: () => {},
+			payloadPages: 0,
 		};
 		activeTokens.set(token.id, record);
 		const current = () =>
@@ -450,20 +385,7 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		};
 		const emitHeader = (header: Omit<ProductHeader, 'lease'>): boolean => {
 			if (!current() || record.headerSeen || record.lastPage >= 0) return false;
-			if (
-				header.kind !== 'coarse' ||
-				typeof header.resolution !== 'number' ||
-				!Number.isFinite(header.resolution) ||
-				header.resolution <= 0 ||
-				header.resolution > message.recipe.resolution ||
-				!stringArray(header.support) ||
-				!finiteNonnegative(header.sampleCount) ||
-				!finiteNonnegative(header.varianceCount) ||
-				!finiteNonnegative(header.byteLength) ||
-				!Number.isInteger(header.byteLength) ||
-				header.byteLength > maxPageBytes
-			)
-				return false;
+			if (!validHeaderShape(header, message.recipe, maxPageBytes)) return false;
 			const lease = allocateLease();
 			record.headerSeen = true;
 			const response: ProductResponse = {
@@ -476,31 +398,19 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		const emitPage = (page: Omit<ProductPage, 'lease'>): boolean => {
 			if (!current() || record.final) return false;
 			if (
-				page.kind !== 'page' ||
-				!Number.isInteger(page.page) ||
-				page.page < message.recipe.pageRange[0] ||
-				page.page >= message.recipe.pageRange[1] ||
-				page.page <= record.lastPage ||
-				typeof page.resolution !== 'number' ||
-				!Number.isFinite(page.resolution) ||
-				page.resolution <= 0 ||
-				page.resolution > message.recipe.resolution ||
-				(page.achievedError !== null &&
-					(typeof page.achievedError !== 'number' || !Number.isFinite(page.achievedError))) ||
-				!stringArray(page.achievedSupport) ||
-				!finiteNonnegative(page.sampleCount) ||
-				!finiteNonnegative(page.varianceCount) ||
-				!isArrayBuffer(page.bytes) ||
-				!finiteNonnegative(page.byteLength) ||
-				!Number.isInteger(page.byteLength) ||
-				page.byteLength !== page.bytes.byteLength ||
-				page.byteLength > maxPageBytes ||
-				typeof page.final !== 'boolean'
+				page.payload !== undefined &&
+				(typeof page.payload !== 'object' ||
+					page.payload === null ||
+					!Array.isArray(page.payload.buffers) ||
+					page.payload.buffers.length !== record.payloadPages + 1)
 			)
+				return false;
+			if (!validPageShape(page, message.recipe, maxPageBytes) || page.page <= record.lastPage)
 				return false;
 			const lease = allocateLease();
 			record.lastPage = page.page;
 			record.final = page.final;
+			record.payloadPages = page.payload === undefined ? record.payloadPages + 1 : 0;
 			const response: ProductResponse = {
 				...baseResponse(),
 				page: { ...page, lease },
@@ -509,40 +419,85 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			if (page.final) activeTokens.delete(record.id);
 			return true;
 		};
+		const emitPayload = (value: unknown, meta: PayloadPageMeta, final: boolean): boolean => {
+			if (!current() || record.final || record.payloadPages !== 0) return false;
+			let encoded: ReturnType<typeof encodePackedPayload>;
+			try {
+				encoded = encodePackedPayload(value, maxPageBytes);
+			} catch {
+				return false;
+			}
+			const pages = encoded.buffers.length === 0 ? [new ArrayBuffer(0)] : encoded.buffers;
+			const schema =
+				encoded.buffers.length === 0 ? { ...encoded.schema, buffers: [0] } : encoded.schema;
+			for (let index = 0; index < pages.length; index += 1) {
+				const last = index === pages.length - 1;
+				const bytes = pages[index]!;
+				const ok = emitPage({
+					...meta,
+					kind: 'page',
+					page: record.lastPage + 1,
+					byteLength: bytes.byteLength,
+					bytes,
+					final: last && final,
+					...(last ? { payload: schema } : {}),
+				});
+				if (!ok) return false;
+			}
+			return true;
+		};
+		const fail = (reason: string): void => {
+			record.cancelled = true;
+			controller.abort('product-failed');
+			activeTokens.delete(record.id);
+			sendResponse(send, { ...baseResponse(), error: reason });
+		};
 		const run = async (): Promise<void> => {
 			try {
 				await options.requestProduct?.({
 					token: record.token,
 					snapshot: currentSnapshot,
 					recipe: message.recipe,
+					input: message.input,
+					inputBuffers: message.inputBuffers ?? [],
 					signal: controller.signal,
 					emitHeader,
 					emitPage,
+					emitPayload,
 				});
 			} catch (error) {
-				if (current()) {
-					record.cancelled = true;
-					controller.abort('product-failed');
-					activeTokens.delete(record.id);
-					sendResponse(send, {
-						...baseResponse(),
-						error: reasonOf(error, 'product-request-failed'),
-					});
-				}
+				if (current()) fail(reasonOf(error, 'product-request-failed'));
+			} finally {
+				record.settled = true;
+				// Settlement proof for Cancel: the client releases its slot only now.
+				if (record.cancelRequested) record.sendCancelled();
 			}
 		};
+		record.sendCancelled = () =>
+			sendResponse(send, {
+				...baseResponse(),
+				cancelled: true,
+				leases: [...record.leases],
+			});
 		return run();
 	}
 
 	function cancelProduct(message: Cancel): void {
 		if (activeRealm === null || message.realm !== activeRealm) return;
+		if ('installRequestId' in message) {
+			installs.get(message.installRequestId)?.abort(message.reason ?? 'cancelled');
+			return;
+		}
 		const record = activeTokens.get(message.tokenId);
 		if (record === undefined) return;
 		record.cancelled = true;
+		record.cancelRequested = true;
 		record.controller.abort(message.reason ?? 'cancelled');
 		activeTokens.delete(record.id);
 		for (const lease of record.leases) leases.delete(lease);
 		counters.cancelled += 1;
+		// A durable token whose producer already returned has nothing left to settle.
+		if (record.settled) record.sendCancelled();
 	}
 
 	function releaseHandles(message: Release): void {
@@ -567,7 +522,14 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		if (typeof data !== 'object' || data === null || !('family' in data)) return;
 		const message = data as BoundedWorkerRequest;
 		if (message.family === 'install-snapshot') {
-			const next = installChain.then(() => processInstall(message, send));
+			const requestId = message.requestId;
+			const abandon = new AbortController();
+			if (Number.isInteger(requestId)) installs.set(requestId, abandon);
+			const next = installChain
+				.then(() => processInstall(message, send))
+				.finally(() => {
+					if (installs.get(requestId) === abandon) installs.delete(requestId);
+				});
 			installChain = next.catch(() => {});
 			await next;
 			return;
@@ -584,6 +546,8 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 	}
 
 	function dispose(): void {
+		for (const install of installs.values()) install.abort('disposed');
+		installs.clear();
 		for (const token of activeTokens.values()) {
 			token.cancelled = true;
 			token.controller.abort('disposed');

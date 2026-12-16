@@ -403,7 +403,7 @@
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
 			"lines": 709,
-			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them. Owner-authorized R increase (697 \u2192 711): the composition root mounts the Room strip and adds its Wall ids to the hidden set; both are composition-root responsibilities and no cohesive move exists without changing VisitorLayoutShell's contract or the Plan reading."
+			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them. Owner-authorized R increase (697 → 711): the composition root mounts the Room strip and adds its Wall ids to the hidden set; both are composition-root responsibilities and no cohesive move exists without changing VisitorLayoutShell's contract or the Plan reading."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/instrument.ts",
@@ -632,17 +632,17 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/optics/bounded-worker.ts",
-			"lines": 1017,
+			"lines": 1013,
 			"reason": "The executable four-family worker client owns snapshot authority, realm identity, generation-scoped handles, request bounds and cancellation in one client boundary."
 		},
 		{
 			"path": "apps/editor/src/lib/render/optics/client.ts",
-			"lines": 774,
+			"lines": 681,
 			"reason": "The legacy optical query client owns one worker lifecycle, bounded upload staging, coalescing and the cancel-ack slot handshake for diffuse, trace, query and exit-table requests."
 		},
 		{
 			"path": "apps/editor/src/lib/render/optics/bounded-worker-host.ts",
-			"lines": 640,
+			"lines": 604,
 			"reason": "The executable four-family worker host owns realm state, product stores, acknowledgement and handle release in one host boundary."
 		}
 	],
@@ -1302,7 +1302,7 @@
 			"file": "apps/editor/src/lib/render/optics/bounded-worker.ts",
 			"name": "createBoundedWorkerClient",
 			"line": 119,
-			"lines": 897,
+			"lines": 873,
 			"reason": "One four-family client closure keeps snapshot authority, realm/handle ownership, request bounds and transfer/cancellation in one lifecycle."
 		},
 		{

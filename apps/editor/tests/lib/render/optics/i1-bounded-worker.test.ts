@@ -760,11 +760,16 @@ describe('I1 bounded worker client and executable host boundary', () => {
 		expect(onPage).toHaveBeenCalledTimes(1);
 		expect(worker.host.stats()).toMatchObject({ activeRequests: 1, liveLeases: 2 });
 		expect(client.stats().liveHandles).toBe(2);
-		const expectation = expect(request.promise).rejects.toThrow('cancelled');
+		let rejected: unknown = null;
+		request.promise.catch((error) => {
+			rejected = error;
+		});
 		request.cancel();
-		await expectation;
 		await flush();
 		expect(aborted).toBe(true);
+		// The producer still runs: the consumer keeps its slot until settlement proof.
+		expect(rejected).toBeNull();
+		expect(client.stats()).toMatchObject({ cancellingRequests: 1 });
 		expect(
 			context!.emitPage({
 				kind: 'page',
@@ -782,6 +787,7 @@ describe('I1 bounded worker client and executable host boundary', () => {
 		expect(onPage).toHaveBeenCalledTimes(1);
 		releaseHandler();
 		await flush();
+		expect(String(rejected)).toContain('cancelled');
 		expect(client.stats()).toMatchObject({ activeRequests: 0, liveHandles: 0, cancelled: 1 });
 		expect(worker.host.stats()).toMatchObject({
 			activeRequests: 0,

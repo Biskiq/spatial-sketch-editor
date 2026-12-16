@@ -18,6 +18,7 @@
  * device generation so a stale realm or snapshot can never release a newer
  * lease that happens to reuse the same raw string.
  */
+import type { PayloadSchema } from './payload';
 import type { Epoch } from './types';
 
 /** Opaque client-side handle scoped by realm + snapshot generation + device generation. */
@@ -53,6 +54,8 @@ export type InstallSnapshot = {
 		readonly byteLength: number;
 	};
 	readonly changed: readonly SnapshotBuffer[];
+	/** Structured content whose buffer indices address `changed` in order. */
+	readonly content?: PayloadSchema;
 	/** Raw handles belonging to the replaced snapshot, released after the ack. */
 	readonly released: readonly string[];
 };
@@ -77,6 +80,8 @@ export type InstallSnapshotAck = {
 	readonly reason?: string;
 	/** Raw handles from the replaced snapshot that were released after acceptance. */
 	readonly released: readonly string[];
+	/** Plain structured result of an accepted integration (e.g. V1 install work). */
+	readonly detail?: unknown;
 };
 
 export type ProductToken = {
@@ -116,6 +121,10 @@ export type RequestProduct = {
 	readonly token: ProductToken;
 	readonly snapshotId: string;
 	readonly recipe: ProductRecipe;
+	/** Structured request input; buffer indices address `inputBuffers`. */
+	readonly input?: PayloadSchema;
+	/** Transferred with the request; never read by the client after posting. */
+	readonly inputBuffers?: readonly ArrayBuffer[];
 };
 
 export type ProductHeader = {
@@ -144,6 +153,12 @@ export type ProductPage = {
 	readonly bytes: ArrayBuffer;
 	/** True when the last page of the requested range. */
 	readonly final: boolean;
+	/**
+	 * Present on the page that completes one structured payload; its buffer
+	 * indices address the pages since the previous completed payload, this
+	 * page last.
+	 */
+	readonly payload?: PayloadSchema;
 };
 
 export type ProductResponse = {
@@ -163,14 +178,30 @@ export type ProductResponse = {
 	readonly leases?: readonly string[];
 	/** Present when the worker refuses an otherwise identified request. */
 	readonly error?: string;
+	/**
+	 * Terminal reply to Cancel, sent only after the cancelled work settled;
+	 * `leases` then lists the unused leases it returns.
+	 */
+	readonly cancelled?: true;
 };
 
-export type Cancel = {
-	readonly family: 'cancel';
-	readonly realm: number;
-	readonly tokenId: number;
-	readonly reason?: string;
-};
+/**
+ * Cancel a product by token id, or abandon a not yet acknowledged install
+ * (its acknowledgement is then ok:false `cancelled`).
+ */
+export type Cancel =
+	| {
+			readonly family: 'cancel';
+			readonly realm: number;
+			readonly tokenId: number;
+			readonly reason?: string;
+	  }
+	| {
+			readonly family: 'cancel';
+			readonly realm: number;
+			readonly installRequestId: number;
+			readonly reason?: string;
+	  };
 
 export type Release = {
 	readonly family: 'release';
@@ -183,8 +214,9 @@ export type BoundedWorkerRequest = InstallSnapshot | RequestProduct | Cancel | R
 export type BoundedWorkerResponse = InstallSnapshotAck | ProductResponse;
 
 export function transferListOfRequest(message: BoundedWorkerRequest): Transferable[] {
+	if (message.family === 'request-product') return [...new Set(message.inputBuffers ?? [])];
 	if (message.family !== 'install-snapshot') return [];
-	return message.changed.map((buffer) => buffer.bytes);
+	return [...new Set(message.changed.map((buffer) => buffer.bytes))];
 }
 
 export function transferListOfResponse(message: BoundedWorkerResponse): Transferable[] {

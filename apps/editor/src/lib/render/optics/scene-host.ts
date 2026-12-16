@@ -1,0 +1,217 @@
+/**
+ * I2 · the production optical scene worker over I1's four bounded families.
+ *
+ * InstallSnapshot carries the captured V1 update as structured content whose
+ * mesh bytes are transferred. Integration stages meshes in bounded batches
+ * (yielding between them, abandonable until the commit), then interrupts
+ * running D1/G3 work and installs atomically; the acknowledgement carries the
+ * install result. RequestProduct serves the V1 query, G3 solid table, D1
+ * diffuse and G3 trace recipes as packed payload pages. Cancel aborts the
+ * product's signal and is answered only after its work settled.
+ */
+import { createDiffuseHost } from '../diffuse/host';
+import { createTraceHost } from '../transport/host';
+import {
+	createBoundedWorkerHost,
+	serveBoundedWorkerHost,
+	type BoundedProductContext,
+	type BoundedSnapshotIntegration,
+	type BoundedWorkerHostPort,
+	type PayloadPageMeta,
+} from './bounded-worker-host';
+import { runCooperativeBatches } from './cooperative';
+import { decodePayload } from './payload';
+import { queryOpticalScene } from './query';
+import { OpticalScene } from './scene';
+import {
+	SCENE_MANIFEST_VERSION,
+	SCENE_RECIPES,
+	type DiffuseInput,
+	type QueryInput,
+	type SceneContent,
+	type SolidTableInput,
+	type TraceInput,
+} from './scene-recipes';
+import { sameEpoch, uncertainty, type Epoch } from './types';
+import { meshUploadBytes, planMeshUploads } from './upload-batches';
+
+/** Optional per-host observers (qualification evidence, never behaviour). */
+export type SceneHostObservers = {
+	onStageBatch?: (meshes: number, bytes: number) => void;
+	onJobStart?: (id: number, recipe: string) => void;
+	onJobSettled?: (id: number, recipe: string, cancelled: boolean) => void;
+};
+
+const META: PayloadPageMeta = {
+	resolution: 1,
+	achievedError: null,
+	achievedSupport: [],
+	sampleCount: 0,
+	varianceCount: 0,
+};
+
+const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+function input<T>(context: BoundedProductContext): T {
+	if (context.input === undefined) throw new Error('missing-product-input');
+	return decodePayload<T>(context.input, context.inputBuffers);
+}
+
+export function createSceneHost(observers: SceneHostObservers = {}) {
+	const scene = new OpticalScene();
+	const diffuse = createDiffuseHost(scene);
+	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources));
+
+	async function integrateSnapshot({ snapshot, buffers, signal }: BoundedSnapshotIntegration) {
+		if (snapshot.manifest.version !== SCENE_MANIFEST_VERSION)
+			throw new Error('unsupported-manifest-version');
+		if (snapshot.content === undefined) throw new Error('missing-snapshot-content');
+		const content = decodePayload<SceneContent>(snapshot.content, buffers);
+		const epoch: Epoch = content.update.epoch;
+		if (!sameEpoch(epoch, snapshot.epoch)) throw new Error('content-epoch-mismatch');
+		scene.discardStaged();
+		const abandoned = () => {
+			scene.discardStaged();
+			return new Error('cancelled');
+		};
+		// Bound the integration work per scheduling turn as I1's upload batches did.
+		for (const batch of planMeshUploads(content.meshes).batches) {
+			if (signal.aborted) throw abandoned();
+			const staged = scene.stageMeshes(batch);
+			if (!staged.ok) {
+				scene.discardStaged();
+				throw new Error(staged.reason);
+			}
+			observers.onStageBatch?.(
+				batch.length,
+				batch.reduce((sum, mesh) => sum + meshUploadBytes(mesh), 0),
+			);
+			await yieldTask();
+		}
+		if (signal.aborted) throw abandoned();
+		// Commit: nothing below observes the abandonment signal.
+		diffuse.interrupt();
+		trace.interrupt();
+		const result = scene.install(
+			{ ...content.update, meshes: [] },
+			{ keys: content.meshes.map((mesh) => mesh.key) },
+		);
+		scene.discardStaged();
+		if (result.status !== 'installed') {
+			diffuse.reset();
+			throw new Error(result.reason);
+		}
+		diffuse.installed(result.bounds);
+		return { detail: result };
+	}
+
+	async function query(context: BoundedProductContext): Promise<void> {
+		const { epoch, queries } = input<QueryInput>(context);
+		const ids = queries.map((_, index) => index);
+		const { values, stopped } = await runCooperativeBatches(
+			ids,
+			(index) => queryOpticalScene(scene, queries[index]!),
+			() => context.signal.aborted || !scene.current(epoch),
+			yieldTask,
+			{ min: 32, max: 128, budgetMs: 4 },
+		);
+		if (context.signal.aborted) return;
+		const results =
+			stopped || values.length !== queries.length
+				? queries.map(() => uncertainty('superseded'))
+				: values;
+		context.emitPayload({ results }, META, true);
+	}
+
+	async function solidTable(context: BoundedProductContext): Promise<void> {
+		const request = input<SolidTableInput>(context);
+		await yieldTask();
+		if (context.signal.aborted) return;
+		if (!scene.current(request.epoch)) {
+			context.emitPayload({ table: null, reason: 'superseded' }, META, true);
+			return;
+		}
+		let output: { table: unknown; reason?: string };
+		try {
+			const table = await scene.solidExitTableCooperative(
+				request.mesh,
+				request.medium,
+				request.materialIndices,
+				{ cancelled: () => context.signal.aborted || !scene.current(request.epoch), sliceMs: 6 },
+			);
+			if (context.signal.aborted) return;
+			output = scene.current(request.epoch) ? { table } : { table: null, reason: 'superseded' };
+		} catch (error) {
+			output = {
+				table: null,
+				reason: error instanceof Error ? error.message : 'solid-table-error',
+			};
+		}
+		context.emitPayload(output, META, true);
+	}
+
+	async function diffuseProduct(context: BoundedProductContext): Promise<void> {
+		const { epoch, job } = input<DiffuseInput>(context);
+		const id = context.token.id;
+		const stop = () => diffuse.cancel(id);
+		context.signal.addEventListener('abort', stop, { once: true });
+		try {
+			const outcome = await diffuse.run(id, epoch, job).catch(() => ({
+				status: 'cancelled' as const,
+				epoch,
+				reason: 'worker-diffuse-error',
+			}));
+			if (!context.signal.aborted) context.emitPayload({ outcome }, META, true);
+		} finally {
+			context.signal.removeEventListener('abort', stop);
+		}
+	}
+
+	async function traceProduct(context: BoundedProductContext): Promise<void> {
+		const { epoch, job } = input<TraceInput>(context);
+		const id = context.token.id;
+		const stop = () => trace.cancel(id);
+		context.signal.addEventListener('abort', stop, { once: true });
+		try {
+			const outcome = await trace
+				.run(id, epoch, job, (pass) => {
+					context.emitPayload({ outcome: pass }, META, false);
+				})
+				.catch(() => ({
+					status: 'cancelled' as const,
+					epoch,
+					reason: 'worker-trace-error',
+				}));
+			if (!context.signal.aborted) context.emitPayload({ outcome }, META, true);
+		} finally {
+			context.signal.removeEventListener('abort', stop);
+		}
+	}
+
+	const recipes: Record<string, (context: BoundedProductContext) => Promise<void>> = {
+		[SCENE_RECIPES.query.name]: query,
+		[SCENE_RECIPES.solidTable.name]: solidTable,
+		[SCENE_RECIPES.diffuse.name]: diffuseProduct,
+		[SCENE_RECIPES.trace.name]: traceProduct,
+	};
+
+	async function requestProduct(context: BoundedProductContext): Promise<void> {
+		const run = recipes[context.recipe.name];
+		if (run === undefined) throw new Error('unknown-recipe');
+		const id = context.token.id;
+		observers.onJobStart?.(id, context.recipe.name);
+		try {
+			await run(context);
+		} finally {
+			observers.onJobSettled?.(id, context.recipe.name, context.signal.aborted);
+		}
+	}
+
+	const options = { integrateSnapshot, requestProduct } as const;
+	return { options, host: () => createBoundedWorkerHost(options), scene } as const;
+}
+
+/** Attach the production scene host to a worker global. */
+export function serveSceneHost(port: BoundedWorkerHostPort, observers: SceneHostObservers = {}) {
+	return serveBoundedWorkerHost(port, createSceneHost(observers).options);
+}

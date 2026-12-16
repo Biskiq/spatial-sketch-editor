@@ -33,6 +33,13 @@ import {
 	type Release,
 	type RequestProduct,
 } from './bounded-protocol';
+import {
+	ackMatchesInstall,
+	replyBody,
+	validHeaderShape,
+	validLeased,
+	validPageShape,
+} from './bounded-validation';
 
 export type BoundedWorkerLike = {
 	onmessage: ((event: MessageEvent<unknown>) => void) | null;
@@ -51,8 +58,13 @@ export type BoundedWorkerStats = {
 	readonly deviceGeneration: number;
 	readonly restarts: number;
 	readonly passiveFallback: boolean;
+	/** The manifest key passive fallback holds for; a changed key clears it. */
+	readonly passiveKey: string | null;
 	readonly activeRequests: number;
+	/** Cancelled requests whose worker work has not yet confirmed settlement. */
+	readonly cancellingRequests: number;
 	readonly pendingInstalls: number;
+	readonly workerFailures: number;
 	readonly liveHandles: number;
 	readonly retiredHandles: number;
 	readonly cancelled: number;
@@ -69,8 +81,14 @@ export type BoundedWorkerStats = {
 
 export type BoundedWorkerClientOptions = {
 	readonly createWorker: () => BoundedWorkerLike;
-	/** Supply fresh immutable buffers for the accepted manifest after a crash. */
-	readonly restoreManifest?: (previous: InstallSnapshot) => InstallSnapshotInput | null;
+	/**
+	 * Supply fresh immutable buffers for the accepted manifest after a crash.
+	 * `on-demand`: the owner reinstalls the current manifest itself on its next
+	 * request (the accepted snapshot is cleared, the one restart is spent).
+	 */
+	readonly restoreManifest?: (
+		previous: InstallSnapshot,
+	) => InstallSnapshotInput | null | 'on-demand';
 	readonly onHandlesRetired?: (handles: readonly BoundedHandle[]) => void;
 	readonly onPassiveFallback?: (reason: string) => void;
 	/** Current renderer generation; defaults to the snapshot input's generation/0. */
@@ -99,6 +117,8 @@ type PendingProduct = {
 	readonly leases: BoundedHandle[];
 	headerSeen: boolean;
 	lastPage: number;
+	/** Cancel was posted: nothing publishes, the entry waits for settlement. */
+	cancelling: boolean;
 };
 
 type LeaseRecord = {
@@ -221,11 +241,11 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 		}
 	}
 
-	function markPassive(reason: string): void {
+	function markPassive(reason: string, key: string | null = accepted?.manifest.hash ?? null): void {
 		if (disposed) return;
 		const was = passiveFallback;
 		passiveFallback = true;
-		passiveKey = accepted?.manifest.hash ?? null;
+		passiveKey = key;
 		if (!was) options.onPassiveFallback?.(reason);
 	}
 
@@ -245,6 +265,13 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 		const previous = accepted;
 		if (previous === null) return;
 		const restore = options.restoreManifest?.(previous) ?? null;
+		if (restore === 'on-demand') {
+			accepted = null;
+			acceptedRealm = 0;
+			realmReady = false;
+			if (kind === 'retry') restarts = 0;
+			return;
+		}
 		if (restore === null) {
 			if (kind === 'retry') {
 				accepted = null;
@@ -334,6 +361,10 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 		realmReady = false;
 		retireAllLeases((record) => record.realm === deadRealm);
 		rejectPendingProducts(reason);
+		// An install that died with its realm counts as that manifest's failure
+		// even before any snapshot was accepted: no restart loop on first install.
+		const installing =
+			[...pendingInstalls.values()].find((entry) => entry.restoring === null)?.posted ?? null;
 		failPendingInstalls(reason);
 		counters.workerFailures += 1;
 		if (accepted !== null) {
@@ -343,6 +374,9 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 				return;
 			}
 			markPassive(reason);
+		} else if (installing !== null) {
+			if (restarts === 0) restarts = 1;
+			else markPassive(reason, installing.manifest.hash);
 		}
 	}
 
@@ -353,29 +387,7 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 			return;
 		}
 		const posted = pending.posted;
-		const validIdentity =
-			typeof message.realm === 'number' &&
-			typeof message.deviceGeneration === 'number' &&
-			typeof message.snapshotId === 'string' &&
-			typeof message.manifestHash === 'string' &&
-			typeof message.acceptedRevision === 'string' &&
-			typeof message.dependencySignature === 'string' &&
-			typeof message.ok === 'boolean' &&
-			Array.isArray(message.released) &&
-			message.released.every((handle) => typeof handle === 'string') &&
-			completeEpoch(message.epoch) &&
-			message.requestId === posted.requestId &&
-			message.realm === posted.realm &&
-			message.realm === realm &&
-			message.deviceGeneration === posted.deviceGeneration &&
-			message.deviceGeneration === currentDeviceGeneration &&
-			sameCompleteEpoch(message.epoch, posted.epoch) &&
-			message.acceptedRevision === posted.acceptedRevision &&
-			message.dependencySignature === posted.dependencySignature &&
-			message.snapshotId === posted.snapshotId &&
-			message.manifestHash === posted.manifest.hash &&
-			(message.reason === undefined || typeof message.reason === 'string');
-		if (!validIdentity) {
+		if (!ackMatchesInstall(message, posted, realm, currentDeviceGeneration)) {
 			pendingInstalls.delete(message.requestId);
 			counters.rejectedAcks += 1;
 			pending.reject(new Error('mismatched-install-ack'));
@@ -417,7 +429,6 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 			for (const record of [...leases.values()]) {
 				if (record.superseded && record.owners.size === 0) retireRecord(record, false);
 			}
-			void previous;
 		}
 		if (pending.restoring === 'retry') restarts = 0;
 		pending.resolve(message);
@@ -556,56 +567,8 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 		if (pending !== undefined) {
 			pendingProducts.delete(pending.token.id);
 			releaseTokenLeases(pending, true);
-			pending.reject(new Error('superseded-worker-reply'));
+			pending.reject(new Error(pending.cancelling ? 'cancelled' : 'superseded-worker-reply'));
 		}
-	}
-
-	function validHeader(header: ProductHeader, recipe: ProductRecipe, maxBytes: number): boolean {
-		return (
-			header.kind === 'coarse' &&
-			typeof header.lease === 'string' &&
-			header.lease.length > 0 &&
-			Number.isFinite(header.resolution) &&
-			header.resolution > 0 &&
-			header.resolution <= recipe.resolution &&
-			Array.isArray(header.support) &&
-			header.support.every((entry) => typeof entry === 'string') &&
-			Number.isFinite(header.sampleCount) &&
-			header.sampleCount >= 0 &&
-			Number.isFinite(header.varianceCount) &&
-			header.varianceCount >= 0 &&
-			Number.isFinite(header.byteLength) &&
-			header.byteLength >= 0 &&
-			header.byteLength <= maxBytes
-		);
-	}
-
-	function validPage(page: ProductPage, recipe: ProductRecipe, maxBytes: number): boolean {
-		return (
-			page.kind === 'page' &&
-			typeof page.lease === 'string' &&
-			page.lease.length > 0 &&
-			Number.isInteger(page.page) &&
-			page.page >= recipe.pageRange[0] &&
-			page.page < recipe.pageRange[1] &&
-			Number.isFinite(page.resolution) &&
-			page.resolution > 0 &&
-			page.resolution <= recipe.resolution &&
-			(page.achievedError === null ||
-				(typeof page.achievedError === 'number' && Number.isFinite(page.achievedError))) &&
-			Array.isArray(page.achievedSupport) &&
-			page.achievedSupport.every((entry) => typeof entry === 'string') &&
-			Number.isFinite(page.sampleCount) &&
-			page.sampleCount >= 0 &&
-			Number.isFinite(page.varianceCount) &&
-			page.varianceCount >= 0 &&
-			Number.isFinite(page.byteLength) &&
-			page.byteLength >= 0 &&
-			page.byteLength <= maxBytes &&
-			page.bytes instanceof ArrayBuffer &&
-			page.bytes.byteLength === page.byteLength &&
-			typeof page.final === 'boolean'
-		);
 	}
 
 	function validProductResponse(
@@ -632,22 +595,22 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 			!sameProductToken(pending.token, message.token)
 		)
 			return false;
-		if (message.error !== undefined) {
-			return (
-				typeof message.error === 'string' &&
-				message.header === undefined &&
-				message.page === undefined &&
-				message.bytes === undefined
-			);
-		}
-		if (message.header !== undefined && message.page !== undefined) return false;
-		if (message.header === undefined && message.page === undefined) return false;
+		const body = replyBody(message);
+		if (body === null || (body === 'cancelled' && !pending.cancelling)) return false;
 		if (message.header !== undefined) {
 			if (pending.headerSeen || pending.lastPage >= 0) return false;
-			if (!validHeader(message.header, pending.recipe, maxPageBytes)) return false;
+			if (
+				!validLeased(message.header.lease) ||
+				!validHeaderShape(message.header, pending.recipe, maxPageBytes)
+			)
+				return false;
 		}
 		if (message.page !== undefined) {
-			if (!validPage(message.page, pending.recipe, maxPageBytes)) return false;
+			if (
+				!validLeased(message.page.lease) ||
+				!validPageShape(message.page, pending.recipe, maxPageBytes)
+			)
+				return false;
 			if (message.page.page <= pending.lastPage) return false;
 		}
 		return true;
@@ -700,6 +663,23 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 		}
 		if (!validProductResponse(message, pending, realm)) {
 			refuseReply(message, pending, realm);
+			return;
+		}
+		if (pending.cancelling) {
+			if (message.cancelled === true) {
+				// The worker dropped this token's leases with the cancellation.
+				pendingProducts.delete(pending.token.id);
+				releaseTokenLeases(pending, false);
+				pending.reject(new Error('cancelled'));
+				return;
+			}
+			if (message.error !== undefined || message.page?.final === true) {
+				// The work finished before Cancel arrived: its leases are still live
+				// in the worker and go back through Release.
+				refuseReply(message, pending, realm);
+				return;
+			}
+			counters.supersededReplies += 1;
 			return;
 		}
 		if (message.error !== undefined) {
@@ -762,6 +742,7 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 	function installSnapshotInternal(
 		input: InstallSnapshotInput,
 		restoring: 'crash' | 'retry' | null,
+		signal?: AbortSignal,
 	): Promise<InstallSnapshotAck> {
 		const fallbackRealm = input.realm ?? activeRealm;
 		const fallbackDevice = input.deviceGeneration ?? currentDeviceGeneration;
@@ -802,20 +783,34 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 			changed: input.changed,
 			released: input.released ?? [],
 		};
-		return new Promise<InstallSnapshotAck>((resolve, reject) => {
+		const abandon = () => {
+			if (pendingInstalls.get(posted.requestId)?.posted !== posted) return;
+			// The acknowledgement still decides: a committed integration reports ok.
+			post({ family: 'cancel', realm: posted.realm, installRequestId: posted.requestId });
+		};
+		const acknowledged = new Promise<InstallSnapshotAck>((resolve, reject) => {
 			pendingInstalls.set(posted.requestId, { posted, restoring, resolve, reject });
 			if (!post(posted)) {
 				const still = pendingInstalls.get(posted.requestId);
 				if (still !== undefined) {
 					pendingInstalls.delete(posted.requestId);
-					resolve(failureAck(posted, 'worker-unavailable'));
+					still.resolve(failureAck(posted, 'worker-unavailable'));
 				}
+				return;
 			}
+			if (signal?.aborted) abandon();
+			else signal?.addEventListener('abort', abandon, { once: true });
 		});
+		return signal
+			? acknowledged.finally(() => signal.removeEventListener('abort', abandon))
+			: acknowledged;
 	}
 
-	function installSnapshot(snapshot: InstallSnapshotInput): Promise<InstallSnapshotAck> {
-		return installSnapshotInternal(snapshot, null);
+	function installSnapshot(
+		snapshot: InstallSnapshotInput,
+		installOptions: { readonly signal?: AbortSignal } = {},
+	): Promise<InstallSnapshotAck> {
+		return installSnapshotInternal(snapshot, null, installOptions.signal);
 	}
 
 	function requestProduct(
@@ -868,6 +863,7 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 			leases: [],
 			headerSeen: false,
 			lastPage: -1,
+			cancelling: false,
 		};
 		const message: RequestProduct = { ...input, realm: activeRealm };
 		const promise = new Promise<void>((resolve, reject) => {
@@ -885,24 +881,20 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 			promise,
 			cancel: () => {
 				const currentPending = pendingProducts.get(token.id);
-				if (currentPending === undefined) return;
-				pendingProducts.delete(token.id);
+				if (currentPending === undefined || currentPending.cancelling) return;
 				counters.cancelled += 1;
-				if (worker !== null && activeRealm === currentPending.realm) {
-					try {
-						worker.postMessage({
-							family: 'cancel',
-							realm: activeRealm,
-							tokenId: token.id,
-							reason: 'cancelled',
-						} satisfies BoundedWorkerRequest);
-					} catch (error) {
-						const target = worker;
-						realmFailed(errorMessage(error, 'worker-post-failed'), target, activeRealm);
-					}
+				if (worker === null || activeRealm !== currentPending.realm) {
+					// The realm that owned the work is gone: nothing can still run it.
+					pendingProducts.delete(token.id);
+					releaseTokenLeases(currentPending, false);
+					currentPending.reject(new Error('cancelled'));
+					return;
 				}
-				releaseTokenLeases(currentPending, true);
-				currentPending.reject(new Error('cancelled'));
+				// Nothing publishes from here, but the request stays registered (and
+				// its scheduling slot held) until the worker proves settlement with
+				// its terminal reply, or the realm is terminated.
+				currentPending.cancelling = true;
+				post({ family: 'cancel', realm: activeRealm, tokenId: token.id, reason: 'cancelled' });
 			},
 		};
 	}
@@ -988,8 +980,12 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 				deviceGeneration: currentDeviceGeneration,
 				restarts,
 				passiveFallback,
+				passiveKey,
 				activeRequests: pendingProducts.size,
+				cancellingRequests: [...pendingProducts.values()].filter((entry) => entry.cancelling)
+					.length,
 				pendingInstalls: pendingInstalls.size,
+				workerFailures: counters.workerFailures,
 				liveHandles: leases.size,
 				retiredHandles: counters.retiredHandles,
 				cancelled: counters.cancelled,
