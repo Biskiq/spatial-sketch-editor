@@ -1,7 +1,8 @@
 import * as S from "./sky";
 import { validateSceneGeographicSky } from "@portfolio/project-model/units/validate";
 import { resolveGeographicBodies } from "$lib/render/geographic-environment";
-import { dial, compass, yearBar, directions } from "./marks";
+import { dial, compass, yearBar } from "./marks";
+import { collection, snapshot, equal, matches, placeName } from "./collection";
 let n = 0;
 function ok(flag, label) {
 	if (!flag) throw new Error(label);
@@ -85,8 +86,7 @@ for (let i = 0; i < S.sites.length; i++) {
 		const marks =
 			dial(r) +
 			compass(r, { at: (v) => [v[0], v[1]], x: 0, y: 0 }) +
-			yearBar(r) +
-			directions(r);
+			yearBar(r);
 		ok(!/NaN|undefined|Infinity/.test(marks), "finite marks");
 	}
 }
@@ -102,5 +102,114 @@ ok(
 	S.read(S.make(start, { clouds: S.weather(0) })).sunLux >
 		S.read(S.make(start, { clouds: S.weather(2) })).sunLux,
 	"cloud shadow",
+);
+
+function refused(fn, label) {
+	let caught = false;
+	try {
+		fn();
+	} catch {
+		caught = true;
+	}
+	ok(caught, label);
+}
+const library = collection();
+const original = library.presets[0];
+ok(equal(start, original.sky), "initial preset is unedited");
+for (const it of library.presets)
+	ok(equal(it.sky, snapshot(it.sky)), it.name + " validates and round trips");
+const gain = S.custom(start, "sunGain", 0.65);
+ok(
+	S.read(gain).custom && !S.read(gain).art,
+	"strength alone leaves the Sun on its path",
+);
+const both = S.point(gain, 70, 28);
+ok(both.artistic.sunGain === 0.65, "direction keeps strength");
+ok(
+	equal(S.custom(both, "sunDirection", null), gain),
+	"release direction independently",
+);
+const direction = S.custom(both, "sunGain", null);
+ok(equal(direction, S.point(start, 70, 28)), "release strength independently");
+ok(
+	equal(S.custom(direction, "sunDirection", null), start),
+	"last release returns to Natural",
+);
+ok(S.read(both).paths === S.read(start).paths, "natural reference retained");
+const mine = library.save(both, "  Garden ");
+const copy = library.save(mine.sky, "Garden copy");
+ok(
+	mine.name === "Garden" &&
+		mine.sky !== both &&
+		mine.sky.artistic.sunDirection !== both.artistic.sunDirection,
+	"detached pin vector",
+);
+refused(() => library.save(start, "garden"), "duplicate preset name");
+refused(
+	() => library.change(original.id, "remove"),
+	"built-in removal refused",
+);
+refused(
+	() =>
+		library.change(mine.id, "update", {
+			...start,
+			site: { ...start.site, latitude: 120 },
+		}),
+	"invalid preset refused",
+);
+ok(equal(mine.sky, both), "invalid update preserves preset");
+library.change(mine.id, "update", start);
+library.change(mine.id, "rename", "Orchard");
+ok(
+	mine.name === "Orchard" && equal(mine.sky, start) && equal(copy.sky, both),
+	"duplicate isolated from update and rename",
+);
+const applied = snapshot(copy.sky);
+library.change(copy.id, "remove");
+ok(
+	!library.presets.includes(copy) && equal(applied, both),
+	"remove leaves World intact",
+);
+const tilted = S.make(both, { site: { ...both.site, northBearing: 37 } });
+library.remember(tilted, "Hill");
+ok(
+	!("northBearing" in library.places[0]) &&
+		matches(start, library.places[0]) &&
+		placeName(start, library.places) === "Hill",
+	"pin excludes World north",
+);
+refused(
+	() => library.remember(start, "Hill two"),
+	"duplicate location refused",
+);
+library.forget(library.places[0].id);
+ok(placeName(start, library.places) === "Toronto", "unpin leaves site intact");
+for (const [input, want] of [
+	["+05:45", 345],
+	["−03:30", -210],
+	["-12:00", -720],
+	["+14:00", 840],
+	["-12:01", null],
+	["+14:01", null],
+	["+02:60", null],
+	["4", null],
+])
+	ok(S.parseOffset(input) === want, "offset " + input);
+const shifted = S.relocate(start, start.site, 345);
+ok(
+	shifted.instant.utcSeconds === start.instant.utcSeconds &&
+		S.local(shifted).date === "2026-09-20",
+	"relabel rolls date at fixed instant",
+);
+const moved = S.relocate(both, S.siteAt(2), 540);
+ok(
+	S.local(moved).t === S.local(start).t &&
+		equal(S.make(moved, { site: start.site, instant: start.instant }), both),
+	"move keeps local time and pins",
+);
+const edge = at("2099-12-31T23:59");
+ok(
+	S.relocate(edge, edge.site, 840) === null,
+	"offset cannot silently clamp instant",
 );
 console.log(n + " checks passed");

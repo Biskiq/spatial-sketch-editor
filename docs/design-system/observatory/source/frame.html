@@ -2,33 +2,39 @@
 <body><div hidden>SPRITE</div>
 <header>
 <div class="brand"><span>Biskiq</span><i></i><b>World</b><span class="slash">/</span><span class="project">Juniper Hill</span></div>
-<nav aria-label="Instrument view"><button data-view="Card">Card</button><button data-view="Both">Both</button><button data-view="Ground">Ground</button></nav>
-<section><button data-action="undo" title="Undo (⌘ Z)">@undo</button><button data-action="redo" title="Redo (⇧ ⌘ Z)">@redo</button><i></i><button data-pop="study" aria-label="Design study" title="Design study" class="study">@sheet<span>Design study</span></button></section>
+<nav aria-label="World tools"><button data-action="select" title="Select in World">@select <span>Select</span></button><button data-action="ground" title="Show or hide sky compass" aria-label="Sky compass">@orientation <span>Sky compass</span></button><button data-action="card" title="Light &amp; Sky" aria-label="Light &amp; Sky">@light <span>Light &amp; Sky</span></button></nav>
+<section><button id="worldSave" data-pop="world" title="World save · simulation in this tab"></button><button data-action="undo" title="Undo (⌘ Z)">@undo</button><button data-action="redo" title="Redo (⇧ ⌘ Z)">@redo</button><i></i><button data-pop="study" aria-label="Guide" title="Guide" class="study">@sheet<span>Guide</span></button></section>
 </header>
 <main>
 <div id="stage">
 <canvas aria-label="Juniper Hill, interactive architectural maquette"></canvas>
 <svg id="guide"></svg>
-<div id="top"><button data-pop="scene">@layers<span id="scene">Observatory</span>⌄</button><button id="paper" data-action="paper">Living</button><button data-action="play" id="playSky" title="Play one day or year">@play</button></div>
+<div id="chosen" hidden><span></span><button data-action="move">@move Move</button><button data-action="deselect" title="Clear selection">@close</button></div>
+<div id="top"><button data-pop="scene">@layers<span id="scene">Observatory</span>⌄</button><button data-action="level" id="level" hidden>Ground</button><button id="paper" data-action="paper">Living</button><button data-action="play" id="playSky" title="Play one day or year">@play</button></div>
 <div class="tools"><button id="axis" data-drag="orbit" title="Drag to orbit · Click to turn"><svg viewBox="-32 -32 64 64"></svg></button>
-<button data-action="plus" title="Zoom in">＋</button><button data-action="minus" title="Zoom out">−</button><button data-action="frame" title="Frame scene and instrument">@frame</button><button data-action="grid" title="Toggle grid">@grid</button></div>
-<button id="recenter" data-action="recenter">@pivot<span>Recenter</span></button>
+<button data-action="plus" title="Zoom in">＋</button><button data-action="minus" title="Zoom out">−</button><button data-action="frame" title="Frame scene and instrument">@frame</button><button data-action="projection" id="projection" title="Switch projection">@perspective</button><button data-action="pan" title="Pan view">@pan</button><button data-action="grid" title="Toggle grid">@grid</button></div>
+<button data-action="card" id="medallion" title="Open Light &amp; Sky" aria-label="Open Light &amp; Sky" hidden></button>
+<div id="mini" hidden><button data-action="card" aria-label="Restore Light &amp; Sky"></button><button data-action="dismiss" title="Dismiss Light &amp; Sky">@close</button></div>
+<div id="notice" role="status" hidden></div>
+<div id="arrange" hidden><span>Choose clear ground</span><button data-action="recenter">Find space</button><button data-action="stopPlace">Cancel</button></div>
 <div id="reading" hidden></div><div id="dock">
 <div class="row">
+<button id="recenter" data-pop="position" title="Compass placement">@pivot<span>Place</span></button>
 <button data-pop="time" id="gtime"></button>
 <svg class="tape" role="slider" tabindex="0" aria-label="Local time on ground" viewBox="-6 0 300 18" preserveAspectRatio="none" data-drag="tape"></svg>
 <button data-pop="date" id="gdate"></button>
 <i></i>
 <button data-pop="place" id="gplace"></button>
 <button data-pop="weather" id="gweather"></button>
-<button data-pop="art" id="gart"></button>
+<button data-pop="art" id="gart"></button><button data-pop="presets" id="gpresets" aria-label="Environment presets" title="Environment presets">@layers</button><button data-action="ground" title="Hide sky compass">@close</button>
 </div>
 </div>
 </div>
 <aside>
-<div class="cap"><h1><svg viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2 19H30M6 23H26M12 27H20M8 19a8 8 0 1 1 16 0M16 3v4M5 7l3 3M27 7l-3 3M2 14l2 1M30 14l-2 1"/></g></svg>Light &amp; Sky</h1><button data-pop="examples" title="Explore sky examples">@layers Examples</button></div>
+<div class="cap"><h1><svg viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2 19H30M6 23H26M12 27H20M8 19a8 8 0 1 1 16 0M16 3v4M5 7l3 3M27 7l-3 3M2 14l2 1M30 14l-2 1"/></g></svg>Light &amp; Sky</h1><div><button data-action="minimize" title="Minimize Light &amp; Sky" aria-label="Minimize Light &amp; Sky">−</button><button data-action="dismiss" title="Dismiss Light &amp; Sky">@close</button></div></div>
 <div class="body">
-<div class="modes"><button data-action="natural">@nature Natural</button><button data-pop="art">@edit Artistic</button></div>
+<div id="presetLine"><button data-pop="presets" id="presetName"></button><button data-pop="saveAs" title="Save as new preset">@add Save as</button></div>
+<div class="modes"><button data-action="natural">@nature Natural</button><button data-pop="art">@edit Custom</button></div>
 <div class="dialwrap"><svg id="dial" role="slider" tabindex="0" aria-label="24-hour clock" viewBox="-155 -155 310 310" data-drag="dial"></svg><button class="exact" data-pop="time" title="Enter local time" aria-label="Enter local time"></button></div>
 <div class="bodies"><button data-pop="sun" id="sun"></button><i></i><button data-pop="moon" id="moon"></button></div>
 <div class="rule"></div>
@@ -41,7 +47,7 @@
 <div class="tiles"></div>
 </div></aside>
 </main>
-<footer><strong>Observatory</strong><i></i><span id="hint"></span><span class="right">Design specimen &nbsp;·&nbsp; Local session</span></footer>
+<footer><strong>Observatory</strong><i></i><span id="hint"></span><span class="right">Design specimen &nbsp;·&nbsp; Saves clear on reload</span></footer>
 <div id="pop" hidden role="dialog" aria-labelledby="popTitle"></div>
-<dialog><div class="cap"><h1>Observatory &nbsp; / &nbsp; Design study</h1><button data-action="close" title="Close">@close</button></div><div class="pages"></div></dialog>
+<dialog><div class="cap"><h1>Observatory &nbsp; / &nbsp; Field guide</h1><button data-action="close" title="Close">@close</button></div><div class="pages"></div></dialog>
 <script>BUNDLE</script><!-- LICENSES --></body></html>

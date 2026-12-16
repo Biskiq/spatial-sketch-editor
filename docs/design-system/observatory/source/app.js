@@ -1,3 +1,5 @@
+import { collection, snapshot, equal, placeName, matches } from "./collection";
+import { safe, panel } from "./panels";
 import * as S from "./sky";
 import * as M from "./marks";
 import { world } from "./world";
@@ -35,11 +37,15 @@ const stage = $("#stage"),
 	modal = $("dialog"),
 	guide = $("#guide");
 let playback = null;
-let source = S.initial(),
+let source = snapshot(S.initial()),
 	r = S.read(source),
 	past = [],
 	future = [],
-	mode = innerWidth < 510 && innerHeight < 740 ? "Ground" : "Both",
+	card = innerWidth > 860 ? "open" : "closed",
+	ground = false,
+	selected = false,
+	tool = "select",
+	positioning = false,
 	paper = false,
 	p,
 	drag,
@@ -64,17 +70,62 @@ const scenes = [
 	"Small pavilion",
 	"Three towers",
 	"Empty ground",
+	"Two levels",
 ];
-const ex = [
-	["Afternoon", 0, "09-19T16:40", 1],
-	["Civil twilight", 0, "09-19T19:38", 1],
-	["Full moon", 0, "09-26T23:00", 0],
-	["New moon", 0, "09-11T23:00", 0],
-	["First quarter", 0, "06-21T19:00", 0],
-	["Midnight sun", 1, "06-21T00:00", 1],
-	["Polar winter", 1, "12-21T12:00", 0],
-	["Summer rain", 5, "12-21T14:00", 3],
-];
+const lib = collection();
+let ref = "b0",
+	positions = scenes.map(() => [0, 0, 0]),
+	saved = { sky: snapshot(source), positions: structuredClone(positions) },
+	timer;
+const current = () => lib.presets.find((i) => i.id === ref);
+const dirty = () =>
+	!equal(source, saved.sky) ||
+	JSON.stringify(positions) !== JSON.stringify(saved.positions);
+function say(msg) {
+	const el = $("#notice");
+	el.textContent = msg;
+	el.hidden = false;
+	clearTimeout(timer);
+	timer = setTimeout(() => (el.hidden = true), 3200);
+}
+function writePosition(pos) {
+	positions[which] = pos;
+	w.setPosition(pos);
+}
+function toolbar() {
+	const item = current(),
+		edited = item && !equal(source, item.sky);
+	$("#presetName").innerHTML =
+		icons("@layers") +
+		"<span>" +
+		safe(item?.name || "Environment presets") +
+		"</span>" +
+		(edited ? "<em>Edited</em>" : "") +
+		" ⌄";
+	$("#gpresets").classList.toggle("edited", !!edited);
+	$("#gpresets").title =
+		(item?.name || "Presets") +
+		(edited ? " · Edited" : "") +
+		" · Environment presets";
+	$("#worldSave").innerHTML =
+		(dirty() ? "<em></em> Save World" : "✓ World saved") + " ⌄";
+	$("#worldSave").setAttribute(
+		"aria-label",
+		dirty() ? "Save World" : "World saved",
+	);
+	const bodyIcon = icon(r.sun.altitudeDegrees >= 0 ? "sun" : "moon");
+	$("#medallion").innerHTML = bodyIcon;
+	$("#mini button").innerHTML =
+		bodyIcon +
+		"<span><b>Light &amp; Sky · " +
+		clock(r.time.minute) +
+		"</b><small>" +
+		safe(placeName(source, lib.places)) +
+		" · " +
+		S.kinds[r.weather] +
+		(r.custom ? " · Custom" : "") +
+		"</small></span>";
+}
 function tiles() {
 	return S.kinds
 		.map(
@@ -91,8 +142,26 @@ function tiles() {
 		.join("");
 }
 function draw(reset = false) {
+	w.selectMarks(selected);
 	w.paint(r, paper);
-	p = mode === "Card" ? null : w.place(reset);
+	$("#chosen").hidden = !selected;
+	$("#chosen span").textContent = scenes[which];
+	$("#chosen [data-action=move]").setAttribute("aria-pressed", tool === "move");
+	$("#chosen [data-action=move]").disabled = which === 4;
+	$("#level").hidden = which !== 4;
+	$("#level").textContent = w.level ? "Upper · 3 m" : "Ground · 0 m";
+	$("#arrange").hidden = !positioning;
+	$("#projection").title = w.isPerspective
+		? "Perspective · Switch to orthographic"
+		: "Orthographic · Switch to perspective";
+	$("#projection").innerHTML = icons(
+		w.isPerspective ? "@perspective" : "@orthographic",
+	);
+	$("[data-action=pan]").setAttribute("aria-pressed", tool === "pan");
+	stage.dataset.tool = positioning ? "place" : tool;
+	p = ground ? w.place(reset) : null;
+	$("#dock").classList.toggle("withdrawn", !p);
+
 	guide.innerHTML = M.compass(r, p);
 	const reading = $("#reading"),
 		body =
@@ -110,7 +179,11 @@ function draw(reset = false) {
 			" · " +
 			deg(v.altitudeDegrees);
 	}
-	$("#recenter span").textContent = p ? "Recenter" : "Find space";
+	$("#recenter span").textContent = p ? "Place" : "Find space";
+	$("#recenter").setAttribute(
+		"aria-label",
+		p ? "Place compass" : "Find space for compass",
+	);
 	$("#recenter").title = p
 		? "Place compass near current work"
 		: "Find room for the compass or frame the scene";
@@ -163,17 +236,25 @@ function draw(reset = false) {
 			"  ·  " +
 			r.desc +
 			"  ·  Esc to cancel"
-		: mode !== "Card" && !p
-			? "Compass tucked away · Use the strip or frame the scene"
-			: mode === "Card"
-				? "Drag the rim for time · Drag the daylight curve for date"
-				: r.art
-					? "Sun pinned · Drag the rim for bearing or the Sun for height · Dashed amber shows the natural path"
-					: "Drag a path for time   ·   Drag the scene to orbit   ·   Shift to pan   ·   Scroll to zoom";
+		: positioning
+			? "Choose a clear patch on the active floor · Esc to cancel"
+			: tool === "move"
+				? "Drag the group on the floor · Arrows to nudge · Esc to exit"
+				: tool === "pan"
+					? "Drag to pan · Esc for Select"
+					: ground && !p
+						? "Compass tucked away · Use the strip or Find space"
+						: ground
+							? r.art
+								? "Sun pinned · Rim turns the Sun · Drag the Sun for height"
+								: "Drag either path for time · Middle drag to orbit · Shift to pan"
+							: selected
+								? "Selection kept · Choose Move or open Light & Sky"
+								: "Select a subject · Drag the navigator to orbit · Scroll to zoom";
 }
 function sync() {
 	const { time: t, sun, moon, art } = r,
-		place = S.siteName(source),
+		place = safe(placeName(source, lib.places)),
 		f = Math.round(100 * r.f) + "%",
 		z = offset(source.instant.offsetMinutes);
 	$("#dial").innerHTML = M.dial(r);
@@ -218,17 +299,30 @@ function sync() {
 	$("#gplace").innerHTML = pin + "<span>" + place + "</span>";
 	$("#gweather").innerHTML = cloud + "<span>" + S.kinds[r.weather] + "</span>";
 	$("#gart").innerHTML = icons(
-		art ? "@edit<span>Pinned</span>" : "@nature<span>Natural</span>",
+		r.custom ? "@edit<span>Custom</span>" : "@nature<span>Natural</span>",
 	);
-	$("#gart").classList.toggle("pin", art);
+	$("#gart").classList.toggle("pin", r.custom);
 	for (let [id, title] of Object.entries({
 		gplace: place + " · " + z,
 		gweather: S.kinds[r.weather],
-		gart: art ? "Artistic · Sun pinned" : "Natural · Artistic controls",
+		gart: r.custom ? "Custom · Inspect pins" : "Natural · Customize sky",
 		gtime: r.desc + " · " + r.phase + " " + f,
 		gdate: date(t),
-	}))
-		$("#" + id).title = title;
+	})) {
+		const el = $("#" + id);
+		el.title = title;
+		if (id === "gart")
+			el.setAttribute(
+				"aria-label",
+				r.custom ? "Custom sunlight" : "Natural sky · Customize",
+			);
+		if (id === "gweather") el.setAttribute("aria-label", "Weather " + title);
+		if (id === "gplace")
+			el.setAttribute(
+				"aria-label",
+				"Location " + placeName(source, lib.places) + " · " + z,
+			);
+	}
 	for (let el of all("svg[role=slider]:not(.bearing)")) {
 		const yr = el.dataset.drag === "year";
 		el.setAttribute("aria-valuemax", yr ? t.days : 1439);
@@ -236,8 +330,8 @@ function sync() {
 		el.setAttribute("aria-valuenow", yr ? t.index + 1 : t.minute);
 		el.setAttribute("aria-valuetext", yr ? date(t) : clock(t.minute));
 	}
-	$("[data-action=natural]").setAttribute("aria-pressed", !art);
-	$(".modes [data-pop=art]").setAttribute("aria-pressed", art);
+	$("[data-action=natural]").setAttribute("aria-pressed", !r.custom);
+	$(".modes [data-pop=art]").setAttribute("aria-pressed", r.custom);
 	$("[data-action=undo]").disabled = !past.length;
 	$("[data-action=redo]").disabled = !future.length;
 	if (active === "date" || active === "art") {
@@ -266,48 +360,75 @@ function sync() {
 				inputs[1].value = r.sun.altitudeDegrees;
 			}
 		}
+		if ($("#power"))
+			$("#power").textContent = Math.round(100 * source.artistic.sunGain) + "%";
 		if ($("#angles"))
 			$("#angles").textContent =
 				deg(r.sun.azimuthDegrees) + " / " + deg(r.sun.altitudeDegrees);
 	}
+	toolbar();
 	draw();
 }
-function layout() {
-	$("main").dataset.view = mode;
-	$("aside").hidden = mode === "Ground";
-	$("#dock").hidden = $("#recenter").hidden = mode === "Card";
-	stage.dataset.sky = mode !== "Card";
-	all("[data-view]").forEach((b) =>
-		b.setAttribute("aria-pressed", b.dataset.view === mode),
-	);
+function layout(reset = false) {
+	$("main").dataset.card = card;
+	$("aside").hidden = card !== "open";
+	$("#medallion").hidden = card !== "closed" || ground;
+	$("#mini").hidden = card !== "mini";
+	$("#dock").hidden = !ground;
+	stage.dataset.sky = ground;
+	stage.dataset.smallcard = card === "mini";
+	for (const key of ["card", "ground", "select"])
+		$("nav [data-action=" + key + "]").setAttribute(
+			"aria-pressed",
+			key === "card"
+				? card === "open"
+				: key === "ground"
+					? ground
+					: !ground && tool === "select",
+		);
 	w.view();
-	draw(true);
+	draw(reset);
 }
 function preview(next) {
 	source = next;
 	r = S.read(source);
 	sync();
 }
+function state(sky = source) {
+	return { sky, ref, positions: structuredClone(positions) };
+}
 function record(old) {
-	if (JSON.stringify(source) !== JSON.stringify(old)) {
+	if (
+		!equal(source, old.sky) ||
+		JSON.stringify(old.positions) !== JSON.stringify(positions)
+	) {
 		past.push(old);
 		future = [];
 	}
 }
-function apply(next, stay = false) {
-	let old = source;
-	source = next;
+function apply(next, stay = false, nextRef = ref) {
+	if (!next) {
+		say("That offset falls outside the study dates.");
+		return;
+	}
+	const old = state();
+	source = snapshot(next);
+	ref = nextRef;
 	record(old);
 	if (!stay) hide();
-	preview(next);
+	preview(source);
 }
 function undo(redo) {
-	const a = redo ? future : past,
-		b = redo ? past : future;
-	if (!a.length) return;
+	const from = redo ? future : past,
+		to = redo ? past : future;
+	if (!from.length) return;
 	hide();
-	b.push(source);
-	preview(a.pop());
+	to.push(state());
+	const prev = from.pop();
+	ref = prev.ref;
+	positions = prev.positions;
+	w.setPosition(positions[which]);
+	preview(prev.sky);
 }
 function hide() {
 	active = null;
@@ -345,21 +466,11 @@ function field(label, id, value, min, max, step = 0.1) {
 	);
 }
 const val = (id) => $("#" + id).valueAsNumber;
-function open(name, b) {
+function open(name, b, id = "") {
 	if (name === "study") {
 		hide();
 		$(".pages").innerHTML =
-			"<h2>Three ways to read the same sky</h2><p>" +
-			S.siteName(source) +
-			" · " +
-			date(r.time) +
-			" · " +
-			clock(r.time.minute) +
-			" · Natural tracks" +
-			(r.art ? " · Sun pinned" : "") +
-			'</p><div class="directions">' +
-			M.directions(r) +
-			"</div><h2>One sky, two ways to work</h2><details open><summary>Try the horizon clock</summary><p>In Card, turn the rim or click the time. Gold tracks the Sun above the horizon. Rose and violet mark twilight. Blue dots follow the Moon above the horizon. Sweep the year beneath it to compare daylight at a fixed local hour. Select a body for bearings and readings.</p></details><details><summary>Try the ground</summary><p>Choose Ground. Pull the amber or dashed blue arc to move through that body’s day. Click a body for details. The compass stays on the ground. Drag empty space to orbit, Shift-drag to pan. If the compass would cover the model, use Recenter or Frame. The lower strip always offers a full day, season, site, weather and pinning.</p></details><details><summary>Compare Natural and Artistic</summary><p>Pin the Sun, then change the hour. The Sun stays in world space while the Moon moves. The dotted solar track and hour colours keep the natural reference. Return to Natural to release the pin. Undo restores one gesture at a time.</p></details><details><summary>What is real here?</summary><p>Biskiq’s geographic evaluator supplies the directions, phase, spectral direct light and cloud attenuation. Colours, cloud artwork, ambient light and the model are illustrative. The dial is a landscape miniature. Its pictorial sky is not a bearing map. Readings use the geometric horizon, not local obstructions. No project writes.</p></details>";
+			"<h2>The Horizon Clock</h2><p>Open <b>Light &amp; Sky</b> for precise editing. Use − to keep a live summary or × to dismiss. <b>Sky compass</b> works independently. Select returns to ordinary selection. Your sky stays put.</p><details open><summary>When, where and weather</summary><p>Drag the rim, or click the time. Gold marks natural daylight. Rose and violet mark twilight. Blue dots track the Moon above the geometric horizon. Sweep the year curve to keep the hour fixed. City offsets are fixed. Weather is authored.</p></details><details open><summary>Working on the ground</summary><p>Drag the paths or use the strip for a full day. Click Place to reposition the compass. Try Two levels and switch floors. Drag the XYZ navigator or middle-drag to orbit, Shift + middle-drag to pan, and scroll to zoom. Click the model to select it. Move lets you drag the group on its floor.</p></details><details open><summary>Custom and reuse</summary><p>Pin the Sun or adjust its strength independently. Natural releases all pins. The layers button opens environments. Saving a preset keeps a personal copy. Save World keeps a separate snapshot. All saves in this study disappear on reload.</p></details><p>Illustrative Stage with LF geographic directions and direct readings. The coloured landscape is a miniature. Paths use sampled geometric heights. No project writes.</p>";
 		modal.showModal();
 		return;
 	}
@@ -369,8 +480,17 @@ function open(name, b) {
 		site = source.site,
 		a = r.sun.azimuthDegrees,
 		h = r.sun.altitudeDegrees;
-	let title = "",
-		html = "";
+	let [title, html] = panel(name, id, {
+		lib,
+		s: source,
+		ref,
+		dirty: dirty(),
+		saved,
+		field,
+		p,
+		which,
+		level: w.level,
+	}) || ["", ""];
 	if (name === "play") {
 		title = "Preview motion";
 		html =
@@ -382,18 +502,9 @@ function open(name, b) {
 		title = "Stage context";
 		html =
 			scenes.map((s, i) => option(s, i, "", which === i)).join("") +
-			option("Sky examples", "examples", "8 moments");
+			option("Environment presets", "presets", "›");
 	}
-	if (name === "examples") {
-		title = "Sky examples";
-		html =
-			"<p>Replace the scene’s sky with a Natural starting point. Undo returns to your edits.</p>" +
-			ex
-				.map(([label, i, d], j) =>
-					option(label, j, S.sites[i][0] + " · " + d.slice(6)),
-				)
-				.join("");
-	}
+
 	if (name === "time") {
 		title = "Local time";
 		html =
@@ -419,7 +530,19 @@ function open(name, b) {
 			r.phase +
 			" · " +
 			Math.round(r.f * 100) +
-			'%</p><button class="primary" data-action="time">Set time</button>';
+			'% · Fixed offset</p><button class="primary" data-action="time">Set time</button>' +
+			option(
+				"Inspect Sun",
+				"sun",
+				deg(r.sun.altitudeDegrees) +
+					(r.sun.altitudeDegrees < 0 ? " · Below horizon" : ""),
+			) +
+			option(
+				"Inspect Moon",
+				"moon",
+				deg(r.moon.altitudeDegrees) +
+					(r.moon.altitudeDegrees < 0 ? " · Below horizon" : ""),
+			);
 	}
 	if (name === "date") {
 		title = "Date & season";
@@ -449,7 +572,7 @@ function open(name, b) {
 		html =
 			'<div class="tiles">' +
 			tiles() +
-			"</div><p>Weather changes the light reaching the scene. The paths stay in place.</p><small>" +
+			"</div><p>Choose the conditions for this scene. These are authored effects, independent of forecasts and historical records.</p><small>" +
 			(source.clouds
 				? "Cloud cover " +
 					Math.round(source.clouds.coverage * 100) +
@@ -458,37 +581,6 @@ function open(name, b) {
 					(r.weather === 3 ? " · Rain 72%" : "")
 				: "Clear atmosphere · No cloud layer") +
 			"</small>";
-	}
-	if (name === "place") {
-		title = "Location";
-		html =
-			"<p>Choosing a city keeps local time. Changing the fixed UTC offset alone keeps the instant. No automatic daylight saving.</p>" +
-			S.sites
-				.map(([city, c, , , , z], i) =>
-					option(city, i, c + " · " + offset(z), city === S.siteName(source)),
-				)
-				.join("") +
-			'<div class="rule"></div>' +
-			field("Latitude °", "lat", site.latitude, -90, 90, "any") +
-			field("Longitude ° E", "lon", site.longitude, -180, 179.99999, "any") +
-			field("Elevation m", "elev", site.elevation, -400, 8000, "any") +
-			field(
-				"UTC offset in minutes",
-				"off",
-				source.instant.offsetMinutes,
-				-720,
-				840,
-				1,
-			) +
-			field(
-				"Site north from −Z °",
-				"north",
-				site.northBearing,
-				0,
-				359.999,
-				"any",
-			) +
-			'<button class="primary" data-action="place">Apply coordinates</button>';
 	}
 	if (name === "sun" || name === "moon") {
 		const v = r[name];
@@ -516,31 +608,32 @@ function open(name, b) {
 			"<p>" +
 			(name === "moon"
 				? "The illuminated fraction follows the instant. Change date to change phase."
-				: "The clock band shows natural daylight. Pin a direction in Artistic to depart from the path.") +
+				: "The clock band shows natural daylight. Pin a direction in Custom to depart from the path.") +
 			"</p>" +
 			option("Date & season", "date", "›");
 	}
 	if (name === "art") {
-		title = r.art ? "Artistic · Sun pinned" : "Artistic sunlight";
+		title = "Custom sunlight";
+		const n = S.read(make(source, { artistic: undefined }));
+		const base =
+			"<small>Natural now · " +
+			deg(n.sun.azimuthDegrees) +
+			" bearing · " +
+			deg(n.sun.altitudeDegrees) +
+			" altitude</small>";
+		const gain = source.artistic?.sunGain;
 		html =
-			"<p>" +
-			(r.art
-				? "The Sun stays fixed as time moves the Moon. " +
-					(mode === "Card"
-						? "Use the compass and altitude control to aim it."
-						: "Turn the ground rim for bearing or drag the Sun for height.") +
-					""
-				: "Pin a world direction for the Sun. Date and time will still govern the Moon.") +
-			'</p><b id="angles">' +
-			deg(a) +
-			" / " +
-			deg(h) +
-			"</b>" +
+			'<div class="subhead">Sun direction</div>' +
+			base +
 			(r.art
 				? '<div id="bearingBox">' +
 					M.bearing(r) +
-					"</div><small>Drag the red point to aim the Sun</small>" +
-					["Azimuth from site north", "Altitude"]
+					'</div><b id="angles">' +
+					deg(a) +
+					" / " +
+					deg(h) +
+					"</b>" +
+					["Bearing from site north", "Altitude"]
 						.map(
 							(label, i) =>
 								"<label>" +
@@ -550,7 +643,7 @@ function open(name, b) {
 								'" data-range="' +
 								i +
 								'" min="' +
-								(i ? -89 : 0) +
+								(i ? -90 : 0) +
 								'" max="' +
 								(i ? 90 : 359.9) +
 								'" step=".1" value="' +
@@ -558,8 +651,19 @@ function open(name, b) {
 								'">',
 						)
 						.join("") +
-					'<button class="primary" data-action="natural">Return to Natural</button>'
-				: '<button class="primary" data-action="pin">Pin current direction</button>');
+					'<button data-action="releaseDirection">Release direction</button>'
+				: '<p>Pin the current Sun in the World while time and the Moon keep moving.</p><button data-action="pin" class="primary">Pin Sun direction</button>') +
+			'<div class="subhead">Sun strength</div><small>Natural · 100% of available sunlight</small>' +
+			(gain !== undefined
+				? '<label>Strength <b id="power">' +
+					Math.round(gain * 100) +
+					'%</b></label><input aria-label="Sun strength" data-gain="1" type="range" min="0" max="200" step="1" value="' +
+					Math.round(gain * 100) +
+					'"><button data-action="releaseGain">Release strength</button>'
+				: '<button data-action="gain">Pin Sun strength</button>') +
+			(r.custom
+				? '<button class="primary" data-action="natural">Release all · Natural</button>'
+				: "");
 	}
 	pop.innerHTML =
 		'<div class="cap"><h1 id="popTitle">' +
@@ -571,6 +675,13 @@ function open(name, b) {
 		"</div>";
 	pop.hidden = false;
 	pop.scrollTop = 0;
+	placePanel(b, name);
+	if (name === "time") $("#exactTime").focus();
+	if ($("#itemName")) $("#itemName").select();
+	else if (name !== "time")
+		$("#pop .cap button").focus({ preventScroll: true });
+}
+function placePanel(b, name) {
 	const q = b.getBoundingClientRect(),
 		x = b.closest("aside") ? q.left - 336 : q.left + q.width / 2 - 162;
 	pop.style.left = clamp(x, 6, innerWidth - pop.offsetWidth - 6) + "px";
@@ -585,14 +696,29 @@ function open(name, b) {
 		pop.style.top =
 			clamp(parseFloat(pop.style.top), 6, innerHeight - pop.offsetHeight - 6) +
 			"px";
-	if (name === "time") $("#exactTime").focus();
-	if (name === "place" && innerWidth >= 940)
+
+	if (
+		[
+			"place",
+			"coords",
+			"presets",
+			"manage",
+			"rename",
+			"update",
+			"duplicate",
+			"saveAs",
+			"remember",
+			"remove",
+		].includes(name) &&
+		b.closest("aside") &&
+		innerWidth >= 940
+	)
 		pop.style.left = innerWidth - pop.offsetWidth - 10 + "px";
-	if (name === "art" && r.art && q.left > innerWidth - 400 && innerWidth > 820)
+	if (name === "art" && b.closest("aside") && innerWidth > 860)
 		pop.style.left = innerWidth - pop.offsetWidth - 12 + "px";
-	if (name === "art" && r.art && b.closest("aside"))
+	if (name === "art" && b.closest("aside") && innerWidth > 860)
 		pop.style.top = clamp(85, 6, innerHeight - pop.offsetHeight - 6) + "px";
-	if (name === "art" && r.art && b.closest("aside") && innerHeight < 610)
+	if (name === "art" && b.closest("aside") && innerHeight < 610)
 		pop.style.top = "8px";
 }
 function run(kind) {
@@ -637,11 +763,218 @@ function finish(cancel = false) {
 	b.title = "Play one day or year";
 	if (cancel) preview(old);
 	else {
-		record(old);
+		record(state(old));
 		sync();
 	}
 }
+function task(key, id) {
+	const item = lib.presets.find((i) => i.id === id);
+	const show = (name, identity = id) => open(name, trigger, identity);
+	try {
+		const name = $("#itemName")?.value;
+		if (key.startsWith("confirm-")) {
+			const action = key.slice(8);
+			if (action === "remember") {
+				lib.remember(source, name);
+				sync();
+				show("place");
+				say("Location pinned for this session");
+				return;
+			}
+			if (action === "saveAs") ref = lib.save(source, name).id;
+			else if (action === "duplicate") lib.save(item.sky, name);
+			else {
+				lib.change(id, action, action === "update" ? source : name);
+				if (action === "update") ref = id;
+				if (action === "remove" && ref === id) ref = null;
+			}
+			hide();
+			sync();
+			say(
+				{
+					saveAs: "Preset saved",
+					duplicate: "Saved version duplicated",
+					remove: "Preset removed",
+					rename: "Preset renamed",
+					update: "Preset updated",
+				}[action] + " · World save unchanged",
+			);
+			return;
+		}
+		if (
+			[
+				"manage",
+				"rename",
+				"remove",
+				"update",
+				"duplicate",
+				"saveAs",
+				"coords",
+				"remember",
+				"place",
+				"presets",
+			].includes(key)
+		)
+			return show(key);
+		if (["apply", "reset"].includes(key)) {
+			apply(item.sky, false, id);
+			say(
+				(key === "apply" ? "Applied " : "Restored ") +
+					item.name +
+					" · Undo to go back",
+			);
+			return;
+		}
+		if (key === "forget") {
+			lib.forget(id);
+			sync();
+			show("place");
+			return;
+		}
+		if (key === "visit" || key === "city") {
+			const place =
+				key === "city"
+					? { ...S.siteAt(+id), minutes: S.sites[id][5] }
+					: lib.places.find((i) => i.id === id);
+			const { latitude, longitude, elevation, minutes } = place;
+			apply(
+				S.relocate(
+					source,
+					{
+						latitude,
+						longitude,
+						elevation,
+						northBearing: source.site.northBearing,
+					},
+					minutes,
+				),
+			);
+			return;
+		}
+		if (key === "coordsApply" || key === "coordsPin") {
+			for (const el of all("#pop input")) if (!el.reportValidity()) return;
+			const minutes = S.parseOffset($("#utc").value);
+			if (minutes === null)
+				throw new Error("Enter an offset such as +05:30 or −04:00.");
+			const next = S.relocate(
+				source,
+				{
+					latitude: val("lat"),
+					longitude: val("lon"),
+					northBearing: val("north"),
+					elevation: val("elev"),
+				},
+				minutes,
+			);
+			if (!next)
+				throw new Error("Choose an offset within the supported calendar.");
+			apply(next);
+			if (key === "coordsPin") {
+				if (lib.places.some((i) => matches(source, i))) say("Already pinned");
+				else show("remember");
+			}
+			return;
+		}
+		if (key === "saveWorld") {
+			saved = { sky: snapshot(source), positions: structuredClone(positions) };
+			hide();
+			sync();
+			say("World saved in this tab · Presets unchanged");
+			return;
+		}
+		if (key === "restoreWorld") {
+			const old = state();
+			positions = structuredClone(saved.positions);
+			w.setPosition(positions[which]);
+			source = snapshot(saved.sky);
+			ref = null;
+			record(old);
+			hide();
+			preview(source);
+			say("Last World save restored · Undo to go back");
+			return;
+		}
+		if (key === "relocate") {
+			hide();
+			positioning = true;
+			tool = "select";
+			layout();
+			return;
+		}
+		if (
+			key === "find" ||
+			key === "hideGround" ||
+			key === "level" ||
+			key === "frame" ||
+			key === "move" ||
+			key === "deselect"
+		)
+			return command(
+				key === "find" ? "recenter" : key === "hideGround" ? "ground" : key,
+			);
+	} catch (error) {
+		const failure = $("#failure");
+		if (failure) failure.textContent = error.message;
+		else say(error.message);
+	}
+}
 function command(action) {
+	if (
+		[
+			"card",
+			"ground",
+			"select",
+			"minimize",
+			"dismiss",
+			"projection",
+			"deselect",
+			"level",
+			"pan",
+			"move",
+			"frame",
+			"recenter",
+			"stopPlace",
+		].includes(action)
+	) {
+		hide();
+		positioning = false;
+		if (action === "card") card = card === "open" ? "mini" : "open";
+		if (action === "minimize") card = "mini";
+		if (action === "dismiss") card = "closed";
+		if (action === "ground") {
+			ground = !ground;
+			tool = "select";
+		}
+		if (action === "select") {
+			ground = false;
+			tool = "select";
+		}
+		if (action === "pan") tool = tool === "pan" ? "select" : "pan";
+		if (action === "move") {
+			tool = tool === "move" ? "select" : "move";
+			ground = false;
+		}
+		if (action === "deselect") {
+			selected = false;
+			tool = "select";
+		}
+		if (action === "projection") w.projectSwitch();
+		if (action === "level") w.floorSwitch();
+		if (action === "frame") w.frame();
+		layout(["ground", "level", "frame", "recenter"].includes(action));
+		if (action === "recenter" && !p)
+			say("No clear patch · Frame the scene or use the strip");
+		if (["minimize", "card", "dismiss"].includes(action)) {
+			const target =
+				card === "open"
+					? $("aside [data-action=minimize]")
+					: card === "mini"
+						? $("#mini button")
+						: $("nav [data-action=card]");
+			target.focus({ preventScroll: true });
+		}
+		return;
+	}
 	switch (action) {
 		case "play":
 			if (playback) finish();
@@ -661,30 +994,26 @@ function command(action) {
 			else hide();
 			break;
 		case "pin":
-			apply(make(source, { artistic: { sunDirection: r.sun.direction } }));
+		case "gain":
+		case "releaseGain":
+		case "releaseDirection": {
+			const direction = action === "pin" || action === "releaseDirection";
+			const value = action.startsWith("release")
+				? null
+				: direction
+					? r.sun.direction
+					: 1;
+			apply(S.custom(source, direction ? "sunDirection" : "sunGain", value));
 			open("art", trigger);
 			break;
+		}
 		case "paper":
 			paper = !paper;
 			$("#paper").textContent = paper ? "Paper" : "Living";
 			draw();
 			break;
-		case "recenter":
-			draw(true);
-			if (!p) {
-				w.frame();
-				draw(true);
-				if (!p)
-					$("#hint").textContent =
-						"No clear patch · Use the time strip or open Ground";
-			}
-			break;
 		case "grid":
 			w.toggleGrid();
-			draw();
-			break;
-		case "frame":
-			w.frame();
 			draw();
 			break;
 		case "plus":
@@ -696,36 +1025,21 @@ function command(action) {
 			if ($("#exactTime").value)
 				apply(at(source, r.time.base + val("exactTime") / 1000));
 			break;
-		case "place":
-			for (const el of all("#pop input")) if (!el.reportValidity()) return;
-			apply(
-				at(
-					make(source, {
-						site: {
-							latitude: val("lat"),
-							longitude: val("lon"),
-							northBearing: val("north"),
-							elevation: val("elev"),
-						},
-					}),
-					r.time.t,
-					val("off"),
-				),
-			);
-			break;
 	}
 }
 document.addEventListener("click", (e) => {
+	if (drag) return;
 	const b = e.target.closest("button");
 	if (!b) return;
 	const d = b.dataset;
 	if (playback && d.action !== "play") finish();
-	if (d.view) {
-		hide();
-		mode = d.view;
-		layout();
+	if (d.task) return task(d.task, d.id);
+	if (d.pop && positioning) {
+		positioning = false;
+		draw();
 	}
 	if (d.pop) open(d.pop, b);
+	if (d.action && active && !pop.contains(b) && d.action !== "close") hide();
 	if (d.action) command(d.action);
 	if (d.weather) apply(make(source, { clouds: S.weather(+d.weather) }));
 	if (d.days) apply(at(source, r.time.t + day * d.days), true);
@@ -742,33 +1056,18 @@ document.addEventListener("click", (e) => {
 		if (active === "scene") {
 			which = i;
 			$("#scene").textContent = scenes[i];
-			w.frame(i);
+			selected = false;
+			positioning = false;
+			tool = "select";
+			w.frame(i, positions[i]);
 			hide();
-			draw();
-		}
-		if (active === "place")
-			apply(
-				at(
-					make(source, {
-						site: { ...S.siteAt(i), northBearing: source.site.northBearing },
-					}),
-					r.time.t,
-					S.sites[i][5],
-				),
-			);
-		if (active === "examples") {
-			let [, j, t, c] = ex[i];
-			apply(
-				at(
-					make(S.initial(), { site: S.siteAt(j), clouds: S.weather(c) }),
-					Date.parse("2026-" + t + "Z") / 1000,
-					S.sites[j][5],
-				),
-			);
+			layout(true);
 		}
 	}
 });
 pop.addEventListener("keydown", (e) => {
+	if (e.key === "Enter" && e.target.id === "itemName")
+		$("#pop .primary").click();
 	if (e.key === "Enter" && e.target.id === "exactTime") command("time");
 });
 pop.addEventListener("change", (e) => {
@@ -779,6 +1078,11 @@ function aim() {
 	return S.point(source, ...all("[data-range]").map((el) => +el.value));
 }
 pop.addEventListener("input", (e) => {
+	if (e.target.dataset.gain) {
+		const next = S.custom(source, "sunGain", +e.target.value / 100);
+		if (drag) preview(next);
+		else apply(next, true);
+	}
 	if (e.target.dataset.range) {
 		if (drag) preview(aim());
 		else apply(aim(), true);
@@ -820,8 +1124,25 @@ function move(e) {
 		dx = x - drag.x,
 		dy = y - drag.y;
 	if (k === "range") return;
+	if (k === "pick") {
+		if (Math.hypot(dx, dy) > 4) drag.moved = true;
+		return;
+	}
+	if (k === "move") {
+		const dest = w.onGround(x - q.left, y - q.top, 0);
+		if (dest && drag.start) {
+			const [ox, , oz] = drag.before.positions[which];
+			writePosition([
+				clamp(ox + dest[0] - drag.start[0], -15, 15),
+				0,
+				clamp(oz + dest[2] - drag.start[2], -15, 15),
+			]);
+			draw();
+		}
+		return;
+	}
 	if (!drag.sky) {
-		w.nav(dx, dy, k);
+		w.nav(k === "zoom" ? Math.exp(-dy * 0.01) : dx, dy, k);
 		drag.x = x;
 		drag.y = y;
 		drag.moved = true;
@@ -881,18 +1202,50 @@ function move(e) {
 	if (m !== r.time.minute) preview(at(old, t.base + m * 60));
 }
 document.addEventListener("pointerdown", (e) => {
-	if (drag || modal.open) return;
+	if (modal.open) return;
+	if (drag) {
+		e.preventDefault();
+		return;
+	}
+	if (
+		!pop.hidden &&
+		!pop.contains(e.target) &&
+		e.target.closest("canvas,#guide")
+	) {
+		hide();
+		trigger?.focus();
+		e.preventDefault();
+		return;
+	}
 	if (playback && !e.target.closest("#playSky")) finish();
 	if (!pop.hidden && !pop.contains(e.target)) hide();
-	const el = e.target.closest("[data-drag],canvas,[data-range]");
+	const el = e.target.closest("[data-drag],canvas,[data-range],[data-gain]");
 	if (!el || e.button === 2) return;
+	const q = el.getBoundingClientRect(),
+		x = e.clientX - q.left,
+		y = e.clientY - q.top;
 	let k =
-		el.dataset.drag ||
-		(el.dataset.range ? "range" : e.shiftKey ? "pan" : "orbit");
-	if (e.button === 1) k = e.shiftKey ? "pan" : "orbit";
-	const sky = !["orbit", "pan"].includes(k);
+		el.dataset.drag || (el.dataset.range || el.dataset.gain ? "range" : "pick");
+	if (e.button === 1) k = e.shiftKey ? "pan" : e.ctrlKey ? "zoom" : "orbit";
+	else if (k === "pick") {
+		if (positioning) {
+			const ok = w.place(false, [x, y]);
+			if (ok) {
+				positioning = false;
+				say("Compass placed");
+			} else say("Choose more open floor space");
+			draw();
+			return;
+		}
+		if (tool === "pan" || e.shiftKey) k = "pan";
+		else if (tool === "move" && selected && w.hit(x, y)) k = "move";
+	}
+	const sky = !["orbit", "pan", "zoom", "pick", "move"].includes(k);
 	drag = {
 		id: e.pointerId,
+		before: state(),
+		start: k === "move" ? w.onGround(x, y, 0) : null,
+		hit: k === "pick" && w.hit(x, y),
 		body: el.dataset.body,
 		kind: k,
 		sky,
@@ -916,18 +1269,27 @@ function end(cancel) {
 	if (!drag) return;
 	let d = drag;
 	drag = null;
+	if (d.kind === "pick" && !cancel && !d.moved) {
+		selected = d.hit;
+		tool = "select";
+		layout();
+	}
+	if (d.kind === "move") {
+		if (cancel) writePosition(d.before.positions[which]);
+		else record(d.before);
+	}
 	if (cancel && d.sky) {
 		if (d.kind === "range") hide();
 		preview(d.old);
 		return;
 	}
-	if (d.body && !d.moved) {
+	if (d.body && d.sky && !d.moved) {
 		draw();
 		open(d.body, $("#gtime"));
 		return;
 	}
-	if (d.sky) record(d.old);
-	if (d.axis && !d.moved) w.nav(45, 0, "orbit");
+	if (d.sky) record(d.before);
+	if (d.axis && !cancel && !d.moved) w.nav(45, 0, "orbit");
 	sync();
 }
 document.addEventListener("pointermove", move);
@@ -935,7 +1297,15 @@ document.addEventListener("pointerup", (e) => {
 	if (e.pointerId === drag?.id) end(false);
 });
 document.addEventListener("pointercancel", () => end(true));
-window.addEventListener("blur", () => end(true));
+window.addEventListener("blur", () => {
+	end(true);
+	if (playback) finish(true);
+	positioning = false;
+	draw();
+});
+document.addEventListener("lostpointercapture", (e) => {
+	if (drag && drag.id === e.pointerId) end(true);
+});
 stage.addEventListener(
 	"wheel",
 	(e) => {
@@ -955,13 +1325,50 @@ document.addEventListener("keydown", (e) => {
 	}
 	if (e.key === "Escape") {
 		if (drag) end(true);
-		else {
+		else if (active) {
 			hide();
 			trigger?.focus();
-		}
+		} else if (positioning || tool !== "select") {
+			positioning = false;
+			tool = "select";
+			layout();
+		} else if (ground) command("ground");
+		else if (card === "open") command("dismiss");
+		else if (selected) command("deselect");
 		return;
 	}
 	if (e.target.matches("input") || drag) return;
+	if (active && !pop.contains(e.target)) hide();
+	if (
+		!active &&
+		selected &&
+		which !== 4 &&
+		!e.metaKey &&
+		!e.ctrlKey &&
+		e.key.toLowerCase() === "g"
+	) {
+		command("move");
+		return;
+	}
+	if (
+		tool === "move" &&
+		selected &&
+		!active &&
+		e.key.startsWith("Arrow") &&
+		!e.target.matches("[role=slider]")
+	) {
+		e.preventDefault();
+		const old = state(),
+			[x, , z] = positions[which];
+		writePosition([
+			x + (e.key === "ArrowLeft" ? 0.1 : e.key === "ArrowRight" ? -0.1 : 0),
+			0,
+			z + (e.key === "ArrowDown" ? -0.1 : e.key === "ArrowUp" ? 0.1 : 0),
+		]);
+		record(old);
+		sync();
+		return;
+	}
 	if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
 		e.preventDefault();
 		undo(e.shiftKey);
@@ -994,9 +1401,11 @@ document.addEventListener("keydown", (e) => {
 		);
 	}
 });
-layout();
+layout(true);
 sync();
 new ResizeObserver(() => {
+	if (drag) end(true);
 	w.view();
-	draw(true);
+	draw();
+	if (active && trigger) placePanel(trigger, active);
 }).observe(stage);

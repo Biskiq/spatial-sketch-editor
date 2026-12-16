@@ -23,13 +23,13 @@ export const weather = (i) =>
 		: {
 				base: 1200,
 				top: 2400,
+				coverage: [0, 0.36, 1, 1][i],
+				opticalDepth: [0, 0.64, 6, 14][i],
 				seed: 7,
 				originX: 0,
 				originZ: 0,
 				phaseX: 0,
 				phaseZ: 0,
-				coverage: [0, 0.36, 1, 1][i],
-				opticalDepth: [0, 0.64, 6, 14][i],
 				precipitation: i === 3 ? 0.72 : 0,
 			};
 export const condition = (s) =>
@@ -88,7 +88,7 @@ export function at(s, t, offsetMinutes = s.instant.offsetMinutes) {
 export const vector = (s, a, h) =>
 	horizontalDirection(a, h, ephemerisFrame(s.site));
 export function point(s, a, h) {
-	return make(s, { artistic: { sunDirection: vector(s, a, h) } });
+	return custom(s, "sunDirection", vector(s, a, h));
 }
 const cached = new Map();
 function memo(k, f) {
@@ -190,11 +190,33 @@ export function read(s) {
 		waxing,
 		phase,
 		desc,
-		art: !!s.artistic,
+		art: !!s.artistic?.sunDirection,
+		custom: !!s.artistic,
 		paths: paths(s),
 		year: year(s),
 		weather: condition(s),
 		sunLux: rec709Luminance(sun.directNormalIlluminance),
 		moonLux: rec709Luminance(moon.directNormalIlluminance),
 	};
+}
+
+export function custom(s, key, value) {
+	const pins = { ...s.artistic };
+	if (value === null) delete pins[key];
+	else pins[key] = value;
+	return make(s, { artistic: Object.keys(pins).length ? pins : undefined });
+}
+export function relocate(s, site, minutes) {
+	const moved = ["latitude", "longitude", "elevation"].some(
+		(k) => s.site[k] !== site[k],
+	);
+	const localSeconds = moved ? local(s).t : s.instant.utcSeconds + 60 * minutes;
+	if (localSeconds < jan(1901) || localSeconds >= jan(2100)) return null;
+	return at(make(s, { site }), localSeconds, minutes);
+}
+export function parseOffset(value) {
+	const m = /^([+−-])(\d{2}):([0-5]\d)$/.exec(value.trim());
+	if (!m) return null;
+	const v = (m[1] === "+" ? 1 : -1) * (Number(m[2]) * 60 + Number(m[3]));
+	return v >= -720 && v <= 840 ? v : null;
 }

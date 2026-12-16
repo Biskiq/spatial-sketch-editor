@@ -11,7 +11,35 @@ export function world(stage) {
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = T.PCFShadowMap;
 	const scene = new T.Scene(),
-		cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+		ortho = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 300),
+		perspective = new T.PerspectiveCamera(54, 1, 0.1, 400),
+		ray = new T.Raycaster();
+	let cam = perspective,
+		level = 0,
+		cached = null;
+	// The terrace, its supports and trim share the model camera and depth buffer.
+	const terrace = new T.Group();
+	function block(x, y, z, a, b, c, color) {
+		const mesh = new T.Mesh(
+			new T.BoxGeometry(a, b, c),
+			new T.MeshStandardMaterial({ color }),
+		);
+		mesh.position.set(x, y, z);
+		mesh.receiveShadow = mesh.castShadow = true;
+		terrace.add(mesh);
+	}
+	block(9, 2.82, -5, 10, 0.36, 9, "#f4cf98");
+	block(13.9, 2.82, -5, 0.24, 0.38, 9, "#d69b68");
+	for (const x of [5, 7, 9, 11, 13])
+		block(x, 2.63, -9.46, 0.95, 0.19, 0.15, "#c58451");
+	for (const x of [4.6, 9, 13.4])
+		for (const z of [-9, -1]) {
+			block(x, 1.34, z, 0.56, 2.68, 0.56, "#eae0c5");
+			block(x, 2.48, z, 0.88, 0.34, 0.88, "#c98650");
+		}
+	scene.add(terrace);
+	const floor = () => (level ? 3 : 0);
+
 	const amb = new T.HemisphereLight(),
 		key = new T.DirectionalLight();
 	key.castShadow = true;
@@ -57,51 +85,115 @@ export function world(stage) {
 		const u = V(...p).project(cam);
 		return [((u.x + 1) * w) / 2, ((1 - u.y) * h) / 2];
 	};
-	function onGround(x, y) {
-		let p = V((x / w) * 2 - 1, 1 - (y / h) * 2, 0).unproject(cam),
-			d = cam.getWorldDirection(V());
-		return p.addScaledVector(d, -p.y / d.y).toArray();
+	function cast(x, y) {
+		ray.setFromCamera(new T.Vector2((x * 2) / w - 1, 1 - (y * 2) / h), cam);
 	}
+	function onGround(x, y, height = floor()) {
+		cast(x, y);
+		const point = ray.ray.intersectPlane(new T.Plane(V(0, 1, 0), -height), V());
+		return point && point.distanceTo(cam.position) < 280
+			? point.toArray()
+			: null;
+	}
+	function hit(x, y) {
+		if (kind === 3) return false;
+		cast(x, y);
+		const hits = ray.intersectObjects(
+			terrace.visible ? [model.mesh, terrace] : [model.mesh],
+			true,
+		);
+		return hits[0]?.object === model.mesh;
+	}
+	function setPosition(pos) {
+		model.mesh.position.fromArray(pos);
+		model.mesh.updateMatrix();
+		view();
+	}
+	// The sample group has a circular plinth. Keep selection ink depth-tested.
+	const footprint = new T.Group();
+	for (const [size, color, y] of [
+		[0.06, "#493927", 0.016],
+		[0.033, "#f7cf89", 0.019],
+	]) {
+		const outline = new T.Mesh(
+			new T.RingGeometry(1 - size / 6, 1 + size / 6, 160),
+			new T.MeshBasicMaterial({ color, depthWrite: false }),
+		);
+		outline.rotation.x = -Math.PI / 2;
+		outline.position.y = y;
+		outline.renderOrder = footprint.children.length + 1;
+		footprint.add(outline);
+	}
+	scene.add(footprint);
+	function selectMarks(show) {
+		footprint.visible = show;
+		footprint.position.copy(model.mesh.position);
+		const size = (kind === 2 ? 8.5 : 5.85) * model.mesh.scale.x;
+		footprint.scale.set(size, 1, size);
+	}
+	const focus = V(0, 0, 0);
 	function view() {
 		w = stage.clientWidth;
 		h = stage.clientHeight;
 		renderer.setSize(w, h, false);
-		const both = stage.dataset.sky === "true";
+
 		const pocket = w < 510 && h >= 455;
 		stage.classList.toggle("mini", h < 445 && w < 540);
 		stage.classList.toggle("short", h < 245);
-		scale =
-			zoom *
-			Math.min(
-				w / (kind === 2 ? 24 : both ? 16.8 : 14.5),
-				(h - (both ? 120 : 60)) / 12.6,
-			);
-		scale = Math.max(scale, 3);
+		const multi = kind === 4;
+		const span = multi ? 28 : kind === 2 ? 24 : 17.1;
+		scale = Math.max(2, Math.min(w / span, (h - 114) / (multi ? 14 : 13.7)));
 		const dx =
 				panX +
-				(both && kind !== 3
-					? w * (pocket ? -0.025 : kind === 2 ? 0.045 : 0.085)
+				(!multi && kind !== 3
+					? w * (pocket ? -0.03 : kind === 2 ? 0.04 : 0.08)
 					: 0),
-			dy =
-				panY + (both && pocket && h < 626 ? h * 0.055 : both ? -h * 0.035 : 0);
-		Object.assign(cam, {
-			left: (-w * 0.5 - dx) / scale,
-			right: (w * 0.5 - dx) / scale,
-			top: (h * 0.5 + dy) / scale,
-			bottom: (dy - h * 0.5) / scale,
-		});
-		const target = V(0, kind === 1 ? 1.05 : kind === 3 ? 0 : 2.7, 0);
+			dy = panY + (pocket && h < 626 ? h * 0.045 : -h * 0.035);
+		const target = multi
+			? V(4.4, 2.45, -2.2)
+			: V(0, kind === 1 ? 1.05 : kind === 3 ? 0 : 2.7, 0).add(focus);
+		let distance = 60;
+		if (cam === perspective) {
+			cam.aspect = w / h;
+			distance = Math.max(
+				12,
+				h / (2 * Math.tan((cam.fov * Math.PI) / 360) * scale),
+			);
+			cam.zoom = zoom;
+			cam.setViewOffset(w, h, -dx, -dy, w, h);
+		} else {
+			scale *= zoom;
+			Object.assign(cam, {
+				left: (-w / 2 - dx) / scale,
+				right: (w / 2 - dx) / scale,
+				top: (h / 2 + dy) / scale,
+				bottom: (dy - h / 2) / scale,
+			});
+		}
 		cam.position
-			.setFromSphericalCoords(60, Math.PI / 2 - pitch, turn)
+			.setFromSphericalCoords(distance, Math.PI / 2 - pitch, turn)
 			.add(target);
 		cam.lookAt(target);
 		cam.updateProjectionMatrix();
 		cam.updateMatrixWorld();
+		terrace.updateMatrixWorld();
 		const vp = new T.Matrix4()
 			.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
 			.multiply(model.mesh.matrix);
-		boxes = model.bounds.map((bound) => {
-			const { min, max } = bound.clone().applyMatrix4(vp);
+		const obstacles = model.bounds.map((bound) =>
+			bound.clone().applyMatrix4(vp),
+		);
+		if (multi) {
+			const screen = new T.Matrix4().multiplyMatrices(
+				cam.projectionMatrix,
+				cam.matrixWorldInverse,
+			);
+			for (const item of terrace.children) {
+				if (level) continue;
+				obstacles.push(new T.Box3().setFromObject(item).applyMatrix4(screen));
+			}
+		}
+		boxes = obstacles.map(({ min, max }) => {
 			return [
 				((min.x + 1) * w) / 2,
 				((1 - max.y) * h) / 2,
@@ -110,8 +202,10 @@ export function world(stage) {
 			];
 		});
 	}
-	function frame(k = kind) {
+	function frame(k = kind, position) {
 		if (k !== kind) {
+			level = k === 4 ? 1 : 0;
+			terrace.visible = k === 4;
 			if (model) {
 				scene.remove(model.mesh);
 				model.mesh.geometry.dispose();
@@ -122,10 +216,14 @@ export function world(stage) {
 			scene.add(model.mesh);
 			model.mesh.updateMatrix();
 		}
+		if (position) model.mesh.position.fromArray(position);
+		model.mesh.updateMatrix();
+		focus.copy(model.mesh.position);
+		grid.position.y = floor() + 0.004;
 		panX = panY = 0;
 		zoom = 1;
-		turn = 0.52 + Math.PI;
-		pitch = 0.46;
+		turn = (kind === 4 ? 0.12 : 0.52) + Math.PI;
+		pitch = kind === 4 ? 0.56 : 0.46;
 		anchor = null;
 		view();
 	}
@@ -188,93 +286,200 @@ export function world(stage) {
 		ground.material.opacity = clamp(key.intensity * 0.105, 0, 0.21);
 		renderer.render(scene, cam);
 	}
-	// Conservative projected bounds. Reserve the entire dome including labels and targets.
-	function place(reset = false) {
-		const lower = h - (w < 550 ? 124 : 94);
-		function fits(x, y, R) {
-			const l = x - R - 18,
-				t = y - R - 22,
-				b = y + R * Math.sin(pitch) + 20,
-				rt = x + R + 18;
-			return (
-				l > 3 &&
-				rt < w - 3 &&
-				t > 54 &&
-				b < lower &&
-				!(rt > w - 72 && t < 238) &&
-				!boxes.some((q) => q[0] < rt && q[2] > l && q[1] < b && q[3] > t)
+	// One plane anchor, real projection and a zoom-compensated display radius.
+	function location(origin, R) {
+		if (!origin || Math.hypot(origin[0], origin[2]) > 48) return null;
+		const [x, y] = project(origin);
+		const eye = V(...origin).applyMatrix4(cam.matrixWorldInverse);
+		const pixels =
+			cam === ortho
+				? scale
+				: (h * cam.projectionMatrix.elements[5]) / (-2 * eye.z);
+		if (pixels <= 0 || !Number.isFinite(x + y)) return null;
+		if (cam === perspective && (cam.position.y - floor()) / -eye.z < 0.15)
+			return null;
+		const radius = R / pixels;
+		if (cam === perspective && radius * 1.2 >= -eye.z) return null;
+		if (
+			level &&
+			(Math.abs(origin[0] - 9) + radius * 1.06 > 5 ||
+				Math.abs(origin[2] + 5) + radius * 1.06 > 4.5)
+		)
+			return null;
+		if (
+			!level &&
+			kind === 4 &&
+			Math.abs(origin[0] - 9) < 5 + radius &&
+			Math.abs(origin[2] + 5) < 4.5 + radius
+		)
+			return null;
+		const at = (v, m = 1) =>
+			project(origin.map((f, i) => f + v[i] * radius * m));
+		let l = Infinity,
+			t = Infinity,
+			b = -Infinity,
+			rt = -Infinity;
+		for (let i = 0; i < 32; i++)
+			for (let j = 0; j <= 6; j++) {
+				const a = (i * Math.PI) / 16,
+					e = (j * Math.PI) / 12;
+				const [u, v] = at(
+					[Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)],
+					j ? 1 : 1.07,
+				);
+				l = Math.min(l, u);
+				rt = Math.max(rt, u);
+				t = Math.min(t, v);
+				b = Math.max(b, v);
+			}
+		l -= 21;
+		t -= 22;
+		rt += 21;
+		b += 21;
+		if (
+			l < 4 ||
+			rt > w - 4 ||
+			t < 52 ||
+			b > h - 6 ||
+			boxes.some((q) => q[0] < rt && q[2] > l && q[1] < b && q[3] > t)
+		)
+			return null;
+		return { x, y, R, at, origin };
+	}
+	function place(reset = false, request = null) {
+		if (reset) {
+			anchor = null;
+			cached = null;
+		}
+		const rect = stage.getBoundingClientRect();
+		const chrome = Array.from(
+			stage.querySelectorAll("#dock,#chosen,#top,.tools,#axis,#mini"),
+		)
+			.filter((el) => !el.hidden)
+			.map((el) => {
+				const a = el.getBoundingClientRect();
+				return [
+					a.left - rect.left - 4,
+					a.top - rect.top - 4,
+					a.right - rect.left + 4,
+					a.bottom - rect.top + 4,
+				];
+			});
+		const key = JSON.stringify(chrome);
+		if (!request && cached?.key === key && cached.boxes === boxes)
+			return cached.result;
+		const before = boxes.length;
+		boxes.push(...chrome);
+		if (footprint.visible) {
+			const edge = footprint.scale.x + 0.09;
+			const corners = Array.from({ length: 40 }, (_, i) =>
+				project([
+					footprint.position.x + edge * Math.sin((i * Math.PI) / 20),
+					0.02,
+					footprint.position.z + edge * Math.cos((i * Math.PI) / 20),
+				]),
 			);
+			const xs = corners.map((q) => q[0]),
+				ys = corners.map((q) => q[1]);
+			boxes.push([
+				Math.min(...xs),
+				Math.min(...ys),
+				Math.max(...xs),
+				Math.max(...ys),
+			]);
 		}
-		if (reset) anchor = null;
-		if (!anchor && w < 510 && h >= 455) {
-			const R = Math.min(w * 0.19, 62);
-			for (let y = R + 78; y < R + 164; y += 10) {
-				if (fits(R + 38, y, R)) {
-					anchor = { origin: onGround(R + 38, y), R };
-					break;
+		const tryPoint = (origin, R) => {
+			for (let size = R; size >= 52; size -= 6) {
+				const candidate = location(origin, size);
+				if (candidate) return candidate;
+			}
+			return null;
+		};
+		let p = null;
+		const R = Math.max(
+			58,
+			Math.min(level ? 104 : kind === 1 ? 78 : 144, w * 0.18, h * 0.2),
+		);
+		if (request) p = tryPoint(onGround(...request), R);
+		else if (anchor) p = tryPoint(anchor.origin, anchor.R);
+		else {
+			if (level)
+				for (const origin of [
+					[9, 3, -5],
+					[8.2, 3, -6],
+					[7, 3, -6.7],
+					[9.75, 3, -3.1],
+					[7, 3, -3],
+				]) {
+					const q = tryPoint(origin, R);
+					if (q && (!p || q.R > p.R)) p = q;
+				}
+			if (kind === 3) p = tryPoint(onGround(w * 0.5, h * 0.54), R);
+			if (kind === 1) p = tryPoint(onGround(w * 0.3, h * 0.62), R);
+			if (!p && !level) {
+				const points = [
+					[0.185, 0.695],
+					[0.175, 0.73],
+					[0.2, 0.66],
+					[0.19, 0.33],
+					[0.81, 0.67],
+					[0.28, 0.76],
+					[0.75, 0.34],
+					[0.5, 0.68],
+					[0.28, 0.26],
+					[0.52, 0.31],
+				];
+				for (let y = 0.78; y > 0.19; y -= 0.1)
+					for (let x = 0.13; x <= 0.88; x += 0.095) points.push([x, y]);
+				for (const [u, v] of points) {
+					const origin = onGround(u * w, v * h);
+					if (!origin || Math.hypot(origin[0], origin[2]) > 48) continue;
+					const q = tryPoint(origin, R);
+					if (q && (!p || q.R > p.R + 24)) p = q;
+					if (p && p.R >= R - 10) break;
 				}
 			}
 		}
-		if (!anchor && kind === 3) {
-			const R = Math.min(160, h * 0.25, w * 0.24);
-			if (fits(w * 0.5, h * 0.54, R))
-				anchor = { origin: onGround(w * 0.5, h * 0.54), R };
-		}
-		if (!anchor && kind === 1) {
-			const R = Math.min(78, h * 0.12, w * 0.14);
-			if (fits(w * 0.34, h * 0.62, R))
-				anchor = { origin: onGround(w * 0.34, h * 0.62), R };
-		}
-		if (!anchor) {
-			for (const foreground of [true, false]) {
-				for (
-					let R = Math.min(kind === 1 ? 78 : 146, w * 0.16, h * 0.2);
-					R >= Math.min(foreground ? 92 : 66, w * 0.17);
-					R -= 5
-				) {
-					for (
-						let y = lower - R * Math.sin(pitch) - 42;
-						y >= Math.max(R + 74, foreground ? h * 0.55 : 0);
-						y -= 14
-					) {
-						for (let x of [
-							Math.max(R + 34, w * 0.175),
-							R + 34,
-							w - R - 34,
-							w * 0.5,
-						]) {
-							if (fits(x, y, R)) {
-								anchor = { origin: onGround(x, y), R };
-								break;
-							}
-						}
-						if (anchor) break;
-					}
-					if (anchor) break;
-				}
-				if (anchor) break;
-			}
-		}
-		if (!anchor) return null;
-		const [x, y] = project(anchor.origin);
-		for (let R = anchor.R; R >= Math.min(62, anchor.R); R -= 5)
-			if (fits(x, y, R)) {
-				const at = (v, m = 1) =>
-					project(anchor.origin.map((f, i) => f + (v[i] * R * m) / scale));
-				return { at, x, y, R };
-			}
-		return null;
+		boxes.length = before;
+		if (p && (request || !anchor)) anchor = { origin: p.origin, R: p.R };
+		if (!request || p) cached = { key, boxes, result: p };
+		return p;
 	}
 	function axes() {
-		let a = project([0, 0, 0]);
 		return [
 			[1, 0, 0],
 			[0, 1, 0],
 			[0, 0, 1],
-		].map((v) => project(v).map((f, i) => (f - a[i]) / scale));
+		].map((v) => {
+			const a = V(...v).transformDirection(cam.matrixWorldInverse);
+			return [a.x, -a.y];
+		});
 	}
 	frame(0);
 	return {
+		hit,
+		onGround,
+		setPosition,
+		selectMarks,
+		get position() {
+			return model.mesh.position.toArray();
+		},
+		get level() {
+			return level;
+		},
+		floorSwitch() {
+			level = level ? 0 : 1;
+			grid.position.y = floor() + 0.004;
+			anchor = null;
+			view();
+		},
+		get isPerspective() {
+			return cam === perspective;
+		},
+		projectSwitch() {
+			cam = cam === perspective ? ortho : perspective;
+			view();
+		},
 		paint,
 		place,
 		frame,

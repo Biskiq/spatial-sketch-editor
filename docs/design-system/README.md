@@ -11,7 +11,7 @@ Biskiq is a spatial creative instrument: **playful precision, artistic warmth, t
 3. [Menus and keymap](./commands.md) — named discovery, transferable shortcuts and grounded versus anticipated commands. [Icon catalogue and source](./icons/README.md) — reusable glyphs, grammar and provenance.
 4. [Panels and arrangements](./panels.md) and [Surface / optics compositions](./instruments.html) — workspace defaults, recovery and anticipated instrument depth.
 5. Choose a discipline: [World](./disciplines/world.md) · [Light & Atmosphere](./disciplines/light-atmosphere.md) · [Appearance](./disciplines/appearance.md) · [Experience](./disciplines/experience.md) · [Object Studio](./disciplines/object-studio.md). Object Studio now has a specialist proposal: the [Studio design authority](./studio/README.md) and its [interactive specimen](./studio/index.html), submitted for owner approval.
-6. [Observatory · celestial instrument](./observatory/README.md) — compare three directions and try the [interactive Card and ground study](./observatory/index.html). Draft for discussion under [#361](https://github.com/Biskiq/spatial-sketch-editor/issues/361).
+6. [Observatory · celestial instrument](./observatory/README.md) — try the [Horizon Clock and sky compass](./observatory/index.html) and review the [design handoff](./observatory/HANDOFF.md). Awaiting owner acceptance under [#361](https://github.com/Biskiq/spatial-sketch-editor/issues/361).
 7. [Retained research and donors](../../prototypes/README.md) — older specimens and executable technical research; none sets the new visual target.
 
 ```sh
