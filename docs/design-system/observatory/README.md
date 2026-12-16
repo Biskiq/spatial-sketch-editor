@@ -1,6 +1,8 @@
 # Observatory · Horizon Clock
 
-**Final design recommendation for owner review** · [Interactive specimen](./index.html) · [Implementation handoff](./HANDOFF.md) · [#361](https://github.com/Biskiq/spatial-sketch-editor/issues/361)
+**Owner-accepted production design · 16 December 2026** · [Interactive specimen](./index.html) · [Implementation handoff](./HANDOFF.md) · [#361](https://github.com/Biskiq/spatial-sketch-editor/issues/361)
+
+Accepted by the owner on 16 December 2026 as the intended production design for geographic Worlds, covering the Horizon Clock, spatial sky compass and supporting geographic authoring instruments. Production implementation requires separate execution authorization. The personal sky and location Library extension is deferred pending separate authorization.
 
 ![Horizon Clock in daylight, twilight and moonlight with the sky compass, Custom sunlight, north, weather and the window study](./comparison.svg)
 
@@ -51,7 +53,7 @@ Arrow keys on a focused clock or strip step minutes, and on a year curve step da
 
 ## Review boundary
 
-The specimen uses the repository’s LF geographic evaluation for both views. The rendered architecture, selection and editor shell are illustrative. This study cannot establish production picking, indoor occlusion or lighting fidelity. [The handoff](./HANDOFF.md) specifies the intended behaviour, integration work and the proposed personal library contract. Production work awaits explicit owner approval.
+The specimen uses the repository’s LF geographic evaluation for both views. The rendered architecture, selection and editor shell are illustrative. This study cannot establish production picking, indoor occlusion or lighting fidelity. [The handoff](./HANDOFF.md) specifies the accepted behaviour, integration work and the personal library contract. The personal sky and location Library extension is deferred pending separate authorization. Production implementation requires separate execution authorization.
 
 Regenerate the two review artifacts from [source](./source/) with the repository’s locked dependencies. The second command checks exact output. Both run the focused tests.
 

@@ -1,6 +1,6 @@
 # Horizon Clock · design handoff
 
-**Decision requested** — Accept this interaction design for geographic Worlds. Review the private library proposal separately. Production implementation requires explicit owner authorization. [Review the specimen](./README.md) · [Issue #361](https://github.com/Biskiq/spatial-sketch-editor/issues/361)
+**Accepted design · 16 December 2026** — Accepted by the owner as the intended production design for geographic Worlds, covering the Horizon Clock, spatial sky compass and supporting geographic authoring instruments. Production implementation requires separate execution authorization. The personal sky and location Library extension is deferred pending separate authorization. [Review the specimen](./README.md) · [Issue #361](https://github.com/Biskiq/spatial-sketch-editor/issues/361)
 
 ## 1 · Where it lives
 
@@ -136,14 +136,14 @@ World Save includes display intent. Sky preset capture excludes it. A hold there
 
 Apply through `setGeographic` / `scene-geographic-sky-set` with the validated full sky payload minus its kind. Include site **with north**, instant, physical atmosphere, ground, optional clouds and pins. Show the saved north and fixed offset in details. Preserve the planner’s separate treatment, reproduction, exposure hold and presentation. Use `updateGeographic` / `scene-geographic-sky-update` for individual edits. Do not associate a project with a live preset. Equality with the current reference controls Edited. World dirty state follows project history independently. Restore uses the last saved version of the reference. A stale or missing personal item requires refresh or Save as new. Reopening a World needs no library lookup.
 
-### Owner decision required for persistence
+### Deferred Library persistence
 
-The [resource system](../../reference/resources.md) already distinguishes project resources from owner-only, project-independent immutable Library items. My Objects does not accept sky presets or places. Extend that owner boundary only after approval.
+The [resource system](../../reference/resources.md) already distinguishes project resources from owner-only, project-independent immutable Library items. My Objects does not accept sky presets or places. The owner deferred this personal sky and location Library extension pending separate authorization; do not extend that owner boundary yet.
 
 - Add two versioned, strictly validated item kinds. An environment carries a name and complete geographic sky. A place carries a name, latitude, longitude, elevation and fixed offset. Exclude World north from places. Exclude thumbnails, project identifiers, credentials and cached astronomy from both. Derive previews on read. Keep personal coordinates private. A World applying a place already contains its own authored site.
 - Reuse owner-scoped list, get, create and delete semantics. Trim and normalize names, reject empty or duplicate names within the kind, and keep built-ins read-only. The study allows 42 characters. Duplicate creates a new identity.
 - For rename and update, add conditional replacement if needed. Validate ownership, expected immutable identity and payload. Atomically create the successor and retire its predecessor, returning the new identity. Require the expected identity for removal and an idempotency token for retried writes. Refuse stale replacements without changing either version or the World. Keep the draft and offer refresh or Save as new.
-- A library outage leaves the accepted World editable. Report failed saves explicitly. No fallback sync, browser store, project shelf, cross-owner sharing or published reference. Until approved, offer built-ins and World editing only in production. The specimen’s in-memory collection and simulated last World save exist solely for review.
+- A library outage leaves the accepted World editable. Report failed saves explicitly. No fallback sync, browser store, project shelf, cross-owner sharing or published reference. Until separately authorized, offer built-ins and World editing only in production. The specimen’s in-memory collection and simulated last World save exist solely for review.
 
 ## 6 · Verification and limits
 
@@ -169,4 +169,4 @@ Design lineage includes [Forest Atelier](../foundation.md), [Light & Atmosphere]
 - **Balance.** A single changing face in the disclosure keeps the primary Card compact. A desktop disclosure can cover the clock. The sunlight results therefore include their own live clock. The ground strip and model remain in view.
 - **Discoverability.** The named weather row and Stage labels help on desktop. Icons alone are weaker at phone widths. Retain accessible names and the Guide. Test first use on touch, especially the red north endpoint and distinction between selecting a recipe and tuning it.
 - **Independence.** Ground-only editing can finish the entire sample search, including a Custom alternative, even with the dome withdrawn. The location compass supplies an equivalent Card path. Neither requires changing representations.
-- **Fidelity.** The result queries are real. The restricted window, shutter and three floor marks make repeatable tests possible. Arbitrary architectural picks, continuous solution retention, full display rendering, input-device coverage and local fog authoring remain outside the specimen. No additional source field or solver is required. The private library proposal remains the separate persistence decision.
+- **Fidelity.** The result queries are real. The restricted window, shutter and three floor marks make repeatable tests possible. Arbitrary architectural picks, continuous solution retention, full display rendering, input-device coverage and local fog authoring remain outside the specimen. No additional source field or solver is required. The personal sky and location Library extension is deferred pending separate authorization.
