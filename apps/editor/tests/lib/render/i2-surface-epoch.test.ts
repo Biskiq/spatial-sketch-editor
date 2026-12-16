@@ -6,31 +6,7 @@ import { createSurfaceEpoch, surfaceFieldBytes } from '$lib/render/skylight/surf
 import { TILE_SAMPLES } from '$lib/render/skylight/surface-layout';
 import { residencyView } from '$lib/render/skylight/surface-residency';
 import type { Vec3 } from '$lib/render/atmosphere/types';
-
-/** The surface worker, in process: the real trace behind a structured-clone boundary. */
-class TraceWorker {
-	static held: TraceWorker[] = [];
-	static hold = false;
-	static requests: SurfaceTraceRequest[] = [];
-	onmessage: ((event: MessageEvent) => void) | null = null;
-	onerror: ((event: ErrorEvent) => void) | null = null;
-	terminated = false;
-	private request: SurfaceTraceRequest | null = null;
-	postMessage(request: SurfaceTraceRequest) {
-		this.request = structuredClone(request);
-		TraceWorker.requests.push(this.request);
-		if (TraceWorker.hold) TraceWorker.held.push(this);
-		else queueMicrotask(() => this.deliver());
-	}
-	deliver() {
-		if (this.terminated || this.request === null) return;
-		const { snapshot, ...rest } = this.request;
-		this.onmessage?.({ data: structuredClone(acquireSurfaceVisibility(snapshot, rest)) } as MessageEvent);
-	}
-	terminate() {
-		this.terminated = true;
-	}
-}
+import { TraceWorker } from '../../e2e/i2-qualification/trace-worker';
 
 /** A 12 × 6 × 12 m room of inward-facing walls and a floor: every wall pages. */
 function hall() {
@@ -65,9 +41,7 @@ function viewOf(position: Vec3, target: Vec3) {
 const signal = () => new AbortController().signal;
 
 beforeEach(() => {
-	TraceWorker.held = [];
-	TraceWorker.hold = false;
-	TraceWorker.requests = [];
+	TraceWorker.reset();
 	vi.stubGlobal('Worker', TraceWorker);
 });
 afterEach(() => vi.unstubAllGlobals());

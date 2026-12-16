@@ -15,6 +15,8 @@ import { snapshotSurfaces, type SurfaceSources, type SurfaceTriangle } from './s
 import type { SurfacePublication } from './surface-receiver';
 import {
 	createSurfaceResidency,
+	editFootprint,
+	triangleKeys,
 	type ResidencyPlan,
 	type ResidencyView,
 } from './surface-residency';
@@ -106,7 +108,7 @@ export function createSurfaceEpoch(
 	let refusedField = false;
 	const residency = createSurfaceResidency();
 	const retained = new Map<string, Uint32Array>();
-	let previousKeys = new Set<string>();
+	let previousTriangles: Set<string> | null = null;
 	let edited: Set<string> | null = null;
 	const variance = new Map<string, number>();
 	const pressure = { halvings: 0, coarsened: 0, refusals: 0 };
@@ -152,12 +154,8 @@ export function createSurfaceEpoch(
 		const capacity = options.capacity?.() ?? null;
 		for (;;) {
 			directory = makeSurfaceDirectory(geometry!.snapshot, coarseFloor);
-			// Pages whose region is new since the last geometry are the accepted edit footprint.
-			edited ??= new Set(
-				previousKeys.size
-					? directory.tiles.map(({ key }) => key).filter((key) => !previousKeys.has(key))
-					: [],
-			);
+			// Pages a changed triangle touches since the last geometry: the edit footprint.
+			edited ??= editFootprint(previousTriangles, geometry!.snapshot.triangles, directory.tiles);
 			const plan = paging
 				? residency.plan({ tiles: directory.tiles, view, edited, variance })
 				: null;
@@ -212,8 +210,8 @@ export function createSurfaceEpoch(
 			const stage: Staged = { visibility: null!, plan, lease };
 			staged = stage;
 			try {
-				if (plan && current?.plan && plan.admitted.length === 0 && plan.evicted.length === 0) {
-					// The view changed nothing resident: keep the installed field.
+				if (plan && current?.plan && sameResidency(plan, current.plan)) {
+					// The plan places every page where the installed field has it: keep that field.
 					residency.commit(plan);
 					release(stage);
 					staged = null;
@@ -320,8 +318,7 @@ export function createSurfaceEpoch(
 			abandon();
 			release(current);
 			current = null;
-			const keys = new Set(directory?.tiles.map(({ key }) => key) ?? []);
-			previousKeys = keys.size ? keys : previousKeys;
+			if (geometry) previousTriangles = triangleKeys(geometry.snapshot.triangles);
 			edited = null;
 			geometry = null;
 			// Recovery: a new epoch retries the full budget; pressure re-applies if still bound.
@@ -360,6 +357,13 @@ export function createSurfaceEpoch(
 			};
 		},
 	};
+}
+
+/** Same pages in the same slots: the field the plan describes is already installed. */
+function sameResidency(a: ResidencyPlan, b: ResidencyPlan) {
+	if (a.resident.size !== b.resident.size) return false;
+	for (const [key, slot] of a.resident) if (b.resident.get(key) !== slot) return false;
+	return true;
 }
 
 /** Relative luminance variance of each coarse parent's samples (normal index 4). */

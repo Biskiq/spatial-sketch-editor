@@ -10,7 +10,13 @@ import {
 	TILE_SAMPLES,
 	type SurfaceTile,
 } from '$lib/render/skylight/surface-layout';
-import { createSurfaceResidency, residencyView, type ResidencyView } from '$lib/render/skylight/surface-residency';
+import {
+	createSurfaceResidency,
+	editFootprint,
+	residencyView,
+	triangleKeys,
+	type ResidencyView,
+} from '$lib/render/skylight/surface-residency';
 import type { SurfaceSnapshot, SurfaceTriangle } from '$lib/render/skylight/surface-meshes';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 
@@ -215,5 +221,23 @@ describe('I2 fine-page residency', () => {
 		const residency = createSurfaceResidency(8);
 		const plan = residency.plan({ ...base, view: null });
 		expect(plan.resident.size).toBe(0);
+	});
+});
+
+describe('I2 edit footprint', () => {
+	it('marks only pages a changed triangle touches, by value, in either revision', () => {
+		// Two 4.6 m walls 10 m apart, each paging; the right wall's top edge moves up 0.3 m.
+		const before = snapshot([wall(0, 0, 4.6, 4.6), wall(10, 0, 4.6, 4.6)]);
+		const after = snapshot([wall(0, 0, 4.6, 4.6), wall(10, 0, 4.6, 4.9)]);
+		const tiles = makeSurfaceDirectory(after).tiles;
+		expect(tiles.length).toBeGreaterThan(0);
+		const edited = editFootprint(triangleKeys(before.triangles), after.triangles, tiles);
+		const touched = tiles.filter(({ key }) => edited.has(key));
+		expect(touched.length).toBeGreaterThan(0);
+		expect(touched.every(({ center }) => center[0] > 9)).toBe(true);
+		// A rebuilt but identical revision (new objects, same values) is no edit; no history is none.
+		const rebuilt = snapshot([wall(0, 0, 4.6, 4.6), wall(10, 0, 4.6, 4.9)]);
+		expect(editFootprint(triangleKeys(rebuilt.triangles), after.triangles, tiles).size).toBe(0);
+		expect(editFootprint(null, after.triangles, tiles).size).toBe(0);
 	});
 });

@@ -18,6 +18,7 @@
  */
 import type { Vec3 } from '../atmosphere/types';
 import { MAX_FINE_SLOTS, type SurfaceTile } from './surface-layout';
+import type { SurfaceTriangle } from './surface-meshes';
 
 /** Default fine slots before any pressure (measured on the Grand Hall). */
 export const DEFAULT_FINE_SLOTS = 64;
@@ -53,10 +54,73 @@ export function residencyView(
 	};
 }
 
+const triangleKey = ({ a, b, c }: SurfaceTriangle) =>
+	[...a, ...b, ...c].map((v) => Math.round(v * 1e4)).join(',');
+
+/** Value identity of a revision's triangles, independent of object identity. */
+export function triangleKeys(triangles: readonly SurfaceTriangle[]): Set<string> {
+	return new Set(triangles.map(triangleKey));
+}
+
+/** Pad (m) of a page's bounds when testing a changed triangle against it. */
+const FOOTPRINT_PAD = 0.05;
+
+/**
+ * The edit footprint between two geometry revisions: pages whose bounds meet a
+ * triangle present in only one of them. It reads values, never mesh or plane
+ * identity, so a hole moved inside one wall plane is an edit and a rebuilt but
+ * identical mesh is not.
+ */
+export function editFootprint(
+	previous: ReadonlySet<string> | null,
+	triangles: readonly SurfaceTriangle[],
+	tiles: readonly SurfaceTile[],
+): Set<string> {
+	const edited = new Set<string>();
+	if (previous === null) return edited;
+	const now = new Set<string>();
+	const changed: SurfaceTriangle[] = [];
+	for (const triangle of triangles) {
+		const key = triangleKey(triangle);
+		now.add(key);
+		if (!previous.has(key)) changed.push(triangle);
+	}
+	const bounds: number[][] = changed.map(({ a, b, c }) =>
+		[0, 1, 2].flatMap((k) => [Math.min(a[k]!, b[k]!, c[k]!), Math.max(a[k]!, b[k]!, c[k]!)]),
+	);
+	for (const key of previous) {
+		if (now.has(key)) continue;
+		const v = key.split(',').map((x) => Number(x) / 1e4);
+		bounds.push(
+			[0, 1, 2].flatMap((k) => [
+				Math.min(v[k]!, v[k + 3]!, v[k + 6]!),
+				Math.max(v[k]!, v[k + 3]!, v[k + 6]!),
+			]),
+		);
+	}
+	if (bounds.length === 0) return edited;
+	for (const tile of tiles) {
+		const { anchor, edgeU, edgeV } = tile.plane;
+		const box = [0, 1, 2].flatMap((k) => {
+			const values = [
+				anchor[k]!,
+				anchor[k]! + edgeU[k]!,
+				anchor[k]! + edgeV[k]!,
+				anchor[k]! + edgeU[k]! + edgeV[k]!,
+			];
+			return [Math.min(...values) - FOOTPRINT_PAD, Math.max(...values) + FOOTPRINT_PAD];
+		});
+		const meets = (b: number[]) =>
+			[0, 1, 2].every((k) => b[2 * k]! <= box[2 * k + 1]! && b[2 * k + 1]! >= box[2 * k]!);
+		if (bounds.some(meets)) edited.add(tile.key);
+	}
+	return edited;
+}
+
 export type ResidencyInput = {
 	readonly tiles: readonly SurfaceTile[];
 	readonly view: ResidencyView | null;
-	/** Pages whose key is new since the last directory: the accepted edit footprint. */
+	/** Pages a changed triangle touches: the accepted edit footprint (`editFootprint`). */
 	readonly edited: ReadonlySet<string>;
 	/** Relative luminance variance of each parent's published coarse light. */
 	readonly variance: ReadonlyMap<string, number>;
@@ -163,8 +227,10 @@ export function createSurfaceResidency(initialSlots = DEFAULT_FINE_SLOTS) {
 				if (score > 0) remote.set(tile.key, score);
 			}
 			const remoteSlots = Math.floor(capacity * REMOTE_SHARE);
+			// Ties keep directory order (a stable sort): keys carry object identity,
+			// so ordering by key would make two preparations of one source differ.
 			const ranked = (scores: Map<string, number>) =>
-				[...scores].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([key]) => key);
+				[...scores].sort((a, b) => b[1] - a[1]).map(([key]) => key);
 			const desired: string[] = [];
 			const chosen = new Set<string>();
 			const take = (keys: readonly string[], limit: number) => {
