@@ -17,8 +17,8 @@
       "vertices": 0,
       "segments": 0,
       "instanceBytes": 0,
-      "frameMilliseconds": 4.784375008195639,
-      "frames": 464
+      "frameMilliseconds": 3.4156249910593033,
+      "frames": 422
     },
     "illustrated": {
       "illumination": {
@@ -36,8 +36,8 @@
       "vertices": 89624,
       "segments": 1481,
       "instanceBytes": 5496384,
-      "frameMilliseconds": 5.621212128436927,
-      "frames": 479
+      "frameMilliseconds": 4.027272719325441,
+      "frames": 437
     },
     "painterly": {
       "illumination": {
@@ -55,8 +55,8 @@
       "vertices": 80040,
       "segments": 1481,
       "instanceBytes": 4941016,
-      "frameMilliseconds": 8.904761910438538,
-      "frames": 773
+      "frameMilliseconds": 7.669047613938649,
+      "frames": 774
     },
     "far": {
       "illumination": {
@@ -74,8 +74,8 @@
       "vertices": 89624,
       "segments": 1481,
       "instanceBytes": 5496384,
-      "frameMilliseconds": 6.948648652514896,
-      "frames": 603
+      "frameMilliseconds": 5.267567557257575,
+      "frames": 562
     },
     "near": {
       "illumination": {
@@ -93,8 +93,8 @@
       "vertices": 89624,
       "segments": 1481,
       "instanceBytes": 5496384,
-      "frameMilliseconds": 6.948648652514896,
-      "frames": 622
+      "frameMilliseconds": 5.267567557257575,
+      "frames": 582
     },
     "moved": {
       "illumination": {
@@ -112,8 +112,8 @@
       "vertices": 89581,
       "segments": 1481,
       "instanceBytes": 5493872,
-      "frameMilliseconds": 10.94693877988932,
-      "frames": 3971
+      "frameMilliseconds": 10.067346937802373,
+      "frames": 3834
     }
   },
   "layouts": [
@@ -255,9 +255,9 @@
     }
   },
   "cost": {
-    "physical": 4.748333332935969,
-    "illustrated": 3.9266666769981384,
-    "painterly": 4.264999997615814
+    "physical": 5.528333326180776,
+    "illustrated": 5.1333333373069765,
+    "painterly": 4.8450000007947285
   },
   "errors": [],
   "failures": []

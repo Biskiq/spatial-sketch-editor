@@ -145,8 +145,8 @@ but is never in a style domain.
 | refused cells | 20,839 | 49,102 |
 | chart cell (coarsened factor) | 0.16 m (1) | 0.28 m (1) |
 | GPU bytes (attributes + indices) | 5,496,384 | 4,941,016 |
-| frame call, WebGPU | 5.30 ms | 5.09 ms (physical 4.81) |
-| frame call, WebGL2 | 3.93 ms | 4.26 ms (physical 4.75) |
+| frame call, WebGPU | 3.20 ms | 3.31 ms (physical 3.99) |
+| frame call, WebGL2 | 5.13 ms | 4.85 ms (physical 5.53) |
 
 Mark byte accounting is per vertex: position 12 + uv 8 + pigment 12 + params 16
 + phase 4 = **52 B per vertex**, plus 4 B per index. The reported
