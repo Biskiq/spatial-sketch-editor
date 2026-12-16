@@ -627,7 +627,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/optics/coordinator.ts",
-			"lines": 1064,
+			"lines": 1104,
 			"reason": "The per-Canvas optical authority keeps token identity, priority/coalescing, the fail-closed GPU retirement gate, input throttling and generation invalidation in one state machine."
 		},
 		{
@@ -637,7 +637,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/optics/client.ts",
-			"lines": 753,
+			"lines": 774,
 			"reason": "The legacy optical query client owns one worker lifecycle, bounded upload staging, coalescing and the cancel-ack slot handshake for diffuse, trace, query and exit-table requests."
 		},
 		{

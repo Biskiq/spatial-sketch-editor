@@ -43,8 +43,10 @@ recorded as a sanity check, but the reference never reads the GPU cube.
   holding the Canvas GPU group while the production capture waits. Retirement
   witnesses fail closed before drawing any face, keep `activeGpuGroups: 1` and
   the block reason, and recover only after `setDeviceGeneration(2)` clears the
-  gate and the next production capture completes. Each witness records ledger
-  drain and coordinator token closure.
+  gate and the next production capture completes. Generation-isolation
+  witnesses prove delayed obsolete success/failure and obsolete run settlement
+  do not probe the replacement renderer, close its admission or release its
+  slot. Each witness records ledger drain and coordinator token closure.
 - **Bounded worker boundary**: a real browser module Worker executes
   `bounded-worker-host.ts` through the four-family client. The probe checks
   acknowledgement-gated snapshot installation with realm/device-generation
@@ -60,9 +62,10 @@ recorded as a sanity check, but the reference never reads the GPU cube.
 - **Production consumer replay**: `tests/lib/render/optics/i1-production-consumers.test.ts`
   drives the production client, coordinator and scene/diffuse/trace/query hosts
   through bounded upload batches, staged-upload cancellation, latest-only
-  coalescing, crash fallback, slot retention until `cancel-ack`, crash while a
-  cancellation is pending releasing the slot before a replacement worker
-  completes, and normal/adversarial gestures. It logs the
+  coalescing, crash fallback, slot retention until `cancel-ack`, a thrown
+  cancel dispatch holding the slot until terminal settlement or confirmed
+  termination, crash while a cancellation is pending releasing the slot before
+  a replacement worker completes, and normal/adversarial gestures. It logs the
   gesture metrics (`I1_PRODUCTION_GESTURE_REPLAY`) for the qualification
   record; `tests/lib/render/optics/i1-scene-handler.test.ts` runs the same
   production scene-worker handler directly for staged-upload retention on
@@ -80,20 +83,20 @@ JSON is the authoritative record.
 
 ## Latest measured evidence
 
-Evidence files in `evidence/` were produced on 2026-12-15 with real WebGPU
-(Metal Chromium, `--enable-unsafe-webgpu --enable-features=Metal
---use-angle=metal`) and fresh production LF3 Stage / LF5 Preview journeys on
-the final closeout tree. Only the reference Apple M2 was available.
+Evidence files in `evidence/` were produced with real WebGPU (Metal Chromium,
+`--enable-unsafe-webgpu --enable-features=Metal --use-angle=metal`) and fresh
+production LF3 Stage / LF5 Preview journeys on the final review tree. Only the
+reference Apple M2 was available.
 
 - `webgpu.json` / `webgpu-cold-sliced.json`: 524,160 texels compared, sliced vs
   monolithic max abs 0; cold/warm parity 0. 42 linear-RGB samples worst relative
-  error 0.078707 on both paths. Direct filter total 45.4 ms cold / 14.7 ms warm
-  monolithic vs 19.5 ms cold (after monolithic) / 14.3 ms warm sliced; sliced
-  first in a fresh browser 56.9 ms cold / 18.6 ms warm. Sliced uses 7 slices,
-  per-slice CPU max 4.7 ms after monolithic (12.7 ms first fresh-browser slice)
-  and 1.4 ms warm; zero monolithic fallback. Production capture handover is
-  54.1 ms cold / 36.1 ms warm (54.1 / 36.2 ms to GPU done), with 13 cold GPU
-  completions (36.2 ms completion wait) and 26 warm (66.4 ms wait); all
+  error 0.078707 on both paths. Direct filter total 48.8 ms cold / 14.8 ms warm
+  monolithic vs 18.5 ms cold (after monolithic) / 11.5 ms warm sliced; sliced
+  first in a fresh browser 44.0 ms cold / 25.0 ms warm. Sliced uses 7 slices,
+  per-slice CPU max 5.0 ms after monolithic (11.0 ms first fresh-browser slice)
+  and 1.3 ms warm; zero monolithic fallback. Production capture handover is
+  51.7 ms cold / 35.8 ms warm (51.9 / 35.9 ms to GPU done), with 13 cold GPU
+  completions (32.2 ms completion wait) and 26 warm (61.7 ms wait); all
   confirmed retirements with zero unconfirmed/lost classifications. Target/byte
   ledgers return to zero and the idle window is quiet.
 - **Bounded worker browser proof** in `webgpu.json`: acknowledgement
@@ -121,20 +124,20 @@ the final closeout tree. Only the reference Apple M2 was available.
 - `evidence/stage/`: fresh LF3 production Stage on WebGPU and WebGL2. WebGPU:
   27 local captures, all 27 sliced (0 fallback), 167 faces, 189 slices, peak 11,664,384
   bytes over 3 targets, zero targets/bytes after teardown and renderer
-  replacement, 356 GPU completions (974.6 ms wait), 356 confirmed retirements,
+  replacement, 357 GPU completions (1,018.6 ms wait), 357 confirmed retirements,
   zero unconfirmed/lost, peak active GPU group 1, phases local/fallback,
   renderer changed. WebGL2: 27 captures, 168 faces, 27 one-step monolithic
   compatibility filters (0 sliced, 0 fallback), same peak ledger, zero after
-  teardown and renderer replacement, 195 GPU completions (17.8 ms wait), 195
+  teardown and renderer replacement, 195 GPU completions (42.3 ms wait), 195
   confirmed retirements, zero unconfirmed/lost, phases local/fallback. Both
   keep parallax 0.364417 and shadow 0.00266.
 - `evidence/preview/`: fresh LF5 detached Preview on WebGPU and WebGL2, zero
   failures and zero browser/GPU errors, existing accuracy thresholds unchanged,
   default 120 s settle timeout. Preview markers record skylight coarse/settled
-  at 6.04 / 7.85 s (WebGPU) and 6.63 / 13.15 s (WebGL2); bounce `settledMs`
-  records sealed/cutout/open/relit/resealed at 33.58 / 7.38 / 7.74 / 6.20 /
-  8.02 s (WebGPU) and 43.53 / 28.96 / 15.82 / 8.93 / 11.50 s (WebGL2); fenced
-  draw cost medians are 5.1 / 0.7 ms.
+  at 13.14 / 17.18 s (WebGPU) and 14.49 / 21.01 s (WebGL2); bounce `settledMs`
+  records sealed/cutout/open/relit/resealed at 0.62 / 5.02 / 4.21 / 2.71 /
+  3.95 s (WebGPU) and 0.38 / 5.28 / 5.35 / 2.60 / 5.32 s (WebGL2); fenced
+  draw cost medians are 5.4 / 0.9 ms.
 
 Raw output is written to `<evidence-directory>/webgpu.json`; the runner also
 launches a second fresh browser to run `?mode=cold-sliced` and writes the

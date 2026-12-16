@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { GpuRetirement } from '$lib/render/optics/gpu-completion';
 import {
 	createOpticalCoordinator,
 	opticalRequest,
@@ -361,6 +362,156 @@ describe('I1 per-Canvas optical coordinator', () => {
 			peakActiveGpuGroups: 1,
 			gpuCompletions: 2,
 		});
+		coordinator.dispose();
+	});
+
+	it('isolates delayed GPU retirement failure from a replacement generation', async () => {
+		const waits = [
+			deferred<GpuRetirement>(),
+			deferred<GpuRetirement>(),
+			deferred<GpuRetirement>(),
+		];
+		let waitsStarted = 0;
+		const coordinator = createOpticalCoordinator({
+			gpuCompletion: () => waits[waitsStarted++]!.promise,
+		});
+		coordinator.setDeviceGeneration(1);
+		const started: string[] = [];
+		const old = coordinator.open(request({ purpose: 'presentation', deviceGeneration: 1 }));
+		const oldOutcome = coordinator.submit(old, {
+			kind: 'gpu',
+			run: () => {
+				started.push('old');
+			},
+		});
+		await flush();
+		expect(waitsStarted).toBe(1);
+
+		coordinator.setDeviceGeneration(2);
+		expect(coordinator.stats()).toMatchObject({ activeGpuGroups: 0, gpuAdmissionBlocked: false });
+		const fresh = coordinator.open(request({ purpose: 'preview', deviceGeneration: 2 }));
+		const freshOutcome = coordinator.submit(fresh, {
+			kind: 'gpu',
+			run: () => {
+				started.push('fresh');
+			},
+		});
+		await flush();
+		expect(started).toEqual(['old', 'fresh']);
+		expect(waitsStarted).toBe(2);
+
+		waits[0]!.resolve({ status: 'unconfirmed', reason: 'old-renderer-fence-failed' });
+		await expect(oldOutcome).resolves.toMatchObject({ status: 'cancelled' });
+		expect(coordinator.stats()).toMatchObject({
+			activeGpuGroups: 1,
+			queuedGpu: 0,
+			gpuAdmissionBlocked: false,
+			gpuAdmissionBlockReason: null,
+		});
+		waits[1]!.resolve({ status: 'retired' });
+		await expect(freshOutcome).resolves.toEqual({ status: 'completed', value: undefined });
+
+		// A delayed old-renderer failure must not close admission for later work
+		// of the replacement generation.
+		const after = coordinator.open(request({ purpose: 'preview', deviceGeneration: 2 }));
+		const afterOutcome = coordinator.submit(after, {
+			kind: 'gpu',
+			run: () => {
+				started.push('after');
+			},
+		});
+		await flush();
+		expect(started).toEqual(['old', 'fresh', 'after']);
+		expect(waitsStarted).toBe(3);
+		waits[2]!.resolve({ status: 'retired' });
+		await expect(afterOutcome).resolves.toEqual({ status: 'completed', value: undefined });
+		expect(coordinator.stats()).toMatchObject({ activeGpuGroups: 0, gpuAdmissionBlocked: false });
+		coordinator.dispose();
+	});
+
+	it('keeps replacement GPU slot ownership across delayed obsolete success', async () => {
+		const waits = [
+			deferred<GpuRetirement>(),
+			deferred<GpuRetirement>(),
+			deferred<GpuRetirement>(),
+		];
+		let waitsStarted = 0;
+		const coordinator = createOpticalCoordinator({
+			gpuCompletion: () => waits[waitsStarted++]!.promise,
+		});
+		coordinator.setDeviceGeneration(1);
+		const started: string[] = [];
+		const old = coordinator.open(request({ purpose: 'presentation', deviceGeneration: 1 }));
+		const oldOutcome = coordinator.submit(old, {
+			kind: 'gpu',
+			run: () => {
+				started.push('old');
+			},
+		});
+		await flush();
+		coordinator.setDeviceGeneration(2);
+		const freshA = coordinator.open(request({ purpose: 'preview', deviceGeneration: 2 }));
+		const freshAOutcome = coordinator.submit(freshA, {
+			kind: 'gpu',
+			run: () => {
+				started.push('freshA');
+			},
+		});
+		const freshB = coordinator.open(request({ purpose: 'preview', deviceGeneration: 2 }));
+		const freshBOutcome = coordinator.submit(freshB, {
+			kind: 'gpu',
+			run: () => {
+				started.push('freshB');
+			},
+		});
+		await flush();
+		expect(started).toEqual(['old', 'freshA']);
+		expect(waitsStarted).toBe(2);
+
+		waits[0]!.resolve({ status: 'retired' });
+		await expect(oldOutcome).resolves.toMatchObject({ status: 'cancelled' });
+		expect(started).toEqual(['old', 'freshA']);
+		expect(coordinator.stats()).toMatchObject({ activeGpuGroups: 1, queuedGpu: 1 });
+		waits[1]!.resolve({ status: 'retired' });
+		await expect(freshAOutcome).resolves.toEqual({ status: 'completed', value: undefined });
+		await flush();
+		expect(started).toEqual(['old', 'freshA', 'freshB']);
+		expect(waitsStarted).toBe(3);
+		waits[2]!.resolve({ status: 'retired' });
+		await expect(freshBOutcome).resolves.toEqual({ status: 'completed', value: undefined });
+		expect(coordinator.stats().activeGpuGroups).toBe(0);
+		coordinator.dispose();
+	});
+
+	it('ignores obsolete GPU run settlement without probing the replacement renderer', async () => {
+		const wait = deferred<GpuRetirement>();
+		let waitsStarted = 0;
+		const coordinator = createOpticalCoordinator({
+			gpuCompletion: () => {
+				waitsStarted += 1;
+				return waitsStarted === 1 ? wait.promise : Promise.resolve({ status: 'retired' } as const);
+			},
+		});
+		coordinator.setDeviceGeneration(1);
+		const oldRun = deferred<void>();
+		const old = coordinator.open(request({ purpose: 'presentation', deviceGeneration: 1 }));
+		const oldOutcome = coordinator.submit(old, { kind: 'gpu', run: () => oldRun.promise });
+		coordinator.setDeviceGeneration(2);
+		const fresh = coordinator.open(request({ purpose: 'preview', deviceGeneration: 2 }));
+		const freshOutcome = coordinator.submit(fresh, { kind: 'gpu', run: () => 'fresh' });
+		await flush();
+		expect(waitsStarted).toBe(1);
+
+		oldRun.resolve();
+		await expect(oldOutcome).resolves.toMatchObject({ status: 'cancelled' });
+		expect(waitsStarted).toBe(1);
+		expect(coordinator.stats()).toMatchObject({
+			activeGpuGroups: 1,
+			gpuAdmissionBlocked: false,
+		});
+		wait.resolve({ status: 'retired' });
+		await expect(freshOutcome).resolves.toEqual({ status: 'completed', value: 'fresh' });
+		expect(coordinator.stats().activeGpuGroups).toBe(0);
 		coordinator.dispose();
 	});
 

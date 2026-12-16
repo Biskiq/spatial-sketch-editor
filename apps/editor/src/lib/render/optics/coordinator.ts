@@ -189,6 +189,8 @@ type Queued<T> = {
 	readonly order: number;
 	readonly rank: number;
 	started: boolean;
+	/** Internal identity of the device generation that admitted this GPU unit. */
+	originGeneration: number | null;
 };
 
 type TokenState = {
@@ -259,6 +261,8 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 
 	let activeWorkers = 0;
 	let activeGpu = 0;
+	let activeGpuOwner: Queued<unknown> | null = null;
+	let generationSerial = 0;
 	let gpuAdmissionBlocked = false;
 	let gpuAdmissionBlockReason: string | null = null;
 	const workerQueue: Queued<unknown>[] = [];
@@ -511,6 +515,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				order: (order += 1),
 				rank,
 				started: false,
+				originGeneration: null,
 			} as Queued<T>;
 			const queue = kind === 'gpu' ? gpuQueue : workerQueue;
 			if (options.coalesceKey !== undefined) {
@@ -635,10 +640,40 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			| { readonly ok: true; readonly value: unknown }
 			| { readonly ok: false; readonly error: unknown },
 	): Promise<void> {
+		if (entry.kind === 'gpu' && entry.originGeneration !== generationSerial) {
+			// Its renderer generation was replaced before settlement. The slot was
+			// detached then, so neither a probe of the replacement renderer nor a
+			// delayed outcome may affect newer generation work.
+			state.closed = true;
+			retireToken(state, state.cancelledReason ?? 'closed');
+			if (result.ok) {
+				counts.superseded += 1;
+				counts.staleInstalls += 1;
+			}
+			entry.resolve({
+				status: state.cancelled ? 'cancelled' : 'superseded',
+				reason: state.cancelledReason ?? 'superseded',
+			});
+			return;
+		}
 		// Completion-aware admission: a cancelled or invalidated token still owns
 		// the GPU slot until its submitted commands have actually retired.
 		const retirement = await waitForGpuCompletion(entry);
 		if (retirement.status !== 'retired') {
+			if (entry.kind === 'gpu' && entry.originGeneration !== generationSerial) {
+				// Record the outcome for its originating generation, but never close
+				// admission or abort queues that now belong to a newer generation.
+				if (retirement.status === 'device-lost') counts.gpuDeviceLosses += 1;
+				else counts.gpuUnconfirmedRetirements += 1;
+				state.closed = true;
+				retireToken(state, state.cancelledReason ?? 'closed');
+				const reason = `${retirement.status === 'device-lost' ? 'gpu-device-lost' : 'gpu-retirement-unconfirmed'}:${retirement.reason}`;
+				entry.resolve({
+					status: state.cancelled ? 'cancelled' : 'superseded',
+					reason: state.cancelledReason ?? reason,
+				});
+				return;
+			}
 			// Never grant subsequent submission authority for this generation
 			// because retirement verification failed or the device was lost.
 			blockGpuAdmission(entry, state, retirement);
@@ -738,6 +773,8 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 
 	function releaseSlot(entry: Queued<unknown>): void {
 		if (entry.kind === 'gpu') {
+			if (activeGpuOwner !== entry) return;
+			activeGpuOwner = null;
 			activeGpu = Math.max(0, activeGpu - 1);
 		} else {
 			activeWorkers = Math.max(0, activeWorkers - 1);
@@ -755,6 +792,8 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				const purpose = entry.token.descriptor.purpose;
 				if (!BACKGROUND.has(purpose) || !throttled) {
 					gpuQueue.splice(gpuQueue.indexOf(entry), 1);
+					entry.originGeneration = generationSerial;
+					activeGpuOwner = entry;
 					activeGpu += 1;
 					counts.gpuGroups += 1;
 					counts.peakActiveGpuGroups = Math.max(counts.peakActiveGpuGroups, activeGpu);
@@ -915,13 +954,14 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 
 	function setDeviceGeneration(generation: number): void {
 		if (disposed || generation === deviceGeneration) return;
-		const wasBlocked = gpuAdmissionBlocked;
+		generationSerial += 1;
 		gpuAdmissionBlocked = false;
 		gpuAdmissionBlockReason = null;
-		if (wasBlocked) {
-			// The slot was held only to fence a device generation that is now gone.
-			activeGpu = 0;
-		}
+		// Old-generation slot ownership and any block it caused end with the
+		// generation; delayed outcomes compare against the old serial and ignore
+		// the replacement generation.
+		activeGpu = 0;
+		activeGpuOwner = null;
 		deviceGeneration = generation;
 		// Requests from an older generation can never publish into the new renderer.
 		cancelWhere((d) => d.deviceGeneration !== generation, 'obsolete-device');

@@ -6,12 +6,12 @@
       600
     ],
     "cpu": {
-      "median": 0.5,
-      "p95": 0.7000000476837158
+      "median": 0.8999999761581421,
+      "p95": 1.100000023841858
     },
     "fenced": {
-      "median": 5.100000023841858,
-      "p95": 7.700000047683716
+      "median": 5.399999976158142,
+      "p95": 5.5
     },
     "frames": 18
   },
@@ -19,7 +19,7 @@
     {
       "kind": "result",
       "name": "skylight:coarse",
-      "time": 6040.299999952316,
+      "time": 13142.899999976158,
       "sequence": 0,
       "detail": {
         "backend": "webgpu",
@@ -30,7 +30,7 @@
     {
       "kind": "result",
       "name": "skylight:settled",
-      "time": 7846,
+      "time": 17181.599999904633,
       "sequence": 0,
       "detail": {
         "backend": "webgpu",
@@ -42,12 +42,12 @@
   "sealed": {
     "stats": {
       "faces": 858,
-      "faceCpuMs": 74.99999976158142,
-      "maxFaceCpuMs": 2.700000047683716,
-      "captureMs": 640.2000000476837,
-      "integrationMs": 605.8999999761581,
-      "firstMs": 234.89999997615814,
-      "settledMs": 234.89999997615814,
+      "faceCpuMs": 152.0000001192093,
+      "maxFaceCpuMs": 8.200000047683716,
+      "captureMs": 1050.4000000953674,
+      "integrationMs": 1889.7999999523163,
+      "firstMs": 616.7999999523163,
+      "settledMs": 616.7999999523163,
       "publications": 3,
       "cancellations": 0,
       "atlasBytes": 935808,
@@ -138,7 +138,7 @@
       },
       "surface": {
         "captures": 1,
-        "captureMs": 1922.2999999523163,
+        "captureMs": 4241.899999976158,
         "charts": 81,
         "samples": 6796,
         "retainedBytes": 1304832,
@@ -157,7 +157,7 @@
         "superseded": 0,
         "rejected": 0,
         "cancellations": 1,
-        "settledMs": 33583.5,
+        "settledMs": 83214.39999997616,
         "displayBytes": 1441792,
         "d1": {
           "level": "fine",
@@ -170,14 +170,14 @@
           "rays": 5402112,
           "recast": 0,
           "retained": 0,
-          "solveMs": 27.600000023841858,
-          "displayMs": 12845.80000090599,
-          "retainedBytes": 74973308,
+          "solveMs": 53.09999990463257,
+          "displayMs": 36279.900000572205,
+          "retainedBytes": 74988676,
           "memory": {
-            "operator": 737848,
+            "operator": 738880,
             "solution": 37944,
             "multigrid": 0,
-            "exchange": 5666304,
+            "exchange": 5680640,
             "shadows": 3743808,
             "receivers": 4,
             "display": {
@@ -186,10 +186,10 @@
             },
             "geometry": 855036,
             "assembly": 0,
-            "retained": 93400304,
+            "retained": 93415672,
             "scratch": 595992,
-            "previous": 27911120,
-            "peak": 122462264,
+            "previous": 27926488,
+            "peak": 122493000,
             "transfer": 554848
           },
           "direct": {
@@ -319,12 +319,12 @@
   "cutout": {
     "stats": {
       "faces": 1710,
-      "faceCpuMs": 137.09999990463257,
-      "maxFaceCpuMs": 2.700000047683716,
-      "captureMs": 1079.1000001430511,
-      "integrationMs": 858.1999999284744,
-      "firstMs": 117.5,
-      "settledMs": 1733.1000000238419,
+      "faceCpuMs": 330.2999995946884,
+      "maxFaceCpuMs": 8.200000047683716,
+      "captureMs": 1977.9000002145767,
+      "integrationMs": 2700.4999998807907,
+      "firstMs": 449.5,
+      "settledMs": 5020.199999928474,
       "publications": 5,
       "cancellations": 0,
       "atlasBytes": 935808,
@@ -415,7 +415,7 @@
       },
       "surface": {
         "captures": 2,
-        "captureMs": 1432.8999999761581,
+        "captureMs": 4071.5,
         "charts": 81,
         "samples": 6796,
         "retainedBytes": 1304832,
@@ -434,7 +434,7 @@
         "superseded": 0,
         "rejected": 0,
         "cancellations": 1,
-        "settledMs": 7377.200000047684,
+        "settledMs": 23831.5,
         "displayBytes": 1441792,
         "d1": {
           "level": "fine",
@@ -447,14 +447,14 @@
           "rays": 82658,
           "recast": 81122,
           "retained": 5320990,
-          "solveMs": 17.799999952316284,
-          "displayMs": 1903.5,
-          "retainedBytes": 74976956,
+          "solveMs": 45.300000071525574,
+          "displayMs": 6892.199998855591,
+          "retainedBytes": 74989772,
           "memory": {
-            "operator": 723064,
+            "operator": 725128,
             "solution": 37944,
             "multigrid": 0,
-            "exchange": 5666304,
+            "exchange": 5677056,
             "shadows": 3743808,
             "receivers": 4,
             "display": {
@@ -463,10 +463,10 @@
             },
             "geometry": 855036,
             "assembly": 0,
-            "retained": 93408752,
+            "retained": 93421568,
             "scratch": 596016,
-            "previous": 93414864,
-            "peak": 187974480,
+            "previous": 93427680,
+            "peak": 188000112,
             "transfer": 554848
           },
           "direct": {
@@ -596,12 +596,12 @@
   "open": {
     "stats": {
       "faces": 2562,
-      "faceCpuMs": 194.4000004529953,
-      "maxFaceCpuMs": 2.700000047683716,
-      "captureMs": 1486.0000001192093,
-      "integrationMs": 1119.5999999046326,
-      "firstMs": 111,
-      "settledMs": 1657.2000000476837,
+      "faceCpuMs": 473.70000076293945,
+      "maxFaceCpuMs": 8.200000047683716,
+      "captureMs": 2718.100000143051,
+      "integrationMs": 3346.899999976158,
+      "firstMs": 256.2000000476837,
+      "settledMs": 4206.700000047684,
       "publications": 7,
       "cancellations": 0,
       "atlasBytes": 935808,
@@ -692,7 +692,7 @@
       },
       "surface": {
         "captures": 3,
-        "captureMs": 1352.6999999284744,
+        "captureMs": 3463.2000000476837,
         "charts": 81,
         "samples": 6796,
         "retainedBytes": 1304832,
@@ -711,7 +711,7 @@
         "superseded": 0,
         "rejected": 0,
         "cancellations": 1,
-        "settledMs": 7739.899999976158,
+        "settledMs": 18476.299999952316,
         "displayBytes": 1441792,
         "d1": {
           "level": "fine",
@@ -724,14 +724,14 @@
           "rays": 81301,
           "recast": 81301,
           "retained": 5322347,
-          "solveMs": 25.299999952316284,
-          "displayMs": 1836.0999995470047,
-          "retainedBytes": 74747108,
+          "solveMs": 50.90000009536743,
+          "displayMs": 4674.300001144409,
+          "retainedBytes": 74759588,
           "memory": {
-            "operator": 707488,
+            "operator": 709216,
             "solution": 37080,
             "multigrid": 0,
-            "exchange": 5537280,
+            "exchange": 5548032,
             "shadows": 3658560,
             "receivers": 4,
             "display": {
@@ -740,10 +740,10 @@
             },
             "geometry": 833820,
             "assembly": 0,
-            "retained": 93156824,
+            "retained": 93169304,
             "scratch": 586224,
-            "previous": 93181464,
-            "peak": 187479360,
+            "previous": 93193944,
+            "peak": 187504320,
             "transfer": 554848
           },
           "direct": {
@@ -970,12 +970,12 @@
   ],
   "exposed": {
     "faces": 2562,
-    "faceCpuMs": 194.4000004529953,
-    "maxFaceCpuMs": 2.700000047683716,
-    "captureMs": 1486.0000001192093,
-    "integrationMs": 1119.5999999046326,
-    "firstMs": 111,
-    "settledMs": 1657.2000000476837,
+    "faceCpuMs": 473.70000076293945,
+    "maxFaceCpuMs": 8.200000047683716,
+    "captureMs": 2718.100000143051,
+    "integrationMs": 3346.899999976158,
+    "firstMs": 256.2000000476837,
+    "settledMs": 4206.700000047684,
     "publications": 7,
     "cancellations": 0,
     "atlasBytes": 935808,
@@ -1066,7 +1066,7 @@
     },
     "surface": {
       "captures": 3,
-      "captureMs": 1352.6999999284744,
+      "captureMs": 3463.2000000476837,
       "charts": 81,
       "samples": 6796,
       "retainedBytes": 1304832,
@@ -1085,7 +1085,7 @@
       "superseded": 0,
       "rejected": 0,
       "cancellations": 1,
-      "settledMs": 7739.899999976158,
+      "settledMs": 18476.299999952316,
       "displayBytes": 1441792,
       "d1": {
         "level": "fine",
@@ -1098,14 +1098,14 @@
         "rays": 81301,
         "recast": 81301,
         "retained": 5322347,
-        "solveMs": 25.299999952316284,
-        "displayMs": 1836.0999995470047,
-        "retainedBytes": 74747108,
+        "solveMs": 50.90000009536743,
+        "displayMs": 4674.300001144409,
+        "retainedBytes": 74759588,
         "memory": {
-          "operator": 707488,
+          "operator": 709216,
           "solution": 37080,
           "multigrid": 0,
-          "exchange": 5537280,
+          "exchange": 5548032,
           "shadows": 3658560,
           "receivers": 4,
           "display": {
@@ -1114,10 +1114,10 @@
           },
           "geometry": 833820,
           "assembly": 0,
-          "retained": 93156824,
+          "retained": 93169304,
           "scratch": 586224,
-          "previous": 93181464,
-          "peak": 187479360,
+          "previous": 93193944,
+          "peak": 187504320,
           "transfer": 554848
         },
         "direct": {
@@ -1145,12 +1145,12 @@
   "relit": {
     "stats": {
       "faces": 2562,
-      "faceCpuMs": 194.4000004529953,
-      "maxFaceCpuMs": 2.700000047683716,
-      "captureMs": 1486.0000001192093,
-      "integrationMs": 1303.8999998569489,
-      "firstMs": 1868,
-      "settledMs": 1868,
+      "faceCpuMs": 473.70000076293945,
+      "maxFaceCpuMs": 8.200000047683716,
+      "captureMs": 2718.100000143051,
+      "integrationMs": 3817.399999976158,
+      "firstMs": 2710.5999999046326,
+      "settledMs": 2710.5999999046326,
       "publications": 8,
       "cancellations": 0,
       "atlasBytes": 935808,
@@ -1241,7 +1241,7 @@
       },
       "surface": {
         "captures": 3,
-        "captureMs": 1352.6999999284744,
+        "captureMs": 3463.2000000476837,
         "charts": 81,
         "samples": 6796,
         "retainedBytes": 1304832,
@@ -1260,7 +1260,7 @@
         "superseded": 1,
         "rejected": 0,
         "cancellations": 1,
-        "settledMs": 6197.899999976158,
+        "settledMs": 13084.699999928474,
         "displayBytes": 1441792,
         "d1": {
           "level": "fine",
@@ -1273,14 +1273,14 @@
           "rays": 0,
           "recast": 0,
           "retained": 5403648,
-          "solveMs": 16.299999952316284,
-          "displayMs": 1198.7999993562698,
-          "retainedBytes": 74747108,
+          "solveMs": 42.40000009536743,
+          "displayMs": 2818.7000002861023,
+          "retainedBytes": 74759588,
           "memory": {
-            "operator": 707488,
+            "operator": 709216,
             "solution": 37080,
             "multigrid": 0,
-            "exchange": 5537280,
+            "exchange": 5548032,
             "shadows": 3658560,
             "receivers": 4,
             "display": {
@@ -1289,10 +1289,10 @@
             },
             "geometry": 833820,
             "assembly": 0,
-            "retained": 93156824,
+            "retained": 93169304,
             "scratch": 586224,
-            "previous": 93156824,
-            "peak": 187454720,
+            "previous": 93169304,
+            "peak": 187479680,
             "transfer": 554848
           },
           "direct": {
@@ -1420,13 +1420,13 @@
     }
   },
   "paused": {
-    "faces": 2566,
-    "faceCpuMs": 197.30000054836273,
-    "maxFaceCpuMs": 2.700000047683716,
-    "captureMs": 1486.0000001192093,
-    "integrationMs": 1303.8999998569489,
-    "firstMs": 1868,
-    "settledMs": 1868,
+    "faces": 2580,
+    "faceCpuMs": 486.8000007867813,
+    "maxFaceCpuMs": 9.399999976158142,
+    "captureMs": 2747.700000166893,
+    "integrationMs": 3817.399999976158,
+    "firstMs": 2710.5999999046326,
+    "settledMs": 2710.5999999046326,
     "publications": 8,
     "cancellations": 1,
     "atlasBytes": 0,
@@ -1475,9 +1475,9 @@
           "count": 12,
           "far": 29.861739379323623
         },
-        "captured": 0,
-        "active": 0,
-        "bytes": 0
+        "captured": 3,
+        "active": 3,
+        "bytes": 23040
       },
       "settled": {
         "grid": {
@@ -1514,7 +1514,7 @@
     },
     "surface": {
       "captures": 3,
-      "captureMs": 1352.6999999284744,
+      "captureMs": 3463.2000000476837,
       "charts": 0,
       "samples": 0,
       "retainedBytes": 0,
@@ -1533,7 +1533,7 @@
       "superseded": 1,
       "rejected": 0,
       "cancellations": 1,
-      "settledMs": 6197.899999976158,
+      "settledMs": 13084.699999928474,
       "displayBytes": 1441792,
       "d1": {
         "level": "fine",
@@ -1546,14 +1546,14 @@
         "rays": 0,
         "recast": 0,
         "retained": 5403648,
-        "solveMs": 16.299999952316284,
-        "displayMs": 1198.7999993562698,
-        "retainedBytes": 74747108,
+        "solveMs": 42.40000009536743,
+        "displayMs": 2818.7000002861023,
+        "retainedBytes": 74759588,
         "memory": {
-          "operator": 707488,
+          "operator": 709216,
           "solution": 37080,
           "multigrid": 0,
-          "exchange": 5537280,
+          "exchange": 5548032,
           "shadows": 3658560,
           "receivers": 4,
           "display": {
@@ -1562,10 +1562,10 @@
           },
           "geometry": 833820,
           "assembly": 0,
-          "retained": 93156824,
+          "retained": 93169304,
           "scratch": 586224,
-          "previous": 93156824,
-          "peak": 187454720,
+          "previous": 93169304,
+          "peak": 187479680,
           "transfer": 554848
         },
         "direct": {
@@ -1592,13 +1592,13 @@
   },
   "resealed": {
     "stats": {
-      "faces": 3424,
-      "faceCpuMs": 256.59999990463257,
-      "maxFaceCpuMs": 2.700000047683716,
-      "captureMs": 1903.3000000715256,
-      "integrationMs": 1527.1999999284744,
-      "firstMs": 87.69999992847443,
-      "settledMs": 1652.3999999761581,
+      "faces": 3420,
+      "faceCpuMs": 615.5000010728836,
+      "maxFaceCpuMs": 9.399999976158142,
+      "captureMs": 3414.200000166893,
+      "integrationMs": 4361.299999833107,
+      "firstMs": 171.29999995231628,
+      "settledMs": 3946.1999999284744,
       "publications": 10,
       "cancellations": 1,
       "atlasBytes": 935808,
@@ -1689,7 +1689,7 @@
       },
       "surface": {
         "captures": 4,
-        "captureMs": 1393.3999999761581,
+        "captureMs": 3356.600000023842,
         "charts": 81,
         "samples": 6796,
         "retainedBytes": 1304832,
@@ -1708,7 +1708,7 @@
         "superseded": 1,
         "rejected": 0,
         "cancellations": 1,
-        "settledMs": 8022.5,
+        "settledMs": 17762.5,
         "displayBytes": 1441792,
         "d1": {
           "level": "fine",
@@ -1721,14 +1721,14 @@
           "rays": 81122,
           "recast": 81122,
           "retained": 5320990,
-          "solveMs": 17.399999976158142,
-          "displayMs": 2068.699999332428,
-          "retainedBytes": 74973308,
+          "solveMs": 40.200000047683716,
+          "displayMs": 4288.099998474121,
+          "retainedBytes": 74988676,
           "memory": {
-            "operator": 737848,
+            "operator": 738880,
             "solution": 37944,
             "multigrid": 0,
-            "exchange": 5666304,
+            "exchange": 5680640,
             "shadows": 3743808,
             "receivers": 4,
             "display": {
@@ -1737,10 +1737,10 @@
             },
             "geometry": 855036,
             "assembly": 0,
-            "retained": 93400304,
+            "retained": 93415672,
             "scratch": 595992,
-            "previous": 93422256,
-            "peak": 187973400,
+            "previous": 93437624,
+            "peak": 188004136,
             "transfer": 554848
           },
           "direct": {

@@ -34,8 +34,12 @@ type Pending = {
 	progress?(value: Response): void;
 	/** True after cancellation was requested; normal replies are ignored. */
 	cancelling: boolean;
+	/** True when posting the cancel message threw; the worker may still own the job. */
+	cancelDispatchFailed: boolean;
 	/** The worker confirmed the cancelled job actually settled. */
 	acknowledgeCancel(): void;
+	/** The worker's terminal reply proves settlement after cancel dispatch failed. */
+	retireCancelled(): void;
 };
 let nextWorldScope = 0;
 const optionsSignalAborted = (signal?: AbortSignal) => signal?.aborted === true;
@@ -207,9 +211,18 @@ export function createWorldOpticalQueries(
 				if (entry?.cancelling === true) entry.acknowledgeCancel();
 				return;
 			}
+			if (entry === undefined) return;
 			// While a cancellation is pending, normal replies cannot release the
-			// scheduling slot; only the worker's cancel-ack or termination can.
-			if (entry === undefined || entry.cancelling) return;
+			// scheduling slot; only the worker's cancel-ack or termination can —
+			// unless cancel dispatch failed, when a terminal reply is the worker's
+			// only evidence that the still-live job actually settled.
+			if (entry.cancelling) {
+				if (entry.cancelDispatchFailed) {
+					if (data.kind === 'trace' && !data.final) return;
+					entry.retireCancelled();
+				}
+				return;
+			}
 			if (data.kind === 'trace' && !data.final) entry.progress?.(data);
 			else entry.resolve(data);
 		};
@@ -252,13 +265,17 @@ export function createWorldOpticalQueries(
 						id: message.id,
 						...(message.kind === 'upload-meshes' ? { uploadId: message.uploadId } : {}),
 					} satisfies Request);
-				} catch (error) {
-					finish();
-					reject(signal?.reason ?? error);
+				} catch {
+					// No cancel message was delivered; the worker may still execute this
+					// job. Keep the request pending so the coordinator cannot release
+					// the slot until a terminal reply or worker termination confirms
+					// settlement.
+					entry.cancelDispatchFailed = true;
 				}
 			};
 			entry = {
 				cancelling: false,
+				cancelDispatchFailed: false,
 				progress,
 				resolve: (value) => {
 					finish();
@@ -269,6 +286,10 @@ export function createWorldOpticalQueries(
 					reject(reason);
 				},
 				acknowledgeCancel: () => {
+					finish();
+					reject(signal?.reason ?? 'cancelled');
+				},
+				retireCancelled: () => {
 					finish();
 					reject(signal?.reason ?? 'cancelled');
 				},

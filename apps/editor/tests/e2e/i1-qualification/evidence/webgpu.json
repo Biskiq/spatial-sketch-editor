@@ -212,46 +212,46 @@
   "timing": {
     "directFilters": {
       "monolithicCold": {
-        "submitMs": 25.200000047683716,
-        "queueWaitMs": 20.199999928474426,
-        "totalMs": 45.39999997615814
+        "submitMs": 30.299999952316284,
+        "queueWaitMs": 18.5,
+        "totalMs": 48.799999952316284
       },
       "monolithicWarm": {
-        "submitMs": 5.5,
-        "queueWaitMs": 9.200000047683716,
-        "totalMs": 14.700000047683716
+        "submitMs": 4.700000047683716,
+        "queueWaitMs": 10.099999904632568,
+        "totalMs": 14.799999952316284
       },
       "slicedCold": {
-        "submitMs": 15.100000023841858,
-        "queueWaitMs": 4.399999976158142,
-        "totalMs": 19.5,
+        "submitMs": 15.400000095367432,
+        "queueWaitMs": 3.0999999046325684,
+        "totalMs": 18.5,
         "perSliceCpuMs": [
-          4.100000023841858,
-          4.699999928474426,
+          4,
+          4.700000047683716,
+          0.3999999761581421,
+          0.3999999761581421,
+          5,
           0.5,
-          1.5,
-          3.5,
-          0.40000009536743164,
-          0.3999999761581421
+          0.40000009536743164
         ],
         "slices": 7
       },
       "slicedWarm": {
-        "submitMs": 5.299999952316284,
-        "queueWaitMs": 9,
-        "totalMs": 14.299999952316284,
+        "submitMs": 3.100000023841858,
+        "queueWaitMs": 8.399999976158142,
+        "totalMs": 11.5,
         "perSliceCpuMs": [
-          1.399999976158142,
-          1,
-          0.5,
-          0.6000000238418579,
           0.8999999761581421,
+          0.5,
           0.3999999761581421,
-          0.5
+          0.30000007152557373,
+          0.3999999761581421,
+          0.2999999523162842,
+          0.30000007152557373
         ],
         "slices": 7
       },
-      "readbackMs": 257,
+      "readbackMs": 284.8,
       "note": "Times are CPU wall time from call start to handover; queueWaitMs is time after submission waiting for queue.onSubmittedWorkDone. Monolithic cold is the first filter on this page; sliced cold here follows the monolithic run and is therefore shader-warmed. The separate fresh-browser cold-sliced run in isolatedColdSliced measures sliced first on a new page/device. Cross-process GPU driver shader caches cannot be reset by the page, so cold compile magnitudes are indicative; warm costs and per-slice CPU bounds are deterministic observations of this environment."
     }
   },
@@ -2097,13 +2097,13 @@
   "productionCapture": {
     "cold": {
       "productKey": "production-cold",
-      "handoverMs": 54.1,
-      "gpuDoneMs": 54.1,
+      "handoverMs": 51.7,
+      "gpuDoneMs": 51.9,
       "local": {
         "captures": 1,
         "faces": 6,
         "filterRuns": 1,
-        "filterMs": 45.5,
+        "filterMs": 43.5,
         "filterSlices": 7,
         "slicedFilterRuns": 1,
         "fallbackFilterRuns": 0,
@@ -2148,7 +2148,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 13,
         "gpuCompletions": 13,
-        "gpuCompletionWaitMs": 36.19999957084656,
+        "gpuCompletionWaitMs": 32.200000047683716,
         "gpuConfirmedRetirements": 13,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -2174,13 +2174,13 @@
     },
     "warm": {
       "productKey": "production-warm",
-      "handoverMs": 36.1,
-      "gpuDoneMs": 36.2,
+      "handoverMs": 35.8,
+      "gpuDoneMs": 35.9,
       "local": {
         "captures": 2,
         "faces": 12,
         "filterRuns": 2,
-        "filterMs": 76.79999995231628,
+        "filterMs": 72.80000007152557,
         "filterSlices": 14,
         "slicedFilterRuns": 2,
         "fallbackFilterRuns": 0,
@@ -2225,7 +2225,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 26,
         "gpuCompletions": 26,
-        "gpuCompletionWaitMs": 66.3999993801117,
+        "gpuCompletionWaitMs": 61.700000047683716,
         "gpuConfirmedRetirements": 26,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -2265,7 +2265,7 @@
           "peakActiveGpuGroups": 1,
           "gpuGroups": 26,
           "gpuCompletions": 26,
-          "gpuCompletionWaitMs": 66.3999993801117,
+          "gpuCompletionWaitMs": 61.700000047683716,
           "gpuConfirmedRetirements": 26,
           "gpuUnconfirmedRetirements": 0,
           "gpuDeviceLosses": 0,
@@ -2292,7 +2292,7 @@
           "captures": 2,
           "faces": 12,
           "filterRuns": 2,
-          "filterMs": 76.79999995231628,
+          "filterMs": 72.80000007152557,
           "filterSlices": 14,
           "slicedFilterRuns": 2,
           "fallbackFilterRuns": 0,
@@ -2339,7 +2339,7 @@
           "peakActiveGpuGroups": 1,
           "gpuGroups": 26,
           "gpuCompletions": 26,
-          "gpuCompletionWaitMs": 66.3999993801117,
+          "gpuCompletionWaitMs": 61.700000047683716,
           "gpuConfirmedRetirements": 26,
           "gpuUnconfirmedRetirements": 0,
           "gpuDeviceLosses": 0,
@@ -2366,7 +2366,7 @@
           "captures": 2,
           "faces": 12,
           "filterRuns": 2,
-          "filterMs": 76.79999995231628,
+          "filterMs": 72.80000007152557,
           "filterSlices": 14,
           "slicedFilterRuns": 2,
           "fallbackFilterRuns": 0,
@@ -2405,7 +2405,7 @@
         "captures": 2,
         "faces": 12,
         "filterRuns": 2,
-        "filterMs": 76.79999995231628,
+        "filterMs": 72.80000007152557,
         "filterSlices": 14,
         "slicedFilterRuns": 2,
         "fallbackFilterRuns": 0,
@@ -2451,7 +2451,7 @@
       "timeline": [
         {
           "seq": 1,
-          "at": 599.4000000953674,
+          "at": 2155.100000023842,
           "event": "start",
           "id": 900001,
           "kind": "query",
@@ -2459,7 +2459,7 @@
         },
         {
           "seq": 2,
-          "at": 606.7000000476837,
+          "at": 2160.600000023842,
           "event": "cancel",
           "id": 900001,
           "active": true,
@@ -2468,7 +2468,7 @@
         },
         {
           "seq": 3,
-          "at": 606.9000000953674,
+          "at": 2160.8000000715256,
           "event": "start",
           "id": 900002,
           "kind": "query",
@@ -2476,7 +2476,7 @@
         },
         {
           "seq": 4,
-          "at": 608.8000000715256,
+          "at": 2164.3000000715256,
           "event": "settled",
           "id": 900002,
           "kind": "query",
@@ -2485,7 +2485,7 @@
         },
         {
           "seq": 5,
-          "at": 608.8000000715256,
+          "at": 2164.4000000953674,
           "event": "settled",
           "id": 900001,
           "kind": "query",
@@ -2494,7 +2494,7 @@
         },
         {
           "seq": 6,
-          "at": 608.8000000715256,
+          "at": 2164.4000000953674,
           "event": "cancel-ack",
           "id": 900001,
           "active": 0
@@ -2518,7 +2518,7 @@
       "timeline": [
         {
           "seq": 1,
-          "at": 638,
+          "at": 703.1000000238419,
           "event": "start",
           "id": 3,
           "kind": "query",
@@ -2526,7 +2526,7 @@
         },
         {
           "seq": 2,
-          "at": 644.5,
+          "at": 708.4000000953674,
           "event": "cancel",
           "id": 3,
           "active": true,
@@ -2535,7 +2535,7 @@
         },
         {
           "seq": 3,
-          "at": 644.6000000238419,
+          "at": 708.6000000238419,
           "event": "settled",
           "id": 3,
           "kind": "query",
@@ -2544,14 +2544,14 @@
         },
         {
           "seq": 4,
-          "at": 644.6000000238419,
+          "at": 708.6000000238419,
           "event": "cancel-ack",
           "id": 3,
           "active": 0
         },
         {
           "seq": 5,
-          "at": 646.1000000238419,
+          "at": 709.5,
           "event": "start",
           "id": 4,
           "kind": "query",
@@ -2559,7 +2559,7 @@
         },
         {
           "seq": 6,
-          "at": 653.7999999523163,
+          "at": 713.2000000476837,
           "event": "settled",
           "id": 4,
           "kind": "query",
@@ -2825,7 +2825,7 @@
             "nodesRefit": 0,
             "tlasBuilds": 1,
             "tlasCost": 5.441400304414004,
-            "milliseconds": 3.4000000953674316
+            "milliseconds": 2.700000047683716
           }
         },
         "workerFailures": 0,
@@ -2935,7 +2935,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 2,
         "gpuCompletions": 2,
-        "gpuCompletionWaitMs": 6.899999976158142,
+        "gpuCompletionWaitMs": 1.7000000476837158,
         "gpuConfirmedRetirements": 2,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3012,7 +3012,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 12,
         "gpuCompletions": 12,
-        "gpuCompletionWaitMs": 31.899999976158142,
+        "gpuCompletionWaitMs": 27.5,
         "gpuConfirmedRetirements": 12,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3122,7 +3122,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 8,
         "gpuCompletions": 8,
-        "gpuCompletionWaitMs": 8.299999833106995,
+        "gpuCompletionWaitMs": 9.200000166893005,
         "gpuConfirmedRetirements": 8,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3191,7 +3191,7 @@
         "captures": 2,
         "faces": 12,
         "filterRuns": 1,
-        "filterMs": 21,
+        "filterMs": 29.299999952316284,
         "filterSlices": 7,
         "slicedFilterRuns": 1,
         "fallbackFilterRuns": 0,
@@ -3236,7 +3236,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 21,
         "gpuCompletions": 21,
-        "gpuCompletionWaitMs": 25.299999952316284,
+        "gpuCompletionWaitMs": 34.89999985694885,
         "gpuConfirmedRetirements": 21,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3310,12 +3310,12 @@
       "probeStarted": true,
       "probeEnded": true,
       "productKey": "concurrent-producer",
-      "elapsedMs": 75.9,
+      "elapsedMs": 91.3,
       "local": {
         "captures": 1,
         "faces": 6,
         "filterRuns": 1,
-        "filterMs": 29.300000071525574,
+        "filterMs": 43.5,
         "filterSlices": 7,
         "slicedFilterRuns": 1,
         "fallbackFilterRuns": 0,
@@ -3360,7 +3360,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 14,
         "gpuCompletions": 14,
-        "gpuCompletionWaitMs": 21.800000309944153,
+        "gpuCompletionWaitMs": 35.39999985694885,
         "gpuConfirmedRetirements": 14,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3413,32 +3413,32 @@
     "slicedCapable": true,
     "timing": {
       "cold": {
-        "submitMs": 37.200000047683716,
-        "queueWaitMs": 19.699999928474426,
-        "totalMs": 56.89999997615814,
+        "submitMs": 28.5,
+        "queueWaitMs": 15.5,
+        "totalMs": 44,
         "perSliceCpuMs": [
-          12.700000047683716,
-          10.799999952316284,
-          3.399999976158142,
-          1.4000000953674316,
-          7.299999952316284,
-          0.6000000238418579,
-          1
+          10.100000023841858,
+          11,
+          0.7000000476837158,
+          0.5,
+          5.199999928474426,
+          0.40000009536743164,
+          0.5999999046325684
         ],
         "slices": 7
       },
       "warm": {
-        "submitMs": 6.899999976158142,
-        "queueWaitMs": 11.700000047683716,
-        "totalMs": 18.600000023841858,
+        "submitMs": 4.9999998807907104,
+        "queueWaitMs": 20.00000011920929,
+        "totalMs": 25,
         "perSliceCpuMs": [
-          2.6999999284744263,
-          1.100000023841858,
-          0.7000000476837158,
-          0.5999999046325684,
-          0.8000000715255737,
+          1.2999999523162842,
+          0.6000000238418579,
           0.5,
-          0.5
+          0.5,
+          1,
+          0.6999999284744263,
+          0.3999999761581421
         ],
         "slices": 7
       }

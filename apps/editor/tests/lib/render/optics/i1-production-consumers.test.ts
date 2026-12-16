@@ -495,6 +495,101 @@ describe('I1 production consumer integration', () => {
 		}
 	});
 
+	it('keeps the worker slot when cancel dispatch throws until the job settles', async () => {
+		const state = setup();
+		try {
+			expect((await state.queries.accept()).status).toBe('installed');
+			const worker = state.worker();
+			worker.holdNextJobs();
+			const cancelFirst = new AbortController();
+			const first = state.queries.diffuse(diffuseJob(), cancelFirst.signal);
+			let settled = false;
+			void first.then(
+				() => {
+					settled = true;
+				},
+				() => {
+					settled = true;
+				},
+			);
+			await waitFor(() => worker.posted.some((entry) => entry.message.kind === 'diffuse'));
+			const originalPost = worker.postMessage.bind(worker);
+			let failCancel = true;
+			worker.postMessage = (message, transfer = []) => {
+				if (failCancel && message.kind === 'cancel') {
+					failCancel = false;
+					throw new Error('cancel-dispatch-failed');
+				}
+				originalPost(message, transfer);
+			};
+			const second = state.queries.trace(traceJob('after-cancel-dispatch', state.material.uuid), () => {});
+			cancelFirst.abort('cancel-first');
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(settled).toBe(false);
+			expect(worker.posted.some((entry) => entry.message.kind === 'cancel')).toBe(false);
+			expect(worker.posted.some((entry) => entry.message.kind === 'trace')).toBe(false);
+			expect(state.coordinator.stats()).toMatchObject({
+				activeWorkers: 1,
+				queuedWorker: 1,
+				peakActiveWorkers: 1,
+			});
+
+			// The worker still owns execution until its terminal reply arrives.
+			worker.releaseJobs();
+			await expect(first).resolves.toMatchObject({ status: 'cancelled' });
+			await expect(second).resolves.toMatchObject({ status: 'pass' });
+			expect(state.coordinator.stats()).toMatchObject({
+				activeWorkers: 0,
+				peakActiveWorkers: 1,
+			});
+		} finally {
+			state.dispose();
+		}
+	});
+
+	it('releases a protected worker slot only on confirmed termination after cancel dispatch throws', async () => {
+		const state = setup();
+		try {
+			expect((await state.queries.accept()).status).toBe('installed');
+			const worker = state.worker();
+			worker.holdNextJobs();
+			const cancelFirst = new AbortController();
+			const first = state.queries.diffuse(diffuseJob(), cancelFirst.signal);
+			let settled = false;
+			void first.then(
+				() => {
+					settled = true;
+				},
+				() => {
+					settled = true;
+				},
+			);
+			await waitFor(() => worker.posted.some((entry) => entry.message.kind === 'diffuse'));
+			const originalPost = worker.postMessage.bind(worker);
+			worker.postMessage = (message, transfer = []) => {
+				if (message.kind === 'cancel') throw new Error('cancel-dispatch-failed');
+				originalPost(message, transfer);
+			};
+			cancelFirst.abort('cancel-first');
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(settled).toBe(false);
+			expect(state.coordinator.stats().activeWorkers).toBe(1);
+
+			worker.onerror?.({ message: 'crash-while-protected' });
+			await expect(first).resolves.toMatchObject({ status: 'cancelled' });
+			await waitFor(() => state.coordinator.stats().activeWorkers === 0);
+			const outcome = await state.queries.trace(
+				traceJob('after-protected-crash', state.material.uuid),
+				() => {},
+			);
+			expect(outcome.status).toBe('pass');
+			expect(state.worker()).not.toBe(worker);
+			expect(state.coordinator.stats().activeWorkers).toBe(0);
+		} finally {
+			state.dispose();
+		}
+	});
+
 	it('releases the pending cancellation slot safely when the worker crashes', async () => {
 		const state = setup();
 		try {

@@ -1,9 +1,11 @@
 # I1 · Bounded computation qualification and I2 handoff
 
 **Status.** I1 is implemented and qualified on the reference Apple M2 with
-headless Chromium 153.0.8010.12 on Metal. The final closeout correction reconciles
-current main (including D4 shared assembly and G3 solid navigation/exit tables) and
-closes the GPU retirement-failure and legacy worker cancellation findings. The
+headless Chromium 153.0.8010.12 on Metal. The final independent-review corrections
+reconcile current main (including D4 shared assembly and G3 solid navigation/exit
+tables), close the GPU retirement-failure and legacy worker cancellation findings,
+and bind GPU generation outcomes and cancellation dispatch failure at their owning
+authorities. The
 production presentation stays at native resolution. The sliced r187 reflection
 filter is opt-in on WebGPU capability; the public monolithic filter remains the
 compatibility fallback. Only the Apple M2 was available: a slower/reference
@@ -40,6 +42,10 @@ device/context loss and unconfirmed completion failure: WebGPU awaits
   generation on unconfirmed or lost retirement, fails active/queued GPU work
   explicitly and rejects new GPU submissions until `setDeviceGeneration` opens
   a replacement generation; worker work and existing fallbacks continue.
+  GPU slot ownership and retirement outcomes are bound to the internal
+  generation identity. A delayed success or failure from an obsolete renderer
+  cannot close admission, probe the replacement renderer, abort newer queues,
+  or release a replacement generation's slot.
   `gpuCompletions`, `gpuCompletionWaitMs`, `gpuConfirmedRetirements`,
   `gpuUnconfirmedRetirements`, `gpuDeviceLosses`, `gpuAdmissionBlocked` and
   `gpuAdmissionBlockReason` expose the path. One worker slot is admitted by
@@ -69,7 +75,10 @@ device/context loss and unconfirmed completion failure: WebGPU awaits
   is 4 ms. The legacy worker client does not release its admitted scheduling
   slot on abort: it ignores normal replies while cancelling and holds the slot
   until the worker sends `cancel-ack` after the cancelled job promise has
-  actually settled (or until the worker is dropped/terminated). A crashed
+  actually settled (or until the worker is dropped/terminated). A thrown
+  cancel dispatch is treated as undelivered: the request stays pending and the
+  slot remains protected until the worker's terminal reply or confirmed
+  termination (fail closed if neither arrives). A crashed
   worker restarts once from fresh state, and repeated failure keeps passive
   fallback until the accepted key changes or Retry is called.
 - **Sliced reflection filter.** On WebGPU,
@@ -147,29 +156,32 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
 
   | Path | Cold | Warm |
   | --- | ---: | ---: |
-  | Monolithic filter (main page, first) | 45.4 ms | 14.7 ms |
-  | Sliced filter (after monolithic) | 19.5 ms | 14.3 ms |
-  | Sliced filter (fresh browser, first) | 56.9 ms | 18.6 ms |
-  | Production capture handover | 54.1 ms | 36.1 ms |
-  | Production capture GPU done | 54.1 ms | 36.2 ms |
+  | Monolithic filter (main page, first) | 48.8 ms | 14.8 ms |
+  | Sliced filter (after monolithic) | 18.5 ms | 11.5 ms |
+  | Sliced filter (fresh browser, first) | 44.0 ms | 25.0 ms |
+  | Production capture handover | 51.7 ms | 35.8 ms |
+  | Production capture GPU done | 51.9 ms | 35.9 ms |
 
   Production handover now includes real GPU retirement admission rather than
   submission alone: the fresh cold capture records 13 GPU groups/completions
-  with `gpuCompletionWaitMs` 36.2 ms, and the warm capture records 26
-  groups/completions with 66.4 ms wait; all are confirmed retirements with
+  with `gpuCompletionWaitMs` 32.2 ms, and the warm capture records 26
+  groups/completions with 61.7 ms wait; all are confirmed retirements with
   zero unconfirmed/lost classifications and `gpuAdmissionBlocked: false`.
   The increase over older submission-only handover figures is the cost of
   waiting for submitted GPU work to retire. The sliced path uses 7 slices (one
-  source conversion plus one per mip); per-slice CPU time is at most 4.7 ms in
-  the main-page cold run, 12.7 ms in the first fresh-browser slice and 1.4 ms
-  warm. Production runs record 7 slices and zero monolithic fallback.
+  source conversion plus one per mip); per-slice CPU time is at most 5.0 ms in
+  the main-page cold run, 11.0 ms in the first fresh-browser slice and 1.3 ms
+  warm. Production runs record 7 slices per capture and zero monolithic fallback.
   Target/byte ledgers return to zero after disposal and the 400 ms idle window
   issues no work.
 - Lifecycle witnesses pass: repaint between capture faces, Undo before the
   last slice, Undo after the final mip, device-generation loss mid-filter,
   unconfirmed and confirmed-device-loss retirement blocking production capture
   until a replacement generation, rapid Undo/Redo reversal, and a concurrent
-  producer holding the Canvas GPU group. The retirement witnesses fail closed
+  producer holding the Canvas GPU group. Generation-isolation witnesses also
+  prove that delayed obsolete success, delayed obsolete failure and delayed
+  obsolete run settlement do not probe the replacement renderer, close its
+  admission or release its slot. The retirement witnesses fail closed
   before drawing any face, keep `activeGpuGroups: 1` and the block reason, and
   recover only after `setDeviceGeneration(2)` clears the gate and the next
   production capture completes. No witness publishes or installs a superseded
@@ -204,8 +216,9 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
   This verifies real captured-mesh upload
   planning, staged upload cancellation with no install message, latest-only
   coalescing for diffuse and trace, crash restart and passive fallback, slot
-  retention until `cancel-ack`, crash while a cancellation is pending releasing
-  the slot before a replacement worker completes, and
+  retention until `cancel-ack`, a thrown cancel dispatch holding the slot until
+  terminal settlement or confirmed termination, crash while a cancellation is
+  pending releasing the slot before a replacement worker completes, and
   replays normal, reversal, edit/asset, Escape, Undo/Redo, hidden,
   device-replacement and slow-final gestures. Normal preview returns in one
   pass and the final trace passes;
@@ -222,27 +235,27 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
   roughly 18–39 ms to normal preview and 28–65 ms to final across isolated
   runs) and are not device GPU timings. This is the incumbent no-predictor
   path at equal physical output; no predictor is enabled.
-- **LF3 Stage, fresh rerun on the final closeout tree.** WebGPU passes with 27
+- **LF3 Stage, fresh rerun on the final review tree.** WebGPU passes with 27
   local captures, all 27 sliced (0 fallback), 167 faces drawn, 189 slices, peak
   local ledger 11,664,384 bytes over 3 targets, and zero targets/bytes after
-  teardown and renderer replacement. It records 356 GPU groups/completions
-  (974.6 ms completion wait), 356 confirmed retirements, zero unconfirmed/lost, one peak active
+  teardown and renderer replacement. It records 357 GPU groups/completions
+  (1,018.6 ms completion wait), 357 confirmed retirements, zero unconfirmed/lost, one peak active
   GPU group, 30 retired tokens, phases `local`/`fallback` and
   `rendererChanged: true`. WebGL2 passes with the monolithic compatibility
   path: 27 captures, 168 faces, 27 one-step filter runs, 0 sliced, 0 fallback, peak
   11,664,384 bytes over 3 targets, zero after teardown and renderer
-  replacement, 195 GPU completions (17.8 ms wait), 195 confirmed retirements,
+  replacement, 195 GPU completions (42.3 ms wait), 195 confirmed retirements,
   zero unconfirmed/lost and `rendererChanged: true`. Both backends
   keep the same parallax and shadow measurements as before (parallax separation
   0.364417, shadow delta 0.00266).
-- **LF5 detached Preview, fresh rerun on the final closeout tree.** Both
+- **LF5 detached Preview, fresh rerun on the final review tree.** Both
   WebGPU and WebGL2 pass with zero failures and zero browser/GPU errors, with
   every scenario installed settled and all existing accuracy thresholds
-  unchanged. Preview markers record skylight coarse/settled at 6.04 / 7.85 s
-  (WebGPU) and 6.63 / 13.15 s (WebGL2); bounce `settledMs` records
-  sealed/cutout/open/relit/resealed at 33.58 / 7.38 / 7.74 / 6.20 / 8.02 s
-  (WebGPU) and 43.53 / 28.96 / 15.82 / 8.93 / 11.50 s (WebGL2); fenced draw
-  cost medians are 5.1 ms and 0.7 ms. The raw JSON files under
+  unchanged. Preview markers record skylight coarse/settled at 13.14 / 17.18 s
+  (WebGPU) and 14.49 / 21.01 s (WebGL2); bounce `settledMs` records
+  sealed/cutout/open/relit/resealed at 0.62 / 5.02 / 4.21 / 2.71 / 3.95 s
+  (WebGPU) and 0.38 / 5.28 / 5.35 / 2.60 / 5.32 s (WebGL2); fenced draw
+  cost medians are 5.4 ms and 0.9 ms. The raw JSON files under
   `evidence/preview/` are the authoritative record for this run.
 - **Cold LF5 timeout investigation.** Earlier fresh-Vite runs established that
   cold Vite transforms, worker startup, shader compilation and the D1 fine
