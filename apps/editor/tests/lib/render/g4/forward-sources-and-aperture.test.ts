@@ -11,7 +11,6 @@ import {
 } from '@portfolio/project-model/photometry';
 import { createOpticalCapture } from '$lib/render/optics/capture';
 import { OpticalScene } from '$lib/render/optics/scene';
-import { createSkySampler } from '$lib/render/transport/sky-sampler';
 import { coneSolidAngle } from '$lib/render/emitters/sampling';
 import {
 	computeOpticalSceneAperture,
@@ -20,12 +19,12 @@ import {
 } from '$lib/render/g4/forward-aperture';
 import {
 	admitForwardSources,
-	pointDirectionalFactor,
-	pointDistanceFalloffResidual,
 	type ForwardSourceCandidate,
 } from '$lib/render/g4/forward-source-admission';
 import {
 	evaluateForwardDirectionPdf,
+	pointDirectionalFactor,
+	pointDistanceFalloffResidual,
 	sampleForwardEmission,
 } from '$lib/render/g4/forward-emission';
 
@@ -224,8 +223,7 @@ describe('G4 Stage 2a · A1 source emission measures, A2 enclosing aperture & A7
 			{
 				kind: 'sky',
 				sourceId: 'uniform-sky',
-				sampler: createSkySampler(() => [3, 3, 3]),
-				radiance: () => [3, 3, 3],
+				field: { kind: 'uniform', radiance: [3, 3, 3] },
 			},
 			{
 				kind: 'point',

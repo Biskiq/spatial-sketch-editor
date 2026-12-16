@@ -5,13 +5,21 @@
 import type { Vec3 } from '../atmosphere/types';
 import type { DiffuseLight, Rgb } from '../diffuse/types';
 import { profileFactor } from '../emitters/profile';
-import { EMITTER_OFFSET, coneDirection, emitterPoint, tangentFrame } from '../emitters/sampling';
+import {
+	EMITTER_OFFSET,
+	coneDirection,
+	coneSolidAngle,
+	emitterArea,
+	emitterNormal,
+	emitterPoint,
+	tangentFrame,
+} from '../emitters/sampling';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import { dot3, freezeContract } from './contract';
 import { sampleApertureLaunch, type SceneAperture } from './forward-aperture';
-import type { AdmittedForwardSource } from './forward-source-admission';
+import type { AdmittedForwardSource, ForwardSkyField } from './forward-source-admission';
 
-export type PointProposalTable = {
+type PointProposalTable = {
 	readonly cosMin: number;
 	readonly omegaDomain: number;
 	readonly rows: number;
@@ -29,6 +37,9 @@ export type PointProposalTable = {
 const TYPE_C_ROWS = 32;
 const TYPE_C_COLS = 64;
 const TYPE_C_UNIFORM_SHARE = 0.05;
+
+const lum = (c: readonly [number, number, number]): number =>
+	0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 function smoothstep(a: number, b: number, x: number): number {
 	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -72,7 +83,7 @@ export function pointDistanceFalloffResidual(
 	return distance * distance * falloff;
 }
 
-export function buildPointProposalTable(
+function buildPointProposalTable(
 	light: Extract<DiffuseLight, { kind: 'point' }>,
 ): PointProposalTable {
 	const axis: Vec3 = light.cone ? light.cone.axis : [0, 1, 0];
@@ -133,6 +144,18 @@ export function buildPointProposalTable(
 		tangent,
 		bitangent,
 	};
+}
+
+const POINT_PROPOSALS = new WeakMap<AdmittedForwardSource, PointProposalTable | null>();
+
+function pointProposalFor(
+	source: Extract<AdmittedForwardSource, { kind: 'point' }>,
+): PointProposalTable | null {
+	const cached = POINT_PROPOSALS.get(source);
+	if (cached !== undefined) return cached;
+	const proposal = source.light.profile ? buildPointProposalTable(source.light) : null;
+	POINT_PROPOSALS.set(source, proposal);
+	return proposal;
 }
 
 export type ForwardEmissionSample = {
@@ -256,14 +279,16 @@ export function sampleForwardEmission(
 	uChoice: number,
 ): ForwardEmissionSample {
 	if (source.kind === 'rect' || source.kind === 'disc') {
+		const normal = emitterNormal(source.emitter);
+		const area = emitterArea(source.emitter);
 		const pt = emitterPoint(source.emitter, uPos1, uPos2);
-		const { direction, cos } = sampleCosineHemisphere(source.normal, uDir1, uDir2);
-		const factor = Math.PI * source.area;
+		const { direction, cos } = sampleCosineHemisphere(normal, uDir1, uDir2);
+		const factor = Math.PI * area;
 		return freezeContract({
 			origin: [
-				pt[0] + EMITTER_OFFSET * source.normal[0],
-				pt[1] + EMITTER_OFFSET * source.normal[1],
-				pt[2] + EMITTER_OFFSET * source.normal[2],
+				pt[0] + EMITTER_OFFSET * normal[0],
+				pt[1] + EMITTER_OFFSET * normal[1],
+				pt[2] + EMITTER_OFFSET * normal[2],
 			],
 			direction,
 			scoreRgb: [
@@ -272,7 +297,7 @@ export function sampleForwardEmission(
 				source.radiance[2] * factor,
 			],
 			scorePower: source.radiancePower !== null ? source.radiancePower * factor : null,
-			pdfPosition: 1 / source.area,
+			pdfPosition: 1 / area,
 			pdfDirection: cos / Math.PI,
 			deltaPosition: false,
 			deltaDirection: false,
@@ -285,10 +310,11 @@ export function sampleForwardEmission(
 
 	if (source.kind === 'point') {
 		const { light } = source;
+		const proposal = pointProposalFor(source);
 		let direction: Vec3;
 		let pdfDirection: number;
-		if (source.proposal) {
-			const sampled = samplePointProposal(source.proposal, uChoice, uDir1, uDir2);
+		if (proposal) {
+			const sampled = samplePointProposal(proposal, uChoice, uDir1, uDir2);
 			direction = sampled.direction;
 			pdfDirection = sampled.pdf;
 		} else if (light.cone) {
@@ -356,20 +382,17 @@ export function sampleForwardEmission(
 				pointDistanceFalloffLight: null,
 			});
 		}
+		const { radiance, radiancePower, omega } = distantRadiometry(source);
 		const omegaDir = coneDirection(source.cone, uDir1, uDir2);
 		const launch = sampleApertureLaunch(aperture, omegaDir, uPos1, uPos2);
-		const invPdf = source.omega * launch.area;
+		const invPdf = omega * launch.area;
 		return freezeContract({
 			origin: launch.origin,
 			direction: launch.direction,
-			scoreRgb: [
-				source.radiance[0] * invPdf,
-				source.radiance[1] * invPdf,
-				source.radiance[2] * invPdf,
-			],
-			scorePower: source.radiancePower !== null ? source.radiancePower * invPdf : null,
+			scoreRgb: [radiance[0] * invPdf, radiance[1] * invPdf, radiance[2] * invPdf],
+			scorePower: radiancePower !== null ? radiancePower * invPdf : null,
 			pdfPosition: launch.pdfPerp,
-			pdfDirection: 1 / source.omega,
+			pdfDirection: 1 / omega,
 			deltaPosition: false,
 			deltaDirection: false,
 			shadow: true,
@@ -380,16 +403,15 @@ export function sampleForwardEmission(
 	}
 
 	if (source.kind === 'sky') {
-		const s = source.sampler.sample(uChoice, uDir1, uDir2);
-		const rad = source.radiance(s.direction);
-		const radPower = source.radiancePower ? source.radiancePower(s.direction) : null;
+		const s = skySamplerFor(source).sample(uChoice, uDir1, uDir2);
+		const rad = evaluateForwardSkyField(source.field, s.direction);
 		const launch = sampleApertureLaunch(aperture, s.direction, uPos1, uPos2);
 		const invPdf = s.pdf > 0 ? launch.area / s.pdf : 0;
 		return freezeContract({
 			origin: launch.origin,
 			direction: launch.direction,
-			scoreRgb: [rad[0] * invPdf, rad[1] * invPdf, rad[2] * invPdf],
-			scorePower: radPower !== null ? Math.max(0, radPower) * invPdf : null,
+			scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
+			scorePower: rad.radiancePower !== null ? Math.max(0, rad.radiancePower) * invPdf : null,
 			pdfPosition: launch.pdfPerp,
 			pdfDirection: s.pdf,
 			deltaPosition: false,
@@ -402,15 +424,16 @@ export function sampleForwardEmission(
 	}
 
 	// Normalized emissive mesh (A7 compare arm)
+	const derived = emissiveDerivedFor(source);
 	let lo = 0;
-	let hi = source.cdf.length - 1;
+	let hi = derived.cdf.length - 1;
 	while (lo < hi) {
 		const mid = (lo + hi) >> 1;
-		if (source.cdf[mid]! <= uChoice) lo = mid + 1;
+		if (derived.cdf[mid]! <= uChoice) lo = mid + 1;
 		else hi = mid;
 	}
 	const tri = source.triangles[lo]!;
-	const pTri = source.probabilities[lo]!;
+	const pTri = derived.probabilities[lo]!;
 	const su = Math.sqrt(Math.max(0, Math.min(1, uPos1)));
 	const b0 = 1 - su;
 	const b1 = su * uPos2;
@@ -431,7 +454,7 @@ export function sampleForwardEmission(
 		direction,
 		scoreRgb: [tri.radiance[0] * factor, tri.radiance[1] * factor, tri.radiance[2] * factor],
 		scorePower:
-			source.hasIndependentPower && tri.radiancePower !== undefined
+			derived.hasIndependentPower && tri.radiancePower !== undefined
 				? tri.radiancePower * factor
 				: null,
 		pdfPosition: pTri / tri.area,
@@ -451,11 +474,12 @@ export function evaluateForwardDirectionPdf(
 	direction: Vec3,
 ): number {
 	if (source.kind === 'rect' || source.kind === 'disc') {
-		const cos = dot3(direction, source.normal);
+		const cos = dot3(direction, emitterNormal(source.emitter));
 		return cos > 0 ? cos / Math.PI : 0;
 	}
 	if (source.kind === 'point') {
-		if (source.proposal) return evaluatePointProposalPdf(source.proposal, direction);
+		const proposal = pointProposalFor(source);
+		if (proposal) return evaluatePointProposalPdf(proposal, direction);
 		if (source.light.cone) {
 			const cos = dot3(direction, source.light.cone.axis);
 			const oneMinusCos = 1 - source.light.cone.cosOuter;
@@ -467,101 +491,109 @@ export function evaluateForwardDirectionPdf(
 	}
 	if (source.kind === 'distant') {
 		if (source.cone.angularRadius === 0) return 0;
+		const omega = coneSolidAngle(source.cone.angularRadius);
 		const sourceDir: Vec3 = [-direction[0], -direction[1], -direction[2]];
 		const cos = dot3(sourceDir, source.cone.direction);
-		return 1 - cos <= source.omega / (2 * Math.PI) ? 1 / source.omega : 0;
+		return 1 - cos <= omega / (2 * Math.PI) ? 1 / omega : 0;
 	}
 	if (source.kind === 'sky') {
 		const sourceDir: Vec3 = [-direction[0], -direction[1], -direction[2]];
-		return source.sampler.pdf(sourceDir);
+		return skySamplerFor(source).pdf(sourceDir);
 	}
 	return 0;
 }
 
-/** Complete, inspectable sky field data from which radiance and sampler are derived. */
-export type ForwardSkyField =
-	| {
-			readonly kind: 'uniform';
-			readonly radiance: Rgb;
-			readonly radiancePower?: number;
-	  }
-	| {
-			readonly kind: 'lat-long-grid';
-			readonly columns: number;
-			readonly rows: number;
-			/** Length `columns * rows * 3` (non-negative finite linear RGB). */
-			readonly rgb: readonly number[];
-			/** Optional length `columns * rows` (independent non-negative finite radiance power). */
-			readonly power?: readonly number[];
-	  };
+type SkyGrid = Extract<ForwardSkyField, { kind: 'lat-long-grid' }>;
+type SkySample = { readonly radiance: Rgb; readonly radiancePower: number | null };
+function skyFieldCellOf(field: SkyGrid, d: Vec3): number {
+	const theta = Math.acos(Math.min(1, Math.max(-1, d[1])));
+	let phi = Math.atan2(d[2], d[0]);
+	if (phi < 0) phi += 2 * Math.PI;
+	const j = Math.min(field.rows - 1, Math.floor((theta / Math.PI) * field.rows));
+	const i = Math.min(field.columns - 1, Math.floor(phi / ((2 * Math.PI) / field.columns)));
+	return j * field.columns + i;
+}
 
-/** Validate a complete `ForwardSkyField` and construct its deterministic evaluator and sampler. */
-export function buildSkyFieldSource(field: ForwardSkyField):
-	| {
-			readonly ok: true;
-			readonly field: ForwardSkyField;
-			readonly sampler: SkySampler;
-			readonly radiance: (direction: Vec3) => Rgb;
-			readonly radiancePower: ((direction: Vec3) => number) | null;
-	  }
-	| { readonly ok: false; readonly detail: string } {
-	const nonNeg = (v: number) => Number.isFinite(v) && v >= 0;
+export function evaluateForwardSkyField(field: ForwardSkyField, direction: Vec3): SkySample {
 	if (field.kind === 'uniform') {
-		if (
-			field.radiance.length !== 3 ||
-			!field.radiance.every(nonNeg) ||
-			(field.radiancePower !== undefined && !nonNeg(field.radiancePower))
-		) {
-			return { ok: false, detail: 'invalid-uniform-sky-field' };
-		}
-		const rgb: Rgb = [field.radiance[0], field.radiance[1], field.radiance[2]];
-		const p = field.radiancePower;
-		const radiance = (): Rgb => [rgb[0], rgb[1], rgb[2]];
 		return {
-			ok: true,
-			field: { kind: 'uniform', radiance: rgb, ...(p !== undefined ? { radiancePower: p } : {}) },
-			sampler: createSkySampler(radiance),
-			radiance,
-			radiancePower: p !== undefined ? () => p : null,
+			radiance: [field.radiance[0], field.radiance[1], field.radiance[2]],
+			radiancePower: field.radiancePower ?? null,
 		};
 	}
-	const { columns, rows } = field;
-	if (!Number.isInteger(columns) || columns <= 0 || !Number.isInteger(rows) || rows <= 0) {
-		return { ok: false, detail: 'invalid-sky-grid-dimensions' };
-	}
-	const cells = columns * rows;
-	if (field.rgb.length !== cells * 3 || !field.rgb.every(nonNeg)) {
-		return { ok: false, detail: 'invalid-sky-grid-rgb' };
-	}
-	if (field.power !== undefined && (field.power.length !== cells || !field.power.every(nonNeg))) {
-		return { ok: false, detail: 'invalid-sky-grid-power' };
-	}
-	const rgbCopy = [...field.rgb];
-	const powerCopy = field.power ? [...field.power] : undefined;
-	const dPhi = (2 * Math.PI) / columns;
-	const cellOf = (d: Vec3): number => {
-		const theta = Math.acos(Math.min(1, Math.max(-1, d[1])));
-		let phi = Math.atan2(d[2], d[0]);
-		if (phi < 0) phi += 2 * Math.PI;
-		const j = Math.min(rows - 1, Math.floor((theta / Math.PI) * rows));
-		const i = Math.min(columns - 1, Math.floor(phi / dPhi));
-		return j * columns + i;
-	};
-	const radiance = (d: Vec3): Rgb => {
-		const idx = cellOf(d) * 3;
-		return [rgbCopy[idx]!, rgbCopy[idx + 1]!, rgbCopy[idx + 2]!];
-	};
+	const cell = skyFieldCellOf(field, direction);
+	const idx = cell * 3;
 	return {
-		ok: true,
-		field: {
-			kind: 'lat-long-grid',
-			columns,
-			rows,
-			rgb: rgbCopy,
-			...(powerCopy ? { power: powerCopy } : {}),
-		},
-		sampler: createSkySampler(radiance),
-		radiance,
-		radiancePower: powerCopy ? (d: Vec3) => powerCopy[cellOf(d)]! : null,
+		radiance: [field.rgb[idx]!, field.rgb[idx + 1]!, field.rgb[idx + 2]!],
+		radiancePower: field.power ? field.power[cell]! : null,
+	};
+}
+
+const SKY_SAMPLERS = new WeakMap<AdmittedForwardSource, SkySampler>();
+
+function skySamplerFor(source: Extract<AdmittedForwardSource, { kind: 'sky' }>): SkySampler {
+	const cached = SKY_SAMPLERS.get(source);
+	if (cached) return cached;
+	const sampler = createSkySampler((d) => evaluateForwardSkyField(source.field, d).radiance);
+	SKY_SAMPLERS.set(source, sampler);
+	return sampler;
+}
+
+type EmissiveDerived = {
+	readonly cdf: Float64Array;
+	readonly probabilities: Float64Array;
+	readonly hasIndependentPower: boolean;
+};
+const EMISSIVE_DERIVED = new WeakMap<AdmittedForwardSource, EmissiveDerived>();
+
+function emissiveDerivedFor(
+	source: Extract<AdmittedForwardSource, { kind: 'emissive-mesh' }>,
+): EmissiveDerived {
+	const cached = EMISSIVE_DERIVED.get(source);
+	if (cached) return cached;
+	const tris = source.triangles;
+	const weights = new Float64Array(tris.length);
+	let totalWeight = 0;
+	for (let i = 0; i < tris.length; i += 1) {
+		const t = tris[i]!;
+		const powerWeight = t.radiancePower ?? lum(t.radiance);
+		const w = t.area * Math.max(1e-12, powerWeight);
+		weights[i] = w;
+		totalWeight += w;
+	}
+	const probabilities = new Float64Array(tris.length);
+	const cdf = new Float64Array(tris.length);
+	let running = 0;
+	for (let i = 0; i < tris.length; i += 1) {
+		probabilities[i] = totalWeight > 0 ? weights[i]! / totalWeight : 0;
+		cdf[i] = running += probabilities[i]!;
+	}
+	const derived: EmissiveDerived = {
+		cdf,
+		probabilities,
+		hasIndependentPower:
+			tris.length > 0 && tris.every((triangle) => triangle.radiancePower !== undefined),
+	};
+	EMISSIVE_DERIVED.set(source, derived);
+	return derived;
+}
+
+function distantRadiometry(source: Extract<AdmittedForwardSource, { kind: 'distant' }>): {
+	readonly radiance: Rgb;
+	readonly radiancePower: number | null;
+	readonly omega: number;
+} {
+	const a = source.cone.angularRadius;
+	const omega = coneSolidAngle(a);
+	const sinA = Math.sin(a);
+	const denom = source.calibration === 'exact-normal-irradiance' ? Math.PI * sinA * sinA : omega;
+	return {
+		radiance: [
+			source.irradiance[0] / denom,
+			source.irradiance[1] / denom,
+			source.irradiance[2] / denom,
+		],
+		radiancePower: source.irradiancePower !== null ? source.irradiancePower / denom : null,
+		omega,
 	};
 }

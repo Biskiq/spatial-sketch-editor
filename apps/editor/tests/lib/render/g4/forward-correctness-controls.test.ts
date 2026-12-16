@@ -22,7 +22,6 @@ import { OpticalScene } from '$lib/render/optics/scene';
 import type { OpticalHit, SurfaceShading } from '$lib/render/optics/types';
 import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import { evaluateSurfaceSplit, lobes } from '$lib/render/transport/surface';
-import { createSkySampler } from '$lib/render/transport/sky-sampler';
 import { projection, upsample } from '$lib/render/transport/spectrum';
 import { createAcceptedDomain, type DomainLeaf } from '$lib/render/g4/domain';
 import { computeOpticalSceneAperture } from '$lib/render/g4/forward-aperture';
@@ -40,11 +39,16 @@ import {
 	type OpaqueProposalMode,
 } from '$lib/render/g4/forward-scattering';
 import { computeOpaqueDirectionalAlbedo } from '$lib/render/g4/forward-walk-handlers';
-import { admitForwardSources, type AdmittedForwardSource } from '$lib/render/g4/forward-source-admission';
+import { evaluateForwardSkyField } from '$lib/render/g4/forward-emission';
+import {
+	admitForwardSources,
+	type AdmittedForwardSource,
+} from '$lib/render/g4/forward-source-admission';
 import {
 	deriveForwardProducerRecipe,
 	surfaceAddressFromOpticalHit,
 	traceForwardRoot,
+	validateForwardProducerBinding,
 	type ForwardSpectralConfig,
 	type ForwardTransportContext,
 	type ForwardTransportLimits,
@@ -531,8 +535,9 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 				[0, 0, 1],
 				[0, 0, -1],
 			] as const) {
-				expect(skyA.radiance(probe)).toEqual(skyB.radiance(probe));
-				expect(skyA.radiancePower!(probe)).toBe(skyB.radiancePower!(probe));
+				expect(evaluateForwardSkyField(skyA.field, probe)).toEqual(
+					evaluateForwardSkyField(skyB.field, probe),
+				);
 			}
 		}
 		const skyRig = buildRig(scene, units, [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
@@ -570,17 +575,17 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		}
 		expect(skySubst.stats.rootsTraced).toBe(0);
 
-		// Opaque closure-only sky (no complete field data) MUST be explicitly refused!
-		const opaqueSky = admitForwardSources([
+		// Opaque closure-only sky (no complete field data) MUST be explicitly withheld!
+		const opaqueSkyReport = admitForwardSources([
 			{
 				kind: 'sky',
-				sourceId: 'sky-1',
+				sourceId: 'sky-opaque',
 				storedGain: 1,
-				sampler: createSkySampler(() => [1, 1, 1]),
-				radiance: () => [1, 1, 1],
-				radiancePower: () => 1,
 			},
-		]).admitted[0]!;
+		]);
+		expect(opaqueSkyReport.admitted).toHaveLength(0);
+		expect(opaqueSkyReport.withheldSources[0]?.reason).toBe('unverifiable-sky-identity');
+		const opaqueSky = { ...skyA, field: null } as unknown as AdmittedForwardSource;
 		expect(() =>
 			deriveForwardProducerRecipe({
 				source: opaqueSky,
@@ -658,7 +663,9 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			roughness: 0,
 		};
 		const matchedPane = createOpticalSolidMaterial(matchedRecipe);
+		Object.defineProperty(matchedPane, 'uuid', { value: 'p1-physical-units-pane' });
 		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		Object.defineProperty(sensorMat, 'uuid', { value: 'p1-physical-units-sensor' });
 		const { scene } = await buildV1Scene([
 			{ geometry: new BoxGeometry(4, 4, 0.2), material: matchedPane, at: [0, 0, 0.5], uuid: 'pane-unit' },
 			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1], uuid: 's-unit' },
@@ -1759,5 +1766,466 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			expect(badMix.reason).toContain('refused-root-in-mixture');
 			expect(badMix.refusedRoots).toBeGreaterThan(0);
 		}
+	});
+
+	it('Ownership seam: admitted sources are frozen field-only data, candidate mutation cannot alter plan or sampling, and fabricated executable skies are refused', async () => {
+		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const { scene } = await buildV1Scene([
+			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1], uuid: 's1' },
+		]);
+		const units = radiometricRgbUnits();
+		const cols = 4;
+		const rows = 2;
+		const rgbInput = new Array<number>(cols * rows * 3).fill(2);
+		const powerInput = new Array<number>(cols * rows).fill(2);
+		const fieldInput = {
+			kind: 'lat-long-grid' as const,
+			columns: cols,
+			rows,
+			rgb: rgbInput,
+			power: powerInput,
+		};
+		const report = admitForwardSources([
+			{ kind: 'sky', sourceId: 'sky-owned', field: fieldInput },
+		]);
+		expect(report.admitted).toHaveLength(1);
+		const sky = report.admitted[0]!;
+		expect(sky.kind).toBe('sky');
+		if (sky.kind !== 'sky') throw new Error('expected admitted sky');
+		expect(Object.isFrozen(sky)).toBe(true);
+		expect(Object.isFrozen(sky.field)).toBe(true);
+		expect(Object.hasOwn(sky, 'radiance')).toBe(false);
+		expect(Object.hasOwn(sky, 'radiancePower')).toBe(false);
+		expect(Object.hasOwn(sky, 'sampler')).toBe(false);
+		for (const value of Object.values(sky)) expect(typeof value).not.toBe('function');
+		const probe: readonly [number, number, number] = [0, 1, 0];
+		const beforeField = evaluateForwardSkyField(sky.field, probe);
+		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
+		const aperture = computeOpticalSceneAperture(scene);
+		const recipeBefore = deriveForwardProducerRecipe({
+			source: sky,
+			aperture,
+			scene,
+			shading,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		});
+		// Mutate every caller-retained candidate buffer/object after admission.
+		rgbInput[0] = 999;
+		powerInput[0] = 999;
+		(fieldInput as { columns: number }).columns = cols * 2;
+		expect(evaluateForwardSkyField(sky.field, probe)).toEqual(beforeField);
+		const recipeAfter = deriveForwardProducerRecipe({
+			source: sky,
+			aperture,
+			scene,
+			shading,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		});
+		expect(recipeAfter).toEqual(recipeBefore);
+		const skyRig = buildRig(scene, units, [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
+			source: sky,
+			shading,
+			sourceId: 'sky-owned',
+			baseGain: 1,
+		});
+		expect(skyRig.plan.getSpec().physicalRecipeKey).toBe(recipeBefore.physicalRecipeKey);
+		expect(skyRig.plan.getSpec().samplingRecipeKey).toBe(recipeBefore.samplingRecipeKey);
+
+		const fabricatedSky = {
+			...sky,
+			radiance: () => [999, 999, 999],
+			radiancePower: () => 999,
+			sampler: () => null,
+		} as unknown as AdmittedForwardSource;
+		expect(() =>
+			deriveForwardProducerRecipe({
+				source: fabricatedSky,
+				aperture,
+				scene,
+				shading,
+				spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			}),
+		).toThrow('unregistered-forward-source');
+		const own = createOwnershipLedger(skyRig.snapshot, CEILINGS);
+		const store = createRawMeasureStore({
+			domain: skyRig.domain,
+			ownership: own,
+			basisLayout: POWER_LAYOUT,
+			plans: [skyRig.plan],
+		});
+		const baseCtx: ForwardTransportContext = {
+			scene,
+			domain: skyRig.domain,
+			plan: skyRig.plan,
+			source: fabricatedSky,
+			aperture,
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress: skyRig.resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		};
+		const refused = executeForwardRange({
+			transport: baseCtx,
+			ownership: own,
+			store,
+			snapshot: skyRig.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 4,
+			attemptId: 'sky-fabricated-unregistered',
+			memory: budgetFor(4),
+		});
+		expect(refused.status).toBe('producer-refused');
+		if (refused.status === 'producer-refused') {
+			expect(refused.reason).toContain('unregistered-forward-source');
+		}
+		expect(refused.stats.rootsTraced).toBe(0);
+		const accepted = executeForwardRange({
+			transport: { ...baseCtx, source: sky },
+			ownership: own,
+			store,
+			snapshot: skyRig.snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 4,
+			attemptId: 'sky-owned-accepted',
+			memory: budgetForStore(store, { ...baseCtx, source: sky }, 'r0', 4),
+		});
+		expect(accepted.status).toBe('committed');
+		if (accepted.status === 'committed') expect(accepted.stats.rootsTraced).toBe(4);
+	});
+
+	it('Ownership seam: a validated binding token consumes its immutable input snapshot even when live caller context is mutated', async () => {
+		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const { scene } = await buildV1Scene([
+			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1], uuid: 's1' },
+		]);
+		const units = radiometricRgbUnits();
+		const source = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-snap',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0.05 },
+				irradiance: [10, 10, 10],
+				irradiancePower: 10,
+				storedGain: 1,
+			},
+		]).admitted[0]!;
+		const otherSource = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-other',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0.05 },
+				irradiance: [100, 100, 100],
+				irradiancePower: 100,
+				storedGain: 1,
+			},
+		]).admitted[0]!;
+		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
+		const aperture = computeOpticalSceneAperture(scene);
+		const rig = buildRig(scene, units, [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
+			source,
+			shading,
+			sourceId: 'sun-snap',
+			baseGain: 1,
+		});
+		const ctx: ForwardTransportContext = {
+			scene,
+			domain: rig.domain,
+			plan: rig.plan,
+			source,
+			aperture,
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress: rig.resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		};
+		const baseline = traceForwardRoot(ctx, 'r0', 0);
+		const binding = validateForwardProducerBinding(ctx, 'r0', 0, 2);
+		expect(binding.ok).toBe(true);
+		const live = ctx as unknown as Record<string, unknown>;
+		(shading as Map<string, SurfaceShading>).clear();
+		(shading as Map<string, SurfaceShading>).set(
+			sensorMat.uuid,
+			opaqueShading({ rho: [0.9, 0.9, 0.9] }),
+		);
+		live.limits = {
+			maxBounces: 1,
+			maxTrianglesPerRoot: 1,
+			rouletteStartBounce: 0,
+			allowBoundedTruncation: true,
+			maxMediumProbeSteps: 1,
+		};
+		live.aperture = {
+			...aperture,
+			center: [0, 0, 0],
+			radius: aperture.radius * 4 + 1,
+			area: aperture.area * 16,
+			launchDistance: aperture.launchDistance * 3,
+		};
+		live.fog = [
+			{
+				id: 'fog-injected',
+				center: [0, 0, 0],
+				halfSize: [4, 4, 4],
+				yaw: 0,
+				density: 5,
+				albedo: [0.5, 0.5, 0.5],
+				g: 0,
+			},
+		];
+		live.weather = { layer: null, bodies: [], sky: [0, 0, 0], ground: [0, 0, 0] };
+		live.rectEmitters = [
+			{ kind: 'rect', center: [0, 0, -0.5], u: [10, 0, 0], v: [0, 10, 0] },
+		];
+		live.resolveSurfaceAddress = () => ({ kind: 'excluded', reason: 'mutated-resolver' });
+		live.source = otherSource;
+		live.scene = new OpticalScene();
+		live.spectral = {
+			mode: 'full-domain-sampling',
+			spectralBasisId: 'mutated-basis',
+			measureTag: 'radiometric-extensive',
+		};
+		live.unitConversion = undefined;
+		const afterMutation = traceForwardRoot(ctx, 'r0', 0, binding);
+		expect(afterMutation).toEqual(baseline);
+		const revalidated = validateForwardProducerBinding(ctx, 'r0', 0, 2);
+		expect(revalidated.ok).toBe(false);
+	});
+
+	it('Ownership seam: live transport mutation between roots cannot contaminate an accepted range', async () => {
+		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const { scene } = await buildV1Scene([
+			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1], uuid: 's1' },
+		]);
+		const units = radiometricRgbUnits();
+		const source = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-range',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0.05 },
+				irradiance: [10, 10, 10],
+				irradiancePower: 10,
+				storedGain: 1,
+			},
+		]).admitted[0]!;
+		const otherSource = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-range-other',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0.05 },
+				irradiance: [100, 100, 100],
+				irradiancePower: 100,
+				storedGain: 1,
+			},
+		]).admitted[0]!;
+		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
+		const aperture = computeOpticalSceneAperture(scene);
+		const rig = buildRig(scene, units, [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
+			source,
+			shading,
+			sourceId: 'sun-range',
+			baseGain: 1,
+		});
+		const makeContext = (): ForwardTransportContext => ({
+			scene,
+			domain: rig.domain,
+			plan: rig.plan,
+			source,
+			aperture,
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress: rig.resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		});
+		const run = (
+			ctx: ForwardTransportContext,
+			attemptId: string,
+			shouldCancel?: (i: number) => boolean,
+		) => {
+			const own = createOwnershipLedger(rig.snapshot, CEILINGS);
+			const store = createRawMeasureStore({
+				domain: rig.domain,
+				ownership: own,
+				basisLayout: POWER_LAYOUT,
+				plans: [rig.plan],
+			});
+			const res = executeForwardRange({
+				transport: ctx,
+				ownership: own,
+				store,
+				snapshot: rig.snapshot,
+				replicateId: 'r0',
+				firstOrdinal: 0,
+				count: 4,
+				attemptId,
+				memory: budgetForStore(store, ctx, 'r0', 4),
+				...(shouldCancel ? { shouldCancel } : {}),
+			});
+			return { res, own, store };
+		};
+		const baseline = run(makeContext(), 'range-baseline');
+		expect(baseline.res.status).toBe('committed');
+		const mutatedCtx = makeContext();
+		const live = mutatedCtx as unknown as Record<string, unknown>;
+		const mutated = run(mutatedCtx, 'range-mutated', (i) => {
+			if (i === 0) {
+				(shading as Map<string, SurfaceShading>).clear();
+				(shading as Map<string, SurfaceShading>).set(
+					sensorMat.uuid,
+					opaqueShading({ rho: [0.9, 0.9, 0.9] }),
+				);
+				live.limits = {
+					maxBounces: 1,
+					maxTrianglesPerRoot: 1,
+					rouletteStartBounce: 0,
+					allowBoundedTruncation: true,
+					maxMediumProbeSteps: 1,
+				};
+				live.aperture = {
+					...aperture,
+					center: [0, 0, 0],
+					radius: aperture.radius * 4 + 1,
+					area: aperture.area * 16,
+					launchDistance: aperture.launchDistance * 3,
+				};
+				live.fog = [
+					{
+						id: 'fog-injected',
+						center: [0, 0, 0],
+						halfSize: [4, 4, 4],
+						yaw: 0,
+						density: 5,
+						albedo: [0.5, 0.5, 0.5],
+						g: 0,
+					},
+				];
+				live.weather = { layer: null, bodies: [], sky: [0, 0, 0], ground: [0, 0, 0] };
+				live.rectEmitters = [
+					{ kind: 'rect', center: [0, 0, -0.5], u: [10, 0, 0], v: [0, 10, 0] },
+				];
+				live.resolveSurfaceAddress = () => ({ kind: 'excluded', reason: 'mutated-resolver' });
+				live.source = otherSource;
+				live.scene = new OpticalScene();
+			}
+			return false;
+		});
+		expect(mutated.res.status).toBe('committed');
+		if (mutated.res.status !== 'committed' || baseline.res.status !== 'committed') return;
+		expect(mutated.res.stats).toEqual(baseline.res.stats);
+		expect(mutated.res.labels).toEqual(baseline.res.labels);
+		expect(mutated.store.getCommittedCounts().bySource).toEqual(
+			baseline.store.getCommittedCounts().bySource,
+		);
+		expect(mutated.store.getCommittedCounts().bySourceReplicate).toEqual(
+			baseline.store.getCommittedCounts().bySourceReplicate,
+		);
+	});
+
+	it('Ownership seam: scene-generation drift after validation refuses reuse and retires an in-flight reservation without commit', async () => {
+		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const makeSceneAndNext = async () => {
+			const parts = [
+				{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1] as const, uuid: 's1' },
+			];
+			const { scene } = await buildV1Scene(parts);
+			const nextMesh = new Mesh(new PlaneGeometry(4, 4), sensorMat);
+			nextMesh.uuid = 's1';
+			nextMesh.position.set(0, 0, -1);
+			nextMesh.updateMatrixWorld();
+			const nextCapture = await createOpticalCapture()(
+				[nextMesh],
+				{ project: 'g4-closeout', source: 2, assets: 0, acceptance: 2 },
+				null,
+			);
+			return { scene, nextUpdate: nextCapture.update };
+		};
+		const source = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun-scene',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [10, 10, 10],
+				irradiancePower: 10,
+				storedGain: 1,
+			},
+		]).admitted[0]!;
+		const units = radiometricRgbUnits();
+		const { scene, nextUpdate } = await makeSceneAndNext();
+		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
+		const rig = buildRig(scene, units, [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
+			source,
+			shading,
+			sourceId: 'sun-scene',
+			baseGain: 1,
+		});
+		const ctx: ForwardTransportContext = {
+			scene,
+			domain: rig.domain,
+			plan: rig.plan,
+			source,
+			aperture: computeOpticalSceneAperture(scene),
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress: rig.resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		};
+		const binding = validateForwardProducerBinding(ctx, 'r0', 0, 2);
+		expect(binding.ok).toBe(true);
+		const install = scene.install(nextUpdate);
+		expect(install.status).toBe('installed');
+		expect(() => traceForwardRoot(ctx, 'r0', 0, binding)).toThrow('scene-generation-changed');
+
+		const second = await makeSceneAndNext();
+		const secondShading = new Map([[sensorMat.uuid, opaqueShading()]]);
+		const secondRig = buildRig(
+			second.scene,
+			units,
+			[{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }],
+			{ source, shading: secondShading, sourceId: 'sun-scene', baseGain: 1 },
+		);
+		const secondCtx: ForwardTransportContext = {
+			scene: second.scene,
+			domain: secondRig.domain,
+			plan: secondRig.plan,
+			source,
+			aperture: computeOpticalSceneAperture(second.scene),
+			shading: secondShading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress: secondRig.resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		};
+		const own = createOwnershipLedger(secondRig.snapshot, CEILINGS);
+		const store = createRawMeasureStore({
+			domain: secondRig.domain,
+			ownership: own,
+			basisLayout: POWER_LAYOUT,
+			plans: [secondRig.plan],
+		});
+		let installedMidRange = false;
+		expect(() =>
+			executeForwardRange({
+				transport: secondCtx,
+				ownership: own,
+				store,
+				snapshot: secondRig.snapshot,
+				replicateId: 'r0',
+				firstOrdinal: 0,
+				count: 4,
+				attemptId: 'scene-drift-mid-range',
+				memory: budgetForStore(store, secondCtx, 'r0', 4),
+				shouldCancel: (i) => {
+					if (i === 1 && !installedMidRange) {
+						installedMidRange = true;
+						const midInstall = second.scene.install(second.nextUpdate);
+						expect(midInstall.status).toBe('installed');
+					}
+					return false;
+				},
+			}),
+		).toThrow('scene-generation-changed');
+		expect(installedMidRange).toBe(true);
+		expect(own.getStatus().activeReservationCount).toBe(0);
+		expect(store.getCommittedCounts().bySource).toEqual([]);
 	});
 });

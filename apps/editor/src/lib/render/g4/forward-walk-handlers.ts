@@ -16,7 +16,7 @@ import type { OpticalHit, SurfaceShading } from '../optics/types';
 import { dot, luminance, neg, toLocal } from '../transport/context';
 import { upsample } from '../transport/spectrum';
 import { evaluateSurfaceSplit, hasSpecularLobe, lobes, sampleSurface } from '../transport/surface';
-import { dot3 } from './contract';
+import { dot3, freezeContract } from './contract';
 import {
 	scatterForwardDielectric,
 	scatterForwardOpaqueSpecular,
@@ -28,10 +28,17 @@ import {
 	buildIncidentPayload,
 	fallbackRelativePower,
 	surfaceAddressFromOpticalHit,
+	type ForwardRootTraceResult,
 	type ForwardWalkState,
 	type ResolvedReceiverAddress,
 } from './forward-surface-address';
-import type { HistoryNode } from './incident-history';
+import {
+	admitClosedRootHistory,
+	computeSensorLedgerPower,
+	evaluateExclusiveLedger,
+	type HistoryNode,
+	type RootHistoryInput,
+} from './incident-history';
 import { prefixAllowsIncidentDeposit } from './path';
 
 export const curWalkPower = (ws: ForwardWalkState): number => {
@@ -502,4 +509,64 @@ export function handleNonOpaqueWalkHit(
 	}
 
 	return handleOpaqueWalkHit(ws, hit, step);
+}
+
+export function finalizeForwardRoot(
+	ws: ForwardWalkState,
+	rawHistory: RootHistoryInput,
+): ForwardRootTraceResult {
+	const admitted = admitClosedRootHistory(rawHistory, ws.ctx.plan, ws.ctx.domain, {
+		allowBoundedTruncation: ws.limits.allowBoundedTruncation,
+		unitConversion: ws.ctx.unitConversion,
+	});
+	let sensorPower = 0;
+	if (admitted.ok) {
+		const sp = computeSensorLedgerPower(admitted.value);
+		if (sp.ok) sensorPower = sp.value;
+	}
+	const ledgerRes = evaluateExclusiveLedger({
+		launchPower: ws.launchPower,
+		diffuseTerminatedPower: ws.diffuseTerminatedPower,
+		absorbedPower: ws.absorbedPower,
+		escapedPower: ws.escapedPower,
+		interceptedPower: ws.interceptedPower,
+		omittedMassBound: ws.omittedMassBound,
+		rouletteResidual: ws.rouletteResidual,
+	});
+	if (!ledgerRes.ok) {
+		throw new Error(`Exclusive ledger failed: ${ledgerRes.issues.map((i) => i.code).join(',')}`);
+	}
+	return freezeContract({
+		rawHistory,
+		closedRoot: admitted.ok ? admitted.value : null,
+		admissionIssues: admitted.ok
+			? []
+			: admitted.issues.map((i) => ({ code: i.code, message: i.message })),
+		sensorPower,
+		exclusiveLedger: ledgerRes.value,
+		exclusiveBreakdown: {
+			launchPower: ws.launchPower,
+			diffuseTerminatedPower: ws.diffuseTerminatedPower,
+			absorbedPower: ws.absorbedPower,
+			escapedPower: ws.escapedPower,
+			interceptedPower: ws.interceptedPower,
+			omittedMassBound: ws.omittedMassBound,
+			rouletteResidual: ws.rouletteResidual,
+			passivityExcess: ws.passivityExcess,
+			nonPassiveEvents: ws.nonPassiveEvents,
+		},
+		stats: {
+			queries: ws.queries,
+			triangles: ws.triangles,
+			bounces: Math.max(0, ws.mNodes.length - 1),
+			deposits: ws.depositCount,
+			coincident: ws.coincidentCount,
+			rouletteKills: ws.rouletteKills,
+			truncated: ws.truncated,
+			unresolved: ws.unresolved,
+			unresolvedReason: ws.unresolvedReason,
+			nonPassiveEvents: ws.nonPassiveEvents,
+		},
+		labels: [...ws.labels].sort(),
+	});
 }

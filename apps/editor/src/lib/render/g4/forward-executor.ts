@@ -9,9 +9,11 @@ import {
 	DEFAULT_FORWARD_LIMITS,
 	traceForwardRoot,
 	validateForwardProducerBinding,
+	validatedForwardTransportContextFor,
 	type ExclusiveEnergyBreakdown,
 	type ForwardRootTraceResult,
 	type ForwardTransportContext,
+	type ProducerBindingCheck,
 } from './forward-transport';
 import { evaluateExclusiveLedger, type ExclusiveLedgerReport } from './incident-ledgers';
 import {
@@ -339,13 +341,24 @@ export function executeForwardRange(
 
 	const binding = validateForwardProducerBinding(transport, replicateId, firstOrdinal, count);
 	if (!binding.ok) return refuse('producer-refused', `${binding.reason}: ${binding.message}`);
+	const validatedTransport = validatedForwardTransportContextFor(binding);
+	if (!validatedTransport)
+		return refuse(
+			'producer-refused',
+			'unvalidated-forward-binding: Missing immutable validated producer generation for execution.',
+		);
 	if (!getRegisteredStoreBasisLayout(store)) {
 		return refuse(
 			'producer-refused',
 			'unregistered-measure-store: Cannot derive authoritative basis layout from an unregistered RawMeasureStore.',
 		);
 	}
-	const bounds = computeForwardRangeMemoryBoundsForStore({ store, transport, replicateId, count });
+	const bounds = computeForwardRangeMemoryBoundsForStore({
+		store,
+		transport: validatedTransport,
+		replicateId,
+		count,
+	});
 	if (
 		memory.stagingCpuBytes < bounds.minStagingCpuBytes ||
 		memory.retainedCpuBytes < bounds.minRetainedCpuBytes
@@ -373,7 +386,7 @@ export function executeForwardRange(
 
 	const reservation = ownership.reserveRange({
 		snapshot,
-		plan: transport.plan,
+		plan: validatedTransport.plan,
 		replicateId,
 		firstOrdinal,
 		count,
@@ -492,33 +505,28 @@ export function runGlobalMixtureControl(
 	if (!Number.isInteger(totalDraws) || totalDraws <= 0) {
 		throw new Error('Global mixture control requires a positive integer totalDraws.');
 	}
+	const refuseMix = (
+		reason: string,
+		refusedRoots: number,
+		drawsAttempted: number,
+	): GlobalMixtureControlResult =>
+		freezeContract({ ok: false, reason, refusedRoots, drawsAttempted });
 	let probSum = 0;
+	const verifiedBindings = new Map<GlobalMixtureSourceArm, ProducerBindingCheck>();
 	for (const arm of arms) {
 		if (!(arm.selectionProbability > 0) || !Number.isFinite(arm.selectionProbability)) {
 			throw new Error(`Invalid selectionProbability for source ${arm.sourceId}.`);
 		}
-		if (arm.sourceId !== arm.transport.source.sourceId) {
-			return freezeContract({
-				ok: false,
-				reason: `arm-source-mismatch:${arm.sourceId}`,
-				refusedRoots: 0,
-				drawsAttempted: 0,
-			});
-		}
+		if (arm.sourceId !== arm.transport.source.sourceId)
+			return refuseMix(`arm-source-mismatch:${arm.sourceId}`, 0, 0);
 		const bind = validateForwardProducerBinding(
 			arm.transport,
 			arm.replicateId,
 			arm.firstOrdinal,
 			1,
 		);
-		if (!bind.ok) {
-			return freezeContract({
-				ok: false,
-				reason: `producer-refused:${bind.reason}`,
-				refusedRoots: 0,
-				drawsAttempted: 0,
-			});
-		}
+		if (!bind.ok) return refuseMix(`producer-refused:${bind.reason}`, 0, 0);
+		verifiedBindings.set(arm, bind);
 		probSum += arm.selectionProbability;
 	}
 	if (Math.abs(probSum - 1) > 1e-9) {
@@ -555,25 +563,16 @@ export function runGlobalMixtureControl(
 		nextOrdinal[chosen.sourceId] = ord + 1;
 		drawsBySource[chosen.sourceId] = (drawsBySource[chosen.sourceId] ?? 0) + 1;
 
-		const res = traceForwardRoot(chosen.transport, chosen.replicateId, ord);
+		const token = verifiedBindings.get(chosen)!;
+		const res = traceForwardRoot(chosen.transport, chosen.replicateId, ord, token);
 		if (!res.closedRoot) {
-			return freezeContract({
-				ok: false,
-				reason: `refused-root-in-mixture:${res.admissionIssues[0]?.code ?? res.stats.unresolvedReason ?? 'unknown'}`,
-				refusedRoots: 1,
-				drawsAttempted: k + 1,
-			});
+			const reason = `refused-root-in-mixture:${res.admissionIssues[0]?.code ?? res.stats.unresolvedReason ?? 'unknown'}`;
+			return refuseMix(reason, 1, k + 1);
 		}
 		const invP = 1 / chosen.selectionProbability;
 		for (const dep of res.closedRoot.deposits) {
-			if (dep.payload.kind === 'rgb-control' && !dep.payload.power) {
-				return freezeContract({
-					ok: false,
-					reason: 'missing-independent-power-channel',
-					refusedRoots: 1,
-					drawsAttempted: k + 1,
-				});
-			}
+			if (dep.payload.kind === 'rgb-control' && !dep.payload.power)
+				return refuseMix('missing-independent-power-channel', 1, k + 1);
 			const p =
 				dep.payload.kind === 'rgb-control'
 					? dep.payload.power!.value

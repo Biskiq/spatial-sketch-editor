@@ -23,7 +23,10 @@ import type { SceneAperture } from './forward-aperture';
 import type { ForwardEmissionSample } from './forward-emission';
 import type { RootRandomStream } from './forward-rng';
 import type { ForwardMediumEntry, OpaqueProposalMode } from './forward-scattering';
-import type { AdmittedForwardSource } from './forward-source-admission';
+import {
+	isRegisteredAdmittedForwardSource,
+	type AdmittedForwardSource,
+} from './forward-source-admission';
 import type {
 	ClosedRootRecord,
 	ExclusiveLedgerReport,
@@ -161,7 +164,7 @@ function physicalSourceDescriptor(source: AdmittedForwardSource): unknown {
 		const { light: l } = source;
 		const cone = l.cone ? [l.cone.axis, l.cone.cosOuter, l.cone.cosInner] : null;
 		const prof = l.profile
-			? [l.profile.digest, l.profile.peak, l.profile.integral, l.profile.axes]
+			? [l.profile.table, l.profile.peak, l.profile.integral, l.profile.axes, l.profile.digest]
 			: null;
 		return [
 			'point',
@@ -207,7 +210,6 @@ function physicalSourceDescriptor(source: AdmittedForwardSource): unknown {
 		'emissive-mesh',
 		source.occurrencePath,
 		source.materialId,
-		source.totalArea,
 		source.triangles.map((t) => [
 			t.a,
 			t.b,
@@ -283,7 +285,7 @@ function sourceProposalFamily(source: AdmittedForwardSource): string {
 	if (source.kind === 'rect') return 'rect-uniform-area-cosine';
 	if (source.kind === 'disc') return 'disc-uniform-area-cosine';
 	if (source.kind === 'point')
-		return source.proposal ? 'point-profile-table' : 'point-uniform-sphere';
+		return source.light.profile ? 'point-profile-table' : 'point-uniform-sphere';
 	if (source.kind === 'distant')
 		return source.cone.angularRadius > 0
 			? 'distant-uniform-cone-aperture'
@@ -305,6 +307,16 @@ export function deriveForwardProducerRecipe(input: {
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly limits?: Partial<ForwardTransportLimits>;
 }): ForwardProducerRecipe {
+	if (input.source.kind === 'sky' && !input.source.field) {
+		throw new Error(
+			'unverifiable-sky-identity: Cannot derive physicalRecipeKey from an opaque sky closure without complete field data.',
+		);
+	}
+	if (!isRegisteredAdmittedForwardSource(input.source)) {
+		throw new Error(
+			'unregistered-forward-source: Derive requires a source admitted and owned by admitForwardSources.',
+		);
+	}
 	const limits: ForwardTransportLimits = { ...DEFAULT_FORWARD_LIMITS, ...input.limits };
 	const opaqueMode: OpaqueProposalMode = input.opaqueProposalMode ?? 'label-after-direction';
 	const physicalRecipeKey = encodeCanonicalTuple([
@@ -322,7 +334,12 @@ export function deriveForwardProducerRecipe(input: {
 	]);
 	const apertureTerm =
 		input.source.kind === 'distant' || input.source.kind === 'sky'
-			? [input.aperture.center, input.aperture.radius]
+			? [
+					input.aperture.center,
+					input.aperture.radius,
+					input.aperture.area,
+					input.aperture.launchDistance,
+				]
 			: null;
 	const spectralTerm =
 		input.spectral.mode === 'rgb-control'
