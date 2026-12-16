@@ -46,10 +46,11 @@ beforeAll(async () => {
 		sill: 1,
 		shutter: true,
 	});
-	uncertain = await apertureFixture({ label: 'mixed-uncertain', openingHeight: 1 });
-	(uncertain.scene as unknown as { unqualified: readonly string[] }).unqualified = [
-		'fixture-unqualified',
-	];
+	uncertain = await apertureFixture({
+		label: 'mixed-uncertain',
+		openingHeight: 1,
+		unqualified: ['fixture-unqualified'],
+	});
 });
 
 function certificateAt(fixture: ApertureFixture, utcSeconds: number): SunlightCertificate {
