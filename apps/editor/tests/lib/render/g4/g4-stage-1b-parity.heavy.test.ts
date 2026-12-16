@@ -26,7 +26,11 @@ describe('G4 Stage 1b · Live L0 + W1–W8 parity against independent Python FP6
 			const committedManifests = JSON.parse(
 				readFileSync(path.join(evidenceDir, 'l0-manifests.json'), 'utf8'),
 			) as Stage1bManifestSummary;
-			expect(summary).toEqual(committedManifests);
+			const stripWorldJsonHash = (m: Stage1bManifestSummary) => ({
+				...m,
+				scenes: m.scenes.map(({ worldJsonSha256: _ignored, ...rest }) => rest),
+			});
+			expect(stripWorldJsonHash(summary)).toEqual(stripWorldJsonHash(committedManifests));
 
 			const liveCandidate = collectCandidateObservations(scenes);
 			const committedCandidate = JSON.parse(

@@ -52,7 +52,7 @@ describe('G4 Stage 1b · Independent physical qualification contract (fast)', ()
 			expect(scene.triangleCount).toBeGreaterThan(0);
 		}
 
-		const candidateRaw = readFileSync(path.join(evidenceDir, 'candidate-observations.json'));
+		const candidateRaw = readFileSync(path.join(evidenceDir, 'candidate-observations.json'), 'utf8');
 		const candidateSha = createHash('sha256').update(candidateRaw).digest('hex');
 		const refReport = JSON.parse(
 			readFileSync(path.join(evidenceDir, 'reference-comparison.json'), 'utf8'),
