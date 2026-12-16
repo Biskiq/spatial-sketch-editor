@@ -30,6 +30,7 @@ import {
 	worldFaces,
 } from './faces';
 import { OCCLUDED } from './types';
+import { worldFrame, worldGeometry, type Frame } from './patch-frames';
 
 const PLANAR_COS = Math.cos((0.5 * Math.PI) / 180);
 const CLUSTER_COS = Math.cos((30 * Math.PI) / 180);
@@ -41,6 +42,12 @@ export type { SolidFaces } from './faces';
 export type PatchGeometry = {
 	/** Stable identity across epochs: warm starts map prior exitance by it. */
 	key: string;
+	/**
+	 * D4 sampling-address key. Repeated rigid occurrences share one canonical local
+	 * key so their local-frame exchange rows see the same ray addresses; the
+	 * occurrence's own stable `key` remains the retention identity.
+	 */
+	samplingKey?: string;
 	/**
 	 * Physical sampling-domain identity. Empty for a whole patch (its occurrence
 	 * signature already pins its geometry); a contact component's digest of its
@@ -66,15 +73,6 @@ export type PatchGeometry = {
 	covered: boolean;
 };
 
-type Frame = {
-	origin: Vec3;
-	u: Vec3;
-	v: Vec3;
-	du: number;
-	dv: number;
-	nu: number;
-	nv: number;
-};
 type FaceCells = { frame: Frame; cells: Int32Array };
 
 export type OccurrencePatches = {
@@ -112,12 +110,17 @@ class UnionFind {
 }
 
 /** Identity of everything a patch set depends on for one occurrence. */
-export function occurrenceSignature(occurrence: BuiltOccurrence, patch: number): string {
+export function occurrenceSignature(
+	occurrence: BuiltOccurrence,
+	patch: number,
+	localFrame = false,
+): string {
 	const { record } = occurrence;
 	return JSON.stringify([
 		record.mesh,
 		record.world,
 		patch,
+		localFrame,
 		// Repaint may replace the drawable (new uuid) without changing what rays meet.
 		occurrence.materials.map(
 			(m) => m && (m.drawableId ? m.id.replace(JSON.stringify(m.drawableId), '') : m.id),
@@ -302,7 +305,11 @@ function chartPatches(
 }
 
 /** Discretize one occurrence: only opaque receiving sides become patches. */
-export function occurrencePatches(occurrence: BuiltOccurrence, h: number): OccurrencePatches {
+export function occurrencePatches(
+	occurrence: BuiltOccurrence,
+	h: number,
+	localFrame = false,
+): OccurrencePatches {
 	const path = occurrence.record.path;
 	const lookup = new Map<number, number | FaceCells>();
 	const patches: PatchGeometry[] = [];
@@ -317,7 +324,7 @@ export function occurrencePatches(occurrence: BuiltOccurrence, h: number): Occur
 			side === 0 ? material.side !== 1 : material.side !== 0,
 		);
 		if (!sides.length) return;
-		const faces = worldFaces(occurrence, rangeIndex);
+		const faces = worldFaces(occurrence, rangeIndex, new Map(), localFrame);
 		const charts = planarCharts(faces);
 		const frames = charts.map((chart) => chartFrame(faces, chart, h));
 		let provisional = charts.flatMap((chart, c) =>
@@ -339,7 +346,8 @@ export function occurrencePatches(occurrence: BuiltOccurrence, h: number): Occur
 			const base = patches.length;
 			const faceCells = new Map<number, number[]>();
 			provisional.forEach((patch, p) => {
-				const geometry = patchGeometry(faces, patch, frames, sign);
+				const localGeometry = patchGeometry(faces, patch, frames, sign);
+				const geometry = localFrame ? worldGeometry(occurrence, localGeometry) : localGeometry;
 				const cellKeys = [
 					...new Set(
 						(patch.pieces as ClusterPiece[]).map(
@@ -347,8 +355,15 @@ export function occurrencePatches(occurrence: BuiltOccurrence, h: number): Occur
 						),
 					),
 				];
+				const key = `${path}|${rangeIndex}|${side}|${seeds[patch.chart]}|${cellKeys.sort().join('+')}`;
+				const repeat = occurrence.record.repeat;
 				patches.push({
-					key: `${path}|${rangeIndex}|${side}|${seeds[patch.chart]}|${cellKeys.sort().join('+')}`,
+					key,
+					...(localFrame && repeat
+						? {
+								samplingKey: `${repeat.definitionKey}|${repeat.repeatId ?? 'literal'}|${repeat.memberId}|${key.slice(path.length + 1)}`,
+							}
+						: {}),
 					domain: '',
 					path,
 					range: rangeIndex,
@@ -371,14 +386,19 @@ export function occurrencePatches(occurrence: BuiltOccurrence, h: number): Occur
 					faceKey(face, rangeIndex, side),
 					ids.size === 1
 						? [...ids][0]!
-						: { frame: frames[chart]!.frame, cells: Int32Array.from(list) },
+						: {
+								frame: localFrame
+									? worldFrame(occurrence, frames[chart]!.frame)
+									: frames[chart]!.frame,
+								cells: Int32Array.from(list),
+							},
 				);
 			}
 		}
 	});
 	return {
 		path,
-		signature: occurrenceSignature(occurrence, h),
+		signature: occurrenceSignature(occurrence, h, localFrame),
 		patches,
 		ranges,
 		lookup,

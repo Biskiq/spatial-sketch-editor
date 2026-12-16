@@ -66,6 +66,7 @@ export function buildPatchSet(
 	h: number,
 	previous: PatchSet | null,
 	changes: readonly OccurrenceBoundsChange[] = [],
+	localFrames: ReadonlySet<string> = new Set(),
 ) {
 	const sorted = [...scene.occurrences].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 	const locals = new Map<string, { local: OccurrencePatches }>();
@@ -73,8 +74,9 @@ export function buildPatchSet(
 	for (const [path, occurrence] of sorted) {
 		const prior = previous?.occurrences.get(path)?.local;
 		let local = prior;
-		if (!prior || prior.signature !== occurrenceSignature(occurrence, h)) {
-			local = occurrencePatches(occurrence, h);
+		const localFrame = localFrames.has(path);
+		if (!prior || prior.signature !== occurrenceSignature(occurrence, h, localFrame)) {
+			local = occurrencePatches(occurrence, h, localFrame);
 			rebuilt++;
 		}
 		locals.set(path, { local: local! });
@@ -148,8 +150,10 @@ export function globalPatch(entry: OccurrenceEntry, local: number, position: Vec
 	return c < 0 ? REMOVED : cut.first + c;
 }
 
+export type SampleGeometry = Pick<PatchGeometry, 'triangles' | 'normals' | 'faces' | 'cdf'>;
+
 /** One sample point on a patch: position, oriented normal and owned face. */
-export function samplePatch(patch: PatchGeometry, u0: number, u1: number, u2: number) {
+export function samplePatch(patch: SampleGeometry, u0: number, u1: number, u2: number) {
 	let lo = 0;
 	let hi = patch.cdf.length - 1;
 	while (lo < hi) {
@@ -322,6 +326,20 @@ export function castRay(scene: OpticalScene, origin: Vec3, direction: Vec3, work
 	return result;
 }
 
+export type CastArgs = {
+	scene: OpticalScene;
+	set: PatchSet;
+	patch: PatchGeometry;
+	occurrence: BuiltOccurrence;
+	sample: (index: number, dimension: number) => number;
+	row: RayRow;
+	k: number;
+	offset: number;
+	work: CastWork;
+	guide: PortalGuide | null;
+};
+export type RowCast = (args: CastArgs) => void;
+
 /** Set the active prefix of `row` (patch `i`) to `count` rays, casting only records not stored. */
 export function extendRow(
 	scene: OpticalScene,
@@ -333,11 +351,12 @@ export function extendRow(
 	offset: number,
 	work: CastWork,
 	guide: PortalGuide | null = null,
+	cast: RowCast | null = null,
 ) {
 	if (count > row.stored) {
 		const patch = set.patches[i]!;
 		const occurrence = scene.occurrences.get(patch.path)!;
-		const sample = streamForKey(seed, patch.key, row.streamDomain);
+		const sample = streamForKey(seed, patch.samplingKey ?? patch.key, row.streamDomain);
 		row.target = grow(row.target, count);
 		row.distance = grow(row.distance, count);
 		row.origin = grow(row.origin, count * 3);
@@ -346,8 +365,10 @@ export function extendRow(
 		row.weight = grow(row.weight, count);
 		row.pdf = grow(row.pdf, count);
 		row.portal = grow(row.portal, count);
-		for (let k = row.stored; k < count; k++)
-			castInto(scene, set, patch, occurrence, sample, row, k, offset, work, guide);
+		for (let k = row.stored; k < count; k++) {
+			if (cast) cast({ scene, set, patch, occurrence, sample, row, k, offset, work, guide });
+			else castInto(scene, set, patch, occurrence, sample, row, k, offset, work, guide);
+		}
 		row.stored = count;
 		row.proposal = guide?.key ?? '';
 	}

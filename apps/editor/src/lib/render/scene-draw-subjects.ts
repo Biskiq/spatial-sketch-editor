@@ -1,4 +1,4 @@
-import { componentForm } from '@portfolio/project-model/scene';
+import { componentForm, objectDefinitionContentKey } from '@portfolio/project-model/scene';
 import type { RuntimeScene, SceneEntity } from '@portfolio/project-model/scene';
 import { evaluatedDefinitionOf } from '$lib/content/definition-evaluation';
 import type { SceneRenderItem } from './resources/scene-render-item';
@@ -22,10 +22,28 @@ export function sceneDrawSubjects(
 		// Two placed occurrences of equal content share one evaluation; a source
 		// edit misses by exact content, never by an ordinal or a hash.
 		const evaluated = evaluatedDefinitionOf(definition);
-		const parts = evaluated === null ? definition.components : evaluated.activeComponents;
-		return parts.map((part) => ({
-			entity: componentForm(entity, part),
-			component: { rootId: entity.id, id: part.id },
-		}));
+		const definitionKey = objectDefinitionContentKey(definition);
+		if (evaluated === null)
+			return definition.components.map((part) => ({
+				entity: componentForm(entity, part),
+				component: { rootId: entity.id, id: part.id, definitionKey, memberId: part.id },
+			}));
+		// Parts retain the repeat/member identity that generated the draw subject. The
+		// render identity (rootId + id) stays unchanged; D4 reads the extra fields as
+		// plain occurrence metadata, never as a different draw key.
+		return evaluated.parts
+			.filter((part) => !part.suppressed)
+			.map((part) => ({
+				entity: componentForm(entity, part.component),
+				component: {
+					rootId: entity.id,
+					id: part.id,
+					definitionKey,
+					memberId: part.id,
+					...(part.repeatId === undefined
+						? {}
+						: { repeatId: part.repeatId, ordinal: part.ordinal ?? 0 }),
+				},
+			}));
 	});
 }

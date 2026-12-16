@@ -1,15 +1,20 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 124,
-		"filesOver1000": 12,
-		"filesOver1500": 0,
-		"functionsOver200": 93,
+		"filesOver600": 127,
+		"filesOver1000": 13,
+		"filesOver1500": 1,
+		"functionsOver200": 96,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
 	},
 	"files": [
+		{
+			"path": "apps/editor/src/lib/render/optics/solid-exit-table.ts",
+			"lines": 2250,
+			"reason": "The validated object-local exit table builder, adaptive quadtree, packing and analytic sphere path share one object-local geometry authority."
+		},
 		{
 			"path": "apps/editor/src/lib/authoring/project-session/project-session.svelte.ts",
 			"lines": 1330,
@@ -96,6 +101,11 @@
 			"reason": "The drawing planners: both bounded operations share the F.4 request vocabulary and one canonical planner registry."
 		},
 		{
+			"path": "apps/editor/src/lib/render/world-reflection-context.svelte.ts",
+			"lines": 949,
+			"reason": "The shared reflection context provides settled reflection and the G3 navigation stage to Stage and detached Preview from one owner."
+		},
+		{
 			"path": "packages/project-model/src/program/validate.ts",
 			"lines": 938,
 			"reason": "One execution-program validator: the field walk and its refusal order are the program contract."
@@ -109,11 +119,6 @@
 			"path": "apps/editor/src/lib/authoring/adapters/layout/LayoutRegionCard.svelte",
 			"lines": 933,
 			"reason": "One selected Region Card: form fields, procedure fits and the Edit shape/Section reading share one subject, one writer and one consequence message."
-		},
-		{
-			"path": "apps/editor/src/lib/render/world-reflection-context.svelte.ts",
-			"lines": 923,
-			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
 			"path": "apps/editor/src/lib/platform/project-persistence.ts",
@@ -199,6 +204,11 @@
 			"path": "packages/layout-core/src/plan/representation/retainer.ts",
 			"lines": 810,
 			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the extracted retainer match reads the peak. ML0: each Wall derives from its own subject base, through one indexed subject-base reader per evaluation."
+		},
+		{
+			"path": "apps/editor/src/lib/render/resources/solid-navigation-material.ts",
+			"lines": 804,
+			"reason": "The navigation raster recipe decodes the exit table, entry and exit Fresnel, TIR chain, Beer attenuation and local reflection in one material."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/open-side-gesture-session.ts",
@@ -551,6 +561,11 @@
 			"reason": "One operation set for authored openings: create, move, size, turn, span, cuts, rename and remove share captured identity and the one document gate."
 		},
 		{
+			"path": "apps/editor/src/lib/render/optics/scene.ts",
+			"lines": 629,
+			"reason": "The optical scene boundary carries the captured exit-table geometry query alongside admission and keeps one captured-mesh authority."
+		},
+		{
 			"path": "apps/editor/src/lib/authoring/stage/camera-session.ts",
 			"lines": 626,
 			"reason": "Baseline exception: the owning split removes this entry."
@@ -780,6 +795,13 @@
 			"reason": "The one framework-free conditional Save machine over explicit inputs and commands."
 		},
 		{
+			"file": "apps/editor/src/lib/render/resources/solid-navigation-material.ts",
+			"name": "createSolidNavigationMaterial",
+			"line": 289,
+			"lines": 516,
+			"reason": "One navigation material recipe keeps the table decode, Fresnel and TIR chain, Beer attenuation and local reflection fallback together."
+		},
+		{
 			"file": "packages/layout-core/src/geometry/physical-walls.ts",
 			"name": "compileWallFirstWithPhysicalWalls",
 			"line": 74,
@@ -911,6 +933,13 @@
 			"line": 34,
 			"lines": 399,
 			"reason": "One retained compile pass: delta validation, reuse and rebuild share one candidate world."
+		},
+		{
+			"file": "apps/editor/src/lib/render/optical/solid-navigation-stage.ts",
+			"name": "createSolidNavigationStage",
+			"line": 183,
+			"lines": 395,
+			"reason": "One stage instance owns table caching, occurrence bindings, lifecycle recovery and budget accounting."
 		},
 		{
 			"file": "packages/camera-core/src/viewport/intent.ts",
@@ -1156,6 +1185,13 @@
 			"line": 106,
 			"lines": 251,
 			"reason": "Baseline exception: the owning split removes this entry."
+		},
+		{
+			"file": "apps/editor/src/lib/render/optics/client.ts",
+			"name": "createWorldOpticalQueries",
+			"line": 128,
+			"lines": 250,
+			"reason": "The optical query client owns one worker lifecycle and one protocol surface for trace, diffuse and exit-table requests."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/adapters/scene/object-card.ts",

@@ -35,6 +35,8 @@ export type MemoryLedger = {
 	receivers: number;
 	display: Partial<Record<DisplayLevel, number>>;
 	geometry: number;
+	/** D4 response/factor cache bytes (shared assemblies). */
+	assembly: number;
 	retained: number;
 	scratch: number;
 	previous: number;
@@ -127,6 +129,7 @@ export function retainedBytes(
 		receivers,
 		display,
 		geometry,
+		assembly: 0,
 		retained,
 	};
 }

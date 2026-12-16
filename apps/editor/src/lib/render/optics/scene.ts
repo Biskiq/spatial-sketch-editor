@@ -1,12 +1,20 @@
-import { Box3, BufferAttribute, BufferGeometry, Matrix3, Matrix4, Vector3 } from 'three';
-import { opticalTreeBytes } from '../bvh-adapter';
+import { Box3, BufferAttribute, BufferGeometry, Matrix3, Matrix4, Ray, Vector3 } from 'three';
+import { opticalTriangleCast, opticalTreeBytes } from '../bvh-adapter';
 import { ownedTracePrimitive, validTransform } from '../correspondence/trace-primitive';
 import {
 	accelerationClaimOf,
 	opticalAccelerationOf,
 	opticalAccelerationStore,
 } from './acceleration';
-import { finiteBounds } from './bounds';
+import { boxEntry, finiteBounds } from './bounds';
+import {
+	buildSolidExitTable,
+	buildSolidExitTableCooperative,
+	type SolidExitBuildOptions,
+	type SolidExitCastHit,
+	type SolidExitTable,
+	type SolidExitTriangle,
+} from './solid-exit-table';
 import {
 	coverageByteLength,
 	internCoverage,
@@ -25,6 +33,7 @@ import {
 	type OpticalAperture,
 	type OpticalMaterial,
 	type SolidAdmission,
+	type SolidMedium,
 	type Update,
 } from './types';
 
@@ -77,12 +86,26 @@ function admitSolids(occurrences: Map<string, BuiltOccurrence>): [string, SolidA
 		if (local.status === 'refused') {
 			occurrence.solid = { status: 'refused', reason: `solid-${local.reason}` };
 		} else {
+			const dielectric = occurrence.mesh.ranges.filter(
+				({ range }) => occurrence.materials[range.materialIndex]?.surface.kind === 'dielectric',
+			);
+			const medium = dielectric
+				.map(({ range }) => occurrence.materials[range.materialIndex]!.surface)
+				.find((surface) => surface.kind === 'dielectric');
+			if (medium?.kind !== 'dielectric') {
+				occurrence.solid = { status: 'refused', reason: 'solid-unadmitted' };
+				result.push([path, occurrence.solid]);
+				continue;
+			}
 			occurrence.solid = {
 				status: 'qualified',
 				volume: local.volume * Math.abs(occurrence.world.determinant()),
 				components: local.components,
 				min: occurrence.bounds.min.toArray(),
 				max: occurrence.bounds.max.toArray(),
+				mesh: occurrence.mesh.data.key,
+				medium: medium.medium,
+				materialIndices: [...new Set(dielectric.map(({ range }) => range.materialIndex))],
 			};
 			qualified.push(occurrence);
 		}
@@ -279,6 +302,174 @@ export class OpticalScene {
 	unqualified: readonly string[] = [];
 	/** D3: evaluated openings for sampling proposals; never a visibility input. */
 	apertures: readonly OpticalAperture[] = [];
+
+	/**
+	 * G3 navigation: extract captured triangles and a local BVH cast for one
+	 * mesh/material selection. The table is geometry-only and shared by every
+	 * occurrence of that mesh/material/medium identity.
+	 */
+	#solidInput(
+		meshKey: string,
+		medium: SolidMedium,
+		materialIndices: readonly number[],
+	): {
+		triangles: SolidExitTriangle[];
+		cast: (
+			origin: readonly [number, number, number],
+			direction: readonly [number, number, number],
+			maxDistance: number,
+		) => SolidExitCastHit | null;
+		bounds: { min: [number, number, number]; max: [number, number, number] };
+	} | null {
+		const mesh = this.#meshes.get(meshKey);
+		if (!mesh) return null;
+		const ranges = mesh.ranges.filter(({ range }) => materialIndices.includes(range.materialIndex));
+		if (ranges.length === 0) return null;
+		const position = mesh.data.position;
+		const normalAttribute = mesh.data.attributes.normal;
+		const triangles: SolidExitTriangle[] = [];
+		const readVec = (
+			values: Float32Array | undefined,
+			id: number,
+			fallback: [number, number, number],
+		): [number, number, number] => {
+			if (!values) return fallback;
+			return [values[id * 3]!, values[id * 3 + 1]!, values[id * 3 + 2]!];
+		};
+		const v = (id: number): [number, number, number] => [
+			position[id * 3]!,
+			position[id * 3 + 1]!,
+			position[id * 3 + 2]!,
+		];
+		for (const { primitive } of ranges) {
+			const indices = primitive.indices;
+			for (let face = 0; face < indices.length; face += 3) {
+				const ia = indices[face]!;
+				const ib = indices[face + 1]!;
+				const ic = indices[face + 2]!;
+				const a = v(ia);
+				const b = v(ib);
+				const c = v(ic);
+				const ab: [number, number, number] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+				const ac: [number, number, number] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+				const cross: [number, number, number] = [
+					ab[1] * ac[2] - ab[2] * ac[1],
+					ab[2] * ac[0] - ab[0] * ac[2],
+					ab[0] * ac[1] - ab[1] * ac[0],
+				];
+				const l = Math.hypot(cross[0], cross[1], cross[2]);
+				const geom: [number, number, number] =
+					l > 0 ? [cross[0] / l, cross[1] / l, cross[2] / l] : [0, 0, 1];
+				triangles.push({
+					a,
+					b,
+					c,
+					na: readVec(normalAttribute?.values, ia, geom),
+					nb: readVec(normalAttribute?.values, ib, geom),
+					nc: readVec(normalAttribute?.values, ic, geom),
+				});
+			}
+		}
+		if (triangles.length === 0) return null;
+		const cast = (
+			origin: readonly [number, number, number],
+			direction: readonly [number, number, number],
+			maxDistance: number,
+		): SolidExitCastHit | null => {
+			const ray = new Ray(
+				new Vector3().fromArray(origin),
+				new Vector3().fromArray(direction).normalize(),
+			);
+			let best: SolidExitCastHit | null = null;
+			let bestDistance = maxDistance;
+			let branchBase = 0;
+			for (const { primitive, tree } of ranges) {
+				const entry = (box: Box3) => boxEntry(box, ray, 0, bestDistance);
+				opticalTriangleCast(
+					tree,
+					entry,
+					(box) => entry(box) !== Infinity,
+					(triangle, face) => {
+						const point = new Vector3();
+						if (!ray.intersectTriangle(triangle.a, triangle.b, triangle.c, false, point))
+							return false;
+						const distance = point.distanceTo(ray.origin);
+						if (!(distance > 1e-9) || distance >= bestDistance) return false;
+						const hitNormal = triangle.getNormal(new Vector3()).normalize();
+						const hitShading = hitNormal.clone();
+						if (normalAttribute) {
+							const weights = triangle.getBarycoord(point, new Vector3());
+							if (weights) {
+								const ids = [
+									primitive.indices[face * 3]!,
+									primitive.indices[face * 3 + 1]!,
+									primitive.indices[face * 3 + 2]!,
+								];
+								hitShading.set(0, 0, 0);
+								for (let k = 0; k < 3; k += 1) {
+									const id = ids[k]!;
+									const w = weights.getComponent(k);
+									hitShading.x += normalAttribute.values[id * 3]! * w;
+									hitShading.y += normalAttribute.values[id * 3 + 1]! * w;
+									hitShading.z += normalAttribute.values[id * 3 + 2]! * w;
+								}
+								if (hitShading.lengthSq() > 0) {
+									hitShading.normalize();
+									if (hitShading.dot(hitNormal) < 0) hitShading.negate();
+								} else hitShading.copy(hitNormal);
+							}
+						}
+						best = {
+							distance,
+							point: point.toArray(),
+							geometricNormal: hitNormal.toArray(),
+							shadingNormal: hitShading.toArray(),
+							triangle: branchBase + face,
+						};
+						bestDistance = distance;
+						return false;
+					},
+				);
+				branchBase += primitive.triangleCount;
+			}
+			return best;
+		};
+		return {
+			triangles,
+			cast,
+			bounds: {
+				min: mesh.bounds.min.toArray() as [number, number, number],
+				max: mesh.bounds.max.toArray() as [number, number, number],
+			},
+		};
+	}
+
+	/** Prepare an object-local exit table synchronously (tests / probes). */
+	solidExitTable(
+		meshKey: string,
+		medium: SolidMedium,
+		materialIndices: readonly number[],
+	): SolidExitTable | null {
+		const input = this.#solidInput(meshKey, medium, materialIndices);
+		if (input === null) return null;
+		return buildSolidExitTable({ mesh: meshKey, medium, materialIndices, ...input });
+	}
+
+	/** Cooperative worker path: checks cancellation and yields between slices. */
+	async solidExitTableCooperative(
+		meshKey: string,
+		medium: SolidMedium,
+		materialIndices: readonly number[],
+		options: SolidExitBuildOptions = {},
+	): Promise<SolidExitTable | null> {
+		const input = this.#solidInput(meshKey, medium, materialIndices);
+		if (input === null) return null;
+		if (options.signal?.aborted || options.cancelled?.()) return null;
+		return buildSolidExitTableCooperative(
+			{ mesh: meshKey, medium, materialIndices, ...input },
+			options,
+		);
+	}
 
 	current(epoch: Epoch) {
 		return sameEpoch(this.#epoch, epoch);
