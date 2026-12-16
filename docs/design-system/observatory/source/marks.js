@@ -1,4 +1,4 @@
-import { clamp, clock, kinds } from "./sky";
+import { clamp, clock } from "./sky";
 export const seq = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join("");
 const rad = Math.PI / 180;
 export const polar = (a, r) => [Math.sin(a * rad) * r, -Math.cos(a * rad) * r];
@@ -181,9 +181,9 @@ export function enamel(r, id) {
 				)
 			: "") +
 		'<g opacity="' +
-		(n > 1 ? 0.83 : 0.63) +
+		Math.min(0.92, 0.32 + Math.sqrt(r.s.clouds?.opticalDepth ?? 0) * 0.26) +
 		'">' +
-		seq([0, 5, 15, 19][n], (i) =>
+		seq(Math.round((r.s.clouds?.coverage ?? 0) * 16), (i) =>
 			cloud(
 				Math.sin(i * 5 + 1) * 84,
 				-12 - ((i * 31) % 63),
@@ -313,32 +313,45 @@ export function dial(r, id = "skyFace") {
 		"</g>"
 	);
 }
-export function yearBar(r) {
-	const l = r.time,
-		x = ((l.index + 0.5) * 288) / l.days;
-	const strip = r.year.map((v, i) => i * 12 + "," + (26 - v * 23)).join(" ");
+export function yearBar(r, id = "profile") {
+	const t = r.time,
+		x = ((t.index + 0.5) * 288) / t.days;
+	const strip = r.year.map((v, i) => i * 12 + "," + (26 - v * 22)).join(" ");
+	const start = (i) =>
+		(((Date.UTC(t.y, i, 1) - Date.UTC(t.y, 0, 1)) / 86400000) * 288) / t.days;
 	return (
-		'<path d="M0 29L' +
+		"<defs>" +
+		gradient(id + t.y, ["#9bb58e", "#e5e9d7"]) +
+		'</defs><path d="M0 29L' +
 		strip +
-		'L288 29" fill="#c9d6b9"/><polyline points="' +
+		'L288 29" fill="url(#' +
+		id +
+		t.y +
+		')"/><polyline points="' +
 		strip +
-		'" fill="none" stroke="#658259" stroke-width="1.5"/>' +
-		seq(61, (i) =>
-			line([4.8 * i, 29], [4.8 * i, i % 5 ? 25 : 20], "#5b745c", 0.9),
+		'" fill="none" stroke="#517352" stroke-width="1.35"/>' +
+		seq(
+			12,
+			(i) =>
+				seq(4, (j) => {
+					const a = start(i) + ((start(i + 1) - start(i)) * j) / 4;
+					return line([a, 29], [a, j ? 26 : 21], "#55755e", j ? 0.65 : 1);
+				}) +
+				txt([(start(i) + start(i + 1)) / 2, 40], "JFMAMJJASOND"[i], ink, 10),
 		) +
-		seq(12, (i) => txt([12 + 24 * i, 39], "JFMAMJJASOND"[i], ink, 10)) +
-		line([x, 4], [x, 30], ink, 2) +
+		line([x, 6], [x, 31], ink, 1.6) +
 		group(
 			[x, 7],
-			'<path d="M0-6L5 0L0 7L-5 0Z" fill="#efab3c" stroke="#183d32" stroke-width="1.5"/>',
+			'<path d="M0-6L5 0L0 7L-5 0Z" fill="#efab3c" stroke="#183d32" stroke-width="1.4"/>',
 		)
 	);
 }
-export function weatherTile(i) {
+export function weatherTile(i, id = "w") {
 	return (
 		'<svg viewBox="0 0 64 36" preserveAspectRatio="none"><defs>' +
-		gradient("w" + i, i < 2 ? ["#73accc", "#ffdb9c"] : ["#647d93", "#c9d2d6"]) +
-		'</defs><rect width="64" height="36" fill="url(#w' +
+		gradient(id + i, i < 2 ? ["#73accc", "#ffdb9c"] : ["#647d93", "#c9d2d6"]) +
+		'</defs><rect width="64" height="36" fill="url(#' +
+		id +
 		i +
 		')"/>' +
 		circle([32, 15], 8, ivory) +
@@ -361,7 +374,10 @@ export function tape(r) {
 		seq(144, (i) =>
 			line([2 * i, 9], [2 * i + 2.1, 9], bandColor(r.paths.sun[i].h), 8),
 		) +
-		seq(25, (i) => line([i * 12, 6], [i * 12, i % 6 ? 8 : 12], ink, 0.9)) +
+		seq(25, (i) => line([i * 12, 5], [i * 12, i % 6 ? 8 : 13], ink, 0.95)) +
+		seq(144, (i) =>
+			r.paths.moon[i].h >= 0 ? circle([i * 2, 16], 0.69, "#aad0ed") : "",
+		) +
 		group(
 			[r.time.minute / 5, 9],
 			'<path d="M0-9L5-4V5L0 9L-5 5V-4Z" fill="#fff9dd" stroke="#173d32" stroke-width="1.7"/>',
@@ -502,22 +518,11 @@ export function compass(r, p) {
 			) +
 			"</g>";
 	}
-	return out;
-}
-export function bearing(r) {
-	const a = r.sun.azimuthDegrees;
 	return (
-		'<svg class="bearing" tabindex="0" role="slider" aria-label="Pinned azimuth" aria-valuemin="0" aria-valuemax="359.9" aria-valuenow="' +
-		a +
-		'" viewBox="-66 -66 132 132" data-drag="bearing">' +
-		circle([0, 0], 64, ink) +
-		seq(72, (i) =>
-			line(polar(i * 5, 61), polar(i * 5, i % 3 ? 59 : 55), ivory),
-		) +
-		seq(4, (i) => txt(polar(i * 90, 42), "NESW"[i], ivory, 10)) +
-		line([0, 0], polar(a, 55), "#ffca6b", 2) +
-		circle(polar(a, 55), 6, "#b45863", 'stroke="white" stroke-width="2"') +
-		group([0, 0], sun(8)) +
-		"</svg>"
+		out +
+		'<g class="arc" data-drag="siteNorth"><title>Drag to turn site north</title>' +
+		circle(north, 11, "transparent") +
+		circle(north, 4, "#bd563e", 'stroke="#fff" stroke-width="1.4"') +
+		"</g>"
 	);
 }

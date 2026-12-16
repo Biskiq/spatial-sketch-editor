@@ -12,6 +12,9 @@ const bundle = (entry, platform = 'browser') =>
 		bundle: true,
 		write: false,
 		minify: true,
+        // The optical BVH entry also has a lazy GPU import. Keep the CPU
+        // constructors initialized in this single-file worker bundle.
+        ignoreAnnotations: entry === 'worker.js' || entry === 'check.js',
 		// Emit escaped strings for multiline shader sources in the offline file.
 		supported: { 'template-literal': false },
 		platform,
@@ -31,8 +34,9 @@ function run(entry) {
 const html = fs.readFileSync(path.join(__dirname, 'frame.html'), 'utf8')
 	.replace('STYLE', () => fs.readFileSync(path.join(__dirname, 'skin.css'), 'utf8'))
 	.replace('SPRITE', () => text('docs/design-system/icons/icons.svg'))
-	.replace('BUNDLE', () => bundle('app.js').replaceAll('</script', '<\\/script'))
-	.replace('LICENSES', () => text('node_modules/three/LICENSE') +
+	.replace('LF_WORKER', () => bundle('worker.js').replaceAll('</script', '<\\/script'))
+    .replace('BUNDLE', () => bundle('app.js').replaceAll('</script', '<\\/script'))
+	.replace('LICENSES', () => ['three','biskiq-optics-bvh','earcut','robust-predicates'].map(pkg => text('node_modules/'+pkg+'/LICENSE')).join('\n') +
 		text('node_modules/astronomy-engine/esm/astronomy.js').split('*/')[0].slice(2));
 
 for (const [file, content] of [['index.html', html], ['comparison.svg', run('comparison.js')]]) {

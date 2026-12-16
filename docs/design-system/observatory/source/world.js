@@ -243,13 +243,20 @@ export function world(stage) {
 			day = clamp((a + 9) / 19),
 			night = 1 - clamp((a + 15) / 11),
 			warm = Math.exp(-((a + 1) ** 2) / 110),
-			cloud = [0, 0.12, 0.66, 0.9][r.weather];
+			cloud =
+				(r.s.clouds?.coverage ?? 0) *
+				(1 - Math.exp(-(r.s.clouds?.opticalDepth ?? 0) * 0.45));
+		const haze = Math.min(1, Math.sqrt(r.s.atmosphere.aerosolOpticalDepth / 3));
+		stage.style.setProperty("--rain", r.s.clouds?.precipitation ?? 0);
+		stage.style.setProperty("--haze", haze);
+		stage.style.setProperty("--hazeColor", a < -6 ? "#506482" : "#eee6ce");
 		const color = (cold, hot) => new T.Color(cold).lerp(new T.Color(hot), day);
 		const tone = (lo, hi, sunset) =>
 			"#" +
 			color(lo, hi)
 				.lerp(new T.Color(sunset), warm * 0.76)
 				.lerp(color("#263548", "#c0c9c9"), cloud * 0.86)
+				.lerp(color("#445266", "#f0deca"), haze * 0.7)
 				.getHexString();
 		stage.style.setProperty(
 			"--top",

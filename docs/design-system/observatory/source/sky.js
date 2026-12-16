@@ -34,6 +34,12 @@ export const weather = (i) =>
 			};
 export const condition = (s) =>
 	!s.clouds ? 0 : s.clouds.precipitation ? 3 : s.clouds.coverage === 1 ? 2 : 1;
+export const recipe = (s) =>
+	[0, 1, 2, 3].find(
+		(i) => JSON.stringify(s.clouds) === JSON.stringify(weather(i)),
+	);
+export const weatherLabel = (s) =>
+	kinds[condition(s)] + (recipe(s) === undefined ? " · Tuned" : "");
 export const siteAt = (i) => {
 	const [, , latitude, longitude, elevation] = sites[i];
 	return { latitude, longitude, elevation, northBearing: 0 };
@@ -60,7 +66,8 @@ export function local(s) {
 		t,
 		base,
 		date: d.toISOString().slice(0, 10),
-		minute: (t - base) / 60,
+		minute: Math.floor((t - base) / 60),
+		seconds: t % 60,
 		index: (base - jan(y)) / day,
 		days: (jan(y + 1) - jan(y)) / day,
 	};
@@ -79,8 +86,7 @@ export function at(s, t, offsetMinutes = s.instant.offsetMinutes) {
 	return make(s, {
 		instant: {
 			utcSeconds:
-				clamp(Math.round(t / 60) * 60, jan(1901), jan(2100) - 60) -
-				offsetMinutes * 60,
+				clamp(Math.round(t), jan(1901), jan(2100) - 1) - offsetMinutes * 60,
 			offsetMinutes,
 		},
 	});

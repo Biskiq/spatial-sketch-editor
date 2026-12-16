@@ -212,4 +212,127 @@ ok(
 	S.relocate(edge, edge.site, 840) === null,
 	"offset cannot silently clamp instant",
 );
-console.log(n + " checks passed");
+
+import { study, meter } from "./light-study";
+import { values, manual, change, northMap, atmosphere } from "./instruments";
+import { page } from "./calendar";
+for (const i of [0, 1, 2, 3]) {
+	const s = snapshot(S.make(start, { clouds: S.weather(i) }));
+	ok(S.recipe(s) === i, "weather recipe " + i);
+	const tuned = change(
+		change(change(change(s, "coverage", 84), "density", 7.3), "rain", 35),
+		"haze",
+		65,
+	);
+	const v = values(S.read(tuned), {});
+	ok(
+		v.coverage === 84 && v.density === 7.3 && v.rain === 35 && v.haze === 65,
+		"weather round trip",
+	);
+	ok(
+		!tuned.artistic &&
+			S.recipe(tuned) === undefined &&
+			validateSceneGeographicSky(tuned).success,
+		"tuned Natural",
+	);
+	ok(
+		same(S.read(s).sun.direction, S.read(tuned).sun.direction),
+		"tuning keeps the direction",
+	);
+	ok(
+		!/NaN|undefined/.test(
+			atmosphere(v) + manual(S.read(s)) + northMap(S.read(tuned)),
+		),
+		"instrument marks",
+	);
+}
+const turned = change(both, "north", 90);
+ok(
+	turned.instant.utcSeconds === both.instant.utcSeconds &&
+		same(S.read(turned).sun.direction, S.read(both).sun.direction),
+	"World pin survives site rotation",
+);
+ok(
+	!same(
+		S.read(change(start, "north", 90)).sun.direction,
+		S.read(start).sun.direction,
+	),
+	"north turns Natural",
+);
+ok(
+	page(S.local(at("2024-02-29T09:45"))).includes("29 February 2024"),
+	"leap day selectable",
+);
+async function verifyLight() {
+	const base = {
+		sky: start,
+		yearOnly: true,
+		point: [3, 0, 0],
+		opening: 1.5,
+		shutter: false,
+		quick: false,
+		revision: 1,
+	};
+	const west = await study(base);
+	const choices = west.summary.items;
+	ok(
+		west.summary.status === "certified" &&
+			choices.filter((c) => !c.manual).length >= 2,
+		"E3 seasonal branches",
+	);
+	const accepted = west.accept(0, start, 1, false);
+	ok(
+		accepted.kind === "accepted" &&
+			accepted.patch.instant.utcSeconds === choices[0].utcSeconds &&
+			!accepted.patch.artistic,
+		"E3 accepts the exact UTC second",
+	);
+	const target = S.make(start, {
+		instant: { ...start.instant, ...accepted.patch.instant },
+	});
+	ok(
+		S.local(target).seconds === choices[0].utcSeconds % 60 &&
+			same(S.read(target).sun.direction, choices[0].direction),
+		"instant reads the forward Sun",
+	);
+	ok(
+		west.accept(0, start, 2, false).kind === "refused" &&
+			west.accept(0, turned, 1, false).kind === "refused",
+		"refuse stale E3 results",
+	);
+	const blocked = await study({ ...base, shutter: true });
+	ok(
+		blocked.summary.status === "occluded" && !blocked.summary.items.length,
+		"shutter blocks Natural and Custom",
+	);
+	const approximate = await study({ ...base, quick: true });
+	ok(
+		approximate.summary.status === "approximate" &&
+			approximate.accept(0, start, 1, false).kind === "refused" &&
+			approximate.accept(0, start, 1, true).kind === "accepted",
+		"unverified opening requires explicit acceptance",
+	);
+	const miss = await study({ ...base, yearOnly: false });
+	ok(
+		miss.summary.status === "unreachable" &&
+			miss.summary.items.every((c) => c.manual),
+		"day cannot reach west point",
+	);
+	const pin = miss.accept(0, start, 1, false);
+	ok(
+		pin.kind === "accepted" &&
+			pin.patch.artistic.sunDirection &&
+			!pin.patch.instant,
+		"Custom alternative writes direction only",
+	);
+	const reading = meter(start);
+	ok(
+		reading.lux > 0 && reading.ev < 0 && reading.ev >= -40,
+		"LF metered baseline",
+	);
+	console.log(n + " checks passed");
+}
+verifyLight().catch((e) => {
+	console.error(e.message);
+	process.exitCode = 1;
+});

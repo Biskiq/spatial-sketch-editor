@@ -1,3 +1,4 @@
+const aBearing = (s) => Number(s.site.northBearing.toFixed(1));
 import * as S from "./sky";
 import * as M from "./marks";
 import { matches, placeName, equal } from "./collection";
@@ -44,7 +45,7 @@ function summary(s) {
 		" · " +
 		S.clock(S.local(s).minute) +
 		" · " +
-		S.kinds[S.condition(s)] +
+		S.weatherLabel(s) +
 		(s.artistic ? " · Custom" : "")
 	);
 }
@@ -236,6 +237,9 @@ export function panel(
 					: action("remember", "Pin location")) +
 				action("coords", "Coordinates…") +
 				"</div>" +
+				'<button data-option="north">Turn site north <small>' +
+				aBearing(s) +
+				"° from −Z  ›</small></button>" +
 				"<p>Moving keeps local date and time. Fixed offsets stay the same across seasons. Check daylight saving for your date.</p>" +
 				(places.length
 					? '<div class="subhead">Pinned places</div>' +

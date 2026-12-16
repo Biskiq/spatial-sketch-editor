@@ -7,17 +7,19 @@
 </header>
 <main>
 <div id="stage">
-<canvas aria-label="Juniper Hill, interactive architectural maquette"></canvas>
+<div id="lightField"><canvas aria-label="Juniper Hill, interactive architectural maquette"></canvas></div>
 <svg id="guide"></svg>
 <div id="chosen" hidden><span></span><button data-action="move">@move Move</button><button data-action="deselect" title="Clear selection">@close</button></div>
-<div id="top"><button data-pop="scene">@layers<span id="scene">Observatory</span>⌄</button><button data-action="level" id="level" hidden>Ground</button><button id="paper" data-action="paper">Living</button><button data-action="play" id="playSky" title="Play one day or year">@play</button></div>
+<div id="top"><button data-pop="scene">@layers<span id="scene">Observatory</span>⌄</button><button data-action="level" id="level" hidden>Ground</button><button id="paper" data-action="paper">Living</button><button id="sunlight" data-pop="sunlight" aria-label="Find sunlight" title="Find sunlight through a window">@light<span>Find sunlight</span></button>
+<button id="exposure" data-pop="exposure" aria-label="Display exposure" title="Display exposure"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3A9 9 0 0 0 12 21Z" fill="currentColor"/></svg><span>Metered</span></button>
+<button data-action="play" id="playSky" aria-label="Play and compare" title="Play and compare">@play<span>Compare</span></button></div>
 <div class="tools"><button id="axis" data-drag="orbit" title="Drag to orbit · Click to turn"><svg viewBox="-32 -32 64 64"></svg></button>
 <button data-action="plus" title="Zoom in">＋</button><button data-action="minus" title="Zoom out">−</button><button data-action="frame" title="Frame scene and instrument">@frame</button><button data-action="projection" id="projection" title="Switch projection">@perspective</button><button data-action="pan" title="Pan view">@pan</button><button data-action="grid" title="Toggle grid">@grid</button></div>
 <button data-action="card" id="medallion" title="Open Light &amp; Sky" aria-label="Open Light &amp; Sky" hidden></button>
 <div id="mini" hidden><button data-action="card" aria-label="Restore Light &amp; Sky"></button><button data-action="dismiss" title="Dismiss Light &amp; Sky">@close</button></div>
 <div id="notice" role="status" hidden></div>
 <div id="arrange" hidden><span>Choose clear ground</span><button data-action="recenter">Find space</button><button data-action="stopPlace">Cancel</button></div>
-<div id="reading" hidden></div><div id="dock">
+<div id="previewBadge" hidden></div><div id="reading" hidden></div><div id="dock">
 <div class="row">
 <button id="recenter" data-pop="position" title="Compass placement">@pivot<span>Place</span></button>
 <button data-pop="time" id="gtime"></button>
@@ -43,11 +45,11 @@
 <div class="rule"></div>
 <button id="place" class="wide" data-pop="place"></button>
 <div class="rule"></div>
-<div class="title"><b>Weather</b><button id="weather" data-pop="weather"></button></div>
+<div class="title"><b>Weather &amp; air</b><button id="weather" data-pop="weather"></button></div>
 <div class="tiles"></div>
 </div></aside>
 </main>
 <footer><strong>Observatory</strong><i></i><span id="hint"></span><span class="right">Design specimen &nbsp;·&nbsp; Saves clear on reload</span></footer>
 <div id="pop" hidden role="dialog" aria-labelledby="popTitle"></div>
 <dialog><div class="cap"><h1>Observatory &nbsp; / &nbsp; Field guide</h1><button data-action="close" title="Close">@close</button></div><div class="pages"></div></dialog>
-<script>BUNDLE</script><!-- LICENSES --></body></html>
+<script type="text/plain" id="lf">LF_WORKER</script><script>BUNDLE</script><!-- LICENSES --></body></html>
