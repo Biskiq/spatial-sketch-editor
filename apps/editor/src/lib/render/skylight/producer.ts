@@ -24,6 +24,18 @@ import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
 import { createD1Stage, type DiffuseClient } from './bounce-d1';
 import { createBounceStage } from './bounce-stage';
+import type { OpticalPurpose, OpticalWorkToken } from '../optics/coordinator';
+
+type ProducerUnit = {
+	readonly coordinator: NonNullable<CanvasRendererState['opticalCoordinator']>;
+	readonly token: OpticalWorkToken;
+};
+
+function abortError(): Error {
+	const error = new Error('spatial skylight job superseded');
+	error.name = 'AbortError';
+	return error;
+}
 
 type Tier = { grid: SiteGrid; sites: Site[] };
 type Level = 'coarse' | 'settled';
@@ -76,6 +88,10 @@ async function captureTier(
 	owner: CanvasRendererState,
 	signal: AbortSignal,
 	stats: ReturnType<typeof newStats>,
+	runUnit: <T>(
+		kind: 'gpu' | 'worker',
+		run: (combined: AbortSignal) => T | Promise<T>,
+	) => Promise<T>,
 ) {
 	for (let site = tier.sites.length; site < tier.grid.count; site += 1) {
 		const start = performance.now();
@@ -88,6 +104,7 @@ async function captureTier(
 					visibility,
 					signal,
 					yieldChunk: () => new Promise((resolve) => setTimeout(resolve, 0)),
+					schedule: (run) => runUnit('gpu', () => run()),
 					onFace(ms) {
 						stats.faces += 1;
 						stats.faceCpuMs += ms;
@@ -181,7 +198,16 @@ function producerStats<Bounce>(
 	parts: {
 		surfaces: ReturnType<typeof createSurfaceEpoch>;
 		retire: { pending(): number };
-		jobs: { busy(): boolean };
+		jobs: {
+			busy(): boolean;
+			stats(): {
+				requests: number;
+				coalesced: number;
+				starts: number;
+				aborts: number;
+				busy: boolean;
+			};
+		};
 		bounce: { stats(): Bounce };
 	},
 ) {
@@ -198,6 +224,7 @@ function producerStats<Bounce>(
 		uncertainParticipants,
 		retiring: parts.retire.pending(),
 		work: parts.jobs.busy(),
+		jobQueue: parts.jobs.stats(),
 		tiers: tierStats(state.tiers),
 		surface: parts.surfaces.stats(),
 		bounce: parts.bounce.stats(),
@@ -218,16 +245,22 @@ async function integrateTier(
 	product: GeographicOpticalProduct,
 	signal: AbortSignal,
 	stats: ReturnType<typeof newStats>,
+	runUnit: <T>(
+		kind: 'gpu' | 'worker',
+		run: (combined: AbortSignal) => T | Promise<T>,
+	) => Promise<T>,
 ) {
 	const { scratch, visibility, surfaces } = scene;
 	const settled = level === 'settled';
 	const work = await Promise.allSettled([
-		captureTier(tier, level, scratch, visibility, owner, signal, stats),
-		settled ? surfaces.prepare(scene.roots, signal) : undefined,
+		captureTier(tier, level, scratch, visibility, owner, signal, stats, runUnit),
+		settled ? runUnit('worker', (combined) => surfaces.prepare(scene.roots, combined)) : undefined,
 	]);
 	for (const result of work) if (result.status === 'rejected') throw result.reason;
 	const start = performance.now();
-	const atlas = await pack(tier, product, settled ? surfaces.visibility() : undefined, signal);
+	const atlas = await runUnit('worker', (combined) =>
+		pack(tier, product, settled ? surfaces.visibility() : undefined, combined),
+	);
 	stats.integrationMs += performance.now() - start;
 	signal.throwIfAborted();
 	return atlas;
@@ -242,12 +275,17 @@ function createJobQueue(
 	let job: AbortController | null = null;
 	let requested = false;
 	let running: Promise<void> | null = null;
+	let requests = 0;
+	let coalesced = 0;
+	let starts = 0;
+	let aborts = 0;
 	async function drain(): Promise<void> {
 		try {
 			while (requested) {
 				requested = false;
 				const controller = new AbortController();
 				job = controller;
+				starts += 1;
 				try {
 					await run(controller.signal);
 				} catch (error) {
@@ -262,12 +300,20 @@ function createJobQueue(
 	}
 	return {
 		request() {
+			requests += 1;
+			// One running job at a time; any arrival while it runs or while a
+			// rerun is pending coalesces into the latest single rerun.
+			if (requested || running !== null) coalesced += 1;
 			requested = true;
 			running ??= Promise.resolve().then(drain);
 		},
-		abort: () => job?.abort(),
+		abort: () => {
+			if (job !== null) aborts += 1;
+			job?.abort();
+		},
 		busy: () => running !== null,
 		settled: () => running,
+		stats: () => ({ requests, coalesced, starts, aborts, busy: running !== null }),
 	};
 }
 
@@ -290,6 +336,7 @@ export function createSpatialSkylight(
 	const readyRenderer = owner.renderer;
 	if (readyRenderer === null) return null;
 	const renderer = readyRenderer;
+	const coordinator = owner.opticalCoordinator;
 	const retire = createGpuRetirement(renderer);
 	let scratch: ReturnType<typeof createVisibilityCapture> | null = null;
 	let visibility: ReturnType<typeof createVisibilityScene> | null = null;
@@ -343,14 +390,57 @@ export function createSpatialSkylight(
 			if (building() && input !== null) await build(input, signal);
 		},
 		(error, aborted) => {
-			if (aborted && !bounce.takeAborted()) stats.cancellations += 1;
-			if (aborted) return;
+			const stopped = aborted || (error instanceof Error && error.name === 'AbortError');
+			if (stopped && !bounce.takeAborted()) stats.cancellations += 1;
+			if (stopped) return;
 			failed = failure(error, illuminationKey(input));
 			if (installed !== null && installed.key !== failed.key) detach();
 			notifyOpticalChange();
 		},
 	);
 	const request = (): void => void (disposed || jobs.request());
+
+	function openUnit(
+		dependencySignature: string,
+		purpose: OpticalPurpose,
+		coverage: string,
+		resolution: number,
+	): ProducerUnit | null {
+		if (coordinator === null) return null;
+		const accepted = coordinator.acceptedIdentity();
+		if (accepted === null) return null;
+		return {
+			coordinator,
+			token: coordinator.open({
+				...accepted,
+				dependencySignature,
+				producer: 'spatial-skylight',
+				producerVersion: 'lf5/1',
+				coverage,
+				resolution,
+				purpose,
+				deviceGeneration: coordinator.stats().deviceGeneration,
+			}),
+		};
+	}
+
+	function unitRunner(unit: ProducerUnit | null, baseSignal: AbortSignal) {
+		return async <T>(
+			kind: 'gpu' | 'worker',
+			run: (combined: AbortSignal) => T | Promise<T>,
+		): Promise<T> => {
+			if (unit === null) return run(baseSignal);
+			const outcome = await unit.coordinator.submit(unit.token, {
+				kind,
+				producer: 'spatial-skylight',
+				keepAlive: true,
+				current: () => !baseSignal.aborted,
+				run: ({ signal: tokenSignal }) => run(AbortSignal.any([baseSignal, tokenSignal])),
+			});
+			if (outcome.status === 'completed') return outcome.value;
+			throw abortError();
+		};
+	}
 
 	async function build(product: GeographicOpticalProduct, signal: AbortSignal): Promise<void> {
 		const key = illuminationKey(product)!;
@@ -385,7 +475,19 @@ export function createSpatialSkylight(
 			const tier = tiers[level];
 			if (installed?.key === key && installed.level === level) continue;
 			const scene = { scratch, visibility, surfaces, roots: roots() };
-			const atlas = await integrateTier(tier, level, scene, owner, product, signal, stats);
+			const unit = openUnit(
+				key,
+				level === 'coarse' ? 'coarse' : 'refined',
+				`skylight:${level}`,
+				tier.grid.count,
+			);
+			const runUnit = unitRunner(unit, signal);
+			let atlas: AtlasResult & { surface?: SurfaceLight };
+			try {
+				atlas = await integrateTier(tier, level, scene, owner, product, signal, stats, runUnit);
+			} finally {
+				if (unit !== null) coordinator?.close(unit.token);
+			}
 			receiver.install(tier.grid, atlas, surfaces.publication(atlas.surface));
 			bounce.forget();
 			installed = { level, key };
@@ -440,6 +542,12 @@ export function createSpatialSkylight(
 		},
 		presents: (product: GeographicOpticalProduct) =>
 			!building() || [installed?.key, failed?.key].includes(illuminationKey(product)),
+		/** Resume after hidden/coordinator suspension without polling. */
+		resume() {
+			if (disposed) return;
+			if (failed !== null) failed = null;
+			request();
+		},
 		geometryChanged: checkGeometry,
 		settledDiffuse: () => (active && !animating ? bounce.settled() : null), // G3's D1 inputs
 		setAnimating(playing: boolean) {

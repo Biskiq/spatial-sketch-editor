@@ -5,6 +5,12 @@ import { join } from 'node:path';
 
 const port = process.env.LF5_PORT ?? '5355';
 const penetrating = process.env.LF5_PENETRATION === '1';
+const settleTimeout = Number(process.env.LF5_SETTLE_TIMEOUT_MS ?? 120_000);
+const selectedBackend = process.env.LF5_BACKEND;
+const backends = selectedBackend ? [selectedBackend] : ['webgpu', 'webgl2'];
+if (backends.some((backend) => backend !== 'webgpu' && backend !== 'webgl2')) {
+	throw new Error(`Unsupported LF5_BACKEND: ${selectedBackend}`);
+}
 const output = process.argv[2];
 if (!output) throw new Error('Provide a directory for the qualification evidence');
 await mkdir(output, { recursive: true });
@@ -15,7 +21,7 @@ const browser = await chromium.launch({
 });
 const failures = [];
 try {
-	for (const backend of ['webgpu', 'webgl2']) {
+	for (const backend of backends) {
 		const page = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 1 });
 		const errors = [];
 		const error = (message) => {
@@ -32,10 +38,14 @@ try {
 		await page.goto(`http://localhost:${port}/tests/e2e/lf5-qualification/index.html${penetrating ? '?penetration' : ''}`);
 		await page.waitForFunction(() => window.lf5?.ready(), null, { timeout: 45_000 });
 		assert.equal(await page.evaluate(() => window.lf5.backend), backend);
+		// Cold Vite/worker compile plus the D1 fine solve can exceed 60 s on the
+		// first page of a fresh dev server; 120 s keeps the gate stable without
+		// changing any accuracy or settled-state assertion. A loaded host can
+		// raise only the wait through LF5_SETTLE_TIMEOUT_MS.
 		const settle = () => page.waitForFunction(() => {
 			const stats = window.lf5.stats();
 			return stats?.failed || (!stats?.work && stats?.installed?.level === 'settled');
-		}, null, { timeout: 60_000 });
+		}, null, { timeout: settleTimeout });
 		const read = () => page.evaluate(async () => ({ stats: window.lf5.stats(), reading: await window.lf5.read() }));
 		const expect = (ok, message) => { if (!ok) failures.push(`${backend}: ${message}`); };
 		await settle();

@@ -193,7 +193,7 @@ export class DiffuseEngine {
 		const work = newWork();
 		let mark = now();
 		let resumed = mark;
-		const slice = request.slice ?? 12;
+		const slice = request.slice ?? 4;
 		// The scene may change while paused: stop is checked after every pause, before any read.
 		const checkpoint = async () => {
 			if (request.pause && now() - resumed > slice) {

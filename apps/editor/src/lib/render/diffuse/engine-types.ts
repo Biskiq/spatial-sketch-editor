@@ -19,7 +19,7 @@ export type DiffuseRequest = {
 	shouldStop?: () => boolean;
 	/** Awaited at checkpoints once a time slice has elapsed (a worker yields its task here). */
 	pause?: () => Promise<void>;
-	/** Milliseconds of work between pauses (default 12). */
+	/** Milliseconds of work between pauses (default 4). */
 	slice?: number;
 };
 

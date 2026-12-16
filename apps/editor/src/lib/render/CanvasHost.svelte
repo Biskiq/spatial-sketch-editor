@@ -125,6 +125,8 @@
 				onRendererState?.(nextReady ? rendererState : null);
 			}
 			rendererState.generation = next.generation;
+			// Old-generation optical work can never publish into the new renderer.
+			rendererState.opticalCoordinator?.setDeviceGeneration(next.generation);
 			ready = nextReady;
 			unavailable = next.phase === 'unavailable';
 			attempt = next.attempt;
@@ -169,13 +171,18 @@
 		lifecycle.attemptFailed(next.failure ?? 'init-rejected');
 	}
 
+	function noteInput(): void {
+		rendererState.opticalCoordinator?.noteInput();
+	}
+
 	function createRenderer(canvas: HTMLCanvasElement): never {
 		const generationOwner = createRendererGeneration({
 			canvas,
 			generation,
 			attempt,
 			surface,
-			onChange: ownerChanged
+			onChange: ownerChanged,
+			onPresented: () => rendererState.opticalCoordinator?.notePresentation()
 		});
 		currentRenderer = generationOwner.renderer;
 		currentPresenter = generationOwner.presenter;
@@ -184,6 +191,8 @@
 	}
 </script>
 
+<!-- The host observes pointer and keyboard input only to time the optical scheduler; the viewport owns gestures. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	bind:this={host}
 	class="canvas-host"
@@ -191,6 +200,10 @@
 	data-phase={snapshot.phase}
 	data-backend={snapshot.backend ?? ''}
 	style:--canvas-placeholder={placeholder ?? '#e9ebe6'}
+	onpointerdown={noteInput}
+	onpointermove={noteInput}
+	onwheel={noteInput}
+	onkeydown={noteInput}
 >
 	{#if unavailable}
 		<div class="unavailable" role="alert" data-renderer-unavailable>

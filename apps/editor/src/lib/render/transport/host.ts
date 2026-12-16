@@ -36,7 +36,9 @@ import { specularOwned } from './surface';
 export const TILE_MAX_EDGE = 480;
 export const DEFAULT_PASSES = [1, 4, 16, 64] as const;
 /** Paths between cancellation checks. */
-const CHUNK_PATHS = 2048;
+const MIN_CHUNK_PATHS = 32;
+const MAX_CHUNK_PATHS = 256;
+const CHUNK_BUDGET_MS = 4;
 /** The sampler stream of a pixel's wavelength rotation (no sample index reaches it). */
 const WAVELENGTH_STREAM = 0x7fffffff;
 
@@ -150,12 +152,17 @@ async function findOwnedPixels(
 	const owned: number[] = [];
 	let unresolved = 0;
 	let deferredPartial = 0;
+	let rowsSinceYield = 0;
+	let sliceStarted = performance.now();
 	const probes = capped ? CAPPED_PROBES : NATIVE_PROBES;
 	for (let y = 0; y < height; y++) {
-		if (y % 16 === 0) {
+		if (rowsSinceYield >= 16 || (rowsSinceYield > 0 && performance.now() - sliceStarted >= 4)) {
 			await yieldTask();
 			if (stopped()) return null;
+			rowsSinceYield = 0;
+			sliceStarted = performance.now();
 		}
+		rowsSinceYield += 1;
 		for (let x = 0; x < width; x++) {
 			let ownedHits = 0;
 			let hasUncertain = false;
@@ -295,15 +302,23 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 				const invalidCount = new Uint32Array(width * height);
 				const seed = hashKey(view.key);
 				let done = 0;
-				let paths = 0;
+				let chunkPaths = 0;
+				let chunkStarted = performance.now();
 				let last: TraceOutcome | null = null;
 				for (const target of passes) {
 					for (let s = done; s < target; s++)
 						for (const pixel of owned) {
-							if (++paths % CHUNK_PATHS === 0) {
+							if (
+								chunkPaths >= MIN_CHUNK_PATHS &&
+								(chunkPaths >= MAX_CHUNK_PATHS ||
+									performance.now() - chunkStarted >= CHUNK_BUDGET_MS)
+							) {
 								await yieldTask();
 								if (stopped()) return stop(epoch, scene);
+								chunkPaths = 0;
+								chunkStarted = performance.now();
 							}
+							chunkPaths += 1;
 							const rng = sampler(seed, pixel, s);
 							const px = pixel % width;
 							const py = Math.floor(pixel / width);
