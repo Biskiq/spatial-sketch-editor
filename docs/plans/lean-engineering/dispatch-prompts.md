@@ -251,7 +251,7 @@ Scope:
    - Remove `LEGACY_SCENE_UNIT_FORMAT_VERSION = 25` from `packages/project-model/src/units/types.ts` and the v25 admission branches in `packages/project-model/src/units/validate/scene.ts` and `payload.ts`.
    - Update `packages/project-model/tests/scene-presentation.test.ts` so v25 is rejected with `unsupported_format_version` (Core Invariant #5).
 3. Decouple tests from `prototypes/` and clean prototype leftovers:
-   - Check if any remaining test or helper imports `prototypes/appearance-ux/shared/measure.js` (e.g., `ciede2000`, `patchLabs`); if so, copy those pure functions into `apps/editor/tests/helpers/color-measure.ts` and update imports.
+   - Check if any remaining test or helper imports `prototypes/appearance-ux/shared/measure.js` (e.g., `ciede2000`, `patchLabs`); if so, copy those pure functions into a new `color-measure.ts` helper under `apps/editor/tests/helpers/` and update imports.
    - Delete stray `prototypes/p3-vellum/.claude/`.
    - Review `.claude/launch.json` and remove entries for retired prototype servers if unused.
 
