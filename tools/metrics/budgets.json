@@ -1141,8 +1141,8 @@
 		{
 			"file": "apps/editor/src/lib/render/skylight/producer.ts",
 			"name": "createSpatialSkylight",
-			"line": 327,
-			"lines": 253,
+			"line": 333,
+			"lines": 250,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

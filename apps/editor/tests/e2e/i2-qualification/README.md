@@ -13,7 +13,7 @@ The record and its dispositions are in
 | `prepared.ts` | The internal prepared working-light fixture (`biskiq.i2.prepared-working-light` v1): header, relative page keys, caps and checks before allocation, refusal to current-source realization. Test-only; no publishing reader. |
 | `trace-worker.ts` | Runs the production surface trace in node for the witnesses. |
 | `mounted.html`, `mounted.ts`, `MountedHall.svelte`, `HallProbe.svelte`, `vite.config.ts` | The Hall mounted in the production World components on WebGPU or WebGL2, hosted as the Stage Canvas (its clip, Lift and cutaway readings) or as detached visitor Preview, with a read-only probe of the skylight producer, the Canvas optical capacity ledger and renderer memory. |
-| `mounted.mjs` | The browser journey on both backends: cold open in the Stage host, finite idle, Lift/cutaway/Slice and reset with no producer work, the three edits with orbit during recovery, Undo to the opened pixels, allocation pressure, recovery, and a cold open of the edited source in detached Preview against the live pixels. |
+| `mounted.mjs` | The browser journey on both backends: cold open in the Stage host, finite idle, Lift/cutaway/Slice and reset with no producer work, the three edits with orbit during recovery, Undo to the opened pixels, allocation pressure at the next geometric epoch, recovery, and a cold open of the edited source in a detached Preview host against the live pixels (Undo and cold-open pixels gated). |
 
 Production witnesses that I2 adds outside this folder:
 `tests/lib/render/i2-residency.test.ts` (directory, residency, capacity),

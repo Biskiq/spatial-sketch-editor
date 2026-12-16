@@ -204,6 +204,17 @@ async function requestAdapterLimits(renderer: WebGPURenderer): Promise<void> {
 	}
 }
 
+/** The largest 2D texture side the initialized device admits. */
+export function maxTextureSide(renderer: WebGPURenderer): number {
+	const backend = asThree(renderer).backend as unknown as {
+		readonly isWebGPUBackend?: boolean;
+		readonly device?: { readonly limits: { readonly maxTextureDimension2D: number } };
+		readonly gl?: WebGL2RenderingContext;
+	};
+	if (backend.isWebGPUBackend === true) return backend.device?.limits.maxTextureDimension2D ?? 8192;
+	return backend.gl?.getParameter(backend.gl.MAX_TEXTURE_SIZE) ?? 4096;
+}
+
 /** Resolve once the backend and its coordinate system are usable. */
 export function initProductRenderer(renderer: WebGPURenderer): Promise<void> {
 	return renderer.init().then(() => undefined);

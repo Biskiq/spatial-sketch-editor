@@ -9,6 +9,7 @@ import {
 	MAX_COARSE_LEVEL,
 	MAX_SURFACE_CHARTS,
 	SURFACE_NORMALS,
+	surfaceTextureRows,
 	type SurfaceDirectory,
 } from './surface-layout';
 import { snapshotSurfaces, type SurfaceSources, type SurfaceTriangle } from './surface-meshes';
@@ -40,12 +41,14 @@ export function surfaceFieldBytes(
 	capacity: number,
 	samples: number,
 	hits: boolean,
+	sharedBanks = false,
 ): { reserve: CapacityBytes; resident: CapacityBytes } {
 	const banks = 3 * capacity * SAMPLE_BANK_BYTES;
-	const cpu =
-		banks + META_BYTES + samples * (4 * WORDS + SAMPLE_BANK_BYTES + (hits ? HIT_RECORD_BYTES : 0));
+	const traced = samples * (4 * WORDS + SAMPLE_BANK_BYTES + (hits ? HIT_RECORD_BYTES : 0));
+	const cpu = banks + META_BYTES + traced;
 	return {
-		reserve: { gpu: 2 * banks + META_BYTES, cpu },
+		// A same-capacity replan writes into the installed banks and meta in place.
+		reserve: sharedBanks ? { gpu: 0, cpu: traced } : { gpu: 2 * banks + META_BYTES, cpu },
 		resident: { gpu: banks + META_BYTES, cpu },
 	};
 }
@@ -81,6 +84,8 @@ export function createSurfaceEpoch(
 		/** I2 fine pages: D1 production only (LF6 reads hit records per sample). */
 		readonly paging?: boolean;
 		readonly capacity?: () => OpticalCapacity | null;
+		/** The device's largest 2D texture side: a field taller than it is refused like bytes. */
+		readonly maxTextureSide?: () => number;
 	} = {},
 ) {
 	const paging = options.paging ?? false;
@@ -173,16 +178,21 @@ export function createSurfaceEpoch(
 				? residency.plan({ tiles: directory.tiles, view, edited, variance })
 				: null;
 			const layout = layoutFromDirectory(directory, plan?.resident, paging ? residency.slots() : 0);
-			const bytes = surfaceFieldBytes(layout.capacity, layout.samples, !paging);
+			const shared = current !== null && current.visibility.capacity === layout.capacity;
+			const bytes = surfaceFieldBytes(layout.capacity, layout.samples, !paging, shared);
 			if (capacity === null) return { plan, layout, lease: null, bytes };
 			const floor =
 				(!paging || residency.slots() === 0) && directory.coarseLevel >= MAX_COARSE_LEVEL;
 			// The coarsest complete field is required coverage: charged even over the limit.
+			const overruns = capacity.stats().overruns;
+			const tall = surfaceTextureRows(layout.capacity) > (options.maxTextureSide?.() ?? Infinity);
 			const lease = floor
 				? capacity.require('lf-surface', bytes.reserve)
-				: capacity.reserve('lf-surface', bytes.reserve);
+				: tall
+					? null
+					: capacity.reserve('lf-surface', bytes.reserve);
 			if (lease !== null) {
-				requiredOverrun = floor && pressure.refusals > 0;
+				requiredOverrun = floor && capacity.stats().overruns > overruns;
 				return { plan, layout, lease, bytes };
 			}
 			pressure.refusals += 1;
@@ -347,6 +357,8 @@ export function createSurfaceEpoch(
 			geometry = null;
 			// Recovery: a new epoch retries the full budget; pressure re-applies if still bound.
 			coarseFloor = 0;
+			requiredOverrun = false;
+			Object.assign(pressure, { halvings: 0, coarsened: 0, refusals: 0 });
 			residency.restore();
 			directory = null;
 			retained.clear();
@@ -380,6 +392,7 @@ export function createSurfaceEpoch(
 				approximation: approximation(),
 				residency: residency.stats(),
 				pressure: { ...pressure },
+				pendingPlan: paging && prepared && !viewPlanned,
 			};
 		},
 	};

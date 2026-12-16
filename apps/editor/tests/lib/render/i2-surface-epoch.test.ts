@@ -3,7 +3,7 @@ import { Group, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeo
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { acquireSurfaceVisibility, type SurfaceTraceRequest } from '$lib/render/skylight/surface-field';
 import { createSurfaceEpoch, surfaceFieldBytes } from '$lib/render/skylight/surface-epoch';
-import { MAX_COARSE_LEVEL, TILE_SAMPLES } from '$lib/render/skylight/surface-layout';
+import { MAX_COARSE_LEVEL, surfaceTextureRows, TILE_SAMPLES } from '$lib/render/skylight/surface-layout';
 import { residencyView } from '$lib/render/skylight/surface-residency';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 import { TraceWorker } from '../../e2e/i2-qualification/trace-worker';
@@ -81,7 +81,7 @@ describe('I2 surface epoch: residency in production', () => {
 			hits: false,
 		});
 		expect(Array.from(second.escaped)).toEqual(Array.from(fresh.escaped));
-	});
+	}, 30_000);
 
 	it('keeps the physical problem identical whatever the view', async () => {
 		const epoch = createSurfaceEpoch({ paging: true, capacity: () => createOpticalCapacity() });
@@ -119,6 +119,12 @@ describe('I2 surface epoch: residency in production', () => {
 		const epoch = createSurfaceEpoch({ paging: true, capacity: () => capacity });
 		expect(await epoch.prepare(roots, signal())).toBe(true);
 		expect(epoch.approximation()).toMatchObject({ fineSlots: 16, halvings: 2, coarseLevel: 0, requiredOverrun: false });
+		// A device whose largest texture is shorter than the 64-slot field: refused like bytes.
+		const side = surfaceTextureRows(coarseRegion + 16 * TILE_SAMPLES);
+		const short = createSurfaceEpoch({ paging: true, capacity: () => createOpticalCapacity(), maxTextureSide: () => side });
+		expect(await short.prepare(roots, signal())).toBe(true);
+		expect(short.approximation()).toMatchObject({ fineSlots: 16, halvings: 2, coarseLevel: 0 });
+		expect(surfaceTextureRows(short.visibility()!.capacity)).toBeLessThanOrEqual(side);
 		// Below the level-0 coarse field: every slot goes, then the field coarsens.
 		const tight = createOpticalCapacity({ gpu: at(0).gpu - 1, cpu: 2 ** 30 });
 		const coarser = createSurfaceEpoch({ paging: true, capacity: () => tight });
@@ -141,7 +147,44 @@ describe('I2 surface epoch: residency in production', () => {
 		expect(none.stats().used.gpu).toBeGreaterThan(1);
 		// No optional reservation fits beside it.
 		expect(none.reserve('lf-surface', { gpu: 1, cpu: 0 })).toBeNull();
+		// The coarsest field reached after refusals but within the limit is no overrun.
+		const last = floor.visibility()!;
+		const exact = createOpticalCapacity({ gpu: surfaceFieldBytes(last.capacity, last.samples, false).reserve.gpu, cpu: 2 ** 30 });
+		const fitted = createSurfaceEpoch({ paging: true, capacity: () => exact });
+		expect(await fitted.prepare(roots, signal())).toBe(true);
+		expect(fitted.approximation()).toMatchObject({ fineSlots: 0, coarseLevel: MAX_COARSE_LEVEL, requiredOverrun: false });
+		expect(exact.stats().overruns).toBe(0);
 	});
+
+	it('replans the view at rest beside the installed field without shedding slots', async () => {
+		const roots = [hall()];
+		const probe = createSurfaceEpoch({ paging: true, capacity: () => createOpticalCapacity() });
+		await probe.prepare(roots, signal());
+		probe.installed();
+		probe.setView(viewOf([0, 3, 4], [0, 3, -6]));
+		await probe.prepare(roots, signal());
+		const paged = probe.visibility()!;
+		// Room for one installed field and the traced part of its replacement, not two whole fields.
+		const resident = surfaceFieldBytes(paged.capacity, paged.samples, false).resident;
+		const replan = surfaceFieldBytes(paged.capacity, paged.samples, false, true).reserve;
+		const whole = surfaceFieldBytes(paged.capacity, paged.samples, false).reserve;
+		// Short of two whole fields, which staging a whole replacement beside the installed one needs.
+		const cpu = resident.cpu + whole.cpu - 1;
+		expect(replan.cpu).toBeLessThan(whole.cpu / 2);
+		const capacity = createOpticalCapacity({ gpu: 2 * resident.gpu, cpu });
+		const epoch = createSurfaceEpoch({ paging: true, capacity: () => capacity });
+		await epoch.prepare(roots, signal());
+		epoch.installed();
+		for (const view of [viewOf([0, 3, 4], [0, 3, -6]), viewOf([0, 3, -4], [0, 3, 6])]) {
+			expect(epoch.setView(view)).toBe(true);
+			expect(await epoch.prepare(roots, signal())).toBe(true);
+				expect(capacity.stats().leases).toBe(2);
+			epoch.installed();
+			expect(epoch.approximation()).toMatchObject({ fineSlots: 64, halvings: 0, coarsened: 0 });
+			expect(epoch.visibility()!.pages.length).toBeGreaterThan(0);
+		}
+		expect(capacity.stats()).toMatchObject({ refusals: 0, overruns: 0, leases: 1 });
+	}, 30_000);
 
 	it('cancels a large replacement mid-trace: every reservation and slot returns, the coarse field stays', async () => {
 		const capacity = createOpticalCapacity();
@@ -157,7 +200,7 @@ describe('I2 surface epoch: residency in production', () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(TraceWorker.held).toHaveLength(1);
-		expect(capacity.stats().used.gpu).toBeGreaterThan(before.gpu);
+		expect(capacity.stats().used.cpu).toBeGreaterThan(before.cpu);
 		// Mid-trace, every read shows the installed field (the staged one has none yet).
 		expect(epoch.visibility()!.pages).toHaveLength(0);
 		expect(epoch.isProvisional()).toBe(false);
@@ -222,6 +265,7 @@ describe('I2 surface epoch: residency in production', () => {
 		epoch.reset();
 		expect(capacity.stats().leases).toBe(0);
 		await epoch.prepare(roots, signal());
-		expect(epoch.approximation()).toMatchObject({ coarseLevel: full.coarseLevel, fineSlots: 64 });
+		// Each epoch reports its own pressure.
+		expect(epoch.approximation()).toMatchObject({ coarseLevel: full.coarseLevel, fineSlots: 64, halvings: 0, coarsened: 0 });
 	});
 });

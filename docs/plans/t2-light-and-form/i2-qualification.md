@@ -24,14 +24,18 @@ the handoff it consumes is [I1's](./i1-qualification.md#i2-handoff).
   legacy protocol, handler and witness are deleted; shared validation lives in
   `optics/bounded-validation.ts`.
 - **One optical capacity ledger per Canvas.** `optics/capacity.ts` holds the
-  trial budget (64 MiB optical GPU, 128 MiB incremental worker/CPU) and derives
-  smaller caps from what the device admits, never above the trial. Optional
+  trial budget (64 MiB optical GPU, 128 MiB incremental worker/CPU); `setLimits`
+  can only lower it, and no production caller derives lower byte caps yet. The
+  device's largest 2D texture side is admitted like bytes: a surface field whose
+  stacked banks would be taller is refused and the ladder sheds it. Optional
   state `reserve`s before dispatch and is refused without charge; required state
   (`require`) is always charged and records an overrun when it does not fit.
   LF's surface field and D1's retained transport are the two owners; G4 photons
   and LF3 reflections are expected to reserve through the same ledger rather
   than hold a second allowance. Every lease returns its bytes on release,
-  cancellation or replacement.
+  cancellation or replacement. The V1 scene BVH and mesh bytes, the lattice
+  atlas, the visibility capture targets and G3 state are not metered yet (see
+  Limitations), so the optical figures below are lower bounds.
 - **Complete coarse field and fine pages.** LF's surface directory
   (`skylight/surface-layout.ts`) no longer omits occurrences when samples run
   short: every count-admitted receiver keeps a complete coarse chart, coarsened
@@ -75,7 +79,8 @@ the handoff it consumes is [I1's](./i1-qualification.md#i2-handoff).
   (`diffuse/display-pages.ts`). This keeps D1's display cost bounded by the
   coarse field instead of the resident page count.
 - **Over-cut receivers stay in the field.** A receiver crossed by more blockers
-  than a chart carries (16 cuts) keeps its longest cuts instead of being omitted
+  than a chart carries (16 cuts) keeps the 16 longest of the cuts its blocker
+  visit finds (the visit stops at 64) instead of being omitted
   (`skylight/surface-cuts.ts`, reported as `trimmed`). Every blocker still
   occludes the traced samples; only bilinear interpolation may run across the
   dropped short cuts.
@@ -130,31 +135,32 @@ transition; the fine page there reads within the view-patch figures.
 
 The journey runs in a Stage host (the Stage Canvas's clip wired into the
 render resources, as `StageCanvas` does, with its Lift and cutaway readings
-through `VisitorLayoutShell`); the final cold open is detached visitor Preview.
+through `VisitorLayoutShell`); the final cold open is a detached Preview host
+(`CanvasHost surface="preview"` with the visitor shell and entities, without
+`VisitorPreviewSurface`'s display response, exposure hold and overlay).
 The camera holds both Levels and the imported GLB screen. Both backends pass
 every gate with no page errors. WebGPU and WebGL2 settle to the same field, budget and
 memory figures; pixel figures are 8-bit channel differences.
 
 | Step | WebGPU | WebGL2 |
 | --- | --- | --- |
-| Cold open (Stage) | 123 s; 494 charts, coarse level 3, 64 fine slots, 0 omitted, 1 trimmed | 117 s; identical field |
+| Cold open (Stage) | 117 s; 494 charts, coarse level 3, 64 fine slots, 0 omitted, 1 trimmed | 118 s; identical field |
 | Finite idle, 4 s rendering every frame | producer counters unchanged | unchanged |
 | Lift roof, cut gallery walls, Slice below roof | no producer work (counters unchanged); view changed (mean 35.1) | same |
 | Reset of the reading | pixels identical to the opened view (max 0) | max 0 |
-| Move an upper opening, orbiting during recovery | 58 s; 0 aborts, 0 stale refusals; full field | 54 s |
-| Change a lower Finish; fixture off out of view | 6.8 s, 4.8 s; fine slots 16 (see below) | 5.8 s, 4.8 s |
-| Undo the three edits | 64 slots again; pixels vs opened max 6, mean 0.004 | max 6, mean 0.004 |
-| Allocation pressure (room for 55 % of the LF field) | 6 halvings to 4 slots, coarse level 3 kept, 434 charts, 0 omitted; pixels vs opened max 28, 1.05 % over 8 | same |
+| Move an upper opening, orbiting during recovery | 54 s; 0 aborts, 0 stale refusals; 64 slots | 72 s |
+| Change a lower Finish; fixture off out of view | 10.8 s, 8.8 s; 64 slots, no halving | 11.9 s, 8.8 s |
+| Undo the three edits (gated ≤ 8) | pixels vs opened max 1, mean 0.0001 | max 7, mean 0.004 |
+| Allocation pressure (next geometric epoch has room for 55 % of the LF field) | 4 halvings to 4 slots, coarse level 3 kept, 434 charts, 0 omitted, no overrun; pixels vs opened max 28, 1.06 % over 8 | same |
 | Recovery on the next accepted geometry | 64 slots, level 3 | same |
-| Cold open of the edited source in detached Preview vs live Stage | 105 s; same field and budget; pixels max 6, mean 0.006 | 158 s; max 6, mean 0.006 |
+| Cold open of the edited source in the detached Preview host vs live Stage (gated ≤ 8) | 103 s; same field and budget; pixels max 6, mean 0.006 | 105 s; max 6, mean 0.006 |
 
-After the opening edit, LF's staged replacement field and D1's retained
-transport together exceed 128 MiB while D1 rebuilds. The ladder halves the fine
-slots twice (64 → 16) and keeps the complete coarse field. The Finish and
-fixture edits change no geometry and keep that field; the next geometric epoch
-(Undo) retries the full budget and returns to 64. The edited-at-16-slots
-screenshot differs from the live edited view at 64 slots by max 28, mean 0.036
-(WebGL2 0.074), the cost of the shed fine detail.
+Every step outside pressure keeps 64 fine slots. A view replan at rest reserves
+only its traced samples beside the installed field (it rewrites the installed
+banks in place), so it no longer sheds slots; the edited view at 64 slots
+differs from the live edited view by max 6, mean 0.004 (WebGL2 max 8, mean
+0.013). Pressure is applied where a new field is admitted, at the next
+geometric epoch, and recovery is the epoch after it.
 
 ## Memory accounting
 
@@ -165,20 +171,27 @@ excluded from the caps and reported separately (`memory.geometries/textures`).
 | --- | --- |
 | Optical GPU peak, whole journey | 9,160,704 (8.7 MiB of 64 MiB) |
 | Optical CPU settled, cold open | 128,243,460 (122.3 MiB of 128 MiB) |
-| Optical CPU settled, after recovery | 128,214,996 (122.3 MiB) |
+| Optical CPU settled, after recovery | 128,221,572 (122.3 MiB) |
 | Optical CPU settled, cold open of the edited source | 125,521,364 (119.7 MiB) |
 | Optical CPU peak, cold open | 134,948,976 (128.7 MiB, 1 overrun) |
-| Optical CPU peak, whole journey | 149,177,476 (142.3 MiB; WebGL2 149,147,524) |
+| Optical CPU peak, whole journey | 149,749,988 (142.8 MiB); live Stage ledger overruns 19 (WebGL2 21), fresh Preview ledger 0 |
 
-The node Hall peaks at 15.5 MiB GPU and 22.7 MiB CPU (it displays only one
-light's D1 problem at level 2). Draw resources sit outside the optical caps: 43
+The node Hall peaks at 15.5 MiB GPU and 22.7 MiB CPU; it runs the surface
+epoch under the control sky only, with no D1 transport, so `lf-surface` is its
+only ledger owner. Draw resources sit outside the optical caps: 43
 geometries and 39–41 textures at each cold open. Textures stay flat across the
 journey. Geometries grow by 9 per accepted source in visitor Preview (43 → 107)
 because `RoomPortal` door frames re-create their `T.BoxGeometry` and leave the old ones undisposed;
 this predates I2 (unchanged since #469), the Stage does not draw door frames,
 and it is outside the optical ledger.
 
-**D1 retained transport, node Hall, LF charts at level 3, old → new (MB, bit-identical outputs):**
+**D1 retained transport, node Hall, LF charts at level 3, old → new (MB).** D1
+outputs were bit-identical to the incumbent on these steps in a differential
+run that is not retained in the tree. Every stored value is lossless except a
+distant source's shadow-segment end, which is now derived in float64 from the
+Float32 start instead of stored as Float32; it can differ from the old stored
+end by about one Float32 step at 10 km (under 1 mm), which can reach fog
+transmittance and edit invalidation but not the shadow value.
 
 | Step | Retained | Peak |
 | --- | --- | --- |
@@ -204,7 +217,7 @@ estimated (`POINT_OVERHEAD`, per-row constants), not measured.
 - D1 bounce and area-light correction on fine pages are read at coarse-parent
   resolution (bilinear), as on `main`, where D1 never read LF pages.
 - One mounted receiver (the upper slab underside, crossed by lower walls and
-  three columns) keeps its 16 longest cuts.
+  three columns) keeps 16 of its cuts (`trimmed` 1).
 
 ## Corrections found by the Hall
 
@@ -218,6 +231,23 @@ estimated (`POINT_OVERHEAD`, per-row constants), not measured.
 - The WebGL2 fallback failed to link the receiver program on the Hall (17
   fragment samplers over WebGL2's 16), so WebGL2 showed nothing lit by LF.
   Fixed by packing LF's receiver textures; the mounted WebGL2 run is error-free.
+- Found by acceptance review:
+  - A camera that settled while the settled field was tracing lost its replan
+    until an unrelated request. The settle now queues one rerun behind the build
+    in flight, and the mounted gates treat a pending plan as unsettled.
+  - A view replan at rest staged a whole second field beside the installed one.
+    On the Hall that refused 64 and 32 slots and left the epoch at 16. A
+    same-capacity replan writes the installed banks in place, so it now reserves
+    only its traced samples (`surfaceFieldBytes(…, sharedBanks)`); a witness
+    fails without it.
+  - Pressure counters were cumulative across epochs, and a floor field reached
+    after refusals but within the limit was reported as a required overrun. Both
+    are now per epoch and per lease.
+  - The stacked bank texture was not checked against the device's largest
+    texture side (WebGL2 can be 4,096 rows). It is now admitted like bytes.
+  - The mounted pressure gate read cumulative counters, Undo and the cold
+    Preview open were recorded without gates, and the summary reported only the
+    fresh Preview ledger's overruns. All are now gated or reported per ledger.
 - The edit footprint is geometric (changed triangles meeting a page) rather than
   key identity; residency ties keep directory order so two preparations agree;
   a replan after halving installs the halved field; keeping a field now also
@@ -246,11 +276,30 @@ estimated (`POINT_OVERHEAD`, per-row constants), not measured.
 ## Limitations
 
 - **Transient edit peaks exceed 128 MiB.** The mounted cold open peaks at
-  128.7 MiB and the opening edit at 142.3 MiB, while D1 holds its previous
+  128.7 MiB and the journey at 142.8 MiB, while D1 holds its previous
   transport during the rebuild. They are charged as required state and recorded as overruns, never refused; the settled state
   fits. Removing them needs a D1 rebuild that does not hold the previous
   transport while the replacement is built, which would give up cancellation
   rollback.
+- **D1 is charged after dispatch, not reserved before it.** The meter charges
+  D1's measured retained and peak bytes as required state once a level solves;
+  only optional LF detail is shed in response. A pre-dispatch D1 reservation
+  needs a size estimate before the solve and is left for owner disposition with
+  the transient peaks above.
+- **Unmetered optical consumers.** The V1 scene BVH and mesh bytes, the lattice
+  atlas, the visibility capture targets and G3 state sit outside the ledger;
+  the LF lease commits its estimated bytes, not a measured allocation.
+- **Product-record approximation metadata is a placeholder.** Payload pages carry
+  constant `resolution`/`achievedError`/`achievedSupport`/sample and variance
+  counts; the prepared header records directions, samples and coarse level only.
+- **Prepared-versus-live is node-only sky visibility.** The comparison has no D1
+  or punctual lights and is not part of the mounted journey; `gpu-f16` labels the
+  CPU-encoded data rather than a GPU read-back.
+- **Tie order under pressure follows page keys that contain object ids,** so two
+  sessions under the same pressure could keep different pages when use counts
+  tie. Unpressured preparations are byte-identical.
+- A coarse field still over `COARSE_CAPACITY` at level 4 is kept whole as
+  required coverage; only its texture side is admitted against the device.
 - Fine pages read D1 at coarse-parent resolution (as on `main`).
 - JS object overhead in the D1 ledger is an estimate.
 - Only the Apple M2 was available; no slower comparison device.

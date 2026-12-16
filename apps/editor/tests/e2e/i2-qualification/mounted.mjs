@@ -106,6 +106,7 @@ try {
 			!s.skylight.provisional &&
 			!s.skylight.work &&
 			!s.skylight.retiring &&
+			!s.skylight.surface?.pendingPlan &&
 			s.skylight.bounce?.installed &&
 			!s.skylight.bounce.provisional;
 		/** Settled: ready, and no producer counter moved across two reads 1 s apart. */
@@ -211,19 +212,28 @@ try {
 		}
 		const undone = await read();
 		row.undo = { ...summary(undone), pixels: difference(opened, await shot('undone')) };
+		expect(row.undo.pixels.max <= 8, `undo: pixels ${JSON.stringify(row.undo.pixels)}`);
+		const unpressured = undone.skylight.surface.approximation;
 
-		// 7. Allocation pressure: room for less than the installed surface field.
+		// 7. Allocation pressure: the next geometric epoch has room for 55 % of the
+		// installed surface field (a same-size view replan writes in place, so
+		// pressure is applied where a new field is admitted).
 		const ledger = undone.capacity;
 		const lf = ledger.owners['lf-surface'] ?? { gpu: 0, cpu: 0 };
-		const limits = { gpu: Math.floor(ledger.used.gpu + 0.55 * lf.gpu), cpu: Math.floor(ledger.used.cpu + 0.55 * lf.cpu) };
+		const limits = { gpu: Math.floor(ledger.used.gpu - 0.45 * lf.gpu), cpu: Math.floor(ledger.used.cpu - 0.45 * lf.cpu) };
 		await page.evaluate((l) => window.i2Limits(l), limits);
+		await page.evaluate(() => window.i2Show('opening'));
 		await pose('lower');
 		await sleep(600);
 		await pose('both');
 		const pressured = await settle('pressure');
 		const approx = pressured.skylight.surface.approximation;
 		row.pressure = { limits, ...summary(pressured), pixels: difference(opened, await shot('pressure')) };
-		expect(approx.halvings + approx.coarsened > 0, `pressure: no halving or coarsening ${JSON.stringify(approx)}`);
+		// This step's own shedding, against the state it started from.
+		expect(
+			approx.fineSlots < unpressured.fineSlots || approx.coarseLevel > unpressured.coarseLevel,
+			`pressure: no halving or coarsening ${JSON.stringify(unpressured)} → ${JSON.stringify(approx)}`,
+		);
 		expect(pressured.skylight.surface.omitted === 0, 'pressure: no complete field');
 		expect(
 			pressured.capacity.owners['lf-surface'].gpu + (pressured.capacity.used.gpu - pressured.capacity.owners['lf-surface'].gpu) <= limits.gpu ||
@@ -233,7 +243,7 @@ try {
 
 		// 8. Recovery: headroom returns; the next accepted geometry retries the full budget.
 		await page.evaluate(() => window.i2Limits({ gpu: 64 * 2 ** 20, cpu: 128 * 2 ** 20 }));
-		await page.evaluate(() => window.i2Show('opening'));
+		await page.evaluate(() => window.i2Show('base'));
 		const recovered = await settle('recovery');
 		row.recovery = summary(recovered);
 		expect(
@@ -257,6 +267,7 @@ try {
 			pixels: difference(liveEdited, coldEdited),
 			editedVsLive: difference(edited, liveEdited),
 		};
+		expect(row.coldEdited.pixels.max <= 8, `cold vs live pixels ${JSON.stringify(row.coldEdited.pixels)}`);
 		// The same complete field and budget; which slots hold pages depends on history.
 		const field = (s) => ({ charts: s.skylight.surface.charts, capacity: s.skylight.surface.capacity, coarseLevel: s.skylight.surface.approximation.coarseLevel, fineSlots: s.skylight.surface.approximation.fineSlots });
 		expect(
@@ -270,7 +281,8 @@ try {
 		const states = [cold, opening, finish, fixture, pressured, recovered, live, reopened];
 		row.peakOpticalCpuBytes = Math.max(...states.map((s) => s.capacity.peak.cpu));
 		row.settledOpticalCpuBytes = { cold: cold.capacity.used.cpu, recovered: recovered.capacity.used.cpu };
-		row.cpuOverruns = reopened.capacity.overruns;
+		// Overruns of the live Stage ledger across the journey, and of the fresh Preview one.
+		row.cpuOverruns = { live: live.capacity.overruns, coldPreview: reopened.capacity.overruns };
 		// Settled state fits the 128 MiB worker/CPU trial; transient edit peaks are metered as overruns.
 		expect(cold.capacity.used.cpu <= 128 * 2 ** 20, `settled optical CPU ${cold.capacity.used.cpu}`);
 		row.errors = errors.slice(0, 5);

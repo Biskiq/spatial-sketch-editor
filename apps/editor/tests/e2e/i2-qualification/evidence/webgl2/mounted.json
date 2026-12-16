@@ -44,8 +44,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 6602.099999904633,
-     "captureMs": 234.79999995231628
+     "traceMs": 5998.899999976158,
+     "captureMs": 241
     },
     "jobQueue": {
      "requests": 10,
@@ -59,7 +59,7 @@
      "provisional": false,
      "failed": null,
      "fine": 1,
-     "settledMs": 98204.80000007153
+     "settledMs": 105767.29999995232
     },
     "capacity": {
      "limits": {
@@ -72,7 +72,7 @@
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 134948976
+      "cpu": 135369168
      },
      "leases": 2,
      "reservations": 3,
@@ -93,16 +93,16 @@
      "geometries": 43,
      "textures": 40
     },
-    "waitedMs": 117302
+    "waitedMs": 118323
    },
    "idle": {
-    "counters": "[2,8,1,2,2,null]",
+    "counters": "[3,8,1,2,2,null]",
     "seconds": 4
    },
    "stageReading": {
     "counters": [
-     "[2,8,1,2,2,null]",
-     "[2,8,1,2,2,null]"
+     "[3,8,1,2,2,null]",
+     "[3,8,1,2,2,null]"
     ],
     "pixels": {
      "max": 237,
@@ -123,8 +123,8 @@
      "charts": 494,
      "samples": 20422,
      "capacity": 20608,
-     "traced": 14532,
-     "reused": 0,
+     "traced": 3455,
+     "reused": 11710,
      "omitted": 0,
      "trimmed": 1,
      "gpuBytes": 4709376,
@@ -138,16 +138,16 @@
       "fineSlots": 64,
       "resident": 64,
       "desired": 64,
-      "refused": 0,
+      "refused": 22,
       "halvings": 0,
       "coarsened": 0,
       "requiredOverrun": false
      },
      "residency": {
-      "plans": 3,
-      "commits": 2,
+      "plans": 4,
+      "commits": 3,
       "aborts": 1,
-      "evictions": 112,
+      "evictions": 129,
       "halvings": 0,
       "staleRefusals": 0,
       "slots": 64,
@@ -158,13 +158,13 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 6197.099999904633,
-     "captureMs": 237.89999997615814
+     "traceMs": 1449.8000000715256,
+     "captureMs": 246.5
     },
     "jobQueue": {
-     "requests": 11,
-     "coalesced": 5,
-     "starts": 9,
+     "requests": 13,
+     "coalesced": 7,
+     "starts": 10,
      "aborts": 2,
      "busy": false
     },
@@ -172,8 +172,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 2,
-     "settledMs": 55240.799999952316
+     "fine": 3,
+     "settledMs": 72606.40000009537
     },
     "capacity": {
      "limits": {
@@ -186,12 +186,12 @@
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149139844
+      "cpu": 149560036
      },
      "leases": 2,
-     "reservations": 4,
+     "reservations": 5,
      "refusals": 0,
-     "overruns": 3,
+     "overruns": 5,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -204,10 +204,10 @@
      }
     },
     "memory": {
-     "geometries": 52,
-     "textures": 40
+     "geometries": 53,
+     "textures": 41
     },
-    "waitedMs": 54075,
+    "waitedMs": 72142,
     "interrupted": {
      "jobAborts": 0,
      "residencyAborts": 0,
@@ -219,199 +219,11 @@
     "provisional": false,
     "failed": null,
     "surface": {
-     "charts": 446,
-     "samples": 8199,
-     "capacity": 8320,
-     "traced": 936,
-     "reused": 6451,
-     "omitted": 0,
-     "trimmed": 1,
-     "gpuBytes": 2055168,
-     "retainedBytes": 1574208,
-     "leaseBytes": {
-      "gpu": 2055168,
-      "cpu": 4219704
-     },
-     "approximation": {
-      "coarseLevel": 3,
-      "fineSlots": 16,
-      "resident": 16,
-      "desired": 16,
-      "refused": 6,
-      "halvings": 2,
-      "coarsened": 0,
-      "requiredOverrun": false
-     },
-     "residency": {
-      "plans": 6,
-      "commits": 3,
-      "aborts": 3,
-      "evictions": 189,
-      "halvings": 2,
-      "staleRefusals": 0,
-      "slots": 16,
-      "resident": 16
-     },
-     "pressure": {
-      "halvings": 2,
-      "coarsened": 0,
-      "refusals": 2
-     },
-     "traceMs": 551.3999999761581,
-     "captureMs": 237.89999997615814
-    },
-    "jobQueue": {
-     "requests": 12,
-     "coalesced": 5,
-     "starts": 10,
-     "aborts": 2,
-     "busy": false
-    },
-    "bounce": {
-     "installed": true,
-     "provisional": false,
-     "failed": null,
-     "fine": 3,
-     "settledMs": 4321
-    },
-    "capacity": {
-     "limits": {
-      "gpu": 67108864,
-      "cpu": 134217728
-     },
-     "used": {
-      "gpu": 2055168,
-      "cpu": 122333916
-     },
-     "peak": {
-      "gpu": 9160704,
-      "cpu": 149139844
-     },
-     "leases": 2,
-     "reservations": 5,
-     "refusals": 2,
-     "overruns": 3,
-     "owners": {
-      "d1-transport": {
-       "gpu": 0,
-       "cpu": 118114212
-      },
-      "lf-surface": {
-       "gpu": 2055168,
-       "cpu": 4219704
-      }
-     }
-    },
-    "memory": {
-     "geometries": 61,
-     "textures": 40
-    },
-    "waitedMs": 5824
-   },
-   "fixture": {
-    "installed": "settled",
-    "provisional": false,
-    "failed": null,
-    "surface": {
-     "charts": 446,
-     "samples": 8199,
-     "capacity": 8320,
-     "traced": 936,
-     "reused": 6451,
-     "omitted": 0,
-     "trimmed": 1,
-     "gpuBytes": 2055168,
-     "retainedBytes": 1574208,
-     "leaseBytes": {
-      "gpu": 2055168,
-      "cpu": 4219704
-     },
-     "approximation": {
-      "coarseLevel": 3,
-      "fineSlots": 16,
-      "resident": 16,
-      "desired": 16,
-      "refused": 6,
-      "halvings": 2,
-      "coarsened": 0,
-      "requiredOverrun": false
-     },
-     "residency": {
-      "plans": 6,
-      "commits": 3,
-      "aborts": 3,
-      "evictions": 189,
-      "halvings": 2,
-      "staleRefusals": 0,
-      "slots": 16,
-      "resident": 16
-     },
-     "pressure": {
-      "halvings": 2,
-      "coarsened": 0,
-      "refusals": 2
-     },
-     "traceMs": 551.3999999761581,
-     "captureMs": 237.89999997615814
-    },
-    "jobQueue": {
-     "requests": 13,
-     "coalesced": 5,
-     "starts": 11,
-     "aborts": 2,
-     "busy": false
-    },
-    "bounce": {
-     "installed": true,
-     "provisional": false,
-     "failed": null,
-     "fine": 4,
-     "settledMs": 3699.399999976158
-    },
-    "capacity": {
-     "limits": {
-      "gpu": 67108864,
-      "cpu": 134217728
-     },
-     "used": {
-      "gpu": 2055168,
-      "cpu": 119618396
-     },
-     "peak": {
-      "gpu": 9160704,
-      "cpu": 149139844
-     },
-     "leases": 2,
-     "reservations": 5,
-     "refusals": 2,
-     "overruns": 3,
-     "owners": {
-      "d1-transport": {
-       "gpu": 0,
-       "cpu": 115398692
-      },
-      "lf-surface": {
-       "gpu": 2055168,
-       "cpu": 4219704
-      }
-     }
-    },
-    "memory": {
-     "geometries": 70,
-     "textures": 40
-    },
-    "waitedMs": 4849
-   },
-   "undo": {
-    "installed": "settled",
-    "provisional": false,
-    "failed": null,
-    "surface": {
      "charts": 494,
      "samples": 20422,
      "capacity": 20608,
-     "traced": 14849,
-     "reused": 0,
+     "traced": 3455,
+     "reused": 11710,
      "omitted": 0,
      "trimmed": 1,
      "gpuBytes": 4709376,
@@ -425,33 +237,33 @@
       "fineSlots": 64,
       "resident": 64,
       "desired": 64,
-      "refused": 0,
-      "halvings": 2,
+      "refused": 22,
+      "halvings": 0,
       "coarsened": 0,
       "requiredOverrun": false
      },
      "residency": {
-      "plans": 7,
-      "commits": 4,
-      "aborts": 3,
-      "evictions": 193,
-      "halvings": 2,
+      "plans": 4,
+      "commits": 3,
+      "aborts": 1,
+      "evictions": 129,
+      "halvings": 0,
       "staleRefusals": 0,
       "slots": 64,
       "resident": 64
      },
      "pressure": {
-      "halvings": 2,
+      "halvings": 0,
       "coarsened": 0,
-      "refusals": 2
+      "refusals": 0
      },
-     "traceMs": 5535.799999952316,
-     "captureMs": 239.40000009536743
+     "traceMs": 1449.8000000715256,
+     "captureMs": 246.5
     },
     "jobQueue": {
-     "requests": 16,
-     "coalesced": 5,
-     "starts": 14,
+     "requests": 15,
+     "coalesced": 8,
+     "starts": 12,
      "aborts": 2,
      "busy": false
     },
@@ -459,8 +271,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 7,
-     "settledMs": 84568.39999997616
+     "fine": 4,
+     "settledMs": 10307.899999976158
     },
     "capacity": {
      "limits": {
@@ -469,20 +281,20 @@
      },
      "used": {
       "gpu": 4709376,
-      "cpu": 128221572
+      "cpu": 128214996
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149147524
+      "cpu": 149560036
      },
      "leases": 2,
-     "reservations": 6,
-     "refusals": 2,
-     "overruns": 6,
+     "reservations": 5,
+     "refusals": 0,
+     "overruns": 8,
      "owners": {
       "d1-transport": {
        "gpu": 0,
-       "cpu": 118120788
+       "cpu": 118114212
       },
       "lf-surface": {
        "gpu": 4709376,
@@ -491,68 +303,154 @@
      }
     },
     "memory": {
-     "geometries": 97,
-     "textures": 40
+     "geometries": 62,
+     "textures": 41
     },
-    "pixels": {
-     "max": 6,
-     "mean": 0.0038697916666666668,
-     "over8": 0
-    }
+    "waitedMs": 11853
    },
-   "pressure": {
-    "limits": {
-     "gpu": 7299532,
-     "cpu": 133777003
-    },
+   "fixture": {
     "installed": "settled",
     "provisional": false,
     "failed": null,
     "surface": {
-     "charts": 434,
-     "samples": 5248,
-     "capacity": 5248,
-     "traced": 0,
-     "reused": 5033,
+     "charts": 494,
+     "samples": 20422,
+     "capacity": 20608,
+     "traced": 3455,
+     "reused": 11710,
      "omitted": 0,
      "trimmed": 1,
-     "gpuBytes": 1391616,
-     "retainedBytes": 1007616,
+     "gpuBytes": 4709376,
+     "retainedBytes": 3921024,
      "leaseBytes": {
-      "gpu": 1391616,
-      "cpu": 2777088
+      "gpu": 4709376,
+      "cpu": 10100784
      },
      "approximation": {
       "coarseLevel": 3,
-      "fineSlots": 4,
-      "resident": 4,
-      "desired": 4,
-      "refused": 1,
-      "halvings": 6,
+      "fineSlots": 64,
+      "resident": 64,
+      "desired": 64,
+      "refused": 22,
+      "halvings": 0,
       "coarsened": 0,
       "requiredOverrun": false
      },
      "residency": {
-      "plans": 13,
-      "commits": 6,
-      "aborts": 7,
-      "evictions": 313,
-      "halvings": 6,
+      "plans": 4,
+      "commits": 3,
+      "aborts": 1,
+      "evictions": 129,
+      "halvings": 0,
       "staleRefusals": 0,
-      "slots": 4,
-      "resident": 4
+      "slots": 64,
+      "resident": 64
      },
      "pressure": {
-      "halvings": 6,
+      "halvings": 0,
       "coarsened": 0,
-      "refusals": 6
+      "refusals": 0
      },
-     "traceMs": 279.2000000476837,
-     "captureMs": 239.40000009536743
+     "traceMs": 1449.8000000715256,
+     "captureMs": 246.5
     },
     "jobQueue": {
-     "requests": 18,
-     "coalesced": 6,
+     "requests": 16,
+     "coalesced": 8,
+     "starts": 13,
+     "aborts": 2,
+     "busy": false
+    },
+    "bounce": {
+     "installed": true,
+     "provisional": false,
+     "failed": null,
+     "fine": 5,
+     "settledMs": 7701.200000047684
+    },
+    "capacity": {
+     "limits": {
+      "gpu": 67108864,
+      "cpu": 134217728
+     },
+     "used": {
+      "gpu": 4709376,
+      "cpu": 125499476
+     },
+     "peak": {
+      "gpu": 9160704,
+      "cpu": 149560036
+     },
+     "leases": 2,
+     "reservations": 5,
+     "refusals": 0,
+     "overruns": 9,
+     "owners": {
+      "d1-transport": {
+       "gpu": 0,
+       "cpu": 115398692
+      },
+      "lf-surface": {
+       "gpu": 4709376,
+       "cpu": 10100784
+      }
+     }
+    },
+    "memory": {
+     "geometries": 71,
+     "textures": 41
+    },
+    "waitedMs": 8841
+   },
+   "undo": {
+    "installed": "settled",
+    "provisional": false,
+    "failed": null,
+    "surface": {
+     "charts": 494,
+     "samples": 20452,
+     "capacity": 20608,
+     "traced": 16797,
+     "reused": 0,
+     "omitted": 0,
+     "trimmed": 1,
+     "gpuBytes": 4709376,
+     "retainedBytes": 3926784,
+     "leaseBytes": {
+      "gpu": 4709376,
+      "cpu": 10108704
+     },
+     "approximation": {
+      "coarseLevel": 3,
+      "fineSlots": 64,
+      "resident": 64,
+      "desired": 64,
+      "refused": 22,
+      "halvings": 0,
+      "coarsened": 0,
+      "requiredOverrun": false
+     },
+     "residency": {
+      "plans": 5,
+      "commits": 4,
+      "aborts": 1,
+      "evictions": 145,
+      "halvings": 0,
+      "staleRefusals": 0,
+      "slots": 64,
+      "resident": 64
+     },
+     "pressure": {
+      "halvings": 0,
+      "coarsened": 0,
+      "refusals": 0
+     },
+     "traceMs": 6089.100000023842,
+     "captureMs": 255
+    },
+    "jobQueue": {
+     "requests": 19,
+     "coalesced": 8,
      "starts": 16,
      "aborts": 2,
      "busy": false
@@ -562,33 +460,33 @@
      "provisional": false,
      "failed": null,
      "fine": 8,
-     "settledMs": 114620.39999997616
+     "settledMs": 67890.20000004768
     },
     "capacity": {
      "limits": {
-      "gpu": 7299532,
-      "cpu": 133777003
+      "gpu": 67108864,
+      "cpu": 134217728
      },
      "used": {
-      "gpu": 1391616,
-      "cpu": 120897876
+      "gpu": 4709376,
+      "cpu": 128229492
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149147524
+      "cpu": 149577796
      },
      "leases": 2,
-     "reservations": 8,
-     "refusals": 6,
-     "overruns": 6,
+     "reservations": 6,
+     "refusals": 0,
+     "overruns": 15,
      "owners": {
       "d1-transport": {
        "gpu": 0,
        "cpu": 118120788
       },
       "lf-surface": {
-       "gpu": 1391616,
-       "cpu": 2777088
+       "gpu": 4709376,
+       "cpu": 10108704
       }
      }
     },
@@ -597,9 +495,111 @@
      "textures": 41
     },
     "pixels": {
+     "max": 7,
+     "mean": 0.003533564814814815,
+     "over8": 0
+    }
+   },
+   "pressure": {
+    "limits": {
+     "gpu": 2590156,
+     "cpu": 123680575
+    },
+    "installed": "settled",
+    "provisional": false,
+    "failed": null,
+    "surface": {
+     "charts": 434,
+     "samples": 5127,
+     "capacity": 5248,
+     "traced": 5088,
+     "reused": 0,
+     "omitted": 0,
+     "trimmed": 1,
+     "gpuBytes": 1391616,
+     "retainedBytes": 984384,
+     "leaseBytes": {
+      "gpu": 1391616,
+      "cpu": 2745144
+     },
+     "approximation": {
+      "coarseLevel": 3,
+      "fineSlots": 4,
+      "resident": 4,
+      "desired": 4,
+      "refused": 2,
+      "halvings": 4,
+      "coarsened": 0,
+      "requiredOverrun": false
+     },
+     "residency": {
+      "plans": 11,
+      "commits": 6,
+      "aborts": 5,
+      "evictions": 239,
+      "halvings": 4,
+      "staleRefusals": 0,
+      "slots": 4,
+      "resident": 4
+     },
+     "pressure": {
+      "halvings": 4,
+      "coarsened": 0,
+      "refusals": 4
+     },
+     "traceMs": 1790.1000000238419,
+     "captureMs": 243.5
+    },
+    "jobQueue": {
+     "requests": 21,
+     "coalesced": 9,
+     "starts": 18,
+     "aborts": 2,
+     "busy": false
+    },
+    "bounce": {
+     "installed": true,
+     "provisional": false,
+     "failed": null,
+     "fine": 9,
+     "settledMs": 68285.39999997616
+    },
+    "capacity": {
+     "limits": {
+      "gpu": 2590156,
+      "cpu": 123680575
+     },
+     "used": {
+      "gpu": 1391616,
+      "cpu": 120859356
+     },
+     "peak": {
+      "gpu": 9160704,
+      "cpu": 149577796
+     },
+     "leases": 2,
+     "reservations": 8,
+     "refusals": 4,
+     "overruns": 17,
+     "owners": {
+      "d1-transport": {
+       "gpu": 0,
+       "cpu": 118114212
+      },
+      "lf-surface": {
+       "gpu": 1391616,
+       "cpu": 2745144
+      }
+     }
+    },
+    "memory": {
+     "geometries": 107,
+     "textures": 41
+    },
+    "pixels": {
      "max": 28,
-     "mean": 0.21970138888888888,
-     "over8": 0.010508680555555556
+     "mean": 0.38492881944444446,
+     "over8": 0.010648148148148148
     }
    },
    "recovery": {
@@ -626,32 +626,32 @@
       "resident": 64,
       "desired": 64,
       "refused": 0,
-      "halvings": 6,
+      "halvings": 0,
       "coarsened": 0,
       "requiredOverrun": false
      },
      "residency": {
-      "plans": 14,
+      "plans": 12,
       "commits": 7,
-      "aborts": 7,
-      "evictions": 314,
-      "halvings": 6,
+      "aborts": 5,
+      "evictions": 239,
+      "halvings": 4,
       "staleRefusals": 0,
       "slots": 64,
       "resident": 64
      },
      "pressure": {
-      "halvings": 6,
+      "halvings": 0,
       "coarsened": 0,
-      "refusals": 6
+      "refusals": 0
      },
-     "traceMs": 18637.600000023842,
-     "captureMs": 290.39999997615814
+     "traceMs": 5060.899999976158,
+     "captureMs": 252.59999990463257
     },
     "jobQueue": {
-     "requests": 19,
-     "coalesced": 6,
-     "starts": 17,
+     "requests": 22,
+     "coalesced": 9,
+     "starts": 19,
      "aborts": 2,
      "busy": false
     },
@@ -659,8 +659,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 9,
-     "settledMs": 141399.30000007153
+     "fine": 10,
+     "settledMs": 60644.89999997616
     },
     "capacity": {
      "limits": {
@@ -669,20 +669,20 @@
      },
      "used": {
       "gpu": 4709376,
-      "cpu": 128214996
+      "cpu": 128221572
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149147524
+      "cpu": 149577796
      },
      "leases": 2,
      "reservations": 9,
-     "refusals": 6,
-     "overruns": 8,
+     "refusals": 4,
+     "overruns": 19,
      "owners": {
       "d1-transport": {
        "gpu": 0,
-       "cpu": 118114212
+       "cpu": 118120788
       },
       "lf-surface": {
        "gpu": 4709376,
@@ -691,7 +691,7 @@
      }
     },
     "memory": {
-     "geometries": 107,
+     "geometries": 116,
      "textures": 41
     }
    },
@@ -738,8 +738,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 23097.100000023842,
-     "captureMs": 268.59999990463257
+     "traceMs": 5967.5,
+     "captureMs": 253.80000007152557
     },
     "jobQueue": {
      "requests": 8,
@@ -753,7 +753,7 @@
      "provisional": false,
      "failed": null,
      "fine": 1,
-     "settledMs": 156881.89999997616
+     "settledMs": 103856.89999997616
     },
     "capacity": {
      "limits": {
@@ -766,7 +766,7 @@
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 132226880
+      "cpu": 132647072
      },
      "leases": 2,
      "reservations": 2,
@@ -787,25 +787,28 @@
      "geometries": 43,
      "textures": 39
     },
-    "waitedMs": 158087,
+    "waitedMs": 105258,
     "pixels": {
      "max": 6,
-     "mean": 0.0060804398148148146,
+     "mean": 0.006079861111111111,
      "over8": 0
     },
     "editedVsLive": {
-     "max": 28,
-     "mean": 0.07371064814814815,
-     "over8": 0.003479166666666667
+     "max": 8,
+     "mean": 0.013477430555555555,
+     "over8": 0
     }
    },
    "peakOpticalGpuBytes": 9160704,
-   "peakOpticalCpuBytes": 149147524,
+   "peakOpticalCpuBytes": 149749988,
    "settledOpticalCpuBytes": {
     "cold": 128243460,
-    "recovered": 128214996
+    "recovered": 128221572
    },
-   "cpuOverruns": 0,
+   "cpuOverruns": {
+    "live": 21,
+    "coldPreview": 0
+   },
    "errors": []
   }
  },

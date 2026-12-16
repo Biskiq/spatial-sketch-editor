@@ -8,6 +8,8 @@ import type { OpticalAtlasRequest } from './atlas.worker';
 import { runOpticalWorker } from './optical-worker';
 import type { SurfaceLight } from './surface-field';
 import { createJobQueue } from './job-queue';
+import { maxTextureSide } from '../renderer-backend';
+import type { WebGPURenderer } from 'three/webgpu';
 import { createSurfaceEpoch } from './surface-epoch';
 import type { ResidencyView } from './surface-residency';
 import {
@@ -320,6 +322,14 @@ function unitRunner(unit: ProducerUnit | null, baseSignal: AbortSignal) {
 	};
 }
 
+/** I2's surface field under this Canvas's optical ledger and device texture limit. */
+const surfaceEpoch = (owner: CanvasRendererState, renderer: WebGPURenderer, paging: boolean) =>
+	createSurfaceEpoch({
+		paging,
+		capacity: () => owner.opticalCapacity,
+		maxTextureSide: () => maxTextureSide(renderer),
+	});
+
 export function createSpatialSkylight(
 	owner: CanvasRendererState,
 	receiver: ReturnType<typeof createSkylightReceiver>,
@@ -337,10 +347,7 @@ export function createSpatialSkylight(
 	let scratch: ReturnType<typeof createVisibilityCapture> | null = null;
 	let visibility: ReturnType<typeof createVisibilityScene> | null = null;
 	let tiers: Record<Level, Tier> | null = null;
-	const surfaces = createSurfaceEpoch({
-		paging: optical !== undefined,
-		capacity: () => owner.opticalCapacity,
-	});
+	const surfaces = surfaceEpoch(owner, renderer, optical !== undefined);
 	let input: GeographicOpticalProduct | null = null;
 	let active = false;
 	let suspended = false;
@@ -529,10 +536,10 @@ export function createSpatialSkylight(
 			request();
 		},
 		geometryChanged: checkGeometry,
-		/** The camera settled (I2): replan fine pages; never changes physical participation. */
+		/** The camera settled (I2): replan fine pages, after any build in flight; never changes participation. */
 		viewChanged(view: ResidencyView | null) {
-			if (disposed || !surfaces.setView(view)) return;
-			if (building() && settledFor(illuminationKey(input))) request();
+			const replan = !disposed && surfaces.setView(view) && building();
+			if (replan && (settledFor(illuminationKey(input)) || jobs.busy())) request();
 		},
 		settledDiffuse: () => (active && !animating ? bounce.settled() : null), // G3's D1 inputs
 		setAnimating(playing: boolean) {

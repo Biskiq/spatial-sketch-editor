@@ -26,6 +26,7 @@ import {
 	packSurfaceCharts,
 	SURFACE_COLUMNS,
 	SURFACE_NORMALS,
+	surfaceTextureRows,
 } from './surface-layout';
 import { CHART_CUT_COLUMN, chartTapWeights } from './surface-taps';
 
@@ -35,7 +36,7 @@ const BANKS = ['direct', 'display', 'correction'] as const;
 const CHART_ROW = CHART_CUT_COLUMN + MAX_CHART_CUTS;
 
 /** Rows of one bank addressing `capacity` samples (the coarse field plus every fine slot). */
-const bankRows = (capacity: number) => Math.ceil((capacity * SURFACE_NORMALS) / SURFACE_COLUMNS);
+const bankRows = (capacity: number) => surfaceTextureRows(capacity) / 3;
 
 /**
  * The three banks stacked in one texture, so a receiver binds one sampler for
