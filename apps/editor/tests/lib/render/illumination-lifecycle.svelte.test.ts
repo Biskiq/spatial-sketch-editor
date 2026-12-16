@@ -145,6 +145,30 @@ function mountScope() {
 	};
 }
 
+let visibility: DocumentVisibilityState = 'visible';
+
+function setVisibility(next: DocumentVisibilityState): void {
+	visibility = next;
+	document.dispatchEvent(new Event('visibilitychange'));
+	flushSync();
+}
+
+function studioSky(): SceneSkySource {
+	return {
+		preset: 'studio',
+		time: 12,
+		heading: 0,
+		arcHeight: 45,
+		haze: 0.1,
+		exposure: 0,
+		softness: 0.5,
+		sunShadows: true,
+		moon: { color: '#ffffff', strength: 0.1 },
+		skyColor: '#87ceeb',
+		groundColor: '#808080',
+	};
+}
+
 const illuminationState = () =>
 	(
 		window as Window & {
@@ -177,9 +201,15 @@ describe('X1 · bounded presentation probe lifecycle', () => {
 		harness.calls.length = 0;
 		harness.pending.length = 0;
 		harness.auto = null;
+		visibility = 'visible';
+		Object.defineProperty(document, 'visibilityState', {
+			configurable: true,
+			get: () => visibility,
+		});
 	});
 	afterEach(() => {
 		vi.useRealTimers();
+		Reflect.deleteProperty(document, 'visibilityState');
 		delete (window as Window & { __biskiqIlluminationControl?: unknown })
 			.__biskiqIlluminationControl;
 	});
@@ -369,6 +399,118 @@ describe('X1 · bounded presentation probe lifecycle', () => {
 		expect(illuminationState()?.probes).toBe(2);
 		expect(view.scope.illumination?.key).toBe('probe-key-2');
 		expect(view.scope.illumination?.generation).toBe(2);
+		release();
+		unregister();
+		view.dispose();
+	});
+
+	it('keeps a pending probe when an equivalent sky object is republished', async () => {
+		const view = mountScope();
+		const unregister = view.scope.registerCaptureRoot(new Group(), 'content');
+		view.props.sky = studioSky();
+		flushSync();
+		const release = view.scope.acquireIllumination();
+		flushSync();
+		expect(harness.calls).toHaveLength(0);
+		// Same sky content in a new object: the dependency revision is unchanged.
+		const republished = studioSky();
+		view.props.sky = republished;
+		flushSync();
+		await advance(25);
+		expect(harness.calls).toHaveLength(1);
+		expect(JSON.stringify(harness.calls[0]!.sky)).toBe(JSON.stringify(republished));
+		await settlePublished();
+		expect(view.scope.illumination?.generation).toBe(1);
+		await advance(500);
+		expect(harness.calls).toHaveLength(1);
+		release();
+		unregister();
+		view.dispose();
+	});
+
+	it('cancels a pending probe on document hide and starts it once on show', async () => {
+		const view = mountScope();
+		const unregister = view.scope.registerCaptureRoot(new Group(), 'content');
+		const release = view.scope.acquireIllumination();
+		flushSync();
+		expect(view.props.previewing).toBe(false);
+		expect(harness.calls).toHaveLength(0);
+		setVisibility('hidden');
+		await advance(500);
+		expect(harness.calls).toHaveLength(0);
+		setVisibility('visible');
+		await advance(25);
+		expect(harness.calls).toHaveLength(1);
+		await settlePublished();
+		expect(view.scope.illumination?.generation).toBe(1);
+		release();
+		unregister();
+		view.dispose();
+	});
+
+	it('recovers an in-flight probe cancelled by document hide and show without Preview suspension', async () => {
+		const view = mountScope();
+		const unregister = view.scope.registerCaptureRoot(new Group(), 'content');
+		const release = view.scope.acquireIllumination();
+		flushSync();
+		await advance(25);
+		expect(harness.calls).toHaveLength(1);
+		const inFlight = harness.calls[0]!;
+		expect(view.props.previewing).toBe(false);
+		setVisibility('hidden');
+		expect(inFlight.signal.aborted).toBe(true);
+		// The optical client reports the hidden cancellation; it must not pin the signature.
+		const pendingIndex = harness.pending.findIndex((pending) => pending.input === inFlight);
+		if (pendingIndex >= 0) {
+			const [pending] = harness.pending.splice(pendingIndex, 1);
+			pending!.resolve({ status: 'cancelled', reason: 'hidden' });
+		}
+		await Promise.resolve();
+		flushSync();
+		await advance(500);
+		expect(harness.calls).toHaveLength(1);
+		setVisibility('visible');
+		await advance(25);
+		expect(harness.calls).toHaveLength(2);
+		await settlePublished();
+		expect(view.scope.illumination?.generation).toBe(1);
+		// A verified cached field needs no second solve after another hide/show.
+		setVisibility('hidden');
+		setVisibility('visible');
+		await advance(500);
+		expect(harness.calls).toHaveLength(2);
+		release();
+		unregister();
+		view.dispose();
+	});
+
+	it('does not start work while hidden and resumes demand and dependency changes on show', async () => {
+		const view = mountScope();
+		const unregister = view.scope.registerCaptureRoot(new Group(), 'content');
+		setVisibility('hidden');
+		const release = view.scope.acquireIllumination();
+		flushSync();
+		await advance(500);
+		expect(harness.calls).toHaveLength(0);
+		setVisibility('visible');
+		await advance(25);
+		expect(harness.calls).toHaveLength(1);
+		await settlePublished();
+		expect(view.scope.illumination?.generation).toBe(1);
+		// A dependency change while hidden masks the field and waits for show.
+		setVisibility('hidden');
+		view.scope.markWorldChanged('source');
+		flushSync();
+		expect(view.scope.illumination).toBeNull();
+		await advance(500);
+		expect(harness.calls).toHaveLength(1);
+		setVisibility('visible');
+		await advance(25);
+		expect(harness.calls).toHaveLength(2);
+		await settlePublished();
+		expect(view.scope.illumination?.generation).toBe(2);
+		await advance(500);
+		expect(harness.calls).toHaveLength(2);
 		release();
 		unregister();
 		view.dispose();

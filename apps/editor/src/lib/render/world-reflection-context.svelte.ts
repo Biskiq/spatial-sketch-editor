@@ -128,6 +128,7 @@ export function provideWorldReflections(
 	let refreshQueued = false;
 	let localEnabled = true;
 	let disposed = false;
+	let documentHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
 	const stageLifetime = new AbortController();
 
 	const installed = () => {
@@ -254,6 +255,8 @@ export function provideWorldReflections(
 	let probeFailureSignature: string | null = null;
 	let probeFailureReason: string | null = null;
 	let probeRunningSignature: string | null = null;
+	const skyContentIdentity = (sky: SceneSkySource | null): string | null =>
+		sky === null ? null : JSON.stringify(sky);
 	const probeSignature = () => `${opticalDependencyRevision}|${illuminationDemandRevision}`;
 	const probePhase = () =>
 		probeController !== null
@@ -303,22 +306,34 @@ export function provideWorldReflections(
 	function armProbe(sky: SceneSkySource | null, delay: number): void {
 		clearProbeTimer();
 		const signature = probeSignature();
+		const skyKey = skyContentIdentity(sky);
 		probeRunningSignature = signature;
 		probeTimer = setTimeout(() => {
 			probeTimer = null;
 			if (disposed || probeRunningSignature !== signature) return;
-			if (untrack(() => illuminationDemand) === 0 || untrack(() => captureSuspended)) {
+			if (
+				untrack(() => illuminationDemand) === 0 ||
+				untrack(() => captureSuspended) ||
+				documentHidden
+			) {
 				probeRunningSignature = null;
 				return;
 			}
 			const currentSky = untrack(() => acceptedSky);
-			if (probeSignature() !== signature || currentSky !== sky) {
-				scheduleProbe();
+			// Sky identity is content, not object reference: an equivalent
+			// republication keeps the same dependency revision and may start.
+			if (probeSignature() !== signature || skyContentIdentity(currentSky) !== skyKey) {
+				probeRunningSignature = null;
+				scheduleProbe(currentSky);
 				return;
 			}
-			if (sky !== null && isGeographicSky(sky)) return;
+			if (currentSky !== null && isGeographicSky(currentSky)) {
+				probeRunningSignature = null;
+				scheduleProbe(currentSky);
+				return;
+			}
 			probeAttempts += 1;
-			runProbeAttempt(sky, signature);
+			runProbeAttempt(currentSky, signature);
 		}, delay);
 	}
 	function runProbeAttempt(sky: SceneSkySource | null, signature: string): void {
@@ -396,9 +411,9 @@ export function provideWorldReflections(
 			cancelProbe();
 			return;
 		}
-		// A hidden or previewing surface does no optical work; its resume effect
-		// schedules the probe again when the surface becomes active.
-		if (untrack(() => captureSuspended)) {
+		// A hidden document or previewing surface does no optical work; its
+		// resume effect or visibility event schedules the probe again when active.
+		if (untrack(() => captureSuspended) || documentHidden) {
 			cancelProbe();
 			return;
 		}
@@ -432,7 +447,12 @@ export function provideWorldReflections(
 		)
 			return;
 		if (roots().length === 0) return;
-		if (probeRunningSignature === signature) return;
+		if (probeRunningSignature === signature) {
+			// A live timer or attempt owns this signature. A stale signature with
+			// neither is stranded and must be re-armed instead of ignored.
+			if (probeTimer !== null || probeController !== null) return;
+			probeRunningSignature = null;
+		}
 		cancelProbe();
 		armProbe(sky, PROBE_FIRST_DELAY_MS);
 	}
@@ -641,15 +661,18 @@ export function provideWorldReflections(
 	const onVisibility = () => {
 		if (typeof document === 'undefined') return;
 		const hidden = document.visibilityState === 'hidden';
+		documentHidden = hidden;
 		opticalCoordinator.setHidden(hidden);
 		if (hidden) {
-			// Hiding aborts the in-flight local capture token; clear the request
-			// gate so a visibility return can retry the same accepted key once.
+			// Hiding aborts the in-flight probe and local capture token; clear the
+			// request gate so a visibility return can retry the same accepted key once.
+			cancelProbe();
 			clearFallbackTimer();
 			captureRequestedKey = null;
 			return;
 		}
 		skylight?.resume();
+		scheduleProbe();
 		if (pendingPlan !== null && installedLocal?.local === undefined) {
 			clearFallbackTimer();
 			requestCapture(true);
@@ -697,7 +720,7 @@ export function provideWorldReflections(
 	$effect(() => {
 		const next = acceptedSky;
 		// A presentation edit can republish an equal sky object; compare content.
-		const identity = next === null ? null : JSON.stringify(next);
+		const identity = skyContentIdentity(next);
 		if (skyIdentity === identity) return;
 		skyIdentity = identity;
 		opticalQueries.invalidate();

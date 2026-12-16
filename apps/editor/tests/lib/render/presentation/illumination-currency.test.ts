@@ -8,11 +8,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   Box3,
+  DataTexture,
   Group,
   Mesh,
+  MeshLambertMaterial,
+  NoColorSpace,
   PerspectiveCamera,
   PlaneGeometry,
+  RGBAFormat,
   Scene,
+  UnsignedByteType,
   type Object3D,
 } from 'three';
 import { createOpticalCapture } from '$lib/render/optics/capture';
@@ -47,6 +52,38 @@ function capturedCard(tubularSegments: number): Group {
   const root = new Group();
   registerOpticalEntity(root, 'x1-fixture:card-asset');
   const mesh = new Mesh(new PlaneGeometry(1, 1, tubularSegments, 1), lambert(0.5));
+  mesh.position.set(1, 1, 1);
+  root.add(mesh);
+  root.updateMatrixWorld(true);
+  return root;
+}
+
+function cutoutCard(alpha: number): Group {
+  const root = new Group();
+  registerOpticalEntity(root, 'x1-fixture:cutout-asset');
+  const pixels = new Uint8Array(4 * 4);
+  for (let i = 0; i < pixels.length; i += 4) {
+    pixels[i] = alpha;
+    pixels[i + 1] = 0;
+    pixels[i + 2] = 0;
+    pixels[i + 3] = 255;
+  }
+  const texture = new DataTexture(pixels, 2, 2, RGBAFormat, UnsignedByteType);
+  texture.colorSpace = NoColorSpace;
+  const material = new MeshLambertMaterial({ alphaTest: 0.5, alphaMap: texture });
+  const mesh = new Mesh(new PlaneGeometry(1, 1), material);
+  mesh.position.set(1, 1, 1);
+  root.add(mesh);
+  root.updateMatrixWorld(true);
+  return root;
+}
+
+function paneCard(colour: string): Group {
+  const root = new Group();
+  registerOpticalEntity(root, 'x1-fixture:pane-asset');
+  const material = new MeshLambertMaterial();
+  material.userData.biskiqOpticalPane = { colour, roughness: 0.2 };
+  const mesh = new Mesh(new PlaneGeometry(1, 1), material);
   mesh.position.set(1, 1, 1);
   root.add(mesh);
   root.updateMatrixWorld(true);
@@ -123,6 +160,21 @@ describe('X1 · optical dependency identity', () => {
 		expect(bounds(a).min.toArray()).toEqual(bounds(b).min.toArray());
 		expect(bounds(a).max.toArray()).toEqual(bounds(b).max.toArray());
 		expect(await dependencyOf([a])).not.toBe(await dependencyOf([b]));
+	});
+
+	it('changes the capture dependency for alpha-cutout coverage changes at equal bounds and slot count', async () => {
+		const clear = cutoutCard(0);
+		const opaque = cutoutCard(255);
+		expect(await dependencyOf([clear])).not.toBe(await dependencyOf([opaque]));
+		// Equal rebuilt coverage content keeps the same identity; runtime UUIDs do not enter.
+		expect(await dependencyOf([cutoutCard(255)])).toBe(await dependencyOf([opaque]));
+	});
+
+	it('changes the capture dependency for thin-sheet transmission changes and keeps equivalent panes stable', async () => {
+		const warm = paneCard('#ff8800');
+		const cool = paneCard('#0044ff');
+		expect(await dependencyOf([warm])).not.toBe(await dependencyOf([cool]));
+		expect(await dependencyOf([paneCard('#ff8800')])).toBe(await dependencyOf([warm]));
 	});
 
 	it('keeps the capture dependency stable for equivalent rebuilt worlds (runtime UUID independent)', async () => {
@@ -232,6 +284,41 @@ describe('X1 · optical dependency identity', () => {
 		if (moved.status !== 'published') throw new Error(moved.status);
 		expect(moved.field.key).not.toBe(first.field.key);
 		expect(moved.field.generation).toBe(2);
+		expect(diffuses).toBe(2);
+	});
+
+	it('does not reuse a cached probe field after an alpha-cutout coverage change', async () => {
+		const scene = new Scene();
+		let diffuses = 0;
+		const solveFor = async (roots: Object3D[], generation: number, reuse?: IlluminationField) => {
+			const dependency = await dependencyOf(roots);
+			const base = fakeProbeClient(dependency);
+			const client = {
+				...base,
+				diffuse: (...args: Parameters<ProbeClient['diffuse']>) => {
+					diffuses += 1;
+					return base.diffuse(...args);
+				},
+			} as ProbeClient;
+			return solvePresentationProbe({
+				client,
+				scene,
+				roots,
+				sky: null,
+				signal: new AbortController().signal,
+				generation,
+				...(reuse === undefined ? {} : { reuse }),
+			});
+		};
+		const first = await solveFor([cutoutCard(0)], 1);
+		if (first.status !== 'published') throw new Error(first.status);
+		const reused = await solveFor([cutoutCard(0)], 2, first.field);
+		expect(reused.status).toBe('reused');
+		const changed = await solveFor([cutoutCard(255)], 2, first.field);
+		expect(changed.status).toBe('published');
+		if (changed.status !== 'published') throw new Error(changed.status);
+		expect(changed.field.key).not.toBe(first.field.key);
+		expect(changed.field.generation).toBe(2);
 		expect(diffuses).toBe(2);
 	});
 
