@@ -21,7 +21,11 @@ import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { DiffuseOptions } from '../diffuse/types';
 import type { GeographicOpticalProduct } from '../geographic-environment';
 import type { Site } from './atlas';
+import type { SiteGrid } from './sampling';
+import type { SkyInput } from './atlas';
 import type { SurfaceVisibility } from './surface-field';
+import { fieldFromDisplay } from '../illumination/display-field';
+import type { IlluminationField } from '../illumination/field';
 
 export type DiffuseClient = {
 	diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome>;
@@ -57,29 +61,36 @@ export type D1Level =
 	| { status: 'published'; display: DisplayProduct; stats: D1Stats; certified: boolean };
 
 /** The job inputs that stay fixed across one run's levels. */
-export function d1Inputs(
+export function d1InputsFrom(
 	world: Scene,
 	entries: ReturnType<typeof readParticipants>,
-	sites: readonly Site[],
+	sites: readonly ({
+		readonly origin: import('../atmosphere/types').Vec3;
+		readonly active: boolean;
+	} | null)[],
+	grid: SiteGrid | null,
 	surface: SurfaceVisibility | undefined,
-	product: GeographicOpticalProduct,
-	direct: string,
+	optical: {
+		readonly sky: SkyInput | null;
+		readonly skyIrradiance?: import('../atmosphere/types').Vec3;
+		readonly key: string;
+	},
 ) {
-	const { sample: _sample, ...field } = product.field;
-	const sky = { field };
 	const punctual = punctualSources(world);
 	return {
-		sky,
+		grid,
+		sky: optical.sky,
 		punctual,
 		reflectance: participantReflectance(entries).table,
+		reflectanceKey: participantReflectance(entries).key,
 		sources: {
-			sky,
+			sky: optical.sky,
 			fog: weatherScenes.get(world)?.volumes,
-			skyIrradiance: product.skyIrradiance,
+			skyIrradiance: optical.skyIrradiance ?? [0, 0, 0],
 			lights: punctual.lights,
-			key: `${direct}#${punctual.key}`,
+			key: `${optical.key}#${punctual.key}`,
 		},
-		sites: sites.map((site) => (site.active ? site.origin : null)),
+		sites: sites.map((site) => (site && site.active ? site.origin : null)),
 		charts: surface
 			? {
 					charts: surface.charts,
@@ -93,6 +104,23 @@ export function d1Inputs(
 				}
 			: null,
 	};
+}
+
+export function d1Inputs(
+	world: Scene,
+	entries: ReturnType<typeof readParticipants>,
+	sites: readonly Site[],
+	surface: SurfaceVisibility | undefined,
+	product: GeographicOpticalProduct,
+	direct: string,
+	grid: SiteGrid | null = null,
+) {
+	const { sample: _sample, ...field } = product.field;
+	return d1InputsFrom(world, entries, sites, grid, surface, {
+		sky: { field },
+		skyIrradiance: product.skyIrradiance,
+		key: direct,
+	});
 }
 
 /**
@@ -122,6 +150,7 @@ export async function solveLevel(
 	inputs: ReturnType<typeof d1Inputs>,
 	level: DisplayLevel,
 	signal: AbortSignal,
+	meter?: TransportMeter,
 ): Promise<D1Level> {
 	const outcome = await client.diffuse(
 		{
@@ -139,6 +168,7 @@ export async function solveLevel(
 				sites: inputs.sites,
 				charts: inputs.charts,
 				sky: inputs.sky,
+				components: true,
 			},
 		},
 		signal,
@@ -163,6 +193,7 @@ export async function solveLevel(
 		memory: result.work.memory,
 		direct: result.display?.stats.direct ?? null,
 	};
+	meter?.record(stats.memory);
 	// A lossless component withheld its solution: the stage keeps LF5's direct sky.
 	if (result.quality === 'invalid') return { status: 'invalid', reason: result.status, stats };
 	if (result.quality === 'unsupported' || !result.display)
@@ -205,10 +236,8 @@ export type D1StageOptions = {
 	readonly publish: () => void;
 	readonly request: () => void;
 	readonly optical: DiffuseClient;
-	/** I2: the worker's retained transport bytes are metered here. */
-	readonly capacity?: () => OpticalCapacity;
-	/** A measured overrun: the owner sheds optional display detail. */
-	readonly onPressure?: () => void;
+	/** I2: the owner's meter of the worker's retained transport bytes. */
+	readonly meter?: TransportMeter;
 };
 
 type Entries = ReturnType<typeof readParticipants>;
@@ -239,11 +268,15 @@ const settledOf = (inputs: ReturnType<typeof d1Inputs>, stats: D1Stats): D1Settl
  * asks the owner to shed optional display detail, since shedding cannot undo a
  * peak that has already passed and would only start another rebuild.
  */
-export function transportMeter(options: Pick<D1StageOptions, 'capacity' | 'onPressure'>) {
+export function transportMeter(options: {
+	readonly capacity: () => OpticalCapacity;
+	/** A measured overrun: the owner sheds optional display detail. */
+	readonly onPressure?: () => void;
+}) {
 	let lease: CapacityLease | null = null;
 	return {
 		record(memory: MemoryLedger | null) {
-			if (!memory || !options.capacity) return;
+			if (!memory) return;
 			// The physical transport problem is required state, charged even over the limit.
 			lease ??= options.capacity().require('d1-transport', { gpu: 0, cpu: 0 });
 			lease.commit({ gpu: 0, cpu: memory.peak });
@@ -258,6 +291,8 @@ export function transportMeter(options: Pick<D1StageOptions, 'capacity' | 'onPre
 	};
 }
 
+export type TransportMeter = ReturnType<typeof transportMeter>;
+
 export function createD1Stage(options: D1StageOptions) {
 	const { receiver, roots, scene, optical } = options;
 	let installed: string | null = null;
@@ -268,7 +303,8 @@ export function createD1Stage(options: D1StageOptions) {
 	let running = false;
 	let aborted = false;
 	let settled: D1Settled | null = null;
-	const meter = transportMeter(options);
+	/** The read-only presentation illumination of the display on screen. */
+	let activeField: IlluminationField | null = null;
 	const stats = {
 		transport: 'd1' as const,
 		withheld: false,
@@ -294,8 +330,12 @@ export function createD1Stage(options: D1StageOptions) {
 		return `${JSON.stringify(weatherScenes.get(world)?.volumes)}#${bounceKey(entries, world, receiver.contentKey)}#${participantReflectance(entries).key}`;
 	}
 
-	function show(display: DisplayProduct | null) {
+	/** Publication serial for the read-only illumination field of this stage. */
+	let fieldGeneration = 0;
+
+	function show(display: DisplayProduct | null, field: IlluminationField | null = null) {
 		if (display === null) settled = null;
+		activeField = display === null ? null : field;
 		const weather = display?.weather;
 		stats.weather = weather
 			? { fog: weather.fog?.volumes.length ?? 0, rain: weather.rain?.amount ?? 0 }
@@ -329,14 +369,15 @@ export function createD1Stage(options: D1StageOptions) {
 		key: string,
 		entries: Entries,
 		sites: readonly Site[],
+		grid: SiteGrid | null,
 		product: GeographicOpticalProduct,
 		signal: AbortSignal,
 	) {
-		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct);
+		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct, grid);
 		/** The coarse product on screen in this run converged. */
 		let coarseCertified = false;
 		for (const level of ['coarse', 'fine'] as const) {
-			const solved = await solveLevel(optical, inputs, level, signal);
+			const solved = await solveLevel(optical, inputs, level, signal, options.meter);
 			signal.throwIfAborted();
 			if (solved.status === 'refused') {
 				// Suspended capture, obsolete acceptance or worker loss: LF5 stays valid, LF3
@@ -352,7 +393,6 @@ export function createD1Stage(options: D1StageOptions) {
 				return options.request();
 			}
 			stats.d1 = solved.stats;
-			meter.record(solved.stats.memory);
 			const decision = levelDecision(level, solved, coarseCertified);
 			if (decision === 'keep-coarse' || decision === 'fallback') {
 				failed = solved.status === 'invalid' ? solved.reason : 'unconverged';
@@ -372,7 +412,32 @@ export function createD1Stage(options: D1StageOptions) {
 				show(null);
 				return options.publish();
 			}
-			show(solved.display);
+			const gridKey = inputs.grid
+				? [
+						inputs.grid.count,
+						inputs.grid.origin.map((value) => Math.round(value * 1e6) / 1e6).join(','),
+						inputs.grid.dimensions.map((value) => Math.round(value * 1e6) / 1e6).join(','),
+						Math.round(inputs.grid.spacing * 1e6) / 1e6,
+					].join('|')
+				: 'no-grid';
+			show(
+				solved.display,
+				fieldFromDisplay({
+					product: solved.display,
+					grid: inputs.grid,
+					sites: inputs.sites,
+					charts: inputs.charts,
+					// Stable optical input identity; coarse and fine share it.
+					key: `lf6-d1|${inputs.sources.key}|${inputs.reflectanceKey}|${gridKey}`,
+					// Every publication has its own serial, even with equal inputs.
+					generation: ++fieldGeneration,
+					qualified:
+						level === 'fine' &&
+						solved.stats.quality === 'qualified' &&
+						solved.stats.labels.length === 0,
+					source: 'lf6-d1-display',
+				}),
+			);
 			settled = level === 'fine' ? settledOf(inputs, solved.stats) : null;
 			stats[level] += 1;
 			provisional = level === 'coarse';
@@ -398,7 +463,7 @@ export function createD1Stage(options: D1StageOptions) {
 		async run(
 			direct: string,
 			revision: number | string,
-			tier: { sites: readonly Site[] },
+			tier: { sites: readonly Site[]; grid?: SiteGrid | null },
 			product: GeographicOpticalProduct,
 			signal: AbortSignal,
 		): Promise<void> {
@@ -413,7 +478,17 @@ export function createD1Stage(options: D1StageOptions) {
 			settled = null;
 			lastRadiance = radiance;
 			try {
-				await levels(world, direct, radiance, key, entries, tier.sites, product, signal);
+				await levels(
+					world,
+					direct,
+					radiance,
+					key,
+					entries,
+					tier.sites,
+					tier.grid ?? null,
+					product,
+					signal,
+				);
 			} catch (error) {
 				if (signal.aborted) {
 					stats.cancellations += 1;
@@ -443,7 +518,9 @@ export function createD1Stage(options: D1StageOptions) {
 			installed = null;
 			provisional = false;
 			settled = null;
+			activeField = null;
 		},
+		illumination: () => activeField,
 		/** The fine D1 level on screen, or null (G3 then waits). */
 		settled: () => settled,
 		running: () => running,
@@ -454,6 +531,6 @@ export function createD1Stage(options: D1StageOptions) {
 		},
 		pending: () => installed === null && failed === null && scene() !== null,
 		stats: () => ({ ...stats, installed: installed !== null, provisional, failed }),
-		dispose: () => meter.release(),
+		dispose: () => options.meter?.release(),
 	};
 }

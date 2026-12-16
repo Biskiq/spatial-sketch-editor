@@ -86,6 +86,8 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		y: number;
 		mode: 'pan' | 'orbit' | 'adapter' | 'host' | 'slice-draw';
 	} | null>(null);
+	/** Bumped when the press tracker changes outside a drag, so readers re-derive. */
+	let pressRevision = $state(0);
 	const hover = createStageHover({
 		input,
 		dragging: () => drag !== null,
@@ -149,6 +151,7 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 	 */
 	function abortGesture(): void {
 		input.press.abort();
+		pressRevision += 1;
 		if (drag?.mode === 'slice-draw') input.sliceDraw()?.cancel();
 		endPinch();
 		endGesture();
@@ -161,6 +164,11 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 	 * the viewport's own pointercancel seam instead of guessing pointer id 1.
 	 */
 	function capturedPointers(): number[] {
+		// Both reads are reactive: the Canvas' previewing derivation must
+		// re-evaluate when a Stage gesture starts, ends, and when its click
+		// consumes the press owner.
+		void drag;
+		void pressRevision;
 		const ids = new Set<number>();
 		const owner = input.press.owner();
 		if (owner !== null) ids.add(owner);
@@ -740,7 +748,9 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		// A pan or orbit drag ends with a click too; it moved the view, so it must not
 		// also select (or report that nothing was selectable). The decision is consumed
 		// here, after the pointer sequence has ended, and only by the pointer it belongs to.
-		if (!input.press.decide({ x: event.clientX, y: event.clientY }, pointerIdOf(event))) return;
+		const decided = input.press.decide({ x: event.clientX, y: event.clientY }, pointerIdOf(event));
+		pressRevision += 1;
+		if (!decided) return;
 		// The unfolded display is the addressed surface. A click that missed it must
 		// not select the canonical Wall/Opening drawn behind the sheet (and so must
 		// not disagree with the pointer pick); an empty click stays non-selecting.

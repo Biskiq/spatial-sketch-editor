@@ -42,6 +42,7 @@ function fake(overrides: Partial<Record<keyof LookAuthoring, unknown>> = {}): Lo
 		looks: SCENE_LOOK_STARTS as readonly SceneLookStart[],
 		activeLook: null,
 		treatment: undefined,
+		presentation: null,
 		previousEnvironment: null,
 		palette: [],
 		adoptionPlan: null,
@@ -50,6 +51,7 @@ function fake(overrides: Partial<Record<keyof LookAuthoring, unknown>> = {}): Lo
 		canAdopt: false,
 		applyLook: vi.fn(),
 		setTreatment: vi.fn(),
+		setPresentation: vi.fn(),
 		restorePrevious: vi.fn(),
 		beginAdoption: vi.fn(),
 		cancelAdoption: vi.fn(),
@@ -109,6 +111,36 @@ describe('the Looks tab', () => {
 		expect(root.textContent).toContain('one matte clay surface');
 		button(root, 'Natural').click();
 		expect(look.setTreatment).toHaveBeenCalledWith('natural');
+	});
+
+	it('switches Physical, Illustrated and Painterly through the accepted presentation writer', async () => {
+		const physical = fake();
+		const first = render(physical);
+		await tick();
+		expect(button(first, 'Physical').getAttribute('aria-pressed')).toBe('true');
+		expect(first.querySelector('[data-style-reading]')?.textContent).toContain('Physical');
+		button(first, 'Illustrated').click();
+		expect(physical.setPresentation).toHaveBeenCalledWith('illustrated');
+		unmount(mounted!);
+		mounted = null;
+
+		const painterly = fake({
+			presentation: {
+				kind: 'painterly',
+				seed: 11417,
+				markMeters: 0.28,
+				edge: 0.28,
+				tone: 0.3,
+				palette: 'warm-cool',
+				bounce: { kind: 'artistic', firstDiffuse: 1.35, higherDiffuse: 1.6 },
+			}
+		});
+		const second = render(painterly);
+		await tick();
+		expect(button(second, 'Painterly').getAttribute('aria-pressed')).toBe('true');
+		expect(second.querySelector('[data-style-reading]')?.textContent).toContain('painted sketch');
+		button(second, 'Physical').click();
+		expect(painterly.setPresentation).toHaveBeenCalledWith('physical');
 	});
 
 	it('offers Previous only when an environment was captured', async () => {

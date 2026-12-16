@@ -105,7 +105,7 @@ describe('C1 · solid-wood/v1 family dispatch, validation and version refusal', 
 		if (!badWood.success) {
 			expect(badWood.issues[0]?.code).toBe('unknown-profile');
 		}
-		expect(SCENE_UNIT_FORMAT_VERSION).toBe(25);
+		expect(SCENE_UNIT_FORMAT_VERSION).toBe(26);
 		expect(RESOURCE_UNIT_FORMAT_VERSION).toBe(12);
 		const oldScene = validateCameraFreeScenePayload({
 			formatVersion: 21,

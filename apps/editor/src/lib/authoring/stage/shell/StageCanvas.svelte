@@ -6,16 +6,15 @@
 	 *
 	 * There is a single Threlte `<Canvas>` for every reading (Plan and 3D) and every
 	 * lens: a reading flip or a lens change re-evaluates the camera, it never
-	 * launches a second renderer or a second scene. Canonical Layout and the existing
-	 * Scene render through the same runtime-safe adapters the visitor runtime uses
-	 * (the Junction-aware wall mesh builders and the scene entity/material
-	 * resolution), so editor and visitor geometry cannot drift.
+	 * launches a second renderer or scene. Canonical Layout and the existing Scene
+	 * render through the same runtime-safe adapters the visitor runtime uses (the
+	 * Junction-aware wall mesh builders and the scene entity/material resolution),
+	 * so editor and visitor geometry cannot drift.
 	 *
 	 * The shadow-map type is selected **explicitly** as the landed r186 upgrade does
 	 * (`PCFShadowMap`); the removed PCFSoft filtering path is never reachable through
 	 * a boolean `shadows`. Tone mapping is named for the same reason: Threlte would
-	 * otherwise apply its `AgXToneMapping` default, and Gate A accepted
-	 * `NoToneMapping` (see `CANVAS_TONE_MAPPING`).
+	 * otherwise apply `AgXToneMapping`, and Gate A accepted `NoToneMapping`.
 	 */
 	import { T } from '@threlte/core';
 	import WorldReflectionScope from '$lib/render/WorldReflectionScope.svelte';
@@ -58,6 +57,7 @@ import StageMatGround from './StageMatGround.svelte';
 	import type { TextureLoadScope } from '$lib/render/resources/texture-store';
 	import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 	import StageEntities from './StageEntities.svelte';
+	import StyleOverlayBound from '$lib/render/StyleOverlayBound.svelte';
 	import StageStudioMute from './StageStudioMute.svelte';
 	import StageFormGhost from './StageFormGhost.svelte';
 	import StagePrimitiveGhost from './StagePrimitiveGhost.svelte';
@@ -90,9 +90,7 @@ import StageMatGround from './StageMatGround.svelte';
 		mergeLightPreview,
 		type StageLightPreview
 	} from '../stage-light-preview.svelte';
-
 	function _ignoreRaycast(): void {}
-
 	let {
 		geometry,
 		voids = [],
@@ -104,6 +102,7 @@ import StageMatGround from './StageMatGround.svelte';
 		evaluation,
 		ghosts = [],
 		modelUrls = null,
+		modelPins = null,
 		textureScope = null,
 		textureRevision = 0,
 		artworkScope = null,
@@ -172,8 +171,9 @@ import StageMatGround from './StageMatGround.svelte';
 		evaluation: ViewportEvaluation | null;
 		/** Adapter-proposed poses, drawn here by the one Canvas. */
 		ghosts?: readonly StageGhostMesh[];
-		/** Resolved approved creator-model bytes, owned by the route's session. */
+		/** Resolved approved creator-model bytes and pin hashes, owned by the route's session. */
 		modelUrls?: ReadonlyMap<string, string> | null;
+		modelPins?: ReadonlyMap<string, string> | null;
 		/** The route's authenticated project texture scope (S4b). */
 		textureScope?: TextureLoadScope | null;
 		/** Bumped by a targeted texture Retry. */
@@ -518,8 +518,8 @@ import StageMatGround from './StageMatGround.svelte';
 			onIdentity={scenePick.registerLayoutIdentity} />
 	</T.Group>
 	{/if}
-	<!-- The unfolded Wall's own developed body. It is a Canvas child,
-		not a second scene, and never a registered pick root. -->
+	<StyleOverlayBound {geometry} {scene} {modelUrls} {modelPins} surface="stage" />
+	<!-- The unfolded Wall's body: a Canvas child, never a pick root. -->
 	<StageWallDevelopment {geometry} {datumMeters} {layoutRevision}
 		selected={selection?.reference.domain === 'layout' && selection.reference.subject.kind === 'wall' &&
 			selection.reference.subject.id === unfoldedWallId}

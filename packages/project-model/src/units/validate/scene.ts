@@ -12,6 +12,17 @@ import { sameSkySource } from '../geographic-sky';
 import { SCENE_SKY_DEFAULT } from '../sky-presets';
 import {
 	SCENE_PALETTE_MAX_SLOTS,
+	SCENE_PRESENTATION_BOUNCE_GAIN_MAX,
+	SCENE_PRESENTATION_EDGE_MAX,
+	SCENE_PRESENTATION_EDGE_MIN,
+	SCENE_PRESENTATION_KINDS,
+	SCENE_PRESENTATION_MARK_METERS_MAX,
+	SCENE_PRESENTATION_MARK_METERS_MIN,
+	SCENE_PRESENTATION_PALETTES,
+	SCENE_PRESENTATION_SEED_MAX,
+	SCENE_PRESENTATION_TONE_MAX,
+	SCENE_PRESENTATION_TONE_MIN,
+	LEGACY_SCENE_UNIT_FORMAT_VERSION,
 	SCENE_REPRODUCTION_EV_MAX,
 	SCENE_REPRODUCTION_EV_MIN,
 	SCENE_REPRODUCTION_KINDS,
@@ -21,6 +32,8 @@ import {
 	type SceneEnvironment,
 	type SceneExposureHold,
 	type ScenePaletteSlot,
+	type ScenePresentation,
+	type ScenePresentationBounce,
 	type SceneReproduction,
 	type SceneSky,
 	type SceneSkySource,
@@ -216,9 +229,161 @@ export function validateSceneReproduction(
 		: { success: true, value, ignoredOptionalExtensions: [] };
 }
 
-export function readEnvironment(reader: ShapeReader, input: unknown): SceneEnvironment | undefined {
+function readBoundedNumber(
+	reader: ShapeReader,
+	value: unknown,
+	path: string,
+	min: number,
+	max: number,
+	integer = false,
+): number {
+	if (
+		typeof value === 'number' &&
+		Number.isFinite(value) &&
+		value >= min &&
+		value <= max &&
+		(!integer || Number.isInteger(value))
+	)
+		return value + 0;
+	reader.problem(
+		path,
+		'invalid_value',
+		`${path} must be ${integer ? 'an integer ' : ''}within [${min}, ${max}]`,
+	);
+	return min;
+}
+
+/** Strict read of the Scene 26 expressive presentation record. */
+export function readPresentation(
+	reader: ShapeReader,
+	input: unknown,
+	path = '$.environment.presentation',
+): ScenePresentation | undefined {
+	const record = reader.object(input, path, [
+		'kind',
+		'seed',
+		'markMeters',
+		'edge',
+		'tone',
+		'palette',
+		'bounce',
+	]);
+	if (record === null) return undefined;
+	const kind = SCENE_PRESENTATION_KINDS.find((choice) => choice === record.kind);
+	if (kind === undefined) {
+		reader.problem(
+			`${path}.kind`,
+			'invalid_value',
+			`${path}.kind must be one of ${SCENE_PRESENTATION_KINDS.join(', ')}`,
+		);
+	}
+	const palette = SCENE_PRESENTATION_PALETTES.find((choice) => choice === record.palette);
+	if (palette === undefined) {
+		reader.problem(
+			`${path}.palette`,
+			'invalid_value',
+			`${path}.palette must be one of ${SCENE_PRESENTATION_PALETTES.join(', ')}`,
+		);
+	}
+	const seed = readBoundedNumber(
+		reader,
+		record.seed,
+		`${path}.seed`,
+		0,
+		SCENE_PRESENTATION_SEED_MAX,
+		true,
+	);
+	const markMeters = readBoundedNumber(
+		reader,
+		record.markMeters,
+		`${path}.markMeters`,
+		SCENE_PRESENTATION_MARK_METERS_MIN,
+		SCENE_PRESENTATION_MARK_METERS_MAX,
+	);
+	const edge = readBoundedNumber(
+		reader,
+		record.edge,
+		`${path}.edge`,
+		SCENE_PRESENTATION_EDGE_MIN,
+		SCENE_PRESENTATION_EDGE_MAX,
+	);
+	const tone = readBoundedNumber(
+		reader,
+		record.tone,
+		`${path}.tone`,
+		SCENE_PRESENTATION_TONE_MIN,
+		SCENE_PRESENTATION_TONE_MAX,
+	);
+	let bounce: ScenePresentationBounce | undefined;
+	if (record.bounce !== undefined) {
+		const bounceRecord = reader.object(record.bounce, `${path}.bounce`, [
+			'kind',
+			'firstDiffuse',
+			'higherDiffuse',
+		]);
+		if (bounceRecord !== null) {
+			if (bounceRecord.kind !== 'artistic') {
+				reader.problem(
+					`${path}.bounce.kind`,
+					'invalid_value',
+					`${path}.bounce.kind must be "artistic"`,
+				);
+			}
+			bounce = {
+				kind: 'artistic',
+				firstDiffuse: readBoundedNumber(
+					reader,
+					bounceRecord.firstDiffuse,
+					`${path}.bounce.firstDiffuse`,
+					0,
+					SCENE_PRESENTATION_BOUNCE_GAIN_MAX,
+				),
+				higherDiffuse: readBoundedNumber(
+					reader,
+					bounceRecord.higherDiffuse,
+					`${path}.bounce.higherDiffuse`,
+					0,
+					SCENE_PRESENTATION_BOUNCE_GAIN_MAX,
+				),
+			};
+		}
+	}
+	if (kind === undefined || palette === undefined) return undefined;
+	return {
+		kind,
+		seed,
+		markMeters,
+		edge,
+		tone,
+		palette,
+		...(bounce === undefined ? {} : { bounce }),
+	};
+}
+
+export function validateScenePresentation(
+	input: unknown,
+	path = '$.environment.presentation',
+): ShapeValidation<ScenePresentation> {
+	const reader = new ShapeReader();
+	const value = readPresentation(reader, input, path);
+	return value === null || value === undefined || reader.issues.length !== 0
+		? { success: false, issues: reader.issues }
+		: { success: true, value, ignoredOptionalExtensions: [] };
+}
+
+export function readEnvironment(
+	reader: ShapeReader,
+	input: unknown,
+	allowPresentation = true,
+): SceneEnvironment | undefined {
 	const path = '$.environment';
-	const record = reader.object(input, path, ['sky', 'treatment', 'reproduction', 'exposureHold']);
+	const record = reader.object(input, path, [
+		'sky',
+		'treatment',
+		'reproduction',
+		'exposureHold',
+		'presentation',
+	]);
 	if (record === null) return undefined;
 	let sky: SceneSkySource | undefined;
 	if ('sky' in record) {
@@ -246,11 +411,24 @@ export function readEnvironment(reader: ShapeReader, input: unknown): SceneEnvir
 		exposureHold =
 			readExposureHold(reader, record.exposureHold, `${path}.exposureHold`) ?? undefined;
 	}
+	let presentation: ScenePresentation | undefined;
+	if ('presentation' in record) {
+		if (!allowPresentation) {
+			reader.problem(
+				`${path}.presentation`,
+				'invalid_environment_field',
+				`${path}.presentation requires Scene ${SCENE_UNIT_FORMAT_VERSION}`,
+			);
+		} else {
+			presentation = readPresentation(reader, record.presentation, `${path}.presentation`);
+		}
+	}
 	if (
 		sky === undefined &&
 		treatment === undefined &&
 		reproduction === undefined &&
-		exposureHold === undefined
+		exposureHold === undefined &&
+		presentation === undefined
 	)
 		return undefined;
 	return {
@@ -258,6 +436,7 @@ export function readEnvironment(reader: ShapeReader, input: unknown): SceneEnvir
 		...(treatment === undefined ? {} : { treatment }),
 		...(reproduction === undefined ? {} : { reproduction }),
 		...(exposureHold === undefined ? {} : { exposureHold }),
+		...(presentation === undefined ? {} : { presentation }),
 	};
 }
 
@@ -533,7 +712,9 @@ export function validateCameraFreeScenePayload(
 		'surfaceFinishes',
 	]);
 	if (record === null) return failed(reader);
-	if (record.formatVersion !== SCENE_UNIT_FORMAT_VERSION) {
+	const legacy =
+		record.formatVersion === LEGACY_SCENE_UNIT_FORMAT_VERSION && SCENE_UNIT_FORMAT_VERSION === 26;
+	if (record.formatVersion !== SCENE_UNIT_FORMAT_VERSION && !legacy) {
 		reader.problem(
 			'$.formatVersion',
 			'unsupported_format_version',
@@ -544,7 +725,9 @@ export function validateCameraFreeScenePayload(
 	const fog = record.fog === undefined ? undefined : readFog(reader, record.fog);
 	const palette = record.palette === undefined ? undefined : readPalette(reader, record.palette);
 	const environment =
-		record.environment === undefined ? undefined : readEnvironment(reader, record.environment);
+		record.environment === undefined
+			? undefined
+			: readEnvironment(reader, record.environment, !legacy);
 	if (reader.issues.length > 0) return failed(reader);
 	// The unit has already checked its own version above, so this is the one
 	// private project-Scene entity projection: `fixtureGlow` is admitted here and

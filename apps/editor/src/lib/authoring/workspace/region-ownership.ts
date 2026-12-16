@@ -54,6 +54,7 @@ export const REGION_KEY_OWNER = {
 		evaluation: 'core',
 		ghosts: 'core',
 		modelUrls: 'core',
+		modelPins: 'core',
 		textureScope: 'core',
 		textureRevision: 'core',
 		artworkScope: 'artwork',

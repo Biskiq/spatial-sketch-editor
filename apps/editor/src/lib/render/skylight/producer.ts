@@ -24,7 +24,7 @@ import { createVisibilityCapture, VISIBILITY_TARGET_BYTES } from './visibility-c
 import { createVisibilityScene } from './visibility-scene';
 import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
-import { createD1Stage, type DiffuseClient } from './bounce-d1';
+import { createD1Stage, type DiffuseClient, transportMeter } from './bounce-d1';
 import { createBounceStage } from './bounce-stage';
 import type { OpticalPurpose, OpticalWorkToken } from '../optics/coordinator';
 
@@ -380,9 +380,11 @@ export function createSpatialSkylight(
 		? createD1Stage({
 				...stage,
 				optical,
-				capacity: () => owner.opticalCapacity,
-				// A measured worker overrun halves optional fine pages, never transport.
-				onPressure: () => surfaces.pressure() && request(),
+				meter: transportMeter({
+					capacity: () => owner.opticalCapacity,
+					// A measured worker overrun halves optional fine pages, never transport.
+					onPressure: () => surfaces.pressure() && request(),
+				}),
 			})
 		: createBounceStage(stage);
 
@@ -547,6 +549,8 @@ export function createSpatialSkylight(
 			!animating &&
 			failed === null &&
 			(!settledFor(illuminationKey(input)) || bounce.pending()),
+		/** The read-only illumination of the display on screen (D1 only). */
+		illumination: () => ('illumination' in bounce ? bounce.illumination() : null),
 		stats: () =>
 			producerStats(
 				stats,

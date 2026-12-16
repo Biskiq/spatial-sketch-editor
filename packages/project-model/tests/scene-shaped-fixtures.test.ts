@@ -127,7 +127,7 @@ describe('admission', () => {
 	});
 
 	it('refuses the previous Scene version', () => {
-		const result = validateCameraFreeScenePayload({ ...scene(area()), formatVersion: SCENE_UNIT_FORMAT_VERSION - 1 });
+		const result = validateCameraFreeScenePayload({ ...scene(area()), formatVersion: SCENE_UNIT_FORMAT_VERSION - 2 });
 		expect(codes(result)).toContain('unsupported_format_version');
 	});
 });

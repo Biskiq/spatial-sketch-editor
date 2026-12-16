@@ -10,7 +10,10 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
-import { creatorModelResourceEntry } from '@portfolio/project-model/scene-planning';
+import {
+	creatorModelResourceEntry,
+	shippedModelResourceEntry,
+} from '@portfolio/project-model/scene-planning';
 
 import {
 	approvedModelPins,
@@ -71,6 +74,45 @@ describe('approved model bytes', () => {
 			{ assetId: 'model-a', hash: HASH },
 			{ assetId: 'model-b', hash: HASH_B }
 		]);
+	});
+
+	it('resolves a pinned shipped asset to its static file without an API fetch', async () => {
+		const shipped = shippedModelResourceEntry('fixture-lantern-chandelier-01');
+		if (shipped === null) throw new Error('the shipped lantern fixture is not pinned');
+		const envelope = envelopeWith([
+			shipped.resource as unknown as ReturnType<typeof entry>['resource'],
+		]);
+		const hash = shipped.resource.contentRevision!.slice('sha256-'.length);
+		expect(approvedModelPins(envelope)).toEqual([
+			{
+				assetId: 'fixture-lantern-chandelier-01',
+				hash,
+				url: '/models/fixtures/fixture-lantern-chandelier-01.glb',
+			},
+		]);
+		const sources = await resolveApprovedModels({
+			envelope,
+			projectId: 'project-1',
+			apiOrigin: '',
+			client: null,
+		});
+		expect(sources.urls.get('fixture-lantern-chandelier-01')).toBe(
+			'/models/fixtures/fixture-lantern-chandelier-01.glb',
+		);
+		expect(sources.failures.size).toBe(0);
+		sources.dispose();
+	});
+
+	it('refuses a shipped asset whose content revision is not the pinned revision', () => {
+		const shipped = shippedModelResourceEntry('fixture-lantern-chandelier-01');
+		if (shipped === null) throw new Error('the shipped lantern fixture is not pinned');
+		const envelope = envelopeWith([
+			{
+				...shipped.resource,
+				contentRevision: `sha256-${'0'.repeat(64)}`,
+			} as unknown as ReturnType<typeof entry>['resource'],
+		]);
+		expect(approvedModelPins(envelope)).toEqual([]);
 	});
 
 	it('shares one immutable URL per content hash and revokes exactly what it acquired', async () => {

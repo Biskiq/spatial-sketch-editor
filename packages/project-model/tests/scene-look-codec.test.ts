@@ -32,7 +32,7 @@ function issues(input: unknown) {
 describe('Scene unit payload', () => {
 	it('admits the current Scene format and refuses any other version', () => {
 		expect(validateCameraFreeScenePayload(payload()).success).toBe(true);
-		for (const formatVersion of [SCENE_UNIT_FORMAT_VERSION - 1, SCENE_UNIT_FORMAT_VERSION + 1]) {
+		for (const formatVersion of [SCENE_UNIT_FORMAT_VERSION - 2, SCENE_UNIT_FORMAT_VERSION + 1]) {
 			expect(issues({ ...payload(), formatVersion })).toContainEqual(
 				expect.objectContaining({ code: 'unsupported_format_version', path: '$.formatVersion' })
 			);

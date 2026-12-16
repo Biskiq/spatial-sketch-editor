@@ -59,6 +59,7 @@ import { directionSet } from './directions';
 import { chartSamples } from './display-pages';
 import { castPoint, type PointRays, refresh } from './display-rays';
 import { packBank, packDirectBank } from './display-pack';
+import { directTotalAt } from './direct-total';
 import { stream } from './random';
 
 const UP_NORMAL: Vec3 = [0, 1, 0];
@@ -94,13 +95,15 @@ export type DisplayProduct = {
 		exponent: number;
 		surface: { values: Uint16Array; decode: number } | null;
 	} | null;
-	/** Linear RGB per (point, normal): sky, one reflection, further reflections, and
-	 * the installed settled direct correction. */
+	/** Linear RGB per (point, normal): sky, one reflection, further reflections,
+	 * the installed settled direct correction, and the complete direct irradiance
+	 * from every emitter family without bounce attribution. */
 	components: {
 		sky: Float32Array;
 		bounceOne: Float32Array;
 		remaining: Float32Array;
 		direct: Float32Array;
+		directTotal?: Float32Array;
 		normals: number;
 	} | null;
 	stats: {
@@ -426,6 +429,7 @@ export async function gatherDisplay(
 	const componentFirst: number[] = [];
 	const componentRest: number[] = [];
 	const componentDirect: number[] = [];
+	const componentDirectTotal: number[] = [];
 	let peak = 0;
 	const record = (rays: PointRays, normals: readonly Vec3[]) => {
 		const { total, parts } = radiance(rays);
@@ -434,6 +438,22 @@ export async function gatherDisplay(
 			directCorrection(settled, rays.direct, rays.origin, normal, correction);
 			return correction;
 		});
+		let fullDirect: Float64Array | null = null;
+		if (request.components) {
+			const totalWork: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
+			fullDirect = directTotalAt(scene, lights, rays.origin, normals, {
+				offset,
+				samples: directSamples,
+				seed,
+				key: `${request.level}:${rays.origin.join(',')}:${normals.length}`,
+				fog: solved.fog,
+				weather: request.sky?.field.weather,
+				work: totalWork,
+			});
+			work.rays += totalWork.rays;
+			work.triangles += totalWork.triangles;
+			stats.uncertain += totalWork.uncertain;
+		}
 		for (const v of total) peak = Math.max(peak, v);
 		const out = new Float64Array(3 * normals.length);
 		const direct = new Float64Array(3 * normals.length);
@@ -447,6 +467,13 @@ export async function gatherDisplay(
 				componentFirst.push(...integrate(rays, parts.first, n));
 				componentRest.push(...integrate(rays, parts.rest, n));
 				componentDirect.push(...corrections[i]!);
+				if (fullDirect) {
+					componentDirectTotal.push(
+						fullDirect[i * 3]!,
+						fullDirect[i * 3 + 1]!,
+						fullDirect[i * 3 + 2]!,
+					);
+				}
 			});
 		stats.points++;
 		return { values: out, direct };
@@ -511,6 +538,7 @@ export async function gatherDisplay(
 						bounceOne: Float32Array.from(componentFirst),
 						remaining: Float32Array.from(componentRest),
 						direct: Float32Array.from(componentDirect),
+						directTotal: Float32Array.from(componentDirectTotal),
 						normals: componentSky.length / 3,
 					}
 				: null,

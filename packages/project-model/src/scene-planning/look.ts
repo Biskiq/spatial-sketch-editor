@@ -71,20 +71,28 @@ export function createSceneLookApplyPlanner(): DomainPlanner<ProjectEnvelope> {
 			const treatment = look.treatment;
 			const seedsPalette =
 				(scene.palette === undefined || scene.palette.length === 0) && look.palette.length > 0;
-			// The display response and meter hold are not part of a Look.
+			// The display response, meter hold and expressive presentation are not part of a Look.
 			const reproduction = previous?.reproduction;
 			const exposureHold = previous?.exposureHold;
+			const presentation = previous?.presentation;
 			if (
 				!seedsPalette &&
 				sameEnvironment(
 					previous,
-					buildEnvironment(valid.value, treatment, reproduction, exposureHold),
+					buildEnvironment(valid.value, treatment, reproduction, exposureHold, presentation),
 				)
 			) {
 				return refuse('no-change', 'The World already uses this Look.');
 			}
 
-			let data = sceneWithEnvironment(scene, valid.value, treatment, reproduction, exposureHold);
+			let data = sceneWithEnvironment(
+				scene,
+				valid.value,
+				treatment,
+				reproduction,
+				exposureHold,
+				presentation,
+			);
 			if (seedsPalette) data = { ...data, palette: [...sceneLookPaletteSlots(look)] };
 			return prepared(
 				request,
@@ -136,6 +144,7 @@ export function createSceneTreatmentSetPlanner(): DomainPlanner<ProjectEnvelope>
 				treatment,
 				previous?.reproduction,
 				previous?.exposureHold,
+				previous?.presentation,
 			);
 			return prepared(
 				request,
@@ -184,14 +193,23 @@ export function createSceneLookRestorePlanner(): DomainPlanner<ProjectEnvelope> 
 			if (reader.issues.length !== 0) {
 				return refuse('invalid-payload', 'The saved environment is not valid', reader.issues);
 			}
-			// Previous (A/B) restores the Look; display response and meter hold stay as chosen.
+			// Previous (A/B) restores the Look; display response, meter hold and
+			// expressive presentation stay as chosen.
 			const reproduction = scene.environment?.reproduction;
 			const exposureHold = scene.environment?.exposureHold;
-			const next = buildEnvironment(sky, treatment, reproduction, exposureHold);
+			const presentation = scene.environment?.presentation;
+			const next = buildEnvironment(sky, treatment, reproduction, exposureHold, presentation);
 			if (sameEnvironment(scene.environment, next)) {
 				return refuse('no-change', 'That Environment is already in place.');
 			}
-			const data = sceneWithEnvironment(scene, sky, treatment, reproduction, exposureHold);
+			const data = sceneWithEnvironment(
+				scene,
+				sky,
+				treatment,
+				reproduction,
+				exposureHold,
+				presentation,
+			);
 			return prepared(
 				request,
 				unitSceneCandidate(request, data),

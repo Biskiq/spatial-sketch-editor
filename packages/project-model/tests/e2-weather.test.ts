@@ -64,7 +64,7 @@ it('preserves the stopped Observatory through canonical envelope bytes and refus
 	expect(read.envelope.units.scene.data).toEqual(scene);
 	expect(await verifyUnitContentRevisions(read.envelope)).toEqual([]);
 	for (const result of [
-		validateCameraFreeScenePayload({ ...scene, formatVersion: SCENE_UNIT_FORMAT_VERSION - 1 }),
+		validateCameraFreeScenePayload({ ...scene, formatVersion: SCENE_UNIT_FORMAT_VERSION - 2 }),
 		validateResourcePayload({ resources: [], formatVersion: RESOURCE_UNIT_FORMAT_VERSION - 1 }),
 	]) {
 		expect(result.success).toBe(false);

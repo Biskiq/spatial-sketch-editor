@@ -1,22 +1,28 @@
 /**
- * Approved creator-model bytes for rendering.
+ * Approved model bytes for rendering.
  *
- * A Scene entity names a `model` resource id; the bytes are the resource pin's
- * immutable derivative. This module is the editor's one resolver: it fetches
- * each approved derivative through the owner-only hash-keyed model route, keeps one
- * object URL per content hash while it is referenced, and revokes it when the
- * accepted source no longer needs it. A fresh reopen resolves the pins again
- * instead of trusting a stale session URL.
+ * A Scene entity names a `model` resource id (a creator derivative) or a
+ * shipped catalogue `asset` id. Creator bytes are the resource pin's immutable
+ * derivative; this module fetches each through the owner-only hash-keyed model
+ * route, keeps one object URL per content hash while it is referenced, and
+ * revokes it when the accepted source no longer needs it. A shipped asset is
+ * already an immutable static file, so it resolves directly and is never
+ * revoked. A fresh reopen resolves the pins again instead of trusting a stale
+ * session URL.
  *
  * Runtime-safe callers (Preview's visitor surface) receive the URL map; they
  * never learn about editor sessions, API routes or authoring modules.
  */
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
+import {
+	getShippedModelByAssetId,
+	shippedModelContentRevision,
+} from '@portfolio/project-model/package';
 
 import { createModelImportClient, type ModelImportClient } from '$lib/platform/model-import-client';
 
 export type ApprovedModelSources = {
-	/** `assetId` (the model resource id) → object URL of the approved derivative. */
+	/** `assetId` → approved object URL or shipped static file. */
 	readonly urls: ReadonlyMap<string, string>;
 	/** `assetId` → why its bytes are unavailable; the fallback box stays honest. */
 	readonly failures: ReadonlyMap<string, string>;
@@ -104,19 +110,42 @@ function release(hash: string): void {
 export type ApprovedModelPin = {
 	readonly assetId: string;
 	readonly hash: string;
+	/** A shipped static file; absent for creator derivatives fetched by hash. */
+	readonly url?: string;
 };
 
-/** Every approved model resource one envelope can render. */
+/**
+ * Every approved model resource one envelope can render.
+ *
+ * Creator models are pinned `model` resources whose bytes are fetched by hash.
+ * Shipped catalogue models are pinned `asset` resources: their content revision
+ * is the shipped pin's own digest and their bytes are a static file, so they
+ * need no API fetch. Both forms are approved sources for the renderer and the
+ * style overlay; an unresolved or revision-mismatched asset is refused.
+ */
 export function approvedModelPins(envelope: ProjectEnvelope): readonly ApprovedModelPin[] {
-	return envelope.units.resources.data.resources
-		.filter(
-			(resource) =>
-				resource.kind === 'model' &&
-				resource.pin !== null &&
-				resource.unresolved === null &&
-				resource.model !== undefined,
-		)
-		.map((resource) => ({ assetId: resource.id, hash: resource.pin!.hash }));
+	const pins: ApprovedModelPin[] = [];
+	for (const resource of envelope.units.resources.data.resources) {
+		if (
+			resource.kind === 'model' &&
+			resource.pin !== null &&
+			resource.unresolved === null &&
+			resource.model !== undefined
+		) {
+			pins.push({ assetId: resource.id, hash: resource.pin.hash });
+			continue;
+		}
+		if (resource.kind !== 'asset' || resource.unresolved !== null) continue;
+		const shipped = getShippedModelByAssetId(resource.id);
+		if (shipped === undefined || shipped.pin === null || shipped.productionFile === null) continue;
+		if (resource.contentRevision !== shippedModelContentRevision(shipped.pin)) continue;
+		pins.push({
+			assetId: resource.id,
+			hash: shipped.pin.sha256,
+			url: shipped.productionFile,
+		});
+	}
+	return pins;
 }
 
 export type ResolveApprovedModelsInput = {
@@ -161,20 +190,23 @@ export async function resolveApprovedModels(
 	const urls = new Map<string, string>();
 	const failures = new Map<string, string>();
 	const acquired: string[] = [];
-	if (pins.length === 0 || client === null) {
-		if (pins.length > 0) {
-			for (const pin of pins)
-				failures.set(
-					pin.assetId,
-					'The API is not configured, so approved model bytes are unavailable.',
-				);
-		}
-		return { urls, failures, dispose() {} };
-	}
 	const seen = new Set<string>();
 	for (const pin of pins) {
 		if (seen.has(pin.assetId)) continue;
 		seen.add(pin.assetId);
+		// A shipped static file is already an immutable URL; it needs no fetch and
+		// must never be revoked with the object URLs this resolution acquired.
+		if (pin.url !== undefined) {
+			urls.set(pin.assetId, pin.url);
+			continue;
+		}
+		if (client === null) {
+			failures.set(
+				pin.assetId,
+				'The API is not configured, so approved model bytes are unavailable.',
+			);
+			continue;
+		}
 		// Two instances of one immutable revision share one fetch and one URL: the
 		// pin hash is the byte identity, so a live cache entry, whether taken by
 		// this resolution or an earlier one still held, adds a reference rather

@@ -39,9 +39,11 @@ import {
 	SCENE_ENVIRONMENT_SET_KIND,
 	SCENE_LOOK_APPLY_KIND,
 	SCENE_LOOK_RESTORE_KIND,
+	SCENE_PRESENTATION_SET_KIND,
 	SCENE_SKY_UPDATE_KIND,
 	SCENE_TREATMENT_SET_KIND,
 } from '@portfolio/project-model/units/planning';
+import { STYLE_PRESETS, stylePresentationOfRecipe } from '$lib/render/presentation/style/recipe';
 import type { SceneSkyUpdatePayload } from '@portfolio/project-model/units/planning';
 import {
 	planPaletteAdoption,
@@ -257,6 +259,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		previous !== null && previous.sessionKey === sessionKey ? previous : null,
 	);
 	const treatment = $derived(environment?.treatment);
+	const presentation = $derived(environment?.presentation ?? null);
 	const activeLook = $derived(sceneLookOf(environment));
 	const adoptionPlan = $derived(scene === null ? null : planPaletteAdoption(scene));
 	const canAdopt = $derived(
@@ -293,6 +296,20 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		} finally {
 			if (environmentWrite === services) environmentWrite = null;
 		}
+	}
+	/**
+	 * Accepted expressive presentation. Absence is Physical; the write goes
+	 * through the same acceptance, Save and Undo/Redo lifecycle as every other
+	 * Scene environment member. Session comparison stays separate.
+	 */
+	function setPresentation(choice: 'physical' | 'illustrated' | 'painterly'): Promise<boolean> {
+		const recipe = choice === 'physical' ? null : STYLE_PRESETS[choice];
+		return write(
+			SCENE_PRESENTATION_SET_KIND,
+			{ presentation: stylePresentationOfRecipe(recipe) },
+			revision(),
+			'keep',
+		);
 	}
 	function updateSky(
 		patch: SceneSkyUpdatePayload,
@@ -398,6 +415,11 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		get environment(): SceneEnvironment | undefined {
 			return environment;
 		},
+		/** Accepted Scene 26 presentation; null is Physical. */
+		get presentation() {
+			return presentation;
+		},
+		setPresentation,
 		get sky() {
 			return sky;
 		},

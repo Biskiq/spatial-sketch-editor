@@ -24,6 +24,7 @@
 	import VisitorEntities from './VisitorEntities.svelte';
 	import VisitorFirstFrame from './VisitorFirstFrame.svelte';
 	import VisitorLayoutShell from './VisitorLayoutShell.svelte';
+	import StyleOverlayBound from '$lib/render/StyleOverlayBound.svelte';
 	import WorldReflectionScope from '$lib/render/WorldReflectionScope.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import StoreMaterial from '$lib/render/resources/StoreMaterial.svelte';
@@ -50,6 +51,7 @@
 		textureScope = null,
 		artworkScope = null,
 		modelUrls = null,
+		modelPins = null,
 		reducedMotion = false,
 		mode = 'preview',
 		title = null,
@@ -74,8 +76,9 @@
 		resolveTexture: (uri: string) => string | null;
 		textureScope?: TextureLoadScope | null;
 		artworkScope?: ArtworkScope | null;
-		/** Runtime-safe approved model bytes, resolved by the owning session. */
+		/** Runtime-safe approved model bytes and pin hashes, resolved by the owning session. */
 		modelUrls?: ReadonlyMap<string, string> | null;
+		modelPins?: ReadonlyMap<string, string> | null;
 		reducedMotion?: boolean;
 		mode?: 'preview' | 'public';
 		title?: string | null;
@@ -89,11 +92,9 @@
 		/** The Scene's stored Sky; `null` is Paper, never black. */
 		sky?: SceneSkySource | null;
 	} = $props();
-
 	const resources = provideRenderResources({ spatialSkylight: true });
 	const PAPER_GROUND: LambertMaterialDescriptor = { kind: 'lambert', color: '#e2e5de' };
 	onDestroy(() => resources.dispose());
-
 	const visitorState = $derived.by(() => {
 		// The run identity, not the component lifetime, creates a fresh runtime: a
 		// reused surface must not carry a previous entry's interpreter state.
@@ -322,11 +323,9 @@
 		});
 	});
 	/**
-	 * This entry's first presented opportunity.
-	 *
-	 * The surface may already be mounted (a warm Preview), so a mount hook cannot
-	 * measure an entry. Two rendering opportunities after an active run starts are
-	 * used for both cases: the first may only upload the reused scene.
+	 * This entry's first presented opportunity. A warm Preview surface may
+	 * already be mounted, so a mount hook cannot measure an entry: two rendering
+	 * opportunities after an active run starts cover both cases.
 	 */
 	$effect(() => {
 		if (!active || visitorState === null) return;
@@ -380,7 +379,7 @@
 	>
 		<CanvasHost surface="preview" renderMode={active ? 'always' : 'on-demand'} placeholder="#e9ebe6" response={displayResponse}>
 			{#snippet children()}
-			<WorldReflectionScope layout={geometry} {sky} exposureHold={scene.environment?.exposureHold}>
+			<WorldReflectionScope layout={geometry} {sky} exposureHold={scene.environment?.exposureHold} previewing={!active}>
 			{#if sky === null || (!isGeographicSky(sky) && sky.preset === 'studio')}
 				<!-- Paper: the Stage's own tone and neutral light, without the grid. Never a black void. -->
 				<T.Color attach="background" args={['#e9ebe6']} />
@@ -423,6 +422,7 @@
 				{modelUrls}
 				includeLights={sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio')}
 			/>
+			<StyleOverlayBound {geometry} {scene} {modelUrls} {modelPins} enableStyleLayer surface="preview" />
 			<VisitorFirstFrame {runEpoch} {active} />
 			</WorldReflectionScope>
 			{/snippet}

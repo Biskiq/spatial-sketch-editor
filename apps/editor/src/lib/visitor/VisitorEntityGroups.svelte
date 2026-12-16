@@ -203,7 +203,7 @@
 		// A moved or rebuilt Artwork changed the frame imperatively; Threlte cannot see it.
 		if (art.rebodied + art.moved + art.released + art.detached > 0) invalidate();
 		if (art.rebodied + art.moved + art.released + art.detached + art.sourced > 0)
-			reflections?.opticalQueries.invalidate('assets');
+			reflections?.markWorldChanged('assets');
 		const models = stats.models;
 		// Built, moved, replaced or released models changed the frame imperatively.
 		if (models.built + models.moved + models.replaced + models.refallbacked + models.released > 0) invalidate();

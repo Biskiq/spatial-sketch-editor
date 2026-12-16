@@ -7,6 +7,24 @@ import type { SceneSky, SceneTreatment } from './sky-contracts';
 import type { SceneAreaLightFields, SceneLightProfile } from './light-sources';
 export { SCENE_SKY_PRESETS, SCENE_TREATMENTS } from './sky-contracts';
 export type { SceneSky, SceneSkyPreset, SceneTreatment } from './sky-contracts';
+export {
+	SCENE_PRESENTATION_BOUNCE_GAIN_MAX,
+	SCENE_PRESENTATION_EDGE_MAX,
+	SCENE_PRESENTATION_EDGE_MIN,
+	SCENE_PRESENTATION_KINDS,
+	SCENE_PRESENTATION_MARK_METERS_MAX,
+	SCENE_PRESENTATION_MARK_METERS_MIN,
+	SCENE_PRESENTATION_PALETTES,
+	SCENE_PRESENTATION_SEED_MAX,
+	SCENE_PRESENTATION_TONE_MAX,
+	SCENE_PRESENTATION_TONE_MIN,
+} from './presentation-contracts';
+export type {
+	ScenePresentation,
+	ScenePresentationBounce,
+	ScenePresentationKind,
+	ScenePresentationPalette,
+} from './presentation-contracts';
 export type { SceneSurfaceAlignment } from './surface-alignment';
 
 export type Vec3 = [number, number, number];
@@ -263,12 +281,14 @@ export type SceneReproduction = {
 	/** Finite stops in [-12, 12]; distinct from the Sky source `exposure`. */
 	readonly exposureEV: number;
 };
-/** Authored world presentation: the Sky, Treatment, display response and meter hold. */
+/** Authored world presentation: the Sky, Treatment, display response, meter hold and expressive presentation. */
 export type SceneEnvironment = {
 	readonly sky?: SceneSkySource;
 	readonly treatment?: SceneTreatment;
 	readonly reproduction?: SceneReproduction;
 	readonly exposureHold?: SceneExposureHold;
+	/** Absence is Physical. Presentation only; never an optical product input. */
+	readonly presentation?: import('./presentation-contracts').ScenePresentation;
 };
 
 export type ScenePrimitiveKind = 'box' | 'plane' | 'cylinder' | 'sphere';
