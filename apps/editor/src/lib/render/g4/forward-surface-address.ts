@@ -5,20 +5,22 @@
 import type { FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
-import { intersectEmitter, tangentFrame, type RectEmitter } from '../emitters/sampling';
+import { intersectEmitter, type RectEmitter } from '../emitters/sampling';
 import type { OpticalScene } from '../optics/scene';
-import type { Interface, OpticalHit, SurfaceShading } from '../optics/types';
+import type { Interface, SurfaceShading } from '../optics/types';
 import { luminance, type From } from '../transport/context';
 import { LAMBDA_PDF } from '../transport/spectrum';
 import type { Weather } from '../weather/clouds';
+import { compareCodeUnits, encodeCanonicalTuple } from './contract';
+import type { AcceptedDomain } from './domain';
 import {
-	G4_IDENTITY_VERSION,
-	compareCodeUnits,
-	cross3,
-	dot3,
-	encodeCanonicalTuple,
-} from './contract';
-import type { AcceptedDomain, SurfaceAddress } from './domain';
+	admittedForwardSurfaceResolverDescriptor,
+	type ForwardSurfaceResolver,
+} from './forward-receiver-resolver';
+export {
+	surfaceAddressFromOpticalHit,
+	type ResolvedReceiverAddress,
+} from './forward-receiver-resolver';
 import type { SceneAperture } from './forward-aperture';
 import type { ForwardEmissionSample } from './forward-emission';
 import type { RootRandomStream } from './forward-rng';
@@ -72,11 +74,6 @@ export const DEFAULT_FORWARD_LIMITS: ForwardTransportLimits = Object.freeze({
 	maxMediumProbeSteps: 256,
 });
 
-export type ResolvedReceiverAddress =
-	| { readonly kind?: 'address'; readonly address: SurfaceAddress; readonly domainKey?: string }
-	| { readonly kind: 'excluded'; readonly reason?: string }
-	| { readonly kind: 'unresolved'; readonly reason: string };
-
 export type ForwardTransportContext = {
 	readonly scene: OpticalScene;
 	readonly domain: AcceptedDomain;
@@ -89,7 +86,7 @@ export type ForwardTransportContext = {
 	readonly weather?: Weather;
 	readonly coverageRevision: string;
 	readonly expectedPartitionGeneration?: string;
-	readonly resolveSurfaceAddress?: (hit: OpticalHit) => ResolvedReceiverAddress;
+	readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
 	readonly spectral: ForwardSpectralConfig;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly proposalId?: string;
@@ -299,6 +296,7 @@ export function deriveForwardProducerRecipe(input: {
 	readonly fog?: readonly FogVolume[];
 	readonly weather?: Weather;
 	readonly rectEmitters?: readonly RectEmitter[];
+	readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly limits?: Partial<ForwardTransportLimits>;
 }): ForwardProducerRecipe {
@@ -312,6 +310,15 @@ export function deriveForwardProducerRecipe(input: {
 			'unregistered-forward-source: Derive requires a source admitted and owned by admitForwardSources.',
 		);
 	}
+	const resolverDescriptor =
+		input.resolveSurfaceAddress === undefined
+			? null
+			: admittedForwardSurfaceResolverDescriptor(input.resolveSurfaceAddress);
+	if (input.resolveSurfaceAddress !== undefined && resolverDescriptor === null) {
+		throw new Error(
+			'unqualified-receiver-resolver: Derive requires a resolver admitted and owned by admitForwardSurfaceResolver.',
+		);
+	}
 	const limits: ForwardTransportLimits = { ...DEFAULT_FORWARD_LIMITS, ...input.limits };
 	const opaqueMode: OpaqueProposalMode = input.opaqueProposalMode ?? 'label-after-direction';
 	const physicalRecipeKey = encodeCanonicalTuple([
@@ -320,6 +327,7 @@ export function deriveForwardProducerRecipe(input: {
 		input.source.storedGain,
 		physicalSourceDescriptor(input.source),
 		transportInputsDescriptor(input),
+		resolverDescriptor,
 	]);
 	const proposalKey = encodeCanonicalTuple([
 		'g4-forward-proposal/v1',
@@ -358,50 +366,6 @@ export function deriveForwardProducerRecipe(input: {
 export type ProducerBindingCheck =
 	| { readonly ok: true; readonly proposalId: string }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
-
-/**
- * Default adapter mapping a V1 `OpticalHit` to a Stage 1 `SurfaceAddress`
- * using triangle-barycentric coordinates and parity-matched orthonormal frame.
- */
-export function surfaceAddressFromOpticalHit(
-	hit: OpticalHit,
-	coverageRevision: string,
-	options: {
-		readonly component?: string;
-		readonly activeRange?: number;
-		readonly chart?: SurfaceAddress['chart'];
-	} = {},
-): SurfaceAddress {
-	const ng: Vec3 = [hit.normal[0], hit.normal[1], hit.normal[2]];
-	const ns: Vec3 = [hit.shading.normal[0], hit.shading.normal[1], hit.shading.normal[2]];
-	const [t, bRight] = tangentFrame(ng);
-	const parity: 1 | -1 = hit.windingParity === -1 ? -1 : 1;
-	const bitangent: Vec3 =
-		parity === 1 ? [bRight[0], bRight[1], bRight[2]] : [-bRight[0], -bRight[1], -bRight[2]];
-	const check = dot3(cross3(t, bitangent), ng);
-	const fixedBitangent: Vec3 =
-		check * parity >= 0 ? bitangent : [-bitangent[0], -bitangent[1], -bitangent[2]];
-	return {
-		identityVersion: G4_IDENTITY_VERSION,
-		occurrencePath: hit.instancePath,
-		meshRevision: hit.meshRevision,
-		activeRange: options.activeRange ?? hit.materialIndex,
-		group: hit.groupIndex,
-		triangle: hit.sourceTriangle,
-		side: hit.side,
-		component: options.component ?? 'c0',
-		chart: options.chart ?? {
-			kind: 'triangle-barycentric',
-			barycentric: [hit.barycentric[0], hit.barycentric[1], hit.barycentric[2]],
-		},
-		position: [hit.position[0], hit.position[1], hit.position[2]],
-		geometricNormal: ng,
-		shadingNormal: ns,
-		frame: { normal: ng, tangent: t, bitangent: fixedBitangent },
-		parity,
-		coverageRevision,
-	};
-}
 
 /**
  * Build the Stage 1 SinkPayload for one eligible incident arrival.

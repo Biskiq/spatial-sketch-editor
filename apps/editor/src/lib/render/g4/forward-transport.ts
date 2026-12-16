@@ -5,13 +5,19 @@ import { beerTransmittance } from '@portfolio/project-model/materials';
 import type { Rgb } from '../diffuse/types';
 import type { OpticalScene } from '../optics/scene';
 import { queryOpticalScene } from '../optics/query';
-import type { Epoch, OpticalHit, SurfaceShading } from '../optics/types';
+import type { Epoch, OpticalHit } from '../optics/types';
 import { luminance, neg } from '../transport/context';
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_PDF, upsample } from '../transport/spectrum';
 import { fogDepth } from '../weather/bounds';
 import { shadow as cloudShadow } from '../weather/clouds';
-import { G4_IDENTITY_VERSION, freezeContract } from './contract';
+import {
+	G4_IDENTITY_VERSION,
+	freezeContract,
+	immutableReadonlyMap,
+	isPlainObject,
+} from './contract';
 import { pointDistanceFalloffResidual, sampleForwardEmission } from './forward-emission';
+import { isAdmittedForwardSurfaceResolver } from './forward-receiver-resolver';
 import { createRootRandomStream } from './forward-rng';
 import {
 	initForwardMediumStack,
@@ -46,7 +52,6 @@ import {
 } from './forward-walk-handlers';
 import type { RootHistoryInput } from './incident-history';
 import { EMPTY_PREFIX_FLAGS } from './path';
-
 export {
 	DEFAULT_FORWARD_LIMITS,
 	FORWARD_PDF_FAMILY,
@@ -68,7 +73,6 @@ type OwnedForwardTransportContext = ForwardTransportContext & {
 	readonly opaqueProposalMode: OpaqueProposalMode;
 	readonly proposalId: string;
 };
-
 type ForwardSceneGeneration = {
 	readonly scene: OpticalScene;
 	readonly epoch: Epoch;
@@ -112,12 +116,17 @@ function assertSceneGenerationCurrent(g: ForwardSceneGeneration): void {
 		throw new Error('Producer binding refused (scene-generation-changed).');
 }
 
-/** Resolve the immutable validated transport context bound to a verified token, or null if forged/refused. */
-export function validatedForwardTransportContextFor(
-	binding: ProducerBindingCheck,
-): ForwardTransportContext | null {
+/** Resolve the narrow, frozen executor view bound to a verified token, or null if forged/refused. */
+export function validatedForwardTransportContextFor(binding: ProducerBindingCheck) {
 	if (!binding.ok) return null;
-	return VERIFIED_BINDINGS.get(binding)?.generation.context ?? null;
+	const context = VERIFIED_BINDINGS.get(binding)?.generation.context;
+	if (!context) return null;
+	return Object.freeze({
+		plan: context.plan,
+		source: context.source,
+		domain: context.domain,
+		limits: context.limits,
+	});
 }
 
 type ForwardHandles = Pick<ForwardTransportContext, 'scene' | 'domain' | 'plan' | 'source'>;
@@ -142,8 +151,8 @@ function ownForwardTransportContext(
 		opaqueProposalMode: inputs.opaqueProposalMode ?? 'label-after-direction',
 		proposalId,
 	});
-	const ownedShading = new Map<string, SurfaceShading>(
-		[...shading].map(([id, s]) => [id, freezeContract(s)]),
+	const ownedShading = immutableReadonlyMap(
+		[...shading].map(([id, s]) => [id, freezeContract(s)] as const),
 	);
 	return Object.freeze({
 		...ownedInputs,
@@ -165,8 +174,8 @@ export function validateForwardProducerBinding(
 		reason,
 		message,
 	});
-	if (Object.values(Object.getOwnPropertyDescriptors(ctx)).some((d) => !('value' in d)))
-		return fail('invalid-transport-input', 'Accessor properties are not accepted.');
+	if (!isPlainObject(ctx))
+		return fail('invalid-transport-input', 'Transport input must be a plain data object.');
 	const { scene, domain, plan, source } = ctx;
 	const requestedProposalId = ctx.proposalId;
 	const spec = plan.getSpec();
@@ -174,6 +183,11 @@ export function validateForwardProducerBinding(
 		return fail('unverifiable-sky-identity', 'Sky field data is missing.');
 	if (!isRegisteredAdmittedForwardSource(source))
 		return fail('unregistered-forward-source', 'Source is not admitted.');
+	if (
+		ctx.resolveSurfaceAddress !== undefined &&
+		!isAdmittedForwardSurfaceResolver(ctx.resolveSurfaceAddress)
+	)
+		return fail('unqualified-receiver-resolver', 'Resolver is not admitted.');
 	if (source.sourceId !== spec.sourceId)
 		return fail('source-id-mismatch', `Source "${source.sourceId}" != "${spec.sourceId}".`);
 	if (Math.abs(source.storedGain - spec.baseGain) > 1e-12 * Math.max(1, spec.baseGain))
@@ -402,10 +416,7 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 	return handleNonOpaqueWalkHit(ws, hit, step);
 }
 
-/**
- * Trace one complete deterministic forward root `(replicateId, ordinal)` on V1,
- * seal it through `admitClosedRootHistory`, and compute both energy ledgers.
- */
+/** Trace one deterministic forward root `(replicateId, ordinal)`, seal it, and compute both energy ledgers. */
 export function traceForwardRoot(
 	ctx: ForwardTransportContext,
 	replicateId: string,

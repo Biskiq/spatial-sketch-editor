@@ -36,6 +36,7 @@ const RETAINED_G4_MODULES = [
 	'forward-aperture.ts',
 	'forward-emission.ts',
 	'forward-executor.ts',
+	'forward-receiver-resolver.ts',
 	'forward-rng.ts',
 	'forward-scattering.ts',
 	'forward-source-admission.ts',

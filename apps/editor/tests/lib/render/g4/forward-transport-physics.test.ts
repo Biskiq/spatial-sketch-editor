@@ -35,14 +35,16 @@ import {
 	type ForwardSourceCandidate,
 } from '$lib/render/g4/forward-source-admission';
 import {
+	admitForwardSurfaceResolver,
+	type ForwardSurfaceResolver,
+} from '$lib/render/g4/forward-receiver-resolver';
+import {
 	deriveForwardProducerRecipe,
-	surfaceAddressFromOpticalHit,
 	traceForwardRoot,
 	type ForwardProducerRecipe,
 	type ForwardSpectralConfig,
 	type ForwardTransportContext,
 	type ForwardTransportLimits,
-	type ResolvedReceiverAddress,
 } from '$lib/render/g4/forward-transport';
 import { createRawMeasureStore } from '$lib/render/g4/measure-store';
 import { createOwnershipLedger } from '$lib/render/g4/ownership';
@@ -214,17 +216,14 @@ function buildDomainForSensors(
 		contactRevision: 'con-1',
 		leaves,
 	});
-	const resolveSurfaceAddress = (hit: OpticalHit): ResolvedReceiverAddress => {
-		const leafId = sensorMap.get(hit.instancePath);
-		if (!leafId) return { kind: 'excluded', reason: 'non-sensor-surface' };
-		return {
-			kind: 'address',
-			address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
-				chart: { kind: 's1-chart', chartId: leafId, u: 0.5, v: 0.5 },
-			}),
-			domainKey: 'world',
-		};
-	};
+	const resolveSurfaceAddress = admitForwardSurfaceResolver({
+		coverageRevision: 'cov-1',
+		default: { kind: 'excluded', reason: 'non-sensor-surface' },
+		rules: [...sensorMap].map(([occurrencePath, leafId]) => ({
+			match: { occurrencePath },
+			result: { kind: 's1-chart' as const, chartId: leafId, u: 0.5, v: 0.5, domainKey: 'world' },
+		})),
+	});
 	return { snapshot, snapshotKey, domain, resolveSurfaceAddress };
 }
 
@@ -241,6 +240,7 @@ function buildPlan(
 		readonly opaqueProposalMode?: OpaqueProposalMode;
 		readonly limits?: Partial<ForwardTransportLimits>;
 		readonly fog?: readonly FogVolume[];
+		readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
 	} = {},
 ) {
 	const recipe: ForwardProducerRecipe = deriveForwardProducerRecipe({
@@ -248,6 +248,7 @@ function buildPlan(
 		aperture,
 		scene,
 		shading,
+		resolveSurfaceAddress: options.resolveSurfaceAddress,
 		fog: options.fog,
 		spectral: options.spectral ?? { mode: 'rgb-control', powerBasis: 'calibrated-W' },
 		opaqueProposalMode: options.opaqueProposalMode,
@@ -325,7 +326,10 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			shading,
 			aperture,
 			[{ replicateId: 'r0', randomizationId: 'rand-0', count: 6000 }],
-			{ limits: { maxBounces: 24, rouletteStartBounce: 16 } },
+			{
+				limits: { maxBounces: 24, rouletteStartBounce: 16 },
+				resolveSurfaceAddress,
+			},
 		);
 		const ownership = createOwnershipLedger(snapshot, CEILINGS);
 		const store = createRawMeasureStore({
@@ -407,6 +411,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			insideShading,
 			insideAperture,
 			[{ replicateId: 'r0', randomizationId: 'rand-in', count: 6000 }],
+			{ resolveSurfaceAddress: insideDom.resolveSurfaceAddress },
 		);
 		const insideOwn = createOwnershipLedger(insideDom.snapshot, CEILINGS);
 		const insideStore = createRawMeasureStore({
@@ -496,7 +501,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			beerShading,
 			computeOpticalSceneAperture(scene),
 			[{ replicateId: 'r0', randomizationId: 'rand-beer', count: 5000 }],
-			{ fog },
+			{ fog, resolveSurfaceAddress: dom.resolveSurfaceAddress },
 		);
 		const ownership = createOwnershipLedger(dom.snapshot, CEILINGS);
 		const store = createRawMeasureStore({
@@ -565,6 +570,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			paneShading,
 			computeOpticalSceneAperture(paneScene),
 			[{ replicateId: 'r0', randomizationId: 'rand-pane', count: 400 }],
+			{ resolveSurfaceAddress: paneDom.resolveSurfaceAddress },
 		);
 		const paneOwn = createOwnershipLedger(paneDom.snapshot, CEILINGS);
 		const paneStore = createRawMeasureStore({
@@ -687,7 +693,10 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			shading,
 			computeOpticalSceneAperture(scene),
 			[{ replicateId: 'r0', randomizationId: 'rand-mix', count: 2000 }],
-			{ opaqueProposalMode: 's-only-proposal' },
+			{
+				opaqueProposalMode: 's-only-proposal',
+				resolveSurfaceAddress: dom.resolveSurfaceAddress,
+			},
 		);
 
 		let totalSensorPower = 0;
@@ -757,14 +766,30 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		]);
 		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
 		const [srcA, srcB] = admitted.admitted;
-		const planA = buildPlan(dom.snapshotKey, srcA!, scene, shading, aperture, [
-			{ replicateId: 'r0', randomizationId: 'ra0', count: 2000 },
-			{ replicateId: 'r1', randomizationId: 'ra1', count: 2000 },
-		]);
-		const planB = buildPlan(dom.snapshotKey, srcB!, scene, shading, aperture, [
-			{ replicateId: 'r0', randomizationId: 'rb0', count: 2000 },
-			{ replicateId: 'r1', randomizationId: 'rb1', count: 2000 },
-		]);
+		const planA = buildPlan(
+			dom.snapshotKey,
+			srcA!,
+			scene,
+			shading,
+			aperture,
+			[
+				{ replicateId: 'r0', randomizationId: 'ra0', count: 2000 },
+				{ replicateId: 'r1', randomizationId: 'ra1', count: 2000 },
+			],
+			{ resolveSurfaceAddress: dom.resolveSurfaceAddress },
+		);
+		const planB = buildPlan(
+			dom.snapshotKey,
+			srcB!,
+			scene,
+			shading,
+			aperture,
+			[
+				{ replicateId: 'r0', randomizationId: 'rb0', count: 2000 },
+				{ replicateId: 'r1', randomizationId: 'rb1', count: 2000 },
+			],
+			{ resolveSurfaceAddress: dom.resolveSurfaceAddress },
+		);
 
 		const makeTransport = (source: typeof srcA, plan: typeof planA): ForwardTransportContext => ({
 			scene,
@@ -1020,11 +1045,22 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			measureTag: 'radiometric-extensive',
 		};
 		const specShading = new Map([[sensorMat.uuid, opaqueShading()]]);
+		const resolveAddr = admitForwardSurfaceResolver({
+			coverageRevision: 'cov-1',
+			default: { kind: 'excluded', reason: 'non-sensor-surface' },
+			rules: [
+				{
+					match: { occurrencePath: sensorOcc[0]! },
+					result: { kind: 's1-chart', chartId: 'leaf-spec', u: 0.5, v: 0.5, domainKey: 'world' },
+				},
+			],
+		});
 		const specRecipe = deriveForwardProducerRecipe({
 			source: src,
 			aperture: specAperture,
 			scene,
 			shading: specShading,
+			resolveSurfaceAddress: resolveAddr,
 			spectral: spectralCfg,
 		});
 		const plan = createSamplingPlan({
@@ -1066,18 +1102,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				},
 			],
 		});
-		const resolveAddr = (hit: OpticalHit): ResolvedReceiverAddress =>
-			hit.instancePath === sensorOcc[0]
-				? {
-						kind: 'address',
-						address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
-							chart: { kind: 's1-chart', chartId: 'leaf-spec', u: 0.5, v: 0.5 },
-						}),
-						domainKey: 'world',
-					}
-				: { kind: 'excluded', reason: 'non-sensor-surface' };
-
-		const spectralLayout = createBasisLayout({
+			const spectralLayout = createBasisLayout({
 			layoutVersion: 1,
 			dimension: 4,
 			channels: [
@@ -1132,6 +1157,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			aperture: specAperture,
 			scene,
 			shading: new Map(),
+			resolveSurfaceAddress: resolveAddr,
 			spectral: spectralCfg,
 		});
 		const unshadedPlan = createSamplingPlan({
@@ -1184,6 +1210,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			aperture: specAperture,
 			scene,
 			shading: specShading,
+			resolveSurfaceAddress: resolveAddr,
 			spectral: spectralCfg,
 			limits: truncLimits,
 		});

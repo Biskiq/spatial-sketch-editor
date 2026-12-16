@@ -45,15 +45,18 @@ import {
 	type AdmittedForwardSource,
 } from '$lib/render/g4/forward-source-admission';
 import {
+	admitForwardSurfaceResolver,
+	type ForwardSurfaceResolver,
+} from '$lib/render/g4/forward-receiver-resolver';
+import {
 	deriveForwardProducerRecipe,
-	surfaceAddressFromOpticalHit,
 	traceForwardRoot,
 	validateForwardProducerBinding,
+	validatedForwardTransportContextFor,
 	type ForwardSpectralConfig,
 	type ForwardTransportContext,
 	type ForwardTransportLimits,
 } from '$lib/render/g4/forward-transport';
-import type { ResolvedReceiverAddress } from '$lib/render/g4/forward-surface-address';
 import { createRawMeasureStore } from '$lib/render/g4/measure-store';
 import { createOwnershipLedger } from '$lib/render/g4/ownership';
 import { createSamplingPlan, type SamplingLaw } from '$lib/render/g4/sampling-plan';
@@ -175,6 +178,7 @@ function buildRig(
 		count?: number;
 		replicates?: readonly { readonly replicateId: string; readonly randomizationId: string; readonly count: number }[];
 		proposalKeys?: readonly string[];
+		resolveSurfaceAddress?: ForwardSurfaceResolver;
 	} = {},
 ) {
 	const participants = [...scene.occurrences.entries()].map(([path, occ]) => ({
@@ -230,12 +234,22 @@ function buildRig(
 		leaves,
 	});
 	const aperture = computeOpticalSceneAperture(scene);
+	const defaultResolver = admitForwardSurfaceResolver({
+		coverageRevision: 'cov-1',
+		default: { kind: 'excluded', reason: 'non-sensor-surface' },
+		rules: [...sensorMap].map(([occurrencePath, leafId]) => ({
+			match: { occurrencePath },
+			result: { kind: 's1-chart' as const, chartId: leafId, u: 0.5, v: 0.5, domainKey: 'world' },
+		})),
+	});
+	const resolveSurfaceAddress = planOver.resolveSurfaceAddress ?? defaultResolver;
 	const derivedRecipe = planOver.source
 		? deriveForwardProducerRecipe({
 				source: planOver.source,
 				aperture,
 				scene,
 				shading: planOver.shading ?? new Map(),
+				resolveSurfaceAddress,
 				spectral:
 					planOver.spectral ??
 					(planOver.spectralSampling
@@ -284,17 +298,6 @@ function buildRig(
 			samplingLaw: planOver.samplingLaw ?? { kind: 'iid', lawKey: 'iid-v1' },
 		})),
 	});
-	const resolveSurfaceAddress = (hit: OpticalHit): ResolvedReceiverAddress => {
-		const leafId = sensorMap.get(hit.instancePath);
-		if (!leafId) return { kind: 'excluded', reason: 'non-sensor-surface' };
-		return {
-			kind: 'address',
-			address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
-				chart: { kind: 's1-chart', chartId: leafId, u: 0.5, v: 0.5 },
-			}),
-			domainKey: 'world',
-		};
-	};
 	return { snapshot, snapshotKey, domain, plan, resolveSurfaceAddress };
 }
 
@@ -906,6 +909,25 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			[matA.uuid, opaqueShading()],
 			[matB.uuid, opaqueShading()],
 		]);
+		const pathOf = (uuid: string) => [...scene.occurrences.keys()].find((p) => p.includes(uuid))!;
+		const multiPath = pathOf('multi-plane');
+		const excludedPath = pathOf('excluded-plane');
+		// For excluded-plane, map to its real domain address to prove coverageStatus 'excluded'
+		// is recognized as proven intentional exclusion via AcceptedDomain.
+		const resolveTri = admitForwardSurfaceResolver({
+			coverageRevision: 'cov-1',
+			default: { kind: 'excluded', reason: 'non-sensor-surface' },
+			rules: [
+				{
+					match: { occurrencePath: multiPath },
+					result: { kind: 'triangle-barycentric', domainKey: 'world' },
+				},
+				{
+					match: { occurrencePath: excludedPath },
+					result: { kind: 's1-chart', chartId: 'leaf-excl', u: 0.5, v: 0.5, domainKey: 'world' },
+				},
+			],
+		});
 		const rig = buildRig(
 			scene,
 			units,
@@ -929,27 +951,8 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 					coverageStatus: 'excluded',
 				},
 			],
-			{ source: src, shading },
+			{ source: src, shading, resolveSurfaceAddress: resolveTri },
 		);
-		const seenGroups = new Set<number>();
-		const seenTriangles = new Set<number>();
-		// For excluded-plane, return its real domain address to prove `coverageStatus: 'excluded'`
-		// is recognized as proven intentional exclusion via AcceptedDomain!
-		const resolveTri = (hit: OpticalHit): ResolvedReceiverAddress => {
-			if (hit.instancePath.includes('excluded-plane')) {
-				return {
-					kind: 'address',
-					address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
-						chart: { kind: 's1-chart', chartId: 'leaf-excl', u: 0.5, v: 0.5 },
-					}),
-					domainKey: 'world',
-				};
-			}
-			const addr = surfaceAddressFromOpticalHit(hit, 'cov-1');
-			seenGroups.add(addr.group);
-			seenTriangles.add(addr.triangle);
-			return { kind: 'address', address: addr, domainKey: 'world' };
-		};
 		const own = createOwnershipLedger(rig.snapshot, CEILINGS);
 		const store = createRawMeasureStore({
 			domain: rig.domain,
@@ -979,16 +982,24 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			memory: budgetFor(200, 32, 3),
 		});
 		expect(okExec.status).toBe('committed');
-		expect(seenGroups.has(0)).toBe(true);
-		expect(seenGroups.has(1)).toBe(true);
-		expect(seenTriangles.has(0)).toBe(true);
-		expect(seenTriangles.has(1)).toBe(true);
+		for (const leafId of ['leaf-tri-0', 'leaf-tri-1']) {
+			const readTri = store.readRawMeasure({
+				functional: { kind: 'power' },
+				support: { kind: 'leaf', leafId },
+				sourceFilter: null,
+				gains: { sun: 1 },
+			});
+			expect(readTri.status, leafId).toBe('measured');
+			if (readTri.status === 'measured') {
+				expect(readTri.combinedDensity[0], leafId).toBeGreaterThan(0);
+			}
+		}
 
 		// Stale partition generation, invalid address, ambiguous domain, uncertain leaf, and wrong side
 		// MUST terminate unresolved with omittedMassBound > 0 and be REFUSED (never committed as sampled-zero!)
 		const unresolvedCases: readonly {
 			readonly name: string;
-			readonly resolver: (hit: OpticalHit) => ResolvedReceiverAddress;
+			readonly resolver: ForwardSurfaceResolver;
 			readonly expectedPartitionGeneration?: string;
 			readonly leafOver?: Partial<{ coverageStatus: DomainLeaf['coverageStatus']; side: 'front' | 'back' }>;
 		}[] = [
@@ -999,11 +1010,17 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			},
 			{
 				name: 'invalid-address',
-				resolver: () => ({ kind: 'unresolved', reason: 'corrupt-uv' }),
+				resolver: admitForwardSurfaceResolver({
+					coverageRevision: 'cov-1',
+					default: { kind: 'unresolved', reason: 'corrupt-uv' },
+				}),
 			},
 			{
 				name: 'ambiguous-domain',
-				resolver: () => ({ kind: 'unresolved', reason: 'ambiguous-domain' }),
+				resolver: admitForwardSurfaceResolver({
+					coverageRevision: 'cov-1',
+					default: { kind: 'unresolved', reason: 'ambiguous-domain' },
+				}),
 			},
 			{
 				name: 'uncertain-leaf',
@@ -1012,53 +1029,65 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			},
 			{
 				name: 'coverage-revision-mismatch',
-				resolver: (hit) => ({
-					kind: 'address',
-					address: surfaceAddressFromOpticalHit(hit, 'stale-cov-999'),
-					domainKey: 'world',
+				resolver: admitForwardSurfaceResolver({
+					coverageRevision: 'stale-cov-999',
+					default: { kind: 'excluded', reason: 'non-sensor-surface' },
+					rules: [
+						{
+							match: { occurrencePath: multiPath },
+							result: { kind: 'triangle-barycentric', domainKey: 'world' },
+						},
+					],
 				}),
 			},
 			{
 				name: 'null-resolver-result',
-				resolver: () => null as unknown as ResolvedReceiverAddress,
+				resolver: admitForwardSurfaceResolver({ coverageRevision: 'cov-1', default: null }),
 			},
 			{
 				name: 'nonexistent-domain-key',
-				resolver: (hit) => ({
-					kind: 'address',
-					address: surfaceAddressFromOpticalHit(hit, 'cov-1'),
-					domainKey: 'nonexistent-domain',
+				resolver: admitForwardSurfaceResolver({
+					coverageRevision: 'cov-1',
+					default: { kind: 'excluded', reason: 'non-sensor-surface' },
+					rules: [
+						{
+							match: { occurrencePath: multiPath },
+							result: { kind: 'triangle-barycentric', domainKey: 'nonexistent-domain' },
+						},
+					],
 				}),
 			},
 			{
 				name: 'wrong-chart-id',
-				resolver: (hit) => ({
-					kind: 'address',
-					address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
-						chart: { kind: 's1-chart', chartId: 'wrong-chart-id', u: 0.5, v: 0.5 },
-					}),
-					domainKey: 'world',
+				resolver: admitForwardSurfaceResolver({
+					coverageRevision: 'cov-1',
+					default: {
+						kind: 's1-chart',
+						chartId: 'wrong-chart-id',
+						u: 0.5,
+						v: 0.5,
+						domainKey: 'world',
+					},
 				}),
 			},
 			{
 				name: 'out-of-bounds-chart-uv',
-				resolver: (hit) => ({
-					kind: 'address',
-					address: surfaceAddressFromOpticalHit(hit, 'cov-1', {
-						chart: { kind: 's1-chart', chartId: 'leaf-tri-0', u: 1.5, v: 0.5 },
-					}),
-					domainKey: 'world',
+				resolver: admitForwardSurfaceResolver({
+					coverageRevision: 'cov-1',
+					default: { kind: 's1-chart', chartId: 'leaf-tri-0', u: 1.5, v: 0.5, domainKey: 'world' },
 				}),
 			},
 			{
 				name: 'wrong-triangle-index',
-				resolver: (hit) => ({
-					kind: 'address',
-					address: {
-						...surfaceAddressFromOpticalHit(hit, 'cov-1'),
-						triangle: 999,
-					},
-					domainKey: 'world',
+				resolver: admitForwardSurfaceResolver({
+					coverageRevision: 'cov-1',
+					default: { kind: 'excluded', reason: 'non-sensor-surface' },
+					rules: [
+						{
+							match: { occurrencePath: multiPath },
+							result: { kind: 'triangle-barycentric', triangle: 999, domainKey: 'world' },
+						},
+					],
 				}),
 			},
 		];
@@ -1083,7 +1112,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 						...c.leafOver,
 					},
 				],
-				{ source: src, shading },
+				{ source: src, shading, resolveSurfaceAddress: c.resolver },
 			);
 			const cOwn = createOwnershipLedger(cRig.snapshot, CEILINGS);
 			const cStore = createRawMeasureStore({
@@ -1802,11 +1831,24 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		const beforeField = evaluateForwardSkyField(sky.field, probe);
 		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
 		const aperture = computeOpticalSceneAperture(scene);
+		const resolver = admitForwardSurfaceResolver({
+			coverageRevision: 'cov-1',
+			default: { kind: 'excluded', reason: 'non-sensor-surface' },
+			rules: [
+				{
+					match: {
+						occurrencePath: [...scene.occurrences.keys()].find((p) => p.includes('s1'))!,
+					},
+					result: { kind: 's1-chart', chartId: 'leaf-1', u: 0.5, v: 0.5, domainKey: 'world' },
+				},
+			],
+		});
 		const recipeBefore = deriveForwardProducerRecipe({
 			source: sky,
 			aperture,
 			scene,
 			shading,
+			resolveSurfaceAddress: resolver,
 			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
 		});
 		// Mutate every caller-retained candidate buffer/object after admission.
@@ -1819,6 +1861,7 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 			aperture,
 			scene,
 			shading,
+			resolveSurfaceAddress: resolver,
 			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
 		});
 		expect(recipeAfter).toEqual(recipeBefore);
@@ -2302,5 +2345,239 @@ describe('G4 Stage 2a · Producer correctness closeout controls', () => {
 		expect(installedMidRange).toBe(true);
 		expect(own.getStatus().activeReservationCount).toBe(0);
 		expect(store.getCommittedCounts().bySource).toEqual([]);
+	});
+
+	describe('Ownership boundary controls', () => {
+		const makeBase = async (withGlass = false) => {
+			const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+			const parts: Part[] = [];
+			if (withGlass) {
+				parts.push({
+					geometry: new BoxGeometry(4, 4, 0.2),
+					material: createOpticalSolidMaterial({
+						transmittance: [1, 1, 1],
+						distance: 1,
+						refraction: { kind: 'constant', ior: 1.0 },
+						roughness: 0,
+					}),
+					at: [0, 0, 0.5],
+					uuid: 'pane',
+				});
+			}
+			parts.push({ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1], uuid: 's1' });
+			const { scene } = await buildV1Scene(parts);
+			const source = admitForwardSources([
+				{
+					kind: 'distant',
+					sourceId: 'sun-repro',
+					cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+					irradiance: [10, 10, 10],
+					irradiancePower: 10,
+					storedGain: 1,
+				},
+			]).admitted[0]!;
+			const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
+			const rig = buildRig(scene, radiometricRgbUnits(), [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
+				source,
+				shading,
+				sourceId: 'sun-repro',
+				baseGain: 1,
+			});
+			const ctx: ForwardTransportContext = {
+				scene,
+				domain: rig.domain,
+				plan: rig.plan,
+				source,
+				aperture: computeOpticalSceneAperture(scene),
+				shading,
+				coverageRevision: 'cov-1',
+				resolveSurfaceAddress: rig.resolveSurfaceAddress,
+				spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			};
+			return { scene, sensorMat, source, shading, rig, ctx };
+		};
+
+		it('ownership 1: validated accessor is a narrow frozen view and shading mutation cannot alter qualified transport', async () => {
+			const { sensorMat, source, shading, rig, ctx } = await makeBase();
+			const baseline = traceForwardRoot(ctx, 'r0', 0);
+			const binding = validateForwardProducerBinding(ctx, 'r0', 0, 2);
+			expect(binding.ok).toBe(true);
+			const view = validatedForwardTransportContextFor(binding);
+			expect(view).not.toBeNull();
+			expect(Object.isFrozen(view)).toBe(true);
+			expect(view!.source).toBe(source);
+			expect(view!.domain).toBe(rig.domain);
+			expect(view!.plan).toBe(rig.plan);
+			expect('shading' in view!).toBe(false);
+			expect('resolveSurfaceAddress' in view!).toBe(false);
+			const suspicious = view as unknown as { shading?: Map<string, SurfaceShading> };
+			expect(suspicious.shading).toBeUndefined();
+			shading.clear();
+			shading.set(sensorMat.uuid, opaqueShading({ rho: [0.9, 0.9, 0.9] }));
+			const after = traceForwardRoot(ctx, 'r0', 0, binding);
+			expect(after).toEqual(baseline);
+		});
+
+		it('ownership 2: V1 publication is frozen read-only and refused mid-range mutation retires its reservation', async () => {
+			const { scene, rig, ctx } = await makeBase();
+			const occurrences = scene.occurrences;
+			expect(scene.occurrences).toBe(occurrences);
+			expect(Object.isFrozen(occurrences)).toBe(true);
+			expect((occurrences as unknown as Map<string, unknown>).set).toBeUndefined();
+			expect((scene.index as unknown as { refit?: unknown }).refit).toBeUndefined();
+			expect(Object.isFrozen(scene.index)).toBe(true);
+			expect(Object.isFrozen(scene.unqualified)).toBe(true);
+			const path = [...occurrences.keys()][0]!;
+			const occ = occurrences.get(path)!;
+			expect(Object.isFrozen(occ)).toBe(true);
+			expect(Object.isFrozen(occ.record)).toBe(true);
+			expect(Object.isFrozen(occ.materials[0])).toBe(true);
+			expect(Object.isFrozen(occ.mesh.ranges[0]!.primitive)).toBe(true);
+			expect(Object.isFrozen(occ.inverse)).toBe(true);
+			expect(Object.isFrozen(occ.inverse.elements)).toBe(true);
+			const baseline = traceForwardRoot(ctx, 'r0', 0);
+			const binding = validateForwardProducerBinding(ctx, 'r0', 0, 2);
+			expect(binding.ok).toBe(true);
+			expect(() => {
+				occ.inverse.elements[12] = (occ.inverse.elements[12] ?? 0) + 100;
+			}).toThrow(TypeError);
+			expect(traceForwardRoot(ctx, 'r0', 0, binding)).toEqual(baseline);
+			const own = createOwnershipLedger(rig.snapshot, CEILINGS);
+			const store = createRawMeasureStore({
+				domain: rig.domain,
+				ownership: own,
+				basisLayout: POWER_LAYOUT,
+				plans: [rig.plan],
+			});
+			let attempted = false;
+			expect(() =>
+				executeForwardRange({
+					transport: ctx,
+					ownership: own,
+					store,
+					snapshot: rig.snapshot,
+					replicateId: 'r0',
+					firstOrdinal: 0,
+					count: 4,
+					attemptId: 'mutation-refused-mid-range',
+					memory: budgetFor(4),
+					shouldCancel: () => {
+						if (!attempted) {
+							attempted = true;
+							occ.inverse.elements[12] = 5;
+						}
+						return false;
+					},
+				}),
+			).toThrow(TypeError);
+			expect(attempted).toBe(true);
+			expect(own.getStatus().activeReservationCount).toBe(0);
+			expect(store.getCommittedCounts().bySource).toEqual([]);
+		});
+
+		it('ownership 3: raw closure resolvers are refused and admitted declarative resolvers are owned and recipe-bound', async () => {
+			const { scene, shading, rig, ctx } = await makeBase(true);
+			const sensorPath = [...scene.occurrences.keys()].find((p) => p.includes('s1'))!;
+			const mutableSpec = {
+				coverageRevision: 'cov-1',
+				default: { kind: 'excluded' as const, reason: 'non-sensor-surface' },
+				rules: [
+					{
+						match: { occurrencePath: sensorPath },
+						result: {
+							kind: 's1-chart' as const,
+							chartId: 'leaf-1',
+							u: 0.5,
+							v: 0.5,
+							domainKey: 'world',
+						},
+					},
+				],
+			};
+			const admitted = admitForwardSurfaceResolver(mutableSpec);
+			expect(Object.isFrozen(admitted)).toBe(true);
+			const admittedRig = buildRig(scene, radiometricRgbUnits(), [{ uuid: 's1', leafId: 'leaf-1', areaM2: 16 }], {
+				source: ctx.source,
+				shading,
+				sourceId: 'sun-repro',
+				baseGain: 1,
+				resolveSurfaceAddress: admitted,
+			});
+			const admittedCtx: ForwardTransportContext = {
+				...ctx,
+				domain: admittedRig.domain,
+				plan: admittedRig.plan,
+				resolveSurfaceAddress: admitted,
+			};
+			const binding = validateForwardProducerBinding(admittedCtx, 'r0', 0, 32);
+			expect(binding.ok).toBe(true);
+			const baseline: ReturnType<typeof traceForwardRoot>[] = [];
+			let baselinePower = 0;
+			for (let i = 0; i < 32; i += 1) {
+				const traced = traceForwardRoot(admittedCtx, 'r0', i, binding);
+				baseline.push(traced);
+				baselinePower += traced.sensorPower;
+			}
+			expect(baselinePower).toBeGreaterThan(0);
+			mutableSpec.rules[0]!.result.chartId = 'tampered';
+			mutableSpec.default.reason = 'tampered';
+			for (let i = 0; i < 32; i += 1) {
+				expect(traceForwardRoot(admittedCtx, 'r0', i, binding)).toEqual(baseline[i]);
+			}
+			const other = admitForwardSurfaceResolver({
+				...mutableSpec,
+				rules: [
+					{
+						match: { occurrencePath: sensorPath },
+						result: { kind: 's1-chart', chartId: 'leaf-other', u: 0.5, v: 0.5, domainKey: 'world' },
+					},
+				],
+			});
+			const recipeInput = {
+				source: ctx.source,
+				aperture: computeOpticalSceneAperture(scene),
+				scene,
+				shading,
+				spectral: ctx.spectral,
+			};
+			expect(deriveForwardProducerRecipe({ ...recipeInput, resolveSurfaceAddress: admitted }).physicalRecipeKey).not.toBe(
+				deriveForwardProducerRecipe({ ...recipeInput, resolveSurfaceAddress: other }).physicalRecipeKey,
+			);
+			let toggled = false;
+			const rawResolver: ForwardSurfaceResolver = (hit) =>
+				toggled ? { kind: 'excluded', reason: 'toggled' } : admitted(hit);
+			const rawCtx: ForwardTransportContext = { ...admittedCtx, resolveSurfaceAddress: rawResolver };
+			const rawBinding = validateForwardProducerBinding(rawCtx, 'r0', 0, 2);
+			expect(rawBinding.ok).toBe(false);
+			if (!rawBinding.ok) expect(rawBinding.reason).toBe('unqualified-receiver-resolver');
+			expect(() =>
+				deriveForwardProducerRecipe({ ...recipeInput, resolveSurfaceAddress: rawResolver }),
+			).toThrow('unqualified-receiver-resolver');
+			const own = createOwnershipLedger(rig.snapshot, CEILINGS);
+			const store = createRawMeasureStore({
+				domain: rig.domain,
+				ownership: own,
+				basisLayout: POWER_LAYOUT,
+				plans: [rig.plan],
+			});
+			const refused = executeForwardRange({
+				transport: rawCtx,
+				ownership: own,
+				store,
+				snapshot: rig.snapshot,
+				replicateId: 'r0',
+				firstOrdinal: 0,
+				count: 4,
+				attemptId: 'raw-resolver-refused',
+				memory: budgetFor(4),
+			});
+			expect(refused.status).toBe('producer-refused');
+			if (refused.status === 'producer-refused') {
+				expect(refused.reason).toContain('unqualified-receiver-resolver');
+			}
+			expect(refused.stats.rootsTraced).toBe(0);
+			expect(own.getStatus().activeReservationCount).toBe(0);
+			expect(store.getCommittedCounts().bySource).toEqual([]);
+		});
 	});
 });

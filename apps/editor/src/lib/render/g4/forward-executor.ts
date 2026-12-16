@@ -98,7 +98,9 @@ export function computeConservativeForwardRangeBytes(
  */
 export function computeForwardRangeMemoryBoundsForStore(input: {
 	readonly store: RawMeasureStore;
-	readonly transport: ForwardTransportContext;
+	readonly transport: Pick<ForwardTransportContext, 'source' | 'domain'> & {
+		readonly limits?: Partial<ForwardTransportContext['limits']>;
+	};
 	readonly replicateId: string;
 	readonly count: number;
 }): ConservativeRangeMemoryBounds {
