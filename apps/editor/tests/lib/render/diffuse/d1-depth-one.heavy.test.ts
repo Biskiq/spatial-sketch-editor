@@ -17,13 +17,23 @@ const SCENARIOS: [string, Partial<State>][] = [
 ];
 const SEEDS = [1, 2, 3, 4];
 
+/**
+ * Long synchronous reference and solver work starves the vitest worker's RPC
+ * ("Timeout calling onTaskUpdate") on slow runners; yield between scenarios.
+ */
+function yieldToWorker(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 it('matches the LF6 one-bounce reference at depth one', { timeout: 1_800_000 }, async () => {
 	const specimen = lf6Specimen();
 	const world = opticalWorld([specimen.root]);
 	const report: Record<string, unknown> = {};
 	for (const [name, partial] of SCENARIOS) {
+		await yieldToWorker();
 		specimen.apply({ ...INITIAL, ...partial });
 		await world.install();
+		await yieldToWorker();
 		world.take();
 		const sources = specimen.sources();
 		const reflectance = world.reflectance();

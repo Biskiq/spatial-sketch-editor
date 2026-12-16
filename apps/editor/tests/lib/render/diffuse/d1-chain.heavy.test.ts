@@ -22,6 +22,15 @@ const stats = (values: number[]) => {
 	return { mean, half: (T95 * sd) / Math.sqrt(values.length) };
 };
 
+/**
+ * Long synchronous reference and solver work starves the vitest worker's RPC
+ * ("Timeout calling onTaskUpdate") on slow runners; yield between rows and at
+ * the engine's own checkpoints.
+ */
+function yieldToWorker(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 async function d1(
 	variant: Partial<DiffuseOptions>,
 	scene: ReturnType<typeof chainScene>,
@@ -29,6 +38,7 @@ async function d1(
 ) {
 	const runs: DiffuseResult[] = [];
 	for (const seed of SEEDS) {
+		await yieldToWorker();
 		const engine = new DiffuseEngine({ ...variant, seed, tolerance: 1e-4 });
 		const result = await engine.update(world.scene, {
 			reflectance: world.reflectance(),
@@ -36,6 +46,7 @@ async function d1(
 			receivers: CHAIN_RECEIVERS.map(({ position, normal }) => ({ position, normal })),
 			changes: [],
 			gatherRays: 1024,
+			pause: yieldToWorker,
 		});
 		if (result === 'cancelled') throw new Error('cancelled');
 		runs.push(result);
@@ -50,11 +61,17 @@ it('matches an independent multibounce path tracer through four rooms', {
 	const world = opticalWorld([scene.root]);
 	await world.install();
 	const t0 = performance.now();
-	const reference = CHAIN_RECEIVERS.map(({ position, normal }, r) =>
-		SEEDS.map((seed) =>
-			bidirectionalIrradiance(scene.boxes, scene.lamps, position, normal, PATHS, seed * 7919 + r),
-		),
-	);
+	const reference: ReturnType<typeof bidirectionalIrradiance>[][] = [];
+	for (const [r, { position, normal }] of CHAIN_RECEIVERS.entries()) {
+		const runs: ReturnType<typeof bidirectionalIrradiance>[] = [];
+		for (const seed of SEEDS) {
+			await yieldToWorker();
+			runs.push(
+				bidirectionalIrradiance(scene.boxes, scene.lamps, position, normal, PATHS, seed * 7919 + r),
+			);
+		}
+		reference.push(runs);
+	}
 	const referenceMs = performance.now() - t0;
 	const ref = reference.map((runs) => ({
 		depth0: stats(runs.map((d) => LUMINANCE(d[0]))),
@@ -73,6 +90,7 @@ it('matches an independent multibounce path tracer through four rooms', {
 	];
 	const report: Record<string, unknown> = { paths: PATHS, referenceMs, exposed, reference: ref };
 	for (const [name, variant] of variants) {
+		await yieldToWorker();
 		const runs = await d1(variant, scene, world);
 		const per = (fn: (r: DiffuseResult, i: number) => number) =>
 			CHAIN_RECEIVERS.map((_, i) => stats(runs.map((r) => fn(r, i))));
