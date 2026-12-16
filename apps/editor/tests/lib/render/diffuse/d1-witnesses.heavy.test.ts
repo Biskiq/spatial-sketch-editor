@@ -18,6 +18,15 @@ import { FLOOR } from '../../../e2e/d1-qualification/chain';
 const report: Record<string, unknown> = {};
 const receivers = CHAIN_RECEIVERS.map(({ position, normal }) => ({ position, normal }));
 
+/**
+ * Long synchronous reference and solver work starves the vitest worker's RPC
+ * ("Timeout calling onTaskUpdate") on slow runners; yield between rows and at
+ * the engine's own checkpoints.
+ */
+function yieldToWorker(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 async function solveChain(
 	world: ReturnType<typeof opticalWorld>,
 	sources: DiffuseSources,
@@ -29,6 +38,7 @@ async function solveChain(
 		receivers,
 		changes: [],
 		gatherRays: 1024,
+		pause: yieldToWorker,
 	});
 	if (result === 'cancelled') throw new Error('cancelled');
 	return result;
@@ -63,32 +73,38 @@ it('keeps an independent coloured source linear and matches its remote reference
 	});
 	expect(worst / peak).toBeLessThan(1e-4);
 	// The red lamp lights room 4; its light reaches room 1 through three doors.
-	const rows = CHAIN_RECEIVERS.map(({ name, position, normal }, i) => {
-		const runs = [1, 2, 3, 4].map((seed) =>
-			bidirectionalIrradiance(
-				scene.boxes,
-				[scene.lamps[1]!],
-				position,
-				normal,
-				100_000,
-				seed * 104729 + i,
-			),
-		);
-		const ref = runs.map((d) => [0, 1, 2].map((k) => d[0][k]! + d[1][k]! + d[2][k]!));
+	const rows = await Promise.all(
+		CHAIN_RECEIVERS.map(async ({ name, position, normal }, i) => {
+			const runs: ReturnType<typeof bidirectionalIrradiance>[] = [];
+			for (const seed of [1, 2, 3, 4]) {
+				await yieldToWorker();
+				runs.push(
+					bidirectionalIrradiance(
+						scene.boxes,
+						[scene.lamps[1]!],
+						position,
+						normal,
+						100_000,
+						seed * 104729 + i,
+					),
+				);
+			}
+			const ref = runs.map((d) => [0, 1, 2].map((k) => d[0][k]! + d[1][k]! + d[2][k]!));
 		const mean = [0, 1, 2].map((k) => ref.reduce((s, r) => s + r[k]!, 0) / 4);
 		const lum = ref.map(LUMINANCE);
 		const m = LUMINANCE(mean);
 		const sd = Math.sqrt(lum.reduce((s, v) => s + (v - m) ** 2, 0) / 3);
-		const d1 = total(redOnly, i);
-		return {
-			name,
-			reference: mean,
-			referenceHalf: (3.182 * sd) / 2 / m,
-			d1,
-			relative: (LUMINANCE(d1) - m) / m,
-			redOverGreen: [d1[0]! / d1[1]!, mean[0]! / mean[1]!],
-		};
-	});
+			const d1 = total(redOnly, i);
+			return {
+				name,
+				reference: mean,
+				referenceHalf: (3.182 * sd) / 2 / m,
+				d1,
+				relative: (LUMINANCE(d1) - m) / m,
+				redOverGreen: [d1[0]! / d1[1]!, mean[0]! / mean[1]!],
+			};
+		}),
+	);
 	report.colouredSource = { linearity: worst / peak, rows };
 	console.log(
 		'red',
@@ -120,6 +136,7 @@ it('changes remote light with the reference sign after repainting the first floo
 		receivers,
 		changes: world.take(),
 		gatherRays: 1024,
+		pause: yieldToWorker,
 	})) as DiffuseResult;
 	const floor = scene.root.children.find((o) => o.name.startsWith('floor1:')) as Mesh;
 	floor.material = lambert(DARK);
@@ -130,36 +147,43 @@ it('changes remote light with the reference sign after repainting the first floo
 		receivers,
 		changes: world.take(),
 		gatherRays: 1024,
+		pause: yieldToWorker,
 	})) as DiffuseResult;
 	expect(after.work.exchange.rays).toBe(0);
 	const dark = chainScene({ albedo: (_, kind) => (kind === 'floor1' ? DARK : undefined) });
-	const rows = CHAIN_RECEIVERS.map(({ name, position, normal }, i) => {
-		const ref = (boxes: typeof scene.boxes) =>
-			[1, 2, 3, 4].map((seed) => {
-				const d = bidirectionalIrradiance(
-					boxes,
-					scene.lamps,
-					position,
-					normal,
-					60_000,
-					seed * 15485863 + i,
-				);
-				return LUMINANCE([0, 1, 2].map((k) => d[0][k]! + d[1][k]! + d[2][k]!));
-			});
-		const a = ref(scene.boxes);
-		const b = ref(dark.boxes);
-		const deltas = a.map((v, k) => b[k]! - v);
-		const mean = deltas.reduce((s, v) => s + v, 0) / 4;
-		const sd = Math.sqrt(deltas.reduce((s, v) => s + (v - mean) ** 2, 0) / 3);
-		const d1 = LUMINANCE(total(after, i)) - LUMINANCE(total(before, i));
-		return {
-			name,
-			reference: mean,
-			referenceHalf: (3.182 * sd) / 2,
-			d1,
-			relative: (d1 - mean) / Math.abs(mean),
-		};
-	});
+	const rows = await Promise.all(
+		CHAIN_RECEIVERS.map(async ({ name, position, normal }, i) => {
+			const ref = async (boxes: typeof scene.boxes) => {
+				const values: number[] = [];
+				for (const seed of [1, 2, 3, 4]) {
+					await yieldToWorker();
+					const d = bidirectionalIrradiance(
+						boxes,
+						scene.lamps,
+						position,
+						normal,
+						60_000,
+						seed * 15485863 + i,
+					);
+					values.push(LUMINANCE([0, 1, 2].map((k) => d[0][k]! + d[1][k]! + d[2][k]!)));
+				}
+				return values;
+			};
+			const a = await ref(scene.boxes);
+			const b = await ref(dark.boxes);
+			const deltas = a.map((v, k) => b[k]! - v);
+			const mean = deltas.reduce((s, v) => s + v, 0) / 4;
+			const sd = Math.sqrt(deltas.reduce((s, v) => s + (v - mean) ** 2, 0) / 3);
+			const d1 = LUMINANCE(total(after, i)) - LUMINANCE(total(before, i));
+			return {
+				name,
+				reference: mean,
+				referenceHalf: (3.182 * sd) / 2,
+				d1,
+				relative: (d1 - mean) / Math.abs(mean),
+			};
+		}),
+	);
 	report.repaint = { floor: FLOOR, dark: DARK, rows };
 	console.log(
 		'repaint',
@@ -197,6 +221,7 @@ it('closes the furnace with mixed patch areas and records the reciprocal project
 	const rows: Record<string, unknown>[] = [];
 	for (const projection of ['balance', 'clamp'] as const)
 		for (const rays of [64, 256, 1024]) {
+			await yieldToWorker();
 			const result = (await new DiffuseEngine({
 				rays,
 				maxRays: rays,
@@ -211,6 +236,7 @@ it('closes the furnace with mixed patch areas and records the reciprocal project
 				},
 				receivers: [],
 				changes: [],
+				pause: yieldToWorker,
 			})) as DiffuseResult;
 			const { area, h0, b } = result.patches;
 			let injected = 0;
@@ -248,6 +274,7 @@ it('compares Gauss–Seidel sweeps with CG at matched tolerance', { timeout: 600
 	const rows: Record<string, unknown>[] = [];
 	for (const patch of [0.5, 0.25])
 		for (const solver of ['sweep', 'cg'] as const) {
+			await yieldToWorker();
 			const result = await solveChain(
 				world,
 				{ sky: null, lights: scene.lights, key: 'warm' },
