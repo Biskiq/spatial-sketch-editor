@@ -43,7 +43,7 @@ import {
 	SCENE_SKY_UPDATE_KIND,
 	SCENE_TREATMENT_SET_KIND,
 } from '@portfolio/project-model/units/planning';
-import { STYLE_PRESETS, stylePresentationOfRecipe } from '$lib/render/presentation/style/recipe';
+import { presentationWrites, type PresentationChoice } from './presentation-choice';
 import type { SceneSkyUpdatePayload } from '@portfolio/project-model/units/planning';
 import {
 	planPaletteAdoption,
@@ -192,6 +192,13 @@ export type LookAuthoringHost = {
 
 export type LookPanelTab = 'sky' | 'looks';
 
+export {
+	ARCHITECTURAL_PRESENTATION,
+	isArchitecturalPresentation,
+	MINIATURE_PRESENTATION,
+	type PresentationChoice,
+} from './presentation-choice';
+
 /** One environment intent: no targets, ids or captured inputs. */
 function envIntent(
 	kind: string,
@@ -302,15 +309,10 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 	 * through the same acceptance, Save and Undo/Redo lifecycle as every other
 	 * Scene environment member. Session comparison stays separate.
 	 */
-	function setPresentation(choice: 'physical' | 'illustrated' | 'painterly'): Promise<boolean> {
-		const recipe = choice === 'physical' ? null : STYLE_PRESETS[choice];
-		return write(
-			SCENE_PRESENTATION_SET_KIND,
-			{ presentation: stylePresentationOfRecipe(recipe) },
-			revision(),
-			'keep',
-		);
-	}
+	const presentationActions = presentationWrites(
+		() => environment?.presentation,
+		(next) => write(SCENE_PRESENTATION_SET_KIND, { presentation: next }, revision(), 'keep'),
+	);
 	function updateSky(
 		patch: SceneSkyUpdatePayload,
 		expectedRevision?: AcceptedRevision,
@@ -415,11 +417,11 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		get environment(): SceneEnvironment | undefined {
 			return environment;
 		},
-		/** Accepted Scene 26 presentation; null is Physical. */
+		/** Accepted Scene 27 presentation; null is Physical. */
 		get presentation() {
 			return presentation;
 		},
-		setPresentation,
+		...presentationActions,
 		get sky() {
 			return sky;
 		},

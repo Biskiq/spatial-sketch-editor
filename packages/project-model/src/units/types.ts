@@ -121,9 +121,9 @@ export const UNIT_ENVELOPE_FORMAT_VERSION = 1 as const;
 
 /** Admitted unit versions (AM-2). Layout tracks the landed wall-first format. */
 export const LAYOUT_UNIT_FORMAT_VERSION = LAYOUT_WALL_FIRST_FORMAT_VERSION;
-export const SCENE_UNIT_FORMAT_VERSION = 26 as const;
-/** Scene 25 is the last admitted pre-presentation authority; it migrates on read. */
-export const LEGACY_SCENE_UNIT_FORMAT_VERSION = 25 as const;
+export const SCENE_UNIT_FORMAT_VERSION = 27 as const;
+/** Scene 26 is the last admitted X1 presentation authority; it migrates on read. */
+export const LEGACY_SCENE_UNIT_FORMAT_VERSION = 26 as const;
 export const CAMERA_UNIT_FORMAT_VERSION = 1 as const;
 export const EXPERIENCE_UNIT_FORMAT_VERSION = 4 as const;
 export const RESOURCE_UNIT_FORMAT_VERSION = 12 as const;
@@ -224,8 +224,8 @@ export type DependencyLock = {
 export type LayoutUnitPayload = LayoutDocumentFields;
 
 /**
- * Camera-free Scene 25: the world-local records without the navigation
- * graph, carrying native forms and optional world presentation. `formatVersion: 25` is the payload's own
+ * Camera-free Scene 27: the world-local records without the navigation
+ * graph, carrying native forms and optional world presentation. `formatVersion: 27` is the payload's own
  * version and matches the unit header. A model names a catalogue asset or a
  * `model` resource of the same envelope; the fallback vocabulary includes the
  * generic footprint box.

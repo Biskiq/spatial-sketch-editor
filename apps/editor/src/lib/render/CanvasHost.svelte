@@ -32,6 +32,8 @@
 	import { SPATIAL_TONE_MAPPING } from './presentation/spatial-shoulder';
 	import { CanvasLifecycle, type LifecycleSnapshot } from './canvas-lifecycle';
 	import type { FramePresenter } from './presentation/frame-presenter';
+	import type { ScenePresentation } from '@portfolio/project-model/units';
+	import type { LensCameraSample } from './presentation/optics/thin-lens';
 	import { createRendererGeneration, type GenerationSnapshot } from './renderer-generation';
 	import { provideCanvasRendererState, type CanvasRendererState } from './renderer-context';
 	import { setFinishViewGeneration } from './resources/finish-views';
@@ -48,7 +50,9 @@
 		placeholder = null,
 		capturedPointers = null,
 		response = CALIBRATED_RESPONSE,
-		inkLayer = null
+		inkLayer = null,
+		presentation = null,
+		lens = null
 	}: {
 		surface: RendererSurface;
 		children: Snippet;
@@ -72,6 +76,10 @@
 		response?: DisplayResponse;
 		/** The layer editor ink draws on, when this surface has any. */
 		inkLayer?: number | null;
+		/** X2 World presentation record; absent or non-miniature leaves the lens off. */
+		presentation?: ScenePresentation | null;
+		/** The Camera-core evaluated sample the miniature lens reads. */
+		lens?: LensCameraSample | null;
 	} = $props();
 	const toneMapping = $derived(response.kind === 'calibrated' ? CANVAS_TONE_MAPPING : SPATIAL_TONE_MAPPING);
 
@@ -121,6 +129,8 @@
 					// The accepted response is in place before the first frame draws.
 					currentPresenter?.setInkLayer(inkLayer);
 					currentPresenter?.setResponse(response);
+					currentPresenter?.setPresentation(presentation);
+					currentPresenter?.setLens(lens);
 				}
 				onReady?.(nextReady);
 				onRendererState?.(nextReady ? rendererState : null);
@@ -229,7 +239,7 @@
 			>
 				{#if ready}
 					{@render children()}
-					<PresentationBinding {response} {inkLayer} />
+					<PresentationBinding {surface} {response} {inkLayer} {presentation} {lens} />
 					<CanvasCameraProbe {surface} />
 					{#if import.meta.env.DEV}
 						<CanvasCapture {surface} />

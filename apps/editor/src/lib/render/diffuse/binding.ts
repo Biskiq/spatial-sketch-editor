@@ -163,6 +163,19 @@ export function punctualSources(scene: Scene): {
 			const [x, y] = axesOf(light);
 			const shadow = light.userData.castShadowRequest !== false;
 			if (!shadow) labels.add('artistic-shadow-off');
+			// X2: an artistic angular-size departure changes only the raster
+			// rectangle; physical transport reads the retained physical source.
+			const physical = light.userData.physicalArea as
+				| { width: number; height: number; luminance: number }
+				| undefined;
+			const physicalRadiant: Rgb =
+				physical === undefined
+					? radiant
+					: [
+							light.color.r * physical.luminance,
+							light.color.g * physical.luminance,
+							light.color.b * physical.luminance,
+						];
 			lights.push({
 				kind: 'rect',
 				key: String(sourceKey),
@@ -170,10 +183,10 @@ export function punctualSources(scene: Scene): {
 					[position.x, position.y, position.z],
 					x,
 					y,
-					light.width ?? 0,
-					light.height ?? 0,
+					physical?.width ?? light.width ?? 0,
+					physical?.height ?? light.height ?? 0,
 				),
-				radiance: radiant,
+				radiance: physicalRadiant,
 				shadow,
 			});
 			continue;

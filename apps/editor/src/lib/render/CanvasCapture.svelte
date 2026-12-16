@@ -134,6 +134,7 @@
 				__biskiqIlluminationControl?: { state?: () => unknown };
 				__biskiqLocalReflectionControl?: { state?: () => unknown };
 			};
+			const presenterStats = rendererState.presenter === null ? null : rendererState.presenter.stats();
 			return {
 				width,
 				height,
@@ -146,11 +147,18 @@
 					direction: [direction.x, direction.y, direction.z],
 				},
 				presenter:
-					rendererState.presenter === null
+					presenterStats === null
 						? null
 						: {
-								path: rendererState.presenter.stats().path,
-								snapshotDraws: rendererState.presenter.stats().snapshotDraws,
+								path: presenterStats.path,
+								snapshotDraws: presenterStats.snapshotDraws,
+								lensResolution: presenterStats.lensResolution,
+								lensFrames: presenterStats.lensFrames,
+								dofFrames: presenterStats.dofFrames,
+								mixedFrames: presenterStats.mixedFrames,
+								lastFrameDraws: presenterStats.lastFrameDraws,
+								attachmentBytes: presenterStats.attachmentBytes,
+								attachmentSize: presenterStats.attachmentSize,
 							},
 			};
 		} catch {

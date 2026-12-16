@@ -38,18 +38,18 @@ const sceneWith = (environment?: SceneEnvironment): CameraFreeSceneDocument => (
 });
 
 describe('format version', () => {
-	it('is 26, admits legacy 25, and refuses every other version', () => {
-		expect(SCENE_UNIT_FORMAT_VERSION).toBe(26);
-		for (const formatVersion of [21, 22, 23, 24, 27, 0]) {
+	it('is 27, admits legacy 26, and refuses every other version', () => {
+		expect(SCENE_UNIT_FORMAT_VERSION).toBe(27);
+		for (const formatVersion of [21, 22, 23, 24, 25, 28, 0]) {
 			const result = validateCameraFreeScenePayload({ ...sceneWith(), formatVersion });
 			expect(result.success).toBe(false);
 			if (result.success) continue;
 			expect(result.issues.map((i) => i.code)).toContain('unsupported_format_version');
 		}
 		expect(validateCameraFreeScenePayload(sceneWith()).success).toBe(true);
-		const legacy = validateCameraFreeScenePayload({ ...sceneWith(), formatVersion: 25 });
+		const legacy = validateCameraFreeScenePayload({ ...sceneWith(), formatVersion: 26 });
 		expect(legacy.success).toBe(true);
-		if (legacy.success) expect(legacy.value.formatVersion).toBe(26);
+		if (legacy.success) expect(legacy.value.formatVersion).toBe(27);
 	});
 });
 

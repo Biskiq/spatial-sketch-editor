@@ -17,6 +17,11 @@ import {
 	type ProjectEnvelope
 } from '@portfolio/project-model/units';
 import { stylePresentationOfRecipe, STYLE_PRESETS } from '$lib/render/presentation/style/recipe';
+import {
+	ARCHITECTURAL_PRESENTATION,
+	isArchitecturalPresentation,
+	MINIATURE_PRESENTATION
+} from '$lib/authoring/look/look-authoring.svelte';
 import type { AcceptanceCoordinator } from '$lib/authoring/f4/acceptance-coordinator';
 import {
 	admitUnitProject,
@@ -163,5 +168,61 @@ describe('X1 Scene 26 presentation acceptance lifecycle', () => {
 		expect(reopened.envelope.units.scene.data.environment?.presentation).toEqual(
 			before.units.scene.data.environment?.presentation
 		);
+	});
+
+	it('classifies architectural only for the exact zero-aperture identity record', () => {
+		expect(isArchitecturalPresentation(ARCHITECTURAL_PRESENTATION)).toBe(true);
+		expect(isArchitecturalPresentation(null)).toBe(false);
+		expect(isArchitecturalPresentation(MINIATURE_PRESENTATION)).toBe(false);
+		expect(isArchitecturalPresentation({ ...ARCHITECTURAL_PRESENTATION, focusMeters: 6 })).toBe(false);
+		expect(
+			isArchitecturalPresentation({
+				...ARCHITECTURAL_PRESENTATION,
+				sourceAngularScale: { kind: 'artistic', scale: 1 }
+			})
+		).toBe(false);
+		expect(isArchitecturalPresentation({ ...ARCHITECTURAL_PRESENTATION, halo: 0.1 })).toBe(false);
+	});
+
+	it('accepts architectural, miniature and illustrated in one World through Undo/Redo and cold reopen', async () => {
+		const coordinator = await boot();
+		const illustrated = stylePresentationOfRecipe(STYLE_PRESETS.illustrated);
+		const accepted: string[] = [];
+		for (const [operationId, presentation] of [
+			['op-arch', ARCHITECTURAL_PRESENTATION],
+			['op-miniature', MINIATURE_PRESENTATION],
+			['op-illustrated', illustrated]
+		] as const) {
+			const result = await coordinator.accept({
+				version: F4_VERSION,
+				kind: 'scene-presentation-set',
+				operationId,
+				expectedRevision: coordinator.current().revision,
+				targets: [],
+				payload: { presentation },
+				capturedInputs: [],
+				allocatedIds: []
+			});
+			expect(result.kind).toBe('accepted');
+			accepted.push(serializeProjectEnvelope(coordinator.current().source));
+		}
+		expect(acceptedPresentation(coordinator.current().source)).toEqual(illustrated);
+
+		const undone = await coordinator.undo();
+		expect(undone.kind).toBe('restored');
+		expect(acceptedPresentation(coordinator.current().source)).toEqual(MINIATURE_PRESENTATION);
+		expect(serializeProjectEnvelope(coordinator.current().source)).toBe(accepted[1]);
+		const redone = await coordinator.redo();
+		expect(redone.kind).toBe('restored');
+		expect(acceptedPresentation(coordinator.current().source)).toEqual(illustrated);
+		expect(serializeProjectEnvelope(coordinator.current().source)).toBe(accepted[2]);
+
+		const saved = serializeProjectEnvelope(coordinator.current().source);
+		const reopened = prepareUnitRuntime(JSON.parse(saved));
+		expect(reopened.kind).toBe('ready');
+		if (reopened.kind !== 'ready') return;
+		expect(validateProjectEnvelope(JSON.parse(saved)).success).toBe(true);
+		expect(reopened.envelope.units.scene.data.environment?.presentation).toEqual(illustrated);
+		expect(reopened.runtimeScene.environment?.presentation).toEqual(illustrated);
 	});
 });

@@ -138,3 +138,22 @@ export {
 	createNavigationGraph,
 	assertNavigationGraphMatchesNavigation,
 } from './scene/resolve';
+export {
+	SCENE_PRESENTATION_APERTURE_MAX,
+	SCENE_PRESENTATION_APERTURE_MIN,
+	SCENE_PRESENTATION_COLOUR_KINDS,
+	SCENE_PRESENTATION_FOCUS_METERS_MAX,
+	SCENE_PRESENTATION_FOCUS_METERS_MIN,
+	SCENE_PRESENTATION_HALO_MAX,
+	SCENE_PRESENTATION_HALO_MIN,
+	SCENE_PRESENTATION_LOOK_SCALE_MAX,
+	SCENE_PRESENTATION_LOOK_SCALE_MIN,
+	SCENE_PRESENTATION_SOURCE_ANGULAR_SCALE_MAX,
+	SCENE_PRESENTATION_SOURCE_ANGULAR_SCALE_MIN,
+} from './scene/presentation-contracts';
+export type {
+	ScenePresentationColour,
+	ScenePresentationColourKind,
+	ScenePresentationMiniature,
+	ScenePresentationSourceAngularScale,
+} from './scene/presentation-contracts';

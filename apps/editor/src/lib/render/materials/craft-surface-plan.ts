@@ -15,6 +15,8 @@ import {
 	type CraftSurfaceRecipe,
 	type MaterialIssue,
 } from '@portfolio/project-model/materials';
+import type { ScenePresentation } from '@portfolio/project-model/units';
+import { miniatureLookScale, miniatureSolidWoodPlan } from '$lib/render/presentation/miniature';
 import type {
 	CraftFramePlan,
 	CraftSurfaceMaterialPlan,
@@ -159,9 +161,22 @@ export function proceduralPlansForInputs(
 	treatment: 'flat-colour' | 'clay' | undefined,
 	source?: SolidWoodContextSource,
 	issues?: MaterialIssue[],
+	presentation?: ScenePresentation,
 ): { solidWood?: SolidWoodMaterialPlan; craftSurface?: CraftSurfaceMaterialPlan } {
+	const scale = treatment === undefined ? miniatureLookScale(presentation) : null;
 	const solidWood = solidWoodPlanForInputs(inputs, treatment, source, issues);
-	if (solidWood !== undefined) return { solidWood };
+	if (solidWood !== undefined) {
+		return {
+			solidWood: scale !== null && scale < 1 ? miniatureSolidWoodPlan(solidWood, scale) : solidWood,
+		};
+	}
 	const craftSurface = craftSurfacePlanForInputs(inputs, treatment, source, issues);
-	return craftSurface === undefined ? {} : { craftSurface };
+	if (craftSurface === undefined) return {};
+	if (scale === null || scale >= 1 || craftSurface.solidWood === undefined) return { craftSurface };
+	return {
+		craftSurface: {
+			...craftSurface,
+			solidWood: miniatureSolidWoodPlan(craftSurface.solidWood, scale),
+		},
+	};
 }

@@ -37,6 +37,7 @@ import {
 import type { SceneTransform } from './resources/scene-render-item';
 import { fixtureRigAssociations } from './fixture-rigs';
 import { panelRadiance } from './materials/glow-emission';
+import { artisticAreaAngularScale } from './presentation/miniature';
 
 export type SceneLightDescriptor = PointLightDescriptor | SpotLightDescriptor | AreaLightDescriptor;
 
@@ -156,8 +157,14 @@ export function resolveSceneLight(
 	return { ...light, castShadow: false, shadowRefused: projection.reason };
 }
 
-function itemOf(entity: SceneLightEntity, qualifiedFixture: boolean): SceneLightItem {
-	const light = resolveSceneLight(entity, { qualifiedFixture });
+function itemOf(
+	entity: SceneLightEntity,
+	qualifiedFixture: boolean,
+	areaScale: number,
+): SceneLightItem {
+	const resolved = resolveSceneLight(entity, { qualifiedFixture });
+	const light =
+		resolved.kind === 'area' && areaScale !== 1 ? artisticAreaLight(resolved, areaScale) : resolved;
 	const scale = entity.light === 'area' ? 1 : (entity.scale ?? 1);
 	const transform: SceneTransform = {
 		position: [entity.position[0], entity.position[1], entity.position[2]],
@@ -173,6 +180,24 @@ function itemOf(entity: SceneLightEntity, qualifiedFixture: boolean): SceneLight
 	});
 }
 
+/** Artistic G1 angular-size departure: same flux, scaled rectangle and 1/s² luminance. */
+function artisticAreaLight(descriptor: AreaLightDescriptor, scale: number): AreaLightDescriptor {
+	const physical = {
+		width: descriptor.width,
+		height: descriptor.height,
+		luminance: descriptor.luminance,
+	};
+	const luminance = descriptor.luminance / (scale * scale);
+	return {
+		...descriptor,
+		width: descriptor.width * scale,
+		height: descriptor.height * scale,
+		luminance,
+		panel: panelRadiance(descriptor.color, luminance),
+		artistic: { kind: 'artistic', scale, physical },
+	};
+}
+
 const described = new WeakMap<RuntimeScene, SceneLightDescription>();
 
 /** The light items of `scene`, one conversion per Scene identity. */
@@ -180,9 +205,13 @@ export function describeSceneLights(scene: RuntimeScene): SceneLightDescription 
 	const cached = described.get(scene);
 	if (cached !== undefined) return cached;
 	const rigs = fixtureRigAssociations(scene);
+	const areaScale =
+		scene.environment?.treatment === undefined
+			? artisticAreaAngularScale(scene.environment?.presentation)
+			: 1;
 	const items = scene.entities
 		.filter(isSceneLightEntity)
-		.map((entity) => itemOf(entity, rigs.emitters.has(entity.id)));
+		.map((entity) => itemOf(entity, rigs.emitters.has(entity.id), areaScale));
 	const description: SceneLightDescription = Object.freeze({ items: Object.freeze(items) });
 	described.set(scene, description);
 	return description;

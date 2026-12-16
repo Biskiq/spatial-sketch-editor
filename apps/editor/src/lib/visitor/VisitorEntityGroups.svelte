@@ -38,6 +38,7 @@
 	import { createSceneLightRepresentation } from '$lib/render/scene-light-representation';
 	import { createAreaLightFaces } from '$lib/render/area-light-faces';
 	import { describeSceneLights, EMPTY_SCENE_LIGHT_DESCRIPTION } from '$lib/render/scene-light-description';
+	import { physicalLightKey } from '$lib/render/resources/light-descriptor';
 	import { carrierChannelsForScene } from '$lib/render/materials/scene-finish';
 
 	let {
@@ -102,10 +103,29 @@
 		const artwork = realizedDescription.artworks.find(({ id }) => !entities.objectOf(id)?.parent);
 		return artwork ? 'artwork:' + artwork.id : null;
 	}
+	/**
+	 * Physical source identity of a Scene: every top-level member except the
+	 * presentation-bearing environment. A presentation-only edit (lens, halo,
+	 * material variant, artistic light scale) republishes `environment` and keeps
+	 * every other member by reference, so it must not invalidate physical optical
+	 * transport. Geometry, entity, material, texture and palette edits still do.
+	 */
+	function samePhysicalScene(a: RuntimeScene, b: RuntimeScene): boolean {
+		const left = a as unknown as Record<string, unknown>;
+		const right = b as unknown as Record<string, unknown>;
+		const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+		for (const key of keys) {
+			if (key === 'environment') continue;
+			if (!Object.is(left[key], right[key])) return false;
+		}
+		return true;
+	}
 	$effect(() => {
 		if (sceneIdentity === scene) return;
+		const previous = sceneIdentity;
 		sceneIdentity = scene;
-		reflections?.markWorldChanged();
+		if (previous === null || !samePhysicalScene(previous, scene)) reflections?.markWorldChanged();
+		else invalidate();
 	});
 	const entities = createSceneEntityRepresentation({
 		reflectionAt: reflections?.at,
@@ -242,14 +262,27 @@
 	 */
 	const lights = createSceneLightRepresentation({ lights: resources.lights });
 	const areaFaces = createAreaLightFaces({ materials: resources.materials });
+	/** Physical light identity: ignores artistic raster-only departures. */
+	function physicalLightsIdentity(description: ReturnType<typeof describeSceneLights>): string {
+		return description.items
+			.map((item) => `${item.id}|${item.placementKey}|${physicalLightKey(item.light)}`)
+			.join('\n');
+	}
+	let physicalLightsKey: string | null = null;
 	$effect(() => {
 		const description = includeLights ? describeSceneLights(scene) : EMPTY_SCENE_LIGHT_DESCRIPTION;
+		const nextPhysicalKey = physicalLightsIdentity(description);
+		const previousPhysicalKey = physicalLightsKey;
+		physicalLightsKey = nextPhysicalKey;
 		const stats = lights.update(description);
 		areaFaces.update(description, (id) => lights.lightOf(id));
-		if (stats.built + stats.updated + stats.moved + stats.released > 0) {
-			reflections?.markWorldChanged();
-			invalidate();
-		}
+		const structural = stats.built + stats.moved + stats.released > 0;
+		const physicalLightChanged =
+			previousPhysicalKey === null
+				? structural || stats.updated > 0
+				: nextPhysicalKey !== previousPhysicalKey;
+		if (structural || physicalLightChanged) reflections?.markWorldChanged();
+		if (stats.built + stats.updated + stats.moved + stats.released > 0) invalidate();
 	});
 	$effect(() => () => {
 		areaFaces.dispose();
