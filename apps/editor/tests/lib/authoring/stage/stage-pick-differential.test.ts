@@ -202,6 +202,7 @@ describe('S03 recorded pre-change selection differential', () => {
 			// E1 Scene 23 (physical atmosphere) moves the same 16 content revisions again; no winner or point changes.
 			// G1 Scene 24 (area emitters and pinned profiles) moves the same 16 content revisions again; no winner or point changes.
 			// G1 Scene 25 (finite Area in-scatter with local fog) moves the same 16 content revisions again; no winner or point changes.
+			// X2 Scene 27 (Living Maquette presentation) moves the same 16 content revisions again; no winner or point changes.
 			expect(actual).toEqual(expected);
 		}
 	});
