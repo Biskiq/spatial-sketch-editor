@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { chromium } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,6 +19,20 @@ const output = process.argv[2];
 if (!output) throw new Error('Provide a directory for the qualification evidence');
 await mkdir(output, { recursive: true });
 const url = (query) => `http://localhost:${port}/tests/e2e/x1-qualification/index.html${query}`;
+
+const keyDigest = (key) =>
+	key == null ? null : createHash('sha256').update(key).digest('hex').slice(0, 16);
+const summarizeField = (field) =>
+	field == null
+		? null
+		: {
+				keyDigest: keyDigest(field.key),
+				keyLength: field.key.length,
+				generation: field.generation,
+				source: field.source,
+				qualified: field.qualified,
+				artisticEmphasis: field.artisticEmphasis
+			};
 
 const STEPS = [0, 1, 2, 3, 4];
 // A normal-speed orbit-and-zoom path: 5°–8° and 0.4 m per frame at 60 Hz.
@@ -58,6 +73,7 @@ try {
 		const stats = () => page.evaluate(() => window.x1.stats());
 		const layouts = await page.evaluate(() => window.x1.layoutStats());
 		expect(layouts.every((entry) => entry.marks > 0), 'both recipes lay marks');
+		expect(layouts.every((entry) => entry.litMarks > 0), 'solved illumination modulates marks');
 
 		await page.evaluate(() => window.x1.set('physical'));
 		await page.evaluate(() => window.x1.orbit(2));
@@ -72,6 +88,9 @@ try {
 		await shot('illustrated');
 		expect(illustrated.marks > 0, 'the illustrated plate draws marks');
 		expect(illustrated.segments > 0, 'the illustrated plate draws keyed ink');
+		expect(illustrated.illumination?.qualified === true, 'the harness probe field satisfies qualification');
+		expect(illustrated.illumination?.artisticEmphasis === false, 'Illustrated claims no artistic bounce emphasis');
+		expect(Number.isInteger(illustrated.illumination?.generation), 'the probe field carries a publication generation');
 		const illustratedLayout = layouts.find((entry) => entry.kind === 'illustrated');
 		expect(illustrated.marks === illustratedLayout.marks, 'the drawn mark count is the qualified layout');
 		const footprint = await page.evaluate(() => window.x1.footprint());
@@ -105,12 +124,29 @@ try {
 			}, pose);
 			await shot(`illustrated-motion-${index}`);
 		}
+		const afterCamera = await stats();
+		expect(
+			afterCamera.illumination?.key === illustrated.illumination?.key &&
+				afterCamera.illumination?.generation === illustrated.illumination?.generation &&
+				afterCamera.fieldSolves === illustrated.fieldSolves,
+			'camera motion preserves the optical field and solve count',
+		);
 
 		await page.evaluate(() => window.x1.set('painterly'));
 		await page.evaluate(() => window.x1.orbit(2));
 		const painterly = await stats();
 		await shot('painterly');
 		expect(painterly.marks > 0 && painterly.marks !== illustrated.marks, 'the painterly plate is a distinct layout');
+		expect(
+			painterly.illumination?.key === illustrated.illumination?.key &&
+				painterly.illumination?.generation === illustrated.illumination?.generation &&
+				painterly.fieldSolves === illustrated.fieldSolves,
+			'presentation switch keeps the optical field and does not re-solve',
+		);
+		expect(
+			painterly.illumination?.qualified === true && painterly.illumination?.artisticEmphasis === true,
+			'qualified field applies artistic bounce emphasis',
+		);
 		for (const step of STEPS) {
 			await page.evaluate((value) => window.x1.orbit(value), step);
 			await shot(`painterly-orbit-${step}`);
@@ -121,9 +157,12 @@ try {
 		await page.evaluate(() => window.x1.set('illustrated'));
 		await page.evaluate(() => window.x1.orbit(2));
 		const importBefore = await page.evaluate(() => window.x1.importMarks());
+		const importBeforeStats = await stats();
 		expect(importBefore.count > 0, 'approved imported model islands draw marks');
+		expect(importBeforeStats.illumination?.key === illustrated.illumination?.key, 'unchanged World keeps the stable optical key');
 		await page.evaluate(() => window.x1.moveImport(0.8));
 		const importMoved = await page.evaluate(() => window.x1.importMarks());
+		const importMovedStats = await stats();
 		await shot('illustrated-import-moved');
 		expect(
 			JSON.stringify(importMoved.ids) === JSON.stringify(importBefore.ids),
@@ -133,8 +172,13 @@ try {
 			Math.abs(importMoved.centroidX - importBefore.centroidX - 0.8) < 1e-6,
 			'imported marks translate with the model',
 		);
+		expect(
+			importMovedStats.illumination?.key !== importBeforeStats.illumination?.key,
+			'moving geometry inside the same World bounds changes the optical field key',
+		);
 		await page.evaluate(() => window.x1.replaceImport('sha256:x1-imported-replaced'));
 		const importReplaced = await page.evaluate(() => window.x1.importMarks());
+		const importReplacedStats = await stats();
 		await shot('illustrated-import-replaced');
 		const beforeImportIds = new Set(importBefore.ids);
 		expect(importReplaced.count > 0, 'replaced pin draws imported marks');
@@ -142,13 +186,27 @@ try {
 			importReplaced.ids.every((id) => !beforeImportIds.has(id)),
 			're-exported pin regenerates imported mark identity',
 		);
+		expect(
+			importReplacedStats.illumination?.key !== importMovedStats.illumination?.key,
+			'replacing an approved asset changes the optical field key',
+		);
 		await page.evaluate(() => window.x1.moveImport(0));
 		await page.evaluate(() => window.x1.replaceImport('sha256:x1-imported-fixture'));
+		const importRestoredStats = await stats();
+					expect(
+				importRestoredStats.illumination?.key === illustrated.illumination?.key,
+				'returning to the original geometry reproduces the stable optical key',
+			);
+			expect(
+				importRestoredStats.illumination?.generation > illustrated.illumination?.generation,
+				'returning to the original geometry still publishes a new field generation',
+			);
 
 		// Keyed edits through the authoring-shaped harness paths.
 		await page.evaluate(() => window.x1.set('illustrated'));
 		await page.evaluate(() => window.x1.orbit(2));
 		const beforeEdit = await page.evaluate(() => window.x1.artworkRegion());
+		const beforeEditStats = await stats();
 		await page.evaluate(() => window.x1.moveOpening(0.35));
 		const moved = await stats();
 		const opening = await page.evaluate(() => window.x1.opening());
@@ -156,19 +214,43 @@ try {
 		expect(opening.inside === 0, `no mark vertex enters the moved opening (${opening.inside})`);
 		expect(opening.total > 0, 'the opening check sees the mark geometry');
 		expect(moved.marks !== illustrated.marks, 'the moved opening rebuilds the qualified layout');
+		expect(
+			moved.illumination?.key !== beforeEditStats.illumination?.key,
+			'same-bounds opening edit changes the optical field key',
+		);
+		expect(
+			moved.illumination?.generation > beforeEditStats.illumination?.generation,
+			'the opening edit publishes a new field generation',
+		);
 
 		const beforeRelight = await page.evaluate(() => window.x1.artworkRegion());
+		const beforeRelightStats = await stats();
 		await page.evaluate(() => window.x1.relight());
 		const relit = await page.evaluate(() => window.x1.artworkRegion());
+		const relitStats = await stats();
 		await shot('relit');
 		expect(relit.hash !== beforeRelight.hash, 'relighting changes the styled frame');
+		expect(
+			relitStats.illumination?.key !== beforeRelightStats.illumination?.key,
+			'relighting changes the optical field key',
+		);
+		expect(
+			relitStats.illumination?.generation > beforeRelightStats.illumination?.generation,
+			'relighting publishes a new field generation',
+		);
 
 		const beforeRecolour = await page.evaluate(() => window.x1.artworkRegion());
+		const beforeRecolourStats = await stats();
 		await page.evaluate(() => window.x1.recolour());
 		const recoloured = await page.evaluate(() => window.x1.artworkRegion());
+		const recolouredStats = await stats();
 		await shot('recoloured');
 		expect(recoloured.hash !== beforeRecolour.hash, 'native-part recolouring changes the styled frame');
 		expect(recoloured.pixels === artworkPhysical, 'Artwork survives edits and relighting');
+		expect(
+			recolouredStats.illumination?.key !== beforeRecolourStats.illumination?.key,
+			'native-part recolouring changes the optical reflectance key',
+		);
 
 		// Orthographic zoom and grazing-angle LOD: camera-only changes must keep
 		// the qualified layouts and overlay geometry identical, while the fwidth
@@ -244,6 +326,39 @@ try {
 				afterRelight: relit.hash,
 				afterRecolour: recoloured.hash,
 				reopened: reopened.styledHash,
+			},
+			illumination: {
+				initial: summarizeField(illustrated.illumination),
+				afterCamera: {
+					keyDigest: keyDigest(afterCamera.illumination?.key),
+					generation: afterCamera.illumination?.generation ?? null,
+					fieldSolves: afterCamera.fieldSolves
+				},
+				painterly: summarizeField(painterly.illumination),
+				importMovedKeyDigest: keyDigest(importMovedStats.illumination?.key),
+				importReplacedKeyDigest: keyDigest(importReplacedStats.illumination?.key),
+				importRestoredKeyDigest: keyDigest(importRestoredStats.illumination?.key),
+				opening: {
+					beforeKeyDigest: keyDigest(beforeEditStats.illumination?.key),
+					afterKeyDigest: keyDigest(moved.illumination?.key),
+					beforeGeneration: beforeEditStats.illumination?.generation ?? null,
+					afterGeneration: moved.illumination?.generation ?? null
+				},
+				relight: {
+					beforeKeyDigest: keyDigest(beforeRelightStats.illumination?.key),
+					afterKeyDigest: keyDigest(relitStats.illumination?.key),
+					beforeGeneration: beforeRelightStats.illumination?.generation ?? null,
+					afterGeneration: relitStats.illumination?.generation ?? null
+				},
+				recolour: {
+					beforeKeyDigest: keyDigest(beforeRecolourStats.illumination?.key),
+					afterKeyDigest: keyDigest(recolouredStats.illumination?.key)
+				},
+				emphasis: {
+					fieldQualified: illustrated.illumination?.qualified === true,
+					illustratedArtisticEmphasis: illustrated.illumination?.artisticEmphasis === true,
+					painterlyArtisticEmphasis: painterly.illumination?.artisticEmphasis === true
+				}
 			},
 			cost,
 			errors,

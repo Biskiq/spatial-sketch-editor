@@ -167,8 +167,8 @@ export const IMPORTED_PIN = "sha256:x1-imported-fixture";
 
 type ImportedPlacement = { readonly pin?: string; readonly x?: number };
 
-function importedPrimitive(): ImportStylePrimitive {
-  const geometry = new TorusKnotGeometry(0.28, 0.095, 30, 6, 2, 3);
+function importedPrimitive(radius = 0.28, tube = 0.095): ImportStylePrimitive {
+  const geometry = new TorusKnotGeometry(radius, tube, 30, 6, 2, 3);
   const position = geometry.getAttribute("position");
   const normal = geometry.getAttribute("normal");
   const index = geometry.getIndex();
@@ -201,6 +201,9 @@ function importedPrimitive(): ImportStylePrimitive {
 }
 
 const importedMesh = importedPrimitive();
+// A replaced pin is a different approved asset: same occurrence slot and
+// bounds, different internal mesh content, so optical dependency must change.
+const replacedImportedMesh = importedPrimitive(0.31, 0.075);
 
 /** A pinned imported model placed as a small foreground sculpture. */
 export function importedDomains(placement: ImportedPlacement = {}): ChartDomain[] {
@@ -210,7 +213,7 @@ export function importedDomains(placement: ImportedPlacement = {}): ChartDomain[
     pin,
     occurrence: "harness-import",
     matrixWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0.5, 1.35, 1],
-    primitives: [importedMesh],
+    primitives: [pin === IMPORTED_PIN ? importedMesh : replacedImportedMesh],
   });
 }
 

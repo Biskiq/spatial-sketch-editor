@@ -182,6 +182,11 @@ try {
 			'presentation change keeps the optical field identity'
 		);
 		expect(
+			Number.isInteger(fieldIllustrated?.generation) &&
+				fieldIllustrated?.generation === fieldPainterly?.generation,
+			'presentation change keeps the published field generation'
+		);
+		expect(
 			opticalIllustrated?.probes === opticalPainterly?.probes &&
 				opticalIllustrated?.productions === opticalPainterly?.productions,
 			'presentation switch does not re-solve optical transport'
@@ -189,6 +194,15 @@ try {
 		expect(
 			illustratedStats?.illumination?.key === painterlyStats?.illumination?.key,
 			'both presentations consume the same optical field key'
+		);
+		expect(
+			illustratedStats?.illumination?.generation === painterlyStats?.illumination?.generation,
+			'both presentations consume the same field publication'
+		);
+		expect(
+			fieldPainterly?.qualified === false &&
+				painterlyStats?.illumination?.artisticEmphasis === false,
+			'provisional Study field withholds artistic bounce emphasis'
 		);
 
 		await presentation.getByRole('button', { name: 'Physical' }).click();
@@ -305,6 +319,7 @@ try {
 		expect(previewIllustratedStats?.importDomains > 0, 'Preview Illustrated builds imported islands');
 		expect(previewIllustratedStats?.illumination?.source === 'd1-presentation-probe', 'Preview Illustrated consumes the optical probe');
 		expect(Boolean(previewIllustratedStats?.illumination?.key), 'Preview Illustrated consumes a keyed optical field');
+		expect(Number.isInteger(previewIllustratedStats?.illumination?.generation), 'Preview Illustrated consumes a field generation');
 		expect(previewIllustratedStats?.illumination?.key === fieldIllustrated?.key, 'Preview Illustrated consumes the same optical field identity as Stage');
 		const previewIllustratedDiff = await difference(previewPhysical.file, previewIllustrated.file);
 		expect(previewIllustratedDiff > 0.3, `Preview Illustrated differs from Physical (mean |Δ| ${previewIllustratedDiff.toFixed(2)})`);
@@ -322,10 +337,20 @@ try {
 		expect(previewPainterlyStats?.importDomains > 0, 'Preview Painterly builds imported islands');
 		expect(previewPainterlyStats?.illumination?.source === 'd1-presentation-probe', 'Preview Painterly consumes the optical probe');
 		expect(Boolean(previewPainterlyStats?.illumination?.key), 'Preview Painterly consumes a keyed optical field');
+		expect(Number.isInteger(previewPainterlyStats?.illumination?.generation), 'Preview Painterly consumes a field generation');
 		expect(previewPainterlyStats?.illumination?.key === fieldPainterly?.key, 'Preview Painterly consumes the same optical field identity as Stage');
 		expect(
 			previewPainterlyStats?.illumination?.key === previewIllustratedStats?.illumination?.key,
 			'Preview presentation switch keeps the optical field identity'
+		);
+		expect(
+			previewPainterlyStats?.illumination?.generation === previewIllustratedStats?.illumination?.generation,
+			'Preview presentation switch keeps the published field generation'
+		);
+		expect(
+			previewPainterlyStats?.illumination?.qualified === false &&
+				previewPainterlyStats?.illumination?.artisticEmphasis === false,
+			'Preview provisional field withholds artistic bounce emphasis'
 		);
 		const previewPainterlyDiff = await difference(previewPhysical.file, previewPainterly.file);
 		const previewIllustratedPainterlyDiff = await difference(previewIllustrated.file, previewPainterly.file);
@@ -361,7 +386,8 @@ try {
 			'Preview camera motion triggers no mark rebuild'
 		);
 		expect(
-			previewMoved.result.style?.illumination?.key === previewPainterlyStats?.illumination?.key,
+			previewMoved.result.style?.illumination?.key === previewPainterlyStats?.illumination?.key &&
+				previewMoved.result.style?.illumination?.generation === previewPainterlyStats?.illumination?.generation,
 			'Preview camera motion triggers no optical re-solve'
 		);
 		await exitPreview();
@@ -426,16 +452,31 @@ try {
 		const timeDial = page.getByRole('slider', { name: 'Time of day' });
 		await timeDial.focus();
 		await page.keyboard.press('Shift+ArrowRight');
-		await page.waitForFunction(
-			(previousKey) => window.__biskiqStyleStatsBySurface?.stage?.illumination?.key !== previousKey,
-			beforeRelightKey,
-			{ timeout: 120_000 }
+					await page.waitForFunction(
+				(previousKey) => {
+					const field = window.__biskiqStyleStatsBySurface?.stage?.illumination;
+					return typeof field?.key === 'string' && field.key !== previousKey;
+				},
+				beforeRelightKey,
+				{ timeout: 120_000 }
+			);
+			await page.waitForTimeout(1200);
+			const relitStats = await styleStats();
+			expect(relitStats?.presentation === 'painterly', 'relight keeps the accepted Painterly presentation');
+			expect(relitStats?.imports > 0 && relitStats?.marks > 0, 'relight preserves imported marks');
+			expect(
+				relitStats?.illumination != null && relitStats.illumination.key !== beforeRelightKey,
+				'relight produces a new optical field identity'
+			);
+		expect(
+			relitStats?.illumination?.generation > beforeRelightStats?.illumination?.generation,
+			'relight publishes a new field generation'
 		);
-		await page.waitForTimeout(1200);
-		const relitStats = await styleStats();
-		expect(relitStats?.presentation === 'painterly', 'relight keeps the accepted Painterly presentation');
-		expect(relitStats?.imports > 0 && relitStats?.marks > 0, 'relight preserves imported marks');
-		expect(relitStats?.illumination?.key !== beforeRelightKey, 'relight produces a new optical field identity');
+		expect(
+			relitStats?.illumination?.qualified === false &&
+				relitStats?.illumination?.artisticEmphasis === false,
+			'relit provisional field still withholds artistic bounce emphasis'
+		);
 
 		await enterPreview();
 		await waitPreviewStyle('painterly');
@@ -447,6 +488,11 @@ try {
 		const previewRelit = await capturePreview('painterly-relit');
 		const relitPreviewStats = previewRelit.result.style;
 		expect(relitPreviewStats?.illumination?.key === relitStats?.illumination?.key, 'Preview consumes the relit optical field');
+		expect(
+			relitPreviewStats?.illumination?.qualified === false &&
+				relitPreviewStats?.illumination?.artisticEmphasis === false,
+			'Preview relit provisional field withholds artistic bounce emphasis'
+		);
 		expect(relitPreviewStats?.imports > 0 && relitPreviewStats?.marks > 0, 'relit Preview preserves imported marks');
 		const relitDiff = await difference(previewReopened.file, previewRelit.file);
 		expect(relitDiff > 0.3, `relighting changes the Preview Painterly frame (mean |Δ| ${relitDiff.toFixed(2)})`);
@@ -475,9 +521,18 @@ try {
 			stageContrast: +worldContrast.toFixed(2),
 			opticalField: {
 				key: fieldIllustrated?.key ?? null,
+				generation: fieldIllustrated?.generation ?? null,
 				source: fieldIllustrated?.source ?? null,
 				qualified: fieldIllustrated?.qualified ?? false,
+				artisticEmphasis: {
+					illustrated: illustratedStats?.illumination?.artisticEmphasis ?? false,
+					painterly: painterlyStats?.illumination?.artisticEmphasis ?? false,
+					previewPainterly: previewPainterlyStats?.illumination?.artisticEmphasis ?? false
+				},
 				identityAcrossPresentations: fieldIllustrated?.key === fieldPainterly?.key,
+				generationAcrossPresentations:
+					fieldIllustrated?.generation === fieldPainterly?.generation &&
+					illustratedStats?.illumination?.generation === painterlyStats?.illumination?.generation,
 				noReSolveOnPresentationSwitch:
 					opticalIllustrated?.probes === opticalPainterly?.probes &&
 					opticalIllustrated?.productions === opticalPainterly?.productions
@@ -487,7 +542,8 @@ try {
 				pressedPainterly,
 				stageDiff: +reopenDiff.toFixed(3),
 				previewDiff: +previewReopenDiff.toFixed(3),
-				opticalKeyReproduced: reopenedStats?.illumination?.key === preSaveStats?.illumination?.key
+				opticalKeyReproduced: reopenedStats?.illumination?.key === preSaveStats?.illumination?.key,
+				opticalGeneration: reopenedStats?.illumination?.generation ?? null
 			},
 			meanAbsoluteDifference: {
 				illustrated: +illustrated.toFixed(3),
@@ -512,7 +568,9 @@ try {
 					cameraDelta: +cameraDelta.toFixed(3),
 					diff: +movedDiff.toFixed(3),
 					layoutStable: previewMoved.result.style?.layoutIdentity === previewPainterlyStats?.layoutIdentity,
-					opticalKeyStable: previewMoved.result.style?.illumination?.key === previewPainterlyStats?.illumination?.key
+					opticalKeyStable: previewMoved.result.style?.illumination?.key === previewPainterlyStats?.illumination?.key,
+					opticalGenerationStable:
+						previewMoved.result.style?.illumination?.generation === previewPainterlyStats?.illumination?.generation
 				},
 				relight: {
 					beforeKey: beforeRelightKey,

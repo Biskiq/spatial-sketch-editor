@@ -68,6 +68,7 @@ async function solveField(input: {
 		sites: origins,
 		charts: null,
 		key: sources.key,
+		generation: 1,
 		qualified: true,
 		source: 'd1-test-display',
 	});

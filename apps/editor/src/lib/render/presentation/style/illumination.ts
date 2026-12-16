@@ -5,8 +5,11 @@
  * field. It samples the shared `IlluminationField` published by the optical
  * owner: complete direct irradiance from every emitter family, unreflected sky,
  * separately retained first-diffuse and higher-diffuse transport, and future
- * named terms. The single tagged artistic grouping applies bounce gains once;
- * missing illumination leaves marks neutral/dark rather than inventing light.
+ * named terms. The single tagged artistic grouping applies bounce gains once,
+ * and only when the field is qualified: a provisional field still modulates
+ * ordinary mark tonality, but artistic bounce emphasis waits until the
+ * contributing terms satisfy the accepted qualification contract. Missing
+ * illumination leaves marks neutral/dark rather than inventing light.
  *
  * The returned luminance/tint are relative scene-linear values used only to
  * place a pigment mark in the scene's tonal hierarchy. Nothing here may feed a
@@ -26,6 +29,14 @@ export type StyleLightSample = {
 const luminanceOf = (rgb: readonly [number, number, number]): number =>
 	0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 
+/** Artistic bounce emphasis requires a field qualified for its contributing terms. */
+export function artisticBounceEnabled(
+	field: IlluminationField | null,
+	bounce?: StyleBounceEmphasis,
+): boolean {
+	return field !== null && field.qualified && bounce !== undefined;
+}
+
 export function sampleStyleIllumination(
 	field: IlluminationField | null,
 	position: Vec3,
@@ -42,9 +53,9 @@ export function sampleStyleIllumination(
 		named: terms.named,
 	};
 	let rgb: readonly [number, number, number] | null;
-	if (bounce === undefined) rgb = physicalContributions(contributions);
+	if (!artisticBounceEnabled(field, bounce)) rgb = physicalContributions(contributions);
 	else {
-		const emphasis = artisticEmphasis(contributions, bounce);
+		const emphasis = artisticEmphasis(contributions, bounce!);
 		rgb = emphasis === null ? physicalContributions(contributions) : emphasis.rgb;
 	}
 	if (rgb === null) return { luminance: 0, tint: [1, 1, 1] };

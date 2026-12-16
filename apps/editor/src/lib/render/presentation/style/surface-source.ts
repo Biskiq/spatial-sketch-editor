@@ -17,7 +17,15 @@
  * default and its pixels are never rewritten.
  */
 import { ShapeUtils, Vector2, BufferGeometry, BoxGeometry, PlaneGeometry } from 'three';
-import { CylinderGeometry, SphereGeometry, Euler, Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
+import {
+	CylinderGeometry,
+	SphereGeometry,
+	Euler,
+	Matrix3,
+	Matrix4,
+	Quaternion,
+	Vector3,
+} from 'three';
 import type { ChartDomain, ChartTriangle } from '@portfolio/geometry-core';
 import { resolveLayoutSurfaceReference, surfaceKey } from '@portfolio/layout-core/plan';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
@@ -28,7 +36,7 @@ import { triangleLocalDomain } from '$lib/render/correspondence/triangle-local-c
 import { importStyleDomains, type ImportStyleOccurrence } from './import-domains';
 import { chartStyleLayout, type ChartMarkOptions, type StyleLayout } from './marks';
 import { sampleStyleIllumination } from './illumination';
-import type { IlluminationField } from '$lib/render/illumination/field';
+import { illuminationFieldIdentity, type IlluminationField } from '$lib/render/illumination/field';
 import { styleIdentity, type StyleRecipe } from './recipe';
 
 type Vec3 = readonly [number, number, number];
@@ -51,12 +59,13 @@ export type StyleSurfaceSource = {
 	dispose(): void;
 };
 
-const wallChartCache = new WeakMap<
-	CompiledLayoutGeometry,
-	Map<string, readonly ChartDomain[]>
->();
+const wallChartCache = new WeakMap<CompiledLayoutGeometry, Map<string, readonly ChartDomain[]>>();
 
-function wallDomains(geometry: CompiledLayoutGeometry): { domains: ChartDomain[]; walls: number; refused: number } {
+function wallDomains(geometry: CompiledLayoutGeometry): {
+	domains: ChartDomain[];
+	walls: number;
+	refused: number;
+} {
 	let byWall = wallChartCache.get(geometry);
 	if (byWall === undefined) {
 		byWall = new Map();
@@ -95,7 +104,9 @@ export function roomStyleDomains(geometry: CompiledLayoutGeometry): ChartDomain[
 				for (const triangle of ShapeUtils.triangulateShape(flat, [])) {
 					const corners = triangle.map((index) => polygon[index]!) as [Vec3, Vec3, Vec3];
 					chart.push(corners.map(([x, , z]) => [x, -z]) as unknown as ChartTriangle);
-					world.push(corners.map(([x, y, z]) => [x, y, z]) as unknown as ChartDomain['world'][number]);
+					world.push(
+						corners.map(([x, y, z]) => [x, y, z]) as unknown as ChartDomain['world'][number],
+					);
 				}
 			}
 			if (chart.length > 0) domains.push({ roleKey: surfaceKey(reference), chart, world });
@@ -108,7 +119,11 @@ function primitiveBuffer(entity: ScenePrimitiveEntity): { geometry: BufferGeomet
 	switch (entity.primitive) {
 		case 'box':
 			return {
-				geometry: new BoxGeometry(entity.dimensions.width, entity.dimensions.height, entity.dimensions.depth),
+				geometry: new BoxGeometry(
+					entity.dimensions.width,
+					entity.dimensions.height,
+					entity.dimensions.depth,
+				),
 				scale: [1, 1, 1],
 			};
 		case 'plane':
@@ -187,9 +202,14 @@ export function primitiveStyleDomains(scene: RuntimeScene | null): {
 		};
 		for (let triangle = 0; triangle < triangleCount; triangle += 1) {
 			const roleKey = `primitive/${entity.id}/t${triangle}`;
-			const cornerNormals = normal === undefined
-				? undefined
-				: ([cornerNormal(triangle, 0), cornerNormal(triangle, 1), cornerNormal(triangle, 2)] as const);
+			const cornerNormals =
+				normal === undefined
+					? undefined
+					: ([
+							cornerNormal(triangle, 0),
+							cornerNormal(triangle, 1),
+							cornerNormal(triangle, 2),
+						] as const);
 			const domain = triangleLocalDomain(
 				roleKey,
 				[corner(triangle, 0), corner(triangle, 1), corner(triangle, 2)],
@@ -235,23 +255,37 @@ export function createStyleSurfaceSource(input: {
 			const { illumination = null, ...markOptions } = options as ChartMarkOptions & {
 				readonly illumination?: IlluminationField | null;
 			};
+			const fieldIdentity = illumination === null ? null : illuminationFieldIdentity(illumination);
 			const lightAt =
 				options.lightAt ??
-					(illumination === null
-						? undefined
-						: (position: Vec3, normal: Vec3) =>
-								sampleStyleIllumination(
-									illumination,
-									position,
-									normal,
-									recipe.bounce,
-								));
-			const key = `${styleIdentity(recipe)}|${illumination?.key ?? 'no-field'}${options.lightAt ? '|caller-light' : ''}`;
+				(illumination === null
+					? undefined
+					: (position: Vec3, normal: Vec3) =>
+							sampleStyleIllumination(illumination, position, normal, recipe.bounce));
+			const effectiveLightIdentity = fieldIdentity ?? markOptions.lightIdentity ?? null;
+			const lightKey =
+				fieldIdentity !== null
+					? `field:${fieldIdentity}`
+					: lightAt !== undefined
+						? `caller:${effectiveLightIdentity ?? 'anonymous'}`
+						: 'no-field';
+			// Key the cache by the published field identity (stable inputs plus
+			// generation), not just the input key: a coarse-to-fine publication with
+			// unchanged inputs still carries new illumination and must rebuild marks.
+			// Layout-affecting options and caller light identity are part of the key too.
+			const optionKey = [
+				markOptions.levels ?? '',
+				markOptions.maxMarks ?? '',
+				markOptions.maxSegments ?? '',
+				markOptions.maxCells ?? '',
+			].join(',');
+			const key = `${styleIdentity(recipe)}|${lightKey}|${optionKey}`;
 			const hit = cache.get(key);
 			if (hit !== undefined) return hit;
 			const layout = chartStyleLayout(domains, recipe, {
 				...markOptions,
 				...(lightAt === undefined ? {} : { lightAt }),
+				...(effectiveLightIdentity === null ? {} : { lightIdentity: effectiveLightIdentity }),
 			});
 			cache.set(key, layout);
 			return layout;

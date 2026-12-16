@@ -63,7 +63,10 @@ export type D1Level =
 export function d1InputsFrom(
 	world: Scene,
 	entries: ReturnType<typeof readParticipants>,
-	sites: readonly ({ readonly origin: import('../atmosphere/types').Vec3; readonly active: boolean } | null)[],
+	sites: readonly ({
+		readonly origin: import('../atmosphere/types').Vec3;
+		readonly active: boolean;
+	} | null)[],
 	grid: SiteGrid | null,
 	surface: SurfaceVisibility | undefined,
 	optical: {
@@ -286,6 +289,9 @@ export function createD1Stage(options: D1StageOptions) {
 		return `${JSON.stringify(weatherScenes.get(world)?.volumes)}#${bounceKey(entries, world, receiver.contentKey)}#${participantReflectance(entries).key}`;
 	}
 
+	/** Publication serial for the read-only illumination field of this stage. */
+	let fieldGeneration = 0;
+
 	function show(display: DisplayProduct | null, field: IlluminationField | null = null) {
 		if (display === null) settled = null;
 		activeField = display === null ? null : field;
@@ -365,6 +371,14 @@ export function createD1Stage(options: D1StageOptions) {
 				show(null);
 				return options.publish();
 			}
+			const gridKey = inputs.grid
+				? [
+						inputs.grid.count,
+						inputs.grid.origin.map((value) => Math.round(value * 1e6) / 1e6).join(','),
+						inputs.grid.dimensions.map((value) => Math.round(value * 1e6) / 1e6).join(','),
+						Math.round(inputs.grid.spacing * 1e6) / 1e6,
+					].join('|')
+				: 'no-grid';
 			show(
 				solved.display,
 				fieldFromDisplay({
@@ -372,7 +386,10 @@ export function createD1Stage(options: D1StageOptions) {
 					grid: inputs.grid,
 					sites: inputs.sites,
 					charts: inputs.charts,
-					key: inputs.sources.key,
+					// Stable optical input identity; coarse and fine share it.
+					key: `lf6-d1|${inputs.sources.key}|${inputs.reflectanceKey}|${gridKey}`,
+					// Every publication has its own serial, even with equal inputs.
+					generation: ++fieldGeneration,
 					qualified:
 						level === 'fine' &&
 						solved.stats.quality === 'qualified' &&
@@ -420,7 +437,17 @@ export function createD1Stage(options: D1StageOptions) {
 			settled = null;
 			lastRadiance = radiance;
 			try {
-				await levels(world, direct, radiance, key, entries, tier.sites, tier.grid ?? null, product, signal);
+				await levels(
+					world,
+					direct,
+					radiance,
+					key,
+					entries,
+					tier.sites,
+					tier.grid ?? null,
+					product,
+					signal,
+				);
 			} catch (error) {
 				if (signal.aborted) {
 					stats.cancellations += 1;

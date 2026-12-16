@@ -13,6 +13,7 @@
 	 * (which hides the World) hides the treatment with it.
 	 */
 	import { useThrelte } from '@threlte/core';
+	import { untrack } from 'svelte';
 	import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 	import { isSceneModelEntity, type RuntimeScene } from '@portfolio/project-model/scene';
 	import { T } from '@threlte/core';
@@ -20,6 +21,7 @@
 	import { styleRecipeOfPresentation } from '$lib/render/presentation/style/recipe';
 	import type { ImportStyleOccurrence } from '$lib/render/presentation/style/import-domains';
 	import { createStyleOverlay } from '$lib/render/presentation/style/overlay';
+	import { artisticBounceEnabled } from '$lib/render/presentation/style/illumination';
 	import { createStyleSurfaceSource } from '$lib/render/presentation/style/surface-source';
 	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import { STYLE_RENDER_LAYER } from '$lib/render/render-layers';
@@ -61,12 +63,17 @@
 	);
 	const overlay = createStyleOverlay();
 
-	// Ask the World scope for its read-only illumination only while a style is
-	// shown and no optical field is available yet. A presentation edit never
-	// re-solves optical transport.
+	// Hold presentation demand on the World scope only while a style is shown.
+	// The effect depends on the boolean presence, not on the recipe or on the
+	// published field, so Illustrated <-> Painterly never releases demand or
+	// re-solves optical transport; Physical releases it and cancels probe work.
+	const styleShown = $derived(effectiveRecipe !== null);
 	$effect(() => {
-		if (effectiveRecipe === null) return;
-		if ((worldReflections?.illumination ?? null) === null) worldReflections?.requestIllumination();
+		if (!styleShown) return;
+		// Demand is a side effect keyed only by style presence: keep the
+		// acquisition untracked so a published field never releases and
+		// reacquires demand in a loop.
+		return untrack(() => worldReflections?.acquireIllumination());
 	});
 	const NO_IMPORTS: readonly ImportStyleOccurrence[] = [];
 	let source: ReturnType<typeof createStyleSurfaceSource> | null = null;
@@ -203,8 +210,10 @@
 							? null
 							: {
 									key: illumination.key,
+									generation: illumination.generation,
 									source: illumination.source,
 									qualified: illumination.qualified,
+									artisticEmphasis: artisticBounceEnabled(illumination, recipe.bounce),
 								},
 					overlay: overlay.stats(),
 				});

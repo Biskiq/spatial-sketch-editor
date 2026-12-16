@@ -10,7 +10,12 @@
 import type { Vec3 } from '../atmosphere/types';
 import type { DisplayProduct } from '../diffuse/display';
 import type { Site } from '../skylight/atlas';
-import { chartNormals, SURFACE_NORMALS, type SurfaceChart, type SurfaceLayout } from '../skylight/surface-layout';
+import {
+	chartNormals,
+	SURFACE_NORMALS,
+	type SurfaceChart,
+	type SurfaceLayout,
+} from '../skylight/surface-layout';
 import { paddedOctTile, IRRADIANCE_SIZE, sitePosition, type SiteGrid } from '../skylight/sampling';
 import { dot } from '../skylight/sampling';
 import type { IlluminationField, IlluminationTerms, LinearRgb } from './field';
@@ -29,7 +34,12 @@ const tuple = (array: Float32Array, at: number): LinearRgb => {
 	const x = array[at];
 	const y = array[at + 1];
 	const z = array[at + 2];
-	return x !== undefined && y !== undefined && z !== undefined && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+	return x !== undefined &&
+		y !== undefined &&
+		z !== undefined &&
+		Number.isFinite(x) &&
+		Number.isFinite(y) &&
+		Number.isFinite(z)
 		? [Math.max(0, x), Math.max(0, y), Math.max(0, z)]
 		: [0, 0, 0];
 };
@@ -59,6 +69,7 @@ export function fieldFromDisplay(input: {
 	readonly sites: readonly (Vec3 | null)[];
 	readonly charts: SurfaceLayout | null;
 	readonly key: string;
+	readonly generation: number;
 	readonly qualified: boolean;
 	readonly source: string;
 }): IlluminationField {
@@ -107,9 +118,11 @@ export function fieldFromDisplay(input: {
 			if (Math.abs(dot(chart.normal, delta)) > 0.06) continue;
 			const b = dot(delta, chart.inverseU);
 			const c = dot(delta, chart.inverseV);
-			const inside = chart.rectangle ? b >= -1e-3 && c >= -1e-3 && b <= 1.001 && c <= 1.001 : b >= -1e-3 && c >= -1e-3 && b + c <= 1.001;
+			const inside = chart.rectangle
+				? b >= -1e-3 && c >= -1e-3 && b <= 1.001 && c <= 1.001
+				: b >= -1e-3 && c >= -1e-3 && b + c <= 1.001;
 			if (!inside) continue;
-			const u = (chart.rectangle ? b : b / Math.max(1e-5, 1 - c));
+			const u = chart.rectangle ? b : b / Math.max(1e-5, 1 - c);
 			const extentX = chart.width - 1;
 			const extentY = chart.height - 1;
 			const px = Math.min(extentX, Math.max(0, u * extentX));
@@ -128,7 +141,9 @@ export function fieldFromDisplay(input: {
 				[x0, y1, (1 - fx) * fy],
 				[x1, y1, fx * fy],
 			];
-			const result = zeroTerms() as { -readonly [K in keyof IlluminationTerms]: IlluminationTerms[K] };
+			const result = zeroTerms() as {
+				-readonly [K in keyof IlluminationTerms]: IlluminationTerms[K];
+			};
 			const sky: LinearRgb = [0, 0, 0];
 			const directRgb: LinearRgb = [0, 0, 0];
 			const first: LinearRgb = [0, 0, 0];
@@ -211,6 +226,7 @@ export function fieldFromDisplay(input: {
 
 	return {
 		key: input.key,
+		generation: input.generation,
 		source: input.source,
 		qualified: input.qualified,
 		sample(position, normal) {

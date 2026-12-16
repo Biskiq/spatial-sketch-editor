@@ -46,9 +46,18 @@ lives in `qualification.test.ts` and runs in the normal test lane.
   plates show exactly the surfaces the marks attach to;
 - one warm sun, one cool fill and a neutral ambient; the page solves the
   production D1 presentation probe (`solvePresentationProbe`) from those lights
-  and passes the shared read-only illumination field to the mark layout, so mark
-  choice and pigment temperature read real solved transport; pigment still
-  multiplies the tone-mapped frame colour in display space;
+  and passes the shared read-only illumination field (with its production
+  `sampleStyleIllumination` bounce gate) to the mark layout, so mark choice and
+  pigment temperature read real solved transport; pigment still multiplies the
+  tone-mapped frame colour in display space;
+- every styled mesh carries a stable `registerOpticalEntity` identity, as
+  production World entities do, so optical patch seeds, capture dependency and
+  field keys reproduce exactly across cold reopen; `run.mjs` checks that camera
+  motion and presentation switches keep the field key and generation and do not
+  re-solve, while same-bounds geometry moves, asset replacement, relight and
+  recolour change the key and publish a new generation; the harness probe is
+  qualified, so Painterly demonstrates qualified artistic bounce emphasis
+  (`artisticEmphasis: true`) while Illustrated claims none;
 - orbit, perspective zoom, orthographic zoom, grazing-angle views and a
   six-pose normal-speed orbit-and-zoom path; keyed opening, import rigid move,
   pin replacement, relight and recolour paths mirror the authoring edits.

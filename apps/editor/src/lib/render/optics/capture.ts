@@ -63,11 +63,13 @@ function copyAttribute(attr: Attribute, size: number) {
 	return data;
 }
 
+async function digest(array: Uint8Array<ArrayBuffer>) {
+	return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', array)), (byte) =>
+		byte.toString(16).padStart(2, '0'),
+	).join('');
+}
+
 async function contentKey(data: Omit<MeshBytes, 'key'>) {
-	const digest = async (array: Uint8Array<ArrayBuffer>) =>
-		Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', array)), (byte) =>
-			byte.toString(16).padStart(2, '0'),
-		).join('');
 	const parts = [
 		data.position,
 		data.index,
@@ -211,6 +213,13 @@ export type CaptureLease = {
 	meshes: ReadonlySet<string>;
 	materials: ReadonlySet<string>;
 	coveragePlanes: CoveragePlanes;
+	/**
+	 * Stable SHA-256 of the accepted optical structure: occurrence identities,
+	 * mesh content keys, material-slot counts, local roles and quantized world
+	 * transforms. Independent of runtime UUIDs and presentation state, so an
+	 * internal geometry edit or asset replacement in the same bounds changes it.
+	 */
+	dependency: string;
 };
 
 type PaneLook = { colour: string; roughness: number };
@@ -382,6 +391,7 @@ export function createOpticalCapture() {
 		const unqualified: string[] = [];
 		const apertures = new Map<string, OpticalAperture>();
 		const coverage = captureCoverage(previous?.coveragePlanes);
+		const stable: string[] = [];
 		let bytes = 0;
 
 		const resolver = createMaterialResolver(coverage, resolved, materials);
@@ -506,6 +516,15 @@ export function createOpticalCapture() {
 					materials: materialIds,
 					localRoles,
 				};
+				stable.push(
+					JSON.stringify([
+						record.identity,
+						record.mesh,
+						record.materials.length,
+						localRoles,
+						record.world.map((value) => Math.round(value * 1e6) / 1e6),
+					]),
+				);
 				const structure = JSON.stringify([
 					record.identity,
 					record.mesh,
@@ -532,6 +551,7 @@ export function createOpticalCapture() {
 			unqualified,
 			apertures: [...apertures.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
 		};
+		const dependency = await digest(new TextEncoder().encode(stable.sort().join('\n')));
 		return {
 			update,
 			lease: {
@@ -539,6 +559,7 @@ export function createOpticalCapture() {
 				meshes,
 				materials,
 				coveragePlanes: coverage.retained,
+				dependency,
 			} satisfies CaptureLease,
 		};
 	};

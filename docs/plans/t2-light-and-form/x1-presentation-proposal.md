@@ -141,11 +141,17 @@ read-only `IlluminationField` from the World's optical scope: production D1/LF6
 for Worlds that publish it, or a bounded D1 probe for stylized/Paper Worlds.
 It never evaluates authored light entities. `sampleStyleIllumination` reads
 the field's actual scene-linear terms (`sky`, `direct`, `firstDiffuse`,
-`higherDiffuse`, future `named` terms), applies the tagged artistic bounce gain
-at most once, and returns luminance/tint for mark choice and pigment
-temperature. The optical key excludes the recipe, seed and presentation
-record; `optical-key-independence.test.ts` and
-`style-illumination.test.ts` cover this.
+`higherDiffuse`, future `named` terms) and returns luminance/tint for mark
+choice and pigment temperature. Provisional fields still modulate ordinary
+marks with their physical terms, but the tagged artistic bounce gain is applied
+at most once only when the field is `qualified`; qualification is never
+manufactured, and the probe budget stays `PROBE_BUDGET = 32`. A field's stable
+optical input `key` excludes the recipe, seed, presentation record and camera;
+its `generation` changes on every publication even when the input key repeats.
+`illuminationFieldIdentity(field)` combines both, so style-layout caches never
+reuse results across a same-key coarse-to-fine or re-solved publication.
+`optical-key-independence.test.ts`, `style-illumination.test.ts` and
+`illumination-currency.test.ts` cover this.
 
 ## Implemented interfaces
 
@@ -159,14 +165,31 @@ record; `optical-key-independence.test.ts` and
   qualification of Preview uses a DEV-only offscreen readback
   (`__biskiqCanvasCapture`) of the same live renderer and does not change the
   production render mode or `preserveDrawingBuffer`.
-- **Optical field:** `IlluminationField` is shared and read-only;
-  `DisplayProduct.components` carries the separately attributable terms
-  (including settled `directTotal`), and `fieldFromDisplay` samples them for
-  presentation. Stylized/Paper Worlds lazily solve a bounded D1 probe lattice
-  (`PROBE_BUDGET = 32` sites, charts null, components true,
-  `PRODUCTION_DIFFUSE_OPTIONS`) keyed only by optical inputs. The probe is
-  provisional (`qualified: false` when the solver reports provisional quality
-  or any label such as textured reflectance or uncertain contact).
+- **Optical field:** `IlluminationField` is shared and read-only, with a stable
+  input `key` and a publication `generation`; `DisplayProduct.components`
+  carries the separately attributable terms (including settled `directTotal`),
+  and `fieldFromDisplay` samples them for presentation. Stylized/Paper Worlds
+  lazily solve a bounded D1 probe lattice (`PROBE_BUDGET = 32` sites, charts
+  null, components true, `PRODUCTION_DIFFUSE_OPTIONS`). The probe key binds the
+  incumbent V1 capture dependency (stable occurrence identities, mesh content,
+  local roles, quantized world transforms) to sources, reflectance, sky and the
+  probe lattice, so same-bounds geometry edits and asset replacement invalidate
+  it while camera and presentation edits do not. A suspected change masks the
+  cached field and verifies through the same capture dependency; an unchanged
+  key reuses the field and generation without solving again. The probe is
+  provisional (`qualified: false` when the solver reports provisional quality or
+  any label such as textured reflectance or uncertain contact); its artistic
+  bounce emphasis is withheld until a publication qualifies. LF6 publications
+  carry a per-producer `generation` and keep the input key stable across
+  coarse/fine levels.
+- **Bounded probe lifecycle:** presentation demand is acquired and released by
+  `StyleOverlay` only while a style is shown. One in-flight probe at a time is
+  owned by the World optical scope without a second scheduler; it starts after a
+  short delay, gets at most one retry on failure, then stays passive until a
+  dependency or demand change. Physical mode, hidden Preview, terminal failure
+  and disposal stop optical work and cancel in-flight requests through the
+  incumbent optical client epoch/abort; suspending and resuming does not
+  invalidate cached fields or bump dependency revisions.
 
 ## Deferred, and deliberately out of scope
 

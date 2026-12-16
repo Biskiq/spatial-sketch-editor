@@ -21,19 +21,47 @@ contract and the shared optical illumination field.
   field, while boundary/crease/silhouette ink still compares flat face normals.
   Curved parts shade continuously and tessellation edges stay uninked.
 - **Shared read-only optical illumination field.** Presentation reads a
-  read-only `IlluminationField`, never authored light entities. A World that
-  publishes the LF6 display product exposes its D1 transport terms through
+  read-only `IlluminationField` (stable optical input `key` + publication
+  `generation`), never authored light entities. A World that publishes the LF6
+  display product exposes its D1 transport terms through
   `DisplayProduct.components` (`sky`, `direct` with its settled `directTotal`,
   `firstDiffuse`, `higherDiffuse`), sampled by `fieldFromDisplay`. A stylized or
   Paper World with no LF6 display product lazily solves a bounded D1 probe
   (`solvePresentationProbe`: `PROBE_BUDGET = 32` sites, `charts: null`,
-  `components: true`, `PRODUCTION_DIFFUSE_OPTIONS`) keyed only by optical
-  inputs. `sampleStyleIllumination` reads those scene-linear terms and applies
-  the tagged artistic bounce gain at most once; the pigment law stays artistic.
-  The optical key excludes the presentation recipe, seed and record, uses stable
-  light source identity, ordered reflectance slots without mesh ids and absolute
-  `1e-6` numeric quantization, so a presentation switch, camera move or cold
-  reopen neither changes nor re-solves transport.
+  `components: true`, `PRODUCTION_DIFFUSE_OPTIONS`). The probe identity binds
+  the incumbent V1 capture dependency (stable occurrence identities, mesh
+  content keys, material slot counts, local roles and quantized world
+  transforms) to the accepted sources, reflectance, sky and probe lattice: a
+  same-bounds internal geometry move or asset replacement changes it, while
+  camera motion, presentation edits and cold reopen do not. Its publication
+  generation advances on every publication, and LF6 uses a per-stage
+  `fieldGeneration`; `illuminationFieldIdentity(field)` combines key and
+  generation so a same-input coarse-to-fine or re-solved publication never
+  reuses a stale style layout. `sampleStyleIllumination` reads those
+  scene-linear terms and modulates ordinary marks even for a provisional field,
+  but applies the tagged artistic bounce gain at most once only when the field
+  is `qualified`; qualification is never manufactured and the probe budget is
+  unchanged. The optical key excludes the presentation recipe, seed and record,
+  uses stable light source identity, ordered reflectance slots without mesh ids
+  and absolute `1e-6` numeric quantization.
+- **Bounded presentation demand and probe lifecycle.** `StyleOverlay` acquires
+  one presentation demand only while a style is shown and releases it in
+  Physical or on unmount; a second consumer shares the demand without
+  restarting work. The World reflection scope owns one cancellable probe at a
+  time through the incumbent optical client epoch/abort authority (no second
+  coordinator): a 20 ms start delay, at most two attempts (250 ms retry) after a
+  failure, then passive until a meaningful optical dependency or demand change.
+  Physical mode, hidden/suspended Preview (`previewing`), terminal failure and
+  disposal cancel timers and in-flight requests; suspending and resuming keeps a
+  published field cached. A suspected optical change masks the cached field
+  immediately; the verification attempt runs `accept` through the incumbent
+  optical client and reuses the cached field, generation and solve count when
+  the capture dependency and stable probe key are unchanged (for example a
+  presentation edit republishing scene/sky objects), otherwise it solves the new
+  key as a new generation. Layout geometry and sky effects compare content
+  identities, not republished object references. Registration and demand effects
+  keep lifecycle state untracked so a published field cannot re-trigger
+  invalidation.
 - **Accepted Scene 26 presentation.** `environment.presentation` holds
   `{ kind, seed, markMeters, edge, tone, palette, bounce? }` under
   `SceneEnvironment`; absence is **Physical**. The Looks panel writes that
@@ -117,8 +145,8 @@ but is never in a style domain.
 | refused cells | 20,839 | 49,102 |
 | chart cell (coarsened factor) | 0.16 m (1) | 0.28 m (1) |
 | GPU bytes (attributes + indices) | 5,496,384 | 4,941,016 |
-| frame call, WebGPU | 3.65 ms | 3.63 ms (physical 3.50) |
-| frame call, WebGL2 | 4.57 ms | 4.46 ms (physical 4.27) |
+| frame call, WebGPU | 4.27 ms | 4.40 ms (physical 4.33) |
+| frame call, WebGL2 | 4.30 ms | 4.07 ms (physical 3.90) |
 
 Mark byte accounting is per vertex: position 12 + uv 8 + pigment 12 + params 16
 + phase 4 = **52 B per vertex**, plus 4 B per index. The reported
@@ -128,7 +156,7 @@ machine load; the layout counts and GPU bytes are deterministic.
 
 Checks that passed on **both** backends with 0 browser/shader errors:
 
-- **Footprint integrity:** of 318,077 (WebGPU) / 318,070 (WebGL2) pixels changed
+- **Footprint integrity:** of 252,802 (WebGPU) / 252,813 (WebGL2) pixels changed
   by the illustrated style, **0** fall outside the visible surface mask
   (1200 × 760).
 - **Physical invariance:** removing the style restores every pixel; the
@@ -142,12 +170,18 @@ Checks that passed on **both** backends with 0 browser/shader errors:
 - **Opening edit:** after `moveOpening(+0.35 m)` the layout rebuilds
   (19,637 → 19,638 marks; 22,323 → 22,313 fragments) and **0 of 89,581** mark
   vertices lie inside the moved opening.
-- **Relight and recolour** change the styled frame hash; cold reopen reproduces
-  the layouts exactly and the same styled frame hash on WebGPU and WebGL2.
+- **Relight and recolour** change the styled frame hash; cold reopen reproduces the
+  layouts exactly and the same styled frame hash on each backend.
+- **Field identity and emphasis:** the harness probe is `qualified: true` with
+  `generation: 1`; camera motion and the Illustrated↔Painterly switch keep the
+  same key digest and generation with no re-solve (`fieldSolves: 1`), the moved
+  opening publishes generation 6, relight generation 7, and a replaced import
+  pin changes the key. Painterly reports `artisticEmphasis: true`; Illustrated
+  reports `false`.
 - **Camera-only LOD:** perspective zoom, orthographic wide/close
   (`ortho(1.8)`, `ortho(0.42)`) and grazing-angle projection (`grazing(6°)`)
   leave every qualified layout byte-identical; each LOD plate changes
-  111,764–424,274 styled pixels with **0 leak pixels**, keeps the qualified
+  84,106–342,902 styled pixels with **0 leak pixels**, keeps the qualified
   mark count and keyed ink, and renders the `fwidth` continuous refinement /
   coverage prefilter. Plates: `illustrated-ortho-wide`,
   `illustrated-ortho-close`, `illustrated-grazing`.
@@ -157,16 +191,15 @@ Checks that passed on **both** backends with 0 browser/shader errors:
 
 ### Updated plates compared with the pre-change evidence
 
-The refreshed plates were compared pixel by pixel with the previous committed
-plates. Physical harness plates are byte-identical. Layout counts (marks,
-fragments, segments, refused cells) are identical. Styled harness plates differ
-(mean │Δ│ 4.99 illustrated, 5.98 painterly) and Stage plates differ (mean │Δ│
-1.41 illustrated, 2.80 painterly) because mark load and pigment temperature now
-read the shared optical field instead of evaluating authored light entities; the
-Artwork, openings and mark placement are unchanged. The physical Stage frame
-differs by mean │Δ│ 0.003 on WebGPU and 0.000 on WebGL2 (run-to-run frame
-noise). Preview plates are now real live-Preview captures rather than the old
-blank headless CDP crops.
+The refreshed plates were compared pixel by pixel with the plates committed at
+the branch head. Physical harness plates are pixel-identical (mean │Δ│ 0.000,
+0 changed pixels on both backends). Stage plates reproduce the committed
+shared-field plates (mean │Δ│ 0.00 illustrated, 0.06 painterly; physical 0.00
+on both backends, run-to-run frame noise). Harness styled plates differ (mean
+│Δ│ 2.48 illustrated, 4.63 painterly) while layout counts (marks, fragments,
+segments, refused cells) are identical; the Artwork, openings and mark
+placement are unchanged. Preview plates are real live-Preview captures rather
+than blank headless CDP crops.
 
 ## Production Stage and Preview (real `/project/<id>/spatial` route)
 
@@ -177,19 +210,21 @@ backend), accepted Scene 26 record, Undo/Redo, Save and cold reopen:
 | --- | --- | --- |
 | Stage draws the World (luma σ) | 61.12 | 61.14 |
 | imported occurrences / qualified islands | 1 / 5,971 | 1 / 5,971 |
-| mean │Δ│ physical → illustrated | 1.710 | 1.724 |
-| mean │Δ│ physical → painterly | 15.633 | 15.631 |
-| mean │Δ│ physical reset | 0.003 | 0.000 |
-| Undo / Redo frame difference | 0.000 / 0.003 | 0.000 / 0.000 |
+| mean │Δ│ physical → illustrated | 1.707 | 1.724 |
+| mean │Δ│ physical → painterly | 15.622 | 15.623 |
+| mean │Δ│ physical reset | 0.000 | 0.000 |
+| Undo / Redo frame difference | 0.000 / 0.000 | 0.000 / 0.000 |
 | Save + cold reopen Stage / Preview difference | 0.000 / 0.000 | 0.000 / 0.000 |
 | browser/shader errors | 0 | 0 |
 
 - **Optical field:** both presentations consume the same keyed field
-  (`source: d1-presentation-probe`) with no re-solve on switch
-  (`noReSolveOnPresentationSwitch: true`, `identityAcrossPresentations: true`);
-  cold reopen reproduces the same optical key. On the real Study the probe
-  reports `qualified: false` because the bounded solve is provisional and the
-  solver returns quality labels; the field still carries real solved D1
+  (`source: d1-presentation-probe`, `generation: 1`) with no re-solve on switch
+  (`noReSolveOnPresentationSwitch: true`, `identityAcrossPresentations: true`,
+  `generationAcrossPresentations: true`); cold reopen reproduces the same
+  optical key and generation. On the real Study the probe reports
+  `qualified: false` because the bounded solve is provisional and the solver
+  returns quality labels, so `artisticEmphasis` is `false` for Illustrated,
+  Painterly and Preview Painterly; the field still carries real solved D1
   transport terms.
 - **Stage plates:** `*-stage-{physical,illustrated,painterly,reset,undo-painterly,redo-physical,presave-painterly,reopened-painterly}.png`.
   The framed Artwork in the Stage plate stays untouched under both treatments.
@@ -204,29 +239,102 @@ backend), accepted Scene 26 record, Undo/Redo, Save and cold reopen:
   Physical matches the first Physical frame exactly (`resetDiff: 0`);
   Illustrated draws 33,482 marks / 10,884 segments and differs from Physical by
   mean │Δ│ 2.285 (WebGPU) / 2.293 (WebGL2); Painterly draws 30,289 marks /
-  10,884 segments and differs from Physical by 20.181 / 20.189 and from
-  Illustrated by 19.545 / 19.546. Both consume one imported occurrence and
-  5,971 islands and the **same optical field key as Stage** for each
-  presentation.
+  10,884 segments and differs from Physical by 20.134 / 20.142 and from
+  Illustrated by 19.499 / 19.500. Both consume one imported occurrence and
+  5,971 islands and the **same optical field key and generation as Stage**
+  (`generation: 1`) for each presentation, with `qualified: false` and
+  `artisticEmphasis: false`.
 - **Camera motion:** dragging in Preview changes the live camera (Δ 0.331) and
-  the frame (mean │Δ│ 36.625) with no mark rebuild (`layoutStable: true`) and no
-  optical re-solve (`opticalKeyStable: true`).
+  the frame (mean │Δ│ 36.592 / 36.593) with no mark rebuild
+  (`layoutStable: true`), no optical re-solve (`opticalKeyStable: true`) and no
+  generation change (`opticalGenerationStable: true`).
 - **Relight:** the Sky time-of-day control changes the Stage field key, Preview
-  consumes the new key and the Painterly frame changes (mean │Δ│ 2.163) while
+  consumes the new key and the Painterly frame changes (mean │Δ│ 2.163 / 2.162) while
   imported marks remain.
 - **Cold reopen:** reopening the saved project selects Painterly and reproduces
   the accepted Stage and Preview frames (difference 0 on both backends). Plates:
   `*-preview-{physical,illustrated,painterly,painterly-moved,painterly-reopened,painterly-relit,physical-reset,physical-final}.png`.
 
+## Illumination closeout: identity, currency, qualification, lifecycle
+
+Findings were reproduced before correction with a temporary failing witness
+(then removed): moving an interior blocker with identical occupied bounds
+produced the same probe key; an unqualified field applied artistic bounce
+(`0.86` luminance vs `0.60` physical for the same terms); a cached style layout
+was reused for a second field sharing the stale key but new illumination; and
+neither the capture lease nor the field carried a dependency/generation.
+
+Corrections:
+
+- **Dependency and generation.** `CaptureLease.dependency` is a SHA-256 of the
+  accepted optical structure (sorted occurrence identity, mesh content key,
+  material-slot count, local roles and `1e-6`-quantized world transform),
+  independent of runtime UUIDs and presentation; `createWorldOpticalQueries`
+  exposes `dependencyKey()`. Probe identity is
+  `presentation-probe|stylizedKey|sourcesKey|reflectanceKey|dependency|gridKey`.
+  `IlluminationField` carries stable input `key` and publication `generation`,
+  combined by `illuminationFieldIdentity`. LF6 uses
+  `lf6-d1|sourcesKey|reflectanceKey|gridKey` with a per-stage `fieldGeneration`
+  that increments on every publication, including coarse and fine with equal
+  inputs. The style-layout cache keys full field identity, layout options and
+  caller `lightIdentity`; `marks.ts` folds `lightIdentity` into the layout
+  identity, so a same-key re-publication cannot reuse stale marks.
+- **Currency across presentation edits.** Probe outcomes are discriminated
+  (`published`, `reused`, `cancelled`, `superseded`, `failed`). A suspected
+  optical change masks the cached field immediately and verifies through the
+  incumbent optical client's `accept()` capture; if the capture dependency and
+  stable key are unchanged (for example a presentation edit republishing scene
+  or sky objects), the field is reused with its existing generation and solve
+  count (`reused`); a same-bounds geometry edit or asset replacement changes the
+  dependency, solves a new key, and publishes a new generation. Layout geometry
+  effects compare `surfaceRevision` and sky effects compare serialized sky
+  content instead of republished object references. Artwork structural changes
+  invalidate through `markWorldChanged('assets')`, not a raw client epoch bump.
+- **Qualification gate.** `artisticBounceEnabled(field, bounce)` requires a
+  `qualified` field and a defined bounce. Provisional fields still modulate
+  ordinary marks with their physical terms, but artistic bounce gain is
+  withheld; `PROBE_BUDGET` remains 32 and qualification comes only from solver
+  quality/labels (never manufactured).
+- **Bounded lifecycle.** `StyleOverlay` acquires demand only while a style is
+  shown and releases on Physical/unmount; a second consumer shares demand.
+  The World scope runs one cancellable probe through the incumbent optical
+  client epoch/abort (no second coordinator): 20 ms start delay, at most two
+  attempts (250 ms retry), then passive until a dependency or demand change.
+  Hidden/suspended Preview, Physical, terminal failure and disposal cancel
+  timers and in-flight work; terminal failure clears the cached field. Demand
+  and registration effects keep lifecycle state untracked so a publish cannot
+  release and reacquire demand or invalidate the new field in a loop.
+- **Regression witnesses.** `illumination-currency.test.ts` (14 tests) covers
+  same-bounds geometry move, asset replacement, stable capture dependency across
+  rebuilt/camera/presentation changes, probe key/outcomes/reuse without
+  re-solving, provisional vs qualified bounce, LF6 coarse→fine key/generation/
+  qualification, layout cache/identity freshness and field generation.
+  `illumination-lifecycle.svelte.test.ts` (5 tests) covers bounded failure and
+  one restart, hidden Preview cancel/resume, effect-held demand stability across
+  publish, dependency verification reuse, demand release/reacquire cache reuse,
+  second-consumer sharing, immediate masking of stale fields, disposal abort and
+  no late publish. The focused presentation + lifecycle suite passes 82 tests;
+  `npm run check` reports 0 errors and root `npm run check:project-model` passes.
+
+Qualification below separates **provisional illumination** (the Study field is
+`qualified: false`; ordinary marks read its solved physical terms, while
+artistic bounce emphasis is withheld: `artisticEmphasis: false`) from
+**qualified artistic emphasis** (the harness probe is `qualified: true`;
+Painterly applies its tagged bounce gain with `artisticEmphasis: true`, while
+Illustrated claims none).
+
 ## Unresolved limitations and genuine blockers
 
-1. **The presentation probe is provisional.** Stylized/Paper Worlds use a
-   bounded 32-site D1 probe lattice (charts null, production diffuse options)
-   with no converged global illumination solve; a 128-site solve took about
-   73 s in a headless Stage run, so the budget is deliberately small. The field
-   reports `qualified: false` on the real Study when solver quality is
-   provisional or labels are present. It is real solved transport, not a
-   converged qualification.
+1. **The presentation probe is provisional on the real Study.** Stylized/Paper
+   Worlds use a bounded 32-site D1 probe lattice (charts null, production
+   diffuse options) with no converged global illumination solve; a 128-site
+   solve took about 73 s in a headless Stage run, so the budget is deliberately
+   small. The Study field reports `qualified: false` because solver quality is
+   provisional or labels are present; it is real solved transport, not a
+   converged qualification. Its ordinary marks still read the physical terms,
+   but artistic bounce emphasis is withheld until a publication qualifies. The
+   harness World's probe reports `qualified: true`, demonstrating the qualified
+   emphasis path without manufacturing Study qualification.
 2. **Preview qualification uses a DEV readback.** Headless CDP screenshots of
    Preview's continuously rendering canvas return blank frames, so the Preview
    plates come from the readback of the live renderer (`__biskiqCanvasCapture`).
@@ -234,8 +342,8 @@ backend), accepted Scene 26 record, Undo/Redo, Save and cold reopen:
    acceptance of Preview on a real display remains an owner check.
 3. **Pigment multiplies only.** The blend runs on the tone-mapped sRGB target, so
    a mark can darken/tint but cannot add a highlight or a second light bounce.
-   Tone and artistic bounce drive mark choice and temperature, not a per-pixel
-   relight.
+   Tone and qualified artistic bounce drive mark choice and temperature, not a
+   per-pixel relight.
 4. **Owner review and merge decision pending.** Scene 26 is implemented on this
    branch; the PR is not merged or enqueued.
 5. **Hardware coverage.** Both backends ran on the same ANGLE/Metal stack; no

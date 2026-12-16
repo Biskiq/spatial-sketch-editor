@@ -31,16 +31,26 @@ export type IlluminationTerms = {
 /**
  * A read-only, scene-linear illumination field.
  *
- * `key` is the optical product identity: it depends on geometry, materials,
- * accepted sky and sources, and never on a presentation recipe or seed.
+ * `key` is the stable optical input identity: it depends on geometry, materials,
+ * accepted sky and sources, and never on a presentation recipe or seed. `key`
+ * stays equal across successive publications of the same optical inputs (for
+ * example a coarse then a fine D1 level). `generation` names the publication
+ * itself inside its producer scope and changes on every publication, so
+ * consumers never reuse results from an earlier product with the same inputs.
  */
 export type IlluminationField = {
 	readonly key: string;
+	readonly generation: number;
 	/** The producer and qualification state, for evidence and diagnostics. */
 	readonly source: string;
 	readonly qualified: boolean;
 	sample(position: Vec3, normal: Vec3): IlluminationTerms;
 };
+
+/** The full identity of a published field: stable inputs plus publication. */
+export function illuminationFieldIdentity(field: IlluminationField): string {
+	return `${field.key}#${field.generation}`;
+}
 
 export const ZERO_RGB: LinearRgb = Object.freeze([0, 0, 0]) as LinearRgb;
 

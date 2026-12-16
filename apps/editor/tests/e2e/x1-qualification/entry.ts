@@ -37,8 +37,13 @@ import {
 } from "$lib/render/presentation/style/recipe";
 import { STYLE_RENDER_LAYER } from "$lib/render/render-layers";
 import { createWorldOpticalQueries } from "$lib/render/optics/client";
+import { registerOpticalEntity } from "$lib/render/optics/identity";
 import { solvePresentationProbe } from "$lib/render/illumination/probe";
-import type { IlluminationField } from "$lib/render/illumination/field";
+import { illuminationFieldIdentity, type IlluminationField } from "$lib/render/illumination/field";
+import {
+  artisticBounceEnabled,
+  sampleStyleIllumination,
+} from "$lib/render/presentation/style/illumination";
 import {
   IMPORTED_PIN,
   ROOM,
@@ -150,6 +155,9 @@ function rebuildSurfaces(): void {
           ? panelMaterial
           : surface,
     );
+    // Stable authored identity, as production World entities carry: optical
+    // patch seeds and keys must not depend on runtime mesh UUIDs.
+    registerOpticalEntity(mesh, `x1-domain:${domain.roleKey}`);
     surfaceGroup.add(mesh);
   }
 }
@@ -176,7 +184,7 @@ scene.add(fill);
 const overlay = createStyleOverlay();
 scene.add(overlay.object3d);
 
-const layouts = new Map<string, StyleLayout>();
+const layouts = new Map<string, { identity: string; layout: StyleLayout }>();
 
 // The production optical client and the shared D1 presentation field. The
 // harness owns no lighting approximation: marks consume the same solved
@@ -185,6 +193,8 @@ const layouts = new Map<string, StyleLayout>();
 const optical = createWorldOpticalQueries(() => [surfaceGroup]);
 let illumination: IlluminationField | null = null;
 let fieldGeneration = 0;
+let fieldSolves = 0;
+let fieldOutcome = "pending";
 const fieldControllers: AbortController[] = [];
 
 async function solveField(): Promise<void> {
@@ -194,26 +204,42 @@ async function solveField(): Promise<void> {
   fieldControllers.push(controller);
   const generation = ++fieldGeneration;
   optical.invalidate('source');
-  const next = await solvePresentationProbe({
+  const outcome = await solvePresentationProbe({
     client: optical,
     scene,
-    		roots: [surfaceGroup],
+    roots: [surfaceGroup],
     sky: null,
     signal: controller.signal,
+    generation,
   });
-  if (generation === fieldGeneration) illumination = next;
+  if (generation !== fieldGeneration) return;
+  fieldOutcome = outcome.status === "failed" ? `failed:${outcome.reason}` : outcome.status;
+  if (outcome.status === "published") {
+    illumination = outcome.field;
+    fieldSolves += 1;
+  } else if (outcome.status !== "cancelled") {
+    illumination = null;
+  }
 }
 
 function layoutFor(recipe: StyleRecipe): StyleLayout {
   const key = recipe.kind;
-  let layout = layouts.get(key);
-  if (layout === undefined) {
-    layout = chartStyleLayout(domains, normalizeStyleRecipe(recipe), {
-      levels: 4,
-      illumination,
-    });
-    layouts.set(key, layout);
-  }
+  const identity = illumination === null ? "no-field" : illuminationFieldIdentity(illumination);
+  const hit = layouts.get(key);
+  if (hit !== undefined && hit.identity === identity) return hit.layout;
+  const normalized = normalizeStyleRecipe(recipe);
+  const layout = chartStyleLayout(domains, normalized, {
+    levels: 4,
+    illumination,
+    lightIdentity: identity,
+    ...(illumination === null
+      ? {}
+      : {
+          lightAt: (position, normal) =>
+            sampleStyleIllumination(illumination, position, normal, normalized.bounce),
+        }),
+  });
+  layouts.set(key, { identity, layout });
   return layout;
 }
 
@@ -339,7 +365,6 @@ window.x1 = {
     domains = buildDomains();
     rebuildSurfaces();
     await solveField();
-    layouts.clear();
     apply(style);
     await measureFrames(6);
   },
@@ -348,7 +373,6 @@ window.x1 = {
     domains = buildDomains();
     rebuildSurfaces();
     await solveField();
-    layouts.clear();
     apply(style);
     await measureFrames(6);
   },
@@ -357,12 +381,11 @@ window.x1 = {
     domains = buildDomains();
     rebuildSurfaces();
     await solveField();
-    layouts.clear();
     apply(style);
     await measureFrames(6);
   },
   importMarks: () => {
-    const layout = layouts.get("illustrated") ?? layouts.get("painterly");
+    const layout = (layouts.get("illustrated") ?? layouts.get("painterly"))?.layout;
     const marks = layout?.marks.filter((mark) => mark.roleKey.startsWith("import-style/")) ?? [];
     const centroidX = marks.length === 0
       ? 0
@@ -393,12 +416,13 @@ window.x1 = {
     sun.position.set(-4, 6.5, 5.5);
     fill.position.set(6, 2.3, 4);
     await solveField();
-    layouts.clear();
     apply(style);
     await measureFrames(6);
   },
   recolour: async () => {
     panelMaterial.color.set("#8f5f45");
+    await solveField();
+    apply(style);
     await measureFrames(4);
   },
   mask: async (visible: boolean) => {
@@ -416,9 +440,18 @@ window.x1 = {
         ? null
         : {
             key: illumination.key,
+            generation: illumination.generation,
             source: illumination.source,
             qualified: illumination.qualified,
+            artisticEmphasis: artisticBounceEnabled(
+              illumination,
+              style === "physical"
+                ? undefined
+                : normalizeStyleRecipe(STYLE_PRESETS[style]).bounce,
+            ),
           },
+    fieldSolves,
+    fieldOutcome,
     ...(plate ?? {
       name: style,
       marks: 0,
@@ -431,11 +464,13 @@ window.x1 = {
     frames,
   }),
   layoutStats: () =>
-    [...layouts].map(([kind, layout]) => ({
+    [...layouts].map(([kind, entry]) => ({
       kind,
-      ...layout.counts,
-      area: layout.surfaceAreaMeters,
-      work: layout.work,
+      ...entry.layout.counts,
+      area: entry.layout.surfaceAreaMeters,
+      work: entry.layout.work,
+      litMarks: entry.layout.marks.filter((mark) => mark.illumination > 0).length,
+      maxIllumination: Math.max(0, ...entry.layout.marks.map((mark) => mark.illumination)),
     })),
   cost: async () => {
     const physical = await measureFrames(60);
