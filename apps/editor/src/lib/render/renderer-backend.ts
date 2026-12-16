@@ -131,6 +131,11 @@ export function createProductRenderer(
 	// renderer. Calibrated frames never select it, so the default is unchanged.
 	registerSpatialToneMapping(renderer);
 	installAreaLightTables();
+	// Whoever initializes first (the generation, a PMREM or capture helper), the
+	// device is requested with this adapter's per-stage limits.
+	const init = renderer.init.bind(renderer);
+	let initializing: ReturnType<typeof init> | null = null;
+	renderer.init = () => (initializing ??= requestAdapterLimits(renderer).then(init));
 	// Internal presentation passes (grade, write-back, ink, present) must not be
 	// counted as frames or seen as enclosing renders: keep the unwrapped draw.
 	RAW_RENDER.set(renderer, renderer.render.bind(renderer) as RawRender);
@@ -156,6 +161,47 @@ export function countSurfaceFrames<T extends object>(renderer: T, surface: Rende
 		return original(...args);
 	};
 	return renderer;
+}
+
+/** Per-stage binding limits the device requests at what the adapter supports. */
+const STAGE_BINDING_LIMITS = [
+	'maxSampledTexturesPerShaderStage',
+	'maxSamplersPerShaderStage',
+] as const;
+
+type AdapterRequest = {
+	requestAdapter(options: object): Promise<{ limits: Record<string, number> } | null>;
+};
+
+/**
+ * Request the adapter's own per-stage texture and sampler limits for the device.
+ *
+ * WebGPU grants a device only its default limits (16 sampled textures per stage)
+ * unless more are required. A lit, shadowed, textured receiver under the sky
+ * field, D1 and reflections binds more than that on one fragment stage, and the
+ * pipeline is then invalid. The limits come from the adapter that serves this
+ * request, never from a vendor or tier guess; an adapter that supports only the
+ * default keeps it, and the request is unchanged when WebGPU is not attempted.
+ */
+async function requestAdapterLimits(renderer: WebGPURenderer): Promise<void> {
+	const backend = asThree(renderer).backend as ThreeRenderer['backend'] & {
+		readonly parameters?: { powerPreference?: string; requiredLimits?: Record<string, number> };
+	};
+	const gpu = (globalThis.navigator as { gpu?: AdapterRequest } | undefined)?.gpu;
+	const required = backend.parameters?.requiredLimits;
+	if (backend.isWebGPUBackend !== true || gpu === undefined || required === undefined) return;
+	// The same request the backend makes, so the limits are this adapter's.
+	const adapter = await gpu
+		.requestAdapter({
+			powerPreference: backend.parameters?.powerPreference,
+			featureLevel: 'compatibility',
+		})
+		.catch(() => null);
+	if (adapter === null) return;
+	for (const name of STAGE_BINDING_LIMITS) {
+		const supported = adapter.limits[name];
+		if (typeof supported === 'number' && supported > 0) required[name] = supported;
+	}
 }
 
 /** Resolve once the backend and its coordinate system are usable. */

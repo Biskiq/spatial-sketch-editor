@@ -52,6 +52,7 @@ import { createOpticalCapture } from '../../../src/lib/render/optics/capture';
 import { OpticalScene } from '../../../src/lib/render/optics/scene';
 import { queryOpticalScene } from '../../../src/lib/render/optics/query';
 import { castShadow, emptyShadow } from '../../../src/lib/render/diffuse/sources';
+import type { DiffuseLight } from '../../../src/lib/render/diffuse/types';
 import { DiffuseEngine } from '../../../src/lib/render/diffuse/engine';
 import { IRRADIANCE_SIZE, paddedOctTile } from '../../../src/lib/render/skylight/sampling';
 import { uniformSky } from '../d1-qualification/fixtures';
@@ -526,11 +527,12 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 		const optical = new OpticalScene();
 		const install = optical.install(captured.update);
 		if (install.status !== 'installed') return { value: null, uncertain: null };
-		const row = emptyShadow(1);
+		const light: DiffuseLight = { kind: 'distant', key: 'd', direction: [0, 0, 1], irradiance: [1, 1, 1] };
+		const row = emptyShadow(1, light);
 		const work: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
 		castShadow(
 			optical,
-			{ kind: 'distant', key: 'd', direction: [0, 0, 1], irradiance: [1, 1, 1] },
+			light,
 			[0, 0, -1.9],
 			[0, 0, 1],
 			row,

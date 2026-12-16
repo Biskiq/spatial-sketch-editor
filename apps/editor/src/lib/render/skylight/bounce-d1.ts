@@ -87,6 +87,7 @@ export function d1Inputs(
 					samples: surface.samples,
 					capacity: surface.capacity,
 					omitted: surface.omitted,
+					trimmed: surface.trimmed,
 					coarseLevel: surface.coarseLevel,
 					pages: surface.pages,
 				}
@@ -233,20 +234,22 @@ const settledOf = (inputs: ReturnType<typeof d1Inputs>, stats: D1Stats): D1Settl
 
 /**
  * Worker-retained D1 state in the optical capacity ledger (I2). Physical
- * transport is never refused: a measured overrun asks the owner to shed
- * optional display detail instead.
+ * transport is never refused. A transient peak (old and new state coexisting)
+ * is charged and recorded as an overrun; only retained state over the limit
+ * asks the owner to shed optional display detail, since shedding cannot undo a
+ * peak that has already passed and would only start another rebuild.
  */
-function transportMeter(options: Pick<D1StageOptions, 'capacity' | 'onPressure'>) {
+export function transportMeter(options: Pick<D1StageOptions, 'capacity' | 'onPressure'>) {
 	let lease: CapacityLease | null = null;
 	return {
 		record(memory: MemoryLedger | null) {
 			if (!memory || !options.capacity) return;
-			lease ??= options.capacity().reserve('d1-transport', { gpu: 0, cpu: 0 });
-			if (lease === null) return options.onPressure?.();
-			// Peak first (old and new state coexist), then what stays retained.
-			const fits = lease.commit({ gpu: 0, cpu: memory.peak });
+			// The physical transport problem is required state, charged even over the limit.
+			lease ??= options.capacity().require('d1-transport', { gpu: 0, cpu: 0 });
+			lease.commit({ gpu: 0, cpu: memory.peak });
 			lease.commit({ gpu: 0, cpu: memory.retained });
-			if (!fits) options.onPressure?.();
+			const { used, limits } = options.capacity().stats();
+			if (used.cpu > limits.cpu) options.onPressure?.();
 		},
 		release() {
 			lease?.release();

@@ -75,6 +75,43 @@ export function createOpticalCapacity(
 		peak.cpu = Math.max(peak.cpu, used.cpu);
 	}
 
+	function open(owner: string, request: CapacityBytes): CapacityLease {
+		reservations += 1;
+		const entry = { owner, gpu: 0, cpu: 0 };
+		live.add(entry);
+		charge(entry, request);
+		let released = false;
+		return {
+			owner,
+			bytes: () => ({ gpu: entry.gpu, cpu: entry.cpu }),
+			commit(measured) {
+				if (released) return false;
+				if (!valid(measured)) throw new RangeError('measured bytes must be finite');
+				const grows = measured.gpu > entry.gpu || measured.cpu > entry.cpu;
+				const ok = !grows || fits(measured.gpu - entry.gpu, measured.cpu - entry.cpu);
+				if (!ok) overruns += 1;
+				charge(entry, measured);
+				return ok;
+			},
+			resize(next) {
+				if (released || !valid(next)) return false;
+				if (!fits(next.gpu - entry.gpu, next.cpu - entry.cpu)) {
+					refusals += 1;
+					return false;
+				}
+				charge(entry, next);
+				return true;
+			},
+			release() {
+				if (released) return;
+				released = true;
+				charge(entry, { gpu: 0, cpu: 0 });
+				live.delete(entry);
+			},
+			released: () => released,
+		};
+	}
+
 	return {
 		/** Reserve before dispatch; `null` is pressure (nothing is charged). */
 		reserve(owner: string, request: CapacityBytes): CapacityLease | null {
@@ -83,39 +120,17 @@ export function createOpticalCapacity(
 				refusals += 1;
 				return null;
 			}
-			reservations += 1;
-			const entry = { owner, gpu: 0, cpu: 0 };
-			live.add(entry);
-			charge(entry, request);
-			let released = false;
-			return {
-				owner,
-				bytes: () => ({ gpu: entry.gpu, cpu: entry.cpu }),
-				commit(measured) {
-					if (released) return false;
-					if (!valid(measured)) throw new RangeError('measured bytes must be finite');
-					const ok = fits(measured.gpu - entry.gpu, measured.cpu - entry.cpu);
-					if (!ok) overruns += 1;
-					charge(entry, measured);
-					return ok;
-				},
-				resize(next) {
-					if (released || !valid(next)) return false;
-					if (!fits(next.gpu - entry.gpu, next.cpu - entry.cpu)) {
-						refusals += 1;
-						return false;
-					}
-					charge(entry, next);
-					return true;
-				},
-				release() {
-					if (released) return;
-					released = true;
-					charge(entry, { gpu: 0, cpu: 0 });
-					live.delete(entry);
-				},
-				released: () => released,
-			};
+			return open(owner, request);
+		},
+		/**
+		 * Charge required state that is never refused: the physical transport
+		 * problem and the coarsest complete field. Over the limit it is an overrun,
+		 * reported, and every optional reservation is refused until it shrinks.
+		 */
+		require(owner: string, request: CapacityBytes): CapacityLease {
+			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
+			if (!fits(request.gpu, request.cpu)) overruns += 1;
+			return open(owner, request);
 		},
 		/** Derive a smaller cap from device support; never larger than the trial budget. */
 		setLimits(next: CapacityBytes) {

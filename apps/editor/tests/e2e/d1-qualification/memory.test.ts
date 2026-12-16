@@ -39,8 +39,10 @@ describe('D1 memory ledger', () => {
 		// Both levels stay retained; the coarse level's rays are still held.
 		expect(b.display.coarse).toBe(a.display.coarse);
 		expect(b.display.fine).toBeGreaterThan(a.display.coarse!);
-		// The previous epoch (all of the coarse update's retained state) coexists.
-		expect(b.previous).toBe(a.retained);
+		// The previous epoch coexists only where the next does not share it: records,
+		// geometry, operator and display rays are carried copy-on-write, so what is
+		// alive twice is the replaced solution and the unwalked gather bytes.
+		expect(b.previous).toBe(a.solution + a.receivers);
 		expect(b.peak).toBe(b.previous + b.retained + b.scratch + b.transfer);
 		// Unchanged geometry is shared by both sets and counted once.
 		expect(b.geometry).toBe(a.geometry);

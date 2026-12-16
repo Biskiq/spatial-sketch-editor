@@ -14,10 +14,10 @@
 import type { Vec3 } from '../atmosphere/types';
 import type { OccurrenceBoundsChange } from '../optics/types';
 import { REJECTED, type PatchSet, type RayRow } from './exchange';
-import { UNCERTAIN } from './types';
+import { UNCERTAIN, type DiffuseLight } from './types';
 import type { OccurrencePatches, PatchGeometry } from './patches';
 import { vec3 } from './random';
-import { ENVELOPE, type ShadowRow } from './sources';
+import { ENVELOPE, shadowEnd, type ShadowRow } from './sources';
 
 export type Box = { min: Vec3; max: Vec3 };
 
@@ -140,8 +140,6 @@ export function cloneRow(row: RayRow): RayRow {
 		direction: row.direction.slice(),
 		transmission: row.transmission.slice(),
 		weight: row.weight.slice(),
-		pdf: row.pdf.slice(),
-		portal: row.portal.slice(),
 	};
 }
 
@@ -149,15 +147,18 @@ export function cloneShadow(row: ShadowRow): ShadowRow {
 	return {
 		count: row.count,
 		start: row.start.slice(),
-		end: row.end.slice(),
+		end: row.end?.slice() ?? null,
 		value: row.value.slice(),
+		rgb: row.rgb,
 		uncertain: row.uncertain.slice(),
 	};
 }
 
 /**
- * Remap a retained row's targets into `next` and list records to recast: targets on
- * rebuilt occurrences, and segments that meet a changed box.
+ * Records of a retained row to recast, and its targets remapped into `next` (a
+ * fresh array, or null when every index is unchanged). The retained row is only
+ * read: it may still be shared with the previous epoch, which a cancelled update
+ * keeps intact.
  */
 export function staleRecords(
 	row: RayRow,
@@ -165,8 +166,9 @@ export function staleRecords(
 	next: PatchSet,
 	reused: ReadonlySet<string>,
 	boxes: readonly Box[],
-): number[] {
+): { stale: number[]; target: Int32Array | null } {
 	const stale: number[] = [];
+	let target: Int32Array | null = null;
 	for (let k = 0; k < row.stored; k++) {
 		const t = row.target[k]!;
 		if (t === REJECTED) continue; // coverage rejection depends on the origin patch only
@@ -183,16 +185,26 @@ export function staleRecords(
 				stale.push(k);
 				continue;
 			}
-			row.target[k] = mapped;
+			if (mapped !== t) (target ??= row.target.slice())[k] = mapped;
 		}
 		const length = Number.isFinite(row.distance[k]!) ? row.distance[k]! : ENVELOPE;
 		if (boxes.length && segmentHits(boxes, row.origin, row.direction, k * 3, length)) stale.push(k);
 	}
-	return stale;
+	return { stale, target };
+}
+
+/**
+ * The next epoch's copy of a retained row: arrays shared with the previous epoch
+ * until a record is written (copy-on-write), the remapped targets when any moved.
+ */
+export function retainRow(row: RayRow, write: boolean, target: Int32Array | null): RayRow {
+	const next = write ? cloneRow(row) : { ...row };
+	if (target) next.target = target;
+	return next;
 }
 
 /** Shadow samples whose segment meets a changed box. */
-export function staleShadows(row: ShadowRow, boxes: readonly Box[]): number[] {
+export function staleShadows(row: ShadowRow, light: DiffuseLight, boxes: readonly Box[]): number[] {
 	const stale: number[] = [];
 	const d = new Float64Array(3);
 	for (let k = 0; k < row.count; k++) {
@@ -201,7 +213,7 @@ export function staleShadows(row: ShadowRow, boxes: readonly Box[]): number[] {
 			continue;
 		}
 		if (!boxes.length || Number.isNaN(row.start[k * 3]!)) continue;
-		for (let j = 0; j < 3; j++) d[j] = row.end[k * 3 + j]! - row.start[k * 3 + j]!;
+		for (let j = 0; j < 3; j++) d[j] = shadowEnd(row, light, k, j) - row.start[k * 3 + j]!;
 		const length = Math.hypot(d[0]!, d[1]!, d[2]!);
 		if (!(length > 0)) continue;
 		for (let j = 0; j < 3; j++) d[j] /= length;
@@ -217,8 +229,9 @@ export const rowBytes = (row: RayRow) =>
 	row.origin.byteLength +
 	row.direction.byteLength +
 	row.transmission.byteLength +
-	row.weight.byteLength +
-	row.pdf.byteLength +
-	row.portal.byteLength;
+	row.weight.byteLength;
 export const shadowBytes = (row: ShadowRow) =>
-	row.start.byteLength + row.end.byteLength + row.value.byteLength + row.uncertain.byteLength;
+	row.start.byteLength +
+	(row.end?.byteLength ?? 0) +
+	row.value.byteLength +
+	row.uncertain.byteLength;

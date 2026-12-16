@@ -27,13 +27,23 @@ import {
 	SURFACE_COLUMNS,
 	SURFACE_NORMALS,
 } from './surface-layout';
-import { chartTapWeights } from './surface-taps';
+import { CHART_CUT_COLUMN, chartTapWeights } from './surface-taps';
 
 export type SurfaceBank = 'direct' | 'display' | 'correction';
+const BANKS = ['direct', 'display', 'correction'] as const;
+/** Texels per chart row: five of frame, then every cut. */
+const CHART_ROW = CHART_CUT_COLUMN + MAX_CHART_CUTS;
 
-/** A bank addressing `capacity` samples (the coarse field plus every fine slot). */
+/** Rows of one bank addressing `capacity` samples (the coarse field plus every fine slot). */
+const bankRows = (capacity: number) => Math.ceil((capacity * SURFACE_NORMALS) / SURFACE_COLUMNS);
+
+/**
+ * The three banks stacked in one texture, so a receiver binds one sampler for
+ * every bank it reads (WebGL2 admits 16 per fragment stage). A bank starts at
+ * row `BANKS.indexOf(bank) * bankRows(capacity)`.
+ */
 function makeValues(capacity: number) {
-	const rows = Math.ceil((capacity * SURFACE_NORMALS) / SURFACE_COLUMNS);
+	const rows = 3 * bankRows(capacity);
 	return new DataTexture(
 		new Uint16Array(4 * SURFACE_COLUMNS * rows),
 		SURFACE_COLUMNS,
@@ -51,8 +61,9 @@ export type SurfacePublication = {
 
 type ChartTextures = {
 	readonly range: Node<'vec3'>;
+	/** One row per chart: its frame, then its cuts from `CHART_CUT_COLUMN`. */
 	readonly meta: ReturnType<typeof uniformTexture>;
-	readonly cuts: ReturnType<typeof uniformTexture>;
+	readonly values: ReturnType<typeof uniformTexture>;
 };
 
 /** One bank's chart read; LF6 captures read only `direct`. */
@@ -61,13 +72,9 @@ function chartRange(range: ChartTextures['range'], builder: NodeBuilder): Node<'
 	return builder.geometry.hasAttribute(HIT_CHARTS) ? attribute(HIT_CHARTS, 'vec3') : range;
 }
 
-function chartRead(
-	textures: ChartTextures,
-	values: ReturnType<typeof uniformTexture>,
-	decode: Node<'float'>,
-) {
+function chartRead(textures: ChartTextures, bank: Node<'int'>, decode: Node<'float'>) {
 	return Fn(([position, geometric, shading]: Node<'vec3'>[], builder: NodeBuilder) => {
-		const { meta, cuts } = textures;
+		const { meta, values } = textures;
 		const range = chartRange(textures.range, builder);
 		const value = vec4(0).toVar();
 		If(range.y.greaterThan(0), () => {
@@ -103,7 +110,7 @@ function chartRead(
 										.toVar();
 									const a = ivec2(p.floor()).toVar();
 									const z = ivec2(p.ceil()).toVar();
-									const w = chartTapWeights(cuts, row, tangent.w, rectangle, vec2(b, c), extent, p);
+									const w = chartTapWeights(meta, row, tangent.w, rectangle, vec2(b, c), extent, p);
 									const sum = w.x.add(w.y, w.z, w.w).toVar();
 									If(sum.greaterThan(0).and(tangent.w.greaterThanEqual(0)), () => {
 										const spatial = (normalIndex: Node<'int'>) => {
@@ -116,7 +123,10 @@ function chartRead(
 													.toVar();
 												return textureLoad(
 													values,
-													ivec2(index.mod(int(SURFACE_COLUMNS)), index.div(int(SURFACE_COLUMNS))),
+													ivec2(
+														index.mod(int(SURFACE_COLUMNS)),
+														index.div(int(SURFACE_COLUMNS)).add(bank),
+													),
 												).rgb;
 											};
 											return tap(a.x, a.y)
@@ -168,13 +178,13 @@ export function createSurfaceReceiver() {
 	const empty = new DataTexture(new Float32Array(4), 1, 1, RGBAFormat, FloatType);
 	empty.needsUpdate = true;
 	const meta = uniformTexture(empty);
-	const cuts = uniformTexture(empty);
+	const values = uniformTexture(empty);
 	// LF6 captures read only the direct-sky bank, so a bounce can never sample itself.
 	// The correction bank serves the direct-response channel alone.
 	const banks = {
-		direct: { values: uniformTexture(empty), decode: uniform(1) },
-		display: { values: uniformTexture(empty), decode: uniform(1) },
-		correction: { values: uniformTexture(empty), decode: uniform(1) },
+		direct: { row: uniform(0, 'int'), decode: uniform(1) },
+		display: { row: uniform(0, 'int'), decode: uniform(1) },
+		correction: { row: uniform(0, 'int'), decode: uniform(1) },
 	};
 	let candidates = new WeakSet<Object3D>();
 	const objectRanges = new Map<Object3D, Vector3>();
@@ -188,19 +198,34 @@ export function createSurfaceReceiver() {
 	let storage: {
 		capacity: number;
 		meta: DataTexture;
-		cuts: DataTexture;
-		direct: DataTexture;
-		display: DataTexture;
-		correction: DataTexture;
+		values: DataTexture;
+		/** Each bank's region of `values`. */
+		direct: Uint16Array;
+		display: Uint16Array;
+		correction: Uint16Array;
 	} | null = null;
+	const allocate = (capacity: number) => {
+		const texture = makeValues(capacity);
+		const data = texture.image.data as Uint16Array;
+		const size = 4 * SURFACE_COLUMNS * bankRows(capacity);
+		for (const [index, bank] of BANKS.entries()) banks[bank].row.value = index * bankRows(capacity);
+		values.value = texture;
+		return {
+			capacity,
+			values: texture,
+			direct: data.subarray(0, size),
+			display: data.subarray(size, 2 * size),
+			correction: data.subarray(2 * size, 3 * size),
+		};
+	};
 
-	const textures = { range, meta, cuts };
+	const textures = { range, meta, values };
 
 	return {
 		read: {
-			direct: chartRead(textures, banks.direct.values, banks.direct.decode),
-			display: chartRead(textures, banks.display.values, banks.display.decode),
-			correction: chartRead(textures, banks.correction.values, banks.correction.decode),
+			direct: chartRead(textures, banks.direct.row, banks.direct.decode),
+			display: chartRead(textures, banks.display.row, banks.display.decode),
+			correction: chartRead(textures, banks.correction.row, banks.correction.decode),
 		},
 		/** Sides wait for their chart; horizontal receivers keep the sparse
 		 * field until their chart installs, so coarse recovery is unchanged. */
@@ -223,43 +248,21 @@ export function createSurfaceReceiver() {
 			const { light, visibility, objects } = publication;
 			if (storage !== null && storage.capacity !== visibility.capacity) {
 				// I2 pressure or recovery resized the field: the old banks retire here.
-				for (const bank of ['direct', 'display', 'correction'] as const) storage[bank].dispose();
-				Object.assign(storage, {
-					capacity: visibility.capacity,
-					direct: makeValues(visibility.capacity),
-					display: makeValues(visibility.capacity),
-					correction: makeValues(visibility.capacity),
-				});
-				banks.direct.values.value = storage.direct;
-				banks.display.values.value = storage.display;
-				banks.correction.values.value = storage.correction;
+				storage.values.dispose();
+				Object.assign(storage, allocate(visibility.capacity));
 			}
 			if (storage === null) {
 				storage = {
 					meta: new DataTexture(
-						new Float32Array(20 * MAX_SURFACE_CHARTS),
-						5,
+						new Float32Array(4 * CHART_ROW * MAX_SURFACE_CHARTS),
+						CHART_ROW,
 						MAX_SURFACE_CHARTS,
 						RGBAFormat,
 						FloatType,
 					),
-					cuts: new DataTexture(
-						new Float32Array(4 * MAX_CHART_CUTS * MAX_SURFACE_CHARTS),
-						MAX_CHART_CUTS,
-						MAX_SURFACE_CHARTS,
-						RGBAFormat,
-						FloatType,
-					),
-					capacity: visibility.capacity,
-					direct: makeValues(visibility.capacity),
-					display: makeValues(visibility.capacity),
-					correction: makeValues(visibility.capacity),
+					...allocate(visibility.capacity),
 				};
 				meta.value = storage.meta;
-				banks.direct.values.value = storage.direct;
-				banks.display.values.value = storage.display;
-				banks.correction.values.value = storage.correction;
-				cuts.value = storage.cuts;
 			}
 			if (installedVisibility !== visibility) {
 				objectRanges.clear();
@@ -269,39 +272,38 @@ export function createSurfaceReceiver() {
 						new Vector3(visibility.ranges[2 * index], visibility.ranges[2 * index + 1], 1),
 					);
 				}
-				(storage.meta.image.data as Float32Array).set(packSurfaceCharts(visibility.charts));
-				storage.meta.needsUpdate = true;
-				const cutData = storage.cuts.image.data as Float32Array;
+				const rows = storage.meta.image.data as Float32Array;
+				const frames = packSurfaceCharts(visibility.charts);
 				for (const [chartIndex, chart] of visibility.charts.entries()) {
+					const at = 4 * CHART_ROW * chartIndex;
+					rows.set(frames.subarray(20 * chartIndex, 20 * chartIndex + 20), at);
 					for (const [cutIndex, segment] of (chart.cuts ?? []).entries()) {
-						cutData.set(segment, 4 * (chartIndex * MAX_CHART_CUTS + cutIndex));
+						rows.set(segment, at + 4 * (CHART_CUT_COLUMN + cutIndex));
 					}
 				}
-				storage.cuts.needsUpdate = true;
+				storage.meta.needsUpdate = true;
 				installedVisibility = visibility;
 			}
 			for (const bank of ['direct', 'display'] as const) {
-				(storage[bank].image.data as Uint16Array).set(light.values);
-				storage[bank].needsUpdate = true;
+				storage[bank].set(light.values);
 				banks[bank].decode.value = light.decode;
 			}
 			// A new LF5 publication retires any correction built against the old one.
-			(storage.correction.image.data as Uint16Array).fill(0);
-			storage.correction.needsUpdate = true;
+			storage.correction.fill(0);
+			storage.values.needsUpdate = true;
 			banks.correction.decode.value = 1;
 		},
 		/** Publish sky plus one diffuse bounce for display; `null` restores direct sky. */
 		installDisplay(light: SurfaceLight | null) {
 			if (storage === null) return;
-			const source = light?.values ?? (storage.direct.image.data as Uint16Array);
-			(storage.display.image.data as Uint16Array).set(source);
-			storage.display.needsUpdate = true;
+			storage.display.set(light?.values ?? storage.direct);
+			storage.values.needsUpdate = true;
 			banks.display.decode.value = light?.decode ?? banks.direct.decode.value;
 		},
 		/** The signed settled direct correction; `null` clears it. */
 		installDisplayCorrection(light: SurfaceLight | null) {
 			if (storage === null) return;
-			const values = storage.correction.image.data as Uint16Array;
+			const values = storage.correction;
 			if (light) {
 				values.set(light.values);
 				banks.correction.decode.value = light.decode;
@@ -309,17 +311,14 @@ export function createSurfaceReceiver() {
 				values.fill(0);
 				banks.correction.decode.value = 1;
 			}
-			storage.correction.needsUpdate = true;
+			storage.values.needsUpdate = true;
 		},
 		/** Bytes of one allocated bank (direct, display or correction). */
-		bankBytes: () => (storage === null ? 0 : (storage.direct.image.data as Uint16Array).byteLength),
+		bankBytes: () => (storage === null ? 0 : storage.direct.byteLength),
 		dispose() {
 			objectRanges.clear();
 			storage?.meta.dispose();
-			storage?.cuts.dispose();
-			storage?.direct.dispose();
-			storage?.display.dispose();
-			storage?.correction.dispose();
+			storage?.values.dispose();
 			empty.dispose();
 		},
 	};

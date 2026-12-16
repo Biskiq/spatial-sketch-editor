@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Matrix4, PerspectiveCamera } from 'three';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { transportMeter } from '$lib/render/skylight/bounce-d1';
+import type { MemoryLedger } from '$lib/render/diffuse/memory';
 import {
 	COARSE_CAPACITY,
 	layoutFromDirectory,
@@ -69,6 +71,23 @@ describe('I2 optical capacity admission', () => {
 		first.release();
 		second.release();
 		expect(capacity.stats()).toMatchObject({ used: { gpu: 0, cpu: 0 }, peak: { gpu: 110, cpu: 200 }, leases: 0 });
+	});
+
+	it('meters D1 transport as required: a passing peak is an overrun, only retained excess sheds detail', () => {
+		const capacity = createOpticalCapacity({ gpu: 100, cpu: 200 });
+		const lf = capacity.reserve('lf-surface', { gpu: 10, cpu: 40 })!;
+		let pressure = 0;
+		const meter = transportMeter({ capacity: () => capacity, onPressure: () => pressure++ });
+		const memory = (peak: number, retained: number) => ({ peak, retained }) as MemoryLedger;
+		meter.record(memory(190, 150)); // peak 230 > 200, retained 190 fits
+		expect(pressure).toBe(0);
+		expect(capacity.stats()).toMatchObject({ used: { cpu: 190 }, peak: { cpu: 230 }, overruns: 1 });
+		meter.record(memory(175, 170)); // retained 210 > 200: required state stays charged, detail sheds
+		expect(pressure).toBe(1);
+		expect(capacity.stats()).toMatchObject({ used: { cpu: 210 }, refusals: 0 });
+		lf.release();
+		meter.release();
+		expect(capacity.stats()).toMatchObject({ used: { gpu: 0, cpu: 0 }, leases: 0 });
 	});
 
 	it('never admits a cap above the trial budget', () => {

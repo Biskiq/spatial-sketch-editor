@@ -3,7 +3,7 @@ import { Group, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeo
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { acquireSurfaceVisibility, type SurfaceTraceRequest } from '$lib/render/skylight/surface-field';
 import { createSurfaceEpoch, surfaceFieldBytes } from '$lib/render/skylight/surface-epoch';
-import { TILE_SAMPLES } from '$lib/render/skylight/surface-layout';
+import { MAX_COARSE_LEVEL, TILE_SAMPLES } from '$lib/render/skylight/surface-layout';
 import { residencyView } from '$lib/render/skylight/surface-residency';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 import { TraceWorker } from '../../e2e/i2-qualification/trace-worker';
@@ -106,7 +106,7 @@ describe('I2 surface epoch: residency in production', () => {
 		expect([...pages(south!)].some((key) => !pages(north!).has(key))).toBe(true);
 	});
 
-	it('halves fine detail under pressure, then falls back to a coarser complete field, then refuses', async () => {
+	it('halves fine detail under pressure, then falls back to a coarser complete field, never to none', async () => {
 		const roots = [hall()];
 		const probe = createSurfaceEpoch({ paging: true, capacity: () => createOpticalCapacity() });
 		await probe.prepare(roots, signal());
@@ -118,7 +118,7 @@ describe('I2 surface epoch: residency in production', () => {
 		const capacity = createOpticalCapacity({ gpu: at(16).gpu, cpu: 2 ** 30 });
 		const epoch = createSurfaceEpoch({ paging: true, capacity: () => capacity });
 		expect(await epoch.prepare(roots, signal())).toBe(true);
-		expect(epoch.approximation()).toMatchObject({ fineSlots: 16, halvings: 2, coarseLevel: 0, refusedField: false });
+		expect(epoch.approximation()).toMatchObject({ fineSlots: 16, halvings: 2, coarseLevel: 0, requiredOverrun: false });
 		// Below the level-0 coarse field: every slot goes, then the field coarsens.
 		const tight = createOpticalCapacity({ gpu: at(0).gpu - 1, cpu: 2 ** 30 });
 		const coarser = createSurfaceEpoch({ paging: true, capacity: () => tight });
@@ -128,13 +128,19 @@ describe('I2 surface epoch: residency in production', () => {
 		expect(approximation.coarseLevel).toBeGreaterThan(0);
 		expect(coarser.visibility()!.omitted).toBe(0);
 		expect(coarser.visibility()!.charts).toHaveLength(coarse.charts.length);
-		// Nothing fits: no field, no charge, and the lattice remains the reading.
+		// Nothing fits: the coarsest complete field is still charged, as required coverage.
 		const none = createOpticalCapacity({ gpu: 1, cpu: 2 ** 30 });
-		const refused = createSurfaceEpoch({ paging: true, capacity: () => none });
-		expect(await refused.prepare(roots, signal())).toBe(false);
-		expect(refused.approximation().refusedField).toBe(true);
-		expect(refused.isProvisional()).toBe(true);
-		expect(none.stats()).toMatchObject({ used: { gpu: 0, cpu: 0 }, leases: 0 });
+		const floor = createSurfaceEpoch({ paging: true, capacity: () => none });
+		expect(await floor.prepare(roots, signal())).toBe(true);
+		expect(floor.approximation()).toMatchObject({ fineSlots: 0, coarseLevel: MAX_COARSE_LEVEL, requiredOverrun: true });
+		expect(floor.visibility()!.omitted).toBe(0);
+		expect(floor.visibility()!.charts).toHaveLength(coarse.charts.length);
+		floor.installed();
+		expect(floor.isProvisional()).toBe(false);
+		expect(none.stats()).toMatchObject({ leases: 1, overruns: 1 });
+		expect(none.stats().used.gpu).toBeGreaterThan(1);
+		// No optional reservation fits beside it.
+		expect(none.reserve('lf-surface', { gpu: 1, cpu: 0 })).toBeNull();
 	});
 
 	it('cancels a large replacement mid-trace: every reservation and slot returns, the coarse field stays', async () => {
@@ -152,6 +158,10 @@ describe('I2 surface epoch: residency in production', () => {
 		await Promise.resolve();
 		expect(TraceWorker.held).toHaveLength(1);
 		expect(capacity.stats().used.gpu).toBeGreaterThan(before.gpu);
+		// Mid-trace, every read shows the installed field (the staged one has none yet).
+		expect(epoch.visibility()!.pages).toHaveLength(0);
+		expect(epoch.isProvisional()).toBe(false);
+		expect(epoch.stats().charts).toBeGreaterThan(0);
 		controller.abort();
 		await expect(replacement).rejects.toBeDefined();
 		expect(TraceWorker.held[0]!.terminated).toBe(true);
@@ -159,6 +169,32 @@ describe('I2 surface epoch: residency in production', () => {
 		expect(epoch.stats().residency.resident).toBe(0);
 		expect(epoch.visibility()!.pages).toHaveLength(0);
 		expect(epoch.visibility()!.omitted).toBe(0);
+		// The cancelled plan is owed: the next build prepares it again, never stays at the old field.
+		TraceWorker.hold = false;
+		await expect(epoch.prepare(roots, signal())).resolves.toBe(true);
+		epoch.installed();
+		expect(epoch.visibility()!.pages.length).toBeGreaterThan(0);
+	});
+
+	it('prepares again after a cancelled first build: the field is never left absent', async () => {
+		const capacity = createOpticalCapacity();
+		const epoch = createSurfaceEpoch({ paging: true, capacity: () => capacity });
+		const roots = [hall()];
+		TraceWorker.hold = true;
+		const controller = new AbortController();
+		const held = TraceWorker.held.length;
+		const first = epoch.prepare(roots, controller.signal);
+		while (TraceWorker.held.length === held) await new Promise((r) => setTimeout(r, 0));
+		controller.abort();
+		await expect(first).rejects.toBeDefined();
+		epoch.abandon();
+		expect(epoch.stats().charts).toBe(0);
+		expect(capacity.stats().leases).toBe(0);
+		TraceWorker.hold = false;
+		await expect(epoch.prepare(roots, signal())).resolves.toBe(true);
+		epoch.installed();
+		expect(epoch.stats().charts).toBeGreaterThan(0);
+		expect(epoch.isProvisional()).toBe(false);
 	});
 
 	it('recovers the full budget on the next epoch after pressure', async () => {
@@ -167,11 +203,25 @@ describe('I2 surface epoch: residency in production', () => {
 		const epoch = createSurfaceEpoch({ paging: true, capacity: () => capacity });
 		await epoch.prepare(roots, signal());
 		epoch.installed();
+		const full = epoch.approximation();
+		expect(full.coarseLevel).toBeLessThan(MAX_COARSE_LEVEL);
+		// Retained pressure: halve optional pages first…
 		expect(epoch.pressure()).toBe(true);
 		expect(epoch.approximation().fineSlots).toBe(32);
+		while (epoch.approximation().fineSlots > 0) expect(epoch.pressure()).toBe(true);
+		// …then a coarser complete field, never none.
+		for (let level = full.coarseLevel + 1; level <= MAX_COARSE_LEVEL; level++) {
+			expect(epoch.pressure()).toBe(true);
+			expect(epoch.wantsPlan()).toBe(true);
+			await expect(epoch.prepare(roots, signal())).resolves.toBe(true);
+			epoch.installed();
+			expect(epoch.approximation()).toMatchObject({ coarseLevel: level, fineSlots: 0 });
+			expect(epoch.stats().omitted).toBe(0);
+		}
+		expect(epoch.pressure()).toBe(false);
 		epoch.reset();
 		expect(capacity.stats().leases).toBe(0);
 		await epoch.prepare(roots, signal());
-		expect(epoch.approximation().fineSlots).toBe(64);
+		expect(epoch.approximation()).toMatchObject({ coarseLevel: full.coarseLevel, fineSlots: 64 });
 	});
 });

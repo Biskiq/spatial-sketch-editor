@@ -89,6 +89,14 @@ function opening(doc: LayoutDocument, levelId: string, id: string, axis: 0 | 1, 
 	return must(planCreateWallFirstOpening(doc, { ...intent, wallId, offset, id }, captureFor(id), levelId), id).document;
 }
 
+/** A Stage session reading of the mounted Hall: presentation only, never the physical problem. */
+export type StageReading = {
+	liftedRegionIds: string[];
+	cutawayWallIds: string[];
+	cutawayTop: number;
+	sliceY: number;
+};
+
 export const HALL_IDS = {
 	slab: 'hall-upper-slab',
 	ground: 'hall-ground-floor',

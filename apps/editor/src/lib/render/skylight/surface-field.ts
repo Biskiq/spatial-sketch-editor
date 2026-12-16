@@ -60,11 +60,9 @@ export function acquireSurfaceVisibility(
 	const primitive = { index: 0 };
 	let count = 0;
 	for (const [index, chart] of layout.charts.entries()) {
-		chart.cuts = chartCuts(chart, visit);
-		if (chart.cuts === null) {
-			layout.omitted++;
-			continue;
-		}
+		const { cuts, trimmed } = chartCuts(chart, visit);
+		chart.cuts = cuts;
+		if (trimmed) layout.trimmed++;
 		if (request.skip?.[index]) {
 			for (let i = chart.offset; i < chart.offset + chart.width * chart.height; i++) {
 				hitOffsets[i] = count;

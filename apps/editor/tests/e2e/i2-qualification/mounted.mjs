@@ -1,0 +1,287 @@
+/**
+ * I2 mounted Grand Hall on both backends (production World components):
+ * cold open in the Stage host with both Levels in one pose and the imported
+ * GLB screen, finite idle, Stage readings (Lift, cutaway, Slice) and reset with
+ * no producer work, the three edits with orbit during recovery, Undo back to
+ * the opened pixels, allocation pressure with a complete coarser field,
+ * recovery, and a cold open of the edited source in detached Preview matching
+ * the live edited pixels (no stale install). Run from apps/editor: node tests/e2e/i2-qualification/mounted.mjs [out]
+ */
+import { chromium } from '@playwright/test';
+import { createServer } from 'vite';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { decodePng } from '../d8c-probe/requal/png.mjs';
+
+const out = process.argv[2];
+const only = process.argv.slice(3);
+if (out) await mkdir(out, { recursive: true });
+const server = await createServer({
+	configFile: resolve('tests/e2e/i2-qualification/vite.config.ts'),
+	server: { host: '127.0.0.1', port: 5389 },
+	logLevel: 'error',
+});
+const failures = [];
+const report = {};
+let browser;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function difference(a, b) {
+	const x = decodePng(a),
+		y = decodePng(b);
+	let max = 0,
+		sum = 0,
+		over = 0;
+	for (let i = 0; i < x.data.length; i++) {
+		if (i % 4 === 3) continue;
+		const d = Math.abs(x.data[i] - y.data[i]);
+		max = Math.max(max, d);
+		sum += d;
+		if (d > 8) over += 1;
+	}
+	const n = (x.data.length * 3) / 4;
+	return { max, mean: sum / n, over8: over / n };
+}
+/** The counters that move only when the producer does work. */
+const work = (s) => {
+	const k = s.skylight;
+	return JSON.stringify([
+		k?.publications,
+		k?.jobQueue?.starts,
+		k?.surface?.captures,
+		k?.surface?.residency?.plans,
+		k?.bounce?.publications,
+		k?.bounce?.d1?.iterations,
+	]);
+};
+const summary = (s) => {
+	const k = s.skylight ?? {};
+	const surface = k.surface ?? {};
+	return {
+		installed: k.installed?.level ?? null,
+		provisional: k.provisional,
+		failed: k.failed,
+		surface: {
+			charts: surface.charts,
+			samples: surface.samples,
+			capacity: surface.capacity,
+			traced: surface.traced,
+			reused: surface.reused,
+			omitted: surface.omitted,
+			trimmed: surface.trimmed,
+			gpuBytes: surface.gpuBytes,
+			retainedBytes: surface.retainedBytes,
+			leaseBytes: surface.leaseBytes,
+			approximation: surface.approximation,
+			residency: surface.residency,
+			pressure: surface.pressure,
+			traceMs: surface.traceMs,
+			captureMs: surface.captureMs,
+		},
+		jobQueue: k.jobQueue,
+		bounce: k.bounce && {
+			installed: k.bounce.installed,
+			provisional: k.bounce.provisional,
+			failed: k.bounce.failed,
+			fine: k.bounce.fine,
+			settledMs: k.bounce.settledMs,
+		},
+		capacity: s.capacity,
+		memory: s.memory,
+	};
+};
+try {
+	await server.listen();
+	browser = await chromium.launch({
+		args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
+	});
+	for (const backend of only.length ? only : ['webgpu', 'webgl2']) {
+		const page = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 1 });
+		const errors = [];
+		page.on('pageerror', (e) => (console.error(String(e).slice(0, 800)), errors.push(String(e))));
+		page.on('console', (m) => m.type() === 'error' && (console.error(m.text().slice(0, 800)), errors.push(m.text())));
+		const expect = (ok, message) => ok || failures.push(`${backend}: ${message}`);
+		const read = () => page.evaluate(() => window.i2Read());
+		const ready = (s) =>
+			s.skylight?.installed &&
+			!s.skylight.provisional &&
+			!s.skylight.work &&
+			!s.skylight.retiring &&
+			s.skylight.bounce?.installed &&
+			!s.skylight.bounce.provisional;
+		/** Settled: ready, and no producer counter moved across two reads 1 s apart. */
+		const settle = async (when, timeout = Number(process.env.I2_SETTLE_MS ?? 600_000)) => {
+			const deadline = Date.now() + timeout;
+			const start = Date.now();
+			let previous = null;
+			let state;
+			await sleep(800);
+			do {
+				state = await read();
+				if (state.skylight?.failed || state.skylight?.bounce?.failed) break;
+				if (ready(state) && previous && work(previous) === work(state)) {
+					return { ...state, waitedMs: Date.now() - start };
+				}
+				previous = ready(state) ? state : null;
+				await sleep(1000);
+			} while (Date.now() < deadline);
+			failures.push(`${backend}: ${when}: unsettled ${JSON.stringify(summary(state)).slice(0, 600)}`);
+			return { ...state, waitedMs: Date.now() - start };
+		};
+		const shot = async (name) => {
+			const png = await page.screenshot();
+			if (out) await writeFile(join(out, `${backend}-${name}.png`), png);
+			return png;
+		};
+		const pose = async (name) => {
+			const p = await page.evaluate(() => window.i2Poses);
+			return page.evaluate(([a, b]) => window.i2Camera(a, b), [p[name].position, p[name].target]);
+		};
+		await page.goto(`${server.resolvedUrls.local[0]}tests/e2e/i2-qualification/mounted.html?backend=${backend}`);
+		await page.waitForFunction(() => typeof window.i2Read === 'function', null, { timeout: 120_000 });
+		const row = (report[backend] = {});
+
+		// 1. Cold open: complete coarse field, fine pages for the pose, the GLB screen.
+		const cold = await settle('cold open');
+		expect(cold.backend === backend, `backend ${cold.backend}`);
+		expect(cold.screenMeshes >= 1, `imported screen meshes ${cold.screenMeshes}`);
+		expect(cold.skylight.surface.omitted === 0, `omitted ${cold.skylight.surface.omitted}`);
+		expect(cold.skylight.surface.approximation.resident > 0, 'no fine pages in the opening pose');
+		const opened = await shot('opened');
+		row.cold = { ...summary(cold), waitedMs: cold.waitedMs };
+
+		// 2. Finite idle: rendering every frame, the producer does nothing.
+		const before = work(cold);
+		await sleep(4000);
+		const idle = await read();
+		expect(work(idle) === before, `idle moved ${before} → ${work(idle)}`);
+		row.idle = { counters: work(idle), seconds: 4 };
+
+		// 2b. Stage readings: Lift the roof, cut the gallery walls, Slice below the roof.
+		// Presentation only: the producer does no work and the field is unchanged; reset
+		// returns the opened pixels.
+		await page.evaluate(() => window.i2Reading(true));
+		await sleep(3000);
+		const reading = await read();
+		const readingShot = await shot('stage-reading');
+		await page.evaluate(() => window.i2Reading(false));
+		await sleep(3000);
+		const reset = await read();
+		row.stageReading = {
+			counters: [work(reading), work(reset)],
+			pixels: difference(opened, readingShot),
+			reset: difference(opened, await shot('stage-reset')),
+		};
+		expect(work(reading) === before && work(reset) === before, `stage reading moved the producer ${before} → ${work(reading)} → ${work(reset)}`);
+		expect(row.stageReading.pixels.mean > 1, `stage reading drew nothing ${JSON.stringify(row.stageReading.pixels)}`);
+		expect(row.stageReading.reset.max <= 8, `stage reset ${JSON.stringify(row.stageReading.reset)}`);
+
+		// 3. Move an opening upstairs, orbiting while it recovers.
+		const pre = (await read()).skylight;
+		await page.evaluate(() => window.i2Show('opening'));
+		for (const [name, wait] of [['lower', 350], ['both', 450], ['lower', 900], ['both', 250]]) {
+			await sleep(wait);
+			await pose(name);
+		}
+		const opening = await settle('opening edit');
+		const post = opening.skylight;
+		row.opening = {
+			...summary(opening),
+			waitedMs: opening.waitedMs,
+			interrupted: {
+				jobAborts: post.jobQueue.aborts - pre.jobQueue.aborts,
+				residencyAborts: post.surface.residency.aborts - pre.surface.residency.aborts,
+				staleRefusals: post.surface.residency.staleRefusals - pre.surface.residency.staleRefusals,
+			},
+		};
+		expect(opening.skylight.surface.omitted === 0, 'opening: field incomplete');
+
+		// 4. Change a Finish downstairs; 5. turn off a fixture out of view.
+		await page.evaluate(() => window.i2Show('finish'));
+		const finish = await settle('finish edit');
+		row.finish = { ...summary(finish), waitedMs: finish.waitedMs };
+		await page.evaluate(() => window.i2Show('fixture'));
+		const fixture = await settle('fixture edit');
+		row.fixture = { ...summary(fixture), waitedMs: fixture.waitedMs };
+		const edited = await shot('edited');
+
+		// 6. Undo the three edits, one at a time, back to the opened source.
+		for (const name of ['finish', 'opening', 'base']) {
+			await page.evaluate((n) => window.i2Show(n), name);
+			await settle(`undo to ${name}`);
+		}
+		const undone = await read();
+		row.undo = { ...summary(undone), pixels: difference(opened, await shot('undone')) };
+
+		// 7. Allocation pressure: room for less than the installed surface field.
+		const ledger = undone.capacity;
+		const lf = ledger.owners['lf-surface'] ?? { gpu: 0, cpu: 0 };
+		const limits = { gpu: Math.floor(ledger.used.gpu + 0.55 * lf.gpu), cpu: Math.floor(ledger.used.cpu + 0.55 * lf.cpu) };
+		await page.evaluate((l) => window.i2Limits(l), limits);
+		await pose('lower');
+		await sleep(600);
+		await pose('both');
+		const pressured = await settle('pressure');
+		const approx = pressured.skylight.surface.approximation;
+		row.pressure = { limits, ...summary(pressured), pixels: difference(opened, await shot('pressure')) };
+		expect(approx.halvings + approx.coarsened > 0, `pressure: no halving or coarsening ${JSON.stringify(approx)}`);
+		expect(pressured.skylight.surface.omitted === 0, 'pressure: no complete field');
+		expect(
+			pressured.capacity.owners['lf-surface'].gpu + (pressured.capacity.used.gpu - pressured.capacity.owners['lf-surface'].gpu) <= limits.gpu ||
+				pressured.capacity.overruns > 0,
+			'pressure: over limit without an overrun record',
+		);
+
+		// 8. Recovery: headroom returns; the next accepted geometry retries the full budget.
+		await page.evaluate(() => window.i2Limits({ gpu: 64 * 2 ** 20, cpu: 128 * 2 ** 20 }));
+		await page.evaluate(() => window.i2Show('opening'));
+		const recovered = await settle('recovery');
+		row.recovery = summary(recovered);
+		expect(
+			recovered.skylight.surface.approximation.fineSlots === cold.skylight.surface.approximation.fineSlots &&
+				recovered.skylight.surface.approximation.coarseLevel === cold.skylight.surface.approximation.coarseLevel,
+			`recovery: ${JSON.stringify(recovered.skylight.surface.approximation)}`,
+		);
+		await page.evaluate(() => window.i2Show('fixture'));
+		const live = await settle('live edited');
+		const liveEdited = await shot('live-edited');
+
+		// 9. Cold open of the edited source in detached Preview: the same field and
+		// pixels as the live Stage (no stale install).
+		await page.evaluate(() => window.i2Cold('fixture', 'preview'));
+		await page.waitForFunction(() => typeof window.i2Read === 'function', null, { timeout: 60_000 });
+		const reopened = await settle('cold edited');
+		const coldEdited = await shot('cold-edited');
+		row.coldEdited = {
+			...summary(reopened),
+			waitedMs: reopened.waitedMs,
+			pixels: difference(liveEdited, coldEdited),
+			editedVsLive: difference(edited, liveEdited),
+		};
+		// The same complete field and budget; which slots hold pages depends on history.
+		const field = (s) => ({ charts: s.skylight.surface.charts, capacity: s.skylight.surface.capacity, coarseLevel: s.skylight.surface.approximation.coarseLevel, fineSlots: s.skylight.surface.approximation.fineSlots });
+		expect(
+			JSON.stringify(field(reopened)) === JSON.stringify(field(live)),
+			`cold vs live field ${JSON.stringify(field(reopened))} vs ${JSON.stringify(field(live))}`,
+		);
+		const peak = Math.max(
+			...[cold, opening, finish, fixture, pressured, recovered, live, reopened].map((s) => s.capacity.peak.gpu),
+		);
+		row.peakOpticalGpuBytes = peak;
+		const states = [cold, opening, finish, fixture, pressured, recovered, live, reopened];
+		row.peakOpticalCpuBytes = Math.max(...states.map((s) => s.capacity.peak.cpu));
+		row.settledOpticalCpuBytes = { cold: cold.capacity.used.cpu, recovered: recovered.capacity.used.cpu };
+		row.cpuOverruns = reopened.capacity.overruns;
+		// Settled state fits the 128 MiB worker/CPU trial; transient edit peaks are metered as overruns.
+		expect(cold.capacity.used.cpu <= 128 * 2 ** 20, `settled optical CPU ${cold.capacity.used.cpu}`);
+		row.errors = errors.slice(0, 5);
+		expect(peak <= 64 * 2 ** 20, `optical GPU peak ${peak}`);
+		expect(errors.length === 0, `page errors ${errors.slice(0, 3).join(' | ')}`);
+		await page.close();
+	}
+} finally {
+	await browser?.close();
+	await server.close();
+}
+console.log(JSON.stringify({ report, failures }, null, 1));
+if (out) await writeFile(join(out, 'mounted.json'), JSON.stringify({ report, failures }, null, 1));
+if (failures.length) process.exitCode = 1;

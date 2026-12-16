@@ -64,8 +64,8 @@ export type SurfaceApproximation = {
 	refused: number;
 	halvings: number;
 	coarsened: number;
-	/** No field fits even at the coarsest level: receivers read the site lattice. */
-	refusedField: boolean;
+	/** Even the coarsest complete field exceeded the limit: it is charged as required coverage. */
+	requiredOverrun: boolean;
 };
 
 /**
@@ -105,7 +105,9 @@ export function createSurfaceEpoch(
 	let view: ResidencyView | null = null;
 	let viewPlanned = false;
 	let coarseFloor = 0;
-	let refusedField = false;
+	let requiredOverrun = false;
+	/** A staged build was cancelled or failed: the next build prepares again. */
+	let redo = false;
 	const residency = createSurfaceResidency();
 	const retained = new Map<string, Uint32Array>();
 	let previousTriangles: Set<string> | null = null;
@@ -123,8 +125,13 @@ export function createSurfaceEpoch(
 			refused: plan?.stats.refused ?? 0,
 			halvings: pressure.halvings,
 			coarsened: pressure.coarsened,
-			refusedField,
+			requiredOverrun,
 		};
+	}
+
+	/** The staged field once traced, else the installed one (a trace in flight has none). */
+	function shown(): SurfaceVisibility | undefined {
+		return staged?.visibility ?? current?.visibility;
 	}
 
 	function release(stage: Staged | null) {
@@ -138,6 +145,12 @@ export function createSurfaceEpoch(
 		staged = null;
 	}
 
+	/** A cancelled or failed build: return its reservation and slots and owe a new one. */
+	function drop() {
+		if (staged !== null) redo = true;
+		abandon();
+	}
+
 	async function trace(
 		request: SurfaceTraceRequest,
 		signal: AbortSignal,
@@ -149,7 +162,7 @@ export function createSurfaceEpoch(
 		);
 	}
 
-	/** Reserve, plan and lay out under pressure; null when nothing fits. */
+	/** Reserve, plan and lay out under pressure, down to the required coarsest complete field. */
 	function admit() {
 		const capacity = options.capacity?.() ?? null;
 		for (;;) {
@@ -161,19 +174,26 @@ export function createSurfaceEpoch(
 				: null;
 			const layout = layoutFromDirectory(directory, plan?.resident, paging ? residency.slots() : 0);
 			const bytes = surfaceFieldBytes(layout.capacity, layout.samples, !paging);
-			const lease = capacity ? capacity.reserve('lf-surface', bytes.reserve) : null;
-			if (capacity === null || lease !== null) return { plan, layout, lease, bytes };
+			if (capacity === null) return { plan, layout, lease: null, bytes };
+			const floor =
+				(!paging || residency.slots() === 0) && directory.coarseLevel >= MAX_COARSE_LEVEL;
+			// The coarsest complete field is required coverage: charged even over the limit.
+			const lease = floor
+				? capacity.require('lf-surface', bytes.reserve)
+				: capacity.reserve('lf-surface', bytes.reserve);
+			if (lease !== null) {
+				requiredOverrun = floor && pressure.refusals > 0;
+				return { plan, layout, lease, bytes };
+			}
 			pressure.refusals += 1;
 			// Roll back this attempt before trying a smaller one.
 			if (plan) residency.abort(plan);
 			if (residency.slots() > 0 && paging) {
 				residency.halve();
 				pressure.halvings += 1;
-			} else if (directory.coarseLevel < MAX_COARSE_LEVEL) {
+			} else {
 				coarseFloor = directory.coarseLevel + 1;
 				pressure.coarsened += 1;
-			} else {
-				return null;
 			}
 		}
 	}
@@ -184,7 +204,8 @@ export function createSurfaceEpoch(
 		 * view. Returns false when nothing new was staged.
 		 */
 		async prepare(roots: readonly Object3D[], signal: AbortSignal): Promise<boolean> {
-			if (prepared && (!paging || viewPlanned)) return false;
+			if (prepared && !redo && (!paging || viewPlanned)) return false;
+			redo = false;
 			const start = performance.now();
 			if (geometry === null && !prepared) {
 				const captured = await snapshotSurfaces(roots, signal);
@@ -200,18 +221,17 @@ export function createSurfaceEpoch(
 			viewPlanned = true;
 			if (geometry === null) return false;
 			abandon();
-			const admitted = admit();
-			if (admitted === null) {
-				refusedField = true;
-				return false;
-			}
-			refusedField = false;
-			const { plan, layout, lease, bytes } = admitted;
+			const { plan, layout, lease, bytes } = admit();
 			const stage: Staged = { visibility: null!, plan, lease };
 			staged = stage;
 			try {
-				if (plan && current?.plan && sameResidency(plan, current.plan)) {
-					// The plan places every page where the installed field has it: keep that field.
+				if (
+					plan &&
+					current?.plan &&
+					current.visibility.coarseLevel === layout.coarseLevel &&
+					sameResidency(plan, current.plan)
+				) {
+					// Same coarse field and every page where the installed field has it: keep that field.
 					residency.commit(plan);
 					release(stage);
 					staged = null;
@@ -245,22 +265,19 @@ export function createSurfaceEpoch(
 				stage.visibility = visibility;
 				return true;
 			} catch (error) {
-				if (staged === stage) abandon();
+				if (staged === stage) drop();
 				throw error;
 			}
 		},
 		/** The field LF packs next: the staged one, else the installed one. */
-		visibility: () => (staged ?? current)?.visibility,
+		visibility: shown,
 		/** The traced triangles and what each one is, for LF6 hit shading. */
 		primitives: () => geometry && { sources: geometry.sources, triangles: geometry.triangles },
 		isProvisional: () =>
 			prepared &&
-			(geometry === null ||
-				refusedField ||
-				((staged ?? current)?.visibility.omitted ?? 0) > 0 ||
-				((staged ?? current)?.visibility.provisional ?? 0) > 0),
+			(geometry === null || (shown()?.omitted ?? 0) > 0 || (shown()?.provisional ?? 0) > 0),
 		publication(light?: SurfaceLight): SurfacePublication | undefined {
-			const visibility = (staged ?? current)?.visibility;
+			const visibility = shown();
 			if (geometry && visibility && light) return { visibility, objects: geometry.objects, light };
 		},
 		/**
@@ -295,8 +312,7 @@ export function createSurfaceEpoch(
 			current.lease?.commit(bytes);
 			if (light) measureVariance(visibility, light, variance);
 		},
-		/** A cancelled or failed build: return its reservation and slots. */
-		abandon,
+		abandon: drop,
 		/** The camera settled: plan residency again on the next settled build. */
 		setView(next: ResidencyView | null): boolean {
 			view = next;
@@ -304,12 +320,20 @@ export function createSurfaceEpoch(
 			viewPlanned = false;
 			return true;
 		},
-		/** A measured overrun elsewhere (D1 display): halve detail on the next plan. */
+		/**
+		 * Retained optical state over the limit (a measured D1 overrun): halve
+		 * optional fine detail, then fall back to a coarser complete field.
+		 */
 		pressure() {
-			if (!paging || residency.slots() === 0) return false;
+			if (!paging || directory === null) return false;
+			if (residency.slots() > 0) {
+				residency.halve();
+				pressure.halvings += 1;
+			} else if (directory.coarseLevel < MAX_COARSE_LEVEL) {
+				coarseFloor = directory.coarseLevel + 1;
+				pressure.coarsened += 1;
+			} else return false;
 			abandon();
-			residency.halve();
-			pressure.halvings += 1;
 			viewPlanned = false;
 			return true;
 		},
@@ -329,10 +353,11 @@ export function createSurfaceEpoch(
 			variance.clear();
 			prepared = false;
 			viewPlanned = false;
+			redo = false;
 		},
 		approximation,
 		stats() {
-			const visibility = (staged ?? current)?.visibility;
+			const visibility = shown();
 			const lease = (staged ?? current)?.lease;
 			return {
 				captures,
@@ -349,6 +374,7 @@ export function createSurfaceEpoch(
 					: 0,
 				leaseBytes: lease?.bytes() ?? null,
 				omitted: visibility?.omitted ?? 0,
+				trimmed: visibility?.trimmed ?? 0,
 				provisional: visibility?.provisional ?? 0,
 				overBudget: prepared && geometry === null,
 				approximation: approximation(),

@@ -15,7 +15,7 @@
  * descriptor maps and pinned-but-evicted entries.
  */
 import { queryOpticalScene } from '../optics/query';
-import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
+import type { OpticalScene } from '../optics/scene';
 import type { Vec3 } from '../atmosphere/types';
 import {
 	frameOf,
@@ -23,7 +23,6 @@ import {
 	rayBox,
 	transformDirection,
 	transformPoint,
-	type AssemblyBox,
 	type Frame,
 } from './assembly-cage';
 import type { AssemblyGroup, AssemblyPlan } from './assemblies';
@@ -36,7 +35,6 @@ import {
 	samplePatch,
 	type CastArgs,
 	type PatchSet,
-	type RayRow,
 	type RowCast,
 } from './exchange';
 import type { PatchGeometry } from './patches';
@@ -315,8 +313,6 @@ function castShared(
 		row.target[k] = REJECTED;
 		row.distance[k] = 0;
 		row.weight[k] = 0;
-		row.pdf[k] = 0;
-		row.portal[k] = -1;
 		return;
 	}
 	const frameWorld = frameOf(scene.occurrences.get(framePath)!);
@@ -343,8 +339,6 @@ function castShared(
 		row.direction.set(direction, base);
 		row.transmission.set(hit.transmission, base);
 		row.weight[k] = 1;
-		row.pdf[k] = slot.pdf[k]!;
-		row.portal[k] = -1;
 		return;
 	}
 	row.target[k] = targetLocal >= 0 ? targetMap[targetLocal]! : targetLocal;
@@ -355,8 +349,6 @@ function castShared(
 	row.transmission[base + 1] = 0;
 	row.transmission[base + 2] = 0;
 	row.weight[k] = 1;
-	row.pdf[k] = slot.pdf[k]!;
-	row.portal[k] = -1;
 	countHit(work, targetLocal);
 	stats.skippedInternal++;
 }

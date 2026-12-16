@@ -50,6 +50,8 @@ export type SurfaceLayout = {
 	/** Samples the field addresses: the coarse field plus every fine slot. */
 	capacity: number;
 	omitted: number;
+	/** Charts that keep only their longest cuts (see `chartCuts`). */
+	trimmed: number;
 	coarseLevel: number;
 	/** Resident fine pages: key, slot and chart index. */
 	pages: { key: string; slot: number; chart: number }[];
@@ -389,6 +391,7 @@ export function layoutFromDirectory(
 		samples: Math.max(end, coarseEnd),
 		capacity: coarseRegion + fineSlots * TILE_SAMPLES,
 		omitted: directory.omitted,
+		trimmed: 0,
 		coarseLevel: directory.coarseLevel,
 		pages,
 	};
