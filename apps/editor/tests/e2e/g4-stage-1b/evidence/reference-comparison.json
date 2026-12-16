@@ -1,7 +1,7 @@
 {
   "version": "g4-stage-1b-python-ref@1",
   "pythonVersion": "3.13.1",
-  "candidateSha256": "da137244f36cb9ac88ffa20bf7d7c65f256bbe2548c6fa2a7c7cc7937a7deaf0",
+  "candidateSha256": "b84cca8ee438597972b2a4a9a5d761e4b995701426cd65fba71b3f04dd11d71c",
   "totalChecks": 37,
   "passedChecks": 37,
   "failedCheckIds": [],

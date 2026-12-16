@@ -421,70 +421,70 @@
         "ordinal": 0,
         "step": "baseline",
         "revisionId": "revision-1",
-        "sourceContentId": "sha256-e1a2882fb8115c2d360a31b202082105230717c820b953133414570eba94a5d0",
+        "sourceContentId": "sha256-1aab8629ce149cbf0510030065a032edb783b7319f436fa6b87549983005edce",
         "sameCurrencyAsEarlierMatch": null
       },
       {
         "ordinal": 1,
         "step": "move door offset +0.4 m",
         "revisionId": "79fe5b9a-aff6-4d41-8694-deddb2759624",
-        "sourceContentId": "sha256-26b4bbc28df5c54526a7a7083677dea340bef1183e8932d472874380a585028e",
+        "sourceContentId": "sha256-eff01746b25b56136768d696951b1effad68bfd2e11d9c304e72e7bb891fb04a",
         "sameCurrencyAsEarlierMatch": null
       },
       {
         "ordinal": 2,
         "step": "overhead → open-to-sky",
         "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7",
-        "sourceContentId": "sha256-baa463088dee0f56397cdacfc0462140502d173492cfbdc4d7e8ccfdfb4b1ea0",
+        "sourceContentId": "sha256-0ebf92e025037b4dc48fbc72721c95b1a9b1ca9aa43122007227dde6049fb8af",
         "sameCurrencyAsEarlierMatch": null
       },
       {
         "ordinal": 3,
         "step": "overhead → closed",
         "revisionId": "57ea9a1a-fb7a-469a-8302-3b90a84930b0",
-        "sourceContentId": "sha256-26b4bbc28df5c54526a7a7083677dea340bef1183e8932d472874380a585028e",
+        "sourceContentId": "sha256-eff01746b25b56136768d696951b1effad68bfd2e11d9c304e72e7bb891fb04a",
         "sameCurrencyAsEarlierMatch": false
       },
       {
         "ordinal": 4,
         "step": "practical off",
         "revisionId": "b87125e5-8616-4e2e-8d39-634525c21368",
-        "sourceContentId": "sha256-148a3273c1379a6ed338fc07b657839ec12ef4ae1b14cc158ab9bb2ed1c09396",
+        "sourceContentId": "sha256-42d7a9d19b41b7713ba214fb433990deeadc0d706c5cceb7b18a1d9a409a5514",
         "sameCurrencyAsEarlierMatch": null
       },
       {
         "ordinal": 5,
         "step": "practical on",
         "revisionId": "d8fab6bd-879b-4a20-8121-28693649c877",
-        "sourceContentId": "sha256-26b4bbc28df5c54526a7a7083677dea340bef1183e8932d472874380a585028e",
+        "sourceContentId": "sha256-eff01746b25b56136768d696951b1effad68bfd2e11d9c304e72e7bb891fb04a",
         "sameCurrencyAsEarlierMatch": false
       },
       {
         "ordinal": 6,
         "step": "undo",
         "revisionId": "2a64d164-8c52-4ce9-82f0-e35ab7e97766",
-        "sourceContentId": "sha256-148a3273c1379a6ed338fc07b657839ec12ef4ae1b14cc158ab9bb2ed1c09396",
+        "sourceContentId": "sha256-42d7a9d19b41b7713ba214fb433990deeadc0d706c5cceb7b18a1d9a409a5514",
         "sameCurrencyAsEarlierMatch": false
       },
       {
         "ordinal": 7,
         "step": "undo",
         "revisionId": "f8167a67-8b0d-42d9-84d0-f403d94c62e4",
-        "sourceContentId": "sha256-26b4bbc28df5c54526a7a7083677dea340bef1183e8932d472874380a585028e",
+        "sourceContentId": "sha256-eff01746b25b56136768d696951b1effad68bfd2e11d9c304e72e7bb891fb04a",
         "sameCurrencyAsEarlierMatch": false
       },
       {
         "ordinal": 8,
         "step": "redo",
         "revisionId": "4aba2f40-49f3-4bef-82d1-f4cc196324c3",
-        "sourceContentId": "sha256-148a3273c1379a6ed338fc07b657839ec12ef4ae1b14cc158ab9bb2ed1c09396",
+        "sourceContentId": "sha256-42d7a9d19b41b7713ba214fb433990deeadc0d706c5cceb7b18a1d9a409a5514",
         "sameCurrencyAsEarlierMatch": false
       },
       {
         "ordinal": 9,
         "step": "redo",
         "revisionId": "1950006a-facc-45b5-851c-de2e98b68251",
-        "sourceContentId": "sha256-26b4bbc28df5c54526a7a7083677dea340bef1183e8932d472874380a585028e",
+        "sourceContentId": "sha256-eff01746b25b56136768d696951b1effad68bfd2e11d9c304e72e7bb891fb04a",
         "sameCurrencyAsEarlierMatch": false
       }
     ],
