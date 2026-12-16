@@ -1,6 +1,6 @@
 /**
- * G4 Stage 2a · Forward transport types, V1 hit -> SurfaceAddress adapter,
- * incident payload construction and rect-emitter endpoint ordering.
+ * G4 Stage 2a · Forward transport types, producer identity binding, V1 hit ->
+ * SurfaceAddress adapter, independent-power payload builder and walk helpers.
  */
 import type { FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
@@ -8,13 +8,15 @@ import type { Rgb } from '../diffuse/types';
 import { intersectEmitter, tangentFrame, type RectEmitter } from '../emitters/sampling';
 import type { OpticalScene } from '../optics/scene';
 import type { OpticalHit, SurfaceShading } from '../optics/types';
-import { luminance } from '../transport/context';
+import { luminance, type From } from '../transport/context';
 import { LAMBDA_PDF } from '../transport/spectrum';
 import type { Weather } from '../weather/clouds';
 import { G4_IDENTITY_VERSION, cross3, dot3 } from './contract';
 import type { AcceptedDomain, SurfaceAddress } from './domain';
 import type { SceneAperture } from './forward-aperture';
-import type { OpaqueProposalMode } from './forward-scattering';
+import type { ForwardEmissionSample } from './forward-emission';
+import type { RootRandomStream } from './forward-rng';
+import type { ForwardMediumEntry, OpaqueProposalMode } from './forward-scattering';
 import type { AdmittedForwardSource } from './forward-source-admission';
 import type {
 	ClosedRootRecord,
@@ -24,17 +26,13 @@ import type {
 	RootHistoryInput,
 	RootSinkEvent,
 } from './incident-history';
-import { EMPTY_PREFIX_FLAGS, advancePrefixFlags } from './path';
-import type { ForwardMediumEntry } from './forward-scattering';
-import type { ForwardEmissionSample } from './forward-emission';
-import type { RootRandomStream } from './forward-rng';
-import type { From } from '../transport/context';
 import {
 	normalizeFullDomainSample,
 	type PowerChannelBasis,
 	type SinkPayload,
 	type SpectralMeasureTag,
 } from './incident-quantity';
+import { EMPTY_PREFIX_FLAGS, advancePrefixFlags } from './path';
 import type { SamplingPlan } from './sampling-plan';
 import type { QualifiedUnitConversion } from './units';
 
@@ -54,6 +52,7 @@ export type ForwardTransportLimits = {
 	readonly maxTrianglesPerRoot: number;
 	readonly rouletteStartBounce: number;
 	readonly allowBoundedTruncation: boolean;
+	readonly maxMediumProbeSteps: number;
 };
 
 export const DEFAULT_FORWARD_LIMITS: ForwardTransportLimits = Object.freeze({
@@ -61,7 +60,13 @@ export const DEFAULT_FORWARD_LIMITS: ForwardTransportLimits = Object.freeze({
 	maxTrianglesPerRoot: 1_000_000,
 	rouletteStartBounce: 4,
 	allowBoundedTruncation: false,
+	maxMediumProbeSteps: 256,
 });
+
+export type ResolvedReceiverAddress =
+	| { readonly kind?: 'address'; readonly address: SurfaceAddress; readonly domainKey?: string }
+	| { readonly kind: 'excluded'; readonly reason?: string }
+	| { readonly kind: 'unresolved'; readonly reason: string };
 
 export type ForwardTransportContext = {
 	readonly scene: OpticalScene;
@@ -74,15 +79,27 @@ export type ForwardTransportContext = {
 	readonly fog?: readonly FogVolume[];
 	readonly weather?: Weather;
 	readonly coverageRevision: string;
-	readonly resolveSurfaceAddress?: (hit: OpticalHit) => {
-		readonly address: SurfaceAddress;
-		readonly domainKey?: string;
-	} | null;
+	readonly expectedPartitionGeneration?: string;
+	readonly expectedPhysicalRecipeKey?: string;
+	readonly expectedSamplingRecipeKey?: string;
+	readonly resolveSurfaceAddress?: (hit: OpticalHit) => ResolvedReceiverAddress | null;
 	readonly spectral: ForwardSpectralConfig;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly proposalId?: string;
 	readonly limits?: Partial<ForwardTransportLimits>;
 	readonly unitConversion?: QualifiedUnitConversion;
+};
+
+export type ExclusiveEnergyBreakdown = {
+	readonly launchPower: number;
+	readonly diffuseTerminatedPower: number;
+	readonly absorbedPower: number;
+	readonly escapedPower: number;
+	readonly interceptedPower: number;
+	readonly omittedMassBound: number;
+	readonly rouletteResidual: number;
+	readonly passivityExcess: number;
+	readonly nonPassiveEvents: number;
 };
 
 export type ForwardRootStats = {
@@ -95,6 +112,7 @@ export type ForwardRootStats = {
 	readonly truncated: boolean;
 	readonly unresolved: boolean;
 	readonly unresolvedReason: string | null;
+	readonly nonPassiveEvents: number;
 };
 
 export type ForwardRootTraceResult = {
@@ -103,9 +121,132 @@ export type ForwardRootTraceResult = {
 	readonly admissionIssues: readonly { readonly code: string; readonly message: string }[];
 	readonly sensorPower: number;
 	readonly exclusiveLedger: ExclusiveLedgerReport;
+	readonly exclusiveBreakdown: ExclusiveEnergyBreakdown;
 	readonly stats: ForwardRootStats;
 	readonly labels: readonly string[];
 };
+
+export type ProducerBindingCheck =
+	| { readonly ok: true; readonly proposalId: string }
+	| { readonly ok: false; readonly reason: string; readonly message: string };
+
+function sourceHasIndependentPower(source: AdmittedForwardSource): boolean {
+	if (source.kind === 'rect' || source.kind === 'disc') return source.radiancePower !== null;
+	if (source.kind === 'point') return source.intensityPower !== null;
+	if (source.kind === 'distant') return source.irradiancePower !== null;
+	if (source.kind === 'sky') return source.radiancePower !== null;
+	return source.hasIndependentPower;
+}
+
+/**
+ * Bind actual source, stored gain, snapshot, physical/sampling recipe,
+ * proposal, spectral units and sampling law to `SamplingPlan` BEFORE tracing.
+ */
+export function validateForwardProducerBinding(
+	ctx: ForwardTransportContext,
+	replicateId: string,
+	firstOrdinal: number,
+	count: number,
+): ProducerBindingCheck {
+	const spec = ctx.plan.getSpec();
+	if (ctx.source.sourceId !== spec.sourceId) {
+		return {
+			ok: false,
+			reason: 'source-id-mismatch',
+			message: `Admitted source "${ctx.source.sourceId}" disagrees with SamplingPlan sourceId "${spec.sourceId}".`,
+		};
+	}
+	if (Math.abs(ctx.source.storedGain - spec.baseGain) > 1e-12 * Math.max(1, spec.baseGain)) {
+		return {
+			ok: false,
+			reason: 'stored-gain-mismatch',
+			message: `Admitted source storedGain ${ctx.source.storedGain} disagrees with SamplingPlan baseGain ${spec.baseGain}.`,
+		};
+	}
+	if (ctx.domain.snapshotKey !== spec.snapshotKey) {
+		return {
+			ok: false,
+			reason: 'snapshot-mismatch',
+			message: 'AcceptedDomain snapshotKey disagrees with SamplingPlan snapshotKey.',
+		};
+	}
+	if (
+		ctx.expectedPhysicalRecipeKey !== undefined &&
+		spec.physicalRecipeKey !== ctx.expectedPhysicalRecipeKey
+	) {
+		return {
+			ok: false,
+			reason: 'physical-recipe-mismatch',
+			message: `Expected physicalRecipeKey "${ctx.expectedPhysicalRecipeKey}", got "${spec.physicalRecipeKey}".`,
+		};
+	}
+	if (
+		ctx.expectedSamplingRecipeKey !== undefined &&
+		spec.samplingRecipeKey !== ctx.expectedSamplingRecipeKey
+	) {
+		return {
+			ok: false,
+			reason: 'sampling-recipe-mismatch',
+			message: `Expected samplingRecipeKey "${ctx.expectedSamplingRecipeKey}", got "${spec.samplingRecipeKey}".`,
+		};
+	}
+	const proposalId = ctx.proposalId ?? spec.proposalKeys[0]!;
+	if (!spec.proposalKeys.includes(proposalId)) {
+		return {
+			ok: false,
+			reason: 'unknown-proposal-id',
+			message: `Proposal "${proposalId}" is not declared in SamplingPlan proposalKeys.`,
+		};
+	}
+	const planned = ctx.plan.isIntervalPlanned(replicateId, firstOrdinal, count);
+	if (!planned.ok) {
+		return {
+			ok: false,
+			reason: planned.issues[0]?.code ?? 'interval-outside-plan',
+			message: planned.issues[0]?.message ?? 'Requested range is not planned.',
+		};
+	}
+	if (planned.value.samplingLaw.kind !== 'iid') {
+		return {
+			ok: false,
+			reason: 'unsupported-sampling-law',
+			message: `Stage 2a forward producer supports only iid sampling laws; refused "${planned.value.samplingLaw.kind}".`,
+		};
+	}
+	if (ctx.spectral.mode === 'rgb-control') {
+		if (spec.units.spectral.kind !== 'rgb') {
+			return {
+				ok: false,
+				reason: 'spectral-mode-mismatch',
+				message: `rgb-control producer requires rgb SamplingPlan units, got "${spec.units.spectral.kind}".`,
+			};
+		}
+		if (ctx.spectral.powerBasis !== undefined && !sourceHasIndependentPower(ctx.source)) {
+			return {
+				ok: false,
+				reason: 'missing-independent-source-power',
+				message:
+					'Cannot emit a power channel from rgb-control without explicit independent source power; never infer watts from RGB luminance.',
+			};
+		}
+	} else {
+		if (spec.units.spectral.kind !== 'coupled-spectral') {
+			return {
+				ok: false,
+				reason: 'spectral-mode-mismatch',
+				message: `full-domain-sampling requires coupled-spectral SamplingPlan units, got "${spec.units.spectral.kind}".`,
+			};
+		}
+		if (spec.spectralSampling?.kind !== 'full-domain-sampling') {
+			return {
+				ok: false,
+				reason: 'spectral-sampling-mismatch',
+				message: 'SamplingPlan spectralSampling must declare full-domain-sampling.',
+			};
+		}
+	}
+	return { ok: true, proposalId };
+}
 
 /**
  * Default adapter mapping a V1 `OpticalHit` to a Stage 1 `SurfaceAddress`
@@ -151,10 +292,14 @@ export function surfaceAddressFromOpticalHit(
 	};
 }
 
-/** Build the Stage 1 SinkPayload for one eligible incident arrival. */
+/**
+ * Build the Stage 1 SinkPayload for one eligible incident arrival.
+ * Never infers calibrated power from working RGB luminance.
+ */
 export function buildIncidentPayload(
 	spectral: ForwardSpectralConfig,
 	throughput: Rgb,
+	scalarPower: number | null,
 	lambdaNm: number | null,
 	splitAncestry: readonly number[],
 ): SinkPayload {
@@ -164,12 +309,12 @@ export function buildIncidentPayload(
 			Math.max(0, throughput[1]),
 			Math.max(0, throughput[2]),
 		];
-		return spectral.powerBasis
+		return spectral.powerBasis && scalarPower !== null
 			? {
 					kind: 'rgb-control',
 					workingBasis: 'linear-rec709',
 					linearRgb,
-					power: { value: luminance(linearRgb), basis: spectral.powerBasis },
+					power: { value: Math.max(0, scalarPower), basis: spectral.powerBasis },
 				}
 			: { kind: 'rgb-control', workingBasis: 'linear-rec709', linearRgb };
 	}
@@ -179,7 +324,7 @@ export function buildIncidentPayload(
 			wavelengthNm: lambdaNm!,
 			lane: 0,
 			splitAncestry,
-			conditionalIntegrand: Math.max(0, throughput[0]),
+			conditionalIntegrand: Math.max(0, scalarPower ?? throughput[0]),
 		},
 		LAMBDA_PDF,
 	);
@@ -236,8 +381,7 @@ export type MutableWalkNode = {
 export const toLedgerStack = (stack: readonly ForwardMediumEntry[]): MediumStackEntry[] =>
 	stack.map((e) => ({ occurrencePath: e.occurrencePath, mediumKey: e.medium.key }));
 
-export const rgbPower = (rgb: Rgb, lambdaNm: number | null): number =>
-	lambdaNm === null ? Math.max(0, luminance(rgb)) : Math.max(0, rgb[0]);
+export const fallbackRelativePower = (rgb: Rgb): number => Math.max(0, luminance(rgb));
 
 export function appendChildWalkNode(
 	mNodes: MutableWalkNode[],
@@ -311,6 +455,8 @@ export type ForwardWalkState = {
 	stack: readonly ForwardMediumEntry[];
 	flags: typeof EMPTY_PREFIX_FLAGS;
 	throughput: Rgb;
+	/** Independent scalar power (unweighted conditional integrand in spectral mode, or explicit power in rgb-control). */
+	scalarPower: number | null;
 	origin: Vec3;
 	direction: Vec3;
 	from: From | null;
@@ -331,4 +477,6 @@ export type ForwardWalkState = {
 	interceptedPower: number;
 	omittedMassBound: number;
 	rouletteResidual: number;
+	passivityExcess: number;
+	nonPassiveEvents: number;
 };

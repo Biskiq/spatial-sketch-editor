@@ -22,6 +22,7 @@ import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material
 import { createAcceptedDomain, type DomainLeaf } from '$lib/render/g4/domain';
 import { computeOpticalSceneAperture } from '$lib/render/g4/forward-aperture';
 import {
+	computeConservativeForwardRangeBytes,
 	executeForwardRange,
 	runGlobalMixtureControl,
 	type ForwardRangeMemoryBudget,
@@ -42,13 +43,27 @@ import { fieldUnits, radiometricCoupledUnits, radiometricRgbUnits, rgbPlusPowerB
 import { projection } from '$lib/render/transport/spectrum';
 
 const CEILINGS = { cpu: 128 * 1024 * 1024, gpu: 64 * 1024 * 1024 } as const;
-const MEMORY_BUDGET: ForwardRangeMemoryBudget = {
-	stagingCpuBytes: 64 * 1024,
-	retainedCpuBytes: 64 * 1024,
-	ceilings: CEILINGS,
-	headroomBytes: 0,
-	sharedHeadroomOwner: 'g4-stage2a-test',
+const budgetFor = (
+	count: number,
+	maxBounces = 32,
+	leafCount = 2,
+	basisDimension = 4,
+): ForwardRangeMemoryBudget => {
+	const est = computeConservativeForwardRangeBytes({
+		count,
+		maxBounces,
+		leafCount,
+		basisDimension,
+	});
+	return {
+		stagingCpuBytes: est.minStagingCpuBytes,
+		retainedCpuBytes: est.minRetainedCpuBytes,
+		ceilings: CEILINGS,
+		headroomBytes: 0,
+		sharedHeadroomOwner: 'g4-stage2a-test',
+	};
 };
+const MEMORY_BUDGET: ForwardRangeMemoryBudget = budgetFor(2000, 32, 2, 4);
 
 const glassRecipe = (over: Partial<OpticalSolidRecipe> = {}): OpticalSolidRecipe => ({
 	profile: 'optical-solid/v1',
@@ -244,6 +259,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				sourceId: 'sun',
 				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
 				irradiance: [E, E, E],
+				irradiancePower: E,
 			},
 		]);
 		const plan = buildPlan(snapshotKey, 'sun', [{ replicateId: 'r0', randomizationId: 'rand-0', count: 6000 }]);
@@ -279,10 +295,13 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			firstOrdinal: 0,
 			count: 6000,
 			attemptId: 'slab-1',
-			memory: MEMORY_BUDGET,
+			memory: budgetFor(6000, 24, 1, 4),
 		});
 		expect(exec.status).toBe('committed');
-		expect(Math.abs(exec.stats.exclusiveLedger.balanceDifference)).toBeLessThan(1e-9);
+		expect(
+			Math.abs(exec.stats.exclusiveLedger.balanceDifference) /
+				Math.max(1, exec.stats.exclusiveLedger.launchPower),
+		).toBeLessThan(1e-12);
 
 		const read = store.readRawMeasure({
 			functional: { kind: 'power' },
@@ -307,6 +326,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				sourceId: 'sun',
 				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
 				irradiance: [E, E, E],
+				irradiancePower: E,
 			},
 		]);
 		const sensorInsideMat = new MeshStandardMaterial({ side: DoubleSide });
@@ -346,7 +366,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			firstOrdinal: 0,
 			count: 6000,
 			attemptId: 'slab-inside',
-			memory: MEMORY_BUDGET,
+			memory: budgetFor(6000, 32, 1, 4),
 		});
 		expect(insideExec.status).toBe('committed');
 		const readInside = insideStore.readRawMeasure({
@@ -386,6 +406,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				sourceId: 'sun',
 				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
 				irradiance: [100, 100, 100],
+				irradiancePower: 100,
 			},
 		]).admitted[0]!;
 		const plan = buildPlan(dom.snapshotKey, 'sun', [
@@ -429,10 +450,13 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			firstOrdinal: 0,
 			count: 5000,
 			attemptId: 'beer-fog',
-			memory: MEMORY_BUDGET,
+			memory: budgetFor(5000, 32, 1, 4),
 		});
 		expect(exec.status).toBe('committed');
-		expect(Math.abs(exec.stats.exclusiveLedger.balanceDifference)).toBeLessThan(1e-9);
+		expect(
+			Math.abs(exec.stats.exclusiveLedger.balanceDifference) /
+				Math.max(1, exec.stats.exclusiveLedger.launchPower),
+		).toBeLessThan(1e-12);
 		const read = store.readRawMeasure({
 			functional: { kind: 'basis-channels' },
 			support: { kind: 'leaf', leafId: 'leaf-beer' },
@@ -560,6 +584,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				sourceId: 'sun',
 				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
 				irradiance: [100, 100, 100],
+				irradiancePower: 100,
 			},
 		]).admitted[0]!;
 		const plan = buildPlan(dom.snapshotKey, 'sun', [
@@ -633,12 +658,14 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				sourceId: 'srcA',
 				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
 				irradiance: [60, 60, 60],
+				irradiancePower: 60,
 			},
 			{
 				kind: 'distant',
 				sourceId: 'srcB',
 				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
 				irradiance: [40, 40, 40],
+				irradiancePower: 40,
 			},
 		]);
 		const [srcA, srcB] = admitted.admitted;
@@ -790,8 +817,11 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			],
 			2000,
 		);
-		const mixIrradiance = (mix.meanIncidentPowerByLeaf['leaf-s'] ?? 0) / 16;
-		expect(Math.abs(mixIrradiance - 100) / 100).toBeLessThan(0.05);
+		expect(mix.ok).toBe(true);
+		if (mix.ok) {
+			const mixIrradiance = (mix.meanIncidentPowerByLeaf['leaf-s'] ?? 0) / 16;
+			expect(Math.abs(mixIrradiance - 100) / 100).toBeLessThan(0.05);
+		}
 
 		// Clean mid-batch cancellation leaves zero partial commit & releases reservation
 		const genBefore = store1.getGeneration();
@@ -989,7 +1019,10 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			memory: MEMORY_BUDGET,
 		});
 		expect(exec.status).toBe('committed');
-		expect(Math.abs(exec.stats.exclusiveLedger.balanceDifference)).toBeLessThan(1e-8);
+		expect(
+			Math.abs(exec.stats.exclusiveLedger.balanceDifference) /
+				Math.max(1, exec.stats.exclusiveLedger.launchPower),
+		).toBeLessThan(1e-12);
 
 		// Negative control 1: unshaded opaque sensor produces unresolved root refused by commitRange
 		const unshadedExec = executeForwardRange({

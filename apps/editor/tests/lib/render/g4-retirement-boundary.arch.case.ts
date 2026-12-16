@@ -41,6 +41,7 @@ const RETAINED_G4_MODULES = [
 	'forward-source-admission.ts',
 	'forward-surface-address.ts',
 	'forward-transport.ts',
+	'forward-walk-handlers.ts',
 	'incident-ancestry.ts',
 	'incident-history.ts',
 	'incident-ledgers.ts',

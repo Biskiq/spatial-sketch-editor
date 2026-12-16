@@ -4,19 +4,142 @@
  */
 import type { Vec3 } from '../atmosphere/types';
 import type { DiffuseLight, Rgb } from '../diffuse/types';
+import { profileFactor } from '../emitters/profile';
 import { EMITTER_OFFSET, coneDirection, emitterPoint, tangentFrame } from '../emitters/sampling';
 import { dot3, freezeContract } from './contract';
 import { sampleApertureLaunch, type SceneAperture } from './forward-aperture';
-import {
-	pointDirectionalFactor,
-	type AdmittedForwardSource,
-	type PointProposalTable,
-} from './forward-source-admission';
+import type { AdmittedForwardSource } from './forward-source-admission';
+
+export type PointProposalTable = {
+	readonly cosMin: number;
+	readonly omegaDomain: number;
+	readonly rows: number;
+	readonly cols: number;
+	readonly uniformShare: number;
+	readonly totalMass: number;
+	readonly mass: Float64Array;
+	readonly omega: Float64Array;
+	readonly cdf: Float64Array;
+	readonly axis: Vec3;
+	readonly tangent: Vec3;
+	readonly bitangent: Vec3;
+};
+
+const TYPE_C_ROWS = 32;
+const TYPE_C_COLS = 64;
+const TYPE_C_UNIFORM_SHARE = 0.05;
+
+function smoothstep(a: number, b: number, x: number): number {
+	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+	return t * t * (3 - 2 * t);
+}
+
+/** Directional cone × pinned Type C profile factor along outgoing unit direction `d`. */
+export function pointDirectionalFactor(
+	light: Extract<DiffuseLight, { kind: 'point' }>,
+	outgoing: Vec3,
+): number {
+	let factor = 1;
+	if (light.cone) {
+		const { axis, cosOuter, cosInner } = light.cone;
+		const cos = dot3(outgoing, axis);
+		factor *= cosInner > cosOuter ? smoothstep(cosOuter, cosInner, cos) : cos >= cosOuter ? 1 : 0;
+		if (!(factor > 0)) return 0;
+	}
+	if (light.profile) {
+		const { table, peak, axes } = light.profile;
+		factor *= profileFactor(table, peak, axes, outgoing);
+	}
+	return Math.max(0, factor);
+}
+
+/**
+ * Residual `d² × distanceFalloff(d)` applied once at the first physical
+ * interaction of a punctual light to match Three.js floor, Reach and decay.
+ */
+export function pointDistanceFalloffResidual(
+	light: Extract<DiffuseLight, { kind: 'point' }>,
+	distance: number,
+): number {
+	if (!(distance > 0) || !Number.isFinite(distance)) return 0;
+	const decay = light.decay ?? 2;
+	let falloff = 1 / Math.max(distance ** decay, 0.01);
+	if (light.range && light.range > 0) {
+		const t = Math.min(1, Math.max(0, 1 - (distance / light.range) ** 4));
+		falloff *= t * t;
+	}
+	return distance * distance * falloff;
+}
+
+export function buildPointProposalTable(
+	light: Extract<DiffuseLight, { kind: 'point' }>,
+): PointProposalTable {
+	const axis: Vec3 = light.cone ? light.cone.axis : [0, 1, 0];
+	const [tangent, bitangent] = tangentFrame(axis);
+	const cosMin = light.cone ? Math.max(-1, Math.min(1, light.cone.cosOuter)) : -1;
+	const omegaDomain = 2 * Math.PI * (1 - cosMin);
+	const n = TYPE_C_ROWS * TYPE_C_COLS;
+	const mass = new Float64Array(n);
+	const omega = new Float64Array(n);
+	const dPhi = (2 * Math.PI) / TYPE_C_COLS;
+	const dCos = (1 - cosMin) / TYPE_C_ROWS;
+	let totalMass = 0;
+
+	for (let j = 0; j < TYPE_C_ROWS; j += 1) {
+		const c0 = 1 - j * dCos;
+		const c1 = 1 - (j + 1) * dCos;
+		for (let i = 0; i < TYPE_C_COLS; i += 1) {
+			let fSum = 0;
+			for (const a of [0.25, 0.75]) {
+				const cosT = c0 + a * (c1 - c0);
+				const sinT = Math.sqrt(Math.max(0, 1 - cosT * cosT));
+				for (const b of [0.25, 0.75]) {
+					const phi = (i + b) * dPhi;
+					const x = sinT * Math.cos(phi);
+					const y = sinT * Math.sin(phi);
+					const dir: Vec3 = [
+						x * tangent[0] + y * bitangent[0] + cosT * axis[0],
+						x * tangent[1] + y * bitangent[1] + cosT * axis[1],
+						x * tangent[2] + y * bitangent[2] + cosT * axis[2],
+					];
+					fSum += pointDirectionalFactor(light, dir);
+				}
+			}
+			const cell = j * TYPE_C_COLS + i;
+			omega[cell] = dPhi * (c0 - c1);
+			mass[cell] = (fSum / 4) * omega[cell]!;
+			if (!Number.isFinite(mass[cell]!)) mass[cell] = 0;
+			totalMass += mass[cell]!;
+		}
+	}
+
+	const cdf = new Float64Array(n);
+	let running = 0;
+	for (let k = 0; k < n; k += 1) {
+		cdf[k] = totalMass > 0 ? (running += mass[k]!) / totalMass : (k + 1) / n;
+	}
+	return {
+		cosMin,
+		omegaDomain,
+		rows: TYPE_C_ROWS,
+		cols: TYPE_C_COLS,
+		uniformShare: totalMass > 0 ? TYPE_C_UNIFORM_SHARE : 1,
+		totalMass,
+		mass,
+		omega,
+		cdf,
+		axis,
+		tangent,
+		bitangent,
+	};
+}
 
 export type ForwardEmissionSample = {
 	readonly origin: Vec3;
 	readonly direction: Vec3;
 	readonly scoreRgb: Rgb;
+	/** Independent scalar emission power (null when no explicit scalar power was declared). */
+	readonly scorePower: number | null;
 	readonly pdfPosition: number;
 	readonly pdfDirection: number;
 	readonly deltaPosition: boolean;
@@ -147,6 +270,7 @@ export function sampleForwardEmission(
 				source.radiance[1] * factor,
 				source.radiance[2] * factor,
 			],
+			scorePower: source.radiancePower !== null ? source.radiancePower * factor : null,
 			pdfPosition: 1 / source.area,
 			pdfDirection: cos / Math.PI,
 			deltaPosition: false,
@@ -197,6 +321,7 @@ export function sampleForwardEmission(
 				light.intensity[1] * scale,
 				light.intensity[2] * scale,
 			],
+			scorePower: source.intensityPower !== null ? source.intensityPower * scale : null,
 			pdfPosition: 1,
 			pdfDirection,
 			deltaPosition: true,
@@ -219,6 +344,7 @@ export function sampleForwardEmission(
 					source.irradiance[1] * launch.area,
 					source.irradiance[2] * launch.area,
 				],
+				scorePower: source.irradiancePower !== null ? source.irradiancePower * launch.area : null,
 				pdfPosition: launch.pdfPerp,
 				pdfDirection: 1,
 				deltaPosition: false,
@@ -240,6 +366,7 @@ export function sampleForwardEmission(
 				source.radiance[1] * invPdf,
 				source.radiance[2] * invPdf,
 			],
+			scorePower: source.radiancePower !== null ? source.radiancePower * invPdf : null,
 			pdfPosition: launch.pdfPerp,
 			pdfDirection: 1 / source.omega,
 			deltaPosition: false,
@@ -254,12 +381,14 @@ export function sampleForwardEmission(
 	if (source.kind === 'sky') {
 		const s = source.sampler.sample(uChoice, uDir1, uDir2);
 		const rad = source.radiance(s.direction);
+		const radPower = source.radiancePower ? source.radiancePower(s.direction) : null;
 		const launch = sampleApertureLaunch(aperture, s.direction, uPos1, uPos2);
 		const invPdf = s.pdf > 0 ? launch.area / s.pdf : 0;
 		return freezeContract({
 			origin: launch.origin,
 			direction: launch.direction,
 			scoreRgb: [rad[0] * invPdf, rad[1] * invPdf, rad[2] * invPdf],
+			scorePower: radPower !== null ? Math.max(0, radPower) * invPdf : null,
 			pdfPosition: launch.pdfPerp,
 			pdfDirection: s.pdf,
 			deltaPosition: false,
@@ -300,6 +429,10 @@ export function sampleForwardEmission(
 		],
 		direction,
 		scoreRgb: [tri.radiance[0] * factor, tri.radiance[1] * factor, tri.radiance[2] * factor],
+		scorePower:
+			source.hasIndependentPower && tri.radiancePower !== undefined
+				? tri.radiancePower * factor
+				: null,
 		pdfPosition: pTri / tri.area,
 		pdfDirection: cos / Math.PI,
 		deltaPosition: false,

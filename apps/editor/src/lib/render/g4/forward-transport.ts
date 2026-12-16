@@ -5,33 +5,25 @@ import { beerTransmittance } from '@portfolio/project-model/materials';
 import type { Rgb } from '../diffuse/types';
 import { queryOpticalScene } from '../optics/query';
 import type { OpticalHit } from '../optics/types';
-import { neg } from '../transport/context';
+import { luminance, neg } from '../transport/context';
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_PDF, upsample } from '../transport/spectrum';
-import { hasSpecularLobe } from '../transport/surface';
 import { fogDepth } from '../weather/bounds';
 import { shadow as cloudShadow } from '../weather/clouds';
-import { G4_IDENTITY_VERSION, dot3, freezeContract } from './contract';
+import { G4_IDENTITY_VERSION, freezeContract } from './contract';
 import { sampleForwardEmission } from './forward-emission';
 import { createRootRandomStream } from './forward-rng';
 import {
 	initForwardMediumStack,
 	isCoincidentDuplicateCrossing,
 	mediumSigmaAt,
-	scatterForwardDielectric,
-	scatterForwardOpaqueSpecular,
-	scatterForwardSheet,
-	tintSpectralRgb,
 } from './forward-scattering';
 import { pointDistanceFalloffResidual } from './forward-source-admission';
 import {
 	DEFAULT_FORWARD_LIMITS,
-	appendChildWalkNode,
-	appendNoDepositSink,
-	buildIncidentPayload,
+	fallbackRelativePower,
 	nearestRectEmitterHit,
-	rgbPower,
-	surfaceAddressFromOpticalHit,
 	toLedgerStack,
+	validateForwardProducerBinding,
 	type ForwardRootTraceResult,
 	type ForwardTransportContext,
 	type ForwardTransportLimits,
@@ -39,274 +31,58 @@ import {
 	type MutableWalkNode,
 } from './forward-surface-address';
 import {
+	curWalkPower,
+	handleNonOpaqueWalkHit,
+	pushChildWalkNode,
+	scaleThroughputAndPower,
+	terminateNoDepositWalk,
+} from './forward-walk-handlers';
+import {
 	admitClosedRootHistory,
 	computeSensorLedgerPower,
 	evaluateExclusiveLedger,
-	type HistoryNode,
 	type RootHistoryInput,
 } from './incident-history';
-import { EMPTY_PREFIX_FLAGS, prefixAllowsIncidentDeposit } from './path';
+import { EMPTY_PREFIX_FLAGS } from './path';
 
 export {
 	DEFAULT_FORWARD_LIMITS,
 	surfaceAddressFromOpticalHit,
+	validateForwardProducerBinding,
+	type ExclusiveEnergyBreakdown,
 	type ForwardRootStats,
 	type ForwardRootTraceResult,
 	type ForwardSpectralConfig,
 	type ForwardTransportContext,
 	type ForwardTransportLimits,
+	type ProducerBindingCheck,
+	type ResolvedReceiverAddress,
 } from './forward-surface-address';
-
-const curPower = (ws: ForwardWalkState): number =>
-	rgbPower(ws.throughput, ws.lambdaNm) * ws.spectralWeightScale;
-
-function pushChildNode(
-	ws: ForwardWalkState,
-	event: HistoryNode['event'],
-	measure: 'mass' | 'density',
-	sheetBreaksExchange?: boolean,
-): void {
-	const next = appendChildWalkNode(
-		ws.mNodes,
-		ws.currentNode,
-		ws.flags,
-		ws.stack,
-		ws.throughput,
-		event,
-		measure,
-		sheetBreaksExchange,
-	);
-	ws.currentNode = next.node;
-	ws.flags = next.flags;
-}
-
-function terminateNoDeposit(
-	ws: ForwardWalkState,
-	outcome: 'miss' | 'escape' | 'absorbed' | 'intercepted' | 'truncated' | 'unresolved',
-	diagnostic?: string,
-	omitted?: number,
-): void {
-	appendNoDepositSink(
-		ws.sinks,
-		ws.currentNode,
-		`e${ws.nextEventSeq++}`,
-		outcome,
-		diagnostic,
-		omitted,
-	);
-}
-
-function handleOpaqueHit(ws: ForwardWalkState, hit: OpticalHit, step: number): boolean {
-	const shading = ws.ctx.shading.get(hit.materialId);
-	if (!shading) {
-		const p = curPower(ws);
-		ws.omittedMassBound += p;
-		ws.unresolved = true;
-		ws.unresolvedReason = 'unshaded-material';
-		terminateNoDeposit(ws, 'unresolved', 'unshaded-material', p);
-		return false;
-	}
-	for (const l of shading.labels) ws.labels.add(l);
-
-	const pArrive = curPower(ws);
-	const incomingDir = neg(ws.direction);
-	const canDeposit = prefixAllowsIncidentDeposit(ws.flags) && hit.receives;
-	let depositedHere = false;
-
-	if (canDeposit) {
-		const resolvedAddr = ws.ctx.resolveSurfaceAddress
-			? ws.ctx.resolveSurfaceAddress(hit)
-			: { address: surfaceAddressFromOpticalHit(hit, ws.ctx.coverageRevision) };
-		if (resolvedAddr) {
-			const supportCheck = ws.ctx.domain.resolvePoint(resolvedAddr.address, resolvedAddr.domainKey);
-			if (supportCheck.ok && dot3(incomingDir, resolvedAddr.address.geometricNormal) > 0) {
-				ws.sinks.push({
-					eventId: `e${ws.nextEventSeq++}`,
-					historyId: ws.currentNode.historyId,
-					payload: buildIncidentPayload(
-						ws.ctx.spectral,
-						ws.throughput,
-						ws.lambdaNm,
-						ws.currentNode.splitAncestry,
-					),
-					address: resolvedAddr.address,
-					...(resolvedAddr.domainKey ? { domainKey: resolvedAddr.domainKey } : {}),
-					incomingDirection: incomingDir,
-				});
-				ws.depositCount += 1;
-				depositedHere = true;
-			}
-		}
-	}
-
-	const rhoTinted = tintSpectralRgb(shading.rho, ws.lambdaNm);
-	const diffuseFrac = Math.min(1, Math.max(0, rgbPower(rhoTinted, ws.lambdaNm)));
-	const specRes = hasSpecularLobe(shading)
-		? scatterForwardOpaqueSpecular(
-				hit,
-				shading,
-				ws.direction,
-				ws.lambdaNm,
-				ws.rng.bounce(step, 'proposal'),
-				ws.rng.bounce(step, 'direction-u'),
-				ws.rng.bounce(step, 'direction-v'),
-				ws.rng.bounce(step, 'label'),
-				ws.ctx.opaqueProposalMode ?? 'label-after-direction',
-			)
-		: ({ outcome: 'stop-diffuse-or-absorbed', reason: 'no-specular-lobe' } as const);
-
-	if (specRes.outcome === 'continue-specular') {
-		const nextThroughput: Rgb = [
-			ws.throughput[0] * specRes.weight[0],
-			ws.throughput[1] * specRes.weight[1],
-			ws.throughput[2] * specRes.weight[2],
-		];
-		const pNext = rgbPower(nextThroughput, ws.lambdaNm) * ws.spectralWeightScale;
-		if (pNext > 0 && nextThroughput.every(Number.isFinite)) {
-			const pDiff = pArrive * diffuseFrac;
-			const pRem = Math.max(0, pArrive - pDiff);
-			ws.diffuseTerminatedPower += pDiff;
-			if (pNext <= pRem) ws.absorbedPower += pRem - pNext;
-			else ws.rouletteResidual += pRem - pNext;
-			ws.throughput = nextThroughput;
-			ws.origin = hit.position;
-			ws.direction = specRes.outgoingDirection;
-			ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
-			ws.lastPath = hit.instancePath;
-			pushChildNode(ws, 'specular', 'density');
-
-			if (step + 1 >= ws.limits.rouletteStartBounce) {
-				const pNow = curPower(ws);
-				const q = Math.min(0.95, Math.max(0.05, pNow / Math.max(1e-12, ws.launchPower)));
-				if (ws.rng.bounce(step, 'roulette') >= q) {
-					ws.rouletteKills += 1;
-					ws.rouletteResidual += pNow;
-					terminateNoDeposit(ws, 'absorbed', 'roulette-kill');
-					return false;
-				}
-				ws.throughput = [ws.throughput[0] / q, ws.throughput[1] / q, ws.throughput[2] / q];
-				ws.rouletteResidual += pNow - curPower(ws);
-			}
-			return true;
-		}
-	}
-
-	ws.diffuseTerminatedPower += pArrive * diffuseFrac;
-	ws.absorbedPower += Math.max(0, pArrive * (1 - diffuseFrac));
-	if (depositedHere) {
-		ws.currentNode.status = 'terminal';
-		ws.currentNode.outcome = 'incident';
-		ws.currentNode.expectedChildCount = 0;
-	} else {
-		terminateNoDeposit(
-			ws,
-			'absorbed',
-			canDeposit ? 'outside-supported-domain' : 'ordinary-direct-diffuse',
-		);
-	}
-	return false;
-}
-
-function handleNonOpaqueHit(ws: ForwardWalkState, hit: OpticalHit, step: number): boolean {
-	const face = hit.mediumInterface;
-	if (face.kind === 'thin-sheet') {
-		const pBefore = curPower(ws);
-		const res = scatterForwardSheet(hit, ws.direction, ws.lambdaNm, ws.rng.bounce(step, 'fresnel'));
-		if (res.outcome === 'absorbed') {
-			ws.absorbedPower += pBefore;
-			terminateNoDeposit(ws, 'absorbed', res.reason);
-			return false;
-		}
-		if (res.fallbackConstant) ws.labels.add('sheet-constant-fallback');
-		ws.throughput = [
-			ws.throughput[0] * res.weight[0],
-			ws.throughput[1] * res.weight[1],
-			ws.throughput[2] * res.weight[2],
-		];
-		ws.rouletteResidual += pBefore - curPower(ws);
-		ws.origin = hit.position;
-		ws.direction = res.outgoingDirection;
-		ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
-		ws.lastPath = hit.instancePath;
-		pushChildNode(
-			ws,
-			res.outcome === 'reflect' ? 'sheet-reflection' : 'sheet-transmission',
-			'mass',
-			res.outcome === 'transmit' ? res.breaksExchange : undefined,
-		);
-		return true;
-	}
-
-	if (face.kind === 'dielectric') {
-		const pBefore = curPower(ws);
-		const res = scatterForwardDielectric(
-			hit,
-			face.medium,
-			ws.direction,
-			ws.stack,
-			ws.lambdaNm,
-			ws.rng.bounce(step, 'fresnel'),
-			ws.rng.bounce(step, 'direction-u'),
-			ws.rng.bounce(step, 'direction-v'),
-		);
-		if (res.outcome === 'unresolved') {
-			ws.omittedMassBound += pBefore;
-			ws.unresolved = true;
-			ws.unresolvedReason = res.reason;
-			terminateNoDeposit(ws, 'unresolved', res.reason, pBefore);
-			return false;
-		}
-		if (res.outcome === 'absorbed') {
-			ws.absorbedPower += pBefore;
-			terminateNoDeposit(ws, 'absorbed', res.reason);
-			return false;
-		}
-		ws.throughput = [
-			ws.throughput[0] * res.weight,
-			ws.throughput[1] * res.weight,
-			ws.throughput[2] * res.weight,
-		];
-		const pAfter = curPower(ws);
-		if (pAfter <= pBefore) ws.absorbedPower += pBefore - pAfter;
-		else ws.rouletteResidual += pBefore - pAfter;
-		ws.stack = res.nextStack;
-		ws.origin = hit.position;
-		ws.direction = res.outgoingDirection;
-		ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
-		ws.lastPath = hit.instancePath;
-		pushChildNode(
-			ws,
-			res.event === 'transmission' ? 'transmission' : 'specular',
-			res.delta ? 'mass' : 'density',
-		);
-		return true;
-	}
-
-	return handleOpaqueHit(ws, hit, step);
-}
 
 function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 	if (step >= ws.limits.maxBounces) {
-		const p = curPower(ws);
+		const p = curWalkPower(ws);
 		ws.omittedMassBound += p;
 		ws.truncated = true;
-		terminateNoDeposit(ws, 'truncated', 'max-bounces', p);
+		terminateNoDepositWalk(ws, 'truncated', 'max-bounces', p);
 		return false;
 	}
-	if (ws.triangles > ws.limits.maxTrianglesPerRoot) {
-		const p = curPower(ws);
+	if (ws.triangles >= ws.limits.maxTrianglesPerRoot) {
+		const p = curWalkPower(ws);
 		ws.omittedMassBound += p;
 		ws.truncated = true;
-		terminateNoDeposit(ws, 'truncated', 'max-triangles', p);
+		terminateNoDepositWalk(ws, 'truncated', 'max-triangles', p);
 		return false;
 	}
 
+	const remainingTriangles = Math.max(1, ws.limits.maxTrianglesPerRoot - ws.triangles);
 	const qRes = queryOpticalScene(ws.ctx.scene, {
 		kind: 'nearest',
 		ray: {
 			origin: ws.origin,
 			direction: ws.direction,
 			mip: 0,
+			maxTriangleTests: remainingTriangles,
 			...(ws.from ? { from: ws.from } : {}),
 		},
 	});
@@ -314,11 +90,16 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 	ws.triangles += qRes.work.triangles;
 
 	if (qRes.status === 'uncertain') {
-		const p = curPower(ws);
+		const p = curWalkPower(ws);
 		ws.omittedMassBound += p;
-		ws.unresolved = true;
-		ws.unresolvedReason = qRes.reason;
-		terminateNoDeposit(ws, 'unresolved', qRes.reason, p);
+		if (qRes.reason === 'traversal-exhausted' || qRes.reason === 'triangle-budget') {
+			ws.truncated = true;
+			terminateNoDepositWalk(ws, 'truncated', 'max-triangles', p);
+		} else {
+			ws.unresolved = true;
+			ws.unresolvedReason = qRes.reason;
+			terminateNoDepositWalk(ws, 'unresolved', qRes.reason, p);
+		}
 		return false;
 	}
 
@@ -332,55 +113,53 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 			: null;
 	if (rectDist !== null) {
 		if (ws.ctx.fog?.length) {
-			const pBefore = curPower(ws);
+			const pBefore = curWalkPower(ws);
 			const tFog = Math.exp(-fogDepth(ws.ctx.fog, ws.origin, ws.direction, rectDist));
-			ws.throughput = [ws.throughput[0] * tFog, ws.throughput[1] * tFog, ws.throughput[2] * tFog];
-			ws.absorbedPower += Math.max(0, pBefore - curPower(ws));
+			scaleThroughputAndPower(ws, [tFog, tFog, tFog], tFog);
+			ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
 		}
-		ws.interceptedPower += curPower(ws);
-		terminateNoDeposit(ws, 'intercepted', 'rect-emitter-interception');
+		ws.interceptedPower += curWalkPower(ws);
+		terminateNoDepositWalk(ws, 'intercepted', 'rect-emitter-interception');
 		return false;
 	}
 
 	if (topMedium) {
 		if (!hit) {
-			const p = curPower(ws);
+			const p = curWalkPower(ws);
 			ws.omittedMassBound += p;
 			ws.unresolved = true;
 			ws.unresolvedReason = 'stack-mismatch-escape';
-			terminateNoDeposit(ws, 'unresolved', 'stack-mismatch-escape', p);
+			terminateNoDepositWalk(ws, 'unresolved', 'stack-mismatch-escape', p);
 			return false;
 		}
-		const pBefore = curPower(ws);
+		const pBefore = curWalkPower(ws);
 		const sigma = mediumSigmaAt(topMedium.medium, ws.lambdaNm);
-		ws.throughput = [
-			ws.throughput[0] * beerTransmittance(sigma[0]!, far),
-			ws.throughput[1] * beerTransmittance(sigma[1]!, far),
-			ws.throughput[2] * beerTransmittance(sigma[2]!, far),
+		const tr: Rgb = [
+			beerTransmittance(sigma[0]!, far),
+			beerTransmittance(sigma[1]!, far),
+			beerTransmittance(sigma[2]!, far),
 		];
-		ws.absorbedPower += Math.max(0, pBefore - curPower(ws));
+		const tPower = ws.lambdaNm === null ? luminance(tr) : tr[0];
+		scaleThroughputAndPower(ws, tr, tPower);
+		ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
 	} else if (ws.ctx.fog?.length) {
-		const pBefore = curPower(ws);
+		const pBefore = curWalkPower(ws);
 		const tFog = Math.exp(-fogDepth(ws.ctx.fog, ws.origin, ws.direction, far));
-		ws.throughput = [ws.throughput[0] * tFog, ws.throughput[1] * tFog, ws.throughput[2] * tFog];
-		ws.absorbedPower += Math.max(0, pBefore - curPower(ws));
+		scaleThroughputAndPower(ws, [tFog, tFog, tFog], tFog);
+		ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
 	}
 
 	if (!hit) {
-		ws.escapedPower += curPower(ws);
-		terminateNoDeposit(ws, step === 0 ? 'miss' : 'escape');
+		ws.escapedPower += curWalkPower(ws);
+		terminateNoDepositWalk(ws, step === 0 ? 'miss' : 'escape');
 		return false;
 	}
 
 	if (step === 0 && ws.emission.cloud && ws.ctx.weather) {
-		const pBefore = curPower(ws);
+		const pBefore = curWalkPower(ws);
 		const tCloud = cloudShadow(ws.ctx.weather.layer, hit.position, neg(ws.direction));
-		ws.throughput = [
-			ws.throughput[0] * tCloud,
-			ws.throughput[1] * tCloud,
-			ws.throughput[2] * tCloud,
-		];
-		ws.absorbedPower += Math.max(0, pBefore - curPower(ws));
+		scaleThroughputAndPower(ws, [tCloud, tCloud, tCloud], tCloud);
+		ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
 	}
 
 	if (!ws.appliedPointFalloff && ws.emission.pointDistanceFalloffLight) {
@@ -390,13 +169,9 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 			hit.distance,
 		);
 		if (residual !== 1) {
-			const pBefore = curPower(ws);
-			ws.throughput = [
-				ws.throughput[0] * residual,
-				ws.throughput[1] * residual,
-				ws.throughput[2] * residual,
-			];
-			ws.rouletteResidual += pBefore - curPower(ws);
+			const pBefore = curWalkPower(ws);
+			scaleThroughputAndPower(ws, [residual, residual, residual], residual);
+			ws.rouletteResidual += pBefore - curWalkPower(ws);
 		}
 	}
 
@@ -407,11 +182,72 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 		ws.coincidentCount += 1;
 		ws.origin = hit.position;
 		ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
-		pushChildNode(ws, 'identity-connector', 'mass');
+		pushChildWalkNode(ws, 'identity-connector', 'mass');
 		return true;
 	}
 
-	return handleNonOpaqueHit(ws, hit, step);
+	return handleNonOpaqueWalkHit(ws, hit, step);
+}
+
+function finalizeForwardRoot(
+	ws: ForwardWalkState,
+	rawHistory: RootHistoryInput,
+): ForwardRootTraceResult {
+	const admitted = admitClosedRootHistory(rawHistory, ws.ctx.plan, ws.ctx.domain, {
+		allowBoundedTruncation: ws.limits.allowBoundedTruncation,
+		unitConversion: ws.ctx.unitConversion,
+	});
+	let sensorPower = 0;
+	if (admitted.ok) {
+		const sp = computeSensorLedgerPower(admitted.value);
+		if (sp.ok) sensorPower = sp.value;
+	}
+	const ledgerRes = evaluateExclusiveLedger({
+		launchPower: ws.launchPower,
+		diffuseTerminatedPower: ws.diffuseTerminatedPower,
+		absorbedPower: ws.absorbedPower,
+		escapedPower: ws.escapedPower,
+		interceptedPower: ws.interceptedPower,
+		omittedMassBound: ws.omittedMassBound,
+		rouletteResidual: ws.rouletteResidual,
+	});
+	if (!ledgerRes.ok) {
+		throw new Error(`Exclusive ledger failed: ${ledgerRes.issues.map((i) => i.code).join(',')}`);
+	}
+
+	return freezeContract({
+		rawHistory,
+		closedRoot: admitted.ok ? admitted.value : null,
+		admissionIssues: admitted.ok
+			? []
+			: admitted.issues.map((i) => ({ code: i.code, message: i.message })),
+		sensorPower,
+		exclusiveLedger: ledgerRes.value,
+		exclusiveBreakdown: {
+			launchPower: ws.launchPower,
+			diffuseTerminatedPower: ws.diffuseTerminatedPower,
+			absorbedPower: ws.absorbedPower,
+			escapedPower: ws.escapedPower,
+			interceptedPower: ws.interceptedPower,
+			omittedMassBound: ws.omittedMassBound,
+			rouletteResidual: ws.rouletteResidual,
+			passivityExcess: ws.passivityExcess,
+			nonPassiveEvents: ws.nonPassiveEvents,
+		},
+		stats: {
+			queries: ws.queries,
+			triangles: ws.triangles,
+			bounces: Math.max(0, ws.mNodes.length - 1),
+			deposits: ws.depositCount,
+			coincident: ws.coincidentCount,
+			rouletteKills: ws.rouletteKills,
+			truncated: ws.truncated,
+			unresolved: ws.unresolved,
+			unresolvedReason: ws.unresolvedReason,
+			nonPassiveEvents: ws.nonPassiveEvents,
+		},
+		labels: [...ws.labels].sort(),
+	});
 }
 
 /**
@@ -423,6 +259,10 @@ export function traceForwardRoot(
 	replicateId: string,
 	ordinal: number,
 ): ForwardRootTraceResult {
+	const binding = validateForwardProducerBinding(ctx, replicateId, ordinal, 1);
+	if (!binding.ok) {
+		throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
+	}
 	const limits: ForwardTransportLimits = { ...DEFAULT_FORWARD_LIMITS, ...ctx.limits };
 	const planSpec = ctx.plan.getSpec();
 	const drawRes = ctx.plan.resolveDraw(replicateId, ordinal);
@@ -430,7 +270,6 @@ export function traceForwardRoot(
 		throw new Error(`Unplanned root (${replicateId}, ${ordinal}): ${drawRes.issues[0]?.code}`);
 	}
 	const draw = drawRes.value;
-	const proposalId = ctx.proposalId ?? draw.proposalKeys[0]!;
 	const rng = createRootRandomStream(ctx.plan, replicateId, ordinal);
 
 	const lambdaNm =
@@ -438,6 +277,10 @@ export function traceForwardRoot(
 			? LAMBDA_MIN_NM + rng.launch('wavelength') * (LAMBDA_MAX_NM - LAMBDA_MIN_NM)
 			: null;
 	const spectralWeightScale = lambdaNm !== null ? 1 / LAMBDA_PDF : 1;
+	const unitScale =
+		planSpec.units.kind === 'relative'
+			? 1
+			: planSpec.units.spectrumScale * planSpec.units.powerConversion;
 
 	const emission = sampleForwardEmission(
 		ctx.source,
@@ -448,16 +291,25 @@ export function traceForwardRoot(
 		rng.launch('source-direction-v'),
 		rng.launch('proposal-choice'),
 	);
-	const throughput: Rgb =
-		lambdaNm === null
-			? [emission.scoreRgb[0], emission.scoreRgb[1], emission.scoreRgb[2]]
-			: (() => {
-					const s = upsample(emission.scoreRgb, lambdaNm);
-					return [s, s, s] as Rgb;
-				})();
 
-	const launchPower = rgbPower(throughput, lambdaNm) * spectralWeightScale;
-	const initMed = initForwardMediumStack(ctx.scene, emission.origin);
+	let throughput: Rgb;
+	let scalarPower: number | null;
+	if (lambdaNm !== null) {
+		const s = upsample(emission.scoreRgb, lambdaNm) * unitScale;
+		throughput = [s, s, s];
+		scalarPower = s;
+	} else {
+		throughput = [emission.scoreRgb[0], emission.scoreRgb[1], emission.scoreRgb[2]];
+		scalarPower = emission.scorePower !== null ? emission.scorePower * unitScale : null;
+	}
+
+	const launchPower =
+		Math.max(0, scalarPower !== null ? scalarPower : fallbackRelativePower(throughput)) *
+		spectralWeightScale;
+	const initMed = initForwardMediumStack(ctx.scene, emission.origin, {
+		maxProbeSteps: limits.maxMediumProbeSteps,
+		maxTriangleTests: limits.maxTrianglesPerRoot,
+	});
 	const initialStack = initMed.ok ? initMed.stack : [];
 	const rootNode: MutableWalkNode = {
 		historyId: 'h0',
@@ -490,6 +342,7 @@ export function traceForwardRoot(
 		stack: initialStack,
 		flags: EMPTY_PREFIX_FLAGS,
 		throughput,
+		scalarPower,
 		origin: emission.origin,
 		direction: emission.direction,
 		from: null,
@@ -510,16 +363,24 @@ export function traceForwardRoot(
 		interceptedPower: 0,
 		omittedMassBound: 0,
 		rouletteResidual: 0,
+		passivityExcess: 0,
+		nonPassiveEvents: 0,
 	};
+	if (scalarPower === null) ws.labels.add('relative-rgb-ledger');
 
 	if (!initMed.ok) {
-		const p = curPower(ws);
+		const p = curWalkPower(ws);
 		ws.omittedMassBound += p;
-		ws.unresolved = true;
-		ws.unresolvedReason = initMed.reason;
-		terminateNoDeposit(ws, 'unresolved', initMed.reason, p);
+		if (initMed.reason === 'traversal-exhausted' || initMed.reason === 'triangle-budget') {
+			ws.truncated = true;
+			terminateNoDepositWalk(ws, 'truncated', 'max-triangles', p);
+		} else {
+			ws.unresolved = true;
+			ws.unresolvedReason = initMed.reason;
+			terminateNoDepositWalk(ws, 'unresolved', initMed.reason, p);
+		}
 	} else if (!(launchPower > 0)) {
-		terminateNoDeposit(ws, 'miss', 'zero-launch-power');
+		terminateNoDepositWalk(ws, 'miss', 'zero-launch-power');
 	} else {
 		for (let step = 0; stepForwardPhoton(ws, step); step += 1) {
 			// continue walk
@@ -537,53 +398,11 @@ export function traceForwardRoot(
 		designEpoch: draw.designEpoch,
 		randomizationId: draw.randomizationId,
 		proposalEpoch: draw.proposalEpoch,
-		proposalId,
+		proposalId: binding.proposalId,
 		status: 'complete',
 		descendants: ws.mNodes,
 		sink: ws.sinks,
 	};
 
-	const admitted = admitClosedRootHistory(rawHistory, ctx.plan, ctx.domain, {
-		allowBoundedTruncation: limits.allowBoundedTruncation,
-		unitConversion: ctx.unitConversion,
-	});
-	let sensorPower = 0;
-	if (admitted.ok) {
-		const sp = computeSensorLedgerPower(admitted.value);
-		if (sp.ok) sensorPower = sp.value;
-	}
-	const ledgerRes = evaluateExclusiveLedger({
-		launchPower: ws.launchPower,
-		diffuseTerminatedPower: ws.diffuseTerminatedPower,
-		absorbedPower: ws.absorbedPower,
-		escapedPower: ws.escapedPower,
-		interceptedPower: ws.interceptedPower,
-		omittedMassBound: ws.omittedMassBound,
-		rouletteResidual: ws.rouletteResidual,
-	});
-	if (!ledgerRes.ok) {
-		throw new Error(`Exclusive ledger failed: ${ledgerRes.issues.map((i) => i.code).join(',')}`);
-	}
-
-	return freezeContract({
-		rawHistory,
-		closedRoot: admitted.ok ? admitted.value : null,
-		admissionIssues: admitted.ok
-			? []
-			: admitted.issues.map((i) => ({ code: i.code, message: i.message })),
-		sensorPower,
-		exclusiveLedger: ledgerRes.value,
-		stats: {
-			queries: ws.queries,
-			triangles: ws.triangles,
-			bounces: Math.max(0, ws.mNodes.length - 1),
-			deposits: ws.depositCount,
-			coincident: ws.coincidentCount,
-			rouletteKills: ws.rouletteKills,
-			truncated: ws.truncated,
-			unresolved: ws.unresolved,
-			unresolvedReason: ws.unresolvedReason,
-		},
-		labels: [...ws.labels].sort(),
-	});
+	return finalizeForwardRoot(ws, rawHistory);
 }

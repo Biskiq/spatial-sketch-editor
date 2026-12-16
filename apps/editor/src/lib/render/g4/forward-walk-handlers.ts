@@ -1,0 +1,463 @@
+/**
+ * G4 Stage 2a · Per-vertex surface, receiver, sheet and dielectric handlers
+ * for the forward photon walk (A4, A9, A10, C11).
+ */
+import {
+	ggxAlpha,
+	ggxLobeAlbedo,
+	ggxVndfReflectionPdf,
+	sampleGgxVndf,
+} from '@portfolio/project-model/materials';
+import type { Vec3 } from '../atmosphere/types';
+import type { Rgb } from '../diffuse/types';
+import { tangentFrame } from '../emitters/sampling';
+import { sheetReflectance, sheetTransmissionLinear } from '../optical/sheet-optics';
+import type { OpticalHit, SurfaceShading } from '../optics/types';
+import { dot, luminance, neg, toLocal } from '../transport/context';
+import { upsample } from '../transport/spectrum';
+import { evaluateSurfaceSplit, hasSpecularLobe, lobes, sampleSurface } from '../transport/surface';
+import { dot3 } from './contract';
+import {
+	scatterForwardDielectric,
+	scatterForwardOpaqueSpecular,
+	scatterForwardSheet,
+} from './forward-scattering';
+import {
+	appendChildWalkNode,
+	appendNoDepositSink,
+	buildIncidentPayload,
+	fallbackRelativePower,
+	surfaceAddressFromOpticalHit,
+	type ForwardWalkState,
+} from './forward-surface-address';
+import type { HistoryNode } from './incident-history';
+import { prefixAllowsIncidentDeposit } from './path';
+
+export const curWalkPower = (ws: ForwardWalkState): number => {
+	const base = ws.scalarPower !== null ? ws.scalarPower : fallbackRelativePower(ws.throughput);
+	return Math.max(0, base) * ws.spectralWeightScale;
+};
+
+type Dir = readonly [number, number, number];
+
+export type DirectionalLobeAlbedo = {
+	readonly diffuseAlbedo: number;
+	readonly specularAlbedo: number;
+	readonly totalAlbedo: number;
+	readonly absorbedFraction: number;
+	readonly passive: boolean;
+	readonly passivityExcess: number;
+};
+
+const R2_A1 = 0.7548776662466927;
+const R2_A2 = 0.5698402909980532;
+const R2_A3 = 0.4301597090019468;
+
+const channelScalar = (rgb: readonly [number, number, number], lambdaNm: number | null): number =>
+	lambdaNm === null ? luminance([rgb[0], rgb[1], rgb[2]]) : upsample(rgb, lambdaNm);
+
+/** Qualified directional-hemispherical lobe accounting for an opaque surface at `(woL, lambdaNm)`. */
+export function computeOpaqueDirectionalAlbedo(
+	shading: SurfaceShading,
+	woL: Dir,
+	lambdaNm: number | null,
+): DirectionalLobeAlbedo {
+	const lobe = lobes(shading, woL, false);
+	let diff = 0;
+	let spec = 0;
+	if (!lobe.craft && !hasSpecularLobe(shading)) {
+		diff = Math.max(0, channelScalar(shading.rho, lambdaNm));
+	} else if (!lobe.craft && lobe.couplingEta !== null && shading.metalness === 0) {
+		const eo = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, woL);
+		const denom = Math.max(1e-6, 1 - eo.average);
+		const cappedRho: Rgb = [
+			Math.min(1, shading.rho[0] / denom),
+			Math.min(1, shading.rho[1] / denom),
+			Math.min(1, shading.rho[2] / denom),
+		];
+		diff = Math.max(0, channelScalar(cappedRho, lambdaNm) * (1 - eo.e));
+		spec = Math.max(0, eo.e);
+	} else if (!lobe.craft) {
+		diff = Math.max(0, channelScalar(shading.rho, lambdaNm));
+		const alpha = ggxAlpha(shading.roughness, 0);
+		const n = 32;
+		for (let i = 0; i < n; i += 1) {
+			const m = sampleGgxVndf(woL, alpha, ((i + 0.5) * R2_A1) % 1, ((i + 0.5) * R2_A2) % 1);
+			const d = 2 * (woL[0] * m[0] + woL[1] * m[1] + woL[2] * m[2]);
+			const wi: Dir = [d * m[0] - woL[0], d * m[1] - woL[1], d * m[2] - woL[2]];
+			if (wi[2] <= 0) continue;
+			const pdf = ggxVndfReflectionPdf(wi, woL, alpha);
+			if (!(pdf > 0)) continue;
+			const split = evaluateSurfaceSplit(lobe, woL, wi);
+			spec += (Math.max(0, channelScalar(split.specular, lambdaNm)) * wi[2]) / (pdf * n);
+		}
+	} else {
+		const n = 64;
+		for (let i = 0; i < n; i += 1) {
+			const s = sampleSurface(
+				lobe,
+				woL,
+				((i + 0.5) * R2_A1) % 1,
+				((i + 0.5) * R2_A2) % 1,
+				((i + 0.5) * R2_A3) % 1,
+			);
+			if (!s || !(s.pdf > 0) || s.wi[2] <= 0) continue;
+			const split = evaluateSurfaceSplit(lobe, woL, s.wi);
+			diff += (Math.max(0, channelScalar(split.diffuse, lambdaNm)) * s.wi[2]) / (s.pdf * n);
+			spec += (Math.max(0, channelScalar(split.specular, lambdaNm)) * s.wi[2]) / (s.pdf * n);
+		}
+	}
+	const totalAlbedo = diff + spec;
+	const passivityExcess = Math.max(0, totalAlbedo - 1);
+	const passive = totalAlbedo <= 1 + 1e-5;
+	return {
+		diffuseAlbedo: diff,
+		specularAlbedo: spec,
+		totalAlbedo,
+		absorbedFraction: Math.max(0, 1 - totalAlbedo),
+		passive,
+		passivityExcess,
+	};
+}
+
+/** Exact physical directional reflectance/transmittance/absorption of a thin sheet. */
+export function computeSheetDirectionalAlbedo(
+	face: Extract<OpticalHit['mediumInterface'], { kind: 'thin-sheet' }>,
+	cosIncident: number,
+	lambdaNm: number | null,
+): {
+	readonly reflected: number;
+	readonly transmitted: number;
+	readonly absorbed: number;
+	readonly passive: boolean;
+} {
+	const r = face.sheetColour ? sheetReflectance(cosIncident) : 0;
+	const rawT = face.sheetColour
+		? sheetTransmissionLinear(cosIncident, face.sheetColour)
+		: face.transmission;
+	const tScalar = Math.max(0, channelScalar(rawT, lambdaNm));
+	const total = r + tScalar;
+	return {
+		reflected: r,
+		transmitted: tScalar,
+		absorbed: Math.max(0, 1 - total),
+		passive: total <= 1 + 1e-6,
+	};
+}
+
+export function scaleThroughputAndPower(
+	ws: ForwardWalkState,
+	rgbFactor: Rgb,
+	powerFactor: number,
+): void {
+	ws.throughput = [
+		ws.throughput[0] * rgbFactor[0],
+		ws.throughput[1] * rgbFactor[1],
+		ws.throughput[2] * rgbFactor[2],
+	];
+	if (ws.scalarPower !== null) {
+		ws.scalarPower = Math.max(0, ws.scalarPower * powerFactor);
+	}
+}
+
+export function pushChildWalkNode(
+	ws: ForwardWalkState,
+	event: HistoryNode['event'],
+	measure: 'mass' | 'density',
+	sheetBreaksExchange?: boolean,
+): void {
+	const next = appendChildWalkNode(
+		ws.mNodes,
+		ws.currentNode,
+		ws.flags,
+		ws.stack,
+		ws.throughput,
+		event,
+		measure,
+		sheetBreaksExchange,
+	);
+	ws.currentNode = next.node;
+	ws.flags = next.flags;
+}
+
+export function terminateNoDepositWalk(
+	ws: ForwardWalkState,
+	outcome: 'miss' | 'escape' | 'absorbed' | 'intercepted' | 'truncated' | 'unresolved',
+	diagnostic?: string,
+	omitted?: number,
+): void {
+	appendNoDepositSink(
+		ws.sinks,
+		ws.currentNode,
+		`e${ws.nextEventSeq++}`,
+		outcome,
+		diagnostic,
+		omitted,
+	);
+}
+
+function resolveOpaqueReceiverDeposit(
+	ws: ForwardWalkState,
+	hit: OpticalHit,
+	incomingDir: Vec3,
+	pArrive: number,
+): 'deposited' | 'excluded' | 'unresolved' {
+	const rawResolved = ws.ctx.resolveSurfaceAddress
+		? ws.ctx.resolveSurfaceAddress(hit)
+		: {
+				kind: 'address' as const,
+				address: surfaceAddressFromOpticalHit(hit, ws.ctx.coverageRevision),
+			};
+
+	if (rawResolved === null || rawResolved.kind === 'excluded') return 'excluded';
+	if (rawResolved.kind === 'unresolved') {
+		ws.omittedMassBound += pArrive;
+		ws.unresolved = true;
+		ws.unresolvedReason = rawResolved.reason;
+		terminateNoDepositWalk(ws, 'unresolved', rawResolved.reason, pArrive);
+		return 'unresolved';
+	}
+
+	const supportCheck = ws.ctx.domain.resolvePoint(
+		rawResolved.address,
+		rawResolved.domainKey,
+		ws.ctx.expectedPartitionGeneration,
+	);
+	if (!supportCheck.ok) {
+		if (
+			supportCheck.reason === 'outside-domain-support' ||
+			(supportCheck.reason === 'ineligible-support' && supportCheck.coverageStatus === 'excluded')
+		) {
+			return 'excluded';
+		}
+		const reason = `support:${supportCheck.reason}${supportCheck.coverageStatus ? `:${supportCheck.coverageStatus}` : ''}`;
+		ws.omittedMassBound += pArrive;
+		ws.unresolved = true;
+		ws.unresolvedReason = reason;
+		terminateNoDepositWalk(ws, 'unresolved', reason, pArrive);
+		return 'unresolved';
+	}
+
+	if (!(dot3(incomingDir, rawResolved.address.geometricNormal) > 0)) {
+		const reason = 'support:wrong-hemisphere-side';
+		ws.omittedMassBound += pArrive;
+		ws.unresolved = true;
+		ws.unresolvedReason = reason;
+		terminateNoDepositWalk(ws, 'unresolved', reason, pArrive);
+		return 'unresolved';
+	}
+
+	ws.sinks.push({
+		eventId: `e${ws.nextEventSeq++}`,
+		historyId: ws.currentNode.historyId,
+		payload: buildIncidentPayload(
+			ws.ctx.spectral,
+			ws.throughput,
+			ws.scalarPower,
+			ws.lambdaNm,
+			ws.currentNode.splitAncestry,
+		),
+		address: rawResolved.address,
+		...(rawResolved.domainKey ? { domainKey: rawResolved.domainKey } : {}),
+		incomingDirection: incomingDir,
+	});
+	ws.depositCount += 1;
+	return 'deposited';
+}
+
+export function handleOpaqueWalkHit(ws: ForwardWalkState, hit: OpticalHit, step: number): boolean {
+	const shading = ws.ctx.shading.get(hit.materialId);
+	if (!shading) {
+		const p = curWalkPower(ws);
+		ws.omittedMassBound += p;
+		ws.unresolved = true;
+		ws.unresolvedReason = 'unshaded-material';
+		terminateNoDepositWalk(ws, 'unresolved', 'unshaded-material', p);
+		return false;
+	}
+	for (const l of shading.labels) ws.labels.add(l);
+
+	const pArrive = curWalkPower(ws);
+	const incomingDir = neg(ws.direction);
+	const canDeposit = prefixAllowsIncidentDeposit(ws.flags) && hit.receives;
+	let depositedHere = false;
+
+	if (canDeposit) {
+		const depState = resolveOpaqueReceiverDeposit(ws, hit, incomingDir, pArrive);
+		if (depState === 'unresolved') return false;
+		depositedHere = depState === 'deposited';
+	}
+
+	const ns = hit.shading.normal as Vec3;
+	const [tx, bx] = tangentFrame(ns);
+	const woL = toLocal(incomingDir, tx, bx, ns);
+	const albedo =
+		woL[2] > 0
+			? computeOpaqueDirectionalAlbedo(shading, woL, ws.lambdaNm)
+			: {
+					diffuseAlbedo: 0,
+					specularAlbedo: 0,
+					totalAlbedo: 0,
+					absorbedFraction: 1,
+					passive: true,
+					passivityExcess: 0,
+				};
+	if (!albedo.passive) {
+		ws.nonPassiveEvents += 1;
+		ws.passivityExcess += pArrive * albedo.passivityExcess;
+		ws.labels.add('non-passive-surface');
+	}
+
+	const specRes = hasSpecularLobe(shading)
+		? scatterForwardOpaqueSpecular(
+				hit,
+				shading,
+				ws.direction,
+				ws.lambdaNm,
+				ws.rng.bounce(step, 'proposal'),
+				ws.rng.bounce(step, 'direction-u'),
+				ws.rng.bounce(step, 'direction-v'),
+				ws.rng.bounce(step, 'label'),
+				ws.ctx.opaqueProposalMode ?? 'label-after-direction',
+			)
+		: ({ outcome: 'stop-diffuse-or-absorbed', reason: 'no-specular-lobe' } as const);
+
+	ws.diffuseTerminatedPower += pArrive * albedo.diffuseAlbedo;
+	ws.absorbedPower += pArrive * albedo.absorbedFraction;
+	const expectedSpecPower = pArrive * albedo.specularAlbedo;
+
+	if (specRes.outcome === 'continue-specular') {
+		const specPowerFactor = ws.lambdaNm === null ? luminance(specRes.weight) : specRes.weight[0];
+		const nextRgb: Rgb = [
+			ws.throughput[0] * specRes.weight[0],
+			ws.throughput[1] * specRes.weight[1],
+			ws.throughput[2] * specRes.weight[2],
+		];
+		const nextScalar =
+			ws.scalarPower !== null ? Math.max(0, ws.scalarPower * specPowerFactor) : null;
+		const pNext =
+			(nextScalar !== null ? nextScalar : fallbackRelativePower(nextRgb)) * ws.spectralWeightScale;
+		if (pNext > 0 && nextRgb.every(Number.isFinite)) {
+			ws.rouletteResidual += expectedSpecPower - pNext;
+			ws.throughput = nextRgb;
+			ws.scalarPower = nextScalar;
+			ws.origin = hit.position;
+			ws.direction = specRes.outgoingDirection;
+			ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
+			ws.lastPath = hit.instancePath;
+			pushChildWalkNode(ws, 'specular', 'density');
+
+			if (step + 1 >= ws.limits.rouletteStartBounce) {
+				const pNow = curWalkPower(ws);
+				const q = Math.min(0.95, Math.max(0.05, pNow / Math.max(1e-12, ws.launchPower)));
+				if (ws.rng.bounce(step, 'roulette') >= q) {
+					ws.rouletteKills += 1;
+					ws.rouletteResidual += pNow;
+					terminateNoDepositWalk(ws, 'absorbed', 'roulette-kill');
+					return false;
+				}
+				scaleThroughputAndPower(ws, [1 / q, 1 / q, 1 / q], 1 / q);
+				ws.rouletteResidual += pNow - curWalkPower(ws);
+			}
+			return true;
+		}
+	}
+
+	ws.rouletteResidual += expectedSpecPower;
+	if (depositedHere) {
+		ws.currentNode.status = 'terminal';
+		ws.currentNode.outcome = 'incident';
+		ws.currentNode.expectedChildCount = 0;
+	} else {
+		terminateNoDepositWalk(
+			ws,
+			'absorbed',
+			canDeposit ? 'intentionally-excluded-receiver' : 'ordinary-direct-diffuse',
+		);
+	}
+	return false;
+}
+
+export function handleNonOpaqueWalkHit(
+	ws: ForwardWalkState,
+	hit: OpticalHit,
+	step: number,
+): boolean {
+	const face = hit.mediumInterface;
+	if (face.kind === 'thin-sheet') {
+		const pBefore = curWalkPower(ws);
+		const cos = Math.min(1, Math.abs(dot(ws.direction, hit.normal as Vec3)));
+		const sheetAlb = computeSheetDirectionalAlbedo(face, cos, ws.lambdaNm);
+		const res = scatterForwardSheet(hit, ws.direction, ws.lambdaNm, ws.rng.bounce(step, 'fresnel'));
+		if (res.outcome === 'absorbed') {
+			ws.absorbedPower += pBefore * sheetAlb.absorbed;
+			ws.rouletteResidual += pBefore * (sheetAlb.reflected + sheetAlb.transmitted);
+			terminateNoDepositWalk(ws, 'absorbed', res.reason);
+			return false;
+		}
+		if (res.fallbackConstant) ws.labels.add('sheet-constant-fallback');
+		const pFactor = ws.lambdaNm === null ? luminance(res.weight) : res.weight[0];
+		scaleThroughputAndPower(ws, res.weight, pFactor);
+		ws.absorbedPower += pBefore * sheetAlb.absorbed;
+		ws.rouletteResidual += pBefore * (sheetAlb.reflected + sheetAlb.transmitted) - curWalkPower(ws);
+		ws.origin = hit.position;
+		ws.direction = res.outgoingDirection;
+		ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
+		ws.lastPath = hit.instancePath;
+		pushChildWalkNode(
+			ws,
+			res.outcome === 'reflect' ? 'sheet-reflection' : 'sheet-transmission',
+			'mass',
+			res.outcome === 'transmit' ? res.breaksExchange : undefined,
+		);
+		return true;
+	}
+
+	if (face.kind === 'dielectric') {
+		const pBefore = curWalkPower(ws);
+		const res = scatterForwardDielectric(
+			hit,
+			face.medium,
+			ws.direction,
+			ws.stack,
+			ws.lambdaNm,
+			ws.rng.bounce(step, 'fresnel'),
+			ws.rng.bounce(step, 'direction-u'),
+			ws.rng.bounce(step, 'direction-v'),
+		);
+		if (res.outcome === 'unresolved') {
+			ws.omittedMassBound += pBefore;
+			ws.unresolved = true;
+			ws.unresolvedReason = res.reason;
+			terminateNoDepositWalk(ws, 'unresolved', res.reason, pBefore);
+			return false;
+		}
+		if (res.outcome === 'absorbed') {
+			ws.absorbedPower += pBefore;
+			terminateNoDepositWalk(ws, 'absorbed', res.reason);
+			return false;
+		}
+		scaleThroughputAndPower(ws, [res.weight, res.weight, res.weight], res.weight);
+		const pAfter = curWalkPower(ws);
+		if (res.weight > 1 + 1e-6) {
+			ws.nonPassiveEvents += 1;
+			ws.passivityExcess += pAfter - pBefore;
+			ws.labels.add('non-passive-surface');
+		} else {
+			ws.absorbedPower += Math.max(0, pBefore - pAfter);
+		}
+		ws.stack = res.nextStack;
+		ws.origin = hit.position;
+		ws.direction = res.outgoingDirection;
+		ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
+		ws.lastPath = hit.instancePath;
+		pushChildWalkNode(
+			ws,
+			res.event === 'transmission' ? 'transmission' : 'specular',
+			res.delta ? 'mass' : 'density',
+		);
+		return true;
+	}
+
+	return handleOpaqueWalkHit(ws, hit, step);
+}

@@ -16,8 +16,6 @@ import {
 	sampleDielectric,
 } from '@portfolio/project-model/materials';
 import type { Vec3 } from '../atmosphere/types';
-
-type Dir = readonly [number, number, number];
 import type { Rgb } from '../diffuse/types';
 import { tangentFrame } from '../emitters/sampling';
 import { sheetReflectance, sheetTransmissionLinear } from '../optical/sheet-optics';
@@ -31,10 +29,9 @@ import { MAX_STACK } from '../transport/vertex';
 import { freezeContract } from './contract';
 import { mixedSpecularContinuationFactor } from './path';
 
-export type ForwardMediumEntry = {
-	readonly occurrencePath: string;
-	readonly medium: SolidMedium;
-};
+type Dir = readonly [number, number, number];
+
+export type ForwardMediumEntry = { readonly occurrencePath: string; readonly medium: SolidMedium };
 
 export type MediumInitResult =
 	| {
@@ -129,22 +126,45 @@ export function mediumSigmaAt(medium: SolidMedium, lambdaNm: number | null): Rgb
 
 /**
  * Initialize the enclosing medium stack at `origin` using V1 nearest queries,
- * ordered outermost-first by enclosed solid volume.
+ * ordered outermost-first by enclosed solid volume. Refuses if the traversal
+ * or triangle budget is exhausted before reaching `clear`.
  */
-export function initForwardMediumStack(scene: OpticalScene, origin: Vec3): MediumInitResult {
+export function initForwardMediumStack(
+	scene: OpticalScene,
+	origin: Vec3,
+	options: { readonly maxProbeSteps?: number; readonly maxTriangleTests?: number } = {},
+): MediumInitResult {
+	const maxSteps = options.maxProbeSteps ?? 256;
+	const maxTriangles = options.maxTriangleTests ?? Number.POSITIVE_INFINITY;
 	const first = new Map<string, { inside: boolean; medium: SolidMedium; volume: number }>();
 	let from: From | null = null;
 	let o = origin;
 	let queries = 0;
 	let triangles = 0;
-	for (let i = 0; i < 256; i += 1) {
+	let cleared = false;
+	for (let i = 0; i < maxSteps; i += 1) {
+		if (Number.isFinite(maxTriangles) && triangles >= maxTriangles) {
+			return { ok: false, reason: 'triangle-budget', queries, triangles };
+		}
+		const remaining = Number.isFinite(maxTriangles)
+			? Math.max(1, maxTriangles - triangles)
+			: undefined;
 		const r = queryOpticalScene(scene, {
 			kind: 'nearest',
-			ray: { origin: o, direction: PROBE_DIR, mip: 0, ...(from ? { from } : {}) },
+			ray: {
+				origin: o,
+				direction: PROBE_DIR,
+				mip: 0,
+				...(from ? { from } : {}),
+				...(remaining !== undefined ? { maxTriangleTests: remaining } : {}),
+			},
 		});
 		queries += 1;
 		triangles += r.work.triangles;
-		if (r.status === 'clear') break;
+		if (r.status === 'clear') {
+			cleared = true;
+			break;
+		}
 		if (r.status === 'uncertain') return { ok: false, reason: r.reason, queries, triangles };
 		if (r.status !== 'hit')
 			return { ok: false, reason: 'unexpected-query-status', queries, triangles };
@@ -159,6 +179,9 @@ export function initForwardMediumStack(scene: OpticalScene, origin: Vec3): Mediu
 		}
 		o = hit.position;
 		from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
+	}
+	if (!cleared) {
+		return { ok: false, reason: 'medium-stack-probe-budget-exhausted', queries, triangles };
 	}
 	const stack = [...first]
 		.filter(([, v]) => v.inside)

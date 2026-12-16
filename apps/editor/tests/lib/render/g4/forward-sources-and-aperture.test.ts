@@ -423,4 +423,131 @@ describe('G4 Stage 2a · A1 source emission measures, A2 enclosing aperture & A7
 		const sample = sampleForwardEmission(meshSrc, aperture, 0.25, 0.5, 0.3, 0.7, 0.4);
 		expect(sample.scoreRgb[0]).toBeCloseTo(Math.PI * 1.0 * 4, 12);
 	});
+
+	it('enforces unique physical sourceId, validates normalized emissive-mesh geometry & preserves independent scorePower', () => {
+		const aperture = createSceneApertureFromBounds({ min: [-2, -2, -2], max: [2, 2, 2] });
+
+		// 1. Duplicate physical sourceId refused across families
+		const dupReport = admitForwardSources([
+			{
+				kind: 'rect',
+				sourceId: 'dup-id',
+				emitter: { kind: 'rect', center: [0, 2, 0], u: [0.5, 0, 0], v: [0, 0, 0.5] },
+				radiance: [100, 0, 0],
+				radiancePower: 25,
+				storedGain: 2,
+			},
+			{
+				kind: 'disc',
+				sourceId: 'dup-id',
+				emitter: { kind: 'disc', center: [0, 2, 0], normal: [0, -1, 0], radius: 0.5 },
+				radiance: [10, 10, 10],
+			},
+		]);
+		expect(dupReport.admitted).toHaveLength(1);
+		expect(dupReport.withheldSources).toHaveLength(1);
+		expect(dupReport.withheldSources[0]!.reason).toBe('duplicate-source-id');
+		expect(dupReport.labels).toContain('duplicate-source-refused');
+
+		// Coloured rect preserves independent scorePower = π * A * 25 (NOT luminance([100, 0, 0]))
+		const rectSrc = dupReport.admitted[0]!;
+		expect(rectSrc.storedGain).toBe(2);
+		const rectSample = sampleForwardEmission(rectSrc, aperture, 0.3, 0.7, 0.4, 0.6, 0.5);
+		expect(rectSample.scoreRgb).toEqual([Math.PI * 100, 0, 0]);
+		expect(rectSample.scorePower).toBeCloseTo(Math.PI * 25, 12);
+
+		// Invalid storedGain withheld
+		const badGain = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'bad-gain',
+				cone: { kind: 'cone', direction: [0, 1, 0], angularRadius: 0 },
+				irradiance: [10, 10, 10],
+				storedGain: 0,
+			},
+		]);
+		expect(badGain.admitted).toHaveLength(0);
+		expect(badGain.withheldSources[0]!.reason).toBe('invalid-emitter');
+
+		// 2. Normalized emissive-mesh geometry & measure validation
+		const badMeshes = admitForwardSources(
+			[
+				{
+					kind: 'emissive-mesh',
+					sourceId: 'wrong-area',
+					occurrencePath: 'mesh/a',
+					materialId: 'm1',
+					normalized: true,
+					triangles: [
+						{
+							a: [0, 1, 0],
+							b: [1, 1, 0],
+							c: [0, 1, 1],
+							normal: [0, -1, 0],
+							area: 2.0, // actual area is 0.5
+							radiance: [5, 5, 5],
+						},
+					],
+				},
+				{
+					kind: 'emissive-mesh',
+					sourceId: 'flipped-normal',
+					occurrencePath: 'mesh/b',
+					materialId: 'm2',
+					normalized: true,
+					triangles: [
+						{
+							a: [0, 1, 0],
+							b: [1, 1, 0],
+							c: [0, 1, 1],
+							normal: [0, 1, 0], // opposite of (b-a)x(c-a) = (0, -1, 0)
+							area: 0.5,
+							radiance: [5, 5, 5],
+						},
+					],
+				},
+				{
+					kind: 'emissive-mesh',
+					sourceId: 'degenerate-tri',
+					occurrencePath: 'mesh/c',
+					materialId: 'm3',
+					normalized: true,
+					triangles: [
+						{
+							a: [0, 1, 0],
+							b: [1, 1, 0],
+							c: [2, 1, 0], // collinear
+							normal: [0, -1, 0],
+							area: 0.5,
+							radiance: [5, 5, 5],
+						},
+					],
+				},
+				{
+					kind: 'emissive-mesh',
+					sourceId: 'inconsistent-power',
+					occurrencePath: 'mesh/d',
+					materialId: 'm4',
+					normalized: true,
+					triangles: [
+						{
+							a: [0, 1, 0],
+							b: [1, 1, 0],
+							c: [0, 1, 1],
+							normal: [0, -1, 0],
+							area: 0.5,
+							radiance: [5, 5, 5],
+							radiancePower: -1,
+						},
+					],
+				},
+			],
+			{ allowNormalizedEmissiveMesh: true },
+		);
+		expect(badMeshes.admitted).toHaveLength(0);
+		expect(badMeshes.withheldSources).toHaveLength(4);
+		for (const w of badMeshes.withheldSources) {
+			expect(w.reason).toBe('invalid-emitter');
+		}
+	});
 });
