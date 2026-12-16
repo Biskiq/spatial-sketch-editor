@@ -8,12 +8,23 @@ export const SURFACE_ROWS = 64;
 export const SURFACE_NORMALS = 9;
 export const SURFACE_ORIGIN_OFFSET = 0.002;
 export const MAX_CHART_CUTS = 16;
-export const MAX_SURFACE_CHARTS = 512;
+/** Coarse charts LF admits by count (LF5's whole-mesh rule). */
+export const MAX_COARSE_CHARTS = 512;
+/** Fine page slots the field can address (I2 trial: 256 pages). */
+export const MAX_FINE_SLOTS = 256;
+export const MAX_SURFACE_CHARTS = MAX_COARSE_CHARTS + MAX_FINE_SLOTS;
 export const MAX_MESH_CHARTS = 48;
+/** Samples of the complete coarse field (LF5's whole field). */
+export const COARSE_CAPACITY = SURFACE_COLUMNS * SURFACE_ROWS;
+/** A fine page: at most 16 × 16 samples at LF5 spacing, one slot each. */
+export const TILE_EDGE = 16;
+export const TILE_SAMPLES = TILE_EDGE * TILE_EDGE;
+/** Spacing doublings a coarse field may take before it is refused. */
+export const MAX_COARSE_LEVEL = 4;
 const MAX_SUBDIVISIONS = 18;
 const SPACING = 0.27;
 
-type Plane = {
+export type Plane = {
 	anchor: Vec3;
 	normal: Vec3;
 	edgeU: Vec3;
@@ -28,12 +39,20 @@ export type SurfaceChart = Plane & {
 	height: number;
 	offset: number;
 	cuts: ChartCut[] | null;
+	/** I2 page or coarse-chart key: identical keys trace identical samples. */
+	key?: string;
 };
 export type SurfaceLayout = {
 	charts: SurfaceChart[];
 	ranges: Int32Array;
+	/** One past the highest written sample. */
 	samples: number;
+	/** Samples the field addresses: the coarse field plus every fine slot. */
+	capacity: number;
 	omitted: number;
+	coarseLevel: number;
+	/** Resident fine pages: key, slot and chart index. */
+	pages: { key: string; slot: number; chart: number }[];
 };
 
 const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -106,14 +125,15 @@ function meshPlanes(mesh: SurfaceMesh, triangles: readonly SurfaceTriangle[]) {
 	return planes.filter((plane) => !combined.has(plane));
 }
 
-function chartOf(plane: Plane, offset: number): SurfaceChart {
+function chartOf(plane: Plane, offset: number, level = 0, limit = MAX_SUBDIVISIONS): SurfaceChart {
 	const { edgeU, edgeV, rectangle } = plane;
 	const uu = dot(edgeU, edgeU);
 	const vv = dot(edgeV, edgeV);
 	const uv = dot(edgeU, edgeV);
 	const inv = 1 / (uu * vv - uv * uv);
+	const spacing = SPACING * 2 ** level;
 	const size = (edge: number) =>
-		Math.min(MAX_SUBDIVISIONS, Math.max(3, Math.ceil(edge / SPACING) + 1));
+		Math.min(limit, Math.max(level === 0 ? 3 : 2, Math.ceil(edge / spacing) + 1));
 	return {
 		...plane,
 		offset,
@@ -169,18 +189,100 @@ function joinStrips(planes: Plane[], axis: 'edgeU' | 'edgeV'): Plane[] {
 
 const horizontal = (plane: Plane) => Math.abs(plane.normal[1]) > 0.999;
 
+/** Stable identity of a plane within its occurrence: side, anchor and edges at 0.1 mm. */
+function planeKey(plane: Plane): string {
+	const q = (v: Vec3) => v.map((value) => Math.round(value * 1e4)).join(',');
+	return `${q(plane.normal)}|${q(plane.anchor)}|${q(plane.edgeU)}|${q(plane.edgeV)}`;
+}
+
+/** The fine page of one chart region (I2): a sub-rectangle at LF's own spacing. */
+export type SurfaceTile = {
+	/** `occurrence|side+plane|i,j`: the logical page key. */
+	readonly key: string;
+	/** The coarse parent chart this page refines (and reveals on eviction). */
+	readonly parent: string;
+	readonly mesh: number;
+	readonly plane: Plane;
+	readonly center: Vec3;
+	/** Metric area of the page (m²). */
+	readonly area: number;
+	/** Sample spacing (m) of the coarse parent the page refines. */
+	readonly parentSpacing: number;
+};
+
+export type SurfaceDirectory = {
+	/** Coarsening steps applied to every coarse chart (0 = LF5's own spacing). */
+	readonly coarseLevel: number;
+	/** Per snapshot mesh: admitted planes and their stable keys, sides first. */
+	readonly meshes: readonly { mesh: number; planes: readonly { key: string; plane: Plane }[] }[];
+	readonly tiles: readonly SurfaceTile[];
+	readonly coarseSamples: number;
+	/** Meshes refused by chart count (their receivers read the site lattice). */
+	readonly omitted: number;
+};
+
+function edgeLength(plane: Plane, axis: 'u' | 'v') {
+	const { edgeU, edgeV } = plane;
+	if (axis === 'u') return Math.sqrt(dot(edgeU, edgeU));
+	return plane.rectangle
+		? Math.sqrt(dot(edgeV, edgeV))
+		: Math.max(Math.sqrt(dot(edgeV, edgeV)), Math.hypot(...minus(edgeV, edgeU)));
+}
+
+const fineCount = (edge: number) => Math.ceil(edge / SPACING) + 1;
+
+function pagesOf(mesh: number, parent: string, plane: Plane, coarse: SurfaceChart): SurfaceTile[] {
+	const lu = edgeLength(plane, 'u');
+	const lv = edgeLength(plane, 'v');
+	const nu = fineCount(lu);
+	const nv = fineCount(lv);
+	if (nu <= coarse.width && nv <= coarse.height) return [];
+	const parentSpacing = Math.max(lu / (coarse.width - 1), lv / (coarse.height - 1));
+	if (!plane.rectangle) {
+		// A triangle pages as one region at LF5 spacing within a slot.
+		const area =
+			0.5 * Math.sqrt(dot(cross(plane.edgeU, plane.edgeV), cross(plane.edgeU, plane.edgeV)));
+		const center = linear(plane.anchor, 1, linear(plane.edgeU, 1 / 3, plane.edgeV, 1 / 3), 1);
+		return [{ key: `${parent}|t`, parent, mesh, plane, center, area, parentSpacing }];
+	}
+	const su = Math.ceil((nu - 1) / (TILE_EDGE - 1));
+	const sv = Math.ceil((nv - 1) / (TILE_EDGE - 1));
+	const tiles: SurfaceTile[] = [];
+	for (let j = 0; j < sv; j++) {
+		for (let i = 0; i < su; i++) {
+			const edgeU = linear(plane.edgeU, 1 / su, plane.edgeU, 0);
+			const edgeV = linear(plane.edgeV, 1 / sv, plane.edgeV, 0);
+			const anchor = linear(plane.anchor, 1, linear(plane.edgeU, i / su, plane.edgeV, j / sv), 1);
+			const tile: Plane = { ...plane, anchor, edgeU, edgeV };
+			const area = Math.sqrt(dot(cross(edgeU, edgeV), cross(edgeU, edgeV)));
+			const center = linear(anchor, 1, linear(edgeU, 0.5, edgeV, 0.5), 1);
+			tiles.push({
+				key: `${parent}|${i},${j}`,
+				parent,
+				mesh,
+				plane: tile,
+				center,
+				area,
+				parentSpacing,
+			});
+		}
+	}
+	return tiles;
+}
+
 /**
- * Sides are admitted first under LF5's whole-mesh rule. Horizontal charts then
- * take what budget remains, per mesh in order: with one bounce a ceiling's light
- * is almost all reflected and the sparse lattice cannot resolve it (LF6), but a
- * horizontal surface never displaces a side's qualified chart.
+ * The logical chart-tile directory (I2). Count admission keeps LF5's rule:
+ * sides first under the whole-mesh rule, then horizontal charts from what count
+ * remains. Samples no longer omit a mesh: every admitted chart keeps a complete
+ * coarse reading, coarsened uniformly (`coarseLevel`, spacing doubling) until the
+ * occupied Hall fits the coarse field. Planes whose LF5 spacing exceeds their
+ * coarse chart contribute fine pages; residency decides which are present.
+ * Camera never enters here: every receiver keeps its coarse chart.
  */
-export function makeSurfaceLayout(snapshot: SurfaceSnapshot): SurfaceLayout {
-	const size = (planes: readonly Plane[]) =>
-		planes.reduce((sum, plane) => {
-			const chart = chartOf(plane, 0);
-			return sum + chart.width * chart.height;
-		}, 0);
+export function makeSurfaceDirectory(
+	snapshot: SurfaceSnapshot,
+	minimumLevel = 0,
+): SurfaceDirectory {
 	const plans = snapshot.meshes.map((mesh) => {
 		const planes = meshPlanes(mesh, snapshot.triangles);
 		const sides = planes.filter((plane) => !horizontal(plane));
@@ -188,52 +290,113 @@ export function makeSurfaceLayout(snapshot: SurfaceSnapshot): SurfaceLayout {
 		return { mesh, sides, flats, admitted: null as Plane[] | null };
 	});
 	let count = 0;
-	let samples = 0;
 	let omitted = 0;
 	for (const plan of plans) {
 		if (plan.sides.length > MAX_MESH_CHARTS) {
 			plan.sides = joinStrips(joinStrips(plan.sides, 'edgeU'), 'edgeV');
 		}
-		const cost = size(plan.sides);
-		if (
-			plan.sides.length > MAX_MESH_CHARTS ||
-			count + plan.sides.length > MAX_SURFACE_CHARTS ||
-			samples + cost > SURFACE_COLUMNS * SURFACE_ROWS
-		) {
+		if (plan.sides.length > MAX_MESH_CHARTS || count + plan.sides.length > MAX_COARSE_CHARTS) {
 			omitted++;
 			continue;
 		}
 		plan.admitted = [...plan.sides];
 		count += plan.sides.length;
-		samples += cost;
 	}
 	for (const plan of plans) {
 		if (plan.admitted === null || plan.flats.length === 0) continue;
-		const cost = size(plan.flats);
 		if (
 			plan.admitted.length + plan.flats.length > MAX_MESH_CHARTS ||
-			count + plan.flats.length > MAX_SURFACE_CHARTS ||
-			samples + cost > SURFACE_COLUMNS * SURFACE_ROWS
+			count + plan.flats.length > MAX_COARSE_CHARTS
 		)
 			continue;
 		plan.admitted.push(...plan.flats);
 		count += plan.flats.length;
-		samples += cost;
 	}
+	const admitted = plans.filter((plan) => plan.admitted !== null && plan.admitted.length > 0);
+	const samplesAt = (level: number) =>
+		admitted.reduce(
+			(sum, plan) =>
+				sum +
+				plan.admitted!.reduce((total, plane) => {
+					const chart = chartOf(plane, 0, level);
+					return total + chart.width * chart.height;
+				}, 0),
+			0,
+		);
+	let coarseLevel = Math.max(0, Math.min(MAX_COARSE_LEVEL, minimumLevel));
+	while (coarseLevel < MAX_COARSE_LEVEL && samplesAt(coarseLevel) > COARSE_CAPACITY) coarseLevel++;
+	const meshes = admitted.map(({ mesh, admitted: planes }) => ({
+		mesh: mesh.index,
+		planes: planes!.map((plane) => ({
+			key: `${mesh.key ?? mesh.index}|${planeKey(plane)}`,
+			plane,
+		})),
+	}));
+	const tiles = meshes.flatMap(({ mesh, planes }) =>
+		planes.flatMap(({ key, plane }) => pagesOf(mesh, key, plane, chartOf(plane, 0, coarseLevel))),
+	);
+	return { coarseLevel, meshes, tiles, coarseSamples: samplesAt(coarseLevel), omitted };
+}
+
+/**
+ * Lay out the coarse field and the resident fine pages. Coarse offsets depend
+ * on the directory alone, so a residency change never moves a coarse reading;
+ * a page occupies its slot after the coarse field. Within an occurrence's chart
+ * range resident pages come first: LF reads the first containing chart, so a
+ * page shadows its parent and evicting it reveals the parent.
+ */
+export function layoutFromDirectory(
+	directory: SurfaceDirectory,
+	resident: ReadonlyMap<string, number> = new Map(),
+	fineSlots = 0,
+): SurfaceLayout {
 	const charts: SurfaceChart[] = [];
-	const ranges = new Int32Array(2 * snapshot.meshes.length);
+	const pages: { key: string; slot: number; chart: number }[] = [];
+	const ranges = new Int32Array(2 * Math.max(0, ...directory.meshes.map(({ mesh }) => mesh + 1)));
+	const byMesh = new Map<number, SurfaceTile[]>();
+	for (const tile of directory.tiles) {
+		if (!resident.has(tile.key)) continue;
+		const list = byMesh.get(tile.mesh) ?? [];
+		list.push(tile);
+		byMesh.set(tile.mesh, list);
+	}
+	// The coarse field takes whole texture rows; fine slots follow it, so a
+	// coarser fallback also shrinks the GPU field.
+	const coarseRegion = Math.ceil(directory.coarseSamples / SURFACE_COLUMNS) * SURFACE_COLUMNS;
+	let coarseEnd = 0;
 	let end = 0;
-	for (const { mesh, admitted } of plans) {
-		if (admitted === null || admitted.length === 0) continue;
-		ranges[2 * mesh.index] = charts.length;
-		ranges[2 * mesh.index + 1] = admitted.length;
-		for (const plane of admitted) {
-			const chart = chartOf(plane, end);
-			end += chart.width * chart.height;
+	for (const { mesh, planes } of directory.meshes) {
+		ranges[2 * mesh] = charts.length;
+		for (const tile of byMesh.get(mesh) ?? []) {
+			const slot = resident.get(tile.key)!;
+			const chart = chartOf(tile.plane, coarseRegion + slot * TILE_SAMPLES, 0, TILE_EDGE);
+			chart.key = tile.key;
+			pages.push({ key: tile.key, slot, chart: charts.length });
+			end = Math.max(end, chart.offset + chart.width * chart.height);
 			charts.push(chart);
 		}
+		for (const { key, plane } of planes) {
+			const chart = chartOf(plane, coarseEnd, directory.coarseLevel);
+			chart.key = `${key}|c${directory.coarseLevel}`;
+			coarseEnd += chart.width * chart.height;
+			charts.push(chart);
+		}
+		ranges[2 * mesh + 1] = charts.length - ranges[2 * mesh]!;
 	}
-	return { charts, ranges, samples: end, omitted };
+	return {
+		charts,
+		ranges,
+		samples: Math.max(end, coarseEnd),
+		capacity: coarseRegion + fineSlots * TILE_SAMPLES,
+		omitted: directory.omitted,
+		coarseLevel: directory.coarseLevel,
+		pages,
+	};
+}
+
+/** LF5's layout with no fine pages: the complete coarse field. */
+export function makeSurfaceLayout(snapshot: SurfaceSnapshot): SurfaceLayout {
+	return layoutFromDirectory(makeSurfaceDirectory(snapshot));
 }
 
 export function chartPosition(chart: SurfaceChart, x: number, y: number): Vec3 {

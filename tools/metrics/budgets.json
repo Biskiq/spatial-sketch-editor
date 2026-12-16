@@ -1308,8 +1308,8 @@
 		{
 			"file": "apps/editor/src/lib/render/skylight/producer.ts",
 			"name": "createSpatialSkylight",
-			"line": 327,
-			"lines": 262,
+			"line": 323,
+			"lines": 249,
 			"reason": "One spatial skylight producer owns tier scheduling, worker units, surface and bounce integration and publication from one accepted identity."
 		}
 	],

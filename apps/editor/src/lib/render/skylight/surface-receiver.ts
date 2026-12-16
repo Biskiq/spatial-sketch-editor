@@ -26,24 +26,18 @@ import {
 	packSurfaceCharts,
 	SURFACE_COLUMNS,
 	SURFACE_NORMALS,
-	SURFACE_ROWS,
 } from './surface-layout';
 import { chartTapWeights } from './surface-taps';
 
-/** Chart geometry is shared; the direct-sky, display and direct-response banks are not. */
-export const SURFACE_GPU_BYTES =
-	MAX_SURFACE_CHARTS * (20 + MAX_CHART_CUTS * 4) * 4 +
-	3 * SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
-
-export const SURFACE_DISPLAY_BYTES = SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
-
 export type SurfaceBank = 'direct' | 'display' | 'correction';
 
-function makeValues() {
+/** A bank addressing `capacity` samples (the coarse field plus every fine slot). */
+function makeValues(capacity: number) {
+	const rows = Math.ceil((capacity * SURFACE_NORMALS) / SURFACE_COLUMNS);
 	return new DataTexture(
-		new Uint16Array(4 * SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS),
+		new Uint16Array(4 * SURFACE_COLUMNS * rows),
 		SURFACE_COLUMNS,
-		SURFACE_ROWS * SURFACE_NORMALS,
+		rows,
 		RGBAFormat,
 		HalfFloatType,
 	);
@@ -192,6 +186,7 @@ export function createSurfaceReceiver() {
 		return objectRanges.get(object) ?? pending;
 	});
 	let storage: {
+		capacity: number;
 		meta: DataTexture;
 		cuts: DataTexture;
 		direct: DataTexture;
@@ -226,6 +221,19 @@ export function createSurfaceReceiver() {
 				return;
 			}
 			const { light, visibility, objects } = publication;
+			if (storage !== null && storage.capacity !== visibility.capacity) {
+				// I2 pressure or recovery resized the field: the old banks retire here.
+				for (const bank of ['direct', 'display', 'correction'] as const) storage[bank].dispose();
+				Object.assign(storage, {
+					capacity: visibility.capacity,
+					direct: makeValues(visibility.capacity),
+					display: makeValues(visibility.capacity),
+					correction: makeValues(visibility.capacity),
+				});
+				banks.direct.values.value = storage.direct;
+				banks.display.values.value = storage.display;
+				banks.correction.values.value = storage.correction;
+			}
 			if (storage === null) {
 				storage = {
 					meta: new DataTexture(
@@ -242,9 +250,10 @@ export function createSurfaceReceiver() {
 						RGBAFormat,
 						FloatType,
 					),
-					direct: makeValues(),
-					display: makeValues(),
-					correction: makeValues(),
+					capacity: visibility.capacity,
+					direct: makeValues(visibility.capacity),
+					display: makeValues(visibility.capacity),
+					correction: makeValues(visibility.capacity),
 				};
 				meta.value = storage.meta;
 				banks.direct.values.value = storage.direct;
@@ -302,6 +311,8 @@ export function createSurfaceReceiver() {
 			}
 			storage.correction.needsUpdate = true;
 		},
+		/** Bytes of one allocated bank (direct, display or correction). */
+		bankBytes: () => (storage === null ? 0 : (storage.direct.image.data as Uint16Array).byteLength),
 		dispose() {
 			objectRanges.clear();
 			storage?.meta.dispose();

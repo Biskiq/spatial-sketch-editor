@@ -1,8 +1,8 @@
 import { weatherScenes } from '../weather/playback';
 import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
-import { useThrelte } from '@threlte/core';
+import { useTask, useThrelte } from '@threlte/core';
 import { onDestroy, untrack } from 'svelte';
-import type { Object3D, Scene } from 'three';
+import { Matrix4, Vector3, type Object3D, type Scene } from 'three';
 import {
 	cachedGeographicOpticalProduct,
 	type GeographicOpticalProduct,
@@ -11,6 +11,7 @@ import { tryUseCanvasRendererState } from '../renderer-context';
 import { tryUseRenderResources } from '../resources/render-resources';
 import type { DiffuseClient } from './bounce-d1';
 import { createSpatialSkylight } from './producer';
+import { residencyView } from './surface-residency';
 import { provideG3Stage } from '../transport/world-g3.svelte';
 import type { TraceClient } from '../transport/stage';
 import {
@@ -18,6 +19,9 @@ import {
 	provideSkylightPublication,
 	type SkylightPublication,
 } from './publication.svelte';
+
+/** Camera rest before fine surface pages are replanned (ms). */
+const VIEW_SETTLE_MS = 300;
 
 /** The diffuse product lives under the same registered World scope as LF3. */
 export function provideSpatialSkylight(
@@ -34,7 +38,7 @@ export function provideSpatialSkylight(
 	const owner = tryUseCanvasRendererState();
 	const resources = tryUseRenderResources();
 	if (!owner || !resources?.skylight) return null;
-	const { scene: world } = useThrelte();
+	const { scene: world, camera, size } = useThrelte();
 	const scene = (): Scene => world;
 	function local(product: GeographicOpticalProduct | null) {
 		const fog = weatherScenes.get(world)?.volumes;
@@ -83,7 +87,38 @@ export function provideSpatialSkylight(
 		);
 		bump();
 	});
+	// I2: once the camera rests, fine surface pages are replanned for the new view.
+	// Only rendered frames compare the pose; a settled camera schedules nothing.
+	let pose = '';
+	let settle: ReturnType<typeof setTimeout> | null = null;
+	useTask(
+		() => {
+			const current = camera.current;
+			const next = `${current.matrixWorld.elements.join()}|${current.projectionMatrix.elements.join()}`;
+			if (next === pose) return;
+			pose = next;
+			if (settle !== null) clearTimeout(settle);
+			settle = setTimeout(() => {
+				settle = null;
+				const viewProjection = new Matrix4().multiplyMatrices(
+					current.projectionMatrix,
+					current.matrixWorldInverse,
+				);
+				const position = current.getWorldPosition(new Vector3()).toArray();
+				producer.viewChanged(
+					residencyView(
+						position,
+						current.projectionMatrix.elements,
+						viewProjection.elements,
+						size.current.height,
+					),
+				);
+			}, VIEW_SETTLE_MS);
+		},
+		{ autoInvalidate: false },
+	);
 	onDestroy(() => {
+		if (settle !== null) clearTimeout(settle);
 		release();
 		void producer.dispose();
 	});

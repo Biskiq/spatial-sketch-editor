@@ -1,65 +1,391 @@
 import type { Object3D } from 'three';
+import type { CapacityBytes, CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { runOpticalWorker } from './optical-worker';
-import type { SurfaceLight, SurfaceVisibility } from './surface-field';
+import type { SurfaceLight, SurfaceTraceRequest, SurfaceVisibility } from './surface-field';
+import {
+	layoutFromDirectory,
+	makeSurfaceDirectory,
+	MAX_CHART_CUTS,
+	MAX_COARSE_LEVEL,
+	MAX_SURFACE_CHARTS,
+	SURFACE_NORMALS,
+	type SurfaceDirectory,
+} from './surface-layout';
 import { snapshotSurfaces, type SurfaceSources, type SurfaceTriangle } from './surface-meshes';
-import { SURFACE_GPU_BYTES, type SurfacePublication } from './surface-receiver';
+import type { SurfacePublication } from './surface-receiver';
+import {
+	createSurfaceResidency,
+	type ResidencyPlan,
+	type ResidencyView,
+} from './surface-residency';
+import { DIRECTION_COUNT } from './sampling';
+import { DataUtils } from 'three';
 
-export function createSurfaceEpoch() {
-	let epoch:
-		| (Omit<SurfacePublication, 'light'> & {
-				readonly sources: SurfaceSources;
-				readonly triangles: readonly SurfaceTriangle[];
-		  })
-		| null = null;
+const WORDS = DIRECTION_COUNT / 32;
+/** Bytes of one field sample in one bank: nine RGBA16F normals. */
+const SAMPLE_BANK_BYTES = SURFACE_NORMALS * 8;
+const META_BYTES = MAX_SURFACE_CHARTS * (20 + MAX_CHART_CUTS * 4) * 4;
+/** LF6 hit record upper bound per sample (1,536 directions, half a sphere blocked). */
+const HIT_RECORD_BYTES = (DIRECTION_COUNT / 2) * 11;
+
+/**
+ * Bytes a surface field of `capacity` samples with `samples` traced costs:
+ * three GPU banks (direct, display, correction) plus their CPU images, chart
+ * meta and cuts, escape bits, the packed light and, before upload, one staging
+ * copy of every bank.
+ */
+export function surfaceFieldBytes(
+	capacity: number,
+	samples: number,
+	hits: boolean,
+): { reserve: CapacityBytes; resident: CapacityBytes } {
+	const banks = 3 * capacity * SAMPLE_BANK_BYTES;
+	const cpu =
+		banks + META_BYTES + samples * (4 * WORDS + SAMPLE_BANK_BYTES + (hits ? HIT_RECORD_BYTES : 0));
+	return {
+		reserve: { gpu: 2 * banks + META_BYTES, cpu },
+		resident: { gpu: banks + META_BYTES, cpu },
+	};
+}
+
+type Staged = {
+	visibility: SurfaceVisibility;
+	plan: ResidencyPlan | null;
+	lease: CapacityLease | null;
+};
+
+export type SurfaceApproximation = {
+	coarseLevel: number;
+	fineSlots: number;
+	resident: number;
+	desired: number;
+	refused: number;
+	halvings: number;
+	coarsened: number;
+	/** No field fits even at the coarsest level: receivers read the site lattice. */
+	refusedField: boolean;
+};
+
+/**
+ * One geometry epoch of LF's surface field and its I2 residency. The snapshot is
+ * captured once per geometry revision; each `prepare` stages a layout (complete
+ * coarse field plus the plan's fine pages) whose bytes were reserved before any
+ * trace was dispatched. Identical charts reuse their retained escape bits. The
+ * staged field installs atomically after LF5 packs it (`installed`), releasing
+ * the one prior field; a cancelled stage returns its reservation and slots.
+ */
+export function createSurfaceEpoch(
+	options: {
+		/** I2 fine pages: D1 production only (LF6 reads hit records per sample). */
+		readonly paging?: boolean;
+		readonly capacity?: () => OpticalCapacity | null;
+	} = {},
+) {
+	const paging = options.paging ?? false;
+	let geometry: {
+		readonly snapshot: Omit<
+			NonNullable<Awaited<ReturnType<typeof snapshotSurfaces>>>,
+			'objects' | 'sources'
+		>;
+		readonly objects: ReadonlyMap<Object3D, number>;
+		readonly sources: SurfaceSources;
+		readonly triangles: readonly SurfaceTriangle[];
+	} | null = null;
+	let directory: SurfaceDirectory | null = null;
+	let current: Staged | null = null;
+	let staged: Staged | null = null;
 	let prepared = false;
 	let captures = 0;
 	let captureMs = 0;
+	let traceMs = 0;
+	let traced = 0;
+	let reused = 0;
+	let view: ResidencyView | null = null;
+	let viewPlanned = false;
+	let coarseFloor = 0;
+	let refusedField = false;
+	const residency = createSurfaceResidency();
+	const retained = new Map<string, Uint32Array>();
+	let previousKeys = new Set<string>();
+	let edited: Set<string> | null = null;
+	const variance = new Map<string, number>();
+	const pressure = { halvings: 0, coarsened: 0, refusals: 0 };
+
+	function approximation(): SurfaceApproximation {
+		const plan = (staged ?? current)?.plan;
+		return {
+			coarseLevel: directory?.coarseLevel ?? 0,
+			fineSlots: residency.slots(),
+			resident: plan?.resident.size ?? 0,
+			desired: plan?.stats.desired ?? 0,
+			refused: plan?.stats.refused ?? 0,
+			halvings: pressure.halvings,
+			coarsened: pressure.coarsened,
+			refusedField,
+		};
+	}
+
+	function release(stage: Staged | null) {
+		stage?.lease?.release();
+	}
+
+	function abandon() {
+		if (staged === null) return;
+		if (staged.plan) residency.abort(staged.plan);
+		release(staged);
+		staged = null;
+	}
+
+	async function trace(
+		request: SurfaceTraceRequest,
+		signal: AbortSignal,
+	): Promise<SurfaceVisibility> {
+		return runOpticalWorker<SurfaceTraceRequest, SurfaceVisibility>(
+			new Worker(new URL('./surface.worker.ts', import.meta.url), { type: 'module' }),
+			request,
+			signal,
+		);
+	}
+
+	/** Reserve, plan and lay out under pressure; null when nothing fits. */
+	function admit() {
+		const capacity = options.capacity?.() ?? null;
+		for (;;) {
+			directory = makeSurfaceDirectory(geometry!.snapshot, coarseFloor);
+			// Pages whose region is new since the last geometry are the accepted edit footprint.
+			edited ??= new Set(
+				previousKeys.size
+					? directory.tiles.map(({ key }) => key).filter((key) => !previousKeys.has(key))
+					: [],
+			);
+			const plan = paging
+				? residency.plan({ tiles: directory.tiles, view, edited, variance })
+				: null;
+			const layout = layoutFromDirectory(directory, plan?.resident, paging ? residency.slots() : 0);
+			const bytes = surfaceFieldBytes(layout.capacity, layout.samples, !paging);
+			const lease = capacity ? capacity.reserve('lf-surface', bytes.reserve) : null;
+			if (capacity === null || lease !== null) return { plan, layout, lease, bytes };
+			pressure.refusals += 1;
+			// Roll back this attempt before trying a smaller one.
+			if (plan) residency.abort(plan);
+			if (residency.slots() > 0 && paging) {
+				residency.halve();
+				pressure.halvings += 1;
+			} else if (directory.coarseLevel < MAX_COARSE_LEVEL) {
+				coarseFloor = directory.coarseLevel + 1;
+				pressure.coarsened += 1;
+			} else {
+				return null;
+			}
+		}
+	}
 
 	return {
-		async prepare(roots: readonly Object3D[], signal: AbortSignal) {
-			if (prepared) return;
+		/**
+		 * Capture (once per geometry revision) and stage a field for the current
+		 * view. Returns false when nothing new was staged.
+		 */
+		async prepare(roots: readonly Object3D[], signal: AbortSignal): Promise<boolean> {
+			if (prepared && (!paging || viewPlanned)) return false;
 			const start = performance.now();
-			const geometry = await snapshotSurfaces(roots, signal);
-			if (geometry !== null) {
-				const { objects, sources, ...snapshot } = geometry;
-				const visibility = await runOpticalWorker<typeof snapshot, SurfaceVisibility>(
-					new Worker(new URL('./surface.worker.ts', import.meta.url), { type: 'module' }),
-					snapshot,
+			if (geometry === null && !prepared) {
+				const captured = await snapshotSurfaces(roots, signal);
+				signal.throwIfAborted();
+				if (captured !== null) {
+					const { objects, sources, ...snapshot } = captured;
+					geometry = { snapshot, objects, sources, triangles: captured.triangles };
+				}
+				captures++;
+				captureMs = performance.now() - start;
+			}
+			prepared = true;
+			viewPlanned = true;
+			if (geometry === null) return false;
+			abandon();
+			const admitted = admit();
+			if (admitted === null) {
+				refusedField = true;
+				return false;
+			}
+			refusedField = false;
+			const { plan, layout, lease, bytes } = admitted;
+			const stage: Staged = { visibility: null!, plan, lease };
+			staged = stage;
+			try {
+				if (plan && current?.plan && plan.admitted.length === 0 && plan.evicted.length === 0) {
+					// The view changed nothing resident: keep the installed field.
+					residency.commit(plan);
+					release(stage);
+					staged = null;
+					return false;
+				}
+				const skip = new Uint8Array(layout.charts.length);
+				if (paging) {
+					for (const [index, chart] of layout.charts.entries()) {
+						const kept = chart.key && retained.get(chart.key);
+						if (kept && kept.length === WORDS * chart.width * chart.height) skip[index] = 1;
+					}
+				}
+				const traceStart = performance.now();
+				const visibility = await trace(
+					{ snapshot: geometry.snapshot, layout, hits: !paging, skip },
 					signal,
 				);
 				signal.throwIfAborted();
-				epoch = { visibility, objects, sources, triangles: geometry.triangles };
+				traceMs = performance.now() - traceStart;
+				traced = 0;
+				reused = 0;
+				for (const [index, chart] of visibility.charts.entries()) {
+					if (skip[index]) {
+						visibility.escaped.set(retained.get(chart.key!)!, WORDS * chart.offset);
+						reused += chart.width * chart.height;
+					} else {
+						traced += chart.width * chart.height;
+					}
+				}
+				if (lease && !lease.commit(bytes.reserve)) pressure.refusals += 1;
+				stage.visibility = visibility;
+				return true;
+			} catch (error) {
+				if (staged === stage) abandon();
+				throw error;
 			}
-			captures++;
-			captureMs = performance.now() - start;
-			prepared = true;
 		},
-		visibility: () => epoch?.visibility,
+		/** The field LF packs next: the staged one, else the installed one. */
+		visibility: () => (staged ?? current)?.visibility,
 		/** The traced triangles and what each one is, for LF6 hit shading. */
-		primitives: () => epoch && { sources: epoch.sources, triangles: epoch.triangles },
+		primitives: () => geometry && { sources: geometry.sources, triangles: geometry.triangles },
 		isProvisional: () =>
 			prepared &&
-			(epoch === null || epoch.visibility.omitted > 0 || epoch.visibility.provisional > 0),
+			(geometry === null ||
+				refusedField ||
+				((staged ?? current)?.visibility.omitted ?? 0) > 0 ||
+				((staged ?? current)?.visibility.provisional ?? 0) > 0),
 		publication(light?: SurfaceLight): SurfacePublication | undefined {
-			if (epoch && light) return { visibility: epoch.visibility, objects: epoch.objects, light };
+			const visibility = (staged ?? current)?.visibility;
+			if (geometry && visibility && light) return { visibility, objects: geometry.objects, light };
 		},
+		/**
+		 * The staged field is on screen: commit its pages, release the prior
+		 * field, retain escape bits of the charts it holds and measure the parents'
+		 * light variance for the next plan.
+		 */
+		installed(light?: SurfaceLight) {
+			if (staged === null) return;
+			if (staged.plan && !residency.commit(staged.plan)) {
+				abandon();
+				return;
+			}
+			release(current);
+			current = staged;
+			staged = null;
+			const { visibility } = current;
+			const keep = new Set<string>();
+			for (const chart of visibility.charts) {
+				if (!chart.key) continue;
+				keep.add(chart.key);
+				if (!retained.has(chart.key)) {
+					const at = WORDS * chart.offset;
+					retained.set(
+						chart.key,
+						visibility.escaped.slice(at, at + WORDS * chart.width * chart.height),
+					);
+				}
+			}
+			for (const key of retained.keys()) if (!keep.has(key)) retained.delete(key);
+			const bytes = surfaceFieldBytes(visibility.capacity, visibility.samples, !paging).resident;
+			current.lease?.commit(bytes);
+			if (light) measureVariance(visibility, light, variance);
+		},
+		/** A cancelled or failed build: return its reservation and slots. */
+		abandon,
+		/** The camera settled: plan residency again on the next settled build. */
+		setView(next: ResidencyView | null): boolean {
+			view = next;
+			if (!paging || directory === null || directory.tiles.length === 0) return false;
+			viewPlanned = false;
+			return true;
+		},
+		/** A measured overrun elsewhere (D1 display): halve detail on the next plan. */
+		pressure() {
+			if (!paging || residency.slots() === 0) return false;
+			abandon();
+			residency.halve();
+			pressure.halvings += 1;
+			viewPlanned = false;
+			return true;
+		},
+		wantsPlan: () => paging && prepared && !viewPlanned,
 		reset() {
-			epoch = null;
+			abandon();
+			release(current);
+			current = null;
+			const keys = new Set(directory?.tiles.map(({ key }) => key) ?? []);
+			previousKeys = keys.size ? keys : previousKeys;
+			edited = null;
+			geometry = null;
+			// Recovery: a new epoch retries the full budget; pressure re-applies if still bound.
+			coarseFloor = 0;
+			residency.restore();
+			directory = null;
+			retained.clear();
+			variance.clear();
 			prepared = false;
+			viewPlanned = false;
 		},
+		approximation,
 		stats() {
-			const visibility = epoch?.visibility;
+			const visibility = (staged ?? current)?.visibility;
+			const lease = (staged ?? current)?.lease;
 			return {
 				captures,
 				captureMs,
+				traceMs,
+				traced,
+				reused,
 				charts: visibility?.charts.length ?? 0,
 				samples: visibility?.samples ?? 0,
+				capacity: visibility?.capacity ?? 0,
 				retainedBytes: visibility?.escaped.byteLength ?? 0,
-				gpuBytes: visibility?.samples ? SURFACE_GPU_BYTES : 0,
+				gpuBytes: visibility?.samples
+					? surfaceFieldBytes(visibility.capacity, 0, false).resident.gpu
+					: 0,
+				leaseBytes: lease?.bytes() ?? null,
 				omitted: visibility?.omitted ?? 0,
 				provisional: visibility?.provisional ?? 0,
-				overBudget: prepared && epoch === null,
+				overBudget: prepared && geometry === null,
+				approximation: approximation(),
+				residency: residency.stats(),
+				pressure: { ...pressure },
 			};
 		},
 	};
+}
+
+/** Relative luminance variance of each coarse parent's samples (normal index 4). */
+function measureVariance(
+	visibility: SurfaceVisibility,
+	light: SurfaceLight,
+	into: Map<string, number>,
+) {
+	into.clear();
+	const pages = new Set(visibility.pages.map(({ chart }) => chart));
+	for (const [index, chart] of visibility.charts.entries()) {
+		if (!chart.key || pages.has(index)) continue;
+		let sum = 0;
+		let square = 0;
+		const count = chart.width * chart.height;
+		for (let i = chart.offset; i < chart.offset + count; i++) {
+			const base = 4 * (i * SURFACE_NORMALS + 4);
+			const y =
+				0.2126 * DataUtils.fromHalfFloat(light.values[base]!) +
+				0.7152 * DataUtils.fromHalfFloat(light.values[base + 1]!) +
+				0.0722 * DataUtils.fromHalfFloat(light.values[base + 2]!);
+			sum += y;
+			square += y * y;
+		}
+		const mean = sum / count;
+		const parent = chart.key.slice(0, chart.key.lastIndexOf('|c'));
+		into.set(parent, mean > 0 ? Math.max(0, square / count - mean * mean) / (mean * mean) : 0);
+	}
 }

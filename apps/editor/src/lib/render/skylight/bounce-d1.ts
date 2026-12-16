@@ -16,6 +16,7 @@ import type { createSkylightReceiver } from './receiver';
 import { participantReflectance, punctualSources } from '../diffuse/binding';
 import type { DisplayLevel, DisplayProduct } from '../diffuse/display';
 import type { MemoryLedger } from '../diffuse/memory';
+import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { DiffuseOptions } from '../diffuse/types';
 import type { GeographicOpticalProduct } from '../geographic-environment';
@@ -84,7 +85,10 @@ export function d1Inputs(
 					charts: surface.charts,
 					ranges: surface.ranges,
 					samples: surface.samples,
+					capacity: surface.capacity,
 					omitted: surface.omitted,
+					coarseLevel: surface.coarseLevel,
+					pages: surface.pages,
 				}
 			: null,
 	};
@@ -200,6 +204,10 @@ export type D1StageOptions = {
 	readonly publish: () => void;
 	readonly request: () => void;
 	readonly optical: DiffuseClient;
+	/** I2: the worker's retained transport bytes are metered here. */
+	readonly capacity?: () => OpticalCapacity;
+	/** A measured overrun: the owner sheds optional display detail. */
+	readonly onPressure?: () => void;
 };
 
 type Entries = ReturnType<typeof readParticipants>;
@@ -223,6 +231,30 @@ const settledOf = (inputs: ReturnType<typeof d1Inputs>, stats: D1Stats): D1Settl
 	labels: stats.labels,
 });
 
+/**
+ * Worker-retained D1 state in the optical capacity ledger (I2). Physical
+ * transport is never refused: a measured overrun asks the owner to shed
+ * optional display detail instead.
+ */
+function transportMeter(options: Pick<D1StageOptions, 'capacity' | 'onPressure'>) {
+	let lease: CapacityLease | null = null;
+	return {
+		record(memory: MemoryLedger | null) {
+			if (!memory || !options.capacity) return;
+			lease ??= options.capacity().reserve('d1-transport', { gpu: 0, cpu: 0 });
+			if (lease === null) return options.onPressure?.();
+			// Peak first (old and new state coexist), then what stays retained.
+			const fits = lease.commit({ gpu: 0, cpu: memory.peak });
+			lease.commit({ gpu: 0, cpu: memory.retained });
+			if (!fits) options.onPressure?.();
+		},
+		release() {
+			lease?.release();
+			lease = null;
+		},
+	};
+}
+
 export function createD1Stage(options: D1StageOptions) {
 	const { receiver, roots, scene, optical } = options;
 	let installed: string | null = null;
@@ -233,6 +265,7 @@ export function createD1Stage(options: D1StageOptions) {
 	let running = false;
 	let aborted = false;
 	let settled: D1Settled | null = null;
+	const meter = transportMeter(options);
 	const stats = {
 		transport: 'd1' as const,
 		withheld: false,
@@ -316,6 +349,7 @@ export function createD1Stage(options: D1StageOptions) {
 				return options.request();
 			}
 			stats.d1 = solved.stats;
+			meter.record(solved.stats.memory);
 			const decision = levelDecision(level, solved, coarseCertified);
 			if (decision === 'keep-coarse' || decision === 'fallback') {
 				failed = solved.status === 'invalid' ? solved.reason : 'unconverged';
@@ -360,7 +394,7 @@ export function createD1Stage(options: D1StageOptions) {
 	return {
 		async run(
 			direct: string,
-			revision: number,
+			revision: number | string,
 			tier: { sites: readonly Site[] },
 			product: GeographicOpticalProduct,
 			signal: AbortSignal,
@@ -417,6 +451,6 @@ export function createD1Stage(options: D1StageOptions) {
 		},
 		pending: () => installed === null && failed === null && scene() !== null,
 		stats: () => ({ ...stats, installed: installed !== null, provisional, failed }),
-		dispose() {},
+		dispose: () => meter.release(),
 	};
 }
