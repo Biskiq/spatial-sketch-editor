@@ -65,6 +65,17 @@ export {
 	type ResolvedReceiverAddress,
 } from './forward-surface-address';
 
+const VERIFIED_BINDINGS = new WeakMap<
+	object,
+	{
+		readonly ctx: ForwardTransportContext;
+		readonly replicateId: string;
+		readonly firstOrdinal: number;
+		readonly count: number;
+		readonly proposalId: string;
+	}
+>();
+
 function sourceHasIndependentPower(source: AdmittedForwardSource): boolean {
 	if (source.kind === 'rect' || source.kind === 'disc') return source.radiancePower !== null;
 	if (source.kind === 'point') return source.intensityPower !== null;
@@ -100,6 +111,37 @@ export function validateForwardProducerBinding(
 		return fail(
 			'snapshot-mismatch',
 			'AcceptedDomain snapshotKey disagrees with SamplingPlan snapshotKey.',
+		);
+	const snapshot = ctx.domain.getSnapshot();
+	if (!ctx.scene.current(snapshot.epoch))
+		return fail(
+			'scene-epoch-mismatch',
+			'OpticalScene installed epoch disagrees with AcceptedSnapshot epoch.',
+		);
+	if (ctx.scene.occurrences.size !== snapshot.participants.length)
+		return fail(
+			'scene-snapshot-mismatch',
+			`OpticalScene occurrence count (${ctx.scene.occurrences.size}) disagrees with AcceptedSnapshot participants (${snapshot.participants.length}).`,
+		);
+	for (const p of snapshot.participants) {
+		const occ = ctx.scene.occurrences.get(p.path);
+		if (!occ || occ.mesh.data.key !== p.meshRevision || occ.parity !== p.parity)
+			return fail(
+				'scene-snapshot-mismatch',
+				`OpticalScene occurrence "${p.path}" disagrees with AcceptedSnapshot participant.`,
+			);
+		for (let i = 0; i < 16; i += 1) {
+			if (Math.abs((occ.record.world[i] ?? 0) - (p.matrix[i] ?? 0)) > 1e-12)
+				return fail(
+					'scene-snapshot-mismatch',
+					`OpticalScene transform for "${p.path}" disagrees with AcceptedSnapshot participant matrix.`,
+				);
+		}
+	}
+	if (ctx.source.kind === 'sky' && ctx.source.field === null)
+		return fail(
+			'unverifiable-sky-identity',
+			'Sky source lacks complete authoritative field data and cannot be bound to SamplingPlan.',
 		);
 	const recipe = deriveForwardProducerRecipe(ctx);
 	if (spec.physicalRecipeKey !== recipe.physicalRecipeKey)
@@ -162,7 +204,9 @@ export function validateForwardProducerBinding(
 				'SamplingPlan spectralSampling must declare full-domain-sampling.',
 			);
 	}
-	return { ok: true, proposalId };
+	const result: ProducerBindingCheck = Object.freeze({ ok: true, proposalId });
+	VERIFIED_BINDINGS.set(result, { ctx, replicateId, firstOrdinal, count, proposalId });
+	return result;
 }
 
 function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
@@ -364,10 +408,24 @@ export function traceForwardRoot(
 	ctx: ForwardTransportContext,
 	replicateId: string,
 	ordinal: number,
+	verifiedBinding?: ProducerBindingCheck,
 ): ForwardRootTraceResult {
-	const binding = validateForwardProducerBinding(ctx, replicateId, ordinal, 1);
-	if (!binding.ok) {
-		throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
+	let proposalId: string;
+	const cached = verifiedBinding ? VERIFIED_BINDINGS.get(verifiedBinding) : undefined;
+	if (
+		cached &&
+		cached.ctx === ctx &&
+		cached.replicateId === replicateId &&
+		ordinal >= cached.firstOrdinal &&
+		ordinal < cached.firstOrdinal + cached.count
+	) {
+		proposalId = cached.proposalId;
+	} else {
+		const binding = validateForwardProducerBinding(ctx, replicateId, ordinal, 1);
+		if (!binding.ok) {
+			throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
+		}
+		proposalId = binding.proposalId;
 	}
 	const limits: ForwardTransportLimits = { ...DEFAULT_FORWARD_LIMITS, ...ctx.limits };
 	const planSpec = ctx.plan.getSpec();
@@ -504,7 +562,7 @@ export function traceForwardRoot(
 		designEpoch: draw.designEpoch,
 		randomizationId: draw.randomizationId,
 		proposalEpoch: draw.proposalEpoch,
-		proposalId: binding.proposalId,
+		proposalId,
 		status: 'complete',
 		descendants: ws.mNodes,
 		sink: ws.sinks,

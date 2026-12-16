@@ -81,14 +81,12 @@ const budgetForStore = (
 	transport: ForwardTransportContext,
 	replicateId: string,
 	count: number,
-	basisDimension = 4,
 ): ForwardRangeMemoryBudget => {
 	const est = computeForwardRangeMemoryBoundsForStore({
 		store,
 		transport,
 		replicateId,
 		count,
-		basisDimension,
 	});
 	return {
 		stagingCpuBytes: est.minStagingCpuBytes,
@@ -96,7 +94,6 @@ const budgetForStore = (
 		ceilings: CEILINGS,
 		headroomBytes: 0,
 		sharedHeadroomOwner: 'g4-stage2a-test',
-		basisDimension,
 	};
 };
 const MEMORY_BUDGET: ForwardRangeMemoryBudget = budgetFor(2000, 32, 2, 4, 2000);
@@ -234,6 +231,8 @@ function buildDomainForSensors(
 function buildPlan(
 	snapshotKey: string,
 	source: AdmittedForwardSource,
+	scene: OpticalScene,
+	shading: ReadonlyMap<string, SurfaceShading>,
 	aperture: ReturnType<typeof computeOpticalSceneAperture>,
 	replicates: readonly { readonly replicateId: string; readonly randomizationId: string; readonly count: number }[],
 	options: {
@@ -241,11 +240,15 @@ function buildPlan(
 		readonly spectral?: ForwardSpectralConfig;
 		readonly opaqueProposalMode?: OpaqueProposalMode;
 		readonly limits?: Partial<ForwardTransportLimits>;
+		readonly fog?: readonly FogVolume[];
 	} = {},
 ) {
 	const recipe: ForwardProducerRecipe = deriveForwardProducerRecipe({
 		source,
 		aperture,
+		scene,
+		shading,
+		fog: options.fog,
 		spectral: options.spectral ?? { mode: 'rgb-control', powerBasis: 'calibrated-W' },
 		opaqueProposalMode: options.opaqueProposalMode,
 		limits: options.limits,
@@ -312,9 +315,14 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				irradiancePower: E,
 			},
 		]);
+		const shading = new Map<string, SurfaceShading>([
+			[sensorMat.uuid, opaqueShading({ rho: [0, 0, 0], f0: [0, 0, 0] })],
+		]);
 		const plan = buildPlan(
 			snapshotKey,
 			admitted.admitted[0]!,
+			scene,
+			shading,
 			aperture,
 			[{ replicateId: 'r0', randomizationId: 'rand-0', count: 6000 }],
 			{ limits: { maxBounces: 24, rouletteStartBounce: 16 } },
@@ -326,9 +334,6 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			basisLayout: POWER_LAYOUT,
 			plans: [plan],
 		});
-		const shading = new Map<string, SurfaceShading>([
-			[sensorMat.uuid, opaqueShading({ rho: [0, 0, 0], f0: [0, 0, 0] })],
-		]);
 		const transport: ForwardTransportContext = {
 			scene,
 			domain,
@@ -394,9 +399,15 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			{ occurrencePath: 'sensor-inside', leafId: 'leaf-inside', areaM2: 16 },
 		]);
 		const insideAperture = computeOpticalSceneAperture(insideScene);
-		const insidePlan = buildPlan(insideDom.snapshotKey, admitted.admitted[0]!, insideAperture, [
-			{ replicateId: 'r0', randomizationId: 'rand-in', count: 6000 },
-		]);
+		const insideShading = new Map([[sensorInsideMat.uuid, opaqueShading()]]);
+		const insidePlan = buildPlan(
+			insideDom.snapshotKey,
+			admitted.admitted[0]!,
+			insideScene,
+			insideShading,
+			insideAperture,
+			[{ replicateId: 'r0', randomizationId: 'rand-in', count: 6000 }],
+		);
 		const insideOwn = createOwnershipLedger(insideDom.snapshot, CEILINGS);
 		const insideStore = createRawMeasureStore({
 			domain: insideDom.domain,
@@ -466,16 +477,6 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				irradiancePower: 100,
 			},
 		]).admitted[0]!;
-		const plan = buildPlan(dom.snapshotKey, src, computeOpticalSceneAperture(scene), [
-			{ replicateId: 'r0', randomizationId: 'rand-beer', count: 5000 },
-		]);
-		const ownership = createOwnershipLedger(dom.snapshot, CEILINGS);
-		const store = createRawMeasureStore({
-			domain: dom.domain,
-			ownership,
-			basisLayout: POWER_LAYOUT,
-			plans: [plan],
-		});
 		const fog: FogVolume[] = [
 			{
 				id: 'fog-1',
@@ -487,6 +488,23 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				g: 0,
 			},
 		];
+		const beerShading = new Map([[sensorMat.uuid, opaqueShading()]]);
+		const plan = buildPlan(
+			dom.snapshotKey,
+			src,
+			scene,
+			beerShading,
+			computeOpticalSceneAperture(scene),
+			[{ replicateId: 'r0', randomizationId: 'rand-beer', count: 5000 }],
+			{ fog },
+		);
+		const ownership = createOwnershipLedger(dom.snapshot, CEILINGS);
+		const store = createRawMeasureStore({
+			domain: dom.domain,
+			ownership,
+			basisLayout: POWER_LAYOUT,
+			plans: [plan],
+		});
 		const exec = executeForwardRange({
 			transport: {
 				scene,
@@ -539,9 +557,15 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		const paneDom = buildDomainForSensors(paneScene, [
 			{ occurrencePath: 'behind-pane', leafId: 'leaf-behind-pane', areaM2: 16 },
 		]);
-		const panePlan = buildPlan(paneDom.snapshotKey, src, computeOpticalSceneAperture(paneScene), [
-			{ replicateId: 'r0', randomizationId: 'rand-pane', count: 400 },
-		]);
+		const paneShading = new Map([[backSensorMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5] })]]);
+		const panePlan = buildPlan(
+			paneDom.snapshotKey,
+			src,
+			paneScene,
+			paneShading,
+			computeOpticalSceneAperture(paneScene),
+			[{ replicateId: 'r0', randomizationId: 'rand-pane', count: 400 }],
+		);
 		const paneOwn = createOwnershipLedger(paneDom.snapshot, CEILINGS);
 		const paneStore = createRawMeasureStore({
 			domain: paneDom.domain,
@@ -644,13 +668,6 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				irradiancePower: 100,
 			},
 		]).admitted[0]!;
-		const plan = buildPlan(
-			dom.snapshotKey,
-			src,
-			computeOpticalSceneAperture(scene),
-			[{ replicateId: 'r0', randomizationId: 'rand-mix', count: 2000 }],
-			{ opaqueProposalMode: 's-only-proposal' },
-		);
 		const shading = new Map<string, SurfaceShading>([
 			[
 				mixedMat.uuid,
@@ -663,6 +680,15 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			],
 			[blackMat.uuid, opaqueShading({ rho: [0, 0, 0], f0: [0, 0, 0] })],
 		]);
+		const plan = buildPlan(
+			dom.snapshotKey,
+			src,
+			scene,
+			shading,
+			computeOpticalSceneAperture(scene),
+			[{ replicateId: 'r0', randomizationId: 'rand-mix', count: 2000 }],
+			{ opaqueProposalMode: 's-only-proposal' },
+		);
 
 		let totalSensorPower = 0;
 		let totalLaunchPower = 0;
@@ -729,16 +755,16 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				irradiancePower: 40,
 			},
 		]);
+		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
 		const [srcA, srcB] = admitted.admitted;
-		const planA = buildPlan(dom.snapshotKey, srcA!, aperture, [
+		const planA = buildPlan(dom.snapshotKey, srcA!, scene, shading, aperture, [
 			{ replicateId: 'r0', randomizationId: 'ra0', count: 2000 },
 			{ replicateId: 'r1', randomizationId: 'ra1', count: 2000 },
 		]);
-		const planB = buildPlan(dom.snapshotKey, srcB!, aperture, [
+		const planB = buildPlan(dom.snapshotKey, srcB!, scene, shading, aperture, [
 			{ replicateId: 'r0', randomizationId: 'rb0', count: 2000 },
 			{ replicateId: 'r1', randomizationId: 'rb1', count: 2000 },
 		]);
-		const shading = new Map([[sensorMat.uuid, opaqueShading()]]);
 
 		const makeTransport = (source: typeof srcA, plan: typeof planA): ForwardTransportContext => ({
 			scene,
@@ -943,7 +969,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		const spectralUnits = radiometricCoupledUnits();
 		const snapshot = createAcceptedSnapshot({
 			identityVersion: 1,
-			epoch: { project: 'g4-stage2a-spec', source: 1, assets: 0, acceptance: 1 },
+			epoch: { project: 'g4-stage2a', source: 1, assets: 0, acceptance: 1 },
 			acceptedRevision: { projectId: 'g4-stage2a-spec', revisionId: 'rev-1' },
 			session: { id: 'sess-1', epoch: 1 },
 			pins: [{ key: 'scene-pin', expectedDigest: 'sha256:aaa', actualDigest: 'sha256:aaa' }],
@@ -993,9 +1019,12 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			spectralBasisId: 'cie-1931-2deg-smooth-v1',
 			measureTag: 'radiometric-extensive',
 		};
+		const specShading = new Map([[sensorMat.uuid, opaqueShading()]]);
 		const specRecipe = deriveForwardProducerRecipe({
 			source: src,
 			aperture: specAperture,
+			scene,
+			shading: specShading,
 			spectral: spectralCfg,
 		});
 		const plan = createSamplingPlan({
@@ -1098,24 +1127,42 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		).toBeLessThan(1e-12);
 
 		// Negative control 1: unshaded opaque sensor produces unresolved root refused by commitRange
+		const unshadedRecipe = deriveForwardProducerRecipe({
+			source: src,
+			aperture: specAperture,
+			scene,
+			shading: new Map(),
+			spectral: spectralCfg,
+		});
+		const unshadedPlan = createSamplingPlan({
+			...plan.getSpec(),
+			physicalRecipeKey: unshadedRecipe.physicalRecipeKey,
+			samplingRecipeKey: unshadedRecipe.samplingRecipeKey,
+			pdfFamily: unshadedRecipe.pdfFamily,
+			proposalKeys: [unshadedRecipe.proposalKey],
+		});
+		const unshadedOwn = createOwnershipLedger(snapshot, CEILINGS);
+		const unshadedStore = createRawMeasureStore({
+			domain,
+			ownership: unshadedOwn,
+			basisLayout: spectralLayout,
+			plans: [unshadedPlan],
+			spectralDualMap: (nm) => projection(nm),
+		});
 		const unshadedExec = executeForwardRange({
 			transport: {
 				scene,
 				domain,
-				plan,
+				plan: unshadedPlan,
 				source: src,
-				aperture: computeOpticalSceneAperture(scene),
+				aperture: specAperture,
 				shading: new Map(), // missing sensorMat!
 				coverageRevision: 'cov-1',
 				resolveSurfaceAddress: resolveAddr,
-				spectral: {
-					mode: 'full-domain-sampling',
-					spectralBasisId: 'cie-1931-2deg-smooth-v1',
-					measureTag: 'radiometric-extensive',
-				},
+				spectral: spectralCfg,
 			},
-			ownership: own,
-			store,
+			ownership: unshadedOwn,
+			store: unshadedStore,
 			snapshot,
 			replicateId: 'r0',
 			firstOrdinal: 500,
@@ -1135,6 +1182,8 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		const truncRecipe = deriveForwardProducerRecipe({
 			source: src,
 			aperture: specAperture,
+			scene,
+			shading: specShading,
 			spectral: spectralCfg,
 			limits: truncLimits,
 		});
@@ -1174,7 +1223,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			firstOrdinal: 600,
 			count: 100,
 			attemptId: 'trunc-refusal',
-			memory: budgetForStore(truncStore, truncTransport, 'r0', 100, 4),
+			memory: budgetForStore(truncStore, truncTransport, 'r0', 100),
 		});
 		expect(truncExec.status).toBe('commit-refused');
 		expect(truncExec.stats.truncatedRoots).toBeGreaterThan(0);

@@ -17,12 +17,19 @@ import type { SkySampler } from '../transport/sky-sampler';
 import { cross3, dot3, isPositiveFinite, isVec3 } from './contract';
 import {
 	buildPointProposalTable,
+	buildSkyFieldSource,
 	pointDirectionalFactor,
 	pointDistanceFalloffResidual,
+	type ForwardSkyField,
 	type PointProposalTable,
 } from './forward-emission';
 
-export { pointDirectionalFactor, pointDistanceFalloffResidual, type PointProposalTable };
+export {
+	pointDirectionalFactor,
+	pointDistanceFalloffResidual,
+	type ForwardSkyField,
+	type PointProposalTable,
+};
 
 export type DistantCalibration = 'g3-cone-radiance' | 'exact-normal-irradiance';
 
@@ -80,8 +87,10 @@ export type ForwardSourceCandidate =
 	| {
 			readonly kind: 'sky';
 			readonly sourceId: string;
-			readonly sampler: SkySampler;
-			readonly radiance: (direction: Vec3) => Rgb;
+			/** Authoritative complete sky field data (required for bound measurement transport). */
+			readonly field?: ForwardSkyField;
+			readonly sampler?: SkySampler;
+			readonly radiance?: (direction: Vec3) => Rgb;
 			readonly radiancePower?: (direction: Vec3) => number;
 			readonly storedGain?: number;
 	  }
@@ -149,6 +158,8 @@ export type AdmittedForwardSource =
 			readonly kind: 'sky';
 			readonly sourceId: string;
 			readonly storedGain: number;
+			/** Complete data-backed sky field, or null for opaque closure sky (refused at binding). */
+			readonly field: ForwardSkyField | null;
 			readonly sampler: SkySampler;
 			readonly radiance: (direction: Vec3) => Rgb;
 			readonly radiancePower: ((direction: Vec3) => number) | null;
@@ -237,34 +248,21 @@ function admitAreaSource(
 		srcLabels.push('shadow-disabled');
 		labels.add('shadow-disabled');
 	}
-	const radiancePower = candidate.radiancePower ?? null;
-	if (candidate.kind === 'rect') {
-		admitted.push({
-			kind: 'rect',
-			sourceId: candidate.sourceId,
-			storedGain,
-			emitter: candidate.emitter,
-			normal,
-			area,
-			radiance: [...candidate.radiance] as Rgb,
-			radiancePower,
-			shadow,
-			labels: srcLabels,
-		});
-	} else {
-		admitted.push({
-			kind: 'disc',
-			sourceId: candidate.sourceId,
-			storedGain,
-			emitter: candidate.emitter,
-			normal,
-			area,
-			radiance: [...candidate.radiance] as Rgb,
-			radiancePower,
-			shadow,
-			labels: srcLabels,
-		});
-	}
+	const base = {
+		sourceId: candidate.sourceId,
+		storedGain,
+		normal,
+		area,
+		radiance: [...candidate.radiance] as Rgb,
+		radiancePower: candidate.radiancePower ?? null,
+		shadow,
+		labels: srcLabels,
+	};
+	admitted.push(
+		candidate.kind === 'rect'
+			? { ...base, kind: 'rect', emitter: candidate.emitter }
+			: { ...base, kind: 'disc', emitter: candidate.emitter },
+	);
 }
 
 function admitPointSource(
@@ -424,26 +422,23 @@ function admitEmissiveMeshSource(
 		labels.add('linked-fixture-proxy-excluded');
 		return;
 	}
+	const withholdMesh = (reason: WithheldSourceRecord['reason'], detail: string) =>
+		withheld.push({ sourceId: candidate.sourceId, kind: 'emissive-mesh', reason, detail });
 	if (!candidate.normalized || !allowNormalized) {
-		withheld.push({
-			sourceId: candidate.sourceId,
-			kind: 'emissive-mesh',
-			reason: 'unnormalized-emissive-mesh',
-			detail: 'Emissive mesh has no admitted normalized forward measure; geometry hits retained.',
-		});
+		withholdMesh(
+			'unnormalized-emissive-mesh',
+			'Emissive mesh has no admitted normalized forward measure; geometry hits retained.',
+		);
 		labels.add('emissive-mesh-withheld');
 		return;
 	}
 	const storedGain = resolveStoredGain(candidate);
 	const tris = candidate.triangles ?? [];
 	if (storedGain === null || tris.length === 0) {
-		withheld.push({
-			sourceId: candidate.sourceId,
-			kind: 'emissive-mesh',
-			reason: storedGain === null ? 'invalid-emitter' : 'zero-power',
-			detail:
-				storedGain === null ? 'invalid-stored-gain' : 'Normalized emissive mesh has no triangles.',
-		});
+		withholdMesh(
+			storedGain === null ? 'invalid-emitter' : 'zero-power',
+			storedGain === null ? 'invalid-stored-gain' : 'Normalized emissive mesh has no triangles.',
+		);
 		return;
 	}
 	const weights = new Float64Array(tris.length);
@@ -455,12 +450,7 @@ function admitEmissiveMeshSource(
 		const t = tris[i]!;
 		const triErr = validateEmissiveTriangle(t);
 		if (triErr !== null) {
-			withheld.push({
-				sourceId: candidate.sourceId,
-				kind: 'emissive-mesh',
-				reason: 'invalid-emitter',
-				detail: `triangle[${i}]:${triErr}`,
-			});
+			withholdMesh('invalid-emitter', `triangle[${i}]:${triErr}`);
 			return;
 		}
 		if (t.radiancePower !== undefined) anyHasPower = true;
@@ -472,21 +462,11 @@ function admitEmissiveMeshSource(
 		totalArea += t.area;
 	}
 	if (anyHasPower && !allHavePower) {
-		withheld.push({
-			sourceId: candidate.sourceId,
-			kind: 'emissive-mesh',
-			reason: 'invalid-emitter',
-			detail: 'inconsistent-triangle-radiancePower',
-		});
+		withholdMesh('invalid-emitter', 'inconsistent-triangle-radiancePower');
 		return;
 	}
 	if (!(totalWeight > 0) || !(totalArea > 0)) {
-		withheld.push({
-			sourceId: candidate.sourceId,
-			kind: 'emissive-mesh',
-			reason: 'zero-power',
-			detail: 'Normalized emissive mesh has zero positive emitting area/power.',
-		});
+		withholdMesh('zero-power', 'Normalized emissive mesh has zero positive emitting area/power.');
 		return;
 	}
 	const probabilities = new Float64Array(tris.length);
@@ -538,14 +518,21 @@ export function admitForwardSources(
 		}
 	}
 
+	const withhold = (
+		sourceId: string,
+		kind: ForwardSourceCandidate['kind'],
+		reason: WithheldSourceRecord['reason'],
+		detail: string,
+	) => withheldSources.push({ sourceId, kind, reason, detail });
+
 	for (const candidate of candidates) {
 		if (!candidate.sourceId || seenSourceIds.has(candidate.sourceId)) {
-			withheldSources.push({
-				sourceId: candidate.sourceId,
-				kind: candidate.kind,
-				reason: 'duplicate-source-id',
-				detail: 'Duplicate or empty physical sourceId refused.',
-			});
+			withhold(
+				candidate.sourceId,
+				candidate.kind,
+				'duplicate-source-id',
+				'Duplicate or empty physical sourceId refused.',
+			);
 			labels.add('duplicate-source-refused');
 			continue;
 		}
@@ -560,23 +547,39 @@ export function admitForwardSources(
 		} else if (candidate.kind === 'sky') {
 			const storedGain = resolveStoredGain(candidate);
 			if (storedGain === null) {
-				withheldSources.push({
-					sourceId: candidate.sourceId,
-					kind: 'sky',
-					reason: 'invalid-emitter',
-					detail: 'invalid-stored-gain',
-				});
+				withhold(candidate.sourceId, 'sky', 'invalid-emitter', 'invalid-stored-gain');
 				continue;
 			}
-			admitted.push({
-				kind: 'sky',
-				sourceId: candidate.sourceId,
-				storedGain,
-				sampler: candidate.sampler,
-				radiance: candidate.radiance,
-				radiancePower: candidate.radiancePower ?? null,
-				labels: [],
-			});
+			if (candidate.field) {
+				const built = buildSkyFieldSource(candidate.field);
+				if (!built.ok) {
+					withhold(candidate.sourceId, 'sky', 'invalid-emitter', built.detail);
+					continue;
+				}
+				admitted.push({
+					kind: 'sky',
+					sourceId: candidate.sourceId,
+					storedGain,
+					field: built.field,
+					sampler: built.sampler,
+					radiance: built.radiance,
+					radiancePower: built.radiancePower,
+					labels: [],
+				});
+			} else if (candidate.sampler && candidate.radiance) {
+				admitted.push({
+					kind: 'sky',
+					sourceId: candidate.sourceId,
+					storedGain,
+					field: null,
+					sampler: candidate.sampler,
+					radiance: candidate.radiance,
+					radiancePower: candidate.radiancePower ?? null,
+					labels: ['unverifiable-sky-closure'],
+				});
+			} else {
+				withhold(candidate.sourceId, 'sky', 'invalid-emitter', 'missing-sky-field-or-sampler');
+			}
 		} else {
 			admitEmissiveMeshSource(
 				candidate,

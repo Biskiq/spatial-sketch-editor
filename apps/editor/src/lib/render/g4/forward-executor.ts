@@ -14,7 +14,11 @@ import {
 	type ForwardTransportContext,
 } from './forward-transport';
 import { evaluateExclusiveLedger, type ExclusiveLedgerReport } from './incident-ledgers';
-import type { RangeCommitResult, RawMeasureStore } from './measure-store';
+import {
+	getRegisteredStoreBasisLayout,
+	type RangeCommitResult,
+	type RawMeasureStore,
+} from './measure-store';
 import type { OwnershipLedger, OwnershipLedgerStatus } from './ownership';
 import type { AcceptedSnapshot } from './snapshot';
 
@@ -24,8 +28,6 @@ export type ForwardRangeMemoryBudget = {
 	readonly ceilings: AllocationCeilings;
 	readonly headroomBytes: number;
 	readonly sharedHeadroomOwner: string;
-	/** Basis dimension of the target RawMeasureStore (default 4). */
-	readonly basisDimension?: number;
 };
 
 export type ConservativeRangeMemoryBounds = {
@@ -87,14 +89,23 @@ export function computeConservativeForwardRangeBytes(
 	return freezeContract({ minStagingCpuBytes, minRetainedCpuBytes });
 }
 
-/** Compute conservative staging and retained CPU bounds from a live `RawMeasureStore`. */
+/**
+ * Compute conservative staging and retained CPU bounds from a registered
+ * `RawMeasureStore` (deriving basis dimension directly from its registered
+ * `BasisLayout`, never from caller-provided numbers).
+ */
 export function computeForwardRangeMemoryBoundsForStore(input: {
 	readonly store: RawMeasureStore;
 	readonly transport: ForwardTransportContext;
 	readonly replicateId: string;
 	readonly count: number;
-	readonly basisDimension?: number;
 }): ConservativeRangeMemoryBounds {
+	const layout = getRegisteredStoreBasisLayout(input.store);
+	if (!layout) {
+		throw new Error(
+			'unregistered-measure-store: Cannot derive authoritative basis layout from an unregistered RawMeasureStore.',
+		);
+	}
 	const counts = input.store.getCommittedCounts();
 	const sourceId = input.transport.source.sourceId;
 	const existingRep = counts.bySourceReplicate.find(
@@ -106,7 +117,7 @@ export function computeForwardRangeMemoryBoundsForStore(input: {
 	return computeConservativeForwardRangeBytes({
 		count: input.count,
 		maxBounces: input.transport.limits?.maxBounces ?? DEFAULT_FORWARD_LIMITS.maxBounces,
-		basisDimension: input.basisDimension ?? 4,
+		basisDimension: layout.dimension,
 		leafCount: input.transport.domain.listLeafIds().length,
 		domainCount: input.transport.domain.listDomainKeys().length,
 		priorReplicateRoots: existingRep?.roots ?? 0,
@@ -312,37 +323,37 @@ export function executeForwardRange(
 		memory,
 	} = request;
 
-	const binding = validateForwardProducerBinding(transport, replicateId, firstOrdinal, count);
-	if (!binding.ok) {
+	const refuse = (
+		status: 'producer-refused' | 'reservation-refused',
+		reason: string,
+	): ExecuteForwardRangeResult => {
 		const empty = aggregateRoots([]);
 		return freezeContract({
-			status: 'producer-refused',
-			reason: `${binding.reason}: ${binding.message}`,
+			status,
+			reason,
 			stats: empty.stats,
 			ownershipStatus: ownership.getStatus(),
 			labels: empty.labels,
 		});
-	}
+	};
 
-	const bounds = computeForwardRangeMemoryBoundsForStore({
-		store,
-		transport,
-		replicateId,
-		count,
-		basisDimension: memory.basisDimension ?? 4,
-	});
+	const binding = validateForwardProducerBinding(transport, replicateId, firstOrdinal, count);
+	if (!binding.ok) return refuse('producer-refused', `${binding.reason}: ${binding.message}`);
+	if (!getRegisteredStoreBasisLayout(store)) {
+		return refuse(
+			'producer-refused',
+			'unregistered-measure-store: Cannot derive authoritative basis layout from an unregistered RawMeasureStore.',
+		);
+	}
+	const bounds = computeForwardRangeMemoryBoundsForStore({ store, transport, replicateId, count });
 	if (
 		memory.stagingCpuBytes < bounds.minStagingCpuBytes ||
 		memory.retainedCpuBytes < bounds.minRetainedCpuBytes
 	) {
-		const empty = aggregateRoots([]);
-		return freezeContract({
-			status: 'reservation-refused',
-			reason: `underdeclared-memory-budget: need staging>=${bounds.minStagingCpuBytes} (got ${memory.stagingCpuBytes}) and retained>=${bounds.minRetainedCpuBytes} (got ${memory.retainedCpuBytes})`,
-			stats: empty.stats,
-			ownershipStatus: ownership.getStatus(),
-			labels: empty.labels,
-		});
+		return refuse(
+			'reservation-refused',
+			`underdeclared-memory-budget: need staging>=${bounds.minStagingCpuBytes} (got ${memory.stagingCpuBytes}) and retained>=${bounds.minRetainedCpuBytes} (got ${memory.retainedCpuBytes})`,
+		);
 	}
 
 	const stagingPlan = buildRangeAllocationPlan(
@@ -398,7 +409,7 @@ export function executeForwardRange(
 					labels: agg.labels,
 				});
 			}
-			traced.push(traceForwardRoot(transport, replicateId, firstOrdinal + i));
+			traced.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
 		}
 
 		const agg = aggregateRoots(traced);

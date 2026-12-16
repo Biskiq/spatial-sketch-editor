@@ -7,11 +7,17 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { intersectEmitter, tangentFrame, type RectEmitter } from '../emitters/sampling';
 import type { OpticalScene } from '../optics/scene';
-import type { OpticalHit, SurfaceShading } from '../optics/types';
+import type { Interface, OpticalHit, SurfaceShading } from '../optics/types';
 import { luminance, type From } from '../transport/context';
 import { LAMBDA_PDF } from '../transport/spectrum';
 import type { Weather } from '../weather/clouds';
-import { G4_IDENTITY_VERSION, cross3, dot3, encodeCanonicalTuple } from './contract';
+import {
+	G4_IDENTITY_VERSION,
+	compareCodeUnits,
+	cross3,
+	dot3,
+	encodeCanonicalTuple,
+} from './contract';
 import type { AcceptedDomain, SurfaceAddress } from './domain';
 import type { SceneAperture } from './forward-aperture';
 import type { ForwardEmissionSample } from './forward-emission';
@@ -133,14 +139,14 @@ export type ForwardProducerRecipe = {
 	readonly pdfFamily: typeof FORWARD_PDF_FAMILY;
 };
 
-const SKY_PROBES = [
-	[1, 0, 0],
-	[-1, 0, 0],
-	[0, 1, 0],
-	[0, -1, 0],
-	[0, 0, 1],
-	[0, 0, -1],
-] as const;
+function describeInterface(surface: Interface): unknown {
+	if (surface.kind === 'opaque') return ['opaque'];
+	if (surface.kind === 'thin-sheet') {
+		return ['thin-sheet', surface.transmission, surface.sheetColour ?? null];
+	}
+	if (surface.kind === 'dielectric') return ['dielectric', surface.medium.key];
+	return ['unsupported', surface.reason];
+}
 
 function physicalSourceDescriptor(source: AdmittedForwardSource): unknown {
 	if (source.kind === 'rect') {
@@ -181,16 +187,21 @@ function physicalSourceDescriptor(source: AdmittedForwardSource): unknown {
 		];
 	}
 	if (source.kind === 'sky') {
-		return [
-			'sky',
-			source.sampler.cells,
-			source.sampler.power,
-			SKY_PROBES.map((d) => [
-				source.radiance(d),
-				source.radiancePower ? source.radiancePower(d) : null,
-				source.sampler.pdf(d),
-			]),
-		];
+		if (!source.field) {
+			throw new Error(
+				'unverifiable-sky-identity: Cannot derive physicalRecipeKey from an opaque sky closure without complete field data.',
+			);
+		}
+		return source.field.kind === 'uniform'
+			? ['sky', 'uniform', source.field.radiance, source.field.radiancePower ?? null]
+			: [
+					'sky',
+					'lat-long-grid',
+					source.field.columns,
+					source.field.rows,
+					source.field.rgb,
+					source.field.power ?? null,
+				];
 	}
 	return [
 		'emissive-mesh',
@@ -209,6 +220,65 @@ function physicalSourceDescriptor(source: AdmittedForwardSource): unknown {
 	];
 }
 
+function transportInputsDescriptor(input: {
+	readonly scene: OpticalScene;
+	readonly shading: ReadonlyMap<string, SurfaceShading>;
+	readonly fog?: readonly FogVolume[];
+	readonly weather?: Weather;
+	readonly rectEmitters?: readonly RectEmitter[];
+}): unknown {
+	const sceneEntries = [...input.scene.occurrences.entries()]
+		.sort(([a], [b]) => compareCodeUnits(a, b))
+		.map(([path, occ]) => [
+			path,
+			occ.mesh.data.key,
+			occ.parity,
+			[...occ.record.world],
+			occ.materials.map((m) =>
+				m
+					? [
+							m.id,
+							m.drawableId ?? null,
+							m.side,
+							m.blockBothSides ?? false,
+							describeInterface(m.surface),
+						]
+					: null,
+			),
+		]);
+	const shadingEntries = [...input.shading.entries()]
+		.sort(([a], [b]) => compareCodeUnits(a, b))
+		.map(([id, s]) => [
+			id,
+			s.rho,
+			s.f0,
+			s.roughness,
+			s.metalness,
+			s.anisotropy ?? null,
+			s.clearcoat ?? null,
+			s.clearcoatRoughness ?? null,
+			s.sheen ?? null,
+			s.sheenRoughness ?? null,
+			s.ior ?? null,
+			s.emission,
+			[...s.labels],
+		]);
+	const fogEntries = (input.fog ?? []).map((f) => [
+		f.id,
+		f.center,
+		f.halfSize,
+		f.yaw,
+		f.density,
+		f.albedo,
+		f.g,
+	]);
+	const weatherEntry = input.weather
+		? [input.weather.layer, input.weather.bodies, input.weather.sky, input.weather.ground]
+		: null;
+	const rectEntries = (input.rectEmitters ?? []).map((r) => [r.center, r.u, r.v]);
+	return [sceneEntries, shadingEntries, fogEntries, weatherEntry, rectEntries];
+}
+
 function sourceProposalFamily(source: AdmittedForwardSource): string {
 	if (source.kind === 'rect') return 'rect-uniform-area-cosine';
 	if (source.kind === 'disc') return 'disc-uniform-area-cosine';
@@ -222,11 +292,16 @@ function sourceProposalFamily(source: AdmittedForwardSource): string {
 	return 'emissive-mesh-power-area-cdf';
 }
 
-/** Derive canonical physical, sampling and proposal keys from actual producer contents. */
+/** Derive canonical physical, sampling and proposal keys from actual producer & transport inputs. */
 export function deriveForwardProducerRecipe(input: {
 	readonly source: AdmittedForwardSource;
 	readonly aperture: SceneAperture;
 	readonly spectral: ForwardSpectralConfig;
+	readonly scene: OpticalScene;
+	readonly shading: ReadonlyMap<string, SurfaceShading>;
+	readonly fog?: readonly FogVolume[];
+	readonly weather?: Weather;
+	readonly rectEmitters?: readonly RectEmitter[];
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly limits?: Partial<ForwardTransportLimits>;
 }): ForwardProducerRecipe {
@@ -237,6 +312,7 @@ export function deriveForwardProducerRecipe(input: {
 		input.source.sourceId,
 		input.source.storedGain,
 		physicalSourceDescriptor(input.source),
+		transportInputsDescriptor(input),
 	]);
 	const proposalKey = encodeCanonicalTuple([
 		'g4-forward-proposal/v1',

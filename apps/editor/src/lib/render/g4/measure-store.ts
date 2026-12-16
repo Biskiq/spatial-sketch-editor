@@ -373,6 +373,12 @@ function tryCreateReadSnapshotOnRuntime(
 	});
 }
 
+const REGISTERED_STORES = new WeakMap<RawMeasureStore, StoreRuntime>();
+
+export function getRegisteredStoreBasisLayout(store: RawMeasureStore): BasisLayout | null {
+	return REGISTERED_STORES.get(store)?.layout ?? null;
+}
+
 export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasureStore {
 	if (!isRegisteredAcceptedDomain(config.domain))
 		throw new Error('RawMeasureStore requires a registered AcceptedDomain.');
@@ -485,7 +491,7 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 			{ residentHoldingId: null, isReleased: isStoreRetired, release: releaseStore },
 		);
 
-	return Object.freeze({
+	const handle: RawMeasureStore = Object.freeze({
 		contract: 'g4-raw-measure-store/v1',
 		getGeneration: () => rt.generation,
 		isReleased: isStoreRetired,
@@ -507,4 +513,6 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 			return res.reader;
 		},
 	});
+	REGISTERED_STORES.set(handle, rt);
+	return handle;
 }

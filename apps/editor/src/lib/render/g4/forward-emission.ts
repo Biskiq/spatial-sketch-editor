@@ -6,6 +6,7 @@ import type { Vec3 } from '../atmosphere/types';
 import type { DiffuseLight, Rgb } from '../diffuse/types';
 import { profileFactor } from '../emitters/profile';
 import { EMITTER_OFFSET, coneDirection, emitterPoint, tangentFrame } from '../emitters/sampling';
+import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import { dot3, freezeContract } from './contract';
 import { sampleApertureLaunch, type SceneAperture } from './forward-aperture';
 import type { AdmittedForwardSource } from './forward-source-admission';
@@ -475,4 +476,92 @@ export function evaluateForwardDirectionPdf(
 		return source.sampler.pdf(sourceDir);
 	}
 	return 0;
+}
+
+/** Complete, inspectable sky field data from which radiance and sampler are derived. */
+export type ForwardSkyField =
+	| {
+			readonly kind: 'uniform';
+			readonly radiance: Rgb;
+			readonly radiancePower?: number;
+	  }
+	| {
+			readonly kind: 'lat-long-grid';
+			readonly columns: number;
+			readonly rows: number;
+			/** Length `columns * rows * 3` (non-negative finite linear RGB). */
+			readonly rgb: readonly number[];
+			/** Optional length `columns * rows` (independent non-negative finite radiance power). */
+			readonly power?: readonly number[];
+	  };
+
+/** Validate a complete `ForwardSkyField` and construct its deterministic evaluator and sampler. */
+export function buildSkyFieldSource(field: ForwardSkyField):
+	| {
+			readonly ok: true;
+			readonly field: ForwardSkyField;
+			readonly sampler: SkySampler;
+			readonly radiance: (direction: Vec3) => Rgb;
+			readonly radiancePower: ((direction: Vec3) => number) | null;
+	  }
+	| { readonly ok: false; readonly detail: string } {
+	const nonNeg = (v: number) => Number.isFinite(v) && v >= 0;
+	if (field.kind === 'uniform') {
+		if (
+			field.radiance.length !== 3 ||
+			!field.radiance.every(nonNeg) ||
+			(field.radiancePower !== undefined && !nonNeg(field.radiancePower))
+		) {
+			return { ok: false, detail: 'invalid-uniform-sky-field' };
+		}
+		const rgb: Rgb = [field.radiance[0], field.radiance[1], field.radiance[2]];
+		const p = field.radiancePower;
+		const radiance = (): Rgb => [rgb[0], rgb[1], rgb[2]];
+		return {
+			ok: true,
+			field: { kind: 'uniform', radiance: rgb, ...(p !== undefined ? { radiancePower: p } : {}) },
+			sampler: createSkySampler(radiance),
+			radiance,
+			radiancePower: p !== undefined ? () => p : null,
+		};
+	}
+	const { columns, rows } = field;
+	if (!Number.isInteger(columns) || columns <= 0 || !Number.isInteger(rows) || rows <= 0) {
+		return { ok: false, detail: 'invalid-sky-grid-dimensions' };
+	}
+	const cells = columns * rows;
+	if (field.rgb.length !== cells * 3 || !field.rgb.every(nonNeg)) {
+		return { ok: false, detail: 'invalid-sky-grid-rgb' };
+	}
+	if (field.power !== undefined && (field.power.length !== cells || !field.power.every(nonNeg))) {
+		return { ok: false, detail: 'invalid-sky-grid-power' };
+	}
+	const rgbCopy = [...field.rgb];
+	const powerCopy = field.power ? [...field.power] : undefined;
+	const dPhi = (2 * Math.PI) / columns;
+	const cellOf = (d: Vec3): number => {
+		const theta = Math.acos(Math.min(1, Math.max(-1, d[1])));
+		let phi = Math.atan2(d[2], d[0]);
+		if (phi < 0) phi += 2 * Math.PI;
+		const j = Math.min(rows - 1, Math.floor((theta / Math.PI) * rows));
+		const i = Math.min(columns - 1, Math.floor(phi / dPhi));
+		return j * columns + i;
+	};
+	const radiance = (d: Vec3): Rgb => {
+		const idx = cellOf(d) * 3;
+		return [rgbCopy[idx]!, rgbCopy[idx + 1]!, rgbCopy[idx + 2]!];
+	};
+	return {
+		ok: true,
+		field: {
+			kind: 'lat-long-grid',
+			columns,
+			rows,
+			rgb: rgbCopy,
+			...(powerCopy ? { power: powerCopy } : {}),
+		},
+		sampler: createSkySampler(radiance),
+		radiance,
+		radiancePower: powerCopy ? (d: Vec3) => powerCopy[cellOf(d)]! : null,
+	};
 }
