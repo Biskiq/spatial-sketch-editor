@@ -203,6 +203,7 @@ export type OwnershipLedger = {
 	cancelReservation(handle: RangeReservationHandle): ReleaseResult;
 	releaseReservation(handle: RangeReservationHandle): ReleaseResult;
 	releaseResident(handle: ResidentHoldingHandle): ReleaseResult;
+	isResidentLive(handle: ResidentHoldingHandle): boolean;
 	inspectCommitRight(
 		handle: RangeReservationHandle,
 		expectedSnapshot: AcceptedSnapshot,
@@ -419,7 +420,13 @@ export function createOwnershipLedger(
 		if (record.lifecycle === 'released') return { ok: true, status: 'already-released' };
 		record.lifecycle = 'released';
 		state.residents.delete(handle.holdingId);
+		if (record.onRelease) record.onRelease();
 		return { ok: true, status: 'released' };
+	};
+
+	const isResidentLive = (handle: ResidentHoldingHandle): boolean => {
+		const record = REGISTERED_RESIDENTS.get(handle);
+		return record !== undefined && record.ledger === ledger && record.lifecycle !== 'released';
 	};
 
 	const ledger: OwnershipLedger = Object.freeze({
@@ -496,6 +503,7 @@ export function createOwnershipLedger(
 		cancelReservation: releaseOwnReservation,
 		releaseReservation: releaseOwnReservation,
 		releaseResident,
+		isResidentLive,
 		inspectCommitRight: (handle: RangeReservationHandle, expectedSnapshot: AcceptedSnapshot) =>
 			checkCommitRightInternal(ledger, state, handle, expectedSnapshot),
 	});

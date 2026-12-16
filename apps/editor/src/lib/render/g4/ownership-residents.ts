@@ -29,10 +29,17 @@ export type InternalReservation = {
 	state: 'active' | 'revoked' | 'released' | 'consumed';
 };
 
+export type ResidentOwnerBinding = {
+	readonly token: object;
+	readonly onRelease: () => void;
+};
+
 export type InternalResident = {
 	readonly ledger: OwnershipLedger;
 	readonly handle: ResidentHoldingHandle;
 	readonly sourcePlan: AllocationPlan;
+	readonly ownerToken: object | null;
+	readonly onRelease: (() => void) | null;
 	allocationPlan: AllocationPlan;
 	lifecycle: 'current' | 'retained' | 'released';
 };
@@ -220,6 +227,7 @@ export function commitReservationToResidentInternal(
 	ledger: OwnershipLedger,
 	handle: RangeReservationHandle,
 	expectedSnapshot: AcceptedSnapshot,
+	owner?: ResidentOwnerBinding,
 ): ResidentCommitResult {
 	const state = REGISTERED_LEDGERS.get(ledger);
 	if (!state)
@@ -252,11 +260,14 @@ export function commitReservationToResidentInternal(
 
 	internal.state = 'consumed';
 	state.reservations.delete(handle.reservationId);
+	let replacedExternalCallback: (() => void) | null = null;
 	if (internal.replacesResidentId) {
 		const prior = state.residents.get(internal.replacesResidentId);
 		if (prior && prior.lifecycle !== 'released') {
 			prior.lifecycle = 'released';
 			state.residents.delete(internal.replacesResidentId);
+			const sameOwner = owner !== undefined && prior.ownerToken === owner.token;
+			if (!sameOwner && prior.onRelease) replacedExternalCallback = prior.onRelease;
 		}
 	}
 	const residentHandle: ResidentHoldingHandle = Object.freeze({
@@ -271,11 +282,14 @@ export function commitReservationToResidentInternal(
 		ledger,
 		handle: residentHandle,
 		sourcePlan: internal.retainedSourcePlan,
+		ownerToken: owner?.token ?? null,
+		onRelease: owner?.onRelease ?? null,
 		allocationPlan: residentPlan,
 		lifecycle: 'current',
 	};
 	REGISTERED_RESIDENTS.set(residentHandle, residentRecord);
 	state.residents.set(holdingId, residentRecord);
+	if (replacedExternalCallback) replacedExternalCallback();
 	return Object.freeze({
 		ok: true,
 		handle,
@@ -311,6 +325,7 @@ export function admitResidentHoldingInternal(
 	snapshot: AcceptedSnapshot,
 	kind: ResidentHoldingKind,
 	planInput: AllocationPlan,
+	owner?: ResidentOwnerBinding,
 ): ResidentAdmissionResult {
 	const state = REGISTERED_LEDGERS.get(ledger);
 	if (!state)
@@ -353,6 +368,8 @@ export function admitResidentHoldingInternal(
 		ledger,
 		handle,
 		sourcePlan: freezeContract(planInput),
+		ownerToken: owner?.token ?? null,
+		onRelease: owner?.onRelease ?? null,
 		allocationPlan: residentPlan,
 		lifecycle,
 	};

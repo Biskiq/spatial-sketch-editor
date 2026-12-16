@@ -578,17 +578,29 @@ describe('Correction 2 · Sampling-law-aware uncertainty', () => {
 		if (unbalRead.status === 'measured' && !unbalRead.sourceContributions[0]!.integratedFluxCovarianceBase.ok)
 			expect(unbalRead.sourceContributions[0]!.integratedFluxCovarianceBase.reason).toBe('unequal-replicate-counts');
 
-		// 6. Equal count (2 vs 2) but mismatched RQMC ordinal prefixes ([0, 2) vs [2, 4)) -> MUST withhold!
+		// 6. Equal count (2 vs 2) across a complete 2-replicate design, but mismatched RQMC ordinal prefixes ([0, 2) vs [2, 4)) -> MUST withhold!
+		const rqmcTwoRepPlan = makeSamplingPlan(snap, {
+			sourceId: 'A',
+			baseGain: 1,
+			replicates: [
+				{ replicateId: 'rep-0', randomizationId: 'rand-0' },
+				{ replicateId: 'rep-1', randomizationId: 'rand-1' },
+			],
+			plannedIntervals: [
+				{ replicateId: 'rep-0', sequenceId: 'seq-0', firstOrdinal: 0, count: 4, samplingLaw: { kind: 'rqmc-prefix', lawKey: 'sobol-owen', scrambleKind: 'owen' } },
+				{ replicateId: 'rep-1', sequenceId: 'seq-0', firstOrdinal: 0, count: 4, samplingLaw: { kind: 'rqmc-prefix', lawKey: 'sobol-owen', scrambleKind: 'owen' } },
+			],
+		});
 		const ownMis = createOwnershipLedger(snap, HALL_TRIAL_CEILINGS);
 		const storeMis = createRawMeasureStore({
 			domain,
 			ownership: ownMis,
 			basisLayout: scalarPowerBasis(),
-			plans: [rqmcMultiPlan],
+			plans: [rqmcTwoRepPlan],
 		});
 		const rm0 = ownMis.reserveRange({
 			snapshot: snap,
-			plan: rqmcMultiPlan,
+			plan: rqmcTwoRepPlan,
 			replicateId: 'rep-0',
 			firstOrdinal: 0,
 			count: 2,
@@ -597,7 +609,7 @@ describe('Correction 2 · Sampling-law-aware uncertainty', () => {
 		});
 		const rm1 = ownMis.reserveRange({
 			snapshot: snap,
-			plan: rqmcMultiPlan,
+			plan: rqmcTwoRepPlan,
 			replicateId: 'rep-1',
 			firstOrdinal: 2,
 			count: 2,
@@ -606,12 +618,12 @@ describe('Correction 2 · Sampling-law-aware uncertainty', () => {
 		});
 		if (rm0.ok && rm1.ok) {
 			storeMis.commitRange(rm0.handle, [
-				makeClosedRoot({ plan: rqmcMultiPlan, replicateId: 'rep-0', ordinal: 0, events: [] }),
-				makeClosedRoot({ plan: rqmcMultiPlan, replicateId: 'rep-0', ordinal: 1, events: [] }),
+				makeClosedRoot({ plan: rqmcTwoRepPlan, replicateId: 'rep-0', ordinal: 0, events: [] }),
+				makeClosedRoot({ plan: rqmcTwoRepPlan, replicateId: 'rep-0', ordinal: 1, events: [] }),
 			]);
 			storeMis.commitRange(rm1.handle, [
-				makeClosedRoot({ plan: rqmcMultiPlan, replicateId: 'rep-1', ordinal: 2, events: [] }),
-				makeClosedRoot({ plan: rqmcMultiPlan, replicateId: 'rep-1', ordinal: 3, events: [] }),
+				makeClosedRoot({ plan: rqmcTwoRepPlan, replicateId: 'rep-1', ordinal: 2, events: [] }),
+				makeClosedRoot({ plan: rqmcTwoRepPlan, replicateId: 'rep-1', ordinal: 3, events: [] }),
 			]);
 		}
 		const misRead = storeMis.readRawMeasure({

@@ -2,14 +2,53 @@
  * G4 · Authority 4 sampling-law-aware uncertainty evaluation over committed intervals.
  */
 import { encodeCanonicalTuple } from './contract';
-import type { MomentAccum, ReplicateState } from './measure-types';
+import type {
+	MissingReplicateEntry,
+	MomentAccum,
+	ReplicateState,
+	StoreSnapshotData,
+} from './measure-types';
 import {
 	iidMeanCovariance,
 	replicateMeanCovariance,
 	upperTriangleLength,
 	type MeanCovarianceResult,
 } from './moments';
-import type { SamplingLaw } from './sampling-plan';
+import type { SamplingLaw, SamplingPlanSpec } from './sampling-plan';
+
+/**
+ * Evaluate sampling-design completeness for positive-gain selected sources.
+ * Every replicate declared in each source's SamplingPlanSpec must have at
+ * least one committed launch before a read can report measured (including
+ * measured-zero) status; missing replicates yield pending.
+ */
+export function findMissingDesignReplicates(
+	data: StoreSnapshotData,
+	planSpecsBySource: ReadonlyMap<string, SamplingPlanSpec>,
+	selectedIds: readonly string[],
+	gains: Readonly<Record<string, number>>,
+): {
+	readonly pendingSourceIds: readonly string[];
+	readonly missingReplicates: readonly MissingReplicateEntry[];
+} {
+	const pendingSourceIds: string[] = [];
+	const missingReplicates: MissingReplicateEntry[] = [];
+	for (const sourceId of selectedIds) {
+		if (gains[sourceId]! === 0) continue;
+		const spec = planSpecsBySource.get(sourceId)!;
+		let sourceMissing = false;
+		for (const repSpec of spec.replicates) {
+			const key = encodeCanonicalTuple([sourceId, repSpec.replicateId]);
+			const committed = data.replicates.get(key);
+			if (!committed || committed.roots === 0) {
+				sourceMissing = true;
+				missingReplicates.push({ sourceId, replicateId: repSpec.replicateId });
+			}
+		}
+		if (sourceMissing) pendingSourceIds.push(sourceId);
+	}
+	return { pendingSourceIds, missingReplicates };
+}
 
 function classifyReplicateLaw(
 	rep: ReplicateState,

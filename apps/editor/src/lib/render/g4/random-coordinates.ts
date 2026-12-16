@@ -7,8 +7,12 @@
 import {
 	G4_DIMENSION_MAP_VERSION,
 	encodeCanonicalTuple,
+	issue,
+	isNonEmptyString,
 	isNonNegativeInteger,
+	isPlainObject,
 	type G4IdentityVersion,
+	type ValidationIssue,
 } from './contract';
 
 export const SAMPLING_PURPOSES = [
@@ -21,9 +25,152 @@ export const SAMPLING_PURPOSES = [
 ] as const;
 
 export type SamplingPurpose = (typeof SAMPLING_PURPOSES)[number];
+export type PilotSamplingPurpose = 'discovery' | 'split-a' | 'split-b' | 'training';
+
+export type ProposalOrigin =
+	| { readonly kind: 'analytic-fixed' }
+	| {
+			readonly kind: 'frozen-pilot';
+			readonly pilotPurpose: PilotSamplingPurpose;
+			readonly pilotMeasurementEpoch: string;
+			readonly pilotDesignEpoch: string;
+			readonly pilotRandomizationIds: readonly string[];
+	  }
+	| {
+			readonly kind: 'in-sample-fitted';
+			readonly fittedMeasurementEpoch: string;
+	  };
 
 export function isEstimationPurpose(purpose: SamplingPurpose): boolean {
 	return purpose === 'estimation' || purpose === 'external-audit';
+}
+
+/** Validate proposal origin and enforce independent frozen estimation epoch separation. */
+export function validateProposalOrigin(
+	origin: unknown,
+	context: {
+		readonly purpose: unknown;
+		readonly measurementEpoch: unknown;
+		readonly proposalEpoch: unknown;
+		readonly designEpoch: unknown;
+		readonly randomizationIds: ReadonlySet<string>;
+	},
+	path: string,
+	issues: ValidationIssue[],
+): void {
+	const isEst =
+		typeof context.purpose === 'string' && isEstimationPurpose(context.purpose as SamplingPurpose);
+	if (
+		isEst &&
+		isNonEmptyString(context.proposalEpoch) &&
+		isNonEmptyString(context.measurementEpoch) &&
+		context.proposalEpoch === context.measurementEpoch
+	) {
+		issues.push(
+			issue(
+				`${path.replace(/\.proposalOrigin$/, '')}.proposalEpoch`,
+				'proposal-epoch-collides-with-measurement-epoch',
+				'Estimation proposalEpoch must be frozen independently from measurementEpoch.',
+			),
+		);
+	}
+	if (origin === undefined) return;
+	if (!isPlainObject(origin)) {
+		issues.push(issue(path, 'invalid-proposal-origin', 'proposalOrigin must be a plain object.'));
+		return;
+	}
+	if (origin.kind === 'analytic-fixed') return;
+	if (origin.kind === 'in-sample-fitted') {
+		if (!isNonEmptyString(origin.fittedMeasurementEpoch))
+			issues.push(
+				issue(
+					`${path}.fittedMeasurementEpoch`,
+					'invalid-fitted-epoch',
+					'fittedMeasurementEpoch must be nonempty.',
+				),
+			);
+		if (isEst)
+			issues.push(
+				issue(
+					path,
+					'self-fitted-estimation-epoch',
+					'A proposal fitted on its own reported samples cannot enter independent estimation.',
+				),
+			);
+		return;
+	}
+	if (origin.kind === 'frozen-pilot') {
+		const validPilots: readonly string[] = ['discovery', 'split-a', 'split-b', 'training'];
+		if (!isNonEmptyString(origin.pilotPurpose) || !validPilots.includes(origin.pilotPurpose))
+			issues.push(
+				issue(
+					`${path}.pilotPurpose`,
+					'invalid-pilot-purpose',
+					'pilotPurpose must be discovery, split-a, split-b or training.',
+				),
+			);
+		if (!isNonEmptyString(origin.pilotMeasurementEpoch))
+			issues.push(
+				issue(
+					`${path}.pilotMeasurementEpoch`,
+					'invalid-pilot-epoch',
+					'pilotMeasurementEpoch is required.',
+				),
+			);
+		if (!isNonEmptyString(origin.pilotDesignEpoch))
+			issues.push(
+				issue(
+					`${path}.pilotDesignEpoch`,
+					'invalid-pilot-design-epoch',
+					'pilotDesignEpoch is required.',
+				),
+			);
+		const hasValidPilotRids =
+			Array.isArray(origin.pilotRandomizationIds) &&
+			origin.pilotRandomizationIds.length > 0 &&
+			origin.pilotRandomizationIds.every(isNonEmptyString);
+		if (!hasValidPilotRids) {
+			issues.push(
+				issue(
+					`${path}.pilotRandomizationIds`,
+					'invalid-pilot-randomizations',
+					'pilotRandomizationIds must be nonempty strings.',
+				),
+			);
+		}
+		if (isEst) {
+			if (origin.pilotMeasurementEpoch === context.measurementEpoch)
+				issues.push(
+					issue(
+						`${path}.pilotMeasurementEpoch`,
+						'self-fitted-estimation-epoch',
+						'Frozen pilot measurementEpoch cannot equal reported estimation measurementEpoch.',
+					),
+				);
+			if (origin.pilotDesignEpoch === context.designEpoch)
+				issues.push(
+					issue(
+						`${path}.pilotDesignEpoch`,
+						'shared-pilot-design-epoch',
+						'Frozen pilot designEpoch cannot equal reported estimation designEpoch.',
+					),
+				);
+			if (hasValidPilotRids) {
+				for (const rid of origin.pilotRandomizationIds as readonly string[]) {
+					if (context.randomizationIds.has(rid))
+						issues.push(
+							issue(
+								`${path}.pilotRandomizationIds`,
+								'shared-pilot-randomization',
+								`Pilot randomization "${rid}" cannot be reused for reported estimation.`,
+							),
+						);
+				}
+			}
+		}
+		return;
+	}
+	issues.push(issue(`${path}.kind`, 'unknown-proposal-origin', 'Unknown proposalOrigin kind.'));
 }
 
 export const RANDOM_ROLES = [

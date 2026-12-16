@@ -112,8 +112,17 @@ export type ScopedFunctional =
 	  };
 
 export type SupportSelector =
-	| { readonly kind: 'address'; readonly address: SurfaceAddress; readonly domainKey?: string }
-	| { readonly kind: 'leaf'; readonly leafId: string };
+	| {
+			readonly kind: 'address';
+			readonly address: SurfaceAddress;
+			readonly domainKey?: string;
+			readonly expectedPartitionGeneration?: string;
+	  }
+	| {
+			readonly kind: 'leaf';
+			readonly leafId: string;
+			readonly expectedPartitionGeneration?: string;
+	  };
 
 export type RawReadRequest = {
 	readonly support: SupportSelector;
@@ -125,6 +134,7 @@ export type RawReadRequest = {
 
 export type DomainIntegralRequest = {
 	readonly domainKey?: string;
+	readonly expectedPartitionGeneration?: string;
 	readonly functional: ScopedFunctional;
 	readonly sourceFilter: readonly string[] | null;
 	readonly gains: Readonly<Record<string, number>>;
@@ -146,12 +156,18 @@ export type SourceContributionSummary = {
 	readonly integratedFluxCovarianceBase: MeanCovarianceResult;
 };
 
+export type MissingReplicateEntry = {
+	readonly sourceId: string;
+	readonly replicateId: string;
+};
+
 export type ScopedRawReadResult =
 	| {
 			readonly status: 'pending';
 			readonly generation: number;
 			readonly leafId: string;
 			readonly pendingSourceIds: readonly string[];
+			readonly missingReplicates: readonly MissingReplicateEntry[];
 			readonly reason: string;
 	  }
 	| {
@@ -181,6 +197,7 @@ export type ScopedDomainIntegralResult =
 			readonly generation: number;
 			readonly domainKey: string;
 			readonly pendingSourceIds: readonly string[];
+			readonly missingReplicates: readonly MissingReplicateEntry[];
 			readonly reason: string;
 	  }
 	| {

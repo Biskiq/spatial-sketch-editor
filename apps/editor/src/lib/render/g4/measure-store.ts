@@ -43,6 +43,7 @@ import {
 	type SourceReplicateCount,
 	type SourceTotalCount,
 	type SpectralDualMapper,
+	type StoreSnapshotData,
 	type SupportSelector,
 } from './measure-types';
 import {
@@ -103,6 +104,9 @@ type StoreRuntime = {
 	readonly replicates: Map<string, ReplicateState>;
 	readonly committedLaunchKeys: Set<string>;
 	readonly residentHandles: ResidentHoldingHandle[];
+	readonly ownerToken: object;
+	readonly retire: () => void;
+	readonly isRetired: () => boolean;
 	generation: number;
 	isProvisional: boolean;
 	omittedMassBound: number;
@@ -115,7 +119,7 @@ function commitRangeOnRuntime(
 	reservation: RangeReservationHandle,
 	rawRoots: readonly unknown[],
 ): RangeCommitResult {
-	if (rt.storeReleased)
+	if (rt.isRetired())
 		return freezeContract({
 			ok: false,
 			reason: 'store-released',
@@ -208,6 +212,7 @@ function commitRangeOnRuntime(
 		rt.config.ownership,
 		reservation,
 		rt.domainSnapshot,
+		{ token: rt.ownerToken, onRelease: rt.retire },
 	);
 	if (!committedRight.ok)
 		return freezeContract({
@@ -219,6 +224,11 @@ function commitRangeOnRuntime(
 
 	rt.replicates.set(repKey, staged.stagedRep);
 	for (const entry of ordered) rt.committedLaunchKeys.add(entry.root.launchKey);
+	// Drop any same-store holding atomically replaced by this commit before recording the new handle.
+	for (let i = rt.residentHandles.length - 1; i >= 0; i--) {
+		if (!rt.config.ownership.isResidentLive(rt.residentHandles[i]!))
+			rt.residentHandles.splice(i, 1);
+	}
 	rt.residentHandles.push(committedRight.residentHandle);
 	rt.isProvisional = staged.nextProvisional;
 	rt.omittedMassBound = staged.nextOmittedMassBound;
@@ -286,7 +296,7 @@ function tryCreateReadSnapshotOnRuntime(
 	rt: StoreRuntime,
 	allocationPlanInput?: AllocationPlan,
 ): ReadSnapshotResult {
-	if (rt.storeReleased)
+	if (rt.isRetired())
 		return freezeContract({
 			ok: false,
 			reason: 'store-released',
@@ -307,11 +317,22 @@ function tryCreateReadSnapshotOnRuntime(
 		const fp = summarizeResidentFootprintInternal(rt.config.ownership, rt.residentHandles);
 		snapshotPlan = buildSnapshotAllocationPlan(rt.generation, rt.nextSnapshotSeq++, fp);
 	}
+	let snapReleased = false;
+	let snapData: StoreSnapshotData | null = null;
+	const retireSnap = (): void => {
+		snapReleased = true;
+		snapData?.replicates.clear();
+	};
+	const snapOwnerToken = Object.freeze({});
 	const admitted = admitResidentHoldingInternal(
 		rt.config.ownership,
 		rt.domainSnapshot,
 		'retained-snapshot',
 		snapshotPlan,
+		{
+			token: snapOwnerToken,
+			onRelease: retireSnap,
+		},
 	);
 	if (!admitted.ok)
 		return freezeContract({
@@ -320,8 +341,9 @@ function tryCreateReadSnapshotOnRuntime(
 			message: admitted.message,
 			...(admitted.refusal ? { refusal: admitted.refusal } : {}),
 		});
-	let snapReleased = false;
+	const isSnapReleased = () => snapReleased || !rt.config.ownership.isResidentLive(admitted.handle);
 	const snap = cloneStoreState(rt.generation, rt.isProvisional, rt.omittedMassBound, rt.replicates);
+	snapData = snap;
 	const reader = createMeasureReader(
 		snap,
 		rt.config.domain,
@@ -332,10 +354,13 @@ function tryCreateReadSnapshotOnRuntime(
 		false,
 		{
 			residentHoldingId: admitted.handle.holdingId,
-			isReleased: () => snapReleased,
+			isReleased: isSnapReleased,
 			release: () => {
-				if (snapReleased) return { ok: true, status: 'already-released' };
-				snapReleased = true;
+				if (isSnapReleased()) {
+					retireSnap();
+					return { ok: true, status: 'already-released' };
+				}
+				retireSnap();
 				return rt.config.ownership.releaseResident(admitted.handle);
 			},
 		},
@@ -355,6 +380,8 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 		throw new Error('RawMeasureStore requires a registered OwnershipLedger.');
 	const layout = freezeContract(assertValid('BasisLayout', readBasisLayout(config.basisLayout)));
 	const domainSnapshot = getRegisteredDomainSnapshot(config.domain)!;
+	if (!config.ownership.isCurrentSnapshot(domainSnapshot))
+		throw new Error('RawMeasureStore domain snapshot is stale relative to OwnershipLedger.');
 	const basisUnitIssues = validateBasisUnitsCompatibility(layout, domainSnapshot.units.source);
 	if (basisUnitIssues.length > 0)
 		throw new G4ContractError(
@@ -383,6 +410,10 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 			);
 		if (!isEstimationPurpose(spec.purpose))
 			throw new Error(`Non-estimation purpose "${spec.purpose}" cannot enter RawMeasureStore.`);
+		if (spec.proposalOrigin?.kind === 'in-sample-fitted')
+			throw new Error(
+				`Source "${spec.sourceId}" proposal was fitted on its own reported samples and cannot enter RawMeasureStore.`,
+			);
 		if (!samePowerBasis(spec.units, domainSnapshot.units.source))
 			throw new Error(
 				`Source "${spec.sourceId}" units disagree with accepted snapshot power basis.`,
@@ -393,6 +424,24 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 		planSpecsBySource.set(spec.sourceId, spec);
 	}
 
+	const residentHandles: ResidentHoldingHandle[] = [];
+	const ownerToken = Object.freeze({});
+	const retireStore = (): void => {
+		if (rt.storeReleased) return;
+		rt.storeReleased = true;
+		const handles = rt.residentHandles.splice(0, rt.residentHandles.length);
+		rt.replicates.clear();
+		rt.committedLaunchKeys.clear();
+		for (const handle of handles) rt.config.ownership.releaseResident(handle);
+	};
+	const isStoreRetired = (): boolean => {
+		if (rt.storeReleased) return true;
+		if (rt.residentHandles.some((h) => !rt.config.ownership.isResidentLive(h))) {
+			retireStore();
+			return true;
+		}
+		return false;
+	};
 	const rt: StoreRuntime = {
 		config,
 		layout,
@@ -402,7 +451,10 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 		allSourceIds: Object.freeze([...plansBySource.keys()].sort(compareCodeUnits)),
 		replicates: new Map<string, ReplicateState>(),
 		committedLaunchKeys: new Set<string>(),
-		residentHandles: [],
+		residentHandles,
+		ownerToken,
+		retire: retireStore,
+		isRetired: isStoreRetired,
 		generation: 0,
 		isProvisional: false,
 		omittedMassBound: 0,
@@ -411,9 +463,8 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 	};
 
 	const releaseStore = (): ReleaseResult => {
-		if (rt.storeReleased) return { ok: true, status: 'already-released' };
-		rt.storeReleased = true;
-		for (const handle of rt.residentHandles) rt.config.ownership.releaseResident(handle);
+		if (isStoreRetired()) return { ok: true, status: 'already-released' };
+		retireStore();
 		return { ok: true, status: 'released' };
 	};
 
@@ -431,15 +482,16 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 			rt.planSpecsBySource,
 			rt.allSourceIds,
 			true,
-			{ residentHoldingId: null, isReleased: () => rt.storeReleased, release: releaseStore },
+			{ residentHoldingId: null, isReleased: isStoreRetired, release: releaseStore },
 		);
 
 	return Object.freeze({
 		contract: 'g4-raw-measure-store/v1',
 		getGeneration: () => rt.generation,
-		isReleased: () => rt.storeReleased,
+		isReleased: isStoreRetired,
 		release: releaseStore,
-		listResidentHandles: () => Object.freeze([...rt.residentHandles]),
+		listResidentHandles: () =>
+			Object.freeze(rt.residentHandles.filter((h) => rt.config.ownership.isResidentLive(h))),
 		commitRange: (reservation: RangeReservationHandle, rawRoots: readonly unknown[]) =>
 			commitRangeOnRuntime(rt, reservation, rawRoots),
 		getCommittedCounts: () => liveReader().getCommittedCounts(),

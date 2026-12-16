@@ -33,7 +33,7 @@ import {
 	type SourceReplicateCount,
 	type StoreSnapshotData,
 } from './measure-types';
-import { evaluateDesignCovariance } from './measure-uncertainty';
+import { evaluateDesignCovariance, findMissingDesignReplicates } from './measure-uncertainty';
 
 type ReaderContext = {
 	readonly data: StoreSnapshotData;
@@ -114,6 +114,19 @@ function deriveReplayFromContext(
 	ctx: ReaderContext,
 	sourceId: string,
 ): ValidationResult<SerializedReplayMetadata> {
+	if (ctx.isReleased())
+		return {
+			ok: false,
+			issues: [
+				issue(
+					'$',
+					ctx.checkLiveCurrency ? 'store-released' : 'snapshot-released',
+					ctx.checkLiveCurrency
+						? 'Replay metadata unavailable because RawMeasureStore was released.'
+						: 'Replay metadata unavailable because read snapshot was released.',
+				),
+			],
+		};
 	const spec = ctx.planSpecsBySource.get(sourceId);
 	if (!spec)
 		return {
@@ -135,6 +148,7 @@ function deriveReplayFromContext(
 			samplingRecipeKey: spec.samplingRecipeKey,
 			proposalEpoch: spec.proposalEpoch,
 			proposalKeys: spec.proposalKeys,
+			...(spec.proposalOrigin ? { proposalOrigin: spec.proposalOrigin } : {}),
 			purpose: spec.purpose,
 			designEpoch: spec.designEpoch,
 			units: spec.units,
@@ -146,68 +160,117 @@ function deriveReplayFromContext(
 	};
 }
 
-function readRawMeasureFromContext(
+function unavailableRead(
+	generation: number,
+	reason: string,
+	allowedFallback: string,
+	message: string,
+) {
+	return freezeContract({
+		status: 'unavailable' as const,
+		generation,
+		reason,
+		allowedFallback,
+		message,
+	});
+}
+
+function validateReadPreflight(
 	ctx: ReaderContext,
-	request: RawReadRequest,
-): ScopedRawReadResult {
+	request: {
+		readonly functional: RawReadRequest['functional'];
+		readonly sourceFilter: readonly string[] | null;
+		readonly gains: Readonly<Record<string, number>>;
+		readonly allowProvisional?: boolean;
+	},
+) {
+	const g = ctx.data.generation;
 	if (ctx.isReleased())
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: ctx.checkLiveCurrency ? 'store-released' : 'snapshot-released',
-			allowedFallback: 'rebind-to-current-snapshot',
-			message: ctx.checkLiveCurrency
-				? 'Live read refused because RawMeasureStore was released.'
-				: 'Read snapshot was released and its memory is no longer resident.',
-		});
+		return {
+			ok: false as const,
+			unavailable: unavailableRead(
+				g,
+				ctx.checkLiveCurrency ? 'store-released' : 'snapshot-released',
+				'rebind-to-current-snapshot',
+				ctx.checkLiveCurrency
+					? 'Live read refused because RawMeasureStore was released.'
+					: 'Read snapshot was released and its memory is no longer resident.',
+			),
+		};
 	const domainSnapshot = getRegisteredDomainSnapshot(ctx.domain)!;
 	if (ctx.checkLiveCurrency && !ctx.ownership.isCurrentSnapshot(domainSnapshot))
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: 'stale-snapshot',
-			allowedFallback: 'rebind-to-current-snapshot',
-			message: 'Live read refused because accepted snapshot is no longer current.',
-		});
+		return {
+			ok: false as const,
+			unavailable: unavailableRead(
+				g,
+				'stale-snapshot',
+				'rebind-to-current-snapshot',
+				'Live read refused because accepted snapshot is no longer current.',
+			),
+		};
 	if (ctx.data.isProvisional && request.allowProvisional !== true)
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: 'provisional-not-permitted',
-			allowedFallback: 'explicit-provisional-route-or-retrace',
-			message:
+		return {
+			ok: false as const,
+			unavailable: unavailableRead(
+				g,
+				'provisional-not-permitted',
+				'explicit-provisional-route-or-retrace',
 				'Store contains bounded truncated roots and caller did not permit provisional reads.',
-		});
+			),
+		};
 	const funcCheck = projectFunctionalVector(
 		new Array<number>(ctx.layout.dimension).fill(0),
 		ctx.layout,
 		request.functional,
 	);
 	if (!funcCheck.ok)
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: funcCheck.issues[0]!.code,
-			allowedFallback: 'explicit-transport-or-compatible-basis',
-			message: funcCheck.issues[0]!.message,
-		});
+		return {
+			ok: false as const,
+			unavailable: unavailableRead(
+				g,
+				funcCheck.issues[0]!.code,
+				'explicit-transport-or-compatible-basis',
+				funcCheck.issues[0]!.message,
+			),
+		};
 	const filterRes = validateSourceFilterAndGains(
 		request.sourceFilter,
 		request.gains,
 		ctx.allSourceIds,
 	);
 	if (!filterRes.ok)
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: filterRes.issues[0]!.code,
-			allowedFallback: 'fix-request-source-filter',
-			message: filterRes.issues[0]!.message,
-		});
+		return {
+			ok: false as const,
+			unavailable: unavailableRead(
+				g,
+				filterRes.issues[0]!.code,
+				'fix-request-source-filter',
+				filterRes.issues[0]!.message,
+			),
+		};
+	return {
+		ok: true as const,
+		selectedIds: filterRes.value,
+		channelUnits: funcCheck.value.units,
+		outDim: funcCheck.value.values.length,
+	};
+}
+
+function readRawMeasureFromContext(
+	ctx: ReaderContext,
+	request: RawReadRequest,
+): ScopedRawReadResult {
+	const pre = validateReadPreflight(ctx, request);
+	if (!pre.ok) return pre.unavailable;
+	const { selectedIds, channelUnits, outDim } = pre;
 	const resolved =
 		request.support.kind === 'leaf'
-			? ctx.domain.resolveLeaf(request.support.leafId)
-			: ctx.domain.resolvePoint(request.support.address, request.support.domainKey);
+			? ctx.domain.resolveLeaf(request.support.leafId, request.support.expectedPartitionGeneration)
+			: ctx.domain.resolvePoint(
+					request.support.address,
+					request.support.domainKey,
+					request.support.expectedPartitionGeneration,
+				);
 	if (!resolved.ok)
 		return freezeContract({
 			status: 'unavailable',
@@ -217,21 +280,22 @@ function readRawMeasureFromContext(
 			message: resolved.message,
 		});
 	const support = resolved.support;
-	const selectedIds = filterRes.value;
-	const pendingIds = selectedIds.filter((id) => {
-		if (request.gains[id]! === 0) return false;
-		return collectSourceReplicates(ctx.data, id).reduce((acc, r) => acc + r.roots, 0) === 0;
-	});
-	if (pendingIds.length > 0)
+	const { pendingSourceIds, missingReplicates } = findMissingDesignReplicates(
+		ctx.data,
+		ctx.planSpecsBySource,
+		selectedIds,
+		request.gains,
+	);
+	if (pendingSourceIds.length > 0)
 		return freezeContract({
 			status: 'pending',
 			generation: ctx.data.generation,
 			leafId: support.leafId,
-			pendingSourceIds: pendingIds,
-			reason: `Positive-gain source(s) ${pendingIds.join(', ')} have zero committed launches.`,
+			pendingSourceIds,
+			missingReplicates,
+			reason: `Positive-gain source(s) ${pendingSourceIds.join(', ')} are missing committed launches for required design replicate(s).`,
 		});
 
-	const outDim = funcCheck.value.values.length;
 	const combinedDensity = new Array<number>(outDim).fill(0);
 	const combinedIntegratedFlux = new Array<number>(outDim).fill(0);
 	const sourceContributions: SourceContributionSummary[] = [];
@@ -334,11 +398,14 @@ function readRawMeasureFromContext(
 		basisKey: ctx.layoutKey,
 		support,
 		selectedSourceIds: selectedIds,
-		channelUnits: funcCheck.value.units,
+		channelUnits,
 		sourceContributions,
 		combinedDensity,
 		combinedIntegratedFlux,
-		isSampledZero: combinedDensity.every((v) => v === 0),
+		isSampledZero:
+			!ctx.data.isProvisional &&
+			combinedDensity.every((v) => v === 0) &&
+			selectedIds.some((id) => request.gains[id]! > 0),
 		omittedMassBound: ctx.data.omittedMassBound,
 	});
 }
@@ -347,16 +414,9 @@ function readDomainIntegralFromContext(
 	ctx: ReaderContext,
 	request: DomainIntegralRequest,
 ): ScopedDomainIntegralResult {
-	if (ctx.isReleased())
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: ctx.checkLiveCurrency ? 'store-released' : 'snapshot-released',
-			allowedFallback: 'rebind-to-current-snapshot',
-			message: ctx.checkLiveCurrency
-				? 'Live read refused because RawMeasureStore was released.'
-				: 'Read snapshot was released and its memory is no longer resident.',
-		});
+	const pre = validateReadPreflight(ctx, request);
+	if (!pre.ok) return pre.unavailable;
+	const { selectedIds, channelUnits, outDim } = pre;
 	const domainKeys = ctx.domain.listDomainKeys();
 	const targetDomain = request.domainKey ?? (domainKeys.length === 1 ? domainKeys[0] : undefined);
 	if (!targetDomain || !domainKeys.includes(targetDomain))
@@ -367,68 +427,34 @@ function readDomainIntegralFromContext(
 			allowedFallback: 'specify-domain-key',
 			message: 'Target domain key is missing or ambiguous.',
 		});
-	const domainSnapshot = getRegisteredDomainSnapshot(ctx.domain)!;
-	if (ctx.checkLiveCurrency && !ctx.ownership.isCurrentSnapshot(domainSnapshot))
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: 'stale-snapshot',
-			allowedFallback: 'rebind-to-current-snapshot',
-			message: 'Live read refused because accepted snapshot is no longer current.',
-		});
-	if (ctx.data.isProvisional && request.allowProvisional !== true)
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: 'provisional-not-permitted',
-			allowedFallback: 'explicit-provisional-route-or-retrace',
-			message: 'Store contains bounded truncated roots.',
-		});
-	const funcCheck = projectFunctionalVector(
-		new Array<number>(ctx.layout.dimension).fill(0),
-		ctx.layout,
-		request.functional,
-	);
-	if (!funcCheck.ok)
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: funcCheck.issues[0]!.code,
-			allowedFallback: 'compatible-basis',
-			message: funcCheck.issues[0]!.message,
-		});
-	const filterRes = validateSourceFilterAndGains(
-		request.sourceFilter,
+	const supportedLeaves: ResolvedSupport[] = [];
+	for (const leafId of ctx.domain.listLeafIds()) {
+		const res = ctx.domain.resolveLeaf(leafId, request.expectedPartitionGeneration);
+		if (!res.ok && res.reason === 'stale-partition-generation')
+			return freezeContract({
+				status: 'unavailable',
+				generation: ctx.data.generation,
+				reason: res.reason,
+				allowedFallback: 'rebind-to-current-snapshot',
+				message: res.message,
+			});
+		if (res.ok && res.support.domainKey === targetDomain) supportedLeaves.push(res.support);
+	}
+	const { pendingSourceIds, missingReplicates } = findMissingDesignReplicates(
+		ctx.data,
+		ctx.planSpecsBySource,
+		selectedIds,
 		request.gains,
-		ctx.allSourceIds,
 	);
-	if (!filterRes.ok)
-		return freezeContract({
-			status: 'unavailable',
-			generation: ctx.data.generation,
-			reason: filterRes.issues[0]!.code,
-			allowedFallback: 'fix-source-filter',
-			message: filterRes.issues[0]!.message,
-		});
-	const selectedIds = filterRes.value;
-	const pendingIds = selectedIds.filter((id) => {
-		if (request.gains[id]! === 0) return false;
-		return collectSourceReplicates(ctx.data, id).reduce((acc, r) => acc + r.roots, 0) === 0;
-	});
-	if (pendingIds.length > 0)
+	if (pendingSourceIds.length > 0)
 		return freezeContract({
 			status: 'pending',
 			generation: ctx.data.generation,
 			domainKey: targetDomain,
-			pendingSourceIds: pendingIds,
-			reason: `Positive-gain source(s) ${pendingIds.join(', ')} have zero committed launches.`,
+			pendingSourceIds,
+			missingReplicates,
+			reason: `Positive-gain source(s) ${pendingSourceIds.join(', ')} are missing committed launches for required design replicate(s).`,
 		});
-	const supportedLeaves: ResolvedSupport[] = [];
-	for (const leafId of ctx.domain.listLeafIds()) {
-		const res = ctx.domain.resolveLeaf(leafId);
-		if (res.ok && res.support.domainKey === targetDomain) supportedLeaves.push(res.support);
-	}
-	const outDim = funcCheck.value.values.length;
 	const combinedIntegratedFlux = new Array<number>(outDim).fill(0);
 	const sourceContributions: {
 		readonly sourceId: string;
@@ -460,7 +486,7 @@ function readDomainIntegralFromContext(
 		const totalMisses = reps.reduce((acc, r) => acc + r.misses, 0);
 		const sumF = new Array<number>(ctx.layout.dimension).fill(0);
 		for (const rep of reps) {
-			const domAcc = rep.byDomain.get(targetDomain);
+			const domAcc = rep.byDomain.get(targetDomain!);
 			if (!domAcc) continue;
 			for (let i = 0; i < ctx.layout.dimension; i++) sumF[i] = sumF[i]! + domAcc.sumX[i]!;
 		}
@@ -498,7 +524,7 @@ function readDomainIntegralFromContext(
 				message: 'Gain-recombined domain integral overflowed finite range.',
 			});
 		const integratedCovarianceBase = evaluateDesignCovariance(reps, ctx.layout.dimension, (rep) =>
-			rep.byDomain.get(targetDomain),
+			rep.byDomain.get(targetDomain!),
 		);
 		sourceContributions.push({
 			sourceId,
@@ -516,14 +542,17 @@ function readDomainIntegralFromContext(
 		status: ctx.data.isProvisional ? 'provisional' : 'measured',
 		generation: ctx.data.generation,
 		basisKey: ctx.layoutKey,
-		domainKey: targetDomain,
+		domainKey: targetDomain!,
 		leafIds: supportedLeaves.map((s) => s.leafId),
 		totalCoveredAreaM2: supportedLeaves.reduce((acc, s) => acc + s.coveredAreaM2, 0),
 		selectedSourceIds: selectedIds,
-		channelUnits: funcCheck.value.units,
+		channelUnits,
 		sourceContributions,
 		combinedIntegratedFlux,
-		isSampledZero: combinedIntegratedFlux.every((v) => v === 0),
+		isSampledZero:
+			!ctx.data.isProvisional &&
+			combinedIntegratedFlux.every((v) => v === 0) &&
+			selectedIds.some((id) => request.gains[id]! > 0),
 		omittedMassBound: ctx.data.omittedMassBound,
 	});
 }

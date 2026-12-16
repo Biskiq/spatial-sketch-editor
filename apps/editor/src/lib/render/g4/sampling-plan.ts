@@ -27,9 +27,12 @@ import {
 	launchDimension,
 	launchIdentityKey,
 	randomCoordinateKey,
+	validateProposalOrigin,
 	type BounceDimensionSlot,
 	type LaunchDimensionSlot,
 	type LaunchIdentity,
+	type PilotSamplingPurpose,
+	type ProposalOrigin,
 	type RandomCoordinate,
 	type RandomRole,
 	type SamplingPurpose,
@@ -54,10 +57,13 @@ export {
 	randomCoordinateKey,
 	readSamplingPlanSpec,
 	validateCheckedOrdinalIntervals,
+	validateProposalOrigin,
 	validateSamplingPlanSpec,
 	type BounceDimensionSlot,
 	type LaunchDimensionSlot,
 	type LaunchIdentity,
+	type PilotSamplingPurpose,
+	type ProposalOrigin,
 	type RandomCoordinate,
 	type RandomRole,
 	type SamplingPurpose,
@@ -148,6 +154,7 @@ export type SamplingPlanSpec = {
 	readonly pdfFamily: string;
 	readonly proposalEpoch: string;
 	readonly proposalKeys: readonly string[];
+	readonly proposalOrigin?: ProposalOrigin;
 	readonly designKind: SamplingDesignKind;
 	readonly purpose: SamplingPurpose;
 	readonly designEpoch: string;

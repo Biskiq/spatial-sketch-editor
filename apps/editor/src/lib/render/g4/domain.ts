@@ -112,6 +112,7 @@ export type SupportResolutionResult =
 				| 'mesh-revision-mismatch'
 				| 'parity-mismatch'
 				| 'coverage-revision-mismatch'
+				| 'stale-partition-generation'
 				| 'ambiguous-domain'
 				| 'outside-domain-support'
 				| 'unknown-leaf'
@@ -129,8 +130,12 @@ export type AcceptedDomain = {
 	getSnapshot(): AcceptedSnapshot;
 	listLeafIds(): readonly string[];
 	listDomainKeys(): readonly string[];
-	resolvePoint(address: unknown, domainKey?: string): SupportResolutionResult;
-	resolveLeaf(leafId: string): SupportResolutionResult;
+	resolvePoint(
+		address: unknown,
+		domainKey?: string,
+		expectedPartitionGeneration?: string,
+	): SupportResolutionResult;
+	resolveLeaf(leafId: string, expectedPartitionGeneration?: string): SupportResolutionResult;
 };
 
 type DomainRecord = {
@@ -244,7 +249,16 @@ export function createAcceptedDomain(
 		getSnapshot: () => freezeContract(record.snapshot),
 		listLeafIds: () => freezeContract([...leafIds]),
 		listDomainKeys: () => freezeContract([...domainKeys]),
-		resolveLeaf(leafId: string): SupportResolutionResult {
+		resolveLeaf(leafId: string, expectedPartitionGeneration?: string): SupportResolutionResult {
+			if (
+				expectedPartitionGeneration !== undefined &&
+				expectedPartitionGeneration !== record.partition.partitionGeneration
+			)
+				return freezeContract({
+					ok: false,
+					reason: 'stale-partition-generation',
+					message: `Expected partition generation ${expectedPartitionGeneration}, got ${record.partition.partitionGeneration}.`,
+				});
 			if (!isNonEmptyString(leafId))
 				return freezeContract({
 					ok: false,
@@ -261,7 +275,20 @@ export function createAcceptedDomain(
 				});
 			return buildResolvedLeafResult(leaf, record);
 		},
-		resolvePoint(rawAddress: unknown, domainKey?: string): SupportResolutionResult {
+		resolvePoint(
+			rawAddress: unknown,
+			domainKey?: string,
+			expectedPartitionGeneration?: string,
+		): SupportResolutionResult {
+			if (
+				expectedPartitionGeneration !== undefined &&
+				expectedPartitionGeneration !== record.partition.partitionGeneration
+			)
+				return freezeContract({
+					ok: false,
+					reason: 'stale-partition-generation',
+					message: `Expected partition generation ${expectedPartitionGeneration}, got ${record.partition.partitionGeneration}.`,
+				});
 			const addrResult = readSurfaceAddress(rawAddress);
 			if (!addrResult.ok)
 				return freezeContract({

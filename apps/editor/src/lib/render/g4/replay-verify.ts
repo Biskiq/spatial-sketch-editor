@@ -11,7 +11,7 @@ import {
 	type ValidationIssue,
 } from './contract';
 import type { G4_BRANCH_MAP_VERSION, G4_DIMENSION_MAP_VERSION } from './contract';
-import type { SamplingPurpose } from './random-coordinates';
+import type { ProposalOrigin, SamplingPurpose } from './random-coordinates';
 import {
 	getRegisteredPlanSpec,
 	type ReplicateRandomization,
@@ -46,6 +46,7 @@ export type SerializedReplayMetadata = {
 	readonly samplingRecipeKey: string;
 	readonly proposalEpoch: string;
 	readonly proposalKeys: readonly string[];
+	readonly proposalOrigin?: ProposalOrigin;
 	readonly purpose: SamplingPurpose;
 	readonly designEpoch: string;
 	readonly units: SourceUnits;
@@ -178,6 +179,17 @@ export function verifyReplayMetadata(
 				`${path}.spectralSampling`,
 				'replay-spectral-sampling-mismatch',
 				'Replay spectral sampling specification disagrees with plan.',
+			),
+		);
+	if (
+		encodeCanonicalTuple([metadata.proposalOrigin ?? null]) !==
+		encodeCanonicalTuple([spec.proposalOrigin ?? null])
+	)
+		issues.push(
+			issue(
+				`${path}.proposalOrigin`,
+				'replay-proposal-origin-mismatch',
+				'Replay proposalOrigin disagrees with plan.',
 			),
 		);
 	if (encodeCanonicalTuple([metadata.replicates]) !== encodeCanonicalTuple([spec.replicates]))

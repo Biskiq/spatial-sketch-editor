@@ -17,7 +17,11 @@ import {
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
-import { SAMPLING_PURPOSES, type SamplingPurpose } from './random-coordinates';
+import {
+	SAMPLING_PURPOSES,
+	validateProposalOrigin,
+	type SamplingPurpose,
+} from './random-coordinates';
 import type { SamplingPlanSpec } from './sampling-plan';
 import {
 	G4_SPECTRAL_MAX_NM,
@@ -559,6 +563,18 @@ export function validateSamplingPlanSpec(value: unknown, path = '$'): Validation
 			else randomizations.add(raw.randomizationId);
 		});
 	}
+	validateProposalOrigin(
+		value.proposalOrigin,
+		{
+			purpose: value.purpose,
+			measurementEpoch: value.measurementEpoch,
+			proposalEpoch: value.proposalEpoch,
+			designEpoch: value.designEpoch,
+			randomizationIds: randomizations,
+		},
+		`${path}.proposalOrigin`,
+		issues,
+	);
 	issues.push(
 		...validateCheckedOrdinalIntervals(
 			value.plannedIntervals,
