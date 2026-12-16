@@ -9,7 +9,7 @@
  *     winding reversal, reverse-cut `SQTQ` exchange break, and ABA currency refusal.
  *
  * Full 4-scene L0 F2 + 97,655-word live bit-for-bit parity runs in
- * `g4-stage-1b.heavy.test.ts` (`npm run test:heavy`).
+ * `tests/lib/render/g4/g4-stage-1b-parity.heavy.test.ts` (`npm run test:heavy`).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

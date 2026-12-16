@@ -11,11 +11,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { collectCandidateObservations, type CandidateObservations } from './candidate';
-import { buildAllStage1bManifests, type Stage1bManifestSummary } from './manifests';
+import { collectCandidateObservations, type CandidateObservations } from '../../../e2e/g4-stage-1b/candidate';
+import { buildAllStage1bManifests, type Stage1bManifestSummary } from '../../../e2e/g4-stage-1b/manifests';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const evidenceDir = path.join(here, 'evidence');
+const evidenceDir = path.resolve(here, '../../../e2e/g4-stage-1b/evidence');
 
 describe('G4 Stage 1b · Live L0 + W1–W8 parity against independent Python FP64 reference (heavy)', () => {
 	it(
