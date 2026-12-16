@@ -59,7 +59,7 @@ import {
 	CALIBRATED_RESPONSE,
 	type DisplayResponse,
 } from './reproduction';
-import { createMixedPass, type MixedPassStats } from './mixed-pass';
+import { createMixedPass } from './mixed-pass';
 import { SPATIAL_TONE_MAPPING } from './spatial-shoulder';
 import {
 	createFrameOptics,
@@ -97,6 +97,8 @@ export type FramePresenterOptions = {
 	readonly rawRender: (scene: Object3D, camera: Camera) => void;
 	/** Request one more visible frame (exposure edit); omitted headless. */
 	readonly requestFrame?: () => void;
+	/** Report a presented frame to the Canvas optical coordinator (no snapshot). */
+	readonly onPresented?: () => void;
 };
 
 export type FramePresenter = {
@@ -154,6 +156,7 @@ export function presentationOutputState(
 
 export function createFramePresenter(options: FramePresenterOptions): FramePresenter {
 	const { renderer, rawRender } = options;
+	const presented = (): void => options.onPresented?.();
 	const mixed = createMixedPass({ renderer, rawRender });
 	let requestFrame = options.requestFrame ?? null;
 	// The one optical stage. It resolves nothing when the scene has no qualified
@@ -227,6 +230,7 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 			if (response.kind === 'calibrated') {
 				path = 'calibrated';
 				forward();
+				presented();
 				return;
 			}
 			const bit = inkLayer === null ? 0 : 1 << inkLayer;
@@ -235,6 +239,7 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 				path = 'spatial-plain';
 				applyRendererState();
 				forward();
+				presented();
 				return;
 			}
 			if ((mask & ~bit) === 0) {
@@ -247,11 +252,13 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 				} finally {
 					renderer.toneMapping = tone;
 				}
+				presented();
 				return;
 			}
 			path = 'spatial-mixed';
 			applyRendererState();
 			mixed.run(scene, camera, inkLayer as number, forward);
+			presented();
 		},
 		drawSnapshot(draw) {
 			if (disposed) return null;

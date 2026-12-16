@@ -1,0 +1,266 @@
+/**
+ * I1 · two bounded cooperative work units.
+ *
+ * The coherent receiver batch uses one fixed-cap kernel. Divergent secondary
+ * paths compare compact active slots, a material-sorted queue and indirect
+ * trace/shadow dispatch at equal seeds and completed queries. Receiver and
+ * sample ids survive compaction. Both units stop issuing work on cancellation
+ * and check the request token when an already-submitted batch completes.
+ */
+
+/** Adaptive batch size: 32–256 operations or one elapsed-time ceiling. */
+export type CooperativeBatchOptions = {
+	readonly min?: number;
+	readonly max?: number;
+	/** Stop extending a batch after this many ms of observed CPU cost. */
+	readonly budgetMs?: number;
+	readonly now?: () => number;
+};
+
+export type CooperativeStats = {
+	readonly batches: number;
+	readonly items: number;
+	readonly skipped: number;
+	readonly longestBatchMs: number;
+	readonly maxBatchSize: number;
+};
+
+export type CooperativeStopReason = 'cancelled' | 'superseded' | 'budget' | null;
+
+/** Run `operate` over ids in bounded batches, yielding to the event loop. */
+export async function runCooperativeBatches<T>(
+	ids: readonly number[],
+	operate: (id: number, index: number) => T | Promise<T>,
+	shouldStop: () => boolean,
+	yieldTask: () => Promise<void>,
+	options: CooperativeBatchOptions = {},
+): Promise<{
+	readonly values: T[];
+	readonly stopped: CooperativeStopReason;
+	readonly stats: CooperativeStats;
+}> {
+	const min = Math.max(1, options.min ?? 32);
+	const max = Math.max(min, options.max ?? 256);
+	const budgetMs = options.budgetMs ?? 4;
+	const now = options.now ?? (() => performance.now());
+	const values: T[] = [];
+	let batches = 0;
+	let items = 0;
+	let skipped = 0;
+	let longestBatchMs = 0;
+	let maxBatchSize = 0;
+	let index = 0;
+	while (index < ids.length) {
+		if (shouldStop()) {
+			return {
+				values,
+				stopped: 'cancelled',
+				stats: { batches, items, skipped, longestBatchMs, maxBatchSize },
+			};
+		}
+		const start = now();
+		let completed = 0;
+		let batchSize = 0;
+		while (index < ids.length && batchSize < max) {
+			if (batchSize >= min) {
+				if (now() - start >= budgetMs) break;
+				if (shouldStop()) {
+					return {
+						values,
+						stopped: 'cancelled',
+						stats: { batches, items, skipped, longestBatchMs, maxBatchSize },
+					};
+				}
+			}
+			const id = ids[index]!;
+			values.push(await operate(id, index));
+			index += 1;
+			batchSize += 1;
+			completed += 1;
+			items += 1;
+		}
+		batches += 1;
+		maxBatchSize = Math.max(maxBatchSize, batchSize);
+		longestBatchMs = Math.max(longestBatchMs, now() - start);
+		if (completed === 0) break;
+		if (index < ids.length) await yieldTask();
+	}
+	return {
+		values,
+		stopped: shouldStop() ? 'cancelled' : null,
+		stats: { batches, items, skipped, longestBatchMs, maxBatchSize },
+	};
+}
+
+/** One coherent receiver batch: one fixed tile/work cap per kernel dispatch. */
+export type CoherentBatchResult<T> = {
+	readonly values: readonly { readonly receiver: number; readonly value: T }[];
+	readonly tiles: number;
+	readonly workCap: number;
+	readonly stopped: boolean;
+};
+
+export async function runCoherentReceiverBatch<T>(
+	receivers: readonly number[],
+	tileCap: number,
+	workCap: number,
+	operate: (receiver: number) => T | Promise<T>,
+	shouldStop: () => boolean,
+	yieldTask: () => Promise<void>,
+	now: () => number = () => performance.now(),
+): Promise<CoherentBatchResult<T>> {
+	const values: { receiver: number; value: T }[] = [];
+	const cap = Math.max(1, Math.min(tileCap, workCap));
+	let tiles = 0;
+	let work = 0;
+	for (let start = 0; start < receivers.length; start += cap) {
+		if (shouldStop()) return { values, tiles, workCap, stopped: true };
+		const end = Math.min(receivers.length, start + cap);
+		for (let index = start; index < end; index += 1) {
+			if (work >= workCap) {
+				if (tiles > 0) await yieldTask();
+				tiles += 1;
+				work = 0;
+				if (shouldStop()) return { values, tiles, workCap, stopped: true };
+			}
+			const receiver = receivers[index]!;
+			values.push({ receiver, value: await operate(receiver) });
+			work += 1;
+		}
+		tiles += 1;
+		if (end < receivers.length) await yieldTask();
+		// Touch the clock so the caller can account actual elapsed work when
+		// adapting the cap, without introducing a timer here.
+		void now();
+	}
+	return { values, tiles, workCap, stopped: shouldStop() };
+}
+
+/** A divergent secondary path item; ids are preserved through compaction. */
+export type DivergentPath = {
+	readonly receiver: number;
+	readonly sample: number;
+	readonly material: string;
+	readonly kind: 'trace' | 'shadow';
+	/** Pre-drawn random numbers or seed; identical across strategies. */
+	readonly seed: number;
+	readonly weight: number;
+};
+
+export type DivergentResult<T> = {
+	readonly receiver: number;
+	readonly sample: number;
+	readonly value: T;
+};
+
+export type DivergentStrategy = 'compact-active' | 'material-sorted' | 'dispatch';
+
+export type DivergentComparison<T> = {
+	readonly strategy: DivergentStrategy;
+	readonly results: readonly DivergentResult<T>[];
+	readonly dispatches: number;
+	readonly completed: number;
+	readonly abandoned: number;
+	readonly bytes: number;
+	readonly order: readonly number[];
+};
+
+/**
+ * Execute divergent paths in one of the three bounded strategies. Every
+ * strategy draws the same per-item seed and preserves receiver/sample ids, so
+ * results compare exactly. Compaction removes completed or cancelled slots
+ * before the next dispatch; cancellation stops issuing dispatches.
+ */
+export function runDivergentPaths<T>(
+	paths: readonly DivergentPath[],
+	strategy: DivergentStrategy,
+	dispatch: (path: DivergentPath, dispatchIndex: number) => T,
+	shouldStop: () => boolean,
+	dispatchCap = 256,
+): DivergentComparison<T> {
+	const active = paths.map((path, index) => ({ path, index }));
+	const results: DivergentResult<T>[] = [];
+	let dispatches = 0;
+	let completed = 0;
+	let abandoned = 0;
+	let bytes = 0;
+	const order: number[] = [];
+	const cap = Math.max(1, dispatchCap);
+	const emit = (entry: (typeof active)[number]): void => {
+		dispatches += 1;
+		order.push(entry.index);
+		const value = dispatch(entry.path, dispatches);
+		completed += 1;
+		results.push({
+			receiver: entry.path.receiver,
+			sample: entry.path.sample,
+			value,
+		});
+		// Rough accounting for one result packet (id + value in bytes).
+		bytes += 8 + 8 * 4;
+	};
+	if (strategy === 'dispatch') {
+		// Independent trace and shadow queues issue bounded alternating dispatches.
+		const trace = active.filter((entry) => entry.path.kind === 'trace');
+		const shadow = active.filter((entry) => entry.path.kind === 'shadow');
+		let stopped = false;
+		while (!stopped && (trace.length > 0 || shadow.length > 0)) {
+			if (shouldStop()) {
+				abandoned += trace.length + shadow.length;
+				break;
+			}
+			const batch: typeof active = [];
+			for (const list of [trace, shadow]) {
+				while (list.length > 0 && batch.length < cap) batch.push(list.shift()!);
+			}
+			if (batch.length === 0) break;
+			for (let index = 0; index < batch.length; index += 1) {
+				if (shouldStop()) {
+					abandoned += batch.length - index + trace.length + shadow.length;
+					trace.length = 0;
+					shadow.length = 0;
+					stopped = true;
+					break;
+				}
+				emit(batch[index]!);
+			}
+		}
+	} else {
+		// Compact active slots keep original order; material-sorted orders by
+		// material then receiver/sample. Both compact consumed slots before the
+		// next bounded dispatch and preserve original ids on every result.
+		const remaining =
+			strategy === 'material-sorted'
+				? active
+						.slice()
+						.sort(
+							(a, b) =>
+								a.path.material.localeCompare(b.path.material) ||
+								a.path.receiver - b.path.receiver ||
+								a.path.sample - b.path.sample ||
+								a.index - b.index,
+						)
+				: active.slice();
+		let stopped = false;
+		while (!stopped && remaining.length > 0) {
+			if (shouldStop()) {
+				abandoned += remaining.length;
+				break;
+			}
+			const batch = remaining.splice(0, cap);
+			for (let index = 0; index < batch.length; index += 1) {
+				if (shouldStop()) {
+					abandoned += batch.length - index + remaining.length;
+					remaining.length = 0;
+					stopped = true;
+					break;
+				}
+				emit(batch[index]!);
+			}
+		}
+	}
+	if (results.length > 1) {
+		results.sort((a, b) => a.receiver - b.receiver || a.sample - b.sample);
+	}
+	return { strategy, results, dispatches, completed, abandoned, bytes, order };
+}

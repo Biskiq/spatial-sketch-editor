@@ -32,6 +32,8 @@ import type { LocalBounds3 } from './reflection-bindings';
 import { tryUseCanvasRendererState } from './renderer-context';
 import { tryUseRenderResources } from './resources/render-resources';
 import { createWorldOpticalQueries } from './optics/client';
+import { createOpticalCoordinator } from './optics/coordinator';
+import { waitForGpuSubmission } from './optics/gpu-completion';
 import {
 	createSolidNavigationStage,
 	type SolidReflectionScope,
@@ -151,13 +153,29 @@ export function provideWorldReflections(
 	}
 	const roots = () => registrations.map(({ object }) => object);
 	const casters = tryUseRenderResources()?.casters;
+	let opticalQueriesRef: ReturnType<typeof createWorldOpticalQueries> | null = null;
+	const opticalCoordinator = createOpticalCoordinator({
+		interactionTargetMs: 24,
+		idleResumeMs: 80,
+		workerPoolLimit: 1,
+		gpuCompletion: () => waitForGpuSubmission(rendererState?.renderer ?? null),
+		onDeviceRetire: (generation) => {
+			opticalQueriesRef?.setDeviceGeneration(generation);
+		},
+	});
+	if (rendererState !== null) {
+		opticalCoordinator.setDeviceGeneration(rendererState.generation);
+		rendererState.opticalCoordinator = opticalCoordinator;
+	}
 	const opticalQueries = createWorldOpticalQueries(
 		roots,
 		() => captureSuspended || (casters?.playing() ?? 0) > 0,
 		() =>
 			registrations.map(({ incompleteGeometry }) => incompleteGeometry?.()).find(Boolean) ??
 			(registrations.length === 0 ? 'roots-not-registered' : null),
+		opticalCoordinator,
 	);
+	opticalQueriesRef = opticalQueries;
 	let skylightIllumination = $state.raw<IlluminationField | null>(null);
 	let probeIllumination = $state.raw<IlluminationField | null>(null);
 	let illuminationDemand = $state(0);
@@ -419,6 +437,29 @@ export function provideWorldReflections(
 		armProbe(sky, PROBE_FIRST_DELAY_MS);
 	}
 
+	function localAdmission() {
+		const accepted = opticalQueries.epoch();
+		const acceptedRevision = `${accepted.source}:${accepted.assets}:${accepted.acceptance}`;
+		const dependencySignature = [
+			accepted.project,
+			acceptedRevision,
+			sources?.interior.key ?? 'none',
+			pendingPlan?.contentKey ?? selection?.plan.contentKey ?? 'none',
+		].join('|');
+		opticalCoordinator.bindAccepted({
+			project: accepted.project,
+			epoch: accepted,
+			acceptedRevision,
+		});
+		opticalCoordinator.setDependency('local-reflection', dependencySignature);
+		return {
+			project: accepted.project,
+			epoch: accepted,
+			acceptedRevision,
+			dependencySignature,
+			deviceGeneration: opticalCoordinator.stats().deviceGeneration,
+		};
+	}
 	const capture = createLocalReflectionCapture({
 		renderer: () => rendererState?.renderer ?? null,
 		backend: () => rendererState?.backend ?? 'webgpu',
@@ -426,6 +467,8 @@ export function provideWorldReflections(
 		captureRoots: roots,
 		epoch: () => epoch,
 		captureScope: () => rendererState,
+		coordinator: opticalCoordinator,
+		admission: localAdmission,
 		onStats: (stats) => {
 			localStats = stats;
 			publish();
@@ -479,7 +522,7 @@ export function provideWorldReflections(
 		fallbackTimer = null;
 	}
 
-	function requestCapture(): void {
+	function requestCapture(retry = false): void {
 		if (
 			disposed ||
 			captureSuspended ||
@@ -491,7 +534,8 @@ export function provideWorldReflections(
 		if (installedLocal !== null && installedLocal.local !== undefined) return;
 		captureRequestedKey = pendingPlan.key;
 		clearFallbackTimer();
-		handles.local.request(capture.request(pendingPlan));
+		const request = capture.request(pendingPlan);
+		handles.local.request(retry ? { ...request, retry: true } : request);
 	}
 
 	const unsubscribeLocal = handles.local.binding.subscribe((installed) => {
@@ -591,6 +635,30 @@ export function provideWorldReflections(
 		publish();
 	}
 
+	$effect(() => {
+		opticalCoordinator.setSuspended(captureSuspended);
+	});
+	const onVisibility = () => {
+		if (typeof document === 'undefined') return;
+		const hidden = document.visibilityState === 'hidden';
+		opticalCoordinator.setHidden(hidden);
+		if (hidden) {
+			// Hiding aborts the in-flight local capture token; clear the request
+			// gate so a visibility return can retry the same accepted key once.
+			clearFallbackTimer();
+			captureRequestedKey = null;
+			return;
+		}
+		skylight?.resume();
+		if (pendingPlan !== null && installedLocal?.local === undefined) {
+			clearFallbackTimer();
+			requestCapture(true);
+		}
+	};
+	if (typeof document !== 'undefined') {
+		onVisibility();
+		document.addEventListener('visibilitychange', onVisibility);
+	}
 	let wasSuspended = false;
 	$effect(() => {
 		const suspended = captureSuspended;
@@ -752,6 +820,8 @@ export function provideWorldReflections(
 			return skylight !== null && acceptedSky !== null;
 		},
 		skylightStats: () => skylight?.stats(),
+		cancelSpeculative: () => opticalCoordinator.cancelSpeculative(),
+		coordinatorStats: () => opticalCoordinator.stats(),
 		get revision() {
 			return revision;
 		},
@@ -816,6 +886,7 @@ export function provideWorldReflections(
 				state: () => ({
 					store: store.stats(),
 					local: capture.stats(),
+					coordinator: opticalCoordinator.stats(),
 					phase: localPhase,
 					installed:
 						installedLocal === null
@@ -934,7 +1005,14 @@ export function provideWorldReflections(
 		cancelProbe();
 		stageLifetime.abort();
 		releaseOpticalAssets?.();
+		if (typeof document !== 'undefined') {
+			document.removeEventListener('visibilitychange', onVisibility);
+		}
+		if (rendererState?.opticalCoordinator === opticalCoordinator) {
+			rendererState.opticalCoordinator = null;
+		}
 		opticalQueries.dispose();
+		opticalCoordinator.dispose();
 		clearFallbackTimer();
 		unsubscribeLocal();
 		store.dispose();

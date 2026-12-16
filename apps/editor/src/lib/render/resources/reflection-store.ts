@@ -80,6 +80,8 @@ export type ReflectionTarget = InstalledReflection & {
 type Request = {
 	readonly key: string;
 	readonly acceptedKey?: string;
+	/** Explicit wake retry after an external interruption (for example a visibility return). */
+	readonly retry?: boolean;
 	realize(signal: AbortSignal): Promise<ReflectionTarget>;
 };
 
@@ -169,6 +171,11 @@ export function createReflectionStore(
 		scheduled = true;
 		queueMicrotask(() => {
 			scheduled = false;
+			// A slot listener or retire during next()'s synchronous preamble can
+			// request another schedule before running becomes true. The current
+			// build's finally will schedule again when it settles; do not start a
+			// second realization over the same in-flight builder.
+			if (running) return;
 			void next();
 		});
 	}
@@ -258,11 +265,10 @@ export function createReflectionStore(
 			return {
 				binding,
 				request(request: Request | null) {
-					if (
-						lifetime.signal.aborted ||
-						(request?.key === slot.request?.key &&
-							request?.acceptedKey === slot.request?.acceptedKey)
-					)
+					const same =
+						request?.key === slot.request?.key &&
+						request?.acceptedKey === slot.request?.acceptedKey;
+					if (lifetime.signal.aborted || (same && !(request?.retry === true && slot.failed)))
 						return;
 					slot.request = request;
 					slot.failed = false;

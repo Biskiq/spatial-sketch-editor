@@ -58,6 +58,12 @@ export type LocalCaptureFaceOptions = {
 	readonly retire?: (release: () => void) => void;
 	/** Test/qualification seam: the next face starts after this resolves. */
 	readonly yieldUnit?: () => Promise<void>;
+	/**
+	 * Optional per-Canvas optical GPU submission group. The face draw runs only
+	 * when the group is admitted and its token is current; false cancels the
+	 * capture before any GPU work for that face is issued.
+	 */
+	readonly schedule?: (run: () => void) => Promise<boolean>;
 };
 
 function drawFace(
@@ -98,7 +104,22 @@ export async function captureLocalFaces(options: LocalCaptureFaceOptions): Promi
 			plan.origin,
 			renderer.coordinateSystem,
 		);
-		drawFace(options, face, camera);
+		if (options.schedule !== undefined) {
+			let drew = false;
+			const admitted = await options.schedule(() => {
+				if (options.signal.aborted || options.epoch() !== options.expectedEpoch) {
+					throw abortError();
+				}
+				drawFace(options, face, camera);
+				drew = true;
+			});
+			if (!admitted || !drew) {
+				options.onCancelledFace();
+				throw abortError();
+			}
+		} else {
+			drawFace(options, face, camera);
+		}
 		options.onFace();
 	}
 }

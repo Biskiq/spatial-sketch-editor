@@ -139,6 +139,8 @@ export function createRendererGeneration(options: {
 	readonly onChange?: (snapshot: GenerationSnapshot) => void;
 	readonly deadlineMs?: number;
 	readonly timer?: GenerationTimer;
+	/** Report each presented frame to the Canvas optical coordinator. */
+	readonly onPresented?: () => void;
 }): RendererGeneration {
 	const timer = options.timer ?? defaultTimer();
 	const deadlineMs = options.deadlineMs ?? DEADLINE_MS;
@@ -168,7 +170,11 @@ export function createRendererGeneration(options: {
 		options.onChange?.(snapshot());
 	}
 
-	const presenter = createFramePresenter({ renderer, rawRender: rawRenderOf(renderer) });
+	const presenter = createFramePresenter({
+		renderer,
+		rawRender: rawRenderOf(renderer),
+		onPresented: options.onPresented,
+	});
 	const facade = createFacade(
 		renderer,
 		() => state === 'ready' && !retiring,

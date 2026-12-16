@@ -21,6 +21,8 @@ type CaptureOptions = {
 	readonly yieldChunk: () => Promise<void>;
 	readonly signal: AbortSignal;
 	readonly onFace: (cpuMs: number) => void;
+	/** Optional per-Canvas optical GPU group for each face draw and readback. */
+	readonly schedule?: <T>(run: () => T | Promise<T>) => Promise<T>;
 };
 
 export type DirectionalVisibility = {
@@ -54,29 +56,36 @@ export function createVisibilityCapture(renderer: WebGPURenderer) {
 		for (let face = 0; face < FACE_COUNT; face += 1) {
 			if (face % 2 === 0) await options.yieldChunk();
 			signal.throwIfAborted();
-			const start = performance.now();
-			const basis = FACE_FRAMES[face]!;
-			camera.up.set(basis.up[0], basis.up[1], basis.up[2]);
-			camera.lookAt(look.set(basis.axis[0], basis.axis[1], basis.axis[2]).add(camera.position));
-			camera.updateMatrixWorld(true);
-			const saved = saveRenderer(renderer);
-			const end = beginCaptureScope(owner, 'spatial-skylight-visibility');
-			try {
-				beginLinearCapture(renderer);
-				renderer.autoClear = face === 0;
-				renderer.setClearColor(CLEAR, 0);
-				target.viewport.set(face * FACE_SIZE, 0, FACE_SIZE, FACE_SIZE);
-				renderer.setRenderTarget(target);
-				renderer.render(visibility.world, camera);
-			} finally {
-				restoreRenderer(renderer, saved);
-				end();
-			}
-			options.onFace(performance.now() - start);
+			let cpuMs = 0;
+			const draw = () => {
+				const start = performance.now();
+				const basis = FACE_FRAMES[face]!;
+				camera.up.set(basis.up[0], basis.up[1], basis.up[2]);
+				camera.lookAt(look.set(basis.axis[0], basis.axis[1], basis.axis[2]).add(camera.position));
+				camera.updateMatrixWorld(true);
+				const saved = saveRenderer(renderer);
+				const end = beginCaptureScope(owner, 'spatial-skylight-visibility');
+				try {
+					beginLinearCapture(renderer);
+					renderer.autoClear = face === 0;
+					renderer.setClearColor(CLEAR, 0);
+					target.viewport.set(face * FACE_SIZE, 0, FACE_SIZE, FACE_SIZE);
+					renderer.setRenderTarget(target);
+					renderer.render(visibility.world, camera);
+				} finally {
+					restoreRenderer(renderer, saved);
+					end();
+				}
+				cpuMs = performance.now() - start;
+			};
+			if (options.schedule) await options.schedule(draw);
+			else draw();
+			options.onFace(cpuMs);
 			signal.throwIfAborted();
 		}
 		// One asynchronous transfer per site, outside the synchronous capture scope.
-		const pixels = await renderer.readRenderTargetPixelsAsync(target, 0, 0, WIDTH, FACE_SIZE);
+		const readback = () => renderer.readRenderTargetPixelsAsync(target, 0, 0, WIDTH, FACE_SIZE);
+		const pixels = options.schedule ? await options.schedule(readback) : await readback();
 		signal.throwIfAborted();
 		if (!(pixels instanceof Float32Array) || pixels.length !== 4 * DIRECTION_COUNT) {
 			throw new Error('Spatial skylight visibility attachment failed its float readback check');
