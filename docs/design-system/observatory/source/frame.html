@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Observatory · Biskiq</title><style>STYLE</style></head>
+<body><div hidden>SPRITE</div>
+<header>
+<div class="brand"><span>Biskiq</span><i></i><b>World</b><span class="slash">/</span><span class="project">Juniper Hill</span></div>
+<nav aria-label="Instrument view"><button data-view="Card">Card</button><button data-view="Both">Both</button><button data-view="Ground">Ground</button></nav>
+<section><button data-action="undo" title="Undo (⌘ Z)">@undo</button><button data-action="redo" title="Redo (⇧ ⌘ Z)">@redo</button><i></i><button data-pop="study" aria-label="Design study" title="Design study" class="study">@sheet<span>Design study</span></button></section>
+</header>
+<main>
+<div id="stage">
+<canvas aria-label="Juniper Hill, interactive architectural maquette"></canvas>
+<svg id="guide"></svg>
+<div id="top"><button data-pop="scene">@layers<span id="scene">Observatory</span>⌄</button><button id="paper" data-action="paper">Living</button><button data-action="play" id="playSky" title="Play one day or year">@play</button></div>
+<div class="tools"><button id="axis" data-drag="orbit" title="Drag to orbit · Click to turn"><svg viewBox="-32 -32 64 64"></svg></button>
+<button data-action="plus" title="Zoom in">＋</button><button data-action="minus" title="Zoom out">−</button><button data-action="frame" title="Frame scene and instrument">@frame</button><button data-action="grid" title="Toggle grid">@grid</button></div>
+<button id="recenter" data-action="recenter">@pivot<span>Recenter</span></button>
+<div id="reading" hidden></div><div id="dock">
+<div class="row">
+<button data-pop="time" id="gtime"></button>
+<svg class="tape" role="slider" tabindex="0" aria-label="Local time on ground" viewBox="-6 0 300 18" preserveAspectRatio="none" data-drag="tape"></svg>
+<button data-pop="date" id="gdate"></button>
+<i></i>
+<button data-pop="place" id="gplace"></button>
+<button data-pop="weather" id="gweather"></button>
+<button data-pop="art" id="gart"></button>
+</div>
+</div>
+</div>
+<aside>
+<div class="cap"><h1><svg viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2 19H30M6 23H26M12 27H20M8 19a8 8 0 1 1 16 0M16 3v4M5 7l3 3M27 7l-3 3M2 14l2 1M30 14l-2 1"/></g></svg>Light &amp; Sky</h1><button data-pop="examples" title="Explore sky examples">@layers Examples</button></div>
+<div class="body">
+<div class="modes"><button data-action="natural">@nature Natural</button><button data-pop="art">@edit Artistic</button></div>
+<div class="dialwrap"><svg id="dial" role="slider" tabindex="0" aria-label="24-hour clock" viewBox="-155 -155 310 310" data-drag="dial"></svg><button class="exact" data-pop="time" title="Enter local time" aria-label="Enter local time"></button></div>
+<div class="bodies"><button data-pop="sun" id="sun"></button><i></i><button data-pop="moon" id="moon"></button></div>
+<div class="rule"></div>
+<div class="title"><b>Date &amp; season</b><button id="date" data-pop="date"></button></div>
+<svg id="year" data-drag="year" role="slider" aria-label="Day of year" tabindex="0" viewBox="-6 0 300 46"></svg>
+<div class="rule"></div>
+<button id="place" class="wide" data-pop="place"></button>
+<div class="rule"></div>
+<div class="title"><b>Weather</b><button id="weather" data-pop="weather"></button></div>
+<div class="tiles"></div>
+</div></aside>
+</main>
+<footer><strong>Observatory</strong><i></i><span id="hint"></span><span class="right">Design specimen &nbsp;·&nbsp; Local session</span></footer>
+<div id="pop" hidden role="dialog" aria-labelledby="popTitle"></div>
+<dialog><div class="cap"><h1>Observatory &nbsp; / &nbsp; Design study</h1><button data-action="close" title="Close">@close</button></div><div class="pages"></div></dialog>
+<script>BUNDLE</script><!-- LICENSES --></body></html>
