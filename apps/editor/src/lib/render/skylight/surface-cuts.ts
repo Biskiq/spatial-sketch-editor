@@ -85,8 +85,17 @@ function append(cuts: ChartCut[], next: ChartCut) {
 	cuts.push(next);
 }
 
-/** Intersect actual opaque blockers with the plane of the offset chart taps. */
-export function chartCuts(chart: SurfaceChart, visit: TriangleVisit): ChartCut[] | null {
+/**
+ * Intersect actual opaque blockers with the plane of the offset chart taps.
+ * A receiver crossed by more blockers than one chart can carry keeps its
+ * longest cuts: the chart stays in the complete field, and the short cuts it
+ * drops only let interpolation run across those blockers (`trimmed`). Every
+ * blocker still occludes the traced samples.
+ */
+export function chartCuts(
+	chart: SurfaceChart,
+	visit: TriangleVisit,
+): { cuts: ChartCut[]; trimmed: boolean } {
 	const { anchor, normal, edgeU, edgeV } = chart;
 	const limit = (reduce: typeof Math.min, axis: number) => {
 		const shift = anchor[axis]! + normal[axis]! * SURFACE_ORIGIN_OFFSET;
@@ -97,15 +106,30 @@ export function chartCuts(chart: SurfaceChart, visit: TriangleVisit): ChartCut[]
 	const min = [0, 1, 2].map((i) => limit(Math.min, i) - TOLERANCE) as unknown as Vec3;
 	const max = [0, 1, 2].map((i) => limit(Math.max, i) + TOLERANCE) as unknown as Vec3;
 	const cuts: ChartCut[] = [];
-	let exhausted = false;
 	visit(min, max, (triangle) => {
 		if (triangle.coverage) return true;
 		const points = slice(chart, triangle);
 		if (points.length !== 2) return true;
 		const cut = clip([points[0]!, points[1]!], chart.rectangle);
 		if (cut) append(cuts, cut);
-		exhausted = cuts.length > 4 * MAX_CHART_CUTS;
-		return !exhausted;
+		// Bound the visit; the longest cuts found so far are kept.
+		return cuts.length <= 4 * MAX_CHART_CUTS;
 	});
-	return !exhausted && cuts.length <= MAX_CHART_CUTS ? cuts : null;
+	if (cuts.length <= MAX_CHART_CUTS) return { cuts, trimmed: false };
+	const length = ([u0, v0, u1, v1]: ChartCut) => {
+		const du = u1 - u0;
+		const dv = v1 - v0;
+		return Math.hypot(
+			du * edgeU[0]! + dv * edgeV[0]!,
+			du * edgeU[1]! + dv * edgeV[1]!,
+			du * edgeU[2]! + dv * edgeV[2]!,
+		);
+	};
+	const kept = cuts
+		.map((cut, index) => ({ cut, index, length: length(cut) }))
+		.sort((a, b) => b.length - a.length || a.index - b.index)
+		.slice(0, MAX_CHART_CUTS)
+		.sort((a, b) => a.index - b.index)
+		.map(({ cut }) => cut);
+	return { cuts: kept, trimmed: true };
 }

@@ -13,245 +13,125 @@ import { BoxGeometry, Group, Mesh, MeshStandardMaterial, PerspectiveCamera } fro
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOpticalCoordinator } from '$lib/render/optics/coordinator';
 import { createWorldOpticalQueries } from '$lib/render/optics/client';
-import { OpticalScene } from '$lib/render/optics/scene';
-import { createDiffuseHost, type DiffuseJob, type DiffuseOutcome } from '$lib/render/diffuse/host';
-import { createTraceHost, type TraceJob, type TraceOutcome } from '$lib/render/transport/host';
-import { queryOpticalScene } from '$lib/render/optics/query';
-import type { Request, Response } from '$lib/render/optics/protocol';
-import type { Epoch, Install } from '$lib/render/optics/types';
-import { runCooperativeBatches } from '$lib/render/optics/cooperative';
+import type { DiffuseJob } from '$lib/render/diffuse/host';
+import type { TraceJob } from '$lib/render/transport/host';
+import type {
+	BoundedWorkerRequest,
+	BoundedWorkerResponse,
+	RequestProduct,
+} from '$lib/render/optics/bounded-protocol';
+import type { BoundedWorkerHost } from '$lib/render/optics/bounded-worker-host';
+import { createSceneHost } from '$lib/render/optics/scene-host';
 import { planMeshUploads, MAX_OPTICAL_UPLOAD_BYTES, MAX_OPTICAL_UPLOAD_MESHES } from '$lib/render/optics/upload-batches';
 import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
 import type { DiffuseSources } from '$lib/render/diffuse/types';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 
-type WorkerMessage = Request;
+type Posted = { message: BoundedWorkerRequest; transfer: Transferable[] };
 
+const isProduct = (message: BoundedWorkerRequest, producer?: string): message is RequestProduct =>
+	message.family === 'request-product' && (producer === undefined || message.token.producer === producer);
+const isCancelOf = (message: BoundedWorkerRequest, tokenId: number) =>
+	message.family === 'cancel' && 'tokenId' in message && message.tokenId === tokenId;
+
+/**
+ * Worker-like endpoint running the actual production scene host in-process.
+ * `holdNextJobs` parks product requests (and everything posted after them)
+ * as a busy worker queue would; `holdUpload` parks an install until either
+ * release or its abandonment arrives, which is then delivered right behind it
+ * as a real worker processes Cancel during the integration's yields.
+ */
 class FakeSceneWorker {
 	static instances: FakeSceneWorker[] = [];
-	onmessage: ((event: MessageEvent<Response>) => void) | null = null;
+	onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
 	onerror: ((event: { message?: string }) => void) | null = null;
 	onmessageerror: (() => void) | null = null;
-	posted: { message: WorkerMessage; transfer: Transferable[] }[] = [];
+	posted: Posted[] = [];
 	terminated = false;
 	holdUpload = false;
-	holdJobs = false;
-	holdJobGate: Promise<void> = Promise.resolve();
-	private releaseJobGate: () => void = () => {};
-	private scene = new OpticalScene();
-	private diffuse = createDiffuseHost(this.scene);
-	private trace = createTraceHost(this.scene, (epoch, sources) => this.diffuse.closure(epoch, sources));
-	private stagedId: number | null = null;
-	private runSerial = 0;
-	private active = new Map<number, { token: object; stopped: boolean; bytes: number }>();
-	private awaitingCancel = new Set<number>();
+	private holdJobs = false;
+	private parkedJobs: BoundedWorkerRequest[] = [];
+	private parkedInstalls: BoundedWorkerRequest[] = [];
+	private readonly host: BoundedWorkerHost;
+	private readonly cancelled = new Set<number>();
 	workerBytes = 0;
 	wastedBytes = 0;
 	workerWork = 0;
 	wastedWork = 0;
 	workerCancelled = 0;
+	stagedBatches: { meshes: number; bytes: number }[] = [];
 
 	constructor() {
 		FakeSceneWorker.instances.push(this);
+		this.host = createSceneHost({
+			onStageBatch: (meshes, bytes) => this.stagedBatches.push({ meshes, bytes }),
+			onJobSettled: (id, _recipe, cancelled) => {
+				if (cancelled) {
+					this.workerCancelled += 1;
+					this.wastedWork += 1;
+					this.cancelled.add(id);
+				} else this.workerWork += 1;
+			},
+		}).host();
 	}
 
-	postMessage(message: WorkerMessage, transfer: Transferable[] = []): void {
+	postMessage(message: BoundedWorkerRequest, transfer: Transferable[] = []): void {
 		this.posted.push({ message, transfer });
-		queueMicrotask(() => void this.receive(message));
+		queueMicrotask(() => this.route(message));
 	}
 
 	holdNextJobs(): void {
 		this.holdJobs = true;
-		this.holdJobGate = new Promise<void>((resolve) => {
-			this.releaseJobGate = () => {
-				this.holdJobs = false;
-				resolve();
-			};
-		});
 	}
 
 	releaseJobs(): void {
-		this.releaseJobGate();
+		this.holdJobs = false;
+		const parked = this.parkedJobs;
+		this.parkedJobs = [];
+		for (const message of parked) this.deliver(message);
+	}
+
+	releaseUploads(): void {
+		const parked = this.parkedInstalls;
+		this.parkedInstalls = [];
+		for (const message of parked) this.deliver(message);
 	}
 
 	terminate(): void {
 		this.terminated = true;
-		for (const active of this.active.values()) active.stopped = true;
+		this.host.dispose();
 	}
 
-	respond(response: Response): void {
-		this.onmessage?.({ data: response } as MessageEvent<Response>);
-	}
-
-	private completeJob(id: number): void {
-		if (this.awaitingCancel.delete(id)) this.respond({ kind: 'cancel-ack', id });
-	}
-
-	private bytesOfTransfer(transfer: Transferable[]): number {
-		return transfer.reduce<number>(
-			(sum, entry) => sum + ('byteLength' in (entry as object) ? (entry as ArrayBuffer).byteLength : 0),
-			0,
-		);
-	}
-
-	private async receive(message: WorkerMessage): Promise<void> {
+	private route(message: BoundedWorkerRequest): void {
 		if (this.terminated) return;
-		if ((message.kind === 'diffuse' || message.kind === 'trace') && this.holdJobs) {
-			const heldToken = {};
-			this.active.set(message.id, { token: heldToken, stopped: false, bytes: 0 });
-			await this.holdJobGate;
+		if (this.parkedJobs.length > 0 || (this.holdJobs && isProduct(message))) {
+			this.parkedJobs.push(message);
+			return;
+		}
+		if (this.holdUpload && message.family === 'install-snapshot') {
+			this.parkedInstalls.push(message);
+			return;
+		}
+		if (message.family === 'cancel' && 'installRequestId' in message) {
+			const at = this.parkedInstalls.findIndex(
+				(entry) =>
+					entry.family === 'install-snapshot' && entry.requestId === message.installRequestId,
+			);
+			if (at >= 0) this.deliver(this.parkedInstalls.splice(at, 1)[0]!);
+		}
+		this.deliver(message);
+	}
+
+	private deliver(message: BoundedWorkerRequest): void {
+		if (this.terminated) return;
+		void this.host.receive(message, (response: BoundedWorkerResponse) => {
 			if (this.terminated) return;
-			const held = this.active.get(message.id);
-			if (held?.token !== heldToken) return;
-			if (held.stopped) {
-				this.active.delete(message.id);
-				if (message.kind === 'diffuse')
-					this.respond({
-						kind: 'diffuse',
-						id: message.id,
-						outcome: { status: 'cancelled', epoch: message.epoch, reason: 'cancelled' },
-					});
-				else
-					this.respond({
-						kind: 'trace',
-						id: message.id,
-						outcome: { status: 'cancelled', epoch: message.epoch, reason: 'cancelled' },
-						final: true,
-					});
-				this.completeJob(message.id);
-				return;
+			if (response.family === 'product' && response.page !== undefined) {
+				this.workerBytes += response.page.byteLength;
+				if (this.cancelled.has(response.tokenId)) this.wastedBytes += response.page.byteLength;
 			}
-		}
-		if (message.kind === 'upload-meshes') {
-			if (this.holdUpload) return;
-			if (this.stagedId !== message.uploadId) {
-				this.scene.discardStaged();
-				this.stagedId = message.uploadId;
-			}
-			const staged = this.scene.stageMeshes(message.meshes);
-			this.workerBytes += message.meshes.reduce(
-				(sum, mesh) =>
-					sum +
-					mesh.position.byteLength +
-					(mesh.index?.byteLength ?? 0) +
-					Object.values(mesh.attributes).reduce((s, a) => s + a.values.byteLength, 0),
-				0,
-			);
-			if (!staged.ok) {
-				this.scene.discardStaged();
-				this.stagedId = null;
-			}
-			this.respond({
-				kind: 'upload-meshes',
-				id: message.id,
-				uploadId: message.uploadId,
-				ok: staged.ok,
-				...(staged.ok ? {} : { reason: staged.reason }),
-			});
-			return;
-		}
-		if (message.kind === 'install') {
-			this.diffuse.interrupt();
-			this.trace.interrupt();
-			const result = this.scene.install(
-				message.update,
-				message.stagedMeshKeys === undefined ? undefined : { keys: message.stagedMeshKeys },
-			);
-			this.scene.discardStaged();
-			this.stagedId = null;
-			if (result.status === 'installed') this.diffuse.installed(result.bounds);
-			else this.diffuse.reset();
-			this.respond({ kind: 'install', id: message.id, result });
-			return;
-		}
-		if (message.kind === 'cancel') {
-			if (message.uploadId !== undefined && message.uploadId === this.stagedId) {
-				this.scene.discardStaged();
-				this.stagedId = null;
-			}
-			const active = this.active.get(message.id);
-			if (active) {
-				active.stopped = true;
-				this.workerCancelled += 1;
-				this.wastedWork += 1;
-				this.wastedBytes += active.bytes;
-				this.awaitingCancel.add(message.id);
-			} else {
-				this.awaitingCancel.delete(message.id);
-				this.respond({ kind: 'cancel-ack', id: message.id });
-			}
-			this.diffuse.cancel(message.id);
-			this.trace.cancel(message.id);
-			return;
-		}
-		if (message.kind === 'query') {
-			const token = {};
-			this.active.set(message.id, { token, stopped: false, bytes: 0 });
-			const ids = message.queries.map((_, index) => index);
-			const { values, stopped } = await runCooperativeBatches(
-				ids,
-				(index) => queryOpticalScene(this.scene, message.queries[index]!),
-				() => this.active.get(message.id)?.stopped === true || !this.scene.current(message.epoch),
-				async () => {},
-				{ min: 32, max: 128, budgetMs: 4 },
-			);
-			if (this.active.get(message.id)?.token !== token) return;
-			this.active.delete(message.id);
-			this.workerWork += values.length;
-			this.respond({
-				kind: 'query',
-				id: message.id,
-				results:
-					stopped || values.length !== message.queries.length
-						? message.queries.map(() => ({ status: 'uncertain', reason: 'superseded', work: { tlasNodes: 0, occurrences: 0, blasNodes: 0, triangles: 0 } }))
-						: values,
-			});
-			this.completeJob(message.id);
-			return;
-		}
-		if (message.kind === 'diffuse' || message.kind === 'trace') {
-			const token = {};
-			this.active.set(message.id, { token, stopped: false, bytes: 0 });
-			this.runSerial += 1;
-			const serial = this.runSerial;
-			if (message.kind === 'diffuse') {
-				const outcome = await this.diffuse.run(message.id, message.epoch, message.job);
-				if (this.active.get(message.id)?.token !== token) return;
-				this.active.delete(message.id);
-				this.workerWork += serial;
-				if (outcome.status === 'published') {
-					const arrays = [
-						outcome.result.receivers.direct,
-						outcome.result.receivers.sky,
-						outcome.result.receivers.bounceOne,
-						outcome.result.receivers.remaining,
-						outcome.result.receivers.uncertain,
-						...(outcome.result.display ? [outcome.result.display.irradiance] : []),
-					];
-					this.workerBytes += arrays.reduce((sum, array) => sum + array.byteLength, 0);
-				}
-				this.respond({ kind: 'diffuse', id: message.id, outcome });
-				this.completeJob(message.id);
-			} else {
-				const outcome = await this.trace.run(message.id, message.epoch, message.job, (pass) => {
-					const active = this.active.get(message.id);
-					if (active?.token !== token) return;
-					if (pass.status === 'pass') {
-						active.bytes += pass.pass.bytes;
-						this.workerBytes += pass.pass.bytes;
-					}
-					this.respond({ kind: 'trace', id: message.id, outcome: pass, final: false });
-				});
-				if (this.active.get(message.id)?.token !== token) return;
-				this.active.delete(message.id);
-				this.workerWork += serial;
-				if (outcome.status === 'pass') this.workerBytes += outcome.pass.bytes;
-				this.respond({ kind: 'trace', id: message.id, outcome, final: true });
-				this.completeJob(message.id);
-			}
-			this.workerBytes += this.bytesOfTransfer(this.posted.at(-1)?.transfer ?? []);
-			return;
-		}
+			this.onmessage?.({ data: response } as MessageEvent<unknown>);
+		});
 	}
 }
 
@@ -391,7 +271,7 @@ describe('I1 production consumer integration', () => {
 		expect(MAX_OPTICAL_UPLOAD_MESHES).toBeGreaterThan(0);
 	});
 
-	it('stages real captured meshes in bounded batches and cancels a held upload without installing', async () => {
+	it('installs a real capture as one acknowledged snapshot, stages it in bounded batches and abandons a held install', async () => {
 		const { root, material } = meshScene(18);
 		const workers: FakeSceneWorker[] = [];
 		class StubWorker extends FakeSceneWorker {
@@ -410,22 +290,24 @@ describe('I1 production consumer integration', () => {
 			expect(stats.uploadBatches).toBeGreaterThan(1);
 			expect(stats.peakUploadBatchBytes).toBeLessThanOrEqual(MAX_OPTICAL_UPLOAD_BYTES);
 			expect(stats.uploadBytes).toBeGreaterThan(0);
+			expect(stats.bounded).toMatchObject({ snapshotInstalls: 1, pendingInstalls: 0 });
 			const worker = workers.at(-1)!;
-			const uploads = worker.posted.filter((entry) => entry.message.kind === 'upload-meshes');
-			expect(uploads.length).toBe(stats.uploadBatches);
-			for (const upload of uploads) {
-				const message = upload.message as Extract<Request, { kind: 'upload-meshes' }>;
-				expect(message.meshes.length).toBeLessThanOrEqual(MAX_OPTICAL_UPLOAD_MESHES);
-				let bytes = 0;
-				for (const transfer of upload.transfer) bytes += (transfer as ArrayBuffer).byteLength;
-				expect(bytes).toBeLessThanOrEqual(MAX_OPTICAL_UPLOAD_BYTES);
+			// The worker integrates the snapshot in the same bounded batches.
+			expect(worker.stagedBatches.length).toBe(stats.uploadBatches);
+			for (const batch of worker.stagedBatches) {
+				expect(batch.meshes).toBeLessThanOrEqual(MAX_OPTICAL_UPLOAD_MESHES);
+				expect(batch.bytes).toBeLessThanOrEqual(MAX_OPTICAL_UPLOAD_BYTES);
 			}
-			const install = worker.posted.filter((entry) => entry.message.kind === 'install').at(-1)!
-				.message as Extract<Request, { kind: 'install' }>;
-			expect(install.update.meshes).toEqual([]);
-			expect(install.stagedMeshKeys?.length).toBe(18);
+			const installs = worker.posted.filter((entry) => entry.message.family === 'install-snapshot');
+			expect(installs).toHaveLength(1);
+			// Mesh bytes are transferred, never copied, and each buffer exactly once.
+			const transfer = installs[0]!.transfer as ArrayBuffer[];
+			expect(new Set(transfer).size).toBe(transfer.length);
+			expect(transfer.reduce((sum, bytes) => sum + bytes.byteLength, 0)).toBeGreaterThanOrEqual(
+				stats.uploadBytes,
+			);
 
-			// A second accepted edit adds a mesh, then cancels its held upload: no install is sent.
+			// A second accepted edit adds a mesh, then abandons its held install: nothing installs.
 			const before = worker.posted.length;
 			const extra = new Mesh(new BoxGeometry(2, 2, 2), material);
 			extra.uuid = 'i1-gesture-extra';
@@ -441,11 +323,12 @@ describe('I1 production consumer integration', () => {
 			expect(cancelled.status).toBe('superseded');
 			expect(queries.stats().discardedUploads).toBeGreaterThan(0);
 			const after = worker.posted.slice(before);
-			expect(after.some((entry) => entry.message.kind === 'cancel')).toBe(true);
-			expect(after.some((entry) => entry.message.kind === 'install')).toBe(false);
+			expect(after.some((entry) => entry.message.family === 'cancel')).toBe(true);
+			expect(queries.stats().bounded.snapshotInstalls).toBe(1);
 			worker.holdUpload = false;
 			const recovered = await queries.accept();
 			expect(recovered.status).toBe('installed');
+			expect(queries.stats().bounded.snapshotInstalls).toBe(2);
 		} finally {
 			queries.dispose();
 			coordinator.dispose();
@@ -454,7 +337,7 @@ describe('I1 production consumer integration', () => {
 		}
 	});
 
-	it('keeps the admitted worker slot until the cancelled job sends cancel-ack', async () => {
+	it('keeps the admitted worker slot until the cancelled product proves settlement', async () => {
 		const state = setup();
 		try {
 			expect((await state.queries.accept()).status).toBe('installed');
@@ -462,21 +345,21 @@ describe('I1 production consumer integration', () => {
 			worker.holdNextJobs();
 			const cancelFirst = new AbortController();
 			const first = state.queries.diffuse(diffuseJob(), cancelFirst.signal);
-			await waitFor(() => worker.posted.some((entry) => entry.message.kind === 'diffuse'));
-			const firstId = worker.posted.find((entry) => entry.message.kind === 'diffuse')!.message.id;
+			await waitFor(() => worker.posted.some((entry) => isProduct(entry.message, 'd1-diffuse')));
+			const firstId = (
+				worker.posted.find((entry) => isProduct(entry.message, 'd1-diffuse'))!
+					.message as RequestProduct
+			).token.id;
 			const second = state.queries.trace(traceJob('after-cancel', state.material.uuid), () => {});
 			await new Promise((resolve) => setTimeout(resolve, 10));
 			expect(state.coordinator.stats()).toMatchObject({ activeWorkers: 1, queuedWorker: 1 });
 			cancelFirst.abort('cancel-first');
-			await waitFor(() =>
-				worker.posted.some(
-					(entry) => entry.message.kind === 'cancel' && entry.message.id === firstId,
-				),
-			);
+			await waitFor(() => worker.posted.some((entry) => isCancelOf(entry.message, firstId)));
 			await new Promise((resolve) => setTimeout(resolve, 20));
-			// No cancel-ack yet: the worker still owns the executed job, so the
-			// replacement job must not start even though the caller aborted.
-			expect(worker.posted.some((entry) => entry.message.kind === 'trace')).toBe(false);
+			// No terminal reply yet: the worker still owns the job, so the
+			// replacement must not start even though the caller aborted.
+			expect(worker.posted.some((entry) => isProduct(entry.message, 'g3-trace'))).toBe(false);
+			expect(state.queries.stats().bounded).toMatchObject({ cancellingRequests: 1 });
 			expect(state.coordinator.stats()).toMatchObject({
 				activeWorkers: 1,
 				queuedWorker: 1,
@@ -486,6 +369,11 @@ describe('I1 production consumer integration', () => {
 			await expect(first).resolves.toMatchObject({ status: 'cancelled' });
 			const outcome = await second;
 			expect(outcome.status).toBe('pass');
+			expect(state.queries.stats().bounded).toMatchObject({
+				cancellingRequests: 0,
+				activeRequests: 0,
+				liveHandles: 0,
+			});
 			expect(state.coordinator.stats()).toMatchObject({
 				activeWorkers: 0,
 				peakActiveWorkers: 1,
@@ -495,7 +383,7 @@ describe('I1 production consumer integration', () => {
 		}
 	});
 
-	it('keeps the worker slot when cancel dispatch throws until the job settles', async () => {
+	it('treats a thrown cancel dispatch as realm termination: the slot frees only with the dead realm', async () => {
 		const state = setup();
 		try {
 			expect((await state.queries.accept()).status).toBe('installed');
@@ -503,88 +391,22 @@ describe('I1 production consumer integration', () => {
 			worker.holdNextJobs();
 			const cancelFirst = new AbortController();
 			const first = state.queries.diffuse(diffuseJob(), cancelFirst.signal);
-			let settled = false;
-			void first.then(
-				() => {
-					settled = true;
-				},
-				() => {
-					settled = true;
-				},
-			);
-			await waitFor(() => worker.posted.some((entry) => entry.message.kind === 'diffuse'));
+			await waitFor(() => worker.posted.some((entry) => isProduct(entry.message, 'd1-diffuse')));
 			const originalPost = worker.postMessage.bind(worker);
-			let failCancel = true;
 			worker.postMessage = (message, transfer = []) => {
-				if (failCancel && message.kind === 'cancel') {
-					failCancel = false;
-					throw new Error('cancel-dispatch-failed');
-				}
+				if (message.family === 'cancel') throw new Error('cancel-dispatch-failed');
 				originalPost(message, transfer);
 			};
 			const second = state.queries.trace(traceJob('after-cancel-dispatch', state.material.uuid), () => {});
 			cancelFirst.abort('cancel-first');
-			await new Promise((resolve) => setTimeout(resolve, 20));
-			expect(settled).toBe(false);
-			expect(worker.posted.some((entry) => entry.message.kind === 'cancel')).toBe(false);
-			expect(worker.posted.some((entry) => entry.message.kind === 'trace')).toBe(false);
-			expect(state.coordinator.stats()).toMatchObject({
-				activeWorkers: 1,
-				queuedWorker: 1,
-				peakActiveWorkers: 1,
-			});
-
-			// The worker still owns execution until its terminal reply arrives.
-			worker.releaseJobs();
 			await expect(first).resolves.toMatchObject({ status: 'cancelled' });
+			// The realm that might still execute the job was terminated first.
+			expect(worker.terminated).toBe(true);
 			await expect(second).resolves.toMatchObject({ status: 'pass' });
-			expect(state.coordinator.stats()).toMatchObject({
-				activeWorkers: 0,
-				peakActiveWorkers: 1,
-			});
-		} finally {
-			state.dispose();
-		}
-	});
-
-	it('releases a protected worker slot only on confirmed termination after cancel dispatch throws', async () => {
-		const state = setup();
-		try {
-			expect((await state.queries.accept()).status).toBe('installed');
-			const worker = state.worker();
-			worker.holdNextJobs();
-			const cancelFirst = new AbortController();
-			const first = state.queries.diffuse(diffuseJob(), cancelFirst.signal);
-			let settled = false;
-			void first.then(
-				() => {
-					settled = true;
-				},
-				() => {
-					settled = true;
-				},
-			);
-			await waitFor(() => worker.posted.some((entry) => entry.message.kind === 'diffuse'));
-			const originalPost = worker.postMessage.bind(worker);
-			worker.postMessage = (message, transfer = []) => {
-				if (message.kind === 'cancel') throw new Error('cancel-dispatch-failed');
-				originalPost(message, transfer);
-			};
-			cancelFirst.abort('cancel-first');
-			await new Promise((resolve) => setTimeout(resolve, 20));
-			expect(settled).toBe(false);
-			expect(state.coordinator.stats().activeWorkers).toBe(1);
-
-			worker.onerror?.({ message: 'crash-while-protected' });
-			await expect(first).resolves.toMatchObject({ status: 'cancelled' });
-			await waitFor(() => state.coordinator.stats().activeWorkers === 0);
-			const outcome = await state.queries.trace(
-				traceJob('after-protected-crash', state.material.uuid),
-				() => {},
-			);
-			expect(outcome.status).toBe('pass');
 			expect(state.worker()).not.toBe(worker);
-			expect(state.coordinator.stats().activeWorkers).toBe(0);
+			// The replacement ran only on a fresh realm after a whole reinstall.
+			expect(state.queries.stats()).toMatchObject({ workerRestarts: 1, passiveFallback: false });
+			expect(state.coordinator.stats()).toMatchObject({ activeWorkers: 0, peakActiveWorkers: 1 });
 		} finally {
 			state.dispose();
 		}
@@ -598,17 +420,16 @@ describe('I1 production consumer integration', () => {
 			worker.holdNextJobs();
 			const cancelFirst = new AbortController();
 			const first = state.queries.diffuse(diffuseJob(), cancelFirst.signal);
-			await waitFor(() => worker.posted.some((entry) => entry.message.kind === 'diffuse'));
-			const firstId = worker.posted.find((entry) => entry.message.kind === 'diffuse')!.message.id;
+			await waitFor(() => worker.posted.some((entry) => isProduct(entry.message, 'd1-diffuse')));
+			const firstId = (
+				worker.posted.find((entry) => isProduct(entry.message, 'd1-diffuse'))!
+					.message as RequestProduct
+			).token.id;
 			cancelFirst.abort('cancel-first');
-			await waitFor(() =>
-				worker.posted.some(
-					(entry) => entry.message.kind === 'cancel' && entry.message.id === firstId,
-				),
-			);
+			await waitFor(() => worker.posted.some((entry) => isCancelOf(entry.message, firstId)));
 			expect(state.coordinator.stats().activeWorkers).toBe(1);
-			// Terminating/dropping the worker releases the pending cancellation even
-			// though no cancel-ack can arrive from the dead realm.
+			// Terminating the realm releases the pending cancellation even though
+			// no terminal reply can arrive from it.
 			worker.onerror?.({ message: 'crash-while-cancelling' });
 			await expect(first).resolves.toMatchObject({ status: 'cancelled' });
 			await waitFor(() => state.coordinator.stats().activeWorkers === 0);
@@ -631,7 +452,7 @@ describe('I1 production consumer integration', () => {
 			worker.holdNextJobs();
 			const first = setupState.queries.diffuse(diffuseJob());
 			await new Promise((resolve) => setTimeout(resolve, 10));
-			expect(worker.posted.some((entry) => entry.message.kind === 'diffuse')).toBe(true);
+			expect(worker.posted.some((entry) => isProduct(entry.message, 'd1-diffuse'))).toBe(true);
 			const second = setupState.queries.diffuse(diffuseJob());
 			const third = setupState.queries.diffuse(diffuseJob());
 			await expect(second).resolves.toMatchObject({ status: 'cancelled', reason: 'coalesced' });

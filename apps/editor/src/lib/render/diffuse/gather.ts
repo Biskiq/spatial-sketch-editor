@@ -48,8 +48,6 @@ export function gatherRays(
 		out.direction = grow(out.direction, count * 3);
 		out.transmission = grow(out.transmission, count * 3);
 		out.weight = grow(out.weight, count);
-		out.pdf = grow(out.pdf, count);
-		out.portal = grow(out.portal, count);
 		const sample = streamForKey(seed, out.key, out.streamDomain);
 		for (let k = out.stored; k < count; k++)
 			castReceiverRay(scene, set, receiver, out, sample, k, offset, work, guide);
@@ -76,7 +74,6 @@ export function castReceiverRay(
 	const proposal = guide ? guide.propose(origin, normal, sample, k) : null;
 	const d =
 		proposal?.direction ?? cosineDirection(normal, basis(normal), sample(k, 3), sample(k, 4));
-	const cosine = d[0]! * normal[0] + d[1]! * normal[1] + d[2]! * normal[2];
 	const hit = classify(set, castRay(scene, origin, d, work));
 	countHit(work, hit.target);
 	row.target[k] = hit.target;
@@ -85,8 +82,6 @@ export function castReceiverRay(
 	row.direction.set(d, k * 3);
 	row.transmission.set(hit.transmission, k * 3);
 	row.weight[k] = proposal?.weight ?? 1;
-	row.pdf[k] = proposal?.pdf ?? (cosine > 0 ? cosine / Math.PI : 0);
-	row.portal[k] = proposal?.portal ?? -1;
 }
 
 /** Sparse gather rows: E_r = Σ_j W_rj x_j. */

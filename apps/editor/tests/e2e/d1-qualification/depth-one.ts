@@ -12,7 +12,7 @@ import type { Vec3 } from '$lib/render/atmosphere/types';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
 import { classify, castRay, type PatchSet, buildPatchSet } from '$lib/render/diffuse/exchange';
 import { basis, cosineDirection, stream, vec3 } from '$lib/render/diffuse/random';
-import { castShadow, emptyShadow, radiometry, skyRadiance } from '$lib/render/diffuse/sources';
+import { castShadow, emptyShadow, radiometry, shadowValue, skyRadiance } from '$lib/render/diffuse/sources';
 import { ESCAPE, type DiffuseOptions, type DiffuseSources, type Receiver, type ReflectanceTable } from '$lib/render/diffuse/types';
 import type { OpticalScene } from '$lib/render/optics/scene';
 import type { Patch } from '../lf6-qualification/specimen';
@@ -63,10 +63,10 @@ function pointExitance(scene: OpticalScene, set: PatchSet, sources: DiffuseSourc
 	const e = [0, 0, 0];
 	const work = { rays: 0, triangles: 0, uncertain: 0 };
 	for (const light of sources.lights) {
-		const row = emptyShadow(1);
+		const row = emptyShadow(1, light);
 		castShadow(scene, light, origin, n, row, 0, work);
 		const scale = radiometry(light);
-		for (let k = 0; k < 3; k++) e[k] += row.value[k]! * scale[k]!;
+		for (let k = 0; k < 3; k++) e[k] += shadowValue(row, 0, k) * scale[k]!;
 	}
 	const radiance = skyRadiance(sources.sky);
 	const sample = stream(7, seed);

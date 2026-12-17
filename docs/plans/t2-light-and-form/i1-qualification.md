@@ -111,7 +111,9 @@ device/context loss and unconfirmed completion failure: WebGPU awaits
   worker `cancel-ack` settlement handshake; the full I2 protocol migration
   remains deferred. The four-family host/client is executable and tested
   but is not yet the production worker protocol; I2 must migrate consumers to
-  it.
+  it. *(Closed by I2: the scene worker now serves the four families; the
+  legacy protocol and handler are deleted. See
+  [i2-qualification.md](./i2-qualification.md).)*
 - **Hidden-state recovery.** Hiding cancels coordinator tokens, clears the
   local capture request gate and stops fallback timers. Returning visible calls
   the skylight `resume()` path, explicitly resumes throttled background work,

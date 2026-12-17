@@ -16,6 +16,7 @@ import type { createSkylightReceiver } from './receiver';
 import { participantReflectance, punctualSources } from '../diffuse/binding';
 import type { DisplayLevel, DisplayProduct } from '../diffuse/display';
 import type { MemoryLedger } from '../diffuse/memory';
+import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { DiffuseOptions } from '../diffuse/types';
 import type { GeographicOpticalProduct } from '../geographic-environment';
@@ -95,7 +96,11 @@ export function d1InputsFrom(
 					charts: surface.charts,
 					ranges: surface.ranges,
 					samples: surface.samples,
+					capacity: surface.capacity,
 					omitted: surface.omitted,
+					trimmed: surface.trimmed,
+					coarseLevel: surface.coarseLevel,
+					pages: surface.pages,
 				}
 			: null,
 	};
@@ -145,6 +150,7 @@ export async function solveLevel(
 	inputs: ReturnType<typeof d1Inputs>,
 	level: DisplayLevel,
 	signal: AbortSignal,
+	meter?: TransportMeter,
 ): Promise<D1Level> {
 	const outcome = await client.diffuse(
 		{
@@ -187,6 +193,7 @@ export async function solveLevel(
 		memory: result.work.memory,
 		direct: result.display?.stats.direct ?? null,
 	};
+	meter?.record(stats.memory);
 	// A lossless component withheld its solution: the stage keeps LF5's direct sky.
 	if (result.quality === 'invalid') return { status: 'invalid', reason: result.status, stats };
 	if (result.quality === 'unsupported' || !result.display)
@@ -229,6 +236,8 @@ export type D1StageOptions = {
 	readonly publish: () => void;
 	readonly request: () => void;
 	readonly optical: DiffuseClient;
+	/** I2: the owner's meter of the worker's retained transport bytes. */
+	readonly meter?: TransportMeter;
 };
 
 type Entries = ReturnType<typeof readParticipants>;
@@ -251,6 +260,42 @@ const settledOf = (inputs: ReturnType<typeof d1Inputs>, stats: D1Stats): D1Settl
 	reflectance: inputs.reflectance,
 	labels: stats.labels,
 });
+
+/**
+ * Worker-retained D1 state in the optical capacity ledger (I2). Physical
+ * transport is never refused. A transient peak (old and new state coexisting)
+ * is charged and recorded as an overrun; only retained state over the limit
+ * asks the owner to shed optional display detail, since shedding cannot undo a
+ * peak that has already passed and would only start another rebuild.
+ */
+export function transportMeter(options: {
+	readonly capacity: () => OpticalCapacity;
+	/** A measured overrun: the owner sheds optional display detail (true when it did). */
+	readonly onPressure?: () => boolean;
+}) {
+	let lease: CapacityLease | null = null;
+	let shed = false;
+	return {
+		record(memory: MemoryLedger | null) {
+			shed = false;
+			if (!memory) return;
+			// The physical transport problem is required state, charged even over the limit.
+			lease ??= options.capacity().require('d1-transport', { gpu: 0, cpu: 0 });
+			lease.commit({ gpu: 0, cpu: memory.peak });
+			lease.commit({ gpu: 0, cpu: memory.retained });
+			const { used, limits } = options.capacity().stats();
+			shed = used.cpu > limits.cpu && options.onPressure?.() === true;
+		},
+		/** The last solve shed detail: the layout it served is already replaced. */
+		shed: () => shed,
+		release() {
+			lease?.release();
+			lease = null;
+		},
+	};
+}
+
+export type TransportMeter = ReturnType<typeof transportMeter>;
 
 export function createD1Stage(options: D1StageOptions) {
 	const { receiver, roots, scene, optical } = options;
@@ -333,10 +378,10 @@ export function createD1Stage(options: D1StageOptions) {
 		signal: AbortSignal,
 	) {
 		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct, grid);
-		/** The coarse product on screen in this run converged. */
-		let coarseCertified = false;
+		let coarseCertified = false; // The coarse product on screen in this run converged.
 		for (const level of ['coarse', 'fine'] as const) {
-			const solved = await solveLevel(optical, inputs, level, signal);
+			if (level === 'fine' && options.meter?.shed()) return options.publish(); // Layout replaced.
+			const solved = await solveLevel(optical, inputs, level, signal, options.meter);
 			signal.throwIfAborted();
 			if (solved.status === 'refused') {
 				// Suspended capture, obsolete acceptance or worker loss: LF5 stays valid, LF3
@@ -421,7 +466,7 @@ export function createD1Stage(options: D1StageOptions) {
 	return {
 		async run(
 			direct: string,
-			revision: number,
+			revision: number | string,
 			tier: { sites: readonly Site[]; grid?: SiteGrid | null },
 			product: GeographicOpticalProduct,
 			signal: AbortSignal,
@@ -490,6 +535,6 @@ export function createD1Stage(options: D1StageOptions) {
 		},
 		pending: () => installed === null && failed === null && scene() !== null,
 		stats: () => ({ ...stats, installed: installed !== null, provisional, failed }),
-		dispose() {},
+		dispose: () => options.meter?.release(),
 	};
 }

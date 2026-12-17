@@ -52,25 +52,27 @@ recorded as a sanity check, but the reference never reads the GPU cube.
   acknowledgement-gated snapshot installation with realm/device-generation
   identity, header/page delivery with transferred bytes, consumer-owned lease
   release, cancellation before publication, and stale-realm isolation.
-- **Legacy worker cancellation witness**: a real browser module Worker
-  (`legacy-cancel.worker.ts`) wraps the production scene handler to observe
-  actual concurrent jobs and the settlement/ack ordering. The early-dispatch
-  baseline records cancelled and replacement jobs overlapping (`maxActive: 2`);
-  the production client/coordinator records `maxActive: 1`, `cancel-ack` only
-  after the cancelled job settles, and replacement posting/execution only
-  after that acknowledgement.
+- **Scene worker cancellation witness** (`report.sceneCancellation`): a real
+  browser module Worker (`scene-cancel.worker.ts`) serves the production scene
+  host over the four bounded families and observes actual concurrent jobs and
+  the ordering of settlement against the terminal cancelled reply (`cancel-ack`
+  in the timeline). The early-dispatch baseline posts raw RequestProduct,
+  Cancel and replacement RequestProduct and records the jobs overlapping
+  (`maxActive: 2`); the production client/coordinator records `maxActive: 1`,
+  the terminal reply only after the cancelled job settles, and replacement
+  posting/execution only after that reply.
 - **Production consumer replay**: `tests/lib/render/optics/i1-production-consumers.test.ts`
   drives the production client, coordinator and scene/diffuse/trace/query hosts
-  through bounded upload batches, staged-upload cancellation, latest-only
-  coalescing, crash fallback, slot retention until `cancel-ack`, a thrown
-  cancel dispatch holding the slot until terminal settlement or confirmed
-  termination, crash while a cancellation is pending releasing the slot before
-  a replacement worker completes, and normal/adversarial gestures. It logs the
-  gesture metrics (`I1_PRODUCTION_GESTURE_REPLAY`) for the qualification
-  record; `tests/lib/render/optics/i1-scene-handler.test.ts` runs the same
-  production scene-worker handler directly for staged-upload retention on
-  unrelated cancellations, discard on a matching upload cancellation and
-  delayed `cancel-ack` until async settlement.
+  over the real scene host in-process: one acknowledged snapshot staged in
+  bounded batches, abandonment of a held install, latest-only coalescing,
+  crash fallback, slot retention until the terminal cancelled reply, a thrown
+  Cancel dispatch terminating the realm before the slot frees, crash while a
+  cancellation is pending releasing the slot before a replacement worker
+  completes, and normal/adversarial gestures. It logs the gesture metrics
+  (`I1_PRODUCTION_GESTURE_REPLAY`) for the qualification record;
+  `tests/lib/render/optics/i1-scene-host.test.ts` drives the scene host
+  directly for bounded staging, manifest-version refusal, install abandonment
+  between batches, payload decoding and the terminal reply after settlement.
 - **Idle / bounds**: settled production capture issues no further work over a
   400 ms quiet window; target/byte ledgers return to zero after disposal; one
   GPU submission group and one worker slot are enforced.
@@ -104,7 +106,7 @@ reference Apple M2 was available.
   after product and 0 after last-consumer release, delayed cancelled request
   emits 0 pages and rejects `cancelled`; statistics `cancelled:1`,
   `releasedLeases:2`, `retiredHandles:2`, `liveHandles:0`; zero browser errors.
-- **Legacy cancellation browser proof** in `webgpu.json`: baseline early
+- **Scene cancellation browser proof** in `webgpu.json`: baseline early
   dispatch records `maxActive: 2`, replacement start before cancelled-job
   settlement and replacement posted before `cancel-ack`; production client and
   coordinator record `maxActive: 1`, `cancelledBeforeSettled: true`,

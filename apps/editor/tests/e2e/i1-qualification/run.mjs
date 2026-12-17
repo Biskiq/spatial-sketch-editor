@@ -140,15 +140,15 @@ if (!report.ok) {
 	expect(bounded.delayedPages === 0, 'cancelled bounded request publishes no page');
 	expect(bounded.delayedError === 'cancelled', 'cancelled bounded request rejects the consumer');
 	expect(bounded.stats.cancelled === 1 && bounded.stats.releasedLeases >= 2, 'bounded stats record cancellation and release');
-	const legacy = report.legacyCancellation;
+	const legacy = report.sceneCancellation;
 	expect(legacy?.baseline?.maxActive === 2, 'early-dispatch baseline shows cancelled and replacement jobs overlapping in the real Worker');
 	expect(legacy?.baseline?.overlap === true, 'early-dispatch baseline starts replacement before the cancelled job settles');
-	expect(legacy?.baseline?.replacementPostedBeforeCancelAck === true, 'early-dispatch baseline posts replacement before cancel-ack');
+	expect(legacy?.baseline?.replacementPostedBeforeCancelAck === true, 'early-dispatch baseline posts replacement before the terminal cancelled reply');
 	expect(legacy?.fixed?.maxActive === 1, 'production client keeps real Worker execution at one admitted job across cancellation/replacement');
 	expect(legacy?.fixed?.cancelledBeforeSettled === true, 'cancelled job remains active until it settles');
-	expect(legacy?.fixed?.settledBeforeCancelAck === true, 'cancel-ack is sent only after the cancelled job settles');
-	expect(legacy?.fixed?.replacementAfterCancelAck === true, 'replacement execution starts only after the worker cancel-ack');
-	expect(legacy?.fixed?.replacementPostedAfterCancelAckReceived === true, 'production client posts replacement only after receiving cancel-ack');
+	expect(legacy?.fixed?.settledBeforeCancelAck === true, 'the terminal cancelled reply is sent only after the cancelled job settles');
+	expect(legacy?.fixed?.replacementAfterCancelAck === true, 'replacement execution starts only after the terminal cancelled reply');
+	expect(legacy?.fixed?.replacementPostedAfterCancelAckReceived === true, 'production client posts replacement only after receiving the terminal cancelled reply');
 	expect(legacy?.fixed?.cancelPostedBeforeReplacement === true, 'production client posts cancel before replacement');
 	expect(report.errors.length === 0, 'no browser errors after completion');
 		expect(report.isolatedColdSliced?.ok === true, 'fresh-browser cold sliced timing completes');
@@ -198,21 +198,21 @@ if (!report.ok) {
 					cancelled: report.boundedWorker.stats.cancelled,
 					releasedLeases: report.boundedWorker.stats.releasedLeases,
 				},
-				legacyCancellation: {
+				sceneCancellation: {
 					baseline: {
-						maxActive: report.legacyCancellation.baseline.maxActive,
-						overlap: report.legacyCancellation.baseline.overlap,
+						maxActive: report.sceneCancellation.baseline.maxActive,
+						overlap: report.sceneCancellation.baseline.overlap,
 						replacementPostedBeforeCancelAck:
-							report.legacyCancellation.baseline.replacementPostedBeforeCancelAck,
+							report.sceneCancellation.baseline.replacementPostedBeforeCancelAck,
 					},
 					fixed: {
-						maxActive: report.legacyCancellation.fixed.maxActive,
-						settledBeforeCancelAck: report.legacyCancellation.fixed.settledBeforeCancelAck,
-						replacementAfterCancelAck: report.legacyCancellation.fixed.replacementAfterCancelAck,
+						maxActive: report.sceneCancellation.fixed.maxActive,
+						settledBeforeCancelAck: report.sceneCancellation.fixed.settledBeforeCancelAck,
+						replacementAfterCancelAck: report.sceneCancellation.fixed.replacementAfterCancelAck,
 						replacementPostedAfterCancelAckReceived:
-							report.legacyCancellation.fixed.replacementPostedAfterCancelAckReceived,
-						firstResultStatus: report.legacyCancellation.fixed.firstResultStatus,
-						secondResultStatus: report.legacyCancellation.fixed.secondResultStatus,
+							report.sceneCancellation.fixed.replacementPostedAfterCancelAckReceived,
+						firstResultStatus: report.sceneCancellation.fixed.firstResultStatus,
+						secondResultStatus: report.sceneCancellation.fixed.secondResultStatus,
 					},
 				},
 				lifecycle: {

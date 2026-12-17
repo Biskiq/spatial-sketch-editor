@@ -12,11 +12,8 @@
  * followed by a whole-domain residual check.
  */
 import type { OpticalScene } from '../optics/scene';
-import type { OccurrenceBoundsChange, OpticalHit } from '../optics/types';
-import type { DisplayProduct, DisplayRequest } from './display';
 import { buildPatchSet, globalPatch } from './exchange';
 import { patchOfHit } from './patches';
-import type { Vec3 } from '../atmosphere/types';
 import { applyGather, compressGather } from './gather';
 import { buildOperator } from './operator';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
@@ -25,7 +22,6 @@ import { FactorCache } from './coarse';
 import { buildPatchTree, buildPlan, type CompressionPlan, type PatchTree } from './compress';
 import type { Accelerator } from './multigrid';
 import {
-	type DiffuseWork,
 	displayPhase,
 	gatherPhase,
 	newWork,
@@ -51,14 +47,7 @@ import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import { bindAssemblyPlan, planAssemblies } from './assemblies';
 import { hasInternalSource } from './assembly-cage';
 import { AssemblyRowCache, prepareSharedExchange, type SharedExchange } from './assembly-shared';
-import {
-	type Components,
-	DEFAULT_OPTIONS,
-	type DiffuseOptions,
-	type ReflectanceTable,
-	type DiffuseSources,
-	type Receiver,
-} from './types';
+import { type Components, DEFAULT_OPTIONS, type DiffuseOptions } from './types';
 import {
 	type DiffuseClosure,
 	type DiffuseRequest,
@@ -82,8 +71,8 @@ export class DiffuseEngine {
 	#state: State | null = null;
 	/** Per patch: 1 where the last published solve withheld B. */
 	#withheld: Uint8Array | null = null;
-	/** The retained ledger total of `#state` (the next update's coexisting epoch). */
-	#retained = 0;
+	/** Retained bytes of `#state` the ledger does not walk (gather, multigrid, D3, D4). */
+	#extras = 0;
 	#generation = 0;
 	/** Exact-identity factorization reuse across updates of this engine. */
 	#factors = new FactorCache(4);
@@ -120,8 +109,6 @@ export class DiffuseEngine {
 				row.direction,
 				row.transmission,
 				row.weight,
-				row.pdf,
-				row.portal,
 			])
 				out.add(a.buffer);
 		for (const portal of s.portal?.portals ?? [])
@@ -545,13 +532,9 @@ export class DiffuseEngine {
 		};
 		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
 		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
-		work.memory = memoryLedger(
-			{ ...this.#state, receivers: receiverStates.values() },
-			W.bytes,
-			prior ? this.#retained : 0,
-			product,
-			multigridBytes,
-		);
+		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
+		const before = prior && { extras: this.#extras, state: held(prior) };
+		work.memory = memoryLedger(held(this.#state), W.bytes, before, product, multigridBytes);
 		const cacheStats = this.#assemblyCache.stats();
 		const assemblyBytes = cacheStats.retainedBytes;
 		const assemblyPeakExtra = Math.max(0, cacheStats.peakBytes - assemblyBytes);
@@ -559,12 +542,12 @@ export class DiffuseEngine {
 		work.memory.retained += d3Bytes + assemblyBytes;
 		work.memory.peak += d3Bytes + assemblyBytes + assemblyPeakExtra;
 		work.retainedBytes += multigridBytes + d3Bytes + assemblyBytes;
-		this.#retained = work.memory.retained;
+		this.#extras = W.bytes + multigridBytes + d3Bytes + assemblyBytes;
 		// An invalid or unbounded solution, operator or record set never seeds a later
 		// warm solve: the engine forgets everything and the next update starts cold.
 		if (quality(status, labels) === 'invalid') {
 			this.#state = null;
-			this.#retained = 0;
+			this.#extras = 0;
 			work.retention = 'discarded-invalid';
 		}
 		const { x, withheld, ...stats } = solution;

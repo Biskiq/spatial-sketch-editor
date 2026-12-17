@@ -7,7 +7,11 @@ import type { AtlasResult, Site } from './atlas';
 import type { OpticalAtlasRequest } from './atlas.worker';
 import { runOpticalWorker } from './optical-worker';
 import type { SurfaceLight } from './surface-field';
+import { createJobQueue } from './job-queue';
+import { maxTextureSide } from '../renderer-backend';
+import type { WebGPURenderer } from 'three/webgpu';
 import { createSurfaceEpoch } from './surface-epoch';
+import type { ResidencyView } from './surface-residency';
 import {
 	COARSE_SITES,
 	MAX_SITES,
@@ -22,7 +26,7 @@ import { createVisibilityCapture, VISIBILITY_TARGET_BYTES } from './visibility-c
 import { createVisibilityScene } from './visibility-scene';
 import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
-import { createD1Stage, type DiffuseClient } from './bounce-d1';
+import { createD1Stage, type DiffuseClient, transportMeter } from './bounce-d1';
 import { createBounceStage } from './bounce-stage';
 import type { OpticalPurpose, OpticalWorkToken } from '../optics/coordinator';
 
@@ -252,11 +256,13 @@ async function integrateTier(
 ) {
 	const { scratch, visibility, surfaces } = scene;
 	const settled = level === 'settled';
+	const replan = settled && surfaces.wantsPlan() && surfaces.visibility() !== undefined;
 	const work = await Promise.allSettled([
 		captureTier(tier, level, scratch, visibility, owner, signal, stats, runUnit),
 		settled ? runUnit('worker', (combined) => surfaces.prepare(scene.roots, combined)) : undefined,
 	]);
 	for (const result of work) if (result.status === 'rejected') throw result.reason;
+	if (replan && work[1]?.status === 'fulfilled' && work[1].value === false) return null;
 	const start = performance.now();
 	const atlas = await runUnit('worker', (combined) =>
 		pack(tier, product, settled ? surfaces.visibility() : undefined, combined),
@@ -266,63 +272,78 @@ async function integrateTier(
 	return atlas;
 }
 
-/** One cancellable job at a time; requests made while it runs coalesce into
- * one rerun. */
-function createJobQueue(
-	run: (signal: AbortSignal) => Promise<void>,
-	settled: (error: unknown, aborted: boolean) => void,
-) {
-	let job: AbortController | null = null;
-	let requested = false;
-	let running: Promise<void> | null = null;
-	let requests = 0;
-	let coalesced = 0;
-	let starts = 0;
-	let aborts = 0;
-	async function drain(): Promise<void> {
-		try {
-			while (requested) {
-				requested = false;
-				const controller = new AbortController();
-				job = controller;
-				starts += 1;
-				try {
-					await run(controller.signal);
-				} catch (error) {
-					settled(error, controller.signal.aborted);
-				} finally {
-					job = null;
-				}
-			}
-		} finally {
-			running = null;
-		}
-	}
-	return {
-		request() {
-			requests += 1;
-			// One running job at a time; any arrival while it runs or while a
-			// rerun is pending coalesces into the latest single rerun.
-			if (requested || running !== null) coalesced += 1;
-			requested = true;
-			running ??= Promise.resolve().then(drain);
-		},
-		abort: () => {
-			if (job !== null) aborts += 1;
-			job?.abort();
-		},
-		busy: () => running !== null,
-		settled: () => running,
-		stats: () => ({ requests, coalesced, starts, aborts, busy: running !== null }),
-	};
-}
-
 /** A lattice small enough to settle at once skips the coarse tier. */
 function tierLevels(tiers: Record<Level, Tier>): readonly Level[] {
 	return tiers.settled.grid.count === tiers.settled.sites.length
 		? ['settled']
 		: ['coarse', 'settled'];
 }
+
+/**
+ * A tier already on screen for `key` is not built again: the settled field
+ * covers the coarse one, and only a view replan rebuilds the settled tier.
+ */
+export function tierInstalled(
+	installed: { level: string; key: string } | null,
+	key: string,
+	level: Level,
+	replan: boolean,
+): boolean {
+	if (installed?.key !== key) return false;
+	if (level === 'coarse') return installed.level === 'coarse' || installed.level === 'settled';
+	return installed.level === level && !replan;
+}
+
+function openUnit(
+	coordinator: CanvasRendererState['opticalCoordinator'],
+	dependencySignature: string,
+	purpose: OpticalPurpose,
+	coverage: string,
+	resolution: number,
+): ProducerUnit | null {
+	if (coordinator === null) return null;
+	const accepted = coordinator.acceptedIdentity();
+	if (accepted === null) return null;
+	return {
+		coordinator,
+		token: coordinator.open({
+			...accepted,
+			dependencySignature,
+			producer: 'spatial-skylight',
+			producerVersion: 'lf5/1',
+			coverage,
+			resolution,
+			purpose,
+			deviceGeneration: coordinator.stats().deviceGeneration,
+		}),
+	};
+}
+
+function unitRunner(unit: ProducerUnit | null, baseSignal: AbortSignal) {
+	return async <T>(
+		kind: 'gpu' | 'worker',
+		run: (combined: AbortSignal) => T | Promise<T>,
+	): Promise<T> => {
+		if (unit === null) return run(baseSignal);
+		const outcome = await unit.coordinator.submit(unit.token, {
+			kind,
+			producer: 'spatial-skylight',
+			keepAlive: true,
+			current: () => !baseSignal.aborted,
+			run: ({ signal: tokenSignal }) => run(AbortSignal.any([baseSignal, tokenSignal])),
+		});
+		if (outcome.status === 'completed') return outcome.value;
+		throw abortError();
+	};
+}
+
+/** I2's surface field under this Canvas's optical ledger and device texture limit. */
+const surfaceEpoch = (owner: CanvasRendererState, renderer: WebGPURenderer, paging: boolean) =>
+	createSurfaceEpoch({
+		paging,
+		capacity: () => owner.opticalCapacity,
+		maxTextureSide: () => maxTextureSide(renderer),
+	});
 
 export function createSpatialSkylight(
 	owner: CanvasRendererState,
@@ -333,15 +354,14 @@ export function createSpatialSkylight(
 	notifyOpticalChange: () => void,
 	optical?: DiffuseClient,
 ) {
-	const readyRenderer = owner.renderer;
-	if (readyRenderer === null) return null;
-	const renderer = readyRenderer;
+	if (owner.renderer === null) return null;
+	const renderer = owner.renderer;
 	const coordinator = owner.opticalCoordinator;
 	const retire = createGpuRetirement(renderer);
 	let scratch: ReturnType<typeof createVisibilityCapture> | null = null;
 	let visibility: ReturnType<typeof createVisibilityScene> | null = null;
 	let tiers: Record<Level, Tier> | null = null;
-	const surfaces = createSurfaceEpoch();
+	const surfaces = surfaceEpoch(owner, renderer, optical !== undefined);
 	let input: GeographicOpticalProduct | null = null;
 	let active = false;
 	let suspended = false;
@@ -357,6 +377,9 @@ export function createSpatialSkylight(
 	const stats = newStats();
 	const building = () => !disposed && active && !suspended && !animating;
 	const settledFor = (k?: string) => !!k && installed?.key === k && installed.level !== 'coarse';
+	/** Bumped per installed surface field, so D1 regathers a new page layout. */
+	let surfaceSerial = 0;
+	const bounceRevision = () => `${revision}.${surfaceSerial}`;
 	function publish(): void {
 		notifyOpticalChange();
 		invalidate();
@@ -374,7 +397,17 @@ export function createSpatialSkylight(
 		publish,
 		request: () => request(),
 	};
-	const bounce = optical ? createD1Stage({ ...stage, optical }) : createBounceStage(stage);
+	const bounce = optical
+		? createD1Stage({
+				...stage,
+				optical,
+				meter: transportMeter({
+					capacity: () => owner.opticalCapacity,
+					// A measured worker overrun halves optional fine pages, never transport.
+					onPressure: () => surfaces.pressure() && (request(), true),
+				}),
+			})
+		: createBounceStage(stage);
 
 	function detach(): void {
 		bounce.forget();
@@ -391,6 +424,8 @@ export function createSpatialSkylight(
 		},
 		(error, aborted) => {
 			const stopped = aborted || (error instanceof Error && error.name === 'AbortError');
+			// A cancelled or failed build returns its surface reservation and slots.
+			surfaces.abandon();
 			if (stopped && !bounce.takeAborted()) stats.cancellations += 1;
 			if (stopped) return;
 			failed = failure(error, illuminationKey(input));
@@ -399,48 +434,6 @@ export function createSpatialSkylight(
 		},
 	);
 	const request = (): void => void (disposed || jobs.request());
-
-	function openUnit(
-		dependencySignature: string,
-		purpose: OpticalPurpose,
-		coverage: string,
-		resolution: number,
-	): ProducerUnit | null {
-		if (coordinator === null) return null;
-		const accepted = coordinator.acceptedIdentity();
-		if (accepted === null) return null;
-		return {
-			coordinator,
-			token: coordinator.open({
-				...accepted,
-				dependencySignature,
-				producer: 'spatial-skylight',
-				producerVersion: 'lf5/1',
-				coverage,
-				resolution,
-				purpose,
-				deviceGeneration: coordinator.stats().deviceGeneration,
-			}),
-		};
-	}
-
-	function unitRunner(unit: ProducerUnit | null, baseSignal: AbortSignal) {
-		return async <T>(
-			kind: 'gpu' | 'worker',
-			run: (combined: AbortSignal) => T | Promise<T>,
-		): Promise<T> => {
-			if (unit === null) return run(baseSignal);
-			const outcome = await unit.coordinator.submit(unit.token, {
-				kind,
-				producer: 'spatial-skylight',
-				keepAlive: true,
-				current: () => !baseSignal.aborted,
-				run: ({ signal: tokenSignal }) => run(AbortSignal.any([baseSignal, tokenSignal])),
-			});
-			if (outcome.status === 'completed') return outcome.value;
-			throw abortError();
-		};
-	}
 
 	async function build(product: GeographicOpticalProduct, signal: AbortSignal): Promise<void> {
 		const key = illuminationKey(product)!;
@@ -466,29 +459,37 @@ export function createSpatialSkylight(
 			receiver.forget();
 			return publish();
 		}
-		if (installed?.key === key && installed.level === 'settled')
-			return bounce.run(key, revision, tiers.settled, product, signal);
+		const replan = surfaces.wantsPlan();
+		if (installed?.key === key && installed.level === 'settled' && !replan)
+			return bounce.run(key, bounceRevision(), tiers.settled, product, signal);
 		failed = null;
 		scratch ??= createVisibilityCapture(renderer);
 		const levels = tierLevels(tiers);
+		let replanQueued = false;
 		for (const level of levels) {
 			const tier = tiers[level];
-			if (installed?.key === key && installed.level === level) continue;
+			if (tierInstalled(installed, key, level, replan)) continue;
 			const scene = { scratch, visibility, surfaces, roots: roots() };
 			const unit = openUnit(
+				coordinator,
 				key,
 				level === 'coarse' ? 'coarse' : 'refined',
 				`skylight:${level}`,
 				tier.grid.count,
 			);
 			const runUnit = unitRunner(unit, signal);
-			let atlas: AtlasResult & { surface?: SurfaceLight };
+			let atlas: (AtlasResult & { surface?: SurfaceLight }) | null;
 			try {
 				atlas = await integrateTier(tier, level, scene, owner, product, signal, stats, runUnit);
 			} finally {
 				if (unit !== null) coordinator?.close(unit.token);
 			}
+			if (atlas === null) continue; // The view changed no resident page.
 			receiver.install(tier.grid, atlas, surfaces.publication(atlas.surface));
+			if (level === 'settled') {
+				replanQueued = surfaces.installed(atlas.surface);
+				surfaceSerial += 1;
+			}
 			bounce.forget();
 			installed = { level, key };
 			recordPublication(stats, tier, atlas, {
@@ -499,7 +500,8 @@ export function createSpatialSkylight(
 			});
 			publish();
 		}
-		await bounce.run(key, revision, tiers.settled, product, signal);
+		if (replanQueued) return request(); // D1 solves once, on the re-planned pages.
+		await bounce.run(key, bounceRevision(), tiers.settled, product, signal);
 	}
 
 	function checkGeometry() {
@@ -544,11 +546,15 @@ export function createSpatialSkylight(
 			!building() || [installed?.key, failed?.key].includes(illuminationKey(product)),
 		/** Resume after hidden/coordinator suspension without polling. */
 		resume() {
-			if (disposed) return;
-			if (failed !== null) failed = null;
-			request();
+			failed = null;
+			request(); // A no-op once disposed.
 		},
 		geometryChanged: checkGeometry,
+		/** The camera settled (I2): replan fine pages, after any build in flight; never changes participation. */
+		viewChanged(view: ResidencyView | null) {
+			const replan = !disposed && surfaces.setView(view) && building();
+			if (replan && (settledFor(illuminationKey(input)) || jobs.busy())) request();
+		},
 		settledDiffuse: () => (active && !animating ? bounce.settled() : null), // G3's D1 inputs
 		setAnimating(playing: boolean) {
 			if (playing === animating) return;

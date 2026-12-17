@@ -85,6 +85,25 @@ describe('receiver-local sky charts', () => {
 		}
 	});
 
+	it('keeps a receiver crossed by more blockers than a chart carries, with its longest cuts', () => {
+		const input = snapshot([first, second]);
+		const lengths = Array.from({ length: 20 }, (_, i) => 0.2 + 0.03 * i);
+		for (const [i, length] of lengths.entries()) {
+			const x = (i + 0.5) / 21;
+			const a = [x, 0, -0.1] as const;
+			const b = [x, length, -0.1] as const;
+			const c = [x, length, 0.1] as const;
+			const d = [x, 0, 0.1] as const;
+			input.triangles.push({ a, b, c, coverage: null }, { a, b: c, c: d, coverage: null });
+		}
+		const field = acquireSurfaceVisibility(input);
+		expect(field).toMatchObject({ omitted: 0, trimmed: 1 });
+		const kept = (field.charts[0]?.cuts ?? []).map(([a, b, c, d]) => Math.hypot(c - a, d - b)).sort((a, b) => a - b);
+		const longest = lengths.slice(-16);
+		expect(kept).toHaveLength(16);
+		kept.forEach((length, i) => expect(length).toBeCloseTo(longest[i]!, 6));
+	});
+
 	it('checks the actual alpha cutoff on both sides of a triangle', () => {
 		const { blocked: trace } = createSurfaceOcclusion([{
 			...first,
