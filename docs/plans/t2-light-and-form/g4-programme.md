@@ -595,8 +595,10 @@ injection is explicitly opt-in through the D1 request.
   bound **5.57e−16**, contraction **0.21477**; World readback **qualified**, Lab domain **lab**,
   caustic status **qualified**, max caustic total **0.26247**, max caustic bounce **0.028549**,
   max receiver caustic total **0.000402**, certificate **`d1-physical`**.
-- **Memory / capacity / lease measurements (shared ledger):** D1 ledger caustic **4600 B**,
-  retained **121,805 B**, peak **127,789 B**, `retainedBytes` **110,045 B**; caustic resident
+- **Memory / capacity / lease measurements (shared ledger):** D1 per-update caustic buffers
+  **1080 B** (`memory.caustic`, counted in `peak` only; caller resident bytes remain in
+  `OpticalCapacity`), retained **117,205 B**, peak **124,269 B**, `retainedBytes` **105,445 B**
+  (no caustic bytes in retained/`#extras`/`retainedBytes`); caustic resident
   **3520 B**, page staging **2276 B**; shared capacity used while held **46,204 B**, peak
   **77,852 B** against 134,217,728 B CPU / 67,108,864 B GPU limits, **11** reservations,
   **0** refusals, **0** overruns; release clears resident and staging synchronously

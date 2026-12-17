@@ -38,7 +38,10 @@ export type MemoryLedger = {
 	geometry: number;
 	/** D4 response/factor cache bytes (shared assemblies). */
 	assembly: number;
-	/** Stage 3a caustic RHS/incident/readback buffers held for this update. */
+	/**
+	 * Stage 3a D1-owned per-update caustic RHS/incident/readback buffers.
+	 * Counted in `peak`, not `retained`: the engine does not keep them across updates.
+	 */
 	caustic: number;
 	retained: number;
 	scratch: number;
@@ -166,7 +169,6 @@ export function retainedBytes(
 		shadows +
 		receivers +
 		geometry +
-		causticBytes +
 		Object.values(display).reduce((a, b) => a + b, 0);
 	return {
 		operator,
@@ -216,7 +218,7 @@ export function memoryLedger(
 		...held,
 		scratch,
 		previous,
-		peak: previous + held.retained + scratch + transfer,
+		peak: previous + held.retained + held.caustic + scratch + transfer,
 		transfer,
 	};
 }

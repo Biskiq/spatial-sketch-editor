@@ -255,8 +255,10 @@ a human Stage 1 exit review after Stage 1b.
   Stage 3a RHS qualified total **1.31250002375** / incident **2.6250000475** with zero flux
   relative error, D1 solve converged quality qualified residual **3.68e−16**, bound
   **5.57e−16**, contraction **0.21477**; readback qualified with max caustic total **0.26247**
-  and bounce **0.028549**; D1 ledger caustic **4600 B**, retained **121,805 B**, peak
-  **127,789 B**, `retainedBytes` **110,045 B**; resident **3520 B** and staging **2276 B**
+  and bounce **0.028549**; D1 per-update caustic buffers **1080 B** (`memory.caustic`, counted in
+  `peak` only; caller resident bytes remain in `OpticalCapacity`), retained **117,205 B**, peak
+  **124,269 B**, `retainedBytes` **105,445 B** (no caustic bytes in retained/`#extras`/
+  `retainedBytes`); resident **3520 B** and staging **2276 B**
   charged to shared capacity (used **46,204 B**, peak **77,852 B** within 128 MiB CPU / 64 MiB
   GPU, 11 reservations, 0 refusals, 0 overruns); release clears buffers (`store-released`),
   `liveHandlesAfterDispose` **0**, resident holdings **0**, capacity used `{cpu: 0, gpu: 0}`.

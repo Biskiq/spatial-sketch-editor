@@ -120,6 +120,89 @@ describe('G4 Stage 3a single D1 solve coupling', () => {
 		expect(zero.work.retainedBytes).toBe(ordinary.work.retainedBytes);
 	});
 
+		it('withholds caustic readback when residency is released during an async update pause', async () => {
+		const floor = card([0, 0, 0], [0, 1, 0], 4, lambert(0.3));
+		const wall = card([0, 1, -2], [0, 0, 1], 4, lambert(0.8));
+		const world = opticalWorld([group(floor, wall)]);
+		await world.install();
+		const changes = world.take();
+		const ordinary = await run(world, changes, point([0.4, 1.2, -1], 10), tight);
+		const base = causticRequest(ordinary, (i, c) => 0.1 * (i + 1) + 0.01 * c);
+		let live = true;
+		let liveChecks = 0;
+		let pausedAfterResolve = false;
+		const result = await new DiffuseEngine(tight).update(world.scene, {
+			reflectance: world.reflectance(),
+			sources: point([0.4, 1.2, -1], 10),
+			receivers: [],
+			changes,
+			slice: -1,
+			pause: async () => {
+				if (liveChecks > 0 && live) {
+					live = false;
+					pausedAfterResolve = true;
+				}
+			},
+			caustic: {
+				...base,
+				isLive: () => {
+					liveChecks++;
+					return live
+						? { live: true }
+						: { live: false, reason: 'store-released' };
+				},
+			},
+		});
+		expect(result).not.toBe('cancelled');
+		if (result === 'cancelled') return;
+		expect(pausedAfterResolve).toBe(true);
+		expect(result.quality).toBe('qualified');
+		expect(result.caustic?.status).toBe('withheld');
+		expect(result.caustic?.reason).toBe('store-released');
+		expect(result.caustic?.patchKeys).toEqual([]);
+		expect(result.caustic?.incident).toBeNull();
+		expect(result.caustic?.firstResponse).toBeNull();
+		expect(result.caustic?.receiverFirstResponse).toBeNull();
+	});
+
+	it('keeps D1 caustic buffers separate from caller residency in the memory ledger', async () => {
+		const floor = card([0, 0, 0], [0, 1, 0], 4, lambert(0.3));
+		const wall = card([0, 1, -2], [0, 0, 1], 4, lambert(0.8));
+		const world = opticalWorld([group(floor, wall)]);
+		await world.install();
+		const changes = world.take();
+		const ordinary = await run(world, changes, point([0.4, 1.2, -1], 10), tight);
+		const base = causticRequest(ordinary, (i, c) => 0.1 * (i + 1) + 0.01 * c);
+		const noResidency = await run(world, changes, point([0.4, 1.2, -1], 10), tight, {
+			...base,
+			bytes: 0,
+		});
+		const declaredResidency = await run(world, changes, point([0.4, 1.2, -1], 10), tight, {
+			...base,
+			bytes: 4096,
+		});
+		expect(noResidency.caustic?.status).toBe('qualified');
+		expect(declaredResidency.caustic?.status).toBe('qualified');
+		const without = noResidency.work.memory!;
+		const withResidency = declaredResidency.work.memory!;
+		const ownBytes = declaredResidency.caustic!.bytes;
+		expect(ownBytes).toBeGreaterThan(0);
+		expect(ownBytes).toBe(noResidency.caustic!.bytes);
+		expect(withResidency.caustic).toBe(ownBytes);
+		expect(without.caustic).toBe(ownBytes);
+		expect(withResidency.retained).toBe(without.retained);
+		expect(withResidency.retained).toBe(ordinary.work.memory!.retained);
+		expect(declaredResidency.work.retainedBytes).toBe(ordinary.work.retainedBytes);
+		expect(withResidency.peak).toBe(
+			withResidency.previous +
+				withResidency.retained +
+				withResidency.caustic +
+				withResidency.scratch +
+				withResidency.transfer,
+		);
+		expect(withResidency.peak).toBe(ordinary.work.memory!.peak + ownBytes);
+	});
+
 	it('matches the closed-form sealed-room feedback series for ρ = 0.5 and 0.85', async () => {
 		for (const rho of [0.5, 0.85]) {
 			const world = opticalWorld([group(sealedRoom([4, 3, 5], lambert(rho)))]);

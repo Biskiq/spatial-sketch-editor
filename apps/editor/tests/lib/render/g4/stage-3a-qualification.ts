@@ -446,6 +446,9 @@ export async function runStage3aQualification() {
 					identity: fixture.identity,
 					expected: fixture.expected,
 					expectedFieldKey: 'field-3a',
+					fieldStatus: 'measured',
+					collapsedHistoryFraction: 0,
+					maxInheritedCountFraction: 0,
 					pages: [corruptPageByte(packedPages[0]!)],
 				});
 				return r.ok ? 'admitted' : r.reason;
@@ -461,6 +464,9 @@ export async function runStage3aQualification() {
 					identity: fixture.identity,
 					expected: fixture.expected,
 					expectedFieldKey: 'field-3a',
+					fieldStatus: 'measured',
+					collapsedHistoryFraction: 0,
+					maxInheritedCountFraction: 0,
 					pages: [tamperPagePayload(packedPages[0]!, 0, 0, Number.NaN)],
 				});
 				return r.ok ? 'admitted' : r.reason;

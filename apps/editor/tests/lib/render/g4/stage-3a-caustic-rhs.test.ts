@@ -254,6 +254,9 @@ describe('G4 Stage 3a Q-only caustic RHS restriction', () => {
 			identity: fixture.identity,
 			expected: fixture.expected,
 			expectedFieldKey: 'field-3a',
+			fieldStatus: 'measured' as const,
+			collapsedHistoryFraction: 0,
+			maxInheritedCountFraction: 0,
 		};
 		const decoded = buildCausticQOnlyRhsFromPackedPages({
 			...common,
@@ -280,6 +283,76 @@ describe('G4 Stage 3a Q-only caustic RHS restriction', () => {
 		});
 		expect(wrongKey.ok).toBe(false);
 		if (!wrongKey.ok) expect(wrongKey.reason).toBe('field-key-mismatch');
+	});
+
+	it('withholds provisional or collapsed/inherited packed-page provenance unless opted in or bounded', () => {
+		const fixture = makeSyntheticCausticFixture();
+		const field = makeRgbField(fixture.mesh, VALUES);
+		const pages = makePackedPages(field, { fieldKey: 'field-3a' }).map((page) => page.bytes);
+		const common = {
+			mesh: fixture.mesh,
+			set: fixture.set,
+			bindings: [fixture.binding],
+			reflectance: fixture.reflectance,
+			responseByCell: { 'cell-a': [0.1, 0.2, 0.3], 'cell-b': [0.9, 0.8, 0.7] },
+			identity: fixture.identity,
+			expected: fixture.expected,
+			expectedFieldKey: 'field-3a',
+			pages,
+			fieldStatus: 'measured' as const,
+			collapsedHistoryFraction: 0,
+			maxInheritedCountFraction: 0,
+		};
+		const provisional = buildCausticQOnlyRhsFromPackedPages({
+			...common,
+			fieldStatus: 'provisional',
+		});
+		expect(provisional.ok).toBe(false);
+		if (!provisional.ok) expect(provisional.reason).toBe('provisional-field-not-permitted');
+		const optedIn = buildCausticQOnlyRhsFromPackedPages({
+			...common,
+			fieldStatus: 'provisional',
+			allowProvisional: true,
+			diagnosticOptIn: true,
+		});
+		expect(optedIn.ok).toBe(true);
+		if (optedIn.ok) {
+			expect(optedIn.status).toBe('provisional');
+			expect(optedIn.provenance.fieldStatus).toBe('provisional');
+			expect(optedIn.provenance.diagnosticOptIn).toBe(true);
+		}
+		const collapsed = buildCausticQOnlyRhsFromPackedPages({
+			...common,
+			collapsedHistoryFraction: 0.25,
+		});
+		expect(collapsed.ok).toBe(false);
+		if (!collapsed.ok) expect(collapsed.reason).toBe('replay-required');
+		const collapsedBounded = buildCausticQOnlyRhsFromPackedPages({
+			...common,
+			collapsedHistoryFraction: 0.25,
+			certifiedBounds: { maxCollapsedFraction: 0.25 },
+		});
+		expect(collapsedBounded.ok).toBe(true);
+		if (collapsedBounded.ok) {
+			expect(collapsedBounded.provenance.collapsedHistoryFraction).toBe(0.25);
+			expect(collapsedBounded.provenance.labels).toContain('collapsed-history-bounded');
+		}
+		const inherited = buildCausticQOnlyRhsFromPackedPages({
+			...common,
+			maxInheritedCountFraction: 0.5,
+		});
+		expect(inherited.ok).toBe(false);
+		if (!inherited.ok) expect(inherited.reason).toBe('replay-required');
+		const inheritedBounded = buildCausticQOnlyRhsFromPackedPages({
+			...common,
+			maxInheritedCountFraction: 0.5,
+			certifiedBounds: { maxInheritedCountFraction: 0.5 },
+		});
+		expect(inheritedBounded.ok).toBe(true);
+		if (inheritedBounded.ok) {
+			expect(inheritedBounded.provenance.maxInheritedCountFraction).toBe(0.5);
+			expect(inheritedBounded.provenance.labels).toContain('inherited-history-bounded');
+		}
 	});
 
 	it('rescales per-source gains linearly without retrace including hidden and reactivated sources', () => {
@@ -346,6 +419,9 @@ describe('G4 Stage 3a Q-only caustic RHS restriction', () => {
 			expected: fixture.expected,
 			expectedFieldKey: 'field-albedo',
 			pages,
+			fieldStatus: 'measured' as const,
+			collapsedHistoryFraction: 0,
+			maxInheritedCountFraction: 0,
 		};
 		const low = buildCausticQOnlyRhsFromPackedPages({
 			...base,
@@ -442,11 +518,14 @@ describe('G4 Stage 3a Q-only caustic RHS restriction', () => {
 			acceptedRevision: { projectId: 'proj-1', revisionId: 'rev-2' },
 		});
 		ownership.advanceSnapshot(nextSnapshot);
+		// Snapshot advance releases eagerly, before any lazy read or status call.
+		expect(admitted2.resident.getStatus().typedArrayBytes).toBe(0);
+		expect(admitted2.resident.getStatus().ledgerBytes).toBe(0);
+		expect(capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
 		const stale = admitted2.resident.getRhs();
 		expect(stale.ok).toBe(false);
 		if (!stale.ok) expect(stale.reason).toBe('snapshot-released');
 		expect(admitted2.resident.getStatus().typedArrayBytes).toBe(0);
-		expect(capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
 	});
 
 	it('stages packed pages with pre-allocation admission and clears on external release', () => {

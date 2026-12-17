@@ -91,7 +91,6 @@ type CausticResolution =
 			readonly expected: DiffuseCausticIdentity;
 			readonly provenance: Readonly<Record<string, unknown>>;
 			readonly patchKeys: readonly string[];
-			readonly declaredBytes: number;
 	  };
 
 type CausticFinal = {
@@ -138,6 +137,12 @@ function withheldCaustic(
 	};
 }
 
+function causticLiveFailure(request: DiffuseCausticRequest | undefined): string | null {
+	if (!request?.isLive) return null;
+	const live = request.isLive();
+	return live.live ? null : (live.reason ?? 'store-released');
+}
+
 function resolveCausticRequest(
 	request: DiffuseCausticRequest | undefined,
 	patchKeys: readonly string[],
@@ -145,10 +150,8 @@ function resolveCausticRequest(
 	if (!request) return null;
 	if (request.status === 'off')
 		return withheldCaustic(request, 'off', request.reason ?? 'caustic-off');
-	if (request.isLive) {
-		const live = request.isLive();
-		if (!live.live) return withheldCaustic(request, 'withheld', live.reason ?? 'store-released');
-	}
+	const liveFailure = causticLiveFailure(request);
+	if (liveFailure) return withheldCaustic(request, 'withheld', liveFailure);
 	const mismatch = identityMismatch(request.identity, request.expected);
 	if (mismatch) return withheldCaustic(request, 'withheld', mismatch);
 	if (request.status === 'withheld')
@@ -183,10 +186,6 @@ function resolveCausticRequest(
 		}
 	}
 	if (!nonzero) return withheldCaustic(request, 'off', 'zero-caustic-rhs');
-	const declaredBytes =
-		typeof request.bytes === 'number' && Number.isFinite(request.bytes) && request.bytes > 0
-			? Math.floor(request.bytes)
-			: 0;
 	return {
 		inject: true,
 		status: request.status === 'provisional' ? 'provisional' : 'qualified',
@@ -197,7 +196,6 @@ function resolveCausticRequest(
 		expected: request.expected,
 		provenance: request.provenance ? { ...request.provenance } : {},
 		patchKeys: [...patchKeys],
-		declaredBytes,
 	};
 }
 
@@ -205,6 +203,7 @@ function finalizeCaustic(
 	resolution: CausticResolution | null,
 	W: Parameters<typeof applyGather>[0],
 	solutionStatus: string,
+	liveReleaseReason: string | null = null,
 ): CausticFinal | null {
 	if (!resolution) return null;
 	if (!resolution.inject)
@@ -216,20 +215,23 @@ function finalizeCaustic(
 			receiverFirstResponse: null,
 		};
 	const receiverFirstResponse = applyGather(W, resolution.rhs);
+	// D1-owned per-update buffers only; caller residency is charged by OpticalCapacity.
 	const bytes =
-		resolution.declaredBytes +
 		resolution.rhs.byteLength +
 		(resolution.incident?.byteLength ?? 0) +
 		receiverFirstResponse.byteLength;
-	const withheldBySolve =
-		solutionStatus === 'unsupported-lossless' ||
+	const withheldReason =
+		liveReleaseReason ??
+		(solutionStatus === 'unsupported-lossless' ||
 		solutionStatus === 'invalid' ||
-		solutionStatus === 'unbounded';
-	if (withheldBySolve)
+		solutionStatus === 'unbounded'
+			? solutionStatus
+			: null);
+	if (withheldReason)
 		return {
 			readback: {
 				status: 'withheld',
-				reason: solutionStatus,
+				reason: withheldReason,
 				identity: resolution.identity,
 				expected: resolution.expected,
 				provenance: resolution.provenance,
@@ -263,6 +265,27 @@ function finalizeCaustic(
 		injected: true,
 		rhs: resolution.rhs,
 		receiverFirstResponse,
+	};
+}
+
+function recheckCausticLive(
+	final: CausticFinal | null,
+	request: DiffuseCausticRequest | undefined,
+): CausticFinal | null {
+	if (!final?.injected) return final;
+	const reason = causticLiveFailure(request);
+	if (!reason) return final;
+	return {
+		...final,
+		readback: {
+			...final.readback,
+			status: 'withheld',
+			reason,
+			patchKeys: [],
+			incident: null,
+			firstResponse: null,
+			receiverFirstResponse: null,
+		},
 	};
 }
 
@@ -608,8 +631,6 @@ export class DiffuseEngine {
 		// the split count the cycle actually used, not the retained partition's zero.
 		if (work.hierarchy && solution.multigrid) work.hierarchy.dipoles = solution.multigrid.dipoles;
 		if (solution.status === 'unsupported-lossless') labels.add('unsupported-lossless');
-		if (causticResolution && causticResolution.inject && causticResolution.status === 'provisional')
-			labels.add('caustic-provisional-diagnostic');
 		await lap('solve');
 
 		const { lights } = request.sources;
@@ -627,7 +648,10 @@ export class DiffuseEngine {
 			gathered.map((g) => g.row),
 			fog,
 		);
-		const causticFinal = finalizeCaustic(causticResolution, W, solution.status);
+		const postGatherLiveReason = causticResolution?.inject
+			? causticLiveFailure(request.caustic)
+			: null;
+		let causticFinal = finalizeCaustic(causticResolution, W, solution.status, postGatherLiveReason);
 		const causticRhs = causticFinal?.injected ? causticFinal.rhs : null;
 		const causticBytes = causticFinal?.bytes ?? 0;
 		const first = new Float64Array(3 * n);
@@ -712,6 +736,9 @@ export class DiffuseEngine {
 			work.paired.milliseconds = now() - baselineStart;
 		}
 		await checkpoint();
+		causticFinal = recheckCausticLive(causticFinal, request.caustic);
+		if (causticFinal?.injected && causticFinal.readback.status === 'provisional')
+			labels.add('caustic-provisional-diagnostic');
 
 		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
 		const retained = retainedDiagnostics(rows, shadows, gathered);
@@ -775,7 +802,7 @@ export class DiffuseEngine {
 		work.memory.assembly = assemblyBytes;
 		work.memory.retained += d3Bytes + assemblyBytes;
 		work.memory.peak += d3Bytes + assemblyBytes + assemblyPeakExtra;
-		work.retainedBytes += multigridBytes + d3Bytes + assemblyBytes + causticBytes;
+		work.retainedBytes += multigridBytes + d3Bytes + assemblyBytes;
 		this.#extras = W.bytes + multigridBytes + d3Bytes + assemblyBytes;
 		// An invalid or unbounded solution, operator or record set never seeds a later
 		// warm solve: the engine forgets everything and the next update starts cold.

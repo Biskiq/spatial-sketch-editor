@@ -206,10 +206,11 @@ export function createCausticRhsResident(
 		plan,
 		{
 			token: { owner, tokenId: `caustic-rhs-${planId}` },
-			onRelease: () => {
+			releaseOnSnapshotAdvance: true,
+			onRelease: (reason) => {
 				if (!released) {
 					released = true;
-					releaseReason = releaseReason ?? 'store-released';
+					releaseReason = releaseReason ?? reason ?? 'store-released';
 					clear();
 				}
 				if (!lease.released()) lease.release();
@@ -282,6 +283,7 @@ export function createCausticRhsResident(
 			return reason ? { live: false, reason } : { live: true };
 		},
 		getStatus() {
+			liveState();
 			const typedArrayBytes =
 				(rhs?.byteLength ?? 0) +
 				(incident?.byteLength ?? 0) +
@@ -377,10 +379,13 @@ export function createCausticPageStaging(
 		plan,
 		{
 			token: { owner, tokenId: `caustic-pages-${planId}` },
-			onRelease: () => {
-				released = true;
-				releaseReason = releaseReason ?? 'store-released';
-				clear();
+			releaseOnSnapshotAdvance: true,
+			onRelease: (reason) => {
+				if (!released) {
+					released = true;
+					releaseReason = releaseReason ?? reason ?? 'store-released';
+					clear();
+				}
 				if (!lease.released()) lease.release();
 			},
 		},
@@ -441,6 +446,7 @@ export function createCausticPageStaging(
 			return reason ? { live: false, reason } : { live: true };
 		},
 		getStatus() {
+			liveState();
 			const typedArrayBytes = pages?.reduce((sum, page) => sum + page.byteLength, 0) ?? 0;
 			return {
 				released,

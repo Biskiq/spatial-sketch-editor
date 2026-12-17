@@ -30,7 +30,7 @@ export type DiffuseCausticRequest = {
 	/** Explicit diagnostic opt-in: provisional fields inject but are never qualified. */
 	readonly allowProvisional?: boolean;
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
-	/** Resident bytes charged by the caller for this RHS binding. */
+	/** Caller-owned resident bytes already charged to OpticalCapacity (not a D1 ledger charge). */
 	readonly bytes?: number;
 };
 

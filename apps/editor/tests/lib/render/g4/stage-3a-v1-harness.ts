@@ -500,6 +500,9 @@ export async function runStage3aV1Pipeline(): Promise<Stage3aPipelineMetrics> {
 		expectedChannelUnits: ['rgb', 'rgb', 'rgb'],
 		sourceUnits: fixture.snapshot.units.source,
 		expectedSourceUnits: fixture.snapshot.units.source,
+		fieldStatus: 'measured',
+		collapsedHistoryFraction: 0,
+		maxInheritedCountFraction: 0,
 	});
 	if (!rhsResult.ok)
 		throw new Error(`Stage 3a RHS withheld: ${rhsResult.reason}: ${rhsResult.message}`);

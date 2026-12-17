@@ -470,6 +470,23 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 			'basis-key-mismatch',
 			'Caustic field basis key disagrees with the expected D1 basis.',
 		);
+	if (input.field.status !== 'measured' && input.field.status !== 'provisional')
+		return failure(
+			input,
+			'invalid-field-status',
+			'Caustic field status must be explicit measured or provisional provenance.',
+		);
+	if (
+		!Number.isFinite(input.field.collapsedHistoryFraction) ||
+		input.field.collapsedHistoryFraction < 0 ||
+		!Number.isFinite(input.field.diagnostics.maxInheritedCountFraction) ||
+		input.field.diagnostics.maxInheritedCountFraction < 0
+	)
+		return failure(
+			input,
+			'invalid-history-provenance',
+			'Caustic field collapsed/inherited history fractions must be finite and nonnegative.',
+		);
 	const permitProvisional = input.allowProvisional === true || input.diagnosticOptIn === true;
 	if (input.field.status === 'provisional' && !permitProvisional)
 		return failure(
@@ -671,7 +688,10 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 	readonly certifiedBounds?: CausticRhsCertifiedBounds;
 	readonly maxAreaUncertaintyM2?: number;
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
-	readonly fieldStatus?: 'measured' | 'provisional';
+	/** Required field provenance; never defaulted, so provisional/collapsed pages fail closed. */
+	readonly fieldStatus: 'measured' | 'provisional';
+	readonly collapsedHistoryFraction: number;
+	readonly maxInheritedCountFraction: number;
 	readonly method?: ReconstructionMethod;
 	readonly basisKey?: string;
 	readonly channelUnits?: readonly string[];
@@ -679,7 +699,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 	const decoded = decodeReceiverPageBuffers(input.pages);
 	const fallbackField: ReconstructedReceiverField = {
 		contract: 'g4-reconstructed-receiver-field/v1',
-		status: input.fieldStatus ?? 'measured',
+		status: input.fieldStatus,
 		method: input.method ?? 'neumann-diffusion',
 		effectiveMethodBySource: {},
 		basisKey: input.basisKey ?? input.expected.basisKey,
@@ -689,7 +709,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 		cellIds: [],
 		cells: {},
 		sources: {},
-		collapsedHistoryFraction: 0,
+		collapsedHistoryFraction: input.collapsedHistoryFraction,
 		omittedMassBound: 0,
 		diagnostics: {
 			operatorFallbackSources: [],
@@ -697,7 +717,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 			minPhysicalValue: 0,
 			negativePhysicalThreshold: 1e-9,
 			hasNegativePublishedTotal: false,
-			maxInheritedCountFraction: 0,
+			maxInheritedCountFraction: input.maxInheritedCountFraction,
 		},
 	};
 	const failureInput = {
@@ -709,6 +729,18 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 		sourceUnits: input.sourceUnits,
 		certifiedBounds: input.certifiedBounds,
 	};
+	if (
+		(input.fieldStatus !== 'measured' && input.fieldStatus !== 'provisional') ||
+		!Number.isFinite(input.collapsedHistoryFraction) ||
+		input.collapsedHistoryFraction < 0 ||
+		!Number.isFinite(input.maxInheritedCountFraction) ||
+		input.maxInheritedCountFraction < 0
+	)
+		return failure(
+			failureInput,
+			'invalid-field-provenance',
+			'Packed pages require explicit fieldStatus, collapsedHistoryFraction and maxInheritedCountFraction provenance.',
+		);
 	if (!decoded.ok)
 		return failure(failureInput, `corrupt-page-${decoded.reason}`, decoded.message, {
 			fieldKey: input.expectedFieldKey,
@@ -794,7 +826,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 	}
 	const field: ReconstructedReceiverField = {
 		contract: 'g4-reconstructed-receiver-field/v1',
-		status: input.fieldStatus ?? 'measured',
+		status: input.fieldStatus,
 		method: input.method ?? 'neumann-diffusion',
 		effectiveMethodBySource: {},
 		basisKey: input.basisKey ?? input.expected.basisKey,
@@ -804,7 +836,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 		cellIds: [...decoded.cellIds],
 		cells,
 		sources: {},
-		collapsedHistoryFraction: 0,
+		collapsedHistoryFraction: input.collapsedHistoryFraction,
 		omittedMassBound: 0,
 		diagnostics: {
 			operatorFallbackSources: [],
@@ -812,7 +844,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 			minPhysicalValue: 0,
 			negativePhysicalThreshold: 1e-9,
 			hasNegativePublishedTotal: false,
-			maxInheritedCountFraction: 0,
+			maxInheritedCountFraction: input.maxInheritedCountFraction,
 		},
 	};
 	return buildCausticQOnlyRhs({
