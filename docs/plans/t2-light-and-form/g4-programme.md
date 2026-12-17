@@ -123,7 +123,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | A5 | Geometry-guided emission and defensive proposals | 5a | W5 | Compare · projected targets versus base and joint sampling |
 | A6 | Rare-path discovery and portal targeting | 5a | W5 | Compare · aperture shapes, learned tables and unseen support |
 | A7 | Emissive-mesh boundary: exclusive normalised recovery or withheld | 1b, 2a | W1 | Compare · require normalization and proxy exclusion, else withhold |
-| A8 | Unit or positive stored gain, frozen compensation and relighting | 2c, 6a | W8 | Build · test hidden, absent and reactivated channels |
+| A8 | Unit or positive stored gain, frozen compensation and relighting | 2c, 3a, 6a | W3, W8 | Build · hidden, absent and reactivated channels; Stage 3a linear caustic RHS rescale without retrace |
 | A9 | Score before label selection and continue S separately, including mixed receivers | 1, 2a | W1, W3 | Build · structural prefix/continuation/incident-before-selection rules in Stage 1 (`path.ts`, `incident-history.ts`); physical BSDF/adjoint/roulette evidence in 2a. No closure from record-layout checks alone. |
 | A10 | Importance-mode power, shading-normal adjoint and intermediate η control | 2a | W1 | Verify · directional furnace, side tests and reciprocity |
 
@@ -158,7 +158,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | C12 | Unweighted balancing and pointwise clipped KDE for production | 2b | W2 | Exclude · unequal-area mass loss and clipped edge/ridge witnesses |
 | C13 | Progressive KDE, fixed disk, historical bandwidth and cap sensitivity | 2b | W2 | Compare · empty work, zero hits, variable batches and support clipping |
 | C14 | Conservative rebinning, cross-moments and collapsed history fraction | 2b, 2c | W2 | Build · exact replay versus mass-only prolongation and peak bias bound |
-| C15 | RHS and footprint integration of one reconstructed field | 2b, 3c | W2, W7 | Verify · normalization, phase sweep, no patch step or dual fields |
+| C15 | RHS and footprint integration of one reconstructed field | 2b, 3a, 3c | W2, W3, W7 | Verify · Stage 3a product-before-average clipped footprint integration with exact flux conservation and bounded alpha quadrature; no patch step or dual fields |
 
 ### D · Sampling and allocation
 
@@ -203,11 +203,11 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | F2 | Sufficient moments for separable receivers | 4a | W4 | Compare · Stage 4a Lambert and coupled separable moments match exact events to ≤4.0e−16 including coat attenuation; Charlie fails closed as non-separable |
 | F3 | Lambertian, coupled dielectric diffuse and Charlie sheen qualified independently | 4a, 4c | W4 | Build · Stage 4a direct-formula checks, substrate cap, coat, anisotropy and spectral crosses recorded; U4 owner presentation and real-fixture adoption remain 4c |
 | F4 | State-gated suffixes and terminal control | 1, 3b, 4c | W3 | Build · structural forward/reverse cut specification in Stage 1 (`path.ts`, `reverse-cut.ts`); actual eye walk and U3 fallback qualification at 3b/4c. |
-| F5 | Exclusive ownership across retained and explicit transport | 3a, 3b | W3 | Build · maximal Q run and unique first U, mixed terms |
+| F5 | Exclusive ownership across retained and explicit transport | 3a, 3b | W3 | Build · Stage 3a Q-only caustic RHS owns only qualified caustic first response; ordinary D1 direct/sky/bounce unchanged; Stage 3b adds unique first U and mixed terms |
 | F6 | Demonstrate each scattering sequence independently | 1b, 3b | W3 | Verify · structural enumeration then tagged physical comparisons |
 | F7 | No blanket coverage claims | 3c, 6a | W7 | Build · report omissions, unsupported terms and approximation |
 | F8 | Error-bounded angular compression for directional receivers | 4a | W4 | Compare · Stage 4a bins and joint low-rank Nyström compared on 20 held-out views with absolute-dual error bounds; Charlie selects rank-24 low rank with bins-40x20 as qualified comparator |
-| F9 | Separate ordinary and caustic closure scoring, accumulation and continuation eligibility | 3a, 3b | W3 | Build · exclude `B₀` and ordinary sources from extra walk |
+| F9 | Separate ordinary and caustic closure scoring, accumulation and continuation eligibility | 3a, 3b | W3 | Build · Stage 3a excludes `B₀`, ordinary sources and ordinary D1 bounce from the caustic RHS; Stage 3b adds extra-walk closure separation |
 | F10 | NEE, emitter, throughput and ordinary-termination audit against G3 | 3b | W3 | Verify · closure remaining sheen, traversal and MIS provenance |
 | F11 | Connector state versus retained segment eligibility | 1, 3b | W3 | Build · structural per-link `T` qualification and `C` identity preservation in Stage 1 (`reverse-cut.ts`); traversal predicate switching at 3b. |
 | F12 | Primary hits and real pixel mask, filtering, fog and response banks | 3c, 6a | W7 | Build · replace whole tile, cover diffuse raster suffixes without overlap |
@@ -219,13 +219,13 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | --- | --- | --- | --- | --- |
 | G1 | Refinement from concentrated illumination and near-field geometry | 5b | W6 | Build · physical subdivision and material discontinuities |
 | G2 | Conservative fine/coarse transfer | 5b | W6 | Build · conservative overlap and constant tests |
-| G3 | Correct patchwise source and reflectance integration | 3a, 5b | W6 | Build · reflected RHS without double reflectance |
+| G3 | Correct patchwise source and reflectance integration | 3a, 5b | W3, W6 | Build · Stage 3a multiplies per-cell irradiance by local response before footprint averaging (no double reflectance, exact product-before-average witness) |
 | G4 | Reciprocal construction across adaptive resolution | 5b | W6 | Build · observed losses, detailed balance and refinement |
 | G5 | Operator reconstruction and selective invalidation | 5b | W6, W8 | Build · recast dependencies versus full rebuild |
 | G6 | Conditioning and convergence | 5b | W6 | Verify · contraction, lossless components and measured residual |
 | G7 | Interaction with D2/D4 | 5b | W6 | Verify · fixed fine operator, guarded corrections and shared prototype-row transport |
 | G8 | Flux versus spatial origin of secondary illumination | 5b | W6 | Verify · near-wall centroid, widths and hidden receivers |
-| G9 | Physical adaptive field, ownership and scoped ordinary regression | 3a, 5b | W6 | Verify · fixed ordinary bytes and changed representation errors separately |
+| G9 | Physical adaptive field, ownership and scoped ordinary regression | 3a, 5b | W3, W6 | Verify · Stage 3a keeps the ordinary D1 control bit-identical with caustic off/zero and reports D1 physical certificates separately; Stage 5b adds adaptive representation errors |
 
 **D4 handoff (PR #590).** D4 now reuses canonical prototype internal exchange rows inside the single fine D1 operator; there is no second compressed operator, dense exterior elimination or boundary response. G7 verification must use that same frozen fine operator and its physical certificate, including distinct per-occurrence incident fields and global closure. Production keeps `assemblies: 'off'`; explicit `shared`/`auto` is qualified by D4 evidence and automatic activation requires a separate adoption decision. Prototype reuse correlates internal-exchange estimation errors across repeated occurrences: an independent-seed paired-panel comparison measured mean effective independent counts 2.06 shared vs 23.14 off (median 1.34 vs 2.39), with similar per-occurrence error (0.1205 vs 0.1194) and a larger shared aggregate error (0.1028 vs 0.0638). G4 adaptive exchange and uncertainty accounting must attribute internal-row variance and refinement triggers to canonical prototype rows/tables rather than occurrence count, while keeping per-occurrence exterior casts independent and covering global-coupling covariance. D4 preallocates admitted `maxRays` slabs (no refinement-time old/replacement overlap), and certificate failures clear the prototype cache, record `rejectedCertificate`, retry conventional D1, and safely withhold if that D1 result is also non-finite. G4 retains ownership of the operator/solver, caustic transport and its memory ledger.
 
@@ -248,11 +248,11 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | --- | --- | --- | --- | --- |
 | I1 | Retained world-space products through the existing worker | 2a, 2c | W8 | Build · one installed scene, resumable deterministic root transactions |
 | I2 | Stage and Live Preview on both backends | 3c, 6a | W7 | Build · actual backend and detached Preview evidence |
-| I3 | Invalidation, editing, resource lifetime, fallback | 1, 2c, 6 | W8 | Build · split across stages: pre-Stage 2 snapshot ABA currency and edit-scoped reuse rules for retained state in Stage 1 (`snapshot.ts`, `reuse.ts`, `ownership.ts`), operational worker delivery at 2c, and measured recovery/fallback at 6. Speculative downstream lifetime matrix withdrawn from executable runtime. |
+| I3 | Invalidation, editing, resource lifetime, fallback | 1, 2c, 3a, 6 | W8 | Build · split across stages: pre-Stage 2 snapshot ABA currency and edit-scoped reuse rules for retained state in Stage 1 (`snapshot.ts`, `reuse.ts`, `ownership.ts`), operational worker delivery at 2c, Stage 3a capacity/ownership release and stale-identity withholding, and measured recovery/fallback at 6. Speculative downstream lifetime matrix withdrawn from executable runtime. |
 | I4 | No isolated laboratory renderer | 6b | W7, W8 | Verify · same authored source and production bindings |
-| I5 | `B₀` byte-identity scoped to unchanged ordinary operators and representations | 3a, 5b | W6 | Verify · unchanged-system and new-generation controls |
+| I5 | `B₀` byte-identity scoped to unchanged ordinary operators and representations | 3a, 5b | W3, W6 | Verify · Stage 3a caustic absent/zero matches the ordinary D1 output exactly with zero caustic bytes; Stage 5b adds new-generation controls |
 | I6 | Retained reproducible fixtures promoted to witnesses | 1b, 6b | W1–W8 | Verify · executable evidence with negative controls |
-| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1, 2c, 6 | W8 | Build · split across stages: pre-Stage 2 range reservation, atomic commit over one committed draw set, executable branch closure and private byte ownership in Stage 1 (`incident-history.ts`, `ownership.ts`, `measure-store.ts`, `payload.ts`), operational streaming/delivery at 2c, and measured coexistence/recovery at 6. |
+| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1, 2c, 3a, 6 | W3, W8 | Build · split across stages: pre-Stage 2 range reservation, atomic commit over one committed draw set, executable branch closure and private byte ownership in Stage 1 (`incident-history.ts`, `ownership.ts`, `measure-store.ts`, `payload.ts`), operational streaming/delivery at 2c, Stage 3a packed-page staging and single-ledger coexistence, and measured coexistence/recovery at 6. |
 | I8 | I1 scheduling and I2 logical page, validity and eviction interfaces | 3c, 6a | W7, W8 | Build · worker fairness, generation pinning, parent pages and live/prepared parity |
 
 ## Remaining decisions
@@ -509,6 +509,133 @@ RHS coupling and must consume the Stage 2c raw/reconstructed fields, packed page
 host/client, capacity/ownership hooks and V1 geometry builder without adding a second scheduler,
 protocol or memory allowance. Stage 3b eye/U and Stage 3c rendering/compositing remain out of
 scope.
+
+## Stage 3a checkpoint record (2026-12-17)
+
+**Stage 3a candidate scope.** The Stage 3a change adds qualified Q-only caustic RHS
+construction (`g4/caustic-rhs.ts`), single D1 solve coupling and attribution readback
+(`diffuse/solve.ts`, `diffuse/engine.ts`, `diffuse/engine-types.ts`, `diffuse/memory.ts`,
+`g4/caustic-readback.ts`), shared capacity/ownership residency (`g4/caustic-resident.ts`),
+and V1 patch chart bindings in the existing `buildV1ReceiverGeometry`. It does not add Stage
+3b eye/U, Stage 3c rendering/compositing, Stage 4a–4c direction/spectral fidelity, Stage 5
+adaptive partitioning, saved schema/UX, a second diffuse solver/operator, a second worker
+protocol or a second memory allowance. `PRODUCTION_DIFFUSE_OPTIONS` is unchanged; caustic
+injection is explicitly opt-in through the D1 request.
+
+**Contracts and fail-closed behavior.**
+- **Q-only restriction:** `buildCausticQOnlyRhs` / `buildCausticQOnlyRhsFromPackedPages`
+  consume Stage 2b/2c fields or decoded packed pages and project V1 patch triangles into
+  chart frames (`V1PatchChartBinding`). Clipped footprints call the existing
+  `integrateReconstructedRhsProducts` with `requireFullCellCoverage: true` and multiply
+  per-cell irradiance by local diffuse response before averaging (`Σ A_jC (f_C · ρ_C) / A_j`);
+  naive `mean(f)·mean(ρ)` is retained only as a witness control. Bounded alpha quadrature
+  cells allow only declared area uncertainty. A `responseByCell` override re-restricts
+  albedo-only edits without retracing Stage 2a roots. Gain rescale uses per-source gains
+  linearly without retrace, including hidden zero-gain and reactivated sources.
+- **Single D1 solve:** `DiffuseCausticRequest` carries already-reflected Q-only first response;
+  the engine validates live state, identity (`snapshotKey`, `partitionGeneration`,
+  `coverageRevision`, `contactRevision`, `basisKey`), status, exact patch-key order, RHS
+  dimensions, finite/nonnegative values, incident values and zero-RHS off handling before
+  injection. `solve.ts` adds the optional reflected RHS to the ordinary RHS of the one D1
+  operator; the ordinary path is untouched when caustic is absent/null/zero. Provisional
+  fields are refused by default; explicit diagnostic opt-in injects but adds
+  `caustic-provisional-diagnostic` and is never labelled qualified. Lossless/invalid/
+  unbounded solves mark caustic readback `withheld`; withheld/off keeps the ordinary field
+  qualified.
+- **World/Lab attribution:** `buildCausticWorldReadback` / `buildCausticLabReadback` require a
+  matched ordinary D1 baseline (keys, reflectance, ordinary RHS, receiver direct/sky) and
+  expose ordinary, caustic incident/first-response/total/bounce and combined patch and
+  receiver terms plus provenance (`snapshotKey`, `partitionGeneration`, revisions, `basisKey`,
+  `causticStatus`, withhold reason, area uncertainty, labels, diagnostic opt-in, D1 physical
+  certificate). Stale identity readback fails closed.
+- **Shared capacity, ownership and worker consumption:** caustic RHS and page staging reserve
+  from the shared `optics/capacity.ts` (128 MiB CPU / 64 MiB GPU trial ceilings) and admit
+  through `OwnershipLedger` before allocating copies. External `releaseResident` or snapshot
+  advance clears buffers synchronously and reads fail closed (`store-released` /
+  `snapshot-released`). Stage 2c packed pages are consumed from the bounded worker client with
+  proper lease release. `buildV1ReceiverGeometry` now preserves the WeakMap-registered
+  receiver mesh and freezes patch bindings with plain triangle arrays so Stage 2c/3a can use
+  the same V1 geometry without a second mesh authority.
+
+**Measured Stage 3a evidence (deterministic seeds; one run).**
+- **Product-before-average (W3):** unequal-area cells (1 m², 3 m²) in one D1 patch with
+  spatially varying albedo give exact RHS **[2.05, 3.7, 4.95]** versus naive **mean(f)·mean(ρ)
+  [1.75, 3.25, 4.5]**, restriction difference **[0.3, 0.45, 0.45]**. Packed-page albedo
+  re-restriction changes only `f·ρ` while incident irradiance is unchanged.
+- **Feedback series and controls (W3):** sealed room ρ=0.5 matches analytic **1.0** with
+  contraction **0.5**, residual **1.15e−13**, bound **2.30e−13**, mass relative error
+  **2.65e−13**; ρ=0.85 matches analytic **5.6667** with contraction **0.85**, feedback relative
+  error **1.50e−12**, mass relative error **1.51e−12**. Black patch caustic bounce max **0**
+  while first response stays exact; sealed lossless ρ=1 is `unsupported-lossless` with caustic
+  withheld and all patches withheld; linearity `solve(b_ord+b_Q) = solve(b_ord)+solve(b_Q)`
+  holds to **<1e−7** relative; owner-off equals the ordinary control, doubled owner gain
+  doubles caustic total and bounce only, and hidden/reactivated gains give zero/restored RHS.
+- **Fail-closed controls:** provisional default → `provisional-field-not-permitted`; collapsed
+  history without bound → `replay-required`; stale snapshot/partition/coverage/contact/basis →
+  matching `*-mismatch`; channel or source unit mismatch → `unit-mismatch`; non-finite /
+  negative irradiance → `non-finite-caustic-field` / `negative-caustic-irradiance`; corrupt /
+  NaN-injected pages → `corrupt-page-checksum-mismatch` / `corrupt-page-nonfinite-page-value`;
+  over-ceiling pre-allocation → `allocation-refused` at **0** CPU used; external release →
+  `store-released` with zero bytes. Withheld caustic leaves the ordinary D1 field qualified.
+- **Diffuse-field accuracy gates (W3/W6):** sealed-room ρ=0.5 against analytic reference:
+  area-weighted normalized RMS **3.13e−13** (gate ≤5%), p95 **6.08e−13** (gate ≤10%), relative
+  L1 **2.65e−13**, L2 **3.13e−13**, peak **9.08e−13**, mass moved **47.0**, mass conservation
+  relative error **2.65e−13**, remote bounce relative error **3.99e−13** (gate ≤10%), receiver
+  profile centroid **2.0 m**, FWHM **3.0 m**. Contraction certificate **0.5 < 1**; refinement
+  trends are not applicable because Stage 3a keeps the fixed D1 patch partition.
+- **Surface separation:** real V1 `OpticalScene` with two double-sided planes and one mirrored
+  plane shows zero RHS in non-target components, back sides and mirrored/parity charts, while
+  target front surfaces conserve flux (`0.5 × 2 × target area`, flux relative error <1e−9).
+  Alpha-masked plane cells use bounded quadrature with label
+  `bounded-quadrature-area-uncertainty` and positive declared area uncertainty.
+- **Real V1 pipeline (contact-cut floor + box):** **22 cells / 22 D1 patches**, two Stage 2c
+  worker chunks → packed page milestone **`milestone-2`**; Stage 3a RHS **qualified** with total
+  RHS **1.31250002375**, incident **2.6250000475**, product/total flux relative error **0**;
+  single D1 solve **converged**, quality **qualified**, labels **[]**, residual **3.68e−16**,
+  bound **5.57e−16**, contraction **0.21477**; World readback **qualified**, Lab domain **lab**,
+  caustic status **qualified**, max caustic total **0.26247**, max caustic bounce **0.028549**,
+  max receiver caustic total **0.000402**, certificate **`d1-physical`**.
+- **Memory / capacity / lease measurements (shared ledger):** D1 ledger caustic **4600 B**,
+  retained **121,805 B**, peak **127,789 B**, `retainedBytes` **110,045 B**; caustic resident
+  **3520 B**, page staging **2276 B**; shared capacity used while held **46,204 B**, peak
+  **77,852 B** against 134,217,728 B CPU / 67,108,864 B GPU limits, **11** reservations,
+  **0** refusals, **0** overruns; release clears resident and staging synchronously
+  (`store-released`), `liveHandlesAfterDispose` **0**, resident holdings **0**, capacity used
+  after dispose **{cpu: 0, gpu: 0}**.
+
+**Obligations closed or advanced at Stage 3a:** F5 and F9 Q-only caustic ownership and
+ordinary/caustic separation; G3 per-cell reflected RHS without double reflectance; G9 fixed
+ordinary bytes and separated D1 physical certificate; I5 byte-identical ordinary control with
+caustic off/zero; C15 clipped footprint RHS integration; A8 linear gain rescaling without
+retrace; I3/I7 shared lifetime/coexistence and bounded worker page consumption.
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-3a/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4 apps/editor/tests/lib/render/diffuse apps/editor/tests/lib/render/optics
+npm run check -w @portfolio/editor
+npm run check:docs
+npx biome check apps/editor/src/lib/render/g4 apps/editor/src/lib/render/diffuse apps/editor/src/lib/render/optics
+npx vitest run --mode arch apps/editor/tests/arch
+npm run build
+git diff --check
+```
+
+**Limitations and Stage 3b handoff.** Qualification is deterministic synthetic plus a small
+real V1 corpus, not the independently held acceptance suite; measurements are single-run
+samples, not browser Web Worker or GPU residency measurements. Stage 3a keeps the existing D1
+patch partition (Stage 5 adaptive physical exchange is out of scope) and withholds D4
+local-frame/assembly `samplingKey` patches as `local-frame-patch-unsupported`. Packed pages
+remain uncompressed header+JSON+Float32/Float64; chart seams remain identity-only; provisional
+fields are refused by default and diagnostic opt-in is never qualified; collapsed/inherited
+history without certified bounds is `replay-required`; the D1 physical certificate governs
+combined quality. No Stage 3b eye estimator, camera suffixes (`SU*`, `SQS`), explicit
+directional `U`, tagged camera paths, TSL/WebGPU/WebGL2 rendering, compositing, saved schema
+or UX is added. Stage 3b must consume the existing Stage 3a `DiffuseCausticRequest` /
+`DiffuseCausticReadback`, single D1 solve and World/Lab attribution, shared capacity/ownership
+ledger and Stage 2c packed-page/worker path without adding a second solver, operator,
+scheduler, protocol or memory allowance; Stage 4a–4c and Stage 5 remain later checkpoints.
 
 ## DeepSeek handoff
 
