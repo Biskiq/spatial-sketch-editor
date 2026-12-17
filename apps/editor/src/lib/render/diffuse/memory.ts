@@ -38,6 +38,8 @@ export type MemoryLedger = {
 	geometry: number;
 	/** D4 response/factor cache bytes (shared assemblies). */
 	assembly: number;
+	/** Stage 3a caustic RHS/incident/readback buffers held for this update. */
+	caustic: number;
 	retained: number;
 	scratch: number;
 	previous: number;
@@ -135,6 +137,7 @@ export function retainedBytes(
 	state: Retained,
 	gatherBytes = 0,
 	multigridBytes = 0,
+	causticBytes = 0,
 ): Omit<MemoryLedger, 'scratch' | 'previous' | 'peak' | 'transfer'> {
 	const seen = new Set<object>();
 	const held: Held = {
@@ -163,6 +166,7 @@ export function retainedBytes(
 		shadows +
 		receivers +
 		geometry +
+		causticBytes +
 		Object.values(display).reduce((a, b) => a + b, 0);
 	return {
 		operator,
@@ -174,6 +178,7 @@ export function retainedBytes(
 		display,
 		geometry,
 		assembly: 0,
+		caustic: causticBytes,
 		retained,
 	};
 }
@@ -197,8 +202,9 @@ export function memoryLedger(
 	prior: { extras: number; state: Retained } | null,
 	product: DisplayProduct | null,
 	multigridBytes = 0,
+	causticBytes = 0,
 ): MemoryLedger {
-	const held = retainedBytes(next, gatherBytes, multigridBytes);
+	const held = retainedBytes(next, gatherBytes, multigridBytes, causticBytes);
 	const previous = prior ? prior.extras + unsharedBytes(prior.state, next) : 0;
 	const n = next.set.patches.length;
 	const points = product?.stats.points ?? 0;

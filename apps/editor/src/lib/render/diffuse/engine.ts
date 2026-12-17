@@ -49,6 +49,9 @@ import { hasInternalSource } from './assembly-cage';
 import { AssemblyRowCache, prepareSharedExchange, type SharedExchange } from './assembly-shared';
 import { type Components, DEFAULT_OPTIONS, type DiffuseOptions } from './types';
 import {
+	type DiffuseCausticIdentity,
+	type DiffuseCausticReadback,
+	type DiffuseCausticRequest,
 	type DiffuseClosure,
 	type DiffuseRequest,
 	type DiffuseResult,
@@ -65,7 +68,203 @@ function now() {
 	return performance.now();
 }
 
-export type { DiffuseRequest, DiffuseResult, DiffuseQuality, DiffuseClosure } from './engine-types';
+export type {
+	DiffuseCausticIdentity,
+	DiffuseCausticReadback,
+	DiffuseCausticRequest,
+	DiffuseCausticStatus,
+	DiffuseRequest,
+	DiffuseResult,
+	DiffuseQuality,
+	DiffuseClosure,
+} from './engine-types';
+
+type CausticResolution =
+	| { readonly inject: false; readonly readback: DiffuseCausticReadback }
+	| {
+			readonly inject: true;
+			readonly status: 'qualified' | 'provisional';
+			readonly diagnosticOptIn: boolean;
+			readonly rhs: Float64Array;
+			readonly incident: Float64Array | null;
+			readonly identity: DiffuseCausticIdentity;
+			readonly expected: DiffuseCausticIdentity;
+			readonly provenance: Readonly<Record<string, unknown>>;
+			readonly patchKeys: readonly string[];
+			readonly declaredBytes: number;
+	  };
+
+type CausticFinal = {
+	readonly readback: DiffuseCausticReadback;
+	readonly bytes: number;
+	readonly injected: boolean;
+	readonly rhs: Float64Array | null;
+	readonly receiverFirstResponse: Float64Array | null;
+};
+
+function identityMismatch(
+	identity: DiffuseCausticIdentity,
+	expected: DiffuseCausticIdentity,
+): string | null {
+	if (identity.snapshotKey !== expected.snapshotKey) return 'snapshot-key-mismatch';
+	if (identity.partitionGeneration !== expected.partitionGeneration)
+		return 'partition-generation-mismatch';
+	if (identity.coverageRevision !== expected.coverageRevision) return 'coverage-revision-mismatch';
+	if (identity.contactRevision !== expected.contactRevision) return 'contact-revision-mismatch';
+	if (identity.basisKey !== expected.basisKey) return 'basis-key-mismatch';
+	return null;
+}
+
+function withheldCaustic(
+	request: DiffuseCausticRequest,
+	status: 'withheld' | 'off',
+	reason: string,
+): CausticResolution {
+	return {
+		inject: false,
+		readback: {
+			status,
+			reason,
+			identity: request.identity,
+			expected: request.expected,
+			provenance: request.provenance ? { ...request.provenance } : {},
+			patchKeys: [],
+			incident: null,
+			firstResponse: null,
+			receiverFirstResponse: null,
+			bytes: 0,
+			diagnosticOptIn: request.allowProvisional === true,
+		},
+	};
+}
+
+function resolveCausticRequest(
+	request: DiffuseCausticRequest | undefined,
+	patchKeys: readonly string[],
+): CausticResolution | null {
+	if (!request) return null;
+	if (request.status === 'off')
+		return withheldCaustic(request, 'off', request.reason ?? 'caustic-off');
+	if (request.isLive) {
+		const live = request.isLive();
+		if (!live.live) return withheldCaustic(request, 'withheld', live.reason ?? 'store-released');
+	}
+	const mismatch = identityMismatch(request.identity, request.expected);
+	if (mismatch) return withheldCaustic(request, 'withheld', mismatch);
+	if (request.status === 'withheld')
+		return withheldCaustic(request, 'withheld', request.reason ?? 'caustic-withheld');
+	if (request.status === 'provisional' && request.allowProvisional !== true)
+		return withheldCaustic(request, 'withheld', 'provisional-field-not-permitted');
+	if (request.status !== 'qualified' && request.status !== 'provisional')
+		return withheldCaustic(request, 'withheld', 'invalid-caustic-status');
+	const n = patchKeys.length;
+	if (request.patchKeys.length !== n)
+		return withheldCaustic(request, 'withheld', 'patch-key-mismatch');
+	for (let i = 0; i < n; i++)
+		if (request.patchKeys[i] !== patchKeys[i])
+			return withheldCaustic(request, 'withheld', 'patch-key-mismatch');
+	if (!request.rhs || request.rhs.length !== 3 * n)
+		return withheldCaustic(request, 'withheld', 'caustic-rhs-dimension-mismatch');
+	let nonzero = false;
+	for (let i = 0; i < request.rhs.length; i++) {
+		const value = request.rhs[i]!;
+		if (!Number.isFinite(value))
+			return withheldCaustic(request, 'withheld', 'non-finite-caustic-rhs');
+		if (value < 0) return withheldCaustic(request, 'withheld', 'negative-caustic-rhs');
+		if (value !== 0) nonzero = true;
+	}
+	if (request.incident) {
+		if (request.incident.length !== 3 * n)
+			return withheldCaustic(request, 'withheld', 'invalid-caustic-incident');
+		for (let i = 0; i < request.incident.length; i++) {
+			const value = request.incident[i]!;
+			if (!Number.isFinite(value) || value < 0)
+				return withheldCaustic(request, 'withheld', 'invalid-caustic-incident');
+		}
+	}
+	if (!nonzero) return withheldCaustic(request, 'off', 'zero-caustic-rhs');
+	const declaredBytes =
+		typeof request.bytes === 'number' && Number.isFinite(request.bytes) && request.bytes > 0
+			? Math.floor(request.bytes)
+			: 0;
+	return {
+		inject: true,
+		status: request.status === 'provisional' ? 'provisional' : 'qualified',
+		diagnosticOptIn: request.status === 'provisional' && request.allowProvisional === true,
+		rhs: Float64Array.from(request.rhs),
+		incident: request.incident ? Float64Array.from(request.incident) : null,
+		identity: request.identity,
+		expected: request.expected,
+		provenance: request.provenance ? { ...request.provenance } : {},
+		patchKeys: [...patchKeys],
+		declaredBytes,
+	};
+}
+
+function finalizeCaustic(
+	resolution: CausticResolution | null,
+	W: Parameters<typeof applyGather>[0],
+	solutionStatus: string,
+): CausticFinal | null {
+	if (!resolution) return null;
+	if (!resolution.inject)
+		return {
+			readback: resolution.readback,
+			bytes: 0,
+			injected: false,
+			rhs: null,
+			receiverFirstResponse: null,
+		};
+	const receiverFirstResponse = applyGather(W, resolution.rhs);
+	const bytes =
+		resolution.declaredBytes +
+		resolution.rhs.byteLength +
+		(resolution.incident?.byteLength ?? 0) +
+		receiverFirstResponse.byteLength;
+	const withheldBySolve =
+		solutionStatus === 'unsupported-lossless' ||
+		solutionStatus === 'invalid' ||
+		solutionStatus === 'unbounded';
+	if (withheldBySolve)
+		return {
+			readback: {
+				status: 'withheld',
+				reason: solutionStatus,
+				identity: resolution.identity,
+				expected: resolution.expected,
+				provenance: resolution.provenance,
+				patchKeys: [],
+				incident: null,
+				firstResponse: null,
+				receiverFirstResponse: null,
+				bytes,
+				diagnosticOptIn: resolution.diagnosticOptIn,
+			},
+			bytes,
+			injected: true,
+			rhs: resolution.rhs,
+			receiverFirstResponse,
+		};
+	return {
+		readback: {
+			status: resolution.status,
+			reason: null,
+			identity: resolution.identity,
+			expected: resolution.expected,
+			provenance: resolution.provenance,
+			patchKeys: resolution.patchKeys,
+			incident: resolution.incident,
+			firstResponse: resolution.rhs,
+			receiverFirstResponse,
+			bytes,
+			diagnosticOptIn: resolution.diagnosticOptIn,
+		},
+		bytes,
+		injected: true,
+		rhs: resolution.rhs,
+		receiverFirstResponse,
+	};
+}
 
 export class DiffuseEngine {
 	#state: State | null = null;
@@ -362,6 +561,12 @@ export class DiffuseEngine {
 
 		// H0: sky from exchange escapes, direct from shadow rows.
 		const n = set.patches.length;
+		const causticResolution = request.caustic
+			? resolveCausticRequest(
+					request.caustic,
+					set.patches.map((patch) => patch.key),
+				)
+			: null;
 		const h0 = new Float64Array(3 * n);
 		rows.forEach((row, i) => {
 			skyIrradiance(row, radiance, h0, i * 3);
@@ -375,7 +580,15 @@ export class DiffuseEngine {
 		// The cycle appends the final refined basis and the albedo to this key, so a
 		// residual dipole split or a repaint can never reuse another system's factors.
 		if (accelerator) accelerator.cacheKey = hierarchyKey;
-		const solution: Solution = solve(operator, rho, h0, x0, o, accelerator ?? undefined);
+		const solution: Solution = solve(
+			operator,
+			rho,
+			h0,
+			x0,
+			o,
+			accelerator ?? undefined,
+			causticResolution && causticResolution.inject ? causticResolution.rhs : null,
+		);
 		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
 			// Safe withholding: discard this attempt's shared rows/cache and deliver a
 			// conventional D1 update. The rejected attempt keeps its diagnostic stats
@@ -395,6 +608,8 @@ export class DiffuseEngine {
 		// the split count the cycle actually used, not the retained partition's zero.
 		if (work.hierarchy && solution.multigrid) work.hierarchy.dipoles = solution.multigrid.dipoles;
 		if (solution.status === 'unsupported-lossless') labels.add('unsupported-lossless');
+		if (causticResolution && causticResolution.inject && causticResolution.status === 'provisional')
+			labels.add('caustic-provisional-diagnostic');
 		await lap('solve');
 
 		const { lights } = request.sources;
@@ -412,10 +627,13 @@ export class DiffuseEngine {
 			gathered.map((g) => g.row),
 			fog,
 		);
+		const causticFinal = finalizeCaustic(causticResolution, W, solution.status);
+		const causticRhs = causticFinal?.injected ? causticFinal.rhs : null;
+		const causticBytes = causticFinal?.bytes ?? 0;
 		const first = new Float64Array(3 * n);
 		const rest = new Float64Array(3 * n);
 		for (let k = 0; k < 3 * n; k++) {
-			first[k] = rho[k]! * h0[k]!;
+			first[k] = rho[k]! * h0[k]! + (causticRhs ? causticRhs[k]! : 0);
 			rest[k] = solution.x[k]! - first[k]!;
 		}
 		const receivers: Components = {
@@ -505,8 +723,17 @@ export class DiffuseEngine {
 		// Publication safety: a non-finite value anywhere downstream of the solve
 		// invalidates the result (the solve itself checks its operator and solution).
 		let status = solution.status;
+		const causticFinite =
+			!causticFinal ||
+			!causticFinal.injected ||
+			((causticFinal.rhs ? allFinite(causticFinal.rhs) : true) &&
+				(causticFinal.receiverFirstResponse
+					? allFinite(causticFinal.receiverFirstResponse)
+					: true) &&
+				(causticFinal.readback.incident ? allFinite(causticFinal.readback.incident) : true));
 		const finite =
 			allFinite(h0) &&
+			causticFinite &&
 			Object.values(receivers).every((v) => typeof v === 'number' || allFinite(v)) &&
 			(product?.stats.nonFinite ?? 0) === 0;
 		if (!finite) {
@@ -534,14 +761,21 @@ export class DiffuseEngine {
 		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
 		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
 		const before = prior && { extras: this.#extras, state: held(prior) };
-		work.memory = memoryLedger(held(this.#state), W.bytes, before, product, multigridBytes);
+		work.memory = memoryLedger(
+			held(this.#state),
+			W.bytes,
+			before,
+			product,
+			multigridBytes,
+			causticBytes,
+		);
 		const cacheStats = this.#assemblyCache.stats();
 		const assemblyBytes = cacheStats.retainedBytes;
 		const assemblyPeakExtra = Math.max(0, cacheStats.peakBytes - assemblyBytes);
 		work.memory.assembly = assemblyBytes;
 		work.memory.retained += d3Bytes + assemblyBytes;
 		work.memory.peak += d3Bytes + assemblyBytes + assemblyPeakExtra;
-		work.retainedBytes += multigridBytes + d3Bytes + assemblyBytes;
+		work.retainedBytes += multigridBytes + d3Bytes + assemblyBytes + causticBytes;
 		this.#extras = W.bytes + multigridBytes + d3Bytes + assemblyBytes;
 		// An invalid or unbounded solution, operator or record set never seeds a later
 		// warm solve: the engine forgets everything and the next update starts cold.
@@ -578,6 +812,7 @@ export class DiffuseEngine {
 			labels: [...labels].sort(),
 			work,
 			display: product,
+			...(causticFinal ? { caustic: causticFinal.readback } : {}),
 		};
 	}
 }

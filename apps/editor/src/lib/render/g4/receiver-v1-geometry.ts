@@ -19,6 +19,7 @@ import { occurrencePatches, type PatchGeometry } from '../diffuse/patches';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { OpticalMaterial } from '../optics/types';
 import { encodeCanonicalTuple, freezeContract, issue, type ValidationIssue } from './contract';
+import { chartKeyOfLeaf } from './domain-validation';
 import { clipPolygonToRect, polygonArea, type Point2, type Polygon2 } from './chart-geometry';
 import {
 	createReceiverMesh,
@@ -54,6 +55,29 @@ export type V1OccurrenceGeometrySummary = {
 	readonly barrierGroups: readonly string[];
 };
 
+export type V1PatchChartBinding = {
+	readonly patchKey: string;
+	readonly path: string;
+	readonly range: number;
+	readonly side: 0 | 1;
+	readonly parity: 1 | -1;
+	readonly material: string;
+	readonly chartId: string;
+	readonly chartKey: string;
+	readonly component: string;
+	readonly barrierGroup: string;
+	readonly chartAreaScaleM2: number;
+	readonly area: number;
+	readonly triangles: readonly number[];
+	readonly frame: {
+		readonly origin: Vec3;
+		readonly uAxis: Vec3;
+		readonly vAxis: Vec3;
+		readonly normal: Vec3;
+		readonly parity: 1 | -1;
+	};
+};
+
 export type V1ReceiverGeometryResult =
 	| {
 			readonly ok: true;
@@ -61,6 +85,8 @@ export type V1ReceiverGeometryResult =
 			readonly occurrences: readonly V1OccurrenceGeometrySummary[];
 			readonly solids: readonly string[];
 			readonly seamPolicy: typeof V1_SEAM_POLICY;
+			/** D1 patch key → V1 chart frame/ownership binding, for Stage 3a RHS restriction. */
+			readonly patchBindings: readonly V1PatchChartBinding[];
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
@@ -574,6 +600,7 @@ export function buildV1ReceiverGeometry(
 	}
 	const cells: ReceiverLeafSpec[] = [];
 	const summaries: V1OccurrenceGeometrySummary[] = [];
+	const patchBindings: V1PatchChartBinding[] = [];
 	let leafSerial = 0;
 	for (const [path, occurrence] of entries) {
 		const patches = patchesByPath.get(path)!;
@@ -689,6 +716,30 @@ export function buildV1ReceiverGeometry(
 					};
 				}
 				cells.push(spec);
+				patchBindings.push(
+					freezeContract({
+						patchKey: piece.key,
+						path,
+						range: piece.range,
+						side: piece.side,
+						parity,
+						material: material.id,
+						chartId,
+						chartKey: chartKeyOfLeaf(spec.leaf),
+						component,
+						barrierGroup,
+						chartAreaScaleM2: 1,
+						area: projected.area,
+						triangles: Array.from(piece.triangles),
+						frame: {
+							origin: [frame.origin[0], frame.origin[1], frame.origin[2]],
+							uAxis: [frame.uAxis[0], frame.uAxis[1], frame.uAxis[2]],
+							vAxis: [frame.vAxis[0], frame.vAxis[1], frame.vAxis[2]],
+							normal: [frame.normal[0], frame.normal[1], frame.normal[2]],
+							parity: frame.parity,
+						},
+					}),
+				);
 				coveredAreaM2 += coveredArea;
 			}
 		}
@@ -725,13 +776,17 @@ export function buildV1ReceiverGeometry(
 			reason: built.reason,
 			message: built.message,
 		};
-	return freezeContract({
+	// `built.mesh` carries WeakMap registration used by Stage 2c/3a; do not clone it
+	// through `freezeContract`. The mesh object itself is already frozen by
+	// createReceiverMesh.
+	return {
 		ok: true as const,
 		mesh: built.mesh,
-		occurrences: summaries,
-		solids: solids.map((solid) => solid.path).sort(),
+		occurrences: freezeContract(summaries),
+		solids: freezeContract(solids.map((solid) => solid.path).sort()),
 		seamPolicy: V1_SEAM_POLICY,
-	});
+		patchBindings: freezeContract(patchBindings),
+	};
 }
 
 /** Convenience: total covered area of a receiver mesh. */

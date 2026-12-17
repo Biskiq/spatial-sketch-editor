@@ -6,6 +6,48 @@ import type { DisplayProduct, DisplayRequest } from './display';
 import type { DiffuseWork } from './passes';
 import type { Solution } from './solve';
 
+export type DiffuseCausticStatus = 'qualified' | 'withheld' | 'off' | 'provisional';
+
+export type DiffuseCausticIdentity = {
+	readonly snapshotKey: string;
+	readonly partitionGeneration: string;
+	readonly coverageRevision: string;
+	readonly contactRevision: string;
+	readonly basisKey: string;
+};
+
+export type DiffuseCausticRequest = {
+	readonly status: DiffuseCausticStatus;
+	readonly identity: DiffuseCausticIdentity;
+	readonly expected: DiffuseCausticIdentity;
+	readonly patchKeys: readonly string[];
+	/** Already-reflected Q-only first response, 3 per patch in patch-key order. */
+	readonly rhs: Float64Array;
+	/** Unreflected Q-only incident irradiance, 3 per patch, for readback. */
+	readonly incident?: Float64Array;
+	readonly provenance?: Readonly<Record<string, unknown>>;
+	readonly reason?: string | null;
+	/** Explicit diagnostic opt-in: provisional fields inject but are never qualified. */
+	readonly allowProvisional?: boolean;
+	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
+	/** Resident bytes charged by the caller for this RHS binding. */
+	readonly bytes?: number;
+};
+
+export type DiffuseCausticReadback = {
+	readonly status: DiffuseCausticStatus;
+	readonly reason: string | null;
+	readonly identity: DiffuseCausticIdentity;
+	readonly expected: DiffuseCausticIdentity;
+	readonly provenance: Readonly<Record<string, unknown>>;
+	readonly patchKeys: readonly string[];
+	readonly incident: Float64Array | null;
+	readonly firstResponse: Float64Array | null;
+	readonly receiverFirstResponse: Float64Array | null;
+	readonly bytes: number;
+	readonly diagnosticOptIn: boolean;
+};
+
 export type DiffuseRequest = {
 	reflectance: ReflectanceTable;
 	sources: DiffuseSources;
@@ -21,6 +63,8 @@ export type DiffuseRequest = {
 	pause?: () => Promise<void>;
 	/** Milliseconds of work between pauses (default 4). */
 	slice?: number;
+	/** Stage 3a qualified Q-only caustic RHS; absent keeps the ordinary D1 control. */
+	caustic?: DiffuseCausticRequest;
 };
 
 /**
@@ -67,6 +111,8 @@ export type DiffuseResult = {
 	work: DiffuseWork;
 	/** LF-packed display bank for `request.display`; fresh arrays. */
 	display: DisplayProduct | null;
+	/** Stage 3a caustic attribution; present only when requested. */
+	caustic?: DiffuseCausticReadback;
 };
 
 /**
