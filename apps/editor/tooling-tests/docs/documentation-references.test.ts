@@ -49,8 +49,8 @@ describe('documentation references', () => {
 		// measures the size of the tree, not the reach of the gate. The router,
 		// root and API agent context, the shared design system, every authority
 		// contract, the active programme indexes, `tests/README`, the prototype
-		// index, the harness reference, retained Experience knowledge and local
-		// skills must all be reached.
+		// index, retained Experience knowledge and local skills must all be
+		// reached.
 		const walked = markdownFiles();
 		expect(missingWalkedDocuments(walked)).toEqual([]);
 		expect(walkedLocalSkills(walked)).toBe(true);

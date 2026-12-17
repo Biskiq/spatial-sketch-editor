@@ -1,8 +1,8 @@
-// Tooling lane: documentation references and performance-tooling tests.
+// Tooling lane: documentation references and repository tooling tests.
 //
 // These files prove repository tooling, not the editor runtime, so they run
 // outside `test:fast`, `test:arch` and `test:heavy`. The static CI job runs
-// them with the lint step.
+// them after lint on ready pull requests, merge groups and dispatches.
 //
 // The include pattern is repository-relative and the setup file is absolute so
 // the same config works from the workspace script (`cwd` is `apps/editor`) and

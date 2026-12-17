@@ -1,7 +1,7 @@
 // Architecture lane: durable boundaries, selected by filename.
 //
-// Run whole for architecture verification. CI includes these files in Focused
-// and Full profiles. See tests/README.md for the local change-impact contract.
+// Run whole for architecture verification. CI runs the whole lane on code
+// changes. See tests/README.md for the local change-impact contract.
 import { defineConfig } from 'vitest/config';
 
 import { svelteTestSetup } from './vitest.shared';
