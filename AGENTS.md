@@ -31,16 +31,16 @@ owner-approved specialist design will set the target for implementation.
 7. **Autonomy, verification and Git hygiene.** A prompt or linked issue/PR sets scope; make
    reversible engineering choices directly. Pause for the owner only on invariant/design conflict,
    material UX departure, destructive data/schema action, a new dependency or licence, or gate
-   weakening. Verify locally with focused runs of the touched contract. CI runs the broad lanes
-   (heavy, whole fast, build, `check:api`, zero-skip DB-backed `test:api`). At implementation closeout,
-   mark the draft ready for review or apply the `verify` label to its final head. After a new push,
-   request preflight again. Wait for the required checks on that head before declaring it ready to
-   enqueue, and link the passing run in the closeout. Minimal changes and verifier changes use their
-   own required verification paths. Fix failures from the originating job's summary. Visual work
-   meets the approved target on the live Stage. Commit only when asked, with no agent attribution
-   or co-author trailers. Keep single-PR plans and closeout reports on the PR. Run
-   `npm run dev:local:stop` before finishing if you started the local stack, and
-   `npm run dev:local:reset` before removing a worktree.
+   weakening. Verify locally with focused runs of the touched contract. CI runs lightweight PR
+   feedback — draft PRs run static checks and architecture; ready PRs add build, sharded fast and
+   API when routed. The merge group is the authoritative landing gate and adds the heavy lane when
+   its owners change; docs-only changes run the documentation check. The sole required check is
+   `merge gate`. At implementation closeout, mark the draft ready for review, wait for the required
+   checks on that head before declaring it ready to enqueue, and link the passing run in the
+   closeout. Fix failures from the failed job's log. Visual work meets the approved target on the
+   live Stage. Commit only when asked, with no agent attribution or co-author trailers. Keep
+   single-PR plans and closeout reports on the PR. Run `npm run dev:local:stop` before finishing if
+   you started the local stack, and `npm run dev:local:reset` before removing a worktree.
 
 ## Routes
 
