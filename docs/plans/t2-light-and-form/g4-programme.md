@@ -186,7 +186,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | E5 | Coupled bundles and covariance accounting | 4b | W4, W5 | Compare · Stage 4b shared-prefix audit keeps marginal mean gap 2.77% and shows naive diagonal variance 82.7% below coupled variance (max correlation 0.987); at 41.15° incidence 3 TIR + 3 transmitted lanes split into 4 branches (2.013° transmitted spread). |
 | E6 | Spectral first-bounce material response | 4b | W4 | Compare · Stage 4b spectral-first matches Stage 4a exact events to ≤4.4e−19; narrowband post-projection errors are 0.653 (Lambert), 0.124 (coupled) and 0.132 (Charlie); metamer post-projection gaps ≤1.3e−18 while spectral-first relative gaps are 0.662/0.126/0.112. |
 | E7 | Neutral, coloured, dispersive, mixed references | 1b, 4b | W4 | Verify · Stage 4b neutral round-trip 0 (integrated dual residual 8.02e−8); coloured/mixed independent-reference projection errors 2.86e−11/4.23e−10; BK7 and Cauchy prism sweeps monotonic with 0.02723/0.02707 rad red→violet spread; mono, equal-power and equal-Y controls recorded. |
-| E8 | Bounded spectral multi-bounce diffuse experiment | 4b | W4, W6 | Compare · Stage 4b 3-node cavity converges in 26 bounces (residual 8.27e−11), spectral radius 0.427, condition 3.308; RGB-collapsed drift 0.468 and saturation drift 0.0340; production D1 unchanged. |
+| E8 | Bounded spectral multi-bounce diffuse experiment | 4b | W4, W6 | Compare · Stage 4b 3-node cavity converges in 26 bounces (residual 8.27e−11), spectral radius 0.427, condition 3.308; RGB-collapsed drift 0.0610 and saturation drift 0.0275; production D1 unchanged. |
 | E9 | Preserve D1 RGB and incumbent G3 behavior | 4c | W3, W4 | Verify · off-path regression and unchanged ordinary model |
 | E10 | Joint-field versus separate-channel spectral reconstruction | 4b | W4 | Compare · Stage 4b linear joint vs separate difference is 0; nonnegative display projection applied jointly vs per part gives signed difference [−2.14e−3, 7.61e−4, −1.24e−3]; negative lobes preserved without clamping. |
 | E11 | Local and propagated caustic colour agree | 3c, 4c | W4, W7 | Verify · identical response policy and propagated RHS |
@@ -702,11 +702,12 @@ narrowband channels are valid signed field values.
   with zero inversions and red→violet spread 0.02723/0.02707 rad (indices 1.51306→1.53085 /
   1.51317→1.53085). Mixed dispersive+broadband matches reference to 4.23e−10 and component-sum
   residual 1.61e−15. Monochromatic 520 nm, equal-power and equal-Y controls are recorded.
-- **E8 bounded multi-bounce:** 3-node, 8-wavelength spectral cavity converges in 26 bounces
-  (max residual 8.27e−11), max spectral radius 0.427, condition number 3.308 and per-node
-  feedback gains [0.301, 0.351, 0.328]. RGB-collapsed multi-bounce drifts by relative error
-  0.468, saturation drift 0.0340 and colour-bleeding drift 0.468. This is a bounded per-node
-  radiosity experiment only; production D1 was not modified.
+- **E8 bounded multi-bounce:** 3-node, 8-wavelength spectral cavity (50 nm midpoints over
+  380–780 nm) converges in 26 bounces (max residual 8.27e−11), max spectral radius 0.427,
+  condition number 3.308 and per-node feedback gains [0.301, 0.351, 0.328]. RGB-collapsed
+  multi-bounce drifts by relative error 0.0610, saturation drift 0.0275 and colour-bleeding
+  drift 0.0610. This is a bounded per-node radiosity experiment only; production D1 was not
+  modified.
 - **E10 joint vs separate fields:** linear joint and separate signed sums are identical
   (difference 0, exact signed cancellation). Applying the nonnegative display projection
   jointly vs per part gives signed difference

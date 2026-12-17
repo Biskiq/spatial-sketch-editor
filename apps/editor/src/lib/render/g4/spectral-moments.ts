@@ -275,8 +275,8 @@ export function projectSpectralSamples(
 		if (w[0] < 0 || w[1] < 0 || w[2] < 0) negativeWeightSampleCount++;
 		for (let c = 0; c < 3; c++) {
 			const contribution = sample.measure * w[c]!;
-			if (contribution < 0) clampedChannelCount++;
 			if (mode === 'per-score-clamped' || mode === 'per-sample-clamped') {
+				if (contribution < 0) clampedChannelCount++;
 				dual[c]! += clampChannel(contribution);
 			} else {
 				dual[c]! += contribution;
@@ -284,7 +284,10 @@ export function projectSpectralSamples(
 		}
 	}
 	if (mode === 'per-pass-clamped') {
-		for (let c = 0; c < 3; c++) dual[c] = clampChannel(dual[c]!);
+		for (let c = 0; c < 3; c++) {
+			if (dual[c]! < 0) clampedChannelCount++;
+			dual[c] = clampChannel(dual[c]!);
+		}
 	}
 	const clamping: SpectralProjectionResult['clamping'] =
 		mode === 'unclamped'

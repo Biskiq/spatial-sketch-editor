@@ -19,7 +19,7 @@ import {
 	issue,
 	type ValidationIssue,
 } from './contract';
-import type { SpectralRgb } from './spectral-moments';
+import { BASIS_SPAN_NM, type SpectralRgb } from './spectral-moments';
 
 const WIDTH_NM = LAMBDA_MAX_NM - LAMBDA_MIN_NM;
 
@@ -85,7 +85,9 @@ export type BoundedMultibounceReport = {
 	readonly maxAbsDifference: number;
 	readonly saturationDriftMax: number;
 	readonly colourBleedingDriftMax: number;
+	/** Per-node ∫ Φ(λ) dλ spectral radiosity, in nm-weighted units. */
 	readonly spectralPower: readonly number[];
+	/** Per-node collapsed RGB radiosity converted to the same nm-weighted units via BASIS_SPAN_NM. */
 	readonly collapsedPower: readonly number[];
 	readonly bounded: true;
 	readonly productionD1Modified: false;
@@ -313,6 +315,10 @@ function infinityNorm(matrix: readonly (readonly number[])[]): number {
 	return max;
 }
 
+/**
+ * Power-iteration spectral-radius estimate. Requires a nonnegative matrix
+ * (Perron–Frobenius); callers must guard negative entries before calling.
+ */
 function spectralRadius(matrix: readonly (readonly number[])[]): number {
 	const n = matrix.length;
 	let vector = new Array<number>(n).fill(1 / n);
@@ -395,12 +401,9 @@ export function runBoundedSpectralMultibounce(
 	const nodeCount = experiment.nodes.length;
 	const wavelengthCount = experiment.wavelengths.length;
 	const perWavelengthStability: MultibounceWavelengthStability[] = [];
-	const spectralSolutions: number[][][] = [];
-	for (let node = 0; node < nodeCount; node++) {
-		spectralSolutions.push(
-			Array.from({ length: wavelengthCount }, () => new Array<number>(nodeCount).fill(0)),
-		);
-	}
+	const spectralSolutions: number[][] = Array.from({ length: nodeCount }, () =>
+		new Array<number>(wavelengthCount).fill(0),
+	);
 	let iterationsMax = 0;
 	let residualMax = 0;
 	let spectralRadiusMax = 0;
@@ -441,7 +444,7 @@ export function runBoundedSpectralMultibounce(
 			tolerance: experiment.tolerance,
 		});
 		for (let node = 0; node < nodeCount; node++) {
-			spectralSolutions[node]![wavelengthIndex]![node] = solution.values[node]!;
+			spectralSolutions[node]![wavelengthIndex] = solution.values[node]!;
 			for (let k = 0; k < nodeCount; k++) {
 				const gain = Math.abs(operator[node]![k]!);
 				perNodeFeedbackGainMax[node] = Math.max(perNodeFeedbackGainMax[node]!, gain);
@@ -467,7 +470,7 @@ export function runBoundedSpectralMultibounce(
 		let power = 0;
 		for (let wavelengthIndex = 0; wavelengthIndex < wavelengthCount; wavelengthIndex++) {
 			const wavelength = experiment.wavelengths[wavelengthIndex]!;
-			const value = spectralSolutions[node]![wavelengthIndex]![node]!;
+			const value = spectralSolutions[node]![wavelengthIndex]!;
 			const w = projection(wavelength.wavelengthNm);
 			power += wavelength.weightNm * value;
 			for (let c = 0; c < 3; c++) rgb[c]! += wavelength.weightNm * value * w[c]!;
@@ -493,8 +496,8 @@ export function runBoundedSpectralMultibounce(
 		reflectanceRgb.push([r[0]!, r[1]!, r[2]!]);
 		emissionRgb.push([e[0]!, e[1]!, e[2]!]);
 	}
-	const collapsedSolutions: number[][][] = Array.from({ length: nodeCount }, () =>
-		Array.from({ length: 3 }, () => new Array<number>(nodeCount).fill(0)),
+	const collapsedSolutions: number[][] = Array.from({ length: nodeCount }, () =>
+		new Array<number>(3).fill(0),
 	);
 	let collapsedSpectralRadiusMax = 0;
 	let collapsedConditionNumberMax = 0;
@@ -506,6 +509,15 @@ export function runBoundedSpectralMultibounce(
 				row.push(reflectanceRgb[i]![channel]! * experiment.formFactors[i]![k]!);
 			}
 			operator.push(row);
+		}
+		if (operator.some((row) => row.some((value) => value < 0))) {
+			throw new G4ContractError('BoundedMultibounceExperiment', [
+				issue(
+					'$.nodes',
+					'negative-collapsed-reflectance',
+					'RGB-collapsed reflectance channels must be nonnegative for the Perron-Frobenius spectral radius estimate.',
+				),
+			]);
 		}
 		const rho = spectralRadius(operator);
 		if (!isFiniteNumber(rho) || rho >= 1) {
@@ -535,7 +547,7 @@ export function runBoundedSpectralMultibounce(
 			tolerance: experiment.tolerance,
 		});
 		for (let node = 0; node < nodeCount; node++) {
-			collapsedSolutions[node]![channel]![node] = solution.values[node]!;
+			collapsedSolutions[node]![channel] = solution.values[node]!;
 		}
 	}
 	const collapsedRgb: SpectralRgb[] = [];
@@ -547,12 +559,14 @@ export function runBoundedSpectralMultibounce(
 	let colourBleedingDriftMax = 0;
 	for (let node = 0; node < nodeCount; node++) {
 		const rgb: SpectralRgb = [
-			collapsedSolutions[node]![0]![node]!,
-			collapsedSolutions[node]![1]![node]!,
-			collapsedSolutions[node]![2]![node]!,
+			collapsedSolutions[node]![0]!,
+			collapsedSolutions[node]![1]!,
+			collapsedSolutions[node]![2]!,
 		];
 		collapsedRgb.push(rgb);
-		collapsedPower.push(rgb[0] + rgb[1] + rgb[2]);
+		collapsedPower.push(
+			rgb[0] * BASIS_SPAN_NM[0] + rgb[1] * BASIS_SPAN_NM[1] + rgb[2] * BASIS_SPAN_NM[2],
+		);
 		const spectral = spectralRgb[node]!;
 		const difference: SpectralRgb = [
 			spectral[0] - rgb[0],

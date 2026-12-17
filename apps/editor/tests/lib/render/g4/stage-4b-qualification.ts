@@ -1285,7 +1285,8 @@ export function runStage4bQualification() {
 	};
 
 	// ------------------------------------------------------------------ E8
-	const multibounceWavelengths = [400, 440, 480, 520, 560, 600, 640, 680].map(
+	// True 50 nm midpoint quadrature over [380, 780] nm: eight equal weights of 50 nm.
+	const multibounceWavelengths = [405, 455, 505, 555, 605, 655, 705, 755].map(
 		(wavelengthNm) => ({ wavelengthNm, weightNm: 50 }),
 	);
 	const multibounceRgb = [

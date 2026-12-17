@@ -180,26 +180,34 @@ export function independentSpectralReference(
 			options,
 		),
 	];
-	const displayIntegral =
+	// Direct Rec.709 display-luminance integrand, independent of the
+	// channel-by-channel dual projection dot product below.
+	const displayIntegral = compositeGaussLegendre((wavelengthNm) => {
+		const w = projection(wavelengthNm);
+		return (
+			evaluator(wavelengthNm) *
+			(REC709_Y_WEIGHTS[0] * w[0]! + REC709_Y_WEIGHTS[1] * w[1]! + REC709_Y_WEIGHTS[2] * w[2]!)
+		);
+	}, options);
+	const normalizedYObserver = yObserverIntegral / cieYIntegral();
+	const fromDualRow =
 		REC709_Y_WEIGHTS[0] * rgbIntegral[0] +
 		REC709_Y_WEIGHTS[1] * rgbIntegral[1] +
 		REC709_Y_WEIGHTS[2] * rgbIntegral[2];
-	const normalizedYObserver = yObserverIntegral / cieYIntegral();
-	const fromDualRow =
+	const fromProjectedDual =
 		OBSERVER_Y_WEIGHTS[0] * rgbIntegral[0] +
 		OBSERVER_Y_WEIGHTS[1] * rgbIntegral[1] +
 		OBSERVER_Y_WEIGHTS[2] * rgbIntegral[2];
-	const fromProjectedDual = displayIntegral;
 	return freezeContract<IndependentSpectralReference>({
 		kind: 'independent-spectral-reference',
 		radiometricPower,
 		rgb: [rgbIntegral[0], rgbIntegral[1], rgbIntegral[2]],
 		yObserver: normalizedYObserver,
-		yObserverFromDualRow: fromDualRow,
+		yObserverFromDualRow: fromProjectedDual,
 		yRec709: displayIntegral,
-		yRec709FromProjectedDual: fromProjectedDual,
-		observerResidual: fromDualRow - normalizedYObserver,
-		displayResidual: fromProjectedDual - displayIntegral,
+		yRec709FromProjectedDual: fromDualRow,
+		observerResidual: fromProjectedDual - normalizedYObserver,
+		displayResidual: fromDualRow - displayIntegral,
 		quadrature: 'composite-gauss-legendre-16',
 		maxPanelNm,
 	});

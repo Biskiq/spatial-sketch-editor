@@ -80,6 +80,22 @@ describe('G4 Stage 4b spectral contract modules', () => {
 		expect(account.yObserver).not.toBeCloseTo(account.yRec709, 4);
 	});
 
+	it('counts per-pass clamps only at pass end when negative lobes cancel first', () => {
+		const samples = [
+			{ wavelengthNm: 520, measure: 1 },
+			{ wavelengthNm: 600, measure: 1 },
+			{ wavelengthNm: 440, measure: 1 },
+		];
+		const unclamped = projectSpectralSamples(samples, 'unclamped');
+		expect(unclamped.dual.every((value) => value > 0)).toBe(true);
+		const perPass = projectSpectralSamples(samples, 'per-pass-clamped');
+		expect(perPass.clamping).toBe('per-pass');
+		expect(perPass.clampedChannelCount).toBe(0);
+		expect(perPass.dual).toEqual(unclamped.dual);
+		const perSample = projectSpectralSamples(samples, 'per-sample-clamped');
+		expect(perSample.clampedChannelCount).toBeGreaterThan(0);
+	});
+
 	it('withholds infeasible nonnegative basis targets and preserves Rec.709 Y in display projection', () => {
 		const narrowband = projection(520);
 		const basis = projectNonNegativeBasis({
@@ -327,6 +343,32 @@ describe('G4 Stage 4b spectral contract modules', () => {
 				}),
 			),
 		).toBe('non-contractive-feedback');
+	});
+
+	it('rejects negative RGB-collapsed reflectance before spectral-radius estimation', () => {
+		const wavelengths = [405, 455, 505, 555, 605, 655, 705, 755].map((wavelengthNm) => ({
+			wavelengthNm,
+			weightNm: 50,
+		}));
+		const nodes = [0, 1].map((node) => ({
+			id: `n${node}`,
+			reflectance: wavelengths.map((_, index) => (index === 0 && node === 0 ? 1 : 0)),
+			emission: wavelengths.map(() => 0),
+		}));
+		expect(
+			errorCode(() =>
+				runBoundedSpectralMultibounce({
+					wavelengths,
+					nodes,
+					formFactors: [
+						[0.1, 0.1],
+						[0.1, 0.1],
+					],
+					maxBounces: 8,
+					tolerance: 1e-9,
+				}),
+			),
+		).toBe('negative-collapsed-reflectance');
 	});
 
 	it('binds C2 wet film coverage diffusely with exact dry/coverage endpoints', () => {
