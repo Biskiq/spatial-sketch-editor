@@ -6,7 +6,6 @@ import type {
 	CubicBezierShape,
 	CubicSpanControls,
 	CurvedSampleableSegment,
-	LegacyBezierSegment,
 	SampleableSegment,
 } from './contracts';
 import {
@@ -139,35 +138,16 @@ export function compileAutoBezierAnchors(points: readonly LayoutVec2[]): CubicBe
 	return spansToCubics(points, deriveChainSpans(points));
 }
 
-export function legacyBezierToAutoBezier(segment: LegacyBezierSegment): AutoBezierSegment {
-	const mid = evaluateCubicBezierPoint(
-		{
-			start: segment.start,
-			handleOut: segment.handleOut,
-			handleIn: segment.handleIn,
-			end: segment.end,
-		},
-		0.5,
-	);
-	return {
-		id: segment.id,
-		kind: 'auto-bezier',
-		start: clonePoint(segment.start),
-		end: clonePoint(segment.end),
-		interiorAnchors: [{ id: nextInteriorAnchorId(segment.id, []), point: mid }],
-	};
-}
-
 /**
  * Deterministic interior-anchor ID: `{segmentId}:anchor:{n}` for the first free
  * `n`.
  *
- * Deliberately NOT capture-derived, and unreachable: its
- * only call site is `legacyBezierToAutoBezier`, which has no caller anywhere in
- * `packages/` or `apps/` (it is not on any adapter path). No accepted intent
- * allocates an interior anchor, so nothing can replay one. A curve-authoring
- * slice that makes legacy auto-bezier documents editable must capture this id
- * first, for the same occupancy-re-mint reason as `nextWallCurveKnotId`.
+ * Deliberately NOT capture-derived, and unreachable: it has no production
+ * caller anywhere in `packages/` or `apps/` (it is not on any adapter path).
+ * No accepted intent allocates an interior anchor, so nothing can replay one.
+ * A curve-authoring slice that makes legacy auto-bezier documents editable
+ * must capture this id first, for the same occupancy-re-mint reason as
+ * `nextWallCurveKnotId`.
  */
 export function nextInteriorAnchorId(
 	segmentId: string,
@@ -466,21 +446,6 @@ export function fallbackTangent(segment: CurvedSampleableSegment): LayoutVec2 {
 	const vertices = segmentVertexPoints(segment);
 	if (vertices.length < 2) return [1, 0];
 	return normalize(subtract(vertices.at(-1)!, vertices[0]!), [1, 0]);
-}
-
-function evaluateCubicBezierPoint(segment: CubicBezierShape, t: number): LayoutVec2 {
-	const tt = Math.min(1, Math.max(0, t));
-	const u = 1 - tt;
-	return [
-		u * u * u * segment.start[0] +
-			3 * u * u * tt * segment.handleOut[0] +
-			3 * u * tt * tt * segment.handleIn[0] +
-			tt * tt * tt * segment.end[0],
-		u * u * u * segment.start[1] +
-			3 * u * u * tt * segment.handleOut[1] +
-			3 * u * tt * tt * segment.handleIn[1] +
-			tt * tt * tt * segment.end[1],
-	];
 }
 
 function createAutomaticTangent(points: readonly LayoutVec2[], index: number): LayoutVec2 {

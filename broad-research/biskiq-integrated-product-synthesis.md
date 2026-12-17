@@ -333,13 +333,13 @@ Rather than testing complex multi-feature showcases all at once, the UX design r
 
 ## Research sources and evidence trail
 
-The five original research studies are the primary evidence base for this cross-domain synthesis. Each linked Markdown file contains its own sources and claims; the accompanying HTML is a **visual/interactive research companion**, not a substitute for the complete written study. Individual external empirical figures in this synthesis are **not** independently reverified by this editorial pass.
+The five original research studies are the primary evidence base for this cross-domain synthesis. Each linked Markdown file contains its own sources and claims and is the complete written study. Individual external empirical figures in this synthesis are **not** independently reverified by this editorial pass.
 
-1. [Multi-level spatial representation and authoring UX](./multi-level-spatial-authoring-ux.md) ([interactive companion](./multi-level-spatial-authoring-ux.html)).
-2. [Creative scene composition, surface authoring and look development](./creative-scene-composition-ux.md) ([interactive companion](./creative-scene-composition-ux.html)).
-3. [Interactive experience authoring and spatial storytelling](./spatial-storytelling-ux.md) ([interactive companion](./spatial-storytelling-ux.html)).
-4. [Expressive roofs, ceilings and volumetric spatial authoring](./expressive-roof-volume-authoring-ux.md) ([interactive companion](./expressive-roof-volume-authoring-ux.html)).
-5. [Visitor-interface capabilities, interactive content and spatial web authoring](./spatial-interface-authoring-ux.md) ([interactive companion](./spatial-interface-authoring-ux.html)).
+1. [Multi-level spatial representation and authoring UX](./multi-level-spatial-authoring-ux.md).
+2. [Creative scene composition, surface authoring and look development](./creative-scene-composition-ux.md).
+3. [Interactive experience authoring and spatial storytelling](./spatial-storytelling-ux.md).
+4. [Expressive roofs, ceilings and volumetric spatial authoring](./expressive-roof-volume-authoring-ux.md).
+5. [Visitor-interface capabilities, interactive content and spatial web authoring](./spatial-interface-authoring-ux.md).
 
 Two other references explicitly present in the source research trail:
 

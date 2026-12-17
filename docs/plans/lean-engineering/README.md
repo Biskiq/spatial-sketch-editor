@@ -127,12 +127,12 @@ Current footprint: **949 test files** (~320k+ test LOC) plus **~171 MB** of comm
 All non-usage claims below were verified via full-repo import/reference scans:
 
 - **11 dead source files (773 LOC, 0 callers):**
-  - `apps/api/src/scene-registry.ts`
+  - `apps/api/src/scene-registry.*`
   - `apps/editor/src/lib/authoring/camera/{editor-camera-connections,editor-camera-framing-envelope,editor-camera-timing,editor-camera-view,route-clone}.ts`
-  - `apps/editor/src/lib/authoring/adapters/scene/shape/upright-sheet.ts`
-  - `apps/editor/src/lib/authoring/layout/snap-input-validation.ts`
+  - `apps/editor/src/lib/authoring/adapters/scene/shape/upright-sheet.*`
+  - `apps/editor/src/lib/authoring/layout/snap-input-validation.*`
   - `apps/editor/src/lib/authoring/scene/{editor-vector,obb-util}.ts`
-  - `apps/editor/src/lib/render/materials/MaterialPreviewItem.svelte`
+  - `apps/editor/src/lib/render/materials/MaterialPreviewItem.*`
 - **Dead legacy export:** `legacyBezierToAutoBezier` and `LegacyBezierSegment` in `packages/layout-core/src/geometry/curve/{bezier,contracts}.ts` (0 callers; comment confirms unused).
 - **Unused static assets shipped to production builds:** `apps/editor/static/s8-fixtures/` (5 PNGs, 0 references). *(Keep `apps/editor/static/museum/models/` — actively referenced.)*
 - **Stray `apps/docs/` directory:** Contains only a single 45-byte Playwright `.last-run.json` with 0 references.
