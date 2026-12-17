@@ -6,12 +6,7 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": [
-			"apps/*/src/**",
-			"packages/*/src/**",
-			"tools/**",
-			"!tools/harness/shard-history.json"
-		]
+		"includes": ["apps/*/src/**", "packages/*/src/**", "tools/**"]
 	},
 	"formatter": {
 		"enabled": true,

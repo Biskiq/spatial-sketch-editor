@@ -45,20 +45,13 @@ default is a separate adoption decision and was not made.
   and distinct member illumination.
 - `geometry.test.ts` — independent BV1 compute-packer/capture geometry baseline
   (not attributed to D4).
-- `evidence/d4-qualification.json`, `evidence/d4-production.json` — generated
-  by the heavy test below.
-- `../../lib/render/diffuse/d4-qualification.heavy.test.ts` — the 1/4/16/48
-  five-member cavity series, warm/fallback/movement traces, high-reflectance
-  refinement, certificate fault injection, exact memory-ceiling refinement,
-  independent-seed correlated-sampling comparison, convex-box single-member
-  negative control and adoption record.
+- `evidence/d4-qualification.json`, `evidence/d4-production.json` — recorded by the retired research heavy test (`tests/lib/render/diffuse/d4-qualification.heavy.test.ts`, pruned in lean engineering P1).
 
 Run:
 
 ```
 cd apps/editor
 npx vitest run --config vitest.fast.config.ts tests/e2e/d4-qualification
-npx vitest run --config vitest.heavy.config.ts tests/lib/render/diffuse/d4-qualification.heavy.test.ts
 ```
 
 ## Implementation

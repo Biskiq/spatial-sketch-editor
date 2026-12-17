@@ -45,10 +45,6 @@
           {
             "context": "merge gate",
             "integration_id": 15368
-          },
-          {
-            "context": "verifier anchor",
-            "integration_id": 15368
           }
         ]
       }

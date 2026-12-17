@@ -6,8 +6,7 @@
 //
 // The include pattern is repository-relative and the setup file is absolute so
 // the same config works from the workspace script (`cwd` is `apps/editor`) and
-// from the merge gate (`cwd` is the repository root). The suite must produce
-// one manifest from either entry point.
+// from the repository root.
 import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'vitest/config';

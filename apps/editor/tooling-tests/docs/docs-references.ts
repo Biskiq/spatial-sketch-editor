@@ -76,8 +76,8 @@ export const NON_DOCUMENTATION_PREFIXES = ['broad-research/'] as const;
  * The files the walk must still find, so a silently narrowed walk fails here
  * instead of passing vacuously. The set covers the root agent context, the API
  * traps, the design and activity routes, every authority-aligned contract, the
- * active plans index, enduring design authorities, the prototype index, the
- * test lanes and the harness reference. Lifecycle-bound programme plans are
+ * active plans index, enduring design authorities, the prototype index and the
+ * test lanes. Lifecycle-bound programme plans are
  * intentionally omitted so closing a programme never breaks the gate.
  */
 export const REQUIRED_WALKED_DOCUMENTS = [
@@ -97,8 +97,7 @@ export const REQUIRED_WALKED_DOCUMENTS = [
 	'docs/design-system/README.md',
 	'docs/design-system/disciplines/object-studio.md',
 	'prototypes/README.md',
-	'apps/editor/tests/README.md',
-	'tools/harness/README.md'
+	'apps/editor/tests/README.md'
 ] as const;
 
 /** Retained Experience design knowledge: the walk must reach it. */
