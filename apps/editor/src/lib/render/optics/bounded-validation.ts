@@ -41,6 +41,16 @@ export function validateInstall(message: InstallSnapshot): string | null {
 		return 'invalid-dependency-signature';
 	if (typeof message.snapshotId !== 'string' || message.snapshotId.length === 0)
 		return 'invalid-snapshot-id';
+	if (
+		message.snapshotKey !== undefined &&
+		(typeof message.snapshotKey !== 'string' || message.snapshotKey.length === 0)
+	)
+		return 'invalid-snapshot-key';
+	if (
+		message.partitionGeneration !== undefined &&
+		(typeof message.partitionGeneration !== 'string' || message.partitionGeneration.length === 0)
+	)
+		return 'invalid-partition-generation';
 	const manifest = message.manifest;
 	if (
 		typeof manifest !== 'object' ||
@@ -95,6 +105,16 @@ export function validProductToken(token: ProductToken): boolean {
 	if (typeof token.acceptedRevision !== 'string' || token.acceptedRevision.length === 0)
 		return false;
 	if (typeof token.dependencySignature !== 'string' || token.dependencySignature.length === 0)
+		return false;
+	if (
+		token.snapshotKey !== undefined &&
+		(typeof token.snapshotKey !== 'string' || token.snapshotKey.length === 0)
+	)
+		return false;
+	if (
+		token.partitionGeneration !== undefined &&
+		(typeof token.partitionGeneration !== 'string' || token.partitionGeneration.length === 0)
+	)
 		return false;
 	if (typeof token.producer !== 'string' || token.producer.length === 0) return false;
 	if (typeof token.producerVersion !== 'string' || token.producerVersion.length === 0) return false;
@@ -229,6 +249,8 @@ export function ackMatchesInstall(
 		message.acceptedRevision === posted.acceptedRevision &&
 		message.dependencySignature === posted.dependencySignature &&
 		message.snapshotId === posted.snapshotId &&
+		message.snapshotKey === posted.snapshotKey &&
+		message.partitionGeneration === posted.partitionGeneration &&
 		message.manifestHash === posted.manifest.hash &&
 		(message.reason === undefined || typeof message.reason === 'string')
 	);

@@ -45,6 +45,10 @@ export type InstallSnapshot = {
 	readonly acceptedRevision: string;
 	readonly dependencySignature: string;
 	readonly snapshotId: string;
+	/** Optional G4 snapshot identity (accepted snapshot key). */
+	readonly snapshotKey?: string;
+	/** Optional G4 partition generation identity. */
+	readonly partitionGeneration?: string;
 	readonly manifest: {
 		readonly version: string;
 		readonly hash: string;
@@ -75,6 +79,8 @@ export type InstallSnapshotAck = {
 	readonly acceptedRevision: string;
 	readonly dependencySignature: string;
 	readonly snapshotId: string;
+	readonly snapshotKey?: string;
+	readonly partitionGeneration?: string;
 	readonly manifestHash: string;
 	readonly ok: boolean;
 	readonly reason?: string;
@@ -91,6 +97,10 @@ export type ProductToken = {
 	readonly epoch: Epoch;
 	readonly acceptedRevision: string;
 	readonly dependencySignature: string;
+	/** Optional G4 snapshot identity checked against the installed snapshot. */
+	readonly snapshotKey?: string;
+	/** Optional G4 partition generation checked against the installed snapshot. */
+	readonly partitionGeneration?: string;
 	readonly producer: string;
 	readonly producerVersion: string;
 	readonly purpose: string;
@@ -237,6 +247,8 @@ export function sameProductToken(a: ProductToken, b: ProductToken): boolean {
 		a.epoch.acceptance === b.epoch.acceptance &&
 		a.acceptedRevision === b.acceptedRevision &&
 		a.dependencySignature === b.dependencySignature &&
+		a.snapshotKey === b.snapshotKey &&
+		a.partitionGeneration === b.partitionGeneration &&
 		a.producer === b.producer &&
 		a.producerVersion === b.producerVersion &&
 		a.purpose === b.purpose &&
