@@ -272,7 +272,7 @@
 		},
 		{
 			"path": "packages/project-model/src/units/validate/scene.ts",
-			"lines": 783,
+			"lines": 650,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -412,7 +412,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
-			"lines": 709,
+			"lines": 708,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -507,7 +507,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/visitor/VisitorPreviewSurface.svelte",
-			"lines": 656,
+			"lines": 653,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -572,7 +572,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/visitor/VisitorCameraDirector.svelte",
-			"lines": 632,
+			"lines": 615,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -1084,7 +1084,7 @@
 			"file": "apps/editor/src/lib/authoring/look/look-authoring.svelte.ts",
 			"name": "createLookAuthoring",
 			"line": 230,
-			"lines": 298,
+			"lines": 293,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

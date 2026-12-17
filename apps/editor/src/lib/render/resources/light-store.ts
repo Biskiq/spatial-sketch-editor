@@ -157,6 +157,10 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 			area.width = descriptor.width;
 			area.height = descriptor.height;
 			area.userData.castShadowRequest = descriptor.castShadow;
+			// X2: retain the physical source values for calibration/transport when
+			// an artistic angular-size departure drives the raster rectangle.
+			area.userData.physicalArea = descriptor.artistic?.physical;
+			area.userData.artisticAreaScale = descriptor.artistic?.scale;
 			return;
 		}
 		case 'point': {

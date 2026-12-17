@@ -210,8 +210,25 @@ export function sameScenePresentation(
 	b: ScenePresentation | undefined,
 ): boolean {
 	if (a === undefined || b === undefined) return a === b;
+	if (a.kind !== b.kind) return false;
+	if (a.kind === 'miniature') {
+		if (b.kind !== 'miniature') return false;
+		if (
+			a.lookScale !== b.lookScale ||
+			a.focusMeters !== b.focusMeters ||
+			a.aperture !== b.aperture ||
+			a.halo !== b.halo
+		)
+			return false;
+		if (a.sourceAngularScale === undefined || b.sourceAngularScale === undefined)
+			return a.sourceAngularScale === b.sourceAngularScale;
+		return (
+			a.sourceAngularScale.kind === b.sourceAngularScale.kind &&
+			a.sourceAngularScale.scale === b.sourceAngularScale.scale
+		);
+	}
+	if (b.kind === 'miniature') return false;
 	if (
-		a.kind !== b.kind ||
 		a.seed !== b.seed ||
 		a.markMeters !== b.markMeters ||
 		a.edge !== b.edge ||

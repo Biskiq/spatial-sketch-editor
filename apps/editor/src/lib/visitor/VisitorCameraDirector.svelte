@@ -10,6 +10,12 @@
 	import type { VisitorRuntimeState, VisitorTickMotion } from './visitor-runtime-state.svelte';
 	import { resolveVisitorCameraRoute } from './visitor-camera-route';
 	import type { LayoutBounds3 } from '@portfolio/layout-core/geometry';
+	import {
+		createCameraPoseTracker,
+		createVisitorLensPublisher,
+		neutralCameraFrame,
+		writeVisitorCameraSample
+	} from './visitor-lens';
 
 	let {
 		graph,
@@ -26,7 +32,8 @@
 		onTraveling,
 		onTravelProgress,
 		onCommand,
-		onLook
+		onLook,
+		onLens
 	}: {
 		graph: NavigationGraph;
 		visitor: VisitorRuntimeState;
@@ -56,7 +63,12 @@
 		onCommand?: (command: 'previous' | 'pause' | 'explore' | 'back' | 'view-previous' | 'view-next') => void;
 		/** Whether the visitor has looked away from the saved View (drag or W A S D). */
 		onLook?: (looking: boolean) => void;
+		/** Evaluated Camera facts for the X2 presentation lens; never a second pose. */
+		onLens?: (lens: import('$lib/render/presentation/optics/thin-lens').LensCameraSample | null) => void;
 	} = $props();
+	const lensPublisher = createVisitorLensPublisher(onLens);
+	const { canvas, invalidate } = useThrelte();
+	const noteCameraChange = createCameraPoseTracker(invalidate);
 
 	/*
 	 * One Guide clock (guide-playback plan, slice 4). Every surface — Preview and a
@@ -163,7 +175,6 @@
 		onTraveling?.(activeTargetViewId !== null || queuedMotions.length > 0);
 	});
 
-	const { canvas } = useThrelte();
 	const lookDirection = new Vector3();
 	const lookSpherical = new Spherical();
 	const lookYawLimit = MathUtils.degToRad(130);
@@ -195,13 +206,7 @@
 	}
 
 	function writeCameraSample(): void {
-		if (!cameraRef) return;
-		cameraRef.position.copy(currentPosition);
-		cameraRef.lookAt(currentTarget);
-		if (Math.abs(cameraRef.fov - motionSample.fov) > CAMERA_FOV_UPDATE_EPSILON) {
-			cameraRef.fov = motionSample.fov;
-			cameraRef.updateProjectionMatrix();
-		}
+		writeVisitorCameraSample(cameraRef, motionSample, CAMERA_FOV_UPDATE_EPSILON, lensPublisher, noteCameraChange);
 	}
 
 	$effect(() => {
@@ -342,7 +347,10 @@
 
 	useTask(
 		(delta) => {
-			if (!cameraRef || !isAuthoredMode()) return;
+			if (!cameraRef) return;
+			noteCameraChange(cameraRef);
+			if (!isAuthoredMode())
+				return lensPublisher.publishNeutral(cameraRef.position, neutralFrame.target, cameraRef.fov, cameraRef.near, cameraRef.far);
 			if (paused) return;
 			// The Guide clock: a stay is editorial time, and it never elapses while the
 			// Camera is still realizing a Travel. Exploring freezes it.
@@ -401,7 +409,7 @@
 			}
 			writeCameraSample();
 		},
-		{ running: () => active }
+		{ running: () => active, autoInvalidate: false }
 	);
 
 	function isEditableTarget(target: EventTarget | null) {
@@ -582,32 +590,7 @@
 		}
 	});
 
-	const neutralFrame = $derived.by(() => {
-		if (!bounds)
-			return {
-				position: [0, 8, 12] as [number, number, number],
-				target: [0, 1, 0] as [number, number, number]
-			};
-		const center: [number, number, number] = [
-			(bounds.min[0] + bounds.max[0]) / 2,
-			(bounds.min[1] + bounds.max[1]) / 2,
-			(bounds.min[2] + bounds.max[2]) / 2
-		];
-		const size: [number, number, number] = [
-			bounds.max[0] - bounds.min[0],
-			bounds.max[1] - bounds.min[1],
-			bounds.max[2] - bounds.min[2]
-		];
-		const radius = Math.max(size[0], size[1], size[2], 2);
-		return {
-			position: [
-				center[0] + radius * 0.6,
-				center[1] + radius * 0.7,
-				center[2] + radius * 0.9
-			] as [number, number, number],
-			target: center
-		};
-	});
+	const neutralFrame = $derived(neutralCameraFrame(bounds));
 </script>
 
 {#if isAuthoredMode()}

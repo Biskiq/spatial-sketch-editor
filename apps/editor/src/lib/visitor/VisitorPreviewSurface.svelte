@@ -1,6 +1,5 @@
 <script lang="ts">
 	import CanvasHost from '$lib/render/CanvasHost.svelte';
-	import { resolveDisplayResponse } from '$lib/render/presentation/reproduction';
 	import { perfMark } from '$lib/platform/perf-marks';
 	import { markEntryFrame } from './entry-frame-mark';
 	import { onDestroy, onMount, untrack } from 'svelte';
@@ -29,7 +28,9 @@
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import StoreMaterial from '$lib/render/resources/StoreMaterial.svelte';
 	import type { LambertMaterialDescriptor } from '$lib/render/resources/material-descriptor';
-	import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
+	import type { SceneSkySource } from '@portfolio/project-model/units';
+	import { VisitorLensState } from './visitor-lens.svelte';
+	import { previewWorldShown } from '$lib/render/presentation/lens-camera';
 
 	let {
 		scene,
@@ -93,6 +94,7 @@
 		sky?: SceneSkySource | null;
 	} = $props();
 	const resources = provideRenderResources({ spatialSkylight: true });
+	const lensState = new VisitorLensState();
 	const PAPER_GROUND: LambertMaterialDescriptor = { kind: 'lambert', color: '#e2e5de' };
 	onDestroy(() => resources.dispose());
 	const visitorState = $derived.by(() => {
@@ -332,12 +334,6 @@
 		return markEntryFrame(runEpoch);
 	});
 
-	/** The World's accepted display response; Paper (no Sky or Studio) stays Calibrated. */
-	const displayResponse = $derived(
-		resolveDisplayResponse(scene.environment, {
-			worldShown: sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio')
-		})
-	);
 
 	const isZeroNode = $derived(visitorState === null || visitorState.program.stops.length === 0);
 	const canvasDescription = $derived(
@@ -377,10 +373,10 @@
 		aria-label={mode === 'public' ? 'Published project canvas' : 'Visitor preview canvas'}
 		aria-describedby="visitor-preview-help"
 	>
-		<CanvasHost surface="preview" renderMode={active ? 'always' : 'on-demand'} placeholder="#e9ebe6" response={displayResponse}>
+		<CanvasHost surface="preview" renderMode="on-demand" placeholder="#e9ebe6" response={lensState.displayResponse(scene, sky)} presentation={lensState.presentation(scene, sky)} lens={lensState.lens}>
 			{#snippet children()}
 			<WorldReflectionScope layout={geometry} {sky} exposureHold={scene.environment?.exposureHold} previewing={!active}>
-			{#if sky === null || (!isGeographicSky(sky) && sky.preset === 'studio')}
+			{#if !previewWorldShown(sky)}
 				<!-- Paper: the Stage's own tone and neutral light, without the grid. Never a black void. -->
 				<T.Color attach="background" args={['#e9ebe6']} />
 				<T.AmbientLight intensity={0.45} />
@@ -407,6 +403,7 @@
 					onTravelProgress={(fraction) => (travelProgress = fraction)}
 					onCommand={onVisitorCommand}
 					onLook={(value) => (lookingAround = value)}
+					onLens={(value) => lensState.set(value)}
 				/>
 			{/if}
 			<VisitorLayoutShell
@@ -420,7 +417,7 @@
 				{textureScope}
 				{artworkScope}
 				{modelUrls}
-				includeLights={sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio')}
+				includeLights={previewWorldShown(sky)}
 			/>
 			<StyleOverlayBound {geometry} {scene} {modelUrls} {modelPins} enableStyleLayer surface="preview" />
 			<VisitorFirstFrame {runEpoch} {active} />

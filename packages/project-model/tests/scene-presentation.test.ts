@@ -1,16 +1,20 @@
 /**
- * Scene 26 · persisted expressive presentation (`environment.presentation`).
+ * Scene 27 · persisted expressive presentation (`environment.presentation`).
  *
  * Absence is Physical. The record is authored Scene data: it participates in
- * validation, Save/reopen, Undo/Redo and the planner lifecycle; Scene 25
- * documents migrate without changing authored meaning or appearance.
+ * validation, Save/reopen, Undo/Redo and the planner lifecycle; Scene 26
+ * documents migrate without changing authored meaning or appearance, and may
+ * carry X1 colour presentations but not the Scene 27 miniature presentation.
  */
 import { describe, expect, it } from 'vitest';
 import type { AcceptedSnapshot, AuthoringIntent } from '@portfolio/project-model/f4';
 import {
 	SCENE_UNIT_FORMAT_VERSION,
 	SCENE_PRESENTATION_BOUNCE_GAIN_MAX,
+	SCENE_PRESENTATION_COLOUR_KINDS,
 	SCENE_PRESENTATION_KINDS,
+	SCENE_PRESENTATION_LOOK_SCALE_MAX,
+	SCENE_PRESENTATION_LOOK_SCALE_MIN,
 	SCENE_PRESENTATION_PALETTES,
 	LEGACY_SCENE_UNIT_FORMAT_VERSION,
 	UNIT_SOURCE_KIND,
@@ -49,11 +53,12 @@ const sceneWith = (environment?: SceneEnvironment): CameraFreeSceneDocument => (
 	...(environment === undefined ? {} : { environment }),
 });
 
-describe('Scene 26 presentation validation', () => {
-	it('uses Scene 26 and keeps Scene 25 as the admitted legacy version', () => {
-		expect(SCENE_UNIT_FORMAT_VERSION).toBe(26);
-		expect(LEGACY_SCENE_UNIT_FORMAT_VERSION).toBe(25);
-		expect(SCENE_PRESENTATION_KINDS).toEqual(['illustrated', 'painterly']);
+describe('Scene 27 presentation validation', () => {
+	it('uses Scene 27 and keeps Scene 26 as the admitted legacy version', () => {
+		expect(SCENE_UNIT_FORMAT_VERSION).toBe(27);
+		expect(LEGACY_SCENE_UNIT_FORMAT_VERSION).toBe(26);
+		expect(SCENE_PRESENTATION_COLOUR_KINDS).toEqual(['illustrated', 'painterly']);
+		expect(SCENE_PRESENTATION_KINDS).toEqual(['illustrated', 'painterly', 'miniature']);
 		expect(SCENE_PRESENTATION_PALETTES).toEqual(['literal', 'warm-cool', 'limited']);
 	});
 
@@ -85,46 +90,86 @@ describe('Scene 26 presentation validation', () => {
 		expect(result.success).toBe(false);
 	});
 
-	it('migrates a Scene 25 document without presentation, preserving authored meaning', () => {
+	it('migrates a Scene 26 document with an X1 presentation, preserving authored meaning', () => {
 		const sky = skyFromPreset('dusk', 40);
 		const legacy = {
-			formatVersion: 25,
+			formatVersion: 26,
 			textures: [],
 			materials: [],
 			entities: [],
-			environment: { sky, treatment: 'clay', reproduction: { kind: 'spatial-v1', exposureEV: 0.5 } },
+			environment: { sky, treatment: 'clay', reproduction: { kind: 'spatial-v1', exposureEV: 0.5 }, presentation: PRESENTATION },
 		};
 		const result = validateCameraFreeScenePayload(legacy);
 		expect(result.success).toBe(true);
 		if (!result.success) return;
-		expect(result.value.formatVersion).toBe(26);
+		expect(result.value.formatVersion).toBe(27);
 		expect(result.value.environment).toEqual(legacy.environment);
-		expect(result.value.environment?.presentation).toBeUndefined();
 	});
 
-	it('rejects a Scene 25 document carrying the Scene 26 presentation member', () => {
+	it('rejects a Scene 26 document carrying the miniature presentation', () => {
+		const miniature = { kind: 'miniature', lookScale: 0.1, halo: 0.3 };
 		const legacy = {
-			formatVersion: 25,
+			formatVersion: 26,
 			textures: [],
 			materials: [],
 			entities: [],
-			environment: { presentation: PRESENTATION },
+			environment: { presentation: miniature },
 		};
 		const result = validateCameraFreeScenePayload(legacy);
 		expect(result.success).toBe(false);
-		if (!result.success) expect(result.issues.map((issue) => issue.code)).toContain('invalid_environment_field');
+		if (!result.success) expect(result.issues.map((issue) => issue.code)).toContain('invalid_value');
 	});
 
-	it('normalizes a legacy 25 header to the admitted 26 format', () => {
+	it('accepts and validates the bounded Scene 27 miniature record', () => {
+		const miniature: ScenePresentation = {
+			kind: 'miniature',
+			lookScale: 0.125,
+			focusMeters: 2.4,
+			aperture: 2.8,
+			halo: 0.4,
+			sourceAngularScale: { kind: 'artistic', scale: 1.8 },
+		};
+		const ok = validateCameraFreeScenePayload(sceneWith({ presentation: miniature }));
+		expect(ok.success).toBe(true);
+		if (ok.success) expect(ok.value.environment?.presentation).toEqual(miniature);
+		const minimal = validateCameraFreeScenePayload(sceneWith({ presentation: { kind: 'miniature', lookScale: 1, halo: 0 } }));
+		expect(minimal.success).toBe(true);
+	});
+
+	it.each([
+		['lookScale below range', { kind: 'miniature', lookScale: SCENE_PRESENTATION_LOOK_SCALE_MIN - 0.001, halo: 0 }],
+		['lookScale above range', { kind: 'miniature', lookScale: SCENE_PRESENTATION_LOOK_SCALE_MAX + 0.001, halo: 0 }],
+		['non-finite lookScale', { kind: 'miniature', lookScale: Number.NaN, halo: 0 }],
+		['missing halo', { kind: 'miniature', lookScale: 0.1 }],
+		['halo out of range', { kind: 'miniature', lookScale: 0.1, halo: 1.1 }],
+		['focus too close', { kind: 'miniature', lookScale: 0.1, halo: 0, focusMeters: 0.01 }],
+		['focus too far', { kind: 'miniature', lookScale: 0.1, halo: 0, focusMeters: 10000 }],
+		['aperture negative', { kind: 'miniature', lookScale: 0.1, halo: 0, aperture: -0.1 }],
+		['aperture too large', { kind: 'miniature', lookScale: 0.1, halo: 0, aperture: 40 }],
+		['bad angular scale kind', { kind: 'miniature', lookScale: 0.1, halo: 0, sourceAngularScale: { kind: 'physical', scale: 1 } }],
+		['angular scale out of range', { kind: 'miniature', lookScale: 0.1, halo: 0, sourceAngularScale: { kind: 'artistic', scale: 10 } }],
+		['extra miniature member', { kind: 'miniature', lookScale: 0.1, halo: 0, bloom: 0.2 }],
+	])('refuses miniature record with %s', (_name, presentation) => {
+		const result = validateCameraFreeScenePayload(sceneWith({ presentation } as never));
+		expect(result.success).toBe(false);
+	});
+
+	it('refuses Scene 25 now that the admitted legacy version is 26', () => {
+		const result = validateCameraFreeScenePayload({ ...sceneWith(), formatVersion: 25 });
+		expect(result.success).toBe(false);
+		if (!result.success) expect(result.issues.map((issue) => issue.code)).toContain('unsupported_format_version');
+	});
+
+	it('normalizes a legacy 26 header to the admitted 27 format', () => {
 		const reader = new ShapeReader();
 		const header = readUnitHeader(reader, {
 			domain: 'scene',
 			unitId: 'p-x1:scene',
-			formatVersion: 25,
+			formatVersion: 26,
 			contentRevision: `sha256-${'a'.repeat(64)}`,
 		}, '$.header', 'scene');
 		expect(reader.issues).toEqual([]);
-		expect(header?.formatVersion).toBe(26);
+		expect(header?.formatVersion).toBe(27);
 	});
 });
 
@@ -172,7 +217,7 @@ describe('scene-presentation-set lifecycle', () => {
 		}, base);
 		expect(out.kind).toBe('prepared');
 		expect(out.candidate!.source.units.scene.data.environment).toEqual({ ...base, presentation: PRESENTATION });
-		expect(out.candidate!.source.units.scene.data.formatVersion).toBe(26);
+		expect(out.candidate!.source.units.scene.data.formatVersion).toBe(27);
 		expect(out.candidate!.changes).toEqual([
 			{ kind: 'scene.environment.updated', subjectIds: [], fields: ['environment'] },
 		]);

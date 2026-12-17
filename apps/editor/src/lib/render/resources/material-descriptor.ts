@@ -155,6 +155,8 @@ export type MaterialFramePlan = {
 
 export type SolidWoodMaterialPlan = MaterialFramePlan & {
 	readonly profile: 'solid-wood/v1';
+	/** X2 miniature variant: scales the metric stock coordinate q (>0); absent is authored. */
+	readonly presentationDetailScale?: number;
 	readonly earlywoodColor: V3;
 	readonly latewoodColor: V3;
 	readonly ringSpacingMeters: number;
