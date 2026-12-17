@@ -212,46 +212,46 @@
   "timing": {
     "directFilters": {
       "monolithicCold": {
-        "submitMs": 30.299999952316284,
-        "queueWaitMs": 18.5,
-        "totalMs": 48.799999952316284
+        "submitMs": 17.399999976158142,
+        "queueWaitMs": 17.699999928474426,
+        "totalMs": 35.09999990463257
       },
       "monolithicWarm": {
-        "submitMs": 4.700000047683716,
-        "queueWaitMs": 10.099999904632568,
-        "totalMs": 14.799999952316284
+        "submitMs": 2.600000023841858,
+        "queueWaitMs": 10.800000071525574,
+        "totalMs": 13.400000095367432
       },
       "slicedCold": {
-        "submitMs": 15.400000095367432,
-        "queueWaitMs": 3.0999999046325684,
-        "totalMs": 18.5,
+        "submitMs": 11.100000023841858,
+        "queueWaitMs": 4.100000023841858,
+        "totalMs": 15.200000047683716,
         "perSliceCpuMs": [
-          4,
-          4.700000047683716,
+          2.299999952316284,
+          2.4000000953674316,
+          0.2999999523162842,
+          0.2999999523162842,
+          5.200000047683716,
           0.3999999761581421,
-          0.3999999761581421,
-          5,
-          0.5,
-          0.40000009536743164
+          0.20000004768371582
         ],
         "slices": 7
       },
       "slicedWarm": {
-        "submitMs": 3.100000023841858,
-        "queueWaitMs": 8.399999976158142,
-        "totalMs": 11.5,
+        "submitMs": 1.600000023841858,
+        "queueWaitMs": 10.899999976158142,
+        "totalMs": 12.5,
         "perSliceCpuMs": [
-          0.8999999761581421,
-          0.5,
-          0.3999999761581421,
-          0.30000007152557373,
-          0.3999999761581421,
           0.2999999523162842,
-          0.30000007152557373
+          0.30000007152557373,
+          0.19999992847442627,
+          0.20000004768371582,
+          0.19999992847442627,
+          0.20000004768371582,
+          0.20000004768371582
         ],
         "slices": 7
       },
-      "readbackMs": 284.8,
+      "readbackMs": 156.5,
       "note": "Times are CPU wall time from call start to handover; queueWaitMs is time after submission waiting for queue.onSubmittedWorkDone. Monolithic cold is the first filter on this page; sliced cold here follows the monolithic run and is therefore shader-warmed. The separate fresh-browser cold-sliced run in isolatedColdSliced measures sliced first on a new page/device. Cross-process GPU driver shader caches cannot be reset by the page, so cold compile magnitudes are indicative; warm costs and per-slice CPU bounds are deterministic observations of this environment."
     }
   },
@@ -2097,13 +2097,13 @@
   "productionCapture": {
     "cold": {
       "productKey": "production-cold",
-      "handoverMs": 51.7,
-      "gpuDoneMs": 51.9,
+      "handoverMs": 38.2,
+      "gpuDoneMs": 38.2,
       "local": {
         "captures": 1,
         "faces": 6,
         "filterRuns": 1,
-        "filterMs": 43.5,
+        "filterMs": 33.700000047683716,
         "filterSlices": 7,
         "slicedFilterRuns": 1,
         "fallbackFilterRuns": 0,
@@ -2148,7 +2148,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 13,
         "gpuCompletions": 13,
-        "gpuCompletionWaitMs": 32.200000047683716,
+        "gpuCompletionWaitMs": 26.699999928474426,
         "gpuConfirmedRetirements": 13,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -2174,13 +2174,13 @@
     },
     "warm": {
       "productKey": "production-warm",
-      "handoverMs": 35.8,
-      "gpuDoneMs": 35.9,
+      "handoverMs": 17.4,
+      "gpuDoneMs": 17.5,
       "local": {
         "captures": 2,
         "faces": 12,
         "filterRuns": 2,
-        "filterMs": 72.80000007152557,
+        "filterMs": 47.799999952316284,
         "filterSlices": 14,
         "slicedFilterRuns": 2,
         "fallbackFilterRuns": 0,
@@ -2225,7 +2225,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 26,
         "gpuCompletions": 26,
-        "gpuCompletionWaitMs": 61.700000047683716,
+        "gpuCompletionWaitMs": 40.5,
         "gpuConfirmedRetirements": 26,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -2265,7 +2265,7 @@
           "peakActiveGpuGroups": 1,
           "gpuGroups": 26,
           "gpuCompletions": 26,
-          "gpuCompletionWaitMs": 61.700000047683716,
+          "gpuCompletionWaitMs": 40.5,
           "gpuConfirmedRetirements": 26,
           "gpuUnconfirmedRetirements": 0,
           "gpuDeviceLosses": 0,
@@ -2292,7 +2292,7 @@
           "captures": 2,
           "faces": 12,
           "filterRuns": 2,
-          "filterMs": 72.80000007152557,
+          "filterMs": 47.799999952316284,
           "filterSlices": 14,
           "slicedFilterRuns": 2,
           "fallbackFilterRuns": 0,
@@ -2339,7 +2339,7 @@
           "peakActiveGpuGroups": 1,
           "gpuGroups": 26,
           "gpuCompletions": 26,
-          "gpuCompletionWaitMs": 61.700000047683716,
+          "gpuCompletionWaitMs": 40.5,
           "gpuConfirmedRetirements": 26,
           "gpuUnconfirmedRetirements": 0,
           "gpuDeviceLosses": 0,
@@ -2366,7 +2366,7 @@
           "captures": 2,
           "faces": 12,
           "filterRuns": 2,
-          "filterMs": 72.80000007152557,
+          "filterMs": 47.799999952316284,
           "filterSlices": 14,
           "slicedFilterRuns": 2,
           "fallbackFilterRuns": 0,
@@ -2405,7 +2405,7 @@
         "captures": 2,
         "faces": 12,
         "filterRuns": 2,
-        "filterMs": 72.80000007152557,
+        "filterMs": 47.799999952316284,
         "filterSlices": 14,
         "slicedFilterRuns": 2,
         "fallbackFilterRuns": 0,
@@ -2440,61 +2440,77 @@
       "ledgerZero": true
     }
   },
-  "legacyCancellation": {
+  "sceneCancellation": {
     "baseline": {
       "kind": "baseline-early-dispatch",
       "maxActive": 2,
-      "started": 2,
-      "settled": 2,
+      "started": 3,
+      "settled": 3,
       "overlap": true,
       "replacementPostedBeforeCancelAck": true,
       "timeline": [
         {
           "seq": 1,
-          "at": 2155.100000023842,
+          "at": 344.60000002384186,
           "event": "start",
-          "id": 900001,
-          "kind": "query",
+          "id": 1,
+          "kind": "v1-query",
           "active": 1
         },
         {
           "seq": 2,
-          "at": 2160.600000023842,
-          "event": "cancel",
-          "id": 900001,
-          "active": true,
-          "kind": "query",
-          "activeCount": 1
+          "at": 345.3000000715256,
+          "event": "settled",
+          "id": 1,
+          "kind": "v1-query",
+          "active": 0,
+          "cancelled": false
         },
         {
           "seq": 3,
-          "at": 2160.8000000715256,
+          "at": 355.60000002384186,
           "event": "start",
-          "id": 900002,
-          "kind": "query",
-          "active": 2
+          "id": 900001,
+          "kind": "v1-query",
+          "active": 1
         },
         {
           "seq": 4,
-          "at": 2164.3000000715256,
+          "at": 361.40000009536743,
+          "event": "cancel",
+          "id": 900001,
+          "active": true,
+          "activeCount": 1
+        },
+        {
+          "seq": 5,
+          "at": 361.60000002384186,
+          "event": "start",
+          "id": 900002,
+          "kind": "v1-query",
+          "active": 2
+        },
+        {
+          "seq": 6,
+          "at": 362.8000000715256,
           "event": "settled",
           "id": 900002,
-          "kind": "query",
+          "kind": "v1-query",
           "active": 1,
           "cancelled": false
         },
         {
-          "seq": 5,
-          "at": 2164.4000000953674,
+          "seq": 7,
+          "at": 362.8000000715256,
           "event": "settled",
           "id": 900001,
-          "kind": "query",
+          "kind": "v1-query",
           "active": 0,
           "cancelled": true
         },
         {
-          "seq": 6,
-          "at": 2164.4000000953674,
+          "seq": 8,
+          "at": 362.8000000715256,
           "event": "cancel-ack",
           "id": 900001,
           "active": 0
@@ -2506,8 +2522,8 @@
       "maxActive": 1,
       "started": 2,
       "settled": 2,
-      "firstId": 3,
-      "replacementId": 4,
+      "firstId": 1,
+      "replacementId": 2,
       "firstResultStatus": "uncertain",
       "secondResultStatus": "clear",
       "cancelledBeforeSettled": true,
@@ -2518,51 +2534,50 @@
       "timeline": [
         {
           "seq": 1,
-          "at": 703.1000000238419,
+          "at": 252.5,
           "event": "start",
-          "id": 3,
-          "kind": "query",
+          "id": 1,
+          "kind": "v1-query",
           "active": 1
         },
         {
           "seq": 2,
-          "at": 708.4000000953674,
+          "at": 258.40000009536743,
           "event": "cancel",
-          "id": 3,
+          "id": 1,
           "active": true,
-          "kind": "query",
           "activeCount": 1
         },
         {
           "seq": 3,
-          "at": 708.6000000238419,
+          "at": 258.5,
           "event": "settled",
-          "id": 3,
-          "kind": "query",
+          "id": 1,
+          "kind": "v1-query",
           "active": 0,
           "cancelled": true
         },
         {
           "seq": 4,
-          "at": 708.6000000238419,
+          "at": 258.5,
           "event": "cancel-ack",
-          "id": 3,
+          "id": 1,
           "active": 0
         },
         {
           "seq": 5,
-          "at": 709.5,
+          "at": 259.2000000476837,
           "event": "start",
-          "id": 4,
-          "kind": "query",
+          "id": 2,
+          "kind": "v1-query",
           "active": 1
         },
         {
           "seq": 6,
-          "at": 713.2000000476837,
+          "at": 262.7000000476837,
           "event": "settled",
-          "id": 4,
-          "kind": "query",
+          "id": 2,
+          "kind": "v1-query",
           "active": 0,
           "cancelled": false
         }
@@ -2615,7 +2630,7 @@
           },
           "bounds": [
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-0\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-0\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2631,7 +2646,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-1\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-1\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2647,7 +2662,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-2\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-2\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2663,7 +2678,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-3\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-3\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2679,7 +2694,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-4\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-4\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2695,7 +2710,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-5\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-5\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2711,7 +2726,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-6\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-6\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2727,7 +2742,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-7\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-7\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2743,7 +2758,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-8\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-8\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2759,7 +2774,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-9\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-9\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2775,7 +2790,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-10\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-10\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2791,7 +2806,7 @@
               }
             },
             {
-              "path": "[\"mesh\",\"i1-legacy-cancel-11\"]",
+              "path": "[\"mesh\",\"i1-scene-cancel-11\"]",
               "previous": null,
               "current": {
                 "min": [
@@ -2825,7 +2840,7 @@
             "nodesRefit": 0,
             "tlasBuilds": 1,
             "tlasCost": 5.441400304414004,
-            "milliseconds": 2.700000047683716
+            "milliseconds": 1.2999999523162842
           }
         },
         "workerFailures": 0,
@@ -2835,7 +2850,31 @@
         "uploadBytes": 912,
         "peakUploadBatchBytes": 912,
         "peakMeshUploadBytes": 912,
-        "discardedUploads": 0
+        "discardedUploads": 0,
+        "bounded": {
+          "generation": 1,
+          "realm": 1,
+          "deviceGeneration": 1,
+          "restarts": 0,
+          "passiveFallback": false,
+          "passiveKey": null,
+          "activeRequests": 0,
+          "cancellingRequests": 0,
+          "pendingInstalls": 0,
+          "workerFailures": 0,
+          "liveHandles": 0,
+          "retiredHandles": 1,
+          "cancelled": 1,
+          "supersededReplies": 0,
+          "staleRealmReplies": 0,
+          "rejectedAcks": 0,
+          "releasedLeases": 1,
+          "snapshotInstalls": 1,
+          "manifestHash": "{\"project\":\"world:2\",\"source\":0,\"assets\":0,\"acceptance\":0}",
+          "snapshotId": "world:2/0:0:0",
+          "acceptedRealm": 1,
+          "snapshotGeneration": 1
+        }
       }
     }
   },
@@ -2867,8 +2906,11 @@
       "deviceGeneration": 1,
       "restarts": 0,
       "passiveFallback": false,
+      "passiveKey": null,
       "activeRequests": 0,
+      "cancellingRequests": 0,
       "pendingInstalls": 0,
+      "workerFailures": 0,
       "liveHandles": 0,
       "retiredHandles": 2,
       "cancelled": 1,
@@ -2935,7 +2977,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 2,
         "gpuCompletions": 2,
-        "gpuCompletionWaitMs": 1.7000000476837158,
+        "gpuCompletionWaitMs": 2,
         "gpuConfirmedRetirements": 2,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3012,7 +3054,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 12,
         "gpuCompletions": 12,
-        "gpuCompletionWaitMs": 27.5,
+        "gpuCompletionWaitMs": 29.700000047683716,
         "gpuConfirmedRetirements": 12,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3122,7 +3164,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 8,
         "gpuCompletions": 8,
-        "gpuCompletionWaitMs": 9.200000166893005,
+        "gpuCompletionWaitMs": 7.700000166893005,
         "gpuConfirmedRetirements": 8,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3191,7 +3233,7 @@
         "captures": 2,
         "faces": 12,
         "filterRuns": 1,
-        "filterMs": 29.299999952316284,
+        "filterMs": 15.600000023841858,
         "filterSlices": 7,
         "slicedFilterRuns": 1,
         "fallbackFilterRuns": 0,
@@ -3236,7 +3278,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 21,
         "gpuCompletions": 21,
-        "gpuCompletionWaitMs": 34.89999985694885,
+        "gpuCompletionWaitMs": 23.399999976158142,
         "gpuConfirmedRetirements": 21,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3310,12 +3352,12 @@
       "probeStarted": true,
       "probeEnded": true,
       "productKey": "concurrent-producer",
-      "elapsedMs": 91.3,
+      "elapsedMs": 69.9,
       "local": {
         "captures": 1,
         "faces": 6,
         "filterRuns": 1,
-        "filterMs": 43.5,
+        "filterMs": 23.299999952316284,
         "filterSlices": 7,
         "slicedFilterRuns": 1,
         "fallbackFilterRuns": 0,
@@ -3360,7 +3402,7 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 14,
         "gpuCompletions": 14,
-        "gpuCompletionWaitMs": 35.39999985694885,
+        "gpuCompletionWaitMs": 20.09999990463257,
         "gpuConfirmedRetirements": 14,
         "gpuUnconfirmedRetirements": 0,
         "gpuDeviceLosses": 0,
@@ -3413,32 +3455,32 @@
     "slicedCapable": true,
     "timing": {
       "cold": {
-        "submitMs": 28.5,
-        "queueWaitMs": 15.5,
-        "totalMs": 44,
+        "submitMs": 16.700000047683716,
+        "queueWaitMs": 20.699999928474426,
+        "totalMs": 37.39999997615814,
         "perSliceCpuMs": [
-          10.100000023841858,
-          11,
-          0.7000000476837158,
-          0.5,
-          5.199999928474426,
+          5.200000047683716,
+          6.899999976158142,
+          0.3999999761581421,
+          0.20000004768371582,
+          3.299999952316284,
           0.40000009536743164,
-          0.5999999046325684
+          0.2999999523162842
         ],
         "slices": 7
       },
       "warm": {
-        "submitMs": 4.9999998807907104,
-        "queueWaitMs": 20.00000011920929,
-        "totalMs": 25,
+        "submitMs": 2.1999999284744263,
+        "queueWaitMs": 13.700000047683716,
+        "totalMs": 15.899999976158142,
         "perSliceCpuMs": [
-          1.2999999523162842,
-          0.6000000238418579,
           0.5,
-          0.5,
-          1,
-          0.6999999284744263,
-          0.3999999761581421
+          0.2999999523162842,
+          0.2999999523162842,
+          0.40000009536743164,
+          0.2999999523162842,
+          0.20000004768371582,
+          0.19999992847442627
         ],
         "slices": 7
       }

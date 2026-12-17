@@ -25,11 +25,15 @@ import {
 import { pmremTexture, uniform } from 'three/tsl';
 import { createOpticalCoordinator, type OpticalCoordinator } from '$lib/render/optics/coordinator';
 import { createWorldOpticalQueries } from '$lib/render/optics/client';
-import type { Request } from '$lib/render/optics/protocol';
 import type { Query } from '$lib/render/optics/types';
 import { waitForGpuSubmission } from '$lib/render/optics/gpu-completion';
 import { createBoundedWorkerClient, type BoundedWorkerLike } from '$lib/render/optics/bounded-worker';
-import type { BoundedHandle } from '$lib/render/optics/bounded-protocol';
+import type {
+	BoundedHandle,
+	BoundedWorkerRequest,
+	RequestProduct,
+} from '$lib/render/optics/bounded-protocol';
+import { encodePackedPayload } from '$lib/render/optics/payload';
 import { createLocalReflectionCapture } from '$lib/render/resources/local-reflection-capture';
 import { captureLocalFaces } from '$lib/render/resources/local-reflection-capture-faces';
 import {
@@ -1229,8 +1233,8 @@ async function runQualification() {
 				concurrentDisposed.resources.totalBytes === 0,
 		};
 
-		// Real legacy scene-worker cancellation/replacement concurrency witness.
-		report.legacyCancellation = await runLegacyCancelWitness();
+		// Real scene-worker cancellation/replacement concurrency witness.
+		report.sceneCancellation = await runSceneCancelWitness();
 
 		// Executable four-family bounded worker boundary in a real browser Worker.
 		report.boundedWorker = await runBoundedWorkerProbe();
@@ -1337,7 +1341,7 @@ async function runIsolatedSlicedCold() {
 	}
 }
 
-type LegacyCancelTimelineEvent = {
+type SceneCancelTimelineEvent = {
 	seq: number;
 	at: number;
 	event: string;
@@ -1347,56 +1351,86 @@ type LegacyCancelTimelineEvent = {
 	activeCount?: number;
 	cancelled?: boolean;
 };
-type LegacyCancelStats = {
-	kind: 'legacy-cancel-stats';
+type SceneCancelStats = {
+	kind: 'scene-cancel-stats';
 	trigger: string;
 	jobId: number | null;
 	active: number;
 	maxActive: number;
 	started: number;
 	settled: number;
-	timeline: LegacyCancelTimelineEvent[];
+	timeline: SceneCancelTimelineEvent[];
 };
-type LegacyCancelReceived = { at: number; kind: string; id: number | null };
-type LegacyCancelPosted = { at: number; kind: string; id: number };
+/** `kind` is the bounded family, or `cancel-ack` for the terminal cancelled reply. */
+type SceneCancelReceived = { at: number; kind: string; id: number | null };
+type SceneCancelPosted = { at: number; kind: string; id: number | null; message: BoundedWorkerRequest };
 
-type ObservedLegacyWorker = {
+type ObservedSceneWorker = {
 	worker: Worker;
-	stats: LegacyCancelStats[];
-	received: LegacyCancelReceived[];
-	posted: LegacyCancelPosted[];
-	latest: () => LegacyCancelStats | null;
+	stats: SceneCancelStats[];
+	received: SceneCancelReceived[];
+	posted: SceneCancelPosted[];
+	latest: () => SceneCancelStats | null;
 };
 
-function createObservedLegacyWorker(): ObservedLegacyWorker {
-	const worker = new Worker(new URL('./legacy-cancel.worker.ts', import.meta.url), {
+function postedId(message: BoundedWorkerRequest): number | null {
+	if (message.family === 'request-product') return message.token.id;
+	if (message.family === 'cancel' && 'tokenId' in message) return message.tokenId;
+	return null;
+}
+
+function createObservedSceneWorker(): ObservedSceneWorker {
+	const worker = new Worker(new URL('./scene-cancel.worker.ts', import.meta.url), {
 		type: 'module',
 	});
-	const stats: LegacyCancelStats[] = [];
-	const received: LegacyCancelReceived[] = [];
-	const posted: LegacyCancelPosted[] = [];
+	const stats: SceneCancelStats[] = [];
+	const received: SceneCancelReceived[] = [];
+	const posted: SceneCancelPosted[] = [];
 	worker.addEventListener('message', (event: MessageEvent<unknown>) => {
-		const data = event.data as { kind?: unknown; id?: unknown } | null;
-		if (data === null || typeof data.kind !== 'string') return;
+		const data = event.data as {
+			kind?: unknown;
+			family?: unknown;
+			tokenId?: unknown;
+			cancelled?: unknown;
+		} | null;
+		if (data === null) return;
+		if (data.kind === 'scene-cancel-stats') {
+			stats.push(data as SceneCancelStats);
+			return;
+		}
+		if (typeof data.family !== 'string') return;
 		received.push({
 			at: performance.now(),
-			kind: data.kind,
-			id: typeof data.id === 'number' ? data.id : null,
+			kind: data.family === 'product' && data.cancelled === true ? 'cancel-ack' : data.family,
+			id: typeof data.tokenId === 'number' ? data.tokenId : null,
 		});
-		if (data.kind === 'legacy-cancel-stats') stats.push(data as LegacyCancelStats);
+	});
+	// Instrumentation status messages share the port; the bounded client must
+	// only see its own families (anything else is a protocol violation).
+	let clientHandler: ((event: MessageEvent<unknown>) => void) | null = null;
+	Object.defineProperty(worker, 'onmessage', {
+		configurable: true,
+		get: () => clientHandler,
+		set: (handler: ((event: MessageEvent<unknown>) => void) | null) => {
+			clientHandler = handler;
+		},
+	});
+	worker.addEventListener('message', (event: MessageEvent<unknown>) => {
+		if ((event.data as { kind?: unknown } | null)?.kind === 'scene-cancel-stats') return;
+		clientHandler?.(event);
 	});
 	const original = worker.postMessage.bind(worker);
 	(worker as unknown as {
-		postMessage: (message: Request, transfer?: Transferable[]) => void;
+		postMessage: (message: BoundedWorkerRequest, transfer?: Transferable[]) => void;
 	}).postMessage = (message, transfer) => {
-		posted.push({ at: performance.now(), kind: message.kind, id: message.id });
+		posted.push({ at: performance.now(), kind: message.family, id: postedId(message), message });
 		if (transfer === undefined) original(message);
 		else original(message, transfer);
 	};
 	return { worker, stats, received, posted, latest: () => stats.at(-1) ?? null };
 }
 
-function legacyCancelQueries(count: number): Query[] {
+function sceneCancelQueries(count: number): Query[] {
 	return Array.from({ length: count }, (_, index) => ({
 		kind: 'nearest' as const,
 		ray: {
@@ -1411,7 +1445,7 @@ function legacyCancelQueries(count: number): Query[] {
 	}));
 }
 
-function legacyCancelScene(): { root: Group; material: MeshStandardMaterial; geometries: BoxGeometry[] } {
+function sceneCancelScene(): { root: Group; material: MeshStandardMaterial; geometries: BoxGeometry[] } {
 	const root = new Group();
 	const material = new MeshStandardMaterial({ color: 0xcccccc });
 	const geometries: BoxGeometry[] = [];
@@ -1420,25 +1454,25 @@ function legacyCancelScene(): { root: Group; material: MeshStandardMaterial; geo
 		geometries.push(geometry);
 		const mesh = new Mesh(geometry, material);
 		mesh.position.set((index % 4) * 1.4 - 2.1, Math.floor(index / 4) * 1.2 - 1.2, 0);
-		mesh.uuid = `i1-legacy-cancel-${index}`;
+		mesh.uuid = `i1-scene-cancel-${index}`;
 		mesh.updateMatrixWorld();
 		root.add(mesh);
 	}
 	return { root, material, geometries };
 }
 
-async function waitLegacyCancel(predicate: () => boolean, label: string, timeoutMs = 10_000): Promise<void> {
+async function waitSceneCancel(predicate: () => boolean, label: string, timeoutMs = 10_000): Promise<void> {
 	const started = performance.now();
 	while (!predicate()) {
 		if (performance.now() - started > timeoutMs) {
-			throw new Error(`legacy cancellation witness timed out: ${label}`);
+			throw new Error(`scene cancellation witness timed out: ${label}`);
 		}
 		await new Promise((resolve) => setTimeout(resolve, 4));
 	}
 }
 
 function timelineHas(
-	observer: ObservedLegacyWorker,
+	observer: ObservedSceneWorker,
 	event: string,
 	id: number,
 	kind?: string,
@@ -1453,15 +1487,26 @@ function timelineHas(
 	);
 }
 
-async function runLegacyCancelWitness() {
-	const { root, material, geometries } = legacyCancelScene();
-	const largeQueries = legacyCancelQueries(4096);
-	const smallQueries = legacyCancelQueries(128);
+/** A raw query product addressed like `template`, as an early-dispatch client would post it. */
+function rawQueryProduct(template: RequestProduct, id: number, queries: Query[]): RequestProduct {
+	const encoded = encodePackedPayload({ epoch: template.token.epoch, queries }, 8 << 20);
+	return {
+		...template,
+		token: { ...template.token, id },
+		input: encoded.schema,
+		inputBuffers: encoded.buffers,
+	};
+}
+
+async function runSceneCancelWitness() {
+	const { root, material, geometries } = sceneCancelScene();
+	const largeQueries = sceneCancelQueries(4096);
+	const smallQueries = sceneCancelQueries(128);
 
 	// Baseline: a dispatch that posts cancellation and replacement immediately
-	// (the legacy client's early-release behavior) lets the worker execute the
-	// replacement while the cancelled async job is still settling.
-	const baselineWorker = createObservedLegacyWorker();
+	// (an early-release client) lets the worker execute the replacement while
+	// the cancelled async job is still settling.
+	const baselineWorker = createObservedSceneWorker();
 	const baselineClient = createWorldOpticalQueries(
 		() => [root],
 		() => false,
@@ -1472,27 +1517,25 @@ async function runLegacyCancelWitness() {
 	let baseline: Record<string, unknown>;
 	try {
 		const installed = await baselineClient.accept();
-		if (installed.status !== 'installed') throw new Error('legacy-cancel baseline install failed');
-		const epoch = baselineClient.epoch();
-		baselineWorker.worker.postMessage({
-			kind: 'query',
-			id: 900001,
-			epoch,
-			queries: largeQueries,
-		} satisfies Request);
-		await waitLegacyCancel(() => timelineHas(baselineWorker, 'start', 900001, 'query'), 'baseline start');
-		baselineWorker.worker.postMessage({ kind: 'cancel', id: 900001 } satisfies Request);
-		baselineWorker.worker.postMessage({
-			kind: 'query',
-			id: 900002,
-			epoch,
-			queries: smallQueries,
-		} satisfies Request);
-		await waitLegacyCancel(
+		if (installed.status !== 'installed') throw new Error('scene-cancel baseline install failed');
+		// One production query supplies the exact realm/snapshot/token identity.
+		await baselineClient.query(smallQueries.slice(0, 1));
+		const template = baselineWorker.posted.find((entry) => entry.message.family === 'request-product')
+			?.message as RequestProduct | undefined;
+		if (template === undefined) throw new Error('scene-cancel baseline template missing');
+		const post = (message: BoundedWorkerRequest, transfer: Transferable[] = []) =>
+			baselineWorker.worker.postMessage(message, transfer);
+		const first = rawQueryProduct(template, 900001, largeQueries);
+		post(first, [...(first.inputBuffers ?? [])]);
+		await waitSceneCancel(() => timelineHas(baselineWorker, 'start', 900001, 'v1-query'), 'baseline start');
+		post({ family: 'cancel', realm: template.realm, tokenId: 900001 });
+		const replacement = rawQueryProduct(template, 900002, smallQueries);
+		post(replacement, [...(replacement.inputBuffers ?? [])]);
+		await waitSceneCancel(
 			() =>
-			timelineHas(baselineWorker, 'start', 900002, 'query') &&
-			timelineHas(baselineWorker, 'settled', 900001) &&
-			timelineHas(baselineWorker, 'settled', 900002),
+				timelineHas(baselineWorker, 'start', 900002, 'v1-query') &&
+				timelineHas(baselineWorker, 'settled', 900001) &&
+				timelineHas(baselineWorker, 'settled', 900002),
 			'baseline settle',
 		);
 		const latest = baselineWorker.latest();
@@ -1501,7 +1544,7 @@ async function runLegacyCancelWitness() {
 			(entry) => entry.kind === 'cancel-ack' && entry.id === 900001,
 		);
 		const postedReplacement = baselineWorker.posted.find(
-			(entry) => entry.kind === 'query' && entry.id === 900002,
+			(entry) => entry.kind === 'request-product' && entry.id === 900002,
 		);
 		const startB = timeline.find((entry) => entry.event === 'start' && entry.id === 900002);
 		const settledA = timeline.find((entry) => entry.event === 'settled' && entry.id === 900001);
@@ -1523,8 +1566,8 @@ async function runLegacyCancelWitness() {
 	}
 
 	// Fixed: the production client and coordinator keep the admitted worker
-	// slot until the worker confirms the cancelled job settled.
-	const fixedWorker = createObservedLegacyWorker();
+	// slot until the worker's terminal reply proves the cancelled job settled.
+	const fixedWorker = createObservedSceneWorker();
 	const coordinator = createOpticalCoordinator({ workerPoolLimit: 1 });
 	coordinator.setDeviceGeneration(1);
 	const fixedClient = createWorldOpticalQueries(
@@ -1537,33 +1580,37 @@ async function runLegacyCancelWitness() {
 	let fixed: Record<string, unknown>;
 	try {
 		const installed = await fixedClient.accept();
-		if (installed.status !== 'installed') throw new Error('legacy-cancel fixed install failed');
+		if (installed.status !== 'installed') throw new Error('scene-cancel fixed install failed');
+		const isQueryStart = (entry: SceneCancelTimelineEvent) => entry.event === 'start' && entry.kind === 'v1-query';
 		const cancelFirst = new AbortController();
 		const first = fixedClient.query(largeQueries, cancelFirst.signal);
-		await waitLegacyCancel(
-			() => fixedWorker.stats.some((snapshot) => snapshot.timeline.some((entry) => entry.event === 'start' && entry.kind === 'query')),
+		await waitSceneCancel(
+			() => fixedWorker.stats.some((snapshot) => snapshot.timeline.some(isQueryStart)),
 			'fixed first start',
 		);
-		const firstStart = fixedWorker
-			.latest()
-			?.timeline.find((entry) => entry.event === 'start' && entry.kind === 'query');
-		const firstId = firstStart?.id ?? -1;
-		cancelFirst.abort('legacy-cancel-witness');
+		const firstId = fixedWorker.latest()?.timeline.find(isQueryStart)?.id ?? -1;
+		cancelFirst.abort('scene-cancel-witness');
 		const second = fixedClient.query(smallQueries);
-		await waitLegacyCancel(
+		await waitSceneCancel(
 			() =>
 				timelineHas(fixedWorker, 'settled', firstId) &&
-				fixedWorker.stats.some((snapshot) => snapshot.timeline.some((entry) => entry.event === 'start' && entry.id !== firstId && entry.kind === 'query')),
+				fixedWorker.stats.some((snapshot) =>
+					snapshot.timeline.some((entry) => isQueryStart(entry) && entry.id !== firstId),
+				),
 			'fixed replacement',
 		);
 		const [firstResults, secondResults] = await Promise.all([first, second]);
-		await waitLegacyCancel(
-			() => fixedWorker.latest()?.active === 0 && fixedWorker.stats.some((snapshot) => snapshot.timeline.some((entry) => entry.event === 'settled' && entry.id !== firstId)),
+		await waitSceneCancel(
+			() =>
+				fixedWorker.latest()?.active === 0 &&
+				fixedWorker.stats.some((snapshot) =>
+					snapshot.timeline.some((entry) => entry.event === 'settled' && entry.id !== firstId),
+				),
 			'fixed idle',
 		);
 		const latest = fixedWorker.latest();
 		const timeline = latest?.timeline ?? [];
-		const replacementStart = timeline.find((entry) => entry.event === 'start' && entry.id !== firstId && entry.kind === 'query');
+		const replacementStart = timeline.find((entry) => isQueryStart(entry) && entry.id !== firstId);
 		const replacementId = replacementStart?.id ?? -1;
 		const ackFirst = timeline.find((entry) => entry.event === 'cancel-ack' && entry.id === firstId);
 		const settledFirst = timeline.find((entry) => entry.event === 'settled' && entry.id === firstId);
@@ -1572,7 +1619,7 @@ async function runLegacyCancelWitness() {
 			(entry) => entry.kind === 'cancel-ack' && entry.id === firstId,
 		);
 		const postedReplacement = fixedWorker.posted.find(
-			(entry) => entry.kind === 'query' && entry.id === replacementId,
+			(entry) => entry.kind === 'request-product' && entry.id === replacementId,
 		);
 		const postedCancel = fixedWorker.posted.find(
 			(entry) => entry.kind === 'cancel' && entry.id === firstId,

@@ -256,7 +256,7 @@ export function createBounceStage(options: BounceStageOptions) {
 	return {
 		async run(
 			direct: string,
-			revision: number,
+			revision: number | string,
 			tier: { grid: SiteGrid; sites: readonly Site[] },
 			product: GeographicOpticalProduct,
 			signal: AbortSignal,

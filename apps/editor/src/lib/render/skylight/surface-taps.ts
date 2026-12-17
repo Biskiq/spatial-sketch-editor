@@ -1,6 +1,9 @@
 import type { Node } from 'three/webgpu';
 import { If, Loop, int, ivec2, select, textureLoad, uniformTexture, vec2, vec4 } from 'three/tsl';
 
+/** Columns 0–4 of a chart row hold its frame; its cuts follow. */
+export const CHART_CUT_COLUMN = 5;
+
 type Vector2 = Node<'vec2'>;
 
 function cross(a: Vector2, b: Vector2) {
@@ -25,9 +28,12 @@ function blocked(receiver: Vector2, point: Vector2, start: Vector2, end: Vector2
 		.and(u.lessThanEqual(scale.add(epsilon)));
 }
 
-/** Keep bilinear support only on the receiver's side of every finite cut. */
+/**
+ * Keep bilinear support only on the receiver's side of every finite cut. A
+ * chart's cuts sit in its row of `charts` from column `CHART_CUT_COLUMN`.
+ */
 export function chartTapWeights(
-	cuts: ReturnType<typeof uniformTexture>,
+	charts: ReturnType<typeof uniformTexture>,
 	row: Node<'int'>,
 	count: Node<'float'>,
 	rectangle: Node<'bool'>,
@@ -52,7 +58,7 @@ export function chartTapWeights(
 		const corners = [position(a), position(vec2(z.x, a.y)), position(vec2(a.x, z.y)), position(z)];
 		const components = [weights.x, weights.y, weights.z, weights.w];
 		Loop({ start: int(0), end: int(count) }, ({ i }) => {
-			const cut = textureLoad(cuts, ivec2(i, row)).toVar();
+			const cut = textureLoad(charts, ivec2(i.add(int(CHART_CUT_COLUMN)), row)).toVar();
 			for (const [index, component] of components.entries()) {
 				If(component.greaterThan(0).and(blocked(receiver, corners[index]!, cut.xy, cut.zw)), () => {
 					component.assign(0);

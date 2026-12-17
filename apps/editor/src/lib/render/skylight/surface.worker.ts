@@ -1,8 +1,8 @@
-import { acquireSurfaceVisibility } from './surface-field';
-import type { SurfaceSnapshot } from './surface-meshes';
+import { acquireSurfaceVisibility, type SurfaceTraceRequest } from './surface-field';
 
-self.addEventListener('message', (event: MessageEvent<SurfaceSnapshot>) => {
-	const result = acquireSurfaceVisibility(event.data);
+self.addEventListener('message', (event: MessageEvent<SurfaceTraceRequest>) => {
+	const { snapshot, ...request } = event.data;
+	const result = acquireSurfaceVisibility(snapshot, request);
 	self.postMessage(result, {
 		transfer: [
 			result.escaped.buffer,

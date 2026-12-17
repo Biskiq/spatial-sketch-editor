@@ -30,7 +30,8 @@ export type ChartTriangle = {
 	triangle: number;
 	side: 1 | -1;
 };
-export type SurfaceMesh = { index: number; charts: ChartTriangle[] };
+/** `key` is the occurrence's stable identity (I2 page keys); `index` is per snapshot. */
+export type SurfaceMesh = { index: number; key?: string; charts: ChartTriangle[] };
 export type SurfaceSnapshot = {
 	triangles: SurfaceTriangle[];
 	meshes: SurfaceMesh[];
@@ -204,7 +205,7 @@ export async function snapshotSurfaces(
 		}
 		if (charts.length) {
 			const index = meshes.length;
-			meshes.push({ index, charts });
+			meshes.push({ index, key: mesh.uuid, charts });
 			objects.set(mesh, index);
 		}
 	}

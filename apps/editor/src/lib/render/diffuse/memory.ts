@@ -3,20 +3,21 @@
  *
  * `retained` is what the engine holds after the update: operator, solution,
  * exchange and shadow records, receiver rows and their compressed gather, every
- * retained display level's rays, and the patch geometry those records index
- * (current set plus any older set a display level still holds; shared patch
- * objects counted once). `peak` adds the previous epoch's retained state, which
+ * retained display level's rays and settled-direct samples, and the patch geometry those records index
+ * (current set plus any older set a display level still holds; arrays shared by
+ * patch objects counted once). `peak` adds the previous epoch's retained state
+ * that the next does not share (records are copy-on-write across epochs), which
  * stays alive until this update replaces it (old/new coexistence), and an upper
  * bound on this update's scratch vectors. `transfer` is the display product the
  * worker moves (not copies) to the main thread. Typed arrays are exact; JS object
  * overhead (keys, maps, small vectors) is the stated per-entry estimate.
  */
+import { type DirectRow, directBytes } from './direct';
 import type { DisplayLevel, DisplayProduct } from './display';
 import type { PatchGeometry } from './patches';
 import type { PatchSet } from './exchange';
 import type { RayRow } from './exchange';
 import type { ShadowRow } from './sources';
-import { rowBytes, shadowBytes } from './retention';
 
 /** Estimated JS overhead per patch (key/path strings, vectors, map entries). */
 export const PATCH_OVERHEAD = 256;
@@ -58,10 +59,11 @@ type Retained = {
 				points: Map<
 					string,
 					{
-						indices: Int32Array;
-						target: Int32Array;
+						indices: Uint16Array;
+						target: Int16Array | Int32Array;
 						distance: Float32Array;
 						transmission: Map<number, unknown>;
+						direct: Map<string, DirectRow>;
 					}
 				>;
 				set: PatchSet | null;
@@ -77,40 +79,82 @@ function patchBytes(patch: PatchGeometry): number {
 	);
 }
 
+type Category = 'exchange' | 'shadows' | 'receivers' | 'geometry' | 'operator' | 'solution';
+type Held = Partial<Record<DisplayLevel, number>> & Record<Category, number>;
+
+/**
+ * Every retained allocation of a state once, by the object that owns its bytes:
+ * a record array, a patch's triangle array (repainted copies share it), the
+ * operator, the solution and one display point.
+ */
+function visitHeld(
+	state: Retained,
+	visit: (key: object, bytes: number, category: Category | DisplayLevel) => void,
+) {
+	const ray = (row: RayRow, category: Category) => {
+		for (const a of [row.target, row.distance, row.origin, row.direction, row.transmission])
+			visit(a, a.byteLength, category);
+		visit(row.weight, row.weight.byteLength, category);
+	};
+	const shadow = (row: ShadowRow, category: Category) => {
+		for (const a of [row.start, row.end, row.value, row.uncertain])
+			if (a) visit(a, a.byteLength, category);
+	};
+	for (const row of state.rows) ray(row, 'exchange');
+	for (const list of state.shadows.values()) for (const row of list) shadow(row, 'shadows');
+	for (const g of state.receivers) {
+		ray(g.row, 'receivers');
+		for (const s of g.shadows.values()) shadow(s, 'receivers');
+	}
+	const patch = (p: PatchGeometry) => visit(p.triangles, patchBytes(p), 'geometry');
+	for (const p of state.set.patches) patch(p);
+	for (const [level, kept] of state.display) {
+		for (const rays of kept.state.points.values()) {
+			// Direction indices are shared by every point of one hemisphere.
+			visit(rays.indices, rays.indices.byteLength, level);
+			visit(
+				rays.target,
+				rays.target.byteLength +
+					rays.distance.byteLength +
+					16 * rays.transmission.size +
+					POINT_OVERHEAD,
+				level,
+			);
+			// Each light's direct row under its own key: a light-only edit shares
+			// the targets copy-on-write while old and new direct rows coexist.
+			for (const row of rays.direct.values()) visit(row, directBytes(row), level);
+		}
+		for (const set of [kept.set, kept.state.set]) if (set) for (const p of set.patches) patch(p);
+	}
+	visit(state.operator, state.operator.bytes, 'operator');
+	visit(state.x, state.x.byteLength, 'solution');
+}
+
 /** Retained bytes of one engine state (gather compression passed separately). */
 export function retainedBytes(
 	state: Retained,
 	gatherBytes = 0,
 	multigridBytes = 0,
 ): Omit<MemoryLedger, 'scratch' | 'previous' | 'peak' | 'transfer'> {
-	let exchange = 0;
-	for (const row of state.rows) exchange += rowBytes(row);
-	let shadows = 0;
-	for (const list of state.shadows.values()) for (const row of list) shadows += shadowBytes(row);
-	let receivers = gatherBytes;
-	for (const g of state.receivers) {
-		receivers += rowBytes(g.row);
-		for (const s of g.shadows.values()) receivers += shadowBytes(s);
-	}
-	const patches = new Set<PatchGeometry>(state.set.patches);
+	const seen = new Set<object>();
+	const held: Held = {
+		exchange: 0,
+		shadows: 0,
+		receivers: gatherBytes,
+		geometry: 0,
+		operator: 0,
+		solution: 0,
+	};
 	const display: MemoryLedger['display'] = {};
-	for (const [level, kept] of state.display) {
-		let bytes = 0;
-		for (const rays of kept.state.points.values())
-			bytes +=
-				rays.indices.byteLength +
-				rays.target.byteLength +
-				rays.distance.byteLength +
-				16 * rays.transmission.size +
-				POINT_OVERHEAD;
-		display[level] = bytes;
-		for (const set of [kept.set, kept.state.set])
-			if (set) for (const p of set.patches) patches.add(p);
-	}
-	let geometry = 0;
-	for (const p of patches) geometry += patchBytes(p);
-	const operator = state.operator.bytes;
-	const solution = state.x.byteLength;
+	for (const level of state.display.keys()) display[level] = 0;
+	visitHeld(state, (key, bytes, category) => {
+		if (seen.has(key)) return;
+		seen.add(key);
+		if (category === 'coarse' || category === 'fine')
+			display[category] = display[category]! + bytes;
+		else held[category] += bytes;
+	});
+	const { exchange, shadows, receivers, geometry, operator, solution } = held;
 	const retained =
 		operator +
 		solution +
@@ -134,14 +178,28 @@ export function retainedBytes(
 	};
 }
 
+/** Bytes `prior` still holds that `next` does not (shared allocations are alive once). */
+function unsharedBytes(prior: Retained, next: Retained): number {
+	const kept = new Set<object>();
+	visitHeld(next, (key) => kept.add(key));
+	let unshared = 0;
+	visitHeld(prior, (key, bytes) => {
+		if (kept.has(key)) return;
+		kept.add(key);
+		unshared += bytes;
+	});
+	return unshared;
+}
+
 export function memoryLedger(
 	next: Retained,
 	gatherBytes: number,
-	previous: number,
+	prior: { extras: number; state: Retained } | null,
 	product: DisplayProduct | null,
 	multigridBytes = 0,
 ): MemoryLedger {
 	const held = retainedBytes(next, gatherBytes, multigridBytes);
+	const previous = prior ? prior.extras + unsharedBytes(prior.state, next) : 0;
 	const n = next.set.patches.length;
 	const points = product?.stats.points ?? 0;
 	const scratch = 8 * (SCRATCH_PER_PATCH * n + (product?.components ? 15 : 3) * points);

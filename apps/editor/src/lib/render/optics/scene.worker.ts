@@ -1,8 +1,3 @@
-import type { Request } from './protocol';
-import { createSceneWorkerHandler } from './scene-handler';
+import { serveSceneHost } from './scene-host';
 
-const handle = createSceneWorkerHandler((response, transfer = []) =>
-	self.postMessage(response, { transfer }),
-);
-
-self.onmessage = ({ data }: MessageEvent<Request>) => handle(data);
+serveSceneHost(self as unknown as Parameters<typeof serveSceneHost>[0]);

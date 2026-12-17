@@ -13,7 +13,7 @@ import type { MultigridStats } from './multigrid';
 import { stream, streamForKey, vec3 } from './random';
 import {
 	type Box,
-	cloneRow,
+	retainRow,
 	cloneShadow,
 	rowBytes,
 	samePatch,
@@ -23,6 +23,7 @@ import {
 } from './retention';
 import {
 	addDirect,
+	shadowValue,
 	castShadow,
 	emptyShadow,
 	rejectShadow,
@@ -242,14 +243,16 @@ export async function shadowPhase(
 			await checkpoint();
 			const old = retained ? samePatch(previous!.set, patch, reused) : undefined;
 			if (old !== undefined) {
-				const row = cloneShadow(retained![old]!);
-				const stale = staleShadows(row, boxes);
+				// Shared with the previous epoch unless a sample is recast (copy-on-write).
+				const kept = retained![old]!;
+				const stale = staleShadows(kept, light, boxes);
+				const row = stale.length ? cloneShadow(kept) : kept;
 				if (stale.length) castPatchShadows(pass, i, light, row, stale);
 				work.shadow.recast += stale.length;
 				list.push(row);
 				continue;
 			}
-			const row = emptyShadow(o.shadowRays);
+			const row = emptyShadow(o.shadowRays, light);
 			castPatchShadows(
 				pass,
 				i,
@@ -264,7 +267,27 @@ export async function shadowPhase(
 		});
 		shadows.set(key, list);
 	}
+	shareStarts([...shadows.values()]);
 	return shadows;
+}
+
+/**
+ * Every source's samples of a patch start at the same points (one stream per
+ * patch): bitwise-equal starts are held once. A row shared with the previous
+ * epoch is replaced by a copy, never changed.
+ */
+function shareStarts(lists: ShadowRow[][]) {
+	const first = lists[0];
+	if (!first) return;
+	for (const list of lists.slice(1))
+		list.forEach((row, i) => {
+			const start = first[i]!.start;
+			if (row.start === start || row.start.length !== start.length) return;
+			const a = new Uint32Array(row.start.buffer, row.start.byteOffset, row.start.length);
+			const b = new Uint32Array(start.buffer, start.byteOffset, start.length);
+			for (let j = 0; j < a.length; j++) if (a[j] !== b[j]) return;
+			list[i] = { ...row, start };
+		});
 }
 
 function castPatchShadows(
@@ -309,11 +332,11 @@ export async function gatherPhase(
 		const old = previous?.receivers.get(key);
 		let row: RayRow;
 		if (old) {
-			row = cloneRow(old.row);
-			const stale =
-				row.proposal !== (guide?.key ?? '')
-					? Array.from({ length: row.stored }, (_, k) => k)
-					: staleRecords(row, previous!.set, set, reused, boxes);
+			const { stale, target } =
+				old.row.proposal !== (guide?.key ?? '')
+					? { stale: Array.from({ length: old.row.stored }, (_, k) => k), target: null }
+					: staleRecords(old.row, previous!.set, set, reused, boxes);
+			row = retainRow(old.row, true, target);
 			if (row.proposal !== (guide?.key ?? '')) row.streamDomain = guide?.streamDomain ?? '';
 			row.proposal = guide?.key ?? '';
 			const sample = streamForKey(o.seed, key, row.streamDomain);
@@ -360,11 +383,11 @@ export async function gatherPhase(
 			let s: ShadowRow;
 			if (prior) {
 				s = cloneShadow(prior);
-				const stale = staleShadows(s, boxes);
+				const stale = staleShadows(s, light, boxes);
 				for (const k of stale) cast(s, k);
 				work.shadow.recast += stale.length;
 			} else {
-				s = emptyShadow(light.kind === 'rect' ? o.shadowRays : 1);
+				s = emptyShadow(light.kind === 'rect' ? o.shadowRays : 1, light);
 				for (let k = 0; k < s.count; k++) cast(s, k);
 			}
 			state.shadows.set(lk, s);
@@ -461,7 +484,7 @@ export function retainedDiagnostics(
 	const shadow = (row: ShadowRow) => {
 		for (let k = 0; k < row.count; k++) {
 			if (row.uncertain[k]) out.uncertain++;
-			else if (!Number.isNaN(row.start[k * 3]!) && Number.isNaN(row.value[k * 3]!)) out.lost++;
+			else if (!Number.isNaN(row.start[k * 3]!) && Number.isNaN(shadowValue(row, k, 0))) out.lost++;
 		}
 	};
 	for (const row of rows) ray(row);

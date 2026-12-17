@@ -13,6 +13,7 @@ import type { RendererBackend } from './renderer-backend';
 import type { FramePresenter } from './presentation/frame-presenter';
 import type { FinishViewGeneration } from './resources/finish-views';
 import type { OpticalCoordinator } from './optics/coordinator';
+import { createOpticalCapacity, type OpticalCapacity } from './optics/capacity';
 
 export type CanvasRendererState = {
 	/** The observed backend of the ready generation, or null before readiness. */
@@ -48,6 +49,11 @@ export type CanvasRendererState = {
 	 * optical work yields without a vsync polling loop.
 	 */
 	opticalCoordinator: OpticalCoordinator | null;
+	/**
+	 * The per-Canvas optical capacity admission ledger (I2): incremental optical
+	 * GPU and worker bytes are reserved here before dispatch.
+	 */
+	opticalCapacity: OpticalCapacity;
 };
 
 const KEY = Symbol('biskiq.canvas-renderer-state');
@@ -62,6 +68,7 @@ export function provideCanvasRendererState(): CanvasRendererState {
 		presenter: null,
 		capture: { depth: 0, reason: null },
 		opticalCoordinator: null,
+		opticalCapacity: createOpticalCapacity(),
 	};
 	setContext(KEY, state);
 	return state;
