@@ -146,22 +146,25 @@ a human Stage 1 exit review after Stage 1b.
   reconstruction-leaf/D1/D2/I2 separation and adds no live diffuse solve, worker lifecycle,
   Stage 3a RHS, saved schema or UX. Matched qualification on the 6.25 mm 400-cell grid selects
   conservative Neumann diffusion (worst |peak| 3.04%, FWHM 1.66%, normalized L1 1.71%, mass
-  ≤5.3 × 10⁻⁵, condition 2.34, mean 30 iterations) over explicit symmetric Sinkhorn maxHops=2
-  (2 cm peak −6.48%, clipped peak −5.84%; cause: 2-hop Gaussian affinity adds diffusion beyond
-  matched Neumann face time h²/8). Symmetric Sinkhorn maxHops=1 passes all matched gates (worst
-  |peak| 4.08%, FWHM 2.23%, L1 2.48%, condition 1440.39, 55 iterations), is the default
-  Sinkhorn configuration, and remains the qualified comparator. Finer-grid stability on 3.125 mm
-  cells gives Neumann peak −0.79%, FWHM +0.48%, L1 0.44% and Sinkhorn maxHops=1 peak −1.05%,
-  FWHM +0.61%, L1 0.63%, both mass 2.3e-6 and constant error ≤9.7e-13. End-to-end adaptive
-  refinement on an off-centre 1.5 cm Gaussian uses 100 split-half pilots (1,800 observations),
-  84 positive candidates and 8 selected cells; 100 → 124 cells reduces normalized L1 from 10.28%
-  to 7.43% and peak error from −16.77% to −10.59% with mass error ≤6.4e-4. A sharp 4× bandwidth
+  ≤5.3 × 10⁻⁵, condition 2.34, mean 30 iterations) with lowest conditioning and exact laws.
+  Symmetric Sinkhorn maxHops=1 passes all matched gates (worst |peak| 2.41%, FWHM 1.35%, L1
+  1.21%, condition 3.22, 17 iterations), is the default Sinkhorn configuration, and remains the
+  qualified comparator. After `buildCompactAffinity` uses `sigma = sqrt((rA² + rB²)/8)` to match
+  the Neumann pair diffusion variance, explicit Sinkhorn maxHops=2 also passes all matched gates
+  (worst |peak| 2.43%, worst normalized L1 1.23%, condition 3.21, 17 iterations). Finer-grid
+  stability on 3.125 mm cells gives Neumann peak −0.79%, FWHM +0.48%, L1 0.44% and Sinkhorn
+  maxHops=1 peak −0.61%, FWHM +0.39%, L1 0.31%, both mass 2.3e-6 and constant error ≤8.6e-13.
+  End-to-end adaptive refinement on an off-centre 1.5 cm Gaussian uses 100 split-half pilots
+  (1,800 observations), 84 positive candidates and 8 selected cells; 100 → 124 cells reduces
+  normalized L1 from 10.28% to 7.96% and peak error from −16.77% to −9.06% with mass error
+  ≤8.62e-4. A sharp 4× bandwidth
   transition reconstructs with converged projection, mass error 1.35e-5 and positive minimum
   value; the held-out fixed/feature/AMSE sweep gives fixed h/2 peak −1.34%, fixed h −3.04%,
   fixed 2h −9.19% (fails 5% peak gate), feature-half default equal to fixed h, feature 2h equal
   to fixed 2h, and local AMSE radii 3.125–14.32 mm with peak −2.39%, FWHM −0.55%, L1 3.81% and
   mass 1.0e-5 (curvature from raw 4×4 cell averages with a declared 3% relative noise model; the
-  32×32 reference is held out from seed selection). W2/controls: noise-only refinement 0/48 trials after the 3σ noise floor vs raw
+  32×32 reference is held out from seed selection). W2/controls: noise-only refinement 1/48 trials (2.1%, within a 5% control allowance for the
+  heavy-tailed product of independent Gaussian fits at 3σ) after the 3σ noise floor (mean floor 9.375) vs raw
   curvature positive 52.1%, true detection 100%; hard-shadow wall leakage 0 vs 0.00727 no-wall;
   historical progressive-KDE bias −14.3796%; collapsed-history peak loss 75% and collapsed
   fraction 1 requiring replay; footprint phase step 0.15 vs nearest-cell 4; bounded-quadrature

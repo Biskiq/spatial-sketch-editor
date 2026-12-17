@@ -80,8 +80,8 @@ function logisticRadius(
 	const ceiling = seed.ceilingRadiusM ?? options.ceilingRadiusM ?? 8 * resolution;
 	const featureScale = seed.featureScaleM ?? 2 * resolution;
 	const fixed = options.fixedRadiusM ?? resolution;
-	const curvature = Math.max(0, seed.curvature ?? 0);
-	const noiseVariance = Math.max(0, seed.noiseVariance ?? 0);
+	const curvature = seed.curvature ?? 0;
+	const noiseVariance = seed.noiseVariance ?? 0;
 	let raw: number;
 	if (options.mode === 'fixed') raw = fixed;
 	else if (options.mode === 'feature-half') raw = (options.featureFraction ?? 0.5) * featureScale;
@@ -105,6 +105,15 @@ export function selectAdaptiveBandwidths(
 	if (!(ratioLimit >= 1) || !Number.isFinite(ratioLimit))
 		throw new Error('Neighbor ratio limit must be finite and >= 1.');
 	const seeds = [...cells].sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	for (const seed of seeds) {
+		if (seed.curvature !== undefined && (!Number.isFinite(seed.curvature) || seed.curvature < 0))
+			throw new Error(`Bandwidth curvature for ${seed.cellId} must be finite and nonnegative.`);
+		if (
+			seed.noiseVariance !== undefined &&
+			(!Number.isFinite(seed.noiseVariance) || seed.noiseVariance < 0)
+		)
+			throw new Error(`Bandwidth noiseVariance for ${seed.cellId} must be finite and nonnegative.`);
+	}
 	const radii = new Map<string, number>();
 	const floors = new Map<string, number>();
 	const ceilings = new Map<string, number>();
@@ -265,12 +274,23 @@ export function createDefaultBandwidthPlan(
 	});
 }
 
+const BANDWIDTH_CELL_INDEX = new WeakMap<BandwidthPlan, Map<string, BandwidthPlanCell>>();
+
+function bandwidthCellsById(plan: BandwidthPlan): Map<string, BandwidthPlanCell> {
+	let index = BANDWIDTH_CELL_INDEX.get(plan);
+	if (!index) {
+		index = new Map(plan.cells.map((cell) => [cell.cellId, cell]));
+		BANDWIDTH_CELL_INDEX.set(plan, index);
+	}
+	return index;
+}
+
 export function evaluateBandwidthSchedule(
 	plan: BandwidthPlan,
 	cellId: string,
 	roots: number,
 ): BandwidthSchedulePoint {
-	const cell = plan.cells.find((entry) => entry.cellId === cellId);
+	const cell = bandwidthCellsById(plan).get(cellId);
 	if (!cell) throw new Error(`Unknown bandwidth cell ${cellId}.`);
 	const n = Math.max(0, Number.isFinite(roots) ? roots : 0);
 	const floorSupportAreaM2 = Math.PI * cell.floorRadiusM * cell.floorRadiusM;

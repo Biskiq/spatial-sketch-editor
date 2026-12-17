@@ -29,6 +29,7 @@ import {
 	type RefinementPilotCandidateInput,
 } from '$lib/render/g4/receiver-pilots';
 import { allocateBoundedRefinement } from '$lib/render/g4/receiver-refinement';
+import { finiteVolumeGraphFromReceiverMesh } from '$lib/render/g4/receiver-reconstruction';
 import {
 	bandwidthRadiusMapForRoots,
 	createDefaultBandwidthPlan,
@@ -248,6 +249,46 @@ describe('G4 Stage 2b B1/B3/B5: chart geometry, receiver coverage, seams and com
 		});
 		expect(nonRect.ok).toBe(false);
 		if (!nonRect.ok) expect(nonRect.reason).toBe('quadrature-requires-rectangular-footprint');
+
+		const selfIntersectingCell = createReceiverMesh({
+			partitionGeneration: 'p',
+			coverageRevision: 'c',
+			contactRevision: 'k',
+			cells: [
+				{
+					leaf: makeReceiverLeaf({ leafId: 'bowtie' }),
+					polygon: [
+						[0, 0],
+						[1, 1],
+						[1, 0],
+						[0, 1],
+					],
+				},
+			],
+		});
+		expect(selfIntersectingCell.ok).toBe(false);
+		if (!selfIntersectingCell.ok) expect(selfIntersectingCell.reason).toBe('invalid-cell-polygon');
+
+		const selfIntersectingMask = createReceiverMesh({
+			partitionGeneration: 'p',
+			coverageRevision: 'c',
+			contactRevision: 'k',
+			cells: [
+				{
+					leaf: makeReceiverLeaf({ leafId: 'mask' }),
+					coveragePolygons: [
+						[
+							[0, 0],
+							[1, 1],
+							[1, 0],
+							[0, 1],
+						],
+					],
+				},
+			],
+		});
+		expect(selfIntersectingMask.ok).toBe(false);
+		if (!selfIntersectingMask.ok) expect(selfIntersectingMask.reason).toBe('invalid-coverage-polygon');
 	});
 
 	it('enforces proved seams, ownership, barrier groups and 2:1 closure with hanging subfaces', () => {
@@ -475,6 +516,77 @@ describe('G4 Stage 2b B1/B3/B5: chart geometry, receiver coverage, seams and com
 				[0, 1],
 			]),
 		).toThrow();
+	});
+
+	it('applies a consistent half-open rule on shared edges and strips hanging collinear vertices', () => {
+		const square = [
+			[0, 0],
+			[1, 0],
+			[1, 1],
+			[0, 1],
+		] as const;
+		expect(polygonContainsPointHalfOpen(square, [0.5, 0.5])).toBe(true);
+		expect(polygonContainsPointHalfOpen(square, [0.5, 0])).toBe(true);
+		expect(polygonContainsPointHalfOpen(square, [0, 0.5])).toBe(true);
+		expect(polygonContainsPointHalfOpen(square, [0.5, 1])).toBe(false);
+		expect(polygonContainsPointHalfOpen(square, [1, 0.5])).toBe(false);
+		expect(polygonContainsPointHalfOpen(square, [0, 0])).toBe(true);
+		expect(polygonContainsPointHalfOpen(square, [1, 0])).toBe(false);
+		expect(polygonContainsPointHalfOpen(square, [0, 1])).toBe(false);
+		expect(polygonContainsPointHalfOpen(square, [1, 1])).toBe(false);
+		const clockwise = [...square].reverse();
+		expect(polygonContainsPointHalfOpen(clockwise, [0.5, 0.5])).toBe(true);
+		expect(polygonContainsPointHalfOpen(clockwise, [0.5, 0])).toBe(true);
+		expect(polygonContainsPointHalfOpen(clockwise, [0, 0.5])).toBe(true);
+		expect(polygonContainsPointHalfOpen(clockwise, [0.5, 1])).toBe(false);
+		expect(polygonContainsPointHalfOpen(clockwise, [1, 0.5])).toBe(false);
+		expect(polygonContainsPointHalfOpen(clockwise, [0, 0])).toBe(true);
+		expect(polygonContainsPointHalfOpen(clockwise, [0, 1])).toBe(false);
+
+		const concave = [
+			[0, 0],
+			[2, 0],
+			[2, 1],
+			[1, 1],
+			[1, 2],
+			[0, 2],
+		] as const;
+		expect(polygonContainsPointHalfOpen(concave, [0.5, 1.5])).toBe(true);
+		expect(polygonContainsPointHalfOpen(concave, [1.5, 0.5])).toBe(true);
+		expect(polygonContainsPointHalfOpen(concave, [1.5, 1.5])).toBe(false);
+		expect(polygonContainsPointHalfOpen(concave, [1, 1])).toBe(false);
+		expect(polygonContainsPointHalfOpen(concave, [1.5, 1])).toBe(false);
+		expect(polygonContainsPointHalfOpen(concave, [1, 1.5])).toBe(false);
+
+		const triA = [
+			[0, 0],
+			[1, 0],
+			[1, 1],
+		] as const;
+		const triB = [
+			[0, 0],
+			[1, 1],
+			[0, 1],
+		] as const;
+		for (const t of [0.25, 0.5, 0.75]) {
+			const point: [number, number] = [t, t];
+			const inA = polygonContainsPointHalfOpen(triA, point);
+			const inB = polygonContainsPointHalfOpen(triB, point);
+			expect(Number(inA) + Number(inB)).toBe(1);
+		}
+		expect(polygonContainsPointHalfOpen(triA, [0.75, 0.25])).toBe(true);
+		expect(polygonContainsPointHalfOpen(triB, [0.25, 0.75])).toBe(true);
+
+		const squareWithMidpoint = [
+			[0, 0],
+			[0.5, 0],
+			[1, 0],
+			[1, 1],
+			[0, 1],
+		] as const;
+		const triangles = triangulatePolygon(squareWithMidpoint);
+		expect(triangles.length).toBeGreaterThanOrEqual(2);
+		expect(triangles.reduce((sum, triangle) => sum + polygonArea(triangle), 0)).toBeCloseTo(1, 10);
 	});
 });
 
@@ -836,6 +948,107 @@ describe('G4 Stage 2b B1/B4/B6/B8: independent pilots, noise controls and bounde
 		expect(trueDetections).toBeGreaterThanOrEqual(Math.ceil(0.95 * trials));
 	});
 
+	it('scales curvature noise variance with parentAreaM2 on small and large cells', () => {
+		const random = (() => {
+			let state = 0x12345678;
+			return () => {
+				state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+				return state / 4294967296;
+			};
+		})();
+		const normal = () => {
+			const u = Math.max(1e-15, random());
+			return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random());
+		};
+		const cellChildren = (
+			prefix: string,
+			areaM2: number,
+			hxx: number,
+			hxy: number,
+			hyy: number,
+			variance: number,
+			noise: readonly number[],
+		) => {
+			const width = Math.sqrt(areaM2);
+			return Array.from({ length: 9 }, (_, index) => {
+				const i = Math.floor(index / 3);
+				const j = index % 3;
+				const [lx, ly] = baseGridPoint(i, j);
+				const x = lx * width;
+				const y = ly * width;
+				const base = 1 + 0.5 * (hxx * x * x + 2 * hxy * x * y + hyy * y * y);
+				return {
+					cellId: `${prefix}-${i}-${j}`,
+					areaM2: areaM2 / 9,
+					estimate: { density: base + noise[index]!, variance, roots: 20 },
+					covarianceWithParent: 0,
+					metricPoint: [x, y] as const,
+				};
+			});
+		};
+
+		const smallArea = 1e-4;
+		const smallVariance = 1e-10;
+		const smallSd = Math.sqrt(smallVariance);
+		let smallCurvatureDetected = 0;
+		for (let trial = 0; trial < 8; trial++) {
+			const noiseA = Array.from({ length: 9 }, () => normal() * smallSd);
+			const noiseB = Array.from({ length: 9 }, () => normal() * smallSd);
+			const candidate = detectRefinementCandidates(
+				[
+					{
+						candidateId: 'small-real',
+						parentAreaM2: smallArea,
+						splitA: {
+							parent: { density: 1, variance: 0, roots: 100 },
+							children: cellChildren('q', smallArea, -4, 0.5, -3, smallVariance, noiseA),
+						},
+						splitB: {
+							parent: { density: 1, variance: 0, roots: 100 },
+							children: cellChildren('q', smallArea, -4, 0.5, -3, smallVariance, noiseB),
+						},
+					},
+				],
+				{ minRoots: 4 },
+			)[0]!;
+			expect(candidate.curvatureNoiseFloor).toBeGreaterThan(0);
+			if (candidate.curvaturePriority > 0) smallCurvatureDetected++;
+		}
+		expect(smallCurvatureDetected).toBeGreaterThanOrEqual(7);
+
+		const largeArea = 10;
+		const largeTrials = 48;
+		const largeVariance = 0.04;
+		const largeSd = Math.sqrt(largeVariance);
+		let largeFalseRefinements = 0;
+		let largeFloorSum = 0;
+		for (let trial = 0; trial < largeTrials; trial++) {
+			const noiseA = Array.from({ length: 9 }, () => normal() * largeSd);
+			const noiseB = Array.from({ length: 9 }, () => normal() * largeSd);
+			const candidate = detectRefinementCandidates(
+				[
+					{
+						candidateId: 'large-noise',
+						parentAreaM2: largeArea,
+						splitA: {
+							parent: { density: 1, variance: 0, roots: 100 },
+							children: cellChildren('q', largeArea, 0, 0, 0, largeVariance, noiseA),
+						},
+						splitB: {
+							parent: { density: 1, variance: 0, roots: 100 },
+							children: cellChildren('q', largeArea, 0, 0, 0, largeVariance, noiseB),
+						},
+					},
+				],
+				{ minRoots: 4 },
+			)[0]!;
+			largeFloorSum += candidate.curvatureNoiseFloor;
+			if (candidate.estimatedErrorSaved > 0) largeFalseRefinements++;
+		}
+		expect(largeFloorSum / largeTrials).toBeGreaterThan(0);
+		expect(largeFalseRefinements / largeTrials).toBeLessThanOrEqual(0.05);
+	});
+
 	it('allocates bounded refinement deterministically with closure, budget, hysteresis and exploration', () => {
 		const mesh = makeGridMesh({ nx: 3, ny: 1 });
 		// c-000-000 neighbors c-001-000; c-002-000 is disconnected by barrier group.
@@ -910,6 +1123,115 @@ describe('G4 Stage 2b B1/B4/B6/B8: independent pilots, noise controls and bounde
 		expect(budget.selected).toEqual([]);
 		expect(budget.rejected[0]?.reason).toBe('budget');
 	});
+
+	it('handles depth-limit stops, closure-cell rejection, shared-closure eligibility and bounded exploration', () => {
+		const mesh = makeGridMesh({ nx: 3, ny: 1 });
+		const depthPlan = allocateBoundedRefinement(
+			mesh,
+			[{ cellId: 'c-000-000', estimatedErrorSaved: 10, incrementalBytes: 100, incrementalWork: 1 }],
+			{ maxDepth: 0 },
+		);
+		expect(depthPlan.selected).toEqual([]);
+		expect(depthPlan.stopReason).toBe('depth-limit');
+
+		const refined = refineReceiverMesh(mesh, [{ cellId: 'c-000-000', mode: 'quad' }]);
+		expect(refined.ok).toBe(true);
+		if (!refined.ok) return;
+		const touching = refined.mesh.cells
+			.filter((cell) => cell.isLeaf && (refined.mesh.neighbors[cell.cellId] ?? []).includes('c-001-000'))
+			.map((cell) => cell.cellId)
+			.sort();
+		expect(touching.length).toBeGreaterThanOrEqual(2);
+		const firstId = touching[0]!;
+		const secondId = touching[1]!;
+
+		const closurePlan = allocateBoundedRefinement(
+			refined.mesh,
+			[
+				{ cellId: firstId, estimatedErrorSaved: 100, incrementalBytes: 100, incrementalWork: 2 },
+				{ cellId: 'c-001-000', estimatedErrorSaved: 50, incrementalBytes: 100, incrementalWork: 2 },
+			],
+			{ defaultClosureBytes: 30, defaultClosureWork: 3, maxBytes: 1000, maxWork: 1000 },
+		);
+		expect(closurePlan.selected.map((entry) => entry.cellId)).toEqual([firstId]);
+		expect(closurePlan.closureCellIds).toContain('c-001-000');
+		expect(closurePlan.rejected.some((entry) => entry.cellId === 'c-001-000')).toBe(false);
+
+		const thresholdPlan = allocateBoundedRefinement(
+			refined.mesh,
+			[
+				{ cellId: firstId, estimatedErrorSaved: 100, incrementalBytes: 100, incrementalWork: 2 },
+				{ cellId: secondId, estimatedErrorSaved: 11, incrementalBytes: 100, incrementalWork: 2 },
+			],
+			{
+				minPriority: 0.09,
+				maxBytes: 1000,
+				maxWork: 1000,
+				defaultClosureBytes: 30,
+				defaultClosureWork: 3,
+			},
+		);
+		expect(thresholdPlan.selected.map((entry) => entry.cellId).sort()).toEqual([firstId, secondId].sort());
+
+		const hysteresisPlan = allocateBoundedRefinement(
+			refined.mesh,
+			[
+				{ cellId: firstId, estimatedErrorSaved: 100, incrementalBytes: 100, incrementalWork: 2 },
+				{
+					cellId: secondId,
+					estimatedErrorSaved: 11,
+					incrementalBytes: 100,
+					incrementalWork: 2,
+					previousPriority: 0.095,
+				},
+			],
+			{
+				minPriority: 0.05,
+				hysteresis: 0.1,
+				maxBytes: 1000,
+				maxWork: 1000,
+				defaultClosureBytes: 30,
+				defaultClosureWork: 3,
+			},
+		);
+		expect(hysteresisPlan.selected.map((entry) => entry.cellId).sort()).toEqual([firstId, secondId].sort());
+		expect(hysteresisPlan.rejected.some((entry) => entry.cellId === secondId)).toBe(false);
+
+		const unbounded = allocateBoundedRefinement(
+			mesh,
+			[
+				{
+					cellId: 'c-000-000',
+					estimatedErrorSaved: 1,
+					incrementalBytes: 100,
+					incrementalWork: 1,
+					explored: false,
+				},
+			],
+			{ maxBytes: 1000, minPriority: 0.1, explorationFraction: 0.5 },
+		);
+		expect(unbounded.selected).toEqual([]);
+		expect(unbounded.rejected).toContainEqual({ cellId: 'c-000-000', reason: 'below-threshold' });
+
+		const dedupe = allocateBoundedRefinement(
+			mesh,
+			[
+				{
+					cellId: 'c-000-000',
+					estimatedErrorSaved: 100,
+					incrementalBytes: 100,
+					incrementalWork: 1,
+					explored: false,
+				},
+			],
+			{ maxBytes: 50, maxWork: 100, minPriority: 0, explorationFraction: 0.5 },
+		);
+		expect(
+			dedupe.rejected.filter(
+				(entry) => entry.cellId === 'c-000-000' && entry.reason === 'budget',
+			),
+		).toHaveLength(1);
+	});
 });
 
 describe('G4 Stage 2b B7/C2/C13: adaptive bandwidth, schedule and progressive KDE controls', () => {
@@ -932,6 +1254,20 @@ describe('G4 Stage 2b B7/C2/C13: adaptive bandwidth, schedule and progressive KD
 		});
 		expect(plan).toEqual(reversed);
 		expect(plan.projectionConverged).toBe(true);
+		for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+			expect(() =>
+				selectAdaptiveBandwidths(
+					[{ cellId: 'bad', areaM2: 1, cellResolutionM: 1, curvature: bad }],
+					{ mode: 'amse', nRef: 100 },
+				),
+			).toThrow(/curvature/);
+			expect(() =>
+				selectAdaptiveBandwidths(
+					[{ cellId: 'bad', areaM2: 1, cellResolutionM: 1, noiseVariance: bad }],
+					{ mode: 'amse', nRef: 100 },
+				),
+			).toThrow(/noiseVariance/);
+		}
 		const byId = Object.fromEntries(plan.cells.map((cell) => [cell.cellId, cell]));
 		// a: raw 0.25 clamps to floor 0.5; b: raw 2; projection brings ratio to 2.
 		expect(byId.a!.unprojectedRadiusM).toBeCloseTo(0.5, 12);
@@ -1050,6 +1386,39 @@ describe('G4 Stage 2b B7/C2/C13: adaptive bandwidth, schedule and progressive KD
 		expect(bounded.radiusM).toBeCloseTo(0.5, 12);
 	});
 
+	it('evaluates scheduled bandwidths and mesh graph faces without repeated array finds', () => {
+		const mesh = makeGridMesh({ nx: 2, ny: 2 });
+		const plan = createDefaultBandwidthPlan(mesh, { mode: 'feature-half', nRef: 1000 });
+		const originalFind = Array.prototype.find;
+		let finds = 0;
+		let scheduleFinds = 0;
+		let graphFinds = 0;
+		try {
+			Array.prototype.find = function (
+				this: unknown[],
+				predicate: (value: unknown, index: number, obj: unknown[]) => unknown,
+				thisArg?: unknown,
+			) {
+				finds++;
+				return Reflect.apply(originalFind, this, [predicate, thisArg]);
+			} as Array<unknown>['find'];
+			const beforeSchedule = finds;
+			evaluateBandwidthSchedule(plan, plan.cells[0]!.cellId, 100);
+			scheduleFinds = finds - beforeSchedule;
+			const beforeGraph = finds;
+			finiteVolumeGraphFromReceiverMesh(mesh, {
+				bandwidthRadiusByCell: Object.fromEntries(
+					plan.cells.map((cell) => [cell.cellId, cell.initialRadiusM]),
+				),
+			});
+			graphFinds = finds - beforeGraph;
+		} finally {
+			Array.prototype.find = originalFind;
+		}
+		expect(scheduleFinds).toBe(0);
+		expect(graphFinds).toBe(0);
+	});
+
 	it('reproduces historical progressive KDE bias, cap sensitivity and uniform invariance', () => {
 		const schedule = { z0M2: 0.09, zMinM2: 1e-6, nRef: 1000 };
 		const sigma = 0.02;
@@ -1122,6 +1491,8 @@ describe('G4 Stage 2b B7/C2/C13: adaptive bandwidth, schedule and progressive KD
 			Math.PI * R * R - diskCapArea(0.5 * R, R),
 			12,
 		);
+		expect(uniformHalfPlaneSupportArea(-0.5 * R, R)).toBeCloseTo(diskCapArea(0.5 * R, R), 12);
+		expect(uniformHalfPlaneSupportArea(-0.5 * R, R)).toBeLessThan((Math.PI * R * R) / 2);
 		// Independent analytic check: ∫_{-R}^{R} sqrt(R²-y²) dy = πR²/2 at the edge.
 		const queryPoints: [number, number][] = [
 			[0, 0],

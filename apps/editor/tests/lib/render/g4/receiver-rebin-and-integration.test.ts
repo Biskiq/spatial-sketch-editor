@@ -11,6 +11,10 @@ import {
 	rebinRawHistoryByEvents,
 } from '$lib/render/g4/receiver-rebin';
 import {
+	buildDeferredReconstructionField,
+	type RawReceiverField,
+} from '$lib/render/g4/receiver-reconstruction';
+import {
 	buildPartitionOverlapMap,
 	evaluateNearestCellControl,
 	integrateReconstructedFieldFootprints,
@@ -126,6 +130,41 @@ describe('G4 Stage 2b C14: exact replay, fine sufficient sums and conservative c
 		expect(selfIntersecting.ok).toBe(false);
 		if (!selfIntersecting.ok)
 			expect(selfIntersecting.reason).toBe('invalid-target-polygon');
+	});
+
+	it('assigns exact events on a shared diagonal to exactly one adjacent triangle', () => {
+		const targets = [
+			{
+				cellId: 'tri-a',
+				areaM2: 0.5,
+				connectedComponentId: 'c',
+				polygon: polygonFromPoints([0, 0], [1, 0], [1, 1]),
+			},
+			{
+				cellId: 'tri-b',
+				areaM2: 0.5,
+				connectedComponentId: 'c',
+				polygon: polygonFromPoints([0, 0], [1, 1], [0, 1]),
+			},
+		];
+		const events = [0.25, 0.5, 0.75].map((t, index) => ({
+			eventId: `diag-${index}`,
+			rootId: `root-${index}`,
+			sourceId: 's',
+			pointChart: [t, t] as const,
+			scoreBase: [1],
+		}));
+		const outcome = rebinRawHistoryByEvents({
+			sources: [{ sourceId: 's', roots: 3 }],
+			targets,
+			events,
+		});
+		expect(outcome.ok).toBe(true);
+		if (!outcome.ok) return;
+		const triA = outcome.result.cells['tri-a']!.perSource.s!;
+		const triB = outcome.result.cells['tri-b']!.perSource.s!;
+		expect((triA.fluxBase[0] ?? 0) + (triB.fluxBase[0] ?? 0)).toBeCloseTo(3, 12);
+		expect(triA.perRootScores.length + triB.perRootScores.length).toBe(3);
 	});
 
 	it('preserves root correlations across cells: merged root covariance differs from naive summed cell covariance', () => {
@@ -379,7 +418,8 @@ describe('G4 Stage 2b C14: exact replay, fine sufficient sums and conservative c
 		expect(new2.inheritedCount).toBeCloseTo(4, 12);
 		expect(new1.isNewCell).toBe(true);
 		expect(new2.isNewCell).toBe(true);
-		expect(new1.rootScoresAvailable).toBe(true);
+		expect(new1.rootScoresAvailable).toBe(false);
+		expect(new2.rootScoresAvailable).toBe(false);
 		expect(new1.perRootScores[0]!.scoreBase[0]).toBeCloseTo(5, 12);
 		expect(new2.perRootScores[0]!.scoreBase[0]).toBeCloseTo(15, 12);
 
@@ -500,6 +540,21 @@ describe('G4 Stage 2b C14: exact replay, fine sufficient sums and conservative c
 		});
 		expect(badMargin.ok).toBe(false);
 		if (!badMargin.ok) expect(badMargin.reason).toBe('source-area-margin');
+		const badDensity = rebinMassOnlyFallback({
+			sources,
+			oldCells: [
+				{
+					...oldCell,
+					perSource: {
+						s: { ...oldCell.perSource.s!, densityBase: [0.6] },
+					},
+				},
+			],
+			targets: [{ cellId: 'new', areaM2: 4, connectedComponentId: 'c' }],
+			overlapAreas: [{ oldCellId: 'old', targetCellId: 'new', overlapAreaM2: 4 }],
+		});
+		expect(badDensity.ok).toBe(false);
+		if (!badDensity.ok) expect(badDensity.reason).toBe('density-flux-mismatch');
 		const duplicateOverlap = rebinMassOnlyFallback({
 			sources,
 			oldCells: [oldCell],
@@ -511,6 +566,92 @@ describe('G4 Stage 2b C14: exact replay, fine sufficient sums and conservative c
 		});
 		expect(duplicateOverlap.ok).toBe(false);
 		if (!duplicateOverlap.ok) expect(duplicateOverlap.reason).toBe('duplicate-overlap-entry');
+	});
+
+	it('merges fractional inherited counts and feeds deferred reconstruction', () => {
+		const sources = [{ sourceId: 's', roots: 5 }];
+		const oldCells = [
+			{
+				cellId: 'oldA',
+				areaM2: 0.5,
+				connectedComponentId: 'c',
+				centroidChart: [0.25, 0.5] as const,
+				perSource: { s: { roots: 5, fluxBase: [2.5], densityBase: [1], inheritedCount: 1 } },
+			},
+			{
+				cellId: 'oldB',
+				areaM2: 0.5,
+				connectedComponentId: 'c',
+				centroidChart: [0.75, 0.5] as const,
+				perSource: { s: { roots: 5, fluxBase: [5], densityBase: [2], inheritedCount: 2 } },
+			},
+		];
+		const merged = rebinMassOnlyFallback({
+			sources,
+			oldCells,
+			targets: [
+				{ cellId: 'c-000-000', areaM2: 1, connectedComponentId: 'c', centroidChart: [0.5, 0.5] },
+			],
+			overlapAreas: [
+				{ oldCellId: 'oldA', targetCellId: 'c-000-000', overlapAreaM2: 0.5 },
+				{ oldCellId: 'oldB', targetCellId: 'c-000-000', overlapAreaM2: 0.5 },
+			],
+		});
+		expect(merged.ok).toBe(true);
+		if (!merged.ok) return;
+		const target = merged.result.cells['c-000-000']!.perSource.s!;
+		expect(target.fluxBase).toEqual([7.5]);
+		expect(target.densityBase).toEqual([1.5]);
+		expect(target.inheritedCount).toBeCloseTo(1.5, 12);
+		expect(Number.isInteger(target.inheritedCount)).toBe(false);
+		expect(target.rootScoresAvailable).toBe(false);
+		const mesh = makeGridMesh({ nx: 1, ny: 1 });
+		const leaf = mesh.cells.find((cell) => cell.isLeaf)!;
+		expect(leaf.cellId).toBe('c-000-000');
+		expect(leaf.coveredAreaM2).toBe(1);
+		const rawField: RawReceiverField = {
+			contract: 'g4-raw-receiver-field/v1',
+			generation: 1,
+			status: 'measured',
+			basisKey: 'test-basis',
+			dimension: 1,
+			channelSignedness: [false],
+			channelUnits: ['1'],
+			sources: { s: { sourceId: 's', baseGain: 1, roots: 5, misses: 0 } },
+			cells: {
+				'c-000-000': {
+					cellId: 'c-000-000',
+					supportLeafId: 'c-000-000',
+					coveredAreaM2: 1,
+					perSource: {
+						s: {
+							sourceId: 's',
+							roots: 5,
+							fluxBase: target.fluxBase,
+							densityBase: target.densityBase,
+							absFluxBase: target.absFluxBase,
+							inheritedCount: target.inheritedCount,
+							collapsedFraction: target.collapsedFraction,
+						},
+					},
+				},
+			},
+			omittedMassBound: 0,
+		};
+		const deferred = buildDeferredReconstructionField({
+			mesh,
+			rawField,
+			gains: { s: 1 },
+			sourceFilter: ['s'],
+			method: 'neumann-diffusion',
+			certifiedMaxCollapsedFraction: 1,
+			certifiedMaxInheritedCountFraction: 1,
+		});
+		expect(deferred.ok).toBe(true);
+		if (deferred.ok) {
+			expect(deferred.field.diagnostics.maxInheritedCountFraction).toBeCloseTo(0.3, 12);
+			expect(deferred.field.sources.s!.conservationRelativeError[0]).toBeLessThan(1e-9);
+		}
 	});
 });
 
@@ -588,6 +729,24 @@ describe('G4 Stage 2b C10/C15: footprint/RHS integration and conservative transf
 		});
 		expect(uncovered.ok).toBe(false);
 		if (!uncovered.ok) expect(uncovered.reason).toBe('footprint-coverage-mismatch');
+		const invalidPiece = integrateReconstructedFieldFootprints({
+			mesh,
+			field,
+			footprints: [
+				{
+					footprintId: 'bowtie',
+					pieces: [
+						{
+							chartKey,
+							chartAreaScaleM2: 1,
+							polygon: polygonFromPoints([0, 0], [1, 1], [1, 0], [0, 1]),
+						},
+					],
+				},
+			],
+		});
+		expect(invalidPiece.ok).toBe(false);
+		if (!invalidPiece.ok) expect(invalidPiece.reason).toBe('invalid-footprint-piece');
 	});
 
 	it('sweeps footprint phase continuously without seam steps and retains nearest-cell control as nonconservative', () => {
@@ -1011,6 +1170,30 @@ describe('G4 Stage 2b C10/C15: footprint/RHS integration and conservative transf
 			expect(explicitMasked.result.sourceIntegratedFlux[0]).toBeCloseTo(1, 12);
 			expect(explicitMasked.result.targetIntegratedFlux[0]).toBeCloseTo(1, 12);
 			expect(explicitMasked.result.conservationRelativeError[0]).toBeLessThan(1e-12);
+		}
+		const measuredOverlap = 0.5 - 5e-10;
+		const expectedMargin = Math.abs(measuredOverlap - 0.5);
+		const measuredMargins = transferConservativeField({
+			sourceCells: [maskedSource],
+			targetCells: [maskedTarget],
+			sourceValuesByCell: { s: [2] },
+			overlapMap: {
+				contract: 'g4-partition-overlap-map/v1',
+				entries: [{ sourceCellId: 's', targetCellId: 't', overlapAreaM2: measuredOverlap }],
+				sourceAreasM2: { s: 0.5 },
+				targetAreasM2: { t: 0.5 },
+				maxSourceMarginErrorM2: 123,
+				maxTargetMarginErrorM2: 456,
+			},
+		});
+		expect(measuredMargins.ok).toBe(true);
+		if (measuredMargins.ok) {
+			expect(measuredMargins.result.maxSourceMarginErrorM2).toBeCloseTo(expectedMargin, 12);
+			expect(measuredMargins.result.maxTargetMarginErrorM2).toBeCloseTo(expectedMargin, 12);
+			expect(measuredMargins.result.overlapMap.maxSourceMarginErrorM2).toBeCloseTo(expectedMargin, 12);
+			expect(measuredMargins.result.overlapMap.maxTargetMarginErrorM2).toBeCloseTo(expectedMargin, 12);
+			expect(measuredMargins.result.maxSourceMarginErrorM2).not.toBe(123);
+			expect(measuredMargins.result.maxTargetMarginErrorM2).not.toBe(456);
 		}
 		const badExplicitMasked = transferConservativeField({
 			sourceCells: [maskedSource],

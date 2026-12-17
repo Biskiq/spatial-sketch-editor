@@ -18,6 +18,7 @@ import { compareCodeUnits, freezeContract } from './contract';
 import {
 	clipPolygonByConvex,
 	intersectPolygonsArea,
+	isSimplePolygon,
 	polygonArea,
 	polygonContainsPointHalfOpen,
 	triangulatePolygon,
@@ -219,6 +220,11 @@ function validateFootprints(
 				return fail(
 					'invalid-footprint-piece',
 					`Footprint ${footprint.footprintId} piece polygon is missing.`,
+				);
+			if (!isSimplePolygon(piece.polygon))
+				return fail(
+					'invalid-footprint-piece',
+					`Footprint ${footprint.footprintId} piece polygon must be simple.`,
 				);
 			const chartArea = polygonArea(piece.polygon);
 			if (!(chartArea > 0))
@@ -1069,6 +1075,7 @@ function validateProvidedOverlapMap(input: {
 }):
 	| {
 			readonly ok: true;
+			readonly map: PartitionOverlapMap;
 			readonly sourceAreas: Map<string, number>;
 			readonly targetAreas: Map<string, number>;
 	  }
@@ -1125,12 +1132,18 @@ function validateProvidedOverlapMap(input: {
 			(sourceSums.get(entry.sourceCellId) ?? 0) + entry.overlapAreaM2,
 		);
 	}
+	let maxSourceMarginErrorM2 = 0;
 	for (const [cellId, area] of sourceRes.areas) {
-		if (Math.abs((sourceSums.get(cellId) ?? 0) - area) > areaTolerance(area))
+		const error = Math.abs((sourceSums.get(cellId) ?? 0) - area);
+		maxSourceMarginErrorM2 = Math.max(maxSourceMarginErrorM2, error);
+		if (error > areaTolerance(area))
 			return fail('source-area-margin', `Overlap map does not match source cell ${cellId} area.`);
 	}
+	let maxTargetMarginErrorM2 = 0;
 	for (const [cellId, area] of targetRes.areas) {
-		if (Math.abs((targetSums.get(cellId) ?? 0) - area) > areaTolerance(area))
+		const error = Math.abs((targetSums.get(cellId) ?? 0) - area);
+		maxTargetMarginErrorM2 = Math.max(maxTargetMarginErrorM2, error);
+		if (error > areaTolerance(area))
 			return fail('target-area-margin', `Overlap map does not match target cell ${cellId} area.`);
 	}
 	if (
@@ -1159,7 +1172,28 @@ function validateProvidedOverlapMap(input: {
 				`Overlap map target area for ${cellId} disagrees with the target cell.`,
 			);
 	}
-	return { ok: true, sourceAreas: sourceRes.areas, targetAreas: targetRes.areas };
+	const validatedEntries = input.overlapMap.entries.map((entry) => ({
+		sourceCellId: entry.sourceCellId,
+		targetCellId: entry.targetCellId,
+		overlapAreaM2: entry.overlapAreaM2,
+	}));
+	const sourceAreasM2: Record<string, number> = {};
+	for (const [id, area] of sourceRes.areas) sourceAreasM2[id] = area;
+	const targetAreasM2: Record<string, number> = {};
+	for (const [id, area] of targetRes.areas) targetAreasM2[id] = area;
+	return {
+		ok: true,
+		map: freezeContract({
+			contract: 'g4-partition-overlap-map/v1' as const,
+			entries: validatedEntries,
+			sourceAreasM2,
+			targetAreasM2,
+			maxSourceMarginErrorM2,
+			maxTargetMarginErrorM2,
+		}),
+		sourceAreas: sourceRes.areas,
+		targetAreas: targetRes.areas,
+	};
 }
 
 export type ConservativeTransferResult = {
@@ -1201,7 +1235,7 @@ export function transferConservativeField(input: {
 			overlapMap: input.overlapMap,
 		});
 		if (!mapRes.ok) return mapRes;
-		overlapMap = input.overlapMap;
+		overlapMap = mapRes.map;
 		sourceAreasMap = mapRes.sourceAreas;
 		targetAreasMap = mapRes.targetAreas;
 	} else {

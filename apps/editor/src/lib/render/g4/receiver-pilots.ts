@@ -114,6 +114,7 @@ export type DiscoveryPilotCellSummary = {
 	readonly mass: number;
 	readonly absMass: number;
 	readonly positiveObservationCount: number;
+	/** Distinct rootId count in this cell (an observation without rootId gets its own synthetic root). */
 	readonly roots: number;
 	readonly rootSquaredSum: number;
 	readonly firstMomentLocalM: Point2;
@@ -134,6 +135,7 @@ export type DiscoveryPilotCellSummary = {
 
 export type DiscoveryPilotSummary = {
 	readonly totalMass: number;
+	/** Accepted observations (not distinct rootIds); per-cell distinct rootId counts are in `cells[].roots`. */
 	readonly totalRoots: number;
 	readonly rejectedObservations: number;
 	readonly totalProbeBins: number;
@@ -1038,15 +1040,22 @@ export function detectRefinementCandidates(
 						Math.sqrt(Math.max(0, contrastCrossVariance)),
 						Math.sqrt(Math.max(0, contrastCorrectedVariance)),
 					);
+		// `hessianScoreRaw` and `laplacianScoreRaw` carry parentAreaM2, so the
+		// product noise variance carries parentAreaM2^2, matching how
+		// `contrastCrossVariance` scales by areaM2^2.
 		const hessianProductVariance =
 			fitA.fitOk && fitB.fitOk
-				? hessianInnerProductNoiseVariance(
+				? parentAreaM2 *
+					parentAreaM2 *
+					hessianInnerProductNoiseVariance(
 						fitA.hessianNoiseVarianceCovariance,
 						fitB.hessianNoiseVarianceCovariance,
 					)
 				: 0;
 		const laplacianProductVariance =
-			fitA.fitOk && fitB.fitOk ? fitA.laplacianNoiseVariance * fitB.laplacianNoiseVariance : 0;
+			fitA.fitOk && fitB.fitOk
+				? parentAreaM2 * parentAreaM2 * fitA.laplacianNoiseVariance * fitB.laplacianNoiseVariance
+				: 0;
 		const curvatureNoiseFloor =
 			reliability === 0
 				? 0

@@ -168,6 +168,71 @@ describe('G4 Stage 2b C4/C5/C6/C7/C10/C12: finite-volume graph and conservative 
 		).toThrow();
 	});
 
+	it('is invariant to reversed face endpoint order for conductances, radii and face distances', () => {
+		const cells = [
+			{ cellId: 'a', areaM2: 1, centroidChart: [0, 0] as const },
+			{ cellId: 'b', areaM2: 4, centroidChart: [1, 0] as const },
+		];
+		const forward = createFiniteVolumeGraph(cells, [
+			{
+				cellA: 'a',
+				cellB: 'b',
+				sharedEdgeLengthM: 1,
+				centerToFaceA: 0.25,
+				centerToFaceB: 0.75,
+				diffusivityA: 1,
+				diffusivityB: 3,
+				bandwidthRadiusA: 3,
+			},
+		]);
+		const reversed = createFiniteVolumeGraph(cells, [
+			{
+				cellA: 'b',
+				cellB: 'a',
+				sharedEdgeLengthM: 1,
+				centerToFaceA: 0.75,
+				centerToFaceB: 0.25,
+				diffusivityA: 3,
+				diffusivityB: 1,
+				bandwidthRadiusB: 3,
+			},
+		]);
+		expect(reversed.faces).toEqual(forward.faces);
+		const forwardConductance = forward.faces[0]!.conductance;
+		expect(reversed.faces[0]!.conductance).toBeCloseTo(forwardConductance, 12);
+		expect(forwardConductance).toBeCloseTo(1.625, 12);
+		expect(reversed.faces[0]!.centerToFaceA).toBeCloseTo(0.25, 12);
+		expect(reversed.faces[0]!.centerToFaceB).toBeCloseTo(0.75, 12);
+	});
+
+	it('matches the Neumann pair diffusion variance in the compact Sinkhorn affinity', () => {
+		const graph = createFiniteVolumeGraph(
+			[
+				{ cellId: 'a', areaM2: 1, centroidChart: [0, 0] },
+				{ cellId: 'b', areaM2: 1, centroidChart: [1, 0] },
+			],
+			[
+				{
+					cellA: 'a',
+					cellB: 'b',
+					sharedEdgeLengthM: 1,
+					centerToFaceA: 0.5,
+					centerToFaceB: 0.5,
+					centroidDistanceM: 1,
+				},
+			],
+		);
+		const sinkhorn = createSymmetricSinkhornOperator(
+			graph,
+			{ a: 1, b: 1 },
+			{ maxHops: 1, maxIterations: 2000, tolerance: 1e-12 },
+		);
+		const matrix = materializeReconstructionOperator(sinkhorn);
+		const weight = Math.exp(-2);
+		expect(matrix[0]![1]).toBeCloseTo(weight / (1 + weight), 12);
+		expect(matrix[0]![1]).not.toBeCloseTo(Math.exp(-0.5) / (1 + Math.exp(-0.5)), 3);
+	});
+
 	it('reproduces the pinned Neumann impulse, constant/left-action laws and mass conservation', () => {
 		const graph = fixtureGraph();
 		const oneStep = createNeumannOperator(graph, { steps: 1 });
@@ -235,6 +300,32 @@ describe('G4 Stage 2b C4/C5/C6/C7/C10/C12: finite-volume graph and conservative 
 		const bad = positivityGuard.apply([1, 0, 0, 0]);
 		expect(bad.ok).toBe(false);
 		expect(bad.reason).toBe('positivity-violation');
+	});
+
+	it('conserves zero-net-mass signed dipole flux relative to the area-weighted L1 scale', () => {
+		const graph = createFiniteVolumeGraph(
+			[
+				{ cellId: 'a', areaM2: 1, centroidChart: [0, 0] },
+				{ cellId: 'b', areaM2: 2, centroidChart: [1, 0] },
+			],
+			[{ cellA: 'a', cellB: 'b', conductance: 1, centroidDistanceM: 1 }],
+		);
+		const input = [10, -5];
+		const operators: ReconstructionOperator[] = [
+			createNeumannOperator(graph, { steps: 1 }),
+			createSymmetricSinkhornOperator(
+				graph,
+				{ a: 1, b: 1 },
+				{ maxIterations: 2000, tolerance: 1e-12, maxHops: 1 },
+			),
+		];
+		for (const operator of operators) {
+			const result = operator.apply(input);
+			expect(result.ok).toBe(true);
+			expect(result.reason).toBeUndefined();
+			expect(Math.abs(result.massBefore)).toBeLessThan(1e-12);
+			expect(result.massRelativeError).toBeLessThan(1e-8);
+		}
 	});
 
 	it('implements symmetric Sinkhorn with damped area margins, self support, warm start and fallbacks', () => {
@@ -481,7 +572,64 @@ describe('G4 Stage 2b C1/C4/C5/C6/C12: deferred reconstruction from frozen Stage
 			expect(sinkhorn.field.sources.A!.conservationRelativeError[0]).toBeLessThan(1e-9);
 			expect(sinkhorn.field.cells['leaf-3']!.perSource.A!.valuesBase[0]).toBeCloseTo(0, 12);
 		}
+	});
 
+	it('publishes zero-sum signed dipole reconstructions with signed channel metadata', () => {
+		const { domain, store } = makeRawMeasureFixture();
+		const meshResult = createReceiverMeshFromDomain(domain);
+		expect(meshResult.ok).toBe(true);
+		if (!meshResult.ok) return;
+		const mesh = meshResult.mesh;
+		const raw = readRawReceiverField({
+			reader: store.createReadSnapshot(),
+			mesh,
+			functional: { kind: 'power' },
+			sourceFilter: null,
+			gains: { A: 2 },
+		});
+		expect(raw.ok).toBe(true);
+		if (!raw.ok) return;
+		const densities = { 'leaf-1': 10, 'leaf-2': -10 / 3, 'leaf-3': 0 } as const;
+		const signedCells = Object.fromEntries(
+			Object.entries(raw.field.cells).map(([cellId, cell]) => {
+				const density = densities[cellId as keyof typeof densities]!;
+				return [
+					cellId,
+					{
+						...cell,
+						perSource: {
+							A: {
+								sourceId: 'A',
+								roots: raw.field.sources.A!.roots,
+								fluxBase: [raw.field.sources.A!.roots * cell.coveredAreaM2 * density],
+								densityBase: [density],
+								inheritedCount: 0,
+								collapsedFraction: 0,
+							},
+						},
+					},
+				];
+			}),
+		);
+		const signedField: RawReceiverField = {
+			...raw.field,
+			channelSignedness: [true],
+			cells: signedCells,
+		};
+		for (const method of ['neumann-diffusion', 'symmetric-sinkhorn'] as const) {
+			const deferred = buildDeferredReconstructionField({
+				mesh,
+				rawField: signedField,
+				gains: { A: 1 },
+				sourceFilter: ['A'],
+				method,
+			});
+			expect(deferred.ok).toBe(true);
+			if (!deferred.ok) continue;
+			expect(Math.abs(deferred.field.sources.A!.totalFluxBase[0]!)).toBeLessThan(1e-12);
+			expect(deferred.field.sources.A!.conservationRelativeError[0]).toBeLessThan(1e-8);
+			expect(deferred.field.diagnostics.hasNegativePublishedTotal).toBe(false);
+		}
 	});
 
 	it('withholds collapsed inherited history until an explicit certified bound is supplied', () => {
@@ -707,6 +855,28 @@ describe('G4 Stage 2b C1/C4/C5/C6/C12: deferred reconstruction from frozen Stage
 		expect(badRawCellDimension.ok).toBe(false);
 		if (!badRawCellDimension.ok)
 			expect(badRawCellDimension.reason).toBe('raw-dimension-mismatch');
+		const badCoveredArea = buildDeferredReconstructionField({
+			mesh,
+			rawField: {
+				...raw.field,
+				cells: {
+					...raw.field.cells,
+					'leaf-1': { ...raw.field.cells['leaf-1']!, coveredAreaM2: 99 },
+				},
+			},
+			gains: { A: 2 },
+			method: 'neumann-diffusion',
+		});
+		expect(badCoveredArea.ok).toBe(false);
+		if (!badCoveredArea.ok) expect(badCoveredArea.reason).toBe('coverage-area-mismatch');
+		const badMethod = buildDeferredReconstructionField({
+			mesh,
+			rawField: raw.field,
+			gains: { A: 2 },
+			method: 'bogus' as never,
+		});
+		expect(badMethod.ok).toBe(false);
+		if (!badMethod.ok) expect(badMethod.reason).toBe('invalid-reconstruction-method');
 	});
 
 	it('matches conservative fine history with the direct operator and records work/conditioning metadata', () => {

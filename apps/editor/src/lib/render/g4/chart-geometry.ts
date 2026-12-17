@@ -55,6 +55,31 @@ export function rectsOverlapPositive(a: ChartRect2, b: ChartRect2): boolean {
 	);
 }
 
+function isInteriorCollinearVertex(previous: Point2, current: Point2, next: Point2): boolean {
+	const incoming = sub(current, previous);
+	const outgoing = sub(next, current);
+	const scale = Math.max(1, length2(incoming) * length2(outgoing));
+	if (Math.abs(cross2(incoming, outgoing)) > GEOM_EPS * scale) return false;
+	return dot2(incoming, outgoing) >= 0;
+}
+
+function stripInteriorCollinear(points: Point2[]): Point2[] {
+	let changed = true;
+	while (changed && points.length > 3) {
+		changed = false;
+		for (let index = 0; index < points.length && points.length > 3; index++) {
+			const previous = points[(index - 1 + points.length) % points.length]!;
+			const current = points[index]!;
+			const next = points[(index + 1) % points.length]!;
+			if (!isInteriorCollinearVertex(previous, current, next)) continue;
+			points.splice(index, 1);
+			changed = true;
+			index--;
+		}
+	}
+	return points;
+}
+
 function cleanPolygon(polygon: Polygon2): Point2[] {
 	const out: Point2[] = [];
 	for (const point of polygon) {
@@ -64,7 +89,7 @@ function cleanPolygon(polygon: Polygon2): Point2[] {
 		out.push([point[0], point[1]]);
 	}
 	if (out.length > 1 && distance(out[0]!, out[out.length - 1]!) <= GEOM_EPS) out.pop();
-	return out;
+	return stripInteriorCollinear(out);
 }
 
 export function polygonSignedArea(polygon: Polygon2): number {
@@ -396,6 +421,70 @@ export function sharedBoundaryLength(a: Polygon2, b: Polygon2): number {
 	return total;
 }
 
+const BOUNDARY_PERTURBATION_DIRECTIONS: readonly Point2[] = [
+	[1, 0.3819660112501051],
+	[1, -0.6180339887498949],
+	[-0.6180339887498949, 1],
+	[0.3819660112501051, 1],
+];
+
+/**
+ * Decide boundary ownership by evaluating the point shifted infinitesimally
+ * along a generic direction: a point belongs to the polygon only when the
+ * shift enters its interior. Adjacent polygons traversed counter-clockwise
+ * see the shared edge in opposite directions, so exactly one owns it; at a
+ * shared vertex the shift falls into one incident wedge. This matches the
+ * upper/right-excluded half-open convention for axis-aligned rectangles.
+ */
+function boundaryInteriorSide(
+	poly: Point2[],
+	point: Point2,
+	containingEdges: readonly number[],
+	tolerance: number,
+): boolean {
+	const windingSign = polygonSignedArea(poly) >= 0 ? 1 : -1;
+	for (const direction of BOUNDARY_PERTURBATION_DIRECTIONS) {
+		let parallel = false;
+		for (const edgeIndex of containingEdges) {
+			const a = poly[edgeIndex]!;
+			const b = poly[(edgeIndex + 1) % poly.length]!;
+			const cross = cross2(sub(b, a), direction);
+			const scale = Math.max(1, length2(sub(b, a)) * length2(direction));
+			if (Math.abs(cross) <= 1e-12 * scale) {
+				parallel = true;
+				break;
+			}
+		}
+		if (parallel) continue;
+		if (containingEdges.length === 1) {
+			const a = poly[containingEdges[0]!]!;
+			const b = poly[(containingEdges[0]! + 1) % poly.length]!;
+			return windingSign * cross2(sub(b, a), direction) > 0;
+		}
+		for (let index = 0; index < poly.length; index++) {
+			const vertex = poly[index]!;
+			if (Math.abs(vertex[0] - point[0]) > tolerance || Math.abs(vertex[1] - point[1]) > tolerance)
+				continue;
+			const previousEdge = (index - 1 + poly.length) % poly.length;
+			const nextEdge = index;
+			if (!containingEdges.includes(previousEdge) || !containingEdges.includes(nextEdge)) continue;
+			const previous = poly[previousEdge]!;
+			const next = poly[(index + 1) % poly.length]!;
+			const incoming = sub(vertex, previous);
+			const outgoing = sub(next, vertex);
+			const sideIncoming = windingSign * cross2(incoming, direction);
+			const sideOutgoing = windingSign * cross2(outgoing, direction);
+			const turn = windingSign * orient(previous, vertex, next);
+			return turn > 0 ? sideIncoming > 0 && sideOutgoing > 0 : sideIncoming > 0 || sideOutgoing > 0;
+		}
+		const firstEdge = containingEdges[0]!;
+		const a = poly[firstEdge]!;
+		const b = poly[(firstEdge + 1) % poly.length]!;
+		return windingSign * cross2(sub(b, a), direction) > 0;
+	}
+	return false;
+}
+
 /** Point-in-polygon test with a half-open boundary rule on the upper/right edges. */
 export function polygonContainsPointHalfOpen(
 	polygon: Polygon2,
@@ -404,24 +493,24 @@ export function polygonContainsPointHalfOpen(
 ): boolean {
 	const poly = cleanPolygon(polygon);
 	if (poly.length < 3) return false;
-	let inside = false;
-	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-		const a = poly[j]!;
-		const b = poly[i]!;
+	const containingEdges: number[] = [];
+	for (let index = 0; index < poly.length; index++) {
+		const a = poly[index]!;
+		const b = poly[(index + 1) % poly.length]!;
 		const onEdge =
 			Math.abs(orient(a, b, point)) <= tolerance &&
 			point[0] >= Math.min(a[0], b[0]) - tolerance &&
 			point[0] <= Math.max(a[0], b[0]) + tolerance &&
 			point[1] >= Math.min(a[1], b[1]) - tolerance &&
 			point[1] <= Math.max(a[1], b[1]) + tolerance;
-		if (onEdge) {
-			const isUpperOrRight =
-				Math.abs(a[1] - b[1]) <= tolerance
-					? Math.abs(point[1] - Math.max(a[1], b[1])) <= tolerance
-					: Math.abs(point[0] - Math.max(a[0], b[0])) <= tolerance;
-			if (!isUpperOrRight) return true;
-			continue;
-		}
+		if (onEdge) containingEdges.push(index);
+	}
+	if (containingEdges.length > 0)
+		return boundaryInteriorSide(poly, point, containingEdges, tolerance);
+	let inside = false;
+	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+		const a = poly[j]!;
+		const b = poly[i]!;
 		const intersects =
 			a[1] > point[1] !== b[1] > point[1] &&
 			point[0] < ((b[0] - a[0]) * (point[1] - a[1])) / (b[1] - a[1]) + a[0];

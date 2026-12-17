@@ -22,6 +22,7 @@ import {
 	distancePointToSegment,
 	freezePolygon,
 	intersectPolygonsArea,
+	isSimplePolygon,
 	polygonArea,
 	polygonCentroid,
 	rectArea,
@@ -419,6 +420,22 @@ function prepareCoverageSource(
 			reason: 'invalid-chart-area-scale',
 			message: `Leaf ${leaf.leafId} needs a positive finite chart area scale.`,
 		};
+	if (spec.polygon !== undefined && !isSimplePolygon(spec.polygon))
+		return {
+			ok: false,
+			reason: 'invalid-cell-polygon',
+			message: `Leaf ${leaf.leafId} cell footprint polygon must be simple.`,
+		};
+	if (spec.coveragePolygons !== undefined) {
+		for (const polygon of spec.coveragePolygons) {
+			if (!isSimplePolygon(polygon))
+				return {
+					ok: false,
+					reason: 'invalid-coverage-polygon',
+					message: `Leaf ${leaf.leafId} coverage polygon must be simple.`,
+				};
+		}
+	}
 	let source: CoverageSource;
 	if (spec.boundedQuadrature) {
 		const maxDepth = spec.boundedQuadrature.maxDepth ?? MAX_QUADRATURE_DEPTH_DEFAULT;

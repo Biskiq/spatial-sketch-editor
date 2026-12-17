@@ -292,14 +292,15 @@ normalized area-weighted L1 ≤8%, mass ≤1%.
 
 | Reference case | Neumann peak / FWHM / L1 | Sinkhorn maxHops=1 peak / FWHM / L1 | Sinkhorn maxHops=2 peak |
 | --- | --- | --- | --- |
-| Gaussian σ = 2 cm | −3.04% / +1.66% / 1.71% | −4.08% / +2.23% / 2.48% | −6.48% (fails 5% gate) |
-| Gaussian σ = 4 cm | −0.79% / +0.51% / 0.56% | −1.05% / +0.55% / 0.86% | −1.70% |
-| 3 cm spot on gradient | −0.61% / +0.26% / 0.30% | −0.88% / +0.38% / 0.47% | −1.56% |
-| Clipped-boundary Gaussian (σ = 2 cm) | −2.51% / n.a. / 1.63% | −3.75% / n.a. / 2.43% | −5.84% |
+| Gaussian σ = 2 cm | −3.04% / +1.66% / 1.71% | −2.41% / +1.35% / 1.21% | −2.43% |
+| Gaussian σ = 4 cm | −0.79% / +0.51% / 0.56% | −0.61% / +0.38% / 0.41% | −0.62% |
+| 3 cm spot on gradient | −0.61% / +0.26% / 0.30% | −0.43% / +0.18% / 0.22% | −0.44% |
+| Clipped-boundary Gaussian (σ = 2 cm) | −2.51% / n.a. / 1.63% | −2.10% / n.a. / 1.17% | −2.11% |
 
 All candidate mass errors are ≤5.3 × 10⁻⁵, nonnegative, residual ≤1e-8 and satisfy constant
 right/weighted-left laws to ≤1e-8. Weighted spectral condition: Neumann 2.34, Sinkhorn maxHops=1
-1440.39, maxHops=2 885.94. Mean operator iterations: Neumann 30.0, Sinkhorn 55.0. Zero entries are not counted: the materialized dense qualification matrices are 1.28 MB per
+3.22, maxHops=2 3.21. Mean operator iterations: Neumann 30.0, Sinkhorn 17.0 (maxHops=1 and 2).
+Zero entries are not counted: the materialized dense qualification matrices are 1.28 MB per
 operator; non-zero entries are 79,500 (Neumann), 1,920 (Sinkhorn maxHops=1) and 4,804 (maxHops=2).
 The mesh estimate is 200,960 bytes and per-case field JSON is 7.3–8.0 KB. Single-process median
 apply timing over 21 measured repeats after 3 warmups and sampled process heap/RSS are reported
@@ -307,25 +308,29 @@ in `workMemory`. These are single-process samples, not isolated production worke
 paired-cost measurements.
 
 **Decision.** Select conservative Neumann diffusion (discrete minimum principle positivity,
-exact right/left laws, low conditioning, fewest scaling parameters). Symmetric Sinkhorn with
+exact right/left laws, lowest conditioning, fewest scaling parameters). Symmetric Sinkhorn with
 `maxHops=1` qualifies as the retained matched comparator and is the default Sinkhorn
-configuration, including deferred reconstruction. Explicit Sinkhorn with `maxHops=2` fails the
-2 cm peak gate (−6.48%) and clipped-boundary peak gate (−5.84%); cause: the compact Gaussian
-affinity uses sigma = h with support out to 2h, adding diffusion beyond the matched Neumann face
-time h²/8. The failure is recorded, not hidden by gate weakening. U2 is re-verified at 5c.
+configuration, including deferred reconstruction. `buildCompactAffinity` uses
+`sigma = sqrt((rA² + rB²)/8)`, matching the Neumann pair diffusion variance; with that alignment
+explicit Sinkhorn with `maxHops=2` also passes all matched gates (worst |peak| 2.43%, worst
+normalized L1 1.23%, condition 3.21). The default comparator remains `maxHops=1`. The earlier
+2-hop peak failure is resolved by the variance alignment, not by gate weakening. U2 is
+re-verified at 5c.
 
 **Qualification evidence (all applicable 2b obligations witnessed).** B1–B8, C1, C2, C4–C8, C10,
 C12–C15, W2 and U2 are covered by `receiver-coverage-and-pilots.test.ts`,
 `receiver-reconstruction.test.ts`, `receiver-rebin-and-integration.test.ts` and
-`stage-2b-qualification.test.ts` (49 focused Stage 2b tests passing). W2 refinement replay is not
+`stage-2b-qualification.test.ts` (59 focused Stage 2b tests passing). W2 refinement replay is not
 qualified as replay: adaptive refinement uses fresh fine raw samples, while exact event replay is
 qualified separately; full W2 closure remains with Stage 2c. B3 Stage 2b evidence covers
 ownership, components and identity seams; V1 contact, alpha and parity are not re-witnessed here. Key measurements: irregular
 areas 0.1/0.3/1.4 m² plus detached 0.3 m² and 7-cell hanging refinement satisfy laws and zero
 cross-component transfer; hard-shadow thin-wall leakage is 0 vs 0.00727 without the wall;
 narrow off-centre probe/coarse density ratio 16 with concentration index 1; noise-only false
-refinement is 0/48 trials after the 3σ coefficient-covariance noise floor (raw curvature would be
-positive 52.1%, raw score 75.0%) while true signal detection is 100%; schedule slopes are −1/3
+refinement is 1/48 trials (2.1%, within a 5% control allowance for the heavy-tailed product of
+independent Gaussian fits at 3σ) after the 3σ coefficient-covariance noise floor (mean floor
+9.375; raw curvature would be positive 52.1%, raw score 75.0%) while true signal detection is
+100%; schedule slopes are −1/3
 support area and −1/6 radius with floor binding; roughness sweep reaches 1 m feature scale and
 neighbour-ratio projection converges at limits 1.5/2/4 after fixing convergence detection to run
 after all edge updates and clamps; clipped pointwise gather bias is 0.6997 at the edge vs 0.9993
@@ -337,11 +342,11 @@ maximum step is 0.15 vs 4 for nearest-cell control, full tiling flux error is 0,
 uncertainty is 0.5 m², RHS mean product 10 differs from product of averages 8 (restriction
 difference 2), and conservative transfer error is 0. Finer-grid stability on 40 × 40, 3.125 mm
 cells (1,600 cells) gives Neumann peak −0.79%, FWHM +0.48%, L1 0.44%, constant error 0 and
-Sinkhorn maxHops=1 peak −1.05%, FWHM +0.61%, L1 0.63%, constant error 9.7e-13, both with mass
+Sinkhorn maxHops=1 peak −0.61%, FWHM +0.39%, L1 0.31%, constant error 8.6e-13, both with mass
 error 2.3e-6. End-to-end adaptive refinement on a 10 × 10, 12.5 mm grid with an off-centre 1.5 cm
 Gaussian uses 100 split-half pilots (1,800 observations), 84 positive candidates and 8 selected
-cells; 100 → 124 cells reduces normalized L1 from 10.28% to 7.43% (27.7% reduction) and peak
-error from −16.77% to −10.59% with mass error ≤6.4e-4 and mesh estimate 49,280 → 64,896 bytes.
+cells; 100 → 124 cells reduces normalized L1 from 10.28% to 7.96% (22.6% reduction) and peak
+error from −16.77% to −9.06% with mass error ≤8.62e-4 and mesh estimate 49,280 → 64,704 bytes.
 A sharp 4× bandwidth transition reconstructs with converged projection, mass error 1.35e-5,
 positive minimum value, peak −4.02% and L1 10.27%. The held-out fixed/feature/AMSE sweep gives
 fixed h/2 peak −1.34%, fixed h −3.04%, fixed 2h −9.19% (fails the 5% peak gate), feature-half

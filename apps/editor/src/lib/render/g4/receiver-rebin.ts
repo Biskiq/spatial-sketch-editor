@@ -61,7 +61,10 @@ export type RebinCellHistorySource = {
 	readonly absFluxBase?: readonly number[];
 	/** Optional consistency witness q_s = F_s / (N_i A_s). */
 	readonly densityBase?: readonly number[];
-	/** Old count n_s whose history was itself inherited in a previous remap. */
+	/**
+	 * Equivalent inherited root count in [0, roots]. It can be fractional when an
+	 * area-weighted merge combines old cells with different inherited fractions.
+	 */
 	readonly inheritedCount?: number;
 	/** Extensive first moments Σ score · chart coordinate. */
 	readonly firstMomentUBase?: readonly number[];
@@ -756,6 +759,7 @@ export function rebinMassOnlyFallback(input: {
 					);
 			}
 			vectorCandidates.push(entry.fluxBase, entry.absFluxBase);
+			if (entry.densityBase) vectorCandidates.push(entry.densityBase);
 			if (entry.firstMomentUBase) vectorCandidates.push(entry.firstMomentUBase);
 			if (entry.firstMomentVBase) vectorCandidates.push(entry.firstMomentVBase);
 			if (entry.firstMomentAbsUBase) vectorCandidates.push(entry.firstMomentAbsUBase);
@@ -786,6 +790,7 @@ export function rebinMassOnlyFallback(input: {
 			const fields = [
 				entry.fluxBase,
 				entry.absFluxBase,
+				entry.densityBase,
 				entry.firstMomentUBase,
 				entry.firstMomentVBase,
 				entry.firstMomentAbsUBase,
@@ -797,6 +802,19 @@ export function rebinMassOnlyFallback(input: {
 						'dimension-mismatch',
 						`Old cell ${cell.cellId} source ${sourceId} has a mismatched vector dimension.`,
 					);
+			}
+			if (entry.densityBase !== undefined) {
+				const denominator = entry.roots * cell.areaM2;
+				for (let channel = 0; channel < dimension; channel++) {
+					const expected = entry.fluxBase[channel]! / denominator;
+					const actual = entry.densityBase[channel]!;
+					const tolerance = Math.max(1e-12, 1e-9 * Math.max(Math.abs(expected), Math.abs(actual)));
+					if (Math.abs(actual - expected) > tolerance)
+						return fail(
+							'density-flux-mismatch',
+							`Old cell ${cell.cellId} source ${sourceId} densityBase disagrees with fluxBase/(roots*areaM2).`,
+						);
+				}
 			}
 		}
 	}
@@ -1058,7 +1076,9 @@ export function rebinMassOnlyFallback(input: {
 			);
 			entry.collapsedFraction = entry.maxCollapsedFraction;
 			entry.perRootScores = sortedRootScores(perRootMap);
-			entry.rootScoresAvailable = rootScoresAvailable;
+			// Area-scaled parent root scores are not exact child per-root scores;
+			// never advertise exact root covariance support on a partial transfer.
+			entry.rootScoresAvailable = rootScoresAvailable && !hasPartial;
 			entry.rootCountWithEvents = entry.perRootScores.length;
 			entry.inheritedCountFraction = inheritedFraction;
 			entry.inheritedCount = inheritedFraction * source.roots;

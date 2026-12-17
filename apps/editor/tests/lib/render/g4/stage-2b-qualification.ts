@@ -185,7 +185,7 @@ export type Stage2bQualificationReport = {
 		readonly comparatorStatus: 'qualified-comparator' | 'fails-gates';
 		readonly comparatorConfiguration: string;
 		readonly rationale: string;
-		readonly twoHopSinkhornFailureCause: string | null;
+		readonly twoHopSinkhornNote: string;
 	};
 	readonly operatorLawWitnesses: {
 		readonly workedDomain: { readonly areas: readonly number[]; readonly faceLinks: number; readonly components: number; readonly totalArea: number };
@@ -1040,7 +1040,7 @@ function measureAdaptiveRefinement(coarseMesh: ReceiverMesh): Stage2bQualificati
 						roots: 50,
 					},
 					covarianceWithParent: 0,
-					metricPoint: [lx, ly] as const,
+					metricPoint: [lx * width, ly * height] as const,
 				};
 			}),
 		});
@@ -1757,10 +1757,10 @@ export function runStage2bQualification(): Stage2bQualificationReport {
 	const u2ComparatorStatus = sinkhornQualifies
 		? ('qualified-comparator' as const)
 		: ('fails-gates' as const);
-	const twoHopFailure = `Explicit Sinkhorn 2-hop (maxHops=2) exceeds the 5% peak gate at 2 cm (worst |peak| ${worstSinkhornTwoHopPeak.toFixed(4)}, worst shape L1 ${worstSinkhornTwoHopShape.toFixed(4)}): the compact Gaussian affinity with sigma = h and support out to 2h adds diffusion beyond the matched Neumann face time h^2/8. The qualified comparator and default Sinkhorn configuration use maxHops=1.`;
-	const u2FailureCause = sinkhornQualifies
-		? twoHopFailure
-		: `${twoHopFailure} Even with maxHops=1 it exceeds matched gates (worst |peak| ${worstSinkhornPeak.toFixed(4)}, worst shape L1 ${worstSinkhornShape.toFixed(4)}).`;
+	const twoHopNote = `Explicit Sinkhorn 2-hop (maxHops=2) also passes the matched gates after the affinity variance alignment (worst |peak| ${worstSinkhornTwoHopPeak.toFixed(4)}, worst shape L1 ${worstSinkhornTwoHopShape.toFixed(4)}, condition ${matched.conditioning.sinkhornTwoHop.toFixed(2)}): sigma = sqrt((rA^2 + rB^2)/8) matches the Neumann pair diffusion variance. The qualified comparator and default Sinkhorn configuration remain maxHops=1.`;
+	const u2TwoHopNote = sinkhornQualifies
+		? twoHopNote
+		: `${twoHopNote} Even with maxHops=1 the comparator exceeds matched gates (worst |peak| ${worstSinkhornPeak.toFixed(4)}, worst shape L1 ${worstSinkhornShape.toFixed(4)}).`;
 
 	// Irregular, scaled, detached and hanging meshes.
 	const irregularMesh = makeIrregularMesh();
@@ -2253,9 +2253,9 @@ export function runStage2bQualification(): Stage2bQualificationReport {
 			comparatorConfiguration: 'symmetric-sinkhorn maxHops=1 (default)',
 			rationale:
 				u2Selected === 'neumann-diffusion'
-					? `Neumann diffusion passes all matched spatial and conservation gates with weighted spectral condition ${matched.conditioning.neumann.toFixed(2)} and mean ${neumannIterations.toFixed(1)} iterations. The default maxHops=1 Sinkhorn comparator also passes the gates (mean ${sinkhornIterations.toFixed(1)} iterations, condition ${matched.conditioning.sinkhorn.toFixed(2)}) but has higher conditioning and a scaling fixed point; Neumann is selected as the simpler guaranteed-positive operator with exact right/left laws. Measured single-process apply timing is reported separately.`
+					? `Neumann diffusion passes all matched spatial and conservation gates with weighted spectral condition ${matched.conditioning.neumann.toFixed(2)} and mean ${neumannIterations.toFixed(1)} iterations. The default maxHops=1 Sinkhorn comparator also passes the gates (mean ${sinkhornIterations.toFixed(1)} iterations, condition ${matched.conditioning.sinkhorn.toFixed(2)}) with compact Gaussian affinity sigma matched to the Neumann pair diffusion variance, and explicit maxHops=2 also passes (worst |peak| ${worstSinkhornTwoHopPeak.toFixed(4)}, condition ${matched.conditioning.sinkhornTwoHop.toFixed(2)}); Sinkhorn has higher conditioning and a scaling fixed point, so Neumann is selected as the simpler guaranteed-positive operator with exact right/left laws. Measured single-process apply timing is reported separately.`
 					: 'Neumann diffusion did not meet all matched gates; Sinkhorn is selected from the measured comparison.',
-			twoHopSinkhornFailureCause: u2FailureCause,
+			twoHopSinkhornNote: u2TwoHopNote,
 		},
 		operatorLawWitnesses: {
 			workedDomain: {
@@ -2375,7 +2375,7 @@ export function runStage2bQualification(): Stage2bQualificationReport {
 			C14: 'receiver-rebin-and-integration + qualification: exact replay, correlations, collapsed fraction, target partition checks',
 			C15: 'receiver-rebin-and-integration + qualification: footprint/RHS normalization and phase sweep',
 			W2: 'receiver-*.test.ts + qualification: uniform/impulse on irregular, clipped, scaled, disjoint, hanging; 6.25 and 3.125 mm Gaussians; spot; bandwidth; shadow; exact event replay (adaptive refinement uses fresh fine samples)',
-			U2: 'matched evidence selects conservative Neumann diffusion; default maxHops=1 Sinkhorn retained as qualified comparator',
+			U2: 'matched evidence selects conservative Neumann diffusion; default maxHops=1 Sinkhorn retained as qualified comparator, and maxHops=2 also passes after variance alignment',
 		},
 		limitations: [
 			'Conditioning on the 6.25 mm qualification grid is a weighted spectral estimate on materialized matrices; the 3.125 mm stability run reports accuracy, laws and work without dense condition estimation.',

@@ -216,15 +216,26 @@ export function allocateBoundedRefinement(
 			hysteresisBlocked,
 		};
 	};
+	let depthLimitStop = false;
+	const rejectedKeys = new Set<string>();
+	for (const entry of rejected) rejectedKeys.add(`${entry.cellId}\u0000${entry.reason}`);
+	const pushRejection = (cellId: string, reason: string): void => {
+		const key = `${cellId}\u0000${reason}`;
+		if (rejectedKeys.has(key)) return;
+		rejectedKeys.add(key);
+		rejected.push({ cellId, reason });
+	};
 	const evaluated = new Map<string, EvaluatedCandidate>();
 	for (const candidate of candidatesById.values()) {
 		const result = evaluate(candidate);
 		if (!result) {
-			rejected.push({ cellId: candidate.cellId, reason: 'max-depth' });
+			// evaluate() returns null only for a max-depth closure failure here.
+			depthLimitStop = true;
+			pushRejection(candidate.cellId, 'max-depth');
 			continue;
 		}
 		if (!(result.priority > 0)) {
-			rejected.push({ cellId: candidate.cellId, reason: 'below-threshold' });
+			pushRejection(candidate.cellId, 'below-threshold');
 			continue;
 		}
 		evaluated.set(candidate.cellId, result);
@@ -233,7 +244,6 @@ export function allocateBoundedRefinement(
 	let plannedBytes = 0;
 	let plannedWork = 0;
 	let liveLeaves = leaves.size;
-	let depthLimitStop = false;
 	const selected: RefinementAllocationSelected[] = [];
 	const explorationSelected: string[] = [];
 	const selectedIds = new Set<string>();
@@ -244,7 +254,8 @@ export function allocateBoundedRefinement(
 			// Re-evaluate closure against already planned splits.
 			const closureRes = computeClosure(leaves, plannedSplitModes, cellId, entry.mode, maxDepth);
 			if (!closureRes.ok) {
-				rejected.push({ cellId, reason: closureRes.reason });
+				if (closureRes.reason === 'max-depth') depthLimitStop = true;
+				pushRejection(cellId, closureRes.reason);
 				continue;
 			}
 			const newClosure = [...closureRes.closure.keys()].filter((id) => !plannedSplitModes.has(id));
@@ -262,15 +273,21 @@ export function allocateBoundedRefinement(
 					work += estimated?.incrementalWork ?? defaultClosureWork;
 				}
 			}
-			out.push(entry);
-			out[out.length - 1] = {
+			const totalCost = Math.max(1e-12, bytes + workToByteCost * work);
+			const priority = entry.adjustedScore / totalCost;
+			const prior = entry.candidate.previousPriority ?? 0;
+			const hysteresisBlocked = prior > 0 && priority < prior * (1 + hysteresis);
+			const thresholdEligible = priority >= minPriority && priority > 0;
+			out.push({
 				...entry,
 				closureIds: newClosure,
 				closureCostBytes: bytes,
 				closureCostWork: work,
-				totalCost: Math.max(1e-12, bytes + workToByteCost * work),
-				priority: entry.adjustedScore / Math.max(1e-12, bytes + workToByteCost * work),
-			};
+				totalCost,
+				priority,
+				hysteresisBlocked,
+				thresholdEligible,
+			});
 		}
 		return out;
 	};
@@ -337,7 +354,10 @@ export function allocateBoundedRefinement(
 		return 'selected';
 	};
 	// Exploration quota: deterministic hash order, eligible candidates not yet explored.
-	const explorationBudget = Math.max(0, maxWork * explorationFraction);
+	// With no finite maxWork, disable exploration so it cannot drain maxBytes/maxLiveCells.
+	const explorationBudget = Number.isFinite(maxWork)
+		? Math.max(0, maxWork * explorationFraction)
+		: 0;
 	let explorationWork = 0;
 	if (explorationBudget > 0) {
 		const explorationCandidates = [...evaluated.values()]
@@ -356,10 +376,11 @@ export function allocateBoundedRefinement(
 			if (explorationWork + current.closureCostWork > explorationBudget) continue;
 			const result = trySelect(current, true);
 			if (result === 'selected') explorationWork += current.closureCostWork;
-			else if (result === 'budget')
-				rejected.push({ cellId: entry.candidate.cellId, reason: 'budget' });
-			else if (result === 'depth')
-				rejected.push({ cellId: entry.candidate.cellId, reason: 'depth-limit' });
+			else if (result === 'budget') pushRejection(entry.candidate.cellId, 'budget');
+			else if (result === 'depth') {
+				depthLimitStop = true;
+				pushRejection(entry.candidate.cellId, 'depth-limit');
+			}
 		}
 	}
 	let budgetBlocked = false;
@@ -387,19 +408,19 @@ export function allocateBoundedRefinement(
 			blockedIds.add(next.candidate.cellId);
 			if (result === 'budget') {
 				budgetBlocked = true;
-				rejected.push({ cellId: next.candidate.cellId, reason: 'budget' });
+				pushRejection(next.candidate.cellId, 'budget');
 			} else if (result === 'depth') {
 				depthLimitStop = true;
-				rejected.push({ cellId: next.candidate.cellId, reason: 'depth-limit' });
+				pushRejection(next.candidate.cellId, 'depth-limit');
 			} else {
-				rejected.push({ cellId: next.candidate.cellId, reason: 'stale' });
+				pushRejection(next.candidate.cellId, 'stale');
 			}
 		}
 		if (!selectedOne) break;
 	}
 	const allCandidateIds = new Set(candidatesInput.map((candidate) => candidate.cellId));
 	for (const cellId of allCandidateIds) {
-		if (selectedIds.has(cellId)) continue;
+		if (selectedIds.has(cellId) || plannedSplitModes.has(cellId)) continue;
 		if (rejected.some((entry) => entry.cellId === cellId)) continue;
 		const evaluatedEntry = evaluated.get(cellId);
 		const reason =
@@ -408,8 +429,11 @@ export function allocateBoundedRefinement(
 				: evaluatedEntry?.thresholdEligible === false
 					? 'below-threshold'
 					: 'not-selected';
-		rejected.push({ cellId, reason });
+		pushRejection(cellId, reason);
 	}
+	const finalRejected = rejected.filter(
+		(entry) => !(plannedSplitModes.has(entry.cellId) && !selectedIds.has(entry.cellId)),
+	);
 	const closureCellIds = [...plannedSplitModes.keys()]
 		.filter((id) => !selectedIds.has(id))
 		.sort(compareCodeUnits);
@@ -424,7 +448,7 @@ export function allocateBoundedRefinement(
 	return freezeContract({
 		selected,
 		closureCellIds,
-		rejected,
+		rejected: finalRejected,
 		explorationSelected,
 		totalBytes: plannedBytes,
 		totalWork: plannedWork,

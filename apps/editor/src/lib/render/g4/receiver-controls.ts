@@ -23,6 +23,7 @@ export function uniformHalfPlaneSupportArea(centerX: number, radiusM: number): n
 	const full = Math.PI * radiusM * radiusM;
 	if (centerX >= radiusM) return full;
 	if (centerX <= -radiusM) return 0;
+	if (centerX < 0) return diskCapArea(-centerX, radiusM);
 	return full - diskCapArea(centerX, radiusM);
 }
 

@@ -147,25 +147,28 @@ export function createFiniteVolumeGraph(
 		if (ia === undefined || ib === undefined)
 			throw new Error(`Face references unknown cell ${face.cellA}/${face.cellB}.`);
 		if (ia === ib) continue;
-		const [a, b] = ia < ib ? [ia, ib] : [ib, ia];
+		const swapped = ia > ib;
+		const [a, b] = swapped ? [ib, ia] : [ia, ib];
 		const key = encodeCanonicalTuple([a, b]);
 		const cellA = cells[a]!;
 		const cellB = cells[b]!;
 		const edgeLength = face.sharedEdgeLengthM ?? 0;
-		const dA = face.centerToFaceA ?? 0;
-		const dB = face.centerToFaceB ?? 0;
-		const kA = face.diffusivityA ?? 1;
-		const kB = face.diffusivityB ?? 1;
+		const dA = (swapped ? face.centerToFaceB : face.centerToFaceA) ?? 0;
+		const dB = (swapped ? face.centerToFaceA : face.centerToFaceB) ?? 0;
+		const kA = (swapped ? face.diffusivityB : face.diffusivityA) ?? 1;
+		const kB = (swapped ? face.diffusivityA : face.diffusivityB) ?? 1;
 		if (!(kA > 0) || !(kB > 0) || !Number.isFinite(kA) || !Number.isFinite(kB))
 			throw new Error('Diffusivities must be positive and finite.');
+		const rawRadiusA = swapped ? face.bandwidthRadiusB : face.bandwidthRadiusA;
+		const rawRadiusB = swapped ? face.bandwidthRadiusA : face.bandwidthRadiusB;
 		const radiusA =
-			face.bandwidthRadiusA === undefined
+			rawRadiusA === undefined
 				? Math.sqrt(areaByIndex[a]!)
-				: validatePositiveFinite(face.bandwidthRadiusA, `Radius for ${cellA.cellId}`);
+				: validatePositiveFinite(rawRadiusA, `Radius for ${cellA.cellId}`);
 		const radiusB =
-			face.bandwidthRadiusB === undefined
+			rawRadiusB === undefined
 				? Math.sqrt(areaByIndex[b]!)
-				: validatePositiveFinite(face.bandwidthRadiusB, `Radius for ${cellB.cellId}`);
+				: validatePositiveFinite(rawRadiusB, `Radius for ${cellB.cellId}`);
 		const tau = (radiusA * radiusA + radiusB * radiusB) / 16;
 		let conductance: number;
 		if (face.conductance !== undefined) {
@@ -311,6 +314,7 @@ export function finiteVolumeGraphFromReceiverMesh(
 	const leaves = mesh.cells
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	const leafById = new Map(leaves.map((cell) => [cell.cellId, cell]));
 	const cellInputs: FiniteVolumeCellInput[] = leaves.map((cell) => ({
 		cellId: cell.cellId,
 		areaM2: cell.coveredAreaM2,
@@ -327,10 +331,10 @@ export function finiteVolumeGraphFromReceiverMesh(
 		diffusivityB: options.diffusivityByCell?.[link.cellB] ?? 1,
 		bandwidthRadiusA:
 			options.bandwidthRadiusByCell?.[link.cellA] ??
-			Math.sqrt(leaves.find((cell) => cell.cellId === link.cellA)?.coveredAreaM2 ?? 1),
+			Math.sqrt(leafById.get(link.cellA)?.coveredAreaM2 ?? 1),
 		bandwidthRadiusB:
 			options.bandwidthRadiusByCell?.[link.cellB] ??
-			Math.sqrt(leaves.find((cell) => cell.cellId === link.cellB)?.coveredAreaM2 ?? 1),
+			Math.sqrt(leafById.get(link.cellB)?.coveredAreaM2 ?? 1),
 		centroidDistanceM: link.centroidDistanceM,
 	}));
 	return createFiniteVolumeGraph(cellInputs, faceInputs);
@@ -397,6 +401,13 @@ function weightedMass(graph: FiniteVolumeGraph, values: readonly number[]): numb
 	return total;
 }
 
+function weightedAbsMass(graph: FiniteVolumeGraph, values: readonly number[]): number {
+	let total = 0;
+	for (let index = 0; index < graph.cells.length; index++)
+		total += graph.cells[index]!.areaM2 * Math.abs(values[index]!);
+	return total;
+}
+
 function finalizeOperatorResult(
 	graph: FiniteVolumeGraph,
 	input: readonly number[],
@@ -412,8 +423,10 @@ function finalizeOperatorResult(
 ): OperatorApplyResult {
 	const massBefore = weightedMass(graph, input);
 	const massAfter = weightedMass(graph, values);
-	const massRelativeError =
-		Math.abs(massAfter - massBefore) / Math.max(1e-30, Math.abs(massBefore));
+	// Zero-mean signed fields have massBefore near zero; use the weighted L1
+	// flux scale so roundoff is not judged against an arbitrarily tiny mean.
+	const massScale = Math.max(1e-30, Math.abs(massBefore), weightedAbsMass(graph, input));
+	const massRelativeError = Math.abs(massAfter - massBefore) / massScale;
 	const minValue = values.reduce((min, value) => Math.min(min, value), Number.POSITIVE_INFINITY);
 	const finite = values.every(Number.isFinite);
 	let reason = options.reason;
@@ -757,7 +770,10 @@ function buildCompactAffinity(
 			const radiusI = radii[source]!;
 			const radiusJ = radii[other]!;
 			if (distance > radiusI + radiusJ + 1e-12) continue;
-			const sigma = Math.max(1e-12, 0.5 * (radiusI + radiusJ));
+			// Match the Neumann pair diffusion variance: tau = (rA² + rB²)/16,
+			// so each Gaussian axis has variance 2·tau = (rA² + rB²)/8 and
+			// standard deviation sqrt((rA² + rB²)/8) (= h/2 for uniform h cells).
+			const sigma = Math.max(1e-12, Math.sqrt((radiusI * radiusI + radiusJ * radiusJ) / 8));
 			const weight = Math.exp(-(distance * distance) / (2 * sigma * sigma));
 			if (!(weight > 0) || !Number.isFinite(weight)) continue;
 			seenPairs.add(pairKey);
@@ -1158,9 +1174,11 @@ export type RawReceiverFieldSource = {
 export type RawReceiverCellSource = {
 	readonly sourceId: string;
 	readonly roots: number;
+	/** Cumulative integrated flux over all `roots` roots: `roots · coveredArea · density`. */
 	readonly fluxBase: readonly number[];
 	readonly densityBase: readonly number[];
 	readonly absFluxBase?: readonly number[];
+	/** Equivalent inherited root count in [0, roots]; fractional values are valid after merged remaps. */
 	readonly inheritedCount?: number;
 	readonly collapsedFraction?: number;
 };
@@ -1420,6 +1438,7 @@ export type ReconstructedReceiverField = {
 				readonly baseGain: number;
 				readonly roots: number;
 				readonly gainFactor: number;
+				/** Per-root mean integrated flux Σ_C area_C · density_C (not scaled by roots). */
 				readonly totalFluxBase: readonly number[];
 				readonly totalFluxReconstructed: readonly number[];
 				readonly conservationRelativeError: readonly number[];
@@ -1469,6 +1488,13 @@ export function buildDeferredReconstructionField(input: {
 	readonly diffusivityByCell?: Readonly<Record<string, number>>;
 }): DeferredReconstructionResult {
 	const { mesh, rawField } = input;
+	if (input.method !== 'neumann-diffusion' && input.method !== 'symmetric-sinkhorn')
+		return {
+			ok: false,
+			status: 'unavailable',
+			reason: 'invalid-reconstruction-method',
+			message: 'Reconstruction method must be neumann-diffusion or symmetric-sinkhorn.',
+		};
 	if (rawField.status === 'provisional' && input.allowProvisional !== true)
 		return {
 			ok: false,
@@ -1571,6 +1597,20 @@ export function buildDeferredReconstructionField(input: {
 				reason: 'raw-field-missing-cell',
 				message: `Raw receiver field is missing receiver cell ${cell.cellId}.`,
 			};
+		const areaTolerance = Math.max(
+			1e-9,
+			1e-8 * Math.max(1, cell.coveredAreaM2, Math.abs(rawCell.coveredAreaM2 ?? 0)),
+		);
+		if (
+			!Number.isFinite(rawCell.coveredAreaM2) ||
+			Math.abs(rawCell.coveredAreaM2 - cell.coveredAreaM2) > areaTolerance
+		)
+			return {
+				ok: false,
+				status: 'unavailable',
+				reason: 'coverage-area-mismatch',
+				message: `Raw cell ${cell.cellId} covered area disagrees with receiver mesh leaf area.`,
+			};
 		for (const sourceId of selectedSources) {
 			const entry = rawCell.perSource[sourceId];
 			if (!entry)
@@ -1639,7 +1679,7 @@ export function buildDeferredReconstructionField(input: {
 				};
 			if (
 				entry.inheritedCount !== undefined &&
-				(!Number.isInteger(entry.inheritedCount) ||
+				(!Number.isFinite(entry.inheritedCount) ||
 					entry.inheritedCount < 0 ||
 					entry.inheritedCount > entry.roots)
 			)
@@ -1761,6 +1801,7 @@ export function buildDeferredReconstructionField(input: {
 		}
 		const totalFluxBase = zeroVector(dimension);
 		const totalFluxReconstructed = zeroVector(dimension);
+		const totalFluxAbsBase = zeroVector(dimension);
 		for (let index = 0; index < leaves.length; index++) {
 			const cell = leaves[index]!;
 			const rawEntry = rawField.cells[cell.cellId]?.perSource[sourceId];
@@ -1773,6 +1814,8 @@ export function buildDeferredReconstructionField(input: {
 					totalFluxBase[channel]! + cell.coveredAreaM2 * densities[index]![channel]!;
 				totalFluxReconstructed[channel] =
 					totalFluxReconstructed[channel]! + cell.coveredAreaM2 * values[channel]!;
+				totalFluxAbsBase[channel] =
+					totalFluxAbsBase[channel]! + cell.coveredAreaM2 * Math.abs(densities[index]![channel]!);
 			}
 			perCellSourceValues.get(cell.cellId)!.set(sourceId, {
 				sourceId,
@@ -1788,7 +1831,8 @@ export function buildDeferredReconstructionField(input: {
 		}
 		const conservationRelativeError = totalFluxBase.map((value, channel) => {
 			const reconstructedValue = totalFluxReconstructed[channel]!;
-			return Math.abs(reconstructedValue - value) / Math.max(1e-30, Math.abs(value));
+			const scale = Math.max(1e-30, Math.abs(value), totalFluxAbsBase[channel]!);
+			return Math.abs(reconstructedValue - value) / scale;
 		});
 		sourceResults[sourceId] = {
 			baseGain: sourceInfo.baseGain,
