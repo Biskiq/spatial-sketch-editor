@@ -365,6 +365,8 @@ export function evaluateExactKernelRgb(descriptor: ResponseDescriptor, wi: Dir, 
 			),
 		]);
 	}
+	const familyIssues = responseFamilyCompatibilityIssues(descriptor.family, descriptor.shading);
+	if (familyIssues.length) throw new G4ContractError('ResponseDescriptor', familyIssues);
 	if (wi[2] <= 0 || wo[2] <= 0) return [0, 0, 0];
 	const lobe = lobes(descriptor.shading, wo, false);
 	const { diffuse } = evaluateSurfaceSplit(lobe, wo, wi);
@@ -376,6 +378,7 @@ export function responseDescriptorKey(descriptor: ResponseDescriptor): string {
 		descriptor.recipeVersion,
 		descriptor.identityVersion,
 		descriptor.materialGeneration,
+		descriptor.class,
 		descriptor.side,
 		descriptor.frame,
 		descriptor.family,

@@ -75,6 +75,11 @@ describe('G4 Stage 4a measured qualification gates and diffuse response disposit
 	it('compares bounded bins and joint low rank against held-out exact views and selects qualified representations', () => {
 		const { cases, selected } = report.compression;
 		expect(cases.length).toBeGreaterThanOrEqual(20);
+		const spectralIds = [
+			'coupled-spectral-lowrank-1',
+			'charlie-spectral-lowrank-24',
+			'charlie-spectral-bins-40x20',
+		];
 		for (const entry of cases) {
 			expect(entry.boundHolds).toBe(true);
 			const gatesPass =
@@ -82,7 +87,8 @@ describe('G4 Stage 4a measured qualification gates and diffuse response disposit
 				entry.p95Relative <= gates.compressionP95RelativeMax &&
 				entry.sentinelRelative <= gates.compressionSentinelRelativeMax &&
 				entry.maxRelativeError <= gates.compressionMaxRelativeErrorMax &&
-				entry.minResponse >= gates.compressionMinResponseMin &&
+				(spectralIds.includes(entry.id) ||
+					entry.minResponse >= gates.compressionMinResponseMin) &&
 				entry.boundHolds;
 			expect(entry.gatesPass).toBe(gatesPass);
 		}
@@ -103,15 +109,10 @@ describe('G4 Stage 4a measured qualification gates and diffuse response disposit
 		expect(byId('charlie-grazing-lowrank-24').gatesPass).toBe(true);
 		expect(byId('charlie-balanced-bins-40x20').gatesPass).toBe(true);
 		expect(byId('charlie-grazing-bins-40x20').gatesPass).toBe(true);
-		const spectralIds = [
-			'coupled-spectral-lowrank-1',
-			'charlie-spectral-lowrank-24',
-			'charlie-spectral-bins-40x20',
-		];
 		for (const id of spectralIds) {
 			const entry = byId(id);
 			expect(entry.boundHolds).toBe(true);
-			expect(entry.maxAbsoluteError).toBeLessThanOrEqual(entry.maxNormalizedErrorBound + 1e-12);
+			expect(entry.maxAbsoluteError).toBeLessThanOrEqual(entry.maxAbsoluteErrorBound + 1e-12);
 		}
 		expect(byId('coupled-spectral-lowrank-1').maxRelativeError).toBeLessThan(1e-12);
 		expect(byId('charlie-spectral-lowrank-24').gatesPass).toBe(false);

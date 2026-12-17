@@ -1260,6 +1260,7 @@ function compressionCase(args: {
 	readonly sentinelRelative: number;
 	readonly maxRelativeError: number;
 	readonly maxAbsoluteError: number;
+	readonly maxAbsoluteErrorBound: number;
 	readonly maxNormalizedErrorBound: number;
 	readonly boundHolds: boolean;
 	readonly minResponse: number;
@@ -1280,7 +1281,8 @@ function compressionCase(args: {
 		metrics.p95Relative <= GATES.compressionP95RelativeMax &&
 		metrics.sentinelRelative <= GATES.compressionSentinelRelativeMax &&
 		metrics.maxRelativeError <= GATES.compressionMaxRelativeErrorMax &&
-		metrics.minResponse >= GATES.compressionMinResponseMin &&
+		(args.descriptor.spectral.kind !== 'rgb' ||
+			metrics.minResponse >= GATES.compressionMinResponseMin) &&
 		metrics.boundHolds;
 	return {
 		id: args.id,
@@ -1299,6 +1301,7 @@ function compressionCase(args: {
 		sentinelRelative: metrics.sentinelRelative,
 		maxRelativeError: metrics.maxRelativeError,
 		maxAbsoluteError: metrics.maxAbsoluteError,
+		maxAbsoluteErrorBound: metrics.maxAbsoluteErrorBound,
 		maxNormalizedErrorBound: metrics.maxNormalizedErrorBound,
 		boundHolds: metrics.boundHolds,
 		minResponse: metrics.minResponse,
@@ -2066,9 +2069,9 @@ export function runStage4aQualification() {
 				exactVsSeparable: coupledSeparableComparison,
 				coatOmittedRelativeGap: (() => {
 					const view = HELD_OUT_VIEWS[SENTINEL_INDEX]!;
-					const exact = evaluateExactResponse(COUPLED_RGB, BALANCED_EVENTS, view).rgb;
+					const coated = evaluateExactResponse(COUPLED_COAT, BALANCED_EVENTS, view).rgb;
 					const noCoat = evaluateExactResponse(COUPLED_DRY, BALANCED_EVENTS, view).rgb;
-					return relativeGap(noCoat, exact);
+					return relativeGap(noCoat, coated);
 				})(),
 			},
 			charlieRgb: {
@@ -2246,6 +2249,7 @@ export function runStage4aQualification() {
 			'Stage 3 transport, Stage 4b spectral-first projection and dispersive suffix, Stage 2c worker lifecycle and UX are not integrated; joint moments and bounded representations are pure response-side contracts for downstream consumers.',
 			'Wet film coverage is not present in G3 SurfaceShading, so wet/dry descriptors and moments remain downstream with material admission; a C2 wetBsdf/evaluateCraftBsdfSplit witness measures dry versus porous-wet and coated-film diffuse gaps here, and dry versus coated response gaps are measured separately.',
 			'The pinned spectral dual matrix is defined by 0.5 nm quadrature; 0.5 nm flat integration matches it to round-off and 0.25 nm differs by below 4e-8 on these kernels.',
+			'The nonnegative response gate applies only to RGB descriptors: signed Rec.709 dual weights can make narrowband spectral channels negative even for the exact reference, so spectral compression cases do not require minResponse >= 0.',
 			'Charlie selected joint low rank rank 24 (11,032 estimated bytes); positive directional bins 40x20 (38,488 bytes) are the smallest qualified opposite-kind comparator. The qualified boundary is sensitive: bins 16x8 and 32x16 fail the 5% balanced RMS gate while 40x20 passes both fields; low-rank rank 20 fails the 10% grazing max-relative gate (0.1005). Selection is qualified on the declared RGB balanced/grazing fields and material only, so Stage 4c must re-verify on real material fixtures; spectral-line checks keep error bounds for both kinds but Charlie lowrank-24 fails the 5% RMS and 10% max gates there while bins-40x20 passes, so the RGB selection is not a spectral-field guarantee. Low-rank matrices use a declared 1e-3 seed-mode truncation tolerance.',
 			'The equal-flux normal/grazing coupled dielectric witness reports a measured ratio for declared parameters because the original reported 4.8× parameters are not recorded in the repository.',
 			'Coupled and Charlie moments are fixed-material: changes to roughness, η, coat/wet mix, frame or coupling invalidate them. Only Lambert supports same-basis relighting; wet film coverage mix and dispersive eye suffix remain downstream.',

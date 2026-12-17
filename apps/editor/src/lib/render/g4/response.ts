@@ -490,6 +490,22 @@ export function validateResponseDescriptor(value: unknown, path = '$'): Validati
 				'Withheld incident eligibility needs a reason.',
 			),
 		);
+	if (typeof d.incidentEligible === 'boolean' && Array.isArray(d.terms)) {
+		const anyTermIncidentEligible = d.terms.some(
+			(term) => isPlainObject(term) && term.incidentEligible === true,
+		);
+		if (
+			(d.incidentEligible === true && !anyTermIncidentEligible) ||
+			(d.incidentEligible === false && anyTermIncidentEligible)
+		)
+			issues.push(
+				issue(
+					`${path}.incidentEligible`,
+					'incident-eligibility-mismatch',
+					'Descriptor incident eligibility must match its terms.',
+				),
+			);
+	}
 	const moments: MomentRequirement[] = [];
 	if (!Array.isArray(d.requiredMoments) || d.requiredMoments.length === 0) {
 		issues.push(

@@ -452,8 +452,8 @@ worker/page/statistics module or saved state was changed.
 - **F2 separable moments:** Lambert RGB and coupled RGB (including coat attenuation) match exact
   event response to ≤3.94e−16; spectral Lambert and spectral coupled match to ≤4.99e−16.
   Charlie accumulation fails closed with `non-separable-response`; its exact versus separable
-  max-attenuation error is 0.5839 (mean 0.1679). Omitting the coupled coat changes the comparator
-  by 0.3881.
+  max-attenuation error is 0.5839 (mean 0.1679). Omitting the coupled coat changes the dry/coated
+  comparator by 0.4345.
 - **E13 equal moments with unequal reflected spectra:** five spectral lines yield two nonnegative
   incident spectra with identical power and dual moments (max differences 0 and 3.47e−18) but
   reflected spectra differing by relative gap 1.0. Their sufficient spectral-moment gap is
@@ -515,7 +515,10 @@ git diff --check
 separately held independent acceptance package. Wet film coverage is absent from G3
 `SurfaceShading`, so wet/dry film descriptors, moments and material admission remain downstream;
 the C2 primitive witness and dry versus coated gaps are measured here. Storage bytes are analytical estimates and kernel calls are counts,
-not measured runtime, GPU residency or worker high-water. Stage 3a/3b must consume these
+not measured runtime, GPU residency or worker high-water. The nonnegative response gate applies
+only to RGB descriptors: signed Rec.709 dual weights can make narrowband spectral channels
+negative even for the exact reference, so spectral compression cases do not require
+`minResponse >= 0`. Stage 3a/3b must consume these
 descriptors, fail-closed moments and bounded representations on retained incident measure while
 preserving Q/U term classes and absolute-dual error bounds. Stage 4b owns spectral-first
 projection, dispersive-eye-suffix replay and wet/coverage integration; Stage 4c owns U4

@@ -294,10 +294,10 @@ export function createLowRankRepresentation(
 	options: { readonly rank: number; readonly seeds?: readonly Dir[] },
 ): LowRankRepresentation {
 	const issues: ValidationIssue[] = [];
-	if (!isPositiveInteger(options.rank))
-		issues.push(issue('$.rank', 'invalid-rank', 'Rank must be a positive integer.'));
-	const seeds = options.seeds ?? hemisphereSeeds(options.rank);
-	if (seeds.length !== options.rank)
+	const rankValid = isPositiveInteger(options.rank);
+	if (!rankValid) issues.push(issue('$.rank', 'invalid-rank', 'Rank must be a positive integer.'));
+	const seeds = options.seeds ?? (rankValid ? hemisphereSeeds(options.rank) : []);
+	if (rankValid && seeds.length !== options.rank)
 		issues.push(issue('$.seeds', 'seed-count-mismatch', 'Seed count must equal rank.'));
 	for (let index = 0; index < seeds.length; index++) {
 		issues.push(...validateResponseDirection(seeds[index], `$.seeds[${index}]`));
@@ -724,7 +724,7 @@ export function representationKernelCallsPerQuery(
 	if (representation.kind === 'directional-bins') {
 		return termCount * representation.azimuthBins * representation.polarBins;
 	}
-	return termCount * representation.rank * 2;
+	return termCount * representation.rank;
 }
 
 function norm3(value: Rgb): number {
@@ -773,18 +773,34 @@ export function computeCompressionMetrics(
 	for (const view of views) {
 		const lobe = descriptor.spectral.kind === 'rgb' ? lobes(descriptor.shading, view, false) : null;
 		const exactRgb: [number, number, number] = [0, 0, 0];
+		const boundChannels: [number, number, number] = [0, 0, 0];
 		for (const event of events) {
+			const approxAngular = approximateAngularTerms(kernel, representation, event.direction, view);
 			if (event.kind === 'rgb') {
 				const { diffuse } = evaluateSurfaceSplit(lobe!, view, event.direction);
 				exactRgb[0] += diffuse[0] * event.linearRgb[0];
 				exactRgb[1] += diffuse[1] * event.linearRgb[1];
 				exactRgb[2] += diffuse[2] * event.linearRgb[2];
+				for (let c = 0; c < 3; c++) {
+					let approxKernel = 0;
+					for (let t = 0; t < kernel.terms.length; t++) {
+						approxKernel += kernel.terms[t]!.rgbFactor[c]! * approxAngular[t]!;
+					}
+					boundChannels[c]! += event.linearRgb[c]! * Math.abs(diffuse[c]! - approxKernel);
+				}
 			} else {
 				const scalar = kernel.exactSpectralScalar(event.direction, view, event.wavelengthNm);
 				const dual = projection(event.wavelengthNm);
 				exactRgb[0] += scalar * dual[0] * event.measure;
 				exactRgb[1] += scalar * dual[1] * event.measure;
 				exactRgb[2] += scalar * dual[2] * event.measure;
+				let approxScalar = 0;
+				for (let t = 0; t < kernel.terms.length; t++) {
+					approxScalar += kernel.terms[t]!.spectralFactor(event.wavelengthNm) * approxAngular[t]!;
+				}
+				for (let c = 0; c < 3; c++) {
+					boundChannels[c]! += event.measure * Math.abs(dual[c]!) * Math.abs(scalar - approxScalar);
+				}
 			}
 		}
 		const approximate = evaluateBoundedWithKernel(kernel, representation, view);
@@ -796,34 +812,10 @@ export function computeCompressionMetrics(
 		const errorNorm = norm3(error);
 		const referenceNorm = norm3([exactRgb[0], exactRgb[1], exactRgb[2]]);
 		const relativeL2 = errorNorm / Math.max(referenceNorm, 1e-12);
-		const boundChannels: [number, number, number] = [0, 0, 0];
-		for (const event of events) {
-			const approxAngular = approximateAngularTerms(kernel, representation, event.direction, view);
-			if (event.kind === 'rgb') {
-				const { diffuse } = evaluateSurfaceSplit(lobe!, view, event.direction);
-				for (let c = 0; c < 3; c++) {
-					let approxKernel = 0;
-					for (let t = 0; t < kernel.terms.length; t++) {
-						approxKernel += kernel.terms[t]!.rgbFactor[c]! * approxAngular[t]!;
-					}
-					boundChannels[c]! += event.linearRgb[c]! * Math.abs(diffuse[c]! - approxKernel);
-				}
-			} else {
-				const scalar = kernel.exactSpectralScalar(event.direction, view, event.wavelengthNm);
-				const dual = projection(event.wavelengthNm);
-				let approxScalar = 0;
-				for (let t = 0; t < kernel.terms.length; t++) {
-					approxScalar += kernel.terms[t]!.spectralFactor(event.wavelengthNm) * approxAngular[t]!;
-				}
-				for (let c = 0; c < 3; c++) {
-					boundChannels[c]! += event.measure * Math.abs(dual[c]!) * Math.abs(scalar - approxScalar);
-				}
-			}
-		}
 		const absoluteErrorBound = Math.max(...boundChannels);
 		const l1ErrorBound = boundChannels[0]! + boundChannels[1]! + boundChannels[2]!;
 		const viewMaxAbsoluteError = Math.max(...error.map((value) => Math.abs(value)));
-		const viewBoundHolds = viewMaxAbsoluteError <= absoluteErrorBound + 1e-12;
+		const viewBoundHolds = error.every((e, c) => Math.abs(e) <= boundChannels[c]! + 1e-12);
 		boundHolds = boundHolds && viewBoundHolds;
 		maxAbsoluteError = Math.max(maxAbsoluteError, viewMaxAbsoluteError);
 		maxRelativeError = Math.max(maxRelativeError, relativeL2);

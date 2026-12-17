@@ -23,6 +23,7 @@ import {
 	relightRgbLambertMoments,
 	relightSpectralLambertMoments,
 	resolveDiffuseKernel,
+	responseDescriptorKey,
 	supportsSeparableMoments,
 	type Dir,
 	type ResponseIncidentEvent,
@@ -302,6 +303,23 @@ describe('G4 Stage 4a response span, descriptors and fail-closed validation', ()
 		expect(codeOf(() => createResponseDescriptor(badTerm))).toBe('u-term-in-exchange');
 		const badSeparable = { ...coupled, terms: coupled.terms.map((term) => ({ ...term, separable: false })) };
 		expect(codeOf(() => createResponseDescriptor(badSeparable))).toBe('term-separability-mismatch');
+		expect(codeOf(() => createResponseDescriptor({
+			...lambert,
+			incidentEligible: false,
+			incidentWithheldReason: 'test withheld',
+		}))).toBe('incident-eligibility-mismatch');
+		expect(codeOf(() => createResponseDescriptor({
+			...lambert,
+			terms: lambert.terms.map((term) => ({ ...term, incidentEligible: false })),
+		}))).toBe('incident-eligibility-mismatch');
+		const lambertU = createResponseDescriptor({
+			...lambert,
+			class: 'U',
+			terms: termsFor('lambert-uncoupled', 'U'),
+		});
+		expect(responseDescriptorKey(lambertU)).not.toBe(responseDescriptorKey(lambert));
+		const mismatchedExact = { ...lambert, shading: COUPLED_SHADING };
+		expect(codeOf(() => evaluateExactKernelRgb(mismatchedExact, RGB_EVENTS[0]!.direction, VIEW))).toBe('lambert-has-specular-coupling');
 	});
 
 	it('evaluates exact events and separable moments equivalently, including relighting', () => {
@@ -422,7 +440,7 @@ describe('G4 Stage 4a bounded angular representations and error bounds', () => {
 		expect(customSeeds.seeds).toHaveLength(1);
 		expect(customSeeds.seeds[0]![0]).toBe(0);
 		expect(Object.isFrozen(accumulateSeparableMoments(lowrankLambert, RGB_EVENTS))).toBe(true);
-		expect(representationKernelCallsPerQuery(rank1)).toBe(2);
+		expect(representationKernelCallsPerQuery(rank1)).toBe(1);
 		expect(estimateRepresentationBytes(rank1).totalBytes).toBeLessThan(estimateRepresentationBytes(createDirectionalBinRepresentation(binsCoupled, RGB_EVENTS, { azimuthBins: 8, polarBins: 4 })).totalBytes);
 		for (const view of views) {
 			expect(maxDiff(evaluateBoundedRepresentation(lowrankLambert, rank1, view).rgb, evaluateExactResponse(lowrankLambert, RGB_EVENTS, view).rgb)).toBeLessThan(1e-12);
@@ -456,6 +474,9 @@ describe('G4 Stage 4a bounded angular representations and error bounds', () => {
 		expect(codeOf(() => createDirectionalBinRepresentation(binsCoupled, RGB_EVENTS, { azimuthBins: 16, polarBins: 8 }))).toBe('representation-basis-mismatch');
 		expect(codeOf(() => createDirectionalBinRepresentation(binsCoupled, RGB_EVENTS, { azimuthBins: 0, polarBins: 4 }))).toBe('invalid-azimuth-bins');
 		expect(codeOf(() => createLowRankRepresentation(lowrankLambert, RGB_EVENTS, { rank: 2 }))).toBe('representation-basis-mismatch');
+		for (const rank of [0, -1, Number.POSITIVE_INFINITY]) {
+			expect(codeOf(() => createLowRankRepresentation(lowrankLambert, RGB_EVENTS, { rank }))).toBe('invalid-rank');
+		}
 		expect(codeOf(() => createLowRankRepresentation(lowrankLambert, RGB_EVENTS, { rank: 1, seeds: [[0, 0, 1], [1, 0, 0]] }))).toBe('seed-count-mismatch');
 		expect(codeOf(() => createLowRankRepresentation(lowrankLambert, RGB_EVENTS, { rank: 1, seeds: [[1, 0, 0]] }))).toBe('below-horizon-direction');
 		const rank1 = createLowRankRepresentation(lowrankLambert, RGB_EVENTS, { rank: 1 });
