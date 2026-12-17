@@ -191,7 +191,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | E10 | Joint-field versus separate-channel spectral reconstruction | 4b | W4 | Compare · separate versus joint projection, signed difference |
 | E11 | Local and propagated caustic colour agree | 3c, 4c | W4, W7 | Verify · identical response policy and propagated RHS |
 | E12 | Bounded spectral projection and spectral first-bounce composition decided on evidence | 4c | W4 | Compare · U1 factorial evidence and owner-visible images |
-| E13 | Sufficient spectral products and relighting under material changes | 1b, 4a | W4 | Verify · equal four moments with unequal reflected spectra |
+| E13 | Sufficient spectral products and relighting under material changes | 1b, 4a | W4 | Verify · Stage 4a equal-four-moment witness with unequal reflected spectra and same-basis spectral Lambert relight error ≤1.8e−16; independent Stage 1b suite remains owning acceptance |
 | E14 | Wavelength continuity through dispersive eye suffixes | 4b, 4c | W4 | Compare · common-node quadrature versus RGB boundary, one dual |
 | E15 | Universal positive-bin conversion and per-wavelength clamp | 4b | W4 | Exclude · fixed bins do not guarantee gamut or prism order, quantify bin error |
 
@@ -200,18 +200,18 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
 | F1 | Directional records and gathers | 1, 3b, 4 | W3, W4 | Build · split across stages: exact incident direction/side/spectral provenance retention in Stage 1 (`incident-history.ts`), actual directional U query at 3b, and advanced response span/compression at 4. Standalone U evaluator withdrawn from Stage 1a. |
-| F2 | Sufficient moments for separable receivers | 4a | W4 | Compare · incident/exit factorization including layer attenuation |
-| F3 | Lambertian, coupled dielectric diffuse and Charlie sheen qualified independently | 4a, 4c | W4 | Build · U4, each target requires independent evidence |
+| F2 | Sufficient moments for separable receivers | 4a | W4 | Compare · Stage 4a Lambert and coupled separable moments match exact events to ≤4.0e−16 including coat attenuation; Charlie fails closed as non-separable |
+| F3 | Lambertian, coupled dielectric diffuse and Charlie sheen qualified independently | 4a, 4c | W4 | Build · Stage 4a direct-formula checks, substrate cap, coat, anisotropy and spectral crosses recorded; U4 owner presentation and real-fixture adoption remain 4c |
 | F4 | State-gated suffixes and terminal control | 1, 3b, 4c | W3 | Build · structural forward/reverse cut specification in Stage 1 (`path.ts`, `reverse-cut.ts`); actual eye walk and U3 fallback qualification at 3b/4c. |
 | F5 | Exclusive ownership across retained and explicit transport | 3a, 3b | W3 | Build · maximal Q run and unique first U, mixed terms |
 | F6 | Demonstrate each scattering sequence independently | 1b, 3b | W3 | Verify · structural enumeration then tagged physical comparisons |
 | F7 | No blanket coverage claims | 3c, 6a | W7 | Build · report omissions, unsupported terms and approximation |
-| F8 | Error-bounded angular compression for directional receivers | 4a | W4 | Compare · directional bins, joint low rank and exact held-out views |
+| F8 | Error-bounded angular compression for directional receivers | 4a | W4 | Compare · Stage 4a bins and joint low-rank Nyström compared on 20 held-out views with absolute-dual error bounds; Charlie selects rank-24 low rank with bins-40x20 as qualified comparator |
 | F9 | Separate ordinary and caustic closure scoring, accumulation and continuation eligibility | 3a, 3b | W3 | Build · exclude `B₀` and ordinary sources from extra walk |
 | F10 | NEE, emitter, throughput and ordinary-termination audit against G3 | 3b | W3 | Verify · closure remaining sheen, traversal and MIS provenance |
 | F11 | Connector state versus retained segment eligibility | 1, 3b | W3 | Build · structural per-link `T` qualification and `C` identity preservation in Stage 1 (`reverse-cut.ts`); traversal predicate switching at 3b. |
 | F12 | Primary hits and real pixel mask, filtering, fog and response banks | 3c, 6a | W7 | Build · replace whole tile, cover diffuse raster suffixes without overlap |
-| F13 | Joint directional-spectral support for Charlie and coupled receivers | 4a, 4c | W4 | Verify · swapped wavelength/direction, azimuth and max attenuation |
+| F13 | Joint directional-spectral support for Charlie and coupled receivers | 4a, 4c | W4 | Verify · Stage 4a swapped wavelength/direction, opposite-azimuth, coat and max-attenuation witnesses recorded; 4c integration and real-fixture verification remain |
 
 ### G · Adaptive diffuse exchange
 
@@ -426,3 +426,98 @@ these witnesses.
 
 **Stop at the candidate checkpoint for independent qualification.** Do not merge, enqueue, begin
 Stage 1b or authorize downstream implementation without explicit review disposition.
+
+## Stage 4a checkpoint record (2026-12-17)
+
+**Implementation.** Adds pure response-side modules `response-types.ts`, `response-span.ts`,
+`response.ts`, `response-eval.ts` and `response-compression.ts`, plus
+`stage-4a-qualification.ts`, focused unit tests and the reproduction runner. The span table covers
+six queries; the descriptor validator binds the three Stage 4a diffuse families (`lambert-uncoupled`,
+`coupled-dielectric-diffuse`, `charlie-sheen-layered`), Q/U term ownership, required moments,
+bounded angular bases and compression declarations. Exact RGB evaluation delegates to the actual
+`lobes` + `evaluateSurfaceSplit` evaluator; spectral evaluation uses the pinned shared-node basis,
+projection and upsampling. Separable moments, same-basis relighting and bounded directional-bin and
+joint low-rank representations are response-side contracts only. No Stage 3 transport, Stage 2c
+worker/page/statistics module or saved state was changed.
+
+**Obligation evidence.**
+
+- **F3 independent targets:** direct-formula checks match the actual evaluator to 0 (Lambert),
+  ≤3.67e−16 (coupled coated anisotropic) and ≤1.43e−17 (Charlie dielectric and Lambert bases).
+  The coupled substrate cap is active (`denom = 0.9245335`, capped channels
+  `[1, 0.8112199, 0.3785693]`) and matches to ≤1.92e−16; dry/coated and anisotropic-rotation gaps
+  are 0.1522 and 0.01506. Spectral scalar and event-response checks match to ≤3.75e−16; 0.5 nm
+  and 0.25 nm flat quadrature differ from the RGB kernel by ≤1.12e−15 and ≤3.53e−8 (the pinned
+  dual matrix uses 0.5 nm quadrature).
+- **F2 separable moments:** Lambert RGB and coupled RGB (including coat attenuation) match exact
+  event response to ≤3.94e−16; spectral Lambert and spectral coupled match to ≤4.99e−16.
+  Charlie accumulation fails closed with `non-separable-response`; its exact versus separable
+  max-attenuation error is 0.5839 (mean 0.1679). Omitting the coupled coat changes the comparator
+  by 0.3881.
+- **E13 equal moments with unequal reflected spectra:** five spectral lines yield two nonnegative
+  incident spectra with identical power and dual moments (max differences 0 and 3.47e−18) but
+  reflected spectra differing by relative gap 1.0. Their sufficient spectral-moment gap is
+  0.01288; fixed-material responses differ by 0.1274 and relit responses by 0.5756. Same-basis
+  spectral Lambert relighting matches the direct reference to ≤1.79e−16.
+- **F13 joint directional-spectral support:** swapping wavelength and direction gives coupled
+  exact-response gap 0.4010 and Charlie gap 0.5299, while channel-marginal controls fail by 0.2005
+  (coupled) and 0.3865 (Charlie); coupled remains separable (error ≤1.35e−16) and Charlie fails
+  closed. Opposite-azimuth Charlie gap is 0.6877 (0.6964 with coat); maximum-attenuation exact
+  versus separable error is 0.5839 and dry/coated gaps are 0.1522 (coupled) and 0.0519 (Charlie).
+- **F8 bounded angular compression:** 20 held-out views per field compare positive directional
+  bins and joint low-rank Nyström against exact events with error bounds integrated against
+  positive flux and absolute dual weights; all cases satisfy the bound. Gates are normalized RMS
+  ≤5%, p95 ≤10%, sentinel ≤10%, max relative error ≤10%. Lambert and coupled select exact rank-1
+  low rank (136 bytes; max error ≤3.99e−16) over bins. For Charlie, paired passing candidates are
+  `lowrank-24`, `lowrank-32`, `lowrank-40`, `bins-40x20`, `bins-48x24` and `bins-64x32`.
+  Non-monotonic bin error is retained as evidence: `bins-16x8` and `bins-32x16` fail the balanced
+  RMS gate (5.30% and 5.44%), while `bins-8x4` fails grazing-heavy RMS (16.43%). `lowrank-20`
+  fails grazing max relative error (10.05%). The selected representation is `lowrank-24`
+  (11,032 estimated bytes; balanced RMS 2.93%, max 5.90%; grazing RMS 2.89%, max 6.83%); the
+  qualified opposite-kind comparator is `bins-40x20` (38,488 bytes; balanced RMS 3.23%, max 6.41%;
+  grazing RMS 2.13%, max 2.99%). Spectral-line held-out checks on 30 test events keep both error
+  bounds: coupled rank-1 matches to 3.30e−16; Charlie `lowrank-24` has RMS 6.04% and max 10.52%
+  (exceeds the 5% RMS and 10% max gates), while `bins-40x20` passes with RMS 2.57% and max 5.29%.
+  The RGB-selected rank 24 is therefore field-specific and must be re-verified in Stage 4c.
+- **W4 witnesses and fail-closed guards:** the equal-flux normal/grazing coupled dielectric ratio
+  is 1.7225 for the declared parameters (`rho` 0.6, `f0` 0.04, roughness 0.25, `mu_i = 0.05`,
+  normal view); the original reported 4.8× parameters are not recorded in the repository, so this
+  is reported as a measured ratio, not an exact reconstruction. A C2 `wetBsdf` and
+  `evaluateCraftBsdfSplit` witness measures dry versus porous-wet and coated-film diffuse gaps of
+  0.2955 and 0.1728 at declared parameters; G3 `SurfaceShading` does not carry film coverage, so
+  wet descriptors and moments remain downstream. Opposite-azimuth Charlie/coat, dry/coated and
+  anisotropic-rotation gaps are recorded above. Fourteen guards reject missing span moments,
+  family/material mismatch, compression/basis mismatch, invalid events/directions, non-separable
+  Charlie moments, representation kind/parameter mismatches, absent bounded bases and mismatched
+  moment/representation descriptors. Unit tests additionally reject query/family/spectral
+  mismatches and validate approximate-kernel directions, wavelengths and representation binding.
+
+**Decision.** Retain `charlie-balanced-lowrank-24` / `charlie-grazing-lowrank-24` as the selected
+Charlie representation, with `bins-40x20` as the qualified positive-bin comparator; retain rank-1
+joint low rank for Lambert and coupled. Low-rank inverse construction declares a 1e−3 relative
+truncated-mode tolerance (`LOW_RANK_MODE_TOLERANCE`). Selection minimizes estimated storage among
+paired candidates passing every gate on both RGB fields; it does not weaken a gate for a failing
+candidate. Spectral-line evidence shows `bins-40x20` passes where `lowrank-24` fails, so adoption
+must match the selected representation to the measured field family in Stage 4c.
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-4a/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4/response.test.ts apps/editor/tests/lib/render/g4/stage-4a-qualification.test.ts
+npm run check -w @portfolio/editor
+npm run check:docs
+npx biome check apps/editor/src/lib/render/g4
+git diff --check
+```
+
+**Limitations and downstream handoff.** Qualification is deterministic synthetic evidence, not the
+separately held independent acceptance package. Wet film coverage is absent from G3
+`SurfaceShading`, so wet/dry film descriptors, moments and material admission remain downstream;
+the C2 primitive witness and dry versus coated gaps are measured here. Storage bytes are analytical estimates and kernel calls are counts,
+not measured runtime, GPU residency or worker high-water. Stage 3a/3b must consume these
+descriptors, fail-closed moments and bounded representations on retained incident measure while
+preserving Q/U term classes and absolute-dual error bounds. Stage 4b owns spectral-first
+projection, dispersive-eye-suffix replay and wet/coverage integration; Stage 4c owns U4
+presentation and verification on real material fixtures. No Stage 2c shared contract or worker,
+page, progressive or statistics module was touched.
