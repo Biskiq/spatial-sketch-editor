@@ -12,7 +12,7 @@
  * imported by the project-model root barrel: an F.2 envelope is reached through
  * its own package subpath.
  *
- * The Scene unit is Camera-free Scene 25: the world-local record grammar
+ * The Scene unit is Camera-free Scene 27: the world-local record grammar
  * (textures, materials, entities, clusters), the authored Look (palette, the
  * stylized or geographic Sky, Treatment, display response and meter hold) with
  * the navigation graph moved out to the Camera and Experience units, and native

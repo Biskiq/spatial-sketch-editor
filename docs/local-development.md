@@ -143,71 +143,28 @@ local switch fails closed.
 ```bash
 npm run test:local-dev   # stack identity, isolation, environment and port allocation
 npm run check:api        # API typecheck
-npm run test:api         # API contracts; needs DATABASE_URL (see below)
+npm run test:api:local   # API contracts against dev:local's PostgreSQL (stack must be running)
+npm run test:api         # API contracts against DATABASE_URL (host Postgres or CI)
 ```
+
+`npm run test:api:local` reads `.local/dev-stack.json`, checks that the
+`dev:local` PostgreSQL port accepts TCP connections, and runs the API suite
+against it; it does not read `.env`. Keep `npm run dev:local` running in
+another terminal while the tests run. To run focused API test files, pass them
+after `--`, for example `npm run test:api:local -- tests/save.test.mjs`; the
+script builds the API once and runs only those files.
 
 The local stack itself is ready for the owner's separate manual T2 review; no
 browser journey or Playwright acceptance is part of this command.
 
-## Alternative: Docker backend with a real R2 development bucket
-
-This predates `dev:local` and is **not** self-contained: it still uses the `R2_*`
-values in `.env` for uploads and reads. If you use it, point those at a
-development-only bucket — never the production bucket or keys.
-
-Install dependencies and create the local environment file if it does not exist.
-Then set the local values in `.env` (do not commit it):
-
-```bash
-npm install
-cp .env.example .env
-```
-
-Set a 32-byte `SESSION_KEY` and the `R2_*` values, with the editor's API origin:
-
-```env
-PUBLIC_API_ORIGIN=http://localhost:8787
-```
-
-One command builds the API image, starts PostgreSQL 16, applies every migration
-and returns once the API reports ready (`/health/ready` reaches the database):
-
-```bash
-npm run stack:up
-```
-
-Then run the editor natively, with Vite hot reload:
-
-```bash
-npm run dev
-```
-
-Open <http://localhost:5173>. The Compose stack
-([`docker-compose.yml`](../docker-compose.yml)) reads secrets from `.env` but
-always uses its own database and origins. Data lives in the `biskiq_pgdata`
-volume; the database is also reachable at
-`postgresql://biskiq:biskiq@localhost:5433/biskiq`. `BISKIQ_DB_PORT` and
-`BISKIQ_API_PORT` change the host ports; with a different API port, set
-`PUBLIC_API_ORIGIN` to match.
-
-```bash
-npm run stack:logs      # follow API, migration and database logs
-npm run stack:migrate   # re-apply migrations after adding one (idempotent)
-npm run stack:down      # stop; data is kept
-npm run stack:reset     # stop and delete the database volume
-npm run test:api:stack  # API suite against the Compose database
-```
-
-This legacy stack is shared by default: every checkout that does not set
-`BISKIQ_STACK`, `BISKIQ_DB_PORT` and `BISKIQ_API_PORT` uses the same project,
-image and volume. For parallel work prefer `dev:local`, whose isolation is
-automatic.
-
 ## Alternative: backend on a host Postgres
 
-Use a local Postgres database:
+Copy `.env.example` to `.env` and set the `SESSION_KEY` and `R2_*` storage
+values (never point local development at production storage). Then use a local
+Postgres database:
 
 ```bash
+cp .env.example .env
 brew services start postgresql@14
 createdb biskiq
 ```
@@ -241,7 +198,8 @@ npm run dev
 ```
 
 Open <http://localhost:5173>. The root scripts load `.env` automatically. This
-path still needs the `.env` `R2_*` storage configuration described above.
+path still needs the `.env` storage configuration from
+[`.env.example`](../.env.example).
 
 Stop Postgres when finished:
 
@@ -263,6 +221,6 @@ npm test        # the complete editor suite (all lanes)
 
 The API has its own gates: `npm run check:api` and `npm run test:api` (build plus
 every API contract; the persistence, Save, publication and auth-seam contracts
-need a reachable Postgres — `npm run test:api:stack` uses the legacy Compose
-database). Kernel packages have `check:layout-core`, `check:project-model` and
-`check:camera-core`.
+need a reachable Postgres — `npm run test:api:local` runs the suite against the
+`dev:local` PostgreSQL). Kernel packages have `check:layout-core`,
+`check:project-model` and `check:camera-core`.
