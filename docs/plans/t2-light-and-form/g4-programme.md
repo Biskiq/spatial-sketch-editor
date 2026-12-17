@@ -434,43 +434,53 @@ Stage 3a RHS, Stage 3b eye/U, Stage 3c rendering, saved schema or UX is added.
   correlation: merged SE **2** versus naive independent-cell SE **1.4142135623730951**. Repeated
   prototype transport clusters roots (2 clusters, df 1, ESS 1.7241379310344827). ESS/CIs are
   withheld on `rootScoresAvailable === false`, partial/collapsed rebins (`replay-required`),
-  incomplete or unequal replicates, mixture laws, heterogeneous laws and single-replicate
-  `rqmc-prefix` draws.
+  incomplete or unequal replicates, mixture laws, heterogeneous laws, single-replicate
+  `rqmc-prefix` draws, and multi-replicate `rqmc-prefix` draws without explicit root-to-replicate
+  assignment. Multi-replicate RQMC uses replicate-mean variance (df = R − 1) and withholds
+  clustered RQMC.
 - **Packed page codecs:** fixed 64-byte header + JSON metadata + Float32/Float64 payload with
-  FNV-1a checksum, page splitting under `maxPageBytes`, nonnegative-channel positivity guard and
-  signed-channel preservation. Zero-mean signed dipole round-trips negative lobes with max
-  absolute error **0**, weighted L1 relative error **0** and declared precision bound **0**;
-  `NaN`/`Infinity` are withheld as `nonfinite-field-value`; negative nonnegative-channel values
-  are withheld; corrupt checksums fail closed.
+  FNV-1a checksum over the fixed header (checksum bytes skipped), JSON metadata and payload; page
+  splitting under `maxPageBytes`, nonnegative-channel positivity guard and signed-channel
+  preservation. Uint16 dimension/cell-count overflow, duplicate cell ids, payload-length
+  mismatch, invalid precision bytes, malformed metadata and short buffers fail closed. Zero-mean
+  signed dipole round-trips negative lobes with max absolute error **0**, weighted L1 relative
+  error **0** and declared precision bound **0**; `NaN`/`Infinity` are withheld as
+  `nonfinite-field-value`; negative nonnegative-channel values are withheld.
 - **Bounded worker delivery and lifecycle:** G4 progressive jobs run through the existing
   four-family `InstallSnapshot` / `RequestProduct` / `Cancel` / `Release` host and client with
   `snapshotKey` and `partitionGeneration` identity checks; mismatched tokens reject as
-  `snapshot-key-mismatch` / `partition-generation-mismatch`. Mid-chunk cancellation drops staged
-  progress, leaves the prior generation readable and releases staged bytes. Worker crash retires
-  all handles (`liveHandles === 0`) and recovers on a replacement worker.
+  `snapshot-key-mismatch` / `partition-generation-mismatch`. Page codec/transfer buffers are
+  reserved through capacity and ownership before encoding and released with the bounded host
+  leases. Mid-chunk cancellation drops staged progress and reports the received root count,
+  leaves the prior generation readable and releases staged bytes. Worker crash retires all
+  handles (`liveHandles === 0`) and recovers on a replacement worker.
 - **Single capacity and lifetime authority:** every session, chunk staging lease, scratch,
-  generation and old+new swap coexistence is charged to `optics/capacity.ts` and
-  `OwnershipLedger`. Pre-allocation refusal returns `allocation-refused` with required bytes
-  **9808** and leaves capacity used/peak at **0**. Old+new swap coexistence is **10592 bytes** with
-  swap peak **30208 bytes** in the shared qualification run. External
-  `ownership.releaseResident(handle)` synchronously drops buffers: typed-array bytes **0**, ledger
-  bytes **0**, subsequent reads/publishes fail closed as `store-released`.
+  generation, page transfer and old+new swap coexistence is charged to `optics/capacity.ts` and
+  `OwnershipLedger`. Session CPU estimate equals the capacity plan (including event-store bytes),
+  and chunk leases include sparse staging reservations. Pre-allocation refusal returns
+  `allocation-refused` with required bytes **9936** and leaves capacity used/peak at **0**.
+  Old+new swap coexistence is **10592 bytes** with swap peak **30464 bytes** in the shared
+  qualification run. External `ownership.releaseResident(handle)` synchronously drops
+  generation/chunk buffers and handles: typed-array bytes **0**, ledger bytes **0**, subsequent
+  reads/publishes fail closed as `store-released`.
 - **B3 V1 geometry:** `buildV1ReceiverGeometry` builds receiver cells from real V1
-  `OpticalScene` occurrences. Contact cuts on a 4×4 floor under a 1×1×1 closed box expose
-  **14.999995999995999 m²** floor (4 contact cuts) and **20.999995999996003 m²** total. A 2×2
-  alpha-cutout plane covers **2.9842529296875 m²** with bounded-quadrature error bound
-  **0.0157470703125 m²** across 3 masked cells. Mirrored instances keep parity **−1** and
+  `OpticalScene` occurrences. Planar patches share chart frames and face links (no isolated
+  1-cell charts on floors), triangle matching checks perpendicular plane distance, and alpha
+  cutouts use conservative clipped geometry plus texel coverage bounds. Contact cuts on a 4×4
+  floor under a 1×1×1 closed box expose **14.999995999995999 m²** floor (4 contact cuts) and
+  **20.999995999996003 m²** total. A 2×2 alpha-cutout plane covers **2.999755859375 m²** with
+  error bound **0.03125 m²** across 4 masked cells. Mirrored instances keep parity **−1** and
   determinant sign **−1**; face links never cross occurrence, side or barrier group. Chart seams
   remain **identity-only**; non-identity transforms and unproved continuity are rejected.
 
-**Isolated worker probe (one run, own OS process).** Heap before **62,024,000 bytes**, peak
-**71,325,512 bytes**, high-water **9,301,512 bytes** (~8.87 MiB). Session estimate **9808 bytes**,
-measured typed-array bytes **112**, ledger bytes **12,192** (ledger minus typed-array **12,080**),
-swap peak **20,400**, coexistence **10,592**. Chunk latencies **1.657 / 0.597 ms**; publish
-latencies **2.355 / 0.581 ms**; cancellation staged/released waste **64 / 64 bytes**; released
-typed-array bytes **0**. Worker install latency **1.107 ms**; milestone latencies **3.241 /
-1.685 ms**; 2 pages / **642 bytes**; `liveHandlesAfterRelease` **0**; chunks processed **2**;
-capacity used after release `{cpu: 0, gpu: 0}`, peak `{cpu: 23504, gpu: 0}`. These are single-run
+**Isolated worker probe (one run, own OS process).** Heap before **56,859,464 bytes**, peak
+**65,841,272 bytes**, high-water **8,981,808 bytes** (~8.57 MiB). Session estimate **9936 bytes**,
+measured typed-array bytes **112**, ledger bytes **12,320** (ledger minus typed-array **12,208**),
+swap peak **20,528**, coexistence **10,592**. Chunk latencies **1.904 / 0.507 ms**; publish
+latencies **3.035 / 0.580 ms**; cancellation staged/released waste **48 / 48 bytes**; released
+typed-array bytes **0**. Worker install latency **1.422 ms**; milestone latencies **4.115 /
+1.447 ms**; 2 pages / **642 bytes**; `liveHandlesAfterRelease` **0**; chunks processed **2**;
+capacity used after release `{cpu: 0, gpu: 0}`, peak `{cpu: 23856, gpu: 0}`. These are single-run
 isolated-process samples, not browser Web Worker measurements.
 
 **Reproduction commands (repo root).**

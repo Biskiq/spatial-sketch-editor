@@ -201,23 +201,27 @@ a human Stage 1 exit review after Stage 1b.
   `replay-required`; balanced IID SE **0.6454972243679028**, CI **[0.44573974323951315,
   4.554260256760487]**, ESS **3.3333333333333335**; merged-cell SE **2** vs naive **1.4142135623730951**
   preserving root correlation; prototype clustering gives 2 clusters, df 1 and ESS
-  1.7241379310344827; signed dipole codec max absolute error **0**, weighted L1 relative error
-  **0**, `NaN` withheld as `nonfinite-field-value`; pre-allocation refusal `allocation-refused` at
-  **9808 bytes** with capacity used/peak **0**; swap coexistence **10592 bytes** and swap peak
-  **30208 bytes**; external `releaseResident` leaves typed-array and ledger bytes **0** and fails
-  closed as `store-released`; V1 contact cuts expose **14.999995999995999 m²** floor (4 cuts) and
-  **20.999995999996003 m²** total, alpha cutout covers **2.9842529296875 m²** with error bound
-  **0.0157470703125 m²**, mirrored parity/determinant **−1**, seams **identity-only**. Isolated
-  worker probe (one child OS process run): heap high-water **9,301,512 bytes** (~8.87 MiB),
-  session estimate **9808 bytes**, typed-array bytes **112**, ledger bytes **12,192**, swap peak
-  **20,400**, coexistence **10,592**, chunk latencies **1.657 / 0.597 ms**, publish latencies
-  **2.355 / 0.581 ms**, cancellation waste **64 / 64 bytes**, worker install **1.107 ms**,
-  milestone latencies **3.241 / 1.685 ms**, 2 pages / **642 bytes**, `liveHandlesAfterRelease`
-  **0**, capacity used after release `{cpu: 0, gpu: 0}`, peak `{cpu: 23504, gpu: 0}`. Limits:
-  deterministic synthetic qualification plus a small real V1 geometry corpus, not independent
-  custody evidence; isolated probe is a child OS process, not a browser Web Worker; heap
-  high-water is sampled process heap and latency varies run to run; packed pages use fixed header
-  plus JSON metadata and Float32/Float64 payloads without compression; non-finite values and
+  1.7241379310344827; multi-replicate `rqmc-prefix` requires explicit root assignment and uses
+  replicate-mean variance (df = R − 1), while clustered RQMC is withheld; signed dipole codec
+  max absolute error **0**, weighted L1 relative error **0**, `NaN` withheld as
+  `nonfinite-field-value`; pre-allocation refusal `allocation-refused` at **9936 bytes** with
+  capacity used/peak **0**; swap coexistence **10592 bytes** and swap peak **30464 bytes**;
+  external `releaseResident` leaves typed-array and ledger bytes **0** and fails closed as
+  `store-released`; V1 contact cuts expose **14.999995999995999 m²** floor (4 cuts) and
+  **20.999995999996003 m²** total, planar patches share chart frames and face links, alpha
+  cutout covers **2.999755859375 m²** with error bound **0.03125 m²**, mirrored
+  parity/determinant **−1**, seams **identity-only**. Isolated worker probe (one child OS process
+  run): heap high-water **8,981,808 bytes** (~8.57 MiB), session estimate **9936 bytes**,
+  typed-array bytes **112**, ledger bytes **12,320**, swap peak **20,528**, coexistence **10,592**,
+  chunk latencies **1.904 / 0.507 ms**, publish latencies **3.035 / 0.580 ms**, cancellation
+  waste **48 / 48 bytes**, worker install **1.422 ms**, milestone latencies **4.115 / 1.447 ms**,
+  2 pages / **642 bytes**, `liveHandlesAfterRelease` **0**, capacity used after release
+  `{cpu: 0, gpu: 0}`, peak `{cpu: 23856, gpu: 0}`. Limits: deterministic synthetic qualification
+  plus a small real V1 geometry corpus, not independent custody evidence; isolated probe is a
+  child OS process, not a browser Web Worker; heap high-water is sampled process heap and
+  latency varies run to run; packed pages use fixed header plus JSON metadata and
+  Float32/Float64 payloads without compression (checksum covers fixed header, metadata and
+  payload; overflow, malformed metadata and short buffers fail closed); non-finite values and
   negative nonnegative channels are withheld; chart seams remain identity-only; provisional
   previews are refused by default integration; collapsed/inherited history is withheld unless
   replay or certified bounds are supplied. Stage 3a handoff: D1 fine operator/RHS coupling must
