@@ -586,6 +586,8 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 			message.deviceGeneration !== pending.token.deviceGeneration ||
 			message.snapshotId !== pending.snapshotId ||
 			message.snapshotId !== accepted?.snapshotId ||
+			message.token.snapshotKey !== accepted?.snapshotKey ||
+			message.token.partitionGeneration !== accepted?.partitionGeneration ||
 			accepted === null ||
 			realm !== acceptedRealm ||
 			!sameCompleteEpoch(message.epoch, pending.token.epoch) ||
@@ -839,6 +841,9 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 			token.dependencySignature !== accepted.dependencySignature
 		)
 			return rejectNow('snapshot-identity-mismatch');
+		if (token.snapshotKey !== accepted.snapshotKey) return rejectNow('snapshot-key-mismatch');
+		if (token.partitionGeneration !== accepted.partitionGeneration)
+			return rejectNow('partition-generation-mismatch');
 		if (
 			token.deviceGeneration !== currentDeviceGeneration ||
 			accepted.deviceGeneration !== currentDeviceGeneration

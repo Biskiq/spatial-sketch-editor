@@ -133,7 +133,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | --- | --- | --- | --- | --- |
 | B1 | Independent pilot, concentration and curvature detection | 2b | W2 | Build · discovery, independent finer probe and held-out sweep |
 | B2 | Sparse refinement with world covered area and uncertainty | 2b | W2 | Build · 2:1 closure and bounded coverage quadrature where exact clipping fails |
-| B3 | Surface ownership, connected components, chart boundaries | 2b | W2 | Build · Stage 2b ownership, connected components and identity seam proofs (non-identity, scale mismatch and overlap rejected); V1 contact, alpha and parity remain Stage 2a/2c integration evidence |
+| B3 | Surface ownership, connected components, chart boundaries | 2b, 2c | W2 | Build · Stage 2b ownership, connected components and identity seam proofs; Stage 2c V1 `OpticalScene` witnesses cover contact cuts, alpha-cutout quadrature and mirrored-instance parity with identity-only seams retained |
 | B4 | Bounded tile/cell allocation | 2b, 6a | W2, W8 | Build · deterministic best-first under memory, work and depth limits |
 | B5 | Non-planar, non-rectangular, patch-crossing charts | 2b | W2 | Build · common area maps across cells, patches and footprints |
 | B6 | Noise-corrected contrasts and independent split-half curvature | 2b | W2 | Build · test false splits in noise and missed subcell concentrations |
@@ -391,6 +391,124 @@ while resolving Stage 2a raw histories into the Stage 2b receiver mesh/field con
 carrying any non-identity seam transform or additional receiver-class evidence required by the
 consumer. Retain shared test fixtures with P4 historical evidence consolidation without weakening
 these witnesses.
+
+## Stage 2c checkpoint record (2026-12-17)
+
+**Implementation.** Adds `receiver-bridge.ts`, `receiver-replay.ts`, `receiver-progressive.ts`,
+`receiver-statistics.ts`, `receiver-epochs.ts`, `receiver-page-codec.ts`,
+`receiver-worker-delivery.ts` and `receiver-v1-geometry.ts`, plus optional `snapshotKey` /
+`partitionGeneration` identity fields in the existing I1/I2 bounded protocol, validation, host and
+client. Reconstruction leaves, D1 exchange, D2 solver levels and I2 residency remain separate. No
+Stage 3a RHS, Stage 3b eye/U, Stage 3c rendering, saved schema or UX is added.
+
+**Obligation evidence.**
+
+- **C1 / C3 bridge and milestone invariance:** `resolveReceiverHistoryFromClosedRoots` resolves
+  Stage 2a closed roots into `RawReceiverField` plus retained events and per-root scores without
+  copying D1/D2/I2 structures. `verifyRawReceiverFieldScaling` enforces `fluxBase = roots · area ·
+  densityBase`; `verifyReconstructedFieldScaling` enforces per-root mean `totalFluxBase = Σ area ·
+  densityBase`; tampered raw flux is withheld as `raw-field-scaling-mismatch`. Chunk-split (2+2)
+  and monolithic (4) progressive milestones produce identical reconstructed cells, sources,
+  diagnostics and raw cells: max absolute difference **0**.
+- **C9 full-history bandwidth:** each milestone re-evaluates `evaluateBandwidthSchedule(plan,
+  cellId, N_i)` over the entire retained history. At N=4 the milestone radius is
+  **0.8908987181403394 m**, equal to the schedule radius (drift **0**). The Stage 2b
+  `runProgressiveKde` negative control drifts **14.4573%** from final bandwidth on the same spot
+  field.
+- **W2 replay closure:** `replayRefinementByEvents` replays retained raw events onto the refined
+  mesh and matches fresh refined resolution exactly (max absolute difference **0**);
+  `replayRefinementByFineSums` covers exact fine sufficient sums. Collapsed mass-only history is
+  withheld as **`replay-required`** unless an explicit certified collapsed bound is supplied;
+  fractional `inheritedCount` in `[0, roots]` round-trips into deferred reconstruction and is
+  withheld without a certified inherited-count bound.
+- **B8 / C8 pilots and provisional separation:** `createPilotEpochRegistry` allocates fresh
+  `discovery` / `split-a` / `split-b` / `training` epochs per source, rejects shared measurement
+  epochs, shared design epochs and shared randomization ids, and keeps pilot totals separate from
+  reported estimation totals. `buildPilotProvisionalPreview` tags raw and reconstructed fields
+  `status: 'provisional'`; default `buildDeferredReconstructionField` refuses with
+  `provisional-not-permitted` and default `integrateReconstructedFieldFootprints` refuses with
+  `provisional-field-not-permitted` unless `allowProvisional: true` is passed.
+- **ESS, CIs and root-correlation merge:** balanced IID replicates give SE **0.6454972243679028**,
+  CI **[0.44573974323951315, 4.554260256760487]** (df 3, t=3.182446305284263) and ESS
+  **3.3333333333333335**; Student-t CDF/quantile checks pass. Merged cells preserve root
+  correlation: merged SE **2** versus naive independent-cell SE **1.4142135623730951**. Repeated
+  prototype transport clusters roots (2 clusters, df 1, ESS 1.7241379310344827). ESS/CIs are
+  withheld on `rootScoresAvailable === false`, partial/collapsed rebins (`replay-required`),
+  incomplete or unequal replicates, mixture laws, heterogeneous laws, single-replicate
+  `rqmc-prefix` draws, and multi-replicate `rqmc-prefix` draws without explicit root-to-replicate
+  assignment. Multi-replicate RQMC uses replicate-mean variance (df = R − 1) and withholds
+  clustered RQMC.
+- **Packed page codecs:** fixed 64-byte header + JSON metadata + Float32/Float64 payload with
+  FNV-1a checksum over the fixed header (checksum bytes skipped), JSON metadata and payload; page
+  splitting under `maxPageBytes`, nonnegative-channel positivity guard and signed-channel
+  preservation. Uint16 dimension/cell-count overflow, duplicate cell ids, payload-length
+  mismatch, invalid precision bytes, malformed metadata and short buffers fail closed. Zero-mean
+  signed dipole round-trips negative lobes with max absolute error **0**, weighted L1 relative
+  error **0** and declared precision bound **0**; `NaN`/`Infinity` are withheld as
+  `nonfinite-field-value`; negative nonnegative-channel values are withheld.
+- **Bounded worker delivery and lifecycle:** G4 progressive jobs run through the existing
+  four-family `InstallSnapshot` / `RequestProduct` / `Cancel` / `Release` host and client with
+  `snapshotKey` and `partitionGeneration` identity checks; mismatched tokens reject as
+  `snapshot-key-mismatch` / `partition-generation-mismatch`. Page codec/transfer buffers are
+  reserved through capacity and ownership before encoding and released with the bounded host
+  leases. Mid-chunk cancellation drops staged progress and reports the received root count,
+  leaves the prior generation readable and releases staged bytes. Worker crash retires all
+  handles (`liveHandles === 0`) and recovers on a replacement worker.
+- **Single capacity and lifetime authority:** every session, chunk staging lease, scratch,
+  generation, page transfer and old+new swap coexistence is charged to `optics/capacity.ts` and
+  `OwnershipLedger`. Session CPU estimate equals the capacity plan (including event-store bytes),
+  and chunk leases include sparse staging reservations. Pre-allocation refusal returns
+  `allocation-refused` with required bytes **9936** and leaves capacity used/peak at **0**.
+  Old+new swap coexistence is **10592 bytes** with swap peak **30464 bytes** in the shared
+  qualification run. External `ownership.releaseResident(handle)` synchronously drops
+  generation/chunk buffers and handles: typed-array bytes **0**, ledger bytes **0**, subsequent
+  reads/publishes fail closed as `store-released`.
+- **B3 V1 geometry:** `buildV1ReceiverGeometry` builds receiver cells from real V1
+  `OpticalScene` occurrences. Planar patches share chart frames and face links (no isolated
+  1-cell charts on floors), triangle matching checks perpendicular plane distance, and alpha
+  cutouts use conservative clipped geometry plus texel coverage bounds. Contact cuts on a 4×4
+  floor under a 1×1×1 closed box expose **14.999995999995999 m²** floor (4 contact cuts) and
+  **20.999995999996003 m²** total. A 2×2 alpha-cutout plane covers **2.999755859375 m²** with
+  error bound **0.03125 m²** across 4 masked cells. Mirrored instances keep parity **−1** and
+  determinant sign **−1**; face links never cross occurrence, side or barrier group. Chart seams
+  remain **identity-only**; non-identity transforms and unproved continuity are rejected.
+
+**Isolated worker probe (one run, own OS process).** Heap before **56,859,464 bytes**, peak
+**65,841,272 bytes**, high-water **8,981,808 bytes** (~8.57 MiB). Session estimate **9936 bytes**,
+measured typed-array bytes **112**, ledger bytes **12,320** (ledger minus typed-array **12,208**),
+swap peak **20,528**, coexistence **10,592**. Chunk latencies **1.904 / 0.507 ms**; publish
+latencies **3.035 / 0.580 ms**; cancellation staged/released waste **48 / 48 bytes**; released
+typed-array bytes **0**. Worker install latency **1.422 ms**; milestone latencies **4.115 /
+1.447 ms**; 2 pages / **642 bytes**; `liveHandlesAfterRelease` **0**; chunks processed **2**;
+capacity used after release `{cpu: 0, gpu: 0}`, peak `{cpu: 23856, gpu: 0}`. These are single-run
+isolated-process samples, not browser Web Worker measurements.
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-2c/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4 apps/editor/tests/lib/render/optics
+npm run check -w @portfolio/editor
+npm run check:docs
+npx biome check apps/editor/src/lib/render/g4 apps/editor/src/lib/render/optics
+npx vitest run --mode arch apps/editor/tests/arch
+npm run build
+git diff --check
+```
+
+**Limitations and Stage 3a handoff.** Qualification is deterministic synthetic evidence plus a
+small real V1 geometry corpus, not the separately held independent acceptance package. The
+isolated probe runs the bounded host/client in a child OS process, not a browser Web Worker; heap
+high-water is sampled process heap, and latency varies run to run. Packed pages use a fixed header
+plus JSON metadata and Float32/Float64 payloads without compression; non-finite values and
+negative nonnegative channels are withheld. Chart seams remain identity-only; any non-identity
+seam transform requires an explicit validated transform before a consumer may use it. Pilot
+previews are provisional and refused by default integration; collapsed/inherited history remains
+withheld unless replay or explicit certified bounds are supplied. Stage 3a owns D1 fine operator /
+RHS coupling and must consume the Stage 2c raw/reconstructed fields, packed pages, worker
+host/client, capacity/ownership hooks and V1 geometry builder without adding a second scheduler,
+protocol or memory allowance. Stage 3b eye/U and Stage 3c rendering/compositing remain out of
+scope.
 
 ## DeepSeek handoff
 

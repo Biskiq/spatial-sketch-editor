@@ -77,10 +77,24 @@ export type BoundedSnapshotIntegration = {
 	readonly signal: AbortSignal;
 };
 
+export type BoundedHostLease = {
+	readonly raw: string;
+	readonly tokenId: number;
+	readonly snapshotGeneration: number;
+};
+
+export type BoundedLeaseReleaseReason = 'release' | 'cancel' | 'snapshot-superseded' | 'dispose';
+
 export type BoundedWorkerHostOptions = {
 	/** Optional fixed realm; when omitted the first valid install establishes it. */
 	readonly realm?: number;
 	readonly maxPageBytes?: number;
+	/** Optional accounting hook before a lease is recorded; return false to refuse. */
+	readonly onLeaseAllocated?: (lease: BoundedHostLease) => boolean | void;
+	/** Optional accounting hook after a lease is retired by the host. */
+	readonly onLeaseReleased?: (
+		lease: BoundedHostLease & { readonly reason: BoundedLeaseReleaseReason },
+	) => void;
 	/**
 	 * Build geometry/coverage/textures from the changed buffers. Return false
 	 * or throw to refuse the snapshot; the previous snapshot then stays
@@ -187,6 +201,10 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			dependencySignature:
 				typeof message.dependencySignature === 'string' ? message.dependencySignature : '',
 			snapshotId: typeof message.snapshotId === 'string' ? message.snapshotId : '',
+			...(typeof message.snapshotKey === 'string' ? { snapshotKey: message.snapshotKey } : {}),
+			...(typeof message.partitionGeneration === 'string'
+				? { partitionGeneration: message.partitionGeneration }
+				: {}),
 			manifestHash: typeof message.manifest?.hash === 'string' ? message.manifest.hash : '',
 			ok,
 			...(reason === undefined ? {} : { reason }),
@@ -201,6 +219,14 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		send(response, transferListOfResponse(response));
 	}
 
+	function retireLease(raw: string, reason: BoundedLeaseReleaseReason): boolean {
+		const lease = leases.get(raw);
+		if (lease === undefined) return false;
+		leases.delete(raw);
+		options.onLeaseReleased?.({ ...lease, reason });
+		return true;
+	}
+
 	function cancelTokensFromOldSnapshot(nextSnapshotId: string): void {
 		for (const token of [...activeTokens.values()]) {
 			if (token.snapshotId === nextSnapshotId && token.snapshotGeneration === snapshotGeneration)
@@ -208,7 +234,7 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			token.cancelled = true;
 			token.controller.abort('snapshot-superseded');
 			activeTokens.delete(token.id);
-			for (const lease of token.leases) leases.delete(lease);
+			for (const lease of token.leases) retireLease(lease, 'snapshot-superseded');
 		}
 	}
 
@@ -270,12 +296,11 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		// touch a newer snapshot's lease, even if a raw name were reused.
 		for (const [raw, lease] of [...leases]) {
 			if (lease.snapshotGeneration < snapshotGeneration) {
-				leases.delete(raw);
-				counters.releasedLeases += 1;
+				if (retireLease(raw, 'snapshot-superseded')) counters.releasedLeases += 1;
 			}
 		}
 		for (const raw of message.released) {
-			if (leases.delete(raw)) counters.releasedLeases += 1;
+			if (retireLease(raw, 'release')) counters.releasedLeases += 1;
 		}
 	}
 
@@ -313,6 +338,9 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			token.dependencySignature !== snapshot.dependencySignature
 		)
 			return 'snapshot-identity-mismatch';
+		if (token.snapshotKey !== snapshot.snapshotKey) return 'snapshot-key-mismatch';
+		if (token.partitionGeneration !== snapshot.partitionGeneration)
+			return 'partition-generation-mismatch';
 		if (token.deviceGeneration !== snapshot.deviceGeneration) return 'generation-mismatch';
 		const recipeError = validRecipe(message.recipe);
 		if (recipeError !== null) return recipeError;
@@ -372,14 +400,16 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			snapshotId: currentSnapshot.snapshotId,
 			epoch: currentSnapshot.epoch,
 		});
-		const allocateLease = (): string => {
+		const allocateLease = (): string | null => {
 			leaseSerial += 1;
 			const raw = `lease-${record.snapshotGeneration}-${leaseSerial}`;
-			leases.set(raw, {
+			const lease: HostLease = {
 				raw,
 				snapshotGeneration: record.snapshotGeneration,
 				tokenId: record.id,
-			});
+			};
+			if (options.onLeaseAllocated?.(lease) === false) return null;
+			leases.set(raw, lease);
 			record.leases.add(raw);
 			return raw;
 		};
@@ -387,6 +417,7 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			if (!current() || record.headerSeen || record.lastPage >= 0) return false;
 			if (!validHeaderShape(header, message.recipe, maxPageBytes)) return false;
 			const lease = allocateLease();
+			if (lease === null) return false;
 			record.headerSeen = true;
 			const response: ProductResponse = {
 				...baseResponse(),
@@ -408,6 +439,7 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			if (!validPageShape(page, message.recipe, maxPageBytes) || page.page <= record.lastPage)
 				return false;
 			const lease = allocateLease();
+			if (lease === null) return false;
 			record.lastPage = page.page;
 			record.final = page.final;
 			record.payloadPages = page.payload === undefined ? record.payloadPages + 1 : 0;
@@ -494,7 +526,7 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 		record.cancelRequested = true;
 		record.controller.abort(message.reason ?? 'cancelled');
 		activeTokens.delete(record.id);
-		for (const lease of record.leases) leases.delete(lease);
+		for (const lease of record.leases) retireLease(lease, 'cancel');
 		counters.cancelled += 1;
 		// A durable token whose producer already returned has nothing left to settle.
 		if (record.settled) record.sendCancelled();
@@ -510,8 +542,7 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 				counters.rejectedReleases += 1;
 				continue;
 			}
-			leases.delete(raw);
-			counters.releasedLeases += 1;
+			if (retireLease(raw, 'release')) counters.releasedLeases += 1;
 		}
 	}
 
@@ -553,6 +584,7 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			token.controller.abort('disposed');
 		}
 		activeTokens.clear();
+		for (const raw of [...leases.keys()]) retireLease(raw, 'dispose');
 		leases.clear();
 		snapshot = null;
 	}
