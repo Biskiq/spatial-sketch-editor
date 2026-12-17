@@ -128,6 +128,7 @@ export type AcceptedDomain = {
 	readonly snapshotKey: string;
 	readonly partitionGeneration: string;
 	getSnapshot(): AcceptedSnapshot;
+	listLeaves(): readonly DomainLeaf[];
 	listLeafIds(): readonly string[];
 	listDomainKeys(): readonly string[];
 	resolvePoint(
@@ -247,6 +248,7 @@ export function createAcceptedDomain(
 		snapshotKey,
 		partitionGeneration: partition.partitionGeneration,
 		getSnapshot: () => freezeContract(record.snapshot),
+		listLeaves: () => freezeContract([...record.partition.leaves]),
 		listLeafIds: () => freezeContract([...leafIds]),
 		listDomainKeys: () => freezeContract([...domainKeys]),
 		resolveLeaf(leafId: string, expectedPartitionGeneration?: string): SupportResolutionResult {
