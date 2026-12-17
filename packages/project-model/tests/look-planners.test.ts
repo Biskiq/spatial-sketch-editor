@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { AcceptedSnapshot, AuthoringIntent } from '@portfolio/project-model/f4';
 import type { SceneMaterialInstance } from '@portfolio/project-model/scene';
 import { SCENE_UNIT_FORMAT_VERSION, SCENE_SKY_DEFAULT, UNIT_SOURCE_KIND, UNIT_SOURCE_VERSION, skyFromPreset, type CameraFreeSceneDocument, type ProjectEnvelope, type SceneEnvironment } from '@portfolio/project-model/units';
-import { SCENE_LOOK_APPLY_KIND, SCENE_LOOK_RESTORE_KIND, SCENE_TREATMENT_SET_KIND, createSceneLookApplyPlanner, createSceneLookRestorePlanner, createSceneTreatmentSetPlanner } from '@portfolio/project-model/units/planning';
+import { SCENE_ENVIRONMENT_SET_KIND, SCENE_LOOK_APPLY_KIND, SCENE_LOOK_RESTORE_KIND, SCENE_SKY_UPDATE_KIND, SCENE_TREATMENT_SET_KIND, createSceneEnvironmentSetPlanner, createSceneLookApplyPlanner, createSceneLookRestorePlanner, createSceneSkyUpdatePlanner, createSceneTreatmentSetPlanner } from '@portfolio/project-model/units/planning';
 import { createUnitProject } from './__fixtures__/unit-envelope';
 
 const MATERIAL: SceneMaterialInstance = { id: 'finish-1', name: 'Coral paint', base: { catalogue: 'plaster-warm' }, overrides: { color: '#ee6c4d', roughness: 0.8 } };
@@ -274,3 +274,103 @@ function requireRisoSky() {
 		groundColor: '#3d5a80'
 	};
 }
+
+describe('scene-environment-set', () => {
+	const set = () => createSceneEnvironmentSetPlanner();
+
+	it('writes a fresh preset start, preserving the Studio heading', async () => {
+		const outcome = await plan(set(), SCENE_ENVIRONMENT_SET_KIND, { preset: 'golden-hour' }, {
+			sky: skyFromPreset('studio', 137)
+		});
+		expect(outcome.kind).toBe('prepared');
+		if (outcome.kind !== 'prepared') return;
+		expect(outcome.candidate!.source.units.scene.data.environment?.sky).toEqual(
+			skyFromPreset('golden-hour', 137)
+		);
+	});
+
+	it('keeps the Treatment through a preset write and through Studio', async () => {
+		const dusk = await plan(set(), SCENE_ENVIRONMENT_SET_KIND, { preset: 'dusk' }, { treatment: 'clay' });
+		expect(dusk.kind).toBe('prepared');
+		if (dusk.kind === 'prepared') {
+			expect(dusk.candidate!.source.units.scene.data.environment).toEqual({
+				treatment: 'clay',
+				sky: skyFromPreset('dusk', 0)
+			});
+		}
+
+		const studio = await plan(set(), SCENE_ENVIRONMENT_SET_KIND, { preset: 'studio' }, {
+			treatment: 'clay',
+			sky: structuredClone(skyFromPreset('dusk', 0))
+		});
+		expect(studio.kind).toBe('prepared');
+		if (studio.kind === 'prepared') {
+			expect(studio.candidate!.source.units.scene.data.environment).toEqual({ treatment: 'clay' });
+		}
+	});
+
+	it('removes the environment entirely when Studio drops the last field', async () => {
+		const outcome = await plan(set(), SCENE_ENVIRONMENT_SET_KIND, { preset: 'studio' }, {
+			sky: structuredClone(skyFromPreset('daylight', 0))
+		});
+		expect(outcome.kind).toBe('prepared');
+		if (outcome.kind === 'prepared') {
+			expect('environment' in outcome.candidate!.source.units.scene.data).toBe(false);
+		}
+	});
+
+	it('answers no-change for Studio on Studio and for a Sky equal to its start', async () => {
+		expect(await plan(set(), SCENE_ENVIRONMENT_SET_KIND, { preset: 'studio' })).toMatchObject({
+			kind: 'rejected',
+			code: 'no-change'
+		});
+		expect(
+			await plan(set(), SCENE_ENVIRONMENT_SET_KIND, { preset: 'daylight' }, {
+				sky: structuredClone(skyFromPreset('daylight', 0))
+			})
+		).toMatchObject({ kind: 'rejected', code: 'no-change' });
+	});
+
+	it('treats the current preset as Reset on an edited Sky', async () => {
+		const base = skyFromPreset('daylight', 0);
+		const edited = { ...base, skyColor: '#010101', exposure: 1.05 };
+		const reset = await plan(set(), SCENE_ENVIRONMENT_SET_KIND, { preset: 'daylight' }, { sky: edited });
+		expect(reset.kind).toBe('prepared');
+		if (reset.kind !== 'prepared') return;
+		expect(reset.candidate!.source.units.scene.data.environment?.sky).toEqual(
+			skyFromPreset('daylight', 0)
+		);
+		expect(reset.candidate!.changes).toEqual([
+			{ kind: 'scene.environment.updated', subjectIds: [], fields: ['environment'] }
+		]);
+	});
+});
+
+describe('Scene 9 Sky patch planner', () => {
+	it('refuses the retired Paper choice and admits only heading edits in Studio', async () => {
+		expect(await plan(createSceneEnvironmentSetPlanner(), SCENE_ENVIRONMENT_SET_KIND, { preset: 'paper' }))
+			.toMatchObject({ kind: 'rejected', code: 'invalid-payload' });
+		expect(await plan(createSceneSkyUpdatePlanner(), SCENE_SKY_UPDATE_KIND, { time: 12 }))
+			.toMatchObject({ kind: 'rejected', code: 'unsupported-operation' });
+		const result = await plan(createSceneSkyUpdatePlanner(), SCENE_SKY_UPDATE_KIND, { heading: 45 });
+		expect(result.kind === 'prepared' && result.candidate!.source.units.scene.data.environment?.sky)
+			.toEqual(skyFromPreset('studio', 45));
+	});
+
+	it('merges one nested Moon field and validates the merged Sky', async () => {
+		const sky = skyFromPreset('moonlit', 151);
+		const environment = { sky, treatment: 'clay' } as const;
+		const result = await plan(createSceneSkyUpdatePlanner(), SCENE_SKY_UPDATE_KIND, { moon: { strength: 0.6 } }, environment);
+		expect(result.kind === 'prepared' && result.candidate!.source.units.scene.data.environment).toEqual({
+			sky: { ...sky, moon: { ...sky.moon, strength: 0.6 } },
+			treatment: 'clay'
+		});
+		for (const patch of [{}, { moon: {} }, { preset: 'dusk' }, { time: 24 }, { moon: { color: '#FFFFFF' } }]) {
+			expect(await plan(createSceneSkyUpdatePlanner(), SCENE_SKY_UPDATE_KIND, patch, environment))
+				.toMatchObject({ kind: 'rejected', code: 'invalid-payload' });
+		}
+		expect(
+			await plan(createSceneSkyUpdatePlanner(), SCENE_SKY_UPDATE_KIND, { heading: 151 }, environment)
+		).toMatchObject({ kind: 'rejected', code: 'no-change' });
+	});
+});

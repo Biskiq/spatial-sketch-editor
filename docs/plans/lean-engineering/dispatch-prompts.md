@@ -193,7 +193,7 @@ Scope:
    - apps/editor/tests/lib/authoring/stage/slice/slice-cap-performance.test.ts (unasserted CPU benchmark in fast lane)
    - apps/editor/tests/lib/authoring/stage/stage-pick-differential.test.ts and its stage-pick-baseline.json fixture
 2. Prune optimization-parity and work-observer scaffolding:
-   - Delete `t1s06-*` work-observer tests (9 files across apps/editor/tests/lib/layout/ and packages/layout-core/tests/) and `packages/layout-core/tests/ml11a-single-base.test.ts`. Extract only non-counter behavioral invariants not already covered by core layout-core tests.
+   - Delete `t1s06-*` work-observer tests (9 files across apps/editor/tests/lib/layout/ and packages/layout-core/tests/) and the single-base `ml11a` work-observer test. Extract only non-counter behavioral invariants not already covered by core layout-core tests.
    - Audit the 10 remaining `p23b*` files in `packages/layout-core/tests/`: preserve core component-scoping and topology-crossing behavioral invariants in `layout-topology-components.test.ts` / `layout-curve-distance-and-crossing.test.ts`, and delete redundant unpruned shadow-oracle differential files.
 3. Move & deduplicate misplaced package tests that import ZERO `$lib/` editor code:
    - Move the 7 zero-editor-import files from `apps/editor/tests/lib/project-model/` (`scene-operation-planners.test.ts`, `finish-planners.test.ts`, `group-operation-planners.test.ts`, `colour-coat.test.ts`, `light-operation-planners.test.ts`, `scene-look-schema.test.ts`, `shipped-model-files.test.ts`) into `packages/project-model/tests/`, deduplicating `shipped-model-files` vs `shipped-model-pins` and `scene-look-schema` vs `scene-look-codec`.

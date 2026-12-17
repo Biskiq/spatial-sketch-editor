@@ -28,9 +28,9 @@ import type { LayoutRegion } from '@portfolio/layout-core/wall';
 import type { AcceptedSnapshot, AuthoringIntent, DomainPlanner } from '@portfolio/project-model/f4';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import type { CameraFreeSceneDocument } from '@portfolio/project-model/units';
-import { admitUnitProject, createUnitProject } from '../authoring/__fixtures__/unit-envelope-fixtures';
-import { groupedSceneFixture, showcaseRigFixture } from '../../../../../packages/project-model/tests/__fixtures__/grouped-scene';
-import { g1DocumentWithRooms, g1RoomPolygon } from '../../../../../packages/layout-core/tests/__fixtures__/layout-g1-fixtures';
+import { admitUnitProject, createUnitProject } from './__fixtures__/unit-envelope';
+import { groupedSceneFixture, showcaseRigFixture } from './__fixtures__/grouped-scene';
+import { g1DocumentWithRooms, g1RoomPolygon } from './__fixtures__/layout-g1-fixtures';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 
 const PROJECT_ID = 'project-groups';

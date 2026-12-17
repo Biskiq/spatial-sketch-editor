@@ -19,7 +19,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { cloneFixtureDocument } from './__fixtures__/load-fixture-scene';
-import { freshCapture } from '../../layout-core/tests/__fixtures__/layout-id-capture';
+import { freshCapture } from './__fixtures__/layout-id-capture';
 import { FLOOR_SUPPORT_TOLERANCES, floorSupportSnapshotOf, queryFloorSupports, chooseFloorSupport, type FloorSupportCandidate } from '@portfolio/layout-core/room';
 import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';

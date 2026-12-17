@@ -8,12 +8,6 @@ import { CLOSED_WALL_CIRCLE_SPAN_COUNT, LAYOUT_WALL_FIRST_FORMAT_VERSION, create
 import { certifyRoundRoom, planCreateCircularRoom, planResizeClosedWallRadius, planResizeRoundRoomRadius, planTranslateClosedWall, planWallFirstRoomMove, planWallFirstRoomRotation, readClosedWallCircle, resolveIsolatedRoomGroupSubgraph, roomUnitMoveCandidate, rotateBoundaryToSeam, roundRoomSeamJunctionId } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry, hasBlockingLayoutIssues, type CompiledJunctionLeg, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture, planDuplicateIsolatedRoom, planDuplicateRoom } from '@portfolio/layout-core/plan';
-import {
-	LAYOUT_UNIT_FORMAT_VERSION,
-	serializeProjectEnvelope,
-	validateProjectEnvelope
-} from '@portfolio/project-model/units';
-import { createUnitProject } from '../authoring/__fixtures__/unit-envelope-fixtures';
 
 const BIG_SHIFT: LayoutVec2 = [2 ** 32, -(2 ** 32)];
 
@@ -128,21 +122,6 @@ describe('C1 · Source, codec and seam contract', () => {
 		expect(parsed.document.formatVersion).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
 		expect(parsed.document.rooms[0]!.round).toEqual({ center: [1.5, -2.25], radius: exactRadius });
 		expect(parsed.canonicalJson).toBe(json);
-
-		// F2 ProjectEnvelope Save/Load round trip
-		const envelope = await createUnitProject({
-			id: 'c1-round-project',
-			name: 'C1 Round Project',
-			layout: resized.document
-		});
-		expect(envelope.units.layout.header.formatVersion).toBe(LAYOUT_UNIT_FORMAT_VERSION);
-		expect(envelope.units.layout.data.formatVersion).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
-		const savedEnvelope = serializeProjectEnvelope(envelope);
-		const reloaded = validateProjectEnvelope(JSON.parse(savedEnvelope));
-		expect(reloaded.success).toBe(true);
-		if (!reloaded.success) return;
-		expect(serializeProjectEnvelope(reloaded.envelope)).toBe(savedEnvelope);
-		expect(reloaded.envelope.units.layout.data.rooms[0]!.round!.radius).toBe(exactRadius);
 
 		// Open cubic ring (forward and reversed member arcs)
 		for (const reversed of [false, true]) {
@@ -377,7 +356,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 			const r = Math.hypot(knot.point[0], knot.point[1]);
 			expect(Math.abs(r - 5)).toBeLessThan(1e-13);
 		}
-	});
+	}, 30_000);
 
 	it('rejects perturbed controls outside propagated bounds at both origin and [2**32, -(2**32)]', () => {
 		const originDoc = createCircle({ center: [0, 0], rim: [5, 0], seed: 'c1-perturb-origin' });

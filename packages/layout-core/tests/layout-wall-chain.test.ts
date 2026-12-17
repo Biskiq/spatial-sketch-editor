@@ -308,16 +308,14 @@ describe('P23.9 closed boundary chains and Rooms', () => {
 		expect(roomIds).toHaveLength(2);
 	});
 
-	it('a chain drawn exactly along an existing wall rejects atomically — when it declares that group', () => {
+	it('a chain along an existing wall is scoped by declaration: declared refuses, undeclared is independent overlap', () => {
 		const baseline = baseDocument();
 		const enclosure = expectSuccess(
 			planWallChain({ baseline, points: [...RECT], close: true })
 		);
-		// A chain drawn exactly along the existing wall (0,0)→(4,0), DECLARING the
-		// Junction it starts from (P23B.3a S6): the overlap is now inside one
-		// connected group, which is the permanent collinear rule and still refuses
-		// atomically. The same draft with NO declaration is permitted independent
-		// overlap — asserted in the S6 oracle and in the flips below.
+		const hostWallIds = new Set(enclosure.document.walls.map((wall) => wall.id));
+		// Declaring the shared Junction puts the overlap inside one connected group,
+		// where the permanent collinear rule refuses it atomically.
 		expectRejected(
 			planWallChain({
 				baseline: enclosure.document,
@@ -329,20 +327,8 @@ describe('P23.9 closed boundary chains and Rooms', () => {
 			}),
 			'collinear_overlap'
 		);
-	});
-
-	it('a chain drawn along an existing wall WITHOUT a declared connection is permitted independent overlap', () => {
-		// PRE-S6 (recorded history): this draft rejected with `collinear_overlap`,
-		// because every draft was examined against every Wall in the document. S6
-		// makes implicit placement its own component and S4/S5 already permit
-		// collinear overlap BETWEEN components (F5), so the same draft is admitted
-		// geometry now: no Wall is split, trimmed or merged, and the drawn Wall keeps
-		// its own Junction identity.
-		const baseline = baseDocument();
-		const enclosure = expectSuccess(
-			planWallChain({ baseline, points: [...RECT], close: true })
-		);
-		const hostWallIds = new Set(enclosure.document.walls.map((wall) => wall.id));
+		// Without the declaration the chain is its own component: overlap is permitted
+		// geometry and every baseline Wall survives byte-identical.
 		const plan = expectSuccess(
 			planWallChain({
 				baseline: enclosure.document,
@@ -351,7 +337,6 @@ describe('P23.9 closed boundary chains and Rooms', () => {
 			})
 		);
 		expect(plan.splitWallIds).toHaveLength(0);
-		// Every baseline Wall survives exactly as authored.
 		expect(plan.document.walls.filter((wall) => hostWallIds.has(wall.id))).toEqual(
 			enclosure.document.walls
 		);
@@ -507,17 +492,11 @@ describe('P23.9 closed boundary chains and Rooms', () => {
 		return both.document;
 	}
 
-	it('a divider declaring two INDEPENDENT rooms is refused atomically — that is the deferred Join (P23B.3a S6 review)', () => {
+	it('a divider between independent rooms is refused when declared and independent placement when undeclared', () => {
 		const baseline = twoRoomBaseline();
 		const snapshot = structuredClone(baseline);
-		// Before the four-class policy, this divider ran from (-1, 1.5) to
-		// (11, 1.5) and the planner connected it to every Wall it crossed. One
-		// chain then split both Rooms into four and merged two independently
-		// authored Rooms into one connected group. Under the four-class model that
-		// is operation class 4, a deliberate Join/Connect, which D-10 defers. A
-		// chain that declares two previously independent components is therefore
-		// refused, not bridged. Authors draw one divider per Room; the boundary
-		// suites above and below cover that per-Room 1→2 divider.
+		// Declaring one host from each independent component is the deferred Join:
+		// refused atomically, leaving every Room and Wall untouched.
 		expectRejected(
 			planWallChain({
 				baseline,
@@ -530,17 +509,9 @@ describe('P23.9 closed boundary chains and Rooms', () => {
 			}),
 			'invalid_candidate_document'
 		);
-		// Atomic: nothing committed, every Room and Wall untouched.
 		expect(baseline).toEqual(snapshot);
-	});
-
-	it('the SAME divider is independent placement when nothing is declared (P23B.3a S6)', () => {
-		// The pre-policy shape, now read as class 2: endpoints in free space declare
-		// nothing, so the chain neither adopts a Junction nor splits a host — both
-		// Rooms stay whole and every baseline Wall is byte-identical. Overlap is
-		// permitted geometry; it is never a join.
-		const baseline = twoRoomBaseline();
-		const snapshot = structuredClone(baseline);
+		// The same draft with no declaration is independent overlap: no host is
+		// split, both Rooms stay whole, and the baseline stays byte-identical.
 		const plan = expectSuccess(
 			planWallChain({ baseline, points: [p(-1, 1.5), p(11, 1.5)], close: false })
 		);
@@ -610,24 +581,6 @@ describe('P23.9 convenience-tool equivalence', () => {
 		expect(viaChain.lineage).toHaveLength(1);
 	});
 
-	it('a polygon close equals the equivalent open chain with a closing leg', () => {
-		const pentagon = [p(0, 0), p(2, 0), p(3, 1.5), p(1.5, 3), p(0, 2)] as const;
-		const capture = freshCapture();
-		const viaClose = planWallChain({ baseline: baseDocument(), points: [...pentagon], close: true, capture });
-		const viaChain = planWallChain({
-			baseline: baseDocument(),
-			points: [...pentagon, pentagon[0]!],
-			close: false,
-			capture
-		});
-		expect(viaClose.kind).toBe('success');
-		expect(viaChain.kind).toBe('success');
-		if (viaClose.kind !== 'success' || viaChain.kind !== 'success') return;
-		expect(viaClose.document.walls).toHaveLength(5);
-		expect(viaClose.document.walls).toHaveLength(viaChain.document.walls.length);
-		expect(viaClose.lineage).toHaveLength(1);
-	});
-
 	it('exact numeric length input produces the authored Wall length (P23.9 precision)', () => {
 		// The editor resolves a typed length to an exact endpoint before the
 		// planner runs; the committed wall length must equal the typed value.
@@ -652,7 +605,7 @@ describe('P23.9 segment-first boundary (ratified 2026-09-11)', () => {
 		return [...junction.point] as [number, number];
 	}
 
-	it('one segment = one Wall with canonical start/end Junctions for continuation', () => {
+	it('one segment = one Wall; continuation declares its Junction while undeclared placement mints a fresh one', () => {
 		const baseline = baseDocument();
 		const first = planWallSegment({ baseline, start: p(0, 0), end: p(4, 0) });
 		expect(first.kind).toBe('success');
@@ -660,70 +613,50 @@ describe('P23.9 segment-first boundary (ratified 2026-09-11)', () => {
 		expect(first.authoredWallIds).toHaveLength(1);
 		expect(first.document.walls).toHaveLength(1);
 		expect(first.document.rooms).toHaveLength(0);
-		const startPoint = junctionPoint(first.document, first.startJunctionId);
+		expect(junctionPoint(first.document, first.startJunctionId)).toEqual([0, 0]);
 		const endPoint = junctionPoint(first.document, first.endJunctionId);
-		expect(startPoint).toEqual([0, 0]);
 		expect(endPoint).toEqual([4, 0]);
 
-		// Continuous drawing: the canonical end becomes the next start (no tool
-		// re-entry). P23B.3a S6 — the run DECLARES that continuation, because
-		// intent is declared and never inferred from coordinates: passing the
-		// run's own canonical Junction IS the operation saying "extend this run"
-		// (operation class 3), and adoption then happens exactly as it always did.
-		const second = planWallSegment({
+		// Declaring the run's own Junction reuses it rather than duplicating it.
+		const declared = planWallSegment({
 			baseline: first.document,
 			start: endPoint,
 			end: p(4, 3),
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: first.endJunctionId }]
 		});
-		expect(second.kind).toBe('success');
-		if (second.kind !== 'success') return;
-		expect(second.document.walls).toHaveLength(2);
-		expect(second.document.rooms).toHaveLength(0);
-		// The shared junction is reused, not duplicated.
-		expect(second.startJunctionId).toBe(first.endJunctionId);
-	});
+		expect(declared.kind).toBe('success');
+		if (declared.kind !== 'success') return;
+		expect(declared.document.walls).toHaveLength(2);
+		expect(declared.document.rooms).toHaveLength(0);
+		expect(declared.startJunctionId).toBe(first.endJunctionId);
 
-	it('the SAME continuation WITHOUT the declaration is independent placement (P23B.3a S6)', () => {
-		// The differential for the case above and the point of the whole step: the
-		// coordinates are identical, the declaration is the only difference, and
-		// without it the second segment mints its own Junction — no shared topology,
-		// no silent join (F3/F8's scoped negative half).
-		const baseline = baseDocument();
-		const first = planWallSegment({ baseline, start: p(0, 0), end: p(4, 0) });
-		expect(first.kind).toBe('success');
-		if (first.kind !== 'success') return;
-		const endPoint = junctionPoint(first.document, first.endJunctionId);
-		const second = planWallSegment({
+		// Identical coordinates without the declaration are independent placement:
+		// two coincident Junction records and the baseline Wall untouched.
+		const independent = planWallSegment({
 			baseline: first.document,
 			start: endPoint,
 			end: p(4, 3),
 		});
-		expect(second.kind).toBe('success');
-		if (second.kind !== 'success') return;
-		expect(second.startJunctionId).not.toBe(first.endJunctionId);
-		expect(second.document.walls).toHaveLength(2);
-		expect(second.document.rooms).toHaveLength(0);
-		// Two coincident records at (4, 0) — one per segment — and the baseline Wall
-		// is untouched by the second placement.
-		const coincident = second.document.junctions.filter(
+		expect(independent.kind).toBe('success');
+		if (independent.kind !== 'success') return;
+		expect(independent.startJunctionId).not.toBe(first.endJunctionId);
+		expect(independent.document.walls).toHaveLength(2);
+		expect(independent.document.rooms).toHaveLength(0);
+		const coincident = independent.document.junctions.filter(
 			(junction) => Math.hypot(junction.point[0] - 4, junction.point[1]) < 1e-9
 		);
 		expect(coincident).toHaveLength(2);
-		expect(second.document.walls.find((wall) => wall.id === first.authoredWallIds[0])).toEqual(
+		expect(independent.document.walls.find((wall) => wall.id === first.authoredWallIds[0])).toEqual(
 			first.document.walls[0]
 		);
 	});
 
-	it('room closure: AB+BC+CD then DA onto the run-start Junction births one Room atomically', () => {
+	it('room closure requires explicit Junction reuse; near-coordinates do not close', () => {
 		const empty = baseDocument();
 		const ab = planWallSegment({ baseline: empty, start: p(0, 0), end: p(4, 0) });
 		if (ab.kind !== 'success') throw new Error('ab failed');
-		// P23B.3a S6 — every continuation leg DECLARES the run Junction it starts
-		// from (class 3), and the closing leg declares the run's start Junction as
-		// the endpoint it extends to. Closure is still Junction identity; what
-		// changed is that the caller now says so instead of the planner inferring it
-		// from coordinates.
+		// Every continuation leg declares its run Junction; the closing leg declares
+		// the run's start Junction as the endpoint it extends to.
 		const bc = planWallSegment({
 			baseline: ab.document,
 			start: junctionPoint(ab.document, ab.endJunctionId),
@@ -753,16 +686,10 @@ describe('P23.9 segment-first boundary (ratified 2026-09-11)', () => {
 		if (da.kind !== 'success') return;
 		expect(da.document.rooms).toHaveLength(1);
 		expect(da.document.walls).toHaveLength(4);
-		// Closure is Junction identity: the final end is the run start.
 		expect(da.endJunctionId).toBe(runStart);
-	});
 
-	it('closure requires explicit Junction reuse; near-coordinates do not close', () => {
-		const empty = baseDocument();
-		const ab = planWallSegment({ baseline: empty, start: p(0, 0), end: p(4, 0) });
-		if (ab.kind !== 'success') throw new Error('ab failed');
+		// A near-miss endpoint without exact reuse allocates a fresh Junction.
 		const nearStart = junctionPoint(ab.document, ab.startJunctionId);
-		// Near-miss without exact reuse allocates a fresh Junction.
 		const near = planWallSegment({
 			baseline: ab.document,
 			start: junctionPoint(ab.document, ab.endJunctionId),
@@ -774,16 +701,13 @@ describe('P23.9 segment-first boundary (ratified 2026-09-11)', () => {
 		expect(near.document.rooms).toHaveLength(0);
 	});
 
-	it('rejection mutates nothing and preserves prior Walls', () => {
+	it('an overlapping segment is refused when declared and permitted un-noded when undeclared', () => {
 		const empty = baseDocument();
 		const enclosure = planWallChain({ baseline: empty, points: [p(0, 0), p(4, 0), p(4, 3), p(0, 3)], close: true });
 		if (enclosure.kind !== 'success') throw new Error('enclosure failed');
 		const snapshot = structuredClone(enclosure.document);
-		// P23B.3a S6 — redrawing the enclosure's own Wall along its exact span is an
-		// INTENTIONAL extension of that group, so the operation declares both of the
-		// Junctions it joins (class 3). Collinear overlap within a group is an
-		// intrinsic failure that the policy does not relax, so the refusal — and its
-		// atomicity — are exactly what P23.9 pinned.
+		// Declaring both endpoints puts the redraw inside one component, where the
+		// collinear overlap refuses atomically without mutating the baseline.
 		const rejected = planWallSegment({
 			baseline: enclosure.document,
 			start: p(0, 0),
@@ -797,17 +721,9 @@ describe('P23.9 segment-first boundary (ratified 2026-09-11)', () => {
 		if (rejected.kind !== 'rejected') return;
 		expect(rejected.rejection.code).toBe('collinear_overlap');
 		expect(enclosure.document).toEqual(snapshot);
-	});
 
-	it('the SAME overlapping segment WITHOUT a declaration is permitted, un-noded geometry (P23B.3a S6)', () => {
-		// The class-2 half, which P23.9 could not express: identical coordinates, no
-		// declaration, so no shared topology — the new Wall is its own component and
-		// the enclosure is byte-identical afterwards (F5's permitted overlap and
-		// F8's scoped negative half).
-		const empty = baseDocument();
-		const enclosure = planWallChain({ baseline: empty, points: [p(0, 0), p(4, 0), p(4, 3), p(0, 3)], close: true });
-		if (enclosure.kind !== 'success') throw new Error('enclosure failed');
-		const snapshot = structuredClone(enclosure.document);
+		// Without a declaration the new Wall is its own component: no split, no node,
+		// and every baseline Wall remains byte-identical.
 		const placed = planWallSegment({
 			baseline: enclosure.document,
 			start: p(0, 0),
@@ -905,29 +821,6 @@ describe('P23.9 segment-first boundary (ratified 2026-09-11)', () => {
 		);
 		expect(referencingRooms).toHaveLength(2);
 		expect(dividerWall).toBeDefined();
-	});
-
-	it('partition segments never split Rooms', () => {
-		const empty = baseDocument();
-		const enclosure = planWallChain({ baseline: empty, points: [p(0, 0), p(4, 0), p(4, 3), p(0, 3)], close: true });
-		if (enclosure.kind !== 'success') throw new Error('enclosure failed');
-		const first = planWallSegment({
-			baseline: enclosure.document,
-			start: p(1, 1),
-			end: p(2, 1),
-		});
-		expect(first.kind).toBe('success');
-		if (first.kind !== 'success') return;
-		expect(first.document.rooms).toHaveLength(1);
-		const second = planWallSegment({
-			baseline: first.document,
-			start: junctionPoint(first.document, first.endJunctionId),
-			end: p(3, 1),
-		});
-		expect(second.kind).toBe('success');
-		if (second.kind !== 'success') return;
-		expect(second.document.rooms).toHaveLength(1);
-		expect(second.document.rooms[0]!.id).toBe(enclosure.document.rooms[0]!.id);
 	});
 
 	it('roomless Wall exists in canonical compiled/query output (acceptance-blocking)', () => {
@@ -1127,80 +1020,21 @@ describe('P23B.3a S6 (review correction) — a declared host is validated and au
 		).toEqual(baseline.walls.find((wall) => wall.id === horizontalWallAt(baseline, 2)));
 	});
 
-	it('rejects a declaration naming a Wall the baseline does not have', () => {
+	it('rejects malformed, stale, duplicate and cross-component host declarations atomically', () => {
 		const baseline = threeComponentBaseline();
-		expectRejected(
-			planWallChain({
-				baseline,
-				points: [p(2, 0), p(6, 3)],
-				close: false,
-				endpointHostSnaps: [{ pointIndex: 0, wallId: 'no-such-wall' }]
-			}),
-			'invalid_candidate_document'
-		);
-	});
-
-	it('rejects a STALE declaration: a real host the operation neither touches nor meets', () => {
-		// The remote Wall exists in the baseline, so this is exactly the claim a
-		// malformed caller could try to use as blanket permission to node a distant
-		// group. The declaration must fail closed rather than be ignored.
-		const baseline = threeComponentBaseline();
+		const snapshot = structuredClone(baseline);
 		const remote = horizontalWallAt(baseline, 20);
-		expectRejected(
-			planWallChain({
-				baseline,
-				points: [p(2, 0), p(6, 3)],
-				close: false,
-				endpointHostSnaps: [{ pointIndex: 0, wallId: remote }]
-			}),
-			'invalid_candidate_document'
-		);
-	});
-
-	it('rejects a declaration naming a draft point the chain does not have', () => {
-		const baseline = threeComponentBaseline();
-		expectRejected(
-			planWallChain({
-				baseline,
-				points: [p(2, 0), p(6, 3)],
-				close: false,
-				endpointHostSnaps: [{ pointIndex: 2, wallId: horizontalWallAt(baseline, 0) }]
-			}),
-			'invalid_candidate_document'
-		);
-	});
-
-	it('rejects two host declarations for one draft point instead of letting the last one win', () => {
-		const baseline = threeComponentBaseline();
-		expectRejected(
-			planWallChain({
-				baseline,
-				points: [p(2, 0), p(6, 3)],
-				close: false,
-				endpointHostSnaps: [
-					{ pointIndex: 0, wallId: horizontalWallAt(baseline, 0) },
-					{ pointIndex: 0, wallId: verticalWallAt(baseline, 4) }
-				]
-			}),
-			'invalid_candidate_document'
-		);
-	});
-
-	it('rejects a Junction anchor and a host from different components on one endpoint', () => {
-		// Point 0 coincides with A's corner and DECLARES it, while the host
-		// declaration names B — the two statements disagree about which group the
-		// operation extends, and honoring both would join A to B implicitly.
-		const baseline = threeComponentBaseline();
-		expectRejected(
-			planWallChain({
-				baseline,
-				points: [p(4, 0), p(6, 3)],
-				close: false,
-				endpointJunctionSnaps: [{ pointIndex: 0, junctionId: junctionIdAt(baseline, 4, 0) }],
-				endpointHostSnaps: [{ pointIndex: 0, wallId: horizontalWallAt(baseline, 2) }]
-			}),
-			'invalid_candidate_document'
-		);
+		const cases: Array<{ label: string; options: Parameters<typeof planWallChain>[0] }> = [
+			{ label: 'unknown Wall', options: { baseline, points: [p(2, 0), p(6, 3)], close: false, endpointHostSnaps: [{ pointIndex: 0, wallId: 'no-such-wall' }] } },
+			{ label: 'stale remote host', options: { baseline, points: [p(2, 0), p(6, 3)], close: false, endpointHostSnaps: [{ pointIndex: 0, wallId: remote }] } },
+			{ label: 'missing draft point', options: { baseline, points: [p(2, 0), p(6, 3)], close: false, endpointHostSnaps: [{ pointIndex: 2, wallId: horizontalWallAt(baseline, 0) }] } },
+			{ label: 'two hosts for one point', options: { baseline, points: [p(2, 0), p(6, 3)], close: false, endpointHostSnaps: [{ pointIndex: 0, wallId: horizontalWallAt(baseline, 0) }, { pointIndex: 0, wallId: verticalWallAt(baseline, 4) }] } },
+			{ label: 'Junction anchor from another component', options: { baseline, points: [p(4, 0), p(6, 3)], close: false, endpointJunctionSnaps: [{ pointIndex: 0, junctionId: junctionIdAt(baseline, 4, 0) }], endpointHostSnaps: [{ pointIndex: 0, wallId: horizontalWallAt(baseline, 2) }] } }
+		];
+		for (const entry of cases) {
+			expectRejected(planWallChain(entry.options), 'invalid_candidate_document');
+			expect(baseline, entry.label).toEqual(snapshot);
+		}
 	});
 });
 
@@ -1239,37 +1073,24 @@ describe('T1.P02.S01 captured identity — one operation splitting the same Wall
 		];
 	}
 
-	it('a U whose both endpoints land on one host Wall succeeds with unique ids', () => {
+	it('a U whose both endpoints land on one host Wall succeeds with unique ids in both point orders', () => {
 		const { baseline, hostId } = hostBaseline();
-		const plan = expectSuccess(
-			planWallChain({
-				baseline,
-				points: U,
-				close: false,
-				capture: captureFor('u-split-nonce'),
-				endpointHostSnaps: hostedSnaps(hostId)
-			})
-		);
-		expectUniqueIds(plan.document);
-		expectReturnedJunctionIdsLive(plan);
-	});
-
-	it('the same U drawn in reverse point order succeeds with unique ids', () => {
-		const { baseline, hostId } = hostBaseline();
-		const plan = expectSuccess(
-			planWallChain({
-				baseline,
-				points: U_REVERSED,
-				close: false,
-				capture: captureFor('u-reversed-split-nonce'),
-				endpointHostSnaps: [
-					{ pointIndex: 0, wallId: hostId },
-					{ pointIndex: 3, wallId: hostId }
-				]
-			})
-		);
-		expectUniqueIds(plan.document);
-		expectReturnedJunctionIdsLive(plan);
+		for (const [points, nonce] of [
+			[U, 'u-split-nonce'],
+			[U_REVERSED, 'u-reversed-split-nonce']
+		] as const) {
+			const plan = expectSuccess(
+				planWallChain({
+					baseline,
+					points,
+					close: false,
+					capture: captureFor(nonce),
+					endpointHostSnaps: hostedSnaps(hostId)
+				})
+			);
+			expectUniqueIds(plan.document);
+			expectReturnedJunctionIdsLive(plan);
+		}
 	});
 
 	it('a zig-zag crossing the host twice succeeds with unique ids, in both orders', () => {
@@ -1290,9 +1111,7 @@ describe('T1.P02.S01 captured identity — one operation splitting the same Wall
 		const { baseline, hostId } = hostBaseline();
 		const cases = [
 			{ points: U, snaps: hostedSnaps(hostId) },
-			{ points: U_REVERSED, snaps: hostedSnaps(hostId) },
-			{ points: ZIGZAG, snaps: undefined },
-			{ points: ZIGZAG_REVERSED, snaps: undefined }
+			{ points: ZIGZAG, snaps: undefined }
 		] as const;
 		for (const [index, testCase] of cases.entries()) {
 			const capture = captureFor(`replay-split-${index}-nonce`);

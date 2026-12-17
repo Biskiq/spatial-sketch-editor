@@ -18,8 +18,8 @@ import { planRemoveSpace, type LayoutDocumentFields } from '@portfolio/layout-co
 import { applySurfaceLineage } from '@portfolio/project-model/scene-planning';
 import type { CameraFreeSceneDocument } from '@portfolio/project-model/units';
 import { SCENE_UNIT_FORMAT_VERSION } from '@portfolio/project-model/units';
-import { captureFor } from '../../layout-core/tests/__fixtures__/layout-id-capture';
-import { box, slab, storey } from '../../layout-core/tests/__fixtures__/physical-surface-layout';
+import { captureFor } from './__fixtures__/layout-id-capture';
+import { box, slab, storey } from './__fixtures__/physical-surface-layout';
 
 const TOP: LayoutSurfaceRef = { kind: 'region-face', regionId: 'gallery-slab', face: 'top' };
 const STONE = { materialId: 'marble-light' } as const;
