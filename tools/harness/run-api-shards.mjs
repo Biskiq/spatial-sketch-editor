@@ -1,27 +1,67 @@
 #!/usr/bin/env node
 /**
- * Run the DB lane in three parallel, isolated shards.
+ * Run the DB lane in three parallel, isolated shards from one migrated template.
  *
- * One Postgres service, one build, one migrated template. The auth/session and
- * lifecycle shards are cloned from the template; the core shard starts from an
- * empty database so its migration path is exercised from scratch. Each process
- * owns its own pool and schema, so no shard can observe another's data.
- *
- * Evidence: one TAP manifest per shard, with totals and a zero-skip refusal.
+ * The core shard starts from an empty database so its migration path is
+ * exercised from scratch. Every shard must exit 0 and report a complete,
+ * non-empty, zero-skip TAP summary.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import pg from 'pg';
 
 import { API_SHARDS, inventory, inventoryIssues, shardFiles } from './api-shards.mjs';
-import { evidenceName, manifestForTap, tapSummary, writeJson } from './evidence.mjs';
-import { outputTail, reportFailure, tapFailures } from './failure-summary.mjs';
-import { executionInputsFor, producerForExecution } from './producer.mjs';
-import { suiteFor } from './suites.mjs';
 
 const { Client, Pool } = pg;
+const TAP_PLAN = /^1\.\.(\d+)\s*$/;
+const TAP_TOTAL = /^#\s+(tests|pass|fail|skip|skipped|todo|cancelled)\s+(\d+)\s*$/;
+const TAP_TOTAL_KEYS = ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'];
+
+/**
+ * A complete TAP summary from node:test: one plan line, all six totals, no
+ * conflicting repetitions, and every test accounted for exactly once.
+ */
+function tapSummary(text) {
+	const totals = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
+	const seen = {};
+	const problems = [];
+	let plan = null;
+	for (const raw of text.split('\n')) {
+		const line = raw.trim();
+		const planned = TAP_PLAN.exec(line);
+		if (planned) {
+			const value = Number(planned[1]);
+			if (plan !== null && plan !== value) problems.push(`conflicting plan ${plan} and ${value}`);
+			plan = value;
+			continue;
+		}
+		const match = TAP_TOTAL.exec(line);
+		if (!match) continue;
+		const key = match[1] === 'skip' ? 'skipped' : match[1];
+		const value = Number(match[2]);
+		if (seen[key] !== undefined && seen[key] !== value) {
+			problems.push(`conflicting ${key} total ${seen[key]} and ${value}`);
+		}
+		seen[key] = value;
+		totals[key] = value;
+	}
+	for (const key of TAP_TOTAL_KEYS) {
+		if (seen[key] === undefined) problems.push(`missing ${key} total`);
+	}
+	if (plan === null) problems.push('missing plan line');
+	else if (seen.tests !== undefined && plan !== totals.tests) {
+		problems.push(`plan ${plan} does not match tests ${totals.tests}`);
+	}
+	if (seen.tests !== undefined) {
+		const accounted = totals.pass + totals.fail + totals.skipped + totals.todo + totals.cancelled;
+		if (accounted !== totals.tests) {
+			problems.push(`${accounted} accounted tests do not match ${totals.tests} total`);
+		}
+	}
+	return { totals, problems, ok: problems.length === 0 };
+}
+
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) {
 	console.error('run-api-shards: DATABASE_URL is required');
@@ -33,8 +73,7 @@ if (issues.length > 0) {
 	process.exit(2);
 }
 // The three shard runners must assign every test file exactly once. This is
-// the same exact-membership rule the evidence checker enforces on the
-// manifests, proven here before any process starts.
+// the same exact-membership rule checked before any process starts.
 const complete = inventory();
 const assigned = Object.keys(API_SHARDS).flatMap((shard) => shardFiles(shard));
 const assignedSet = new Set(assigned);
@@ -51,10 +90,6 @@ for (const shard of Object.keys(API_SHARDS)) {
 	}
 }
 
-const evidenceDirectory = process.env.EVIDENCE_DIR ?? '.harness/evidence';
-mkdirSync(evidenceDirectory, { recursive: true });
-const producer = producerForExecution({ job: process.env.GITHUB_JOB ?? 'api' });
-const executionInputs = executionInputsFor();
 const runTag = `pr1_${process.pid}_${Date.now().toString(36)}`;
 const base = new URL(DATABASE_URL);
 const adminUrl = new URL(DATABASE_URL);
@@ -113,8 +148,6 @@ async function main() {
 	const started = Date.now();
 	const results = await Promise.all(
 		Object.keys(API_SHARDS).map((shard) => {
-			const files = shardFiles(shard);
-			const outputPath = join(evidenceDirectory, `api-${shard}.tap`);
 			const viteNode = join(process.cwd(), 'node_modules/vite-node/vite-node.mjs');
 			return new Promise((resolve) => {
 				const child = spawn(process.execPath, [viteNode, `tests/${API_SHARDS[shard]}`], {
@@ -138,9 +171,8 @@ async function main() {
 					output += chunk;
 				});
 				child.once('close', (code) => {
-					writeFileSync(outputPath, output);
 					process.stdout.write(`--- api ${shard} ---\n${output}`);
-					resolve({ shard, files, code: code ?? 1, output });
+					resolve({ shard, code: code ?? 1, output });
 				});
 			});
 		}),
@@ -149,29 +181,6 @@ async function main() {
 
 	let failed = false;
 	for (const result of results) {
-		const meta = {
-			suite: 'npm run test:api',
-			slug: `api-${result.shard}`,
-			shard: result.shard,
-			// The audit runs every shard under the same isolation switch the
-			// vitest suites read; report it so the certification can require it.
-			isolation: process.env.EVIDENCE_ISOLATION === 'isolated' ? 'isolated' : undefined,
-			event: process.env.EVENT_NAME ?? process.env.GITHUB_EVENT_NAME ?? null,
-			head: producer.executionHead,
-			runId: process.env.GITHUB_RUN_ID ?? null,
-			startedAt: new Date(started).toISOString(),
-			durationMs,
-			producer,
-			executionInputs,
-		};
-		const manifest = manifestForTap({ ...meta, exitCode: result.code }, result.output);
-		manifest.files = result.files.map((file) => ({
-			path: `apps/api/tests/${file}`,
-			project: '@biskiq/api',
-			cases: [],
-		}));
-		manifest.counts.files = result.files.length;
-		writeJson(join(evidenceDirectory, `${evidenceName(meta.slug)}.manifest.json`), manifest);
 		const summary = tapSummary(result.output);
 		console.log(
 			`run-api-shards: ${result.shard} exit ${result.code}, ${summary.totals.tests} tests, ` +
@@ -193,12 +202,6 @@ async function main() {
 			summary.totals.cancelled > 0
 		) {
 			failed = true;
-			reportFailure(suiteFor(meta.suite), {
-				failures: tapFailures(result.output),
-				tail: outputTail(result.output),
-				exitCode: result.code,
-				shard: result.shard,
-			});
 		}
 	}
 	if (failed) throw new Error('one or more API shards did not report a clean, skip-free run');

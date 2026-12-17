@@ -2,7 +2,7 @@
 
 Focused affected tests are the local inner loop. The merge gate certifies the integration delta.
 Scope limits edits and leaves repository-level verification intact. See
-[harness profiles and CI](../../../tools/harness/README.md) for profile selection.
+[the CI workflow](../../../.github/workflows/ci.yml) for lane and change routing.
 
 ## Ownership and test kit
 
@@ -76,60 +76,50 @@ Delete tests for removed behavior. For supported behavior, require a successor t
 the same defect in equivalent execution conditions, source roots and lanes. Keep a narrow
 call-site proof where invocation, polarity, ownership or teardown matters. Matching assertions or
 subjects are only leads. Demonstrate a claimed successor or changed boundary with a targeted
-mutation where possible and keep unrelated controls green. Every
-[canary](../../../tools/canaries/README.md) that names a removed test must be killed before and
-after replacement. Preserve distinct invariants and independent reference oracles.
+mutation where possible and keep unrelated controls green. Preserve distinct invariants and
+independent reference oracles.
 
 ## Lanes
 
 Membership uses filename suffixes. `*.arch.test.ts` owns architecture and isolation.
 `*.heavy.test.ts` owns dense correctness, property and stress tests. Other files run in fast.
-The one exception is the audited shared-isolation cohort in
-[`tests/helpers/isolation-cohort.ts`](./helpers/isolation-cohort.ts): those files run in
-`npm run test:cohort` with one module graph, and the fast lane excludes exactly them. The lanes are
-disjoint and their union is the complete suite; CI proves that partition with canonical discovery.
-Use the root scripts to run package and editor projects together. An empty lane or a test outside
-all projects fails verification.
+The lanes are disjoint and their union is the complete suite. Use the root scripts to run package
+and editor projects together. An empty lane or a test outside all projects fails verification.
 
 ```sh
 npm run test:fast
 npm run test:arch
 npm run test:heavy
-npm run test:cohort
 npm test
 ```
 
-A diagnostic push runs the architecture lane when its envelope is touched; locally, run the arch
-files you change. The tooling lane owns documentation and workflow checks.
+Locally, run the arch files you change. The tooling lane owns documentation and workflow checks.
 Keep a cheap representative when moving dense cases to heavy. Split around the expensive cases
 and keep their exhaustive inputs. Tooling tests have a separate `npm run test:tooling` entry point.
 
 ## What a change requires
 
-Iterate locally on focused files. Delegate broad and heavy verification to CI. The merge group is
-the certification boundary; the `verify` label runs the same plan earlier, as a preflight, when you
-need that evidence before review. On a failure, read the failed job's summary, which names each
-failed case and its one-file reproduction, and re-run locally only the files it names. The merge
-group and postsubmit certify every obligation below whatever ran locally.
+Iterate locally on focused files. Delegate broad and heavy verification to CI. Draft pull
+requests run static checks and architecture; ready pull requests add build, the sharded fast lane
+and the API lane when routed. The merge group is the authoritative landing gate and also runs the
+heavy lane when its owners change. On a failure, read the failed job's log and re-run locally only
+the named files.
 
-| Change | Local, while iterating | CI evidence (preflight, merge group) |
+| Change | Local, while iterating | CI evidence (ready PR, merge group) |
 | --- | --- | --- |
-| Fast suite, fixture or ordinary production behavior | The touched contract's files. Inspect callers. | Planned fast files, affected type checks, architecture, build and heavy coverage. |
+| Fast suite, fixture or ordinary production behavior | The touched contract's files. Inspect callers. | Static checks, architecture, build, sharded fast and heavy coverage when routed. |
 | Heavy suite, fixture or production invariant it exercises | The touched heavy files, with a cheap representative when iterating. | The complete affected heavy contract, including exhaustive cases. |
 | Architecture, boundaries or documentation | The arch files you change; the documentation gate alone for links. | The whole arch lane and the documentation obligation. |
-| Shared setup or Vitest configuration | One affected file per lane. | A verifier change: base-overlay Full with every lane. |
+| Shared setup or Vitest configuration | One affected file per lane. | Every routed lane; root configs fail closed into all lanes. |
 | Package code | Its contract files and its workspace type check. | Editor and API consumers the change reaches. |
 | API code, suites or fixtures | The focused API file against a test database. Record the DB target. | `npm run check:api` and DB-backed `npm run test:api` with zero skips. |
 
-A Full certification (a verifier change, a planner fallback, the daily audit) includes `npm run
-check`, all three filename lanes plus the audited cohort, `npm run build`, `npm run check:api`, the
-DB-backed API tests, and all affected package checks. CI runs the DB lane as three isolated shards
-(auth/session/origin, project lifecycle, everything else) from one migrated template; every suite
-writes a manifest and the evidence job requires the exact population. The root editor check/build
-commands do not run the API. Local runs and CI evidence are reported separately. Before intensive
-local runs, check load, memory and other worktrees, limit worker counts as appropriate and use a
-free heavy-testing slot. Prefer `npm run test:admitted -- run --mode fast`, which takes a machine
-slot instead of assuming the machine is free. Broad local runs require owner authorization.
+The merge group certifies the routed lanes: static checks, architecture, build, sharded fast, the
+surviving heavy suites when routed, and DB-backed API tests when routed. CI runs the DB lane as
+three isolated shards (auth/session/origin, project lifecycle, everything else) from one migrated
+template. The root editor check/build commands do not run the API. Local runs and CI evidence are
+reported separately. Before intensive local runs, check load, memory and other worktrees and limit
+worker counts with Vitest's native `--maxWorkers`. Broad local runs require owner authorization.
 
 ### Focused verification
 

@@ -33,23 +33,13 @@ scenes and records where they lose.
 - `aperture.test.ts` (fast) — Layout opening → `OpticalAperture` conversion
   (centre, tangent, normal, centred arch profile), degenerate refusal and an
   occurrence transform.
-- `../../lib/render/diffuse/d3-qualification.heavy.test.ts` — the matched
-  four-regime experiment below; writes `evidence/d3.json`.
-- `../../lib/render/diffuse/d3-production.heavy.test.ts` — four-arm production
-  hall and edit recovery; writes `evidence/d3-production.json` and
-  `evidence/d3-production-edit.json`.
-- `../../lib/render/diffuse/d3-paired.heavy.test.ts` — retirement evidence for
-  the research-only snapshot path; writes `evidence/d3-paired.json`. The old
-  negative paired result is preserved as `evidence/d3-paired-retired.json`.
+The matched four-regime experiment, production hall/edit recovery and paired-snapshot retirement evidence previously lived in research heavy suites under `tests/lib/render/diffuse/`; they were retired in the lean engineering P1 pruning. The recorded outputs remain under `evidence/`.
 
 Run:
 
 ```
 cd apps/editor
 npx vitest run --config vitest.fast.config.ts tests/e2e/d3-qualification
-npx vitest run --config vitest.heavy.config.ts tests/lib/render/diffuse/d3-qualification.heavy.test.ts
-npx vitest run --config vitest.heavy.config.ts tests/lib/render/diffuse/d3-production.heavy.test.ts
-npx vitest run --config vitest.heavy.config.ts tests/lib/render/diffuse/d3-paired.heavy.test.ts
 ```
 
 ## Sampling contract
