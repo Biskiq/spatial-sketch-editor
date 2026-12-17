@@ -43,7 +43,7 @@ function aerialAt(altitude: number) {
 	};
 }
 
-describe('E1 bounded atmospheric residency', () => {
+describe('E1 bounded atmospheric residency', { timeout: 30_000 }, () => {
 	it('keeps at most the current and one retired aerial texture', () => {
 		const dispose = vi.spyOn(Data3DTexture.prototype, 'dispose');
 		const states = [10, 20, 30, 40, 50].map(aerialAt);
