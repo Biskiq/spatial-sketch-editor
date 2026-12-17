@@ -142,21 +142,31 @@ export const radiometry = (light: DiffuseLight): Rgb =>
 /** Retained shadow rays from sample points to one source. */
 export type ShadowRow = {
 	count: number;
-	/** Segment start and end (distant sources clipped at ENVELOPE). */
+	/** Segment start. */
 	start: Float32Array;
-	end: Float32Array;
-	/** Geometric weight (cos θ, or cos θ × three.js punctual attenuation) × transmission, RGB. */
+	/**
+	 * Segment end of a rectangle's sampled emitter point; null for a distant or
+	 * punctual source, whose end follows from the start and the source (`shadowEnd`).
+	 */
+	end: Float32Array | null;
+	/**
+	 * Geometric weight (cos θ, or cos θ × three.js punctual attenuation) ×
+	 * transmission: one value per sample while every sample's channels agree,
+	 * promoted to RGB triples on the first tinted one (`shadowValue`).
+	 */
 	value: Float32Array;
+	rgb: boolean;
 	/** 1 where V1 returned uncertainty for the sample (its value is 0, not occlusion). */
 	uncertain: Uint8Array;
 };
 
-export function emptyShadow(count: number): ShadowRow {
+export function emptyShadow(count: number, light: DiffuseLight): ShadowRow {
 	return {
 		count,
 		start: new Float32Array(count * 3),
-		end: new Float32Array(count * 3),
-		value: new Float32Array(count * 3),
+		end: light.kind === 'rect' ? new Float32Array(count * 3) : null,
+		value: new Float32Array(count),
+		rgb: false,
 		uncertain: new Uint8Array(count),
 	};
 }
@@ -186,9 +196,9 @@ export function castShadow(
 		const sample = sampleEmitter(light.emitter, origin, uv[0], uv[1]);
 		if (sample === null) {
 			// Behind or on the face: no light, and nothing a blocker could change.
-			row.end.set(origin, k * 3);
+			row.end!.set(origin, k * 3);
 			row.uncertain[k] = 0;
-			row.value.fill(0, k * 3, k * 3 + 3);
+			setShadowValue(row, k, 0, 0, 0);
 			return;
 		}
 		to = sample.direction;
@@ -197,21 +207,20 @@ export function castShadow(
 			(sample.distance * sample.distance * sample.pdfArea);
 		const keep = Math.max(0, sample.distance - EMITTER_OFFSET);
 		end = vec3((j) => origin[j]! + to[j]! * keep);
-		row.end.set(end, k * 3);
+		row.end!.set(end, k * 3);
 		if (!(weight > 0)) {
-			row.value.fill(0, k * 3, k * 3 + 3);
+			setShadowValue(row, k, 0, 0, 0);
 			return;
 		}
 		if (!light.shadow) {
 			row.uncertain[k] = 0;
-			row.value.set([weight, weight, weight], k * 3);
+			setShadowValue(row, k, weight, weight, weight);
 			return;
 		}
 	} else if (light.kind === 'distant') {
 		to = light.direction;
 		weight = to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2];
 		end = vec3((j) => origin[j]! + to[j]! * ENVELOPE);
-		row.end.set(end, k * 3);
 	} else {
 		const v: Vec3 = vec3((j) => light.position[j]! - origin[j]!);
 		const d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
@@ -219,12 +228,11 @@ export function castShadow(
 		to = [v[0] / d, v[1] / d, v[2] / d];
 		weight =
 			(to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2]) * pointAttenuation(light, d, to);
-		row.end.set(light.position, k * 3);
 		end = light.position;
 	}
 	row.start.set(origin, k * 3);
 	if (!(weight > 0)) {
-		row.value.fill(0, k * 3, k * 3 + 3);
+		setShadowValue(row, k, 0, 0, 0);
 		return;
 	}
 	// An authored shadow-off Point is open: T = 1, and no segment is traced or
@@ -232,7 +240,7 @@ export function castShadow(
 	// without a shadow map, so settled transport and playback agree.
 	if (light.kind === 'point' && light.shadow === false) {
 		row.uncertain[k] = 0;
-		row.value.set([weight, weight, weight], k * 3);
+		setShadowValue(row, k, weight, weight, weight);
 		return;
 	}
 	const result =
@@ -261,21 +269,55 @@ export function castShadow(
 		!result.hit.receives &&
 		buried?.(result.hit)
 	) {
-		row.value.fill(NaN, k * 3, k * 3 + 3);
+		setShadowValue(row, k, NaN, NaN, NaN);
 		return;
 	}
 	const t =
 		open && (result.status === 'incident' || result.status === 'segment')
 			? result.transmission
 			: [0, 0, 0];
-	row.value.set([weight * t[0]!, weight * t[1]!, weight * t[2]!], k * 3);
+	setShadowValue(row, k, weight * t[0]!, weight * t[1]!, weight * t[2]!);
+}
+
+/** Channel `c` of sample `k`'s value. */
+export const shadowValue = (row: ShadowRow, k: number, c: number) =>
+	row.rgb ? row.value[k * 3 + c]! : row.value[k]!;
+
+/** Store sample `k`'s value, promoting the row to RGB on its first tinted sample. */
+export function setShadowValue(row: ShadowRow, k: number, r: number, g: number, b: number) {
+	const [x, y, z] = [Math.fround(r), Math.fround(g), Math.fround(b)];
+	const grey = (x === y && y === z) || (Number.isNaN(x) && Number.isNaN(y) && Number.isNaN(z));
+	if (!row.rgb && grey) {
+		row.value[k] = x;
+		return;
+	}
+	if (!row.rgb) {
+		const rgb = new Float32Array(row.count * 3);
+		for (let j = 0; j < row.count; j++) rgb.fill(row.value[j]!, j * 3, j * 3 + 3);
+		row.value = rgb;
+		row.rgb = true;
+	}
+	row.value[k * 3] = x;
+	row.value[k * 3 + 1] = y;
+	row.value[k * 3 + 2] = z;
+}
+
+/**
+ * Coordinate `i` of sample `k`'s segment end, as stored for a rectangle: a
+ * distant source's end lies ENVELOPE along its direction, a punctual source's at
+ * its (Float32) position.
+ */
+export function shadowEnd(row: ShadowRow, light: DiffuseLight, k: number, i: number): number {
+	if (row.end) return row.end[k * 3 + i]!;
+	if (light.kind === 'distant') return row.start[k * 3 + i]! + light.direction[i]! * ENVELOPE;
+	return Math.fround((light as { position: Vec3 }).position[i]!);
 }
 
 /** Mark sample `k` as rejected by coverage: it casts nothing and is not averaged. */
 export function rejectShadow(row: ShadowRow, k: number) {
 	row.uncertain[k] = 0;
 	row.start.fill(NaN, k * 3, k * 3 + 3);
-	row.value.fill(0, k * 3, k * 3 + 3);
+	setShadowValue(row, k, 0, 0, 0);
 }
 
 /** Mean over accepted samples of a shadow row times the source's radiometry, added into `out[at..]`. */
@@ -291,7 +333,7 @@ export function addDirect(
 	let accepted = 0;
 	const sum = [0, 0, 0];
 	for (let k = 0; k < row.count; k++) {
-		if (Number.isNaN(row.start[k * 3]!) || Number.isNaN(row.value[k * 3]!)) continue;
+		if (Number.isNaN(row.start[k * 3]!) || Number.isNaN(shadowValue(row, k, 0))) continue;
 		accepted++;
 		let t =
 			weather &&
@@ -305,7 +347,7 @@ export function addDirect(
 				: 1;
 		if (sources?.fog?.length) {
 			const o = vec3((i) => row.start[k * 3 + i]!);
-			const delta = vec3((i) => row.end[k * 3 + i]! - o[i]!);
+			const delta = vec3((i) => shadowEnd(row, light, k, i) - o[i]!);
 			const dist = Math.hypot(...delta);
 			if (dist > 0)
 				t *= Math.exp(
@@ -317,7 +359,7 @@ export function addDirect(
 					),
 				);
 		}
-		for (let c = 0; c < 3; c++) sum[c] += t * row.value[k * 3 + c]!;
+		for (let c = 0; c < 3; c++) sum[c] += t * shadowValue(row, k, c);
 	}
 	if (accepted) for (let c = 0; c < 3; c++) out[at + c] += (scale[c]! * sum[c]!) / accepted;
 }

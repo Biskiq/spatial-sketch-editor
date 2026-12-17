@@ -96,7 +96,7 @@ describe('the mask graph', () => {
 });
 
 describe('store attachment', () => {
-	it('installs one mask on every colour kind and none on the shadow catcher', () => {
+	it('installs one mask on every colour kind and none on an unclipped surface', () => {
 		const masks = masksFor();
 		const store = createMaterialStore({ clipMasks: () => masks });
 		const standard = store.acquire({ kind: 'standard', color: '#ffffff', roughness: 0.5, metalness: 0 }).material;
@@ -109,8 +109,6 @@ describe('store attachment', () => {
 			// The mask is the shadow pass's pass-through, never the colour predicate.
 			expect((material as MeshStandardMaterial & { maskShadowNode?: unknown }).maskShadowNode).not.toBe(masks.colour);
 		}
-		const shadow = store.acquire({ kind: 'shadow', opacity: 0.3 }).material;
-		expect(hasSliceClipMask(shadow)).toBe(false);
 		const grounded = store.acquire({ kind: 'lambert', color: '#ffffff', clip: false }).material;
 		expect(hasSliceClipMask(grounded)).toBe(false);
 		store.dispose();

@@ -5,7 +5,6 @@ import {
 	emptyRow,
 	extendRow,
 	recount,
-	type CastWork,
 	type PatchSet,
 	type RayRow,
 	type RowCast,
@@ -13,7 +12,7 @@ import {
 import { disagreement } from './operator';
 import type { PortalGuide } from './portal';
 import { streamForKey } from './random';
-import { cloneRow, samePatch, staleRecords, type Box } from './retention';
+import { retainRow, samePatch, staleRecords, type Box } from './retention';
 import type { DiffuseOptions } from './types';
 import type { DiffuseWork } from './passes';
 
@@ -58,12 +57,17 @@ export async function exchangePhase(args: {
 			rows.push(row);
 			continue;
 		}
-		const row = cloneRow(previous!.rows[old]!);
+		const kept = previous!.rows[old]!;
 		if (old !== i) exchangeChanged = true;
-		const proposalChanged = row.proposal !== proposal;
-		const stale = proposalChanged
-			? Array.from({ length: row.stored }, (_, k) => k)
-			: staleRecords(row, previous!.set, set, reused, boxes);
+		const proposalChanged = kept.proposal !== proposal;
+		const { stale, target } = proposalChanged
+			? { stale: Array.from({ length: kept.stored }, (_, k) => k), target: null }
+			: staleRecords(kept, previous!.set, set, reused, boxes);
+		// Under a new proposal every record is recast: the row takes the previous
+		// epoch's arrays over, and an emptied row replaces it there, so old and new
+		// records never coexist and a cancelled update leaves a consistent epoch.
+		if (proposalChanged) previous!.rows[old] = emptyRow(kept.key);
+		const row = retainRow(kept, stale.length > 0 && !proposalChanged, target);
 		if (proposalChanged) {
 			row.proposal = proposal;
 			row.streamDomain = guide?.streamDomain ?? '';

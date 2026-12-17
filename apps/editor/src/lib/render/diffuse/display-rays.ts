@@ -1,0 +1,98 @@
+/**
+ * Retained hits of one D1 display point: direction indices shared by every point
+ * of one hemisphere, targets (Int16 while every patch index fits, lossless) and
+ * distances. A refresh remaps targets into the next patch set and recasts stale
+ * segments copy-on-write, so an unchanged point shares the previous epoch's arrays.
+ */
+import type { Vec3 } from '../atmosphere/types';
+import type { OpticalScene } from '../optics/scene';
+import type { DirectRow } from './direct';
+import type { DirectionSet } from './directions';
+import { castRay, classify, countHit, type CastWork, type PatchSet } from './exchange';
+import { samePatch, segmentHits, type Box } from './retention';
+import { ENVELOPE } from './sources';
+import { ESCAPE, UNCERTAIN } from './types';
+
+/** Retained hits of one display point along its direction subset. */
+export type PointRays = {
+	origin: Vec3;
+	/** Direction indices, shared by every point with the same hemisphere. */
+	indices: Uint16Array;
+	/** Int16 while every patch index fits (lossless), else Int32. */
+	target: Int16Array | Int32Array;
+	distance: Float32Array;
+	transmission: Map<number, Vec3>;
+	/** Retained finite-emitter samples of each replaced G1 source. */
+	direct: Map<string, DirectRow>;
+};
+
+export function castPoint(
+	scene: OpticalScene,
+	set: PatchSet,
+	ds: DirectionSet,
+	rays: PointRays,
+	k: number,
+	work: CastWork,
+) {
+	const d = ds.direction[rays.indices[k]!]!;
+	const hit = classify(set, castRay(scene, rays.origin, d, work));
+	countHit(work, hit.target);
+	rays.target[k] = hit.target;
+	rays.distance[k] = hit.distance;
+	if (hit.target === ESCAPE && hit.transmission.some((t) => t !== 1))
+		rays.transmission.set(k, hit.transmission);
+	else rays.transmission.delete(k);
+}
+
+/**
+ * Remap retained targets into `set`; recast records whose target patch was rebuilt or
+ * whose segment meets a changed box.
+ */
+export function refresh(
+	scene: OpticalScene,
+	previous: PatchSet,
+	set: PatchSet,
+	reused: ReadonlySet<string>,
+	boxes: readonly Box[],
+	ds: DirectionSet,
+	rays: PointRays,
+	work: CastWork,
+) {
+	let recast = 0;
+	const d = new Float64Array(3);
+	const o = Float64Array.from(rays.origin);
+	// Copy-on-write: an unchanged point keeps sharing the previous epoch's arrays.
+	const wide = set.patches.length > 0x7fff && rays.target instanceof Int16Array;
+	let owned = false;
+	const own = () => {
+		if (owned) return;
+		owned = true;
+		rays.target = wide ? Int32Array.from(rays.target) : rays.target.slice();
+		rays.distance = rays.distance.slice();
+	};
+	if (wide) own();
+	for (let k = 0; k < rays.target.length; k++) {
+		const t = rays.target[k]!;
+		let stale = t === UNCERTAIN;
+		if (t >= 0) {
+			const patch = previous.patches[t]!;
+			const mapped = samePatch(set, patch, reused);
+			if (mapped === undefined) stale = true;
+			else if (mapped !== t) {
+				own();
+				rays.target[k] = mapped;
+			}
+		}
+		if (!stale && boxes.length) {
+			d.set(ds.direction[rays.indices[k]!]!);
+			const length = Number.isFinite(rays.distance[k]!) ? rays.distance[k]! : ENVELOPE;
+			stale = segmentHits(boxes, o, d, 0, length);
+		}
+		if (stale) {
+			own();
+			castPoint(scene, set, ds, rays, k, work);
+			recast++;
+		}
+	}
+	return recast;
+}

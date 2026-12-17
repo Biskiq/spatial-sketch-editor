@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"generatedBy": "apps/editor/scripts/generate-material-tiles.mjs",
+	"generatedBy": "https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/scripts/generate-material-tiles.mjs",
 	"purpose": "product-sample-tile-master",
 	"recipe": "sample-tile/2",
 	"backend": "webgpu",

@@ -41,7 +41,6 @@ import { bindSkylightMaterial, createMaterialBinding } from './environment-bindi
 import type { SurfaceLight } from './surface-field';
 import {
 	createSurfaceReceiver,
-	SURFACE_DISPLAY_BYTES,
 	type SurfaceBank,
 	type SurfacePublication,
 } from './surface-receiver';
@@ -497,7 +496,7 @@ export function createSkylightReceiver() {
 				? 0
 				: (storage.display.image.data as Uint16Array).byteLength +
 					(storage.correction.image.data as Uint16Array).byteLength +
-					2 * SURFACE_DISPLAY_BYTES,
+					2 * surfaces.bankBytes(),
 		detach() {
 			enabled.value = 0;
 			correctionEnabled.value = 0;

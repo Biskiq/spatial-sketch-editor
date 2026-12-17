@@ -42,7 +42,7 @@ status by being grouped with a successful one.
 
 ## Qualification contract
 
-Use [L0](../../../apps/editor/tests/e2e/l0-laboratory/README.md) evaluated F2 scenes, a
+Use [L0](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/l0-laboratory/README.md) evaluated F2 scenes, a
 separate double-precision exhaustive geometry and scattering implementation and matched offline
 bidirectional or photon references for paths ordinary camera sampling cannot reach. Keep external
 renderers offline. Tag the full physical path **before** exclusion and record emitter, event

@@ -46,7 +46,7 @@ import {
 	type SurfaceEvaluator,
 	type TraceHitRecord,
 } from '$lib/render/correspondence/trace-correspondence';
-import { buildStudyProject, STUDY_IDS } from '../../../e2e/lf1-study/study-recipe';
+import { buildStudyProject, STUDY_IDS } from '../../../fixtures/study-recipe';
 
 const ARTWORK = '11111111-1111-4111-8111-111111111111';
 const PLACE = new Matrix4().makeRotationY(0.6).setPosition(4, 0.5, -3);

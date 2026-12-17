@@ -31,21 +31,43 @@ export type SurfaceVisibility = SurfaceLayout & {
 };
 export type SurfaceLight = { values: Uint16Array; decode: number };
 
-export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisibility {
-	const layout = makeSurfaceLayout(snapshot);
+/**
+ * What the surface worker traces. `layout` defaults to LF5's coarse field.
+ * `hits: false` keeps only the escape bits (D1 recasts its own display rays; only
+ * LF6 reads hit records). `skip[chart]` leaves a chart's samples untraced: the
+ * caller restores escape bits it retained for an identical chart (I2 reuse).
+ */
+export type SurfaceTraceRequest = {
+	readonly snapshot: SurfaceSnapshot;
+	readonly layout?: SurfaceLayout;
+	readonly hits?: boolean;
+	readonly skip?: Uint8Array;
+};
+
+export function acquireSurfaceVisibility(
+	snapshot: SurfaceSnapshot,
+	request: Omit<SurfaceTraceRequest, 'snapshot'> = {},
+): SurfaceVisibility {
+	const layout = request.layout ?? makeSurfaceLayout(snapshot);
+	const keepHits = request.hits ?? true;
 	const { closest, visit } = createSurfaceOcclusion(snapshot.triangles);
 	const escaped = new Uint32Array(WORDS * layout.samples);
 	const hitOffsets = new Uint32Array(layout.samples + 1);
-	let hits = new Float32Array(Math.max(1024, layout.samples * 256));
+	let hits = new Float32Array(keepHits ? Math.max(1024, layout.samples * 256) : 0);
 	let facings = new Int8Array(3 * hits.length);
 	let primitives = new Uint32Array(hits.length);
 	const facing: [number, number, number] = [0, 0, 0];
 	const primitive = { index: 0 };
 	let count = 0;
-	for (const chart of layout.charts) {
-		chart.cuts = chartCuts(chart, visit);
-		if (chart.cuts === null) {
-			layout.omitted++;
+	for (const [index, chart] of layout.charts.entries()) {
+		const { cuts, trimmed } = chartCuts(chart, visit);
+		chart.cuts = cuts;
+		if (trimmed) layout.trimmed++;
+		if (request.skip?.[index]) {
+			for (let i = chart.offset; i < chart.offset + chart.width * chart.height; i++) {
+				hitOffsets[i] = count;
+				hitOffsets[i + 1] = count;
+			}
 			continue;
 		}
 		const hemisphere = directions.flatMap(({ direction }, index) =>
@@ -67,7 +89,7 @@ export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisi
 					if (distance === 0) {
 						const address = WORDS * sample + (i >>> 5);
 						escaped[address] = escaped[address]! | (1 << (i & 31));
-					} else {
+					} else if (keepHits) {
 						if (count === hits.length) {
 							const grown = new Float32Array(2 * hits.length);
 							grown.set(hits);

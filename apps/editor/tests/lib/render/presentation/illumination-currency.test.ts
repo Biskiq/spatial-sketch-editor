@@ -35,7 +35,7 @@ import { chartStyleLayout } from '$lib/render/presentation/style/marks';
 import { artisticBounceEnabled, sampleStyleIllumination } from '$lib/render/presentation/style/illumination';
 import { STYLE_PRESETS, normalizeStyleRecipe } from '$lib/render/presentation/style/recipe';
 import { createStyleSurfaceSource } from '$lib/render/presentation/style/surface-source';
-import { card, group, lambert, sealedRoom } from '../../../e2e/d1-qualification/fixtures';
+import { card, group, lambert, sealedRoom } from '../diffuse/fixtures';
 
 const UP = [0, 1, 0] as const;
 const EPOCH: Epoch = { project: 'x1-currency', source: 0, assets: 0, acceptance: 0 };

@@ -159,7 +159,7 @@ reconciliation read each Wall's base through one reader, `wallBase` (`wall/base.
 class. The single-base contract compares validator verdicts, extracted faces and Room lineage at
 implicit zero, explicit zero and a common raised base. Wall Chain and Delete also preserve their
 accepted or refused results at either zero spelling, with no cross-class work
-(`ml11a-single-base.test.ts`). With several bases:
+(`ml11a-base-classes.test.ts`). With several bases:
 
 - every Junction joins Walls of one exact base (`junction_mixed_base`), and two distinct bases on a
   Level are at least 1 mm apart (`near_coincident_bases`);

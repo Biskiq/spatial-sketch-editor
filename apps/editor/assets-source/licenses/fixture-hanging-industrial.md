@@ -13,8 +13,8 @@ The downloaded 1K glTF set matches Poly Haven's published MD5 checksums for ever
 The D8c.1 acquisition report records the URLs, headers, expected and actual checksums, and the
 licence-page snapshot:
 
-- `apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json` — SHA-256 `26c6da42b63617cd96fd21106943e557a2d34233f577e02cbec7453f7174b925`.
-- `apps/editor/tests/e2e/d8c-probe/evidence/polyhaven-license.html` — SHA-256 `d6eb4c64b847ee38970cc6ae43923ef39449bd320d69ef647550a2d1c8398db7`.
+- `https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json` — SHA-256 `26c6da42b63617cd96fd21106943e557a2d34233f577e02cbec7453f7174b925`.
+- `https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/evidence/polyhaven-license.html` — SHA-256 `d6eb4c64b847ee38970cc6ae43923ef39449bd320d69ef647550a2d1c8398db7`.
 
 ## Files and processing
 

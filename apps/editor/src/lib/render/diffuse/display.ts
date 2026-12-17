@@ -37,9 +37,8 @@ import { directions, IRRADIANCE_SIZE, paddedOctTile } from '../skylight/sampling
 import type { SurfaceLayout } from '../skylight/surface-layout';
 import { chartNormals, chartPosition } from '../skylight/surface-layout';
 import type { OpticalScene } from '../optics/scene';
-import { castRay, classify, countHit, type CastWork, type PatchSet } from './exchange';
-import { samePatch, segmentHits, type Box } from './retention';
-import { ENVELOPE } from './sources';
+import type { CastWork, PatchSet } from './exchange';
+import { segmentHits, type Box } from './retention';
 import { BURIED, ESCAPE, REMOVED, type DiffuseLight, type Rgb, UNCERTAIN } from './types';
 import {
 	castDirectSample,
@@ -56,7 +55,9 @@ import {
 	type SettledDirect,
 	type SettledRectSource,
 } from './direct';
-import { directionSet, type DirectionSet } from './directions';
+import { directionSet } from './directions';
+import { chartSamples } from './display-pages';
+import { castPoint, type PointRays, refresh } from './display-rays';
 import { packBank, packDirectBank } from './display-pack';
 import { directTotalAt } from './direct-total';
 import { stream } from './random';
@@ -147,17 +148,6 @@ function nonFiniteHalves(values: Uint16Array | undefined): number {
 	return count;
 }
 
-/** Retained hits of one display point along its direction subset. */
-type PointRays = {
-	origin: Vec3;
-	indices: Int32Array;
-	target: Int32Array;
-	distance: Float32Array;
-	transmission: Map<number, Vec3>;
-	/** Retained finite-emitter samples of each replaced G1 source. */
-	direct: Map<string, DirectRow>;
-};
-
 export type DisplayState = {
 	points: Map<string, PointRays>;
 	set: PatchSet | null;
@@ -165,63 +155,6 @@ export type DisplayState = {
 
 const pointKey = (level: DisplayLevel, origin: Vec3, hemisphere: Vec3 | null) =>
 	`${level}|${origin.map((v) => v.toFixed(6)).join(',')}|${hemisphere?.map((v) => v.toFixed(6)).join(',') ?? 'sphere'}`;
-
-function castPoint(
-	scene: OpticalScene,
-	set: PatchSet,
-	ds: DirectionSet,
-	rays: PointRays,
-	k: number,
-	work: CastWork,
-) {
-	const d = ds.direction[rays.indices[k]!]!;
-	const hit = classify(set, castRay(scene, rays.origin, d, work));
-	countHit(work, hit.target);
-	rays.target[k] = hit.target;
-	rays.distance[k] = hit.distance;
-	if (hit.target === ESCAPE && hit.transmission.some((t) => t !== 1))
-		rays.transmission.set(k, hit.transmission);
-	else rays.transmission.delete(k);
-}
-
-/**
- * Remap retained targets into `set`; recast records whose target patch was rebuilt or
- * whose segment meets a changed box.
- */
-function refresh(
-	scene: OpticalScene,
-	previous: PatchSet,
-	set: PatchSet,
-	reused: ReadonlySet<string>,
-	boxes: readonly Box[],
-	ds: DirectionSet,
-	rays: PointRays,
-	work: CastWork,
-) {
-	let recast = 0;
-	const d = new Float64Array(3);
-	const o = Float64Array.from(rays.origin);
-	for (let k = 0; k < rays.target.length; k++) {
-		const t = rays.target[k]!;
-		let stale = t === UNCERTAIN;
-		if (t >= 0) {
-			const patch = previous.patches[t]!;
-			const mapped = samePatch(set, patch, reused);
-			if (mapped === undefined) stale = true;
-			else rays.target[k] = mapped;
-		}
-		if (!stale && boxes.length) {
-			d.set(ds.direction[rays.indices[k]!]!);
-			const length = Number.isFinite(rays.distance[k]!) ? rays.distance[k]! : ENVELOPE;
-			stale = segmentHits(boxes, o, d, 0, length);
-		}
-		if (stale) {
-			castPoint(scene, set, ds, rays, k, work);
-			recast++;
-		}
-	}
-	return recast;
-}
 
 /** Samples whose segment meets a changed box, or whose answer V1 could not certify. */
 function staleDirect(row: DirectRow, start: Vec3, boxes: readonly Box[]): number[] {
@@ -311,6 +244,7 @@ export async function gatherDisplay(
 		return out.map((v) => v / w) as unknown as Vec3;
 	});
 	const next: DisplayState = { points: new Map(), set };
+	const hemispheres = new Map<string, Uint16Array>();
 	const { previous, reused, boxes } = retained;
 
 	const acquire = async (origin: Vec3, hemisphere: Vec3 | null) => {
@@ -355,8 +289,6 @@ export async function gatherDisplay(
 		if (old && previous) {
 			const rays: PointRays = {
 				...old,
-				target: old.target.slice(),
-				distance: old.distance.slice(),
 				transmission: new Map(old.transmission),
 				direct: new Map(),
 			};
@@ -392,15 +324,24 @@ export async function gatherDisplay(
 			next.points.set(key, rays);
 			return rays;
 		}
-		const indices: number[] = [];
-		ds.direction.forEach((d, j) => {
-			if (!hemisphere || d[0] * hemisphere[0] + d[1] * hemisphere[1] + d[2] * hemisphere[2] > 0)
-				indices.push(j);
-		});
+		const side = hemisphere?.join(',') ?? 'sphere';
+		let indices = hemispheres.get(side);
+		if (!indices) {
+			const own: number[] = [];
+			ds.direction.forEach((d, j) => {
+				if (!hemisphere || d[0] * hemisphere[0] + d[1] * hemisphere[1] + d[2] * hemisphere[2] > 0)
+					own.push(j);
+			});
+			indices = Uint16Array.from(own);
+			hemispheres.set(side, indices);
+		}
 		const rays: PointRays = {
 			origin,
-			indices: Int32Array.from(indices),
-			target: new Int32Array(indices.length),
+			indices,
+			target:
+				set.patches.length > 0x7fff
+					? new Int32Array(indices.length)
+					: new Int16Array(indices.length),
 			distance: new Float32Array(indices.length),
 			transmission: new Map(),
 			direct: new Map(),
@@ -520,38 +461,45 @@ export async function gatherDisplay(
 			out.set(integrate(rays, total, n), i * 3);
 			direct.set(corrections[i]!, i * 3);
 		});
-		if (parts)
+		// Per normal: sky, one reflection, further reflections, direct, direct total.
+		const split = parts ? new Float64Array(15 * normals.length) : null;
+		if (split && parts)
 			normals.forEach((n, i) => {
-				componentSky.push(...integrate(rays, parts.sky, n));
-				componentFirst.push(...integrate(rays, parts.first, n));
-				componentRest.push(...integrate(rays, parts.rest, n));
-				componentDirect.push(...corrections[i]!);
-				if (fullDirect) {
-					componentDirectTotal.push(
-						fullDirect[i * 3]!,
-						fullDirect[i * 3 + 1]!,
-						fullDirect[i * 3 + 2]!,
-					);
-				}
+				split.set(integrate(rays, parts.sky, n), i * 15);
+				split.set(integrate(rays, parts.first, n), i * 15 + 3);
+				split.set(integrate(rays, parts.rest, n), i * 15 + 6);
+				split.set(corrections[i]!, i * 15 + 9);
+				if (fullDirect) split.set(fullDirect.subarray(i * 3, i * 3 + 3), i * 15 + 12);
 			});
 		stats.points++;
-		return { values: out, direct };
+		return { values: out, direct, parts: split };
+	};
+	// Components follow pack order, so a page's are its parent's, resampled like its values.
+	const keep = (split: Float64Array | null) => {
+		for (let at = 0; split && at < split.length; at += 15) {
+			componentSky.push(...split.subarray(at, at + 3));
+			componentFirst.push(...split.subarray(at + 3, at + 6));
+			componentRest.push(...split.subarray(at + 6, at + 9));
+			componentDirect.push(...split.subarray(at + 9, at + 12));
+			componentDirectTotal.push(...split.subarray(at + 12, at + 15));
+		}
 	};
 	for (const origin of request.sites) {
 		const recorded = origin ? record(await acquire(origin, null), tileNormals) : null;
 		siteValues.push(recorded?.values ?? null);
 		siteDirect.push(recorded?.direct ?? null);
+		keep(recorded?.parts ?? null);
 	}
+	const normals = new Map<object, ReturnType<typeof chartNormals>>();
+	const normalsOf = (chart: Parameters<typeof chartNormals>[0]) =>
+		normals.get(chart) ?? normals.set(chart, chartNormals(chart)).get(chart)!;
 	if (request.charts)
-		for (const chart of request.charts.charts) {
-			if (chart.cuts === null) continue;
-			const normals = chartNormals(chart);
-			for (let y = 0; y < chart.height; y++)
-				for (let x = 0; x < chart.width; x++) {
-					const recorded = record(await acquire(chartPosition(chart, x, y), chart.normal), normals);
-					chartValues.push(recorded.values);
-					chartDirect.push(recorded.direct);
-				}
+		for (const recorded of await chartSamples(request.charts, async (chart, x, y) =>
+			record(await acquire(chartPosition(chart, x, y), chart.normal), normalsOf(chart)),
+		)) {
+			chartValues.push(recorded.values);
+			chartDirect.push(recorded.direct);
+			keep(recorded.parts);
 		}
 	// Pack exactly as LF6 does (bounce.ts integrateSites / integrateCharts).
 	for (const rgb of sky) peak = Math.max(peak, ...rgb);
@@ -566,12 +514,11 @@ export async function gatherDisplay(
 		request.sites.length,
 		request.charts,
 	);
+	const shared = new Set<Uint16Array>();
 	for (const rays of next.points.values()) {
-		stats.bytes +=
-			rays.indices.byteLength +
-			rays.target.byteLength +
-			rays.distance.byteLength +
-			16 * rays.transmission.size;
+		if (!shared.has(rays.indices)) stats.bytes += rays.indices.byteLength;
+		shared.add(rays.indices);
+		stats.bytes += rays.target.byteLength + rays.distance.byteLength + 16 * rays.transmission.size;
 		for (const row of rays.direct.values()) {
 			stats.bytes += directBytes(row);
 			stats.direct.bytes += directBytes(row);

@@ -1,0 +1,421 @@
+{
+ "cold": {
+  "captures": 1,
+  "captureMs": 65.74604199999885,
+  "traceMs": 8979.897791000001,
+  "traced": 7888,
+  "reused": 0,
+  "charts": 388,
+  "samples": 7888,
+  "capacity": 24320,
+  "retainedBytes": 1514496,
+  "gpuBytes": 5511168,
+  "leaseBytes": {
+   "gpu": 5511168,
+   "cpu": 7593600
+  },
+  "omitted": 0,
+  "trimmed": 0,
+  "provisional": 0,
+  "overBudget": false,
+  "approximation": {
+   "coarseLevel": 2,
+   "fineSlots": 64,
+   "resident": 0,
+   "desired": 0,
+   "refused": 0,
+   "halvings": 0,
+   "coarsened": 0,
+   "requiredOverrun": false
+  },
+  "residency": {
+   "plans": 1,
+   "commits": 1,
+   "aborts": 0,
+   "evictions": 0,
+   "halvings": 0,
+   "staleRefusals": 0,
+   "slots": 64,
+   "resident": 0
+  },
+  "pressure": {
+   "halvings": 0,
+   "coarsened": 0,
+   "refusals": 0
+  },
+  "pendingPlan": false,
+  "coarseLevel": 2,
+  "triangles": 9624,
+  "meshes": 21
+ },
+ "both": {
+  "pages": 64,
+  "lower": 25,
+  "upper": 39,
+  "captures": 1,
+  "captureMs": 65.74604199999885,
+  "traceMs": 16805.158374999995,
+  "traced": 11848,
+  "reused": 7888,
+  "charts": 452,
+  "samples": 24162,
+  "capacity": 24320,
+  "retainedBytes": 4639104,
+  "gpuBytes": 5511168,
+  "leaseBytes": {
+   "gpu": 5511168,
+   "cpu": 11889936
+  },
+  "omitted": 0,
+  "trimmed": 0,
+  "provisional": 0,
+  "overBudget": false,
+  "approximation": {
+   "coarseLevel": 2,
+   "fineSlots": 64,
+   "resident": 64,
+   "desired": 64,
+   "refused": 0,
+   "halvings": 0,
+   "coarsened": 0,
+   "requiredOverrun": false
+  },
+  "residency": {
+   "plans": 2,
+   "commits": 2,
+   "aborts": 0,
+   "evictions": 0,
+   "halvings": 0,
+   "staleRefusals": 0,
+   "slots": 64,
+   "resident": 64
+  },
+  "pressure": {
+   "halvings": 0,
+   "coarsened": 0,
+   "refusals": 0
+  },
+  "pendingPlan": false
+ },
+ "reference": {
+  "viewFine": {
+   "n": 32,
+   "median": 0.0012716057419197924,
+   "p95": 0.011892555074536989,
+   "max": 0.021585246121892193
+  },
+  "viewCoarse": {
+   "n": 32,
+   "median": 0.0015805133099216458,
+   "p95": 0.016898148923756785,
+   "max": 0.020010100399238985
+  },
+  "offCamera": {
+   "n": 97,
+   "median": 0.00034828557633404217,
+   "p95": 0.12564278610136165,
+   "max": 0.19409264776812896
+  },
+  "seams": {
+   "n": 11,
+   "median": 0.0009306051710366376,
+   "p95": 0.014308826060303061,
+   "max": 0.014308826060303061
+  },
+  "worst": [
+   {
+    "point": [
+     24.032740124893188,
+     4.199999809265137,
+     0.05605499989017845
+    ],
+    "normal": [
+     0,
+     1,
+     0
+    ],
+    "read": 2.0864118766008746,
+    "truth": 1.4972934109778544,
+    "uncertain": 0,
+    "open": 3.145626826452188,
+    "key": "97947577-7331-47e7-ab2d-d249bde467ff|0,10000,0|239000,42000,1000|2000,0,1500|2000,0,-2000|c2",
+    "mesh": 6,
+    "name": "VisitorPhysicalWall:wall-chain-2.hall-ground-shell"
+   },
+   {
+    "point": [
+     24.014000053405763,
+     4.199999809265137,
+     0.3525
+    ],
+    "normal": [
+     0,
+     1,
+     0
+    ],
+    "read": 1.6272167968749998,
+    "truth": 1.1947707374909367,
+    "uncertain": 0,
+    "open": 3.145626826452188,
+    "key": "97947577-7331-47e7-ab2d-d249bde467ff|0,10000,0|241000,42000,2500|-2000,0,0|0,0,2500|c2",
+    "mesh": 6,
+    "name": "VisitorPhysicalWall:wall-chain-2.hall-ground-shell"
+   },
+   {
+    "point": [
+     24.014000053405763,
+     4.199999809265137,
+     1.1025
+    ],
+    "normal": [
+     0,
+     1,
+     0
+    ],
+    "read": 1.5761718749999996,
+    "truth": 1.1809465564893635,
+    "uncertain": 0,
+    "open": 3.145626826452188,
+    "key": "97947577-7331-47e7-ab2d-d249bde467ff|0,10000,0|241000,42000,10000|-2000,0,0|0,0,2500|c2",
+    "mesh": 6,
+    "name": "VisitorPhysicalWall:wall-chain-2.hall-ground-shell"
+   },
+   {
+    "point": [
+     24.014000053405763,
+     4.199999809265137,
+     1.8525
+    ],
+    "normal": [
+     0,
+     1,
+     0
+    ],
+    "read": 1.572265625,
+    "truth": 1.1809465564893635,
+    "uncertain": 0,
+    "open": 3.145626826452188,
+    "key": "97947577-7331-47e7-ab2d-d249bde467ff|0,10000,0|241000,42000,17500|-2000,0,0|0,0,2500|c2",
+    "mesh": 6,
+    "name": "VisitorPhysicalWall:wall-chain-2.hall-ground-shell"
+   },
+   {
+    "point": [
+     -0.014000000208616262,
+     4.199999809265137,
+     1.8975
+    ],
+    "normal": [
+     0,
+     1,
+     0
+    ],
+    "read": 1.572265625,
+    "truth": 1.1809465564893626,
+    "uncertain": 0,
+    "open": 3.145626826452188,
+    "key": "4e9a285f-5926-473b-bd1e-4a5b81a64361|0,10000,0|-1000,42000,20000|2000,0,0|0,0,-2500|c2",
+    "mesh": 13,
+    "name": "VisitorPhysicalWall:wall-chain-4.hall-ground-shell-b.hall-corridor-wall"
+   },
+   {
+    "point": [
+     -0.014000000208616262,
+     4.199999809265137,
+     1.1475
+    ],
+    "normal": [
+     0,
+     1,
+     0
+    ],
+    "read": 1.576171875,
+    "truth": 1.1809465564893626,
+    "uncertain": 0,
+    "open": 3.145626826452188,
+    "key": "4e9a285f-5926-473b-bd1e-4a5b81a64361|0,10000,0|-1000,42000,12500|2000,0,0|0,0,-2500|c2",
+    "mesh": 13,
+    "name": "VisitorPhysicalWall:wall-chain-4.hall-ground-shell-b.hall-corridor-wall"
+   }
+  ],
+  "scale": "fraction of the equally oriented open-sky signal (L0)"
+ },
+ "orbit": {
+  "evicted": 37,
+  "admitted": 37,
+  "compared": 37,
+  "captures": 1,
+  "captureMs": 65.74604199999885,
+  "traceMs": 9227.323958,
+  "traced": 6254,
+  "reused": 12456,
+  "charts": 452,
+  "samples": 24162,
+  "capacity": 24320,
+  "retainedBytes": 4639104,
+  "gpuBytes": 5511168,
+  "leaseBytes": {
+   "gpu": 5511168,
+   "cpu": 11889936
+  },
+  "omitted": 0,
+  "trimmed": 0,
+  "provisional": 0,
+  "overBudget": false,
+  "approximation": {
+   "coarseLevel": 2,
+   "fineSlots": 64,
+   "resident": 64,
+   "desired": 64,
+   "refused": 0,
+   "halvings": 0,
+   "coarsened": 0,
+   "requiredOverrun": false
+  },
+  "residency": {
+   "plans": 3,
+   "commits": 3,
+   "aborts": 0,
+   "evictions": 37,
+   "halvings": 0,
+   "staleRefusals": 0,
+   "slots": 64,
+   "resident": 64
+  },
+  "pressure": {
+   "halvings": 0,
+   "coarsened": 0,
+   "refusals": 0
+  },
+  "pendingPlan": false
+ },
+ "pressure": {
+  "pages": 32,
+  "compared": 30,
+  "captures": 1,
+  "captureMs": 65.74604199999885,
+  "traceMs": 309.42479099999764,
+  "traced": 0,
+  "reused": 13853,
+  "charts": 420,
+  "samples": 16128,
+  "capacity": 16128,
+  "retainedBytes": 3096576,
+  "gpuBytes": 3741696,
+  "leaseBytes": {
+   "gpu": 3741696,
+   "cpu": 7999488
+  },
+  "omitted": 0,
+  "trimmed": 0,
+  "provisional": 0,
+  "overBudget": false,
+  "approximation": {
+   "coarseLevel": 2,
+   "fineSlots": 32,
+   "resident": 32,
+   "desired": 32,
+   "refused": 0,
+   "halvings": 1,
+   "coarsened": 0,
+   "requiredOverrun": false
+  },
+  "residency": {
+   "plans": 4,
+   "commits": 4,
+   "aborts": 0,
+   "evictions": 82,
+   "halvings": 1,
+   "staleRefusals": 0,
+   "slots": 32,
+   "resident": 32
+  },
+  "pressure": {
+   "halvings": 1,
+   "coarsened": 0,
+   "refusals": 0
+  },
+  "pendingPlan": false
+ },
+ "edit": {
+  "eastUpperPages": 16,
+  "pages": 64,
+  "captures": 2,
+  "captureMs": 57.06204099999741,
+  "traceMs": 1821.9355829999986,
+  "traced": 1735,
+  "reused": 16912,
+  "charts": 452,
+  "samples": 24128,
+  "capacity": 24320,
+  "retainedBytes": 4632576,
+  "gpuBytes": 5511168,
+  "leaseBytes": {
+   "gpu": 5511168,
+   "cpu": 11880960
+  },
+  "omitted": 0,
+  "trimmed": 0,
+  "provisional": 0,
+  "overBudget": false,
+  "approximation": {
+   "coarseLevel": 2,
+   "fineSlots": 64,
+   "resident": 64,
+   "desired": 64,
+   "refused": 0,
+   "halvings": 0,
+   "coarsened": 0,
+   "requiredOverrun": false
+  },
+  "residency": {
+   "plans": 7,
+   "commits": 7,
+   "aborts": 0,
+   "evictions": 130,
+   "halvings": 1,
+   "staleRefusals": 0,
+   "slots": 64,
+   "resident": 64
+  },
+  "pressure": {
+   "halvings": 0,
+   "coarsened": 0,
+   "refusals": 0
+  },
+  "pendingPlan": false
+ },
+ "prepared": {
+  "bytes": 1493389,
+  "sha256": "02580c938f01aae508c4f631ecc5a12cc89c6e06af7f69897463abdd5ee0fea2",
+  "charts": 452,
+  "pages": 64,
+  "payloadBytes": 1420992,
+  "allocated": 1739664,
+  "recipe": "lf5-surface-field/directions=1536/normals=9/tile=16"
+ },
+ "capacity": {
+  "limits": {
+   "gpu": 67108864,
+   "cpu": 134217728
+  },
+  "used": {
+   "gpu": 5511168,
+   "cpu": 11880960
+  },
+  "peak": {
+   "gpu": 12736512,
+   "cpu": 19889424
+  },
+  "leases": 1,
+  "reservations": 7,
+  "refusals": 0,
+  "overruns": 0,
+  "owners": {
+   "lf-surface": {
+    "gpu": 5511168,
+    "cpu": 11880960
+   }
+  }
+ }
+}

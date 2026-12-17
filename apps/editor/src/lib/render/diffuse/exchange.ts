@@ -222,12 +222,11 @@ export type RayRow = {
 	origin: Float32Array;
 	direction: Float32Array;
 	transmission: Float32Array;
-	/** cosθ/(π·pdf): 1 for an unmixed cosine sample. */
+	/**
+	 * cosθ/(π·pdf): 1 for an unmixed cosine sample. The proposal's density and
+	 * opening index are not retained: nothing reads them once the weight is formed.
+	 */
 	weight: Float32Array;
-	/** Solid-angle proposal density of the retained direction (diagnostics/replay). */
-	pdf: Float32Array;
-	/** Sampled opening index, −1 cosine, −2 sky. */
-	portal: Int32Array;
 	/** Exact proposal key the stored rays were cast under (`''` for pure cosine). */
 	proposal: string;
 	/** Named stream domain of the retained randomization (`''` for area rows). */
@@ -246,8 +245,6 @@ export function emptyRow(key: string): RayRow {
 		direction: new Float32Array(0),
 		transmission: new Float32Array(0),
 		weight: new Float32Array(0),
-		pdf: new Float32Array(0),
-		portal: new Int32Array(0),
 		proposal: '',
 		streamDomain: '',
 	};
@@ -363,8 +360,6 @@ export function extendRow(
 		row.direction = grow(row.direction, count * 3);
 		row.transmission = grow(row.transmission, count * 3);
 		row.weight = grow(row.weight, count);
-		row.pdf = grow(row.pdf, count);
-		row.portal = grow(row.portal, count);
 		for (let k = row.stored; k < count; k++) {
 			if (cast) cast({ scene, set, patch, occurrence, sample, row, k, offset, work, guide });
 			else castInto(scene, set, patch, occurrence, sample, row, k, offset, work, guide);
@@ -400,8 +395,6 @@ export function castInto(
 		row.target[k] = REJECTED;
 		row.distance[k] = 0;
 		row.weight[k] = 0;
-		row.pdf[k] = 0;
-		row.portal[k] = -1;
 		return;
 	}
 	const origin = vec3((j) => point.position[j]! + point.normal[j]! * offset);
@@ -409,7 +402,6 @@ export function castInto(
 	const d =
 		proposal?.direction ??
 		cosineDirection(point.normal, basis(point.normal), sample(k, 3), sample(k, 4));
-	const cosine = d[0]! * point.normal[0] + d[1]! * point.normal[1] + d[2]! * point.normal[2];
 	const hit = classify(set, castRay(scene, origin, d, work));
 	countHit(work, hit.target);
 	row.target[k] = hit.target;
@@ -418,6 +410,4 @@ export function castInto(
 	row.direction.set(d, k * 3);
 	row.transmission.set(hit.transmission, k * 3);
 	row.weight[k] = proposal?.weight ?? 1;
-	row.pdf[k] = proposal?.pdf ?? (cosine > 0 ? cosine / Math.PI : 0);
-	row.portal[k] = proposal?.portal ?? -1;
 }

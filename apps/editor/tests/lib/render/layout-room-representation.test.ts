@@ -3,18 +3,19 @@
  *
  * The obligations, as counts and world vertices rather than screenshots:
  *
- * - **Structural parity.** For a fixed fixture, every Room's floor, floor-shadow
- *   and ceiling world vertices and material properties equal what the removed
+ * - **Structural parity.** For a fixed fixture, every Room's lit floor and
+ *   ceiling world vertices and material properties equal what the removed
  *   `VisitorLayoutShell` template produced. The reference below is that template,
- *   call for call; the shell no longer contains it.
+ *   call for call; the shell no longer contains it. The default floor is a lit
+ *   matte standard surface that casts and receives shadows itself.
  * - **Retention by `cacheKey`.** An unchanged Room keeps its group, buffers and
  *   transforms; an edit rebuilds only the Rooms whose key moved, two
  *   triangulations each; a departed Room is released in the same update.
- * - **Three materials.** Every Room draws the same three store instances, so 196
- *   Rooms hold three materials, not 588.
+ * - **Two materials.** Every Room draws the same two store instances, so 196
+ *   Rooms hold two materials, not 392.
  * - **Identity, visibility and disposal.** `objectOf` returns the tagged floor;
- *   the shadow catcher is never picked; hidden Rooms stay hidden across a
- *   rebuild; every buffer is disposed exactly once.
+ *   hidden Rooms stay hidden across a rebuild; every buffer is disposed exactly
+ *   once.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
@@ -27,7 +28,6 @@ import {
 	Raycaster,
 	Shape,
 	ShapeGeometry,
-	ShadowMaterial,
 	Vector3,
 	type Material
 } from 'three';
@@ -36,6 +36,7 @@ import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { buildScaleFixture, SCALE_FIXTURE_SEEDS } from '../../../../../packages/layout-core/tests/__fixtures__/layout-scale-fixtures';
 import { createRoomRepresentation } from '$lib/render/layout-room-representation';
+import { roomSurfaceDescriptors } from '$lib/render/layout/horizontal-defaults';
 import { resolveSceneSurfaceLook } from '$lib/render/layout/scene-surface-look';
 import { LIFTED_RENDER_LAYER } from '$lib/render/render-layers';
 import { createMaterialStore } from '$lib/render/resources/material-store';
@@ -77,7 +78,7 @@ function worldVertices(mesh: Mesh): number[] {
 }
 
 /** The template `VisitorLayoutShell` used to run per Room, call for call. */
-function componentPath(room: CompiledRoom): { floor: Mesh; floorShadow: Mesh; ceiling: Mesh } {
+function componentPath(room: CompiledRoom): { floor: Mesh; ceiling: Mesh } {
 	const polygonShape = (points: readonly LayoutVec2[], invertZ = true) => {
 		const shape = new Shape();
 		const first = points[0]!;
@@ -90,18 +91,12 @@ function componentPath(room: CompiledRoom): { floor: Mesh; floorShadow: Mesh; ce
 	const floorShape = polygonShape(room.floorPolygon);
 	const ceilingShape = polygonShape(room.ceilingPolygon, false);
 
-	const floor = new Mesh(new ShapeGeometry(floorShape), new MeshBasicMaterial({ color: '#e5e8e1', toneMapped: false }));
+	const floor = new Mesh(
+		new ShapeGeometry(floorShape),
+		new MeshStandardMaterial({ color: '#e5e8e1', roughness: 1, metalness: 0, toneMapped: true })
+	);
 	floor.position.set(0, room.floorElevation, 0);
 	floor.rotation.set(-Math.PI / 2, 0, 0);
-
-	// `<T.ShapeGeometry args={[shapes.levels[0]!]} />` on the second mesh: a new
-	// triangulation of the same Shape.
-	const floorShadow = new Mesh(
-		new ShapeGeometry(floorShape),
-		new ShadowMaterial({ opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
-	);
-	floorShadow.position.set(0, room.floorElevation, 0);
-	floorShadow.rotation.set(-Math.PI / 2, 0, 0);
 
 	const ceiling = new Mesh(
 		new ShapeGeometry(ceilingShape),
@@ -109,7 +104,7 @@ function componentPath(room: CompiledRoom): { floor: Mesh; floorShadow: Mesh; ce
 	);
 	ceiling.position.set(0, room.ceilingElevation, 0);
 	ceiling.rotation.set(Math.PI / 2, 0, 0);
-	return { floor, floorShadow, ceiling };
+	return { floor, ceiling };
 }
 
 function materialProperties(material: Material): Record<string, unknown> {
@@ -173,32 +168,24 @@ describe('E6/R3 — retained Room representation parity', () => {
 			const group = rooms(representation).get(`VisitorRoom:${room.roomId}`)!;
 			expect(group, room.roomId).toBeDefined();
 			const floor = meshNamed(group, `VisitorFloor:${room.roomId}`);
-			const floorShadow = meshNamed(group, `VisitorFloorShadow:${room.roomId}`);
 			const ceiling = meshNamed(group, `VisitorCeiling:${room.roomId}`);
 
 			expect(worldVertices(floor), `${room.roomId} floor`).toEqual(worldVertices(expected.floor));
-			expect(worldVertices(floorShadow), `${room.roomId} floor shadow`).toEqual(worldVertices(expected.floorShadow));
 			expect(worldVertices(ceiling), `${room.roomId} ceiling`).toEqual(worldVertices(expected.ceiling));
 
 			expect(materialProperties(floor.material as Material)).toEqual(materialProperties(expected.floor.material as Material));
-			expect(materialProperties(floorShadow.material as Material)).toEqual(
-				materialProperties(expected.floorShadow.material as Material)
-			);
 			expect(materialProperties(ceiling.material as Material)).toEqual(materialProperties(expected.ceiling.material as Material));
 
-			// The one deliberate structural change: the shadow catcher shares the
-			// floor's triangulation instead of re-triangulating the same Shape.
-			expect(floorShadow.geometry).toBe(floor.geometry);
-			// The shadow catcher must never be picked; the floor must be.
-			expect(typeof floorShadow.raycast).toBe('function');
-			expect(floorShadow.raycast({} as never, [] as never)).toBeUndefined();
-			expect(floorShadow.receiveShadow).toBe(true);
-			expect(floor.receiveShadow).toBe(false);
+			// The default floor is the lit receiver itself: it casts and receives
+			// shadows, and no duplicate shadow-catcher mesh shares its plane.
+			expect(floor.receiveShadow).toBe(true);
+			expect(floor.castShadow).toBe(true);
+			expect(group.children.some((child) => child.name.startsWith('VisitorFloorShadow:'))).toBe(false);
 		}
 
 		representation.dispose();
 		store.dispose();
-	}, 60_000);
+	});
 
 	it('resolves Scene 12 Room floor and lid Finishes through the shared material store', () => {
 		const geometry = compiled(buildScaleFixture(SCALE_FIXTURE_SEEDS.small));
@@ -230,7 +217,8 @@ describe('E6/R3 — retained Room representation parity', () => {
 		scene = { ...scene, surfaceFinishes: [] };
 		expect(representation.setScene(scene, null)).toBe(true);
 		expect(floor.material).not.toBe(paintedFloor);
-		expect(floor.material).toBeInstanceOf(MeshBasicMaterial);
+		expect(floor.material).toBeInstanceOf(MeshStandardMaterial);
+		expect((floor.material as MeshStandardMaterial).color.getHexString()).toBe('e5e8e1');
 		representation.dispose();
 		store.dispose();
 	});
@@ -246,7 +234,7 @@ describe('E6/R3 — retained Room representation parity', () => {
 			retained: 0,
 			released: 0,
 			triangulations: geometry.rooms.length * 2,
-			materials: 3
+			materials: 2
 		});
 
 		const before = rooms(representation);
@@ -273,7 +261,7 @@ describe('E6/R3 — retained Room representation parity', () => {
 		expect(stats.triangulations).toBe(stats.built * 2);
 		expect(stats.built + stats.retained).toBe(stats.rooms);
 		expect(stats.released).toBe(0);
-		expect(stats.materials).toBe(3);
+		expect(stats.materials).toBe(2);
 
 		let kept = 0;
 		for (const [name, group] of rooms(representation)) if (before.get(name) === group) kept += 1;
@@ -282,7 +270,7 @@ describe('E6/R3 — retained Room representation parity', () => {
 
 		representation.dispose();
 		store.dispose();
-	}, 60_000);
+	});
 
 	it('a retained rebuild equals a from-scratch build buffer for buffer', () => {
 		const document = buildScaleFixture(SCALE_FIXTURE_SEEDS.small);
@@ -302,7 +290,7 @@ describe('E6/R3 — retained Room representation parity', () => {
 		expect([...delivered.keys()].sort()).toEqual([...scratch.keys()].sort());
 		for (const [name, group] of scratch) {
 			const other = delivered.get(name)!;
-			for (const meshName of ['floor', 'floorShadow', 'ceiling'] as const) {
+			for (const meshName of ['floor', 'ceiling'] as const) {
 				const left = meshNamed(group, meshNameFor(name, meshName));
 				const right = meshNamed(other, meshNameFor(name, meshName));
 				expect(worldVertices(right), `${name} ${meshName}`).toEqual(worldVertices(left));
@@ -313,12 +301,12 @@ describe('E6/R3 — retained Room representation parity', () => {
 		fresh.dispose();
 		incrementalStore.dispose();
 		freshStore.dispose();
-	}, 60_000);
+	});
 });
 
-function meshNameFor(groupName: string, mesh: 'floor' | 'floorShadow' | 'ceiling'): string {
+function meshNameFor(groupName: string, mesh: 'floor' | 'ceiling'): string {
 	const roomId = groupName.slice(groupName.indexOf(':') + 1);
-	return mesh === 'floor' ? `VisitorFloor:${roomId}` : mesh === 'floorShadow' ? `VisitorFloorShadow:${roomId}` : `VisitorCeiling:${roomId}`;
+	return mesh === 'floor' ? `VisitorFloor:${roomId}` : `VisitorCeiling:${roomId}`;
 }
 
 /**
@@ -348,7 +336,6 @@ describe('T1 X1 — the generated Room lid: ray behaviour and caster state', () 
 		for (const room of geometry.rooms) {
 			const group = rooms(representation).get(`VisitorRoom:${room.roomId}`)!;
 			const floor = meshNamed(group, `VisitorFloor:${room.roomId}`);
-			const floorShadow = meshNamed(group, `VisitorFloorShadow:${room.roomId}`);
 			const ceiling = meshNamed(group, `VisitorCeiling:${room.roomId}`);
 			const inside = insideFloor(floor);
 			const ceilingName = `VisitorCeiling:${room.roomId}`;
@@ -381,13 +368,13 @@ describe('T1 X1 — the generated Room lid: ray behaviour and caster state', () 
 			// authored light, so a painted ceiling takes that light's shadow instead
 			// of glowing uniformly above a close fixture.
 			expect(ceiling.receiveShadow, `${room.roomId} lid receiveShadow`).toBe(true);
-			expect(floor.receiveShadow, `${room.roomId} floor receiveShadow`).toBe(false);
-			expect(floorShadow.receiveShadow, `${room.roomId} catcher receiveShadow`).toBe(true);
+			expect(floor.receiveShadow, `${room.roomId} floor receiveShadow`).toBe(true);
+			expect(floor.castShadow, `${room.roomId} floor castShadow`).toBe(true);
 		}
 
 		representation.dispose();
 		store.dispose();
-	}, 60_000);
+	});
 });
 
 /**
@@ -410,7 +397,6 @@ describe('T1 X1 — lifting a lid', () => {
 		const other = geometry.rooms[1]!;
 		const group = rooms(representation).get(`VisitorRoom:${room.roomId}`)!;
 		const floor = meshNamed(group, `VisitorFloor:${room.roomId}`);
-		const floorShadow = meshNamed(group, `VisitorFloorShadow:${room.roomId}`);
 		const ceiling = meshNamed(group, `VisitorCeiling:${room.roomId}`);
 		const otherCeiling = meshNamed(
 			rooms(representation).get(`VisitorRoom:${other.roomId}`)!,
@@ -422,12 +408,10 @@ describe('T1 X1 — lifting a lid', () => {
 		expect(ceiling.layers.mask).toBe(1 << LIFTED_RENDER_LAYER);
 		// The Room's other meshes, and every other Room, stay where they were.
 		expect(floor.layers.mask).toBe(1);
-		expect(floorShadow.layers.mask).toBe(1);
 		expect(otherCeiling.layers.mask).toBe(1);
 		// Appearance never writes `visible`.
 		expect(ceiling.visible).toBe(true);
 		expect(floor.visible).toBe(true);
-		expect(floorShadow.visible).toBe(true);
 		expect(group.visible).toBe(true);
 		expect(ceiling.castShadow).toBe(castShadow);
 
@@ -504,22 +488,22 @@ describe('T1 X1 — lifting a lid', () => {
 });
 
 describe('E6/R3 — Room materials, release and identity', () => {
-	it('draws every Room with three store materials, whichever Room count', () => {
+	it('draws every Room with two store materials, whichever Room count', () => {
 		const document = buildScaleFixture(SCALE_FIXTURE_SEEDS.medium);
 		const geometry = compiled(document);
 		expect(geometry.rooms.length).toBeGreaterThan(10);
 		const store = createMaterialStore();
 		const representation = createRoomRepresentation(store);
 		const stats = representation.update(geometry);
-		expect(stats.materials).toBe(3);
-		expect(store.stats().created).toBe(3);
+		expect(stats.materials).toBe(2);
+		expect(store.stats().created).toBe(2);
 		const materials = new Set<Material>();
 		for (const group of rooms(representation).values()) for (const child of group.children) materials.add((child as Mesh).material as Material);
-		expect(materials.size).toBe(3);
+		expect(materials.size).toBe(2);
 		representation.dispose();
 		store.dispose();
 		expect(store.stats().live).toBe(0);
-	}, 60_000);
+	});
 
 	it('releases a departed Room’s buffers and the material leases only once', () => {
 		const geometry = compiled(buildScaleFixture(SCALE_FIXTURE_SEEDS.small));
@@ -548,7 +532,8 @@ describe('E6/R3 — Room materials, release and identity', () => {
 		const representation = createRoomRepresentation(store);
 		// A second claimant on the floor look: the representation's release must not
 		// free a material another consumer still draws.
-		const other = store.acquire({ kind: 'basic', color: '#e5e8e1', toneMapped: false });
+		const floorDescriptor = roomSurfaceDescriptors(undefined).floor;
+		const other = store.acquire(floorDescriptor);
 		const disposed = new Map<object, number>();
 		const original = BufferGeometry.prototype.dispose;
 		const disposeSpy = vi
@@ -565,7 +550,7 @@ describe('E6/R3 — Room materials, release and identity', () => {
 		expect([...disposed.values()].every((count) => count === 1)).toBe(true);
 		expect(representation.object3d.children).toHaveLength(0);
 		expect(materialDisposed).not.toHaveBeenCalled();
-		expect(store.peek({ kind: 'basic', color: '#e5e8e1', toneMapped: false })).toBe(other.material);
+		expect(store.peek(floorDescriptor)).toBe(other.material);
 
 		disposeSpy.mockClear();
 		representation.dispose();
@@ -609,7 +594,6 @@ describe('E6/R3 — Room materials, release and identity', () => {
 			counting.reset();
 			representation.setHidden(new Set([early, ids[1]!]));
 			expect(counting.count('representation:visibility-write')).toBe(1);
-			expect(counting.count('representation:room-entry-test')).toBe(0);
 			representation.setHidden(new Set([early, ids[1]!]));
 			expect(counting.count('representation:visibility-write')).toBe(1);
 			expect(rooms(representation).get(`VisitorRoom:${early}`)!.visible).toBe(false);

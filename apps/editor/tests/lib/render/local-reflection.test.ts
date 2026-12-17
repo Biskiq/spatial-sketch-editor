@@ -10,7 +10,7 @@ import {
 	WebGPUCoordinateSystem,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { buildStudyProject } from '../../e2e/lf1-study/study-recipe';
+import { buildStudyProject } from '../../fixtures/study-recipe';
 import {
 	localBoxContains,
 	localBoxContainsBounds,

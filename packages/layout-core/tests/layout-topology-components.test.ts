@@ -22,6 +22,7 @@ import { describe, expect, it } from 'vitest';
 
 import { connectedRoomIds, junctionsShareTopologyComponent, roomIdsConnectedByTopology, topologyComponentKeyByJunctionId, topologyComponentKeyByRoomId, topologyComponentKeyByWallId, UNATTACHED_JUNCTION_COMPONENT, wallIdsConnectedTo, wallJunctionComponents, wallsShareTopologyComponent } from '@portfolio/layout-core/room';
 import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, wallCubicChain, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
+import { validateWallFirstTopology } from '@portfolio/layout-core/topology';
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 const LINE: LayoutWallCenterline = { kind: 'line' };
@@ -240,7 +241,7 @@ describe('P23B.3a S2 — general Wall/Junction connectivity', () => {
 	});
 
 	it('answers for a Junction that NO Wall references, so a scoped coincidence rule cannot drop it', () => {
-		const base = sharedWallDocument();
+		const base = { ...sharedWallDocument(), rooms: [] };
 		const withOrphans: LayoutDocumentFields = {
 			...base,
 			junctions: [
@@ -261,5 +262,95 @@ describe('P23B.3a S2 — general Wall/Junction connectivity', () => {
 		expect(junctionsShareTopologyComponent(withOrphans, 'j-orphan-1', 'j-a')).toBe(false);
 		// Wall components are unaffected: the orphans form none of their own.
 		expect(wallJunctionComponents(withOrphans)).toHaveLength(1);
+	});
+});
+
+describe('component-scoped topology validation', () => {
+	it('admits overlap across independent components and refuses the same overlap inside one', () => {
+		const independent = documentOf(
+			[
+				['l-a', 0, 0],
+				['l-b', 6, 0],
+				['r-a', 3, 0],
+				['r-b', 9, 0]
+			],
+			[wall('wall-left', 'l-a', 'l-b'), wall('wall-right', 'r-a', 'r-b')]
+		);
+		expect(wallsShareTopologyComponent(independent, 'wall-left', 'wall-right')).toBe(false);
+		expect(validateWallFirstTopology(independent)).toBeUndefined();
+
+		const sameComponent = documentOf(
+			[
+				['j-a', 0, 0],
+				['j-b', 6, 0],
+				['j-c', 3, 0]
+			],
+			[wall('wall-long', 'j-a', 'j-b'), wall('wall-short', 'j-c', 'j-b')]
+		);
+		expect(wallsShareTopologyComponent(sameComponent, 'wall-long', 'wall-short')).toBe(true);
+		expect(validateWallFirstTopology(sameComponent)).toMatchObject({
+			code: 'unsupported_wall_topology',
+			targetId: 'wall-short'
+		});
+	});
+
+	it('reports the first failing component in document order without changing its verdict', () => {
+		const ordered = documentOf(
+			[
+				['solo-a', 0, 0],
+				['solo-b', 6, 0],
+				['solo-c', 3, 0],
+				['late-a', 0, 10],
+				['late-b', 6, 10],
+				['late-c', 3, 10]
+			],
+			[
+				wall('solo-long', 'solo-a', 'solo-b'),
+				wall('solo-short', 'solo-c', 'solo-b'),
+				wall('late-long', 'late-a', 'late-b'),
+				wall('late-short', 'late-c', 'late-b')
+			]
+		);
+		expect(validateWallFirstTopology(ordered)).toMatchObject({
+			code: 'unsupported_wall_topology',
+			targetId: 'solo-short'
+		});
+		expect(wallsShareTopologyComponent(ordered, 'solo-long', 'late-long')).toBe(false);
+		const lateOnly = documentOf(
+			[
+				['late-a', 0, 10],
+				['late-b', 6, 10],
+				['late-c', 3, 10]
+			],
+			[wall('late-long', 'late-a', 'late-b'), wall('late-short', 'late-c', 'late-b')]
+		);
+		expect(validateWallFirstTopology(lateOnly)).toMatchObject({
+			code: 'unsupported_wall_topology',
+			targetId: 'late-short'
+		});
+	});
+
+	it('keeps unattached coincident junctions refused and admits an unattached junction on a wall junction', () => {
+		const base = { ...sharedWallDocument(), rooms: [] };
+		const withOrphans: LayoutDocumentFields = {
+			...base,
+			junctions: [
+				...base.junctions,
+				{ id: 'j-orphan-1', point: [40, 0] as LayoutVec2 },
+				{ id: 'j-orphan-2', point: [40, 0] as LayoutVec2 }
+			]
+		};
+		expect(junctionsShareTopologyComponent(withOrphans, 'j-orphan-1', 'j-orphan-2')).toBe(true);
+		expect(validateWallFirstTopology(withOrphans)).toMatchObject({
+			code: 'duplicate_junction_point',
+			targetId: 'j-orphan-2'
+		});
+
+		const danglingOnWall: LayoutDocumentFields = {
+			...base,
+			junctions: [...base.junctions, { id: 'j-dangling', point: [0, 0] as LayoutVec2 }]
+		};
+		expect(junctionsShareTopologyComponent(danglingOnWall, 'j-dangling', 'j-a')).toBe(false);
+		expect(validateWallFirstTopology(danglingOnWall)).toBeUndefined();
 	});
 });

@@ -13,7 +13,7 @@ import { planCreateRegion } from '@portfolio/layout-core/room';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { createUnitProject } from '../../../../../packages/project-model/tests/__fixtures__/unit-envelope';
-import { buildStudyProject, STUDY_IDS, STUDY_RECIPE_VERSION, STUDY_WINDOW } from '../lf1-study/study-recipe';
+import { buildStudyProject, STUDY_IDS, STUDY_RECIPE_VERSION, STUDY_WINDOW } from '../../fixtures/study-recipe';
 import { OPTICAL_QUERY_VERSION, WORLD_FRAME, type OpticalQuery, type Vec3 } from './query';
 
 export const FIXTURE_VERSION = 'l0-fixtures@1';

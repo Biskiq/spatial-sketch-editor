@@ -4,7 +4,8 @@ import {
 	SCENE_UNIT_FORMAT_VERSION,
 	skyFromPreset,
 	validateCameraFreeScenePayload,
-	type CameraFreeSceneDocument
+	type CameraFreeSceneDocument,
+	type SceneSky
 } from '@portfolio/project-model/units';
 import { createUnitProject } from './__fixtures__/unit-envelope';
 
@@ -71,6 +72,17 @@ describe('Scene unit payload', () => {
 		expect(issues(payload({ surfaceFinishes: [] }))).toContainEqual(
 			expect.objectContaining({ code: 'surface_finish_not_normal' })
 		);
+	});
+
+	it('normalizes Studio at heading zero only', () => {
+		const validate = (heading: number) =>
+			validateCameraFreeScenePayload(payload({
+				environment: { sky: { ...SCENE_SKY_DEFAULT, heading } }
+			}));
+		const empty = validate(0);
+		const aimed = validate(90);
+		expect(empty.success && empty.value.environment).toBeUndefined();
+		expect(aimed.success && (aimed.value.environment?.sky as SceneSky | undefined)?.heading).toBe(90);
 	});
 
 	it('drops an empty palette and an empty environment from the normalized value', () => {

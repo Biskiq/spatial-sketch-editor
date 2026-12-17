@@ -11,11 +11,11 @@ filter is opt-in on WebGPU capability; the public monolithic filter remains the
 compatibility fallback. Only the Apple M2 was available: a slower/reference
 comparison device was not available for this pass, so replay and timing evidence
 is recorded on the reference machine only. Commands, measurements and raw reports are in the
-[qualification harness](../../../apps/editor/tests/e2e/i1-qualification/README.md),
-with raw runs in [`evidence/webgpu.json`](../../../apps/editor/tests/e2e/i1-qualification/evidence/webgpu.json),
-[`evidence/webgpu-cold-sliced.json`](../../../apps/editor/tests/e2e/i1-qualification/evidence/webgpu-cold-sliced.json),
-[`evidence/stage/`](../../../apps/editor/tests/e2e/i1-qualification/evidence/stage), and
-[`evidence/preview/`](../../../apps/editor/tests/e2e/i1-qualification/evidence/preview).
+[qualification harness](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i1-qualification/README.md),
+with raw runs in [`evidence/webgpu.json`](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i1-qualification/evidence/webgpu.json),
+[`evidence/webgpu-cold-sliced.json`](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i1-qualification/evidence/webgpu-cold-sliced.json),
+[`evidence/stage/`](https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i1-qualification/evidence/stage), and
+[`evidence/preview/`](https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i1-qualification/evidence/preview).
 
 ## What shipped
 
@@ -103,7 +103,7 @@ device/context loss and unconfirmed completion failure: WebGPU awaits
   Handles are realm/device/snapshot-scoped, carry consumer ownership counts,
   are retired after the last consumer's Release, and a worker crash retires
   that realm's handles and restores the manifest once. A real browser Worker
-  (`tests/e2e/i1-qualification/bounded-host.worker.ts`) executes this boundary
+  (`https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i1-qualification/bounded-host.worker.ts`) executes this boundary
   and is asserted by the I1 harness. **Limit carried into I2:** the production
   D1/G3 worker still uses its legacy protocol behind the coordinator while
   production uploads, cancellation, coalescing and passive fallback are
@@ -111,7 +111,9 @@ device/context loss and unconfirmed completion failure: WebGPU awaits
   worker `cancel-ack` settlement handshake; the full I2 protocol migration
   remains deferred. The four-family host/client is executable and tested
   but is not yet the production worker protocol; I2 must migrate consumers to
-  it.
+  it. *(Closed by I2: the scene worker now serves the four families; the
+  legacy protocol and handler are deleted. See
+  [i2-qualification.md](./i2-qualification.md).)*
 - **Hidden-state recovery.** Hiding cancels coordinator tokens, clears the
   local capture request gate and stops fallback timers. Returning visible calls
   the skylight `resume()` path, explicitly resumes throttled background work,

@@ -10,9 +10,51 @@
  * Worker only decides whether a message reaches it and how the reply comes back.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
 import { geographicSkyFrom, type SceneGeographicSky } from '@portfolio/project-model/units';
 import type { AtmospherePreparationRequest } from '$lib/render/atmosphere-preparation.worker';
 import type { GeographicSkyWorkerRequest } from '$lib/render/geographic-sky.worker';
+
+// The reply-handling contract runs against the real worker handler, but the
+// directional preparation compute is not its subject: a cheap deterministic
+// preparation delivers the same install message without solving every block.
+vi.mock('$lib/render/atmosphere-preparation', () => {
+	const keyOf = (recipe: unknown) => JSON.stringify(recipe);
+	return {
+		recipeKeyOf: keyOf,
+		createDirectionalPreparation: ({ onReady }: { onReady: (recipe: unknown, blocks: never[]) => void }) => {
+			let runningKey: string | null = null;
+			let started = 0;
+			let completed = 0;
+			return {
+				prepare(recipe: unknown) {
+					started += 1;
+					runningKey = keyOf(recipe);
+					setTimeout(() => {
+						if (runningKey === null) return;
+						runningKey = null;
+						completed += 1;
+						onReady(recipe, []);
+					}, 0);
+				},
+				abandon() {
+					runningKey = null;
+				},
+				get runningKey() {
+					return runningKey;
+				},
+				stats: () => ({
+					supported: true, started, completed, abandoned: 0, failed: 0,
+					liveWorkers: 0, peakWorkers: 0, lastDurationMs: 0,
+					blocksDone: 0, blocksTotal: 0, stepsSolved: 0,
+				}),
+				dispose() {
+					runningKey = null;
+				},
+			};
+		},
+	};
+});
 
 type Handler = ((event: { data: unknown }) => void) | null;
 type Reply = 'normal' | 'silent' | 'unreadable' | 'malformed';
@@ -109,7 +151,7 @@ afterEach(() => {
 	vi.resetModules();
 });
 
-describe('E1 evaluation worker replies', { timeout: 120_000 }, () => {
+describe('E1 evaluation worker replies', { timeout: 30_000 }, () => {
 	for (const reply of ['unreadable', 'malformed'] as const)
 		it(`an evaluation reply that is ${reply} abandons the realm and recovers a labelled preview`, async () => {
 			const { createGeographicSkyScheduler } = await setup({ evaluate: reply, install: 'normal' });

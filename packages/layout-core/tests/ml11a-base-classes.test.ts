@@ -378,6 +378,32 @@ describe('ML11a abutment on a curved Wall, against its compiled faces', () => {
 	});
 });
 
+describe('ML11a single-base topology invariance', () => {
+	it('gives an implicit, explicit-zero and raised base the same topology and faces', () => {
+		const ringSource = ring('single-base-invariance', [0, 0, 4, 3]);
+		const source = documentOf({
+			junctions: ringSource.junctions,
+			walls: ringSource.walls,
+			rooms: [ringSource.room],
+		});
+		const withBase = (document: LayoutDocumentFields, baseOffset: number): LayoutDocumentFields => ({
+			...document,
+			walls: document.walls.map((wall) => ({ ...wall, baseOffset }))
+		});
+		const withoutBase = (document: LayoutDocumentFields): LayoutDocumentFields => ({
+			...document,
+			walls: document.walls.map(({ baseOffset: _baseOffset, ...wall }) => wall)
+		});
+		const read = (document: LayoutDocumentFields) => ({
+			topology: validateWallFirstTopology(document),
+			faces: extractBoundaryCandidateFaces(document)
+		});
+		const implicit = read(withoutBase(source));
+		expect(read(withBase(source, 0))).toStrictEqual(implicit);
+		expect(read(withBase(source, 1.25))).toStrictEqual(implicit);
+	});
+});
+
 describe('ML11a class rules', () => {
 	it('refuses a Junction whose incident Walls stand on different bases', () => {
 		const document = documentOf({

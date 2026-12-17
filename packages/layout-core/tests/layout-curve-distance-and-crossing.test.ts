@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest';
 
 import { freshCapture } from './__fixtures__/layout-id-capture';
 import { compileWallFirstLayoutGeometry, CURVE_FLATNESS_TOLERANCE, deriveChainSpans, sampleSegment, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, planBendWallCurveKnot, planWallChain, planWallSegment, planWallSplit, validateWallFirstTopology, wallCubicChain, wallCurveChainLength, wallCurveKnotArcDistance, wallFirstWallSpan, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, detectWallCurveTopologyCrossings, LAYOUT_WALL_FIRST_FORMAT_VERSION, planBendWallCurveKnot, planWallChain, planWallSegment, planWallSplit, validateWallFirstTopology, wallCubicChain, wallCurveChainLength, wallCurveKnotArcDistance, wallFirstWallSpan, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type NodingIdAllocator, type TopologySegment } from '@portfolio/layout-core/wall';
 import { wallsShareTopologyComponent } from '@portfolio/layout-core/room';
 
 const LINE = { kind: 'line' } as const;
@@ -497,6 +497,59 @@ describe('P23.11 fix 3 — authoring crosses a curved Wall only where the compon
 // Fix 2 — authored endpoint T onto a curved host
 // ===========================================================================
 
+describe('P23.11 fix 3 — component-scoped curve crossing authority', () => {
+	function segmentsOf(document: LayoutDocumentFields): Map<string, TopologySegment> {
+		const pointById = new Map(document.junctions.map((junction) => [junction.id, junction.point]));
+		const segments = new Map<string, TopologySegment>();
+		for (const wall of document.walls) {
+			const start = pointById.get(wall.startJunctionId);
+			const end = pointById.get(wall.endJunctionId);
+			if (start && end) segments.set(wall.id, { id: wall.id, start, end });
+		}
+		return segments;
+	}
+
+	it('ignores an independent bow crossing and reports a same-component crossing pair', () => {
+		const independent = curvedWallDocument();
+		independent.junctions.push({ id: 's-a', point: [1, 2] }, { id: 's-b', point: [5, 2] });
+		independent.walls.push({
+			id: 'straight-cross',
+			levelId: 'floor',
+			startJunctionId: 's-a',
+			endJunctionId: 's-b',
+			thickness: 0.2,
+			height: 3,
+			top: { kind: 'level' },
+			centerline: LINE
+		} as LayoutWall);
+		expect(wallsShareTopologyComponent(independent, 'curved', 'straight-cross')).toBe(false);
+		expect(detectWallCurveTopologyCrossings(independent, segmentsOf(independent))).toBeUndefined();
+		expect(validateWallFirstTopology(independent)).toBeUndefined();
+
+		const connected = createEmptyWallFirstLayoutDocument();
+		connected.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
+		connected.junctions = [
+			{ id: 'c-a', point: [0, 0] },
+			{ id: 'c-m', point: [6, 0] },
+			{ id: 'c-b', point: [6, 4] }
+		];
+		connected.walls = [
+			{ id: 'c-straight', levelId: 'floor', startJunctionId: 'c-a', endJunctionId: 'c-m', thickness: 0.2, height: 3, top: { kind: 'level' }, centerline: LINE },
+			{ id: 'c-bowed', levelId: 'floor', startJunctionId: 'c-m', endJunctionId: 'c-b', thickness: 0.2, height: 3, top: { kind: 'level' }, centerline: chainOf([6, 0], [6, 4], [1, -2]) }
+		];
+		expect(wallsShareTopologyComponent(connected, 'c-straight', 'c-bowed')).toBe(true);
+		expect(detectWallCurveTopologyCrossings(connected, segmentsOf(connected))).toEqual({
+			kind: 'pair',
+			wallIds: ['c-straight', 'c-bowed'],
+			sharedJunctionId: 'c-m'
+		});
+		expect(validateWallFirstTopology(connected)).toMatchObject({
+			code: 'unsupported_wall_topology',
+			targetId: 'c-bowed'
+		});
+	});
+});
+
 describe('P23.11 blocker 2 — authored endpoint T onto a curved host', () => {
 	it('projects the normal Wall segment endpoint to true host arc distance and splits atomically', () => {
 		const baseline = curvedBoundaryHostDocument();
@@ -620,6 +673,37 @@ describe('P23.11 blocker 2 — authored endpoint T onto a curved host', () => {
 		const authored = wallOf(plan.document, plan.authoredWallIds[0]!);
 		expect(authored.endJunctionId).not.toBe('c-a');
 		expect(authored.endJunctionId).not.toBe('c-b');
+	});
+
+	it('admits an authored chain that shares no component with existing collinear overlap', () => {
+		const baseline = createEmptyWallFirstLayoutDocument();
+		baseline.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
+		baseline.junctions = [
+			{ id: 'l-a', point: [0, 0] },
+			{ id: 'l-b', point: [6, 0] },
+			{ id: 'r-a', point: [3, 0] },
+			{ id: 'r-b', point: [9, 0] }
+		];
+		baseline.walls = [
+			{ id: 'wall-left', levelId: 'floor', startJunctionId: 'l-a', endJunctionId: 'l-b', thickness: 0.2, height: 3, top: { kind: 'level' }, centerline: LINE },
+			{ id: 'wall-right', levelId: 'floor', startJunctionId: 'r-a', endJunctionId: 'r-b', thickness: 0.2, height: 3, top: { kind: 'level' }, centerline: LINE }
+		];
+		const plan = planWallChainCaptured({
+			baseline,
+			points: [[-5, 10], [-1, 10]],
+			close: false,
+			levelId: baseline.levels[0]!.id
+		});
+		expect(plan.kind).toBe('success');
+		if (plan.kind !== 'success') return;
+		expect(plan.document.walls.map((wall) => wall.id)).toEqual([
+			'wall-left',
+			'wall-right',
+			plan.createdWallIds[0]
+		]);
+		expect(wallsShareTopologyComponent(plan.document, 'wall-left', 'wall-right')).toBe(false);
+		expect(wallsShareTopologyComponent(plan.document, 'wall-left', plan.createdWallIds[0]!)).toBe(false);
+		expect(validateWallFirstTopology(plan.document)).toBeUndefined();
 	});
 
 	it('reuses an authored endpoint that resolves at an existing host Junction', () => {
