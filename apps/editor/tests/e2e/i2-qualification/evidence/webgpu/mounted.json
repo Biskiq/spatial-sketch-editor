@@ -44,8 +44,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 1298.5,
-     "captureMs": 215.19999992847443
+     "traceMs": 1088.2999999523163,
+     "captureMs": 233.09999990463257
     },
     "jobQueue": {
      "requests": 11,
@@ -58,8 +58,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 2,
-     "settledMs": 112461.19999992847
+     "fine": 1,
+     "settledMs": 111055.39999997616
     },
     "capacity": {
      "limits": {
@@ -72,37 +72,37 @@
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 135369168
+      "cpu": 135359760
      },
      "leases": 2,
      "reservations": 4,
      "refusals": 0,
-     "overruns": 3,
+     "overruns": 1,
      "owners": {
-      "d1-transport": {
-       "gpu": 0,
-       "cpu": 118113108
-      },
       "lf-surface": {
        "gpu": 4709376,
        "cpu": 10122960
+      },
+      "d1-transport": {
+       "gpu": 0,
+       "cpu": 118113108
       }
      }
     },
     "memory": {
-     "geometries": 42,
-     "textures": 41
+     "geometries": 41,
+     "textures": 40
     },
-    "waitedMs": 125388
+    "waitedMs": 124115
    },
    "idle": {
-    "counters": "[3,9,1,3,4,null]",
+    "counters": "[3,9,1,3,2,null]",
     "seconds": 4
    },
    "receivers": {
     "field": {
      "key": "lf6-d1|lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.305876188,0.903883722,0.299055138,123465.553,1.00000000,-0.569334053,0.763542841,0.304731137,0.00499877419,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.305876188,0.903883722,0.299055138|-0.569334053,0.763542841,0.304731137|137085.578,120507.502,112642.490|0.00555021082,0.00487901100,0.00456057870|1,1,1|152022405824|359808665.153|127.823623267|exp:-1|7414.535803660158|6444.330927397842|5875.794848579901#[[{\"kind\":\"point\",\"key\":\"hall-west-fixture\",\"position\":[2.5,3.2,9],\"intensity\":[40,27.75487,15.662899],\"decay\":2,\"range\":12,\"shadow\":true},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.305876,0.903884,0.299055],\"irradiance\":[122809.942634,103012.858513,84331.783827]},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[-0.569334,0.763543,0.304731],\"irradiance\":[0.004873,0.004048,0.003242]}],[]]|null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:;null:0.648551096,0.625204032,0.579727676:metallic|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.978526721,0.978526721,0.978526721:;null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.0102059852,0.011441117,0.0148956691:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:|192|-1,-1,-1|8,4,6|4",
-     "generation": 4,
+     "generation": 2,
      "source": "lf6-d1-display",
      "qualified": false
     },
@@ -511,7 +511,7 @@
     "receivers": {
      "field": {
       "key": "lf6-d1|lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.305876188,0.903883722,0.299055138,123465.553,1.00000000,-0.569334053,0.763542841,0.304731137,0.00499877419,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.305876188,0.903883722,0.299055138|-0.569334053,0.763542841,0.304731137|137085.578,120507.502,112642.490|0.00555021082,0.00487901100,0.00456057870|1,1,1|152022405824|359808665.153|127.823623267|exp:-1|7414.535803660158|6444.330927397842|5875.794848579901#[[{\"kind\":\"point\",\"key\":\"hall-west-fixture\",\"position\":[2.5,3.2,9],\"intensity\":[40,27.75487,15.662899],\"decay\":2,\"range\":12,\"shadow\":true},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.305876,0.903884,0.299055],\"irradiance\":[122809.942634,103012.858513,84331.783827]},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[-0.569334,0.763543,0.304731],\"irradiance\":[0.004873,0.004048,0.003242]}],[]]|null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:;null:0.648551096,0.625204032,0.579727676:metallic|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.978526721,0.978526721,0.978526721:;null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.0102059852,0.011441117,0.0148956691:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:|192|-1,-1,-1|8,4,6|4",
-      "generation": 4,
+      "generation": 2,
       "source": "lf6-d1-display",
       "qualified": false
      },
@@ -922,8 +922,8 @@
    },
    "stageReading": {
     "counters": [
-     "[3,9,1,3,4,null]",
-     "[3,9,1,3,4,null]"
+     "[3,9,1,3,2,null]",
+     "[3,9,1,3,2,null]"
     ],
     "pixels": {
      "max": 194,
@@ -979,8 +979,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 1323.6000000238419,
-     "captureMs": 214
+     "traceMs": 1750.6999999284744,
+     "captureMs": 213
     },
     "jobQueue": {
      "requests": 16,
@@ -993,8 +993,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 4,
-     "settledMs": 65700.20000004768
+     "fine": 2,
+     "settledMs": 69535
     },
     "capacity": {
      "limits": {
@@ -1007,12 +1007,12 @@
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149563396
+      "cpu": 149592964
      },
      "leases": 2,
      "reservations": 6,
      "refusals": 0,
-     "overruns": 7,
+     "overruns": 3,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -1025,10 +1025,10 @@
      }
     },
     "memory": {
-     "geometries": 51,
+     "geometries": 42,
      "textures": 41
     },
-    "waitedMs": 65023,
+    "waitedMs": 69081,
     "interrupted": {
      "jobAborts": 0,
      "residencyAborts": 0,
@@ -1078,8 +1078,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 1323.6000000238419,
-     "captureMs": 214
+     "traceMs": 1750.6999999284744,
+     "captureMs": 213
     },
     "jobQueue": {
      "requests": 18,
@@ -1092,8 +1092,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 5,
-     "settledMs": 9264.300000071526
+     "fine": 3,
+     "settledMs": 14926.100000023842
     },
     "capacity": {
      "limits": {
@@ -1106,12 +1106,12 @@
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149563396
+      "cpu": 149592964
      },
      "leases": 2,
      "reservations": 6,
      "refusals": 0,
-     "overruns": 10,
+     "overruns": 6,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -1124,10 +1124,10 @@
      }
     },
     "memory": {
-     "geometries": 60,
+     "geometries": 42,
      "textures": 43
     },
-    "waitedMs": 10838
+    "waitedMs": 16879
    },
    "fixture": {
     "installed": "settled",
@@ -1172,8 +1172,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 1323.6000000238419,
-     "captureMs": 214
+     "traceMs": 1750.6999999284744,
+     "captureMs": 213
     },
     "jobQueue": {
      "requests": 19,
@@ -1186,8 +1186,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 6,
-     "settledMs": 38890.59999990463
+     "fine": 4,
+     "settledMs": 63513.5
     },
     "capacity": {
      "limits": {
@@ -1205,7 +1205,7 @@
      "leases": 2,
      "reservations": 6,
      "refusals": 0,
-     "overruns": 12,
+     "overruns": 8,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -1218,10 +1218,10 @@
      }
     },
     "memory": {
-     "geometries": 69,
+     "geometries": 42,
      "textures": 43
     },
-    "waitedMs": 39939
+    "waitedMs": 65144
    },
    "undo": {
     "installed": "settled",
@@ -1266,8 +1266,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 1520.4000000953674,
-     "captureMs": 216.10000002384186
+     "traceMs": 1783.2999999523163,
+     "captureMs": 240.10000002384186
     },
     "jobQueue": {
      "requests": 23,
@@ -1280,8 +1280,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 10,
-     "settledMs": 79362.59999990463
+     "fine": 7,
+     "settledMs": 113592.5
     },
     "capacity": {
      "limits": {
@@ -1299,7 +1299,7 @@
      "leases": 2,
      "reservations": 8,
      "refusals": 0,
-     "overruns": 20,
+     "overruns": 14,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -1312,7 +1312,7 @@
      }
     },
     "memory": {
-     "geometries": 96,
+     "geometries": 42,
      "textures": 43
     },
     "pixels": {
@@ -1373,8 +1373,8 @@
       "coarsened": 0,
       "refusals": 4
      },
-     "traceMs": 1001.2999999523163,
-     "captureMs": 226.10000002384186
+     "traceMs": 1221.7000000476837,
+     "captureMs": 254.20000004768372
     },
     "jobQueue": {
      "requests": 26,
@@ -1387,8 +1387,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 12,
-     "settledMs": 80390.69999992847
+     "fine": 8,
+     "settledMs": 139596.29999995232
     },
     "capacity": {
      "limits": {
@@ -1406,7 +1406,7 @@
      "leases": 2,
      "reservations": 10,
      "refusals": 4,
-     "overruns": 24,
+     "overruns": 16,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -1419,7 +1419,7 @@
      }
     },
     "memory": {
-     "geometries": 105,
+     "geometries": 42,
      "textures": 43
     },
     "pixels": {
@@ -1471,8 +1471,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 1512.7999999523163,
-     "captureMs": 215.29999995231628
+     "traceMs": 2966.2000000476837,
+     "captureMs": 257.5
     },
     "jobQueue": {
      "requests": 28,
@@ -1485,8 +1485,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 14,
-     "settledMs": 81537.79999995232
+     "fine": 9,
+     "settledMs": 126099.40000009537
     },
     "capacity": {
      "limits": {
@@ -1504,7 +1504,7 @@
      "leases": 2,
      "reservations": 12,
      "refusals": 4,
-     "overruns": 28,
+     "overruns": 18,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -1517,7 +1517,7 @@
      }
     },
     "memory": {
-     "geometries": 114,
+     "geometries": 42,
      "textures": 43
     }
    },
@@ -1564,8 +1564,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 1242.3000000715256,
-     "captureMs": 216.29999995231628
+     "traceMs": 1580.3000000715256,
+     "captureMs": 266.90000009536743
     },
     "jobQueue": {
      "requests": 9,
@@ -1578,8 +1578,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 2,
-     "settledMs": 119326.89999997616
+     "fine": 1,
+     "settledMs": 168953.10000002384
     },
     "capacity": {
      "limits": {
@@ -1592,28 +1592,28 @@
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 132647072
+      "cpu": 132637664
      },
      "leases": 2,
      "reservations": 3,
      "refusals": 0,
      "overruns": 0,
      "owners": {
-      "d1-transport": {
-       "gpu": 0,
-       "cpu": 115391012
-      },
       "lf-surface": {
        "gpu": 4709376,
        "cpu": 10122960
+      },
+      "d1-transport": {
+       "gpu": 0,
+       "cpu": 115391012
       }
      }
     },
     "memory": {
-     "geometries": 42,
-     "textures": 42
+     "geometries": 41,
+     "textures": 41
     },
-    "waitedMs": 121592,
+    "waitedMs": 170747,
     "pixels": {
      "max": 1,
      "mean": 0.027302083333333334,
@@ -1637,7 +1637,7 @@
     "recovered": 128253780
    },
    "cpuOverruns": {
-    "live": 30,
+    "live": 20,
     "coldPreview": 0
    },
    "sunlit": {
@@ -1685,8 +1685,8 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 1933.7000000476837,
-     "captureMs": 217.60000002384186
+     "traceMs": 2740.1999999284744,
+     "captureMs": 252.5
     },
     "jobQueue": {
      "requests": 11,
@@ -1699,8 +1699,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 2,
-     "settledMs": 148169.5
+     "fine": 1,
+     "settledMs": 218934.89999997616
     },
     "capacity": {
      "limits": {
@@ -1713,31 +1713,31 @@
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 135369168
+      "cpu": 135359760
      },
      "leases": 2,
      "reservations": 4,
      "refusals": 0,
-     "overruns": 3,
+     "overruns": 1,
      "owners": {
-      "d1-transport": {
-       "gpu": 0,
-       "cpu": 118113108
-      },
       "lf-surface": {
        "gpu": 4709376,
        "cpu": 10122960
+      },
+      "d1-transport": {
+       "gpu": 0,
+       "cpu": 118113108
       }
      }
     },
     "memory": {
-     "geometries": 42,
-     "textures": 41
+     "geometries": 41,
+     "textures": 40
     },
     "receivers": {
      "field": {
       "key": "lf6-d1|lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.916214882,0.306779686,-0.257752816,123462.522,1.00000000,0.469327918,0.803466944,0.366295203,0.00572836188,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.916214882,0.306779686,-0.257752816|0.469327918,0.803466944,0.366295203|137082.213,120504.544,112639.725|0.00636028252,0.00559111885,0.00522621030|1,1,1|152024271887|359934070.082|125.279200685|exp:-1|2198.048483474315|1855.6047282542554|1611.9057806823052#[[{\"kind\":\"point\",\"key\":\"hall-west-fixture\",\"position\":[2.5,3.2,9],\"intensity\":[40,27.75487,15.662899],\"decay\":2,\"range\":12,\"shadow\":true},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.916215,0.30678,-0.257753],\"irradiance\":[99746.975112,75860.018839,47810.738374]},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.469328,0.803467,0.366295],\"irradiance\":[0.00562,0.004669,0.003779]}],[]]|null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:;null:0.648551096,0.625204032,0.579727676:metallic|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.978526721,0.978526721,0.978526721:;null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.0102059852,0.011441117,0.0148956691:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:|192|-1,-1,-1|8,4,6|4",
-      "generation": 4,
+      "generation": 2,
       "source": "lf6-d1-display",
       "qualified": false
      },

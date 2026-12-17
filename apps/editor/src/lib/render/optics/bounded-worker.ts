@@ -678,8 +678,8 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 			const lease = message.header?.lease ?? message.page?.lease;
 			const done = message.error !== undefined || message.page?.final === true;
 			if (done || (lease !== undefined && registerLease(lease, pending) === null))
-				return refuseReply(message, pending, realm);
-			counters.supersededReplies += 1;
+				refuseReply(message, pending, realm);
+			else counters.supersededReplies += 1;
 			return;
 		}
 		if (message.error !== undefined) {

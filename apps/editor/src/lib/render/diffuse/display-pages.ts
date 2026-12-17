@@ -51,18 +51,31 @@ function bilinear(chart: SurfaceChart, own: readonly Recorded[], p: Vec3): Recor
 		[at(x0, y0 + 1), (1 - fx) * fy],
 		[at(x0 + 1, y0 + 1), fx * fy],
 	];
-	const blend = (pick: (r: Recorded) => Float64Array | null) => {
+	// The perimeter margin extrapolates slightly: irradiance channels clamp at
+	// zero, while direct corrections (settled minus raster) keep their sign.
+	const blend = (pick: (r: Recorded) => Float64Array | null, signed: (i: number) => boolean) => {
 		const out = new Float64Array(pick(own[0]!)!.length);
 		for (const [r, w] of corners)
 			if (w !== 0) for (let i = 0; i < out.length; i++) out[i] += w * pick(r)![i]!;
-		// The perimeter margin extrapolates slightly; irradiance never goes negative.
-		for (let i = 0; i < out.length; i++) out[i] = Math.max(0, out[i]!);
+		for (let i = 0; i < out.length; i++) if (!signed(i)) out[i] = Math.max(0, out[i]!);
 		return out;
 	};
 	return {
-		values: blend((r) => r.values),
-		direct: blend((r) => r.direct),
-		parts: own[0]!.parts && blend((r) => r.parts),
+		values: blend(
+			(r) => r.values,
+			() => false,
+		),
+		direct: blend(
+			(r) => r.direct,
+			() => true,
+		),
+		// Per normal, 15 floats: sky, first, rest, direct correction (9..11), direct total.
+		parts:
+			own[0]!.parts &&
+			blend(
+				(r) => r.parts,
+				(i) => i % 15 >= 9 && i % 15 < 12,
+			),
 	};
 }
 

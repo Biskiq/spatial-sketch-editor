@@ -354,9 +354,8 @@ export function createSpatialSkylight(
 	notifyOpticalChange: () => void,
 	optical?: DiffuseClient,
 ) {
-	const readyRenderer = owner.renderer;
-	if (readyRenderer === null) return null;
-	const renderer = readyRenderer;
+	if (owner.renderer === null) return null;
+	const renderer = owner.renderer;
 	const coordinator = owner.opticalCoordinator;
 	const retire = createGpuRetirement(renderer);
 	let scratch: ReturnType<typeof createVisibilityCapture> | null = null;
@@ -466,6 +465,7 @@ export function createSpatialSkylight(
 		failed = null;
 		scratch ??= createVisibilityCapture(renderer);
 		const levels = tierLevels(tiers);
+		let replanQueued = false;
 		for (const level of levels) {
 			const tier = tiers[level];
 			if (tierInstalled(installed, key, level, replan)) continue;
@@ -487,7 +487,7 @@ export function createSpatialSkylight(
 			if (atlas === null) continue; // The view changed no resident page.
 			receiver.install(tier.grid, atlas, surfaces.publication(atlas.surface));
 			if (level === 'settled') {
-				if (surfaces.installed(atlas.surface)) request(); // Queue the re-plan it asks for.
+				replanQueued = surfaces.installed(atlas.surface);
 				surfaceSerial += 1;
 			}
 			bounce.forget();
@@ -500,6 +500,7 @@ export function createSpatialSkylight(
 			});
 			publish();
 		}
+		if (replanQueued) return request(); // D1 solves once, on the re-planned pages.
 		await bounce.run(key, bounceRevision(), tiers.settled, product, signal);
 	}
 
@@ -545,9 +546,8 @@ export function createSpatialSkylight(
 			!building() || [installed?.key, failed?.key].includes(illuminationKey(product)),
 		/** Resume after hidden/coordinator suspension without polling. */
 		resume() {
-			if (disposed) return;
-			if (failed !== null) failed = null;
-			request();
+			failed = null;
+			request(); // A no-op once disposed.
 		},
 		geometryChanged: checkGeometry,
 		/** The camera settled (I2): replan fine pages, after any build in flight; never changes participation. */

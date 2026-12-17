@@ -62,7 +62,12 @@ describe('I2 fine pages in D1 display', () => {
 		const samples = await chartSamples(layout, async (chart, x, y) => {
 			recorded++;
 			const f = linear(chartPosition(chart, x, y));
-			return { values: new Float64Array([f, 2 * f, 3 * f]), direct: new Float64Array([f / 2]), parts: null };
+			return {
+				values: new Float64Array([f, 2 * f, 3 * f]),
+				direct: new Float64Array([-f]),
+				// One normal's 15 components: irradiance, then the signed direct correction at 9..11.
+				parts: Float64Array.from({ length: 15 }, (_, i) => (i >= 9 && i < 12 ? -f : f)),
+			};
 		});
 		const coarse = layout.charts.filter((_, index) => !parents.has(index));
 		expect(recorded).toBe(coarse.reduce((n, chart) => n + chart.width * chart.height, 0));
@@ -79,7 +84,12 @@ describe('I2 fine pages in D1 display', () => {
 					expect(sample.values[0]).toBeCloseTo(f, 9);
 					expect(sample.values[2]).toBeCloseTo(3 * f, 9);
 					expect(f).toBeGreaterThan(0);
-					expect(sample.direct[0]).toBeCloseTo(f / 2, 9);
+					// A signed direct correction survives resampling unclamped.
+					expect(sample.direct[0]).toBeCloseTo(-f, 9);
+					expect(sample.direct[0]).toBeLessThan(0);
+					expect(sample.parts![0]).toBeCloseTo(f, 9);
+					expect(sample.parts![10]).toBeCloseTo(-f, 9);
+					expect(sample.parts![12]).toBeCloseTo(f, 9);
 				}
 	});
 });

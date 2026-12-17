@@ -3,7 +3,7 @@
 **Status.** Implemented for independent acceptance review on the reference
 Apple M2, headless Chromium with WebGPU on Metal and the WebGL2 fallback. Only
 the Apple M2 was available; wall times are load-sensitive (the machine shared
-8 cores with other applications, load average 6–43) and the raw JSON is the
+8 cores with other applications, load average 5–70) and the raw JSON is the
 authoritative record. Commands, harness files and raw runs are in the
 [I2 qualification harness](../../../apps/editor/tests/e2e/i2-qualification/README.md),
 with node evidence in [`evidence/node.json`](../../../apps/editor/tests/e2e/i2-qualification/evidence/node.json)
@@ -147,17 +147,17 @@ memory figures; pixel figures are 8-bit channel differences.
 
 | Step | WebGPU | WebGL2 |
 | --- | --- | --- |
-| Cold open (Stage) | 125 s; 494 charts, coarse level 3, 64 fine slots, 0 omitted, 1 trimmed | 318 s (machine under load, average 13–43); identical field |
+| Cold open (Stage) | 111 s to D1 settled, one D1 solve; 494 charts, coarse level 3, 64 fine slots, 0 omitted, 1 trimmed | 412 s (machine under load, average 5–70); identical field, one D1 solve |
 | Finite idle, 4 s rendering every frame | producer counters unchanged | unchanged |
 | Lift roof, cut gallery walls, Slice below roof | no producer work (counters unchanged); view changed (mean 30.3) | same |
 | Reset of the reading | pixels identical to the opened view (max 0) | max 0 |
 | Interior exposure +4 EV, then back to metered | counters, field identity and capacity unchanged; pixels return exactly (max 0) | same |
-| Move an upper opening, orbiting during recovery | 65 s; 0 stale refusals; 64 slots | 167 s |
-| Change a lower Finish (marble to walnut); fixture off out of view | 10.8 s, 39.9 s; 64 slots, no halving | 23.2 s, 83.7 s |
+| Move an upper opening, orbiting during recovery | 70 s; 0 stale refusals; 64 slots | 197 s |
+| Change a lower Finish (marble to walnut); fixture off out of view | 14.9 s, 63.5 s; 64 slots, no halving | 32.5 s, 146.8 s |
 | Undo the three edits (gated ≤ 8, metered and +4 EV) | pixels vs opened max 1 / max 3 | max 1 / max 1 |
 | Allocation pressure (next geometric epoch has room for 55 % of the LF field) | 4 halvings to 4 slots, coarse level 3 kept, 434 charts, 0 omitted, no overrun; pixels vs opened max 41, 4.8 % over 8 | same |
 | Recovery on the next accepted geometry | 64 slots, level 3 | same |
-| Cold open of the edited source in the detached Preview host vs live Stage (gated ≤ 8, metered and +4 EV) | 122 s; same field and budget; max 1 / max 3 | 122 s; max 1 / max 3 |
+| Cold open of the edited source in the detached Preview host vs live Stage (gated ≤ 8, metered and +4 EV) | 169 s, one D1 solve; same field and budget; max 1 / max 3 | 289 s; max 1 / max 3 |
 | Sunlit witness, cold open at 07:30, +2 EV | settled; D1 direct reaches the sunlit floors (table above) | same |
 | Negative controls, skylight producer off (gated > 8 on > 5 % of pixels) | vs sunlit +2 EV: max 211, 98.2 %; vs noon +4 EV: max 232, 95.2 %; vs noon metered: max 90, 94.5 % | 211, 98.2 %; 228, 95.2 %; 89, 94.6 % |
 
@@ -168,10 +168,9 @@ field rather than darker; the gate therefore shows the qualification
 distinguishes the qualified indirect light from its absence, not two dark
 frames. A view replan at rest reserves only its traced samples beside the
 installed field (it rewrites the installed banks in place), so it does not shed
-slots. The WebGPU record comes from a run whose WebGL2 leg, under a shortened
-300 s settle limit and a machine load average of 43, timed out waiting for D1
-at pressure, recovery and the sunlit open; WebGL2 was rerun alone at the default
-600 s limit and passed every gate. Pressure is applied where a new field is admitted, at the next
+slots. Both backends' records come from one run on the final head (merged with
+`main`, including #597); every capture except the contact sheets is
+byte-identical to the previous revision's run. Pressure is applied where a new field is admitted, at the next
 geometric epoch, and recovery is the epoch after it.
 
 ## Hall readability and the darkness investigation
@@ -217,7 +216,17 @@ Two defects were found and are resolved or disposed:
   page-parent display. Components now follow pack order and pages carry their
   parent's resampled terms; `i2-display-components.test.ts` fails without it.
   The metered D1 ledger counts no component arrays, so the fix moves no
-  metered bytes.
+  metered bytes. Review then found that the page resampler clamped every
+  channel at zero, including the signed direct corrections (settled minus
+  raster direct, `direct` and component slots 9..11); only irradiance channels
+  clamp now, and `i2-display-pages.test.ts` resamples negative corrections.
+- **Redundant first D1 solve (I2 defect, fixed).** When the settled field asked
+  for a re-plan (the epoch's first variance, or a serviced edit footprint), the
+  build still solved D1 on the pages about to be replaced, then solved it again.
+  Owner: the skylight producer. The build now returns once the re-plan is
+  queued, so D1 solves once on the converged pages: cold, cold-edited and
+  sunlit opens report one fine D1 solve, and live Stage overruns fell from 30
+  to 20.
 - **Room default floor (pre-existing Layout presentation, owner follow-up).**
   A Room without a floor Finish draws the unlit default floor
   (`MeshBasicMaterial` `#e5e8e1`, `toneMapped: false`). r187's WebGPURenderer
@@ -252,20 +261,17 @@ excluded from the caps and reported separately (`memory.geometries/textures`).
 | Optical GPU peak, whole journey | 9,160,704 (8.7 MiB of 64 MiB) |
 | Optical CPU settled, cold open | 128,236,068 (122.3 MiB of 128 MiB) |
 | Optical CPU settled, after recovery | 128,253,780 (122.3 MiB) |
-| Optical CPU settled, cold open of the edited source | 125,521,364 (119.7 MiB) |
-| Optical CPU peak, cold open | 134,948,976 (128.7 MiB, 1 overrun) |
-| Optical CPU peak, opening edit | 149,563,396 (142.6 MiB) |
-| Optical CPU peak, whole journey | 182,204,456 (173.8 MiB), at the fixture-off epoch and its Undo; live Stage ledger overruns 30 (both backends), fresh Preview ledger 0 |
+| Optical CPU settled, cold open of the edited source | 125,513,972 (119.7 MiB) |
+| Optical CPU peak, cold open | 135,359,760 (129.1 MiB, 1 overrun) |
+| Optical CPU peak, opening edit | 149,592,964 (142.7 MiB) |
+| Optical CPU peak, whole journey | 182,204,456 (173.8 MiB), at the fixture-off epoch and its Undo; live Stage ledger overruns 20 (both backends), fresh Preview ledger 0 |
 
 The node Hall peaks at 12.1 MiB GPU and 19.0 MiB CPU; it runs the surface
 epoch under the control sky only, with no D1 transport, so `lf-surface` is its
-only ledger owner. Draw resources sit outside the optical caps: 42
-geometries and 41–42 textures at each cold open. Textures stay within 41–43
-across the journey. Geometries grow by 9 per accepted source (42 → 114 over the
-journey)
-because `RoomPortal` door frames re-create their `T.BoxGeometry` and leave the old ones undisposed;
-this predates I2 (unchanged since #469), the Stage does not draw door frames,
-and it is outside the optical ledger.
+only ledger owner. Draw resources sit outside the optical caps: 41
+geometries and 40–41 textures at each cold open. With #597 merged, geometries
+stay flat at 41–42 across the journey (before it, `RoomPortal` door frames
+leaked 9 per accepted source, 42 → 114) and textures stay within 40–43.
 
 **D1 retained transport, node Hall, LF charts at level 3, old → new (MB).** D1
 outputs were bit-identical to the incumbent on these steps in a differential
@@ -384,13 +390,16 @@ estimated (`POINT_OVERHEAD`, per-row constants), not measured.
 ## Limitations
 
 - **Transient edit peaks exceed 128 MiB (accepted for I2 by the owner).** The
-  mounted cold open peaks at 128.7 MiB and the opening edit at 142.6 MiB, while
+  mounted cold open peaks at 129.1 MiB and the opening edit at 142.7 MiB, while
   D1 holds its previous transport during the rebuild; the settled state fits
   (122.3 MiB). The journey peak rose from 142.8 MiB to 173.8 MiB in this
-  revision, only at the punctual-source epochs (fixture off and its Undo), after
-  the fixture's floors became lit D1 receivers. The metered D1 ledger counts no
-  display component arrays, so the component-order fix does not move it; the
-  rise was not attributed to a D1 record type beyond that. Keeping copy-on-write rollback on D1 cancellation is the
+  revision, only at the punctual-source epochs (fixture off and its Undo). It is
+  accounting, not new
+  residency: `diffuse/memory.ts` now ledgers each light's `DirectRow` under its
+  own key, so a light-only edit, which shares `rays.target` copy-on-write,
+  honestly counts the old and new `rays.direct` rows while both are held (the
+  previous ledger folded them into the shared ray record and charged them once).
+  Accepted under the existing I2 transient-peak disposition. Keeping copy-on-write rollback on D1 cancellation is the
   accepted trade: the peaks are charged as required state, metered and recorded
   as overruns, never refused.
 - **D1 is charged after dispatch, not reserved before it (accepted for I2 by the
@@ -419,8 +428,6 @@ estimated (`POINT_OVERHEAD`, per-row constants), not measured.
   Stage clip in a Stage-shaped host, not through the full editor route with its
   API and selection. The Section sheet is editor ink outside the optical
   scene and is not exercised.
-- Visitor Preview leaks door-frame geometries per accepted source (above);
-  pre-existing and outside I2, fixed separately in #597.
 - A Room floor without a Finish draws the unlit default floor, which renders
   black under metered daylight on WebGPU (pre-existing Layout presentation;
   owner decision, see the darkness investigation).
