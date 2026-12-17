@@ -187,6 +187,10 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			dependencySignature:
 				typeof message.dependencySignature === 'string' ? message.dependencySignature : '',
 			snapshotId: typeof message.snapshotId === 'string' ? message.snapshotId : '',
+			...(typeof message.snapshotKey === 'string' ? { snapshotKey: message.snapshotKey } : {}),
+			...(typeof message.partitionGeneration === 'string'
+				? { partitionGeneration: message.partitionGeneration }
+				: {}),
 			manifestHash: typeof message.manifest?.hash === 'string' ? message.manifest.hash : '',
 			ok,
 			...(reason === undefined ? {} : { reason }),
@@ -313,6 +317,9 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			token.dependencySignature !== snapshot.dependencySignature
 		)
 			return 'snapshot-identity-mismatch';
+		if (token.snapshotKey !== snapshot.snapshotKey) return 'snapshot-key-mismatch';
+		if (token.partitionGeneration !== snapshot.partitionGeneration)
+			return 'partition-generation-mismatch';
 		if (token.deviceGeneration !== snapshot.deviceGeneration) return 'generation-mismatch';
 		const recipeError = validRecipe(message.recipe);
 		if (recipeError !== null) return recipeError;
