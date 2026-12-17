@@ -26,8 +26,8 @@ owner-approved specialist design will set the target for implementation.
    the same change; reject every other version with `unsupported_format_version`. Keep version-refusal
    coverage per family. `LAYOUT_UNIT_FORMAT_VERSION` is the Layout payload version itself.
 6. **Stack and locality.** Svelte 5 runes and Threlte patterns; one cohesive operation family per
-   module; `npm run test:arch` and `tools/metrics/budgets.json` hold boundaries and size. Pass
-   optional per-call observers rather than production test seams.
+   module; `npm run test:arch` holds boundaries. Pass optional per-call observers rather than
+   production test seams.
 7. **Autonomy, verification and Git hygiene.** A prompt or linked issue/PR sets scope; make
    reversible engineering choices directly. Pause for the owner only on invariant/design conflict,
    material UX departure, destructive data/schema action, a new dependency or licence, or gate
