@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="756" viewBox="0 0 1280 756">
+<title>The Absent Hand • plan and light study</title>
+<desc>From the north gallery enter the salon, with a bronze hand in the foreground and the piano beyond it. The western window opens onto the pear court. An east hall rises two levels. A separate ray study checks sunlight from the court to the floor.</desc>
+<defs>
+ <pattern id="paving" width="52" height="36" patternUnits="userSpaceOnUse"><path d="M0 0H52 M0 18H52 M0 0V18 M26 18V36" stroke="#657c76" stroke-opacity=".21" fill="none"/></pattern>
+ <pattern id="boards" width="10" height="10" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><path d="M0 0V10" stroke="#825a38" stroke-opacity=".19"/></pattern>
+ <marker id="end" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#a95d1a"/></marker>
+ <style>
+ text{font-family:Helvetica,Arial,sans-serif;font-size:17px;fill:#213f37}
+ .title{font:32px Georgia,serif}.sub{font:23px Georgia,serif}.caps{font-weight:bold;letter-spacing:2px;font-size:15px}
+ .wall{stroke:#243f37;stroke-width:9;fill:none}.fine{stroke:#51625b;stroke-width:1.7;fill:none}
+ .dot{fill:#873d39;stroke:#ffedd4;stroke-width:2}.key{fill:white;font-weight:bold;text-anchor:middle;font-size:16px}
+ .light{fill:#ffefd8}.gold{fill:#8c491a}.dim{font-size:15px}.furn{fill:#73452f;stroke:#442c20;stroke-width:2}
+ </style>
+</defs>
+<path fill="#f6efdf" d="M0 0h1280v756H0z"/>
+<path fill="#18372e" d="M0 0h1280v84H0z"/>
+<text class="light title" x="46" y="53">The Absent Hand</text>
+<text class="light caps" x="411" y="49">01   /   HOUSE &amp; COURT</text><text class="light caps" x="930" y="49">DESIGN STUDY    ·    METRES</text>
+<g transform="translate(56 540)">
+ <path fill="#c8d5cc" d="M0 0v-300h300V0z"/><path fill="url(#paving)" d="M0 0v-300h300V0z"/>
+ <path fill="#ebd3ae" d="M300 0v-300h320V0z"/><path fill="url(#boards)" d="M300 0v-300h320V0z"/>
+ <path fill="#d9cdbc" d="M0-300v-120h820V0H620v-300z"/>
+ <path fill="#b2b5a1" d="M620-280h200v80H620z" stroke="#364c40" stroke-dasharray="6 5"/>
+ <path class="wall" d="M0-250V-420H820V0H300V-60 M300-220V-300H387 M546-300H620V-260 M620-190V0 M620-300h58m70 0h72"/>
+ <path class="fine" d="M290-220V-60M300-220V-60M290-112h10m-10-39h10"/>
+ <path stroke="#873d39" stroke-width="11" d="M305-222v20m0 121v22"/>
+ <path class="wall" d="M0-300h17m71 0h16m73 0h16m72 0h35"/>
+ <path class="fine" d="M0-300h300M0-305h300"/>
+ <g fill="#73805a" stroke="#46593f"><circle cx="96" cy="-243" r="42"/><circle cx="53" cy="-226" r="32"/><circle cx="66" cy="-258" r="29"/></g>
+ <circle cx="78" cy="-240" r="8" fill="#433124"/>
+ <path fill="#ffbf54" opacity=".55" d="M300-194l263-96v107L300-87z"/>
+ <path d="M55-47L395-171" stroke="#a95d1a" stroke-width="3" fill="none" marker-end="url(#end)"/>
+ <circle cx="395" cy="-171" r="6" fill="none" stroke="#a95d1a" stroke-width="2"/>
+ <path class="furn" d="M413-183h79v120q-30 12-42-19t-37-29z"/>
+ <path d="M417-177h71" stroke="#fef5e2" stroke-width="8"/>
+ <rect x="431" y="-219" width="44" height="21" rx="4" fill="#883e3a"/>
+ <rect class="furn" x="534" y="-272" width="49" height="28" rx="3"/>
+ <path d="M545-261h21" stroke="#ddac60" stroke-width="5"/>
+ <rect class="furn" x="511" y="-42" width="89" height="34"/>
+ <path class="furn" d="M541-70h29v22h-29z"/>
+ <rect x="323" y="-121" width="49" height="29" fill="#fff7e4" stroke="#60452f" stroke-width="3"/>
+ <circle cx="341" cy="-108" r="6" fill="#96b5b1" stroke="#433124"/>
+ <circle cx="355" cy="-39" r="17" fill="#fff7e4" stroke="#735638" stroke-width="3"/>
+ <path d="M569-284L553-251 490-183 M463-327L452-183 M64-124L455-140 M690-62L696-224 M384-61L341-108" stroke="#873d39" stroke-dasharray="5 5" stroke-width="2" fill="none"/>
+ <text x="33" y="-353" class="caps">ARCADE</text><text x="512" y="-353" class="caps">ENTRY GALLERY</text>
+ <text x="115" y="-164" class="sub">Pear court</text>
+ <text x="110" y="-32" class="gold">Sun from WSW</text>
+ <text x="649" y="-235" class="caps">BRIDGE +3.4</text>
+ <text x="650" y="-145" class="sub">East hall</text><text x="650" y="-118">Open above</text>
+ <text x="320" y="-253" class="sub">Salon</text>
+ <text x="502" y="-161">Keys</text><text x="516" y="-88">Desk</text>
+ <text x="522" y="-220">Hand</text>
+ <circle class="dot" cx="569" cy="-284" r="15"/><text class="key" x="569" y="-279">A</text>
+ <circle class="dot" cx="463" cy="-327" r="15"/><text class="key" x="463" y="-322">B</text>
+ <circle class="dot" cx="384" cy="-61" r="15"/><text class="key" x="384" y="-56">C</text>
+ <circle class="dot" cx="712" cy="-62" r="15"/><text class="key" x="712" y="-57">D</text>
+ <circle class="dot" cx="64" cy="-124" r="15"/><text class="key" x="64" y="-119">E</text>
+ <path class="fine" d="M0 20v14m0-7h300m0-7v14m0-7h320m0-7v14m0-7h200m0-7v14"/>
+ <g text-anchor="middle"><text x="150" y="53">6.0</text><text x="460" y="53">6.4</text><text x="720" y="53">4.0</text></g>
+ <path fill="#243f37" d="M-24-405l-8 28 8-5 8 5z"/><text x="-30" y="-352">N</text>
+</g>
+<path d="M907 115V602" stroke="#ab9271"/>
+<g transform="translate(936 134)">
+ <text class="caps">02   /   THE LIGHT CUT</text>
+ <text y="32" class="sub">Through the west wall</text>
+ <path fill="#ead5b5" d="M106 84h153v156H106z"/>
+ <path class="wall" d="M108 102V84h151v156H0m108 0v-11"/>
+ <path d="M108 102v127" stroke="#487b8c" stroke-width="3"/>
+ <path d="M0 177l190 63" stroke="#a95d1a" stroke-width="3" marker-end="url(#end)"/>
+ <circle cx="108" cy="213" r="5" fill="#a95d1a"/><text x="12" y="154" class="gold">18°</text>
+ <text y="270">Court</text><text x="150" y="270">Floor mark</text>
+ <text y="315">Keep the low ray clear of</text><text y="339">the sill, mullions and stool.</text>
+ <text y="379" class="dim">Section along the ray, schematic</text>
+ <path stroke="#ab9271" d="M0 403H298"/>
+ <text y="435" class="dim">Plan scale</text><path stroke="#243f37" stroke-width="6" d="M92 430h50m50 0h50"/><path stroke="#243f37" fill="none" d="M142 427h50v6h-50z"/><text x="252" y="435" class="dim">3 m</text>
+</g>
+<path d="M44 620H1236" stroke="#ab9271"/>
+<circle class="dot" cx="64" cy="661" r="16"/><text class="key" x="64" y="666">A</text><text class="sub" x="90" y="668">The cast</text>
+<circle class="dot" cx="305" cy="661" r="16"/><text class="key" x="305" y="666">B</text><text class="sub" x="331" y="668">Empty seat</text>
+<circle class="dot" cx="546" cy="661" r="16"/><text class="key" x="546" y="666">C</text><text class="sub" x="572" y="668">Glass weight</text>
+<circle class="dot" cx="787" cy="661" r="16"/><text class="key" x="787" y="666">D</text><text class="sub" x="813" y="668">From below</text>
+<circle class="dot" cx="1028" cy="661" r="16"/><text class="key" x="1028" y="666">E</text><text class="sub" x="1054" y="668">Looking back</text>
+<text x="48" y="719">Dots locate eyes. Dashed lines indicate sight, not travel. The bridge is overhead. Leave the south-west sky open.</text>
+</svg>
