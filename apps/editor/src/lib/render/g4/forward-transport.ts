@@ -1,0 +1,600 @@
+/**
+ * G4 Stage 2a · Physical forward photon transport tracer over V1 (A3, A4, A9, A10, C11).
+ */
+import { beerTransmittance } from '@portfolio/project-model/materials';
+import type { Rgb } from '../diffuse/types';
+import type { OpticalScene } from '../optics/scene';
+import { queryOpticalScene } from '../optics/query';
+import type { Epoch, OpticalHit } from '../optics/types';
+import { luminance, neg } from '../transport/context';
+import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_PDF, upsample } from '../transport/spectrum';
+import { fogDepth } from '../weather/bounds';
+import { shadow as cloudShadow } from '../weather/clouds';
+import {
+	G4_IDENTITY_VERSION,
+	freezeContract,
+	immutableReadonlyMap,
+	isPlainObject,
+} from './contract';
+import { pointDistanceFalloffResidual, sampleForwardEmission } from './forward-emission';
+import { isAdmittedForwardSurfaceResolver } from './forward-receiver-resolver';
+import { createRootRandomStream } from './forward-rng';
+import {
+	initForwardMediumStack,
+	isCoincidentDuplicateCrossing,
+	mediumSigmaAt,
+	type OpaqueProposalMode,
+} from './forward-scattering';
+import {
+	forwardSourceHasIndependentPower,
+	isRegisteredAdmittedForwardSource,
+} from './forward-source-admission';
+import {
+	DEFAULT_FORWARD_LIMITS,
+	deriveForwardProducerRecipe,
+	fallbackRelativePower,
+	nearestRectEmitterHit,
+	toLedgerStack,
+	type ForwardRootTraceResult,
+	type ForwardTransportContext,
+	type ForwardTransportLimits,
+	type ForwardWalkState,
+	type MutableWalkNode,
+	type ProducerBindingCheck,
+} from './forward-surface-address';
+import {
+	curWalkPower,
+	finalizeForwardRoot,
+	handleNonOpaqueWalkHit,
+	pushChildWalkNode,
+	scaleThroughputAndPower,
+	terminateNoDepositWalk,
+} from './forward-walk-handlers';
+import type { RootHistoryInput } from './incident-history';
+import { EMPTY_PREFIX_FLAGS } from './path';
+export {
+	DEFAULT_FORWARD_LIMITS,
+	FORWARD_PDF_FAMILY,
+	deriveForwardProducerRecipe,
+	surfaceAddressFromOpticalHit,
+	type ExclusiveEnergyBreakdown,
+	type ForwardProducerRecipe,
+	type ForwardRootStats,
+	type ForwardRootTraceResult,
+	type ForwardSpectralConfig,
+	type ForwardTransportContext,
+	type ForwardTransportLimits,
+	type ProducerBindingCheck,
+	type ResolvedReceiverAddress,
+} from './forward-surface-address';
+
+type OwnedForwardTransportContext = ForwardTransportContext & {
+	readonly limits: ForwardTransportLimits;
+	readonly opaqueProposalMode: OpaqueProposalMode;
+	readonly proposalId: string;
+};
+type ForwardSceneGeneration = {
+	readonly scene: OpticalScene;
+	readonly epoch: Epoch;
+	readonly occurrences: OpticalScene['occurrences'];
+	readonly index: OpticalScene['index'];
+	readonly unqualified: readonly string[];
+};
+
+type ValidatedForwardGeneration = {
+	readonly context: OwnedForwardTransportContext;
+	readonly scene: ForwardSceneGeneration;
+};
+
+type VerifiedBinding = {
+	readonly ctx: ForwardTransportContext;
+	readonly replicateId: string;
+	readonly firstOrdinal: number;
+	readonly count: number;
+	readonly proposalId: string;
+	readonly generation: ValidatedForwardGeneration;
+};
+const VERIFIED_BINDINGS = new WeakMap<object, VerifiedBinding>();
+
+function captureSceneGeneration(scene: OpticalScene, epoch: Epoch): ForwardSceneGeneration {
+	return Object.freeze({
+		scene,
+		epoch,
+		occurrences: scene.occurrences,
+		index: scene.index,
+		unqualified: scene.unqualified,
+	});
+}
+
+function assertSceneGenerationCurrent(g: ForwardSceneGeneration): void {
+	if (
+		!g.scene.current(g.epoch) ||
+		g.scene.occurrences !== g.occurrences ||
+		g.scene.index !== g.index ||
+		g.scene.unqualified !== g.unqualified
+	)
+		throw new Error('Producer binding refused (scene-generation-changed).');
+}
+
+/** Resolve the narrow, frozen executor view bound to a verified token, or null if forged/refused. */
+export function validatedForwardTransportContextFor(binding: ProducerBindingCheck) {
+	if (!binding.ok) return null;
+	const context = VERIFIED_BINDINGS.get(binding)?.generation.context;
+	if (!context) return null;
+	return Object.freeze({
+		plan: context.plan,
+		source: context.source,
+		domain: context.domain,
+		limits: context.limits,
+	});
+}
+
+type ForwardHandles = Pick<ForwardTransportContext, 'scene' | 'domain' | 'plan' | 'source'>;
+
+function ownForwardTransportContext(
+	ctx: ForwardTransportContext,
+	proposalId: string,
+	handles: ForwardHandles,
+): OwnedForwardTransportContext {
+	const {
+		shading,
+		resolveSurfaceAddress,
+		scene: _scene,
+		domain: _domain,
+		plan: _plan,
+		source: _source,
+		...inputs
+	} = ctx;
+	const ownedInputs = freezeContract({
+		...inputs,
+		limits: { ...DEFAULT_FORWARD_LIMITS, ...(inputs.limits ?? {}) },
+		opaqueProposalMode: inputs.opaqueProposalMode ?? 'label-after-direction',
+		proposalId,
+	});
+	const ownedShading = immutableReadonlyMap(
+		[...shading].map(([id, s]) => [id, freezeContract(s)] as const),
+	);
+	return Object.freeze({
+		...ownedInputs,
+		...handles,
+		shading: ownedShading,
+		...(resolveSurfaceAddress !== undefined ? { resolveSurfaceAddress } : {}),
+	}) as OwnedForwardTransportContext;
+}
+
+/** Unconditionally bind actual source, gain, snapshot, recipes, proposal and law to SamplingPlan. */
+export function validateForwardProducerBinding(
+	ctx: ForwardTransportContext,
+	replicateId: string,
+	firstOrdinal: number,
+	count: number,
+): ProducerBindingCheck {
+	const fail = (reason: string, message: string): ProducerBindingCheck => ({
+		ok: false,
+		reason,
+		message,
+	});
+	if (!isPlainObject(ctx))
+		return fail('invalid-transport-input', 'Transport input must be a plain data object.');
+	const { scene, domain, plan, source } = ctx;
+	const requestedProposalId = ctx.proposalId;
+	const spec = plan.getSpec();
+	if (source.kind === 'sky' && !source.field)
+		return fail('unverifiable-sky-identity', 'Sky field data is missing.');
+	if (!isRegisteredAdmittedForwardSource(source))
+		return fail('unregistered-forward-source', 'Source is not admitted.');
+	if (
+		ctx.resolveSurfaceAddress !== undefined &&
+		!isAdmittedForwardSurfaceResolver(ctx.resolveSurfaceAddress)
+	)
+		return fail('unqualified-receiver-resolver', 'Resolver is not admitted.');
+	if (source.sourceId !== spec.sourceId)
+		return fail('source-id-mismatch', `Source "${source.sourceId}" != "${spec.sourceId}".`);
+	if (Math.abs(source.storedGain - spec.baseGain) > 1e-12 * Math.max(1, spec.baseGain))
+		return fail('stored-gain-mismatch', `Source gain ${source.storedGain} != ${spec.baseGain}.`);
+	if (domain.snapshotKey !== spec.snapshotKey)
+		return fail('snapshot-mismatch', 'Domain snapshotKey disagrees with plan.');
+	const snapshot = domain.getSnapshot();
+	if (!scene.current(snapshot.epoch))
+		return fail('scene-epoch-mismatch', 'Scene epoch disagrees with snapshot.');
+	if (scene.occurrences.size !== snapshot.participants.length)
+		return fail('scene-snapshot-mismatch', 'Scene occurrence count mismatch.');
+	for (const p of snapshot.participants) {
+		const occ = scene.occurrences.get(p.path);
+		if (!occ || occ.mesh.data.key !== p.meshRevision || occ.parity !== p.parity)
+			return fail('scene-snapshot-mismatch', 'Scene occurrence disagrees.');
+		for (let i = 0; i < 16; i += 1) {
+			if (Math.abs((occ.record.world[i] ?? 0) - (p.matrix[i] ?? 0)) > 1e-12)
+				return fail('scene-snapshot-mismatch', 'Scene transform disagrees.');
+		}
+	}
+	let owned: OwnedForwardTransportContext;
+	let recipe: ReturnType<typeof deriveForwardProducerRecipe>;
+	const handles: ForwardHandles = { scene, domain, plan, source };
+	try {
+		owned = ownForwardTransportContext(ctx, requestedProposalId ?? '', handles);
+		recipe = deriveForwardProducerRecipe(owned);
+	} catch (error) {
+		const detail = error instanceof Error ? error.message : 'Invalid transport input.';
+		return fail('invalid-transport-input', detail);
+	}
+	if (spec.physicalRecipeKey !== recipe.physicalRecipeKey)
+		return fail('physical-recipe-mismatch', 'Emitter contents disagree with plan.');
+	if (spec.pdfFamily !== recipe.pdfFamily)
+		return fail(
+			'pdf-family-mismatch',
+			`SamplingPlan pdfFamily "${spec.pdfFamily}" disagrees with producer "${recipe.pdfFamily}".`,
+		);
+	if (spec.samplingRecipeKey !== recipe.samplingRecipeKey)
+		return fail('sampling-recipe-mismatch', 'Sampling config disagrees with plan.');
+	const proposalId = requestedProposalId ?? recipe.proposalKey;
+	if (proposalId !== recipe.proposalKey)
+		return fail(
+			'proposal-mismatch',
+			`Requested proposalId "${proposalId}" disagrees with implemented producer proposal.`,
+		);
+	if (!spec.proposalKeys.includes(proposalId))
+		return fail(
+			'unknown-proposal-id',
+			`Implemented proposal "${proposalId}" is not declared in SamplingPlan proposalKeys.`,
+		);
+	const planned = plan.isIntervalPlanned(replicateId, firstOrdinal, count);
+	if (!planned.ok)
+		return fail(
+			planned.issues[0]?.code ?? 'interval-outside-plan',
+			planned.issues[0]?.message ?? 'Requested range is not planned.',
+		);
+	if (planned.value.samplingLaw.kind !== 'iid')
+		return fail(
+			'unsupported-sampling-law',
+			`Stage 2a forward producer supports only iid sampling laws; refused "${planned.value.samplingLaw.kind}".`,
+		);
+	if (owned.spectral.mode === 'rgb-control') {
+		if (spec.units.spectral.kind !== 'rgb')
+			return fail(
+				'spectral-mode-mismatch',
+				`rgb-control producer requires rgb SamplingPlan units, got "${spec.units.spectral.kind}".`,
+			);
+		if (owned.spectral.powerBasis !== undefined && !forwardSourceHasIndependentPower(owned.source))
+			return fail(
+				'missing-independent-source-power',
+				'Cannot emit a power channel from rgb-control without explicit independent source power.',
+			);
+	} else {
+		if (spec.units.spectral.kind !== 'coupled-spectral')
+			return fail(
+				'spectral-mode-mismatch',
+				`full-domain-sampling requires coupled-spectral SamplingPlan units, got "${spec.units.spectral.kind}".`,
+			);
+		if (spec.spectralSampling?.kind !== 'full-domain-sampling')
+			return fail('spectral-sampling-mismatch', 'Plan must declare full-domain-sampling.');
+	}
+	const context = owned.proposalId === proposalId ? owned : Object.freeze({ ...owned, proposalId });
+	const generation: ValidatedForwardGeneration = Object.freeze({
+		context,
+		scene: captureSceneGeneration(scene, snapshot.epoch),
+	});
+	const result: ProducerBindingCheck = Object.freeze({ ok: true, proposalId });
+	VERIFIED_BINDINGS.set(result, {
+		ctx,
+		replicateId,
+		firstOrdinal,
+		count,
+		proposalId,
+		generation,
+	});
+	return result;
+}
+
+function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
+	if (step >= ws.limits.maxBounces) {
+		const p = curWalkPower(ws);
+		ws.omittedMassBound += p;
+		ws.truncated = true;
+		terminateNoDepositWalk(ws, 'truncated', 'max-bounces', p);
+		return false;
+	}
+	if (ws.triangles >= ws.limits.maxTrianglesPerRoot) {
+		const p = curWalkPower(ws);
+		ws.omittedMassBound += p;
+		ws.truncated = true;
+		terminateNoDepositWalk(ws, 'truncated', 'max-triangles', p);
+		return false;
+	}
+
+	const remainingTriangles = Math.max(1, ws.limits.maxTrianglesPerRoot - ws.triangles);
+	const qRes = queryOpticalScene(ws.ctx.scene, {
+		kind: 'nearest',
+		ray: {
+			origin: ws.origin,
+			direction: ws.direction,
+			mip: 0,
+			maxTriangleTests: remainingTriangles,
+			...(ws.from ? { from: ws.from } : {}),
+		},
+	});
+	ws.queries += 1;
+	ws.triangles += qRes.work.triangles;
+
+	if (qRes.status === 'uncertain') {
+		const p = curWalkPower(ws);
+		ws.omittedMassBound += p;
+		if (qRes.reason === 'traversal-exhausted' || qRes.reason === 'triangle-budget') {
+			ws.truncated = true;
+			terminateNoDepositWalk(ws, 'truncated', 'max-triangles', p);
+		} else {
+			ws.unresolved = true;
+			ws.unresolvedReason = qRes.reason;
+			terminateNoDepositWalk(ws, 'unresolved', qRes.reason, p);
+		}
+		return false;
+	}
+
+	const hit: OpticalHit | null = qRes.status === 'hit' ? qRes.hit : null;
+	const far = hit ? hit.distance : Number.POSITIVE_INFINITY;
+	const topMedium = ws.stack[ws.stack.length - 1] ?? null;
+
+	const rectDist =
+		!topMedium && ws.ctx.rectEmitters?.length
+			? nearestRectEmitterHit(ws.ctx.rectEmitters, ws.origin, ws.direction, far)
+			: null;
+	if (rectDist !== null) {
+		if (ws.ctx.fog?.length) {
+			const pBefore = curWalkPower(ws);
+			const tFog = Math.exp(-fogDepth(ws.ctx.fog, ws.origin, ws.direction, rectDist));
+			scaleThroughputAndPower(ws, [tFog, tFog, tFog], tFog);
+			ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
+		}
+		ws.interceptedPower += curWalkPower(ws);
+		terminateNoDepositWalk(ws, 'intercepted', 'rect-emitter-interception');
+		return false;
+	}
+
+	if (topMedium) {
+		if (!hit) {
+			const p = curWalkPower(ws);
+			ws.omittedMassBound += p;
+			ws.unresolved = true;
+			ws.unresolvedReason = 'stack-mismatch-escape';
+			terminateNoDepositWalk(ws, 'unresolved', 'stack-mismatch-escape', p);
+			return false;
+		}
+		const pBefore = curWalkPower(ws);
+		const sigma = mediumSigmaAt(topMedium.medium, ws.lambdaNm);
+		const tr: Rgb = [
+			beerTransmittance(sigma[0]!, far),
+			beerTransmittance(sigma[1]!, far),
+			beerTransmittance(sigma[2]!, far),
+		];
+		const tPower = ws.lambdaNm === null ? luminance(tr) : tr[0];
+		scaleThroughputAndPower(ws, tr, tPower);
+		ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
+	} else if (ws.ctx.fog?.length) {
+		const pBefore = curWalkPower(ws);
+		const tFog = Math.exp(-fogDepth(ws.ctx.fog, ws.origin, ws.direction, far));
+		scaleThroughputAndPower(ws, [tFog, tFog, tFog], tFog);
+		ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
+	}
+
+	if (!hit) {
+		ws.escapedPower += curWalkPower(ws);
+		terminateNoDepositWalk(ws, step === 0 ? 'miss' : 'escape');
+		return false;
+	}
+
+	if (step === 0 && ws.emission.cloud && ws.ctx.weather) {
+		const pBefore = curWalkPower(ws);
+		const tCloud = cloudShadow(ws.ctx.weather.layer, hit.position, neg(ws.direction));
+		scaleThroughputAndPower(ws, [tCloud, tCloud, tCloud], tCloud);
+		ws.absorbedPower += Math.max(0, pBefore - curWalkPower(ws));
+	}
+
+	if (!ws.appliedPointFalloff && ws.emission.pointDistanceFalloffLight) {
+		ws.appliedPointFalloff = true;
+		const residual = pointDistanceFalloffResidual(
+			ws.emission.pointDistanceFalloffLight,
+			hit.distance,
+		);
+		if (residual !== 1) {
+			const pBefore = curWalkPower(ws);
+			scaleThroughputAndPower(ws, [residual, residual, residual], residual);
+			ws.rouletteResidual += pBefore - curWalkPower(ws);
+		}
+	}
+
+	if (
+		hit.mediumInterface.kind === 'dielectric' &&
+		isCoincidentDuplicateCrossing(ws.lastPath, ws.stack, hit)
+	) {
+		ws.coincidentCount += 1;
+		ws.origin = hit.position;
+		ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
+		pushChildWalkNode(ws, 'identity-connector', 'mass');
+		return true;
+	}
+
+	return handleNonOpaqueWalkHit(ws, hit, step);
+}
+
+/** Trace one deterministic forward root `(replicateId, ordinal)`, seal it, and compute both energy ledgers. */
+export function traceForwardRoot(
+	ctx: ForwardTransportContext,
+	replicateId: string,
+	ordinal: number,
+	verifiedBinding?: ProducerBindingCheck,
+): ForwardRootTraceResult {
+	let proposalId: string;
+	let generation: ValidatedForwardGeneration;
+	const cached = verifiedBinding ? VERIFIED_BINDINGS.get(verifiedBinding) : undefined;
+	if (cached && cached.ctx === ctx && cached.replicateId === replicateId) {
+		assertSceneGenerationCurrent(cached.generation.scene);
+		if (!(ordinal >= cached.firstOrdinal && ordinal < cached.firstOrdinal + cached.count)) {
+			const planned = cached.generation.context.plan.isIntervalPlanned(replicateId, ordinal, 1);
+			if (!planned.ok) {
+				throw new Error(
+					`Producer binding refused (${planned.issues[0]?.code ?? 'interval-outside-plan'}): ${planned.issues[0]?.message ?? 'Requested ordinal is not planned.'}`,
+				);
+			}
+			if (planned.value.samplingLaw.kind !== 'iid') {
+				throw new Error(
+					`Producer binding refused (unsupported-sampling-law): Stage 2a forward producer supports only iid sampling laws; refused "${planned.value.samplingLaw.kind}".`,
+				);
+			}
+		}
+		proposalId = cached.proposalId;
+		generation = cached.generation;
+	} else {
+		const binding = validateForwardProducerBinding(ctx, replicateId, ordinal, 1);
+		if (!binding.ok) {
+			throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
+		}
+		const record = VERIFIED_BINDINGS.get(binding)!;
+		proposalId = record.proposalId;
+		generation = record.generation;
+	}
+	const execCtx = generation.context;
+	const limits: ForwardTransportLimits = execCtx.limits;
+	const planSpec = execCtx.plan.getSpec();
+	const drawRes = execCtx.plan.resolveDraw(replicateId, ordinal);
+	if (!drawRes.ok) {
+		throw new Error(`Unplanned root (${replicateId}, ${ordinal}): ${drawRes.issues[0]?.code}`);
+	}
+	const draw = drawRes.value;
+	const rng = createRootRandomStream(execCtx.plan, replicateId, ordinal);
+
+	const lambdaNm =
+		execCtx.spectral.mode === 'full-domain-sampling'
+			? LAMBDA_MIN_NM + rng.launch('wavelength') * (LAMBDA_MAX_NM - LAMBDA_MIN_NM)
+			: null;
+	const spectralWeightScale = lambdaNm !== null ? 1 / LAMBDA_PDF : 1;
+	const unitScale =
+		planSpec.units.kind === 'relative'
+			? 1
+			: planSpec.units.spectrumScale * planSpec.units.powerConversion;
+
+	const emission = sampleForwardEmission(
+		execCtx.source,
+		execCtx.aperture,
+		rng.launch('source-position-u'),
+		rng.launch('source-position-v'),
+		rng.launch('source-direction-u'),
+		rng.launch('source-direction-v'),
+		rng.launch('proposal-choice'),
+	);
+
+	let throughput: Rgb;
+	let scalarPower: number | null;
+	if (lambdaNm !== null) {
+		const s = upsample(emission.scoreRgb, lambdaNm) * unitScale;
+		throughput = [s, s, s];
+		scalarPower = s;
+	} else {
+		throughput = [emission.scoreRgb[0], emission.scoreRgb[1], emission.scoreRgb[2]];
+		scalarPower = emission.scorePower !== null ? emission.scorePower * unitScale : null;
+	}
+
+	const launchPower =
+		Math.max(0, scalarPower !== null ? scalarPower : fallbackRelativePower(throughput)) *
+		spectralWeightScale;
+	const initMed = initForwardMediumStack(execCtx.scene, emission.origin, {
+		maxProbeSteps: limits.maxMediumProbeSteps,
+		maxTriangleTests: limits.maxTrianglesPerRoot,
+	});
+	const initialStack = initMed.ok ? initMed.stack : [];
+	const rootNode: MutableWalkNode = {
+		historyId: 'h0',
+		parentHistoryId: null,
+		lane: 0,
+		splitAncestry: [],
+		expectedChildCount: 0,
+		bounce: 0,
+		event: 'launch',
+		measure: emission.deltaDirection ? 'mass' : 'density',
+		mediumStack: toLedgerStack(initialStack),
+		throughput: [throughput[0], throughput[1], throughput[2]],
+		prefixFlags: EMPTY_PREFIX_FLAGS,
+		status: 'terminal',
+		outcome: 'miss',
+	};
+
+	const ws: ForwardWalkState = {
+		ctx: execCtx,
+		limits,
+		rng,
+		emission,
+		lambdaNm,
+		spectralWeightScale,
+		launchPower,
+		labels: new Set<string>(execCtx.source.labels),
+		mNodes: [rootNode],
+		sinks: [],
+		currentNode: rootNode,
+		stack: initialStack,
+		flags: EMPTY_PREFIX_FLAGS,
+		throughput,
+		scalarPower,
+		origin: emission.origin,
+		direction: emission.direction,
+		from: null,
+		lastPath: null,
+		appliedPointFalloff: false,
+		nextEventSeq: 1,
+		queries: initMed.queries,
+		triangles: initMed.triangles,
+		depositCount: 0,
+		coincidentCount: 0,
+		rouletteKills: 0,
+		truncated: false,
+		unresolved: false,
+		unresolvedReason: null,
+		diffuseTerminatedPower: 0,
+		absorbedPower: 0,
+		escapedPower: 0,
+		interceptedPower: 0,
+		omittedMassBound: 0,
+		rouletteResidual: 0,
+		passivityExcess: 0,
+		nonPassiveEvents: 0,
+	};
+	if (scalarPower === null) ws.labels.add('relative-rgb-ledger');
+
+	if (!initMed.ok) {
+		const p = curWalkPower(ws);
+		ws.omittedMassBound += p;
+		if (initMed.reason === 'traversal-exhausted' || initMed.reason === 'triangle-budget') {
+			ws.truncated = true;
+			terminateNoDepositWalk(ws, 'truncated', 'max-triangles', p);
+		} else {
+			ws.unresolved = true;
+			ws.unresolvedReason = initMed.reason;
+			terminateNoDepositWalk(ws, 'unresolved', initMed.reason, p);
+		}
+	} else if (!(launchPower > 0)) {
+		terminateNoDepositWalk(ws, 'miss', 'zero-launch-power');
+	} else {
+		for (let step = 0; ; step += 1) {
+			assertSceneGenerationCurrent(generation.scene);
+			if (!stepForwardPhoton(ws, step)) break;
+		}
+	}
+	assertSceneGenerationCurrent(generation.scene);
+
+	const rawHistory: RootHistoryInput = {
+		identityVersion: G4_IDENTITY_VERSION,
+		measurementEpoch: planSpec.measurementEpoch,
+		snapshotKey: planSpec.snapshotKey,
+		sourceId: planSpec.sourceId,
+		replicateId: draw.replicateId,
+		ordinal: draw.ordinal,
+		sequenceId: draw.sequenceId,
+		designEpoch: draw.designEpoch,
+		randomizationId: draw.randomizationId,
+		proposalEpoch: draw.proposalEpoch,
+		proposalId,
+		status: 'complete',
+		descendants: ws.mNodes,
+		sink: ws.sinks,
+	};
+
+	return finalizeForwardRoot(ws, rawHistory);
+}

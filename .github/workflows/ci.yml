@@ -1,0 +1,377 @@
+# Lean CI. Single required check: merge gate.
+#
+# Pull requests give lightweight feedback (draft: static + arch; ready: plus
+# build, sharded fast and API when routed). merge_group is the authoritative
+# landing gate and adds the heavy lane when its owners change. Docs-only
+# changes run the documentation check without Vitest or Postgres.
+name: CI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CI: '1'
+jobs:
+  classify:
+    name: classify
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+      run_editor: ${{ steps.classify.outputs.run_editor }}
+      run_api: ${{ steps.classify.outputs.run_api }}
+      run_heavy: ${{ steps.classify.outputs.run_heavy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Fetch comparison base
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Classify changed paths
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "merge_group" ]; then
+            node tools/ci/classify.mjs --base "$BASE_SHA" --head HEAD --github-output "$GITHUB_OUTPUT"
+          else
+            node tools/ci/classify.mjs --full --github-output "$GITHUB_OUTPUT"
+          fi
+
+  docs:
+    name: docs
+    needs: [classify]
+    if: needs.classify.outputs.docs_only == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Fetch comparison base
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check whitespace and documentation references
+        env:
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          git diff --check "$BASE_SHA" HEAD
+          npm run check:docs
+
+  static:
+    name: static
+    needs: [classify]
+    if: needs.classify.outputs.docs_only == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate SvelteKit types
+        run: npm exec -w @portfolio/editor -- svelte-kit sync
+      - name: Formatting and lint
+        run: npm run lint:ci
+      - name: Documentation references
+        run: npm run check:docs
+      - name: Harness classifier tests
+        run: npm run test:harness
+      - name: Typechecks
+        run: |
+          npm run check
+          npm run check:api
+          npm run check:camera-core
+          npm run check:layout-core
+          npm run check:geometry-core
+          npm run check:project-model
+      - name: Tooling tests
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        run: npm run test:tooling
+
+  arch:
+    name: arch
+    needs: [classify]
+    if: needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.run_editor == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate SvelteKit types
+        run: npm exec -w @portfolio/editor -- svelte-kit sync
+      - run: npm run test:arch
+
+  build:
+    name: build
+    needs: [classify]
+    if: >-
+      needs.classify.outputs.docs_only == 'false' &&
+      needs.classify.outputs.run_editor == 'true' &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate SvelteKit types
+        run: npm exec -w @portfolio/editor -- svelte-kit sync
+      - run: npm run build
+
+  fast:
+    name: fast (${{ matrix.shard }}/2)
+    needs: [classify]
+    if: >-
+      needs.classify.outputs.docs_only == 'false' &&
+      needs.classify.outputs.run_editor == 'true' &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: ${{ github.event_name == 'merge_group' }}
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Fetch main baseline
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate SvelteKit types
+        run: npm exec -w @portfolio/editor -- svelte-kit sync
+      - name: Require the Linux x64 lane
+        run: |
+          node -e "if(process.platform!=='linux'||process.arch!=='x64')process.exit(1);console.log('runner',process.platform,process.arch,process.version)"
+      - run: npm run test:fast -- --shard=${{ matrix.shard }}/2
+
+  heavy:
+    name: heavy
+    needs: [classify]
+    if: >-
+      needs.classify.outputs.docs_only == 'false' &&
+      needs.classify.outputs.run_heavy == 'true' &&
+      (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate SvelteKit types
+        run: npm exec -w @portfolio/editor -- svelte-kit sync
+      - name: Run the surviving heavy suites
+        run: npm run test:heavy
+
+  api:
+    name: api
+    needs: [classify]
+    if: >-
+      needs.classify.outputs.docs_only == 'false' &&
+      needs.classify.outputs.run_api == 'true' &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16
+        env:
+          POSTGRES_USER: biskiq
+          POSTGRES_PASSWORD: biskiq
+          POSTGRES_DB: biskiq
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U biskiq"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://biskiq:biskiq@localhost:5432/biskiq
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install the API workspace
+        run: npm ci -w @biskiq/api --prefer-offline --no-audit --no-fund
+      - name: Prove the shard inventory
+        run: node tools/harness/api-shards.mjs
+      - name: Run the DB shards
+        run: node tools/harness/run-api-shards.mjs
+
+  nightly:
+    name: nightly
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16
+        env:
+          POSTGRES_USER: biskiq
+          POSTGRES_PASSWORD: biskiq
+          POSTGRES_DB: biskiq
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U biskiq"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://biskiq:biskiq@localhost:5432/biskiq
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate SvelteKit types
+        run: npm exec -w @portfolio/editor -- svelte-kit sync
+      - run: npm run build
+      - run: npm test
+      - name: Prove the shard inventory
+        run: node tools/harness/api-shards.mjs
+      - name: Run the DB shards
+        run: node tools/harness/run-api-shards.mjs
+
+  merge-gate:
+    name: merge gate
+    if: always() && github.event_name != 'schedule'
+    needs: [classify, docs, static, arch, build, fast, heavy, api]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify job results
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+          DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
+          RUN_EDITOR: ${{ needs.classify.outputs.run_editor }}
+          RUN_API: ${{ needs.classify.outputs.run_api }}
+          RUN_HEAVY: ${{ needs.classify.outputs.run_heavy }}
+          CLASSIFY_RESULT: ${{ needs.classify.result }}
+          DOCS_RESULT: ${{ needs.docs.result }}
+          STATIC_RESULT: ${{ needs.static.result }}
+          ARCH_RESULT: ${{ needs.arch.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          FAST_RESULT: ${{ needs.fast.result }}
+          HEAVY_RESULT: ${{ needs.heavy.result }}
+          API_RESULT: ${{ needs.api.result }}
+        run: |
+          set -euo pipefail
+          check() {
+            if [ "$2" != "$3" ]; then
+              echo "::error::$1 expected $3, got $2"
+              exit 1
+            fi
+          }
+          check classify "$CLASSIFY_RESULT" success
+          for pair in "docs_only:$DOCS_ONLY" "run_editor:$RUN_EDITOR" "run_api:$RUN_API" "run_heavy:$RUN_HEAVY"; do
+            name=${pair%%:*}
+            value=${pair#*:}
+            case "$value" in
+              true|false) ;;
+              *) echo "::error::classify did not emit $name"; exit 1 ;;
+            esac
+          done
+          if [ "$DOCS_ONLY" = "true" ]; then
+            check docs "$DOCS_RESULT" success
+            check static "$STATIC_RESULT" skipped
+            check arch "$ARCH_RESULT" skipped
+            check build "$BUILD_RESULT" skipped
+            check fast "$FAST_RESULT" skipped
+            check heavy "$HEAVY_RESULT" skipped
+            check api "$API_RESULT" skipped
+            exit 0
+          fi
+          check docs "$DOCS_RESULT" skipped
+          check static "$STATIC_RESULT" success
+          if [ "$RUN_EDITOR" = "true" ]; then
+            check arch "$ARCH_RESULT" success
+            if [ "$DRAFT" = "true" ]; then
+              check build "$BUILD_RESULT" skipped
+              check fast "$FAST_RESULT" skipped
+            else
+              check build "$BUILD_RESULT" success
+              check fast "$FAST_RESULT" success
+            fi
+          else
+            check arch "$ARCH_RESULT" skipped
+            check build "$BUILD_RESULT" skipped
+            check fast "$FAST_RESULT" skipped
+          fi
+          if [ "$RUN_HEAVY" = "true" ] && { [ "$EVENT" = "merge_group" ] || [ "$EVENT" = "workflow_dispatch" ]; }; then
+            check heavy "$HEAVY_RESULT" success
+          else
+            check heavy "$HEAVY_RESULT" skipped
+          fi
+          if [ "$RUN_API" = "true" ] && [ "$DRAFT" != "true" ]; then
+            check api "$API_RESULT" success
+          else
+            check api "$API_RESULT" skipped
+          fi
+          echo "merge gate passed"

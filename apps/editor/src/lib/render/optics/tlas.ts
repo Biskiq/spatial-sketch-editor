@@ -146,3 +146,5 @@ export function buildOccurrenceTree(entries: readonly Entry[]) {
 		},
 	};
 }
+
+export type OccurrenceTree = ReturnType<typeof buildOccurrenceTree>;

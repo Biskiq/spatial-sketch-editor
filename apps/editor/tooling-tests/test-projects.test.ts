@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
-import { projectForTestFile } from '../../../tools/harness/vitest-projects.mjs';
+import { projectForTestFile } from '../../../tools/ci/vitest-projects.mjs';
 
 const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
 const tracked = execFileSync('git', ['ls-files', '-z', 'apps', 'packages'], {

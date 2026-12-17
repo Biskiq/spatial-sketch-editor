@@ -137,7 +137,7 @@ export function readUnitHeader(
 		return null;
 	}
 	const unitId = reader.opaqueId(record.unitId, `${path}.unitId`);
-	const legacyScene = domain === 'scene' && record.formatVersion === 25;
+	const legacyScene = domain === 'scene' && record.formatVersion === 26;
 	if (record.formatVersion !== ADMITTED_UNIT_VERSIONS[domain] && !legacyScene) {
 		reader.problem(
 			`${path}.formatVersion`,

@@ -1,0 +1,120 @@
+{
+  "backend": "webgl2",
+  "states": {
+    "architectural": {
+      "record": {
+        "kind": "miniature",
+        "lookScale": 1,
+        "aperture": 0,
+        "halo": 0
+      },
+      "previewPath": "calibrated",
+      "stageReopenDiff": 0.495,
+      "previewReopenDiff": 0,
+      "reopenedPath": "calibrated",
+      "sculptureDeltaMeters": 1.7408,
+      "skyChanged": true
+    },
+    "miniature": {
+      "record": {
+        "kind": "miniature",
+        "lookScale": 0.05,
+        "aperture": 2,
+        "halo": 0.65,
+        "sourceAngularScale": {
+          "kind": "artistic",
+          "scale": 1.8
+        }
+      },
+      "previewPath": "calibrated-lens-plain",
+      "stagePath": "calibrated-lens-mixed",
+      "stageDraws": 5,
+      "previewDraws": 4,
+      "attachmentBytes": 23968000,
+      "previewAttachmentBytes": 25200000,
+      "stageReopenDiff": 0,
+      "previewReopenDiff": 0,
+      "reopenedPath": "calibrated-lens-mixed"
+    },
+    "illustrated": {
+      "record": {
+        "kind": "illustrated",
+        "seed": 7031,
+        "markMeters": 0.16,
+        "edge": 0.9,
+        "tone": 0.55,
+        "palette": "limited"
+      },
+      "stagePath": "calibrated",
+      "previewPath": "calibrated",
+      "stageReopenDiff": 0,
+      "previewReopenDiff": 0,
+      "reopenedPath": "calibrated"
+    }
+  },
+  "undoRedo": {
+    "undoDiff": 0,
+    "redoDiff": 0,
+    "undoPressedArchitectural": true
+  },
+  "moveRelight": {
+    "move": {
+      "beforeCanUndo": true,
+      "afterCanUndo": true,
+      "frameDiff": 0.537
+    },
+    "relight": {
+      "frameDiff": 1.432
+    }
+  },
+  "idle": {
+    "stageMiniature": {
+      "settled": true,
+      "windowMs": 1000,
+      "lensFrames": 0,
+      "dofFrames": 0,
+      "mixedFrames": 0,
+      "lensFramesAtStart": 27,
+      "lensFramesAtEnd": 27
+    },
+    "preview": {
+      "saved-miniature": {
+        "settled": true,
+        "windowMs": 1000,
+        "lensFrames": 0,
+        "dofFrames": 0,
+        "mixedFrames": 0,
+        "lensFramesAtStart": 10,
+        "lensFramesAtEnd": 10
+      },
+      "reopened-miniature": {
+        "settled": true,
+        "windowMs": 1000,
+        "lensFrames": 0,
+        "dofFrames": 0,
+        "mixedFrames": 0,
+        "lensFramesAtStart": 12,
+        "lensFramesAtEnd": 12
+      }
+    },
+    "reopenedStageMiniature": {
+      "settled": true,
+      "windowMs": 1000,
+      "lensFrames": 0,
+      "dofFrames": 0,
+      "mixedFrames": 0,
+      "lensFramesAtStart": 20,
+      "lensFramesAtEnd": 20
+    }
+  },
+  "errors": [],
+  "failures": [],
+  "meanAbsoluteDifference": {
+    "architecturalVersusPhysical": 0.04,
+    "miniaturePresetVersusPhysical": 0.92,
+    "miniatureEditedVersusPhysical": 1.174,
+    "miniaturePresetVersusEdited": 0.312,
+    "illustratedVersusPhysical": 1.572,
+    "illustratedVersusMiniature": 2.469
+  }
+}

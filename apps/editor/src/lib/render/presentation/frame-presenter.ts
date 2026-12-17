@@ -8,6 +8,7 @@
  * | Spatial, no editor ink in the camera mask (Preview, published visit) | Three's built-in output: `CustomToneMapping` runs the registered shoulder at `toneMappingExposure = 2^EV`, then the sRGB transfer, in the one existing draw. |
  * | Spatial, ink only (Paper) | Plain draw with the mapping suspended: ink is never graded. |
  * | Spatial, World **and** ink (the Stage) | The mixed frame below. |
+ * | X2 miniature lens qualified | World into a linear lens target (optional ink layer split out), bounded 32-tap DoF gather, grade/writeback preserving depth, optional ungraded ink, sRGB present. Physical, zero-aperture, orthographic and unavailable lens cases keep the ordinary routes above. |
  *
  * ## The mixed frame
  *
@@ -47,12 +48,14 @@
 import {
 	LinearToneMapping,
 	NoToneMapping,
+	Vector2,
 	type Camera,
 	type Object3D,
 	type Scene,
 	type ToneMapping,
 } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
+import type { ScenePresentation } from '@portfolio/project-model/units';
 import {
 	displayGain,
 	sameDisplayResponse,
@@ -60,6 +63,11 @@ import {
 	type DisplayResponse,
 } from './reproduction';
 import { createMixedPass } from './mixed-pass';
+import {
+	resolvePresentationLens,
+	type LensCameraSample,
+	type PresentationLens,
+} from './optics/thin-lens';
 import { SPATIAL_TONE_MAPPING } from './spatial-shoulder';
 import {
 	createFrameOptics,
@@ -72,18 +80,42 @@ export type PresentationPath =
 	| 'calibrated'
 	| 'spatial-plain'
 	| 'spatial-ink-only'
-	| 'spatial-mixed';
+	| 'spatial-mixed'
+	| 'calibrated-lens-plain'
+	| 'calibrated-lens-mixed'
+	| 'spatial-lens-plain'
+	| 'spatial-lens-mixed';
+
+const DRAW_BUFFER = new Vector2();
+
+function sameLensCamera(a: LensCameraSample | null, b: LensCameraSample | null): boolean {
+	if (a === b) return true;
+	if (a === null || b === null) return false;
+	return (
+		a.projection === b.projection &&
+		a.verticalFovDegrees === b.verticalFovDegrees &&
+		a.focusDistanceMeters === b.focusDistanceMeters &&
+		a.nearMeters === b.nearMeters &&
+		a.farMeters === b.farMeters
+	);
+}
 
 export type PresentationStats = {
 	readonly path: PresentationPath | null;
 	/** Mixed frames drawn by this generation. */
 	readonly mixedFrames: number;
-	/** Live attachment bytes (colour, MSAA, depth/stencil, scratch). 0 until the first mixed frame. */
+	/** Live attachment bytes across allocated World, lens and scratch targets. */
 	readonly attachmentBytes: number;
 	readonly attachmentSamples: number;
 	readonly attachmentSize: readonly [number, number] | null;
-	/** Internal draws issued by the last mixed frame: world, grade, writeback, ink, present. */
+	/** Internal draws issued by the last mixed or lens frame. */
 	readonly lastFrameDraws: number;
+	/** Lens frames presented by this generation. */
+	readonly lensFrames: number;
+	/** Depth-of-field gathers issued by this generation. */
+	readonly dofFrames: number;
+	/** The last resolved miniature lens (identity, unavailable or qualified). */
+	readonly lensResolution: PresentationLens | null;
 	readonly disposed: boolean;
 	/** Draws that took the explicit snapshot purpose. */
 	readonly snapshotDraws: number;
@@ -109,6 +141,10 @@ export type FramePresenter = {
 	setFrameRequester(request: (() => void) | null): void;
 	/** Apply a resolved response: renderer state, plus one frame request when it changed. */
 	setResponse(response: DisplayResponse): void;
+	/** The World's authored presentation record; changes request one view frame only. */
+	setPresentation(presentation: ScenePresentation | null): void;
+	/** The evaluated Camera sample the presentation lens reads; never a second pose. */
+	setLens(lens: LensCameraSample | null): void;
 	/**
 	 * Apply a presentation-only view baseline gain (e.g. geographic sky metering
 	 * or held baseline). Affects only `toneMappingExposure` and requests one
@@ -174,6 +210,9 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 	let response: DisplayResponse = CALIBRATED_RESPONSE;
 	let viewGain = 1;
 	let inkLayer: number | null = null;
+	let presentation: ScenePresentation | null = null;
+	let lensCamera: LensCameraSample | null = null;
+	let lensResolution: PresentationLens | null = null;
 	let disposed = false;
 	let path: PresentationPath | null = null;
 	/** Nested snapshot scopes; while positive, `draw` only forwards. */
@@ -210,6 +249,16 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 			applyRendererState();
 			requestFrame?.();
 		},
+		setPresentation(next) {
+			if (disposed || next === presentation) return;
+			presentation = next;
+			requestFrame?.();
+		},
+		setLens(next) {
+			if (disposed || sameLensCamera(next, lensCamera)) return;
+			lensCamera = next;
+			requestFrame?.();
+		},
 		draw(scene, camera, forward) {
 			if (disposed) return;
 			// A snapshot owns its resolution. The facade still calls this method, so
@@ -227,7 +276,16 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 			// surface forwards placeholder arguments); the World draw is unchanged.
 			if (scene.isObject3D === true && camera.isCamera === true)
 				optics.prepare(scene, camera, inkLayer);
-			if (response.kind === 'calibrated') {
+			const buffer =
+				typeof renderer.getDrawingBufferSize === 'function'
+					? renderer.getDrawingBufferSize(DRAW_BUFFER)
+					: null;
+			const viewportHeightPx =
+				buffer !== null && Number.isFinite(buffer.y) && buffer.y > 0 ? buffer.y : 720;
+			const resolvedLens = resolvePresentationLens(presentation, lensCamera, { viewportHeightPx });
+			lensResolution = resolvedLens;
+			const qualifiedLens = resolvedLens.status === 'qualified' ? resolvedLens : null;
+			if (response.kind === 'calibrated' && qualifiedLens === null) {
 				path = 'calibrated';
 				forward();
 				presented();
@@ -235,6 +293,34 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 			}
 			const bit = inkLayer === null ? 0 : 1 << inkLayer;
 			const mask = camera.layers.mask;
+			const hasWorld = (mask & ~bit) !== 0;
+			const inkInMask = inkLayer !== null && (mask & bit) !== 0;
+			if (qualifiedLens !== null && hasWorld) {
+				const spatial = response.kind === 'spatial-v1';
+				path = spatial
+					? inkInMask
+						? 'spatial-lens-mixed'
+						: 'spatial-lens-plain'
+					: inkInMask
+						? 'calibrated-lens-mixed'
+						: 'calibrated-lens-plain';
+				applyRendererState();
+				mixed.runLens(scene, camera, forward, {
+					lens: qualifiedLens,
+					spatial,
+					exposure: spatial ? displayGain(response) * viewGain : 1,
+					calibratedGain: viewGain,
+					inkLayer: inkInMask ? (inkLayer as number) : null,
+				});
+				presented();
+				return;
+			}
+			if (response.kind === 'calibrated') {
+				path = 'calibrated';
+				forward();
+				presented();
+				return;
+			}
 			if ((mask & bit) === 0 || bit === 0) {
 				path = 'spatial-plain';
 				applyRendererState();
@@ -271,7 +357,14 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 		},
 		sources: () => optics.sources(),
 		stats() {
-			return { path, ...mixed.stats(), disposed, snapshotDraws, optics: optics.stats() };
+			return {
+				path,
+				...mixed.stats(),
+				lensResolution,
+				disposed,
+				snapshotDraws,
+				optics: optics.stats(),
+			};
 		},
 		dispose() {
 			if (disposed) return;

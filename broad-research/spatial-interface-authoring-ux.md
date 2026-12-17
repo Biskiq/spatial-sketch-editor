@@ -1,11 +1,10 @@
 ---
 kind: verbatim research report
-synthesis: spatial-interface-authoring-ux.html
 source: "Spatial Interface Authoring UX Research.docx — Deep Research export"
 contents: "8 chapters, 3 tables, 4 figures, 5 inline equations, 78 works cited"
 anchors: "headings, paragraphs (<section>-pN) and tables (<section>-tN) carry stable <a id> anchors; citations link to works cited (ref-N)"
 equations: "inline equations were images in the export; they are transcribed as text in backticks."
-figures: "not embedded. A '> [Figure …]' marker shows where each sat and links to the synthesis page that keeps the image."
+figures: "not embedded. A '> [Figure …]' marker shows where each sat in the original export."
 status: "research input for future design work — not a product contract or routed authority (docs/README.md governs product truth)"
 ---
 
@@ -17,7 +16,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="1-visitor-interface-capability-landscape-p2"></a>For a creative spatial authoring tool like Biskiq, these benchmarks establish a foundational product truth: the 3D environment (*World*) and its choreographed camera, narrative, and interactive sequences (*Experience*) cannot succeed in isolation. The visitor-facing interface—the layer through which visitors orient themselves, read curatorial context, manipulate interactive exhibits, and transition between passive viewing and active participation—is a primary determinant of whether spatial comprehension thrives or collapses<sup>[2](#ref-2)</sup>. When an audience arrives seeking specific knowledge, poorly integrated immersion acts as an obstacle between the visitor's question and the answer<sup>[2](#ref-2)</sup>. Conversely, when navigation grammar, typographic hierarchy, and responsive interactivity are unified with the 3D stage, the interface accelerates discovery across museums, educational simulations, product showrooms, and expressive portfolios<sup>[2](#ref-2)</sup>.
 
-> <a id="figref-image2"></a>[Figure image2 — snapshot of the flattened source widget: interactive 3D vs. static baselines, visitor reading affinities vs. Smithsonian word-count thresholds, and label density by curatorial typology. Shown in [spatial-interface-authoring-ux.html](spatial-interface-authoring-ux.html#fig-image2).]
+> <a id="figref-image2"></a>[Figure image2 — snapshot of the flattened source widget: interactive 3D vs. static baselines, visitor reading affinities vs. Smithsonian word-count thresholds, and label density by curatorial typology.]
 
 ### <a id="1-1-visitor-navigation-and-wayfinding"></a>1.1 Visitor Navigation and Wayfinding Systems
 
@@ -52,7 +51,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="1-3-spatial-versus-screen-space-p1"></a>A foundational architectural question for Biskiq is where visitor interface elements reside relative to the 3D scene. Across game engines (Unity, Unreal, PlayCanvas, Needle) and spatial computing frameworks (visionOS RealityKit, WebXR), interfaces do not divide into a simplistic binary of "2D vs. 3D." Instead, they occupy a four-tier continuum, each governed by distinct rendering pipelines, coordinate mathematics, depth-buffering behaviors, and usability tradeoffs<sup>[27](#ref-27)</sup>.
 
-> <a id="figref-image4"></a>[Figure image4 — diagram (generated image): the four-tier spatial UI continuum — screen-space DOM overlay, projected 2.5D tether, world-space 3D canvas, diegetic 3D object. Shown in [spatial-interface-authoring-ux.html](spatial-interface-authoring-ux.html#fig-image4).]
+> <a id="figref-image4"></a>[Figure image4 — diagram (generated image): the four-tier spatial UI continuum — screen-space DOM overlay, projected 2.5D tether, world-space 3D canvas, diegetic 3D object.]
 
 <a id="1-3-spatial-versus-screen-space-p2"></a>At the frontmost plane of this continuum lies **Tier 1: Screen-Space DOM and HUD Overlays (Viewport-Locked 2D)**. Rendered over the camera's view at the exact dimensions of the browser canvas or split-view container, screen-space UI belongs to the screen rather than the world<sup>[27](#ref-27)</sup>. In web architectures, HTML/CSS overlays excel at persistent global menus, tour playback bars, search modals, settings, forms, and long-form didactic reading because they leverage the browser's native layout engine, sub-pixel font rendering, and screen-reader accessibility tree<sup>[32](#ref-32)</sup>. In-canvas 2D screens (such as PlayCanvas 2D Screen with scaleMode: SCALEMODE\_BLEND and a 1280 × 720 reference resolution) offer an alternative when UI must be captured inside canvas screenshots or video exports<sup>[28](#ref-28)</sup>.
 
@@ -79,7 +78,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="2-comparative-ux-analysis-of-precedent-p1"></a>To determine how Biskiq can empower non-technical creators to author sophisticated visitor interfaces, it is necessary to examine how established tools across web design, real-time 3D, game engines, spatial computing, and virtual curation structure their authoring workflows. Across the industry, no single existing tool solves Biskiq's complete problem: web builders master responsive 2D layout and component variants but lack spatial camera and object awareness, while 3D engines and virtual gallery builders either demand low-level coordinate math or trap creators in rigid, unbrandable templates.
 
-> <a id="figref-image3"></a>[Figure image3 — snapshot of the flattened source widget: precedent capability matrix (8 platforms × 5 dimensions) and world-space typography & scale reference calculator. Shown in [spatial-interface-authoring-ux.html](spatial-interface-authoring-ux.html#fig-image3).]
+> <a id="figref-image3"></a>[Figure image3 — snapshot of the flattened source widget: precedent capability matrix (8 platforms × 5 dimensions) and world-space typography & scale reference calculator.]
 
 ### <a id="2-1-web-design-and-stateful"></a>2.1 Web Design and Stateful Graphics: Framer, Figma, Spline, and Rive
 
@@ -158,7 +157,7 @@ status: "research input for future design work — not a product contract or rou
 
 - <a id="4-1-semantic-ownership-across-world-p2"></a>**What World Owns (Intrinsic Identity, Spatial Composition, and Object Capabilities):** The **World** lens remains the single source of truth for what exists in the 3D environment and what its objects are capable of doing<sup>[1](#ref-1)</sup>. An artwork or product entity in *World* holds its **intrinsic identity metadata** (such as Maker, Title, Date, Medium, Dimensions, and Provenance/Accession ID), its **spatial attachment sockets** (3D anchor points on a mesh or wall), and its **intrinsic capability states** (such as a machine's Closed, Exploded View, or Wireframe geometry/material states)<sup>[1](#ref-1)</sup>. Purely architectural, scene-permanent signage (such as physical exit signs or structural room numbers) also belongs to *World*<sup>[29](#ref-29)</sup>.
 - <a id="4-1-semantic-ownership-across-world-p3"></a>**What Experience Owns (Visitor-Facing Content, Narrative Framing, and Interface Behavior):** The **Experience** lens owns everything visitors encounter and how those encounters unfold across time and participation<sup>[20](#ref-20)</sup>. Because a single *World* environment may host multiple distinct Experiences—for example, a *Curatorial Retrospective Tour*, a *K-12 Inquiry Scavenger Hunt*, and a *VIP Collector Showroom*—all **interpretive and participatory content** (introductory room theses, audience-tailored didactic text, audio guide tracks, talkback prompts, quizzes, and call-to-action forms) belongs to **Experience** (attached to Presentations, Guides, or Stops) rather than being hardcoded onto *World* objects<sup>[20](#ref-20)</sup>. Likewise, *Experience* governs **interface behavior and projection**: which navigation controls are enabled, when panels open or close in response to Camera Views or Stops, and how visitor choices drive state transitions<sup>[9](#ref-9)</sup>.
-> <a id="figref-image5"></a>[Figure image5 — diagram (generated image): World lens (object state, semantic content record, attachment pin) and Experience lens (Guides/Stops/Camera Views, ViewModel binding, primary-variant UI components) feeding the live visitor stage in three projection modes plus a synchronized accessible DOM. Shown in [spatial-interface-authoring-ux.html](spatial-interface-authoring-ux.html#fig-image5).]
+> <a id="figref-image5"></a>[Figure image5 — diagram (generated image): World lens (object state, semantic content record, attachment pin) and Experience lens (Guides/Stops/Camera Views, ViewModel binding, primary-variant UI components) feeding the live visitor stage in three projection modes plus a synchronized accessible DOM.]
 
 ### <a id="4-2-authoring-in-visual-context"></a>4.2 Authoring in Visual Context Versus Isolated Visitor Preview
 

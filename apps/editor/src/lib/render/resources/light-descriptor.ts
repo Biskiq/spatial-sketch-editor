@@ -134,6 +134,21 @@ export type AreaLightDescriptor = {
 	 * source's own visible appearance under the World's display shoulder.
 	 */
 	readonly panel: LightVec3;
+	/**
+	 * X2 artistic source angular-size departure. Width and height above are the
+	 * artistic apparent dimensions; luminance above is rescaled by 1/scale² so
+	 * total flux is unchanged. Physical calibration and settled transport read
+	 * `physical`, never the artistic raster values.
+	 */
+	readonly artistic?: {
+		readonly kind: 'artistic';
+		readonly scale: number;
+		readonly physical: {
+			readonly width: number;
+			readonly height: number;
+			readonly luminance: number;
+		};
+	};
 };
 
 export type SunShadowDescriptor = {
@@ -189,12 +204,26 @@ function vec(value: LightVec3): string {
  * Fields are written in a fixed order so a key never depends on how a
  * descriptor object was spelled.
  */
+/**
+ * Physical identity of a descriptor: equal keys mean the same physical source.
+ * For an X2 artistic area departure this reads the retained physical width,
+ * height and luminance, so artistic size changes leave settled transport and
+ * calibration keys untouched.
+ */
+export function physicalLightKey(descriptor: LightDescriptor): string {
+	if (descriptor.kind === 'area') {
+		const physical = descriptor.artistic?.physical ?? descriptor;
+		return `area|${descriptor.color}|${physical.width}|${physical.height}|${physical.luminance}|${descriptor.castShadow}`;
+	}
+	return lightKey(descriptor);
+}
+
 export function lightKey(descriptor: LightDescriptor): string {
 	switch (descriptor.kind) {
 		case 'point':
 			return `point|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.castShadow}|${descriptor.shadowNear ?? '-'}|${descriptor.shadowFar ?? '-'}|${descriptor.shadowRefused ?? '-'}|${descriptor.profile?.digest ?? '-'}`;
 		case 'area':
-			return `area|${descriptor.color}|${descriptor.width}|${descriptor.height}|${descriptor.luminance}|${descriptor.castShadow}|${vec(descriptor.panel)}`;
+			return `area|${descriptor.color}|${descriptor.width}|${descriptor.height}|${descriptor.luminance}|${descriptor.castShadow}|${vec(descriptor.panel)}${descriptor.artistic === undefined ? '' : `|artistic:${descriptor.artistic.scale}`}`;
 		case 'spot':
 			return `spot|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.angle}|${descriptor.penumbra}|${descriptor.castShadow}|${descriptor.shadowNear ?? '-'}|${descriptor.shadowFar ?? '-'}|${descriptor.shadowRefused ?? '-'}`;
 		case 'sun':

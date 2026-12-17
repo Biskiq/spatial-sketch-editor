@@ -2,16 +2,15 @@
 kind: architecture assessment (review report)
 status: "Research input for owner review. Not a product contract, ratification, routed authority, roadmap change or implementation authorization. docs/README.md and docs/reference/ govern product truth."
 evidence_base: "PR #166 at 444fab56; country-slice @ 3f6a459; layout-core wall-first sources; the ratified decision record, north-star, architecture and composition-execution contracts; the P3 prototype proposal"
-companions: "procedural-architectural-authoring-ux.md (verbatim study) and procedural-architectural-authoring-ux.html (synthesis with verification notes)"
+companions: "procedural-architectural-authoring-ux.md (verbatim study)"
 ---
 
 # Procedural authoring vs. Biskiq's Layout foundation: architecture assessment
 
 **Status:** review report for owner review. It is not research text, not a `reference/`
 contract, not a roadmap entry and not a ratification. It assesses the
-[verbatim study](./procedural-architectural-authoring-ux.md) and the
-[synthesis page](./procedural-architectural-authoring-ux.html), whose Source notes carry the
-verification notes this report relies on. It was written against PR #166 at `444fab56`
+[verbatim study](./procedural-architectural-authoring-ux.md). The removed interactive synthesis
+carried the verification notes this report relies on. It was written against PR #166 at `444fab56`
 and revised after peer review of `ab939664`. The revision reconciles it with T1's planning
 evidence on closed circles (D8), Wall tops and ceilings (§3, D2), and automatic following
 (D3), and with F.1 binding durability. It also restates the reaction tiers and treats the E5

@@ -5,7 +5,8 @@ semantic authority, invariants and tolerances. [Forest Atelier](./design-system/
 owner's creative direction, proposed foundation and curated design knowledge; its application study
 is not the implemented editor or an approved definitive target. Historical specimens in
 [prototypes/README.md](../prototypes/README.md) are donors and technical evidence, not current visual
-authority. A subsequent owner-approved specialist design establishes the definitive interface target.
+authority. Owner-approved specialist designs establish the definitive interface target in their scope;
+the [Observatory design](./design-system/observatory/README.md) is accepted for geographic Worlds.
 [plans/README.md](./plans/README.md) holds active multi-PR blueprints only.
 
 ## Contract and visual router
@@ -21,11 +22,11 @@ authority. A subsequent owner-approved specialist design establishes the definit
 | `apps/editor/src/lib/render`, `lib/visitor`, renderer and frame work | [rendering.md](./reference/rendering.md) |
 | `apps/api`, codecs, Save/Load, source admission, release baselines | [persistence.md](./reference/persistence.md) |
 | `apps/editor/src/lib/authoring`, Stage route, workspace composition, adapters | [architecture.md](./reference/architecture.md#shared-stage-seam) · [authoring README](../apps/editor/src/lib/authoring/README.md) |
-| Creative foundation, proposed application and Stage marks | [Forest Atelier](./design-system/README.md) · [application study](./design-system/atelier.html) |
+| Creative foundation, proposed application and Stage marks | [Forest Atelier](./design-system/README.md) · [application study](./design-system/atelier.html) · [Observatory design](./design-system/observatory/README.md) |
 | Retained design donors and technical research | [prototypes/README.md](../prototypes/README.md) |
 | T1/T2/T4/T5 remaining work | [plans/README.md](./plans/README.md) |
 | Tests, lanes and browser QA | [apps/editor/tests/README.md](../apps/editor/tests/README.md) |
-| Harness profiles, CI and merge automation | [tools/harness/README.md](../tools/harness/README.md) |
+| CI and merge gate | [.github/workflows/ci.yml](../.github/workflows/ci.yml) |
 | Long-term research and historical spikes | [broad-research/README.md](../broad-research/README.md) |
 
 Read only the owning section needed for the task. Routine implementation does not require a

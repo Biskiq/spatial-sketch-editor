@@ -7,7 +7,23 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { CustomToneMapping, NoToneMapping, PerspectiveCamera, Scene } from 'three';
+import type { ScenePresentation } from '@portfolio/project-model/units';
 import { createFramePresenter } from '$lib/render/presentation/frame-presenter';
+
+const MINIATURE: ScenePresentation = {
+	kind: 'miniature',
+	lookScale: 0.1,
+	aperture: 2.8,
+	halo: 0.25,
+	focusMeters: 2,
+};
+const LENS_CAMERA = {
+	projection: 'perspective' as const,
+	verticalFovDegrees: 54,
+	focusDistanceMeters: 3,
+	nearMeters: 0.1,
+	farMeters: 100,
+};
 
 function recordingRenderer() {
 	const state = {
@@ -155,6 +171,124 @@ describe('frame presenter routing', () => {
 	});
 });
 
+describe('frame presenter X2 miniature lens routing', () => {
+	it('routes a qualified calibrated miniature lens through DoF, writeback and present', () => {
+		const { presenter, state, raw, scene, camera } = setup();
+		presenter.setPresentation(MINIATURE);
+		presenter.setLens(LENS_CAMERA);
+		const forward = vi.fn();
+		presenter.draw(scene, camera, forward);
+		expect(forward).toHaveBeenCalledTimes(1);
+		// DoF gather, grade/writeback, sRGB present.
+		expect(raw).toHaveBeenCalledTimes(3);
+		expect(state.toneMapping).toBe(NoToneMapping);
+		const stats = presenter.stats();
+		expect(stats).toMatchObject({
+			path: 'calibrated-lens-plain',
+			lastFrameDraws: 4,
+			lensFrames: 1,
+			dofFrames: 1,
+			attachmentSamples: 0,
+			attachmentSize: [1280, 720],
+		});
+		// Non-MSAA lens colour + Depth32F + scratch: 20 bytes/pixel.
+		expect(stats.attachmentBytes).toBe(1280 * 720 * 20);
+		expect(stats.lensResolution).toMatchObject({
+			status: 'qualified',
+			previewBlurRadiusPx: 12,
+			previewBlurRadiusClamped: true,
+		});
+	});
+
+	it('splits the Stage ink layer out of a qualified spatial lens frame', () => {
+		const { presenter, state, raw, scene, camera } = setup();
+		presenter.setPresentation(MINIATURE);
+		presenter.setLens(LENS_CAMERA);
+		presenter.setInkLayer(2);
+		presenter.setResponse({ kind: 'spatial-v1', exposureEV: 0 });
+		camera.layers.mask = 1 | (1 << 2);
+		const masks: number[] = [];
+		const forward = vi.fn(() => masks.push(camera.layers.mask));
+		presenter.draw(scene, camera, forward);
+		expect(forward).toHaveBeenCalledTimes(1);
+		expect(masks).toEqual([1]);
+		// DoF gather, graded writeback, ink, present.
+		expect(raw).toHaveBeenCalledTimes(4);
+		expect(camera.layers.mask).toBe(1 | (1 << 2));
+		expect(state.target).toBeNull();
+		expect(state.autoClear).toBe(true);
+		expect(state.toneMapping).toBe(CustomToneMapping);
+		expect(presenter.stats()).toMatchObject({
+			path: 'spatial-lens-mixed',
+			lastFrameDraws: 5,
+			lensFrames: 1,
+			attachmentSamples: 0,
+		});
+	});
+
+	it('keeps zero aperture, orthographic and unavailable lenses on exact ordinary routes', () => {
+		// Zero aperture is blur-free identity.
+		{
+			const { presenter, raw, scene, camera } = setup();
+			presenter.setPresentation({ kind: 'miniature', lookScale: 0.1, halo: 0 });
+			presenter.setLens(LENS_CAMERA);
+			const forward = vi.fn();
+			presenter.draw(scene, camera, forward);
+			expect(forward).toHaveBeenCalledTimes(1);
+			expect(raw).not.toHaveBeenCalled();
+			expect(presenter.stats()).toMatchObject({
+				path: 'calibrated',
+				lensFrames: 0,
+				attachmentBytes: 0,
+				lensResolution: { status: 'identity', reason: 'zero-aperture' },
+			});
+		}
+		// Orthographic views keep their projection and explicit sharp presentation.
+		{
+			const { presenter, raw, scene, camera } = setup();
+			presenter.setPresentation(MINIATURE);
+			presenter.setLens({ ...LENS_CAMERA, projection: 'orthographic' });
+			presenter.setResponse({ kind: 'spatial-v1', exposureEV: 0 });
+			const forward = vi.fn();
+			presenter.draw(scene, camera, forward);
+			expect(forward).toHaveBeenCalledTimes(1);
+			expect(raw).not.toHaveBeenCalled();
+			expect(presenter.stats()).toMatchObject({
+				path: 'spatial-plain',
+				lensResolution: { status: 'identity', reason: 'orthographic-sharp' },
+			});
+		}
+		// Focus before the virtual focal length reports unavailable and draws sharp.
+		{
+			const { presenter, raw, scene, camera } = setup();
+			presenter.setPresentation({ kind: 'miniature', lookScale: 0.02, aperture: 2.8, halo: 0, focusMeters: 0.05 });
+			presenter.setLens(LENS_CAMERA);
+			presenter.setResponse({ kind: 'spatial-v1', exposureEV: 0 });
+			const forward = vi.fn();
+			presenter.draw(scene, camera, forward);
+			expect(forward).toHaveBeenCalledTimes(1);
+			expect(raw).not.toHaveBeenCalled();
+			expect(presenter.stats()).toMatchObject({
+				path: 'spatial-plain',
+				lensResolution: { status: 'unavailable', reason: 'focus-before-focal' },
+			});
+		}
+	});
+
+	it('keeps snapshot draws sharp under a qualified lens', () => {
+		const { presenter, raw, scene, camera } = setup();
+		presenter.setPresentation(MINIATURE);
+		presenter.setLens(LENS_CAMERA);
+		let seen = 0;
+		presenter.drawSnapshot(() => {
+			presenter.draw(scene, camera, () => (seen += 1));
+		});
+		expect(seen).toBe(1);
+		expect(raw).not.toHaveBeenCalled();
+		expect(presenter.stats()).toMatchObject({ path: null, snapshotDraws: 1, lensFrames: 0 });
+	});
+});
+
 describe('frame presenter lifecycle', () => {
 	it('requests exactly one frame per changed response and none for identical edits', () => {
 		const { presenter } = setup();
@@ -164,6 +298,22 @@ describe('frame presenter lifecycle', () => {
 		presenter.setResponse({ kind: 'spatial-v1', exposureEV: 1 });
 		presenter.setResponse({ kind: 'spatial-v1', exposureEV: 2 });
 		expect(request).toHaveBeenCalledTimes(2);
+	});
+
+	it('requests one view frame per presentation or lens change and ignores equal lens samples', () => {
+		const { presenter } = setup();
+		const request = vi.fn();
+		presenter.setFrameRequester(request);
+		presenter.setPresentation(MINIATURE);
+		presenter.setPresentation(MINIATURE);
+		expect(request).toHaveBeenCalledTimes(1);
+		presenter.setLens(LENS_CAMERA);
+		presenter.setLens({ ...LENS_CAMERA });
+		expect(request).toHaveBeenCalledTimes(2);
+		presenter.setLens({ ...LENS_CAMERA, focusDistanceMeters: 4 });
+		expect(request).toHaveBeenCalledTimes(3);
+		presenter.setPresentation({ ...MINIATURE, halo: 0.5 });
+		expect(request).toHaveBeenCalledTimes(4);
 	});
 
 	it('disposes once and ignores later draws and edits', () => {

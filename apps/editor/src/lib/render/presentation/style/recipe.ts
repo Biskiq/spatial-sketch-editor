@@ -182,11 +182,13 @@ export type StyleChoice = StyleRecipe | null;
 
 export const PHYSICAL_STYLE: StyleChoice = null;
 
-/** Convert the persisted Scene presentation record into the runtime recipe. */
+/** Convert the persisted Scene presentation record into the runtime recipe; a miniature record has no colour-plate overlay. */
 export function styleRecipeOfPresentation(
 	presentation: import('@portfolio/project-model/units').ScenePresentation | null | undefined,
 ): StyleChoice {
-	if (presentation === null || presentation === undefined) return null;
+	if (presentation === null || presentation === undefined || presentation.kind === 'miniature') {
+		return null;
+	}
 	return normalizeStyleRecipe({
 		kind: presentation.kind,
 		seed: presentation.seed,
@@ -198,7 +200,7 @@ export function styleRecipeOfPresentation(
 	});
 }
 
-/** Convert a recipe into the exact Scene 26 presentation record; physical is null. */
+/** Convert a recipe into the exact Scene 27 colour presentation record; physical is null. */
 export function stylePresentationOfRecipe(
 	recipe: StyleChoice,
 ): import('@portfolio/project-model/units').ScenePresentation | null {

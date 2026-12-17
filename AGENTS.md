@@ -53,7 +53,7 @@ owner-approved specialist design will set the target for implementation.
 | API auth, Save and DB gate | [apps/api/AGENTS.md](./apps/api/AGENTS.md) |
 | Local stack | [README.md#development](./README.md#development) |
 | Active multi-PR blueprints | [docs/plans/README.md](./docs/plans/README.md) |
-| Harness profiles and CI | [tools/harness/README.md](./tools/harness/README.md) |
+| CI and merge gate | [.github/workflows/ci.yml](./.github/workflows/ci.yml) |
 
 `broad-research/` holds long-term research quarantined from routine search; read it only for the
 specific evidence a task needs.

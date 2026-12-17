@@ -1,11 +1,10 @@
 ---
 kind: verbatim research report
-synthesis: creative-scene-composition-ux.html
 source: "Creative Scene Composition, Surface Authoring, and Look Development for Expressive Spatial Environments — research manuscript"
 contents: "7 chapters, 3 tables, 2 figures, 14 inline equations, 85 works cited"
 anchors: "headings, paragraphs (<section>-pN) and tables (<section>-tN) carry stable <a id> anchors; citations link to works cited (ref-N or numbered list)"
 equations: "inline equations were images in the export; they are transcribed as text. '…[truncated in export]' marks an equation the export cut off — never completed here."
-figures: "not embedded. A '> [Figure …]' marker shows where each sat and links to the synthesis page that keeps the image."
+figures: "not embedded. A '> [Figure …]' marker shows where each sat in the original export."
 status: "research input for future design work — not a product contract or routed authority (docs/README.md governs product truth)"
 ---
 
@@ -21,7 +20,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="capability-landscape-p4"></a>The third capability domain centers on inverse and optical scenographic lighting, replacing blind light-source positioning with effect-driven illumination<sup>[13](#ref-13)</sup>. Instead of dragging a virtual spotlight in mid-air and guessing where its beam will land, high-ceiling workflows allow creators to click directly on an artwork or architectural feature to summon diffuse washes, target specular highlights, or drag four-plane optical framing shutters across a canvas edge<sup>[12](#ref-12)</sup>. Fourth, representation-driven workspaces utilize architectural visibility states—such as lifted ceilings, sliced building cross-sections, and unrolled developable wall elevations—not merely as passive camera views, but as specialized, friction-free authoring canvases<sup>[2](#ref-2)</sup>. An unrolled curved wall transforms a complex three-dimensional radial alignment problem into an effortless two-dimensional graphic composition workspace, while an exposed section cut becomes an orthographic light-aiming and atmospheric staging studio<sup>[2](#ref-2)</sup>. Finally, non-destructive look development and state branching decouple spatial layout from atmospheric styling so creators can rapidly audition visual variations, compare lighting moods side-by-side, extract palettes from reference moodboards, and package entire environmental signatures into reusable studio presets<sup>[17](#ref-17)</sup>.
 
-> <a id="figref-image8"></a>[Figure image8 — snapshot of the source widget *Bridging the Chasm Between Approachable Builders and High-Ceiling Look Development* (Spatial Authoring Landscape scatter plot + Archetype Capability Scorecard). Shown in [Source notes](creative-scene-composition-ux.html#fig-image8); rebuilt interactively in [Interactive › Capability landscape & scorecard](creative-scene-composition-ux.html#ix-landscape).]
+> <a id="figref-image8"></a>[Figure image8 — snapshot of the source widget *Bridging the Chasm Between Approachable Builders and High-Ceiling Look Development* (Spatial Authoring Landscape scatter plot + Archetype Capability Scorecard). Shown in Source notes; rebuilt interactively in Interactive › Capability landscape & scorecard.]
 
 ## <a id="comparative-ux"></a>2. Comparative UX Analysis: Interaction Paradigms Across Adjacent Disciplines
 
@@ -98,7 +97,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="representation-workspaces-p1"></a>Biskiq's existing spatial explorations—lifting ceilings to reveal interiors, slicing buildings to expose cross-sections, and unrolling curved walls into flat editable surfaces—provide a profound structural advantage. In existing tools like Twinmotion (Section Cubes) or Pascal Editor (Stacked, Exploded, and Solo level views), spatial cuts are treated primarily as visibility filters to peer inside occluded rooms<sup>[8](#ref-8)</sup>. In Biskiq, these spatial representations should be elevated into dedicated creative composition and look-development workspaces.
 
-> <a id="figref-image16"></a>[Figure image16 — architectural diagram *Workspace 1: Unrolled Curatorial Elevation & Workspace 2: Exposed Section Light Studio*. Shown in [Interactive › Representation workspaces](creative-scene-composition-ux.html#ix-workspaces) and [Source notes](creative-scene-composition-ux.html#fig-image16).]
+> <a id="figref-image16"></a>[Figure image16 — architectural diagram *Workspace 1: Unrolled Curatorial Elevation & Workspace 2: Exposed Section Light Studio*. Shown in Interactive › Representation workspaces and Source notes.]
 
 ### <a id="unrolled-curved-wall"></a>3.1 The Unrolled Curved Wall as a Curatorial Graphic Canvas
 

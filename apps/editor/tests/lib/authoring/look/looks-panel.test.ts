@@ -52,6 +52,7 @@ function fake(overrides: Partial<Record<keyof LookAuthoring, unknown>> = {}): Lo
 		applyLook: vi.fn(),
 		setTreatment: vi.fn(),
 		setPresentation: vi.fn(),
+		updateMiniature: vi.fn(),
 		restorePrevious: vi.fn(),
 		beginAdoption: vi.fn(),
 		cancelAdoption: vi.fn(),
@@ -141,6 +142,84 @@ describe('the Looks tab', () => {
 		expect(second.querySelector('[data-style-reading]')?.textContent).toContain('painted sketch');
 		button(second, 'Physical').click();
 		expect(painterly.setPresentation).toHaveBeenCalledWith('physical');
+	});
+
+	it('selects Architectural, Miniature and edits bounded miniature fields', async () => {
+		const empty = fake();
+		const first = render(empty);
+		await tick();
+		button(first, 'Architectural').click();
+		expect(empty.setPresentation).toHaveBeenCalledWith('architectural');
+		button(first, 'Miniature').click();
+		expect(empty.setPresentation).toHaveBeenCalledWith('miniature');
+		unmount(mounted!);
+		mounted = null;
+
+		const miniature = {
+			kind: 'miniature' as const,
+			lookScale: 0.125,
+			aperture: 2.8,
+			halo: 0.35,
+			sourceAngularScale: { kind: 'artistic' as const, scale: 1.5 }
+		};
+		const look = fake({ presentation: miniature });
+		const root = render(look);
+		await tick();
+		expect(button(root, 'Miniature').getAttribute('aria-pressed')).toBe('true');
+		expect(root.textContent).toContain('virtual thin lens');
+		const ranges = [...root.querySelectorAll<HTMLInputElement>('input[type=range]')];
+		expect(ranges.length).toBe(4);
+		// Look scale, aperture, halo, source scale.
+		ranges[0]!.value = '0.2';
+		ranges[0]!.dispatchEvent(new Event('change', { bubbles: true }));
+		expect(look.updateMiniature).toHaveBeenCalledWith({ lookScale: 0.2 });
+		ranges[1]!.value = '4';
+		ranges[1]!.dispatchEvent(new Event('change', { bubbles: true }));
+		expect(look.updateMiniature).toHaveBeenCalledWith({ aperture: 4 });
+		ranges[2]!.value = '0.6';
+		ranges[2]!.dispatchEvent(new Event('change', { bubbles: true }));
+		expect(look.updateMiniature).toHaveBeenCalledWith({ halo: 0.6 });
+		const focus = root.querySelector<HTMLInputElement>('input[type=number]')!;
+		focus.value = '3.5';
+		focus.dispatchEvent(new Event('change', { bubbles: true }));
+		expect(look.updateMiniature).toHaveBeenCalledWith({ focusMeters: 3.5 });
+		focus.value = '';
+		focus.dispatchEvent(new Event('change', { bubbles: true }));
+		expect(look.updateMiniature).toHaveBeenCalledWith({ focusMeters: undefined });
+		const beforeInvalid = vi.mocked(look.updateMiniature).mock.calls.length;
+		focus.value = '0.01';
+		focus.dispatchEvent(new Event('change', { bubbles: true }));
+		expect(look.updateMiniature).toHaveBeenCalledTimes(beforeInvalid);
+		expect(focus.value).toBe('');
+		const checkbox = root.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+		checkbox.checked = false;
+		checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+		expect(look.updateMiniature).toHaveBeenCalledWith({ sourceAngularScale: undefined });
+		button(root, 'Physical').click();
+		expect(look.setPresentation).toHaveBeenCalledWith('physical');
+	});
+
+	it('resets an invalid typed focus to the committed value', async () => {
+		const look = fake({
+			presentation: {
+				kind: 'miniature',
+				lookScale: 0.125,
+				aperture: 2.8,
+				halo: 0.35,
+				focusMeters: 6
+			}
+		});
+		const root = render(look);
+		await tick();
+		const focus = root.querySelector<HTMLInputElement>('input[type=number]')!;
+		focus.value = '0.01';
+		focus.dispatchEvent(new Event('change', { bubbles: true }));
+		expect(look.updateMiniature).not.toHaveBeenCalled();
+		expect(focus.value).toBe('6');
+		focus.value = '5000';
+		focus.dispatchEvent(new Event('change', { bubbles: true }));
+		expect(look.updateMiniature).not.toHaveBeenCalled();
+		expect(focus.value).toBe('6');
 	});
 
 	it('offers Previous only when an environment was captured', async () => {

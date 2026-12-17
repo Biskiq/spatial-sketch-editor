@@ -1,0 +1,425 @@
+{
+  "backend": "webgl2",
+  "camera": {
+    "fov": 50,
+    "position": [
+      0,
+      1.4,
+      6
+    ],
+    "near": 0.1,
+    "far": 60,
+    "width": 960,
+    "height": 600,
+    "focusMeters": 6
+  },
+  "markers": {
+    "centre": {
+      "centre": {
+        "x": 300.0758693692481,
+        "y": 300
+      },
+      "topLeft": {
+        "x": 278.0946734340251,
+        "y": 278.01880406477704
+      },
+      "bottomRight": {
+        "x": 322.05706530447105,
+        "y": 321.98119593522296
+      }
+    },
+    "corner": {
+      "centre": {
+        "x": 690.0544528639113,
+        "y": 199.9587521582291
+      },
+      "topLeft": {
+        "x": 667.5371301985609,
+        "y": 177.4414294928787
+      },
+      "bottomRight": {
+        "x": 712.5717755292616,
+        "y": 222.47607482357944
+      }
+    },
+    "near": {
+      "centre": {
+        "x": 120.00877161046213,
+        "y": 300
+      },
+      "topLeft": {
+        "x": 62.821920396873935,
+        "y": 214.21972317961763
+      },
+      "bottomRight": {
+        "x": 177.1956228240504,
+        "y": 385.78027682038237
+      }
+    },
+    "far": {
+      "centre": {
+        "x": 460.0101319195359,
+        "y": 300
+      },
+      "topLeft": {
+        "x": 407.16335423555034,
+        "y": 272.4277681648771
+      },
+      "bottomRight": {
+        "x": 512.8569096035214,
+        "y": 327.57223183512286
+      }
+    },
+    "print": {
+      "centre": {
+        "x": 608.9481211627258,
+        "y": 300
+      },
+      "topLeft": {
+        "x": 579.0947334563517,
+        "y": 280.0977415290839
+      },
+      "bottomRight": {
+        "x": 638.8015088691,
+        "y": 319.902258470916
+      }
+    },
+    "sharpRailing": [
+      {
+        "centre": {
+          "x": 710.5344939547775,
+          "y": 300
+        },
+        "topLeft": {
+          "x": 708.389987034268,
+          "y": 203.49718857706986
+        },
+        "bottomRight": {
+          "x": 712.679000875287,
+          "y": 396.5028114229301
+        }
+      },
+      {
+        "centre": {
+          "x": 745.9188581431853,
+          "y": 300
+        },
+        "topLeft": {
+          "x": 743.7743512226757,
+          "y": 203.49718857706986
+        },
+        "bottomRight": {
+          "x": 748.0633650636947,
+          "y": 396.5028114229301
+        }
+      },
+      {
+        "centre": {
+          "x": 781.3032223315929,
+          "y": 300
+        },
+        "topLeft": {
+          "x": 779.1587154110834,
+          "y": 203.49718857706986
+        },
+        "bottomRight": {
+          "x": 783.4477292521025,
+          "y": 396.5028114229301
+        }
+      }
+    ],
+    "foreground": {
+      "centre": {
+        "x": 859.7921756222428,
+        "y": 300
+      },
+      "topLeft": {
+        "x": 846.9251340991854,
+        "y": 203.49718857706986
+      },
+      "bottomRight": {
+        "x": 872.6592171453002,
+        "y": 396.5028114229301
+      }
+    },
+    "ink": {
+      "centre": {
+        "x": 560.4190095191085,
+        "y": 401.86407872420403
+      },
+      "topLeft": {
+        "x": 544.3352076152867,
+        "y": 393.2860510421658
+      },
+      "bottomRight": {
+        "x": 576.5028114229301,
+        "y": 410.44210640624226
+      }
+    },
+    "model": {
+      "x": 609.5639597807858,
+      "y": 414.37370242717645
+    }
+  },
+  "identity": {
+    "physicalPath": "calibrated",
+    "architecturalPath": "calibrated",
+    "architecturalReason": "zero-aperture",
+    "architecturalChangedPixels": 0,
+    "zeroApertureReason": "zero-aperture",
+    "zeroApertureChangedPixels": 0,
+    "illustratedPath": "calibrated",
+    "illustratedReason": "physical",
+    "illustratedChangedPixels": 0,
+    "autoFocusChangedPixels": 0
+  },
+  "lens": {
+    "resolution": {
+      "status": "qualified",
+      "focusMeters": 6,
+      "halo": 0.7,
+      "verticalFovDegrees": 50,
+      "lookScale": 0.05,
+      "aperture": 2,
+      "focalLengthMeters": 0.025734083046114704,
+      "representedFocusMeters": 0.30000000000000004,
+      "sensorHeightMeters": 0.024,
+      "previewBlurRadiusPx": 12,
+      "requestedMaxPreviewRadiusPx": 890.3844856387342,
+      "previewBlurRadiusClamped": true,
+      "sampleCount": 32
+    },
+    "oracle": [
+      {
+        "zMeters": 4.5,
+        "predictedSignedRadiusPx": -5.03042082281771,
+        "independentSignedRadiusPx": -5.03042082281771
+      },
+      {
+        "zMeters": 6,
+        "predictedSignedRadiusPx": 0,
+        "independentSignedRadiusPx": 0
+      },
+      {
+        "zMeters": 9,
+        "predictedSignedRadiusPx": 5.030420822817707,
+        "independentSignedRadiusPx": 5.030420822817707
+      },
+      {
+        "zMeters": 14,
+        "predictedSignedRadiusPx": 8.623578553401785,
+        "independentSignedRadiusPx": 8.623578553401785
+      },
+      {
+        "zMeters": 13.9,
+        "predictedSignedRadiusPx": 8.577048453293502,
+        "independentSignedRadiusPx": 8.577048453293502
+      }
+    ],
+    "predictedRatio": 1.7142857142857135,
+    "modelInputs": {
+      "k": 0.05,
+      "n": 2,
+      "focusMeters": 6,
+      "fovDegrees": 50,
+      "viewportHeightPx": 600,
+      "sensorHeightMeters": 0.024,
+      "maxRadiusPx": 12
+    },
+    "clamp": {
+      "clamped": true,
+      "previewBlurRadiusPx": 12,
+      "requestedMaxPreviewRadiusPx": 2225.961214096835
+    }
+  },
+  "focus": {
+    "centrePhysical": {
+      "width": 1,
+      "edgeX": 300,
+      "contrast": 200.7834,
+      "min": 33.2166,
+      "max": 234
+    },
+    "cornerPhysical": {
+      "width": 1,
+      "edgeX": 690,
+      "contrast": 200.7834,
+      "min": 33.2166,
+      "max": 234
+    },
+    "centreMiniature": {
+      "width": 1,
+      "edgeX": 300.0001798604164,
+      "contrast": 200.7834,
+      "min": 33.2166,
+      "max": 234
+    },
+    "cornerMiniature": {
+      "width": 1,
+      "edgeX": 690.0001798604163,
+      "contrast": 200.7834,
+      "min": 33.2166,
+      "max": 234
+    },
+    "expectedCentreX": 300.07586936924804,
+    "expectedCornerX": 690.0544528639113
+  },
+  "bars": {
+    "nearPhysical": {
+      "width": 2,
+      "contrast": 195.7834
+    },
+    "farPhysical": {
+      "width": 1,
+      "contrast": 195.7834
+    },
+    "nearMiniature": {
+      "width": 8,
+      "contrast": 195.7834
+    },
+    "farMiniature": {
+      "width": 14,
+      "contrast": 195.7834
+    },
+    "nearClamped": {
+      "width": 14,
+      "contrast": 134.9278
+    },
+    "nearExcess": 6,
+    "farExcess": 13,
+    "observedRatio": 2.1666666666666665,
+    "predictedRatio": 1.7142857142857135,
+    "sharpRailingPhysical": 2,
+    "sharpRailingMiniature": 1
+  },
+  "foreground": {
+    "physical": {
+      "bg": 178.3742000000001,
+      "min": 33.2166,
+      "threshold": 160.95528800000008,
+      "width": 26,
+      "count": 26,
+      "first": 848,
+      "last": 873,
+      "row": 300,
+      "centreX": 859.7921756222428
+    },
+    "miniature": {
+      "bg": 178.3742000000001,
+      "min": 33.2166,
+      "threshold": 160.95528800000008,
+      "width": 39,
+      "count": 39,
+      "first": 841,
+      "last": 879,
+      "row": 300,
+      "centreX": 859.7921756222428
+    }
+  },
+  "halo": {
+    "ring": {
+      "pixels": 3640,
+      "haloMeanLuma": 208.36460956043615,
+      "baseMeanLuma": 198.00386005494278,
+      "meanDelta": 10.360749505493365,
+      "maxDelta": 35.99199999999999
+    },
+    "control": {
+      "controlHalo0": 178.37420000000367,
+      "controlHalo": 178.37420000000367
+    }
+  },
+  "ink": {
+    "path": "calibrated-lens-mixed",
+    "draws": 5,
+    "physicalPixel": [
+      243,
+      63,
+      225
+    ],
+    "miniaturePixel": [
+      243,
+      63,
+      225
+    ],
+    "noInkPixel": [
+      173,
+      179,
+      188
+    ]
+  },
+  "material": {
+    "diff": {
+      "changedPixels": 11640,
+      "meanAbsDiff": 0.32930034722221396,
+      "maxChannelDiff": 63
+    },
+    "baseLuma": 113.24514084507166,
+    "variantLuma": 116.51301881038334
+  },
+  "relight": {
+    "beforeMove": {
+      "x": 609.5639597807858,
+      "y": 414.37370242717645
+    },
+    "movedModel": {
+      "x": 636.3702962871553,
+      "y": 414.37370242717645
+    },
+    "relitChangedPixels": 1630
+  },
+  "spatial": {
+    "path": "spatial-lens-plain",
+    "stats": {
+      "lensFrames": 6,
+      "dofFrames": 6,
+      "path": "spatial-lens-plain"
+    }
+  },
+  "resources": {
+    "attachmentBytes": 11520000,
+    "attachmentSize": [
+      960,
+      600
+    ],
+    "bytesPerPixel": 20,
+    "resizedAttachmentBytes": 8000000,
+    "resizedSize": [
+      800,
+      500
+    ],
+    "idleDelta": {
+      "lensFrames": 0,
+      "dofFrames": 0,
+      "mixedFrames": 0
+    }
+  },
+  "saved": [
+    {
+      "state": "architectural",
+      "modelX": 638.1573853875799,
+      "changedPixels": 0,
+      "kind": "miniature"
+    },
+    {
+      "state": "miniature",
+      "modelX": 588.1188905756902,
+      "changedPixels": 0,
+      "kind": "miniature"
+    },
+    {
+      "state": "illustrated",
+      "modelX": 625.6477616846074,
+      "changedPixels": 0,
+      "kind": "illustrated"
+    }
+  ],
+  "motionPaths": [
+    "tests/e2e/x2-qualification/evidence/harness/webgl2-motion-0.png",
+    "tests/e2e/x2-qualification/evidence/harness/webgl2-motion-6.png",
+    "tests/e2e/x2-qualification/evidence/harness/webgl2-motion-12.png",
+    "tests/e2e/x2-qualification/evidence/harness/webgl2-motion-18.png"
+  ],
+  "errors": [],
+  "failures": []
+}

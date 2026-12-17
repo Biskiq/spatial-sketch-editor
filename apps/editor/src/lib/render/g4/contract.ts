@@ -205,6 +205,28 @@ export function freezeContract<T>(value: T): T {
 	return cloneAndFreeze(value, '$') as T;
 }
 
+/** Build a closure-backed immutable `ReadonlyMap` with no mutation methods. */
+export function immutableReadonlyMap<K, V>(entries: Iterable<readonly [K, V]>): ReadonlyMap<K, V> {
+	const backing = new Map<K, V>(entries);
+	const view: ReadonlyMap<K, V> = {
+		get size() {
+			return backing.size;
+		},
+		get: (key: K) => backing.get(key),
+		has: (key: K) => backing.has(key),
+		entries: () => backing.entries(),
+		keys: () => backing.keys(),
+		values: () => backing.values(),
+		forEach: (callback: (value: V, key: K, map: ReadonlyMap<K, V>) => void, thisArg?: unknown) => {
+			backing.forEach((value, key) => {
+				callback.call(thisArg, value, key, view);
+			});
+		},
+		[Symbol.iterator]: () => backing.entries(),
+	};
+	return Object.freeze(view);
+}
+
 export type SafeArithmeticResult =
 	| { readonly ok: true; readonly value: number }
 	| { readonly ok: false; readonly reason: 'unsafe-integer' | 'negative-operand' };

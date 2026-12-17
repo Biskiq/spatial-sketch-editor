@@ -37,6 +37,7 @@
 import type { PaperVoid } from '../paper-plan';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
+	import { stageDisplayResponse, stageLensSample, worldPresentation } from '$lib/render/presentation/lens-camera';
 	import VisitorLayoutShell from '$lib/visitor/VisitorLayoutShell.svelte';
 	import type { ScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 	import type { StageGhostMesh } from '$lib/authoring/stage/stage-facade';
@@ -44,7 +45,6 @@ import type { PaperVoid } from '../paper-plan';
 	import { planSceneDrawn, planSceneFootprintsFor } from '$lib/authoring/scene/plan-scene-footprint';
 import { liftRoomIdOf } from '../lift-room-id';
 import { paperStageComposition, PAPER_GROUND_INK, STAGE_OVERLAY_LAYER } from '../paper-plan';
-	import { resolveDisplayResponse } from '$lib/render/presentation/reproduction';
 	import type { SceneReproduction } from '@portfolio/project-model/units';
 import { workspaceRectFor } from '../stage-grid';
 import { STAGE_DRAFTING_DEFAULTS, type StageDraftingState } from '../stage-drafting';
@@ -406,9 +406,8 @@ import StageMatGround from './StageMatGround.svelte';
 	/** The one resolved environment the ground, plate, background, view gain and snapshots read: one product and one exposure while a geographic edit evaluates. */
 	const resolvedEnvironment = createResolvedWorldEnvironment({ sky: () => (environmentShown ? sky : null), exposureHold: () => exposureHold, previewing: () => sky !== acceptedSky && sky !== null && isGeographicSky(sky) });
 	/** Calibrated unless a World is shown and a recipe is chosen. */
-	const displayResponse = $derived(
-		resolveDisplayResponse({ reproduction, treatment: scene.environment?.treatment }, { worldShown: environmentShown && studio === null }),
-	);
+	const displayResponse = $derived(stageDisplayResponse(scene, reproduction, environmentShown && studio === null));
+	const lensState = $derived({ presentation: worldPresentation(scene, environmentShown && studio === null), lens: stageLensSample(evaluation) });
 
 	const workspace = $derived(workspaceRectFor(contentBounds));
 	const shadowBounds = $derived({
@@ -438,7 +437,7 @@ import StageMatGround from './StageMatGround.svelte';
 	};
 </script>
 
-<CanvasHost surface="stage" {capturedPointers} response={displayResponse} inkLayer={STAGE_OVERLAY_LAYER}>
+<CanvasHost surface="stage" {capturedPointers} response={displayResponse} inkLayer={STAGE_OVERLAY_LAYER} presentation={lensState.presentation} lens={lensState.lens}>
 	{#snippet children()}
 	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null} {exposureHold} publication={resolvedEnvironment.publication} previewing={sky !== acceptedSky || artworkGhost !== null || artworkTrimPreview !== null || ghosts.length > 0 || (capturedPointers?.().length ?? 0) > 0} transfer>
 	<StagePerfBridge />

@@ -11,7 +11,8 @@ Biskiq is a spatial creative instrument: **playful precision, artistic warmth, t
 3. [Menus and keymap](./commands.md) — named discovery, transferable shortcuts and grounded versus anticipated commands. [Icon catalogue and source](./icons/README.md) — reusable glyphs, grammar and provenance.
 4. [Panels and arrangements](./panels.md) and [Surface / optics compositions](./instruments.html) — workspace defaults, recovery and anticipated instrument depth.
 5. Choose a discipline: [World](./disciplines/world.md) · [Light & Atmosphere](./disciplines/light-atmosphere.md) · [Appearance](./disciplines/appearance.md) · [Experience](./disciplines/experience.md) · [Object Studio](./disciplines/object-studio.md). Object Studio now has a specialist proposal: the [Studio design authority](./studio/README.md) and its [interactive specimen](./studio/index.html), submitted for owner approval.
-6. [Retained research and donors](../../prototypes/README.md) — older specimens and executable technical research; none sets the new visual target.
+6. [Observatory · celestial instrument](./observatory/README.md) — try the [Horizon Clock and sky compass](./observatory/index.html) and review the [design handoff](./observatory/HANDOFF.md). Owner-accepted on 16 December 2026 as the intended production design for geographic Worlds; production implementation requires separate execution authorization. The personal sky and location Library extension is deferred pending separate authorization. [#361](https://github.com/Biskiq/spatial-sketch-editor/issues/361)
+7. [Retained research and donors](../../prototypes/README.md) — older specimens and executable technical research; none sets the new visual target.
 
 ```sh
 python3 -m http.server 8861 --bind 127.0.0.1 --directory docs/design-system
@@ -37,6 +38,6 @@ These images are conceptual visual references, not proof of a shipped capability
 - **Retained knowledge:** discipline notes and surviving specimens record useful discoveries and their limits, not approved layouts.
 - **Owner direction:** the creative destination and ABCD roles above govern the forthcoming redesign; historical shell approvals do not constrain it.
 - **Proposed foundation:** this identity, specimen, command and panel language are a developed recommendation for critique, not final approval or implementation.
-- **Definitive design:** the subsequent specialist's owner-approved work will establish the visual and interaction target. Production adoption works backward from that target without changing domain semantics by accident.
+- **Definitive design:** owner-approved specialist designs establish the visual and interaction target in their scope. The Observatory design is accepted for geographic celestial authoring; the Studio authority remains a proposal. Production adoption works backward from the accepted target without changing domain semantics by accident.
 
 The shared direction resolves ordinary navigation and transforms as a proposal. Specialists should address their own semantic constraints and creative workflows, validate the shared vocabulary against real content and devices, and contribute necessary refinements back. The [handoff](./interaction.md#specialist-inheritance-and-discoveries) names those boundaries. Unbuilt ideas remain explicitly distinct from current functionality.

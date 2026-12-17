@@ -533,8 +533,9 @@ export function sceneFinishFor(
 					? `definition:${definitionHash}`
 					: undefined;
 	// A refused binding (solid wood on an imported model) keeps the uniform look.
+	const presentation = document.environment?.presentation;
 	const procedural = bound
-		? proceduralPlansForInputs(inputs, treatment, solidWoodContext, issues)
+		? proceduralPlansForInputs(inputs, treatment, solidWoodContext, issues, presentation)
 		: {};
 	const descriptor = standardDescriptor({
 		inputs,
@@ -547,7 +548,6 @@ export function sceneFinishFor(
 		...procedural,
 		...(glowKey === undefined ? {} : { glowKey }),
 	});
-
 	// The frozen projection keeps its slot map; the sampled path keeps its views.
 	const effectiveSlotUris: Partial<Record<MaterialTextureSlot, string>> = {};
 	if (treatment === undefined) {

@@ -12,11 +12,11 @@
       "recipe": "l0-fixtures@1/furnace-plane",
       "triangleCount": 12,
       "triangleSha256": "48418278926f05f96737126456ad87af4ddf0b95d7a6bdecae2f5d90f5015cd8",
-      "worldJsonSha256": "d4e17cd72489bbbaa8112216be07c4f94ab4f7529ff8a59f6110aa90b85233d7",
+      "worldJsonSha256": "0c48b56d5ae7f9a4ff9472133e9584489adda2b2f4670fcab0b36278281d2174",
       "participantCount": 1,
       "revisionCount": 1,
       "selectedRevisionId": "revision-1",
-      "selectedSourceContentId": "sha256-7ca2ea6d3d3a49118bda9c0d90aa378abd56b1055747d24512a1e97112a725ba",
+      "selectedSourceContentId": "sha256-de7da60729aebdcc3c2631d0a8ecdcdb179031cf424ca5ad0d0d7397b28e381b",
       "replayIssues": [],
       "controlBoxes": [
         {
@@ -44,11 +44,11 @@
       "recipe": "l0-fixtures@1/sealed-room",
       "triangleCount": 464,
       "triangleSha256": "d9341db35b73a81c61281768f82d5f92a08fd1252ffd782f96f0859733fb2348",
-      "worldJsonSha256": "edd7397205785d16a4cd652e4311aa307b476faba62cc96aeadb5ebffc02123c",
+      "worldJsonSha256": "0dc23a38c5c469e9233e4a7f06f75af61c429e0f909261638bc039c390d99665",
       "participantCount": 7,
       "revisionCount": 1,
       "selectedRevisionId": "revision-1",
-      "selectedSourceContentId": "sha256-e0a9994fd47fdbe35632fa15cc2d2c2df07490f4e777f655e49ae97b2817fa39",
+      "selectedSourceContentId": "sha256-dd49dfaa3f3acdb83ec0e0af9a59df0a0f97e294b285b8eb8756ef47902b7501",
       "replayIssues": [],
       "controlBoxes": [
         {
@@ -89,11 +89,11 @@
       "recipe": "l0-fixtures@1/partition-plane",
       "triangleCount": 220,
       "triangleSha256": "2c5aadfe5d30faaca04a4fb119a49fa7914b3cfc1fdd34d930a88649c48cf36a",
-      "worldJsonSha256": "5d50df4d7252e5cf8791553717ef41cc3137a116e0878976d479d8a850653663",
+      "worldJsonSha256": "57a1b76d80fb45dbb287970c433789ef5eccc55607bd62ceed99daa225b1654c",
       "participantCount": 3,
       "revisionCount": 1,
       "selectedRevisionId": "revision-1",
-      "selectedSourceContentId": "sha256-7299aaa1dd9671f0433ea6a93aca9431d546e36b642efe9d51510af37cb2f94a",
+      "selectedSourceContentId": "sha256-fad3ee9e6515f6e5aee3c6ca6df1b4b2a23342d6fdc9893060730f3abc035ba6",
       "replayIssues": [],
       "controlBoxes": [
         {
@@ -147,11 +147,11 @@
       "recipe": "l0-fixtures@1/lf1-study",
       "triangleCount": 1224,
       "triangleSha256": "4814d70d55ef9d7defdf804fcba94ff5c25f2842578cd73727f71df2f43f8098",
-      "worldJsonSha256": "a24e7e6f857e3bc68f09b568e3d350b9285cc6d783cf6c3947692816367fa150",
+      "worldJsonSha256": "adef8da2a917a75304c8c2abcb15d8dc3d089d55bd6afdd50e8e8b98b36a4295",
       "participantCount": 6,
       "revisionCount": 10,
       "selectedRevisionId": "1950006a-facc-45b5-851c-de2e98b68251",
-      "selectedSourceContentId": "sha256-eff01746b25b56136768d696951b1effad68bfd2e11d9c304e72e7bb891fb04a",
+      "selectedSourceContentId": "sha256-c1b77a8efbaa7f0171b0b5d4976acd027aa5ac768900c5497b1eba6c9ce2dcca",
       "replayIssues": [],
       "controlBoxes": [
         {

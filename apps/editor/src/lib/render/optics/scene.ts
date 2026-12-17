@@ -21,6 +21,7 @@ import {
 	MAX_OPTICAL_COVERAGE_BYTES,
 	residentCoveragePlanes,
 } from './coverage';
+import { freezePublishedOccurrence, publishedOccurrenceTree, readonlyMapView } from './published';
 import { buildOccurrenceTree } from './tlas';
 import { admitLocalSolid, solidsCross, type LocalSolid } from './solid-admission';
 import { meshUploadBytes } from './upload-batches';
@@ -37,12 +38,9 @@ import {
 	type SolidMedium,
 	type Update,
 } from './types';
-
 /** Distinct solids V1 pairs for the crossing test in one install. */
 const MAX_SOLIDS = 256;
-
 const localSolids = new WeakMap<object, Map<string, LocalSolid>>();
-
 /** The occurrence's solid boundary: its dielectric ranges, admitted in its local frame. */
 function localSolidOf(
 	mesh: Mesh,
@@ -72,11 +70,7 @@ function localSolidOf(
 	}
 	return solid;
 }
-
-/**
- * Every solid occurrence's admission: its local boundary, then the crossing
- * test between distinct qualified solids whose world bounds meet.
- */
+/** Admit every solid occurrence locally, then reject qualified solids whose world bounds meet. */
 function admitSolids(occurrences: Map<string, BuiltOccurrence>): [string, SolidAdmission][] {
 	const result: [string, SolidAdmission][] = [];
 	const qualified: BuiltOccurrence[] = [];
@@ -145,10 +139,8 @@ function admitSolids(occurrences: Map<string, BuiltOccurrence>): [string, SolidA
 		occurrence.solid = { status: 'refused', reason: 'solid-overlapping-media' };
 	return result.map(([path]) => [path, occurrences.get(path)!.solid!]);
 }
-
 const plainBounds = (box: Box3 | null | undefined) =>
 	box ? { min: box.min.toArray(), max: box.max.toArray() } : null;
-
 function buildMesh(data: MeshBytes) {
 	const position = new BufferAttribute(data.position, 3);
 	if (!position.count || !Number.isInteger(position.count) || !data.position.every(Number.isFinite))
@@ -205,9 +197,7 @@ function buildMesh(data: MeshBytes) {
 	if (!finiteBounds(bounds)) throw new Error('invalid-local-bounds');
 	return { data, bounds, ranges, bytes, accelerationBytes };
 }
-
 type Mesh = ReturnType<typeof buildMesh>;
-
 function validMedium(
 	medium: Extract<OpticalMaterial['surface'], { kind: 'dielectric' }>['medium'],
 ) {
@@ -261,11 +251,7 @@ function buildOccurrence(
 
 export type BuiltOccurrence = ReturnType<typeof buildOccurrence>;
 
-/**
- * D3 aperture records are vertical wall frames: profile y is world up. A
- * pitch/roll frame would need a stored up axis through capture (not present),
- * so it is dropped rather than sampled with a rectangle's vertical support.
- */
+/** D3 apertures are vertical wall frames (profile y is world up); pitched/rolled frames are dropped. */
 export function validAperture(aperture: OpticalAperture) {
 	const { center, tangent, normal, width, height, profile } = aperture;
 	const finite = (values: readonly number[]) =>
@@ -299,17 +285,26 @@ export class OpticalScene {
 	#meshes = new Map<string, Mesh>();
 	#stagedMeshes = new Map<string, { mesh: Mesh; bytes: number }>();
 	#materials = new Map<string, OpticalMaterial>();
-	occurrences = new Map<string, BuiltOccurrence>();
-	index = buildOccurrenceTree([]);
-	unqualified: readonly string[] = [];
+	/** Published generation views are read-only; install() freezes contents and replaces them atomically. */
+	#occurrences = new Map<string, BuiltOccurrence>();
+	#index = buildOccurrenceTree([]);
+	#unqualified: readonly string[] = Object.freeze([]);
+	#apertures: readonly OpticalAperture[] = Object.freeze([]);
+	get occurrences() {
+		return readonlyMapView(this.#occurrences);
+	}
+	get index() {
+		return publishedOccurrenceTree(this.#index);
+	}
+	get unqualified() {
+		return this.#unqualified;
+	}
 	/** D3: evaluated openings for sampling proposals; never a visibility input. */
-	apertures: readonly OpticalAperture[] = [];
+	get apertures() {
+		return this.#apertures;
+	}
 
-	/**
-	 * G3 navigation: extract captured triangles and a local BVH cast for one
-	 * mesh/material selection. The table is geometry-only and shared by every
-	 * occurrence of that mesh/material/medium identity.
-	 */
+	/** G3 navigation: geometry-only solid exit table, shared by mesh/material/medium identity. */
 	#solidInput(
 		meshKey: string,
 		medium: SolidMedium,
@@ -523,7 +518,11 @@ export class OpticalScene {
 			const sameProject = previousEpoch !== null && previousEpoch.project === epoch.project;
 			const meshes = sameProject ? new Map(this.#meshes) : new Map<string, Mesh>();
 			const materials = sameProject ? new Map(this.#materials) : new Map<string, OpticalMaterial>();
-			const next = sameProject ? new Map(this.occurrences) : new Map<string, BuiltOccurrence>();
+			const next = sameProject
+				? new Map<string, BuiltOccurrence>(
+						[...this.#occurrences].map(([path, occurrence]) => [path, { ...occurrence }] as const),
+					)
+				: new Map<string, BuiltOccurrence>();
 			let meshInstalls = 0;
 			const before = opticalAccelerationStore.stats('v1');
 			let stagedUploadBytes = 0;
@@ -609,10 +608,11 @@ export class OpticalScene {
 				return buildOccurrenceTree([...next].map(([path, { bounds }]) => ({ path, bounds })));
 			};
 			const solids = admitSolids(next);
+			for (const occurrence of next.values()) freezePublishedOccurrence(occurrence);
 			const apertures = update.apertures ?? [];
 			for (const aperture of apertures)
 				if (!validAperture(aperture)) throw new Error('invalid-aperture');
-			let index = this.index;
+			let index = this.#index;
 			if (topology) index = rebuild();
 			else if (boundsChanged.length) {
 				nodesRefit = index.refit(boundsChanged);
@@ -625,10 +625,10 @@ export class OpticalScene {
 			};
 			this.#meshes = liveMeshes;
 			this.#materials = liveMaterials;
-			this.occurrences = next;
-			this.index = index;
-			this.unqualified = update.unqualified;
-			this.apertures = apertures;
+			this.#occurrences = next;
+			this.#index = index;
+			this.#unqualified = Object.freeze([...update.unqualified]);
+			this.#apertures = Object.freeze([...apertures]);
 			this.#epoch = epoch;
 			return {
 				status: 'installed',

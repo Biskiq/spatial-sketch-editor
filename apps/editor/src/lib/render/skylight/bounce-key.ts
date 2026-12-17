@@ -72,6 +72,8 @@ export function punctualLights(scene: Scene): Punctual[] {
 type SettledInputs = {
 	castShadowRequest?: boolean;
 	photometric?: { digest?: string; candela?: number; integral?: number };
+	physicalArea?: { width: number; height: number; luminance: number };
+	artisticAreaScale?: number;
 };
 
 function lightKey(light: Punctual): string {
@@ -82,19 +84,22 @@ function lightKey(light: Punctual): string {
 	// table edit would leave settled transport reading stale shadow rows.
 	const g1 = light.userData as SettledInputs;
 	const profile = g1.photometric;
+	// X2: artistic angular-size changes alter the raster rectangle only; settled
+	// transport keys the retained physical source values.
+	const physicalArea = g1.physicalArea;
 	return [
 		light.type,
 		visible(light),
 		light.color.getHexString(),
-		light.intensity,
+		physicalArea?.luminance ?? light.intensity,
 		...light.matrixWorld.elements,
 		...(light.target?.matrixWorld.elements ?? []),
 		light.distance,
 		light.decay,
 		light.angle,
 		light.penumbra,
-		light.width,
-		light.height,
+		physicalArea?.width ?? light.width,
+		physicalArea?.height ?? light.height,
 		cast && shadow
 			? [shadow.bias, shadow.normalBias, shadow.radius, shadow.mapSize.x].join(':')
 			: '-',

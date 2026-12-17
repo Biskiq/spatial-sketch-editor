@@ -263,16 +263,61 @@
 		invalidate();
 	});
 
-	useTask(() => {
-		if(localFog.length) bank.updateCamera(camera.current);
- const p=camera.current.position;
- const cell=look?.kind==='geographic' && look.field.weather ? receiverCell([p.x, p.y, p.z]) : undefined;
- if(cell?.join()!==weatherOrigin?.join()){
- weatherOrigin=cell;
- invalidate();
- }
-		if (bodies?.object.visible) bodies.updateView(camera.current);
-	});
+	const lastCameraPose: [number, number, number, number, number, number, number, number] = [
+		Number.NaN,
+		Number.NaN,
+		Number.NaN,
+		Number.NaN,
+		Number.NaN,
+		Number.NaN,
+		Number.NaN,
+		Number.NaN
+	];
+	/** A moved Camera changes fog and sky-body view; an idle Camera requests nothing. */
+	function noteCameraPose(): void {
+		const view = camera.current;
+		const position = view.position;
+		const quaternion = view.quaternion;
+		const fov = (view as { readonly fov?: number }).fov ?? 0;
+		if (
+			position.x === lastCameraPose[0] &&
+			position.y === lastCameraPose[1] &&
+			position.z === lastCameraPose[2] &&
+			quaternion.x === lastCameraPose[3] &&
+			quaternion.y === lastCameraPose[4] &&
+			quaternion.z === lastCameraPose[5] &&
+			quaternion.w === lastCameraPose[6] &&
+			fov === lastCameraPose[7]
+		) {
+			return;
+		}
+		lastCameraPose[0] = position.x;
+		lastCameraPose[1] = position.y;
+		lastCameraPose[2] = position.z;
+		lastCameraPose[3] = quaternion.x;
+		lastCameraPose[4] = quaternion.y;
+		lastCameraPose[5] = quaternion.z;
+		lastCameraPose[6] = quaternion.w;
+		lastCameraPose[7] = fov;
+		invalidate();
+	}
+	useTask(
+		() => {
+			if (localFog.length) bank.updateCamera(camera.current);
+			const p = camera.current.position;
+			const cell =
+				look?.kind === 'geographic' && look.field.weather
+					? receiverCell([p.x, p.y, p.z])
+					: undefined;
+			if (cell?.join() !== weatherOrigin?.join()) {
+				weatherOrigin = cell;
+				invalidate();
+			}
+			if (bodies?.object.visible) bodies.updateView(camera.current);
+			noteCameraPose();
+		},
+		{ autoInvalidate: false }
+	);
 	$effect(() => {
 		aerial?.setGroundY(groundY);
 		invalidate();

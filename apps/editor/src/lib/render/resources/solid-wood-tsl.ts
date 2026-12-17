@@ -161,6 +161,7 @@ export type MaterialFrameTslPlan = Pick<
 	| 'chainageSign'
 	| 'bevelShape'
 	| 'bevelRadiusMeters'
+	| 'presentationDetailScale'
 >;
 
 /**
@@ -335,7 +336,11 @@ export function frameEvaluationTsl(plan: MaterialFrameTslPlan) {
 			: (v) => (modelViewMatrix as TslNode).transformDirection(v.div(scaleVec));
 
 	const origin = vec3(plan.originMeters[0], plan.originMeters[1], plan.originMeters[2]);
-	const q = mulInvBasis(plan.invBasis, pEval.sub(origin));
+	const qRaw = mulInvBasis(plan.invBasis, pEval.sub(origin));
+	// X2 miniature variant: larger perceived fibre/ring size at smaller look-scale,
+	// using the same C1 metric coordinate and field equations.
+	const detailScale = plan.presentationDetailScale;
+	const q = detailScale === undefined ? qRaw : qRaw.mul(detailScale);
 	return {
 		scaleVec,
 		pLocalScaled,

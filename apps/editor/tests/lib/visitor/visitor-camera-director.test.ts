@@ -36,7 +36,7 @@ vi.mock('@threlte/core', async () => {
 			harness.tasks.push({ run: callback, running: options?.running ?? (() => true) });
 			return { stop() {} };
 		},
-		useThrelte: () => ({ canvas: document.createElement('canvas') })
+		useThrelte: () => ({ canvas: document.createElement('canvas'), invalidate: () => {} })
 	};
 });
 
