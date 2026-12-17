@@ -1,12 +1,11 @@
 ---
 kind: verbatim research report
-synthesis: procedural-architectural-authoring-ux.html
 source: "Gemini Deep Research share — https://gemini.google.com/share/60fed113bb18 (short link https://share.gemini.google/gbU5z3XlQf4z), captured 2026-10-20 from the rendered share page"
 contents: "10 chapters, 9 tables, 2 code blocks, 13 display equations, 4 figures, 50 sources"
 anchors: "headings, paragraphs and lists (<section>-pN) and tables (<section>-tN) carry stable <a id> anchors"
 citations: "the share page shows numbered citation markers whose numbers are Gemini-internal and are not resolvable to URLs; each passage instead lists the source cards Gemini shows for it as `[Sn](#src-n)`, numbered by first appearance. Literal '[cite: …]' text in table cells is the source's own and is kept verbatim."
 equations: "kept as the LaTeX the share page carries ($…$ inline, $$…$$ display). One paragraph (mathematical-formulation-of-side-specific-resizing-p3) is garbled in the source itself and is kept as-is."
-figures: "not embedded. A '> [Figure …]' marker shows where each sat and links to the synthesis page that keeps its snapshot."
+figures: "not embedded. A '> [Figure …]' marker shows where each sat in the original export."
 status: "research input for future design work — not a product contract or routed authority (docs/README.md governs product truth)"
 ---
 
@@ -71,7 +70,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="core-design-principles-of-low-tool-p3"></a>The third principle is **continuous morphing across typologies**. Instead of presenting a catalog of fourteen roof presets (flat, shed, gable, hip, pyramid, mansard, gambrel, pagoda, saltbox, conical, dome), the system exposes three to four continuous drag handles that traverse the entire space of forms smoothly. When a user drags the ridge-length handle of a hipped roof outward until it reaches the gable wall (`Ridge Length = 1.0`), the hip bevel disappears and the triangular wall below seamlessly extends upward to fill the gable tympanum. The fourth principle is **immediate, forgiving feedback and animated reversibility**: every drag gesture evaluates procedural geometry in real time accompanied by tactile audio-visual feedback, and every discrete action supports animated undo and redo so creators never fear destructive experimentation.<sup>[S23](#src-23), [S26](#src-26), [S1](#src-1), [S8](#src-8)</sup>
 
-<a id="widget-1"></a>> [Figure 1 — static figure: “Contextual Boundary Handles Replace Origin-Centric Transforms in Intuitive Massing”. The source embeds it as a Gemini web preview; a snapshot and transcription are on the [synthesis page](procedural-architectural-authoring-ux.html#fig-1).]
+<a id="widget-1"></a>> [Figure 1 — static figure: “Contextual Boundary Handles Replace Origin-Centric Transforms in Intuitive Massing”. The source embeds it as a Gemini web preview; a snapshot and transcription are on the synthesis page.]
 
 ### <a id="comprehensive-interaction-taxonomy-and-expressiveness-matrix"></a>Comprehensive interaction taxonomy and expressiveness matrix
 
@@ -163,7 +162,7 @@ $$
 
 <a id="method-b-multiplicatively-additively-weighted-straight-p6"></a>Third, **concave, convex, gambrel, and mansard profiles** are achieved via skeleton distance lifting. Every point $\mathbf{p} \in P$ inside the footprint belongs to a unique monotone roof facet $F_i$ associated with original eave edge $e_i$ and has a well-defined wavefront arrival time $t(\mathbf{p}) \in [0, t_{\max}]$. By subdividing the monotone polygons along constant-$t$ isolines and setting vertex altitude via a non-linear profile function $z(\mathbf{p}) = H_{\text{roof}} \cdot \Phi\!\left(\frac{t(\mathbf{p})}{t_{\max}}; c\right)$ as demonstrated by Kelly and Wonka (2011), a single straight skeleton produces concave pagoda roofs, convex barrel vaults, two-slope gambrel or mansard roofs, and flat-top mansard decks by clamping $\Phi$ at $t = t_{\text{deck}}$. Finally, running the wavefront outward for negative time $t \in [-d_{\text{overhang}}, 0]$ via mitered polygon offsetting automatically generates pitched **eave overhangs** ($d_{\text{overhang}}$) that wrap cleanly around both convex corners and concave L-shaped valleys.<sup>[S13](#src-13), [S32](#src-32), [S23](#src-23)</sup>
 
-<a id="widget-2"></a>> [Figure 2 — interactive widget: “Two Continuous Parameters Unify Ten Traditional Roof Typologies”. The source embeds it as a Gemini web preview; a snapshot and transcription are on the [synthesis page](procedural-architectural-authoring-ux.html#fig-2).]
+<a id="widget-2"></a>> [Figure 2 — interactive widget: “Two Continuous Parameters Unify Ten Traditional Roof Typologies”. The source embeds it as a Gemini web preview; a snapshot and transcription are on the synthesis page.]
 
 #### <a id="interior-ceiling-surfaces-vs-exterior-roof"></a>Interior ceiling surfaces vs. exterior roof geometry
 
@@ -248,7 +247,7 @@ $$
 
 <a id="twist-free-frame-propagation-double-reflection-p4"></a>Alternatively, in **Horizontal Level Course Mode**, brick courses remain strictly horizontal in world elevation $Z$, and as the terrain $z(u)$ rises, lower courses terminate into the soil while new courses step in at the top. For rigid foundation blocks, sleepers, or coping stones placed atop uneven curves, Marc Chevry's iterative raycast and dihedral rotation surface-projection algorithm mimics a minimal rigid-body simulation with $100\%$ friction to settle discrete elements stably onto noisy terrain.<sup>[S16](#src-16)</sup>
 
-<a id="widget-3"></a>> [Figure 3 — static figure: “From 3D Spine Curve to Deformed Masonry and Procedural Archways”. The source embeds it as a Gemini web preview; a snapshot and transcription are on the [synthesis page](procedural-architectural-authoring-ux.html#fig-3).]
+<a id="widget-3"></a>> [Figure 3 — static figure: “From 3D Spine Curve to Deformed Masonry and Procedural Archways”. The source embeds it as a Gemini web preview; a snapshot and transcription are on the synthesis page.]
 
 #### <a id="comparing-the-two-procedural-wall-paradigms"></a>Comparing the two procedural wall paradigms: Chevry (*Minimoys*) vs. Opara (`country-slice`)
 
@@ -305,7 +304,7 @@ function generate_wall_masonry(spine_curve, height_fn, thick_fn, arch_openings, 
 
 <a id="separating-explicit-source-state-from-derived-p3"></a>Finally, **Tier 2 (The Evaluated Procedural Mesh Cache)** holds the concrete vertex and index buffers or GPU instance transforms (bricks, roof tiles, wooden planks, ivy tendrils) generated from Tier 0 and Tier 1. Tier 2 is completely transient and disposable, and is never serialized or mutated directly.<sup>[S4](#src-4), [S7](#src-7)</sup>
 
-<a id="widget-4"></a>> [Figure 4 — static figure: “Unidirectional Dependency Resolution Powers Non-Destructive Building Chemistry”. The source embeds it as a Gemini web preview; a snapshot and transcription are on the [synthesis page](procedural-architectural-authoring-ux.html#fig-4).]
+<a id="widget-4"></a>> [Figure 4 — static figure: “Unidirectional Dependency Resolution Powers Non-Destructive Building Chemistry”. The source embeds it as a Gemini web preview; a snapshot and transcription are on the synthesis page.]
 
 ### <a id="local-vs-cascading-regeneration-during-revisions"></a>Local vs. cascading regeneration during revisions
 

@@ -1,11 +1,10 @@
 ---
 kind: verbatim research report
-synthesis: multi-level-spatial-authoring-ux.html
 source: "Multi-Level Spatial Authoring UX.md — research export"
 contents: "8 chapters, 8 tables, 3 figures, 47 inline equations, 83 works cited"
 anchors: "headings, paragraphs (<section>-pN) and tables (<section>-tN) carry stable <a id> anchors; citations link to works cited (ref-N or numbered list)"
 equations: "inline equations were images in the export; they are transcribed as text. '…[truncated in export]' marks an equation the export cut off — never completed here."
-figures: "not embedded. A '> [Figure …]' marker shows where each sat and links to the synthesis page that keeps the image."
+figures: "not embedded. A '> [Figure …]' marker shows where each sat in the original export."
 status: "research input for future design work — not a product contract or routed authority (docs/README.md governs product truth)"
 ---
 
@@ -23,7 +22,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="capability-landscape-p1"></a>Across architectural CAD/BIM, accessible home design, conceptual 3D modeling, game level design, and immersive XR creation, mature tools govern vertical space through four foundational conceptual paradigms: Global Datum and View Range systems, Implicit Room Envelope and Platform systems, Nested Group Hierarchy and Explicit Sectioning systems, and Selective Shell Clipping with Chromatic Ghosting hybrids5. Rather than evaluating these tools as mere feature checklists, analyzing their underlying spatial architectures reveals how each system trades off onboarding simplicity against vertical expressive range.
 
-> [Figure image1 — the four vertical paradigms. Shown in [Interactive › Capability landscape](multi-level-spatial-authoring-ux.html#ix-paradigm-fig).]
+> [Figure image1 — the four vertical paradigms. Shown in Interactive › Capability landscape.]
 
 <a id="capability-landscape-p2"></a>The structural capabilities, cross-level visibility mechanisms, and operational boundaries of the benchmarked systems are synthesized in the capability landscape matrix below.
 
@@ -64,7 +63,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="context-switching-tax-p1"></a>Traditional floor-by-floor editing forces the creator into a blindfolding workflow: drawing a stair run on Level 1, switching to Level 2 to check if the landing aligns with the upper corridor and slab cutout, realizing the rise and run calculation is off, and switching back to Level 1 to readjust5. Every view switch shatters the user's spatial mental model and obscures diagonal sightlines across floors5.
 
-> [Figure image3 — snapshot of the source widget *Simultaneous Chromatic Floor Overlays*. Shown in [Source notes](multi-level-spatial-authoring-ux.html#fig-image3); rebuilt in [Interactive › Chromatic overlay](multi-level-spatial-authoring-ux.html#ix-chromatic).]
+> [Figure image3 — snapshot of the source widget *Simultaneous Chromatic Floor Overlays*. Shown in Source notes; rebuilt in Interactive › Chromatic overlay.]
 
 <a id="context-switching-tax-p2"></a>Three mature systems demonstrate distinct strategies for curing planimetric blindness. **Snaptrude** embeds simultaneous multi-floor visibility as its primary default workflow rather than an optional drafting mode5. Capable of rendering 3 to 6 floors—and up to 8 to 10 floors in complex commercial or healthcare projects—at over 30 frames per second, Snaptrude applies an automatic perceptual hierarchy to the viewport5. The active floor renders with the heaviest line weight and full 100% opacity in dark black, accompanied by a persistent floor name indicator; the floor immediately above renders with lighter line weight and reduced opacity in blue; the floor immediately below appears with even lighter line weight and lower opacity in red; and distant floors progressively fade into ghost gray5. When a designer draws or modifies a stair's rise and run on Level 1, its landing on Level 2 updates instantaneously in translucent blue, making stair coordination 5 to 10 times faster and reducing vertical circulation documentation rework by 40% to 60%5. Similarly, a 6-story atrium or a split-level residential living space can be evaluated as a unified 3D spatial volume via progressive depth fading rather than a series of disconnected slab holes5.
 
@@ -197,7 +196,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="stress-testing-p1"></a>To expose where each of the four competing design directions thrives or fractures, the models are stress-tested against six representative architectural challenges spanning conventional galleries, complex atriums, irregular split levels, multi-building complexes, non-planar spirals, and multi-story suspended installations.
 
-> [Figure image27 — snapshot of the source widget *Hybrid Volumetric-Horizon Architecture*. Shown in [Source notes](multi-level-spatial-authoring-ux.html#fig-image27); rebuilt in [Interactive › Stress-test matrix](multi-level-spatial-authoring-ux.html#ix-matrix).]
+> [Figure image27 — snapshot of the source widget *Hybrid Volumetric-Horizon Architecture*. Shown in Source notes; rebuilt in Interactive › Stress-test matrix.]
 
 <a id="stress-testing-p2"></a>In **Scenario 1 (Conventional Multi-Storey Gallery)**, where a creator drafts three stacked orthogonal floors with aligned structural columns, elevator shafts, and egress stairs, **Direction 1 (Chromatic Story Stack)** performs effortlessly. Because the building conforms to uniform floor-to-floor heights, Snaptrude-style chromatic ghosting (active floor in black, lower floor in red, upper floor in blue) allows the user to trace walls and align stair cores with zero context-switching5. **Direction 2 (Volumetric Blockout)** introduces minor friction if the user must draw ten separate 3D Room-Blocks per floor rather than partitioning a single floor plate with interior walls, whereas **Direction 3 (Selective Slicer)** requires pinned Z-horizons to match the speed of story tabs54.
 

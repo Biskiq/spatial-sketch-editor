@@ -77,15 +77,6 @@ export type CurvedSampleableSegment = AutoBezierSegment | CubicChainSegment;
 /** Every segment shape the one sampler understands. */
 export type SampleableSegment = Extract<DraftSegment, { kind: 'line' }> | CurvedSampleableSegment;
 
-export type LegacyBezierSegment = {
-	id: string;
-	kind: 'bezier';
-	start: LayoutVec2;
-	handleOut: LayoutVec2;
-	handleIn: LayoutVec2;
-	end: LayoutVec2;
-};
-
 export type CurveSample = {
 	point: LayoutVec2;
 	distance: number;

@@ -1,11 +1,10 @@
 ---
 kind: verbatim research report
-synthesis: spatial-storytelling-ux.html
 source: "Spatial Storytelling UX Research.docx — Deep Research export"
 contents: "6 chapters, 4 tables, 3 figures, 2 inline equations, 59 works cited"
 anchors: "headings, paragraphs (<section>-pN) and tables (<section>-tN) carry stable <a id> anchors; citations link to works cited (ref-N)"
 equations: "inline equations were images in the export; they are transcribed as text. '…[truncated in export]' marks an equation the export cut off — never completed here."
-figures: "not embedded. A '> [Figure …]' marker shows where each sat and links to the synthesis page that keeps the image."
+figures: "not embedded. A '> [Figure …]' marker shows where each sat in the original export."
 status: "research input for future design work — not a product contract or routed authority (docs/README.md governs product truth)"
 ---
 
@@ -39,7 +38,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="2-comparative-ux-analysis-of-mature-p1"></a>Evaluating how mature authoring systems across adjacent disciplines handle the intersection of space, time, and logic reveals distinct mental models, transferable interaction primitives, and recurring structural failure modes<sup>[3](#ref-3)</sup>. Across the landscape of spatial and interactive design tools, a pronounced gap separates accessible but shallow hotspot utilities from high-ceiling but technically demanding game engines<sup>[9](#ref-9)</sup>. Bridging this divide requires examining how specialized creative tools in theatrical show control, vector state machines, spatial prototyping, embodied animation, and narrative scripting encapsulate complex behavior behind direct visual manipulation<sup>[15](#ref-15)</sup>.
 
-> <a id="figref-image2"></a>[Figure image2 — snapshot of the flattened source widget: capability profiling (zero-code immediacy vs. expressive ceiling) with archetype filter and architectural anatomy table. Shown in [spatial-storytelling-ux.html](spatial-storytelling-ux.html#fig-image2).]
+> <a id="figref-image2"></a>[Figure image2 — snapshot of the flattened source widget: capability profiling (zero-code immediacy vs. expressive ceiling) with archetype filter and architectural anatomy table.]
 
 ### <a id="virtual-tour-platforms-and-spatial-stage"></a>Virtual Tour Platforms and Spatial Stage-Slide Systems
 
@@ -119,7 +118,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="unifying-space-time-and-agency-across-p4"></a>At the **Micro Scale (Tactile Motion and Multi-Sensory Synchronization)**, governed directly on the 3D Stage using task-specific Instruments and an expandable Inline Sync Ribbon, cues never manipulate raw XYZ coordinate tracks<sup>[25](#ref-25)</sup>. Instead, cues trigger high-level Object Poses authored via declarative state-diffing directly on the Stage alongside Composable Performance Clips authored via direct puppeteering or nested mini-timelines<sup>[18](#ref-18)</sup>.
 
-> <a id="figref-image5"></a>[Figure image5 — diagram (generated image): World workspace (intrinsic poses, smart affordances, lighting & audio rigs) feeding the Experience workspace's three scales (macro zones & epistemic memory, meso cue stack, micro pose diffing & performance clips) over a shared canonical stage & camera authority. Shown in [spatial-storytelling-ux.html](spatial-storytelling-ux.html#fig-image5).]
+> <a id="figref-image5"></a>[Figure image5 — diagram (generated image): World workspace (intrinsic poses, smart affordances, lighting & audio rigs) feeding the Experience workspace's three scales (macro zones & epistemic memory, meso cue stack, micro pose diffing & performance clips) over a shared canonical stage & camera authority.]
 
 ### <a id="honoring-the-world-and-experience-boundary"></a>Honoring the World and Experience Boundary: Intrinsic Affordances Versus Narrative Orchestration
 
@@ -157,7 +156,7 @@ status: "research input for future design work — not a product contract or rou
 
 <a id="5-discriminating-ux-prototypes-and-scenario-p1"></a>To validate the most consequential interaction hypotheses before committing to production architecture, the product team should execute four focused **Discriminating UX Prototypes**. Each experiment pits competing interaction mechanics against specific representative exhibition scenarios to measure authoring speed, mental-model comprehension, and debugging resilience across simple guided exhibitions, free-roaming interactive galleries, branching narratives, object-driven demonstrations, and complex multimedia shows<sup>[1](#ref-1)</sup>.
 
-> <a id="figref-image3"></a>[Figure image3 — snapshot of the flattened source widget: four discriminating UX prototypes × five scenarios validation matrix with drill-down protocol panel. Shown in [spatial-storytelling-ux.html](spatial-storytelling-ux.html#fig-image3).]
+> <a id="figref-image3"></a>[Figure image3 — snapshot of the flattened source widget: four discriminating UX prototypes × five scenarios validation matrix with drill-down protocol panel.]
 
 ### <a id="experimental-protocols-for-the-four-discriminating"></a>Experimental Protocols for the Four Discriminating UX Prototypes
 
