@@ -59,13 +59,6 @@ function framedFixture(): SceneArtworkItem[] {
 	);
 }
 
-function baselineInventory(item: SceneArtworkItem, _transparent: boolean): { geometries: number; materials: number } {
-	const parts = 1 + (item.frame ? 1 : 0) + (item.mat ? 1 : 0) + (item.backing ? 1 : 0);
-	// A transparent image adds no material: its shadow silhouette is a node on the
-	// one surface, where the old renderer needed a depth and a distance material.
-	return { geometries: parts, materials: parts };
-}
-
 type Deferred = { resolve(load: ArtworkImageLoad): void; reject(error: unknown): void };
 
 /** A controllable artwork scope with the real scope's per-image sharing. */
@@ -161,11 +154,9 @@ describe('E9/R5 — Artwork sharing counts (identical fixture)', () => {
 		const sizes = new Set(items.map((item) => item.imageSize.join('x'))).size;
 		expect(sizes).toBe(4);
 		expect(geometry.stats().live).toBe(1 + 3 * sizes);
-		expect(items.reduce((sum, item) => sum + baselineInventory(item, false).geometries, 0)).toBe(80);
 		// One image material, one frame colour, and the Mat and gallery backing
-		// share one Lambert colour (both are the Mat colour): 3 (baseline 80).
+		// share one Lambert colour (both are the Mat colour).
 		expect(store.stats().live).toBe(3);
-		expect(items.reduce((sum, item) => sum + baselineInventory(item, false).materials, 0)).toBe(80);
 		expect(onArrival).toHaveBeenCalledTimes(COUNTING_ARTWORKS);
 		expect(images.leases).toHaveLength(COUNTING_ARTWORKS);
 		representation.dispose();
@@ -180,7 +171,6 @@ describe('E9/R5 — Artwork sharing counts (identical fixture)', () => {
 		await representation.idle();
 		expect(geometry.stats().live).toBe(1);
 		expect(store.stats().live).toBe(1);
-		expect(items.reduce((sum, item) => sum + baselineInventory(item, false).geometries, 0)).toBe(20);
 		representation.dispose();
 	});
 
@@ -217,9 +207,9 @@ describe('E9/R5 — Artwork sharing counts (identical fixture)', () => {
 			}
 		}
 		expect(geometry.stats().live).toBe(keys.size);
-		// Every drawn Artwork matches its baseline mesh inventory exactly.
+		// Every drawn Artwork has its image plus the parts its description names.
 		for (const item of items) {
-			expect(meshes(representation.objectOf(item.id))).toHaveLength(baselineInventory(item, false).geometries);
+			expect(meshes(representation.objectOf(item.id))).toHaveLength(1 + [item.frame, item.mat, item.backing].filter(Boolean).length);
 		}
 		representation.dispose();
 	});
@@ -317,8 +307,6 @@ describe('E9/R5 — Artwork fidelity against the removed component', () => {
 		expect(other.material).toBe(image.material);
 		expect((other.material as unknown as { maskShadowNode?: unknown }).maskShadowNode).toBe(shadowMask);
 		expect(store.stats().live).toBe(1);
-		// Baseline: one surface per Artwork, shared here by the same image.
-		expect(items.reduce((sum, item) => sum + baselineInventory(item, true).materials, 0)).toBe(2);
 		representation.dispose();
 	});
 

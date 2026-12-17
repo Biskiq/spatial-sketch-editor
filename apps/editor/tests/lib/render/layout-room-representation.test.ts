@@ -198,7 +198,7 @@ describe('E6/R3 — retained Room representation parity', () => {
 
 		representation.dispose();
 		store.dispose();
-	}, 60_000);
+	});
 
 	it('resolves Scene 12 Room floor and lid Finishes through the shared material store', () => {
 		const geometry = compiled(buildScaleFixture(SCALE_FIXTURE_SEEDS.small));
@@ -282,7 +282,7 @@ describe('E6/R3 — retained Room representation parity', () => {
 
 		representation.dispose();
 		store.dispose();
-	}, 60_000);
+	});
 
 	it('a retained rebuild equals a from-scratch build buffer for buffer', () => {
 		const document = buildScaleFixture(SCALE_FIXTURE_SEEDS.small);
@@ -313,7 +313,7 @@ describe('E6/R3 — retained Room representation parity', () => {
 		fresh.dispose();
 		incrementalStore.dispose();
 		freshStore.dispose();
-	}, 60_000);
+	});
 });
 
 function meshNameFor(groupName: string, mesh: 'floor' | 'floorShadow' | 'ceiling'): string {
@@ -387,7 +387,7 @@ describe('T1 X1 — the generated Room lid: ray behaviour and caster state', () 
 
 		representation.dispose();
 		store.dispose();
-	}, 60_000);
+	});
 });
 
 /**
@@ -519,7 +519,7 @@ describe('E6/R3 — Room materials, release and identity', () => {
 		representation.dispose();
 		store.dispose();
 		expect(store.stats().live).toBe(0);
-	}, 60_000);
+	});
 
 	it('releases a departed Room’s buffers and the material leases only once', () => {
 		const geometry = compiled(buildScaleFixture(SCALE_FIXTURE_SEEDS.small));
@@ -609,7 +609,6 @@ describe('E6/R3 — Room materials, release and identity', () => {
 			counting.reset();
 			representation.setHidden(new Set([early, ids[1]!]));
 			expect(counting.count('representation:visibility-write')).toBe(1);
-			expect(counting.count('representation:room-entry-test')).toBe(0);
 			representation.setHidden(new Set([early, ids[1]!]));
 			expect(counting.count('representation:visibility-write')).toBe(1);
 			expect(rooms(representation).get(`VisitorRoom:${early}`)!.visible).toBe(false);

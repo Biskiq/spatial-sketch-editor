@@ -319,7 +319,6 @@ describe('C1 · Solid-wood production authoring journey', () => {
 			),
 		);
 		if (formFrameRes.kind !== 'accepted') throw new Error(`formFrameRes: ${JSON.stringify(formFrameRes)}`);
-		expect(formFrameRes.kind).toBe('accepted');
 
 		const boxFrameRes = await coordinator.accept(
 			makeIntent(
@@ -365,7 +364,6 @@ describe('C1 · Solid-wood production authoring journey', () => {
 			}),
 		);
 		if (patchRes.kind !== 'accepted') throw new Error(`patchRes: ${JSON.stringify(patchRes)}`);
-		expect(patchRes.kind).toBe('accepted');
 
 		const refusedPatch = await coordinator.accept(
 			makeIntent(SCENE_FINISH_PATCH, {
@@ -423,7 +421,6 @@ describe('C1 · Solid-wood production authoring journey', () => {
 			),
 		);
 		if (resizeRes.kind !== 'accepted') throw new Error(`resizeRes: ${JSON.stringify(resizeRes)}`);
-		expect(resizeRes.kind).toBe('accepted');
 		const resizedDesc = describeSceneRender(runtimeSceneOf(coordinator.current().source), FORM_SUPPORT);
 		const resizedForm = resizedDesc.items.find((i) => i.id === 'form-plank')!;
 		expect(materialKey(resizedForm.material)).not.toBe(preEditFormKey);

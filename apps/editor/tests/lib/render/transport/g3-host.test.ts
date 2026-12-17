@@ -11,7 +11,7 @@ import type { Epoch } from '$lib/render/optics/types';
 import { createTraceHost, type TraceJob, type TraceOutcome } from '$lib/render/transport/host';
 import { createG3Stage, REST_MS, type TraceClient } from '$lib/render/transport/stage';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
-import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
+import { uniformSky } from '../diffuse/fixtures';
 import { glass, world } from './fixtures';
 
 const EPOCH: Epoch = { project: 'g3', source: 1, assets: 0, acceptance: 1 };

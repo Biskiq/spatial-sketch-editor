@@ -16,8 +16,8 @@ import { fieldFromDisplay } from '$lib/render/illumination/display-field';
 import type { IlluminationField } from '$lib/render/illumination/field';
 import { sampleStyleIllumination } from '$lib/render/presentation/style/illumination';
 import { styleIdentity, STYLE_PRESETS, type StyleBounceEmphasis } from '$lib/render/presentation/style/recipe';
-import { card, group, lambert, sealedRoom } from '../../../e2e/d1-qualification/fixtures';
-import { opticalWorld } from '../../../e2e/d1-qualification/world';
+import { card, group, lambert, sealedRoom } from '../diffuse/fixtures';
+import { opticalWorld } from '../diffuse/world';
 
 const BACKDROP = () => card([100, 0, 100], [0, 1, 0], 0.1, lambert(0));
 

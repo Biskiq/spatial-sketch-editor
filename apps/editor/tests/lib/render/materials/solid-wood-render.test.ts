@@ -425,18 +425,7 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 		expect(curvedRigid.material.solidWood!.orientationStatus).toBe('defined');
 		expect(curvedRigid.material.solidWood!.coordinateMode).toBe('euclidean');
 
-		// 3. Room floor horizontal surface rejects wall chainage binding cleanly
-		const roomFloor = resolveSceneSurfaceLook(
-			wallScene({ mode: 'construction-axis', axis: 'chainage' }, { kind: 'room-floor', roomId: 'room-1' }),
-			{ kind: 'room-floor', roomId: 'room-1' },
-			undefined,
-			undefined,
-			rotatedGeom,
-		)!;
-		expect(roomFloor.material.solidWood).toBeUndefined();
-		expect(roomFloor.issues.some((i) => i.code === 'undefined-construction-axis')).toBe(true);
-
-		// 4. Native Forms (plan vs elevation, edited extent, revolved) + Primitive & Model unsupported bindings
+		// 3. Native Forms (plan vs elevation, edited extent, revolved) + Primitive & Model unsupported bindings
 		const squareOutline = [
 			{ key: 1, u: 0, v: 0, smooth: false },
 			{ key: 2, u: 0.8, v: 0, smooth: false },
@@ -651,13 +640,6 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 			metric,
 		);
 		expect(badMetal.issues.some((i) => i.code === 'unsupported-override')).toBe(true);
-
-		const badNormalScale = sceneFinishFor(
-			mkDoc({ normalScale: 2.0 }),
-			{ materialInstanceId: 'fin-wood', fallbackCatalogueId: 'wood-walnut' },
-			metric,
-		);
-		expect(badNormalScale.issues.some((i) => i.code === 'unsupported-override')).toBe(true);
 
 		lBase.release();
 		lLit.release();

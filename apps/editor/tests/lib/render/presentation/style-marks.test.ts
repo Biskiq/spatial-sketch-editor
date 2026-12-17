@@ -4,10 +4,27 @@
  */
 import { describe, expect, it } from 'vitest';
 import { chartDomainPoint, type ChartDomain } from '@portfolio/geometry-core';
+import {
+	LAYOUT_WALL_FIRST_FORMAT_VERSION,
+	planMoveWallFirstOpening,
+	type LayoutDocumentFields,
+} from '@portfolio/layout-core/wall';
+import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
+import { surfaceKey } from '@portfolio/layout-core/plan';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
+import {
+	layoutSurfaceTransition,
+	layoutWallChart,
+} from '$lib/render/correspondence/layout-correspondence';
 import { triangleLocalDomain } from '$lib/render/correspondence/triangle-local-chart';
+import {
+	measureStyleSurvival,
+	surviveStyleMarks,
+	worldOnDomain,
+} from '$lib/render/presentation/style/correspondence';
 import { chartStyleLayout, domainBoundarySegments } from '$lib/render/presentation/style/marks';
 import { importStyleDomains } from '$lib/render/presentation/style/import-domains';
+import type { StyleCamera } from '$lib/render/presentation/style/projection';
 import { STYLE_PRESETS, normalizeStyleRecipe } from '$lib/render/presentation/style/recipe';
 import {
 	createStyleSurfaceSource,
@@ -164,6 +181,143 @@ describe('X1 · chart marks', () => {
 		expect(capped.counts.thinned).toBe(full.counts.marks - 17);
 		const again = chartStyleLayout([WALL, FLOOR], recipe, { maxMarks: 17 });
 		expect(again.marks.map((mark) => mark.id)).toEqual(capped.marks.map((mark) => mark.id));
+	});
+});
+
+describe('X1 · mark survival through a moved opening', () => {
+	const side = (which: 'left' | 'right') => surfaceKey({ kind: 'wall-side', wallId: 'w1a', side: which });
+	const WALL_SIDES = new Set([side('left'), side('right')]);
+	const DOOR = { offset: 0.3, width: 0.9, height: 2, moved: 1.0 };
+	const POSES: readonly StyleCamera[] = [
+		{ eye: [1, 1.5, 4.5], target: [1, 1.5, 0], up: [0, 1, 0], fovDegrees: 50, width: 1440, height: 900 },
+		{ eye: [4.5, 2.2, 2.5], target: [1, 1.5, 0], up: [0, 1, 0], fovDegrees: 50, width: 1440, height: 900 },
+		{ eye: [-3, 1.8, 3.5], target: [1, 1.5, 0], up: [0, 1, 0], fovDegrees: 50, width: 1440, height: 900 },
+	];
+
+	function roomDocument(): LayoutDocumentFields {
+		const wall = (id: string, start: string, end: string) => ({
+			levelId: 'floor',
+			id,
+			startJunctionId: start,
+			endJunctionId: end,
+			thickness: 0.2,
+			height: 3,
+			top: { kind: 'level' as const },
+			centerline: { kind: 'line' as const },
+		});
+		return {
+			units: 'meters',
+			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
+			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
+			junctions: [
+				{ id: 'A', point: [0, 0] },
+				{ id: 'M', point: [2, 0] },
+				{ id: 'B', point: [4, 0] },
+				{ id: 'C', point: [4, 3] },
+				{ id: 'D', point: [0, 3] },
+			],
+			walls: [wall('w1a', 'A', 'M'), wall('w1b', 'M', 'B'), wall('w2', 'B', 'C'), wall('w3', 'C', 'D'), wall('w4', 'D', 'A')],
+			rooms: [
+				{
+					id: 'room',
+					name: 'Room',
+					boundary: ['w1a', 'w1b', 'w2', 'w3', 'w4'].map((wallId) => ({ wallId, direction: 'forward' as const })),
+					virtualEdges: [],
+					overhead: 'closed',
+				},
+			],
+			openings: [
+				{
+					id: 'door',
+					wallId: 'w1a',
+					kind: 'door',
+					offset: DOOR.offset,
+					width: DOOR.width,
+					height: DOOR.height,
+					sillHeight: 0,
+					profile: 'rectangular',
+				},
+			],
+			objects: [],
+			voids: [],
+			regions: [],
+		} as LayoutDocumentFields;
+	}
+
+	function domains(document: LayoutDocumentFields): ChartDomain[] {
+		const { geometry } = compileWallFirstLayoutGeometry(document);
+		const chart = layoutWallChart(geometry, 'w1a');
+		if ('kind' in chart) throw new Error(`${chart.code}: ${chart.message}`);
+		return [...chart.domains];
+	}
+
+	function insideDoor(point: readonly [number, number], offset: number): boolean {
+		const margin = 1e-6;
+		return (
+			point[0] > offset + margin &&
+			point[0] < offset + DOOR.width - margin &&
+			point[1] > margin &&
+			point[1] < DOOR.height - margin
+		);
+	}
+
+	it('carries surviving marks with <=1px residual and refuses pigment on the cut reveal', () => {
+		const before = roomDocument();
+		const planned = planMoveWallFirstOpening(before, 'door', DOOR.moved);
+		if (planned.kind !== 'success') throw new Error(JSON.stringify(planned));
+		const previous = domains(before);
+		const next = domains(planned.document);
+		const transition = layoutSurfaceTransition(previous, next);
+		const recipe = normalizeStyleRecipe({ ...STYLE_PRESETS.illustrated, markMeters: 0.2, seed: 4242 });
+		const beforeLayout = chartStyleLayout(previous, recipe, { levels: 2 });
+		const afterLayout = chartStyleLayout(next, recipe, { levels: 2 });
+		expect(beforeLayout.counts.marks).toBeGreaterThan(50);
+		expect(afterLayout.counts.marks).toBeGreaterThan(0);
+
+		const survival = surviveStyleMarks(beforeLayout.marks, transition);
+		expect(survival.survived.length).toBeGreaterThan(0);
+		expect(survival.refused).toBeGreaterThan(0);
+		const nextIntrinsic = new Set(
+			afterLayout.marks.map(
+				(mark) => `${mark.roleKey}|${mark.intrinsic[0].toFixed(6)}|${mark.intrinsic[1].toFixed(6)}`,
+			),
+		);
+		const missing = survival.survived.filter(
+			(survived) =>
+				!nextIntrinsic.has(
+					`${survived.nextRoleKey}|${survived.nextIntrinsic[0].toFixed(6)}|${survived.nextIntrinsic[1].toFixed(6)}`,
+				),
+		);
+		expect(missing).toHaveLength(0);
+
+		const measurement = measureStyleSurvival({ survival, nextDomains: next, cameras: POSES });
+		expect(measurement.unmapped).toBe(0);
+		expect(measurement.worstPx).toBeLessThanOrEqual(1);
+		expect(measurement.poses.every((pose) => pose.marks > 0)).toBe(true);
+
+		// Old marks in the moved door's new opening are refused, and the fresh
+		// layout draws none inside it: no pigment on a cut reveal.
+		const refusedInsideNewHole = beforeLayout.marks.filter(
+			(mark) =>
+				WALL_SIDES.has(mark.roleKey) &&
+				transition.toNew(mark.roleKey, mark.intrinsic as [number, number]) === null &&
+				insideDoor(mark.intrinsic as [number, number], DOOR.moved),
+		);
+		expect(refusedInsideNewHole.length).toBeGreaterThan(0);
+		const drawnInNewHole = afterLayout.marks.filter(
+			(mark) => WALL_SIDES.has(mark.roleKey) && insideDoor(mark.intrinsic as [number, number], DOOR.moved),
+		);
+		expect(drawnInNewHole).toHaveLength(0);
+
+		// An unchanged part of the wall maps exactly and does not smear.
+		const unchanged = survival.survived.filter((survived) => {
+			const nextWorld = worldOnDomain(next, survived.nextRoleKey, survived.nextIntrinsic as [number, number]);
+			return (
+				nextWorld !== null &&
+				Math.hypot(...nextWorld.map((value, axis) => value - survived.mark.position[axis]!)) < 1e-9
+			);
+		});
+		expect(unchanged.length).toBeGreaterThan(0);
 	});
 });
 

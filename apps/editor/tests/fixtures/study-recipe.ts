@@ -42,8 +42,8 @@ import {
 	type ProjectEnvelope,
 } from '@portfolio/project-model/units';
 import { shippedModelResourceEntry } from '@portfolio/project-model/scene-planning';
-import { createUnitProject } from '../../../../../packages/project-model/tests/__fixtures__/unit-envelope';
-import { CURATED_FIXTURES } from '../../../src/lib/content/fixtures';
+import { createUnitProject } from '../../../../packages/project-model/tests/__fixtures__/unit-envelope';
+import { CURATED_FIXTURES } from '../../src/lib/content/fixtures';
 
 export const STUDY_PROJECT_NAME = 'Light & Form';
 export const STUDY_RECIPE_VERSION = 'lf1-study@1';

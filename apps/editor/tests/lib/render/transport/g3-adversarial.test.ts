@@ -34,7 +34,7 @@ import {
 import { tracePathSample } from '$lib/render/transport/path';
 import { sampler } from '$lib/render/transport/random';
 import { createG3Stage, REST_MS, type G3LightInputs, type TraceClient } from '$lib/render/transport/stage';
-import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
+import { uniformSky } from '../diffuse/fixtures';
 import { context, estimate, glass, world, type Vec3 } from './fixtures';
 
 const opaque = (over: Partial<SurfaceShading>): SurfaceShading => ({

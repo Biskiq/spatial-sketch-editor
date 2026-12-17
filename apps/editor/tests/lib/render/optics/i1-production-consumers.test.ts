@@ -21,7 +21,7 @@ import type { Request, Response } from '$lib/render/optics/protocol';
 import type { Epoch, Install } from '$lib/render/optics/types';
 import { runCooperativeBatches } from '$lib/render/optics/cooperative';
 import { planMeshUploads, MAX_OPTICAL_UPLOAD_BYTES, MAX_OPTICAL_UPLOAD_MESHES } from '$lib/render/optics/upload-batches';
-import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
+import { uniformSky } from '../diffuse/fixtures';
 import type { DiffuseSources } from '$lib/render/diffuse/types';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 
