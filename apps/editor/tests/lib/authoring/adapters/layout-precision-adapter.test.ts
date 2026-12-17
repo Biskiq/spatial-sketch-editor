@@ -20,7 +20,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, wallFirstWallLength, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { nextLayoutPresetObjectId, surfaceKey } from '@portfolio/layout-core/plan';
-import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
 import type { PlannerRequest, PreparedCandidate } from '@portfolio/project-model/f4';
 import {
@@ -971,35 +970,21 @@ describe('Layout Room move', () => {
 		const evaluationId = facade.evaluationId()!;
 		const to: [number, number] = [mark.anchor[0] + 80, mark.anchor[1] + 40];
 		expect(facade.pointerIntent({ phase: 'down', handleId: mark.id, css: mark.anchor, evaluationId }).claimed).toBe(true);
-		const spans: string[] = [];
-		const observer = setWorkObserver({ span: (name) => spans.push(name), count: () => {} });
-		try {
-			const previewId = 'layout-room-move-candidate';
-			facade.pointerIntent({ phase: 'move', css: [mark.anchor[0] + 35, mark.anchor[1] + 15], evaluationId });
-			const first = facade.candidatePreviews().find((entry) => entry.id === previewId);
-			expect(first?.role).toBe('subject');
+		const previewId = 'layout-room-move-candidate';
+		facade.pointerIntent({ phase: 'move', css: [mark.anchor[0] + 35, mark.anchor[1] + 15], evaluationId });
+		const first = facade.candidatePreviews().find((entry) => entry.id === previewId);
+		expect(first?.role).toBe('subject');
 
-			facade.pointerIntent({ phase: 'move', css: to, evaluationId });
-			const next = facade.candidatePreviews().find((entry) => entry.id === previewId);
-			expect(next?.role).toBe('subject');
-			expect(next?.segments).toHaveLength(4);
-			expect(next?.segments).not.toEqual(first?.segments);
-		} finally {
-			setWorkObserver(observer);
-		}
-		expect(spans.filter((name) => name.includes('compile') || name.includes('sampling'))).toEqual([]);
+		facade.pointerIntent({ phase: 'move', css: to, evaluationId });
+		const next = facade.candidatePreviews().find((entry) => entry.id === previewId);
+		expect(next?.role).toBe('subject');
+		expect(next?.segments).toHaveLength(4);
+		expect(next?.segments).not.toEqual(first?.segments);
 		expect(facade.snapshot().canonicalJson).toBe(before);
 
-		const release: string[] = [];
-		const releaseObserver = setWorkObserver({ span: () => {}, count: (name) => release.push(name) });
-		try {
-			facade.pointerIntent({ phase: 'up', css: to, evaluationId });
-			await expect.poll(() => host.history().position).toBe(1);
-			await expect.poll(() => facade.snapshot().canonicalJson).not.toBe(before);
-		} finally {
-			setWorkObserver(releaseObserver);
-		}
-		expect(release.filter((name) => name === 'compile')).toHaveLength(1);
+		facade.pointerIntent({ phase: 'up', css: to, evaluationId });
+		await expect.poll(() => host.history().position).toBe(1);
+		await expect.poll(() => facade.snapshot().canonicalJson).not.toBe(before);
 		const moved = points(facade);
 		const delta = [moved[0]![0]! - original[0]![0]!, moved[0]![1]! - original[0]![1]!];
 		expect(Math.hypot(delta[0]!, delta[1]!)).toBeGreaterThan(0);

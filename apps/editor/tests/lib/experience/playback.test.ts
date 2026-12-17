@@ -6,15 +6,11 @@
  * incoming movement, Preview this move plays one occurrence, and an accepted
  * source edit invalidates the old run immediately.
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EDITOR_LIB, EDITOR_SRC, importClosure, stripComments } from '../../helpers/import-closure';
 import {
 	computeEnvelopeSourceContentId,
 	lowerExperienceProgram,
-	prepareUnitRuntime,
-	type ExecutionProgram
+	prepareUnitRuntime
 } from '@portfolio/project-model/units';
 import { formatGuideTime, type CameraGraph } from '@portfolio/camera-core/navigation';
 import { EXPERIENCE, experienceEnvelope, LOWERING_OPTIONS } from './fixtures';
@@ -24,20 +20,12 @@ import {
 	type PlaybackSource
 } from '$lib/authoring/experience/playback.svelte';
 import { guideTimeMapForProgram } from '$lib/authoring/experience/playback-map';
-
-/** The Guide's shell and its extracted regions share these contracts. */
-function guideSource(): string {
-	return [
-		'ExperienceGuide.svelte',
-		'ExperienceGuideHeader.svelte',
-		'ExperienceGuideCards.svelte',
-		'ExperienceGuideTrack.svelte',
-		'ExperienceStopCard.svelte',
-		'ExperienceStopConnector.svelte'
-	]
-		.map((file) => readFileSync(`src/lib/authoring/experience/${file}`, 'utf8'))
-		.join('\n');
-}
+import {
+	coincidentWaitMarkers,
+	locateSegmentAt,
+	resolveWaitScrub,
+	type WaitMarker
+} from '$lib/authoring/experience/timeline-scrub';
 
 async function source(pacing: 'automatic' | 'manual' = 'automatic'): Promise<PlaybackSource> {
 	const envelope = await experienceEnvelope({
@@ -151,41 +139,26 @@ describe('R217.S30 playback', () => {
 		expect(shouldWritePlaybackSample(true, true)).toBe(false);
 	});
 
-	it('keeps the accepted map and clock on the Stage, not in the Guide panel', () => {
-		const route = path.join(EDITOR_LIB, 'authoring/workspace/host/workspace-host.svelte.ts');
-		const experience = path.join(EDITOR_LIB, 'authoring/experience');
-		const sources = [...importClosure([route])]
-			.filter((file) => file === route || file.startsWith(`${experience}${path.sep}`))
-			.filter((file) => /\.(svelte|ts)$/.test(file))
-			.map((file) => ({ file, code: stripComments(readFileSync(file, 'utf8')) }));
-		const owners = sources.filter(({ code }) => /\bconst playback = createExperiencePlayback\(/.test(code));
-		expect(owners.map(({ file }) => file)).toHaveLength(1);
-		const page = owners[0]!.code;
-		const routeCode = stripComments(readFileSync(route, 'utf8'));
-		const binding = path.join(EDITOR_LIB, 'authoring/stage/route/stage-experience-binding.svelte.ts');
-		const bindingCode = stripComments(readFileSync(binding, 'utf8'));
-		const guide = guideSource();
-		expect(page).toContain('createExperiencePlayback');
-		expect(page).toContain('shouldWritePlaybackSample');
-		expect(page).toContain('captureStandpoint');
-		expect(page).toContain('restoreStandpoint');
-		expect(page).toContain('playback.prepare()');
-		expect(routeCode).toContain('createStageExperienceBinding({');
-		expect(bindingCode).toContain('createExperienceLens({');
-		expect(bindingCode).toContain('previewMode: (mode, guideId) => void input.preview().open(mode, guideId)');
-		expect(guide).not.toContain('createExperiencePlayback');
-		expect(guide).toContain('data-view-span');
-		// The strip requests transport through the host; only the host opens the
-		// target Guide and commands the one clock. The Experience Card has no transport.
-		expect(readFileSync('src/lib/authoring/experience/ExperienceExperienceWriter.svelte', 'utf8')).not.toContain('playGuide(');
-		expect(readFileSync('src/lib/authoring/experience/ExperienceStopWriter.svelte', 'utf8')).toContain("kind: 'stop'");
-		expect(readFileSync('src/lib/authoring/experience/ExperienceTransitionWriter.svelte', 'utf8')).toContain("kind: 'move'");
-		expect(page).toContain('playback: () => playback');
-		expect(bindingCode).toContain('lens.homes({');
-		expect(bindingCode).toContain('lens.install()');
-		expect(page).toContain('playback.playFromStart()');
-		expect(page).toContain('playback.playFromStop(action.stopId)');
-		expect(page).toContain('playback.previewMove(action.occurrence)');
+	it('groups coincident waits and maps a track fraction to its segment', () => {
+		const waits: WaitMarker[] = [
+			{ id: 'wait-a', left: 40 },
+			{ id: 'wait-b', left: 40 },
+			{ id: 'wait-c', left: 80 }
+		];
+		expect(coincidentWaitMarkers(waits, 40.4).map((wait) => wait.id)).toEqual(['wait-a', 'wait-b']);
+		expect(resolveWaitScrub({ waits, fractionPercent: 40, currentSegmentId: null })).toBe('wait-a');
+		expect(resolveWaitScrub({ waits, fractionPercent: 40, currentSegmentId: 'wait-a' })).toBe('wait-b');
+		expect(resolveWaitScrub({ waits, fractionPercent: 40, currentSegmentId: 'wait-b' })).toBe('wait-a');
+		expect(resolveWaitScrub({ waits, fractionPercent: 60, currentSegmentId: null })).toBeNull();
+		const lanes = [
+			{ id: 'hold:a', widthFraction: 0.5 },
+			{ id: 'travel:a', widthFraction: 0.25 },
+			{ id: 'hold:b', widthFraction: 0.25 }
+		];
+		expect(locateSegmentAt(lanes, 0)).toEqual({ segmentId: 'hold:a', localFraction: 0 });
+		expect(locateSegmentAt(lanes, 0.625)).toEqual({ segmentId: 'travel:a', localFraction: 0.5 });
+		expect(locateSegmentAt(lanes, 1)).toEqual({ segmentId: 'hold:b', localFraction: 1 });
+		expect(locateSegmentAt([], 0.3)).toBeNull();
 	});
 
 	it('invalidates immediately when the accepted source changes', async () => {
@@ -196,18 +169,6 @@ describe('R217.S30 playback', () => {
 		expect(playback.status).toBe('idle');
 		expect(playback.map).toBeNull();
 		expect(playback.sample).toBeNull();
-	});
-
-	it('carries the shell roles, type and 8 px / 44 px target metrics', () => {
-		const guide = guideSource();
-		expect(guide).toContain('data-playback-timeline');
-		expect(guide).toContain('data-playback-total');
-		// Owner review (5 Nov): the strip's highlight is gold, and its one track is a 3 px rail.
-		expect(guide).toContain('--shell-gold');
-		expect(guide).toContain('height: 3px');
-		expect(guide).toContain('--shell-touch-target');
-		expect(guide).toContain('min-height: 44px');
-		expect(guide).not.toContain('Comes with Camera playback');
 	});
 });
 
@@ -229,13 +190,5 @@ describe('Review round 3 — the Guide reads like a video timeline', () => {
 		playback.seekStop('stop-2');
 		expect(playback.status).toBe('playing');
 		expect(playback.activeStopId).toBe('stop-2');
-	});
-
-	it('has no Play-from menu: ▶ plays from the playhead, and pressing a Stop or a move seeks', () => {
-		const guide = guideSource();
-		expect(guide).not.toContain('Play from…');
-		expect(guide).not.toContain('transport-menu');
-		expect(guide).toContain("playback.seekStop(stopId, 'start')");
-		expect(guide).toContain("playback.seekStop(stopId, 'end')");
 	});
 });

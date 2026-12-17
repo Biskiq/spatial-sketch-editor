@@ -55,6 +55,31 @@ function press(node: HTMLElement, key: string): void {
 	node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 }
 
+describe('Sky gesture cancel scope', () => {
+	it('ends only the Sky gesture the blurred control owns', async () => {
+		const look = fake();
+		mounted = mount(SkyPanel, { target: document.body, props: { look } });
+		await tick();
+		const timeDial = document.querySelector('[aria-label="Time of day"]')!;
+		const headingDial = document.querySelector('[aria-label="Sun direction at noon"]')!;
+		const gesture = look.gesture as unknown as {
+			owner: string | null;
+			cancel: ReturnType<typeof vi.fn>;
+		};
+
+		// Pressing one control begins its gesture before focus leaves the previous one.
+		gesture.owner = 'heading';
+		timeDial.dispatchEvent(new FocusEvent('blur'));
+		expect(gesture.cancel).not.toHaveBeenCalled();
+		headingDial.dispatchEvent(new FocusEvent('blur'));
+		expect(gesture.cancel).toHaveBeenCalledTimes(1);
+
+		gesture.owner = null;
+		headingDial.dispatchEvent(new FocusEvent('blur'));
+		expect(gesture.cancel).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('Sky and Looks tabs', () => {
 	it('moves to the other tab with an arrow key', async () => {
 		const look = fake();

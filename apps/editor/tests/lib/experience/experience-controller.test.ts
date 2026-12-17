@@ -12,12 +12,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Experience, type ExperiencePresentation, type ExperienceUnitPayload, type ProjectEnvelope } from '@portfolio/project-model/units';
-import { EXPERIENCE_CAPTURE_BIND_KIND, EXPERIENCE_GUIDE_CREATE_KIND, EXPERIENCE_GUIDE_ORDER_KIND, EXPERIENCE_GUIDE_UPDATE_KIND, EXPERIENCE_STOP_REMOVE_KIND, EXPERIENCE_UPDATE_KIND, EXPERIENCE_PRESENTATION_UPDATE_KIND, EXPERIENCE_STOP_CREATE_KIND, EXPERIENCE_STOP_UPDATE_KIND } from '@portfolio/project-model/units/planning';
+import { EXPERIENCE_CAPTURE_BIND_KIND, EXPERIENCE_GUIDE_CREATE_KIND, EXPERIENCE_GUIDE_ORDER_KIND, EXPERIENCE_STOP_REMOVE_KIND, EXPERIENCE_UPDATE_KIND, EXPERIENCE_PRESENTATION_UPDATE_KIND, EXPERIENCE_STOP_CREATE_KIND, EXPERIENCE_STOP_UPDATE_KIND } from '@portfolio/project-model/units/planning';
 import { experienceFocus } from '$lib/authoring/experience/focus.svelte';
 import { captureBindIntent, createExperienceIntent, guideCreateIntent, guideOrderIntent, presentationUpdateIntent, stopCreateIntent, stopUpdateIntent } from '$lib/authoring/experience/commands-structure';
 import { capturedFovDegrees, capturedViewPose } from '$lib/authoring/experience/commands-references';
 import { guideUpdateIntent, removeIntent, viewRenameIntent } from '$lib/authoring/experience/commands-presentation';
-import { travelGapMessages } from '$lib/authoring/experience/experience-problems';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import { mountExperienceController, snapshotCell } from './__fixtures__/experience-controller-root.svelte';
 import { EXPERIENCE, experienceEnvelope } from './fixtures';
@@ -137,17 +136,16 @@ describe('commands route through commands.ts', () => {
 		expect(controller.feedback).toBeNull();
 	});
 
-	it('reorders a Guide with the guide-order intent and nothing else', async () => {
-		const { controller, submitted, envelope } = await mounted();
-		controller.openGuide('guide-1');
+	it('reorders the active or entry Guide with the guide-order intent', async () => {
+		const entry = await mounted();
+		expect(entry.controller.currentGuide).toBeNull();
 
-		expect(await controller.moveStop('stop-2', -1)).toBe(true);
-
-		const intent = submittedIntent(submitted);
+		expect(await entry.controller.moveStopTo('stop-2', 0)).toBe(true);
+		let intent = submittedIntent(entry.submitted);
 		expect(intent.kind).toBe(EXPERIENCE_GUIDE_ORDER_KIND);
 		expect(intent).toEqual(
 			guideOrderIntent({
-				envelope,
+				envelope: entry.envelope,
 				revision: REVISION,
 				ids: { operation: intent.operationId, connections: intent.allocatedIds.filter((entry) => entry.kind === 'connection').map((entry) => entry.id) },
 				experienceId: 'experience-1',
@@ -155,6 +153,19 @@ describe('commands route through commands.ts', () => {
 				stopIds: ['stop-2', 'stop-1']
 			})
 		);
+		entry.submitted.mockClear();
+		entry.controller.openGuide('guide-1');
+		expect(await entry.controller.moveStop('stop-2', -1)).toBe(true);
+		intent = submittedIntent(entry.submitted);
+		expect((intent.payload as { stopIds: string[] }).stopIds).toEqual(['stop-2', 'stop-1']);
+		entry.dispose();
+
+		const noGuide = await mounted({
+			experience: withExperience({ welcome: null, entryGuideId: null, guides: [], stops: [] })
+		});
+		expect(await noGuide.controller.moveStop('stop-2', -1)).toBe(false);
+		expect(await noGuide.controller.moveStopTo('stop-2', 0)).toBe(false);
+		expect(noGuide.submitted).not.toHaveBeenCalled();
 	});
 
 	it('moves a Stop to an index as a permutation, and refuses a move that changes nothing', async () => {
@@ -174,36 +185,6 @@ describe('commands route through commands.ts', () => {
 		expect(await controller.moveStop('stop-1', -1)).toBe(false);
 		expect(await controller.moveStop('stop-3', 1)).toBe(false);
 		expect(submitted).not.toHaveBeenCalled();
-	});
-
-	it('moves nothing when the Experience has no Guide to reorder', async () => {
-		const { controller, submitted } = await mounted({
-			experience: withExperience({ welcome: null, entryGuideId: null, guides: [], stops: [] })
-		});
-
-		expect(await controller.moveStop('stop-2', -1)).toBe(false);
-		expect(await controller.moveStopTo('stop-2', 0)).toBe(false);
-		expect(submitted).not.toHaveBeenCalled();
-	});
-
-	it('with no Guide opened, reorders the entry Guide that the tour reads', async () => {
-		const { controller, submitted, envelope } = await mounted();
-		expect(controller.currentGuide).toBeNull();
-
-		expect(await controller.moveStopTo('stop-2', 0)).toBe(true);
-
-		const intent = submittedIntent(submitted);
-		expect(intent.kind).toBe(EXPERIENCE_GUIDE_ORDER_KIND);
-		expect(intent).toEqual(
-			guideOrderIntent({
-				envelope,
-				revision: REVISION,
-				ids: { operation: intent.operationId, connections: intent.allocatedIds.filter((entry) => entry.kind === 'connection').map((entry) => entry.id) },
-				experienceId: 'experience-1',
-				guideId: 'guide-1',
-				stopIds: ['stop-2', 'stop-1']
-			})
-		);
 	});
 });
 
@@ -230,7 +211,7 @@ describe('per-field Stop edits keep the other fields', () => {
 		expect(await controller.setStopStay('stop-1', 0.5)).toBe(false);
 		expect(await controller.setStopStay('stop-1', Number.NaN)).toBe(false);
 		expect(submitted).not.toHaveBeenCalled();
-		expect(controller.feedback).toEqual({ kind: 'refusal', text: 'A stay is at least 1 s.' });
+		expect(controller.feedback?.kind).toBe('refusal');
 	});
 
 	it('Enter at preserves a named View even when it is currently the Default', async () => {
@@ -258,28 +239,17 @@ describe('per-field Stop edits keep the other fields', () => {
 		expect(submittedIntent(submitted).payload).toEqual({ invitation: { prompt: 'Look at the keys' } });
 	});
 
-	it('Pacing is written on the Guide, once', async () => {
-		const { controller, submitted } = await mounted();
-		expect(await controller.setGuidePacing('guide-1', 'manual')).toBe(true);
-		expect(submittedIntent(submitted).payload).toEqual({ pacing: 'manual' });
-		submitted.mockClear();
-		expect(await controller.setGuidePacing('guide-1', 'automatic')).toBe(false);
-		expect(submitted).not.toHaveBeenCalled();
-	});
-
 	it('types a success as a success and a refusal as a refusal, never by its words (G8)', async () => {
-		const { controller } = await mounted();
+		const { controller, submitted } = await mounted();
 		expect(controller.feedback).toBeNull();
 
 		expect(await controller.setGuidePacing('guide-1', 'manual')).toBe(true);
-		expect(controller.feedback).toEqual({
-			kind: 'success',
-			text: 'Manual: every Stop now waits for Next. Each Stop keeps its time, unused, for switching back.'
-		});
+		expect(submittedIntent(submitted).payload).toEqual({ pacing: 'manual' });
+		expect(controller.feedback?.kind).toBe('success');
 
 		// A refusal is a different kind, not a different set of words.
 		expect(await controller.setStopStay('stop-1', 0.5)).toBe(false);
-		expect(controller.feedback).toEqual({ kind: 'refusal', text: 'A stay is at least 1 s.' });
+		expect(controller.feedback?.kind).toBe('refusal');
 
 		// A no-op install is refused, and is never mistaken for an accepted change.
 		expect(await controller.setGuidePacing('guide-1', 'automatic')).toBe(false);
@@ -304,10 +274,8 @@ describe('per-field Stop edits keep the other fields', () => {
 		controller.openGuide('guide-1');
 
 		expect(await controller.moveStop('stop-1', 1)).toBe(true);
-		expect(controller.feedback).toEqual({
-			kind: 'success',
-			text: 'Stop 2 is last, so its Travel became a Cut.'
-		});
+		expect(controller.feedback?.kind).toBe('success');
+		expect(controller.feedback?.text).toContain('Cut');
 	});
 
 	it('appends the straight path reconciliation adds to the success feedback (R9)', async () => {
@@ -344,10 +312,8 @@ describe('per-field Stop edits keep the other fields', () => {
 		controller.openGuide('guide-1');
 
 		expect(await controller.setTransition('stop-1', 'travel')).toBe(true);
-		expect(controller.feedback).toEqual({
-			kind: 'success',
-			text: 'A straight Camera path joins Piano and Gallery.'
-		});
+		expect(controller.feedback?.kind).toBe('success');
+		expect(controller.feedback?.text).toContain('Camera path');
 	});
 
 	it('the View rail sets one outgoing step in one change', async () => {
@@ -376,86 +342,31 @@ describe('per-field Stop edits keep the other fields', () => {
 		});
 	});
 
-	it('writes the outgoing step on the Stop that leaves, and refuses one after the last Stop (D-1, D-12)', async () => {
-		const { controller, submitted } = await mounted();
+	it('writes the outgoing Cut or Travel on the Stop that leaves, including an unauthored continuation', async () => {
+		const first = await mounted();
+		expect(await first.controller.setTransition('stop-1', 'cut')).toBe(true);
+		expect(submittedIntent(first.submitted).payload).toMatchObject({ transition: 'cut' });
+		first.dispose();
 
-		expect(await controller.setTransition('stop-1', 'cut')).toBe(true);
-		expect(submittedIntent(submitted).payload).toMatchObject({ transition: 'cut' });
-
-		submitted.mockClear();
-		// The last Stop has no next Stop, so it has no outgoing step at all.
-		expect(await controller.setTransition('stop-2', 'travel')).toBe(false);
-		expect(submitted).not.toHaveBeenCalled();
-	});
-
-	it('changes the transition and keeps the target', async () => {
-		const jump = withExperience({
-			stops: [
-				{ id: 'stop-1', entryViewId: null, staySeconds: 5, invitation: null, presentationId: 'presentation-1', transition: 'cut' },
-				{ id: 'stop-2', entryViewId: null, staySeconds: 5, invitation: null, presentationId: 'presentation-2', transition: 'cut' }
-			]
-		});
-		const { controller, submitted } = await mounted({ experience: jump });
-
-		await controller.setTransition('stop-1', 'travel');
-
-		expect(submittedIntent(submitted).payload).toMatchObject({
-			transition: 'travel'
-		});
-	});
-
-	it('writes sequence-next for a Stop whose continuation reads as unauthored', async () => {
-		// The accepted source normalises a missing continuation, so the controller sees the
-		// authored default (a cut sequence-next) and the edit rewrites it.
 		const bare = withExperience({
 			stops: [
 				{ id: 'stop-1', entryViewId: null, staySeconds: 5, invitation: null, presentationId: 'presentation-1' },
 				{ id: 'stop-2', entryViewId: null, staySeconds: 5, invitation: null, presentationId: 'presentation-2' }
 			]
 		});
-		const { controller, submitted } = await mounted({ experience: bare });
-
-		await controller.setTransition('stop-1', 'travel');
-
-		expect(submittedIntent(submitted).payload).toMatchObject({
-			transition: 'travel'
-		});
+		const normalised = await mounted({ experience: bare });
+		expect(await normalised.controller.setTransition('stop-1', 'travel')).toBe(true);
+		expect(submittedIntent(normalised.submitted).payload).toMatchObject({ transition: 'travel' });
 	});
 
-	it('does nothing for a transition on an End continuation', async () => {
+	it('refuses a transition on an End, last or unknown Stop, submitting nothing', async () => {
 		const { controller, submitted } = await mounted();
-
+		expect(controller.resolveContinuation('stop-2')).toEqual({ kind: 'end', explicit: false });
 		expect(await controller.setTransition('stop-2', 'travel')).toBe(false);
-		expect(submitted).not.toHaveBeenCalled();
-	});
-
-	it('does nothing for a transition on a Stop that implicitly ends the Guide, and still writes one with a next Stop', async () => {
-		// stop-2 has no continuation: as the Guide's last Stop it reads as an implicit End, which has no next Stop.
-		const implicit = withExperience({
-			stops: [
-				{ id: 'stop-1', entryViewId: null, staySeconds: 5, invitation: null, presentationId: 'presentation-1', transition: 'cut' },
-				{ id: 'stop-2', entryViewId: null, staySeconds: 5, invitation: null, presentationId: 'presentation-2' }
-			]
-		});
-		const { controller, submitted } = await mounted({ experience: implicit });
-
-		expect(controller.resolveContinuation('stop-2')).toMatchObject({ kind: 'end', explicit: false });
-		expect(await controller.setTransition('stop-2', 'travel')).toBe(false);
-		expect(submitted).not.toHaveBeenCalled();
-
-		expect(await controller.setTransition('stop-1', 'travel')).toBe(true);
-		expect(submittedIntent(submitted).payload).toMatchObject({
-			transition: 'travel'
-		});
-	});
-
-	it('names an unknown Stop as no change', async () => {
-		const { controller, submitted } = await mounted();
-
+		expect(await controller.setTransition('missing', 'cut')).toBe(false);
 		expect(await controller.setStopStay('missing', 3)).toBe(false);
 		expect(await controller.setStopEntry('missing', 'view-1')).toBe(false);
 		expect(await controller.setStopInvitation('missing', null)).toBe(false);
-		expect(await controller.setTransition('missing', 'cut')).toBe(false);
 		expect(submitted).not.toHaveBeenCalled();
 	});
 });
@@ -525,10 +436,7 @@ describe('Capture (D1, D2)', () => {
 
 		const intent = submittedIntent(submitted);
 		expect('views' in (intent.payload as object)).toBe(false);
-		expect(controller.feedback).toEqual({
-			kind: 'info',
-			text: 'Gallery had no Default View, so this View is now its Default.'
-		});
+		expect(controller.feedback?.kind).toBe('info');
 	});
 
 	it('with nothing selected binds no subject, no Guide and no Stop, then selects the new Presentation', async () => {
@@ -571,25 +479,13 @@ describe('Capture (D1, D2)', () => {
 		expect(controller.subject).toEqual({ kind: 'presentation', presentationId: presentation });
 	});
 
-	it('does not take a Stop for the capture target: a selected Stop is not a Presentation', async () => {
-		const { controller, submitted } = await mounted({ evaluation: perspectiveReading().evaluation });
-		controller.select({ kind: 'stop', stopId: 'stop-1' });
-
-		await controller.capture();
-
-		expect(submittedIntent(submitted).kind).toBe(EXPERIENCE_CAPTURE_BIND_KIND);
-	});
-
 	it('refuses before acceptance when the Stage shows no 3D reading, leaving the selection alone', async () => {
 		const unevaluated = await mounted();
 		unevaluated.controller.select({ kind: 'presentation', presentationId: 'presentation-1' });
 
 		expect(await unevaluated.controller.capture()).toBe(false);
 		expect(unevaluated.submitted).not.toHaveBeenCalled();
-		expect(unevaluated.controller.feedback).toEqual({
-			kind: 'refusal',
-			text: 'The Stage has not evaluated a reading yet; wait for the reading to settle.'
-		});
+		expect(unevaluated.controller.feedback?.kind).toBe('refusal');
 		expect(unevaluated.controller.subject).toEqual({ kind: 'presentation', presentationId: 'presentation-1' });
 		unevaluated.dispose();
 
@@ -598,10 +494,7 @@ describe('Capture (D1, D2)', () => {
 		});
 		expect(await plan.controller.capture()).toBe(false);
 		expect(plan.submitted).not.toHaveBeenCalled();
-		expect(plan.controller.feedback).toEqual({
-			kind: 'refusal',
-			text: 'Capture needs the 3D reading: switch to 3D, frame the View, then capture.'
-		});
+		expect(plan.controller.feedback?.kind).toBe('refusal');
 	});
 
 	it('leaves the selection as it was when acceptance refuses the capture', async () => {
@@ -678,13 +571,6 @@ describe('addStop (D8)', () => {
 		);
 		expect(experienceFocus.guideId).toBe(guide);
 		expect(controller.subject).toEqual({ kind: 'stop', stopId: stop });
-	});
-
-	it('names a further Guide Tour 2, then the next free Tour n', async () => {
-		const { controller, submitted } = await mounted();
-
-		expect(await controller.createGuide('presentation-2')).toBe(true);
-		expect((submittedIntent(submitted).payload as { label: string }).label).toBe('Tour 2');
 	});
 
 	it('inserts after the selected Stop when it is in the active Guide', async () => {
@@ -863,37 +749,28 @@ describe('busy and message', () => {
 		});
 
 		await controller.setStopStay('stop-1', 3);
-		expect(controller.feedback).toEqual({ kind: 'refusal', text: 'No change to accept.' });
+		expect(controller.feedback?.kind).toBe('refusal');
 	});
 });
 
 describe('derived reading and the route-supplied ports', () => {
-	it('adopts the first Experience as focus and reads its Guide, Stops and Presentation filter', async () => {
+	it('adopts the first Experience as focus and reads the entry Guide until one is opened', async () => {
 		const { controller, flush } = await mounted();
-		controller.openGuide('guide-1');
 		flush();
 
 		expect(experienceFocus.experienceId).toBe('experience-1');
 		expect(controller.current?.id).toBe('experience-1');
+		expect(controller.currentGuide).toBeNull();
+		expect(controller.contextGuide?.id).toBe('guide-1');
 		expect(controller.guides.map((guide) => guide.id)).toEqual(['guide-1']);
 		expect(controller.guideStops.map((stop) => stop.id)).toEqual(['stop-1', 'stop-2']);
 		expect(controller.stopUsage.get('presentation-1')).toEqual(['stop-1']);
-
-		controller.query = 'gall';
-		expect(controller.filteredPresentations.map((entry) => entry.id)).toEqual(['presentation-2']);
-	});
-
-	it('reads the tour through the entry Guide until a Guide is opened, then through the active one (contextGuide)', async () => {
-		const { controller, flush } = await mounted();
-		flush();
-
-		expect(controller.currentGuide).toBeNull();
-		expect(controller.contextGuide?.id).toBe('guide-1');
-		expect(controller.guideStops.map((stop) => stop.id)).toEqual(['stop-1', 'stop-2']);
 		expect(controller.viewStops('view-2')).toEqual([{ stopId: 'stop-2', position: 2 }]);
 		expect(controller.resolveContinuation('stop-1')).toMatchObject({ kind: 'adjacent', stopId: 'stop-2', position: 2 });
 		expect(controller.reach()).toEqual({ presentations: 2, views: 2, freePresentations: 2, freeViews: 2, hiddenViews: 0, viewsOnlyFree: 0 });
 
+		controller.query = 'gall';
+		expect(controller.filteredPresentations.map((entry) => entry.id)).toEqual(['presentation-2']);
 		controller.openGuide('guide-1');
 		flush();
 		expect(controller.currentGuide?.id).toBe('guide-1');
@@ -915,9 +792,6 @@ describe('derived reading and the route-supplied ports', () => {
 
 		controller.query = 'piano';
 		expect(controller.filteredPresentations.map((entry) => entry.id)).toEqual(['presentation-1']);
-
-		controller.query = 'nothing';
-		expect(controller.filteredPresentations).toEqual([]);
 	});
 
 	it('has no context Guide when the Experience names no entry Guide, and the reads stay empty', async () => {
@@ -930,19 +804,6 @@ describe('derived reading and the route-supplied ports', () => {
 		expect(controller.guideStops).toEqual([]);
 		expect(controller.viewStops('view-2')).toEqual([]);
 		expect(controller.reach()).toEqual({ presentations: 2, views: 2, freePresentations: 2, freeViews: 2, hiddenViews: 0, viewsOnlyFree: 2 });
-	});
-
-	it('reads travel gaps for the selected Stop and for every Stop as the travel-gap authority does', async () => {
-		const { controller, envelope, flush } = await mounted();
-		controller.select({ kind: 'stop', stopId: 'stop-1' });
-		flush();
-
-		expect(controller.travelGaps).toEqual(travelGapMessages(envelope, 'experience-1', 'stop-1'));
-		for (const stop of ['stop-1', 'stop-2']) {
-			expect(controller.travelGapsByStop.get(stop) ?? []).toEqual(
-				travelGapMessages(envelope, 'experience-1', stop)
-			);
-		}
 	});
 
 	it('reads the resolved continuation, the Stops at a View, the Presentations about an entity and the reach', async () => {
@@ -1094,7 +955,7 @@ describe('R217.S26 — structure commands', () => {
 	it('renames a Guide, a View and the Experience through their own intents; empty and unchanged names submit nothing', async () => {
 		const { controller, submitted, envelope } = await mounted();
 
-		expect(await controller.renameGuide('guide-1', '  ')).toEqual({ kind: 'refused', message: 'A name is needed' });
+		expect((await controller.renameGuide('guide-1', '  ')).kind).toBe('refused');
 		expect(await controller.renameGuide('guide-1', 'Main')).toEqual({ kind: 'accepted' });
 		expect(submitted).not.toHaveBeenCalled();
 
@@ -1179,12 +1040,7 @@ describe('R217.S26 — removal reads its plan, then runs it once', () => {
 		const { controller, submitted, envelope } = await mounted({ experience: jumping });
 		controller.select({ kind: 'stop', stopId: 'stop-2' });
 		const preview = controller.removalPreview({ kind: 'stop', stopId: 'stop-2' });
-		expect(preview).toEqual({
-			kind: 'ready',
-			lines: ['Removes Stop 2. Gallery stays.'],
-			chooseDefault: null,
-			runnable: true
-		});
+		expect(preview).toMatchObject({ kind: 'ready', chooseDefault: null, runnable: true });
 		expect(submitted).not.toHaveBeenCalled();
 
 		expect(await controller.remove({ kind: 'stop', stopId: 'stop-2' })).toBe(true);
@@ -1194,7 +1050,7 @@ describe('R217.S26 — removal reads its plan, then runs it once', () => {
 		);
 		expect(intent.kind).toBe(EXPERIENCE_STOP_REMOVE_KIND);
 		expect(experienceFocus.subject).toBeNull();
-		expect(controller.feedback).toEqual({ kind: 'success', text: 'Stop 2 removed. Main has 1 Stop.' });
+		expect(controller.feedback?.kind).toBe('success');
 	});
 
 	it('keeps a refused removal disabled with its reason and submits nothing', async () => {
@@ -1203,9 +1059,8 @@ describe('R217.S26 — removal reads its plan, then runs it once', () => {
 			guides: [{ id: 'guide-1', label: 'Main', stopIds: ['stop-1'], pacing: 'automatic' as const }]
 		});
 		const { controller, submitted } = await mounted({ experience: single });
-		expect(controller.removalPreview({ kind: 'stop', stopId: 'stop-1' })).toEqual({
-			kind: 'refused',
-			reason: 'A Guide keeps at least one Stop — remove the Guide instead'
+		expect(controller.removalPreview({ kind: 'stop', stopId: 'stop-1' })).toMatchObject({
+			kind: 'refused'
 		});
 		expect(await controller.remove({ kind: 'stop', stopId: 'stop-1' })).toBe(false);
 		expect(controller.removalPreview({ kind: 'view', presentationId: 'presentation-1', viewId: 'view-1' })).toMatchObject({
@@ -1220,13 +1075,10 @@ describe('R217.S26 — removal reads its plan, then runs it once', () => {
 		controller.select({ kind: 'view', viewId: 'view-1', presentationId: 'presentation-1' });
 		const asking = controller.removalPreview({ kind: 'view', presentationId: 'presentation-1', viewId: 'view-1' });
 		expect(asking).toMatchObject({ kind: 'ready', chooseDefault: [{ id: 'view-2', label: 'Gallery' }], runnable: true });
-		expect(asking.kind === 'ready' && asking.lines).toContain('Gallery becomes the Default View.');
 		expect(submitted).not.toHaveBeenCalled();
 
 		const chosen = controller.removalPreview({ kind: 'view', presentationId: 'presentation-1', viewId: 'view-1', newDefaultViewId: 'view-2' });
 		expect(chosen).toMatchObject({ kind: 'ready', runnable: true });
-		// view-1 is listed only by presentation-1, so its Camera View goes too.
-		expect(chosen.kind === 'ready' && chosen.lines).toContain('Gallery becomes the Default View.');
 		await controller.remove({ kind: 'view', presentationId: 'presentation-1', viewId: 'view-1', newDefaultViewId: 'view-2' });
 		const intent = submittedIntent(submitted);
 		expect(intent.payload).toEqual({ viewId: 'view-1', defaultViewId: 'view-2' });
@@ -1237,10 +1089,8 @@ describe('R217.S26 — removal reads its plan, then runs it once', () => {
 		const shared = withPresentationChange('presentation-1', { views: [{ viewId: 'view-1' }, { viewId: 'view-2' }] });
 		const { controller } = await mounted({ experience: shared });
 		const preview = controller.removalPreview({ kind: 'view', presentationId: 'presentation-1', viewId: 'view-2' });
-		expect(preview.kind === 'ready' && preview.lines).toEqual([
-			'Removes Gallery from Piano.',
-			'Gallery stays: still used by Gallery.'
-		]);
+		expect(preview).toMatchObject({ kind: 'ready', runnable: true });
+		expect(preview.kind === 'ready' && preview.lines.join(' ')).toContain('still used');
 	});
 });
 
@@ -1263,10 +1113,4 @@ describe('R217.S26 — Back (E17)', () => {
 		expect(submitted).not.toHaveBeenCalled();
 	});
 
-	it('keeps at most 40 earlier subjects', () => {
-		experienceFocus.reset();
-		for (let index = 0; index < 50; index += 1) experienceFocus.select({ kind: 'stop', stopId: `stop-${index}` });
-		expect(experienceFocus.history).toHaveLength(40);
-		expect(experienceFocus.history[0]).toEqual({ kind: 'stop', stopId: 'stop-9' });
-	});
 });

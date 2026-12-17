@@ -20,6 +20,7 @@ import {
 	returnPreview
 } from '$lib/authoring/experience/preview-handover';
 
+import { initialVisitorSurfaceMode } from '$lib/visitor/visitor-entry';
 import { experienceEnvelope } from './fixtures';
 
 async function snapshot(): Promise<StageReadSnapshot> {
@@ -46,6 +47,17 @@ async function stage() {
 function tokenFor(runEpoch: number): string {
 	return previewReturnToken('session-handover', runEpoch);
 }
+
+describe('Visitor surface entry', () => {
+	it('opens a published route in the tour without the authoring welcome chooser', () => {
+		expect(initialVisitorSurfaceMode('public', 'welcome')).toBe('guided');
+		expect(initialVisitorSurfaceMode('public', 'presentation')).toBe('guided');
+		expect(initialVisitorSurfaceMode('public', 'free')).toBe('free');
+		expect(initialVisitorSurfaceMode('preview', 'welcome')).toBe('welcome');
+		expect(initialVisitorSurfaceMode('preview', 'presentation')).toBe('guided');
+		expect(initialVisitorSurfaceMode('preview', 'guided')).toBe('guided');
+	});
+});
 
 describe('Preview Camera handover', () => {
 	it('hands the one output to Preview and returns it to the inspection run', async () => {

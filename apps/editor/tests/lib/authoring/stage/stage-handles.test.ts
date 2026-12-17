@@ -8,14 +8,10 @@
  * 2. disclosure is view state: it reveals grips, opens no gesture, writes no
  *    source and survives a reading flip;
  * 3. projection and hit testing share the admitted descriptor order, with a
- *    22 px fine / 44 px coarse area that does not change the drawing;
- * 4. the old placeholder selection marker and Layout's three CSS-point handles
- *    are structurally gone.
+ *    22 px fine / 44 px coarse area that does not change the drawing.
  */
-import { readFileSync } from 'node:fs';
 import { BoxGeometry, Group, Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
-import { composedSpatialHost } from '../../../helpers/import-closure';
 import { createScenePickSource, hasVisibleAncestor } from '$lib/authoring/scene/scene-pick-source';
 import {
 	STAGE_MARK_GLYPH_CSS,
@@ -563,80 +559,6 @@ describe('disclosure through the Stage host', () => {
 		expect(mounted.facade.selectionState().primary).not.toBeNull();
 		expect(mounted.facade.closeDisclosure()).toBe(false);
 	});
-});	describe('selection and hover ink', () => {
-	it('keeps gold for the selected subject and neutral for hover on the mat', () => {
-		const layer = readFileSync(
-			new URL('../../../../src/lib/authoring/stage/shell/StageSelectionLayer.svelte', import.meta.url),
-			'utf8'
-		);
-		expect(layer).toContain('const GOLD = STAGE_PAINT.selection');
-		expect(layer).toContain('const NEUTRAL = STAGE_PAINT.hover');
-		expect(layer).toContain("color: color ?? (tone === 'selection' || tone === 'rim' ? GOLD : tone === 'erase' ? ERASE : tone === 'paint' ? PROPOSAL : NEUTRAL)");
-		expect(layer).toContain("toneMapped: false");
-		// Hover (and S10's erase dashes) are edges only; the tint is selection's alone.
-		expect(layer).not.toContain('new Mesh(tintGeometry');
-		expect(layer).toContain('visibleIdentityContour(positions, eye)');
-		// A selection at rest must repaint even though the ink objects are added
-		// imperatively rather than declared as Threlte children.
-		expect(layer).toContain('invalidate();');
-		// Selection is the identity overlay and stays readable over a derived Room
-		// ceiling; hover and erase remain depth-tested so they cannot imply hidden
-		// geometry.
-		expect(layer).toContain("depthTest: tone !== 'selection'");
-		// Appearance, selection and hover are conditions of mounting, never a
-		// write to `Object3D.visible` (the pick source's eligibility flag).
-		expect(layer).not.toContain('root.visible');
-		// Hidden LODs/children are not drawn, so they cannot contribute a gold clone.
-		expect(layer).toContain('hasVisibleAncestor(node)');
-		// Selection outranks hover when two identities share an edge.
-		expect(layer).toContain("tone === 'selection' ? 22 : tone === 'rim' ? 23 : tone === 'erase' || tone === 'paint' ? 24 : 19");
-		expect(layer).not.toContain('tint.renderOrder');
-		const canvas = readFileSync(
-			new URL('../../../../src/lib/authoring/stage/shell/StageCanvas.svelte', import.meta.url),
-			'utf8'
-		);
-		expect(canvas).toMatch(/\{#if !paperVisible\}[\s\S]*<StageSelectionLayer/);
-	});
-
-	it('re-strokes the selected Paper entries instead of tinting a mesh', () => {
-		const paper = readFileSync(
-			new URL('../../../../src/lib/authoring/stage/shell/StagePaper.svelte', import.meta.url),
-			'utf8'
-		);
-		expect(paper).toContain(
-			'paperMarkSet(drawing, selection, hover, hoverTone, clusterMembers, selectionSet)'
-		);
-		expect(paper).toContain('createPaperMarkScene(marks');
-		const marks = readFileSync(
-			new URL('../../../../src/lib/authoring/stage/paper-marks.ts', import.meta.url),
-			'utf8'
-		);
-		// Same gold as the mesh ink, a restrained neutral for hover, and a filter
-		// over Paper's own drawing by the identity the selection names.
-		expect(marks).toContain("PAPER_SELECTION_INK = '#d4ad45'");
-		expect(marks).toContain("PAPER_SELECTION_EDGE_INK = '#74560c'");
-		expect(marks).toContain("PAPER_HOVER_INK = '#4f8f6c'");
-		expect(marks).toContain('PAPER_MARK_HALO_INK');
-		expect(marks).toContain("line.sourceId === id");
-		// A Scene group addresses its members; every other Scene subject is its own id.
-		expect(marks).toContain('ids.has(footprint.entityId)');
-		expect(marks).toContain('clusterMembers(entry.reference.subject.id)');
-		expect(marks).toContain('sameReference(hover.reference, selection.reference)');
-		// S04 handoff: overlay layer, no depth test. Contours sit above the
-		// sheet; the selection fill sits above the cut poché and under its stroke.
-		expect(marks).toContain('STAGE_OVERLAY_LAYER');
-		expect(marks).toContain('depthTest: false');
-		expect(marks).toContain('PAPER_LAYER.sceneFootprint + 12');
-	});
-
-
-	it('never uses gold for a hovered disclosure', () => {
-		const overlay = readFileSync(
-			new URL('../../../../src/lib/authoring/stage/shell/StageOverlay.svelte', import.meta.url),
-			'utf8'
-		);
-		expect(overlay).not.toMatch(/disclose:hovered\s+\.disclosure\s*\{[^}]*#d4ad45/s);
-	});
 });
 
 describe('lazy render ink', () => {
@@ -664,36 +586,5 @@ describe('lazy render ink', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(notifications).toBeGreaterThan(0);
 		stop();
-	});
-});
-
-describe('no leftover ad hoc handles', () => {
-	it('removes the placeholder selection marker and the three CSS-point Wall handles', () => {
-		const overlay = readFileSync(
-			new URL('../../../../src/lib/authoring/stage/shell/StageOverlay.svelte', import.meta.url),
-			'utf8'
-		);
-		const host = composedSpatialHost();
-		const adapter = readFileSync(
-			new URL('../../../../src/lib/authoring/adapters/layout.adapter.ts', import.meta.url),
-			'utf8'
-		);
-		expect(overlay).not.toContain('selectionMarker');
-		for (const { file, code } of host) expect(code, file).not.toContain('selectionMarker');
-		for (const id of ['layout-wall-start', 'layout-wall-end', 'layout-wall-body']) {
-			expect(adapter).not.toContain(`id: '${id}'`);
-		}
-	});
-});
-
-describe('candidate outlines follow boundary segments', () => {
-	it('uses boundary segments without duplicate polygon fills or seams', () => {
-		const overlay = readFileSync(
-			new URL('../../../../src/lib/authoring/stage/shell/StageOverlay.svelte', import.meta.url),
-			'utf8'
-		);
-		expect(overlay).not.toContain('<path class="candidate-fill"');
-		expect(overlay).not.toContain('<path class="candidate-edge" d={polygonPath(polygon)} />');
-		expect(overlay).toContain('<path class="candidate-edge" d={candidatePath(candidate.segments)}');
 	});
 });

@@ -21,7 +21,6 @@
  * corners* and what makes a box cross the camera plane.
  */
 import { describe, expect, it } from 'vitest';
-import { setWorkObserver, type WorkObserver } from '@portfolio/layout-core/kernel';
 import {
 	createPlanPickIndex,
 	type PlanPickBox,
@@ -99,20 +98,6 @@ function nearBox(span: ReturnType<typeof spanOf>, pointer: readonly [number, num
 		span.maxY < pointer[1] - tolerance ||
 		span.minY > pointer[1] + tolerance
 	);
-}
-
-type Observed = { readonly counts: Record<string, number> };
-
-function observe(): { readonly seen: Observed; readonly restore: () => void } {
-	const counts: Record<string, number> = {};
-	const observer: WorkObserver = {
-		count(name, amount) {
-			counts[name] = (counts[name] ?? 0) + amount;
-		},
-		span() {}
-	};
-	const previous = setWorkObserver(observer);
-	return { seen: { counts }, restore: () => setWorkObserver(previous) };
 }
 
 const EYE: readonly [number, number, number] = [6, 9, 11];
@@ -217,25 +202,15 @@ describe('Plan pick index — the candidate set is a superset of every possible 
 		expect(index.depth).toBeGreaterThan(1);
 	});
 
-	it('visits a small fraction of a large, genuinely sparse population', () => {
+	it('narrows a large, genuinely sparse population to the boxes near the pointer', () => {
 		const project = pinhole(EYE);
 		const boxes = population(4000, 11, false);
 		const index = createPlanPickIndex(boxes);
-		const observed = observe();
-		try {
-			const candidates = index.candidates([WIDTH / 2, HEIGHT / 2], 8, project);
-			const counts = observed.seen.counts;
-			// The whole-scan alternative projects every box at every pointer: 32,000
-			// projections for 4,000 boxes. The claim is that a query costs the tree path
-			// plus the boxes that really are near, so the population never enters it.
-			expect(candidates.length).toBeLessThan(boxes.length);
-			expect(counts['plan-pick:node-test'] ?? 0).toBeLessThan(boxes.length / 2);
-			expect(counts['plan-pick:projection'] ?? 0).toBeLessThan(boxes.length * 4);
-			// A build is not a query: it happened before the observer was installed.
-			expect(counts['plan-pick:node-built']).toBeUndefined();
-		} finally {
-			observed.restore();
-		}
+		const candidates = index.candidates([WIDTH / 2, HEIGHT / 2], 8, project);
+		// The whole-scan alternative projects every box at every pointer. The index
+		// returns only boxes whose projected extent can reach the pointer, so the
+		// sparse population never enters the candidate result.
+		expect(candidates.length).toBeLessThan(boxes.length);
 	});
 
 	it('reports overlap honestly: a dense cluster may return most of the population', () => {

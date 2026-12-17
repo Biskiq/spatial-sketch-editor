@@ -15,6 +15,7 @@ import { preparePlaceObjectCandidate } from '@portfolio/project-model/scene-plan
 import type { FloorSupportCandidate } from '@portfolio/layout-core/room';
 import { SCENE_UNIT_FORMAT_VERSION } from '@portfolio/project-model/units';
 import { assets, getAssetById } from '$lib/content/assets';
+import { visibleCatalogueModels } from '$lib/authoring/adapters/scene/catalogue-models';
 import { buildPlanSceneFootprintProjection } from '$lib/authoring/scene/plan-scene-footprint';
 import {
 	CATALOGUE_MODEL_CONTACT_RECORDS,
@@ -199,6 +200,18 @@ describe('catalogue model admission', () => {
 		const reasons = catalogueModelExclusions(placeholder).map((exclusion) => exclusion.code);
 		expect(reasons).toContain('unapproved-asset-status');
 		expect(reasons).toContain('missing-contact-record');
+	});
+
+	it('offers admitted catalogue models without held resources, omits unverified ones, and offers none in Object Studio', async () => {
+		const listed = visibleCatalogueModels(false);
+		expect(listed.map(({ id, name }) => ({ id, name }))).toContainEqual({
+			id: 'paris-salon-chair',
+			name: 'Upholstered Paris Salon Chair'
+		});
+		expect(listed.map((model) => model.id)).not.toContain('paris-grandfather-clock');
+		expect(await catalogueModelDefinition('paris-grandfather-clock')).toBeNull();
+		expect(new Set(listed.map((model) => model.id)).size).toBe(listed.length);
+		expect(visibleCatalogueModels(true)).toEqual([]);
 	});
 });
 

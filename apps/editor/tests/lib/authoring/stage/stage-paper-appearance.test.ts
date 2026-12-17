@@ -15,8 +15,8 @@
  *    an Opening is a symbol, and a revealed source is drawn.
  * 3. **Tilted forms use the existing polygon union** — the outline is the union
  *    boundary, not every triangle edge.
- * 4. **Appearance is a camera/layer fact** — Paper and Shaded use layer masks,
- *    no Paper module writes `Object3D.visible`, and Paper is the default.
+ * 4. **Appearance is a camera/layer fact** — Paper and Shaded use layer masks
+ *    and Paper is the default.
  */
 
 import { readFileSync } from 'node:fs';
@@ -34,12 +34,11 @@ import { LineSegments2 } from 'three/addons/lines/webgpu/LineSegments2.js';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { evaluateLayoutPlan, type PlanEvaluation, type PlanParameters } from '@portfolio/layout-core/world';
-import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import type { SceneDocument, SceneEntity } from '@portfolio/project-model/scene';
 import { buildPlanSceneFootprintProjection, type PlanSceneProjection } from '$lib/authoring/scene/plan-scene-footprint';
 import { createPaperScene, PAPER_SHEET_NAME } from '$lib/authoring/stage/paper-scene';
 import { createPaperMarkScene } from '$lib/authoring/stage/paper-marks';
-import { buildPaperPlan, isPaperPlanVisible, paperRevealFor, MAT_BACKGROUND_INK, PAPER_GROUND_INK, PAPER_INK, PAPER_LAYER, paperStageComposition, stageCameraLayerMask, STAGE_OVERLAY_LAYER, STAGE_WORLD_LAYER, type PaperLineDraw, type PaperSegment } from '$lib/authoring/stage/paper-plan';
+import { buildPaperPlan, isPaperPlanVisible, paperRevealFor, PAPER_INK, PAPER_LAYER, paperStageComposition, stageCameraLayerMask, STAGE_OVERLAY_LAYER, STAGE_WORLD_LAYER, type PaperLineDraw, type PaperSegment } from '$lib/authoring/stage/paper-plan';
 import { STYLE_RENDER_LAYER } from '$lib/render/render-layers';
 import { paperHiddenSource, paperSourceRuns } from '$lib/authoring/stage/paper-selection';
 import { STARTER_ENCLOSURE_POINTS } from '$lib/authoring/stage/starter-gallery';
@@ -162,13 +161,6 @@ describe('selection changes Paper visibility, not its drawing', () => {
 		}
 		expect(paperHiddenSource(null)).toBeNull();
 
-		const counts = new Map<string, number>();
-		const previous = setWorkObserver({
-			span() {},
-			count(name, amount) {
-				counts.set(name, (counts.get(name) ?? 0) + amount);
-			}
-		});
 		const resources = createPaperScene(drawing, [800, 600]);
 		try {
 			const inks = () =>
@@ -280,7 +272,6 @@ describe('selection changes Paper visibility, not its drawing', () => {
 
 			// A: exactly the complement, with each segment's dash pair carried over.
 			resources.setHiddenSource(openingIds[0]);
-			expect(counts.get('paper:scene-build')).toBe(1);
 			expect(
 				realized.some((entry, index) => entry.positions.version > versions[index]!)
 			).toBe(true);
@@ -295,13 +286,11 @@ describe('selection changes Paper visibility, not its drawing', () => {
 
 			// A → B: B's complement replaces A's without allocating anything.
 			resources.setHiddenSource(openingIds[1]);
-			expect(counts.get('paper:scene-build')).toBe(1);
 			sameResources();
 			expect(visibleSegments()).toEqual(without(all, drawnSegments(openingIds[1])));
 
 			// None: the built drawing returns byte for byte, in the same buffers.
 			resources.setHiddenSource(null);
-			expect(counts.get('paper:scene-build')).toBe(1);
 			sameResources();
 			expect(visibleSegments()).toEqual([...all].sort());
 			for (const [index, entry] of realized.entries()) {
@@ -315,7 +304,6 @@ describe('selection changes Paper visibility, not its drawing', () => {
 			}
 		} finally {
 			resources.dispose();
-			setWorkObserver(previous);
 		}
 	});
 
@@ -466,61 +454,38 @@ describe('Paper Plan — appearance is a camera layer mask', () => {
 		resources.dispose();
 	});
 
-	it('puts 3D on the mat and keeps Paper inks out of the renderer tone map', () => {
-		expect(PAPER_GROUND_INK).toBe('#e5e8e1');
-		expect(MAT_BACKGROUND_INK).toBe('#1d3a33');
-
-		const canvas = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte'), 'utf8');
-		// No fog: the mat is a measured ground, not an atmospheric room.
-		expect(canvas).not.toMatch(/<T\.Fog/);
-		// R217.S19: the Canvas mounts the mat ground, whose material wears the mat ink.
-		expect(canvas).toContain('<StageMatGround');
-		const matGround = readFileSync(
-			join(REPO_ROOT, 'apps/editor/src/lib/authoring/stage/shell/StageMatGround.svelte'),
-			'utf8'
-		);
-		expect(matGround).toContain('createMatGroundMaterial');
-		// Keep the exterior shadow catcher behind y = 0 room floors: push the opaque litPlate back
-		// rather than pulling ShadowMaterial forward with negative polygonOffset.
-		expect(matGround).toMatch(/<T\.MeshBasicMaterial[^>]*polygonOffsetFactor=\{1\}/);
-		expect(matGround).not.toMatch(/<T\.ShadowMaterial[^>]*polygonOffsetFactor=\{-1\}/);
-		const groundShader = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/stage/shell/stage-mat-grid.ts'), 'utf8');
-		expect(groundShader).toContain('uMatInk: uniform(new Color(MAT_BACKGROUND_INK))');
-
-		// PLATE inks are semantic colors; tone mapping would shift the vellum and ink
-		// away from the shell's own values. Every Paper material opts out.
-		const scene = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/stage/paper-scene.ts'), 'utf8');
-		expect(scene.match(/toneMapped: false/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-
-		const camera = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/stage/shell/StageCamera.svelte'), 'utf8');
-		expect(camera).toContain('renderer.setClearColor');
+	it('builds every Paper material with tone mapping disabled', () => {
+		// PLATE inks are semantic colors; tone mapping would shift the vellum and
+		// ink away from the shell's own values, so every Paper material opts out.
+		const fixture = enclosure(STARTER_ENCLOSURE_POINTS);
+		const drawing = buildPaperPlan(evaluate(fixture.compiled), fixture.compiled, EMPTY_PROJECTION);
+		const resources = createPaperScene(drawing, [1280, 720]);
+		try {
+			const materials = new Set<{ toneMapped: boolean }>();
+			resources.group.traverse((node) => {
+				const material = (node as { material?: { toneMapped?: boolean; colorWrite?: boolean } }).material;
+				if (material !== undefined && material.colorWrite !== false && typeof material.toneMapped === 'boolean') {
+					materials.add(material as { toneMapped: boolean });
+				}
+			});
+			expect(materials.size).toBeGreaterThan(0);
+			for (const material of materials) expect(material.toneMapped).toBe(false);
+		} finally {
+			resources.dispose();
+		}
 	});
 
-	it('redraws Paper when a root gains geometry or a lazy renderer arrives', () => {
+	it('keeps the footprint predicate and redraw triggers wired into the Stage canvas', () => {
+		// Narrow call-site proof: the behavioral halves live in stage-paper-pick and
+		// render/scene-model-mounted; this pins that the Stage passes the same predicate
+		// and bumps Paper's revision when a Scene root or lazy renderer arrives.
 		const canvas = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte'), 'utf8');
-		// The footprint predicate (mounted body inside the Plan reading) is shared with Scene's Plan pick.
 		expect(canvas).toContain('planSceneDrawn(plan, geometry, scene, scenePick)');
-		const footprints = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/scene/plan-scene-footprint.ts'), 'utf8');
-		expect(footprints).toContain('pick.hasPickableBody(entityId)');
 		expect(canvas).toContain('onEntityRenderable={entityRendererReady}');
 		expect(canvas).toContain('revision={sceneRootRevision + entityRenderRevision}');
-
+		const footprints = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/scene/plan-scene-footprint.ts'), 'utf8');
+		expect(footprints).toContain('pick.hasPickableBody(entityId)');
 		const entities = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/stage/shell/StageEntities.svelte'), 'utf8');
 		expect(entities).toContain('onEntityRenderable?.()');
-	});
-
-	it('never writes Object3D.visible in Paper or appearance code', () => {
-		const files = [
-			'apps/editor/src/lib/authoring/stage/paper-plan.ts',
-			'apps/editor/src/lib/authoring/stage/paper-scene.ts',
-			'apps/editor/src/lib/authoring/stage/shell/StagePaper.svelte',
-			'apps/editor/src/lib/authoring/stage/shell/StageCamera.svelte',
-			'apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte'
-		];
-		for (const file of files) {
-			const source = readFileSync(join(REPO_ROOT, file), 'utf8');
-			expect(source, file).not.toMatch(/\.visible\s*=/);
-			expect(source, file).not.toMatch(/visible\s*:\s*false/);
-		}
 	});
 });

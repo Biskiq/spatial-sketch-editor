@@ -8,7 +8,7 @@ The arch lane is one source index and ten contract files. Each contract imports 
 | `authoring-f4.arch.test.ts` | `f4-public-isolation.arch.case`, `stage-canvas-invariants.arch.case`, `stage-facade-boundary.arch.case` |
 | `authoring-integration.arch.test.ts` | `compile-entry-boundary.arch.case`, `editor-host-no-write.arch.case` |
 | `camera.arch.test.ts` | `camera-core-boundary.arch.case` |
-| `experience.arch.test.ts` | `experience-controller-boundary.arch.case` |
+| `experience.arch.test.ts` | `experience-controller-boundary.arch.case`, `world-chrome-link-boundary.arch.case` |
 | `geometry.arch.test.ts` | `geometry-core-boundary.arch.case` |
 | `layout.arch.test.ts` | `layout-identity-boundary.arch.case`, `program-entry-closure.arch.case`, `project-model-boundary.arch.case` |
 | `render.arch.test.ts` | `wall-mesh-shell-boundary.arch.case`, `light-realizer-boundary.arch.case`, `material-factory-boundary.arch.case`, `model-lifecycle-boundary.arch.case`, `optics-bvh-boundary.arch.case`, `presentation-boundary.arch.case`, `render-identity-boundary.arch.case`, `render-layer-boundary.arch.case`, `renderer-portability-boundary.arch.case` |

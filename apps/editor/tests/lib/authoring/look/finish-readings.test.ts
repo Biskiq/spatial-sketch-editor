@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MaterialId, SceneMaterialInstance } from '@portfolio/project-model/scene';
-import { getMaterial } from '$lib/content/materials';
+import { getMaterial, materials } from '$lib/content/materials';
+import { createFinishAuthoring } from '$lib/authoring/look/finish-authoring.svelte';
 import {
 	colourKeyResolves,
 	finishColour,
@@ -110,5 +111,18 @@ describe('Finish read projections', () => {
 			})
 		).toBe('Sage');
 		expect(paintColourLabel(scene(), { kind: 'slot', slotId: 'missing' })).toBe('Colour');
+	});
+
+	it('offers colour swatches only in the Library Finish shelf', () => {
+		const shelf = createFinishAuthoring({
+			services: () => null,
+			onNotice: () => undefined,
+			openFinishes: () => undefined,
+			armPaint: () => undefined
+		}).libraryShelf();
+
+		expect(shelf.curated).toStrictEqual(
+			materials.map(({ id, label, swatchColor, fallbackColor }) => ({ id, label, color: swatchColor ?? fallbackColor }))
+		);
 	});
 });
