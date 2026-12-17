@@ -36,10 +36,11 @@ beforeAll(async () => {
 		receiverDistance: 8,
 		rise: 0.02,
 	});
-	uncertain = await apertureFixture({ label: 'aperture-uncertain', openingHeight: 1 });
-	(uncertain.scene as unknown as { unqualified: readonly string[] }).unqualified = [
-		'fixture-unqualified',
-	];
+	uncertain = await apertureFixture({
+		label: 'aperture-uncertain',
+		openingHeight: 1,
+		unqualified: ['fixture-unqualified'],
+	});
 });
 
 function natural(

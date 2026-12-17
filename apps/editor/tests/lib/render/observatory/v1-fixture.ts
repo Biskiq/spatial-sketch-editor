@@ -33,6 +33,8 @@ export type ApertureFixtureOptions = {
 	/** Aperture point height above the receiver, metres. */
 	readonly rise?: number;
 	readonly label: string;
+	/** Install-time unqualified participants for uncertainty tests. */
+	readonly unqualified?: readonly string[];
 };
 
 export type ApertureFixture = {
@@ -48,7 +50,11 @@ export type ApertureFixture = {
 	};
 };
 
-async function install(label: string, roots: readonly Mesh[]) {
+async function install(
+	label: string,
+	roots: readonly Mesh[],
+	unqualified: readonly string[] = [],
+) {
 	for (const [index, mesh] of roots.entries()) {
 		mesh.uuid = `e3-${label}-${index}`;
 		mesh.updateMatrixWorld();
@@ -58,11 +64,13 @@ async function install(label: string, roots: readonly Mesh[]) {
 		{ project: `e3-${label}`, source: 1, assets: 0, acceptance: 1 },
 		null,
 	);
-	const scene = new OpticalScene();
-	const result = scene.install(captured.update);
-	if (result.status !== 'installed') throw new Error(`E3 fixture ${label}: ${result.status}`);
 	if (captured.update.unqualified.length)
 		throw new Error(`E3 fixture ${label}: unqualified ${captured.update.unqualified.join(',')}`);
+	const scene = new OpticalScene();
+	const update =
+		unqualified.length > 0 ? { ...captured.update, unqualified: [...unqualified] } : captured.update;
+	const result = scene.install(update);
+	if (result.status !== 'installed') throw new Error(`E3 fixture ${label}: ${result.status}`);
 	return scene;
 }
 
@@ -142,7 +150,7 @@ export async function apertureFixture(options: ApertureFixtureOptions): Promise<
 		shutter.position.set(0.13, sill + height / 2, 0);
 		roots.push(shutter);
 	}
-	const scene = await install(options.label, roots);
+	const scene = await install(options.label, roots, options.unqualified);
 	const distance = options.receiverDistance ?? 2;
 	const receiverY = sill + height / 2;
 	const apertureY = receiverY + (options.rise ?? 0.3);

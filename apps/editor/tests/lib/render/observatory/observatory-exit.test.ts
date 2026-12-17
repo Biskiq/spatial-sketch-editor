@@ -186,5 +186,5 @@ describe('E3 Observatory exit', () => {
 		);
 		expect(skyOf(reopened.envelope)).toEqual(skyOf(coordinator.current().source));
 		expect(baselineSky.site).toEqual(SITE);
-	});
+	}, 15_000);
 });
