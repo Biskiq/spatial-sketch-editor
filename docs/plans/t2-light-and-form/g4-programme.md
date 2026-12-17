@@ -179,21 +179,21 @@ across all three. Record evidence and any revised disposition by ID at each chec
 
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
-| E1 | Continuous signed dual reconstruction | 4b | W4 | Build · signed linear moments, no per-score or pass clamping |
-| E2 | Basis-consistent non-negative spectral projection and photometric accounting | 4b | W4 | Build · both Y metrics and explicit infeasible targets |
-| E3 | Physical photometric, Rec.709 display and radiometric accounting distinguished | 1b, 4b | W4 | Build · observer, incumbent display and independent power integral |
-| E4 | Wavelength importance sampling and strata | 4b | W4 | Build · defensive wavelength PDF, unequal widths and counts |
-| E5 | Coupled bundles and covariance accounting | 4b | W4, W5 | Compare · audit distribution, shared prefix, divergence and TIR |
-| E6 | Spectral first-bounce material response | 4b | W4 | Compare · actual spectral reflectance before projection |
-| E7 | Neutral, coloured, dispersive, mixed references | 1b, 4b | W4 | Verify · prism order, mono, power and equal-Y controls |
-| E8 | Bounded spectral multi-bounce diffuse experiment | 4b | W4, W6 | Compare · bounded per-node feedback and conditioning only |
+| E1 | Continuous signed dual reconstruction | 4b | W4 | Build · Stage 4b signed linear moments with zero clamping; 7/7 narrowband fixture lines carry negative dual lobes, and clamped negative controls show ≥6.13e−3 bias (per-sample aggregate 1.37e−2); spectral projections are never gated on `minResponse >= 0`. |
+| E2 | Basis-consistent non-negative spectral projection and photometric accounting | 4b | W4 | Build · Stage 4b feasible targets match signed dual with 0 residual; the 520 nm out-of-cone target is withheld (negative lobe 6.13e−3) while the separately labeled display projection preserves Rec.709 Y to 8.67e−19; both Y metrics and infeasibility reasons recorded. |
+| E3 | Physical photometric, Rec.709 display and radiometric accounting distinguished | 1b, 4b | W4 | Build · Stage 4b separates observer Y, Rec.709 display Y and independent power; flat-white residuals vs independent quadrature are 8.46e−9/1.70e−10, and equal-power/equal-Y 540/650 nm controls separate by gaps 0.884–0.937. |
+| E4 | Wavelength importance sampling and strata | 4b | W4 | Build · Stage 4b mixture PDF minimum 1.65e−3 (>0), normalization residual 0 over unequal widths/counts; 64-replicate peaked-spectrum power bias 0.308% (z=1.38) with 28.2× variance reduction (RGB 6.4×). |
+| E5 | Coupled bundles and covariance accounting | 4b | W4, W5 | Compare · Stage 4b shared-prefix audit keeps marginal mean gap 2.77% and shows naive diagonal variance 82.7% below coupled variance (max correlation 0.987); at 41.15° incidence 3 TIR + 3 transmitted lanes split into 4 branches (2.013° transmitted spread). |
+| E6 | Spectral first-bounce material response | 4b | W4 | Compare · Stage 4b spectral-first matches Stage 4a exact events to ≤4.4e−19; narrowband post-projection errors are 0.653 (Lambert), 0.124 (coupled) and 0.132 (Charlie); metamer post-projection gaps ≤1.3e−18 while spectral-first relative gaps are 0.662/0.126/0.112. |
+| E7 | Neutral, coloured, dispersive, mixed references | 1b, 4b | W4 | Verify · Stage 4b neutral round-trip 0 (integrated dual residual 8.02e−8); coloured/mixed independent-reference projection errors 2.86e−11/4.23e−10; BK7 and Cauchy prism sweeps monotonic with 0.02723/0.02707 rad red→violet spread; mono, equal-power and equal-Y controls recorded. |
+| E8 | Bounded spectral multi-bounce diffuse experiment | 4b | W4, W6 | Compare · Stage 4b 3-node cavity converges in 26 bounces (residual 8.27e−11), spectral radius 0.427, condition 3.308; RGB-collapsed drift 0.0610 and saturation drift 0.0275; production D1 unchanged. |
 | E9 | Preserve D1 RGB and incumbent G3 behavior | 4c | W3, W4 | Verify · off-path regression and unchanged ordinary model |
-| E10 | Joint-field versus separate-channel spectral reconstruction | 4b | W4 | Compare · separate versus joint projection, signed difference |
+| E10 | Joint-field versus separate-channel spectral reconstruction | 4b | W4 | Compare · Stage 4b linear joint vs separate difference is 0; nonnegative display projection applied jointly vs per part gives signed difference [−2.14e−3, 7.61e−4, −1.24e−3]; negative lobes preserved without clamping. |
 | E11 | Local and propagated caustic colour agree | 3c, 4c | W4, W7 | Verify · identical response policy and propagated RHS |
 | E12 | Bounded spectral projection and spectral first-bounce composition decided on evidence | 4c | W4 | Compare · U1 factorial evidence and owner-visible images |
 | E13 | Sufficient spectral products and relighting under material changes | 1b, 4a | W4 | Verify · Stage 4a equal-four-moment witness with unequal reflected spectra and same-basis spectral Lambert relight error ≤1.8e−16; independent Stage 1b suite remains owning acceptance |
-| E14 | Wavelength continuity through dispersive eye suffixes | 4b, 4c | W4 | Compare · common-node quadrature versus RGB boundary, one dual |
-| E15 | Universal positive-bin conversion and per-wavelength clamp | 4b | W4 | Exclude · fixed bins do not guarantee gamut or prism order, quantify bin error |
+| E14 | Wavelength continuity through dispersive eye suffixes | 4b, 4c | W4 | Compare · Stage 4b common-node join uses 1 final dual projection; quadrature error converges 2.11e−4→2.52e−5→3.88e−6 (32/64/128 nodes); RGB-boundary error 0.230 with 1790/2016 prism-order hue inversions; 1024-sample replay z=0.57; real-fixture integration remains 4c. |
+| E15 | Universal positive-bin conversion and per-wavelength clamp | 4b | W4 | Exclude · Stage 4b retained negative control: clamp mean relative error 0.169 and lost negative-lobe mass 2.49e−2; 3→64 bins mean error 2.73→0.197 with 3-bin prism collapse 37 pairs, max deviation error 8.07e−3 rad and 35/68 hue-order inversions; 15/15 lines out of gamut. |
 
 ### F · Hybrid and directional ownership
 
@@ -771,3 +771,141 @@ preserving Q/U term classes and absolute-dual error bounds. Stage 4b owns spectr
 projection, dispersive-eye-suffix replay and wet/coverage integration; Stage 4c owns U4
 presentation and verification on real material fixtures. No Stage 2c shared contract or worker,
 page, progressive or statistics module was touched.
+
+## Stage 4b checkpoint record (2026-12-17)
+
+**Implementation.** Adds pure spectral modules under `apps/editor/src/lib/render/g4/`:
+`spectral-moments.ts`, `spectral-projection.ts`, `spectral-sampling.ts`,
+`spectral-references.ts`, `spectral-bundles.ts`, `spectral-response.ts`,
+`spectral-multibounce.ts`, `spectral-eye-suffix.ts`, `spectral-positive-bins.ts` and
+`spectral-wet.ts`, plus `stage-4b-qualification.ts`, `stage-4b-qualification.test.ts`,
+`spectral-contracts.test.ts` and the CLI runner `apps/editor/tests/e2e/g4-stage-4b/run.ts`.
+Stage 4a `response*.ts` files are unchanged (frozen API consumed as-is). Stage 3a paths
+(`diffuse/**`, `receiver-*.ts`, `forward-*.ts`, `optics/bounded-*.ts`, `optics/capacity.ts`,
+`g4/ownership*.ts`) and Stage 3b/3c, UI, schema and persistence files are untouched. Spectral
+projections keep signed Rec.709 dual weights and are never gated on `minResponse >= 0`; negative
+narrowband channels are valid signed field values.
+
+**Obligation evidence.**
+
+- **E1 signed dual reconstruction:** accumulate signed linear moments with zero per-score,
+  per-sample or per-pass clamping. All 7/7 narrowband fixture lines have negative dual lobes
+  (e.g. 520 nm dual `[-6.131e−3, 1.252e−2, 5e−5]`). Negative-control clamping bias is 1.37e−2
+  per-sample (aggregate) and 6.13e−3 for both single-line per-sample and per-pass clamping;
+  signed/additive linearity residual is 0 and single-line moment identity residual is 0.
+- **E2 basis-consistent projection:** flat-white and in-gamut feasible targets project with
+  zero dual/Y residual (power residual −4.80e−6 / −3.34e−6). The 520 nm narrowband target is
+  infeasible outside the nonnegative basis cone (negative lobe 6.13e−3, negative basis index 0)
+  and is withheld (`projectedRgb`/`basisCoefficients` null) with both observer Y (6.61e−3) and
+  Rec.709 Y (7.65e−3) reported. The separately labeled display projection clamps to
+  `[0, 0.01035, 0.00343]` and preserves Rec.709 Y to 8.67e−19. Negative-Y (`yPre = −0.3291`)
+  and zero-Y nonzero-chroma targets are withheld; black remains feasible.
+- **E3 accounting separation:** observer Y, Rec.709 display Y and independent radiometric power
+  are separate fields. Flat-white independent residuals are 8.46e−9 (observer) and 1.70e−10
+  (display). Equal-power 540/650 nm lines differ by 0.884 (observer Y) and 0.937 (display Y);
+  equal-observer-Y and equal-display-Y pairs differ by 0.884 and 0.937 in power.
+- **E4 defensive sampling and strata:** importance knots (5 nm grid, 0.25 uniform floor)
+  over unequal strata widths/counts (100/100/120/80 nm; 48/32/48/16 samples) give PDF minimum
+  1.65e−3 (>0), normalization residual 0, selection-probability sum 1 and uniform-floor
+  estimator exactly 400 in unit tests. On the peaked spectrum, 64-replicate power bias is
+  −0.1803 (0.308%, z=1.38) with importance variance 1.096 vs 30.947 uniform (ratio 0.0354,
+  28.2× reduction); RGB projection relative bias is 0.0178 with variance ratio 0.155 (6.4×).
+- **E5 coupled bundles:** shared-prefix covariance simulation over 2048 replicates preserves
+  lane weights and means (max marginal mean gap 2.77%; theoretical 0.657%). Coupled bundle
+  variance 0.15027 vs naive diagonal 0.02605 and independent 0.02607 (naive underestimate
+  fraction 0.827; max off-diagonal correlation 0.987). Cauchy glass→air incidence 41.15°
+  yields 3 TIR and 3 transmitted lanes, 4 post-interface branches (3 splits), shared prefix
+  geometry, 0.03513 rad (2.013°) max transmitted angle spread and 0.901 m endpoint separation.
+- **E6 spectral-first material response:** spectral Lambert consumes Stage 4a
+  `spectralBasisDual`/`spectralBasis` moments and matches exact Stage 4a events to 4.34e−19;
+  narrowband post-projection relative error is 0.6527. Coupled and Charlie U terms match exact
+  events to ≤2.17e−19; spectral-product errors are 0.1244 and 0.1323. Metamer pairs keep equal
+  incident power and dual (differences 0 and 3.47e−18) with post-projection gaps ≤1.30e−18,
+  while post-projection relative errors are 0.189/0.753 (Lambert), 0.058/0.072 (coupled) and
+  0.051/0.064 (Charlie); spectral-first relative gaps are 0.662/0.126/0.112.
+- **E7 neutral/coloured/dispersive/mixed references:** flat exact round-trip residual is 0
+  (integrated dual residual 8.02e−8); flat white spectral-first vs post equal exactly. Coloured
+  spectral-first matches independent Gauss–Legendre reference to relative error 2.86e−11
+  (observer 8.98e−9, display 5.88e−12, power 1.63e−11) while post-projection spectral-product
+  error is 0.0511. BK7 Sellmeier and Cauchy prism sweeps are fully transmitting and monotonic
+  with zero inversions and red→violet spread 0.02723/0.02707 rad (indices 1.51306→1.53085 /
+  1.51317→1.53085). Mixed dispersive+broadband matches reference to 4.23e−10 and component-sum
+  residual 1.61e−15. Monochromatic 520 nm, equal-power and equal-Y controls are recorded.
+- **E8 bounded multi-bounce:** 3-node, 8-wavelength spectral cavity (50 nm midpoints over
+  380–780 nm) converges in 26 bounces (max residual 8.27e−11), max spectral radius 0.427,
+  condition number 3.308 and per-node feedback gains [0.301, 0.351, 0.328]. RGB-collapsed
+  multi-bounce drifts by relative error 0.0610, saturation drift 0.0275 and colour-bleeding
+  drift 0.0610. This is a bounded per-node radiosity experiment only; production D1 was not
+  modified.
+- **E10 joint vs separate fields:** linear joint and separate signed sums are identical
+  (difference 0, exact signed cancellation). Applying the nonnegative display projection
+  jointly vs per part gives signed difference
+  `[-2.140e−3, 7.610e−4, -1.236e−3]` (max 2.140e−3); joint and per-part negative lobes are
+  preserved unclamped. The nonlinear difference is retained as a signed diagnostic, not
+  hidden by clamping.
+- **E14 dispersive eye suffix:** a 64-node uniform shared-domain quadrature joins on common
+  nodes with one final dual projection; quadrature relative error vs independent reference
+  converges 2.11e−4 → 2.52e−5 → 3.88e−6 for 32/64/128 nodes (one dual projection each). The
+  naive RGB-boundary control projects twice and has relative error 0.2303, signed difference
+  `[0.02147, -0.04573, 0.00922]`, hue error up to 178.0° (mean 75.7°) and 1790/2016 circular
+  prism-order inversions. Seeded 1024-sample replay has relative error 0.0131 vs join (z=0.57,
+  one dual projection per sample). Real-fixture integration remains Stage 4c.
+- **E15 excluded negative controls:** per-wavelength clamping over 15 lines (15/15 out of
+  gamut) has max/mean relative error 0.699/0.169, lost negative-lobe mass 2.49e−2 and 1/105
+  prism-order hue inversions. Fixed positive bins over 3/6/8/12/16/24/32/64 bins have mean
+  relative errors 2.73/1.15/0.427/0.376/0.378/0.299/0.215/0.197; 3 bins collapse 37 prism-order
+  pairs (0 strict inversions, max deviation error 8.07e−3 rad, 35/68 hue-order inversions),
+  16 bins still collapse 2 pairs, and even 64 bins retain 0.197 mean line error and 1/105 hue
+  inversion. Disposition remains **Exclude**; these paths are retained only as measured
+  negative evidence.
+- **Wet film coverage contract (Stage 4a handoff, self-contained):** `spectral-wet.ts` binds
+  C2 `wetBsdf` and dry/porous/nonporous diffuse evaluation through exact Stage 4a response
+  shading in g4/ only. Porous wet coverage 1 changes diffuse output by relative gap 0.1907;
+  nonporous film changes by 0.0242; porous vs nonporous gap is 0.1764; coverage sweep gaps are
+  0/0.0477/0.0953/0.1430/0.1907 with blend residual 0 at every step. Both paths report
+  `exactC2 = true`, `dryDescriptorRepresentable = false` and `materialAdmission = 'stage-4c'`.
+  No `SurfaceShading` or `response*.ts` field/signature was changed; Stage 4c owns optional wet
+  metadata, producer admission, descriptor/moment extension and wet-fixture requalification.
+- **Fail-closed guards:** 38 guards are listed and all reject in the qualification report:
+  wavelength/measure validation, invalid quadrature/step, non-finite signed duals, non-positive
+  mix floor, negative/zero importance, knot coverage, strata gaps/overlaps/domain/duplicate ids,
+  zero sample counts, uniform count/range, marginal-weight normalization, incidence/replicate
+  validation, eye-suffix domain/node-set/node-wavelength/selection-probability mismatches,
+  invalid replay uniforms, invalid bin counts/ranges, non-contractive or non-converged
+  multi-bounce, quadrature normalization, wet coverage model/coverage/metalness/direction,
+  Lambert RGB-moment and albedo rejection, U descriptor material mismatch, and explicit
+  infeasible projection flags (outside cone, negative Y, zero-Y chromatic).
+
+**Decision.** Retain the Stage 4b spectral contracts and evaluators as the candidate baseline:
+continuous signed dual reconstruction (E1), basis-consistent nonnegative projection with explicit
+infeasibility (E2), separated observer/display/radiometric accounting (E3), defensive stratified
+wavelength sampling (E4), coupled bundle covariance and divergence accounting (E5), spectral-first
+Lambert/coupled/Charlie response (E6), independent neutral/coloured/dispersive/mixed references
+(E7), bounded multi-bounce evidence only (E8), joint/separate signed reconstruction comparison
+(E10) and common-node dispersive eye suffix with one final dual projection plus replay (E14).
+Keep E15 positive bins and per-wavelength clamping excluded. Keep the wet-film coverage bridge
+self-contained in `g4/spectral-wet.ts` with the explicit Stage 4c material-admission handoff.
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-4b/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4
+npm run check -w @portfolio/editor
+npm run check:docs
+npx biome check apps/editor/src/lib/render/g4
+npm run test:arch
+git diff --check
+```
+
+**Limitations and downstream handoff.** Qualification is deterministic synthetic evidence, not
+an independent acceptance package. Stage 3a/3b transport, eye walk, tile compositing and
+worker/page integration are not implemented or required here; all Stage 4b modules are pure
+contracts where Stage 3 owns production transport. Multi-bounce is bounded per-node radiosity,
+not a D1 operator change; runtime, GPU residency and worker high-water are not measured. Wet
+film coverage is not in G3 `SurfaceShading`: material admission, optional field plumbing and
+real-fixture requalification are handed to Stage 4c. Stage 4c also owns U1 factorial comparison
+(on matched real fixtures), U4 presentation/verification, E9 incumbent D1/G3 regression on
+real fixtures, E11 local vs propagated caustic colour, E12 bounded spectral projection +
+spectral-first composition evidence on owner-visible images and E14 real-fixture dispersive
+suffix replay. No Stage 3a/3b/3c, UI, schema, persistence or worker files were changed.
