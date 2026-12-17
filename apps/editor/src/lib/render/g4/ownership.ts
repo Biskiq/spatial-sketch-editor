@@ -420,7 +420,7 @@ export function createOwnershipLedger(
 		if (record.lifecycle === 'released') return { ok: true, status: 'already-released' };
 		record.lifecycle = 'released';
 		state.residents.delete(handle.holdingId);
-		if (record.onRelease) record.onRelease();
+		if (record.onRelease) record.onRelease('store-released');
 		return { ok: true, status: 'released' };
 	};
 
@@ -480,7 +480,14 @@ export function createOwnershipLedger(
 				state.reservations.delete(id);
 			}
 			const retainedHoldingIds: string[] = [];
-			for (const record of state.residents.values()) {
+			const snapshotReleased: InternalResident[] = [];
+			for (const [id, record] of state.residents.entries()) {
+				if (record.releaseOnSnapshotAdvance) {
+					record.lifecycle = 'released';
+					state.residents.delete(id);
+					snapshotReleased.push(record);
+					continue;
+				}
 				if (record.lifecycle === 'current') {
 					record.lifecycle = 'retained';
 					record.allocationPlan = buildResidentPlan(
@@ -491,6 +498,7 @@ export function createOwnershipLedger(
 				}
 				if (record.lifecycle === 'retained') retainedHoldingIds.push(record.handle.holdingId);
 			}
+			for (const record of snapshotReleased) record.onRelease?.('snapshot-released');
 			return freezeContract({
 				installGeneration: state.installGeneration,
 				snapshotKey: state.currentSnapshotKey,

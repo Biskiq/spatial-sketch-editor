@@ -29,9 +29,13 @@ export type InternalReservation = {
 	state: 'active' | 'revoked' | 'released' | 'consumed';
 };
 
+export type ResidentReleaseReason = 'store-released' | 'snapshot-released';
+
 export type ResidentOwnerBinding = {
 	readonly token: object;
-	readonly onRelease: () => void;
+	readonly onRelease: (reason?: ResidentReleaseReason) => void;
+	/** When true, advancing the ledger snapshot releases this holding eagerly. */
+	readonly releaseOnSnapshotAdvance?: boolean;
 };
 
 export type InternalResident = {
@@ -39,7 +43,8 @@ export type InternalResident = {
 	readonly handle: ResidentHoldingHandle;
 	readonly sourcePlan: AllocationPlan;
 	readonly ownerToken: object | null;
-	readonly onRelease: (() => void) | null;
+	readonly onRelease: ((reason?: ResidentReleaseReason) => void) | null;
+	readonly releaseOnSnapshotAdvance: boolean;
 	allocationPlan: AllocationPlan;
 	lifecycle: 'current' | 'retained' | 'released';
 };
@@ -260,7 +265,7 @@ export function commitReservationToResidentInternal(
 
 	internal.state = 'consumed';
 	state.reservations.delete(handle.reservationId);
-	let replacedExternalCallback: (() => void) | null = null;
+	let replacedExternalCallback: ((reason?: ResidentReleaseReason) => void) | null = null;
 	if (internal.replacesResidentId) {
 		const prior = state.residents.get(internal.replacesResidentId);
 		if (prior && prior.lifecycle !== 'released') {
@@ -284,6 +289,7 @@ export function commitReservationToResidentInternal(
 		sourcePlan: internal.retainedSourcePlan,
 		ownerToken: owner?.token ?? null,
 		onRelease: owner?.onRelease ?? null,
+		releaseOnSnapshotAdvance: owner?.releaseOnSnapshotAdvance === true,
 		allocationPlan: residentPlan,
 		lifecycle: 'current',
 	};
@@ -370,6 +376,7 @@ export function admitResidentHoldingInternal(
 		sourcePlan: freezeContract(planInput),
 		ownerToken: owner?.token ?? null,
 		onRelease: owner?.onRelease ?? null,
+		releaseOnSnapshotAdvance: owner?.releaseOnSnapshotAdvance === true,
 		allocationPlan: residentPlan,
 		lifecycle,
 	};
