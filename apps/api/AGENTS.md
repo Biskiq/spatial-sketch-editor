@@ -15,7 +15,8 @@ shapes belong to their codecs; persistence is
   versions and mixed roots without conversion.
 - Model and image bytes stay in private object storage with metadata and
   ownership in Postgres. Public releases expose visitor delivery only.
-- CI certifies `npm run check:api` and zero-skip DB-backed `npm run test:api`.
-  Locally, run `npm run dev:local` first, then `npm run test:api:local` to run
-  the API contracts against its PostgreSQL. Pass a test file after `--` to
-  focus it, for example `npm run test:api:local -- tests/save.test.mjs`.
+- The merge gate certifies `npm run check:api` and, when routed, zero-skip
+  DB-backed `npm run test:api`. Locally, run `npm run dev:local` first, then
+  `npm run test:api:local` to run the API contracts against its PostgreSQL. Pass
+  a test file after `--` to focus it, for example
+  `npm run test:api:local -- tests/save.test.mjs`.
