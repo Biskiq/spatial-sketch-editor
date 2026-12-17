@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * LF2 — presentation is separate from optical computation.
  *
