@@ -5,10 +5,10 @@ Apple M2, headless Chromium with WebGPU on Metal and the WebGL2 fallback. Only
 the Apple M2 was available; wall times are load-sensitive (the machine shared
 8 cores with other applications, load average 5–70) and the raw JSON is the
 authoritative record. Commands, harness files and raw runs are in the
-[I2 qualification harness](../../../apps/editor/tests/e2e/i2-qualification/README.md),
-with node evidence in [`evidence/node.json`](../../../apps/editor/tests/e2e/i2-qualification/evidence/node.json)
-and mounted runs in [`evidence/webgpu/`](../../../apps/editor/tests/e2e/i2-qualification/evidence/webgpu)
-and [`evidence/webgl2/`](../../../apps/editor/tests/e2e/i2-qualification/evidence/webgl2).
+[I2 qualification harness](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i2-qualification/README.md),
+with node evidence in [`evidence/node.json`](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i2-qualification/evidence/node.json)
+and mounted runs in [`evidence/webgpu/`](https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i2-qualification/evidence/webgpu)
+and [`evidence/webgl2/`](https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i2-qualification/evidence/webgl2).
 The specification is [I2 in the instrument plan](./instrument.md#i2--bounded-residency-prepared-reading-and-grand-hall-acceptance);
 the handoff it consumes is [I1's](./i1-qualification.md#i2-handoff).
 

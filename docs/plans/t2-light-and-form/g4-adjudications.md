@@ -96,7 +96,7 @@ uses a 250 ms rest delay, a settled serial and `endedFor`. [Diffuse host](../../
 can return null during a solve. The current closure-presence check does not pin a particular
 G4 generation. Extend keys and test cancellation in [the worker](../../../apps/editor/src/lib/render/optics/scene.worker.ts),
 synchronous final chunks, middle passes, render replacement and retry. Re-run the
-[G3 qualification](../../../apps/editor/tests/e2e/g3-optics/README.md) and compare on/off.
+[G3 qualification](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/g3-optics/README.md) and compare on/off.
 
 ## Normalization, energy and reconstruction
 

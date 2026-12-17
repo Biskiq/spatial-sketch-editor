@@ -76,7 +76,7 @@ Two further defects surfaced only once the canvas was qualified:
 
 ### After: final-canvas qualification
 
-[`lf-ground-qualification`](../../../apps/editor/tests/e2e/lf-ground-qualification/README.md),
+[`lf-ground-qualification`](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/lf-ground-qualification/README.md),
 production Stage canvas with an open courtyard (the exterior lattice boundary) and a sealed room.
 Final sRGB, WebGPU and WebGL2 × Calibrated and Spatial, all four pass:
 

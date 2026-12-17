@@ -239,7 +239,7 @@ table's absolute candela, and only an explicit flux edit renormalizes. Group tem
 Area as an unshadowed analytic `RectAreaLight` with a decorative, non-emitting luminous face that
 shares its source id, and a profiled Point as the isotropic Point of equal flux. The settled
 transport (D1) samples the true rectangle and profile with finite shadow segments; see
-[G1 qualification](../../apps/editor/tests/e2e/g1-qualification/README.md).
+[G1 qualification](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/g1-qualification/README.md).
 
 ## Transforms and validation
 

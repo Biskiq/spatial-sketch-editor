@@ -201,8 +201,8 @@ reference under `/material-thumbnails/` (sphere, studio, lit and Natural), recor
 recipe versions, key and sha256 in `src/lib/content/material-thumbnails.json`. They are regression
 references, not product thumbnails. `catalogueThumbnailUri` returns a file only while its key
 matches the one the current entry, size, geometry and recipe versions produce, and lookup loads no
-texture. Regenerate with `node scripts/generate-material-thumbnails.mjs` from `apps/editor` with
-`S8_GATE_BASE_URL` naming the dev server.
+texture. The generation harness was retired in P4; the historical generator is pinned at
+https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/scripts/generate-material-thumbnails.mjs.
 
 ## My Objects library
 

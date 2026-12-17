@@ -680,7 +680,7 @@ describe('D3 paired-estimator retirement and baseline lifecycle', () => {
 		const rowA = syntheticRow('receiver|a', 4);
 		const rowB = syntheticRow('receiver|b', 4);
 		const one = baselineBytes(4);
-		const stage = (rows: PairedRow[], epoch: number, cap: number) =>
+		const stage = (rows: { row: PairedRow }[], epoch: number, cap: number) =>
 			stageBaselines(rows, first, rest, radiance, undefined, epoch, '', '', 0, cap);
 		expect(one).toBeGreaterThan(0);
 		const old = stage([rowA], 1, one);

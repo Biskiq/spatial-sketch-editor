@@ -1,8 +1,9 @@
 /**
  * E1 spectral World atmosphere: photometry, identities, shadow, recipe
- * sensitivity and the consistency every consumer relies on. The browser
- * witness (tests/e2e/lf-ground-qualification) covers visible output; the
- * independent reference (tests/e2e/e1-qualification/reference) covers accuracy.
+ * sensitivity and the consistency every consumer relies on. The historical
+ * browser witness and independent reference at commit 7bba11020 cover visible
+ * output and accuracy; their evidence is pinned at
+ * https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e.
  */
 import { describe, expect, it } from 'vitest';
 import { rec709Luminance, siteFrame, visibleDiscFraction } from '$lib/render/atmosphere';

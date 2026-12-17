@@ -2,7 +2,8 @@
  * The curated catalogue's 320×320 sample-tile masters.
  *
  * One master per entry, drawn by the inspection host's `sample-tile/2` recipe
- * and committed with a manifest (`scripts/generate-material-tiles.mjs`). A row
+ * and committed with a manifest. The historical generator
+ * (`scripts/generate-material-tiles.mjs` at commit 7bba11020) was retired in P4. A row
  * is used only while its key equals the key the current entry, its framing
  * hint and every recipe version produce, so a changed entry has no master
  * rather than a stale one, and the picture falls back to the colour swatch.

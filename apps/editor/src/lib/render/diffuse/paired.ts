@@ -6,8 +6,9 @@
  * count is not a valid integration variance estimate. The production-capable
  * paired estimator is therefore retired: no pilot, production or audit sample
  * can alter a receiver value. The research result that led to this decision is
- * preserved in `tests/e2e/d3-qualification/evidence/d3-paired-retired.json` and
- * the qualification README.
+ * preserved in the historical `d3-paired-retired.json` and qualification README
+ * at commit 7bba11020
+ * (https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d3-qualification).
  *
  * This module retains only the bounded baseline snapshot storer used by the
  * explicit `paired: 'research'` diagnostic. Each update stages a fresh snapshot

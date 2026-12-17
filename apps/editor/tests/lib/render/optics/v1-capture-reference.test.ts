@@ -479,6 +479,7 @@ describe('V1 optical capture reference', () => {
 
 		const { form } = stele;
 		const generator = form.generator;
+		if (generator.kind !== 'extrude') throw new Error('Expected extrude generator');
 		const native = evaluateFormMesh(form);
 		if (!native) throw new Error('Native form refused');
 		const root = new Group();
