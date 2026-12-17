@@ -1,10 +1,16 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runPlaceCopy, type PlaceCopyPorts } from '../../../../src/lib/authoring/studio/place-copy-journey';
 import {
 	createStudioController,
 	type StudioPorts
 } from '../../../../src/lib/authoring/studio/studio-controller.svelte';
 import type { StudioEntityRead } from '../../../../src/lib/authoring/studio/studio-model';
+import {
+	beginFormCopyTransfer,
+	copyLanded,
+	endFormCopyTransfer,
+	peekFormCopyTransfer
+} from '../../../../src/lib/authoring/adapters/scene/library/transfer';
 
 type Entity = { id: string };
 function deferred<T>() {
@@ -195,5 +201,33 @@ describe('the controller drops a transfer when the posture changes', () => {
 		gates[1]!.resolve(false);
 		await second;
 		expect(h.studio.placingCopy).toBe(false);
+	});
+});
+
+describe('form copy transfer record', () => {
+	const transfer = {
+		sourceProjectId: 'src',
+		objectId: 'form-1',
+		objectName: 'Shape',
+		itemId: 'item',
+		entityId: 'entity-transfer-copy'
+	};
+	const entity = (id: string) => ({ id });
+	afterEach(() => endFormCopyTransfer());
+
+	it('remembers the way back until ended', () => {
+		expect(peekFormCopyTransfer()).toBeNull();
+		beginFormCopyTransfer(transfer);
+		expect(peekFormCopyTransfer()).toEqual(transfer);
+		expect(peekFormCopyTransfer()).toEqual(transfer);
+		endFormCopyTransfer();
+		expect(peekFormCopyTransfer()).toBeNull();
+	});
+
+	it('completes only when the exact insertion entity id lands', () => {
+		expect(copyLanded(transfer, [entity('other'), entity(transfer.entityId)])).toBe(true);
+		expect(copyLanded(transfer, [entity('other')])).toBe(false);
+		expect(copyLanded(transfer, [entity('entity-new-shape')])).toBe(false);
+		expect(copyLanded({ ...transfer, entityId: '' }, [entity(transfer.entityId)])).toBe(false);
 	});
 });

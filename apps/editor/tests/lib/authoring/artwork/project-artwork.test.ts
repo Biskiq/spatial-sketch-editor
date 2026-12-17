@@ -10,6 +10,13 @@ import {
 } from '$lib/authoring/artwork/project-artwork';
 import { createVerifiedProjectImageCache } from '$lib/authoring/artwork/project-image-cache';
 import { finishImageLabel, finishImageWarning } from '$lib/authoring/look/finish-image.svelte';
+import { artworkSelectionGeometry } from '$lib/authoring/artwork/artwork-overlay';
+import {
+	ARTWORK_TRIM_DISPLAY_EDGE,
+	ARTWORK_TRIM_SOURCE_EDGE,
+	artworkTrimDisplayBox,
+	artworkTrimSourceScale
+} from '$lib/authoring/artwork/artwork-trim-display';
 import { verifyArtworkDecode } from '$lib/render/artwork/artwork-decode';
 import { imageSha256 } from '$lib/render/artwork/image-digest';
 import { ProjectPersistenceError, type ProjectApi, type ProjectAssetMetadata } from '$lib/platform/project-persistence';
@@ -334,5 +341,51 @@ describe('Finish images through the shared project importer (D3)', () => {
 		expect(finishImageWarning(256, 256)).toBeNull();
 		expect(finishImageLabel('Brick wall.png')).toBe('Brick wall');
 		expect(finishImageLabel('.png')).toBe('Image');
+	});
+});
+
+describe('Artwork selection polygon', () => {
+	const square = [
+		{ x: 100, y: 100 },
+		{ x: 100, y: 200 },
+		{ x: 200, y: 200 },
+		{ x: 200, y: 100 }
+	];
+	const sizes = { imageWidthCm: 180, imageHeightCm: 101.3, framedWidthCm: 191.6, framedHeightCm: 113.2 };
+
+	it('pushes every corner outward and keeps image-size tags, adding the framed reading only during a drag', () => {
+		const selected = artworkSelectionGeometry(square, sizes, false);
+		expect(selected.corners).toHaveLength(4);
+		expect(selected.corners[0]!.x).toBeCloseTo(100 - 6 / Math.SQRT2, 6);
+		expect(selected.corners[2]!.x).toBeCloseTo(200 + 6 / Math.SQRT2, 6);
+		expect(selected.tags.map((tag) => tag.id)).toEqual(['bottom', 'right']);
+		expect(selected.tags[0]).toMatchObject({ text: '180.0 cm' });
+		expect(selected.tags[1]).toMatchObject({ text: '101.3 cm' });
+
+		const dragging = artworkSelectionGeometry(square, sizes, true);
+		expect(dragging.tags).toHaveLength(1);
+		expect(dragging.tags[0]!.text).toBe('180.0 × 101.3 cm · framed 191.6 × 113.2');
+	});
+
+	it('draws a stand-off polygon but no tags when fewer than four corners project', () => {
+		const partial = artworkSelectionGeometry(square.slice(0, 2), sizes, false);
+		expect(partial.tags).toEqual([]);
+		expect(partial.polygon.length).toBeGreaterThan(0);
+	});
+});
+
+describe('Crop and Straighten source display', () => {
+	it('fills the long edge and preserves the source aspect in both orientations', () => {
+		for (const aspect of [0.25, 0.5, 1, 2, 3]) {
+			const box = artworkTrimDisplayBox(aspect);
+			expect(Math.max(box.width, box.height)).toBe(ARTWORK_TRIM_DISPLAY_EDGE);
+			expect(box.width / box.height).toBeCloseTo(aspect, 10);
+		}
+	});
+
+	it('bounds the transient display decode and never upscales it', () => {
+		expect(artworkTrimSourceScale(4096, 2731)).toBeCloseTo(ARTWORK_TRIM_SOURCE_EDGE / 4096, 12);
+		expect(artworkTrimSourceScale(130, 90)).toBe(1);
+		expect(artworkTrimSourceScale(0.1, 0.1)).toBe(1);
 	});
 });

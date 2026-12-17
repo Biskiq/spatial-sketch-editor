@@ -10,20 +10,14 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
+import { EDITOR_ROOT } from '../../../helpers/import-closure';
 import {
 	LINEAR_TO_SRGB,
 	encodeSnapshotPixels,
 	linearByteToSrgbByte
 } from '$lib/authoring/stage/snapshot-image';
-import { EDITOR_ROOT } from '../../../helpers/import-closure';
-
-/** The vitest root is `apps/editor`; the same read the render guards use. */
-function source(path: string): string {
-	return readFileSync(resolve(EDITOR_ROOT, path), 'utf8');
-}
 
 describe('linear readback to sRGB', () => {
 	it('encodes the values the snapshot path depends on', () => {
@@ -93,15 +87,17 @@ describe('encodeSnapshotPixels', () => {
 
 /**
  * The encoder is only the fix if the Stage's one snapshot host uses it. This is
- * the call-site proof: the component holds no `putImageData` of its own.
+ * the narrow call-site proof: the component holds no pixel writer of its own.
  */
+function source(path: string): string {
+	return readFileSync(resolve(EDITOR_ROOT, path), 'utf8');
+}
+
 describe('the snapshot host uses the shared writer', () => {
 	const host = source('src/lib/authoring/stage/shell/StageSnapshotRenderer.svelte');
 
-	it('imports and calls snapshotDataUrl', () => {
-		expect(host).toMatch(
-			/import \{ snapshotDataUrl \} from '\.\.\/snapshot-image'/
-		);
+	it('imports and calls snapshotDataUrl with the frame encoding', () => {
+		expect(host).toMatch(/import \{ snapshotDataUrl \} from '\.\.\/snapshot-image'/);
 		expect(host).toContain(
 			"return snapshotDataUrl(frame.pixels, frame.width, frame.height, frame.encoding === 'srgb8');"
 		);

@@ -23,6 +23,14 @@ import {
 	EMPTY_CHAIN_DRAFT,
 } from '$lib/authoring/adapters/layout/chain';
 import { inkTargetAt, type InkTargetState } from '$lib/authoring/adapters/layout/ink-targeting';
+import {
+	classifyInkPointerTarget,
+	offsetAlongWall,
+	pointAlongWall,
+	pointOnWallCenterline,
+	projectedWallLength,
+	type ProjectedWall
+} from '$lib/authoring/adapters/layout/ink';
 import { projectedScene } from '$lib/authoring/adapters/layout/stage-pointer';
 import { captureFor } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
@@ -259,5 +267,47 @@ describe('ML11b — Ink targeting never crosses a base', () => {
 		expect(inkTargetAt(raised.state, context, css)).toMatchObject({
 			target: { kind: 'junction', junctionId: mezzanineJunction.id },
 		});
+	});
+});
+
+describe('curved Ink hit test', () => {
+	const SPAN = Math.hypot(5, 3);
+	const curved: ProjectedWall = {
+		id: 'wall-curve',
+		startCss: [0, 0],
+		endCss: [100, 0],
+		start: [0, 0],
+		end: [10, 0],
+		path: [
+			[0, 0],
+			[5, 3],
+			[10, 0]
+		],
+		pathCss: [
+			[0, 0],
+			[50, 30],
+			[100, 0]
+		]
+	};
+
+	it('names the curved body the Stage drew and rejects the endpoint chord', () => {
+		expect(classifyInkPointerTarget({ css: [50, 30], junctions: [], walls: [curved] })).toEqual({
+			kind: 'host',
+			wallId: 'wall-curve'
+		});
+		// The chord's midpoint is 30 CSS px from the drawn curve: outside the 6 px
+		// Wall tolerance, so it must never be reported as a host.
+		expect(classifyInkPointerTarget({ css: [50, 0], junctions: [], walls: [curved] })).toBeNull();
+	});
+
+	it('projects the split point, arc-length offset and inverse point on the curve', () => {
+		const split = pointOnWallCenterline(curved, [5, 5]);
+		expect(split[0]).toBeCloseTo(5, 6);
+		expect(split[1]).toBeCloseTo(3, 6);
+		expect(projectedWallLength(curved)).toBeCloseTo(SPAN * 2, 6);
+		expect(offsetAlongWall(curved, [5, 3])).toBeCloseTo(SPAN, 6);
+		const inverse = pointAlongWall(curved, SPAN);
+		expect(inverse[0]).toBeCloseTo(5, 6);
+		expect(inverse[1]).toBeCloseTo(3, 6);
 	});
 });

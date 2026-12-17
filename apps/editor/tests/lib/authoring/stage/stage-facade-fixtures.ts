@@ -1,17 +1,16 @@
 /**
- * Shared prelude for the `stage-facade.*` suites.
+ * Shared prelude for the `stage-facade` suites.
  *
- * Ten feature files exercise the same consumer boundary, so they share one
- * fixture set: a real closed enclosure (and a door-opening variant) built
- * through the retained chain planner, admitted through the one admission path,
- * and mounted in the host's own order. The registration/order/notification
- * witness that used to be copied byte-for-byte into every file now lives once,
- * in `stage-facade.s03-facade-dispatch-to-the-layout.test.ts`.
- *
- * This module is a fixture, not a test: it has no case of its own.
+ * A real closed enclosure (and a door-opening variant) built through the retained
+ * chain planner, admitted through the one admission path, and mounted in the
+ * host's own order.
  */
 import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain } from '@portfolio/layout-core/wall';
+import {
+	createEmptyWallFirstLayoutDocument,
+	planCreateWallFirstOpening,
+	planWallChain
+} from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
@@ -25,7 +24,7 @@ import { createStageFacade, type StageFacade } from '$lib/authoring/stage/stage-
 import { STARTER_ENCLOSURE_POINTS } from '$lib/authoring/stage/starter-gallery';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
-export const PROJECT_ID = 'project-stage-facade';
+const PROJECT_ID = 'project-stage-facade';
 export const RECT = { left: 0, top: 0, width: 1280, height: 720, devicePixelRatio: 1 };
 
 /** A real closed enclosure through the retained chain planner: no literal topology. */
@@ -45,7 +44,7 @@ export async function enclosureProject(
 }
 
 /** The enclosure with one door opening, so its first Wall has two solid spans. */
-export async function enclosureWithDoor(profile: 'rectangular' | 'rounded' | 'pointed' = 'rectangular'): Promise<ProjectEnvelope> {
+export async function enclosureWithDoor(): Promise<ProjectEnvelope> {
 	const base = await enclosureProject(STARTER_ENCLOSURE_POINTS);
 	const baseLayout = base.units.layout.data;
 	const wallId = baseLayout.walls[0]!.id;
@@ -54,7 +53,7 @@ export async function enclosureWithDoor(profile: 'rectangular' | 'rounded' | 'po
 		{
 			wallId,
 			kind: 'door',
-			profile,
+			profile: 'rectangular',
 			offset: 0.5,
 			width: 1,
 			height: 2.1,
@@ -70,7 +69,7 @@ export async function enclosureWithDoor(profile: 'rectangular' | 'rounded' | 'po
 let revisionCounter = 0;
 
 /** A fresh acceptance context, as the route host supplies per boot. */
-export function admissionContext(projectId: string = PROJECT_ID): AdmissionContext {
+function admissionContext(projectId: string = PROJECT_ID): AdmissionContext {
 	revisionCounter += 1;
 	return {
 		sessionEpoch: `session-${revisionCounter}`,
@@ -82,7 +81,6 @@ export type Mounted = {
 	readonly facade: StageFacade;
 	readonly session: StageSession;
 	readonly snapshot: StageReadSnapshot;
-	readonly revision: number;
 };
 
 /** The host's own mount order: admit, replace the session, then create the facade. */
@@ -90,12 +88,19 @@ export async function mount(document?: ProjectEnvelope, withLayoutPicker = true)
 	const source = document ?? (await enclosureProject(STARTER_ENCLOSURE_POINTS));
 	const context = admissionContext(source.id);
 	const admitted = await admitSource(source, context);
-	if (admitted.kind !== 'admitted') throw new Error(`the fixture source was not admitted: ${JSON.stringify(admitted)}`);
+	if (admitted.kind !== 'admitted') {
+		throw new Error(`the fixture source was not admitted: ${JSON.stringify(admitted)}`);
+	}
 	const session = createStageSession({ sessionEpoch: context.sessionEpoch });
 	session.replace(admitted.snapshot);
 	const facade = createStageFacade({ snapshot: admitted.snapshot, session });
-	if (withLayoutPicker) facade.registerStageAdapter({ id: 'layout', pick: createPlanPickProvider(() => facade.plan()) });
-	return { facade, session, snapshot: admitted.snapshot, revision: revisionCounter };
+	if (withLayoutPicker) {
+		facade.registerStageAdapter({
+			id: 'layout',
+			pick: createPlanPickProvider(() => facade.plan())
+		});
+	}
+	return { facade, session, snapshot: admitted.snapshot };
 }
 
 /** Evaluate once at an explicit clock and keep the result as the current output. */
@@ -106,7 +111,10 @@ export function evaluate(facade: StageFacade): string {
 }
 
 /** The project-world XZ centre of one fragment's geometry, at its own elevation. */
-export function fragmentCentre(fragment: { geometry: unknown; elevationMeters: number }): [number, number, number] | null {
+export function fragmentCentre(fragment: {
+	geometry: unknown;
+	elevationMeters: number;
+}): [number, number, number] | null {
 	const geometry = fragment.geometry as
 		| { kind: 'span'; start: LayoutVec2; end: LayoutVec2 }
 		| { kind: 'polyline'; polyline: readonly LayoutVec2[] }
@@ -119,7 +127,10 @@ export function fragmentCentre(fragment: { geometry: unknown; elevationMeters: n
 				: geometry.polygon;
 	if (points.length === 0) return null;
 	const centre = points.reduce<[number, number]>(
-		(accumulator, point) => [accumulator[0] + point[0] / points.length, accumulator[1] + point[1] / points.length],
+		(accumulator, point) => [
+			accumulator[0] + point[0] / points.length,
+			accumulator[1] + point[1] / points.length
+		],
 		[0, 0]
 	);
 	return [centre[0], fragment.elevationMeters, centre[1]];

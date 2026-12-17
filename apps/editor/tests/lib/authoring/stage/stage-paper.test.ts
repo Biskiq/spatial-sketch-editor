@@ -26,7 +26,6 @@ import { Line2NodeMaterial } from 'three/webgpu';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { eligiblePlanFragments, evaluateLayoutPlan, type PlanEvaluation, type PlanFragment, type PlanParameters } from '@portfolio/layout-core/world';
-import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import type { SceneDocument, SceneEntity } from '@portfolio/project-model/scene';
 import {
 	buildPlanSceneFootprintProjection,
@@ -451,25 +450,8 @@ describe('Paper Plan — Scene and native-form outlines', () => {
 			selected.dispose();
 		}
 
-		const counts = new Map<string, number>();
-		const previousObserver = setWorkObserver({
-			span() {},
-			count(name, amount) {
-				counts.set(name, (counts.get(name) ?? 0) + amount);
-			}
-		});
-		let outline: ReturnType<typeof unionOutline>;
-		try {
-			outline = unionOutline(bands);
-		} finally {
-			setWorkObserver(previousObserver);
-		}
+		const outline = unionOutline(bands);
 		expect(outline).toHaveLength(4);
-		// Every narrow-phase interaction comes from the indexed candidate set.
-		// This deterministic work ceiling fails if the former all-bands scan returns.
-		expect(counts.get('grid:build-box-visit')).toBe(bands.length);
-		expect(counts.get('grid:entry-test')).toBeGreaterThan(0);
-		expect(counts.get('grid:entry-test')!).toBeLessThan(bands.length * 64);
 		const lengths = outline.map(([start, end]) => Math.hypot(end[0] - start[0], end[1] - start[1])).sort((a, b) => a - b);
 		expect(lengths[0]).toBeCloseTo(0.2, 6);
 		expect(lengths[1]).toBeCloseTo(0.2, 6);

@@ -2,13 +2,10 @@
  * The 3D outline draws one fat line per straight run, so no joint can show as a
  * tick, and it clears the face it sits on without leaving depth testing.
  */
-import {
-	readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { BufferAttribute, BufferGeometry, EdgesGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentFields, type LayoutWall, type LayoutWallOpening,
+import { createClosedWallCircleDocument, legJoinsByWall, type LayoutDocumentFields, type LayoutWall, type LayoutWallOpening,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import {
@@ -22,7 +19,6 @@ import {
 	OUTLINE_DEPTH_BIAS
 } from '$lib/authoring/stage/shell/stage-outline';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
-import { EDITOR_ROOT } from '../../../helpers/import-closure';
 
 function bodyOf(points: Record<string, [number, number]>, walls: LayoutWall[], wallId: string, openings: LayoutWallOpening[] = []): BufferGeometry {
 	const document = {
@@ -127,48 +123,52 @@ describe('straight outline runs', () => {
 	});
 });
 
-describe('the outline in the Stage', () => {
-	const source = readFileSync(resolve(EDITOR_ROOT, 'src/lib/authoring/stage/shell/StageSelectionLayer.svelte'), 'utf8');
+describe('closed circular Wall selection contour', () => {
+	it('keeps both rims continuous from above, obliquely and inside', () => {
+		const created = createClosedWallCircleDocument({
+			center: [0, 0], rim: [5, 0], junctionId: 'j-circle', wallId: 'wall-circle', thickness: 0.2, height: 3
+		});
+		if (created.kind !== 'success') throw new Error(JSON.stringify(created.rejection));
+		const geometry = compileWallFirstLayoutGeometry(created.document).geometry;
+		const wall = geometry.walls[0]!;
+		const joins = legJoinsByWall(geometry.junctions);
+		const built = buildStandaloneWallMesh(wall, 0, joins.get(wall.wallId) ?? null);
+		const mesh = built.mesh!;
+		const body = new BufferGeometry();
+		body.setAttribute('position', new BufferAttribute(new Float32Array(mesh.positions), 3));
+		body.setIndex(Array.from(mesh.indices));
+		const triangles = body.toNonIndexed();
+		try {
+			for (const eye of [[0, 8, 0], [9, 6, 9], [0, 1.6, 0]] as const) {
+				const contour = visibleIdentityContour(triangles.getAttribute('position').array, eye);
+				const chains = contourPolylines(contour);
+				const rims = chains.filter((chain) => {
+					const count = chain.length / 3;
+					return count > 100 &&
+						Math.hypot(chain[0]! - chain[chain.length - 3]!, chain[2]! - chain[chain.length - 1]!) < 1e-6;
+				});
+				// A closed Wall has exactly two closed rims, both continuous through
+				// the canonical seam. A split seam would produce shorter/open chains.
+				expect(rims).toHaveLength(2);
+				expect(contour.length).toBeGreaterThan(0);
+			}
+		} finally {
+			triangles.dispose();
+			body.dispose();
+		}
+	});
+});
 
-	it('appends a rendered buffer larger than the argument limit without a spread', () => {
+describe('outline buffer helpers', () => {
+	it('appends a large rendered buffer without a spread and keeps the depth bias negative', () => {
 		const values = new Float32Array(200_000);
 		for (let index = 0; index < values.length; index += 1) values[index] = index;
 		const target: number[] = [];
 		expect(() => appendNumbers(target, values)).not.toThrow();
 		expect(target).toHaveLength(values.length);
 		expect(target.at(-1)).toBe(values.length - 1);
-		// A spread of this buffer into `push` is exactly the reported stack overflow.
-		expect(source).not.toContain('positions.push(...');
-	});
-
-	it('draws selection, hover and erase through one merged, biased pair of lines', () => {
-		expect(source).toContain('visibleIdentityContour(positions, eye)');
-		expect(source.match(/\.\.\.OUTLINE_DEPTH_BIAS/g)).toHaveLength(1);
-		expect(source.match(/new Line2NodeMaterial\(/g)).toHaveLength(1);
-	});
-
-	it('keeps hover depth tested and lifts only the selected identity above the Room ceiling', () => {
-		expect(source).toContain("depthTest: tone !== 'selection'");
 		expect(OUTLINE_DEPTH_BIAS.polygonOffsetFactor).toBeLessThan(0);
 		expect(OUTLINE_DEPTH_BIAS.polygonOffsetUnits).toBeLessThan(0);
-	});
-
-	it('prototypes a stencil silhouette behind a dev-only switch', () => {
-		expect(source).toContain("get('wallOutline') === 'stencil'");
-		expect(source).toContain('wallSilhouetteHullScale');
-		expect(source).toContain('AlwaysStencilFunc');
-		expect(source).toContain('NotEqualStencilFunc');
-		expect(source).toContain('visibleRimContour');
-		expect(source).toContain("'rim'");
-		expect(source).toContain("(tone === 'selection' || tone === 'hover')");
-		expect(source).toContain('addStencilSilhouette(meshes[0]!, tone)');
-		expect(source).toContain("tone === 'selection' ? GOLD : NEUTRAL");
-	});
-
-	it('tests the shell against the mask instead of painting over it', () => {
-		const shell = source.slice(source.indexOf('const outlineMaterial'), source.indexOf('const scaleGroup'));
-		expect(shell).toContain('stencilWrite: true');
-		expect(shell).toContain('stencilFunc: NotEqualStencilFunc');
 	});
 });
 

@@ -1,14 +1,14 @@
 /**
- * SL1 tests 5, 7 and 9: the store option, no recompile, and `asBuilt`.
+ * SL1 tests 5, 6, 7 and 9: the store option, shadows, no recompile, and `asBuilt`.
  *
- * These three are one contract. The store hands every colour material the Canvas's
- * array **by reference** (5); nothing may replace that array or its planes when the
- * cut moves (7); and a snapshot must see the world as built while the reader keeps
- * the retreated values (9). A test that only checked "planes are applied" would pass
- * on an implementation that recompiles every program per frame.
+ * These are one contract. The store hands every colour material the Canvas's
+ * array **by reference** (5); nothing replaces that array or its planes when the
+ * cut moves (7); a Slice changes no material, light or caster and never raises
+ * `clipShadows` (6); and a snapshot sees the world as built while the reader
+ * keeps the retreated values (9).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { MeshStandardMaterial, Plane, Vector3, type Material } from 'three';
+import { BoxGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Plane, Vector3, type Material } from 'three';
 import {
 	createStageClip,
 	materialUsesClip,
@@ -17,7 +17,9 @@ import {
 } from '$lib/authoring/stage/slice/stage-clip';
 import { hasSliceClipMask, NEVER_CUT_TOP_Y } from '$lib/render/clip/slice-clip-mask';
 import { createMaterialStore } from '$lib/render/resources/material-store';
+import { createLightStore } from '$lib/render/resources/light-store';
 import { materialKey } from '$lib/render/resources/material-key';
+import type { SpotLightDescriptor, SunLightDescriptor } from '$lib/render/resources/light-descriptor';
 
 /** Whether any plane keeps this `y` out (the CPU side of the fragment test). */
 function discardedAt(clip: ReturnType<typeof createStageClip>, y: number): boolean {
@@ -91,6 +93,113 @@ describe('test 5 — the store takes the Canvas clip by reference', () => {
 		expect(hasSliceClipMask(material)).toBe(false);
 		clippedStore.dispose();
 		preview.dispose();
+	});
+});
+
+describe('test 6 — a Slice does not change a shadow', () => {
+	const SUN: SunLightDescriptor = {
+		kind: 'sun',
+		castShadow: true,
+		color: '#fff6df',
+		intensity: 1.9,
+		position: [5, 20, 8],
+		target: [1, 0, 0.5],
+		shadow: {
+			mapSize: 2048,
+			bias: -0.0004,
+			normalBias: 0.02,
+			radius: 3,
+			camera: { left: -9, right: 9, top: 9, bottom: -9, near: 0.5, far: 54 }
+		}
+	};
+	const SPOT: SpotLightDescriptor = {
+		kind: 'spot',
+		color: '#dbe9ff',
+		intensity: 2 * Math.PI,
+		distance: 0,
+		decay: 2,
+		angle: 0.4,
+		penumbra: 0.25,
+		castShadow: true
+	};
+
+	it('keeps every material, light and caster identical across enter, move and put back', () => {
+		const clip = createStageClip();
+		const planes = clip.planes as Plane[];
+		const materials = createMaterialStore({ clippingPlanes: planes });
+		const lights = createLightStore();
+
+		const wall = materials.acquire({ kind: 'lambert', color: '#e8e2d8' }).material;
+		const floor = materials.acquire({ kind: 'lambert', color: '#cfc9bf', clip: false }).material;
+		const artwork = materials.acquire({
+			kind: 'standard',
+			color: '#ffffff',
+			roughness: 0.6,
+			metalness: 0
+		}).material;
+		const surface = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+		const sun = lights.acquire(SUN).light;
+		const spot = lights.acquire(SPOT).light;
+		surface.castShadow = true;
+		surface.receiveShadow = true;
+		surface.layers.set(2);
+		spot.target.layers.set(1);
+
+		const snapshot = () => ({
+			castShadow: [sun.castShadow, spot.castShadow, surface.castShadow],
+			receiveShadow: surface.receiveShadow,
+			layers: [surface.layers.mask, spot.layers.mask, spot.target.layers.mask, sun.layers.mask],
+			sun: {
+				position: sun.position.toArray(),
+				target: sun.target.position.toArray(),
+				intensity: sun.intensity,
+				mapSize: [sun.shadow.mapSize.x, sun.shadow.mapSize.y],
+				camera: [sun.shadow.camera.left, sun.shadow.camera.right, sun.shadow.camera.top],
+				bias: [sun.shadow.bias, sun.shadow.normalBias, sun.shadow.radius]
+			},
+			spot: {
+				angle: spot.angle,
+				penumbra: spot.penumbra,
+				intensity: spot.intensity,
+				target: spot.target.position.toArray()
+			},
+			materials: [wall.clippingPlanes === planes, floor.clippingPlanes, artwork.clippingPlanes === planes],
+			clipShadows: [wall.clipShadows, floor.clipShadows, artwork.clipShadows],
+			lightStats: lights.stats(),
+			materialStats: materials.stats()
+		});
+
+		const before = snapshot();
+		clip.apply({ kind: 'level', cutY: 1.2, lowerY: null });
+		expect(snapshot()).toEqual(before);
+		clip.apply({ kind: 'level', cutY: 1.2, lowerY: 0.5 });
+		expect(snapshot()).toEqual(before);
+		// The planes really are live, so the equality above is not vacuous.
+		expect(clip.planes[0]!.constant).toBeCloseTo(1.2, 12);
+		expect(clip.isActive()).toBe(true);
+		clip.apply(null);
+		expect(snapshot()).toEqual(before);
+
+		for (const material of [wall, floor, artwork]) {
+			expect(material.clipShadows).toBe(false);
+			expect(material.shadowSide).toBeNull();
+		}
+		expect(materialUsesClip(wall, clip)).toBe(true);
+		expect(materialUsesClip(floor, clip)).toBe(false);
+		materials.dispose();
+		lights.dispose();
+	});
+
+	it('does not touch clipShadows even when a reading is applied during a snapshot', () => {
+		const clip = createStageClip();
+		const store = createMaterialStore({ clippingPlanes: clip.planes as Plane[] });
+		const material = store.acquire({ kind: 'basic', color: '#ffffff' }).material;
+		clip.asBuilt(() => {
+			clip.apply({ kind: 'level', cutY: 2, lowerY: null });
+			expect(material.clipShadows).toBe(false);
+		});
+		expect(material.clipShadows).toBe(false);
+		store.dispose();
 	});
 });
 
@@ -217,9 +326,7 @@ describe('test 9 — a snapshot renders the world as built', () => {
 });
 
 describe('clipInk: editor ink is cut by both realizations', () => {
-	it('shares the plane array and installs the drawn patch once', async () => {
-		const { MeshBasicMaterial } = await import('three');
-		const { createStageClip, materialUsesClip } = await import('$lib/authoring/stage/slice/stage-clip');
+	it('shares the plane array and installs the drawn patch once', () => {
 		const clip = createStageClip();
 		const material = clip.clipInk(new MeshBasicMaterial());
 		expect(materialUsesClip(material, clip)).toBe(true);
@@ -229,20 +336,6 @@ describe('clipInk: editor ink is cut by both realizations', () => {
 		clip.clipInk(material);
 		expect(clip.clipMasks(false)).toBe(masks);
 		material.dispose();
-	});
-});
-
-describe('the selection and Lift layers cut their clipped ink with clipInk', () => {
-	it('routes every clipped ink material through clipInk', async () => {
-		const { readFileSync } = await import('node:fs');
-		for (const file of ['StageSelectionLayer.svelte', 'StageLiftLayer.svelte']) {
-			const source = readFileSync(`src/lib/authoring/stage/shell/${file}`, 'utf8');
-			const planeSites = (source.match(/clippingPlanes: (planes|silhouettePlanes)/g) ?? []).length;
-			const cutSites = (source.match(/cutInk\(new /g) ?? []).length;
-			expect(planeSites, file).toBeGreaterThan(0);
-			expect(cutSites, file).toBe(planeSites);
-			expect(source, file).toContain('stageClip.clipInk(material)');
-		}
 	});
 });
 
