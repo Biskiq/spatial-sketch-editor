@@ -165,19 +165,6 @@ describe('the canonical material key', () => {
 		expect(materialKey({ kind: 'basic', color: 0xe7e4dd })).toBe(materialKey({ kind: 'basic', color: '#e7e4dd' }));
 	});
 
-	it('keeps a shadow catcher one key however its off offset is spelled', () => {
-		const bare: MaterialDescriptor = { kind: 'shadow', opacity: 0.3, depthWrite: false };
-		const spelled: MaterialDescriptor = {
-			kind: 'shadow',
-			opacity: 0.3,
-			depthWrite: false,
-			polygonOffset: false,
-			polygonOffsetFactor: -1,
-			polygonOffsetUnits: -1
-		};
-		expect(materialKey(spelled)).toBe(materialKey(bare));
-	});
-
 	it('refuses a colour it cannot canonically read', () => {
 		expect(() => canonicalColor('rgb(1,2,3)')).toThrow(/not #rgb or #rrggbb/);
 		expect(() => canonicalColor(0x1_000000)).toThrow(/packed 24-bit RGB/);
@@ -239,7 +226,7 @@ describe('the material store', () => {
 	it('disposes every remaining claim once and refuses later acquires', () => {
 		const store = createMaterialStore();
 		const a = store.acquire({ kind: 'basic', color: '#000000' });
-		const b = store.acquire({ kind: 'shadow', opacity: 0.2 });
+		const b = store.acquire({ kind: 'lambert', color: '#ffffff' });
 		const disposed = new Set<unknown>();
 		for (const lease of [a, b]) {
 			const original = lease.material.dispose.bind(lease.material);
@@ -268,23 +255,17 @@ describe('the material store', () => {
 		other.dispose();
 	});
 
-	it('builds the three Layout Room surfaces from descriptors alone', () => {
+	it('builds the Layout Room floor and ceiling from descriptors alone', () => {
 		const store = createMaterialStore();
-		const floor = store.acquire({ kind: 'basic', color: '#e5e8e1', toneMapped: false });
-		const shadow = store.acquire({
-			kind: 'shadow',
-			opacity: 0.3,
-			depthWrite: false,
-			polygonOffset: true,
-			polygonOffsetFactor: -1,
-			polygonOffsetUnits: -1
-		});
+		const floor = store.acquire({ kind: 'standard', color: '#e5e8e1', roughness: 1, metalness: 0, toneMapped: true });
 		const ceiling = store.acquire({ kind: 'standard', color: '#111018', roughness: 0.92, metalness: 0.02, toneMapped: true });
-		expect(floor.material).toBeInstanceOf(MeshBasicMaterial);
-		expect((floor.material as MeshBasicMaterial).toneMapped).toBe(false);
-		expect(shadow.material.type).toBe('ShadowMaterial');
+		expect(floor.material).toBeInstanceOf(MeshStandardMaterial);
+		expect((floor.material as MeshStandardMaterial).toneMapped).toBe(true);
+		expect((floor.material as MeshStandardMaterial).color.getHexString()).toBe('e5e8e1');
+		expect((floor.material as MeshStandardMaterial).roughness).toBe(1);
+		expect((floor.material as MeshStandardMaterial).metalness).toBe(0);
 		expect(ceiling.material).toBeInstanceOf(MeshStandardMaterial);
-		expect(store.stats().created).toBe(3);
+		expect(store.stats().created).toBe(2);
 		store.dispose();
 	});
 });

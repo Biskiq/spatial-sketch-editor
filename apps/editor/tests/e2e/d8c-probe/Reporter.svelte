@@ -393,10 +393,6 @@
 		scene.fog = null;
 		scene.traverse((object) => {
 			if (!(object instanceof Mesh)) return;
-			if (object.name.startsWith('VisitorFloorShadow:')) {
-				object.visible = false;
-				return;
-			}
 			const cls = classify(object);
 			object.material = flats.get(cls)!;
 		});
