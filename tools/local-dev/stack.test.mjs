@@ -31,7 +31,7 @@ import {
 	validateState,
 	writeState,
 } from './stack.mjs';
-import { portOpen } from './test-api-local.mjs';
+import { apiTestJobs, portOpen } from './test-api-local.mjs';
 
 test('identity is stable per worktree and distinct between worktrees', () => {
 	const first = stackIdentity('/tmp/worktrees/alpha');
@@ -228,7 +228,7 @@ test('state loader returns own state, null when absent and refuses foreign state
 	}
 });
 
-test('local API test probe detects open and closed database ports', async () => {
+test('local API test port probe detects listening and closed ports', async () => {
 	const server = createServer();
 	await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
 	const { port } = server.address();
@@ -238,6 +238,42 @@ test('local API test probe detects open and closed database ports', async () => 
 		await new Promise((resolveClose) => server.close(resolveClose));
 	}
 	assert.equal(await portOpen(port), false);
+});
+
+test('local API test arguments focus files after one API build', () => {
+	const repoRoot = join(tmpdir(), 'biskiq-repo');
+	const full = apiTestJobs([], repoRoot);
+	assert.equal(full.length, 1);
+	assert.deepEqual(full[0].args, ['run', 'test:api']);
+	assert.equal(full[0].cwd, repoRoot);
+
+	const focused = apiTestJobs(
+		[
+			'tests/save.test.mjs',
+			'apps/api/tests/projects.test.mjs',
+			join(repoRoot, 'apps/api/tests/health-config-shutdown.test.mjs'),
+		],
+		repoRoot,
+	);
+	assert.equal(focused.length, 4);
+	assert.deepEqual(focused[0].args, ['run', 'build', '-w', '@biskiq/api']);
+	assert.equal(focused[0].cwd, repoRoot);
+	const expectedFiles = [
+		'tests/save.test.mjs',
+		'tests/projects.test.mjs',
+		join('tests', 'health-config-shutdown.test.mjs'),
+	];
+	for (const [index, expectedFile] of expectedFiles.entries()) {
+		const job = focused[index + 1];
+		assert.equal(job.command, process.execPath);
+		assert.equal(job.cwd, join(repoRoot, 'apps/api'));
+		assert.equal(job.args[0], join(repoRoot, 'node_modules/vite-node/vite-node.mjs'));
+		assert.deepEqual(job.args.slice(1), [expectedFile]);
+	}
+	assert.throws(
+		() => apiTestJobs(['--watch', 'tests/save.test.mjs'], repoRoot),
+		/accepts test file paths, not options/,
+	);
 });
 
 test('compose environment carries the worktree stack, ports and credentials only', () => {

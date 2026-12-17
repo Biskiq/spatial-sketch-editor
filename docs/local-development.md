@@ -147,9 +147,12 @@ npm run test:api:local   # API contracts against dev:local's PostgreSQL (stack m
 npm run test:api         # API contracts against DATABASE_URL (host Postgres or CI)
 ```
 
-`npm run test:api:local` reads `.local/dev-stack.json` and runs the API suite
-against the running `dev:local` PostgreSQL; it does not read `.env`. Keep
-`npm run dev:local` running in another terminal while the tests run.
+`npm run test:api:local` reads `.local/dev-stack.json`, checks that the
+`dev:local` PostgreSQL port accepts TCP connections, and runs the API suite
+against it; it does not read `.env`. Keep `npm run dev:local` running in
+another terminal while the tests run. To run focused API test files, pass them
+after `--`, for example `npm run test:api:local -- tests/save.test.mjs`; the
+script builds the API once and runs only those files.
 
 The local stack itself is ready for the owner's separate manual T2 review; no
 browser journey or Playwright acceptance is part of this command.
