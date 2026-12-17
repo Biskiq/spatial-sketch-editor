@@ -38,13 +38,13 @@ import {
 	DEFAULT_EDITOR_PORT,
 	findAvailablePort,
 	isPortAvailable,
+	loadExistingState,
 	lockPath,
 	preferredPorts,
 	readState,
 	stackIdentity,
 	stateDirectory,
 	statePath,
-	validateState,
 	writeState,
 } from './stack.mjs';
 
@@ -226,18 +226,6 @@ async function ensurePorts(state) {
 	}
 }
 
-async function loadExistingState() {
-	const identity = stackIdentity(REPO_ROOT);
-	const state = await readState(REPO_ROOT);
-	if (!state) return null;
-	try {
-		validateState(state, identity);
-	} catch (error) {
-		throw new Error(`${error.message}. Run npm run dev:local:reset to rebuild local state.`);
-	}
-	return state;
-}
-
 /** Stop/reset read the record, but only use it after identity authorization. */
 async function readRawState() {
 	try {
@@ -255,7 +243,7 @@ async function loadCleanupState() {
 
 async function ensureState() {
 	const identity = stackIdentity(REPO_ROOT);
-	const existing = await loadExistingState();
+	const existing = await loadExistingState(REPO_ROOT);
 	if (existing) {
 		await ensurePorts(existing);
 		await writeState(REPO_ROOT, existing);
@@ -656,7 +644,7 @@ async function prune() {
 }
 
 async function logs() {
-	const state = await loadExistingState();
+	const state = await loadExistingState(REPO_ROOT);
 	if (!state) {
 		log('no local stack state; run npm run dev:local first.');
 		return;
@@ -666,7 +654,7 @@ async function logs() {
 }
 
 async function status() {
-	const state = await loadExistingState();
+	const state = await loadExistingState(REPO_ROOT);
 	if (!state) {
 		log('no local stack state; run npm run dev:local to create one.');
 		return;
