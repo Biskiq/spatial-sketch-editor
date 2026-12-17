@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { MeshStandardMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createVisitorWallMaterialFactory } from '$lib/render/layout/wall-material-factory';
+import { roomSurfaceDescriptors } from '$lib/render/layout/horizontal-defaults';
 import { createMaterialStore } from '$lib/render/resources/material-store';
 import { PAPER_GROUND_INK } from '$lib/authoring/stage/paper-plan';
 import { DEFAULT_FLOOR_COLOR, DEFAULT_WALL_COLOR, DEFAULT_WALL_UNLIT_SHARE } from '$lib/visitor/room-presentation';
@@ -92,11 +93,15 @@ describe('the default Wall surface', () => {
 		expect(/<VisitorLayoutShell[^]*?\/>/u.exec(stage)?.[0]).toContain('{textureRevision}');
 	});
 
-	it('draws the default Room floor as the ground: same colour, unlit and untoned', () => {
+	it('draws the default Room floor as a lit matte neutral: same colour, toned', () => {
 		expect(DEFAULT_FLOOR_COLOR).toBe(PAPER_GROUND_INK);
-		expect(source('src/lib/render/layout/horizontal-defaults.ts')).toContain(
-			"floor: { kind: 'basic', color: floor.color, toneMapped: false }"
-		);
+		expect(roomSurfaceDescriptors(undefined).floor).toEqual({
+			kind: 'standard',
+			color: DEFAULT_FLOOR_COLOR,
+			roughness: 1,
+			metalness: 0,
+			toneMapped: true
+		});
 	});
 
 	it('keeps selection paint independent of authored Wall materials', () => {

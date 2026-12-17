@@ -51,7 +51,7 @@ export type RoomRepresentationStats = {
 	readonly released: number;
 	/** `ShapeGeometry` triangulations built by this update: two per built Room. */
 	readonly triangulations: number;
-	/** Distinct materials the representation holds (three, shared by every Room). */
+	/** Distinct materials the representation holds (two, shared by every Room). */
 	readonly materials: number;
 };
 
@@ -82,8 +82,7 @@ export type RoomRepresentation = {
 	 * host that renders on demand can ask for exactly one frame.
 	 *
 	 * It never writes `visible` (which stays the pick source's "mounted and
-	 * eligible" flag), the floor, the shadow catcher, a material, geometry or
-	 * `castShadow`.
+	 * eligible" flag), the floor, a material, geometry or `castShadow`.
 	 */
 	setLifted(roomIds: ReadonlySet<string>): boolean;
 	/** Release every retained Room and its material leases. Idempotent. */
@@ -125,9 +124,8 @@ export function createRoomRepresentation(
 	const retained = new Map<string, RetainedRoom>();
 	const descriptors = roomSurfaceDescriptors(treatment);
 	let floorLease = store.acquire(descriptors.floor);
-	const shadowLease = store.acquire(descriptors.floorShadow);
 	let ceilingLease = store.acquire(descriptors.ceiling);
-	const materialKeys = new Set([floorLease.key, shadowLease.key, ceilingLease.key]);
+	const materialKeys = new Set([floorLease.key, ceilingLease.key]);
 	let disposed = false;
 	let activeScene = initialScene;
 	let activeScope = initialScope;
@@ -151,12 +149,7 @@ export function createRoomRepresentation(
 
 	function updateMaterialKeys(): void {
 		materialKeys.clear();
-		for (const key of [
-			floorLease.key,
-			shadowLease.key,
-			ceilingLease.key,
-			...surfaceMaterials.materialKeys(),
-		]) {
+		for (const key of [floorLease.key, ceilingLease.key, ...surfaceMaterials.materialKeys()]) {
 			materialKeys.add(key);
 		}
 	}
@@ -227,8 +220,7 @@ export function createRoomRepresentation(
 		const group = new Group();
 		group.name = `VisitorRoom:${room.roomId}`;
 
-		// One floor triangulation, drawn twice: the unlit ground and the shadow
-		// catcher that keeps the floor eligible for an authored light's shadow.
+		// One floor triangulation: a lit default surface that receives and casts shadows.
 		const pieces = (kind: 'room-floor' | 'room-lid' | 'room-soffit') =>
 			surfaces
 				?.filter(({ ref }) => ref.kind === kind)
@@ -246,17 +238,10 @@ export function createRoomRepresentation(
 		tagRenderIdentity(floor, 'floor', room.roomId);
 		floor.position.set(0, room.floorElevation, 0);
 		floor.rotation.set(-Math.PI / 2, 0, 0);
+		floor.castShadow = true;
+		floor.receiveShadow = true;
 
-		// With no casting light it draws nothing. Never picked: the pick ray must
-		// see the floor beneath it, not the catcher that shares its plane.
-		const floorShadow = new Mesh(floorGeometry, shadowLease.material);
-		floorShadow.name = `VisitorFloorShadow:${room.roomId}`;
-		floorShadow.position.set(0, room.floorElevation, 0);
-		floorShadow.rotation.set(-Math.PI / 2, 0, 0);
-		floorShadow.receiveShadow = true;
-		floorShadow.raycast = () => {};
-
-		group.add(floor, floorShadow);
+		group.add(floor);
 		const geometry: BufferGeometry[] = [floorGeometry];
 		let ceiling: Mesh | null = null;
 		if (lidRings.length) {
@@ -451,7 +436,6 @@ export function createRoomRepresentation(
 			retained.clear();
 			surfaceMaterials.dispose();
 			floorLease.release();
-			shadowLease.release();
 			ceilingLease.release();
 		},
 	};

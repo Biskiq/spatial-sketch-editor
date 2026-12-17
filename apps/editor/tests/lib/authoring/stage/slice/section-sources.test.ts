@@ -41,8 +41,8 @@ function layoutOf(): { root: Group; wall: Mesh; floor: Mesh; objectA: Mesh; obje
 	const floor = tagRenderIdentity(box([2, 0, 2], [6, 0.05, 6]), 'floor', 'r1');
 	const objectA = tagRenderIdentity(box([2, 0.3, 2], [1, 0.6, 1]), 'object', 'o1');
 	const objectB = tagRenderIdentity(box([4, 0.3, 2], [1, 0.6, 1]), 'object', 'o2');
-	// The derived ceiling and the floor's shadow catcher carry no identity: they are
-	// not Layout cap candidates and must not be guessed at.
+	// The derived ceiling carries no identity: it is not a Layout cap candidate and
+	// must not be guessed at.
 	const ceiling = box([2, 3, 2], [6, 0.05, 6]);
 	root.add(wall, floor, objectA, objectB, ceiling);
 	return { root, wall, floor, objectA, objectB, ceiling };

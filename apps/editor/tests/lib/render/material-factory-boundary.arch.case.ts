@@ -193,9 +193,9 @@ describe('material-factory-boundary: one factory for world materials', () => {
 
 	it('keeps the allowlist exact: a new site fails, and so does a stale entry', () => {
 		const actual = constructionSites();
-		// Standard, basic, Lambert, shadow and the imported clone: the artwork alpha
+		// Standard, basic, Lambert and the imported clone: the artwork alpha
 		// exception is a shadow-pass node on its surface, not a depth/distance pair.
-		const expected: Record<string, number> = { [STORE]: 4, [FINISH]: 2 };
+		const expected: Record<string, number> = { [STORE]: 3, [FINISH]: 2 };
 		for (const [file, entry] of Object.entries({ ...RR7_REMAINDER, ...CAPTURE_PASS, ...EDITOR_INK, ...PANE_RECIPE, ...NAVIGATION_RECIPE })) expected[file] = entry.count;
 		expect(actual).toEqual(expected);
 	});

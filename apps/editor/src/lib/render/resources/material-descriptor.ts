@@ -415,20 +415,6 @@ export type LambertMaterialDescriptor = {
 };
 
 /**
- * A shadow-catcher surface. `polygonOffset` is normalised as a boolean: Three
- * only reads the factor and units when it is set, so a descriptor that names
- * them without setting it is the same material as one that omits them.
- */
-export type ShadowMaterialDescriptor = {
-	readonly kind: 'shadow';
-	readonly opacity?: number;
-	readonly depthWrite?: boolean;
-	readonly polygonOffset?: boolean;
-	readonly polygonOffsetFactor?: number;
-	readonly polygonOffsetUnits?: number;
-};
-
-/**
  * A surface of an imported model. Its identity is the asset, the mesh and
  * slot it sits on, and the remap it wears: `remap` absent means the asset's own
  * material, cloned once by the store; present means the resolved look, which
@@ -470,7 +456,6 @@ export type MaterialDescriptor =
 	| StandardMaterialDescriptor
 	| BasicMaterialDescriptor
 	| LambertMaterialDescriptor
-	| ShadowMaterialDescriptor
 	| ImportedMaterialDescriptor;
 
 /** Whether a standard descriptor is built from node plans (sampled, wood or craft). */

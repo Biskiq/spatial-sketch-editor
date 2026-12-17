@@ -215,18 +215,5 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				`remap=${remap}`,
 			].join('|');
 		}
-		case 'shadow': {
-			const offset = descriptor.polygonOffset ?? false;
-			return [
-				'shadow',
-				`opacity=${num(descriptor.opacity ?? 1)}`,
-				`depthWrite=${bool(descriptor.depthWrite, true)}`,
-				`polygonOffset=${bool(offset, false)}`,
-				// The factor and units are read only when the offset is on; normalising
-				// them to zero keeps an off descriptor one key however it is spelled.
-				`polygonOffsetFactor=${num(offset ? (descriptor.polygonOffsetFactor ?? 0) : 0)}`,
-				`polygonOffsetUnits=${num(offset ? (descriptor.polygonOffsetUnits ?? 0) : 0)}`,
-			].join('|');
-		}
 	}
 }
