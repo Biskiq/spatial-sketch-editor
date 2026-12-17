@@ -27,6 +27,293 @@ import {
 const MAX_SOBOL_DIMENSIONS = 512;
 const MAX_RQMC_INDEX = 0xffffffff;
 
+/**
+ * Joe–Kuo direction-number table `new-joe-kuo-6.21201` (S. Joe and F. Y. Kuo,
+ * SIAM J. Sci. Comput. 30, 2635–2654, 2008). Index `i` is zero-based dimension
+ * `i + 1`; dimension 0 is the van der Corput sequence. Each row stores
+ * `[s, a, m_1..m_s]` for `x^s + a_1 x^(s-1) + ... + a_(s-1) x + 1`.
+ * The table covers dimensions 1..128; higher dimensions use a deterministic
+ * primitive-polynomial extension.
+ */
+type JoeKuoDirectionRow = readonly [s: number, a: number, m: readonly number[]];
+const JOE_KUO_DIRECTIONS: readonly JoeKuoDirectionRow[] = Object.freeze([
+	// d=2
+	[1, 0, [1]],
+	// d=3
+	[2, 1, [1, 3]],
+	// d=4
+	[3, 1, [1, 3, 1]],
+	// d=5
+	[3, 2, [1, 1, 1]],
+	// d=6
+	[4, 1, [1, 1, 3, 3]],
+	// d=7
+	[4, 4, [1, 3, 5, 13]],
+	// d=8
+	[5, 2, [1, 1, 5, 5, 17]],
+	// d=9
+	[5, 4, [1, 1, 5, 5, 5]],
+	// d=10
+	[5, 7, [1, 1, 7, 11, 19]],
+	// d=11
+	[5, 11, [1, 1, 5, 1, 1]],
+	// d=12
+	[5, 13, [1, 1, 1, 3, 11]],
+	// d=13
+	[5, 14, [1, 3, 5, 5, 31]],
+	// d=14
+	[6, 1, [1, 3, 3, 9, 7, 49]],
+	// d=15
+	[6, 13, [1, 1, 1, 15, 21, 21]],
+	// d=16
+	[6, 16, [1, 3, 1, 13, 27, 49]],
+	// d=17
+	[6, 19, [1, 1, 1, 15, 7, 5]],
+	// d=18
+	[6, 22, [1, 3, 1, 15, 13, 25]],
+	// d=19
+	[6, 25, [1, 1, 5, 5, 19, 61]],
+	// d=20
+	[7, 1, [1, 3, 7, 11, 23, 15, 103]],
+	// d=21
+	[7, 4, [1, 3, 7, 13, 13, 15, 69]],
+	// d=22
+	[7, 7, [1, 1, 3, 13, 7, 35, 63]],
+	// d=23
+	[7, 8, [1, 3, 5, 9, 1, 25, 53]],
+	// d=24
+	[7, 14, [1, 3, 1, 13, 9, 35, 107]],
+	// d=25
+	[7, 19, [1, 3, 1, 5, 27, 61, 31]],
+	// d=26
+	[7, 21, [1, 1, 5, 11, 19, 41, 61]],
+	// d=27
+	[7, 28, [1, 3, 5, 3, 3, 13, 69]],
+	// d=28
+	[7, 31, [1, 1, 7, 13, 1, 19, 1]],
+	// d=29
+	[7, 32, [1, 3, 7, 5, 13, 19, 59]],
+	// d=30
+	[7, 37, [1, 1, 3, 9, 25, 29, 41]],
+	// d=31
+	[7, 41, [1, 3, 5, 13, 23, 1, 55]],
+	// d=32
+	[7, 42, [1, 3, 7, 3, 13, 59, 17]],
+	// d=33
+	[7, 50, [1, 3, 1, 3, 5, 53, 69]],
+	// d=34
+	[7, 55, [1, 1, 5, 5, 23, 33, 13]],
+	// d=35
+	[7, 56, [1, 1, 7, 7, 1, 61, 123]],
+	// d=36
+	[7, 59, [1, 1, 7, 9, 13, 61, 49]],
+	// d=37
+	[7, 62, [1, 3, 3, 5, 3, 55, 33]],
+	// d=38
+	[8, 14, [1, 3, 1, 15, 31, 13, 49, 245]],
+	// d=39
+	[8, 21, [1, 3, 5, 15, 31, 59, 63, 97]],
+	// d=40
+	[8, 22, [1, 3, 1, 11, 11, 11, 77, 249]],
+	// d=41
+	[8, 38, [1, 3, 1, 11, 27, 43, 71, 9]],
+	// d=42
+	[8, 47, [1, 1, 7, 15, 21, 11, 81, 45]],
+	// d=43
+	[8, 49, [1, 3, 7, 3, 25, 31, 65, 79]],
+	// d=44
+	[8, 50, [1, 3, 1, 1, 19, 11, 3, 205]],
+	// d=45
+	[8, 52, [1, 1, 5, 9, 19, 21, 29, 157]],
+	// d=46
+	[8, 56, [1, 3, 7, 11, 1, 33, 89, 185]],
+	// d=47
+	[8, 67, [1, 3, 3, 3, 15, 9, 79, 71]],
+	// d=48
+	[8, 70, [1, 3, 7, 11, 15, 39, 119, 27]],
+	// d=49
+	[8, 84, [1, 1, 3, 1, 11, 31, 97, 225]],
+	// d=50
+	[8, 97, [1, 1, 1, 3, 23, 43, 57, 177]],
+	// d=51
+	[8, 103, [1, 3, 7, 7, 17, 17, 37, 71]],
+	// d=52
+	[8, 115, [1, 3, 1, 5, 27, 63, 123, 213]],
+	// d=53
+	[8, 122, [1, 1, 3, 5, 11, 43, 53, 133]],
+	// d=54
+	[9, 8, [1, 3, 5, 5, 29, 17, 47, 173, 479]],
+	// d=55
+	[9, 13, [1, 3, 3, 11, 3, 1, 109, 9, 69]],
+	// d=56
+	[9, 16, [1, 1, 1, 5, 17, 39, 23, 5, 343]],
+	// d=57
+	[9, 22, [1, 3, 1, 5, 25, 15, 31, 103, 499]],
+	// d=58
+	[9, 25, [1, 1, 1, 11, 11, 17, 63, 105, 183]],
+	// d=59
+	[9, 44, [1, 1, 5, 11, 9, 29, 97, 231, 363]],
+	// d=60
+	[9, 47, [1, 1, 5, 15, 19, 45, 41, 7, 383]],
+	// d=61
+	[9, 52, [1, 3, 7, 7, 31, 19, 83, 137, 221]],
+	// d=62
+	[9, 55, [1, 1, 1, 3, 23, 15, 111, 223, 83]],
+	// d=63
+	[9, 59, [1, 1, 5, 13, 31, 15, 55, 25, 161]],
+	// d=64
+	[9, 62, [1, 1, 3, 13, 25, 47, 39, 87, 257]],
+	// d=65
+	[9, 67, [1, 1, 1, 11, 21, 53, 125, 249, 293]],
+	// d=66
+	[9, 74, [1, 1, 7, 11, 11, 7, 57, 79, 323]],
+	// d=67
+	[9, 81, [1, 1, 5, 5, 17, 13, 81, 3, 131]],
+	// d=68
+	[9, 82, [1, 1, 7, 13, 23, 7, 65, 251, 475]],
+	// d=69
+	[9, 87, [1, 3, 5, 1, 9, 43, 3, 149, 11]],
+	// d=70
+	[9, 91, [1, 1, 3, 13, 31, 13, 13, 255, 487]],
+	// d=71
+	[9, 94, [1, 3, 3, 1, 5, 63, 89, 91, 127]],
+	// d=72
+	[9, 103, [1, 1, 3, 3, 1, 19, 123, 127, 237]],
+	// d=73
+	[9, 104, [1, 1, 5, 7, 23, 31, 37, 243, 289]],
+	// d=74
+	[9, 109, [1, 1, 5, 11, 17, 53, 117, 183, 491]],
+	// d=75
+	[9, 122, [1, 1, 1, 5, 1, 13, 13, 209, 345]],
+	// d=76
+	[9, 124, [1, 1, 3, 15, 1, 57, 115, 7, 33]],
+	// d=77
+	[9, 137, [1, 3, 1, 11, 7, 43, 81, 207, 175]],
+	// d=78
+	[9, 138, [1, 3, 1, 1, 15, 27, 63, 255, 49]],
+	// d=79
+	[9, 143, [1, 3, 5, 3, 27, 61, 105, 171, 305]],
+	// d=80
+	[9, 145, [1, 1, 5, 3, 1, 3, 57, 249, 149]],
+	// d=81
+	[9, 152, [1, 1, 3, 5, 5, 57, 15, 13, 159]],
+	// d=82
+	[9, 157, [1, 1, 1, 11, 7, 11, 105, 141, 225]],
+	// d=83
+	[9, 167, [1, 3, 3, 5, 27, 59, 121, 101, 271]],
+	// d=84
+	[9, 173, [1, 3, 5, 9, 11, 49, 51, 59, 115]],
+	// d=85
+	[9, 176, [1, 1, 7, 1, 23, 45, 125, 71, 419]],
+	// d=86
+	[9, 181, [1, 1, 3, 5, 23, 5, 105, 109, 75]],
+	// d=87
+	[9, 182, [1, 1, 7, 15, 7, 11, 67, 121, 453]],
+	// d=88
+	[9, 185, [1, 3, 7, 3, 9, 13, 31, 27, 449]],
+	// d=89
+	[9, 191, [1, 3, 1, 15, 19, 39, 39, 89, 15]],
+	// d=90
+	[9, 194, [1, 1, 1, 1, 1, 33, 73, 145, 379]],
+	// d=91
+	[9, 199, [1, 3, 1, 15, 15, 43, 29, 13, 483]],
+	// d=92
+	[9, 218, [1, 1, 7, 3, 19, 27, 85, 131, 431]],
+	// d=93
+	[9, 220, [1, 3, 3, 3, 5, 35, 23, 195, 349]],
+	// d=94
+	[9, 227, [1, 3, 3, 7, 9, 27, 39, 59, 297]],
+	// d=95
+	[9, 229, [1, 1, 3, 9, 11, 17, 13, 241, 157]],
+	// d=96
+	[9, 230, [1, 3, 7, 15, 25, 57, 33, 189, 213]],
+	// d=97
+	[9, 234, [1, 1, 7, 1, 9, 55, 73, 83, 217]],
+	// d=98
+	[9, 236, [1, 3, 3, 13, 19, 27, 23, 113, 249]],
+	// d=99
+	[9, 241, [1, 3, 5, 3, 23, 43, 3, 253, 479]],
+	// d=100
+	[9, 244, [1, 1, 5, 5, 11, 5, 45, 117, 217]],
+	// d=101
+	[9, 253, [1, 3, 3, 7, 29, 37, 33, 123, 147]],
+	// d=102
+	[10, 4, [1, 3, 1, 15, 5, 5, 37, 227, 223, 459]],
+	// d=103
+	[10, 13, [1, 1, 7, 5, 5, 39, 63, 255, 135, 487]],
+	// d=104
+	[10, 19, [1, 3, 1, 7, 9, 7, 87, 249, 217, 599]],
+	// d=105
+	[10, 22, [1, 1, 3, 13, 9, 47, 7, 225, 363, 247]],
+	// d=106
+	[10, 50, [1, 3, 7, 13, 19, 13, 9, 67, 9, 737]],
+	// d=107
+	[10, 55, [1, 3, 5, 5, 19, 59, 7, 41, 319, 677]],
+	// d=108
+	[10, 64, [1, 1, 5, 3, 31, 63, 15, 43, 207, 789]],
+	// d=109
+	[10, 69, [1, 1, 7, 9, 13, 39, 3, 47, 497, 169]],
+	// d=110
+	[10, 98, [1, 3, 1, 7, 21, 17, 97, 19, 415, 905]],
+	// d=111
+	[10, 107, [1, 3, 7, 1, 3, 31, 71, 111, 165, 127]],
+	// d=112
+	[10, 115, [1, 1, 5, 11, 1, 61, 83, 119, 203, 847]],
+	// d=113
+	[10, 121, [1, 3, 3, 13, 9, 61, 19, 97, 47, 35]],
+	// d=114
+	[10, 127, [1, 1, 7, 7, 15, 29, 63, 95, 417, 469]],
+	// d=115
+	[10, 134, [1, 3, 1, 9, 25, 9, 71, 57, 213, 385]],
+	// d=116
+	[10, 140, [1, 3, 5, 13, 31, 47, 101, 57, 39, 341]],
+	// d=117
+	[10, 145, [1, 1, 3, 3, 31, 57, 125, 173, 365, 551]],
+	// d=118
+	[10, 152, [1, 3, 7, 1, 13, 57, 67, 157, 451, 707]],
+	// d=119
+	[10, 158, [1, 1, 1, 7, 21, 13, 105, 89, 429, 965]],
+	// d=120
+	[10, 161, [1, 1, 5, 9, 17, 51, 45, 119, 157, 141]],
+	// d=121
+	[10, 171, [1, 3, 7, 7, 13, 45, 91, 9, 129, 741]],
+	// d=122
+	[10, 181, [1, 3, 7, 1, 23, 57, 67, 141, 151, 571]],
+	// d=123
+	[10, 194, [1, 1, 3, 11, 17, 47, 93, 107, 375, 157]],
+	// d=124
+	[10, 199, [1, 3, 3, 5, 11, 21, 43, 51, 169, 915]],
+	// d=125
+	[10, 203, [1, 1, 5, 3, 15, 55, 101, 67, 455, 625]],
+	// d=126
+	[10, 208, [1, 3, 5, 9, 1, 23, 29, 47, 345, 595]],
+	// d=127
+	[10, 227, [1, 3, 7, 7, 5, 49, 29, 155, 323, 589]],
+	// d=128
+	[10, 242, [1, 3, 3, 7, 5, 41, 127, 61, 261, 717]],
+	// d=129
+	[10, 251, [1, 3, 7, 7, 17, 23, 117, 67, 129, 1009]],
+]);
+
+function buildRecurrenceDirections(
+	s: number,
+	initial: readonly number[],
+	coefficientSet: (i: number) => boolean,
+): readonly number[] {
+	const dirs = new Array<number>(32);
+	for (let k = 1; k <= s; k += 1) dirs[k - 1] = (initial[k - 1]! << (32 - k)) >>> 0;
+	for (let k = s + 1; k <= 32; k += 1) {
+		const base = dirs[k - 1 - s]!;
+		let value = (base ^ (base >>> s)) >>> 0;
+		for (let i = 1; i < s; i += 1) {
+			// Polynomial coefficient a_i multiplies x^(s - i).
+			if (coefficientSet(i)) value ^= dirs[k - 1 - i]!;
+		}
+		dirs[k - 1] = value >>> 0;
+	}
+	return dirs;
+}
+
 type PrimitivePolynomialCache = {
 	readonly polys: readonly number[];
 };
@@ -166,31 +453,29 @@ function directionNumbers(dimension: number): readonly number[] {
 			`RQMC dimension ${String(dimension)} must be an integer in [0, ${MAX_SOBOL_DIMENSIONS}).`,
 		);
 	}
-	const dirs = new Array<number>(32);
+	let dirs: number[];
 	if (dimension === 0) {
+		dirs = new Array<number>(32);
 		for (let k = 0; k < 32; k += 1) dirs[k] = (1 << (31 - k)) >>> 0;
 	} else {
-		const polynomials = primitivePolynomials();
-		const polynomial = polynomials[dimension - 1];
-		if (polynomial === undefined) throw new Error('RQMC primitive polynomial table exhausted.');
-		const s = polynomialDegree(polynomial);
-		const initial: number[] = [];
-		for (let k = 1; k <= s; k += 1) {
-			const limit = 1 << (k - 1);
-			const odd = (mix32(dimension * 0x9e3779b9 + k * 0x85ebca6b) % Math.max(1, limit)) * 2 + 1;
-			initial.push(odd);
-		}
-		for (let k = 1; k <= s; k += 1) {
-			dirs[k - 1] = (initial[k - 1]! * 2 ** (32 - k)) >>> 0;
-		}
-		for (let k = s + 1; k <= 32; k += 1) {
-			const base = dirs[k - 1 - s]!;
-			let value = (base ^ (base >>> s)) >>> 0;
-			for (let i = 1; i < s; i += 1) {
-				// Polynomial coefficient a_i multiplies x^(s - i).
-				if ((polynomial >>> (s - i)) & 1) value ^= dirs[k - 1 - i]!;
+		const joeKuo = JOE_KUO_DIRECTIONS[dimension - 1];
+		if (joeKuo) {
+			const [s, a, initial] = joeKuo;
+			dirs = [...buildRecurrenceDirections(s, initial, (i) => ((a >>> (s - 1 - i)) & 1) === 1)];
+		} else {
+			const polynomials = primitivePolynomials();
+			const polynomial = polynomials[dimension - 1];
+			if (polynomial === undefined) throw new Error('RQMC primitive polynomial table exhausted.');
+			const s = polynomialDegree(polynomial);
+			const initial: number[] = [];
+			for (let k = 1; k <= s; k += 1) {
+				const limit = 1 << (k - 1);
+				const odd = (mix32(dimension * 0x9e3779b9 + k * 0x85ebca6b) % Math.max(1, limit)) * 2 + 1;
+				initial.push(odd);
 			}
-			dirs[k - 1] = value >>> 0;
+			dirs = [
+				...buildRecurrenceDirections(s, initial, (i) => ((polynomial >>> (s - i)) & 1) === 1),
+			];
 		}
 	}
 	const frozen = Object.freeze(dirs);
@@ -218,16 +503,16 @@ function owenSeedFor(seedKey: string, dimension: number): number {
 }
 
 function owenScramble(raw: number, seed: number): number {
-	let state = seed >>> 0;
 	let out = 0;
+	let prefix = 1;
 	for (let bitIndex = 31; bitIndex >= 0; bitIndex -= 1) {
 		const bit = (raw >>> bitIndex) & 1;
-		const swap = (state >>> 31) & 1;
+		// Hash the full higher-bit prefix so every level gets an independent
+		// full-width permutation bit while preserving nested dyadic intervals.
+		const hash = mix32((seed ^ Math.imul(prefix, 0x9e3779b9)) >>> 0);
+		const swap = (hash >>> 31) & 1;
 		out = ((out << 1) | (bit ^ swap)) >>> 0;
-		// The next-level permutation depends only on the original higher prefix.
-		state = Math.imul(state ^ (bit ? 0x9e3779b9 : 0x85ebca6b), 1664525) >>> 0;
-		state = (state + 1013904223) >>> 0;
-		state ^= state >>> 16;
+		prefix = ((prefix << 1) | bit) >>> 0;
 	}
 	return out >>> 0;
 }
@@ -312,23 +597,25 @@ export type RqmcRootRandomStream = {
 	): number;
 };
 
-function intervalFirstOrdinal(
+function sequenceFirstOrdinal(
 	plan: SamplingPlan,
 	replicateId: string,
 	ordinal: number,
 	sequenceId: string,
 ): number {
 	const spec = plan.getSpec();
-	const interval = spec.plannedIntervals.find(
-		(entry) =>
-			entry.replicateId === replicateId &&
-			entry.sequenceId === sequenceId &&
-			ordinal >= entry.firstOrdinal &&
-			ordinal < entry.firstOrdinal + entry.count,
-	);
-	if (!interval)
+	let firstOrdinal: number | null = null;
+	let containsOrdinal = false;
+	for (const entry of spec.plannedIntervals) {
+		if (entry.replicateId !== replicateId || entry.sequenceId !== sequenceId) continue;
+		if (ordinal >= entry.firstOrdinal && ordinal < entry.firstOrdinal + entry.count)
+			containsOrdinal = true;
+		if (firstOrdinal === null || entry.firstOrdinal < firstOrdinal)
+			firstOrdinal = entry.firstOrdinal;
+	}
+	if (!containsOrdinal || firstOrdinal === null)
 		throw new Error(`No planned interval contains ordinal ${ordinal} for ${replicateId}.`);
-	return interval.firstOrdinal;
+	return firstOrdinal;
 }
 
 function childStreamSeedKey(
@@ -393,8 +680,10 @@ export function rqmcDimensionForSlot(
 
 /**
  * Create a nested-prefix RQMC random stream for one planned root.
- * The local net index is `ordinal - interval.firstOrdinal`; extending the
- * interval therefore preserves every earlier sample value exactly.
+ * The local net index is anchored to the start of `(replicateId, sequenceId)`
+ * across all planned intervals, and the root key binds only immutable draw
+ * identity (never the interval count or plan key). Extending an interval or
+ * appending a later planned interval therefore preserves earlier samples.
  */
 export function createRqmcRootStream(
 	plan: SamplingPlan,
@@ -417,12 +706,11 @@ export function createRqmcRootStream(
 			`Unsupported RQMC scramble kind "${draw.samplingLaw.scrambleKind}"; expected "owen".`,
 		);
 	}
-	const firstOrdinal = intervalFirstOrdinal(plan, replicateId, ordinal, draw.sequenceId);
+	const firstOrdinal = sequenceFirstOrdinal(plan, replicateId, ordinal, draw.sequenceId);
 	const localIndex = ordinal - firstOrdinal;
 	const spec = plan.getSpec();
 	const rootKey = encodeCanonicalTuple([
 		'g4-rqmc-root-stream/v1',
-		plan.planKey,
 		spec.snapshotKey,
 		draw.identity.measurementEpoch,
 		draw.sourceId,

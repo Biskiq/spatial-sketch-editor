@@ -301,6 +301,18 @@ describe('G4 Stage 5a · Defensive directional mixtures and projected-area targe
 		expect(integral).toBeCloseTo(1, 2);
 		const sample = guide.sample(0.6, 0.4, 0.8);
 		expect(sample.pdf).toBeCloseTo(guide.pdf(sample.direction), 12);
+		// Upper cell boundaries stay inside the selected cell and reject u >= 1.
+		expect(() => guide.sample(0.4, 1, 0.5)).toThrow('[0, 1)');
+		expect(() => guide.sample(0.4, 0.5, 1)).toThrow('[0, 1)');
+		const cellArea = (2 * Math.PI / guide.cols) * ((guide.cosMax - guide.cosMin) / guide.rows);
+		let cumulative = 0;
+		for (let cell = 0; cell < guide.cellDensity.length; cell += 1) {
+			const probability = guide.cellDensity[cell]! * cellArea;
+			const middle = cumulative + 0.5 * probability;
+			cumulative += probability;
+			const boundarySample = guide.sample(middle, 1 - 1e-12, 1 - 1e-12);
+			expect(boundarySample.pdf).toBeCloseTo(guide.pdf(boundarySample.direction), 12);
+		}
 		const other = fitDirectionalGuide({
 			id: 'launch',
 			axis: [0, 0, 1],

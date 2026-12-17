@@ -236,8 +236,9 @@ a human Stage 1 exit review after Stage 1b.
   `sampling-inference.ts`; `forward-rng.ts` dispatches planned `rqmc-prefix` roots to the
   Owen-scrambled Sobol stream while `forward-transport.ts` producer guards remain unchanged. No
   worker, presentation, D1 operator, Stage 3a or Stage 4b integration is added. Measured evidence
-  (8 independent randomizations): RQMC smooth/rough MSE ratios 0.0417/0.00545 with misaligned
-  dimension control 3.78× worse; tiny-aperture defensive geometry mixture variance reduction
+  (8 independent randomizations): RQMC smooth/rough MSE ratios 0.0629/0.00886 with misaligned
+  higher-dimension control (dimensions 8–11) 4.94× worse; tiny-aperture defensive geometry mixture
+  variance reduction
   5067.9× and bounds-face ratio 75.7×; joint two-arches mixture unbiased with single-target bias
   bound 9.92e−3; zero-probability learned bin detected 0/8 by bare guide versus 8/8 by defensive
   mixture; learned rough guide 15.2× reduction (8704 B, floor 0.1) with edit stale/fresh MSE ratio

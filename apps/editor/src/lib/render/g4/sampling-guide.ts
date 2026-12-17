@@ -293,12 +293,14 @@ export function fitDirectionalGuide(options: DirectionalGuideOptions): Direction
 			uChoice > 1 ||
 			!isFiniteNumber(u1) ||
 			u1 < 0 ||
-			u1 > 1 ||
+			u1 >= 1 ||
 			!isFiniteNumber(u2) ||
 			u2 < 0 ||
-			u2 > 1
+			u2 >= 1
 		)
-			throw new Error('Directional guide sample coordinates must lie in [0, 1].');
+			throw new Error(
+				'Directional guide sample coordinates must use uChoice in [0, 1] and cell coordinates in [0, 1).',
+			);
 		let lo = 0;
 		let hi = cellCount - 1;
 		while (lo < hi) {
@@ -309,9 +311,13 @@ export function fitDirectionalGuide(options: DirectionalGuideOptions): Direction
 		const cell = lo;
 		const j = Math.floor(cell / cols);
 		const i = cell % cols;
-		const cos = cosMin + (j + u1) * dCos;
+		// Keep values very close to 1 strictly inside the selected cell after
+		// floating-point rounding, so sample.pdf always matches pdf(direction).
+		const cellU1 = Math.min(u1, 1 - 1e-12);
+		const cellU2 = Math.min(u2, 1 - 1e-12);
+		const cos = cosMin + (j + cellU1) * dCos;
 		const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
-		const phi = (i + u2) * dPhi;
+		const phi = (i + cellU2) * dPhi;
 		const x = sin * Math.cos(phi);
 		const y = sin * Math.sin(phi);
 		return {

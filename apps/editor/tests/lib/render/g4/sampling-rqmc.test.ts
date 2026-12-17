@@ -63,6 +63,108 @@ describe('G4 Stage 5a · Owen-scrambled Sobol sequences and typed stream separat
 		expect(Math.abs(sum / 1024 - 0.5)).toBeLessThan(0.02);
 	});
 
+	it('fills all 64 cells of an 8x8 grid for paired coordinates (0,1) and (2,3)', () => {
+		for (const seedKey of ['grid-pairs-a', 'grid-pairs-b']) {
+			const sampler = createSobolOwenSampler({ seedKey });
+			for (const [first, second] of [
+				[0, 1],
+				[2, 3],
+			] as const) {
+				const cells = new Set<string>();
+				for (let index = 0; index < 64; index += 1) {
+					const x = Math.floor(sampler.sample(index, first) * 8);
+					const y = Math.floor(sampler.sample(index, second) * 8);
+					cells.add(`${x},${y}`);
+				}
+				expect(cells.size).toBe(64);
+			}
+		}
+	});
+
+	it('keeps progressive intervals and plan extensions bit-identical to one sequence prefix', () => {
+		const snapshot = makeSnapshot();
+		const baseSpec = {
+			replicates: [{ replicateId: 'rep-0', randomizationId: 'rand-0' }],
+		};
+		const splitPlan = makeSamplingPlan(snapshot, {
+			...baseSpec,
+			plannedIntervals: [
+				{
+					replicateId: 'rep-0',
+					sequenceId: 'seq-0',
+					firstOrdinal: 0,
+					count: 32,
+					samplingLaw: RQMC_LAW,
+				},
+				{
+					replicateId: 'rep-0',
+					sequenceId: 'seq-0',
+					firstOrdinal: 32,
+					count: 32,
+					samplingLaw: RQMC_LAW,
+				},
+			],
+		});
+		const singlePlan = makeSamplingPlan(snapshot, {
+			...baseSpec,
+			plannedIntervals: [
+				{
+					replicateId: 'rep-0',
+					sequenceId: 'seq-0',
+					firstOrdinal: 0,
+					count: 64,
+					samplingLaw: RQMC_LAW,
+				},
+			],
+		});
+		const points = new Set<string>();
+		for (let ordinal = 0; ordinal < 64; ordinal += 1) {
+			const splitRoot = createRqmcRootStream(splitPlan, 'rep-0', ordinal);
+			const singleRoot = createRqmcRootStream(singlePlan, 'rep-0', ordinal);
+			expect(splitRoot.info.localIndex).toBe(ordinal);
+			expect(splitRoot.info.firstOrdinal).toBe(0);
+			const splitU = splitRoot.launch('source-position-u');
+			const splitV = splitRoot.launch('source-position-v');
+			expect(splitU).toBe(singleRoot.launch('source-position-u'));
+			expect(splitV).toBe(singleRoot.launch('source-position-v'));
+			points.add(`${splitU}|${splitV}`);
+		}
+		expect(points.size).toBe(64);
+
+		const makeCountPlan = (count: number) =>
+			makeSamplingPlan(snapshot, {
+				...baseSpec,
+				plannedIntervals: [
+					{
+						replicateId: 'rep-0',
+						sequenceId: 'seq-0',
+						firstOrdinal: 0,
+						count,
+						samplingLaw: RQMC_LAW,
+					},
+				],
+			});
+		const shortPlan = makeCountPlan(32);
+		const extendedPlan = makeCountPlan(128);
+		expect(shortPlan.planKey).not.toBe(extendedPlan.planKey);
+		for (let ordinal = 0; ordinal < 32; ordinal += 1) {
+			const shortRoot = createRqmcRootStream(shortPlan, 'rep-0', ordinal);
+			const extendedRoot = createRqmcRootStream(extendedPlan, 'rep-0', ordinal);
+			expect(extendedRoot.info.rootKey).toBe(shortRoot.info.rootKey);
+			for (const slot of [
+				'source-position-u',
+				'source-direction-v',
+				'wavelength',
+			] as const) {
+				expect(extendedRoot.launch(slot)).toBe(shortRoot.launch(slot));
+			}
+			expect(extendedRoot.bounce(1, 'direction-u')).toBe(shortRoot.bounce(1, 'direction-u'));
+			expect(
+				extendedRoot.bounce(1, 'direction-u', { splitAncestry: [2], lane: 1 }),
+			).toBe(shortRoot.bounce(1, 'direction-u', { splitAncestry: [2], lane: 1 }));
+		}
+	});
+
 	it('keeps unused coordinates skipped and rejects out-of-range dimensions without wrapping', () => {
 		const sampler = createSobolOwenSampler({ seedKey: 'skip-map' });
 		const direct = sampler.sample(17, 13);

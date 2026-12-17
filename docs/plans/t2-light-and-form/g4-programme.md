@@ -164,16 +164,16 @@ across all three. Record evidence and any revised disposition by ID at each chec
 
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
-| D1 | Randomized QMC in primary sample space | 5a | W5 | Compare · Stage 5a selected Owen-scrambled Sobol on 8 independent scrambles ×1024 roots: smooth MSE ratio 0.0417 (IID 1.997e−3 → 8.33e−5), rough-indicator ratio 0.00545 (1.09e−4 → 5.94e−7); deliberately misaligned dimension control 3.78× worse; IID retained as independent control |
+| D1 | Randomized QMC in primary sample space | 5a | W5 | Compare · Stage 5a selected Owen-scrambled Sobol on 8 independent scrambles ×1024 roots: smooth MSE ratio 0.0629 (IID 1.997e−3 → 1.26e−4), rough-indicator ratio 0.00886 (1.09e−4 → 9.66e−7); deliberately misaligned higher-dimension control (dimensions 8–11) 4.94× worse; IID retained as independent control |
 | D2 | Stable bounce-indexed dimensions, power-of-two batches | 1a, 5a | W5 | Build · Stage 1a typed skip map; Stage 5a fixed-dimension, chunk/reorder/restart, lane, split-ancestry and rejection-attempt separation invariants exact |
-| D3 | Progressive sequences and independent replicates | 1a, 5a | W5 | Build · Stage 1a replicate randomization identity; Stage 5a nested prefixes preserve earlier values exactly (`prefixValuesNested`); prefix MSE decreases 64→256→1024 for RQMC smooth 1.55e−2→2.45e−3→8.33e−5 and rough 5.73e−5→4.10e−6→5.94e−7 with independent replicate scrambles |
+| D3 | Progressive sequences and independent replicates | 1a, 5a | W5 | Build · Stage 1a replicate randomization identity; Stage 5a nested prefixes preserve earlier values exactly (`prefixValuesNested`), consecutive planned intervals share one sequence start and plan extension keeps bit-identical values; prefix MSE decreases 64→256→1024 for RQMC smooth 1.52e−2→4.31e−3→1.26e−4 and rough 1.35e−4→3.64e−6→9.66e−7 with independent replicate scrambles |
 | D4 | Full-support defensive mixtures | 5a | W5 | Build · Stage 5a probes 512 directions: max base/mixture 4.0 (bound 4), min mixture density 1.99e−2, `supportGuaranteed=true`; `baseShare ≥ 0.25`, target-free baseShare validation, learned floor/provenance and weight-tail diagnostics |
 | D5 | Correct overlapping proposal densities | 5a | W5 | Build · Stage 5a overlapping target densities sum as mixture components with absolute PDF error 5.68e−14; sample/density consistency 0; disc/rect/annulus solid-angle normalization errors 0; singular-plane targets fail closed |
 | D6 | Variance-balanced source, target and regime allocation | 5a | W5 | Compare · Stage 5a selected variance-balanced allocation on measured pilot variances, root costs and minima at total cost 600: measured MSE ratio 0.509 vs fixed equal-cost and 0.117 vs flux-proportional (predicted 0.566/0.127); tight-budget minima satisfied; fixed and flux-proportional retired as defaults |
 | D7 | Pilot-trained directional guiding | 5a | W5 | Compare · Stage 5a selected frozen learned launch guide (256 pilot roots, floor 0.15, 0.111× base MSE) and rough-event guide (384 pilot roots, 1024 measurement roots, 15.2× reduction, 8704 B, floor 0.1); separate training; provenance edit invalidates guide (stale/fresh MSE ratio 2.42); bare tables retired, defensive components only |
 | D8 | Bounded rough-interface splitting | 5a | W5 | Compare · Stage 5a selected bounded `K=8` fanout (cost-weight objective 8.1→4.95; measured matched-cost MSE ratio 0.676 vs predicted 0.611); smooth and delta controls stay `K=1`; pilot correlation 0.853 forces unsplit while naive independent `K=8` worsens 4.28×; cap refusal never drops children |
 | D9 | Source-domain stratification | 5a | W5 | Compare · Stage 5a selected 4×4 source-grid complete bundle vs IID at 64 roots: smooth 0.342, rough-wedge 0.230, narrow shifted feature 0.570 (2×2: 0.958/0.409/0.771); gain ×2.5 scales variance consistently (ratio gap 0.078); synthetic gain is not assumed to transfer |
-| D10 | Equal-work and equal-quality comparisons | 5a, 6b | W5, W8 | Verify · Stage 5a conditional: matched-quality total-work ledger at 100000 reference units charges pilot/setup/fit/memory/edit rebuilds; ratios RQMC 0.048, geometry 6.09e−4, guide 0.211, splitting 0.696, stratification 0.470, allocation 0.519; break-even allocation 2086, splitting 6318, guide 483 roots; final adoption and presentation costs remain Stage 6b |
+| D10 | Equal-work and equal-quality comparisons | 5a, 6b | W5, W8 | Verify · Stage 5a conditional: matched-quality total-work ledger at 100000 reference units charges pilot/setup/fit/memory/edit rebuilds; ratios RQMC 0.069, geometry 6.09e−4, guide 0.211, splitting 0.696, stratification 0.470, allocation 0.519; break-even allocation 2086, splitting 6318, guide 483 roots; final adoption and presentation costs remain Stage 6b |
 
 ### E · Spectral response
 
@@ -672,10 +672,14 @@ in the report; D10 is conditional on Stage 6b adoption/presentation costs.
   learned rough guide (384 pilot roots, 1024 measurement roots, floor 0.1, 8704 B) gives 15.2×
   reduction over base; a provenance edit makes the stale guide 2.42× worse than a fresh guide.
 - **D1/D2/D3 RQMC and streams:** Owen-scrambled Sobol versus IID at 1024 roots gives smooth MSE
-  ratio 0.0417, rough-indicator ratio 0.00545 and deliberately misaligned dimension-control ratio
-  3.78. Nested prefix MSE decreases 64→256→1024: RQMC smooth 1.55e−2→2.45e−3→8.33e−5, rough
-  5.73e−5→4.10e−6→5.94e−7. Fixed-dimension, chunk/reorder/restart, lane, split-ancestry,
-  rejection-attempt and independent replicate-scramble invariants are exact.
+  ratio 0.0629, rough-indicator ratio 0.00886 and deliberately misaligned higher-dimension control
+  (dimensions 8–11) ratio 4.94. Direction numbers use the Joe–Kuo `new-joe-kuo-6.21201` table for
+  dimensions 1–128 with a deterministic primitive-polynomial extension beyond; Owen scrambling
+  hashes the full higher-bit prefix at each level. Nested prefix MSE decreases 64→256→1024: RQMC
+  smooth 1.52e−2→4.31e−3→1.26e−4, rough 1.35e−4→3.64e−6→9.66e−7. Fixed-dimension,
+  chunk/reorder/restart, lane, split-ancestry, rejection-attempt and independent
+  replicate-scramble invariants are exact; consecutive planned intervals and plan extensions keep
+  bit-identical values with one sequence-level prefix start.
 - **D4/D5 defensive support and density:** `supportGuaranteed` is true with bounded component
   ratios and tail diagnostics; singular in-plane targets fail closed. All samples match reported
   densities (max relative error 0).
@@ -694,7 +698,7 @@ in the report; D10 is conditional on Stage 6b adoption/presentation costs.
   0.342, rough-wedge 0.230 and narrow shifted feature 0.570 (gain not assumed to transfer); 2×2
   gives 0.958/0.409/0.771. Gain ×2.5 scales variance consistently (ratio gap 0.078).
 - **D10 total cost:** Matched-quality deterministic work at a 100000-unit reference block charges
-  setup, pilot/fit, memory and edit rebuilds: total-work ratios are RQMC 0.048, geometry 6.09e−4,
+  setup, pilot/fit, memory and edit rebuilds: total-work ratios are RQMC 0.069, geometry 6.09e−4,
   learned guide 0.211, splitting 0.696, stratification 0.470 and allocation 0.519. Break-evens are
   allocation 2086, splitting 6318 and guide 483 roots; learned guides require re-piloting after
   provenance edits. Paired wall-clock timing is a single-process diagnostic only.

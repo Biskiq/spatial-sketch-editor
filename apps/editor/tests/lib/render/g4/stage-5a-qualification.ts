@@ -277,7 +277,11 @@ function qualifyRqmc() {
 		const scrambleKey = `stage5a-rqmc-rep-${rep}`;
 		const iidSmooth = iidEstimate(iidSeed, roots, 4, smoothIntegrand4);
 		const rqmcSmooth = rqmcEstimate(scrambleKey, roots, 4, smoothIntegrand4);
-		const misaligned = rqmcEstimate(scrambleKey, roots, 4, smoothIntegrand4, [3, 2, 1, 0]);
+		// Misaligned control: map the integrand onto the next bounce-stride
+		// dimension block instead of the launch block. Low-dimension
+		// permutations remain well-stratified under Joe–Kuo 2D nets, so a
+		// higher non-launch block is the meaningful misalignment control.
+		const misaligned = rqmcEstimate(scrambleKey, roots, 4, smoothIntegrand4, [8, 9, 10, 11]);
 		const iidRough = iidEstimate(iidSeed ^ 0x51ed270b, roots, 2, roughIntegrand2);
 		const rqmcRough = rqmcEstimate(scrambleKey, roots, 2, roughIntegrand2);
 		iidSmoothEstimates.push(iidSmooth);
@@ -2695,7 +2699,7 @@ export function runStage5aQualification() {
 					: rqmc.gates.smoothGainPassed
 						? 'conditional'
 						: 'retired',
-			rationale: `Owen-scrambled Sobol versus IID on 8 independent scrambles at ${rqmc.rootsPerRandomization} roots: smooth MSE ratio ${rqmc.smoothVarianceRatio.toExponential(3)}, rough-indicator MSE ratio ${rqmc.roughVarianceRatio.toExponential(3)}; deliberately misaligned dimension control MSE ratio ${rqmc.misalignedRatio.toFixed(2)}. IID remains the independent control.`,
+			rationale: `Owen-scrambled Sobol versus IID on 8 independent scrambles at ${rqmc.rootsPerRandomization} roots: smooth MSE ratio ${rqmc.smoothVarianceRatio.toExponential(3)}, rough-indicator MSE ratio ${rqmc.roughVarianceRatio.toExponential(3)}; deliberately misaligned higher-dimension control (dimensions 8–11) MSE ratio ${rqmc.misalignedRatio.toFixed(2)}. IID remains the independent control.`,
 		},
 		{
 			obligation: 'D2/D3',
