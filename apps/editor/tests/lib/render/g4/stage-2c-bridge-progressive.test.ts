@@ -15,6 +15,7 @@ import {
 import {
 	reconstructReceiverFieldFromRaw,
 	resolveReceiverHistoryFromClosedRoots,
+	resolveReceiverRootFragment,
 	verifyRawReceiverFieldScaling,
 	verifyReconstructedFieldScaling,
 } from '$lib/render/g4/receiver-bridge';
@@ -38,6 +39,7 @@ import {
 	makeSamplingPlan,
 	makeSnapshot,
 	makeWorkedExampleDomain,
+	rgbPlusPowerBasis,
 	scalarPowerBasis,
 } from './g4-fixtures';
 
@@ -290,6 +292,13 @@ describe('Stage 2c bridge, C3/C9 milestones and progressive lifecycle', () => {
 			maxRootScoreEntries: 64,
 		});
 		expect(estimate.cpu).toBeGreaterThan(0);
+		expect(estimate.cpu).toBe(
+			estimate.breakdown.fluxArrays +
+				estimate.breakdown.eventStore +
+				estimate.breakdown.rootScoreTable +
+				estimate.breakdown.mesh,
+		);
+		expect(estimate.typedArrayBytes + estimate.metadataBytes).toBe(estimate.cpu);
 		// Pre-allocation refusal: tiny capacity refuses before any typed array is allocated.
 		const tiny = createOpticalCapacity({ cpu: 64, gpu: 0 });
 		const refused = createProgressiveReceiverSession(
@@ -311,6 +320,7 @@ describe('Stage 2c bridge, C3/C9 milestones and progressive lifecycle', () => {
 		expect(session.getStatus().ledgerBytes).toBeGreaterThan(0);
 		expect(session.getStatus().typedArrayBytes).toBeGreaterThan(0);
 		expect(fixture.capacity.stats().used.cpu).toBeGreaterThanOrEqual(estimate.cpu);
+		expect(session.getStatus().ledgerBytes).toBe(estimate.cpu);
 		const baselineUsed = fixture.capacity.stats().used.cpu;
 
 		expect(
@@ -406,6 +416,144 @@ describe('Stage 2c bridge, C3/C9 milestones and progressive lifecycle', () => {
 			expect(current.generation).toBe(published.generation);
 			expect(current.field.cells).toEqual(published.field.cells);
 		}
+	});
+
+	it('rejects duplicate committed roots across chunks, meters sparse staging, and drops generation/chunk handles on external release', () => {
+		const fixture = makeFixture(4);
+		const created = createProgressiveReceiverSession(sessionOptions(fixture));
+		expect(created.ok).toBe(true);
+		if (!created.ok) return;
+		const session = created.session;
+		const leafCount = fixture.mesh.cells.filter((cell) => cell.isLeaf).length;
+		const baselineUsed = fixture.capacity.stats().used.cpu;
+		const baselineTyped = session.getStatus().typedArrayBytes;
+		expect(
+			session.beginChunk({
+				sourceId: 'A',
+				replicateId: 'rep-0',
+				firstOrdinal: 0,
+				count: 1,
+			}).ok,
+		).toBe(true);
+		const chunkStatus = session.getStatus().activeChunk!;
+		const chunkHandle = session.getActiveHandles().activeChunk!;
+		expect(chunkHandle).toBeDefined();
+		expect(fixture.capacity.stats().used.cpu - baselineUsed).toBe(chunkStatus.bytes);
+		const fragment = resolveReceiverRootFragment({
+			mesh: fixture.mesh,
+			root: fixture.closedRoots[0]!,
+			layout: fixture.layout,
+			sourceUnits: fixture.snapshot.units.source,
+			sourceBaseGains: { A: 3 },
+		});
+		expect(fragment.ok).toBe(true);
+		if (!fragment.ok) return;
+		expect(fragment.history.cells.length).toBeLessThan(leafCount);
+		expect(session.addRoot(fixture.closedRoots[0]!).ok).toBe(true);
+		const stagedTyped = session.getStatus().typedArrayBytes;
+		expect(stagedTyped - baselineTyped).toBe(fragment.history.cells.length * 8 * 3);
+		// External chunk handle release retires staging synchronously.
+		expect(fixture.ownership.releaseResident(chunkHandle)).toEqual({
+			ok: true,
+			status: 'released',
+		});
+		expect(session.getStatus().activeChunk).toBeNull();
+		expect(fixture.capacity.stats().used.cpu).toBe(baselineUsed);
+		expect(session.getStatus().typedArrayBytes).toBeLessThan(stagedTyped);
+
+		// Commit roots 0 and 1, then reject a duplicate root from a later chunk.
+		expect(
+			session.beginChunk({
+				sourceId: 'A',
+				replicateId: 'rep-0',
+				firstOrdinal: 0,
+				count: 2,
+			}).ok,
+		).toBe(true);
+		expect(session.addRoot(fixture.closedRoots[0]!).ok).toBe(true);
+		expect(session.addRoot(fixture.closedRoots[1]!).ok).toBe(true);
+		expect(session.settleChunk()).toMatchObject({ ok: true, status: 'committed' });
+		expect(
+			session.beginChunk({
+				sourceId: 'A',
+				replicateId: 'rep-0',
+				firstOrdinal: 0,
+				count: 2,
+			}).ok,
+		).toBe(true);
+		expect(session.addRoot(fixture.closedRoots[0]!)).toMatchObject({
+			ok: false,
+			reason: 'duplicate-root',
+		});
+		session.cancelChunk();
+		expect(session.settleChunk()).toMatchObject({ ok: true, status: 'cancelled', committed: false });
+		expect(session.getStatus().rootsBySource.A).toBe(2);
+
+		// External generation handle release clears readCurrent and releases its bytes.
+		const published = session.publishMilestone({ milestoneId: 'm1' });
+		expect(published.ok).toBe(true);
+		const generationHandle = session.getActiveHandles().currentGeneration!;
+		expect(generationHandle).toBeDefined();
+		const usedWithGeneration = fixture.capacity.stats().used.cpu;
+		expect(fixture.ownership.releaseResident(generationHandle)).toEqual({
+			ok: true,
+			status: 'released',
+		});
+		expect(session.getStatus().currentGeneration).toBeNull();
+		expect(session.readCurrent()).toMatchObject({ ok: false, reason: 'no-published-generation' });
+		expect(fixture.capacity.stats().used.cpu).toBeLessThan(usedWithGeneration);
+	});
+
+	it('resolves projected functionals with dimension-matched signedness and enforces chart containment for sole candidates', () => {
+		const fixture = makeFixture(4);
+		const projected = resolveReceiverHistoryFromClosedRoots({
+			mesh: fixture.mesh,
+			closedRoots: fixture.closedRoots,
+			layout: rgbPlusPowerBasis(),
+			sourceUnits: fixture.snapshot.units.source,
+			sourceBaseGains: { A: 3 },
+			functional: { kind: 'power' },
+		});
+		expect(projected.ok, JSON.stringify(projected)).toBe(true);
+		if (!projected.ok) return;
+		expect(projected.history.rawField.dimension).toBe(1);
+		expect(projected.history.rawField.channelSignedness).toEqual([false]);
+
+		const domain = makeWorkedExampleDomain(fixture.snapshot);
+		const plan = makeSamplingPlan(fixture.snapshot, { sourceId: 'A', baseGain: 3 });
+		const raw = makeClosedRoot({
+			plan,
+			ordinal: 0,
+			events: [{ eventId: 'outside-cell', u: 1.5, v: 0.5, power: 1 }],
+		});
+		const admitted = admitClosedRootHistory(raw, plan, domain);
+		expect(admitted.ok).toBe(true);
+		if (!admitted.ok) return;
+		const meshResult = createReceiverMesh({
+			partitionGeneration: 'part-gen-1',
+			coverageRevision: fixture.snapshot.coverage.revision,
+			contactRevision: fixture.snapshot.coverage.contactRevision,
+			cells: [
+				{
+					leaf: makeReceiverLeaf({
+						leafId: 'leaf-2',
+						bounds: { uMin: 0, uMax: 1, vMin: 0, vMax: 1 },
+						chartId: 'chart-0',
+						component: 'comp-main',
+					}),
+				},
+			],
+		});
+		expect(meshResult.ok).toBe(true);
+		if (!meshResult.ok) return;
+		const outside = resolveReceiverHistoryFromClosedRoots({
+			mesh: meshResult.mesh,
+			closedRoots: [admitted.value],
+			layout: fixture.layout,
+			sourceUnits: fixture.snapshot.units.source,
+			sourceBaseGains: { A: 3 },
+		});
+		expect(outside).toMatchObject({ ok: false, reason: 'ambiguous-or-outside-deposit-cell' });
 	});
 
 	it('W2: exact event replay matches fresh refined resolution and mass-only history is withheld as replay-required', () => {

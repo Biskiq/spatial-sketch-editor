@@ -9,12 +9,18 @@
  * travel as bounded page bytes; cancellation drops non-final progress and
  * leaves the prior published generation valid.
  */
-import type { OpticalCapacity } from '../optics/capacity';
+import {
+	OPTICAL_CPU_TRIAL_BYTES,
+	OPTICAL_GPU_TRIAL_BYTES,
+	type CapacityLease,
+	type OpticalCapacity,
+} from '../optics/capacity';
 import {
 	createBoundedWorkerHost,
 	type BoundedProductContext,
 	type BoundedWorkerHost,
 } from '../optics/bounded-worker-host';
+import type { AllocationPlan } from './allocation';
 import {
 	createBoundedWorkerClient,
 	type BoundedWorkerClientOptions,
@@ -32,7 +38,11 @@ import type {
 import type { BasisLayout } from './basis-layout';
 import { freezeContract } from './contract';
 import type { ClosedRootRecord } from './incident-history';
-import type { OwnershipLedger } from './ownership';
+import {
+	admitResidentHoldingInternal,
+	type OwnershipLedger,
+	type ResidentHoldingHandle,
+} from './ownership';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
 import type { SourceUnits } from './units';
 import type { BandwidthPlan } from './receiver-bandwidth';
@@ -49,7 +59,7 @@ import {
 	type DecodeReceiverPagesResult,
 	type PageCodecPrecision,
 } from './receiver-page-codec';
-import type { ReconstructionMethod } from './receiver-reconstruction';
+import type { ReconstructedReceiverField, ReconstructionMethod } from './receiver-reconstruction';
 
 export const G4_RECEIVER_RECIPE_NAME = 'g4-receiver-progressive';
 export const G4_RECEIVER_RECIPE_VERSION = '1';
@@ -118,6 +128,63 @@ export type G4ReceiverWorkerHost = {
 
 const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+type PageTransferAccounting = {
+	readonly tokenId: number;
+	readonly lease: CapacityLease;
+	readonly handle: ResidentHoldingHandle;
+	readonly bytes: number;
+	liveLeases: number;
+	requestDone: boolean;
+	closed: boolean;
+};
+
+/** Conservative upper bound for encoded page buffers plus transferred copies. */
+function estimatePageTransferBytes(
+	field: ReconstructedReceiverField,
+	precision: PageCodecPrecision,
+	fieldKey: string,
+): number {
+	const bytesPerValue = precision === 'float64' ? 8 : 4;
+	const dimension = Math.max(1, field.dimension);
+	const cellCount = field.cellIds.length;
+	const payloadBytes = cellCount * dimension * bytesPerValue;
+	let cellIdBytes = 0;
+	for (const cellId of field.cellIds) cellIdBytes += cellId.length * 6 + 3;
+	const fieldKeyBytes = fieldKey.length * 6 + 2;
+	const pageOverhead = 64 + 256 + fieldKeyBytes + dimension * (6 + 3 * 32);
+	const encodedUpperBound = payloadBytes + cellIdBytes + cellCount * (33 + pageOverhead);
+	return Math.max(1, encodedUpperBound * 2);
+}
+
+function makePageAccountPlan(planId: string, bytes: number, generationKey: string): AllocationPlan {
+	const entryId = `${planId}-entry`;
+	return freezeContract({
+		planVersion: 2 as const,
+		planId,
+		phases: [
+			{ name: 'stage', active: true, entryIds: [entryId] },
+			{ name: 'commit', active: true, entryIds: [entryId] },
+		],
+		entries: [
+			freezeContract({
+				id: entryId,
+				domain: 'cpu' as const,
+				category: 'scratch' as const,
+				kind: 'independent' as const,
+				bytes,
+				generationKey,
+				generationState: 'incoming' as const,
+				provenance: 'g4-worker-page-transfer',
+				live: true,
+			}),
+		],
+		ceilings: { cpu: OPTICAL_CPU_TRIAL_BYTES, gpu: OPTICAL_GPU_TRIAL_BYTES },
+		headroomBytes: 0,
+		sharedHeadroomOwner: 'g4-ledger',
+		streaming: true,
+	});
+}
+
 export function createG4ReceiverWorkerHost(
 	options: G4ReceiverWorkerHostOptions,
 ): G4ReceiverWorkerHost {
@@ -127,8 +194,27 @@ export function createG4ReceiverWorkerHost(
 	let session: ProgressiveSession | null = null;
 	let chunksProcessed = 0;
 	const maxPageBytes = options.maxPageBytes ?? 8 * 1024 * 1024;
+	const pageAccounting = new Map<number, PageTransferAccounting>();
+	const closePageAccounting = (accounting: PageTransferAccounting) => {
+		if (accounting.closed) return;
+		accounting.closed = true;
+		pageAccounting.delete(accounting.tokenId);
+		if (options.ownership.isResidentLive(accounting.handle))
+			options.ownership.releaseResident(accounting.handle);
+		else if (!accounting.lease.released()) accounting.lease.release();
+	};
 
 	const host = createBoundedWorkerHost({
+		onLeaseAllocated(lease) {
+			const accounting = pageAccounting.get(lease.tokenId);
+			if (accounting) accounting.liveLeases += 1;
+		},
+		onLeaseReleased(lease) {
+			const accounting = pageAccounting.get(lease.tokenId);
+			if (!accounting) return;
+			accounting.liveLeases = Math.max(0, accounting.liveLeases - 1);
+			if (accounting.liveLeases === 0 && accounting.requestDone) closePageAccounting(accounting);
+		},
 		async integrateSnapshot({ snapshot }) {
 			if (snapshot.snapshotKey !== expectedSnapshotKey) throw new Error('snapshot-key-mismatch');
 			if (snapshot.partitionGeneration !== expectedPartitionGeneration)
@@ -177,13 +263,10 @@ export function createG4ReceiverWorkerHost(
 				roots: chunk.roots.length,
 			});
 			const abortChunk = () => {
+				const received = activeSession.getStatus().activeChunk?.received ?? 0;
 				activeSession.cancelChunk();
 				const settled = activeSession.settleChunk();
-				options.onProgress?.({
-					type: 'cancelled',
-					chunkIndex,
-					received: activeSession.getStatus().activeChunk?.received ?? 0,
-				});
+				options.onProgress?.({ type: 'cancelled', chunkIndex, received });
 				return settled;
 			};
 			for (const root of chunk.roots) {
@@ -210,65 +293,119 @@ export function createG4ReceiverWorkerHost(
 			const settled = activeSession.settleChunk();
 			if (!settled.ok) throw new Error(settled.reason);
 			if (settled.status === 'cancelled') return;
+			if (context.signal.aborted) {
+				// The chunk already committed; keep the host cursor aligned with session state.
+				chunksProcessed += 1;
+				return;
+			}
 			const milestoneId = `milestone-${chunkIndex + 1}`;
 			const published = activeSession.publishMilestone({ milestoneId });
 			if (!published.ok) throw new Error(published.reason);
 			chunksProcessed += 1;
-			const encoded = encodeReceiverFieldPages({
-				field: published.field,
-				maxPageBytes,
-				...(options.precision ? { precision: options.precision } : {}),
-				fieldKey: milestoneId,
-				fieldGeneration: published.generation,
+			if (context.signal.aborted) return;
+			const precision: PageCodecPrecision = options.precision ?? 'float32';
+			const pageTransferBytes = estimatePageTransferBytes(published.field, precision, milestoneId);
+			const pageOwner = `${options.sessionOptions?.capacityOwner ?? 'g4-receiver-progressive'}:page-transfer`;
+			const pageLease = options.capacity.reserve(pageOwner, {
+				cpu: pageTransferBytes,
+				gpu: 0,
 			});
-			if (!encoded.ok) throw new Error(encoded.reason);
-			const totalRoots = Object.values(published.rootsBySource).reduce(
-				(sum, roots) => sum + roots,
-				0,
+			if (!pageLease) throw new Error('allocation-refused');
+			const pageId = `g4-worker-pages-${context.token.id}`;
+			const pageAdmission = admitResidentHoldingInternal(
+				options.ownership,
+				options.snapshot,
+				'retained-generation',
+				makePageAccountPlan(`plan-${pageId}`, pageTransferBytes, pageId),
+				{
+					token: { owner: pageOwner, tokenId: context.token.id },
+					onRelease: () => {
+						if (!pageLease.released()) pageLease.release();
+					},
+				},
 			);
-			options.onProgress?.({
-				type: 'published',
-				chunkIndex,
-				generation: published.generation,
-				milestoneId,
-				totalBytes: encoded.totalBytes,
-				pages: encoded.pages.length,
-			});
-			const headerOk = context.emitHeader({
-				kind: 'coarse',
-				resolution: 1,
-				support: [milestoneId],
-				sampleCount: totalRoots,
-				varianceCount: 0,
-				byteLength: Math.min(encoded.totalBytes, maxPageBytes),
-			});
-			if (!headerOk) return;
-			for (let pageIndex = 0; pageIndex < encoded.pages.length; pageIndex++) {
+			if (!pageAdmission.ok) {
+				pageLease.release();
+				throw new Error('allocation-refused');
+			}
+			if (pageAccounting.has(context.token.id)) {
+				if (options.ownership.isResidentLive(pageAdmission.handle))
+					options.ownership.releaseResident(pageAdmission.handle);
+				else if (!pageLease.released()) pageLease.release();
+				throw new Error('duplicate-page-accounting');
+			}
+			const accounting: PageTransferAccounting = {
+				tokenId: context.token.id,
+				lease: pageLease,
+				handle: pageAdmission.handle,
+				bytes: pageTransferBytes,
+				liveLeases: 0,
+				requestDone: false,
+				closed: false,
+			};
+			pageAccounting.set(context.token.id, accounting);
+			try {
+				const encoded = encodeReceiverFieldPages({
+					field: published.field,
+					maxPageBytes,
+					precision,
+					fieldKey: milestoneId,
+					fieldGeneration: published.generation,
+				});
+				if (!encoded.ok) throw new Error(encoded.reason);
 				if (context.signal.aborted) return;
-				const page = encoded.pages[pageIndex]!;
-				const bytes = page.bytes.buffer.slice(
-					page.bytes.byteOffset,
-					page.bytes.byteOffset + page.bytes.byteLength,
-				) as ArrayBuffer;
-				const emitted = context.emitPage({
-					kind: 'page',
-					page: pageIndex,
+				const totalRoots = Object.values(published.rootsBySource).reduce(
+					(sum, roots) => sum + roots,
+					0,
+				);
+				options.onProgress?.({
+					type: 'published',
+					chunkIndex,
+					generation: published.generation,
+					milestoneId,
+					totalBytes: encoded.totalBytes,
+					pages: encoded.pages.length,
+				});
+				if (context.signal.aborted) return;
+				const headerOk = context.emitHeader({
+					kind: 'coarse',
 					resolution: 1,
-					achievedError: null,
-					achievedSupport: [milestoneId],
+					support: [milestoneId],
 					sampleCount: totalRoots,
 					varianceCount: 0,
-					byteLength: bytes.byteLength,
-					bytes,
-					final: pageIndex === encoded.pages.length - 1,
+					byteLength: Math.min(encoded.totalBytes, maxPageBytes),
 				});
-				if (!emitted) return;
+				if (!headerOk) return;
+				for (let pageIndex = 0; pageIndex < encoded.pages.length; pageIndex++) {
+					if (context.signal.aborted) return;
+					const page = encoded.pages[pageIndex]!;
+					const bytes = page.bytes.buffer.slice(
+						page.bytes.byteOffset,
+						page.bytes.byteOffset + page.bytes.byteLength,
+					) as ArrayBuffer;
+					const emitted = context.emitPage({
+						kind: 'page',
+						page: pageIndex,
+						resolution: 1,
+						achievedError: null,
+						achievedSupport: [milestoneId],
+						sampleCount: totalRoots,
+						varianceCount: 0,
+						byteLength: bytes.byteLength,
+						bytes,
+						final: pageIndex === encoded.pages.length - 1,
+					});
+					if (!emitted) return;
+				}
+				options.onProgress?.({
+					type: 'pages-emitted',
+					chunkIndex,
+					pages: encoded.pages.length,
+				});
+			} finally {
+				accounting.requestDone = true;
+				if (accounting.liveLeases === 0) closePageAccounting(accounting);
 			}
-			options.onProgress?.({
-				type: 'pages-emitted',
-				chunkIndex,
-				pages: encoded.pages.length,
-			});
 		},
 	});
 
@@ -278,6 +415,7 @@ export function createG4ReceiverWorkerHost(
 		getChunksProcessed: () => chunksProcessed,
 		dispose() {
 			host.dispose();
+			for (const accounting of [...pageAccounting.values()]) closePageAccounting(accounting);
 			if (session) {
 				session.release();
 				session = null;

@@ -6,12 +6,16 @@ import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createReceiverMeshFromDomain } from '$lib/render/g4/receiver-coverage';
 import {
 	compareDecodedToReference,
+	decodeReceiverFieldPages,
 	decodeReceiverPageBuffers,
 	encodeReceiverValuesPages,
+	RECEIVER_PAGE_FIXED_HEADER_BYTES,
+	type ReceiverFieldPage,
 } from '$lib/render/g4/receiver-page-codec';
 import {
 	createG4ReceiverWorkerClient,
 	createG4ReceiverWorkerHost,
+	type G4WorkerProgressEvent,
 } from '$lib/render/g4/receiver-worker-delivery';
 import type { BoundedWorkerLike } from '$lib/render/optics/bounded-worker';
 import type { BoundedWorkerHost } from '$lib/render/optics/bounded-worker-host';
@@ -31,6 +35,54 @@ import {
 
 const EPOCH = { project: 'p1', source: 1, assets: 2, acceptance: 3 };
 const DEVICE = 7;
+
+function rebuildPageBytes(
+	page: ReceiverFieldPage,
+	options: {
+		readonly mutateHeader?: (view: DataView) => void;
+		readonly mutateMetadata?: (metadata: Record<string, unknown>) => void;
+		readonly extraPayload?: Uint8Array;
+	} = {},
+): Uint8Array {
+	const source = page.bytes;
+	const sourceView = new DataView(source.buffer, source.byteOffset, source.byteLength);
+	const headerJsonLength = sourceView.getUint32(28, true);
+	const payloadLength = sourceView.getUint32(32, true);
+	const metadata = JSON.parse(
+		new TextDecoder().decode(
+			source.subarray(
+				RECEIVER_PAGE_FIXED_HEADER_BYTES,
+				RECEIVER_PAGE_FIXED_HEADER_BYTES + headerJsonLength,
+			),
+		),
+	) as Record<string, unknown>;
+	options.mutateMetadata?.(metadata);
+	const metadataBytes = new TextEncoder().encode(JSON.stringify(metadata));
+	const payload = source.slice(
+		RECEIVER_PAGE_FIXED_HEADER_BYTES + headerJsonLength,
+		RECEIVER_PAGE_FIXED_HEADER_BYTES + headerJsonLength + payloadLength,
+	);
+	const extra = options.extraPayload ?? new Uint8Array(0);
+	const total = RECEIVER_PAGE_FIXED_HEADER_BYTES + metadataBytes.length + payload.length + extra.length;
+	const out = new Uint8Array(total);
+	out.set(source.subarray(0, RECEIVER_PAGE_FIXED_HEADER_BYTES), 0);
+	out.set(metadataBytes, RECEIVER_PAGE_FIXED_HEADER_BYTES);
+	out.set(payload, RECEIVER_PAGE_FIXED_HEADER_BYTES + metadataBytes.length);
+	out.set(extra, RECEIVER_PAGE_FIXED_HEADER_BYTES + metadataBytes.length + payload.length);
+	const view = new DataView(out.buffer);
+	view.setUint32(28, metadataBytes.length, true);
+	view.setUint32(32, payload.length + extra.length, true);
+	options.mutateHeader?.(view);
+	view.setUint32(36, 0, true);
+	let hash = 0x811c9dc5;
+	for (let index = 0; index < out.length; index++) {
+		if (index >= 36 && index < 40) continue;
+		hash ^= out[index]!;
+		hash = Math.imul(hash, 0x01000193) >>> 0;
+	}
+	view.setUint32(36, hash >>> 0, true);
+	return out;
+}
 
 class HostWorker implements BoundedWorkerLike {
 	onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
@@ -127,7 +179,10 @@ function tokenFor(fixture: ReturnType<typeof makeWorkerFixture>): Omit<ProductTo
 
 function makeWorkerHarness(
 	fixture: ReturnType<typeof makeWorkerFixture>,
-	options: { readonly yieldBetweenRoots?: boolean } = {},
+	options: {
+		readonly yieldBetweenRoots?: boolean;
+		readonly onProgress?: (event: G4WorkerProgressEvent) => void;
+	} = {},
 ) {
 	const hosts: ReturnType<typeof createG4ReceiverWorkerHost>[] = [];
 	const workers: HostWorker[] = [];
@@ -159,6 +214,7 @@ function makeWorkerHarness(
 				maxPageBytes: 4096,
 				yieldBetweenRoots: options.yieldBetweenRoots ?? false,
 				sessionOptions: { maxEventCount: 16, maxRootScoreEntries: 64 },
+				...(options.onProgress ? { onProgress: options.onProgress } : {}),
 			});
 			hosts.push(created);
 			const worker = new HostWorker(created.host, () => created.dispose());
@@ -308,6 +364,137 @@ describe('Stage 2c packed page codecs', () => {
 		const rejected = decodeReceiverPageBuffers(corrupt);
 		expect(rejected).toMatchObject({ ok: false, reason: 'checksum-mismatch' });
 	});
+
+	it('checksum-covers fixed header and metadata, rejects overflow/duplicates, and fails closed on malformed pages', () => {
+		const encoded = encodeReceiverValuesPages({
+			cellIds: ['c1', 'c2'],
+			coveredAreasM2: [1, 2],
+			valuesByCell: { c1: [1.5], c2: [2.5] },
+			dimension: 1,
+			channelSignedness: [false],
+			maxPageBytes: 4096,
+			precision: 'float64',
+			fieldGeneration: 5,
+			fieldKey: 'key-1',
+		});
+		expect(encoded.ok).toBe(true);
+		if (!encoded.ok) return;
+		const page = encoded.pages[0]!;
+		// Metadata byte tampering must fail the checksum.
+		const metadataCorrupt = new Uint8Array(page.bytes);
+		metadataCorrupt[RECEIVER_PAGE_FIXED_HEADER_BYTES + 5] ^= 0x01;
+		expect(decodeReceiverPageBuffers([metadataCorrupt])).toMatchObject({
+			ok: false,
+			reason: 'checksum-mismatch',
+		});
+		// Fixed header padding byte tampering must also fail the checksum.
+		const headerCorrupt = new Uint8Array(page.bytes);
+		headerCorrupt[48] ^= 0x01;
+		expect(decodeReceiverPageBuffers([headerCorrupt])).toMatchObject({
+			ok: false,
+			reason: 'checksum-mismatch',
+		});
+		// Invalid precision byte fails closed even if checksum is ignored.
+		const badPrecision = new Uint8Array(page.bytes);
+		badPrecision[24] = 16;
+		expect(decodeReceiverPageBuffers([badPrecision])).toMatchObject({
+			ok: false,
+			reason: 'invalid-precision',
+		});
+
+		expect(
+			encodeReceiverValuesPages({
+				cellIds: ['c1'],
+				coveredAreasM2: [1],
+				valuesByCell: { c1: [1] },
+				dimension: 65536,
+				channelSignedness: new Array<boolean>(65536).fill(false),
+				maxPageBytes: 4096,
+			}),
+		).toMatchObject({ ok: false, reason: 'dimension-overflow' });
+		expect(
+			encodeReceiverValuesPages({
+				cellIds: Array.from({ length: 65536 }, (_, index) => `c-${index}`),
+				coveredAreasM2: [],
+				valuesByCell: {},
+				dimension: 1,
+				channelSignedness: [false],
+				maxPageBytes: 4096,
+			}),
+		).toMatchObject({ ok: false, reason: 'cell-count-overflow' });
+		expect(
+			encodeReceiverValuesPages({
+				cellIds: ['dup', 'dup'],
+				coveredAreasM2: [1, 1],
+				valuesByCell: { dup: [1] },
+				dimension: 1,
+				channelSignedness: [false],
+				maxPageBytes: 4096,
+			}),
+		).toMatchObject({ ok: false, reason: 'duplicate-cell-id' });
+
+		// Recomputed-checksum metadata corruption still fails validation.
+		const badArea = rebuildPageBytes(page, {
+			mutateMetadata: (metadata) => {
+				(metadata.coveredAreasM2 as number[])[0] = 0;
+			},
+		});
+		expect(decodeReceiverPageBuffers([badArea])).toMatchObject({
+			ok: false,
+			reason: 'metadata-mismatch',
+		});
+		const badGeneration = rebuildPageBytes(page, {
+			mutateMetadata: (metadata) => {
+				metadata.fieldGeneration = 99;
+			},
+		});
+		expect(decodeReceiverPageBuffers([badGeneration])).toMatchObject({
+			ok: false,
+			reason: 'metadata-mismatch',
+		});
+		const mismatchedPayload = rebuildPageBytes(page, {
+			extraPayload: new Uint8Array(8),
+		});
+		expect(decodeReceiverPageBuffers([mismatchedPayload])).toMatchObject({
+			ok: false,
+			reason: 'payload-length-mismatch',
+		});
+		// Duplicate cell ids across pages are rejected even with valid checksums.
+		const single = encodeReceiverValuesPages({
+			cellIds: ['dup'],
+			coveredAreasM2: [1],
+			valuesByCell: { dup: [1] },
+			dimension: 1,
+			channelSignedness: [false],
+			maxPageBytes: 4096,
+		});
+		expect(single.ok).toBe(true);
+		if (!single.ok) return;
+		const pageOne = rebuildPageBytes(single.pages[0]!, {
+			mutateHeader: (view) => {
+				view.setUint32(8, 0, true);
+				view.setUint32(12, 2, true);
+			},
+		});
+		const pageTwo = rebuildPageBytes(single.pages[0]!, {
+			mutateHeader: (view) => {
+				view.setUint32(8, 1, true);
+				view.setUint32(12, 2, true);
+			},
+		});
+		expect(decodeReceiverPageBuffers([pageOne, pageTwo])).toMatchObject({
+			ok: false,
+			reason: 'duplicate-cell-id',
+		});
+		// Direct decode and buffer parsing reject short buffers without throwing.
+		expect(decodeReceiverPageBuffers([new Uint8Array(4)])).toMatchObject({
+			ok: false,
+			reason: 'truncated-page',
+		});
+		expect(
+			decodeReceiverFieldPages([{ header: page.header, bytes: new Uint8Array(10) }]),
+		).toMatchObject({ ok: false, reason: 'truncated-page' });
+	});
 });
 
 describe('Stage 2c bounded worker delivery, cancellation and crash recovery', () => {
@@ -332,6 +519,14 @@ describe('Stage 2c bounded worker delivery, cancellation and crash recovery', ()
 		expect(firstResult.decoded.cellIds.length).toBe(
 			fixture.mesh.cells.filter((cell) => cell.isLeaf).length,
 		);
+		const heldUsed = fixture.capacity.stats().used.cpu;
+		const heldResidents = fixture.ownership.getStatus().residentHoldingCount;
+		expect(heldUsed).toBeGreaterThan(0);
+		client.release(firstResult.leases);
+		await flush();
+		const releasedUsed = fixture.capacity.stats().used.cpu;
+		expect(releasedUsed).toBeLessThan(heldUsed);
+		expect(fixture.ownership.getStatus().residentHoldingCount).toBeLessThan(heldResidents);
 		const host = hosts[0]!;
 		const session = host.getSession()!;
 		const current = session.readCurrent();
@@ -355,7 +550,6 @@ describe('Stage 2c bounded worker delivery, cancellation and crash recovery', ()
 			});
 			expect(comparison.ok).toBe(true);
 		}
-		client.release(firstResult.leases);
 		expect(client.stats().liveHandles).toBe(0);
 
 		const second = client.requestMilestone({
@@ -395,6 +589,7 @@ describe('Stage 2c bounded worker delivery, cancellation and crash recovery', ()
 		});
 		const firstResult = await first.promise;
 		client.release(firstResult.leases);
+		await flush();
 		const host = hosts[0]!;
 		const session = host.getSession()!;
 		const usedAfterPublish = fixture.capacity.stats().used.cpu;
@@ -429,6 +624,42 @@ describe('Stage 2c bounded worker delivery, cancellation and crash recovery', ()
 		expect(recoveredResult.decoded.ok).toBe(true);
 		client.release(recoveredResult.leases);
 		expect(client.stats().liveHandles).toBe(0);
+		client.dispose();
+	});
+
+	it('reports received root count on mid-chunk cancel and keeps the cursor unchanged', async () => {
+		const fixture = makeWorkerFixture();
+		const progress: G4WorkerProgressEvent[] = [];
+		let cancelHolding: (() => void) | null = null;
+		const { client, hosts } = makeWorkerHarness(fixture, {
+			yieldBetweenRoots: true,
+			onProgress: (event) => {
+				progress.push(event);
+				if (event.type === 'root' && event.ordinal === 0 && cancelHolding) {
+					const cancel = cancelHolding;
+					cancelHolding = null;
+					cancel();
+				}
+			},
+		});
+		const ack = await client.installSnapshot(installInput(fixture));
+		expect(ack.ok).toBe(true);
+		await flush();
+		const baselineUsed = fixture.capacity.stats().used.cpu;
+		const request = client.requestMilestone({
+			snapshotId: 'snap-g4',
+			token: tokenFor(fixture),
+		});
+		cancelHolding = request.cancel;
+		await expect(request.promise).rejects.toThrow('cancelled');
+		await flush();
+		const cancelledEvent = progress.find((event) => event.type === 'cancelled');
+		expect(cancelledEvent).toMatchObject({ type: 'cancelled', received: 1 });
+		const host = hosts[0]!;
+		expect(host.getChunksProcessed()).toBe(0);
+		expect(host.getSession()!.getStatus().activeChunk).toBeNull();
+		expect(host.getSession()!.getStatus().rootsBySource).toEqual({});
+		expect(fixture.capacity.stats().used.cpu).toBe(baselineUsed);
 		client.dispose();
 	});
 });

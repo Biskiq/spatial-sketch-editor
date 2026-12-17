@@ -27,7 +27,7 @@ import {
 	type SpectralDualMapper,
 } from './measure-types';
 import {
-	resolveReceiverHistoryFromClosedRoots,
+	resolveReceiverRootFragment,
 	verifyRawReceiverFieldScaling,
 	verifyReconstructedFieldScaling,
 	type ReceiverHistoryEvent,
@@ -178,6 +178,11 @@ export type ProgressiveReadResult =
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
+export type ProgressiveActiveHandles = {
+	readonly activeChunk: ResidentHoldingHandle | null;
+	readonly currentGeneration: ResidentHoldingHandle | null;
+};
+
 export type ProgressiveSession = {
 	readonly contract: 'g4-progressive-receiver-session/v1';
 	readonly sessionId: string;
@@ -199,6 +204,8 @@ export type ProgressiveSession = {
 		| { readonly ok: true; readonly history: ResolvedReceiverHistory }
 		| { readonly ok: false; readonly reason: string; readonly message: string };
 	getStatus(): ProgressiveSessionStatus;
+	/** Actual registered handles for external ownership release/diagnostics. */
+	getActiveHandles(): ProgressiveActiveHandles;
 	release(): { readonly ok: boolean; readonly status?: string; readonly reason?: string };
 };
 
@@ -220,15 +227,16 @@ export function estimateProgressiveSessionBytes(input: {
 		input.maxRootScoreEntries ?? plannedRootsTotal * Math.min(Math.max(1, leaves), 4),
 	);
 	const fluxArrays = sourceCount * leaves * dimension * 8 * 2;
-	const eventStore = maxEvents * (dimension * 8 + PROGRESSIVE_EVENT_METADATA_BYTES);
-	const rootScoreTable = maxRootScores * (dimension * 8 + PROGRESSIVE_ROOT_SCORE_METADATA_BYTES);
+	const eventArrayBytes = maxEvents * dimension * 8;
+	const eventMetadataBytes = maxEvents * PROGRESSIVE_EVENT_METADATA_BYTES;
+	const eventStore = eventArrayBytes + eventMetadataBytes;
+	const rootArrayBytes = maxRootScores * dimension * 8;
+	const rootMetadataBytes = maxRootScores * PROGRESSIVE_ROOT_SCORE_METADATA_BYTES;
+	const rootScoreTable = rootArrayBytes + rootMetadataBytes;
 	const mesh = Math.max(0, Math.ceil(input.mesh.estimatedBytes));
-	const typedArrayBytes = fluxArrays + maxRootScores * dimension * 8;
-	const metadataBytes =
-		maxEvents * PROGRESSIVE_EVENT_METADATA_BYTES +
-		maxRootScores * PROGRESSIVE_ROOT_SCORE_METADATA_BYTES +
-		mesh;
-	const cpu = typedArrayBytes + metadataBytes;
+	const typedArrayBytes = fluxArrays + eventArrayBytes + rootArrayBytes;
+	const metadataBytes = eventMetadataBytes + rootMetadataBytes + mesh;
+	const cpu = fluxArrays + eventStore + rootScoreTable + mesh;
 	return freezeContract({
 		cpu,
 		gpu: 0,
@@ -494,6 +502,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 	const rootScores = new Map<string, Map<string, Map<string, Float64Array>>>();
 	const rootsBySource: Record<string, number> = {};
 	const missesBySource: Record<string, number> = {};
+	const committedRootIds = new Set<string>();
 	let omittedMassBound = 0;
 	const sourceGains: Record<string, number> = {};
 	for (const source of options.sources) sourceGains[source.sourceId] = source.baseGain;
@@ -505,6 +514,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 	let rootScoreEntryCount = 0;
 
 	const releaseChunkResources = (chunk: ActiveChunk) => {
+		if (activeChunk === chunk) activeChunk = null;
 		if (chunk.released) return;
 		chunk.released = true;
 		for (const array of chunk.stagedFlux.values()) {
@@ -528,16 +538,17 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 		rootScoreEntryCount = Math.max(0, rootScoreEntryCount - chunk.stagedRootScoreEntries);
 		chunk.stagedRootScoreEntries = 0;
 		if (ownership.isResidentLive(chunk.handle)) ownership.releaseResident(chunk.handle);
-		else chunk.lease.release();
+		if (!chunk.lease.released()) chunk.lease.release();
 	};
 
 	const releaseGenerationResources = (generation: PublishedGeneration) => {
+		if (currentGeneration === generation) currentGeneration = null;
 		if (generation.released) return;
 		generation.released = true;
 		generation.rawField = null;
 		generation.field = null;
 		if (ownership.isResidentLive(generation.handle)) ownership.releaseResident(generation.handle);
-		else generation.lease.release();
+		if (!generation.lease.released()) generation.lease.release();
 	};
 
 	const releaseAll = (reason: 'store-released' | 'snapshot-released') => {
@@ -559,6 +570,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 		for (const bySource of rootScores.values())
 			for (const byRoot of bySource.values()) for (const array of byRoot.values()) array.fill(0);
 		rootScores.clear();
+		committedRootIds.clear();
 		events.length = 0;
 		typedArrayBytes = 0;
 		rootScoreEntryCount = 0;
@@ -771,9 +783,14 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 					reason: 'root-budget-exceeded',
 					message: `Chunk would exceed planned roots ${source.roots} for source ${input.sourceId}.`,
 				};
+			const stagingFluxBytes = leaves.length * dimension * 8 * 2;
+			const stagingRootBytes =
+				Math.min(maxRootScoreEntries, input.count * leaves.length) * dimension * 8;
 			const chunkBytes =
 				input.count * (dimension * 8 + PROGRESSIVE_EVENT_METADATA_BYTES) +
 				input.count * (dimension * 8 + PROGRESSIVE_ROOT_SCORE_METADATA_BYTES) +
+				stagingFluxBytes +
+				stagingRootBytes +
 				PROGRESSIVE_CHUNK_FIXED_BYTES;
 			const chunkId = `${sessionId}-chunk-${++chunkSequence}`;
 			const lease = capacity.reserve(`${owner}:chunk`, { cpu: chunkBytes, gpu: 0 });
@@ -795,6 +812,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 					provenance: 'g4-progressive-chunk',
 				}),
 			]);
+			let chunkRecord: ActiveChunk | null = null;
 			const admission = admitResidentHoldingInternal(
 				ownership,
 				snapshot,
@@ -803,6 +821,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				{
 					token: { owner, chunkId },
 					onRelease: () => {
+						if (chunkRecord) releaseChunkResources(chunkRecord);
 						if (!lease.released()) lease.release();
 					},
 				},
@@ -817,7 +836,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 					requiredBytes: chunkBytes,
 				};
 			}
-			activeChunk = {
+			chunkRecord = {
 				chunkId,
 				sourceId: input.sourceId,
 				replicateId: input.replicateId,
@@ -838,6 +857,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				bytes: chunkBytes,
 				released: false,
 			};
+			activeChunk = chunkRecord;
 			return { ok: true, chunkId, bytes: chunkBytes };
 		},
 		addRoot(root) {
@@ -880,15 +900,15 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 					message: `Expected ${chunk.sourceId}/${chunk.replicateId}/${expectedOrdinal}.`,
 				};
 			const rootId = `${chunk.sourceId}|${chunk.replicateId}|${root.draw.ordinal}`;
-			if (chunk.stagedRootIds.has(rootId))
+			if (committedRootIds.has(rootId) || chunk.stagedRootIds.has(rootId))
 				return {
 					ok: false,
 					reason: 'duplicate-root',
-					message: `Duplicate root ${rootId} in chunk.`,
+					message: `Duplicate root ${rootId} in chunk or retained history.`,
 				};
-			const resolved = resolveReceiverHistoryFromClosedRoots({
+			const resolved = resolveReceiverRootFragment({
 				mesh,
-				closedRoots: [root],
+				root,
 				layout,
 				sourceUnits: options.sourceUnits,
 				sourceBaseGains: sourceGains,
@@ -907,26 +927,22 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 					reason: resolved.reason,
 					message: resolved.message,
 				};
-			const history = resolved.history;
-			if (events.length + chunk.stagedEvents.length + history.events.length > maxEventCount)
+			const fragment = resolved.history;
+			if (events.length + chunk.stagedEvents.length + fragment.events.length > maxEventCount)
 				return {
 					ok: false,
 					reason: 'event-budget-exceeded',
 					message: 'Retained raw event store budget is exhausted.',
 				};
-			let newRootScoreEntries = 0;
-			for (const bySource of Object.values(history.rootScoresByCell))
-				for (const list of Object.values(bySource)) newRootScoreEntries += list.length;
+			const newRootScoreEntries = fragment.cells.length;
 			if (rootScoreEntryCount + newRootScoreEntries > maxRootScoreEntries)
 				return {
 					ok: false,
 					reason: 'root-score-budget-exceeded',
 					message: 'Per-root score table budget is exhausted.',
 				};
-			const sourceId = chunk.sourceId;
-			for (const [cellId, cell] of Object.entries(history.rawField.cells)) {
-				const sourceEntry = cell.perSource[sourceId];
-				if (!sourceEntry) continue;
+			for (const cellEntry of fragment.cells) {
+				const cellId = cellEntry.cellId;
 				const index = leafIndex.get(cellId);
 				if (index === undefined)
 					return {
@@ -947,23 +963,21 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 					typedArrayBytes += stagedAbs.byteLength;
 				}
 				for (let channel = 0; channel < dimension; channel++) {
-					stagedFlux[channel] = stagedFlux[channel]! + sourceEntry.fluxBase[channel]!;
-					stagedAbs[channel] = stagedAbs[channel]! + (sourceEntry.absFluxBase?.[channel] ?? 0);
+					stagedFlux[channel] = stagedFlux[channel]! + (cellEntry.fluxBase[channel] ?? 0);
+					stagedAbs[channel] = stagedAbs[channel]! + (cellEntry.absFluxBase[channel] ?? 0);
 				}
-			}
-			for (const event of history.events) {
-				chunk.stagedEvents.push(event);
-				const cellRoots = chunk.stagedRootScores.get(event.cellId) ?? new Map();
-				chunk.stagedRootScores.set(event.cellId, cellRoots);
-				let rootVector = cellRoots.get(event.rootId);
+				const cellRoots = chunk.stagedRootScores.get(cellId) ?? new Map<string, Float64Array>();
+				chunk.stagedRootScores.set(cellId, cellRoots);
+				let rootVector = cellRoots.get(rootId);
 				if (!rootVector) {
 					rootVector = new Float64Array(dimension);
-					cellRoots.set(event.rootId, rootVector);
+					cellRoots.set(rootId, rootVector);
 					typedArrayBytes += rootVector.byteLength;
 				}
 				for (let channel = 0; channel < dimension; channel++)
-					rootVector[channel] = rootVector[channel]! + event.scoreBase[channel]!;
+					rootVector[channel] = rootVector[channel]! + (cellEntry.rootScoreBase[channel] ?? 0);
 			}
+			for (const event of fragment.events) chunk.stagedEvents.push(event);
 			chunk.stagedRootIds.add(rootId);
 			chunk.stagedMisses += root.isAllMiss ? 1 : 0;
 			chunk.stagedOmittedMassBound += root.omittedMassBound;
@@ -1043,6 +1057,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 			}
 			rootsBySource[sourceId] = (rootsBySource[sourceId] ?? 0) + chunk.count;
 			missesBySource[sourceId] = (missesBySource[sourceId] ?? 0) + chunk.stagedMisses;
+			for (const rootId of chunk.stagedRootIds) committedRootIds.add(rootId);
 			omittedMassBound += chunk.stagedOmittedMassBound;
 			chunk.stagedRootScoreEntries = 0;
 			releaseChunkResources(chunk);
@@ -1151,6 +1166,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				};
 			}
 			const genId = `${sessionId}-gen-${generation}`;
+			let genRecord: PublishedGeneration | null = null;
 			const genAdmission = admitResidentHoldingInternal(
 				ownership,
 				snapshot,
@@ -1168,6 +1184,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				{
 					token: { owner, genId },
 					onRelease: () => {
+						if (genRecord) releaseGenerationResources(genRecord);
 						if (!genLease.released()) genLease.release();
 					},
 				},
@@ -1242,6 +1259,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				rootsBySource: freezeContract({ ...rootsBySource }),
 				released: false,
 			};
+			genRecord = published;
 			currentGeneration = published;
 			milestoneSequence += 1;
 			if (oldGeneration) releaseGenerationResources(oldGeneration);
@@ -1318,6 +1336,12 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				capacity: capacity.stats(),
 				ownership: ownership.getStatus(),
 			});
+		},
+		getActiveHandles() {
+			return {
+				activeChunk: activeChunk?.handle ?? null,
+				currentGeneration: currentGeneration?.handle ?? null,
+			};
 		},
 		release() {
 			if (released) return { ok: true, status: 'already-released' };
