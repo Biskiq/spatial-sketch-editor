@@ -5,8 +5,8 @@
  * real V1 `OpticalScene` geometry:
  * - opaque receiving sides become planar chart cells via `occurrencePatches`,
  * - closed solids cut contacts through `contactSplit` (exposed surface only),
- * - alpha-cutout materials use bounded quadrature over the real V1 coverage
- *   predicate (`opacityAt` / `readCoverage`),
+ * - alpha-cutout materials use conservative coverage geometry and texel/
+ *   vertex-alpha bounds over the real V1 material texture predicate,
  * - mirrored instances keep determinant/winding parity in their chart frame,
  *   barrier group and component so front/back side isolation cannot leak.
  *
@@ -16,11 +16,10 @@
 import type { Vec3 } from '../atmosphere/types';
 import { contactSplit, solidOf, touchingSolids, type Solid } from '../diffuse/contact';
 import { occurrencePatches, type PatchGeometry } from '../diffuse/patches';
-import { opacityAt } from '../optics/hit';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { OpticalMaterial } from '../optics/types';
 import { encodeCanonicalTuple, freezeContract, issue, type ValidationIssue } from './contract';
-import { polygonArea, type Point2, type Polygon2 } from './chart-geometry';
+import { clipPolygonToRect, polygonArea, type Point2, type Polygon2 } from './chart-geometry';
 import {
 	createReceiverMesh,
 	type CoverageQuadrantClass,
@@ -91,15 +90,6 @@ function addScaled(origin: Vec3, a: Vec3, sa: number, b: Vec3, sb: number): Vec3
 	];
 }
 
-function pointInTriangle2D(p: Point2, a: Point2, b: Point2, c: Point2): boolean {
-	const d1 = (p[0] - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (p[1] - b[1]);
-	const d2 = (p[0] - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (p[1] - c[1]);
-	const d3 = (p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1]);
-	const hasNeg = d1 < -1e-12 || d2 < -1e-12 || d3 < -1e-12;
-	const hasPos = d1 > 1e-12 || d2 > 1e-12 || d3 > 1e-12;
-	return !(hasNeg && hasPos);
-}
-
 function signedArea2D(points: readonly Point2[]): number {
 	let sum = 0;
 	for (let i = 0; i < points.length; i++) {
@@ -122,13 +112,52 @@ type ChartFrame = {
 	readonly parity: 1 | -1;
 };
 
-function chartFrame(piece: PatchGeometry, parity: 1 | -1): ChartFrame {
+type ChartPlaneGroup = {
+	readonly frame: ChartFrame;
+	readonly normal: Vec3;
+	readonly planeOffset: number;
+	readonly chartId: string;
+};
+
+const V1_PLANAR_COS = Math.cos((0.5 * Math.PI) / 180);
+const V1_PLANE_TOLERANCE = 1e-5;
+
+/**
+ * Build a deterministic plane frame shared by every coplanar patch on one
+ * occurrence side. The frame origin is the closest point on the plane to the
+ * world origin, never a per-patch centroid, so adjacent patches project into
+ * one chart and their shared boundaries produce real face links.
+ */
+function chartPlaneGroup(
+	piece: PatchGeometry,
+	parity: 1 | -1,
+	path: string,
+	sideName: 'front' | 'back',
+	groups: ChartPlaneGroup[],
+): ChartPlaneGroup {
 	const normal = normalize(piece.normal);
+	const planeOffset = dot(normal, piece.centroid);
+	const planeScale = Math.max(1, Math.sqrt(piece.area));
+	const match = groups.find(
+		(group) =>
+			dot(group.normal, normal) >= V1_PLANAR_COS &&
+			Math.abs(dot(group.normal, piece.centroid) - group.planeOffset) <=
+				V1_PLANE_TOLERANCE * planeScale,
+	);
+	if (match) return match;
 	const reference: Vec3 = Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
 	let uAxis = normalize(cross(normal, reference));
 	if (parity === -1) uAxis = [-uAxis[0], -uAxis[1], -uAxis[2]];
 	const vAxis = normalize(cross(normal, uAxis));
-	return { origin: piece.centroid, uAxis, vAxis, normal, parity };
+	const origin: Vec3 = [normal[0] * planeOffset, normal[1] * planeOffset, normal[2] * planeOffset];
+	const group: ChartPlaneGroup = {
+		frame: { origin, uAxis, vAxis, normal, parity },
+		normal,
+		planeOffset,
+		chartId: `v1-chart:${path}:${sideName}:p${parity}:g${groups.length}`,
+	};
+	groups.push(group);
+	return group;
 }
 
 function projectPoint(frame: ChartFrame, world: Vec3): Point2 {
@@ -219,31 +248,120 @@ function findOriginalTriangle(
 			const v = (d11 * d20 - d01 * d21) / denom;
 			const w = (d00 * d21 - d01 * d20) / denom;
 			const u = 1 - v - w;
+			const normalVector = cross(v0, v1);
+			const normalLength = Math.hypot(normalVector[0], normalVector[1], normalVector[2]);
+			if (!(normalLength > 1e-20)) continue;
+			const planeDistance = Math.abs(dot(v2, normalVector)) / normalLength;
+			const scale = Math.max(1, Math.sqrt(d00 + d11));
+			if (planeDistance > 1e-5 * scale) continue;
 			if (u >= -1e-7 && v >= -1e-7 && w >= -1e-7) return { ids, weights: [u, v, w] };
 		}
 	}
 	return null;
 }
 
-function coverageAtWorld(
-	occurrence: BuiltOccurrence,
-	material: OpticalMaterial,
-	materialIndex: number,
-	worldPoint: Vec3,
-): boolean | null {
-	const triangle = findOriginalTriangle(occurrence, materialIndex, worldPoint);
-	if (!triangle) return false;
-	const opacity = opacityAt(
-		material,
-		occurrence.mesh.data.attributes,
-		triangle.ids,
-		triangle.weights,
+type MeshAttributes = BuiltOccurrence['mesh']['data']['attributes'];
+type CoverageTextureData = NonNullable<NonNullable<OpticalMaterial['coverage']>['map']>;
+
+function interpolateAttribute(
+	attributes: MeshAttributes,
+	name: string,
+	ids: readonly [number, number, number],
+	weights: readonly [number, number, number],
+): number[] | null {
+	const attr = attributes[name];
+	if (!attr) return null;
+	return Array.from({ length: attr.size }, (_, component) =>
+		ids.reduce(
+			(sum, id, index) => sum + attr.values[id * attr.size + component]! * weights[index]!,
+			0,
+		),
 	);
-	if (opacity === null) return false;
-	if (typeof opacity === 'number') return opacity > 0;
-	return null;
 }
 
+function wrappedTextureIndices(
+	minIndex: number,
+	maxIndex: number,
+	size: number,
+	wrapMode: number,
+): number[] {
+	const period = wrapMode === 1 ? size : wrapMode === 2 ? 2 * size : size;
+	const span = maxIndex - minIndex + 1;
+	if (!Number.isFinite(span) || span >= period) {
+		return Array.from({ length: size }, (_, index) => index);
+	}
+	const indices = new Set<number>();
+	for (let index = minIndex; index <= maxIndex; index++) {
+		let mapped: number;
+		if (wrapMode === 1) mapped = ((index % size) + size) % size;
+		else if (wrapMode === 2) {
+			const wrapped = ((index % period) + period) % period;
+			mapped = wrapped < size ? wrapped : period - 1 - wrapped;
+		} else {
+			mapped = Math.min(size - 1, Math.max(0, index));
+		}
+		indices.add(mapped);
+	}
+	return [...indices];
+}
+
+/** Conservative texel value bounds over a UV bbox, honoring UV transform, wrap, flipY and filter. */
+function textureCoverageRange(
+	texture: CoverageTextureData,
+	uBounds: {
+		readonly uMin: number;
+		readonly uMax: number;
+		readonly vMin: number;
+		readonly vMax: number;
+	},
+): { readonly min: number; readonly max: number } | null {
+	const { width, height, matrix, pixels, nearest } = texture;
+	if (!(width > 0) || !(height > 0) || pixels.length !== width * height) return null;
+	const corners: readonly Point2[] = [
+		[uBounds.uMin, uBounds.vMin],
+		[uBounds.uMax, uBounds.vMin],
+		[uBounds.uMin, uBounds.vMax],
+		[uBounds.uMax, uBounds.vMax],
+	];
+	let xMin = Number.POSITIVE_INFINITY;
+	let xMax = Number.NEGATIVE_INFINITY;
+	let yMin = Number.POSITIVE_INFINITY;
+	let yMax = Number.NEGATIVE_INFINITY;
+	for (const [u, v] of corners) {
+		const x = (matrix[0]! * u + matrix[3]! * v + matrix[6]!) * width;
+		const t = matrix[1]! * u + matrix[4]! * v + matrix[7]!;
+		const y = (texture.flipY ? 1 - t : t) * height;
+		if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+		xMin = Math.min(xMin, x);
+		xMax = Math.max(xMax, x);
+		yMin = Math.min(yMin, y);
+		yMax = Math.max(yMax, y);
+	}
+	const colMin = nearest ? Math.floor(xMin) : Math.floor(xMin - 0.5);
+	const colMax = nearest ? Math.floor(xMax) : Math.floor(xMax - 0.5) + 1;
+	const rowMin = nearest ? Math.floor(yMin) : Math.floor(yMin - 0.5);
+	const rowMax = nearest ? Math.floor(yMax) : Math.floor(yMax - 0.5) + 1;
+	const columns = wrappedTextureIndices(colMin, colMax, width, texture.wrapS);
+	const rows = wrappedTextureIndices(rowMin, rowMax, height, texture.wrapT);
+	let min = 255;
+	let max = 0;
+	for (const row of rows) {
+		for (const column of columns) {
+			const value = pixels[row * width + column]!;
+			min = Math.min(min, value);
+			max = Math.max(max, value);
+		}
+	}
+	if (!(columns.length > 0) || !(rows.length > 0)) return null;
+	return { min: min / 255, max: max / 255 };
+}
+
+/**
+ * Conservative coverage classifier. Exact chart clipping proves empty or full
+ * geometry; full cells then bound opacity over the rect's UV bbox using every
+ * texel that can contribute under the texture filter, wrap and transform, and
+ * mark every uncertain boundary subrect as `mixed`.
+ */
 function classifyAlphaRect(
 	rect: ReceiverBounds,
 	frame: ChartFrame,
@@ -252,39 +370,82 @@ function classifyAlphaRect(
 	material: OpticalMaterial,
 	materialIndex: number,
 ): CoverageQuadrantClass {
-	const samples: Point2[] = [
-		[rect.uMin, rect.vMin],
-		[rect.uMax, rect.vMin],
-		[rect.uMin, rect.vMax],
-		[rect.uMax, rect.vMax],
-		[(rect.uMin + rect.uMax) / 2, (rect.vMin + rect.vMax) / 2],
-		[(rect.uMin + rect.uMax) / 2, rect.vMin],
-		[(rect.uMin + rect.uMax) / 2, rect.vMax],
-		[rect.uMin, (rect.vMin + rect.vMax) / 2],
-		[rect.uMax, (rect.vMin + rect.vMax) / 2],
-	];
-	let insideCount = 0;
-	let outsideCount = 0;
-	for (const sample of samples) {
-		const inGeometry = triangles.some((triangle) =>
-			pointInTriangle2D(sample, triangle[0]!, triangle[1]!, triangle[2]!),
-		);
-		if (!inGeometry) {
-			outsideCount += 1;
-			continue;
-		}
-		const covered = coverageAtWorld(
-			occurrence,
-			material,
-			materialIndex,
-			unprojectPoint(frame, sample),
-		);
-		if (covered === true) insideCount += 1;
-		else if (covered === false) outsideCount += 1;
-		else return 'mixed';
+	const rectArea = (rect.uMax - rect.uMin) * (rect.vMax - rect.vMin);
+	const areaTolerance = Math.max(1e-10, 1e-9 * Math.max(1, rectArea));
+	let geometryArea = 0;
+	const clippedVertices: Point2[] = [];
+	for (const triangle of triangles) {
+		const clipped = clipPolygonToRect(triangle, rect);
+		if (clipped.length < 3) continue;
+		const area = polygonArea(clipped);
+		if (!(area > 1e-14)) continue;
+		geometryArea += area;
+		clippedVertices.push(...clipped);
 	}
-	if (insideCount === samples.length) return 'inside';
-	if (outsideCount === samples.length) return 'outside';
+	if (geometryArea <= areaTolerance) return 'outside';
+	if (geometryArea < rectArea - areaTolerance) return 'mixed';
+	const coverage = material.coverage;
+	if (!coverage) return 'inside';
+	if (clippedVertices.length === 0) return 'mixed';
+	const attributes = occurrence.mesh.data.attributes;
+	const textures = [coverage.map, coverage.alpha].filter(
+		(texture): texture is CoverageTextureData => texture !== null,
+	);
+	const uvBounds = new Map<string, { uMin: number; uMax: number; vMin: number; vMax: number }>();
+	let alphaMin = 1;
+	let alphaMax = 1;
+	let firstAlpha = true;
+	for (const vertex of clippedVertices) {
+		const found = findOriginalTriangle(occurrence, materialIndex, unprojectPoint(frame, vertex));
+		if (!found) return 'mixed';
+		for (const texture of textures) {
+			const name = texture.channel === 0 ? 'uv' : `uv${texture.channel}`;
+			const uv = interpolateAttribute(attributes, name, found.ids, found.weights);
+			if (!uv || uv.length !== 2 || !Number.isFinite(uv[0]!) || !Number.isFinite(uv[1]!))
+				return 'mixed';
+			const current = uvBounds.get(name);
+			if (current) {
+				current.uMin = Math.min(current.uMin, uv[0]!);
+				current.uMax = Math.max(current.uMax, uv[0]!);
+				current.vMin = Math.min(current.vMin, uv[1]!);
+				current.vMax = Math.max(current.vMax, uv[1]!);
+			} else {
+				uvBounds.set(name, {
+					uMin: uv[0]!,
+					uMax: uv[0]!,
+					vMin: uv[1]!,
+					vMax: uv[1]!,
+				});
+			}
+		}
+		if (coverage.vertex) {
+			const color = interpolateAttribute(attributes, 'color', found.ids, found.weights);
+			const alpha = color && color.length >= 4 ? (color[3] ?? 1) : 1;
+			if (!Number.isFinite(alpha)) return 'mixed';
+			if (firstAlpha) {
+				alphaMin = alpha;
+				alphaMax = alpha;
+				firstAlpha = false;
+			} else {
+				alphaMin = Math.min(alphaMin, alpha);
+				alphaMax = Math.max(alphaMax, alpha);
+			}
+		}
+	}
+	let opacityMin = coverage.opacity * (coverage.vertex ? alphaMin : 1);
+	let opacityMax = coverage.opacity * (coverage.vertex ? alphaMax : 1);
+	for (const texture of textures) {
+		const name = texture.channel === 0 ? 'uv' : `uv${texture.channel}`;
+		const bounds = uvBounds.get(name);
+		if (!bounds) return 'mixed';
+		const range = textureCoverageRange(texture, bounds);
+		if (!range) return 'mixed';
+		opacityMin *= range.min;
+		opacityMax *= range.max;
+	}
+	if (!Number.isFinite(opacityMin) || !Number.isFinite(opacityMax)) return 'mixed';
+	if (opacityMin > coverage.cutoff) return 'inside';
+	if (opacityMax <= coverage.cutoff) return 'outside';
 	return 'mixed';
 }
 
@@ -420,6 +581,7 @@ export function buildV1ReceiverGeometry(
 		const determinantSign: 1 | -1 = occurrence.world.determinant() < 0 ? -1 : 1;
 		const sides = new Set<'front' | 'back'>();
 		const barrierGroups = new Set<string>();
+		const chartPlaneGroups = new Map<'front' | 'back', ChartPlaneGroup[]>();
 		let patchCount = 0;
 		let contactCutCount = 0;
 		let alphaMaskedCellCount = 0;
@@ -436,13 +598,19 @@ export function buildV1ReceiverGeometry(
 				patchCount += 1;
 				const sideName = piece.side === 0 ? 'front' : 'back';
 				sides.add(sideName);
-				const frame = chartFrame(piece, parity);
+				let planeGroups = chartPlaneGroups.get(sideName);
+				if (!planeGroups) {
+					planeGroups = [];
+					chartPlaneGroups.set(sideName, planeGroups);
+				}
+				const planeGroup = chartPlaneGroup(piece, parity, path, sideName, planeGroups);
+				const frame = planeGroup.frame;
 				const projected = projectedTriangles(piece, frame);
 				if (projected.polygons.length === 0 || !(projected.area > 1e-12)) continue;
 				const bounds = projected.bounds;
 				const boundsArea = (bounds.uMax - bounds.uMin) * (bounds.vMax - bounds.vMin);
 				if (!(boundsArea > 0)) continue;
-				const chartId = `v1-chart:${path}:${sideName}:${patch.range}:${patch.key}:p${parity}`;
+				const chartId = planeGroup.chartId;
 				const component = `v1-comp:${path}:${sideName}:p${parity}`;
 				const barrierGroup = encodeCanonicalTuple([
 					'g4-v1-barrier/v1',

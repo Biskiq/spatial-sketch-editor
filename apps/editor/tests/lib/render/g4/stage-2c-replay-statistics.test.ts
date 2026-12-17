@@ -20,6 +20,7 @@ import type { RebinResult } from '$lib/render/g4/receiver-rebin';
 import { makeSnapshot, scalarPowerBasis } from './g4-fixtures';
 
 const IID = { kind: 'iid' as const, lawKey: 'iid-1' };
+const RQMC = { kind: 'rqmc-prefix' as const, lawKey: 'rqmc-1', scrambleKind: 'owen' as const };
 
 function makeRebinResult(overrides: {
 	readonly requiresReplay?: boolean;
@@ -108,6 +109,128 @@ describe('Stage 2c statistics, ESS/CIs and pilot epochs', () => {
 		expect(channel.ess).toBeCloseTo(100 / 30, 12);
 		expect(result.ess[0]).toBeCloseTo(100 / 30, 12);
 		expect(result.clustered).toBe(false);
+	});
+
+	it('B1/B2: uses replicate-mean variance for multi-replicate rqmc-prefix and validates assignment and root counts', () => {
+		const design = {
+			replicates: [
+				{ replicateId: 'rep-0', roots: 2, samplingLaw: RQMC },
+				{ replicateId: 'rep-1', roots: 2, samplingLaw: RQMC },
+			],
+		};
+		const perRootScores = [
+			{ rootId: 'r1', scoreBase: [1] },
+			{ rootId: 'r2', scoreBase: [3] },
+			{ rootId: 'r3', scoreBase: [5] },
+			{ rootId: 'r4', scoreBase: [7] },
+		];
+		expect(validateStatisticsDesign(design, 4)).toMatchObject({
+			ok: false,
+			reason: 'replicate-assignment-required',
+		});
+		const missingAssignment = evaluateRootStatistics({
+			totalRoots: 4,
+			perRootScores,
+			dimension: 1,
+			design,
+		});
+		expect(missingAssignment).toMatchObject({ ok: false, reason: 'replicate-assignment-required' });
+		const assigned = evaluateRootStatistics({
+			totalRoots: 4,
+			perRootScores,
+			dimension: 1,
+			design: {
+				...design,
+				replicateIdByRoot: { r1: 'rep-0', r2: 'rep-0', r3: 'rep-1', r4: 'rep-1' },
+			},
+		});
+		expect(assigned.ok).toBe(true);
+		if (!assigned.ok) return;
+		expect(assigned.varianceBasis).toBe('replicate-means');
+		expect(assigned.clusters).toBe(2);
+		const channel = assigned.channels[0]!;
+		// Replicate means [2, 6]: sample variance across means 8, Var(mean) = 8 / 2 = 4, SE = 2.
+		expect(channel.meanPerRoot).toBeCloseTo(4, 12);
+		expect(channel.standardError).toBeCloseTo(2, 12);
+		expect(channel.degreesOfFreedom).toBe(1);
+		expect(channel.ess).toBeCloseTo(64 / 40, 12);
+		// Pooled IID variance would give SE sqrt(5/3) ~= 1.29; replicate-mean SE is larger.
+		expect(channel.standardError).toBeGreaterThan(1.5);
+		const rootIdsAssignment = evaluateRootStatistics({
+			totalRoots: 4,
+			perRootScores,
+			dimension: 1,
+			design: {
+				replicates: [
+					{ replicateId: 'rep-0', roots: 2, samplingLaw: RQMC, rootIds: ['r1', 'r2'] },
+					{ replicateId: 'rep-1', roots: 2, samplingLaw: RQMC, rootIds: ['r3', 'r4'] },
+				],
+			},
+		});
+		expect(rootIdsAssignment.ok).toBe(true);
+		if (rootIdsAssignment.ok)
+			expect(rootIdsAssignment.channels[0]!.standardError).toBeCloseTo(2, 12);
+
+		expect(validateStatisticsDesign(design, 5)).toMatchObject({
+			ok: false,
+			reason: 'inconsistent-root-counts',
+		});
+		expect(
+			validateStatisticsDesign({
+				replicates: [
+					{ replicateId: 'rep-0', roots: 2, samplingLaw: IID },
+					{ replicateId: 'rep-0', roots: 2, samplingLaw: IID },
+				],
+			},
+			4,
+		),
+		).toMatchObject({ ok: false, reason: 'invalid-inputs' });
+		expect(
+			evaluateRootStatistics({
+				totalRoots: 4,
+				perRootScores,
+				dimension: 1,
+				rootIds: ['r1', 'r2', 'r3', 'r3'],
+			}),
+		).toMatchObject({ ok: false, reason: 'invalid-inputs' });
+		expect(
+			evaluateRootStatistics({
+				totalRoots: 4,
+				perRootScores,
+				dimension: 1,
+				rootIds: ['r1', 'r2', 'r3', 'r4', 'r5'],
+			}),
+		).toMatchObject({ ok: false, reason: 'inconsistent-root-counts' });
+		expect(
+			evaluateRootStatistics({
+				totalRoots: 4,
+				perRootScores: perRootScores.slice(0, 3),
+				dimension: 1,
+				prototypeKeyByRoot: { r1: 'p-a', r2: 'p-a', r3: 'p-b' },
+			}),
+		).toMatchObject({ ok: false, reason: 'invalid-inputs' });
+		const clusteredWithZero = evaluateRootStatistics({
+			totalRoots: 4,
+			perRootScores: perRootScores.slice(0, 3),
+			dimension: 1,
+			rootIds: ['r1', 'r2', 'r3', 'r4'],
+			prototypeKeyByRoot: { r1: 'p-a', r2: 'p-a', r3: 'p-b', r4: 'p-b' },
+		});
+		expect(clusteredWithZero.ok).toBe(true);
+		if (clusteredWithZero.ok) {
+			expect(clusteredWithZero.clustered).toBe(true);
+			expect(clusteredWithZero.clusters).toBe(2);
+			expect(clusteredWithZero.channels[0]!.degreesOfFreedom).toBe(1);
+		}
+		expect(
+			evaluateRootStatistics({
+				totalRoots: 4,
+				perRootScores: perRootScores.slice(0, 3),
+				dimension: 1,
+				rootIds: ['r1', 'r2', 'r3', 'r4'],
+				prototypeKeyByRoot: { r1: 'p-a', r2: 'p-a', r3: 'p-b' },
+			}),
+		).toMatchObject({ ok: false, reason: 'invalid-inputs' });
 	});
 
 	it('withholds ESS/CIs on partial rebins, missing replicates, unequal counts, mixtures and heterogeneous laws', () => {
@@ -456,5 +579,35 @@ describe('Stage 2c statistics, ESS/CIs and pilot epochs', () => {
 		if (allowedIntegration.ok) {
 			expect(allowedIntegration.result.fieldStatus).toBe('provisional');
 		}
+
+		const sharedEpoch = buildPilotProvisionalPreview({
+			mesh,
+			layout,
+			sourceUnits: snapshot.units.source,
+			sourceBaseGains: { A: 3 },
+			epoch: allocated.epoch,
+			estimation: {
+				measurementEpoch: allocated.epoch.measurementEpoch,
+				designEpoch: 'est-design-1',
+				randomizationIds: ['est-rand-1'],
+			},
+			observations: [
+				{ sourceId: 'A', cellId: 'leaf-1', pointChart: [0.25, 0.5], weight: 2, rootId: 'pilot-r1' },
+			],
+			method: 'neumann-diffusion',
+		});
+		expect(sharedEpoch).toMatchObject({ ok: false, reason: 'invalid-pilot-epoch' });
+		const outsidePoint = buildPilotProvisionalPreview({
+			mesh,
+			layout,
+			sourceUnits: snapshot.units.source,
+			sourceBaseGains: { A: 3 },
+			epoch: allocated.epoch,
+			observations: [
+				{ sourceId: 'A', cellId: 'leaf-1', pointChart: [2.5, 0.5], weight: 2, rootId: 'pilot-r1' },
+			],
+			method: 'neumann-diffusion',
+		});
+		expect(outsidePoint).toMatchObject({ ok: false, reason: 'outside-pilot-cell-support' });
 	});
 });

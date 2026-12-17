@@ -1,5 +1,7 @@
 import {
 	BoxGeometry,
+	BufferAttribute,
+	BufferGeometry,
 	DataTexture,
 	DoubleSide,
 	FrontSide,
@@ -67,6 +69,23 @@ describe('Stage 2c B3 V1 geometry integration', () => {
 		expect(receiverMeshCoveredArea(built.mesh)).toBeCloseTo(21, 4);
 		expect(built.solids.length).toBe(1);
 		expect(built.solids[0]).toContain('box');
+		const floorLeaves = built.mesh.cells.filter(
+			(cell) => cell.isLeaf && cell.occurrencePath.includes('floor'),
+		);
+		expect(floorLeaves.length).toBeGreaterThan(1);
+		expect(new Set(floorLeaves.map((cell) => cell.chartKey)).size).toBe(1);
+		expect(built.mesh.faceLinks.length).toBeGreaterThan(0);
+		const cellById = new Map(built.mesh.cells.map((cell) => [cell.cellId, cell]));
+		let floorLinks = 0;
+		for (const link of built.mesh.faceLinks) {
+			const a = cellById.get(link.cellA)!;
+			const b = cellById.get(link.cellB)!;
+			expect(a.occurrencePath).toBe(b.occurrencePath);
+			expect(a.side).toBe(b.side);
+			expect(a.chartKey).toBe(b.chartKey);
+			if (a.occurrencePath.includes('floor')) floorLinks += 1;
+		}
+		expect(floorLinks).toBeGreaterThan(0);
 	});
 
 	it('measures alpha-cutout coverage masks with bounded quadrature on a real V1 texture', async () => {
@@ -110,6 +129,78 @@ describe('Stage 2c B3 V1 geometry integration', () => {
 		}
 	});
 
+	it('conservatively detects an off-grid tiny alpha cutout with texel coverage bounds', async () => {
+		const size = 8;
+		const texels = new Uint8Array(size * size * 4).fill(255);
+		// Transparent texel at column 5, row 3; off a 9-point probe grid.
+		texels[(3 * size + 5) * 4 + 3] = 0;
+		const map = new DataTexture(texels, size, size);
+		map.magFilter = NearestFilter;
+		map.minFilter = NearestFilter;
+		map.generateMipmaps = false;
+		map.needsUpdate = true;
+		const plane = new Mesh(
+			new PlaneGeometry(8, 8),
+			new MeshBasicMaterial({ map, alphaTest: 0.5, side: FrontSide }),
+		);
+		plane.uuid = 'tiny-cutout-plane';
+		const scene = await captureScene([plane]);
+		const built = buildV1ReceiverGeometry({ ...geometryOptions(scene, 4), maxQuadratureDepth: 7 });
+		expect(built.ok, JSON.stringify(built)).toBe(true);
+		if (!built.ok) return;
+		const summary = built.occurrences[0]!;
+		expect(summary.alphaMaskedCellCount).toBeGreaterThan(0);
+		// One 1 m² texel is transparent; conservative bounds must not report full 64 m².
+		expect(summary.coveredAreaM2).toBeLessThan(64 - 0.01);
+		expect(summary.coveredAreaM2).toBeGreaterThan(60);
+		expect(summary.coveredAreaM2).toBeLessThanOrEqual(64 + 1e-9);
+		expect(built.mesh.areaErrorM2).toBeGreaterThanOrEqual(0);
+		const cells = built.mesh.cells.filter((cell) => cell.isLeaf);
+		expect(cells.some((cell) => cell.coverageMethod === 'bounded-quadrature')).toBe(true);
+	});
+
+	it('checks perpendicular plane distance when matching parallel same-material triangles', async () => {
+		// Two parallel quads share one material. The transparent quad is listed first
+		// with UVs aimed at a transparent texel; without the plane-distance check,
+		// barycentric projection matches it and drops the opaque quad.
+		const positions = new Float32Array([
+			-1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1, // quad B (transparent)
+			-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0, // quad A (opaque corner)
+		]);
+		const uvs = new Float32Array([
+			0.75, 0.25, 0.75, 0.25, 0.75, 0.25, 0.75, 0.25,
+			0, 0, 1, 0, 1, 1, 0, 1,
+		]);
+		const normals = new Float32Array([
+			0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1,
+			0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1,
+		]);
+		const geometry = new BufferGeometry();
+		geometry.setAttribute('position', new BufferAttribute(positions, 3));
+		geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
+		geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+		geometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+		const texels = new Uint8Array(16);
+		texels[3] = 255; // only the first 2x2 texel is opaque
+		const map = new DataTexture(texels, 2, 2);
+		map.magFilter = NearestFilter;
+		map.minFilter = NearestFilter;
+		map.generateMipmaps = false;
+		map.needsUpdate = true;
+		const mesh = new Mesh(
+			geometry,
+			new MeshBasicMaterial({ map, alphaTest: 0.5, side: DoubleSide }),
+		);
+		mesh.uuid = 'parallel-quads';
+		const scene = await captureScene([mesh]);
+		const built = buildV1ReceiverGeometry({ ...geometryOptions(scene, 2), maxQuadratureDepth: 5 });
+		expect(built.ok, JSON.stringify(built)).toBe(true);
+		if (!built.ok) return;
+		const summary = built.occurrences[0]!;
+		expect(summary.coveredAreaM2).toBeGreaterThan(0.5);
+		expect(summary.coveredAreaM2).toBeLessThanOrEqual(2.1);
+	});
+
 	it('preserves mirrored-instance determinant/winding parity and keeps front/back side isolation', async () => {
 		const geometry = new PlaneGeometry(2, 2);
 		const material = new MeshBasicMaterial({ side: DoubleSide });
@@ -139,6 +230,7 @@ describe('Stage 2c B3 V1 geometry integration', () => {
 		);
 		expect(sharedBarrier).toEqual([]);
 		const cellById = new Map(built.mesh.cells.map((cell) => [cell.cellId, cell]));
+		expect(built.mesh.faceLinks.length).toBeGreaterThan(0);
 		for (const link of built.mesh.faceLinks) {
 			const a = cellById.get(link.cellA)!;
 			const b = cellById.get(link.cellB)!;

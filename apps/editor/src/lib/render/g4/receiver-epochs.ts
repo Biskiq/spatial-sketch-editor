@@ -10,7 +10,7 @@
  * integration unless `allowProvisional: true` is passed.
  */
 import { basisLayoutKey, type BasisLayout } from './basis-layout';
-import type { Point2 } from './chart-geometry';
+import { polygonContainsPointHalfOpen, type Point2 } from './chart-geometry';
 import { freezeContract, issue, type ValidationIssue } from './contract';
 import { validateProposalOrigin, type ProposalOrigin } from './random-coordinates';
 import {
@@ -20,7 +20,11 @@ import {
 	type PilotPurpose,
 } from './receiver-pilots';
 import type { BandwidthPlan } from './receiver-bandwidth';
-import { isRegisteredReceiverMesh, type ReceiverMesh } from './receiver-coverage';
+import {
+	isRegisteredReceiverMesh,
+	receiverCellCoverageInfo,
+	type ReceiverMesh,
+} from './receiver-coverage';
 import {
 	buildDeferredReconstructionField,
 	type RawReceiverCellSource,
@@ -292,6 +296,93 @@ export type PilotPreviewResult =
 	| { readonly ok: true; readonly preview: PilotProvisionalPreview }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
+function validatePreviewEpoch(
+	epoch: PilotEpoch,
+	estimation?: EstimationIdentity,
+): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	for (const field of [
+		'epochId',
+		'sourceId',
+		'measurementEpoch',
+		'designEpoch',
+		'proposalEpoch',
+	] as const) {
+		const value = epoch?.[field];
+		if (typeof value !== 'string' || value.length === 0)
+			issues.push(issue(`$.epoch.${field}`, 'invalid-epoch', 'Pilot epoch field is required.'));
+	}
+	if (!Array.isArray(epoch?.pilots) || epoch.pilots.length === 0) {
+		issues.push(
+			issue('$.epoch.pilots', 'invalid-epoch', 'Pilot epoch requires at least one pilot.'),
+		);
+		return issues;
+	}
+	const purposes = new Set<PilotPurpose>();
+	epoch.pilots.forEach((pilot, index) => {
+		const base = `$.epoch.pilots[${index}]`;
+		const purpose = pilot.purpose as PilotPurpose;
+		if (purposes.has(purpose))
+			issues.push(issue(base, 'duplicate-pilot-purpose', 'Pilot purposes must be unique.'));
+		purposes.add(purpose);
+		if (pilot.sourceId !== epoch.sourceId)
+			issues.push(
+				issue(
+					`${base}.sourceId`,
+					'pilot-source-mismatch',
+					'Pilot source must match the epoch source.',
+				),
+			);
+		if (pilot.measurementEpoch !== epoch.measurementEpoch)
+			issues.push(
+				issue(
+					`${base}.measurementEpoch`,
+					'pilot-epoch-mismatch',
+					'Pilot measurement epoch must match the epoch.',
+				),
+			);
+		if (pilot.designEpoch !== epoch.designEpoch)
+			issues.push(
+				issue(
+					`${base}.designEpoch`,
+					'pilot-epoch-mismatch',
+					'Pilot design epoch must match the epoch.',
+				),
+			);
+		if (epoch.randomizationIds?.[purpose] !== pilot.randomizationId)
+			issues.push(
+				issue(
+					base,
+					'pilot-randomization-mismatch',
+					'Pilot randomization must match the epoch role map.',
+				),
+			);
+	});
+	if (estimation) {
+		issues.push(...validateEpochAgainstEstimation(epoch, estimation));
+	} else {
+		const synthetic: EstimationIdentity = {
+			measurementEpoch: `${epoch.measurementEpoch}:est`,
+			designEpoch: `${epoch.designEpoch}:est`,
+			randomizationIds: [],
+		};
+		issues.push(...validatePilotIndependence(epoch.pilots, synthetic).issues);
+		validateProposalOrigin(
+			epoch.proposalOrigin,
+			{
+				purpose: 'estimation',
+				measurementEpoch: synthetic.measurementEpoch,
+				proposalEpoch: epoch.proposalEpoch,
+				designEpoch: synthetic.designEpoch,
+				randomizationIds: new Set<string>(),
+			},
+			'$.epoch.proposalOrigin',
+			issues,
+		);
+	}
+	return issues;
+}
+
 /**
  * Build a pilot-only provisional preview. The returned raw and reconstructed
  * fields are tagged `status: 'provisional'`; default integration refuses them.
@@ -303,6 +394,7 @@ export function buildPilotProvisionalPreview(input: {
 	readonly functional?: ScopedFunctional;
 	readonly sourceBaseGains: Readonly<Record<string, number>>;
 	readonly epoch: PilotEpoch;
+	readonly estimation?: EstimationIdentity;
 	readonly observations: readonly PilotPreviewObservation[];
 	readonly method: ReconstructionMethod;
 	readonly bandwidthPlan?: BandwidthPlan;
@@ -314,6 +406,13 @@ export function buildPilotProvisionalPreview(input: {
 			ok: false,
 			reason: 'unregistered-receiver-mesh',
 			message: 'Pilot preview requires a registered ReceiverMesh.',
+		};
+	const epochIssues = validatePreviewEpoch(input.epoch, input.estimation);
+	if (epochIssues.length > 0)
+		return {
+			ok: false,
+			reason: 'invalid-pilot-epoch',
+			message: `Pilot preview epoch is invalid: ${epochIssues[0]?.code ?? 'unknown'}.`,
 		};
 	if (!Array.isArray(input.observations) || input.observations.length === 0)
 		return {
@@ -361,6 +460,46 @@ export function buildPilotProvisionalPreview(input: {
 				ok: false,
 				reason: 'unknown-pilot-cell',
 				message: `Pilot observation targets unknown receiver cell ${observation.cellId}.`,
+			};
+		if (observation.sourceId !== input.epoch.sourceId)
+			return {
+				ok: false,
+				reason: 'pilot-observation-source-mismatch',
+				message: `Pilot observation source ${observation.sourceId} does not match epoch source ${input.epoch.sourceId}.`,
+			};
+		if (
+			!Array.isArray(observation.pointChart) ||
+			observation.pointChart.length !== 2 ||
+			!observation.pointChart.every(Number.isFinite)
+		)
+			return {
+				ok: false,
+				reason: 'invalid-pilot-point',
+				message: 'Pilot chart point must be finite.',
+			};
+		const [u, v] = observation.pointChart;
+		if (
+			u < cell.bounds.uMin ||
+			u > cell.bounds.uMax ||
+			v < cell.bounds.vMin ||
+			v > cell.bounds.vMax
+		)
+			return {
+				ok: false,
+				reason: 'outside-pilot-cell-support',
+				message: 'Pilot chart point lies outside the owning receiver cell bounds.',
+			};
+		const coverageInfo = receiverCellCoverageInfo(input.mesh, cell.cellId);
+		if (
+			coverageInfo?.coveragePolygons &&
+			!coverageInfo.coveragePolygons.some((polygon) =>
+				polygonContainsPointHalfOpen(polygon, observation.pointChart),
+			)
+		)
+			return {
+				ok: false,
+				reason: 'outside-pilot-cell-support',
+				message: 'Pilot chart point lies outside the owning receiver cell coverage.',
 			};
 		const gain = input.sourceBaseGains[observation.sourceId];
 		if (!(gain !== undefined && Number.isFinite(gain) && gain >= 0))

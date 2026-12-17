@@ -23,12 +23,14 @@ import {
 	buildDeferredReconstructionField,
 	readRawReceiverField,
 	type DeferredReconstructionResult,
+	type NeumannOptions,
 	type RawReceiverCellSource,
 	type RawReceiverField,
 	type RawReceiverFieldCell,
 	type RawReceiverFieldSource,
 	type ReconstructedReceiverField,
 	type ReconstructionMethod,
+	type SinkhornOptions,
 } from './receiver-reconstruction';
 import {
 	isRegisteredReceiverMesh,
@@ -72,6 +74,47 @@ export type ResolvedReceiverHistory = {
 
 export type ReceiverHistoryResolution =
 	| { readonly ok: true; readonly history: ResolvedReceiverHistory }
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly message: string;
+			readonly issues?: readonly ValidationIssue[];
+	  };
+
+export type ReceiverHistoryInput = {
+	readonly mesh: ReceiverMesh;
+	readonly layout: BasisLayout;
+	readonly sourceUnits: SourceUnits;
+	readonly sourceBaseGains: Readonly<Record<string, number>>;
+	readonly functional?: ScopedFunctional;
+	readonly channelSignedness?: readonly boolean[];
+	readonly spectralDualMap?: SpectralDualMapper;
+	readonly unitConversion?: QualifiedUnitConversion;
+	readonly expectedSpectrumKey?: string;
+	readonly generation?: number;
+};
+
+export type ResolvedReceiverRootCell = {
+	readonly cellId: string;
+	readonly sourceId: string;
+	readonly fluxBase: readonly number[];
+	readonly absFluxBase: readonly number[];
+	readonly rootScoreBase: readonly number[];
+};
+
+export type ResolvedReceiverRootHistory = {
+	readonly rootId: string;
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly ordinal: number;
+	readonly isAllMiss: boolean;
+	readonly omittedMassBound: number;
+	readonly events: readonly ReceiverHistoryEvent[];
+	readonly cells: readonly ResolvedReceiverRootCell[];
+};
+
+export type ReceiverRootResolution =
+	| { readonly ok: true; readonly history: ResolvedReceiverRootHistory }
 	| {
 			readonly ok: false;
 			readonly reason: string;
@@ -269,35 +312,43 @@ function resolveDepositCell(
 	candidates: readonly ReceiverCell[],
 	point: Point2 | null,
 ): ReceiverCell | null {
-	if (candidates.length === 1) return candidates[0]!;
 	if (point) {
 		const containing = candidates.filter(
 			(candidate) =>
 				candidate.chartKey === cell.chartKey &&
 				polygonContainsPointHalfOpen(candidate.polygon, point),
 		);
-		if (containing.length === 1) return containing[0]!;
+		return containing.length === 1 ? containing[0]! : null;
 	}
-	return null;
+	return candidates.length === 1 ? candidates[0]! : null;
 }
 
-/**
- * Resolve Stage 2a closed root histories into a Stage 2b raw receiver field,
- * retained raw events and per-root cell scores. No D1/D2/I2 structure is copied.
- */
-export function resolveReceiverHistoryFromClosedRoots(input: {
+type ResolutionEnvironment = {
 	readonly mesh: ReceiverMesh;
-	readonly closedRoots: readonly ClosedRootRecord[];
 	readonly layout: BasisLayout;
 	readonly sourceUnits: SourceUnits;
 	readonly sourceBaseGains: Readonly<Record<string, number>>;
-	readonly functional?: ScopedFunctional;
-	readonly channelSignedness?: readonly boolean[];
+	readonly functional: ScopedFunctional;
+	readonly dimension: number;
+	readonly channelUnits: readonly string[];
+	readonly channelSignedness: readonly boolean[];
+	readonly leaves: readonly ReceiverCell[];
+	readonly cellsByMeasureLeaf: ReadonlyMap<string, readonly ReceiverCell[]>;
 	readonly spectralDualMap?: SpectralDualMapper;
 	readonly unitConversion?: QualifiedUnitConversion;
 	readonly expectedSpectrumKey?: string;
-	readonly generation?: number;
-}): ReceiverHistoryResolution {
+};
+
+type ResolutionFailure = {
+	readonly ok: false;
+	readonly reason: string;
+	readonly message: string;
+	readonly issues?: readonly ValidationIssue[];
+};
+
+function prepareResolutionEnvironment(
+	input: ReceiverHistoryInput,
+): { readonly ok: true; readonly env: ResolutionEnvironment } | ResolutionFailure {
 	const { mesh, layout } = input;
 	if (!isRegisteredReceiverMesh(mesh))
 		return {
@@ -325,7 +376,9 @@ export function resolveReceiverHistoryFromClosedRoots(input: {
 	const channelSignedness =
 		input.channelSignedness !== undefined
 			? [...input.channelSignedness]
-			: layout.channels.map((channel) => channel.signed === true);
+			: functional.kind === 'basis-channels'
+				? layout.channels.map((channel) => channel.signed === true)
+				: new Array<boolean>(dimension).fill(false);
 	if (
 		channelSignedness.length !== dimension ||
 		!channelSignedness.every((value) => typeof value === 'boolean')
@@ -350,11 +403,235 @@ export function resolveReceiverHistoryFromClosedRoots(input: {
 		list.push(cell);
 		cellsByMeasureLeaf.set(cell.measureLeafId, list);
 	}
+	return {
+		ok: true,
+		env: {
+			mesh,
+			layout,
+			sourceUnits: input.sourceUnits,
+			sourceBaseGains: input.sourceBaseGains,
+			functional,
+			dimension,
+			channelUnits,
+			channelSignedness,
+			leaves,
+			cellsByMeasureLeaf,
+			...(input.spectralDualMap ? { spectralDualMap: input.spectralDualMap } : {}),
+			...(input.unitConversion ? { unitConversion: input.unitConversion } : {}),
+			...(input.expectedSpectrumKey ? { expectedSpectrumKey: input.expectedSpectrumKey } : {}),
+		},
+	};
+}
+
+type ResolvedRootCore =
+	| {
+			readonly ok: true;
+			readonly rootId: string;
+			readonly sourceId: string;
+			readonly replicateId: string;
+			readonly ordinal: number;
+			readonly isAllMiss: boolean;
+			readonly omittedMassBound: number;
+			readonly events: readonly ReceiverHistoryEvent[];
+			readonly cellEntries: ReadonlyMap<
+				string,
+				{ readonly flux: number[]; readonly abs: number[]; readonly rootScore: number[] }
+			>;
+	  }
+	| ResolutionFailure;
+
+function resolveRootCore(env: ResolutionEnvironment, root: ClosedRootRecord): ResolvedRootCore {
+	if (!isRegisteredClosedRoot(root))
+		return {
+			ok: false,
+			reason: 'unregistered-closed-root',
+			message: 'Closed root history must be admitted by Stage 2a.',
+		};
+	const sourceId = root.draw.sourceId;
+	const replicateId = root.draw.replicateId;
+	const ordinal = root.draw.ordinal;
+	const rootId = `${sourceId}|${replicateId}|${ordinal}`;
+	const gain = env.sourceBaseGains[sourceId];
+	if (!(gain !== undefined && Number.isFinite(gain) && gain >= 0))
+		return {
+			ok: false,
+			reason: 'missing-source-gain',
+			message: `Source ${sourceId} requires a finite nonnegative base gain.`,
+		};
+	if (!Number.isFinite(root.omittedMassBound) || root.omittedMassBound < 0)
+		return {
+			ok: false,
+			reason: 'invalid-omitted-mass-bound',
+			message: `Closed root ${rootId} has an invalid omitted mass bound.`,
+		};
+	const events: ReceiverHistoryEvent[] = [];
+	const seenEventIds = new Set<string>();
+	const cellEntries = new Map<string, { flux: number[]; abs: number[]; rootScore: number[] }>();
+	for (const deposit of root.deposits) {
+		if (
+			deposit.sourceId !== sourceId ||
+			deposit.replicateId !== replicateId ||
+			deposit.ordinal !== ordinal
+		)
+			return {
+				ok: false,
+				reason: 'deposit-root-mismatch',
+				message: `Deposit ${deposit.eventId} does not match closed root ${rootId}.`,
+			};
+		const projected = projectDepositToBasis(deposit, env.layout, env.sourceUnits, {
+			...(env.spectralDualMap ? { spectralDualMap: env.spectralDualMap } : {}),
+			...(env.unitConversion ? { unitConversion: env.unitConversion } : {}),
+			...(env.expectedSpectrumKey ? { expectedSpectrumKey: env.expectedSpectrumKey } : {}),
+		});
+		if (!projected.ok)
+			return {
+				ok: false,
+				reason: 'deposit-projection-failed',
+				message: `Deposit ${deposit.eventId} could not be projected to the basis.`,
+				issues: projected.issues,
+			};
+		const functionalProjection = projectFunctionalVector(
+			projected.value,
+			env.layout,
+			env.functional,
+		);
+		if (!functionalProjection.ok)
+			return {
+				ok: false,
+				reason: 'functional-projection-failed',
+				message: `Deposit ${deposit.eventId} could not be projected to the functional.`,
+				issues: functionalProjection.issues,
+			};
+		const scoreBase = functionalProjection.value.values;
+		if (scoreBase.length !== env.dimension || !scoreBase.every((value) => Number.isFinite(value)))
+			return {
+				ok: false,
+				reason: 'nonfinite-deposit-score',
+				message: `Deposit ${deposit.eventId} produced a non-finite score.`,
+			};
+		const candidates = env.cellsByMeasureLeaf.get(deposit.leafId);
+		if (!candidates || candidates.length === 0)
+			return {
+				ok: false,
+				reason: 'unknown-deposit-leaf',
+				message: `Deposit ${deposit.eventId} targets leaf ${deposit.leafId} outside the receiver mesh.`,
+			};
+		const chartPoint: Point2 | null =
+			deposit.address.chart.kind === 's1-chart'
+				? [deposit.address.chart.u, deposit.address.chart.v]
+				: null;
+		const cell = resolveDepositCell(candidates[0]!, candidates, chartPoint);
+		if (!cell)
+			return {
+				ok: false,
+				reason: 'ambiguous-or-outside-deposit-cell',
+				message: `Deposit ${deposit.eventId} cannot be assigned to one receiver cell.`,
+			};
+		const eventId = `${rootId}#${deposit.eventId}`;
+		if (seenEventIds.has(eventId))
+			return {
+				ok: false,
+				reason: 'duplicate-event-id',
+				message: `Duplicate deposit event id ${eventId}.`,
+			};
+		seenEventIds.add(eventId);
+		const pointChart: Point2 = chartPoint ?? cell.centroidChart;
+		const pointSource: 'chart' | 'centroid' = chartPoint ? 'chart' : 'centroid';
+		events.push(
+			freezeContract({
+				eventId,
+				rootId,
+				sourceId,
+				replicateId,
+				ordinal,
+				cellId: cell.cellId,
+				chartKey: cell.chartKey,
+				pointChart,
+				pointSource,
+				scoreBase: [...scoreBase],
+			}),
+		);
+		let entry = cellEntries.get(cell.cellId);
+		if (!entry) {
+			entry = {
+				flux: zeroVector(env.dimension),
+				abs: zeroVector(env.dimension),
+				rootScore: zeroVector(env.dimension),
+			};
+			cellEntries.set(cell.cellId, entry);
+		}
+		for (let channel = 0; channel < env.dimension; channel++) {
+			const value = scoreBase[channel]!;
+			entry.flux[channel] = entry.flux[channel]! + value;
+			entry.abs[channel] = entry.abs[channel]! + Math.abs(value);
+			entry.rootScore[channel] = entry.rootScore[channel]! + value;
+		}
+	}
+	return {
+		ok: true,
+		rootId,
+		sourceId,
+		replicateId,
+		ordinal,
+		isAllMiss: root.isAllMiss,
+		omittedMassBound: root.omittedMassBound,
+		events,
+		cellEntries,
+	};
+}
+
+/**
+ * Resolve one Stage 2a closed root into sparse receiver events and touched-cell
+ * flux/root-score entries without rebuilding the full-mesh raw field.
+ */
+export function resolveReceiverRootFragment(
+	input: ReceiverHistoryInput & { readonly root: ClosedRootRecord },
+): ReceiverRootResolution {
+	const prepared = prepareResolutionEnvironment(input);
+	if (!prepared.ok) return prepared;
+	const core = resolveRootCore(prepared.env, input.root);
+	if (!core.ok) return core;
+	const cells = [...core.cellEntries.entries()]
+		.sort(([a], [b]) => compareCodeUnits(a, b))
+		.map(([cellId, entry]) =>
+			freezeContract({
+				cellId,
+				sourceId: core.sourceId,
+				fluxBase: [...entry.flux],
+				absFluxBase: [...entry.abs],
+				rootScoreBase: [...entry.rootScore],
+			}),
+		);
+	return {
+		ok: true,
+		history: freezeContract({
+			rootId: core.rootId,
+			sourceId: core.sourceId,
+			replicateId: core.replicateId,
+			ordinal: core.ordinal,
+			isAllMiss: core.isAllMiss,
+			omittedMassBound: core.omittedMassBound,
+			events: Object.freeze(core.events),
+			cells: Object.freeze(cells),
+		}),
+	};
+}
+
+/**
+ * Resolve Stage 2a closed root histories into a Stage 2b raw receiver field,
+ * retained raw events and per-root cell scores. No D1/D2/I2 structure is copied.
+ */
+export function resolveReceiverHistoryFromClosedRoots(
+	input: ReceiverHistoryInput & { readonly closedRoots: readonly ClosedRootRecord[] },
+): ReceiverHistoryResolution {
+	const prepared = prepareResolutionEnvironment(input);
+	if (!prepared.ok) return prepared;
+	const env = prepared.env;
+	const { dimension } = env;
 	const cellFlux = new Map<string, Map<string, number[]>>();
 	const cellAbsFlux = new Map<string, Map<string, number[]>>();
 	const rootScores = new Map<string, Map<string, Map<string, number[]>>>();
 	const events: ReceiverHistoryEvent[] = [];
-	const seenEventIds = new Set<string>();
 	const seenRootIds = new Set<string>();
 	const rootsBySource: Record<string, number> = {};
 	const missesBySource: Record<string, number> = {};
@@ -392,10 +669,7 @@ export function resolveReceiverHistoryFromClosedRoots(input: {
 				reason: 'unregistered-closed-root',
 				message: 'Closed root history must be admitted by Stage 2a.',
 			};
-		const sourceId = root.draw.sourceId;
-		const replicateId = root.draw.replicateId;
-		const ordinal = root.draw.ordinal;
-		const rootId = `${sourceId}|${replicateId}|${ordinal}`;
+		const rootId = `${root.draw.sourceId}|${root.draw.replicateId}|${root.draw.ordinal}`;
 		if (seenRootIds.has(rootId))
 			return {
 				ok: false,
@@ -403,125 +677,29 @@ export function resolveReceiverHistoryFromClosedRoots(input: {
 				message: `Duplicate closed root ${rootId}.`,
 			};
 		seenRootIds.add(rootId);
-		const gain = input.sourceBaseGains[sourceId];
-		if (!(gain !== undefined && Number.isFinite(gain) && gain >= 0))
-			return {
-				ok: false,
-				reason: 'missing-source-gain',
-				message: `Source ${sourceId} requires a finite nonnegative base gain.`,
-			};
-		if (!Number.isFinite(root.omittedMassBound) || root.omittedMassBound < 0)
-			return {
-				ok: false,
-				reason: 'invalid-omitted-mass-bound',
-				message: `Closed root ${rootId} has an invalid omitted mass bound.`,
-			};
-		omittedMassBound += root.omittedMassBound;
-		rootsBySource[sourceId] = (rootsBySource[sourceId] ?? 0) + 1;
-		if (root.isAllMiss) missesBySource[sourceId] = (missesBySource[sourceId] ?? 0) + 1;
-		for (const deposit of root.deposits) {
-			if (
-				deposit.sourceId !== sourceId ||
-				deposit.replicateId !== replicateId ||
-				deposit.ordinal !== ordinal
-			)
-				return {
-					ok: false,
-					reason: 'deposit-root-mismatch',
-					message: `Deposit ${deposit.eventId} does not match closed root ${rootId}.`,
-				};
-			const projected = projectDepositToBasis(deposit, layout, input.sourceUnits, {
-				...(input.spectralDualMap ? { spectralDualMap: input.spectralDualMap } : {}),
-				...(input.unitConversion ? { unitConversion: input.unitConversion } : {}),
-				...(input.expectedSpectrumKey ? { expectedSpectrumKey: input.expectedSpectrumKey } : {}),
-			});
-			if (!projected.ok)
-				return {
-					ok: false,
-					reason: 'deposit-projection-failed',
-					message: `Deposit ${deposit.eventId} could not be projected to the basis.`,
-					issues: projected.issues,
-				};
-			const functionalProjection = projectFunctionalVector(projected.value, layout, functional);
-			if (!functionalProjection.ok)
-				return {
-					ok: false,
-					reason: 'functional-projection-failed',
-					message: `Deposit ${deposit.eventId} could not be projected to the functional.`,
-					issues: functionalProjection.issues,
-				};
-			const scoreBase = functionalProjection.value.values;
-			if (scoreBase.length !== dimension || !scoreBase.every((value) => Number.isFinite(value)))
-				return {
-					ok: false,
-					reason: 'nonfinite-deposit-score',
-					message: `Deposit ${deposit.eventId} produced a non-finite score.`,
-				};
-			const candidates = cellsByMeasureLeaf.get(deposit.leafId);
-			if (!candidates || candidates.length === 0)
-				return {
-					ok: false,
-					reason: 'unknown-deposit-leaf',
-					message: `Deposit ${deposit.eventId} targets leaf ${deposit.leafId} outside the receiver mesh.`,
-				};
-			const chartPoint: Point2 | null =
-				deposit.address.chart.kind === 's1-chart'
-					? [deposit.address.chart.u, deposit.address.chart.v]
-					: null;
-			const cell = resolveDepositCell(candidates[0]!, candidates, chartPoint);
-			if (!cell)
-				return {
-					ok: false,
-					reason: 'ambiguous-or-outside-deposit-cell',
-					message: `Deposit ${deposit.eventId} cannot be assigned to one receiver cell.`,
-				};
-			const eventId = `${rootId}#${deposit.eventId}`;
-			if (seenEventIds.has(eventId))
-				return {
-					ok: false,
-					reason: 'duplicate-event-id',
-					message: `Duplicate deposit event id ${eventId}.`,
-				};
-			seenEventIds.add(eventId);
-			const pointChart: Point2 = chartPoint ?? cell.centroidChart;
-			const pointSource: 'chart' | 'centroid' = chartPoint ? 'chart' : 'centroid';
-			events.push(
-				freezeContract({
-					eventId,
-					rootId,
-					sourceId,
-					replicateId,
-					ordinal,
-					cellId: cell.cellId,
-					chartKey: cell.chartKey,
-					pointChart,
-					pointSource,
-					scoreBase: [...scoreBase],
-				}),
-			);
-			const accum = ensureCellSource(cell.cellId, sourceId);
+		const core = resolveRootCore(env, root);
+		if (!core.ok) return core;
+		omittedMassBound += core.omittedMassBound;
+		rootsBySource[core.sourceId] = (rootsBySource[core.sourceId] ?? 0) + 1;
+		if (core.isAllMiss) missesBySource[core.sourceId] = (missesBySource[core.sourceId] ?? 0) + 1;
+		events.push(...core.events);
+		for (const [cellId, entry] of core.cellEntries) {
+			const accum = ensureCellSource(cellId, core.sourceId);
 			for (let channel = 0; channel < dimension; channel++) {
-				const value = scoreBase[channel]!;
-				accum.flux[channel] = accum.flux[channel]! + value;
-				accum.abs[channel] = accum.abs[channel]! + Math.abs(value);
+				accum.flux[channel] = accum.flux[channel]! + entry.flux[channel]!;
+				accum.abs[channel] = accum.abs[channel]! + entry.abs[channel]!;
 			}
-			let cellRoots = rootScores.get(cell.cellId);
+			let cellRoots = rootScores.get(cellId);
 			if (!cellRoots) {
 				cellRoots = new Map();
-				rootScores.set(cell.cellId, cellRoots);
+				rootScores.set(cellId, cellRoots);
 			}
-			let sourceRoots = cellRoots.get(sourceId);
+			let sourceRoots = cellRoots.get(core.sourceId);
 			if (!sourceRoots) {
 				sourceRoots = new Map();
-				cellRoots.set(sourceId, sourceRoots);
+				cellRoots.set(core.sourceId, sourceRoots);
 			}
-			let rootScore = sourceRoots.get(rootId);
-			if (!rootScore) {
-				rootScore = zeroVector(dimension);
-				sourceRoots.set(rootId, rootScore);
-			}
-			for (let channel = 0; channel < dimension; channel++)
-				rootScore[channel] = rootScore[channel]! + scoreBase[channel]!;
+			sourceRoots.set(core.rootId, [...entry.rootScore]);
 		}
 	}
 	const sourceIds = Object.keys(rootsBySource).sort(compareCodeUnits);
@@ -541,7 +719,7 @@ export function resolveReceiverHistoryFromClosedRoots(input: {
 		});
 	}
 	const cells: Record<string, RawReceiverFieldCell> = {};
-	for (const cell of leaves) {
+	for (const cell of env.leaves) {
 		const perSource: Record<string, RawReceiverCellSource> = {};
 		for (const sourceId of sourceIds) {
 			const roots = rootsBySource[sourceId]!;
@@ -569,10 +747,10 @@ export function resolveReceiverHistoryFromClosedRoots(input: {
 		contract: 'g4-raw-receiver-field/v1' as const,
 		generation: input.generation ?? 0,
 		status: 'measured' as const,
-		basisKey: basisLayoutKey(layout),
+		basisKey: basisLayoutKey(env.layout),
 		dimension,
-		channelSignedness,
-		channelUnits,
+		channelSignedness: env.channelSignedness,
+		channelUnits: env.channelUnits,
 		sources,
 		cells,
 		omittedMassBound,
@@ -646,6 +824,9 @@ export function reconstructReceiverFieldFromRaw(input: {
 	readonly allowProvisional?: boolean;
 	readonly certifiedMaxCollapsedFraction?: number;
 	readonly certifiedMaxInheritedCountFraction?: number;
+	readonly neumann?: NeumannOptions;
+	readonly sinkhorn?: SinkhornOptions;
+	readonly diffusivityByCell?: Readonly<Record<string, number>>;
 }): DeferredReconstructionResult & { readonly scaling?: ScalingCheck } {
 	const rawScaling = verifyRawReceiverFieldScaling(input.rawField);
 	if (!rawScaling.ok)
