@@ -6,6 +6,10 @@
  * developer's deployed R2/database configuration out of a local child process.
  */
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -21,10 +25,13 @@ import {
 	buildStackEnv,
 	createState,
 	DEFAULT_EDITOR_PORT,
+	loadExistingState,
 	preferredPorts,
 	stackIdentity,
 	validateState,
+	writeState,
 } from './stack.mjs';
+import { apiTestJobs, portOpen } from './test-api-local.mjs';
 
 test('identity is stable per worktree and distinct between worktrees', () => {
 	const first = stackIdentity('/tmp/worktrees/alpha');
@@ -196,6 +203,77 @@ test('stack environment replaces inherited production values with loopback ones'
 	assert.equal('RENDER_EXTERNAL_URL' in env, false);
 	assert.equal('BISKIQ_STACK' in env, false);
 	assert.equal('TRUST_PROXY' in env, false);
+});
+
+test('state loader returns own state, null when absent and refuses foreign state', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'biskiq-stack-'));
+	try {
+		assert.equal(await loadExistingState(directory), null);
+		const identity = stackIdentity(directory);
+		const ports = { db: 50_000, storage: 50_001, api: 50_002, editor: 50_003 };
+		const own = createState(identity, ports);
+		await writeState(directory, own);
+		assert.deepEqual(await loadExistingState(directory), own);
+		await writeState(directory, createState(stackIdentity('/tmp/worktrees/beta'), ports));
+		await assert.rejects(
+			() => loadExistingState(directory),
+			(error) => {
+				assert.match(error.message, /belongs to/);
+				assert.doesNotMatch(error.message, /dev:local:reset/);
+				return true;
+			},
+		);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test('local API test port probe detects listening and closed ports', async () => {
+	const server = createServer();
+	await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+	const { port } = server.address();
+	try {
+		assert.equal(await portOpen(port), true);
+	} finally {
+		await new Promise((resolveClose) => server.close(resolveClose));
+	}
+	assert.equal(await portOpen(port), false);
+});
+
+test('local API test arguments focus files after one API build', () => {
+	const repoRoot = join(tmpdir(), 'biskiq-repo');
+	const full = apiTestJobs([], repoRoot);
+	assert.equal(full.length, 1);
+	assert.deepEqual(full[0].args, ['run', 'test:api']);
+	assert.equal(full[0].cwd, repoRoot);
+
+	const focused = apiTestJobs(
+		[
+			'tests/save.test.mjs',
+			'apps/api/tests/projects.test.mjs',
+			join(repoRoot, 'apps/api/tests/health-config-shutdown.test.mjs'),
+		],
+		repoRoot,
+	);
+	assert.equal(focused.length, 4);
+	assert.deepEqual(focused[0].args, ['run', 'build', '-w', '@biskiq/api']);
+	assert.equal(focused[0].cwd, repoRoot);
+	const expectedFiles = [
+		'tests/save.test.mjs',
+		'tests/projects.test.mjs',
+		join('tests', 'health-config-shutdown.test.mjs'),
+	];
+	for (const [index, expectedFile] of expectedFiles.entries()) {
+		const job = focused[index + 1];
+		assert.equal(job.command, process.execPath);
+		assert.equal(job.cwd, join(repoRoot, 'apps/api'));
+		assert.equal(job.args[0], join(repoRoot, 'node_modules/vite-node/vite-node.mjs'));
+		assert.deepEqual(job.args.slice(1), [expectedFile]);
+	}
+	assert.throws(
+		() => apiTestJobs(['--watch', 'tests/save.test.mjs'], repoRoot),
+		/accepts test file paths, not options/,
+	);
 });
 
 test('compose environment carries the worktree stack, ports and credentials only', () => {

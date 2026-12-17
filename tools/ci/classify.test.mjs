@@ -24,8 +24,18 @@ test('non-runtime allowlist includes docs, prototypes, agents and config-only fi
 	assert.deepEqual(classify(['docs/removed-plan.md']), DOCS_ONLY);
 });
 
-test('prototype shared code stays fail-closed', () => {
-	assert.deepEqual(classify(['prototypes/appearance-ux/shared/measure.js']), FULL);
+test('isolated prototype changes route to the documentation check', () => {
+	for (const path of [
+		'prototypes/appearance-ux/shared/measure.js',
+		'prototypes/p3-vellum/src/App.tsx',
+		'prototypes/native-form-lab/tests/model.test.ts',
+	]) {
+		assert.deepEqual(classify([path]), DOCS_ONLY, path);
+	}
+	assert.deepEqual(
+		classify(['prototypes/appearance-ux/shared/measure.js', 'prototypes/p3-vellum/README.md']),
+		DOCS_ONLY,
+	);
 });
 
 test('editor heavy owners run editor and heavy but not API', () => {

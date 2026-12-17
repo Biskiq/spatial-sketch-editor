@@ -187,6 +187,26 @@ export async function readState(repoRoot) {
 	}
 }
 
+/**
+ * Read and validate the worktree-local state. Missing state returns null; a
+ * malformed or foreign state refuses with a recovery hint instead of becoming
+ * a connection or cleanup target.
+ */
+export async function loadExistingState(repoRoot) {
+	const identity = stackIdentity(repoRoot);
+	const state = await readState(repoRoot);
+	if (state === null) return null;
+	try {
+		validateState(state, identity);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : 'Local stack state is invalid';
+		throw new Error(
+			`${message}. Start from the owning worktree, or stop the stack and remove .local/dev-stack.json here to rebuild local state.`,
+		);
+	}
+	return state;
+}
+
 export async function writeState(repoRoot, state) {
 	const path = statePath(repoRoot);
 	await mkdir(stateDirectory(repoRoot), { recursive: true });

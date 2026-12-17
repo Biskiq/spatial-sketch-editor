@@ -17,8 +17,6 @@ const DOC_FILES = new Set([
 	'apps/api/AGENTS.md',
 	'.git-blame-ignore-revs',
 ]);
-const PROTOTYPE_FAIL_CLOSED = 'prototypes/appearance-ux/shared/';
-
 const NON_HEAVY_PREFIXES = [
 	'apps/editor/src/lib/authoring/',
 	'apps/editor/src/routes/',
@@ -35,7 +33,6 @@ const NON_HEAVY_TEST_PREFIXES = [
 ];
 
 function isDocsAllowed(path) {
-	if (path.startsWith(PROTOTYPE_FAIL_CLOSED)) return false;
 	if (DOC_FILES.has(path)) return true;
 	return DOC_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
