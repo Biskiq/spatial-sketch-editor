@@ -230,6 +230,32 @@ a human Stage 1 exit review after Stage 1b.
   memory allowance. Reproduction:
   `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-2c/run.ts`
   and `npx vitest run --mode fast apps/editor/tests/lib/render/g4 apps/editor/tests/lib/render/optics`.
+- **Stage 5a candidate scope and measured limitations (2026-12-17):** Stage 5a adds pure
+  sampling-side modules `sampling-rqmc.ts`, `sampling-proposal.ts`, `sampling-guide.ts`,
+  `sampling-allocation.ts`, `sampling-splitting.ts`, `sampling-stratification.ts` and
+  `sampling-inference.ts`; `forward-rng.ts` dispatches planned `rqmc-prefix` roots to the
+  Owen-scrambled Sobol stream while `forward-transport.ts` producer guards remain unchanged. No
+  worker, presentation, D1 operator, Stage 3a or Stage 4b integration is added. Measured evidence
+  (8 independent randomizations): RQMC smooth/rough MSE ratios 0.0417/0.00545 with misaligned
+  dimension control 3.78× worse; tiny-aperture defensive geometry mixture variance reduction
+  5067.9× and bounds-face ratio 75.7×; joint two-arches mixture unbiased with single-target bias
+  bound 9.92e−3; zero-probability learned bin detected 0/8 by bare guide versus 8/8 by defensive
+  mixture; learned rough guide 15.2× reduction (8704 B, floor 0.1) with edit stale/fresh MSE ratio
+  2.42; allocation measured MSE ratios 0.509 vs fixed and 0.117 vs flux-proportional at matched
+  cost; bounded splitting measured MSE ratio 0.676 vs predicted 0.611 and correlation-aware guard
+  refuses naive `K=8` (4.28× worse); stratification 4×4 smooth/rough/narrow ratios
+  0.342/0.230/0.570; full 8-replicate covariance correlation 0.950 and full/diagonal variance ratio
+  0.057; correlated bundles show ESS diagnostic 64 but 5.47× naive IID variance. Limits:
+  deterministic synthetic controls, analytical work/storage models, single-process diagnostic
+  timing, frozen histogram guides requiring re-piloting after edits, declared normal splitting
+  model, synthetic allocation risk model; not independent acceptance evidence or production worker
+  measurements. Stage 5b handoff: consume the sampling contracts inside adaptive exchange/D2–D4
+  comparisons, preserve independent replicate fields and re-measure covariance on real rough
+  interfaces. Stage 5c re-verifies U2 with matched sampling/reconstruction/propagation; Stage 6a
+  wires policies with IID/no-splitting fallbacks, provenance invalidation and residency costs;
+  Stage 4c carries full covariance and gain transforms. Reproduction:
+  `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-5a/run.ts`
+  and the focused Stage 5a vitest command in the programme checkpoint record.
 - **Deferred downstream obligations:** Stage 2c closes pilot-only provisional publication and
   worker lifecycle (pilot/training plans remain excluded from independent `RawMeasureStore`
   measurement; provisional fields remain refused unless explicitly allowed; deferred
