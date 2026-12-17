@@ -203,7 +203,6 @@ function finalizeCaustic(
 	resolution: CausticResolution | null,
 	W: Parameters<typeof applyGather>[0],
 	solutionStatus: string,
-	liveReleaseReason: string | null = null,
 ): CausticFinal | null {
 	if (!resolution) return null;
 	if (!resolution.inject)
@@ -220,18 +219,15 @@ function finalizeCaustic(
 		resolution.rhs.byteLength +
 		(resolution.incident?.byteLength ?? 0) +
 		receiverFirstResponse.byteLength;
-	const withheldReason =
-		liveReleaseReason ??
-		(solutionStatus === 'unsupported-lossless' ||
+	const withheldBySolve =
+		solutionStatus === 'unsupported-lossless' ||
 		solutionStatus === 'invalid' ||
-		solutionStatus === 'unbounded'
-			? solutionStatus
-			: null);
-	if (withheldReason)
+		solutionStatus === 'unbounded';
+	if (withheldBySolve)
 		return {
 			readback: {
 				status: 'withheld',
-				reason: withheldReason,
+				reason: solutionStatus,
 				identity: resolution.identity,
 				expected: resolution.expected,
 				provenance: resolution.provenance,
@@ -265,27 +261,6 @@ function finalizeCaustic(
 		injected: true,
 		rhs: resolution.rhs,
 		receiverFirstResponse,
-	};
-}
-
-function recheckCausticLive(
-	final: CausticFinal | null,
-	request: DiffuseCausticRequest | undefined,
-): CausticFinal | null {
-	if (!final?.injected) return final;
-	const reason = causticLiveFailure(request);
-	if (!reason) return final;
-	return {
-		...final,
-		readback: {
-			...final.readback,
-			status: 'withheld',
-			reason,
-			patchKeys: [],
-			incident: null,
-			firstResponse: null,
-			receiverFirstResponse: null,
-		},
 	};
 }
 
@@ -418,6 +393,19 @@ export class DiffuseEngine {
 			work.milliseconds[phase] += t - mark;
 			mark = t;
 			await checkpoint();
+		};
+		// A caustic store released mid-update must not leave its RHS baked into the
+		// published ordinary D1 field. Retry the update as the ordinary control with
+		// the caustic request recorded as withheld, so the ordinary field matches a
+		// true no-caustic update and the readback fails closed with the release reason.
+		const retryWithoutCaustic = (reason: string): Promise<DiffuseResult> => {
+			const caustic = request.caustic;
+			if (!caustic) throw new Error('Missing caustic request for withheld retry.');
+			return this.#update(
+				scene,
+				{ ...request, caustic: { ...caustic, status: 'withheld', reason } },
+				off,
+			);
 		};
 		const optionsKey = JSON.stringify([
 			o.patch,
@@ -632,6 +620,8 @@ export class DiffuseEngine {
 		if (work.hierarchy && solution.multigrid) work.hierarchy.dipoles = solution.multigrid.dipoles;
 		if (solution.status === 'unsupported-lossless') labels.add('unsupported-lossless');
 		await lap('solve');
+		const solveLiveFailure = causticResolution?.inject ? causticLiveFailure(request.caustic) : null;
+		if (solveLiveFailure) return retryWithoutCaustic(solveLiveFailure);
 
 		const { lights } = request.sources;
 		const gatherCount = request.gatherRays ?? 256;
@@ -648,10 +638,11 @@ export class DiffuseEngine {
 			gathered.map((g) => g.row),
 			fog,
 		);
-		const postGatherLiveReason = causticResolution?.inject
+		const gatherLiveFailure = causticResolution?.inject
 			? causticLiveFailure(request.caustic)
 			: null;
-		let causticFinal = finalizeCaustic(causticResolution, W, solution.status, postGatherLiveReason);
+		if (gatherLiveFailure) return retryWithoutCaustic(gatherLiveFailure);
+		const causticFinal = finalizeCaustic(causticResolution, W, solution.status);
 		const causticRhs = causticFinal?.injected ? causticFinal.rhs : null;
 		const causticBytes = causticFinal?.bytes ?? 0;
 		const first = new Float64Array(3 * n);
@@ -736,7 +727,10 @@ export class DiffuseEngine {
 			work.paired.milliseconds = now() - baselineStart;
 		}
 		await checkpoint();
-		causticFinal = recheckCausticLive(causticFinal, request.caustic);
+		const publishLiveFailure = causticResolution?.inject
+			? causticLiveFailure(request.caustic)
+			: null;
+		if (publishLiveFailure) return retryWithoutCaustic(publishLiveFailure);
 		if (causticFinal?.injected && causticFinal.readback.status === 'provisional')
 			labels.add('caustic-provisional-diagnostic');
 

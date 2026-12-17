@@ -157,12 +157,26 @@ describe('G4 Stage 3a single D1 solve coupling', () => {
 		if (result === 'cancelled') return;
 		expect(pausedAfterResolve).toBe(true);
 		expect(result.quality).toBe('qualified');
+		expect(result.patches.b).toEqual(ordinary.patches.b);
+		expect(result.receivers).toEqual(ordinary.receivers);
 		expect(result.caustic?.status).toBe('withheld');
 		expect(result.caustic?.reason).toBe('store-released');
+		expect(result.caustic?.bytes).toBe(0);
 		expect(result.caustic?.patchKeys).toEqual([]);
 		expect(result.caustic?.incident).toBeNull();
 		expect(result.caustic?.firstResponse).toBeNull();
 		expect(result.caustic?.receiverFirstResponse).toBeNull();
+		const readback = buildCausticWorldReadback({
+			ordinary,
+			combined: result,
+			identity: IDENTITY,
+		});
+		expect(readback.ok).toBe(true);
+		if (readback.ok) {
+			expect(readback.readback.causticStatus).toBe('withheld');
+			expect(readback.readback.withholdReason).toBe('store-released');
+			expect(readback.readback.qualified).toBe(true);
+		}
 	});
 
 	it('keeps D1 caustic buffers separate from caller residency in the memory ledger', async () => {
