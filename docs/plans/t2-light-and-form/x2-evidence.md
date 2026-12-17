@@ -140,7 +140,7 @@ or overlays.
 
 ## Independent thin-lens reference and harness qualification
 
-`tests/e2e/x2-qualification/run.mjs` renders the production path in a bare
+`https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/x2-qualification/run.mjs` renders the production path in a bare
 Vite harness World on both backends and compares it with an independent
 thin-lens implementation written only from the accepted equations. The
 harness configuration is `k = 0.05`, `N = 2`, focus `6 m`, vertical FOV `50°`,
@@ -208,11 +208,11 @@ history and the idle counters stay at zero.
 
 ## Production Stage and detached Preview qualification
 
-`tests/e2e/x2-qualification/stage.mjs` drives two fresh seeded LF1 Study
+`https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/x2-qualification/stage.mjs` drives two fresh seeded LF1 Study
 projects (one per backend) through the real `/project/<id>/spatial` Stage and
 detached Preview, using the Environment → Looks controls and the real Save,
 Undo/Redo, cold reopen and Stage drag gizmo. Both reports are in
-`apps/editor/tests/e2e/x2-qualification/evidence/stage/`.
+`https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/x2-qualification/evidence/stage`.
 
 | Reading | WebGPU | WebGL2 |
 | --- | --- | --- |

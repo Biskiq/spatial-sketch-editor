@@ -23,7 +23,7 @@ import type {
 import type { BoundedWorkerHost } from '$lib/render/optics/bounded-worker-host';
 import { createSceneHost } from '$lib/render/optics/scene-host';
 import { planMeshUploads, MAX_OPTICAL_UPLOAD_BYTES, MAX_OPTICAL_UPLOAD_MESHES } from '$lib/render/optics/upload-batches';
-import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
+import { uniformSky } from '../diffuse/fixtures';
 import type { DiffuseSources } from '$lib/render/diffuse/types';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 

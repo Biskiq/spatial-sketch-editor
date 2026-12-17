@@ -109,8 +109,8 @@ contract and the shared optical illumination field.
 
 ## Correspondence and survival (Study wall, Window moved +0.5 m)
 
-`tests/e2e/x1-qualification/qualification.test.ts`, evidence
-`tests/e2e/x1-qualification/evidence/style-qualification.json`:
+`https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/x1-qualification/qualification.test.ts`, evidence
+`https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/x1-qualification/evidence/style-qualification.json`:
 
 | Reading | Illustrated | Painterly |
 | --- | --- | --- |
@@ -132,7 +132,7 @@ contract and the shared optical illumination field.
 
 ## Browser qualification (production overlay, WebGPU and WebGL2)
 
-`tests/e2e/x1-qualification/run.mjs`, evidence `webgpu.json`, `webgl2.json` and
+`https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/x1-qualification/run.mjs`, evidence `webgpu.json`, `webgl2.json` and
 the PNG plates beside them. The page solves the production D1 presentation
 probe through the real optical client and passes the shared read-only field to
 the mark layout; it owns no lighting approximation. The World is an
@@ -205,7 +205,7 @@ than blank headless CDP crops.
 
 ## Production Stage and Preview (real `/project/<id>/spatial` route)
 
-`tests/e2e/x1-qualification/stage.mjs`, two seeded LF1 Study projects (one per
+`https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/x1-qualification/stage.mjs`, two seeded LF1 Study projects (one per
 backend), accepted Scene 26 record, Undo/Redo, Save and cold reopen:
 
 | Reading | WebGPU | WebGL2 |

@@ -6,9 +6,9 @@ directional multiple-scattering solver `ms-*.ts`, field, sky, aerial, world, val
 `apps/editor/src/lib/render/aerial-perspective.ts` (GPU nodes),
 `apps/editor/src/lib/render/atmosphere-preparation.ts` (worker preparation) and
 `apps/editor/src/lib/render/geographic-environment.ts` (the one product), Scene format 23.
-Harnesses: [`tests/e2e/e1-qualification`](../../../apps/editor/tests/e2e/e1-qualification/README.md)
+Harnesses: [`https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification`](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification/README.md)
 (reference comparison, aerial envelope, stress grid, visible-output and orbit witness, time dial)
-and the independent [reference](../../../apps/editor/tests/e2e/e1-qualification/reference/README.md).
+and the independent [reference](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification/reference/README.md).
 The independent advisory report that set this continuation is retained in [`advisor/`](advisor/README.md).
 
 ## Verdict
@@ -66,7 +66,7 @@ The independent advisory report that set this continuation is retained in [`advi
 | Preparation apart from delivery | Directional tables are prepared per recipe in a worker pool: min(4, cores − 2) workers, 3-band blocks, transferred, latest recipe only. Preparation starts once a recipe's first preview is delivered; a request for another recipe abandons the running job at once. Workers are terminated when idle. A job fails rather than waits on an unpostable request, an unreadable reply or a block silent for 5 minutes. Each worker reports every first-order radius and scattering order, so the pool exposes blocks and steps done and the watchdog re-arms on progress. A table counts only when the evaluator realm acknowledges installing it: a lost post, a rejected table or a realm that has failed leaves the recipe a labelled preview, which is not retried. The evaluation worker client ends every request: a reply it cannot read (`messageerror` or a malformed message), an evaluation not answered within 120 s (`EVALUATION_REPLY_TIMEOUT_MS`) or an installation not acknowledged within 60 s (`INSTALL_ACK_TIMEOUT_MS`) abandons and terminates that realm. In-flight evaluations then run on the main thread as the labelled preview, installations settle `unreachable`, and the scheduler forgets the realm's tables and abandons preparation. A failed recipe is not retried until another is requested. Cancelling the scheduler, or switching to a recipe that is already installed, abandons the running job; a table that completes after cancellation never re-delivers. Instants never wait on preparation: the preview is delivered at once and re-evaluated when the table arrives. The scheduler mirrors the evaluator's two-table residency, so an evicted recipe is again a labelled preview that prepares. |
 | Validity | `validity.ts`: three independent axes, never folded into one quality: transport `directional` or `preview`; resolution `full` or `coarse`; envelope `reference` (one of the six reference recipes), `interpolated` (inside their hull, or another ground albedo), `artistic` or `unqualified`. Two statements are derived and kept apart. `physicallyBased`: the directional transport on a non-artistic recipe, inside the hull or not. `accuracy`, from the recipe and the instant's effective Sun elevation: `measured` (a reference recipe within 0.05° of one of its reference elevations), `interpolated` (inside the hull, between −6° and 45°; Natural −12° to 45°), `extrapolated` (physically based, but outside the hull or those elevations, night included) or `unclaimed` (preview or artistic). The Sky panel's readout states both in words, e.g. "Atmosphere physical, accuracy interpolated between reference cases", "Atmosphere physical, Sun outside the reference elevations, accuracy not established" or "Atmosphere preview, not physically based"; there is no new control. |
 
-`QUALIFIED_RECIPE_SPAN` is the hull of the [matched inputs](../../../apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md):
+`QUALIFIED_RECIPE_SPAN` is the hull of the [matched inputs](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md):
 
 | Parameter | Span |
 | --- | --- |
@@ -89,8 +89,8 @@ elevations.
 
 ## Accuracy against the independent reference
 
-`compare.ts` evaluates production at the predeclared [matched inputs](../../../apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md);
-the output is `apps/editor/tests/e2e/e1-qualification/comparison.json`. The reference's 95 % half-width is 0.7–3 % (see `results.json`).
+`compare.ts` evaluates production at the predeclared [matched inputs](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md);
+the output is `https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification/comparison.json`. The reference's 95 % half-width is 0.7–3 % (see `results.json`).
 
 Diffuse horizontal illuminance, production (directional, 12 bands) vs reference:
 
@@ -126,8 +126,8 @@ For comparison, the Ψ model this replaces was off by −20 to −31 % at −9°
 
 ### Partial disc and simultaneous bodies
 
-`reference/bodies.mjs` and `bodies.ts` ([harness](../../../apps/editor/tests/e2e/e1-qualification/README.md#partial-disc-and-simultaneous-bodies)) compare Natural only. Output:
-`apps/editor/tests/e2e/e1-qualification/bodies-comparison.json`.
+`reference/bodies.mjs` and `bodies.ts` ([harness](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification/README.md#partial-disc-and-simultaneous-bodies)) compare Natural only. Output:
+`https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification/bodies-comparison.json`.
 
 **Partial disc.** The reference averages the point-source Sun over a uniform disc of radius 0.2666°
 cut by the horizon: direct normal with a 48-node chord-weighted rule, sky with a 3-node rule.
@@ -169,7 +169,7 @@ predeclared directions (the Moon contributes 4–80 % of Y):
 `envelope.ts` compares the camera-independent table, as the GPU samples it, against the exact segment
 `aerialSegment`. The run covers 51 192 rows: Natural, hazy and dense recipes; full and coarse; 12
 off-node camera heights from 2 m to 10 km; 4 Sun and Moon instants; and a coloured-surface set.
-Output: `tests/e2e/e1-qualification/envelope.json`. Values are table Y p95 (max):
+Output: `https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification/envelope.json`. Values are table Y p95 (max):
 
 | Camera height | Natural | Hazy | Dense |
 | --- | ---: | ---: | ---: |

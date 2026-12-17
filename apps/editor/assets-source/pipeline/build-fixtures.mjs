@@ -36,8 +36,9 @@ const CLI = join(REPO_ROOT, 'node_modules', '.bin', 'gltf-transform');
 
 /**
  * The two accepted fixtures, with the qualified emitter and mount facts from
- * `tests/e2e/d8c-probe/evidence/requal/mount-emitter.json` and the accepted
- * probe report. `mountSource` and `anchorSource` are in the probe derivative's
+ * the historical `mount-emitter.json` at commit 7bba11020
+ * (https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/evidence/requal/mount-emitter.json)
+ * and the accepted probe report. `mountSource` and `anchorSource` are in the probe derivative's
  * node frame; the production frame is that frame translated by `-mountSource`.
  */
 const FIXTURES = [

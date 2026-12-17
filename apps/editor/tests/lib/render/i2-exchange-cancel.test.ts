@@ -3,8 +3,8 @@ import { buildPatchSet } from '$lib/render/diffuse/exchange';
 import { exchangePhase } from '$lib/render/diffuse/exchange-phase';
 import { newWork } from '$lib/render/diffuse/passes';
 import { DEFAULT_OPTIONS } from '$lib/render/diffuse/types';
-import { lambert, sealedRoom } from '../../e2e/d1-qualification/fixtures';
-import { opticalWorld } from '../../e2e/d1-qualification/world';
+import { lambert, sealedRoom } from './diffuse/fixtures';
+import { opticalWorld } from './diffuse/world';
 
 const OPTIONS = { ...DEFAULT_OPTIONS, patch: 1, rays: 16, maxRays: 16 };
 // The exchange phase reads only the proposal's key, domain and per-ray proposal.

@@ -4,14 +4,14 @@
     "slice": "D8c.2",
     "verdict": "P7 owner review, 2026-11-28",
     "plan": "docs/plans/t2-look-atmosphere/d8-fixtures-rigs/implementation-plan.md",
-    "probeReport": "apps/editor/tests/e2e/d8c-probe/probe-report.md",
-    "runbook": "apps/editor/tests/e2e/d8c-probe/README.md",
+    "probeReport": "https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/probe-report.md",
+    "runbook": "https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/README.md",
     "acquisitionReport": {
-      "path": "apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json",
+      "path": "https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json",
       "sha256": "26c6da42b63617cd96fd21106943e557a2d34233f577e02cbec7453f7174b925"
     },
     "licenceEvidence": {
-      "path": "apps/editor/tests/e2e/d8c-probe/evidence/polyhaven-license.html",
+      "path": "https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/evidence/polyhaven-license.html",
       "sha256": "d6eb4c64b847ee38970cc6ae43923ef39449bd320d69ef647550a2d1c8398db7"
     }
   },
@@ -31,7 +31,7 @@
         "count": 7,
         "totalBytes": 3243654,
         "filesHash": "93bdeee802d5c557ec986ed728bf843b41ead1fb",
-        "report": "apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json"
+        "report": "https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json"
       },
       "qualifiedDerivative": {
         "variant": "stripped",
@@ -64,7 +64,7 @@
         "count": 9,
         "totalBytes": 1480125,
         "filesHash": "9fa2671b82fa607b5060f188595686ad50572bce",
-        "report": "apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json"
+        "report": "https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json"
       },
       "qualifiedDerivative": {
         "variant": "graph",
@@ -98,7 +98,7 @@
         "count": 5,
         "totalBytes": 436065,
         "filesHash": "d324ea2a3c480145e3cf8beca5ec9c408b257dbb",
-        "report": "apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json"
+        "report": "https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json"
       },
       "qualifiedDerivative": {
         "variant": "trans100r9",

@@ -17,8 +17,8 @@ import {
 } from '$lib/render/skylight/surface-layout';
 import type { SurfaceSnapshot } from '$lib/render/skylight/surface-meshes';
 import type { Vec3 } from '$lib/render/atmosphere/types';
-import { group, lambert } from '../../e2e/d1-qualification/fixtures';
-import { opticalWorld } from '../../e2e/d1-qualification/world';
+import { group, lambert } from './diffuse/fixtures';
+import { opticalWorld } from './diffuse/world';
 
 const W = 9;
 const H = 4;

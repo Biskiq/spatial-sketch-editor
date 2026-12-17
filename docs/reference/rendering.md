@@ -141,7 +141,7 @@ Snapshots and **This World** use the same transform; Studio and Paper stay Calib
   shares the craft shading normal, and direct multiscatter compensation reads Ess at the
   RMS-equivalent anisotropic width. LF6 bounce and D1 reflectance admit uniform craft substrates
   (ceramic, metal) through the existing PBR contract and withhold procedural albedo (timber, cloth)
-  as `procedural-reflectance`. [C2 qualification](../../apps/editor/tests/e2e/c2-qualification/README.md).
+  as `procedural-reflectance`. [C2 qualification](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/c2-qualification/README.md).
 - The Finish Card previews through the same resolver: `withFinishInstancePreview` adds one synthetic
   instance (`FINISH_PREVIEW_INSTANCE_ID`), points every reached object and surface at it, and changes
   no accepted bytes, history or planner allocation. Releasing, cancelling or accepting drops the
@@ -302,7 +302,7 @@ both representations. A geometry change retires diffuse support and cancels pend
 work. Source edits re-integrate both retained masks using the same quadrature.
 A preview can hold the accepted field provisionally. Local reflection capture waits
 for the matching settled geographic epoch; exposure stays in the frame presenter.
-[Qualification and reproduction](../../apps/editor/tests/e2e/lf5-qualification/README.md).
+[Qualification and reproduction](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/lf5-qualification/README.md).
 
 ## On-demand frames and shadows
 

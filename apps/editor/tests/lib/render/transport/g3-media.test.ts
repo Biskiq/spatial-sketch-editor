@@ -25,7 +25,7 @@ import { queryOpticalScene } from '$lib/render/optics/query';
 import { sampleSolidExitTable } from '$lib/render/optics/solid-exit-table';
 import { mediumStackAt } from '$lib/render/transport/path';
 import { sampleWavelength } from '$lib/render/transport/spectrum';
-import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
+import { uniformSky } from '../diffuse/fixtures';
 import { context, estimate, glass, world, type Vec3 } from './fixtures';
 
 const L = 3;

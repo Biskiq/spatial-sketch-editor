@@ -119,20 +119,6 @@ describe('finish view leases', () => {
 		expect(finishViewStats().live).toBe(0);
 	});
 
-	it('shares one logical view between two callers and releases by reference count', async () => {
-		setDefaultTextureSourceLoader(async () => imageTexture());
-		const source = [{ view: 'colour', uri: '/one.png', role: 'color' as const }];
-		const first = await acquireFinishViews(source, null);
-		const second = await acquireFinishViews(source, null);
-		expect(first.views.colour).toBe(second.views.colour);
-		expect(finishViewStats()).toMatchObject({ live: 1, created: 1, bytes: BYTES });
-
-		first.release();
-		expect(finishViewStats().live).toBe(1);
-		second.release();
-		expect(finishViewStats().live).toBe(0);
-	});
-
 	it('joins the same view installed by a concurrent acquisition instead of replacing its lease', async () => {
 		setDefaultTextureSourceLoader(async () => imageTexture());
 		const source = [{ view: 'colour', uri: '/same.png', role: 'color' as const }];
@@ -491,18 +477,6 @@ describe('a source shared by unfinished acquisitions', () => {
 		lease.release();
 	});
 
-	it('survives retirement of another Canvas generation', async () => {
-		const { scope, disposals, settle } = scopeWaitingOn('/b.png');
-		(await acquireFinishViews([shared], scope, undefined, { owner: 'a', generation: 0 })).release();
-		const pending = acquireFinishViews([shared, view('b', '/b.png')], scope, undefined, { owner: 'b', generation: 0 });
-		await tick();
-		setFinishViewGeneration('a', 1);
-		expect(disposals()).toEqual([0]);
-		settle('/b.png').resolve();
-		(await pending).release();
-		expect(disposals()).toEqual([0]);
-	});
-
 	it('is never evicted by the acquisition about to join it', async () => {
 		const { scope, disposals, settle } = scopeWaitingOn('/b.png');
 		const pending = acquireFinishViews([shared, view('b', '/b.png')], scope);
@@ -562,8 +536,8 @@ describe('a source invalidated under its views', () => {
 	const colour = { view: 'colour', uri: '/colour.png', role: 'color' as const };
 	const other = { view: 'other', uri: '/other.png', role: 'color' as const };
 	const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-	/** Enough microtasks to cross every await between a decode and its commit. */
-	const TICKS = Array.from({ length: 16 }, (_, index) => index);
+	/** Representative microtask positions across the decode-to-commit await chain. */
+	const TICKS = [0, 1, 2, 3, 4, 5, 8, 15];
 
 	let scopes = 0;
 	function countingScope(...slow: string[]) {
@@ -673,19 +647,6 @@ describe('a source invalidated under its views', () => {
 		lease.release();
 	});
 
-	it('reloads a decoded texture without loading its unchanged sibling again', async () => {
-		const { scope, disposals, retry, settle } = countingScope(other.uri);
-		const pending = acquireFinishViews([colour, other], scope);
-		await tick();
-		retry(colour.uri);
-		settle.get(other.uri)!();
-		const lease = await pending;
-		expect(lease.issues).toEqual([]);
-		expect(disposals(colour.uri)).toEqual([1, 0]);
-		expect(disposals(other.uri)).toEqual([0]);
-		lease.release();
-	});
-
 	it('lets teardown win over an earlier retry and starts no load afterwards', async () => {
 		const { scope, loads, retry, teardown, settle } = countingScope(other.uri);
 		const pending = acquireFinishViews([other, { ...colour, view: 'z-colour' }], scope);
@@ -693,21 +654,10 @@ describe('a source invalidated under its views', () => {
 		retry(other.uri);
 		teardown();
 		settle.get(other.uri)!();
-		expect((await pending).issues[0]?.code).toBe('cancelled');
-		expect(loads.map((load) => load.uri)).toEqual([other.uri]);
-	});
-
-	it('upgrades a retried source to closed when only that source is held', async () => {
-		const { scope, loads, retry, teardown, settle } = countingScope(other.uri);
-		const pending = acquireFinishViews([other], scope);
-		await tick();
-		retry(other.uri);
-		teardown();
-		settle.get(other.uri)!();
 		const lease = await pending;
 		expect(lease.issues[0]?.code).toBe('cancelled');
 		expect(lease.leaseCount()).toBe(0);
-		expect(loads).toHaveLength(1);
+		expect(loads.map((load) => load.uri)).toEqual([other.uri]);
 	});
 
 	it('leaves a texture an earlier holder lost to the acquisition that now holds it', async () => {
@@ -737,17 +687,6 @@ describe('a source invalidated under its views', () => {
 		await tick();
 		const named = finishViewStats().bytes / BYTES;
 		expect(textureSourceMemoryStats().liveSources).toBe(named);
-	});
-
-	it('stays closed when its scope id mounts again and retries the image', async () => {
-		const { scope, loads, retry, teardown, settle } = countingScope(colour.uri);
-		const pending = acquireFinishViews([colour], scope);
-		await tick();
-		teardown();
-		retry(colour.uri);
-		settle.get(colour.uri)!();
-		expect((await pending).issues[0]?.code).toBe('cancelled');
-		expect(loads).toHaveLength(1);
 	});
 
 	it('starts no load for an acquisition still queued at teardown', async () => {

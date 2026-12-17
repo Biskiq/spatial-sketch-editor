@@ -6,7 +6,7 @@ atmosphere at base revision `1cdce628d25d957d5199600646f6c4fd62a12d6f`
 evidence; it is not a contract. Its numerical appendix (scripts, raw per-seed
 batches, summaries and the homogeneous-shell benchmark) is retained verbatim in
 [`appendix/`](appendix/README.md); it measures against the committed reference
-in `apps/editor/tests/e2e/e1-qualification/reference/`. Its TypeScript scripts
+in `https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/e1-qualification/reference`. Its TypeScript scripts
 import production through an esbuild alias (`production/…`), so they live
 outside the editor's type-checked trees; neither runs in routine CI.
 
