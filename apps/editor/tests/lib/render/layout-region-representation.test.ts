@@ -14,7 +14,6 @@ import {
 	MeshBasicMaterial,
 	MeshStandardMaterial,
 	Raycaster,
-	ShadowMaterial,
 	Vector3,
 	type Material,
 } from 'three';
@@ -186,7 +185,8 @@ describe('S5b — retained Region face materials', () => {
 		expect(new Set(mesh.geometry.groups.map((group) => group.materialIndex))).toEqual(
 			new Set([0, 1, 2]),
 		);
-		expect(store.stats().created).toBe(4);
+		// The Region top and the claimed Room floor share one default floor instance.
+		expect(store.stats().created).toBe(3);
 		representation.dispose();
 		store.dispose();
 		expect(store.stats().live).toBe(0);
@@ -239,8 +239,9 @@ describe('S5b — retained Region face materials', () => {
 		expect(defaults[0]).not.toBe(painted[0]);
 		expect(defaults[1]).not.toBe(painted[1]);
 		expect(colorOf(defaults[0]!)).not.toBe(getMaterial('marble-light').fallbackColor.slice(1));
-		// The physical and claimed Room defaults remain; the painted leases were released.
-		expect(store.stats().live).toBe(4);
+		// The physical and claimed Room defaults remain (the Region top and Room floor
+		// share one instance); the painted leases were released.
+		expect(store.stats().live).toBe(3);
 		expect(representation.setScene(scene, null)).toBe(false);
 
 		representation.dispose();
@@ -395,7 +396,7 @@ describe('ML4 — nested Room Finishes and picking', () => {
 	);
 });
 
-it('catches shadows only on the unpainted Room floor claimed by a carrier', () => {
+it('draws an unpainted Room floor claimed by a carrier with the lit Room default, without a shadow overlay', () => {
 	const hall = storey('floor', 0, 3);
 	const { geometry } = compileWallFirstLayoutGeometry({
 		...hall,
@@ -413,32 +414,31 @@ it('catches shadows only on the unpainted Room floor claimed by a carrier', () =
 	rep.update(geometry);
 	rooms.update(geometry);
 	const carrier = rep.objectOf('slab')!;
-	const shadow = carrier.children.find((child): child is Mesh => child instanceof Mesh)!;
-	expect(shadow.receiveShadow).toBe(true);
-	expect(shadow.castShadow).toBe(false);
-	expect(shadow.visible).toBe(true);
-	expect((shadow.material as Material[])[0]).toBeInstanceOf(ShadowMaterial);
-	expect(renderIdentityOf(shadow)).toBeNull();
-	expect(shadow.geometry.getAttribute('position')).toBe(carrier.geometry.getAttribute('position'));
+	// The carrier itself receives and casts shadows; no separate ShadowMaterial
+	// overlay is mounted for its unpainted Room floor slot.
+	expect(carrier.receiveShadow).toBe(true);
+	expect(carrier.castShadow).toBe(true);
+	expect(carrier.children).toEqual([]);
 	const claimedSlot = carrier.geometry.userData.materialRefs.findIndex(
 		(ref: { kind: string }) => ref.kind === 'room-floor',
 	);
-	expect(shadow.geometry.groups).toEqual(
-		carrier.geometry.groups
-			.filter(({ materialIndex }) => materialIndex === claimedSlot)
-			.map(({ start, count }) => ({ start, count, materialIndex: 0 })),
-	);
+	const floorDefault = (carrier.material as Material[])[claimedSlot]!;
+	expect(floorDefault).toBeInstanceOf(MeshStandardMaterial);
+	expect(floorDefault).not.toBeInstanceOf(MeshBasicMaterial);
+	expect(colorOf(floorDefault)).toBe(DEFAULT_FLOOR_COLOR.slice(1));
+	expect((floorDefault as MeshStandardMaterial).roughness).toBe(1);
+	expect((floorDefault as MeshStandardMaterial).metalness).toBe(0);
+	expect(floorDefault.toneMapped).toBe(true);
 	const membrane = rooms.objectOf(roomId);
 	expect(membrane).toBeInstanceOf(Mesh);
 	expect((membrane as Mesh).geometry.getAttribute('position').count).toBe(0);
 	rep.object3d.updateMatrixWorld(true);
 	const ray = new Raycaster(new Vector3(6, 1, 2), new Vector3(0, -1, 0));
-	expect(ray.intersectObject(shadow)).toEqual([]);
 	expect(ray.intersectObject(carrier, true)[0]?.object).toBe(carrier);
-	rep.setLifted(new Set(['slab']));
-	expect(shadow.layers.mask).toBe(carrier.layers.mask);
-	rep.setLifted(new Set());
-	expect(shadow.layers.mask).toBe(carrier.layers.mask);
+	expect(rep.setLifted(new Set(['slab']))).toBe(true);
+	expect(carrier.layers.mask).not.toBe(1);
+	expect(rep.setLifted(new Set())).toBe(true);
+	expect(carrier.layers.mask).toBe(1);
 
 	scene = {
 		...unpainted,
@@ -447,10 +447,12 @@ it('catches shadows only on the unpainted Room floor claimed by a carrier', () =
 	rep.setScene(scene, null);
 	expect(rep.objectOf('slab')).toBe(carrier);
 	expect((carrier.material as Material[])[claimedSlot]).toBeInstanceOf(MeshStandardMaterial);
-	expect(shadow.visible).toBe(false);
+	expect(colorOf((carrier.material as Material[])[claimedSlot]!)).toBe(
+		getMaterial('velvet-dark').fallbackColor.slice(1),
+	);
 	scene = unpainted;
 	rep.setScene(scene, null);
-	expect(shadow.visible).toBe(true);
+	expect(colorOf((carrier.material as Material[])[claimedSlot]!)).toBe(DEFAULT_FLOOR_COLOR.slice(1));
 	rooms.dispose();
 	rep.dispose();
 	store.dispose();

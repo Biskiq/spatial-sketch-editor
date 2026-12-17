@@ -71,7 +71,7 @@ describe('test 5 — the store takes the Canvas clip by reference', () => {
 		store.dispose();
 	});
 
-	it('installs the one mask on colour kinds and none on the shadow catcher', () => {
+	it('installs the one mask on colour kinds and none on an unclipped surface', () => {
 		const clip = createStageClip();
 		const planes = clip.planes as Plane[];
 		const clippedStore = createMaterialStore({
@@ -80,9 +80,9 @@ describe('test 5 — the store takes the Canvas clip by reference', () => {
 		});
 		const standard = clippedStore.acquire({ kind: 'standard', color: '#ffffff', roughness: 1, metalness: 0 }).material;
 		expect(hasSliceClipMask(standard)).toBe(true);
-		const shadow = clippedStore.acquire({ kind: 'shadow', opacity: 0.3 }).material;
-		expect(hasSliceClipMask(shadow)).toBe(false);
-		expect(shadow.clippingPlanes).not.toBe(planes);
+		const unclipped = clippedStore.acquire({ kind: 'lambert', color: '#ffffff', clip: false }).material;
+		expect(hasSliceClipMask(unclipped)).toBe(false);
+		expect(unclipped.clippingPlanes).toBeNull();
 
 		// The Preview Canvas passes no masks: its materials carry no clip graph at all.
 		const preview = createMaterialStore();

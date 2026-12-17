@@ -9,7 +9,6 @@ import type {
 /** Shared defaults for a Room ref, whether its material is membrane or carrier. */
 export function roomSurfaceDescriptors(treatment: MaterialTreatment | undefined): {
 	floor: MaterialDescriptor;
-	floorShadow: MaterialDescriptor;
 	ceiling: MaterialDescriptor;
 } {
 	const plaster = getMaterial('plaster-warm');
@@ -28,14 +27,12 @@ export function roomSurfaceDescriptors(treatment: MaterialTreatment | undefined)
 		normalScale: null,
 	});
 	return {
-		floor: { kind: 'basic', color: floor.color, toneMapped: false },
-		floorShadow: {
-			kind: 'shadow',
-			opacity: 0.3,
-			depthWrite: false,
-			polygonOffset: true,
-			polygonOffsetFactor: -1,
-			polygonOffsetUnits: -1,
+		floor: {
+			kind: 'standard',
+			color: floor.color,
+			roughness: floor.roughness,
+			metalness: floor.metalness,
+			toneMapped: true,
 		},
 		ceiling: {
 			kind: 'standard',

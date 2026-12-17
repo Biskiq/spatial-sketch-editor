@@ -7,7 +7,8 @@
  * removal fail) and then hold the committed ledger to the shipped registry.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +25,8 @@ const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = resolve(PACKAGE_ROOT, '../..');
 const LEDGER_PATH = resolve(PACKAGE_ROOT, 'shipped-model-pins.json');
 const BASELINE_LEDGER_PATH = 'packages/project-model/shipped-model-pins.json';
+const STATIC_ROOT = resolve(REPO_ROOT, 'apps/editor/static');
+const PRODUCTION_MODEL_FILE = /^\/(?:museum\/models|models\/fixtures)\/.+\.glb$/;
 
 function git(args: readonly string[]): string | null {
 	try {
@@ -128,6 +131,41 @@ describe('shipped model pin ledger', () => {
 
 	it('derives the one resource content-revision form from a pin', () => {
 		expect(shippedModelContentRevision(pin('c'))).toBe(`sha256-${'c'.repeat(64)}`);
+	});
+});
+
+describe('shipped model production files', () => {
+	it('declares a pin exactly when a production file exists', () => {
+		for (const entry of SHIPPED_MODELS) {
+			expect(entry.pin === null, entry.assetId).toBe(entry.productionFile === null);
+			expect(entry.fallbackOnly, entry.assetId).toBe(entry.productionFile === null);
+			if (entry.productionFile !== null) {
+				expect(entry.productionFile, entry.assetId).toMatch(PRODUCTION_MODEL_FILE);
+				expect(existsSync(resolve(STATIC_ROOT, entry.productionFile.slice(1))), entry.assetId).toBe(
+					true
+				);
+			}
+		}
+	});
+
+	it('accepts both production model directories, including D8c fixtures', () => {
+		expect('/museum/models/furniture/chair/salon-chair.glb').toMatch(PRODUCTION_MODEL_FILE);
+		expect('/models/fixtures/salon-chair.glb').toMatch(PRODUCTION_MODEL_FILE);
+		expect('/models/salon-chair.glb').not.toMatch(PRODUCTION_MODEL_FILE);
+	});
+
+	it('hashes every shipped GLB against its exact pin', () => {
+		const files: string[] = [];
+		for (const entry of SHIPPED_MODELS) {
+			if (entry.productionFile === null || entry.pin === null) continue;
+			const bytes = readFileSync(resolve(STATIC_ROOT, entry.productionFile.slice(1)));
+			const digest = `sha256-${createHash('sha256').update(new Uint8Array(bytes)).digest('hex')}`;
+			expect(bytes.byteLength, entry.assetId).toBe(entry.pin.byteSize);
+			expect(digest, entry.assetId).toBe(shippedModelContentRevision(entry.pin));
+			expect(entry.pin.mime, entry.assetId).toBe('model/gltf-binary');
+			files.push(entry.productionFile);
+		}
+		expect(new Set(files).size).toBe(files.length);
 	});
 });
 

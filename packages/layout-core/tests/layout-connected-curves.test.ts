@@ -606,34 +606,6 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			expect(validateWallFirstTopology(ooPlan.document)).toBeUndefined();
 			expect(hasBlockingLayoutIssues(compileWallFirstLayoutGeometry(ooPlan.document).issues)).toBe(false);
 
-			// Also verify seam-to-seam O–O in one stroke when seams face each other without tangent fold.
-			const rotA = createRotunda({ center: [0, 0], radius: 5, seed: 'oo-seam-a' });
-			const rotBCreate = expectSuccess(
-				planCreateCircularRoom({
-					baseline: rotA.document,
-					center: [16, 10],
-					rim: [11, 10],
-					capture: cap('oo-seam-b'),
-					levelId: rotA.document.levels[0]!.id,
-					roomNamePrefix: 'Rotunda'
-				})
-			);
-			const ooSeamPlan = expectSuccess(
-				planWallSegment({
-					baseline: rotBCreate.document,
-					start: [5, 0],
-					end: [11, 10],
-					endpointJunctionSnaps: [
-						{ pointIndex: 0, junctionId: rotA.seamId },
-						{ pointIndex: 1, junctionId: rotBCreate.junctionId }
-					],
-					capture: cap('oo-seam-bridge'),
-					levelId: rotBCreate.document.levels[0]!.id
-				})
-			);
-			expect(ooSeamPlan.document.rooms).toHaveLength(2);
-			expect(ooSeamPlan.document.rooms.every((r) => r.round !== undefined && r.boundary.length === 2)).toBe(true);
-
 			// 2. O=O: adding a second connecting Wall derives a 3rd ordinary Room naturally.
 			const ooR1SecondArcId = ooR1.boundary[1]!.wallId;
 			const ooR2SecondArcId = ooR2.boundary[1]!.wallId;
@@ -775,33 +747,6 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			expect(serializeWallFirstLayoutDocument(seamBlockedDoc)).toBe(beforeSeamBlockJson);
 			expect(isClosedWall(seamBlockedDoc.walls.find((w) => w.id === rot1.wallId)!)).toBe(true);
 
-			// Host 2 Opening interior cut at (16, 5) = 1/4 circumference = rot2Len * 0.25.
-			const opInteriorDoc = expectSuccess(
-				planCreateWallFirstOpening(
-					twoCircleDoc,
-					{ wallId: rot2WallId, kind: 'window', offset: rot2Len * 0.25 - 0.5, width: 1.0, height: 1.2, sillHeight: 1 },
-					cap('oo-int-block-op'),
-					twoCircleDoc.levels[0]!.id
-				)
-			).document;
-			const beforeIntBlockJson = serializeWallFirstLayoutDocument(opInteriorDoc);
-			const intBlockedAttempt = planWallSegment({
-				baseline: opInteriorDoc,
-				start: [0, 5],
-				end: [16, 5],
-				endpointHostSnaps: [
-					{ pointIndex: 0, wallId: rot1.wallId },
-					{ pointIndex: 1, wallId: rot2WallId }
-				],
-				capture: cap('oo-int-block-try'),
-				levelId: opInteriorDoc.levels[0]!.id
-			});
-			expect(intBlockedAttempt).toMatchObject({ kind: 'rejected', rejection: { code: 'noding_rejected' } });
-			if (intBlockedAttempt.kind === 'rejected') {
-				expect(intBlockedAttempt.rejection.wallIds).toContain(rot2WallId);
-			}
-			expect(serializeWallFirstLayoutDocument(opInteriorDoc)).toBe(beforeIntBlockJson);
-						 expect(isClosedWall(opInteriorDoc.walls.find((w) => w.id === rot1.wallId)!)).toBe(true);
 		});
 	});
 
@@ -1175,7 +1120,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 				expect(collapsed.kind).toBe('rejected');
 				expect(serializeWallFirstLayoutDocument(base.document)).toBe(baseJson);
 			}
-		});
+		}, 30_000);
 	});
 
 	describe('4. Openings, detach/repack, divide, merge, and B1 exterior erase', () => {

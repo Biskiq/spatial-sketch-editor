@@ -16,8 +16,8 @@ import {
 	type ArchitecturalMovementHost,
 } from '@portfolio/project-model/scene-planning';
 import type { SceneEntity, SceneObjectCluster } from '@portfolio/project-model/scene';
-import { slab, storey } from '../../layout-core/tests/__fixtures__/physical-surface-layout';
-import { captureFor } from '../../layout-core/tests/__fixtures__/layout-id-capture';
+import { slab, storey } from './__fixtures__/physical-surface-layout';
+import { captureFor } from './__fixtures__/layout-id-capture';
 
 const FLOOR = 3.25;
 

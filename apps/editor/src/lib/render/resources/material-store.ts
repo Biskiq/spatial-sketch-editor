@@ -15,9 +15,9 @@
  *
  * Materials are realized with Three's standard classes. r187's
  * `StandardNodeLibrary` maps each one to its node implementation and copies the
- * supported properties, so a `MeshStandardMaterial`, `MeshLambertMaterial`,
- * `MeshBasicMaterial` or `ShadowMaterial` built here renders on both the native
- * WebGPU and WebGL2 backends without a second factory. Node hooks are attached
+ * supported properties, so a `MeshStandardMaterial`, `MeshLambertMaterial` or
+ * `MeshBasicMaterial` built here renders on both the native WebGPU and WebGL2
+ * backends without a second factory. Node hooks are attached
  * only where a look needs them (the Stage's clip mask, Artwork's shadow mask).
  *
  * The renderer owns tone mapping, exposure and output colour space. The store
@@ -27,7 +27,6 @@ import {
 	MeshBasicMaterial,
 	MeshLambertMaterial,
 	MeshStandardMaterial,
-	ShadowMaterial,
 	Vector2,
 	type Material,
 	type Plane,
@@ -322,20 +321,6 @@ function construct(
 			}
 			return material;
 		}
-		case 'shadow':
-			return new ShadowMaterial({
-				...(descriptor.opacity === undefined ? {} : { opacity: descriptor.opacity }),
-				...(descriptor.depthWrite === undefined ? {} : { depthWrite: descriptor.depthWrite }),
-				...(descriptor.polygonOffset === undefined
-					? {}
-					: { polygonOffset: descriptor.polygonOffset }),
-				...(descriptor.polygonOffsetFactor === undefined
-					? {}
-					: { polygonOffsetFactor: descriptor.polygonOffsetFactor }),
-				...(descriptor.polygonOffsetUnits === undefined
-					? {}
-					: { polygonOffsetUnits: descriptor.polygonOffsetUnits }),
-			});
 	}
 }
 
@@ -371,9 +356,6 @@ export type MaterialClipMasks = (cutaway: boolean) => SliceClipMasks | null;
 
 /** Whether this descriptor's material takes the Canvas's clipping planes. */
 function clipsWithStore(descriptor: MaterialDescriptor): boolean {
-	// Shadow-only surfaces realize the shadow catcher; they are never part of the
-	// clipped world.
-	if (descriptor.kind === 'shadow') return false;
 	return !('clip' in descriptor && descriptor.clip === false);
 }
 

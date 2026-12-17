@@ -1,6 +1,6 @@
 import type { SurfaceReflection } from './reflection-bindings';
 import type { CompiledLayoutGeometry, CompiledRegion } from '@portfolio/layout-core/geometry';
-import { BufferGeometry, Group, Mesh } from 'three';
+import { Group, Mesh } from 'three';
 import { roomSurfaceDescriptors } from '$lib/render/layout/horizontal-defaults';
 import {
 	buildRegionMeshGeometry,
@@ -41,7 +41,6 @@ export function createRegionRepresentation(
 ) {
 	const object3d = new Group();
 	object3d.name = 'LayoutRegions';
-	const floorShadowDescriptor = roomSurfaceDescriptors(treatment).floorShadow;
 	function defaultDescriptors(active: MaterialTreatment | undefined) {
 		const floor = applyTreatment(active, {
 			color: DEFAULT_FLOOR_COLOR,
@@ -77,7 +76,6 @@ export function createRegionRepresentation(
 		readonly cacheKey: string;
 		readonly mesh: Mesh;
 		readonly role: CompiledRegion['role'];
-		readonly shadow: ReturnType<typeof buildFloorShadow>;
 	};
 	const entries = new Map<string, RetainedRegion>();
 	let leases: ReturnType<MaterialStore['acquire']>[] = [];
@@ -101,32 +99,9 @@ export function createRegionRepresentation(
 		}
 		return leases;
 	}
-	/** Share the carrier's triangles and enable only groups using the unlit Room default. */
-	function buildFloorShadow(mesh: Mesh) {
-		const buffer = mesh.geometry;
-		if (!regionMaterialReferences(buffer).some(({ kind }) => kind === 'room-floor')) return null;
-		const geometry = new BufferGeometry();
-		geometry.setAttribute('position', buffer.getAttribute('position'));
-		geometry.setAttribute('normal', buffer.getAttribute('normal'));
-		const lease = store.acquire(floorShadowDescriptor);
-		const shadow = new Mesh(geometry, [lease.material]);
-		shadow.name = `${mesh.name}:FloorShadow`;
-		shadow.receiveShadow = true;
-		shadow.raycast = () => {};
-		shadow.layers.mask = mesh.layers.mask;
-		mesh.add(shadow);
-		return {
-			mesh: shadow,
-			dispose() {
-				geometry.dispose();
-				lease.release();
-			},
-		};
-	}
-	function applyFaceMaterials({ mesh, role, shadow }: RetainedRegion): void {
+	function applyFaceMaterials({ mesh, role }: RetainedRegion): void {
 		const [top, slab, roomFloor, roomLid] = materials();
-		const unlit = new Set<number>();
-		mesh.material = regionMaterialReferences(mesh.geometry).map((reference, slot) => {
+		mesh.material = regionMaterialReferences(mesh.geometry).map((reference) => {
 			const fallback =
 				reference.kind === 'room-floor'
 					? roomFloor
@@ -135,19 +110,8 @@ export function createRegionRepresentation(
 						: reference.face === 'top' && role === 'floor'
 							? top
 							: slab;
-			const finish = surfaceMaterials.materialFor(reference);
-			if (!finish && reference.kind === 'room-floor') unlit.add(slot);
-			return finish ?? fallback!.material;
+			return surfaceMaterials.materialFor(reference) ?? fallback!.material;
 		});
-		if (shadow) {
-			const overlay = shadow.mesh.geometry;
-			overlay.clearGroups();
-			for (const { start, count, materialIndex } of mesh.geometry.groups) {
-				if (materialIndex !== undefined && unlit.has(materialIndex))
-					overlay.addGroup(start, count, 0);
-			}
-			shadow.mesh.visible = overlay.groups.length > 0;
-		}
 	}
 	let surfaceMaterials = createSceneSurfaceMaterials({
 		store,
@@ -183,7 +147,6 @@ export function createRegionRepresentation(
 		const entry = entries.get(id);
 		if (!entry) return;
 		entry.mesh.removeFromParent();
-		entry.shadow?.dispose();
 		entry.mesh.geometry.dispose();
 		entries.delete(id);
 	}
@@ -221,7 +184,7 @@ export function createRegionRepresentation(
 				mesh.castShadow = mesh.receiveShadow = true;
 				mesh.layers.set(lifted.has(id) ? LIFTED_RENDER_LAYER : 0);
 				tagRenderIdentity(mesh, 'region', id);
-				const entry = { cacheKey, mesh, role: region.role, shadow: buildFloorShadow(mesh) };
+				const entry = { cacheKey, mesh, role: region.role };
 				applyFaceMaterials(entry);
 				object3d.add(mesh);
 				entries.set(id, entry);
@@ -250,7 +213,6 @@ export function createRegionRepresentation(
 				const mask = 1 << (isLifted ? LIFTED_RENDER_LAYER : 0);
 				if (entry.mesh.layers.mask === mask) return;
 				entry.mesh.layers.set(isLifted ? LIFTED_RENDER_LAYER : 0);
-				if (entry.shadow) entry.shadow.mesh.layers.mask = mask;
 				changed = true;
 			};
 			for (const id of lifted) if (!ids.has(id)) apply(id, false);

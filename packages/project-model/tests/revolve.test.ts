@@ -19,7 +19,7 @@ import {
 } from '../src/scene-planning';
 import type { SceneFormEntity, SceneFormSource } from '../src/scene';
 import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
-import { freshCapture } from '../../layout-core/tests/__fixtures__/layout-id-capture';
+import { freshCapture } from './__fixtures__/layout-id-capture';
 
 const STUDY_SOCLE_SOURCE: SceneFormSource = {
 	generator: {

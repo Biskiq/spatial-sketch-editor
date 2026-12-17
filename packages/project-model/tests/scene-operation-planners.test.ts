@@ -46,8 +46,8 @@ import {
 import {
 	admitUnitProject,
 	createUnitProject
-} from '../authoring/__fixtures__/unit-envelope-fixtures';
-import { freshCapture } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
+} from './__fixtures__/unit-envelope';
+import { freshCapture } from './__fixtures__/layout-id-capture';
 import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { floorSupportSnapshotOf, queryFloorSupports, planCreateRegion, type FloorSupportCandidate } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';

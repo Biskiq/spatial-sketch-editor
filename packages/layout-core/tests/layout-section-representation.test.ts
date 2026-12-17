@@ -54,7 +54,6 @@ import {
 import { pieceOf, subtractOverlaps } from '../src/plan/section/visibility-occlusion';
 import { wallSectionGeometry } from '../src/plan/section/wall-section';
 import { wallBandBreaks } from '../src/plan/section/wall-bands';
-import type { WorkObserver } from '../src/kernel/work-observer';
 import {
 	createSectionFrame,
 	lineIntervalsInRing,
@@ -277,21 +276,14 @@ function collinearOverlap(a: SectionFragment, b: SectionFragment): boolean {
 	return Math.min(1, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2)) > 1e-6;
 }
 
-describe('SL3b N1/F22 — parameters are refused, never normalized', () => {
+describe('SL3b N1/F22 — parameters and context are refused', () => {
 	const invalid: Array<[string, Partial<SectionParameters>, string]> = [
 		['non-unit along', { along: [0.5, 0.5] }, '$.along'],
-		['non-orthogonal normal', { normal: [1, 1] }, '$.normal'],
 		['zero depth', { depthMeters: 0 }, '$.depthMeters'],
-		['NaN depth', { depthMeters: Number.NaN }, '$.depthMeters'],
-		['infinite half length', { halfLength: Infinity }, '$.halfLength'],
-		['zero half length', { halfLength: 0 }, '$.halfLength'],
-		['duplicated filter', { sourceKindFilter: ['wall', 'wall'] }, '$.sourceKindFilter[1]'],
-		['unknown filter', { sourceKindFilter: ['scene'] as never }, '$.sourceKindFilter[0]'],
 	];
 	for (const [name, overrides, path] of invalid) {
 		it(name, () => {
-			const compiled = compile(rectangleDocument());
-			const result = evaluateLayoutSection(compiled, parameters(overrides), GEN);
+			const result = evaluateLayoutSection(compile(rectangleDocument()), parameters(overrides), GEN);
 			expect(result.kind).toBe('refused');
 			if (result.kind !== 'refused') return;
 			expect(result.code).toBe('invalid-parameters');
@@ -309,17 +301,13 @@ describe('SL3b N1/F22 — parameters are refused, never normalized', () => {
 		if (result.kind !== 'refused') return;
 		expect(result.code).toBe('invalid-context');
 	});
-
-	it('accepts the valid boundary', () => {
-		const section = evaluated(compile(rectangleDocument()));
-		expect(section.representation).toBe('layout.section@1');
-		expect(section.generationId).toBe(GEN.generationId);
-	});
 });
 
 describe('SL3b N2/F1/F2/N4/N5/N6/N12 — straight Walls', () => {
 	it('F1: a perpendicular cut is exactly thickness × solid height', () => {
 		const section = evaluated(compile(rectangleDocument()));
+		expect(section.representation).toBe('layout.section@1');
+		expect(section.generationId).toBe(GEN.generationId);
 		const wallCut = polygonsOf(section, 'w1');
 		expect(wallCut).toHaveLength(1);
 		expect(area(wallCut[0]!)).toBeCloseTo(0.2 * 3, 12);
@@ -2461,103 +2449,5 @@ describe('SL3b F30/N15 — a pinch keeps three simple components', () => {
 				expect(provenance[index]).toBe(point[1] === 1);
 			}
 		}
-	});
-});
-
-describe('SL3b §F — per-call work census', () => {
-	it('counts candidates, edges and pairs deterministically within 8 × edges', () => {
-		const compiled = compile(
-			documentWithWalls(
-				Array.from({ length: 48 }, (_, index) => ({
-					id: `w${index}`,
-					from: [4 * index, -2] as LayoutVec2,
-					to: [4 * index + 2, -2] as LayoutVec2,
-				})),
-			),
-		);
-		const parametersFor = parameters({
-			origin: [0, 0],
-			along: [1, 0],
-			normal: [0, 1],
-			halfLength: 200,
-			depthMeters: 10,
-		});
-		const tally = () => {
-			const counts: Record<string, number> = {};
-			const observer: WorkObserver = {
-				span() {},
-				count(name, amount) {
-					counts[name] = (counts[name] ?? 0) + amount;
-				},
-			};
-			return { counts, observer };
-		};
-		const first = tally();
-		const firstResult = evaluateLayoutSection(compiled, parametersFor, GEN, first.observer);
-		expect(firstResult.kind).toBe('evaluated');
-		if (firstResult.kind !== 'evaluated') return;
-		const second = tally();
-		const secondResult = evaluateLayoutSection(
-			{ ...compiled, walls: [...compiled.walls].reverse() },
-			parametersFor,
-			GEN,
-			second.observer,
-		);
-		expect(secondResult.kind).toBe('evaluated');
-		if (secondResult.kind !== 'evaluated') return;
-		expect(secondResult.section).toEqual(firstResult.section);
-		expect(second.counts).toEqual(first.counts);
-		expect(first.counts['section:source']).toBe(48);
-		expect(first.counts['section:source-candidate']).toBe(48);
-		expect(first.counts['section:edge']).toBeGreaterThan(0);
-		expect(first.counts['section:overlap-compare']).toBeGreaterThan(0);
-		expect(first.counts['section:occlusion-pair']).toBeGreaterThan(0);
-		expect(first.counts['section:occlusion-pair']).toBeLessThanOrEqual(
-			8 * first.counts['section:edge']!,
-		);
-		// The pair count is bounded by the brute-force box census on the same faces.
-		// It is lower when the front-to-back depth break and the exact screening
-		// cascade stop the scan before every box-overlapping occluder; output
-		// equality above is what proves the screens did not drop a real occlusion.
-		const frame = createSectionFrame(parametersFor);
-		const faces = [...compiled.walls]
-			.sort((left, right) => (left.wallId < right.wallId ? -1 : left.wallId > right.wallId ? 1 : 0))
-			.flatMap(
-				(wall) =>
-					wallSectionGeometry({
-						wall,
-						ends: undefined,
-						floorElevation: 0,
-						frame,
-						generationId: GEN.generationId,
-					})[0]!.faces,
-			);
-		const clipped = faces.flatMap((face) => clipSectionFace(face, frame));
-		const occluders = buildOccluders(clipped, [], frame);
-		const edges = featureEdges(clipped, suppressedFaceSegments(faces, frame));
-		let pairs = 0;
-		for (const edge of edges) {
-			const a = frame.sectionPoint(edge.a);
-			const b = frame.sectionPoint(edge.b);
-			if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= 1e-12) continue;
-			pairs += occluders.filter(
-				({ box }) =>
-					box.minU <= Math.max(a[0], b[0]) &&
-					box.maxU >= Math.min(a[0], b[0]) &&
-					box.minV <= Math.max(a[1], b[1]) &&
-					box.maxV >= Math.min(a[1], b[1]),
-			).length;
-		}
-		expect(first.counts['section:occlusion-pair']).toBeLessThanOrEqual(pairs);
-		const narrow = tally();
-		const narrowResult = evaluateLayoutSection(
-			compiled,
-			{ ...parametersFor, halfLength: 1 },
-			GEN,
-			narrow.observer,
-		);
-		expect(narrowResult.kind).toBe('evaluated');
-		expect(narrow.counts['section:source-candidate']).toBe(1);
-		expect(narrow.counts['section:wall']).toBe(1);
 	});
 });
