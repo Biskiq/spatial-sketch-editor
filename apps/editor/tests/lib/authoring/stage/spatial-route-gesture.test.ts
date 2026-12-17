@@ -250,12 +250,6 @@ async function mountRoute(layout = buildStarterEnclosureLayout(), scene?: Camera
 	await fitAll();
 	await frame();
 }
-async function remountRouteWithScene(scene: CameraFreeSceneDocument): Promise<void> {
-	unmount(component);
-	target.remove();
-	await mountRoute(buildStarterEnclosureLayout(), scene);
-	await frame();
-}
 async function selectFirstWall(): Promise<void> {
 	const center = projected([3.5, 0, -4]);
 	pointer('pointerdown', center);
@@ -263,6 +257,13 @@ async function selectFirstWall(): Promise<void> {
 	pointer('click', center);
 	await frame();
 	expect(facade().selection()?.sourceId).toBe(wallId);
+}
+async function mountWorldRoute(): Promise<void> {
+	await mountRoute();
+	await selectFirstWall();
+	target.querySelector<HTMLButtonElement>('.facets button[aria-label="Walls"]')?.click();
+	await tick();
+	await settled();
 }
 async function settle3d(): Promise<void> {
 	const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
@@ -280,7 +281,7 @@ function pointerOn(node: EventTarget, type: string, point: readonly [number, num
 function gripPoint(grip: HTMLElement): [number, number] {
 	return [Number.parseFloat(grip.style.left) + RECT.left, Number.parseFloat(grip.style.top) + RECT.top];
 }
-beforeEach(async () => {
+beforeEach(() => {
 	try {
 		globalThis.localStorage?.clear();
 	} catch {
@@ -303,18 +304,13 @@ beforeEach(async () => {
 	vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(RECT.height);
 	captureDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'setPointerCapture');
 	Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', { configurable: true, value: () => {} });
-	await mountRoute();
-	await selectFirstWall();
-	target.querySelector<HTMLButtonElement>('.facets button[aria-label="Walls"]')?.click();
-	await tick();
-	await settled();
 });
 
 afterEach(() => {
 	wallUnfold.exit();
 	if (componentMounted) unmount(component);
 	componentMounted = false;
-	target.remove();
+	target?.remove();
 	if (captureDescriptor === undefined) Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
 	else Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', captureDescriptor);
 	vi.restoreAllMocks();
@@ -323,6 +319,7 @@ afterEach(() => {
 
 describe('Stage press ownership', () => {
 	it('pans from an unselected Wall or the empty Stage without selecting or writing history, and keeps a click a click', async () => {
+		await mountWorldRoute();
 		const body = projected([3.5, 0, -4]);
 		const historyBefore = history();
 		pointer('pointerdown', body);
@@ -360,6 +357,7 @@ describe('Stage press ownership', () => {
 	});
 
 	it('offers adapter presses before navigation, releases a failed pointer capture, and commits one Wall length edit', async () => {
+		await mountWorldRoute();
 		const point: [number, number] = [RECT.left + 25, RECT.top + 25];
 		vi.spyOn(HTMLElement.prototype, 'setPointerCapture').mockImplementationOnce(() => {
 			throw new DOMException('Pointer ended', 'NotFoundError');
@@ -422,6 +420,7 @@ describe('Stage press ownership', () => {
 	});
 
 	it('pauses a Wall drag on a reading flip, resumes the exact request once, and ignores the stale release', async () => {
+		await mountWorldRoute();
 		const baseline = facade().snapshot().canonicalJson;
 		const point = await startDrag();
 		key('3');
@@ -452,6 +451,7 @@ describe('Stage press ownership', () => {
 	});
 
 	it('discards a reading-interrupted Wall proposal without history or a stale release commit', async () => {
+		await mountWorldRoute();
 		const baseline = facade().snapshot().canonicalJson;
 		const point = await startDrag();
 		button('3D').click();
@@ -466,6 +466,7 @@ describe('Stage press ownership', () => {
 	});
 
 	it('cancels a Wall drag on Escape or window blur without mutation or history, then accepts a new drag', async () => {
+		await mountWorldRoute();
 		const baseline = facade().snapshot().canonicalJson;
 		for (const interruption of ['Escape', 'blur'] as const) {
 			const point = await startDrag();
@@ -484,21 +485,8 @@ describe('Stage press ownership', () => {
 	});
 
 	it('cancels a Scene object drag on Escape or pointercancel without mutation or history', async () => {
-		unmount(component);
-		target.remove();
 		const entity = primitiveEntity(0);
-		harness.document = await createUnitProject({
-			id: 'project-1',
-			name: 'Scene gesture',
-			layout: buildStarterEnclosureLayout(),
-			scene: { ...createEmptyUnitSceneDocument(), entities: [entity] }
-		});
-		target = document.createElement('div');
-		document.body.append(target);
-		component = mount(Page, { target });
-		componentMounted = true;
-		await vi.waitFor(() => expect(target.querySelector('[data-testid="stage-canvas"]')).not.toBeNull());
-		await frame();
+		await mountRoute(buildStarterEnclosureLayout(), { ...createEmptyUnitSceneDocument(), entities: [entity] });
 		const reference = sceneEntityReference(entity.id, facade().snapshot().domain.unitRevisions.scene);
 		expect(facade().setSelection({ ordered: [{ reference }], primary: reference }).kind).toBe('selected');
 		await frame();
@@ -539,6 +527,7 @@ describe('Stage tools and view state', () => {
 	}
 
 	it('arms Ink from the dock, taps points without reselecting, and finishes with Enter as one undoable edit', async () => {
+		await mountWorldRoute();
 		const beforeSelection = facade().selection()?.sourceId;
 		const pose = facade().camera.state().pose;
 		dockKey('layout-ink').click();
@@ -562,6 +551,7 @@ describe('Stage tools and view state', () => {
 	});
 
 	it('cancels a live Ink chain before folding the palette and disarming on the following presses', async () => {
+		await mountWorldRoute();
 		dockKey('layout-ink').click();
 		await settled();
 		target.querySelector<HTMLButtonElement>('[data-ink-plate] .act.more')!.click();
@@ -585,6 +575,7 @@ describe('Stage tools and view state', () => {
 	});
 
 	it('measures without writing and clears then disarms on Escape', async () => {
+		await mountWorldRoute();
 		const canonical = facade().snapshot().canonicalJson;
 		key('m');
 		await settled();
@@ -604,6 +595,7 @@ describe('Stage tools and view state', () => {
 	});
 
 	it('erases a Wall only after its disclosure, refuses a Room floor, and restores by Undo', async () => {
+		await mountWorldRoute();
 		const other = anotherWall();
 		key('e');
 		await settled();
@@ -648,6 +640,7 @@ describe('Stage tools and view state', () => {
 	});
 
 	it('discloses Wall deletion before a second press, and Escape spends the offer without mutation', async () => {
+		await mountWorldRoute();
 		const canonical = facade().snapshot().canonicalJson;
 		key('Delete');
 		await frame();
@@ -667,6 +660,7 @@ describe('Stage tools and view state', () => {
 	});
 
 	it('toggles Grid and Snap as view state without history or changed Save bytes, and restores a held Snap on blur', async () => {
+		await mountWorldRoute();
 		const gridKey = () => target.querySelector<HTMLButtonElement>('[data-drafting-grid]')!;
 		const snapKey = () => target.querySelector<HTMLButtonElement>('[data-drafting-snap]')!;
 		const before = facade().snapshot().canonicalJson;
@@ -707,6 +701,7 @@ describe('Stage tools and view state', () => {
 	});
 
 	it('steps the Height Sheet as view state and hides it in Experience without losing the working height', async () => {
+		await mountWorldRoute();
 		const sheetNode = () => target.querySelector<HTMLElement>('[data-stage-height-sheet]');
 		const sliderNode = () => sheetNode()?.querySelector<HTMLElement>('[role="slider"]') ?? null;
 		const height = () => facade().session.heightSheet().height();
@@ -740,6 +735,7 @@ describe('Stage tools and view state', () => {
 	});
 
 	it('arms a drawn Slice cut from Build, faces it, and restores the entry standpoint on Put back', async () => {
+		await mountWorldRoute();
 		worldKey('Build').click();
 		await settled();
 		const sliceTool = [...target.querySelectorAll<HTMLButtonElement>('[data-world-toolbar] .tier .sub')].find(
@@ -786,7 +782,7 @@ describe('Stage tools and view state', () => {
 	});
 
 	it('commits an Artwork resize once and cancels the next on Escape without history', async () => {
-		await remountRouteWithScene(artworkScene());
+		await mountRoute(buildStarterEnclosureLayout(), artworkScene());
 		await settle3d();
 		const row = indexRowOf(target, ARTWORK_ID);
 		if (row === null) throw new Error('the Artwork has no Index row');

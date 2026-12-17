@@ -93,6 +93,7 @@ import Page from '../../../../src/routes/project/[projectId]/spatial/+page.svelt
 
 const RECT = { left: 352, top: 73, width: 928, height: 720, right: 1280, bottom: 793, x: 352, y: 73, toJSON() {} };
 let component: ReturnType<typeof mount>;
+let componentMounted = false;
 let target: HTMLElement;
 let frames = new Map<number, FrameRequestCallback>();
 let frameId = 0;
@@ -151,15 +152,11 @@ async function mountRoute(source?: unknown): Promise<void> {
 	target = document.createElement('div');
 	document.body.append(target);
 	component = mount(Page, { target });
+	componentMounted = true;
 	await vi.waitFor(() => expect(target.querySelector('[data-testid="stage-canvas"]')).not.toBeNull());
 	await frame();
 	control('Plan').click();
 	await frame();
-}
-async function remountRouteWith(source: unknown): Promise<void> {
-	unmount(component);
-	target.remove();
-	await mountRoute(source);
 }
 async function seededExperienceProject(experience = EXPERIENCE): Promise<unknown> {
 	return createUnitProject({
@@ -234,7 +231,7 @@ async function selectSceneEntityOnStage(): Promise<void> {
 	await frame();
 }
 
-beforeEach(async () => {
+beforeEach(() => {
 	frames = new Map();
 	frameId = 0;
 	vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
@@ -252,12 +249,12 @@ beforeEach(async () => {
 	vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(RECT.height);
 	captureDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'setPointerCapture');
 	Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', { configurable: true, value: () => {} });
-	await mountRoute();
 });
 
 afterEach(() => {
-	unmount(component);
-	target.remove();
+	if (componentMounted) unmount(component);
+	componentMounted = false;
+	target?.remove();
 	if (captureDescriptor === undefined) Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
 	else Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', captureDescriptor);
 	vi.restoreAllMocks();
@@ -266,7 +263,7 @@ afterEach(() => {
 
 describe('Experience lens on the mounted route', () => {
 	it('mounts the shared homes with the Guide closed and opens the Guide from the Index without losing the Experience Card', async () => {
-		await remountRouteWith(await seededExperienceProject());
+		await mountRoute(await seededExperienceProject());
 		await enterExperience();
 		expect(target.querySelector('[data-experience-dock]')).not.toBeNull();
 		expect(target.querySelector('[data-stage-dock]')).toBeNull();
@@ -280,7 +277,7 @@ describe('Experience lens on the mounted route', () => {
 	});
 
 	it('keeps one Card subject: an Index Presentation clears a Stage selection, and a Stage Scene pick replaces it', async () => {
-		await remountRouteWith(await seededExperienceProject());
+		await mountRoute(await seededExperienceProject());
 		await enterExperience();
 		await selectWallOnStage();
 		expect(facade().selectionState().primary?.subject.kind).toBe('wall');
@@ -299,7 +296,7 @@ describe('Experience lens on the mounted route', () => {
 	});
 
 	it('keeps an Experience subject through a revision-only rename', async () => {
-		await remountRouteWith(await seededExperienceProject());
+		await mountRoute(await seededExperienceProject());
 		await enterExperience();
 		presentationRow('presentation-1')!.click();
 		await frame();
@@ -322,7 +319,7 @@ describe('Experience lens on the mounted route', () => {
 	});
 
 	it('places a View on the Stage once and restores it through Undo and Redo', async () => {
-		await remountRouteWith(await seededExperienceProject());
+		await mountRoute(await seededExperienceProject());
 		await enterExperience();
 		await setThreeD();
 		const stageFacade = facade();
@@ -349,6 +346,7 @@ describe('Experience lens on the mounted route', () => {
 	}, 15000);
 
 	it('refuses Capture in Plan without writing, captures a Presentation in 3D with no Stop, and adds the first Tour', async () => {
+		await mountRoute();
 		await enterExperience();
 		await createExperience();
 		const canonical = facade().snapshot().canonicalJson;
@@ -375,7 +373,7 @@ describe('Experience lens on the mounted route', () => {
 	}, 15000);
 
 	it('binds a selected Scene entity to a new Presentation with no Stop and restores the source by Undo', async () => {
-		await remountRouteWith(await seededExperienceProject());
+		await mountRoute(await seededExperienceProject());
 		await enterExperience();
 		await setThreeD();
 		await selectSceneEntityOnStage();
@@ -398,7 +396,7 @@ describe('Experience lens on the mounted route', () => {
 	}, 15000);
 
 	it('removes a Stop after its consequence block and restores it through Undo', async () => {
-		await remountRouteWith(await seededExperienceProject());
+		await mountRoute(await seededExperienceProject());
 		await enterExperience();
 		experienceFocus.select({ kind: 'stop', stopId: 'stop-2' });
 		await frame();
@@ -423,7 +421,7 @@ describe('Experience lens on the mounted route', () => {
 	});
 
 	it('keeps an armed Place View lens-local: World presses navigate and re-entry starts unarmed', async () => {
-		await remountRouteWith(await seededExperienceProject());
+		await mountRoute(await seededExperienceProject());
 		await enterExperience();
 		const stageFacade = facade();
 		const viewIds = new Set(stageCamera(stageFacade.snapshot()).views.map((view) => view.id));
