@@ -13,6 +13,8 @@ import {
 	HALL,
 	HALL_IDS,
 	HALL_POSES,
+	HALL_RECEIVERS,
+	HALL_SUNLIT_HOUR,
 	SCREEN_ASSET,
 	changeLowerFinish,
 	fixtureOff,
@@ -43,6 +45,8 @@ const sources: Record<string, ProjectEnvelope> = {
 	opening: await hallEnvelope(moved, scene),
 	finish: await hallEnvelope(moved, finished),
 	fixture: await hallEnvelope(moved, fixtureOff(finished)),
+	// The sunlit witness: the opened Hall at an early hour on the same day.
+	sunlit: await hallEnvelope(layout, hallScene(HALL_SUNLIT_HOUR)),
 };
 function runtimeOf(name: string) {
 	const runtime = prepareUnitRuntime(sources[name]!);
@@ -53,9 +57,10 @@ const target = document.body;
 let current: ReturnType<typeof mount> & {
 	replace?: (next: ReturnType<typeof runtimeOf>) => void;
 	read?: (reading: StageReading | null) => void;
+	expose?: (ev: number | null) => void;
 };
-function open(name: string, host: 'stage' | 'preview') {
-	current = mount(MountedHall, { target, props: { initial: runtimeOf(name), pose: HALL_POSES.both, modelUrls, host } });
+function open(name: string, host: 'stage' | 'preview', skylight = true) {
+	current = mount(MountedHall, { target, props: { initial: runtimeOf(name), pose: HALL_POSES.both, modelUrls, host, skylight } });
 }
 // The journey runs in the Stage host; the final cold open is detached Preview.
 open('base', 'stage');
@@ -70,6 +75,12 @@ Object.assign(window, {
 	i2Backend: backend,
 	i2Poses: HALL_POSES,
 	i2GlbBytes: glb.byteLength,
+	i2Receivers: HALL_RECEIVERS,
+	i2SunlitHour: HALL_SUNLIT_HOUR,
+	/** Display exposure (`spatial-v1` EV), or `null` for the calibrated response. */
+	i2Exposure(ev: number | null) {
+		current.expose!(ev);
+	},
 	/** Apply the Stage reading (Lift, cutaway, Slice) or reset it. */
 	i2Reading(on: boolean) {
 		current.read!(on ? stageReading : null);
@@ -78,10 +89,10 @@ Object.assign(window, {
 	i2Show(name: string) {
 		current.replace!(runtimeOf(name));
 	},
-	/** Cold open: a fresh Canvas, ledger and producer on the named source. */
-	async i2Cold(name: string, host: 'stage' | 'preview') {
+	/** Cold open: a fresh Canvas, ledger and producer on the named source (skylight off: the control). */
+	async i2Cold(name: string, host: 'stage' | 'preview', skylight = true) {
 		await unmount(current);
 		delete (window as { i2Read?: unknown }).i2Read;
-		open(name, host);
+		open(name, host, skylight);
 	},
 });

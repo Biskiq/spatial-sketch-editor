@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Matrix4, PerspectiveCamera } from 'three';
+import { Matrix4, OrthographicCamera, PerspectiveCamera } from 'three';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { transportMeter } from '$lib/render/skylight/bounce-d1';
 import type { MemoryLedger } from '$lib/render/diffuse/memory';
@@ -15,6 +15,7 @@ import {
 import {
 	createSurfaceResidency,
 	editFootprint,
+	projectedPixels,
 	residencyView,
 	triangleKeys,
 	type ResidencyView,
@@ -77,7 +78,7 @@ describe('I2 optical capacity admission', () => {
 		const capacity = createOpticalCapacity({ gpu: 100, cpu: 200 });
 		const lf = capacity.reserve('lf-surface', { gpu: 10, cpu: 40 })!;
 		let pressure = 0;
-		const meter = transportMeter({ capacity: () => capacity, onPressure: () => pressure++ });
+		const meter = transportMeter({ capacity: () => capacity, onPressure: () => (pressure++, true) });
 		const memory = (peak: number, retained: number) => ({ peak, retained }) as MemoryLedger;
 		meter.record(memory(190, 150)); // peak 230 > 200, retained 190 fits
 		expect(pressure).toBe(0);
@@ -193,6 +194,19 @@ describe('I2 fine-page residency', () => {
 		expect(plan.stats.remote).toBe(2);
 	});
 
+	it('converges a rested view on its desired pages whatever its history', () => {
+		// A close view fills the slots; the wide view still sees those pages, ranked lower.
+		const live = createSurfaceResidency(4);
+		const close = live.plan({ ...base, view: viewOf([1.5, 1, 2.5], [1.5, 1, 0]) });
+		expect(live.commit(close)).toBe(true);
+		const wide = live.plan({ ...base, view: camera });
+		const fresh = createSurfaceResidency(4).plan({ ...base, view: camera });
+		const keys = (plan: typeof wide) => [...plan.resident.keys()].sort();
+		expect(wide.evicted.some((key) => close.resident.has(key))).toBe(true);
+		expect(wide.stats.refused).toBe(0);
+		expect(keys(wide)).toEqual(keys(fresh));
+	});
+
 	it('pins in-flight pages, evicts least recently used unleased pages and refuses stale products', () => {
 		const residency = createSurfaceResidency(4);
 		const first = residency.plan({ ...base, view: camera });
@@ -234,6 +248,29 @@ describe('I2 fine-page residency', () => {
 		expect(residency.halve()).toBe(1);
 		expect(residency.halve()).toBe(0);
 		expect(residency.resident().size).toBe(0);
+	});
+
+	it('breaks equal-recency ties by slot order, not page key', () => {
+		const residency = createSurfaceResidency(8);
+		const plan = residency.plan({ ...base, view: camera });
+		residency.commit(plan);
+		// Every page of one plan shares its recency: the lower slots survive.
+		const bySlot = [...residency.resident()].sort((a, b) => a[1] - b[1]).map(([key]) => key);
+		residency.halve();
+		expect([...residency.resident().keys()].sort()).toEqual(bySlot.slice(0, 4).sort());
+	});
+
+	it('gives no pixels to a tile behind an orthographic camera', () => {
+		for (const camera of [new OrthographicCamera(-5, 5, 5, -5, 0.1, 50)]) {
+			camera.position.set(0, 0, 10);
+			camera.lookAt(0, 0, 0);
+			camera.updateMatrixWorld(true);
+			const viewProjection = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+			const view = residencyView([0, 0, 10], camera.projectionMatrix.elements, viewProjection.elements, 800);
+			expect(view.orthographic).toBe(true);
+			expect(projectedPixels(view, [0, 0, 0], 1)).toBeGreaterThan(0);
+			expect(projectedPixels(view, [0, 0, 12], 1)).toBe(0);
+		}
 	});
 
 	it('is independent of the view for an identical directory with no camera', () => {

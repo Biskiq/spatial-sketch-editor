@@ -125,6 +125,12 @@ describe('I2 surface epoch: residency in production', () => {
 		expect(await short.prepare(roots, signal())).toBe(true);
 		expect(short.approximation()).toMatchObject({ fineSlots: 16, halvings: 2, coarseLevel: 0 });
 		expect(surfaceTextureRows(short.visibility()!.capacity)).toBeLessThanOrEqual(side);
+		// Not even the coarsest complete field fits the device's texture side: no field is staged.
+		const ledger = createOpticalCapacity();
+		const tiny = createSurfaceEpoch({ paging: true, capacity: () => ledger, maxTextureSide: () => 1 });
+		expect(await tiny.prepare(roots, signal())).toBe(false);
+		expect(tiny.visibility()).toBeUndefined();
+		expect(ledger.stats()).toMatchObject({ leases: 0, overruns: 0 });
 		// Below the level-0 coarse field: every slot goes, then the field coarsens.
 		const tight = createOpticalCapacity({ gpu: at(0).gpu - 1, cpu: 2 ** 30 });
 		const coarser = createSurfaceEpoch({ paging: true, capacity: () => tight });

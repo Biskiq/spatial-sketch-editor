@@ -11,6 +11,7 @@
 	import VisitorLayoutShell from '$lib/visitor/VisitorLayoutShell.svelte';
 	import VisitorEntities from '$lib/visitor/VisitorEntities.svelte';
 	import HallProbe from './HallProbe.svelte';
+	import { CALIBRATED_RESPONSE, type DisplayResponse } from '$lib/render/presentation/reproduction';
 	import type { StageReading } from './hall';
 
 	type Pose = { position: [number, number, number]; target: [number, number, number]; fov: number };
@@ -19,13 +20,22 @@
 		pose,
 		modelUrls,
 		host,
+		skylight = true,
 	}: {
 		initial: UnitRuntimeReady;
 		pose: Pose;
 		modelUrls: ReadonlyMap<string, string>;
 		/** `stage` mirrors the Stage Canvas's clip and readings; `preview` is detached visitor Preview. */
 		host: 'stage' | 'preview';
+		/** The production spatial skylight (LF + D1); off is the negative control's World. */
+		skylight?: boolean;
 	} = $props();
+	// The World's display response (calibrated, or `spatial-v1` at an exposure):
+	// presentation only, never an optical input.
+	let response = $state<DisplayResponse>(CALIBRATED_RESPONSE);
+	export function expose(ev: number | null) {
+		response = ev === null ? CALIBRATED_RESPONSE : { kind: 'spatial-v1', exposureEV: ev };
+	}
 	// The accepted source the World shows; an edit or Undo replaces it in place,
 	// as the Stage's accepted read and visitor Preview do.
 	let runtime = $state(untrack(() => initial));
@@ -34,11 +44,12 @@
 	}
 	// The Stage Canvas's clip, published and wired into the resources as StageCanvas does.
 	const stageClip = untrack(() => host) === 'stage' ? setStageClip(createStageClip()) : null;
+	const spatialSkylight = untrack(() => skylight);
 	const resources = provideRenderResources(
 		stageClip === null
-			? { spatialSkylight: true }
+			? { spatialSkylight }
 			: {
-					spatialSkylight: true,
+					spatialSkylight,
 					clippingPlanes: stageClip.planes as Plane[],
 					clipMasks: (cutaway) => stageClip.clipMasks(cutaway),
 				},
@@ -62,7 +73,7 @@
 	}
 </script>
 
-<CanvasHost surface={host} renderMode="always">
+<CanvasHost surface={host} renderMode="always" {response}>
 	{#snippet children()}
 		<WorldReflectionScope layout={runtime.geometry} {sky}>
 			<T.PerspectiveCamera makeDefault fov={pose.fov} near={0.1} far={2000} oncreate={setCamera} />

@@ -37,7 +37,8 @@ function wallSnapshot(width: number, height: number): SurfaceSnapshot {
 	};
 }
 
-const linear = (p: Vec3) => 0.5 + 0.25 * p[0] - 0.125 * p[1] + 0.0625 * p[2];
+// Irradiance is non-negative: the resampled field is clamped at zero.
+const linear = (p: Vec3) => 8 + 0.25 * p[0] - 0.125 * p[1] + 0.0625 * p[2];
 
 describe('I2 fine pages in D1 display', () => {
 	it('records only coarse samples and resamples every page from its parent', async () => {
@@ -61,7 +62,7 @@ describe('I2 fine pages in D1 display', () => {
 		const samples = await chartSamples(layout, async (chart, x, y) => {
 			recorded++;
 			const f = linear(chartPosition(chart, x, y));
-			return { values: new Float64Array([f, 2 * f, 3 * f]), direct: new Float64Array([-f]) };
+			return { values: new Float64Array([f, 2 * f, 3 * f]), direct: new Float64Array([f / 2]), parts: null };
 		});
 		const coarse = layout.charts.filter((_, index) => !parents.has(index));
 		expect(recorded).toBe(coarse.reduce((n, chart) => n + chart.width * chart.height, 0));
@@ -77,7 +78,8 @@ describe('I2 fine pages in D1 display', () => {
 					const sample = samples[cursor++]!;
 					expect(sample.values[0]).toBeCloseTo(f, 9);
 					expect(sample.values[2]).toBeCloseTo(3 * f, 9);
-					expect(sample.direct[0]).toBeCloseTo(-f, 9);
+					expect(f).toBeGreaterThan(0);
+					expect(sample.direct[0]).toBeCloseTo(f / 2, 9);
 				}
 	});
 });

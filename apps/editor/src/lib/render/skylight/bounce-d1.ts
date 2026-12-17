@@ -270,20 +270,24 @@ const settledOf = (inputs: ReturnType<typeof d1Inputs>, stats: D1Stats): D1Settl
  */
 export function transportMeter(options: {
 	readonly capacity: () => OpticalCapacity;
-	/** A measured overrun: the owner sheds optional display detail. */
-	readonly onPressure?: () => void;
+	/** A measured overrun: the owner sheds optional display detail (true when it did). */
+	readonly onPressure?: () => boolean;
 }) {
 	let lease: CapacityLease | null = null;
+	let shed = false;
 	return {
 		record(memory: MemoryLedger | null) {
+			shed = false;
 			if (!memory) return;
 			// The physical transport problem is required state, charged even over the limit.
 			lease ??= options.capacity().require('d1-transport', { gpu: 0, cpu: 0 });
 			lease.commit({ gpu: 0, cpu: memory.peak });
 			lease.commit({ gpu: 0, cpu: memory.retained });
 			const { used, limits } = options.capacity().stats();
-			if (used.cpu > limits.cpu) options.onPressure?.();
+			shed = used.cpu > limits.cpu && options.onPressure?.() === true;
 		},
+		/** The last solve shed detail: the layout it served is already replaced. */
+		shed: () => shed,
 		release() {
 			lease?.release();
 			lease = null;
@@ -374,9 +378,9 @@ export function createD1Stage(options: D1StageOptions) {
 		signal: AbortSignal,
 	) {
 		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct, grid);
-		/** The coarse product on screen in this run converged. */
-		let coarseCertified = false;
+		let coarseCertified = false; // The coarse product on screen in this run converged.
 		for (const level of ['coarse', 'fine'] as const) {
+			if (level === 'fine' && options.meter?.shed()) return options.publish(); // Layout replaced.
 			const solved = await solveLevel(optical, inputs, level, signal, options.meter);
 			signal.throwIfAborted();
 			if (solved.status === 'refused') {

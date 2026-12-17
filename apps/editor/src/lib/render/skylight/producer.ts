@@ -279,6 +279,21 @@ function tierLevels(tiers: Record<Level, Tier>): readonly Level[] {
 		: ['coarse', 'settled'];
 }
 
+/**
+ * A tier already on screen for `key` is not built again: the settled field
+ * covers the coarse one, and only a view replan rebuilds the settled tier.
+ */
+export function tierInstalled(
+	installed: { level: string; key: string } | null,
+	key: string,
+	level: Level,
+	replan: boolean,
+): boolean {
+	if (installed?.key !== key) return false;
+	if (level === 'coarse') return installed.level === 'coarse' || installed.level === 'settled';
+	return installed.level === level && !replan;
+}
+
 function openUnit(
 	coordinator: CanvasRendererState['opticalCoordinator'],
 	dependencySignature: string,
@@ -390,7 +405,7 @@ export function createSpatialSkylight(
 				meter: transportMeter({
 					capacity: () => owner.opticalCapacity,
 					// A measured worker overrun halves optional fine pages, never transport.
-					onPressure: () => surfaces.pressure() && request(),
+					onPressure: () => surfaces.pressure() && (request(), true),
 				}),
 			})
 		: createBounceStage(stage);
@@ -453,8 +468,7 @@ export function createSpatialSkylight(
 		const levels = tierLevels(tiers);
 		for (const level of levels) {
 			const tier = tiers[level];
-			if (installed?.key === key && installed.level === level && !(replan && level === 'settled'))
-				continue;
+			if (tierInstalled(installed, key, level, replan)) continue;
 			const scene = { scratch, visibility, surfaces, roots: roots() };
 			const unit = openUnit(
 				coordinator,
@@ -473,7 +487,7 @@ export function createSpatialSkylight(
 			if (atlas === null) continue; // The view changed no resident page.
 			receiver.install(tier.grid, atlas, surfaces.publication(atlas.surface));
 			if (level === 'settled') {
-				surfaces.installed(atlas.surface);
+				if (surfaces.installed(atlas.surface)) request(); // Queue the re-plan it asks for.
 				surfaceSerial += 1;
 			}
 			bounce.forget();

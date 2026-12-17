@@ -37,6 +37,8 @@ export type ResidencyView = {
 	 */
 	readonly scale: number;
 	readonly orthographic: boolean;
+	/** Clip depth of the camera plane (`P[14]`): an orthographic tile below it is behind the camera. */
+	readonly cameraDepth: number;
 };
 
 /** The residency view of a camera's matrices and viewport height. */
@@ -51,6 +53,7 @@ export function residencyView(
 		viewProjection: Array.from(viewProjection),
 		scale: (Math.abs(projection[5]!) * height) / 2,
 		orthographic: projection[11] === 0,
+		cameraDepth: projection[14]!,
 	};
 }
 
@@ -157,7 +160,11 @@ export function projectedPixels(view: ResidencyView, point: Vec3, metres: number
 	const cy = (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w;
 	// A page whose centre is just outside still matters at the frame edge.
 	if (Math.abs(cx) > 1.25 || Math.abs(cy) > 1.25) return 0;
-	if (view.orthographic) return metres * view.scale;
+	if (view.orthographic) {
+		// w is 1: clip depth falls with view depth in either depth convention.
+		const cz = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
+		return cz < view.cameraDepth ? 0 : metres * view.scale;
+	}
 	const dx = x - view.position[0];
 	const dy = y - view.position[1];
 	const dz = z - view.position[2];
@@ -258,12 +265,15 @@ export function createSurfaceResidency(initialSlots = DEFAULT_FINE_SLOTS) {
 				}
 				let index = slots.findIndex((slot) => slot.key === null && !slot.inFlight);
 				if (index < 0) {
-					// LRU among unleased pages: not in flight, not desired, not visible.
+					// Evict an undesired page: off-view ones least-recently-used first, then
+					// visible ones ranked below every desired page, so a rested view
+					// converges on its desired set whatever its history.
+					const cost = (slot: Slot) => [need.get(slot.key!) ?? -1, slot.used] as const;
 					let oldest = -1;
 					for (const [candidate, slot] of slots.entries()) {
-						if (slot.inFlight || slot.key === null || chosen.has(slot.key) || need.has(slot.key))
-							continue;
-						if (oldest < 0 || slot.used < slots[oldest]!.used) oldest = candidate;
+						if (slot.inFlight || slot.key === null || chosen.has(slot.key)) continue;
+						const [a, b] = [cost(slot), oldest < 0 ? null : cost(slots[oldest]!)];
+						if (!b || a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])) oldest = candidate;
 					}
 					if (oldest < 0) {
 						refused += 1;
@@ -335,9 +345,7 @@ export function createSurfaceResidency(initialSlots = DEFAULT_FINE_SLOTS) {
 		 */
 		halve(): number {
 			const next = Math.floor(capacity / 2);
-			const order = slots
-				.filter((slot) => slot.key !== null)
-				.sort((a, b) => b.used - a.used || (a.key! < b.key! ? -1 : 1));
+			const order = slots.filter((slot) => slot.key !== null).sort((a, b) => b.used - a.used); // Stable: ties keep slot (directory) order.
 			for (const slot of order.slice(next)) evict(slot);
 			slots = Array.from({ length: next }, (_, index) => {
 				const kept = order[index];

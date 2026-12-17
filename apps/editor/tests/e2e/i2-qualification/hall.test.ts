@@ -313,20 +313,35 @@ describe('I2 Grand Hall (node, production surface epoch)', () => {
 		expect(TraceWorker.requests.length).toBe(traces);
 	}, TIMEOUT);
 
-	it('moves an opening upstairs out of view: the edit footprint pages off-camera and full detail recovers', async () => {
+	it('moves an opening upstairs out of view: the edit footprint pages off-camera, then the view recovers its cold pages', async () => {
 		const moved = await hall(moveUpperOpening(grandHallLayout()));
 		// Topology replacement with equal counts: the same triangles count, other positions.
 		expect(moved.world.snapshot.triangles.length).toBe(original.world.snapshot.triangles.length);
 		expect(geometrySignature(moved.world.snapshot)).not.toBe(geometrySignature(original.world.snapshot));
 		epoch.reset();
 		epoch.setView(viewOf(HALL_POSES.lower));
+		const eastOf = (visibility: SurfaceVisibility) =>
+			visibility.pages.filter(({ chart }) => {
+				const { anchor } = visibility.charts[chart]!;
+				return anchor[0] > HALL.width - 1 && anchor[1] > HALL.upper;
+			});
+		// The first field after the edit pages its off-camera footprint.
+		expect(await epoch.prepare([moved.world.root], signal())).toBe(true);
+		const first = epoch.visibility()!;
+		// Installing it asks the producer to queue the re-plan that returns the slots.
+		expect(epoch.installed(integrateSurfaceField(first, sky))).toBe(true);
+		const east = eastOf(first);
+		expect(east.length).toBeGreaterThan(0);
+		// Serviced, the footprint returns its slots: the rested view holds a cold open's pages.
 		const edited = await settle(epoch, moved.world);
 		expect(epoch.stats().approximation.fineSlots).toBe(64);
-		const east = edited.visibility.pages.filter(({ chart }) => {
-			const { anchor } = edited.visibility.charts[chart]!;
-			return anchor[0] > HALL.width - 1 && anchor[1] > HALL.upper;
-		});
-		expect(east.length).toBeGreaterThan(0);
+		expect(eastOf(edited.visibility)).toHaveLength(0);
+		expect(epoch.wantsPlan()).toBe(false);
+		const cold = createSurfaceEpoch({ paging: true, capacity: () => createOpticalCapacity() });
+		cold.setView(viewOf(HALL_POSES.lower));
+		const fresh = await settle(cold, moved.world);
+		const keys = (visibility: SurfaceVisibility) => visibility.pages.map(({ key }) => key).sort();
+		expect(keys(edited.visibility)).toEqual(keys(fresh.visibility));
 		expect(epoch.stats().residency.staleRefusals).toBe(0);
 		evidence.edit = { eastUpperPages: east.length, pages: edited.visibility.pages.length, ...epoch.stats() };
 	}, TIMEOUT);

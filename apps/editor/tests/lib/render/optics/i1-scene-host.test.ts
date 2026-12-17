@@ -175,6 +175,21 @@ describe('production scene host over the bounded families', () => {
 		expect(decoded.results).toHaveLength(1);
 	});
 
+	it('fails a live product whose payload cannot be emitted, freeing its slot', async () => {
+		const state = harness();
+		await state.receive(install(1, epochOf(1), [mesh('a')]));
+		const request = product(9, epochOf(1), SCENE_RECIPES.query.name, {
+			epoch: epochOf(1),
+			queries: [{ kind: 'nearest', ray: { origin: [0.2, 0.2, 5], direction: [0, 0, -1], mip: 0 } }],
+		});
+		// A page range the payload's first page lies outside: emitPayload returns false.
+		const [, last] = request.recipe.pageRange;
+		await state.receive({ ...request, recipe: { ...request.recipe, pageRange: [last, last] } });
+		const replies = state.responses.filter((r): r is ProductResponse => r.family === 'product');
+		expect(replies.at(-1)?.error).toBeDefined();
+		expect(state.host.stats()).toMatchObject({ activeRequests: 0 });
+	});
+
 	it('answers Cancel only after the cancelled product settles', async () => {
 		const events: string[] = [];
 		const state = harness({

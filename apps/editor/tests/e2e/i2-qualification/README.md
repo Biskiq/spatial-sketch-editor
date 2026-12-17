@@ -13,13 +13,14 @@ The record and its dispositions are in
 | `prepared.ts` | The internal prepared working-light fixture (`biskiq.i2.prepared-working-light` v1): header, relative page keys, caps and checks before allocation, refusal to current-source realization. Test-only; no publishing reader. |
 | `trace-worker.ts` | Runs the production surface trace in node for the witnesses. |
 | `mounted.html`, `mounted.ts`, `MountedHall.svelte`, `HallProbe.svelte`, `vite.config.ts` | The Hall mounted in the production World components on WebGPU or WebGL2, hosted as the Stage Canvas (its clip, Lift and cutaway readings) or as detached visitor Preview, with a read-only probe of the skylight producer, the Canvas optical capacity ledger and renderer memory. |
-| `mounted.mjs` | The browser journey on both backends: cold open in the Stage host, finite idle, Lift/cutaway/Slice and reset with no producer work, the three edits with orbit during recovery, Undo to the opened pixels, allocation pressure at the next geometric epoch, recovery, and a cold open of the edited source in a detached Preview host against the live pixels (Undo and cold-open pixels gated). |
+| `mounted.mjs` | The browser journey on both backends: cold open in the Stage host, finite idle, Lift/cutaway/Slice and reset with no producer work, the three edits with orbit during recovery, Undo to the opened pixels, allocation pressure at the next geometric epoch, recovery, and a cold open of the edited source in a detached Preview host against the live pixels (Undo and cold-open pixels gated, metered and at +4 EV). It reads the installed illumination per term at `HALL_RECEIVERS`, captures each state again at +4 EV (gated to change no optical state), opens a 07:30 sunlit witness at +2 EV, gates three skylight-off negative controls against their lit counterparts, and writes a labelled `<backend>-contact-sheet.png`. |
 
 Production witnesses that I2 adds outside this folder:
 `tests/lib/render/i2-residency.test.ts` (directory, residency, capacity),
 `tests/lib/render/i2-surface-epoch.test.ts` (admission, cancellation, pressure
 ladder, recovery), `tests/lib/render/i2-display-pages.test.ts` (D1 reads pages
-from their coarse parent) and `tests/e2e/d1-qualification/compaction.test.ts`
+from their coarse parent), `tests/lib/render/i2-display-components.test.ts`
+(D1 per-term components follow pack order) and `tests/e2e/d1-qualification/compaction.test.ts`
 (lossless D1 retained layout).
 
 ## Run

@@ -461,34 +461,45 @@ export async function gatherDisplay(
 			out.set(integrate(rays, total, n), i * 3);
 			direct.set(corrections[i]!, i * 3);
 		});
-		if (parts)
+		// Per normal: sky, one reflection, further reflections, direct, direct total.
+		const split = parts ? new Float64Array(15 * normals.length) : null;
+		if (split && parts)
 			normals.forEach((n, i) => {
-				componentSky.push(...integrate(rays, parts.sky, n));
-				componentFirst.push(...integrate(rays, parts.first, n));
-				componentRest.push(...integrate(rays, parts.rest, n));
-				componentDirect.push(...corrections[i]!);
-				if (fullDirect) {
-					componentDirectTotal.push(
-						fullDirect[i * 3]!,
-						fullDirect[i * 3 + 1]!,
-						fullDirect[i * 3 + 2]!,
-					);
-				}
+				split.set(integrate(rays, parts.sky, n), i * 15);
+				split.set(integrate(rays, parts.first, n), i * 15 + 3);
+				split.set(integrate(rays, parts.rest, n), i * 15 + 6);
+				split.set(corrections[i]!, i * 15 + 9);
+				if (fullDirect) split.set(fullDirect.subarray(i * 3, i * 3 + 3), i * 15 + 12);
 			});
 		stats.points++;
-		return { values: out, direct };
+		return { values: out, direct, parts: split };
+	};
+	// Components follow pack order, so a page's are its parent's, resampled like its values.
+	const keep = (split: Float64Array | null) => {
+		for (let at = 0; split && at < split.length; at += 15) {
+			componentSky.push(...split.subarray(at, at + 3));
+			componentFirst.push(...split.subarray(at + 3, at + 6));
+			componentRest.push(...split.subarray(at + 6, at + 9));
+			componentDirect.push(...split.subarray(at + 9, at + 12));
+			componentDirectTotal.push(...split.subarray(at + 12, at + 15));
+		}
 	};
 	for (const origin of request.sites) {
 		const recorded = origin ? record(await acquire(origin, null), tileNormals) : null;
 		siteValues.push(recorded?.values ?? null);
 		siteDirect.push(recorded?.direct ?? null);
+		keep(recorded?.parts ?? null);
 	}
+	const normals = new Map<object, ReturnType<typeof chartNormals>>();
+	const normalsOf = (chart: Parameters<typeof chartNormals>[0]) =>
+		normals.get(chart) ?? normals.set(chart, chartNormals(chart)).get(chart)!;
 	if (request.charts)
 		for (const recorded of await chartSamples(request.charts, async (chart, x, y) =>
-			record(await acquire(chartPosition(chart, x, y), chart.normal), chartNormals(chart)),
+			record(await acquire(chartPosition(chart, x, y), chart.normal), normalsOf(chart)),
 		)) {
 			chartValues.push(recorded.values);
 			chartDirect.push(recorded.direct);
+			keep(recorded.parts);
 		}
 	// Pack exactly as LF6 does (bounce.ts integrateSites / integrateCharts).
 	for (const rgb of sky) peak = Math.max(peak, ...rgb);

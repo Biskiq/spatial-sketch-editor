@@ -11,7 +11,7 @@ import type { Vec3 } from '../atmosphere/types';
 import type { SurfaceChart, SurfaceLayout } from '../skylight/surface-layout';
 import { chartPosition } from '../skylight/surface-layout';
 
-type Recorded = { values: Float64Array; direct: Float64Array };
+type Recorded = { values: Float64Array; direct: Float64Array; parts: Float64Array | null };
 
 /** Each resident page's coarse parent chart index (`parent|i,j` → `parent|cN`). */
 export function pageParents(layout: SurfaceLayout): Map<number, number> {
@@ -51,13 +51,19 @@ function bilinear(chart: SurfaceChart, own: readonly Recorded[], p: Vec3): Recor
 		[at(x0, y0 + 1), (1 - fx) * fy],
 		[at(x0 + 1, y0 + 1), fx * fy],
 	];
-	const blend = (pick: (r: Recorded) => Float64Array) => {
-		const out = new Float64Array(pick(own[0]!).length);
+	const blend = (pick: (r: Recorded) => Float64Array | null) => {
+		const out = new Float64Array(pick(own[0]!)!.length);
 		for (const [r, w] of corners)
-			if (w !== 0) for (let i = 0; i < out.length; i++) out[i] += w * pick(r)[i]!;
+			if (w !== 0) for (let i = 0; i < out.length; i++) out[i] += w * pick(r)![i]!;
+		// The perimeter margin extrapolates slightly; irradiance never goes negative.
+		for (let i = 0; i < out.length; i++) out[i] = Math.max(0, out[i]!);
 		return out;
 	};
-	return { values: blend((r) => r.values), direct: blend((r) => r.direct) };
+	return {
+		values: blend((r) => r.values),
+		direct: blend((r) => r.direct),
+		parts: own[0]!.parts && blend((r) => r.parts),
+	};
 }
 
 /**

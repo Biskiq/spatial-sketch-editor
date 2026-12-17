@@ -327,8 +327,7 @@ export function createWorldOpticalQueries(
 					{ signal },
 				);
 				if (!ack.ok) {
-					// An abandoned install never reached its commit; any other refusal
-					// leaves the worker scene untrusted, so the next capture is whole.
+					// Abandoned installs never commit; other refusals force a whole recapture.
 					if (ack.reason === 'cancelled') discardedUploads += 1;
 					else {
 						lease = null;
@@ -671,11 +670,12 @@ export function createWorldOpticalQueries(
 		setDeviceGeneration(next: number): void {
 			if (disposed) return;
 			coordinator?.setDeviceGeneration(next);
-			// Preserve only immutable CPU data: drop the realm and let the next
-			// accepted request reinstall the whole manifest on the new generation.
+			// Keep immutable CPU data only: the next accept reinstalls the whole manifest.
 			worker.setDeviceGeneration(next);
 			lease = null;
 			leased = null;
+			settled = null;
+			building = null;
 			syncCoordinator();
 		},
 		coordinatorStats: () => coordinator?.stats() ?? null,

@@ -673,12 +673,12 @@ export function createBoundedWorkerClient(options: BoundedWorkerClientOptions) {
 				pending.reject(new Error('cancelled'));
 				return;
 			}
-			if (message.error !== undefined || message.page?.final === true) {
-				// The work finished before Cancel arrived: its leases are still live
-				// in the worker and go back through Release.
-				refuseReply(message, pending, realm);
-				return;
-			}
+			// Work finished before Cancel arrived: its leases, and those of replies
+			// already in flight (tracked here), go back through Release.
+			const lease = message.header?.lease ?? message.page?.lease;
+			const done = message.error !== undefined || message.page?.final === true;
+			if (done || (lease !== undefined && registerLease(lease, pending) === null))
+				return refuseReply(message, pending, realm);
 			counters.supersededReplies += 1;
 			return;
 		}

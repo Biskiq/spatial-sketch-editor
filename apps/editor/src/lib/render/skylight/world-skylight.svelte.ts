@@ -93,14 +93,22 @@ export function provideSpatialSkylight(
 	});
 	// I2: once the camera rests, fine surface pages are replanned for the new view.
 	// Only rendered frames compare the pose; a settled camera schedules nothing.
-	let pose = '';
+	// World matrix, projection and viewport height, compared without allocation.
+	const pose = new Float64Array(33).fill(Number.NaN);
 	let settle: ReturnType<typeof setTimeout> | null = null;
 	useTask(
 		() => {
 			const current = camera.current;
-			const next = `${current.matrixWorld.elements.join()}|${current.projectionMatrix.elements.join()}`;
-			if (next === pose) return;
-			pose = next;
+			const world = current.matrixWorld.elements;
+			const projection = current.projectionMatrix.elements;
+			const height = size.current.height;
+			let moved = pose[32] !== height;
+			for (let i = 0; i < 16 && !moved; i++)
+				moved = pose[i] !== world[i] || pose[16 + i] !== projection[i];
+			if (!moved) return;
+			pose.set(world, 0);
+			pose.set(projection, 16);
+			pose[32] = height;
 			if (settle !== null) clearTimeout(settle);
 			settle = setTimeout(() => {
 				settle = null;

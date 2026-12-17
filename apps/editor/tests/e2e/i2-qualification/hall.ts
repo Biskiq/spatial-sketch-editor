@@ -7,6 +7,7 @@
  * browser Hall build the same envelope.
  */
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
+import { surfaceKey, type LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import { planCreateVoid } from '@portfolio/layout-core/room';
 import {
 	createEmptyWallFirstLayoutDocument,
@@ -207,18 +208,16 @@ export const HALL_SCENE_IDS = {
  * balcony, and a large imported screen on the east wall. Daylight from a
  * geographic Sky.
  */
-export function hallScene(): CameraFreeSceneDocument {
+export function hallScene(localHour = 12): CameraFreeSceneDocument {
 	return {
 		...createEmptyUnitSceneDocument(),
 		environment: {
 			sky: geographicSkyFrom({
 				site: { latitude: 43, longitude: -79, elevation: 70, northBearing: 0 },
-				instant: { utcSeconds: Date.UTC(2025, 5, 21, 16) / 1000, offsetMinutes: -240 },
+				instant: { utcSeconds: Date.UTC(2025, 5, 21, 4) / 1000 + localHour * 3600, offsetMinutes: -240 },
 			}),
 		},
-		surfaceFinishes: [
-			{ surface: { kind: 'region-face', regionId: HALL_IDS.ground, face: 'top' }, finish: { materialId: 'marble-light' } },
-		],
+		surfaceFinishes: floorFinishes('marble-light'),
 		entities: [
 			{
 				kind: 'light',
@@ -257,15 +256,31 @@ export function hallScene(): CameraFreeSceneDocument {
 	} as CameraFreeSceneDocument;
 }
 
+/**
+ * The visible floors are the walled Rooms' floors, which cover the Region tops.
+ * A Room without a Finish keeps the unlit default floor, which shows no light
+ * at all, so each floor the qualification reads carries a lit Finish: the ground
+ * floor's (the edited one) and a fixed stone gallery floor.
+ */
+function floorFinishes(ground: 'marble-light' | 'wood-walnut') {
+	const layout = grandHallLayout();
+	const levelOf = (room: (typeof layout.rooms)[number]) =>
+		layout.walls.find(({ id }) => id === room.boundary[0]!.wallId)!.levelId;
+	const surfaces = (levelId: string): LayoutSurfaceRef[] => [
+		{ kind: 'region-face', regionId: levelId === 'ground' ? HALL_IDS.ground : HALL_IDS.slab, face: 'top' },
+		...layout.rooms.filter((room) => levelOf(room) === levelId).map(({ id }) => ({ kind: 'room-floor' as const, roomId: id })),
+	];
+	return [
+		...surfaces('ground').map((surface) => ({ surface, finish: { materialId: ground } } as const)),
+		...surfaces('upper').map((surface) => ({ surface, finish: { materialId: 'stone-travertine' } } as const)),
+	].sort((a, b) => (surfaceKey(a.surface) < surfaceKey(b.surface) ? -1 : 1));
+}
+
 /** Edit 2: change the ground floor's Finish. */
 export function changeLowerFinish(scene: CameraFreeSceneDocument): CameraFreeSceneDocument {
 	return {
 		...scene,
-		surfaceFinishes: (scene.surfaceFinishes ?? []).map((assignment) =>
-			assignment.surface.kind === 'region-face' && assignment.surface.regionId === HALL_IDS.ground
-				? { ...assignment, finish: { materialId: 'wood-walnut' } }
-				: assignment,
-		),
+		surfaceFinishes: floorFinishes('wood-walnut'),
 	};
 }
 
@@ -287,6 +302,28 @@ export async function hallEnvelope(layout: LayoutDocument, scene: CameraFreeScen
 	});
 	return normalizeUnitEnvelope(await replaceUnitData(shell, 'scene', scene));
 }
+
+/**
+ * The sunlit witness: the same Hall early on the same day, when a low Sun from
+ * the east enters the gallery's east window and crosses the atrium. The noon
+ * control keeps the Sun high, outside every window but in narrow sill strips.
+ */
+export const HALL_SUNLIT_HOUR = 7.5;
+
+/**
+ * Receivers for the installed illumination readings: each is found by casting
+ * from `from` along `toward` onto the first surface it meets.
+ */
+export const HALL_RECEIVERS = [
+	{ name: 'gallery floor by the south clerestory', from: [12, 8, 15.2], toward: [0, -1, 0] },
+	{ name: 'gallery bridge between the voids', from: [12.5, 8, 8.5], toward: [0, -1, 0] },
+	{ name: 'gallery floor by the east window', from: [21, 8, 6], toward: [0, -1, 0] },
+	{ name: 'marble under the west void', from: [9, 8, 8.5], toward: [0, -1, 0] },
+	{ name: 'marble under the bridge', from: [12.5, 4, 8.5], toward: [0, -1, 0] },
+	{ name: 'corridor floor by the north windows', from: [9, 3, 1.2], toward: [0, -1, 0] },
+	{ name: 'alcove floor', from: [22, 3, 14], toward: [0, -1, 0] },
+	{ name: 'gallery west wall', from: [3, 6, 8.5], toward: [-1, 0, 0] },
+] as const satisfies readonly { name: string; from: [number, number, number]; toward: [number, number, number] }[];
 
 /** The pinned poses: both levels in one view from the balcony; the lower hall only. */
 export const HALL_POSES = {

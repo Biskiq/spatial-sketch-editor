@@ -95,6 +95,26 @@ class ConnectedHostWorker implements BoundedWorkerLike {
 	}
 }
 
+/** Holds worker replies until `deliver()`: replies already in flight when the client acts. */
+class HeldRepliesWorker extends ConnectedHostWorker {
+	hold = false;
+	held: unknown[] = [];
+	override postMessage(message: unknown, transfer?: Transferable[]): void {
+		const request = message as BoundedWorkerRequest;
+		this.posted.push({ message: request, transfer });
+		queueMicrotask(() => {
+			void this.host.receive(request, (response) => {
+				if (this.hold) this.held.push(response);
+				else this.onmessage?.({ data: response } as MessageEvent<unknown>);
+			});
+		});
+	}
+	deliver(): void {
+		this.hold = false;
+		for (const data of this.held.splice(0)) this.onmessage?.({ data } as MessageEvent<unknown>);
+	}
+}
+
 async function flush(): Promise<void> {
 	await new Promise<void>((resolve) => setTimeout(resolve, 0));
 	await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -963,6 +983,49 @@ describe('I1 bounded worker client and executable host boundary', () => {
 		await request.promise;
 		expect(pages).toHaveLength(1);
 		expect(pages[0]!.final).toBe(true);
+		client.dispose();
+		worker.host.dispose();
+	});
+
+	it('releases every lease when the work completes before Cancel arrives (pages in flight)', async () => {
+		const page = (index: number, final: boolean) => ({
+			kind: 'page' as const,
+			page: index,
+			resolution: 32,
+			achievedError: 0.1,
+			achievedSupport: ['direct' as const],
+			sampleCount: 1,
+			varianceCount: 1,
+			byteLength: 8,
+			bytes: new ArrayBuffer(8),
+			final,
+		});
+		const worker = new HeldRepliesWorker({
+			requestProduct: async (ctx) => {
+				ctx.emitPage(page(0, false));
+				ctx.emitPage(page(1, true));
+			},
+		});
+		const client = createBoundedWorkerClient({ createWorker: () => worker, deviceGeneration: () => DEVICE });
+		await client.installSnapshot(makeSnapshot(1));
+		await flush();
+		worker.hold = true;
+		const onPage = vi.fn();
+		const request = client.requestProduct(makeProductRequest(makeToken(41)), { onPage });
+		const outcome = request.promise.then(
+			() => 'resolved',
+			(error) => String(error),
+		);
+		await flush();
+		// Both pages, the last final, are already in flight when the consumer cancels.
+		expect(worker.held).toHaveLength(2);
+		request.cancel();
+		worker.deliver();
+		await flush();
+		expect(await outcome).toContain('cancelled');
+		expect(onPage).not.toHaveBeenCalled();
+		expect(client.stats()).toMatchObject({ activeRequests: 0, liveHandles: 0 });
+		expect(worker.host.stats()).toMatchObject({ activeRequests: 0, liveLeases: 0 });
 		client.dispose();
 		worker.host.dispose();
 	});

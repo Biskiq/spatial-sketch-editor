@@ -36,7 +36,7 @@ const BANKS = ['direct', 'display', 'correction'] as const;
 const CHART_ROW = CHART_CUT_COLUMN + MAX_CHART_CUTS;
 
 /** Rows of one bank addressing `capacity` samples (the coarse field plus every fine slot). */
-const bankRows = (capacity: number) => surfaceTextureRows(capacity) / 3;
+const bankRows = (capacity: number) => Math.max(1, surfaceTextureRows(capacity) / 3);
 
 /**
  * The three banks stacked in one texture, so a receiver binds one sampler for

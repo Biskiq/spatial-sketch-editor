@@ -7,17 +7,17 @@
     "failed": null,
     "surface": {
      "charts": 494,
-     "samples": 20534,
+     "samples": 20506,
      "capacity": 20608,
-     "traced": 16540,
-     "reused": 0,
+     "traced": 2128,
+     "reused": 14091,
      "omitted": 0,
      "trimmed": 1,
      "gpuBytes": 4709376,
-     "retainedBytes": 3942528,
+     "retainedBytes": 3937152,
      "leaseBytes": {
       "gpu": 4709376,
-      "cpu": 10130352
+      "cpu": 10122960
      },
      "approximation": {
       "coarseLevel": 3,
@@ -30,10 +30,10 @@
       "requiredOverrun": false
      },
      "residency": {
-      "plans": 2,
-      "commits": 1,
+      "plans": 3,
+      "commits": 2,
       "aborts": 1,
-      "evictions": 64,
+      "evictions": 77,
       "halvings": 0,
       "staleRefusals": 0,
       "slots": 64,
@@ -44,13 +44,13 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 6122.700000047684,
-     "captureMs": 204.39999997615814
+     "traceMs": 1298.5,
+     "captureMs": 215.19999992847443
     },
     "jobQueue": {
-     "requests": 10,
-     "coalesced": 5,
-     "starts": 8,
+     "requests": 11,
+     "coalesced": 6,
+     "starts": 9,
      "aborts": 2,
      "busy": false
     },
@@ -58,8 +58,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 1,
-     "settledMs": 102746.79999995232
+     "fine": 2,
+     "settledMs": 112461.19999992847
     },
     "capacity": {
      "limits": {
@@ -68,46 +68,867 @@
      },
      "used": {
       "gpu": 4709376,
-      "cpu": 128243460
+      "cpu": 128236068
      },
      "peak": {
       "gpu": 9160704,
       "cpu": 135369168
      },
      "leases": 2,
-     "reservations": 3,
+     "reservations": 4,
      "refusals": 0,
-     "overruns": 1,
+     "overruns": 3,
      "owners": {
-      "lf-surface": {
-       "gpu": 4709376,
-       "cpu": 10130352
-      },
       "d1-transport": {
        "gpu": 0,
        "cpu": 118113108
+      },
+      "lf-surface": {
+       "gpu": 4709376,
+       "cpu": 10122960
       }
      }
     },
     "memory": {
-     "geometries": 43,
-     "textures": 40
+     "geometries": 42,
+     "textures": 41
     },
-    "waitedMs": 117309
+    "waitedMs": 125388
    },
    "idle": {
-    "counters": "[2,8,1,2,2,null]",
+    "counters": "[3,9,1,3,4,null]",
     "seconds": 4
+   },
+   "receivers": {
+    "field": {
+     "key": "lf6-d1|lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.305876188,0.903883722,0.299055138,123465.553,1.00000000,-0.569334053,0.763542841,0.304731137,0.00499877419,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.305876188,0.903883722,0.299055138|-0.569334053,0.763542841,0.304731137|137085.578,120507.502,112642.490|0.00555021082,0.00487901100,0.00456057870|1,1,1|152022405824|359808665.153|127.823623267|exp:-1|7414.535803660158|6444.330927397842|5875.794848579901#[[{\"kind\":\"point\",\"key\":\"hall-west-fixture\",\"position\":[2.5,3.2,9],\"intensity\":[40,27.75487,15.662899],\"decay\":2,\"range\":12,\"shadow\":true},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.305876,0.903884,0.299055],\"irradiance\":[122809.942634,103012.858513,84331.783827]},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[-0.569334,0.763543,0.304731],\"irradiance\":[0.004873,0.004048,0.003242]}],[]]|null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:;null:0.648551096,0.625204032,0.579727676:metallic|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.978526721,0.978526721,0.978526721:;null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.0102059852,0.011441117,0.0148956691:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:|192|-1,-1,-1|8,4,6|4",
+     "generation": 4,
+     "source": "lf6-d1-display",
+     "qualified": false
+    },
+    "exposure": 3.025925442670586e-05,
+    "toneMapping": 1,
+    "receivers": [
+     {
+      "name": "gallery floor by the south clerestory",
+      "object": "LayoutRegion:hall-upper-slab",
+      "material": {
+       "type": "MeshStandardNodeMaterial",
+       "color": "ffffff"
+      },
+      "visible": true,
+      "position": [
+       12,
+       4.5,
+       15.2
+      ],
+      "normal": [
+       0,
+       1,
+       0
+      ],
+      "pixel": [
+       126,
+       332
+      ],
+      "terms": {
+       "sky": [
+        346.54,
+        523.95,
+        1019.9
+       ],
+       "direct": [
+        0,
+        0,
+        0
+       ],
+       "firstDiffuse": [
+        499.47,
+        415.21,
+        354.7
+       ],
+       "higherDiffuse": [
+        1756.4,
+        1380.6,
+        1088.2
+       ]
+      },
+      "total": 2390.2,
+      "srgb": [
+       222,
+       186,
+       143
+      ]
+     },
+     {
+      "name": "gallery bridge between the voids",
+      "object": "LayoutRegion:hall-upper-slab",
+      "material": {
+       "type": "MeshStandardNodeMaterial",
+       "color": "ffffff"
+      },
+      "visible": true,
+      "position": [
+       12.5,
+       4.5,
+       8.5
+      ],
+      "normal": [
+       0,
+       1,
+       0
+      ],
+      "pixel": [
+       497,
+       272
+      ],
+      "terms": {
+       "sky": [
+        202.02,
+        317.79,
+        566.85
+       ],
+       "direct": [
+        0,
+        0,
+        0
+       ],
+       "firstDiffuse": [
+        233.73,
+        204.79,
+        199.72
+       ],
+       "higherDiffuse": [
+        1174.7,
+        966.45,
+        888.1
+       ]
+      },
+      "total": 1526.8,
+      "srgb": [
+       24,
+       19,
+       16
+      ]
+     },
+     {
+      "name": "gallery floor by the east window",
+      "object": "LayoutRegion:hall-upper-slab",
+      "material": {
+       "type": "MeshStandardNodeMaterial",
+       "color": "ffffff"
+      },
+      "visible": true,
+      "position": [
+       21,
+       4.5,
+       6
+      ],
+      "normal": [
+       0,
+       1,
+       0
+      ],
+      "pixel": null,
+      "terms": {
+       "sky": [
+        290.67,
+        456.5,
+        868.93
+       ],
+       "direct": [
+        0,
+        0,
+        0
+       ],
+       "firstDiffuse": [
+        308.34,
+        269.41,
+        246.79
+       ],
+       "higherDiffuse": [
+        1462.2,
+        1155.5,
+        950.93
+       ]
+      },
+      "total": 1933,
+      "srgb": null
+     },
+     {
+      "name": "marble under the west void",
+      "object": "LayoutRegion:hall-ground-floor",
+      "material": {
+       "type": "MeshStandardNodeMaterial",
+       "color": "e8e4dc"
+      },
+      "visible": false,
+      "position": [
+       9,
+       1.1921e-08,
+       8.5
+      ],
+      "normal": [
+       0,
+       1,
+       0
+      ],
+      "pixel": [
+       429,
+       387
+      ],
+      "terms": {
+       "sky": [
+        9.7478,
+        15.34,
+        26.871
+       ],
+       "direct": [
+        0,
+        0,
+        0
+       ],
+       "firstDiffuse": [
+        99.038,
+        96.712,
+        111.58
+       ],
+       "higherDiffuse": [
+        512.47,
+        422.82,
+        393.71
+       ]
+      },
+      "total": 553.04,
+      "srgb": [
+       36,
+       31,
+       26
+      ]
+     },
+     {
+      "name": "marble under the bridge",
+      "object": "LayoutRegion:hall-ground-floor",
+      "material": {
+       "type": "MeshStandardNodeMaterial",
+       "color": "e8e4dc"
+      },
+      "visible": false,
+      "position": [
+       12.5,
+       1.1921e-08,
+       8.5
+      ],
+      "normal": [
+       0,
+       1,
+       0
+      ],
+      "pixel": [
+       495,
+       446
+      ],
+      "terms": {
+       "sky": [
+        19.804,
+        31.768,
+        57.906
+       ],
+       "direct": [
+        0,
+        0,
+        0
+       ],
+       "firstDiffuse": [
+        95.998,
+        90.943,
+        101.39
+       ],
+       "higherDiffuse": [
+        484.99,
+        402.63,
+        380.79
+       ]
+      },
+      "total": 542.45,
+      "srgb": [
+       37,
+       31,
+       26
+      ]
+     },
+     {
+      "name": "corridor floor by the north windows",
+      "object": "LayoutRegion:hall-ground-floor",
+      "material": {
+       "type": "MeshStandardNodeMaterial",
+       "color": "e8e4dc"
+      },
+      "visible": false,
+      "position": [
+       9,
+       1.1921e-08,
+       1.2
+      ],
+      "normal": [
+       0,
+       1,
+       0
+      ],
+      "pixel": [
+       601,
+       334
+      ],
+      "terms": {
+       "sky": [
+        479.04,
+        800.05,
+        1685.2
+       ],
+       "direct": [
+        0,
+        0,
+        0
+       ],
+       "firstDiffuse": [
+        904.89,
+        885.47,
+        899.14
+       ],
+       "higherDiffuse": [
+        1102.6,
+        857.4,
+        615.34
+       ]
+      },
+      "total": 2578.3,
+      "srgb": [
+       14,
+       12,
+       12
+      ]
+     },
+     {
+      "name": "alcove floor",
+      "object": "LayoutRegion:hall-ground-floor",
+      "material": {
+       "type": "MeshStandardNodeMaterial",
+       "color": "e8e4dc"
+      },
+      "visible": false,
+      "position": [
+       22,
+       1.1921e-08,
+       14
+      ],
+      "normal": [
+       0,
+       1,
+       0
+      ],
+      "pixel": null,
+      "terms": {
+       "sky": [
+        0,
+        0,
+        0
+       ],
+       "direct": [
+        0,
+        0,
+        0
+       ],
+       "firstDiffuse": [
+        0.47485,
+        0.43122,
+        0.36997
+       ],
+       "higherDiffuse": [
+        11.256,
+        7.4814,
+        4.4816
+       ]
+      },
+      "total": 8.5033,
+      "srgb": null
+     },
+     {
+      "name": "gallery west wall",
+      "object": "VisitorPhysicalWall:wall-chain-4.hall-upper-shell",
+      "material": {
+       "type": "MeshStandardNodeMaterial",
+       "color": "f1e6cf"
+      },
+      "visible": true,
+      "position": [
+       0.1,
+       6,
+       8.5
+      ],
+      "normal": [
+       1,
+       0,
+       0
+      ],
+      "pixel": [
+       321,
+       162
+      ],
+      "terms": {
+       "sky": [
+        485.81,
+        569.65,
+        697.12
+       ],
+       "direct": [
+        0,
+        0,
+        0
+       ],
+       "firstDiffuse": [
+        331.94,
+        318.52,
+        340.67
+       ],
+       "higherDiffuse": [
+        1383.1,
+        1101.7,
+        902.1
+       ]
+      },
+      "total": 2031.1,
+      "srgb": [
+       37,
+       32,
+       28
+      ]
+     }
+    ]
+   },
+   "meteredLux": 103823,
+   "interior": {
+    "ev": 4,
+    "receivers": {
+     "field": {
+      "key": "lf6-d1|lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.305876188,0.903883722,0.299055138,123465.553,1.00000000,-0.569334053,0.763542841,0.304731137,0.00499877419,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.305876188,0.903883722,0.299055138|-0.569334053,0.763542841,0.304731137|137085.578,120507.502,112642.490|0.00555021082,0.00487901100,0.00456057870|1,1,1|152022405824|359808665.153|127.823623267|exp:-1|7414.535803660158|6444.330927397842|5875.794848579901#[[{\"kind\":\"point\",\"key\":\"hall-west-fixture\",\"position\":[2.5,3.2,9],\"intensity\":[40,27.75487,15.662899],\"decay\":2,\"range\":12,\"shadow\":true},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.305876,0.903884,0.299055],\"irradiance\":[122809.942634,103012.858513,84331.783827]},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[-0.569334,0.763543,0.304731],\"irradiance\":[0.004873,0.004048,0.003242]}],[]]|null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:;null:0.648551096,0.625204032,0.579727676:metallic|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.978526721,0.978526721,0.978526721:;null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.0102059852,0.011441117,0.0148956691:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:|192|-1,-1,-1|8,4,6|4",
+      "generation": 4,
+      "source": "lf6-d1-display",
+      "qualified": false
+     },
+     "exposure": 3.025925442670586e-05,
+     "toneMapping": 1,
+     "receivers": [
+      {
+       "name": "gallery floor by the south clerestory",
+       "object": "LayoutRegion:hall-upper-slab",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "ffffff"
+       },
+       "visible": true,
+       "position": [
+        12,
+        4.5,
+        15.2
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        126,
+        332
+       ],
+       "terms": {
+        "sky": [
+         346.54,
+         523.95,
+         1019.9
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         499.47,
+         415.21,
+         354.7
+        ],
+        "higherDiffuse": [
+         1756.4,
+         1380.6,
+         1088.2
+        ]
+       },
+       "total": 2390.2,
+       "srgb": [
+        254,
+        214,
+        165
+       ]
+      },
+      {
+       "name": "gallery bridge between the voids",
+       "object": "LayoutRegion:hall-upper-slab",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "ffffff"
+       },
+       "visible": true,
+       "position": [
+        12.5,
+        4.5,
+        8.5
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        497,
+        272
+       ],
+       "terms": {
+        "sky": [
+         202.02,
+         317.79,
+         566.85
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         233.73,
+         204.79,
+         199.72
+        ],
+        "higherDiffuse": [
+         1174.7,
+         966.45,
+         888.1
+        ]
+       },
+       "total": 1526.8,
+       "srgb": [
+        106,
+        92,
+        81
+       ]
+      },
+      {
+       "name": "gallery floor by the east window",
+       "object": "LayoutRegion:hall-upper-slab",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "ffffff"
+       },
+       "visible": true,
+       "position": [
+        21,
+        4.5,
+        6
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": null,
+       "terms": {
+        "sky": [
+         290.67,
+         456.5,
+         868.93
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         308.34,
+         269.41,
+         246.79
+        ],
+        "higherDiffuse": [
+         1462.2,
+         1155.5,
+         950.93
+        ]
+       },
+       "total": 1933,
+       "srgb": null
+      },
+      {
+       "name": "marble under the west void",
+       "object": "LayoutRegion:hall-ground-floor",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "e8e4dc"
+       },
+       "visible": false,
+       "position": [
+        9,
+        1.1921e-08,
+        8.5
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        429,
+        387
+       ],
+       "terms": {
+        "sky": [
+         9.7478,
+         15.34,
+         26.871
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         99.038,
+         96.712,
+         111.58
+        ],
+        "higherDiffuse": [
+         512.47,
+         422.82,
+         393.71
+        ]
+       },
+       "total": 553.04,
+       "srgb": [
+        145,
+        128,
+        114
+       ]
+      },
+      {
+       "name": "marble under the bridge",
+       "object": "LayoutRegion:hall-ground-floor",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "e8e4dc"
+       },
+       "visible": false,
+       "position": [
+        12.5,
+        1.1921e-08,
+        8.5
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        495,
+        446
+       ],
+       "terms": {
+        "sky": [
+         19.804,
+         31.768,
+         57.906
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         95.998,
+         90.943,
+         101.39
+        ],
+        "higherDiffuse": [
+         484.99,
+         402.63,
+         380.79
+        ]
+       },
+       "total": 542.45,
+       "srgb": [
+        148,
+        129,
+        114
+       ]
+      },
+      {
+       "name": "corridor floor by the north windows",
+       "object": "LayoutRegion:hall-ground-floor",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "e8e4dc"
+       },
+       "visible": false,
+       "position": [
+        9,
+        1.1921e-08,
+        1.2
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        601,
+        334
+       ],
+       "terms": {
+        "sky": [
+         479.04,
+         800.05,
+         1685.2
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         904.89,
+         885.47,
+         899.14
+        ],
+        "higherDiffuse": [
+         1102.6,
+         857.4,
+         615.34
+        ]
+       },
+       "total": 2578.3,
+       "srgb": [
+        74,
+        69,
+        67
+       ]
+      },
+      {
+       "name": "alcove floor",
+       "object": "LayoutRegion:hall-ground-floor",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "e8e4dc"
+       },
+       "visible": false,
+       "position": [
+        22,
+        1.1921e-08,
+        14
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": null,
+       "terms": {
+        "sky": [
+         0,
+         0,
+         0
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         0.47485,
+         0.43122,
+         0.36997
+        ],
+        "higherDiffuse": [
+         11.256,
+         7.4814,
+         4.4816
+        ]
+       },
+       "total": 8.5033,
+       "srgb": null
+      },
+      {
+       "name": "gallery west wall",
+       "object": "VisitorPhysicalWall:wall-chain-4.hall-upper-shell",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "f1e6cf"
+       },
+       "visible": true,
+       "position": [
+        0.1,
+        6,
+        8.5
+       ],
+       "normal": [
+        1,
+        0,
+        0
+       ],
+       "pixel": [
+        321,
+        162
+       ],
+       "terms": {
+        "sky": [
+         485.81,
+         569.65,
+         697.12
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         331.94,
+         318.52,
+         340.67
+        ],
+        "higherDiffuse": [
+         1383.1,
+         1101.7,
+         902.1
+        ]
+       },
+       "total": 2031.1,
+       "srgb": [
+        147,
+        134,
+        119
+       ]
+      }
+     ]
+    },
+    "returned": {
+     "max": 0,
+     "mean": 0,
+     "over8": 0
+    }
    },
    "stageReading": {
     "counters": [
-     "[2,8,1,2,2,null]",
-     "[2,8,1,2,2,null]"
+     "[3,9,1,3,4,null]",
+     "[3,9,1,3,4,null]"
     ],
     "pixels": {
-     "max": 237,
-     "mean": 35.10717418981481,
-     "over8": 0.3147494212962963
+     "max": 194,
+     "mean": 30.263647569444444,
+     "over8": 0.31461863425925923
     },
     "reset": {
      "max": 0,
@@ -121,33 +942,33 @@
     "failed": null,
     "surface": {
      "charts": 494,
-     "samples": 20534,
+     "samples": 20520,
      "capacity": 20608,
-     "traced": 16540,
-     "reused": 0,
+     "traced": 2624,
+     "reused": 13547,
      "omitted": 0,
      "trimmed": 1,
      "gpuBytes": 4709376,
-     "retainedBytes": 3942528,
+     "retainedBytes": 3939840,
      "leaseBytes": {
       "gpu": 4709376,
-      "cpu": 10130352
+      "cpu": 10126656
      },
      "approximation": {
       "coarseLevel": 3,
       "fineSlots": 64,
       "resident": 64,
       "desired": 64,
-      "refused": 16,
+      "refused": 0,
       "halvings": 0,
       "coarsened": 0,
       "requiredOverrun": false
      },
      "residency": {
-      "plans": 4,
-      "commits": 3,
+      "plans": 5,
+      "commits": 4,
       "aborts": 1,
-      "evictions": 64,
+      "evictions": 109,
       "halvings": 0,
       "staleRefusals": 0,
       "slots": 64,
@@ -158,13 +979,13 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 6123.899999976158,
-     "captureMs": 206.69999992847443
+     "traceMs": 1323.6000000238419,
+     "captureMs": 214
     },
     "jobQueue": {
-     "requests": 14,
-     "coalesced": 8,
-     "starts": 10,
+     "requests": 16,
+     "coalesced": 10,
+     "starts": 11,
      "aborts": 2,
      "busy": false
     },
@@ -172,8 +993,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 2,
-     "settledMs": 54669.800000071526
+     "fine": 4,
+     "settledMs": 65700.20000004768
     },
     "capacity": {
      "limits": {
@@ -182,16 +1003,16 @@
      },
      "used": {
       "gpu": 4709376,
-      "cpu": 128244564
+      "cpu": 128240868
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149597668
+      "cpu": 149563396
      },
      "leases": 2,
-     "reservations": 5,
+     "reservations": 6,
      "refusals": 0,
-     "overruns": 3,
+     "overruns": 7,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -199,15 +1020,15 @@
       },
       "lf-surface": {
        "gpu": 4709376,
-       "cpu": 10130352
+       "cpu": 10126656
       }
      }
     },
     "memory": {
-     "geometries": 52,
-     "textures": 40
+     "geometries": 51,
+     "textures": 41
     },
-    "waitedMs": 54032,
+    "waitedMs": 65023,
     "interrupted": {
      "jobAborts": 0,
      "residencyAborts": 0,
@@ -220,212 +1041,24 @@
     "failed": null,
     "surface": {
      "charts": 494,
-     "samples": 20534,
+     "samples": 20520,
      "capacity": 20608,
-     "traced": 16540,
-     "reused": 0,
+     "traced": 2624,
+     "reused": 13547,
      "omitted": 0,
      "trimmed": 1,
      "gpuBytes": 4709376,
-     "retainedBytes": 3942528,
+     "retainedBytes": 3939840,
      "leaseBytes": {
       "gpu": 4709376,
-      "cpu": 10130352
+      "cpu": 10126656
      },
      "approximation": {
       "coarseLevel": 3,
       "fineSlots": 64,
       "resident": 64,
       "desired": 64,
-      "refused": 16,
-      "halvings": 0,
-      "coarsened": 0,
-      "requiredOverrun": false
-     },
-     "residency": {
-      "plans": 4,
-      "commits": 3,
-      "aborts": 1,
-      "evictions": 64,
-      "halvings": 0,
-      "staleRefusals": 0,
-      "slots": 64,
-      "resident": 64
-     },
-     "pressure": {
-      "halvings": 0,
-      "coarsened": 0,
-      "refusals": 0
-     },
-     "traceMs": 6123.899999976158,
-     "captureMs": 206.69999992847443
-    },
-    "jobQueue": {
-     "requests": 16,
-     "coalesced": 9,
-     "starts": 12,
-     "aborts": 2,
-     "busy": false
-    },
-    "bounce": {
-     "installed": true,
-     "provisional": false,
-     "failed": null,
-     "fine": 3,
-     "settledMs": 9722.300000071526
-    },
-    "capacity": {
-     "limits": {
-      "gpu": 67108864,
-      "cpu": 134217728
-     },
-     "used": {
-      "gpu": 4709376,
-      "cpu": 128244564
-     },
-     "peak": {
-      "gpu": 9160704,
-      "cpu": 149597668
-     },
-     "leases": 2,
-     "reservations": 5,
-     "refusals": 0,
-     "overruns": 6,
-     "owners": {
-      "d1-transport": {
-       "gpu": 0,
-       "cpu": 118114212
-      },
-      "lf-surface": {
-       "gpu": 4709376,
-       "cpu": 10130352
-      }
-     }
-    },
-    "memory": {
-     "geometries": 61,
-     "textures": 40
-    },
-    "waitedMs": 10843
-   },
-   "fixture": {
-    "installed": "settled",
-    "provisional": false,
-    "failed": null,
-    "surface": {
-     "charts": 494,
-     "samples": 20534,
-     "capacity": 20608,
-     "traced": 16540,
-     "reused": 0,
-     "omitted": 0,
-     "trimmed": 1,
-     "gpuBytes": 4709376,
-     "retainedBytes": 3942528,
-     "leaseBytes": {
-      "gpu": 4709376,
-      "cpu": 10130352
-     },
-     "approximation": {
-      "coarseLevel": 3,
-      "fineSlots": 64,
-      "resident": 64,
-      "desired": 64,
-      "refused": 16,
-      "halvings": 0,
-      "coarsened": 0,
-      "requiredOverrun": false
-     },
-     "residency": {
-      "plans": 4,
-      "commits": 3,
-      "aborts": 1,
-      "evictions": 64,
-      "halvings": 0,
-      "staleRefusals": 0,
-      "slots": 64,
-      "resident": 64
-     },
-     "pressure": {
-      "halvings": 0,
-      "coarsened": 0,
-      "refusals": 0
-     },
-     "traceMs": 6123.899999976158,
-     "captureMs": 206.69999992847443
-    },
-    "jobQueue": {
-     "requests": 17,
-     "coalesced": 9,
-     "starts": 13,
-     "aborts": 2,
-     "busy": false
-    },
-    "bounce": {
-     "installed": true,
-     "provisional": false,
-     "failed": null,
-     "fine": 4,
-     "settledMs": 7523.100000023842
-    },
-    "capacity": {
-     "limits": {
-      "gpu": 67108864,
-      "cpu": 134217728
-     },
-     "used": {
-      "gpu": 4709376,
-      "cpu": 125529044
-     },
-     "peak": {
-      "gpu": 9160704,
-      "cpu": 149597668
-     },
-     "leases": 2,
-     "reservations": 5,
-     "refusals": 0,
-     "overruns": 7,
-     "owners": {
-      "d1-transport": {
-       "gpu": 0,
-       "cpu": 115398692
-      },
-      "lf-surface": {
-       "gpu": 4709376,
-       "cpu": 10130352
-      }
-     }
-    },
-    "memory": {
-     "geometries": 70,
-     "textures": 40
-    },
-    "waitedMs": 8840
-   },
-   "undo": {
-    "installed": "settled",
-    "provisional": false,
-    "failed": null,
-    "surface": {
-     "charts": 494,
-     "samples": 20534,
-     "capacity": 20608,
-     "traced": 16540,
-     "reused": 0,
-     "omitted": 0,
-     "trimmed": 1,
-     "gpuBytes": 4709376,
-     "retainedBytes": 3942528,
-     "leaseBytes": {
-      "gpu": 4709376,
-      "cpu": 10130352
-     },
-     "approximation": {
-      "coarseLevel": 3,
-      "fineSlots": 64,
-      "resident": 64,
-      "desired": 64,
-      "refused": 16,
+      "refused": 0,
       "halvings": 0,
       "coarsened": 0,
       "requiredOverrun": false
@@ -434,7 +1067,7 @@
       "plans": 5,
       "commits": 4,
       "aborts": 1,
-      "evictions": 64,
+      "evictions": 109,
       "halvings": 0,
       "staleRefusals": 0,
       "slots": 64,
@@ -445,13 +1078,13 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 5938.100000023842,
-     "captureMs": 200
+     "traceMs": 1323.6000000238419,
+     "captureMs": 214
     },
     "jobQueue": {
-     "requests": 20,
-     "coalesced": 9,
-     "starts": 16,
+     "requests": 18,
+     "coalesced": 11,
+     "starts": 13,
      "aborts": 2,
      "busy": false
     },
@@ -459,8 +1092,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 7,
-     "settledMs": 67603.5
+     "fine": 5,
+     "settledMs": 9264.300000071526
     },
     "capacity": {
      "limits": {
@@ -469,16 +1102,204 @@
      },
      "used": {
       "gpu": 4709376,
-      "cpu": 128251140
+      "cpu": 128240868
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149605348
+      "cpu": 149563396
      },
      "leases": 2,
      "reservations": 6,
      "refusals": 0,
-     "overruns": 13,
+     "overruns": 10,
+     "owners": {
+      "d1-transport": {
+       "gpu": 0,
+       "cpu": 118114212
+      },
+      "lf-surface": {
+       "gpu": 4709376,
+       "cpu": 10126656
+      }
+     }
+    },
+    "memory": {
+     "geometries": 60,
+     "textures": 43
+    },
+    "waitedMs": 10838
+   },
+   "fixture": {
+    "installed": "settled",
+    "provisional": false,
+    "failed": null,
+    "surface": {
+     "charts": 494,
+     "samples": 20520,
+     "capacity": 20608,
+     "traced": 2624,
+     "reused": 13547,
+     "omitted": 0,
+     "trimmed": 1,
+     "gpuBytes": 4709376,
+     "retainedBytes": 3939840,
+     "leaseBytes": {
+      "gpu": 4709376,
+      "cpu": 10126656
+     },
+     "approximation": {
+      "coarseLevel": 3,
+      "fineSlots": 64,
+      "resident": 64,
+      "desired": 64,
+      "refused": 0,
+      "halvings": 0,
+      "coarsened": 0,
+      "requiredOverrun": false
+     },
+     "residency": {
+      "plans": 5,
+      "commits": 4,
+      "aborts": 1,
+      "evictions": 109,
+      "halvings": 0,
+      "staleRefusals": 0,
+      "slots": 64,
+      "resident": 64
+     },
+     "pressure": {
+      "halvings": 0,
+      "coarsened": 0,
+      "refusals": 0
+     },
+     "traceMs": 1323.6000000238419,
+     "captureMs": 214
+    },
+    "jobQueue": {
+     "requests": 19,
+     "coalesced": 11,
+     "starts": 14,
+     "aborts": 2,
+     "busy": false
+    },
+    "bounce": {
+     "installed": true,
+     "provisional": false,
+     "failed": null,
+     "fine": 6,
+     "settledMs": 38890.59999990463
+    },
+    "capacity": {
+     "limits": {
+      "gpu": 67108864,
+      "cpu": 134217728
+     },
+     "used": {
+      "gpu": 4709376,
+      "cpu": 125525348
+     },
+     "peak": {
+      "gpu": 9160704,
+      "cpu": 181630216
+     },
+     "leases": 2,
+     "reservations": 6,
+     "refusals": 0,
+     "overruns": 12,
+     "owners": {
+      "d1-transport": {
+       "gpu": 0,
+       "cpu": 115398692
+      },
+      "lf-surface": {
+       "gpu": 4709376,
+       "cpu": 10126656
+      }
+     }
+    },
+    "memory": {
+     "geometries": 69,
+     "textures": 43
+    },
+    "waitedMs": 39939
+   },
+   "undo": {
+    "installed": "settled",
+    "provisional": false,
+    "failed": null,
+    "surface": {
+     "charts": 494,
+     "samples": 20544,
+     "capacity": 20608,
+     "traced": 2672,
+     "reused": 13547,
+     "omitted": 0,
+     "trimmed": 1,
+     "gpuBytes": 4709376,
+     "retainedBytes": 3944448,
+     "leaseBytes": {
+      "gpu": 4709376,
+      "cpu": 10132992
+     },
+     "approximation": {
+      "coarseLevel": 3,
+      "fineSlots": 64,
+      "resident": 64,
+      "desired": 64,
+      "refused": 0,
+      "halvings": 0,
+      "coarsened": 0,
+      "requiredOverrun": false
+     },
+     "residency": {
+      "plans": 7,
+      "commits": 6,
+      "aborts": 1,
+      "evictions": 141,
+      "halvings": 0,
+      "staleRefusals": 0,
+      "slots": 64,
+      "resident": 64
+     },
+     "pressure": {
+      "halvings": 0,
+      "coarsened": 0,
+      "refusals": 0
+     },
+     "traceMs": 1520.4000000953674,
+     "captureMs": 216.10000002384186
+    },
+    "jobQueue": {
+     "requests": 23,
+     "coalesced": 12,
+     "starts": 18,
+     "aborts": 2,
+     "busy": false
+    },
+    "bounce": {
+     "installed": true,
+     "provisional": false,
+     "failed": null,
+     "fine": 10,
+     "settledMs": 79362.59999990463
+    },
+    "capacity": {
+     "limits": {
+      "gpu": 67108864,
+      "cpu": 134217728
+     },
+     "used": {
+      "gpu": 4709376,
+      "cpu": 128253780
+     },
+     "peak": {
+      "gpu": 9160704,
+      "cpu": 182204456
+     },
+     "leases": 2,
+     "reservations": 8,
+     "refusals": 0,
+     "overruns": 20,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -486,57 +1307,62 @@
       },
       "lf-surface": {
        "gpu": 4709376,
-       "cpu": 10130352
+       "cpu": 10132992
       }
      }
     },
     "memory": {
-     "geometries": 97,
-     "textures": 40
+     "geometries": 96,
+     "textures": 43
     },
     "pixels": {
      "max": 1,
-     "mean": 0.00005497685185185185,
+     "mean": 0.028271412037037036,
+     "over8": 0
+    },
+    "interiorPixels": {
+     "max": 3,
+     "mean": 0.08895486111111112,
      "over8": 0
     }
    },
    "pressure": {
     "limits": {
      "gpu": 2590156,
-     "cpu": 123692481
+     "cpu": 123693933
     },
     "installed": "settled",
     "provisional": false,
     "failed": null,
     "surface": {
      "charts": 434,
-     "samples": 5127,
+     "samples": 5248,
      "capacity": 5248,
-     "traced": 5088,
-     "reused": 0,
+     "traced": 768,
+     "reused": 4441,
      "omitted": 0,
      "trimmed": 1,
      "gpuBytes": 1391616,
-     "retainedBytes": 984384,
+     "retainedBytes": 1007616,
      "leaseBytes": {
       "gpu": 1391616,
-      "cpu": 2745144
+      "cpu": 2777088
      },
      "approximation": {
       "coarseLevel": 3,
       "fineSlots": 4,
       "resident": 4,
       "desired": 4,
-      "refused": 2,
+      "refused": 0,
       "halvings": 4,
       "coarsened": 0,
       "requiredOverrun": false
      },
      "residency": {
-      "plans": 11,
-      "commits": 6,
+      "plans": 13,
+      "commits": 8,
       "aborts": 5,
-      "evictions": 188,
+      "evictions": 297,
       "halvings": 4,
       "staleRefusals": 0,
       "slots": 4,
@@ -547,13 +1373,13 @@
       "coarsened": 0,
       "refusals": 4
      },
-     "traceMs": 1862.9000000953674,
-     "captureMs": 206.10000002384186
+     "traceMs": 1001.2999999523163,
+     "captureMs": 226.10000002384186
     },
     "jobQueue": {
-     "requests": 22,
-     "coalesced": 10,
-     "starts": 18,
+     "requests": 26,
+     "coalesced": 14,
+     "starts": 20,
      "aborts": 2,
      "busy": false
     },
@@ -561,26 +1387,26 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 8,
-     "settledMs": 63901.799999952316
+     "fine": 12,
+     "settledMs": 80390.69999992847
     },
     "capacity": {
      "limits": {
       "gpu": 2590156,
-      "cpu": 123692481
+      "cpu": 123693933
      },
      "used": {
       "gpu": 1391616,
-      "cpu": 120859356
+      "cpu": 120891300
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149605348
+      "cpu": 182204456
      },
      "leases": 2,
-     "reservations": 8,
+     "reservations": 10,
      "refusals": 4,
-     "overruns": 15,
+     "overruns": 24,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -588,18 +1414,18 @@
       },
       "lf-surface": {
        "gpu": 1391616,
-       "cpu": 2745144
+       "cpu": 2777088
       }
      }
     },
     "memory": {
-     "geometries": 106,
-     "textures": 40
+     "geometries": 105,
+     "textures": 43
     },
     "pixels": {
-     "max": 28,
-     "mean": 0.38480324074074074,
-     "over8": 0.01064525462962963
+     "max": 41,
+     "mean": 2.021958912037037,
+     "over8": 0.048303819444444444
     }
    },
    "recovery": {
@@ -608,17 +1434,17 @@
     "failed": null,
     "surface": {
      "charts": 494,
-     "samples": 20422,
+     "samples": 20544,
      "capacity": 20608,
-     "traced": 14849,
-     "reused": 0,
+     "traced": 2672,
+     "reused": 13547,
      "omitted": 0,
      "trimmed": 1,
      "gpuBytes": 4709376,
-     "retainedBytes": 3921024,
+     "retainedBytes": 3944448,
      "leaseBytes": {
       "gpu": 4709376,
-      "cpu": 10100784
+      "cpu": 10132992
      },
      "approximation": {
       "coarseLevel": 3,
@@ -631,10 +1457,10 @@
       "requiredOverrun": false
      },
      "residency": {
-      "plans": 12,
-      "commits": 7,
+      "plans": 15,
+      "commits": 10,
       "aborts": 5,
-      "evictions": 188,
+      "evictions": 313,
       "halvings": 4,
       "staleRefusals": 0,
       "slots": 64,
@@ -645,13 +1471,13 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 5182.299999952316,
-     "captureMs": 203.29999995231628
+     "traceMs": 1512.7999999523163,
+     "captureMs": 215.29999995231628
     },
     "jobQueue": {
-     "requests": 23,
-     "coalesced": 10,
-     "starts": 19,
+     "requests": 28,
+     "coalesced": 15,
+     "starts": 22,
      "aborts": 2,
      "busy": false
     },
@@ -659,8 +1485,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 9,
-     "settledMs": 57191.799999952316
+     "fine": 14,
+     "settledMs": 81537.79999995232
     },
     "capacity": {
      "limits": {
@@ -669,16 +1495,16 @@
      },
      "used": {
       "gpu": 4709376,
-      "cpu": 128221572
+      "cpu": 128253780
      },
      "peak": {
       "gpu": 9160704,
-      "cpu": 149605348
+      "cpu": 182204456
      },
      "leases": 2,
-     "reservations": 9,
+     "reservations": 12,
      "refusals": 4,
-     "overruns": 17,
+     "overruns": 28,
      "owners": {
       "d1-transport": {
        "gpu": 0,
@@ -686,13 +1512,13 @@
       },
       "lf-surface": {
        "gpu": 4709376,
-       "cpu": 10100784
+       "cpu": 10132992
       }
      }
     },
     "memory": {
-     "geometries": 115,
-     "textures": 40
+     "geometries": 114,
+     "textures": 43
     }
    },
    "coldEdited": {
@@ -701,17 +1527,17 @@
     "failed": null,
     "surface": {
      "charts": 494,
-     "samples": 20534,
+     "samples": 20506,
      "capacity": 20608,
-     "traced": 16540,
-     "reused": 0,
+     "traced": 2272,
+     "reused": 13899,
      "omitted": 0,
      "trimmed": 1,
      "gpuBytes": 4709376,
-     "retainedBytes": 3942528,
+     "retainedBytes": 3937152,
      "leaseBytes": {
       "gpu": 4709376,
-      "cpu": 10130352
+      "cpu": 10122960
      },
      "approximation": {
       "coarseLevel": 3,
@@ -724,10 +1550,10 @@
       "requiredOverrun": false
      },
      "residency": {
-      "plans": 1,
-      "commits": 1,
+      "plans": 2,
+      "commits": 2,
       "aborts": 0,
-      "evictions": 0,
+      "evictions": 14,
       "halvings": 0,
       "staleRefusals": 0,
       "slots": 64,
@@ -738,13 +1564,13 @@
       "coarsened": 0,
       "refusals": 0
      },
-     "traceMs": 6133.199999928474,
-     "captureMs": 205.79999995231628
+     "traceMs": 1242.3000000715256,
+     "captureMs": 216.29999995231628
     },
     "jobQueue": {
-     "requests": 8,
-     "coalesced": 7,
-     "starts": 3,
+     "requests": 9,
+     "coalesced": 8,
+     "starts": 4,
      "aborts": 2,
      "busy": false
     },
@@ -752,8 +1578,8 @@
      "installed": true,
      "provisional": false,
      "failed": null,
-     "fine": 1,
-     "settledMs": 101600.39999997616
+     "fine": 2,
+     "settledMs": 119326.89999997616
     },
     "capacity": {
      "limits": {
@@ -762,52 +1588,575 @@
      },
      "used": {
       "gpu": 4709376,
-      "cpu": 125521364
+      "cpu": 125513972
      },
      "peak": {
       "gpu": 9160704,
       "cpu": 132647072
      },
      "leases": 2,
-     "reservations": 2,
+     "reservations": 3,
      "refusals": 0,
      "overruns": 0,
      "owners": {
-      "lf-surface": {
-       "gpu": 4709376,
-       "cpu": 10130352
-      },
       "d1-transport": {
        "gpu": 0,
        "cpu": 115391012
+      },
+      "lf-surface": {
+       "gpu": 4709376,
+       "cpu": 10122960
       }
      }
     },
     "memory": {
-     "geometries": 43,
-     "textures": 39
+     "geometries": 42,
+     "textures": 42
     },
-    "waitedMs": 103198,
+    "waitedMs": 121592,
     "pixels": {
-     "max": 6,
-     "mean": 0.006086226851851852,
+     "max": 1,
+     "mean": 0.027302083333333334,
      "over8": 0
     },
     "editedVsLive": {
-     "max": 6,
-     "mean": 0.0039791666666666664,
+     "max": 1,
+     "mean": 0.004896412037037037,
+     "over8": 0
+    },
+    "interiorPixels": {
+     "max": 3,
+     "mean": 0.08668807870370371,
      "over8": 0
     }
    },
    "peakOpticalGpuBytes": 9160704,
-   "peakOpticalCpuBytes": 149749988,
+   "peakOpticalCpuBytes": 182204456,
    "settledOpticalCpuBytes": {
-    "cold": 128243460,
-    "recovered": 128221572
+    "cold": 128236068,
+    "recovered": 128253780
    },
    "cpuOverruns": {
-    "live": 19,
+    "live": 30,
     "coldPreview": 0
+   },
+   "sunlit": {
+    "hour": 7.5,
+    "ev": 2,
+    "installed": "settled",
+    "provisional": false,
+    "failed": null,
+    "surface": {
+     "charts": 494,
+     "samples": 20506,
+     "capacity": 20608,
+     "traced": 2128,
+     "reused": 14091,
+     "omitted": 0,
+     "trimmed": 1,
+     "gpuBytes": 4709376,
+     "retainedBytes": 3937152,
+     "leaseBytes": {
+      "gpu": 4709376,
+      "cpu": 10122960
+     },
+     "approximation": {
+      "coarseLevel": 3,
+      "fineSlots": 64,
+      "resident": 64,
+      "desired": 64,
+      "refused": 0,
+      "halvings": 0,
+      "coarsened": 0,
+      "requiredOverrun": false
+     },
+     "residency": {
+      "plans": 3,
+      "commits": 2,
+      "aborts": 1,
+      "evictions": 77,
+      "halvings": 0,
+      "staleRefusals": 0,
+      "slots": 64,
+      "resident": 64
+     },
+     "pressure": {
+      "halvings": 0,
+      "coarsened": 0,
+      "refusals": 0
+     },
+     "traceMs": 1933.7000000476837,
+     "captureMs": 217.60000002384186
+    },
+    "jobQueue": {
+     "requests": 11,
+     "coalesced": 6,
+     "starts": 9,
+     "aborts": 2,
+     "busy": false
+    },
+    "bounce": {
+     "installed": true,
+     "provisional": false,
+     "failed": null,
+     "fine": 2,
+     "settledMs": 148169.5
+    },
+    "capacity": {
+     "limits": {
+      "gpu": 67108864,
+      "cpu": 134217728
+     },
+     "used": {
+      "gpu": 4709376,
+      "cpu": 128236068
+     },
+     "peak": {
+      "gpu": 9160704,
+      "cpu": 135369168
+     },
+     "leases": 2,
+     "reservations": 4,
+     "refusals": 0,
+     "overruns": 3,
+     "owners": {
+      "d1-transport": {
+       "gpu": 0,
+       "cpu": 118113108
+      },
+      "lf-surface": {
+       "gpu": 4709376,
+       "cpu": 10122960
+      }
+     }
+    },
+    "memory": {
+     "geometries": 42,
+     "textures": 41
+    },
+    "receivers": {
+     "field": {
+      "key": "lf6-d1|lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.916214882,0.306779686,-0.257752816,123462.522,1.00000000,0.469327918,0.803466944,0.366295203,0.00572836188,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|70.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.916214882,0.306779686,-0.257752816|0.469327918,0.803466944,0.366295203|137082.213,120504.544,112639.725|0.00636028252,0.00559111885,0.00522621030|1,1,1|152024271887|359934070.082|125.279200685|exp:-1|2198.048483474315|1855.6047282542554|1611.9057806823052#[[{\"kind\":\"point\",\"key\":\"hall-west-fixture\",\"position\":[2.5,3.2,9],\"intensity\":[40,27.75487,15.662899],\"decay\":2,\"range\":12,\"shadow\":true},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.916215,0.30678,-0.257753],\"irradiance\":[99746.975112,75860.018839,47810.738374]},{\"kind\":\"distant\",\"key\":\"DirectionalLight\",\"direction\":[0.469328,0.803467,0.366295],\"irradiance\":[0.00562,0.004669,0.003779]}],[]]|null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:;null:0.648551096,0.625204032,0.579727676:metallic|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic|null:0.648551096,0.625204032,0.579727676:metallic;null:0.978526721,0.978526721,0.978526721:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.978526721,0.978526721,0.978526721:;null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:|null:0.371798466,0.371798466,0.407444086:;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic|null:0.833903157,0.750883544,0.593156572:emissive+metallic;null:0.0102059852,0.011441117,0.0148956691:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:;null:0.978526721,0.978526721,0.978526721:|192|-1,-1,-1|8,4,6|4",
+      "generation": 4,
+      "source": "lf6-d1-display",
+      "qualified": false
+     },
+     "exposure": 0.00010466747838525671,
+     "toneMapping": 1,
+     "receivers": [
+      {
+       "name": "gallery floor by the south clerestory",
+       "object": "LayoutRegion:hall-upper-slab",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "ffffff"
+       },
+       "visible": true,
+       "position": [
+        12,
+        4.5,
+        15.2
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        126,
+        332
+       ],
+       "terms": {
+        "sky": [
+         164.38,
+         274.07,
+         539.38
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         128.55,
+         110.35,
+         96.756
+        ],
+        "higherDiffuse": [
+         167.6,
+         152.44,
+         161.25
+        ]
+       },
+       "total": 539.44,
+       "srgb": [
+        53,
+        52,
+        52
+       ]
+      },
+      {
+       "name": "gallery bridge between the voids",
+       "object": "LayoutRegion:hall-upper-slab",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "ffffff"
+       },
+       "visible": true,
+       "position": [
+        12.5,
+        4.5,
+        8.5
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        497,
+        272
+       ],
+       "terms": {
+        "sky": [
+         167.72,
+         244.57,
+         381.31
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         76.259,
+         66.116,
+         60.449
+        ],
+        "higherDiffuse": [
+         367.59,
+         310.32,
+         291.59
+        ]
+       },
+       "total": 627.11,
+       "srgb": [
+        62,
+        56,
+        50
+       ]
+      },
+      {
+       "name": "gallery floor by the east window",
+       "object": "LayoutRegion:hall-upper-slab",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "ffffff"
+       },
+       "visible": true,
+       "position": [
+        21,
+        4.5,
+        6
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": null,
+       "terms": {
+        "sky": [
+         296,
+         415.83,
+         670.57
+        ],
+        "direct": [
+         4582.2,
+         3484.9,
+         2196.3
+        ],
+        "firstDiffuse": [
+         137.16,
+         118.25,
+         96.667
+        ],
+        "higherDiffuse": [
+         778.9,
+         610.02,
+         470.64
+        ]
+       },
+       "total": 4790.4,
+       "srgb": null
+      },
+      {
+       "name": "marble under the west void",
+       "object": "LayoutRegion:hall-ground-floor",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "e8e4dc"
+       },
+       "visible": false,
+       "position": [
+        9,
+        1.1921e-08,
+        8.5
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        429,
+        387
+       ],
+       "terms": {
+        "sky": [
+         11.367,
+         16.333,
+         23.923
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         265.2,
+         197.47,
+         128.1
+        ],
+        "higherDiffuse": [
+         406.55,
+         291.2,
+         200.47
+        ]
+       },
+       "total": 531.86,
+       "srgb": [
+        77,
+        73,
+        70
+       ]
+      },
+      {
+       "name": "marble under the bridge",
+       "object": "LayoutRegion:hall-ground-floor",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "e8e4dc"
+       },
+       "visible": false,
+       "position": [
+        12.5,
+        1.1921e-08,
+        8.5
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        495,
+        446
+       ],
+       "terms": {
+        "sky": [
+         18.344,
+         28.273,
+         45.291
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         74.205,
+         62.001,
+         53.313
+        ],
+        "higherDiffuse": [
+         351.32,
+         262.56,
+         197.97
+        ]
+       },
+       "total": 368.13,
+       "srgb": [
+        81,
+        75,
+        70
+       ]
+      },
+      {
+       "name": "corridor floor by the north windows",
+       "object": "LayoutRegion:hall-ground-floor",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "e8e4dc"
+       },
+       "visible": false,
+       "position": [
+        9,
+        1.1921e-08,
+        1.2
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": [
+        601,
+        334
+       ],
+       "terms": {
+        "sky": [
+         409.19,
+         641.84,
+         1201
+        ],
+        "direct": [
+         14629,
+         11126,
+         7012.1
+        ],
+        "firstDiffuse": [
+         1034.3,
+         877.92,
+         685.69
+        ],
+        "higherDiffuse": [
+         2501.3,
+         1592.8,
+         773.52
+        ]
+       },
+       "total": 14831,
+       "srgb": [
+        73,
+        61,
+        50
+       ]
+      },
+      {
+       "name": "alcove floor",
+       "object": "LayoutRegion:hall-ground-floor",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "e8e4dc"
+       },
+       "visible": false,
+       "position": [
+        22,
+        1.1921e-08,
+        14
+       ],
+       "normal": [
+        0,
+        1,
+        0
+       ],
+       "pixel": null,
+       "terms": {
+        "sky": [
+         0,
+         0,
+         0
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         0.21465,
+         0.20312,
+         0.16763
+        ],
+        "higherDiffuse": [
+         18.531,
+         10.208,
+         4.0664
+        ]
+       },
+       "total": 11.737,
+       "srgb": null
+      },
+      {
+       "name": "gallery west wall",
+       "object": "VisitorPhysicalWall:wall-chain-4.hall-upper-shell",
+       "material": {
+        "type": "MeshStandardNodeMaterial",
+        "color": "f1e6cf"
+       },
+       "visible": true,
+       "position": [
+        0.1,
+        6,
+        8.5
+       ],
+       "normal": [
+        1,
+        0,
+        0
+       ],
+       "pixel": [
+        321,
+        162
+       ],
+       "terms": {
+        "sky": [
+         349.5,
+         399.61,
+         427.02
+        ],
+        "direct": [
+         0,
+         0,
+         0
+        ],
+        "firstDiffuse": [
+         79.921,
+         92.9,
+         116.43
+        ],
+        "higherDiffuse": [
+         312.85,
+         274.73,
+         250.04
+        ]
+       },
+       "total": 763.82,
+       "srgb": [
+        83,
+        80,
+        73
+       ]
+      }
+     ]
+    }
+   },
+   "control": {
+    "control-sunlit-ev2": {
+     "max": 211,
+     "mean": 106.28233333333333,
+     "over8": 0.9821649305555555
+    },
+    "control-base-ev4": {
+     "max": 232,
+     "mean": 96.28149363425926,
+     "over8": 0.9521174768518519
+    },
+    "control-base-metered": {
+     "max": 90,
+     "mean": 41.308203125,
+     "over8": 0.9454571759259259
+    }
    },
    "errors": []
   }

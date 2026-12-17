@@ -117,10 +117,12 @@ function visitHeld(
 				rays.target.byteLength +
 					rays.distance.byteLength +
 					16 * rays.transmission.size +
-					[...rays.direct.values()].reduce((sum, row) => sum + directBytes(row), 0) +
 					POINT_OVERHEAD,
 				level,
 			);
+			// Each light's direct row under its own key: a light-only edit shares
+			// the targets copy-on-write while old and new direct rows coexist.
+			for (const row of rays.direct.values()) visit(row, directBytes(row), level);
 		}
 		for (const set of [kept.set, kept.state.set]) if (set) for (const p of set.patches) patch(p);
 	}

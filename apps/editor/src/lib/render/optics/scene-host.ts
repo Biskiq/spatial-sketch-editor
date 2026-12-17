@@ -50,6 +50,12 @@ const META: PayloadPageMeta = {
 	varianceCount: 0,
 };
 
+/** Emit a payload; a live token whose page cannot be sent fails, so its slot is freed. */
+function emit(context: BoundedProductContext, value: unknown, final: boolean): void {
+	if (!context.emitPayload(value, META, final) && !context.signal.aborted)
+		throw new Error('payload-emit-failed');
+}
+
 const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function input<T>(context: BoundedProductContext): T {
@@ -120,7 +126,7 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 			stopped || values.length !== queries.length
 				? queries.map(() => uncertainty('superseded'))
 				: values;
-		context.emitPayload({ results }, META, true);
+		emit(context, { results }, true);
 	}
 
 	async function solidTable(context: BoundedProductContext): Promise<void> {
@@ -128,7 +134,7 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 		await yieldTask();
 		if (context.signal.aborted) return;
 		if (!scene.current(request.epoch)) {
-			context.emitPayload({ table: null, reason: 'superseded' }, META, true);
+			emit(context, { table: null, reason: 'superseded' }, true);
 			return;
 		}
 		let output: { table: unknown; reason?: string };
@@ -147,7 +153,7 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 				reason: error instanceof Error ? error.message : 'solid-table-error',
 			};
 		}
-		context.emitPayload(output, META, true);
+		emit(context, output, true);
 	}
 
 	async function diffuseProduct(context: BoundedProductContext): Promise<void> {
@@ -161,7 +167,7 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 				epoch,
 				reason: 'worker-diffuse-error',
 			}));
-			if (!context.signal.aborted) context.emitPayload({ outcome }, META, true);
+			if (!context.signal.aborted) emit(context, { outcome }, true);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
 		}
@@ -175,14 +181,14 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 		try {
 			const outcome = await trace
 				.run(id, epoch, job, (pass) => {
-					context.emitPayload({ outcome: pass }, META, false);
+					emit(context, { outcome: pass }, false);
 				})
 				.catch(() => ({
 					status: 'cancelled' as const,
 					epoch,
 					reason: 'worker-trace-error',
 				}));
-			if (!context.signal.aborted) context.emitPayload({ outcome }, META, true);
+			if (!context.signal.aborted) emit(context, { outcome }, true);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
 		}

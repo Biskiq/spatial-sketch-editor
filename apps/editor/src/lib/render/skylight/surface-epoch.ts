@@ -167,7 +167,10 @@ export function createSurfaceEpoch(
 		);
 	}
 
-	/** Reserve, plan and lay out under pressure, down to the required coarsest complete field. */
+	/**
+	 * Reserve, plan and lay out under pressure, down to the required coarsest
+	 * complete field; null when even that exceeds the device's texture side.
+	 */
 	function admit() {
 		const capacity = options.capacity?.() ?? null;
 		for (;;) {
@@ -186,6 +189,12 @@ export function createSurfaceEpoch(
 			// The coarsest complete field is required coverage: charged even over the limit.
 			const overruns = capacity.stats().overruns;
 			const tall = surfaceTextureRows(layout.capacity) > (options.maxTextureSide?.() ?? Infinity);
+			if (floor && tall) {
+				// Nothing coarser exists and the device cannot hold it: stage no field.
+				pressure.refusals += 1;
+				if (plan) residency.abort(plan);
+				return null;
+			}
 			const lease = floor
 				? capacity.require('lf-surface', bytes.reserve)
 				: tall
@@ -231,7 +240,9 @@ export function createSurfaceEpoch(
 			viewPlanned = true;
 			if (geometry === null) return false;
 			abandon();
-			const { plan, layout, lease, bytes } = admit();
+			const admitted = admit();
+			if (admitted === null) return false;
+			const { plan, layout, lease, bytes } = admitted;
 			const stage: Staged = { visibility: null!, plan, lease };
 			staged = stage;
 			try {
@@ -271,7 +282,6 @@ export function createSurfaceEpoch(
 						traced += chart.width * chart.height;
 					}
 				}
-				if (lease && !lease.commit(bytes.reserve)) pressure.refusals += 1;
 				stage.visibility = visibility;
 				return true;
 			} catch (error) {
@@ -293,13 +303,20 @@ export function createSurfaceEpoch(
 		/**
 		 * The staged field is on screen: commit its pages, release the prior
 		 * field, retain escape bits of the charts it holds and measure the parents'
-		 * light variance for the next plan.
+		 * light variance for the next plan. True when the epoch wants a re-plan
+		 * (a serviced edit footprint, or the epoch's first variance).
 		 */
-		installed(light?: SurfaceLight) {
-			if (staged === null) return;
+		installed(light?: SurfaceLight): boolean {
+			if (staged === null) return false;
 			if (staged.plan && !residency.commit(staged.plan)) {
 				abandon();
-				return;
+				return false;
+			}
+			if (staged.plan && edited !== null && edited.size > 0) {
+				// The edit footprint is serviced: its priority ends and the next plan
+				// returns its slots to the view, so a rested view matches a cold open.
+				edited = new Set();
+				viewPlanned = false;
 			}
 			release(current);
 			current = staged;
@@ -319,8 +336,14 @@ export function createSurfaceEpoch(
 			}
 			for (const key of retained.keys()) if (!keep.has(key)) retained.delete(key);
 			const bytes = surfaceFieldBytes(visibility.capacity, visibility.samples, !paging).resident;
+			// The prior field is released above, so a shared-bank lease grows to the whole field net of it.
 			current.lease?.commit(bytes);
+			// The epoch's first variance ranks its pages once, as a cold open's would;
+			// later measurements wait for the next plan, so the epoch still rests.
+			const first = variance.size === 0;
 			if (light) measureVariance(visibility, light, variance);
+			if (first && variance.size > 0 && paging && view) viewPlanned = false;
+			return paging && !viewPlanned;
 		},
 		abandon: drop,
 		/** The camera settled: plan residency again on the next settled build. */
@@ -405,7 +428,10 @@ function sameResidency(a: ResidencyPlan, b: ResidencyPlan) {
 	return true;
 }
 
-/** Relative luminance variance of each coarse parent's samples (normal index 4). */
+/**
+ * Relative luminance variance of each coarse parent's samples (normal index 4).
+ * Coarse samples only, so it follows the source, not the residency history.
+ */
 function measureVariance(
 	visibility: SurfaceVisibility,
 	light: SurfaceLight,
