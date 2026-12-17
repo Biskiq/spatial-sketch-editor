@@ -25,7 +25,13 @@ const NON_HEAVY_PREFIXES = [
 	'apps/editor/src/lib/experience/',
 	'apps/editor/src/lib/platform/',
 	'apps/editor/src/lib/visitor/',
-	'apps/api/',
+];
+
+const NON_HEAVY_TEST_PREFIXES = [
+	'apps/editor/tests/lib/authoring/',
+	'apps/editor/tests/lib/experience/',
+	'apps/editor/tests/lib/platform/',
+	'apps/editor/tests/lib/visitor/',
 ];
 
 function isDocsAllowed(path) {
@@ -60,9 +66,12 @@ export function classify(paths) {
 		}
 		if (path.startsWith('apps/editor/')) {
 			runEditor = true;
-			// Confined non-heavy areas stay light; heavy owners and unknown paths
-			// (including tests and editor configs) fail closed into heavy.
-			if (!NON_HEAVY_PREFIXES.some((prefix) => path.startsWith(prefix))) runHeavy = true;
+			// Confined non-heavy areas and their unit tests stay light; heavy
+			// tests, shared helpers/kit/configs and unknown paths fail closed.
+			const nonHeavySource = NON_HEAVY_PREFIXES.some((prefix) => path.startsWith(prefix));
+			const confinedTest = NON_HEAVY_TEST_PREFIXES.some((prefix) => path.startsWith(prefix));
+			const heavyTest = path.endsWith('.heavy.test.ts');
+			if (!nonHeavySource && (!confinedTest || heavyTest)) runHeavy = true;
 			continue;
 		}
 		if (path.startsWith('packages/')) {

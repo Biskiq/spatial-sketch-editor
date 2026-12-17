@@ -104,6 +104,8 @@ jobs:
         run: npm run lint:ci
       - name: Documentation references
         run: npm run check:docs
+      - name: Harness classifier tests
+        run: npm run test:harness
       - name: Typechecks
         run: |
           npm run check
@@ -177,6 +179,8 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: Fetch main baseline
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -289,7 +293,10 @@ jobs:
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - run: npm run build
       - run: npm test
-      - run: npm run test:api
+      - name: Prove the shard inventory
+        run: node tools/harness/api-shards.mjs
+      - name: Run the DB shards
+        run: node tools/harness/run-api-shards.mjs
 
   merge-gate:
     name: merge gate

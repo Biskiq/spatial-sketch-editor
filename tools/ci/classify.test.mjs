@@ -34,7 +34,10 @@ test('editor heavy owners run editor and heavy but not API', () => {
 		'apps/editor/src/lib/content/a.ts',
 		'apps/editor/src/lib/render/a.ts',
 		'apps/editor/tests/lib/render/diffuse/x.heavy.test.ts',
+		'apps/editor/tests/helpers/foo.ts',
+		'apps/editor/tests/kit/foo.ts',
 		'apps/editor/package.json',
+		'apps/editor/vitest.fast.config.ts',
 	]) {
 		assert.deepEqual(
 			classify([path]),
@@ -74,6 +77,36 @@ test('confined authoring, routes, experience, platform and visitor paths skip he
 		assert.deepEqual(
 			classify([path]),
 			{ docs_only: false, run_editor: true, run_api: false, run_heavy: false },
+			path,
+		);
+	}
+});
+
+test('confined non-heavy unit tests skip heavy', () => {
+	for (const path of [
+		'apps/editor/tests/lib/authoring/a.test.ts',
+		'apps/editor/tests/lib/experience/a.test.ts',
+		'apps/editor/tests/lib/platform/a.test.ts',
+		'apps/editor/tests/lib/visitor/a.test.ts',
+	]) {
+		assert.deepEqual(
+			classify([path]),
+			{ docs_only: false, run_editor: true, run_api: false, run_heavy: false },
+			path,
+		);
+	}
+});
+
+test('heavy tests under confined prefixes still run heavy', () => {
+	for (const path of [
+		'apps/editor/tests/lib/authoring/a.heavy.test.ts',
+		'apps/editor/tests/lib/experience/a.heavy.test.ts',
+		'apps/editor/tests/lib/platform/a.heavy.test.ts',
+		'apps/editor/tests/lib/visitor/a.heavy.test.ts',
+	]) {
+		assert.deepEqual(
+			classify([path]),
+			{ docs_only: false, run_editor: true, run_api: false, run_heavy: true },
 			path,
 		);
 	}
