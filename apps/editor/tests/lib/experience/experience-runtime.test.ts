@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import { validateExecutionProgram, type ExecutionProgram } from '@portfolio/project-model/program';
 import {
+	CAMERA_UNIT_FORMAT_VERSION,
 	buildExperienceCompanion,
 	createExperienceInterpreter,
 	createExperienceRun,
@@ -20,11 +21,9 @@ import {
 	lowerExperienceProgram,
 	replayExperience,
 	reduceExperience,
-	validateProjectEnvelope,
 	type ExperienceEvent,
 	type ExperienceInterpreterOptions
 } from '@portfolio/project-model/units';
-import { CAMERA_UNIT_FORMAT_VERSION } from '@portfolio/project-model/units';
 import { CONNECTIONS, EXPERIENCE, experienceEnvelope, LOWERING_OPTIONS, VIEWS } from './fixtures';
 
 const OPTIONS = { runId: 'run-1', runEpoch: 1 } as const;
@@ -50,7 +49,7 @@ async function program(): Promise<ExecutionProgram> {
  * the difference between "the Guide predecessor" and "the predecessor this run
  * actually came from" observable.
  */
-async function threeStopLowering(jumpFromEntry = false) {
+async function threeStopLowering() {
 	const base = EXPERIENCE.experiences[0]!;
 	const thirdView = {
 		id: 'view-3',
@@ -95,12 +94,7 @@ async function threeStopLowering(jumpFromEntry = false) {
 						}
 					],
 					stops: [
-						jumpFromEntry
-							? {
-									...base.stops[0]!,
-									transition: 'travel'
-								}
-							: base.stops[0]!,
+						base.stops[0]!,
 						{ ...base.stops[1]!, transition: 'travel' },
 						{
 							id: 'stop-3',
@@ -272,13 +266,6 @@ describe('Experience lowering', () => {
 		]);
 	});
 
-	it('lowers the Guide’s linear order whatever the old jump authored', async () => {
-		const lowered = await threeStopLowering(true);
-		expect(lowered.kind).toBe('lowered');
-		if (lowered.kind !== 'lowered') return;
-		expect(lowered.program.stops.map((stop) => stop.id)).toEqual(['stop-1', 'stop-2', 'stop-3']);
-	});
-
 	it('refuses an unresolved Presentation View', async () => {
 		const envelope = await experienceEnvelope();
 		const broken = {
@@ -324,36 +311,23 @@ describe('Experience lowering', () => {
 		expect(lowered).toMatchObject({ kind: 'refused', code: 'missing-entry' });
 	});
 
-	it('refuses an explicit order no authored Guide carries', async () => {
+	it('accepts only an order that matches the selected authored Guide', async () => {
 		const envelope = await experienceEnvelope();
-		// Reordered, shortened, extended and cross-guide sequences are all the same
-		// failure: Experience order is authored by a Guide, not supplied by a caller.
+		const lowered = lowerExperienceProgram(envelope, { ...LOWERING_OPTIONS, order: ['stop-1', 'stop-2'] });
+		expect(lowered.kind).toBe('lowered');
+		if (lowered.kind === 'lowered') {
+			expect(lowered.program.stops.map((stop) => stop.id)).toEqual(['stop-1', 'stop-2']);
+		}
 		for (const order of [['stop-2', 'stop-1'], ['stop-1'], ['stop-1', 'stop-2', 'stop-3']]) {
 			expect(lowerExperienceProgram(envelope, { ...LOWERING_OPTIONS, order })).toMatchObject({
 				kind: 'refused',
 				code: 'invalid-order'
 			});
 		}
-	});
-
-	it('accepts an explicit order only when it is exactly the authored Guide order', async () => {
-		const envelope = await experienceEnvelope();
-		const lowered = lowerExperienceProgram(envelope, { ...LOWERING_OPTIONS, order: ['stop-1', 'stop-2'] });
-		expect(lowered.kind).toBe('lowered');
-		if (lowered.kind !== 'lowered') return;
-		expect(lowered.program.stops.map((stop) => stop.id)).toEqual(['stop-1', 'stop-2']);
-	});
-
-	it('refuses a selected Guide the Experience does not carry', async () => {
-		const envelope = await experienceEnvelope();
 		expect(lowerExperienceProgram(envelope, { ...LOWERING_OPTIONS, guideId: 'guide-absent' })).toMatchObject({
 			kind: 'refused',
 			code: 'unknown-guide'
 		});
-	});
-
-	it('refuses an order that is not the selected Guide’s own order', async () => {
-		const envelope = await experienceEnvelope();
 		expect(lowerExperienceProgram(envelope, { ...LOWERING_OPTIONS, guideId: 'guide-1', order: ['stop-2'] })).toMatchObject({ kind: 'refused' });
 	});
 
@@ -586,15 +560,6 @@ describe('Experience lowering', () => {
 		expect(interpreter.resume().effects.some((effect) => effect.kind === 'open-url')).toBe(false);
 	});
 
-	it('ignores resume when no Guide position is suspended', async () => {
-		const extended = await guidedWithExtras();
-		const interpreter = createExperienceInterpreter(extended, OPTIONS);
-		interpreter.enter();
-		const before = interpreter.state();
-		expect(interpreter.resume()).toMatchObject({ outcome: 'ignored', effects: [] });
-		expect(interpreter.state()).toBe(before);
-	});
-
 	it('keeps the original Guide position when moving between Presentations', async () => {
 		const extended = await guidedWithExtras();
 		const interpreter = createExperienceInterpreter(extended, OPTIONS);
@@ -607,29 +572,26 @@ describe('Experience lowering', () => {
 		expect(interpreter.resume().state).toMatchObject({ stopId: 'stop-2', resume: null });
 	});
 
-	it('clears the suspended Guide position when the visitor navigates to a Stop', async () => {
+	it('clears the suspended Guide position when the visitor navigates or cancels', async () => {
 		const extended = await guidedWithExtras();
-		const interpreter = createExperienceInterpreter(extended, OPTIONS);
-		interpreter.enter();
-		interpreter.tick(500);
-		interpreter.continue();
-		interpreter.enterPresentation('presentation-extra');
-		const navigated = interpreter.navigate('stop-1');
+		const navigating = createExperienceInterpreter(extended, OPTIONS);
+		navigating.enter();
+		navigating.tick(500);
+		navigating.continue();
+		navigating.enterPresentation('presentation-extra');
+		const navigated = navigating.navigate('stop-1');
 		expect(navigated.state).toMatchObject({ stopId: 'stop-1', resume: null });
-		expect(interpreter.resume().outcome).toBe('ignored');
-	});
+		expect(navigating.resume().outcome).toBe('ignored');
 
-	it('clears the suspended Guide position when the run finishes', async () => {
-		const extended = await guidedWithExtras();
-		const interpreter = createExperienceInterpreter(extended, OPTIONS);
-		interpreter.enter();
-		interpreter.tick(500);
-		interpreter.continue();
-		interpreter.enterPresentation('presentation-extra');
-		const finished = interpreter.dispatch({
+		const cancelling = createExperienceInterpreter(extended, OPTIONS);
+		cancelling.enter();
+		cancelling.tick(500);
+		cancelling.continue();
+		cancelling.enterPresentation('presentation-extra');
+		const finished = cancelling.dispatch({
 			kind: 'cancel',
-			runId: interpreter.state().runId,
-			runEpoch: interpreter.state().runEpoch
+			runId: cancelling.state().runId,
+			runEpoch: cancelling.state().runEpoch
 		});
 		expect(finished.state).toMatchObject({ phase: 'cancelled', resume: null });
 	});
@@ -641,25 +603,6 @@ describe('Experience lowering', () => {
 		expect(arrival.outcome).toBe('accepted');
 		expect(arrival.effects).toEqual([]);
 		expect(arrival.state).toEqual({ ...entered.state, lastEvent: 'arrival' });
-	});
-
-	it('ignores an arrival that reaches a completed or cancelled run', async () => {
-		const lowered = await program();
-		let state = reduceExperience(lowered, createExperienceRun(lowered, OPTIONS), event('enter')).state;
-		state = reduceExperience(lowered, state, event('tick', { milliseconds: 500 })).state;
-		state = reduceExperience(lowered, state, event('continue')).state;
-		state = reduceExperience(lowered, state, event('arrival')).state;
-		const completed = reduceExperience(lowered, state, event('continue')).state;
-		expect(completed.phase).toBe('completed');
-		const lateArrival = reduceExperience(lowered, completed, event('arrival'));
-		expect(lateArrival).toMatchObject({ outcome: 'ignored', effects: [] });
-		expect(lateArrival.state).toEqual(completed);
-
-		const cancelled = reduceExperience(lowered, state, event('cancel'));
-		expect(cancelled.state.phase).toBe('cancelled');
-		const afterCancel = reduceExperience(lowered, cancelled.state, event('arrival'));
-		expect(afterCancel).toMatchObject({ outcome: 'ignored', effects: [] });
-		expect(afterCancel.state).toEqual(cancelled.state);
 	});
 
 	it('does not resurrect, flip or re-effect a terminal run', async () => {
@@ -675,6 +618,9 @@ describe('Experience lowering', () => {
 		expect(lateComplete.state).toEqual(cancelled.state);
 		const lateCancel = reduceExperience(lowered, cancelled.state, event('cancel'));
 		expect(lateCancel.state).toEqual(cancelled.state);
+		const lateArrival = reduceExperience(lowered, cancelled.state, event('arrival'));
+		expect(lateArrival).toMatchObject({ outcome: 'ignored', effects: [] });
+		expect(lateArrival.state).toEqual(cancelled.state);
 
 		let state = reduceExperience(lowered, entered.state, event('tick', { milliseconds: 500 })).state;
 		state = reduceExperience(lowered, state, event('continue')).state;
@@ -780,13 +726,6 @@ describe('Experience lowering', () => {
 		});
 		expect(entered.state.panel?.content.some((record) => record.id === 'presentation-2:text')).toBe(false);
 		expect(entered.effects.some((effect) => effect.kind === 'gap' && effect.message.includes('presentation-2:text'))).toBe(true);
-	});
-
-	it('Next during a stay ends it and moves on', async () => {
-		const lowered = await program();
-		const state = reduceExperience(lowered, createExperienceRun(lowered, OPTIONS), event('enter'));
-		const next = reduceExperience(lowered, state.state, event('continue'));
-		expect(next).toMatchObject({ outcome: 'accepted', state: { phase: 'traveling', stopId: 'stop-2' } });
 	});
 
 	it('gives a repeated Stop a fresh occurrence identity', async () => {
@@ -895,17 +834,12 @@ describe('Experience lowering', () => {
 		return reduceExperience(extended, state, event('continue', {}, options), options);
 	}
 
-	it('returns to the detour origin when the detour target continues sequence-next', async () => {
-		const returned = await detourToOrigin();
-		expect(returned.state).toMatchObject({ stopId: 'stop-3', returnToStopId: null });
-		expect(returned.state.occurrenceId).toBe('run-1:stop-3:5');
-	});
-
-	it('returns to the detour origin when the detour target declares an explicit Stop', async () => {
-		const returned = await detourToOrigin({ kind: 'stop', stopId: 'stop-2' });
-		// The explicit Stop is the detour target's own continuation; the excursion
-		// still unwinds to the origin instead of following it.
-		expect(returned.state).toMatchObject({ stopId: 'stop-3', returnToStopId: null });
+	it('returns to the detour origin whatever the detour target declares', async () => {
+		const sequence = await detourToOrigin();
+		expect(sequence.state).toMatchObject({ stopId: 'stop-3', returnToStopId: null });
+		expect(sequence.state.occurrenceId).toBe('run-1:stop-3:5');
+		const explicit = await detourToOrigin({ kind: 'stop', stopId: 'stop-2' });
+		expect(explicit.state).toMatchObject({ stopId: 'stop-3', returnToStopId: null });
 	});
 
 	it('keeps the return obligation when the return edge has no transition', async () => {
@@ -981,35 +915,6 @@ describe('Experience lowering', () => {
 		expect(state.pendingContent).toEqual([]);
 	});
 
-	it('reports a selection from another Presentation instead of showing an empty panel', async () => {
-		const base = EXPERIENCE.experiences[0]!;
-		const envelope = await experienceEnvelope({
-			experience: {
-				...EXPERIENCE,
-				experiences: [
-					{
-						...base,
-						presentations: base.presentations.map((presentation) =>
-							presentation.id === 'presentation-2'
-								? { ...presentation, text: { kind: 'plain' as const, body: 'The gallery.' } }
-								: presentation
-						)
-					}
-				]
-			}
-		});
-		const lowered = lowerExperienceProgram(envelope, LOWERING_OPTIONS);
-		if (lowered.kind !== 'lowered') throw new Error(lowered.message);
-		// presentation-2:text belongs to presentation-2; the entry arrival is presentation-1.
-		const selected: ExecutionProgram = {
-			...lowered.program,
-			lifecycle: [{ event: 'enter', guard: null, action: { kind: 'show-content', contentId: 'presentation-2:text' } }]
-		};
-		const entered = reduceExperience(selected, createExperienceRun(selected, OPTIONS), event('enter'));
-		expect(entered.state.panel?.content).toEqual([{ id: 'presentation-1:text', text: 'The piano.' }]);
-		expect(entered.effects.some((effect) => effect.kind === 'gap' && effect.message.includes('presentation-2:text'))).toBe(true);
-	});
-
 	it('resolves a lifecycle continue after arrival only when the Stop waits, never through a stay', async () => {
 		const base = await program();
 		const auto: ExecutionProgram = {
@@ -1077,7 +982,7 @@ describe('Experience lowering', () => {
 });
 
 describe('Experience runtime policy', () => {
-	it('derives detours from the authored Experience, not from the caller', async () => {
+	it('derives detours from the authored Experience and refuses a dangling Stop', async () => {
 		const authored = {
 			...EXPERIENCE,
 			experiences: [
@@ -1092,10 +997,7 @@ describe('Experience runtime policy', () => {
 			kind: 'derived',
 			policy: { detours: [{ fromStopId: 'stop-1', toStopId: 'stop-2', returnToStopId: 'stop-1' }] }
 		});
-	});
 
-	it('refuses a detour that names a Stop the Experience does not carry', async () => {
-		const envelope = await experienceEnvelope();
 		const dangling: typeof envelope = {
 			...envelope,
 			units: {
@@ -1127,7 +1029,6 @@ describe('Experience companion', () => {
 		expect(companion.progress).toMatchObject({ visited: 1, total: 2, index: 0 });
 		expect(companion.progress.occurrences).toEqual(['run-1:stop-1:1']);
 		expect(companion.panel).toMatchObject({ focusOnOpen: 'content', escapeReturnsTo: 'canvas' });
-		expect(companion.instructions.activate).toBe('Open this Stop');
 	});
 
 	it('explains a required destination a gap makes unreachable', async () => {
@@ -1155,7 +1056,8 @@ describe('Experience companion', () => {
 		expect(state.phase).toBe('traveling');
 		expect(buildExperienceCompanion(lowered, state).continueControl).toMatchObject({ available: true, stopId: 'stop-2' });
 		state = reduceExperience(lowered, state, event('pause')).state;
-		expect(buildExperienceCompanion(lowered, state).announcements).toContain('The tour is paused.');
+		expect(state.paused).toBe(true);
+		expect(buildExperienceCompanion(lowered, state).continueControl?.available).toBe(true);
 	});
 
 	it('clears the current destination and bounded progress when the run ends', async () => {

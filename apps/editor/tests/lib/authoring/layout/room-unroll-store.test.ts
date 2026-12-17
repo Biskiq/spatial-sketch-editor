@@ -18,6 +18,8 @@ import {
 } from '$lib/authoring/layout/room-unroll-store.svelte';
 import { buildRoomUnrollStrip, isRoomUnrollStrip } from '$lib/layout/room-unroll';
 
+import { pressRoomUnroll } from '$lib/authoring/stage/route/room-unroll-press';
+
 import { layoutEnclosure } from '../../../kit';
 
 const POINTS = [
@@ -166,5 +168,42 @@ describe('Room Unroll rebuild application', () => {
 
 		applyRoomUnrollRebuild({ kind: 'end', reason: 'not-a-strip' });
 		expect(roomUnroll.state).toBeNull();
+	});
+});
+
+describe('Room Unroll press routing', () => {
+	it('passes the press through when no strip is open', () => {
+		roomUnroll.clear();
+		const select = vi.fn();
+		const refuse = vi.fn();
+
+		const handled = pressRoomUnroll(
+			{ selectSubject: select, press: { refuse } },
+			{} as PointerEvent,
+			{} as never,
+		);
+
+		expect(handled).toBe(false);
+		expect(select).not.toHaveBeenCalled();
+		expect(refuse).not.toHaveBeenCalled();
+	});
+
+	it('passes the press through in Plan, where the strip draws nothing', () => {
+		// The reading survives a 2D/3D switch, so a live strip can exist behind a
+		// Plan frame. An invisible band must never take the Plan's pick.
+		roomUnroll.enter({ roomId: 'room', strip: { panels: [] } } as never);
+		const select = vi.fn();
+		const refuse = vi.fn();
+
+		const handled = pressRoomUnroll(
+			{ selectSubject: select, press: { refuse } },
+			{} as PointerEvent,
+			{ settledReading: 'plan' } as never,
+		);
+
+		expect(handled).toBe(false);
+		expect(select).not.toHaveBeenCalled();
+		expect(refuse).not.toHaveBeenCalled();
+		roomUnroll.clear();
 	});
 });

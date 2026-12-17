@@ -1,7 +1,8 @@
 /**
  * The doubled Canvas boundary for the mounted Stage-shell counting tests.
  *
- * `@threlte/core` is mocked to this module in `stage-counting.test.ts`. The
+ * `@threlte/core` is mocked to this module by the mounted Stage-shell counting
+ * tests. The
  * components under test are the real StagePaper and StageShadowTriggers; only
  * the Canvas, its renderer and its scheduling are replaced. The renderer here is
  * an ordinary object with a `render` method: the production invalidation

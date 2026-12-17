@@ -16,6 +16,8 @@ import { createFinishPlanners } from '@portfolio/project-model/scene-planning';
 import { createFinishAuthoring } from '$lib/authoring/look/finish-authoring.svelte';
 import { libraryWorldTargetOf } from '$lib/authoring/library/library-target';
 import type { LibraryItemDraft } from '$lib/authoring/library/library-draft';
+import { createTransferAttempt, type ItemDraftInput } from '$lib/authoring/library/library-transfer-attempt';
+import type { DraftTargets } from '$lib/authoring/materials/material-set';
 import type { Recipe } from '@portfolio/project-model/materials';
 import { createMemoryPaintPreferences } from '$lib/authoring/look/paint-preferences';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
@@ -567,5 +569,25 @@ describe('T2.S8 U5 — Library service', () => {
 		expect(fx.accepted).toEqual([]);
 		expect(fx.finishes.libraryDraft?.item?.contentId).toBe(`sha256-${'d'.repeat(64)}`);
 	});
+});
 
+describe('saved-item transfer attempt identity', () => {
+	const input: ItemDraftInput = {
+		itemId: 'item-1',
+		contentId: 'content-1',
+		recipeHash: 'recipe-hash',
+		name: 'Linen',
+		recipe: { id: 'linen' } as unknown as ItemDraftInput['recipe']
+	};
+	const targets: DraftTargets = { entityIds: ['e1'], surfaces: [] };
+
+	it('reuses the id on retry and settles into a new attempt for a changed edit or reach', () => {
+		const attempt = createTransferAttempt();
+		const first = attempt.id(input, targets);
+		expect(attempt.id(input, targets)).toBe(first);
+		expect(attempt.id({ ...input, name: 'Linen 2' }, targets)).not.toBe(first);
+		expect(attempt.id(input, { entityIds: ['e2'], surfaces: [] })).not.toBe(first);
+		attempt.settle();
+		expect(attempt.id(input, targets)).not.toBe(first);
+	});
 });

@@ -13,15 +13,24 @@
  *    opening-free solid spans and thickness; a route above the Wall clears.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain } from '@portfolio/layout-core/wall';
 import { routeCrossesWall } from '@portfolio/layout-core/world';
-import { computeEnvelopeSourceContentId, lowerExperienceProgram, prepareUnitRuntime, readUnitEnvelopeForSave, serializeProjectEnvelope, type ProjectEnvelope } from '@portfolio/project-model/units';
-import { createUnitAcceptanceProfile } from '@portfolio/project-model/units/planning';
+import {
+	computeEnvelopeSourceContentId,
+	lowerExperienceProgram,
+	prepareUnitRuntime,
+	readUnitEnvelopeForSave,
+	serializeProjectEnvelope,
+	skyFromPreset,
+	type ProjectEnvelope
+} from '@portfolio/project-model/units';
+import {
+	SCENE_ENVIRONMENT_SET_KIND,
+	createSceneEnvironmentSetPlanner,
+	createUnitAcceptanceProfile
+} from '@portfolio/project-model/units/planning';
 import { createAcceptanceCoordinator } from '$lib/authoring/f4/acceptance-coordinator';
-import { skyFromPreset } from '@portfolio/project-model/units';
-import { createSceneEnvironmentSetPlanner, SCENE_ENVIRONMENT_SET_KIND } from '@portfolio/project-model/units/planning';
 import { cameraConnectionCreateIntent, cameraConnectionUpdateIntent } from '$lib/authoring/experience/commands-presentation';
 import { captureBindIntent, stopUpdateIntent } from '$lib/authoring/experience/commands-structure';
 import { capturedViewPose } from '$lib/authoring/experience/commands-references';

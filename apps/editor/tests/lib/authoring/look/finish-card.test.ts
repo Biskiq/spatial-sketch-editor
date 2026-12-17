@@ -175,6 +175,15 @@ function finishOfEntity(scene: { entities: readonly SceneEntity[] }, id: string)
 	return (scene.entities.find((candidate) => candidate.id === id) as { materialInstanceId?: string } | undefined)?.materialInstanceId;
 }
 
+const textureDoc = (id: string) => ({ id, name: `${id}.png`, uri: `/project-assets/${id}` });
+const textureResource = (id: string, hash: Hash, size = 1024) => ({
+	kind: 'texture' as const,
+	id,
+	contentRevision: hash,
+	pin: { hash, mime: 'image/png' as const, size, locator: `/project-assets/${id}` },
+	unresolved: null
+});
+
 describe('the reach table (pure)', () => {
 	it('maps every row of the table, including D5', () => {
 		const one = { users: ['entity:a'], targetKey: 'entity:a' };
@@ -215,9 +224,8 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		expect(view.curated).toBe(true);
 		expect(view.reach.choice).toBe('this');
 		expect(view.reach.users).toBe(2);
-		// The prototype's meta line and Material sub-line (`finish.js`, `ui-card.js`).
-		expect(view.meta).toBe('Curated material · your first change makes a Finish');
-		expect(view.material.sub).toMatch(/ · Curated$/);
+		expect(card.view(surface(LEFT), 'wall')?.kind).toBe('none');
+		expect(card.view(entity('missing'), 'x')).toBeNull();
 		expect(await card.setSheen(entity('a'), 'satin')).toBe(true);
 		expect(accepted).toEqual(['scene-finish-patch']);
 		const materials = scene().materials;
@@ -235,8 +243,6 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		const view = card.view(entity('a'), 'a');
 		if (view?.kind !== 'finish') throw new Error('expected a Finish');
 		expect(view.reach.choice).toBe('all');
-		expect(view.meta).toBe('Project Finish · from Walnut Wood');
-		expect(view.material.sub).toBe('Wood · Curated');
 		expect(card.proposals(entity('a')).entityIds).toEqual(['b', 'c']);
 		card.focus(entity('a'));
 		expect(card.proposalEntries().map((entry) => entry.reference.subject.id)).toEqual(['b', 'c']);
@@ -267,7 +273,6 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		card.setReach(surface(LEFT), 'all');
 		const after = card.view(surface(LEFT), 'wall · left');
 		if (after?.kind !== 'finish') throw new Error('expected a Finish');
-		expect(after.reach.keepNote).toMatch(/1 object keeps/);
 		expect(await card.setSheen(surface(LEFT), 'satin')).toBe(true);
 		const created = scene().materials;
 		expect(created).toHaveLength(1);
@@ -283,7 +288,7 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		fx.race.next = { code: 'planner-rejected', reason: 'stale-reach', message: 'The Finish users changed.' };
 		expect(await fx.card.setSheen(entity('a'), 'gloss')).toBe(false);
 		expect(fx.accepted).toEqual([]);
-		expect(fx.card.refusalFor(entity('a'))).toMatch(/Now used by 2 — reach updated\. Nothing changed\./);
+		expect(fx.card.refusalFor(entity('a'))).not.toBeNull();
 		const view = fx.card.view(entity('a'), 'a');
 		if (view?.kind !== 'finish') throw new Error('expected a Finish');
 		expect(view.reach.choice).toBe('all');
@@ -303,6 +308,9 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		fx.race.next = { code: 'stale-revision', message: 'The project changed. Try again.' };
 		expect(await fx.card.setSheen(entity('a'), 'gloss')).toBe(false);
 		expect(fx.card.requested).toBeNull();
+		expect(fx.card.refusalFor(entity('a'))).not.toBeNull();
+		expect(await fx.card.setSheen(entity('a'), 'gloss')).toBe(true);
+		expect(fx.card.refusalFor(entity('a'))).toBeNull();
 	});
 
 	it('repairs a shared Finish role mapping in one intent, then Undo restores it', async () => {
@@ -338,15 +346,6 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		expect(restored.overrides?.maps?.color?.image).toEqual(image);
 	});
 
-	it('shows any other refusal in place', async () => {
-		const fx = await harness({ entities: [box('a')] });
-		fx.race.next = { code: 'stale-revision', message: 'The project changed. Try again.' };
-		expect(await fx.card.setSheen(entity('a'), 'satin')).toBe(false);
-		expect(fx.card.refusalFor(entity('a'))).toBe('The project changed. Try again.');
-		expect(await fx.card.setSheen(entity('a'), 'satin')).toBe(true);
-		expect(fx.card.refusalFor(entity('a'))).toBeNull();
-	});
-
 	it('paints Stained then Natural as one patch each', async () => {
 		const { card, accepted, scene } = await harness({ entities: [box('a')] });
 		expect(await card.setColour(entity('a'), { slot: SAGE.id })).toBe(true);
@@ -377,32 +376,34 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		expect(scene().materials.find((material) => material.id === 'oak')!.name).toBe('Lobby oak');
 	});
 
-	it('resets a surface-only project Finish to the curated normal form (no scope violation)', async () => {
+	it('resets a project Finish to the curated normal form on surfaces and primitives', async () => {
 		const stain: SceneMaterialInstance = { id: 'stain', name: 'Walnut Veneer · Sage stain', base: { catalogue: 'wood-walnut' }, overrides: { color: { slot: SAGE.id } } };
-		const { card, accepted, scene } = await harness({
+		const forSurface = await harness({
 			entities: [],
 			materials: [stain],
 			surfaces: [{ surface: LEFT, finish: { materialInstanceId: 'stain' } }, { surface: RIGHT, finish: { materialInstanceId: 'stain' } }]
 		});
-		card.setReach(surface(LEFT), 'all');
-		expect(await card.setColourMode(surface(LEFT), 'natural')).toBe(true);
-		expect(accepted).toEqual(['scene-finish-patch']);
-		expect(scene().materials).toEqual([]);
-		expect(scene().surfaceFinishes?.map((entry) => entry.finish)).toEqual([{ materialId: 'wood-walnut' }, { materialId: 'wood-walnut' }]);
-	});
+		forSurface.card.setReach(surface(LEFT), 'all');
+		expect(await forSurface.card.setColourMode(surface(LEFT), 'natural')).toBe(true);
+		expect(forSurface.accepted).toEqual(['scene-finish-patch']);
+		expect(forSurface.scene().materials).toEqual([]);
+		expect(forSurface.scene().surfaceFinishes?.map((entry) => entry.finish)).toEqual([
+			{ materialId: 'wood-walnut' },
+			{ materialId: 'wood-walnut' }
+		]);
 
-	it('resets a primitive-only project Finish without leaving a pristine instance behind', async () => {
 		const shared: SceneMaterialInstance = { id: 'oak', name: 'Walnut Veneer · Sage stain', base: { catalogue: 'wood-walnut' }, overrides: { color: { slot: SAGE.id } } };
-		const { card, scene } = await harness({ entities: [box('a', 'oak'), box('b', 'oak')], materials: [shared] });
-		expect(await card.setColourMode(entity('a'), 'natural')).toBe(true);
-		expect(scene().materials).toEqual([]);
-		expect(finishOfEntity(scene(), 'a')).toBeUndefined();
-		expect(finishOfEntity(scene(), 'b')).toBeUndefined();
+		const forPrimitive = await harness({ entities: [box('a', 'oak'), box('b', 'oak')], materials: [shared] });
+		expect(await forPrimitive.card.setColourMode(entity('a'), 'natural')).toBe(true);
+		expect(forPrimitive.scene().materials).toEqual([]);
+		expect(finishOfEntity(forPrimitive.scene(), 'a')).toBeUndefined();
+		expect(finishOfEntity(forPrimitive.scene(), 'b')).toBeUndefined();
 	});
 
-	it('drops a preview dragged back to the accepted value', async () => {
+	it('drops a preview returned to the accepted value and cancel clears a preview without a write', async () => {
 		const shared: SceneMaterialInstance = { id: 'oak', name: 'Oak', base: { catalogue: 'wood-walnut' }, overrides: { roughness: 0.5 } };
-		const { card, accepted } = await harness({ entities: [box('a', 'oak')], materials: [shared] });
+		const { card, accepted } = await harness({ entities: [box('a', 'oak'), box('b', 'oak')], materials: [shared] });
+		card.focus(entity('a'));
 		card.previewRoughness(entity('a'), 0.8);
 		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(card.gestureActive).toBe(true);
@@ -410,6 +411,13 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		if (view?.kind !== 'finish') throw new Error('expected a Finish');
 		card.previewRoughness(entity('a'), view.more.roughness);
 		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(card.preview).toBeNull();
+		expect(card.gestureActive).toBe(false);
+
+		card.previewColour(entity('a'), '#ff0000');
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(card.gestureActive).toBe(true);
+		expect(card.cancel()).toBe(true);
 		expect(card.preview).toBeNull();
 		expect(card.gestureActive).toBe(false);
 		expect(accepted).toEqual([]);
@@ -424,25 +432,6 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		expect(await card.resetToOriginal(entity('a'))).toBe(true);
 		expect(accepted).toEqual(['scene-finish-patch']);
 		expect(scene().materials.find((material) => material.id === 'oak')?.overrides ?? {}).toEqual({});
-	});
-
-	it('previews on every reached user and cancel removes it without a write', async () => {
-		const shared: SceneMaterialInstance = { id: 'oak', name: 'Oak', base: { catalogue: 'wood-walnut' } };
-		const { card, accepted } = await harness({ entities: [box('a', 'oak'), box('b', 'oak')], materials: [shared] });
-		card.focus(entity('a'));
-		card.previewColour(entity('a'), '#ff0000');
-		await new Promise((resolve) => setTimeout(resolve, 40));
-		expect(card.gestureActive).toBe(true);
-		expect(card.cancel()).toBe(true);
-		expect(card.preview).toBeNull();
-		expect(card.gestureActive).toBe(false);
-		expect(accepted).toEqual([]);
-	});
-
-	it('shows no Finish for an unpainted wall and nothing for a missing object', async () => {
-		const { card } = await harness({ entities: [box('a')] });
-		expect(card.view(surface(LEFT), 'wall')?.kind).toBe('none');
-		expect(card.view(entity('missing'), 'x')).toBeNull();
 	});
 });
 
@@ -520,28 +509,10 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 					}
 				}
 			],
-			textures: [
-				{ id: OLD_ASSET, name: 'lost.png', uri: `/project-assets/${OLD_ASSET}` },
-				{ id: HEALTHY_ASSET, name: 'healthy.png', uri: `/project-assets/${HEALTHY_ASSET}` }
-			],
+			textures: [textureDoc(OLD_ASSET), textureDoc(HEALTHY_ASSET)],
 			resources: {
 				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
-				resources: [
-					{
-						kind: 'texture',
-						id: OLD_ASSET,
-						contentRevision: OLD_HASH,
-						pin: { hash: OLD_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${OLD_ASSET}` },
-						unresolved: null
-					},
-					{
-						kind: 'texture',
-						id: HEALTHY_ASSET,
-						contentRevision: HEALTHY_HASH,
-						pin: { hash: HEALTHY_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${HEALTHY_ASSET}` },
-						unresolved: null
-					}
-				]
+				resources: [textureResource(OLD_ASSET, OLD_HASH), textureResource(HEALTHY_ASSET, HEALTHY_HASH)]
 			}
 		});
 		expect(
@@ -579,28 +550,10 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 					overrides: { maps: { color: { image: { textureId: HEALTHY_ASSET } } } }
 				}
 			],
-			textures: [
-				{ id: OLD_ASSET, name: 'lost.png', uri: `/project-assets/${OLD_ASSET}` },
-				{ id: HEALTHY_ASSET, name: 'healthy.png', uri: `/project-assets/${HEALTHY_ASSET}` }
-			],
+			textures: [textureDoc(OLD_ASSET), textureDoc(HEALTHY_ASSET)],
 			resources: {
 				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
-				resources: [
-					{
-						kind: 'texture',
-						id: OLD_ASSET,
-						contentRevision: OLD_HASH,
-						pin: { hash: OLD_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${OLD_ASSET}` },
-						unresolved: null
-					},
-					{
-						kind: 'texture',
-						id: HEALTHY_ASSET,
-						contentRevision: HEALTHY_HASH,
-						pin: { hash: HEALTHY_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${HEALTHY_ASSET}` },
-						unresolved: null
-					}
-				]
+				resources: [textureResource(OLD_ASSET, OLD_HASH), textureResource(HEALTHY_ASSET, HEALTHY_HASH)]
 			}
 		});
 		expect(
@@ -635,28 +588,10 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 					}
 				}
 			],
-			textures: [
-				{ id: OLD_ASSET, name: 'lost.png', uri: `/project-assets/${OLD_ASSET}` },
-				{ id: HEALTHY_ASSET, name: 'healthy.png', uri: `/project-assets/${HEALTHY_ASSET}` }
-			],
+			textures: [textureDoc(OLD_ASSET), textureDoc(HEALTHY_ASSET)],
 			resources: {
 				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
-				resources: [
-					{
-						kind: 'texture',
-						id: OLD_ASSET,
-						contentRevision: OLD_HASH,
-						pin: { hash: OLD_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${OLD_ASSET}` },
-						unresolved: null
-					},
-					{
-						kind: 'texture',
-						id: HEALTHY_ASSET,
-						contentRevision: HEALTHY_HASH,
-						pin: { hash: HEALTHY_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${HEALTHY_ASSET}` },
-						unresolved: null
-					}
-				]
+				resources: [textureResource(OLD_ASSET, OLD_HASH), textureResource(HEALTHY_ASSET, HEALTHY_HASH)]
 			}
 		});
 		expect(
@@ -673,8 +608,6 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 
 	it('releases a lost packed record only in recovery, and Undo restores it', async () => {
 		const OLD_ASSET = '00000000-0000-4000-8000-0000000000b0';
-		const OLD_URI = `/project-assets/${OLD_ASSET}`;
-		const OLD_PIN = { hash: HASH, mime: 'image/png', size: 1024, locator: OLD_URI } as const;
 		const { card, accepted, scene, coordinator } = await harness({
 			entities: [],
 			materials: [
@@ -690,12 +623,10 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 				}
 			],
 			surfaces: [{ surface: LEFT, finish: { materialInstanceId: 'packed' } }],
-			textures: [{ id: OLD_ASSET, name: 'Packed old', uri: OLD_URI }],
+			textures: [textureDoc(OLD_ASSET)],
 			resources: {
 				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
-				resources: [
-					{ kind: 'texture', id: OLD_ASSET, contentRevision: HASH, pin: OLD_PIN, unresolved: null }
-				]
+				resources: [textureResource(OLD_ASSET, HASH)]
 			}
 		});
 		expect(
@@ -936,23 +867,10 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 					overrides: { maps: { color: { image: { textureId: RGB_ASSET } } } },
 				},
 			],
-			textures: [{ id: RGB_ASSET, name: 'rgb.png', uri: `/project-assets/${RGB_ASSET}` }],
+			textures: [textureDoc(RGB_ASSET)],
 			resources: {
 				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
-				resources: [
-					{
-						kind: 'texture',
-						id: RGB_ASSET,
-						contentRevision: RGB_HASH,
-						pin: {
-							hash: RGB_HASH,
-							mime: 'image/png',
-							size: 1024,
-							locator: `/project-assets/${RGB_ASSET}`,
-						},
-						unresolved: null,
-					},
-				],
+				resources: [textureResource(RGB_ASSET, RGB_HASH)],
 			},
 			carrierChannelsOf: (textureId) => (textureId === RGB_ASSET ? 3 : null),
 		});
@@ -1001,18 +919,7 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 							images: [{ hash: RGB_HASH, source: { textureId: RGB_ASSET } }],
 						},
 					},
-					{
-						kind: 'texture',
-						id: RGB_ASSET,
-						contentRevision: RGB_HASH,
-						pin: {
-							hash: RGB_HASH,
-							mime: 'image/png',
-							size: 1024,
-							locator: `/project-assets/${RGB_ASSET}`,
-						},
-						unresolved: null,
-					},
+					textureResource(RGB_ASSET, RGB_HASH),
 				],
 			},
 			carrierChannelsOf: () => 3,

@@ -4,7 +4,9 @@ import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry'
 import {
 	createWorldIndexModel,
 	resolveWorldScope,
-	worldScopeRows
+	worldLevelGroups,
+	worldScopeRows,
+	type WorldIndexItem
 } from '$lib/authoring/stage/shell/world-index-model';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
@@ -159,4 +161,182 @@ it('groups accepted resting and lifted Scene contacts and restores Free visibili
 		acceptedSceneRoomMembership(deleted, compileWallFirstLayoutGeometry(deletedLayout).geometry).size
 	).toBe(0);
 	expect(deleted.units.scene.data.entities).toHaveLength(4);
+});
+
+type LevelItem = Omit<WorldIndexItem, 'relations' | 'context'>;
+
+function levelItem(sourceId: string, group: string): LevelItem {
+	return {
+		sourceId,
+		label: sourceId,
+		authored: true,
+		kind: group === 'wall' ? 'Wall' : 'Space',
+		eligible: true,
+		revealed: false,
+		membership: 'included',
+		group,
+	};
+}
+
+const levelWall = (id: string, levelId: string) => ({
+	id,
+	levelId,
+	startJunctionId: `${id}-start`,
+	endJunctionId: `${id}-end`,
+	thickness: 0.12,
+	height: 3,
+	top: { kind: 'flat', rise: 0 },
+	centerline: { kind: 'line', start: [0, 0], end: [1, 0] },
+});
+const levelRoom = (id: string, wallIds: readonly string[]) => ({
+	id,
+	name: id,
+	boundary: wallIds.map((wallId) => ({ wallId, side: 'left' as const })),
+	virtualEdges: [],
+	overhead: 'open' as const,
+});
+
+const levelDocumentRecord: Record<string, unknown> = {
+	units: 'meters',
+	formatVersion: 16,
+	levels: [
+		{ id: 'ground', name: 'Ground', elevation: 0 },
+		{ id: 'gallery', name: 'Gallery', elevation: 3.2 },
+		{ id: 'roof', name: 'Roof', elevation: 6.4 },
+	],
+	junctions: [],
+	walls: [levelWall('ground-wall', 'ground'), levelWall('gallery-wall', 'gallery')],
+	rooms: [
+		levelRoom('ground-room', ['ground-wall']),
+		levelRoom('gallery-room', ['gallery-wall']),
+		// A floor-backed Space takes its floor Region's Level.
+		{
+			id: 'gallery-terrace',
+			name: 'Terrace',
+			boundary: [],
+			virtualEdges: [],
+			overhead: 'open-to-sky' as const,
+			floorRegionId: 'gallery-slab',
+		},
+	],
+	openings: [
+		{
+			id: 'gallery-opening',
+			name: 'Window',
+			kind: 'window',
+			profile: { kind: 'rectangle' },
+			offset: 0.4,
+			width: 1,
+			height: 1.2,
+			sillHeight: 0.9,
+			wallId: 'gallery-wall',
+		},
+	],
+	objects: [
+		{ id: 'gallery-table', kind: 'model', levelId: 'gallery', position: [0, 3.2, 0] },
+		{ id: 'ground-chair', kind: 'model', levelId: 'ground', position: [0, 0, 0] },
+	],
+	voids: [],
+	regions: [
+		{
+			id: 'gallery-slab',
+			levelId: 'gallery',
+			role: 'floor',
+			footprint: { kind: 'polygon', points: [] },
+			elevation: 0,
+			thickness: 0.25,
+			form: 'slab',
+			intendedGaps: [],
+		},
+	],
+};
+const levelDocument = levelDocumentRecord as never;
+
+const levelRecords = [
+	{ id: 'roof', name: 'Roof', elevationMeters: 6.4 },
+	{ id: 'gallery', name: 'Gallery', elevationMeters: 3.2 },
+	{ id: 'ground', name: 'Ground', elevationMeters: 0 },
+];
+
+function levelRowsOf(items: readonly LevelItem[]): WorldIndexItem[] {
+	const built = createWorldIndexModel()(levelDocument, items, 'Project');
+	return [...built.rows];
+}
+
+function levelModel(rows: readonly WorldIndexItem[]) {
+	return {
+		contexts: [{ id: 'project', label: 'Project', parent: null }],
+		rows,
+		levels: levelRecords,
+	} as never;
+}
+
+describe('Index Level ownership and grouping', () => {
+	it('derives every row Level from its own canonical fact', () => {
+		const rows = levelRowsOf([
+			levelItem('layout:wall:gallery-wall', 'wall'),
+			levelItem('layout:opening:gallery-opening', 'opening'),
+			levelItem('layout:room-floor:gallery-room', 'room-floor'),
+			levelItem('layout:room-floor:gallery-terrace', 'room-floor'),
+			levelItem('layout:region:gallery-slab', 'region'),
+			levelItem('layout:object:gallery-table', 'object'),
+			levelItem('layout:object:ground-chair', 'object'),
+			levelItem('scene:entity:sofa', 'scene'),
+		]);
+		const levelOf = new Map(rows.map((row) => [row.sourceId, row.levelId]));
+		expect(levelOf.get('layout:wall:gallery-wall')).toBe('gallery');
+		expect(levelOf.get('layout:opening:gallery-opening')).toBe('gallery');
+		expect(levelOf.get('layout:room-floor:gallery-room')).toBe('gallery');
+		expect(levelOf.get('layout:room-floor:gallery-terrace')).toBe('gallery');
+		expect(levelOf.get('layout:region:gallery-slab')).toBe('gallery');
+		expect(levelOf.get('layout:object:gallery-table')).toBe('gallery');
+		expect(levelOf.get('layout:object:ground-chair')).toBe('ground');
+		// A Scene entity is on no Level, and none is fabricated for it.
+		expect(levelOf.get('scene:entity:sofa')).toBeUndefined();
+	});
+
+	it('does not fabricate a Level for a Room whose boundary spans Levels', () => {
+		const spanning = {
+			...levelDocumentRecord,
+			rooms: [levelRoom('spanning-room', ['ground-wall', 'gallery-wall'])],
+		} as never;
+		const built = createWorldIndexModel()(
+			spanning,
+			[levelItem('layout:room-floor:spanning-room', 'room-floor')],
+			'Project',
+		);
+		expect(built.rows[0]?.levelId).toBeUndefined();
+	});
+
+	it('groups Level headings top-down, keeps an empty Level reachable, and groups a facet by its rows', () => {
+		const rows = levelRowsOf([
+			levelItem('layout:wall:gallery-wall', 'wall'),
+			levelItem('layout:room-floor:gallery-room', 'room-floor'),
+			levelItem('layout:wall:ground-wall', 'wall'),
+			levelItem('scene:entity:sofa', 'scene'),
+		]);
+		const groups = worldLevelGroups(levelModel(rows), 'all', '');
+		expect(groups.map((group) => group.levelId)).toEqual([
+			'roof',
+			'gallery',
+			'ground',
+			undefined,
+		]);
+		expect(groups[0]?.count).toBe(0);
+		expect(groups[1]?.rows.map((row) => row.sourceId)).toEqual([
+			'layout:wall:gallery-wall',
+			'layout:room-floor:gallery-room',
+		]);
+		expect(groups[3]?.label).toBe('Scene');
+
+		// A facet lists only the Levels that own matching rows, keeping each row
+		// under its own Level heading; a facet with no rows lists no headings.
+		const walls = worldLevelGroups(levelModel(rows), 'wall', '');
+		expect(walls.map((group) => group.levelId)).toEqual(['gallery', 'ground']);
+		expect(walls.map((group) => group.rows.map((row) => row.sourceId))).toEqual([
+			['layout:wall:gallery-wall'],
+			['layout:wall:ground-wall'],
+		]);
+		expect(worldLevelGroups(levelModel(rows), 'opening', '')).toEqual([]);
+	});
 });

@@ -4,7 +4,7 @@ How a creator picks, applies, edits, inspects, repairs and reuses colours and ma
 merged S8 material foundation, in the Light & Sky language. Competing directions, one recommended
 end-to-end instrument, a thumbnail lab measured with E7's method, and a responsive board.
 
-**Status:** Retained historical design donor and QA dependency. The previous [#399](https://github.com/Biskiq/spatial-sketch-editor/pull/399) approval and [#408](https://github.com/Biskiq/spatial-sketch-editor/pull/408) coexistence rule record prior decisions, not the visual target for the upcoming redesign. Preserve the material, swatch, Quick Finish and reach discoveries; see [Forest Atelier](../../docs/design-system/README.md) and [Appearance](../../docs/design-system/disciplines/appearance.md).
+**Status:** Retained historical design donor. The previous [#399](https://github.com/Biskiq/spatial-sketch-editor/pull/399) approval and [#408](https://github.com/Biskiq/spatial-sketch-editor/pull/408) coexistence rule record prior decisions, not the visual target for the upcoming redesign. Preserve the material, swatch, Quick Finish and reach discoveries; see [Forest Atelier](../../docs/design-system/README.md) and [Appearance](../../docs/design-system/disciplines/appearance.md).
 
 ## Open it
 

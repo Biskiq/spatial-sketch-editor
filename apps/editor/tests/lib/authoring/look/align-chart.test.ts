@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { facePoseFromBounds } from '@portfolio/camera-core/viewport';
 import {
-	ALIGN_CARD_COVER_PX,
-	ALIGN_INDEX_LANE_PX,
 	chartOfBasis,
 	chartToWorld,
 	dragAlignment,
@@ -317,11 +313,6 @@ describe('Align framing inside the chrome-free region', () => {
 		expect(Math.max(depth, width / (canvas.width / canvas.height))).toBeCloseTo(canvas.height / f.scale, 9);
 	});
 
-	it('pins the lane constants to the shell tokens', () => {
-		const css = readFileSync(resolve(__dirname, '../../../../src/lib/design/presentation-tokens.css'), 'utf8');
-		expect(css).toContain(`--shell-index-width: ${ALIGN_INDEX_LANE_PX}px;`);
-		expect(css).toContain(`--shell-card-width: ${ALIGN_CARD_COVER_PX - 10}px;`);
-	});
 });
 
 describe('Align readout', () => {

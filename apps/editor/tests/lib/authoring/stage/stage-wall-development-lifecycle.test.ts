@@ -16,14 +16,14 @@ vi.mock('@threlte/core', async () => ({
 }));
 
 import { mount, tick, unmount } from 'svelte';
-import type { Object3D } from 'three';
-import type { Mesh } from 'three';
+import type { Mesh, Object3D } from 'three';
 
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 
 import StageWallDevelopment from '$lib/authoring/stage/shell/StageWallDevelopment.svelte';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
+import { createStageUnfoldGestures, type StageUnfoldGesturesInput } from '$lib/authoring/stage/route/stage-unfold-gestures.svelte';
 import { reactiveCell } from '../__fixtures__/reactive-cell.svelte';
 
 function wallDocument(height: number): LayoutDocumentFields {
@@ -135,5 +135,23 @@ describe('mounted Unroll display lifecycle', () => {
 		await tick();
 		expect(root.visible).toBe(true);
 		expect(developedTop(root)).toBeCloseTo(4, 6);
+	});
+});
+
+describe('Unfold gesture disposal', () => {
+	it('clears the module-level Opening preview and tolerates repeated disposal', () => {
+		const gestures = createStageUnfoldGestures({} as StageUnfoldGesturesInput);
+		wallUnfold.setOpeningPreview({
+			wallId: 'wall-a',
+			openingId: 'opening-a',
+			offset: 1,
+			width: 1.2
+		});
+
+		gestures.dispose();
+
+		expect(wallUnfold.previewOpening).toBeNull();
+		expect(() => gestures.dispose()).not.toThrow();
+		expect(wallUnfold.previewOpening).toBeNull();
 	});
 });
