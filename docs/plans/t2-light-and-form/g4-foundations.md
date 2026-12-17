@@ -106,6 +106,7 @@ a human Stage 1 exit review after Stage 1b.
   modules on `91a759909`); (b) **17 observation-payload mutations** (`W1-M01`..`W8-M16`, `W6-M19`)
   verify Stage 1b comparator discrimination; (c) **2 geometry-export mutations** (`L0-M17`, `L0-M18`)
   verify Stage 1b L0 export audit and exhaustive geometry discrimination.
+| Stage 2b receiver coverage, adaptive reconstruction & conservative rebin (B1–B8, C1, C2, C4–C8, C10, C12–C15, W2, U2) | `chart-geometry.ts`, `receiver-*.ts`, `domain.listLeaves` | Covered-area mesh, discovery/split pilots, bounded refinement allocation, adaptive bandwidth, Neumann/Sinkhorn operators, deferred raw-field reconstruction, exact/fine/collapsed rebin, footprint/RHS integration & conservative transfer | 2b | Analytic Gaussian/spot references on 6.25 mm 400-cell and 3.125 mm 1,600-cell grids; independent 32×32 cell quadrature; operator constant/weighted-left laws, positivity and conservation; matched U2 gates; end-to-end adaptive refinement and held-out fixed/feature/AMSE sweep; sharp bandwidth transition; measured single-process timing and heap/RSS samples; W2 controls (noise-only splits, clipped gather, unweighted/progressive KDE, nearest-cell seam, collapsed history) | Nonnegative/law/mass violation; spatial gate exceedance by selected operator; unlabelled fallback; receiver-class omission | `witnessed` | `receiver-coverage-and-pilots.test.ts`, `receiver-reconstruction.test.ts`, `receiver-rebin-and-integration.test.ts`, `stage-2b-qualification.test.ts`, `apps/editor/tests/e2e/g4-stage-2b/run.ts` | Withhold provisional/invalid/non-finite fields; refuse unsupported seams/transfers; replay collapsed history; fall back to labelled identity or coarse coverage |
 - **Stage 2a scope and explicit limitations:** Stage 2a adds 10 pure TypeScript forward-transport
   producer modules under `apps/editor/src/lib/render/g4/` (`forward-rng.ts`, `forward-aperture.ts`,
   `forward-source-admission.ts`, `forward-emission.ts`, `forward-scattering.ts`,
@@ -139,9 +140,56 @@ a human Stage 1 exit review after Stage 1b.
   `omittedMassBound` and are refused from exact measurement commitment (never converted into
   `sampled-zero`); bounded truncation remains refused unless `allowBoundedTruncation: true` is
   declared.
-- **Deferred downstream obligations:** Pilot-only provisional publication remains deferred to
-  **Stage 2b** alongside its actual consumer (pilot/training plans remain excluded from independent
-  `RawMeasureStore` measurement).
+- **Stage 2b candidate scope and measured limitations (2026-12-17):** Stage 2b adds
+  `chart-geometry.ts` and the eight `receiver-*.ts` modules listed in the register row above,
+  plus `domain.listLeaves()`. It consumes frozen Stage 2a raw measurements, preserves the
+  reconstruction-leaf/D1/D2/I2 separation and adds no live diffuse solve, worker lifecycle,
+  Stage 3a RHS, saved schema or UX. Matched qualification on the 6.25 mm 400-cell grid selects
+  conservative Neumann diffusion (worst |peak| 3.04%, FWHM 1.66%, normalized L1 1.71%, mass
+  ≤5.3 × 10⁻⁵, condition 2.34, mean 30 iterations) over explicit symmetric Sinkhorn maxHops=2
+  (2 cm peak −6.48%, clipped peak −5.84%; cause: 2-hop Gaussian affinity adds diffusion beyond
+  matched Neumann face time h²/8). Symmetric Sinkhorn maxHops=1 passes all matched gates (worst
+  |peak| 4.08%, FWHM 2.23%, L1 2.48%, condition 1440.39, 55 iterations), is the default
+  Sinkhorn configuration, and remains the qualified comparator. Finer-grid stability on 3.125 mm
+  cells gives Neumann peak −0.79%, FWHM +0.48%, L1 0.44% and Sinkhorn maxHops=1 peak −1.05%,
+  FWHM +0.61%, L1 0.63%, both mass 2.3e-6 and constant error ≤9.7e-13. End-to-end adaptive
+  refinement on an off-centre 1.5 cm Gaussian uses 100 split-half pilots (1,800 observations),
+  84 positive candidates and 8 selected cells; 100 → 124 cells reduces normalized L1 from 10.28%
+  to 7.43% and peak error from −16.77% to −10.59% with mass error ≤6.4e-4. A sharp 4× bandwidth
+  transition reconstructs with converged projection, mass error 1.35e-5 and positive minimum
+  value; the held-out fixed/feature/AMSE sweep gives fixed h/2 peak −1.34%, fixed h −3.04%,
+  fixed 2h −9.19% (fails 5% peak gate), feature-half default equal to fixed h, feature 2h equal
+  to fixed 2h, and local AMSE radii 3.125–14.32 mm with peak −2.39%, FWHM −0.55%, L1 3.81% and
+  mass 1.0e-5 (curvature from raw 4×4 cell averages with a declared 3% relative noise model; the
+  32×32 reference is held out from seed selection). W2/controls: noise-only refinement 0/48 trials after the 3σ noise floor vs raw
+  curvature positive 52.1%, true detection 100%; hard-shadow wall leakage 0 vs 0.00727 no-wall;
+  historical progressive-KDE bias −14.3796%; collapsed-history peak loss 75% and collapsed
+  fraction 1 requiring replay; footprint phase step 0.15 vs nearest-cell 4; bounded-quadrature
+  uncertainty 0.5 m². Guards cover masked explicit-overlap transfer, out-of-support/zero-weight
+  pilot observations, exact-rebin target area/polygon mismatch and overlap, non-finite deferred
+  raw densities, and identity-only chart seams (non-identity transport, scale mismatch and
+  overlapping seam cells rejected). Storage proxies: mesh estimate 200,960 bytes, field JSON
+  7.3–8.0 KB, materialized dense qualification matrix 1.28 MB, non-zero operator entries 79,500
+  Neumann vs 1,920 Sinkhorn maxHops=1. Measured single-process median apply timing over 21
+  measured repeats after 3 warmups and sampled heap/RSS are reported in `workMemory`. Limits:
+  synthetic deterministic qualification, not independent
+  custody evidence; single-process timing/memory samples are not isolated worker high-water or
+  paired costs before Stage 2c; seam proofs accept only identity frame transport with matched
+  chart scale and non-overlapping cells, and seam footprinting cannot span disconnected
+  components; adaptive refinement qualification uses fresh fine raw samples rather than coarse
+  event replay, so W2 refinement replay is not closed here (exact event replay is qualified
+  separately); B3 Stage 2b evidence covers ownership, components and identity seams, not V1
+  contact, alpha or parity; collapsed/inherited history is withheld unless a certified bound is
+  supplied and non-finite raw densities are withheld; progressive KDE is an excluded negative
+  control;
+  ESS/confidence intervals remain Stage 2c. Reproduction:
+  `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-2b/run.ts`
+  and `npx vitest run --mode fast apps/editor/tests/lib/render/g4`.
+- **Deferred downstream obligations:** Pilot-only provisional publication and worker lifecycle
+  remain deferred to **Stage 2c** alongside their actual consumer (pilot/training plans remain
+  excluded from independent `RawMeasureStore` measurement); Stage 2b integration withholds
+  provisional fields unless explicitly allowed, and deferred reconstruction withholds non-finite
+  raw densities.
 - Uncertainty estimation covers homogeneous within-replicate IID (`N >= 2`) and balanced
   independent replicates (`R >= 2` with identical homogeneous `iid` or identical-prefix
   `rqmc-prefix` geometry); mixture designs, unequal-count replicates, mismatched RQMC prefixes and

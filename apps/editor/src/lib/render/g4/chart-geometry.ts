@@ -1,0 +1,436 @@
+/**
+ * G4 Stage 2b · planar chart geometry for conservative receiver measures.
+ *
+ * All operations are deterministic, pure and work on simple chart polygons
+ * with positive or negative winding. Polygon intersections use ear-clipping
+ * triangulation followed by convex clipping, so concave cells and clipped
+ * boundaries keep exact finite areas instead of nearest-cell approximations.
+ */
+import { freezeContract } from './contract';
+
+export type Point2 = readonly [number, number];
+export type Polygon2 = readonly Point2[];
+export type ChartRect2 = {
+	readonly uMin: number;
+	readonly uMax: number;
+	readonly vMin: number;
+	readonly vMax: number;
+};
+export type BoundaryFragment = {
+	readonly lengthChart: number;
+	readonly startChart: Point2;
+	readonly endChart: Point2;
+	readonly midpointChart: Point2;
+};
+export type Triangle2 = readonly [Point2, Point2, Point2];
+
+const GEOM_EPS = 1e-12;
+
+const sub = (a: Point2, b: Point2): Point2 => [a[0] - b[0], a[1] - b[1]];
+const add = (a: Point2, b: Point2): Point2 => [a[0] + b[0], a[1] + b[1]];
+const mul = (a: Point2, s: number): Point2 => [a[0] * s, a[1] * s];
+const dot2 = (a: Point2, b: Point2): number => a[0] * b[0] + a[1] * b[1];
+const cross2 = (a: Point2, b: Point2): number => a[0] * b[1] - a[1] * b[0];
+const orient = (a: Point2, b: Point2, c: Point2): number => cross2(sub(b, a), sub(c, a));
+const length2 = (a: Point2): number => Math.hypot(a[0], a[1]);
+const distance = (a: Point2, b: Point2): number => length2(sub(a, b));
+
+export function chartRectPolygon(rect: ChartRect2): Point2[] {
+	return [
+		[rect.uMin, rect.vMin],
+		[rect.uMax, rect.vMin],
+		[rect.uMax, rect.vMax],
+		[rect.uMin, rect.vMax],
+	];
+}
+
+export function rectArea(rect: ChartRect2): number {
+	return Math.max(0, rect.uMax - rect.uMin) * Math.max(0, rect.vMax - rect.vMin);
+}
+
+export function rectsOverlapPositive(a: ChartRect2, b: ChartRect2): boolean {
+	return (
+		Math.min(a.uMax, b.uMax) - Math.max(a.uMin, b.uMin) > GEOM_EPS &&
+		Math.min(a.vMax, b.vMax) - Math.max(a.vMin, b.vMin) > GEOM_EPS
+	);
+}
+
+function cleanPolygon(polygon: Polygon2): Point2[] {
+	const out: Point2[] = [];
+	for (const point of polygon) {
+		if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) return [];
+		const previous = out[out.length - 1];
+		if (previous && distance(previous, point) <= GEOM_EPS) continue;
+		out.push([point[0], point[1]]);
+	}
+	if (out.length > 1 && distance(out[0]!, out[out.length - 1]!) <= GEOM_EPS) out.pop();
+	return out;
+}
+
+export function polygonSignedArea(polygon: Polygon2): number {
+	const clean = cleanPolygon(polygon);
+	if (clean.length < 3) return 0;
+	let sum = 0;
+	for (let i = 0; i < clean.length; i++) {
+		const a = clean[i]!;
+		const b = clean[(i + 1) % clean.length]!;
+		sum += a[0] * b[1] - b[0] * a[1];
+	}
+	return sum / 2;
+}
+
+export function polygonArea(polygon: Polygon2): number {
+	return Math.abs(polygonSignedArea(polygon));
+}
+
+export function polygonCentroid(polygon: Polygon2): Point2 {
+	const clean = cleanPolygon(polygon);
+	if (clean.length === 0) return [0, 0];
+	let twiceArea = 0;
+	let cx = 0;
+	let cy = 0;
+	for (let i = 0; i < clean.length; i++) {
+		const a = clean[i]!;
+		const b = clean[(i + 1) % clean.length]!;
+		const cross = a[0] * b[1] - b[0] * a[1];
+		twiceArea += cross;
+		cx += (a[0] + b[0]) * cross;
+		cy += (a[1] + b[1]) * cross;
+	}
+	if (Math.abs(twiceArea) <= GEOM_EPS) {
+		let sx = 0;
+		let sy = 0;
+		for (const point of clean) {
+			sx += point[0];
+			sy += point[1];
+		}
+		return [sx / clean.length, sy / clean.length];
+	}
+	return [cx / (3 * twiceArea), cy / (3 * twiceArea)];
+}
+
+function ensureCounterClockwise(polygon: Polygon2): Point2[] {
+	const clean = cleanPolygon(polygon);
+	if (clean.length < 3) return [];
+	if (polygonSignedArea(clean) < 0) clean.reverse();
+	return clean;
+}
+
+function pointInTriangleInclusive(point: Point2, a: Point2, b: Point2, c: Point2): boolean {
+	const o1 = orient(a, b, point);
+	const o2 = orient(b, c, point);
+	const o3 = orient(c, a, point);
+	return o1 >= -GEOM_EPS && o2 >= -GEOM_EPS && o3 >= -GEOM_EPS;
+}
+
+function triangulateConvex(poly: Point2[]): Triangle2[] {
+	const out: Triangle2[] = [];
+	for (let i = 1; i + 1 < poly.length; i++) out.push([poly[0]!, poly[i]!, poly[i + 1]!]);
+	return out;
+}
+
+function isConvexPolygon(poly: Point2[]): boolean {
+	let sign = 0;
+	for (let i = 0; i < poly.length; i++) {
+		const turn = orient(poly[i]!, poly[(i + 1) % poly.length]!, poly[(i + 2) % poly.length]!);
+		if (Math.abs(turn) <= GEOM_EPS) continue;
+		const current = turn > 0 ? 1 : -1;
+		if (sign === 0) sign = current;
+		else if (sign !== current) return false;
+	}
+	return sign !== 0;
+}
+
+function pointOnSegment(point: Point2, a: Point2, b: Point2): boolean {
+	return (
+		point[0] >= Math.min(a[0], b[0]) - GEOM_EPS &&
+		point[0] <= Math.max(a[0], b[0]) + GEOM_EPS &&
+		point[1] >= Math.min(a[1], b[1]) - GEOM_EPS &&
+		point[1] <= Math.max(a[1], b[1]) + GEOM_EPS
+	);
+}
+
+function segmentsIntersect(a: Point2, b: Point2, c: Point2, d: Point2): boolean {
+	const o1 = orient(a, b, c);
+	const o2 = orient(a, b, d);
+	const o3 = orient(c, d, a);
+	const o4 = orient(c, d, b);
+	if (
+		((o1 > GEOM_EPS && o2 < -GEOM_EPS) || (o1 < -GEOM_EPS && o2 > GEOM_EPS)) &&
+		((o3 > GEOM_EPS && o4 < -GEOM_EPS) || (o3 < -GEOM_EPS && o4 > GEOM_EPS))
+	)
+		return true;
+	if (Math.abs(o1) <= GEOM_EPS && pointOnSegment(c, a, b)) return true;
+	if (Math.abs(o2) <= GEOM_EPS && pointOnSegment(d, a, b)) return true;
+	if (Math.abs(o3) <= GEOM_EPS && pointOnSegment(a, c, d)) return true;
+	if (Math.abs(o4) <= GEOM_EPS && pointOnSegment(b, c, d)) return true;
+	return false;
+}
+
+function isSimplePolygonClean(poly: Point2[]): boolean {
+	const n = poly.length;
+	if (n < 3) return false;
+	for (let i = 0; i < n; i++) {
+		const a = poly[i]!;
+		const b = poly[(i + 1) % n]!;
+		for (let j = i + 1; j < n; j++) {
+			if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+			if (segmentsIntersect(a, b, poly[j]!, poly[(j + 1) % n]!)) return false;
+		}
+	}
+	return true;
+}
+
+/** True when the cleaned polygon has no intersecting non-adjacent edges. */
+export function isSimplePolygon(polygon: Polygon2): boolean {
+	return isSimplePolygonClean(cleanPolygon(polygon));
+}
+
+/** Ear-clipping triangulation of a simple polygon. Non-simple input throws. */
+export function triangulatePolygon(polygon: Polygon2): Triangle2[] {
+	const poly = ensureCounterClockwise(polygon);
+	if (poly.length < 3) return [];
+	if (!isSimplePolygonClean(poly)) throw new Error('triangulatePolygon: polygon is not simple.');
+	if (poly.length === 3) return [[poly[0]!, poly[1]!, poly[2]!]];
+	if (isConvexPolygon(poly)) return triangulateConvex(poly);
+	const remaining = poly.map((_, index) => index);
+	const triangles: Triangle2[] = [];
+	let guard = 0;
+	while (remaining.length > 3 && guard < poly.length * poly.length + 16) {
+		guard++;
+		let found = false;
+		for (let i = 0; i < remaining.length; i++) {
+			const prev = remaining[(i - 1 + remaining.length) % remaining.length]!;
+			const curr = remaining[i]!;
+			const next = remaining[(i + 1) % remaining.length]!;
+			const a = poly[prev]!;
+			const b = poly[curr]!;
+			const c = poly[next]!;
+			if (orient(a, b, c) <= GEOM_EPS) continue;
+			let contains = false;
+			for (const index of remaining) {
+				if (index === prev || index === curr || index === next) continue;
+				if (pointInTriangleInclusive(poly[index]!, a, b, c)) {
+					contains = true;
+					break;
+				}
+			}
+			if (contains) continue;
+			triangles.push([a, b, c]);
+			remaining.splice(i, 1);
+			found = true;
+			break;
+		}
+		if (!found) break;
+	}
+	if (remaining.length === 3) {
+		const tri: Triangle2 = [poly[remaining[0]!]!, poly[remaining[1]!]!, poly[remaining[2]!]!];
+		if (Math.abs(orient(tri[0], tri[1], tri[2])) > GEOM_EPS) triangles.push(tri);
+	}
+	if (remaining.length > 3 || triangles.length === 0)
+		throw new Error('triangulatePolygon: polygon is not simple or could not be triangulated.');
+	if (triangles.length !== poly.length - 2)
+		throw new Error('triangulatePolygon: triangulation did not cover the full polygon.');
+	const coveredArea = triangles.reduce(
+		(sum, tri) => sum + Math.abs(orient(tri[0], tri[1], tri[2])) / 2,
+		0,
+	);
+	const expectedArea = polygonArea(poly);
+	if (Math.abs(coveredArea - expectedArea) > Math.max(1e-9, 1e-8 * expectedArea))
+		throw new Error('triangulatePolygon: triangulation area disagrees with the polygon area.');
+	return triangles;
+}
+
+function clipConvexAgainstEdge(input: Point2[], edgeA: Point2, edgeB: Point2): Point2[] {
+	if (input.length === 0) return [];
+	const output: Point2[] = [];
+	const inside = (point: Point2): boolean => orient(edgeA, edgeB, point) >= -GEOM_EPS;
+	for (let i = 0; i < input.length; i++) {
+		const current = input[i]!;
+		const previous = input[(i - 1 + input.length) % input.length]!;
+		const currentInside = inside(current);
+		const previousInside = inside(previous);
+		if (currentInside) {
+			if (!previousInside) {
+				const dPrev = orient(edgeA, edgeB, previous);
+				const dCurr = orient(edgeA, edgeB, current);
+				const denom = dPrev - dCurr;
+				if (Math.abs(denom) > GEOM_EPS) {
+					const t = dPrev / denom;
+					output.push([
+						previous[0] + (current[0] - previous[0]) * t,
+						previous[1] + (current[1] - previous[1]) * t,
+					]);
+				}
+			}
+			output.push(current);
+		} else if (previousInside) {
+			const dPrev = orient(edgeA, edgeB, previous);
+			const dCurr = orient(edgeA, edgeB, current);
+			const denom = dPrev - dCurr;
+			if (Math.abs(denom) > GEOM_EPS) {
+				const t = dPrev / denom;
+				output.push([
+					previous[0] + (current[0] - previous[0]) * t,
+					previous[1] + (current[1] - previous[1]) * t,
+				]);
+			}
+		}
+	}
+	return output;
+}
+
+/** Intersect a polygon with a convex counter-clockwise polygon. */
+export function clipPolygonByConvex(subject: Polygon2, convexClip: Polygon2): Point2[] {
+	const clip = ensureCounterClockwise(convexClip);
+	if (clip.length < 3) return [];
+	let output: Point2[] = cleanPolygon(subject);
+	for (let i = 0; i < clip.length && output.length > 0; i++) {
+		output = clipConvexAgainstEdge(output, clip[i]!, clip[(i + 1) % clip.length]!);
+	}
+	return output.length >= 3 ? output : [];
+}
+
+/** Clip a simple polygon to an axis-aligned rectangle using convex clipping. */
+export function clipPolygonToRect(polygon: Polygon2, rect: ChartRect2): Point2[] {
+	if (!(rect.uMax > rect.uMin) || !(rect.vMax > rect.vMin)) return [];
+	return clipPolygonByConvex(polygon, chartRectPolygon(rect));
+}
+
+function convexIntersectionArea(a: Polygon2, b: Polygon2): number {
+	const clipped = clipPolygonByConvex(a, b);
+	return polygonArea(clipped);
+}
+
+/** Exact area of two simple polygons (concave subject and clip allowed). */
+export function intersectPolygonsArea(a: Polygon2, b: Polygon2): number {
+	const areaA = polygonArea(a);
+	const areaB = polygonArea(b);
+	if (areaA <= GEOM_EPS || areaB <= GEOM_EPS) return 0;
+	const trisA = triangulatePolygon(a);
+	const trisB = triangulatePolygon(b);
+	let total = 0;
+	for (const ta of trisA) {
+		const polyA: Polygon2 = [ta[0], ta[1], ta[2]];
+		for (const tb of trisB) {
+			const polyB: Polygon2 = [tb[0], tb[1], tb[2]];
+			total += convexIntersectionArea(polyA, polyB);
+		}
+	}
+	return Math.min(total, Math.min(areaA, areaB));
+}
+
+export function intersectPolygonWithRectArea(polygon: Polygon2, rect: ChartRect2): number {
+	if (!(rect.uMax > rect.uMin) || !(rect.vMax > rect.vMin)) return 0;
+	return intersectPolygonsArea(polygon, chartRectPolygon(rect));
+}
+
+export function distancePointToSegment(point: Point2, a: Point2, b: Point2): number {
+	const ab = sub(b, a);
+	const denom = dot2(ab, ab);
+	if (denom <= GEOM_EPS) return distance(point, a);
+	const t = Math.max(0, Math.min(1, dot2(sub(point, a), ab) / denom));
+	return distance(point, add(a, mul(ab, t)));
+}
+
+function normalizeAngle(direction: Point2): Point2 {
+	const len = length2(direction);
+	return len > GEOM_EPS ? [direction[0] / len, direction[1] / len] : [0, 0];
+}
+
+/** Collinear shared boundary fragments between two simple polygons. */
+export function sharedBoundaryFragments(a: Polygon2, b: Polygon2): BoundaryFragment[] {
+	const polyA = cleanPolygon(a);
+	const polyB = cleanPolygon(b);
+	if (polyA.length < 3 || polyB.length < 3) return [];
+	const fragments: BoundaryFragment[] = [];
+	for (let i = 0; i < polyA.length; i++) {
+		const a0 = polyA[i]!;
+		const a1 = polyA[(i + 1) % polyA.length]!;
+		const dir = normalizeAngle(sub(a1, a0));
+		if (length2(dir) <= GEOM_EPS) continue;
+		const lenA = distance(a0, a1);
+		for (let j = 0; j < polyB.length; j++) {
+			const b0 = polyB[j]!;
+			const b1 = polyB[(j + 1) % polyB.length]!;
+			const dirB = normalizeAngle(sub(b1, b0));
+			if (Math.abs(cross2(dir, dirB)) > 1e-9) continue;
+			const distB0 = Math.abs(cross2(dir, sub(b0, a0)));
+			const distB1 = Math.abs(cross2(dir, sub(b1, a0)));
+			if (distB0 > 1e-8 || distB1 > 1e-8) continue;
+			const t0 = dot2(sub(a0, a0), dir);
+			const t1 = dot2(sub(a1, a0), dir);
+			const u0 = dot2(sub(b0, a0), dir);
+			const u1 = dot2(sub(b1, a0), dir);
+			const lo = Math.max(Math.min(t0, t1), Math.min(u0, u1));
+			const hi = Math.min(Math.max(t0, t1), Math.max(u0, u1));
+			const overlap = hi - lo;
+			if (overlap <= 1e-9) continue;
+			const clampedOverlap = Math.min(overlap, lenA);
+			const midT = (lo + hi) / 2;
+			fragments.push({
+				lengthChart: clampedOverlap,
+				startChart: add(a0, mul(dir, lo)),
+				endChart: add(a0, mul(dir, hi)),
+				midpointChart: add(a0, mul(dir, midT)),
+			});
+		}
+	}
+	if (fragments.length <= 1) return fragments;
+	// Merge identical midpoint fragments caused by coincident duplicate edges.
+	const unique: BoundaryFragment[] = [];
+	for (const fragment of fragments) {
+		const duplicate = unique.some(
+			(existing) =>
+				Math.abs(existing.lengthChart - fragment.lengthChart) <= 1e-9 &&
+				distance(existing.midpointChart, fragment.midpointChart) <= 1e-8,
+		);
+		if (!duplicate) unique.push(fragment);
+	}
+	return unique;
+}
+
+export function sharedBoundaryLength(a: Polygon2, b: Polygon2): number {
+	let total = 0;
+	for (const fragment of sharedBoundaryFragments(a, b)) total += fragment.lengthChart;
+	return total;
+}
+
+/** Point-in-polygon test with a half-open boundary rule on the upper/right edges. */
+export function polygonContainsPointHalfOpen(
+	polygon: Polygon2,
+	point: Point2,
+	tolerance = 1e-10,
+): boolean {
+	const poly = cleanPolygon(polygon);
+	if (poly.length < 3) return false;
+	let inside = false;
+	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+		const a = poly[j]!;
+		const b = poly[i]!;
+		const onEdge =
+			Math.abs(orient(a, b, point)) <= tolerance &&
+			point[0] >= Math.min(a[0], b[0]) - tolerance &&
+			point[0] <= Math.max(a[0], b[0]) + tolerance &&
+			point[1] >= Math.min(a[1], b[1]) - tolerance &&
+			point[1] <= Math.max(a[1], b[1]) + tolerance;
+		if (onEdge) {
+			const isUpperOrRight =
+				Math.abs(a[1] - b[1]) <= tolerance
+					? Math.abs(point[1] - Math.max(a[1], b[1])) <= tolerance
+					: Math.abs(point[0] - Math.max(a[0], b[0])) <= tolerance;
+			if (!isUpperOrRight) return true;
+			continue;
+		}
+		const intersects =
+			a[1] > point[1] !== b[1] > point[1] &&
+			point[0] < ((b[0] - a[0]) * (point[1] - a[1])) / (b[1] - a[1]) + a[0];
+		if (intersects) inside = !inside;
+	}
+	return inside;
+}
+
+export function freezePolygon(polygon: Polygon2): Polygon2 {
+	const clean = cleanPolygon(polygon);
+	return freezeContract(clean.map((point) => [point[0], point[1]] as const));
+}

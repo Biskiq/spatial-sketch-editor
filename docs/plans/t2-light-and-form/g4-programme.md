@@ -133,7 +133,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | --- | --- | --- | --- | --- |
 | B1 | Independent pilot, concentration and curvature detection | 2b | W2 | Build · discovery, independent finer probe and held-out sweep |
 | B2 | Sparse refinement with world covered area and uncertainty | 2b | W2 | Build · 2:1 closure and bounded coverage quadrature where exact clipping fails |
-| B3 | Surface ownership, connected components, chart boundaries | 2b | W2 | Build · V1 ownership, contact, alpha, parity and seam tests |
+| B3 | Surface ownership, connected components, chart boundaries | 2b | W2 | Build · Stage 2b ownership, connected components and identity seam proofs (non-identity, scale mismatch and overlap rejected); V1 contact, alpha and parity remain Stage 2a/2c integration evidence |
 | B4 | Bounded tile/cell allocation | 2b, 6a | W2, W8 | Build · deterministic best-first under memory, work and depth limits |
 | B5 | Non-planar, non-rectangular, patch-crossing charts | 2b | W2 | Build · common area maps across cells, patches and footprints |
 | B6 | Noise-corrected contrasts and independent split-half curvature | 2b | W2 | Build · test false splits in noise and missed subcell concentrations |
@@ -267,13 +267,125 @@ begin implementation.** No numerical winner or product downgrade is assumed.
 | U4 · Receiver claims | Qualify Lambert, coupled dielectric diffuse and Charlie sheen independently, including crossed spectral cases. At 4c present measured limits and alternatives. A failed model needs evidence and an explicit owner disposition before reducing scope. |
 
 Engineering decisions stay with their evidence. U2 chooses reconstruction at 2b and verifies
-it again at 5c. U5 chooses proposals and splitting at 5a with IID/no splitting as control.
+it again at 5c; the Stage 2b disposition below selects conservative Neumann diffusion and retains
+the symmetric Sinkhorn comparator. U5 chooses proposals and splitting at 5a with IID/no splitting as control.
 U6 judges physical subdivision at 5b against the uniform baseline. U7 tests exclusive emitter
 recovery at 2a, retaining explicit withholding without an admitted model. U8 tests bounded
 spectral feedback and U10 bundle sharing at 4b. Keep D1 RGB and independent wavelength paths
 as controls. U9 capacity and U11 scheduling start in 1a and close on measured device evidence
 at 6a. If neither arm qualifies, report the failure and investigate the cause. A negative
 research result may retire a method. It cannot silently retire a capability or weaken a gate.
+
+## Stage 2b checkpoint record (2026-12-17)
+
+**Implementation.** Adds `chart-geometry.ts`, `receiver-coverage.ts`, `receiver-pilots.ts`,
+`receiver-refinement.ts`, `receiver-bandwidth.ts`, `receiver-controls.ts`,
+`receiver-reconstruction.ts`, `receiver-rebin.ts` and `receiver-integration.ts`, plus
+`domain.listLeaves()`. Reconstruction leaves, D1 physical exchange, D2 solver levels and I2
+residency remain separate. Reconstruction consumes frozen Stage 2a raw measurements without a live
+diffuse solve. No Stage 2c worker lifecycle, Stage 3a RHS, saved schema or UX is added.
+
+**U2 matched disposition.** Measured on a 20 × 20, 6.25 mm receiver grid (400 cells, bandwidth
+radius 6.25 mm, Neumann steps 4, Sinkhorn max iterations 4000/tolerance 1e-12) against analytic
+Gaussian/spot references and independent 32 × 32 cell quadrature. Gates: peak ≤5%, FWHM and
+normalized area-weighted L1 ≤8%, mass ≤1%.
+
+| Reference case | Neumann peak / FWHM / L1 | Sinkhorn maxHops=1 peak / FWHM / L1 | Sinkhorn maxHops=2 peak |
+| --- | --- | --- | --- |
+| Gaussian σ = 2 cm | −3.04% / +1.66% / 1.71% | −4.08% / +2.23% / 2.48% | −6.48% (fails 5% gate) |
+| Gaussian σ = 4 cm | −0.79% / +0.51% / 0.56% | −1.05% / +0.55% / 0.86% | −1.70% |
+| 3 cm spot on gradient | −0.61% / +0.26% / 0.30% | −0.88% / +0.38% / 0.47% | −1.56% |
+| Clipped-boundary Gaussian (σ = 2 cm) | −2.51% / n.a. / 1.63% | −3.75% / n.a. / 2.43% | −5.84% |
+
+All candidate mass errors are ≤5.3 × 10⁻⁵, nonnegative, residual ≤1e-8 and satisfy constant
+right/weighted-left laws to ≤1e-8. Weighted spectral condition: Neumann 2.34, Sinkhorn maxHops=1
+1440.39, maxHops=2 885.94. Mean operator iterations: Neumann 30.0, Sinkhorn 55.0. Zero entries are not counted: the materialized dense qualification matrices are 1.28 MB per
+operator; non-zero entries are 79,500 (Neumann), 1,920 (Sinkhorn maxHops=1) and 4,804 (maxHops=2).
+The mesh estimate is 200,960 bytes and per-case field JSON is 7.3–8.0 KB. Single-process median
+apply timing over 21 measured repeats after 3 warmups and sampled process heap/RSS are reported
+in `workMemory`. These are single-process samples, not isolated production worker high-water or
+paired-cost measurements.
+
+**Decision.** Select conservative Neumann diffusion (discrete minimum principle positivity,
+exact right/left laws, low conditioning, fewest scaling parameters). Symmetric Sinkhorn with
+`maxHops=1` qualifies as the retained matched comparator and is the default Sinkhorn
+configuration, including deferred reconstruction. Explicit Sinkhorn with `maxHops=2` fails the
+2 cm peak gate (−6.48%) and clipped-boundary peak gate (−5.84%); cause: the compact Gaussian
+affinity uses sigma = h with support out to 2h, adding diffusion beyond the matched Neumann face
+time h²/8. The failure is recorded, not hidden by gate weakening. U2 is re-verified at 5c.
+
+**Qualification evidence (all applicable 2b obligations witnessed).** B1–B8, C1, C2, C4–C8, C10,
+C12–C15, W2 and U2 are covered by `receiver-coverage-and-pilots.test.ts`,
+`receiver-reconstruction.test.ts`, `receiver-rebin-and-integration.test.ts` and
+`stage-2b-qualification.test.ts` (49 focused Stage 2b tests passing). W2 refinement replay is not
+qualified as replay: adaptive refinement uses fresh fine raw samples, while exact event replay is
+qualified separately; full W2 closure remains with Stage 2c. B3 Stage 2b evidence covers
+ownership, components and identity seams; V1 contact, alpha and parity are not re-witnessed here. Key measurements: irregular
+areas 0.1/0.3/1.4 m² plus detached 0.3 m² and 7-cell hanging refinement satisfy laws and zero
+cross-component transfer; hard-shadow thin-wall leakage is 0 vs 0.00727 without the wall;
+narrow off-centre probe/coarse density ratio 16 with concentration index 1; noise-only false
+refinement is 0/48 trials after the 3σ coefficient-covariance noise floor (raw curvature would be
+positive 52.1%, raw score 75.0%) while true signal detection is 100%; schedule slopes are −1/3
+support area and −1/6 radius with floor binding; roughness sweep reaches 1 m feature scale and
+neighbour-ratio projection converges at limits 1.5/2/4 after fixing convergence detection to run
+after all edge updates and clamps; clipped pointwise gather bias is 0.6997 at the edge vs 0.9993
+deep; progressive KDE historical bias is −14.3796% (cap sensitivity −2.5304%, split difference
+−0.0908%, uniform invariant error 0); exact rebin replay preserves flux 6 and moment 7.3 with zero
+sub-batch error, collapsed-history peak loss is 75% with collapsed fraction 1 and replay required,
+and merged root covariance differs from naive summed cell covariance by 8; footprint phase sweep
+maximum step is 0.15 vs 4 for nearest-cell control, full tiling flux error is 0, bounded-quadrature
+uncertainty is 0.5 m², RHS mean product 10 differs from product of averages 8 (restriction
+difference 2), and conservative transfer error is 0. Finer-grid stability on 40 × 40, 3.125 mm
+cells (1,600 cells) gives Neumann peak −0.79%, FWHM +0.48%, L1 0.44%, constant error 0 and
+Sinkhorn maxHops=1 peak −1.05%, FWHM +0.61%, L1 0.63%, constant error 9.7e-13, both with mass
+error 2.3e-6. End-to-end adaptive refinement on a 10 × 10, 12.5 mm grid with an off-centre 1.5 cm
+Gaussian uses 100 split-half pilots (1,800 observations), 84 positive candidates and 8 selected
+cells; 100 → 124 cells reduces normalized L1 from 10.28% to 7.43% (27.7% reduction) and peak
+error from −16.77% to −10.59% with mass error ≤6.4e-4 and mesh estimate 49,280 → 64,896 bytes.
+A sharp 4× bandwidth transition reconstructs with converged projection, mass error 1.35e-5,
+positive minimum value, peak −4.02% and L1 10.27%. The held-out fixed/feature/AMSE sweep gives
+fixed h/2 peak −1.34%, fixed h −3.04%, fixed 2h −9.19% (fails the 5% peak gate), feature-half
+default equal to fixed h, feature 2h equal to fixed 2h, and local AMSE radii 3.125–14.32 mm with
+peak −2.39%, FWHM −0.55%, L1 3.81% and mass 1.0e-5 (curvature from raw 4×4 cell averages with
+a declared 3% relative noise model; the 32×32 reference is held out from seed selection); all
+projections converge. Negative controls
+and guards also cover masked explicit-overlap transfer (positive case and margin rejection),
+pilot observations outside owning cell bounds or with zero/non-finite/unknown support (excluded
+from counts), exact-rebin target area/polygon mismatch and overlapping targets, deferred
+reconstruction withholding non-finite raw densities and rejecting dimension mismatch, and
+identity-only chart seams (non-identity transport, scale mismatch and overlapping seam cells are
+rejected).
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-2b/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4
+npm run check -w @portfolio/editor
+npm run check:docs
+git diff --check
+```
+
+**Limitations and Stage 2c handoff.** Qualification is deterministic synthetic evidence, not the
+separately held independent acceptance package. Single-process timing and sampled heap/RSS are
+reported, not isolated worker heap high-water, wall latency or paired costs; those remain Stage 2c
+measurements. Seam proofs accept only identity frame transport with matched chart scale and
+non-overlapping cells; rotated, mirrored or parity-transformed seams are withheld until a
+transform is carried. Seam footprinting requires matched chart pieces and proved seams and one
+footprint cannot span disconnected components. Adaptive refinement qualification uses fresh fine
+raw samples on refined leaves rather than replaying coarse events; exact replay is qualified
+separately. Collapsed/inherited history is withheld unless an explicit certified bound is
+supplied, and non-finite raw densities are withheld; exact replay or fresh pilots are needed
+otherwise. Progressive KDE remains an excluded negative control. Stage 2c owns: worker publication
+and progressive lifecycle; C3 deferred reconstruction from unsmoothed flux at milestones; C9
+final-bandwidth re-evaluation on all history without stale bias; pilot-only provisional preview
+separation (integration refuses provisional fields unless explicitly allowed); fresh independent
+pilots per measurement epoch and root-correlation-preserving merge; installed work/memory/ESS/CIs,
+cancellation, chunk invariance and rollback; preserving reconstruction-leaf/D1/D2/I2 separation
+while resolving Stage 2a raw histories into the Stage 2b receiver mesh/field contracts; and
+carrying any non-identity seam transform or additional receiver-class evidence required by the
+consumer. Retain shared test fixtures with P4 historical evidence consolidation without weakening
+these witnesses.
 
 ## DeepSeek handoff
 
