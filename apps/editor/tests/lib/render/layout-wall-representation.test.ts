@@ -439,4 +439,31 @@ describe('E1/R1 — owned render identity on the wall representation', () => {
 		expect(mesh.visible).toBe(true);
 		representation.dispose();
 	}, 60_000);
+
+	it('keeps materials, buffers and mesh identity stationary when the same cutaway set is applied again', () => {
+		const document = buildScaleFixture(SCALE_FIXTURE_SEEDS.small);
+		const geometry = compiled(document);
+		const store = createMaterialStore();
+		const representation = createWallRepresentation(store);
+		representation.update(geometry);
+		const wallId = geometry.walls[0]!.wallId;
+		const object = representation.objectOf(wallId) as import('three').Mesh;
+		expect(object).toBeTruthy();
+
+		expect(representation.setCutaway(new Set([wallId]))).toBe(true);
+		const material = object.material;
+		const buffer = object.geometry;
+		const stats = store.stats();
+
+		for (let frame = 0; frame < 120; frame += 1) {
+			expect(representation.setCutaway(new Set([wallId]))).toBe(false);
+		}
+		expect(store.stats()).toEqual(stats);
+		expect(representation.update(geometry).built).toBe(0);
+		expect(representation.objectOf(wallId)).toBe(object);
+		expect(object.material).toBe(material);
+		expect(object.geometry).toBe(buffer);
+
+		representation.dispose();
+	});
 });

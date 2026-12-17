@@ -6,6 +6,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import { aimViewAtPoint, frameView, moveViewOnFloor, planLensFromDrag, snapViewDrag, turnViewAboutEye, viewEditMoved, viewTilt, type AuthoredViewPose } from '$lib/authoring/experience/experience-view-edit';
+import {
+	CAMERA_LENS_PRESETS,
+	findMatchingLensPreset,
+	fovDegreesToFocalLengthMm
+} from '$lib/authoring/camera/editor-camera-framing-authoring';
+
+function fovForFocalLength(focalLengthMm: number): number {
+	return (2 * Math.atan(12 / focalLengthMm) * 180) / Math.PI;
+}
 
 describe('R217.S28 — marker Move and aim', () => {
 	it('moves the eye on the Floor and carries the aim by the same horizontal delta', () => {
@@ -96,5 +105,20 @@ describe('Advanced View framing', () => {
 		expect(snapViewDrag('move', 0.4, shift)).toBe(0.5);
 		expect(snapViewDrag('turn', 8, shift)).toBe(15);
 		expect(snapViewDrag('turn', 8, free)).toBe(8);
+	});
+});
+
+describe('Lens preset matching', () => {
+	it('converts FOV to the 24 mm sensor-height focal length and matches each preset within 1 mm', () => {
+		expect(fovDegreesToFocalLengthMm(fovForFocalLength(50))).toBeCloseTo(50, 6);
+		for (const preset of CAMERA_LENS_PRESETS) {
+			expect(findMatchingLensPreset(fovForFocalLength(preset.focalLengthMm + 0.9))?.name).toBe(preset.name);
+			expect(findMatchingLensPreset(fovForFocalLength(preset.focalLengthMm - 0.9))?.name).toBe(preset.name);
+		}
+		expect(findMatchingLensPreset(fovForFocalLength(26))).toBeNull();
+		const preset = findMatchingLensPreset(fovForFocalLength(24.4));
+		expect(preset).toMatchObject({ name: 'wide', focalLengthMm: 24 });
+		expect(findMatchingLensPreset(0)).toBeNull();
+		expect(findMatchingLensPreset(Number.NaN)).toBeNull();
 	});
 });

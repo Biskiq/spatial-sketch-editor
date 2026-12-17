@@ -22,7 +22,6 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -411,9 +410,9 @@ describe('the editor host boots into exactly one named state', () => {
 	it('is reached by the product: every mint entry marks its mint, and no open entry does', () => {
 		// Machinery correctness is not call-site correctness: `bootIntentFromSearch`
 		// reads `?create=1`, so if no entry ever wrote it, the empty baseline and
-		// starter replacement would be unreachable and every
-		// mistyped address would still answer `missing`. Nothing imports these routes,
-		// so only a source-level call-site proof can hold it.
+		// starter replacement would be unreachable and every mistyped address would
+		// still answer `missing`. Nothing imports these routes, so only a narrow
+		// source-level call-site proof can hold it.
 		const MINT_ENTRIES = [
 			// `/editor` mints an id and writes the marker straight into its redirect.
 			{

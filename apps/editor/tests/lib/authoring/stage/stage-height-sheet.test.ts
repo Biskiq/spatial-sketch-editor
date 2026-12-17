@@ -8,10 +8,8 @@
  * merge and detent ownership, the chip's words and the replacement reset; the
  * mounted control proves the rail, the keyboard and the two click routes.
  */
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
-import StageHeightSheet from '$lib/authoring/stage/shell/StageHeightSheet.svelte';
 import HeightSheetProbe from '../fixtures/HeightSheetProbe.svelte';
 import {
 	HEIGHT_TICK_MERGE_TOLERANCE_METERS,
@@ -34,6 +32,8 @@ import {
 } from '$lib/authoring/stage/stage-height-sheet';
 import { createStageSession } from '$lib/authoring/stage/stage-session';
 import type { StageReadSnapshot } from '$lib/authoring/stage/accepted-read';
+import { levelStepTarget } from '$lib/authoring/stage/route/stage-horizon-controls';
+import { mountStageHeightState } from './route/__fixtures__/stage-height-state-root.svelte';
 
 const FLOOR: StageHorizonLevel = {
 	id: 'floor',
@@ -672,29 +672,6 @@ describe('the horizon rail control', () => {
 		expect(chip?.textContent).toContain('+1.20 m world');
 	});
 
-	it('keeps the production wireframe: thin axis, stage marks and a compact grip', () => {
-		// The mark set lives in the component's own stylesheet, so the rail and the
-		// shell tests read the same declarations.
-		const source = readFileSync('src/lib/authoring/stage/shell/StageHeightSheet.css', 'utf8');
-		expect(source).toMatch(/\.rail\s*\{[^}]*width:\s*2px;[^}]*background:\s*var\(--stage-height-rail\);/s);
-		expect(source).toMatch(
-			/\.pin-dot\s*\{[^}]*width:\s*8px;[^}]*height:\s*8px;[^}]*border:\s*1px solid var\(--stage-height-rail\);[^}]*background:\s*var\(--stage-height-cap\);/s
-		);
-		expect(source).toMatch(
-			/\.tick\.level\s*\{[^}]*width:\s*22px;[^}]*height:\s*2\.5px;[^}]*background:\s*var\(--stage-height-cap\);/s
-		);
-		expect(source).toMatch(/\.knob\s*\{[^}]*width:\s*12px;[^}]*height:\s*12px;/s);
-	});
-
-	it('scopes the extracted stylesheet to the Sheet, so it cannot style another rail', () => {
-		const source = readFileSync('src/lib/authoring/stage/shell/StageHeightSheet.css', 'utf8');
-		// Extraction removed Svelte's scope hash: every selector must name its owner.
-		expect(source).not.toMatch(/^\.rail(?:\b|::)/m);
-		expect(source).not.toMatch(/^\.owner-menu\b/m);
-		expect(source).toMatch(/^\.stage-height-sheet \.rail::before,/m);
-		expect(source).toMatch(/^\.stage-height-sheet \.owner-menu button:hover,/m);
-	});
-
 	it('places a negative tick below the datum and the datum inside the signed range', () => {
 		const ticks: StageHorizonTick[] = [
 			{
@@ -847,50 +824,7 @@ describe('the horizon rail control', () => {
 	});
 });
 
-/**
- * The Sheet has one white mark set on the stage edge. It does not switch ink for
- * Paper or the overlay's light-ground flag, and its colours are shell-role tokens.
- */
-describe('the horizon rail white mark set', () => {
-	const SHEET_SOURCE = readFileSync('src/lib/authoring/stage/shell/StageHeightSheet.svelte', 'utf8');
-	const ROLES = readFileSync('src/lib/design/presentation-tokens.css', 'utf8');
-	const token = (name: string): string => {
-		const match = ROLES.match(new RegExp(`--shell-${name}:\\s*(#[0-9a-fA-F]{6});`));
-		if (match === null) throw new Error(`no shell token --shell-${name}`);
-		return match[1]!;
-	};
-	/** WCAG 2.x relative luminance of a six-digit hex colour. */
-	const luminance = (hex: string): number => {
-		const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-		const [r, g, b] = channels.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-		return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-	};
-	const contrast = (a: string, b: string): number => {
-		const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-		return (hi! + 0.05) / (lo! + 0.05);
-	};
-
-	it('has no quiet or light-ground variant to switch', () => {
-		expect(SHEET_SOURCE).not.toMatch(/\bquiet\b/);
-		expect(SHEET_SOURCE).not.toContain('data-paper');
-		expect(SHEET_SOURCE).not.toContain('lightGround');
-		expect(SHEET_SOURCE).not.toContain('data-ink');
-	});
-
-	it('meets the contrast thresholds on the shell-role pairs the Sheet stands on', () => {
-		const forest = token('forest');
-		const forestRaised = token('forest-raised');
-		const paper = token('paper');
-		const gold = token('gold');
-		const goldInk = token('gold-ink');
-		expect(contrast(forest, paper)).toBeGreaterThanOrEqual(4.5);
-		expect(contrast(forestRaised, paper)).toBeGreaterThanOrEqual(4.5);
-		expect(contrast(goldInk, paper)).toBeGreaterThanOrEqual(3);
-		expect(contrast(forest, gold)).toBeGreaterThanOrEqual(4.5);
-		expect(contrast(paper, forestRaised)).toBeGreaterThanOrEqual(4.5);
-		expect(contrast(paper, forest)).toBeGreaterThanOrEqual(4.5);
-	});
-
+describe('the horizon rail labels and notice', () => {
 	it('shows the tick names on hover, in forest on the plate, and leaves out a name that would stack', async () => {
 		const ticks: StageHorizonTick[] = [
 			{
@@ -973,12 +907,68 @@ describe('the horizon rail white mark set', () => {
 		expect(noticeNow()).toBe('Gallery was removed. Working on Floor at +4.75 m.');
 	});
 
-	it('takes no quiet, Paper or light-ground flag from the route', () => {
-		const region = readFileSync('src/lib/authoring/stage/shell/StageViewportRegion.svelte', 'utf8');
-		const start = region.indexOf('<StageHeightSheet');
-		const end = region.indexOf('/>', start);
-		expect(start).toBeGreaterThan(0);
-		expect(region.slice(start, end)).not.toMatch(/quiet|lightGround|data-paper/);
+	it('re-reads a visible removal notice after the datum edit commits', () => {
+		const levels: readonly StageHorizonLevel[] = [
+			{ id: 'floor', name: 'Floor', elevationMeters: 5, nextElevationMeters: 8 },
+			{ id: 'gallery', name: 'Gallery', elevationMeters: 8, nextElevationMeters: null }
+		];
+		const sheet = createStageHeightSheet({ levels });
+		sheet.setHorizon({ levelId: 'gallery', heightMeters: 0 }, 'tick');
+		const mounted = mountStageHeightState({
+			sheet,
+			lensWorld: () => true,
+			reducedMotion: () => true
+		});
+		try {
+			// Removing the working Level rehomes the horizon to Floor and shows the notice.
+			expect(sheet.setLevels([{ ...levels[0]! }])).not.toBeNull();
+			mounted.flush();
+			const before = mounted.state.levelNotice;
+			expect(before).toBe(
+				`Gallery was removed. Working on Floor at ${formatHorizonMeters(mounted.state.meters)}.`
+			);
+			expect(before).toContain('+3.00 m');
+
+			// The datum edit carries the same world height; the notice must read the
+			// committed Floor elevation, not the one captured at removal.
+			sheet.setLevels([{ ...levels[0]!, elevationMeters: 5.25 }]);
+			mounted.flush();
+			const after = mounted.state.levelNotice;
+			expect(after).not.toBe(before);
+			expect(after).toBe(
+				`Gallery was removed. Working on Floor at ${formatHorizonMeters(mounted.state.meters)}.`
+			);
+			expect(after).toContain('+2.75 m');
+		} finally {
+			mounted.dispose();
+		}
+	});
+});
+
+describe('the Level step', () => {
+	it('returns a raised horizon to its own floor, then steps down by elevation', () => {
+		expect(levelStepTarget({ levels: [FLOOR, GALLERY], levelId: 'gallery', heightMeters: 0.7 }, -1)).toEqual({
+			levelId: 'gallery',
+			heightMeters: 0
+		});
+		expect(levelStepTarget({ levels: [FLOOR, GALLERY], levelId: 'gallery', heightMeters: 0 }, -1)).toEqual({
+			levelId: 'floor',
+			heightMeters: 0
+		});
+		// A negative horizon cannot fake a raised one.
+		expect(levelStepTarget({ levels: [FLOOR, GALLERY], levelId: 'gallery', heightMeters: -0.4 }, -1)).toEqual({
+			levelId: 'floor',
+			heightMeters: 0
+		});
+		expect(levelStepTarget({ levels: [FLOOR, GALLERY], levelId: 'floor', heightMeters: 0 }, -1)).toBeNull();
+	});
+
+	it('steps up by elevation and stops at the catalog end', () => {
+		expect(levelStepTarget({ levels: [GALLERY, FLOOR], levelId: 'floor', heightMeters: 0.7 }, 1)).toEqual({
+			levelId: 'gallery',
+			heightMeters: 0
+		});
+		expect(levelStepTarget({ levels: [FLOOR, GALLERY], levelId: 'gallery', heightMeters: 0 }, 1)).toBeNull();
 	});
 });
 

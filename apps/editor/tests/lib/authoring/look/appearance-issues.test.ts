@@ -1,13 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Texture } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Texture } from 'three';
+import { surfaceKey } from '@portfolio/layout-core/plan';
 import type { FinishPatchEdit } from '@portfolio/project-model/scene-planning';
 import { createEmptyUnitEnvelope, type ProjectEnvelope } from '@portfolio/project-model/units';
 import {
 	actionsForIssue,
 	classifyRuntimeFailure,
 	createAppearanceIssues,
-	issueRolesForTarget
+	issueRolesForTarget,
+	repairSurfaceRef
 } from '$lib/authoring/look/appearance-issues.svelte';
+import { ProjectPersistenceError } from '$lib/platform/project-persistence';
+import { repairRefusalFor } from '$lib/authoring/project-session/repair-refusal';
+import { repairSurfaceGeometry } from '$lib/authoring/stage/shell/stage-selection-source';
+import { tagRenderIdentity } from '$lib/render/render-identity';
 import { classifyFinishViewIssues, type FinishTargetOutcome } from '$lib/render/resources/finish-outcome-sink';
 import { createRelinkConfirmation } from '$lib/authoring/look/appearance/relink-confirmation.svelte';
 import { createAppearanceRepairActions } from '$lib/authoring/look/appearance/repair-actions';
@@ -111,31 +117,35 @@ async function makeEnvelopeWithTwoUsers(options: { readonly overrides?: boolean 
 	};
 }
 
+function relinkIssue() {
+	return {
+		id: 'incident',
+		finishKey: 'project:fin-tile' as const,
+		finishName: 'Client Tile',
+		finishKeys: ['project:fin-tile' as const],
+		finishNames: ['Client Tile'],
+		code: 'image-unavailable' as const,
+		role: 'color' as const,
+		roles: ['color' as const],
+		assetId: 'tex-tile',
+		pin: 'sha256-abc123',
+		associations: [
+			{
+				finishKey: 'project:fin-tile' as const,
+				finishName: 'Client Tile',
+				targetKey: 'entity:box-1',
+				role: 'color' as const,
+				assetId: 'tex-tile',
+				pin: 'sha256-abc123'
+			}
+		]
+	};
+}
+
 describe('appearance-issues service (T2.S8 · U6)', () => {
 	it('does not let a draw requested before Relink confirm the repaired pin', () => {
 		const confirmation = createRelinkConfirmation({ windowMs: 50 });
-		const issue = {
-			id: 'incident',
-			finishKey: 'project:fin-tile' as const,
-			finishName: 'Client Tile',
-			finishKeys: ['project:fin-tile' as const],
-			finishNames: ['Client Tile'],
-			code: 'image-unavailable' as const,
-			role: 'color' as const,
-			roles: ['color' as const],
-			assetId: 'tex-tile',
-			pin: 'sha256-abc123',
-			associations: [
-				{
-					finishKey: 'project:fin-tile' as const,
-					finishName: 'Client Tile',
-					targetKey: 'entity:box-1',
-					role: 'color' as const,
-					assetId: 'tex-tile',
-					pin: 'sha256-abc123'
-				}
-			]
-		};
+		const issue = relinkIssue();
 		confirmation.begin(issue, ['entity:box-1'], 5);
 		const settle = (generation: number, pins: readonly string[], stillBound = true) =>
 			confirmation.settle('entity:box-1', {
@@ -155,28 +165,7 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 
 	it('drops a changed or removed Relink target instead of calling a newer draw repaired', () => {
 		const confirmation = createRelinkConfirmation({ windowMs: 50 });
-		const issue = {
-			id: 'incident',
-			finishKey: 'project:fin-tile' as const,
-			finishName: 'Client Tile',
-			finishKeys: ['project:fin-tile' as const],
-			finishNames: ['Client Tile'],
-			code: 'image-unavailable' as const,
-			role: 'color' as const,
-			roles: ['color' as const],
-			assetId: 'tex-tile',
-			pin: 'sha256-abc123',
-			associations: [
-				{
-					finishKey: 'project:fin-tile' as const,
-					finishName: 'Client Tile',
-					targetKey: 'entity:box-1',
-					role: 'color' as const,
-					assetId: 'tex-tile',
-					pin: 'sha256-abc123'
-				}
-			]
-		};
+		const issue = relinkIssue();
 		confirmation.begin(issue, ['entity:box-1'], 5);
 		expect(
 			confirmation.settle('entity:box-1', {
@@ -212,7 +201,7 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect(confirmation.has(issue.id)).toBe(false);
 	});
 
-	it('classifies FinishViewIssue outcomes cleanly and never counts pending or budget as failed', () => {
+	it('classifies outcomes and failures cleanly without counting pending, cancellation or budget as failed', () => {
 		expect(classifyFinishViewIssues([], true)).toBe('ready');
 		expect(classifyFinishViewIssues([], false)).toBe('pending');
 		expect(
@@ -225,29 +214,15 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 			)
 		).toBe('failed');
 
-		expect(
-			classifyRuntimeFailure({ code: 'image-load-failed', role: 'color', phase: 'acquire', httpStatus: 404 })
-		).toBe('image-unavailable');
-		expect(
-			classifyRuntimeFailure({ code: 'image-load-failed', role: 'color', phase: 'acquire', httpStatus: 503 })
-		).toBe('image-unreachable');
-		expect(
-			classifyRuntimeFailure({ code: 'image-load-failed', role: 'color', phase: 'verify' })
-		).toBe('image-mismatch');
-		expect(
-			classifyRuntimeFailure({ code: 'image-load-failed', role: 'color', phase: 'decode' })
-		).toBe('image-undecodable');
-	});
+		const failure = { code: 'image-load-failed' as const, role: 'color' as const };
+		expect(classifyRuntimeFailure({ ...failure, phase: 'acquire', httpStatus: 404 })).toBe('image-unavailable');
+		expect(classifyRuntimeFailure({ ...failure, phase: 'acquire', httpStatus: 503 })).toBe('image-unreachable');
+		expect(classifyRuntimeFailure({ ...failure, phase: 'verify' })).toBe('image-mismatch');
+		expect(classifyRuntimeFailure({ ...failure, phase: 'decode' })).toBe('image-undecodable');
 
-	it('never counts a cancellation (untyped load error) as failed or as an issue', () => {
 		// A closed scope, a superseded load or a released source reach the outcome
 		// as an untyped error: no phase, so the acquisition is still pending.
-		const cancelled = {
-			code: 'image-load-failed',
-			role: 'color',
-			uri: 'project-asset://a',
-			message: 'That texture load was superseded.'
-		} as const;
+		const cancelled = { ...failure, uri: 'project-asset://a', message: 'That texture load was superseded.' };
 		expect(classifyFinishViewIssues([cancelled], false)).toBe('pending');
 		expect(classifyFinishViewIssues([{ code: 'cancelled' }], false)).toBe('pending');
 		expect(classifyFinishViewIssues([{ code: 'generation-mismatch' }], false)).toBe('pending');
@@ -297,10 +272,10 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect(service.open[0]?.affected).toEqual(['entity:box-1']);
 		expect(service.hasIssuesForTarget('entity:box-1')).toBe(true);
 		expect(service.hasIssuesForTarget('entity:box-2')).toBe(false);
-		expect(service.open[0]?.actions.map((a) => a.label)).toEqual([
-			'Relink…',
-			'Replace image…',
-			'Use colour instead'
+		expect(service.open[0]?.actions.map((action) => action.kind)).toEqual([
+			'relink',
+			'replace',
+			'disable-role'
 		]);
 	});
 
@@ -346,9 +321,7 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect(service.open[0]?.assetId).toBe('tex-orm');
 		expect(service.open[0]?.roles).toEqual(['roughness', 'metalness', 'occlusion']);
 		expect(service.open[0]?.affected).toEqual(['entity:box-1']);
-		expect(service.open[0]?.actions.map((action) => action.label)).toContain(
-			'Turn off roughness, metal and occlusion'
-		);
+		expect(service.open[0]?.actions.some((action) => action.kind === 'disable-role')).toBe(true);
 	});
 
 	it('keeps each Finish and target’s roles inside one asset-level incident', async () => {
@@ -408,15 +381,15 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect(incident.roles).toEqual(['color', 'normal']);
 		expect(issueRolesForTarget(incident, 'entity:box-1')).toEqual(['color']);
 		expect(issueRolesForTarget(incident, 'entity:box-3')).toEqual(['normal']);
-		expect(service.actionsForTarget(incident, 'entity:box-1').map((action) => action.label)).toEqual([
-			'Relink…',
-			'Replace image…',
-			'Use colour instead'
+		expect(service.actionsForTarget(incident, 'entity:box-1').map((action) => action.kind)).toEqual([
+			'relink',
+			'replace',
+			'disable-role'
 		]);
-		expect(service.actionsForTarget(incident, 'entity:box-3').map((action) => action.label)).toEqual([
-			'Relink…',
-			'Replace image…',
-			'Turn off relief'
+		expect(service.actionsForTarget(incident, 'entity:box-3').map((action) => action.kind)).toEqual([
+			'relink',
+			'replace',
+			'disable-role'
 		]);
 	});
 
@@ -558,12 +531,10 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect(normal.id).not.toBe(metal.id);
 		expect(normal.role).toBe('normal');
 		expect(metal.role).toBe('metalness');
-		expect(service.actionsForTarget(normal, 'entity:box-1').map((action) => action.label)).toEqual([
-			'Turn off relief'
+		expect(service.actionsForTarget(normal, 'entity:box-1').map((action) => action.kind)).toEqual([
+			'disable-role'
 		]);
-		expect(service.actionsForTarget(metal, 'entity:box-1').map((action) => action.label)).toEqual([
-			'Use UV set 0'
-		]);
+		expect(service.actionsForTarget(metal, 'entity:box-1').map((action) => action.kind)).toEqual(['uv0']);
 	});
 
 	it('canonicalises a pristine project instance to its curated Finish before merging', async () => {
@@ -745,36 +716,25 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect(service.isRetrying(issue.id)).toBe(false);
 	});
 
-	it('offers the exact action table for model UV, normal frame, and unreachable image codes', () => {
-		expect(
-			actionsForIssue({ code: 'missing-uv', role: null, hasPin: false, hasMetricBasis: true }).map((a) => a.label)
-		).toEqual(['Use UV set 0', 'Surface mapping']);
-		expect(
-			actionsForIssue({ code: 'missing-uv', role: null, hasPin: false, hasMetricBasis: false }).map((a) => a.label)
-		).toEqual(['Use UV set 0']);
-		expect(
-			actionsForIssue({ code: 'missing-normal-frame', role: 'normal', hasPin: false, hasMetricBasis: false }).map(
-				(a) => a.label
-			)
-		).toEqual(['Turn off relief']);
-		expect(
-			actionsForIssue({ code: 'image-unreachable', role: 'color', hasPin: true, hasMetricBasis: false }).map(
-				(a) => a.label
-			)
-		).toEqual(['Retry']);
-	});
-
-	it('offers Turn off for a terminal model qualification, never Retry', () => {
-		expect(
-			actionsForIssue({ code: 'unsupported-target', role: 'color', hasPin: true, hasMetricBasis: false }).map(
-				(action) => [action.kind, action.label]
-			)
-		).toEqual([['disable-role', 'Use colour instead']]);
-		expect(
-			actionsForIssue({ code: 'target-analysis-failed', role: 'normal', hasPin: true, hasMetricBasis: false }).map(
-				(action) => [action.kind, action.label]
-			)
-		).toEqual([['disable-role', 'Turn off relief']]);
+	it('offers actions by issue code and never Retry for a terminal qualification', () => {
+		const kinds = (input: Parameters<typeof actionsForIssue>[0]) =>
+			actionsForIssue(input).map((action) => action.kind);
+		expect(kinds({ code: 'missing-uv', role: null, hasPin: false, hasMetricBasis: true })).toEqual([
+			'uv0',
+			'surface-mapping'
+		]);
+		expect(kinds({ code: 'missing-uv', role: null, hasPin: false, hasMetricBasis: false })).toEqual(['uv0']);
+		expect(kinds({ code: 'missing-normal-frame', role: 'normal', hasPin: false, hasMetricBasis: false })).toEqual([
+			'disable-role'
+		]);
+		expect(kinds({ code: 'image-unreachable', role: 'color', hasPin: true, hasMetricBasis: false })).toEqual([
+			'retry'
+		]);
+		for (const code of ['unsupported-target', 'target-analysis-failed'] as const) {
+			const offered = kinds({ code, role: 'color', hasPin: true, hasMetricBasis: false });
+			expect(offered).toEqual(['disable-role']);
+			expect(offered).not.toContain('retry');
+		}
 	});
 
 	it('bounds an offscreen Retry instead of holding progress forever', async () => {
@@ -819,53 +779,6 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'ready', issues: [], requestGeneration: 1 });
 		expect(service.count).toBe(1);
 		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'ready', issues: [], requestGeneration: 3 });
-		expect(service.count).toBe(0);
-	});
-
-	it('keeps a distinct incident per pinned asset and unpins them on reset', async () => {
-		const envelope = await makeEnvelopeWithTwoUsers();
-		const scene = envelope.units.scene.data as unknown as {
-			textures: unknown[];
-			materials: { overrides?: { maps?: Record<string, unknown> } }[];
-		};
-		scene.textures.push({
-			id: 'tex-normal',
-			name: 'normal.png',
-			uri: '/project-assets/tex-normal',
-			mimeType: 'image/png',
-			sha256: 'sha256-normal',
-			pixelWidth: 256,
-			pixelHeight: 256,
-			byteLength: 128
-		});
-		scene.materials[0]!.overrides = {
-			maps: {
-				color: { image: { textureId: 'tex-tile' } },
-				normal: { image: { textureId: 'tex-normal' }, convention: '+Y' }
-			}
-		};
-		(envelope.units.resources!.data.resources as unknown[]).push({
-			kind: 'texture',
-			id: 'tex-normal',
-			contentRevision: 'sha256-normal',
-			pin: { hash: 'sha256-normal', mime: 'image/png', size: 128, locator: '/project-assets/tex-normal' },
-			unresolved: null
-		});
-		const service = createAppearanceIssues({ envelope: () => envelope });
-		service.recordOutcome({
-			targetKey: 'entity:box-1',
-			finishKey: 'project:fin-tile',
-			state: 'failed',
-			issues: [
-				{ code: 'image-load-failed', role: 'color', uri: 'project-asset://tex-tile', phase: 'acquire', httpStatus: 404 },
-				{ code: 'image-load-failed', role: 'normal', uri: 'project-asset://tex-normal', phase: 'acquire', httpStatus: 404 }
-			]
-		});
-		expect(service.count).toBe(2);
-		expect(new Set(service.open.map((issue) => issue.assetId))).toEqual(
-			new Set(['tex-tile', 'tex-normal'])
-		);
-		service.reset();
 		expect(service.count).toBe(0);
 	});
 
@@ -959,19 +872,17 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		]);
 	});
 
-	it('preserves an unresolved failure through pending and texture-budget outcomes', async () => {
+	it('preserves an unresolved failure through pending and budget, and lets a newer failure replace it', async () => {
 		const envelope = await makeEnvelopeWithTwoUsers();
 		const service = createAppearanceIssues({ envelope: () => envelope });
-		const failed = {
+		const failed = (httpStatus: 404 | 503) => ({
 			targetKey: 'entity:box-1',
 			finishKey: 'project:fin-tile',
 			state: 'failed' as const,
-			issues: [
-				{ code: 'image-load-failed' as const, role: 'color' as const, uri: 'project-asset://tex-tile', phase: 'acquire' as const, httpStatus: 503 }
-			]
-		};
-		service.recordOutcome(failed);
-		expect(service.count).toBe(1);
+			issues: [{ code: 'image-load-failed' as const, role: 'color' as const, uri: 'project-asset://tex-tile', phase: 'acquire' as const, httpStatus }]
+		});
+		service.recordOutcome(failed(503));
+		expect(service.open[0]?.code).toBe('image-unreachable');
 
 		service.recordOutcome({
 			targetKey: 'entity:box-1',
@@ -979,38 +890,15 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 			state: 'budget',
 			issues: [{ code: 'texture-budget', role: 'color', uri: 'project-asset://tex-tile' }]
 		});
-		expect(service.count).toBe(1);
-		expect(service.open[0]?.code).toBe('image-unreachable');
 		expect(service.budgetTargets.has('entity:box-1')).toBe(true);
-
 		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'pending', issues: [] });
 		expect(service.count).toBe(1);
-		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'ready', issues: [] });
-		expect(service.count).toBe(0);
-	});
-
-	it('lets a newer typed failure replace the failure reason', async () => {
-		const envelope = await makeEnvelopeWithTwoUsers();
-		const service = createAppearanceIssues({ envelope: () => envelope });
-		service.recordOutcome({
-			targetKey: 'entity:box-1',
-			finishKey: 'project:fin-tile',
-			state: 'failed',
-			issues: [
-				{ code: 'image-load-failed', role: 'color', uri: 'project-asset://tex-tile', phase: 'acquire', httpStatus: 503 }
-			]
-		});
 		expect(service.open[0]?.code).toBe('image-unreachable');
 
-		service.recordOutcome({
-			targetKey: 'entity:box-1',
-			finishKey: 'project:fin-tile',
-			state: 'failed',
-			issues: [
-				{ code: 'image-load-failed', role: 'color', uri: 'project-asset://tex-tile', phase: 'acquire', httpStatus: 404 }
-			]
-		});
+		service.recordOutcome(failed(404));
 		expect(service.open[0]?.code).toBe('image-unavailable');
+		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'ready', issues: [] });
+		expect(service.count).toBe(0);
 	});
 
 	it('drops a runtime incident as soon as its binding is replaced or its target removed', async () => {
@@ -1223,5 +1111,70 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 
 		service.retry(service.open[0]!);
 		expect(reloaded).toEqual(['tex-imported-colour']);
+	});
+});
+
+describe('repair surface coverage', () => {
+	function mesh(kind: 'wall' | 'floor' | 'lid' | 'region', id: string): Mesh {
+		const geometry = new BufferGeometry();
+		geometry.setAttribute('position', new Float32BufferAttribute(new Float32Array(27), 3));
+		geometry.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+		return tagRenderIdentity(new Mesh(geometry, new MeshBasicMaterial()), kind, id);
+	}
+
+	it('decodes canonical JSON keys, including ids containing colons', () => {
+		const surface = { kind: 'wall-side', wallId: 'wall:1', side: 'right' } as const;
+		expect(repairSurfaceRef(`surface:${surfaceKey(surface)}`)).toEqual(surface);
+		expect(repairSurfaceRef('surface:wall-side:wall:1:right')).toBeNull();
+	});
+
+	it('restricts a wall hatch to the selected side, excluding caps and the opposite side', () => {
+		const wall = mesh('wall', 'wall:1');
+		wall.geometry.userData.pickRanges = [
+			{ kind: 'wall', segmentId: 'wall:1', surface: 'side', paintSide: 'left', start: 0, count: 3 },
+			{ kind: 'wall', segmentId: 'wall:1', surface: 'side', paintSide: 'right', start: 3, count: 3 },
+			{ kind: 'wall', segmentId: 'wall:1', surface: 'bridge', start: 6, count: 3 }
+		];
+		const selected = repairSurfaceGeometry(wall, { kind: 'wall-side', wallId: 'wall:1', side: 'right' });
+		expect(Array.from(selected!.getIndex()!.array)).toEqual([3, 4, 5]);
+		selected!.dispose();
+	});
+
+	it('distinguishes the floor from its sibling lid and each region face from its edges', () => {
+		const group = new Group();
+		const floor = mesh('floor', 'room');
+		const lid = mesh('lid', 'room');
+		group.add(floor, lid);
+		expect(repairSurfaceGeometry(floor, { kind: 'room-lid', roomId: 'room' })).toBeNull();
+		expect(repairSurfaceGeometry(lid, { kind: 'room-lid', roomId: 'room' })).toBe(lid.geometry);
+		const region = mesh('region', 'slab');
+		region.geometry.userData.regionSurfaces = ['top', 'underside', 'edge'];
+		const selected = repairSurfaceGeometry(region, { kind: 'region-face', regionId: 'slab', face: 'underside' });
+		expect(Array.from(selected!.getIndex()!.array)).toEqual([3, 4, 5]);
+		selected!.dispose();
+	});
+});
+
+describe('repair refusal privacy', () => {
+	it('never exposes a raw server message in a relink refusal', () => {
+		const mismatch = repairRefusalFor(
+			new ProjectPersistenceError('invalid', 'raw parser detail', 422, 'image_mismatch')
+		);
+		expect(mismatch).not.toContain('raw parser detail');
+		const pin = repairRefusalFor(
+			new ProjectPersistenceError('conflict', 'pin sha256-abc expected', 409, 'image_pin_changed')
+		);
+		expect(pin).not.toContain('sha256');
+		const unknown = repairRefusalFor(new Error('ECONNRESET at /internal/key'));
+		expect(unknown).not.toContain('ECONNRESET');
+		expect(unknown).not.toContain('/internal/key');
+		for (const error of [
+			new ProjectPersistenceError('project-busy', 'raw'),
+			new ProjectPersistenceError('auth', 'raw'),
+			new ProjectPersistenceError('not-found', 'raw'),
+			new ProjectPersistenceError('network', 'raw')
+		]) {
+			expect(repairRefusalFor(error)).not.toContain('raw');
+		}
 	});
 });

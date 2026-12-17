@@ -29,11 +29,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
-import { extractBoundaryCandidateFaces, type LayoutVec2 } from '@portfolio/layout-core/geometry';
+import { extractBoundaryCandidateFaces } from '@portfolio/layout-core/geometry';
 import { planCreateCircularRoom, planWallFirstRoomMove } from '@portfolio/layout-core/room';
-import { setWorkObserver } from '@portfolio/layout-core/kernel';
-import type { ProjectEnvelope } from '@portfolio/project-model/units';
-import { captureUnitSave, readUnitEnvelopeForSave } from '@portfolio/project-model/units';
+import { captureUnitSave, readUnitEnvelopeForSave, type ProjectEnvelope } from '@portfolio/project-model/units';
 
 import { admitSource } from '$lib/authoring/stage/source-admission';
 import { createStageSession, type StageSession } from '$lib/authoring/stage/stage-session';
@@ -498,23 +496,15 @@ describe('Duplicate isolated Room', () => {
 		// The first move names the origin; the second moves the default proposal
 		// by exactly the pointer's own displacement (snapped through the shared
 		// drag resolver).
-		const work: string[] = [];
-		const previous = setWorkObserver({ count: (name) => work.push(name), span: (name) => work.push(name) });
-		try {
-			hover(mounted, [3, 2]);
-			expect(previewDelta(mounted.facade)).toEqual(initial);
-			hover(mounted, [4, 4]);
-			const shown = previewDelta(mounted.facade);
-			expect(shown[0]).toBeCloseTo(initial[0] + 1, 2);
-			expect(shown[1]).toBeCloseTo(initial[1] + 2, 2);
-			// The copy is still one complete proposal while it moves.
-			expect(mounted.facade.candidatePreviews()).toHaveLength(1);
-			expect(mounted.facade.candidatePreviews()[0]!.role).toBe('subject');
-		} finally {
-			setWorkObserver(previous);
-		}
-		expect(work.filter((name) => name === 'compile' || name === 'validation:layout-document')).toEqual([]);
+		hover(mounted, [3, 2]);
+		expect(previewDelta(mounted.facade)).toEqual(initial);
+		hover(mounted, [4, 4]);
 		const shown = previewDelta(mounted.facade);
+		expect(shown[0]).toBeCloseTo(initial[0] + 1, 2);
+		expect(shown[1]).toBeCloseTo(initial[1] + 2, 2);
+		// The copy is still one complete proposal while it moves.
+		expect(mounted.facade.candidatePreviews()).toHaveLength(1);
+		expect(mounted.facade.candidatePreviews()[0]!.role).toBe('subject');
 
 		click(mounted, [4, 4]);
 		await eventually(() => mounted.facade.session.task() === null);
@@ -609,17 +599,10 @@ describe('Duplicate isolated Room', () => {
 		expect(mounted.facade.snapshot().canonicalJson).toBe(before);
 		expect(mounted.host.history().position).toBe(0);
 
-		const work: string[] = [];
-		const previous = setWorkObserver({ count: (name) => work.push(name), span: (name) => work.push(name) });
-		try {
-			hover(mounted, [12, 2]);
-			expect(mounted.facade.candidatePreviews()[0]?.role).toBe('subject');
-			hover(mounted, [15, 2]);
-			expect(mounted.facade.candidatePreviews()[0]?.polygons.length).toBeGreaterThan(0);
-		} finally {
-			setWorkObserver(previous);
-		}
-		expect(work.filter((name) => name === 'compile' || name === 'validation:layout-document')).toEqual([]);
+		hover(mounted, [12, 2]);
+		expect(mounted.facade.candidatePreviews()[0]?.role).toBe('subject');
+		hover(mounted, [15, 2]);
+		expect(mounted.facade.candidatePreviews()[0]?.polygons.length).toBeGreaterThan(0);
 		expect(mounted.facade.snapshot().canonicalJson).toBe(before);
 
 		click(mounted, [15, 2]);

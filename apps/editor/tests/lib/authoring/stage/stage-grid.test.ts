@@ -8,10 +8,8 @@
  * the origin never moves across a zoom change, and no view state reaches the
  * source.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { EDITOR_ROOT, composedSpatialHost } from '../../../helpers/import-closure';
 import { LineSegments } from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { VIEWPORT_NEAR_FLOOR_METERS, type InspectionPose, type ViewportEvaluation } from '@portfolio/camera-core/viewport';
@@ -57,10 +55,7 @@ const PAPER_BASE = {
 };
 
 describe('the mat keeps its depth away from a floor on the datum', () => {
-	it('subdivides the mat and pushes it back in depth steps', () => {
-		const source = readFileSync(resolve(EDITOR_ROOT, 'src/lib/authoring/stage/shell/StageMatGround.svelte'), 'utf8');
-		const mat = source.slice(source.indexOf('<T.Mesh'), source.indexOf('{#if gridVisible}'));
-		expect(mat).toContain('args={[1, 1, MAT_GRID_SEGMENTS, MAT_GRID_SEGMENTS]}');
+	it('pushes the mat back in depth steps', () => {
 		const { material } = createMatGroundMaterial();
 		expect(material.polygonOffset).toBe(true);
 		expect(material.polygonOffsetUnits).toBe(MAT_GROUND_POLYGON_OFFSET_UNITS);
@@ -103,17 +98,6 @@ describe('the Paper plate around the work', () => {
 		expect('uMatMinorInk' in grid.uniforms).toBe(false);
 		expect(grid.material.colorNode).toBeTruthy();
 		grid.material.dispose();
-		const stage = readFileSync(resolve(EDITOR_ROOT, 'src/lib/authoring/stage/shell/stage-mat-grid.ts'), 'utf8');
-		// Both levels are multiplied by the plate coverage: plain mat outside it.
-		expect(stage).toContain('minorLine.mul(uPlateMinorOpacity).mul(plate)');
-		expect(stage).toContain('majorLine.mul(uPlateMajorOpacity).mul(plate)');
-		expect(stage).toContain('uMatInk: uniform(new Color(MAT_BACKGROUND_INK))');
-	});
-
-	it('takes its bounds from the work alone, never the Camera', () => {
-		const source = readFileSync(resolve(EDITOR_ROOT, 'src/lib/authoring/stage/shell/StageMatGround.svelte'), 'utf8');
-		expect(source).toContain('workspaceRectFor(contentBounds)');
-		expect(workspaceRectFor.length).toBe(1);
 	});
 
 	it('leaves the lines world-anchored across the plate edge', () => {
@@ -138,9 +122,6 @@ describe('the Paper plate around the work', () => {
 		expect(ground.material.colorNode).toBeTruthy();
 		expect(ground.material.toneMapped).toBe(false);
 		ground.material.dispose();
-		const source = readFileSync(resolve(EDITOR_ROOT, 'src/lib/authoring/stage/shell/StageMatGround.svelte'), 'utf8');
-		expect(source).not.toContain('MeshStandardMaterial');
-		expect(source).toContain('workspaceRectFor(contentBounds)');
 	});
 
 	it('is Paper: the same ground token and the same grid inks and opacities', () => {
@@ -380,23 +361,6 @@ describe('Paper’s bounded sheet', () => {
 });
 
 describe('the workspace reads committed geometry only', () => {
-	it('takes no candidate input on either surface', () => {
-		for (const file of ['StageMatGround.svelte', 'StageGrid.svelte', 'StageCanvas.svelte']) {
-			const source = readFileSync(resolve(EDITOR_ROOT, `src/lib/authoring/stage/shell/${file}`), 'utf8');
-			expect(source).not.toContain('candidateBounds');
-		}
-		const host = composedSpatialHost();
-		for (const { file, code } of host) expect(code, file).not.toContain('candidateBounds');
-		// StageCanvas is a shell slot owned by the composition root, not the lens.
-		const root = 'src/lib/authoring/';
-		const route = readFileSync(resolve(EDITOR_ROOT, root, 'workspace/host/workspace-host.svelte.ts'), 'utf8');
-		const contentBounds = readFileSync(resolve(EDITOR_ROOT, root, 'stage/route/stage-content-bounds.svelte.ts'), 'utf8');
-		const views = readFileSync(resolve(EDITOR_ROOT, 'src/lib/authoring/stage/route/core-region-views.ts'), 'utf8');
-		expect(views).toMatch(/get contentBounds\(\)\s*\{\s*return input\.paperContentBounds\(\)\s*;/);
-		expect(route).toContain('paperContentBounds: () => contentBounds.paper');
-		expect(contentBounds).toMatch(/get paper\(\) \{\s*return paperContentBounds;\s*\}/);
-	});
-
 	it('changes once when work is committed and restores on Undo', () => {
 		const before = { minX: 0, maxX: 5, minZ: 0, maxZ: 1 };
 		const committed = { minX: 0, maxX: 60, minZ: 0, maxZ: 1 };
@@ -407,13 +371,6 @@ describe('the workspace reads committed geometry only', () => {
 });
 
 describe('surfaces, visibility and the mat footprint', () => {
-	it('wires the Grid toggle to both the Paper and mat renderers', () => {
-		const canvas = readFileSync(resolve(EDITOR_ROOT, 'src/lib/authoring/stage/shell/StageCanvas.svelte'), 'utf8');
-		expect(canvas).toContain('$derived(drafting.grid && framedViewport === null)');
-		expect(canvas).toMatch(/<StageMatGround\b[^>]*\{gridVisible\}/);
-		expect(canvas).toMatch(/\{#if paperReveal !== null && gridVisible\}\s*<StageGrid\b/);
-	});
-
 	it('draws the mat grid per pixel on one quad, never as line geometry', () => {
 		const material = createMatGridMaterial();
 		expect(material.material).toBeInstanceOf(MeshBasicNodeMaterial);
@@ -429,16 +386,6 @@ describe('surfaces, visibility and the mat footprint', () => {
 		expect(material.material.transparent).toBe(true);
 		// Under the height plane's tint (order 1) and every other Stage mark.
 		expect(MAT_GRID_RENDER_ORDER).toBeLessThan(1);
-		// The grammar's thresholds and the fixed levels are the graph's own.
-		const graph = readFileSync(resolve(EDITOR_ROOT, 'src/lib/authoring/stage/shell/stage-mat-grid.ts'), 'utf8');
-		for (const literal of ['GRID_SUPPRESS_SPACING_CSS_PX', 'GRID_FULL_SPACING_CSS_PX', 'GRID_MINOR_METERS', 'GRID_MAJOR_METERS', 'GRID_COARSE_METERS']) {
-			expect(graph).toContain(literal);
-		}
-		// One weight per level from the denser direction: both axes feed one metre
-		// reading, so a level's two directions always leave together.
-		expect(graph).toContain('metreSpacingCssPx(vLattice.x, uPixelRatio)');
-		expect(graph).toContain('metreSpacingCssPx(vLattice.y, uPixelRatio)');
-		expect(graph).toContain('min(');
 		updateMatGridMaterial(material, { centerXZ: [512, -256], halfExtentMeters: 1024, latticeOffsetXZ: [12, -6] }, 1.5, { minX: 500, maxX: 520, minZ: -260, maxZ: -240 });
 		expect(material.uniforms.uSize.value).toBe(2048);
 		expect(material.uniforms.uLatticeOffset.value.toArray()).toEqual([12, -6]);

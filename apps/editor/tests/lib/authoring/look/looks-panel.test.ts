@@ -17,6 +17,7 @@ import {
 } from '@portfolio/project-model/units';
 import type { PaletteAdoptionPlan } from '@portfolio/project-model/scene-planning';
 import LooksPanel from '$lib/authoring/environment/LooksPanel.svelte';
+import AppearanceSharedRegions from '$lib/authoring/look/AppearanceSharedRegions.svelte';
 import type { LookAuthoring } from '$lib/authoring/look/look-authoring.svelte';
 
 const RISO = SCENE_LOOK_STARTS.find((look) => look.id === 'riso')!;
@@ -90,6 +91,22 @@ function lookTile(root: HTMLElement, label: string): HTMLButtonElement {
 	if (tile === undefined || tile === null) throw new Error(`no Look tile ${label}`);
 	return tile;
 }
+
+describe('Appearance shared regions', () => {
+	it('mounts the repair drawer during ordinary editing and keeps it out of Preview', async () => {
+		for (const previewing of [false, true]) {
+			mounted = mount(AppearanceSharedRegions, {
+				target: document.body,
+				props: { previewing, repair: { open: true } }
+			});
+			await tick();
+			expect(document.body.querySelector('[data-repair-drawer]') !== null).toBe(!previewing);
+			unmount(mounted);
+			mounted = null;
+			document.body.innerHTML = '';
+		}
+	});
+});
 
 describe('the Looks tab', () => {
 	it('applies the pressed Look and every other Look tile', async () => {

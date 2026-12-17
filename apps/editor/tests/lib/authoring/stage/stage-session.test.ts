@@ -15,8 +15,9 @@
  * point: the same project with new content keeps its epoch and its live writers,
  * while a replacement moves both.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { projectWorld, VIEWPORT_READING_TRANSITION_SECONDS } from '@portfolio/camera-core/viewport';
+import { installStageInterruptions } from '$lib/authoring/stage/stage-interruption';
 import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
@@ -505,5 +506,24 @@ describe('stage session — the drafting view state', () => {
 		// A disposed session still answers read-only view state; it accepts no new
 		// patch, so a late modifier release cannot write into a dead host.
 		expect(session.setDrafting({ snapSuspended: false }).snapSuspended).toBe(true);
+	});
+});
+
+describe('Stage environmental interruptions', () => {
+	it('reports blur and hidden once and removes its listeners', () => {
+		const win = new EventTarget();
+		const doc = new EventTarget() as EventTarget & { visibilityState: DocumentVisibilityState };
+		doc.visibilityState = 'visible';
+		const interrupt = vi.fn();
+		const dispose = installStageInterruptions(win, doc, interrupt);
+		win.dispatchEvent(new Event('blur'));
+		doc.dispatchEvent(new Event('visibilitychange'));
+		doc.visibilityState = 'hidden';
+		doc.dispatchEvent(new Event('visibilitychange'));
+		expect(interrupt.mock.calls).toEqual([['blur'], ['hidden']]);
+		dispose();
+		win.dispatchEvent(new Event('blur'));
+		doc.dispatchEvent(new Event('visibilitychange'));
+		expect(interrupt).toHaveBeenCalledTimes(2);
 	});
 });

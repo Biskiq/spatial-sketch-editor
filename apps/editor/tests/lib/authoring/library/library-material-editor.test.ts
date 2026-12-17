@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import LibraryMaterialEditor from '$lib/authoring/library/LibraryMaterialEditor.svelte';
+import PrivateLibrarySaveButton from '$lib/authoring/library/PrivateLibrarySaveButton.svelte';
 import type { MaterialId } from '$lib/types/materials';
 import { mountWithProps, settle } from '../../../kit/dom';
 import { buildFinishEditorFields } from '$lib/authoring/look/finish-editor.svelte';
@@ -171,5 +172,32 @@ describe('Material Editor draft actions', () => {
 		metres?.click();
 		expect(fx.onCommit).not.toHaveBeenCalled();
 		expect(fx.q<HTMLButtonElement>('[data-material-editor-mapping="uv1"]')?.disabled).toBe(false);
+	});
+});
+
+describe('PrivateLibrarySaveButton', () => {
+	it('is unavailable without a save handler', () => {
+		const { target, unmount } = mountWithProps(PrivateLibrarySaveButton, {});
+		cleanups.push(unmount);
+		expect(target.querySelector<HTMLButtonElement>('[data-finish-save-library]')?.disabled).toBe(true);
+	});
+
+	it('shows a failure in place and retries from the same control', async () => {
+		const save = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: false, message: 'My library is offline. Try again.' })
+			.mockResolvedValueOnce({ ok: true, message: 'Saved' });
+		const { target, unmount } = mountWithProps(PrivateLibrarySaveButton, { save });
+		cleanups.push(unmount);
+		const button = target.querySelector<HTMLButtonElement>('[data-finish-save-library]')!;
+		button.click();
+		await settle();
+		expect(save).toHaveBeenCalledTimes(1);
+		expect(button.title).toMatch(/offline/);
+		expect(button.disabled).toBe(false);
+		button.click();
+		await settle();
+		expect(save).toHaveBeenCalledTimes(2);
+		expect(button.title).not.toMatch(/offline/);
 	});
 });
