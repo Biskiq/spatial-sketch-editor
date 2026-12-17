@@ -9,7 +9,7 @@ const FULL = { docs_only: false, run_editor: true, run_api: true, run_heavy: tru
 test('non-runtime allowlist includes docs, prototypes, agents and config-only files', () => {
 	assert.deepEqual(
 		classify([
-			'docs/plans/lean-engineering/README.md',
+			'docs/plans/master-showcase/README.md',
 			'broad-research/repository-context-evidence.md',
 			'prototypes/p3-vellum/README.md',
 			'.agents/skills/browser-hygiene/SKILL.md',
