@@ -37,7 +37,7 @@ import {
 	createUnitCoordinator,
 	createUnitProject,
 	unitRevision
-} from '../authoring/__fixtures__/unit-envelope-fixtures';
+} from './__fixtures__/unit-envelope';
 
 const LABELS: Record<string, string> = {
 	'wood-walnut': 'Walnut Wood',

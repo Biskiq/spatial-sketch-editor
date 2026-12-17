@@ -134,7 +134,7 @@ as before this change because no application module imports the adapter.
 Run from `apps/editor`:
 
 ```sh
-npx vitest run tests/lib/authoring/stage/stage-pick-differential.test.ts \
+npx vitest run tests/lib/authoring/stage/stage-pick.test.ts \
   tests/lib/visitor/visitor-camera-director.test.ts \
   tests/lib/render/optics-bvh-migration.test.ts
 LF5_PORT=5356 node tests/e2e/lf5-qualification/run.mjs /tmp/lf5-proof
@@ -144,7 +144,7 @@ LF6_PORT=5356 node tests/e2e/lf6-qualification/run.mjs /tmp/lf6-proof
 
 Measured on the same head:
 
-- Stage picking differential: 2 tests pass (400 samples per fixture).
+- Stage pick arbitration: 5 tests pass.
 - Visitor camera director: 12 tests pass.
 - LF5: WebGPU and WebGL2 pass with an empty failure list; the continuous-surface
   adversary also passes on both backends with zero sealed median and p95.

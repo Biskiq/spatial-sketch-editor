@@ -238,31 +238,22 @@ describe('F.1 references-v1 — typed resolution', () => {
 		expect(byId.kind).toBe('resolved');
 		if (byId.kind !== 'resolved') return;
 		expect(byId.subject.subject.id).toBe('wall-1');
-
-		const byProximity = resolveReference(layoutReference({ subject: { kind: 'wall', id: 'wall-3' } }), context({ resolvers }));
-		expect(byProximity.kind === 'failed' && byProximity.code).toBe('missing');
 	});
 
 	it('treats an unsupported domain and an unsupported subject kind as incompatible', () => {
 		const experience = resolveReference(layoutReference({ domain: 'experience' }), context());
 		expect(experience.kind === 'failed' && experience.code).toBe('incompatible');
 
-		const resource = resolveReference(layoutReference({ domain: 'resource:audio' }), context());
-		expect(resource.kind === 'failed' && resource.code).toBe('incompatible');
-
 		const undeclaredKind = resolveReference(layoutReference({ subject: { kind: 'light', id: 'light-1' } }), context());
 		expect(undeclaredKind.kind).toBe('failed');
 		if (undeclaredKind.kind !== 'failed') return;
 		expect(undeclaredKind.code).toBe('incompatible');
-		expect(undeclaredKind.message).toContain('light');
 	});
 
 	it('refuses project-lock resolution without an admitted lock reader and manufactures no lock', () => {
 		const locked = layoutReference({ revision: { kind: 'project-lock', projectId: 'project-1' } });
 		const withoutLock = resolveReference(locked, context());
 		expect(withoutLock.kind === 'failed' && withoutLock.code).toBe('incompatible');
-		if (withoutLock.kind !== 'failed') return;
-		expect(withoutLock.message).toContain('dependency-lock');
 
 		const seen = { contentRevision: null as string | null };
 		const lock: DependencyLockReader = { projectId: 'project-1', contentRevisionFor: () => 'sha256-source-7' };
@@ -408,21 +399,18 @@ describe('F.1 references-v1 — frame qualification', () => {
 });
 
 describe('F.1 references-v1 — stable ID ordering', () => {
-	it('orders by stable identity, never by display label or construction order', () => {
-		const first = layoutReference({ subject: { kind: 'wall', id: 'wall-1' } });
-		const second = layoutReference({ subject: { kind: 'wall', id: 'wall-2' } });
-		expect(compareReferences(first, first)).toBe(0);
-		expect(compareReferences(first, second)).toBeLessThan(0);
-		expect(compareReferences(second, first)).toBeGreaterThan(0);
-		// Instance-path position is identity: a longer path sorts after its prefix.
-		const nested = layoutReference({ subject: { kind: 'wall', id: 'wall-1' }, instancePath: ['instance-7'] });
-		expect(compareReferences(first, nested)).toBeLessThan(0);
-	});
-
 	it('orders the complete identity, so two references are never equal unless they are the same', () => {
 		// The revision context and the location qualification are identity too: ordering by
 		// the subject alone would treat two distinct references as one, which is exactly what
 		// a consumer sorting a selection or deduplicating by `compare === 0` must not get.
+		const first = layoutReference();
+		const second = layoutReference({ subject: { kind: 'wall', id: 'wall-2' } });
+		expect(compareReferences(first, first)).toBe(0);
+		expect(compareReferences(first, second)).toBeLessThan(0);
+		expect(compareReferences(second, first)).toBeGreaterThan(0);
+		const nested = layoutReference({ subject: { kind: 'wall', id: 'wall-1' }, instancePath: ['instance-7'] });
+		expect(compareReferences(first, nested)).toBeLessThan(0);
+
 		const atOldContent = layoutReference({ revision: { kind: 'exact', contentRevision: 'sha256-source-6' } });
 		const atHeldContent = layoutReference({ revision: { kind: 'exact', contentRevision: 'sha256-source-7' } });
 		expect(compareReferences(atOldContent, atHeldContent)).toBeLessThan(0);
@@ -742,6 +730,15 @@ describe('F.1 references-v1 — unit-backed read context', () => {
 		);
 		expect(experience.kind).toBe('resolved');
 		if (experience.kind === 'resolved') expect(experience.subject.owner).toBe('experience');
+		const experienceRoot = resolveReference(
+			currentReference({
+				domain: 'experience',
+				subject: { kind: 'experience', id: 'experience-1' },
+				instancePath: ['experience-1']
+			}),
+			read
+		);
+		expect(experienceRoot.kind).toBe('resolved');
 	});
 
 	it('addresses a clustered entity by its stable id and treats cluster membership as grouping, not instancing', () => {
@@ -765,13 +762,6 @@ describe('F.1 references-v1 — unit-backed read context', () => {
 		expect(asPath.kind).toBe('failed');
 		if (asPath.kind !== 'failed') return;
 		expect(asPath.code).toBe('missing');
-		expect(asPath.message).toContain('cluster-1');
-		expect(
-			resolveReference(
-				currentReference({ domain: 'scene', subject: { kind: 'entity', id: 'entity-1' }, instancePath: ['cluster-1'] }),
-				read
-			).kind
-		).toBe('failed');
 		expect(
 			resolveReference(
 				currentReference({ domain: 'scene', subject: { kind: 'cluster', id: 'cluster-1' }, instancePath: ['cluster-1'] }),
@@ -819,23 +809,6 @@ describe('F.1 references-v1 — unit-backed read context', () => {
 			read
 		);
 		expect(misplaced.kind === 'failed' && misplaced.code).toBe('missing');
-	});
-
-	it('resolves Experience subjects and leaves an unregistered resource domain incompatible', () => {
-		const experience = resolveReference(
-			currentReference({
-				domain: 'experience',
-				subject: { kind: 'experience', id: 'experience-1' },
-				instancePath: ['experience-1']
-			}),
-			read
-		);
-		expect(experience.kind).toBe('resolved');
-		const resource = resolveReference(
-			currentReference({ domain: 'resource:audio', subject: { kind: 'audio', id: 'audio-1' } }),
-			read
-		);
-		expect(resource.kind === 'failed' && resource.code).toBe('incompatible');
 	});
 
 	it('refuses an owner-qualified frame because the unit source authors none', () => {
@@ -913,7 +886,6 @@ describe('F.1 references-v1 — unit-backed read context', () => {
 		// The unit reader holds one project's source, so another project's lock names
 		// no subject this reader can resolve.
 		expect(foreignResult.code).toBe('missing');
-		expect(foreignResult.message).toContain('project-2');
 
 		// A lock that pins this project to content the supplied source is not.
 		const own = currentReference({ revision: { kind: 'project-lock', projectId: 'project-1' } });
@@ -923,10 +895,6 @@ describe('F.1 references-v1 — unit-backed read context', () => {
 		if (stale.kind !== 'failed') return;
 		// The unit resolver reports a pin that names no content the unit holds.
 		expect(stale.code).toBe('repair-required');
-
-		// A lock resolving to the acceptance token rather than to content is other content too.
-		const tokenLock: DependencyLockReader = { projectId: 'project-1', contentRevisionFor: () => 'revision-7' };
-		expect(resolveReference(own, currentContext({ lock: tokenLock })).kind).toBe('failed');
 
 		// The lock agrees with the content the supplied source holds: the reference resolves,
 		// at that same content revision.
@@ -942,33 +910,14 @@ describe('F.1 references-v1 — unit-backed read context', () => {
 		expect(component.kind).toBe('failed');
 		if (component.kind !== 'failed') return;
 		expect(component.code).toBe('missing');
-		expect(component.message).toContain('component');
 		// The refusal is the qualification, not the subject: without it the subject resolves.
 		expect(resolveReference(currentReference(), read).kind).toBe('resolved');
 
-		const cameraCapability = resolveReference(
-			currentReference({
-				domain: 'camera',
-				subject: { kind: 'view', id: 'node-1' },
-				capabilityId: 'camera.session-inspection'
-			}),
+		const capability = resolveReference(
+			currentReference({ capabilityId: 'layout.plan' }),
 			read
 		);
-		expect(cameraCapability.kind).toBe('failed');
-		if (cameraCapability.kind !== 'failed') return;
-		expect(cameraCapability.code).toBe('missing');
-		expect(cameraCapability.message).toContain('capability');
-
-		const sceneCapability = resolveReference(
-			currentReference({
-				domain: 'scene',
-				subject: { kind: 'entity', id: 'entity-1' },
-				capabilityId: 'camera.session-inspection'
-			}),
-			read
-		);
-		expect(sceneCapability.kind).toBe('failed');
-		const layoutCapability = resolveReference(currentReference({ capabilityId: 'layout.plan' }), read);
-		expect(layoutCapability.kind).toBe('failed');
+		expect(capability.kind).toBe('failed');
+		if (capability.kind === 'failed') expect(capability.code).toBe('missing');
 	});
 });

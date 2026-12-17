@@ -24,7 +24,7 @@ import {
 	type CameraFreeSceneDocument,
 	type ProjectEnvelope
 } from '@portfolio/project-model/units';
-import { createUnitProject, admitUnitProject } from '../authoring/__fixtures__/unit-envelope-fixtures';
+import { createUnitProject, admitUnitProject } from './__fixtures__/unit-envelope';
 
 function sceneWith(entities: readonly SceneEntity[]): CameraFreeSceneDocument {
 	return {
