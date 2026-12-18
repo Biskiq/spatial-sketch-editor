@@ -438,6 +438,7 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 									closureMiss: closure === null,
 									refusedPath: g4Refused,
 									diagnosticOptIn: job.caustic.allowProvisional === true,
+									spectralFirst: job.caustic.spectralFirst === true,
 								});
 								g4MaxSampleAdditiveError = Math.max(
 									g4MaxSampleAdditiveError,

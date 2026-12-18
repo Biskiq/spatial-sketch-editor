@@ -110,7 +110,7 @@ a human Stage 1 exit review after Stage 1b.
 | Composition policy, exclusive pixel ownership & F7 coverage | Stage 3c | `composeCausticSample`, `filterFractionalComposition`, `resolvePixelOwnership`, `tileReplacesRasterSuffix`, `checkAdditiveChannels` | 3c | Separate linear `ordinary`/`retainedQ`/`explicitU`/`combined` channels additive to `1e-12` (W7 max error 4.44e−16), whole-tile raster suffix replacement with no overlap, single fog application, native 2×2 vs capped 5/5 ownership and fractional mask/surface/foreground-slat boundaries; explicit provisional-Q/dispersive controls stay unqualified | Overlapping D1 suffix, double fog, blanket qualified claim, renormalized soft alpha or unlabelled omission/refusal | `witnessed` | `stage-3c-composition-policy.test.ts`, `stage-3c-qualification.ts`, `apps/editor/tests/e2e/g4-stage-3c/run.ts` | Explicit `no-d1`, `closure-miss`, `g3-only-fallback`/`no-g4`, `refused-path`, provisional and dispersive labels; fall back to ordinary G3/D1 |
 | Physical publication, versioned binding & capacity release | Stage 3c | `buildCausticPublication`, `createCausticPublicationBinding`, `createCausticTraceRuntime`, shared `optics/capacity.ts` ledger | 3c | Immutable version with cloneable trace payload, grading-independent attribution, dependency pinning of lens/roughness/size/spectrum; each edit invalidates synchronously with zero ghost frames, zero overlay bytes and `{cpu:0,gpu:0}` capacity; stale/released/withheld states clear synchronously; release/dispose clears bytes and leases | Stale publication accepted, dependency edit silently rebinding, ghost frame after clear, second capacity allowance or leaked overlay bytes | `witnessed` | `stage-3c-publication.test.ts`, `stage-3c-host-stage.test.ts`, `apps/editor/tests/e2e/g4-stage-3c/run.ts` | Synchronous `clear()`/`withhold` with labels `g3-only-fallback`, `no-g4`, `path-invalidated`; ordinary G3/D1 fallback |
 | Stage/overlay opt-in integration, Preview isolation & W7 Cabinet qualification | Stage 3c | `transport/host.ts`, `stage.ts`, `overlay.ts`, `world-g3.svelte.ts`, skylight/reflection seams, `stage-3c-qualification.ts` | 3c | Real host passes on Cabinet (primary Q 16.64608, diffuse floor 27.52438, straight pane 79.84412, indirect 9.29432, remote bounce 5.31178 with zero-local cell-16 bounce witness, sharp metal 8.26603), clean qualified diffuse-floor and straight-pane passes, 934→816 foreground-slat ownership drop, all 14 W7 gates true, exact float32 ordinary G3 identity and zero baseline repeat delta, Preview isolation, LF3/Artwork/P7/marks preserved; raw WebGL2 contract passes and WebGPU unavailability is recorded | Stage/Preview overlay leak, altered ordinary G3 when G4 off/absent, leaked caustic into Preview/marks/grading, fake WebGPU evidence | `witnessed` | `stage-3c-host-stage.test.ts`, `stage-3c-qualification.test.ts`, `apps/editor/tests/e2e/g4-stage-3c/run.ts` | Opt-out/absent G4 preserves ordinary G3/D1; explicit backend limitation recorded |
-| Dispersive eye-suffix replay, wet-film admission, field-matched representation, U adoption, spectral-first composition & covariance transforms (E9, E11, E12, E14, F3, F4, F8, F13, H2, U1, U3, U4) | Stage 4c | `g4/spectral-integration.ts`, `g4/eye-transport.ts`, `g4/composition-policy.ts`, `g4/publication.ts`, `g4/response-types.ts`, `g4/response.ts`, `g4/response-eval.ts`, `g4/response-compression.ts`, `g4/u-receiver-eval.ts`, `optics/types.ts`, `transport/shading.ts`, `stage-4c-qualification.ts` | 4c | Real V1 cauchy slab replay qualifies with 1 final dual projection, labels `dispersive-eye-suffix-replayed`/`single-dual-projection`/`wavelength-continuous-suffix`, convergence 2.11e−4→2.52e−5→3.87e−6 and joint inversions 0 vs boundary 1790/2016; absent/invalid replay preserves fail-closed labels; dry `SurfaceShading` has no `wetFilm` and is bit-identical, wet porous/nonporous admitted with kernel-vs-exact 1.39e−17 and moments 2.17e−19/1.08e−19; field-family policy selects lowrank-24 on RGB (Charlie RMS 4.92e−3) and bins-40x20 on narrowband (1.75e−2) with fail-closed mismatches; U adoption Lambert 2.17e−19 + gain, coupled normal/grazing 1.45 and frame rotation 2.19e−3, wet/dry 0.227/0.120, Charlie opposite azimuth 0.049 and non-separable fail-closed; signed linear spectral-first preserves negative lobes with labeled E2 display projection (Y residual 0, spectral-first vs post-projection gap 0.0538) and publication version change; coupled covariance 1.503e−1 vs naive 2.605e−2 (82.7% underestimate) with G Σ Gᵀ parity 2.17e−19; U1 54 matched cells, U3 fallback/terminal, U4 numeric linear/graded controls and E9 ordinary D1/G3 0 delta with 238 G3 owned pixels | Overlapping or unlabeled spectral boundary, clamping signed linear channels, dry/wet conflation, wrong field basis/family or exceeded bound, second D1 solver or production auto-activation, G3/D1 ordinary drift | `witnessed` | `stage-4c-qualification.test.ts`, `stage-4c-qualification.ts`, `apps/editor/tests/e2e/g4-stage-4c/run.ts`, Stage 3a/3b/3c/4a/4b suites | Fail closed to Stage 3b/3c boundary labels, dry response path, explicit U/terminal fallback or withheld display projection; no worker/UI/schema/Stage 5c/6a activation |
+| Dispersive eye-suffix replay, wet-film admission, field-matched representation, U adoption, spectral-first composition & covariance transforms (E9, E11, E12, E14, F3, F4, F8, F13, H2, U1, U3, U4) | Stage 4c | `g4/spectral-integration.ts`, `g4/eye-transport.ts`, `g4/composition-policy.ts`, `g4/publication.ts`, `g4/response-types.ts`, `g4/response.ts`, `g4/response-eval.ts`, `g4/response-compression.ts`, `g4/u-receiver-eval.ts`, `optics/types.ts`, `transport/shading.ts`, `stage-4c-qualification.ts` | 4c | Real V1 cauchy slab replay scores the selected spectral payload directly at `band.lambda` (1 final dual projection, no RGB upsample round-trip), attaches `dispersive-eye-suffix-replayed`/`single-dual-projection`/`wavelength-continuous-suffix` only when a contribution scores, converges 2.11e−4→2.52e−5→3.87e−6 with joint inversions 0 vs boundary 1790/2016, 4096 stratified replay draws match join to 8.37e−15 (0.185 from boundary), escaping 0-contribution ray gets no replay labels and prism deviation strictly decreases 0.6924→0.6698 rad over 420→680 nm; absent/invalid replay preserves fail-closed labels; dry `SurfaceShading` has no `wetFilm` and is bit-identical, wet porous/nonporous admitted with kernel-vs-exact 1.39e−17 and moments 2.17e−19/1.08e−19; field-family policy selects separable Lambert/coupled exact rank-1 low-rank-joint, Charlie lowrank-24 on RGB (RMS 4.92e−3) and bins-40x20 on narrowband (1.75e−2) with fail-closed mismatches; local area-weighted Q exitance matches RHS to 0 neutral / 1.73e−18 coloured across 22 patches, incident metamers give nonzero reflected gap 1.88e−3 with local-vs-spectral-first agreement 3.47e−18/6.94e−18 and post-projection gap 3.47e−18; U adoption Lambert 2.17e−19 + gain, coupled normal/grazing 1.45 and frame rotation 2.19e−3, wet/dry 0.227/0.120, Charlie opposite azimuth 0.049 and non-separable fail-closed; signed linear spectral-first preserves negative lobes with labeled E2 display projection (Y residual 0, spectral-first vs post-projection gap 0.0538), publication version change and signed publication runtime round-trip (signedFirst query succeeds labelled `signed-negative-lobe-preserved`; non-spectral-first rejects `invalid-cell-response`); coupled covariance 1.503e−1 vs naive 2.605e−2 (82.7% underestimate) with G Σ Gᵀ parity 2.17e−19 and coupled gain variances [1.029e−3, 8.14e−4, 7.69e−4] matching transformed diagonal within 1.08e−19 vs naive [4.23e−4, 4.35e−4, 5.78e−4]; U1 54 matched cells with gain-transformed exact reference errors 0/1.03e−16/4.08e−17 for exact×spectral-first×replay across gains and per-channel covariance D C D matching H2, U3 fallback/terminal, U4 numeric linear/graded controls and E9 ordinary D1/G3 0 delta with 238 G3 owned pixels | Overlapping or unlabeled spectral boundary, clamping signed linear channels, dry/wet conflation, wrong field basis/family or exceeded bound, second D1 solver or production auto-activation, G3/D1 ordinary drift | `witnessed` | `stage-4c-qualification.test.ts`, `stage-4c-qualification.ts`, `apps/editor/tests/e2e/g4-stage-4c/run.ts`, Stage 3a/3b/3c/4a/4b suites | Fail closed to Stage 3b/3c boundary labels, dry response path, explicit U/terminal fallback or withheld display projection; no worker/UI/schema/Stage 5c/6a activation |
 | Adaptive physical exchange, conservative transfer, D2/D4 and U6 judgement (G1–G9, I5, U6) | Stage 5b (`adaptive-exchange.ts`, `adaptive-attribution.ts`, `adaptive-residual.ts`) | Real V1 triangles, bounded physical splits from flux/material/near-field/visibility signals, conservative transfer, fine residual on the frozen D1 operator, D2/D4 comparisons, selective invalidation and canonical prototype attribution | 5b | Reference refinement 0.125→0.1 m ordering stable; accuracy gate passes; total-ray/memory/triangle budgets pass; strict total-cost gate fails on sweeps and contraction q (U6 conditional); cold parity exact; D4 guards and certificate; corrected prototype variance and trigger invariant to occurrence count | Area loss, nonconservative transfer, wrong-owner seam, non-reciprocal row sum, stale target accepted, occurrence-count trigger, D4 fallback, unmeasured cost claim | `witnessed` | `stage-5b-qualification.ts`, `stage-5b-qualification.test.ts`, `apps/editor/tests/e2e/g4-stage-5b/run.ts`, Stage 5b programme record | Withhold adaptive plan/transfer/assembly; retain uniform 0.5 m/matched and D1 ordinary controls with `assemblies: 'off'` |
 | Reconstruction, clipped overlap, D1 operator, U eval, response spans | Stages 2b, 4a–4c | Real consumers over retained incident measure | 2b–4c | W2, W3, W4, W6, W7 gates per [programme](./g4-programme.md#qualification-contract) | Area loss, double reflection, duplicate primary, out-of-span projection | `withdrawn` (from 1a) | Re-enters with first qualified consumer | Explicit fallback / ordinary G1–G3 + D1 |
 
@@ -309,35 +309,50 @@ a human Stage 1 exit review after Stage 1b.
   porous/nonporous admission/response (`response-types.ts`, `response.ts`,
   `response-eval.ts`), field-family angular representation selection/validation
   (`response-compression.ts`), signed linear spectral-first handling and labeled display
-  projection (`u-receiver-eval.ts`, `composition-policy.ts`, `publication.ts`), and pure
-  integration helpers (`spectral-integration.ts`). It adds the deterministic harness
+  projection (`u-receiver-eval.ts`, `composition-policy.ts`, `publication.ts`,
+  `q-receiver.ts`, `transport/host.ts`), and pure integration helpers
+  (`spectral-integration.ts`). It adds the deterministic harness
   `stage-4c-qualification.ts`, focused `stage-4c-qualification.test.ts` and runner
   `apps/editor/tests/e2e/g4-stage-4c/run.ts`. Measured evidence: real V1 cauchy slab replay
-  validates absent/invalid fail-closed controls and qualifies valid replay with labels
-  `dispersive-eye-suffix-replayed`/`single-dual-projection`/`wavelength-continuous-suffix`,
-  1 dual projection, convergence 2.11e−4→2.52e−5→3.87e−6 (32/64/128) and joint prism
-  inversions 0 vs boundary 1790/2016 (relative error 0.2303); dry shading has no `wetFilm`
-  key and stays bit-identical, dry descriptor is refused `dry-descriptor-not-wet`, porous and
-  nonporous wet descriptors admit with kernel-vs-exact 1.39e−17 and spectral moments
-  2.17e−19/1.08e−19, porous-vs-dry gap 0.1961; Charlie field policy picks
+  evaluates the selected spectral payload directly at `band.lambda` (single dual projection,
+  no RGB upsample round-trip), validates absent/invalid fail-closed controls, attaches
+  `dispersive-eye-suffix-replayed`/`single-dual-projection`/`wavelength-continuous-suffix`
+  only when a Q/U contribution scores (escaping 0-contribution ray has none), converges
+  2.11e−4→2.52e−5→3.87e−6 (32/64/128), averages 4096 stratified replay draws to within
+  8.37e−15 of join (0.185 from boundary), has joint prism inversions 0 vs boundary 1790/2016
+  (relative error 0.2303), and prism deviation strictly decreases 0.6924→0.6698 rad over
+  420→680 nm; dry shading has no `wetFilm` key and stays bit-identical, dry descriptor is
+  refused `dry-descriptor-not-wet`, porous and nonporous wet descriptors admit with
+  kernel-vs-exact 1.39e−17 and spectral moments 2.17e−19/1.08e−19, porous-vs-dry gap 0.1961;
+  separable Lambert/coupled policy selects exact rank-1 low-rank-joint while Charlie selects
   lowrank-24 on RGB (RMS 4.92e−3) and bins-40x20 on monochromatic/narrowband (1.75e−2) with
-  fail-closed basis/family/bound mismatch; U adoption gives Lambert relight 2.17e−19 plus
-  gain, coupled coated normal/grazing 1.45, anisotropic frame-rotation 2.19e−3, wet/dry gaps
-  0.227/0.120, Charlie opposite-azimuth 0.049 and non-separable fail-closed; E11 metamer gap
-  1.04e−17 with 520 nm signed response rejected fail-closed by propagated RHS; E12 signed
-  linear composition preserves the negative lobe (clamp loses 9.76e−4, E2 display Y residual
-  0, spectral-first vs post-projection gap 0.0538, publication version changed, calibrated
-  graded sRGB8 `[0,5,2]` vs clamped `[0,7,0]`); H2 coupled variance 1.503e−1 vs naive
-  2.605e−2 (82.7% underestimate) and `G Σ Gᵀ` parity 2.17e−19 ≤1e−12; U1 records all 54
-  matched-fixture cells with physical error, cost, propagated covariance and attribution
-  (reference cell error 0; lowrank-24 11032 B/48 calls vs bins-40x20 38488 B/1600 calls);
-  U3 fallback/terminal, U4 numeric owner-visible controls and E9 ordinary D1 (80 patches, 0
-  repeat/assemblies-off delta) plus ordinary G3 Cabinet (238 owned pixels, 0 repeat/caustic-off
-  delta) all pass; 28 guards reject. Limits: deterministic single-run fixture qualification,
-  synthetic deterministic spectral receiver field for the V1 replay slab, numeric U4 controls
-  rather than browser screenshots/WebGPU/WebGL, full-coverage coupled wet only (partial
-  coverage stays on the Stage 4b bridge), signed narrowband `responseByCell` rejected by
-  propagated RHS (signed path shown via local Q/U + composition + E2 display), and U1 is an
+  fail-closed basis/family/bound mismatch; area-weighted local Q exitance across all 22
+  witness patches matches neutral/coloured RHS to 0 / 1.73e−18, incident metamers have power
+  gap 3.55e−15 and incident RGB gap 2.78e−17 but reflected colour gap 1.88e−3 with
+  local-vs-spectral-first 3.47e−18/6.94e−18 and post-projection gap 3.47e−18; U adoption
+  gives Lambert relight 2.17e−19 plus gain, coupled coated normal/grazing 1.45, anisotropic
+  frame-rotation 2.19e−3, wet/dry gaps 0.227/0.120, Charlie opposite-azimuth 0.049 and
+  non-separable fail-closed; E11 520 nm signed response rejected fail-closed by propagated
+  RHS; E12 signed linear composition preserves the negative lobe (clamp loses 9.76e−4, E2
+  display Y residual 0, spectral-first vs post-projection gap 0.0538, publication version
+  changed, calibrated graded sRGB8 `[0,5,2]` vs clamped `[0,7,0]`) and signed publication
+  runtime round-trip succeeds with `spectralFirst: true` (`signed-negative-lobe-preserved`)
+  while `spectralFirst: false` rejects `invalid-cell-response` (host forwards `spectralFirst`);
+  H2 coupled variance 1.503e−1 vs naive 2.605e−2 (82.7% underestimate), `G Σ Gᵀ` parity
+  2.17e−19, coupled gain variances [1.029e−3, 8.14e−4, 7.69e−4] matching transformed diagonal
+  within 1.08e−19 vs naive [4.23e−4, 4.35e−4, 5.78e−4] (no double G); U1 records all 54
+  matched-fixture cells with physical error (exact×spectral-first×replay 0/1.03e−16/4.08e−17
+  across 1x/2x/spectral-gain vs gain-transformed reference, rgb-collapsed control projecting
+  `spectralEventsU1` directly 0.0215/0.0271/0.0198), cost (lowrank-24 11032 B/48 calls vs
+  bins-40x20 38488 B/1600 calls), per-channel covariance `D C D` matching H2 (parity 0) and
+  attribution; U3 fallback/terminal, U4 numeric owner-visible controls and E9 ordinary D1
+  (80 patches, 0 repeat/assemblies-off delta) plus ordinary G3 Cabinet (238 owned pixels, 0
+  repeat/caustic-off delta) all pass; 34 guards reject. Limits: deterministic single-run
+  fixture qualification, synthetic deterministic spectral receiver field for the V1 replay
+  slab, numeric U4 controls rather than browser screenshots/WebGPU/WebGL, full-coverage
+  coupled wet only (partial coverage stays on the Stage 4b bridge), signed narrowband
+  `responseByCell` rejected by propagated Stage 3a RHS (signed path shown via local Q/U +
+  composition + E2 display + spectralFirst publication runtime round-trip), and U1 is an
   additive matched-fixture factorial with no chosen winner. Stage 5c handoff: adaptive
   sampling × reconstruction × propagation mode matrix and `U2` using U1 cells and H2
   covariance; Stage 6a/6b handoff: worker/options auto-activation, Grand Hall acceptance, UI

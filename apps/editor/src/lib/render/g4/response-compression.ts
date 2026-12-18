@@ -886,6 +886,17 @@ export function fieldFamilyOf(descriptor: ResponseDescriptor): FieldFamily {
 
 export function representationPolicyFor(descriptor: ResponseDescriptor): FieldRepresentationPolicy {
 	const fieldFamily = fieldFamilyOf(descriptor);
+	if (
+		descriptor.family === 'lambert-uncoupled' ||
+		descriptor.family === 'coupled-dielectric-diffuse'
+	) {
+		return {
+			fieldFamily,
+			kind: 'low-rank-joint',
+			rank: 1,
+			reason: 'separable-exact-lowrank-1',
+		};
+	}
 	if (fieldFamily === 'rgb') {
 		return {
 			fieldFamily,

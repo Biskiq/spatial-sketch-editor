@@ -575,6 +575,7 @@ export function buildCausticTraceRuntime(trace: CausticTraceInput): {
 		bindings: trace.bindings,
 		reflectance,
 		...(trace.responseByCell ? { responseByCell: trace.responseByCell } : {}),
+		allowSignedResponse: trace.spectralFirst === true,
 		expected: trace.expected,
 		allowProvisional: trace.allowProvisional,
 	});

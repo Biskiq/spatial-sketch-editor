@@ -31,7 +31,17 @@ describe('G4 Stage 4c qualification', () => {
 		expect(e14.eyeTransport.invalidReplay.hasBoundaryFailClosed).toBe(true);
 		expect(e14.eyeTransport.validReplay.qualified).toBe(true);
 		expect(e14.eyeTransport.validReplay.hasReplayLabels).toBe(true);
+		expect(e14.eyeTransport.validReplay.labels).toContain('wavelength-continuous-suffix');
 		expect(e14.eyeTransport.validReplay.hasBoundaryFailClosed).toBe(false);
+		expect(e14.eyeTransport.escapingReplay.contributionCount).toBe(0);
+		expect(e14.eyeTransport.escapingReplay.hasReplayLabels).toBe(false);
+		expect(e14.prismSweepMonotonic).toBe(true);
+		expect(e14.prismSweep.every((entry: any) => Number.isFinite(entry.deviationRad))).toBe(true);
+		expect(e14.replayMonteCarlo.qualified).toBe(true);
+		expect(e14.replayMonteCarlo.zeroContributionDraws).toBe(0);
+		expect(e14.replayMonteCarlo.relativeErrorToJoin).toBeLessThan(0.05);
+		expect(e14.replayMonteCarlo.relativeErrorToBoundary).toBeGreaterThan(0.05);
+		expect(e14.replayMonteCarlo.differsFromBoundary).toBe(true);
 		expect(e14.join.dualProjectionCount).toBe(1);
 		expect(e14.boundaryControl.dualProjectionCount).toBe(2);
 		expect(e14.jointHueOrderInversions).toBe(0);
@@ -75,9 +85,20 @@ describe('G4 Stage 4c qualification', () => {
 		const e11 = report.e11 as Record<string, any>;
 		expect(e11.neutral.rhsOk).toBe(true);
 		expect(e11.neutral.responsePolicyConsistent).toBe(true);
+		expect(e11.neutral.localExitanceVsRhs.ok).toBe(true);
+		expect(e11.neutral.localExitanceVsRhs.maxAbsDiff).toBeLessThanOrEqual(1e-12);
 		expect(e11.coloured.rhsOk).toBe(true);
 		expect(e11.coloured.responseByCellMatchesPolicy).toBe(true);
-		expect(e11.metamer.maxAbsGap).toBeLessThan(1e-12);
+		expect(e11.coloured.localExitanceVsRhs.ok).toBe(true);
+		expect(e11.coloured.localExitanceVsRhs.maxAbsDiff).toBeLessThanOrEqual(1e-12);
+		expect(e11.metamer.powerGap).toBeLessThanOrEqual(1e-12);
+		expect(e11.metamer.incidentRgbGap).toBeLessThanOrEqual(1e-12);
+		expect(e11.metamer.maxAbsGap).toBeGreaterThan(1e-6);
+		expect(e11.metamer.localVsSpectralFirstA).toBeLessThanOrEqual(1e-12);
+		expect(e11.metamer.localVsSpectralFirstB).toBeLessThanOrEqual(1e-12);
+		expect(e11.metamer.spectralFirstGap).toBeGreaterThan(1e-6);
+		expect(Math.abs(e11.metamer.spectralFirstGap - e11.metamer.maxAbsGap)).toBeLessThanOrEqual(1e-12);
+		expect(e11.metamer.postProjectionGap).toBeLessThanOrEqual(1e-12);
 		expect(e11.narrowband.signedLobesPresent).toBe(true);
 		expect(e11.narrowband.propagatedRhsAccepted).toBe(false);
 	});
@@ -93,6 +114,13 @@ describe('G4 Stage 4c qualification', () => {
 		expect(e12.spectralFirstVsPostProjection.relativeGap).toBeGreaterThan(0.05);
 		expect(e12.publication.spectralFlag).toBe(true);
 		expect(e12.publication.versionChanged).toBe(true);
+		expect(e12.publication.signedRoundTrip.spectralFirstPublicationOk).toBe(true);
+		expect(e12.publication.signedRoundTrip.spectralFirstQueryOk).toBe(true);
+		expect(e12.publication.signedRoundTrip.spectralFirstSignedLobePreserved).toBe(true);
+		expect(e12.publication.signedRoundTrip.spectralFirstLabels).toContain('signed-negative-lobe-preserved');
+		expect(e12.publication.signedRoundTrip.spectralFirstRadiance.some((value: number) => value < 0)).toBe(true);
+		expect(e12.publication.signedRoundTrip.nonSpectralFirstRejectedFailClosed).toBe(true);
+		expect(e12.publication.signedRoundTrip.nonSpectralFirstQueryReason).toBe('invalid-cell-response');
 	});
 
 	it('H2 propagates coupled covariance and exact gain transforms', () => {
@@ -103,6 +131,15 @@ describe('G4 Stage 4c qualification', () => {
 		expect(h2.gainTransform.maxParityError).toBeLessThanOrEqual(1e-12);
 		expect(h2.gainTransform.parityWithinTolerance).toBe(true);
 		expect(h2.gainTransform.coupledGainVariance[0]).toBeGreaterThan(0);
+		expect(h2.gainTransform.gainVarianceDiagonalParity).toBeLessThanOrEqual(1e-12);
+		expect(h2.gainTransform.coupledGainVariance).toHaveLength(3);
+		expect(
+			h2.gainTransform.coupledGainVariance.every(
+				(value: number, channel: number) =>
+					Math.abs(value - h2.gainTransform.transformedDiagonalVariance[channel]) <= 1e-12,
+			),
+		).toBe(true);
+		expect(h2.gainTransform.coupledGainVariance[0]).toBeGreaterThan(h2.gainTransform.naiveGainVariance[0]);
 	});
 
 	it('U1 factorial has 54 cells and U3/U4 record fallback and attribution', () => {
@@ -118,8 +155,28 @@ describe('G4 Stage 4c qualification', () => {
 				cell.suffix === 'physical-dispersive-replay' &&
 				cell.gain === '1x',
 		);
+		for (const gain of ['1x', '2x', 'spectral-gain']) {
+			const cell = u1.cells.find(
+				(candidate: any) =>
+					candidate.angular === 'exact' &&
+					candidate.spectral === 'spectral-first' &&
+					candidate.suffix === 'physical-dispersive-replay' &&
+					candidate.gain === gain,
+			);
+			expect(cell.physicalError).toBeLessThan(1e-12);
+		}
 		expect(referenceCell.physicalError).toBeLessThan(1e-12);
-		expect(u1.cells.every((cell: any) => cell.covariance.total > 0 && cell.attribution.combined.length === 3)).toBe(true);
+		const collapsedCell = u1.cells.find(
+			(cell: any) =>
+				cell.angular === 'exact' &&
+				cell.spectral === 'rgb-collapsed' &&
+				cell.suffix === 'physical-dispersive-replay' &&
+				cell.gain === '1x',
+		);
+		expect(collapsedCell.physicalError).toBeGreaterThan(1e-6);
+		expect(u1.cells.every((cell: any) => cell.covariance.total > 0 && cell.covariance.matrix.length === 3 && cell.attribution.combined.length === 3)).toBe(true);
+		expect(u1.cells.every((cell: any) => Array.isArray(cell.covariance.channelGain) && cell.covariance.channelGain.every((value: number) => Number.isFinite(value)))).toBe(true);
+		expect(u1.reference.covarianceH2Parity).toBeLessThanOrEqual(1e-12);
 		expect(u1.angularCosts.lowrank24.bytes).toBeGreaterThan(0);
 		expect(u1.angularCosts.bins40x20.bytes).toBeGreaterThan(0);
 		const u3 = report.u3 as Record<string, any>;
