@@ -95,6 +95,7 @@ a human Stage 1 exit review after Stage 1b.
 | Q-only caustic RHS restriction & single D1 coupling | Stage 3a | `buildCausticQOnlyRhs` / `buildCausticQOnlyRhsFromPackedPages`, `DiffuseCausticRequest`, one D1 solve `(I−K)x = b_ordinary + b_caustic_Q`, `rescaleReconstructedFieldGains`, V1 patch chart bindings | 3a | Exact unequal-area product-before-average (2.05 vs naive 1.75), sealed-room feedback series, linearity, black/lossless controls, reused Stage 2c packed pages and V1 geometry | Naive `mean(f)·mean(ρ)`, double reflectance, second solver/operator, split ordinary/caustic quality, stale identity admitting caustic light | `witnessed` | `stage-3a-caustic-rhs.test.ts`, `stage-3a-d1-coupling.test.ts`, `stage-3a-isolation.test.ts`, `stage-3a-v1-pipeline.test.ts`, `apps/editor/tests/e2e/g4-stage-3a/run.ts` | Withhold caustic injection (`withheld`/`off`, explicit reason) and keep ordinary D1 field qualified |
 | World/Lab caustic attribution & fail-closed withholding | Stage 3a | `buildCausticWorldReadback` / `buildCausticLabReadback`, `DiffuseCausticReadback`, matched ordinary baseline, D1 physical certificate | 3a | Separate ordinary/caustic first-response/bounce terms, stale baseline rejection, provisional opt-in never qualified, certificate fields | Unmatched baseline accepted; caustic total includes ordinary term; provisional labelled qualified | `witnessed` | `stage-3a-d1-coupling.test.ts`, `stage-3a-caustic-rhs.test.ts`, `apps/editor/tests/e2e/g4-stage-3a/run.ts` | Fail closed readback on identity/baseline mismatch; withheld terms null |
 | Stage 3a caustic residency, shared capacity & worker page consumption | Stage 3a | `createCausticRhsResident`, `createCausticPageStaging`, shared `optics/capacity.ts`, `OwnershipLedger`, `diffuse/memory.ts` caustic ledger, bounded worker leases | 3a | Pre-allocation refusal, synchronous external release/snapshot advance clear, single-ledger peak/reservations, real V1 worker pipeline with zero live handles and capacity `{cpu:0,gpu:0}` | Allocate before capacity admission; readable buffers after `releaseResident`; leaked worker lease or hidden caustic bytes | `witnessed` | `stage-3a-caustic-rhs.test.ts`, `stage-3a-v1-pipeline.test.ts`, `apps/editor/tests/e2e/g4-stage-3a/run.ts` | `allocation-refused` before allocation; `store-released` / `snapshot-released` fail-closed reads |
+| Adaptive physical exchange, conservative transfer, D2/D4 and U6 judgement (G1–G9, I5, U6) | Stage 5b (`adaptive-exchange.ts`, `adaptive-attribution.ts`, `adaptive-residual.ts`) | Real V1 triangles, bounded physical splits from flux/material/near-field/visibility signals, conservative transfer, fine residual on the frozen D1 operator, D2/D4 comparisons, selective invalidation and canonical prototype attribution | 5b | Reference refinement 0.125→0.1 m ordering stable; accuracy gate passes; total-ray/memory/triangle budgets pass; strict total-cost gate fails on sweeps and contraction q (U6 conditional); cold parity exact; D4 guards and certificate; corrected prototype variance and trigger invariant to occurrence count | Area loss, nonconservative transfer, wrong-owner seam, non-reciprocal row sum, stale target accepted, occurrence-count trigger, D4 fallback, unmeasured cost claim | `witnessed` | `stage-5b-qualification.ts`, `stage-5b-qualification.test.ts`, `apps/editor/tests/e2e/g4-stage-5b/run.ts`, Stage 5b programme record | Withhold adaptive plan/transfer/assembly; retain uniform 0.5 m/matched and D1 ordinary controls with `assemblies: 'off'` |
 | Reconstruction, clipped overlap, D1 operator, U eval, response spans, publication | Stages 2b, 3a–3c, 4a–4c | Real consumers over retained incident measure | 2b–4c | W2, W3, W4, W6, W7 gates per [programme](./g4-programme.md#qualification-contract) | Area loss, double reflection, duplicate primary, out-of-span projection | `withdrawn` (from 1a) | Re-enters with first qualified consumer | Explicit fallback / ordinary G1–G3 + D1 |
 
 ## Remaining limitations (explicit Stage 1 scope)
@@ -301,13 +302,71 @@ a human Stage 1 exit review after Stage 1b.
   Stage 4c carries full covariance and gain transforms. Reproduction:
   `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-5a/run.ts`
   and the focused Stage 5a vitest command in the programme checkpoint record.
+- **Stage 5b adaptive physical exchange candidate scope and measured limitations (2026-12-17):**
+  Stage 5b adds pure `adaptive-exchange.ts`, `adaptive-attribution.ts` and `adaptive-residual.ts`,
+  deterministic qualification `stage-5b-qualification.ts`, focused test
+  `stage-5b-qualification.test.ts` and runner `apps/editor/tests/e2e/g4-stage-5b/run.ts`. No
+  production engine, worker, option default, ordinary D1 path, Stage 3a/3b or Stage 5c
+  integration changed; production remains `assemblies: 'off'` with conventional D1 defaults.
+  Measured evidence on real V1 geometry (2×1×2 m room, 0.45 m shelf, 0.5 m base partition 65
+  patches, 0.1 m reference 1616 patches, refinement check 0.125 m 1040 patches): adaptive combined
+  performs 8 quad splits/24 new patches to 89 patches and conserves geometry area (split witness
+  error 0); conservative transfer conserves flux to 6.47e−13 relative versus 0.379 nearest-cell
+  flux conservation error (the separate 0.587 nearest-cell field relative L2 is a field
+  discrepancy, not the flux control), with exact split/merge/same-base relayout/non-rectangular
+  triangle-target unit paths passing (diagonal triangle targets on non-constant quadrants give
+  exact area-weighted averages 2.25/2.75; incomplete descendant merges fail closed) and unrelated
+  paths failing closed; Stage 2b Neumann reconstruction is not called directly, but its
+  per-area/integrated-flux conservation requirement is verified. Matched
+  0.4116 relative L2 versus uniform-matched 0.5455 (ratio 0.755, accuracy gate ≤0.92; refinement
+  ratio 0.836/0.755 stable). Adaptive uses 6059 total rays (1136 probe rays, 4923 operator rays)
+  versus 6097 uniform operator rays and 289,112 B versus 392,232 B retained memory, but spends
+  53,852 versus 52,216 triangles (+3.1%, within the 5% budget), 51 versus 45 solve sweeps and
+  higher contraction q (0.763 versus 0.681). The strict total-cost gate therefore fails on sweeps
+  and conditioning: U6 is conditional, adaptive stays unselected and uniform 0.5 m/matched
+  controls remain. Selective source relayout retains 2517/4272 records, recasts 219 reciprocal
+  records and creates 1536 new partition rows (1755/4272 changed, 41.1%) with exact row/operator
+  cold parity; shelf move retains 3591, invalidates/recasts 489 and creates 192 new rows
+  (681/4272 changed, 15.9%) with exact row/operator cold parity; material edit preserves operator
+  identity, recasts zero exchange
+  rays and closes residual 0.3724 → 7.36e−14; nearby gain warm residual propagation uses 10
+  versus 21 sweeps. D1 retention padding/domain rules are reused for changed-box invalidation.
+  Reciprocity error ≤6.94e−18 m² and row sums ≤1.0000000000000004. Probe inference aggregates 65
+  base patches over 4 replicates (520 actual probe weights): mean hit fraction 0.9846, 95%
+  half-width 0.01731, paired probe-minus-primary bootstrap [−0.01186, 0.00545], occupancy
+  0.9846 (8 rejected), ESS diagnostic 512 and max weight share 0.00195. D2 arms are guarded and
+  bounded on the fixed frozen 89-row operator (residual 1.87e−7–6.52e−7, relative solution
+  difference ≤1.82e−8) but none reduces sweeps (off selected); D4 guards pass with one
+  four-instance shared group, certificate matching solve, 0.0237 patch gap, 0.00266 receiver gap
+  and 0.021 bay caustic spread. Controlled canonical attribution witness triggers prototype
+  `bay:floor-a:row0` independent of occurrence count, with corrected prototype variance of the
+  mean 1.273e−3, raw prototype/exterior sample covariance 8.16e−4 and mean-level covariance
+  2.04e−4 (raw/R, R=4); prototype totals sum each canonical row once while exterior totals are
+  occurrence-weighted, and trigger invariance holds across expanded and single-occurrence
+  measurements. Limits: deterministic synthetic qualification with analytic localized density
+  and declared ordinary H0 control, not L0 F2 or independent acceptance or eight end-to-end
+  randomizations; 0.125→0.1 m reference difference remains 0.193;
+  memory is the analytical ledger, not worker heap/GPU/transfer high-water; timings are
+  diagnostic only and not in the deterministic gate; D4 is a separate repeated-bay scene and the
+  canonical witness is controlled because the D4 table does not store per-row replicates; adaptive
+  matched total rays include independent probes while retained memory excludes unretained probes.
+  Stage 5c handoff: consume adaptive plans and conservative transfer with Stage 5a sampling on real
+  rough interfaces, re-measure covariance and verify U2 on matched sampling × reconstruction ×
+  propagation controls; Stage 6a owns worker wiring, simultaneous residency/transfer and edit
+  invalidation; Stage 3b consumes unchanged ordinary control and Stage 3a Q-only RHS. Reproduction:
+  `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-5b/run.ts`,
+  `npx vitest run --mode fast apps/editor/tests/lib/render/g4/stage-5b-qualification.test.ts`,
+  `npm run check -w @portfolio/editor`, `npm run check:docs`, `npx biome check
+  apps/editor/src/lib/render/g4/adaptive-exchange.ts apps/editor/src/lib/render/g4/adaptive-attribution.ts
+  apps/editor/src/lib/render/g4/adaptive-residual.ts`.
 - **Deferred downstream obligations:** Stage 2c closes pilot-only provisional publication and
   worker lifecycle (pilot/training plans remain excluded from independent `RawMeasureStore`
   measurement; provisional fields remain refused unless explicitly allowed; deferred
   reconstruction withholds non-finite raw densities). Stage 3a closes Q-only caustic RHS,
   single D1 solve coupling, World/Lab attribution, fail-closed withholding and shared
   capacity/ownership consumption. Stage 3b eye/U/camera suffixes, Stage 3c
-  rendering/compositing, Stage 4a–4c fidelity and Stage 5 adaptive exchange remain deferred.
+  rendering/compositing, Stage 4a–4c fidelity and Stage 5c/6 adaptive adoption remain deferred;
+  Stage 5b adaptive physical exchange is witnessed above.
 - Uncertainty estimation covers homogeneous within-replicate IID (`N >= 2`) and balanced
   independent replicates (`R >= 2` with identical homogeneous `iid` or identical-prefix
   `rqmc-prefix` geometry); mixture designs, unequal-count replicates, mismatched RQMC prefixes and
