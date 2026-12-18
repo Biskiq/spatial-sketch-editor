@@ -879,7 +879,12 @@ function reflectanceMatches(json: string, shading: ReadonlyMap<string, SurfaceSh
 	const d1 = new Map(table);
 	for (const [id, s] of shading) {
 		const entry = d1.get(id);
-		if (!entry) continue;
+		if (!entry) {
+			// Fail closed: any active diffuse shading entry absent from D1's table
+			// must not silently accept a zero-exitance closure.
+			if (s.rho.some((v) => v !== 0)) return false;
+			continue;
+		}
 		if (entry.rho.some((v, c) => Math.abs(v - s.rho[c]!) > 1e-6)) return false;
 	}
 	return true;

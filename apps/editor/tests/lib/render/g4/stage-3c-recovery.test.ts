@@ -554,9 +554,10 @@ describe('Real scene-host worker pipeline with live DiffuseHost & ordinary-only 
 		const dSources = point([1.2, 2.2, 1.0], 10);
 		const dJob: DiffuseJob = {
 			options: { patch: 1, rays: 32, maxRays: 32, tolerance: 1e-6, maxSweeps: 1000, solver: 'cg' },
-			reflectance: [...witness.reflectance.entries()].map(
-				([id, entry]) => [id, entry] as [string, typeof entry],
-			),
+			reflectance: cabinet.shading.map(([id, s]) => [
+				id,
+				{ rho: [s.rho[0], s.rho[1], s.rho[2]], labels: [] },
+			]),
 			sources: dSources,
 			receivers: [{ position: [1.5, 0.05, -0.5], normal: [0, 1, 0] }],
 			gatherRays: 64,
@@ -565,6 +566,7 @@ describe('Real scene-host worker pipeline with live DiffuseHost & ordinary-only 
 		const ordOut = await diffuseHost.run(1, STAGE3C_EPOCH, dJob);
 		expect(ordOut.status).toBe('published');
 		if (ordOut.status !== 'published') return;
+		expect(Math.max(...ordOut.result.patches!.b)).toBeGreaterThan(0);
 		const causticReq = makeCausticReq(
 			ordOut.result.patches!.keys,
 			() => 0.15,
@@ -610,5 +612,94 @@ describe('Real scene-host worker pipeline with live DiffuseHost & ordinary-only 
 		void BoxGeometry;
 		void MeshStandardMaterial;
 		void DoubleSide;
+	});
+
+	it('fails closed with closure-reflectance-mismatch when D1 omits an active diffuse material', async () => {
+		const witness = await loadStage3cWitness();
+		const cabinet = await buildCabinetWorld(witness);
+		const dSources = {
+			fog: [],
+			skyIrradiance: [0, 0, 0],
+			sky: uniformSky(2),
+			lights: [],
+			key: 'sky',
+		} as unknown as DiffuseSources;
+		// Omit every active diffuse material from D1's published reflectance table.
+		const diffuseHost = createDiffuseHost(cabinet.scene);
+		const emptyReflectance: DiffuseJob['reflectance'] = [];
+		const ordOut = await diffuseHost.run(1, STAGE3C_EPOCH, {
+			options: {
+				patch: 1,
+				rays: 32,
+				maxRays: 32,
+				tolerance: 1e-6,
+				maxSweeps: 1000,
+				solver: 'cg',
+			},
+			reflectance: emptyReflectance,
+			sources: dSources,
+			receivers: [{ position: [1.5, 0.05, -0.5], normal: [0, 1, 0] }],
+			gatherRays: 32,
+			patches: true,
+		});
+		expect(ordOut.status).toBe('published');
+		expect(diffuseHost.closure(STAGE3C_EPOCH, dSources.key)).not.toBeNull();
+
+		const traceHost = createTraceHost(cabinet.scene, (epoch, sources) =>
+			diffuseHost.closure(epoch, sources),
+		);
+		const traceOut = await traceHost.run(
+			2,
+			STAGE3C_EPOCH,
+			{
+				view: traceViewOf(cabinetCamera('diffuse-floor'), 'missing-rho-check', 16, 12),
+				sources: dSources,
+				shading: cabinet.shading,
+				passes: [1],
+			},
+			() => {},
+		);
+		expect(traceOut.status).toBe('pass');
+		if (traceOut.status !== 'pass') return;
+		expect(traceOut.pass.closure).toBe('traced');
+		expect(traceOut.pass.labels).toContain('closure-reflectance-mismatch');
+
+		// Contrast: supplying every active diffuse material (even omitting zero-rho entries)
+		// matches and closes on D1.
+		const activeDiffuseOnly: DiffuseJob['reflectance'] = cabinet.shading
+			.filter(([, s]) => s.rho.some((v) => v !== 0))
+			.map(([id, s]) => [id, { rho: [s.rho[0], s.rho[1], s.rho[2]], labels: [] }]);
+		expect(activeDiffuseOnly.length).toBeGreaterThan(0);
+		const matchedOut = await diffuseHost.run(3, STAGE3C_EPOCH, {
+			options: {
+				patch: 1,
+				rays: 32,
+				maxRays: 32,
+				tolerance: 1e-6,
+				maxSweeps: 1000,
+				solver: 'cg',
+			},
+			reflectance: activeDiffuseOnly,
+			sources: dSources,
+			receivers: [{ position: [1.5, 0.05, -0.5], normal: [0, 1, 0] }],
+			gatherRays: 32,
+			patches: true,
+		});
+		expect(matchedOut.status).toBe('published');
+		const okTrace = await traceHost.run(
+			4,
+			STAGE3C_EPOCH,
+			{
+				view: traceViewOf(cabinetCamera('diffuse-floor'), 'matched-rho-check', 16, 12),
+				sources: dSources,
+				shading: cabinet.shading,
+				passes: [1],
+			},
+			() => {},
+		);
+		expect(okTrace.status).toBe('pass');
+		if (okTrace.status !== 'pass') return;
+		expect(okTrace.pass.closure).toBe('d1');
+		expect(okTrace.pass.labels).not.toContain('closure-reflectance-mismatch');
 	});
 });

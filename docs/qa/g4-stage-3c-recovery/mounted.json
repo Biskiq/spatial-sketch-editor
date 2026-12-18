@@ -11,7 +11,7 @@
       "previewBackend": "webgpu",
       "scopeCausticBound": {
         "stage": true,
-        "preview": false
+        "previewIsolated": false
       },
       "device": {
         "maxSampledTexturesPerShaderStage": 48,
@@ -22,116 +22,68 @@
           "maxSamplersPerShaderStage": 16
         }
       },
+      "fieldSummary": {
+        "floorLeafCount": 229,
+        "sphereFlux": [
+          1.6302,
+          1.5396,
+          1.3811
+        ],
+        "paneFlux": [
+          0.5703,
+          1.485,
+          3.3555
+        ],
+        "peakIrradiance": [
+          65.2218,
+          61.5984,
+          55.2574
+        ],
+        "causticCentroid": [
+          1.1644,
+          1.1994
+        ]
+      },
       "liveD1": {
-        "patches": 56,
+        "patches": 60,
         "ordinaryStatus": "converged",
         "combinedStatus": "converged",
+        "combinedQuality": "qualified",
+        "combinedLabels": [],
         "causticStatus": "qualified",
         "readbackOk": true,
+        "readbackQualified": true,
         "readbackCausticStatus": "qualified",
-        "d1MemoryRetained": 126780,
-        "d1MemoryCaustic": 2712,
-        "d1MemoryPeak": 166152,
-        "ordinaryRetainedCheck": true
+        "d1MemoryRetained": 263781,
+        "d1MemoryCaustic": 2904,
+        "d1MemoryPeak": 287578,
+        "ordinaryRetainedCheck": true,
+        "maxBounceExitance": 0.00103835,
+        "boxPatchIndex": 54
       },
       "closureCheck": {
         "available": true,
-        "ordinaryMaxExitance": 0,
-        "combinedMaxExitance": 0.08,
-        "combinedStrictlyGreater": true
+        "ordinaryMaxExitance": 1.96082,
+        "combinedMaxExitance": 1.96082,
+        "ordinarySumExitance": 60.6669,
+        "combinedSumExitance": 60.9528,
+        "maxPatchIncrease": 0.120425,
+        "ordinaryStrictlyPositive": true,
+        "combinedStrictlyGreater": true,
+        "bounceStrictlyPositive": true
       },
       "marks": {
         "stageMask": 16,
         "previewMask": 16
       },
       "shots": {
-        "primary": {
-          "on": {
-            "view": "64x48|0.9119215,-1.387779e-17,-0.4103647,0.000000,-0.1674145,0.9129975,-0.3720322,0.000000,0.3746619,0.4079652,0.8325820,0.000000,1.900000,1.850000,3.150000,1.000000|1.856315,0.000000,0.000000,0.000000,0.000000,2.475087,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 2069,
-            "unresolved": 0,
-            "closure": "d1",
-            "labels": [
-              "caustic-omitted",
-              "closure-diffuse-only",
-              "delta-event",
-              "diffuse-continuation",
-              "exchange-gap",
-              "explicit-u-store-absent",
-              "g4-caustic-composed",
-              "local-q-exact",
-              "no-scattering-lobe",
-              "pane-delta-roughness",
-              "patch-constant-bounce",
-              "q-prefix-closed",
-              "qualified-false",
-              "refused-path",
-              "roulette-tail",
-              "sampled-zero",
-              "shading-leak",
-              "shading-normal-leak",
-              "sheet-exchange-break-physical",
-              "sheet-reflection",
-              "specular-continuation",
-              "stage-3a-caustic-bounce",
-              "surface-boundary-excluded"
-            ],
-            "g4": {
-              "publicationVersion": "d0132a2d2b7c6eb9",
-              "qualified": false,
-              "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 2069,
-              "qualifiedPixels": 2060,
-              "refusedPixels": 9,
-              "fractionalPixels": 102,
-              "coverage": {
-                "noD1": false,
-                "closureMiss": false,
-                "g3OnlyFallback": false,
-                "noG4": false,
-                "refusedPath": true,
-                "provisionalQDiagnostic": false,
-                "dispersiveRgbBoundary": false,
-                "qualified": false
-              },
-              "fractional": {
-                "boundaryPixels": 117,
-                "fractionalOwnedPixels": 102,
-                "rasterRetainedPixels": 15,
-                "replacedSuffixPixels": 1984,
-                "retainedSuffixPixels": 100,
-                "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 42,
-                "zeroCoverageExcluded": 220,
-                "labels": [
-                  "surface-boundary-excluded"
-                ]
-              },
-              "sums": {
-                "ordinary": 3660.2,
-                "retainedQ": 64.1279,
-                "explicitU": 0,
-                "combined": 3724.33
-              }
-            }
-          },
-          "offOwned": 636,
-          "deltaVsOff": {
-            "max": 180,
-            "mean": 36.6066,
-            "over2": 0.5906,
-            "over8": 0.5327
-          }
-        },
         "diffuseFloor": {
           "on": {
-            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,1.500000,1.000000,-0.5000000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 3072,
+            "view": "128x96|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,1.260000,1.450000,1.120000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 12288,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -159,13 +111,13 @@
               "stage-3a-caustic-bounce"
             ],
             "g4": {
-              "publicationVersion": "577911575df8929b",
+              "publicationVersion": "a252884a7a235ade",
               "qualified": false,
               "additiveOk": true,
-              "maxAdditiveError": 2.220446049250313e-16,
-              "ownedPixels": 3072,
-              "qualifiedPixels": 3071,
-              "refusedPixels": 1,
+              "maxAdditiveError": 2.220446049250313e-15,
+              "ownedPixels": 12288,
+              "qualifiedPixels": 12045,
+              "refusedPixels": 243,
               "fractionalPixels": 0,
               "coverage": {
                 "noD1": false,
@@ -181,7 +133,7 @@
                 "boundaryPixels": 0,
                 "fractionalOwnedPixels": 0,
                 "rasterRetainedPixels": 0,
-                "replacedSuffixPixels": 3072,
+                "replacedSuffixPixels": 12288,
                 "retainedSuffixPixels": 0,
                 "foregroundExcluded": 0,
                 "surfaceBoundaryExcluded": 0,
@@ -189,32 +141,109 @@
                 "labels": []
               },
               "sums": {
-                "ordinary": 5954.63,
-                "retainedQ": 86.9697,
+                "ordinary": 23527.8,
+                "retainedQ": 4206.64,
                 "explicitU": 0,
-                "combined": 6041.6
+                "combined": 27734.5
+              }
+            }
+          }
+        },
+        "mirror": {
+          "on": {
+            "view": "160x120|1.000000,0.000000,0.000000,0.000000,0.000000,0.9980526,-0.06237829,0.000000,0.000000,0.06237829,0.9980526,0.000000,1.250000,1.250000,2.350000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 160,
+            "height": 120,
+            "spp": 16,
+            "owned": 8699,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "547d0d12bc5aeb46",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 3.3306690738754696e-16,
+              "ownedPixels": 8699,
+              "qualifiedPixels": 8585,
+              "refusedPixels": 114,
+              "fractionalPixels": 278,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 306,
+                "fractionalOwnedPixels": 278,
+                "rasterRetainedPixels": 28,
+                "replacedSuffixPixels": 8430,
+                "retainedSuffixPixels": 297,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 181,
+                "zeroCoverageExcluded": 495,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 6776.52,
+                "retainedQ": 18.6325,
+                "explicitU": 0,
+                "combined": 6795.15
               }
             }
           },
-          "offOwned": 0,
+          "offOwned": 5971,
           "deltaVsOff": {
-            "max": 110,
-            "mean": 71.8619,
-            "over2": 1,
-            "over8": 0.9913
+            "max": 159,
+            "mean": 3.3253,
+            "over2": 0.1552,
+            "over8": 0.114
           }
         },
         "straight": {
           "on": {
-            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.300000,1.820000,-0.3500000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 2923,
+            "view": "128x96|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.420000,1.950000,-0.2500000,1.000000|1.856315,0.000000,0.000000,0.000000,0.000000,2.475087,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 11965,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
               "caustic-omitted",
               "closure-diffuse-only",
+              "delta-event",
               "diffuse-continuation",
               "exchange-gap",
               "explicit-u-store-absent",
@@ -233,14 +262,14 @@
               "surface-boundary-excluded"
             ],
             "g4": {
-              "publicationVersion": "4ce8f07104c83acd",
+              "publicationVersion": "ecb990a2c635f6d6",
               "qualified": true,
               "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 2923,
-              "qualifiedPixels": 2923,
+              "maxAdditiveError": 9.094947017729282e-13,
+              "ownedPixels": 11965,
+              "qualifiedPixels": 11965,
               "refusedPixels": 0,
-              "fractionalPixels": 7,
+              "fractionalPixels": 6,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -252,34 +281,42 @@
                 "qualified": true
               },
               "fractional": {
-                "boundaryPixels": 24,
-                "fractionalOwnedPixels": 7,
-                "rasterRetainedPixels": 17,
-                "replacedSuffixPixels": 2919,
-                "retainedSuffixPixels": 21,
-                "foregroundExcluded": 11,
-                "surfaceBoundaryExcluded": 32,
-                "zeroCoverageExcluded": 36,
+                "boundaryPixels": 12,
+                "fractionalOwnedPixels": 6,
+                "rasterRetainedPixels": 6,
+                "replacedSuffixPixels": 11961,
+                "retainedSuffixPixels": 10,
+                "foregroundExcluded": 10,
+                "surfaceBoundaryExcluded": 8,
+                "zeroCoverageExcluded": 16,
                 "labels": [
                   "foreground-occluder-excluded",
                   "surface-boundary-excluded"
                 ]
               },
               "sums": {
-                "ordinary": 6409.27,
-                "retainedQ": 212.954,
+                "ordinary": 19659.5,
+                "retainedQ": 1332.49,
                 "explicitU": 0,
-                "combined": 6622.23
+                "combined": 20992
               }
             }
+          },
+          "offOwned": 11971,
+          "deltaVsOff": {
+            "max": 113,
+            "mean": 9.8457,
+            "over2": 0.4179,
+            "over8": 0.4049
           }
         },
         "slat": {
           "on": {
-            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.180000,1.820000,-0.3500000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 2549,
+            "view": "128x96|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.180000,1.850000,-0.3500000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 10137,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -304,14 +341,14 @@
               "surface-boundary-excluded"
             ],
             "g4": {
-              "publicationVersion": "0a3c6eb79b6d97a3",
+              "publicationVersion": "288cf9f157f310ed",
               "qualified": true,
               "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 2549,
-              "qualifiedPixels": 2549,
+              "maxAdditiveError": 4.547473508864641e-13,
+              "ownedPixels": 10137,
+              "qualifiedPixels": 10137,
               "refusedPixels": 0,
-              "fractionalPixels": 29,
+              "fractionalPixels": 39,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -323,104 +360,35 @@
                 "qualified": true
               },
               "fractional": {
-                "boundaryPixels": 46,
-                "fractionalOwnedPixels": 29,
-                "rasterRetainedPixels": 17,
-                "replacedSuffixPixels": 2533,
-                "retainedSuffixPixels": 33,
-                "foregroundExcluded": 45,
-                "surfaceBoundaryExcluded": 22,
-                "zeroCoverageExcluded": 46,
+                "boundaryPixels": 78,
+                "fractionalOwnedPixels": 39,
+                "rasterRetainedPixels": 39,
+                "replacedSuffixPixels": 10127,
+                "retainedSuffixPixels": 49,
+                "foregroundExcluded": 49,
+                "surfaceBoundaryExcluded": 50,
+                "zeroCoverageExcluded": 106,
                 "labels": [
                   "foreground-occluder-excluded",
                   "surface-boundary-excluded"
                 ]
               },
               "sums": {
-                "ordinary": 4956.19,
-                "retainedQ": 206.636,
+                "ordinary": 7685.26,
+                "retainedQ": 1450.2,
                 "explicitU": 0,
-                "combined": 5162.83
-              }
-            }
-          },
-          "ownedDeltaVsStraight": 374
-        },
-        "mirror": {
-          "on": {
-            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.9977852,-0.06651901,0.000000,0.000000,0.06651901,0.9977852,0.000000,1.300000,1.500000,1.900000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 716,
-            "unresolved": 0,
-            "closure": "d1",
-            "labels": [
-              "caustic-omitted",
-              "closure-diffuse-only",
-              "delta-event",
-              "diffuse-continuation",
-              "exchange-gap",
-              "explicit-u-store-absent",
-              "g4-caustic-composed",
-              "local-q-exact",
-              "no-scattering-lobe",
-              "pane-delta-roughness",
-              "patch-constant-bounce",
-              "q-prefix-closed",
-              "roulette-tail",
-              "sampled-zero",
-              "sheet-exchange-break-physical",
-              "specular-continuation",
-              "stage-3a-caustic-bounce",
-              "surface-boundary-excluded"
-            ],
-            "g4": {
-              "publicationVersion": "1a3d0d9402310c68",
-              "qualified": true,
-              "additiveOk": true,
-              "maxAdditiveError": 2.220446049250313e-16,
-              "ownedPixels": 716,
-              "qualifiedPixels": 716,
-              "refusedPixels": 0,
-              "fractionalPixels": 91,
-              "coverage": {
-                "noD1": false,
-                "closureMiss": false,
-                "g3OnlyFallback": false,
-                "noG4": false,
-                "refusedPath": false,
-                "provisionalQDiagnostic": false,
-                "dispersiveRgbBoundary": false,
-                "qualified": true
-              },
-              "fractional": {
-                "boundaryPixels": 120,
-                "fractionalOwnedPixels": 91,
-                "rasterRetainedPixels": 29,
-                "replacedSuffixPixels": 629,
-                "retainedSuffixPixels": 116,
-                "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 62,
-                "zeroCoverageExcluded": 234,
-                "labels": [
-                  "surface-boundary-excluded"
-                ]
-              },
-              "sums": {
-                "ordinary": 796.846,
-                "retainedQ": 23.4049,
-                "explicitU": 0,
-                "combined": 820.251
+                "combined": 9135.45
               }
             }
           }
         },
         "indirect": {
           "on": {
-            "view": "64x48|0.9525776,0.000000,0.3042956,0.000000,0.008048994,0.9996501,-0.02519685,0.000000,-0.3041892,0.02645123,0.9522443,0.000000,0.1500000,1.250000,2.550000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 1079,
+            "view": "128x96|0.9284767,6.938894e-18,0.3713907,0.000000,0.09965458,0.9633276,-0.2491364,0.000000,-0.3577709,0.2683282,0.8944272,0.000000,-0.2500000,1.550000,2.850000,1.000000|1.856315,0.000000,0.000000,0.000000,0.000000,2.475087,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 7518,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -449,14 +417,14 @@
               "surface-boundary-excluded"
             ],
             "g4": {
-              "publicationVersion": "70c36566b4aa2e22",
+              "publicationVersion": "85fd314ea1ad7cb2",
               "qualified": false,
               "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 1079,
-              "qualifiedPixels": 1077,
-              "refusedPixels": 2,
-              "fractionalPixels": 67,
+              "maxAdditiveError": 1.7763568394002505e-15,
+              "ownedPixels": 7518,
+              "qualifiedPixels": 7426,
+              "refusedPixels": 92,
+              "fractionalPixels": 170,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -468,34 +436,36 @@
                 "qualified": false
               },
               "fractional": {
-                "boundaryPixels": 80,
-                "fractionalOwnedPixels": 67,
-                "rasterRetainedPixels": 13,
-                "replacedSuffixPixels": 1026,
-                "retainedSuffixPixels": 66,
+                "boundaryPixels": 186,
+                "fractionalOwnedPixels": 170,
+                "rasterRetainedPixels": 16,
+                "replacedSuffixPixels": 7379,
+                "retainedSuffixPixels": 155,
                 "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 47,
-                "zeroCoverageExcluded": 138,
+                "surfaceBoundaryExcluded": 67,
+                "zeroCoverageExcluded": 330,
                 "labels": [
                   "surface-boundary-excluded"
                 ]
               },
               "sums": {
-                "ordinary": 2133.54,
-                "retainedQ": 29.8868,
+                "ordinary": 4575.1,
+                "retainedQ": 786.708,
                 "explicitU": 0,
-                "combined": 2163.42
+                "combined": 5361.8
               }
             }
-          }
+          },
+          "offOwned": 2720
         },
         "remoteBounce": {
           "ev": 4,
           "on": {
-            "view": "64x48|2.220446e-16,0.000000,-1.000000,0.000000,0.000000,1.000000,0.000000,0.000000,1.000000,0.000000,2.220446e-16,0.000000,2.000000,0.5000000,0.000000,1.000000|3.858416,0.000000,0.000000,0.000000,0.000000,5.144554,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 3072,
+            "view": "128x96|1.000000,0.000000,0.000000,0.000000,0.000000,0.9999347,-0.01142783,0.000000,0.000000,0.01142783,0.9999347,0.000000,0.000000,0.5200000,2.250000,1.000000|2.453139,0.000000,0.000000,0.000000,0.000000,3.270853,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 10810,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -514,21 +484,24 @@
               "qualified-false",
               "refused-path",
               "roulette-tail",
+              "sampled-zero",
               "shading-leak",
               "shading-normal-leak",
               "sheet-exchange-break-physical",
+              "sheet-reflection",
               "specular-continuation",
-              "stage-3a-caustic-bounce"
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
             ],
             "g4": {
-              "publicationVersion": "be2b4547ce536c2b",
+              "publicationVersion": "a3a239c63ff98e52",
               "qualified": false,
               "additiveOk": true,
-              "maxAdditiveError": 2.220446049250313e-16,
-              "ownedPixels": 3072,
-              "qualifiedPixels": 3068,
-              "refusedPixels": 4,
-              "fractionalPixels": 0,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 10810,
+              "qualifiedPixels": 10772,
+              "refusedPixels": 38,
+              "fractionalPixels": 54,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -540,55 +513,59 @@
                 "qualified": false
               },
               "fractional": {
-                "boundaryPixels": 0,
-                "fractionalOwnedPixels": 0,
-                "rasterRetainedPixels": 0,
-                "replacedSuffixPixels": 3072,
-                "retainedSuffixPixels": 0,
+                "boundaryPixels": 75,
+                "fractionalOwnedPixels": 54,
+                "rasterRetainedPixels": 21,
+                "replacedSuffixPixels": 10758,
+                "retainedSuffixPixels": 73,
                 "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 0,
-                "zeroCoverageExcluded": 0,
-                "labels": []
+                "surfaceBoundaryExcluded": 70,
+                "zeroCoverageExcluded": 120,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
               },
               "sums": {
-                "ordinary": 5444.64,
-                "retainedQ": 16.7223,
+                "ordinary": 3287.57,
+                "retainedQ": 36.0771,
                 "explicitU": 0,
-                "combined": 5461.36
+                "combined": 3323.65
               }
             }
           },
-          "remoteCell16": {
-            "patchKey": "[\"scene-entity\",\"d1-fixture:1\",null]|0|0|0|0:0",
+          "remoteBouncePatch": {
+            "patchKey": "[\"scene-entity\",\"d1-fixture:1\",null]|0|0|8|8:0",
             "localExitance": [
               0,
               0,
               0
             ],
             "bounceExitance": [
-              0.005622916426189617,
-              0.005622916426189617,
-              0.005622916426189617
+              0.00078673,
+              0.00091641,
+              0.0010383
             ],
             "radiance": [
-              0.001789829887641384,
-              0.001789829887641384,
-              0.001789829887641384
+              0.00025042,
+              0.0002917,
+              0.00033052
             ]
           },
           "deltaVsOff": {
-            "max": 206,
-            "mean": 6.9737,
-            "over2": 1,
-            "over8": 0.9898
+            "max": 215,
+            "mean": 35.7325,
+            "over2": 0.7457,
+            "over8": 0.7298
           }
         },
         "mixedQU": {
+          "uEventSource": "declared-stage-3c-fixture",
           "on": {
-            "view": "64x48|0.7371541,0.000000,-0.6757246,0.000000,-0.2560868,0.9254045,-0.2793674,0.000000,0.6253186,0.3789810,0.6821657,0.000000,1.800000,1.350000,1.800000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 2483,
+            "view": "128x96|0.9090648,1.387779e-17,-0.4166547,0.000000,-0.1840605,0.8971343,-0.4015866,0.000000,0.3737952,0.4417580,0.8155532,0.000000,1.650000,1.650000,2.950000,1.000000|1.766889,0.000000,0.000000,0.000000,0.000000,2.355852,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 10056,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -613,17 +590,18 @@
               "sheet-reflection",
               "specular-continuation",
               "stage-3a-caustic-bounce",
-              "surface-boundary-excluded"
+              "surface-boundary-excluded",
+              "terminal-depth-cap"
             ],
             "g4": {
-              "publicationVersion": "257207f1b107f705",
+              "publicationVersion": "66b0b1ad16734e69",
               "qualified": false,
               "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 2483,
-              "qualifiedPixels": 2471,
-              "refusedPixels": 12,
-              "fractionalPixels": 82,
+              "maxAdditiveError": 4.440892098500626e-15,
+              "ownedPixels": 10056,
+              "qualifiedPixels": 9950,
+              "refusedPixels": 106,
+              "fractionalPixels": 200,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -635,25 +613,339 @@
                 "qualified": false
               },
               "fractional": {
-                "boundaryPixels": 89,
-                "fractionalOwnedPixels": 82,
-                "rasterRetainedPixels": 7,
-                "replacedSuffixPixels": 2416,
-                "retainedSuffixPixels": 74,
+                "boundaryPixels": 227,
+                "fractionalOwnedPixels": 200,
+                "rasterRetainedPixels": 27,
+                "replacedSuffixPixels": 9886,
+                "retainedSuffixPixels": 197,
                 "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 26,
-                "zeroCoverageExcluded": 158,
+                "surfaceBoundaryExcluded": 90,
+                "zeroCoverageExcluded": 411,
                 "labels": [
                   "surface-boundary-excluded"
                 ]
               },
               "sums": {
-                "ordinary": 4762.06,
-                "retainedQ": 48.8804,
-                "explicitU": 469.396,
-                "combined": 5280.34
+                "ordinary": 8962.18,
+                "retainedQ": 917.257,
+                "explicitU": 900.307,
+                "combined": 10779.7
               }
             }
+          },
+          "offOwned": 3335
+        }
+      },
+      "scopeSeam": {
+        "surface": "stage",
+        "readsDelta": 1223,
+        "nonNullReadsDelta": 1223,
+        "sawG4CapacityOwner": true,
+        "peakCpuWhileActive": 1364182,
+        "peakGpuWhileActive": 0,
+        "activeOwners": [
+          "g4-caustic-publication:5b8e2b4447703ce0"
+        ],
+        "workerPass": null,
+        "afterInvalidateHasG4Owner": false,
+        "afterClearCapacityUsed": {
+          "gpu": 0,
+          "cpu": 0
+        },
+        "nonGeoSkyClosureNote": "provideG3Stage sets closure: false for sky === null; controlled DiffuseHost-closed shots run via CabinetProbe local createG3Stage on the same CanvasHost."
+      },
+      "primaryConvergence": {
+        "low64_2": {
+          "view": "64x48|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+          "width": 64,
+          "height": 48,
+          "spp": 2,
+          "owned": 2502,
+          "unresolved": 0,
+          "closure": "d1",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "delta-event",
+            "diffuse-continuation",
+            "exchange-gap",
+            "explicit-u-store-absent",
+            "g4-caustic-composed",
+            "local-q-exact",
+            "no-scattering-lobe",
+            "pane-delta-roughness",
+            "patch-constant-bounce",
+            "q-prefix-closed",
+            "qualified-false",
+            "refused-path",
+            "roulette-tail",
+            "sampled-zero",
+            "shading-leak",
+            "shading-normal-leak",
+            "sheet-exchange-break-physical",
+            "sheet-reflection",
+            "specular-continuation",
+            "stage-3a-caustic-bounce",
+            "surface-boundary-excluded"
+          ],
+          "g4": {
+            "publicationVersion": "1b5343599d8d48b5",
+            "qualified": false,
+            "additiveOk": true,
+            "maxAdditiveError": 8.881784197001252e-16,
+            "ownedPixels": 2502,
+            "qualifiedPixels": 2493,
+            "refusedPixels": 9,
+            "fractionalPixels": 100,
+            "coverage": {
+              "noD1": false,
+              "closureMiss": false,
+              "g3OnlyFallback": false,
+              "noG4": false,
+              "refusedPath": true,
+              "provisionalQDiagnostic": false,
+              "dispersiveRgbBoundary": false,
+              "qualified": false
+            },
+            "fractional": {
+              "boundaryPixels": 111,
+              "fractionalOwnedPixels": 100,
+              "rasterRetainedPixels": 11,
+              "replacedSuffixPixels": 2416,
+              "retainedSuffixPixels": 97,
+              "foregroundExcluded": 0,
+              "surfaceBoundaryExcluded": 34,
+              "zeroCoverageExcluded": 211,
+              "labels": [
+                "surface-boundary-excluded"
+              ]
+            },
+            "sums": {
+              "ordinary": 2235.92,
+              "retainedQ": 173.576,
+              "explicitU": 0,
+              "combined": 2409.49
+            }
+          }
+        },
+        "low64_32": {
+          "view": "64x48|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+          "width": 64,
+          "height": 48,
+          "spp": 32,
+          "owned": 2502,
+          "unresolved": 0,
+          "closure": "d1",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "delta-event",
+            "diffuse-continuation",
+            "exchange-gap",
+            "explicit-u-store-absent",
+            "g4-caustic-composed",
+            "local-q-exact",
+            "no-scattering-lobe",
+            "pane-delta-roughness",
+            "patch-constant-bounce",
+            "q-prefix-closed",
+            "qualified-false",
+            "refused-path",
+            "roulette-tail",
+            "sampled-zero",
+            "shading-leak",
+            "shading-normal-leak",
+            "sheet-exchange-break-physical",
+            "sheet-reflection",
+            "specular-continuation",
+            "stage-3a-caustic-bounce",
+            "surface-boundary-excluded"
+          ],
+          "g4": {
+            "publicationVersion": "1b5343599d8d48b5",
+            "qualified": false,
+            "additiveOk": true,
+            "maxAdditiveError": 5.329070518200751e-15,
+            "ownedPixels": 2502,
+            "qualifiedPixels": 2442,
+            "refusedPixels": 60,
+            "fractionalPixels": 100,
+            "coverage": {
+              "noD1": false,
+              "closureMiss": false,
+              "g3OnlyFallback": false,
+              "noG4": false,
+              "refusedPath": true,
+              "provisionalQDiagnostic": false,
+              "dispersiveRgbBoundary": false,
+              "qualified": false
+            },
+            "fractional": {
+              "boundaryPixels": 111,
+              "fractionalOwnedPixels": 100,
+              "rasterRetainedPixels": 11,
+              "replacedSuffixPixels": 2416,
+              "retainedSuffixPixels": 97,
+              "foregroundExcluded": 0,
+              "surfaceBoundaryExcluded": 34,
+              "zeroCoverageExcluded": 211,
+              "labels": [
+                "surface-boundary-excluded"
+              ]
+            },
+            "sums": {
+              "ordinary": 2232.14,
+              "retainedQ": 170.262,
+              "explicitU": 0,
+              "combined": 2402.4
+            }
+          }
+        },
+        "hi256_32Off": {
+          "view": "256x192|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+          "width": 256,
+          "height": 192,
+          "spp": 32,
+          "owned": 10648,
+          "unresolved": 0,
+          "closure": "d1",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "pane-delta-roughness",
+            "shading-normal-leak"
+          ],
+          "g4": null
+        },
+        "hi256_32On": {
+          "view": "256x192|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+          "width": 256,
+          "height": 192,
+          "spp": 32,
+          "owned": 39463,
+          "unresolved": 0,
+          "closure": "d1",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "delta-event",
+            "diffuse-continuation",
+            "exchange-gap",
+            "explicit-u-store-absent",
+            "foreground-occluder-excluded",
+            "g4-caustic-composed",
+            "local-q-exact",
+            "no-scattering-lobe",
+            "pane-delta-roughness",
+            "patch-constant-bounce",
+            "path-truncated",
+            "q-prefix-closed",
+            "qualified-false",
+            "refused-path",
+            "roulette-tail",
+            "sampled-zero",
+            "shading-leak",
+            "shading-normal-leak",
+            "sheet-exchange-break-physical",
+            "sheet-reflection",
+            "specular-continuation",
+            "stage-3a-caustic-bounce",
+            "surface-boundary-excluded",
+            "terminal-depth-cap"
+          ],
+          "g4": {
+            "publicationVersion": "041842d54c62b761",
+            "qualified": false,
+            "additiveOk": true,
+            "maxAdditiveError": 7.105427357601002e-15,
+            "ownedPixels": 39463,
+            "qualifiedPixels": 38887,
+            "refusedPixels": 576,
+            "fractionalPixels": 401,
+            "coverage": {
+              "noD1": false,
+              "closureMiss": false,
+              "g3OnlyFallback": false,
+              "noG4": false,
+              "refusedPath": true,
+              "provisionalQDiagnostic": false,
+              "dispersiveRgbBoundary": false,
+              "qualified": false
+            },
+            "fractional": {
+              "boundaryPixels": 458,
+              "fractionalOwnedPixels": 401,
+              "rasterRetainedPixels": 57,
+              "replacedSuffixPixels": 39135,
+              "retainedSuffixPixels": 385,
+              "foregroundExcluded": 8,
+              "surfaceBoundaryExcluded": 177,
+              "zeroCoverageExcluded": 840,
+              "labels": [
+                "foreground-occluder-excluded",
+                "surface-boundary-excluded"
+              ]
+            },
+            "sums": {
+              "ordinary": 35946,
+              "retainedQ": 2838.99,
+              "explicitU": 0,
+              "combined": 38785
+            }
+          }
+        },
+        "deltaVsOff": {
+          "max": 168,
+          "mean": 16.2281,
+          "over2": 0.4592,
+          "over8": 0.2679
+        },
+        "linearDiff": {
+          "width": 256,
+          "height": 192,
+          "gain": 0.25,
+          "maxLinearDelta": 10.14,
+          "meanLinearDelta": 0.19612,
+          "positivePixels": 30499
+        },
+        "snellReference": {
+          "reference": {
+            "rays": 32400,
+            "hits": 24398,
+            "centroidXZ": [
+              1.1646,
+              1.1995
+            ],
+            "rmsRadiusM": 0.091,
+            "fwhmRadiusM": 0.0565,
+            "integratedFlux": [
+              1.6301,
+              1.5395,
+              1.381
+            ],
+            "integratedFluxLuminance": 1.5473,
+            "peakIrradianceLuminance": 265.7568
+          },
+          "comparison": {
+            "sampledFloorPixels": 4820,
+            "roiRadiusM": 0.65,
+            "mountedCentroidXZ": [
+              1.1524,
+              1.2408
+            ],
+            "referenceCentroidXZ": [
+              1.1646,
+              1.1995
+            ],
+            "centroidErrorM": 0.0431,
+            "mountedRmsRadiusM": 0.0893,
+            "referenceRmsRadiusM": 0.091,
+            "mountedFwhmRadiusM": 0.088,
+            "referenceFwhmRadiusM": 0.0565,
+            "mountedFluxLuminance": 0.9299,
+            "referenceFluxLuminance": 1.5473,
+            "fluxRelativeError": 0.399,
+            "peakIrradianceLuminance": 62.9151
           }
         }
       },
@@ -683,11 +975,11 @@
               "cpu": 0
             },
             "peak": {
-              "gpu": 24576,
-              "cpu": 171354
+              "gpu": 393216,
+              "cpu": 1364182
             },
             "leases": 0,
-            "reservations": 9,
+            "reservations": 11,
             "refusals": 0,
             "overruns": 0,
             "owners": {}
@@ -718,11 +1010,11 @@
               "cpu": 0
             },
             "peak": {
-              "gpu": 24576,
-              "cpu": 171354
+              "gpu": 393216,
+              "cpu": 1364182
             },
             "leases": 0,
-            "reservations": 10,
+            "reservations": 12,
             "refusals": 0,
             "overruns": 0,
             "owners": {}
@@ -775,12 +1067,14 @@
         "labels": [
           "allocation-refused",
           "g4-caustic-publication",
-          "qualified"
+          "qualified",
+          "snell-fresnel-sphere-caustic",
+          "stage-3a-v1-live"
         ],
         "immediateOverlayVisible": false,
         "immediateTextureBytes": 0,
         "causticOverlayBytes": 0,
-        "fallbackOrdinaryShown": true,
+        "fallbackOrdinaryShown": false,
         "fallbackHasG4": false,
         "installDelta": 1,
         "capacityUsed": {
@@ -789,17 +1083,108 @@
         }
       },
       "detachedPreview": {
-        "overlays": [
-          "g3-view-tile"
-        ],
-        "overlayVisible": false,
-        "textureBytes": 0,
-        "capacityUsed": {
-          "gpu": 0,
-          "cpu": 0
+        "isolated": {
+          "overlays": [],
+          "overlayVisible": false,
+          "textureBytes": 0,
+          "capacityUsed": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "markLayerBit": 16,
+          "isolatedFromStage": true
         },
-        "markLayerBit": 16,
-        "isolatedFromStage": true
+        "causticEnabled": {
+          "scopeCausticBound": true,
+          "pass": {
+            "view": "96x72|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 96,
+            "height": 72,
+            "spp": 8,
+            "owned": 5595,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "dce0ee1b4fff44cf",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 1.7763568394002505e-15,
+              "ownedPixels": 5595,
+              "qualifiedPixels": 5563,
+              "refusedPixels": 32,
+              "fractionalPixels": 163,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 181,
+                "fractionalOwnedPixels": 163,
+                "rasterRetainedPixels": 18,
+                "replacedSuffixPixels": 5460,
+                "retainedSuffixPixels": 153,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 75,
+                "zeroCoverageExcluded": 319,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 5029.35,
+                "retainedQ": 389.543,
+                "explicitU": 0,
+                "combined": 5418.89
+              }
+            }
+          },
+          "invalidated": {
+            "state": "invalid",
+            "reason": "lens-removed",
+            "textureBytes": 0,
+            "ghostFrames": 0
+          },
+          "dispose": {
+            "overlayVisible": false,
+            "textureBytes": 0,
+            "capacityUsed": {
+              "gpu": 0,
+              "cpu": 0
+            },
+            "leases": 0
+          }
+        }
       },
       "dispose": {
         "stage": {
@@ -812,7 +1197,7 @@
           },
           "leases": 0
         },
-        "preview": {
+        "previewIsolated": {
           "capacityUsed": {
             "gpu": 0,
             "cpu": 0
@@ -829,7 +1214,7 @@
       "previewBackend": "webgl2",
       "scopeCausticBound": {
         "stage": true,
-        "preview": false
+        "previewIsolated": false
       },
       "device": {
         "maxSampledTexturesPerShaderStage": null,
@@ -837,35 +1222,68 @@
         "maxTextureDimension2D": null,
         "requiredLimits": null
       },
+      "fieldSummary": {
+        "floorLeafCount": 229,
+        "sphereFlux": [
+          1.6302,
+          1.5396,
+          1.3811
+        ],
+        "paneFlux": [
+          0.5703,
+          1.485,
+          3.3555
+        ],
+        "peakIrradiance": [
+          65.2218,
+          61.5984,
+          55.2574
+        ],
+        "causticCentroid": [
+          1.1644,
+          1.1994
+        ]
+      },
       "liveD1": {
-        "patches": 56,
+        "patches": 60,
         "ordinaryStatus": "converged",
         "combinedStatus": "converged",
+        "combinedQuality": "qualified",
+        "combinedLabels": [],
         "causticStatus": "qualified",
         "readbackOk": true,
+        "readbackQualified": true,
         "readbackCausticStatus": "qualified",
-        "d1MemoryRetained": 126780,
-        "d1MemoryCaustic": 2712,
-        "d1MemoryPeak": 166152,
-        "ordinaryRetainedCheck": true
+        "d1MemoryRetained": 263781,
+        "d1MemoryCaustic": 2904,
+        "d1MemoryPeak": 287578,
+        "ordinaryRetainedCheck": true,
+        "maxBounceExitance": 0.00103835,
+        "boxPatchIndex": 54
       },
       "closureCheck": {
         "available": true,
-        "ordinaryMaxExitance": 0,
-        "combinedMaxExitance": 0.08,
-        "combinedStrictlyGreater": true
+        "ordinaryMaxExitance": 1.96082,
+        "combinedMaxExitance": 1.96082,
+        "ordinarySumExitance": 60.6669,
+        "combinedSumExitance": 60.9528,
+        "maxPatchIncrease": 0.120425,
+        "ordinaryStrictlyPositive": true,
+        "combinedStrictlyGreater": true,
+        "bounceStrictlyPositive": true
       },
       "marks": {
         "stageMask": 16,
         "previewMask": 16
       },
       "shots": {
-        "primary": {
+        "diffuseFloor": {
           "on": {
-            "view": "64x48|0.9119215,-1.387779e-17,-0.4103647,0.000000,-0.1674145,0.9129975,-0.3720322,0.000000,0.3746619,0.4079652,0.8325820,0.000000,1.900000,1.850000,3.150000,1.000000|1.856315,0.000000,0.000000,0.000000,0.000000,2.475087,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 2069,
+            "view": "128x96|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,1.260000,1.450000,1.120000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 12288,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -891,17 +1309,17 @@
               "sheet-reflection",
               "specular-continuation",
               "stage-3a-caustic-bounce",
-              "surface-boundary-excluded"
+              "terminal-depth-cap"
             ],
             "g4": {
-              "publicationVersion": "8ac38b252d46faa1",
+              "publicationVersion": "9ebe3bd6adbfc90a",
               "qualified": false,
               "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 2069,
-              "qualifiedPixels": 2059,
-              "refusedPixels": 10,
-              "fractionalPixels": 102,
+              "maxAdditiveError": 2.220446049250313e-15,
+              "ownedPixels": 12288,
+              "qualifiedPixels": 12014,
+              "refusedPixels": 274,
+              "fractionalPixels": 0,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -913,86 +1331,10 @@
                 "qualified": false
               },
               "fractional": {
-                "boundaryPixels": 117,
-                "fractionalOwnedPixels": 102,
-                "rasterRetainedPixels": 15,
-                "replacedSuffixPixels": 1984,
-                "retainedSuffixPixels": 100,
-                "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 42,
-                "zeroCoverageExcluded": 220,
-                "labels": [
-                  "surface-boundary-excluded"
-                ]
-              },
-              "sums": {
-                "ordinary": 3719.92,
-                "retainedQ": 64.0278,
-                "explicitU": 0,
-                "combined": 3783.94
-              }
-            }
-          },
-          "offOwned": 636,
-          "deltaVsOff": {
-            "max": 137,
-            "mean": 37.588,
-            "over2": 0.5936,
-            "over8": 0.5325
-          }
-        },
-        "diffuseFloor": {
-          "on": {
-            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,1.500000,1.000000,-0.5000000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 3072,
-            "unresolved": 0,
-            "closure": "d1",
-            "labels": [
-              "caustic-omitted",
-              "closure-diffuse-only",
-              "delta-event",
-              "diffuse-continuation",
-              "exchange-gap",
-              "explicit-u-store-absent",
-              "g4-caustic-composed",
-              "local-q-exact",
-              "no-scattering-lobe",
-              "pane-delta-roughness",
-              "patch-constant-bounce",
-              "q-prefix-closed",
-              "roulette-tail",
-              "sampled-zero",
-              "sheet-exchange-break-physical",
-              "sheet-reflection",
-              "specular-continuation",
-              "stage-3a-caustic-bounce"
-            ],
-            "g4": {
-              "publicationVersion": "a4a276f7b77257bb",
-              "qualified": true,
-              "additiveOk": true,
-              "maxAdditiveError": 2.220446049250313e-16,
-              "ownedPixels": 3072,
-              "qualifiedPixels": 3072,
-              "refusedPixels": 0,
-              "fractionalPixels": 0,
-              "coverage": {
-                "noD1": false,
-                "closureMiss": false,
-                "g3OnlyFallback": false,
-                "noG4": false,
-                "refusedPath": false,
-                "provisionalQDiagnostic": false,
-                "dispersiveRgbBoundary": false,
-                "qualified": true
-              },
-              "fractional": {
                 "boundaryPixels": 0,
                 "fractionalOwnedPixels": 0,
                 "rasterRetainedPixels": 0,
-                "replacedSuffixPixels": 3072,
+                "replacedSuffixPixels": 12288,
                 "retainedSuffixPixels": 0,
                 "foregroundExcluded": 0,
                 "surfaceBoundaryExcluded": 0,
@@ -1000,27 +1342,104 @@
                 "labels": []
               },
               "sums": {
-                "ordinary": 6012.33,
-                "retainedQ": 86.9758,
+                "ordinary": 13788.1,
+                "retainedQ": 4231.16,
                 "explicitU": 0,
-                "combined": 6099.31
+                "combined": 18019.2
+              }
+            }
+          }
+        },
+        "mirror": {
+          "on": {
+            "view": "160x120|1.000000,0.000000,0.000000,0.000000,0.000000,0.9980526,-0.06237829,0.000000,0.000000,0.06237829,0.9980526,0.000000,1.250000,1.250000,2.350000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 160,
+            "height": 120,
+            "spp": 16,
+            "owned": 8699,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "path-truncated",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "37c8d8de6447a0d2",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 3.3306690738754696e-16,
+              "ownedPixels": 8699,
+              "qualifiedPixels": 8579,
+              "refusedPixels": 120,
+              "fractionalPixels": 278,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 306,
+                "fractionalOwnedPixels": 278,
+                "rasterRetainedPixels": 28,
+                "replacedSuffixPixels": 8430,
+                "retainedSuffixPixels": 297,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 181,
+                "zeroCoverageExcluded": 495,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 6773.59,
+                "retainedQ": 19.1245,
+                "explicitU": 0,
+                "combined": 6792.71
               }
             }
           },
-          "offOwned": 0,
+          "offOwned": 5971,
           "deltaVsOff": {
-            "max": 120,
-            "mean": 72.75,
-            "over2": 1,
-            "over8": 0.9921
+            "max": 152,
+            "mean": 3.3773,
+            "over2": 0.156,
+            "over8": 0.1142
           }
         },
         "straight": {
           "on": {
-            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.300000,1.820000,-0.3500000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 2923,
+            "view": "128x96|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.420000,1.950000,-0.2500000,1.000000|1.856315,0.000000,0.000000,0.000000,0.000000,2.475087,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 11965,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -1045,14 +1464,14 @@
               "surface-boundary-excluded"
             ],
             "g4": {
-              "publicationVersion": "9cdf66d134e79bfd",
+              "publicationVersion": "c226d39e85b90f12",
               "qualified": true,
               "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 2923,
-              "qualifiedPixels": 2923,
+              "maxAdditiveError": 9.094947017729282e-13,
+              "ownedPixels": 11965,
+              "qualifiedPixels": 11965,
               "refusedPixels": 0,
-              "fractionalPixels": 7,
+              "fractionalPixels": 6,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -1064,34 +1483,42 @@
                 "qualified": true
               },
               "fractional": {
-                "boundaryPixels": 24,
-                "fractionalOwnedPixels": 7,
-                "rasterRetainedPixels": 17,
-                "replacedSuffixPixels": 2919,
-                "retainedSuffixPixels": 21,
-                "foregroundExcluded": 11,
-                "surfaceBoundaryExcluded": 32,
-                "zeroCoverageExcluded": 36,
+                "boundaryPixels": 12,
+                "fractionalOwnedPixels": 6,
+                "rasterRetainedPixels": 6,
+                "replacedSuffixPixels": 11961,
+                "retainedSuffixPixels": 10,
+                "foregroundExcluded": 10,
+                "surfaceBoundaryExcluded": 8,
+                "zeroCoverageExcluded": 16,
                 "labels": [
                   "foreground-occluder-excluded",
                   "surface-boundary-excluded"
                 ]
               },
               "sums": {
-                "ordinary": 6422.32,
-                "retainedQ": 214.662,
+                "ordinary": 23691.3,
+                "retainedQ": 1330.21,
                 "explicitU": 0,
-                "combined": 6636.99
+                "combined": 25021.5
               }
             }
+          },
+          "offOwned": 11971,
+          "deltaVsOff": {
+            "max": 113,
+            "mean": 9.8119,
+            "over2": 0.4173,
+            "over8": 0.4045
           }
         },
         "slat": {
           "on": {
-            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.180000,1.820000,-0.3500000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 2549,
+            "view": "128x96|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.180000,1.850000,-0.3500000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 10137,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -1116,14 +1543,14 @@
               "surface-boundary-excluded"
             ],
             "g4": {
-              "publicationVersion": "40818fd769e724b3",
+              "publicationVersion": "1caf5b4f913e95e3",
               "qualified": true,
               "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 2549,
-              "qualifiedPixels": 2549,
+              "maxAdditiveError": 4.547473508864641e-13,
+              "ownedPixels": 10137,
+              "qualifiedPixels": 10137,
               "refusedPixels": 0,
-              "fractionalPixels": 29,
+              "fractionalPixels": 39,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -1135,105 +1562,35 @@
                 "qualified": true
               },
               "fractional": {
-                "boundaryPixels": 46,
-                "fractionalOwnedPixels": 29,
-                "rasterRetainedPixels": 17,
-                "replacedSuffixPixels": 2533,
-                "retainedSuffixPixels": 33,
-                "foregroundExcluded": 45,
-                "surfaceBoundaryExcluded": 22,
-                "zeroCoverageExcluded": 46,
+                "boundaryPixels": 78,
+                "fractionalOwnedPixels": 39,
+                "rasterRetainedPixels": 39,
+                "replacedSuffixPixels": 10127,
+                "retainedSuffixPixels": 49,
+                "foregroundExcluded": 49,
+                "surfaceBoundaryExcluded": 50,
+                "zeroCoverageExcluded": 106,
                 "labels": [
                   "foreground-occluder-excluded",
                   "surface-boundary-excluded"
                 ]
               },
               "sums": {
-                "ordinary": 5048.51,
-                "retainedQ": 206.666,
+                "ordinary": 23793.6,
+                "retainedQ": 1448.53,
                 "explicitU": 0,
-                "combined": 5255.18
-              }
-            }
-          },
-          "ownedDeltaVsStraight": 374
-        },
-        "mirror": {
-          "on": {
-            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.9977852,-0.06651901,0.000000,0.000000,0.06651901,0.9977852,0.000000,1.300000,1.500000,1.900000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 716,
-            "unresolved": 0,
-            "closure": "d1",
-            "labels": [
-              "caustic-omitted",
-              "closure-diffuse-only",
-              "delta-event",
-              "diffuse-continuation",
-              "exchange-gap",
-              "explicit-u-store-absent",
-              "g4-caustic-composed",
-              "local-q-exact",
-              "no-scattering-lobe",
-              "pane-delta-roughness",
-              "patch-constant-bounce",
-              "q-prefix-closed",
-              "roulette-tail",
-              "sampled-zero",
-              "sheet-exchange-break-physical",
-              "sheet-reflection",
-              "specular-continuation",
-              "stage-3a-caustic-bounce",
-              "surface-boundary-excluded"
-            ],
-            "g4": {
-              "publicationVersion": "a600dfe290f7ba7e",
-              "qualified": true,
-              "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 716,
-              "qualifiedPixels": 716,
-              "refusedPixels": 0,
-              "fractionalPixels": 91,
-              "coverage": {
-                "noD1": false,
-                "closureMiss": false,
-                "g3OnlyFallback": false,
-                "noG4": false,
-                "refusedPath": false,
-                "provisionalQDiagnostic": false,
-                "dispersiveRgbBoundary": false,
-                "qualified": true
-              },
-              "fractional": {
-                "boundaryPixels": 120,
-                "fractionalOwnedPixels": 91,
-                "rasterRetainedPixels": 29,
-                "replacedSuffixPixels": 629,
-                "retainedSuffixPixels": 116,
-                "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 62,
-                "zeroCoverageExcluded": 234,
-                "labels": [
-                  "surface-boundary-excluded"
-                ]
-              },
-              "sums": {
-                "ordinary": 792.133,
-                "retainedQ": 23.8157,
-                "explicitU": 0,
-                "combined": 815.949
+                "combined": 25242.1
               }
             }
           }
         },
         "indirect": {
           "on": {
-            "view": "64x48|0.9525776,0.000000,0.3042956,0.000000,0.008048994,0.9996501,-0.02519685,0.000000,-0.3041892,0.02645123,0.9522443,0.000000,0.1500000,1.250000,2.550000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 1079,
+            "view": "128x96|0.9284767,6.938894e-18,0.3713907,0.000000,0.09965458,0.9633276,-0.2491364,0.000000,-0.3577709,0.2683282,0.8944272,0.000000,-0.2500000,1.550000,2.850000,1.000000|1.856315,0.000000,0.000000,0.000000,0.000000,2.475087,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 7518,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -1256,19 +1613,20 @@
               "shading-leak",
               "shading-normal-leak",
               "sheet-exchange-break-physical",
+              "sheet-reflection",
               "specular-continuation",
               "stage-3a-caustic-bounce",
               "surface-boundary-excluded"
             ],
             "g4": {
-              "publicationVersion": "85e74d5c6da3b0b0",
+              "publicationVersion": "f66754e20dd883a6",
               "qualified": false,
               "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 1079,
-              "qualifiedPixels": 1073,
-              "refusedPixels": 6,
-              "fractionalPixels": 67,
+              "maxAdditiveError": 1.7763568394002505e-15,
+              "ownedPixels": 7518,
+              "qualifiedPixels": 7442,
+              "refusedPixels": 76,
+              "fractionalPixels": 170,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -1280,34 +1638,36 @@
                 "qualified": false
               },
               "fractional": {
-                "boundaryPixels": 80,
-                "fractionalOwnedPixels": 67,
-                "rasterRetainedPixels": 13,
-                "replacedSuffixPixels": 1026,
-                "retainedSuffixPixels": 66,
+                "boundaryPixels": 186,
+                "fractionalOwnedPixels": 170,
+                "rasterRetainedPixels": 16,
+                "replacedSuffixPixels": 7379,
+                "retainedSuffixPixels": 155,
                 "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 47,
-                "zeroCoverageExcluded": 138,
+                "surfaceBoundaryExcluded": 67,
+                "zeroCoverageExcluded": 330,
                 "labels": [
                   "surface-boundary-excluded"
                 ]
               },
               "sums": {
-                "ordinary": 2101.97,
-                "retainedQ": 29.3594,
+                "ordinary": 4582,
+                "retainedQ": 786.825,
                 "explicitU": 0,
-                "combined": 2131.33
+                "combined": 5368.82
               }
             }
-          }
+          },
+          "offOwned": 2720
         },
         "remoteBounce": {
           "ev": 4,
           "on": {
-            "view": "64x48|2.220446e-16,0.000000,-1.000000,0.000000,0.000000,1.000000,0.000000,0.000000,1.000000,0.000000,2.220446e-16,0.000000,2.000000,0.5000000,0.000000,1.000000|3.858416,0.000000,0.000000,0.000000,0.000000,5.144554,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 3072,
+            "view": "128x96|1.000000,0.000000,0.000000,0.000000,0.000000,0.9999347,-0.01142783,0.000000,0.000000,0.01142783,0.9999347,0.000000,0.000000,0.5200000,2.250000,1.000000|2.453139,0.000000,0.000000,0.000000,0.000000,3.270853,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 10810,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -1315,6 +1675,7 @@
               "closure-diffuse-only",
               "delta-event",
               "diffuse-continuation",
+              "exchange-gap",
               "explicit-u-store-absent",
               "g4-caustic-composed",
               "local-q-exact",
@@ -1328,19 +1689,21 @@
               "sampled-zero",
               "shading-leak",
               "shading-normal-leak",
+              "sheet-exchange-break-physical",
               "sheet-reflection",
               "specular-continuation",
-              "stage-3a-caustic-bounce"
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
             ],
             "g4": {
-              "publicationVersion": "43e205871f752e2b",
+              "publicationVersion": "899d9a6ab548d8c6",
               "qualified": false,
               "additiveOk": true,
-              "maxAdditiveError": 2.220446049250313e-16,
-              "ownedPixels": 3072,
-              "qualifiedPixels": 3069,
-              "refusedPixels": 3,
-              "fractionalPixels": 0,
+              "maxAdditiveError": 3.3306690738754696e-16,
+              "ownedPixels": 10810,
+              "qualifiedPixels": 10769,
+              "refusedPixels": 41,
+              "fractionalPixels": 54,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -1352,55 +1715,59 @@
                 "qualified": false
               },
               "fractional": {
-                "boundaryPixels": 0,
-                "fractionalOwnedPixels": 0,
-                "rasterRetainedPixels": 0,
-                "replacedSuffixPixels": 3072,
-                "retainedSuffixPixels": 0,
+                "boundaryPixels": 75,
+                "fractionalOwnedPixels": 54,
+                "rasterRetainedPixels": 21,
+                "replacedSuffixPixels": 10758,
+                "retainedSuffixPixels": 73,
                 "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 0,
-                "zeroCoverageExcluded": 0,
-                "labels": []
+                "surfaceBoundaryExcluded": 70,
+                "zeroCoverageExcluded": 120,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
               },
               "sums": {
-                "ordinary": 5377.88,
-                "retainedQ": 16.7151,
+                "ordinary": 3288.64,
+                "retainedQ": 36.6672,
                 "explicitU": 0,
-                "combined": 5394.6
+                "combined": 3325.3
               }
             }
           },
-          "remoteCell16": {
-            "patchKey": "[\"scene-entity\",\"d1-fixture:1\",null]|0|0|0|0:0",
+          "remoteBouncePatch": {
+            "patchKey": "[\"scene-entity\",\"d1-fixture:1\",null]|0|0|8|8:0",
             "localExitance": [
               0,
               0,
               0
             ],
             "bounceExitance": [
-              0.005622916426189617,
-              0.005622916426189617,
-              0.005622916426189617
+              0.00078673,
+              0.00091641,
+              0.0010383
             ],
             "radiance": [
-              0.001789829887641384,
-              0.001789829887641384,
-              0.001789829887641384
+              0.00025042,
+              0.0002917,
+              0.00033052
             ]
           },
           "deltaVsOff": {
-            "max": 206,
-            "mean": 6.9528,
-            "over2": 1,
-            "over8": 0.9892
+            "max": 215,
+            "mean": 35.7275,
+            "over2": 0.7466,
+            "over8": 0.7297
           }
         },
         "mixedQU": {
+          "uEventSource": "declared-stage-3c-fixture",
           "on": {
-            "view": "64x48|0.7371541,0.000000,-0.6757246,0.000000,-0.2560868,0.9254045,-0.2793674,0.000000,0.6253186,0.3789810,0.6821657,0.000000,1.800000,1.350000,1.800000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
-            "width": 64,
-            "height": 48,
-            "owned": 2483,
+            "view": "128x96|0.9090648,1.387779e-17,-0.4166547,0.000000,-0.1840605,0.8971343,-0.4015866,0.000000,0.3737952,0.4417580,0.8155532,0.000000,1.650000,1.650000,2.950000,1.000000|1.766889,0.000000,0.000000,0.000000,0.000000,2.355852,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 128,
+            "height": 96,
+            "spp": 16,
+            "owned": 10056,
             "unresolved": 0,
             "closure": "d1",
             "labels": [
@@ -1428,14 +1795,14 @@
               "surface-boundary-excluded"
             ],
             "g4": {
-              "publicationVersion": "d07da2615c23c535",
+              "publicationVersion": "0321c62b1b52c31f",
               "qualified": false,
               "additiveOk": true,
-              "maxAdditiveError": 4.440892098500626e-16,
-              "ownedPixels": 2483,
-              "qualifiedPixels": 2477,
-              "refusedPixels": 6,
-              "fractionalPixels": 82,
+              "maxAdditiveError": 3.552713678800501e-15,
+              "ownedPixels": 10056,
+              "qualifiedPixels": 9950,
+              "refusedPixels": 106,
+              "fractionalPixels": 200,
               "coverage": {
                 "noD1": false,
                 "closureMiss": false,
@@ -1447,25 +1814,338 @@
                 "qualified": false
               },
               "fractional": {
-                "boundaryPixels": 89,
-                "fractionalOwnedPixels": 82,
-                "rasterRetainedPixels": 7,
-                "replacedSuffixPixels": 2416,
-                "retainedSuffixPixels": 74,
+                "boundaryPixels": 227,
+                "fractionalOwnedPixels": 200,
+                "rasterRetainedPixels": 27,
+                "replacedSuffixPixels": 9886,
+                "retainedSuffixPixels": 197,
                 "foregroundExcluded": 0,
-                "surfaceBoundaryExcluded": 26,
-                "zeroCoverageExcluded": 158,
+                "surfaceBoundaryExcluded": 90,
+                "zeroCoverageExcluded": 411,
                 "labels": [
                   "surface-boundary-excluded"
                 ]
               },
               "sums": {
-                "ordinary": 4798.22,
-                "retainedQ": 47.1776,
-                "explicitU": 467.899,
-                "combined": 5313.29
+                "ordinary": 8958.27,
+                "retainedQ": 914.898,
+                "explicitU": 901.353,
+                "combined": 10774.5
               }
             }
+          },
+          "offOwned": 3335
+        }
+      },
+      "scopeSeam": {
+        "surface": "stage",
+        "readsDelta": 1197,
+        "nonNullReadsDelta": 1197,
+        "sawG4CapacityOwner": true,
+        "peakCpuWhileActive": 1364182,
+        "peakGpuWhileActive": 0,
+        "activeOwners": [
+          "g4-caustic-publication:22c92cea2df9535e"
+        ],
+        "workerPass": null,
+        "afterInvalidateHasG4Owner": false,
+        "afterClearCapacityUsed": {
+          "gpu": 0,
+          "cpu": 0
+        },
+        "nonGeoSkyClosureNote": "provideG3Stage sets closure: false for sky === null; controlled DiffuseHost-closed shots run via CabinetProbe local createG3Stage on the same CanvasHost."
+      },
+      "primaryConvergence": {
+        "low64_2": {
+          "view": "64x48|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+          "width": 64,
+          "height": 48,
+          "spp": 2,
+          "owned": 2502,
+          "unresolved": 0,
+          "closure": "d1",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "delta-event",
+            "diffuse-continuation",
+            "exchange-gap",
+            "explicit-u-store-absent",
+            "g4-caustic-composed",
+            "local-q-exact",
+            "no-scattering-lobe",
+            "pane-delta-roughness",
+            "patch-constant-bounce",
+            "q-prefix-closed",
+            "qualified-false",
+            "refused-path",
+            "roulette-tail",
+            "sampled-zero",
+            "shading-leak",
+            "shading-normal-leak",
+            "sheet-exchange-break-physical",
+            "sheet-reflection",
+            "specular-continuation",
+            "stage-3a-caustic-bounce",
+            "surface-boundary-excluded"
+          ],
+          "g4": {
+            "publicationVersion": "d2cb3a279705fafb",
+            "qualified": false,
+            "additiveOk": true,
+            "maxAdditiveError": 1.7763568394002505e-15,
+            "ownedPixels": 2502,
+            "qualifiedPixels": 2498,
+            "refusedPixels": 4,
+            "fractionalPixels": 100,
+            "coverage": {
+              "noD1": false,
+              "closureMiss": false,
+              "g3OnlyFallback": false,
+              "noG4": false,
+              "refusedPath": true,
+              "provisionalQDiagnostic": false,
+              "dispersiveRgbBoundary": false,
+              "qualified": false
+            },
+            "fractional": {
+              "boundaryPixels": 111,
+              "fractionalOwnedPixels": 100,
+              "rasterRetainedPixels": 11,
+              "replacedSuffixPixels": 2416,
+              "retainedSuffixPixels": 97,
+              "foregroundExcluded": 0,
+              "surfaceBoundaryExcluded": 34,
+              "zeroCoverageExcluded": 211,
+              "labels": [
+                "surface-boundary-excluded"
+              ]
+            },
+            "sums": {
+              "ordinary": 2249.55,
+              "retainedQ": 158.061,
+              "explicitU": 0,
+              "combined": 2407.61
+            }
+          }
+        },
+        "low64_32": {
+          "view": "64x48|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+          "width": 64,
+          "height": 48,
+          "spp": 32,
+          "owned": 2502,
+          "unresolved": 0,
+          "closure": "d1",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "delta-event",
+            "diffuse-continuation",
+            "exchange-gap",
+            "explicit-u-store-absent",
+            "g4-caustic-composed",
+            "local-q-exact",
+            "no-scattering-lobe",
+            "pane-delta-roughness",
+            "patch-constant-bounce",
+            "path-truncated",
+            "q-prefix-closed",
+            "qualified-false",
+            "refused-path",
+            "roulette-tail",
+            "sampled-zero",
+            "shading-leak",
+            "shading-normal-leak",
+            "sheet-exchange-break-physical",
+            "sheet-reflection",
+            "specular-continuation",
+            "stage-3a-caustic-bounce",
+            "surface-boundary-excluded"
+          ],
+          "g4": {
+            "publicationVersion": "d2cb3a279705fafb",
+            "qualified": false,
+            "additiveOk": true,
+            "maxAdditiveError": 2.6645352591003757e-15,
+            "ownedPixels": 2502,
+            "qualifiedPixels": 2442,
+            "refusedPixels": 60,
+            "fractionalPixels": 100,
+            "coverage": {
+              "noD1": false,
+              "closureMiss": false,
+              "g3OnlyFallback": false,
+              "noG4": false,
+              "refusedPath": true,
+              "provisionalQDiagnostic": false,
+              "dispersiveRgbBoundary": false,
+              "qualified": false
+            },
+            "fractional": {
+              "boundaryPixels": 111,
+              "fractionalOwnedPixels": 100,
+              "rasterRetainedPixels": 11,
+              "replacedSuffixPixels": 2416,
+              "retainedSuffixPixels": 97,
+              "foregroundExcluded": 0,
+              "surfaceBoundaryExcluded": 34,
+              "zeroCoverageExcluded": 211,
+              "labels": [
+                "surface-boundary-excluded"
+              ]
+            },
+            "sums": {
+              "ordinary": 2233.72,
+              "retainedQ": 175.676,
+              "explicitU": 0,
+              "combined": 2409.39
+            }
+          }
+        },
+        "hi256_32Off": {
+          "view": "128x96|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+          "width": 128,
+          "height": 96,
+          "spp": 16,
+          "owned": 2703,
+          "unresolved": 0,
+          "closure": "d1",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "pane-delta-roughness",
+            "shading-normal-leak"
+          ],
+          "g4": null
+        },
+        "hi256_32On": {
+          "view": "128x96|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+          "width": 128,
+          "height": 96,
+          "spp": 16,
+          "owned": 9913,
+          "unresolved": 0,
+          "closure": "d1",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "delta-event",
+            "diffuse-continuation",
+            "exchange-gap",
+            "explicit-u-store-absent",
+            "foreground-occluder-excluded",
+            "g4-caustic-composed",
+            "local-q-exact",
+            "no-scattering-lobe",
+            "pane-delta-roughness",
+            "patch-constant-bounce",
+            "q-prefix-closed",
+            "qualified-false",
+            "refused-path",
+            "roulette-tail",
+            "sampled-zero",
+            "shading-leak",
+            "shading-normal-leak",
+            "sheet-exchange-break-physical",
+            "sheet-reflection",
+            "specular-continuation",
+            "stage-3a-caustic-bounce",
+            "surface-boundary-excluded"
+          ],
+          "g4": {
+            "publicationVersion": "0bd91b051a776241",
+            "qualified": false,
+            "additiveOk": true,
+            "maxAdditiveError": 2.6645352591003757e-15,
+            "ownedPixels": 9913,
+            "qualifiedPixels": 9808,
+            "refusedPixels": 105,
+            "fractionalPixels": 213,
+            "coverage": {
+              "noD1": false,
+              "closureMiss": false,
+              "g3OnlyFallback": false,
+              "noG4": false,
+              "refusedPath": true,
+              "provisionalQDiagnostic": false,
+              "dispersiveRgbBoundary": false,
+              "qualified": false
+            },
+            "fractional": {
+              "boundaryPixels": 239,
+              "fractionalOwnedPixels": 213,
+              "rasterRetainedPixels": 26,
+              "replacedSuffixPixels": 9746,
+              "retainedSuffixPixels": 193,
+              "foregroundExcluded": 1,
+              "surfaceBoundaryExcluded": 107,
+              "zeroCoverageExcluded": 408,
+              "labels": [
+                "foreground-occluder-excluded",
+                "surface-boundary-excluded"
+              ]
+            },
+            "sums": {
+              "ordinary": 8971.23,
+              "retainedQ": 721.75,
+              "explicitU": 0,
+              "combined": 9692.98
+            }
+          }
+        },
+        "deltaVsOff": {
+          "max": 188,
+          "mean": 16.7151,
+          "over2": 0.517,
+          "over8": 0.3154
+        },
+        "linearDiff": {
+          "width": 128,
+          "height": 96,
+          "gain": 0.25,
+          "maxLinearDelta": 9.9851,
+          "meanLinearDelta": 0.19575,
+          "positivePixels": 7620
+        },
+        "snellReference": {
+          "reference": {
+            "rays": 32400,
+            "hits": 24398,
+            "centroidXZ": [
+              1.1646,
+              1.1995
+            ],
+            "rmsRadiusM": 0.091,
+            "fwhmRadiusM": 0.0565,
+            "integratedFlux": [
+              1.6301,
+              1.5395,
+              1.381
+            ],
+            "integratedFluxLuminance": 1.5473,
+            "peakIrradianceLuminance": 265.7568
+          },
+          "comparison": {
+            "sampledFloorPixels": 1208,
+            "roiRadiusM": 0.65,
+            "mountedCentroidXZ": [
+              1.1517,
+              1.2412
+            ],
+            "referenceCentroidXZ": [
+              1.1646,
+              1.1995
+            ],
+            "centroidErrorM": 0.0436,
+            "mountedRmsRadiusM": 0.0894,
+            "referenceRmsRadiusM": 0.091,
+            "mountedFwhmRadiusM": 0.0792,
+            "referenceFwhmRadiusM": 0.0565,
+            "mountedFluxLuminance": 0.9405,
+            "referenceFluxLuminance": 1.5473,
+            "fluxRelativeError": 0.3922,
+            "peakIrradianceLuminance": 61.9123
           }
         }
       },
@@ -1495,11 +2175,11 @@
               "cpu": 0
             },
             "peak": {
-              "gpu": 24576,
-              "cpu": 171354
+              "gpu": 153600,
+              "cpu": 1364182
             },
             "leases": 0,
-            "reservations": 9,
+            "reservations": 11,
             "refusals": 0,
             "overruns": 0,
             "owners": {}
@@ -1530,11 +2210,11 @@
               "cpu": 0
             },
             "peak": {
-              "gpu": 24576,
-              "cpu": 171354
+              "gpu": 153600,
+              "cpu": 1364182
             },
             "leases": 0,
-            "reservations": 10,
+            "reservations": 12,
             "refusals": 0,
             "overruns": 0,
             "owners": {}
@@ -1587,12 +2267,14 @@
         "labels": [
           "allocation-refused",
           "g4-caustic-publication",
-          "qualified"
+          "qualified",
+          "snell-fresnel-sphere-caustic",
+          "stage-3a-v1-live"
         ],
         "immediateOverlayVisible": false,
         "immediateTextureBytes": 0,
         "causticOverlayBytes": 0,
-        "fallbackOrdinaryShown": true,
+        "fallbackOrdinaryShown": false,
         "fallbackHasG4": false,
         "installDelta": 1,
         "capacityUsed": {
@@ -1601,17 +2283,108 @@
         }
       },
       "detachedPreview": {
-        "overlays": [
-          "g3-view-tile"
-        ],
-        "overlayVisible": false,
-        "textureBytes": 0,
-        "capacityUsed": {
-          "gpu": 0,
-          "cpu": 0
+        "isolated": {
+          "overlays": [],
+          "overlayVisible": false,
+          "textureBytes": 0,
+          "capacityUsed": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "markLayerBit": 16,
+          "isolatedFromStage": true
         },
-        "markLayerBit": 16,
-        "isolatedFromStage": true
+        "causticEnabled": {
+          "scopeCausticBound": true,
+          "pass": {
+            "view": "96x72|0.9230769,0.000000,-0.3846154,0.000000,-0.1969479,0.8589470,-0.4726750,0.000000,0.3303642,0.5120645,0.7928741,0.000000,1.900000,1.850000,3.150000,1.000000|1.953817,0.000000,0.000000,0.000000,0.000000,2.605089,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 96,
+            "height": 72,
+            "spp": 8,
+            "owned": 5595,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "8655b0352746e531",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 1.7763568394002505e-15,
+              "ownedPixels": 5595,
+              "qualifiedPixels": 5567,
+              "refusedPixels": 28,
+              "fractionalPixels": 163,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 181,
+                "fractionalOwnedPixels": 163,
+                "rasterRetainedPixels": 18,
+                "replacedSuffixPixels": 5460,
+                "retainedSuffixPixels": 153,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 75,
+                "zeroCoverageExcluded": 319,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 5039.18,
+                "retainedQ": 383.15,
+                "explicitU": 0,
+                "combined": 5422.33
+              }
+            }
+          },
+          "invalidated": {
+            "state": "invalid",
+            "reason": "lens-removed",
+            "textureBytes": 0,
+            "ghostFrames": 0
+          },
+          "dispose": {
+            "overlayVisible": false,
+            "textureBytes": 0,
+            "capacityUsed": {
+              "gpu": 0,
+              "cpu": 0
+            },
+            "leases": 0
+          }
+        }
       },
       "dispose": {
         "stage": {
@@ -1624,7 +2397,7 @@
           },
           "leases": 0
         },
-        "preview": {
+        "previewIsolated": {
           "capacityUsed": {
             "gpu": 0,
             "cpu": 0

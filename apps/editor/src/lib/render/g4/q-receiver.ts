@@ -442,23 +442,152 @@ function indexPatchKeys(config: unknown): Map<string, number> {
 	return index;
 }
 
+function bindingDrawableId(binding: V1PatchChartBinding): string | null {
+	if (!binding.material.startsWith('[')) return binding.material;
+	try {
+		const parsed = JSON.parse(binding.material) as unknown;
+		return Array.isArray(parsed) && typeof parsed[0] === 'string' ? parsed[0] : null;
+	} catch {
+		return null;
+	}
+}
+
+type QProviderIndex = {
+	readonly patchIndexByKey: ReadonlyMap<string, number>;
+	readonly bindingsByPathSide: ReadonlyMap<string, readonly V1PatchChartBinding[]>;
+	readonly drawableIdByBinding: ReadonlyMap<V1PatchChartBinding, string | null>;
+	readonly cellsByKey: ReadonlyMap<string, readonly ReceiverCell[]>;
+};
+
+function cellGroupKey(
+	chartKey: string,
+	occurrencePath: string,
+	side: 'front' | 'back',
+	component: string,
+	barrierGroup: string,
+): string {
+	return `${chartKey}\0${occurrencePath}\0${side}\0${component}\0${barrierGroup}`;
+}
+
+function buildQProviderIndex(config: CausticQProviderConfig): QProviderIndex {
+	const patchIndexByKey = indexPatchKeys(config);
+	const bindingsByPathSide = new Map<string, V1PatchChartBinding[]>();
+	const drawableIdByBinding = new Map<V1PatchChartBinding, string | null>();
+	if (Array.isArray(config.bindings)) {
+		for (const binding of config.bindings) {
+			const key = `${binding.path}\0${binding.side}`;
+			const list = bindingsByPathSide.get(key);
+			if (list) list.push(binding);
+			else bindingsByPathSide.set(key, [binding]);
+			drawableIdByBinding.set(binding, bindingDrawableId(binding));
+		}
+	}
+	const cellsByKey = new Map<string, ReceiverCell[]>();
+	if (Array.isArray(config.mesh?.cells)) {
+		for (const cell of config.mesh.cells) {
+			if (!cell.isLeaf) continue;
+			const key = cellGroupKey(
+				cell.chartKey,
+				cell.occurrencePath,
+				cell.side,
+				cell.component,
+				cell.barrierGroup,
+			);
+			const list = cellsByKey.get(key);
+			if (list) list.push(cell);
+			else cellsByKey.set(key, [cell]);
+		}
+	}
+	return { patchIndexByKey, bindingsByPathSide, drawableIdByBinding, cellsByKey };
+}
+
+function findIndexedBindingForHit(
+	index: QProviderIndex,
+	hit: OpticalHit,
+): CausticQBindingMatch | null {
+	const side = hit.side === 'front' ? 0 : 1;
+	const list = index.bindingsByPathSide.get(`${hit.instancePath}\0${side}`);
+	if (!list || list.length === 0) return null;
+	const matchMaterial = (binding: V1PatchChartBinding) =>
+		binding.material === hit.materialId ||
+		index.drawableIdByBinding.get(binding) === hit.materialId;
+	const scan = (strictHalfOpen: boolean): CausticQBindingMatch | null => {
+		const candidates: CausticQBindingMatch[] = [];
+		for (const binding of list) {
+			if (!matchMaterial(binding)) continue;
+			const projected = projectPointToChart(binding, hit.position);
+			const scale = Math.max(1, Math.sqrt(binding.area));
+			if (projected.planeDistance > DEFAULT_PLANE_TOLERANCE * scale) continue;
+			if (!bindingContainsPoint(binding, projected.point, strictHalfOpen)) continue;
+			candidates.push({ binding, point: projected.point });
+		}
+		if (candidates.length === 0) return null;
+		candidates.sort((a, b) => compareCodeUnits(a.binding.patchKey, b.binding.patchKey));
+		return candidates[0]!;
+	};
+	return scan(true) ?? scan(false);
+}
+
+function findIndexedCellForPoint(
+	index: QProviderIndex,
+	binding: V1PatchChartBinding,
+	point: Point2,
+): ReceiverCell | null {
+	const side = binding.side === 0 ? 'front' : 'back';
+	const list = index.cellsByKey.get(
+		cellGroupKey(binding.chartKey, binding.path, side, binding.component, binding.barrierGroup),
+	);
+	if (!list || list.length === 0) return null;
+	const [px, py] = point;
+	let candidates: ReceiverCell[] = [];
+	for (const cell of list) {
+		const b = cell.bounds;
+		if (px < b.uMin - 1e-9 || px > b.uMax + 1e-9 || py < b.vMin - 1e-9 || py > b.vMax + 1e-9)
+			continue;
+		if (polygonContainsPointHalfOpen(cell.polygon, point)) candidates.push(cell);
+	}
+	if (candidates.length === 0) {
+		for (const cell of list) {
+			const b = cell.bounds;
+			if (px < b.uMin - 1e-9 || px > b.uMax + 1e-9 || py < b.vMin - 1e-9 || py > b.vMax + 1e-9)
+				continue;
+			if (polygonContainsPointInclusive(cell.polygon, point)) candidates.push(cell);
+		}
+	}
+	if (candidates.length === 0) return null;
+	candidates.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	return candidates[0]!;
+}
+
 function queryCausticQAtHitWithIndex(
 	config: CausticQProviderConfig,
 	hit: OpticalHit,
 	patchIndexByKey: ReadonlyMap<string, number>,
+	index?: QProviderIndex,
+	skipHeader?: boolean,
 ): CausticQResult {
-	const header = validateQHeader(config);
-	if (!header.ok) return fail(header.status, header.reason, header.message);
+	if (!skipHeader) {
+		const header = validateQHeader(config);
+		if (!header.ok) return fail(header.status, header.reason, header.message);
+	} else if (config.isLive) {
+		const live = config.isLive();
+		if (!live.live)
+			return fail('unavailable', live.reason ?? 'q-provider-released', 'Q provider is not live.');
+	}
 	const readback = config.readback;
 	const field = config.field;
-	const match = findCausticQBindingForHit(config.bindings, hit);
+	const match = index
+		? findIndexedBindingForHit(index, hit)
+		: findCausticQBindingForHit(config.bindings, hit);
 	if (!match)
 		return fail(
 			'unavailable',
 			'q-point-uncovered',
 			'Hit point does not lie inside any V1 patch chart binding.',
 		);
-	const cell = findReceiverCellForPoint(config.mesh, match.binding, match.point);
+	const cell = index
+		? findIndexedCellForPoint(index, match.binding, match.point)
+		: findReceiverCellForPoint(config.mesh, match.binding, match.point);
 	if (!cell)
 		return fail(
 			'unavailable',
@@ -590,10 +719,14 @@ export function queryCausticQAtHit(
 }
 
 export function createCausticQProvider(config: CausticQProviderConfig): CausticQProvider {
-	const patchIndexByKey = indexPatchKeys(config);
+	const header = validateQHeader(config);
+	const index = header.ok ? buildQProviderIndex(config) : null;
 	return {
 		contract: CAUSTIC_Q_PROVIDER_CONTRACT,
-		query: (hit) => queryCausticQAtHitWithIndex(config, hit, patchIndexByKey),
+		query: (hit) => {
+			if (!header.ok) return fail(header.status, header.reason, header.message);
+			return queryCausticQAtHitWithIndex(config, hit, index!.patchIndexByKey, index!, true);
+		},
 		isAvailable: () => validateQHeader(config).ok,
 	};
 }
