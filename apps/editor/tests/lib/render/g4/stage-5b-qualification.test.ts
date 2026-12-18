@@ -148,6 +148,7 @@ describe('G4 Stage 5b adaptive physical exchange qualification', () => {
 			expect(arm.accuracy.missingReferencePatches).toBe(0);
 		}
 		expect(combined.probeRays).toBeGreaterThan(0);
+		expect(combined.totalSamples).toBe(combined.totalRaysCast - combined.probeRays);
 		expect(uniformBase.probeRays).toBe(0);
 	});
 
@@ -169,15 +170,29 @@ describe('G4 Stage 5b adaptive physical exchange qualification', () => {
 		expect(combined.some((split) => split.triggers.includes('near-field'))).toBe(true);
 		expect(Object.keys(r.plannedTriggers.rejected).length).toBeGreaterThan(0);
 		expect(r.plannedTriggers.topSignals.length).toBeGreaterThan(0);
+		const signalPriorities = r.plannedTriggers.topSignals.map((signal) =>
+			Math.max(
+				signal.fluxConcentration,
+				signal.materialVariation,
+				signal.visibilityGradient,
+				signal.secondaryErrorProbe,
+				signal.nearFieldRatio !== null ? 1 - signal.nearFieldRatio : 0,
+			),
+		);
+		for (let index = 1; index < signalPriorities.length; index++) {
+			expect(signalPriorities[index - 1]!).toBeGreaterThanOrEqual(signalPriorities[index]!);
+		}
 		expect(r.reconstruction.transferOutcome).toBe('ok');
 		expect(r.reconstruction.integralConserved).toBe(true);
 		expect(r.reconstruction.transferConservationErrorMax).toBeLessThanOrEqual(
 			STAGE_5B_GATES.transferConservationMax,
 		);
-		expect(r.reconstruction.nearestNeighbourControlRelativeError).toBeGreaterThan(1e-3);
-		expect(r.reconstruction.nearestNeighbourControlRelativeError).toBeGreaterThan(
-			r.reconstruction.conservativeTransferRelativeError * 1e3,
+		expect(r.reconstruction.nearestNeighbourFluxConservationError).toBeGreaterThan(1e-3);
+		expect(r.reconstruction.nearestNeighbourFluxConservationError).toBeGreaterThan(
+			r.reconstruction.conservativeFluxConservationError * 1e3,
 		);
+		expect(r.reconstruction.nearestNeighbourFieldRelativeL2).toBeGreaterThan(1e-3);
+		expect(Number.isFinite(r.reconstruction.nearestNeighbourFieldRelativeL2)).toBe(true);
 	});
 
 	it('verifies selective invalidation, cold parity and fine residual propagation', () => {
@@ -236,6 +251,8 @@ describe('G4 Stage 5b adaptive physical exchange qualification', () => {
 		);
 		expect(edits.geometryEdit.unaffectedRowsRetained).toBe(true);
 		expect(edits.geometryEdit.coldParityExact).toBe(true);
+		expect(edits.geometryEdit.coldParityMaxAbsRowDifference).toBe(0);
+		expect(edits.geometryEdit.coldParityMaxAbsOperatorDifference).toBe(0);
 		expect(edits.geometryEdit.areaError).toBeLessThanOrEqual(1e-9);
 
 		expect(edits.materialEdit.operatorRegenerated).toBe(false);
@@ -282,6 +299,11 @@ describe('G4 Stage 5b adaptive physical exchange qualification', () => {
 		const rows = r.canonicalAttribution.rows;
 		expect(Number.isFinite(r.canonicalAttribution.prototypeExternalCovariance)).toBe(true);
 		expect(Math.abs(r.canonicalAttribution.prototypeExternalCovariance)).toBeGreaterThan(0);
+		expect(r.canonicalAttribution.prototypeExternalCovarianceOfMean).toBeCloseTo(
+			r.canonicalAttribution.prototypeExternalCovariance / 4,
+			14,
+		);
+		expect(Math.abs(r.canonicalAttribution.prototypeExternalCovarianceOfMean)).toBeGreaterThan(0);
 		expect(rows.find((row) => row.canonicalRowId === 'bay:wall-a:row0')?.refinementTrigger).toBe(
 			false,
 		);
@@ -406,20 +428,43 @@ describe('G4 Stage 5b adaptive physical exchange qualification', () => {
 				cdf: Float64Array.from([1]),
 			}),
 		];
+		const overlapValues = Float64Array.from(
+			splitA.children.flatMap((child) => {
+				const left = child.centroid[0] < 0.5;
+				const lower = child.centroid[1] < 0.5;
+				const value = left ? (lower ? 1 : 3) : lower ? 2 : 4;
+				return [value, value * 10, value * 100];
+			}),
+		);
 		const overlap = transferAdaptiveField({
-			from: baseSet,
+			from: setA,
 			to: testSet(triangleTargets),
-			values: Float64Array.from([6, 3, 1.5]),
+			values: overlapValues,
 			dimension: 3,
 		});
 		expect(overlap.ok).toBe(true);
 		if (!overlap.ok) throw new Error(overlap.message);
-		for (let index = 0; index < 2; index++) {
-			expect(overlap.values[index * 3]!).toBeCloseTo(6, 12);
-			expect(overlap.values[index * 3 + 1]!).toBeCloseTo(3, 12);
-			expect(overlap.values[index * 3 + 2]!).toBeCloseTo(1.5, 12);
-		}
+		expect(overlap.mergedRows).toBe(2);
+		expect(overlap.exactRows).toBe(0);
+		expect(overlap.splitRows).toBe(0);
+		expect(overlap.values[0]!).toBeCloseTo(2.25, 12);
+		expect(overlap.values[1]!).toBeCloseTo(22.5, 12);
+		expect(overlap.values[2]!).toBeCloseTo(225, 12);
+		expect(overlap.values[3]!).toBeCloseTo(2.75, 12);
+		expect(overlap.values[4]!).toBeCloseTo(27.5, 12);
+		expect(overlap.values[5]!).toBeCloseTo(275, 12);
 		expect(Math.max(...overlap.conservationRelativeError)).toBeLessThanOrEqual(1e-10);
+
+		const incompleteSetA = testSet(splitA.children.slice(0, 3));
+		const incomplete = transferAdaptiveField({
+			from: incompleteSetA,
+			to: baseSet,
+			values: overlapValues.slice(0, 9),
+			dimension: 3,
+		});
+		expect(incomplete.ok).toBe(false);
+		if (incomplete.ok) throw new Error('incomplete descendants should fail closed');
+		expect(incomplete.reason).toBe('unmapped-patch');
 
 		const unrelated = testPatch({
 			key: 'test-patch#r1:feedbeef1',
@@ -464,7 +509,12 @@ describe('G4 Stage 5b adaptive physical exchange qualification', () => {
 			absoluteTrigger: 0.02,
 		});
 		expect(summary.triggerRowIds).toEqual(['row-a']);
-		expect(summary.triggerInvariantToOccurrenceCount).toBe(true);
+		expect(summary.prototypeExternalCovarianceOfMean).toBeCloseTo(
+			summary.prototypeExternalCovariance / 4,
+			14,
+		);
+		expect(Number.isFinite(summary.prototypeExternalCovariance)).toBe(true);
+		expect(Number.isFinite(summary.prototypeExternalCovarianceOfMean)).toBe(true);
 		expect(summary.rows[0]!.prototypeVarianceOfMean).toBeCloseTo(
 			0.005091666666666667 / 4,
 			14,

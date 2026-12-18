@@ -33,11 +33,17 @@ export type CanonicalAttributionSummary = {
 	readonly contract: 'g4-canonical-internal-attribution/v1';
 	readonly rows: readonly CanonicalRowSummary[];
 	readonly triggerRowIds: readonly string[];
-	readonly triggerInvariantToOccurrenceCount: boolean;
 	readonly globalExteriorMean: number;
 	readonly globalExteriorVarianceOfMean: number;
 	readonly globalExteriorHalfWidth95: number;
+	/**
+	 * Raw sample covariance across aligned replicates between aggregate prototype
+	 * totals (each canonical row summed once per replicate) and aggregate exterior
+	 * totals (every occurrence series summed per replicate, so occurrence-weighted).
+	 */
 	readonly prototypeExternalCovariance: number;
+	/** Raw covariance divided by the aligned replicate count R (mean-level covariance). */
+	readonly prototypeExternalCovarianceOfMean: number;
 };
 
 /**
@@ -111,6 +117,7 @@ export function attributeCanonicalInternalVariance(input: {
 	const globalExternal =
 		externalTotals.length >= 2 ? meanConfidenceInterval95(externalTotals) : null;
 	let covariance = 0;
+	let covarianceReplicateCount = 0;
 	if (
 		allPrototypeSameReplicates &&
 		allExternalSameReplicates &&
@@ -121,6 +128,7 @@ export function attributeCanonicalInternalVariance(input: {
 		const prototypeTotals = Array.from({ length: prototypeReplicateCount }, (_, r) =>
 			prototypeSeries.reduce((sum, values) => sum + values[r]!, 0),
 		);
+		covarianceReplicateCount = prototypeTotals.length;
 		const meanPrototype =
 			prototypeTotals.reduce((sum, value) => sum + value, 0) / prototypeTotals.length;
 		const meanExternal =
@@ -131,44 +139,17 @@ export function attributeCanonicalInternalVariance(input: {
 				Math.max(1, prototypeTotals.length - 1);
 		}
 	}
-	// Compare the trigger set on the declared rows against single and expanded
-	// occurrence-count variants; prototype replicates are unchanged by design.
-	const triggersFor = (measurements: readonly CanonicalRowMeasurement[]): string[] =>
-		measurements
-			.filter((measurement) => {
-				const inference = meanConfidenceInterval95(measurement.prototypeReplicates);
-				return (
-					inference.halfWidth >
-					Math.max(absoluteTrigger, relativeTrigger * Math.abs(inference.mean))
-				);
-			})
-			.map((measurement) => measurement.canonicalRowId);
-	const baseTriggers = triggersFor(input.measurements);
-	const expandedTriggers = triggersFor(
-		input.measurements.map((measurement) => ({
-			...measurement,
-			occurrencePaths: [...measurement.occurrencePaths, ...measurement.occurrencePaths],
-		})),
-	);
-	const singleTriggers = triggersFor(
-		input.measurements.map((measurement) => ({
-			...measurement,
-			occurrencePaths: measurement.occurrencePaths.slice(0, 1),
-		})),
-	);
-	const triggerInvariant =
-		baseTriggers.join('|') === expandedTriggers.join('|') &&
-		baseTriggers.join('|') === singleTriggers.join('|');
 	return {
 		contract: 'g4-canonical-internal-attribution/v1',
 		rows,
 		triggerRowIds,
-		triggerInvariantToOccurrenceCount: triggerInvariant,
 		globalExteriorMean: globalExternal?.mean ?? 0,
 		globalExteriorVarianceOfMean: globalExternal
 			? globalExternal.sampleVariance / globalExternal.count
 			: 0,
 		globalExteriorHalfWidth95: globalExternal?.halfWidth ?? 0,
 		prototypeExternalCovariance: covariance,
+		prototypeExternalCovarianceOfMean:
+			covarianceReplicateCount > 0 ? covariance / covarianceReplicateCount : 0,
 	};
 }

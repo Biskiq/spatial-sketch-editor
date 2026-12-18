@@ -218,12 +218,12 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
 | G1 | Refinement from concentrated illumination and near-field geometry | 5b | W6 | Build · Stage 5b physical quad/binary clipping partitions real V1 triangles with zero area error; combined triggers select concentrated flux, material variation, near-field and visibility splits (8 splits/24 new patches); matched accuracy passes (ratio 0.755, reference ordering stable), strict total-cost gate fails on sweeps/q so U6 stays conditional |
-| G2 | Conservative fine/coarse transfer | 5b | W6 | Build · Stage 5b transfer conserves integrated flux to 6.47e−13 relative (gate <1e−8) on source relayout and exact identity/ancestor/descendant, merge, same-base planar overlap and non-rectangular triangle-target paths (focused unit tests pass); unrelated paths fail closed; nearest-cell control error 0.587 |
+| G2 | Conservative fine/coarse transfer | 5b | W6 | Build · Stage 5b transfer conserves integrated flux to 6.47e−13 relative (gate <1e−8) on source relayout and exact identity/ancestor/descendant, merge, same-base planar overlap and non-rectangular triangle-target paths (focused unit tests pass; diagonal triangle targets on non-constant quadrants give 2.25/2.75 exact area-weighted averages, incomplete descendant merges fail closed); unrelated paths fail closed; nearest-cell flux conservation error is 0.379 (nearest-cell field relative L2 0.587 is a separate field discrepancy) |
 | G3 | Correct patchwise source and reflectance integration | 3a, 5b | W3, W6 | Build · Stage 3a multiplies per-cell irradiance by local response before footprint averaging (exact product-before-average witness); Stage 5b integrates local response and analytic density on physical child triangles without double reflectance and keeps ordinary H0 a declared control |
 | G4 | Reciprocal construction across adaptive resolution | 5b | W6 | Build · Stage 5b balance-projected reciprocal operator rebuild reaches reciprocity error ≤6.94e−18 m², row sum ≤1.0000000000000004 and nonzero mass on every adaptive arm |
 | G5 | Operator reconstruction and selective invalidation | 5b | W6, W8 | Build · Stage 5b source edit retains 2517/4272 records, recasts 219 reciprocal rows and creates 1536 new partition rows (1755/4272 changed, 41.1%) with exact cold parity; shelf move retains 3591, invalidates/recasts 489 and creates 192 new rows (681/4272 changed, 15.9%) with exact cold parity; material edit keeps the operator identity, recasts zero exchange rays and closes residual |
 | G6 | Conditioning and convergence | 5b | W6 | Verify · Stage 5b single D1 solves converge with residual ≤2.21e−12 and bound ≤1.15e−11 (adaptive q 0.763); D2 arms stay bounded and guarded on the frozen operator but none beats off-sweep cost on this witness (off selected) |
-| G7 | Interaction with D2/D4 | 5b | W6 | Verify · Stage 5b D2 arms use the fixed fine operator (operator identity/rows checked against actual solve residuals); D4 shared rows pass certificate, accuracy and distinct-occurrence guards (patch gap 0.0237, receiver gap 0.00266), production assemblies remains off; canonical internal variance (correct prototype variance of the mean 1.273e−3) and triggers follow prototype replicates, with controlled-witness limitation disclosed |
+| G7 | Interaction with D2/D4 | 5b | W6 | Verify · Stage 5b D2 arms use the fixed fine operator (operator identity/rows checked against actual solve residuals); D4 shared rows pass certificate, accuracy and distinct-occurrence guards (patch gap 0.0237, receiver gap 0.00266), production assemblies remains off; canonical internal variance (correct prototype variance of the mean 1.273e−3; raw prototype/exterior covariance 8.16e−4 and mean-level covariance 2.04e−4 = raw/R) and triggers follow prototype replicates, with controlled-witness limitation disclosed |
 | G8 | Flux versus spatial origin of secondary illumination | 5b | W6 | Verify · Stage 5b combined triggers include flux concentration, material variation, near-field shelf and visibility gradient; overall relative L2 falls from 0.6308 (base) to 0.4116 (adaptive) against the refined 0.1 m reference (flux errors improve to [0.057, 0.047, 0.037]) |
 | G9 | Physical adaptive field, ownership and scoped ordinary regression | 3a, 5b | W3, W6 | Verify · Stage 3a keeps the ordinary D1 control bit-identical with caustic off/zero and reports D1 physical certificates separately; Stage 5b adds adaptive representation errors, conservative transfer with warm-start reuse (10 vs 21 sweeps for a nearby gain edit) and unchanged ordinary defaults |
 
@@ -1046,16 +1046,20 @@ that adaptive was selected.
   (depth 2 focus children refine the first split); flux-only performs one 3-patch split and
   binary performs 24 2-way splits. Planner rejections are 60 `no-trigger`, 3 `low-priority`
   and 71 `patch-budget`. Conservative transfer conserves integrated flux to 6.47e−13
-  relative on the source-relayout transfer (89 mapped rows) versus 0.587 nearest-cell
-  control error; exact split, merge, same-base relayout and non-rectangular triangle-target
-  unit paths pass and unrelated paths fail closed. Stage 2b Neumann reconstruction is not
+  relative on the source-relayout transfer (89 mapped rows) versus 0.379 nearest-cell flux
+  conservation error (the separate 0.587 nearest-cell field relative L2 is a field
+  discrepancy, not the flux control); exact split, merge, same-base relayout and
+  non-rectangular triangle-target unit paths pass (diagonal triangle targets on non-constant
+  quadrants give exact area-weighted averages 2.25/2.75, and incomplete descendant merges
+  fail closed) and unrelated paths fail closed. Stage 2b Neumann reconstruction is not
   called directly; the qualification verifies the per-area/integrated-flux conservation that
   contract requires.
 - **U6 matched physical accuracy and total cost:** primary reference is the 0.1 m uniform
   partition (1616 patches, 32 rays/patch, 55 CG sweeps, residual 3.30e−12, q 0.773);
   refinement check at 0.125 m (1040 patches, 24 rays/patch, 54 sweeps, residual 5.41e−12)
-  changes adaptive/uniform relative L2 from 0.4448/0.5250 (ratio 0.847) to 0.4116/0.5455
-  (ratio 0.755), keeping the ordering stable and below the 0.92 gate.
+  changes adaptive/uniform relative L2 from 0.4395/0.5256 (ratio 0.836) to 0.4116/0.5455
+  (ratio 0.755) under the same area-weighted reference norm, keeping the ordering stable and
+  below the 0.92 gate.
   - `uniform-base` (65 patches): 3120 rays, 26,652 triangles, flux errors
     [0.145, 0.170, 0.194], relative L2 0.6308, 209,888 B, 44 sweeps, q 0.689.
   - `adaptive-combined` (89 patches, best-accuracy adaptive arm; U6 conditional): 6059 total rays including 1136 probe rays
@@ -1090,7 +1094,7 @@ that adaptive was selected.
   edit on the same frozen operator transfers with zero conservation error and saves sweeps:
   10 warm versus 21 cold at residual 2.13e−10. Moving the shelf 0.08 m invalidates 489 path
   records, retains 3591, recasts 489 and creates 192 new rows (681/4272 changed, 15.9%) with
-  exact cold parity and 4.09e−13 area error. A
+  exact row/operator cold parity and 4.09e−13 area error. A
   material-only 0.8 scale leaves the operator frozen, recasts zero rays and closes residual
   0.3724 → 7.36e−14.
 - **D2 and D4 comparisons (G6/G7):** on the frozen 89-row adaptive operator, geometric,
@@ -1104,8 +1108,10 @@ that adaptive was selected.
   `assemblies: 'off'`. Controlled canonical attribution witness triggers `bay:floor-a:row0`
   from prototype replicates (half-width 0.1135, variance of mean 1.273e−3) while wall/ceiling
   rows stay untriggered, matches expanded/single occurrence-count trigger sets, and reports
-  finite prototype/exterior covariance 8.16e−4; the D4 table itself has no per-row replicate
-  storage, so this witness is explicitly controlled rather than a D4 measurement.
+  raw prototype/exterior sample covariance 8.16e−4 and mean-level covariance 2.04e−4 (raw/R,
+  R=4); prototype totals sum each canonical row once while exterior totals are
+  occurrence-weighted. The D4 table itself has no per-row replicate storage, so this witness
+  is explicitly controlled rather than a D4 measurement.
 - **Dispositions:** U6 conditional — adaptive combined meets G1/G2/G8 physical accuracy and
   ray/memory/triangle budgets but fails the strict total-cost gate on sweeps and conditioning,
   so keep uniform 0.5 m, uniform matched, flux-only and binary as controls. Select
@@ -1129,7 +1135,7 @@ git diff --check
 on real V1 geometry with an analytic localized caustic density and a declared uniform
 ordinary H0 control, not an L0 evaluated F2 scene, independent acceptance package, eight
 end-to-end production randomizations or a production worker measurement. The 0.125→0.1 m
-reference comparison still has 0.201 relative reference difference; independent acceptance
+reference comparison still has 0.193 relative reference difference; independent acceptance
 must refine references further. Memory is the analytical final patch/row/operator ledger
 plus D2 hierarchy bytes, not Web Worker heap high-water, GPU residency, transfer bytes or
 presentation latency; wall-clock timings are single-process diagnostic only and selection

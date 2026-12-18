@@ -57,6 +57,25 @@ function triangleArea(a: Vec3, b: Vec3, c: Vec3): number {
 	return 0.5 * Math.hypot(cr[0], cr[1], cr[2]);
 }
 
+function unitNormal(a: Vec3, b: Vec3, c: Vec3): Vec3 | null {
+	const ab: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+	const ac: Vec3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+	const cr = cross(ab, ac);
+	const length = Math.hypot(cr[0], cr[1], cr[2]);
+	if (!(length > 1e-18)) return null;
+	return [cr[0] / length, cr[1] / length, cr[2] / length];
+}
+
+function normalize(v: Vec3): Vec3 | null {
+	const length = Math.hypot(v[0], v[1], v[2]);
+	if (!(length > 1e-18)) return null;
+	return [v[0] / length, v[1] / length, v[2] / length];
+}
+
+function planeDistance(point: Vec3, origin: Vec3, normal: Vec3): number {
+	return Math.abs(dot([point[0] - origin[0], point[1] - origin[1], point[2] - origin[2]], normal));
+}
+
 /** Exact coplanar intersection area, clipping source triangles by target triangle edges. */
 function overlapAreaWithTarget(source: PatchGeometry, target: PatchGeometry): number {
 	let total = 0;
@@ -73,11 +92,20 @@ function overlapAreaWithTarget(source: PatchGeometry, target: PatchGeometry): nu
 			target.triangles[tb + 7]!,
 			target.triangles[tb + 8]!,
 		];
+		const triNormal = unitNormal(t0, t1, t2);
+		if (!triNormal) continue;
 		const centroid: Vec3 = [
 			(t0[0] + t1[0] + t2[0]) / 3,
 			(t0[1] + t1[1] + t2[1]) / 3,
 			(t0[2] + t1[2] + t2[2]) / 3,
 		];
+		const coordinateScale = Math.max(
+			1,
+			Math.hypot(t0[0], t0[1], t0[2]),
+			Math.hypot(t1[0], t1[1], t1[2]),
+			Math.hypot(t2[0], t2[1], t2[2]),
+		);
+		const planeTolerance = 1e-6 * coordinateScale;
 		const edges: readonly (readonly [Vec3, Vec3])[] = [
 			[t0, t1],
 			[t1, t2],
@@ -85,15 +113,35 @@ function overlapAreaWithTarget(source: PatchGeometry, target: PatchGeometry): nu
 		];
 		for (let sourceTri = 0; sourceTri < source.faces.length; sourceTri++) {
 			const sb = sourceTri * 9;
-			let polygon: Vec3[] = [
-				[source.triangles[sb]!, source.triangles[sb + 1]!, source.triangles[sb + 2]!],
-				[source.triangles[sb + 3]!, source.triangles[sb + 4]!, source.triangles[sb + 5]!],
-				[source.triangles[sb + 6]!, source.triangles[sb + 7]!, source.triangles[sb + 8]!],
+			const s0: Vec3 = [
+				source.triangles[sb]!,
+				source.triangles[sb + 1]!,
+				source.triangles[sb + 2]!,
 			];
+			const s1: Vec3 = [
+				source.triangles[sb + 3]!,
+				source.triangles[sb + 4]!,
+				source.triangles[sb + 5]!,
+			];
+			const s2: Vec3 = [
+				source.triangles[sb + 6]!,
+				source.triangles[sb + 7]!,
+				source.triangles[sb + 8]!,
+			];
+			const sourceNormal = unitNormal(s0, s1, s2);
+			if (!sourceNormal) continue;
+			if (Math.abs(dot(sourceNormal, triNormal)) < 1 - 1e-6) continue;
+			if (
+				planeDistance(s0, t0, triNormal) > planeTolerance ||
+				planeDistance(s1, t0, triNormal) > planeTolerance ||
+				planeDistance(s2, t0, triNormal) > planeTolerance
+			)
+				continue;
+			let polygon: Vec3[] = [s0, s1, s2];
 			for (const [edgeA, edgeB] of edges) {
 				const edge: Vec3 = [edgeB[0] - edgeA[0], edgeB[1] - edgeA[1], edgeB[2] - edgeA[2]];
-				let axis = cross(target.normal, edge);
-				if (dot(axis, axis) < 1e-24) continue;
+				let axis = normalize(cross(triNormal, edge));
+				if (!axis) continue;
 				const side = dot(axis, centroid) - dot(axis, edgeA);
 				if (side < 0) axis = [-axis[0], -axis[1], -axis[2]];
 				polygon = clipHalfSpace(polygon, axis, dot(axis, edgeA), 'max');
@@ -232,7 +280,8 @@ export function transferAdaptiveField(input: {
 		if (descendants.length > 0) {
 			let area = 0;
 			for (const i of descendants) area += input.from.patches[i]!.area;
-			if (!(area > 0)) {
+			const tolerance = Math.max(1e-10, 1e-5 * Math.max(target.area, area));
+			if (!(area > 0) || Math.abs(area - target.area) > tolerance) {
 				missing.push(target.key);
 				continue;
 			}
@@ -246,7 +295,7 @@ export function transferAdaptiveField(input: {
 			continue;
 		}
 		// Same physical base patch but different split positions: use exact
-		// geometric overlap of the planar clipped cell rectangles.
+		// coplanar target-triangle overlap, rejecting non-coplanar pairs.
 		const targetBase = segmentBaseKey(target.key);
 		const sourceGroup: number[] = [];
 		for (let i = 0; i < sourceCount; i++) {

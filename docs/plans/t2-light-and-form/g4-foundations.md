@@ -311,20 +311,24 @@ a human Stage 1 exit review after Stage 1b.
   Measured evidence on real V1 geometry (2×1×2 m room, 0.45 m shelf, 0.5 m base partition 65
   patches, 0.1 m reference 1616 patches, refinement check 0.125 m 1040 patches): adaptive combined
   performs 8 quad splits/24 new patches to 89 patches and conserves geometry area (split witness
-  error 0); conservative transfer conserves flux to 6.47e−13 relative versus 0.587 nearest-cell
-  control error, with exact split/merge/same-base relayout/non-rectangular triangle-target unit
-  paths passing and unrelated paths failing closed; Stage 2b Neumann reconstruction is not called
-  directly, but its per-area/integrated-flux conservation requirement is verified. Matched
+  error 0); conservative transfer conserves flux to 6.47e−13 relative versus 0.379 nearest-cell
+  flux conservation error (the separate 0.587 nearest-cell field relative L2 is a field
+  discrepancy, not the flux control), with exact split/merge/same-base relayout/non-rectangular
+  triangle-target unit paths passing (diagonal triangle targets on non-constant quadrants give
+  exact area-weighted averages 2.25/2.75; incomplete descendant merges fail closed) and unrelated
+  paths failing closed; Stage 2b Neumann reconstruction is not called directly, but its
+  per-area/integrated-flux conservation requirement is verified. Matched
   0.4116 relative L2 versus uniform-matched 0.5455 (ratio 0.755, accuracy gate ≤0.92; refinement
-  ratio 0.847/0.755 stable). Adaptive uses 6059 total rays (1136 probe rays, 4923 operator rays)
+  ratio 0.836/0.755 stable). Adaptive uses 6059 total rays (1136 probe rays, 4923 operator rays)
   versus 6097 uniform operator rays and 289,112 B versus 392,232 B retained memory, but spends
   53,852 versus 52,216 triangles (+3.1%, within the 5% budget), 51 versus 45 solve sweeps and
   higher contraction q (0.763 versus 0.681). The strict total-cost gate therefore fails on sweeps
   and conditioning: U6 is conditional, adaptive stays unselected and uniform 0.5 m/matched
   controls remain. Selective source relayout retains 2517/4272 records, recasts 219 reciprocal
-  records and creates 1536 new partition rows (1755/4272 changed, 41.1%) with exact cold parity;
-  shelf move retains 3591, invalidates/recasts 489 and creates 192 new rows (681/4272 changed,
-  15.9%) with exact cold parity; material edit preserves operator identity, recasts zero exchange
+  records and creates 1536 new partition rows (1755/4272 changed, 41.1%) with exact row/operator
+  cold parity; shelf move retains 3591, invalidates/recasts 489 and creates 192 new rows
+  (681/4272 changed, 15.9%) with exact row/operator cold parity; material edit preserves operator
+  identity, recasts zero exchange
   rays and closes residual 0.3724 → 7.36e−14; nearby gain warm residual propagation uses 10
   versus 21 sweeps. D1 retention padding/domain rules are reused for changed-box invalidation.
   Reciprocity error ≤6.94e−18 m² and row sums ≤1.0000000000000004. Probe inference aggregates 65
@@ -336,9 +340,12 @@ a human Stage 1 exit review after Stage 1b.
   four-instance shared group, certificate matching solve, 0.0237 patch gap, 0.00266 receiver gap
   and 0.021 bay caustic spread. Controlled canonical attribution witness triggers prototype
   `bay:floor-a:row0` independent of occurrence count, with corrected prototype variance of the
-  mean 1.273e−3 and finite covariance 8.16e−4. Limits: deterministic synthetic qualification
-  with analytic localized density and declared ordinary H0 control, not L0 F2 or independent
-  acceptance or eight end-to-end randomizations; 0.125→0.1 m reference difference remains 0.201;
+  mean 1.273e−3, raw prototype/exterior sample covariance 8.16e−4 and mean-level covariance
+  2.04e−4 (raw/R, R=4); prototype totals sum each canonical row once while exterior totals are
+  occurrence-weighted, and trigger invariance holds across expanded and single-occurrence
+  measurements. Limits: deterministic synthetic qualification with analytic localized density
+  and declared ordinary H0 control, not L0 F2 or independent acceptance or eight end-to-end
+  randomizations; 0.125→0.1 m reference difference remains 0.193;
   memory is the analytical ledger, not worker heap/GPU/transfer high-water; timings are
   diagnostic only and not in the deterministic gate; D4 is a separate repeated-bay scene and the
   canonical witness is controlled because the D4 table does not store per-row replicates; adaptive

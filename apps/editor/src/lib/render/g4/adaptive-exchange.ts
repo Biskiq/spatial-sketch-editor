@@ -714,6 +714,9 @@ export function planAdaptiveExchangeRefinement(input: {
 			parentAncestry: candidate.ancestry,
 			requestedFanout: fanout,
 			activeDescendants: Math.max(0, activeDescendants - 1),
+			// Planning enforces the exact maxNewPatches/maxDepth budgets below; this
+			// padded executeBoundedSplit call is currently only an ancestry/depth
+			// contract gate until Stage 5c supplies real child estimates and caps.
 			budget: {
 				maxFanout: 4,
 				maxActiveDescendants: Math.max(1, input.set.patches.length + maxNewPatches + 3),
@@ -1041,16 +1044,19 @@ export function refineExchangePartition(input: {
 	const seed = input.seed ?? 0x51b5;
 	const rays = Math.max(1, Math.floor(input.rays ?? 128));
 	const offset = input.offset ?? 1e-4;
-	const generation = input.generation ?? (input.previous?.generation ?? 0) + 1;
+	// Never mix retained rows from a previous state built with another seed:
+	// treat that state as absent (cold rebuild), or reject chained calls below.
+	const previous =
+		input.previous !== undefined && input.previous !== null && input.previous.seed === seed
+			? input.previous
+			: null;
+	const generation = input.generation ?? (previous?.generation ?? 0) + 1;
 	const splitByKey = new Map(input.plan.splits.map((split) => [split.patchKey, split]));
 	const chained =
-		input.baseSet.occurrences.size === 0 &&
-		input.previous !== undefined &&
-		input.previous !== null &&
-		input.previous.set === input.baseSet;
+		input.baseSet.occurrences.size === 0 && previous !== null && previous.set === input.baseSet;
 	if (input.baseSet.occurrences.size === 0 && !chained)
 		throw new Error('refineExchangePartition needs base occurrences or a matching previous state.');
-	const rootBaseSet = chained ? input.previous!.resolution.baseSet : input.baseSet;
+	const rootBaseSet = chained ? previous!.resolution.baseSet : input.baseSet;
 	const patches: PatchGeometry[] = [];
 	const rootBaseToAdaptive: number[][] = rootBaseSet.patches.map(() => []);
 	const adaptiveToRootBase: number[] = [];
@@ -1059,7 +1065,7 @@ export function refineExchangePartition(input: {
 	let maxChildAreaError = 0;
 	for (let baseIndex = 0; baseIndex < input.baseSet.patches.length; baseIndex++) {
 		const basePatch = input.baseSet.patches[baseIndex]!;
-		const rootBaseIndex = chained ? input.previous!.resolution.baseIndexOf[baseIndex]! : baseIndex;
+		const rootBaseIndex = chained ? previous!.resolution.baseIndexOf[baseIndex]! : baseIndex;
 		const split = splitByKey.get(basePatch.key);
 		let produced: PatchGeometry[] = [];
 		if (split) {
@@ -1102,8 +1108,8 @@ export function refineExchangePartition(input: {
 		nextIndex.set(`${patch.key}\u0000${patch.domain}`, index);
 	});
 	const previousIndex = new Map<string, number>();
-	if (input.previous) {
-		input.previous.set.patches.forEach((patch, index) => {
+	if (previous) {
+		previous.set.patches.forEach((patch, index) => {
 			previousIndex.set(`${patch.key}\u0000${patch.domain}`, index);
 		});
 	}
@@ -1142,7 +1148,7 @@ export function refineExchangePartition(input: {
 		const occurrence = input.scene.occurrences.get(patch.path)!;
 		const sample = streamForKey(seed, patch.samplingKey ?? patch.key, '');
 		const oldIndex = previousIndex.get(`${patch.key}\u0000${patch.domain}`);
-		const oldRow = oldIndex !== undefined ? input.previous!.rows[oldIndex] : undefined;
+		const oldRow = oldIndex !== undefined ? previous!.rows[oldIndex] : undefined;
 		const originInvalidated = invalidatedPaths.has(patch.path);
 		if (!oldRow || originInvalidated) {
 			const row = emptyRow(patch.key);
@@ -1191,7 +1197,7 @@ export function refineExchangePartition(input: {
 			}
 			let targetPathChanged = false;
 			if (target >= 0) {
-				const oldTargetPatch = input.previous!.set.patches[target]!;
+				const oldTargetPatch = previous!.set.patches[target]!;
 				if (invalidatedPaths.has(oldTargetPatch.path)) {
 					targetPathChanged = true;
 					stale.push(k);

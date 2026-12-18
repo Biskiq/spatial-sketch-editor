@@ -7,7 +7,7 @@
  * matched-cost accuracy, total cost, conditioning, memory, edit invalidation,
  * canonical internal variance attribution, candidate dispositions and limits.
  */
-import { BackSide, BoxGeometry, FrontSide, Group, Mesh, type Object3D, type Side } from 'three';
+import { BackSide, BoxGeometry, FrontSide, Mesh, type Object3D } from 'three';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 import { buildPatchSet, type PatchSet } from '$lib/render/diffuse/exchange';
 import { buildFineGraph } from '$lib/render/diffuse/graph';
@@ -324,18 +324,18 @@ function signalSummary(
 	rows.sort(
 		(a, b) =>
 			Math.max(
-				a.fluxConcentration,
-				a.materialVariation,
-				a.visibilityGradient,
-				a.secondaryErrorProbe,
-				a.nearFieldRatio !== null ? 1 - a.nearFieldRatio : 0,
-			) -
-			Math.max(
 				b.fluxConcentration,
 				b.materialVariation,
 				b.visibilityGradient,
 				b.secondaryErrorProbe,
 				b.nearFieldRatio !== null ? 1 - b.nearFieldRatio : 0,
+			) -
+			Math.max(
+				a.fluxConcentration,
+				a.materialVariation,
+				a.visibilityGradient,
+				a.secondaryErrorProbe,
+				a.nearFieldRatio !== null ? 1 - a.nearFieldRatio : 0,
 			) || a.patchKey.localeCompare(b.patchKey),
 	);
 	return rows.slice(0, 12);
@@ -368,6 +368,36 @@ function relativeL2(a: Float64Array, b: Float64Array) {
 	return Math.sqrt(diff / Math.max(base, 1e-30));
 }
 
+function triangleArea(a: Vec3, b: Vec3, c: Vec3) {
+	const ab: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+	const ac: Vec3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+	const cr: Vec3 = [
+		ab[1] * ac[2] - ab[2] * ac[1],
+		ab[2] * ac[0] - ab[0] * ac[2],
+		ab[0] * ac[1] - ab[1] * ac[0],
+	];
+	return 0.5 * Math.hypot(cr[0], cr[1], cr[2]);
+}
+
+function areaWeightedReferenceRelativeL2(
+	values: Float64Array,
+	referenceValues: Float64Array,
+	referenceSet: PatchSet,
+) {
+	let numerator = 0;
+	let denominator = 0;
+	for (let i = 0; i < referenceSet.patches.length; i++) {
+		const area = referenceSet.patches[i]!.area;
+		for (let channel = 0; channel < 3; channel++) {
+			const value = values[i * 3 + channel]!;
+			const reference = referenceValues[i * 3 + channel]!;
+			numerator += area * (value - reference) ** 2;
+			denominator += area * reference ** 2;
+		}
+	}
+	return Math.sqrt(numerator / Math.max(denominator, 1e-30));
+}
+
 function projectArmFieldOntoReference(
 	armSet: PatchSet,
 	x: Float64Array,
@@ -378,8 +408,8 @@ function projectArmFieldOntoReference(
 	const subdivision = 4;
 	for (let i = 0; i < referenceSet.patches.length; i++) {
 		const reference = referenceSet.patches[i]!;
-		const accum = [0, 0, 0];
-		let samples = 0;
+		const weightedAccum = [0, 0, 0];
+		let totalWeight = 0;
 		for (let tri = 0; tri < reference.faces.length; tri++) {
 			const base = tri * 9;
 			const a: Vec3 = [
@@ -397,6 +427,9 @@ function projectArmFieldOntoReference(
 				reference.triangles[base + 7]!,
 				reference.triangles[base + 8]!,
 			];
+			const triArea = triangleArea(a, b, c);
+			const triAccum = [0, 0, 0];
+			let triSamples = 0;
 			for (let u = 0; u < subdivision; u++) {
 				for (let v = 0; v < subdivision - u; v++) {
 					const points: [number, number, number][] = [
@@ -425,15 +458,21 @@ function projectArmFieldOntoReference(
 							continue;
 						}
 						for (let channel = 0; channel < 3; channel++)
-							accum[channel] = accum[channel]! + x[index * 3 + channel]!;
-						samples++;
+							triAccum[channel] = triAccum[channel]! + x[index * 3 + channel]!;
+						triSamples++;
 					}
 				}
 			}
+			if (triSamples > 0 && triArea > 0) {
+				for (let channel = 0; channel < 3; channel++)
+					weightedAccum[channel] =
+						weightedAccum[channel]! + (triAccum[channel]! / triSamples) * triArea;
+				totalWeight += triArea;
+			}
 		}
-		if (samples > 0) {
+		if (totalWeight > 0) {
 			for (let channel = 0; channel < 3; channel++)
-				values[i * 3 + channel] = accum[channel]! / samples;
+				values[i * 3 + channel] = weightedAccum[channel]! / totalWeight;
 		}
 	}
 	return { values, missing };
@@ -446,7 +485,7 @@ function projectedReferenceError(
 	xReference: Float64Array,
 ): number {
 	const projected = projectArmFieldOntoReference(armSet, x, referenceSet);
-	return relativeL2(projected.values, xReference);
+	return areaWeightedReferenceRelativeL2(projected.values, xReference, referenceSet);
 }
 
 function evaluationError(
@@ -629,6 +668,7 @@ type AdaptiveRoundAggregate = {
 	readonly probeRays: number;
 	readonly probeTriangles: number;
 	readonly triangles: number;
+	readonly recastSamples: number;
 	readonly milliseconds: number;
 	readonly geometryAreaError: number;
 	readonly maxChildAreaError: number;
@@ -655,6 +695,7 @@ function buildAdaptiveRounds(input: {
 	let castRays = 0;
 	const probeWork: ProbeWork = input.probeWork ?? { rays: 0, triangles: 0, uncertain: 0 };
 	let triangles = 0;
+	let recastSamples = 0;
 	let milliseconds = 0;
 	let geometryAreaError = 0;
 	let maxChildAreaError = 0;
@@ -693,6 +734,7 @@ function buildAdaptiveRounds(input: {
 		plans.push(plan);
 		castRays += next.work.castRays;
 		triangles += next.work.triangles;
+		recastSamples += next.work.recastSamples;
 		milliseconds += next.work.milliseconds;
 		geometryAreaError = Math.max(geometryAreaError, next.work.geometryAreaError);
 		maxChildAreaError = Math.max(maxChildAreaError, next.work.maxChildAreaError);
@@ -709,6 +751,7 @@ function buildAdaptiveRounds(input: {
 		probeRays: probeWork.rays,
 		probeTriangles: probeWork.triangles,
 		triangles,
+		recastSamples,
 		milliseconds,
 		geometryAreaError,
 		maxChildAreaError,
@@ -731,8 +774,10 @@ function armReport(input: {
 	raysPerPatch: number;
 	roundAggregate?: AdaptiveRoundAggregate;
 	probeWork?: ProbeWork;
+	solutions?: Map<string, Float64Array>;
 }): ArmReport {
 	const solve = solveState(input.state, input.fields);
+	input.solutions?.set(input.id, solve.solution.x);
 	const accuracy = evaluationError(
 		input.state.set,
 		solve.solution.x,
@@ -753,7 +798,8 @@ function armReport(input: {
 		patches: input.state.set.patches.length,
 		raysPerPatch: input.raysPerPatch,
 		totalRaysCast: input.baseSetupRays + castRays + probeRays,
-		totalSamples: input.baseSetupRays + input.state.work.recastSamples,
+		totalSamples:
+			input.baseSetupRays + (aggregate?.recastSamples ?? input.state.work.recastSamples),
 		triangles: input.baseSetupTriangles + (aggregate?.triangles ?? input.state.work.triangles) + probeTriangles,
 		raysCastWarmIncrement: castRays,
 		probeRays,
@@ -1212,8 +1258,9 @@ type EditReport = {
 		readonly coldResidual: number;
 		readonly warmBound: number;
 		readonly solutionDifference: number;
-		readonly nearestNeighbourTransferRelativeError: number;
-		readonly conservativeTransferRelativeError: number;
+		readonly conservativeFluxConservationError: number;
+		readonly nearestNeighbourFluxConservationError: number;
+		readonly nearestNeighbourFieldRelativeL2: number;
 		readonly nearbyGainPropagation: {
 			readonly transferOk: boolean;
 			readonly initialResidual: number | null;
@@ -1235,6 +1282,8 @@ type EditReport = {
 		readonly changedFraction: number;
 		readonly operatorRegenerated: boolean;
 		readonly coldParityExact: boolean;
+		readonly coldParityMaxAbsRowDifference: number;
+		readonly coldParityMaxAbsOperatorDifference: number;
 		readonly unaffectedRowsRetained: boolean;
 		readonly areaError: number;
 	};
@@ -1338,6 +1387,7 @@ export async function runStage5bQualification() {
 	const binaryFields = buildFields(binary.set, fixture.reflectance, densityAt);
 	const baseFields = buildFields(baseSet, fixture.reflectance, densityAt);
 
+	const solutions = new Map<string, Float64Array>();
 	const baseArm = armReport({
 		id: 'uniform-base',
 		description: 'uniform physical partition at the base patch size',
@@ -1349,6 +1399,7 @@ export async function runStage5bQualification() {
 		referenceSet,
 		referenceX: referenceSolve.solution.x,
 		raysPerPatch: RAYS,
+		solutions,
 	});
 	const combinedArm = armReport({
 		id: 'adaptive-combined',
@@ -1362,6 +1413,7 @@ export async function runStage5bQualification() {
 		referenceX: referenceSolve.solution.x,
 		raysPerPatch: RAYS,
 		roundAggregate: combinedRounds,
+		solutions,
 	});
 	const fluxArm = armReport({
 		id: 'adaptive-flux-only',
@@ -1375,6 +1427,7 @@ export async function runStage5bQualification() {
 		referenceX: referenceSolve.solution.x,
 		raysPerPatch: RAYS,
 		probeWork: baseProbeWork,
+		solutions,
 	});
 	const binaryArm = armReport({
 		id: 'adaptive-binary',
@@ -1388,6 +1441,7 @@ export async function runStage5bQualification() {
 		referenceX: referenceSolve.solution.x,
 		raysPerPatch: RAYS,
 		probeWork: baseProbeWork,
+		solutions,
 	});
 
 	const adaptiveEntries = {
@@ -1435,19 +1489,25 @@ export async function runStage5bQualification() {
 		referenceSet,
 		referenceX: referenceSolve.solution.x,
 		raysPerPatch: uniformRays,
+		solutions,
 	});
 	const arms = [baseArm, combinedArm, fluxArm, binaryArm, uniformArm];
 	const matchedUniform = uniformArm;
 	const matchedAccuracyRatio =
 		bestAdaptive.accuracy.relativeL2 / Math.max(matchedUniform.accuracy.relativeL2, 1e-30);
-	const selectedX = solveState(selectedState, selectedFields).solution.x;
-	const uniformX = solveState(uniformState, uniformFields).solution.x;
+	const selectedX = solutions.get(bestAdaptive.id);
+	const uniformX = solutions.get(matchedUniform.id);
+	if (!selectedX || !uniformX) throw new Error('Stage 5b arm solution was not recorded.');
 	const referenceProjection = projectArmFieldOntoReference(
 		coarseReferenceSet,
 		coarseReferenceSolve.solution.x,
 		referenceSet,
 	);
-	const referenceRelativeDifference = relativeL2(referenceProjection.values, referenceSolve.solution.x);
+	const referenceRelativeDifference = areaWeightedReferenceRelativeL2(
+		referenceProjection.values,
+		referenceSolve.solution.x,
+		referenceSet,
+	);
 	const adaptiveErrorCoarseReference = projectedReferenceError(
 		selectedState.set,
 		selectedX,
@@ -1591,12 +1651,14 @@ export async function runStage5bQualification() {
 		tolerance: 1e-8,
 		solver: 'sweep',
 	});
-	let conservativeError = transfer.ok ? transferConservationErrorMax : 1;
-	let nearestError = 1;
+	let conservativeError = transfer.ok ? transferConservationErrorMax : Number.POSITIVE_INFINITY;
+	let nearestFluxConservationError = Number.POSITIVE_INFINITY;
+	let nearestFieldRelativeL2 = Number.POSITIVE_INFINITY;
 	if (transfer.ok) {
 		const nearest = nearestNeighbourTransfer(selectedState.set, warmEdit.set, selectedX);
-		nearestError = relativeL2(nearest.values, transfer.values);
-		conservativeError = Math.max(conservativeError, 0);
+		nearestFluxConservationError = nearest.fluxRelativeError;
+		nearestFieldRelativeL2 = relativeL2(nearest.values, transfer.values);
+		conservativeError = transferConservationErrorMax;
 	}
 
 	// Geometry edit: move the shelf; only affected rows and reciprocal partners recast.
@@ -1648,7 +1710,11 @@ export async function runStage5bQualification() {
 		generation: 3,
 	});
 	let geometryColdDifference = 0;
-	if (geometryWarm.set.patches.length === geometryCold.set.patches.length) {
+	let geometryColdOperatorDifference = 0;
+	if (
+		geometryWarm.set.patches.length === geometryCold.set.patches.length &&
+		geometryWarm.rows.length === geometryCold.rows.length
+	) {
 		for (let i = 0; i < geometryWarm.rows.length; i++) {
 			const a = geometryWarm.rows[i]!;
 			const b = geometryCold.rows[i]!;
@@ -1666,7 +1732,34 @@ export async function runStage5bQualification() {
 					);
 			}
 		}
-	} else geometryColdDifference = Number.POSITIVE_INFINITY;
+		const opA = geometryWarm.operator;
+		const opB = geometryCold.operator;
+		if (
+			opA.rowPtr.length === opB.rowPtr.length &&
+			opA.col.length === opB.col.length &&
+			opA.value.length === opB.value.length
+		) {
+			for (let i = 0; i < opA.rowPtr.length; i++) {
+				if (opA.rowPtr[i] !== opB.rowPtr[i]) {
+					geometryColdOperatorDifference = Number.POSITIVE_INFINITY;
+					break;
+				}
+			}
+			if (geometryColdOperatorDifference === 0) {
+				for (let i = 0; i < opA.col.length; i++) {
+					geometryColdOperatorDifference = Math.max(
+						geometryColdOperatorDifference,
+						opA.col[i]! === opB.col[i]! ? Math.abs(opA.value[i]! - opB.value[i]!) : 1,
+					);
+				}
+			}
+		} else geometryColdOperatorDifference = Number.POSITIVE_INFINITY;
+	} else {
+		geometryColdDifference = Number.POSITIVE_INFINITY;
+		geometryColdOperatorDifference = Number.POSITIVE_INFINITY;
+	}
+	const geometryColdParityExact =
+		geometryColdDifference === 0 && geometryColdOperatorDifference === 0;
 
 	// Material edit: change reflectance only; exchange operator stays frozen.
 	const materialFields = buildFields(selectedState.set, fixture.reflectance, densityAt);
@@ -1814,8 +1907,9 @@ export async function runStage5bQualification() {
 			coldResidual: coldSolve.finalResidual.maxAbs,
 			warmBound: warmSolve.solution.bound,
 			solutionDifference: relativeL2(warmSolve.solution.x, coldSolve.solution.x),
-			nearestNeighbourTransferRelativeError: nearestError,
-			conservativeTransferRelativeError: conservativeError,
+			conservativeFluxConservationError: conservativeError,
+			nearestNeighbourFluxConservationError: nearestFluxConservationError,
+			nearestNeighbourFieldRelativeL2: nearestFieldRelativeL2,
 			nearbyGainPropagation: {
 				transferOk: nearbyTransfer.ok,
 				initialResidual: nearbyWarm.initialResidual?.maxAbs ?? null,
@@ -1838,7 +1932,9 @@ export async function runStage5bQualification() {
 			totalRecords: geometryTotalRecords,
 			changedFraction: geometryChangedRecords / Math.max(geometryTotalRecords, 1),
 			operatorRegenerated: geometryWarm.operator !== beforeGeometry.operator,
-			coldParityExact: geometryColdDifference === 0,
+			coldParityExact: geometryColdParityExact,
+			coldParityMaxAbsRowDifference: geometryColdDifference,
+			coldParityMaxAbsOperatorDifference: geometryColdOperatorDifference,
 			unaffectedRowsRetained: geometryWarm.work.retainedRows > 0,
 			areaError: geometryWarm.work.geometryAreaError,
 		},
@@ -1929,8 +2025,9 @@ export async function runStage5bQualification() {
 			d2.guardGate &&
 			Object.values(d4.guards).every(Boolean) &&
 			canonical.triggerRowIds.length > 0 &&
-			canonical.triggerInvariantToOccurrenceCount &&
+			triggerInvariant &&
 			Number.isFinite(canonical.prototypeExternalCovariance) &&
+			Number.isFinite(canonical.prototypeExternalCovarianceOfMean) &&
 			canonical.rows.every(
 				(row) =>
 					Number.isFinite(row.prototypeVarianceOfMean) &&
@@ -1954,7 +2051,7 @@ export async function runStage5bQualification() {
 			editReport.residualPropagation.nearbyGainPropagation.warmResidual <= 1e-7 &&
 			editReport.residualPropagation.nearbyGainPropagation.conservationErrorMax === 0 &&
 			editReport.materialEdit.recastRays === 0,
-		I5: coldParityExact && geometryColdDifference === 0,
+		I5: coldParityExact && geometryColdParityExact,
 		U6: u6Judged,
 	};
 	const dispositions = [
@@ -2105,11 +2202,13 @@ export async function runStage5bQualification() {
 			integralConserved:
 				transferOk && transferConservationErrorMax <= gates.transferConservationMax,
 			transferConservationErrorMax,
-			nearestNeighbourControlRelativeError: editReport.residualPropagation.nearestNeighbourTransferRelativeError,
-			conservativeTransferRelativeError: editReport.residualPropagation.conservativeTransferRelativeError,
+			nearestNeighbourFluxConservationError:
+				editReport.residualPropagation.nearestNeighbourFluxConservationError,
+			nearestNeighbourFieldRelativeL2: editReport.residualPropagation.nearestNeighbourFieldRelativeL2,
+			conservativeFluxConservationError: editReport.residualPropagation.conservativeFluxConservationError,
 			transferOutcome: transfer.ok ? 'ok' : `${transfer.reason}: ${transfer.message}`,
 		},
-					canonicalAttribution: {
+		canonicalAttribution: {
 			...canonical,
 			triggerInvariantToOccurrenceCount: triggerInvariant,
 			witness:
