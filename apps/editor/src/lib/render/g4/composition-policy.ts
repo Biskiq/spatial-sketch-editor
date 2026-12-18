@@ -16,6 +16,10 @@
  */
 import type { Rgb } from '../diffuse/types';
 import type { EyePathSample } from './eye-transport';
+import {
+	projectDisplayNonNegative,
+	type NonNegativeDisplayProjection,
+} from './spectral-projection';
 
 export const COMPOSITION_POLICY_VERSION = 'g4-composition-policy/v1' as const;
 export const ADDITIVE_TOLERANCE = 1e-12;
@@ -93,6 +97,16 @@ export type CausticCoverage = {
 	readonly labels: readonly string[];
 };
 
+/** Labeled E2 display projection applied only to display output in spectral-first mode. */
+export type CausticDisplayProjection = {
+	readonly kind: 'display-projection-e2';
+	readonly mode: 'spectral-first';
+	readonly linearChannelsSigned: true;
+	readonly projection: NonNegativeDisplayProjection;
+	readonly displayRgb: Rgb | null;
+	readonly labels: readonly string[];
+};
+
 export type CausticCompositionInput = {
 	readonly ordinary: Rgb;
 	readonly ordinaryQualified?: boolean;
@@ -103,6 +117,11 @@ export type CausticCompositionInput = {
 	readonly refusedPath?: boolean;
 	/** Explicit diagnostic opt-in: accepts provisional Q but never qualifies it. */
 	readonly diagnosticOptIn?: boolean;
+	/**
+	 * Stage 4c: keep signed linear spectral-projected channels during accumulation
+	 * and attach a labeled E2 display projection only at display output.
+	 */
+	readonly spectralFirst?: boolean;
 };
 
 export type CausticCompositionResult = {
@@ -114,6 +133,7 @@ export type CausticCompositionResult = {
 	readonly fallback: 'none' | 'g3-only-fallback' | 'ordinary-only';
 	readonly additive: AdditiveChannelCheck;
 	readonly fog: typeof COMPOSITION_FOG_POLICY;
+	readonly display?: CausticDisplayProjection;
 };
 
 function uniqueSorted(labels: Set<string>): readonly string[] {
@@ -165,6 +185,45 @@ function ordinaryOnly(
  * never blends with the raster and never attenuates for fog.
  */
 export function composeCausticSample(input: CausticCompositionInput): CausticCompositionResult {
+	const result = composeCausticSampleBase(input);
+	if (input.spectralFirst !== true) return result;
+	const labels = new Set(result.coverage.labels);
+	labels.add('linear-spectral-first');
+	const termsSentinel: readonly (readonly number[])[] = [
+		result.channels.ordinary,
+		result.channels.retainedQ,
+		result.channels.explicitU,
+		result.channels.combined,
+	];
+	const signed = termsSentinel.some((rgb) => rgb.some((value) => value < 0));
+	if (signed) labels.add('signed-negative-lobe-preserved');
+	const projection = projectDisplayNonNegative(
+		{ dual: result.channels.combined },
+		'rec709-display',
+	);
+	labels.add('display-projection-e2');
+	if (projection.status !== 'feasible') labels.add('display-projection-withheld');
+	const displayLabels: string[] = ['linear-spectral-first', 'display-projection-e2'];
+	if (signed) displayLabels.push('signed-negative-lobe-preserved');
+	if (projection.status !== 'feasible') displayLabels.push('display-projection-withheld');
+	return {
+		...result,
+		coverage: { ...result.coverage, labels: uniqueSorted(labels) },
+		display: {
+			kind: 'display-projection-e2',
+			mode: 'spectral-first',
+			linearChannelsSigned: true,
+			projection,
+			displayRgb:
+				projection.status === 'feasible'
+					? [projection.projectedRgb[0], projection.projectedRgb[1], projection.projectedRgb[2]]
+					: null,
+			labels: displayLabels,
+		},
+	};
+}
+
+function composeCausticSampleBase(input: CausticCompositionInput): CausticCompositionResult {
 	const ordinaryQualified = input.ordinaryQualified !== false;
 	const labels = new Set<string>();
 	const d1Missing = input.d1 === 'missing';
@@ -214,10 +273,19 @@ export function composeCausticSample(input: CausticCompositionInput): CausticCom
 		labelSetHas(eye.labels, 'caustic-provisional-diagnostic') ||
 		labelSetHas(eye.labels, 'provisional-diagnostic');
 	if (provisional) labels.add('caustic-provisional-diagnostic');
-	const dispersive =
+	const boundaryFail =
 		labelSetHas(eye.labels, 'spectral-eye-suffix-rgb-boundary') ||
 		labelSetHas(eye.labels, 'dispersive-eye-suffix-replay-required');
+	const replayedDispersive =
+		!boundaryFail &&
+		labelSetHas(eye.labels, 'dispersive-eye-suffix-replayed') &&
+		labelSetHas(eye.labels, 'single-dual-projection');
+	const dispersive = boundaryFail;
 	if (dispersive) labels.add('spectral-eye-suffix-rgb-boundary');
+	if (replayedDispersive) {
+		labels.add('dispersive-eye-suffix-replayed');
+		labels.add('single-dual-projection');
+	}
 	if (provisional) labels.add('provisional-q-diagnostic');
 
 	const fatalEyeFailure =

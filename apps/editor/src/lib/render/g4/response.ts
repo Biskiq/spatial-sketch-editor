@@ -33,6 +33,7 @@ import {
 	type ResponseSpanQuery,
 	type TermPropagation,
 } from './response-types';
+import { C2_WET_FILM_MODEL_VALUES } from './response-types';
 import { validateSpectralModel } from './units';
 
 export type {
@@ -140,11 +141,55 @@ function validateShading(value: unknown, path: string, issues: ValidationIssue[]
 	if (value.ior !== undefined && (!isFiniteNumber(value.ior) || value.ior <= 1)) {
 		issues.push(issue(`${path}.ior`, 'invalid-ior', 'IOR must be finite and greater than 1.'));
 	}
+	if (value.wetFilm !== undefined) validateWetFilmShading(value.wetFilm, `${path}.wetFilm`, issues);
 	checkVec3(value.emission, `${path}.emission`, issues, { nonnegative: true });
 	if (!Array.isArray(value.labels) || !value.labels.every((label) => typeof label === 'string')) {
 		issues.push(issue(`${path}.labels`, 'invalid-labels', 'Labels must be an array of strings.'));
 	}
 	return issues.length === before;
+}
+
+function validateWetFilmShading(value: unknown, path: string, issues: ValidationIssue[]): void {
+	if (!isPlainObject(value)) {
+		issues.push(issue(path, 'invalid-wet-film', 'Wet film metadata must be an object.'));
+		return;
+	}
+	if (!isFiniteNumber(value.coverage) || value.coverage <= 0 || value.coverage > 1) {
+		issues.push(
+			issue(
+				`${path}.coverage`,
+				'invalid-wet-coverage',
+				'Wet film coverage must be finite in (0, 1].',
+			),
+		);
+	} else if (value.coverage !== 1) {
+		issues.push(
+			issue(
+				`${path}.coverage`,
+				'partial-wet-coverage-requires-bridge',
+				'Stage 4c wet descriptors admit full coverage only; partial coverage stays on the exact C2 bridge.',
+			),
+		);
+	}
+	if (typeof value.porous !== 'boolean') {
+		issues.push(
+			issue(`${path}.porous`, 'invalid-porous-flag', 'Wet film porous flag must be boolean.'),
+		);
+	}
+	if (
+		value.internalDiffuse !== C2_WET_FILM_MODEL_VALUES.internalDiffuse ||
+		value.externalDiffuse !== C2_WET_FILM_MODEL_VALUES.externalDiffuse ||
+		value.filmEta !== C2_WET_FILM_MODEL_VALUES.filmEta ||
+		value.filmRoughness !== C2_WET_FILM_MODEL_VALUES.filmRoughness
+	) {
+		issues.push(
+			issue(
+				path,
+				'unsupported-wet-film-model',
+				'Wet film metadata must use the exact C2 wetBsdf constants (internalDiffuse 0.5, externalDiffuse 0, filmEta 1.333, filmRoughness 0.12).',
+			),
+		);
+	}
 }
 
 function validateFrame(value: unknown, path: string, issues: ValidationIssue[]): void {

@@ -861,3 +861,187 @@ export function computeCompressionMetrics(
 		views: viewErrors,
 	};
 }
+
+/**
+ * Stage 4c field-family-aware representation policy. RGB fields are smooth
+ * enough for the joint low-rank-24 Charlie basis; narrowband/spectral-line
+ * fields are represented by the 40x20 directional bins where Stage 4a proved
+ * low-rank-24 fails the RMS/max gates. Validation is fail-closed.
+ */
+export type FieldFamily = 'rgb' | 'spectral-line' | 'coupled-spectral';
+
+export type FieldRepresentationPolicy = {
+	readonly fieldFamily: FieldFamily;
+	readonly kind: 'low-rank-joint' | 'directional-bins';
+	readonly rank?: number;
+	readonly spec?: DirectionalBinSpec;
+	readonly reason: string;
+};
+
+export function fieldFamilyOf(descriptor: ResponseDescriptor): FieldFamily {
+	if (descriptor.spectral.kind === 'rgb') return 'rgb';
+	if (descriptor.spectral.kind === 'monochromatic') return 'spectral-line';
+	return 'coupled-spectral';
+}
+
+export function representationPolicyFor(descriptor: ResponseDescriptor): FieldRepresentationPolicy {
+	const fieldFamily = fieldFamilyOf(descriptor);
+	if (fieldFamily === 'rgb') {
+		return {
+			fieldFamily,
+			kind: 'low-rank-joint',
+			rank: 24,
+			reason: 'rgb-field-lowrank-24',
+		};
+	}
+	return {
+		fieldFamily,
+		kind: 'directional-bins',
+		spec: { azimuthBins: 40, polarBins: 20 },
+		reason: 'spectral-field-bins-40x20',
+	};
+}
+
+function policyIssues(
+	descriptor: ResponseDescriptor,
+	policy: FieldRepresentationPolicy,
+): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	const basis = descriptor.angularBasis;
+	if (policy.kind === 'low-rank-joint') {
+		if (basis.kind !== 'low-rank-joint') {
+			issues.push(
+				issue(
+					'$.descriptor.angularBasis',
+					'field-representation-mismatch',
+					`${policy.reason}: descriptor angular basis must be low-rank-joint for the RGB field family.`,
+				),
+			);
+		} else if (basis.rank !== policy.rank) {
+			issues.push(
+				issue(
+					'$.descriptor.angularBasis.rank',
+					'field-representation-mismatch',
+					`${policy.reason}: descriptor rank must be ${policy.rank}.`,
+				),
+			);
+		}
+	} else {
+		if (basis.kind !== 'directional-bins') {
+			issues.push(
+				issue(
+					'$.descriptor.angularBasis',
+					'field-representation-mismatch',
+					`${policy.reason}: descriptor angular basis must be directional-bins for spectral fields.`,
+				),
+			);
+		} else if (
+			basis.azimuthBins !== policy.spec!.azimuthBins ||
+			basis.polarBins !== policy.spec!.polarBins
+		) {
+			issues.push(
+				issue(
+					'$.descriptor.angularBasis',
+					'field-representation-mismatch',
+					`${policy.reason}: descriptor bins must be ${policy.spec!.azimuthBins}x${policy.spec!.polarBins}.`,
+				),
+			);
+		}
+	}
+	return issues;
+}
+
+export type FieldMatchedRepresentation = {
+	readonly policy: FieldRepresentationPolicy;
+	readonly representation: BoundedResponseRepresentation;
+};
+
+/**
+ * Select and build the field-family-matched representation, rejecting a
+ * descriptor whose declared basis belongs to the other field family.
+ */
+export function createFieldMatchedRepresentation(
+	descriptor: ResponseDescriptor,
+	events: readonly ResponseIncidentEvent[],
+	options: { readonly fieldFamily?: FieldFamily } = {},
+): FieldMatchedRepresentation {
+	const policy = representationPolicyFor(descriptor);
+	const issues = policyIssues(descriptor, policy);
+	if (options.fieldFamily !== undefined && options.fieldFamily !== policy.fieldFamily) {
+		issues.push(
+			issue(
+				'$.fieldFamily',
+				'field-family-mismatch',
+				`Requested field family ${options.fieldFamily} does not match descriptor field family ${policy.fieldFamily}.`,
+			),
+		);
+	}
+	if (issues.length) throw new G4ContractError('FieldMatchedRepresentation', issues);
+	const representation =
+		policy.kind === 'low-rank-joint'
+			? createLowRankRepresentation(descriptor, events, { rank: policy.rank! })
+			: createDirectionalBinRepresentation(descriptor, events, policy.spec!);
+	return freezeContract<FieldMatchedRepresentation>({ policy, representation });
+}
+
+export type FieldMatchedQualification = {
+	readonly policy: FieldRepresentationPolicy;
+	readonly metrics: CompressionMetrics;
+	readonly maxRelativeErrorGate: number;
+	readonly passed: boolean;
+};
+
+/**
+ * Enforce the error bound fail-closed: the per-view error bound must hold and
+ * the normalized/p95/sentinel/max relative errors must stay inside the
+ * descriptor gate (default 0.1).
+ */
+export function validateFieldMatchedRepresentation(
+	descriptor: ResponseDescriptor,
+	representation: BoundedResponseRepresentation,
+	events: readonly ResponseIncidentEvent[],
+	views: readonly Dir[],
+	options: { readonly sentinelIndex?: number } = {},
+): FieldMatchedQualification {
+	const policy = representationPolicyFor(descriptor);
+	const issues = policyIssues(descriptor, policy);
+	const kindMismatch =
+		policy.kind === 'low-rank-joint'
+			? representation.kind !== 'low-rank-joint' || representation.rank !== policy.rank
+			: representation.kind !== 'directional-bins' ||
+				representation.azimuthBins !== policy.spec!.azimuthBins ||
+				representation.polarBins !== policy.spec!.polarBins;
+	if (kindMismatch) {
+		issues.push(
+			issue(
+				'$.representation',
+				'field-representation-mismatch',
+				`Representation kind does not match the ${policy.fieldFamily} field policy (${policy.reason}).`,
+			),
+		);
+	}
+	if (issues.length) throw new G4ContractError('FieldMatchedRepresentation', issues);
+	const metrics = computeCompressionMetrics(descriptor, representation, events, views, options);
+	const gate = descriptor.compression.maxRelativeError;
+	const passed =
+		metrics.boundHolds &&
+		metrics.normalizedRms <= gate &&
+		metrics.p95Relative <= gate &&
+		metrics.sentinelRelative <= gate &&
+		metrics.maxRelativeError <= gate;
+	if (!passed) {
+		throw new G4ContractError('FieldMatchedRepresentation', [
+			issue(
+				'$.metrics',
+				'representation-error-bound-exceeded',
+				`Field-matched representation exceeded its error bound (boundHolds=${metrics.boundHolds}, normalizedRms=${metrics.normalizedRms}, p95=${metrics.p95Relative}, sentinel=${metrics.sentinelRelative}, max=${metrics.maxRelativeError}, gate=${gate}).`,
+			),
+		]);
+	}
+	return freezeContract<FieldMatchedQualification>({
+		policy,
+		metrics,
+		maxRelativeErrorGate: gate,
+		passed,
+	});
+}

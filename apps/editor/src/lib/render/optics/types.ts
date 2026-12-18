@@ -47,6 +47,21 @@ export type Interface =
 	| { kind: 'unsupported'; reason: string };
 
 /**
+ * Optional C2 wet-film state carried by a resolved shading. Absent means dry;
+ * dry materials never get this key and stay bit-identical. The constants are
+ * the exact C2 `wetBsdf` model values (`internalDiffuse`, `externalDiffuse`,
+ * `filmEta`, `filmRoughness`).
+ */
+export type WetFilmShading = {
+	readonly coverage: number;
+	readonly porous: boolean;
+	readonly internalDiffuse: number;
+	readonly externalDiffuse: number;
+	readonly filmEta: number;
+	readonly filmRoughness: number;
+};
+
+/**
  * The settled surface response G3 evaluates at an opaque vertex (linear
  * light). `rho` is D1's own admitted Lambert share for the material, so the
  * diffuse lobe G3 shades and the closure it reads are one lobe; the glossy
@@ -65,6 +80,8 @@ export type SurfaceShading = {
 	sheen?: Vec3;
 	sheenRoughness?: number;
 	ior?: number;
+	/** Strictly optional C2 wet-film metadata; absent for every dry material. */
+	wetFilm?: WetFilmShading;
 	/** Emitted radiance of a non-linked decorative surface (zero for a linked Glow). */
 	emission: Vec3;
 	labels: readonly string[];
