@@ -100,6 +100,11 @@ const budgetForStore = (
 };
 const MEMORY_BUDGET: ForwardRangeMemoryBudget = budgetFor(2000, 32, 2, 4, 2000);
 
+function stableMaterial<T extends Material>(material: T, id: string): T {
+	Object.defineProperty(material, 'uuid', { value: id, writable: true, configurable: true });
+	return material;
+}
+
 const glassRecipe = (over: Partial<OpticalSolidRecipe> = {}): OpticalSolidRecipe => ({
 	profile: 'optical-solid/v1',
 	transmittance: [1, 1, 1],
@@ -295,8 +300,11 @@ const POWER_LAYOUT = rgbPlusPowerBasis();
 
 describe('G4 Stage 2a · Physical forward transport on V1', () => {
 	it('A10 & A4: smooth glass slab entry+exit matches 12/13 in importance mode', async () => {
-		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
-		const glassMat = createOpticalSolidMaterial(glassRecipe({ refraction: { kind: 'constant', ior: 1.5 } }));
+		const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-slab');
+		const glassMat = stableMaterial(
+			createOpticalSolidMaterial(glassRecipe({ refraction: { kind: 'constant', ior: 1.5 } })),
+			'glass-slab',
+		);
 		// Slab at z ∈ [-0.5, +0.5], 4x4 m; black sensor behind at z = -1.5 facing +z
 		const { scene } = await buildV1Scene([
 			{ geometry: new BoxGeometry(4, 4, 1), material: glassMat, at: [0, 0, 0], uuid: 'slab' },
@@ -383,7 +391,10 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 	}, 15_000);
 
 	it('A10: intermediate η=1.5 interior sensor matches 0.96 (kills 1/η² radiance bug)', async () => {
-		const glassMat = createOpticalSolidMaterial(glassRecipe({ refraction: { kind: 'constant', ior: 1.5 } }));
+		const glassMat = stableMaterial(
+			createOpticalSolidMaterial(glassRecipe({ refraction: { kind: 'constant', ior: 1.5 } })),
+			'glass-interior',
+		);
 		const E = 100;
 		const admitted = admitForwardSources([
 			{
@@ -394,7 +405,10 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 				irradiancePower: E,
 			},
 		]);
-		const sensorInsideMat = new MeshStandardMaterial({ side: DoubleSide });
+		const sensorInsideMat = stableMaterial(
+			new MeshStandardMaterial({ side: DoubleSide }),
+			'sensor-interior',
+		);
 		const { scene: insideScene } = await buildV1Scene([
 			{ geometry: new BoxGeometry(4, 4, 2), material: glassMat, at: [0, 0, 0], uuid: 'slab-thick' },
 			{ geometry: new PlaneGeometry(4, 4), material: sensorInsideMat, at: [0, 0, 0], uuid: 'sensor-inside' },
@@ -458,13 +472,16 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 
 	it('A4: verifies Beer-Lambert absorption, matched-index delta, thin-sheet R/T prefix gating and E2 fog', async () => {
 		// 1. Beer-Lambert + matched-index delta (η = 1.0, thickness = 1.0 m, transmittance = [0.5, 0.25, 1.0])
-		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
-		const matchedBeer = createOpticalSolidMaterial(
-			glassRecipe({
-				refraction: { kind: 'constant', ior: 1.0 },
-				transmittance: [0.5, 0.25, 1.0],
-				distance: 1.0,
-			}),
+		const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-beer');
+		const matchedBeer = stableMaterial(
+			createOpticalSolidMaterial(
+				glassRecipe({
+					refraction: { kind: 'constant', ior: 1.0 },
+					transmittance: [0.5, 0.25, 1.0],
+					distance: 1.0,
+				}),
+			),
+			'glass-beer',
 		);
 		const { scene } = await buildV1Scene([
 			{ geometry: new BoxGeometry(4, 4, 1), material: matchedBeer, at: [0, 0, 0], uuid: 'beer-slab' },
@@ -553,8 +570,14 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 
 		// 2. Thin-sheet G2 pane: straight transmission T does NOT set hasSpecular (behind sensor stays 0),
 		//    while sheet reflection S DOES set hasSpecular (front sensor receives R_sheet = 1/13)
-		const paneMat = createThinPaneMaterial({ colour: '#ffffff', roughness: 0 }).material;
-		const backSensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const paneMat = stableMaterial(
+			createThinPaneMaterial({ colour: '#ffffff', roughness: 0 }).material,
+			'pane-sheet',
+		);
+		const backSensorMat = stableMaterial(
+			new MeshStandardMaterial({ side: DoubleSide }),
+			'sensor-pane-back',
+		);
 		const { scene: paneScene } = await buildV1Scene([
 			{ geometry: new PlaneGeometry(4, 4), material: paneMat, at: [0, 0, 0], uuid: 'pane' },
 			{ geometry: new PlaneGeometry(4, 4), material: backSensorMat, at: [0, 0, -1], uuid: 'behind-pane' },
@@ -639,11 +662,14 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 	it('A9 & C11: scores mixed receiver before selection, continues S onto black sensor (sensor > launch, exclusive balanced)', async () => {
 		// Collimated beam (+z -> -z) hits smooth dielectric slab (S), then 45°-tilted mixed receiver 1
 		// (metallic+diffuse), reflecting specularly onto black sensor 2 (rho=0, f0=0) at x = 2.0 facing -x.
-		const glassMat = createOpticalSolidMaterial(
-			glassRecipe({ refraction: { kind: 'constant', ior: 1.0 } }), // matched-index S
+		const glassMat = stableMaterial(
+			createOpticalSolidMaterial(
+				glassRecipe({ refraction: { kind: 'constant', ior: 1.0 } }), // matched-index S
+			),
+			'glass-mixed-entry',
 		);
-		const mixedMat = new MeshStandardMaterial({ side: DoubleSide });
-		const blackMat = new MeshStandardMaterial({ side: DoubleSide });
+		const mixedMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'mixed-surface');
+		const blackMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'black-surface');
 		const { scene } = await buildV1Scene([
 			{ geometry: new BoxGeometry(3, 3, 0.2), material: glassMat, at: [0, 0, 1.0], uuid: 'entry-s' },
 			{
@@ -736,10 +762,13 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 	});
 
 	it('A3 & I1: chunk invariance, exact gain recombination, global-mixture parity, clean cancellation & memory refusal', async () => {
-		const glassMat = createOpticalSolidMaterial(
-			glassRecipe({ refraction: { kind: 'constant', ior: 1.0 } }),
+		const glassMat = stableMaterial(
+			createOpticalSolidMaterial(
+				glassRecipe({ refraction: { kind: 'constant', ior: 1.0 } }),
+			),
+			'glass-chunk',
 		);
-		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-chunk');
 		const { scene } = await buildV1Scene([
 			{ geometry: new BoxGeometry(4, 4, 0.2), material: glassMat, at: [0, 0, 0.5], uuid: 'pane-s' },
 			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1.0], uuid: 'sensor' },
@@ -970,10 +999,16 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 	}, 15_000);
 
 	it('A4 & Stage 1 contract controls: calibrated full-domain spectral transport, unshaded refusal and bounded truncation provisionality', async () => {
-		const cauchyGlass = createOpticalSolidMaterial(
-			glassRecipe({ refraction: { kind: 'cauchy', a: 1.5, b: 0.015, unit: 'micrometre' } }),
+		const cauchyGlass = stableMaterial(
+			createOpticalSolidMaterial(
+				glassRecipe({ refraction: { kind: 'cauchy', a: 1.5, b: 0.015, unit: 'micrometre' } }),
+			),
+			'glass-spectral',
 		);
-		const sensorMat = new MeshStandardMaterial({ side: DoubleSide });
+		const sensorMat = stableMaterial(
+			new MeshStandardMaterial({ side: DoubleSide }),
+			'sensor-spectral',
+		);
 		const { scene } = await buildV1Scene([
 			{ geometry: new BoxGeometry(4, 4, 1), material: cauchyGlass, at: [0, 0, 0], uuid: 'cauchy-slab' },
 			{ geometry: new PlaneGeometry(4, 4), material: sensorMat, at: [0, 0, -1.5], uuid: 'spec-sensor' },
