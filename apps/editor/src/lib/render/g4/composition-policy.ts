@@ -220,9 +220,24 @@ export function composeCausticSample(input: CausticCompositionInput): CausticCom
 	if (dispersive) labels.add('spectral-eye-suffix-rgb-boundary');
 	if (provisional) labels.add('provisional-q-diagnostic');
 
+	const fatalEyeFailure =
+		eye.omissions.length > 0 ||
+		eye.fallback.terminal ||
+		eye.termination.terminalApproximation ||
+		eye.stats.shadingLeak > 0 ||
+		eye.stats.stackMismatch > 0 ||
+		eye.stats.stackOverflow > 0 ||
+		!eye.radiance.every(Number.isFinite) ||
+		!eye.ownership.retainedQ.every(Number.isFinite) ||
+		!eye.ownership.explicitU.every(Number.isFinite) ||
+		labelSetHas(eye.labels, 'unresolved-uncertain') ||
+		labelSetHas(eye.labels, 'missing-shading') ||
+		labelSetHas(eye.labels, 'non-finite-throughput') ||
+		(provisional && input.diagnosticOptIn !== true);
+	const diagnosticOnly =
+		(dispersive || (provisional && input.diagnosticOptIn === true)) && !fatalEyeFailure;
 	const refused =
-		input.refusedPath === true ||
-		(!eye.qualified && !dispersive && !(provisional && input.diagnosticOptIn === true));
+		input.refusedPath === true || fatalEyeFailure || (!eye.qualified && !diagnosticOnly);
 	if (refused) labels.add('refused-path');
 
 	if (refused) {

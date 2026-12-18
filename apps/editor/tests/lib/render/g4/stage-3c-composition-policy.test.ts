@@ -82,6 +82,12 @@ function eyeSample(overrides: Partial<EyePathSample> = {}): EyePathSample {
 	};
 }
 
+function requireQualifiedFalse(result: ReturnType<typeof composeCausticSample>) {
+	expect(result.qualified).toBe(false);
+	expect(result.coverage.qualified).toBe(false);
+	expect(result.causticQualified).toBe(false);
+}
+
 function channels(overrides: Partial<CausticLinearChannels> = {}): CausticLinearChannels {
 	return {
 		ordinary: [0.5, 0.25, 0.125],
@@ -287,6 +293,105 @@ describe('Stage 3c F7 coverage and fallbacks', () => {
 				'qualified-false',
 			]),
 		);
+		expect(result.additive.ok).toBe(true);
+	});
+
+	it('refuses dispersive + provisional without diagnostic opt-in', () => {
+		const eye = eyeSample({
+			qualified: false,
+			labels: [
+				'caustic-provisional-diagnostic',
+				'provisional-q-diagnostic',
+				'spectral-eye-suffix-rgb-boundary',
+				'dispersive-eye-suffix-replay-required',
+			],
+		});
+		const result = composeCausticSample({
+			ordinary: [0.25, 0.25, 0.25],
+			eye,
+			d1: 'available',
+		});
+		expect(result.fallback).toBe('ordinary-only');
+		expect(result.coverage.refusedPath).toBe(true);
+		expect(result.coverage.provisionalQDiagnostic).toBe(true);
+		expect(result.coverage.dispersiveRgbBoundary).toBe(true);
+		expect(result.coverage.labels).toEqual(expect.arrayContaining(['refused-path']));
+		requireQualifiedFalse(result);
+		expect(result.channels.retainedQ).toEqual([0, 0, 0]);
+		expect(result.channels.explicitU).toEqual([0, 0, 0]);
+		expect(result.channels.combined).toEqual([0.25, 0.25, 0.25]);
+		expect(result.qualified).toBe(false);
+		expect(result.additive.ok).toBe(true);
+	});
+
+	it('refuses dispersive samples that also have a fatal shading leak', () => {
+		const eye = eyeSample({
+			qualified: false,
+			labels: ['spectral-eye-suffix-rgb-boundary', 'dispersive-eye-suffix-replay-required'],
+			stats: {
+				vertices: 2,
+				queries: 1,
+				triangles: 1,
+				scoredQ: 1,
+				scoredU: 0,
+				qQueries: 1,
+				uQueries: 0,
+				roulette: 0,
+				spectral: 0,
+				coincident: 0,
+				stackMismatch: 0,
+				stackOverflow: 0,
+				shadingLeak: 1,
+				depthCaps: 0,
+				workCaps: 0,
+			},
+		});
+		const result = composeCausticSample({
+			ordinary: [0.25, 0.25, 0.25],
+			eye,
+			d1: 'available',
+			diagnosticOptIn: true,
+		});
+		expect(result.fallback).toBe('ordinary-only');
+		expect(result.coverage.refusedPath).toBe(true);
+		expect(result.coverage.dispersiveRgbBoundary).toBe(true);
+		expect(result.coverage.labels).toEqual(expect.arrayContaining(['refused-path']));
+		requireQualifiedFalse(result);
+		expect(result.channels.retainedQ).toEqual([0, 0, 0]);
+		expect(result.channels.explicitU).toEqual([0, 0, 0]);
+		expect(result.channels.combined).toEqual([0.25, 0.25, 0.25]);
+		expect(result.qualified).toBe(false);
+		expect(result.additive.ok).toBe(true);
+	});
+
+	it('refuses opted-in provisional samples that hit a terminal depth cap', () => {
+		const eye = eyeSample({
+			qualified: false,
+			labels: ['caustic-provisional-diagnostic', 'provisional-q-diagnostic', 'terminal-depth-cap'],
+			termination: {
+				reason: 'depth-cap',
+				order: 2,
+				label: 'terminal-depth-cap',
+				terminalApproximation: true,
+				omittedMassBound: 0.5,
+			},
+			fallback: { explicitU: true, g3Only: false, terminal: true, labels: ['terminal-depth-cap'] },
+		});
+		const result = composeCausticSample({
+			ordinary: [0.1, 0.1, 0.1],
+			eye,
+			d1: 'available',
+			diagnosticOptIn: true,
+		});
+		expect(result.fallback).toBe('ordinary-only');
+		expect(result.coverage.refusedPath).toBe(true);
+		expect(result.coverage.provisionalQDiagnostic).toBe(true);
+		expect(result.coverage.labels).toEqual(expect.arrayContaining(['refused-path']));
+		requireQualifiedFalse(result);
+		expect(result.channels.retainedQ).toEqual([0, 0, 0]);
+		expect(result.channels.explicitU).toEqual([0, 0, 0]);
+		expect(result.channels.combined).toEqual([0.1, 0.1, 0.1]);
+		expect(result.qualified).toBe(false);
 		expect(result.additive.ok).toBe(true);
 	});
 });

@@ -19,7 +19,9 @@ import type { DiffuseSources } from '$lib/render/diffuse/types';
 import type { Epoch } from '$lib/render/optics/types';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
-import { createTraceHost, type TraceJob, type TraceOutcome } from '$lib/render/transport/host';
+import { createTraceHost, primaryRay, type TraceJob, type TraceOutcome } from '$lib/render/transport/host';
+import { queryOpticalScene } from '$lib/render/optics/query';
+import { buildCausticTraceRuntime } from '$lib/render/g4/publication';
 import { createG3Stage, REST_MS, type TraceClient } from '$lib/render/transport/stage';
 import {
 	ADDITIVE_TOLERANCE,
@@ -782,6 +784,15 @@ export async function runStage3cQualification() {
 			height: 27,
 			passes,
 		}),
+		diffuseFloorPrimary: await runCabinetPass({
+			cabinet,
+			trace,
+			kind: 'diffuse-floor',
+			viewKey: 'cabinet-diffuse-floor',
+			width: 36,
+			height: 27,
+			passes,
+		}),
 		straightPanePrimary: await runCabinetPass({
 			cabinet,
 			trace,
@@ -803,7 +814,7 @@ export async function runStage3cQualification() {
 		remoteBounce: await runCabinetPass({
 			cabinet,
 			trace,
-			kind: 'indirect',
+			kind: 'remote-bounce',
 			viewKey: 'cabinet-remote-bounce',
 			width: 36,
 			height: 27,
@@ -862,25 +873,64 @@ export async function runStage3cQualification() {
 	// ordinary linear channel of the real G4 pass.
 	const hostBaseline = createTraceHost(cabinet.scene, cabinetClosureSource(cabinet.shading));
 	const baselineView = traceViewOf(cabinetCamera('primary'), 'cabinet-primary', 36, 27);
-	const baseline = await hostBaseline.run(
-		1,
-		EPOCH,
-		{ view: baselineView, sources, shading: cabinet.shading, passes: [2] },
-		() => {},
-	);
+	const baselineJob = { view: baselineView, sources, shading: cabinet.shading, passes: [2] };
+	const baseline = await hostBaseline.run(1, EPOCH, baselineJob, () => {});
 	if (baseline.status !== 'pass') throw new Error('ordinary baseline failed');
+	const baselineRepeat = await hostBaseline.run(2, EPOCH, baselineJob, () => {});
+	if (baselineRepeat.status !== 'pass') throw new Error('ordinary baseline repeat failed');
 	let ordinaryMaxDelta = 0;
+	let ordinaryComparedPixels = 0;
+	let ordinaryFloat32Mismatch = 0;
 	const g4Pass = caseRuns.primaryCaustic.pass;
 	if (g4Pass.g4) {
 		for (let i = 0; i < 36 * 27; i++) {
-			if (g4Pass.radiance[i * 4 + 3] === 0) continue;
+			// Compare pixels owned by both runs; G4 additionally owns diffuse receivers,
+			// which the ordinary-only baseline leaves as raster.
+			if (g4Pass.radiance[i * 4 + 3] === 0 || baseline.pass.radiance[i * 4 + 3] === 0) continue;
+			ordinaryComparedPixels += 1;
 			for (let c = 0; c < 3; c++) {
 				const base = baseline.pass.radiance[i * 4 + c]!;
 				const ordinary = g4Pass.g4.channels.ordinary[i * 3 + c]!;
 				ordinaryMaxDelta = Math.max(ordinaryMaxDelta, Math.abs(base - ordinary));
+				if (Math.fround(ordinary) !== base) ordinaryFloat32Mismatch += 1;
 			}
 		}
 	}
+	let baselineRepeatMismatch = 0;
+	let baselineRepeatMaxDelta = 0;
+	for (let i = 0; i < baseline.pass.radiance.length; i++) {
+		const first = baseline.pass.radiance[i]!;
+		const second = baselineRepeat.pass.radiance[i]!;
+		if (first !== second) {
+			baselineRepeatMismatch += 1;
+			baselineRepeatMaxDelta = Math.max(baselineRepeatMaxDelta, Math.abs(first - second));
+		}
+	}
+	const remoteWitnessView = traceViewOf(
+		cabinetCamera('remote-bounce'),
+		'cabinet-remote-bounce',
+		36,
+		27,
+	);
+	const remoteWitnessRay = primaryRay(remoteWitnessView, 0, 0);
+	const remoteWitnessHit = queryOpticalScene(cabinet.scene, {
+		kind: 'nearest',
+		ray: { origin: remoteWitnessRay.origin, direction: remoteWitnessRay.direction, mip: 0 },
+	});
+	const remoteWitnessQ =
+		remoteWitnessHit.status === 'hit'
+			? buildCausticTraceRuntime(trace).provider.query(remoteWitnessHit.hit)
+			: null;
+	const remoteBounceWitness = {
+		hitStatus: remoteWitnessHit.status,
+		ok: remoteWitnessQ?.ok === true,
+		cellId: remoteWitnessQ?.ok ? remoteWitnessQ.cellId : null,
+		patchIndex: remoteWitnessQ?.ok ? remoteWitnessQ.patchIndex : null,
+		localExitance: remoteWitnessQ?.ok ? [...remoteWitnessQ.localExitance] : null,
+		bounceExitance: remoteWitnessQ?.ok ? [...remoteWitnessQ.bounceExitance] : null,
+		radiance: remoteWitnessQ?.ok ? [...remoteWitnessQ.radiance] : null,
+		qualified: remoteWitnessQ?.ok ? remoteWitnessQ.qualified : false,
+	};
 
 	const channels = channelSnapshot(g4Pass);
 	const ownershipProbes = {
@@ -1247,6 +1297,7 @@ export async function runStage3cQualification() {
 		},
 		cases: {
 			primaryCaustic: caseRuns.primaryCaustic.summary,
+			diffuseFloorPrimary: caseRuns.diffuseFloorPrimary.summary,
 			straightPanePrimary: caseRuns.straightPanePrimary.summary,
 			indirectView: caseRuns.indirectView.summary,
 			remoteBounce: {
@@ -1255,6 +1306,7 @@ export async function runStage3cQualification() {
 				bounceLabelPresent: caseRuns.remoteBounce.summary.g4Labels.includes(
 					'stage-3a-caustic-bounce',
 				),
+				bounceWitness: remoteBounceWitness,
 			},
 			sharpMixedMetal: caseRuns.sharpMixedMetal.summary,
 			jitteredDiffuseEdge: {
@@ -1338,7 +1390,18 @@ export async function runStage3cQualification() {
 			preservation: {
 				ordinaryG3: {
 					maxOrdinaryDelta: ordinaryMaxDelta,
-					bitIdenticalWithinFloat32: ordinaryMaxDelta <= 1e-5,
+					float64VsFloat32RoundingDelta: ordinaryMaxDelta,
+					float32ExactOrdinary: ordinaryFloat32Mismatch === 0 && ordinaryComparedPixels > 0,
+					float32ComparedPixels: ordinaryComparedPixels,
+					float32MismatchCount: ordinaryFloat32Mismatch,
+					baselineRepeatMaxDelta,
+					baselineRepeatMismatchCount: baselineRepeatMismatch,
+					baselineRepeatExact: baselineRepeatMismatch === 0 && baselineRepeatMaxDelta === 0,
+					bitIdenticalWithinFloat32:
+						ordinaryFloat32Mismatch === 0 &&
+						ordinaryComparedPixels > 0 &&
+						baselineRepeatMismatch === 0 &&
+						baselineRepeatMaxDelta === 0,
 					g4AbsentBaseline: baseline.pass.g4 === undefined,
 				},
 				g1g2: {
@@ -1381,6 +1444,8 @@ export async function runStage3cQualification() {
 		limitations: [
 			'W7 qualification runs deterministic single-pass/single-process fixtures, not a paired convergence benchmark or production GPU performance run.',
 			'The Cabinet uses the real Stage 3a V1 witness readback/field/mesh/bindings and a controlled zero diffuse closure fixture so the host takes its D1-available branch; D1 diffuse recomputation is not re-solved here.',
+			'The thin wall and foreground slat are geometric occluders with zero-reflectance fixture shading; only the floor and box carry Q receiver bindings, so positive Cabinet qualifying cases contain no uncovered diffuse vertices while the withheld-provider control exercises refusal.',
+			'filterFractionalComposition and tileReplacesRasterSuffix are qualified Stage 3c policy contracts exercised by unit and W7 policy controls, not per-pixel host/overlay code paths yet.',
 			'Stage valid→invalid/preview isolation measurements use a controlled lifecycle trace client; real host radiance measurements are reported separately in cases and controls.',
 			'The headless browser backend probe verifies a real raw WebGL2 shader/clear/readback contract but cannot expose WebGPU or boot the production Stage/Preview canvases; no WebGPU or graphic-canvas parity is claimed.',
 			'Dispersive and provisional Q suffixes are composed as explicit unqualified controls; physical dispersive replay remains Stage 4c, and adaptive exchange wiring remains Stage 5c/6a.',
@@ -1402,16 +1467,60 @@ function findFailedGates(report: QualificationReport): string[] {
 	require('primaryCaustic:additive', primary.additiveOk && primary.maxAdditiveError <= ADDITIVE_TOLERANCE);
 	require('primaryCaustic:causticQ', primary.retainedQSum > 0 && primary.causticPixelCount > 0);
 	require('primaryCaustic:ownedChannels', primary.ownedChannelsError <= 1e-5);
+	const diffuseFloor = report.cases.diffuseFloorPrimary;
+	require(
+		'diffuseFloorPrimary:additive',
+		diffuseFloor.additiveOk && diffuseFloor.maxAdditiveError <= ADDITIVE_TOLERANCE,
+	);
+	require(
+		'diffuseFloorPrimary:causticQ',
+		diffuseFloor.ownedPixels > 0 &&
+			diffuseFloor.retainedQSum > 0 &&
+			diffuseFloor.causticPixelCount > 0,
+	);
+	require('diffuseFloorPrimary:ownedChannels', diffuseFloor.ownedChannelsError <= 1e-5);
+	require(
+		'diffuseFloorPrimary:qualified',
+		diffuseFloor.coverage.qualified &&
+			diffuseFloor.qualifiedPixels === diffuseFloor.ownedPixels &&
+			diffuseFloor.refusedPixels === 0 &&
+			diffuseFloor.g4Labels.includes('local-q-exact'),
+	);
+	const straight = report.cases.straightPanePrimary;
 	require(
 		'straightPanePrimary:causticQ',
-		report.cases.straightPanePrimary.retainedQSum > 0 &&
-			report.cases.straightPanePrimary.g4Labels.includes('sheet-exchange-break-physical'),
+		straight.retainedQSum > 0 && straight.g4Labels.includes('sheet-exchange-break-physical'),
+	);
+	require(
+		'straightPanePrimary:qualified',
+		straight.additiveOk &&
+			straight.maxAdditiveError <= ADDITIVE_TOLERANCE &&
+			straight.ownedChannelsError <= 1e-5 &&
+			straight.coverage.qualified &&
+			straight.qualifiedPixels === straight.ownedPixels &&
+			straight.refusedPixels === 0,
 	);
 	require('indirectView:causticQ', report.cases.indirectView.retainedQSum > 0);
+	const remote = report.cases.remoteBounce;
+	const remoteWitness = remote.bounceWitness;
 	require(
 		'remoteBounce:readbackAndLabel',
-		report.cases.remoteBounce.readbackBounceRatio > 0 &&
-			report.cases.remoteBounce.bounceLabelPresent,
+		remote.readbackBounceRatio > 0 &&
+			remote.bounceLabelPresent &&
+			remote.ownedPixels > 0 &&
+			remote.retainedQSum > 0,
+	);
+	require(
+		'remoteBounce:zeroLocalPositiveBounce',
+		remoteWitness.ok &&
+			remoteWitness.cellId !== null &&
+			remoteWitness.localExitance !== null &&
+			remoteWitness.localExitance.every((value) => value === 0) &&
+			remoteWitness.bounceExitance !== null &&
+			remoteWitness.bounceExitance.some((value) => value > 0) &&
+			remoteWitness.radiance !== null &&
+			remoteWitness.radiance.some((value) => value > 0) &&
+			remoteWitness.qualified,
 	);
 	require(
 		'sharpMixedMetal:causticQ',
@@ -1575,6 +1684,9 @@ function findFailedGates(report: QualificationReport): string[] {
 	require(
 		'preservation:ordinaryG3',
 		preservation.ordinaryG3.maxOrdinaryDelta <= 1e-5 &&
+			preservation.ordinaryG3.float32ExactOrdinary &&
+			preservation.ordinaryG3.baselineRepeatExact &&
+			preservation.ordinaryG3.baselineRepeatMaxDelta === 0 &&
 			preservation.ordinaryG3.g4AbsentBaseline,
 	);
 	require(
@@ -1611,9 +1723,17 @@ function gatesOf(report: QualificationReport, failed: string[]) {
 		return list.every((name) => !failed.some((failure) => failure.startsWith(name)));
 	};
 	return {
-		cabinet: ok(['primaryCaustic', 'straightPanePrimary', 'indirectView', 'remoteBounce', 'sharpMixedMetal']),
+		cabinet: ok([
+			'primaryCaustic',
+			'diffuseFloorPrimary',
+			'straightPanePrimary',
+			'indirectView',
+			'remoteBounce',
+			'sharpMixedMetal',
+		]),
 		w7Cases: ok([
 			'primaryCaustic',
+			'diffuseFloorPrimary',
 			'straightPanePrimary',
 			'indirectView',
 			'remoteBounce',

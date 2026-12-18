@@ -261,11 +261,17 @@ export async function buildCabinetWorld(
 			const color = (material as Material & { color?: { r: number; g: number; b: number } })
 				.color;
 			const metalness = (material as Material & { metalness?: number }).metalness ?? 0;
+			// The thin wall and foreground slat are geometric occluders in this
+			// Cabinet fixture; only the floor and box carry Q receiver bindings.
+			// Zero-reflectance occluder shading keeps every diffuse eye vertex a
+			// covered receiver, so the positive Cabinet passes can qualify; the
+			// explicit refused-path control still tests withholding.
+			const occluder = material === wall.material || material === slat.material;
 			const rho: Rgb =
-				metalness >= 0.5 ? [0, 0, 0] : color ? [color.r, color.g, color.b] : [1, 1, 1];
+				occluder || metalness >= 0.5 ? [0, 0, 0] : color ? [color.r, color.g, color.b] : [1, 1, 1];
 			const surface = surfaceShading(material, rho);
-				// MeshLambertMaterial has no specular layer; Stage 3b's Q response is
-				// lambert-uncoupled, so its physical f0 is zero (not the default 0.04).
+			// MeshLambertMaterial has no specular layer; Stage 3b's Q response is
+			// lambert-uncoupled, so its physical f0 is zero (not the default 0.04).
 			shading.set(
 				material.uuid,
 				material.type === 'MeshLambertMaterial'
@@ -290,10 +296,28 @@ export async function buildCabinetWorld(
 }
 
 export function cabinetCamera(
-	kind: 'primary' | 'pane' | 'mirror' | 'straight' | 'slat' | 'indirect' = 'primary',
+	kind:
+		| 'primary'
+		| 'pane'
+		| 'mirror'
+		| 'straight'
+		| 'slat'
+		| 'indirect'
+		| 'diffuse-floor'
+		| 'remote-bounce' = 'primary',
 ) {
 	const camera = new PerspectiveCamera(38, 4 / 3, 0.05, 100);
-	if (kind === 'slat') {
+	if (kind === 'diffuse-floor') {
+		// Direct primary view of the diffuse floor caustic, not through glass or a mirror.
+		camera.position.set(1.5, 1.0, -0.5);
+		camera.lookAt(1.5, 0, -0.5);
+	} else if (kind === 'remote-bounce') {
+		// Straight-on view of the box right face: E_c^+ is zero throughout; only
+		// the Stage 3a D1 caustic bounce contributes Q.
+		camera.fov = 20;
+		camera.position.set(2.0, 0.5, 0);
+		camera.lookAt(0.5, 0.5, 0);
+	} else if (kind === 'slat') {
 		camera.position.set(-1.18, 1.82, -0.35);
 		camera.lookAt(-1.18, 0, -0.35);
 	} else if (kind === 'pane' || kind === 'straight') {

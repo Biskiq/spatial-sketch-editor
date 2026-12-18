@@ -323,9 +323,28 @@ export function createG3Stage(options: G3StageOptions) {
 			if (!sameEpoch(outcome.epoch, options.client.epoch())) return;
 			const expectedCaustic = activeCaustic?.version ?? '';
 			if (current.caustic !== expectedCaustic) return;
+			// Only a pass bound to an active caustic publication reserves caustic
+			// overlay bytes; an ordinary fallback tile after invalid/withheld publishes
+			// without a caustic lease.
+			if (caustic && activeCaustic) {
+				const expectedGpuBytes = outcome.pass.width * outcome.pass.height * 8;
+				if (!caustic.admitOverlayBytes(expectedGpuBytes)) {
+					overlay.visible = false;
+					shown = null;
+					stats.shown = false;
+					stats.textureBytes = 0;
+					return;
+				}
+			}
 			tile.install(outcome.pass);
 			stats.textureBytes = tile.bytes();
-			caustic?.reportOverlayBytes(tile.bytes());
+			if (caustic && activeCaustic && !caustic.reportOverlayBytes(tile.bytes())) {
+				overlay.visible = false;
+				shown = null;
+				stats.shown = false;
+				stats.textureBytes = 0;
+				return;
+			}
 			shown = {
 				key,
 				epoch: outcome.epoch,

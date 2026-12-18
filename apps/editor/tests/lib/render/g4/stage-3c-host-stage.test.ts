@@ -202,6 +202,43 @@ describe('Stage 3c host composition', () => {
 		expect(totalU).toBeGreaterThanOrEqual(0);
 	});
 
+	it('owns and composes a direct primary diffuse-floor caustic witness', async () => {
+		const witness = await loadStage3cWitness();
+		const cabinet = await buildCabinetWorld(witness);
+		const host = createTraceHost(cabinet.scene, cabinetClosureSource(cabinet.shading));
+		const publication = witnessPublication(witness, {
+			view: { key: 'cabinet-diffuse-floor', width: 36, height: 27 },
+		});
+		const camera = cabinetCamera('diffuse-floor');
+		const view = traceViewOf(camera, 'cabinet-diffuse-floor', 36, 27);
+		const outcome = await host.run(
+			1,
+			EPOCH,
+			{
+				view,
+				sources,
+				shading: cabinet.shading,
+				passes: [2],
+				caustic: publication.trace,
+			},
+			() => {},
+		);
+		expect(outcome.status).toBe('pass');
+		if (outcome.status !== 'pass') return;
+		const pass = outcome.pass;
+		expect(pass.owned).toBeGreaterThan(0);
+		expect(pass.g4).toBeDefined();
+		if (!pass.g4) return;
+		expect(retainedQSum(pass)).toBeGreaterThan(0);
+		expect(pass.g4.additiveOk).toBe(true);
+		expect(pass.g4.maxAdditiveError).toBeLessThanOrEqual(ADDITIVE_TOLERANCE);
+		expect(ownedChannelsError(pass)).toBeLessThanOrEqual(1e-5);
+		expect(pass.g4.qualifiedPixels).toBe(pass.owned);
+		expect(pass.g4.refusedPixels).toBe(0);
+		expect(pass.g4.coverage.qualified).toBe(true);
+		expect(pass.labels).toEqual(expect.arrayContaining(['local-q-exact']));
+	});
+
 	it('falls back cleanly with explicit F7 labels for refused path and missing D1/closure', async () => {
 		const witness = await loadStage3cWitness();
 		const cabinet = await buildCabinetWorld(witness);
@@ -299,7 +336,7 @@ describe('Stage 3c host composition', () => {
 describe('Stage 3c stage binding lifecycle', () => {
 	afterEach(() => vi.useRealTimers());
 
-	function harness() {
+	function harness(options: { capacity?: ReturnType<typeof createOpticalCapacity> } = {}) {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
 		const epoch: Epoch = EPOCH;
 		const jobs: {
@@ -322,7 +359,7 @@ describe('Stage 3c stage binding lifecycle', () => {
 		camera.lookAt(0, 0.65, 0);
 		camera.updateMatrixWorld();
 		const world3 = new Scene();
-		const capacity = createOpticalCapacity();
+		const capacity = options.capacity ?? createOpticalCapacity();
 		let settled: D1Settled | null = {
 			serial: 1,
 			sources,
@@ -480,6 +517,27 @@ describe('Stage 3c stage binding lifecycle', () => {
 		expect(stage.stats().textureBytes).toBe(0);
 		expect(stage.stats().caustic?.state).toBe('released');
 		expect(stage.stats().caustic?.overlayBytes).toBe(0);
+		expect(h.capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
+		expect(h.capacity.stats().leases).toBe(0);
+	});
+
+	it('withholds the tile fail-closed when GPU overlay capacity refuses pre-admission', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness({ capacity: createOpticalCapacity({ cpu: 10_000_000, gpu: 64 }) });
+		h.setRequest(witnessStageRequest(witness));
+		h.stage.frame();
+		await h.settle();
+		expect(h.jobs).toHaveLength(1);
+		h.jobs[0]!.resolve(h.pass(h.jobs[0]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.overlay.visible).toBe(false);
+		expect(h.stage.stats().shown).toBe(false);
+		expect(h.stage.stats().textureBytes).toBe(0);
+		expect(h.stage.stats().caustic?.state).toBe('withheld');
+		expect(h.stage.stats().caustic?.reason).toBe('allocation-refused');
+		expect(h.stage.stats().caustic?.labels).toEqual(expect.arrayContaining(['allocation-refused']));
+		expect(h.stage.stats().caustic?.overlayBytes).toBe(0);
 		expect(h.capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
 		expect(h.capacity.stats().leases).toBe(0);
 	});

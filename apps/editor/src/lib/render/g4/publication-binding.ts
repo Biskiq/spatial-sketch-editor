@@ -154,20 +154,40 @@ export function createCausticPublicationBinding(options: {
 		reason = reasonText;
 	}
 
-	function applyOverlayBytes(bytes: number): void {
+	function applyOverlayBytes(bytes: number): boolean {
 		const next = Math.floor(bytes);
-		if (!Number.isFinite(next) || next < 0) return;
+		if (!Number.isFinite(next) || next < 0) return false;
 		if (residency) {
-			if (!residency.setOverlayBytes(next)) return;
+			if (!residency.setOverlayBytes(next)) return false;
 			reserved = residency.bytes;
 		}
 		overlayBytes = next;
+		return true;
+	}
+
+	function failClosedAllocation(sourceLabels: readonly string[]): readonly string[] {
+		const failedLabels = [...new Set(['allocation-refused', ...sourceLabels])].sort();
+		publication = null;
+		resolutionKey = '';
+		if (residency) {
+			residency.release();
+			residency = null;
+		}
+		overlayBytes = 0;
+		reserved = { cpu: 0, gpu: 0 };
+		state = 'withheld';
+		reason = 'allocation-refused';
+		labels = failedLabels;
+		options.consumer.clear('allocation-refused', failedLabels);
+		clears += 1;
+		return failedLabels;
 	}
 
 	function syncResidency(): void {
 		if (!residency) return;
 		const bytes = options.consumer.overlayBytes?.();
-		if (bytes !== undefined) applyOverlayBytes(bytes);
+		if (bytes !== undefined && !applyOverlayBytes(bytes))
+			failClosedAllocation(publication?.labels ?? labels);
 	}
 
 	function publish(request: CausticStageRequest | null): CausticPublicationOutcome | null {
@@ -224,12 +244,8 @@ export function createCausticPublicationBinding(options: {
 			syncResidency();
 			return outcome;
 		}
-		// A new valid version replaces the old layer atomically; hide old and free
-		// its lease before admitting the replacement on the same ledger.
-		if (publication) {
-			options.consumer.clear('publication-version-changed', next.labels);
-			clears += 1;
-		}
+		// A new valid version replaces the old layer atomically in consumer.install;
+		// release the old lease before admitting the replacement on the same ledger.
 		residency?.release();
 		residency = null;
 		if (options.capacity) {
@@ -240,13 +256,7 @@ export function createCausticPublicationBinding(options: {
 				overlayBytes: 0,
 			});
 			if (!admitted.ok) {
-				const failedLabels = ['allocation-refused', ...next.labels].sort();
-				publication = null;
-				state = 'withheld';
-				reason = 'allocation-refused';
-				labels = failedLabels;
-				options.consumer.clear('allocation-refused', failedLabels);
-				clears += 1;
+				const failedLabels = failClosedAllocation(next.labels);
 				return {
 					ok: false,
 					status: 'withheld',
@@ -267,7 +277,16 @@ export function createCausticPublicationBinding(options: {
 		labels = next.labels;
 		installs += 1;
 		options.consumer.install(next);
-		applyOverlayBytes(options.consumer.overlayBytes?.() ?? 0);
+		const installedBytes = options.consumer.overlayBytes?.();
+		if (installedBytes !== undefined && !applyOverlayBytes(installedBytes)) {
+			const failedLabels = failClosedAllocation(next.labels);
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'allocation-refused',
+				labels: failedLabels,
+			};
+		}
 		return outcome;
 	}
 
@@ -288,9 +307,20 @@ export function createCausticPublicationBinding(options: {
 		lastView = { viewKey: view.key, width: view.width, height: view.height };
 	}
 
-	/** Called after the consumer uploads overlay texels; resizes the same lease. */
-	function reportOverlayBytes(bytes: number): void {
-		applyOverlayBytes(bytes);
+	/** Pre-admit overlay GPU bytes before upload; refuses and fails closed on refusal. */
+	function admitOverlayBytes(bytes: number): boolean {
+		if (disposed || state !== 'valid' || !publication) return false;
+		if (applyOverlayBytes(bytes)) return true;
+		failClosedAllocation(publication.labels);
+		return false;
+	}
+
+	/** Report uploaded overlay bytes on the same lease; refuses and fails closed on refusal. */
+	function reportOverlayBytes(bytes: number): boolean {
+		if (disposed || state !== 'valid' || !publication) return false;
+		if (applyOverlayBytes(bytes)) return true;
+		failClosedAllocation(publication.labels);
+		return false;
 	}
 
 	function clearLayer(
@@ -314,6 +344,7 @@ export function createCausticPublicationBinding(options: {
 		surface: options.surface,
 		publish,
 		setView,
+		admitOverlayBytes,
 		reportOverlayBytes,
 		clearLayer,
 		release,

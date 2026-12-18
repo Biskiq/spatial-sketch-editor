@@ -175,6 +175,7 @@ async function findOwnedPixels(
 	height: number,
 	capped: boolean,
 	shading: ReadonlyMap<string, SurfaceShading>,
+	g4Runtime: ReturnType<typeof buildCausticTraceRuntime> | null,
 	labels: Set<string>,
 	stopped: () => boolean,
 ): Promise<{ owned: number[]; unresolved: number } | null> {
@@ -216,7 +217,12 @@ async function findOwnedPixels(
 				}
 				const face = r.hit.mediumInterface;
 				const sh = shading.get(r.hit.materialId);
-				results.push(face.kind !== 'opaque' || (sh && specularOwned(sh)) ? 'owned' : 'raster');
+				const g4Receiver =
+					g4Runtime !== null &&
+					(g4Runtime.provider.query(r.hit).ok || g4Runtime.uPointResolver?.resolve(r.hit) != null);
+				results.push(
+					face.kind !== 'opaque' || (sh && specularOwned(sh)) || g4Receiver ? 'owned' : 'raster',
+				);
 			}
 			const decision = resolvePixelOwnership(mode, results);
 			for (const label of decision.labels) labels.add(label);
@@ -337,6 +343,7 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 					height,
 					scale < 1,
 					shading,
+					g4Runtime,
 					labels,
 					stopped,
 				);

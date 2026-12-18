@@ -158,7 +158,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | C12 | Unweighted balancing and pointwise clipped KDE for production | 2b | W2 | Exclude · unequal-area mass loss and clipped edge/ridge witnesses |
 | C13 | Progressive KDE, fixed disk, historical bandwidth and cap sensitivity | 2b | W2 | Compare · empty work, zero hits, variable batches and support clipping |
 | C14 | Conservative rebinning, cross-moments and collapsed history fraction | 2b, 2c | W2 | Build · exact replay versus mass-only prolongation and peak bias bound |
-| C15 | RHS and footprint integration of one reconstructed field | 2b, 3a, 3c | W2, W3, W7 | Verify · Stage 3a product-before-average clipped footprint integration with exact flux conservation and bounded alpha quadrature; Stage 3c W7 composes retained Q through the real host on the Cabinet: primary Q 0.83265 (238 owned px), straight pane 79.60161 (934), indirect 1.33755, remote bounce 1.26281, sharp mixed metal 2.57305; max additive error 4.44e−16, max owned-channel error 1.18e−7; no patch step or dual fields |
+| C15 | RHS and footprint integration of one reconstructed field | 2b, 3a, 3c | W2, W3, W7 | Verify · Stage 3a product-before-average clipped footprint integration with exact flux conservation and bounded alpha quadrature; Stage 3c W7 composes retained Q through the real host on the Cabinet: primary Q 16.64608 (702 owned px), diffuse floor 27.52438 (972, clean qualified), straight pane 79.84412 (934, clean qualified), indirect 9.29432, remote bounce 5.31178 (972, zero-local cell-16 bounce witness), sharp mixed metal 8.26603; max additive error 4.44e−16, max owned-channel error 1.18e−7; no patch step or dual fields |
 
 ### D · Sampling and allocation
 
@@ -1094,8 +1094,13 @@ exchange wiring and Stage 6a full mode matrix are not pulled in. Base is current
   owns a pixel/whole tile suppresses the ordinary D1 raster diffuse suffix
   (`tileReplacesRasterSuffix`) with no overlap; fog is single-applied by policy. Native
   2×2 ownership is any-owner; capped 5/5 ownership is conservative (interior only) and
-  labels partial mixed-resolution ownership. Fractional filtering keeps ownership alpha
-  unrenormalized and excludes mask/surface boundaries and foreground occluders.
+  labels partial mixed-resolution ownership. When G4 is active, opaque primary diffuse hits
+  covered by the active receiver provider or U point resolver are owned too, so a direct
+  view of a diffuse floor caustic composes primary Q/U; ordinary G3 (`g4Runtime === null`)
+  stays unchanged. Fractional filtering keeps ownership alpha unrenormalized and excludes
+  mask/surface boundaries and foreground occluders. `filterFractionalComposition` and
+  `tileReplacesRasterSuffix` are qualified Stage 3c policy contracts tested in unit and W7
+  policy controls, not per-pixel runtime paths inside `host.ts`/`overlay.ts` yet.
 - **Explicit coverage and F7 labels.** Coverage flags and labels are emitted for `no-d1`,
   `closure-miss`, `g3-only-fallback`/`no-g4`, `refused-path`, provisional Q diagnostic
   (`caustic-provisional-diagnostic`, `provisional-q-diagnostic`) and dispersive RGB-boundary
@@ -1103,7 +1108,12 @@ exchange wiring and Stage 6a full mode matrix are not pulled in. Base is current
   `dispersive-eye-suffix-replay-required`, `dispersive-rgb-boundary-unqualified`). Provisional
   and dispersive terms stay additive diagnostic channels only and are always
   `qualified: false`; missing D1/closure falls back to ordinary unqualified; refused paths
-  keep ordinary and never claim G4 qualification.
+  keep ordinary and never claim G4 qualification. Fatal eye failures (omissions, terminal
+  fallback/approximation, shading leak, stack mismatch/overflow, non-finite radiance or
+  `unresolved-uncertain`/`missing-shading`/`non-finite-throughput` labels) always refuse,
+  even with dispersive terms; provisional samples require `diagnosticOptIn` and are refused
+  when fatal errors coexist. Non-refused diagnostic composition is allowed only when the
+  sole unqualified reason is dispersive and/or opted-in provisional.
 - **Physical publication and binding (I2/I3).** `buildCausticPublication` produces one
   immutable versioned publication with a plain cloneable trace payload, retained terms and
   grading-independent attribution (`gradingIndependent: true`). `createCausticPublicationBinding`
@@ -1112,10 +1122,14 @@ exchange wiring and Stage 6a full mode matrix are not pulled in. Base is current
   lens or changing roughness/size/spectrum invalidates synchronously (`lens-removed`,
   `roughness-changed`, `size-changed`, `spectrum-changed`) with labels
   `g3-only-fallback`, `no-g4`, `path-invalidated`; stale identity, released resident or
-  withheld D1 clears/withholds. Every clear path calls `install`/`clear` synchronously,
-  aborts the job, clears tile bytes (`tile.clear()`), reports zero ghost frames and leaves
-  the shared `optics/capacity.ts` ledger at `{ cpu: 0, gpu: 0 }` after release/dispose, with
-  no second allowance.
+  withheld D1 clears/withholds. Stage pre-admits expected GPU overlay bytes
+  (`width × height × 8`) through the binding before `tile.install`; a refused admission or
+  post-upload report fails closed (`state: withheld`, `reason: allocation-refused`, tile
+  hidden and cleared with `textureBytes: 0`, lease released back to `{ cpu: 0, gpu: 0 }`).
+  A version swap installs the replacement without an extra binding-side clear (the Stage
+  consumer clears its old tile once), reports zero ghost frames and leaves the shared
+  `optics/capacity.ts` ledger at `{ cpu: 0, gpu: 0 }` after release/dispose, with no second
+  allowance.
 - **Host/Stage/overlay and Preview isolation.** `traceHost.run` composes G4 only when the
   opt-in caustic request is present, with a separate eye RNG seed and no change to ordinary
   G3 when absent/off; Stage owns the binding, hides synchronously on invalidation and falls
@@ -1128,19 +1142,28 @@ apps/editor/tests/e2e/g4-stage-3c/run.ts`; deterministic single run, all gates t
 The Cabinet is editable curved glass (`0.84 m`, roughness `0.04`), straight pane, mirror,
 thin wall, foreground slat and two stepped receivers (`floor`, `box`), bound to the real
 Stage 3a V1 witness readback/field/mesh/bindings (22 cells, world domain, qualified,
-readback bounce ratio `0.048287`, published bytes `171350`).
+readback bounce ratio `0.048287`, published bytes `171354`). The thin wall and foreground
+slat are zero-reflectance geometric occluders in the Cabinet shading fixture; only the floor
+and box carry Q receiver bindings, so positive Cabinet qualifying passes have no uncovered
+diffuse vertices while the withheld-provider control exercises refusal.
 - **W7 cases (real host passes; retained Q, owned pixels, additive error, channel error):**
-  primary caustic Q `0.832652`, `owned=238`, additive `2.22e−16`, channel `8.03e−8`
-  (`228` qualified / `10` refused pixels, `refused-path` labelled); straight pane primary
-  Q `79.60161`, `owned=934`, additive `4.44e−16`, channel `1.18e−7` (`917`/`17`,
-  `sheet-exchange-break-physical`); indirect view Q `1.33755`, `owned=163`, additive
-  `2.22e−16`, channel `1.12e−7`; remote bounce Q `1.26281`, `owned=163`, additive
-  `2.22e−16`, channel `1.19e−7`; sharp mixed metal Q `2.57305`, `owned=150`, additive
-  `2.22e−16`, channel `8.89e−8`; jittered diffuse edge fractional alpha `0.4` with
-  `surfaceBoundary=1`, `zeroCoverage=1`, additive error `0`; foreground slat fractional
-  alpha `0.5`, `foregroundOccluder=1`, additive error `0`, and occlusion reduces owned
-  pixels from `934` (straight pane) to `816` (difference `118`, Q `78.1565`); refused path
-  `owned=150`, Q `0`, explicit U `0`, `150` refused pixels with `refused-path` and
+  primary caustic (curved glass) Q `16.64608`, `owned=702` (diffuse receivers now owned),
+  additive `2.22e−16`, channel `8.03e−8` (`697` qualified / `5` refused pixels,
+  `refused-path` labelled); primary diffuse floor Q `27.52438`, `owned=972`, additive
+  `2.22e−16`, channel `5.89e−8` (`972`/`0`, `qualified=true`, `coverage.qualified=true`);
+  straight pane primary Q `79.84412`, `owned=934`, additive `4.44e−16`, channel `1.18e−7`
+  (`934`/`0`, `qualified=true`, `coverage.qualified=true`,
+  `sheet-exchange-break-physical`); indirect view Q `9.29432`, `owned=357`, additive
+  `2.22e−16`, channel `1.12e−7`; remote bounce Q `5.31178`, `owned=972`, additive
+  `2.22e−16`, channel `5.95e−8`, with the targeted `v1-cell-16` center witness
+  `localExitance=[0,0,0]`, `bounceExitance=[0.00562292,0.00562292,0.00562292]`,
+  `radiance=[0.00178983,0.00178983,0.00178983]`, proving retained Q comes purely from
+  Stage 3a D1 bounce; sharp mixed metal Q `8.26603`, `owned=231`, additive `2.22e−16`,
+  channel `8.89e−8`; jittered diffuse edge fractional alpha `0.4` with
+  `surfaceBoundary=1`, `zeroCoverage=1`, additive error `5.55e−17`; foreground slat
+  fractional alpha `0.5`, `foregroundOccluder=1`, additive error `0`, and occlusion reduces
+  owned pixels from `934` (straight pane) to `816` (difference `118`, Q `78.32596`); refused
+  path `owned=150`, Q `0`, explicit U `0`, `150` refused pixels with `refused-path` and
   `qualified-false`.
 - **Edit transitions:** removing the lens (`lens-removed`), changing roughness
   (`roughness-changed`), size (`size-changed`) and spectrum (`spectrum-changed`) each clear
@@ -1151,8 +1174,8 @@ readback bounce ratio `0.048287`, published bytes `171350`).
   capped 5/5 `481×2` scaled to `480×2` owns `858` pixels with
   `mixed-resolution-conservative-ownership` and partial probe deferred. Soft-alpha fractional
   edge preserves unrenormalized alpha (`0.4`).
-- **Coverage/fallback controls:** `no-d1` (`owned=150`, Q `0`, labels `no-d1`,
-  `closure-miss`, `qualified-false`); `closure-miss` (`owned=150`, Q `0`, labels
+- **Coverage/fallback controls:** `no-d1` (`owned=433`, Q `0`, labels `no-d1`,
+  `closure-miss`, `qualified-false`); `closure-miss` (`owned=433`, Q `0`, labels
   `closure-miss`, `closure-reflectance-mismatch`, `qualified-false`); `no-g4` eye mode
   `g3-only-fallback` with zero eye radiance, composition labels `g3-only-fallback` and
   `no-g4`, and absent host G4 (`hostG4Absent=true`, baseline `238` owned pixels).
@@ -1174,8 +1197,11 @@ readback bounce ratio `0.048287`, published bytes `171350`).
   `[0.9, 0.5, 0.25]` reproduces to calibrated sRGB `[243, 188, 137]` versus graded
   `[237, 182, 133]` (tone mapping `0` vs `5`); the physical publication version is
   unchanged (`physicalVersionUnchanged=true`).
-- **Preservation:** ordinary G3 G4-absent baseline max delta `5.84e−8` (bit-identical
-  within float32, `g4AbsentBaseline=true`); G1/G2 ordinary host pass owns `384` pixels with
+- **Preservation:** ordinary G3 G4-absent baseline float64-vs-float32 rounding delta
+  `5.84e−8`; exact float32 ordinary identity (`Math.fround(ordinary) === baseline`) holds on
+  all `238` shared owned pixels (mismatch count `0`), two G4-absent baseline runs differ by
+  exactly `0` (`baselineRepeatExact=true`, `g4AbsentBaseline=true`); G1/G2 ordinary host pass
+  owns `384` pixels with
   G4 absent; LF3 qualifies `1` room with half-extents `[3, 1.5, 2.5]`, plan area `30`,
   floor `0`, ceiling `3`; Artwork image plane excluded and frame admitted; P7 glow emission
   matches authored `[0.25, 0.5, 0.125]`; style marks count `200`, `instanceBytes=59744`,
@@ -1192,8 +1218,9 @@ readback bounce ratio `0.048287`, published bytes `171350`).
   diffuse options unchanged, saved schema unchanged, no UI chrome added. All 14 qualification
   gates pass (`all=true`, `failedGates=[]`): cabinet, w7Cases, edits, ownership, fractional,
   validToInvalidStage, noD1, closureMiss, noG4, compositionPolicy, linearVsGraded,
-  stageVsPreview, preservation and backend. Focused primary tests: composition policy 12,
-  publication 7, host/stage 5, qualification 1 (25 tests).
+  stageVsPreview, preservation and backend. Focused primary tests: composition policy 15,
+  publication 7, host/stage 7, qualification 1 (30 tests); the 13-file Stage 3c + G3
+  transport + presentation focused suite passes 120 tests.
 
 **Reproduction commands (repo root).**
 
@@ -1216,12 +1243,18 @@ readback/field/mesh/bindings with a declared test-only zero-diffuse closure fixt
 is not re-solved in the runner. Stage valid→invalid and Preview isolation use a controlled
 lifecycle trace client (real host radiance is measured separately in the cases/controls).
 Edge pixels with uncovered Q points carry `refused-path`/`qualified-false` labels, so case
-qualification counts are reported per pixel rather than as blanket tile claims. The
-headless browser proves only the raw WebGL2 contract; WebGPU and production Stage/Preview
-canvas parity require a real browser/device run and remain unclaimed. Dispersive and
-provisional suffixes are explicit unqualified controls; physical dispersive replay and
-wet/Charlie/U adoption remain Stage 4c, and adaptive exchange wiring, full mode matrix,
-provenance invalidation and residency costs remain Stage 5c/6a.
+qualification counts are reported per pixel rather than as blanket tile claims; the primary
+diffuse-floor and straight-pane passes are clean qualified witnesses with zero refused
+pixels. `filterFractionalComposition` and `tileReplacesRasterSuffix` are qualified policy
+contracts exercised by unit/W7 controls, not per-pixel runtime paths yet. The headless
+browser proves only the raw WebGL2 contract; WebGPU and production Stage/Preview canvas
+parity require a real browser/device run and remain unclaimed. Dispersive and provisional
+suffixes are explicit unqualified controls; physical dispersive replay and wet/Charlie/U
+adoption remain Stage 4c, and adaptive exchange wiring, full mode matrix, provenance
+invalidation and residency costs remain Stage 5c/6a. Stage 6a handoff: when live
+`DiffuseHost.closure()` replaces the test-only zero-diffuse `cabinetClosureSource`, ordinary
+G3's `ctx.closure` MUST read ordinary-only D1 exitance (`B_ordinary / pi`), never combined
+`B_combined / pi`, to prevent double-counting caustic bounce.
 
 ## Stage 5a checkpoint record (2026-12-17)
 
