@@ -141,12 +141,13 @@ function buildMatrixHtml(report) {
 			{ title: 'adaptive-5a × neumann (full h)', vals: cell('adaptive-5a','neumann').values, meta: 'MSE ' + cell('adaptive-5a','neumann').meanMse.toExponential(2) + ' · L1 ' + (cell('adaptive-5a','neumann').meanShapeL1*100).toFixed(1) + '%' },
 			{ title: 'adaptive-5a × sinkhorn-1hop', vals: cell('adaptive-5a','sinkhorn-1hop').values, meta: 'MSE ' + cell('adaptive-5a','sinkhorn-1hop').meanMse.toExponential(2) + ' · L1 ' + (cell('adaptive-5a','sinkhorn-1hop').meanShapeL1*100).toFixed(1) + '%' },
 		];
-		document.getElementById('field-max').textContent = maxRef.toFixed(2) + ' W/m²';
+		const globalMaxField = Math.max(...panels.flatMap(p => p.vals));
+		document.getElementById('field-max').textContent = globalMaxField.toFixed(2) + ' W/m² (global max; ref peak ' + maxRef.toFixed(2) + ')';
 		const fieldRow = document.getElementById('field-row');
 		for (const p of panels){
 			const d = document.createElement('div'); d.className='card';
 			d.innerHTML = '<h3>'+p.title+'</h3><canvas></canvas><div class="meta">'+p.meta+'</div>';
-			drawGrid(d.querySelector('canvas'), p.vals, maxRef, false);
+			drawGrid(d.querySelector('canvas'), p.vals, globalMaxField, false);
 			fieldRow.appendChild(d);
 		}
 		const errPanels = panels.map(p => ({
@@ -285,14 +286,18 @@ function buildU2H5Html(report) {
 		th{color:#475569;font-weight:600}
 		.ok{color:#0f766e;font-weight:700}
 		.warn{color:#b45309;font-weight:700}
+		.bad{color:#b91c1c;font-weight:700}
+		.bar{display:flex;align-items:center;gap:8px;font-size:10px;color:#525a63;margin-top:6px}
+		.grad{height:8px;flex:1;border-radius:2px;background:linear-gradient(90deg,#0c1026,#2d3a8c,#1f9d8a,#f2c14e,#fff5d6)}
 	</style></head><body>
 		<h1>G4 Stage 5c · U2 Re-Verification, Rough Splitting/Covariance &amp; H5 Paired Cost Evidence</h1>
-		<p class="sub">Canonical U2 gates: |peak| ≤ 5%, |FWHM| ≤ 8%, L1 ≤ 8%, mass ≤ 1%, laws ≤ 1e-8. H5 uses 8 interleaved AB/BA pairs with 95% paired bootstrap CIs.</p>
-		<div class="sec">A · U2 Gaussian σ = 2 cm (20×20, h = 6.25 mm) — Mean Field Maps</div>
+		<p class="sub">Canonical U2 gates: |peak| ≤ 5%, |FWHM| ≤ 8%, L1 ≤ 8%, mass ≤ 1%, laws ≤ 1e-8. H5 uses 8 interleaved AB/BA pairs with 95% paired bootstrap (solid) &amp; Student-t (thin bracket) CIs.</p>
+		<div class="sec">A · U2 Gaussian σ = 2 cm (20×20, h = 6.25 mm) — Mean Field Maps (shared global max)</div>
 		<div class="row5" id="u2-row"></div>
+		<div class="bar"><span>0</span><div class="grad"></div><span id="u2-max"></span></div>
 		<div class="row3">
 			<div class="card"><h3><span>B · U2 Peak &amp; L1 Errors vs Canonical Gates</span><span>σ = 2 cm</span></h3><canvas id="u2-bars" class="chart" width="520" height="240"></canvas></div>
-			<div class="card"><h3><span>C · H5 Paired 95% Bootstrap CIs (cand − base, ms)</span><span>8 AB/BA pairs</span></h3><canvas id="h5-forest" class="chart" width="490" height="240"></canvas></div>
+			<div class="card"><h3><span>C · H5 Paired 95% CIs (cand − base, ms)</span><span>bootstrap · t-CI</span></h3><canvas id="h5-forest" class="chart" width="490" height="240"></canvas></div>
 			<div class="card"><h3><span>D · Rough Splitting, Covariance &amp; Live Seam</span><span>Measured</span></h3><div id="summary-table"></div></div>
 		</div>
 		<script>
@@ -305,17 +310,6 @@ function buildU2H5Html(report) {
 			const x = t*(stops.length-1), i=Math.min(stops.length-2,Math.floor(x)), f=x-i;
 			return stops[i].map((c,k)=>Math.round(c+f*(stops[i+1][k]-c)));
 		}
-		function drawGrid(canvas, vals){
-			canvas.width=N; canvas.height=N;
-			const ctx = canvas.getContext('2d');
-			const img = ctx.createImageData(N,N);
-			for (let i=0;i<N;i++) for (let j=0;j<N;j++){
-				const [r,g,b] = ramp(vals[i*N+j]/maxV);
-				const o = ((N-1-j)*N+i)*4;
-				img.data[o]=r; img.data[o+1]=g; img.data[o+2]=b; img.data[o+3]=255;
-			}
-			ctx.putImageData(img,0,0);
-		}
 		const arm = (s,r) => D.g2.arms.find(a=>a.sampling===s && a.reconstruction===r);
 		const u2Panels = [
 			{ title:'Analytic Reference', vals:D.g2.ref, meta:'12×12 quadrature · peak '+maxV.toFixed(1) },
@@ -324,6 +318,19 @@ function buildU2H5Html(report) {
 			{ title:'adaptive-5a × neumann', vals:arm('adaptive-5a','neumann').values, meta:'peak '+arm('adaptive-5a','neumann').peak.toFixed(2)+'% · L1 '+arm('adaptive-5a','neumann').l1.toFixed(2)+'% · PASS' },
 			{ title:'adaptive-5a × sinkhorn-1', vals:arm('adaptive-5a','sinkhorn-1hop').values, meta:'peak '+arm('adaptive-5a','sinkhorn-1hop').peak.toFixed(2)+'% · L1 '+arm('adaptive-5a','sinkhorn-1hop').l1.toFixed(2)+'% · PASS' },
 		];
+		const globalMaxU2 = Math.max(...u2Panels.flatMap(p => p.vals));
+		document.getElementById('u2-max').textContent = globalMaxU2.toFixed(1) + ' (global max; ref peak ' + maxV.toFixed(1) + ')';
+		function drawGrid(canvas, vals){
+			canvas.width=N; canvas.height=N;
+			const ctx = canvas.getContext('2d');
+			const img = ctx.createImageData(N,N);
+			for (let i=0;i<N;i++) for (let j=0;j<N;j++){
+				const [r,g,b] = ramp(globalMaxU2 > 0 ? vals[i*N+j]/globalMaxU2 : 0);
+				const o = ((N-1-j)*N+i)*4;
+				img.data[o]=r; img.data[o+1]=g; img.data[o+2]=b; img.data[o+3]=255;
+			}
+			ctx.putImageData(img,0,0);
+		}
 		const u2Row = document.getElementById('u2-row');
 		for (const p of u2Panels){
 			const d = document.createElement('div'); d.className='card';
@@ -364,15 +371,15 @@ function buildU2H5Html(report) {
 		});
 		uc.fillStyle='#2563eb'; uc.fillRect(padL,4,10,10); uc.fillStyle='#334155'; uc.textAlign='left'; uc.fillText('|peak| err (gate 5%)', padL+14, 13);
 		uc.fillStyle='#0d9488'; uc.fillRect(padL+140,4,10,10); uc.fillStyle='#334155'; uc.fillText('L1 err (gate 8%)', padL+154, 13);
-		// C: H5 paired forest plot (auto-scaled to data bounds so dots never clip or overlap labels).
+		// C: H5 paired forest plot (auto-scaled to both bootstrap & Student-t 95% CIs; driven by c.disposition).
 		const hc = document.getElementById('h5-forest').getContext('2d');
 		const hpL=160, hpR=24, hpT=30, hpB=34, hw=490-hpL-hpR, hh=240-hpT-hpB;
-		const dataLo = Math.min(0, ...D.h5.map(c => c.bootstrap95.lower));
-		const dataHi = Math.max(0, ...D.h5.map(c => c.bootstrap95.upper));
+		const dataLo = Math.min(0, ...D.h5.flatMap(c => [c.bootstrap95.lower, c.studentT95.lower]));
+		const dataHi = Math.max(0, ...D.h5.flatMap(c => [c.bootstrap95.upper, c.studentT95.upper]));
 		const span = Math.max(1, dataHi - dataLo);
 		const minX = dataLo - 0.12 * span, maxX = dataHi + 0.12 * span;
 		const mapX = v => hpL + ((v - minX)/(maxX - minX)) * hw;
-		hc.strokeStyle='#94a3b8'; hc.beginPath(); hc.moveTo(mapX(0), hpT); hc.lineTo(mapX(0), hpT+hh); hc.stroke();
+		hc.strokeStyle='#94a3b8'; hc.lineWidth=1; hc.beginPath(); hc.moveTo(mapX(0), hpT); hc.lineTo(mapX(0), hpT+hh); hc.stroke();
 		[minX + 0.08*span, 0, maxX - 0.08*span].forEach((v, idx)=>{
 			hc.fillStyle='#64748b'; hc.font='9.5px system-ui'; hc.textAlign='center';
 			hc.fillText(idx===1 ? '0 ms' : (v>0?'+':'')+v.toFixed(1)+'ms', mapX(v), hpT+hh+16);
@@ -382,26 +389,40 @@ function buildU2H5Html(report) {
 			'matched-mse-iid-vs-adaptive5a-ms': 'matched-MSE iid vs ad-5a',
 			'sinkhorn1hop-vs-neumann-build-apply-ms': 'sinkhorn-1 vs neumann',
 		};
+		const dispStyle = {
+			'confirmed-savings': { text: 'SAVINGS', color: '#0f766e' },
+			'confirmed-regression': { text: 'REGRESSION', color: '#b91c1c' },
+			'inconclusive': { text: 'INCONCLUSIVE', color: '#b45309' },
+		};
 		D.h5.forEach((c,i)=>{
 			const y = hpT + (i+0.5)*(hh/D.h5.length);
-			const col = c.savingsConfirmed ? '#0f766e' : '#b45309';
-			hc.strokeStyle = col; hc.lineWidth=3;
+			const st = dispStyle[c.disposition] || dispStyle.inconclusive;
+			// Thin outer bracket: Student-t 95% CI.
+			hc.strokeStyle = st.color; hc.globalAlpha = 0.55; hc.lineWidth = 1.5;
+			hc.beginPath();
+			hc.moveTo(mapX(c.studentT95.lower), y); hc.lineTo(mapX(c.studentT95.upper), y);
+			hc.moveTo(mapX(c.studentT95.lower), y-5); hc.lineTo(mapX(c.studentT95.lower), y+5);
+			hc.moveTo(mapX(c.studentT95.upper), y-5); hc.lineTo(mapX(c.studentT95.upper), y+5);
+			hc.stroke();
+			// Thick solid bar: paired bootstrap 95% CI.
+			hc.globalAlpha = 1; hc.lineWidth = 3.5;
 			hc.beginPath(); hc.moveTo(mapX(c.bootstrap95.lower), y); hc.lineTo(mapX(c.bootstrap95.upper), y); hc.stroke();
-			hc.fillStyle = col; hc.beginPath(); hc.arc(mapX(c.meanDifference), y, 5, 0, Math.PI*2); hc.fill();
+			hc.fillStyle = st.color; hc.beginPath(); hc.arc(mapX(c.meanDifference), y, 4.5, 0, Math.PI*2); hc.fill();
 			hc.fillStyle='#1e293b'; hc.font='10px system-ui'; hc.textAlign='right';
 			hc.fillText(labelMap[c.id] || c.id, hpL-10, y+3);
-			hc.textAlign='center'; hc.font='9.5px system-ui'; hc.fillStyle=col;
-			const tagX = Math.min(hpL+hw-26, Math.max(hpL+26, mapX(c.meanDifference)));
-			hc.fillText((c.savingsConfirmed?'SAVINGS ':'SLOWER ')+(c.meanDifference>0?'+':'')+c.meanDifference.toFixed(2)+'ms', tagX, y-11);
+			hc.textAlign='center'; hc.font='9px system-ui'; hc.fillStyle=st.color;
+			const tagX = Math.min(hpL+hw-38, Math.max(hpL+38, mapX(c.meanDifference)));
+			const tNote = (c.disposition === 'inconclusive' && c.bootstrap95.upper < 0 && c.studentT95.upper >= 0) ? ' (t-CI>0)' : '';
+			hc.fillText(st.text+' '+(c.meanDifference>0?'+':'')+c.meanDifference.toFixed(2)+'ms'+tNote, tagX, y-11);
 		});
 		hc.fillStyle='#475569'; hc.font='9.5px system-ui'; hc.textAlign='center';
-		hc.fillText('← candidate faster | candidate slower →', mapX(0.4), 14);
+		hc.fillText('← candidate faster | candidate slower →', Math.min(hpL+hw-92, Math.max(hpL+92, mapX(0))), 14);
 		// D: Summary table.
 		document.getElementById('summary-table').innerHTML = '<table>' +
 			'<tr><th>Metric</th><th>Value</th></tr>' +
 			'<tr><td>U2 analytic peak 20→24</td><td class="ok">'+D.refined.a20.toFixed(2)+'% → '+D.refined.a24.toFixed(2)+'%</td></tr>' +
 			'<tr><td>U2 RQMC mean peak 20→24</td><td class="ok">'+D.refined.r20.toFixed(2)+'% → '+D.refined.r24.toFixed(2)+'%</td></tr>' +
-			'<tr><td>Rough shared corr ρ</td><td>'+D.splitting.measuredSharedCorrelation.toFixed(4)+' → K='+D.splitting.decisionShared.selectedFanout+'</td></tr>' +
+			'<tr><td>Rough shared cond ρ</td><td>'+D.splitting.conditionalSharedCorrelation.toFixed(4)+' → K='+D.splitting.decisionShared.selectedFanout+'</td></tr>' +
 			'<tr><td>Naive split MSE inflation</td><td class="warn">'+D.splitting.naiveSharedMseRatioVsUnsplit.toFixed(2)+'× (guarded)</td></tr>' +
 			'<tr><td>RGB full/diag variance</td><td>'+D.cov.fullOverDiagonalRatio.toFixed(4)+' (r='+D.cov.channelCorrelationRG.toFixed(4)+')</td></tr>' +
 			'<tr><td>G Σ Gᵀ parity error</td><td class="ok">'+D.cov.gainTransformParityError.toExponential(1)+'</td></tr>' +

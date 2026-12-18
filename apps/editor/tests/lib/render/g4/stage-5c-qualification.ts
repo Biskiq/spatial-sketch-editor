@@ -47,7 +47,6 @@ import {
 	type FiniteVolumeGraph,
 	type ReconstructedReceiverField,
 } from '$lib/render/g4/receiver-reconstruction';
-import { allocateVarianceBalanced } from '$lib/render/g4/sampling-allocation';
 import {
 	estimateDirectionalGuideStorageBytes,
 	fitDirectionalGuide,
@@ -316,6 +315,7 @@ function runU2Case(input: {
 			referenceValues,
 			laws: applied.laws,
 			fwhmCenter,
+			fwhmApplicability: fwhmCenter !== null ? 'applicable' : 'not-applicable',
 		});
 		arms.push({
 			sampling: 'analytic',
@@ -330,7 +330,7 @@ function runU2Case(input: {
 			weightedLeftErrMax: metrics.weightedLeftError,
 			meanApplyMs: applied.applyMs,
 			operatorEntries: applied.operatorEntries,
-			matrixBytes: applied.matrixBytes,
+			matrixBytes: applied.denseLawMatrixBytes,
 			replicates: 1,
 			allReplicatesPassed: metrics.gates.passed,
 			gatesPassed: metrics.gates.passed,
@@ -367,7 +367,7 @@ function runU2Case(input: {
 			let weightedLeftErrMax = 0;
 			let applyMsSum = 0;
 			const operatorEntries = prepared.operatorEntries;
-			const matrixBytes = prepared.matrixBytes;
+			const matrixBytes = prepared.denseLawMatrixBytes;
 			let allReplicatesPassed = true;
 			const lastLaws = prepared.laws;
 
@@ -388,6 +388,7 @@ function runU2Case(input: {
 					referenceValues,
 					laws: applied.laws,
 					fwhmCenter,
+					fwhmApplicability: fwhmCenter !== null ? 'applicable' : 'not-applicable',
 				});
 				peaks.push(Math.abs(m.peakRelativeError));
 				l1s.push(m.shapeL1Relative);
@@ -692,9 +693,13 @@ export type MatrixCellReport = {
 	readonly varianceRatioVsIidIdentity: number;
 	readonly meanShapeL1: number;
 	readonly massRelErrMax: number;
+	readonly meanPilotMs: number;
+	readonly meanTraceMs: number;
+	readonly meanApplyMs: number;
 	readonly meanTotalMs: number;
 	readonly meanGuideBytes: number;
-	readonly meanFieldBytes: number;
+	readonly meanFieldTypedArrayBytes: number;
+	readonly meanFieldSerializationBytes: number;
 	readonly meanValues: readonly number[];
 };
 
@@ -814,22 +819,74 @@ export async function runStage5cQualification() {
 		}),
 	);
 	const roughRefValues = new Array<number>(roughNx * roughNx).fill(0);
-	for (const rep of refSamples) {
+	const roughRefHalfValues = new Array<number>(roughNx * roughNx).fill(0);
+	const halfReps = Math.floor(STAGE_5C_REPLICATES / 2);
+	for (let r = 0; r < refSamples.length; r += 1) {
+		const rep = refSamples[r]!;
 		for (let i = 0; i < roughRefValues.length; i += 1) {
 			roughRefValues[i] = roughRefValues[i]! + rep.densityScalar[i]! / STAGE_5C_REPLICATES;
+			if (r < halfReps) {
+				roughRefHalfValues[i] = roughRefHalfValues[i]! + rep.densityScalar[i]! / halfReps;
+			}
+		}
+	}
+	// Independent unstratified IID rough-interface cross-check (4 × 4096 = 16,384 roots).
+	const iidRefSamples = Array.from({ length: halfReps }, (_, r) =>
+		sampleRoughCausticFloor({
+			sphere: roughSphere,
+			nx: roughNx,
+			h: roughH,
+			x0: roughX0,
+			z0: roughZ0,
+			sampling: 'iid',
+			replicateIndex: r,
+			rootCount: 4096,
+			seedPrefix: 'rough-ref-iid-check',
+		}),
+	);
+	const roughRefIidValues = new Array<number>(roughNx * roughNx).fill(0);
+	for (const rep of iidRefSamples) {
+		for (let i = 0; i < roughRefIidValues.length; i += 1) {
+			roughRefIidValues[i] = roughRefIidValues[i]! + rep.densityScalar[i]! / halfReps;
 		}
 	}
 	const refFluxLuminances = refSamples.map(
 		(s) => 0.2126 * s.totalFluxRgb[0] + 0.7152 * s.totalFluxRgb[1] + 0.0722 * s.totalFluxRgb[2],
 	);
 	const roughRefFluxCi = meanConfidenceInterval95(refFluxLuminances);
-	// Also compare against independent specular Snell/Fresnel reference (240×240 vs 120×120).
+	const halfFluxMean =
+		refFluxLuminances.slice(0, halfReps).reduce((s, v) => s + v, 0) / halfReps;
+	const iidRefFluxMean =
+		iidRefSamples.reduce(
+			(s, rep) =>
+				s + (0.2126 * rep.totalFluxRgb[0] + 0.7152 * rep.totalFluxRgb[1] + 0.0722 * rep.totalFluxRgb[2]),
+			0,
+		) / halfReps;
+	const roughReferenceConvergence = {
+		fullRoots: STAGE_5C_REPLICATES * 4096,
+		halfRoots: halfReps * 4096,
+		independentIidRoots: halfReps * 4096,
+		halfToFullRelMse: relativeMse(roughRefHalfValues, roughRefValues, roughAreas),
+		halfToFullFluxRelDiff:
+			roughRefFluxCi.mean > 0 ? Math.abs(halfFluxMean - roughRefFluxCi.mean) / roughRefFluxCi.mean : 0,
+		independentIidVsRqmcRelMse: relativeMse(roughRefIidValues, roughRefValues, roughAreas),
+		independentIidVsRqmcFluxRelDiff:
+			roughRefFluxCi.mean > 0 ? Math.abs(iidRefFluxMean - roughRefFluxCi.mean) / roughRefFluxCi.mean : 0,
+	};
+	// Smooth specular control (roughness = 0): independent Snell/Fresnel centroid drift check only.
 	const snellRef120 = computeIndependentSphereReference(120);
 	const snellRef240 = computeIndependentSphereReference(240);
 	const snellCentroidDriftM = Math.hypot(
 		snellRef240.centroidXZ[0] - snellRef120.centroidXZ[0],
 		snellRef240.centroidXZ[1] - snellRef120.centroidXZ[1],
 	);
+	const smoothSpecularControl = {
+		roughness: 0,
+		note: 'Smooth specular Snell/Fresnel centroid control only (not the rough-interface reference).',
+		ref120: snellRef120,
+		ref240: snellRef240,
+		centroidDriftM: snellCentroidDriftM,
+	};
 
 	const samplingArms: readonly CombinedSamplingArm[] = [
 		'iid',
@@ -851,7 +908,6 @@ export async function runStage5cQualification() {
 			}),
 		);
 	}
-	const matrixCells: MatrixCellReport[] = [];
 	const roughSamplesByArm = new Map<CombinedSamplingArm, RoughGridSample[]>();
 
 	for (const sArm of samplingArms) {
@@ -872,16 +928,19 @@ export async function runStage5cQualification() {
 		roughSamplesByArm.set(sArm, reps);
 	}
 
-	let iidIdentityMse = 1;
+	const rawMatrixCells: Omit<MatrixCellReport, 'varianceRatioVsIidIdentity'>[] = [];
 	for (const sArm of samplingArms) {
 		const reps = roughSamplesByArm.get(sArm)!;
 		for (const rArm of reconArms) {
 			const mses: number[] = [];
 			const l1s: number[] = [];
 			let massErrMax = 0;
-			let totalMsSum = 0;
+			let pilotMsSum = 0;
+			let traceMsSum = 0;
+			let applyMsSum = 0;
 			let guideBytesSum = 0;
-			let fieldBytesSum = 0;
+			let fieldTypedSum = 0;
+			let fieldSerSum = 0;
 			const acc = new Float64Array(roughNx * roughNx);
 			for (let r = 0; r < STAGE_5C_REPLICATES; r += 1) {
 				const raw = reps[r]!.densityScalar;
@@ -900,34 +959,48 @@ export async function runStage5cQualification() {
 					reconstructedValues: applied.applyResult.values,
 					referenceValues: roughRefValues,
 					laws: applied.laws,
+					fwhmApplicability: 'not-applicable',
 				});
 				mses.push(mse);
 				l1s.push(metrics.shapeL1Relative);
 				massErrMax = Math.max(massErrMax, metrics.massRelativeError);
-				totalMsSum += reps[r]!.pilotMs + reps[r]!.traceMs + applied.applyMs;
+				pilotMsSum += reps[r]!.pilotMs;
+				traceMsSum += reps[r]!.traceMs;
+				applyMsSum += applied.applyMs;
 				guideBytesSum += reps[r]!.guideBytes;
-				fieldBytesSum += applied.fieldBytes;
+				fieldTypedSum += applied.fieldTypedArrayBytes;
+				fieldSerSum += applied.fieldSerializationBytes;
 				for (let i = 0; i < acc.length; i += 1) {
 					acc[i] = acc[i]! + applied.applyResult.values[i]!;
 				}
 			}
 			const mseCi = meanConfidenceInterval95(mses);
-			if (sArm === 'iid' && rArm === 'identity') iidIdentityMse = mseCi.mean;
-			matrixCells.push({
+			rawMatrixCells.push({
 				sampling: sArm,
 				reconstruction: rArm,
 				meanMse: mseCi.mean,
 				mseCi95: { lower: mseCi.lower, upper: mseCi.upper, halfWidth: mseCi.halfWidth },
-				varianceRatioVsIidIdentity: iidIdentityMse > 0 ? mseCi.mean / iidIdentityMse : 1,
 				meanShapeL1: l1s.reduce((s, v) => s + v, 0) / l1s.length,
 				massRelErrMax: massErrMax,
-				meanTotalMs: totalMsSum / STAGE_5C_REPLICATES,
+				meanPilotMs: pilotMsSum / STAGE_5C_REPLICATES,
+				meanTraceMs: traceMsSum / STAGE_5C_REPLICATES,
+				meanApplyMs: applyMsSum / STAGE_5C_REPLICATES,
+				meanTotalMs: (pilotMsSum + traceMsSum + applyMsSum) / STAGE_5C_REPLICATES,
 				meanGuideBytes: guideBytesSum / STAGE_5C_REPLICATES,
-				meanFieldBytes: fieldBytesSum / STAGE_5C_REPLICATES,
+				meanFieldTypedArrayBytes: fieldTypedSum / STAGE_5C_REPLICATES,
+				meanFieldSerializationBytes: fieldSerSum / STAGE_5C_REPLICATES,
 				meanValues: Array.from(acc, (v) => v / STAGE_5C_REPLICATES),
 			});
 		}
 	}
+	// Second pass: normalize EVERY cell against the actual measured `iid × identity` MSE.
+	const iidIdentityMse = rawMatrixCells.find(
+		(c) => c.sampling === 'iid' && c.reconstruction === 'identity',
+	)!.meanMse;
+	const matrixCells: MatrixCellReport[] = rawMatrixCells.map((c) => ({
+		...c,
+		varianceRatioVsIidIdentity: iidIdentityMse > 0 ? c.meanMse / iidIdentityMse : 1,
+	}));
 
 	const getCell = (s: CombinedSamplingArm, r: CombinedReconstructionArm) =>
 		matrixCells.find((c) => c.sampling === s && c.reconstruction === r)!;
@@ -968,19 +1041,23 @@ export async function runStage5cQualification() {
 			readonly meanShapeL1: number;
 		}[] = [];
 		for (const s of ['iid', 'adaptive-5a'] as const) {
-			const reps = Array.from({ length: STAGE_5C_REPLICATES }, (_, r) =>
-				sampleRoughCausticFloor({
-					sphere: roughSphere,
-					nx: roughNx,
-					h: roughH,
-					x0: roughX0,
-					z0: roughZ0,
-					sampling: s,
-					replicateIndex: r,
-					rootCount,
-					seedPrefix,
-				}),
-			);
+			// Reuse the exact N = 1024 replicates from the 5×3 matrix so numbers match identically.
+			const reps =
+				rootCount === 1024
+					? roughSamplesByArm.get(s)!
+					: Array.from({ length: STAGE_5C_REPLICATES }, (_, r) =>
+							sampleRoughCausticFloor({
+								sphere: roughSphere,
+								nx: roughNx,
+								h: roughH,
+								x0: roughX0,
+								z0: roughZ0,
+								sampling: s,
+								replicateIndex: r,
+								rootCount,
+								seedPrefix,
+							}),
+						);
 			const configs = [
 				{ recon: 'identity' as const, prepared: roughPrepared.get('identity')!, bw: roughBw },
 				{ recon: 'neumann-1-tight' as const, prepared: roughNeumann1, bw: roughBwTight },
@@ -1006,6 +1083,7 @@ export async function runStage5cQualification() {
 						reconstructedValues: applied.applyResult.values,
 						referenceValues: roughRefValues,
 						laws: applied.laws,
+						fwhmApplicability: 'not-applicable',
 					}).shapeL1Relative;
 				}
 				out.push({
@@ -1141,7 +1219,6 @@ export async function runStage5cQualification() {
 			});
 			return s.pilotMs + s.traceMs;
 		},
-		maxWorstCaseRegression: 10, // Report honestly even if RQMC is slightly slower per ray than PRNG.
 	});
 
 	// Matched-MSE root count ratios: unbiased identity comparison vs fixed-bandwidth Neumann (bias-masked).
@@ -1182,7 +1259,6 @@ export async function runStage5cQualification() {
 			});
 			return s.pilotMs + s.traceMs;
 		},
-		maxWorstCaseRegression: 10,
 	});
 
 	const u2Grid20 = buildUniformGridGraph(20, 20, 0.00625, 0, 0);
@@ -1225,113 +1301,191 @@ export async function runStage5cQualification() {
 		maxWorstCaseRegression: 0.25,
 	});
 
-	// Paired deterministic work-unit comparisons for edits (gain rescale, exchange relayout, material edit).
+	// Paired deterministic work-unit & memory ledgers using actual 16×16 rough-grid reconstruction timings.
 	const adaptiveExchangeArm = stage5b.arms.find((a) => a.id === 'adaptive-combined')!;
 	const uniformMatchedArm = stage5b.arms.find((a) => a.id === 'uniform-matched')!;
 	const uniformBaseArm = stage5b.arms.find((a) => a.id === 'uniform-base')!;
+	const roughNeumannPrepared = roughPrepared.get('neumann')!;
+	const buildLedger = (input: {
+		readonly setup: number;
+		readonly pilot: number;
+		readonly guideFit: number;
+		readonly trace: number;
+		readonly splitChildren: number;
+		readonly reconstructionBuild: number;
+		readonly reconstructionApply: number;
+		readonly exchange: number;
+		readonly solveSweeps: number;
+		readonly wallSetup: number;
+		readonly wallPilot: number;
+		readonly wallTrace: number;
+		readonly wallReconstruction: number;
+		readonly wallExchangeSetup: number;
+		readonly wallSolve: number;
+		readonly operatorSparse: number;
+		readonly fieldTypedArray: number;
+		readonly guideBytes: number;
+		readonly exchangeBytes: number;
+		readonly denseLawMatrix: number;
+		readonly fieldJson: number;
+	}): CombinedCostBreakdown => {
+		const modeledTotal =
+			input.setup +
+			input.pilot +
+			input.guideFit +
+			input.trace +
+			input.splitChildren +
+			input.reconstructionBuild +
+			input.reconstructionApply +
+			input.exchange +
+			input.solveSweeps;
+		const wallTotal =
+			input.wallSetup +
+			input.wallPilot +
+			input.wallTrace +
+			input.wallReconstruction +
+			input.wallExchangeSetup +
+			input.wallSolve;
+		const retainedTotal =
+			input.operatorSparse + input.fieldTypedArray + input.guideBytes + input.exchangeBytes;
+		return {
+			modeledWorkUnits: {
+				setup: input.setup,
+				pilot: input.pilot,
+				guideFit: input.guideFit,
+				trace: input.trace,
+				splitChildren: input.splitChildren,
+				reconstructionBuild: input.reconstructionBuild,
+				reconstructionApply: input.reconstructionApply,
+				exchange: input.exchange,
+				solveSweeps: input.solveSweeps,
+				total: modeledTotal,
+			},
+			measuredWallMs: {
+				setup: input.wallSetup,
+				pilot: input.wallPilot,
+				trace: input.wallTrace,
+				reconstruction: input.wallReconstruction,
+				exchangeSetup: input.wallExchangeSetup,
+				solve: input.wallSolve,
+				total: wallTotal,
+			},
+			retainedMemoryBytes: {
+				operatorSparse: input.operatorSparse,
+				fieldTypedArray: input.fieldTypedArray,
+				guide: input.guideBytes,
+				exchange: input.exchangeBytes,
+				total: retainedTotal,
+			},
+			peakQualificationBytes: {
+				denseLawMatrix: input.denseLawMatrix,
+				total: input.denseLawMatrix,
+			},
+			serializationBytes: {
+				fieldJson: input.fieldJson,
+				total: input.fieldJson,
+			},
+		};
+	};
+
+	const iidIdCell = getCell('iid', 'identity');
+	const iidNeuCell = getCell('iid', 'neumann');
+	const adNeuCell = getCell('adaptive-5a', 'neumann');
+	const lgNeuCell = getCell('learned-guide-defensive', 'neumann');
 
 	const costLedger: Record<string, CombinedCostBreakdown> = {
-		'iid+identity+uniform-base': {
-			setupUnits: 64,
-			pilotUnits: 0,
-			guideFitUnits: 0,
-			traceUnits: 1024,
-			splitChildUnits: 0,
-			reconstructionBuildUnits: 0,
-			reconstructionApplyUnits: 256,
-			exchangeUnits: uniformBaseArm.totalRaysCast,
-			solveSweepUnits: uniformBaseArm.solve.sweeps,
-			totalUnits: 64 + 1024 + 256 + uniformBaseArm.totalRaysCast + uniformBaseArm.solve.sweeps * 16,
-			wallMs: {
-				setup: 0,
-				pilot: 0,
-				trace: getCell('iid', 'identity').meanTotalMs,
-				reconstruction: 0,
-				solve: uniformBaseArm.setupMs,
-				total: getCell('iid', 'identity').meanTotalMs + uniformBaseArm.setupMs,
-			},
-			memoryBytes: {
-				operator: 0,
-				field: Math.round(getCell('iid', 'identity').meanFieldBytes),
-				guide: 0,
-				exchange: uniformBaseArm.memory.totalBytes,
-				total:
-					Math.round(getCell('iid', 'identity').meanFieldBytes) + uniformBaseArm.memory.totalBytes,
-			},
-		},
-		'iid+neumann+uniform-matched': {
-			setupUnits: 64,
-			pilotUnits: 0,
-			guideFitUnits: 0,
-			traceUnits: 1024,
-			splitChildUnits: 0,
-			reconstructionBuildUnits: 256,
-			reconstructionApplyUnits: 256 * 30,
-			exchangeUnits: uniformMatchedArm.totalRaysCast,
-			solveSweepUnits: uniformMatchedArm.solve.sweeps,
-			totalUnits:
-				64 +
-				1024 +
-				256 +
-				256 * 30 +
-				uniformMatchedArm.totalRaysCast +
-				uniformMatchedArm.solve.sweeps * 16,
-			wallMs: {
-				setup: 0,
-				pilot: 0,
-				trace: getCell('iid', 'neumann').meanTotalMs,
-				reconstruction: h5NeumannVsSinkhornMs.candidateMean,
-				solve: uniformMatchedArm.setupMs,
-				total: getCell('iid', 'neumann').meanTotalMs + uniformMatchedArm.setupMs,
-			},
-			memoryBytes: {
-				operator: 256 * 256 * 8,
-				field: Math.round(getCell('iid', 'neumann').meanFieldBytes),
-				guide: 0,
-				exchange: uniformMatchedArm.memory.totalBytes,
-				total:
-					256 * 256 * 8 +
-					Math.round(getCell('iid', 'neumann').meanFieldBytes) +
-					uniformMatchedArm.memory.totalBytes,
-			},
-		},
-		'adaptive-5a+neumann+adaptive-combined': {
-			setupUnits: 128,
-			pilotUnits: 256,
-			guideFitUnits: 0,
-			traceUnits: 1024,
-			splitChildUnits: roughSplitting.decisionShared.selectedFanout > 1 ? 1024 : 0,
-			reconstructionBuildUnits: 256,
-			reconstructionApplyUnits: 256 * 30,
-			exchangeUnits: adaptiveExchangeArm.totalRaysCast,
-			solveSweepUnits: adaptiveExchangeArm.solve.sweeps,
-			totalUnits:
-				128 +
-				256 +
-				1024 +
-				256 +
-				256 * 30 +
-				adaptiveExchangeArm.totalRaysCast +
-				adaptiveExchangeArm.solve.sweeps * 16,
-			wallMs: {
-				setup: 0,
-				pilot: 0,
-				trace: getCell('adaptive-5a', 'neumann').meanTotalMs,
-				reconstruction: h5NeumannVsSinkhornMs.candidateMean,
-				solve: adaptiveExchangeArm.setupMs,
-				total: getCell('adaptive-5a', 'neumann').meanTotalMs + adaptiveExchangeArm.setupMs,
-			},
-			memoryBytes: {
-				operator: 256 * 256 * 8,
-				field: Math.round(getCell('adaptive-5a', 'neumann').meanFieldBytes),
-				guide: 0,
-				exchange: adaptiveExchangeArm.memory.totalBytes,
-				total:
-					256 * 256 * 8 +
-					Math.round(getCell('adaptive-5a', 'neumann').meanFieldBytes) +
-					adaptiveExchangeArm.memory.totalBytes,
-			},
-		},
+		'iid+identity+uniform-base': buildLedger({
+			setup: 64,
+			pilot: 0,
+			guideFit: 0,
+			trace: 1024,
+			splitChildren: 0,
+			reconstructionBuild: 0,
+			reconstructionApply: 256,
+			exchange: uniformBaseArm.totalRaysCast,
+			solveSweeps: uniformBaseArm.solve.sweeps,
+			wallSetup: 0,
+			wallPilot: iidIdCell.meanPilotMs,
+			wallTrace: iidIdCell.meanTraceMs,
+			wallReconstruction: iidIdCell.meanApplyMs,
+			wallExchangeSetup: uniformBaseArm.setupMs,
+			wallSolve: uniformBaseArm.solve.milliseconds,
+			operatorSparse: 0,
+			fieldTypedArray: iidIdCell.meanFieldTypedArrayBytes,
+			guideBytes: 0,
+			exchangeBytes: uniformBaseArm.memory.totalBytes,
+			denseLawMatrix: 0,
+			fieldJson: Math.round(iidIdCell.meanFieldSerializationBytes),
+		}),
+		'iid+neumann+uniform-matched': buildLedger({
+			setup: 64,
+			pilot: 0,
+			guideFit: 0,
+			trace: 1024,
+			splitChildren: 0,
+			reconstructionBuild: 256,
+			reconstructionApply: 256 * 30,
+			exchange: uniformMatchedArm.totalRaysCast,
+			solveSweeps: uniformMatchedArm.solve.sweeps,
+			wallSetup: 0,
+			wallPilot: iidNeuCell.meanPilotMs,
+			wallTrace: iidNeuCell.meanTraceMs,
+			wallReconstruction: roughNeumannPrepared.buildMs + iidNeuCell.meanApplyMs,
+			wallExchangeSetup: uniformMatchedArm.setupMs,
+			wallSolve: uniformMatchedArm.solve.milliseconds,
+			operatorSparse: roughNeumannPrepared.sparseOperatorBytes,
+			fieldTypedArray: iidNeuCell.meanFieldTypedArrayBytes,
+			guideBytes: 0,
+			exchangeBytes: uniformMatchedArm.memory.totalBytes,
+			denseLawMatrix: roughNeumannPrepared.denseLawMatrixBytes,
+			fieldJson: Math.round(iidNeuCell.meanFieldSerializationBytes),
+		}),
+		'adaptive-5a+neumann+adaptive-combined': buildLedger({
+			setup: 128,
+			pilot: 0, // adaptive-5a does not run a learned-guide pilot.
+			guideFit: 0,
+			trace: 1024,
+			splitChildren: roughSplitting.decisionShared.selectedFanout > 1 ? 1024 : 0,
+			reconstructionBuild: 256,
+			reconstructionApply: 256 * 30,
+			exchange: adaptiveExchangeArm.totalRaysCast,
+			solveSweeps: adaptiveExchangeArm.solve.sweeps,
+			wallSetup: 0,
+			wallPilot: adNeuCell.meanPilotMs,
+			wallTrace: adNeuCell.meanTraceMs,
+			wallReconstruction: roughNeumannPrepared.buildMs + adNeuCell.meanApplyMs,
+			wallExchangeSetup: adaptiveExchangeArm.setupMs,
+			wallSolve: adaptiveExchangeArm.solve.milliseconds,
+			operatorSparse: roughNeumannPrepared.sparseOperatorBytes,
+			fieldTypedArray: adNeuCell.meanFieldTypedArrayBytes,
+			guideBytes: 0,
+			exchangeBytes: adaptiveExchangeArm.memory.totalBytes,
+			denseLawMatrix: roughNeumannPrepared.denseLawMatrixBytes,
+			fieldJson: Math.round(adNeuCell.meanFieldSerializationBytes),
+		}),
+		'learned-guide-defensive+neumann+adaptive-combined': buildLedger({
+			setup: 128,
+			pilot: 256, // separate 256-root learned-guide pilot charged explicitly here.
+			guideFit: 32,
+			trace: 1024,
+			splitChildren: roughSplitting.decisionShared.selectedFanout > 1 ? 1024 : 0,
+			reconstructionBuild: 256,
+			reconstructionApply: 256 * 30,
+			exchange: adaptiveExchangeArm.totalRaysCast,
+			solveSweeps: adaptiveExchangeArm.solve.sweeps,
+			wallSetup: 0,
+			wallPilot: lgNeuCell.meanPilotMs,
+			wallTrace: lgNeuCell.meanTraceMs,
+			wallReconstruction: roughNeumannPrepared.buildMs + lgNeuCell.meanApplyMs,
+			wallExchangeSetup: adaptiveExchangeArm.setupMs,
+			wallSolve: adaptiveExchangeArm.solve.milliseconds,
+			operatorSparse: roughNeumannPrepared.sparseOperatorBytes,
+			fieldTypedArray: lgNeuCell.meanFieldTypedArrayBytes,
+			guideBytes: Math.round(lgNeuCell.meanGuideBytes),
+			exchangeBytes: adaptiveExchangeArm.memory.totalBytes,
+			denseLawMatrix: roughNeumannPrepared.denseLawMatrixBytes,
+			fieldJson: Math.round(lgNeuCell.meanFieldSerializationBytes),
+		}),
 	};
 
 	const h5Comparisons: readonly PairedH5Comparison[] = [
@@ -1498,10 +1652,52 @@ export async function runStage5cQualification() {
 			sinkhorn2AnalyticAllPass &&
 			u2AnalyticPeak24 <= u2AnalyticPeak20,
 		H5:
-			h5Comparisons.every((c) => c.pairCount >= STAGE_5C_GATES.pairedObservationsMin) &&
-			Object.values(costLedger).every(
-				(l) => Number.isFinite(l.totalUnits) && Number.isFinite(l.memoryBytes.total),
-			),
+			h5Comparisons.every((c) => {
+				const ab = c.observations.filter((o) => o.order === 'AB').length;
+				const ba = c.observations.filter((o) => o.order === 'BA').length;
+				const validDisposition =
+					c.disposition === 'confirmed-savings' ||
+					c.disposition === 'confirmed-regression' ||
+					c.disposition === 'inconclusive';
+				return (
+					c.pairCount >= STAGE_5C_GATES.pairedObservationsMin &&
+					ab === ba &&
+					Number.isFinite(c.studentT95.lower) &&
+					Number.isFinite(c.studentT95.upper) &&
+					Number.isFinite(c.bootstrap95.lower) &&
+					Number.isFinite(c.bootstrap95.upper) &&
+					validDisposition
+				);
+			}) &&
+			Object.values(costLedger).every((l) => {
+				const m = l.modeledWorkUnits;
+				const w = l.measuredWallMs;
+				const r = l.retainedMemoryBytes;
+				const p = l.peakQualificationBytes;
+				const s = l.serializationBytes;
+				const mSum =
+					m.setup +
+					m.pilot +
+					m.guideFit +
+					m.trace +
+					m.splitChildren +
+					m.reconstructionBuild +
+					m.reconstructionApply +
+					m.exchange +
+					m.solveSweeps;
+				const wSum = w.setup + w.pilot + w.trace + w.reconstruction + w.exchangeSetup + w.solve;
+				const rSum = r.operatorSparse + r.fieldTypedArray + r.guide + r.exchange;
+				return (
+					Number.isFinite(m.total) &&
+					m.total === mSum &&
+					Number.isFinite(w.total) &&
+					Math.abs(w.total - wSum) <= 1e-9 &&
+					Number.isFinite(r.total) &&
+					r.total === rSum &&
+					p.total === p.denseLawMatrix &&
+					s.total === s.fieldJson
+				);
+			}),
 		Combined_Sampling_Reconstruction:
 			rqmcIdentityRatio <= STAGE_5C_GATES.rqmcVarianceRatioVsIidMax &&
 			guideInvalidatedOnRoughnessEdit,
@@ -1557,6 +1753,8 @@ export async function runStage5cQualification() {
 			cellSizeM: roughH,
 			roughness: roughSphere.roughness,
 			referenceFluxCi95: roughRefFluxCi,
+			roughReferenceConvergence,
+			smoothSpecularControl,
 			snellRef120,
 			snellRef240,
 			snellCentroidDriftM,

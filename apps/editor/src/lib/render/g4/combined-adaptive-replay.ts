@@ -68,15 +68,26 @@ export type CombinedReconstructionEval = {
 	readonly buildMs: number;
 	readonly applyMs: number;
 	readonly operatorEntries: number;
-	readonly matrixBytes: number;
-	readonly fieldBytes: number;
+	/** Peak dense qualification matrix bytes (`n × n × 8`), not retained runtime memory. */
+	readonly denseLawMatrixBytes: number;
+	/** In-memory sparse operator estimate (`operatorEntries × 16` for index + FP64 value). */
+	readonly sparseOperatorBytes: number;
+	/** In-memory field typed-array bytes (`n × 8` for Float64Array). */
+	readonly fieldTypedArrayBytes: number;
+	/** UTF-8 JSON payload size kept strictly separate from memory footprint. */
+	readonly fieldSerializationBytes: number;
 	readonly fallbackUsed: boolean;
 };
+
+export type FwhmApplicability = 'applicable' | 'not-applicable';
+export type FwhmStatus = 'pass' | 'fail' | 'not-applicable' | 'unavailable';
 
 export type CombinedFieldMetrics = {
 	readonly peakValue: number;
 	readonly referencePeak: number;
 	readonly peakRelativeError: number;
+	readonly fwhmApplicability: FwhmApplicability;
+	readonly fwhmStatus: FwhmStatus;
 	readonly fwhmRadiusM: number | null;
 	readonly referenceFwhmRadiusM: number | null;
 	readonly fwhmRelativeError: number | null;
@@ -110,6 +121,8 @@ export type PairedObservation = {
 	readonly candidate: number;
 };
 
+export type H5Disposition = 'confirmed-savings' | 'confirmed-regression' | 'inconclusive';
+
 export type PairedH5Comparison = {
 	readonly id: string;
 	readonly unit: string;
@@ -124,36 +137,52 @@ export type PairedH5Comparison = {
 	readonly studentT95: MeanConfidenceInterval95;
 	readonly bootstrap95: PairedBootstrapInterval;
 	readonly worstPairRelativeRegression: number;
-	/** Strict H5 rule: 95% paired CI upper bound strictly below 0 (net savings confirmed). */
+	/** Explicit H5 disposition derived from both 95% CIs and worst-pair regression. */
+	readonly disposition: H5Disposition;
+	/** True strictly when `disposition === 'confirmed-savings'`. */
 	readonly savingsConfirmed: boolean;
 	readonly noWorstCaseRegression: boolean;
 	readonly observations: readonly PairedObservation[];
 };
 
 export type CombinedCostBreakdown = {
-	readonly setupUnits: number;
-	readonly pilotUnits: number;
-	readonly guideFitUnits: number;
-	readonly traceUnits: number;
-	readonly splitChildUnits: number;
-	readonly reconstructionBuildUnits: number;
-	readonly reconstructionApplyUnits: number;
-	readonly exchangeUnits: number;
-	readonly solveSweepUnits: number;
-	readonly totalUnits: number;
-	readonly wallMs: {
+	readonly modeledWorkUnits: {
+		readonly setup: number;
+		readonly pilot: number;
+		readonly guideFit: number;
+		readonly trace: number;
+		readonly splitChildren: number;
+		readonly reconstructionBuild: number;
+		readonly reconstructionApply: number;
+		readonly exchange: number;
+		readonly solveSweeps: number;
+		readonly total: number;
+	};
+	readonly measuredWallMs: {
 		readonly setup: number;
 		readonly pilot: number;
 		readonly trace: number;
 		readonly reconstruction: number;
+		readonly exchangeSetup: number;
 		readonly solve: number;
 		readonly total: number;
 	};
-	readonly memoryBytes: {
-		readonly operator: number;
-		readonly field: number;
+	/** In-memory retained typed-array / sparse operator byte footprint. */
+	readonly retainedMemoryBytes: {
+		readonly operatorSparse: number;
+		readonly fieldTypedArray: number;
 		readonly guide: number;
 		readonly exchange: number;
+		readonly total: number;
+	};
+	/** Peak qualification-only bytes (e.g., dense n×n×8 law matrix when materialized). */
+	readonly peakQualificationBytes: {
+		readonly denseLawMatrix: number;
+		readonly total: number;
+	};
+	/** UTF-8 JSON serialization size kept separate from in-memory footprint. */
+	readonly serializationBytes: {
+		readonly fieldJson: number;
 		readonly total: number;
 	};
 };
@@ -162,8 +191,15 @@ export type RoughInterfaceSplittingReport = {
 	readonly roughness: number;
 	readonly childCount: number;
 	readonly trialCount: number;
+	/** Unconditional intraclass correlation (includes shared launch-point prefix variance). */
 	readonly measuredSharedCorrelation: number;
 	readonly measuredDecorrelatedCorrelation: number;
+	/** Conditional inter-child correlation after removing launch-point prefix variance. */
+	readonly conditionalSharedCorrelation: number;
+	readonly conditionalDecorrelatedCorrelation: number;
+	readonly measuredPrefixVariance: number;
+	readonly measuredConditionalVarianceShared: number;
+	readonly measuredConditionalVarianceDecorrelated: number;
 	readonly parentVarianceShared: number;
 	readonly averageChildVarianceShared: number;
 	readonly parentVarianceDecorrelated: number;
@@ -171,7 +207,9 @@ export type RoughInterfaceSplittingReport = {
 	readonly decisionShared: SplitFanoutDecision;
 	readonly decisionDecorrelated: SplitFanoutDecision;
 	readonly naiveSharedMseRatioVsUnsplit: number;
+	readonly selectedSharedMseRatioVsUnsplit: number;
 	readonly decorrelatedMseRatioVsUnsplit: number;
+	readonly selectedDecorrelatedMseRatioVsUnsplit: number;
 	readonly guardPreventedInflation: boolean;
 	readonly decorrelatedSplitImproved: boolean;
 };
@@ -247,7 +285,12 @@ export type PreparedCombinedReconstruction = {
 	readonly laws: ReconstructionLawCheck;
 	readonly buildMs: number;
 	readonly operatorEntries: number;
-	readonly matrixBytes: number;
+	/** Peak dense qualification matrix bytes (`n × n × 8`). */
+	readonly denseLawMatrixBytes: number;
+	/** In-memory sparse operator byte estimate (`operatorEntries × 16`). */
+	readonly sparseOperatorBytes: number;
+	/** In-memory field typed-array bytes (`n × 8`). */
+	readonly fieldTypedArrayBytes: number;
 };
 
 /**
@@ -304,7 +347,9 @@ export function prepareCombinedReconstruction(input: {
 		laws,
 		buildMs,
 		operatorEntries,
-		matrixBytes: n * n * 8,
+		denseLawMatrixBytes: n * n * 8,
+		sparseOperatorBytes: arm === 'identity' ? 0 : operatorEntries * 16,
+		fieldTypedArrayBytes: n * 8,
 	};
 }
 
@@ -340,7 +385,7 @@ export function applyCombinedReconstruction(input: {
 	const applyResult = prepared.operator.apply(input.rawValues);
 	const applyMs = nowMs() - tApply0;
 
-	const fieldBytes = JSON.stringify(applyResult.values).length;
+	const fieldSerializationBytes = JSON.stringify(applyResult.values).length;
 	return {
 		arm: prepared.arm,
 		operator: prepared.operator,
@@ -349,8 +394,10 @@ export function applyCombinedReconstruction(input: {
 		buildMs: prepared.buildMs,
 		applyMs,
 		operatorEntries: prepared.operatorEntries,
-		matrixBytes: prepared.matrixBytes,
-		fieldBytes,
+		denseLawMatrixBytes: prepared.denseLawMatrixBytes,
+		sparseOperatorBytes: prepared.sparseOperatorBytes,
+		fieldTypedArrayBytes: prepared.fieldTypedArrayBytes,
+		fieldSerializationBytes,
 		fallbackUsed: prepared.operator.metadata.fallbackUsed,
 	};
 }
@@ -405,6 +452,7 @@ export function evaluateCombinedFieldMetrics(input: {
 	readonly referenceValues: readonly number[];
 	readonly laws: ReconstructionLawCheck;
 	readonly fwhmCenter?: readonly [number, number] | null;
+	readonly fwhmApplicability?: FwhmApplicability;
 	readonly referencePeakOverride?: number;
 	readonly referenceFwhmOverride?: number | null;
 	readonly gates?: Partial<typeof CANONICAL_U2_GATES>;
@@ -443,23 +491,46 @@ export function evaluateCombinedFieldMetrics(input: {
 			: Math.abs(massAfter - massBefore);
 
 	const fwhmCenter = input.fwhmCenter ?? null;
+	const fwhmApplicability: FwhmApplicability =
+		input.fwhmApplicability ?? (fwhmCenter !== null ? 'applicable' : 'not-applicable');
 	const referenceFwhmRadiusM =
-		input.referenceFwhmOverride !== undefined
-			? input.referenceFwhmOverride
-			: fwhmCenter
-				? estimateRadialFwhmM(graph, referenceValues, fwhmCenter, refPeak)
-				: null;
-	const fwhmRadiusM = fwhmCenter
-		? estimateRadialFwhmM(graph, reconstructedValues, fwhmCenter, peakValue)
-		: null;
+		fwhmApplicability === 'not-applicable'
+			? null
+			: input.referenceFwhmOverride !== undefined
+				? input.referenceFwhmOverride
+				: fwhmCenter
+					? estimateRadialFwhmM(graph, referenceValues, fwhmCenter, refPeak)
+					: null;
+	const fwhmRadiusM =
+		fwhmApplicability === 'not-applicable' || !fwhmCenter
+			? null
+			: estimateRadialFwhmM(graph, reconstructedValues, fwhmCenter, peakValue);
 	const fwhmRelativeError =
-		referenceFwhmRadiusM !== null && referenceFwhmRadiusM > 0 && fwhmRadiusM !== null
+		fwhmApplicability === 'applicable' &&
+		referenceFwhmRadiusM !== null &&
+		referenceFwhmRadiusM > 0 &&
+		fwhmRadiusM !== null
 			? (fwhmRadiusM - referenceFwhmRadiusM) / referenceFwhmRadiusM
 			: null;
 
+	// Fail closed: only explicit `not-applicable` waives the FWHM gate.
+	let fwhmStatus: FwhmStatus;
+	let fwhmOk: boolean;
+	if (fwhmApplicability === 'not-applicable') {
+		fwhmStatus = 'not-applicable';
+		fwhmOk = true;
+	} else if (fwhmRelativeError === null || !Number.isFinite(fwhmRelativeError)) {
+		fwhmStatus = 'unavailable';
+		fwhmOk = false;
+	} else if (Math.abs(fwhmRelativeError) <= gates.fwhmRelativeErrorMax) {
+		fwhmStatus = 'pass';
+		fwhmOk = true;
+	} else {
+		fwhmStatus = 'fail';
+		fwhmOk = false;
+	}
+
 	const peakOk = Math.abs(peakRelativeError) <= gates.peakRelativeErrorMax;
-	const fwhmOk =
-		fwhmRelativeError === null || Math.abs(fwhmRelativeError) <= gates.fwhmRelativeErrorMax;
 	const shapeOk = shapeL1Relative <= gates.shapeL1RelativeMax;
 	const massOk = massRelativeError <= gates.massRelativeErrorMax;
 	const positivityOk = minValue >= -1e-12;
@@ -471,6 +542,8 @@ export function evaluateCombinedFieldMetrics(input: {
 		peakValue,
 		referencePeak: refPeak,
 		peakRelativeError,
+		fwhmApplicability,
+		fwhmStatus,
 		fwhmRadiusM,
 		referenceFwhmRadiusM,
 		fwhmRelativeError,
@@ -547,8 +620,16 @@ export function measurePairedComparison(input: {
 		resamples: 2000,
 	});
 	const maxRegression = input.maxWorstCaseRegression ?? 0.25;
-	const savingsConfirmed = bootstrap95.upper < 0 && studentT95.upper < 0;
 	const noWorstCaseRegression = worstPairRelativeRegression <= maxRegression;
+	let disposition: H5Disposition;
+	if (bootstrap95.upper < 0 && studentT95.upper < 0 && noWorstCaseRegression) {
+		disposition = 'confirmed-savings';
+	} else if (bootstrap95.lower > 0 && studentT95.lower > 0) {
+		disposition = 'confirmed-regression';
+	} else {
+		disposition = 'inconclusive';
+	}
+	const savingsConfirmed = disposition === 'confirmed-savings';
 
 	return {
 		id: input.id,
@@ -563,6 +644,7 @@ export function measurePairedComparison(input: {
 		studentT95,
 		bootstrap95,
 		worstPairRelativeRegression,
+		disposition,
 		savingsConfirmed,
 		noWorstCaseRegression,
 		observations,
@@ -724,12 +806,13 @@ export function traceRoughSphereCausticRay(
 
 function sampleMeanPairCorrelation(matrix: readonly (readonly number[])[]): {
 	readonly avgRho: number;
+	readonly avgCov: number;
 	readonly parentVar: number;
 	readonly childVar: number;
 } {
 	const trials = matrix.length;
 	const k = matrix[0]?.length ?? 0;
-	if (trials < 2 || k < 2) return { avgRho: 0, parentVar: 0, childVar: 0 };
+	if (trials < 2 || k < 2) return { avgRho: 0, avgCov: 0, parentVar: 0, childVar: 0 };
 	const childMeans = new Array<number>(k).fill(0);
 	const childVars = new Array<number>(k).fill(0);
 	const avgByTrial = new Array<number>(trials).fill(0);
@@ -752,7 +835,8 @@ function sampleMeanPairCorrelation(matrix: readonly (readonly number[])[]): {
 	for (let c = 0; c < k; c += 1) childVars[c] = childVars[c]! / (trials - 1);
 	const childVar = childVars.reduce((s, v) => s + v, 0) / k;
 
-	let pairSum = 0;
+	let pairRhoSum = 0;
+	let pairCovSum = 0;
 	let pairCount = 0;
 	for (let i = 0; i < k; i += 1) {
 		for (let j = i + 1; j < k; j += 1) {
@@ -764,11 +848,13 @@ function sampleMeanPairCorrelation(matrix: readonly (readonly number[])[]): {
 				cov += (matrix[t]![i]! - childMeans[i]!) * (matrix[t]![j]! - childMeans[j]!);
 			}
 			cov /= trials - 1;
-			pairSum += cov / Math.sqrt(vi * vj);
+			pairCovSum += cov;
+			pairRhoSum += cov / Math.sqrt(vi * vj);
 			pairCount += 1;
 		}
 	}
-	const avgRho = pairCount > 0 ? pairSum / pairCount : 0;
+	const avgRho = pairCount > 0 ? pairRhoSum / pairCount : 0;
+	const avgCov = pairCount > 0 ? pairCovSum / pairCount : 0;
 	const avgMean = avgByTrial.reduce((s, v) => s + v, 0) / trials;
 	let parentVar = 0;
 	for (let t = 0; t < trials; t += 1) {
@@ -776,7 +862,7 @@ function sampleMeanPairCorrelation(matrix: readonly (readonly number[])[]): {
 		parentVar += d * d;
 	}
 	parentVar /= trials - 1;
-	return { avgRho, parentVar, childVar };
+	return { avgRho, avgCov, parentVar, childVar };
 }
 
 /**
@@ -878,43 +964,93 @@ export function evaluateRoughInterfaceSplittingGuard(input: {
 	const sharedStats = sampleMeanPairCorrelation(sharedMatrix);
 	const decStats = sampleMeanPairCorrelation(decorrelatedMatrix);
 
-	// Shared-root variance cost model using the actual measured variances & correlations.
+	// Unbiased ANOVA decomposition from the conditionally independent decorrelated trials:
+	//   V1_dec = prefixVar + condVar_dec
+	//   VK_dec = prefixVar + condVar_dec / K
+	//   => condVar_dec = (K / (K - 1)) * (V1_dec - VK_dec)
+	//   => prefixVar   = max(0, V1_dec - condVar_dec)
 	const parentCost = 1.0;
 	const childCost = 0.25;
-	const sharedRho = Math.max(0, Math.min(0.999, sharedStats.avgRho));
-	const decRho = Math.max(0, Math.min(0.999, decStats.avgRho));
-	// Estimate prefix variance across launch points from the excess variance of the
-	// decorrelated trial averages above the expected independent-child average variance.
-	const expectedChildAvgVar = decStats.childVar / childCount;
-	const measuredPrefixVar = Math.max(1e-6, decStats.parentVar - expectedChildAvgVar);
+	const v1Dec = decStats.childVar;
+	const vKDec = decStats.parentVar;
+	const v1Shared = sharedStats.childVar;
+	const vKShared = sharedStats.parentVar;
+	const rawCondVarDec = childCount > 1 ? (childCount / (childCount - 1)) * (v1Dec - vKDec) : v1Dec;
+	const measuredCondVarDec = Math.max(0, rawCondVarDec);
+	const measuredPrefixVar = Math.max(0, v1Dec - measuredCondVarDec);
+	const measuredCondVarShared = Math.max(0, v1Shared - measuredPrefixVar);
+
+	// Conditional inter-child correlation after subtracting shared launch-point prefix variance.
+	const clampRho = (v: number) => Math.max(0, Math.min(0.999, v));
+	const conditionalSharedCorrelation =
+		measuredCondVarShared > 1e-12
+			? clampRho((sharedStats.avgCov - measuredPrefixVar) / measuredCondVarShared)
+			: 0;
+	const conditionalDecorrelatedCorrelation =
+		measuredCondVarDec > 1e-12
+			? clampRho((decStats.avgCov - measuredPrefixVar) / measuredCondVarDec)
+			: 0;
 
 	const decisionShared = selectSplitFanout({
 		prefixVariance: measuredPrefixVar,
-		conditionalVariance: Math.max(1e-6, sharedStats.childVar),
+		conditionalVariance: Math.max(1e-12, measuredCondVarShared),
 		baseCost: parentCost,
 		childCost,
-		correlation: sharedRho,
+		correlation: conditionalSharedCorrelation,
 		maxFanout: childCount,
 	});
 	const decisionDecorrelated = selectSplitFanout({
 		prefixVariance: measuredPrefixVar,
-		conditionalVariance: Math.max(1e-6, decStats.childVar),
+		conditionalVariance: Math.max(1e-12, measuredCondVarDec),
 		baseCost: parentCost,
 		childCost,
-		correlation: decRho,
+		correlation: conditionalDecorrelatedCorrelation,
 		maxFanout: childCount,
 	});
 
-	// Matched-cost MSE ratio: ((baseCost + K * childCost) / (baseCost + childCost)) * (Var_K / Var_1).
-	const costK = parentCost + childCount * childCost;
+	// Empirical matched-cost MSE ratio directly from measured V1 and VK (no double-counting prefixVar).
+	const empiricalMeanVarFor = (matrix: readonly (readonly number[])[], fanout: number): number => {
+		const trialsCount = matrix.length;
+		if (trialsCount < 2) return 0;
+		const means = new Array<number>(trialsCount);
+		let sumMeans = 0;
+		for (let t = 0; t < trialsCount; t += 1) {
+			let s = 0;
+			for (let c = 0; c < fanout; c += 1) s += matrix[t]![c]!;
+			const m = s / fanout;
+			means[t] = m;
+			sumMeans += m;
+		}
+		const grand = sumMeans / trialsCount;
+		let sq = 0;
+		for (let t = 0; t < trialsCount; t += 1) {
+			const d = means[t]! - grand;
+			sq += d * d;
+		}
+		return sq / (trialsCount - 1);
+	};
 	const cost1 = parentCost + childCost;
-	const var1Shared = measuredPrefixVar + sharedStats.childVar;
-	const var1Dec = measuredPrefixVar + decStats.childVar;
-	const varKShared = measuredPrefixVar + sharedStats.parentVar;
-	const varKDec = measuredPrefixVar + decStats.parentVar;
-	const naiveSharedMseRatioVsUnsplit =
-		var1Shared > 0 ? (costK * varKShared) / (cost1 * var1Shared) : 1;
-	const decorrelatedMseRatioVsUnsplit = var1Dec > 0 ? (costK * varKDec) / (cost1 * var1Dec) : 1;
+	const matchedCostRatio = (fanout: number, vK: number, v1: number): number =>
+		v1 > 0 ? ((parentCost + fanout * childCost) * vK) / (cost1 * v1) : 1;
+
+	const naiveSharedMseRatioVsUnsplit = matchedCostRatio(childCount, vKShared, v1Shared);
+	const selectedSharedMseRatioVsUnsplit =
+		decisionShared.selectedFanout === 1
+			? 1
+			: matchedCostRatio(
+					decisionShared.selectedFanout,
+					empiricalMeanVarFor(sharedMatrix, decisionShared.selectedFanout),
+					v1Shared,
+				);
+	const decorrelatedMseRatioVsUnsplit = matchedCostRatio(childCount, vKDec, v1Dec);
+	const selectedDecorrelatedMseRatioVsUnsplit =
+		decisionDecorrelated.selectedFanout === 1
+			? 1
+			: matchedCostRatio(
+					decisionDecorrelated.selectedFanout,
+					empiricalMeanVarFor(decorrelatedMatrix, decisionDecorrelated.selectedFanout),
+					v1Dec,
+				);
 
 	return {
 		roughness: input.sphere.roughness,
@@ -922,19 +1058,26 @@ export function evaluateRoughInterfaceSplittingGuard(input: {
 		trialCount: trials,
 		measuredSharedCorrelation: sharedStats.avgRho,
 		measuredDecorrelatedCorrelation: decStats.avgRho,
-		parentVarianceShared: sharedStats.parentVar,
-		averageChildVarianceShared: sharedStats.childVar,
-		parentVarianceDecorrelated: decStats.parentVar,
-		averageChildVarianceDecorrelated: decStats.childVar,
+		conditionalSharedCorrelation,
+		conditionalDecorrelatedCorrelation,
+		measuredPrefixVariance: measuredPrefixVar,
+		measuredConditionalVarianceShared: measuredCondVarShared,
+		measuredConditionalVarianceDecorrelated: measuredCondVarDec,
+		parentVarianceShared: vKShared,
+		averageChildVarianceShared: v1Shared,
+		parentVarianceDecorrelated: vKDec,
+		averageChildVarianceDecorrelated: v1Dec,
 		decisionShared,
 		decisionDecorrelated,
 		naiveSharedMseRatioVsUnsplit,
+		selectedSharedMseRatioVsUnsplit,
 		decorrelatedMseRatioVsUnsplit,
+		selectedDecorrelatedMseRatioVsUnsplit,
 		guardPreventedInflation:
 			decisionShared.selectedFanout < decisionDecorrelated.selectedFanout ||
 			decisionShared.selectedFanout === 1,
 		decorrelatedSplitImproved:
-			decisionDecorrelated.selectedFanout > 1 && decorrelatedMseRatioVsUnsplit < 1,
+			decisionDecorrelated.selectedFanout > 1 && selectedDecorrelatedMseRatioVsUnsplit < 1,
 	};
 }
 
@@ -1032,16 +1175,10 @@ export function drawStratified2d(input: {
 	readonly dimOffset?: number;
 }): readonly [number, number] {
 	const d0 = input.dimOffset ?? 0;
-	let u: number;
-	let v: number;
 	if (input.sampling === 'iid' || input.sampling === 'mixture-only') {
-		u = input.rng();
-		v = input.rng();
-	} else {
-		const sampler = input.rqmcSampler!;
-		u = sampler.sample(input.rootIndex, d0);
-		v = sampler.sample(input.rootIndex, d0 + 1);
+		return [input.rng(), input.rng()];
 	}
+	const sampler = input.rqmcSampler!;
 	if (input.sampling === 'adaptive-5a' || input.sampling === 'learned-guide-defensive') {
 		const g = Math.max(1, input.grid);
 		const cells = g * g;
@@ -1049,10 +1186,10 @@ export function drawStratified2d(input: {
 		const localIndex = Math.floor(input.rootIndex / cells);
 		const sx = stratum % g;
 		const sy = Math.floor(stratum / g);
-		const sampler = input.rqmcSampler!;
-		u = (sx + sampler.sample(localIndex, d0)) / g;
-		v = (sy + sampler.sample(localIndex, d0 + 1)) / g;
-		return [u, v];
+		return [
+			(sx + sampler.sample(localIndex, d0)) / g,
+			(sy + sampler.sample(localIndex, d0 + 1)) / g,
+		];
 	}
-	return [u, v];
+	return [sampler.sample(input.rootIndex, d0), sampler.sample(input.rootIndex, d0 + 1)];
 }

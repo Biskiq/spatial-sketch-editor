@@ -237,7 +237,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | H2 | Independent replicates, covariance | 1, 4c | W4, W5 | Build · Stage 1 `sampling-plan.ts`/`moments.ts` identity and covariance laws; Stage 5a 8-replicate covariance has channel correlation 0.950 and full/diagonal linear-combination variance ratio 0.057, gain transform matches direct transformed covariance to 0, single-replicate covariance withheld. Stage 4c Stage 4b coupled bundle (6 lanes, 2048 replicas): coupled variance 1.503e−1 vs naive diagonal 2.605e−2 (82.7% underestimate), max off-diagonal correlation 0.987; exact gain transform G Σ Gᵀ parity error 2.17e−19 ≤1e−12; coupled gain variances [1.029e−3, 8.14e−4, 7.69e−4] read the transformed diagonal without double G (parity 1.08e−19) vs naive [4.23e−4, 4.35e−4, 5.78e−4]. |
 | H3 | Deterministic bias versus statistical confidence separated | 2c, 6b | W2, W6 | Verify · separate systematic and confidence budgets |
 | H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a | W2, W4 | Build · radii, ESS, z-scores, CIs and floors |
-| H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · Stage 5c completed 8 AB/BA interleaved pairs with 95% bootstrap/Student-t CIs and complete finite cost ledgers (`docs/qa/g4-stage-5c/`); pure-JS Owen RQMC is slower per ray than Mulberry32 at `N = 1024` (+3.71 ms, +3.05 ms matched-MSE despite 2.95× root reduction); `neumann` beats `sinkhorn-1hop` by 55.9% mean (bootstrap CI `[−3.051, −0.397]`; t-CI crosses 0 under concurrent load). Stage 6b closes Hall-scale comparisons. |
+| H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · Stage 5c completed 8 balanced AB/BA pairs with 95% bootstrap/Student-t CIs, explicit `confirmed-savings` / `confirmed-regression` / `inconclusive` dispositions, and exact separated ledgers (`docs/qa/g4-stage-5c/`); pure-JS Owen RQMC is a `confirmed-regression` vs Mulberry32 on trivial analytic rays (`+1.901 ms` equal-root, `+1.350 ms` matched-MSE despite 2.95× root reduction); `sinkhorn-1hop vs neumann` gives `−0.790 ms` (+59.2% mean; `inconclusive` under worst-pair guard). Stage 6b closes Hall-scale comparisons. |
 | H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · Stage 1a coordinate/split identity; Stage 5a correlated 8×8 bundles have ESS diagnostic 64 but measured run-mean variance 5.47× naive IID; shared-scramble correlation 0.950 gives difference variance 0.109× independent scrambles; paired edits use paired differences/bootstrap and ESS is diagnostic only |
 | H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6. |
 | H8 | Independence of design, selection, estimation and external audit | 1a, 6b | W5 | Verify · repeated end-to-end qualification versus conditional intervals |
@@ -1756,23 +1756,33 @@ Accepted Stage 3c (PR #621) and Stage 4c (PR #620) decisions are preserved witho
   L1 `1.74% → 1.22%`, and RQMC mean-field peak `0.95% → 0.10%` (while unsmoothed `identity` fails
   peak at `6.39%` on `24×24`).
 - **Real rough-interface sampling × reconstruction crossover (`roughness = 0.22`, `16×16`, `h = 0.05 m`):**
-  At noisy `N = 256` IID, `neumann-1-tight` cuts MSE 20% vs `identity` (`6.570e−2` vs `8.186e−2`).
-  At `N = 1024`, `adaptive-5a` cuts `identity` MSE 3.3× (`5.403e−3` vs `1.789e−2`; `2.95×`
-  matched-MSE root reduction), where fixed full-cell Neumann adds peak bias² (`3.341e−2`) while
-  tight `sinkhorn-1hop` (`0.5 h`) achieves the best overall MSE (`5.361e−3`, L1 `12.23%`).
-  Roughness edit (`0.22 → 0.35`) invalidates frozen guide provenance on `8/8` replicates.
-  Independent Snell/Fresnel reference (`120×120 → 240×240`) drifts `0.00041 m`.
-- **Rough GGX splitting & covariance (H2/H6):** At `roughness = 0.28`, measured shared-randomness
-  correlation is `ρ = 0.9586` (guard selects `K = 1`, preventing `2.33×` MSE inflation);
-  decorrelated `ρ = 0.3599` selects `K = 2`. Real 8-replicate RGB covariance has correlations
-  `RG = 0.9996`, `RB = 0.9985`, `GB = 0.9996`, contrast full/diagonal ratio `0.00681`, exact
-  `G Σ Gᵀ` parity error `0`, and `essDiagnostic = 8` (never claimed independent).
-- **H5 paired total costs (8 AB/BA pairs):** Pure-JS Owen Sobol is slower per ray than Mulberry32
-  on trivial analytic sphere rays (`N = 1024`: `+3.706 ms`, CI `[+3.544, +3.932]`; matched-MSE
-  `3017` vs `1024`: `+3.050 ms`, CI `[+2.923, +3.165]`; `savingsConfirmed: false`). Batched
-  `sinkhorn-1hop vs neumann` build+apply gives `−1.596 ms` (+55.9% mean; bootstrap CI
-  `[−3.051, −0.397]`, t-CI `[−3.302, +0.109]` under concurrent load). Finite complete cost
-  ledgers cover setup, pilot, trace, reconstruction, exchange, solve sweeps, and bytes.
+  Rough-reference convergence (`32,768` vs `16,384` RQMC half: rel MSE `7.72e−5`, flux diff `0.015%`;
+  independent `16,384` IID: rel MSE `8.90e−4`, flux diff `0.415%`) is separated from the smooth
+  specular centroid control (`roughness = 0`, `120×120 → 240×240` drift `0.00041 m`). `N = 1024`
+  replicates are unified across the 5×3 matrix and crossover (corrected `varianceRatioVsIidIdentity`:
+  `iid × neumann` `3.3259×`, `iid × sinkhorn-1hop` `2.8414×`, `adaptive-5a × identity` `0.3395×`,
+  `learned-guide-defensive × identity` `0.3224×`). At noisy `N = 256` IID, `neumann-1-tight` cuts
+  MSE 20% vs `identity` (`6.570e−2` vs `8.186e−2`). At `N = 1024`, `adaptive-5a` cuts `identity`
+  MSE 2.95× (`4.009e−3` vs `1.181e−2`), fixed full-cell Neumann adds peak bias² (`3.545e−2`), and
+  tight `sinkhorn-1hop` (`0.5 h`) achieves best overall MSE (`3.985e−3`, L1 `12.05%`). Roughness
+  edit (`0.22 → 0.35`) invalidates frozen guide provenance on `8/8` replicates.
+- **Unbiased ANOVA rough GGX splitting & covariance (H2/H6):** At `roughness = 0.28`, ANOVA prefix
+  variance is `0.04117`; shared conditional correlation `ρ_cond = 0.9377` selects `K = 1`
+  (`selectedSharedMseRatio = 1.000`, preventing `2.313×` naive `K = 8` inflation), while
+  decorrelated `ρ_cond = 0.0000` selects `K = 3` (empirical matched-cost MSE ratio `0.806×`). Real
+  8-replicate RGB covariance has correlations `RG = 0.9996`, `RB = 0.9985`, `GB = 0.9996`,
+  contrast full/diagonal ratio `0.00681`, exact `G Σ Gᵀ` parity error `0`, and `essDiagnostic = 8`
+  (never claimed independent).
+- **H5 paired total costs (8 balanced AB/BA pairs, explicit dispositions):** Pure-JS Owen Sobol
+  (double-sampling removed) is a `confirmed-regression` per ray vs Mulberry32 on trivial analytic
+  sphere rays (`N = 1024`: `+1.901 ms`, bCI `[+1.824, +1.992]`, tCI `[+1.793, +2.009]`,
+  `noWorstCaseRegression: false`; matched-MSE `3017` vs `1024`: `+1.350 ms`,
+  bCI `[+1.278, +1.462]`, tCI `[+1.222, +1.477]`). Batched `sinkhorn-1hop vs neumann` build+apply
+  gives `−0.790 ms` (+59.2% mean; bCI `[−1.202, −0.349]`, tCI `[−1.341, −0.240]`,
+  `inconclusive` due to worst-pair threshold). Separated cost ledgers distinguish
+  `modeledWorkUnits` (exact sum; `pilot: 256` charged only to `learned-guide-defensive`),
+  `measuredWallMs` (actual `16×16` reconstruction + separated `exchangeSetup`/`solve`),
+  `retainedMemoryBytes`, `peakQualificationBytes`, and `serializationBytes`.
 - **Stage 4c/5b intact & live D1/G3/G4 seam:** Stage 4c keeps `37/37` guards rejected,
   `e9.bitIdentical: true`, signed 520 nm `signed-negative-lobe-preserved`, partial wet rejected
   (`partial-wet-coverage-requires-bridge`), and additive error `0`. Live `createDiffuseHost` +
