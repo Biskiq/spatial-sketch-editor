@@ -4,8 +4,9 @@
  *
  * This module is presentation-input only: every U1/U3/U4 optical value uses the
  * same real G4 response/composition contracts and real fixture results as the
- * Stage 4c qualification harness. Render panels are drawn later by the product
- * renderer path (`createProductRenderer` + `renderInspectionFrame`) in
+ * Stage 4c qualification harness. Render panels are drawn later as CPU-raytraced
+ * 2D optical frames through the real G3/G4 evaluators in
+ * `apps/editor/tests/e2e/g4-stage-4c/optical-frames.ts` and assembled by
  * `apps/editor/tests/e2e/g4-stage-4c/visual.ts`.
  */
 import { evaluateExactResponse, type ResponseIncidentEvent, type Rgb } from '$lib/render/g4/response-eval';
@@ -176,6 +177,8 @@ export type VisualEvidence = {
 		readonly backend: string;
 		readonly software: string;
 		readonly panelSize: readonly [number, number];
+		readonly exposureEv: number;
+		readonly method: string;
 	};
 };
 
@@ -1200,10 +1203,13 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 		recommendations,
 		gates,
 		rendering: {
-			path: 'createProductRenderer(webgl2/SwiftShader) + renderInspectionFrame (product offscreen draw/readback)',
-			backend: 'webgl2',
-			software: 'headless Chromium SwiftShader software WebGL2',
-			panelSize: [360, 240],
+			path: 'CPU-raytraced 2D optical frames in apps/editor/tests/e2e/g4-stage-4c/optical-frames.ts through the real G3/G4 evaluators',
+			backend: 'cpu-raytrace',
+			software: 'deterministic CPU ray tracer (no GPU/WebGL)',
+			panelSize: [240, 160],
+			exposureEv: 0.5,
+			method:
+				'traceEyePathSample + composeCausticSample + evaluateExactResponse + evaluateExactKernelRgb + resolveDiffuseKernel + wetFilmCraftBsdf + Cauchy prism refraction + spectral-eye-suffix replay + E2 projectDisplayNonNegative + spatial-v1 shoulder/sRGB grading',
 		},
 	};
 }

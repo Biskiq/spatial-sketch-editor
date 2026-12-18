@@ -72,6 +72,10 @@ export const RAYTRACE_METHOD =
 
 const BACKGROUND_LINEAR: readonly [number, number, number] = [0.008, 0.008, 0.011];
 
+function mutableRgb(rgb: Rgb): [number, number, number] {
+	return [rgb[0], rgb[1], rgb[2]];
+}
+
 export function gradeDisplayLinear(displayLinear: readonly number[]): [number, number, number] {
 	const shown = shoulderLinear(
 		[displayLinear[0] ?? 0, displayLinear[1] ?? 0, displayLinear[2] ?? 0],
@@ -1844,8 +1848,7 @@ function u3CausticFieldValues(
 export async function buildU3Frames(_report: unknown): Promise<Record<string, FrameOutput>> {
 	const started = performance.now();
 	const floorRho = U3_FLOOR_RHO;
-	const floorMaterial = lambert(floorRho);
-	floorMaterial.uuid = 'stage-4c-u3-floor-material';
+	const floorMaterial = lambert(mutableRgb(floorRho));
 	const floor = new Mesh(new PlaneGeometry(4.4, 3.7), floorMaterial);
 	floor.uuid = 'stage-4c-u3-floor';
 	floor.rotation.x = -Math.PI / 2;
@@ -2004,7 +2007,8 @@ export async function buildU3Frames(_report: unknown): Promise<Record<string, Fr
 				for (const panel of panels) {
 					const index = (y * width + x) * 3;
 					const composed = composeCausticSample({
-						ordinary,
+						ordinary: mutableRgb(ordinary),
+						eye: null,
 						d1: 'available',
 						spectralFirst: true,
 					});
@@ -2051,7 +2055,7 @@ export async function buildU3Frames(_report: unknown): Promise<Record<string, Fr
 			for (const panel of panels) {
 				const sample = samples[panel];
 				const composed = composeCausticSample({
-					ordinary,
+					ordinary: mutableRgb(ordinary),
 					eye: sample,
 					d1: 'available',
 					spectralFirst: true,
@@ -2078,7 +2082,6 @@ export async function buildU3Frames(_report: unknown): Promise<Record<string, Fr
 				linear[panel][index + 2]!,
 			];
 		});
-	const elapsed = Math.max(1, performance.now() - started);
 	const frameHybrid = buildFrame('gated-hybrid');
 	const frameDispersive = buildFrame('dispersive-replay');
 	const frameTerminal = buildFrame('terminal-fallback');
@@ -2169,7 +2172,7 @@ function intersectAabb(
 		}
 		if (t1 > tMin) {
 			tMin = t1;
-			const n: Vec3 = [0, 0, 0];
+			const n: [number, number, number] = [0, 0, 0];
 			n[face] = direction > 0 ? -1 : 1;
 			normal = n;
 		}
@@ -2278,14 +2281,12 @@ function bounceSpectralTerms(
 
 export async function renderBounceScene(): Promise<Record<string, FrameOutput>> {
 	const started = performance.now();
-	const floorMaterial = lambert(BOUNCE_FLOOR_RHO);
-	floorMaterial.uuid = 'stage-4c-bounce-floor-material';
+	const floorMaterial = lambert(mutableRgb(BOUNCE_FLOOR_RHO));
 	const floor = new Mesh(new PlaneGeometry(5, 4.5), floorMaterial);
 	floor.uuid = 'stage-4c-bounce-floor';
 	floor.rotation.x = -Math.PI / 2;
 	floor.position.set(0, 0, 0.75);
-	const boxMaterial = lambert(BOUNCE_BOX_RHO);
-	boxMaterial.uuid = 'stage-4c-bounce-box-material';
+	const boxMaterial = lambert(mutableRgb(BOUNCE_BOX_RHO));
 	const box = new Mesh(new BoxGeometry(0.9, 0.95, 0.8), boxMaterial);
 	box.uuid = 'stage-4c-bounce-box';
 	box.position.set(-1.3, 0.475, -1.05);
@@ -2497,8 +2498,8 @@ export async function renderBounceScene(): Promise<Record<string, FrameOutput>> 
 				ordinaryRoom[2] + spectralFirst.spotFirst[2],
 			];
 			const composed = composeCausticSample({
-				ordinary,
-				eye,
+				ordinary: mutableRgb(ordinary),
+				eye: eye ?? null,
 				d1: 'available',
 				spectralFirst: true,
 			});
@@ -2508,7 +2509,6 @@ export async function renderBounceScene(): Promise<Record<string, FrameOutput>> 
 			linear['joint-composition'][index + 2] = combined[2];
 		}
 	}
-	const elapsed = Math.max(1, performance.now() - started);
 	const metaBase = {
 		scene: 'bounce',
 		camera: BOUNCE_CAMERA_SPEC,
@@ -2538,7 +2538,6 @@ export async function renderBounceScene(): Promise<Record<string, FrameOutput>> 
 			meta: { ...metaBase, policy },
 		};
 	}
-	void elapsed;
 	return frames;
 }
 

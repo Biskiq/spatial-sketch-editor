@@ -262,9 +262,9 @@ begin implementation.** No numerical winner or product downgrade is assumed.
 
 | Question | Evidence and owner boundary |
 | --- | --- |
-| U1 · Visible colour policy | **Implementation complete · owner acceptance pending.** Evidence: `docs/qa/g4-stage-4c/u1-contact-sheet.png` and `visual-evidence.json` (software-rendered neutral, prism, coloured wall and bounce panels through the existing product `createProductRenderer` + `renderInspectionFrame` path on headless Chromium SwiftShader WebGL2). Matched physical Y (observer and Rec.709), display luminance, saturation, attribution and eval/render timings cover separate RGB projection, labelled bounded display baseline, spectral-first response and joint composition. Harness parities are 0 max abs for prism spectral-first, prism RGB-boundary and bounce joint; prism response-order render differs by mean \|ΔsRGB\| 2.45 (coloured wall 5.86). Bounded display baseline and spectral-first share the E2 display projection \|ΔsRGB\| 0 while physical Yobs differs (prism 0.1286 vs 0.1293). Recommended disposition: keep spectral-first linear composition with separate labelled E2 display projection; keep RGB-boundary as comparison baseline only. Owner adjudicates visible trade-offs; no winner chosen by the harness. |
-| U3 · Default suffix coverage | **Implementation complete · owner acceptance pending.** Evidence: `docs/qa/g4-stage-4c/u3-contact-sheet.png` and `visual-evidence.json` compare full gated-hybrid and dispersive replay against the labelled terminal fallback. Measured omitted-mass bound 0.4061, full-minus-terminal linear `[0.0953, 0.0431, −0.0027]`, display luminance 0.233 vs 0.182 (21.84% gap), rendered mean \|ΔsRGB\| 6.34, CPU trace median 0.185 vs 0.021 ms (CPU wall time; varies per run), payload 2079 vs 799 B and real V1 U store 1706 B. `gated-hybrid` scores retained Q with `terms.explicitU = [0, 0, 0]` and emits no `explicit-u-fallback` label; its HDR display is normalized by uniform `displayScale` 0.5849. Recommended disposition: keep full state-gated coverage as the qualified default and keep terminal fallback labelled and fail-closed. Target full state-gated coverage remains; owner decides any default that sacrifices coverage. |
-| U4 · Receiver claims | **Implementation complete · owner acceptance pending.** Evidence: `docs/qa/g4-stage-4c/u4-contact-sheet.png` and `visual-evidence.json` render nine panels on identical sphere geometry with Three.js material parameters driven by real G4 descriptor shading parameters: Lambert, coupled dielectric diffuse dry/coated/anisotropic, wet porous/nonporous, Charlie RGB, crossed 450/520/620 nm spectral cases for Lambert/coupled/Charlie and dispersive replay. U4 `terms.spectral` is `[0, 0, 0]` on every panel and additive attribution holds. Matched limits and alternatives include Lambert relight 2.17e−19, coupled normal/grazing ratio 1.45 and frame rotation 2.19e−3, wet kernel 1.39e−17 and moments 2.17e−19/1.08e−19 (partial coverage excluded), Charlie lowrank-24 RGB RMS 4.92e−3 and bins-40x20 spectral 1.75e−2 with non-separable fail-closed, crossed-field display RGB gaps 36.8%/32.3%/25.2%. Recommended dispositions: accept Lambert rank-1; accept coupled including wet porous/nonporous with partial-coverage wet on the Stage 4b bridge; accept Charlie with field-matched policy; accept dispersive single-dual-projection replay. A failed model needs evidence and an explicit owner disposition before reducing scope. |
+| U1 · Visible colour policy | **Implementation complete · owner acceptance pending.** Evidence: `docs/qa/g4-stage-4c/u1-contact-sheet.png` and `visual-evidence.json` (16 CPU-raytraced 240×160 2D optical frames through real G3/G4 evaluators with shared exposure EV 0.5, E2 display projection and spatial-v1 shoulder/sRGB; no WebGL/GPU or inspection-prop tinting). Matched physical Y (observer and Rec.709, printed to 4 decimals), display luminance, saturation, attribution and eval/raytrace timings cover separate RGB projection, labelled bounded display baseline, spectral-first response and joint composition. Harness parities are 0 max abs for prism spectral-first, prism RGB-boundary and bounce joint; prism spectral-first vs RGB-boundary raytraced frames differ by mean \|ΔsRGB\| 4.087 inside the projected band ROI (full-frame 0.463; coloured wall 12.386), and the spectral-first prism band shows ordered blue/violet–green–red hue zones (1231/428/2036 px, min centroid gap 6.5 px). Bounded display baseline and spectral-first share the E2 display projection while physical Yobs differs (prism 0.1286 vs 0.1293). Recommended disposition: keep spectral-first linear composition with separate labelled E2 display projection; keep RGB-boundary as comparison baseline only. Owner adjudicates visible trade-offs; no winner chosen by the harness. |
+| U3 · Default suffix coverage | **Implementation complete · owner acceptance pending.** Evidence: `docs/qa/g4-stage-4c/u3-contact-sheet.png` and `visual-evidence.json` compare CPU-raytraced gated-hybrid and dispersive replay frames against the labelled terminal fallback on the same V1 lens-and-room scene. Measured omitted-mass bound 0.4061, full-minus-terminal linear `[0.0953, 0.0431, −0.0027]`, display luminance 0.233 vs 0.182 (21.84% gap), rendered mean \|ΔsRGB\| 7.917, localized caustic ROI 5271 px with linear luminance drop 0.237 (0.447 → 0.210) and outside-ROI mean \|ΔsRGB\| 0.013, caustic pixels 5494 hybrid / 5339 replay / 0 terminal, CPU trace median 0.201 vs 0.141 ms (recorded run; CPU wall time, varies per run), payload 2079 vs 799 B and real V1 U store 1706 B. `gated-hybrid` scores retained Q with `terms.explicitU = [0, 0, 0]` and emits no `explicit-u-fallback` label; all panels use shared exposure EV 0.5 and `displayScale` 1.0000. Recommended disposition: keep full state-gated coverage as the qualified default and keep terminal fallback labelled and fail-closed. Target full state-gated coverage remains; owner decides any default that sacrifices coverage. |
+| U4 · Receiver claims | **Implementation complete · owner acceptance pending.** Evidence: `docs/qa/g4-stage-4c/u4-contact-sheet.png` and `visual-evidence.json` show nine CPU-raytraced 240×160 frames against the actual G4 evaluators on identical sphere geometry: Lambert, coupled dielectric diffuse dry/coated/anisotropic, wet porous/nonporous, Charlie RGB, crossed 450/520/620 nm spectral cases for Lambert/coupled/Charlie and dispersive Cauchy glass sphere replay (no WebGL/GPU or inspection-prop tinting). U4 `terms.spectral` is `[0, 0, 0]` on every panel and additive attribution holds. Matched limits and alternatives include Lambert relight 2.17e−19, coupled normal/grazing ratio 1.45 and frame rotation 2.19e−3, wet kernel 1.39e−17 and moments 2.17e−19/1.08e−19 (partial coverage excluded), Charlie lowrank-24 RGB RMS 4.92e−3 and bins-40x20 spectral 1.75e−2 with non-separable fail-closed, crossed-field display RGB gaps 36.8%/32.3%/25.2%; raytraced panels differ from Lambert by mean \|ΔsRGB\| 3.56–24.49 and the dispersive sphere covers 12 hue buckets vs Lambert 8. The sheet summarizes limits/alternatives in a structured table (no raw JSON dump). Recommended dispositions: accept Lambert rank-1; accept coupled including wet porous/nonporous with partial-coverage wet on the Stage 4b bridge; accept Charlie with field-matched policy; accept dispersive single-dual-projection replay. A failed model needs evidence and an explicit owner disposition before reducing scope. |
 
 Engineering decisions stay with their evidence. U2 chooses reconstruction at 2b and verifies
 it again at 5c; the Stage 2b disposition below selects conservative Neumann diffusion and retains
@@ -999,7 +999,7 @@ acceptance, UI chrome, saved schema or new capacity allowance is added; producti
   the RGB-boundary control fails closed, and the terminal depth cap labels
   `terminal-depth-cap` with omitted-mass bound 4.06e−1 and `qualified: false`. U3 also
   records radiance, ownership/stats, CPU trace timing (median of 7 warmed in-process
-  `traceEyePathSample` calls: full replay ~0.2 ms vs terminal ~0.02 ms; CPU wall time varies per run) and payload bytes
+  `traceEyePathSample` calls: full replay ~0.2 ms vs terminal ~0.14 ms in the recorded visual run; CPU wall time varies per run) and payload bytes
   (full sample 2079 B vs terminal 799 B; real V1 U store 1706 B) for the contact sheet.
 - **F8 field-matched representation:** Charlie RGB field selects `low-rank-joint`
   (`lowrank-24`, normalized RMS 4.92e−3) and monochromatic/narrowband field selects
@@ -1044,34 +1044,45 @@ acceptance, UI chrome, saved schema or new capacity allowance is added; producti
   fallback, U4 descriptor material parameters and U1 54-cell matched-fixture evaluation plus
   H2 covariance parity.
 
-**Visual qualification evidence (genuine software-rendered contact sheets).** The three
-mandated U1/U3/U4 comparison sheets are generated through the existing product renderer path
-(`createProductRenderer(canvas, 'webgl2', 'preview')` plus `renderInspectionFrame` grazing
-inspection lighting/geometry and sRGB 8-bit readback) on headless Chromium SwiftShader
-software WebGL2, not flat colour swatches or a separate renderer. The panels map
-single-sample G4 harness linear/display RGB outputs onto Three.js inspection props: they are
-material/colour inspection previews, not raytraced G4 caustics or refracted dispersion
-frames (those remain Stage 6a). `docs/qa/g4-stage-4c` contains `u1-contact-sheet.png`
-(4 scenes × 4 policies, 16 360×240 panels), `u3-contact-sheet.png` (gated hybrid, full
-replay and labelled terminal fallback, 3 panels), `u4-contact-sheet.png` (9 family/field
-panels including 3 crossed spectral fields, all on identical `sphere` geometry with Three.js
-material parameters driven by real G4 descriptor shading parameters), `README.md` (matched
+**Visual qualification evidence (CPU-raytraced 2D optical contact sheets).** The three
+mandated U1/U3/U4 comparison sheets are computed by the pure-CPU raytracer in
+`apps/editor/tests/e2e/g4-stage-4c/optical-frames.ts` through the real G3/G4 evaluators
+(`traceEyePathSample`, `composeCausticSample`, `evaluateExactResponse`,
+`evaluateExactKernelRgb`, `resolveDiffuseKernel`, `wetFilmCraftBsdf`, Cauchy prism
+refraction and spectral-eye-suffix replay) at 240×160 with one shared exposure EV 0.5, E2
+`projectDisplayNonNegative` display projection and spatial-v1 shoulder/sRGB grading; no
+WebGL, GPU or inspection-prop tinting is used, and the panels are deterministic CPU
+qualification renders rather than hardware-GPU/WebGPU qualification or Grand Hall acceptance
+images. `docs/qa/g4-stage-4c` contains `u1-contact-sheet.png` (4 scenes × 4 policies, 16
+panels; neutral room, coloured-wall room, prism on coloured wall with a real Cauchy-refracted
+spectral band, and a real V1 floor/box bounce corner with separate retained-Q and explicit-U
+receiver grids), `u3-contact-sheet.png` (3 panels of the same V1 lens-and-room scene: gated
+hybrid, Cauchy dispersive replay and labelled terminal fallback), `u4-contact-sheet.png`
+(9 family/field panels including 3 crossed spectral 450/520/620 nm fields and a Cauchy
+glass-sphere dispersive panel, all on identical `sphere` geometry), `README.md` (matched
 numbers, limitations and reproduction) and compact `visual-evidence.json` (all matched
 optical values, image metrics including mean non-background linear luminance, pixel deltas,
-per-panel `displayScale` in `renders`, render/eval timings, gates and recommended
-dispositions). U1 render response-order differences are visible (prism mean |ΔsRGB| 2.45,
-coloured wall 5.86); U1 bounded baseline and spectral-first share the labelled E2 display
-projection (max channel delta 0) while physical Yobs differs, and separate RGB panels do not
-carry `linear-spectral-first`; U3 terminal fallback differs from full replay by mean
-|ΔsRGB| 6.34 and 86.0% of pixels over 8 levels, with mean non-bg linear luminance 0.0374
-vs 0.0623; HDR U3 `gated-hybrid` applies uniform `displayScale` 0.5849 before per-surface
-shading (no inconsistent per-surface clipping); all 9 U4 panels render non-uniform and
-differ from Lambert by mean |ΔsRGB| 2.04–5.96 from material/spectral response only.
-`analyzePixels` accumulates linear luminance only over object pixels (`distance > 18`).
-All 22 evidence/render gates pass (12 evidence + 10 render).
+per-panel `displayScale` 1.0000 in `renders`, raytrace/eval timings, gates and recommended
+dispositions). U1 prints `Yobs`/`Y709` to 4 decimals and shows prism spectral-first vs
+bounded `Yobs` 0.1286 vs 0.1293; raytraced response order differs by mean |ΔsRGB| 4.087 in
+the projected prism band ROI (full-frame 0.463; coloured wall 12.386), the prism band has
+ordered blue/violet–green–red hue zones (1231/428/2036 px, min gap 6.5 px, chromatic bounds
+11.0% of frame), the bounce joint panel differs from bounded by mean |ΔsRGB| 36.423, and
+separate RGB panels never carry `linear-spectral-first`. U3 terminal fallback differs from
+full replay by mean |ΔsRGB| 7.917 (max 157, 13.9% over 8 levels) with mean non-bg linear
+luminance 0.168 vs 0.200; the localized caustic ROI holds 5271 px (20.9% bounds) and loses
+0.237 linear luminance (0.447 → 0.210) while outside-ROI pixels change by only 0.013 mean
+|ΔsRGB|; caustic pixels are 5494 hybrid / 5339 replay / 0 terminal. All 9 U4 panels render
+non-uniform and differ from Lambert by mean |ΔsRGB| 3.56–24.49; the dispersive sphere covers
+4191 saturated pixels across 12 hue buckets (blue/violet 402 px) versus Lambert 8 buckets
+(0 blue/violet px). The U4 sheet renders a structured summary table of measured
+limits/alternatives with no raw JSON dump. `analyzePixels` accumulates linear luminance
+only over object pixels (`distance > 18` from `BACKGROUND_RGB`). All 27 evidence/render
+gates pass (12 evidence + 15 render; 37/37 harness guards) and all three sheets were visually
+inspected.
 
 **Implementation status versus owner acceptance.** Stage 4c implementation (code, harness,
-tests and software-rendered visual evidence) is complete. Owner acceptance is pending for U1
+tests and CPU-raytraced 2D optical visual evidence) is complete. Owner acceptance is pending for U1
 visible colour policy, U3 default suffix coverage and U4 receiver claims; the checkpoint
 records recommended dispositions only, not owner acceptance, and no scope reduction is
 assumed. Recommended dispositions: U1 keep spectral-first linear composition with separate
@@ -1105,12 +1116,10 @@ git diff --check
 **Limitations and downstream handoff.** Qualification is deterministic single-run evidence
 on matched real V1/Stage 3a/3c fixtures; the dispersive replay slab uses deterministic
 spectral field/suffix receiver functions. U4 numeric linear/graded sRGB8 controls are paired
-with genuine software-rendered contact-sheet panels in `docs/qa/g4-stage-4c`; rendering uses
-headless Chromium SwiftShader software WebGL2 through the existing product renderer path,
-so it is not hardware-GPU or WebGPU qualification, and the render panels are inspection
-scenes rather than Grand Hall acceptance images. The panels map single-sample G4 harness
-linear/display RGB outputs onto Three.js inspection props and are not raytraced G4 caustics
-or refracted dispersion frames (Stage 6a remains downstream). U3 CPU timing is in-process wall time and
+with CPU-raytraced 2D optical contact-sheet panels in `docs/qa/g4-stage-4c`; every panel is
+computed through the real G3/G4 evaluators with one shared exposure EV 0.5 and spatial-v1
+grading, so these are deterministic CPU qualification renders, not hardware-GPU/WebGPU
+qualification or Grand Hall acceptance images. U3 CPU timing is in-process wall time and
 memory is deterministic UTF-8 payload bytes, not GPU frame or peak hardware memory.
 Implementation is complete; U1/U3/U4 owner acceptance is pending. Wet-film admission covers
 full-coverage coupled dielectric diffuse only; partial coverage remains on the Stage 4b

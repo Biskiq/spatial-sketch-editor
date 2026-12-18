@@ -2559,7 +2559,7 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 		fixture:
 			'real V1 floor eye samples per material family (RGB and crossed 450/520/620 nm spectral fields) + real V1 dispersive slab eye sample (deterministic ordinary control term [0.2, 0.18, 0.15])',
 		samples: u4,
-		note: 'Per-term attribution (ordinary/retainedQ/explicitU/combined) stays separate from grading; crossed spectral fields cover Lambert, coupled dielectric diffuse and Charlie; the ordinary term is a fixed control contribution, descriptor shading parameters are carried for inspection rendering, and linear vs graded sRGB8 values are matched by software-rendered contact-sheet evidence in docs/qa/g4-stage-4c.',
+		note: 'Per-term attribution (ordinary/retainedQ/explicitU/combined) stays separate from grading; crossed spectral fields cover Lambert, coupled dielectric diffuse and Charlie; the ordinary term is a fixed control contribution, descriptor shading parameters are carried for the U4 CPU-raytraced panel shading, and linear vs graded sRGB8 values are matched by software-rendered contact-sheet evidence in docs/qa/g4-stage-4c.',
 	};
 
 	// ------------------------------------------------------------- U1 factorial
@@ -2890,7 +2890,7 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			lowrank24: { bytes: u1LowRankApprox.bytes, kernelCalls: u1LowRankApprox.kernelCalls },
 			bins40x20: { bytes: u1BinsApprox.bytes, kernelCalls: u1BinsApprox.kernelCalls },
 		},
-										reference: {
+		reference: {
 			exactRgb: u1ExactRgb,
 			spectralFirstRgb: u1SpectralReference,
 			suffixEyeJoinRgb: eyeJoin.rgb,
@@ -3312,10 +3312,10 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 		obligations,
 		limitations: [
 			'Stage 4c stays pure integration and qualification: production D1 RGB remains the single production solver, no worker/options auto-activation, Grand Hall acceptance, UI chrome or saved schema is added.',
-			'U1 records measured evidence on matched real fixtures plus software-rendered contact-sheet evidence in docs/qa/g4-stage-4c but leaves the visible colour policy decision (U1) to the owner; implementation is complete and owner acceptance is pending, with no numerical winner chosen by the harness.',
+			'U1 records measured evidence on matched real fixtures plus software-rendered contact-sheet evidence (CPU-raytraced 2D optical frames through real G3/G4 evaluators) in docs/qa/g4-stage-4c but leaves the visible colour policy decision (U1) to the owner; implementation is complete and owner acceptance is pending, with no numerical winner chosen by the harness.',
 			'Dispersive eye-suffix replay is opt-in and requires valid common-node quadrature/spectral receiver data; its V1 slab fixture uses deterministic spectral field/suffix functions as receiver data.',
 			'Signed spectral narrowband responseByCell is rejected fail-closed by the Stage 3a Q-only RHS (nonnegative physical irradiance); the owner-visible signed path is demonstrated through local Q/U + composition + labeled E2 display projection and through spectralFirst publication runtime round-trip with signed responseByCell (non-spectralFirst remains fail-closed).',
-			'U4 owner-visible controls are deterministic numeric linear/graded sRGB8 values paired with software-rendered contact-sheet panels in docs/qa/g4-stage-4c; panels map single-sample G4 harness linear/display RGB outputs and descriptor shading parameters onto Three.js inspection props as material/colour inspection previews, not raytraced G4 caustics or refracted dispersion frames (those remain Stage 6a); the render path is the existing product WebGL2 offscreen renderer on headless Chromium SwiftShader software WebGL2, not hardware-GPU or WebGPU qualification.',
+			'U4 owner-visible controls are deterministic numeric linear/graded sRGB8 values paired with CPU-raytraced 2D optical contact-sheet panels in docs/qa/g4-stage-4c; every panel is computed through the real G3/G4 evaluators (V1 scene queries, G4 response kernels, wet-film crafting, Cauchy refraction, spectral-eye-suffix replay, composeCausticSample, E2 display projection and spatial-v1 shoulder/sRGB grading) with one shared exposure EV, not through WebGL, GPU rendering or inspection-prop tinting. These are deterministic CPU qualification renders, not hardware-GPU/WebGPU qualification or Grand Hall acceptance images.',
 			'Wet-film admission covers the C2 coupled dielectric diffuse family at full coverage only; partial coverage remains on the Stage 4b bridge and dry coat/sheen/anisotropy combinations fail closed.',
 			'Charlie non-separable fail-closed and lowrank-24 vs bins-40x20 selection are qualified on the RGB/monochromatic fixtures; narrowband spectral-first Charlie remains bounded-field evidence rather than a production default.',
 		],

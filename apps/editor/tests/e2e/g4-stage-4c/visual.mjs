@@ -2,10 +2,10 @@
  * G4 Stage 4c software-rendered U1/U3/U4 comparison contact sheets.
  *
  * Uses the real Stage 4c qualification harness (Vite SSR) for matched numeric
- * evidence, then renders real 3D panels in headless Chromium SwiftShader
- * software WebGL2 through the existing product renderer path
- * (`createProductRenderer` + `renderInspectionFrame`). Writes the three
- * labelled contact sheets and visual-evidence.json (default docs/qa/g4-stage-4c).
+ * evidence, then computes CPU-raytraced 2D optical frames through the real
+ * G3/G4 evaluators in `optical-frames.ts` and rasterizes the labelled sheets in
+ * headless Chromium. Writes the three contact sheets and visual-evidence.json
+ * (default docs/qa/g4-stage-4c). No WebGL or GPU is used.
  *
  * Run from anywhere: node apps/editor/tests/e2e/g4-stage-4c/visual.mjs [out]
  */
@@ -37,9 +37,7 @@ try {
 		process.exitCode = 1;
 	}
 
-	browser = await chromium.launch({
-		args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-	});
+	browser = await chromium.launch();
 	const page = await browser.newPage({ viewport: { width: 1720, height: 1200 } });
 	const pageErrors = [];
 	page.on('pageerror', (error) => {
@@ -105,7 +103,7 @@ try {
 					'visual-evidence.json',
 				],
 				backend: result.backend,
-				glRenderer: result.glRenderer,
+				raytrace: result.glRenderer,
 				panelsRendered: Object.keys(result.renders.u1).length + Object.keys(result.renders.u3).length + Object.keys(result.renders.u4).length,
 				elapsedMs,
 				gates: result.allGates.length,
