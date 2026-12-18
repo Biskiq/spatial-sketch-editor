@@ -2,7 +2,7 @@
   "stage": "4c",
   "generatedBy": "apps/editor/tests/e2e/g4-stage-4c/visual.mjs",
   "chromium": "153.0.8010.12",
-  "elapsedMs": 22137,
+  "elapsedMs": 56169,
   "rendering": {
     "path": "CPU-raytraced 2D optical frames in apps/editor/tests/e2e/g4-stage-4c/optical-frames.ts through the real G3/G4 evaluators",
     "backend": "cpu-raytrace",
@@ -12,7 +12,7 @@
       160
     ],
     "exposureEv": 0.5,
-    "method": "traceEyePathSample + composeCausticSample + evaluateExactResponse + evaluateExactKernelRgb + resolveDiffuseKernel + wetFilmCraftBsdf + Cauchy prism refraction + spectral-eye-suffix replay + E2 projectDisplayNonNegative + spatial-v1 shoulder/sRGB grading"
+    "method": "analytic room + exact G4 kernels + causticBounceField (U1 neutral/coloured-wall); Cauchy Snell forward splat + exact G4 Lambert kernel + prismCausticTerms (U1 prism); real V1 opticalWorld + traceEyePathSample + composeCausticSample (U1 bounce & U3 with screen-independent stratified spectral integration); exact G4 kernels + wetFilmCraftBsdf + Cauchy glass-sphere dispersion (U4); E2 projectDisplayNonNegative + spatial-v1 shoulder/sRGB grading"
   },
   "backend": "cpu-raytrace",
   "glRenderer": "CPU raytrace (no WebGL/GPU)",
@@ -54,7 +54,7 @@
     {
       "name": "u3-missing-energy-and-resources",
       "passed": true,
-      "detail": "omittedMassBound 0.4061, display gap 0.2184, time 0.201/0.141 ms, payload 2079/799 B"
+      "detail": "omittedMassBound 0.4061, display gap 0.2184, time 0.163/0.021 ms, payload 2079/799 B"
     },
     {
       "name": "u4-all-family-cases-qualified",
@@ -119,22 +119,27 @@
     {
       "name": "u3-render-missing-energy-visible",
       "passed": true,
-      "detail": "terminal fallback vs full dispersive replay mean |ΔsRGB| 7.917 (max 157, >8 13.9%)"
+      "detail": "terminal fallback vs full dispersive replay mean |ΔsRGB| 4.475 (max 42, >8 14.5%)"
     },
     {
       "name": "u3-render-localized-caustic-loss",
       "passed": true,
-      "detail": "ROI 5271 px (20.9% bounds) linear luminance drop 0.237 (0.447 → 0.210); outside-ROI mean |ΔsRGB| 0.013; caustic pixels hybrid 5494 / replay 5339 / terminal 0"
+      "detail": "ROI 5519 px (17.9% bounds) linear luminance drop 0.136 (0.352 → 0.216); outside-ROI mean |ΔsRGB| 0.008; caustic pixels hybrid 5563 / replay 5601 / terminal 0"
+    },
+    {
+      "name": "u3-dispersive-multiwavelength-integration",
+      "passed": true,
+      "detail": "replay strata/px 12 (terminal 12), screen-independent u_k=(k+0.5)/N; full-spectrum core 5223 px, dispersion fringe 421 px, caustic 5601 px, rim/miss 2176 px (off-grid 1222 px)"
     },
     {
       "name": "render-nonbackground-luminance-sanity",
       "passed": true,
-      "detail": "mean non-background linear luminance is finite in (0, 1], saturation in [0, 1] and non-background fraction in (0, 1] on all 28 panels"
+      "detail": "mean non-background linear luminance is finite in (0, 1] and satisfies Jensen convexity (>= linearized mean sRGB - 1e-3; max shortfall 0.00e+0), saturation in [0, 1] and non-background fraction in (0, 1] on all 28 panels"
     },
     {
       "name": "u3-render-terminal-darker-than-replay",
       "passed": true,
-      "detail": "U3 terminal fallback mean non-bg linear luminance 0.168 < dispersive replay 0.200; replay saturated pixels 5163 across 10 hue buckets"
+      "detail": "U3 terminal fallback mean non-bg linear luminance 0.168 < dispersive replay 0.187; replay saturated pixels 74 across 3 hue buckets"
     },
     {
       "name": "u4-render-panels-nonuniform",
@@ -144,12 +149,12 @@
     {
       "name": "u4-render-family-separation-visible",
       "passed": true,
-      "detail": "U4 panels vs Lambert mean |ΔsRGB| range 3.564–24.492"
+      "detail": "U4 panels vs Lambert mean |ΔsRGB| range 3.564–24.147"
     },
     {
       "name": "u4-render-dispersive-chromatic-visible",
       "passed": true,
-      "detail": "dispersive sphere saturated pixels 4191 across 12 hue buckets (blue/violet 402 px) vs Lambert 8 buckets (blue/violet 0 px); mean object saturation 0.208 vs Lambert 0.228"
+      "detail": "dispersive sphere saturated pixels 4203 across 12 hue buckets (blue/violet 409 px) vs Lambert 8 buckets (blue/violet 0 px); mean object saturation 0.209 vs Lambert 0.228"
     },
     {
       "name": "u4-no-raw-json-dump",
@@ -224,7 +229,7 @@
                 "response-after-projection",
                 "display-projection-e2"
               ],
-              "evalMs": 0.007199999809265137
+              "evalMs": 0.004
             },
             {
               "scene": "neutral",
@@ -286,7 +291,7 @@
                 "comparison-baseline",
                 "display-projection-e2"
               ],
-              "evalMs": 0.005200000286102295
+              "evalMs": 0.004800000190734863
             },
             {
               "scene": "neutral",
@@ -349,7 +354,7 @@
                 "linear-spectral-first",
                 "display-projection-e2"
               ],
-              "evalMs": 0.015199999809265136
+              "evalMs": 0.008799999713897706
             },
             {
               "scene": "neutral",
@@ -411,7 +416,7 @@
                 "linear-spectral-first",
                 "display-projection-e2"
               ],
-              "evalMs": 0.009200000286102294
+              "evalMs": 0.008400000095367432
             }
           ]
         },
@@ -481,7 +486,7 @@
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.0015999999046325685
+              "evalMs": 0.0016000003814697265
             },
             {
               "scene": "coloured-wall",
@@ -543,7 +548,7 @@
                 "comparison-baseline",
                 "display-projection-e2"
               ],
-              "evalMs": 0.0035999999046325685
+              "evalMs": 0.0036000003814697264
             },
             {
               "scene": "coloured-wall",
@@ -670,7 +675,7 @@
                 "linear-spectral-first",
                 "display-projection-e2"
               ],
-              "evalMs": 0.008799999713897706
+              "evalMs": 0.008
             }
           ]
         },
@@ -740,7 +745,7 @@
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.008800000190734862
+              "evalMs": 0.008
             },
             {
               "scene": "prism",
@@ -868,7 +873,7 @@
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.008799999713897706
+              "evalMs": 0.008
             },
             {
               "scene": "prism",
@@ -1127,7 +1132,7 @@
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.008800000190734862
+              "evalMs": 0.007599999904632568
             },
             {
               "scene": "bounce",
@@ -1189,7 +1194,7 @@
                 "linear-spectral-first",
                 "display-projection-e2"
               ],
-              "evalMs": 0.007200000286102295
+              "evalMs": 0.007599999904632568
             }
           ]
         }
@@ -1211,7 +1216,7 @@
       }
     },
     "u3": {
-      "fixture": "real V1 floor gated-hybrid explicit U + real V1 cauchy-slab dispersive replay vs real V1 terminal-depth-cap fallback; fixed ordinary control [0.2, 0.18, 0.15]",
+      "fixture": "real V1 floor gated-hybrid (retained-Q path; explicit U scored separately in harness) + real V1 cauchy-slab dispersive replay vs real V1 terminal-depth-cap fallback; fixed ordinary control [0.2, 0.18, 0.15]",
       "panels": [
         {
           "id": "gated-hybrid",
@@ -1327,7 +1332,7 @@
               0.14725793738899454
             ]
           },
-          "traceMedianMs": 0.20100000000002183,
+          "traceMedianMs": 0.16262499999993452,
           "payloadBytes": 2079,
           "note": "Common-node spectral replay at the real V1 dispersive slab; single dual projection."
         },
@@ -1381,7 +1386,7 @@
               0.15
             ]
           },
-          "traceMedianMs": 0.14112500000010186,
+          "traceMedianMs": 0.021208000000115135,
           "payloadBytes": 799,
           "note": "Labelled terminal depth cap: caustic contribution omitted, ordinary fallback only."
         }
@@ -1398,8 +1403,8 @@
         "relativeDisplayLuminanceGap": 0.2184125055942522
       },
       "timing": {
-        "fullReplayMedianMs": 0.20100000000002183,
-        "terminalMedianMs": 0.14112500000010186,
+        "fullReplayMedianMs": 0.16262499999993452,
+        "terminalMedianMs": 0.021208000000115135,
         "method": "median of 7 warmed in-process traceEyePathSample calls on the real V1 fixture (CPU wall time, not GPU or production frame timing)"
       },
       "memory": {
@@ -2394,7 +2399,7 @@
     },
     "recommendations": {
       "u1": "Recommended for owner adjudication (owner acceptance pending): keep spectral-first linear composition with a separate labelled E2 non-negative display projection; retain separate RGB-boundary as comparison baseline only; do not project to RGB before response.",
-      "u3": "Recommended for owner adjudication (owner acceptance pending): keep full state-gated coverage (explicit-U fallback and dispersive suffix replay) as the qualified default; keep terminal-depth-cap clearly labelled and fail closed, never implicit.",
+      "u3": "Recommended for owner adjudication (owner acceptance pending): keep full state-gated coverage (state-gated retained-Q path and dispersive suffix replay; explicit U is qualified separately in the harness) as the qualified default; keep terminal-depth-cap clearly labelled and fail closed, never implicit.",
       "u4": {
         "lambert": "Recommended for owner adjudication (owner acceptance pending): accept separable exact rank-1 Lambert; crossed spectral field qualified.",
         "coupled": "Recommended for owner adjudication (owner acceptance pending): accept coupled dielectric diffuse dry/coated/anisotropic plus wet porous/nonporous admission; keep partial-coverage wet exclusion on the Stage 4b bridge.",
@@ -2436,7 +2441,7 @@
       {
         "name": "u3-missing-energy-and-resources",
         "passed": true,
-        "detail": "omittedMassBound 0.4061, display gap 0.2184, time 0.201/0.141 ms, payload 2079/799 B"
+        "detail": "omittedMassBound 0.4061, display gap 0.2184, time 0.163/0.021 ms, payload 2079/799 B"
       },
       {
         "name": "u4-all-family-cases-qualified",
@@ -2473,7 +2478,302 @@
         160
       ],
       "exposureEv": 0.5,
-      "method": "traceEyePathSample + composeCausticSample + evaluateExactResponse + evaluateExactKernelRgb + resolveDiffuseKernel + wetFilmCraftBsdf + Cauchy prism refraction + spectral-eye-suffix replay + E2 projectDisplayNonNegative + spatial-v1 shoulder/sRGB grading"
+      "method": "analytic room + exact G4 kernels + causticBounceField (U1 neutral/coloured-wall); Cauchy Snell forward splat + exact G4 Lambert kernel + prismCausticTerms (U1 prism); real V1 opticalWorld + traceEyePathSample + composeCausticSample (U1 bounce & U3 with screen-independent stratified spectral integration); exact G4 kernels + wetFilmCraftBsdf + Cauchy glass-sphere dispersion (U4); E2 projectDisplayNonNegative + spatial-v1 shoulder/sRGB grading"
+    }
+  },
+  "u3Meta": {
+    "gated-hybrid": {
+      "scene": "u3",
+      "panel": "gated-hybrid",
+      "camera": {
+        "position": [
+          0,
+          1.55,
+          2.35
+        ],
+        "target": [
+          0.05,
+          0.18,
+          0.3
+        ],
+        "fovY": 36
+      },
+      "lens": {
+        "center": [
+          0.05,
+          0.55,
+          1.15
+        ],
+        "radius": 0.3,
+        "bounds": {
+          "minX": 75,
+          "maxX": 171,
+          "minY": 58,
+          "maxY": 155
+        },
+        "segments": [
+          48,
+          32
+        ]
+      },
+      "causticCenter": [
+        0.08,
+        0.42
+      ],
+      "causticRadius": 0.42,
+      "strataPerPixel": 1,
+      "causticPixels": 5563,
+      "fullSpectrumCorePixels": 5563,
+      "dispersionFringePixels": 0,
+      "rimExitPixels": 1836,
+      "offGridPixels": 831,
+      "eyePixels": 7399,
+      "causticHitLabels": [
+        "delta-event",
+        "diffuse-continuation",
+        "display-projection-e2",
+        "explicit-u-store-absent",
+        "lambert",
+        "linear-spectral-first",
+        "local-q-exact",
+        "patch-constant-bounce",
+        "refused-path",
+        "shading-leak",
+        "stage-3a-caustic-bounce",
+        "test"
+      ],
+      "rimExitLabels": [
+        "delta-event",
+        "diffuse-continuation",
+        "display-projection-e2",
+        "explicit-u-store-absent",
+        "lambert",
+        "linear-spectral-first",
+        "missing-response:q-point-uncovered",
+        "q-unavailable:q-point-uncovered",
+        "refused-path",
+        "roulette-tail",
+        "shading-leak",
+        "test",
+        "u-unavailable:u-store-absent"
+      ],
+      "nonLensLabels": [
+        "display-projection-e2",
+        "g3-only-fallback",
+        "linear-spectral-first",
+        "no-g4"
+      ],
+      "labels": [
+        "delta-event",
+        "diffuse-continuation",
+        "display-projection-e2",
+        "explicit-u-store-absent",
+        "g3-only-fallback",
+        "lambert",
+        "linear-spectral-first",
+        "local-q-exact",
+        "missing-response:q-point-uncovered",
+        "no-g4",
+        "patch-constant-bounce",
+        "q-unavailable:q-point-uncovered",
+        "refused-path",
+        "roulette-tail",
+        "shading-leak",
+        "stage-3a-caustic-bounce",
+        "test",
+        "u-unavailable:u-store-absent"
+      ],
+      "exposureEv": 0.5
+    },
+    "dispersive-replay": {
+      "scene": "u3",
+      "panel": "dispersive-replay",
+      "camera": {
+        "position": [
+          0,
+          1.55,
+          2.35
+        ],
+        "target": [
+          0.05,
+          0.18,
+          0.3
+        ],
+        "fovY": 36
+      },
+      "lens": {
+        "center": [
+          0.05,
+          0.55,
+          1.15
+        ],
+        "radius": 0.3,
+        "bounds": {
+          "minX": 75,
+          "maxX": 171,
+          "minY": 58,
+          "maxY": 155
+        },
+        "segments": [
+          48,
+          32
+        ]
+      },
+      "causticCenter": [
+        0.08,
+        0.42
+      ],
+      "causticRadius": 0.42,
+      "strataPerPixel": 12,
+      "causticPixels": 5601,
+      "fullSpectrumCorePixels": 5223,
+      "dispersionFringePixels": 421,
+      "rimExitPixels": 2176,
+      "offGridPixels": 1222,
+      "eyePixels": 7399,
+      "causticHitLabels": [
+        "delta-event",
+        "diffuse-continuation",
+        "dispersive-eye-suffix-replayed",
+        "display-projection-e2",
+        "explicit-u-store-absent",
+        "lambert",
+        "linear-spectral-first",
+        "local-q-exact",
+        "patch-constant-bounce",
+        "roulette-tail",
+        "signed-negative-lobe-preserved",
+        "single-dual-projection",
+        "spectral-wavelength-sampled",
+        "stage-3a-caustic-bounce",
+        "test",
+        "wavelength-continuous-suffix"
+      ],
+      "rimExitLabels": [
+        "delta-event",
+        "diffuse-continuation",
+        "display-projection-e2",
+        "explicit-u-store-absent",
+        "lambert",
+        "linear-spectral-first",
+        "missing-response:q-point-uncovered",
+        "q-unavailable:q-point-uncovered",
+        "refused-path",
+        "roulette-tail",
+        "shading-leak",
+        "spectral-wavelength-sampled",
+        "test",
+        "u-unavailable:u-store-absent"
+      ],
+      "nonLensLabels": [
+        "display-projection-e2",
+        "g3-only-fallback",
+        "linear-spectral-first",
+        "no-g4"
+      ],
+      "labels": [
+        "delta-event",
+        "diffuse-continuation",
+        "dispersive-eye-suffix-replayed",
+        "display-projection-e2",
+        "explicit-u-store-absent",
+        "g3-only-fallback",
+        "lambert",
+        "linear-spectral-first",
+        "local-q-exact",
+        "missing-response:q-point-uncovered",
+        "no-g4",
+        "patch-constant-bounce",
+        "q-unavailable:q-point-uncovered",
+        "refused-path",
+        "roulette-tail",
+        "shading-leak",
+        "signed-negative-lobe-preserved",
+        "single-dual-projection",
+        "spectral-wavelength-sampled",
+        "stage-3a-caustic-bounce",
+        "test",
+        "u-unavailable:u-store-absent",
+        "wavelength-continuous-suffix"
+      ],
+      "exposureEv": 0.5
+    },
+    "terminal-fallback": {
+      "scene": "u3",
+      "panel": "terminal-fallback",
+      "camera": {
+        "position": [
+          0,
+          1.55,
+          2.35
+        ],
+        "target": [
+          0.05,
+          0.18,
+          0.3
+        ],
+        "fovY": 36
+      },
+      "lens": {
+        "center": [
+          0.05,
+          0.55,
+          1.15
+        ],
+        "radius": 0.3,
+        "bounds": {
+          "minX": 75,
+          "maxX": 171,
+          "minY": 58,
+          "maxY": 155
+        },
+        "segments": [
+          48,
+          32
+        ]
+      },
+      "causticCenter": [
+        0.08,
+        0.42
+      ],
+      "causticRadius": 0.42,
+      "strataPerPixel": 12,
+      "causticPixels": 0,
+      "fullSpectrumCorePixels": 0,
+      "dispersionFringePixels": 0,
+      "rimExitPixels": 7399,
+      "offGridPixels": 0,
+      "eyePixels": 7399,
+      "causticHitLabels": [],
+      "rimExitLabels": [
+        "delta-event",
+        "display-projection-e2",
+        "explicit-u-store-absent",
+        "linear-spectral-first",
+        "refused-path",
+        "shading-leak",
+        "spectral-wavelength-sampled",
+        "terminal-depth-cap"
+      ],
+      "nonLensLabels": [
+        "display-projection-e2",
+        "g3-only-fallback",
+        "linear-spectral-first",
+        "no-g4"
+      ],
+      "labels": [
+        "delta-event",
+        "display-projection-e2",
+        "explicit-u-store-absent",
+        "g3-only-fallback",
+        "linear-spectral-first",
+        "no-g4",
+        "refused-path",
+        "shading-leak",
+        "spectral-wavelength-sampled",
+        "terminal-depth-cap"
+      ],
+      "exposureEv": 0.5
     }
   },
   "renders": {
@@ -2481,7 +2781,7 @@
       "neutral:separate-rgb-projection": {
         "width": 240,
         "height": 160,
-        "renderMs": 692.3999999761581,
+        "renderMs": 662.8000000715256,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2503,7 +2803,7 @@
       "neutral:bounded-display-projection": {
         "width": 240,
         "height": 160,
-        "renderMs": 885.8999999761581,
+        "renderMs": 824.0999999046326,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2520,7 +2820,7 @@
       "neutral:spectral-first": {
         "width": 240,
         "height": 160,
-        "renderMs": 782.3999999761581,
+        "renderMs": 726.3999999761581,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2542,7 +2842,7 @@
       "neutral:joint-composition": {
         "width": 240,
         "height": 160,
-        "renderMs": 1278.6000000238419,
+        "renderMs": 1163.6000000238419,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2564,7 +2864,7 @@
       "coloured-wall:separate-rgb-projection": {
         "width": 240,
         "height": 160,
-        "renderMs": 511.7999999523163,
+        "renderMs": 485.6999999284744,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2586,7 +2886,7 @@
       "coloured-wall:bounded-display-projection": {
         "width": 240,
         "height": 160,
-        "renderMs": 610.3000000715256,
+        "renderMs": 599.5,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2603,7 +2903,7 @@
       "coloured-wall:spectral-first": {
         "width": 240,
         "height": 160,
-        "renderMs": 508.89999997615814,
+        "renderMs": 495.7000000476837,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2625,7 +2925,7 @@
       "coloured-wall:joint-composition": {
         "width": 240,
         "height": 160,
-        "renderMs": 888,
+        "renderMs": 867.6000000238419,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2647,7 +2947,7 @@
       "prism:separate-rgb-projection": {
         "width": 240,
         "height": 160,
-        "renderMs": 511.60000002384186,
+        "renderMs": 495.10000002384186,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2669,7 +2969,7 @@
       "prism:bounded-display-projection": {
         "width": 240,
         "height": 160,
-        "renderMs": 674.8999999761581,
+        "renderMs": 642.8000000715256,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2686,7 +2986,7 @@
       "prism:spectral-first": {
         "width": 240,
         "height": 160,
-        "renderMs": 524.7999999523163,
+        "renderMs": 513.6999999284744,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2708,7 +3008,7 @@
       "prism:joint-composition": {
         "width": 240,
         "height": 160,
-        "renderMs": 541.1000000238419,
+        "renderMs": 509.90000009536743,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2730,7 +3030,7 @@
       "bounce:separate-rgb-projection": {
         "width": 240,
         "height": 160,
-        "renderMs": 126,
+        "renderMs": 110,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2752,7 +3052,7 @@
       "bounce:bounded-display-projection": {
         "width": 240,
         "height": 160,
-        "renderMs": 126.39999997615814,
+        "renderMs": 110.5,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2769,7 +3069,7 @@
       "bounce:spectral-first": {
         "width": 240,
         "height": 160,
-        "renderMs": 125,
+        "renderMs": 111.5,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2791,7 +3091,7 @@
       "bounce:joint-composition": {
         "width": 240,
         "height": 160,
-        "renderMs": 116.30000007152557,
+        "renderMs": 111.79999995231628,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2815,46 +3115,46 @@
       "gated-hybrid": {
         "width": 240,
         "height": 160,
-        "renderMs": 112.59999990463257,
+        "renderMs": 110.5,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            126.25208333333333,
-            123.61005208333333,
-            118.75481770833333
+            126.44005208333333,
+            123.77346354166667,
+            118.88611979166667
           ],
-          "meanNonBackgroundLuminance": 0.23115958256595737,
-          "meanNonBackgroundSaturation": 0.11240641103983703,
-          "stdLuminance": 0.1953963591579729,
+          "meanNonBackgroundLuminance": 0.23210949048135784,
+          "meanNonBackgroundSaturation": 0.11258765569864368,
+          "stdLuminance": 0.1966962012324155,
           "nonBackgroundFraction": 1
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 10.132057291666667,
-          "max": 244,
-          "fractionOver8": 0.142890625
+          "meanAbs": 7.862916666666667,
+          "max": 92,
+          "fractionOver8": 0.14447916666666666
         }
       },
       "dispersive-replay": {
         "width": 240,
         "height": 160,
-        "renderMs": 114.30000007152557,
+        "renderMs": 110.79999995231628,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            113.88661458333333,
-            118.496171875,
-            111.43643229166666
+            117.01901041666666,
+            116.77544270833333,
+            113.61450520833333
           ],
-          "meanNonBackgroundLuminance": 0.20022263231263251,
-          "meanNonBackgroundSaturation": 0.1818591814639101,
-          "stdLuminance": 0.13542329770925615,
+          "meanNonBackgroundLuminance": 0.1872435730043875,
+          "meanNonBackgroundSaturation": 0.09881150336536035,
+          "stdLuminance": 0.09794943459609874,
           "nonBackgroundFraction": 1
         }
       },
       "terminal-fallback": {
         "width": 240,
         "height": 160,
-        "renderMs": 111.5,
+        "renderMs": 111.70000004768372,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2868,9 +3168,9 @@
           "nonBackgroundFraction": 1
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 7.917291666666666,
-          "max": 157,
-          "fractionOver8": 0.13901041666666666
+          "meanAbs": 4.4745486111111115,
+          "max": 42,
+          "fractionOver8": 0.144609375
         }
       }
     },
@@ -2878,7 +3178,7 @@
       "lambert": {
         "width": 240,
         "height": 160,
-        "renderMs": 63,
+        "renderMs": 60.89999997615814,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2895,7 +3195,7 @@
       "lambertSpectral": {
         "width": 240,
         "height": 160,
-        "renderMs": 68.29999995231628,
+        "renderMs": 66.19999992847443,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2917,7 +3217,7 @@
       "coupledDry": {
         "width": 240,
         "height": 160,
-        "renderMs": 223.89999997615814,
+        "renderMs": 205.09999990463257,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2939,7 +3239,7 @@
       "coupledSpectral": {
         "width": 240,
         "height": 160,
-        "renderMs": 177.39999997615814,
+        "renderMs": 158.89999997615814,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2961,7 +3261,7 @@
       "coupledWetPorous": {
         "width": 240,
         "height": 160,
-        "renderMs": 99,
+        "renderMs": 94.09999990463257,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -2983,7 +3283,7 @@
       "coupledWetNonporous": {
         "width": 240,
         "height": 160,
-        "renderMs": 143.10000002384186,
+        "renderMs": 126.79999995231628,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -3005,7 +3305,7 @@
       "charlie": {
         "width": 240,
         "height": 160,
-        "renderMs": 201.39999997615814,
+        "renderMs": 190.30000007152557,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -3027,7 +3327,7 @@
       "charlieSpectral": {
         "width": 240,
         "height": 160,
-        "renderMs": 126.59999990463257,
+        "renderMs": 116.20000004768372,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
@@ -3049,23 +3349,23 @@
       "dispersive": {
         "width": 240,
         "height": 160,
-        "renderMs": 620,
+        "renderMs": 572.6000000238419,
         "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            146.04852156514005,
-            145.59598710538017,
-            146.4408626056025
+            146.0182940391459,
+            145.56822731316726,
+            146.40669483985766
           ],
-          "meanNonBackgroundLuminance": 0.33716105767799254,
-          "meanNonBackgroundSaturation": 0.2081987805855355,
-          "stdLuminance": 0.21902301014135564,
-          "nonBackgroundFraction": 0.4685416666666667
+          "meanNonBackgroundLuminance": 0.3371322560435092,
+          "meanNonBackgroundSaturation": 0.2087133274235444,
+          "stdLuminance": 0.2190242937875508,
+          "nonBackgroundFraction": 0.4683333333333333
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 24.492265625,
-          "max": 190,
-          "fractionOver8": 0.4740625
+          "meanAbs": 23.997109375,
+          "max": 209,
+          "fractionOver8": 0.46825520833333334
         }
       }
     }

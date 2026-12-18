@@ -10,9 +10,9 @@ or 6a.
 | File | Contents |
 | --- | --- |
 | `u1-contact-sheet.png` | 4 matched U1 scenes (neutral, coloured wall, prism on coloured wall, bounce) × 4 colour policies = 16 CPU-raytraced 240×160 optical frames with matched physical Y (CIE 1931 observer and Rec.709, printed to 4 decimals), display luminance, saturation, attribution, eval/raytrace timings and pixel delta versus the bounded-display baseline. |
-| `u3-contact-sheet.png` | 3 CPU-raytraced 240×160 frames of the same lens-and-room scene (full gated hybrid, full dispersive replay, labelled terminal fallback) plus matched missing energy, display luminance, CPU trace time, payload bytes, U-store bytes, caustic pixel counts and raytrace labels. |
-| `u4-contact-sheet.png` | 3 × 3 CPU-raytraced 240×160 frames on identical sphere geometry: Lambert RGB, Lambert crossed spectral, coupled dielectric dry, coupled crossed spectral, coupled wet porous, coupled wet nonporous, Charlie RGB, Charlie crossed spectral and dispersive replay (Cauchy glass sphere); each with linear/display values, graded sRGB8, measured limits, alternatives and recommended disposition, plus a structured summary table of measured limits/alternatives (no raw JSON dump). |
-| `visual-evidence.json` | Compact matched data: U1 scene/policy values, U3 missing/timing/memory fields, U4 family/field values and crossed-field gaps, all image metrics (including mean non-background linear luminance), pixel deltas, per-panel `displayScale` in `renders` (all `1.0000`), eval/raytrace timings, all 27 evidence/render gates, status and recommendations (no embedded images). |
+| `u3-contact-sheet.png` | 3 CPU-raytraced 240×160 frames of the same V1 lens-and-room scene (48×32 sphere tessellation): full gated hybrid (1 sample/px), full dispersive replay (screen-independent 12-stratum wavelength integration), and labelled terminal fallback (`maxDepth: 1`, 12 strata); plus matched missing energy, display luminance, CPU trace time, payload bytes, U-store bytes, core/fringe/caustic/rim-miss pixel counts and separated caustic-hit vs grazing-rim labels. |
+| `u4-contact-sheet.png` | 3 × 3 CPU-raytraced 240×160 frames on identical `[0, 0, 0]` sphere geometry: Lambert RGB, Lambert crossed spectral, coupled dielectric dry, coupled crossed spectral, coupled wet porous, coupled wet nonporous, Charlie RGB, Charlie crossed spectral and dispersive replay (Cauchy glass sphere); each with linear/display values, graded sRGB8, measured limits, alternatives and recommended disposition, plus a structured summary table of measured limits/alternatives (no raw JSON dump). |
+| `visual-evidence.json` | Compact matched data: U1 scene/policy values, U3 missing/timing/memory fields and `u3Meta` (strata, core/fringe/caustic/rim-miss counts and separated label sets), U4 family/field values and crossed-field gaps, all image metrics (including mean non-background linear luminance), pixel deltas, per-panel `displayScale` in `renders` (all `1.0000`), eval/raytrace timings, all 28 evidence/render gates, status and recommendations (no embedded images). |
 
 ## Reproduction (repo root)
 
@@ -26,8 +26,8 @@ The visual driver runs the deterministic qualification harness in Node (37 guard
 28 CPU-raytraced 2D optical frames through the real G3/G4 evaluators in `optical-frames.ts`,
 rasterizes the three contact sheets in headless Chromium (sheet layout only; no WebGL/GPU),
 writes the compact JSON, and exits non-zero if any harness guard, evidence gate or render gate
-fails. The run recorded here passed 37/37 harness guards and 27/27 gates (12 evidence gates
-+ 15 render gates).
+fails. The run recorded here passed 37/37 harness guards and 28/28 gates (12 evidence gates
++ 16 render gates).
 
 ## Render path and limits
 
@@ -43,30 +43,47 @@ fails. The run recorded here passed 37/37 harness guards and 27/27 gates (12 evi
   hardware-GPU or WebGPU qualification, and the panels are deterministic CPU qualification
   renders, not Grand Hall acceptance images.
 - **What the panels depict (honest framing):**
-  - U1 neutral: CPU-raytraced neutral room with sphere and cube. Coloured-wall:
-    CPU-raytraced coloured Lambert wall room with sphere and cube. Prism on coloured wall:
-    CPU-raytraced prism and wall with a real Cauchy-refracted spectral band and RGB-boundary
-    control. Bounce: CPU-raytraced V1 floor/box corner with separate retained-Q and explicit-U
-    receiver grids traced through `traceEyePathSample` and composed with `composeCausticSample`.
-  - U3: CPU-raytraced V1 lens-and-room scene (`traceEyePathSample` + `composeCausticSample`).
-    `gated-hybrid` uses the constant-IOR 1.55 lens and state-gated retained-Q caustic;
-    `dispersive-replay` uses the Cauchy lens (`a = 1.5, b = 0.02`) with spectral-eye-suffix
-    quadrature replay; `terminal-fallback` uses the Cauchy world with `maxDepth: 1` and the
-    labelled `terminal-depth-cap` omission. The localized caustic is visible in the two full
-    panels and disappears in the terminal panel while the ordinary room, lens and shadow stay
-    identical.
-  - U4: all 9 panels ray-traced against the actual G4 evaluators on one identical sphere
-    geometry (Lambert diffuse; coupled dielectric with wet porous/nonporous using
-    `wetFilmCraftBsdf`/`resolveDiffuseKernel`; Charlie sheen; crossed 450/520/620 nm spectral
-    fields; dispersive Cauchy glass sphere with spectral-eye-suffix replay), so `Δpx vs
-    Lambert` and visual inspection compare material/spectral response only.
+  - U1 neutral & coloured-wall: analytic room geometry (`roomHit`) + exact G4 response
+    kernels (`resolveDiffuseKernel`, `evaluateRgbKernel`, `exactSpectralScalar`), with
+    analytic Gaussian `causticBounceField` terms in `joint-composition`. (No V1
+    `opticalWorld` or `traceEyePathSample` is used on those two columns.)
+  - U1 prism on coloured wall: Cauchy Snell forward splat onto a 160×110 wall grid + exact
+    G4 Lambert kernel + analytic prism glass & `prismCausticTerms` in `joint-composition`,
+    showing the dispersed red-to-violet band versus the RGB-boundary control. (No V1
+    `opticalWorld` or `traceEyePathSample` is used on the prism column.)
+  - U1 bounce: real V1 floor/box `opticalWorld` with separate retained-Q and explicit-U
+    receiver grids traced through `traceEyePathSample` and composed with
+    `composeCausticSample` (analytic `bouncePrimaryHit` for the ordinary room shading).
+  - U3: real V1 lens-and-room `opticalWorld` (floor + 48×32 glass lens sphere) traced
+    through `traceEyePathSample` + `composeCausticSample` on lens pixels (analytic
+    `u3LensOrdinary`/`u3Shade` for the ordinary background). `gated-hybrid` uses the
+    constant-IOR 1.55 lens (1 sample/px) and state-gated retained-Q caustic;
+    `dispersive-replay` uses the Cauchy lens (`a = 1.5, b = 0.02`) with screen-independent
+    12-stratum spectral-eye-suffix quadrature replay per lens pixel (`u_k = (k + 0.5) / 12`
+    on the wavelength draw and `0.5` on subsequent Fresnel/continuation draws via
+    `wavelengthSampler`, matching `gated-hybrid`, averaging linear channels across strata);
+    `terminal-fallback` uses the same 12 strata on the Cauchy world with `maxDepth: 1` and
+    the labelled `terminal-depth-cap` omission. The localized caustic integrates cleanly
+    inside the full-spectrum core with natural chromatic dispersion fringes at the caustic
+    boundary where Cauchy-refracted wavelengths cross `U3_CAUSTIC_RADIUS`, and disappears in
+    the terminal panel while the ordinary room, lens and shadow stay identical. Card labels
+    separate qualified caustic hits from grazing-rim / off-grid exits.
+  - U4: all 9 panels ray-traced on identical `[0, 0, 0]` analytic sphere geometry. The 8
+    BSDF spheres evaluate exact G4 kernels (`resolveDiffuseKernel`, `evaluateRgbKernel`,
+    `exactSpectralScalar`, `wetFilmCraftBsdf`) for Lambert, coupled dielectric (dry, wet
+    porous, wet nonporous), Charlie sheen and crossed 450/520/620 nm spectral fields; the
+    dispersive glass sphere traces Cauchy Snell refraction/TIR + `fresnelDielectric` +
+    `projection(λ)` over 400–700 nm (while its matched numeric row comes from the harness
+    `spectral-eye-suffix` replay), so `Δpx vs Lambert` and visual inspection compare
+    material/spectral response only.
 - All panels use the shared exposure EV 0.5 and `displayScale` `1.0000`; captions and
   `visual-evidence.json` (`renders.*.displayScale`) record it.
 - Timings are in-process wall time: U1 policy evaluation averages ~7 µs per panel
   (evaluation math only, not full path trace); CPU raytrace frame times are recorded per
-  panel in the JSON (U1 ~0.1–1.3 s per frame, U3 ~115 ms per frame, U4 63–620 ms per frame;
+  panel in the JSON (U1 ~0.1–1.2 s per frame, U3 ~111–112 ms pixel-buffer pass with the
+  12-stratum `traceEyePathSample` loop accounting for ~50 s total, U4 61–573 ms per frame;
   host-dependent). U3 CPU trace is the median of 7 warmed in-process `traceEyePathSample`
-  calls on the real V1 fixture (recorded here 0.201 ms full replay vs 0.141 ms terminal;
+  calls on the real V1 fixture (recorded here 0.163 ms full replay vs 0.021 ms terminal;
   short CPU wall-time medians vary per run).
   Values vary with the host.
 - Memory in the JSON is deterministic UTF-8 JSON payload bytes of the returned sample
@@ -138,15 +155,15 @@ Fixed ordinary control `[0.2000, 0.1800, 0.1500]` is held equal in every panel.
 
 | Panel / metric | Value |
 | --- | --- |
-| Full gated-hybrid linear / display | `[0.7411, 1.2304, 1.7097]` / `[0.7411, 1.2304, 1.7097]`, display Y 1.1610, payload 1757 B; labels `test`, `lambert`, `local-q-exact`, `patch-constant-bounce`, `stage-3a-caustic-bounce`, `diffuse-continuation`; `terms.explicitU` is `[0, 0, 0]` and this panel emits no `explicit-u-fallback`/`explicit-u-only` label; shared exposure EV 0.5, `displayScale` 1.0000, mean non-bg linear luminance 0.231, caustic pixels 5494 |
-| Full dispersive replay linear / display | `[0.2953, 0.2231, 0.1473]` / `[0.2953, 0.2231, 0.1473]`, display Y 0.2330, `displayScale` 1.0000, mean non-bg linear luminance 0.200, caustic pixels 5339, labels include `dispersive-eye-suffix-replayed`, `single-dual-projection`, `wavelength-continuous-suffix` |
-| Labelled terminal fallback linear / display | `[0.2000, 0.1800, 0.1500]` / `[0.2000, 0.1800, 0.1500]`, display Y 0.1821, `displayScale` 1.0000, mean non-bg linear luminance 0.168, caustic pixels 0, payload 799 B, labels `explicit-u-store-absent`, `spectral-wavelength-sampled`, `delta-event`, `terminal-depth-cap`, `qualified: false` |
+| Full gated-hybrid linear / display | `[0.7411, 1.2304, 1.7097]` / `[0.7411, 1.2304, 1.7097]`, display Y 1.1610, payload 1757 B; labels `test`, `lambert`, `local-q-exact`, `patch-constant-bounce`, `stage-3a-caustic-bounce`, `diffuse-continuation`; `terms.explicitU` is `[0, 0, 0]` and this panel emits no `explicit-u-fallback`/`explicit-u-only` label; shared exposure EV 0.5, `displayScale` 1.0000, mean non-bg linear luminance 0.232, 1 sample/px, caustic pixels 5563 (core 5563, fringe 0), rim/miss 1836 (off-grid 831) |
+| Full dispersive replay linear / display | `[0.2953, 0.2231, 0.1473]` / `[0.2953, 0.2231, 0.1473]`, display Y 0.2330, `displayScale` 1.0000, mean non-bg linear luminance 0.187, 12 strata/px (screen-independent), caustic pixels 5601 (core 5223, fringe 421), rim/miss 2176 (off-grid 1222), labels include `dispersive-eye-suffix-replayed`, `single-dual-projection`, `wavelength-continuous-suffix` |
+| Labelled terminal fallback linear / display | `[0.2000, 0.1800, 0.1500]` / `[0.2000, 0.1800, 0.1500]`, display Y 0.1821, `displayScale` 1.0000, mean non-bg linear luminance 0.168, 12 strata/px, caustic pixels 0 (core 0, fringe 0), rim/miss 7399 (off-grid 0), payload 799 B, labels `explicit-u-store-absent`, `spectral-wavelength-sampled`, `delta-event`, `terminal-depth-cap`, `qualified: false` |
 | Missing linear (full replay − terminal) | `[0.0953, 0.0431, -0.0027]` |
 | Omitted-mass bound | 0.4061 |
 | Display luminance gap | 0.2330 vs 0.1821 → 21.84% relative gap |
-| Rendered difference | mean \|ΔsRGB\| 7.917, max 157, 13.9% of pixels differ by >8 levels; terminal mean non-bg linear luminance 0.168 < replay 0.200 |
-| Localized caustic loss | ROI 5271 px (ΔsRGB > 8; 20.9% of frame bounds), mean linear luminance drops 0.237 (0.447 → 0.210), outside-ROI mean \|ΔsRGB\| 0.013; gated-hybrid vs replay mean \|ΔsRGB\| 10.13 (max 244) |
-| CPU trace median (7 warmed calls) | 0.201 ms full replay vs 0.141 ms terminal (real V1 fixture; CPU wall time, varies per run) |
+| Rendered difference | mean \|ΔsRGB\| 4.475, max 42, 14.5% of pixels differ by >8 levels; terminal mean non-bg linear luminance 0.168 < replay 0.187 |
+| Localized caustic loss | ROI 5519 px (ΔsRGB > 8; 17.9% of frame bounds), mean linear luminance drops 0.136 (0.352 → 0.216), outside-ROI mean \|ΔsRGB\| 0.008; gated-hybrid vs replay mean \|ΔsRGB\| 7.863 (max 92) |
+| CPU trace median (7 warmed calls) | 0.163 ms full replay vs 0.021 ms terminal (real V1 fixture; CPU wall time, varies per run) |
 | Payload bytes | 2079 B full replay sample vs 799 B terminal sample; real V1 U store 1706 B (gated hybrid) |
 
 U3 `terms` are additive on every panel: `ordinary + retainedQ + explicitU + spectral = combined`
@@ -173,20 +190,20 @@ decides any default that sacrifices coverage.
 | `coupledWetNonporous` | Coupled dielectric | RGB / wet nonporous | 0.2670, 0.2440, 0.2048 | 0.2670, 0.2440, 0.2048 | 141, 135, 125 | 0.246 | — | 6.59 |
 | `charlie` | Charlie sheen | RGB / field-matched lowrank-24 | 0.2469, 0.2303, 0.2003 | 0.2469, 0.2303, 0.2003 | 136, 132, 124 | 0.232 | — | 9.03 |
 | `charlieSpectral` | Charlie sheen | crossed 450/520/620 nm | 0.3272, 0.2712, 0.2992 | 0.3272, 0.2712, 0.2992 | 155, 142, 149 | 0.285 | 25.2% | 24.15 |
-| `dispersive` | Dispersive eye suffix | real V1 spectral replay | 0.2953, 0.2231, 0.1473 | 0.2953, 0.2231, 0.1473 | 148, 130, 107 | 0.233 | — | 24.49 |
+| `dispersive` | Dispersive eye suffix | real V1 spectral replay | 0.2953, 0.2231, 0.1473 | 0.2953, 0.2231, 0.1473 | 148, 130, 107 | 0.233 | — | 24.00 |
 
 All 9 panels are qualified, additive attribution is exact within 1e-12
 (`ordinary + retainedQ + explicitU + spectral = combined`, with `terms.spectral = [0, 0, 0]`
 on every U4 panel), crossed-field samples use the real V1 U-store spectral events, and all
-9 panels are CPU-raytraced against the actual G4 evaluators on one identical sphere geometry
-(Lambert diffuse; coupled dielectric with wet film roughness/coat via `wetFilmCraftBsdf` and
-`resolveDiffuseKernel`; Charlie sheen; dispersive Cauchy glass sphere). All 9 panels are
-non-uniform and differ from Lambert by mean |ΔsRGB| 3.56–24.49 (material/spectral response
-only, no silhouette change). The dispersive frame has `4191` saturated pixels across all
-`12` hue buckets (blue/violet `402` px) versus Lambert `8` buckets (blue/violet `0` px),
-making the chromatic dispersion visible; the `u4-render-dispersive-chromatic-visible` gate
-checks this. The U4 sheet renders a structured summary table of limits/alternatives; the
-`u4-no-raw-json-dump` gate rejects raw JSON text.
+9 panels are CPU-raytraced on identical `[0, 0, 0]` sphere geometry (the 8 BSDF spheres
+evaluate exact G4 kernels and `wetFilmCraftBsdf`; the dispersive panel traces a Cauchy Snell
+glass sphere over 400–700 nm while its matched numeric row comes from the harness
+`spectral-eye-suffix` replay). All 9 panels are non-uniform and differ from Lambert by mean
+|ΔsRGB| 3.56–24.15 (material/spectral response only, no silhouette change). The dispersive
+frame has `4203` saturated pixels across all `12` hue buckets (blue/violet `409` px) versus
+Lambert `8` buckets (blue/violet `0` px), making the chromatic dispersion visible; the
+`u4-render-dispersive-chromatic-visible` gate checks this. The U4 sheet renders a structured
+summary table of limits/alternatives; the `u4-no-raw-json-dump` gate rejects raw JSON text.
 
 Measured limits and alternatives (full values in `visual-evidence.json` under `f8`, `f13`,
 `wetAdmission`):
@@ -228,12 +245,12 @@ Measured limits and alternatives (full values in `visual-evidence.json` under `f
 
 ## Gates
 
-27/27 gates passed in the recorded run: 12 matched evidence gates (U1 scene/policy count,
+28/28 gates passed in the recorded run: 12 matched evidence gates (U1 scene/policy count,
 report parity, display projection feasibility, prism response-order gap, signed wall lobe,
 U3 state-gated qualification, U3 missing energy/resources, U4 nine qualified panels, U4
 crossed spectral fields, no `linear-spectral-first` on separate RGB projection panels,
 additive attribution parity on every U1/U3/U4 panel, and U4 descriptor material parameters)
-and 15 render gates:
+and 16 render gates:
 
 1. `render-path-cpu-raytrace` — backend `cpu-raytrace`, shared exposure EV 0.5, 240×160
    frames through the real G3/G4 evaluators, no WebGL/GPU.
@@ -248,20 +265,24 @@ and 15 render gates:
    428 px, blue/violet 1231 px, ordered x-centroids (min gap 6.5 px), chromatic bounds 11.0%
    of frame.
 7. `u1-render-joint-visible` — bounce joint vs bounded baseline mean |ΔsRGB| 36.423.
-8. `u3-render-missing-energy-visible` — terminal vs replay mean |ΔsRGB| 7.917 (max 157,
-   >8 13.9%).
-9. `u3-render-localized-caustic-loss` — ROI 5271 px (20.9% bounds), linear luminance drop
-   0.237 (0.447 → 0.210), outside-ROI mean |ΔsRGB| 0.013, caustic pixels hybrid 5494 /
-   replay 5339 / terminal 0.
-10. `render-nonbackground-luminance-sanity` — finite mean non-bg linear luminance in (0,1],
+8. `u3-render-missing-energy-visible` — terminal vs replay mean |ΔsRGB| 4.475 (max 42,
+   >8 14.5%).
+9. `u3-render-localized-caustic-loss` — ROI 5519 px (17.9% bounds), linear luminance drop
+   0.136 (0.352 → 0.216), outside-ROI mean |ΔsRGB| 0.008, caustic pixels hybrid 5563 /
+   replay 5601 / terminal 0.
+10. `u3-dispersive-multiwavelength-integration` — replay/terminal 12 strata/px
+    (screen-independent `u_k = (k + 0.5) / 12`), full-spectrum core 5223 px, dispersion
+    fringe 421 px, caustic 5601 px, rim/miss 2176 px (off-grid 1222 px).
+11. `render-nonbackground-luminance-sanity` — finite mean non-bg linear luminance in (0,1]
+    satisfying Jensen convexity (`>= linearized mean sRGB - 1e-3`, max shortfall `0.00e+0`),
     saturation in [0,1], non-background fraction in (0,1] on all 28 panels.
-11. `u3-render-terminal-darker-than-replay` — terminal mean non-bg linear luminance 0.168 <
-    dispersive replay 0.200; replay saturated pixels 5163 across 10 hue buckets.
-12. `u4-render-panels-nonuniform` — 9 U4 raytraced panels non-uniform.
-13. `u4-render-family-separation-visible` — U4 vs Lambert mean |ΔsRGB| range 3.564–24.492.
-14. `u4-render-dispersive-chromatic-visible` — dispersive sphere 4191 saturated pixels across
-    12 hue buckets (blue/violet 402 px) vs Lambert 8 buckets (blue/violet 0 px).
-15. `u4-no-raw-json-dump` — U4 sheet has a structured summary table with all four families
+12. `u3-render-terminal-darker-than-replay` — terminal mean non-bg linear luminance 0.168 <
+    dispersive replay 0.187; replay saturated pixels 74 across 3 hue buckets.
+13. `u4-render-panels-nonuniform` — 9 U4 raytraced panels non-uniform.
+14. `u4-render-family-separation-visible` — U4 vs Lambert mean |ΔsRGB| range 3.564–24.147.
+15. `u4-render-dispersive-chromatic-visible` — dispersive sphere 4203 saturated pixels across
+    12 hue buckets (blue/violet 409 px) vs Lambert 8 buckets (blue/violet 0 px).
+16. `u4-no-raw-json-dump` — U4 sheet has a structured summary table with all four families
     and no raw JSON text.
 
 The driver exits non-zero on any failed gate, any failed harness guard, or any page error.

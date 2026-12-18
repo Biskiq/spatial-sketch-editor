@@ -2,14 +2,22 @@
  * G4 Stage 4c · CPU raytraced 2D optical frames for the U1/U3/U4 contact
  * sheets.
  *
- * Every pixel is traced through the real G3/G4 evaluators: V1 optical scene
- * queries and `traceEyePathSample` for the real floor/bounce fixtures,
- * `resolveDiffuseKernel`/`evaluateRgbKernel`/`exactSpectralScalar` for the
- * exact G4 response kernels, `cauchyRefractiveIndex` + Snell refraction for
- * prism/lens dispersion, `joinDispersiveEyeSuffix`/`replayDispersiveEyeSuffix`
- * for common-node dispersive replay, `composeCausticSample` for signed linear
- * composition, and `projectDisplayNonNegative` for the labelled E2 display
- * projection. One shared exposure EV and the calibrated `spatial-v1` shoulder
+ * Every pixel is traced through the real G3/G4 evaluators:
+ * - U1 neutral & coloured-wall: analytic room geometry (`roomHit`) + exact G4
+ *   response kernels (`resolveDiffuseKernel`/`evaluateRgbKernel`/`exactSpectralScalar`),
+ *   with analytic Gaussian `causticBounceField` terms in `joint-composition`.
+ * - U1 prism on coloured wall: Cauchy Snell forward splat onto a wall grid +
+ *   exact G4 Lambert kernel + analytic prism glass & `prismCausticTerms`.
+ * - U1 bounce & U3 lens-and-room: real V1 `opticalWorld` + `queryOpticalScene`
+ *   + `traceEyePathSample` (`buildGridQProvider`, `buildGridUStore`) +
+ *   `composeCausticSample`, with screen-independent multi-wavelength stratified
+ *   integration on U3 `dispersive-replay` and `terminal-fallback`.
+ * - U4 spheres: identical `[0, 0, 0]` analytic sphere geometry shaded with exact
+ *   G4 kernels (`wetFilmCraftBsdf` + `resolveDiffuseKernel`) plus a Cauchy Snell
+ *   glass sphere (`cauchyRefractiveIndex` + `fresnelDielectric` + `projection(λ)`
+ *   over 400–700 nm).
+ *
+ * One shared exposure EV and the calibrated `spatial-v1` shoulder
  * (`reproduction.ts`, the CPU statement of `spatial-shoulder.ts`) plus sRGB
  * transfer grade every panel. This module is pure CPU code; Chromium is used
  * only to lay out the returned buffers into contact sheets.
@@ -68,7 +76,7 @@ export const FRAME_H = 160;
 /** One shared documented exposure EV for all raytraced panels. */
 export const EXPOSURE_EV = 0.5;
 export const RAYTRACE_METHOD =
-	'CPU raytraced 2D optical frames: V1 scene queries + G4 response kernels + Cauchy Snell dispersion + spectral-eye-suffix common-node replay + composeCausticSample + E2 display projection + spatial-v1 shoulder/sRGB';
+	'CPU raytraced 2D optical frames: analytic rooms + exact G4 kernels + causticBounceField (U1 neutral/coloured-wall); Cauchy Snell forward splat + prismCausticTerms (U1 prism); real V1 opticalWorld + traceEyePathSample + composeCausticSample (U1 bounce & U3 with stratified multi-wavelength integration); exact G4 kernels + wetFilmCraftBsdf + Cauchy glass sphere (U4); E2 display projection + spatial-v1 shoulder/sRGB';
 
 const BACKGROUND_LINEAR: readonly [number, number, number] = [0.008, 0.008, 0.011];
 
@@ -416,7 +424,7 @@ function dispersiveGlassSpherePath(ray: Ray, center: Vec3, radius: number, wavel
 
 function renderU4DispersivePanel(): FrameOutput {
 	const camera = makeCamera([0, 0, 3.6], [0, 0, 0], 34);
-	const center: Vec3 = [0, 0.02, 0];
+	const center: Vec3 = [0, 0, 0];
 	const radius = 1;
 	const wavelengths: number[] = [];
 	for (let wavelength = 400; wavelength <= 700; wavelength += 5) wavelengths.push(wavelength);
@@ -1698,13 +1706,16 @@ function buildGridUStore(
 	return createUReceiverStore({ contract: 'g4-u-receiver-store/v1', identity: U_IDENTITY, entries });
 }
 
-function constantSampler(value: number): Sampler {
+function wavelengthSampler(firstDraw: number, restDraw = 0.5): Sampler {
+	let dim = 0;
 	return {
 		next() {
+			const value = dim === 0 ? firstDraw : restDraw;
+			dim += 1;
 			return value;
 		},
 		get dimension() {
-			return 0;
+			return dim;
 		},
 	};
 }
@@ -1735,6 +1746,10 @@ const U3_WALL_RHO: [number, number, number] = [0.44, 0.5, 0.58];
 const U3_CAUSTIC_CENTER: readonly [number, number] = [0.08, 0.42];
 const U3_CAUSTIC_RADIUS = 0.42;
 const U3_LAMPS = spectralBand(420, 680, 10, 1);
+/** Stratified wavelength samples per lens pixel on U3 dispersive/terminal panels (independent of screen x, y). */
+const U3_SPECTRAL_STRATA = 12;
+/** Smooth V1 sphere tessellation matching the analytic lens boundary. */
+const U3_LENS_SEGMENTS: readonly [number, number] = [48, 32];
 
 const U3_KEY_POSITION: Vec3 = [0.2, 2.4, 1.3];
 
@@ -1866,7 +1881,7 @@ export async function buildU3Frames(_report: unknown): Promise<Record<string, Fr
 		roughness: 0,
 	});
 	const makeLens = (material: ReturnType<typeof createOpticalSolidMaterial>) => {
-		const lens = new Mesh(new SphereGeometry(U3_LENS_RADIUS, 24, 16), material);
+		const lens = new Mesh(new SphereGeometry(U3_LENS_RADIUS, U3_LENS_SEGMENTS[0], U3_LENS_SEGMENTS[1]), material);
 		lens.uuid = 'stage-4c-u3-lens';
 		lens.position.set(U3_LENS_CENTER[0], U3_LENS_CENTER[1], U3_LENS_CENTER[2]);
 		return lens;
@@ -1938,14 +1953,23 @@ export async function buildU3Frames(_report: unknown): Promise<Record<string, Fr
 	})();
 	const panels = ['gated-hybrid', 'dispersive-replay', 'terminal-fallback'] as const;
 	type Panel = (typeof panels)[number];
+	const strataByPanel: Record<Panel, number> = {
+		'gated-hybrid': 1,
+		'dispersive-replay': U3_SPECTRAL_STRATA,
+		'terminal-fallback': U3_SPECTRAL_STRATA,
+	};
 	const linear = Object.fromEntries(
 		panels.map((panel) => [panel, new Float64Array(width * height * 3)]),
 	) as Record<Panel, Float64Array>;
-	const labelSets: Record<Panel, Set<string>> = {
+	const makeLabelMap = (): Record<Panel, Set<string>> => ({
 		'gated-hybrid': new Set(),
 		'dispersive-replay': new Set(),
 		'terminal-fallback': new Set(),
-	};
+	});
+	const labelSets = makeLabelMap();
+	const causticHitLabelSets = makeLabelMap();
+	const rimExitLabelSets = makeLabelMap();
+	const nonLensLabelSets = makeLabelMap();
 	const modeCounts: Record<Panel, number> = {
 		'gated-hybrid': 0,
 		'dispersive-replay': 0,
@@ -1956,8 +1980,94 @@ export async function buildU3Frames(_report: unknown): Promise<Record<string, Fr
 		'dispersive-replay': 0,
 		'terminal-fallback': 0,
 	};
-	const hiddenX = Math.max(1, lensBounds.maxX - lensBounds.minX);
-	const hiddenY = Math.max(1, lensBounds.maxY - lensBounds.minY);
+	const fullSpectrumCorePixels: Record<Panel, number> = {
+		'gated-hybrid': 0,
+		'dispersive-replay': 0,
+		'terminal-fallback': 0,
+	};
+	const dispersionFringePixels: Record<Panel, number> = {
+		'gated-hybrid': 0,
+		'dispersive-replay': 0,
+		'terminal-fallback': 0,
+	};
+	const rimExitPixels: Record<Panel, number> = {
+		'gated-hybrid': 0,
+		'dispersive-replay': 0,
+		'terminal-fallback': 0,
+	};
+	const offGridPixels: Record<Panel, number> = {
+		'gated-hybrid': 0,
+		'dispersive-replay': 0,
+		'terminal-fallback': 0,
+	};
+	const isOffGridLabel = (label: string): boolean =>
+		label === 'q-unavailable:q-point-uncovered' || label === 'missing-response:q-point-uncovered';
+	const recordSample = (
+		panel: Panel,
+		index: number,
+		ordinary: Rgb,
+		samples: readonly ReturnType<typeof traceEyePathSample>[],
+	): void => {
+		const strata = samples.length;
+		const inv = 1 / strata;
+		let sumR = 0;
+		let sumG = 0;
+		let sumB = 0;
+		let eyeSumR = 0;
+		let eyeSumG = 0;
+		let eyeSumB = 0;
+		let hitStrata = 0;
+		let missStrata = 0;
+		let anyGated = false;
+		let anyOffGrid = false;
+		for (let k = 0; k < strata; k += 1) {
+			const sample = samples[k]!;
+			const composed = composeCausticSample({
+				ordinary: mutableRgb(ordinary),
+				eye: sample,
+				d1: 'available',
+				spectralFirst: true,
+			});
+			const combined = composed.channels.combined;
+			sumR += combined[0];
+			sumG += combined[1];
+			sumB += combined[2];
+			eyeSumR += sample.radiance[0];
+			eyeSumG += sample.radiance[1];
+			eyeSumB += sample.radiance[2];
+			if (sample.mode === 'gated-hybrid') anyGated = true;
+			const eyeEnergy =
+				Math.abs(sample.radiance[0]) +
+				Math.abs(sample.radiance[1]) +
+				Math.abs(sample.radiance[2]);
+			// Use 1e-9 so far-red visible-tail strata (e.g. ~764 nm, energy ~3.5e-6)
+			// that genuinely hit the caustic grid count as hits while true zero misses do not.
+			const isHit = eyeEnergy > 1e-9;
+			if (isHit) hitStrata += 1;
+			else missStrata += 1;
+			const targetSet = isHit ? causticHitLabelSets[panel] : rimExitLabelSets[panel];
+			for (const label of sample.labels) {
+				labelSets[panel].add(label);
+				targetSet.add(label);
+				if (isOffGridLabel(label)) anyOffGrid = true;
+			}
+			for (const label of composed.coverage.labels) {
+				labelSets[panel].add(label);
+				targetSet.add(label);
+				if (isOffGridLabel(label)) anyOffGrid = true;
+			}
+		}
+		linear[panel][index] = sumR * inv;
+		linear[panel][index + 1] = sumG * inv;
+		linear[panel][index + 2] = sumB * inv;
+		if (anyGated) modeCounts[panel] += 1;
+		const meanEyeEnergy = (Math.abs(eyeSumR) + Math.abs(eyeSumG) + Math.abs(eyeSumB)) * inv;
+		if (meanEyeEnergy > 1e-5) causticPixels[panel] += 1;
+		if (hitStrata === strata) fullSpectrumCorePixels[panel] += 1;
+		else if (hitStrata > 0) dispersionFringePixels[panel] += 1;
+		if (missStrata > 0) rimExitPixels[panel] += 1;
+		if (anyOffGrid) offGridPixels[panel] += 1;
+	};
 	for (let y = 0; y < height; y += 1) {
 		for (let x = 0; x < width; x += 1) {
 			const ray = cameraRay(camera, x, y);
@@ -2003,9 +2113,9 @@ export async function buildU3Frames(_report: unknown): Promise<Record<string, Fr
 				: null;
 			const hitsLens =
 				glassOverlay && v1Hit !== null && v1Hit.status === 'hit' && v1Hit.hit.materialId === hybridLensMaterialId;
+			const index = (y * width + x) * 3;
 			if (!hitsLens) {
 				for (const panel of panels) {
-					const index = (y * width + x) * 3;
 					const composed = composeCausticSample({
 						ordinary: mutableRgb(ordinary),
 						eye: null,
@@ -2016,61 +2126,56 @@ export async function buildU3Frames(_report: unknown): Promise<Record<string, Fr
 					linear[panel][index] = combined[0];
 					linear[panel][index + 1] = combined[1];
 					linear[panel][index + 2] = combined[2];
-					for (const label of composed.coverage.labels) labelSets[panel].add(label);
+					for (const label of composed.coverage.labels) {
+						labelSets[panel].add(label);
+						nonLensLabelSets[panel].add(label);
+					}
 				}
 				continue;
 			}
-			const uX = Math.max(0, Math.min(1, (x - lensBounds.minX) / hiddenX));
-			const uY = Math.max(0, Math.min(1, (y - lensBounds.minY) / hiddenY));
-			const uniform = 0.1 + 0.65 * uX + 0.025 * (uY - 0.5);
-			const sampler = constantSampler(Math.max(0.0001, Math.min(0.9999, uniform)));
-			const samples: Record<Panel, ReturnType<typeof traceEyePathSample>> = {
-				'gated-hybrid': traceEyePathSample({
-					ctx: hybridCtx,
-					origin: ray.origin,
-					direction: ray.direction,
-					sampler: constantSampler(0.5),
-					pixelOwner: 'stage-4c-u3-gated-hybrid',
-					qProvider: hybridQ,
-				}),
-				'dispersive-replay': traceEyePathSample({
-					ctx: dispersiveCtx,
-					origin: ray.origin,
-					direction: ray.direction,
-					sampler,
-					pixelOwner: 'stage-4c-u3-dispersive-replay',
-					qProvider: dispersiveQ,
-					dispersiveReplay: replay,
-				}),
-				'terminal-fallback': traceEyePathSample({
-					ctx: dispersiveCtx,
-					origin: ray.origin,
-					direction: ray.direction,
-					sampler: constantSampler(Math.max(0.0001, Math.min(0.9999, uniform))),
-					pixelOwner: 'stage-4c-u3-terminal-fallback',
-					qProvider: dispersiveQ,
-					maxDepth: 1,
-				}),
-			};
-			for (const panel of panels) {
-				const sample = samples[panel];
-				const composed = composeCausticSample({
-					ordinary: mutableRgb(ordinary),
-					eye: sample,
-					d1: 'available',
-					spectralFirst: true,
-				});
-				const index = (y * width + x) * 3;
-				const combined = composed.channels.combined;
-				linear[panel][index] = combined[0];
-				linear[panel][index + 1] = combined[1];
-				linear[panel][index + 2] = combined[2];
-				for (const label of sample.labels) labelSets[panel].add(label);
-				for (const label of composed.coverage.labels) labelSets[panel].add(label);
-				if (sample.mode === 'gated-hybrid') modeCounts[panel] += 1;
-				const eyeEnergy = Math.abs(sample.radiance[0]) + Math.abs(sample.radiance[1]) + Math.abs(sample.radiance[2]);
-				if (eyeEnergy > 1e-5) causticPixels[panel] += 1;
+			// Screen-independent stratified spectral integration: u_k = (k + 0.5) / N across [0, 1).
+			// The first RNG draw selects the wavelength stratum; subsequent draws stay 0.5 to match
+			// gated-hybrid's deterministic Fresnel/continuation path.
+			const hybridSample = traceEyePathSample({
+				ctx: hybridCtx,
+				origin: ray.origin,
+				direction: ray.direction,
+				sampler: wavelengthSampler(0.5, 0.5),
+				pixelOwner: 'stage-4c-u3-gated-hybrid',
+				qProvider: hybridQ,
+			});
+			recordSample('gated-hybrid', index, ordinary, [hybridSample]);
+
+			const replaySamples: ReturnType<typeof traceEyePathSample>[] = [];
+			const terminalSamples: ReturnType<typeof traceEyePathSample>[] = [];
+			for (let k = 0; k < U3_SPECTRAL_STRATA; k += 1) {
+				const u = (k + 0.5) / U3_SPECTRAL_STRATA;
+				replaySamples.push(
+					traceEyePathSample({
+						ctx: dispersiveCtx,
+						origin: ray.origin,
+						direction: ray.direction,
+						sampler: wavelengthSampler(u, 0.5),
+						pixelOwner: 'stage-4c-u3-dispersive-replay',
+						qProvider: dispersiveQ,
+						dispersiveReplay: replay,
+					}),
+				);
+				terminalSamples.push(
+					traceEyePathSample({
+						ctx: dispersiveCtx,
+						origin: ray.origin,
+						direction: ray.direction,
+						sampler: wavelengthSampler(u, 0.5),
+						pixelOwner: 'stage-4c-u3-terminal-fallback',
+						qProvider: dispersiveQ,
+						dispersiveReplay: replay,
+						maxDepth: 1,
+					}),
+				);
 			}
+			recordSample('dispersive-replay', index, ordinary, replaySamples);
+			recordSample('terminal-fallback', index, ordinary, terminalSamples);
 		}
 	}
 	const buildFrame = (panel: Panel): FrameOutput =>
@@ -2089,11 +2194,19 @@ export async function buildU3Frames(_report: unknown): Promise<Record<string, Fr
 		scene: 'u3',
 		panel,
 		camera: U3_CAMERA_SPEC,
-		lens: { center: U3_LENS_CENTER, radius: U3_LENS_RADIUS, bounds: lensBounds },
+		lens: { center: U3_LENS_CENTER, radius: U3_LENS_RADIUS, bounds: lensBounds, segments: U3_LENS_SEGMENTS },
 		causticCenter: U3_CAUSTIC_CENTER,
 		causticRadius: U3_CAUSTIC_RADIUS,
+		strataPerPixel: strataByPanel[panel],
 		causticPixels: causticPixels[panel],
+		fullSpectrumCorePixels: fullSpectrumCorePixels[panel],
+		dispersionFringePixels: dispersionFringePixels[panel],
+		rimExitPixels: rimExitPixels[panel],
+		offGridPixels: offGridPixels[panel],
 		eyePixels: modeCounts[panel],
+		causticHitLabels: [...causticHitLabelSets[panel]].sort(),
+		rimExitLabels: [...rimExitLabelSets[panel]].sort(),
+		nonLensLabels: [...nonLensLabelSets[panel]].sort(),
 		labels: [...labelSets[panel]].sort(),
 		exposureEv: EXPOSURE_EV,
 	});
@@ -2464,7 +2577,7 @@ export async function renderBounceScene(): Promise<Record<string, FrameOutput>> 
 					ctx,
 					origin: ray.origin,
 					direction: ray.direction,
-					sampler: constantSampler(0.5),
+					sampler: wavelengthSampler(0.5, 0.5),
 					pixelOwner: 'stage-4c-u1-bounce',
 					qProvider,
 					uStore,

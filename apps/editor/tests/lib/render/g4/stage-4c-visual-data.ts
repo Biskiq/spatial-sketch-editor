@@ -877,7 +877,7 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 	const terminalDisplayY = u3Panels[2]!.displayLuminance;
 	const u3: U3VisualEvidence = {
 		fixture:
-			'real V1 floor gated-hybrid explicit U + real V1 cauchy-slab dispersive replay vs real V1 terminal-depth-cap fallback; fixed ordinary control [0.2, 0.18, 0.15]',
+			'real V1 floor gated-hybrid (retained-Q path; explicit U scored separately in harness) + real V1 cauchy-slab dispersive replay vs real V1 terminal-depth-cap fallback; fixed ordinary control [0.2, 0.18, 0.15]',
 		panels: u3Panels,
 		missing: {
 			omittedMassBound: u3Raw.terminal.omittedMassBound,
@@ -1177,7 +1177,7 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 
 	const recommendations = {
 		u1: 'Recommended for owner adjudication (owner acceptance pending): keep spectral-first linear composition with a separate labelled E2 non-negative display projection; retain separate RGB-boundary as comparison baseline only; do not project to RGB before response.',
-		u3: 'Recommended for owner adjudication (owner acceptance pending): keep full state-gated coverage (explicit-U fallback and dispersive suffix replay) as the qualified default; keep terminal-depth-cap clearly labelled and fail closed, never implicit.',
+		u3: 'Recommended for owner adjudication (owner acceptance pending): keep full state-gated coverage (state-gated retained-Q path and dispersive suffix replay; explicit U is qualified separately in the harness) as the qualified default; keep terminal-depth-cap clearly labelled and fail closed, never implicit.',
 		u4: {
 			lambert: 'Recommended for owner adjudication (owner acceptance pending): accept separable exact rank-1 Lambert; crossed spectral field qualified.',
 			coupled:
@@ -1209,7 +1209,7 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 			panelSize: [240, 160],
 			exposureEv: 0.5,
 			method:
-				'traceEyePathSample + composeCausticSample + evaluateExactResponse + evaluateExactKernelRgb + resolveDiffuseKernel + wetFilmCraftBsdf + Cauchy prism refraction + spectral-eye-suffix replay + E2 projectDisplayNonNegative + spatial-v1 shoulder/sRGB grading',
+				'analytic room + exact G4 kernels + causticBounceField (U1 neutral/coloured-wall); Cauchy Snell forward splat + exact G4 Lambert kernel + prismCausticTerms (U1 prism); real V1 opticalWorld + traceEyePathSample + composeCausticSample (U1 bounce & U3 with screen-independent stratified spectral integration); exact G4 kernels + wetFilmCraftBsdf + Cauchy glass-sphere dispersion (U4); E2 projectDisplayNonNegative + spatial-v1 shoulder/sRGB grading',
 		},
 	};
 }

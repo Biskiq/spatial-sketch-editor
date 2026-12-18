@@ -56,6 +56,7 @@ type VisualRunResult = {
 	readonly allGates: readonly VisualGate[];
 	readonly glRenderer: string;
 	readonly backend: string;
+	readonly u3Meta: Record<string, Record<string, unknown>>;
 };
 
 const BACKEND = 'cpu-raytrace';
@@ -655,13 +656,13 @@ function buildU1Sheet(
 		<header>
 			<div class="kicker">G4 Stage 4c · software-rendered U1 comparison contact sheet</div>
 			<h1>U1 · matched neutral, prism, coloured wall and bounce scenes across colour policies</h1>
-			<p>Every panel is a genuine CPU-raytraced 2D optical frame at ${FRAME_W}×${FRAME_H} with the shared exposure EV ${EXPOSURE_EV}, E2 <code>projectDisplayNonNegative</code> display projection and the spatial-v1 shoulder/sRGB grading. Frames are computed through the real G3/G4 evaluators in <code>optical-frames.ts</code> — <code>traceEyePathSample</code>, <code>composeCausticSample</code>, <code>evaluateExactResponse</code>, <code>evaluateExactKernelRgb</code>, <code>resolveDiffuseKernel</code>, Cauchy prism refraction and spectral-eye-suffix replay. There is no WebGL, no GPU path and no inspection-prop tinting. The prism panel shows a spatially dispersed red-to-violet band on the wall; the bounce scene traces a real V1 floor/box corner with retained-Q and explicit-U receiver grids.</p>
-			<p>Matched numeric evidence computes each U1 scene with the same real G4 response contracts (<code>evaluateExactResponse</code>, <code>projectDisplayNonNegative</code>, <code>spectralFirstDisplayOutput</code>) and real U1 baseline attribution. <code>Yobs</code> is observer CIE 1931 Y; <code>Y709</code> and <code>display Y</code> are Rec.709 linear luminance; <code>sat</code> is HSV saturation of the labelled E2 display projection. <code>Yobs</code> and <code>Y709</code> are reported to 4 decimals so small physical gaps stay visible. Physical Y comes from signed linear values before display projection, so a negative lobe can lower physical Y while the display image stays non-negative.</p>
+			<p>Every panel is a CPU-raytraced 2D optical frame at ${FRAME_W}×${FRAME_H} with the shared exposure EV ${EXPOSURE_EV}, E2 <code>projectDisplayNonNegative</code> display projection and spatial-v1 shoulder/sRGB grading (no WebGL, GPU or inspection-prop tinting). Neutral and coloured-wall rooms use analytic geometry + exact G4 kernels (with analytic Gaussian <code>causticBounceField</code> terms in joint composition); the prism column uses a Cauchy Snell forward splat onto a wall grid + exact G4 Lambert kernel (and analytic <code>prismCausticTerms</code> in joint composition); the bounce column uses a real V1 floor/box <code>opticalWorld</code> with retained-Q and explicit-U receiver grids traced through <code>traceEyePathSample</code> and composed with <code>composeCausticSample</code>.</p>
+			<p>Matched numeric evidence computes each U1 scene with the real G4 response contracts (<code>evaluateExactResponse</code>, <code>projectDisplayNonNegative</code>, <code>spectralFirstDisplayOutput</code>) and real U1 baseline attribution. <code>Yobs</code> is observer CIE 1931 Y; <code>Y709</code> and <code>display Y</code> are Rec.709 linear luminance; <code>sat</code> is HSV saturation of the labelled E2 display projection. <code>Yobs</code> and <code>Y709</code> are reported to 4 decimals so small physical gaps stay visible. Physical Y comes from signed linear values before display projection, so a negative lobe can lower physical Y while the display image stays non-negative.</p>
 		</header>
 		<div class="u1-grid">
 			<div></div>${scenesHtml}${rowsHtml}
 		</div>
-		<div class="disposition"><b>Observed matched results (not owner acceptance):</b> prisms: the response-order control RGB-boundary shows ${fmtVec(prismRgb.displayLinearRgb)} while spectral-first shows ${fmtVec(prismSpectral.displayLinearRgb)} (relative linear gap ${(Math.max(...prismRgb.linearRgb.map((v, i) => Math.abs(v - prismSpectral.linearRgb[i]))) / Math.max(1e-12, Math.hypot(...prismSpectral.linearRgb))).toFixed(3)}); raytraced panels differ by mean |ΔsRGB| ${f3(stats.prismResponseOrder.meanAbs)} full-frame and ${f3(stats.prismBandDelta.meanAbs)} inside the projected prisms band ROI (max ${stats.prismBandDelta.max.toFixed(0)}). The bounded display baseline and spectral-first share the E2 display projection ${fmtVec(prismBounded.displayLinearRgb)}, while physical Yobs differs (${f4(prismSpectral.physicalYObserver)} vs bounded ${f4(prismBounded.physicalYObserver)}). Prism spatial dispersion is visible in the spectral-first frame: red ${band.red.count} px, green ${band.green.count} px, blue/violet ${band.blue.count} px with ordered ${band.orderAxis}-centroids (min gap ${band.minSeparation.toFixed(1)} px, chromatic bounds ${(band.localizedFraction * 100).toFixed(1)}% of frame). Coloured-wall spectral-first keeps signed linear ${fmtVec(wall.panels.find((panel) => panel.policy === 'spectral-first')!.linearRgb)}; the bounded baseline projects it to ${fmtVec(wall.panels.find((panel) => panel.policy === 'bounded-display-projection')!.displayLinearRgb)}, and raytraced spectral-first vs RGB-boundary differs by mean |ΔsRGB| ${f3(stats.wallResponseOrder.meanAbs)}. Joint composition includes the matched ordinary + retained-Q + explicit-U terms (real U1 baselines); the bounce joint cell matches the harness combined ${fmtVec(bounceJoint.linearRgb)} (parity ${evidence.u1.matches.bounceJointVsReportCombinedMaxAbs.toExponential(2)}) and the raytraced joint panel differs from the bounded baseline by mean |ΔsRGB| ${f3(stats.bounceJoint.meanAbs)} (max ${stats.bounceJoint.max.toFixed(0)}).</div>
+		<div class="disposition"><b>Observed matched results (not owner acceptance):</b> prisms: the response-order control RGB-boundary shows ${fmtVec(prismRgb.displayLinearRgb)} while spectral-first shows ${fmtVec(prismSpectral.displayLinearRgb)} (relative linear gap ${(Math.max(...prismRgb.linearRgb.map((v, i) => Math.abs(v - prismSpectral.linearRgb[i]))) / Math.max(1e-12, Math.hypot(...prismSpectral.linearRgb))).toFixed(3)}); raytraced panels differ by mean |ΔsRGB| ${f3(stats.prismResponseOrder.meanAbs)} full-frame and ${f3(stats.prismBandDelta.meanAbs)} inside the projected prism band ROI (max ${stats.prismBandDelta.max.toFixed(0)}). The bounded display baseline and spectral-first share the E2 display projection ${fmtVec(prismBounded.displayLinearRgb)}, while physical Yobs differs (${f4(prismSpectral.physicalYObserver)} vs bounded ${f4(prismBounded.physicalYObserver)}). Prism spatial dispersion is visible in the spectral-first frame: red ${band.red.count} px, green ${band.green.count} px, blue/violet ${band.blue.count} px with ordered ${band.orderAxis}-centroids (min gap ${band.minSeparation.toFixed(1)} px, chromatic bounds ${(band.localizedFraction * 100).toFixed(1)}% of frame). Coloured-wall spectral-first keeps signed linear ${fmtVec(wall.panels.find((panel) => panel.policy === 'spectral-first')!.linearRgb)}; the bounded baseline projects it to ${fmtVec(wall.panels.find((panel) => panel.policy === 'bounded-display-projection')!.displayLinearRgb)}, and raytraced spectral-first vs RGB-boundary differs by mean |ΔsRGB| ${f3(stats.wallResponseOrder.meanAbs)}. Joint composition includes the matched ordinary + retained-Q + explicit-U terms (real U1 baselines); the bounce joint cell matches the harness combined ${fmtVec(bounceJoint.linearRgb)} (parity ${evidence.u1.matches.bounceJointVsReportCombinedMaxAbs.toExponential(2)}) and the raytraced joint panel differs from the bounded baseline by mean |ΔsRGB| ${f3(stats.bounceJoint.meanAbs)} (max ${stats.bounceJoint.max.toFixed(0)}).</div>
 		<div class="footer">
 			Matched fixture parities: prism spectral-first vs harness max abs ${evidence.u1.matches.prismSpectralFirstVsReportMaxAbs.toExponential(2)}; prism RGB-boundary vs harness ${evidence.u1.matches.prismRgbCollapsedVsReportMaxAbs.toExponential(2)}; bounce joint vs harness ${evidence.u1.matches.bounceJointVsReportCombinedMaxAbs.toExponential(2)}. Angular costs retained in JSON: lowrank-24 ${fmtNum(lowrank.bytes, 0)} B / ${fmtNum(lowrank.kernelCalls, 0)} kernel calls; bins-40x20 ${fmtNum(bins.bytes, 0)} B / ${fmtNum(bins.kernelCalls, 0)} kernel calls.<br/>
 			<b>Recommended disposition for owner adjudication (owner acceptance pending):</b> keep spectral-first linear composition with a separate labelled E2 non-negative display projection; retain the separate RGB-boundary control only as a comparison baseline; do not promote RGB projection before response. Implementation is complete; U1 remains pending owner acceptance.
@@ -680,7 +681,12 @@ function buildU3Sheet(
 		.map((panel) => {
 			const render = renders.u3[panel.id]!;
 			const meta = u3Meta[panel.id] ?? {};
-			const metaLabels = Array.isArray(meta.labels) ? (meta.labels as unknown[]).map(String) : [];
+			const causticHitLabels = Array.isArray(meta.causticHitLabels)
+				? (meta.causticHitLabels as unknown[]).map(String)
+				: [];
+			const rimExitLabels = Array.isArray(meta.rimExitLabels)
+				? (meta.rimExitLabels as unknown[]).map(String)
+				: [];
 			const full = panel.id !== 'terminal-fallback';
 			return `<article class="panel-card ${full ? 'full' : 'fallback'}">
 				<img src="${render.dataUrl}" alt="${esc(panel.label)}" />
@@ -691,9 +697,10 @@ function buildU3Sheet(
 					<div class="mono">Y709 ${f4(panel.physicalYRec709)} · display Y ${f3(panel.displayLuminance)} · sat ${f3(panel.saturation)}</div>
 					<div class="mono">${panel.traceMedianMs === null ? 'trace median: not separately timed (gated hybrid state-gated path; replay measurement shown)' : `trace median ${panel.traceMedianMs.toFixed(3)} ms`} · payload ${panel.payloadBytes} B</div>
 					<div class="mono">raytrace ${render.renderMs.toFixed(0)} ms · display scale ${render.displayScale.toFixed(3)}${render.pixelDeltaVsReference ? ` · Δpx vs replay ${f3(render.pixelDeltaVsReference.meanAbs)} (max ${render.pixelDeltaVsReference.max.toFixed(0)})` : ''} · image mean sRGB ${fmtVec(render.image.meanNonBackgroundSrgb, 1)} · mean non-bg linear lum ${f3(render.image.meanNonBackgroundLuminance)}</div>
-					<div class="mono">caustic pixels ${fmtNum(meta.causticPixels, 0)} · eye pixels ${fmtNum(meta.eyePixels, 0)} · exposure EV ${fmtNum(meta.exposureEv, 2)}</div>
+					<div class="mono">strata/px ${fmtNum(meta.strataPerPixel, 0)} · caustic px ${fmtNum(meta.causticPixels, 0)} (core ${fmtNum(meta.fullSpectrumCorePixels, 0)}, fringe ${fmtNum(meta.dispersionFringePixels, 0)}) · rim/miss px ${fmtNum(meta.rimExitPixels, 0)} (off-grid ${fmtNum(meta.offGridPixels, 0)}) · eye px ${fmtNum(meta.eyePixels, 0)} · EV ${fmtNum(meta.exposureEv, 2)}</div>
 					<div class="labels">numeric labels: ${esc(panel.labels.join(' · '))}</div>
-					<div class="labels">raytrace labels: ${esc(metaLabels.join(' · '))}</div>
+					<div class="labels">caustic-hit labels (${fmtNum(meta.causticPixels, 0)} px): ${causticHitLabels.length > 0 ? esc(causticHitLabels.join(' · ')) : 'none'}</div>
+					<div class="labels">grazing-rim / off-grid labels (${fmtNum(meta.rimExitPixels, 0)} px, off-grid ${fmtNum(meta.offGridPixels, 0)} px): ${rimExitLabels.length > 0 ? esc(rimExitLabels.join(' · ')) : 'none'}</div>
 					<p>${esc(panel.note)}</p>
 				</div>
 			</article>`;
@@ -706,7 +713,7 @@ function buildU3Sheet(
 		<header>
 			<div class="kicker">G4 Stage 4c · software-rendered U3 comparison contact sheet</div>
 			<h1>U3 · missing energy, rendered image, time and memory versus labelled terminal fallback</h1>
-			<p>All three panels are CPU-raytraced 2D optical frames at ${FRAME_W}×${FRAME_H} of the same real V1 lens-and-room scene with the shared exposure EV ${EXPOSURE_EV}. Each eye ray is traced through <code>traceEyePathSample</code> on the real V1 world (floor + glass lens sphere) and composed with <code>composeCausticSample</code>: gated-hybrid uses the constant-IOR 1.55 lens with the state-gated retained-Q caustic; dispersive-replay uses the Cauchy lens (<code>a = 1.5, b = 0.02</code>) with spectral-eye-suffix quadrature replay; terminal-fallback uses the Cauchy world with <code>maxDepth: 1</code> and the labelled <code>terminal-depth-cap</code> omission. The localized caustic is visible in the two full panels and disappears in the terminal panel while the ordinary room, lens and shadow stay identical. The fixed ordinary control term ${fmtVec([0.2, 0.18, 0.15])} is held equal in every numeric panel.</p>
+			<p>All three panels are CPU-raytraced 2D optical frames at ${FRAME_W}×${FRAME_H} of the same real V1 lens-and-room scene (${Array.isArray(replayMeta.lens && asRecord(replayMeta.lens).segments) ? (asRecord(replayMeta.lens).segments as number[]).join('×') : '48×32'} sphere tessellation) with shared exposure EV ${EXPOSURE_EV}. Each eye ray is traced through <code>traceEyePathSample</code> on the real V1 world (floor + glass lens sphere) and composed with <code>composeCausticSample</code>: gated-hybrid uses the constant-IOR 1.55 lens (1 sample/px) with the state-gated retained-Q caustic; dispersive-replay uses the Cauchy lens (<code>a = 1.5, b = 0.02</code>) with screen-independent ${fmtNum(replayMeta.strataPerPixel, 0)}-stratum spectral-eye-suffix quadrature replay per lens pixel (<code>u_k = (k + 0.5) / N</code>, averaging linear channels across strata); terminal-fallback uses the same ${fmtNum(terminalMeta.strataPerPixel, 0)} strata on the Cauchy world with <code>maxDepth: 1</code> and the labelled <code>terminal-depth-cap</code> omission. The localized caustic integrates cleanly inside the core with natural chromatic dispersion fringes where Cauchy-refracted wavelengths cross the caustic cutoff, and disappears in the terminal panel while the ordinary room, lens and shadow stay identical. Card labels separate qualified caustic hits from grazing-rim / off-grid exits. The fixed ordinary control term ${fmtVec([0.2, 0.18, 0.15])} is held equal in every numeric panel.</p>
 		</header>
 		<div class="two-col">${cards}</div>
 		<h2>Matched numeric comparison</h2>
@@ -855,7 +862,7 @@ function buildU4Sheet(evidence: VisualEvidence, renders: RenderMap, summary: U4S
 		<header>
 			<div class="kicker">G4 Stage 4c · software-rendered U4 comparison contact sheet</div>
 			<h1>U4 · independent qualification of Lambert, coupled dielectric diffuse and Charlie sheen</h1>
-			<p>All 9 panels are CPU-raytraced 2D optical frames at ${FRAME_W}×${FRAME_H} computed against the actual G4 evaluators with the shared exposure EV ${EXPOSURE_EV} and E2 <code>projectDisplayNonNegative</code> plus spatial-v1 shoulder/sRGB grading. Lambert, coupled dielectric diffuse (dry, wet porous, wet nonporous) and Charlie sheen use their real descriptor shading parameters through <code>evaluateExactResponse</code>, <code>evaluateExactKernelRgb</code>, <code>resolveDiffuseKernel</code> and <code>wetFilmCraftBsdf</code>; the crossed fields use the real 450/520/620 nm spectral events; the dispersive panel traces a Cauchy glass sphere with Snell dispersion and spectral-eye-suffix replay. All 9 panels use the identical sphere geometry so Δpx and visual inspection compare material/spectral response only. There is no WebGL, no GPU path and no inspection-prop tinting.</p>
+			<p>All 9 panels are CPU-raytraced 2D optical frames at ${FRAME_W}×${FRAME_H} computed against the actual G4 evaluators with the shared exposure EV ${EXPOSURE_EV} and E2 <code>projectDisplayNonNegative</code> plus spatial-v1 shoulder/sRGB grading. Lambert, coupled dielectric diffuse (dry, wet porous, wet nonporous) and Charlie sheen use their real descriptor shading parameters through <code>evaluateExactResponse</code>, <code>evaluateExactKernelRgb</code>, <code>resolveDiffuseKernel</code> and <code>wetFilmCraftBsdf</code>; the crossed fields use the real 450/520/620 nm spectral events; the dispersive panel traces a Cauchy glass sphere using <code>cauchyRefractiveIndex</code>, <code>fresnelDielectric</code>, Snell refraction/TIR and <code>projection(λ)</code> over 400–700 nm (while its matched numeric row comes from the harness <code>spectral-eye-suffix</code> replay). All 9 panels share the identical sphere geometry centered at <code>[0, 0, 0]</code> so Δpx and visual inspection compare material/spectral response only. There is no WebGL, no GPU path and no inspection-prop tinting.</p>
 		</header>
 		<div class="u4-grid">${cards}</div>
 		<h2>Measured limits, alternatives and recommended dispositions</h2>
@@ -1028,12 +1035,20 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 	const lambertImage = renders.u4['lambert']!.image;
 
 	const allRenderedEntries = [...u1Entries, ...u3Entries, ...u4Entries];
+	let maxConvexityViolation = 0;
 	const luminanceSanity = allRenderedEntries.every(([, entry]) => {
 		const m = entry.image;
+		const approxLuminance =
+			0.2126 * linearizeSrgb(m.meanNonBackgroundSrgb[0]) +
+			0.7152 * linearizeSrgb(m.meanNonBackgroundSrgb[1]) +
+			0.0722 * linearizeSrgb(m.meanNonBackgroundSrgb[2]);
+		const violation = approxLuminance - m.meanNonBackgroundLuminance;
+		if (violation > maxConvexityViolation) maxConvexityViolation = violation;
 		return (
 			Number.isFinite(m.meanNonBackgroundLuminance) &&
 			m.meanNonBackgroundLuminance > 0 &&
 			m.meanNonBackgroundLuminance <= 1 + 1e-9 &&
+			m.meanNonBackgroundLuminance >= approxLuminance - 1e-3 &&
 			Number.isFinite(m.meanNonBackgroundSaturation) &&
 			m.meanNonBackgroundSaturation >= 0 &&
 			m.meanNonBackgroundSaturation <= 1 + 1e-9 &&
@@ -1147,9 +1162,18 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 			detail: `ROI ${causticLoss.roiPixels} px (${(causticLoss.roiBoundsFraction * 100).toFixed(1)}% bounds) linear luminance drop ${f3(causticLoss.roiLuminanceDrop)} (${f3(causticLoss.roiReplayLuminance)} → ${f3(causticLoss.roiTerminalLuminance)}); outside-ROI mean |ΔsRGB| ${f3(causticLoss.outsideMeanSrgbDelta)}; caustic pixels hybrid ${fmtNum(hybridMeta.causticPixels, 0)} / replay ${fmtNum(replayMeta.causticPixels, 0)} / terminal ${fmtNum(terminalMeta.causticPixels, 0)}`,
 		},
 		{
+			name: 'u3-dispersive-multiwavelength-integration',
+			passed:
+				(num(replayMeta.strataPerPixel) ?? 0) >= 8 &&
+				(num(terminalMeta.strataPerPixel) ?? 0) >= 8 &&
+				(num(replayMeta.fullSpectrumCorePixels) ?? 0) > 0 &&
+				(num(replayMeta.causticPixels) ?? 0) > 0,
+			detail: `replay strata/px ${fmtNum(replayMeta.strataPerPixel, 0)} (terminal ${fmtNum(terminalMeta.strataPerPixel, 0)}), screen-independent u_k=(k+0.5)/N; full-spectrum core ${fmtNum(replayMeta.fullSpectrumCorePixels, 0)} px, dispersion fringe ${fmtNum(replayMeta.dispersionFringePixels, 0)} px, caustic ${fmtNum(replayMeta.causticPixels, 0)} px, rim/miss ${fmtNum(replayMeta.rimExitPixels, 0)} px (off-grid ${fmtNum(replayMeta.offGridPixels, 0)} px)`,
+		},
+		{
 			name: 'render-nonbackground-luminance-sanity',
 			passed: luminanceSanity,
-			detail: `mean non-background linear luminance is finite in (0, 1], saturation in [0, 1] and non-background fraction in (0, 1] on all ${panelCount} panels`,
+			detail: `mean non-background linear luminance is finite in (0, 1] and satisfies Jensen convexity (>= linearized mean sRGB - 1e-3; max shortfall ${maxConvexityViolation.toExponential(2)}), saturation in [0, 1] and non-background fraction in (0, 1] on all ${panelCount} panels`,
 		},
 		{
 			name: 'u3-render-terminal-darker-than-replay',
@@ -1186,7 +1210,7 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 	];
 	const allGates = [...evidence.gates, ...renderGates];
 	mountSheets(sheetsHtml);
-	return { evidence, renders, renderGates, allGates, glRenderer: RENDERER_LABEL, backend: BACKEND };
+	return { evidence, renders, renderGates, allGates, glRenderer: RENDERER_LABEL, backend: BACKEND, u3Meta };
 }
 
 declare global {

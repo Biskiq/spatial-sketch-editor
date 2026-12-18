@@ -87,6 +87,7 @@ try {
 		},
 		allGates: result.allGates,
 		evidence: result.evidence,
+		u3Meta: result.u3Meta,
 		renders: compactRenders,
 	};
 	await writeFile(resolve(out, 'visual-evidence.json'), `${JSON.stringify(artifact, null, 2)}\n`);
