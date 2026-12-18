@@ -329,6 +329,7 @@ export function createG3Stage(options: G3StageOptions) {
 			if (caustic && activeCaustic) {
 				const expectedGpuBytes = outcome.pass.width * outcome.pass.height * 8;
 				if (!caustic.admitOverlayBytes(expectedGpuBytes)) {
+					tile.clear();
 					overlay.visible = false;
 					shown = null;
 					stats.shown = false;
@@ -339,6 +340,7 @@ export function createG3Stage(options: G3StageOptions) {
 			tile.install(outcome.pass);
 			stats.textureBytes = tile.bytes();
 			if (caustic && activeCaustic && !caustic.reportOverlayBytes(tile.bytes())) {
+				tile.clear();
 				overlay.visible = false;
 				shown = null;
 				stats.shown = false;

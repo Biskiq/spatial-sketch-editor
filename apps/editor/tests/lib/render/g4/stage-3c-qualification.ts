@@ -137,7 +137,10 @@ function worstOwnedChannelsError(pass: Extract<TraceOutcome, { status: 'pass' }>
 			max = Math.max(max, Math.abs(sum - pass.g4.channels.combined[index]!));
 			max = Math.max(
 				max,
-				Math.abs(pass.g4.channels.combined[index]! - pass.radiance[i * 4 + c]!),
+				Math.abs(
+					pass.g4.channels.combined[index]! -
+						pass.radiance[i * 4 + c]! * pass.radiance[i * 4 + 3]!,
+				),
 			);
 		}
 	}
@@ -1453,7 +1456,7 @@ export async function runStage3cQualification() {
 			'W7 qualification runs deterministic single-pass/single-process fixtures, not a paired convergence benchmark or production GPU performance run.',
 			'The Cabinet uses the real Stage 3a V1 witness readback/field/mesh/bindings and a controlled zero diffuse closure fixture so the host takes its D1-available branch; D1 diffuse recomputation is not re-solved here.',
 			'The thin wall and foreground slat are geometric occluders with zero-reflectance fixture shading; only the floor and box carry Q receiver bindings, so positive Cabinet qualifying cases contain no uncovered diffuse vertices while the withheld-provider control exercises refusal.',
-			'filterFractionalComposition and tileReplacesRasterSuffix are qualified Stage 3c policy contracts exercised by unit and W7 policy controls, not per-pixel host/overlay code paths yet.',
+			'filterFractionalComposition and tileReplacesRasterSuffix are executed per-pixel for G4 boundary pixels inside transport/host.ts; see apps/editor/tests/e2e/g4-stage-3c/mounted.mjs for live mounted WebGPU and forced WebGL2 Cabinet evidence.',
 			'Stage valid→invalid/preview isolation measurements use a controlled lifecycle trace client; real host radiance measurements are reported separately in cases and controls.',
 			'The headless browser backend probe verifies a real raw WebGL2 shader/clear/readback contract but cannot expose WebGPU or boot the production Stage/Preview canvases; no WebGPU or graphic-canvas parity is claimed.',
 			'Dispersive and provisional Q suffixes are composed as explicit unqualified controls; physical dispersive replay remains Stage 4c, and adaptive exchange wiring remains Stage 5c/6a.',

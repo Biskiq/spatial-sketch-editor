@@ -134,6 +134,9 @@ export function createCausticPublicationBinding(options: {
 	} | null = null;
 	let pinnedDependenciesKey: string | null = null;
 	let pinnedSceneRevision: string | null = null;
+	/** Refused GPU overlay generation key (`version@widthxheight`) to avoid retry loops. */
+	let refusedOverlayKey: string | null = null;
+	let refusedOverlayLabels: readonly string[] = ['allocation-refused'];
 
 	function clear(reasonText: string, nextLabels: readonly string[]): void {
 		const hadLayer = publication !== null || overlayBytes > 0 || state === 'valid';
@@ -165,8 +168,20 @@ export function createCausticPublicationBinding(options: {
 		return true;
 	}
 
-	function failClosedAllocation(sourceLabels: readonly string[]): readonly string[] {
+	function currentOverlayKey(version: string): string {
+		return `${version}@${lastView?.width ?? 0}x${lastView?.height ?? 0}`;
+	}
+
+	function failClosedAllocation(
+		sourceLabels: readonly string[],
+		failedVersion?: string,
+	): readonly string[] {
 		const failedLabels = [...new Set(['allocation-refused', ...sourceLabels])].sort();
+		const keyVersion = failedVersion ?? publication?.version;
+		if (keyVersion) {
+			refusedOverlayKey = currentOverlayKey(keyVersion);
+			refusedOverlayLabels = failedLabels;
+		}
 		publication = null;
 		resolutionKey = '';
 		if (residency) {
@@ -193,6 +208,7 @@ export function createCausticPublicationBinding(options: {
 	function publish(request: CausticStageRequest | null): CausticPublicationOutcome | null {
 		if (disposed) return null;
 		if (!request) {
+			refusedOverlayKey = null;
 			state = 'absent';
 			if (publication || overlayBytes > 0) clear('no-g4', ['g3-only-fallback', 'no-g4']);
 			else {
@@ -215,6 +231,7 @@ export function createCausticPublicationBinding(options: {
 		) {
 			const editReason = dependencyEditReason(pinnedDependenciesKey, identity.dependencies);
 			const editLabels = ['g3-only-fallback', 'no-g4', 'path-invalidated'].sort();
+			refusedOverlayKey = null;
 			clear(editReason, editLabels);
 			state = 'invalid';
 			return {
@@ -233,6 +250,7 @@ export function createCausticPublicationBinding(options: {
 		};
 		const outcome = buildCausticPublication(request.candidate, fullIdentity);
 		if (!outcome.ok) {
+			refusedOverlayKey = null;
 			state = outcome.status === 'absent' ? 'absent' : outcome.status;
 			clear(outcome.reason, outcome.labels);
 			if (outcome.status === 'absent') state = 'absent';
@@ -240,6 +258,21 @@ export function createCausticPublicationBinding(options: {
 			return outcome;
 		}
 		const next = outcome.publication;
+		const overlayKey = currentOverlayKey(next.version);
+		if (refusedOverlayKey !== null && refusedOverlayKey === overlayKey) {
+			state = 'withheld';
+			reason = 'allocation-refused';
+			labels = refusedOverlayLabels;
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'allocation-refused',
+				labels: refusedOverlayLabels,
+			};
+		}
+		if (refusedOverlayKey !== null && refusedOverlayKey !== overlayKey) {
+			refusedOverlayKey = null;
+		}
 		if (publication && publication.version === next.version) {
 			syncResidency();
 			return outcome;
@@ -256,7 +289,7 @@ export function createCausticPublicationBinding(options: {
 				overlayBytes: 0,
 			});
 			if (!admitted.ok) {
-				const failedLabels = failClosedAllocation(next.labels);
+				const failedLabels = failClosedAllocation(next.labels, next.version);
 				return {
 					ok: false,
 					status: 'withheld',
@@ -327,6 +360,7 @@ export function createCausticPublicationBinding(options: {
 		reasonText: string,
 		nextLabels: readonly string[] = ['g3-only-fallback', 'no-g4'],
 	): void {
+		refusedOverlayKey = null;
 		clear(reasonText, nextLabels);
 		state = 'invalid';
 	}
@@ -334,6 +368,7 @@ export function createCausticPublicationBinding(options: {
 	function release(): void {
 		if (disposed) return;
 		disposed = true;
+		refusedOverlayKey = null;
 		clear('released', ['resident-released']);
 		pinnedDependenciesKey = null;
 		pinnedSceneRevision = null;

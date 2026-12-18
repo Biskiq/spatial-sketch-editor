@@ -1,0 +1,1639 @@
+{
+  "backends": [
+    "webgpu",
+    "webgl2"
+  ],
+  "failures": [],
+  "report": {
+    "webgpu": {
+      "requestedBackend": "webgpu",
+      "actualBackend": "webgpu",
+      "previewBackend": "webgpu",
+      "scopeCausticBound": {
+        "stage": true,
+        "preview": false
+      },
+      "device": {
+        "maxSampledTexturesPerShaderStage": 48,
+        "maxSamplersPerShaderStage": 16,
+        "maxTextureDimension2D": 8192,
+        "requiredLimits": {
+          "maxSampledTexturesPerShaderStage": 48,
+          "maxSamplersPerShaderStage": 16
+        }
+      },
+      "liveD1": {
+        "patches": 56,
+        "ordinaryStatus": "converged",
+        "combinedStatus": "converged",
+        "causticStatus": "qualified",
+        "readbackOk": true,
+        "readbackCausticStatus": "qualified",
+        "d1MemoryRetained": 126780,
+        "d1MemoryCaustic": 2712,
+        "d1MemoryPeak": 166152,
+        "ordinaryRetainedCheck": true
+      },
+      "closureCheck": {
+        "available": true,
+        "ordinaryMaxExitance": 0,
+        "combinedMaxExitance": 0.08,
+        "combinedStrictlyGreater": true
+      },
+      "marks": {
+        "stageMask": 16,
+        "previewMask": 16
+      },
+      "shots": {
+        "primary": {
+          "on": {
+            "view": "64x48|0.9119215,-1.387779e-17,-0.4103647,0.000000,-0.1674145,0.9129975,-0.3720322,0.000000,0.3746619,0.4079652,0.8325820,0.000000,1.900000,1.850000,3.150000,1.000000|1.856315,0.000000,0.000000,0.000000,0.000000,2.475087,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 2069,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "d0132a2d2b7c6eb9",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 2069,
+              "qualifiedPixels": 2060,
+              "refusedPixels": 9,
+              "fractionalPixels": 102,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 117,
+                "fractionalOwnedPixels": 102,
+                "rasterRetainedPixels": 15,
+                "replacedSuffixPixels": 1984,
+                "retainedSuffixPixels": 100,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 42,
+                "zeroCoverageExcluded": 220,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 3660.2,
+                "retainedQ": 64.1279,
+                "explicitU": 0,
+                "combined": 3724.33
+              }
+            }
+          },
+          "offOwned": 636,
+          "deltaVsOff": {
+            "max": 180,
+            "mean": 36.6066,
+            "over2": 0.5906,
+            "over8": 0.5327
+          }
+        },
+        "diffuseFloor": {
+          "on": {
+            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,1.500000,1.000000,-0.5000000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 3072,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce"
+            ],
+            "g4": {
+              "publicationVersion": "577911575df8929b",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 2.220446049250313e-16,
+              "ownedPixels": 3072,
+              "qualifiedPixels": 3071,
+              "refusedPixels": 1,
+              "fractionalPixels": 0,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 0,
+                "fractionalOwnedPixels": 0,
+                "rasterRetainedPixels": 0,
+                "replacedSuffixPixels": 3072,
+                "retainedSuffixPixels": 0,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 0,
+                "zeroCoverageExcluded": 0,
+                "labels": []
+              },
+              "sums": {
+                "ordinary": 5954.63,
+                "retainedQ": 86.9697,
+                "explicitU": 0,
+                "combined": 6041.6
+              }
+            }
+          },
+          "offOwned": 0,
+          "deltaVsOff": {
+            "max": 110,
+            "mean": 71.8619,
+            "over2": 1,
+            "over8": 0.9913
+          }
+        },
+        "straight": {
+          "on": {
+            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.300000,1.820000,-0.3500000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 2923,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "foreground-occluder-excluded",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "roulette-tail",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "4ce8f07104c83acd",
+              "qualified": true,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 2923,
+              "qualifiedPixels": 2923,
+              "refusedPixels": 0,
+              "fractionalPixels": 7,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": false,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": true
+              },
+              "fractional": {
+                "boundaryPixels": 24,
+                "fractionalOwnedPixels": 7,
+                "rasterRetainedPixels": 17,
+                "replacedSuffixPixels": 2919,
+                "retainedSuffixPixels": 21,
+                "foregroundExcluded": 11,
+                "surfaceBoundaryExcluded": 32,
+                "zeroCoverageExcluded": 36,
+                "labels": [
+                  "foreground-occluder-excluded",
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 6409.27,
+                "retainedQ": 212.954,
+                "explicitU": 0,
+                "combined": 6622.23
+              }
+            }
+          }
+        },
+        "slat": {
+          "on": {
+            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.180000,1.820000,-0.3500000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 2549,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "foreground-occluder-excluded",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "roulette-tail",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "0a3c6eb79b6d97a3",
+              "qualified": true,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 2549,
+              "qualifiedPixels": 2549,
+              "refusedPixels": 0,
+              "fractionalPixels": 29,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": false,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": true
+              },
+              "fractional": {
+                "boundaryPixels": 46,
+                "fractionalOwnedPixels": 29,
+                "rasterRetainedPixels": 17,
+                "replacedSuffixPixels": 2533,
+                "retainedSuffixPixels": 33,
+                "foregroundExcluded": 45,
+                "surfaceBoundaryExcluded": 22,
+                "zeroCoverageExcluded": 46,
+                "labels": [
+                  "foreground-occluder-excluded",
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 4956.19,
+                "retainedQ": 206.636,
+                "explicitU": 0,
+                "combined": 5162.83
+              }
+            }
+          },
+          "ownedDeltaVsStraight": 374
+        },
+        "mirror": {
+          "on": {
+            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.9977852,-0.06651901,0.000000,0.000000,0.06651901,0.9977852,0.000000,1.300000,1.500000,1.900000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 716,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "roulette-tail",
+              "sampled-zero",
+              "sheet-exchange-break-physical",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "1a3d0d9402310c68",
+              "qualified": true,
+              "additiveOk": true,
+              "maxAdditiveError": 2.220446049250313e-16,
+              "ownedPixels": 716,
+              "qualifiedPixels": 716,
+              "refusedPixels": 0,
+              "fractionalPixels": 91,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": false,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": true
+              },
+              "fractional": {
+                "boundaryPixels": 120,
+                "fractionalOwnedPixels": 91,
+                "rasterRetainedPixels": 29,
+                "replacedSuffixPixels": 629,
+                "retainedSuffixPixels": 116,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 62,
+                "zeroCoverageExcluded": 234,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 796.846,
+                "retainedQ": 23.4049,
+                "explicitU": 0,
+                "combined": 820.251
+              }
+            }
+          }
+        },
+        "indirect": {
+          "on": {
+            "view": "64x48|0.9525776,0.000000,0.3042956,0.000000,0.008048994,0.9996501,-0.02519685,0.000000,-0.3041892,0.02645123,0.9522443,0.000000,0.1500000,1.250000,2.550000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 1079,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "70c36566b4aa2e22",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 1079,
+              "qualifiedPixels": 1077,
+              "refusedPixels": 2,
+              "fractionalPixels": 67,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 80,
+                "fractionalOwnedPixels": 67,
+                "rasterRetainedPixels": 13,
+                "replacedSuffixPixels": 1026,
+                "retainedSuffixPixels": 66,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 47,
+                "zeroCoverageExcluded": 138,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 2133.54,
+                "retainedQ": 29.8868,
+                "explicitU": 0,
+                "combined": 2163.42
+              }
+            }
+          }
+        },
+        "remoteBounce": {
+          "ev": 4,
+          "on": {
+            "view": "64x48|2.220446e-16,0.000000,-1.000000,0.000000,0.000000,1.000000,0.000000,0.000000,1.000000,0.000000,2.220446e-16,0.000000,2.000000,0.5000000,0.000000,1.000000|3.858416,0.000000,0.000000,0.000000,0.000000,5.144554,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 3072,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "specular-continuation",
+              "stage-3a-caustic-bounce"
+            ],
+            "g4": {
+              "publicationVersion": "be2b4547ce536c2b",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 2.220446049250313e-16,
+              "ownedPixels": 3072,
+              "qualifiedPixels": 3068,
+              "refusedPixels": 4,
+              "fractionalPixels": 0,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 0,
+                "fractionalOwnedPixels": 0,
+                "rasterRetainedPixels": 0,
+                "replacedSuffixPixels": 3072,
+                "retainedSuffixPixels": 0,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 0,
+                "zeroCoverageExcluded": 0,
+                "labels": []
+              },
+              "sums": {
+                "ordinary": 5444.64,
+                "retainedQ": 16.7223,
+                "explicitU": 0,
+                "combined": 5461.36
+              }
+            }
+          },
+          "remoteCell16": {
+            "patchKey": "[\"scene-entity\",\"d1-fixture:1\",null]|0|0|0|0:0",
+            "localExitance": [
+              0,
+              0,
+              0
+            ],
+            "bounceExitance": [
+              0.005622916426189617,
+              0.005622916426189617,
+              0.005622916426189617
+            ],
+            "radiance": [
+              0.001789829887641384,
+              0.001789829887641384,
+              0.001789829887641384
+            ]
+          },
+          "deltaVsOff": {
+            "max": 206,
+            "mean": 6.9737,
+            "over2": 1,
+            "over8": 0.9898
+          }
+        },
+        "mixedQU": {
+          "on": {
+            "view": "64x48|0.7371541,0.000000,-0.6757246,0.000000,-0.2560868,0.9254045,-0.2793674,0.000000,0.6253186,0.3789810,0.6821657,0.000000,1.800000,1.350000,1.800000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.000500,-1.000000,0.000000,0.000000,-0.05002501,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 2483,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "closure-directional-coupling",
+              "delta-event",
+              "diffuse-continuation",
+              "exact-u-events",
+              "exchange-gap",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "257207f1b107f705",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 2483,
+              "qualifiedPixels": 2471,
+              "refusedPixels": 12,
+              "fractionalPixels": 82,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 89,
+                "fractionalOwnedPixels": 82,
+                "rasterRetainedPixels": 7,
+                "replacedSuffixPixels": 2416,
+                "retainedSuffixPixels": 74,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 26,
+                "zeroCoverageExcluded": 158,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 4762.06,
+                "retainedQ": 48.8804,
+                "explicitU": 469.396,
+                "combined": 5280.34
+              }
+            }
+          }
+        }
+      },
+      "edits": {
+        "lensRemoved": {
+          "edit": {
+            "lensPresent": false
+          },
+          "state": "invalid",
+          "reason": "lens-removed",
+          "labels": [
+            "g3-only-fallback",
+            "no-g4",
+            "path-invalidated"
+          ],
+          "shown": false,
+          "overlayVisible": false,
+          "textureBytes": 0,
+          "ghostFrames": 0,
+          "capacity": {
+            "limits": {
+              "gpu": 67108864,
+              "cpu": 134217728
+            },
+            "used": {
+              "gpu": 0,
+              "cpu": 0
+            },
+            "peak": {
+              "gpu": 24576,
+              "cpu": 171354
+            },
+            "leases": 0,
+            "reservations": 9,
+            "refusals": 0,
+            "overruns": 0,
+            "owners": {}
+          }
+        },
+        "roughnessChanged": {
+          "edit": {
+            "roughness": 0.28
+          },
+          "state": "invalid",
+          "reason": "roughness-changed",
+          "labels": [
+            "g3-only-fallback",
+            "no-g4",
+            "path-invalidated"
+          ],
+          "shown": false,
+          "overlayVisible": false,
+          "textureBytes": 0,
+          "ghostFrames": 0,
+          "capacity": {
+            "limits": {
+              "gpu": 67108864,
+              "cpu": 134217728
+            },
+            "used": {
+              "gpu": 0,
+              "cpu": 0
+            },
+            "peak": {
+              "gpu": 24576,
+              "cpu": 171354
+            },
+            "leases": 0,
+            "reservations": 10,
+            "refusals": 0,
+            "overruns": 0,
+            "owners": {}
+          }
+        }
+      },
+      "noD1Fallback": {
+        "labels": [
+          "caustic-omitted",
+          "closure-miss",
+          "closure-unavailable",
+          "delta-event",
+          "diffuse-continuation",
+          "exchange-gap",
+          "explicit-u-store-absent",
+          "g4-caustic-composed",
+          "local-q-exact",
+          "no-d1",
+          "no-scattering-lobe",
+          "pane-delta-roughness",
+          "patch-constant-bounce",
+          "q-prefix-closed",
+          "qualified-false",
+          "refused-path",
+          "roulette-tail",
+          "sampled-zero",
+          "shading-leak",
+          "shading-normal-leak",
+          "sheet-exchange-break-physical",
+          "sheet-reflection",
+          "specular-continuation",
+          "stage-3a-caustic-bounce",
+          "surface-boundary-excluded",
+          "traced-indirect"
+        ],
+        "coverage": {
+          "noD1": true,
+          "closureMiss": true,
+          "g3OnlyFallback": false,
+          "noG4": false,
+          "refusedPath": true,
+          "provisionalQDiagnostic": false,
+          "dispersiveRgbBoundary": false,
+          "qualified": false
+        }
+      },
+      "refusedOverlay": {
+        "state": "withheld",
+        "reason": "allocation-refused",
+        "labels": [
+          "allocation-refused",
+          "g4-caustic-publication",
+          "qualified"
+        ],
+        "immediateOverlayVisible": false,
+        "immediateTextureBytes": 0,
+        "causticOverlayBytes": 0,
+        "fallbackOrdinaryShown": true,
+        "fallbackHasG4": false,
+        "installDelta": 1,
+        "capacityUsed": {
+          "gpu": 0,
+          "cpu": 0
+        }
+      },
+      "detachedPreview": {
+        "overlays": [
+          "g3-view-tile"
+        ],
+        "overlayVisible": false,
+        "textureBytes": 0,
+        "capacityUsed": {
+          "gpu": 0,
+          "cpu": 0
+        },
+        "markLayerBit": 16,
+        "isolatedFromStage": true
+      },
+      "dispose": {
+        "stage": {
+          "overlayVisible": false,
+          "textureBytes": 0,
+          "causticState": null,
+          "capacityUsed": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "leases": 0
+        },
+        "preview": {
+          "capacityUsed": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "leases": 0
+        }
+      },
+      "shaderIssues": [],
+      "errors": []
+    },
+    "webgl2": {
+      "requestedBackend": "webgl2",
+      "actualBackend": "webgl2",
+      "previewBackend": "webgl2",
+      "scopeCausticBound": {
+        "stage": true,
+        "preview": false
+      },
+      "device": {
+        "maxSampledTexturesPerShaderStage": null,
+        "maxSamplersPerShaderStage": null,
+        "maxTextureDimension2D": null,
+        "requiredLimits": null
+      },
+      "liveD1": {
+        "patches": 56,
+        "ordinaryStatus": "converged",
+        "combinedStatus": "converged",
+        "causticStatus": "qualified",
+        "readbackOk": true,
+        "readbackCausticStatus": "qualified",
+        "d1MemoryRetained": 126780,
+        "d1MemoryCaustic": 2712,
+        "d1MemoryPeak": 166152,
+        "ordinaryRetainedCheck": true
+      },
+      "closureCheck": {
+        "available": true,
+        "ordinaryMaxExitance": 0,
+        "combinedMaxExitance": 0.08,
+        "combinedStrictlyGreater": true
+      },
+      "marks": {
+        "stageMask": 16,
+        "previewMask": 16
+      },
+      "shots": {
+        "primary": {
+          "on": {
+            "view": "64x48|0.9119215,-1.387779e-17,-0.4103647,0.000000,-0.1674145,0.9129975,-0.3720322,0.000000,0.3746619,0.4079652,0.8325820,0.000000,1.900000,1.850000,3.150000,1.000000|1.856315,0.000000,0.000000,0.000000,0.000000,2.475087,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 2069,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "8ac38b252d46faa1",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 2069,
+              "qualifiedPixels": 2059,
+              "refusedPixels": 10,
+              "fractionalPixels": 102,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 117,
+                "fractionalOwnedPixels": 102,
+                "rasterRetainedPixels": 15,
+                "replacedSuffixPixels": 1984,
+                "retainedSuffixPixels": 100,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 42,
+                "zeroCoverageExcluded": 220,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 3719.92,
+                "retainedQ": 64.0278,
+                "explicitU": 0,
+                "combined": 3783.94
+              }
+            }
+          },
+          "offOwned": 636,
+          "deltaVsOff": {
+            "max": 137,
+            "mean": 37.588,
+            "over2": 0.5936,
+            "over8": 0.5325
+          }
+        },
+        "diffuseFloor": {
+          "on": {
+            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,1.500000,1.000000,-0.5000000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 3072,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "roulette-tail",
+              "sampled-zero",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce"
+            ],
+            "g4": {
+              "publicationVersion": "a4a276f7b77257bb",
+              "qualified": true,
+              "additiveOk": true,
+              "maxAdditiveError": 2.220446049250313e-16,
+              "ownedPixels": 3072,
+              "qualifiedPixels": 3072,
+              "refusedPixels": 0,
+              "fractionalPixels": 0,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": false,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": true
+              },
+              "fractional": {
+                "boundaryPixels": 0,
+                "fractionalOwnedPixels": 0,
+                "rasterRetainedPixels": 0,
+                "replacedSuffixPixels": 3072,
+                "retainedSuffixPixels": 0,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 0,
+                "zeroCoverageExcluded": 0,
+                "labels": []
+              },
+              "sums": {
+                "ordinary": 6012.33,
+                "retainedQ": 86.9758,
+                "explicitU": 0,
+                "combined": 6099.31
+              }
+            }
+          },
+          "offOwned": 0,
+          "deltaVsOff": {
+            "max": 120,
+            "mean": 72.75,
+            "over2": 1,
+            "over8": 0.9921
+          }
+        },
+        "straight": {
+          "on": {
+            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.300000,1.820000,-0.3500000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 2923,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "foreground-occluder-excluded",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "roulette-tail",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "9cdf66d134e79bfd",
+              "qualified": true,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 2923,
+              "qualifiedPixels": 2923,
+              "refusedPixels": 0,
+              "fractionalPixels": 7,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": false,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": true
+              },
+              "fractional": {
+                "boundaryPixels": 24,
+                "fractionalOwnedPixels": 7,
+                "rasterRetainedPixels": 17,
+                "replacedSuffixPixels": 2919,
+                "retainedSuffixPixels": 21,
+                "foregroundExcluded": 11,
+                "surfaceBoundaryExcluded": 32,
+                "zeroCoverageExcluded": 36,
+                "labels": [
+                  "foreground-occluder-excluded",
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 6422.32,
+                "retainedQ": 214.662,
+                "explicitU": 0,
+                "combined": 6636.99
+              }
+            }
+          }
+        },
+        "slat": {
+          "on": {
+            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.0001000000,-1.000000,0.000000,0.000000,1.000000,0.0001000000,0.000000,-1.180000,1.820000,-0.3500000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 2549,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "foreground-occluder-excluded",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "roulette-tail",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "40818fd769e724b3",
+              "qualified": true,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 2549,
+              "qualifiedPixels": 2549,
+              "refusedPixels": 0,
+              "fractionalPixels": 29,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": false,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": true
+              },
+              "fractional": {
+                "boundaryPixels": 46,
+                "fractionalOwnedPixels": 29,
+                "rasterRetainedPixels": 17,
+                "replacedSuffixPixels": 2533,
+                "retainedSuffixPixels": 33,
+                "foregroundExcluded": 45,
+                "surfaceBoundaryExcluded": 22,
+                "zeroCoverageExcluded": 46,
+                "labels": [
+                  "foreground-occluder-excluded",
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 5048.51,
+                "retainedQ": 206.666,
+                "explicitU": 0,
+                "combined": 5255.18
+              }
+            }
+          },
+          "ownedDeltaVsStraight": 374
+        },
+        "mirror": {
+          "on": {
+            "view": "64x48|1.000000,0.000000,0.000000,0.000000,0.000000,0.9977852,-0.06651901,0.000000,0.000000,0.06651901,0.9977852,0.000000,1.300000,1.500000,1.900000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 716,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "roulette-tail",
+              "sampled-zero",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "a600dfe290f7ba7e",
+              "qualified": true,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 716,
+              "qualifiedPixels": 716,
+              "refusedPixels": 0,
+              "fractionalPixels": 91,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": false,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": true
+              },
+              "fractional": {
+                "boundaryPixels": 120,
+                "fractionalOwnedPixels": 91,
+                "rasterRetainedPixels": 29,
+                "replacedSuffixPixels": 629,
+                "retainedSuffixPixels": 116,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 62,
+                "zeroCoverageExcluded": 234,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 792.133,
+                "retainedQ": 23.8157,
+                "explicitU": 0,
+                "combined": 815.949
+              }
+            }
+          }
+        },
+        "indirect": {
+          "on": {
+            "view": "64x48|0.9525776,0.000000,0.3042956,0.000000,0.008048994,0.9996501,-0.02519685,0.000000,-0.3041892,0.02645123,0.9522443,0.000000,0.1500000,1.250000,2.550000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 1079,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "exchange-gap",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "85e74d5c6da3b0b0",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 1079,
+              "qualifiedPixels": 1073,
+              "refusedPixels": 6,
+              "fractionalPixels": 67,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 80,
+                "fractionalOwnedPixels": 67,
+                "rasterRetainedPixels": 13,
+                "replacedSuffixPixels": 1026,
+                "retainedSuffixPixels": 66,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 47,
+                "zeroCoverageExcluded": 138,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 2101.97,
+                "retainedQ": 29.3594,
+                "explicitU": 0,
+                "combined": 2131.33
+              }
+            }
+          }
+        },
+        "remoteBounce": {
+          "ev": 4,
+          "on": {
+            "view": "64x48|2.220446e-16,0.000000,-1.000000,0.000000,0.000000,1.000000,0.000000,0.000000,1.000000,0.000000,2.220446e-16,0.000000,2.000000,0.5000000,0.000000,1.000000|3.858416,0.000000,0.000000,0.000000,0.000000,5.144554,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 3072,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "delta-event",
+              "diffuse-continuation",
+              "explicit-u-store-absent",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "q-prefix-closed",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "sampled-zero",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce"
+            ],
+            "g4": {
+              "publicationVersion": "43e205871f752e2b",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 2.220446049250313e-16,
+              "ownedPixels": 3072,
+              "qualifiedPixels": 3069,
+              "refusedPixels": 3,
+              "fractionalPixels": 0,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 0,
+                "fractionalOwnedPixels": 0,
+                "rasterRetainedPixels": 0,
+                "replacedSuffixPixels": 3072,
+                "retainedSuffixPixels": 0,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 0,
+                "zeroCoverageExcluded": 0,
+                "labels": []
+              },
+              "sums": {
+                "ordinary": 5377.88,
+                "retainedQ": 16.7151,
+                "explicitU": 0,
+                "combined": 5394.6
+              }
+            }
+          },
+          "remoteCell16": {
+            "patchKey": "[\"scene-entity\",\"d1-fixture:1\",null]|0|0|0|0:0",
+            "localExitance": [
+              0,
+              0,
+              0
+            ],
+            "bounceExitance": [
+              0.005622916426189617,
+              0.005622916426189617,
+              0.005622916426189617
+            ],
+            "radiance": [
+              0.001789829887641384,
+              0.001789829887641384,
+              0.001789829887641384
+            ]
+          },
+          "deltaVsOff": {
+            "max": 206,
+            "mean": 6.9528,
+            "over2": 1,
+            "over8": 0.9892
+          }
+        },
+        "mixedQU": {
+          "on": {
+            "view": "64x48|0.7371541,0.000000,-0.6757246,0.000000,-0.2560868,0.9254045,-0.2793674,0.000000,0.6253186,0.3789810,0.6821657,0.000000,1.800000,1.350000,1.800000,1.000000|2.178158,0.000000,0.000000,0.000000,0.000000,2.904211,0.000000,0.000000,0.000000,0.000000,-1.001001,-1.000000,0.000000,0.000000,-0.1000500,0.000000",
+            "width": 64,
+            "height": 48,
+            "owned": 2483,
+            "unresolved": 0,
+            "closure": "d1",
+            "labels": [
+              "caustic-omitted",
+              "closure-diffuse-only",
+              "closure-directional-coupling",
+              "delta-event",
+              "diffuse-continuation",
+              "exact-u-events",
+              "exchange-gap",
+              "g4-caustic-composed",
+              "local-q-exact",
+              "no-scattering-lobe",
+              "pane-delta-roughness",
+              "patch-constant-bounce",
+              "qualified-false",
+              "refused-path",
+              "roulette-tail",
+              "shading-leak",
+              "shading-normal-leak",
+              "sheet-exchange-break-physical",
+              "sheet-reflection",
+              "specular-continuation",
+              "stage-3a-caustic-bounce",
+              "surface-boundary-excluded"
+            ],
+            "g4": {
+              "publicationVersion": "d07da2615c23c535",
+              "qualified": false,
+              "additiveOk": true,
+              "maxAdditiveError": 4.440892098500626e-16,
+              "ownedPixels": 2483,
+              "qualifiedPixels": 2477,
+              "refusedPixels": 6,
+              "fractionalPixels": 82,
+              "coverage": {
+                "noD1": false,
+                "closureMiss": false,
+                "g3OnlyFallback": false,
+                "noG4": false,
+                "refusedPath": true,
+                "provisionalQDiagnostic": false,
+                "dispersiveRgbBoundary": false,
+                "qualified": false
+              },
+              "fractional": {
+                "boundaryPixels": 89,
+                "fractionalOwnedPixels": 82,
+                "rasterRetainedPixels": 7,
+                "replacedSuffixPixels": 2416,
+                "retainedSuffixPixels": 74,
+                "foregroundExcluded": 0,
+                "surfaceBoundaryExcluded": 26,
+                "zeroCoverageExcluded": 158,
+                "labels": [
+                  "surface-boundary-excluded"
+                ]
+              },
+              "sums": {
+                "ordinary": 4798.22,
+                "retainedQ": 47.1776,
+                "explicitU": 467.899,
+                "combined": 5313.29
+              }
+            }
+          }
+        }
+      },
+      "edits": {
+        "lensRemoved": {
+          "edit": {
+            "lensPresent": false
+          },
+          "state": "invalid",
+          "reason": "lens-removed",
+          "labels": [
+            "g3-only-fallback",
+            "no-g4",
+            "path-invalidated"
+          ],
+          "shown": false,
+          "overlayVisible": false,
+          "textureBytes": 0,
+          "ghostFrames": 0,
+          "capacity": {
+            "limits": {
+              "gpu": 67108864,
+              "cpu": 134217728
+            },
+            "used": {
+              "gpu": 0,
+              "cpu": 0
+            },
+            "peak": {
+              "gpu": 24576,
+              "cpu": 171354
+            },
+            "leases": 0,
+            "reservations": 9,
+            "refusals": 0,
+            "overruns": 0,
+            "owners": {}
+          }
+        },
+        "roughnessChanged": {
+          "edit": {
+            "roughness": 0.28
+          },
+          "state": "invalid",
+          "reason": "roughness-changed",
+          "labels": [
+            "g3-only-fallback",
+            "no-g4",
+            "path-invalidated"
+          ],
+          "shown": false,
+          "overlayVisible": false,
+          "textureBytes": 0,
+          "ghostFrames": 0,
+          "capacity": {
+            "limits": {
+              "gpu": 67108864,
+              "cpu": 134217728
+            },
+            "used": {
+              "gpu": 0,
+              "cpu": 0
+            },
+            "peak": {
+              "gpu": 24576,
+              "cpu": 171354
+            },
+            "leases": 0,
+            "reservations": 10,
+            "refusals": 0,
+            "overruns": 0,
+            "owners": {}
+          }
+        }
+      },
+      "noD1Fallback": {
+        "labels": [
+          "caustic-omitted",
+          "closure-miss",
+          "closure-unavailable",
+          "delta-event",
+          "diffuse-continuation",
+          "exchange-gap",
+          "explicit-u-store-absent",
+          "g4-caustic-composed",
+          "local-q-exact",
+          "no-d1",
+          "no-scattering-lobe",
+          "pane-delta-roughness",
+          "patch-constant-bounce",
+          "q-prefix-closed",
+          "qualified-false",
+          "refused-path",
+          "roulette-tail",
+          "sampled-zero",
+          "shading-leak",
+          "shading-normal-leak",
+          "sheet-exchange-break-physical",
+          "sheet-reflection",
+          "specular-continuation",
+          "stage-3a-caustic-bounce",
+          "surface-boundary-excluded",
+          "traced-indirect"
+        ],
+        "coverage": {
+          "noD1": true,
+          "closureMiss": true,
+          "g3OnlyFallback": false,
+          "noG4": false,
+          "refusedPath": true,
+          "provisionalQDiagnostic": false,
+          "dispersiveRgbBoundary": false,
+          "qualified": false
+        }
+      },
+      "refusedOverlay": {
+        "state": "withheld",
+        "reason": "allocation-refused",
+        "labels": [
+          "allocation-refused",
+          "g4-caustic-publication",
+          "qualified"
+        ],
+        "immediateOverlayVisible": false,
+        "immediateTextureBytes": 0,
+        "causticOverlayBytes": 0,
+        "fallbackOrdinaryShown": true,
+        "fallbackHasG4": false,
+        "installDelta": 1,
+        "capacityUsed": {
+          "gpu": 0,
+          "cpu": 0
+        }
+      },
+      "detachedPreview": {
+        "overlays": [
+          "g3-view-tile"
+        ],
+        "overlayVisible": false,
+        "textureBytes": 0,
+        "capacityUsed": {
+          "gpu": 0,
+          "cpu": 0
+        },
+        "markLayerBit": 16,
+        "isolatedFromStage": true
+      },
+      "dispose": {
+        "stage": {
+          "overlayVisible": false,
+          "textureBytes": 0,
+          "causticState": null,
+          "capacityUsed": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "leases": 0
+        },
+        "preview": {
+          "capacityUsed": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "leases": 0
+        }
+      },
+      "shaderIssues": [],
+      "errors": []
+    }
+  }
+}
