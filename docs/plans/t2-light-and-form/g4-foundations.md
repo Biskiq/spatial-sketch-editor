@@ -60,13 +60,18 @@ Every premature downstream module from the `f3df22576` baseline remains deleted 
   - Page codecs / packed storage (`field-page-validation.ts`) → Stage 2b/2c
   - Omnibus reconstructed field and general physical query (`reconstructed.ts`, `reconstructed-moment-validation.ts`, `field-query.ts`, `field-query-validation.ts`) → Stage 2b/2c/3a/3b
   - Speculative response span and family validators (`response.ts`, `response-types.ts`, `response-output.ts`, `response-span.ts`) → Stage 3/4a
-  - Standalone explicit U evaluator and store (`u-receiver.ts`, `u-receiver-types.ts`, `u-receiver-geometry.ts`, `u-receiver-event-validation.ts`, `u-receiver-validation.ts`, `u-receiver-eval.ts`) → Stage 3b/4a/4b
   - Area-declaration overlap admission (`overlap.ts`) → Stage 2b/3a/5b
   - Placeholder D1 operator lease and factor cache (`operator.ts`, `operator-validation.ts`) → Stage 3a
   - Physical publication, composition policy and pixel ownership (`composition-policy.ts`, `publication-binding.ts`, `publication.ts`) → Stage 3c
   - Parallel worker message parser, attempt rotation and completion state machine (`protocol.ts`, `protocol-lifecycle.ts`, `protocol-tokens.ts`) → Stage 2c in existing `optics/protocol.ts`
   - Prospective render-purpose / playback masks (`coverage.ts`) and speculative downstream lifetime matrix (`lifetime.ts`, `lifetime-types.ts`, `lifetime-matrix.ts`) → Stage 2c/3c
   - Production experiment manifests (`experiment-definitions.ts`, `experiments.ts`) → moved to planning documentation below (`Stage 2c/3c feasibility bounds`)
+- **Re-entered at Stage 3b with qualified consumers:** the standalone explicit U evaluator and
+  store (`u-receiver.ts`, `u-receiver-types.ts`, `u-receiver-geometry.ts`,
+  `u-receiver-event-validation.ts`, `u-receiver-validation.ts`, `u-receiver-eval.ts`) now
+  serve the Stage 3b eye estimator and tests; eye walk/transport (`eye-walk.ts`,
+  `eye-transport.ts`) and the primary Q readback provider (`q-receiver.ts`) are Stage 3b
+  additions.
 - **Architectural guard (retired in Lean Engineering P3):** the G4 Stage 1a retirement boundary
   guard was retired; the withdrawn-module inventory above remains the reference for API re-entry.
 
@@ -95,6 +100,9 @@ a human Stage 1 exit review after Stage 1b.
 | Q-only caustic RHS restriction & single D1 coupling | Stage 3a | `buildCausticQOnlyRhs` / `buildCausticQOnlyRhsFromPackedPages`, `DiffuseCausticRequest`, one D1 solve `(I−K)x = b_ordinary + b_caustic_Q`, `rescaleReconstructedFieldGains`, V1 patch chart bindings | 3a | Exact unequal-area product-before-average (2.05 vs naive 1.75), sealed-room feedback series, linearity, black/lossless controls, reused Stage 2c packed pages and V1 geometry | Naive `mean(f)·mean(ρ)`, double reflectance, second solver/operator, split ordinary/caustic quality, stale identity admitting caustic light | `witnessed` | `stage-3a-caustic-rhs.test.ts`, `stage-3a-d1-coupling.test.ts`, `stage-3a-isolation.test.ts`, `stage-3a-v1-pipeline.test.ts`, `apps/editor/tests/e2e/g4-stage-3a/run.ts` | Withhold caustic injection (`withheld`/`off`, explicit reason) and keep ordinary D1 field qualified |
 | World/Lab caustic attribution & fail-closed withholding | Stage 3a | `buildCausticWorldReadback` / `buildCausticLabReadback`, `DiffuseCausticReadback`, matched ordinary baseline, D1 physical certificate | 3a | Separate ordinary/caustic first-response/bounce terms, stale baseline rejection, provisional opt-in never qualified, certificate fields | Unmatched baseline accepted; caustic total includes ordinary term; provisional labelled qualified | `witnessed` | `stage-3a-d1-coupling.test.ts`, `stage-3a-caustic-rhs.test.ts`, `apps/editor/tests/e2e/g4-stage-3a/run.ts` | Fail closed readback on identity/baseline mismatch; withheld terms null |
 | Stage 3a caustic residency, shared capacity & worker page consumption | Stage 3a | `createCausticRhsResident`, `createCausticPageStaging`, shared `optics/capacity.ts`, `OwnershipLedger`, `diffuse/memory.ts` caustic ledger, bounded worker leases | 3a | Pre-allocation refusal, synchronous external release/snapshot advance clear, single-ledger peak/reservations, real V1 worker pipeline with zero live handles and capacity `{cpu:0,gpu:0}` | Allocate before capacity admission; readable buffers after `releaseResident`; leaked worker lease or hidden caustic bytes | `witnessed` | `stage-3a-caustic-rhs.test.ts`, `stage-3a-v1-pipeline.test.ts`, `apps/editor/tests/e2e/g4-stage-3a/run.ts` | `allocation-refused` before allocation; `store-released` / `snapshot-released` fail-closed reads |
+| Explicit directional U store, validation & exact evaluation | Stage 3b | `createUReceiverStore`, `queryUReceiver`, `evaluateExactResponse`, `createV1UReceiverHitResolver`, support/chart geometry validators | 3b | Simple non-backtracking support, barycentric triangle-domain binding, S1 chart continuity, generation/leaf identity, event/family/source validation before sampled-zero; exact per-source RGB and spectral response | Missing/empty/unsampled evidence fabricating zero; stale identity or Q-class response admitted; support mismatch returning a response | `witnessed` | `u-receiver.test.ts`, `stage-3b-q-receiver.test.ts`, `stage-3b-qualification.ts` | `evidence-unavailable` / `invalid` / `withheld` with explicit reason |
+| Reverse eye walk, state-gated suffixes & connectors | Stage 3b | `stepEyeWalk`, `evaluateEyeWalkWord`, sheet policy predicates | 3b | W3 words and both `T` policies match Stage 1 `stepReverseCut`; 63/63 `C` insertions preserve state; sheet policy switches admission/gap | Gated U, duplicated Q, dropped connector state or sheet policy divergence from Stage 1 | `witnessed` | `stage-3b-eye-walk.test.ts`, `stage-3b-qualification.ts` | Refuse unqualified traversal / withhold unsupported policy |
+| Primary Q provider, tagged eye contributions & explicit fallback | Stage 3b | `createCausticQProvider`, `queryCausticQAtHit`, `traceEyePathSample` | 3b | Stage 3a world-domain `H_Q = (ρE + bounce)/π` from real Stage 2c→3a RHS→D1→world readback/field pipeline (22 cells; eye-Q residual 0), exact isolated/unequal/feedback/black controls, lab-domain/malformed/stale/provisional/withheld/off/coverage fail-closed (provisional unqualifies eye sample, explicit U expected identity required), exclusive retained-Q/explicit-U tags, owner off/double linearity, G3 separation, real thin-sheet T traversal, unbiased thin-sheet-cavity roulette, and labelled terminal/fallback/spectral boundaries | Second solver, ordinary NEE/emitter contribution, silent omission, untagged/double ownership or fallback without label | `witnessed` | `stage-3b-q-receiver.test.ts`, `stage-3b-eye-transport.test.ts`, `stage-3b-qualification.test.ts`, `apps/editor/tests/e2e/g4-stage-3b/run.ts` | Explicit `q-unavailable:*`, `missing-response:*`, `explicit-u-fallback`, `g3-only-fallback` or terminal fallback labels |
 | Adaptive physical exchange, conservative transfer, D2/D4 and U6 judgement (G1–G9, I5, U6) | Stage 5b (`adaptive-exchange.ts`, `adaptive-attribution.ts`, `adaptive-residual.ts`) | Real V1 triangles, bounded physical splits from flux/material/near-field/visibility signals, conservative transfer, fine residual on the frozen D1 operator, D2/D4 comparisons, selective invalidation and canonical prototype attribution | 5b | Reference refinement 0.125→0.1 m ordering stable; accuracy gate passes; total-ray/memory/triangle budgets pass; strict total-cost gate fails on sweeps and contraction q (U6 conditional); cold parity exact; D4 guards and certificate; corrected prototype variance and trigger invariant to occurrence count | Area loss, nonconservative transfer, wrong-owner seam, non-reciprocal row sum, stale target accepted, occurrence-count trigger, D4 fallback, unmeasured cost claim | `witnessed` | `stage-5b-qualification.ts`, `stage-5b-qualification.test.ts`, `apps/editor/tests/e2e/g4-stage-5b/run.ts`, Stage 5b programme record | Withhold adaptive plan/transfer/assembly; retain uniform 0.5 m/matched and D1 ordinary controls with `assemblies: 'off'` |
 | Reconstruction, clipped overlap, D1 operator, U eval, response spans, publication | Stages 2b, 3a–3c, 4a–4c | Real consumers over retained incident measure | 2b–4c | W2, W3, W4, W6, W7 gates per [programme](./g4-programme.md#qualification-contract) | Area loss, double reflection, duplicate primary, out-of-span projection | `withdrawn` (from 1a) | Re-enters with first qualified consumer | Explicit fallback / ordinary G1–G3 + D1 |
 
@@ -234,6 +242,36 @@ a human Stage 1 exit review after Stage 1b.
   memory allowance. Reproduction:
   `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-2c/run.ts`
   and `npx vitest run --mode fast apps/editor/tests/lib/render/g4 apps/editor/tests/lib/render/optics`.
+- **Stage 3b candidate scope and measured limitations (2026-12-18):** Stage 3b adds
+  `eye-transport.ts`, `eye-walk.ts`, `q-receiver.ts` and the re-entered explicit U evaluator
+  and store (`u-receiver*.ts`) with Stage 3b tests and `tests/e2e/g4-stage-3b/run.ts`. It
+  preserves the landed forward transport, Stage 3a Q readback/single D1 solve, diffuse
+  coupling and Stage 4a/4b spectral contracts, and adds no Stage 3c rendering/compositing, no
+  Stage 4c wet/Charlie/real-fixture adoption, no Stage 5 adaptive exchange, no saved
+  schema/UX and no second solver/operator/worker protocol/memory allowance. Measured
+  evidence: 15 W3 words × 2 break modes match Stage 1; 63/63 connectors preserved; non-unit
+  smooth-sheet mixture 1000 samples 143 reflect/857 transmit vs independent closed-form
+  1/7 and 6/7 (max error 1.43e−4); 64 continuation samples split 55 specular/9 diffuse with
+  sum error 0, U scored once and ownership drift 0; isolated patch exact (error 0);
+  unequal-area product-before-average 2.05 vs naive 1.75; feedback rel error 0/1.11e−16; black
+  `sampled-zero` and no-scattering eye; sealed lossless `q-readback-withheld`; Q/U doubled
+  ratio 2 with full tagged reference residual 0; G3 ordinary 0.4444 independent of zero
+  `g3-only-fallback`; real V1 floor primary Q/U with fallback, omission and terminal cap
+  labels; real Stage 2c worker→Stage 3a RHS→D1→world readback/field consumption on the
+  fixture world (22 cells; eye-Q residual 0), real thin-sheet T traversal and unbiased
+  thin-sheet-cavity roulette; physical two-bounce QQ cavity with Q provider and
+  lambert-uncoupled U store mounted scores vertex 0 retained-Q once and gates vertex 1 out
+  as `q-prefix-closed` without scoring Q or U; dispersive dielectric traversal to floor Q
+  fails closed unqualified with both spectral boundary labels; scored vertices that break
+  on `!sample` keep their path letter and aligned light order; all 34 qualification gates
+  and 39 primary tests pass. Limits: deterministic single-run qualification with real
+  pipeline witnesses on one fixture world plus isolated thin-sheet/roulette/dispersive
+  scenes, not browser/GPU residency or independent custody; mixed Q/U ownership is proven
+  by tagged physical samples summed, not one two-surface path; dispersive eye suffixes are
+  RGB-boundary labels only and physical replay remains Stage 4c; Stage 3c owns multi-term
+  compositing and real pixel replacement.
+  Reproduction:
+  `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-3b/run.ts`.
 - **Stage 3a candidate scope and measured limitations (2026-12-17):** Stage 3a adds
   `caustic-rhs.ts`, `caustic-resident.ts` and `caustic-readback.ts`, optional caustic RHS
   injection to the existing D1 solve (`solve.ts`, `engine.ts`, `engine-types.ts`,

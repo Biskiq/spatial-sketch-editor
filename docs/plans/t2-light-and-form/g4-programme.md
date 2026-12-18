@@ -910,6 +910,164 @@ real fixtures, E11 local vs propagated caustic colour, E12 bounded spectral proj
 spectral-first composition evidence on owner-visible images and E14 real-fixture dispersive
 suffix replay. No Stage 3a/3b/3c, UI, schema, persistence or worker files were changed.
 
+## Stage 3b checkpoint record (2026-12-18)
+
+**Stage 3b candidate scope.** The Stage 3b change adds the distinct reverse eye estimator
+(`g4/eye-transport.ts`, `g4/eye-walk.ts`), primary retained-Q provider
+(`g4/q-receiver.ts`) consuming Stage 3a local `H_Q = (ρ_cell·E_field + bounce_patch)/π`, and
+the standalone explicit directional U receiver (`g4/u-receiver.ts`,
+`g4/u-receiver-types.ts`, `g4/u-receiver-geometry.ts`,
+`g4/u-receiver-event-validation.ts`, `g4/u-receiver-validation.ts`,
+`g4/u-receiver-eval.ts`). It adds primary tests (`stage-3b-*.test.ts`, `u-receiver.test.ts`),
+deterministic fixtures and a measured qualification runner
+(`tests/e2e/g4-stage-3b/run.ts`). It adds no Stage 3c rendering/compositing/tile integration,
+no Stage 4a–4c response expansion or wet/Charlie adoption, no Stage 5 adaptive exchange, no
+saved schema/UX, no second solver/operator/worker protocol/memory allowance, and it does not
+change `PRODUCTION_DIFFUSE_OPTIONS`, the landed forward transport, diffuse coupling or
+spectral contracts. Base head: `7f93e23a3`; branch `claude/g4-stage-3b` (PR carries the exact
+head).
+
+**Contracts and fail-closed behavior.**
+- **Explicit U receiver:** validated U store and query contracts require an explicit
+  expected identity supplied by the caller (no implicit store-identity fallback; missing
+  identity withholds with `u-unavailable:expected-identity-absent`, stale generations
+  withhold with the matching `u-unavailable:*` label), a simple,
+  non-degenerate, non-backtracking support polygon, barycentric binding and triangle-domain
+  membership, S1 chart continuity, and identity agreement across all store generations and
+  leaf. Family/source evidence is checked before store-wide sampled-zero; missing
+  evidence/empty/unsampled source returns `evidence-unavailable`, an empty source filter is
+  invalid, a supported zero response is `sampled-zero`, and each source uses the exact Stage
+  4a kernel (RGB and spectral events). Store construction rejects response class Q,
+  side/material/frame/event mismatches, below-horizon or negative events, coverage-evidence
+  mismatch, duplicate event ids and invalid supports. Query failures never fabricate a
+  response.
+- **Primary Q provider:** `createCausticQProvider` computes `H_Q` from the Stage 3a world-domain
+  readback, reconstructed field, receiver mesh and V1 chart bindings. It validates structured
+  inputs before dereference, rejects lab-domain readbacks (`q-readback-domain-mismatch`), fails
+  closed for stale identity, provisional/withheld/off/out-of-coverage readbacks, compares
+  family/source evidence, returns exact per-cell response products and labels sampled-zero and
+  patch-constant bounce. Matched optical material identities accept both the full V1 binding
+  material identity and its drawable UUID so real Stage 3a bindings resolve to hits. A
+  provisional opt-in returns `qualified: false` and propagates `caustic-provisional-diagnostic`
+  to an unqualified eye sample. It runs no second solver and keeps the Stage 3a single D1 solve
+  as the retained field authority.
+- **Reverse eye walk and aliases:** `stepEyeWalk` matches Stage 1 `stepReverseCut` exactly
+  for the W3 words and both `T` policies (`breaksExchange` true/false); `C` identity
+  connectors preserve state at every insertion position (63/63); shared sheet policy
+  predicates switch retained exchange admission and gap. Surface vertices gate Q on
+  continuation `S` or `U`; U scores at explicit eligible vertices; Q/U scoring precedes
+  continuation weights; continuation selection does not change ownership. The estimator
+  has its own sampler, throughput, termination, eligibility and statistics; it has no
+  ordinary closure, emission, environment, fog source, diffuse NEE or specular NEE. Roulette
+  is unbiased (four-vertex thin-sheet cavity witness matches the unrouletted continuation weight
+  to ≤1e−9 relative error); depth/work caps are labelled terminal fallback with bounded omitted
+  mass. Without Q/U inputs it returns zero radiance and `g3-only-fallback` before shading/lookup.
+- **Ownership, tags and spectral boundary:** contributions carry exclusive `retained-Q` or
+  `explicit-U` tags with term, path word, eye/light order, measurement and response; by-source
+  and by-order ownership equals the tagged sums. Explicit fallback is labelled
+  (`explicit-u-fallback`, `q-unavailable:*`, `missing-response:*`, `u-response-unavailable`)
+  and never silent. Optical U/S scoring is full-explicit or gated-hybrid by material family;
+  uncoupled Lambert Q-off uses explicit U, while a missing U response withholds and labels
+  the omission. Spectral boundaries add `spectral-eye-suffix-rgb-boundary` and
+  `dispersive-eye-suffix-replay-required` only for active wavelengths; null wavelength has
+  no spectral label; real dispersive suffix replay remains Stage 4c.
+
+**Measured qualification (`npx vite-node --config apps/editor/vitest.config.ts
+apps/editor/tests/e2e/g4-stage-3b/run.ts`; deterministic single run).**
+- W3: 15 words × 2 break modes match Stage 1 (`allMatchStage1=true`); connector insertion
+  63/63 preserved; sheet policy coupled (`admitted = !gap`) for both policies and physical
+  cases. Non-unit delta mixture over 1000 samples: reflect 143 / transmit 857
+  (0.1430/0.8570 vs expected 1/7 and 6/7 from the independent closed form, max probability error
+  **1.43e−4**, sum error **0**, finite weights, transmit breaks exchange true); unit sheet
+  transmits with `breaksExchange=false`. Continuation label sweep (64 samples): 55 specular
+  / 9 diffuse labels (0.859375/0.140625, sum error 0), all samples score U once and
+  ownership drift **0** across continuation labels.
+- Synthetic Q fixtures: isolated patch exact (error 0, radiance
+  `[0.222817, 0.413803, 0.604789]`, local exitance `[0.5, 1, 1.5]`, bounce
+  `[0.2, 0.3, 0.4]`, labels `local-q-exact`, `patch-constant-bounce`,
+  `stage-3a-caustic-bounce`). Unequal-area heterogeneous cells exact (error 0,
+  product-before-average **2.05** vs naive **1.75**, difference **0.3**). Feedback series
+  against analytic `ρ/(1−ρ)/π`: ρ=0.5 relative error **0**, ρ=0.85 relative error
+  **1.11e−16**. Black provider returns `[0,0,0]` labelled `sampled-zero`; black eye path
+  has 0 contributions and `no-scattering-lobe`. Sealed lossless provider is unavailable
+  with reason `q-readback-withheld`.
+- Owner switches and tagged reference: primary Q sample radiance
+  `[0.541127, 1.050423, 1.559718]`, owner `retained-Q`, external tags consistent; explicit
+  U sample radiance `[0.053852, 0.054831, 0.048956]`, owner `explicit-U`, fallback label
+  `explicit-u-fallback`, tags consistent; Q doubled ratio **2** and U doubled ratio **2**;
+  Q-off Lambert falls back to exact U residual **0**; U-off coupled path withholds
+  `u-response-unavailable` and is unqualified; full tagged reference
+  `[0.594979, 1.105254, 1.608675]` equals exclusive replacement with residual **0**.
+  G3 alone ordinary radiance `[0.444444, 0.444444, 0.444444]` qualified, while the eye
+  estimator without inputs is `[0,0,0]` with `g3-only-fallback` and `caustic-omitted`.
+- Real V1 floor eye path (floor 4 m × 1 m, custom mesh/binding + Stage 3a readback fixture):
+  primary Q path word `Q`, mode `gated-hybrid`, owner `retained-Q`, qualified, labels
+  `local-q-exact`, `patch-constant-bounce`, `diffuse-continuation`; explicit U path word
+  `U`, mode `full-explicit`, owner `explicit-U`, qualified, labels `explicit-u-only`,
+  `explicit-u-fallback`, `exact-u-events`; missing response is unqualified with
+  `missing-response:q-readback-off`; depth cap (`maxDepth=0`) and work cap
+  (`maxTriangleBudget=0`) are labelled `terminal-depth-cap`/`terminal-work-cap` with
+  omitted mass bound **1** and terminal fallback true; spectral boundary labels are empty
+  for null and both boundary labels for 550 nm.
+- Real Stage 3a pipeline consumption (`stage-3a-v1-harness.ts` real V1 → Stage 2c worker →
+  Stage 3a Q-only RHS → D1 → world readback/decoded field): world readback qualified with
+  22 mesh cells, 22 bindings, 22 field cells; a covered floor hit (`v1-cell-0`, patch
+  `…|0|0|0|0:0`) yields Q radiance `[0.038343, 0.038343, 0.038343]` with labels
+  `local-q-exact`, `patch-constant-bounce`, `stage-3a-caustic-bounce`; the eye sample is
+  qualified `gated-hybrid`, path word `Q`, owner `retained-Q`, external tags consistent and
+  radiance residual **0** against the direct Q result. Real-V1 thin-sheet traversal
+  scores floor Q through `T` (`pathWord=QT`, throughput `[1,1,1]`, 2 vertices, physical
+  exchange break labels), and a four-vertex thin-sheet cavity exercises unbiased roulette
+  (64 stratified draws, 32 survived / 32 killed, mean continuation weight matches control
+  within **1e−9** relative). Review hardening: a physical two-bounce QQ cavity with both a
+  Q provider and a `lambert-uncoupled` U store mounted scores vertex 0 `retained-Q` once,
+  gates vertex 1 out as `q-prefix-closed`, and scores neither Q nor U (`qQueries=1`,
+  `uQueries=0`); a dispersive dielectric traversal to floor Q is unqualified with
+  `spectral-eye-suffix-rgb-boundary` and `dispersive-eye-suffix-replay-required`; a scored
+  vertex that breaks on `!sample` still emits its Q/U path letter and aligned `lightOrder`;
+  provider header validation shares expected-identity and patch-bounce checks between
+  `isAvailable()` and `query()`, with pre-indexed patch keys and inclusive receiver-cell
+  boundary fallback.
+- All 34 qualification gates pass. Primary tests: `u-receiver.test.ts` 9,
+  `stage-3b-eye-walk.test.ts` 6, `stage-3b-q-receiver.test.ts` 8,
+  `stage-3b-eye-transport.test.ts` 15 and `stage-3b-qualification.test.ts` 1 pass (39 tests).
+
+**Obligations advanced or closed at Stage 3b:** F1 explicit directional U; F4 state-gated
+suffixes, connectors and terminal fallback; F5 exclusive Q/U ownership with off/double and
+full tagged reference; F6 tagged physical comparisons; F9 ordinary/caustic eye-walk
+separation; F10 no ordinary NEE/emitter/environment/throughput mixing; F11 connector state
+versus retained segment eligibility. Stage 4a response kernels are consumed, not changed;
+Stage 3a Q readback remains the single retained field authority.
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-3b/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4/u-receiver.test.ts apps/editor/tests/lib/render/g4/stage-3b-eye-walk.test.ts apps/editor/tests/lib/render/g4/stage-3b-q-receiver.test.ts apps/editor/tests/lib/render/g4/stage-3b-eye-transport.test.ts apps/editor/tests/lib/render/g4/stage-3b-qualification.test.ts
+npx biome check apps/editor/src/lib/render/g4
+npm run check -w @portfolio/editor
+npm run check:docs
+npx vitest run --mode arch apps/editor/tests/arch
+npm run build
+git diff --check
+```
+
+**Limitations and downstream handoff.** Qualification is deterministic single-run synthetic
+plus real V1 / Stage 2c worker / Stage 3a RHS / D1 / world-readback witnesses, not an
+independent acceptance package. The real pipeline witness covers one covered floor hit in the
+fixture world and the real thin-sheet/roulette witnesses use isolated test scenes; browser Web
+Worker/GPU residency, worker heap high-water and a new capacity ledger are not claimed because
+Stage 3b adds no protocol, cache, solver or memory allowance. The physical dielectric solid
+branch remains covered by existing G3 solid tests rather than a new Stage 3b dielectric witness.
+Mixed Q and U ownership is proven through separate physical Q/U samples summed into the full
+tagged reference, not one two-surface mixed physical path; Stage 3c owns multi-term compositing
+and real pixel replacement. Dispersive spectral eye suffixes are fail-closed RGB-boundary
+labels only; physical dispersive suffix replay stays Stage 4c. Stage 4c also owns wet/Charlie
+presentation and real-fixture U adoption; Stage 5/5b adaptive exchange is untouched. Stage 3c
+must consume `traceEyePathSample`, `createCausticQProvider` and `createUReceiverStore` with
+retained-Q/explicit-U tags and fallback labels, preserving the Stage 3a readback contract and
+Stage 1/4a event contracts without a second solver or memory allowance.
+
 ## Stage 5a checkpoint record (2026-12-17)
 
 **Implementation.** Adds pure sampling modules `sampling-rqmc.ts`, `sampling-proposal.ts`,
