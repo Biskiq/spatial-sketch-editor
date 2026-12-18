@@ -48,6 +48,19 @@ export type DiffuseCausticReadback = {
 	readonly diagnosticOptIn: boolean;
 };
 
+export type DiffuseOrdinaryBaseline = {
+	readonly b: Float64Array;
+	readonly withheld: Uint8Array;
+	readonly status: Solution['status'];
+	readonly quality: DiffuseQuality;
+	readonly residual: number;
+	readonly bound: number;
+	readonly q: number;
+	readonly sweeps: number;
+	readonly reused: boolean;
+	readonly receivers?: Components;
+};
+
 export type DiffuseRequest = {
 	reflectance: ReflectanceTable;
 	sources: DiffuseSources;
@@ -65,6 +78,11 @@ export type DiffuseRequest = {
 	slice?: number;
 	/** Stage 3a qualified Q-only caustic RHS; absent keeps the ordinary D1 control. */
 	caustic?: DiffuseCausticRequest;
+	/**
+	 * Retain an ordinary-only D1 solution alongside a caustic-injected solve so
+	 * `closure()` always returns `B_ordinary / π` (never `B_combined / π`).
+	 */
+	retainOrdinaryClosure?: boolean;
 };
 
 /**
@@ -113,6 +131,11 @@ export type DiffuseResult = {
 	display: DisplayProduct | null;
 	/** Stage 3a caustic attribution; present only when requested. */
 	caustic?: DiffuseCausticReadback;
+	/**
+	 * Ordinary-only baseline from the same frozen operator when
+	 * `retainOrdinaryClosure` is set alongside an injected caustic RHS.
+	 */
+	ordinary?: DiffuseOrdinaryBaseline;
 };
 
 /**

@@ -6,7 +6,12 @@
 import { bakeWeather } from '../weather/bake';
 import type { OpticalScene } from '../optics/scene';
 import type { Epoch, OccurrenceBoundsChange } from '../optics/types';
-import { DiffuseEngine, type DiffuseClosure, type DiffuseResult } from './engine';
+import {
+	DiffuseEngine,
+	type DiffuseCausticRequest,
+	type DiffuseClosure,
+	type DiffuseResult,
+} from './engine';
 import { sameEpoch } from '../optics/types';
 import type { DisplayRequest } from './display';
 import type { DiffuseOptions, DiffuseSources, Receiver, ReflectanceTable } from './types';
@@ -29,6 +34,8 @@ export type DiffuseJob = {
 	patches?: boolean;
 	/** LF display receivers to fill (Stage/Preview World illumination). */
 	display?: DisplayRequest;
+	/** Stage 3a opt-in Q-only caustic RHS; absent keeps ordinary D1 untouched. */
+	caustic?: DiffuseCausticRequest;
 };
 
 /** What crosses the thread boundary: fresh arrays only, never the engine's retained state. */
@@ -61,6 +68,24 @@ export function resultTransfers(
 		receivers.uncertain,
 	];
 	if (patches) arrays.push(patches.area, patches.rho, patches.h0, patches.b, patches.withheld);
+	const caustic = outcome.result.caustic;
+	if (caustic) {
+		if (caustic.incident) arrays.push(caustic.incident);
+		if (caustic.firstResponse) arrays.push(caustic.firstResponse);
+		if (caustic.receiverFirstResponse) arrays.push(caustic.receiverFirstResponse);
+	}
+	const ordinary = outcome.result.ordinary;
+	if (ordinary) {
+		arrays.push(ordinary.b, ordinary.withheld);
+		if (ordinary.receivers)
+			arrays.push(
+				ordinary.receivers.direct,
+				ordinary.receivers.sky,
+				ordinary.receivers.bounceOne,
+				ordinary.receivers.remaining,
+				ordinary.receivers.uncertain,
+			);
+	}
 	const display = outcome.result.display;
 	if (display) {
 		arrays.push(display.irradiance);
@@ -83,6 +108,41 @@ export function resultTransfers(
 	const out = new Set<ArrayBuffer>();
 	for (const array of arrays) if (!retained.has(array.buffer)) out.add(array.buffer as ArrayBuffer);
 	return [...out];
+}
+
+/**
+ * Materialize the matched ordinary `DiffuseResult` from a caustic-injected
+ * `DiffusePublication` that retained its ordinary baseline, avoiding a second
+ * D1 update when constructing `buildCausticWorldReadback`/`buildCausticLabReadback`.
+ */
+export function ordinaryBaselineResult(result: DiffusePublication): DiffuseResult | null {
+	if (!result.patches || !result.ordinary) return null;
+	const { ordinary, patches } = result;
+	return {
+		...result,
+		status: ordinary.status,
+		quality: ordinary.quality,
+		solve: {
+			...result.solve,
+			status: ordinary.status,
+			residual: ordinary.residual,
+			bound: ordinary.bound,
+			q: ordinary.q,
+			sweeps: ordinary.sweeps,
+		},
+		patches: {
+			keys: [...patches.keys],
+			area: Float64Array.from(patches.area),
+			rho: Float64Array.from(patches.rho),
+			h0: Float64Array.from(patches.h0),
+			b: Float64Array.from(ordinary.b),
+			withheld: Uint8Array.from(ordinary.withheld),
+		},
+		receivers: ordinary.receivers ?? result.receivers,
+		labels: result.labels.filter((label) => label !== 'caustic-provisional-diagnostic'),
+		caustic: undefined,
+		ordinary: undefined,
+	};
 }
 
 export function createDiffuseHost(scene: OpticalScene) {
@@ -176,6 +236,7 @@ export function createDiffuseHost(scene: OpticalScene) {
 					changes: pending.slice(0, consumed),
 					gatherRays: job.gatherRays,
 					display: job.display,
+					...(job.caustic ? { caustic: job.caustic, retainOrdinaryClosure: true } : {}),
 					shouldStop: () => token.stopped || !scene.current(epoch),
 					pause: yieldTask,
 				});

@@ -53,6 +53,7 @@ import {
 	type DiffuseCausticReadback,
 	type DiffuseCausticRequest,
 	type DiffuseClosure,
+	type DiffuseOrdinaryBaseline,
 	type DiffuseRequest,
 	type DiffuseResult,
 	quality,
@@ -73,11 +74,34 @@ export type {
 	DiffuseCausticReadback,
 	DiffuseCausticRequest,
 	DiffuseCausticStatus,
+	DiffuseOrdinaryBaseline,
 	DiffuseRequest,
 	DiffuseResult,
 	DiffuseQuality,
 	DiffuseClosure,
 } from './engine-types';
+
+type OrdinaryCache = {
+	readonly operatorGeneration: number;
+	readonly optionsKey: string;
+	readonly mediumKey: string;
+	readonly rho: Float64Array;
+	readonly h0: Float64Array;
+	readonly x: Float64Array;
+	readonly withheld: Uint8Array;
+	readonly status: Solution['status'];
+	readonly residual: number;
+	readonly bound: number;
+	readonly q: number;
+	readonly sweeps: number;
+	readonly bytes: number;
+};
+
+function sameFloat64(a: Float64Array, b: Float64Array): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
 
 type CausticResolution =
 	| { readonly inject: false; readonly readback: DiffuseCausticReadback }
@@ -268,6 +292,11 @@ export class DiffuseEngine {
 	#state: State | null = null;
 	/** Per patch: 1 where the last published solve withheld B. */
 	#withheld: Uint8Array | null = null;
+	/**
+	 * Ordinary-only D1 solution retained alongside an injected caustic solve so
+	 * `closure()` returns `B_ordinary / π` (never `B_combined / π`).
+	 */
+	#ordinary: OrdinaryCache | null = null;
 	/** Retained bytes of `#state` the ledger does not walk (gather, multigrid, D3, D4). */
 	#extras = 0;
 	#generation = 0;
@@ -318,6 +347,12 @@ export class DiffuseEngine {
 			out.add(baseline.first.buffer);
 			out.add(baseline.rest.buffer);
 		}
+		if (this.#ordinary) {
+			out.add(this.#ordinary.x.buffer);
+			out.add(this.#ordinary.withheld.buffer);
+			out.add(this.#ordinary.rho.buffer);
+			out.add(this.#ordinary.h0.buffer);
+		}
 		return out;
 	}
 
@@ -328,8 +363,13 @@ export class DiffuseEngine {
 	closure(): DiffuseClosure | null {
 		const state = this.#state;
 		if (!state) return null;
-		const { set, x } = state;
-		const withheld = this.#withheld;
+		const { set } = state;
+		// When a caustic RHS was injected alongside a retained ordinary closure,
+		// G3 must read B_ordinary / π so caustic bounce is never double-counted.
+		const useOrdinary =
+			this.#ordinary !== null && this.#ordinary.operatorGeneration === state.operator.generation;
+		const x = useOrdinary ? this.#ordinary!.x : state.x;
+		const withheld = useOrdinary ? this.#ordinary!.withheld : this.#withheld;
 		return {
 			patches: set.patches.length,
 			radiance(hit) {
@@ -353,6 +393,7 @@ export class DiffuseEngine {
 	/** Drop every retained dependency (next update is cold). */
 	reset() {
 		this.#withheld = null;
+		this.#ordinary = null;
 		this.#state = null;
 		this.#sampler = null;
 		this.#samplerKey = '';
@@ -403,7 +444,11 @@ export class DiffuseEngine {
 			if (!caustic) throw new Error('Missing caustic request for withheld retry.');
 			return this.#update(
 				scene,
-				{ ...request, caustic: { ...caustic, status: 'withheld', reason } },
+				{
+					...request,
+					caustic: { ...caustic, status: 'withheld', reason },
+					retainOrdinaryClosure: false,
+				},
 				off,
 			);
 		};
@@ -591,11 +636,63 @@ export class DiffuseEngine {
 		// The cycle appends the final refined basis and the albedo to this key, so a
 		// residual dipole split or a repaint can never reuse another system's factors.
 		if (accelerator) accelerator.cacheKey = hierarchyKey;
+		const injectCaustic = Boolean(causticResolution && causticResolution.inject);
+		const wantOrdinaryClosure = request.retainOrdinaryClosure === true && injectCaustic;
+		let ordinaryCacheNext: OrdinaryCache | null = null;
+		let ordinaryReused = false;
+		if (wantOrdinaryClosure) {
+			const cached = this.#ordinary;
+			const canReuse =
+				cached !== null &&
+				!work.operatorRebuilt &&
+				cached.operatorGeneration === operator.generation &&
+				cached.optionsKey === optionsKey &&
+				cached.mediumKey === mediumKey &&
+				cached.rho.length === rho.length &&
+				cached.h0.length === h0.length &&
+				sameFloat64(cached.rho, rho) &&
+				sameFloat64(cached.h0, h0);
+			if (canReuse && cached) {
+				ordinaryCacheNext = cached;
+				ordinaryReused = true;
+			} else {
+				const ordSolution: Solution = solve(
+					operator,
+					rho,
+					h0,
+					x0,
+					o,
+					accelerator ?? undefined,
+					null,
+				);
+				const ordRho = Float64Array.from(rho);
+				const ordH0 = Float64Array.from(h0);
+				ordinaryCacheNext = {
+					operatorGeneration: operator.generation,
+					optionsKey,
+					mediumKey,
+					rho: ordRho,
+					h0: ordH0,
+					x: ordSolution.x,
+					withheld: ordSolution.withheld,
+					status: ordSolution.status,
+					residual: ordSolution.residual,
+					bound: ordSolution.bound,
+					q: ordSolution.q,
+					sweeps: ordSolution.sweeps,
+					bytes:
+						ordSolution.x.byteLength +
+						ordSolution.withheld.byteLength +
+						ordRho.byteLength +
+						ordH0.byteLength,
+				};
+			}
+		}
 		const solution: Solution = solve(
 			operator,
 			rho,
 			h0,
-			x0,
+			ordinaryCacheNext ? ordinaryCacheNext.x : x0,
 			o,
 			accelerator ?? undefined,
 			causticResolution && causticResolution.inject ? causticResolution.rhs : null,
@@ -669,6 +766,40 @@ export class DiffuseEngine {
 					request.sources,
 				);
 		});
+		let ordinaryBaseline: DiffuseOrdinaryBaseline | undefined;
+		if (ordinaryCacheNext && causticFinal?.injected) {
+			const ordLabels = new Set(labels);
+			if (ordinaryCacheNext.status === 'unsupported-lossless')
+				ordLabels.add('unsupported-lossless');
+			let ordReceivers: Components | undefined;
+			if (m > 0) {
+				const ordFirst = new Float64Array(3 * n);
+				const ordRest = new Float64Array(3 * n);
+				for (let k = 0; k < 3 * n; k++) {
+					ordFirst[k] = rho[k]! * h0[k]!;
+					ordRest[k] = ordinaryCacheNext.x[k]! - ordFirst[k]!;
+				}
+				ordReceivers = {
+					direct: Float64Array.from(receivers.direct),
+					sky: Float64Array.from(receivers.sky),
+					bounceOne: applyGather(W, ordFirst),
+					remaining: applyGather(W, ordRest),
+					uncertain: Float32Array.from(W.uncertain),
+				};
+			}
+			ordinaryBaseline = {
+				b: Float64Array.from(ordinaryCacheNext.x),
+				withheld: Uint8Array.from(ordinaryCacheNext.withheld),
+				status: ordinaryCacheNext.status,
+				quality: quality(ordinaryCacheNext.status, ordLabels),
+				residual: ordinaryCacheNext.residual,
+				bound: ordinaryCacheNext.bound,
+				q: ordinaryCacheNext.q,
+				sweeps: ordinaryCacheNext.sweeps,
+				reused: ordinaryReused,
+				...(ordReceivers ? { receivers: ordReceivers } : {}),
+			};
+		}
 
 		// D3: the table this batch measured guides the next one. It is built from
 		// verified first crossings only, after the solve that gives every hit its
@@ -793,17 +924,21 @@ export class DiffuseEngine {
 		const cacheStats = this.#assemblyCache.stats();
 		const assemblyBytes = cacheStats.retainedBytes;
 		const assemblyPeakExtra = Math.max(0, cacheStats.peakBytes - assemblyBytes);
+		const ordinaryBytes = ordinaryCacheNext ? ordinaryCacheNext.bytes : 0;
 		work.memory.assembly = assemblyBytes;
-		work.memory.retained += d3Bytes + assemblyBytes;
-		work.memory.peak += d3Bytes + assemblyBytes + assemblyPeakExtra;
-		work.retainedBytes += multigridBytes + d3Bytes + assemblyBytes;
-		this.#extras = W.bytes + multigridBytes + d3Bytes + assemblyBytes;
+		work.memory.retained += d3Bytes + assemblyBytes + ordinaryBytes;
+		work.memory.peak += d3Bytes + assemblyBytes + assemblyPeakExtra + ordinaryBytes;
+		work.retainedBytes += multigridBytes + d3Bytes + assemblyBytes + ordinaryBytes;
+		this.#extras = W.bytes + multigridBytes + d3Bytes + assemblyBytes + ordinaryBytes;
 		// An invalid or unbounded solution, operator or record set never seeds a later
 		// warm solve: the engine forgets everything and the next update starts cold.
 		if (quality(status, labels) === 'invalid') {
 			this.#state = null;
+			this.#ordinary = null;
 			this.#extras = 0;
 			work.retention = 'discarded-invalid';
+		} else {
+			this.#ordinary = ordinaryCacheNext;
 		}
 		const { x, withheld, ...stats } = solution;
 		this.#withheld = this.#state ? Uint8Array.from(withheld) : null;
@@ -834,6 +969,7 @@ export class DiffuseEngine {
 			work,
 			display: product,
 			...(causticFinal ? { caustic: causticFinal.readback } : {}),
+			...(ordinaryBaseline ? { ordinary: ordinaryBaseline } : {}),
 		};
 	}
 }

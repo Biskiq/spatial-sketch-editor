@@ -53,7 +53,7 @@ function ownedChannelsError(pass: Extract<TraceOutcome, { status: 'pass' }>['pas
 			maxError = Math.max(maxError, Math.abs(sum - g4.channels.combined[index]!));
 			maxError = Math.max(
 				maxError,
-				Math.abs(g4.channels.combined[index]! - pass.radiance[i * 4 + c]!),
+				Math.abs(g4.channels.combined[index]! - pass.radiance[i * 4 + c]! * pass.radiance[i * 4 + 3]!),
 			);
 		}
 	}

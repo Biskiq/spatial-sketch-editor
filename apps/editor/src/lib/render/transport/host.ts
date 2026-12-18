@@ -36,7 +36,10 @@ import {
 	ADDITIVE_TOLERANCE,
 	OWNERSHIP_PROBES,
 	composeCausticSample,
+	filterFractionalComposition,
 	resolvePixelOwnership,
+	tileReplacesRasterSuffix,
+	type CompositionFilterSample,
 	type OwnershipProbeResult,
 } from '../g4/composition-policy';
 import { buildCausticTraceRuntime, type CausticTraceInput } from '../g4/publication';
@@ -108,6 +111,18 @@ export type TracePassG4 = {
 		readonly explicitU: Float64Array;
 		readonly combined: Float64Array;
 	};
+	/** Boundary-aware fractional composition and suffix replacement telemetry. */
+	readonly fractional?: {
+		readonly boundaryPixels: number;
+		readonly fractionalOwnedPixels: number;
+		readonly rasterRetainedPixels: number;
+		readonly replacedSuffixPixels: number;
+		readonly retainedSuffixPixels: number;
+		readonly foregroundExcluded: number;
+		readonly surfaceBoundaryExcluded: number;
+		readonly zeroCoverageExcluded: number;
+		readonly labels: string[];
+	};
 };
 
 export type TracePass = {
@@ -168,6 +183,19 @@ export type TraceClosureSource = (
 	sources: string,
 ) => { closure: DiffuseClosure; reflectance: string } | null;
 
+type PixelProbeHit = {
+	readonly result: OwnershipProbeResult;
+	readonly surfaceId: string | null;
+	readonly distance: number;
+	readonly opaqueNonG4: boolean;
+};
+
+type BoundaryPixelMeta = {
+	readonly centerSurfaceId: string | undefined;
+	readonly probes: readonly PixelProbeHit[];
+	readonly minOwnedDistance: number;
+};
+
 async function findOwnedPixels(
 	scene: OpticalScene,
 	view: TraceView,
@@ -178,8 +206,13 @@ async function findOwnedPixels(
 	g4Runtime: ReturnType<typeof buildCausticTraceRuntime> | null,
 	labels: Set<string>,
 	stopped: () => boolean,
-): Promise<{ owned: number[]; unresolved: number } | null> {
+): Promise<{
+	owned: number[];
+	unresolved: number;
+	boundaries: Map<number, BoundaryPixelMeta>;
+} | null> {
 	const owned: number[] = [];
+	const boundaries = new Map<number, BoundaryPixelMeta>();
 	let unresolved = 0;
 	let deferredPartial = 0;
 	let rowsSinceYield = 0;
@@ -196,6 +229,9 @@ async function findOwnedPixels(
 		rowsSinceYield += 1;
 		for (let x = 0; x < width; x++) {
 			const results: OwnershipProbeResult[] = [];
+			const hits: PixelProbeHit[] = [];
+			let ownedHits = 0;
+			let minOwnedDistance = Number.POSITIVE_INFINITY;
 			for (const [ox, oy] of probes) {
 				const { origin, direction } = primaryRay(
 					view,
@@ -209,10 +245,22 @@ async function findOwnedPixels(
 				if (r.status === 'uncertain') {
 					if (r.reason.startsWith('solid-')) labels.add(r.reason);
 					results.push('unresolved');
+					hits.push({
+						result: 'unresolved',
+						surfaceId: null,
+						distance: Number.POSITIVE_INFINITY,
+						opaqueNonG4: false,
+					});
 					break;
 				}
 				if (r.status !== 'hit') {
 					results.push('raster');
+					hits.push({
+						result: 'raster',
+						surfaceId: null,
+						distance: Number.POSITIVE_INFINITY,
+						opaqueNonG4: false,
+					});
 					continue;
 				}
 				const face = r.hit.mediumInterface;
@@ -220,19 +268,51 @@ async function findOwnedPixels(
 				const g4Receiver =
 					g4Runtime !== null &&
 					(g4Runtime.provider.query(r.hit).ok || g4Runtime.uPointResolver?.resolve(r.hit) != null);
-				results.push(
-					face.kind !== 'opaque' || (sh && specularOwned(sh)) || g4Receiver ? 'owned' : 'raster',
-				);
+				const isOwned = face.kind !== 'opaque' || (sh && specularOwned(sh)) || g4Receiver;
+				const surfaceId = `${r.hit.instancePath}|${r.hit.materialId}`;
+				results.push(isOwned ? 'owned' : 'raster');
+				if (isOwned) {
+					ownedHits++;
+					minOwnedDistance = Math.min(minOwnedDistance, r.hit.distance);
+				}
+				hits.push({
+					result: isOwned ? 'owned' : 'raster',
+					surfaceId,
+					distance: r.hit.distance,
+					opaqueNonG4: !isOwned && face.kind === 'opaque',
+				});
 			}
 			const decision = resolvePixelOwnership(mode, results);
 			for (const label of decision.labels) labels.add(label);
 			if (decision.unresolved) unresolved++;
-			else if (decision.owned) owned.push(y * width + x);
-			else if (decision.deferredPartial) deferredPartial++;
+			else if (decision.owned) {
+				const pixel = y * width + x;
+				owned.push(pixel);
+				if (g4Runtime !== null && ownedHits > 0 && ownedHits < hits.length) {
+					let centerSurfaceId: string | undefined;
+					if (capped) {
+						centerSurfaceId = hits[0]?.surfaceId ?? undefined;
+					} else {
+						const centerRay = primaryRay(
+							view,
+							((x + 0.5) / width) * 2 - 1,
+							1 - ((y + 0.5) / height) * 2,
+						);
+						const centerHit = queryOpticalScene(scene, {
+							kind: 'nearest',
+							ray: { origin: centerRay.origin, direction: centerRay.direction, mip: 0 },
+						});
+						if (centerHit.status === 'hit') {
+							centerSurfaceId = `${centerHit.hit.instancePath}|${centerHit.hit.materialId}`;
+						}
+					}
+					boundaries.set(pixel, { centerSurfaceId, probes: hits, minOwnedDistance });
+				}
+			} else if (decision.deferredPartial) deferredPartial++;
 		}
 	}
 	if (deferredPartial > 0) labels.add('mixed-resolution-conservative-ownership');
-	return { owned, unresolved };
+	return { owned, unresolved, boundaries };
 }
 
 export function createTraceHost(scene: OpticalScene, closureSource: TraceClosureSource) {
@@ -348,7 +428,7 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 					stopped,
 				);
 				if (!probe) return stop(epoch, scene);
-				const { owned, unresolved } = probe;
+				const { owned, unresolved, boundaries } = probe;
 
 				const passes = (job.passes ?? DEFAULT_PASSES).filter((n) => n > 0);
 				const final = passes[passes.length - 1] ?? 0;
@@ -500,6 +580,21 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 					let g4ProvisionalPixels = 0;
 					let g4RefusedPixels = 0;
 					let g4DispersivePixels = 0;
+					let g4BoundaryPixels = 0;
+					let g4FractionalOwned = 0;
+					let g4RasterRetained = 0;
+					let g4ReplacedSuffix = 0;
+					let g4RetainedSuffix = 0;
+					let g4ForegroundExcluded = 0;
+					let g4SurfaceBoundaryExcluded = 0;
+					let g4ZeroCoverageExcluded = 0;
+					const g4FractionalLabels = new Set<string>();
+					const zeroChannels = {
+						ordinary: [0, 0, 0] as Rgb,
+						retainedQ: [0, 0, 0] as Rgb,
+						explicitU: [0, 0, 0] as Rgb,
+						combined: [0, 0, 0] as Rgb,
+					};
 					const coverage = {
 						noD1: false,
 						closureMiss: false,
@@ -521,29 +616,114 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 							sum[pixel * 3 + 1]! / count,
 							sum[pixel * 3 + 2]! / count,
 						] as const;
-						let combinedAvg = ordinaryAvg;
+						let combinedAvg: readonly [number, number, number] = ordinaryAvg;
+						let pixelAlpha = 1;
 						if (g4Channels && g4Sum && g4Flags && g4Unqualified && job.caustic) {
 							const base = pixel * 12;
-							const o = [
+							let o: Rgb = [
 								g4Sum[base]! / count,
 								g4Sum[base + 1]! / count,
 								g4Sum[base + 2]! / count,
-							] as const;
-							const rq = [
+							];
+							let rq: Rgb = [
 								g4Sum[base + 3]! / count,
 								g4Sum[base + 4]! / count,
 								g4Sum[base + 5]! / count,
-							] as const;
-							const eu = [
+							];
+							let eu: Rgb = [
 								g4Sum[base + 6]! / count,
 								g4Sum[base + 7]! / count,
 								g4Sum[base + 8]! / count,
-							] as const;
-							const cb = [
+							];
+							let cb: Rgb = [
 								g4Sum[base + 9]! / count,
 								g4Sum[base + 10]! / count,
 								g4Sum[base + 11]! / count,
-							] as const;
+							];
+							const boundary = boundaries.get(pixel);
+							if (boundary) {
+								g4BoundaryPixels++;
+								const weight = 1 / boundary.probes.length;
+								const samples: CompositionFilterSample[] = boundary.probes.map((hit) => {
+									const isFg =
+										hit.opaqueNonG4 &&
+										hit.result === 'raster' &&
+										hit.distance < boundary.minOwnedDistance - 1e-4;
+									if (hit.result === 'owned') {
+										return {
+											weight,
+											alpha: 1,
+											...(hit.surfaceId !== null ? { surfaceId: hit.surfaceId } : {}),
+											foregroundOccluder: false,
+											channels: { ordinary: o, retainedQ: rq, explicitU: eu, combined: cb },
+										};
+									}
+									if (isFg && hit.surfaceId !== boundary.centerSurfaceId) {
+										return {
+											weight,
+											alpha: 1,
+											...(hit.surfaceId !== null ? { surfaceId: hit.surfaceId } : {}),
+											foregroundOccluder: true,
+											channels: zeroChannels,
+										};
+									}
+									if (
+										hit.surfaceId !== null &&
+										boundary.centerSurfaceId !== undefined &&
+										hit.surfaceId !== boundary.centerSurfaceId
+									) {
+										return {
+											weight,
+											alpha: 1,
+											surfaceId: hit.surfaceId,
+											foregroundOccluder: false,
+											channels: zeroChannels,
+										};
+									}
+									return {
+										weight,
+										alpha: 0,
+										...(hit.surfaceId !== null ? { surfaceId: hit.surfaceId } : {}),
+										foregroundOccluder: isFg,
+										channels: zeroChannels,
+									};
+								});
+								const filtered = filterFractionalComposition(samples, {
+									...(boundary.centerSurfaceId !== undefined
+										? { centerSurfaceId: boundary.centerSurfaceId }
+										: {}),
+									excludeForegroundOccluders: true,
+								});
+								pixelAlpha = filtered.alpha;
+								g4ForegroundExcluded += filtered.excluded.foregroundOccluder;
+								g4SurfaceBoundaryExcluded += filtered.excluded.surfaceBoundary;
+								g4ZeroCoverageExcluded += filtered.excluded.zeroCoverage;
+								for (const label of filtered.labels) {
+									g4FractionalLabels.add(label);
+									g4Labels.add(label);
+								}
+								o = filtered.channels.ordinary;
+								rq = filtered.channels.retainedQ;
+								eu = filtered.channels.explicitU;
+								cb = filtered.channels.combined;
+								maxAdditiveError = Math.max(maxAdditiveError, filtered.additive.maxError);
+								if (!filtered.additive.ok) additiveOk = false;
+								if (tileReplacesRasterSuffix(pixelAlpha)) g4ReplacedSuffix++;
+								else g4RetainedSuffix++;
+								if (pixelAlpha === 0) {
+									g4RasterRetained++;
+									radiance[pixel * 4] = 0;
+									radiance[pixel * 4 + 1] = 0;
+									radiance[pixel * 4 + 2] = 0;
+									radiance[pixel * 4 + 3] = 0;
+									continue;
+								}
+								g4FractionalOwned++;
+								combinedAvg = [cb[0] / pixelAlpha, cb[1] / pixelAlpha, cb[2] / pixelAlpha];
+							} else {
+								if (tileReplacesRasterSuffix(1)) g4ReplacedSuffix++;
+								combinedAvg = cb;
+							}
 							const index = pixel * 3;
 							for (let c = 0; c < 3; c++) {
 								g4Channels.ordinary[index + c] = o[c]!;
@@ -554,7 +734,6 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 								maxAdditiveError = Math.max(maxAdditiveError, error);
 								if (error > ADDITIVE_TOLERANCE) additiveOk = false;
 							}
-							combinedAvg = cb;
 							g4Owned++;
 							const flags = g4Flags[pixel]!;
 							if (flags & G4_PROVISIONAL) {
@@ -578,7 +757,7 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 						radiance[pixel * 4] = combinedAvg[0];
 						radiance[pixel * 4 + 1] = combinedAvg[1];
 						radiance[pixel * 4 + 2] = combinedAvg[2];
-						radiance[pixel * 4 + 3] = 1;
+						radiance[pixel * 4 + 3] = pixelAlpha;
 						validOwned++;
 					}
 					if (g4Enabled && g4Channels && g4Sum && g4Flags && g4Unqualified && job.caustic) {
@@ -606,6 +785,17 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 							dispersivePixels: g4DispersivePixels,
 							coverage,
 							channels: g4Channels,
+							fractional: {
+								boundaryPixels: g4BoundaryPixels,
+								fractionalOwnedPixels: g4FractionalOwned,
+								rasterRetainedPixels: g4RasterRetained,
+								replacedSuffixPixels: g4ReplacedSuffix,
+								retainedSuffixPixels: g4RetainedSuffix,
+								foregroundExcluded: g4ForegroundExcluded,
+								surfaceBoundaryExcluded: g4SurfaceBoundaryExcluded,
+								zeroCoverageExcluded: g4ZeroCoverageExcluded,
+								labels: [...g4FractionalLabels].sort(),
+							},
 						};
 						for (const label of g4Pass.labels) labels.add(label);
 						if (!qualified) labels.add('qualified-false');
@@ -689,7 +879,12 @@ function reflectanceMatches(json: string, shading: ReadonlyMap<string, SurfaceSh
 	const d1 = new Map(table);
 	for (const [id, s] of shading) {
 		const entry = d1.get(id);
-		if (!entry) continue;
+		if (!entry) {
+			// Fail closed: any active diffuse shading entry absent from D1's table
+			// must not silently accept a zero-exitance closure.
+			if (s.rho.some((v) => v !== 0)) return false;
+			continue;
+		}
 		if (entry.rho.some((v, c) => Math.abs(v - s.rho[c]!) > 1e-6)) return false;
 	}
 	return true;
