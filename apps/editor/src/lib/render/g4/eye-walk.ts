@@ -312,20 +312,12 @@ export function resolveEyeDiffuseRoute(input: {
 		});
 	}
 	if (family === 'lambert-uncoupled') {
-		if (input.qStateEligible === false) {
-			if (input.uAvailable(family))
-				return freezeContract({
-					kind: 'U' as const,
-					family,
-					explicitFallback: true,
-					reason: 'q-prefix-closed',
-				});
+		if (input.qStateEligible === false)
 			return freezeContract({
 				kind: 'gated-out' as const,
 				family,
 				reason: 'q-prefix-closed' as const,
 			});
-		}
 		if (input.qAvailable)
 			return freezeContract({ kind: 'Q' as const, family: 'lambert-uncoupled' as const });
 		if (input.uAvailable(family))

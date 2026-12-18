@@ -959,7 +959,7 @@ head).
   continuation weights; continuation selection does not change ownership. The estimator
   has its own sampler, throughput, termination, eligibility and statistics; it has no
   ordinary closure, emission, environment, fog source, diffuse NEE or specular NEE. Roulette
-  is unbiased (two-vertex thin-sheet cavity witness matches the unrouletted continuation weight
+  is unbiased (four-vertex thin-sheet cavity witness matches the unrouletted continuation weight
   to ≤1e−9 relative error); depth/work caps are labelled terminal fallback with bounded omitted
   mass. Without Q/U inputs it returns zero radiance and `g3-only-fallback` before shading/lookup.
 - **Ownership, tags and spectral boundary:** contributions carry exclusive `retained-Q` or
@@ -986,7 +986,7 @@ apps/editor/tests/e2e/g4-stage-3b/run.ts`; deterministic single run).**
   `[0.222817, 0.413803, 0.604789]`, local exitance `[0.5, 1, 1.5]`, bounce
   `[0.2, 0.3, 0.4]`, labels `local-q-exact`, `patch-constant-bounce`,
   `stage-3a-caustic-bounce`). Unequal-area heterogeneous cells exact (error 0,
-  product-before-average **2.05** vs naive **0.1**, difference **1.95**). Feedback series
+  product-before-average **2.05** vs naive **1.75**, difference **0.3**). Feedback series
   against analytic `ρ/(1−ρ)/π`: ρ=0.5 relative error **0**, ρ=0.85 relative error
   **1.11e−16**. Black provider returns `[0,0,0]` labelled `sampled-zero`; black eye path
   has 0 contributions and `no-scattering-lobe`. Sealed lossless provider is unavailable
@@ -1015,14 +1015,22 @@ apps/editor/tests/e2e/g4-stage-3b/run.ts`; deterministic single run).**
   `…|0|0|0|0:0`) yields Q radiance `[0.038343, 0.038343, 0.038343]` with labels
   `local-q-exact`, `patch-constant-bounce`, `stage-3a-caustic-bounce`; the eye sample is
   qualified `gated-hybrid`, path word `Q`, owner `retained-Q`, external tags consistent and
-  radiance residual **0** against the direct Q result. Real-V1 V1 thin-sheet traversal
+  radiance residual **0** against the direct Q result. Real-V1 thin-sheet traversal
   scores floor Q through `T` (`pathWord=QT`, throughput `[1,1,1]`, 2 vertices, physical
   exchange break labels), and a four-vertex thin-sheet cavity exercises unbiased roulette
   (64 stratified draws, 32 survived / 32 killed, mean continuation weight matches control
-  within **1e−9** relative).
+  within **1e−9** relative). Review hardening: a physical two-bounce QQ cavity with both a
+  Q provider and a `lambert-uncoupled` U store mounted scores vertex 0 `retained-Q` once,
+  gates vertex 1 out as `q-prefix-closed`, and scores neither Q nor U (`qQueries=1`,
+  `uQueries=0`); a dispersive dielectric traversal to floor Q is unqualified with
+  `spectral-eye-suffix-rgb-boundary` and `dispersive-eye-suffix-replay-required`; a scored
+  vertex that breaks on `!sample` still emits its Q/U path letter and aligned `lightOrder`;
+  provider header validation shares expected-identity and patch-bounce checks between
+  `isAvailable()` and `query()`, with pre-indexed patch keys and inclusive receiver-cell
+  boundary fallback.
 - All 34 qualification gates pass. Primary tests: `u-receiver.test.ts` 9,
   `stage-3b-eye-walk.test.ts` 6, `stage-3b-q-receiver.test.ts` 8,
-  `stage-3b-eye-transport.test.ts` 12 and `stage-3b-qualification.test.ts` 1 pass (36 tests).
+  `stage-3b-eye-transport.test.ts` 15 and `stage-3b-qualification.test.ts` 1 pass (39 tests).
 
 **Obligations advanced or closed at Stage 3b:** F1 explicit directional U; F4 state-gated
 suffixes, connectors and terminal fallback; F5 exclusive Q/U ownership with off/double and

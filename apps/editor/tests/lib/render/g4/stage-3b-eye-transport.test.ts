@@ -4,14 +4,16 @@
  * terminal controls.
  */
 import { describe, expect, it } from 'vitest';
-import { Mesh, PlaneGeometry } from 'three';
+import { BoxGeometry, Mesh, PlaneGeometry } from 'three';
 import type { Sampler } from '$lib/render/transport/random';
 import { queryOpticalScene } from '$lib/render/optics/query';
 import type { SurfaceShading } from '$lib/render/optics/types';
+import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
 import { createCausticQProvider, createV1UReceiverHitResolver } from '$lib/render/g4/q-receiver';
 import {
 	createUReceiverStore,
+	queryUReceiver,
 	type UReceiverIncidentEvent,
 	type UReceiverStoreEntry,
 } from '$lib/render/g4/u-receiver';
@@ -26,6 +28,7 @@ import { evaluateExactResponse } from '$lib/render/g4/response-eval';
 import { makeRgbField } from './stage-3a-fixtures';
 import { makeReceiverLeaf } from './receiver-test-helpers';
 import { lambert } from '../diffuse/fixtures';
+import { glass } from '../transport/fixtures';
 import { opticalWorld } from '../diffuse/world';
 import {
 	COUPLED_SHADING,
@@ -812,7 +815,6 @@ describe('G4 Stage 3b physical reverse eye estimator', () => {
 				...base.readback.caustic,
 				patches: {
 					...causticPatches,
-					keys: ['p-floor', 'p-ceil'],
 					bounce: Float64Array.from([0.2, 0.2, 0.2, 0.4, 0.4, 0.4]),
 				},
 			},
@@ -924,4 +926,364 @@ describe('G4 Stage 3b physical reverse eye estimator', () => {
 				1e-9 * Math.max(1, expectedCeiling[channel]!),
 			);
 		}
-	});});
+	});
+
+	it('scores vertex 0 retained-Q once and gates vertex 1 out of a QQ cavity even with U mounted', async () => {
+		const floor = new Mesh(new PlaneGeometry(12, 12), lambert(0.5));
+		floor.uuid = 'qq-floor';
+		floor.rotation.x = -Math.PI / 2;
+		const ceiling = new Mesh(new PlaneGeometry(12, 12), lambert(0.5));
+		ceiling.uuid = 'qq-ceiling';
+		ceiling.position.set(0, 2, 0);
+		ceiling.rotation.x = Math.PI / 2;
+		const world = opticalWorld([floor, ceiling]);
+		await world.install();
+		const down = queryOpticalScene(world.scene, {
+			kind: 'nearest',
+			ray: { origin: [0, 1, 0], direction: [0, -1, 0], mip: 0 },
+		});
+		const up = queryOpticalScene(world.scene, {
+			kind: 'nearest',
+			ray: { origin: [0, 1, 0], direction: [0, 1, 0], mip: 0 },
+		});
+		if (down.status !== 'hit' || up.status !== 'hit') throw new Error('QQ cavity query failed');
+		const floorHit = down.hit;
+		const ceilHit = up.hit;
+		const meshResult = createReceiverMesh({
+			partitionGeneration: 'part-qq',
+			coverageRevision: 'cov-qq',
+			contactRevision: 'contact-qq',
+			cells: [
+				{
+					leaf: makeReceiverLeaf({
+						leafId: 'cell-floor',
+						bounds: { uMin: 0, uMax: 12, vMin: 0, vMax: 12 },
+						chartId: 'chart-floor',
+						occurrencePath: floorHit.instancePath,
+						domainKey: 'v1-domain:/qq-floor',
+						component: 'comp-qq-floor',
+					}),
+					chartAreaScaleM2: 1,
+				},
+				{
+					leaf: makeReceiverLeaf({
+						leafId: 'cell-ceil',
+						bounds: { uMin: 0, uMax: 12, vMin: 0, vMax: 12 },
+						chartId: 'chart-ceil',
+						occurrencePath: ceilHit.instancePath,
+						domainKey: 'v1-domain:/qq-ceil',
+						component: 'comp-qq-ceil',
+					}),
+					chartAreaScaleM2: 1,
+				},
+			],
+		});
+		if (!meshResult.ok) throw new Error(`${meshResult.reason}: ${meshResult.message}`);
+		const mesh = meshResult.mesh;
+		const floorCell = mesh.cells.find((cell) => cell.cellId === 'cell-floor')!;
+		const ceilCell = mesh.cells.find((cell) => cell.cellId === 'cell-ceil')!;
+		const floorMat = JSON.stringify([floorHit.materialId, 0, false, 0, 1, false, null]);
+		const ceilMat = JSON.stringify([ceilHit.materialId, 0, false, 0, 1, false, null]);
+		const floorBinding: V1PatchChartBinding = {
+			patchKey: 'p-floor',
+			path: floorHit.instancePath,
+			range: 0,
+			side: 0,
+			parity: 1,
+			material: floorMat,
+			chartId: 'chart-floor',
+			chartKey: floorCell.chartKey,
+			component: floorCell.component,
+			barrierGroup: floorCell.barrierGroup,
+			chartAreaScaleM2: 1,
+			area: 144,
+			triangles: [
+				-6, 0, -6, 6, 0, -6, -6, 0, 6,
+				6, 0, -6, 6, 0, 6, -6, 0, 6,
+			],
+			frame: {
+				origin: [-6, 0, -6],
+				uAxis: [1, 0, 0],
+				vAxis: [0, 0, 1],
+				normal: [0, 1, 0],
+				parity: 1,
+			},
+		};
+		const ceilBinding: V1PatchChartBinding = {
+			patchKey: 'p-ceil',
+			path: ceilHit.instancePath,
+			range: 0,
+			side: 0,
+			parity: 1,
+			material: ceilMat,
+			chartId: 'chart-ceil',
+			chartKey: ceilCell.chartKey,
+			component: ceilCell.component,
+			barrierGroup: ceilCell.barrierGroup,
+			chartAreaScaleM2: 1,
+			area: 144,
+			triangles: [
+				-6, 2, -6, 6, 2, -6, -6, 2, 6,
+				6, 2, -6, 6, 2, 6, -6, 2, 6,
+			],
+			frame: {
+				origin: [-6, 2, -6],
+				uAxis: [1, 0, 0],
+				vAxis: [0, 0, 1],
+				normal: [0, -1, 0],
+				parity: 1,
+			},
+		};
+		const base = makeQProviderFixture();
+		const causticPatches = base.readback.caustic.patches!;
+		const qProvider = createCausticQProvider({
+			readback: {
+				...base.readback,
+				ordinary: {
+					...base.readback.ordinary,
+					patches: { ...base.readback.ordinary.patches, keys: ['p-floor', 'p-ceil'] },
+				},
+				caustic: {
+					...base.readback.caustic,
+					patches: {
+						...causticPatches,
+						bounce: Float64Array.from([0.2, 0.3, 0.4, 0.5, 0.6, 0.7]),
+					},
+				},
+			},
+			field: makeRgbField(mesh, {
+				'cell-floor': [1, 2, 3],
+				'cell-ceil': [3, 6, 9],
+			}),
+			mesh,
+			bindings: [floorBinding, ceilBinding],
+			reflectance: new Map([
+				[floorMat, { rho: [0.5, 0.5, 0.5] as const }],
+				[ceilMat, { rho: [0.5, 0.5, 0.5] as const }],
+			]),
+			expected: IDENTITY,
+		});
+		const resolver = createV1UReceiverHitResolver({ mesh, bindings: [floorBinding, ceilBinding] });
+		const floorPoint = resolver.resolve(floorHit);
+		const ceilPoint = resolver.resolve(ceilHit);
+		if (
+			!floorPoint ||
+			floorPoint.kind !== 's1-chart' ||
+			!ceilPoint ||
+			ceilPoint.kind !== 's1-chart'
+		)
+			throw new Error('QQ cavity U points did not resolve');
+		const entryFor = (
+			point: typeof floorPoint,
+			leafId: string,
+			eventId: string,
+		): UReceiverStoreEntry => ({
+			leafId,
+			side: 'front',
+			support: {
+				kind: 's1-chart',
+				chartKey: point.chartKey,
+				...('chartId' in point ? { chartId: point.chartId } : {}),
+				chartAreaScaleM2: 1,
+				polygon: [
+					[0, 0],
+					[12, 0],
+					[12, 12],
+					[0, 12],
+				],
+			},
+			coverage: 'supported',
+			response: makeDescriptor({ family: 'lambert-uncoupled' }),
+			events: [
+				{
+					eventId,
+					sourceId: 'source-u',
+					family: 'lambert-uncoupled',
+					side: 'front',
+					direction: [0, 0, 1],
+					power: 1,
+					kind: 'rgb',
+					linearRgb: [0.4, 0.5, 0.6],
+				},
+			],
+		});
+		const store = createUReceiverStore({
+			contract: 'g4-u-receiver-store/v1',
+			identity: U_IDENTITY,
+			entries: [
+				entryFor(floorPoint, 'cell-floor', 'ev-qq-floor'),
+				entryFor(ceilPoint, 'cell-ceil', 'ev-qq-ceil'),
+			],
+		});
+		expect(qProvider.query(ceilHit).ok).toBe(true);
+		const ceilU = queryUReceiver(store, {
+			contract: 'g4-u-receiver-query/v1',
+			point: ceilPoint,
+			expected: { ...U_IDENTITY, leafId: 'cell-ceil' },
+			family: 'lambert-uncoupled',
+			sourceIds: ['source-u'],
+			outgoingDirection: [0, 0, 1],
+		});
+		expect(ceilU.ok).toBe(true);
+		const draws = [
+			0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 1,
+		];
+		let drawIndex = 0;
+		const sampler: Sampler = {
+			next() {
+				return draws[Math.min(drawIndex++, draws.length - 1)]!;
+			},
+			get dimension() {
+				return 0;
+			},
+		};
+		const sample = traceEyePathSample({
+			ctx: {
+				scene: world.scene,
+				shading: new Map([
+					[floorHit.materialId, FLOOR_LAMBERT],
+					[ceilHit.materialId, FLOOR_LAMBERT],
+				]),
+				fog: [],
+				medium: null,
+			},
+			origin: [0, 1, 0],
+			direction: [0, -1, 0],
+			sampler,
+			pixelOwner: 'pixel-qq-cavity',
+			qProvider,
+			uStore: store,
+			uPointResolver: (candidate) => resolver.resolve(candidate),
+			uExpectedIdentity: U_IDENTITY,
+		});
+		expect(sample.mode).toBe('gated-hybrid');
+		expect(sample.qualified).toBe(true);
+		expect(sample.stats.vertices).toBe(3);
+		expect(sample.stats).toMatchObject({ scoredQ: 1, scoredU: 0, qQueries: 1, uQueries: 0 });
+		expect(sample.contributions).toHaveLength(1);
+		const contribution = sample.contributions[0]!;
+		expect(contribution.tag.owner).toBe('retained-Q');
+		expect(contribution.tag.eyeOrder).toBe(0);
+		expect(contribution.tag.lightOrder).toBe(1);
+		expect(contribution.tag.pathWord).toBe('QQ');
+		expect(contribution.tag.pathWord[contribution.tag.lightOrder]).toBe('Q');
+		expect(sample.pathWord).toBe('QQ');
+		expect(sample.pathWordEyeToLight).toBe('QQ');
+		expect(sample.labels).toContain('q-prefix-closed');
+		expect(sample.labels).not.toContain('explicit-u-fallback');
+		expect(sample.ownership.explicitU).toEqual([0, 0, 0]);
+		expect(sample.fallback).toMatchObject({ explicitU: false });
+	});
+
+	it('keeps pathWord and lightOrder synced when a scored vertex breaks on !sample', async () => {
+		const { world, hit } = await floorWorld();
+		const { mesh, binding } = floorBindingAndMesh(hit.instancePath, hit.materialId);
+		const qProvider = qProviderForFloor(mesh, binding);
+		const qBreak = traceEyePathSample({
+			ctx: baseCtx(world, FLOOR_LAMBERT, hit.materialId),
+			origin: ORIGIN,
+			direction: DIRECTION,
+			sampler: constantSampler(1),
+			pixelOwner: 'pixel-no-sample-q',
+			qProvider,
+		});
+		expect(qBreak.termination.label).toBe('no-scattering-lobe');
+		expect(qBreak.contributions).toHaveLength(1);
+		const qContribution = qBreak.contributions[0]!;
+		expect(qContribution.tag.owner).toBe('retained-Q');
+		expect(qContribution.tag.eyeOrder).toBe(0);
+		expect(qContribution.tag.lightOrder).toBe(0);
+		expect(qContribution.tag.pathWord).toBe('Q');
+		expect(qContribution.tag.pathWord[qContribution.tag.lightOrder]).toBe('Q');
+		expect(qBreak.pathWord).toBe('Q');
+		expect(qBreak.pathWordEyeToLight).toBe('Q');
+		const resolver = createV1UReceiverHitResolver({ mesh, bindings: [binding] });
+		const entry = uEntryForFloor(binding, resolver, hit, 'coupled-dielectric-diffuse');
+		const store = createUReceiverStore({
+			contract: 'g4-u-receiver-store/v1',
+			identity: U_IDENTITY,
+			entries: [entry],
+		});
+		const uBreak = traceEyePathSample({
+			ctx: baseCtx(world, FLOOR_COUPLED, hit.materialId),
+			origin: ORIGIN,
+			direction: DIRECTION,
+			sampler: constantSampler(1),
+			pixelOwner: 'pixel-no-sample-u',
+			uStore: store,
+			uPointResolver: (candidate) => resolver.resolve(candidate),
+			uExpectedIdentity: U_IDENTITY,
+		});
+		expect(uBreak.termination.label).toBe('no-scattering-lobe');
+		expect(uBreak.contributions).toHaveLength(1);
+		const uContribution = uBreak.contributions[0]!;
+		expect(uContribution.tag.owner).toBe('explicit-U');
+		expect(uContribution.tag.eyeOrder).toBe(0);
+		expect(uContribution.tag.lightOrder).toBe(0);
+		expect(uContribution.tag.pathWord).toBe('U');
+		expect(uContribution.tag.pathWord[uContribution.tag.lightOrder]).toBe('U');
+		expect(uBreak.pathWord).toBe('U');
+		expect(uBreak.pathWordEyeToLight).toBe('U');
+	});
+
+	it('fails closed with both spectral boundary labels for a dispersive dielectric traversal to Q', async () => {
+		const floor = new Mesh(new PlaneGeometry(4, 1), lambert(0.5));
+		floor.uuid = 'dispersive-floor';
+		floor.position.set(2, 0, 0.5);
+		floor.rotation.x = -Math.PI / 2;
+		const slab = new Mesh(
+			new BoxGeometry(2, 0.2, 1),
+			createOpticalSolidMaterial(
+				glass({ refraction: { kind: 'cauchy', a: 1.5, b: 0.01, unit: 'micrometre' } }),
+			),
+		);
+		slab.uuid = 'dispersive-slab';
+		slab.position.set(2, 1, 0.5);
+		const world = opticalWorld([floor, slab]);
+		await world.install();
+		const floorQuery = queryOpticalScene(world.scene, {
+			kind: 'nearest',
+			ray: { origin: [2, 0.75, 0.5], direction: DIRECTION, mip: 0 },
+		});
+		const slabQuery = queryOpticalScene(world.scene, {
+			kind: 'nearest',
+			ray: { origin: ORIGIN, direction: DIRECTION, mip: 0 },
+		});
+		if (floorQuery.status !== 'hit' || slabQuery.status !== 'hit')
+			throw new Error('dispersive slab scene query failed');
+		expect(slabQuery.hit.mediumInterface.kind).toBe('dielectric');
+		const { mesh, binding } = floorBindingAndMesh(
+			floorQuery.hit.instancePath,
+			floorQuery.hit.materialId,
+		);
+		const qProvider = qProviderForFloor(mesh, binding);
+		const ctx = baseCtx(world, FLOOR_LAMBERT, floorQuery.hit.materialId);
+		const sample = traceEyePathSample({
+			ctx,
+			origin: ORIGIN,
+			direction: DIRECTION,
+			sampler: constantSampler(0.99),
+			pixelOwner: 'pixel-dispersive-slab',
+			qProvider,
+		});
+		expect(sample.labels).toContain('spectral-wavelength-sampled');
+		expect(sample.labels).toEqual(
+			expect.arrayContaining([
+				'spectral-eye-suffix-rgb-boundary',
+				'dispersive-eye-suffix-replay-required',
+			]),
+		);
+		expect(sample.qualified).toBe(false);
+		expect(sample.contributions.length).toBeGreaterThanOrEqual(1);
+		const qContribution = sample.contributions.find((entry) => entry.tag.owner === 'retained-Q');
+		expect(qContribution).toBeDefined();
+		if (!qContribution) return;
+		expect(qContribution.tag.labels).toEqual(
+			expect.arrayContaining([
+				'spectral-eye-suffix-rgb-boundary',
+				'dispersive-eye-suffix-replay-required',
+			]),
+		);
+		expect(sample.stats.qQueries).toBeGreaterThanOrEqual(1);
+	});
+});

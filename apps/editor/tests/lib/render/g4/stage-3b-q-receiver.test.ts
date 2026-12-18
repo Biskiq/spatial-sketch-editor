@@ -6,7 +6,9 @@ import {
 	findCausticQBindingForHit,
 	queryCausticQAtHit,
 } from '$lib/render/g4/q-receiver';
-import { IDENTITY } from './stage-3a-fixtures';
+import { createReceiverMesh } from '$lib/render/g4/receiver-coverage';
+import { IDENTITY, makeRgbField } from './stage-3a-fixtures';
+import { makeReceiverLeaf } from './receiver-test-helpers';
 import { makeFabricatedHit, makeQProviderFixture } from './stage-3b-fixtures';
 
 const PI = Math.PI;
@@ -194,10 +196,20 @@ describe('G4 Stage 3b local Q provider', () => {
 		const noPatches = providerFor(fixture, {
 			readback: { ...fixture.readback, caustic: { ...fixture.readback.caustic, patches: null } },
 		});
+		expect(noPatches.isAvailable()).toBe(false);
 		expect(noPatches.query(makeFabricatedHit([0.5, 0, 0.5], '/floor'))).toMatchObject({
 			ok: false,
 			status: 'unavailable',
 			reason: 'q-patch-return-unavailable',
+		});
+		const emptyIdentity = providerFor(fixture, {
+			expected: { ...IDENTITY, basisKey: '' },
+		});
+		expect(emptyIdentity.isAvailable()).toBe(false);
+		expect(emptyIdentity.query(makeFabricatedHit([0.5, 0, 0.5], '/floor'))).toMatchObject({
+			ok: false,
+			status: 'invalid',
+			reason: 'invalid-expected-identity',
 		});
 		const missingField = providerFor(fixture, {
 			field: {
@@ -263,6 +275,31 @@ describe('G4 Stage 3b local Q provider', () => {
 			hit,
 		);
 		expect(direct.ok).toBe(true);
+		const edgeMeshResult = createReceiverMesh({
+			partitionGeneration: 'part-edge',
+			coverageRevision: 'cov-edge',
+			contactRevision: 'contact-edge',
+			cells: [
+				{
+					leaf: makeReceiverLeaf({
+						leafId: 'cell-a',
+						bounds: { uMin: 0, uMax: 1, vMin: 0, vMax: 1 },
+						chartId: 'chart-1',
+						occurrencePath: '/floor',
+						domainKey: 'v1-domain:/floor',
+						component: 'comp-1',
+					}),
+					chartAreaScaleM2: 1,
+				},
+			],
+		});
+		if (!edgeMeshResult.ok) throw new Error(edgeMeshResult.reason);
+		const edgeProvider = providerFor(fixture, {
+			mesh: edgeMeshResult.mesh,
+			field: makeRgbField(edgeMeshResult.mesh, { 'cell-a': [1, 2, 3] }),
+		});
+		const edgeHit = edgeProvider.query(makeFabricatedHit([1, 0, 0.5], '/floor'));
+		expect(edgeHit).toMatchObject({ ok: true, cellId: 'cell-a' });
 	});
 
 	it('requires world-domain readback and rejects malformed structures without throwing', () => {

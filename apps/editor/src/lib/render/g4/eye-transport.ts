@@ -471,6 +471,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		for (const label of qResult.labels) labels.add(label);
 		if (!qResult.qualified) qualified = false;
 		if (band.lambda !== null) {
+			qualified = false;
 			for (const label of eyeSpectralBoundaryLabels(band.lambda)) labels.add(label);
 		}
 		pendingContributions.push({
@@ -504,6 +505,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			const contributionLabels = [...result.labels, ...eyeSpectralBoundaryLabels(band.lambda)];
 			for (const label of result.labels) labels.add(label);
 			if (band.lambda !== null) {
+				qualified = false;
 				for (const label of eyeSpectralBoundaryLabels(band.lambda)) labels.add(label);
 			}
 			const fallbackLabel = routeExplicitFallback ? 'explicit-u-fallback' : null;
@@ -643,7 +645,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					order: step,
 					label: 'sheet-absorbed',
 					terminalApproximation: false,
-					omittedMassBound: maxRgb(state.beta),
+					omittedMassBound: 0,
 				};
 				break;
 			}
@@ -991,7 +993,15 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					}
 				}
 			}
+			const scoredTerm: 'Q' | 'U' | null = walkStep.scoreQ ? 'Q' : walkStep.scoreU ? 'U' : null;
+			const pushScoredLetter = (): void => {
+				if (!scoredTerm) return;
+				pathLettersEyeToLight.push(
+					chosenTerm === 'S' || chosenTerm === 'Q' || chosenTerm === 'U' ? chosenTerm : scoredTerm,
+				);
+			};
 			if (!sample) {
+				pushScoredLetter();
 				labels.add('no-scattering-lobe');
 				termination = {
 					reason: 'no-scattering-lobe',
@@ -1004,6 +1014,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			}
 			const wi = toWorld(sample.wi, tx, bx, ns);
 			if (dot(wi, side) <= 0) {
+				pushScoredLetter();
 				stats.shadingLeak += 1;
 				qualified = false;
 				labels.add('shading-leak');
@@ -1020,6 +1031,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			const weightScale = sample.wi[2] / sample.pdf;
 			scaleBeta(state.beta, weightRgb, weightScale);
 			if (!state.beta.every(Number.isFinite)) {
+				pushScoredLetter();
 				qualified = false;
 				labels.add('non-finite-throughput');
 				termination = {

@@ -200,12 +200,7 @@ export function supportMatchesPoint(support: UReceiverSupport, point: UReceiverP
 	if (support.kind === 's1-chart') {
 		if (point.kind !== 's1-chart') return false;
 		if (point.chartKey !== support.chartKey) return false;
-		if (
-			support.chartId !== undefined &&
-			point.chartId !== undefined &&
-			point.chartId !== support.chartId
-		)
-			return false;
+		if (support.chartId !== undefined && point.chartId !== support.chartId) return false;
 		return polygonContainsPointHalfOpen(support.polygon, point.point);
 	}
 	if (point.kind !== 'triangle-barycentric') return false;

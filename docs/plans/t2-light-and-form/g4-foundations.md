@@ -252,19 +252,23 @@ a human Stage 1 exit review after Stage 1b.
   smooth-sheet mixture 1000 samples 143 reflect/857 transmit vs independent closed-form
   1/7 and 6/7 (max error 1.43e−4); 64 continuation samples split 55 specular/9 diffuse with
   sum error 0, U scored once and ownership drift 0; isolated patch exact (error 0);
-  unequal-area product-before-average 2.05 vs naive 0.1; feedback rel error 0/1.11e−16; black
+  unequal-area product-before-average 2.05 vs naive 1.75; feedback rel error 0/1.11e−16; black
   `sampled-zero` and no-scattering eye; sealed lossless `q-readback-withheld`; Q/U doubled
   ratio 2 with full tagged reference residual 0; G3 ordinary 0.4444 independent of zero
   `g3-only-fallback`; real V1 floor primary Q/U with fallback, omission and terminal cap
   labels; real Stage 2c worker→Stage 3a RHS→D1→world readback/field consumption on the
   fixture world (22 cells; eye-Q residual 0), real thin-sheet T traversal and unbiased
-  thin-sheet-cavity roulette; all 34 qualification gates and 36 primary tests pass. Limits:
-  deterministic single-run qualification with real pipeline witnesses on one fixture world
-  plus isolated thin-sheet/roulette scenes, not browser/GPU residency or independent custody;
-  physical dielectric solid traversal remains covered by existing G3 tests rather than a new
-  Stage 3b witness; mixed Q/U ownership is proven by tagged physical samples summed, not one
-  two-surface path; dispersive eye suffixes are RGB-boundary labels only and physical replay
-  remains Stage 4c; Stage 3c owns multi-term compositing and real pixel replacement.
+  thin-sheet-cavity roulette; physical two-bounce QQ cavity with Q provider and
+  lambert-uncoupled U store mounted scores vertex 0 retained-Q once and gates vertex 1 out
+  as `q-prefix-closed` without scoring Q or U; dispersive dielectric traversal to floor Q
+  fails closed unqualified with both spectral boundary labels; scored vertices that break
+  on `!sample` keep their path letter and aligned light order; all 34 qualification gates
+  and 39 primary tests pass. Limits: deterministic single-run qualification with real
+  pipeline witnesses on one fixture world plus isolated thin-sheet/roulette/dispersive
+  scenes, not browser/GPU residency or independent custody; mixed Q/U ownership is proven
+  by tagged physical samples summed, not one two-surface path; dispersive eye suffixes are
+  RGB-boundary labels only and physical replay remains Stage 4c; Stage 3c owns multi-term
+  compositing and real pixel replacement.
   Reproduction:
   `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-3b/run.ts`.
 - **Stage 3a candidate scope and measured limitations (2026-12-17):** Stage 3a adds

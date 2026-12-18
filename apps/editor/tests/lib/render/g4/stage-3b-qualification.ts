@@ -649,9 +649,9 @@ export async function runStage3bQualification() {
 	const fullTaggedReference = [0, 1, 2].map(
 		(channel) => qBaseSample.radiance[channel]! + uCoupledSample.radiance[channel]!,
 	);
+	const uCoupledExact = evaluateExactResponse(uCoupled.entry.response, uCoupled.entry.events, [0, 0, 1]);
 	const exclusiveReplacement = [0, 1, 2].map(
-		(channel) =>
-			(qDirect.radiance[channel] ?? 0) + (uCoupledSample.contributions[0]?.tag.response[channel] ?? 0),
+		(channel) => (qDirect.radiance[channel] ?? 0) + (uCoupledExact.rgb[channel] ?? 0),
 	);
 	const ownerSwitch = {
 		qBase: [...qBaseSample.radiance],
@@ -840,7 +840,8 @@ export async function runStage3bQualification() {
 					if (!unequalA.ok || !unequalB.ok) return null;
 					const exact =
 						(1 * unequalA.localExitance[0]! + 3 * unequalB.localExitance[0]!) / 4;
-					const naive = unequalA.localExitance[0]!;
+					// Naive mean(rho) * mean(E): ((1*0.1 + 3*0.9)/4) * ((1*1 + 3*3)/4) = 1.75.
+					const naive = ((1 * 0.1 + 3 * 0.9) / 4) * ((1 * 1 + 3 * 3) / 4);
 					return { exactAreaWeighted: exact, naiveUniform: naive, difference: exact - naive };
 				})(),
 				error:

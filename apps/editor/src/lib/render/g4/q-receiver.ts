@@ -128,6 +128,29 @@ function pointInTriangleInclusive(point: Point2, triangle: readonly Point2[]): b
 	return (o1 >= -eps && o2 >= -eps && o3 >= -eps) || (o1 <= eps && o2 <= eps && o3 <= eps);
 }
 
+function polygonContainsPointInclusive(polygon: Polygon2, point: Point2): boolean {
+	if (polygonContainsPointHalfOpen(polygon, point)) return true;
+	const tolerance = 1e-10;
+	for (let index = 0; index < polygon.length; index++) {
+		const a = polygon[index]!;
+		const b = polygon[(index + 1) % polygon.length]!;
+		const ex = b[0] - a[0];
+		const ey = b[1] - a[1];
+		const px = point[0] - a[0];
+		const py = point[1] - a[1];
+		const cross = ex * py - ey * px;
+		if (Math.abs(cross) > tolerance * Math.max(1, Math.hypot(ex, ey))) continue;
+		if (
+			point[0] >= Math.min(a[0], b[0]) - tolerance &&
+			point[0] <= Math.max(a[0], b[0]) + tolerance &&
+			point[1] >= Math.min(a[1], b[1]) - tolerance &&
+			point[1] <= Math.max(a[1], b[1]) + tolerance
+		)
+			return true;
+	}
+	return false;
+}
+
 function bindingContainsPoint(
 	binding: V1PatchChartBinding,
 	point: Point2,
@@ -209,16 +232,18 @@ export function findReceiverCellForPoint(
 	point: Point2,
 ): ReceiverCell | null {
 	const side = binding.side === 0 ? 'front' : 'back';
-	const candidates = mesh.cells.filter(
+	const matching = mesh.cells.filter(
 		(cell) =>
 			cell.isLeaf &&
 			cell.chartKey === binding.chartKey &&
 			cell.occurrencePath === binding.path &&
 			cell.side === side &&
 			cell.component === binding.component &&
-			cell.barrierGroup === binding.barrierGroup &&
-			polygonContainsPointHalfOpen(cell.polygon, point),
+			cell.barrierGroup === binding.barrierGroup,
 	);
+	let candidates = matching.filter((cell) => polygonContainsPointHalfOpen(cell.polygon, point));
+	if (candidates.length === 0)
+		candidates = matching.filter((cell) => polygonContainsPointInclusive(cell.polygon, point));
 	if (candidates.length === 0) return null;
 	candidates.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
 	return candidates[0]!;
@@ -248,7 +273,8 @@ function validateConfig(config: CausticQProviderConfig): ValidationIssue[] {
 		!isPlainObject(config.readback.provenance) ||
 		!isPlainObject(config.readback.ordinary) ||
 		!isPlainObject(config.readback.ordinary.patches) ||
-		!Array.isArray(config.readback.ordinary.patches.keys)
+		!Array.isArray(config.readback.ordinary.patches.keys) ||
+		!isPlainObject(config.readback.caustic)
 	)
 		issues.push(
 			issue('$.readback', 'missing-q-provider-input', 'A structured readback is required.'),
@@ -285,17 +311,36 @@ function hasValidRgb(values: unknown): values is readonly [number, number, numbe
 	);
 }
 
-export function queryCausticQAtHit(
-	config: CausticQProviderConfig,
-	hit: OpticalHit,
-): CausticQResult {
+type QHeaderValidation =
+	| { readonly ok: true }
+	| {
+			readonly ok: false;
+			readonly status: 'invalid' | 'unavailable' | 'withheld';
+			readonly reason: string;
+			readonly message: string;
+	  };
+
+function headerFailure(
+	status: 'invalid' | 'unavailable' | 'withheld',
+	reason: string,
+	message: string,
+): QHeaderValidation {
+	return { ok: false, status, reason, message };
+}
+
+/** Shared provider availability and query gate, including expected identity and patch return. */
+function validateQHeader(config: CausticQProviderConfig): QHeaderValidation {
 	const configIssues = validateConfig(config);
 	if (configIssues.length > 0)
-		return fail('invalid', 'invalid-q-provider-config', configIssues[0]!.message);
+		return headerFailure('invalid', 'invalid-q-provider-config', configIssues[0]!.message);
 	if (config.isLive) {
 		const live = config.isLive();
 		if (!live.live)
-			return fail('unavailable', live.reason ?? 'q-provider-released', 'Q provider is not live.');
+			return headerFailure(
+				'unavailable',
+				live.reason ?? 'q-provider-released',
+				'Q provider is not live.',
+			);
 	}
 	const expected = config.expected;
 	if (
@@ -305,58 +350,101 @@ export function queryCausticQAtHit(
 		!isNonEmptyString(expected.contactRevision) ||
 		!isNonEmptyString(expected.basisKey)
 	)
-		return fail('invalid', 'invalid-expected-identity', 'Expected caustic identity is incomplete.');
+		return headerFailure(
+			'invalid',
+			'invalid-expected-identity',
+			'Expected caustic identity is incomplete.',
+		);
 	const mismatch = identityMismatch(config.readback, expected);
 	if (mismatch)
-		return fail(
+		return headerFailure(
 			'withheld',
 			mismatch,
 			'Caustic readback identity does not match the current snapshot/partition.',
 		);
 	const readback = config.readback;
 	if (readback.domain !== 'world')
-		return fail(
+		return headerFailure(
 			'withheld',
 			'q-readback-domain-mismatch',
 			'Q provider requires the Stage 3a world-domain caustic readback.',
 		);
 	if (readback.causticStatus === 'off')
-		return fail(
+		return headerFailure(
 			'unavailable',
 			'q-readback-off',
 			'Caustic Q readback is off; the eye estimator must take explicit fallback.',
 		);
 	if (readback.causticStatus === 'withheld')
-		return fail(
+		return headerFailure(
 			'unavailable',
 			'q-readback-withheld',
 			readback.withholdReason ?? 'Caustic Q readback is withheld.',
 		);
 	if (readback.causticStatus === 'provisional' && config.allowProvisional !== true)
-		return fail(
+		return headerFailure(
 			'withheld',
 			'provisional-field-not-permitted',
 			'Provisional caustic readback requires explicit diagnostic opt-in.',
 		);
 	if (!readback.qualified && readback.causticStatus !== 'provisional')
-		return fail(
+		return headerFailure(
 			'withheld',
 			'q-readback-unqualified',
 			'Caustic readback D1 solve is not qualified.',
 		);
 	const field = config.field;
 	if (field.status === 'provisional' && config.allowProvisional !== true)
-		return fail(
+		return headerFailure(
 			'withheld',
 			'provisional-field-not-permitted',
 			'Provisional reconstructed caustic field requires explicit diagnostic opt-in.',
 		);
 	if (field.basisKey !== expected.basisKey)
-		return fail(
+		return headerFailure(
 			'withheld',
 			'basis-key-mismatch',
 			'Reconstructed field basis does not match the caustic identity.',
 		);
+	const causticPatches = readback.caustic.patches;
+	if (!causticPatches || !causticPatches.bounce)
+		return headerFailure(
+			'unavailable',
+			'q-patch-return-unavailable',
+			'Caustic patch bounce readback is unavailable.',
+		);
+	return { ok: true };
+}
+
+function indexPatchKeys(config: unknown): Map<string, number> {
+	const index = new Map<string, number>();
+	const keys = (
+		config as
+			| {
+					readonly readback?: {
+						readonly ordinary?: { readonly patches?: { readonly keys?: unknown } };
+					};
+			  }
+			| null
+			| undefined
+	)?.readback?.ordinary?.patches?.keys;
+	if (!Array.isArray(keys)) return index;
+	for (let position = 0; position < keys.length; position++) {
+		const key = keys[position];
+		if (typeof key === 'string' && !index.has(key)) index.set(key, position);
+	}
+	return index;
+}
+
+function queryCausticQAtHitWithIndex(
+	config: CausticQProviderConfig,
+	hit: OpticalHit,
+	patchIndexByKey: ReadonlyMap<string, number>,
+): CausticQResult {
+	const header = validateQHeader(config);
+	if (!header.ok) return fail(header.status, header.reason, header.message);
+	const readback = config.readback;
+	const field = config.field;
 	const match = findCausticQBindingForHit(config.bindings, hit);
 	if (!match)
 		return fail(
@@ -379,15 +467,15 @@ export function queryCausticQAtHit(
 			'Caustic patch bounce readback is unavailable.',
 		);
 	const patchKeys = readback.ordinary.patches.keys;
-	const patchIndex = patchKeys.findIndex((key) => key === match.binding.patchKey);
+	const patchIndex = patchIndexByKey.get(match.binding.patchKey) ?? -1;
 	if (patchIndex < 0 || causticPatches.bounce.length !== 3 * patchKeys.length)
 		return fail(
 			'unavailable',
 			'q-patch-missing',
 			'Caustic readback has no entry for the hitting patch.',
 		);
-	for (let index = 0; index < causticPatches.bounce.length; index++) {
-		const value = causticPatches.bounce[index]!;
+	for (let offset = 0; offset < 3; offset++) {
+		const value = causticPatches.bounce[patchIndex * 3 + offset]!;
 		if (!Number.isFinite(value) || value < 0)
 			return fail(
 				'withheld',
@@ -477,28 +565,19 @@ export function queryCausticQAtHit(
 	});
 }
 
+export function queryCausticQAtHit(
+	config: CausticQProviderConfig,
+	hit: OpticalHit,
+): CausticQResult {
+	return queryCausticQAtHitWithIndex(config, hit, indexPatchKeys(config));
+}
+
 export function createCausticQProvider(config: CausticQProviderConfig): CausticQProvider {
-	const isAvailable = (): boolean => {
-		const issues = validateConfig(config);
-		if (issues.length > 0) return false;
-		if (config.isLive) {
-			const live = config.isLive();
-			if (!live.live) return false;
-		}
-		if (identityMismatch(config.readback, config.expected)) return false;
-		if (config.readback.domain !== 'world') return false;
-		if (config.readback.causticStatus === 'withheld' || config.readback.causticStatus === 'off')
-			return false;
-		if (config.readback.causticStatus === 'provisional' && config.allowProvisional !== true)
-			return false;
-		if (!config.readback.qualified && config.readback.causticStatus !== 'provisional') return false;
-		if (config.field.status === 'provisional' && config.allowProvisional !== true) return false;
-		return config.field.basisKey === config.expected.basisKey;
-	};
+	const patchIndexByKey = indexPatchKeys(config);
 	return {
 		contract: CAUSTIC_Q_PROVIDER_CONTRACT,
-		query: (hit) => queryCausticQAtHit(config, hit),
-		isAvailable,
+		query: (hit) => queryCausticQAtHitWithIndex(config, hit, patchIndexByKey),
+		isAvailable: () => validateQHeader(config).ok,
 	};
 }
 

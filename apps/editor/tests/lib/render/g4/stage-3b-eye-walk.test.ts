@@ -208,9 +208,8 @@ describe('G4 Stage 3b state-gated eye walk', () => {
 				qStateEligible: false,
 			}),
 		).toEqual({
-			kind: 'U',
+			kind: 'gated-out',
 			family: 'lambert-uncoupled',
-			explicitFallback: true,
 			reason: 'q-prefix-closed',
 		});
 		expect(

@@ -126,6 +126,12 @@ describe('G4 Stage 3b U support geometry and store contracts', () => {
 				{ ...U_POINT, chartId: 'chart-id-2' },
 			),
 		).toBe(false);
+		expect(
+			supportMatchesPoint(
+				{ ...U_SUPPORT, chartId: 'chart-id-1' } as typeof U_SUPPORT,
+				{ ...U_POINT, chartId: undefined },
+			),
+		).toBe(false);
 	});
 
 	it('validates identity, response class, generations, side/family evidence and coverage agreement', () => {
