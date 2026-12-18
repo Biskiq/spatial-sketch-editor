@@ -20,6 +20,10 @@ import type { Rgb } from '../diffuse/types';
 import type { OpticalCapacity } from '../optics/capacity';
 import type { CausticWorldLabReadback } from './caustic-readback';
 import {
+	projectDisplayNonNegative,
+	type NonNegativeDisplayProjection,
+} from './spectral-projection';
+import {
 	createCausticQProvider,
 	createV1UReceiverHitResolver,
 	type CausticQProvider,
@@ -74,6 +78,7 @@ export type CausticPresentationIdentity = {
 	readonly responseByCell?: Readonly<Record<string, readonly number[]>>;
 	readonly uExpectedIdentity?: UReceiverStoreIdentity | null;
 	readonly diagnosticOptIn?: boolean;
+	readonly spectralFirst?: boolean;
 };
 
 export type CausticPublicationCandidate = {
@@ -84,6 +89,8 @@ export type CausticPublicationCandidate = {
 	readonly uStore?: UReceiverStore | null;
 	/** Required resident liveness; absent means no resident lease to check. */
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
+	/** Stage 4c: keep signed linear spectral-projected channels and label them. */
+	readonly spectralFirst?: boolean;
 };
 
 export type CausticPublicationCoverage = {
@@ -118,6 +125,7 @@ export type CausticTraceInput = {
 	readonly allowProvisional: boolean;
 	readonly uStore: UReceiverStore | null;
 	readonly uExpectedIdentity: UReceiverStoreIdentity | null;
+	readonly spectralFirst?: boolean;
 };
 
 export type CausticPublication = {
@@ -131,6 +139,7 @@ export type CausticPublication = {
 	readonly qualified: boolean;
 	readonly diagnostic: boolean;
 	readonly labels: readonly string[];
+	readonly spectralFirst?: boolean;
 	readonly coverage: CausticPublicationCoverage;
 	readonly attribution: {
 		readonly terms: readonly ['ordinary', 'retainedQ', 'explicitU', 'combined'];
@@ -366,6 +375,14 @@ export function buildCausticPublication(
 	if (expectedU && !uStore && readback.causticStatus !== 'qualified')
 		return fail('withheld', 'u-store-released', ['resident-released']);
 
+	const spectralFirst = candidate.spectralFirst === true || identity.spectralFirst === true;
+	if (
+		!spectralFirst &&
+		identity.responseByCell &&
+		Object.values(identity.responseByCell).some((values) => values.some((value) => value < 0))
+	) {
+		return fail('withheld', 'invalid-cell-response', ['qualified-false']);
+	}
 	const provider = createCausticQProvider({
 		readback,
 		field,
@@ -379,7 +396,6 @@ export function buildCausticPublication(
 	});
 	if (!provider.isAvailable())
 		return fail('withheld', 'q-provider-unavailable', ['qualified-false']);
-
 	const labels = new Set<string>(['g4-caustic-publication', ...readback.provenance.labels]);
 	if (provisional) {
 		labels.add('caustic-provisional-diagnostic');
@@ -388,6 +404,13 @@ export function buildCausticPublication(
 	if (readback.causticStatus === 'qualified') labels.add('qualified');
 	else if (readback.causticStatus === 'provisional') labels.add('qualified-false');
 	if (uStore) labels.add('u-store-bound');
+	if (spectralFirst) {
+		labels.add('linear-spectral-first');
+		const signedResponse = identity.responseByCell
+			? Object.values(identity.responseByCell).some((values) => values.some((value) => value < 0))
+			: false;
+		if (signedResponse) labels.add('signed-negative-lobe-preserved');
+	}
 	const sortedLabels = [...labels].sort();
 	const diagnostic = provisional;
 	const qualified = !diagnostic && readback.qualified;
@@ -451,6 +474,7 @@ export function buildCausticPublication(
 		reflectance: reflectanceEntries,
 		responseByCell,
 		diagnosticOptIn: allowProvisional,
+		...(spectralFirst ? { spectralFirst: true } : {}),
 	});
 	const version = hashString(keyInput);
 	const trace: CausticTraceInput = {
@@ -469,6 +493,7 @@ export function buildCausticPublication(
 		allowProvisional,
 		uStore,
 		uExpectedIdentity: expectedU,
+		...(spectralFirst ? { spectralFirst: true } : {}),
 	};
 	const estimatedBytes = estimateCausticPublicationBytes({
 		readback,
@@ -489,6 +514,7 @@ export function buildCausticPublication(
 		qualified,
 		diagnostic,
 		labels: sortedLabels,
+		...(spectralFirst ? { spectralFirst: true } : {}),
 		coverage,
 		attribution: {
 			terms: ['ordinary', 'retainedQ', 'explicitU', 'combined'],
@@ -499,6 +525,37 @@ export function buildCausticPublication(
 		estimatedBytes,
 	};
 	return { ok: true, publication };
+}
+
+/**
+ * Labeled E2 display projection for owner-visible publication output. It is the
+ * only place signed linear spectral-first channels become nonnegative display
+ * RGB; linear publication channels are never clamped.
+ */
+export type CausticPublicationDisplayProjection = {
+	readonly kind: 'display-projection-e2';
+	readonly projection: NonNegativeDisplayProjection;
+	readonly displayRgb: Rgb | null;
+	readonly labels: readonly string[];
+};
+
+export function projectPublicationDisplayLinear(
+	linearCombined: Rgb,
+): CausticPublicationDisplayProjection {
+	const projection = projectDisplayNonNegative({ dual: linearCombined }, 'rec709-display');
+	const signed = linearCombined.some((value) => value < 0);
+	const labels = ['display-projection-e2'];
+	if (signed) labels.push('signed-negative-lobe-preserved');
+	if (projection.status !== 'feasible') labels.push('display-projection-withheld');
+	return {
+		kind: 'display-projection-e2',
+		projection,
+		displayRgb:
+			projection.status === 'feasible'
+				? [projection.projectedRgb[0], projection.projectedRgb[1], projection.projectedRgb[2]]
+				: null,
+		labels,
+	};
 }
 
 /**
@@ -524,6 +581,7 @@ export function buildCausticTraceRuntime(trace: CausticTraceInput): {
 		bindings: trace.bindings,
 		reflectance,
 		...(trace.responseByCell ? { responseByCell: trace.responseByCell } : {}),
+		allowSignedResponse: trace.spectralFirst === true,
 		expected: trace.expected,
 		allowProvisional: trace.allowProvisional,
 	});

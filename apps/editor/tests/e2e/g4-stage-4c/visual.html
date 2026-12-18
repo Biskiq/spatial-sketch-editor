@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>G4 Stage 4c visual qualification</title>
+		<style>
+			html,
+			body {
+				margin: 0;
+				padding: 0;
+				background: #1d1d1d;
+				color: #1b1a18;
+				font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+			}
+			#sheets {
+				display: flex;
+				flex-direction: column;
+				align-items: flex-start;
+				gap: 28px;
+				padding: 20px;
+			}
+			.sheet {
+				width: 1640px;
+				box-sizing: border-box;
+				padding: 28px 30px 24px;
+				background: #f4f1ea;
+				border-top: 8px solid #8a3b2c;
+			}
+			.sheet header {
+				margin-bottom: 18px;
+			}
+			.kicker {
+				font-size: 11px;
+				letter-spacing: 0.14em;
+				text-transform: uppercase;
+				color: #8a3b2c;
+				font-weight: 700;
+				margin-bottom: 5px;
+			}
+			.sheet h1 {
+				font-family: Georgia, 'Times New Roman', serif;
+				font-size: 25px;
+				line-height: 1.15;
+				margin: 0 0 7px;
+				font-weight: 600;
+			}
+			.sheet h2 {
+				font-family: Georgia, 'Times New Roman', serif;
+				font-size: 15px;
+				margin: 16px 0 6px;
+				font-weight: 600;
+			}
+			.sheet p {
+				font-size: 11.5px;
+				line-height: 1.45;
+				margin: 3px 0;
+				color: #3a3630;
+			}
+			.sheet code {
+				font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+				font-size: 10.5px;
+				background: #e9e4d9;
+				padding: 1px 3px;
+				border-radius: 2px;
+			}
+			.u1-grid {
+				display: grid;
+				grid-template-columns: 176px repeat(4, minmax(0, 1fr));
+				gap: 10px 12px;
+				align-items: start;
+			}
+			.scene-head {
+				background: #24312c;
+				color: #f4f1ea;
+				padding: 7px 9px;
+				border-radius: 2px;
+			}
+			.scene-head b {
+				display: block;
+				font-family: Georgia, serif;
+				font-size: 14px;
+				font-weight: 600;
+			}
+			.scene-head span {
+				display: block;
+				font-size: 9px;
+				line-height: 1.3;
+				margin-top: 3px;
+				color: #d8d3c8;
+			}
+			.row-head {
+				background: #e9e4d9;
+				border-left: 3px solid #8a3b2c;
+				padding: 8px 9px;
+				min-height: 110px;
+				box-sizing: border-box;
+			}
+			.row-head b {
+				display: block;
+				font-size: 11px;
+				line-height: 1.25;
+				font-weight: 700;
+			}
+			.row-head span {
+				display: block;
+				font-size: 9px;
+				line-height: 1.35;
+				margin-top: 4px;
+				color: #504a42;
+			}
+			figure.cell {
+				margin: 0;
+				background: #fffdf8;
+				border: 1px solid #d9d2c4;
+				border-radius: 2px;
+				overflow: hidden;
+			}
+			figure.cell.baseline {
+				border: 2px solid #8a3b2c;
+			}
+			figure.cell img {
+				display: block;
+				width: 100%;
+				height: auto;
+				aspect-ratio: 3 / 2;
+				object-fit: cover;
+				background: #1b1b1f;
+			}
+			figcaption {
+				padding: 6px 7px 7px;
+				font-size: 9px;
+				line-height: 1.38;
+				color: #2c2925;
+			}
+			figcaption b {
+				font-weight: 700;
+			}
+			.mono {
+				font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+				font-size: 8.6px;
+			}
+			.badge {
+				display: inline-block;
+				font-size: 8px;
+				letter-spacing: 0.04em;
+				text-transform: uppercase;
+				font-weight: 700;
+				padding: 1px 4px;
+				border-radius: 2px;
+				background: #dfe8e2;
+				color: #24312c;
+				margin-bottom: 3px;
+			}
+			.badge.warn {
+				background: #f0dcd5;
+				color: #70301f;
+			}
+			.two-col {
+				display: grid;
+				grid-template-columns: repeat(3, minmax(0, 1fr));
+				gap: 15px;
+				align-items: start;
+			}
+			.panel-card {
+				background: #fffdf8;
+				border: 1px solid #d9d2c4;
+				border-radius: 2px;
+				overflow: hidden;
+			}
+			.panel-card img {
+				display: block;
+				width: 100%;
+				height: auto;
+				aspect-ratio: 3 / 2;
+				object-fit: cover;
+				background: #1b1b1f;
+			}
+			.panel-card .body {
+				padding: 8px 9px 9px;
+				font-size: 10px;
+				line-height: 1.42;
+			}
+			.panel-card .title {
+				font-family: Georgia, serif;
+				font-size: 13.5px;
+				font-weight: 600;
+				margin-bottom: 3px;
+			}
+			.panel-card.full {
+				border-top: 4px solid #24312c;
+			}
+			.panel-card.fallback {
+				border-top: 4px solid #8a3b2c;
+			}
+			.u4-grid {
+				display: grid;
+				grid-template-columns: repeat(3, minmax(0, 1fr));
+				gap: 14px;
+			}
+			.u4-card .limit {
+				color: #4c463e;
+				margin-top: 4px;
+				font-size: 9.2px;
+			}
+			.u4-card .rec {
+				margin-top: 4px;
+				font-size: 9.2px;
+				font-weight: 600;
+				color: #5c2a1e;
+			}
+			.labels {
+				margin-top: 4px;
+				font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+				font-size: 8.2px;
+				line-height: 1.35;
+				color: #4f4941;
+				word-break: break-word;
+			}
+			table {
+				width: 100%;
+				border-collapse: collapse;
+				margin-top: 8px;
+				font-size: 10px;
+			}
+			th,
+			td {
+				border-bottom: 1px solid #d9d2c4;
+				padding: 5px 7px;
+				text-align: left;
+				vertical-align: top;
+			}
+			th {
+				background: #e9e4d9;
+				font-size: 9px;
+				text-transform: uppercase;
+				letter-spacing: 0.04em;
+			}
+			td.mono {
+				font-size: 9.5px;
+			}
+			table.summary-table {
+				margin-top: 6px;
+				font-size: 9.6px;
+			}
+			table.summary-table td {
+				line-height: 1.4;
+			}
+			table.summary-table td:first-child {
+				white-space: nowrap;
+			}
+			.footer {
+				margin-top: 14px;
+				padding-top: 10px;
+				border-top: 1px solid #cfc7b8;
+				font-size: 9.6px;
+				line-height: 1.45;
+				color: #4a443c;
+			}
+			.disposition {
+				background: #24312c;
+				color: #f4f1ea;
+				padding: 10px 12px;
+				margin-top: 12px;
+				font-size: 10.5px;
+				line-height: 1.45;
+			}
+			.disposition b {
+				color: #f0c9a8;
+			}
+			.disposition code {
+				background: #f4f1ea;
+				color: #1b1a18;
+			}
+		</style>
+	</head>
+	<body>
+		<div id="sheets"></div>
+		<script type="module" src="./visual.ts"></script>
+	</body>
+</html>

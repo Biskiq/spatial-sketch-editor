@@ -88,6 +88,8 @@ export type DispersiveEyeSuffixReplay = {
 	readonly selectedWavelengthNm: number;
 	readonly selectionProbability: number;
 	readonly estimatorWeight: number;
+	readonly incoming: number;
+	readonly suffix: number;
 	readonly rgb: SpectralRgb;
 	readonly dualProjectionCount: 1;
 	readonly projectedBeforeSuffix: false;
@@ -517,6 +519,8 @@ export function replayDispersiveEyeSuffix(args: {
 		selectedWavelengthNm: selected.node.wavelengthNm,
 		selectionProbability: selected.node.selectionProbability,
 		estimatorWeight,
+		incoming: selected.measure,
+		suffix: selected.response,
 		rgb: [transmitted * w[0], transmitted * w[1], transmitted * w[2]],
 		dualProjectionCount: 1,
 		projectedBeforeSuffix: false,

@@ -6,8 +6,17 @@
  * remain outside this contract until their qualified consumers land.
  */
 import type { SurfaceShading } from '../optics/types';
+import { freezeContract } from './contract';
 import type { G4IdentityVersion, G4RecipeVersion } from './contract';
 import type { SpectralModel } from './units';
+
+/** Exact C2 `wetBsdf` constants admitted by Stage 4c wet response descriptors. */
+export const C2_WET_FILM_MODEL_VALUES = freezeContract({
+	internalDiffuse: 0.5,
+	externalDiffuse: 0,
+	filmEta: 1.333,
+	filmRoughness: 0.12,
+} as const);
 
 export type G4Class = 'S' | 'Q' | 'U';
 
@@ -28,6 +37,7 @@ export type MomentRequirement =
 	| 'spectral-material-response'
 	| 'coupled-dielectric-incident-factor'
 	| 'coupled-dielectric-exit-factor'
+	| 'wet-film-diffuse-response'
 	| 'charlie-joint-events'
 	| 'directional-samples'
 	| 'angular-bins'
@@ -42,6 +52,7 @@ export const MOMENT_REQUIREMENTS: readonly MomentRequirement[] = [
 	'spectral-material-response',
 	'coupled-dielectric-incident-factor',
 	'coupled-dielectric-exit-factor',
+	'wet-film-diffuse-response',
 	'charlie-joint-events',
 	'directional-samples',
 	'angular-bins',

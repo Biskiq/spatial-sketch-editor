@@ -11,8 +11,12 @@
 import {
 	CRAFT_COAT_IOR,
 	charlieSheen,
+	evaluateCraftBsdfSplit,
 	ggxLobeAlbedo,
 	sheenAlbedo,
+	wetBsdf,
+	wetDiffuse,
+	type CraftBsdf,
 } from '@portfolio/project-model/materials';
 import type { SurfaceShading } from '../optics/types';
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM, basis, projection, upsample } from '../transport/spectrum';
@@ -27,10 +31,11 @@ import {
 	issue,
 	type ValidationIssue,
 } from './contract';
-import type {
-	DiffuseResponseFamily,
-	ResponseDescriptor,
-	ResponseSpanQuery,
+import {
+	C2_WET_FILM_MODEL_VALUES,
+	type DiffuseResponseFamily,
+	type ResponseDescriptor,
+	type ResponseSpanQuery,
 } from './response-types';
 
 export type Dir = readonly [number, number, number];
@@ -70,6 +75,7 @@ export type DiffuseKernelTerm = {
 export type ResolvedDiffuseMaterial = {
 	readonly family: DiffuseResponseFamily;
 	readonly craft: boolean;
+	readonly wetState: 'dry' | 'porous' | 'nonporous';
 	readonly eta: number | null;
 	readonly baseKind: 'lambert' | 'dielectric';
 	readonly anisotropy: number;
@@ -77,6 +83,7 @@ export type ResolvedDiffuseMaterial = {
 	readonly cappedRgb: Rgb;
 	readonly coatWeight: number;
 	readonly coatRoughness: number;
+	readonly coatEta: number;
 	readonly sheenColor: Rgb;
 	readonly sheenRoughness: number;
 	readonly sheenScale: number;
@@ -186,56 +193,218 @@ export function responseFamilyCompatibilityIssues(
 			);
 		}
 	}
+	const wet = shading.wetFilm;
+	if (wet !== undefined) {
+		if (family !== 'coupled-dielectric-diffuse') {
+			issues.push(
+				issue(
+					`${path}.wetFilm`,
+					'wet-film-requires-coupled-family',
+					'Stage 4c wet film admission applies only to the coupled dielectric diffuse family.',
+				),
+			);
+		}
+		if (hasCoat(shading) || hasSheen(shading) || (wet.porous && hasAnisotropy(shading))) {
+			issues.push(
+				issue(
+					`${path}.wetFilm`,
+					'wet-film-dry-layers-unsupported',
+					'Wet film replaces dry coat, sheen and (for porous film) anisotropy; those combinations fail closed.',
+				),
+			);
+		}
+		if (!Number.isFinite(wet.coverage) || wet.coverage <= 0 || wet.coverage > 1) {
+			issues.push(
+				issue(
+					`${path}.wetFilm.coverage`,
+					'invalid-wet-coverage',
+					'Wet film coverage must be finite in (0, 1].',
+				),
+			);
+		} else if (wet.coverage !== 1) {
+			issues.push(
+				issue(
+					`${path}.wetFilm.coverage`,
+					'partial-wet-coverage-requires-bridge',
+					'Stage 4c wet descriptors admit full coverage only; partial coverage stays on the exact C2 bridge.',
+				),
+			);
+		}
+		if (typeof wet.porous !== 'boolean') {
+			issues.push(
+				issue(
+					`${path}.wetFilm.porous`,
+					'invalid-porous-flag',
+					'Wet film porous flag must be boolean.',
+				),
+			);
+		}
+		if (
+			wet.internalDiffuse !== C2_WET_FILM_MODEL_VALUES.internalDiffuse ||
+			wet.externalDiffuse !== C2_WET_FILM_MODEL_VALUES.externalDiffuse ||
+			wet.filmEta !== C2_WET_FILM_MODEL_VALUES.filmEta ||
+			wet.filmRoughness !== C2_WET_FILM_MODEL_VALUES.filmRoughness
+		) {
+			issues.push(
+				issue(
+					`${path}.wetFilm`,
+					'unsupported-wet-film-model',
+					'Wet film metadata must use the exact C2 wetBsdf constants.',
+				),
+			);
+		}
+	}
 	return issues;
+}
+
+/** True when a descriptor carries a valid C2 wet-film state (dry never qualifies). */
+export function supportsWetFilmDescriptor(descriptor: ResponseDescriptor): boolean {
+	const wet = descriptor.shading.wetFilm;
+	if (wet === undefined) return false;
+	return (
+		responseFamilyCompatibilityIssues(descriptor.family, descriptor.shading).length === 0 &&
+		wet.coverage === 1
+	);
+}
+
+/**
+ * Build the exact C2 craft BSDF for a shading carrying wet-film metadata. The
+ * dry input mirrors `transport/surface.ts` so the C2 `wetBsdf` transition is
+ * identical to the package model; dry shading returns null and stays on the
+ * existing G3 path.
+ */
+export function wetFilmCraftBsdf(shading: SurfaceShading): CraftBsdf | null {
+	const wet = shading.wetFilm;
+	if (wet === undefined) return null;
+	const eta = effectiveEta(shading);
+	const lobe = {
+		roughness: shading.roughness,
+		anisotropy: shading.anisotropy ?? 0,
+		swap: false,
+	};
+	const dry: CraftBsdf = {
+		base:
+			eta === null
+				? [
+						{
+							kind: 'lambert' as const,
+							weight: 1,
+							diffuse: [shading.rho[0], shading.rho[1], shading.rho[2]] as const,
+						},
+					]
+				: [
+						{
+							kind: 'dielectric' as const,
+							weight: 1,
+							diffuse: [shading.rho[0], shading.rho[1], shading.rho[2]] as const,
+							eta,
+							lobe,
+						},
+					],
+		...(hasCoat(shading)
+			? {
+					coat: {
+						weight: shading.clearcoat!,
+						roughness: shading.clearcoatRoughness ?? 0,
+					},
+				}
+			: {}),
+		...(hasSheen(shading)
+			? {
+					sheen: {
+						color: [shading.sheen![0], shading.sheen![1], shading.sheen![2]] as const,
+						roughness: shading.sheenRoughness ?? 1,
+					},
+				}
+			: {}),
+	};
+	return wetBsdf(dry, { uptake: 1, porous: wet.porous }, wet.coverage);
 }
 
 function makeResolvedMaterial(descriptor: ResponseDescriptor): ResolvedDiffuseMaterial {
 	const { shading, family } = descriptor;
-	const craft = hasCoat(shading) || hasSheen(shading) || hasAnisotropy(shading);
-	const eta = effectiveEta(shading);
-	const baseKind: 'lambert' | 'dielectric' = eta === null ? 'lambert' : 'dielectric';
-	const anisotropy = craft ? (shading.anisotropy ?? 0) : 0;
+	const wet = shading.wetFilm;
+	const dryCraft = hasCoat(shading) || hasSheen(shading) || hasAnisotropy(shading);
+	const craft = dryCraft || wet !== undefined;
+	const dryEta = effectiveEta(shading);
+	const porous = wet?.porous === true;
+	const wetState: ResolvedDiffuseMaterial['wetState'] =
+		wet === undefined ? 'dry' : porous ? 'porous' : 'nonporous';
+	const eta = wet === undefined ? dryEta : porous ? C2_WET_FILM_MODEL_VALUES.filmEta : dryEta;
+	const baseKind: 'lambert' | 'dielectric' =
+		wet !== undefined && porous ? 'dielectric' : eta === null ? 'lambert' : 'dielectric';
+	const roughness =
+		wet !== undefined && porous ? C2_WET_FILM_MODEL_VALUES.filmRoughness : shading.roughness;
+	const anisotropy = wet !== undefined && porous ? 0 : dryCraft ? (shading.anisotropy ?? 0) : 0;
 	const avg =
-		baseKind === 'dielectric'
-			? ggxLobeAlbedo(shading.roughness, anisotropy, eta, [0, 0, 1]).average
-			: 0;
+		baseKind === 'dielectric' ? ggxLobeAlbedo(roughness, anisotropy, eta, [0, 0, 1]).average : 0;
 	const denom = baseKind === 'dielectric' ? Math.max(1e-6, 1 - avg) : 1;
 	const capLambert = family === 'charlie-sheen-layered';
 	const cappedRgb: Rgb =
-		baseKind === 'dielectric'
+		wet !== undefined && porous
 			? ([
-					Math.min(1, shading.rho[0] / denom),
-					Math.min(1, shading.rho[1] / denom),
-					Math.min(1, shading.rho[2] / denom),
+					wetDiffuse(
+						shading.rho[0],
+						C2_WET_FILM_MODEL_VALUES.externalDiffuse,
+						C2_WET_FILM_MODEL_VALUES.internalDiffuse,
+					),
+					wetDiffuse(
+						shading.rho[1],
+						C2_WET_FILM_MODEL_VALUES.externalDiffuse,
+						C2_WET_FILM_MODEL_VALUES.internalDiffuse,
+					),
+					wetDiffuse(
+						shading.rho[2],
+						C2_WET_FILM_MODEL_VALUES.externalDiffuse,
+						C2_WET_FILM_MODEL_VALUES.internalDiffuse,
+					),
 				] as const)
-			: capLambert
-				? ([
-						Math.min(1, shading.rho[0]),
-						Math.min(1, shading.rho[1]),
-						Math.min(1, shading.rho[2]),
-					] as const)
-				: ([shading.rho[0], shading.rho[1], shading.rho[2]] as const);
-	const coatWeight = hasCoat(shading) ? shading.clearcoat! : 0;
-	const coatRoughness = shading.clearcoatRoughness ?? 0;
-	const sheenColor: Rgb = hasSheen(shading)
-		? ([shading.sheen![0], shading.sheen![1], shading.sheen![2]] as const)
-		: ([0, 0, 0] as const);
+			: wet !== undefined
+				? ([shading.rho[0], shading.rho[1], shading.rho[2]] as const)
+				: baseKind === 'dielectric'
+					? ([
+							Math.min(1, shading.rho[0] / denom),
+							Math.min(1, shading.rho[1] / denom),
+							Math.min(1, shading.rho[2] / denom),
+						] as const)
+					: capLambert
+						? ([
+								Math.min(1, shading.rho[0]),
+								Math.min(1, shading.rho[1]),
+								Math.min(1, shading.rho[2]),
+							] as const)
+						: ([shading.rho[0], shading.rho[1], shading.rho[2]] as const);
+	const coatWeight =
+		wet === undefined ? (hasCoat(shading) ? shading.clearcoat! : 0) : porous ? 0 : 1;
+	const coatRoughness =
+		wet === undefined
+			? (shading.clearcoatRoughness ?? 0)
+			: porous
+				? 0
+				: C2_WET_FILM_MODEL_VALUES.filmRoughness;
+	const coatEta =
+		wet === undefined ? CRAFT_COAT_IOR : porous ? CRAFT_COAT_IOR : C2_WET_FILM_MODEL_VALUES.filmEta;
+	const sheenColor: Rgb =
+		wet === undefined && hasSheen(shading)
+			? ([shading.sheen![0], shading.sheen![1], shading.sheen![2]] as const)
+			: ([0, 0, 0] as const);
 	const sheenRoughness = shading.sheenRoughness ?? 1;
 	const sheenScale = Math.max(sheenColor[0], sheenColor[1], sheenColor[2]);
 	const through = (w: Dir): number => {
 		if (coatWeight <= 0) return 1;
-		const c = coatWeight * ggxLobeAlbedo(coatRoughness, 0, CRAFT_COAT_IOR, w).e;
+		const c = coatWeight * ggxLobeAlbedo(coatRoughness, 0, coatEta, w).e;
 		return 1 - c;
 	};
 	const incidentFactor = (w: Dir): number => {
 		if (family === 'lambert-uncoupled') return 1;
 		if (baseKind === 'lambert') return through(w);
-		const e = ggxLobeAlbedo(shading.roughness, anisotropy, eta, w).e;
+		const e = ggxLobeAlbedo(roughness, anisotropy, eta, w).e;
 		return through(w) * (1 - e);
 	};
 	return {
 		family,
 		craft,
+		wetState,
 		eta,
 		baseKind,
 		anisotropy,
@@ -243,6 +412,7 @@ function makeResolvedMaterial(descriptor: ResponseDescriptor): ResolvedDiffuseMa
 		cappedRgb,
 		coatWeight,
 		coatRoughness,
+		coatEta,
 		sheenColor,
 		sheenRoughness,
 		sheenScale,
@@ -290,17 +460,32 @@ export function resolveDiffuseKernel(descriptor: ResponseDescriptor): DiffuseKer
 			spectralFactor: (lambdaNm) => upsample(shading.rho, lambdaNm) / PI,
 		});
 	} else if (family === 'coupled-dielectric-diffuse') {
+		const baseDenom = material.baseKind === 'dielectric' ? material.denom : 1;
 		const rgbFactor: Rgb = [
-			material.cappedRgb[0] / material.denom,
-			material.cappedRgb[1] / material.denom,
-			material.cappedRgb[2] / material.denom,
+			material.cappedRgb[0] / baseDenom,
+			material.cappedRgb[1] / baseDenom,
+			material.cappedRgb[2] / baseDenom,
 		];
 		terms.push({
 			id: 'coupled',
 			angular: (wi, wo) =>
 				(wi[2] > 0 && wo[2] > 0 ? material.incidentFactor(wi) * material.exitFactor(wo) : 0) / PI,
 			rgbFactor,
-			spectralFactor: (lambdaNm) => spectralCappedFactor(shading, material.denom, lambdaNm),
+			spectralFactor: (lambdaNm) => {
+				if (material.wetState === 'porous') {
+					return (
+						wetDiffuse(
+							upsample(shading.rho, lambdaNm),
+							C2_WET_FILM_MODEL_VALUES.externalDiffuse,
+							C2_WET_FILM_MODEL_VALUES.internalDiffuse,
+						) / baseDenom
+					);
+				}
+				if (material.wetState === 'nonporous') {
+					return upsample(shading.rho, lambdaNm) / baseDenom;
+				}
+				return spectralCappedFactor(shading, material.denom, lambdaNm);
+			},
 		});
 	} else {
 		const sheenFactor: Rgb = material.sheenColor;
@@ -368,6 +553,11 @@ export function evaluateExactKernelRgb(descriptor: ResponseDescriptor, wi: Dir, 
 	const familyIssues = responseFamilyCompatibilityIssues(descriptor.family, descriptor.shading);
 	if (familyIssues.length) throw new G4ContractError('ResponseDescriptor', familyIssues);
 	if (wi[2] <= 0 || wo[2] <= 0) return [0, 0, 0];
+	const wet = wetFilmCraftBsdf(descriptor.shading);
+	if (wet !== null) {
+		const { diffuse } = evaluateCraftBsdfSplit(wet, wi, wo);
+		return [diffuse[0], diffuse[1], diffuse[2]];
+	}
 	const lobe = lobes(descriptor.shading, wo, false);
 	const { diffuse } = evaluateSurfaceSplit(lobe, wo, wi);
 	return [diffuse[0], diffuse[1], diffuse[2]];
@@ -543,13 +733,20 @@ export function evaluateExactResponse(
 ): ResponseResult {
 	const validEvents = assertEventsAndView(descriptor, events, wo);
 	const kernel = resolveDiffuseKernel(descriptor);
-	const lobe = descriptor.spectral.kind === 'rgb' ? lobes(descriptor.shading, wo, false) : null;
+	const wet = descriptor.spectral.kind === 'rgb' ? wetFilmCraftBsdf(descriptor.shading) : null;
+	const lobe =
+		descriptor.spectral.kind === 'rgb' && wet === null
+			? lobes(descriptor.shading, wo, false)
+			: null;
 	const rgb: [number, number, number] = [0, 0, 0];
 	let incidentPower = 0;
 	for (const event of validEvents) {
 		incidentPower += event.power;
 		if (event.kind === 'rgb') {
-			const { diffuse } = evaluateSurfaceSplit(lobe!, wo, event.direction);
+			const diffuse =
+				wet !== null
+					? evaluateCraftBsdfSplit(wet, event.direction, wo).diffuse
+					: evaluateSurfaceSplit(lobe!, wo, event.direction).diffuse;
 			rgb[0] += diffuse[0] * event.linearRgb[0];
 			rgb[1] += diffuse[1] * event.linearRgb[1];
 			rgb[2] += diffuse[2] * event.linearRgb[2];

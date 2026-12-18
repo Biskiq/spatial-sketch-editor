@@ -185,6 +185,8 @@ export function queryUReceiver(store: unknown, queryInput: unknown): UReceiverQu
 	if (!totalRgb.every(Number.isFinite) || !Number.isFinite(totalPower))
 		return fail('withheld', 'non-finite-u-response', 'Summed U response is non-finite.');
 	const sampledZero = contributions.every((entry) => entry.tag.sampledZero);
+	const signed = contributions.some((entry) => entry.rgb.some((value) => value < 0));
+	const baseLabels = sampledZero ? ['sampled-zero', 'exact-u-events'] : ['exact-u-events'];
 	return freezeContract({
 		ok: true as const,
 		status: sampledZero ? ('sampled-zero' as const) : ('measured' as const),
@@ -196,6 +198,6 @@ export function queryUReceiver(store: unknown, queryInput: unknown): UReceiverQu
 		point: query.point,
 		family: entry.response.family,
 		coverage: entry.coverage,
-		labels: sampledZero ? ['sampled-zero', 'exact-u-events'] : ['exact-u-events'],
+		labels: signed ? [...baseLabels, 'signed-negative-lobe-preserved'] : baseLabels,
 	});
 }

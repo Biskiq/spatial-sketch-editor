@@ -12,7 +12,7 @@
  */
 import type { Color, Material, MeshPhysicalMaterial } from 'three';
 import type { participants } from '../skylight/participants';
-import type { SurfaceShading } from '../optics/types';
+import type { SurfaceShading, WetFilmShading } from '../optics/types';
 import type { D1Settled } from '../skylight/bounce-d1';
 
 type Entries = ReturnType<typeof participants>;
@@ -50,8 +50,37 @@ type Physical = Partial<
 		craftSubstrate?: string;
 		solidWoodProfile?: string;
 		dryClearcoat?: number;
+		wetFilm?: unknown;
 	};
 };
+
+const WET_INTERNAL_DIFFUSE = 0.5;
+const WET_EXTERNAL_DIFFUSE = 0;
+const WET_FILM_ETA = 1.333;
+const WET_FILM_ROUGHNESS = 0.12;
+
+/** Read optional C2 wet-film metadata; invalid input is ignored (dry fallback). */
+function wetFilmOf(raw: unknown): WetFilmShading | undefined {
+	if (raw === null || typeof raw !== 'object') return undefined;
+	const candidate = raw as Record<string, unknown>;
+	const coverage = candidate.coverage;
+	const porous = candidate.porous;
+	if (typeof coverage !== 'number' || !Number.isFinite(coverage) || coverage <= 0 || coverage > 1)
+		return undefined;
+	if (typeof porous !== 'boolean') return undefined;
+	if (candidate.internalDiffuse !== WET_INTERNAL_DIFFUSE) return undefined;
+	if (candidate.externalDiffuse !== WET_EXTERNAL_DIFFUSE) return undefined;
+	if (candidate.filmEta !== WET_FILM_ETA) return undefined;
+	if (candidate.filmRoughness !== WET_FILM_ROUGHNESS) return undefined;
+	return {
+		coverage,
+		porous,
+		internalDiffuse: WET_INTERNAL_DIFFUSE,
+		externalDiffuse: WET_EXTERNAL_DIFFUSE,
+		filmEta: WET_FILM_ETA,
+		filmRoughness: WET_FILM_ROUGHNESS,
+	};
+}
 
 const round = (v: number) => Number(v.toPrecision(9));
 const rgbOf = (
@@ -117,6 +146,9 @@ export function surfaceShading(
 		typeof m.anisotropy === 'number' && Math.abs(m.anisotropy) > 1e-4
 			? round(Math.min(0.99, Math.abs(m.anisotropy)))
 			: undefined;
+	const wetFilm = wetFilmOf(m.userData?.wetFilm);
+	if (m.userData?.wetFilm !== undefined && wetFilm === undefined)
+		labels.push('wet-film-metadata-invalid');
 	return {
 		rho: [rho[0], rho[1], rho[2]],
 		f0,
@@ -126,6 +158,7 @@ export function surfaceShading(
 		...(anisotropy !== undefined ? { anisotropy } : {}),
 		...(clearcoat !== undefined ? { clearcoat, clearcoatRoughness } : {}),
 		...(sheen !== undefined ? { sheen, sheenRoughness } : {}),
+		...(wetFilm !== undefined ? { wetFilm } : {}),
 		emission: e.map((v) => round(v * ei)) as [number, number, number],
 		labels,
 	};

@@ -23,7 +23,7 @@ import type { OpticalHit, SurfaceShading } from '../optics/types';
 import type { OpticalScene } from '../optics/scene';
 import { sampler as createSampler } from '../transport/random';
 import type { Sampler } from '../transport/random';
-import { sampleWavelength, upsample } from '../transport/spectrum';
+import { projection, sampleWavelength, upsample } from '../transport/spectrum';
 import { lobes, sampleSurface } from '../transport/surface';
 import { MAX_STACK } from '../transport/vertex';
 import { Band, dot, neg, toLocal, toWorld, type From, type StackEntry } from '../transport/context';
@@ -53,6 +53,13 @@ import type {
 	UReceiverStoreIdentity,
 } from './u-receiver-types';
 import { scatterForwardSheet } from './forward-scattering';
+import {
+	replayDispersiveEyeSuffix,
+	type CommonNodeSpectralField,
+	type CommonNodeSuffixResponse,
+	type DispersiveEyeQuadrature,
+	type DispersiveEyeSuffixReplay,
+} from './spectral-eye-suffix';
 
 export const EYE_TRANSPORT_DEFAULT_MAX_DEPTH = 48;
 export const EYE_TRANSPORT_DEFAULT_TRIANGLE_BUDGET = 4_000_000;
@@ -65,6 +72,18 @@ export type EyeTransportContext = {
 	readonly medium: MediumWorld | null;
 };
 
+/**
+ * Opt-in Stage 4c physical dispersive eye-suffix replay data. When supplied at
+ * a dispersive interface the stage-4b common-node quadrature replay selects
+ * the wavelength and estimator weight, and the contribution is qualified with
+ * `dispersive-eye-suffix-replayed` and `single-dual-projection`.
+ */
+export type EyeDispersiveReplayInput = {
+	readonly quadrature: DispersiveEyeQuadrature;
+	readonly incoming: CommonNodeSpectralField;
+	readonly suffix: CommonNodeSuffixResponse;
+};
+
 export type EyeTransportInput = {
 	readonly ctx: EyeTransportContext;
 	readonly origin: Vec3;
@@ -74,6 +93,7 @@ export type EyeTransportInput = {
 	readonly pathTag?: string;
 	readonly stratum?: number;
 	readonly rotation?: number;
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 	readonly stack?: readonly StackEntry[];
 	readonly qProvider?: CausticQProvider;
 	readonly uStore?: UReceiverStore;
@@ -218,9 +238,25 @@ type UHitInfo =
 
 const COINCIDENT_RELATIVE = 1e-7;
 
-export function eyeSpectralBoundaryLabels(lambdaNm: number | null): readonly string[] {
+const EYE_REPLAY_LABELS = [
+	'dispersive-eye-suffix-replayed',
+	'single-dual-projection',
+	'wavelength-continuous-suffix',
+] as const;
+
+const EYE_REPLAY_REUSE_LABEL = 'dispersive-eye-suffix-replay-reuse' as const;
+
+export function eyeSpectralBoundaryLabels(
+	lambdaNm: number | null,
+	replayed = false,
+): readonly string[] {
 	if (lambdaNm === null) return [];
+	if (replayed) return EYE_REPLAY_LABELS;
 	return ['spectral-eye-suffix-rgb-boundary', 'dispersive-eye-suffix-replay-required'];
+}
+
+function isZeroRgb(rgb: readonly number[]): boolean {
+	return rgb[0] === 0 && rgb[1] === 0 && rgb[2] === 0;
 }
 
 function maxRgb(beta: Rgb): number {
@@ -259,6 +295,20 @@ function projectBandContribution(
 	const projected: Rgb = [0, 0, 0];
 	band.add(projected, scaled);
 	return { throughput, rgb: projected };
+}
+
+/** Single dual projection of the replayed spectral payload (no RGB upsample round-trip). */
+function replayBandContribution(
+	band: Band,
+	beta: Rgb,
+	replay: DispersiveEyeSuffixReplay,
+): { readonly throughput: Rgb; readonly rgb: Rgb } {
+	const w = projection(band.lambda!);
+	const scalar = beta[0] * replay.incoming * replay.suffix * replay.estimatorWeight;
+	return {
+		throughput: [beta[0], beta[1], beta[2]],
+		rgb: [scalar * w[0], scalar * w[1], scalar * w[2]],
+	};
 }
 
 function duplicateCrossing(
@@ -454,6 +504,8 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const exchangePolicy: ExchangeSheetPolicy = input.exchangePolicy ?? 'stage3a-d1-reject-all';
 	const pathLettersEyeToLight: string[] = [];
 	let termination: EyeTermination | null = null;
+	let activeReplay: DispersiveEyeSuffixReplay | null = null;
+	let replayConsumed = false;
 
 	const recordOmission = (eyeOrder: number, reason: string, label: string): void => {
 		pendingOmissions.push({ eyeOrder, reason, label });
@@ -466,13 +518,47 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		qResult: Extract<CausticQResult, { ok: true }>,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
-		const projectionResult = projectBandContribution(band, state.beta, qResult.radiance);
-		const contributionLabels = [...qResult.labels, ...eyeSpectralBoundaryLabels(band.lambda)];
+		const replayReady = band.lambda !== null && activeReplay !== null;
+		const zeroRadiance = isZeroRgb(qResult.radiance);
+		let projectionResult: { readonly throughput: Rgb; readonly rgb: Rgb };
+		let boundaryLabels: readonly string[];
+		let replayApplied = false;
+		let replayReuse = false;
+		if (replayReady && zeroRadiance) {
+			projectionResult = {
+				throughput: [state.beta[0], state.beta[1], state.beta[2]],
+				rgb: [0, 0, 0],
+			};
+			boundaryLabels = [];
+		} else if (replayReady && activeReplay) {
+			if (replayConsumed) {
+				replayReuse = true;
+				projectionResult = {
+					throughput: [state.beta[0], state.beta[1], state.beta[2]],
+					rgb: [0, 0, 0],
+				};
+				boundaryLabels = [EYE_REPLAY_REUSE_LABEL];
+			} else {
+				replayApplied = true;
+				replayConsumed = true;
+				projectionResult = replayBandContribution(band, state.beta, activeReplay);
+				boundaryLabels = EYE_REPLAY_LABELS;
+			}
+		} else {
+			projectionResult = projectBandContribution(band, state.beta, qResult.radiance);
+			boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
+		}
+		const contributionLabels = [...qResult.labels, ...boundaryLabels];
 		for (const label of qResult.labels) labels.add(label);
-		if (!qResult.qualified) qualified = false;
-		if (band.lambda !== null) {
+		if (replayApplied) for (const label of EYE_REPLAY_LABELS) labels.add(label);
+		if (replayReuse) {
 			qualified = false;
-			for (const label of eyeSpectralBoundaryLabels(band.lambda)) labels.add(label);
+			labels.add(EYE_REPLAY_REUSE_LABEL);
+		}
+		if (!qResult.qualified) qualified = false;
+		if (band.lambda !== null && !replayReady) {
+			qualified = false;
+			for (const label of boundaryLabels) labels.add(label);
 		}
 		pendingContributions.push({
 			eyeOrder,
@@ -500,13 +586,47 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		routeExplicitFallback: boolean,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
+		const replayReady = band.lambda !== null && activeReplay !== null;
 		for (const contribution of result.contributions) {
-			const projectionResult = projectBandContribution(band, state.beta, contribution.rgb);
-			const contributionLabels = [...result.labels, ...eyeSpectralBoundaryLabels(band.lambda)];
+			const zeroRadiance = isZeroRgb(contribution.rgb);
+			let projectionResult: { readonly throughput: Rgb; readonly rgb: Rgb };
+			let boundaryLabels: readonly string[];
+			let replayApplied = false;
+			let replayReuse = false;
+			if (replayReady && zeroRadiance) {
+				projectionResult = {
+					throughput: [state.beta[0], state.beta[1], state.beta[2]],
+					rgb: [0, 0, 0],
+				};
+				boundaryLabels = [];
+			} else if (replayReady && activeReplay) {
+				if (replayConsumed) {
+					replayReuse = true;
+					projectionResult = {
+						throughput: [state.beta[0], state.beta[1], state.beta[2]],
+						rgb: [0, 0, 0],
+					};
+					boundaryLabels = [EYE_REPLAY_REUSE_LABEL];
+				} else {
+					replayApplied = true;
+					replayConsumed = true;
+					projectionResult = replayBandContribution(band, state.beta, activeReplay);
+					boundaryLabels = EYE_REPLAY_LABELS;
+				}
+			} else {
+				projectionResult = projectBandContribution(band, state.beta, contribution.rgb);
+				boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
+			}
+			const contributionLabels = [...result.labels, ...boundaryLabels];
 			for (const label of result.labels) labels.add(label);
-			if (band.lambda !== null) {
+			if (replayApplied) for (const label of EYE_REPLAY_LABELS) labels.add(label);
+			if (replayReuse) {
 				qualified = false;
-				for (const label of eyeSpectralBoundaryLabels(band.lambda)) labels.add(label);
+				labels.add(EYE_REPLAY_REUSE_LABEL);
+			}
+			if (band.lambda !== null && !replayReady) {
+				qualified = false;
+				for (const label of boundaryLabels) labels.add(label);
 			}
 			const fallbackLabel = routeExplicitFallback ? 'explicit-u-fallback' : null;
 			if (fallbackLabel) labels.add(fallbackLabel);
@@ -733,7 +853,24 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					(isDispersive(medium.refraction) ||
 						(outside !== null && isDispersive(outside.refraction)))
 				) {
-					band.lambda = sampleWavelength(input.rotation ?? 0, input.stratum ?? 0);
+					let drivenWavelength: number | null = null;
+					if (input.dispersiveReplay) {
+						try {
+							const replay = replayDispersiveEyeSuffix({
+								quadrature: input.dispersiveReplay.quadrature,
+								incoming: input.dispersiveReplay.incoming,
+								suffix: input.dispersiveReplay.suffix,
+								uniform: sampler.next(),
+							});
+							drivenWavelength = replay.selectedWavelengthNm;
+							activeReplay = replay;
+						} catch {
+							activeReplay = null;
+							labels.add('dispersive-eye-suffix-replay-invalid');
+						}
+					}
+					band.lambda =
+						drivenWavelength ?? sampleWavelength(input.rotation ?? 0, input.stratum ?? 0);
 					const spectralBeta = upsample(state.beta, band.lambda);
 					state.beta = [spectralBeta, spectralBeta, spectralBeta];
 					stats.spectral += 1;

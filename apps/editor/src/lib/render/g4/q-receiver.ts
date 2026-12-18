@@ -39,6 +39,8 @@ export type CausticQProviderConfig = {
 	readonly bindings: readonly V1PatchChartBinding[];
 	readonly reflectance: ReflectanceTable;
 	readonly responseByCell?: Readonly<Record<string, readonly number[]>>;
+	/** Accept finite signed per-cell responses (spectral-first negative lobes). */
+	readonly allowSignedResponse?: boolean;
 	readonly expected: CausticQIdentity;
 	readonly allowProvisional?: boolean;
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
@@ -311,6 +313,10 @@ function hasValidRgb(values: unknown): values is readonly [number, number, numbe
 	);
 }
 
+function hasValidSignedRgb(values: unknown): values is readonly [number, number, number] {
+	return Array.isArray(values) && values.length === 3 && values.every(Number.isFinite);
+}
+
 type QHeaderValidation =
 	| { readonly ok: true }
 	| {
@@ -493,13 +499,23 @@ function queryCausticQAtHitWithIndex(
 	let rho: readonly [number, number, number] | null = null;
 	if (config.responseByCell) {
 		const direct = config.responseByCell[cell.cellId];
-		if (hasValidRgb(direct)) rho = direct;
-		else
+		if (config.allowSignedResponse === true) {
+			if (hasValidSignedRgb(direct)) rho = direct;
+			else
+				return fail(
+					'withheld',
+					'invalid-cell-response',
+					'Per-cell local response is missing or invalid at the query point.',
+				);
+		} else if (hasValidRgb(direct)) {
+			rho = direct;
+		} else {
 			return fail(
 				'withheld',
 				'invalid-cell-response',
 				'Per-cell local response is missing or invalid at the query point.',
 			);
+		}
 	} else {
 		const entry = config.reflectance.get(match.binding.material);
 		if (entry && hasValidRgb(entry.rho)) rho = entry.rho;
@@ -549,6 +565,7 @@ function queryCausticQAtHitWithIndex(
 	if (radiance.every((value) => value === 0)) labels.push('sampled-zero');
 	if (hasValidRgb(bounceExitance) && bounceExitance.some((value) => value > 0))
 		labels.push('stage-3a-caustic-bounce');
+	if (radiance.some((value) => value < 0)) labels.push('signed-negative-lobe-preserved');
 	return freezeContract({
 		ok: true as const,
 		radiance,
