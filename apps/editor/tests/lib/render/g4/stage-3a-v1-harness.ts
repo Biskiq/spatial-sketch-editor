@@ -35,6 +35,7 @@ import type {
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { lambert } from '../diffuse/fixtures';
 import { opticalWorld } from '../diffuse/world';
+import { makeRgbField } from './stage-3a-fixtures';
 import {
 	HALL_TRIAL_CEILINGS,
 	fieldUnits,
@@ -412,7 +413,7 @@ export type Stage3aPipelineMetrics = {
 	};
 };
 
-export async function runStage3aV1Pipeline(): Promise<Stage3aPipelineMetrics> {
+async function runStage3aV1PipelineCore() {
 	const fixture = await buildRealFixture();
 	const { client, hosts, capacity, ownership } = makeHarness(fixture);
 	const ack = await client.installSnapshot(installInput(fixture));
@@ -487,6 +488,13 @@ export async function runStage3aV1Pipeline(): Promise<Stage3aPipelineMetrics> {
 	};
 	const pageRead = staging.getPages();
 	if (!pageRead.ok) throw new Error(`staged pages unavailable: ${pageRead.reason}`);
+	const decodedWitness = staging.decode();
+	if (!decodedWitness.ok)
+		throw new Error(`decoded witness unavailable: ${decodedWitness.reason}`);
+	const witnessField = makeRgbField(fixture.built.mesh, decodedWitness.valuesByCell, {
+		status: 'measured',
+		basisKey: identity.basisKey,
+	});
 	const fieldKey = pagesResult.header.support[0]!;
 	const rhsResult = buildCausticQOnlyRhsFromPackedPages({
 		pages: pageRead.pages,
@@ -564,7 +572,7 @@ export async function runStage3aV1Pipeline(): Promise<Stage3aPipelineMetrics> {
 	for (const host of hosts) host.dispose();
 	await flushMicrotasks();
 	const stats = capacity.stats();
-	return {
+	const metrics: Stage3aPipelineMetrics = {
 		cells: fixture.leaves.length,
 		patches: set.patches.length,
 		pages: pagesResult.pages.length,
@@ -628,4 +636,24 @@ export async function runStage3aV1Pipeline(): Promise<Stage3aPipelineMetrics> {
 			usedAfterDispose: stats.used,
 		},
 	};
+	return {
+		metrics,
+		witness: {
+			readback: worldRead.readback,
+			field: witnessField,
+			mesh: fixture.built.mesh,
+			bindings: fixture.built.patchBindings,
+			world: fixture.world,
+			identity,
+			reflectance: fixture.materialReflectance,
+		},
+	};
+}
+
+export async function runStage3aV1Pipeline(): Promise<Stage3aPipelineMetrics> {
+	return (await runStage3aV1PipelineCore()).metrics;
+}
+
+export async function runStage3aV1PipelineWitness() {
+	return runStage3aV1PipelineCore();
 }

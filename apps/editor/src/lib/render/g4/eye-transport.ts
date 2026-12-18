@@ -1,0 +1,1197 @@
+/**
+ * G4 Stage 3b · distinct physical eye-path estimator with state-gated
+ * suffixes and full explicit fallback.
+ *
+ * The caustic walk is logically separate from G3: it has its own sampler,
+ * throughput, termination, eligibility and statistics, shares only V1
+ * intersection work, and never adds ordinary closure, emitter hits, sky,
+ * environment, fog source, diffuse NEE or specular NEE. It scores local Q/U
+ * radiance at eligible vertices before choosing one physical continuation
+ * term and direction, using only the V1/Stage 3a/Stage 4a contracts.
+ */
+import {
+	beerTransmittance,
+	isDispersive,
+	sampleDielectric,
+} from '@portfolio/project-model/materials';
+import type { FogVolume } from '@portfolio/project-model/units';
+import type { Vec3 } from '../atmosphere/types';
+import type { Rgb } from '../diffuse/types';
+import { tangentFrame } from '../emitters/sampling';
+import { queryOpticalScene } from '../optics/query';
+import type { OpticalHit, SurfaceShading } from '../optics/types';
+import type { OpticalScene } from '../optics/scene';
+import { sampler as createSampler } from '../transport/random';
+import type { Sampler } from '../transport/random';
+import { sampleWavelength, upsample } from '../transport/spectrum';
+import { lobes, sampleSurface } from '../transport/surface';
+import { MAX_STACK } from '../transport/vertex';
+import { Band, dot, neg, toLocal, toWorld, type From, type StackEntry } from '../transport/context';
+import { fogDepth } from '../weather/bounds';
+import type { MediumWorld } from '../weather/media';
+import { freezeContract } from './contract';
+import {
+	resolveEyeDiffuseRoute,
+	resolveEyeEstimatorAvailability,
+	sheetTransmissionSetsExchangeGap,
+	stepEyeWalk,
+	type EyeContinuationTerm,
+	type EyeWalkMode,
+	type ExchangeSheetPolicy,
+} from './eye-walk';
+import { initForwardMediumStack } from './forward-scattering';
+import type { CausticQProvider, CausticQResult } from './q-receiver';
+import { listUReceiverSources, queryUReceiver, uReceiverEntryForLeaf } from './u-receiver';
+import { supportMatchesPoint } from './u-receiver-geometry';
+import { validateUReceiverIdentityMatch } from './u-receiver-validation';
+import type {
+	UReceiverPoint,
+	UReceiverQuery,
+	UReceiverQueryFailure,
+	UReceiverQuerySuccess,
+	UReceiverStore,
+	UReceiverStoreIdentity,
+} from './u-receiver-types';
+import { scatterForwardSheet } from './forward-scattering';
+
+export const EYE_TRANSPORT_DEFAULT_MAX_DEPTH = 48;
+export const EYE_TRANSPORT_DEFAULT_TRIANGLE_BUDGET = 4_000_000;
+export const EYE_TRANSPORT_DEFAULT_ROULETTE_DEPTH = 3;
+
+export type EyeTransportContext = {
+	readonly scene: OpticalScene;
+	readonly shading: ReadonlyMap<string, SurfaceShading>;
+	readonly fog: readonly FogVolume[];
+	readonly medium: MediumWorld | null;
+};
+
+export type EyeTransportInput = {
+	readonly ctx: EyeTransportContext;
+	readonly origin: Vec3;
+	readonly direction: Vec3;
+	readonly sampler?: Sampler;
+	readonly pixelOwner: string;
+	readonly pathTag?: string;
+	readonly stratum?: number;
+	readonly rotation?: number;
+	readonly stack?: readonly StackEntry[];
+	readonly qProvider?: CausticQProvider;
+	readonly uStore?: UReceiverStore;
+	readonly uPointResolver?: (hit: OpticalHit) => UReceiverPoint | null;
+	readonly uExpectedIdentity?: UReceiverStoreIdentity;
+	readonly exchangePolicy?: ExchangeSheetPolicy;
+	readonly maxDepth?: number;
+	readonly maxTriangleBudget?: number;
+	readonly rouletteDepth?: number;
+};
+
+export type EyeContributionOwner = 'retained-Q' | 'explicit-U';
+
+export type EyeContributionTag = {
+	readonly kind: 'eye-path-contribution';
+	readonly pathTag: string;
+	readonly pixelOwner: string;
+	readonly pathWord: string;
+	readonly eyeOrder: number;
+	readonly lightOrder: number;
+	readonly owner: EyeContributionOwner;
+	readonly term: 'Q' | 'U';
+	readonly responseClass: 'Q' | 'U';
+	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u';
+	readonly emitter: string;
+	readonly sourceId: string | null;
+	readonly eventIds: readonly string[];
+	readonly side: 'front' | 'back';
+	readonly medium: string;
+	readonly measure: 'radiance';
+	readonly response: Rgb;
+	readonly throughput: Rgb;
+	readonly rgb: Rgb;
+	readonly labels: readonly string[];
+	readonly fallbackLabel: string | null;
+};
+
+export type EyeContribution = {
+	readonly tag: EyeContributionTag;
+};
+
+export type EyeTermination = {
+	readonly reason: string;
+	readonly order: number;
+	readonly label: string;
+	readonly terminalApproximation: boolean;
+	readonly omittedMassBound: number;
+};
+
+export type EyeOmission = {
+	readonly reason: string;
+	readonly label: string;
+	readonly eyeOrder: number;
+	readonly lightOrder: number;
+};
+
+export type EyeTraceStats = {
+	readonly vertices: number;
+	readonly queries: number;
+	readonly triangles: number;
+	readonly scoredQ: number;
+	readonly scoredU: number;
+	readonly qQueries: number;
+	readonly uQueries: number;
+	readonly roulette: number;
+	readonly spectral: number;
+	readonly coincident: number;
+	readonly stackMismatch: number;
+	readonly stackOverflow: number;
+	readonly shadingLeak: number;
+	readonly depthCaps: number;
+	readonly workCaps: number;
+};
+
+export type EyeFallbackReport = {
+	readonly explicitU: boolean;
+	readonly g3Only: boolean;
+	readonly terminal: boolean;
+	readonly labels: readonly string[];
+};
+
+export type EyePathSample = {
+	readonly ok: true;
+	readonly mode: EyeWalkMode;
+	readonly radiance: Rgb;
+	readonly contributions: readonly EyeContribution[];
+	readonly ownership: {
+		readonly retainedQ: Rgb;
+		readonly explicitU: Rgb;
+		readonly total: Rgb;
+		readonly bySource: Readonly<Record<string, Rgb>>;
+		readonly byOrder: readonly {
+			readonly eyeOrder: number;
+			readonly lightOrder: number;
+			readonly owner: EyeContributionOwner;
+			readonly term: 'Q' | 'U';
+			readonly rgb: Rgb;
+		}[];
+	};
+	readonly omissions: readonly EyeOmission[];
+	readonly termination: EyeTermination;
+	readonly labels: readonly string[];
+	readonly fallback: EyeFallbackReport;
+	readonly pathWord: string;
+	readonly pathWordEyeToLight: string;
+	readonly qualified: boolean;
+	readonly stats: EyeTraceStats;
+};
+
+type PendingContribution = {
+	readonly eyeOrder: number;
+	readonly owner: EyeContributionOwner;
+	readonly term: 'Q' | 'U';
+	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u';
+	readonly emitter: string;
+	readonly sourceId: string | null;
+	readonly eventIds: readonly string[];
+	readonly side: 'front' | 'back';
+	readonly medium: string;
+	readonly response: Rgb;
+	readonly throughput: Rgb;
+	readonly rgb: Rgb;
+	readonly labels: readonly string[];
+	readonly fallbackLabel: string | null;
+};
+
+type PendingOmission = {
+	readonly eyeOrder: number;
+	readonly reason: string;
+	readonly label: string;
+};
+
+type UHitInfo =
+	| {
+			readonly available: true;
+			readonly point: UReceiverPoint;
+			readonly family: string;
+			readonly sourceIds: readonly string[];
+			readonly expectedIdentity: UReceiverStoreIdentity;
+	  }
+	| { readonly available: false; readonly reason: string };
+
+const COINCIDENT_RELATIVE = 1e-7;
+
+export function eyeSpectralBoundaryLabels(lambdaNm: number | null): readonly string[] {
+	if (lambdaNm === null) return [];
+	return ['spectral-eye-suffix-rgb-boundary', 'dispersive-eye-suffix-replay-required'];
+}
+
+function maxRgb(beta: Rgb): number {
+	return Math.max(beta[0], beta[1], beta[2]);
+}
+
+function rgbTuple(value: readonly [number, number, number]): Rgb {
+	return [value[0], value[1], value[2]];
+}
+
+function zeroRgb(): Rgb {
+	return [0, 0, 0];
+}
+
+function addRgb(target: Rgb, value: readonly [number, number, number]): void {
+	target[0] += value[0];
+	target[1] += value[1];
+	target[2] += value[2];
+}
+
+function scaleBeta(beta: Rgb, factor: readonly [number, number, number], scalar = 1): void {
+	beta[0] = beta[0] * factor[0] * scalar;
+	beta[1] = beta[1] * factor[1] * scalar;
+	beta[2] = beta[2] * factor[2] * scalar;
+}
+
+/** Project a band-space RGB response through the current spectral band into RGB. */
+function projectBandContribution(
+	band: Band,
+	beta: Rgb,
+	response: readonly [number, number, number],
+): { readonly throughput: Rgb; readonly rgb: Rgb } {
+	const tinted = band.tint(response);
+	const throughput: Rgb = [beta[0], beta[1], beta[2]];
+	const scaled: Rgb = [beta[0] * tinted[0], beta[1] * tinted[1], beta[2] * tinted[2]];
+	const projected: Rgb = [0, 0, 0];
+	band.add(projected, scaled);
+	return { throughput, rgb: projected };
+}
+
+function duplicateCrossing(
+	lastPath: string | null,
+	stack: readonly StackEntry[],
+	hit: OpticalHit,
+): boolean {
+	if (hit.instancePath !== lastPath) return false;
+	const inside = stack.some((entry) => entry.path === hit.instancePath);
+	if ((hit.side === 'front') !== inside) return false;
+	const s = Math.max(
+		1,
+		Math.abs(hit.position[0]),
+		Math.abs(hit.position[1]),
+		Math.abs(hit.position[2]),
+	);
+	return hit.distance <= Math.max(COINCIDENT_RELATIVE * s, 64 * hit.positionError);
+}
+
+function resolveUHitInfo(input: EyeTransportInput, hit: OpticalHit): UHitInfo {
+	const store = input.uStore;
+	if (!store) return { available: false, reason: 'u-store-absent' };
+	if (!input.uExpectedIdentity) return { available: false, reason: 'expected-identity-absent' };
+	const point = input.uPointResolver ? input.uPointResolver(hit) : null;
+	if (!point) return { available: false, reason: 'u-support-unavailable' };
+	if (point.side !== hit.side) return { available: false, reason: 'support-mismatch' };
+	const entry = uReceiverEntryForLeaf(store, point.leafId);
+	if (!entry) return { available: false, reason: 'leaf-missing' };
+	if (entry.coverage === 'unavailable') return { available: false, reason: 'coverage-unavailable' };
+	if (!supportMatchesPoint(entry.support, point) || entry.side !== point.side)
+		return { available: false, reason: 'support-mismatch' };
+	const expectedIdentity = input.uExpectedIdentity;
+	const mismatch = validateUReceiverIdentityMatch(
+		store.identity,
+		{ ...expectedIdentity, leafId: point.leafId },
+		entry.leafId,
+	);
+	if (mismatch) return { available: false, reason: mismatch };
+	if (!entry.response.incidentEligible || entry.response.class !== 'U')
+		return { available: false, reason: 'response-withheld' };
+	const sourceIds = listUReceiverSources(store, entry.leafId, entry.response.family);
+	if (sourceIds.length === 0) return { available: false, reason: 'evidence-unavailable' };
+	return {
+		available: true,
+		point,
+		family: entry.response.family,
+		sourceIds,
+		expectedIdentity,
+	};
+}
+
+export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
+	const modeInfo = resolveEyeEstimatorAvailability({
+		hasQProvider: Boolean(input.qProvider),
+		hasUStore: Boolean(input.uStore),
+	});
+	const pixelOwner = input.pixelOwner;
+	const pathTag = input.pathTag ?? pixelOwner;
+	const stats = {
+		vertices: 0,
+		queries: 0,
+		triangles: 0,
+		scoredQ: 0,
+		scoredU: 0,
+		qQueries: 0,
+		uQueries: 0,
+		roulette: 0,
+		spectral: 0,
+		coincident: 0,
+		stackMismatch: 0,
+		stackOverflow: 0,
+		shadingLeak: 0,
+		depthCaps: 0,
+		workCaps: 0,
+	};
+	const labels = new Set<string>(modeInfo.labels);
+	let qualified = true;
+	const pendingContributions: PendingContribution[] = [];
+	const pendingOmissions: PendingOmission[] = [];
+	let explicitUUsed = false;
+	let terminalFallback = false;
+	const noCaustic =
+		modeInfo.mode === 'g3-only-fallback'
+			? {
+					ok: true as const,
+					mode: modeInfo.mode,
+					radiance: zeroRgb(),
+					contributions: [] as readonly EyeContribution[],
+					ownership: {
+						retainedQ: zeroRgb(),
+						explicitU: zeroRgb(),
+						total: zeroRgb(),
+						bySource: {} as Readonly<Record<string, Rgb>>,
+						byOrder: [] as readonly {
+							readonly eyeOrder: number;
+							readonly lightOrder: number;
+							readonly owner: EyeContributionOwner;
+							readonly term: 'Q' | 'U';
+							readonly rgb: Rgb;
+						}[],
+					},
+					omissions: [] as readonly EyeOmission[],
+					termination: {
+						reason: modeInfo.reason ?? 'caustic-input-absent',
+						order: 0,
+						label: 'g3-only-fallback',
+						terminalApproximation: false,
+						omittedMassBound: 0,
+					} satisfies EyeTermination,
+					labels: [...labels],
+					fallback: {
+						explicitU: false,
+						g3Only: true,
+						terminal: false,
+						labels: [...labels],
+					} satisfies EyeFallbackReport,
+					pathWord: '',
+					pathWordEyeToLight: '',
+					qualified: true,
+					stats,
+				}
+			: null;
+	if (noCaustic) return freezeContract(noCaustic);
+
+	const ctx = input.ctx;
+	const sampler = input.sampler ?? createSampler(1, 0, 0);
+	const band = new Band();
+	const state = {
+		beta: [1, 1, 1] as Rgb,
+		etaScale: 1,
+		origin: input.origin,
+		direction: input.direction,
+		from: null as From | null,
+		stack: [] as StackEntry[],
+		lastPath: null as string | null,
+		allowQ: true,
+		gap: false,
+	};
+	if (input.stack) {
+		state.stack = input.stack.map((entry) => ({ path: entry.path, medium: entry.medium }));
+	} else {
+		const initialized = initForwardMediumStack(ctx.scene, state.origin);
+		stats.queries += initialized.queries;
+		stats.triangles += initialized.triangles;
+		if (!initialized.ok) {
+			qualified = false;
+			terminalFallback = true;
+			const labelsList = ['unresolved-medium-stack', `medium-stack:${initialized.reason}`];
+			for (const label of labelsList) labels.add(label);
+			const termination: EyeTermination = {
+				reason: `medium-stack:${initialized.reason}`,
+				order: 0,
+				label: 'unresolved-medium-stack',
+				terminalApproximation: false,
+				omittedMassBound: maxRgb(state.beta),
+			};
+			return freezeContract({
+				ok: true as const,
+				mode: modeInfo.mode,
+				radiance: zeroRgb(),
+				contributions: [],
+				ownership: {
+					retainedQ: zeroRgb(),
+					explicitU: zeroRgb(),
+					total: zeroRgb(),
+					bySource: {},
+					byOrder: [],
+				},
+				omissions: [],
+				termination,
+				labels: [...labels],
+				fallback: {
+					explicitU: false,
+					g3Only: false,
+					terminal: terminalFallback,
+					labels: [...labels],
+				},
+				pathWord: '',
+				pathWordEyeToLight: '',
+				qualified,
+				stats,
+			});
+		}
+		state.stack = initialized.stack.map((entry) => ({
+			path: entry.occurrencePath,
+			medium: entry.medium,
+		}));
+	}
+
+	const maxDepth = input.maxDepth ?? EYE_TRANSPORT_DEFAULT_MAX_DEPTH;
+	const maxTriangles = input.maxTriangleBudget ?? EYE_TRANSPORT_DEFAULT_TRIANGLE_BUDGET;
+	const rouletteDepth = input.rouletteDepth ?? EYE_TRANSPORT_DEFAULT_ROULETTE_DEPTH;
+	const exchangePolicy: ExchangeSheetPolicy = input.exchangePolicy ?? 'stage3a-d1-reject-all';
+	const pathLettersEyeToLight: string[] = [];
+	let termination: EyeTermination | null = null;
+
+	const recordOmission = (eyeOrder: number, reason: string, label: string): void => {
+		pendingOmissions.push({ eyeOrder, reason, label });
+		labels.add(label);
+	};
+
+	const recordQ = (
+		eyeOrder: number,
+		hit: OpticalHit,
+		qResult: Extract<CausticQResult, { ok: true }>,
+	): void => {
+		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
+		const projectionResult = projectBandContribution(band, state.beta, qResult.radiance);
+		const contributionLabels = [...qResult.labels, ...eyeSpectralBoundaryLabels(band.lambda)];
+		for (const label of qResult.labels) labels.add(label);
+		if (!qResult.qualified) qualified = false;
+		if (band.lambda !== null) {
+			for (const label of eyeSpectralBoundaryLabels(band.lambda)) labels.add(label);
+		}
+		pendingContributions.push({
+			eyeOrder,
+			owner: 'retained-Q',
+			term: 'Q',
+			authority: 'stage-3a-local-q',
+			emitter: 'stage-3a-combined-caustic-q',
+			sourceId: null,
+			eventIds: [],
+			side: hit.side,
+			medium,
+			response: rgbTuple(qResult.radiance),
+			throughput: projectionResult.throughput,
+			rgb: projectionResult.rgb,
+			labels: contributionLabels,
+			fallbackLabel: null,
+		});
+		stats.scoredQ += 1;
+	};
+
+	const recordU = (
+		eyeOrder: number,
+		hit: OpticalHit,
+		result: UReceiverQuerySuccess,
+		routeExplicitFallback: boolean,
+	): void => {
+		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
+		for (const contribution of result.contributions) {
+			const projectionResult = projectBandContribution(band, state.beta, contribution.rgb);
+			const contributionLabels = [...result.labels, ...eyeSpectralBoundaryLabels(band.lambda)];
+			for (const label of result.labels) labels.add(label);
+			if (band.lambda !== null) {
+				for (const label of eyeSpectralBoundaryLabels(band.lambda)) labels.add(label);
+			}
+			const fallbackLabel = routeExplicitFallback ? 'explicit-u-fallback' : null;
+			if (fallbackLabel) labels.add(fallbackLabel);
+			if (result.sampledZero) labels.add('sampled-zero');
+			pendingContributions.push({
+				eyeOrder,
+				owner: 'explicit-U',
+				term: 'U',
+				authority: 'g4-explicit-u',
+				emitter: contribution.sourceId,
+				sourceId: contribution.sourceId,
+				eventIds: contribution.tag.eventIds,
+				side: hit.side,
+				medium,
+				response: rgbTuple(contribution.rgb),
+				throughput: projectionResult.throughput,
+				rgb: projectionResult.rgb,
+				labels: contributionLabels,
+				fallbackLabel,
+			});
+			stats.scoredU += 1;
+		}
+		if (routeExplicitFallback) explicitUUsed = true;
+	};
+
+	const applySegmentTransmittance = (far: number): void => {
+		const top = state.stack[state.stack.length - 1] ?? null;
+		if (top) {
+			const sigma = band.sigma(top.medium);
+			for (let c = 0; c < 3; c++)
+				state.beta[c] = state.beta[c]! * beerTransmittance(sigma[c]!, far);
+			return;
+		}
+		if (ctx.fog.length > 0) {
+			const tau = Math.exp(-fogDepth(ctx.fog, state.origin, state.direction, far));
+			for (let c = 0; c < 3; c++) state.beta[c] = state.beta[c]! * tau;
+		}
+	};
+
+	let step = 0;
+	for (;;) {
+		if (step >= maxDepth) {
+			stats.depthCaps += 1;
+			terminalFallback = true;
+			qualified = false;
+			labels.add('terminal-depth-cap');
+			termination = {
+				reason: 'max-depth',
+				order: step,
+				label: 'terminal-depth-cap',
+				terminalApproximation: true,
+				omittedMassBound: maxRgb(state.beta),
+			};
+			break;
+		}
+		const result = queryOpticalScene(ctx.scene, {
+			kind: 'nearest',
+			ray: {
+				origin: state.origin,
+				direction: state.direction,
+				mip: 0,
+				...(state.from ? { from: state.from } : {}),
+			},
+		});
+		stats.queries += 1;
+		stats.triangles += result.work.triangles;
+		if (stats.triangles > maxTriangles) {
+			stats.workCaps += 1;
+			terminalFallback = true;
+			qualified = false;
+			labels.add('terminal-work-cap');
+			termination = {
+				reason: 'max-triangles',
+				order: step,
+				label: 'terminal-work-cap',
+				terminalApproximation: true,
+				omittedMassBound: maxRgb(state.beta),
+			};
+			break;
+		}
+		if (result.status === 'uncertain') {
+			qualified = false;
+			labels.add('unresolved-uncertain');
+			termination = {
+				reason: `uncertain:${result.reason}`,
+				order: step,
+				label: 'unresolved-uncertain',
+				terminalApproximation: false,
+				omittedMassBound: maxRgb(state.beta),
+			};
+			break;
+		}
+		if (result.status !== 'hit') {
+			if (state.stack.length > 0) {
+				stats.stackMismatch += 1;
+				qualified = false;
+				labels.add('stack-mismatch');
+				termination = {
+					reason: 'stack-mismatch',
+					order: step,
+					label: 'stack-mismatch',
+					terminalApproximation: false,
+					omittedMassBound: maxRgb(state.beta),
+				};
+			} else {
+				termination = {
+					reason: 'environment',
+					order: step,
+					label: 'environment-no-emitter',
+					terminalApproximation: false,
+					omittedMassBound: 0,
+				};
+			}
+			break;
+		}
+		const hit = result.hit;
+		applySegmentTransmittance(hit.distance);
+		if (!(state.beta[0] > 0 || state.beta[1] > 0 || state.beta[2] > 0)) {
+			termination = {
+				reason: 'attenuated-to-zero',
+				order: step,
+				label: 'attenuated-to-zero',
+				terminalApproximation: false,
+				omittedMassBound: 0,
+			};
+			break;
+		}
+		stats.vertices += 1;
+		step += 1;
+		const face = hit.mediumInterface;
+		if (face.kind === 'thin-sheet') {
+			const scatter = scatterForwardSheet(hit, state.direction, band.lambda, sampler.next());
+			if (scatter.outcome === 'absorbed') {
+				termination = {
+					reason: scatter.reason,
+					order: step,
+					label: 'sheet-absorbed',
+					terminalApproximation: false,
+					omittedMassBound: maxRgb(state.beta),
+				};
+				break;
+			}
+			if (scatter.fallbackConstant) labels.add('sheet-constant-fallback');
+			labels.add('pane-delta-roughness');
+			for (let c = 0; c < 3; c++) state.beta[c] = state.beta[c]! * scatter.weight[c]!;
+			if (scatter.outcome === 'reflect') {
+				const walkStep = stepEyeWalk(
+					{ allowQ: state.allowQ, gap: state.gap },
+					{ kind: 'surface', hasQ: false, hasU: false, continuation: 'S' },
+				);
+				state.allowQ = walkStep.stateAfter.allowQ;
+				state.gap = walkStep.stateAfter.gap;
+				pathLettersEyeToLight.push('S');
+				state.direction = scatter.outgoingDirection;
+				state.origin = hit.position;
+				state.from = {
+					position: hit.position,
+					normal: hit.normal,
+					positionError: hit.positionError,
+				};
+				state.lastPath = hit.instancePath;
+				labels.add('sheet-reflection');
+			} else {
+				const physicalBreak = scatter.breaksExchange;
+				const gapBreak = sheetTransmissionSetsExchangeGap(exchangePolicy, physicalBreak);
+				const walkStep = stepEyeWalk(
+					{ allowQ: state.allowQ, gap: state.gap },
+					{
+						kind: 'sheet-transmission',
+						breaksExchange: gapBreak,
+					},
+				);
+				state.allowQ = walkStep.stateAfter.allowQ;
+				state.gap = walkStep.stateAfter.gap;
+				pathLettersEyeToLight.push('T');
+				state.origin = hit.position;
+				state.from = {
+					position: hit.position,
+					normal: hit.normal,
+					positionError: hit.positionError,
+				};
+				state.lastPath = hit.instancePath;
+				if (!physicalBreak) labels.add('unit-sheet-transmission');
+				else labels.add('sheet-exchange-break-physical');
+				if (gapBreak) labels.add('exchange-gap');
+			}
+		} else if (face.kind === 'dielectric') {
+			const medium = face.medium;
+			if (duplicateCrossing(state.lastPath, state.stack, hit)) {
+				stats.coincident += 1;
+				labels.add('identity-connector');
+				pathLettersEyeToLight.push('C');
+				state.origin = hit.position;
+				state.from = {
+					position: hit.position,
+					normal: hit.normal,
+					positionError: hit.positionError,
+				};
+				state.lastPath = hit.instancePath;
+			} else {
+				const entering = hit.side === 'front';
+				const at = entering
+					? -1
+					: state.stack.findLastIndex((entry) => entry.path === hit.instancePath);
+				if (!entering && at < 0) {
+					stats.stackMismatch += 1;
+					qualified = false;
+					labels.add('stack-mismatch');
+					termination = {
+						reason: 'stack-mismatch',
+						order: step,
+						label: 'stack-mismatch',
+						terminalApproximation: false,
+						omittedMassBound: maxRgb(state.beta),
+					};
+					break;
+				}
+				const rest = entering ? state.stack : state.stack.filter((_, index) => index !== at);
+				const outside = entering
+					? (state.stack[state.stack.length - 1]?.medium ?? null)
+					: (rest[rest.length - 1]?.medium ?? null);
+				if (
+					band.lambda === null &&
+					(isDispersive(medium.refraction) ||
+						(outside !== null && isDispersive(outside.refraction)))
+				) {
+					band.lambda = sampleWavelength(input.rotation ?? 0, input.stratum ?? 0);
+					const spectralBeta = upsample(state.beta, band.lambda);
+					state.beta = [spectralBeta, spectralBeta, spectralBeta];
+					stats.spectral += 1;
+					labels.add('spectral-wavelength-sampled');
+				}
+				const inner = band.ior(medium);
+				const outer = band.ior(outside);
+				const surface = {
+					eta: entering ? inner / outer : outer / inner,
+					roughness: medium.roughness,
+				};
+				const ns = hit.shading.normal as Vec3;
+				const ng = hit.normal as Vec3;
+				const wo = neg(state.direction);
+				if (dot(wo, ns) <= 0) {
+					stats.shadingLeak += 1;
+					qualified = false;
+					labels.add('shading-leak');
+					termination = {
+						reason: 'shading-leak',
+						order: step,
+						label: 'shading-leak',
+						terminalApproximation: false,
+						omittedMassBound: maxRgb(state.beta),
+					};
+					break;
+				}
+				const [tx, bx] = tangentFrame(ns);
+				const woL = toLocal(wo, tx, bx, ns);
+				const sample = sampleDielectric(
+					surface,
+					woL,
+					sampler.next(),
+					sampler.next(),
+					sampler.next(),
+					'radiance',
+				);
+				if (!sample) {
+					termination = {
+						reason: 'dielectric-zero-sample',
+						order: step,
+						label: 'zero-sample',
+						terminalApproximation: false,
+						omittedMassBound: maxRgb(state.beta),
+					};
+					break;
+				}
+				const wi = toWorld(sample.wi, tx, bx, ns);
+				if (dot(wi, ng) * dot(wo, ng) < 0 !== (sample.event === 'transmission')) {
+					stats.shadingLeak += 1;
+					qualified = false;
+					labels.add('shading-leak');
+					termination = {
+						reason: 'shading-leak',
+						order: step,
+						label: 'shading-leak',
+						terminalApproximation: false,
+						omittedMassBound: maxRgb(state.beta),
+					};
+					break;
+				}
+				const weight = (sample.f * Math.abs(sample.wi[2])) / sample.pdf;
+				if (!Number.isFinite(weight) || weight < 0) {
+					qualified = false;
+					labels.add('non-finite-throughput');
+					termination = {
+						reason: 'non-finite-throughput',
+						order: step,
+						label: 'non-finite-throughput',
+						terminalApproximation: false,
+						omittedMassBound: maxRgb(state.beta),
+					};
+					break;
+				}
+				scaleBeta(state.beta, [1, 1, 1], weight);
+				if (sample.event === 'transmission') {
+					state.etaScale *= sample.etap * sample.etap;
+					if (entering) {
+						if (state.stack.length >= MAX_STACK) {
+							stats.stackOverflow += 1;
+							qualified = false;
+							labels.add('stack-overflow');
+							termination = {
+								reason: 'stack-overflow',
+								order: step,
+								label: 'stack-overflow',
+								terminalApproximation: false,
+								omittedMassBound: maxRgb(state.beta),
+							};
+							break;
+						}
+						state.stack.push({ path: hit.instancePath, medium });
+					} else {
+						state.stack = [...rest];
+					}
+				}
+				const walkStep = stepEyeWalk(
+					{ allowQ: state.allowQ, gap: state.gap },
+					{ kind: 'surface', hasQ: false, hasU: false, continuation: 'S' },
+				);
+				state.allowQ = walkStep.stateAfter.allowQ;
+				state.gap = walkStep.stateAfter.gap;
+				pathLettersEyeToLight.push('S');
+				labels.add(sample.delta ? 'delta-event' : 'rough-dielectric');
+				state.direction = wi;
+				state.origin = hit.position;
+				state.from = {
+					position: hit.position,
+					normal: hit.normal,
+					positionError: hit.positionError,
+				};
+				state.lastPath = hit.instancePath;
+			}
+		} else {
+			const shading = ctx.shading.get(hit.materialId);
+			if (!shading) {
+				qualified = false;
+				labels.add('missing-shading');
+				termination = {
+					reason: 'unshaded-material',
+					order: step,
+					label: 'missing-shading',
+					terminalApproximation: false,
+					omittedMassBound: maxRgb(state.beta),
+				};
+				break;
+			}
+			if (!hit.receives) {
+				termination = {
+					reason: 'non-receiving-surface',
+					order: step,
+					label: 'non-receiving-surface',
+					terminalApproximation: false,
+					omittedMassBound: maxRgb(state.beta),
+				};
+				break;
+			}
+			for (const label of shading.labels) labels.add(label);
+			const ns = hit.shading.normal as Vec3;
+			const ng = hit.normal as Vec3;
+			const wo = neg(state.direction);
+			if (dot(wo, ns) <= 0) {
+				stats.shadingLeak += 1;
+				qualified = false;
+				labels.add('shading-leak');
+				termination = {
+					reason: 'shading-leak',
+					order: step,
+					label: 'shading-leak',
+					terminalApproximation: false,
+					omittedMassBound: maxRgb(state.beta),
+				};
+				break;
+			}
+			const side = dot(wo, ng) > 0 ? ng : neg(ng);
+			const [tx, bx] = tangentFrame(ns);
+			const woL = toLocal(wo, tx, bx, ns);
+			const eyeOrder = pathLettersEyeToLight.length;
+			const hasDiffuse = shading.rho.some((value) => value > 0);
+			const uInfo = hasDiffuse
+				? resolveUHitInfo(input, hit)
+				: { available: false as const, reason: 'no-diffuse-lobe' };
+			let qResult: CausticQResult | null = null;
+			const qProvider = input.qProvider;
+			const family = hasDiffuse
+				? resolveEyeDiffuseRoute({
+						policy: modeInfo.mode,
+						shading,
+						qAvailable: false,
+						uAvailable: () => false,
+					})
+				: ({ kind: 'no-diffuse' } as const);
+			const familyName = family.kind === 'no-diffuse' ? null : family.family;
+			const prefixEligible = state.allowQ || state.gap;
+			const qEligible =
+				prefixEligible &&
+				modeInfo.mode === 'gated-hybrid' &&
+				familyName === 'lambert-uncoupled' &&
+				qProvider !== undefined;
+			if (qEligible && qProvider) {
+				stats.qQueries += 1;
+				qResult = qProvider.query(hit);
+				if (!qResult.ok) labels.add(`q-unavailable:${qResult.reason}`);
+			}
+			const route = hasDiffuse
+				? resolveEyeDiffuseRoute({
+						policy: modeInfo.mode,
+						shading,
+						qAvailable: qResult?.ok === true,
+						...(qResult && !qResult.ok ? { qFailureReason: qResult.reason } : {}),
+						qStateEligible: prefixEligible,
+						uAvailable: (candidate) => uInfo.available && uInfo.family === candidate,
+					})
+				: ({ kind: 'no-diffuse' } as const);
+			if (route.kind === 'gated-out') labels.add('q-prefix-closed');
+			if (route.kind === 'withheld') {
+				qualified = false;
+				const label = `missing-response:${route.reason}`;
+				recordOmission(eyeOrder, route.reason, label);
+				if (!uInfo.available && uInfo.reason !== 'no-diffuse-lobe')
+					labels.add(`u-unavailable:${uInfo.reason}`);
+			}
+			if (route.kind === 'U' && route.explicitFallback) {
+				explicitUUsed = true;
+				labels.add('explicit-u-fallback');
+			}
+			const lobe = lobes(shading, woL, false);
+			const sample = sampleSurface(
+				lobe,
+				woL,
+				sampler.next(),
+				sampler.next(),
+				sampler.next(),
+				sampler.next(),
+			);
+			let chosenTerm: EyeContinuationTerm;
+			if (!sample) chosenTerm = 'end';
+			else if (sample.lobe === 'specular') chosenTerm = 'S';
+			else chosenTerm = route.kind === 'Q' || route.kind === 'gated-out' ? 'Q' : 'U';
+			const walkStep = stepEyeWalk(
+				{ allowQ: state.allowQ, gap: state.gap },
+				{
+					kind: 'surface',
+					hasQ: route.kind === 'Q',
+					hasU: route.kind === 'U',
+					continuation: chosenTerm,
+				},
+			);
+			if (walkStep.scoreQ && qResult && qResult.ok) {
+				recordQ(eyeOrder, hit, qResult);
+			}
+			if (walkStep.scoreU && route.kind === 'U') {
+				if (!uInfo.available) {
+					qualified = false;
+					recordOmission(eyeOrder, uInfo.reason, `missing-response:${uInfo.reason}`);
+				} else {
+					const expected = {
+						...uInfo.expectedIdentity,
+						leafId: uInfo.point.leafId,
+					};
+					const query: UReceiverQuery = {
+						contract: 'g4-u-receiver-query/v1',
+						point: uInfo.point,
+						expected,
+						family: route.family,
+						sourceIds: uInfo.sourceIds,
+						outgoingDirection: woL,
+					};
+					stats.uQueries += 1;
+					const uResult = queryUReceiver(input.uStore, query);
+					if (uResult.ok) {
+						recordU(eyeOrder, hit, uResult, route.explicitFallback);
+					} else {
+						qualified = false;
+						const failure = uResult as UReceiverQueryFailure;
+						recordOmission(eyeOrder, failure.reason, `missing-response:${failure.reason}`);
+					}
+				}
+			}
+			if (!sample) {
+				labels.add('no-scattering-lobe');
+				termination = {
+					reason: 'no-scattering-lobe',
+					order: step,
+					label: 'no-scattering-lobe',
+					terminalApproximation: false,
+					omittedMassBound: maxRgb(state.beta),
+				};
+				break;
+			}
+			const wi = toWorld(sample.wi, tx, bx, ns);
+			if (dot(wi, side) <= 0) {
+				stats.shadingLeak += 1;
+				qualified = false;
+				labels.add('shading-leak');
+				termination = {
+					reason: 'shading-leak',
+					order: step,
+					label: 'shading-leak',
+					terminalApproximation: false,
+					omittedMassBound: maxRgb(state.beta),
+				};
+				break;
+			}
+			const weightRgb = band.tint(sample.f);
+			const weightScale = sample.wi[2] / sample.pdf;
+			scaleBeta(state.beta, weightRgb, weightScale);
+			if (!state.beta.every(Number.isFinite)) {
+				qualified = false;
+				labels.add('non-finite-throughput');
+				termination = {
+					reason: 'non-finite-throughput',
+					order: step,
+					label: 'non-finite-throughput',
+					terminalApproximation: false,
+					omittedMassBound: maxRgb(state.beta),
+				};
+				break;
+			}
+			state.allowQ = walkStep.stateAfter.allowQ;
+			state.gap = walkStep.stateAfter.gap;
+			if (chosenTerm === 'S') {
+				pathLettersEyeToLight.push('S');
+				labels.add('specular-continuation');
+			} else {
+				pathLettersEyeToLight.push(chosenTerm === 'Q' ? 'Q' : 'U');
+				labels.add('diffuse-continuation');
+				if (route.kind === 'U' && route.explicitFallback) labels.add('explicit-u-fallback');
+			}
+			state.direction = wi;
+			state.origin = hit.position;
+			state.from = {
+				position: hit.position,
+				normal: hit.normal,
+				positionError: hit.positionError,
+			};
+			state.lastPath = hit.instancePath;
+		}
+		if (!(state.beta[0] > 0 || state.beta[1] > 0 || state.beta[2] > 0)) {
+			termination = {
+				reason: 'zero-throughput',
+				order: step,
+				label: 'zero-throughput',
+				terminalApproximation: false,
+				omittedMassBound: 0,
+			};
+			break;
+		}
+		if (!state.beta.every(Number.isFinite)) {
+			qualified = false;
+			labels.add('non-finite-throughput');
+			termination = {
+				reason: 'non-finite-throughput',
+				order: step,
+				label: 'non-finite-throughput',
+				terminalApproximation: false,
+				omittedMassBound: maxRgb(state.beta),
+			};
+			break;
+		}
+		if (step >= rouletteDepth) {
+			const survival = Math.min(0.95, Math.max(0, maxRgb(state.beta) * state.etaScale));
+			if (survival <= 0 || sampler.next() >= survival) {
+				stats.roulette += 1;
+				labels.add('roulette-tail');
+				termination = {
+					reason: 'roulette',
+					order: step,
+					label: 'roulette-tail',
+					terminalApproximation: false,
+					omittedMassBound: 0,
+				};
+				break;
+			}
+			for (let c = 0; c < 3; c++) state.beta[c] = state.beta[c]! / survival;
+		}
+	}
+	const finalTermination: EyeTermination = termination ?? {
+		reason: 'max-steps',
+		order: step,
+		label: 'terminal-depth-cap',
+		terminalApproximation: true,
+		omittedMassBound: maxRgb(state.beta),
+	};
+	const pathWordEyeToLight = pathLettersEyeToLight.join('');
+	const pathWord = [...pathLettersEyeToLight].reverse().join('');
+	const finalLength = pathLettersEyeToLight.length;
+	const contributions: EyeContribution[] = pendingContributions.map((entry) =>
+		freezeContract({
+			tag: {
+				kind: 'eye-path-contribution' as const,
+				pathTag,
+				pixelOwner,
+				pathWord,
+				eyeOrder: entry.eyeOrder,
+				lightOrder: Math.max(0, finalLength - 1 - entry.eyeOrder),
+				owner: entry.owner,
+				term: entry.term,
+				responseClass: entry.term,
+				authority: entry.authority,
+				emitter: entry.emitter,
+				sourceId: entry.sourceId,
+				eventIds: entry.eventIds,
+				side: entry.side,
+				medium: entry.medium,
+				measure: 'radiance' as const,
+				response: entry.response,
+				throughput: entry.throughput,
+				rgb: entry.rgb,
+				labels: entry.labels,
+				fallbackLabel: entry.fallbackLabel,
+			},
+		}),
+	);
+	const omissions: EyeOmission[] = pendingOmissions.map((entry) => ({
+		reason: entry.reason,
+		label: entry.label,
+		eyeOrder: entry.eyeOrder,
+		lightOrder: Math.max(0, finalLength - 1 - entry.eyeOrder),
+	}));
+	const retainedQ = zeroRgb();
+	const explicitU = zeroRgb();
+	const bySource: Record<string, Rgb> = {};
+	for (const contribution of contributions) {
+		if (contribution.tag.owner === 'retained-Q') addRgb(retainedQ, contribution.tag.rgb);
+		else addRgb(explicitU, contribution.tag.rgb);
+		const sourceKey = contribution.tag.sourceId ?? contribution.tag.emitter;
+		if (!bySource[sourceKey]) bySource[sourceKey] = zeroRgb();
+		addRgb(bySource[sourceKey]!, contribution.tag.rgb);
+	}
+	const radiance: Rgb = [
+		retainedQ[0] + explicitU[0],
+		retainedQ[1] + explicitU[1],
+		retainedQ[2] + explicitU[2],
+	];
+	const byOrder = contributions
+		.map((contribution) => ({
+			eyeOrder: contribution.tag.eyeOrder,
+			lightOrder: contribution.tag.lightOrder,
+			owner: contribution.tag.owner,
+			term: contribution.tag.term,
+			rgb: contribution.tag.rgb,
+		}))
+		.sort(
+			(a, b) =>
+				a.lightOrder - b.lightOrder ||
+				a.eyeOrder - b.eyeOrder ||
+				(a.term === b.term ? 0 : a.term === 'Q' ? -1 : 1),
+		);
+	const fallbackLabels = [...labels].filter(
+		(label) =>
+			label === 'explicit-u-fallback' ||
+			label === 'g3-only-fallback' ||
+			label.startsWith('terminal-') ||
+			label.startsWith('missing-response:'),
+	);
+	return freezeContract({
+		ok: true as const,
+		mode: modeInfo.mode,
+		radiance,
+		contributions,
+		ownership: {
+			retainedQ,
+			explicitU,
+			total: radiance,
+			bySource,
+			byOrder,
+		},
+		omissions,
+		termination: finalTermination,
+		labels: [...labels],
+		fallback: {
+			explicitU: explicitUUsed,
+			g3Only: false,
+			terminal: terminalFallback || finalTermination.terminalApproximation,
+			labels: fallbackLabels,
+		},
+		pathWord,
+		pathWordEyeToLight,
+		qualified: qualified && radiance.every(Number.isFinite),
+		stats,
+	});
+}
