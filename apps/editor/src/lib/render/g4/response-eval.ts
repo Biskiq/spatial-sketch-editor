@@ -213,7 +213,15 @@ export function responseFamilyCompatibilityIssues(
 				),
 			);
 		}
-		if (wet.coverage !== 1 || !Number.isFinite(wet.coverage) || wet.coverage <= 0) {
+		if (!Number.isFinite(wet.coverage) || wet.coverage <= 0 || wet.coverage > 1) {
+			issues.push(
+				issue(
+					`${path}.wetFilm.coverage`,
+					'invalid-wet-coverage',
+					'Wet film coverage must be finite in (0, 1].',
+				),
+			);
+		} else if (wet.coverage !== 1) {
 			issues.push(
 				issue(
 					`${path}.wetFilm.coverage`,

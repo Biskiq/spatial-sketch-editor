@@ -38,11 +38,36 @@ describe('G4 Stage 4c qualification', () => {
 		expect(e14.eyeTransport.escapingReplay.hasReplayLabels).toBe(false);
 		expect(e14.prismSweepMonotonic).toBe(true);
 		expect(e14.prismSweep.every((entry: any) => Number.isFinite(entry.deviationRad))).toBe(true);
+		expect(e14.replayStratifiedQuadratureParity.samples).toBe(4096);
+		expect(e14.replayStratifiedQuadratureParity.strata).toBe(64);
+		expect(e14.replayStratifiedQuadratureParity.qualified).toBe(true);
+		expect(e14.replayStratifiedQuadratureParity.zeroContributionDraws).toBe(0);
+		expect(e14.replayStratifiedQuadratureParity.relativeErrorToJoin).toBeLessThan(1e-12);
+		expect(e14.replayStratifiedQuadratureParity.relativeErrorToBoundary).toBeGreaterThan(0.05);
+		expect(e14.replayStratifiedQuadratureParity.method).toContain('stratified quadrature parity');
+		expect(e14.replayMonteCarlo.samples).toBe(4096);
 		expect(e14.replayMonteCarlo.qualified).toBe(true);
 		expect(e14.replayMonteCarlo.zeroContributionDraws).toBe(0);
-		expect(e14.replayMonteCarlo.relativeErrorToJoin).toBeLessThan(0.05);
+		expect(e14.replayMonteCarlo.relativeErrorToJoin).toBeLessThan(0.1);
+		expect(e14.replayMonteCarlo.relativeErrorToJoin).toBeLessThan(
+			3 * e14.replayMonteCarlo.relativeStandardError,
+		);
 		expect(e14.replayMonteCarlo.relativeErrorToBoundary).toBeGreaterThan(0.05);
 		expect(e14.replayMonteCarlo.differsFromBoundary).toBe(true);
+		expect(e14.replayMonteCarlo.standardError).toHaveLength(3);
+		expect(e14.replayMonteCarlo.standardError.every((value: number) => value > 0)).toBe(true);
+		expect(e14.replayMonteCarlo.relativeStandardError).toBeGreaterThan(0);
+		expect(Math.abs(e14.replayMonteCarlo.zScore)).toBeLessThanOrEqual(4);
+		expect(e14.replayMonteCarlo.method).toContain('unstratified');
+		expect(e14.eyeTransport.zeroRadianceReceiver.radiance).toEqual([0, 0, 0]);
+		expect(e14.eyeTransport.zeroRadianceReceiver.contributionRgb).toEqual([0, 0, 0]);
+		expect(e14.eyeTransport.zeroRadianceReceiver.hasReplayLabels).toBe(false);
+		expect(e14.eyeTransport.zeroRadianceReceiver.contributionLabels).not.toContain('dispersive-eye-suffix-replayed');
+		expect(e14.eyeTransport.multiContributionReplay.contributionCount).toBe(2);
+		expect(e14.eyeTransport.multiContributionReplay.qualified).toBe(false);
+		expect(e14.eyeTransport.multiContributionReplay.reuseLabel).toBe(true);
+		expect(e14.eyeTransport.multiContributionReplay.singleReplayParity).toBeLessThanOrEqual(1e-12);
+		expect(e14.eyeTransport.multiContributionReplay.notMultiplied).toBe(true);
 		expect(e14.join.dualProjectionCount).toBe(1);
 		expect(e14.boundaryControl.dualProjectionCount).toBe(2);
 		expect(e14.jointHueOrderInversions).toBe(0);
@@ -121,6 +146,9 @@ describe('G4 Stage 4c qualification', () => {
 		expect(e12.publication.signedRoundTrip.spectralFirstLabels).toContain('signed-negative-lobe-preserved');
 		expect(e12.publication.signedRoundTrip.spectralFirstRadiance.some((value: number) => value < 0)).toBe(true);
 		expect(e12.publication.signedRoundTrip.nonSpectralFirstRejectedFailClosed).toBe(true);
+		expect(e12.publication.signedRoundTrip.nonSpectralFirstPublicationOk).toBe(false);
+		expect(e12.publication.signedRoundTrip.nonSpectralFirstPublicationReason).toBe('invalid-cell-response');
+		expect(e12.publication.signedRoundTrip.nonSpectralFirstDirectQueryReason).toBe('invalid-cell-response');
 		expect(e12.publication.signedRoundTrip.nonSpectralFirstQueryReason).toBe('invalid-cell-response');
 	});
 
@@ -239,6 +267,41 @@ describe('G4 Stage 4c qualification', () => {
 		expect(evidence.recommendations.u1).toContain('owner acceptance pending');
 		expect(evidence.recommendations.u3).toContain('owner acceptance pending');
 		expect(Object.values(evidence.recommendations.u4).every((entry) => entry.includes('owner acceptance pending'))).toBe(true);
+		const u1Panels = evidence.u1.scenes.flatMap((scene) => scene.panels);
+		expect(
+			u1Panels
+				.filter((panel) => panel.policy === 'separate-rgb-projection')
+				.every((panel) => !panel.labels.includes('linear-spectral-first')),
+		).toBe(true);
+		expect(
+			u1Panels
+				.filter((panel) => panel.policy === 'spectral-first' || panel.policy === 'joint-composition')
+				.every((panel) => panel.labels.includes('linear-spectral-first')),
+		).toBe(true);
+		const allTerms = [
+			...u1Panels.map((panel) => panel.attribution),
+			...evidence.u3.panels.map((panel) => panel.terms),
+			...evidence.u4.panels.map((panel) => panel.terms),
+		];
+		for (const terms of allTerms) {
+			for (let channel = 0; channel < 3; channel += 1) {
+				const sum =
+					terms.ordinary[channel]! +
+					terms.retainedQ[channel]! +
+					terms.explicitU[channel]! +
+					terms.spectral[channel]!;
+				expect(Math.abs(sum - terms.combined[channel]!)).toBeLessThanOrEqual(1e-12);
+			}
+		}
+		const gated = evidence.u3.panels.find((panel) => panel.id === 'gated-hybrid')!;
+		expect(gated.terms.explicitU).toEqual([0, 0, 0]);
+		expect(gated.labels).not.toContain('explicit-u-fallback');
+		expect(gated.note).not.toContain('Explicit U fallback');
+		const charlie = evidence.u4.panels.find((panel) => panel.id === 'charlie')!;
+		expect(charlie.policy).toBe('field-matched lowrank-24');
+		expect(charlie.material.sheen.some((value) => value > 0)).toBe(true);
+		expect(evidence.gates.some((gate) => gate.name === 'u1-separate-rgb-labels-no-spectral-first')).toBe(true);
+		expect(evidence.gates.some((gate) => gate.name === 'attribution-additive-terms')).toBe(true);
 	});
 
 	it('E9 keeps ordinary D1 RGB and ordinary G3 bit-identical', () => {

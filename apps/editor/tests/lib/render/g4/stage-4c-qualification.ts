@@ -407,9 +407,19 @@ function qProviderForFloor(
 	mesh: Awaited<ReturnType<typeof floorWorld>>['mesh'],
 	binding: V1PatchChartBinding,
 	rho: readonly [number, number, number] = [0.5, 0.5, 0.5],
+	options: { readonly zero?: boolean } = {},
 ) {
-	const fixture = makeQProviderFixture({ rho });
-	const field = makeRgbField(mesh, { 'cell-a': [1, 2, 3], 'cell-b': [3, 6, 9] });
+	const zero = options.zero === true;
+	const fixture = makeQProviderFixture({
+		rho,
+		...(zero ? { fieldValues: { 'cell-a': [0, 0, 0], 'cell-b': [0, 0, 0] }, bounce: [0, 0, 0] as [number, number, number] } : {}),
+	});
+	const field = makeRgbField(
+		mesh,
+		zero
+			? { 'cell-a': [0, 0, 0], 'cell-b': [0, 0, 0] }
+			: { 'cell-a': [1, 2, 3], 'cell-b': [3, 6, 9] },
+	);
 	const reflectanceValue: {
 		wet?: import('@portfolio/project-model/materials').Wettable;
 		wetRho?: [number, number, number];
@@ -853,6 +863,67 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			suffix: witness64.suffix,
 		},
 	});
+	const zeroDispQProvider = qProviderForFloor(dispMesh, dispBinding, [0, 0, 0], { zero: true });
+	const zeroRadianceReplaySample = traceEyePathSample({
+		ctx: dispCtx,
+		origin: ORIGIN,
+		direction: DIRECTION,
+		sampler: constantSampler(0.5),
+		pixelOwner: 'stage-4c-dispersive-zero-receiver',
+		qProvider: zeroDispQProvider,
+		dispersiveReplay: {
+			quadrature: quadrature64,
+			incoming: witness64.incoming,
+			suffix: witness64.suffix,
+		},
+	});
+	const dispResolver = createV1UReceiverHitResolver({ mesh: dispMesh, bindings: [dispBinding] });
+	const replayUDesc = makeUDesc({ id: 'e14-replay-u', family: 'lambert-uncoupled' });
+	const multiContributionUStore = makeUStoreForFloor({
+		mesh: dispMesh,
+		binding: dispBinding,
+		descriptor: replayUDesc,
+		events: [
+			{
+				eventId: 'e14-multi-a',
+				sourceId: 'source-multi-a',
+				family: 'lambert-uncoupled',
+				side: 'front',
+				direction: [0.2, 0, Math.sqrt(1 - 0.04)],
+				power: 1,
+				kind: 'rgb',
+				linearRgb: [0.4, 0.5, 0.6],
+			},
+			{
+				eventId: 'e14-multi-b',
+				sourceId: 'source-multi-b',
+				family: 'lambert-uncoupled',
+				side: 'front',
+				direction: [0.2, 0, Math.sqrt(1 - 0.04)],
+				power: 1,
+				kind: 'rgb',
+				linearRgb: [0.4, 0.5, 0.6],
+			},
+		],
+		family: 'lambert-uncoupled',
+		resolver: dispResolver,
+		hit: dispFloorHit,
+	});
+	const multiContributionReplaySample = traceEyePathSample({
+		ctx: dispCtx,
+		origin: ORIGIN,
+		direction: DIRECTION,
+		sampler: constantSampler(0.5),
+		pixelOwner: 'stage-4c-dispersive-replay-multi-u',
+		uStore: multiContributionUStore.store,
+		uPointResolver: (candidate) => dispResolver.resolve(candidate),
+		uExpectedIdentity: U_IDENTITY,
+		dispersiveReplay: {
+			quadrature: quadrature64,
+			incoming: witness64.incoming,
+			suffix: witness64.suffix,
+		},
+	});
 	const replayStratifiedSampler = (uniform: number): Sampler => {
 		let first = true;
 		return {
@@ -868,14 +939,47 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			},
 		};
 	};
-	const replayMcSamples = 4096;
-	const replayMcSum: [number, number, number] = [0, 0, 0];
-	let replayMcAllQualified = true;
-	let replayMcZeroContributions = 0;
-	for (let draw = 0; draw < replayMcSamples; draw += 1) {
+	const replayStratifiedSamples = 4096;
+	const replayStratifiedSum: [number, number, number] = [0, 0, 0];
+	let replayStratifiedAllQualified = true;
+	let replayStratifiedZeroContributions = 0;
+	for (let draw = 0; draw < replayStratifiedSamples; draw += 1) {
 		const stratum = draw % quadrature64.nodes.length;
 		const jitter = createStreamSampler(0x4c, 0, draw).next();
 		const uniform = (stratum + jitter) / quadrature64.nodes.length;
+		const sample = traceEyePathSample({
+			ctx: dispCtx,
+			origin: ORIGIN,
+			direction: DIRECTION,
+			sampler: replayStratifiedSampler(uniform),
+			pixelOwner: `stage-4c-stratified-replay-${draw}`,
+			qProvider: dispQProvider,
+			dispersiveReplay: {
+				quadrature: quadrature64,
+				incoming: witness64.incoming,
+				suffix: witness64.suffix,
+			},
+		});
+		if (!sample.qualified) replayStratifiedAllQualified = false;
+		if (sample.contributions.length === 0) replayStratifiedZeroContributions += 1;
+		replayStratifiedSum[0] += sample.radiance[0];
+		replayStratifiedSum[1] += sample.radiance[1];
+		replayStratifiedSum[2] += sample.radiance[2];
+	}
+	const replayStratifiedMean: Rgb = [
+		replayStratifiedSum[0] / replayStratifiedSamples,
+		replayStratifiedSum[1] / replayStratifiedSamples,
+		replayStratifiedSum[2] / replayStratifiedSamples,
+	];
+	const replayStratifiedErrorToJoin = relativeError(replayStratifiedMean, eyeJoin.rgb);
+	const replayStratifiedErrorToBoundary = relativeError(replayStratifiedMean, eyeBoundary.rgb);
+	const replayMcSamples = 4096;
+	const replayMcSum: [number, number, number] = [0, 0, 0];
+	const replayMcSumSq: [number, number, number] = [0, 0, 0];
+	let replayMcAllQualified = true;
+	let replayMcZeroContributions = 0;
+	for (let draw = 0; draw < replayMcSamples; draw += 1) {
+		const uniform = createStreamSampler(0x4d, 0, draw).next();
 		const sample = traceEyePathSample({
 			ctx: dispCtx,
 			origin: ORIGIN,
@@ -891,15 +995,36 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 		});
 		if (!sample.qualified) replayMcAllQualified = false;
 		if (sample.contributions.length === 0) replayMcZeroContributions += 1;
-		replayMcSum[0] += sample.radiance[0];
-		replayMcSum[1] += sample.radiance[1];
-		replayMcSum[2] += sample.radiance[2];
+		for (let channel = 0; channel < 3; channel += 1) {
+			replayMcSum[channel] += sample.radiance[channel];
+			replayMcSumSq[channel] += sample.radiance[channel] * sample.radiance[channel];
+		}
 	}
 	const replayMcMean: Rgb = [
 		replayMcSum[0] / replayMcSamples,
 		replayMcSum[1] / replayMcSamples,
 		replayMcSum[2] / replayMcSamples,
 	];
+	const replayMcVariance: [number, number, number] = [0, 0, 0];
+	const replayMcStandardError: [number, number, number] = [0, 0, 0];
+	for (let channel = 0; channel < 3; channel += 1) {
+		const variance = Math.max(
+			0,
+			(replayMcSumSq[channel] - (replayMcSum[channel] * replayMcSum[channel]) / replayMcSamples) /
+				(replayMcSamples - 1),
+		);
+		replayMcVariance[channel] = variance;
+		replayMcStandardError[channel] = Math.sqrt(variance / replayMcSamples);
+	}
+	const replayMcZScore = Math.max(
+		...[0, 1, 2].map(
+			(channel) =>
+				Math.abs(replayMcMean[channel] - eyeJoin.rgb[channel]) /
+				Math.max(replayMcStandardError[channel], 1e-12),
+		),
+	);
+	const replayMcRelativeStandardError =
+		Math.max(...replayMcStandardError) / Math.max(Math.hypot(...eyeJoin.rgb), 1e-12);
 	const replayMcErrorToJoin = relativeError(replayMcMean, eyeJoin.rgb);
 	const replayMcErrorToBoundary = relativeError(replayMcMean, eyeBoundary.rgb);
 	const escapingReplaySample = traceEyePathSample({
@@ -956,9 +1081,24 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			deviationRad: entry.prism.deviationRad,
 		})),
 		prismSweepMonotonic,
+		replayStratifiedQuadratureParity: {
+			samples: replayStratifiedSamples,
+			strata: quadrature64.nodes.length,
+			method:
+				'stratified quadrature parity: 64x64 deterministic uniform strata over a deterministic fixture with beta[0] = 1 average identical copies of eyeJoin.rgb; not independent Monte Carlo sampling',
+			qualified: replayStratifiedAllQualified,
+			zeroContributionDraws: replayStratifiedZeroContributions,
+			meanRgb: replayStratifiedMean,
+			joinRgb: eyeJoin.rgb,
+			boundaryRgb: eyeBoundary.rgb,
+			relativeErrorToJoin: replayStratifiedErrorToJoin,
+			relativeErrorToBoundary: replayStratifiedErrorToBoundary,
+			differsFromBoundary: maxAbsDiff(replayStratifiedMean, eyeBoundary.rgb) > 1e-6,
+		},
 		replayMonteCarlo: {
 			samples: replayMcSamples,
-			strata: quadrature64.nodes.length,
+			method:
+				'unstratified pseudo-random draws (seed 0x4d) with per-channel standard error and z-score against the common-node join',
 			qualified: replayMcAllQualified,
 			zeroContributionDraws: replayMcZeroContributions,
 			meanRgb: replayMcMean,
@@ -967,6 +1107,10 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			relativeErrorToJoin: replayMcErrorToJoin,
 			relativeErrorToBoundary: replayMcErrorToBoundary,
 			differsFromBoundary: maxAbsDiff(replayMcMean, eyeBoundary.rgb) > 1e-6,
+			standardError: replayMcStandardError,
+			variance: replayMcVariance,
+			relativeStandardError: replayMcRelativeStandardError,
+			zScore: replayMcZScore,
 		},
 		eyeTransport: {
 			absentReplay: {
@@ -1009,8 +1153,48 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 					escapingReplaySample.labels.includes('single-dual-projection') ||
 					escapingReplaySample.labels.includes('wavelength-continuous-suffix'),
 			},
+			zeroRadianceReceiver: {
+				labels: zeroRadianceReplaySample.labels,
+				qualified: zeroRadianceReplaySample.qualified,
+				radiance: zeroRadianceReplaySample.radiance,
+				contributionCount: zeroRadianceReplaySample.contributions.length,
+				contributionRgb: zeroRadianceReplaySample.contributions[0]?.tag.rgb ?? null,
+				contributionLabels: zeroRadianceReplaySample.contributions[0]?.tag.labels ?? [],
+				hasReplayLabels: [
+					...zeroRadianceReplaySample.labels,
+					...(zeroRadianceReplaySample.contributions[0]?.tag.labels ?? []),
+				].some(
+					(label) =>
+						label === 'dispersive-eye-suffix-replayed' ||
+						label === 'single-dual-projection' ||
+						label === 'wavelength-continuous-suffix',
+				),
+			},
+			multiContributionReplay: {
+				labels: multiContributionReplaySample.labels,
+				qualified: multiContributionReplaySample.qualified,
+				radiance: multiContributionReplaySample.radiance,
+				contributionCount: multiContributionReplaySample.contributions.length,
+				contributionRgbs: multiContributionReplaySample.contributions.map(
+					(contribution) => contribution.tag.rgb,
+				),
+				reuseLabel: multiContributionReplaySample.labels.includes(
+					'dispersive-eye-suffix-replay-reuse',
+				),
+				singleReplayParity: maxAbsDiff(
+					multiContributionReplaySample.radiance,
+					replayedEyeSample.radiance,
+				),
+				notMultiplied:
+					maxAbsDiff(multiContributionReplaySample.radiance, replayedEyeSample.radiance) <= 1e-12 &&
+					maxAbsDiff(multiContributionReplaySample.radiance, [
+						replayedEyeSample.radiance[0] * 2,
+						replayedEyeSample.radiance[1] * 2,
+						replayedEyeSample.radiance[2] * 2,
+					]) > 1e-6,
+			},
 		},
-		note: 'V1 cauchy slab eye path uses the Stage 4b common-node replay estimator directly in spectral space at band.lambda (single dual projection, no RGB upsample round-trip); replay labels attach only when a contribution is scored, RGB-boundary control projects twice and loses dispersion order.',
+		note: 'V1 cauchy slab eye path uses the Stage 4b common-node replay estimator directly in spectral space at band.lambda (single dual projection, no RGB upsample round-trip); replay labels attach only to a scored nonzero contribution, zero-radiance receivers score [0,0,0] without replay labels, and a reused replay payload fails closed without duplicating energy; RGB-boundary control projects twice and loses dispersion order.',
 	};
 
 	// ------------------------------------------------------------- wet-film admission
@@ -1876,10 +2060,17 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			return { ok: false as const, status: 'invalid' as const, reason: errorCode(error), labels: [] as readonly string[] };
 		}
 	})();
-	const plainSignedRuntime = plainSignedPublication.ok
-		? buildCausticTraceRuntime(plainSignedPublication.publication.trace)
-		: null;
-	const plainSignedQuery = plainSignedRuntime ? plainSignedRuntime.provider.query(witnessHit) : null;
+	const directUnsignedProvider = createCausticQProvider({
+		readback: witness.readback,
+		field: witness.field,
+		mesh: witness.mesh,
+		bindings: witness.bindings,
+		reflectance: witness.reflectance,
+		responseByCell: signedPublicationCell,
+		expected: witness.identity,
+		allowSignedResponse: false,
+	});
+	const directUnsignedQuery = directUnsignedProvider.query(witnessHit);
 	const signedRoundTrip = {
 		spectralFirstPublicationOk: publicationSigned.ok === true,
 		spectralFirstQueryOk: signedRuntimeQuery?.ok === true,
@@ -1890,12 +2081,14 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			signedRuntimeQuery.labels.includes('signed-negative-lobe-preserved') &&
 			signedRuntimeQuery.radiance.some((value) => value < 0),
 		nonSpectralFirstPublicationOk: plainSignedPublication.ok === true,
-		nonSpectralFirstQueryReason:
-			plainSignedQuery !== null && !plainSignedQuery.ok ? plainSignedQuery.reason : null,
+		nonSpectralFirstPublicationReason: plainSignedPublication.ok ? null : plainSignedPublication.reason,
+		nonSpectralFirstDirectQueryReason: directUnsignedQuery.ok ? null : directUnsignedQuery.reason,
+		nonSpectralFirstQueryReason: directUnsignedQuery.ok ? null : directUnsignedQuery.reason,
 		nonSpectralFirstRejectedFailClosed:
-			plainSignedQuery !== null &&
-			!plainSignedQuery.ok &&
-			plainSignedQuery.reason === 'invalid-cell-response',
+			plainSignedPublication.ok === false &&
+			plainSignedPublication.reason === 'invalid-cell-response' &&
+			directUnsignedQuery.ok === false &&
+			directUnsignedQuery.reason === 'invalid-cell-response',
 	};
 	const e12 = {
 		narrowbandLocalRgb: narrowbandRgb,
@@ -2238,53 +2431,91 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			wavelengthNm,
 			measure: 100,
 		}));
+	const u4LambertSpectralDesc = makeUDesc({
+		id: 'u4-lambert-spectral',
+		family: 'lambert-uncoupled',
+		spectral: SPECTRAL_MODEL,
+	});
+	const u4CoupledSpectralDesc = makeUDesc({
+		id: 'u4-coupled-spectral',
+		family: 'coupled-dielectric-diffuse',
+		spectral: SPECTRAL_MODEL,
+	});
+	const u4WetPorousDesc = makeUDesc({
+		id: 'u4-coupled-wet-porous',
+		family: 'coupled-dielectric-diffuse',
+		shading: wetPorousShading,
+	});
+	const u4WetNonporousDesc = makeUDesc({
+		id: 'u4-coupled-wet-nonporous',
+		family: 'coupled-dielectric-diffuse',
+		shading: wetNonporousShading,
+	});
+	const u4CharlieSpectralDesc = makeUDesc({
+		id: 'u4-charlie-spectral',
+		family: 'charlie-sheen-layered',
+		spectral: SPECTRAL_MODEL,
+	});
 	const u4Samples = {
 		lambert: makeUFSample(lambertUDesc, LAMBERT_SHADING, rgbUEvent('lambert-uncoupled')),
 		lambertSpectral: makeUFSample(
-			makeUDesc({ id: 'u4-lambert-spectral', family: 'lambert-uncoupled', spectral: SPECTRAL_MODEL }),
+			u4LambertSpectralDesc,
 			LAMBERT_SHADING,
 			spectralUEvent('lambert-uncoupled'),
 		),
 		coupledDry: makeUFSample(coupledDryDesc, COUPLED_SHADING, rgbUEvent('coupled-dielectric-diffuse')),
 		coupledSpectral: makeUFSample(
-			makeUDesc({
-				id: 'u4-coupled-spectral',
-				family: 'coupled-dielectric-diffuse',
-				spectral: SPECTRAL_MODEL,
-			}),
+			u4CoupledSpectralDesc,
 			COUPLED_SHADING,
 			spectralUEvent('coupled-dielectric-diffuse'),
 		),
 		coupledWetPorous: makeUFSample(
-			makeUDesc({
-				id: 'u4-coupled-wet-porous',
-				family: 'coupled-dielectric-diffuse',
-				shading: wetPorousShading,
-			}),
+			u4WetPorousDesc,
 			wetPorousShading,
 			rgbUEvent('coupled-dielectric-diffuse'),
 		),
 		coupledWetNonporous: makeUFSample(
-			makeUDesc({
-				id: 'u4-coupled-wet-nonporous',
-				family: 'coupled-dielectric-diffuse',
-				shading: wetNonporousShading,
-			}),
+			u4WetNonporousDesc,
 			wetNonporousShading,
 			rgbUEvent('coupled-dielectric-diffuse'),
 		),
 		charlie: makeUFSample(charlieDesc, CHARLIE_SHADING, rgbUEvent('charlie-sheen-layered')),
 		charlieSpectral: makeUFSample(
-			makeUDesc({
-				id: 'u4-charlie-spectral',
-				family: 'charlie-sheen-layered',
-				spectral: SPECTRAL_MODEL,
-			}),
+			u4CharlieSpectralDesc,
 			CHARLIE_SHADING,
 			spectralUEvent('charlie-sheen-layered'),
 		),
 		dispersive: replayedEyeSample,
 	};
+	const u4Shadings: Record<keyof typeof u4Samples, SurfaceShading> = {
+		lambert: lambertUDesc.shading,
+		lambertSpectral: u4LambertSpectralDesc.shading,
+		coupledDry: coupledDryDesc.shading,
+		coupledSpectral: u4CoupledSpectralDesc.shading,
+		coupledWetPorous: wetPorousShading,
+		coupledWetNonporous: wetNonporousShading,
+		charlie: charlieDesc.shading,
+		charlieSpectral: u4CharlieSpectralDesc.shading,
+		dispersive: LAMBERT_SHADING,
+	};
+	const shadingSummary = (shading: SurfaceShading) => ({
+		rho: [shading.rho[0], shading.rho[1], shading.rho[2]],
+		roughness: shading.roughness,
+		metalness: shading.metalness,
+		clearcoat: shading.clearcoat ?? 0,
+		clearcoatRoughness: shading.clearcoatRoughness ?? 0,
+		anisotropy: shading.anisotropy ?? 0,
+		sheen: shading.sheen ? [shading.sheen[0], shading.sheen[1], shading.sheen[2]] : [0, 0, 0],
+		sheenRoughness: shading.sheenRoughness ?? 1,
+		wetFilm: shading.wetFilm
+			? {
+					coverage: shading.wetFilm.coverage,
+					porous: shading.wetFilm.porous,
+					filmRoughness: shading.wetFilm.filmRoughness,
+					filmEta: shading.wetFilm.filmEta,
+				}
+			: null,
+	});
 	const u4 = Object.fromEntries(
 		Object.entries(u4Samples).map(([name, sample]) => {
 			const composition = composeCausticSample({
@@ -2301,6 +2532,7 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 				{
 					eyeQualified: sample.qualified,
 					eyeLabels: sample.labels,
+					material: shadingSummary(u4Shadings[name as keyof typeof u4Samples]),
 					terms: {
 						ordinary: composition.channels.ordinary,
 						retainedQ: composition.channels.retainedQ,
@@ -2327,7 +2559,7 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 		fixture:
 			'real V1 floor eye samples per material family (RGB and crossed 450/520/620 nm spectral fields) + real V1 dispersive slab eye sample (deterministic ordinary control term [0.2, 0.18, 0.15])',
 		samples: u4,
-		note: 'Per-term attribution (ordinary/retainedQ/explicitU/combined) stays separate from grading; crossed spectral fields cover Lambert, coupled dielectric diffuse and Charlie; the ordinary term is a fixed control contribution, and linear vs graded sRGB8 values are matched by software-rendered contact-sheet evidence in docs/qa/g4-stage-4c.',
+		note: 'Per-term attribution (ordinary/retainedQ/explicitU/combined) stays separate from grading; crossed spectral fields cover Lambert, coupled dielectric diffuse and Charlie; the ordinary term is a fixed control contribution, descriptor shading parameters are carried for inspection rendering, and linear vs graded sRGB8 values are matched by software-rendered contact-sheet evidence in docs/qa/g4-stage-4c.',
 	};
 
 	// ------------------------------------------------------------- U1 factorial
@@ -2658,7 +2890,7 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			lowrank24: { bytes: u1LowRankApprox.bytes, kernelCalls: u1LowRankApprox.kernelCalls },
 			bins40x20: { bytes: u1BinsApprox.bytes, kernelCalls: u1BinsApprox.kernelCalls },
 		},
-					reference: {
+										reference: {
 			exactRgb: u1ExactRgb,
 			spectralFirstRgb: u1SpectralReference,
 			suffixEyeJoinRgb: eyeJoin.rgb,
@@ -2900,12 +3132,58 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			!escapingReplaySample.labels.includes('single-dual-projection') &&
 			!escapingReplaySample.labels.includes('wavelength-continuous-suffix'),
 		),
+		flagGuard(
+			'dispersive-stratified-quadrature-parity',
+			'stratified-quadrature-parity-matches-join',
+			() =>
+				replayStratifiedAllQualified &&
+				replayStratifiedZeroContributions === 0 &&
+				replayStratifiedErrorToJoin < 1e-12 &&
+				replayStratifiedErrorToBoundary > 0.05 &&
+				maxAbsDiff(replayStratifiedMean, eyeBoundary.rgb) > 1e-6,
+		),
 		flagGuard('dispersive-mc-replay-converges', 'mc-replay-converges-to-join', () =>
 			replayMcAllQualified &&
 			replayMcZeroContributions === 0 &&
-			replayMcErrorToJoin < 0.05 &&
+			replayMcErrorToJoin < 0.1 &&
+			replayMcErrorToJoin < 3 * replayMcRelativeStandardError &&
 			replayMcErrorToBoundary > 0.05 &&
-			maxAbsDiff(replayMcMean, eyeBoundary.rgb) > 1e-6,
+			maxAbsDiff(replayMcMean, eyeBoundary.rgb) > 1e-6 &&
+			Number.isFinite(replayMcZScore) &&
+			Math.abs(replayMcZScore) <= 4 &&
+			Number.isFinite(replayMcRelativeStandardError) &&
+			replayMcRelativeStandardError > 0,
+		),
+		flagGuard('dispersive-zero-receiver-no-replay-energy', 'zero-radiance-scores-zero-without-replay-labels', () => {
+			const contribution = zeroRadianceReplaySample.contributions[0];
+			const labels = [
+				...zeroRadianceReplaySample.labels,
+				...(contribution?.tag.labels ?? []),
+			];
+			const hasReplayLabels = labels.some(
+				(label) =>
+					label === 'dispersive-eye-suffix-replayed' ||
+					label === 'single-dual-projection' ||
+					label === 'wavelength-continuous-suffix',
+			);
+			return (
+				zeroRadianceReplaySample.radiance.every((value) => value === 0) &&
+				contribution !== undefined &&
+				contribution.tag.rgb.every((value) => value === 0) &&
+				!hasReplayLabels &&
+				zeroRadianceReplaySample.labels.includes('sampled-zero')
+			);
+		}),
+		flagGuard('dispersive-replay-no-duplication', 'replay-consumed-once-fail-closed-on-reuse', () =>
+			multiContributionReplaySample.contributions.length === 2 &&
+			!multiContributionReplaySample.qualified &&
+			multiContributionReplaySample.labels.includes('dispersive-eye-suffix-replay-reuse') &&
+			maxAbsDiff(multiContributionReplaySample.radiance, replayedEyeSample.radiance) <= 1e-12 &&
+			maxAbsDiff(multiContributionReplaySample.radiance, [
+				replayedEyeSample.radiance[0] * 2,
+				replayedEyeSample.radiance[1] * 2,
+				replayedEyeSample.radiance[2] * 2,
+			]) > 1e-6,
 		),
 		flagGuard('e14-prism-sweep-monotonic', 'prism-sweep-monotonic', () => prismSweepMonotonic),
 		flagGuard('signed-linear-not-clamped', 'signed-negative-lobe-preserved', () =>
@@ -3005,8 +3283,8 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 	const obligations: Record<string, string> = {
 		E9: `Ordinary D1 RGB with PRODUCTION_DIFFUSE_OPTIONS and assemblies off: repeat delta ${d1Ordinary.repeatDelta}, assemblies-off delta ${d1Ordinary.assembliesOffDelta}, caustic absent ${d1Ordinary.causticAbsent}, patches ${d1Ordinary.patchCount}; ordinary G3 Cabinet passes owned pixels ${e9.g3.ownedPixels}, repeat delta ${e9.g3.repeatDelta}, caustic-off delta ${e9.g3.causticOffDelta} (0 delta, bit-identical).`,
 		E11: `Real Stage 3a V1 witness: neutral Q-only RHS ${rhsNeutral.ok ? 'qualified' : 'withheld'} with local Q query ${localQ.ok ? 'measured' : 'withheld'}; area-weighted local Q exitance vs RHS maxAbsDiff neutral ${localNeutralVsRhs.maxAbsDiff?.toExponential(2) ?? 'n/a'} and coloured ${localColouredVsRhs.maxAbsDiff?.toExponential(2) ?? 'n/a'} (material rho ${witnessRho.map((v) => v.toFixed(3)).join('/')}, coloured ${coloredRho.join('/')}); incident metamers have power gap ${metamerPowerGap.toExponential(2)} and incident RGB gap ${metamerIncidentRgbGap.toExponential(2)} but reflected local gap ${metamerLocalGap.toExponential(2)} = spectral-first gap ${metamerPropagatedGap.toExponential(2)} (local-vs-propagated ${metamerLocalVsPropagatedA.toExponential(2)}/${metamerLocalVsPropagatedB.toExponential(2)}), post-projection RGB gap ${metamerPostProjectionGap.toExponential(2)}; narrowband signed response [${narrowbandResponse.rgb.map((v) => v.toExponential(2)).join(', ')}] rejected fail-closed by propagated RHS (${rhsSigned.ok ? 'accepted' : (rhsSigned.reason ?? 'withheld')}).`,
-		E12: `Signed narrowband linear composition preserved negative lobes (${spectralFirstComposition.coverage.labels.includes('signed-negative-lobe-preserved')}); clamped control lost ${maxAbsDiff(spectralFirstComposition.channels.combined, clampedCombined).toExponential(2)} light; E2 display projection status ${spectralFirstComposition.display?.projection.status ?? 'n/a'} with Rec.709 Y residual ${spectralDisplayOutput.projection.status === 'feasible' ? spectralDisplayOutput.projection.yPreservedResidual.toExponential(2) : 'withheld'}; spectral-first vs post-projection RGB gap ${relativeError(spectralRgb, postProjectionRgb).toFixed(4)}; publication spectralFirst=${publicationCheck.spectralFlag} versionChanged=${publicationCheck.versionChanged}; signed runtime round-trip query=${signedRoundTrip.spectralFirstQueryOk} signed lobe=${signedRoundTrip.spectralFirstSignedLobePreserved} non-spectral-first rejected fail-closed=${signedRoundTrip.nonSpectralFirstRejectedFailClosed} (${signedRoundTrip.nonSpectralFirstQueryReason ?? 'n/a'}).`,
-		E14: `Real V1 cauchy slab eye path: absent replay failed closed (${boundaryEyeSample.labels.includes('dispersive-eye-suffix-replay-required')}), invalid replay label ${invalidReplaySample.labels.includes('dispersive-eye-suffix-replay-invalid')}, valid replay qualified=${replayedEyeSample.qualified} with labels ${replayedEyeSample.labels.filter((l) => l.includes('dispersive') || l.includes('single-dual') || l.includes('wavelength-continuous')).join(', ')}; replay MC ${replayMcSamples} stratified draws mean-vs-join relative error ${replayMcErrorToJoin.toExponential(2)} vs boundary error ${replayMcErrorToBoundary.toExponential(2)} (escaping ray replay labels=${escapingReplaySample.labels.some((l) => l === 'dispersive-eye-suffix-replayed' || l === 'single-dual-projection')}); common-node join 1 dual projection; convergence ${quadratureConvergence.map((e) => e.relativeError.toExponential(2)).join(' -> ')} (32/64/128); boundary relative error ${eyeComparison.relativeError.toFixed(4)}; prism sweep monotonic ${prismSweepMonotonic}; joint hue-order inversions ${jointHueOrderInversions} vs RGB-boundary ${boundaryHueOrderInversions}/${prismOrder.circularOrderPairs}.`,
+		E12: `Signed narrowband linear composition preserved negative lobes (${spectralFirstComposition.coverage.labels.includes('signed-negative-lobe-preserved')}); clamped control lost ${maxAbsDiff(spectralFirstComposition.channels.combined, clampedCombined).toExponential(2)} light; E2 display projection status ${spectralFirstComposition.display?.projection.status ?? 'n/a'} with Rec.709 Y residual ${spectralDisplayOutput.projection.status === 'feasible' ? spectralDisplayOutput.projection.yPreservedResidual.toExponential(2) : 'withheld'}; spectral-first vs post-projection RGB gap ${relativeError(spectralRgb, postProjectionRgb).toFixed(4)}; publication spectralFirst=${publicationCheck.spectralFlag} versionChanged=${publicationCheck.versionChanged}; signed runtime round-trip query=${signedRoundTrip.spectralFirstQueryOk} signed lobe=${signedRoundTrip.spectralFirstSignedLobePreserved}; non-spectral-first eager publication ok=${signedRoundTrip.nonSpectralFirstPublicationOk} reason=${signedRoundTrip.nonSpectralFirstPublicationReason ?? 'n/a'}; direct provider allowSignedResponse=false reason=${signedRoundTrip.nonSpectralFirstDirectQueryReason ?? 'n/a'}; rejected fail-closed=${signedRoundTrip.nonSpectralFirstRejectedFailClosed}.`,
+		E14: `Real V1 cauchy slab eye path: absent replay failed closed (${boundaryEyeSample.labels.includes('dispersive-eye-suffix-replay-required')}), invalid replay label ${invalidReplaySample.labels.includes('dispersive-eye-suffix-replay-invalid')}, valid replay qualified=${replayedEyeSample.qualified} with labels ${replayedEyeSample.labels.filter((l) => l.includes('dispersive') || l.includes('single-dual') || l.includes('wavelength-continuous')).join(', ')}; replay stratified quadrature parity ${replayStratifiedSamples} draws (${quadrature64.nodes.length} strata, deterministic fixture) error-to-join ${replayStratifiedErrorToJoin.toExponential(2)} vs boundary ${replayStratifiedErrorToBoundary.toExponential(2)}; unstratified MC ${replayMcSamples} draws error-to-join ${replayMcErrorToJoin.toExponential(2)}, per-channel SE ${replayMcStandardError.map((v) => v.toExponential(2)).join('/')}, z-score ${replayMcZScore.toFixed(2)} vs boundary error ${replayMcErrorToBoundary.toExponential(2)}; zero-radiance receiver radiance [${zeroRadianceReplaySample.radiance.join(', ')}] replay labels=${zeroRadianceReplaySample.labels.some((l) => l === 'dispersive-eye-suffix-replayed' || l === 'single-dual-projection' || l === 'wavelength-continuous-suffix')}; multi-contribution replay radiance [${multiContributionReplaySample.radiance.map((v) => v.toFixed(4)).join(', ')}] reuse fail-closed=${!multiContributionReplaySample.qualified}; escaping ray replay labels=${escapingReplaySample.labels.some((l) => l === 'dispersive-eye-suffix-replayed' || l === 'single-dual-projection')}; common-node join 1 dual projection; convergence ${quadratureConvergence.map((e) => e.relativeError.toExponential(2)).join(' -> ')} (32/64/128); boundary relative error ${eyeComparison.relativeError.toFixed(4)}; prism sweep monotonic ${prismSweepMonotonic}; joint hue-order inversions ${jointHueOrderInversions} vs RGB-boundary ${boundaryHueOrderInversions}/${prismOrder.circularOrderPairs}.`,
 		F3: `Wet-film admission on real V1/C2 coupled shading: dry admitted=${admitDry.admitted}, porous=${admitPorous.admitted}, nonporous=${admitNonporous.admitted}; dry surface has no wetFilm key; wet kernel-vs-exact errors porous ${wetFilm.wetExact.porousKernelVsExact.toExponential(2)} / nonporous ${wetFilm.wetExact.nonporousKernelVsExact.toExponential(2)}; spectral wet moments gap ${wetFilm.wetSpectral.porousMomentVsExact.toExponential(2)}/${wetFilm.wetSpectral.nonporousMomentVsExact.toExponential(2)}; porous-vs-dry gap ${wetFilm.wetExact.porousVsDryRelativeGap.toFixed(4)}.`,
 		F4: `State-gated eye suffix/terminal controls on real V1 fixtures: explicit U mode ${explicitUOnlySample.mode} qualified=${explicitUOnlySample.qualified}; gated hybrid ${gatedHybridSample.mode} qualified=${gatedHybridSample.qualified}; dispersive replay qualified=${replayedEyeSample.qualified} vs boundary fail-closed ${boundaryEyeSample.qualified}; terminal cap labels ${terminalSample.labels.filter((l) => l.startsWith('terminal') || l === 'roulette-tail').join(', ')} omittedMassBound ${terminalSample.termination.omittedMassBound.toExponential(2)}.`,
 		F8: `Field-family representation policy: RGB '${rgbMatched.policy.kind}' passed=${rgbQualification.passed} normalizedRms ${rgbQualification.metrics.normalizedRms.toExponential(2)}; monochromatic '${monoMatched.policy.kind}' passed=${monoQualification.passed} normalizedRms ${monoQualification.metrics.normalizedRms.toExponential(2)}; wrong basis/family and tight-gate error bounds fail closed.`,
@@ -3037,7 +3315,7 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			'U1 records measured evidence on matched real fixtures plus software-rendered contact-sheet evidence in docs/qa/g4-stage-4c but leaves the visible colour policy decision (U1) to the owner; implementation is complete and owner acceptance is pending, with no numerical winner chosen by the harness.',
 			'Dispersive eye-suffix replay is opt-in and requires valid common-node quadrature/spectral receiver data; its V1 slab fixture uses deterministic spectral field/suffix functions as receiver data.',
 			'Signed spectral narrowband responseByCell is rejected fail-closed by the Stage 3a Q-only RHS (nonnegative physical irradiance); the owner-visible signed path is demonstrated through local Q/U + composition + labeled E2 display projection and through spectralFirst publication runtime round-trip with signed responseByCell (non-spectralFirst remains fail-closed).',
-			'U4 owner-visible controls are deterministic numeric linear/graded sRGB8 values paired with software-rendered contact-sheet panels in docs/qa/g4-stage-4c; the render path is the existing product WebGL2 offscreen renderer on headless Chromium SwiftShader software WebGL2, not hardware-GPU or WebGPU qualification.',
+			'U4 owner-visible controls are deterministic numeric linear/graded sRGB8 values paired with software-rendered contact-sheet panels in docs/qa/g4-stage-4c; panels map single-sample G4 harness linear/display RGB outputs and descriptor shading parameters onto Three.js inspection props as material/colour inspection previews, not raytraced G4 caustics or refracted dispersion frames (those remain Stage 6a); the render path is the existing product WebGL2 offscreen renderer on headless Chromium SwiftShader software WebGL2, not hardware-GPU or WebGPU qualification.',
 			'Wet-film admission covers the C2 coupled dielectric diffuse family at full coverage only; partial coverage remains on the Stage 4b bridge and dry coat/sheen/anisotropy combinations fail closed.',
 			'Charlie non-separable fail-closed and lowrank-24 vs bins-40x20 selection are qualified on the RGB/monochromatic fixtures; narrowband spectral-first Charlie remains bounded-field evidence rather than a production default.',
 		],

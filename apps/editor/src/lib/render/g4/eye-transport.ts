@@ -238,13 +238,25 @@ type UHitInfo =
 
 const COINCIDENT_RELATIVE = 1e-7;
 
+const EYE_REPLAY_LABELS = [
+	'dispersive-eye-suffix-replayed',
+	'single-dual-projection',
+	'wavelength-continuous-suffix',
+] as const;
+
+const EYE_REPLAY_REUSE_LABEL = 'dispersive-eye-suffix-replay-reuse' as const;
+
 export function eyeSpectralBoundaryLabels(
 	lambdaNm: number | null,
 	replayed = false,
 ): readonly string[] {
 	if (lambdaNm === null) return [];
-	if (replayed) return ['dispersive-eye-suffix-replayed', 'single-dual-projection'];
+	if (replayed) return EYE_REPLAY_LABELS;
 	return ['spectral-eye-suffix-rgb-boundary', 'dispersive-eye-suffix-replay-required'];
+}
+
+function isZeroRgb(rgb: readonly number[]): boolean {
+	return rgb[0] === 0 && rgb[1] === 0 && rgb[2] === 0;
 }
 
 function maxRgb(beta: Rgb): number {
@@ -298,12 +310,6 @@ function replayBandContribution(
 		rgb: [scalar * w[0], scalar * w[1], scalar * w[2]],
 	};
 }
-
-const EYE_REPLAY_LABELS = [
-	'dispersive-eye-suffix-replayed',
-	'single-dual-projection',
-	'wavelength-continuous-suffix',
-] as const;
 
 function duplicateCrossing(
 	lastPath: string | null,
@@ -499,6 +505,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const pathLettersEyeToLight: string[] = [];
 	let termination: EyeTermination | null = null;
 	let activeReplay: DispersiveEyeSuffixReplay | null = null;
+	let replayConsumed = false;
 
 	const recordOmission = (eyeOrder: number, reason: string, label: string): void => {
 		pendingOmissions.push({ eyeOrder, reason, label });
@@ -511,18 +518,45 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		qResult: Extract<CausticQResult, { ok: true }>,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
-		const replayed = band.lambda !== null && activeReplay !== null;
-		const projectionResult = replayed
-			? replayBandContribution(band, state.beta, activeReplay!)
-			: projectBandContribution(band, state.beta, qResult.radiance);
-		const boundaryLabels = replayed
-			? EYE_REPLAY_LABELS
-			: eyeSpectralBoundaryLabels(band.lambda, false);
+		const replayReady = band.lambda !== null && activeReplay !== null;
+		const zeroRadiance = isZeroRgb(qResult.radiance);
+		let projectionResult: { readonly throughput: Rgb; readonly rgb: Rgb };
+		let boundaryLabels: readonly string[];
+		let replayApplied = false;
+		let replayReuse = false;
+		if (replayReady && zeroRadiance) {
+			projectionResult = {
+				throughput: [state.beta[0], state.beta[1], state.beta[2]],
+				rgb: [0, 0, 0],
+			};
+			boundaryLabels = [];
+		} else if (replayReady && activeReplay) {
+			if (replayConsumed) {
+				replayReuse = true;
+				projectionResult = {
+					throughput: [state.beta[0], state.beta[1], state.beta[2]],
+					rgb: [0, 0, 0],
+				};
+				boundaryLabels = [EYE_REPLAY_REUSE_LABEL];
+			} else {
+				replayApplied = true;
+				replayConsumed = true;
+				projectionResult = replayBandContribution(band, state.beta, activeReplay);
+				boundaryLabels = EYE_REPLAY_LABELS;
+			}
+		} else {
+			projectionResult = projectBandContribution(band, state.beta, qResult.radiance);
+			boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
+		}
 		const contributionLabels = [...qResult.labels, ...boundaryLabels];
 		for (const label of qResult.labels) labels.add(label);
-		if (replayed) for (const label of EYE_REPLAY_LABELS) labels.add(label);
+		if (replayApplied) for (const label of EYE_REPLAY_LABELS) labels.add(label);
+		if (replayReuse) {
+			qualified = false;
+			labels.add(EYE_REPLAY_REUSE_LABEL);
+		}
 		if (!qResult.qualified) qualified = false;
-		if (band.lambda !== null && !replayed) {
+		if (band.lambda !== null && !replayReady) {
 			qualified = false;
 			for (const label of boundaryLabels) labels.add(label);
 		}
@@ -552,18 +586,45 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		routeExplicitFallback: boolean,
 	): void => {
 		const medium = state.stack[state.stack.length - 1]?.path ?? 'air';
-		const replayed = band.lambda !== null && activeReplay !== null;
+		const replayReady = band.lambda !== null && activeReplay !== null;
 		for (const contribution of result.contributions) {
-			const projectionResult = replayed
-				? replayBandContribution(band, state.beta, activeReplay!)
-				: projectBandContribution(band, state.beta, contribution.rgb);
-			const boundaryLabels = replayed
-				? EYE_REPLAY_LABELS
-				: eyeSpectralBoundaryLabels(band.lambda, false);
+			const zeroRadiance = isZeroRgb(contribution.rgb);
+			let projectionResult: { readonly throughput: Rgb; readonly rgb: Rgb };
+			let boundaryLabels: readonly string[];
+			let replayApplied = false;
+			let replayReuse = false;
+			if (replayReady && zeroRadiance) {
+				projectionResult = {
+					throughput: [state.beta[0], state.beta[1], state.beta[2]],
+					rgb: [0, 0, 0],
+				};
+				boundaryLabels = [];
+			} else if (replayReady && activeReplay) {
+				if (replayConsumed) {
+					replayReuse = true;
+					projectionResult = {
+						throughput: [state.beta[0], state.beta[1], state.beta[2]],
+						rgb: [0, 0, 0],
+					};
+					boundaryLabels = [EYE_REPLAY_REUSE_LABEL];
+				} else {
+					replayApplied = true;
+					replayConsumed = true;
+					projectionResult = replayBandContribution(band, state.beta, activeReplay);
+					boundaryLabels = EYE_REPLAY_LABELS;
+				}
+			} else {
+				projectionResult = projectBandContribution(band, state.beta, contribution.rgb);
+				boundaryLabels = eyeSpectralBoundaryLabels(band.lambda, false);
+			}
 			const contributionLabels = [...result.labels, ...boundaryLabels];
 			for (const label of result.labels) labels.add(label);
-			if (replayed) for (const label of EYE_REPLAY_LABELS) labels.add(label);
-			if (band.lambda !== null && !replayed) {
+			if (replayApplied) for (const label of EYE_REPLAY_LABELS) labels.add(label);
+			if (replayReuse) {
+				qualified = false;
+				labels.add(EYE_REPLAY_REUSE_LABEL);
+			}
+			if (band.lambda !== null && !replayReady) {
 				qualified = false;
 				for (const label of boundaryLabels) labels.add(label);
 			}

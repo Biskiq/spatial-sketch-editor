@@ -925,7 +925,7 @@ function policyIssues(
 				issue(
 					'$.descriptor.angularBasis',
 					'field-representation-mismatch',
-					`${policy.reason}: descriptor angular basis must be low-rank-joint for the RGB field family.`,
+					`${policy.reason}: descriptor angular basis must be low-rank-joint for the ${policy.fieldFamily} field family.`,
 				),
 			);
 		} else if (basis.rank !== policy.rank) {

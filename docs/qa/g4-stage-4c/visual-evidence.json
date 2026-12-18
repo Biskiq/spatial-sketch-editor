@@ -2,7 +2,7 @@
   "stage": "4c",
   "generatedBy": "apps/editor/tests/e2e/g4-stage-4c/visual.mjs",
   "chromium": "153.0.8010.12",
-  "elapsedMs": 5551,
+  "elapsedMs": 5085,
   "rendering": {
     "path": "createProductRenderer(webgl2/SwiftShader) + renderInspectionFrame (product offscreen draw/readback)",
     "backend": "webgl2",
@@ -15,7 +15,7 @@
   "backend": "webgl2",
   "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
   "guards": {
-    "count": 34,
+    "count": 37,
     "failed": 0
   },
   "allGates": [
@@ -52,7 +52,7 @@
     {
       "name": "u3-missing-energy-and-resources",
       "passed": true,
-      "detail": "omittedMassBound 0.4061, display gap 0.2184, time 0.219/0.023 ms, payload 2079/799 B"
+      "detail": "omittedMassBound 0.4061, display gap 0.2184, time 0.185/0.021 ms, payload 2079/799 B"
     },
     {
       "name": "u4-all-family-cases-qualified",
@@ -63,6 +63,21 @@
       "name": "u4-crossed-spectral-present",
       "passed": true,
       "detail": "Lambert, coupled dielectric diffuse and Charlie each include a crossed 450/520/620 nm spectral case"
+    },
+    {
+      "name": "u1-separate-rgb-labels-no-spectral-first",
+      "passed": true,
+      "detail": "no separate-rgb-projection U1 panel carries linear-spectral-first; that label appears only on spectral-first and joint-composition panels"
+    },
+    {
+      "name": "attribution-additive-terms",
+      "passed": true,
+      "detail": "ordinary + retainedQ + explicitU + spectral equals combined within 1e-12 on every U1/U3/U4 panel"
+    },
+    {
+      "name": "u4-descriptor-material-params",
+      "passed": true,
+      "detail": "all 9 U4 panels carry the real G4 descriptor shading parameters for inspection material mapping"
     },
     {
       "name": "render-backend-software-webgl2",
@@ -95,6 +110,16 @@
       "detail": "terminal fallback vs full dispersive replay mean |ΔsRGB| 6.338 (max 20, >8 86.0%)"
     },
     {
+      "name": "render-nonbackground-luminance-sanity",
+      "passed": true,
+      "detail": "meanNonBackgroundLuminance is in [0,1] and within 0.05 of linearized meanNonBackgroundSrgb on all 28 panels"
+    },
+    {
+      "name": "u3-render-terminal-darker-than-replay",
+      "passed": true,
+      "detail": "U3 terminal fallback mean non-bg linear luminance 0.037 < dispersive replay 0.062"
+    },
+    {
       "name": "u4-render-panels-nonuniform",
       "passed": true,
       "detail": "9 U4 rendered panels; all non-uniform and non-blank"
@@ -102,7 +127,7 @@
     {
       "name": "u4-render-family-separation-visible",
       "passed": true,
-      "detail": "U4 panels vs Lambert mean |ΔsRGB| range 4.085–9.548"
+      "detail": "U4 panels vs Lambert mean |ΔsRGB| range 2.041–5.962"
     }
   ],
   "evidence": {
@@ -136,7 +161,6 @@
               "displayProjection": {
                 "status": "feasible",
                 "labels": [
-                  "linear-spectral-first",
                   "display-projection-e2"
                 ],
                 "yPreservedResidual": 0
@@ -171,10 +195,9 @@
               "labels": [
                 "separate-rgb-projection",
                 "response-after-projection",
-                "linear-spectral-first",
                 "display-projection-e2"
               ],
-              "evalMs": 0.005199999809265137
+              "evalMs": 0.006
             },
             {
               "scene": "neutral",
@@ -236,7 +259,7 @@
                 "comparison-baseline",
                 "display-projection-e2"
               ],
-              "evalMs": 0.007599999904632568
+              "evalMs": 0.006400000095367431
             },
             {
               "scene": "neutral",
@@ -299,7 +322,7 @@
                 "linear-spectral-first",
                 "display-projection-e2"
               ],
-              "evalMs": 0.013600000381469727
+              "evalMs": 0.024800000190734865
             },
             {
               "scene": "neutral",
@@ -393,7 +416,6 @@
               "displayProjection": {
                 "status": "feasible",
                 "labels": [
-                  "linear-spectral-first",
                   "display-projection-e2",
                   "signed-negative-lobe-preserved"
                 ],
@@ -429,11 +451,10 @@
               "labels": [
                 "separate-rgb-projection",
                 "response-after-projection",
-                "linear-spectral-first",
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.002
+              "evalMs": 0.0015999999046325685
             },
             {
               "scene": "coloured-wall",
@@ -495,7 +516,7 @@
                 "comparison-baseline",
                 "display-projection-e2"
               ],
-              "evalMs": 0.004
+              "evalMs": 0.003199999809265137
             },
             {
               "scene": "coloured-wall",
@@ -560,7 +581,7 @@
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.0015999999046325685
+              "evalMs": 0.0011999998092651367
             },
             {
               "scene": "coloured-wall",
@@ -622,7 +643,7 @@
                 "linear-spectral-first",
                 "display-projection-e2"
               ],
-              "evalMs": 0.010400000095367432
+              "evalMs": 0.007599999904632568
             }
           ]
         },
@@ -654,7 +675,6 @@
               "displayProjection": {
                 "status": "feasible",
                 "labels": [
-                  "linear-spectral-first",
                   "display-projection-e2",
                   "signed-negative-lobe-preserved"
                 ],
@@ -690,11 +710,10 @@
               "labels": [
                 "separate-rgb-projection",
                 "rgb-boundary-control",
-                "linear-spectral-first",
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.008400000095367432
+              "evalMs": 0.007599999904632568
             },
             {
               "scene": "prism",
@@ -756,7 +775,7 @@
                 "comparison-baseline",
                 "display-projection-e2"
               ],
-              "evalMs": 0.002800000190734863
+              "evalMs": 0.0024000000953674316
             },
             {
               "scene": "prism",
@@ -822,7 +841,7 @@
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.0076000003814697265
+              "evalMs": 0.007599999904632568
             },
             {
               "scene": "prism",
@@ -884,7 +903,7 @@
                 "linear-spectral-first",
                 "display-projection-e2"
               ],
-              "evalMs": 0.009199999809265136
+              "evalMs": 0.007199999809265137
             }
           ]
         },
@@ -916,7 +935,6 @@
               "displayProjection": {
                 "status": "feasible",
                 "labels": [
-                  "linear-spectral-first",
                   "display-projection-e2",
                   "signed-negative-lobe-preserved"
                 ],
@@ -952,11 +970,10 @@
               "labels": [
                 "separate-rgb-projection",
                 "response-after-projection",
-                "linear-spectral-first",
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.007599999904632568
+              "evalMs": 0.008
             },
             {
               "scene": "bounce",
@@ -1018,7 +1035,7 @@
                 "comparison-baseline",
                 "display-projection-e2"
               ],
-              "evalMs": 0.0024000000953674316
+              "evalMs": 0.002799999713897705
             },
             {
               "scene": "bounce",
@@ -1083,7 +1100,7 @@
                 "display-projection-e2",
                 "signed-negative-lobe-preserved"
               ],
-              "evalMs": 0.0076000003814697265
+              "evalMs": 0.007599999904632568
             },
             {
               "scene": "bounce",
@@ -1145,7 +1162,7 @@
                 "linear-spectral-first",
                 "display-projection-e2"
               ],
-              "evalMs": 0.008
+              "evalMs": 0.007200000286102295
             }
           ]
         }
@@ -1223,7 +1240,7 @@
           },
           "traceMedianMs": null,
           "payloadBytes": 1757,
-          "note": "Explicit U fallback with gated retained Q on the real V1 floor fixture."
+          "note": "State-gated retained-Q path on the real V1 floor fixture (local-q-exact, patch-constant-bounce, stage-3a-caustic-bounce); explicit U is not scored in this sample and its term is [0, 0, 0]."
         },
         {
           "id": "dispersive-replay",
@@ -1273,9 +1290,9 @@
               0
             ],
             "spectral": [
-              0.09528736547394226,
-              0.043097485866014126,
-              -0.0027420626110054563
+              0,
+              0,
+              0
             ],
             "combined": [
               0.2952873654739423,
@@ -1283,7 +1300,7 @@
               0.14725793738899454
             ]
           },
-          "traceMedianMs": 0.21908299999995506,
+          "traceMedianMs": 0.18508399999973335,
           "payloadBytes": 2079,
           "note": "Common-node spectral replay at the real V1 dispersive slab; single dual projection."
         },
@@ -1337,7 +1354,7 @@
               0.15
             ]
           },
-          "traceMedianMs": 0.022541999999702966,
+          "traceMedianMs": 0.02083299999958399,
           "payloadBytes": 799,
           "note": "Labelled terminal depth cap: caustic contribution omitted, ordinary fallback only."
         }
@@ -1354,8 +1371,8 @@
         "relativeDisplayLuminanceGap": 0.2184125055942522
       },
       "timing": {
-        "fullReplayMedianMs": 0.21908299999995506,
-        "terminalMedianMs": 0.022541999999702966,
+        "fullReplayMedianMs": 0.18508399999973335,
+        "terminalMedianMs": 0.02083299999958399,
         "method": "median of 7 warmed in-process traceEyePathSample calls on the real V1 fixture (CPU wall time, not GPU or production frame timing)"
       },
       "memory": {
@@ -1373,6 +1390,25 @@
           "family": "Lambert",
           "field": "RGB",
           "policy": "exact explicit-U / separable rank-1",
+          "material": {
+            "rho": [
+              0.6,
+              0.45,
+              0.3
+            ],
+            "roughness": 0.8,
+            "metalness": 0,
+            "clearcoat": 0,
+            "clearcoatRoughness": 0,
+            "anisotropy": 0,
+            "sheen": [
+              0,
+              0,
+              0
+            ],
+            "sheenRoughness": 1,
+            "wetFilm": null
+          },
           "linearRgb": [
             0.27639437268410977,
             0.2516197243913529,
@@ -1420,9 +1456,9 @@
               0.05729577951308232
             ],
             "spectral": [
-              0.27639437268410977,
-              0.2516197243913529,
-              0.2072957795130823
+              0,
+              0,
+              0
             ],
             "combined": [
               0.27639437268410977,
@@ -1440,6 +1476,25 @@
           "family": "Lambert",
           "field": "spectral 450/520/620 nm",
           "policy": "crossed spectral field",
+          "material": {
+            "rho": [
+              0.6,
+              0.45,
+              0.3
+            ],
+            "roughness": 0.8,
+            "metalness": 0,
+            "clearcoat": 0,
+            "clearcoatRoughness": 0,
+            "anisotropy": 0,
+            "sheen": [
+              0,
+              0,
+              0
+            ],
+            "sheenRoughness": 1,
+            "wetFilm": null
+          },
           "linearRgb": [
             0.4335006678404494,
             0.31462890169127006,
@@ -1487,9 +1542,9 @@
               0.17301391800121627
             ],
             "spectral": [
-              0.4335006678404494,
-              0.31462890169127006,
-              0.32301391800121626
+              0,
+              0,
+              0
             ],
             "combined": [
               0.4335006678404494,
@@ -1507,6 +1562,25 @@
           "family": "Coupled dielectric",
           "field": "RGB",
           "policy": "dry coated / anisotropic",
+          "material": {
+            "rho": [
+              0.55,
+              0.42,
+              0.3
+            ],
+            "roughness": 0.35,
+            "metalness": 0,
+            "clearcoat": 0.5,
+            "clearcoatRoughness": 0.15,
+            "anisotropy": 0.3,
+            "sheen": [
+              0,
+              0,
+              0
+            ],
+            "sheenRoughness": 1,
+            "wetFilm": null
+          },
           "linearRgb": [
             0.27175453341644806,
             0.24849296371570034,
@@ -1554,9 +1628,9 @@
               0.05870825461345745
             ],
             "spectral": [
-              0.27175453341644806,
-              0.24849296371570034,
-              0.20870825461345743
+              0,
+              0,
+              0
             ],
             "combined": [
               0.27175453341644806,
@@ -1574,6 +1648,25 @@
           "family": "Coupled dielectric",
           "field": "spectral 450/520/620 nm",
           "policy": "crossed spectral field",
+          "material": {
+            "rho": [
+              0.55,
+              0.42,
+              0.3
+            ],
+            "roughness": 0.35,
+            "metalness": 0,
+            "clearcoat": 0.5,
+            "clearcoatRoughness": 0.15,
+            "anisotropy": 0.3,
+            "sheen": [
+              0,
+              0,
+              0
+            ],
+            "sheenRoughness": 1,
+            "wetFilm": null
+          },
           "linearRgb": [
             0.40835448832718624,
             0.3065207361990633,
@@ -1621,9 +1714,9 @@
               0.17624566606505804
             ],
             "spectral": [
-              0.40835448832718624,
-              0.3065207361990633,
-              0.326245666065058
+              0,
+              0,
+              0
             ],
             "combined": [
               0.40835448832718624,
@@ -1641,6 +1734,30 @@
           "family": "Coupled dielectric",
           "field": "RGB",
           "policy": "wet porous admitted",
+          "material": {
+            "rho": [
+              0.55,
+              0.42,
+              0.3
+            ],
+            "roughness": 0.35,
+            "metalness": 0,
+            "clearcoat": 0,
+            "clearcoatRoughness": 0,
+            "anisotropy": 0,
+            "sheen": [
+              0,
+              0,
+              0
+            ],
+            "sheenRoughness": 1,
+            "wetFilm": {
+              "coverage": 1,
+              "porous": true,
+              "filmRoughness": 0.12,
+              "filmEta": 1.333
+            }
+          },
           "linearRgb": [
             0.2496328699389329,
             0.223478736756056,
@@ -1688,9 +1805,9 @@
               0.034636842390538734
             ],
             "spectral": [
-              0.2496328699389329,
-              0.223478736756056,
-              0.18463684239053874
+              0,
+              0,
+              0
             ],
             "combined": [
               0.2496328699389329,
@@ -1708,6 +1825,30 @@
           "family": "Coupled dielectric",
           "field": "RGB",
           "policy": "wet nonporous admitted",
+          "material": {
+            "rho": [
+              0.55,
+              0.42,
+              0.3
+            ],
+            "roughness": 0.35,
+            "metalness": 0,
+            "clearcoat": 0,
+            "clearcoatRoughness": 0,
+            "anisotropy": 0,
+            "sheen": [
+              0,
+              0,
+              0
+            ],
+            "sheenRoughness": 1,
+            "wetFilm": {
+              "coverage": 1,
+              "porous": false,
+              "filmRoughness": 0.12,
+              "filmEta": 1.333
+            }
+          },
           "linearRgb": [
             0.2670099752234358,
             0.2439640672587341,
@@ -1755,9 +1896,9 @@
               0.05482634336462924
             ],
             "spectral": [
-              0.2670099752234358,
-              0.2439640672587341,
-              0.20482634336462924
+              0,
+              0,
+              0
             ],
             "combined": [
               0.2670099752234358,
@@ -1774,7 +1915,26 @@
           "id": "charlie",
           "family": "Charlie sheen",
           "field": "RGB",
-          "policy": "crossed spectral field",
+          "policy": "field-matched lowrank-24",
+          "material": {
+            "rho": [
+              0.35,
+              0.3,
+              0.25
+            ],
+            "roughness": 0.45,
+            "metalness": 0,
+            "clearcoat": 0,
+            "clearcoatRoughness": 0,
+            "anisotropy": 0,
+            "sheen": [
+              0.7,
+              0.5,
+              0.35
+            ],
+            "sheenRoughness": 0.35,
+            "wetFilm": null
+          },
           "linearRgb": [
             0.24692596456721233,
             0.23027781903866956,
@@ -1822,9 +1982,9 @@
               0.050277818926280374
             ],
             "spectral": [
-              0.24692596456721233,
-              0.23027781903866956,
-              0.20027781892628038
+              0,
+              0,
+              0
             ],
             "combined": [
               0.24692596456721233,
@@ -1842,6 +2002,25 @@
           "family": "Charlie sheen",
           "field": "spectral 450/520/620 nm",
           "policy": "crossed spectral field",
+          "material": {
+            "rho": [
+              0.35,
+              0.3,
+              0.25
+            ],
+            "roughness": 0.45,
+            "metalness": 0,
+            "clearcoat": 0,
+            "clearcoatRoughness": 0,
+            "anisotropy": 0,
+            "sheen": [
+              0.7,
+              0.5,
+              0.35
+            ],
+            "sheenRoughness": 0.35,
+            "wetFilm": null
+          },
           "linearRgb": [
             0.32721014437274354,
             0.2712021311592513,
@@ -1889,9 +2068,9 @@
               0.14918315046313782
             ],
             "spectral": [
-              0.32721014437274354,
-              0.2712021311592513,
-              0.2991831504631378
+              0,
+              0,
+              0
             ],
             "combined": [
               0.32721014437274354,
@@ -1909,6 +2088,25 @@
           "family": "Dispersive eye suffix",
           "field": "spectral replay",
           "policy": "single dual projection",
+          "material": {
+            "rho": [
+              0.6,
+              0.45,
+              0.3
+            ],
+            "roughness": 0.8,
+            "metalness": 0,
+            "clearcoat": 0,
+            "clearcoatRoughness": 0,
+            "anisotropy": 0,
+            "sheen": [
+              0,
+              0,
+              0
+            ],
+            "sheenRoughness": 1,
+            "wetFilm": null
+          },
           "linearRgb": [
             0.2952873654739423,
             0.22309748586601413,
@@ -1963,9 +2161,9 @@
               0
             ],
             "spectral": [
-              0.2952873654739423,
-              0.22309748586601413,
-              0.14725793738899454
+              0,
+              0,
+              0
             ],
             "combined": [
               0.2952873654739423,
@@ -2211,7 +2409,7 @@
       {
         "name": "u3-missing-energy-and-resources",
         "passed": true,
-        "detail": "omittedMassBound 0.4061, display gap 0.2184, time 0.219/0.023 ms, payload 2079/799 B"
+        "detail": "omittedMassBound 0.4061, display gap 0.2184, time 0.185/0.021 ms, payload 2079/799 B"
       },
       {
         "name": "u4-all-family-cases-qualified",
@@ -2222,6 +2420,21 @@
         "name": "u4-crossed-spectral-present",
         "passed": true,
         "detail": "Lambert, coupled dielectric diffuse and Charlie each include a crossed 450/520/620 nm spectral case"
+      },
+      {
+        "name": "u1-separate-rgb-labels-no-spectral-first",
+        "passed": true,
+        "detail": "no separate-rgb-projection U1 panel carries linear-spectral-first; that label appears only on spectral-first and joint-composition panels"
+      },
+      {
+        "name": "attribution-additive-terms",
+        "passed": true,
+        "detail": "ordinary + retainedQ + explicitU + spectral equals combined within 1e-12 on every U1/U3/U4 panel"
+      },
+      {
+        "name": "u4-descriptor-material-params",
+        "passed": true,
+        "detail": "all 9 U4 panels carry the real G4 descriptor shading parameters for inspection material mapping"
       }
     ],
     "rendering": {
@@ -2239,14 +2452,15 @@
       "neutral:separate-rgb-projection": {
         "width": 360,
         "height": 240,
-        "renderMs": 191,
+        "renderMs": 177.29999995231628,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             114.48092132648814,
             113.14298598584709,
             111.28461912029971
           ],
-          "meanNonBackgroundLuminance": 0.36346663122456685,
+          "meanNonBackgroundLuminance": 0.1819332719865489,
           "meanNonBackgroundSaturation": 0.02860606753970847,
           "stdLuminance": 0.06342295833131129,
           "nonBackgroundFraction": 0.3336574074074074
@@ -2260,14 +2474,15 @@
       "neutral:bounded-display-projection": {
         "width": 360,
         "height": 240,
-        "renderMs": 118,
+        "renderMs": 139.10000002384186,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             114.48092132648814,
             113.14298598584709,
             111.28461912029971
           ],
-          "meanNonBackgroundLuminance": 0.36346663122456685,
+          "meanNonBackgroundLuminance": 0.1819332719865489,
           "meanNonBackgroundSaturation": 0.02860606753970847,
           "stdLuminance": 0.06342295833131129,
           "nonBackgroundFraction": 0.3336574074074074
@@ -2276,14 +2491,15 @@
       "neutral:spectral-first": {
         "width": 360,
         "height": 240,
-        "renderMs": 111.60000002384186,
+        "renderMs": 109.89999997615814,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             114.48092132648814,
             113.14298598584709,
             111.28461912029971
           ],
-          "meanNonBackgroundLuminance": 0.36346663122456685,
+          "meanNonBackgroundLuminance": 0.1819332719865489,
           "meanNonBackgroundSaturation": 0.02860606753970847,
           "stdLuminance": 0.06342295833131129,
           "nonBackgroundFraction": 0.3336574074074074
@@ -2297,14 +2513,15 @@
       "neutral:joint-composition": {
         "width": 360,
         "height": 240,
-        "renderMs": 109,
+        "renderMs": 109.5,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             144.74179163638766,
             158.31280967166546,
             135.6939948470635
           ],
-          "meanNonBackgroundLuminance": 0.5217826693097719,
+          "meanNonBackgroundLuminance": 0.35313830847802713,
           "meanNonBackgroundSaturation": 0.1445640661320821,
           "stdLuminance": 0.15617851742655522,
           "nonBackgroundFraction": 0.3503935185185185
@@ -2318,7 +2535,8 @@
       "coloured-wall:separate-rgb-projection": {
         "width": 360,
         "height": 240,
-        "renderMs": 221.39999997615814,
+        "renderMs": 204.19999992847443,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             49.781215277777775,
@@ -2339,7 +2557,8 @@
       "coloured-wall:bounded-display-projection": {
         "width": 360,
         "height": 240,
-        "renderMs": 225.70000004768372,
+        "renderMs": 211.5,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             37.155462962962964,
@@ -2355,7 +2574,8 @@
       "coloured-wall:spectral-first": {
         "width": 360,
         "height": 240,
-        "renderMs": 228.20000004768372,
+        "renderMs": 209.39999997615814,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             37.155462962962964,
@@ -2376,14 +2596,15 @@
       "coloured-wall:joint-composition": {
         "width": 360,
         "height": 240,
-        "renderMs": 227.5,
+        "renderMs": 210.30000007152557,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             87.4160747446611,
             86.44570566388116,
             71.65372562674095
           ],
-          "meanNonBackgroundLuminance": 0.10488674719194689,
+          "meanNonBackgroundLuminance": 0.10463704303314864,
           "meanNonBackgroundSaturation": 0.18315753569826274,
           "stdLuminance": 0.0691998658762977,
           "nonBackgroundFraction": 0.9972222222222222
@@ -2397,14 +2618,15 @@
       "prism:separate-rgb-projection": {
         "width": 360,
         "height": 240,
-        "renderMs": 240.20000004768372,
+        "renderMs": 206.70000004768372,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             6.806084319406461,
             49.055522460805285,
             11.84415531667163
           ],
-          "meanNonBackgroundLuminance": 0.042798675043437866,
+          "meanNonBackgroundLuminance": 0.027378386196435556,
           "meanNonBackgroundSaturation": 0.7971037141243342,
           "stdLuminance": 0.030424895955538097,
           "nonBackgroundFraction": 0.8548842592592593
@@ -2418,14 +2640,15 @@
       "prism:bounded-display-projection": {
         "width": 360,
         "height": 240,
-        "renderMs": 228.89999997615814,
+        "renderMs": 212.5,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             6.806084319406461,
             44.99397525114402,
             7.296160407245945
           ],
-          "meanNonBackgroundLuminance": 0.038622267335626896,
+          "meanNonBackgroundLuminance": 0.02320197848862755,
           "meanNonBackgroundSaturation": 0.7839401078351077,
           "stdLuminance": 0.029370715310753328,
           "nonBackgroundFraction": 0.8548842592592593
@@ -2434,14 +2657,15 @@
       "prism:spectral-first": {
         "width": 360,
         "height": 240,
-        "renderMs": 245.69999992847443,
+        "renderMs": 214.10000002384186,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             6.806084319406461,
             44.99397525114402,
             7.296160407245945
           ],
-          "meanNonBackgroundLuminance": 0.038622267335626896,
+          "meanNonBackgroundLuminance": 0.02320197848862755,
           "meanNonBackgroundSaturation": 0.7839401078351077,
           "stdLuminance": 0.029370715310753328,
           "nonBackgroundFraction": 0.8548842592592593
@@ -2455,14 +2679,15 @@
       "prism:joint-composition": {
         "width": 360,
         "height": 240,
-        "renderMs": 245.80000007152557,
+        "renderMs": 212.69999992847443,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             56.43485147978663,
             70.15778072621916,
             49.75643768108093
           ],
-          "meanNonBackgroundLuminance": 0.08282918111774427,
+          "meanNonBackgroundLuminance": 0.06740889227075106,
           "meanNonBackgroundSaturation": 0.27841574669513497,
           "stdLuminance": 0.05453105590577232,
           "nonBackgroundFraction": 0.8548842592592593
@@ -2476,14 +2701,15 @@
       "bounce:separate-rgb-projection": {
         "width": 360,
         "height": 240,
-        "renderMs": 225.30000007152557,
+        "renderMs": 209.5,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             12.198918881377905,
             37.82273821650153,
             25.626990925085657
           ],
-          "meanNonBackgroundLuminance": 0.0175459950979351,
+          "meanNonBackgroundLuminance": 0.01753632291447826,
           "meanNonBackgroundSaturation": 0.7001185415488076,
           "stdLuminance": 0.02084182704283772,
           "nonBackgroundFraction": 0.9999074074074074
@@ -2497,14 +2723,15 @@
       "bounce:bounded-display-projection": {
         "width": 360,
         "height": 240,
-        "renderMs": 244,
+        "renderMs": 211.70000004768372,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             12.204203752358245,
             39.10426046597762,
             24.310593872614266
           ],
-          "meanNonBackgroundLuminance": 0.01842570310204373,
+          "meanNonBackgroundLuminance": 0.018424445271500316,
           "meanNonBackgroundSaturation": 0.7098611856409369,
           "stdLuminance": 0.02113667816881146,
           "nonBackgroundFraction": 0.999988425925926
@@ -2513,14 +2740,15 @@
       "bounce:spectral-first": {
         "width": 360,
         "height": 240,
-        "renderMs": 244.89999997615814,
+        "renderMs": 211.80000007152557,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             12.204203752358245,
             39.10426046597762,
             24.310593872614266
           ],
-          "meanNonBackgroundLuminance": 0.01842570310204373,
+          "meanNonBackgroundLuminance": 0.018424445271500316,
           "meanNonBackgroundSaturation": 0.7098611856409369,
           "stdLuminance": 0.02113667816881146,
           "nonBackgroundFraction": 0.999988425925926
@@ -2534,7 +2762,8 @@
       "bounce:joint-composition": {
         "width": 360,
         "height": 240,
-        "renderMs": 228.19999992847443,
+        "renderMs": 210.5,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             71.29002314814815,
@@ -2557,28 +2786,30 @@
       "gated-hybrid": {
         "width": 360,
         "height": 240,
-        "renderMs": 241.70000004768372,
+        "renderMs": 209.5,
+        "displayScale": 0.584891626164138,
         "image": {
           "meanNonBackgroundSrgb": [
-            114.170019467878,
-            139.1709580977102,
-            146.37746824881802
+            89.22875,
+            112.45290509259259,
+            130.66047453703703
           ],
-          "meanNonBackgroundLuminance": 0.2706006077769771,
-          "meanNonBackgroundSaturation": 0.21608990876350662,
-          "stdLuminance": 0.15729445519370644,
-          "nonBackgroundFraction": 0.9987962962962963
+          "meanNonBackgroundLuminance": 0.17207626767615772,
+          "meanNonBackgroundSaturation": 0.32042602499287576,
+          "stdLuminance": 0.0986969293672905,
+          "nonBackgroundFraction": 1
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 68.4474537037037,
-          "max": 136,
+          "meanAbs": 46.05021219135803,
+          "max": 120,
           "fractionOver8": 0.999837962962963
         }
       },
       "dispersive-replay": {
         "width": 360,
         "height": 240,
-        "renderMs": 227.19999992847443,
+        "renderMs": 211.60000002384186,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             74.82818287037037,
@@ -2594,14 +2825,15 @@
       "terminal-fallback": {
         "width": 360,
         "height": 240,
-        "renderMs": 227.20000004768372,
+        "renderMs": 211.60000002384186,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
             53.46976321164156,
             51.171416262445746,
             46.557792953791164
           ],
-          "meanNonBackgroundLuminance": 0.06868453189077925,
+          "meanNonBackgroundLuminance": 0.037377661352560786,
           "meanNonBackgroundSaturation": 0.13124294567562636,
           "stdLuminance": 0.03367216045913486,
           "nonBackgroundFraction": 0.7253703703703703
@@ -2617,185 +2849,194 @@
       "lambert": {
         "width": 360,
         "height": 240,
-        "renderMs": 126.69999992847443,
+        "renderMs": 109.89999997615814,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            92.26516622872158,
-            88.43760234586237,
-            81.03019916980844
+            92.34120645063138,
+            88.52525483036665,
+            81.13696181347939
           ],
-          "meanNonBackgroundLuminance": 0.3193252182747759,
-          "meanNonBackgroundSaturation": 0.125253334119814,
-          "stdLuminance": 0.03095858793779771,
-          "nonBackgroundFraction": 0.3039236111111111
+          "meanNonBackgroundLuminance": 0.11098803976382504,
+          "meanNonBackgroundSaturation": 0.12502875207559602,
+          "stdLuminance": 0.03134256604270908,
+          "nonBackgroundFraction": 0.30430555555555555
         }
       },
       "lambertSpectral": {
         "width": 360,
         "height": 240,
-        "renderMs": 125.30000007152557,
+        "renderMs": 110.70000004768372,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            101.22860372483582,
-            87.3439552158467,
-            88.37242975562494
+            113.85446106954835,
+            98.56598088113051,
+            99.73822388473262
           ],
-          "meanNonBackgroundLuminance": 0.44846889421460284,
-          "meanNonBackgroundSaturation": 0.13903741935735572,
-          "stdLuminance": 0.03665061972216857,
-          "nonBackgroundFraction": 0.21502314814814816
+          "meanNonBackgroundLuminance": 0.1466367141190211,
+          "meanNonBackgroundSaturation": 0.1369931646199651,
+          "stdLuminance": 0.04689306627521058,
+          "nonBackgroundFraction": 0.33416666666666667
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 7.827959104938271,
-          "max": 61,
-          "fractionOver8": 0.3306134259259259
+          "meanAbs": 5.7033757716049385,
+          "max": 27,
+          "fractionOver8": 0.3563773148148148
         }
       },
       "coupledDry": {
         "width": 360,
         "height": 240,
-        "renderMs": 126.89999997615814,
+        "renderMs": 127.39999997615814,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            77.23691249522354,
-            73.85949014684208,
-            67.89377149407719
+            88.67848050914877,
+            85.1519093078759,
+            78.65970564836913
           ],
-          "meanNonBackgroundLuminance": 0.4159960521733216,
-          "meanNonBackgroundSaturation": 0.1234083226392404,
-          "stdLuminance": 0.0246896628814003,
-          "nonBackgroundFraction": 0.21202546296296296
+          "meanNonBackgroundLuminance": 0.10763069576335955,
+          "meanNonBackgroundSaturation": 0.11986241625846537,
+          "stdLuminance": 0.04528528912466223,
+          "nonBackgroundFraction": 0.29097222222222224
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 8.283032407407408,
-          "max": 142,
-          "fractionOver8": 0.27314814814814814
+          "meanAbs": 2.040817901234568,
+          "max": 151,
+          "fractionOver8": 0.03930555555555556
         }
       },
       "coupledSpectral": {
         "width": 360,
         "height": 240,
-        "renderMs": 127.69999992847443,
+        "renderMs": 110.5,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            108.01879793115748,
-            94.74200107009096,
-            97.49431068307473
+            108.53734113951164,
+            95.31486505783236,
+            98.05390546908468
           ],
-          "meanNonBackgroundLuminance": 0.3276106886305948,
-          "meanNonBackgroundSaturation": 0.12751425802132427,
-          "stdLuminance": 0.05626097291764335,
-          "nonBackgroundFraction": 0.32447916666666665
+          "meanNonBackgroundLuminance": 0.1401135452939993,
+          "meanNonBackgroundSaturation": 0.12644639146126638,
+          "stdLuminance": 0.055070409427741336,
+          "nonBackgroundFraction": 0.324212962962963
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 4.393784722222223,
-          "max": 152,
-          "fractionOver8": 0.3094212962962963
+          "meanAbs": 4.506782407407408,
+          "max": 151,
+          "fractionOver8": 0.3116319444444444
         }
       },
       "coupledWetPorous": {
         "width": 360,
         "height": 240,
-        "renderMs": 127.39999997615814,
+        "renderMs": 127.79999995231628,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            79.43050059157113,
-            75.29815185018971,
-            68.61678430092611
+            83.87462674682486,
+            79.52490345184536,
+            72.4742206473703
           ],
-          "meanNonBackgroundLuminance": 0.31420043026362215,
-          "meanNonBackgroundSaturation": 0.14393156844890467,
-          "stdLuminance": 0.03614318911186471,
-          "nonBackgroundFraction": 0.28369212962962964
+          "meanNonBackgroundLuminance": 0.0919020459507713,
+          "meanNonBackgroundSaturation": 0.1415560332235545,
+          "stdLuminance": 0.034554850337669675,
+          "nonBackgroundFraction": 0.2907060185185185
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 4.085393518518519,
-          "max": 152,
-          "fractionOver8": 0.27729166666666666
+          "meanAbs": 2.8864699074074074,
+          "max": 151,
+          "fractionOver8": 0.16770833333333332
         }
       },
       "coupledWetNonporous": {
         "width": 360,
         "height": 240,
-        "renderMs": 126,
+        "renderMs": 127.40000009536743,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            73.88306142559948,
-            70.5838716741487,
-            64.73623124931567
+            85.29814994344805,
+            81.87106156083374,
+            75.60199547584423
           ],
-          "meanNonBackgroundLuminance": 0.41068636155523797,
-          "meanNonBackgroundSaturation": 0.12656184685394742,
-          "stdLuminance": 0.023280696637704056,
-          "nonBackgroundFraction": 0.21141203703703704
+          "meanNonBackgroundLuminance": 0.10089298427184439,
+          "meanNonBackgroundSaturation": 0.12162590497562319,
+          "stdLuminance": 0.04460226074252804,
+          "nonBackgroundFraction": 0.28652777777777777
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 8.835802469135803,
-          "max": 158,
-          "fractionOver8": 0.29737268518518517
+          "meanAbs": 2.882577160493827,
+          "max": 151,
+          "fractionOver8": 0.07643518518518519
         }
       },
       "charlie": {
         "width": 360,
         "height": 240,
-        "renderMs": 128.59999990463257,
+        "renderMs": 127.39999997615814,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            102.89255393722253,
-            95.55015966975621,
-            87.03111613053976
+            102.86132920929495,
+            96.35720517090967,
+            88.33944008248076
           ],
-          "meanNonBackgroundLuminance": 0.34425748826272673,
-          "meanNonBackgroundSaturation": 0.158256330716879,
-          "stdLuminance": 0.03638512010923417,
-          "nonBackgroundFraction": 0.2971990740740741
+          "meanNonBackgroundLuminance": 0.1302444318116887,
+          "meanNonBackgroundSaturation": 0.14588433077767293,
+          "stdLuminance": 0.03549080207998091,
+          "nonBackgroundFraction": 0.291875
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 4.100520833333333,
-          "max": 144,
-          "fractionOver8": 0.1423148148148148
+          "meanAbs": 4.033468364197531,
+          "max": 124,
+          "fractionOver8": 0.1430787037037037
         }
       },
       "charlieSpectral": {
         "width": 360,
         "height": 240,
-        "renderMs": 144.60000002384186,
+        "renderMs": 126.5,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            112.09116488463702,
-            100.82776449071469,
-            101.09960607765898
+            111.70798378076063,
+            101.16684144295301,
+            101.8634298098434
           ],
-          "meanNonBackgroundLuminance": 0.33263174828520586,
-          "meanNonBackgroundSaturation": 0.12274841168785056,
-          "stdLuminance": 0.044169895174812845,
-          "nonBackgroundFraction": 0.3290740740740741
+          "meanNonBackgroundLuminance": 0.14743980372904839,
+          "meanNonBackgroundSaturation": 0.11237347278960158,
+          "stdLuminance": 0.043671970812449445,
+          "nonBackgroundFraction": 0.33111111111111113
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 5.8716126543209874,
-          "max": 145,
-          "fractionOver8": 0.34194444444444444
+          "meanAbs": 5.961875,
+          "max": 125,
+          "fractionOver8": 0.3410300925925926
         }
       },
       "dispersive": {
         "width": 360,
         "height": 240,
-        "renderMs": 133.39999997615814,
+        "renderMs": 110.29999995231628,
+        "displayScale": 1,
         "image": {
           "meanNonBackgroundSrgb": [
-            77.9481038988746,
-            67.75092004906928,
-            54.910341884900525
+            94.79123978731683,
+            83.53488522889378,
+            69.30702891972507
           ],
-          "meanNonBackgroundLuminance": 0.39607161996266305,
-          "meanNonBackgroundSaturation": 0.3014610034448045,
-          "stdLuminance": 0.022839568773932555,
-          "nonBackgroundFraction": 0.21700231481481483
+          "meanNonBackgroundLuminance": 0.10030489772074061,
+          "meanNonBackgroundSaturation": 0.27611229631124046,
+          "stdLuminance": 0.02828313225346527,
+          "nonBackgroundFraction": 0.3569907407407407
         },
         "pixelDeltaVsReference": {
-          "meanAbs": 9.548186728395061,
-          "max": 158,
-          "fractionOver8": 0.34390046296296295
+          "meanAbs": 2.2555015432098764,
+          "max": 15,
+          "fractionOver8": 0.3016435185185185
         }
       }
     }

@@ -46,6 +46,7 @@ type RenderEntry = {
 	readonly width: number;
 	readonly height: number;
 	readonly renderMs: number;
+	readonly displayScale: number;
 	readonly image: RenderImageMetrics;
 	readonly pixelDeltaVsBaseline?: PixelDelta;
 	readonly pixelDeltaVsReference?: PixelDelta;
@@ -77,7 +78,6 @@ const PANEL_H = 240;
 const PANEL_SIZE = 240;
 const BACKGROUND = '#555555';
 const BACKGROUND_RGB: Rgb3 = [85, 85, 85];
-const FONT_MONO = 'font-family="SFMono-Regular, Menlo, Consolas, monospace"';
 
 let renderer: ReturnType<typeof createProductRenderer> | null = null;
 let rendererCanvas: HTMLCanvasElement | null = null;
@@ -89,6 +89,19 @@ function clamp01(value: number): number {
 
 function scaleRgb(rgb: readonly number[], factor: number): Rgb3 {
 	return [clamp01(rgb[0]! * factor), clamp01(rgb[1]! * factor), clamp01(rgb[2]! * factor)];
+}
+
+function uniformDisplayScale(display: readonly number[]): number {
+	const max = Math.max(display[0] ?? 0, display[1] ?? 0, display[2] ?? 0);
+	return max > 1 ? 1 / max : 1;
+}
+
+function normalizedDisplay(display: readonly number[], scale: number): Rgb3 {
+	return [
+		clamp01((display[0] ?? 0) * scale),
+		clamp01((display[1] ?? 0) * scale),
+		clamp01((display[2] ?? 0) * scale),
+	];
 }
 
 function colorFor(rgb: readonly number[]): Color {
@@ -202,7 +215,7 @@ function customRoomScene(
 		prism.position.set(-0.04, -0.08, -0.05);
 		scene.add(prism);
 	} else {
-		const sphere = new Mesh(
+		const block = new Mesh(
 			new BoxGeometry(0.46, 0.46, 0.46),
 			physicalMaterial(scaleRgb(display, 0.86), {
 				roughness: 0.42,
@@ -210,10 +223,10 @@ function customRoomScene(
 				clearcoatRoughness: 0.15,
 			}),
 		);
-		sphere.position.set(0.36, -0.33, 0.08);
-		sphere.rotation.y = 0.45;
-		sphere.rotation.x = 0.14;
-		scene.add(sphere);
+		block.position.set(0.36, -0.33, 0.08);
+		block.rotation.y = 0.45;
+		block.rotation.x = 0.14;
+		scene.add(block);
 
 		const globe = new Mesh(
 			new SphereGeometry(0.31, 48, 32),
@@ -243,63 +256,29 @@ function customRoomScene(
 	};
 }
 
-function materialParamsFor(id: string): Parameters<typeof physicalMaterial>[1] & {
-	readonly kind: 'sphere' | 'block';
-} {
-	switch (id) {
-		case 'lambert':
-			return { kind: 'sphere', roughness: 0.85 };
-		case 'lambertSpectral':
-			return { kind: 'block', roughness: 0.82 };
-		case 'coupledDry':
-			return {
-				kind: 'block',
-				roughness: 0.3,
-				clearcoat: 0.45,
-				clearcoatRoughness: 0.18,
-			};
-		case 'coupledSpectral':
-			return {
-				kind: 'sphere',
-				roughness: 0.28,
-				clearcoat: 0.5,
-				clearcoatRoughness: 0.14,
-			};
-		case 'coupledWetPorous':
-			return {
-				kind: 'sphere',
-				roughness: 0.14,
-				clearcoat: 1,
-				clearcoatRoughness: 0.05,
-			};
-		case 'coupledWetNonporous':
-			return {
-				kind: 'block',
-				roughness: 0.12,
-				clearcoat: 1,
-				clearcoatRoughness: 0.04,
-			};
-		case 'charlie':
-		case 'charlieSpectral':
-			return {
-				kind: 'sphere',
-				roughness: 0.45,
-				sheen: 1,
-				sheenRoughness: 0.32,
-				sheenColor: [0.78, 0.52, 0.34],
-			};
-		default:
-			return {
-				kind: 'block',
-				roughness: 0.1,
-				clearcoat: 1,
-				clearcoatRoughness: 0.04,
-			};
-	}
+function materialParamsFor(panel: U4VisualPanel): Parameters<typeof physicalMaterial>[1] {
+	const material = panel.material;
+	const wet = material.wetFilm;
+	const sheenScale = Math.max(material.sheen[0] ?? 0, material.sheen[1] ?? 0, material.sheen[2] ?? 0);
+	// Mirror resolveDiffuseMaterial: wet porous uses film roughness without a dry coat;
+	// wet nonporous keeps base roughness under a full film coat. All values come from
+	// the real G4 descriptor shading parameters carried in visual-evidence.json.
+	return {
+		roughness: wet ? (wet.porous ? wet.filmRoughness : material.roughness) : material.roughness,
+		clearcoat: wet ? (wet.porous ? 0 : 1) : material.clearcoat,
+		clearcoatRoughness: wet
+			? wet.porous
+				? 0
+				: wet.filmRoughness
+			: material.clearcoatRoughness,
+		sheen: sheenScale > 0 ? 1 : 0,
+		sheenRoughness: material.sheenRoughness,
+		sheenColor: [material.sheen[0] ?? 0, material.sheen[1] ?? 0, material.sheen[2] ?? 0],
+	};
 }
 
-function buildU1PanelScene(panel: U1VisualPanel): BuiltScene {
-	const display = panel.displayLinearRgb;
+function buildU1PanelScene(panel: U1VisualPanel, displayScale: number): BuiltScene {
+	const display = normalizedDisplay(panel.displayLinearRgb, displayScale);
 	if (panel.scene === 'neutral') {
 		return inspectionObjectScene(physicalMaterial(display, { roughness: 0.82 }), 'sphere');
 	}
@@ -308,14 +287,13 @@ function buildU1PanelScene(panel: U1VisualPanel): BuiltScene {
 	return customRoomScene(display, 'corner');
 }
 
-function buildU3PanelScene(panel: U3VisualPanel): BuiltScene {
-	return customRoomScene(panel.displayLinearRgb, 'corner');
+function buildU3PanelScene(panel: U3VisualPanel, displayScale: number): BuiltScene {
+	return customRoomScene(normalizedDisplay(panel.displayLinearRgb, displayScale), 'corner');
 }
 
-function buildU4PanelScene(panel: U4VisualPanel): BuiltScene {
-	const params = materialParamsFor(panel.id);
-	const display = panel.displayLinearRgb;
-	return inspectionObjectScene(physicalMaterial(display, params), params.kind);
+function buildU4PanelScene(panel: U4VisualPanel, displayScale: number): BuiltScene {
+	const display = normalizedDisplay(panel.displayLinearRgb, displayScale);
+	return inspectionObjectScene(physicalMaterial(display, materialParamsFor(panel)), 'sphere');
 }
 
 function linearizeSrgb(value: number): number {
@@ -326,6 +304,7 @@ function linearizeSrgb(value: number): number {
 function analyzePixels(pixels: ArrayLike<number>, width: number, height: number): RenderImageMetrics {
 	let sumLum = 0;
 	let sumLumSq = 0;
+	let sumObjLum = 0;
 	let sumSat = 0;
 	let sumR = 0;
 	let sumG = 0;
@@ -344,6 +323,7 @@ function analyzePixels(pixels: ArrayLike<number>, width: number, height: number)
 			Math.abs(r - BACKGROUND_RGB[0]) + Math.abs(g - BACKGROUND_RGB[1]) + Math.abs(b - BACKGROUND_RGB[2]);
 		if (distance > 18) {
 			objectPixels += 1;
+			sumObjLum += luminance;
 			sumR += r;
 			sumG += g;
 			sumB += b;
@@ -358,7 +338,7 @@ function analyzePixels(pixels: ArrayLike<number>, width: number, height: number)
 	const obj = Math.max(1, objectPixels);
 	return {
 		meanNonBackgroundSrgb: [sumR / obj, sumG / obj, sumB / obj],
-		meanNonBackgroundLuminance: sumLum / obj,
+		meanNonBackgroundLuminance: sumObjLum / obj,
 		meanNonBackgroundSaturation: sumSat / obj,
 		stdLuminance: Math.sqrt(variance),
 		nonBackgroundFraction: objectPixels / total,
@@ -390,7 +370,9 @@ function pixelDelta(a: ArrayLike<number>, b: ArrayLike<number>): PixelDelta {
 	};
 }
 
-async function renderPanelScene(build: () => BuiltScene): Promise<RenderEntry & { rawPixels: Uint8ClampedArray }> {
+async function renderPanelScene(
+	build: () => BuiltScene,
+): Promise<Omit<RenderEntry, 'displayScale'> & { rawPixels: Uint8ClampedArray }> {
 	if (!renderer) throw new Error('renderer not initialized');
 	const built = build();
 	const start = performance.now();
@@ -492,7 +474,7 @@ function buildU1Sheet(
 					<div class="mono">linear ${fmtVec(panel.linearRgb)}</div>
 					<div class="mono">display ${fmtVec(panel.displayLinearRgb)}</div>
 					<div class="mono">${attributionLine}</div>
-					<div class="mono">eval ${fmtEvalMs(panel.evalMs)} · render ${render.renderMs.toFixed(2)} ms · Δpx vs baseline ${delta ? `${f3(delta.meanAbs)} (max ${delta.max.toFixed(0)}, >8 ${(delta.fractionOver8 * 100).toFixed(1)}%)` : 'baseline'}</div>
+					<div class="mono">eval ${fmtEvalMs(panel.evalMs)} · render ${render.renderMs.toFixed(2)} ms · display scale ${render.displayScale.toFixed(3)} · Δpx vs baseline ${delta ? `${f3(delta.meanAbs)} (max ${delta.max.toFixed(0)}, >8 ${(delta.fractionOver8 * 100).toFixed(1)}%)` : 'baseline'}</div>
 					<div class="labels">${esc(panel.labels.join(' · '))}</div>
 				</figcaption>
 			</figure>`;
@@ -507,7 +489,7 @@ function buildU1Sheet(
 		<header>
 			<div class="kicker">G4 Stage 4c · software-rendered U1 comparison contact sheet</div>
 			<h1>U1 · matched neutral, prism, coloured wall and bounce scenes across colour policies</h1>
-			<p>Render path: <code>createProductRenderer(canvas, 'webgl2', 'preview')</code> on headless Chromium SwiftShader software WebGL2, then the existing product offscreen path <code>renderInspectionFrame</code> (same grazing inspection lighting, geometry and sRGB 8-bit readback). Panels are real 3D renders at ${PANEL_W}×${PANEL_H}, not colour swatches or a separate renderer.</p>
+			<p>Render path: <code>createProductRenderer(canvas, 'webgl2', 'preview')</code> on headless Chromium SwiftShader software WebGL2, then the existing product offscreen path <code>renderInspectionFrame</code> (same grazing inspection lighting, geometry and sRGB 8-bit readback). Panels are real 3D renders at ${PANEL_W}×${PANEL_H}, not colour swatches or a separate renderer. Panels map single-sample G4 harness linear/display RGB outputs onto Three.js inspection props: they are material and colour inspection previews, not raytraced G4 caustics or refracted dispersion frames (those remain Stage 6a).</p>
 			<p>Matched numeric evidence computes each U1 scene with the real G4 response contracts (<code>evaluateExactResponse</code>, <code>projectDisplayNonNegative</code>, <code>spectralFirstDisplayOutput</code>) and real U1 baseline attribution. <code>Yobs</code> is observer CIE 1931 Y; <code>Y709</code> and <code>display Y</code> are Rec.709 linear luminance; <code>sat</code> is HSV saturation of the labelled E2 display projection. Physical Y is reported from signed linear before display projection, so a negative lobe can lower physical Y while the display image stays non-negative.</p>
 		</header>
 		<div class="u1-grid">
@@ -535,7 +517,7 @@ function buildU3Sheet(evidence: VisualEvidence, renders: RenderMap): string {
 					<div class="mono">linear ${fmtVec(panel.linearRgb)} · display ${fmtVec(panel.displayLinearRgb)}</div>
 					<div class="mono">Y709 ${f3(panel.physicalYRec709)} · display Y ${f3(panel.displayLuminance)} · sat ${f3(panel.saturation)}</div>
 					<div class="mono">${panel.traceMedianMs === null ? 'trace median: not separately timed (gated hybrid state-gated path; replay measurement shown)' : `trace median ${panel.traceMedianMs.toFixed(3)} ms`} · payload ${panel.payloadBytes} B</div>
-					<div class="mono">render ${render.renderMs.toFixed(2)} ms${render.pixelDeltaVsReference ? ` · Δpx vs replay ${f3(render.pixelDeltaVsReference.meanAbs)} (max ${render.pixelDeltaVsReference.max.toFixed(0)})` : ''} · image mean sRGB ${fmtVec(render.image.meanNonBackgroundSrgb, 1)}</div>
+					<div class="mono">render ${render.renderMs.toFixed(2)} ms · display scale ${render.displayScale.toFixed(3)}${render.pixelDeltaVsReference ? ` · Δpx vs replay ${f3(render.pixelDeltaVsReference.meanAbs)} (max ${render.pixelDeltaVsReference.max.toFixed(0)})` : ''} · image mean sRGB ${fmtVec(render.image.meanNonBackgroundSrgb, 1)} · mean non-bg linear lum ${f3(render.image.meanNonBackgroundLuminance)}</div>
 					<div class="labels">${esc(panel.labels.join(' · '))}</div>
 					<p>${esc(panel.note)}</p>
 				</div>
@@ -546,7 +528,7 @@ function buildU3Sheet(evidence: VisualEvidence, renders: RenderMap): string {
 		<header>
 			<div class="kicker">G4 Stage 4c · software-rendered U3 comparison contact sheet</div>
 			<h1>U3 · missing energy, rendered image, time and memory versus labelled terminal fallback</h1>
-			<p>Same real V1 fixtures and G4 composition path as the qualification harness. The fixed ordinary control term ${fmtVec([0.2, 0.18, 0.15])} is held equal in every panel; full panels add the real state-gated Q/U or dispersive replay contribution, and the fallback panel shows the labelled terminal-depth-cap result with that caustic contribution omitted. Panels use the same 3D corner scene and ${PANEL_W}×${PANEL_H} software WebGL2 product offscreen render path.</p>
+			<p>Same real V1 fixtures and G4 composition path as the qualification harness. The fixed ordinary control term ${fmtVec([0.2, 0.18, 0.15])} is held equal in every panel; full panels add the real state-gated Q or dispersive replay contribution, and the fallback panel shows the labelled terminal-depth-cap result with that caustic contribution omitted. Panels use the same 3D corner scene and ${PANEL_W}×${PANEL_H} software WebGL2 product offscreen render path. Panels map single-sample G4 harness linear/display RGB outputs onto Three.js inspection props: they are material/colour inspection previews, not raytraced G4 caustics or refracted dispersion frames (those remain Stage 6a). When a display value exceeds 1 (the gated-hybrid panel), one uniform <code>displayScale = 1 / max(channel)</code> is applied to all surfaces before per-surface shading to avoid per-surface clipping hue shifts.</p>
 		</header>
 		<div class="two-col">${cards}</div>
 		<h2>Matched numeric comparison</h2>
@@ -560,7 +542,7 @@ function buildU3Sheet(evidence: VisualEvidence, renders: RenderMap): string {
 			</tbody>
 		</table>
 		<div class="disposition"><b>Observed result (not owner acceptance):</b> both full state-gated panels qualify; the terminal fallback is correctly labelled <code>terminal-depth-cap</code>, its combined display luminance drops by ${(u3.missing.relativeDisplayLuminanceGap * 100).toFixed(2)}% against the full dispersive replay, and the rendered panels differ by mean absolute ${f3(renders.u3['terminal-fallback']!.pixelDeltaVsReference?.meanAbs ?? 0)} sRGB levels. Full replay costs ${u3.timing.fullReplayMedianMs.toFixed(3)} ms CPU trace and ${u3.memory.fullReplayPayloadBytes} B payload versus terminal ${u3.timing.terminalMedianMs.toFixed(3)} ms and ${u3.memory.terminalPayloadBytes} B; the real V1 U store adds ${u3.memory.uStorePayloadBytes} B in the gated hybrid panel.<br/>
-		<b>Recommended disposition for owner adjudication (owner acceptance pending):</b> retain full state-gated coverage (explicit-U fallback and dispersive suffix replay) as the qualified default; keep the terminal-depth-cap fallback clearly labelled and fail closed, never silently implicit. Implementation is complete; U3 remains pending owner acceptance.</div>
+		<b>Recommended disposition for owner adjudication (owner acceptance pending):</b> retain full state-gated coverage (state-gated retained-Q path and dispersive suffix replay; explicit U is qualified separately in the harness) as the qualified default; keep the terminal-depth-cap fallback clearly labelled and fail closed, never silently implicit. Implementation is complete; U3 remains pending owner acceptance.</div>
 	</section>`;
 }
 
@@ -580,7 +562,7 @@ function buildU4Sheet(evidence: VisualEvidence, renders: RenderMap): string {
 					<div class="mono">policy: ${esc(panel.policy)} · ${panel.qualified ? 'qualified' : 'withheld'}</div>
 					<div class="mono">linear ${fmtVec(panel.linearRgb)} · display ${fmtVec(panel.displayLinearRgb)} · graded sRGB8 [${panel.gradedSrgb8.join(', ')}]</div>
 					<div class="mono">Y709(lin) ${f3(panel.physicalYRec709)} · display Y ${f3(panel.displayLuminance)} · sat ${f3(panel.saturation)}${gap}</div>
-					<div class="mono">render ${render.renderMs.toFixed(2)} ms · image mean non-bg sRGB ${fmtVec(render.image.meanNonBackgroundSrgb, 1)} · Δpx vs Lambert ${render.pixelDeltaVsReference ? f3(render.pixelDeltaVsReference.meanAbs) : 'reference'}</div>
+					<div class="mono">render ${render.renderMs.toFixed(2)} ms · display scale ${render.displayScale.toFixed(3)} · image mean non-bg sRGB ${fmtVec(render.image.meanNonBackgroundSrgb, 1)} · Δpx vs Lambert ${render.pixelDeltaVsReference ? f3(render.pixelDeltaVsReference.meanAbs) : 'reference'}</div>
 					<div class="labels">${esc(panel.labels.join(' · '))}</div>
 					<div class="limit">Measured limit / alternative: ${esc(panel.limit)}</div>
 					<div class="rec">Recommended disposition: ${esc(panel.recommendation)}</div>
@@ -596,7 +578,7 @@ function buildU4Sheet(evidence: VisualEvidence, renders: RenderMap): string {
 		<header>
 			<div class="kicker">G4 Stage 4c · software-rendered U4 comparison contact sheet</div>
 			<h1>U4 · independent qualification of Lambert, coupled dielectric diffuse and Charlie sheen</h1>
-			<p>Each panel renders the measured combined display colour and the actual family material response (Lambert diffuse roughness, coupled dielectric clearcoat/roughness including wet porous/nonporous, Charlie sheen layer, dispersive clearcoat block) through the existing product inspection scene and <code>renderInspectionFrame</code> software WebGL2 path. Crossed 450/520/620 nm spectral-field samples are included for Lambert, coupled dielectric diffuse and Charlie; the dispersive eye suffix is the real V1 replay sample.</p>
+			<p>Each panel renders the measured combined display colour and the actual family material response (Lambert diffuse roughness, coupled dielectric clearcoat/roughness including wet porous/nonporous, Charlie sheen layer, dispersive eye suffix) through the existing product inspection scene and <code>renderInspectionFrame</code> software WebGL2 path. All 9 panels use one identical sphere inspection geometry so pixel deltas and human inspection compare material/spectral response only; Three.js material parameters (roughness, clearcoat, wet film, sheenColor/sheenRoughness) are driven by the real G4 descriptor shading parameters in <code>visual-evidence.json</code>. Panels map single-sample G4 harness linear/display RGB outputs onto Three.js inspection props: they are material/colour inspection previews, not raytraced G4 caustics or refracted dispersion frames (those remain Stage 6a). Crossed 450/520/620 nm spectral-field samples are included for Lambert, coupled dielectric diffuse and Charlie; the dispersive eye suffix is the real V1 replay sample.</p>
 		</header>
 		<div class="u4-grid">${cards}</div>
 		<h2>Measured limits, alternatives and recommended dispositions</h2>
@@ -611,7 +593,7 @@ function buildU4Sheet(evidence: VisualEvidence, renders: RenderMap): string {
 		· <b>Charlie sheen layered:</b> accept independently with the field-matched representation policy (lowrank-24 on RGB, bins-40x20 on narrowband/monochromatic); keep non-separable moment cases fail-closed.<br/>
 		· <b>Dispersive eye suffix:</b> accept single-dual-projection spectral replay and fail-closed RGB-boundary control.<br/>
 		No claim of owner acceptance is made here; these are recommendations from the matched evidence.</div>
-		<div class="footer">Render path: createProductRenderer('webgl2','preview') + renderInspectionFrame/grazing inspection geometry; headless Chromium SwiftShader software WebGL2. Owner acceptance remains pending for U1, U3 and U4.</div>
+		<div class="footer">Render path: createProductRenderer('webgl2','preview') + renderInspectionFrame/grazing inspection geometry; identical sphere geometry for all 9 U4 panels; headless Chromium SwiftShader software WebGL2. Panels map single-sample G4 harness linear/display RGB outputs onto inspection props (material/colour previews, not raytraced G4 caustics or refracted dispersion frames; Stage 6a). Owner acceptance remains pending for U1, U3 and U4.</div>
 	</section>`;
 }
 
@@ -657,13 +639,15 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 	for (const scene of evidence.u1.scenes) {
 		for (const panel of scene.panels) {
 			const key = `${scene.id}:${panel.policy}`;
-			const result = await renderPanelScene(() => buildU1PanelScene(panel));
+			const displayScale = uniformDisplayScale(panel.displayLinearRgb);
+			const result = await renderPanelScene(() => buildU1PanelScene(panel, displayScale));
 			u1Raw.set(key, result.rawPixels);
 			renders.u1[key] = {
 				dataUrl: result.dataUrl,
 				width: result.width,
 				height: result.height,
 				renderMs: result.renderMs,
+				displayScale,
 				image: result.image,
 			};
 		}
@@ -682,12 +666,14 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 
 	// U3: replay is the reference for the terminal fallback delta.
 	for (const panel of evidence.u3.panels) {
-		const result = await renderPanelScene(() => buildU3PanelScene(panel));
+		const displayScale = uniformDisplayScale(panel.displayLinearRgb);
+		const result = await renderPanelScene(() => buildU3PanelScene(panel, displayScale));
 		renders.u3[panel.id] = {
 			dataUrl: result.dataUrl,
 			width: result.width,
 			height: result.height,
 			renderMs: result.renderMs,
+			displayScale,
 			image: result.image,
 			rawPixels: result.rawPixels,
 		} as RenderEntry & { rawPixels?: Uint8ClampedArray };
@@ -702,6 +688,7 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 				width: entry.width,
 				height: entry.height,
 				renderMs: entry.renderMs,
+				displayScale: entry.displayScale,
 				image: entry.image,
 				pixelDeltaVsReference: pixelDelta(entry.rawPixels!, replayRaw),
 			};
@@ -711,6 +698,7 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 				width: entry.width,
 				height: entry.height,
 				renderMs: entry.renderMs,
+				displayScale: entry.displayScale,
 				image: entry.image,
 			};
 		}
@@ -719,13 +707,15 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 	// U4: render all nine panels; compare each to the first Lambert panel.
 	const u4Raw = new Map<string, Uint8ClampedArray>();
 	for (const panel of evidence.u4.panels) {
-		const result = await renderPanelScene(() => buildU4PanelScene(panel));
+		const displayScale = uniformDisplayScale(panel.displayLinearRgb);
+		const result = await renderPanelScene(() => buildU4PanelScene(panel, displayScale));
 		u4Raw.set(panel.id, result.rawPixels);
 		renders.u4[panel.id] = {
 			dataUrl: result.dataUrl,
 			width: result.width,
 			height: result.height,
 			renderMs: result.renderMs,
+			displayScale,
 			image: result.image,
 		};
 	}
@@ -768,6 +758,22 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 		.map(([, entry]) => entry.pixelDeltaVsReference!.meanAbs);
 	const u4MaxDelta = Math.max(...u4Distinct);
 	const u4MinDelta = Math.min(...u4Distinct);
+	const allRenderedEntries = [...u1Entries, ...u3Entries, ...u4Entries];
+	const luminanceSanity = allRenderedEntries.every(([, entry]) => {
+		const m = entry.image;
+		const approxLuminance =
+			0.2126 * linearizeSrgb(m.meanNonBackgroundSrgb[0]) +
+			0.7152 * linearizeSrgb(m.meanNonBackgroundSrgb[1]) +
+			0.0722 * linearizeSrgb(m.meanNonBackgroundSrgb[2]);
+		return (
+			Number.isFinite(m.meanNonBackgroundLuminance) &&
+			m.meanNonBackgroundLuminance >= -1e-9 &&
+			m.meanNonBackgroundLuminance <= 1 + 1e-9 &&
+			Math.abs(m.meanNonBackgroundLuminance - approxLuminance) <= 0.05
+		);
+	});
+	const u3TerminalLuminance = renders.u3['terminal-fallback']!.image.meanNonBackgroundLuminance;
+	const u3ReplayLuminance = renders.u3['dispersive-replay']!.image.meanNonBackgroundLuminance;
 
 	const renderGates: VisualGate[] = [
 		{
@@ -799,6 +805,17 @@ async function runVisual(reportJson: unknown): Promise<VisualRunResult> {
 			name: 'u3-render-missing-energy-visible',
 			passed: u3Entries.length === 3 && u3NonUniform && u3Delta.meanAbs > 0.5,
 			detail: `terminal fallback vs full dispersive replay mean |ΔsRGB| ${f3(u3Delta.meanAbs)} (max ${u3Delta.max.toFixed(0)}, >8 ${(u3Delta.fractionOver8 * 100).toFixed(1)}%)`,
+		},
+		{
+			name: 'render-nonbackground-luminance-sanity',
+			passed: luminanceSanity,
+			detail:
+				'meanNonBackgroundLuminance is in [0,1] and within 0.05 of linearized meanNonBackgroundSrgb on all 28 panels',
+		},
+		{
+			name: 'u3-render-terminal-darker-than-replay',
+			passed: u3TerminalLuminance < u3ReplayLuminance,
+			detail: `U3 terminal fallback mean non-bg linear luminance ${f3(u3TerminalLuminance)} < dispersive replay ${f3(u3ReplayLuminance)}`,
 		},
 		{
 			name: 'u4-render-panels-nonuniform',

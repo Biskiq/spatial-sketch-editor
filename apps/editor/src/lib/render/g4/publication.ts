@@ -375,6 +375,14 @@ export function buildCausticPublication(
 	if (expectedU && !uStore && readback.causticStatus !== 'qualified')
 		return fail('withheld', 'u-store-released', ['resident-released']);
 
+	const spectralFirst = candidate.spectralFirst === true || identity.spectralFirst === true;
+	if (
+		!spectralFirst &&
+		identity.responseByCell &&
+		Object.values(identity.responseByCell).some((values) => values.some((value) => value < 0))
+	) {
+		return fail('withheld', 'invalid-cell-response', ['qualified-false']);
+	}
 	const provider = createCausticQProvider({
 		readback,
 		field,
@@ -388,8 +396,6 @@ export function buildCausticPublication(
 	});
 	if (!provider.isAvailable())
 		return fail('withheld', 'q-provider-unavailable', ['qualified-false']);
-
-	const spectralFirst = candidate.spectralFirst === true || identity.spectralFirst === true;
 	const labels = new Set<string>(['g4-caustic-publication', ...readback.provenance.labels]);
 	if (provisional) {
 		labels.add('caustic-provisional-diagnostic');

@@ -97,11 +97,29 @@ export type U3VisualEvidence = {
 	};
 };
 
+export type U4VisualMaterial = {
+	readonly rho: readonly number[];
+	readonly roughness: number;
+	readonly metalness: number;
+	readonly clearcoat: number;
+	readonly clearcoatRoughness: number;
+	readonly anisotropy: number;
+	readonly sheen: readonly number[];
+	readonly sheenRoughness: number;
+	readonly wetFilm: {
+		readonly coverage: number;
+		readonly porous: boolean;
+		readonly filmRoughness: number;
+		readonly filmEta: number;
+	} | null;
+};
+
 export type U4VisualPanel = {
 	readonly id: string;
 	readonly family: string;
 	readonly field: string;
 	readonly policy: string;
+	readonly material: U4VisualMaterial;
 	readonly linearRgb: Rgb3;
 	readonly displayLinearRgb: Rgb3;
 	readonly physicalYRec709: number;
@@ -183,10 +201,6 @@ const ORDINARY: Rgb3 = [0.2, 0.18, 0.15];
 
 function rgb3(value: readonly number[] | undefined | null): Rgb3 {
 	return [value?.[0] ?? 0, value?.[1] ?? 0, value?.[2] ?? 0];
-}
-
-function add3(a: readonly number[], b: readonly number[]): Rgb3 {
-	return [a[0]! + b[0]!, a[1]! + b[1]!, a[2]! + b[2]!];
 }
 
 function sum3(...terms: readonly (readonly number[])[]): Rgb3 {
@@ -278,6 +292,30 @@ function displayProjectionOf(linear: readonly number[]): {
 	};
 }
 
+function nonSpectralFirstDisplayOutput(linear: readonly number[]): {
+	readonly display: Rgb3;
+	readonly projection: VisualProjection;
+	readonly labels: readonly string[];
+} {
+	const dual = rgb3(linear);
+	const projection = projectDisplayNonNegative({ dual }, 'rec709-display');
+	const display =
+		projection.status === 'feasible' ? rgb3(projection.projectedRgb) : ([0, 0, 0] as Rgb3);
+	const labels = ['display-projection-e2'];
+	if (dual.some((value) => value < 0)) labels.push('signed-negative-lobe-preserved');
+	if (projection.status !== 'feasible') labels.push('display-projection-withheld');
+	return {
+		display,
+		projection: {
+			status: projection.status,
+			labels,
+			yPreservedResidual:
+				projection.status === 'feasible' ? projection.yPreservedResidual : null,
+		},
+		labels,
+	};
+}
+
 function panelFromLinear(args: {
 	readonly scene: string;
 	readonly sceneLabel: string;
@@ -287,6 +325,7 @@ function panelFromLinear(args: {
 	readonly linear: readonly number[];
 	readonly display?: Rgb3;
 	readonly projection?: VisualProjection;
+	readonly spectralFirstOutput?: boolean;
 	readonly labels: readonly string[];
 	readonly attribution: VisualAttribution;
 	readonly evalMs: number;
@@ -301,7 +340,9 @@ function panelFromLinear(args: {
 				},
 				labels: args.labels,
 			}
-		: displayProjectionOf(args.linear);
+		: args.spectralFirstOutput
+			? displayProjectionOf(args.linear)
+			: nonSpectralFirstDisplayOutput(args.linear);
 	const linear = rgb3(args.linear);
 	return {
 		scene: args.scene,
@@ -448,6 +489,7 @@ function lambertScene(args: {
 			policyLabel: 'Spectral-first response (signed linear)',
 			note: 'Response before projection; E2 projection is attached at display output only.',
 			linear: spectralFirst,
+			spectralFirstOutput: true,
 			labels: ['spectral-first', 'response-before-projection'],
 			attribution: standaloneAttribution(spectralFirst),
 			evalMs: specMs,
@@ -458,6 +500,7 @@ function lambertScene(args: {
 			policyLabel: 'Joint composition (ordinary + Q + U + spectral)',
 			note: 'Matched real U1 ordinary/Q/U baselines plus this scene’s spectral term.',
 			linear: combined,
+			spectralFirstOutput: true,
 			labels: ['joint-composition', 'linear-spectral-first', 'display-projection-e2'],
 			attribution: {
 				ordinary: ORDINARY,
@@ -535,6 +578,7 @@ function prismScene(report: Stage4cReport): U1VisualScene {
 			policyLabel: 'Spectral-first response (single dual projection)',
 			note: 'Real V1 dispersive-slab common-node join scored at the selected wavelength.',
 			linear: spectralFirst,
+			spectralFirstOutput: true,
 			labels: ['spectral-first', 'dispersive-eye-suffix-replayed', 'single-dual-projection'],
 			attribution: standaloneAttribution(spectralFirst),
 			evalMs: projectionMs(spectralFirst),
@@ -545,6 +589,7 @@ function prismScene(report: Stage4cReport): U1VisualScene {
 			policyLabel: 'Joint composition (ordinary + Q + spectral prism term)',
 			note: 'Matched real U1 ordinary/Q baselines plus the real dispersive suffix term.',
 			linear: combined,
+			spectralFirstOutput: true,
 			labels: ['joint-composition', 'linear-spectral-first', 'display-projection-e2'],
 			attribution: {
 				ordinary: ORDINARY,
@@ -639,6 +684,7 @@ function bounceScene(report: Stage4cReport): U1VisualScene {
 			policyLabel: 'Spectral-first response (signed linear)',
 			note: 'Matched U1 spectral-first spectral arm on the real fixture.',
 			linear: spectralFirst,
+			spectralFirstOutput: true,
 			labels: ['spectral-first', 'response-before-projection'],
 			attribution: standaloneAttribution(spectralFirst),
 			evalMs: meanEvalMs(() => spectralFirstDisplayOutput(rgb3(spectralFirst))),
@@ -649,6 +695,7 @@ function bounceScene(report: Stage4cReport): U1VisualScene {
 			policyLabel: 'Joint composition (ordinary + Q + U + spectral)',
 			note: 'Matched U1 exact × spectral-first × physical replay × 1x combined cell.',
 			linear: combined,
+			spectralFirstOutput: true,
 			labels: ['joint-composition', 'linear-spectral-first', 'display-projection-e2'],
 			attribution: terms,
 			evalMs: meanEvalMs(() => spectralFirstDisplayOutput(rgb3(combined))),
@@ -786,7 +833,7 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 			},
 			traceMedianMs: null,
 			payloadBytes: u3Raw.gatedHybrid.payloadBytes ?? 0,
-			note: 'Explicit U fallback with gated retained Q on the real V1 floor fixture.',
+			note: 'State-gated retained-Q path on the real V1 floor fixture (local-q-exact, patch-constant-bounce, stage-3a-caustic-bounce); explicit U is not scored in this sample and its term is [0, 0, 0].',
 		}),
 		u3Panel({
 			id: 'dispersive-replay',
@@ -798,7 +845,7 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 				ordinary: ORDINARY,
 				retainedQ: rgb3(u3Raw.dispersiveReplay.ownership.retainedQ),
 				explicitU: rgb3(u3Raw.dispersiveReplay.ownership.explicitU),
-				spectral: rgb3(u3Raw.dispersiveReplay.radiance),
+				spectral: [0, 0, 0],
 				combined: replayLinear,
 			},
 			traceMedianMs: u3Raw.timing.fullReplayMedianMs,
@@ -849,6 +896,7 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 			{
 				readonly qualified: boolean;
 				readonly eyeQualified: boolean;
+				readonly material: U4VisualMaterial;
 				readonly terms: VisualAttribution;
 				readonly linear: readonly number[];
 				readonly graded: readonly number[];
@@ -883,6 +931,7 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 			family: meta.family,
 			field: meta.field,
 			policy: meta.policy,
+			material: sample.material,
 			linearRgb: linear,
 			displayLinearRgb: display,
 			physicalYRec709: dot3(REC709_Y_WEIGHTS, linear),
@@ -896,7 +945,7 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 				ordinary: rgb3(sample.terms.ordinary),
 				retainedQ: rgb3(sample.terms.retainedQ),
 				explicitU: rgb3(sample.terms.explicitU),
-				spectral: rgb3(sample.terms.combined),
+				spectral: [0, 0, 0],
 				combined: linear,
 			},
 			crossedSpectral: meta.crossedSpectral === true,
@@ -971,7 +1020,7 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 		u4Entry('charlie', {
 			family: 'Charlie sheen',
 			field: 'RGB',
-			policy: 'crossed spectral field',
+			policy: 'field-matched lowrank-24',
 			limit: charlieLimit,
 			recommendation: charlieDisposition,
 		}),
@@ -1084,6 +1133,42 @@ export function buildStage4cVisualEvidence(report: Stage4cReport): VisualEvidenc
 				u4Panels.some((panel) => panel.id === key && panel.crossedSpectral && panel.qualified),
 			),
 			detail: 'Lambert, coupled dielectric diffuse and Charlie each include a crossed 450/520/620 nm spectral case',
+		},
+		{
+			name: 'u1-separate-rgb-labels-no-spectral-first',
+			passed: scenes.every((scene) =>
+				scene.panels
+					.filter((panel) => panel.policy === 'separate-rgb-projection')
+					.every((panel) => !panel.labels.includes('linear-spectral-first')),
+			),
+			detail:
+				'no separate-rgb-projection U1 panel carries linear-spectral-first; that label appears only on spectral-first and joint-composition panels',
+		},
+		{
+			name: 'attribution-additive-terms',
+			passed: [
+				...scenes.flatMap((scene) => scene.panels.map((panel) => panel.attribution)),
+				...u3Panels.map((panel) => panel.terms),
+				...u4Panels.map((panel) => panel.terms),
+			].every(
+				(terms) =>
+					maxAbsDiff(
+						sum3(terms.ordinary, terms.retainedQ, terms.explicitU, terms.spectral),
+						terms.combined,
+					) <= 1e-12,
+			),
+			detail:
+				'ordinary + retainedQ + explicitU + spectral equals combined within 1e-12 on every U1/U3/U4 panel',
+		},
+		{
+			name: 'u4-descriptor-material-params',
+			passed: u4Panels.every(
+				(panel) =>
+					panel.material.rho.length === 3 &&
+					Number.isFinite(panel.material.roughness) &&
+					panel.material.sheen.length === 3,
+			),
+			detail: 'all 9 U4 panels carry the real G4 descriptor shading parameters for inspection material mapping',
 		},
 	];
 
