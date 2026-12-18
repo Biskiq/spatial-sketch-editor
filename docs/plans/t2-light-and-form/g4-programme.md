@@ -237,7 +237,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | H2 | Independent replicates, covariance | 1, 4c | W4, W5 | Build · Stage 1 `sampling-plan.ts`/`moments.ts` identity and covariance laws; Stage 5a 8-replicate covariance has channel correlation 0.950 and full/diagonal linear-combination variance ratio 0.057, gain transform matches direct transformed covariance to 0, single-replicate covariance withheld. Stage 4c Stage 4b coupled bundle (6 lanes, 2048 replicas): coupled variance 1.503e−1 vs naive diagonal 2.605e−2 (82.7% underestimate), max off-diagonal correlation 0.987; exact gain transform G Σ Gᵀ parity error 2.17e−19 ≤1e−12; coupled gain variances [1.029e−3, 8.14e−4, 7.69e−4] read the transformed diagonal without double G (parity 1.08e−19) vs naive [4.23e−4, 4.35e−4, 5.78e−4]. |
 | H3 | Deterministic bias versus statistical confidence separated | 2c, 6b | W2, W6 | Verify · separate systematic and confidence budgets |
 | H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a | W2, W4 | Build · radii, ESS, z-scores, CIs and floors |
-| H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · matched accuracy and paired total costs |
+| H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · Stage 5c completed 8 AB/BA interleaved pairs with 95% bootstrap/Student-t CIs and complete finite cost ledgers (`docs/qa/g4-stage-5c/`); pure-JS Owen RQMC is slower per ray than Mulberry32 at `N = 1024` (+3.71 ms, +3.05 ms matched-MSE despite 2.95× root reduction); `neumann` beats `sinkhorn-1hop` by 55.9% mean (bootstrap CI `[−3.051, −0.397]`; t-CI crosses 0 under concurrent load). Stage 6b closes Hall-scale comparisons. |
 | H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · Stage 1a coordinate/split identity; Stage 5a correlated 8×8 bundles have ESS diagnostic 64 but measured run-mean variance 5.47× naive IID; shared-scramble correlation 0.950 gives difference variance 0.109× independent scrambles; paired edits use paired differences/bootstrap and ESS is diagnostic only |
 | H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6. |
 | H8 | Independence of design, selection, estimation and external audit | 1a, 6b | W5 | Verify · repeated end-to-end qualification versus conditional intervals |
@@ -268,7 +268,8 @@ begin implementation.** No numerical winner or product downgrade is assumed.
 
 Engineering decisions stay with their evidence. U2 chooses reconstruction at 2b and verifies
 it again at 5c; the Stage 2b disposition below selects conservative Neumann diffusion and retains
-the symmetric Sinkhorn comparator. U5 chooses proposals and splitting at 5a with IID/no splitting as control.
+the symmetric Sinkhorn comparator, and **Stage 5c re-verifies U2** across analytic and `adaptive-5a`
+Owen-scrambled RQMC inputs (`docs/qa/g4-stage-5c/`). U5 chooses proposals and splitting at 5a with IID/no splitting as control.
 U6 judges physical subdivision at 5b against the uniform baseline. U7 tests exclusive emitter
 recovery at 2a, retaining explicit withholding without an admitted model. U8 tests bounded
 spectral feedback and U10 bundle sharing at 4b. Keep D1 RGB and independent wavelength paths
@@ -1730,3 +1731,61 @@ controls; Stage 6a owns worker/option wiring, simultaneous residency/transfer co
 invalidation; Stage 3b consumes the unchanged ordinary control and Stage 3a Q-only RHS; the
 single D1 solver, reciprocal balance projection, substochastic rows and Stage 3a
 ordinary-byte controls remain preserved.
+
+## Stage 5c checkpoint record (2026-12-18)
+
+**Implementation.** Adds pure, runtime-safe orchestration module `combined-adaptive-replay.ts`
+(no production auto-activation, no `PRODUCTION_DIFFUSE_OPTIONS`/schema/UI/worker changes, no edits
+to `forward-transport.ts` producer guards), deterministic qualification harness
+`stage-5c-qualification.ts`, focused test `stage-5c-qualification.test.ts`, CLI runner
+`apps/editor/tests/e2e/g4-stage-5c/run.ts`, visual sheet driver
+`apps/editor/tests/e2e/g4-stage-5c/visual.mjs`, and evidence package
+`docs/qa/g4-stage-5c/` (`matrix-contact-sheet.png`, `u2-h5-contact-sheet.png`,
+`stage-5c-evidence.json`, `README.md`).
+
+**Obligation status (9/9 `true`).** `U2`, `H5`, `Combined_Sampling_Reconstruction`,
+`Rough_Splitting_Guard`, `Rough_Covariance_H2_H6`, `Stage_5b_Adaptive_Exchange_Intact`,
+`Stage_4c_U1_U4_Intact`, `Live_D1_G3_G4_Seam`, and `Ordinary_Regression_I5` all pass.
+Accepted Stage 3c (PR #621) and Stage 4c (PR #620) decisions are preserved without reopening.
+
+- **U2 re-verified:** All 4 canonical cases (`gaussian-2cm`, `gaussian-4cm`, `spot-gradient-3cm`,
+  `clipped-gaussian-2cm`) pass peak ≤5%, FWHM ≤8%, L1 ≤8%, mass ≤1%, positivity, and operator
+  laws ≤1e−8 for both analytic `12×12` quadrature and `adaptive-5a` Owen-scrambled RQMC
+  (`R = 8 × 4096`) under `neumann` (selected), `sinkhorn-1hop` (retained comparator), and
+  `sinkhorn-2hop`. Refinement `20×20 → 24×24` improves analytic Neumann peak `2.25% → 1.60%`,
+  L1 `1.74% → 1.22%`, and RQMC mean-field peak `0.95% → 0.10%` (while unsmoothed `identity` fails
+  peak at `6.39%` on `24×24`).
+- **Real rough-interface sampling × reconstruction crossover (`roughness = 0.22`, `16×16`, `h = 0.05 m`):**
+  At noisy `N = 256` IID, `neumann-1-tight` cuts MSE 20% vs `identity` (`6.570e−2` vs `8.186e−2`).
+  At `N = 1024`, `adaptive-5a` cuts `identity` MSE 3.3× (`5.403e−3` vs `1.789e−2`; `2.95×`
+  matched-MSE root reduction), where fixed full-cell Neumann adds peak bias² (`3.341e−2`) while
+  tight `sinkhorn-1hop` (`0.5 h`) achieves the best overall MSE (`5.361e−3`, L1 `12.23%`).
+  Roughness edit (`0.22 → 0.35`) invalidates frozen guide provenance on `8/8` replicates.
+  Independent Snell/Fresnel reference (`120×120 → 240×240`) drifts `0.00041 m`.
+- **Rough GGX splitting & covariance (H2/H6):** At `roughness = 0.28`, measured shared-randomness
+  correlation is `ρ = 0.9586` (guard selects `K = 1`, preventing `2.33×` MSE inflation);
+  decorrelated `ρ = 0.3599` selects `K = 2`. Real 8-replicate RGB covariance has correlations
+  `RG = 0.9996`, `RB = 0.9985`, `GB = 0.9996`, contrast full/diagonal ratio `0.00681`, exact
+  `G Σ Gᵀ` parity error `0`, and `essDiagnostic = 8` (never claimed independent).
+- **H5 paired total costs (8 AB/BA pairs):** Pure-JS Owen Sobol is slower per ray than Mulberry32
+  on trivial analytic sphere rays (`N = 1024`: `+3.706 ms`, CI `[+3.544, +3.932]`; matched-MSE
+  `3017` vs `1024`: `+3.050 ms`, CI `[+2.923, +3.165]`; `savingsConfirmed: false`). Batched
+  `sinkhorn-1hop vs neumann` build+apply gives `−1.596 ms` (+55.9% mean; bootstrap CI
+  `[−3.051, −0.397]`, t-CI `[−3.302, +0.109]` under concurrent load). Finite complete cost
+  ledgers cover setup, pilot, trace, reconstruction, exchange, solve sweeps, and bytes.
+- **Stage 4c/5b intact & live D1/G3/G4 seam:** Stage 4c keeps `37/37` guards rejected,
+  `e9.bitIdentical: true`, signed 520 nm `signed-negative-lobe-preserved`, partial wet rejected
+  (`partial-wet-coverage-requires-bridge`), and additive error `0`. Live `createDiffuseHost` +
+  `ordinaryBaselineResult` + `buildCausticWorldReadback` yields `neumannCausticStatus: 'qualified'`,
+  `ordinaryReusedOnCausticEdit: true`, `closureStaysOrdinaryOnly: true`, and
+  `ordinaryClearMaxDiff: 0`. Stage 5b U6 remains honestly conditional. Stage 6a/6b remain outside
+  this dispatch.
+
+**Reproduction commands (repo root).**
+
+```sh
+node apps/editor/tests/e2e/g4-stage-5c/visual.mjs docs/qa/g4-stage-5c
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-5c/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4/stage-5c-qualification.test.ts
+npx vitest run --mode arch apps/editor/tests/arch
+```
