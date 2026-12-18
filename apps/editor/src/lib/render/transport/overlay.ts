@@ -100,8 +100,16 @@ export function createTileOverlay(visibleTo: (camera: Camera) => boolean) {
 			tex = null;
 			bytes = 0;
 		},
+		/** Hide and drop uploaded texels: invalid/release leaves zero ghost and zero bytes. */
+		clear() {
+			mesh.visible = false;
+			tex?.dispose();
+			tex = null;
+			bytes = 0;
+		},
 		dispose() {
 			untagCapture();
+			mesh.visible = false;
 			tex?.dispose();
 			tex = null;
 			bytes = 0;

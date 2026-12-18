@@ -15,6 +15,7 @@ import { createSpatialSkylight } from './producer';
 import { residencyView } from './surface-residency';
 import { provideG3Stage } from '../transport/world-g3.svelte';
 import type { TraceClient } from '../transport/stage';
+import type { CausticStageSource } from '../g4/publication-binding';
 import {
 	attachSkylight,
 	provideSkylightPublication,
@@ -34,6 +35,7 @@ export function provideSpatialSkylight(
 	given?: SkylightPublication,
 	optical?: DiffuseClient & TraceClient,
 	onIllumination?: (field: IlluminationField | null) => void,
+	caustic?: CausticStageSource,
 ) {
 	// Published even without a skylight, so the World below shows every product at once.
 	const publication = provideSkylightPublication(given);
@@ -73,7 +75,15 @@ export function provideSpatialSkylight(
 	if (producer === null) return null;
 	// G3 composes exclusively with D1's settled level, or punctual non-geo sources.
 	if (optical)
-		provideG3Stage(optical, producer.settledDiffuse, roots, readPaused, invalidate, readSky);
+		provideG3Stage(
+			optical,
+			producer.settledDiffuse,
+			roots,
+			readPaused,
+			invalidate,
+			readSky,
+			caustic,
+		);
 	const casters = resources.casters;
 	const release = casters.subscribe(() => {
 		producer.setAnimating(casters.playing() > 0);

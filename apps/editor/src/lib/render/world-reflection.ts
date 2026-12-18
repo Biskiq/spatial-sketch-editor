@@ -32,6 +32,8 @@ export type WorldReflectionOptions = {
 	readonly previewing?: () => boolean;
 	/** The environment hand-off, when the scope's owner created the resolved environment. */
 	readonly publication?: SkylightPublication;
+	/** Opt-in Stage 3c physical caustic publication for this canvas's G3 stage. */
+	readonly caustic?: import('./g4/publication-binding').CausticStageSource;
 };
 export type ReflectionCategory = 'interior' | 'exterior';
 type Recipe =

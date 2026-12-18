@@ -32,6 +32,14 @@ import { sameEpoch, type Epoch, type Install, type SolidMedium } from '../optics
 import { createRefusedSolidFallback } from '../resources/optical-solid-material';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
+import type { OpticalCapacity } from '../optics/capacity';
+import {
+	createCausticPublicationBinding,
+	type CausticBindingStatus,
+	type CausticPresentationConsumer,
+	type CausticStageRequest,
+} from '../g4/publication-binding';
+import type { CausticPublication, CausticSurface } from '../g4/publication';
 import type { TraceJob, TraceOutcome, TracePass } from './host';
 import { createTileOverlay } from './overlay';
 import { transportShading } from './shading';
@@ -70,6 +78,13 @@ export type G3StageOptions = {
 	readonly invalidate: () => void;
 	/** Optional per-pass observer (witness evidence; no production effect). */
 	readonly onPass?: (pass: TracePass, epoch: Epoch) => void;
+	/** Opt-in Stage 3c physical caustic publication binding for this canvas surface. */
+	readonly caustic?: {
+		readonly surface?: CausticSurface;
+		readonly capacity?: OpticalCapacity;
+		readonly owner?: string;
+		readonly read: () => CausticStageRequest | null;
+	};
 };
 
 export type G3StageStats = {
@@ -85,6 +100,8 @@ export type G3StageStats = {
 	refusedSolids: readonly string[];
 	last: Omit<TracePass, 'radiance'> | null;
 	textureBytes: number;
+	/** Present only when the stage was created with an opt-in caustic binding. */
+	caustic?: CausticBindingStatus;
 };
 
 function viewKey(camera: Camera, size: readonly [number, number]): string {
@@ -174,6 +191,7 @@ function buildTraceJob(
 	camera: Camera,
 	size: readonly [number, number],
 	shading: ReturnType<typeof transportShading>,
+	caustic?: CausticPublication['trace'],
 ): TraceJob {
 	return {
 		view: {
@@ -186,6 +204,7 @@ function buildTraceJob(
 		sources: settled.sources,
 		shading: shading.table,
 		closure: settled.closure !== false,
+		...(caustic ? { caustic } : {}),
 	};
 }
 
@@ -201,16 +220,19 @@ export function createG3Stage(options: G3StageOptions) {
 		serial: number;
 		shading: string;
 		sourcesKey: string;
+		caustic: string;
 	} | null = null;
 	let job: {
 		key: string;
 		serial: number;
 		shading: string;
 		sourcesKey: string;
+		caustic: string;
 		controller: AbortController;
 		/** False once aborted or superseded: nothing it delivers is shown. */
 		live: boolean;
 	} | null = null;
+	let activeCaustic: CausticPublication | null = null;
 	let lastKey = '';
 	/** A job that ended with a final pass or refusal is not retried for the same inputs. */
 	let endedFor = '';
@@ -227,6 +249,36 @@ export function createG3Stage(options: G3StageOptions) {
 		stats.shown = false;
 		options.invalidate();
 	}
+
+	const causticConsumer: CausticPresentationConsumer = {
+		install(publication) {
+			activeCaustic = publication;
+			hide();
+			abort();
+			tile.clear();
+			stats.textureBytes = 0;
+			endedFor = '';
+			options.invalidate();
+		},
+		clear() {
+			activeCaustic = null;
+			hide();
+			abort();
+			tile.clear();
+			stats.textureBytes = 0;
+			endedFor = '';
+			if (!disposed) options.invalidate();
+		},
+		overlayBytes: () => tile.bytes(),
+	};
+	const caustic = options.caustic
+		? createCausticPublicationBinding({
+				surface: options.caustic.surface ?? 'stage',
+				...(options.caustic.capacity ? { capacity: options.caustic.capacity } : {}),
+				...(options.caustic.owner ? { owner: options.caustic.owner } : {}),
+				consumer: causticConsumer,
+			})
+		: null;
 
 	function abort() {
 		if (restTimer !== null) clearTimeout(restTimer);
@@ -251,6 +303,7 @@ export function createG3Stage(options: G3StageOptions) {
 		size: readonly [number, number],
 		inputs: string,
 		shading: ReturnType<typeof transportShading>,
+		causticTrace?: CausticPublication['trace'],
 	) {
 		const controller = new AbortController();
 		job = {
@@ -258,23 +311,28 @@ export function createG3Stage(options: G3StageOptions) {
 			serial: settled.serial,
 			shading: shading.key,
 			sourcesKey: settled.sources.key,
+			caustic: activeCaustic?.version ?? '',
 			controller,
 			live: true,
 		};
 		const current = job;
 		stats.requested++;
-		const traceJob = buildTraceJob(key, settled, camera, size, shading);
+		const traceJob = buildTraceJob(key, settled, camera, size, shading, causticTrace);
 		const accept = (outcome: TraceOutcome) => {
 			if (disposed || !current.live || !options.scene() || outcome.status !== 'pass') return;
 			if (!sameEpoch(outcome.epoch, options.client.epoch())) return;
+			const expectedCaustic = activeCaustic?.version ?? '';
+			if (current.caustic !== expectedCaustic) return;
 			tile.install(outcome.pass);
 			stats.textureBytes = tile.bytes();
+			caustic?.reportOverlayBytes(tile.bytes());
 			shown = {
 				key,
 				epoch: outcome.epoch,
 				serial: current.serial,
 				shading: current.shading,
 				sourcesKey: current.sourcesKey,
+				caustic: current.caustic,
 			};
 			overlay.visible = true;
 			stats.shown = true;
@@ -317,6 +375,7 @@ export function createG3Stage(options: G3StageOptions) {
 					abort();
 					tile.resetTexture();
 					stats.textureBytes = 0;
+					caustic?.reportOverlayBytes(0);
 					endedFor = '';
 				}
 			}
@@ -342,19 +401,35 @@ export function createG3Stage(options: G3StageOptions) {
 				lastKey = key;
 				lastChange = performance.now();
 			}
+			if (caustic) {
+				caustic.setView({ key, width: size[0], height: size[1] });
+				const request = settled && !stats.withheldReason ? (options.caustic?.read() ?? null) : null;
+				caustic.publish(request);
+				caustic.observeFrame();
+			}
+			const causticVersion = activeCaustic?.version ?? '';
 			const shading = settled ? transportShading(entries, settled) : null;
 			const shadingKey = shading?.key ?? '';
 			const sourcesKey = settled?.sources.key ?? '';
-			const valid = (k: { key: string; serial: number; shading: string; sourcesKey: string }) =>
+			const valid = (k: {
+				key: string;
+				serial: number;
+				shading: string;
+				sourcesKey: string;
+				caustic: string;
+			}) =>
 				settled !== null &&
 				k.key === key &&
 				k.serial === settled.serial &&
 				k.shading === shadingKey &&
-				k.sourcesKey === sourcesKey;
+				k.sourcesKey === sourcesKey &&
+				k.caustic === causticVersion;
 			if (shown && !(valid(shown) && sameEpoch(shown.epoch, epoch))) hide();
 			if (job && !valid(job)) abort();
 			if (!settled || !shading || job || (shown && valid(shown))) return;
-			const inputs = `${key}#${settled.serial}#${sourcesKey}#${shadingKey}#${JSON.stringify(epoch)}`;
+			const inputs =
+				`${key}#${settled.serial}#${sourcesKey}#${shadingKey}#${JSON.stringify(epoch)}` +
+				(causticVersion ? `#caustic=${causticVersion}` : '');
 			if (inputs === endedFor) return;
 			const wait = REST_MS - (performance.now() - lastChange);
 			if (wait > 0) {
@@ -365,9 +440,12 @@ export function createG3Stage(options: G3StageOptions) {
 					}, wait);
 				return;
 			}
-			start(key, settled, camera, size, inputs, shading);
+			start(key, settled, camera, size, inputs, shading, activeCaustic?.trace);
 		},
-		stats: (): G3StageStats => ({ ...stats, refusedSolids: [...stats.refusedSolids] }),
+		stats: (): G3StageStats => {
+			const base = { ...stats, refusedSolids: [...stats.refusedSolids] };
+			return caustic ? { ...base, caustic: caustic.status() } : base;
+		},
 		dispose() {
 			if (disposed) return;
 			disposed = true;
@@ -375,7 +453,9 @@ export function createG3Stage(options: G3StageOptions) {
 			refusedSolids.dispose();
 			attachedTo?.remove(overlay);
 			attachedTo = null;
+			caustic?.release();
 			tile.dispose();
+			stats.textureBytes = 0;
 		},
 	};
 }

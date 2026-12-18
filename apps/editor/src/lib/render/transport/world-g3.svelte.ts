@@ -14,6 +14,7 @@ import { Vector2, type Object3D } from 'three';
 import { participantReflectance, punctualSources } from '../diffuse/binding';
 import { tryUseCanvasRendererState } from '../renderer-context';
 import type { D1Settled } from '../skylight/bounce-d1';
+import type { CausticStageSource } from '../g4/publication-binding';
 import { participants } from '../skylight/participants';
 import { weatherScenes } from '../weather/playback';
 import { createG3Stage, type G3LightInputs, type TraceClient } from './stage';
@@ -25,6 +26,7 @@ export function provideG3Stage(
 	paused: () => boolean,
 	invalidate: () => void,
 	readSky?: () => SceneSkySource | null,
+	caustic?: CausticStageSource,
 ) {
 	const { scene, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
@@ -98,8 +100,18 @@ export function provideG3Stage(
 				closure: pass.closure,
 				closures: pass.stats.closures,
 				labels: pass.labels,
+				...(pass.g4 ? { g4: { qualified: pass.g4.qualified, labels: pass.g4.labels } } : {}),
 			});
 		},
+		...(caustic
+			? {
+					caustic: {
+						surface: caustic.surface ?? 'stage',
+						...(rendererState?.opticalCapacity ? { capacity: rendererState.opticalCapacity } : {}),
+						read: caustic.read,
+					},
+				}
+			: {}),
 		invalidate,
 	});
 	useTask(() => stage.frame(), { autoInvalidate: false });

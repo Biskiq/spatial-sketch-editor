@@ -1,0 +1,608 @@
+/**
+ * G4 Stage 3c · physical publication.
+ *
+ * A publication binds one Stage 3a world readback, its reconstructed field and
+ * receiver mesh, the Stage 3b Q provider inputs, an optional registered U
+ * receiver store, and the camera/view and scene-dependency identity into one
+ * immutable version. It is fail-closed: a removed lens, edited roughness, size
+ * or spectrum, stale snapshot/partition/field identity, released resident or
+ * withheld D1 refuses publication before any pixel can show caustic light.
+ *
+ * Memory follows the one shared optical ledger: admission reserves the
+ * publication estimate in `optics/capacity.ts`; the caller reports the overlay
+ * texture's measured bytes on the same lease. Releasing the binding clears the
+ * consumer first (no ghost frame) and returns the ledger to `{ cpu: 0, gpu: 0 }`
+ * when this is the only lease. There is no second solver, operator, worker,
+ * scheduler or capacity allowance.
+ */
+import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
+import type { Rgb } from '../diffuse/types';
+import type { OpticalCapacity } from '../optics/capacity';
+import type { CausticWorldLabReadback } from './caustic-readback';
+import {
+	createCausticQProvider,
+	createV1UReceiverHitResolver,
+	type CausticQProvider,
+	type UReceiverHitResolver,
+} from './q-receiver';
+import type { ReceiverMesh } from './receiver-coverage';
+import type { ReconstructedReceiverField } from './receiver-reconstruction';
+import type { V1PatchChartBinding } from './receiver-v1-geometry';
+import type { UReceiverStore, UReceiverStoreIdentity } from './u-receiver-types';
+import {
+	createUReceiverStore,
+	isRegisteredUReceiverStore,
+	validateUReceiverStore,
+} from './u-receiver-validation';
+
+export const CAUSTIC_PUBLICATION_CONTRACT = 'g4-caustic-publication/v1' as const;
+export const CAUSTIC_TRACE_CONTRACT = 'g4-caustic-trace/v1' as const;
+export const CAUSTIC_PUBLICATION_OWNER = 'g4-caustic-publication' as const;
+
+export type CausticSurface = 'stage' | 'preview' | 'public';
+
+export type CausticSceneDependencies = {
+	readonly lensPresent: boolean;
+	readonly roughness: number;
+	readonly sizeM: number;
+	readonly spectrumKey: string;
+};
+
+export type CausticViewIdentity = {
+	readonly key: string;
+	readonly width: number;
+	readonly height: number;
+};
+
+/**
+ * Presentation display/grading is deliberately absent from the physical
+ * identity: the publication version never changes with grading, X1 marks or
+ * the display shoulder.
+ */
+export type CausticPresentationIdentity = {
+	readonly surface: CausticSurface;
+	readonly viewKey: string;
+	readonly width: number;
+	readonly height: number;
+	readonly sceneRevision: string;
+	readonly dependencies: CausticSceneDependencies;
+	readonly expected: DiffuseCausticIdentity;
+	readonly reflectance: ReadonlyMap<
+		string,
+		{ readonly rho: Rgb; readonly labels?: readonly string[] }
+	>;
+	readonly responseByCell?: Readonly<Record<string, readonly number[]>>;
+	readonly uExpectedIdentity?: UReceiverStoreIdentity | null;
+	readonly diagnosticOptIn?: boolean;
+};
+
+export type CausticPublicationCandidate = {
+	readonly readback: CausticWorldLabReadback;
+	readonly field: ReconstructedReceiverField;
+	readonly mesh: ReceiverMesh;
+	readonly bindings: readonly V1PatchChartBinding[];
+	readonly uStore?: UReceiverStore | null;
+	/** Required resident liveness; absent means no resident lease to check. */
+	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
+};
+
+export type CausticPublicationCoverage = {
+	readonly noD1: boolean;
+	readonly closureMiss: boolean;
+	readonly g3OnlyFallback: boolean;
+	readonly noG4: boolean;
+	readonly refusedPath: boolean;
+	readonly provisionalQDiagnostic: boolean;
+	readonly dispersiveRgbBoundary: boolean;
+	readonly qualified: boolean;
+	readonly labels: readonly string[];
+};
+
+/** Plain, structured-cloneable payload carried inside `TraceJob`. */
+export type CausticTraceInput = {
+	readonly contract: typeof CAUSTIC_TRACE_CONTRACT;
+	readonly publicationVersion: string;
+	readonly qualified: boolean;
+	readonly diagnostic: boolean;
+	readonly labels: readonly string[];
+	readonly readback: CausticWorldLabReadback;
+	readonly field: ReconstructedReceiverField;
+	readonly mesh: ReceiverMesh;
+	readonly bindings: readonly V1PatchChartBinding[];
+	readonly reflectance: readonly (readonly [
+		string,
+		{ readonly rho: Rgb; readonly labels?: readonly string[] },
+	])[];
+	readonly responseByCell: Readonly<Record<string, readonly number[]>> | null;
+	readonly expected: DiffuseCausticIdentity;
+	readonly allowProvisional: boolean;
+	readonly uStore: UReceiverStore | null;
+	readonly uExpectedIdentity: UReceiverStoreIdentity | null;
+};
+
+export type CausticPublication = {
+	readonly contract: typeof CAUSTIC_PUBLICATION_CONTRACT;
+	readonly version: string;
+	readonly surface: CausticSurface;
+	readonly view: CausticViewIdentity;
+	readonly sceneRevision: string;
+	readonly dependencies: CausticSceneDependencies;
+	readonly expected: DiffuseCausticIdentity;
+	readonly qualified: boolean;
+	readonly diagnostic: boolean;
+	readonly labels: readonly string[];
+	readonly coverage: CausticPublicationCoverage;
+	readonly attribution: {
+		readonly terms: readonly ['ordinary', 'retainedQ', 'explicitU', 'combined'];
+		readonly additiveTolerance: 1e-12;
+		readonly gradingIndependent: true;
+	};
+	readonly trace: CausticTraceInput;
+	readonly estimatedBytes: number;
+};
+
+export type CausticPublicationFailureStatus = 'absent' | 'withheld' | 'invalid';
+
+export type CausticPublicationOutcome =
+	| { readonly ok: true; readonly publication: CausticPublication }
+	| {
+			readonly ok: false;
+			readonly status: CausticPublicationFailureStatus;
+			readonly reason: string;
+			readonly labels: readonly string[];
+	  };
+
+function fail(
+	status: CausticPublicationFailureStatus,
+	reason: string,
+	labels: readonly string[] = [],
+): CausticPublicationOutcome {
+	return { ok: false, status, reason, labels: [...new Set([reason, ...labels])].sort() };
+}
+
+function identityMismatch(
+	readback: CausticWorldLabReadback,
+	expected: DiffuseCausticIdentity,
+): string | null {
+	const p = readback.provenance;
+	if (p.snapshotKey !== expected.snapshotKey) return 'snapshot-key-mismatch';
+	if (p.partitionGeneration !== expected.partitionGeneration)
+		return 'partition-generation-mismatch';
+	if (p.coverageRevision !== expected.coverageRevision) return 'coverage-revision-mismatch';
+	if (p.contactRevision !== expected.contactRevision) return 'contact-revision-mismatch';
+	if (p.basisKey !== expected.basisKey) return 'basis-key-mismatch';
+	return null;
+}
+
+function isFiniteRgb(rgb: readonly number[]): boolean {
+	return rgb.length === 3 && rgb.every((value) => Number.isFinite(value) && value >= 0);
+}
+
+function nonEmpty(value: unknown): value is string {
+	return typeof value === 'string' && value.trim().length > 0;
+}
+
+function validExpected(expected: DiffuseCausticIdentity): boolean {
+	return (
+		nonEmpty(expected.snapshotKey) &&
+		nonEmpty(expected.partitionGeneration) &&
+		nonEmpty(expected.coverageRevision) &&
+		nonEmpty(expected.contactRevision) &&
+		nonEmpty(expected.basisKey)
+	);
+}
+
+function validDependencies(dependencies: CausticSceneDependencies): string | null {
+	if (!dependencies.lensPresent) return 'lens-removed';
+	if (!Number.isFinite(dependencies.roughness) || dependencies.roughness < 0)
+		return 'invalid-roughness';
+	if (!Number.isFinite(dependencies.sizeM) || dependencies.sizeM <= 0) return 'invalid-size';
+	if (!nonEmpty(dependencies.spectrumKey)) return 'invalid-spectrum';
+	return null;
+}
+
+function hashString(value: string): string {
+	let a = 0x811c9dc5;
+	let b = 0x9e3779b9;
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		a = Math.imul(a ^ code, 0x01000193);
+		b = Math.imul(b ^ code, 0x85ebca6b);
+	}
+	return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/** Deterministic estimate used only for the shared capacity ledger, not GPU measures. */
+export function estimateCausticPublicationBytes(value: unknown): number {
+	const seen = new Set<object>();
+	let bytes = 256;
+	const visit = (entry: unknown, depth: number): void => {
+		if (entry === null || entry === undefined) return;
+		if (typeof entry === 'number' || typeof entry === 'boolean') {
+			bytes += 8;
+			return;
+		}
+		if (typeof entry === 'string') {
+			bytes += entry.length * 2;
+			return;
+		}
+		if (typeof entry !== 'object') return;
+		if (seen.has(entry)) return;
+		seen.add(entry);
+		if (ArrayBuffer.isView(entry)) {
+			bytes += entry.byteLength;
+			return;
+		}
+		if (Array.isArray(entry)) {
+			bytes += entry.length * 8;
+			if (depth > 32) return;
+			for (const item of entry) visit(item, depth + 1);
+			return;
+		}
+		if (entry instanceof Map) {
+			for (const [key, item] of entry) {
+				visit(key, depth + 1);
+				visit(item, depth + 1);
+			}
+			return;
+		}
+		if (entry instanceof Set) {
+			for (const item of entry) visit(item, depth + 1);
+			return;
+		}
+		const record = entry as Record<string, unknown>;
+		for (const key of Object.keys(record)) {
+			bytes += key.length * 2 + 8;
+			visit(record[key], depth + 1);
+		}
+	};
+	visit(value, 0);
+	return bytes;
+}
+
+/**
+ * Validate and version one publication. Failure is fail-closed with an
+ * explicit reason and labels; no provider is returned on failure.
+ */
+export function buildCausticPublication(
+	candidate: CausticPublicationCandidate,
+	identity: CausticPresentationIdentity,
+): CausticPublicationOutcome {
+	if (!nonEmpty(identity.viewKey))
+		return fail('invalid', 'stale-view-identity', ['stale-identity']);
+	if (
+		!(
+			Number.isInteger(identity.width) &&
+			identity.width > 0 &&
+			Number.isInteger(identity.height) &&
+			identity.height > 0
+		)
+	)
+		return fail('invalid', 'stale-view-identity', ['stale-identity']);
+	if (!nonEmpty(identity.sceneRevision))
+		return fail('invalid', 'stale-scene-revision', ['stale-identity']);
+	const dependencyIssue = validDependencies(identity.dependencies);
+	if (dependencyIssue) return fail('invalid', dependencyIssue, ['path-invalidated']);
+	if (!validExpected(identity.expected))
+		return fail('invalid', 'stale-identity', ['stale-identity']);
+	if (candidate.isLive) {
+		const live = candidate.isLive();
+		if (!live.live) {
+			const reason = nonEmpty(live.reason) ? live.reason : 'resident-released';
+			return fail('withheld', reason, ['resident-released']);
+		}
+	}
+	const { readback, field, mesh, bindings } = candidate;
+	if (readback.domain !== 'world')
+		return fail('withheld', 'q-readback-domain-mismatch', ['lab-domain-refused']);
+	const mismatch = identityMismatch(readback, identity.expected);
+	if (mismatch)
+		return fail('withheld', mismatch, [
+			'stale-identity',
+			...(mismatch === 'snapshot-key-mismatch' ||
+			mismatch === 'partition-generation-mismatch' ||
+			mismatch === 'coverage-revision-mismatch' ||
+			mismatch === 'contact-revision-mismatch'
+				? ['snapshot-key-mismatch']
+				: []),
+		]);
+	if (readback.causticStatus === 'off')
+		return fail('absent', 'no-g4', ['g3-only-fallback', 'no-g4']);
+	if (readback.causticStatus === 'withheld') {
+		const reason = nonEmpty(readback.withholdReason) ? readback.withholdReason : 'd1-withheld';
+		return fail('withheld', reason, ['d1-withheld', 'closure-miss']);
+	}
+	const provisional = readback.causticStatus === 'provisional' || field.status === 'provisional';
+	const allowProvisional = identity.diagnosticOptIn === true;
+	if (provisional && !allowProvisional)
+		return fail('withheld', 'provisional-field-not-permitted', [
+			'caustic-provisional-diagnostic',
+			'provisional-q-diagnostic',
+		]);
+	if (!readback.qualified && readback.causticStatus !== 'provisional')
+		return fail('withheld', 'q-readback-unqualified', ['qualified-false']);
+	if (field.status === 'provisional' && !allowProvisional)
+		return fail('withheld', 'provisional-field-not-permitted', [
+			'caustic-provisional-diagnostic',
+			'provisional-q-diagnostic',
+		]);
+	if (field.basisKey !== identity.expected.basisKey)
+		return fail('withheld', 'basis-key-mismatch', ['stale-identity']);
+	if (!readback.caustic.patches || !readback.caustic.patches.bounce)
+		return fail('withheld', 'q-patch-return-unavailable', ['no-caustic-patch-return']);
+
+	for (const [id, entry] of identity.reflectance) {
+		if (!nonEmpty(id) || !isFiniteRgb(entry.rho))
+			return fail('invalid', 'invalid-reflectance-table', [`invalid-reflectance:${id}`]);
+	}
+	let uStore: UReceiverStore | null = null;
+	if (candidate.uStore) {
+		const issues = validateUReceiverStore(candidate.uStore);
+		if (issues.length > 0) return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
+		uStore = candidate.uStore;
+		if (!isRegisteredUReceiverStore(uStore)) {
+			try {
+				uStore = createUReceiverStore(uStore);
+			} catch {
+				return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
+			}
+		}
+	}
+	const expectedU = identity.uExpectedIdentity ?? null;
+	if (expectedU && uStore) {
+		const fields = [
+			'snapshotKey',
+			'partitionGeneration',
+			'fieldGeneration',
+			'responseGeneration',
+			'materialGeneration',
+			'frameGeneration',
+		] as const;
+		for (const key of fields) {
+			if (uStore.identity[key] !== expectedU[key])
+				return fail('withheld', 'u-store-identity-mismatch', ['stale-u-identity']);
+		}
+	}
+	if (expectedU && !uStore && readback.causticStatus !== 'qualified')
+		return fail('withheld', 'u-store-released', ['resident-released']);
+
+	const provider = createCausticQProvider({
+		readback,
+		field,
+		mesh,
+		bindings,
+		reflectance: identity.reflectance,
+		...(identity.responseByCell ? { responseByCell: identity.responseByCell } : {}),
+		expected: identity.expected,
+		allowProvisional,
+		...(candidate.isLive ? { isLive: candidate.isLive } : {}),
+	});
+	if (!provider.isAvailable())
+		return fail('withheld', 'q-provider-unavailable', ['qualified-false']);
+
+	const labels = new Set<string>(['g4-caustic-publication', ...readback.provenance.labels]);
+	if (provisional) {
+		labels.add('caustic-provisional-diagnostic');
+		labels.add('provisional-q-diagnostic');
+	}
+	if (readback.causticStatus === 'qualified') labels.add('qualified');
+	else if (readback.causticStatus === 'provisional') labels.add('qualified-false');
+	if (uStore) labels.add('u-store-bound');
+	const sortedLabels = [...labels].sort();
+	const diagnostic = provisional;
+	const qualified = !diagnostic && readback.qualified;
+	const coverage: CausticPublicationCoverage = {
+		noD1: false,
+		closureMiss: false,
+		g3OnlyFallback: false,
+		noG4: false,
+		refusedPath: false,
+		provisionalQDiagnostic: diagnostic,
+		dispersiveRgbBoundary: false,
+		qualified,
+		labels: sortedLabels,
+	};
+	const reflectanceEntries = [...identity.reflectance.entries()].map(
+		([id, entry]) =>
+			[
+				id,
+				entry.labels
+					? {
+							rho: [entry.rho[0], entry.rho[1], entry.rho[2]] as Rgb,
+							labels: [...entry.labels],
+						}
+					: { rho: [entry.rho[0], entry.rho[1], entry.rho[2]] as Rgb },
+			] as const,
+	);
+	const responseByCell = identity.responseByCell
+		? Object.fromEntries(
+				Object.entries(identity.responseByCell).map(([id, values]) => [id, [...values]]),
+			)
+		: null;
+	const dependencies: CausticSceneDependencies = {
+		lensPresent: identity.dependencies.lensPresent,
+		roughness: identity.dependencies.roughness,
+		sizeM: identity.dependencies.sizeM,
+		spectrumKey: identity.dependencies.spectrumKey,
+	};
+	const view: CausticViewIdentity = {
+		key: identity.viewKey,
+		width: identity.width,
+		height: identity.height,
+	};
+	const keyInput = JSON.stringify({
+		contract: CAUSTIC_PUBLICATION_CONTRACT,
+		surface: identity.surface,
+		view,
+		sceneRevision: identity.sceneRevision,
+		dependencies,
+		expected: identity.expected,
+		uExpectedIdentity: expectedU,
+		uStoreIdentity: uStore?.identity ?? null,
+		readback: {
+			domain: readback.domain,
+			qualified: readback.qualified,
+			causticStatus: readback.causticStatus,
+			withholdReason: readback.withholdReason,
+			provenance: readback.provenance,
+		},
+		field: { status: field.status, basisKey: field.basisKey },
+		bindings: bindings.map((binding) => binding.patchKey),
+		reflectance: reflectanceEntries,
+		responseByCell,
+		diagnosticOptIn: allowProvisional,
+	});
+	const version = hashString(keyInput);
+	const trace: CausticTraceInput = {
+		contract: CAUSTIC_TRACE_CONTRACT,
+		publicationVersion: version,
+		qualified,
+		diagnostic,
+		labels: sortedLabels,
+		readback,
+		field,
+		mesh,
+		bindings,
+		reflectance: reflectanceEntries,
+		responseByCell,
+		expected: identity.expected,
+		allowProvisional,
+		uStore,
+		uExpectedIdentity: expectedU,
+	};
+	const estimatedBytes = estimateCausticPublicationBytes({
+		readback,
+		field,
+		mesh,
+		bindings,
+		reflectance: reflectanceEntries,
+		responseByCell,
+	});
+	const publication: CausticPublication = {
+		contract: CAUSTIC_PUBLICATION_CONTRACT,
+		version,
+		surface: identity.surface,
+		view,
+		sceneRevision: identity.sceneRevision,
+		dependencies,
+		expected: identity.expected,
+		qualified,
+		diagnostic,
+		labels: sortedLabels,
+		coverage,
+		attribution: {
+			terms: ['ordinary', 'retainedQ', 'explicitU', 'combined'],
+			additiveTolerance: 1e-12,
+			gradingIndependent: true,
+		},
+		trace,
+		estimatedBytes,
+	};
+	return { ok: true, publication };
+}
+
+/**
+ * Rebuild the Stage 3b provider and U resolver from a plain trace payload
+ * inside the optical worker. No second solver or operator is constructed.
+ */
+export function buildCausticTraceRuntime(trace: CausticTraceInput): {
+	readonly provider: CausticQProvider;
+	readonly uStore: UReceiverStore | null;
+	readonly uPointResolver: UReceiverHitResolver | null;
+} {
+	const reflectance = new Map<string, { rho: Rgb; labels?: readonly string[] }>();
+	for (const [id, entry] of trace.reflectance) {
+		reflectance.set(id, {
+			rho: [entry.rho[0], entry.rho[1], entry.rho[2]] as Rgb,
+			...(entry.labels ? { labels: [...entry.labels] } : {}),
+		});
+	}
+	const provider = createCausticQProvider({
+		readback: trace.readback,
+		field: trace.field,
+		mesh: trace.mesh,
+		bindings: trace.bindings,
+		reflectance,
+		...(trace.responseByCell ? { responseByCell: trace.responseByCell } : {}),
+		expected: trace.expected,
+		allowProvisional: trace.allowProvisional,
+	});
+	const uStore = trace.uStore ? createUReceiverStore(trace.uStore) : null;
+	return {
+		provider,
+		uStore,
+		uPointResolver: uStore
+			? createV1UReceiverHitResolver({ mesh: trace.mesh, bindings: trace.bindings })
+			: null,
+	};
+}
+
+export type CausticResidency = {
+	readonly owner: string;
+	readonly released: boolean;
+	readonly bytes: { readonly cpu: number; readonly gpu: number };
+	setOverlayBytes(bytes: number): boolean;
+	release(): void;
+	stats(): {
+		readonly released: boolean;
+		readonly bytes: { readonly cpu: number; readonly gpu: number };
+		readonly overlayBytes: number;
+	};
+};
+
+export type CausticResidencyOutcome =
+	| { readonly ok: true; readonly residency: CausticResidency }
+	| {
+			readonly ok: false;
+			readonly reason: 'allocation-refused';
+			readonly required: { readonly cpu: number; readonly gpu: number };
+	  };
+
+/**
+ * Admit one publication into the shared optical capacity ledger. The first
+ * reservation covers the publication estimate; overlay texture bytes are
+ * resized on the same lease as they become known.
+ */
+export function admitCausticPublicationResidency(input: {
+	readonly capacity: OpticalCapacity;
+	readonly publication: CausticPublication;
+	readonly owner?: string;
+	readonly overlayBytes?: number;
+}): CausticResidencyOutcome {
+	const owner = input.owner ?? `${CAUSTIC_PUBLICATION_OWNER}:${input.publication.version}`;
+	const overlay = Math.max(0, Math.floor(input.overlayBytes ?? 0));
+	const required = { cpu: input.publication.estimatedBytes, gpu: overlay };
+	const lease = input.capacity.reserve(owner, required);
+	if (!lease) return { ok: false, reason: 'allocation-refused', required };
+	let overlayBytes = overlay;
+	let released = false;
+	return {
+		ok: true,
+		residency: {
+			owner,
+			get released() {
+				return released || lease.released();
+			},
+			get bytes() {
+				return lease.bytes();
+			},
+			setOverlayBytes(bytes: number): boolean {
+				if (released || lease.released()) return false;
+				const next = Math.floor(bytes);
+				if (!Number.isFinite(next) || next < 0) return false;
+				if (!lease.resize({ cpu: input.publication.estimatedBytes, gpu: next })) return false;
+				overlayBytes = next;
+				return true;
+			},
+			release() {
+				if (released) return;
+				released = true;
+				overlayBytes = 0;
+				lease.release();
+			},
+			stats() {
+				return { released: released || lease.released(), bytes: lease.bytes(), overlayBytes };
+			},
+		},
+	};
+}
