@@ -14,6 +14,7 @@ import {
 	type RandomRole,
 	type SamplingPlan,
 } from './sampling-plan';
+import { createRqmcRootStream } from './sampling-rqmc';
 
 const INV_2_POW_53 = 1 / 9007199254740992;
 
@@ -100,6 +101,9 @@ export function createRootRandomStream(
 	if (!drawCheck.ok) {
 		const detail = drawCheck.issues.map((item) => `${item.code}:${item.message}`).join('; ');
 		throw new Error(`Cannot create random stream for unplanned root: ${detail}`);
+	}
+	if (drawCheck.value.samplingLaw.kind === 'rqmc-prefix') {
+		return createRqmcRootStream(plan, replicateId, ordinal);
 	}
 	return Object.freeze({
 		replicateId,

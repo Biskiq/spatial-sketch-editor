@@ -120,8 +120,8 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | A2 | Distant/environment aperture encloses the scene for the sampled direction | 2a | W1 | Build · projected bounds, undersize and cone calibration controls |
 | A3 | Conditional source scores, cumulative roots including misses, global mixture control | 2a, 2c | W1 | Build · reject both mixed denominator conventions |
 | A4 | Medium transitions, Beer, fog, sheets, coverage, sidedness, uncertainty | 2a | W1 | Build · matched forward and reverse plus refusal tests |
-| A5 | Geometry-guided emission and defensive proposals | 5a | W5 | Compare · projected targets versus base and joint sampling |
-| A6 | Rare-path discovery and portal targeting | 5a | W5 | Compare · aperture shapes, learned tables and unseen support |
+| A5 | Geometry-guided emission and defensive proposals | 5a | W5 | Compare · Stage 5a selected defensive geometry mixture with `baseShare=1/4`, base/mixture bound ≤4, tiny-aperture variance reduction 5067.9× (base MSE 3.89e−5, mixture 7.67e−9) and bounds-face mixture/base MSE 75.7×; bare target-only retired, base-only retained as support control |
+| A6 | Rare-path discovery and portal targeting | 5a | W5 | Compare · Stage 5a selected joint two-arches mixture (MSE 1.19e−7 vs base 1.61e−4; single-target bias bound 9.92e−3), screened portal geometry mixture (MSE ratio 278×) and frozen learned components with positive floors; zero-probability bin detected 0/8 by bare guide vs 8/8 by defensive mixture; learned rough guide 15.2× reduction (8704 B, floor 0.1) with provenance invalidation (stale/fresh MSE ratio 2.42); bare learned tables retired |
 | A7 | Emissive-mesh boundary: exclusive normalised recovery or withheld | 1b, 2a | W1 | Compare · require normalization and proxy exclusion, else withhold |
 | A8 | Unit or positive stored gain, frozen compensation and relighting | 2c, 3a, 6a | W3, W8 | Build · hidden, absent and reactivated channels; Stage 3a linear caustic RHS rescale without retrace |
 | A9 | Score before label selection and continue S separately, including mixed receivers | 1, 2a | W1, W3 | Build · structural prefix/continuation/incident-before-selection rules in Stage 1 (`path.ts`, `incident-history.ts`); physical BSDF/adjoint/roulette evidence in 2a. No closure from record-layout checks alone. |
@@ -164,16 +164,16 @@ across all three. Record evidence and any revised disposition by ID at each chec
 
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
-| D1 | Randomized QMC in primary sample space | 5a | W5 | Compare · independent Owen scrambles versus IID |
-| D2 | Stable bounce-indexed dimensions, power-of-two batches | 1a, 5a | W5 | Build · skip map, dimensions fixed through reordering and restart |
-| D3 | Progressive sequences and independent replicates | 1a, 5a | W5 | Build · nested prefixes within each replicate |
-| D4 | Full-support defensive mixtures | 5a | W5 | Build · defensive support, component ratio and tail diagnostics |
-| D5 | Correct overlapping proposal densities | 5a | W5 | Build · sum targets, selection and all Jacobians |
-| D6 | Variance-balanced source, target and regime allocation | 5a | W5 | Compare · root cost and regional risk, minimum allocations |
-| D7 | Pilot-trained directional guiding | 5a | W5 | Compare · frozen launch and rough-event guides, separate training |
-| D8 | Bounded rough-interface splitting | 5a | W5 | Compare · conditional variance, parent covariance and fan-out cap |
-| D9 | Source-domain stratification | 5a | W5 | Compare · rough and smooth controls, no assumed transfer of synthetic gains |
-| D10 | Equal-work and equal-quality comparisons | 5a, 6b | W5, W8 | Verify · rebuilding, pilot, memory and edit costs included |
+| D1 | Randomized QMC in primary sample space | 5a | W5 | Compare · Stage 5a selected Owen-scrambled Sobol on 8 independent scrambles ×1024 roots: smooth MSE ratio 0.0629 (IID 1.997e−3 → 1.26e−4), rough-indicator ratio 0.00886 (1.09e−4 → 9.66e−7); deliberately misaligned higher-dimension control (dimensions 8–11) 4.94× worse; IID retained as independent control |
+| D2 | Stable bounce-indexed dimensions, power-of-two batches | 1a, 5a | W5 | Build · Stage 1a typed skip map; Stage 5a fixed-dimension, chunk/reorder/restart, lane, split-ancestry and rejection-attempt separation invariants exact |
+| D3 | Progressive sequences and independent replicates | 1a, 5a | W5 | Build · Stage 1a replicate randomization identity; Stage 5a nested prefixes preserve earlier values exactly (`prefixValuesNested`), consecutive planned intervals share one sequence start and plan extension keeps bit-identical values; prefix MSE decreases 64→256→1024 for RQMC smooth 1.52e−2→4.31e−3→1.26e−4 and rough 1.35e−4→3.64e−6→9.66e−7 with independent replicate scrambles |
+| D4 | Full-support defensive mixtures | 5a | W5 | Build · Stage 5a probes 512 directions: max base/mixture 4.0 (bound 4), min mixture density 1.99e−2, `supportGuaranteed=true`; `baseShare ≥ 0.25`, target-free baseShare validation, learned floor/provenance and weight-tail diagnostics |
+| D5 | Correct overlapping proposal densities | 5a | W5 | Build · Stage 5a overlapping target densities sum as mixture components with absolute PDF error 5.68e−14; sample/density consistency 0; disc/rect/annulus solid-angle normalization errors 0; singular-plane targets fail closed |
+| D6 | Variance-balanced source, target and regime allocation | 5a | W5 | Compare · Stage 5a selected variance-balanced allocation on measured pilot variances, root costs and minima at total cost 600: measured MSE ratio 0.509 vs fixed equal-cost and 0.117 vs flux-proportional (predicted 0.566/0.127); tight-budget minima satisfied; fixed and flux-proportional retired as defaults |
+| D7 | Pilot-trained directional guiding | 5a | W5 | Compare · Stage 5a selected frozen learned launch guide (256 pilot roots, floor 0.15, 0.111× base MSE) and rough-event guide (384 pilot roots, 1024 measurement roots, 15.2× reduction, 8704 B, floor 0.1); separate training; provenance edit invalidates guide (stale/fresh MSE ratio 2.42); bare tables retired, defensive components only |
+| D8 | Bounded rough-interface splitting | 5a | W5 | Compare · Stage 5a selected bounded `K=8` fanout (cost-weight objective 8.1→4.95; measured matched-cost MSE ratio 0.676 vs predicted 0.611); smooth and delta controls stay `K=1`; pilot correlation 0.853 forces unsplit while naive independent `K=8` worsens 4.28×; cap refusal never drops children |
+| D9 | Source-domain stratification | 5a | W5 | Compare · Stage 5a selected 4×4 source-grid complete bundle vs IID at 64 roots: smooth 0.342, rough-wedge 0.230, narrow shifted feature 0.570 (2×2: 0.958/0.409/0.771); gain ×2.5 scales variance consistently (ratio gap 0.078); synthetic gain is not assumed to transfer |
+| D10 | Equal-work and equal-quality comparisons | 5a, 6b | W5, W8 | Verify · Stage 5a conditional: matched-quality total-work ledger at 100000 reference units charges pilot/setup/fit/memory/edit rebuilds; ratios RQMC 0.069, geometry 6.09e−4, guide 0.211, splitting 0.696, stratification 0.470, allocation 0.519; break-even allocation 2086, splitting 6318, guide 483 roots; final adoption and presentation costs remain Stage 6b |
 
 ### E · Spectral response
 
@@ -199,17 +199,17 @@ across all three. Record evidence and any revised disposition by ID at each chec
 
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
-| F1 | Directional records and gathers | 1, 3b, 4 | W3, W4 | Build · split across stages: exact incident direction/side/spectral provenance retention in Stage 1 (`incident-history.ts`); Stage 3b exact directional U store/query/evaluation with per-source RGB and spectral events; advanced response span/compression at 4. Standalone U evaluator was withdrawn from Stage 1a and re-entered at Stage 3b with qualified consumers. |
+| F1 | Directional records and gathers | 1, 3b, 4 | W3, W4 | Build · split across stages: exact incident direction/side/spectral provenance retention in Stage 1 (`incident-history.ts`), actual directional U query at 3b, and advanced response span/compression at 4. Standalone U evaluator withdrawn from Stage 1a. |
 | F2 | Sufficient moments for separable receivers | 4a | W4 | Compare · Stage 4a Lambert and coupled separable moments match exact events to ≤4.0e−16 including coat attenuation; Charlie fails closed as non-separable |
 | F3 | Lambertian, coupled dielectric diffuse and Charlie sheen qualified independently | 4a, 4c | W4 | Build · Stage 4a direct-formula checks, substrate cap, coat, anisotropy and spectral crosses recorded; U4 owner presentation and real-fixture adoption remain 4c |
-| F4 | State-gated suffixes and terminal control | 1, 3b, 4c | W3 | Build · structural forward/reverse cut specification in Stage 1 (`path.ts`, `reverse-cut.ts`); Stage 3b `eye-walk.ts` matches Stage 1 for all W3 words and both T policies, preserves connectors, and labels terminal depth/work caps as explicit fallback; U3/4c integration remains. |
-| F5 | Exclusive ownership across retained and explicit transport | 3a, 3b | W3 | Build · Stage 3a Q-only caustic RHS owns only qualified caustic first response; ordinary D1 direct/sky/bounce unchanged; Stage 3b tags primary retained-Q and explicit-U contributions exclusively, with owner off/double and full-tagged-reference residual 0 |
-| F6 | Demonstrate each scattering sequence independently | 1b, 3b | W3 | Verify · structural enumeration plus Stage 3b tagged physical primary-Q/U comparisons and explicit fallback labels |
+| F4 | State-gated suffixes and terminal control | 1, 3b, 4c | W3 | Build · structural forward/reverse cut specification in Stage 1 (`path.ts`, `reverse-cut.ts`); actual eye walk and U3 fallback qualification at 3b/4c. |
+| F5 | Exclusive ownership across retained and explicit transport | 3a, 3b | W3 | Build · Stage 3a Q-only caustic RHS owns only qualified caustic first response; ordinary D1 direct/sky/bounce unchanged; Stage 3b adds unique first U and mixed terms |
+| F6 | Demonstrate each scattering sequence independently | 1b, 3b | W3 | Verify · structural enumeration then tagged physical comparisons |
 | F7 | No blanket coverage claims | 3c, 6a | W7 | Build · report omissions, unsupported terms and approximation |
 | F8 | Error-bounded angular compression for directional receivers | 4a | W4 | Compare · Stage 4a bins and joint low-rank Nyström compared on 20 held-out views with absolute-dual error bounds; Charlie selects rank-24 low rank with bins-40x20 as qualified comparator |
-| F9 | Separate ordinary and caustic closure scoring, accumulation and continuation eligibility | 3a, 3b | W3 | Build · Stage 3a excludes `B₀`, ordinary sources and ordinary D1 bounce from the caustic RHS; Stage 3b eye walk uses its own sampler/throughput/eligibility, excludes ordinary closure/emission/environment/fog/NEE sources, and returns zero radiance labelled `g3-only-fallback` without inputs |
-| F10 | NEE, emitter, throughput and ordinary-termination audit against G3 | 3b | W3 | Verify · Stage 3b throughput is pre-response β, no ordinary NEE/emitter/environment contribution, G3 ordinary radiance 0.4444 stays independent of zero eye G3-only fallback; roulette unbiased and caps explicit |
-| F11 | Connector state versus retained segment eligibility | 1, 3b | W3 | Build · structural per-link `T` qualification and `C` identity preservation in Stage 1 (`reverse-cut.ts`); Stage 3b shared sheet policy predicates switch retained exchange admission/gap while `C` preserves state (63 connector insertions). |
+| F9 | Separate ordinary and caustic closure scoring, accumulation and continuation eligibility | 3a, 3b | W3 | Build · Stage 3a excludes `B₀`, ordinary sources and ordinary D1 bounce from the caustic RHS; Stage 3b adds extra-walk closure separation |
+| F10 | NEE, emitter, throughput and ordinary-termination audit against G3 | 3b | W3 | Verify · closure remaining sheen, traversal and MIS provenance |
+| F11 | Connector state versus retained segment eligibility | 1, 3b | W3 | Build · structural per-link `T` qualification and `C` identity preservation in Stage 1 (`reverse-cut.ts`); traversal predicate switching at 3b. |
 | F12 | Primary hits and real pixel mask, filtering, fog and response banks | 3c, 6a | W7 | Build · replace whole tile, cover diffuse raster suffixes without overlap |
 | F13 | Joint directional-spectral support for Charlie and coupled receivers | 4a, 4c | W4 | Verify · Stage 4a swapped wavelength/direction, opposite-azimuth, coat and max-attenuation witnesses recorded; 4c integration and real-fixture verification remain |
 
@@ -234,11 +234,11 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
 | H1 | Effective sample size and zero-hit variance | 2c | W2 | Build · occupancy and root-level sum and mean variance |
-| H2 | Independent replicates, covariance | 1, 4c | W4, W5 | Build · structural typed coordinate codec, replicate randomization identity and second-moment upper-triangle/IID covariance laws in Stage 1 (`sampling-plan.ts`, `moments.ts`); statistical independence and full covariance inference at 4c/5a. |
+| H2 | Independent replicates, covariance | 1, 4c | W4, W5 | Build · Stage 1 `sampling-plan.ts`/`moments.ts` identity and covariance laws; Stage 5a 8-replicate covariance has channel correlation 0.950 and full/diagonal linear-combination variance ratio 0.057, gain transform matches direct transformed covariance to 0, single-replicate covariance withheld |
 | H3 | Deterministic bias versus statistical confidence separated | 2c, 6b | W2, W6 | Verify · separate systematic and confidence budgets |
 | H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a | W2, W4 | Build · radii, ESS, z-scores, CIs and floors |
 | H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · matched accuracy and paired total costs |
-| H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · bundles, split histories, shared scrambles and paired edits |
+| H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · Stage 1a coordinate/split identity; Stage 5a correlated 8×8 bundles have ESS diagnostic 64 but measured run-mean variance 5.47× naive IID; shared-scramble correlation 0.950 gives difference variance 0.109× independent scrambles; paired edits use paired differences/bootstrap and ESS is diagnostic only |
 | H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6. |
 | H8 | Independence of design, selection, estimation and external audit | 1a, 6b | W5 | Verify · repeated end-to-end qualification versus conditional intervals |
 
@@ -910,7 +910,6 @@ real fixtures, E11 local vs propagated caustic colour, E12 bounded spectral proj
 spectral-first composition evidence on owner-visible images and E14 real-fixture dispersive
 suffix replay. No Stage 3a/3b/3c, UI, schema, persistence or worker files were changed.
 
-
 ## Stage 3b checkpoint record (2026-12-18)
 
 **Stage 3b candidate scope.** The Stage 3b change adds the distinct reverse eye estimator
@@ -1060,3 +1059,108 @@ presentation and real-fixture U adoption; Stage 5/5b adaptive exchange is untouc
 must consume `traceEyePathSample`, `createCausticQProvider` and `createUReceiverStore` with
 retained-Q/explicit-U tags and fallback labels, preserving the Stage 3a readback contract and
 Stage 1/4a event contracts without a second solver or memory allowance.
+
+## Stage 5a checkpoint record (2026-12-17)
+
+**Implementation.** Adds pure sampling modules `sampling-rqmc.ts`, `sampling-proposal.ts`,
+`sampling-guide.ts`, `sampling-allocation.ts`, `sampling-splitting.ts`,
+`sampling-stratification.ts` and `sampling-inference.ts`, plus the deterministic qualification
+report `stage-5a-qualification.ts`, focused unit tests and the reproduction runner
+`apps/editor/tests/e2e/g4-stage-5a/run.ts`. `forward-rng.ts` dispatches planned `rqmc-prefix`
+roots to the Owen-scrambled Sobol stream; `forward-transport.ts` producer guards remain unchanged
+and keep refusing unqualified RQMC/mixture producer laws. No worker, presentation, D1 operator,
+Stage 3a or Stage 4b integration was added.
+
+**Obligation evidence.** Qualification uses 8 independent randomizations per candidate and
+reports Student-t confidence intervals, paired bootstrap intervals where derived metrics need
+them, and separate systematic bounds. All A5, A6, D1–D10, H2 and H6 obligations are recorded true
+in the report; D10 is conditional on Stage 6b adoption/presentation costs.
+
+- **A5/A6 proposals and portal targeting:** defensive mixtures keep `baseShare ≥ 0.25` and
+  base/mixture ≤ 4 (`maxBaseOverMixture = 4.0`, minimum mixture density 1.99e−2 over 512 probe
+  directions). Tiny-aperture mixture reduces variance 5067.9× against base (MSE 3.89e−5 →
+  7.67e−9); shape cases give disc 7057.7×, rect 1572.1× and annulus 1351.9×; bounds-face mixture
+  reduces MSE 75.7×. Joint two-arches mixture has MSE 1.19e−7 versus base 1.61e−4 and a separate
+  single-target bias bound 9.92e−3. Screened portal geometry mixture reaches 0.6618 visible screen
+  fraction and MSE 5.47e−7 versus base 1.52e−4 (learned mixture 2.08e−5). Overlapping target PDFs
+  sum with absolute error 5.68e−14; disc/rect/annulus normalization errors are 0. A zero-probability
+  learned bin is missed by the bare guide on 0/8 randomizations and detected by the defensive
+  mixture on 8/8. Learned launch guide (256 pilot roots, floor 0.15) gives 0.111× base MSE;
+  learned rough guide (384 pilot roots, 1024 measurement roots, floor 0.1, 8704 B) gives 15.2×
+  reduction over base; a provenance edit makes the stale guide 2.42× worse than a fresh guide.
+- **D1/D2/D3 RQMC and streams:** Owen-scrambled Sobol versus IID at 1024 roots gives smooth MSE
+  ratio 0.0629, rough-indicator ratio 0.00886 and deliberately misaligned higher-dimension control
+  (dimensions 8–11) ratio 4.94. Direction numbers use the Joe–Kuo `new-joe-kuo-6.21201` table for
+  dimensions 1–128 with a deterministic primitive-polynomial extension beyond; Owen scrambling
+  hashes the full higher-bit prefix at each level. Nested prefix MSE decreases 64→256→1024: RQMC
+  smooth 1.52e−2→4.31e−3→1.26e−4, rough 1.35e−4→3.64e−6→9.66e−7. Fixed-dimension,
+  chunk/reorder/restart, lane, split-ancestry, rejection-attempt and independent
+  replicate-scramble invariants are exact; consecutive planned intervals and plan extensions keep
+  bit-identical values with one sequence-level prefix start.
+- **D4/D5 defensive support and density:** `supportGuaranteed` is true with bounded component
+  ratios and tail diagnostics; singular in-plane targets fail closed. All samples match reported
+  densities (max relative error 0).
+- **D6 allocation:** At matched total cost 600 with pilot variances and minima, measured MSE
+  ratio is 0.509 versus fixed equal-cost and 0.117 versus flux-proportional (predicted 0.566 and
+  0.127); tight-budget minima hold. Fixed and flux-proportional remain retired defaults.
+- **D7 learned guides:** Separate training pilot and provenance checks pass; frozen histograms
+  keep positive density floors (`minDensity/uniform = 0.10–0.15`) and stale tables remain
+  supported only by the base share.
+- **D8 splitting:** Declared rough conditional variance selects bounded `K=8` (objective 8.1 →
+  4.95); measured matched-cost MSE ratio 0.676 versus predicted 0.611. Smooth/delta controls stay
+  `K=1`. Independent shared-randomness pilot correlation 0.853 forces `K=1`, while a naive
+  independent `K=8` formula worsens matched-cost MSE 4.28×. Caps refuse or degrade without
+  dropping children.
+- **D9 stratification:** 4×4 source-grid complete bundle versus IID at 64 roots gives smooth ratio
+  0.342, rough-wedge 0.230 and narrow shifted feature 0.570 (gain not assumed to transfer); 2×2
+  gives 0.958/0.409/0.771. Gain ×2.5 scales variance consistently (ratio gap 0.078).
+- **D10 total cost:** Matched-quality deterministic work at a 100000-unit reference block charges
+  setup, pilot/fit, memory and edit rebuilds: total-work ratios are RQMC 0.069, geometry 6.09e−4,
+  learned guide 0.211, splitting 0.696, stratification 0.470 and allocation 0.519. Break-evens are
+  allocation 2086, splitting 6318 and guide 483 roots; learned guides require re-piloting after
+  provenance edits. Paired wall-clock timing is a single-process diagnostic only.
+- **H2/H6 covariance and correlation:** Full 8-replicate covariance has channel correlation 0.950;
+  full versus diagonal linear-combination variance ratio is 0.057; gain-transform covariance matches
+  the direct transformed replicates to 0. Single-replicate covariance is withheld. Correlated
+  8×8 bundles report ESS diagnostic 64 but measured run-mean variance 5.47× naive IID; shared
+  scrambles reduce difference variance to 0.109× independent scrambles; paired edits use paired
+  differences/bootstrap.
+
+**Decision / U5.** Select defensive geometry-guided proposals with `baseShare = 1/4`, bounded
+rough-interface splitting with measured correlation guards, variance-balanced allocation, Owen
+RQMC and source stratification; learned frozen guides are defensive components only for
+rough/unknown geometry. Retire bare target/table-only proposals and fixed/flux-proportional
+allocation defaults; keep IID primary sampling and one continuation as controls. D10 remains
+conditional until Stage 6b measures adoption and presentation cost on real fixtures.
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-5a/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4/sampling-rqmc.test.ts apps/editor/tests/lib/render/g4/sampling-mixture-and-guide.test.ts apps/editor/tests/lib/render/g4/sampling-allocation-and-splitting.test.ts apps/editor/tests/lib/render/g4/sampling-inference.test.ts apps/editor/tests/lib/render/g4/stage-5a-qualification.test.ts
+npm run check -w @portfolio/editor
+npm run check:docs
+npx biome check apps/editor/src/lib/render/g4
+npx vitest run --mode fast apps/editor/tests/lib/render/g4/forward-correctness-controls.test.ts
+git diff --check
+```
+
+**Limitations and downstream handoff.** Evidence uses deterministic synthetic controls, not the
+independent acceptance package, L0 evaluated F2 scenes or production worker measurements. Work
+units and storage bytes are analytical estimates, not Web Worker heap high-water, GPU residency,
+transfer bytes or presentation latency; paired wall-clock timing is single-process diagnostic
+only. Rough guides are fixed-resolution frozen histograms that need re-piloting after provenance
+edits; stale tables are unbiased only through the defensive base share. Splitting evidence uses
+declared normal equicorrelated child models and a shared-randomness pilot correlation; real path
+correlations and rough-interface geometry remain for Stage 5b/5c. Allocation uses a declared
+four-stratum risk/gain model; production regional risk, gains and source flux remain downstream
+inputs. Geometry normalization and portal/bounds reference integration use declared finite grids,
+and systematic bounds are separated from sampling uncertainty. Stage 5b must consume the qualified
+sampling contracts inside adaptive exchange/D2–D4 comparisons while preserving independent
+replicate fields and re-measuring covariance on real rough interfaces. Stage 5c re-verifies U2 and
+combines sampling, reconstruction and propagation on matched controls using replicate-level
+inference and total setup/pilot/rebuild cost. Stage 6a wires selected policies through the existing
+worker, bindings and presenter with IID/no-splitting fallbacks, provenance/edit invalidation and
+simultaneous CPU/GPU residency plus transfer costs. Stage 4c carries full replicate covariance and
+gain transforms into spectral/response comparisons. `forward-transport.ts` producer refusal for
+`rqmc-prefix`/mixture laws, Stage 2c worker contracts and Stage 3a/4b ownership are unchanged.
