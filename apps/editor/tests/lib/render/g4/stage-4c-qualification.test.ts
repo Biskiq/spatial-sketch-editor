@@ -4,6 +4,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runStage4cQualification, type Stage4cReport } from './stage-4c-qualification';
+import { buildStage4cVisualEvidence } from './stage-4c-visual-data';
 
 let report: Stage4cReport;
 
@@ -181,15 +182,63 @@ describe('G4 Stage 4c qualification', () => {
 		expect(u1.angularCosts.bins40x20.bytes).toBeGreaterThan(0);
 		const u3 = report.u3 as Record<string, any>;
 		expect(u3.explicitU.mode).toBe('full-explicit');
+		expect(u3.explicitU.radiance).toHaveLength(3);
+		expect(u3.explicitU.payloadBytes).toBeGreaterThan(0);
 		expect(u3.gatedHybrid.mode).toBe('gated-hybrid');
+		expect(u3.gatedHybrid.radiance).toHaveLength(3);
+		expect(u3.gatedHybrid.explicitU).toHaveLength(3);
+		expect(u3.gatedHybrid.payloadBytes).toBeGreaterThan(0);
 		expect(u3.dispersiveReplay.boundaryFailureRejected).toBe(true);
+		expect(u3.dispersiveReplay.radiance).toHaveLength(3);
+		expect(u3.dispersiveReplay.ownership.retainedQ).toHaveLength(3);
+		expect(u3.dispersiveReplay.stats).toBeDefined();
 		expect(u3.terminal.terminalFallback).toBe(true);
+		expect(u3.terminal.labels).toContain('terminal-depth-cap');
+		expect(u3.terminal.radiance).toHaveLength(3);
+		expect(u3.terminal.omittedMassBound).toBeGreaterThan(0);
+		expect(u3.timing.fullReplayMedianMs).toBeGreaterThan(0);
+		expect(u3.timing.terminalMedianMs).toBeGreaterThan(0);
+		expect(u3.memory.fullReplayPayloadBytes).toBeGreaterThan(u3.memory.terminalPayloadBytes);
+		expect(u3.memory.uStorePayloadBytes).toBeGreaterThan(0);
 		const u4 = report.u4 as Record<string, any>;
-		for (const key of ['lambert', 'coupledDry', 'coupledWetPorous', 'coupledWetNonporous', 'charlie', 'dispersive']) {
+		for (const key of [
+			'lambert',
+			'lambertSpectral',
+			'coupledDry',
+			'coupledSpectral',
+			'coupledWetPorous',
+			'coupledWetNonporous',
+			'charlie',
+			'charlieSpectral',
+			'dispersive',
+		]) {
 			expect(u4.samples[key]).toBeDefined();
 			expect(u4.samples[key].additiveOk).toBe(true);
+			expect(u4.samples[key].qualified).toBe(true);
 			expect(u4.samples[key].gradedSrgb8).toHaveLength(3);
 		}
+		expect(u4.fixture).toContain('crossed 450/520/620 nm spectral fields');
+	});
+
+	it('visual evidence stays matched, gated and explicitly pending owner acceptance', () => {
+		const evidence = buildStage4cVisualEvidence(report);
+		expect(evidence.u1.scenes).toHaveLength(4);
+		expect(evidence.u1.scenes.every((scene) => scene.panels.length === 4)).toBe(true);
+		expect(evidence.u1.matches.prismSpectralFirstVsReportMaxAbs).toBeLessThanOrEqual(1e-12);
+		expect(evidence.u1.matches.prismRgbCollapsedVsReportMaxAbs).toBeLessThanOrEqual(1e-12);
+		expect(evidence.u1.matches.bounceJointVsReportCombinedMaxAbs).toBeLessThanOrEqual(1e-12);
+		expect(evidence.u3.panels).toHaveLength(3);
+		expect(evidence.u3.missing.omittedMassBound).toBeGreaterThan(0);
+		expect(evidence.u3.missing.relativeDisplayLuminanceGap).toBeGreaterThan(0.01);
+		expect(evidence.u4.panels).toHaveLength(9);
+		expect(evidence.u4.panels.filter((panel) => panel.crossedSpectral)).toHaveLength(3);
+		expect(evidence.u4.panels.every((panel) => panel.qualified)).toBe(true);
+		expect(evidence.gates.filter((gate) => !gate.passed)).toEqual([]);
+		expect(evidence.status.ownerAcceptance).toContain('pending');
+		expect(evidence.status.implementation).toContain('complete');
+		expect(evidence.recommendations.u1).toContain('owner acceptance pending');
+		expect(evidence.recommendations.u3).toContain('owner acceptance pending');
+		expect(Object.values(evidence.recommendations.u4).every((entry) => entry.includes('owner acceptance pending'))).toBe(true);
 	});
 
 	it('E9 keeps ordinary D1 RGB and ordinary G3 bit-identical', () => {
@@ -206,7 +255,7 @@ describe('G4 Stage 4c qualification', () => {
 
 	it('states limitations and Stage 5c/6a handoff honestly', () => {
 		expect(report.limitations.some((entry) => entry.includes('smallest') || entry.includes('production D1'))).toBe(true);
-		expect(report.limitations.some((entry) => entry.includes('not real browser screenshots'))).toBe(true);
+		expect(report.limitations.some((entry) => entry.includes('software-rendered contact-sheet'))).toBe(true);
 		expect(report.downstreamHandoff.every((entry) => entry.startsWith('Stage '))).toBe(true);
 		expect(report.downstreamHandoff.some((entry) => entry.includes('Stage 5c'))).toBe(true);
 		expect(report.downstreamHandoff.some((entry) => entry.includes('Stage 6a'))).toBe(true);

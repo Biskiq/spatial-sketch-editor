@@ -2088,15 +2088,46 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 		uPointResolver: (candidate) => resolver.resolve(candidate),
 		uExpectedIdentity: U_IDENTITY,
 	});
-	const terminalSample = traceEyePathSample({
-		ctx: dispCtx,
-		origin: ORIGIN,
-		direction: DIRECTION,
-		sampler: constantSampler(0.99),
-		pixelOwner: 'stage-4c-u3-terminal',
-		qProvider: dispQProvider,
-		maxDepth: 1,
-	});
+	const traceTerminalSample = () =>
+		traceEyePathSample({
+			ctx: dispCtx,
+			origin: ORIGIN,
+			direction: DIRECTION,
+			sampler: constantSampler(0.99),
+			pixelOwner: 'stage-4c-u3-terminal',
+			qProvider: dispQProvider,
+			maxDepth: 1,
+		});
+	const terminalSample = traceTerminalSample();
+	const traceReplaySample = () =>
+		traceEyePathSample({
+			ctx: dispCtx,
+			origin: ORIGIN,
+			direction: DIRECTION,
+			sampler: constantSampler(0.5),
+			pixelOwner: 'stage-4c-u3-replay',
+			qProvider: dispQProvider,
+			dispersiveReplay: {
+				quadrature: quadrature64,
+				incoming: witness64.incoming,
+				suffix: witness64.suffix,
+			},
+		});
+	const medianMs = (run: () => unknown, warmup = 2, repeats = 7): number => {
+		for (let i = 0; i < warmup; i += 1) run();
+		const samples: number[] = [];
+		for (let i = 0; i < repeats; i += 1) {
+			const start = performance.now();
+			run();
+			samples.push(performance.now() - start);
+		}
+		samples.sort((a, b) => a - b);
+		return samples[Math.floor(samples.length / 2)]!;
+	};
+	const payloadBytes = (value: unknown): number =>
+		new TextEncoder().encode(JSON.stringify(value)).byteLength;
+	const fullReplayTraceMs = medianMs(traceReplaySample);
+	const terminalTraceMs = medianMs(traceTerminalSample);
 	const u3 = {
 		explicitU: {
 			mode: explicitUOnlySample.mode,
@@ -2106,19 +2137,28 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 				explicitUOnlySample.labels.includes('explicit-u-fallback') ||
 				explicitUOnlySample.labels.includes('explicit-u-only'),
 			contributionCount: explicitUOnlySample.contributions.length,
+			radiance: explicitUOnlySample.radiance,
+			payloadBytes: payloadBytes(explicitUOnlySample),
 		},
 		gatedHybrid: {
 			mode: gatedHybridSample.mode,
 			labels: gatedHybridSample.labels,
 			qualified: gatedHybridSample.qualified,
 			retainedQ: gatedHybridSample.ownership.retainedQ,
+			explicitU: gatedHybridSample.ownership.explicitU,
+			radiance: gatedHybridSample.radiance,
 			contributionCount: gatedHybridSample.contributions.length,
+			payloadBytes: payloadBytes(gatedHybridSample),
 		},
 		dispersiveReplay: {
 			replayedLabels: replayedEyeSample.labels,
 			replayedQualified: replayedEyeSample.qualified,
+			radiance: replayedEyeSample.radiance,
+			ownership: replayedEyeSample.ownership,
+			stats: replayedEyeSample.stats,
 			boundaryLabels: boundaryEyeSample.labels,
 			boundaryQualified: boundaryEyeSample.qualified,
+			boundaryRadiance: boundaryEyeSample.radiance,
 			boundaryFailureRejected:
 				!boundaryEyeSample.qualified &&
 				boundaryEyeSample.labels.includes('dispersive-eye-suffix-replay-required'),
@@ -2129,8 +2169,22 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			qualified: terminalSample.qualified,
 			terminalFallback: terminalSample.fallback.terminal,
 			omittedMassBound: terminalSample.termination.omittedMassBound,
+			radiance: terminalSample.radiance,
+			ownership: terminalSample.ownership,
+			stats: terminalSample.stats,
 		},
-		note: 'Explicit U fallback, gated hybrid, dispersive replay vs RGB-boundary fail-closed fallback and terminal-depth cap are exercised on real V1 fixtures.',
+		timing: {
+			fullReplayMedianMs: fullReplayTraceMs,
+			terminalMedianMs: terminalTraceMs,
+			method: 'median of 7 warmed in-process traceEyePathSample calls on the real V1 fixture (CPU wall time, not GPU or production frame timing)',
+		},
+		memory: {
+			fullReplayPayloadBytes: payloadBytes(replayedEyeSample),
+			terminalPayloadBytes: payloadBytes(terminalSample),
+			uStorePayloadBytes: payloadBytes(u3LambertStore.store),
+			method: 'UTF-8 JSON payload bytes of the returned sample record and real V1 U store (deterministic payload accounting, not peak hardware memory)',
+		},
+		note: 'Explicit U fallback, gated hybrid, dispersive replay vs RGB-boundary fail-closed fallback and terminal-depth cap are exercised on real V1 fixtures with radiance, timing and payload accounting.',
 	};
 
 	// ------------------------------------------------------------- U4 attribution + owner-visible linear vs graded
@@ -2168,9 +2222,39 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			linearRgb: [0.4, 0.5, 0.6],
 		},
 	];
+	const spectralUEvent = (family: DiffuseResponseFamily): readonly UReceiverIncidentEvent[] =>
+		[
+			{ wavelengthNm: 450, mu: 0.86, phi: 0.2 },
+			{ wavelengthNm: 520, mu: 0.72, phi: 1.1 },
+			{ wavelengthNm: 620, mu: 0.58, phi: 2.3 },
+		].map(({ wavelengthNm, mu, phi }) => ({
+			eventId: `u4-${family}-${wavelengthNm}`,
+			sourceId: `source-${family}-spectral`,
+			family,
+			side: 'front',
+			direction: makeDir(mu, phi),
+			power: 100,
+			kind: 'spectral',
+			wavelengthNm,
+			measure: 100,
+		}));
 	const u4Samples = {
 		lambert: makeUFSample(lambertUDesc, LAMBERT_SHADING, rgbUEvent('lambert-uncoupled')),
+		lambertSpectral: makeUFSample(
+			makeUDesc({ id: 'u4-lambert-spectral', family: 'lambert-uncoupled', spectral: SPECTRAL_MODEL }),
+			LAMBERT_SHADING,
+			spectralUEvent('lambert-uncoupled'),
+		),
 		coupledDry: makeUFSample(coupledDryDesc, COUPLED_SHADING, rgbUEvent('coupled-dielectric-diffuse')),
+		coupledSpectral: makeUFSample(
+			makeUDesc({
+				id: 'u4-coupled-spectral',
+				family: 'coupled-dielectric-diffuse',
+				spectral: SPECTRAL_MODEL,
+			}),
+			COUPLED_SHADING,
+			spectralUEvent('coupled-dielectric-diffuse'),
+		),
 		coupledWetPorous: makeUFSample(
 			makeUDesc({
 				id: 'u4-coupled-wet-porous',
@@ -2190,6 +2274,15 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 			rgbUEvent('coupled-dielectric-diffuse'),
 		),
 		charlie: makeUFSample(charlieDesc, CHARLIE_SHADING, rgbUEvent('charlie-sheen-layered')),
+		charlieSpectral: makeUFSample(
+			makeUDesc({
+				id: 'u4-charlie-spectral',
+				family: 'charlie-sheen-layered',
+				spectral: SPECTRAL_MODEL,
+			}),
+			CHARLIE_SHADING,
+			spectralUEvent('charlie-sheen-layered'),
+		),
 		dispersive: replayedEyeSample,
 	};
 	const u4 = Object.fromEntries(
@@ -2232,9 +2325,9 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 	);
 	const u4Report = {
 		fixture:
-			'real V1 floor eye samples per material family + real V1 dispersive slab eye sample (deterministic ordinary control term [0.2, 0.18, 0.15])',
+			'real V1 floor eye samples per material family (RGB and crossed 450/520/620 nm spectral fields) + real V1 dispersive slab eye sample (deterministic ordinary control term [0.2, 0.18, 0.15])',
 		samples: u4,
-		note: 'Per-term attribution (ordinary/retainedQ/explicitU/combined) stays separate from grading; the ordinary term is a fixed control contribution, and linear vs graded sRGB8 controls are deterministic owner-visible values, not screenshots.',
+		note: 'Per-term attribution (ordinary/retainedQ/explicitU/combined) stays separate from grading; crossed spectral fields cover Lambert, coupled dielectric diffuse and Charlie; the ordinary term is a fixed control contribution, and linear vs graded sRGB8 values are matched by software-rendered contact-sheet evidence in docs/qa/g4-stage-4c.',
 	};
 
 	// ------------------------------------------------------------- U1 factorial
@@ -2941,16 +3034,16 @@ export async function runStage4cQualification(): Promise<Stage4cReport> {
 		obligations,
 		limitations: [
 			'Stage 4c stays pure integration and qualification: production D1 RGB remains the single production solver, no worker/options auto-activation, Grand Hall acceptance, UI chrome or saved schema is added.',
-			'U1 records measured evidence on matched real fixtures but leaves the visible colour policy decision (U1) to the owner; no numerical winner is chosen.',
+			'U1 records measured evidence on matched real fixtures plus software-rendered contact-sheet evidence in docs/qa/g4-stage-4c but leaves the visible colour policy decision (U1) to the owner; implementation is complete and owner acceptance is pending, with no numerical winner chosen by the harness.',
 			'Dispersive eye-suffix replay is opt-in and requires valid common-node quadrature/spectral receiver data; its V1 slab fixture uses deterministic spectral field/suffix functions as receiver data.',
 			'Signed spectral narrowband responseByCell is rejected fail-closed by the Stage 3a Q-only RHS (nonnegative physical irradiance); the owner-visible signed path is demonstrated through local Q/U + composition + labeled E2 display projection and through spectralFirst publication runtime round-trip with signed responseByCell (non-spectralFirst remains fail-closed).',
-			'U4 owner-visible controls are deterministic numeric linear/graded sRGB8 values, not real browser screenshots; no WebGPU/browser claim is made.',
+			'U4 owner-visible controls are deterministic numeric linear/graded sRGB8 values paired with software-rendered contact-sheet panels in docs/qa/g4-stage-4c; the render path is the existing product WebGL2 offscreen renderer on headless Chromium SwiftShader software WebGL2, not hardware-GPU or WebGPU qualification.',
 			'Wet-film admission covers the C2 coupled dielectric diffuse family at full coverage only; partial coverage remains on the Stage 4b bridge and dry coat/sheen/anisotropy combinations fail closed.',
 			'Charlie non-separable fail-closed and lowrank-24 vs bins-40x20 selection are qualified on the RGB/monochromatic fixtures; narrowband spectral-first Charlie remains bounded-field evidence rather than a production default.',
 		],
 		downstreamHandoff: [
 			'Stage 5c (U2): adaptive sampling x reconstruction x propagation wiring and full mode matrix stay out of Stage 4c; use the U1 factorial cells and H2 covariance/gain transform evidence as inputs.',
-			'Stage 6a/6b: production worker/options auto-activation, Grand Hall acceptance, owner-visible UI chrome and saved schema changes remain downstream; present U4 numeric linear/graded controls as owner-visible reference.',
+			'Stage 6a/6b: production worker/options auto-activation, Grand Hall acceptance, owner-visible UI chrome and saved schema changes remain downstream; present the U4 numeric linear/graded controls and docs/qa/g4-stage-4c contact sheets as owner-visible reference pending owner acceptance.',
 		],
 	};
 }
