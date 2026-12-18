@@ -62,7 +62,6 @@ Every premature downstream module from the `f3df22576` baseline remains deleted 
   - Speculative response span and family validators (`response.ts`, `response-types.ts`, `response-output.ts`, `response-span.ts`) → Stage 3/4a
   - Area-declaration overlap admission (`overlap.ts`) → Stage 2b/3a/5b
   - Placeholder D1 operator lease and factor cache (`operator.ts`, `operator-validation.ts`) → Stage 3a
-  - Physical publication, composition policy and pixel ownership (`composition-policy.ts`, `publication-binding.ts`, `publication.ts`) → Stage 3c
   - Parallel worker message parser, attempt rotation and completion state machine (`protocol.ts`, `protocol-lifecycle.ts`, `protocol-tokens.ts`) → Stage 2c in existing `optics/protocol.ts`
   - Prospective render-purpose / playback masks (`coverage.ts`) and speculative downstream lifetime matrix (`lifetime.ts`, `lifetime-types.ts`, `lifetime-matrix.ts`) → Stage 2c/3c
   - Production experiment manifests (`experiment-definitions.ts`, `experiments.ts`) → moved to planning documentation below (`Stage 2c/3c feasibility bounds`)
@@ -72,6 +71,11 @@ Every premature downstream module from the `f3df22576` baseline remains deleted 
   serve the Stage 3b eye estimator and tests; eye walk/transport (`eye-walk.ts`,
   `eye-transport.ts`) and the primary Q readback provider (`q-receiver.ts`) are Stage 3b
   additions.
+- **Re-entered at Stage 3c with qualified consumers:** physical publication, versioned
+  binding, composition policy and pixel ownership (`composition-policy.ts`,
+  `publication.ts`, `publication-binding.ts`) now serve the opt-in Stage 3c Host/Stage
+  overlay path, shared capacity ledger and W7 qualification, with focused unit/integration
+  tests and the `apps/editor/tests/e2e/g4-stage-3c/run.ts` runner.
 - **Architectural guard (retired in Lean Engineering P3):** the G4 Stage 1a retirement boundary
   guard was retired; the withdrawn-module inventory above remains the reference for API re-entry.
 
@@ -103,8 +107,11 @@ a human Stage 1 exit review after Stage 1b.
 | Explicit directional U store, validation & exact evaluation | Stage 3b | `createUReceiverStore`, `queryUReceiver`, `evaluateExactResponse`, `createV1UReceiverHitResolver`, support/chart geometry validators | 3b | Simple non-backtracking support, barycentric triangle-domain binding, S1 chart continuity, generation/leaf identity, event/family/source validation before sampled-zero; exact per-source RGB and spectral response | Missing/empty/unsampled evidence fabricating zero; stale identity or Q-class response admitted; support mismatch returning a response | `witnessed` | `u-receiver.test.ts`, `stage-3b-q-receiver.test.ts`, `stage-3b-qualification.ts` | `evidence-unavailable` / `invalid` / `withheld` with explicit reason |
 | Reverse eye walk, state-gated suffixes & connectors | Stage 3b | `stepEyeWalk`, `evaluateEyeWalkWord`, sheet policy predicates | 3b | W3 words and both `T` policies match Stage 1 `stepReverseCut`; 63/63 `C` insertions preserve state; sheet policy switches admission/gap | Gated U, duplicated Q, dropped connector state or sheet policy divergence from Stage 1 | `witnessed` | `stage-3b-eye-walk.test.ts`, `stage-3b-qualification.ts` | Refuse unqualified traversal / withhold unsupported policy |
 | Primary Q provider, tagged eye contributions & explicit fallback | Stage 3b | `createCausticQProvider`, `queryCausticQAtHit`, `traceEyePathSample` | 3b | Stage 3a world-domain `H_Q = (ρE + bounce)/π` from real Stage 2c→3a RHS→D1→world readback/field pipeline (22 cells; eye-Q residual 0), exact isolated/unequal/feedback/black controls, lab-domain/malformed/stale/provisional/withheld/off/coverage fail-closed (provisional unqualifies eye sample, explicit U expected identity required), exclusive retained-Q/explicit-U tags, owner off/double linearity, G3 separation, real thin-sheet T traversal, unbiased thin-sheet-cavity roulette, and labelled terminal/fallback/spectral boundaries | Second solver, ordinary NEE/emitter contribution, silent omission, untagged/double ownership or fallback without label | `witnessed` | `stage-3b-q-receiver.test.ts`, `stage-3b-eye-transport.test.ts`, `stage-3b-qualification.test.ts`, `apps/editor/tests/e2e/g4-stage-3b/run.ts` | Explicit `q-unavailable:*`, `missing-response:*`, `explicit-u-fallback`, `g3-only-fallback` or terminal fallback labels |
+| Composition policy, exclusive pixel ownership & F7 coverage | Stage 3c | `composeCausticSample`, `filterFractionalComposition`, `resolvePixelOwnership`, `tileReplacesRasterSuffix`, `checkAdditiveChannels` | 3c | Separate linear `ordinary`/`retainedQ`/`explicitU`/`combined` channels additive to `1e-12` (W7 max error 4.44e−16), whole-tile raster suffix replacement with no overlap, single fog application, native 2×2 vs capped 5/5 ownership and fractional mask/surface/foreground-slat boundaries; explicit provisional-Q/dispersive controls stay unqualified | Overlapping D1 suffix, double fog, blanket qualified claim, renormalized soft alpha or unlabelled omission/refusal | `witnessed` | `stage-3c-composition-policy.test.ts`, `stage-3c-qualification.ts`, `apps/editor/tests/e2e/g4-stage-3c/run.ts` | Explicit `no-d1`, `closure-miss`, `g3-only-fallback`/`no-g4`, `refused-path`, provisional and dispersive labels; fall back to ordinary G3/D1 |
+| Physical publication, versioned binding & capacity release | Stage 3c | `buildCausticPublication`, `createCausticPublicationBinding`, `createCausticTraceRuntime`, shared `optics/capacity.ts` ledger | 3c | Immutable version with cloneable trace payload, grading-independent attribution, dependency pinning of lens/roughness/size/spectrum; each edit invalidates synchronously with zero ghost frames, zero overlay bytes and `{cpu:0,gpu:0}` capacity; stale/released/withheld states clear synchronously; release/dispose clears bytes and leases | Stale publication accepted, dependency edit silently rebinding, ghost frame after clear, second capacity allowance or leaked overlay bytes | `witnessed` | `stage-3c-publication.test.ts`, `stage-3c-host-stage.test.ts`, `apps/editor/tests/e2e/g4-stage-3c/run.ts` | Synchronous `clear()`/`withhold` with labels `g3-only-fallback`, `no-g4`, `path-invalidated`; ordinary G3/D1 fallback |
+| Stage/overlay opt-in integration, Preview isolation & W7 Cabinet qualification | Stage 3c | `transport/host.ts`, `stage.ts`, `overlay.ts`, `world-g3.svelte.ts`, skylight/reflection seams, `stage-3c-qualification.ts` | 3c | Real host passes on Cabinet (primary Q 16.64608, diffuse floor 27.52438, straight pane 79.84412, indirect 9.29432, remote bounce 5.31178 with zero-local cell-16 bounce witness, sharp metal 8.26603), clean qualified diffuse-floor and straight-pane passes, 934→816 foreground-slat ownership drop, all 14 W7 gates true, exact float32 ordinary G3 identity and zero baseline repeat delta, Preview isolation, LF3/Artwork/P7/marks preserved; raw WebGL2 contract passes and WebGPU unavailability is recorded | Stage/Preview overlay leak, altered ordinary G3 when G4 off/absent, leaked caustic into Preview/marks/grading, fake WebGPU evidence | `witnessed` | `stage-3c-host-stage.test.ts`, `stage-3c-qualification.test.ts`, `apps/editor/tests/e2e/g4-stage-3c/run.ts` | Opt-out/absent G4 preserves ordinary G3/D1; explicit backend limitation recorded |
 | Adaptive physical exchange, conservative transfer, D2/D4 and U6 judgement (G1–G9, I5, U6) | Stage 5b (`adaptive-exchange.ts`, `adaptive-attribution.ts`, `adaptive-residual.ts`) | Real V1 triangles, bounded physical splits from flux/material/near-field/visibility signals, conservative transfer, fine residual on the frozen D1 operator, D2/D4 comparisons, selective invalidation and canonical prototype attribution | 5b | Reference refinement 0.125→0.1 m ordering stable; accuracy gate passes; total-ray/memory/triangle budgets pass; strict total-cost gate fails on sweeps and contraction q (U6 conditional); cold parity exact; D4 guards and certificate; corrected prototype variance and trigger invariant to occurrence count | Area loss, nonconservative transfer, wrong-owner seam, non-reciprocal row sum, stale target accepted, occurrence-count trigger, D4 fallback, unmeasured cost claim | `witnessed` | `stage-5b-qualification.ts`, `stage-5b-qualification.test.ts`, `apps/editor/tests/e2e/g4-stage-5b/run.ts`, Stage 5b programme record | Withhold adaptive plan/transfer/assembly; retain uniform 0.5 m/matched and D1 ordinary controls with `assemblies: 'off'` |
-| Reconstruction, clipped overlap, D1 operator, U eval, response spans, publication | Stages 2b, 3a–3c, 4a–4c | Real consumers over retained incident measure | 2b–4c | W2, W3, W4, W6, W7 gates per [programme](./g4-programme.md#qualification-contract) | Area loss, double reflection, duplicate primary, out-of-span projection | `withdrawn` (from 1a) | Re-enters with first qualified consumer | Explicit fallback / ordinary G1–G3 + D1 |
+| Reconstruction, clipped overlap, D1 operator, U eval, response spans | Stages 2b, 4a–4c | Real consumers over retained incident measure | 2b–4c | W2, W3, W4, W6, W7 gates per [programme](./g4-programme.md#qualification-contract) | Area loss, double reflection, duplicate primary, out-of-span projection | `withdrawn` (from 1a) | Re-enters with first qualified consumer | Explicit fallback / ordinary G1–G3 + D1 |
 
 ## Remaining limitations (explicit Stage 1 scope)
 
@@ -242,6 +249,59 @@ a human Stage 1 exit review after Stage 1b.
   memory allowance. Reproduction:
   `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-2c/run.ts`
   and `npx vitest run --mode fast apps/editor/tests/lib/render/g4 apps/editor/tests/lib/render/optics`.
+- **Stage 3c candidate scope and measured limitations (2026-12-18):** Stage 3c re-enters
+  `composition-policy.ts`, `publication.ts` and `publication-binding.ts`; adds opt-in
+  Host/Stage/overlay integration (`transport/host.ts`, `stage.ts`, `overlay.ts`,
+  `world-g3.svelte.ts`) and skylight/world-reflection seams; adds W7 Cabinet qualification
+  (`stage-3c-qualification.ts`), runner `apps/editor/tests/e2e/g4-stage-3c/run.ts` and
+  focused tests (`stage-3c-*.test.ts`). It preserves ordinary G3/D1 when G4 is
+  absent/off, `PRODUCTION_DIFFUSE_OPTIONS`, saved schemas and UI; adds no second
+  solver/operator/worker/capacity allowance and does not pull in Stage 4c/5c/6a. Measured
+  evidence: W7 Cabinet real Stage 3a witness readback/field (22 cells, qualified, bounce
+  ratio 0.048287, 171354 published bytes) through real host passes gives primary Q 16.64608
+  (702 owned px, 697/5 qualified/refused), diffuse-floor primary 27.52438 (972 owned,
+  972/0 clean qualified), straight pane 79.84412 (934 owned, 934/0 clean qualified),
+  indirect 9.29432 (357), remote bounce 5.31178 (972; targeted `v1-cell-16` center witness
+  `localExitance=[0,0,0]`, `bounceExitance=[0.00562292,…]`, `radiance=[0.00178983,…]`),
+  sharp mixed metal 8.26603 (231); max additive error 4.44e−16 and owned-channel error
+  1.18e−7; jittered diffuse edge and foreground slat fractional exclusions
+  (`surfaceBoundary=1`/`zeroCoverage=1`, `foregroundOccluder=1`) with slat owned `816` vs
+  straight `934` (Q `78.32596`); lens/roughness/size/spectrum edits each clear synchronously
+  with zero ghost frames, zero overlay bytes and `{cpu:0,gpu:0}`; native 2×2 owns `960` vs
+  capped 5/5 `858` with conservative partial ownership; `no-d1` and `closure-miss` own
+  `433` px with Q `0`, `no-g4`/`g3-only`, `refused-path`, provisional-Q and
+  dispersive-boundary controls all label explicitly and stay unqualified where required;
+  Stage valid→invalid shows overlay `6144 B`/capacity `{gpu:6144,cpu:171354}`, then
+  `overlayVisibleAfterEdit=false`, zero texture/overlay bytes, zero ghost frames and
+  ordinary fallback, Preview scenes do not leak either overlay, dispose leaves
+  `{cpu:0,gpu:0}` and zero leases; linear vs graded terms stay physical-version invariant
+  with shoulder highlight calibrated `[243,188,137]` vs graded `[237,182,133]`;
+  preservation passes ordinary G3 float64-vs-float32 rounding delta 5.84e−8, exact float32
+  ordinary identity on all 238 shared owned pixels (0 mismatches), zero difference between
+  two G4-absent baseline runs, G1/G2 384 owned px with G4 absent, LF3 1 room `[3,1.5,2.5]`
+  area 30, Artwork frame-only, P7 emission `[0.25,0.5,0.125]`, marks 200/59744 B/layer mask
+  16/Stage masks `[0,2,4]` vs `[2]`. All 14 W7 gates pass and 30 Stage 3c focused tests
+  pass (120 across the 13-file Stage 3c + G3 transport + presentation suite). Backend:
+  headless Chromium
+  `153.0.8010.12` passes a real raw WebGL2 compile/link/clear/triangle/readback contract
+  (`glError=0`, deterministic), but WebGPU is unavailable (`navigator.gpu` false, no
+  adapter) and production Stage/Preview canvases are not booted; this limitation is
+  recorded rather than extrapolated. Limits: deterministic single-run fixture
+  qualification, declared test-only zero-diffuse closure fixture (`cabinetClosureSource`)
+  so the host takes its D1-available branch without re-solving D1, controlled lifecycle
+  client for Stage/Preview transitions and isolation, the thin wall and foreground slat are
+  zero-reflectance geometric occluders in the Cabinet shading fixture (only floor/box carry
+  Q receiver bindings), uncovered-Q edge pixels carry `refused-path`/`qualified-false`, and
+  no independent acceptance, paired convergence or WebGPU/canvas parity evidence.
+  `filterFractionalComposition` and `tileReplacesRasterSuffix` are qualified policy
+  contracts tested in unit/W7 controls, not per-pixel runtime paths inside
+  `host.ts`/`overlay.ts` yet. Stage 4c handoff: wet/Charlie adoption, physical dispersive
+  suffix replay and real-fixture U; Stage 6a handoff: adaptive exchange wiring, full mode
+  matrix, provenance invalidation and residency costs; when live `DiffuseHost.closure()`
+  replaces the test-only zero-diffuse `cabinetClosureSource`, ordinary G3's `ctx.closure`
+  MUST read ordinary-only D1 exitance (`B_ordinary / pi`), never combined `B_combined / pi`,
+  to prevent double-counting caustic bounce. Reproduction:
+  `npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-3c/run.ts`.
 - **Stage 3b candidate scope and measured limitations (2026-12-18):** Stage 3b adds
   `eye-transport.ts`, `eye-walk.ts`, `q-receiver.ts` and the re-entered explicit U evaluator
   and store (`u-receiver*.ts`) with Stage 3b tests and `tests/e2e/g4-stage-3b/run.ts`. It
@@ -421,16 +481,19 @@ a human Stage 1 exit review after Stage 1b.
 
 ## Stage 2c/3c feasibility bounds (planning specification, not production code)
 
-Withdrawn from `apps/editor/src/lib/render/g4/` and retained here as planning hypotheses for
-Stages 2c and 3c (no timing, residency or quality claim is made in Stage 1):
+Stage 2c bounds remain planning hypotheses; Stage 3c modules have re-entered with qualified
+consumers as recorded in the Stage 3c candidate scope above, and the historical 4-case
+planning bounds are superseded by the measured W7 qualification runner:
 
 - **Bounds:** deterministic seeds, viewport ≤ 320×320 (default 160×90), finite caps ≤ 2048 roots
   and ≤ 64 MiB incremental optical budget, `scheduledCiGate: false`,
   `wallClockThresholdIsCorrectnessGate: false`, `suspendedComprehensiveBenchmark: true`.
 - **Stage 2c (7 cases):** progressive complete publication; cancellation after pilot, split, solve,
   rebin, transfer and before install; chunk invariance and rollback/release; first-pass validity.
-- **Stage 3c (4 cases):** WebGPU and forced WebGL2 vertical slices; real pixel replacement;
-  protection of captures, shadows, Artwork and marks; exclusive-vs-duplicate negative control.
+- **Stage 3c (4 planned cases, re-entered in Stage 3c):** the measured W7 runner now covers
+  real pixel replacement, capture/shadow/Artwork/marks protection, exclusive-vs-duplicate
+  ownership controls, Preview isolation and a raw WebGL2 contract; WebGPU remains an
+  explicitly recorded environment limitation.
 - **Required measurement kinds across the manifest union:** first useful illumination,
   accepted-edit recovery, settling and concurrent D1/G3 contention (each with explicit start/end
   markers and cap key; `correctnessGate: false`).

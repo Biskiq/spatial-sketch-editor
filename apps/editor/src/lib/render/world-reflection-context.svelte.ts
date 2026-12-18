@@ -235,6 +235,7 @@ export function provideWorldReflections(
 			}
 			skylightIllumination = field;
 		},
+		options.caustic,
 	);
 
 	/**

@@ -4,6 +4,7 @@
 	import type { SceneExposureHold, SceneSkySource } from '@portfolio/project-model/units';
 	import { provideWorldReflections } from './world-reflection-context.svelte';
 	import type { SkylightPublication } from './skylight/publication.svelte';
+	import type { CausticStageSource } from './g4/publication-binding';
 
 	let {
 		layout,
@@ -12,6 +13,7 @@
 		previewing = false,
 		transfer = false,
 		publication = undefined,
+		caustic = undefined,
 		children
 	}: {
 		layout: CompiledLayoutGeometry;
@@ -23,6 +25,8 @@
 		transfer?: boolean;
 		/** The environment hand-off, when the owner created the resolved environment. */
 		publication?: SkylightPublication;
+		/** Opt-in Stage 3c caustic publication; absence keeps ordinary G3/D1. */
+		caustic?: CausticStageSource;
 		children: Snippet;
 	} = $props();
 
@@ -34,7 +38,8 @@
 			exposureHold: () => exposureHold,
 			previewing: () => previewing,
 			// svelte-ignore state_referenced_locally
-			publication
+			publication,
+			caustic
 		}
 	);
 </script>
