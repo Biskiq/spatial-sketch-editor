@@ -619,7 +619,15 @@ function stageTransitionControl(witness: Awaited<ReturnType<typeof loadStage3cWi
 async function backendProbe() {
 	try {
 		const { chromium } = await import('playwright');
-		const browser = await chromium.launch({ headless: true });
+		const browser = await chromium.launch({
+			headless: true,
+			args: [
+				'--use-gl=angle',
+				'--use-angle=swiftshader',
+				'--enable-unsafe-swiftshader',
+				'--ignore-gpu-blocklist',
+			],
+		});
 		const page = await browser.newPage();
 		const probe = await page.evaluate(async () => {
 			let webgpuSupported = false;
