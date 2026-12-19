@@ -1,0 +1,1358 @@
+{
+  "schema": "g4-ws4a-mounted-lifecycle-summary/v1",
+  "source": "mounted.json",
+  "git": {
+    "start": {
+      "capturedAt": "2026-12-19T20:05:23.450Z",
+      "gitCommit": "6e06dd00a6574abd9b49ea9f1b8d84b4440dc734",
+      "gitBranch": "feat/g4-stage-6b-ws4a-lifecycle-reuse",
+      "worktreeDirty": true,
+      "trackedDirtyPaths": [
+        " M docs/qa/g4-stage-6b/evidence/ws4a/baseline-comparison.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-1.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-2.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-3.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-1.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-2.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-3.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/run-environment.txt",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/ws4a-qualification.json"
+      ],
+      "untrackedPaths": [],
+      "trackedSourceDirty": false,
+      "trackedSourceDirtyPaths": [],
+      "evidenceOutputsDirty": true
+    },
+    "end": {
+      "capturedAt": "2026-12-19T20:16:31.165Z",
+      "gitCommit": "6e06dd00a6574abd9b49ea9f1b8d84b4440dc734",
+      "gitBranch": "feat/g4-stage-6b-ws4a-lifecycle-reuse",
+      "worktreeDirty": true,
+      "trackedDirtyPaths": [
+        " M docs/qa/g4-stage-6b/evidence/ws4a/baseline-comparison.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-1.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-2.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-3.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-1.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-2.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-3.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/run-environment.txt",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-baseline-preview.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-baseline-stage.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-preview.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-stage.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgpu-telemetry-baseline-preview.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgpu-telemetry-baseline-stage.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgpu-telemetry-preview.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/webgpu-telemetry-stage.json",
+        " M docs/qa/g4-stage-6b/evidence/ws4a/ws4a-qualification.json"
+      ],
+      "untrackedPaths": [],
+      "trackedSourceDirty": false,
+      "trackedSourceDirtyPaths": [],
+      "evidenceOutputsDirty": true
+    }
+  },
+  "gates": {
+    "total": 340,
+    "passed": 340,
+    "failed": 0
+  },
+  "failures": [],
+  "backends": {
+    "webgpu": {
+      "initialSettle": {
+        "settled": true,
+        "elapsedMs": 96425,
+        "hideSeen": false,
+        "stageSettledAtMs": 96425,
+        "previewSettledAtMs": 95671
+      },
+      "noDielectricJourney": {
+        "settled": true,
+        "elapsedMs": 53106,
+        "hideSeen": {
+          "stage": true,
+          "preview": true
+        },
+        "epochChanged": {
+          "stage": true,
+          "preview": true
+        },
+        "stageSettledAtMs": 53106,
+        "previewSettledAtMs": 52500,
+        "wrongEpochDelta": 0
+      },
+      "skyEditJourney": {
+        "settled": true,
+        "elapsedMs": 52909,
+        "hideSeen": {
+          "stage": true,
+          "preview": true
+        },
+        "epochChanged": {
+          "stage": true,
+          "preview": true
+        },
+        "stageSettledAtMs": 52909,
+        "previewSettledAtMs": 51243,
+        "wrongEpochDelta": 0
+      },
+      "interaction": {
+        "hiddenAtBurstEnd": {
+          "shown": false,
+          "shownEpoch": null,
+          "epochKey": "world:1:22:19:41",
+          "lastPassAt": 225431.20000004768,
+          "g3Requested": 3,
+          "g3Published": 12,
+          "g3Cancelled": 0,
+          "g3Superseded": 0
+        },
+        "causticLifecycle": {
+          "startsBefore": 3,
+          "startsAfter": 3,
+          "startsDelta": 0,
+          "reusedDelta": 0,
+          "outcomeReusedDelta": 0,
+          "publishedDelta": 0,
+          "withheldDelta": 0,
+          "retainedOutcome": "withheld",
+          "retainedProduct": false,
+          "lastStatus": "withheld",
+          "lastReason": "ordinary-partition-unqualified",
+          "route": "d1-coupled",
+          "receiverGeometryCache": {
+            "builds": 1,
+            "reuses": 0,
+            "invalidations": 0,
+            "releases": 0,
+            "residentBytesModeled": 4629616,
+            "residentKey": "[\"world:1:16:11:27\",\"v1-geom:28:2f927f46aaa46c8c\",0.5,0.5,8192]",
+            "lastProof": {
+              "contract": "g4-lifecycle-dependencies/v1",
+              "artifact": "receiver-geometry",
+              "key": "[\"world:1:16:11:27\",\"v1-geom:28:2f927f46aaa46c8c\",0.5,0.5,8192]",
+              "priorKey": "[\"world:1:16:11:27\",\"v1-geom:28:2f927f46aaa46c8c\",0.5,0.5,8192]",
+              "currentKey": "[\"world:1:16:11:27\",\"v1-geom:28:2f927f46aaa46c8c\",0.5,0.5,8192]",
+              "verified": true,
+              "matched": [
+                "epoch",
+                "sceneDigest",
+                "patchSizeM",
+                "cellSizeM",
+                "maxLeaves"
+              ],
+              "changed": [],
+              "outcome": "reusable",
+              "reason": "built-bound-to-dependencies"
+            }
+          }
+        },
+        "interactionToValid": {
+          "stageFinalPassAfterBurstEndMs": 24486,
+          "stageOverlayPresentedAfterBurstEndMs": 24487,
+          "previewFinalPassAfterBurstEndMs": 24509,
+          "previewOverlayPresentedAfterBurstEndMs": 24511,
+          "stagePresentationFramesDelta": 4,
+          "stageFinalPassesDelta": 1,
+          "stageRequestedDelta": 1,
+          "stageCancelledDelta": 0,
+          "stageSupersededDelta": 0
+        },
+        "settle": {
+          "settled": true,
+          "elapsedMs": 24620,
+          "stageSettledAtMs": 24620,
+          "previewSettledAtMs": 24620
+        },
+        "telemetryOff": {
+          "frames": 90,
+          "presented": {
+            "stage": 91,
+            "preview": 91
+          },
+          "endedAt": 228939.40000009537
+        },
+        "telemetryOn": {
+          "frames": 90,
+          "presented": {
+            "stage": 91,
+            "preview": 92
+          },
+          "endedAt": 230474.29999995232
+        }
+      },
+      "lifecycleObservations": {
+        "initial": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1213,
+              "unresolved": 7325,
+              "withheldRatio": 0.8579292574373389,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:11:11:22",
+              "currentEpoch": "world:1:11:11:22"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1189,
+              "unresolved": 7349,
+              "withheldRatio": 0.8607402201920824,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:11:11:22",
+              "currentEpoch": "world:2:11:11:22"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 1,
+              "published": 0,
+              "withheld": 1,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 1,
+              "published": 0,
+              "withheld": 1,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        },
+        "noDielectric": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 289,
+              "unresolved": 6181,
+              "withheldRatio": 0.9553323029366306,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:16:11:27",
+              "currentEpoch": "world:1:16:11:27"
+            },
+            "preview": {
+              "available": true,
+              "owned": 288,
+              "unresolved": 6182,
+              "withheldRatio": 0.9554868624420402,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:16:11:27",
+              "currentEpoch": "world:2:16:11:27"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 2,
+              "published": 0,
+              "withheld": 2,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "forward-commit-refused",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 2,
+              "published": 0,
+              "withheld": 2,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "forward-commit-refused",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        },
+        "skyEdit": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        },
+        "interactionHidden": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": false,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": false,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        },
+        "interactionSettled": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1316,
+              "unresolved": 7222,
+              "withheldRatio": 0.8458655422815647,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        }
+      },
+      "baselineCaustic": {
+        "fullStatus": "withheld",
+        "fullReason": "ordinary-partition-unqualified",
+        "fullLabels": [
+          "dielectric-caster-conditional",
+          "ordinary-partition-unqualified"
+        ],
+        "fullG4Present": false,
+        "noDielectricStatus": "withheld",
+        "noDielectricReason": "forward-commit-refused",
+        "noDielectricLabels": [
+          "forward-commit-refused",
+          "reach-cutoff",
+          "receiver-coarsened",
+          "relative-rgb-ledger",
+          "shadow-disabled",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ],
+        "noDielectricCasters": [
+          "868c36b8-2962-4a66-bd04-1272150cfcd9",
+          "8c27bf98-e50c-4115-99c6-edbd2e55673a"
+        ],
+        "noDielectricSources": [
+          "gallery-light-west",
+          "gallery-light-centre",
+          "gallery-light-east",
+          "DirectionalLight"
+        ],
+        "noDielectricRoots": 256,
+        "noDielectricG4Present": false
+      },
+      "wrongEpochPresentations": {
+        "stage": 0,
+        "preview": 0
+      },
+      "mountedEpochFault": {
+        "stage": {
+          "presentedFramesDelta": 1,
+          "wrongEpochDelta": 1,
+          "cleared": true,
+          "shownAfter": false
+        },
+        "preview": {
+          "wrongEpochDelta": 1,
+          "cleared": true,
+          "shownAfter": false
+        }
+      }
+    },
+    "webgl2": {
+      "initialSettle": {
+        "settled": true,
+        "elapsedMs": 99676,
+        "hideSeen": false,
+        "stageSettledAtMs": 98671,
+        "previewSettledAtMs": 99676
+      },
+      "noDielectricJourney": {
+        "settled": true,
+        "elapsedMs": 67000,
+        "hideSeen": {
+          "stage": true,
+          "preview": true
+        },
+        "epochChanged": {
+          "stage": true,
+          "preview": true
+        },
+        "stageSettledAtMs": 66697,
+        "previewSettledAtMs": 67000,
+        "wrongEpochDelta": 0
+      },
+      "skyEditJourney": {
+        "settled": true,
+        "elapsedMs": 157215,
+        "hideSeen": {
+          "stage": true,
+          "preview": true
+        },
+        "epochChanged": {
+          "stage": true,
+          "preview": true
+        },
+        "stageSettledAtMs": 157215,
+        "previewSettledAtMs": 155250,
+        "wrongEpochDelta": 0
+      },
+      "interaction": {
+        "hiddenAtBurstEnd": {
+          "shown": false,
+          "shownEpoch": null,
+          "epochKey": "world:1:22:19:41",
+          "lastPassAt": 345121.7999999523,
+          "g3Requested": 3,
+          "g3Published": 12,
+          "g3Cancelled": 0,
+          "g3Superseded": 0
+        },
+        "causticLifecycle": {
+          "startsBefore": 3,
+          "startsAfter": 3,
+          "startsDelta": 0,
+          "reusedDelta": 0,
+          "outcomeReusedDelta": 0,
+          "publishedDelta": 0,
+          "withheldDelta": 0,
+          "retainedOutcome": "withheld",
+          "retainedProduct": false,
+          "lastStatus": "withheld",
+          "lastReason": "ordinary-partition-unqualified",
+          "route": "d1-coupled",
+          "receiverGeometryCache": {
+            "builds": 1,
+            "reuses": 0,
+            "invalidations": 0,
+            "releases": 0,
+            "residentBytesModeled": 4629616,
+            "residentKey": "[\"world:1:16:11:27\",\"v1-geom:28:5028e5a6133d7c48\",0.5,0.5,8192]",
+            "lastProof": {
+              "contract": "g4-lifecycle-dependencies/v1",
+              "artifact": "receiver-geometry",
+              "key": "[\"world:1:16:11:27\",\"v1-geom:28:5028e5a6133d7c48\",0.5,0.5,8192]",
+              "priorKey": "[\"world:1:16:11:27\",\"v1-geom:28:5028e5a6133d7c48\",0.5,0.5,8192]",
+              "currentKey": "[\"world:1:16:11:27\",\"v1-geom:28:5028e5a6133d7c48\",0.5,0.5,8192]",
+              "verified": true,
+              "matched": [
+                "epoch",
+                "sceneDigest",
+                "patchSizeM",
+                "cellSizeM",
+                "maxLeaves"
+              ],
+              "changed": [],
+              "outcome": "reusable",
+              "reason": "built-bound-to-dependencies"
+            }
+          }
+        },
+        "interactionToValid": {
+          "stageFinalPassAfterBurstEndMs": 54850,
+          "stageOverlayPresentedAfterBurstEndMs": 54857,
+          "previewFinalPassAfterBurstEndMs": 55598,
+          "previewOverlayPresentedAfterBurstEndMs": 55603,
+          "stagePresentationFramesDelta": 4,
+          "stageFinalPassesDelta": 1,
+          "stageRequestedDelta": 1,
+          "stageCancelledDelta": 0,
+          "stageSupersededDelta": 0
+        },
+        "settle": {
+          "settled": true,
+          "elapsedMs": 55322,
+          "stageSettledAtMs": 54569,
+          "previewSettledAtMs": 55322
+        },
+        "telemetryOff": {
+          "frames": 90,
+          "presented": {
+            "stage": 91,
+            "preview": 91
+          },
+          "endedAt": 351604.5
+        },
+        "telemetryOn": {
+          "frames": 90,
+          "presented": {
+            "stage": 91,
+            "preview": 91
+          },
+          "endedAt": 354306.40000009537
+        }
+      },
+      "lifecycleObservations": {
+        "initial": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1193,
+              "unresolved": 7345,
+              "withheldRatio": 0.8602717263996252,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "path-truncated",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:11:11:22",
+              "currentEpoch": "world:1:11:11:22"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1201,
+              "unresolved": 7337,
+              "withheldRatio": 0.8593347388147107,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:11:11:22",
+              "currentEpoch": "world:2:11:11:22"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 1,
+              "published": 0,
+              "withheld": 1,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 1,
+              "published": 0,
+              "withheld": 1,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        },
+        "noDielectric": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 305,
+              "unresolved": 6165,
+              "withheldRatio": 0.9528593508500772,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:16:11:27",
+              "currentEpoch": "world:1:16:11:27"
+            },
+            "preview": {
+              "available": true,
+              "owned": 298,
+              "unresolved": 6172,
+              "withheldRatio": 0.9539412673879444,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:16:11:27",
+              "currentEpoch": "world:2:16:11:27"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 2,
+              "published": 0,
+              "withheld": 2,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "forward-commit-refused",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 2,
+              "published": 0,
+              "withheld": 2,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "forward-commit-refused",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        },
+        "skyEdit": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1307,
+              "unresolved": 7231,
+              "withheldRatio": 0.8469196533145936,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "path-truncated",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1323,
+              "unresolved": 7215,
+              "withheldRatio": 0.8450456781447646,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        },
+        "interactionHidden": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1307,
+              "unresolved": 7231,
+              "withheldRatio": 0.8469196533145936,
+              "epochCurrent": true,
+              "final": true,
+              "shown": false,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "path-truncated",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1323,
+              "unresolved": 7215,
+              "withheldRatio": 0.8450456781447646,
+              "epochCurrent": true,
+              "final": true,
+              "shown": false,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        },
+        "interactionSettled": {
+          "g3": {
+            "stage": {
+              "available": true,
+              "owned": 1307,
+              "unresolved": 7231,
+              "withheldRatio": 0.8469196533145936,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "path-truncated",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:1:22:19:41",
+              "currentEpoch": "world:1:22:19:41"
+            },
+            "preview": {
+              "available": true,
+              "owned": 1323,
+              "unresolved": 7215,
+              "withheldRatio": 0.8450456781447646,
+              "epochCurrent": true,
+              "final": true,
+              "shown": true,
+              "labels": [
+                "caustic-omitted",
+                "closure-diffuse-only",
+                "closure-directional-coupling",
+                "mixed-resolution-conservative-ownership",
+                "shading-normal-leak",
+                "tile-resolution-capped",
+                "uncertain-paths"
+              ],
+              "epoch": "world:2:22:19:41",
+              "currentEpoch": "world:2:22:19:41"
+            }
+          },
+          "caustic": {
+            "stage": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            },
+            "preview": {
+              "starts": 3,
+              "published": 0,
+              "withheld": 3,
+              "reused": 0,
+              "outcomeReused": 0,
+              "retainedOutcome": "withheld",
+              "retainedProduct": false,
+              "route": "d1-coupled",
+              "lastStatus": "withheld",
+              "lastReason": "ordinary-partition-unqualified",
+              "proof": {
+                "outcome": "reusable",
+                "reason": "unchanged-physical-dependencies",
+                "matched": [
+                  "epoch",
+                  "capture",
+                  "route",
+                  "sources",
+                  "shading"
+                ],
+                "changed": []
+              }
+            }
+          }
+        }
+      },
+      "baselineCaustic": {
+        "fullStatus": "withheld",
+        "fullReason": "ordinary-partition-unqualified",
+        "fullLabels": [
+          "dielectric-caster-conditional",
+          "ordinary-partition-unqualified"
+        ],
+        "fullG4Present": false,
+        "noDielectricStatus": "withheld",
+        "noDielectricReason": "forward-commit-refused",
+        "noDielectricLabels": [
+          "forward-commit-refused",
+          "reach-cutoff",
+          "receiver-coarsened",
+          "relative-rgb-ledger",
+          "shadow-disabled",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ],
+        "noDielectricCasters": [
+          "5b21b6be-adef-4682-b6b1-fc0d1aca55b8",
+          "99a7e054-b9d1-4756-a177-eac6452e0a25"
+        ],
+        "noDielectricSources": [
+          "gallery-light-west",
+          "gallery-light-centre",
+          "gallery-light-east",
+          "DirectionalLight"
+        ],
+        "noDielectricRoots": 0,
+        "noDielectricG4Present": false
+      },
+      "wrongEpochPresentations": {
+        "stage": 0,
+        "preview": 0
+      },
+      "mountedEpochFault": {
+        "stage": {
+          "presentedFramesDelta": 1,
+          "wrongEpochDelta": 1,
+          "cleared": true,
+          "shownAfter": false
+        },
+        "preview": {
+          "wrongEpochDelta": 1,
+          "cleared": true,
+          "shownAfter": false
+        }
+      }
+    }
+  }
+}

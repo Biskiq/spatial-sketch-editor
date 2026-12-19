@@ -1,25 +1,46 @@
 /**
- * G4 Stage 6a · the main-thread side of the production caustic product.
+ * G4 Stage 6a/6b WS4a · the main-thread side of the production caustic product.
  *
  * It owns no solver and no worker: it asks the one optical client for a
  * caustic update when the update's dependencies change, and hands the last
  * matching result to the G3 stage's publication binding through `read()`.
  *
  * Dependencies are exactly what the physical result depends on: the accepted
- * epoch and capture, D1's settled source key, and the surface response
- * table (reflectance and specular parameters). The camera is not one, so
- * orbiting never starts a solve. A result is installed only while its key is
- * still current; any other result is counted and dropped (stale rejection).
+ * epoch and capture, the explicit route, the settled source key (sky, time,
+ * weather/fog, punctual lights and gains) and the surface response table
+ * (reflectance and specular parameters). The camera, view, grading, D1 serial
+ * and D1 settle state are not physical dependencies: orbiting never starts a
+ * solve, and a D1 display-page replan or camera rest keeps the verified
+ * product while presentation fails closed. A result is installed only while
+ * its dependency proof is current; any other result is counted and dropped
+ * (stale rejection). Capture loss or an epoch change invalidates and drops the
+ * retained product.
+ *
+ * WS3 resident generations are tracked as logical tokens: the worker keeps the
+ * full payload and main references it by ID. Supersession, supersession on a
+ * realm/snapshot residency change, invalidation and disposal release the token
+ * and request the worker release explicitly.
  */
 import type { Object3D } from 'three';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
 import { createTransportShadingMemo, type TransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
+import type { DiffuseSources } from '../diffuse/types';
 import type { CausticBudget, CausticJob, CausticOutcome, CausticReport } from './caustic-producer';
 import type { CausticReleaseAck, CausticResidentOutcome } from './resident-generation';
 import { PRODUCTION_DIFFUSE_OPTIONS } from '../skylight/bounce-d1';
 import type { CausticStageRequest } from './publication-binding';
+import {
+	bindCausticOutcomeDependencies,
+	bindCausticProductDependencies,
+	causticTransportKey,
+	classifyLifecycleTransition,
+	proveCausticProductReuse,
+	type CausticRoute,
+	type CausticTransportDependencies,
+	type DependencyProof,
+} from './lifecycle-dependencies';
 
 export type CausticControllerClient = {
 	caustic(
@@ -38,6 +59,13 @@ export type CausticControllerClient = {
 	residencyKey?(): string | null;
 };
 
+/** Explicit non-geographic lighting for the studio/no-D1 route. */
+export type StudioCausticLighting = {
+	readonly sources: DiffuseSources;
+	readonly reflectance: D1Settled['reflectance'];
+	readonly labels?: readonly string[];
+};
+
 export type CausticControllerStats = {
 	readonly starts: number;
 	readonly published: number;
@@ -47,11 +75,20 @@ export type CausticControllerStats = {
 	readonly superseded: number;
 	readonly failed: number;
 	readonly staleRejected: number;
+	/** Reads that returned a verified retained product across derived-only transitions. */
+	readonly reused: number;
+	/** Refusal outcomes retained by dependency key across derived-only transitions. */
+	readonly outcomeReused: number;
+	readonly retainedOutcome: 'absent' | 'withheld' | null;
 	readonly running: boolean;
 	readonly key: string | null;
+	/** Key of the verified retained product while presentation is withheld. */
+	readonly retainedKey: string | null;
+	readonly route: CausticRoute | null;
 	readonly lastStatus: string | null;
 	readonly lastReason: string | null;
 	readonly lastReport: CausticReport | null;
+	readonly lastDependencyProof: DependencyProof | null;
 	/** Logically current resident generation token on main; null after release even before worker ack. */
 	readonly generationId: string | null;
 	/** Bytes of the logically current token; 0 after invalidation while the worker ack is pending. */
@@ -72,6 +109,7 @@ export type CausticControllerStats = {
 export type CausticControllerEventKind =
 	| 'start'
 	| 'published'
+	| 'reused'
 	| 'released'
 	| 'absent'
 	| 'withheld'
@@ -109,6 +147,18 @@ type PendingRelease = {
 	inFlight: boolean;
 };
 
+type RetainedProduct = {
+	readonly key: string;
+	readonly request: CausticStageRequest;
+	readonly token: ResidentToken | null;
+	/** Residency identity observed when this outcome published (optional in mocks). */
+	readonly residency: string | null | undefined;
+	readonly dependencies: CausticTransportDependencies;
+	readonly route: CausticRoute;
+	/** Last D1 scheduling serial the product was served on (derived state only). */
+	serial: number;
+};
+
 const epochKey = (epoch: Epoch) =>
 	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
 
@@ -118,21 +168,19 @@ export function createCausticController(options: {
 	readonly roots: () => readonly Object3D[];
 	readonly invalidate: () => void;
 	readonly budget?: Partial<CausticBudget>;
+	/** Explicit studio/no-D1 route inputs; null when the World needs D1. */
+	readonly studio?: () => StudioCausticLighting | null;
 	readonly shadingMemo?: TransportShadingMemo;
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
 	let key: string | null = null;
 	let running: AbortController | null = null;
-	let current: {
-		readonly key: string;
-		readonly request: CausticStageRequest;
-		readonly token: ResidentToken | null;
-		/** Residency identity observed when this outcome published (optional in mocks). */
-		readonly residency: string | null | undefined;
-	} | null = null;
-	/** After a D1-superseded or rejected update, wait for D1 to settle anew (no hot retry). */
+	let current: RetainedProduct | null = null;
+	/** After a D1-superseded, failed, cancelled or rejected update, wait for D1 to settle anew (no hot retry). */
 	let retryAfter: { readonly serial: number; readonly key: string } | null = null;
+	/** True after a transient loss of physical inputs while a product was retained. */
+	let sawUnsettled = false;
 	let starts = 0;
 	let published = 0;
 	let absent = 0;
@@ -141,9 +189,18 @@ export function createCausticController(options: {
 	let superseded = 0;
 	let failed = 0;
 	let staleRejected = 0;
+	let reused = 0;
+	let outcomeReused = 0;
+	/** Dependency key of a retained deterministic refusal (absent/withheld). */
+	let outcomeKey: string | null = null;
+	let outcomeStatus: 'absent' | 'withheld' | null = null;
+	let outcomeDependencies: CausticTransportDependencies | null = null;
+	let outcomeSawUnsettled = false;
 	let lastStatus: string | null = null;
 	let lastReason: string | null = null;
 	let lastReport: CausticReport | null = null;
+	let lastRoute: CausticRoute | null = null;
+	let lastDependencyProof: DependencyProof | null = null;
 	let releasedGenerations = 0;
 	let releaseRequests = 0;
 	let releaseAttempts = 0;
@@ -267,6 +324,13 @@ export function createCausticController(options: {
 		running = null;
 	}
 
+	function clearOutcome(): void {
+		outcomeKey = null;
+		outcomeStatus = null;
+		outcomeDependencies = null;
+		outcomeSawUnsettled = false;
+	}
+
 	function requestOf(
 		outcome: Published,
 		sceneRevision: string,
@@ -331,14 +395,21 @@ export function createCausticController(options: {
 		};
 	}
 
-	function start(nextKey: string, job: CausticJob, serial: number): void {
+	function start(
+		nextKey: string,
+		job: CausticJob,
+		serial: number,
+		route: CausticRoute,
+		dependencies: CausticTransportDependencies,
+	): void {
 		stop();
+		clearOutcome();
 		const controller = new AbortController();
 		running = controller;
 		starts++;
 		emit('start', nextKey);
-		// The update's whole key is its revision: a source, gain or albedo edit keeps the
-		// optics dependency but is a new update, which the binding must see as a new
+		// The update's whole key is its revision: a source, gain, albedo or route edit keeps or
+		// changes the optics dependency but is a new update, which the binding must see as a new
 		// revision rather than as a dependency edit under the old one (fail-closed).
 		const sceneRevision = nextKey;
 		void options.client.caustic(job, nextKey, controller.signal).then(
@@ -358,7 +429,18 @@ export function createCausticController(options: {
 					published++;
 					const residency = options.client.residencyKey?.();
 					const built = requestOf(outcome, sceneRevision, residency);
-					current = { key: nextKey, residency, ...built };
+					current = {
+						key: nextKey,
+						residency,
+						request: built.request,
+						token: built.token,
+						dependencies,
+						route,
+						serial,
+					};
+					lastDependencyProof = bindCausticProductDependencies(dependencies);
+					sawUnsettled = false;
+					clearOutcome();
 					const labels = lastReport?.labels;
 					emit(
 						'published',
@@ -374,18 +456,31 @@ export function createCausticController(options: {
 					options.invalidate();
 				} else if (outcome.status === 'absent') {
 					absent++;
+					outcomeKey = nextKey;
+					outcomeStatus = 'absent';
+					outcomeDependencies = dependencies;
+					lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
 					emit('absent', nextKey, reason);
 				} else if (outcome.status === 'withheld') {
 					withheld++;
+					outcomeKey = nextKey;
+					outcomeStatus = 'withheld';
+					outcomeDependencies = dependencies;
+					lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
 					emit('withheld', nextKey, reason);
 				} else if (outcome.status === 'cancelled') {
 					cancelled++;
 					emit('cancelled', nextKey, reason);
-				}
-				// A producer fault withholds G4 until the next dependency change: no hot retry.
-				else if (outcome.status === 'failed') {
+					// Worker-side cancellation without a main-side abort: clear the key so
+					// the update retries on a new D1 serial or dependency key, not hot on the same one.
+					retryAfter = { serial, key: nextKey };
+					key = null;
+				} else if (outcome.status === 'failed') {
+					// Execution failures are recoverable: never retain them as refusals.
 					failed++;
 					emit('failed', nextKey, reason);
+					retryAfter = { serial, key: nextKey };
+					key = null;
 				} else {
 					superseded++;
 					emit('superseded', nextKey, reason);
@@ -404,7 +499,8 @@ export function createCausticController(options: {
 				cancelled++;
 				emit('cancelled', nextKey, 'transport-rejected');
 				// Worker crash or transport rejection: clear key so recovery retries cleanly
-				// once D1 resettles, even when all dependency keys are unchanged.
+				// once D1 resettles (or the dependency key changes on the studio route), even
+				// when all dependency keys are unchanged.
 				retryAfter = { serial, key: nextKey };
 				key = null;
 			},
@@ -431,37 +527,147 @@ export function createCausticController(options: {
 					releaseCurrent('realm-lost');
 				}
 				if (changed) {
-					// Reset retry suppression only on a real realm loss, restoration or replacement.
-					// Repeated reads while residency stays null must not start a job per frame.
+					// Reset retry suppression only on a real realm loss, restoration or replacement
+					// for the D1-coupled route (on-demand regeneration). The studio/no-D1 route has
+					// no D1 serial to resettle, so a rejected/crashed key waits for a key change or
+					// capture re-accept instead of retrying per frame. Repeated reads while residency
+					// stays null must not start a job per frame.
 					const lost = previous !== null && previous !== undefined && residency === null;
 					const restored = previous === null && residency !== null;
 					const replaced = typeof previous === 'string' && typeof residency === 'string';
-					if (lost || restored || replaced) {
+					if ((lost || restored || replaced) && options.settled() !== null) {
 						retryAfter = null;
 						if (running === null) key = null;
 					}
 				}
 			}
-			const d1 = options.settled();
 			const dependency = options.client.dependencyKey();
-			if (!d1 || dependency === null) {
-				// Fail closed immediately across unsettled D1 transitions and capture drops,
-				// aborting any obsolete in-flight caustic job and releasing its generation.
+			if (dependency === null) {
+				// Accepted capture is gone (capture drop, uninstall, incomplete geometry): the
+				// physical product is no longer valid. Fail closed and drop it without resurrection.
 				stop();
 				releaseCurrent('unsettled');
 				key = null;
 				retryAfter = null;
+				sawUnsettled = false;
+				clearOutcome();
+				lastRoute = null;
+				lastDependencyProof = null;
 				return null;
 			}
-			const epoch = options.client.epoch();
-			const scope = JSON.stringify([epochKey(epoch), dependency]);
-			const shading = shadingMemo(participants(options.roots()), d1);
-			const nextKey = JSON.stringify([scope, d1.sources.key, shading.key]);
-			if (retryAfter !== null) {
-				if (d1.serial === retryAfter.serial && nextKey === retryAfter.key) {
-					return current && current.key === nextKey ? current.request : null;
+			const d1 = options.settled();
+			let route: CausticRoute | null = null;
+			let serial = 0;
+			let sources: DiffuseSources | null = null;
+			let reflectance: D1Settled['reflectance'] | null = null;
+			if (d1) {
+				route = 'd1-coupled';
+				serial = d1.serial;
+				sources = d1.sources;
+				reflectance = d1.reflectance;
+			} else {
+				const studio = options.studio?.() ?? null;
+				if (studio) {
+					route = 'studio-no-d1';
+					sources = studio.sources;
+					reflectance = studio.reflectance;
 				}
+			}
+			if (route === null || sources === null || reflectance === null) {
+				// D1 transition (or studio inputs temporarily unavailable): presentation fails
+				// closed and obsolete in-flight work stops. The lifecycle classifier separates
+				// retaining a verified product/refusal from invalidating when none is retained.
+				const decision = classifyLifecycleTransition({
+					captureAvailable: true,
+					epochCurrent: true,
+					priorKey: current?.key ?? outcomeKey,
+					currentKey: null,
+				});
+				stop();
+				key = null;
 				retryAfter = null;
+				if (decision.product === 'retain') {
+					if (current) sawUnsettled = true;
+					if (outcomeKey !== null) outcomeSawUnsettled = true;
+				}
+				return null;
+			}
+			lastRoute = route;
+			const epoch = options.client.epoch();
+			const shading = shadingMemo(participants(options.roots()), { reflectance });
+			const dependencies: CausticTransportDependencies = {
+				epoch: epochKey(epoch),
+				capture: dependency,
+				route,
+				sources: sources.key,
+				shading: shading.key,
+			};
+			const nextKey = causticTransportKey(dependencies);
+			if (retryAfter !== null) {
+				const blocked =
+					route === 'd1-coupled'
+						? serial === retryAfter.serial && nextKey === retryAfter.key
+						: nextKey === retryAfter.key;
+				if (blocked) return current && current.key === nextKey ? current.request : null;
+				retryAfter = null;
+			}
+			if (current === null && outcomeKey === nextKey && outcomeStatus !== null) {
+				// Deterministic refusals are retained only with a verified dependency
+				// snapshot; a missing or bad proof clears the refusal and recomputes.
+				if (outcomeDependencies === null) {
+					clearOutcome();
+					key = null;
+					lastDependencyProof = proveCausticProductReuse(null, dependencies).proof;
+				} else {
+					const proof = proveCausticProductReuse(
+						{ key: outcomeKey, dependencies: outcomeDependencies },
+						dependencies,
+					);
+					lastDependencyProof = proof.proof;
+					if (proof.outcome === 'reusable') {
+						key = nextKey;
+						if (outcomeSawUnsettled) {
+							outcomeReused++;
+							outcomeSawUnsettled = false;
+							emit('reused', nextKey, `${outcomeStatus}-dependencies-unchanged`);
+						}
+						return null;
+					}
+					clearOutcome();
+					key = null;
+				}
+			}
+			if (current) {
+				const proof = proveCausticProductReuse(
+					{ key: current.key, dependencies: current.dependencies },
+					dependencies,
+				);
+				lastDependencyProof = proof.proof;
+				if (proof.outcome === 'reusable') {
+					key = nextKey;
+					const schedulingChanged =
+						sawUnsettled || (route === 'd1-coupled' && serial !== current.serial);
+					if (schedulingChanged) {
+						reused++;
+						current.serial = serial;
+						sawUnsettled = false;
+						emit(
+							'reused',
+							nextKey,
+							route === 'studio-no-d1' ? 'studio-no-d1' : 'derived-state-only',
+						);
+					} else {
+						sawUnsettled = false;
+					}
+					return current.request;
+				}
+				// A verified proof rejected a mismatched or unverifiable product: strict
+				// valid→invalid drops it before a new update starts.
+				releaseCurrent('superseded');
+				key = null;
+				sawUnsettled = false;
+			} else {
+				lastDependencyProof = proveCausticProductReuse(null, dependencies).proof;
 			}
 			if (nextKey !== key) {
 				// Strict valid→invalid: the old layer is withheld at once and its
@@ -472,16 +678,21 @@ export function createCausticController(options: {
 					nextKey,
 					{
 						revision: `${epochKey(epoch)}|${dependency}`,
-						sources: d1.sources,
-						reflectance: d1.reflectance as CausticJob['reflectance'],
+						route,
+						sources,
+						reflectance: reflectance as CausticJob['reflectance'],
 						options: PRODUCTION_DIFFUSE_OPTIONS,
 						shading: shading.table,
 						...(options.budget ? { budget: options.budget } : {}),
 					},
-					d1.serial,
+					serial,
+					route,
+					dependencies,
 				);
 			}
-			return current && current.key === key ? current.request : null;
+			// A new update is in flight (or an earlier attempt is waiting on a key change):
+			// no verified product is available for this key yet, so presentation fails closed.
+			return null;
 		},
 		stats(): CausticControllerStats {
 			return {
@@ -493,11 +704,17 @@ export function createCausticController(options: {
 				superseded,
 				failed,
 				staleRejected,
+				reused,
+				outcomeReused,
+				retainedOutcome: outcomeKey !== null ? outcomeStatus : null,
 				running: running !== null,
 				key,
+				retainedKey: current?.key ?? null,
+				route: current?.route ?? lastRoute,
 				lastStatus,
 				lastReason,
 				lastReport,
+				lastDependencyProof,
 				generationId: current?.token?.id ?? null,
 				residentBytes: current?.token?.bytes ?? 0,
 				releasedGenerations,
@@ -520,6 +737,10 @@ export function createCausticController(options: {
 			releaseCurrent('disposed');
 			key = null;
 			retryAfter = null;
+			sawUnsettled = false;
+			clearOutcome();
+			lastRoute = null;
+			lastDependencyProof = null;
 		},
 	};
 }

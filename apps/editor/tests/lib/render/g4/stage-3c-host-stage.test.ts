@@ -367,6 +367,7 @@ describe('Stage 3c stage binding lifecycle', () => {
 			labels: [],
 		};
 		let request: ReturnType<typeof witnessStageRequest> | null = null;
+		let causticReads = 0;
 		const stage = createG3Stage({
 			client,
 			scene: () => world3,
@@ -377,7 +378,10 @@ describe('Stage 3c stage binding lifecycle', () => {
 			caustic: {
 				surface: 'stage',
 				capacity,
-				read: () => request,
+				read: () => {
+					causticReads += 1;
+					return request;
+				},
 			},
 			invalidate: () => {},
 		});
@@ -447,6 +451,8 @@ describe('Stage 3c stage binding lifecycle', () => {
 			settle,
 			capacity,
 			world3,
+			camera,
+			causticReads: () => causticReads,
 			setRequest(next: typeof request) {
 				request = next;
 			},
@@ -519,6 +525,86 @@ describe('Stage 3c stage binding lifecycle', () => {
 		expect(stage.stats().caustic?.overlayBytes).toBe(0);
 		expect(h.capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
 		expect(h.capacity.stats().leases).toBe(0);
+	});
+
+	it('schedules a new final pass after a view-interaction burst and after a D1 transition hides the tile', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness();
+		h.setRequest(witnessStageRequest(witness));
+		await h.settle();
+		expect(h.jobs).toHaveLength(1);
+		h.jobs[0]!.resolve(h.pass(h.jobs[0]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
+
+		// Interaction burst: leave the base view (the tile hides), settle a pass there,
+		// then return to the base pose. The base inputs must schedule a new final pass.
+		const basePosition = h.camera.position.clone();
+		const baseQuaternion = h.camera.quaternion.clone();
+		h.camera.position.set(1.2, 2.1, 3.8);
+		h.camera.lookAt(0, 0.65, 0);
+		h.stage.frame();
+		expect(h.stage.stats().shown).toBe(false);
+		vi.advanceTimersByTime(REST_MS + 1);
+		h.stage.frame();
+		expect(h.jobs).toHaveLength(2);
+		h.jobs[1]!.resolve(h.pass(h.jobs[1]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
+		h.camera.position.copy(basePosition);
+		h.camera.quaternion.copy(baseQuaternion);
+		h.stage.frame();
+		expect(h.stage.stats().shown).toBe(false);
+		vi.advanceTimersByTime(REST_MS + 1);
+		h.stage.frame();
+		expect(h.jobs).toHaveLength(3);
+		h.jobs[2]!.resolve(h.pass(h.jobs[2]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
+
+		// D1 transition: hiding the tile must clear the scheduling record so the same
+		// serial/inputs returning can settle a new final pass.
+		h.setSettled(null);
+		h.stage.frame();
+		expect(h.stage.stats().shown).toBe(false);
+		h.setSettled({ serial: 1, sources, reflectance: [], labels: [] });
+		h.stage.frame();
+		vi.advanceTimersByTime(REST_MS + 1);
+		h.stage.frame();
+		expect(h.jobs).toHaveLength(4);
+		h.jobs[3]!.resolve(h.pass(h.jobs[3]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
+	});
+
+	it('lets the caustic controller observe a D1 transition while presentation fails closed', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness();
+		h.setRequest(witnessStageRequest(witness));
+		h.stage.frame();
+		expect(h.stage.stats().caustic?.state).toBe('valid');
+		expect(h.stage.stats().shown).toBe(false);
+		const before = h.causticReads();
+
+		// A D1 transition calls read so the controller stops obsolete work and keeps
+		// its proof, but the binding never publishes a caustic layer while unsettled.
+		h.setSettled(null);
+		h.stage.frame();
+		expect(h.causticReads()).toBe(before + 1);
+		expect(h.stage.stats().shown).toBe(false);
+		expect(h.stage.stats().caustic?.state).not.toBe('valid');
+
+		// Settling again calls read and republishes the verified request.
+		h.setSettled({ serial: 2, sources, reflectance: [], labels: [] });
+		const afterHidden = h.causticReads();
+		h.stage.frame();
+		expect(h.causticReads()).toBe(afterHidden + 1);
+		expect(h.stage.stats().caustic?.state).toBe('valid');
+		h.stage.dispose();
 	});
 
 	it('withholds the tile fail-closed when GPU overlay capacity refuses pre-admission', async () => {

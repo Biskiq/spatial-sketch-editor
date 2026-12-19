@@ -1,0 +1,148 @@
+{
+  "label": "baseline-2",
+  "initial": {
+    "starts": 1,
+    "published": 1,
+    "workerRequests": 1
+  },
+  "orbit": {
+    "startsDelta": 0,
+    "publishedDelta": 0,
+    "workerRequestsDelta": 0
+  },
+  "d1Transition": {
+    "hiddenFailClosed": true,
+    "validAfterResettle": true,
+    "frameWasValidImmediately": false,
+    "startsDelta": 1,
+    "publishedDelta": 1,
+    "workerRequestsDelta": 1,
+    "reusedDelta": null,
+    "d1SettleMs": 2.797,
+    "timeToValidAfterResettleMs": 273.2,
+    "totalAfterD1Ms": 276
+  },
+  "shading": [
+    {
+      "roughness": 0.02,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 257.3,
+      "receiverTimingsMs": 57.54,
+      "totalTimingsMs": 246.6,
+      "geometryReused": null,
+      "geometryCache": null,
+      "starts": 3,
+      "published": 3,
+      "workerRequests": 3
+    },
+    {
+      "roughness": 0.04,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 252.1,
+      "receiverTimingsMs": 54.75,
+      "totalTimingsMs": 241.6,
+      "geometryReused": null,
+      "geometryCache": null,
+      "starts": 4,
+      "published": 4,
+      "workerRequests": 4
+    },
+    {
+      "roughness": 0.06,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 253,
+      "receiverTimingsMs": 54.83,
+      "totalTimingsMs": 242.5,
+      "geometryReused": null,
+      "geometryCache": null,
+      "starts": 5,
+      "published": 5,
+      "workerRequests": 5
+    },
+    {
+      "roughness": 0.08,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 251.9,
+      "receiverTimingsMs": 53.58,
+      "totalTimingsMs": 240.8,
+      "geometryReused": null,
+      "geometryCache": null,
+      "starts": 6,
+      "published": 6,
+      "workerRequests": 6
+    },
+    {
+      "roughness": 0.1,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 250.4,
+      "receiverTimingsMs": 54.93,
+      "totalTimingsMs": 239.7,
+      "geometryReused": null,
+      "geometryCache": null,
+      "starts": 7,
+      "published": 7,
+      "workerRequests": 7
+    },
+    {
+      "roughness": 0.12,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 249,
+      "receiverTimingsMs": 55,
+      "totalTimingsMs": 238.2,
+      "geometryReused": null,
+      "geometryCache": null,
+      "starts": 8,
+      "published": 8,
+      "workerRequests": 8
+    },
+    {
+      "roughness": 0.14,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 249.6,
+      "receiverTimingsMs": 54.84,
+      "totalTimingsMs": 238.8,
+      "geometryReused": null,
+      "geometryCache": null,
+      "starts": 9,
+      "published": 9,
+      "workerRequests": 9
+    },
+    {
+      "roughness": 0.16,
+      "hiddenFailClosed": true,
+      "valid": true,
+      "latencyMs": 290.5,
+      "receiverTimingsMs": 55.51,
+      "totalTimingsMs": 276.1,
+      "geometryReused": null,
+      "geometryCache": null,
+      "starts": 10,
+      "published": 10,
+      "workerRequests": 10
+    }
+  ],
+  "shadingSummary": {
+    "edits": 8,
+    "receiverTimingsTotalMs": 441,
+    "receiverTimingsMedianMs": 54.93,
+    "latencyTotalMs": 2054,
+    "latencyMedianMs": 252.1,
+    "totalTimingsTotalMs": 1964,
+    "geometryCacheAvailable": false,
+    "geometryBuilds": 8,
+    "geometryReuses": 0
+  },
+  "final": {
+    "starts": 10,
+    "published": 10,
+    "workerRequests": 10,
+    "valid": true
+  }
+}

@@ -1,0 +1,235 @@
+{
+  "schema": "g4-ws4a-baseline-comparison/v1",
+  "pinnedBaselineCommit": "0d4d41312",
+  "candidateCommit": "6e06dd00a",
+  "probe": "apps/editor/tests/e2e/g4-stage-6b/ws4a-baseline-probe.ts",
+  "method": "Three alternating candidate/baseline probe runs on the same M2 floor host. In-process production worker-host harness; probe uses only baseline-compatible harness APIs. Single-session diagnostic, not a paired quiet-session WS5/WS7 responsiveness claim. Monotonic provenance: circular timings and wall times vary with host activity.",
+  "medians": {
+    "baseline": {
+      "d1Transition": {
+        "startsDelta": 1,
+        "publishedDelta": 1,
+        "workerRequestsDelta": 1,
+        "timeToValidAfterResettleMs": 270.2,
+        "totalAfterD1Ms": 272.9,
+        "d1SettleMs": 2.771
+      },
+      "shadingEdits": {
+        "editsPerRun": 8,
+        "receiverTimingsTotalMs": 443,
+        "receiverTimingsMedianMs": 55.205,
+        "latencyTotalMs": 2065,
+        "latencyMedianMs": 254.5,
+        "totalTimingsTotalMs": 1977,
+        "geometryBuilds": 8,
+        "geometryReuses": 0
+      }
+    },
+    "candidate": {
+      "d1Transition": {
+        "startsDelta": 0,
+        "publishedDelta": 0,
+        "workerRequestsDelta": 0,
+        "reusedDelta": 1,
+        "timeToValidAfterResettleMs": 2.591,
+        "totalAfterD1Ms": 5.533,
+        "d1SettleMs": 2.942
+      },
+      "shadingEdits": {
+        "editsPerRun": 8,
+        "receiverTimingsTotalMs": 48.6,
+        "receiverTimingsMedianMs": 5.94,
+        "latencyTotalMs": 1731,
+        "latencyMedianMs": 214.2,
+        "totalTimingsTotalMs": 1643,
+        "geometryBuilds": 1,
+        "geometryReuses": 8
+      }
+    }
+  },
+  "derived": {
+    "d1TimeToValidReductionMs": 267.609,
+    "d1TimeToValidReductionPercent": 99.04,
+    "receiverTimingsReductionMs": 394.4,
+    "receiverTimingsReductionPercent": 89.03,
+    "shadingLatencyTotalReductionMs": 334,
+    "shadingLatencyTotalReductionPercent": 16.17,
+    "geometryBuildsBaseline": 8,
+    "geometryBuildsCandidate": 1,
+    "geometryReusesCandidate": 8
+  },
+  "runs": {
+    "baseline": {
+      "runs": [
+        "baseline-1",
+        "baseline-2",
+        "baseline-3"
+      ],
+      "transitions": [
+        {
+          "label": "baseline-1",
+          "hiddenFailClosed": true,
+          "validAfterResettle": true,
+          "frameWasValidImmediately": false,
+          "startsDelta": 1,
+          "publishedDelta": 1,
+          "workerRequestsDelta": 1,
+          "reusedDelta": null,
+          "d1SettleMs": 2.771,
+          "timeToValidAfterResettleMs": 266.7,
+          "totalAfterD1Ms": 269.5
+        },
+        {
+          "label": "baseline-2",
+          "hiddenFailClosed": true,
+          "validAfterResettle": true,
+          "frameWasValidImmediately": false,
+          "startsDelta": 1,
+          "publishedDelta": 1,
+          "workerRequestsDelta": 1,
+          "reusedDelta": null,
+          "d1SettleMs": 2.797,
+          "timeToValidAfterResettleMs": 273.2,
+          "totalAfterD1Ms": 276
+        },
+        {
+          "label": "baseline-3",
+          "hiddenFailClosed": true,
+          "validAfterResettle": true,
+          "frameWasValidImmediately": false,
+          "startsDelta": 1,
+          "publishedDelta": 1,
+          "workerRequestsDelta": 1,
+          "reusedDelta": null,
+          "d1SettleMs": 2.727,
+          "timeToValidAfterResettleMs": 270.2,
+          "totalAfterD1Ms": 272.9
+        }
+      ],
+      "shading": [
+        {
+          "label": "baseline-1",
+          "edits": 8,
+          "receiverTimingsTotalMs": 503.5,
+          "receiverTimingsMedianMs": 57.945,
+          "latencyTotalMs": 2401,
+          "latencyMedianMs": 294.9,
+          "totalTimingsTotalMs": 2238,
+          "geometryCacheAvailable": false,
+          "geometryBuilds": 8,
+          "geometryReuses": 0
+        },
+        {
+          "label": "baseline-2",
+          "edits": 8,
+          "receiverTimingsTotalMs": 441,
+          "receiverTimingsMedianMs": 54.885,
+          "latencyTotalMs": 2054,
+          "latencyMedianMs": 252,
+          "totalTimingsTotalMs": 1964,
+          "geometryCacheAvailable": false,
+          "geometryBuilds": 8,
+          "geometryReuses": 0
+        },
+        {
+          "label": "baseline-3",
+          "edits": 8,
+          "receiverTimingsTotalMs": 443,
+          "receiverTimingsMedianMs": 55.205,
+          "latencyTotalMs": 2065,
+          "latencyMedianMs": 254.5,
+          "totalTimingsTotalMs": 1977,
+          "geometryCacheAvailable": false,
+          "geometryBuilds": 8,
+          "geometryReuses": 0
+        }
+      ]
+    },
+    "candidate": {
+      "runs": [
+        "candidate-1",
+        "candidate-2",
+        "candidate-3"
+      ],
+      "transitions": [
+        {
+          "label": "candidate-1",
+          "hiddenFailClosed": true,
+          "validAfterResettle": true,
+          "frameWasValidImmediately": true,
+          "startsDelta": 0,
+          "publishedDelta": 0,
+          "workerRequestsDelta": 0,
+          "reusedDelta": 1,
+          "d1SettleMs": 2.942,
+          "timeToValidAfterResettleMs": 2.591,
+          "totalAfterD1Ms": 5.533
+        },
+        {
+          "label": "candidate-2",
+          "hiddenFailClosed": true,
+          "validAfterResettle": true,
+          "frameWasValidImmediately": true,
+          "startsDelta": 0,
+          "publishedDelta": 0,
+          "workerRequestsDelta": 0,
+          "reusedDelta": 1,
+          "d1SettleMs": 2.89,
+          "timeToValidAfterResettleMs": 2.582,
+          "totalAfterD1Ms": 5.472
+        },
+        {
+          "label": "candidate-3",
+          "hiddenFailClosed": true,
+          "validAfterResettle": true,
+          "frameWasValidImmediately": true,
+          "startsDelta": 0,
+          "publishedDelta": 0,
+          "workerRequestsDelta": 0,
+          "reusedDelta": 1,
+          "d1SettleMs": 4.37,
+          "timeToValidAfterResettleMs": 2.633,
+          "totalAfterD1Ms": 7.003
+        }
+      ],
+      "shading": [
+        {
+          "label": "candidate-1",
+          "edits": 8,
+          "receiverTimingsTotalMs": 51.7,
+          "receiverTimingsMedianMs": 6.267,
+          "latencyTotalMs": 1802,
+          "latencyMedianMs": 225.4,
+          "totalTimingsTotalMs": 1705,
+          "geometryCacheAvailable": true,
+          "geometryBuilds": 1,
+          "geometryReuses": 8
+        },
+        {
+          "label": "candidate-2",
+          "edits": 8,
+          "receiverTimingsTotalMs": 47.2,
+          "receiverTimingsMedianMs": 5.713,
+          "latencyTotalMs": 1654,
+          "latencyMedianMs": 206.4,
+          "totalTimingsTotalMs": 1569,
+          "geometryCacheAvailable": true,
+          "geometryBuilds": 1,
+          "geometryReuses": 8
+        },
+        {
+          "label": "candidate-3",
+          "edits": 8,
+          "receiverTimingsTotalMs": 48.6,
+          "receiverTimingsMedianMs": 5.94,
+          "latencyTotalMs": 1731,
+          "latencyMedianMs": 214.2,
+          "totalTimingsTotalMs": 1643,
+          "geometryCacheAvailable": true,
+          "geometryBuilds": 1,
+          "geometryReuses": 8
+        }
+      ]
+    }
+  }
+}

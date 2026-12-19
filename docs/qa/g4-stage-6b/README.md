@@ -11,6 +11,13 @@ WS3 resident generation and publication evidence is recorded in [`ws3-evidence.m
 and `evidence/ws3-production-path.json`; it does not claim M2 hardware qualification or Stage 6b
 closure.
 
+WS4a lifecycle and dependency-keyed reuse evidence is recorded in [`ws4a-evidence.md`](ws4a-evidence.md)
+and `evidence/ws4a/`; it adds explicit dependency proofs, retained product/outcome reuse across D1
+transitions and camera rest, receiver geometry reuse per geometry epoch, an explicit studio/no-D1
+route and the G3 post-interaction `endedFor` fix, layered on WS3 resident generations. The WS4a
+M2 run passes 340/340 gates on both backends. It does not resolve G3 withholding/visual
+convergence or claim Stage 6b closure.
+
 WS0 builds the production qualification route that later Stage 6b workstreams use. It mounts the
 real Stage and detached Preview canvases on an ordinary F2 exhibition World, on WebGPU and forced
 WebGL2. It adds DEV-only observation hooks, telemetry, linear readback, epoch checks, matched
@@ -58,21 +65,24 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
   graded scene, with the pixel-withholding/visual-convergence gate added to WS1/WS4/WS7.
 - **WS3 (resident generation and publication):** Implemented in the scene host, controller,
   publication binding, trace host and shared shading memo; see [`ws3-evidence.md`](ws3-evidence.md).
-  Use `startTelemetry()` to read coordinator and caustic events (controller `published`/
-  `released` events carry `generationId`/`residentBytes`), the optical snapshot's `transfers` counters
+  Use `startTelemetry()` to read coordinator and caustic events (controller `published`/`released`
+  events carry `generationId`/`residentBytes`), the optical snapshot's `transfers` counters
   (`requestBytes`/`responseBytes` plus DEV-only `requestSchemaBytes`/`responseSchemaBytes`),
   `causticStats` (`generationId`, `residentBytes`, logical `releasedGenerations`,
   `acknowledgedReleases`, `releaseFailures`, `pendingReleases`, `releaseRequests`,
   `releaseAttempts`, `shadingMemo`), `g3Stats().shadingMemo`, and
   `publicationBuilds`/`publicationReuses` on binding status. Use `setPassCapture()` plus
-  `g3Readback()` for publication labels and additive error,
-  and `wrongEpochPresentations` for stale publication rejection.
-- **WS4 (lifecycle and reuse):** Extend `replaceAndMonitor()` journeys and the shared epoch probe
-  for the remaining accepted-source edits. The two current journeys prove hide, recovery and
-  zero wrong-epoch presentation; the mounted stale-draw fault injection proves the real draw-path
-  probe catches one stale draw and hides fail-closed. Also own the graded-frame G3 pixel
-  withholding and visual-convergence gate added in the Stage 6b plan, with WS1's withholding
-  root-cause.
+  `g3Readback()` for publication labels and additive error, and `wrongEpochPresentations` for
+  stale publication rejection.
+- **WS4 (lifecycle and reuse):** WS4a is implemented in the controller, producer, receiver
+  geometry cache, shared non-geo lighting and studio readback on the WS3 resident-generation
+  contract; see [`ws4a-evidence.md`](ws4a-evidence.md). WS0 `lifecycleObservations` record G3
+  owned/unresolved/`withheldRatio`/epoch/labels and caustic controller state at initial,
+  `noDielectric`, `skyEdit`, interaction-hidden and interaction-settled; gates check finite
+  ratios, current epoch, explicit labels, post-burst recovery, 0 burst caustic starts and one
+  dependency-keyed G4 update per accepted source change. WS4a fixes the `endedFor` post-burst
+  defect. Remaining WS4b relightable retention and WS4c G3 withholding/visual-convergence work
+  stay open with WS1/WS5/WS7.
 - **WS5 (shared capacity and scheduling):** Use the capacity and coordinator event streams and
   `CanvasQualification.read()` device indicators for the §5.4 inventory. The event log records
   per-family owners, requests, measured usage, leases and `dropped` counters. Add phase-timeline
@@ -265,6 +275,7 @@ result. The missing post-burst pass and hidden overlay do not depend on timing: 
 requested after the burst. The pre-existing `transport/stage.ts` defect records `endedFor`
 when the initial pass finishes, hides the overlay during camera motion without clearing
 `endedFor`, and then returns early forever when the pose returns to the exact base inputs.
+**WS4a fixed this defect:** see `evidence/ws4a/` and [`ws4a-evidence.md`](ws4a-evidence.md).
 
 | Telemetry window | WebGPU Stage | WebGPU Preview | WebGL2 Stage | WebGL2 Preview |
 | --- | --- | --- | --- | --- |
@@ -351,6 +362,9 @@ gate to WS1/WS4 and graded-frame visual acceptance to WS7.
    `inputs === endedFor` forever. Two gates fail on each backend: `a new final G3 pass settled
    after the burst` and `Stage overlay is shown after the interaction settle`. This is a recorded
    production deficiency for WS2/WS4/WS5 responsiveness work, not a WS0 harness fix.
+   **Fixed by WS4a:** `endedFor` now clears on view changes and invalid-shown hides; the WS4a M2
+   bundle (`evidence/ws4a/mounted.json`) schedules and settles a new final pass after the burst
+   and passes 340/340 gates. The WS0 baseline report and evidence above remain unchanged.
 4. **D1 is not a display contribution on this World.** The physical World reports
    `illuminationDemand = 0` on both surfaces. The D1 field is present and sampled through the
    qualification probe/capture path (`lf6-d1-display`, generation 2, `qualified: false`), with
@@ -440,9 +454,48 @@ gate to WS1/WS4 and graded-frame visual acceptance to WS7.
   `invalid-root-history` closure validation, not `non-passive-transport`. WebGL2 copy warnings
   are attributed to production Three transmission viewport copies, not WS0 linear capture.
 
+## WS4a lifecycle and reuse evidence (2026-12-19)
+
+WS4a ran against clean tracked source commit `6e06dd00a` on the same floor M2 host. The bundle is
+in `evidence/ws4a/`; the detailed record, dependency model, decisions, WS3 integration
+requirements and limitations are in [`ws4a-evidence.md`](ws4a-evidence.md). Key results:
+
+- **340/340 gates pass, 0 failures** on WebGPU and forced WebGL2. Both former baseline failures
+  (`a new final G3 pass settled after the burst`, `Stage overlay is shown after the interaction
+  settle`) pass: post-burst Stage final pass/overlay arrive 24,486/24,487 ms (WebGPU) and
+  54,850/54,857 ms (WebGL2) after burst end, with 1 requested, 1 final and 0 cancelled/superseded.
+- **G3 lifecycle observations:** all initial, `noDielectric`, sky-edit, interaction-hidden and
+  interaction-settled Stage/Preview observations are final, epoch-current and explicitly labelled.
+  Stage withheld ratios are 85.79% / 95.53% / 84.59% / 84.59% / 84.59% (WebGPU) and 86.03% /
+  95.29% / 84.69% / 84.69% / 84.69% (WebGL2). **G3 withholding and graded-frame speckle remain
+  open for WS1/WS7; WS4a does not claim their resolution.**
+- **G4 caustic lifecycle in the browser:** starts 1 → 2 → 3 for initial → `noDielectric` → sky
+  edit (one update per accepted source change), 0 starts during the interaction burst (3 → 3),
+  0 published and 3 withheld outcomes (`ordinary-partition-unqualified`, `forward-commit-refused`,
+  `ordinary-partition-unqualified`); observations report route `d1-coupled` and verified reusable
+  refusal proofs. Final wrong-epoch presentations are 0/0 on both backends;
+  mounted fault injection catches one stale draw and hides fail-closed. Booted-canvas G4
+  publication is still withheld by the pre-existing dielectric/noDielectric refusals.
+- **Production worker-path qualification:** `ws4a-qualification.json` records verified D1-transition
+  reuse (starts/worker requests delta 0, presentation restored in 3.309 ms), receiver geometry
+  reuse (8 reuses from 1 build) and eviction (2 builds, 1 invalidation, 1 release), studio/no-D1
+  qualified readback with `explicit-no-d1` certificate, a real fog-only studio edit that
+  invalidates `sources` through the shared resolver while reusing geometry, weather/remote-blocker/
+  alpha arrival invalidation, repeated-frame/accepted-state-restore/scrub controller journeys,
+  constrained-budget refusal reuse (`outcomeReused: 1`) with a verified reusable proof, cold
+  replay bit parity in the focused fresh-module test and two-source gain invalidation. The UI
+  Save/Escape/Undo/Redo actions are not mounted in this harness; the journeys model those states
+  through repeated frames, capture loss/re-accept and source edits.
+- **Pinned baseline comparison (`0d4d41312` vs `6e06dd00a`, three alternating probe runs):**
+  D1 transition time-to-valid median 270.2 ms → 2.591 ms (−99.04%, starts/published/requests
+  +1 → 0); eight shading edits receiver timings 443.0 ms → 48.6 ms (−89.03%; 8 → 1 geometry
+  builds, 8 reuses); total shading latency 2,065 ms → 1,731 ms (−16.17%). Single-session
+  diagnostic, not a paired WS5/WS7 responsiveness claim.
+
 ## Evidence bundle
 
-`docs/qa/g4-stage-6b/evidence/` contains the recorded M2 run:
+`docs/qa/g4-stage-6b/evidence/` contains the recorded WS0 baseline M2 run (the WS4a bundle is in
+`evidence/ws4a/`):
 
 - `run-environment.txt` — host model, chip, physical memory, `hardware_tier`,
   `floor_memory_requirement_bytes`, OS, kernel, Node version, git commit and branch,

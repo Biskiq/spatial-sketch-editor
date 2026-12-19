@@ -468,6 +468,127 @@ const g3Summary = (readback) => {
 	};
 };
 
+/** WS4a lifecycle observation: G3 owned/unresolved/withheldRatio per transition. */
+const g3LifecycleSummary = (readback, state = null) => {
+	if (!readback && !state) return null;
+	if (!readback || readback.available === false) {
+		return {
+			available: false,
+			reason: readback?.reason ?? null,
+			shown: state?.shown ?? null,
+			shownEpoch: state?.shownEpoch ?? null,
+			epochKey: state?.epochKey ?? null,
+			presentationFrames: state?.presentationFrames ?? null,
+			wrongEpochPresentations: state?.wrongEpochPresentations ?? null,
+		};
+	}
+	const owned = Number(readback.owned ?? 0);
+	const unresolved = Number(readback.unresolved ?? 0);
+	const primaryPixels = owned + unresolved;
+	return {
+		available: true,
+		epoch: readback.epoch,
+		currentEpoch: readback.currentEpoch,
+		epochCurrent: readback.epochCurrent,
+		final: readback.final,
+		shown: state?.shown ?? readback.shown ?? null,
+		shownEpoch: state?.shownEpoch ?? null,
+		wrongEpochPresentations: state?.wrongEpochPresentations ?? readback.wrongEpochPresentations ?? null,
+		width: readback.width,
+		height: readback.height,
+		spp: readback.spp,
+		owned,
+		unresolved,
+		withheldRatio: primaryPixels > 0 ? unresolved / primaryPixels : null,
+		labels: readback.labels ?? [],
+		g4: readback.g4
+			? {
+					publicationVersion: readback.g4.publicationVersion,
+					qualified: readback.g4.qualified,
+					diagnostic: readback.g4.diagnostic,
+					labels: readback.g4.labels,
+					additiveOk: readback.g4.additiveOk,
+					recomputedMaxAdditiveError: readback.g4.recomputedMaxAdditiveError,
+					additiveTolerance: readback.g4.additiveTolerance,
+					channels: readback.g4.channels,
+					coverage: readback.g4.coverage,
+				}
+			: null,
+	};
+};
+
+const causticLifecycleSummary = (caustic) => {
+	if (!caustic) return null;
+	const proof = caustic.lastDependencyProof ?? null;
+	const report = caustic.lastReport ?? null;
+	return {
+		starts: caustic.starts ?? null,
+		published: caustic.published ?? null,
+		absent: caustic.absent ?? null,
+		withheld: caustic.withheld ?? null,
+		cancelled: caustic.cancelled ?? null,
+		superseded: caustic.superseded ?? null,
+		failed: caustic.failed ?? null,
+		staleRejected: caustic.staleRejected ?? null,
+		reused: caustic.reused ?? null,
+		outcomeReused: caustic.outcomeReused ?? null,
+		retainedOutcome: caustic.retainedOutcome ?? null,
+		running: caustic.running ?? null,
+		retainedProduct: Boolean(caustic.retainedKey),
+		currentKey: Boolean(caustic.key),
+		route: caustic.route ?? null,
+		lastStatus: caustic.lastStatus ?? null,
+		lastReason: caustic.lastReason ?? null,
+		lastReport: report
+			? {
+					route: report.route ?? null,
+					lifecycle: report.lifecycle ?? null,
+					casters: report.casters ?? null,
+					sources: report.sources ?? null,
+					roots: report.roots ?? null,
+					cellSizeM: report.cellSizeM ?? null,
+					timingsMs: report.timingsMs ?? null,
+					variability: report.variability ?? null,
+					labels: report.labels ?? [],
+					detail: report.detail ?? null,
+				}
+			: null,
+		lastDependencyProof: proof
+			? {
+					contract: proof.contract,
+					artifact: proof.artifact,
+					outcome: proof.outcome,
+					reason: proof.reason,
+					verified: proof.verified,
+					matched: proof.matched,
+					changed: proof.changed,
+				}
+			: null,
+	};
+};
+
+const lifecycleFromCollect = (report) => ({
+	g3: {
+		stage: g3LifecycleSummary(report.g3?.stage ?? null),
+		preview: g3LifecycleSummary(report.g3?.preview ?? null),
+	},
+	caustic: {
+		stage: causticLifecycleSummary(report.snapshots?.stage?.caustic ?? null),
+		preview: causticLifecycleSummary(report.snapshots?.preview?.caustic ?? null),
+	},
+});
+
+const lifecycleFromRead = (read) => ({
+	g3: {
+		stage: g3LifecycleSummary(read?.g3Readback?.stage ?? null, read?.g3?.stage ?? null),
+		preview: g3LifecycleSummary(read?.g3Readback?.preview ?? null, read?.g3?.preview ?? null),
+	},
+	caustic: {
+		stage: causticLifecycleSummary(read?.caustic?.stage ?? null),
+		preview: causticLifecycleSummary(read?.caustic?.preview ?? null),
+	},
+});
+
 const illuminationSummary = (sampled) => {
 	if (!sampled) return null;
 	if (!sampled.field) return { field: null, samples: sampled.samples };
@@ -563,6 +684,29 @@ const contactSelection = (key) =>
 	/^(full-(stage|preview)-graded|full-stage-linear-preview|full-stage-g3-radiance|noDielectric-stage-graded|noDielectric-stage-g3-(radiance|combined)|noDielectric-stage-linear-preview|noDielectric-preview-graded|skyEdit-(stage|preview)-graded|skyEdit-stage-g3-radiance)$/.test(
 		key,
 	);
+
+/** Read live G3 readback, overlay state and caustic lifecycle without images. */
+async function readLifecycleState(page) {
+	return page.evaluate(() => {
+		const world = window.__biskiqWorldQualification;
+		const state = window.g4Control.readState();
+		const g3Readback = {};
+		for (const surface of ['stage', 'preview']) {
+			const read = world[surface].g3Readback();
+			if (read && read.available) {
+				const { images: _images, samples: _samples, ...rest } = read;
+				g3Readback[surface] = rest;
+			} else {
+				g3Readback[surface] = read ?? null;
+			}
+		}
+		return {
+			g3Readback,
+			g3: { stage: state.stage?.g3 ?? null, preview: state.preview?.g3 ?? null },
+			caustic: { stage: state.stage?.caustic ?? null, preview: state.preview?.caustic ?? null },
+		};
+	});
+}
 
 let browser;
 const contactCellsByBackend = {};
@@ -722,6 +866,7 @@ try {
 				images: full.images.map((image) => image.fileName),
 			};
 			row.identity = backendIdentity(full.report.hosts, backend, requestedGpuPresent);
+			row.lifecycleObservations = { initial: lifecycleFromCollect(full.report) };
 			await setPhase('projection-probe');
 			row.cameraProjection = await page.evaluate(() => {
 				const out = {};
@@ -893,6 +1038,7 @@ try {
 				},
 				images: noDielectric.images.map((image) => image.fileName),
 			};
+			row.lifecycleObservations.noDielectric = lifecycleFromCollect(noDielectric.report);
 			for (const image of noDielectric.images) {
 				if (!contactSelection(image.key)) continue;
 				contactCellsByBackend[backend] ??= [];
@@ -963,6 +1109,7 @@ try {
 				},
 				images: skyEdit.images.map((image) => image.fileName),
 			};
+			row.lifecycleObservations.skyEdit = lifecycleFromCollect(skyEdit.report);
 			for (const image of skyEdit.images) {
 				if (!contactSelection(image.key)) continue;
 				contactCellsByBackend[backend] ??= [];
@@ -1023,11 +1170,46 @@ try {
 					g3Superseded: state?.g3?.superseded ?? null,
 				};
 			});
+			const hiddenLifecycle = await readLifecycleState(page);
 			const afterBurstSettle = await page.evaluate(
 				({ timeoutMs, minPassAt }) => window.g4Control.waitSettled({ timeoutMs, minPassAt }),
 				{ timeoutMs: BURST_SETTLE_MS, minPassAt: burstOn.endedAt },
 			);
 			const finalState = await page.evaluate(() => window.g4Control.readState());
+			const settledLifecycle = await readLifecycleState(page);
+			const beforeBurstCaustic = gateStart.stage?.caustic ?? null;
+			const afterBurstCaustic = finalState.stage?.caustic ?? null;
+			const burstCausticLifecycle = {
+				startsBefore: beforeBurstCaustic?.starts ?? null,
+				startsAfter: afterBurstCaustic?.starts ?? null,
+				startsDelta:
+					beforeBurstCaustic && afterBurstCaustic
+						? afterBurstCaustic.starts - beforeBurstCaustic.starts
+						: null,
+				reusedDelta:
+					beforeBurstCaustic && afterBurstCaustic
+						? (afterBurstCaustic.reused ?? 0) - (beforeBurstCaustic.reused ?? 0)
+						: null,
+				outcomeReusedDelta:
+					beforeBurstCaustic && afterBurstCaustic
+						? (afterBurstCaustic.outcomeReused ?? 0) - (beforeBurstCaustic.outcomeReused ?? 0)
+						: null,
+				publishedDelta:
+					beforeBurstCaustic && afterBurstCaustic
+						? (afterBurstCaustic.published ?? 0) - (beforeBurstCaustic.published ?? 0)
+						: null,
+				withheldDelta:
+					beforeBurstCaustic && afterBurstCaustic
+						? (afterBurstCaustic.withheld ?? 0) - (beforeBurstCaustic.withheld ?? 0)
+						: null,
+				retainedOutcome: afterBurstCaustic?.retainedOutcome ?? null,
+				retainedProduct: Boolean(afterBurstCaustic?.retainedKey),
+				lastStatus: afterBurstCaustic?.lastStatus ?? null,
+				lastReason: afterBurstCaustic?.lastReason ?? null,
+				route: afterBurstCaustic?.route ?? null,
+				receiverGeometryCache:
+					afterBurstCaustic?.lastReport?.lifecycle?.receiverGeometryCache ?? null,
+			};
 			row.interaction = {
 				burstFrames: BURST_FRAMES,
 				telemetryOff: burstOff,
@@ -1041,6 +1223,7 @@ try {
 					preview: summarizeSnapshot(gateStart.preview),
 				},
 				hiddenAtBurstEnd,
+				causticLifecycle: burstCausticLifecycle,
 				settle: {
 					settled: afterBurstSettle.settled,
 					timedOut: afterBurstSettle.timedOut,
@@ -1081,6 +1264,9 @@ try {
 					};
 				})(),
 			};
+
+			row.lifecycleObservations.interactionHidden = lifecycleFromRead(hiddenLifecycle);
+			row.lifecycleObservations.interactionSettled = lifecycleFromRead(settledLifecycle);
 
 			// Telemetry after the interaction settle.
 			const telemetry = await page.evaluate(() => {
@@ -1462,6 +1648,93 @@ try {
 			gate(backend, finalState.stage?.g3?.shown === true, 'Stage overlay is shown after the interaction settle');
 			gate(backend, finalState.stage?.g3?.wrongEpochPresentations === 0, 'Stage made zero wrong-epoch presentations after interaction');
 			gate(backend, finalState.preview?.g3?.wrongEpochPresentations === 0, 'Preview made zero wrong-epoch presentations after interaction');
+
+			// WS4a lifecycle observations and dependency-keyed reuse gates.
+			const lifecycle = row.lifecycleObservations;
+			for (const [name, sample] of [
+				['initial', lifecycle.initial],
+				['noDielectric', lifecycle.noDielectric],
+				['skyEdit', lifecycle.skyEdit],
+				['interactionSettled', lifecycle.interactionSettled],
+			]) {
+				for (const surface of ['stage', 'preview']) {
+					const obs = sample?.g3?.[surface];
+					gate(
+						backend,
+						obs?.available === true,
+						`WS4a lifecycle ${name} ${surface} G3 readback is available`,
+					);
+					if (obs?.available) {
+						gate(
+							backend,
+							Number.isFinite(obs.owned) &&
+								Number.isFinite(obs.unresolved) &&
+								Number.isFinite(obs.withheldRatio),
+							`WS4a lifecycle ${name} ${surface} records owned/unresolved/withheldRatio`,
+						);
+						gate(
+							backend,
+							obs.epochCurrent === true,
+							`WS4a lifecycle ${name} ${surface} G3 observation is in the current epoch`,
+						);
+						gate(
+							backend,
+							Array.isArray(obs.labels),
+							`WS4a lifecycle ${name} ${surface} carries explicit coverage labels`,
+						);
+					}
+				}
+				gate(
+					backend,
+					sample?.caustic?.stage !== null && sample?.caustic?.stage !== undefined,
+					`WS4a lifecycle ${name} records Stage caustic controller state`,
+				);
+			}
+			gate(
+				backend,
+				lifecycle.interactionHidden?.g3?.stage !== null &&
+					lifecycle.interactionHidden?.g3?.stage !== undefined,
+				'WS4a interaction-hidden G3 observation is recorded',
+			);
+			gate(
+				backend,
+				row.interaction.hiddenAtBurstEnd?.shown === false,
+				'Stage overlay is hidden at the end of the interaction burst',
+			);
+			gate(
+				backend,
+				lifecycle.interactionSettled?.g3?.stage?.final === true &&
+					lifecycle.interactionSettled?.g3?.stage?.epochCurrent === true,
+				'WS4a post-burst G3 observation is final and current',
+			);
+			gate(
+				backend,
+				(lifecycle.interactionSettled?.g3?.stage?.owned ?? 0) > 0,
+				`WS4a post-burst G3 owned pixels are reported (${lifecycle.interactionSettled?.g3?.stage?.owned})`,
+			);
+			gate(
+				backend,
+				typeof lifecycle.interactionSettled?.g3?.stage?.withheldRatio === 'number',
+				`WS4a post-burst G3 withheld ratio is reported (${lifecycle.interactionSettled?.g3?.stage?.withheldRatio})`,
+			);
+			gate(
+				backend,
+				row.interaction.causticLifecycle?.startsDelta === 0,
+				`camera rest/interaction burst started no new G4 caustic updates (delta ${row.interaction.causticLifecycle?.startsDelta})`,
+			);
+			const initialStarts = lifecycle.initial?.caustic?.stage?.starts ?? null;
+			const noDielectricStarts = lifecycle.noDielectric?.caustic?.stage?.starts ?? null;
+			const skyEditStarts = lifecycle.skyEdit?.caustic?.stage?.starts ?? null;
+			gate(
+				backend,
+				initialStarts !== null && noDielectricStarts === initialStarts + 1,
+				`accepted noDielectric source change starts one dependency-keyed G4 update (${initialStarts} -> ${noDielectricStarts})`,
+			);
+			gate(
+				backend,
+				noDielectricStarts !== null && skyEditStarts === noDielectricStarts + 1,
+				`accepted sky edit starts one dependency-keyed G4 update (${noDielectricStarts} -> ${skyEditStarts})`,
+			);
 			gate(backend, errors.length === 0, `no page errors were raised (${errors.length})`);
 
 			if (contactCellsByBackend[backend]?.length && out) {
