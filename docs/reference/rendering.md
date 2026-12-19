@@ -23,7 +23,7 @@ Render resources      per Canvas: MaterialStore · GeometryStore · LightStore �
 Representations       Layout Walls/objects/Rooms · Scene entities/lights
       │               imperative Object3D graphs, mounted once, patched by item key
       ▼
-Renderer              CanvasHost.svelte · one r187 WebGPURenderer (WebGPU/WebGL2)
+Renderer              CanvasHost.svelte · one r187 WebGPURenderer (WebGPU required)
                       on-demand frames · per-light shadow invalidation
 ```
 
@@ -36,34 +36,31 @@ edge. One exact visitor exception is permitted: `visitor/room-presentation.ts`.
 
 ## One renderer, one generation
 
-`renderer-backend.ts` is the only construction site: one Three r187 `WebGPURenderer` per generation,
-requesting native WebGPU with Three's own WebGL2 fallback, on the host's own DOM canvas. The Stage
-keeps stencil, alpha, antialias, DPR 1–1.5 and the accepted `NoToneMapping` pipeline; the factory
-names that pipeline once (`CANVAS_TONE_MAPPING`) and counts frames per surface.
+**Owner decision · WebGPU only.** This is the sole supported rendering backend across creation,
+inspection, capture, Preview and future delivery. It supersedes transitional support and all
+two-backend instructions, including in earlier slice briefs. End WebGL2 development, forced captures,
+specific regression qualification, fallback work and parity requirements now. Preserve historical
+evidence as measured. Retain physical, CPU-reference, lifecycle, accessibility, live WebGPU and
+Stage/visitor agreement requirements. A lower quality profile still requires usable WebGPU.
 
-- **Backend policy (standing owner ruling):** For the remainder of the current implementation
-  programme, **WebGPU is the primary and required acceptance backend**, and **WebGL2 is a supported
-  transitional fallback** intended for eventual retirement. Preserve existing fallback compatibility
-  and inexpensive automated coverage, address known fallback defects proportionately, do not require
-  exhaustive dual-backend browser journeys, visual matrices or numerical fidelity qualification, and
-  retain previously collected WebGL2 evidence. Do not remove the fallback implementation or weaken
-  WebGPU acceptance.
+**Implementation gap.** `renderer-backend.ts` is the sole construction site. On the planning base
+Three r187 can still fall back internally and `canvas-lifecycle.ts` can explicitly retry WebGL2.
+These are retirement work. A successful initialization on the wrong backend cannot qualify.
+For the WebGPU-only host, require a usable device, admitted limits and verified backend before
+mount. Cancel captured gestures before replacement, dispose the generation, bound recovery to
+fresh WebGPU attempts and offer accessible in-place unavailability, Retry and safe exit without
+discarding accepted work. No silent downgrade or second renderer.
 
-`CanvasHost.svelte` makes the renderer usable before anything draws:
-
-- `autoRender` stays false and children mount only after `renderer.init()` resolved;
-- Threlte receives a ready-gated facade over the real renderer; shadow control and snapshots use the
-  real object from `renderer-context.ts`;
-- a fresh generation is a **new DOM canvas**, never a restored context, and a captured Stage gesture
-  is cancelled through the pointer-cancel seam before its canvas leaves the page;
-- a failed init or lost device retries on a fresh canvas — first WebGPU, then the WebGL2-compatible
-  request; an exhausted episode shows an in-place unavailable state with Retry.
+Keep stencil, alpha, antialias, DPR 1–1.5 and the accepted `NoToneMapping` pipeline. The factory
+names `CANVAS_TONE_MAPPING` once and counts frames per surface. `CanvasHost.svelte` keeps
+`autoRender` false. Mount children only after ready, give Threlte the gated facade and use the real
+renderer from `renderer-context.ts` for shadow control and snapshots. Use a new DOM canvas per
+generation. Separate device loss from failure of an optional effect.
 
 Camera poses remain Camera's: `camera-realization.ts` copies an evaluated pose onto the Three camera
 at the renderer boundary, sets the coordinate system first (so r187 never recomputes the evaluated
 projection), converts clip-space Z for native WebGPU and rebuilds the physical inverse.
-`frame-scissor.ts` passes the capture frame as a top-left rectangle, the common convention on both
-backends.
+`frame-scissor.ts` passes the capture frame as a top-left rectangle, also used for WebGPU.
 
 **Portability allowlist is empty.** Product code has no `onBeforeCompile`, `ShaderMaterial`,
 `WebGLRenderTarget`, non-2D `getContext`, custom depth/distance material or WebGL-only Three import
@@ -101,7 +98,7 @@ Snapshots and **This World** use the same transform; Studio and Paper stay Calib
   `srgb8`; no CPU half-float readback exists (`StageSnapshotRenderer`).
 - **Snapshot path.** Three renders a non-XR target in the linear working space whatever
   `texture.colorSpace` says, so `authoring/stage/snapshot-image.ts` maps every channel through the
-  exact sRGB encode and flips WebGL's bottom-up rows before `putImageData`. Linear 55 (0.2157)
+  exact sRGB encode and normalizes row order (legacy WebGL flip) before `putImageData`. Linear 55 (0.2157)
   becomes 128; linear 128 (0.502) becomes 188. The target stays 8-bit, so the fix costs no GPU memory
   and no extra draw. Nothing else may `putImageData` a render-target readback.
 - **No per-material environment opt-out.** `envMapIntensity = 0` does not remove
@@ -199,7 +196,7 @@ through `createSceneLightRepresentation`; Layout through the Wall, object and Ro
 Exactly one path draws any entity. A render refactor shows structural parity (ids, world matrices,
 vertices, material properties) against the path it replaces before merging.
 
-**Per-Canvas resources.** WebGL objects cannot be shared across contexts, so materials, geometry,
+**Per-Canvas resources.** GPU resources are generation-bound, so materials, geometry,
 lights and the caster channel exist once per Canvas. Teardown invalidates pending async callbacks,
 releases family leases, then disposes the stores; disposal is idempotent in either order. Texture
 sources and variants are the one ratified exception: a single shared, module-level pool keyed by
