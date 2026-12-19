@@ -1399,7 +1399,11 @@ export function readRawReceiverField(input: {
 	return { ok: true, field };
 }
 
-export type ReconstructionMethod = 'neumann-diffusion' | 'symmetric-sinkhorn';
+/**
+ * `identity` is Stage 6a's reasoned fallback: the raw per-cell density
+ * itself, unbiased and unsmoothed, published where diffusion bias is excessive.
+ */
+export type ReconstructionMethod = 'neumann-diffusion' | 'symmetric-sinkhorn' | 'identity';
 
 export type ReconstructedCellSource = {
 	readonly sourceId: string;
@@ -1488,12 +1492,16 @@ export function buildDeferredReconstructionField(input: {
 	readonly diffusivityByCell?: Readonly<Record<string, number>>;
 }): DeferredReconstructionResult {
 	const { mesh, rawField } = input;
-	if (input.method !== 'neumann-diffusion' && input.method !== 'symmetric-sinkhorn')
+	if (
+		input.method !== 'neumann-diffusion' &&
+		input.method !== 'symmetric-sinkhorn' &&
+		input.method !== 'identity'
+	)
 		return {
 			ok: false,
 			status: 'unavailable',
 			reason: 'invalid-reconstruction-method',
-			message: 'Reconstruction method must be neumann-diffusion or symmetric-sinkhorn.',
+			message: 'Reconstruction method must be neumann-diffusion, symmetric-sinkhorn or identity.',
 		};
 	if (rawField.status === 'provisional' && input.allowProvisional !== true)
 		return {
@@ -1773,6 +1781,8 @@ export function buildDeferredReconstructionField(input: {
 		let operator: ReconstructionOperator;
 		if (input.method === 'neumann-diffusion') {
 			operator = createNeumannOperator(graph, input.neumann ?? {});
+		} else if (input.method === 'identity') {
+			operator = createIdentityOperator(graph);
 		} else {
 			operator = createSymmetricSinkhornOperator(graph, bandwidthByCell, input.sinkhorn ?? {});
 		}

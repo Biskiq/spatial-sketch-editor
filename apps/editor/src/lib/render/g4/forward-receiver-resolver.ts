@@ -42,8 +42,40 @@ export type ForwardSurfaceResolverMapping =
 			readonly activeRange?: number;
 			readonly triangle?: number;
 	  }
+	| ForwardPlanarChartsMapping
 	| { readonly kind: 'excluded'; readonly reason?: string }
 	| { readonly kind: 'unresolved'; readonly reason: string };
+
+/**
+ * Stage 6a · one planar V1 receiver chart: its world frame (as
+ * `buildV1ReceiverGeometry` derives it) and the half-open leaf rectangles that
+ * tile its supported area. Plain data, so the resolver stays declarative.
+ */
+export type ForwardPlanarChart = {
+	readonly chartId: string;
+	readonly side: 'front' | 'back';
+	readonly component: string;
+	readonly origin: Vec3;
+	readonly uAxis: Vec3;
+	readonly vAxis: Vec3;
+	readonly normal: Vec3;
+	/** Largest admitted |n·(p - origin)| in metres for a hit to lie on this chart. */
+	readonly planeToleranceM: number;
+	/** Leaf rectangles `[uMin, uMax, vMin, vMax]`, half-open as the domain resolves them. */
+	readonly rects: readonly (readonly [number, number, number, number])[];
+};
+
+/**
+ * Stage 6a · project a hit onto the occurrence's planar receiver charts. The
+ * hit's side and plane select the chart; its world position gives `(u, v)`.
+ * A hit on no chart, or between leaf rectangles, is `excluded` (never scored,
+ * never guessed into a neighbouring leaf).
+ */
+export type ForwardPlanarChartsMapping = {
+	readonly kind: 's1-planar-charts';
+	readonly domainKey: string;
+	readonly charts: readonly ForwardPlanarChart[];
+};
 
 export type ForwardSurfaceResolverMatch = {
 	readonly occurrencePath?: string;
@@ -82,12 +114,71 @@ function validMapping(value: unknown): boolean {
 	const m = value as Record<string, unknown>;
 	if (m.kind === 'excluded') return optional(m.reason, (v) => typeof v === 'string');
 	if (m.kind === 'unresolved') return nonEmpty(m.reason);
+	if (m.kind === 's1-planar-charts') return validPlanarCharts(m);
 	if (m.kind !== 's1-chart' && m.kind !== 'triangle-barycentric') return false;
 	if (!optional(m.domainKey, nonEmpty) || !optional(m.component, nonEmpty)) return false;
 	if (!optional(m.activeRange, nonNegativeInt) || !optional(m.triangle, nonNegativeInt))
 		return false;
 	if (m.kind === 'triangle-barycentric') return true;
 	return nonEmpty(m.chartId) && finite(m.u) && finite(m.v);
+}
+
+const finiteVec3 = (value: unknown): boolean =>
+	Array.isArray(value) && value.length === 3 && value.every(finite);
+
+function validPlanarCharts(m: Record<string, unknown>): boolean {
+	if (!nonEmpty(m.domainKey) || !Array.isArray(m.charts) || m.charts.length === 0) return false;
+	const ids = new Set<string>();
+	for (const chart of m.charts as unknown[]) {
+		if (typeof chart !== 'object' || chart === null) return false;
+		const c = chart as Record<string, unknown>;
+		if (!nonEmpty(c.chartId) || !nonEmpty(c.component)) return false;
+		if (c.side !== 'front' && c.side !== 'back') return false;
+		const key = `${c.chartId}|${c.side}`;
+		if (ids.has(key)) return false;
+		ids.add(key);
+		if (![c.origin, c.uAxis, c.vAxis, c.normal].every(finiteVec3)) return false;
+		if (!finite(c.planeToleranceM) || (c.planeToleranceM as number) <= 0) return false;
+		if (!Array.isArray(c.rects) || c.rects.length === 0) return false;
+		for (const rect of c.rects as unknown[]) {
+			if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(finite)) return false;
+			if (
+				!((rect[1] as number) > (rect[0] as number)) ||
+				!((rect[3] as number) > (rect[2] as number))
+			)
+				return false;
+		}
+	}
+	return true;
+}
+
+function resolvePlanarCharts(
+	mapping: ForwardPlanarChartsMapping,
+	hit: OpticalHit,
+	coverageRevision: string,
+): ResolvedReceiverAddress {
+	let best: { chart: ForwardPlanarChart; u: number; v: number; distance: number } | null = null;
+	for (const chart of mapping.charts) {
+		if (chart.side !== hit.side) continue;
+		const dx = hit.position[0] - chart.origin[0];
+		const dy = hit.position[1] - chart.origin[1];
+		const dz = hit.position[2] - chart.origin[2];
+		const distance = Math.abs(dx * chart.normal[0] + dy * chart.normal[1] + dz * chart.normal[2]);
+		if (!(distance <= chart.planeToleranceM)) continue;
+		const u = dx * chart.uAxis[0] + dy * chart.uAxis[1] + dz * chart.uAxis[2];
+		const v = dx * chart.vAxis[0] + dy * chart.vAxis[1] + dz * chart.vAxis[2];
+		if (!chart.rects.some((r) => u >= r[0] && u < r[1] && v >= r[2] && v < r[3])) continue;
+		if (best === null || distance < best.distance) best = { chart, u, v, distance };
+	}
+	if (best === null) return { kind: 'excluded', reason: 'outside-receiver-charts' };
+	return {
+		kind: 'address',
+		address: surfaceAddressFromOpticalHit(hit, coverageRevision, {
+			component: best.chart.component,
+			chart: { kind: 's1-chart', chartId: best.chart.chartId, u: best.u, v: best.v },
+		}),
+		domainKey: mapping.domainKey,
+	};
 }
 
 const MATCH_KEYS = new Set([
@@ -203,6 +294,8 @@ export function admitForwardSurfaceResolver(
 				? { kind: 'excluded' }
 				: { kind: 'excluded', reason: result.reason };
 		if (result.kind === 'unresolved') return { kind: 'unresolved', reason: result.reason };
+		if (result.kind === 's1-planar-charts')
+			return resolvePlanarCharts(result, hit, owned.coverageRevision);
 		const base = surfaceAddressFromOpticalHit(hit, owned.coverageRevision, {
 			...(result.component !== undefined ? { component: result.component } : {}),
 			...(result.activeRange !== undefined ? { activeRange: result.activeRange } : {}),

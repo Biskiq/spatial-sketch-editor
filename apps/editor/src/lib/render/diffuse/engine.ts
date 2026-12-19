@@ -12,7 +12,7 @@
  * followed by a whole-domain residual check.
  */
 import type { OpticalScene } from '../optics/scene';
-import { buildPatchSet, globalPatch } from './exchange';
+import { buildPatchSet, globalPatch, type PatchSet } from './exchange';
 import { patchOfHit } from './patches';
 import { applyGather, compressGather } from './gather';
 import { buildOperator } from './operator';
@@ -360,6 +360,15 @@ export class DiffuseEngine {
 	 * The retained solution as a read-only closure, or null when none is
 	 * retained. The caller owns epoch and source matching (diffuse/host.ts).
 	 */
+	/**
+	 * Stage 6a · the retained solve's patch set, read in place by the worker's
+	 * G4 caustic producer (never transferred). The caller owns epoch and source
+	 * matching (diffuse/host.ts), as for `closure()`.
+	 */
+	patchSet(): PatchSet | null {
+		return this.#state?.set ?? null;
+	}
+
 	closure(): DiffuseClosure | null {
 		const state = this.#state;
 		if (!state) return null;

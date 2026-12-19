@@ -46,10 +46,13 @@ export const CAUSTIC_PUBLICATION_OWNER = 'g4-caustic-publication' as const;
 export type CausticSurface = 'stage' | 'preview' | 'public';
 
 export type CausticSceneDependencies = {
+	/** A caustic caster (a lens, or Stage 6a's opaque specular reflector) is present. */
 	readonly lensPresent: boolean;
 	readonly roughness: number;
 	readonly sizeM: number;
 	readonly spectrumKey: string;
+	/** Stage 6a · the production caster set; a changed set invalidates the layer. */
+	readonly casterKey?: string;
 };
 
 export type CausticViewIdentity = {
@@ -447,6 +450,9 @@ export function buildCausticPublication(
 		roughness: identity.dependencies.roughness,
 		sizeM: identity.dependencies.sizeM,
 		spectrumKey: identity.dependencies.spectrumKey,
+		...(identity.dependencies.casterKey !== undefined
+			? { casterKey: identity.dependencies.casterKey }
+			: {}),
 	};
 	const view: CausticViewIdentity = {
 		key: identity.viewKey,

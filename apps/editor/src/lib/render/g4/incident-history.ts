@@ -11,7 +11,10 @@ import type { Vec3 } from '../atmosphere/types';
 import {
 	G4_IDENTITY_VERSION,
 	dot3,
+	encodeCanonicalElement,
+	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
+	joinCanonicalTuple,
 	freezeContract,
 	issue,
 	isNonEmptyString,
@@ -551,20 +554,24 @@ export function admitClosedRootHistory(
 	const isAllMiss =
 		rawSinks.length > 0 &&
 		rawSinks.every((sink) => sink.payload.kind === 'no-deposit' && sink.payload.outcome === 'miss');
-	const canonicalDigest = encodeCanonicalTuple([
-		'g4-closed-root-digest/v1',
-		resolvedDraw.launchKey,
-		plan.planKey,
-		raw.proposalId,
-		bound.deposits.map((d) => [
-			d.eventId,
-			d.historyId,
-			d.leafId,
-			d.domainKey,
-			d.incomingDirection,
-			d.payload,
-		]),
-		rawSinks.map((s) => [s.eventId, s.historyId, s.payload]),
+	// Byte-identical to encodeCanonicalTuple over the same elements; the plan key
+	// (which embeds the scene recipe) is the same for every root and encoded once.
+	const canonicalDigest = joinCanonicalTuple([
+		encodeCanonicalElement('g4-closed-root-digest/v1'),
+		encodeCanonicalElement(resolvedDraw.launchKey),
+		encodeCanonicalStringElement(plan.planKey),
+		encodeCanonicalElement(raw.proposalId),
+		encodeCanonicalElement(
+			bound.deposits.map((d) => [
+				d.eventId,
+				d.historyId,
+				d.leafId,
+				d.domainKey,
+				d.incomingDirection,
+				d.payload,
+			]),
+		),
+		encodeCanonicalElement(rawSinks.map((s) => [s.eventId, s.historyId, s.payload])),
 	]);
 	const record = freezeContract<ClosedRootRecord>({
 		contract: 'g4-closed-root/v1',

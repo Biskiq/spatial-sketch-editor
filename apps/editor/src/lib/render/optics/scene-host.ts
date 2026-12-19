@@ -6,10 +6,11 @@
  * (yielding between them, abandonable until the commit), then interrupts
  * running D1/G3 work and installs atomically; the acknowledgement carries the
  * install result. RequestProduct serves the V1 query, G3 solid table, D1
- * diffuse and G3 trace recipes as packed payload pages. Cancel aborts the
+ * diffuse, G3 trace and G4 caustic recipes as packed payload pages. Cancel aborts the
  * product's signal and is answered only after its work settled.
  */
 import { createDiffuseHost } from '../diffuse/host';
+import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
 import { createTraceHost } from '../transport/host';
 import {
 	createBoundedWorkerHost,
@@ -26,6 +27,7 @@ import { OpticalScene } from './scene';
 import {
 	SCENE_MANIFEST_VERSION,
 	SCENE_RECIPES,
+	type CausticInput,
 	type DiffuseInput,
 	type QueryInput,
 	type SceneContent,
@@ -40,6 +42,8 @@ export type SceneHostObservers = {
 	onStageBatch?: (meshes: number, bytes: number) => void;
 	onJobStart?: (id: number, recipe: string) => void;
 	onJobSettled?: (id: number, recipe: string, cancelled: boolean) => void;
+	/** G4 producers resident in this worker after each start and release (at most one). */
+	onCausticResidency?: (resident: number) => void;
 };
 
 const META: PayloadPageMeta = {
@@ -67,6 +71,9 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 	const scene = new OpticalScene();
 	const diffuse = createDiffuseHost(scene);
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources));
+	/** The running G4 caustic update (one at a time; a newer one stops it). */
+	let causticRunning: { id: number; stopped: boolean; settled: Promise<void> } | null = null;
+	let causticResident = 0;
 
 	async function integrateSnapshot({ snapshot, buffers, signal }: BoundedSnapshotIntegration) {
 		if (snapshot.manifest.version !== SCENE_MANIFEST_VERSION)
@@ -98,6 +105,7 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 		// Commit: nothing below observes the abandonment signal.
 		diffuse.interrupt();
 		trace.interrupt();
+		if (causticRunning) causticRunning.stopped = true;
 		const result = scene.install(
 			{ ...content.update, meshes: [] },
 			{ keys: content.meshes.map((mesh) => mesh.key) },
@@ -194,11 +202,73 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 		}
 	}
 
+	/**
+	 * G4 Stage 6a: the caustic producer shares this worker's scene and its one
+	 * D1 host. An install or a superseding D1 job stops it; its token's abort
+	 * cancels it between bounded units, and it holds nothing once settled.
+	 */
+	async function causticProduct(context: BoundedProductContext): Promise<void> {
+		const { epoch, job } = input<CausticInput>(context);
+		const previous = causticRunning;
+		if (previous) {
+			previous.stopped = true;
+			diffuse.cancel(previous.id);
+		}
+		let settle!: () => void;
+		const token = {
+			id: context.token.id,
+			stopped: false,
+			settled: new Promise<void>((resolve) => (settle = resolve)),
+		};
+		causticRunning = token;
+		const stop = () => {
+			token.stopped = true;
+			diffuse.cancel(token.id);
+		};
+		context.signal.addEventListener('abort', stop, { once: true });
+		try {
+			// One G4 producer is resident per worker: a superseded run releases its
+			// store, ledger and resident at its next poll before this one reserves.
+			if (previous) await previous.settled;
+			causticResident += 1;
+			observers.onCausticResidency?.(causticResident);
+			let outcome: CausticOutcome;
+			try {
+				outcome = await produceCaustic(
+					scene,
+					diffuse,
+					token.id,
+					epoch,
+					job,
+					() => token.stopped || context.signal.aborted,
+				);
+			} catch (error) {
+				// A producer fault is a reasoned withhold, never light: the controller
+				// keeps the scene unlit by G4 until the next dependency change.
+				outcome = {
+					status: 'failed',
+					epoch,
+					reason: 'worker-caustic-error',
+					detail: error instanceof Error ? error.message : String(error),
+				};
+			} finally {
+				causticResident -= 1;
+				observers.onCausticResidency?.(causticResident);
+			}
+			if (!context.signal.aborted) emit(context, { outcome }, true);
+		} finally {
+			context.signal.removeEventListener('abort', stop);
+			if (causticRunning === token) causticRunning = null;
+			settle();
+		}
+	}
+
 	const recipes: Record<string, (context: BoundedProductContext) => Promise<void>> = {
 		[SCENE_RECIPES.query.name]: query,
 		[SCENE_RECIPES.solidTable.name]: solidTable,
 		[SCENE_RECIPES.diffuse.name]: diffuseProduct,
 		[SCENE_RECIPES.trace.name]: traceProduct,
+		[SCENE_RECIPES.caustic.name]: causticProduct,
 	};
 
 	async function requestProduct(context: BoundedProductContext): Promise<void> {

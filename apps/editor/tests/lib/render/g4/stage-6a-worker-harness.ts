@@ -1,0 +1,170 @@
+/**
+ * Stage 6a · in-process production worker harness shared by the integration
+ * test and the evidence runner. The worker endpoint runs the production scene
+ * host (payloads encoded and decoded as across a real worker); the client,
+ * coordinator, caustic controller and publication binding are the production
+ * ones. Nothing here is imported by runtime code.
+ */
+import { DoubleSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
+import { createOpticalCoordinator } from '$lib/render/optics/coordinator';
+import { createWorldOpticalQueries } from '$lib/render/optics/client';
+import type { BoundedWorkerRequest, BoundedWorkerResponse } from '$lib/render/optics/bounded-protocol';
+import type { BoundedWorkerHost } from '$lib/render/optics/bounded-worker-host';
+import { createSceneHost } from '$lib/render/optics/scene-host';
+import type { DiffuseJob } from '$lib/render/diffuse/host';
+import type { DiffuseSources } from '$lib/render/diffuse/types';
+import { PRODUCTION_DIFFUSE_OPTIONS, type D1Settled } from '$lib/render/skylight/bounce-d1';
+import { createCausticController } from '$lib/render/g4/caustic-controller';
+import type { CausticBudget } from '$lib/render/g4/caustic-producer';
+import { createCausticPublicationBinding } from '$lib/render/g4/publication-binding';
+import { lambert } from '../diffuse/fixtures';
+
+const COS45 = Math.SQRT1_2;
+export const SMALL_BUDGET = { replicates: 2, rootsPerReplicate: 128, cellSizeM: 0.25 } as const;
+
+export class SceneWorker {
+	static residency: number[] = [];
+	onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+	onerror: ((event: { message?: string }) => void) | null = null;
+	onmessageerror: (() => void) | null = null;
+	terminated = false;
+	causticRequests = 0;
+	private readonly host: BoundedWorkerHost;
+
+	constructor() {
+		this.host = createSceneHost({
+			onCausticResidency: (resident) => SceneWorker.residency.push(resident),
+		}).host();
+	}
+
+	postMessage(message: BoundedWorkerRequest): void {
+		if (message.family === 'request-product' && message.token.producer === 'g4-caustic')
+			this.causticRequests++;
+		queueMicrotask(() => {
+			if (this.terminated) return;
+			void this.host.receive(message, (response: BoundedWorkerResponse) => {
+				if (!this.terminated) this.onmessage?.({ data: response } as MessageEvent<unknown>);
+			});
+		});
+	}
+
+	terminate(): void {
+		this.terminated = true;
+		this.host.dispose();
+	}
+}
+
+function world() {
+	const root = new Group();
+	const floorMaterial = lambert(0.5, DoubleSide);
+	const floor = new Mesh(new PlaneGeometry(4, 4), floorMaterial);
+	floor.uuid = 'floor';
+	floor.rotation.x = -Math.PI / 2;
+	const mirrorMaterial = new MeshStandardMaterial({ metalness: 1, roughness: 0 });
+	const mirror = new Mesh(new PlaneGeometry(1, 1), mirrorMaterial);
+	mirror.uuid = 'mirror';
+	mirror.position.set(-1, 1, 0);
+	mirror.rotation.y = Math.PI / 2;
+	root.add(floor, mirror);
+	root.updateMatrixWorld(true);
+	const sources = {
+		sky: null,
+		lights: [{ kind: 'distant', key: 'sun', direction: [COS45, COS45, 0], irradiance: [10, 10, 10] }],
+		key: 'sun',
+	} as unknown as DiffuseSources & D1Settled['sources'];
+	const reflectance: D1Settled['reflectance'] = [
+		[floorMaterial.uuid, { rho: [0.5, 0.5, 0.5], labels: [] }],
+		[mirrorMaterial.uuid, { rho: [0, 0, 0], labels: [] }],
+	];
+	return { root, floor, floorMaterial, mirror, mirrorMaterial, sources, reflectance };
+}
+
+export function setup(budget: Partial<CausticBudget> = SMALL_BUDGET) {
+	const scene = world();
+	const workers: SceneWorker[] = [];
+	class StubWorker extends SceneWorker {
+		constructor() {
+			super();
+			workers.push(this);
+		}
+	}
+	const previousWorker = (globalThis as { Worker?: unknown }).Worker;
+	(globalThis as { Worker?: unknown }).Worker = StubWorker;
+	SceneWorker.residency = [];
+	const coordinator = createOpticalCoordinator({ interactionTargetMs: 24, idleResumeMs: 80 });
+	coordinator.setDeviceGeneration(1);
+	const queries = createWorldOpticalQueries(() => [scene.root], () => false, () => null, coordinator);
+	let settled: D1Settled | null = null;
+	let serial = 0;
+	let invalidations = 0;
+	/** Settle D1 on the worker exactly as the skylight driver does. */
+	const settle = async () => {
+		const job: DiffuseJob = {
+			options: PRODUCTION_DIFFUSE_OPTIONS,
+			reflectance: scene.reflectance as DiffuseJob['reflectance'],
+			sources: scene.sources,
+			receivers: [],
+			gatherRays: 0,
+		};
+		const outcome = await queries.diffuse(job);
+		if (outcome.status !== 'published') throw new Error(`D1 did not settle: ${outcome.status}`);
+		settled = { serial: ++serial, sources: scene.sources, reflectance: scene.reflectance, labels: [] };
+	};
+	const unsettle = () => {
+		settled = null;
+	};
+	const controller = createCausticController({
+		client: queries,
+		settled: () => settled,
+		roots: () => [scene.root],
+		invalidate: () => invalidations++,
+		budget,
+	});
+	const installs: string[] = [];
+	const clears: string[] = [];
+	const binding = createCausticPublicationBinding({
+		surface: 'stage',
+		consumer: {
+			install: (publication) => installs.push(publication.version),
+			clear: (reason) => clears.push(reason),
+		},
+	});
+	/** One presentation frame, as the G3 stage runs it. */
+	const frame = (view = 'view-a') => {
+		binding.setView({ key: view, width: 48, height: 32 });
+		binding.publish(controller.read());
+		binding.observeFrame();
+		return binding.status();
+	};
+	return {
+		...scene,
+		queries,
+		coordinator,
+		controller,
+		binding,
+		settle,
+		unsettle,
+		frame,
+		installs,
+		clears,
+		worker: () => workers.at(-1)!,
+		workers,
+		invalidations: () => invalidations,
+		dispose() {
+			controller.dispose();
+			binding.release();
+			queries.dispose();
+			coordinator.dispose();
+			(globalThis as { Worker?: unknown }).Worker = previousWorker;
+		},
+	};
+}
+
+export async function until(check: () => boolean, label: string, timeoutMs = 30_000): Promise<void> {
+	const started = performance.now();
+	while (!check()) {
+		if (performance.now() - started > timeoutMs) throw new Error(`timeout: ${label}`);
+		await new Promise((resolve) => setTimeout(resolve, 2));
+	}
+}
+

@@ -41,6 +41,15 @@ export type V1ReceiverGeometryOptions = {
 	readonly patchSizeM?: number;
 	readonly occurrencePaths?: readonly string[];
 	readonly maxQuadratureDepth?: number;
+	/**
+	 * Stage 6a · receiver leaf edge in metres. Exactly clipped (non-alpha) patch
+	 * rectangles split into a uniform sub-grid of at most this edge, so the
+	 * caustic field resolves below the D1 patch size while every D1 patch
+	 * keeps its one binding. Omitted: one leaf per patch (Stage 2c behaviour).
+	 */
+	readonly cellSizeM?: number;
+	/** Stage 6a · refuse (`receiver-leaf-budget-exceeded`) above this many leaves. */
+	readonly maxLeaves?: number;
 };
 
 export type V1OccurrenceGeometrySummary = {
@@ -87,6 +96,8 @@ export type V1ReceiverGeometryResult =
 			readonly seamPolicy: typeof V1_SEAM_POLICY;
 			/** D1 patch key → V1 chart frame/ownership binding, for Stage 3a RHS restriction. */
 			readonly patchBindings: readonly V1PatchChartBinding[];
+			/** Stage 6a · receiver leaf id → the D1 patch key whose rectangle it tiles. */
+			readonly leafPatchKeys: Readonly<Record<string, string>>;
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
@@ -574,6 +585,14 @@ export function buildV1ReceiverGeometry(
 			reason: 'invalid-patch-size',
 			message: 'Patch size must be positive and finite.',
 		};
+	const cellSize = options.cellSizeM;
+	if (cellSize !== undefined && (!(cellSize > 0) || !Number.isFinite(cellSize)))
+		return {
+			ok: false,
+			reason: 'invalid-cell-size',
+			message: 'Receiver cell size must be positive and finite.',
+		};
+	const maxLeaves = options.maxLeaves ?? Number.POSITIVE_INFINITY;
 	const maxDepth = options.maxQuadratureDepth ?? 6;
 	if (!Number.isInteger(maxDepth) || maxDepth < 0 || maxDepth > 16)
 		return {
@@ -601,6 +620,7 @@ export function buildV1ReceiverGeometry(
 	const cells: ReceiverLeafSpec[] = [];
 	const summaries: V1OccurrenceGeometrySummary[] = [];
 	const patchBindings: V1PatchChartBinding[] = [];
+	const basePatchKeys: Record<string, string> = {};
 	let leafSerial = 0;
 	for (const [path, occurrence] of entries) {
 		const patches = patchesByPath.get(path)!;
@@ -693,6 +713,42 @@ export function buildV1ReceiverGeometry(
 						boundedQuadrature: { classify, maxDepth },
 						barrierGroup,
 					};
+				} else if (cellSize !== undefined) {
+					leafSerial -= 1;
+					const children = subdivideLeaf(bounds, projected.polygons, cellSize);
+					if (children.length === 0) continue;
+					const childSpecs: ReceiverLeafSpec[] = [];
+					for (const child of children) {
+						childSpecs.push({
+							leaf: {
+								leafId: `v1-cell-${leafSerial++}`,
+								domainKey: `v1-domain:${path}`,
+								occurrencePath: path,
+								meshRevision: occurrence.record.mesh,
+								side: sideName,
+								component,
+								chart: { kind: 's1-chart', chartId },
+								bounds: child.bounds,
+								geometricAreaM2: child.boundsArea,
+								coveredAreaM2: child.area,
+								supportErrorM2: 0,
+								coverageStatus: 'supported',
+							},
+							chartAreaScaleM2: 1,
+							polygon: rectPolygon(child.bounds),
+							coveragePolygons: child.polygons,
+							barrierGroup,
+						});
+					}
+					cells.push(...childSpecs);
+					for (const child of childSpecs) basePatchKeys[child.leaf.leafId] = piece.key;
+					if (cells.length > maxLeaves)
+						return {
+							ok: false,
+							reason: 'receiver-leaf-budget-exceeded',
+							message: `Receiver geometry needs more than ${maxLeaves} leaves at ${cellSize} m.`,
+						};
+					spec = childSpecs[0]!;
 				} else {
 					spec = {
 						leaf: {
@@ -715,7 +771,17 @@ export function buildV1ReceiverGeometry(
 						barrierGroup,
 					};
 				}
-				cells.push(spec);
+				// Subdivided children were pushed above; the patch binding keys on their shared chart.
+				if (alphaMasked || cellSize === undefined) {
+					cells.push(spec);
+					basePatchKeys[spec.leaf.leafId] = piece.key;
+					if (cells.length > maxLeaves)
+						return {
+							ok: false,
+							reason: 'receiver-leaf-budget-exceeded',
+							message: `Receiver geometry needs more than ${maxLeaves} leaves.`,
+						};
+				}
 				patchBindings.push(
 					freezeContract({
 						patchKey: piece.key,
@@ -786,7 +852,76 @@ export function buildV1ReceiverGeometry(
 		solids: freezeContract(solids.map((solid) => solid.path).sort()),
 		seamPolicy: V1_SEAM_POLICY,
 		patchBindings: freezeContract(patchBindings),
+		leafPatchKeys: freezeContract(
+			Object.fromEntries(
+				built.mesh.cells
+					.filter((cell) => cell.isLeaf)
+					.map((cell) => [cell.cellId, basePatchKeys[cell.baseCellId]!]),
+			),
+		),
 	};
+}
+
+function rectPolygon(bounds: ReceiverBounds): Polygon2 {
+	return [
+		[bounds.uMin, bounds.vMin],
+		[bounds.uMax, bounds.vMin],
+		[bounds.uMax, bounds.vMax],
+		[bounds.uMin, bounds.vMax],
+	];
+}
+
+/**
+ * Split one exactly clipped leaf rectangle into a uniform grid of edge at most
+ * `cellSize`; each child keeps only its own exactly clipped coverage pieces.
+ */
+/** 2^-30 m (about 0.93 nm): exact in binary, far below any receiver feature. */
+const EDGE_QUANTUM = 2 ** 30;
+function snapEdge(value: number): number {
+	return Math.round(value * EDGE_QUANTUM) / EDGE_QUANTUM;
+}
+
+function subdivideLeaf(
+	bounds: ReceiverBounds,
+	polygons: readonly Polygon2[],
+	cellSize: number,
+): { bounds: ReceiverBounds; boundsArea: number; area: number; polygons: Polygon2[] }[] {
+	const nu = Math.max(1, Math.ceil((bounds.uMax - bounds.uMin) / cellSize - 1e-9));
+	const nv = Math.max(1, Math.ceil((bounds.vMax - bounds.vMin) / cellSize - 1e-9));
+	const du = (bounds.uMax - bounds.uMin) / nu;
+	const dv = (bounds.vMax - bounds.vMin) / nv;
+	const out: { bounds: ReceiverBounds; boundsArea: number; area: number; polygons: Polygon2[] }[] =
+		[];
+	for (let j = 0; j < nv; j++)
+		for (let i = 0; i < nu; i++) {
+			// Neighbouring patches of one chart reach a shared edge through different
+			// arithmetic; snapping every edge to a dyadic quantum makes those edges
+			// bit-identical so half-open cells never overlap by rounding noise.
+			const rect: ReceiverBounds = {
+				uMin: snapEdge(bounds.uMin + i * du),
+				uMax: snapEdge(i === nu - 1 ? bounds.uMax : bounds.uMin + (i + 1) * du),
+				vMin: snapEdge(bounds.vMin + j * dv),
+				vMax: snapEdge(j === nv - 1 ? bounds.vMax : bounds.vMin + (j + 1) * dv),
+			};
+			const pieces: Polygon2[] = [];
+			let area = 0;
+			for (const polygon of polygons) {
+				const clipped = clipPolygonToRect(polygon, rect);
+				if (clipped.length < 3) continue;
+				const pieceArea = polygonArea(clipped);
+				if (!(pieceArea > 1e-12)) continue;
+				pieces.push(clipped);
+				area += pieceArea;
+			}
+			if (!(area > 1e-12)) continue;
+			out.push({
+				bounds: rect,
+				boundsArea: (rect.uMax - rect.uMin) * (rect.vMax - rect.vMin),
+				area,
+				polygons: pieces,
+			});
+		}
+	return out;
 }
 
 /** Convenience: total covered area of a receiver mesh. */

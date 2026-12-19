@@ -119,6 +119,34 @@ export function encodeCanonicalTuple(tuple: readonly unknown[]): string {
 	return JSON.stringify(tagCanonicalValue(tuple, new WeakSet<object>()));
 }
 
+/** One tuple element as `encodeCanonicalTuple` writes it inside the tuple. */
+export function encodeCanonicalElement(value: unknown): string {
+	return JSON.stringify(tagCanonicalValue(value, new WeakSet<object>()));
+}
+
+const STRING_ELEMENT_CACHE = new Map<string, string>();
+const STRING_ELEMENT_CACHE_LIMIT = 16;
+
+/**
+ * A string element, memoized: a long constant key (a plan key that embeds a
+ * scene recipe) is escaped once rather than once per root. Byte-identical to
+ * `encodeCanonicalElement(value)`.
+ */
+export function encodeCanonicalStringElement(value: string): string {
+	const cached = STRING_ELEMENT_CACHE.get(value);
+	if (cached !== undefined) return cached;
+	const encoded = JSON.stringify(['str', value]);
+	if (STRING_ELEMENT_CACHE.size >= STRING_ELEMENT_CACHE_LIMIT)
+		STRING_ELEMENT_CACHE.delete(STRING_ELEMENT_CACHE.keys().next().value as string);
+	STRING_ELEMENT_CACHE.set(value, encoded);
+	return encoded;
+}
+
+/** `encodeCanonicalTuple` from already-encoded elements; byte-identical. */
+export function joinCanonicalTuple(elements: readonly string[]): string {
+	return `["arr",[${elements.join(',')}]]`;
+}
+
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
 	const proto = Object.getPrototypeOf(value);

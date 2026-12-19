@@ -6,6 +6,8 @@
  * dimension slots (`DIMENSION_MAP`). Job chunking, worker scheduling and
  * execution order never alter a draw.
  */
+import { G4_IDENTITY_VERSION } from './contract';
+import { RANDOM_ROLES } from './random-coordinates';
 import {
 	bounceDimension,
 	launchDimension,
@@ -28,25 +30,44 @@ function fmix32(h: number): number {
 	return x >>> 0;
 }
 
-/**
- * Deterministic 53-bit uniform in `[0, 1)` from an arbitrary canonical string
- * key, using two independent avalanche lanes.
- */
-export function uniformFromCoordinateKey(key: string): number {
-	let h1 = 0x811c9dc5 >>> 0;
-	let h2 = 0x9e3779b9 >>> 0;
-	for (let i = 0; i < key.length; i += 1) {
-		const code = key.charCodeAt(i);
+/** Streaming state of `uniformFromCoordinateKey`'s two lanes over a key prefix. */
+type KeyHashState = { h1: number; h2: number; length: number };
+
+const initialKeyHash = (): KeyHashState => ({
+	h1: 0x811c9dc5 >>> 0,
+	h2: 0x9e3779b9 >>> 0,
+	length: 0,
+});
+
+/** Continue both lanes over `text`, exactly as if it followed the hashed prefix. */
+function feedKeyHash(state: KeyHashState, text: string): KeyHashState {
+	let { h1, h2 } = state;
+	const offset = state.length;
+	for (let j = 0; j < text.length; j += 1) {
+		const code = text.charCodeAt(j);
+		const i = offset + j;
 		h1 = Math.imul(h1 ^ (code & 0xff), 0x01000193) >>> 0;
 		h1 = Math.imul(h1 ^ (code >>> 8), 0x01000193) >>> 0;
 		h2 = Math.imul(h2 ^ ((code + i * 31) & 0xffff), 0x85ebca6b) >>> 0;
 		h2 = ((h2 << 13) | (h2 >>> 19)) >>> 0;
 	}
-	const a = fmix32(h1 ^ (key.length * 0x27d4eb2d));
-	const b = fmix32(h2 ^ (a * 0x165667b1));
+	return { h1, h2, length: offset + text.length };
+}
+
+function finishKeyHash(state: KeyHashState): number {
+	const a = fmix32(state.h1 ^ (state.length * 0x27d4eb2d));
+	const b = fmix32(state.h2 ^ (a * 0x165667b1));
 	const hi21 = a & 0x1fffff;
 	const lo32 = b >>> 0;
 	return (hi21 * 4294967296 + lo32) * INV_2_POW_53;
+}
+
+/**
+ * Deterministic 53-bit uniform in `[0, 1)` from an arbitrary canonical string
+ * key, using two independent avalanche lanes.
+ */
+export function uniformFromCoordinateKey(key: string): number {
+	return finishKeyHash(feedKeyHash(initialKeyHash(), key));
 }
 
 export type RootRandomStream = {
@@ -105,34 +126,128 @@ export function createRootRandomStream(
 	if (drawCheck.value.samplingLaw.kind === 'rqmc-prefix') {
 		return createRqmcRootStream(plan, replicateId, ordinal);
 	}
+	const draw = drawCheck.value;
+	// Stage 6a · byte-identical fast path. A draw's key is the canonical tuple
+	// encoding of its `RandomCoordinate` (`randomCoordinateKey`); every field up
+	// to the ordinal is fixed for this root and role, so both hash lanes are
+	// carried over that prefix once and continued over the per-draw suffix.
+	// `drawChecked` remains the reference this path is differentially tested on.
+	const rootPrefix = (role: RandomRole): KeyHashState => {
+		let state = rolePrefix(plan, draw.sourceId, draw.purpose, role);
+		state = feedKeyHash(
+			state,
+			`${str(draw.designEpoch)},${str(draw.randomizationId)},${str(draw.proposalEpoch)},` +
+				`${str(draw.replicateId)},${str(draw.sequenceId)},${num(draw.ordinal)},`,
+		);
+		return state;
+	};
+	const prefixes = new Map<RandomRole, KeyHashState>();
+	const fast = (
+		role: RandomRole,
+		lane: number,
+		splitAncestry: readonly number[],
+		bounce: number,
+		eventDimension: number,
+		rejectionAttempt: number,
+	): number => {
+		if (
+			!RANDOM_ROLES.includes(role) ||
+			!isCount(lane) ||
+			!isCount(bounce) ||
+			!isCount(eventDimension) ||
+			!isCount(rejectionAttempt) ||
+			!Array.isArray(splitAncestry) ||
+			!splitAncestry.every(isCount)
+		)
+			return drawChecked(plan, {
+				replicateId,
+				ordinal,
+				role,
+				lane,
+				splitAncestry,
+				bounce,
+				eventDimension,
+				rejectionAttempt,
+			});
+		let prefix = prefixes.get(role);
+		if (!prefix) {
+			prefix = rootPrefix(role);
+			prefixes.set(role, prefix);
+		}
+		let ancestry = '';
+		for (let k = 0; k < splitAncestry.length; k++)
+			ancestry += (k ? ',' : '') + num(splitAncestry[k]!);
+		return finishKeyHash(
+			feedKeyHash(
+				prefix,
+				`${num(lane)},["arr",[${ancestry}]],${num(bounce)},${num(eventDimension)},` +
+					`${num(rejectionAttempt)}]]`,
+			),
+		);
+	};
 	return Object.freeze({
 		replicateId,
 		ordinal,
 		launch(slot: LaunchDimensionSlot, lane = 0, rejectionAttempt = 0): number {
-			return drawChecked(plan, {
-				replicateId,
-				ordinal,
-				role: slot === 'proposal-choice' ? 'proposal' : 'source-sample',
+			return fast(
+				slot === 'proposal-choice' ? 'proposal' : 'source-sample',
 				lane,
-				bounce: 0,
-				eventDimension: launchDimension(slot),
+				[],
+				0,
+				launchDimension(slot),
 				rejectionAttempt,
-			});
+			);
 		},
 		bounce(bounceIndex: number, slot: BounceDimensionSlot, options = {}): number {
 			const role: RandomRole =
 				options.role ??
 				(slot === 'roulette' ? 'roulette' : slot === 'split-branch' ? 'split' : 'bounce');
-			return drawChecked(plan, {
-				replicateId,
-				ordinal,
+			return fast(
 				role,
-				lane: options.lane ?? 0,
-				splitAncestry: options.splitAncestry ?? [],
-				bounce: bounceIndex,
-				eventDimension: bounceDimension(bounceIndex, slot),
-				rejectionAttempt: options.rejectionAttempt ?? 0,
-			});
+				options.lane ?? 0,
+				options.splitAncestry ?? [],
+				bounceIndex,
+				bounceDimension(bounceIndex, slot),
+				options.rejectionAttempt ?? 0,
+			);
 		},
 	});
+}
+
+/** The reference (validated, fully encoded) draw, kept for differential tests. */
+export function referenceDraw(
+	plan: SamplingPlan,
+	input: Parameters<typeof drawChecked>[1],
+): number {
+	return drawChecked(plan, input);
+}
+
+const isCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
+const str = (value: string) => `["str",${JSON.stringify(value)}]`;
+const num = (value: number) => `["num",${JSON.stringify(Object.is(value, -0) ? 0 : value)}]`;
+
+/** Hash state over `["arr",[ version, identityVersion, planKey, sourceId, purpose, role,`. */
+const ROLE_PREFIXES = new WeakMap<SamplingPlan, Map<string, KeyHashState>>();
+function rolePrefix(
+	plan: SamplingPlan,
+	sourceId: string,
+	purpose: string,
+	role: RandomRole,
+): KeyHashState {
+	let byRole = ROLE_PREFIXES.get(plan);
+	if (!byRole) {
+		byRole = new Map();
+		ROLE_PREFIXES.set(plan, byRole);
+	}
+	const key = `${sourceId}\u0000${purpose}\u0000${role}`;
+	let state = byRole.get(key);
+	if (!state) {
+		state = feedKeyHash(
+			initialKeyHash(),
+			`["arr",[${str('g4-random-coord/v1')},${num(G4_IDENTITY_VERSION)},${str(plan.planKey)},` +
+				`${str(sourceId)},${str(purpose)},${str(role)},`,
+		);
+		byRole.set(key, state);
+	}
+	return state;
 }

@@ -1,6 +1,7 @@
 import type { Object3D } from 'three';
 import { createOpticalCapture, type CaptureLease } from './capture';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
+import type { CausticJob, CausticOutcome } from '../g4/caustic-producer';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import {
 	opticalRequest,
@@ -504,6 +505,24 @@ export function createWorldOpticalQueries(
 			},
 		);
 
+	/**
+	 * G4 Stage 6a · one caustic update on the accepted World. It never runs on
+	 * camera motion: its dependency is the D1 source key and the caster key.
+	 */
+	const caustic = (
+		job: CausticJob,
+		dependency: string,
+		signal?: AbortSignal,
+	): Promise<CausticOutcome> =>
+		coordinated(
+			descriptorOf('caustic-g4', 'g4/1', 'settled', dependency, {
+				coverage: `sources:${job.sources.key}`,
+			}),
+			signal,
+			(combined) => work<CausticOutcome>(SCENE_RECIPES.caustic, job, 'settled', combined),
+			{ coalesceKey: `caustic-g4|${dependency}` },
+		);
+
 	async function executeSolidTable(
 		mesh: string,
 		medium: SolidMedium,
@@ -633,6 +652,7 @@ export function createWorldOpticalQueries(
 		query,
 		diffuse,
 		trace,
+		caustic,
 		solidTable,
 		/**
 		 * Stable content identity of the accepted World's optical capture. This is

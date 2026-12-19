@@ -4,6 +4,7 @@
  * the recipe name and version identify both sides of one contract.
  */
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
+import type { CausticJob, CausticOutcome } from '../g4/caustic-producer';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import type { SolidExitTable } from './solid-exit-table';
 import type { Epoch, Install, MeshBytes, Query, QueryResult, SolidMedium, Update } from './types';
@@ -16,6 +17,7 @@ export const SCENE_RECIPES = {
 	solidTable: { name: 'g3-solid-table', version: '1' },
 	diffuse: { name: 'd1-diffuse', version: '1' },
 	trace: { name: 'g3-trace', version: '1' },
+	caustic: { name: 'g4-caustic', version: '1' },
 } as const;
 
 /** Page numbers available to a streamed recipe (G3 passes publish one payload each). */
@@ -41,3 +43,6 @@ export type DiffuseOutput = { readonly outcome: DiffuseOutcome };
 
 export type TraceInput = { readonly epoch: Epoch; readonly job: TraceJob };
 export type TraceOutput = { readonly outcome: TraceOutcome };
+
+export type CausticInput = { readonly epoch: Epoch; readonly job: CausticJob };
+export type CausticOutput = { readonly outcome: CausticOutcome };

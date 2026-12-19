@@ -123,7 +123,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | A5 | Geometry-guided emission and defensive proposals | 5a | W5 | Compare · Stage 5a selected defensive geometry mixture with `baseShare=1/4`, base/mixture bound ≤4, tiny-aperture variance reduction 5067.9× (base MSE 3.89e−5, mixture 7.67e−9) and bounds-face mixture/base MSE 75.7×; bare target-only retired, base-only retained as support control |
 | A6 | Rare-path discovery and portal targeting | 5a | W5 | Compare · Stage 5a selected joint two-arches mixture (MSE 1.19e−7 vs base 1.61e−4; single-target bias bound 9.92e−3), screened portal geometry mixture (MSE ratio 278×) and frozen learned components with positive floors; zero-probability bin detected 0/8 by bare guide vs 8/8 by defensive mixture; learned rough guide 15.2× reduction (8704 B, floor 0.1) with provenance invalidation (stale/fresh MSE ratio 2.42); bare learned tables retired |
 | A7 | Emissive-mesh boundary: exclusive normalised recovery or withheld | 1b, 2a | W1 | Compare · require normalization and proxy exclusion, else withhold |
-| A8 | Unit or positive stored gain, frozen compensation and relighting | 2c, 3a, 6a | W3, W8 | Build · hidden, absent and reactivated channels; Stage 3a linear caustic RHS rescale without retrace |
+| A8 | Unit or positive stored gain, frozen compensation and relighting | 2c, 3a, 6a | W3, W8 | Build · hidden, absent and reactivated channels; Stage 3a linear caustic RHS rescale without retrace; Stage 6a: hidden/reborn and second-source gain edits republish through the production controller (W8 lifecycle); **deviation:** a gain-only edit re-traces the whole update rather than rescaling a retained store, handed to 6b (`docs/qa/g4-stage-6a/`) |
 | A9 | Score before label selection and continue S separately, including mixed receivers | 1, 2a | W1, W3 | Build · structural prefix/continuation/incident-before-selection rules in Stage 1 (`path.ts`, `incident-history.ts`); physical BSDF/adjoint/roulette evidence in 2a. No closure from record-layout checks alone. |
 | A10 | Importance-mode power, shading-normal adjoint and intermediate η control | 2a | W1 | Verify · directional furnace, side tests and reciprocity |
 
@@ -134,7 +134,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | B1 | Independent pilot, concentration and curvature detection | 2b | W2 | Build · discovery, independent finer probe and held-out sweep |
 | B2 | Sparse refinement with world covered area and uncertainty | 2b | W2 | Build · 2:1 closure and bounded coverage quadrature where exact clipping fails |
 | B3 | Surface ownership, connected components, chart boundaries | 2b, 2c | W2 | Build · Stage 2b ownership, connected components and identity seam proofs; Stage 2c V1 `OpticalScene` witnesses cover contact cuts, alpha-cutout quadrature and mirrored-instance parity with identity-only seams retained |
-| B4 | Bounded tile/cell allocation | 2b, 6a | W2, W8 | Build · deterministic best-first under memory, work and depth limits |
+| B4 | Bounded tile/cell allocation | 2b, 6a | W2, W8 | Build · deterministic best-first under memory, work and depth limits; Stage 6a: production receiver leaves (`cellSizeM` 0.125 m, `maxLeaves` 8192) coarsen deterministically to the D1 patch size, labelled `receiver-coarsened` (Hall: 4224 leaves at 0.25 m), with dyadic-snapped cell edges (`docs/qa/g4-stage-6a/`) |
 | B5 | Non-planar, non-rectangular, patch-crossing charts | 2b | W2 | Build · common area maps across cells, patches and footprints |
 | B6 | Noise-corrected contrasts and independent split-half curvature | 2b | W2 | Build · test false splits in noise and missed subcell concentrations |
 | B7 | Spatially adaptive initial bandwidth and bounded variation | 2b | W2 | Compare · feature, AMSE and fixed seeds, floor and neighbour-ratio sweeps |
@@ -205,12 +205,12 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | F4 | State-gated suffixes and terminal control | 1, 3b, 4c | W3 | Build · structural forward/reverse cut specification in Stage 1 (`path.ts`, `reverse-cut.ts`); actual eye walk and U3 fallback qualification at 3b; Stage 4c real V1 controls: explicit U fallback `full-explicit` qualified, gated hybrid `gated-hybrid` qualified, dispersive replay qualified vs RGB-boundary fail-closed, terminal depth cap `terminal-depth-cap` omitted-mass bound 4.06e−1. |
 | F5 | Exclusive ownership across retained and explicit transport | 3a, 3b | W3 | Build · Stage 3a Q-only caustic RHS owns only qualified caustic first response; ordinary D1 direct/sky/bounce unchanged; Stage 3b adds unique first U and mixed terms |
 | F6 | Demonstrate each scattering sequence independently | 1b, 3b | W3 | Verify · structural enumeration then tagged physical comparisons |
-| F7 | No blanket coverage claims | 3c, 6a | W7 | Build · Stage 3c emits explicit coverage flags and labels (`no-d1`, `closure-miss`, `g3-only-fallback`/`no-g4`, `refused-path`, provisional Q diagnostic, dispersive RGB-boundary suffix) and forces `qualified: false` when any limitation applies; W7 controls verify no blanket claims |
+| F7 | No blanket coverage claims | 3c, 6a | W7 | Build · Stage 3c emits explicit coverage flags and labels (`no-d1`, `closure-miss`, `g3-only-fallback`/`no-g4`, `refused-path`, provisional Q diagnostic, dispersive RGB-boundary suffix) and forces `qualified: false` when any limitation applies; W7 controls verify no blanket claims; Stage 6a: production labels `untransported-sky`, `receiver-coarsened`, `reconstruction-identity-fallback`, `relative-rgb-ledger`; dielectric casters withheld (`ordinary-partition-unqualified`); studio/no-D1 scenes have no caustic (`docs/qa/g4-stage-6a/`) |
 | F8 | Error-bounded angular compression for directional receivers | 4a | W4 | Compare · Stage 4a bins and joint low-rank Nyström compared on 20 held-out views with absolute-dual error bounds; Charlie selects rank-24 low rank with bins-40x20 as qualified comparator. Stage 4c field-family policy selects lowrank-24 on RGB (Charlie normalized RMS 4.92e−3) and bins-40x20 on narrowband/monochromatic fields (1.75e−2), while separable Lambert and coupled dielectric diffuse descriptors select exact rank-1 low-rank-joint; wrong basis (`field-representation-mismatch`), wrong family (`field-family-mismatch`) and tight error bound (`representation-error-bound-exceeded`) fail closed. |
 | F9 | Separate ordinary and caustic closure scoring, accumulation and continuation eligibility | 3a, 3b | W3 | Build · Stage 3a excludes `B₀`, ordinary sources and ordinary D1 bounce from the caustic RHS; Stage 3b adds extra-walk closure separation |
 | F10 | NEE, emitter, throughput and ordinary-termination audit against G3 | 3b | W3 | Verify · closure remaining sheen, traversal and MIS provenance |
 | F11 | Connector state versus retained segment eligibility | 1, 3b | W3 | Build · structural per-link `T` qualification and `C` identity preservation in Stage 1 (`reverse-cut.ts`); traversal predicate switching at 3b. |
-| F12 | Primary hits and real pixel mask, filtering, fog and response banks | 3c, 6a | W7 | Build · Stage 3c replaces whole owned tiles through the alpha ownership mask and suppresses the ordinary D1 raster diffuse suffix without overlap; linear channels `ordinary`, `retainedQ`, `explicitU` and `combined` are additively exact (max error 4.44e−16), fog is applied once, and native 2×2 vs capped 5/5 filters plus fractional mask/surface/foreground-slat boundaries are measured in W7 |
+| F12 | Primary hits and real pixel mask, filtering, fog and response banks | 3c, 6a | W7 | Build · Stage 3c replaces whole owned tiles through the alpha ownership mask and suppresses the ordinary D1 raster diffuse suffix without overlap; linear channels `ordinary`, `retainedQ`, `explicitU` and `combined` are additively exact (max error 4.44e−16), fog is applied once, and native 2×2 vs capped 5/5 filters plus fractional mask/surface/foreground-slat boundaries are measured in W7; Stage 6a: the production controller feeds the Stage 3c G3 stage through `read()`, and the publication binding gains `casterKey`; live-pixel acceptance on the booted Stage is a 6b item (`docs/qa/g4-stage-6a/`) |
 | F13 | Joint directional-spectral support for Charlie and coupled receivers | 4a, 4c | W4 | Verify · Stage 4a swapped wavelength/direction, opposite-azimuth, coat and max-attenuation witnesses recorded. Stage 4c real-fixture U adoption: Lambert same-basis spectral relight vs exact 2.17e−19 plus gain; coupled coated equal-flux normal/grazing ratio 1.45, anisotropic frame-rotation delta 2.19e−3, wet/dry gaps 0.227 porous / 0.120 nonporous; Charlie opposite-azimuth gap 0.049 and non-separable fail-closed (`non-separable-response`). |
 
 ### G · Adaptive diffuse exchange
@@ -236,10 +236,10 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | H1 | Effective sample size and zero-hit variance | 2c | W2 | Build · occupancy and root-level sum and mean variance |
 | H2 | Independent replicates, covariance | 1, 4c | W4, W5 | Build · Stage 1 `sampling-plan.ts`/`moments.ts` identity and covariance laws; Stage 5a 8-replicate covariance has channel correlation 0.950 and full/diagonal linear-combination variance ratio 0.057, gain transform matches direct transformed covariance to 0, single-replicate covariance withheld. Stage 4c Stage 4b coupled bundle (6 lanes, 2048 replicas): coupled variance 1.503e−1 vs naive diagonal 2.605e−2 (82.7% underestimate), max off-diagonal correlation 0.987; exact gain transform G Σ Gᵀ parity error 2.17e−19 ≤1e−12; coupled gain variances [1.029e−3, 8.14e−4, 7.69e−4] read the transformed diagonal without double G (parity 1.08e−19) vs naive [4.23e−4, 4.35e−4, 5.78e−4]. |
 | H3 | Deterministic bias versus statistical confidence separated | 2c, 6b | W2, W6 | Verify · separate systematic and confidence budgets |
-| H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a | W2, W4 | Build · radii, ESS, z-scores, CIs and floors |
+| H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a | W2, W4 | Build · radii, ESS, z-scores, CIs and floors; Stage 6a: every published update carries luminance-weighted flux, SE, relative SE and single-replicate SD from the store covariance; 24 production-budget updates show cross-update SD/RMS SE 0.84 and t₇ tail rates (`docs/qa/g4-stage-6a/`) |
 | H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · Stage 5c completed 8 balanced AB/BA pairs with 95% bootstrap/Student-t CIs, explicit `confirmed-savings` / `confirmed-regression` / `inconclusive` dispositions, and exact separated ledgers (`docs/qa/g4-stage-5c/`); pure-JS Owen RQMC is a `confirmed-regression` vs Mulberry32 on trivial analytic rays (`+1.901 ms` equal-root, `+1.350 ms` matched-MSE despite 2.95× root reduction); `sinkhorn-1hop vs neumann` gives `−0.790 ms` (+59.2% mean; `inconclusive` under worst-pair guard). Stage 6b closes Hall-scale comparisons. |
 | H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · Stage 1a coordinate/split identity; Stage 5a correlated 8×8 bundles have ESS diagnostic 64 but measured run-mean variance 5.47× naive IID; shared-scramble correlation 0.950 gives difference variance 0.109× independent scrambles; paired edits use paired differences/bootstrap and ESS is diagnostic only |
-| H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6. |
+| H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6.; Stage 6a: matrix-free Neumann/CG, graph adjacency, store, field, RHS lease and D1 residency accounted per update, transfer modeled separately, no dense `laws.matrix` estimate; ledger peak 22.6 MB Cabinet / 26.5 MB Hall under the 128 MiB ceiling (`docs/qa/g4-stage-6a/`) |
 | H8 | Independence of design, selection, estimation and external audit | 1a, 6b | W5 | Verify · repeated end-to-end qualification versus conditional intervals |
 
 ### I · Integration and lifecycle
@@ -247,13 +247,13 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
 | I1 | Retained world-space products through the existing worker | 2a, 2c | W8 | Build · one installed scene, resumable deterministic root transactions |
-| I2 | Stage and Live Preview on both backends | 3c, 6a | W7 | Build · Stage 3c wires opt-in Host/Stage/overlay plus skylight/WorldReflectionScope/world-reflection seams and keeps detached Preview isolated; W7 records a real raw WebGL2 shader/clear/readback contract pass in headless Chromium, while WebGPU is unavailable (`navigator.gpu` false) and production canvases are not booted (explicit limitation, not extrapolated) |
-| I3 | Invalidation, editing, resource lifetime, fallback | 1, 2c, 3a, 6 | W8 | Build · split across stages: pre-Stage 2 snapshot ABA currency and edit-scoped reuse rules for retained state in Stage 1 (`snapshot.ts`, `reuse.ts`, `ownership.ts`), operational worker delivery at 2c, Stage 3a capacity/ownership release and stale-identity withholding, and measured recovery/fallback at 6. Speculative downstream lifetime matrix withdrawn from executable runtime. |
+| I2 | Stage and Live Preview on both backends | 3c, 6a | W7 | Build · Stage 3c wires opt-in Host/Stage/overlay plus skylight/WorldReflectionScope/world-reflection seams and keeps detached Preview isolated; W7 records a real raw WebGL2 shader/clear/readback contract pass in headless Chromium, while WebGPU is unavailable (`navigator.gpu` false) and production canvases are not booted (explicit limitation, not extrapolated); Stage 6a: production wiring through `world-skylight` into the G3 stage; production canvases on WebGL2/WebGPU still not booted (6b) (`docs/qa/g4-stage-6a/`) |
+| I3 | Invalidation, editing, resource lifetime, fallback | 1, 2c, 3a, 6 | W8 | Build · split across stages: pre-Stage 2 snapshot ABA currency and edit-scoped reuse rules for retained state in Stage 1 (`snapshot.ts`, `reuse.ts`, `ownership.ts`), operational worker delivery at 2c, Stage 3a capacity/ownership release and stale-identity withholding, and measured recovery/fallback at 6. Speculative downstream lifetime matrix withdrawn from executable runtime.; Stage 6a: W8 lifecycle on the production client and real scene-host endpoint: 0 stale installs, 0 wrong-epoch frames, 0 motion-triggered solves, crash recovery, full release on cancel and disposal (`docs/qa/g4-stage-6a/`) |
 | I4 | No isolated laboratory renderer | 6b | W7, W8 | Verify · same authored source and production bindings |
 | I5 | `B₀` byte-identity scoped to unchanged ordinary operators and representations | 3a, 5b | W3, W6 | Verify · Stage 3a caustic absent/zero matches the ordinary D1 output exactly with zero caustic bytes; Stage 5b adds new-generation controls |
 | I6 | Retained reproducible fixtures promoted to witnesses | 1b, 6b | W1–W8 | Verify · executable evidence with negative controls |
-| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1, 2c, 3a, 6 | W3, W8 | Build · split across stages: pre-Stage 2 range reservation, atomic commit over one committed draw set, executable branch closure and private byte ownership in Stage 1 (`incident-history.ts`, `ownership.ts`, `measure-store.ts`, `payload.ts`), operational streaming/delivery at 2c, Stage 3a packed-page staging and single-ledger coexistence, and measured coexistence/recovery at 6. |
-| I8 | I1 scheduling and I2 logical page, validity and eviction interfaces | 3c, 6a | W7, W8 | Build · worker fairness, generation pinning, parent pages and live/prepared parity |
+| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1, 2c, 3a, 6 | W3, W8 | Build · split across stages: pre-Stage 2 range reservation, atomic commit over one committed draw set, executable branch closure and private byte ownership in Stage 1 (`incident-history.ts`, `ownership.ts`, `measure-store.ts`, `payload.ts`), operational streaming/delivery at 2c, Stage 3a packed-page staging and single-ledger coexistence, and measured coexistence/recovery at 6.; Stage 6a: two-source × 8-replicate production updates; each forward range replaces the store's previous retained holding, so one store is charged once (`docs/qa/g4-stage-6a/`) |
+| I8 | I1 scheduling and I2 logical page, validity and eviction interfaces | 3c, 6a | W7, W8 | Build · worker fairness, generation pinning, parent pages and live/prepared parity; Stage 6a: one serialised G4 producer per scene worker (residency peak 1) through the existing coordinator recipe `g4-caustic/1`; D1 skylight jobs supersede caustic updates (`docs/qa/g4-stage-6a/`) |
 
 ## Remaining decisions
 
@@ -1797,5 +1797,101 @@ Accepted Stage 3c (PR #621) and Stage 4c (PR #620) decisions are preserved witho
 node apps/editor/tests/e2e/g4-stage-5c/visual.mjs docs/qa/g4-stage-5c
 npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-5c/run.ts
 npx vitest run --mode fast apps/editor/tests/lib/render/g4/stage-5c-qualification.test.ts
+npx vitest run --mode arch apps/editor/tests/arch
+```
+
+## Stage 6a checkpoint record (2026-12-18)
+
+**Implementation.** Stage 6a makes the qualified mechanisms one production product inside the
+existing optical scene worker. It adds three modules:
+
+- `caustic-modes.ts` is mode registry `g4-caustic-modes/1`. It holds one disposition per
+  mechanism, with correctness, sampling efficiency, computational efficiency and production
+  readiness kept apart.
+- `caustic-producer.ts` runs one update on one accepted V1 epoch, in phases: admission,
+  receivers, forward, reconstruction, RHS, coupled D1. Every phase handles cancellation, epoch
+  currency, release and labelled refusal.
+- `caustic-controller.ts` is the main-thread controller, keyed on the epoch, capture, D1 sources
+  and the response table, so camera motion never starts a solve.
+
+It wires them through the existing infrastructure:
+
+- coordinator recipe `g4-caustic/1` (`optics/scene-recipes.ts`, `optics/client.ts`)
+- the scene host, which serialises G4 and turns a fault into a `failed` outcome
+- the publication binding (`casterKey`)
+- `world-skylight.svelte.ts`, into the Stage 3c G3 stage
+
+Further changes:
+
+- D1 gains `patchSet()`, and its host restores its closure after a cancelled coupled job.
+  Reconstruction gains an `identity` method as the reasoned fallback.
+- Four output-identical performance changes:
+  - an IID stream fast path, with a differential test against `referenceDraw`
+  - exact box rejection
+  - a half-open rect union in the planar resolver
+  - a memoised plan-key element in the closed-root digest, with a byte-identity test against
+    `encodeCanonicalTuple`
+- Two pre-existing defects found by integration were fixed:
+  - Each forward range stacked a retained holding, though each holding's bound already covers the
+    whole store, so the production budget was refused.
+  - Floating-point overlap between adjacent receiver leaves refused multi-room scenes. Cell edges
+    are now snapped to 2⁻³⁰ m.
+- Evidence lives in `docs/qa/g4-stage-6a/`: `README.md`, `stage-6a-evidence.json` and
+  `floor-caustic-sheet.png`.
+
+**Dispositions.**
+
+| Status | Mechanisms |
+| --- | --- |
+| Active | IID; Neumann; identity, selected when Neumann fails or its patch L1 against identity exceeds the U2 bound 0.08 |
+| Conditional | Sinkhorn 1-hop (5c H5 inconclusive); correlation-aware splitting (K = 1 at ρ_cond 0.9377, no production splitting producer); U6; D4 assemblies (off) |
+| Conditional, withheld | Dielectric casters (`ordinary-partition-unqualified`; owner decision) |
+| Experimental | Owen RQMC (5c confirmed wall-time regression; the V1 forward refuses non-IID); learned guides |
+
+No guard or producer refusal was weakened.
+
+**Results.**
+
+- **Accuracy before performance.** The Cabinet at the production budget (8 × 4096 roots,
+  0.125 m) gives flux 6.457 ± 0.308 against the analytic 6.365 (z +0.30, Neumann).
+  - 0.25 m cells select identity (L1 0.104), with z +0.15.
+  - In the three-room Hall the receivers coarsen to 0.25 m. Per-room flux is 5.99, 6.09 and 6.50.
+- **Note 2.** U2 rests on the mean field, so each update's own variability is measured instead.
+  - Over 24 production-budget updates, cross-update SD / RMS reported SE is 0.84.
+  - |z| > 2 occurred 1 time (2.05 expected under t₇) and |z| > 2.365 occurred 0 times (1.2
+    expected). The pooled z is +0.44.
+  - Neumann was selected in 24 of 24 updates.
+  - Successive-update cell L1 is 0.29. An unchanged scene replays bit-identically.
+- **Note 1.** Accounted, derived, modeled and dense figures are reported separately. The ledger
+  peak is 22.6 MB (Cabinet) and 26.5 MB (Hall). The dense qualification matrix is 0.
+- **Performance.**
+  - The IID fast path is a confirmed improvement over 8 AB/BA pairs: 530.9 ms per 20,000 draws,
+    bootstrap 95% [524.7, 538.3].
+  - The Cabinet update takes 4.3 s and the Hall update 7.9 s.
+- **Lifecycle (W8 subset).** Zero stale installs, wrong-epoch frames, ghost frames and
+  motion-triggered solves. Worker residency peaks at 1 and is 0 after disposal. Every exit path
+  releases all residency. The run exercised a source edit revision defect, which is now fixed
+  and has a regression test.
+
+**Deviations and handoff.**
+
+- A8: a gain-only edit re-traces instead of rescaling a retained store.
+- U9 and U11 are measured in Node on CPU, not on the target devices.
+- I2: Stage and Preview canvases on WebGL2 and WebGPU are not booted.
+- W8 items not reachable or not exercised here:
+  - dielectric IOR and absorption, because casters are withheld
+  - weather, remote blocker and alpha arrival, which reach G4 only through the D1 source key
+  - Save, Escape and scrub
+- The studio/no-D1 coverage gap remains.
+- G3 traces indirect light while a coupled D1 job runs, because `closure()` returns null during
+  any job.
+
+All of these go to Stage 6b, together with Hall-scale scheduling.
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6a/run.ts
+npx vitest run --mode fast apps/editor/tests/lib/render/g4/stage-6a-producer.test.ts apps/editor/tests/lib/render/g4/stage-6a-integration.test.ts apps/editor/tests/lib/render/g4/stage-6a-rng-differential.test.ts
 npx vitest run --mode arch apps/editor/tests/arch
 ```
