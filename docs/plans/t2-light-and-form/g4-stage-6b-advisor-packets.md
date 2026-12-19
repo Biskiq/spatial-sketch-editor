@@ -18,7 +18,8 @@ The earlier [G4 packets](./g4-advisor-packets.md) are historical, and these do n
 | [C · Selecting a shared optical memory budget, efficient retention and cooperative scheduling](#packet-c--selecting-a-shared-optical-memory-budget-efficient-retention-and-cooperative-scheduling) | Answered; [adjudicated](./g4-stage-6b-adjudication.md#packet-c--shared-capacity-retention-and-scheduling) | 1 | High: product policy P2 makes the budget evidence-selected, and P6 sets responsiveness targets the current phases miss | WS5 design; the [§5.4 selection protocol](./g4-stage-6b.md#54-capacity-selection-protocol); R3, R6, R9; U9, U11 evidence; Grand Hall admission |
 
 Product policy ([brief §1](./g4-stage-6b.md#1-product-policy-for-stage-6b)) governs the
-adjudication of all three.
+adjudication of all three. The packet texts are kept as dispatched, so their framing (owner
+questions, measurements "under way") predates the policy and the adjudication.
 
 **Not consulted.** These have no packet, because the contracts or ordinary engineering settle them:
 

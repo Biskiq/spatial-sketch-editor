@@ -13,9 +13,8 @@ It starts from the Stage 6a landing (`d66f4e0a3`, PR #623) and its
 - the [commission](./directional-optics.md#g4--caustic-flux-on-actual-receivers)
 
 The owner's product policy for 6b (§1) is adopted. The [advisor packets](./g4-stage-6b-advisor-packets.md)
-are technical input, adjudicated against the repository and these contracts:
-
-All three have answered. Their [adjudication](./g4-stage-6b-adjudication.md) is folded into
+are technical input, adjudicated against the repository and these contracts. All three have
+answered. Their [adjudication](./g4-stage-6b-adjudication.md) is folded into
 this brief, which is now the implementation-ready design, subject to planning review. Accepted
 decisions move into the programme or the ADR as their workstreams land, and this file is deleted
 with the programme.
@@ -34,15 +33,15 @@ Classification used throughout:
 
 ## 1. Product policy for Stage 6b
 
-Owner directions, 2026-12-18. These are settled. The plan resolves what follows from them.
+Owner directions, 2026-12-18; P5's memory configuration settled the same day. These are settled. The plan resolves what follows from them.
 
 | ID | Policy | Consequence for the plan |
 | --- | --- | --- |
 | P1 · Dielectrics | Dielectric casters are mandatory for closure: the glass-lens exit witness, and mixed reflective and refractive scenes. Path ownership stays physically defensible. | Scene-wide withholding is a defect to remove, not a fallback for closure. The method follows the Packet A adjudication. |
 | P2 · Capacity | The 128 MiB CPU and 64 MiB GPU incremental-optics ceilings are revisable engineering policy. A larger shared budget is acceptable when it buys quality, spatial accuracy, reuse, capability or scale, provided interaction stays responsive and system memory pressure stays acceptable on the floor tier. Capacity growth and efficiency are examined together. Extra memory never hides duplication or wasteful representations. Shared accounting, bounded residency, predictable admission, cancellation, release and graceful degradation remain mandatory. | The budget is **selected by evidence** (§5.4), not set by decree. The historical ceilings become comparison baselines. Grand Hall caustics are the intended outcome; withholding is only a safety fallback. |
-| P3 · Spatial accuracy | The spatial gates stand. Measure production-scale error against independent ground truth before choosing receiver resolution, reconstruction or refinement. Prefer adaptive refinement, better allocation and justified expansion to a narrower claim. | WS6 measures first, then selects the engineering approach after Packet B is adjudicated. A narrower resolution claim is a last resort, not a planned exit. |
+| P3 · Spatial accuracy | The spatial gates stand. Measure production-scale error against independent ground truth before choosing receiver resolution, reconstruction or refinement. Prefer adaptive refinement, better allocation and justified expansion to a narrower claim. | WS6 measures first; the adjudicated Packet B methods then select the engineering approach. A narrower resolution claim is a last resort, not a planned exit. |
 | P4 · Colour, suffix and receivers | Adopted: spectral-first physical composition with a qualified display projection; full state-gated suffix coverage with qualified dispersive replay; the receiver and material families qualified through Stage 4c. Comparison controls and labelled fallbacks stay. No default to unqualified terminal truncation or unsupported material approximations. | These become the production defaults and are qualified live (WS8). |
-| P5 · Hardware tier | The Apple M2 MacBook is the minimum supported performance tier, not a ceiling. The required journeys qualify on it. Better hardware may run larger budgets and higher quality. Weaker devices are not a closure requirement. | Physical-device evidence is M2. Reduced-budget runs test admission, degradation, eviction and recovery, and are labelled **simulated pressure**. |
+| P5 · Hardware tier | The Apple M2 MacBook **with 16 GB** is the minimum supported performance tier, not a ceiling. The required journeys qualify on it. Better hardware may run larger budgets and higher quality. Weaker devices are not a closure requirement. | Physical-device evidence is M2. Reduced-budget runs test admission, degradation, eviction and recovery, and are labelled **simulated pressure**. |
 | P6 · Responsiveness and visual target | The initial targets are adopted (§5.3). Measure edit-to-first-valid-light, settled refinement time, G3 interference and memory across repeated edits. Continuous creative interaction ranks above fast background completion. The visual target is a realistic, polished spatial exhibition with reflective and refractive objects, physically plausible caustics, coherent indirect light, and stable presentation while navigating and editing. | Background refinement may take longer if responsiveness, correctness and continuity hold. WS0 authors the exhibition World as the acceptance scene. |
 
 ## 2. Principal findings
@@ -86,17 +85,19 @@ Owner directions, 2026-12-18. These are settled. The plan resolves what follows 
      estimators against each other, never against ground truth.
 
    Total flux agrees with the analytic value (Cabinet z +0.30), but that is energy, not spatial
-   accuracy. Even that does not pass per update:
-   - The relative SE is 4.8%, so the t₇ half-width (11.4%) leaves the 10% footprint-flux gate
-     inconclusive.
+   accuracy. Even that is unreliable per update:
+   - Across 24 production-budget updates, the 10% footprint-flux check (|difference| + t₇
+     half-width) passes 11 times; the median is 10.7%.
    - The successive-update cell L1 of 0.29 implies about 26% cell relative SE.
    - U2 was measured at a single sub-cell phase.
 
-   A single 32,768-root update cannot reach the 5% lens peak gate at any resolution. The spatial
-   gates must therefore qualify the settled field, after progressive accumulation.
+   The advisor estimates that one 32,768-root update cannot reach the 5% lens peak gate at any
+   resolution; WS6-measure tests that. Independently of it, ADR §2 makes the progressively
+   accumulated field the product, so the spatial gates qualify the settled field, with its settle
+   time reported.
 6. **Sky never passes through glass.** The producer labels sky `untransported-sky`, although
    G4's `ForwardSkyField` contract exists. A frosted pane under an overcast sky lights nothing,
-   which contradicts the commission's frosted-pane claim and the P6 target.
+   which contradicts the programme's frosted-pane goal, P1 and the P6 target.
 7. **The accepted 4c policies are not production defaults.** The producer emits `rgb-control`
    with `linear-rec709` units. `spectralFirst` is set only by the 4c harnesses. G3 marks dispersive
    G4 hits `dispersiveRgbBoundary`. P4 makes spectral-first composition and dispersive replay the
@@ -124,7 +125,7 @@ Owner directions, 2026-12-18. These are settled. The plan resolves what follows 
 | --- | --- | --- | --- |
 | Live Stage and detached Preview, WebGPU and forced WebGL2, live-pixel acceptance | I2, F12, W7 | Canvases not booted | Mandatory |
 | Dielectric casters, D1 refractive partition, mixed metal and glass | P1, commission, W1, W4, W7 | Scene-wide withholding | Mandatory + correction |
-| Sky through refractive casters (`L_sky S⁺`) | Commission (frosted pane), P1, P6 | `untransported-sky` | Mandatory |
+| Sky through refractive casters (`L_sky S⁺`) | P1, P6; programme goal (frosted pane); ADR §5 owner | `untransported-sky` | Mandatory |
 | Navigation world term | Commission, ADR, P6 | Absent | Correction |
 | Shared capacity, efficient residency, evidence-selected budget | P2, U9, ADR §7 | Private allowance; modeled bytes | Mandatory + correction |
 | Scheduling, cancellation, interference | U11, ADR §7.2, P6 | Synchronous phases; shared rank | Mandatory + correction |
@@ -163,10 +164,10 @@ Nothing is reclassified downward.
 
 | # | Contract or policy | Landed behaviour | Direction |
 | --- | --- | --- | --- |
-| C1 | P1; ADR §5 (S includes solid transmission; diffuse-first stays ordinary) | Whole-scene dielectric withholding; D1 open, occluding or lossy depending on estimator; no sky through glass | Definite G4-owned zero in G1, H₀ rows and raster for G4-transported families. Guarded straight-chord transmission in D1 exchange and display gather for `Q S⁺ (Q\|U)`. G4 sky emission through casters. Per-caster admission. Glazing uses the thin-sheet recipe. |
+| C1 | P1; ADR §5 (S includes solid transmission; diffuse-first stays ordinary) | Whole-scene dielectric withholding; D1 open, occluding or lossy depending on estimator; no sky through glass | Definite G4-owned zero in G1, H₀ rows and raster; no refracted G4 history from shadow-off sources. Guarded straight-chord transmission in D1 exchange and display gather, counted only on diffuse-patch hits, provisional on W5a/W5b. G4 sky emission through casters. Per-caster admission, with labelled raster transmission while a caster has no current G4 result. Glazing uses the thin-sheet recipe. |
 | C2 | Navigation consumes retained light; P6 | Caustic only in settled G3 tiles | Raster world-surface term: Q × local response, once, through the D1 display and material bank |
 | C3 | P2; ADR §7 | Private allowances; D1 charged after dispatch; modeled bytes | Every family reserves through one shared ledger before dispatch, using a phase timeline. Measured accounting. Separate CPU, GPU and joint unified-memory caps. Four residency classes in one pool. Degradation ladder. Budget from §5.4. |
-| C4 | ADR §7.2; P6 longest unit ≤16 ms | Synchronous receiver build, CG and RHS; polling wait | Sliced CG and assembly; awaitable D1 settle; rest tiles ahead of G4 background, with ageing |
+| C4 | ADR §7.2; P6 longest unit ≤16 ms | Synchronous receiver build, CG and RHS; polling wait | Sliced CG and assembly; awaitable D1 settle; first-valid G4 ahead of G3 rest tiles, then 2 : 1 alternation with floored ageing (R3) |
 | C5 | ADR §7 change classes | D1 page replan and camera rest recompute G4 | Key products on their true dependencies: epoch, D1 operator and patch set, sources, shading. Keep receiver geometry per geometry epoch. |
 | C6 | A8, ADR §7 | Gain-only retrace | Retain relightable channels inside admitted capacity; replay when evicted |
 | C7 | ADR §7.4 transfer rule; P2 no duplication | Per-frame rebuild, per-tile round trip | Worker-resident generation referenced by id; memoize by (roots revision, D1 serial) |
@@ -276,19 +277,18 @@ The budget comes out of this procedure. It is not chosen in advance.
 4. **Floor-tier envelope.** On the M2, sweep the shared budget in 64 MiB steps on both backends.
    Measure the §5.3 targets plus system pressure: renderer and GPU process footprint, GC pause
    distribution and OS memory pressure. Then:
-   - The **knee** is the first step with OS pressure WARN, sustained swap, frame-time p95 above
-     1.10× control, or a worker or context loss.
+   - The **knee** is the first step at which any §5.3 target fails, OS pressure reaches WARN, swap
+     is sustained, or a worker or context is lost.
    - Measure the amplification α (device-observed ÷ ledger bytes) per domain: CPU, GPU and the
      joint unified-memory pool.
    - B_max = ((1 − m)(knee − baseline) − GC headroom − one-sided 95% margin) / α, starting with
      m = 0.25. On unified memory the CPU and GPU budgets also meet one joint cap.
    - B_min = the largest mandatory peak over the qualification scenes × 1.15. B_min > B_max fails
      qualification and calls for compaction, never withholding.
-   - The 16 GB M2 is measured physically. An 8 GB envelope is derived as modeled plus simulated
-     pressure, and the floor budget is the smaller of the two
-     ([adjudication](./g4-stage-6b-adjudication.md#the-8-gb-question)).
+   - The envelope is physical, measured on the 16 GB M2 (P5). Simulated pressure never sets it. A
+     device with less memory is not a qualification target and degrades safely.
 5. **Allocate.** Above B_min, add optional increments in descending value per MiB until B_max or a
-   diminishing-returns cutoff, rounded to 32 MiB. Every qualification scene must meet its gates,
+   diminishing-returns cutoff, rounded down to 32 MiB. Every qualification scene must meet its gates,
    reported per scene. The degradation ladder is the reverse order, starting from adjudication
    C14. Withholding is the last rung, labelled, and triggered only by observable runtime
    conditions (C15).
@@ -330,10 +330,10 @@ transitions, withholding integrity and recovery, never for physical ceilings.
 | WS | Content | Class | Depends on | Effort | Agent tier |
 | --- | --- | --- | --- | --- | --- |
 | WS0 | **Qualification runner, telemetry and exhibition World.** Boot Stage and detached Preview on production bindings, on forced WebGL2 and WebGPU. Wrong-epoch frame probe; per-term linear readback; ledger phase timelines and device indicators; scheduling event log; M2 runbook. Author the exhibition World in ordinary F2 source: reflective and refractive objects, glazing, multiple rooms. Register reconciliation. | Mandatory (enabling) | — | M–L | Strong implementer |
-| WS1 | **Dielectric partition.** (a) A definite retained G4-owned zero in G1, H₀ rows and raster. (b) A V1 straight-chord query through admitted solids (Fresnel, Beer–Lambert, exit TIR, opaque cores), used only by D1 exchange and display gather. (c) Per-caster admission; the labelled pending-edit transmission preview. (d) G4 sky emission through casters. (e) Rough-sheet measurement and disposition. Witnesses W1–W7. | Mandatory + correction | WS0; (d) WS5 for cost | XL | Frontier design and review; strong implementer |
+| WS1 | **Dielectric partition.** (a) A definite retained G4-owned zero in G1, H₀ rows and raster; no refracted G4 history from shadow-off sources. (b) A V1 straight-chord query through admitted solids (Fresnel, Beer–Lambert, exit TIR, opaque cores), used only by D1 exchange and display gather and counted only on diffuse-patch hits; a gather ray that escapes through a solid scores zero. (c) Per-caster admission; labelled raster transmission while a caster is pending or withheld. (d) G4 sky emission through casters, with the ADR §7 sky, time and weather change classes. (e) Rough-sheet measurement and disposition. Witnesses W1–W7, including nested identical occurrences. | Mandatory + correction | WS0; (d) WS5 for cost | XL | Frontier design and review; strong implementer |
 | WS2 | **Navigation world term.** Q × local response once in the D1 display bank. Owned G3 pixels replace it. Valid during motion; withdrawn on the first affected draw. | Correction | WS3 | L | Frontier design; strong implementer |
 | WS3 | **Resident generation and publication.** Worker-resident caustic generation referenced by id; memoized publication and shading; no per-tile field round trip. | Correction | WS0 | M | Strong implementer |
-| WS4 | **Lifecycle and reuse.** (a) Dependency-keyed reuse across D1 transitions and camera rest; receiver geometry per geometry epoch; studio/no-D1 explicit route; remaining non-glass W8 journeys. (b) Relightable retention at the §5.4 allocation: per-source RHS with a frozen per-source reconstruction operator, plus per-source data sufficient for the reported intervals; a residual bucket whose gain edits replay ([C16](./g4-stage-6b-adjudication.md#packet-c--shared-capacity-retention-and-scheduling)). | Mandatory + correction | (a) WS0; (b) WS5 | L | Strong implementer; frontier review of proofs |
+| WS4 | **Lifecycle and reuse.** (a) Dependency-keyed reuse across D1 transitions and camera rest; receiver geometry per geometry epoch; studio/no-D1 explicit route; remaining non-glass W8 journeys. (b) Relightable retention at the §5.4 allocation: the per-source unprojected linear field under a frozen reconstruction operator, plus per-source data sufficient for the reported intervals; gain edits recombine, project, restrict and solve; a residual bucket whose gain edits replay ([C16](./g4-stage-6b-adjudication.md#packet-c--shared-capacity-retention-and-scheduling)). | Mandatory + correction | (a) WS0; (b) WS5 | L | Strong implementer; frontier review of proofs |
 | WS5 | **Shared capacity, efficient residency and scheduling.** One pool with four residency classes and CPU, GPU and unified caps. Reserve-before-dispatch for every family: whole-job timelines, and preflight envelopes with labelled clamping for D1 and adaptive G4. Dry-run eviction by cost-aware GreedyDual-Size. The §5.4 protocol, ladder and withholding criterion. Cursor-sliced receivers, roots, CG row blocks, RHS and coupled solve at 8 ms, yielding through `MessageChannel`. Resumable rank-5 quanta; split 5a/5b with G3 : G4 = 2 : 1; floored ageing; navigation cooldown; upload pacing. Epoch-gated transferable publication and worker-resident G3 handles. | Mandatory + correction | WS0; WS3 | L–XL | Frontier policy; strong implementer |
 | WS6 | **Production-scale spatial accuracy.** (measure) The five-term decomposition, the three-tier reference, both ladders, a phase sweep of U2, and M = 200 calibration of the current configuration. (correct) Adaptive 2:1 leaves by the ADR §4 pilot protocol. Per-region Replicate-SURE bandwidth on pilots, replacing the disagreement guard. Progressive accumulation to a settled field. Caster-guided emission. Selection of h_min and R. Recalibration. | Mandatory | Measure: WS0. Correct: WS5 value curves and settle-time policy | L | Frontier statistics; strong implementer |
 | WS8 | **Accepted 4c policies in production.** Spectral-first composition with display projection; dispersive replay for glass casters; full state-gated suffix with a labelled terminal fallback; 4c receiver families; RGB kept as a labelled control. | Mandatory | WS3; WS1 for dispersive casters | M–L | Strong implementer; frontier review |
@@ -342,7 +342,7 @@ transitions, withholding integrity and recovery, never for physical ceilings.
 ### 6.1 Sequencing
 
 ```text
-Wave 1  (no consultation)      WS0 ─┬─ WS3 ─┬─ WS2
+Wave 1  (no open decision)     WS0 ─┬─ WS3 ─┬─ WS2
                                     │       └─ WS8 (non-dispersive part)
                                     ├─ WS4a
                                     ├─ WS6-measure
@@ -354,7 +354,7 @@ Wave 2  (adjudicated)          WS1 a–c, e; WS6-correct design
 Wave 3                         WS7
 ```
 
-- **Wave 1 produces the evidence the adjudication needs.** It measures current spatial error,
+- **Wave 1 produces the evidence the selections need.** It measures current spatial error,
   byte inventory, duplication and phase timings. It also removes waste that would otherwise
   distort the budget.
 - **Serialized files.** WS5 → WS4b → WS6-correct all edit `caustic-producer.ts`. WS3 → WS2 →
@@ -387,9 +387,9 @@ Not built in 6b:
 | C1 regresses qualified D1 evidence | D1 gates reopen | Show no change without glass; re-run D1 gates |
 | The chord approximation misses the D1 gates under strong imaging lenses | Local diffuse error beneath lenses | W5a in a 10:1 room; a per-patch glass view-factor bound flags outliers |
 | Sky through casters makes sky, weather and time edits recompute G4 | Responsiveness during weather journeys | Sky treated as a separate source key; refinement scheduled under §5.3 |
-| Lens-scale settling needs about 10⁵ focus hits | Long settle time | Caster-guided emission; progressive refinement; P6 accepts longer settling |
+| Lens-scale settling may need about 10⁵ focus hits (advisor estimate, tested in WS6) | Long settle time | Caster-guided emission; progressive refinement; settle time reported with every spatial claim; P6 accepts longer settling |
 | Extra memory hides inefficiency | Budget grows without value | §5.4 step 2 comes first; value per MiB is mandatory evidence |
-| The floor budget rests on a modeled 8 GB envelope | The budget may be tighter or looser than an 8 GB device needs | Conservative minimum of the two envelopes; labelled until a physical 8 GB unit is measured |
+| An 8 GB M2 runs the 16 GB floor budget, because a browser cannot tell them apart | Memory pressure on 8 GB devices | Sub-floor runtime guards and the ladder degrade safely; simulated-pressure runs at reduced budgets cover the recovery paths |
 | Per-source statistics make relightable retention much larger than its mean | Gain reuse loses its value per MiB | Measured in the value curve; a residual bucket replays |
 | M2 system pressure limits the budget below what the Grand Hall needs | Grand Hall falls back | Efficiency work, adaptive allocation, ladder; withholding only as a labelled safety fallback, reported as an unresolved limit |
 | Spatial gate needs more leaves than the floor budget allows | Accuracy limit | Adaptive refinement concentrates leaves; WS6 measures feasibility first |
@@ -428,18 +428,19 @@ These are the starting choices. Evidence or adjudication may revise them.
 
 | ID | Default | Rationale |
 | --- | --- | --- |
-| R1 | Start Wave 1 now | Needs no consultation; produces adjudication evidence |
-| R2 | Key the caustic result on epoch, D1 operator and patch-set key, source key and shading key. Keep the last valid result through a display-page replan. Keep receiver geometry per geometry epoch. | ADR camera row; finding 8 |
+| R1 | Start Wave 1 now | Needs no open decision; produces the selection evidence |
+| R2 | Key the caustic result on epoch, D1 operator and patch-set key, source key and shading key. Keep the last valid result through a display-page replan. Keep receiver geometry per geometry epoch. | ADR camera row; finding 9 |
 | R3 | First-valid G4 and D1 refined (5a) run ahead of G3 tiles and G4 refinement (5b), which alternate 2 : 1. Ageing is floored below interactive ranks. Every phase yields at 8 ms. No world sampling during navigation. | §5.3 targets; adjudication C18–C24 |
-| R5 | The navigation term is a separate irradiance channel in the existing D1 display bank, multiplied once by local response | One composition point |
-| R6 | Relightable retention is per-source RHS under a frozen reconstruction operator, with per-source statistics, top-K plus a replaying residual. Moments are retained instead if WS6 shows more value per MiB. | §5.4 step 3; adjudication C16 |
-| R7 | Direct estimators take a definite retained G4-owned zero at refracted crossings, for G4-transported families. D1 exchange and display gather use guarded chord transmission. Never `uncertain`. | Adjudication A1–A4 |
+| R4 | Withdrawn in an earlier revision; IDs are stable and not reused | — |
+| R5 | The navigation term is a separate irradiance channel in the existing D1 display bank, multiplied once by local response | Commission; ADR "From histories to pixels" |
+| R6 | Relightable retention is the per-source unprojected linear field under a frozen reconstruction operator, with per-source statistics, top-K plus a replaying residual. A gain edit recombines, then projects, restricts and solves. | ADR §2, §6, §7; adjudication C16 |
+| R7 | Direct estimators take a definite retained G4-owned zero at refracted crossings; shadow-off sources carry no refracted G4 history. D1 exchange and display gather use guarded chord transmission on diffuse-patch hits only (provisional on W5a/W5b). Never `uncertain`. | Adjudication A1–A4 |
 | R8 | Witness placement: a mirror and a lens in the Grand Hall's glazed clerestory hall; glass and metal exhibits in the exhibition World | I2 handoff; P6 |
 | R9 | D1 and adaptive G4 reserve a preflight envelope before dispatch, clamp with a label, and true up per phase | Predictable admission (P2); adjudication C10–C11 |
 | R10 | Spectral-first production uses the 4b spectral sampling and projection already qualified; RGB stays a labelled control | P4 |
-| R11 | Spatial gates qualify the settled field at the worst sub-cell phase; earlier generations are labelled `refining` | Adjudication B7, B11 |
+| R11 | Spatial gates qualify the settled field at the worst sub-cell phase, and each claim carries its measured settle time; earlier generations are labelled `refining` | ADR §2; adjudication B7, B11 |
 | R12 | Architectural glazing uses the thin-sheet recipe; solid glass stays S | ADR §5; adjudication A5 |
-| R13 | Optical-epoch changes detach the old caustic on the commit frame; generations of one epoch cross-fade; early generations keep the R properties | ADR §7; adjudication C26–C29 |
+| R13 | Optical-epoch changes detach the old caustic on the commit frame. Generations switch atomically, caustic and coupled D1 together. Early generations use fewer roots at the production tolerance. | ADR §7; adjudication C26–C29 |
 | R14 | In 6b every device runs the floor policy; no user-visible quality setting; higher tiers are unqualified | P5; adjudication C30–C31 |
 
 ### 8.3 Engineering adjudication after consultation
@@ -464,17 +465,19 @@ These are the starting choices. Evidence or adjudication may revise them.
 - float32 retained RHS against the gates; top-K and the residual bucket (WS4b)
 - The D1 and adaptive-G4 preflight envelope multipliers (WS5)
 - Whether message-based cancellation needs a `SharedArrayBuffer` path (WS5)
+- The advisor constants, which are starting values only
+  ([list](./g4-stage-6b-adjudication.md#advisor-constants))
+- The runtime latency window behind the withholding trigger (WS5)
 
 ### 8.5 Owner escalation
 
-None open. One consequential default is recorded for review: the floor budget protects an 8 GB M2
-through a modeled envelope, because the only physical M2 has 16 GB
-([adjudication](./g4-stage-6b-adjudication.md#the-8-gb-question)). The §1 policy covers every product question this plan raised. Escalate only if
-adjudication or measurement shows one of these:
+None open. The floor-tier memory question was answered on 2026-12-18: the 16 GB M2 is the floor
+(P5). Escalate only if measurement shows one of these:
 
 - the spatial gate cannot be met on the M2 floor tier at any justified budget
 - the Grand Hall cannot admit caustics on the M2 without breaching §5.3
-- Packet A requires a change to the ADR path partition itself
+- a WS1 witness shows the chord approximation cannot meet the D1 gates without changing the ADR
+  path partition
 
 Each would be a change to accepted scope or architecture.
 
