@@ -1,7 +1,7 @@
 {
   "workStream": "G4 Stage 6b WS3 · Resident Generation and Publication",
-  "generatedAtUtc": "2026-12-19T19:49:49.710Z",
-  "sourceCommit": "b549f5a6332cf341c9f91ff33e5707290cf6e22f",
+  "generatedAtUtc": "2026-12-19T20:17:55.685Z",
+  "sourceCommit": "3bad58df82d3f5b8d827d528debf0a32bd37befc",
   "sourceBranch": "feat/g4-stage-6b-ws3-resident-generation",
   "hardwareQualification": {
     "m2Run": false,
@@ -20,9 +20,9 @@
     "publication": {
       "descriptor": {
         "contract": "g4-caustic-trace-reference/v1",
-        "generationId": "g4g/0569ca03/world:1:0:0:0/1",
+        "generationId": "g4g/8f6b11f2/world:1:0:0:0/1",
         "epochKey": "world:1:0:0:0",
-        "publicationVersion": "1c78fd7a3fd0f0c6",
+        "publicationVersion": "147eef956cea6ff1",
         "qualified": true,
         "diagnostic": false,
         "labels": [
@@ -36,7 +36,7 @@
       },
       "firstFrame": {
         "state": "valid",
-        "publicationVersion": "1c78fd7a3fd0f0c6",
+        "publicationVersion": "147eef956cea6ff1",
         "publicationBuilds": 1,
         "publicationReuses": 0
       },
@@ -50,7 +50,7 @@
         "failed": 0,
         "staleRejected": 0,
         "running": false,
-        "generationId": "g4g/0569ca03/world:1:0:0:0/1",
+        "generationId": "g4g/8f6b11f2/world:1:0:0:0/1",
         "residentBytes": 2894998,
         "releasedGenerations": 0,
         "acknowledgedReleases": 0,
@@ -61,7 +61,7 @@
         "shadingMemo": {
           "builds": 1,
           "reuses": 4,
-          "key": "6a4d0bd9b4b4fb6d"
+          "key": "d790c24c937f0578"
         },
         "lastStatus": "published",
         "lastReason": null
@@ -75,7 +75,7 @@
         "reconstruction": {
           "selected": "identity",
           "reason": "neumann-identity-disagreement-exceeds-bound",
-          "patchRelativeL1": 0.15564317146233125,
+          "patchRelativeL1": 0.20522392687771154,
           "bound": 0.08
         },
         "labels": [
@@ -89,18 +89,18 @@
         "responseBytes": 0,
         "pages": 1,
         "requestSchemaBytes": 940,
-        "responseSchemaBytes": 9964,
+        "responseSchemaBytes": 9963,
         "requestTotalBytes": 940,
-        "responseTotalBytes": 9964
+        "responseTotalBytes": 9963
       },
       "workerGenerationEvents": [
         {
           "event": "installed",
-          "generationId": "g4g/0569ca03/world:1:0:0:0/1",
+          "generationId": "g4g/8f6b11f2/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/0569ca03/world:1:0:0:0/1",
+            "generationId": "g4g/8f6b11f2/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
             "residentBytes": 2894998,
             "installed": 1,
@@ -124,7 +124,7 @@
       "shadingMemo": {
         "builds": 1,
         "reuses": 16,
-        "key": "6a4d0bd9b4b4fb6d"
+        "key": "d790c24c937f0578"
       }
     },
     "tileTrace": {
@@ -133,8 +133,8 @@
         {
           "key": "ws3-tile-0",
           "status": "pass",
-          "ownedPixels": 166,
-          "publicationVersion": "1c78fd7a3fd0f0c6",
+          "ownedPixels": 170,
+          "publicationVersion": "147eef956cea6ff1",
           "labels": [
             "caustic-omitted",
             "closure-diffuse-only",
@@ -153,8 +153,8 @@
         {
           "key": "ws3-tile-1",
           "status": "pass",
-          "ownedPixels": 166,
-          "publicationVersion": "1c78fd7a3fd0f0c6",
+          "ownedPixels": 170,
+          "publicationVersion": "147eef956cea6ff1",
           "labels": [
             "caustic-omitted",
             "closure-diffuse-only",
@@ -173,8 +173,8 @@
         {
           "key": "ws3-tile-2",
           "status": "pass",
-          "ownedPixels": 166,
-          "publicationVersion": "1c78fd7a3fd0f0c6",
+          "ownedPixels": 170,
+          "publicationVersion": "147eef956cea6ff1",
           "labels": [
             "caustic-omitted",
             "closure-diffuse-only",
@@ -193,8 +193,8 @@
         {
           "key": "ws3-tile-3",
           "status": "pass",
-          "ownedPixels": 166,
-          "publicationVersion": "1c78fd7a3fd0f0c6",
+          "ownedPixels": 170,
+          "publicationVersion": "147eef956cea6ff1",
           "labels": [
             "closure-diffuse-only",
             "closure-directional-coupling",
@@ -216,23 +216,23 @@
         "responseBytes": 193536,
         "pages": 4,
         "requestSchemaBytes": 19088,
-        "responseSchemaBytes": 9617,
+        "responseSchemaBytes": 9614,
         "requestTotalBytes": 19088,
-        "responseTotalBytes": 203153
+        "responseTotalBytes": 203150
       },
       "controllerStats": {
-        "generationId": "g4g/0569ca03/world:1:0:0:0/1",
+        "generationId": "g4g/8f6b11f2/world:1:0:0:0/1",
         "residentBytes": 2894998,
         "shadingMemo": {
           "builds": 1,
           "reuses": 16,
-          "key": "6a4d0bd9b4b4fb6d"
+          "key": "d790c24c937f0578"
         }
       },
       "note": "Worker generation resolver/reuse totals after these tiles are recorded on the release event stats below (resolverCalls/resolverHits/runtimeBuilds/runtimeReuses)."
     },
     "lifecycle": {
-      "oldGenerationId": "g4g/0569ca03/world:1:0:0:0/1",
+      "oldGenerationId": "g4g/8f6b11f2/world:1:0:0:0/1",
       "withheldState": "absent",
       "releaseRequests": 1,
       "releasedGenerations": 1,
@@ -243,11 +243,11 @@
       "events": [
         {
           "event": "installed",
-          "generationId": "g4g/0569ca03/world:1:0:0:0/1",
+          "generationId": "g4g/8f6b11f2/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/0569ca03/world:1:0:0:0/1",
+            "generationId": "g4g/8f6b11f2/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
             "residentBytes": 2894998,
             "installed": 1,
@@ -261,7 +261,7 @@
         },
         {
           "event": "released",
-          "generationId": "g4g/0569ca03/world:1:0:0:0/1",
+          "generationId": "g4g/8f6b11f2/world:1:0:0:0/1",
           "reason": "controller-release",
           "stats": {
             "resident": 0,

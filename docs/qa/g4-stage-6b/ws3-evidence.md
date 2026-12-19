@@ -18,7 +18,7 @@ mathematics, calibration, reference estimators or caster admission.
 | Boundary | Real production optical client, coordinator, scene host, caustic controller, publication binding, trace host and shared shading memo in the in-process worker harness. Each request and response page is encoded and decoded through the bounded payload codec (`encodePackedPayload` / `decodePayload`). |
 | Fixture | `stage-6a-worker-harness` two-surface scene (floor and mirror), small budget: 2 replicates × 128 roots, 0.25 m cells, 256 roots, 528 receiver leaves. |
 | Hardware qualification | **Not run.** WS6-measure holds exclusive M2 access; no hardware-sensitive run was started concurrently. No frame-time, device-memory or M2 adoption claim is made. |
-| Record | `docs/qa/g4-stage-6b/evidence/ws3-production-path.json` (generated 2026-12-19T19:49:49.710Z from clean commit `b549f5a6332cf341c9f91ff33e5707290cf6e22f`, branch `feat/g4-stage-6b-ws3-resident-generation`). |
+| Record | `docs/qa/g4-stage-6b/evidence/ws3-production-path.json` (generated 2026-12-19T20:17:55.685Z from clean commit `3bad58df82d3f5b8d827d528debf0a32bd37befc`, branch `feat/g4-stage-6b-ws3-resident-generation`). |
 
 The fixture is a diagnostic worker-path scene, not the exhibition World. Its trace passes report
 `refused-path`/`qualified-false` from the local fixture and `g4-caustic-composed` on the resolved
@@ -87,12 +87,12 @@ for the resident reference is checked by the unit suite against the inline witne
 
 | Measurement | Value |
 | --- | --- |
-| Resident generation | `g4g/0569ca03/world:1:0:0:0/1` (per-store attempt token + epoch + serial), resident ledger charge 2,894,998 bytes (existing publication byte estimator), field bytes 76,032, 528 receiver leaves. |
-| Caustic outcome reply (`g4-caustic`) | 1 request: 940 request schema bytes total. 1 response page: 0 binary bytes, 9,964 schema bytes total. The descriptor is 9,964 wire bytes against 2,894,998 resident bytes (0.34%); reflectance appears once on the descriptor. |
-| Four tile trace requests (`g3-trace`) | 4 requests, 0 binary request bytes, 19,088 schema bytes total (4,772 bytes per tile average). 4 response pages, 193,536 binary bytes and 9,617 schema bytes for the returned radiance/pass output. |
+| Resident generation | `g4g/8f6b11f2/world:1:0:0:0/1` (per-store attempt token + epoch + serial), resident ledger charge 2,894,998 bytes (existing publication byte estimator), field bytes 76,032, 528 receiver leaves. |
+| Caustic outcome reply (`g4-caustic`) | 1 request: 940 request schema bytes total. 1 response page: 0 binary bytes, 9,963 schema bytes total. The descriptor is 9,963 wire bytes against 2,894,998 resident bytes (0.34%); reflectance appears once on the descriptor. |
+| Four tile trace requests (`g3-trace`) | 4 requests, 0 binary request bytes, 19,088 schema bytes total (4,772 bytes per tile average). 4 response pages, 193,536 binary bytes and 9,614 schema bytes for the returned radiance/pass output. |
 | Worker resolution over four tiles | `resolverCalls = 4`, `resolverHits = 4`, `resolverRejections = 0`, `runtimeBuilds = 1`, `runtimeReuses = 4`; the publication payload stayed in the worker. |
 | Repeated presentation frames | 12 frames: publication builds +0, publication reuses +12; shading builds +0, shading reuses +12; caustic requests +0. |
-| First publication | `published = 1`, `generationId` matches the trace reference, publication builds 1, controller shading memo builds 1 (memo key `6a4d0bd9b4b4fb6d`). |
+| First publication | `published = 1`, `generationId` matches the trace reference, publication builds 1, controller shading memo builds 1 (memo key `d790c24c937f0578`). |
 | Supersession lifecycle | Non-caster roughness edit (0.6 on the mirror) withheld the publication (`absent`), sent 1 release request (`releaseAttempts = 1`), logically released 1 generation and received 1 worker acknowledgement (`acknowledgedReleases = 1`, `releaseFailures = 0`, `pendingReleases = 0`); worker recorded `installed` then `released` (`controller-release`) with `resident = 0`, `residentBytes = 0`. |
 | Obsolete reference | After release, the old reference traced fail-closed with labels `g4-generation-unavailable` and `g4:generation-not-resident`; output radiance was byte-identical in value to the no-G4 baseline (`radianceEqualsNoG4Baseline: true`). |
 

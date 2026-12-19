@@ -2084,9 +2084,9 @@ Stage 6b closure.
 - **Transfer instrumentation:** WS0 per-producer counters gain DEV-only
   `requestSchemaBytes`/`responseSchemaBytes` next to binary page bytes so descriptor and
   reference replies are observable; production builds keep binary counters only.
-- **Evidence (production worker boundary, in-process harness):** 9,964-byte caustic descriptor
-  reply (0 binary, 9,964 schema; reflectance carried once on the descriptor) against a
-  2,894,998-byte resident estimate; generation `g4g/0569ca03/world:1:0:0:0/1`; four tile trace
+- **Evidence (production worker boundary, in-process harness):** 9,963-byte caustic descriptor
+  reply (0 binary, 9,963 schema; reflectance carried once on the descriptor) against a
+  2,894,998-byte resident estimate; generation `g4g/8f6b11f2/world:1:0:0:0/1`; four tile trace
   requests total 19,088 schema bytes and 0 binary request bytes with 1 runtime build and 4
   resolver hits/reuses and 0 rejections; 12 repeated frames add 0 publication builds and 12
   reuses, 0 shading builds and 12 reuses, 0 caustic requests; supersession sends 1 release
@@ -2094,7 +2094,7 @@ Stage 6b closure.
   drops the generation (`resident = 0`, `residentBytes = 0`) and the obsolete reference returns
   the no-G4 baseline radiance with `g4-generation-unavailable`/`g4:generation-not-resident`.
   Cabinet witness exact-encoded trace: 98,839 bytes inline vs 3,529 bytes reference (28.0×
-  smaller, 0 binary reference bytes). Record regenerated from clean commit `b549f5a63`. Full
+  smaller, 0 binary reference bytes). Record regenerated from clean commit `3bad58df8`. Full
   record: `docs/qa/g4-stage-6b/ws3-evidence.md` and `evidence/ws3-production-path.json`.
 - **Tests:** `stage-6b-ws3-resident-generation.test.ts` (10 tests: payload residency/parity,
   worker-restart ABA rejection, stale epoch/identity, mid-tile release abort, binding
