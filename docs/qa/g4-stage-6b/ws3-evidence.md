@@ -54,18 +54,21 @@ for the resident reference is checked by the unit suite against the inline witne
   re-checked across cooperative yields and pass boundaries, so release during a multi-pass trace
   aborts it before a later pass can mix generations. `binding.current()` re-checks installed
   liveness before the next reconciliation. Worker realm/snapshot loss (`client.residencyKey()`)
-  immediately invalidates controller `current`, releases the capacity lease and starts on-demand
-  regeneration. Logical invalidation (`releasedGenerations`) is tracked separately from worker
+  invalidates controller `current` on the next read, releases the capacity lease and starts
+  on-demand regeneration; repeated reads while a bounded worker stays passive do not start a job
+  per frame. Logical invalidation (`releasedGenerations`) is tracked separately from worker
   acknowledgement (`acknowledgedReleases`, `releaseFailures`, `pendingReleases`, `releaseRequests`,
-  `releaseAttempts`); unacknowledged release IDs are queued and retried once transport is ready.
+  `releaseAttempts`); unacknowledged release IDs are queued and retried on controller reads once
+  transport is ready.
 - **Publication memoization.** The publication binding memoizes the built table by request,
   generation, view and presentation identity (including `identity.spectralFirst`). The key is a
-  non-stringifying digest over every input read by the publication builder, so in-place mutations
-  of reflectance, response cells or identities still invalidate exactly without per-frame
-  `JSON.stringify` allocations on hits; `publish(null)` clears the memo with the layer. Reuse
-  re-checks candidate liveness first, so a released generation cannot reuse a cached qualified
-  publication. The resident publication charges the shared optical capacity ledger with the
-  descriptor resident bytes.
+  non-stringifying digest over the presentation identity and resident descriptor/readback/
+  reflectance fields read by the publication builder; inline witness candidates are keyed by
+  object identity plus summary fields. In-place mutations of identity, reflectance, response
+  cells or descriptor fields invalidate exactly without per-frame `JSON.stringify` allocations on
+  hits; `publish(null)` clears the memo with the layer. Reuse re-checks candidate liveness first,
+  so a released generation cannot reuse a cached qualified publication. The resident publication
+  charges the shared optical capacity ledger with the descriptor resident bytes.
 - **Shared shading memoization.** `createTransportShadingMemo()` keys on the roots revision and
   all shading-input material revisions, plus the D1 serial and reflectance. Hits reuse lookup
   maps/sets and a non-stringifying per-material digest instead of per-material JSON strings. The
@@ -124,15 +127,16 @@ The focused test suites cover:
 - publication binding memoization (1 build, 3 reuses), fail-closed reuse after release,
   `binding.current()` fail-closed immediately after release before the next `publish()`, capacity
   ledger charge/release, `identity.spectralFirst` invalidation (new and in-place), `publish(null)`
-  memo cleanup, non-stringifying hits with in-place reflectance/response mutations invalidating,
-  and shared shading memo invalidation by material revision, D1 serial and reflectance without
-  JSON.stringify on hits;
+  memo cleanup, non-stringifying hits with in-place reflectance/response and resident
+  descriptor/readback mutations invalidating, and shared shading memo invalidation by material
+  revision, D1 serial and reflectance without JSON.stringify on hits;
 - production worker path: descriptor transfer and generation-ID tile traces, snapshot-commit
   release, controller-disposal release, cancellation of a completed held delivery (release
   reason `delivery-cancelled`), stale reference refusal and no generated light after release,
-  worker-crash invalidation with on-demand realm regeneration and capacity-lease release, and
-  failed release delivery (`snapshot-install-pending`) queued and retried to worker
-  acknowledgement with separate logical/acknowledged telemetry;
+  worker-crash invalidation with on-demand realm regeneration and capacity-lease release,
+  passive-fallback crash recovery starting only one job instead of one per frame, and failed
+  release delivery (`snapshot-install-pending`) queued and retried to worker acknowledgement
+  with separate logical/acknowledged telemetry;
 - existing Stage 3c publication/host-stage/recovery and Stage 6a integration suites to detect
   regressions in the preserved inline path.
 

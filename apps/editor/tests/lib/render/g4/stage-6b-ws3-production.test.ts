@@ -309,12 +309,17 @@ describe('Stage 6b WS3 · production resident generation path', () => {
 			const oldId = before.trace.generationId;
 			expect(capacity.stats().leases).toBe(1);
 			const startsBefore = state.controller.stats().starts;
+			const epochBeforeCrash = state.queries.epoch();
+			const dependencyBeforeCrash = state.queries.dependencyKey();
+			expect(dependencyBeforeCrash).not.toBeNull();
 			const firstWorker = state.worker();
 
 			// Crash while idle: the main-side D1, epoch and dependency keys stay unchanged.
 			firstWorker.onerror?.({ message: 'crash-idle' });
 			const afterCrash = state.frame();
 			expect(afterCrash.state).not.toBe('valid');
+			expect(state.queries.epoch()).toEqual(epochBeforeCrash);
+			expect(state.queries.dependencyKey()).toBe(dependencyBeforeCrash);
 			expect(state.binding.current()).toBeNull();
 			expect(state.controller.stats().generationId).toBeNull();
 			expect(state.controller.stats().residentBytes).toBe(0);
@@ -355,6 +360,44 @@ describe('Stage 6b WS3 · production resident generation path', () => {
 			await until(() => state.controller.stats().pendingReleases === 0, 'release acknowledged');
 			expect(state.controller.stats().releasedGenerations).toBeGreaterThanOrEqual(1);
 			expect(state.controller.stats().acknowledgedReleases).toBeGreaterThanOrEqual(1);
+		} finally {
+			state.dispose();
+		}
+	}, 120_000);
+
+	it('starts one recovery attempt after a second crash enters passive fallback, not one per frame', async () => {
+		const state = setup();
+		try {
+			await state.settle();
+			state.frame();
+			await until(() => state.controller.stats().published === 1, 'first publication');
+			state.frame();
+			const firstWorker = state.worker();
+
+			firstWorker.onerror?.({ message: 'crash-1' });
+			state.frame();
+			await until(() => !state.controller.stats().running, 'first recovery attempt settled');
+			await state.settle();
+			state.frame();
+			await until(() => state.controller.stats().published === 2, 'republication after first crash');
+			await until(() => state.worker() !== firstWorker, 'replacement worker');
+			state.frame();
+
+			// A second crash in the same episode marks the bounded worker passive.
+			state.worker().onerror?.({ message: 'crash-2' });
+			expect(state.queries.stats().passiveFallback).toBe(true);
+			const startsBefore = state.controller.stats().starts;
+			state.frame();
+			await until(() => !state.controller.stats().running, 'bounded recovery attempt settled');
+			expect(state.controller.stats().starts).toBe(startsBefore + 1);
+			const supersededBeforeFrames = state.controller.stats().superseded;
+
+			// Repeated reads while residency stays null must not start a job per frame.
+			for (let i = 0; i < 12; i++) state.frame();
+			expect(state.controller.stats().starts).toBe(startsBefore + 1);
+			expect(state.controller.stats().superseded).toBe(supersededBeforeFrames);
+			expect(state.controller.stats().running).toBe(false);
+			expect(state.binding.current()).toBeNull();
 		} finally {
 			state.dispose();
 		}

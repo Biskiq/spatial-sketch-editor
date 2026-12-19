@@ -522,6 +522,73 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		store.dispose();
 	}, 60_000);
 
+	it('invalidates the publication memo on resident descriptor and readback mutations', async () => {
+		const witness = await loadStage3cWitness();
+		const store = createCausticGenerationStore();
+		const descriptor = store.install(publishedOutcomeFromWitness(witness), STAGE3C_EPOCH);
+		const identity = witnessBindingIdentity(witness);
+		const mutable = structuredClone(descriptor);
+		const request = { candidate: { generation: mutable }, identity };
+		const binding = createCausticPublicationBinding({
+			surface: 'stage',
+			consumer: { install() {}, clear() {}, overlayBytes: () => 0 },
+		});
+		binding.setView({ key: 'descriptor-memo-view', width: 32, height: 24 });
+		const baseline = binding.publish(request);
+		expect(baseline?.ok).toBe(true);
+		if (!baseline?.ok) return;
+		const baselineVersion = baseline.publication.version;
+		expect(binding.publish(request)?.ok).toBe(true);
+		expect(binding.status()).toMatchObject({ publicationBuilds: 1, publicationReuses: 1 });
+
+		// Mutating the same resident descriptor object must re-validate, not reuse stale success.
+		(mutable as { providerAvailable: boolean }).providerAvailable = false;
+		expect(binding.publish(request)).toMatchObject({
+			ok: false,
+			status: 'withheld',
+			reason: 'q-provider-unavailable',
+		});
+		expect(binding.status().publicationBuilds).toBe(2);
+		(mutable as { providerAvailable: boolean }).providerAvailable = true;
+
+		(mutable.readback as { qualified: boolean }).qualified = false;
+		expect(binding.publish(request)).toMatchObject({
+			ok: false,
+			status: 'withheld',
+			reason: 'q-readback-unqualified',
+		});
+		expect(binding.status().publicationBuilds).toBe(3);
+		(mutable.readback as { qualified: boolean }).qualified = true;
+
+		const provenance = mutable.readback.provenance as unknown as { labels: string[] };
+		provenance.labels.push('memo-provenance-marker');
+		const changedProvenance = binding.publish(request);
+		expect(changedProvenance?.ok).toBe(true);
+		if (changedProvenance?.ok) expect(changedProvenance.publication.version).not.toBe(baselineVersion);
+		expect(binding.status().publicationBuilds).toBe(4);
+
+		const firstReflectance = (
+			mutable.reflectance as unknown as [string, { rho: [number, number, number] }][]
+		)[0]!;
+		firstReflectance[1].rho[0] += 0.125;
+		expect(binding.publish(request)).toMatchObject({
+			ok: false,
+			status: 'withheld',
+			reason: 'reflectance-mismatch',
+		});
+		expect(binding.status().publicationBuilds).toBe(5);
+
+		const changedEpoch = binding.publish({
+			candidate: { generation: { ...descriptor, epochKey: 'world:1:0:0:9' } },
+			identity,
+		});
+		expect(changedEpoch?.ok).toBe(true);
+		if (changedEpoch?.ok) expect(changedEpoch.publication.version).not.toBe(baselineVersion);
+		expect(binding.status().publicationBuilds).toBe(6);
+		binding.release();
+		store.dispose();
+	}, 60_000);
+
 	it('counts resolverHits on runtime-variant cache misses', async () => {
 		const witness = await loadStage3cWitness();
 		const store = createCausticGenerationStore();

@@ -2069,16 +2069,18 @@ Stage 6b closure.
   released generation. Resolved liveness is re-checked across cooperative yields and pass
   boundaries so release during a multi-pass trace aborts before a later pass mixes generations.
   `binding.current()` re-checks installed liveness before the next reconciliation. Worker
-  realm/snapshot loss (`client.residencyKey()`) immediately invalidates controller `current`,
-  releases the shared capacity lease and starts on-demand regeneration. Controller telemetry
+  realm/snapshot loss (`client.residencyKey()`) invalidates controller `current` on the next
+  read, releases the shared capacity lease and starts on-demand regeneration; repeated reads
+  while a bounded worker stays passive do not start a job per frame. Controller telemetry
   separates logical `releasedGenerations` from `acknowledgedReleases`/`releaseFailures`/
   `pendingReleases`/`releaseRequests`/`releaseAttempts`, and queues unacknowledged release IDs for
-  retry once transport is ready. `world-skylight.svelte.ts` shares one
+  retry on controller reads once transport is ready. `world-skylight.svelte.ts` shares one
   `createTransportShadingMemo()` between the controller and G3 stage. Publication builds memoize
-  by a non-stringifying digest over all request/generation/view/identity inputs (including
-  `spectralFirst`), clear the memo on `publish(null)`, and re-check liveness before reuse;
-  shading memo hits reuse lookup maps and a per-material digest instead of per-material
-  `JSON.stringify`.
+  by a non-stringifying digest over the presentation identity and resident
+  descriptor/readback/reflectance fields read by the builder (including `spectralFirst`; inline
+  witness candidates are keyed by object identity plus summary fields), clear the memo on
+  `publish(null)`, and re-check liveness before reuse; shading memo hits reuse lookup maps and a
+  per-material digest instead of per-material `JSON.stringify`.
 - **Transfer instrumentation:** WS0 per-producer counters gain DEV-only
   `requestSchemaBytes`/`responseSchemaBytes` next to binary page bytes so descriptor and
   reference replies are observable; production builds keep binary counters only.
@@ -2094,14 +2096,15 @@ Stage 6b closure.
   Cabinet witness exact-encoded trace: 98,839 bytes inline vs 3,529 bytes reference (28.0×
   smaller, 0 binary reference bytes). Record regenerated from clean commit `b549f5a63`. Full
   record: `docs/qa/g4-stage-6b/ws3-evidence.md` and `evidence/ws3-production-path.json`.
-- **Tests:** `stage-6b-ws3-resident-generation.test.ts` (9 tests: payload residency/parity,
+- **Tests:** `stage-6b-ws3-resident-generation.test.ts` (10 tests: payload residency/parity,
   worker-restart ABA rejection, stale epoch/identity, mid-tile release abort, binding
   memo/liveness/capacity/current, `spectralFirst` and `publish(null)` memo behavior,
-  non-stringifying digest invalidation, resolverHits invariant, shading memo invalidation) and
-  `stage-6b-ws3-production.test.ts` (6 tests: descriptor transfer and tile references,
-  supersession and stale-reference refusal, snapshot/disposal release, cancelled-delivery
-  release, worker-crash invalidation with on-demand regeneration, failed release retry/ack
-  telemetry). Existing Stage 3c and Stage 6a suites rerun without regression.
+  non-stringifying digest invalidation, resident descriptor/readback mutation invalidation,
+  resolverHits invariant, shading memo invalidation) and `stage-6b-ws3-production.test.ts` (7
+  tests: descriptor transfer and tile references, supersession and stale-reference refusal,
+  snapshot/disposal release, cancelled-delivery release, worker-crash invalidation with
+  on-demand regeneration, passive-fallback recovery without a per-frame job storm, failed
+  release retry/ack telemetry). Existing Stage 3c and Stage 6a suites rerun without regression.
 
 **Limitations and handoff.** M2 hardware qualification was not run: WS6-measure holds exclusive M2
 access and no concurrent hardware-sensitive measurement was started. Evidence uses the

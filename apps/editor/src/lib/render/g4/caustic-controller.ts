@@ -52,8 +52,9 @@ export type CausticControllerStats = {
 	readonly lastStatus: string | null;
 	readonly lastReason: string | null;
 	readonly lastReport: CausticReport | null;
-	/** WS3 resident generation currently installed in the worker, if any. */
+	/** Logically current resident generation token on main; null after release even before worker ack. */
 	readonly generationId: string | null;
+	/** Bytes of the logically current token; 0 after invalidation while the worker ack is pending. */
 	readonly residentBytes: number;
 	/** Logical main-side invalidations of a resident generation token. */
 	readonly releasedGenerations: number;
@@ -420,23 +421,25 @@ export function createCausticController(options: {
 				const previous = lastResidency;
 				const changed = residency !== previous;
 				lastResidency = residency;
-				if (current && current.residency !== undefined && current.residency !== residency) {
+				if (
+					current &&
+					(residency === null ||
+						(current.residency !== undefined && current.residency !== residency))
+				) {
 					// The worker realm or accepted snapshot that owned the resident generation
 					// is gone: fail closed at once and release main-side capacity on this frame.
 					releaseCurrent('realm-lost');
-					key = null;
-					retryAfter = null;
-				} else if (changed && previous !== null) {
-					// A realm was replaced (not merely reinstated after loss): clear pending
-					// retry suppression so the new realm regenerates without a scene edit.
-					retryAfter = null;
-					if (running === null) key = null;
-				} else if (residency === null) {
-					// Residency is lost: allow on-demand restoration, and never let a crash
-					// rejection's retryAfter block the recovery job.
-					if (current) releaseCurrent('realm-lost');
-					retryAfter = null;
-					if (running === null) key = null;
+				}
+				if (changed) {
+					// Reset retry suppression only on a real realm loss, restoration or replacement.
+					// Repeated reads while residency stays null must not start a job per frame.
+					const lost = previous !== null && previous !== undefined && residency === null;
+					const restored = previous === null && residency !== null;
+					const replaced = typeof previous === 'string' && typeof residency === 'string';
+					if (lost || restored || replaced) {
+						retryAfter = null;
+						if (running === null) key = null;
+					}
 				}
 			}
 			const d1 = options.settled();

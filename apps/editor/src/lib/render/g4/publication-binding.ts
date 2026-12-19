@@ -154,6 +154,55 @@ function keyOptionalString(digest: KeyDigest, value: string | null | undefined):
 	keyString(digest, value);
 }
 
+/** Walk small metadata records (readback provenance/summaries) without JSON.stringify. */
+function keyUnknown(digest: KeyDigest, value: unknown, depth = 0): void {
+	if (value === undefined) {
+		keyTag(digest, 0);
+		return;
+	}
+	if (value === null) {
+		keyTag(digest, 1);
+		return;
+	}
+	if (typeof value === 'number') {
+		keyTag(digest, 2);
+		keyNumber(digest, value);
+		return;
+	}
+	if (typeof value === 'string') {
+		keyTag(digest, 3);
+		keyString(digest, value);
+		return;
+	}
+	if (typeof value === 'boolean') {
+		keyTag(digest, 4);
+		keyBoolean(digest, value);
+		return;
+	}
+	if (typeof value !== 'object') {
+		keyTag(digest, 5);
+		keyString(digest, String(value));
+		return;
+	}
+	if (depth >= 12) {
+		keyTag(digest, 6);
+		return;
+	}
+	if (Array.isArray(value)) {
+		keyTag(digest, 7);
+		keyInt(digest, value.length);
+		for (const item of value) keyUnknown(digest, item, depth + 1);
+		return;
+	}
+	keyTag(digest, 8);
+	const record = value as Record<string, unknown>;
+	for (const key in record) {
+		if (!Object.hasOwn(record, key)) continue;
+		keyString(digest, key);
+		keyUnknown(digest, record[key], depth + 1);
+	}
+}
+
 /**
  * Create one surface-bound binding. `read()` returns the current camera/scene
  * request, or null when G4 is not requested/off. `publish()` must be called
@@ -242,22 +291,64 @@ export function createCausticPublicationBinding(options: {
 		request: CausticStageRequest,
 		fullIdentity: Parameters<typeof buildCausticPublication>[1],
 	): string {
-		// Non-stringifying digest over every input buildCausticPublication reads.
-		// It walks reflectance and responseByCell each frame so in-place mutations
-		// still invalidate exactly, without JSON.stringify allocations on hits.
+		// Non-stringifying digest over the presentation identity and the candidate
+		// fields buildCausticPublication reads. It walks reflectance, responseByCell
+		// and resident descriptor/readback metadata each frame so in-place mutations
+		// still invalidate exactly, without JSON.stringify allocations on hits. Inline
+		// witness payload arrays are keyed by object identity plus summary fields.
 		const candidate = request.candidate;
 		const identity = request.identity;
 		const digest: KeyDigest = { a: 0x811c9dc5, b: 0x9e3779b9 };
 		keyString(digest, options.surface);
 		keyTag(digest, 'generation' in candidate ? 1 : 0);
 		if ('generation' in candidate) {
-			keyString(digest, candidate.generation.generationId);
-			keyNumber(digest, candidate.generation.residentBytes);
-			keyString(digest, candidate.generation.patchKeysDigest);
+			const generation = candidate.generation;
+			keyString(digest, generation.contract);
+			keyString(digest, generation.generationId);
+			keyString(digest, generation.epochKey);
+			keyString(digest, generation.patchKeysDigest);
+			keyNumber(digest, generation.residentBytes);
+			keyBoolean(digest, generation.providerAvailable);
+			const readback = generation.readback;
+			keyString(digest, readback.domain);
+			keyBoolean(digest, readback.qualified);
+			keyString(digest, readback.causticStatus);
+			keyOptionalString(digest, readback.withholdReason);
+			keyString(digest, readback.fieldStatus);
+			keyString(digest, readback.fieldBasisKey);
+			keyBoolean(digest, readback.patchReturnAvailable);
+			keyUnknown(digest, readback.provenance);
+			keyInt(digest, generation.reflectance.length);
+			for (const [id, entry] of generation.reflectance) {
+				keyString(digest, id);
+				keyNumber(digest, entry.rho[0]);
+				keyNumber(digest, entry.rho[1]);
+				keyNumber(digest, entry.rho[2]);
+				if (entry.labels) {
+					keyTag(digest, 1);
+					keyInt(digest, entry.labels.length);
+					for (const label of entry.labels) keyString(digest, label);
+				} else keyTag(digest, 0);
+			}
+			if (candidate.uStore) keyUnknown(digest, candidate.uStore.identity);
 			keyInt(digest, candidate.uStore ? inlineId(candidate.uStore as object) : 0);
 			keyBoolean(digest, candidate.spectralFirst === true);
 		} else {
 			keyInt(digest, inlineId(candidate as object));
+			keyInt(digest, inlineId(candidate.readback as object));
+			keyInt(digest, inlineId(candidate.field as object));
+			keyInt(digest, inlineId(candidate.mesh as object));
+			keyString(digest, candidate.readback.domain);
+			keyBoolean(digest, candidate.readback.qualified);
+			keyString(digest, candidate.readback.causticStatus);
+			keyOptionalString(digest, candidate.readback.withholdReason);
+			keyUnknown(digest, candidate.readback.provenance);
+			keyString(digest, candidate.field.status);
+			keyString(digest, candidate.field.basisKey);
+			const patches = candidate.readback.caustic.patches;
+			keyBoolean(digest, !!(patches && patches.bounce));
+			keyInt(digest, candidate.bindings.length);
+			for (const binding of candidate.bindings) keyString(digest, binding.patchKey);
 			keyInt(digest, candidate.uStore ? inlineId(candidate.uStore as object) : 0);
 			keyBoolean(digest, candidate.spectralFirst === true);
 		}
