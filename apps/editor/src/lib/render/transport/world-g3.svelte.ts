@@ -14,6 +14,8 @@ import { Vector2, type Object3D } from 'three';
 import { participantReflectance, punctualSources } from '../diffuse/binding';
 import { tryUseCanvasRendererState } from '../renderer-context';
 import type { D1Settled } from '../skylight/bounce-d1';
+import type { Epoch } from '../optics/types';
+import type { TracePass } from './host';
 import type { CausticStageSource } from '../g4/publication-binding';
 import { participants } from '../skylight/participants';
 import { weatherScenes } from '../weather/playback';
@@ -27,6 +29,7 @@ export function provideG3Stage(
 	invalidate: () => void,
 	readSky?: () => SceneSkySource | null,
 	caustic?: CausticStageSource,
+	onPassObserved?: (pass: TracePass, epoch: Epoch) => void,
 ) {
 	const { scene, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
@@ -87,7 +90,8 @@ export function provideG3Stage(
 			renderer.getDrawingBufferSize(drawingBuffer);
 			return drawingBuffer.x > 0 && drawingBuffer.y > 0 ? [drawingBuffer.x, drawingBuffer.y] : null;
 		},
-		onPass: (pass) => {
+		onPass: (pass, epoch) => {
+			onPassObserved?.(pass, epoch);
 			if (!perfMarksEnabled()) return;
 			perfResult('g3:pass', {
 				backend: rendererState?.backend ?? 'unknown',

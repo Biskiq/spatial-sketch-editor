@@ -23,7 +23,7 @@
  * explicit idle resume.
  */
 import type { GpuRetirement } from './gpu-completion';
-import { sameEpoch, type Epoch } from './types';
+import { epochKey, sameEpoch, type Epoch } from './types';
 
 export type OpticalPurpose =
 	| 'input'
@@ -156,6 +156,35 @@ export type OpticalCoordinatorStats = {
 	readonly backgroundResumes: number;
 };
 
+export type OpticalCoordinatorEventKind =
+	| 'submitted'
+	| 'started'
+	| 'completed'
+	| 'cancelled'
+	| 'superseded'
+	| 'coalesced'
+	| 'deferred';
+
+/** One coordinator action, recorded only while an opt-in observer is attached. */
+export type OpticalCoordinatorEvent = {
+	readonly at: number;
+	readonly event: OpticalCoordinatorEventKind;
+	readonly token: number;
+	readonly producer: string;
+	readonly purpose: OpticalPurpose;
+	readonly workKind: OpticalWorkKind;
+	readonly epoch: string;
+	readonly project: string;
+	readonly acceptedRevision: string;
+	readonly reason?: string;
+	readonly activeWorkers: number;
+	readonly activeGpu: number;
+	readonly queuedWorker: number;
+	readonly queuedGpu: number;
+	readonly workerLimit: number;
+	readonly throttled: boolean;
+};
+
 export type OpticalCoordinatorOptions = {
 	/** Idle budget for one input-to-presentation interval (ms). */
 	readonly interactionTargetMs?: number;
@@ -201,6 +230,8 @@ type TokenState = {
 	cancelledReason: OpticalCancelReason | null;
 	closed: boolean;
 	keepAlive: boolean;
+	/** The work slot kind declared at submit; diagnostics only. */
+	workKind: OpticalWorkKind;
 	/** The one public token wrapper for this record; never recreated. */
 	token: OpticalWorkToken;
 };
@@ -270,6 +301,31 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 	/** Only live records are held strongly; terminal reasons live in a WeakMap. */
 	const active = new Map<number, TokenState>();
 	const terminal = new WeakMap<OpticalWorkToken, OpticalCancelReason | 'closed'>();
+	const observers = new Set<(event: OpticalCoordinatorEvent) => void>();
+
+	function emit(state: TokenState, event: OpticalCoordinatorEventKind, reason?: string): void {
+		if (observers.size === 0) return;
+		const d = state.descriptor;
+		const full: OpticalCoordinatorEvent = {
+			at: now(),
+			event,
+			token: state.id,
+			producer: d.producer,
+			purpose: d.purpose,
+			workKind: state.workKind,
+			epoch: epochKey(d.epoch),
+			project: d.project,
+			acceptedRevision: d.acceptedRevision,
+			...(reason === undefined ? {} : { reason }),
+			activeWorkers,
+			activeGpu,
+			queuedWorker: workerQueue.length,
+			queuedGpu: gpuQueue.length,
+			workerLimit: workerLimit(),
+			throttled,
+		};
+		for (const observer of observers) observer(full);
+	}
 
 	const counts = {
 		requested: 0,
@@ -313,6 +369,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		state.controller.abort(reason);
 		counts.cancelled += 1;
 		retireToken(state, reason);
+		emit(state, 'cancelled', reason);
 	}
 
 	/**
@@ -331,6 +388,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			cancelledReason: null,
 			closed: false,
 			keepAlive: false,
+			workKind: 'worker',
 			token: null as unknown as OpticalWorkToken,
 		};
 		let token: OpticalWorkToken;
@@ -483,12 +541,14 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			counts.superseded += 1;
 			const reason =
 				state.cancelledReason ?? (disposed ? 'disposed' : hidden ? 'hidden' : 'superseded');
+			if (!state.cancelled) emit(state, 'superseded', reason);
 			return Promise.resolve({
 				status: state.cancelled ? 'cancelled' : 'superseded',
 				reason,
 			});
 		}
 		const kind = options.kind ?? 'worker';
+		state.workKind = kind;
 		if (kind === 'gpu' && gpuAdmissionBlocked) {
 			const reason = gpuAdmissionBlockReason ?? 'gpu-retirement-unconfirmed:blocked';
 			const cancelReason: OpticalCancelReason = reason.startsWith('gpu-device-lost')
@@ -502,6 +562,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		const rank = RANKS[state.descriptor.purpose];
 		if (BACKGROUND.has(state.descriptor.purpose) && throttled) {
 			counts.deferred += 1;
+			emit(state, 'deferred', 'interaction-budget');
 			// Stay queued: a later on-time presentation or the one-shot idle
 			// recovery timer drains it from its checkpoint. Never a vsync loop.
 			if (!hidden) armIdleTimer();
@@ -531,6 +592,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 					counts.coalesced += 1;
 					// The newer request supersedes the queued one immediately.
 					abortToken(previous.token, 'coalesced');
+					emit(previous.token, 'coalesced', 'coalesced');
 					(previous.resolve as (outcome: OpticalOutcome<T>) => void)({
 						status: 'cancelled',
 						reason: 'coalesced',
@@ -539,6 +601,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			}
 			queue.push(entry as Queued<unknown>);
 			counts.peakQueued = Math.max(counts.peakQueued, workerQueue.length + gpuQueue.length);
+			emit(state, 'submitted');
 			drain();
 		});
 	}
@@ -650,6 +713,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				counts.superseded += 1;
 				counts.staleInstalls += 1;
 			}
+			emit(state, 'superseded', 'obsolete-device');
 			entry.resolve({
 				status: state.cancelled ? 'cancelled' : 'superseded',
 				reason: state.cancelledReason ?? 'superseded',
@@ -689,6 +753,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				entry.resolve({ status: 'cancelled', reason: state.cancelledReason ?? 'cancelled' });
 			} else if (result.ok) {
 				counts.completed += 1;
+				emit(state, 'completed');
 				entry.resolve({ status: 'completed', value: result.value });
 			} else {
 				entry.resolve({
@@ -705,12 +770,14 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				retireToken(state, state.cancelledReason ?? 'closed');
 				counts.superseded += 1;
 				counts.staleInstalls += 1;
+				emit(state, 'superseded', 'superseded');
 				entry.resolve({
 					status: state.cancelled ? 'cancelled' : 'superseded',
 					reason: state.cancelledReason ?? 'superseded',
 				});
 			} else {
 				counts.completed += 1;
+				emit(state, 'completed');
 				if (!state.keepAlive) {
 					state.closed = true;
 					retireToken(state, 'closed');
@@ -727,6 +794,11 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			} else {
 				// Surface producer errors to the submitter; cancellation is already
 				// an ordinary outcome and never an unhandled rejection.
+				emit(
+					state,
+					'cancelled',
+					result.error instanceof Error ? result.error.message : String(result.error),
+				);
 				entry.resolve({
 					status: 'cancelled',
 					reason: result.error instanceof Error ? result.error.message : String(result.error),
@@ -740,11 +812,13 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		const state = entry.token;
 		entry.started = true;
 		counts.started += 1;
+		emit(state, 'started');
 		const extra = entry.options.current;
 		if (!tokenCurrent(state, extra)) {
 			state.closed = true;
 			retireToken(state, state.cancelledReason ?? 'closed');
 			counts.superseded += 1;
+			emit(state, 'superseded', state.cancelledReason ?? 'superseded');
 			entry.resolve({ status: 'superseded', reason: state.cancelledReason ?? 'superseded' });
 			releaseSlot(entry);
 			return;
@@ -1066,6 +1140,11 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				lastInputToPresentationMs,
 				activeTokens: active.size,
 			};
+		},
+		/** Opt-in event observer: no allocation or callback when unused. */
+		observe(observer: (event: OpticalCoordinatorEvent) => void): () => void {
+			observers.add(observer);
+			return () => observers.delete(observer);
 		},
 		/** Test/qualification introspection: requests still queued or active. */
 		activeDescriptors(): OpticalRequestDescriptor[] {

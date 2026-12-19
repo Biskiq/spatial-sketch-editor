@@ -42,6 +42,24 @@ export type CausticControllerStats = {
 	readonly lastReport: CausticReport | null;
 };
 
+export type CausticControllerEventKind =
+	| 'start'
+	| 'published'
+	| 'absent'
+	| 'withheld'
+	| 'cancelled'
+	| 'superseded'
+	| 'failed'
+	| 'stale-rejected';
+
+export type CausticControllerEvent = {
+	readonly at: number;
+	readonly event: CausticControllerEventKind;
+	readonly key: string;
+	readonly epoch: string;
+	readonly reason: string | null;
+};
+
 type Published = Extract<CausticOutcome, { status: 'published' }>;
 
 const epochKey = (epoch: Epoch) =>
@@ -74,6 +92,18 @@ export function createCausticController(options: {
 	let lastStatus: string | null = null;
 	let lastReason: string | null = null;
 	let lastReport: CausticReport | null = null;
+	const observers = new Set<(event: CausticControllerEvent) => void>();
+
+	function emit(
+		event: CausticControllerEventKind,
+		eventKey: string,
+		reason: string | null = null,
+	): void {
+		if (observers.size === 0) return;
+		const at = performance.now();
+		const epoch = epochKey(options.client.epoch());
+		for (const observer of observers) observer({ at, event, key: eventKey, epoch, reason });
+	}
 
 	function stop(): void {
 		running?.abort('superseded');
@@ -108,6 +138,7 @@ export function createCausticController(options: {
 		const controller = new AbortController();
 		running = controller;
 		starts++;
+		emit('start', nextKey);
 		// The update's whole key is its revision: a source, gain or albedo edit keeps the
 		// optics dependency but is a new update, which the binding must see as a new
 		// revision rather than as a dependency edit under the old one (fail-closed).
@@ -117,22 +148,35 @@ export function createCausticController(options: {
 				if (running === controller) running = null;
 				if (disposed || controller.signal.aborted || key !== nextKey) {
 					staleRejected++;
+					emit('stale-rejected', nextKey, 'stale');
 					return;
 				}
 				lastStatus = outcome.status;
 				lastReason = 'reason' in outcome ? outcome.reason : null;
 				if ('report' in outcome) lastReport = outcome.report;
+				const reason = lastReason;
 				if (outcome.status === 'published') {
 					published++;
 					current = { key: nextKey, request: requestOf(outcome, sceneRevision) };
+					emit('published', nextKey, lastReport?.labels.join(',') ?? null);
 					options.invalidate();
-				} else if (outcome.status === 'absent') absent++;
-				else if (outcome.status === 'withheld') withheld++;
-				else if (outcome.status === 'cancelled') cancelled++;
+				} else if (outcome.status === 'absent') {
+					absent++;
+					emit('absent', nextKey, reason);
+				} else if (outcome.status === 'withheld') {
+					withheld++;
+					emit('withheld', nextKey, reason);
+				} else if (outcome.status === 'cancelled') {
+					cancelled++;
+					emit('cancelled', nextKey, reason);
+				}
 				// A producer fault withholds G4 until the next dependency change: no hot retry.
-				else if (outcome.status === 'failed') failed++;
-				else {
+				else if (outcome.status === 'failed') {
+					failed++;
+					emit('failed', nextKey, reason);
+				} else {
 					superseded++;
+					emit('superseded', nextKey, reason);
 					// Retry on this key once D1 settles anew (a skylight solve took priority).
 					retryAfter = { serial, key: nextKey };
 					key = null;
@@ -142,9 +186,11 @@ export function createCausticController(options: {
 				if (running === controller) running = null;
 				if (disposed || controller.signal.aborted || key !== nextKey) {
 					staleRejected++;
+					emit('stale-rejected', nextKey, 'rejected');
 					return;
 				}
 				cancelled++;
+				emit('cancelled', nextKey, 'transport-rejected');
 				// Worker crash or transport rejection: clear key so recovery retries cleanly
 				// once D1 resettles, even when all dependency keys are unchanged.
 				retryAfter = { serial, key: nextKey };
@@ -213,6 +259,11 @@ export function createCausticController(options: {
 				lastReason,
 				lastReport,
 			};
+		},
+		/** Opt-in event observer for qualification event timelines. */
+		observe(observer: (event: CausticControllerEvent) => void): () => void {
+			observers.add(observer);
+			return () => observers.delete(observer);
 		},
 		dispose(): void {
 			disposed = true;
