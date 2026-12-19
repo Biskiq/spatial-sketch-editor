@@ -1,8 +1,9 @@
 # G4 Stage 6b · M2 qualification runbook
 
-This runbook runs the Stage 6b WS0 qualification runner on the floor tier: an Apple M2
-MacBook with 16 GB of unified memory. It does not add a CI lane. Run it by hand on the
-machine before a workstream claims a device result.
+This runbook runs the Stage 6b WS0 qualification runner on the floor tier: a base Apple M2
+MacBook (`Mac14,2`, `Mac14,7` or `Mac14,15`), chip exactly `Apple M2`, with exactly
+`17179869184` bytes (16 GiB) of unified memory. It does not add a CI lane. Run it by hand on
+the machine before a workstream claims a device result.
 
 ## What it measures
 
@@ -31,19 +32,31 @@ doors and windows, thin-pane glazing, reflective metal exhibits, refractive
 - matched controls: full dielectric exhibition, `noDielectric` metal-only control and an
   accepted-sky edit (`localHour: 9.6`), each as an accepted-source replacement with a new
   epoch, plus a scripted 90-frame interaction burst with telemetry off and on;
-- a synthetic wrong-epoch probe as a negative control for the shared G3 epoch probe.
+- mounted draw-path epoch fault injection as a negative control for the shared G3 epoch probe:
+  inject a stale bound epoch into the next real overlay draw while both full-scene overlays are
+  visible, check the probe catches exactly one affected draw and hides fail-closed, then restore
+  the probe wrong-epoch record;
+- behind-camera projection probes and a per-surface/per-backend warning phase and WebGL2 copy
+  stack diagnostic.
 
 ## Floor-tier preconditions
 
-- macOS on an Apple M2 MacBook (`hw.model` in the Mac14 M2 family).
-- ≥ 16 GiB physical memory (`sysctl -n hw.memsize` ≥ `17179869184`).
+- macOS on a base Apple M2 MacBook: `hw.model` is `Mac14,2`, `Mac14,7` or `Mac14,15`.
+- Chip string `machdep.cpu.brand_string` is exactly `Apple M2` (not M2 Pro, Max or Ultra).
+- Physical memory `sysctl -n hw.memsize` is exactly `17179869184` bytes (16 GiB).
 - Node.js on `PATH` (this run used Node v26.7.0).
 - Repository dependencies installed (`npm ci` at the repo root) and the Playwright
   Chromium build that the project pins.
+- A clean tracked source tree before the run. The runner records git start/end provenance and
+  gates on `trackedSourceDirty: false`; only evidence outputs may become dirty during the run.
+  Commit source changes before collecting certification evidence.
 - A quiet machine: close other GPU-heavy apps. Do not run other WebGPU/WebGL workloads
-  while settling.
+  while settling; baseline timings are diagnostic, not paired WS5/WS7 responsiveness claims.
 
-The script refuses a host below this floor instead of extrapolating its numbers.
+`run-m2.sh` refuses any host that is not on this exact floor tier, including M2 Pro/Max models
+and 24/32/64 GiB hosts. The manual `mounted.mjs` runner also refuses non-floor hosts unless
+`G4_6B_ALLOW_ABOVE_FLOOR=1` is set. That override is for a diagnostic run only: its report is
+tagged `above-floor-or-unsupported` and cannot pass the floor hardware-tier gate.
 
 ## One-command run
 
@@ -53,9 +66,12 @@ From the repo root:
 docs/qa/g4-stage-6b/run-m2.sh
 ```
 
-The script checks the floor tier, writes `docs/qa/g4-stage-6b/evidence/run-environment.txt`,
-then runs the runner for `webgpu` and `webgl2`. It takes 10–30 minutes: the first D1/G3
-settle is the long wait on the M2, and each accepted-source change settles again.
+The script checks and classifies the exact floor tier, writes
+`docs/qa/g4-stage-6b/evidence/run-environment.txt` (host model, chip, memory,
+`hardware_tier`, `floor_memory_requirement_bytes`, git commit/branch, `worktree_dirty` and
+`tracked_source_dirty`), then runs the runner for `webgpu` and `webgl2`. It takes 10–30
+minutes: the first D1/G3 settle is the long wait on the M2, and each accepted-source change
+settles again.
 
 To write to a scratch directory instead (for a trial run):
 
@@ -81,6 +97,7 @@ Environment variables:
 | `G4_6B_SETTLE_MS` | `600000` | Upper bound for each D1/G3 settle wait and epoch recovery |
 | `G4_6B_BURST_SETTLE_MS` | `min(G4_6B_SETTLE_MS, 120000)` | Upper bound for the settle wait after the interaction burst |
 | `G4_6B_BURST_FRAMES` | `90` | Frames in each interaction burst (telemetry off and on) |
+| `G4_6B_ALLOW_ABOVE_FLOOR` | unset | Manual `mounted.mjs` runs only. Set to `1` only for a diagnostic run on a host that is not the exact floor tier; the report is tagged `above-floor-or-unsupported`, floor-tier gates still fail and the run is not floor evidence. `run-m2.sh` always refuses above-floor hosts. |
 
 The backend forcing is explicit: for `webgl2`, the runner removes `navigator.gpu` before
 the page loads, so the production renderer-factory path falls back to WebGL2. For `webgpu`
@@ -89,8 +106,11 @@ The page checks and records that forcing actually took effect.
 
 ## Evidence produced
 
-`mounted.json` holds the full structured report, with all gates and failures. Each backend
-also writes:
+`mounted.json` holds the full structured report, with all gates and failures, exact hardware
+classification (`contract.hardware`), git start/end provenance (`contract.provenance.git`),
+backend rows with `unresolved`/`withheldRatio`, owned-pixel p95/`previewGain`, camera
+projection probes, `mountedEpochFault`, `warningDiagnostics` and `webglCopyDiagnostics`. Each
+backend also writes:
 
 - `{backend}-contact-sheet.png` · selected live readbacks (graded, linear preview, G3 radiance
   and G4 channels where present) with captions;
@@ -119,10 +139,18 @@ scratch-run images can be left in the run directory.
   after the burst returned to the base pose.
 - `backends[backend].initialSettle` and each `*Journey` record timing, overlay hide
   evidence, epoch-key changes and wrong-epoch presentation deltas.
-- The synthetic epoch probe result is a negative control: the shared probe must accept
-  matching frames, detect one stale presented frame, accept the recovered frame, ignore an
-  unpresented stale frame and report `wrongEpochFrames: 1`, `frames: 4`,
-  `presentedFrames: 3`.
+- `backends[backend].mountedEpochFault` is the negative control. On both Stage and Preview it
+  must arm on the visible overlay, reach exactly one real overlay draw (`presentedFrames`
+  delta 1), record exactly one wrong-epoch presentation (`wrongEpochDelta: 1`) with the
+  injected stale epoch against the current epoch, and leave the overlay hidden fail-closed.
+  The DEV probe record is then restored (`clear.cleared: true`, wrong-epoch count back to its
+  pre-injection value) so later production-path gates stay at zero.
+- `backends[backend].cameraProjection` records the behind-camera and front-camera probes:
+  behind must be `inFront: false, inside: false`, front must be `inFront: true, inside: true`.
+- `g3Readback` fields `unresolved` and `withheldRatio` report withheld primary pixels honestly;
+  `radianceStats.p95Luminance` and `previewGain` use owned pixels only.
+- `warningDiagnostics.byPhase` and `webglCopyDiagnostics` attribute console warnings to phases
+  and record `copyTexSubImage2D` stack samples.
 
 ## Reproducing the automated checks
 
@@ -139,12 +167,29 @@ These are observed production behaviours that WS0 records rather than fixes:
 
 - Dielectric optical solids withhold all G4 publication for the scene with
   `ordinary-partition-unqualified`.
-- Metal-only casters reach forward transport and are refused there with
-  `forward-commit-refused` (the scene reports `non-passive-transport`), so no G4 pass is
-  published at baseline and the G4 ON/OFF gate cannot schedule a different pass.
+- Metal-only casters reach forward transport with 2 casters, 4 sources and 0 roots, then are
+  refused there with `forward-commit-refused`. The refusal detail is `invalid-root-history: Root
+  at index N failed closure validation.` (recorded index 94 WebGPU / 125 WebGL2 in the final
+  run), a root-history closure refusal in `measure-stage.ts`, not `non-passive-transport`.
+  `source-withheld:duplicate-source-id` is also recorded because unnamed Sun and Moon lights
+  share the key `DirectionalLight` in `diffuse/binding.ts`. No G4 pass is published at
+  baseline and the G4 ON/OFF gate cannot schedule a different pass.
 - The physical World does not acquire `illuminationDemand`, so D1 illumination is read
   through the probe/capture path and is not a display contribution on this World.
 - A scripted camera burst that returns to the exact base pose leaves the Stage G3 overlay
-  hidden and does not schedule a replacement pass at baseline.
+  hidden and does not schedule a replacement pass at baseline. The pre-existing production
+  cause is `endedFor` in `transport/stage.ts`: hiding during motion does not clear it, so
+  returning to the exact base inputs matches `endedFor` forever.
+- Full-scene G3 withholds 85.8% (WebGPU) / 86.0% (WebGL2) of primary specular/dielectric pixels
+  (`unresolved`), producing coarse speckle in the graded glass orb. This is a downstream
+  WS1/WS4 withholding investigation and WS7 graded-frame visual-convergence gate; WS0 adds no
+  denoiser. The G3 radiance diagnostic uses owned-pixel p95 so it no longer clips all owned
+  pixels by construction.
+- WebGL2 `GL_INVALID_OPERATION: glCopyTexSubImage2D: Invalid copy texture format combination`
+  warnings (514 in `initial-settle`; 2 additional fallback warnings at `load`) come from Three
+  transmission viewport copying (`ViewportTextureNode.updateBefore` →
+  `WebGPURenderer.copyFramebufferToTexture` → WebGL `copyFramebufferToTexture`), not the
+  `CanvasCapture` linear FloatType target. WebGPU emits two zero-index-count draw warnings at
+  `load`. Handed to WS6/WS7.
 
 Each condition is recorded in `mounted.json`, `README.md` and the programme register.

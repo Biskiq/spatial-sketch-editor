@@ -1,8 +1,11 @@
 # G4 Stage 6b · WS0 production qualification foundation
 
-**Status: WS0 implemented on branch `feat/g4-stage-6b-ws0-qualification`. The M2 baseline
-evidence bundle is recorded below. The baseline run keeps recorded production deficiencies as
-failed gates. WS1–WS8 and final Stage 6b closure are not part of WS0.**
+**Status: WS0 implemented on branch `feat/g4-stage-6b-ws0-qualification`. The WS0 PR review
+blockers B1–B6 and the DEV isolation issues are fixed in commits `2d85f6923` and `c6c1015ec`.
+The M2 floor-tier baseline evidence bundle was regenerated from clean source commit
+`c6c1015ecf555d7d3b31b7d53a21c5892042e9c4` and is recorded below: 248/252 gates pass, with only
+the four recorded pre-existing burst-recovery failures. WS1–WS8 and final Stage 6b closure are
+not part of WS0.**
 
 WS0 builds the production qualification route that later Stage 6b workstreams use. It mounts the
 real Stage and detached Preview canvases on an ordinary F2 exhibition World, on WebGPU and forced
@@ -15,17 +18,18 @@ test-only lighting path, no new mandatory CI lane and no fixed replacement memor
 
 ### Production instrumentation (DEV-only)
 
-The production sources keep their behaviour. New observation seams are behind
-`import.meta.env.DEV`; the one refusal detail change only adds diagnostic labels.
+The production sources keep their behaviour. New observation seams, the draw-path epoch probe,
+fault-injection hooks, world telemetry callbacks and `CanvasHost` presented-frame counters are
+behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic labels.
 
 | Area | Files | What it provides |
 | --- | --- | --- |
-| Presentation epoch | `qualification/presentation-epoch.ts`, `optics/types.ts`, `transport/stage.ts` | One shared `createPresentationEpochProbe` and `epochKey`. G3 records presented frames, wrong-epoch presentations, shown epoch, last pass and fail-closed hide during an epoch change. |
+| Presentation epoch | `qualification/presentation-epoch.ts`, `optics/types.ts`, `transport/overlay.ts`, `transport/stage.ts` | One shared `createPresentationEpochProbe` and `epochKey`. The probe runs from the overlay mesh's real `onBeforeRender` draw path with actual mesh visibility and the bound tile-texture epoch (not from a post-hide frame check and not AND-ed with `shown !== null`). A stale binding is suppressed on the first affected draw and hidden fail-closed. DEV-only mounted fault injection arms one stale draw and restores the probe wrong-epoch record after the result is recorded. |
 | Optical event streams | `optics/capacity.ts`, `optics/coordinator.ts`, `g4/caustic-controller.ts` | `observe(callback)` on the live capacity ledger, coordinator and caustic controller. Events keep owner/request/used bytes, producer, purpose, work kind, epoch, start/withheld/published outcomes and refusal reasons. |
-| G3 and G4 pass capture | `transport/world-g3.svelte.ts`, `transport/stage.ts`, `g4/caustic-producer.ts` | `onPassObserved` keeps the last G3 pass and its camera matrices. G3 stats expose the epoch probe. Forward caustic refusals add execution labels and the refusal reason as `detail`. |
-| Renderer surface read | `renderer-context.ts`, `CanvasHost.svelte`, `CanvasQualification.svelte` | Presented-frame counter. DEV registries `__biskiqCanvasHosts` and `__biskiqCanvasQualification[surface].read()` report backend identity, observed backend, host phase and generation, canvas size, device indicators, WebGL/WebGPU limits, renderer memory, optical capacity and coordinator stats. |
-| Capture and view control | `CanvasCapture.svelte` | DEV globals `__biskiqCanvasCapture`, `__biskiqCanvasView`, `__biskiqCanvasProject`. Graded capture, linear float capture with receiver-point samples, camera read/write, and evaluated projection read/write/copy. |
-| World inspector | `world-reflection-context.svelte.ts` | DEV global `__biskiqWorldQualification[surface]` with `snapshot()`, `sampleIllumination()`, `setPassCapture()`, `setCausticEnabled()`, `startTelemetry()`, `stopTelemetry()`, `telemetry()` and `g3Readback()`. Telemetry attaches to all three event streams and reattaches the caustic observer when the controller arrives after the run starts. |
+| G3 and G4 pass capture | `transport/world-g3.svelte.ts`, `transport/stage.ts`, `g4/caustic-producer.ts` | `onPassObserved` keeps the last G3 pass and its camera matrices. G3 stats expose the draw-path epoch probe, including the last injected/observed wrong-epoch pair. Forward caustic refusals add execution labels and the refusal reason as `detail`. |
+| Renderer surface read | `renderer-context.ts`, `CanvasHost.svelte`, `CanvasQualification.svelte` | DEV-only presented-frame counter. DEV registries `__biskiqCanvasHosts` and `__biskiqCanvasQualification[surface].read()` report backend identity, observed backend, host phase and generation, canvas size, device indicators, WebGL/WebGPU limits, renderer memory, optical capacity and coordinator stats. |
+| Capture and view control | `CanvasCapture.svelte` | DEV globals `__biskiqCanvasCapture`, `__biskiqCanvasView`, `__biskiqCanvasProject`. Graded capture, linear float capture with receiver-point samples, camera read/write, and evaluated projection read/write/copy. `projectWith` requires `eye[2] < 0 && clip[3] > 0` for `inFront`, and `inside` includes `inFront`. |
+| World inspector | `world-reflection-context.svelte.ts` | DEV global `__biskiqWorldQualification[surface]` with `snapshot()`, `sampleIllumination()`, `setPassCapture()`, `setCausticEnabled()`, `faultInjectStaleDraw()`, `clearInjectedStaleDrawRecord()`, `startTelemetry()`, `stopTelemetry()`, `telemetry()` and `g3Readback()`. Telemetry callbacks attach only in DEV and reattach the caustic observer when the controller arrives after the run starts. `projectForPass` requires `eye[2] < 0 && clip[3] > 0`. `g3Readback` computes p95 luminance and `previewGain` over owned (non-zero) pixels only. |
 
 ### Qualification harness
 
@@ -34,9 +38,9 @@ The production sources keep their behaviour. New observation seams are behind
 | `apps/editor/tests/e2e/g4-stage-6b/exhibition.ts` | The ordinary F2 exhibition World and its `noDielectric` and sky-edit controls. |
 | `apps/editor/tests/e2e/g4-stage-6b/exhibition.test.ts` | Admission, runtime, resource/lock, variant and deterministic checks (4 tests). |
 | `apps/editor/tests/e2e/g4-stage-6b/MountedExhibition.svelte` | Side-by-side real `StageCanvas` and no-Experience `VisitorPreviewSurface`; accepted-source reload and pose exports. |
-| `apps/editor/tests/e2e/g4-stage-6b/mounted.html`, `mounted.ts`, `vite.config.ts`, `mounted.mjs` | Mounted page, DEV globals and synthetic epoch control, isolated Vite server with HMR and file watching disabled, and the Playwright qualification runner. |
-| `apps/editor/tests/e2e/g4-stage-6b/control.ts` | Harness-side helpers: slim state, `syncPreviewToStage`, `waitSettled`, `replaceAndMonitor`, `burst`, `toggleCausticAndObserve`. |
-| `docs/qa/g4-stage-6b/run-m2.sh` | Executable M2 runbook. Checks the Apple M2 / 16 GB floor, writes `evidence/run-environment.txt`, runs both backends. |
+| `apps/editor/tests/e2e/g4-stage-6b/mounted.html`, `mounted.ts`, `vite.config.ts`, `mounted.mjs` | Mounted page, DEV globals, isolated Vite server with HMR and file watching disabled, and the Playwright qualification runner. The runner includes mounted draw-path epoch fault injection, behind-camera projection probes, Preview isolation gates, hardware-tier and clean-source provenance gates, warning phase/stack diagnostics, and `unresolved`/`withheldRatio` readback reporting. |
+| `apps/editor/tests/e2e/g4-stage-6b/control.ts` | Harness-side helpers: slim state, `syncPreviewToStage`, `waitSettled`, Stage-only `waitStageSettled`, `replaceAndMonitor`, `burst`, `toggleCausticAndObserve`. G4 toggles wait only for Stage and assert Preview pass state stays unchanged; `previewCaustic` reads Preview state. |
+| `docs/qa/g4-stage-6b/run-m2.sh` | Executable M2 runbook. Restricts floor certification to base Apple M2 (`Mac14,2`, `Mac14,7` or `Mac14,15`), chip exactly `Apple M2` and memory exactly `17179869184` bytes; classifies above-floor hosts and refuses them unconditionally. Writes `evidence/run-environment.txt` with hardware tier, git commit/branch, worktree dirty and tracked-source dirty flags, then runs both backends. The manual `mounted.mjs` runner also refuses non-floor hosts unless `G4_6B_ALLOW_ABOVE_FLOOR=1` is set; that mode is diagnostic only, is tagged `above-floor-or-unsupported` and fails the floor hardware-tier gate. |
 | `docs/qa/g4-stage-6b/runbook.md` | Preconditions, commands, outputs, result reading and known baseline conditions. |
 
 ## How WS1–WS8 consume it
@@ -44,14 +48,20 @@ The production sources keep their behaviour. New observation seams are behind
 - **WS1 (dielectric partition):** Run the same runner once the production caustic product is
   published. The conditional gates for `noDielectric` G4 labels, G4 ON/OFF scheduling and
   additive channels activate automatically when `g3Readback().g4` is present. Use
-  `baselineCaustic` and `g3Readback()` to show each caster label and refusal.
+  `baselineCaustic` and `g3Readback()` to show each caster label and refusal. Also root-cause
+  and reduce the 85.8%–86.0% G3 primary-pixel withholding (`uncertain-paths`,
+  `shading-normal-leak`, 64 spp full-pixel rejection) that produces coarse speckle on the full
+  graded scene, with the pixel-withholding/visual-convergence gate added to WS1/WS4/WS7.
 - **WS3 (resident generation and publication):** Use `startTelemetry()` to read coordinator and
   caustic events with producer/purpose/work-kind/epoch attribution, `setPassCapture()` plus
   `g3Readback()` for publication labels and additive error, and `wrongEpochPresentations` for
   stale publication rejection.
 - **WS4 (lifecycle and reuse):** Extend `replaceAndMonitor()` journeys and the shared epoch probe
   for the remaining accepted-source edits. The two current journeys prove hide, recovery and
-  zero wrong-epoch presentation; the synthetic probe proves the check detects a stale frame.
+  zero wrong-epoch presentation; the mounted stale-draw fault injection proves the real draw-path
+  probe catches one stale draw and hides fail-closed. Also own the graded-frame G3 pixel
+  withholding and visual-convergence gate added in the Stage 6b plan, with WS1's withholding
+  root-cause.
 - **WS5 (shared capacity and scheduling):** Use the capacity and coordinator event streams and
   `CanvasQualification.read()` device indicators for the §5.4 inventory. The event log records
   per-family owners, requests, measured usage, leases and `dropped` counters. Add phase-timeline
@@ -62,7 +72,8 @@ The production sources keep their behaviour. New observation seams are behind
   exhibition World.
 - **WS7 (final qualification):** Reuse the runner, gates and evidence layout. Add the Hall and
   Grand Hall witnesses as separate scenes. Keep every baseline deficiency visible until its
-  workstream removes it.
+  workstream removes it. Add graded-frame visual-convergence acceptance and G3 pixel-withholding
+  gates; do not accept computationally settled frames with severe speckle or highlight clipping.
 - **WS8 (accepted 4c policies):** Use `g3Readback()` channels (`retainedQ`, `explicitU`,
   `combined`), labels, linear captures and graded captures. Verify the production toggles return
   the expected pass and channel changes once G4 publishes.
@@ -108,18 +119,25 @@ generation agree.
 
 ### Host and session
 
-- Host: Apple M2 (`Mac14,2`), arm64, 16 GiB unified memory, macOS 15.8.2 (24H232), Darwin
-  24.6.0, Node v26.7.0, branch `feat/g4-stage-6b-ws0-qualification`, git base `398202d2c`
-  (changes uncommitted during the run).
-- **Host load:** other processes on the host raised the 1-minute load average to 8–23 during
-  the run. Settle, burst and G3 times below are the values measured on that loaded session.
-  They are WS0 baseline diagnostics, not the WS5/WS7 matched responsiveness result.
+- **Hardware tier:** `floor-m2-16gb` — base Apple M2 (`Mac14,2`), chip exactly `Apple M2`,
+  arm64, physical memory exactly `17,179,869,184` bytes (16 GiB), macOS 15.8.2 (24H232),
+  Darwin 24.6.0, Node v26.7.0. The runner refused to run without this exact floor tier for
+  floor certification.
+- **Provenance:** source commit `c6c1015ecf555d7d3b31b7d53a21c5892042e9c4`, branch
+  `feat/g4-stage-6b-ws0-qualification`. `contract.provenance.git.start` records
+  `trackedSourceDirty: false` (only untracked `?? .codex/` is present); `git.end` records the
+  same commit, `trackedSourceDirty: false`, and 24 modified evidence outputs (the regenerated
+  bundle itself). The two hardware-tier and clean-tracked-source gates pass on both backends.
+- **Measurement status:** this is one baseline diagnostic session, not a paired or quiet-session
+  responsiveness claim for WS5/WS7.
 - **Backend identity:** both surfaces report the requested backend, the observed backend
   matches the reported backend, host phase is `ready`, both drawing buffers are 960x600,
   both renderer generations are 0 and both host generations are 0.
 - **Camera agreement:** Stage and Preview both report FOV 50 at the gallery pose (the pose
   asks 58; the production Stage lens keeps 50), position `[7.90, 1.65, 7.80]`, matching
-  direction and evaluated projection difference 0 on both backends.
+  direction and evaluated projection difference 0 on both backends. Added projection gates
+  pass: behind-camera points report `inFront: false, inside: false`, and front points report
+  `inFront: true, inside: true`, on both surfaces and backends.
 
 | Item | WebGPU | Forced WebGL2 |
 | --- | --- | --- |
@@ -128,18 +146,18 @@ generation agree.
 | Renderer backend flag (`isWebGPUBackend`) | true | null (not a WebGPU backend) |
 | `navigator.gpu` after forcing | true | false |
 | Device renderer | Apple WebGPU adapter, vendor `apple`, architecture `metal-3`, max texture 16384, max storage buffer 4294967292 | ANGLE Metal Renderer: Apple M2 (WebGL 2.0, GLSL ES 3.00) |
-| JS heap used / total / limit at read | 92 MB / 188 MB / 3760 MB | 148 MB / 188 MB / 3760 MB |
+| JS heap used / total / limit at read | 131 MB / 167 MB / 3760 MB | 131 MB / 188 MB / 3760 MB |
 | `hardwareConcurrency` / `deviceMemory` | 8 / 16 | 8 / 16 |
 
 ### Settles and epoch journeys
 
 | Measure | WebGPU | Forced WebGL2 |
 | --- | --- | --- |
-| Startup ready | 12,832 ms | 7,117 ms |
-| Initial D1/G3 settle (Stage / Preview) | 260,715 ms (259,962 / 260,715 ms) | 446,430 ms (446,430 / 440,141 ms) |
+| Startup ready | 3,055 ms | 1,645 ms |
+| Initial D1/G3 settle (Stage / Preview) | 97,239 ms (96,737 / 97,239 ms) | 102,745 ms (102,745 / 101,992 ms) |
 | Full epoch (Stage / Preview) | `world:1:11:11:22` / `world:2:11:11:22` | `world:1:11:11:22` / `world:2:11:11:22` |
-| `noDielectric` replacement journey | 158,668 ms; Stage 157,607 ms, Preview 158,668 ms; epoch changed on both; hide seen on both; after `world:1:16:11:27` | 140,557 ms; Stage 140,557 ms, Preview 139,648 ms; epoch changed on both; hide seen on both; after `world:1:16:11:27` |
-| Sky-edit journey (`localHour: 9.6`) | 232,239 ms; Stage 232,239 ms, Preview 231,481 ms; epoch changed on both; hide seen on both; after `world:1:22:19:41` | 204,993 ms; Stage 204,993 ms, Preview 203,932 ms; epoch changed on both; hide seen on both; after `world:1:22:19:41` |
+| `noDielectric` replacement journey | 50,574 ms; Stage 50,574 ms, Preview 50,574 ms; epoch changed on both; hide seen on both; after `world:1:16:11:27` | 54,132 ms; Stage 52,318 ms, Preview 54,132 ms; epoch changed on both; hide seen on both; after `world:1:16:11:27` |
+| Sky-edit journey (`localHour: 9.6`) | 53,420 ms; Stage 53,268 ms, Preview 53,420 ms; epoch changed on both; hide seen on both; after `world:1:22:19:41` | 53,609 ms; Stage 53,609 ms, Preview 52,852 ms; epoch changed on both; hide seen on both; after `world:1:22:19:41` |
 | Stale overlay shown samples / wrong-epoch delta | 0 / 0 on both journeys | 0 / 0 on both journeys |
 | Wrong-epoch presentations (all runs, both surfaces) | 0 | 0 |
 
@@ -165,17 +183,21 @@ D1 as a display contribution (`illuminationDemand = 0`).
 
 | G3 full pass | WebGPU | Forced WebGL2 |
 | --- | --- | --- |
-| Stage owned pixels / resolved pixels | 1213 / 7325 | 1193 / 7345 |
+| Stage owned / unresolved pixels (withheld ratio) | 1213 / 7325 (85.8%) | 1193 / 7345 (86.0%) |
 | Stage radiance mean / max | 0.04565 / 68.73 | 0.04234 / 75.36 |
-| Preview owned pixels / radiance mean / max | 1189 / 0.04290 / 72.43 | 1201 / 0.04137 / 57.67 |
-| `noDielectric` Stage owned pixels / max | 289 / 32.81 | 305 / 35.50 |
-| Sky-edit Stage owned pixels / max | 1316 / 118.29 | 1307 / 40.63 |
+| Stage p95 luminance (owned) / previewGain | 15.71 / 0.0637 | 14.50 / 0.0690 |
+| Preview owned / unresolved pixels (withheld ratio) | 1189 / 7349 (86.1%) | 1201 / 7337 (85.9%) |
+| Preview radiance mean / max | 0.04290 / 72.43 | 0.04137 / 57.67 |
+| Preview p95 luminance (owned) / previewGain | 15.42 / 0.0649 | 14.43 / 0.0693 |
+| `noDielectric` Stage owned / unresolved / max | 289 / 6181 (95.5%) / 32.81 | 305 / 6165 (95.3%) / 35.50 |
+| Sky-edit Stage owned / unresolved / max | 1316 / 7222 (84.6%) / 118.29 | 1307 / 7231 (84.7%) / 40.63 |
 | Stage pass size / spp / bytes | 480x300 / 64 / 6,961,152 | 480x300 / 64 / 6,961,152 |
-| Stage pass process time (loaded host) | 79,477 ms | 127,581 ms |
 | Stage pass labels | 7: `caustic-omitted`, `closure-diffuse-only`, `closure-directional-coupling`, `mixed-resolution-conservative-ownership`, `shading-normal-leak`, `tile-resolution-capped`, `uncertain-paths` | 8: the same 7 plus `path-truncated` |
 
 All G3 passes are final, in the current epoch, finite and own non-zero pixels. Preview and
-`noDielectric` have the 7 common labels; only the WebGL2 full Stage pass adds `path-truncated`.
+`noDielectric` have the 7 common labels; the WebGL2 full Stage and sky-edit Stage passes add
+`path-truncated`. The owned-pixel p95 and `previewGain` replace the earlier all-pixel p95
+calculation that reported p95 = 0 and gain = 1,000,000.
 
 | Linear float capture | WebGPU | Forced WebGL2 |
 | --- | --- | --- |
@@ -202,8 +224,13 @@ Both backends and both surfaces report the same controlled outcomes:
 | `noDielectric` | `withheld` / `forward-commit-refused` | 2 casters, 4 sources, 0 roots | absent | `forward-commit-refused`, `reach-cutoff`, `receiver-coarsened`, `relative-rgb-ledger`, `shadow-disabled`, `source-withheld:duplicate-source-id`, `untransported-sky` |
 
 On the full scene, the G4 gate toggles OFF and back ON: the setting changes, no new G3 pass is
-scheduled (`changed: false`), and the wait ends after about 8.65 s on both backends. The
-`noDielectric` G4 toggle gates are skipped because no G4 pass exists.
+scheduled (`changed: false`), and the wait ends after about 8.66 s on both backends. The
+toggles are Stage-only, and Preview isolation passes on both backends: Preview requested,
+published, lastPass and caustic state are unchanged. The `noDielectric` G4 toggle gates are
+skipped because no G4 pass exists. On the `noDielectric` control the recorded refusal detail is
+`invalid-root-history: Root at index 94 failed closure validation.` on WebGPU and
+`invalid-root-history: Root at index 125 failed closure validation.` on WebGL2; it is a root
+history closure refusal, not a `non-passive-transport` refusal.
 
 ### Interaction bursts and telemetry
 
@@ -212,48 +239,59 @@ pose, then waits up to 120 s for a new final G3 pass.
 
 | Measure | WebGPU | Forced WebGL2 |
 | --- | --- | --- |
-| rAF interval mean off / on | 23.050 / 25.118 ms | 50.172 / 63.464 ms |
-| rAF median / p95 off | 22.7 / 30.1 ms (max 98.2) | 50.7 / 65.1 ms (max 97.1) |
-| rAF median / p95 on | 25.4 / 33.3 ms (max 43.0) | 63.2 / 101.6 ms (max 104.7) |
-| Frames over 33.4 ms off / on | 2 / 4 | 86 / 86 |
-| Presented frames off (Stage / Preview) | 91 / 93 | 91 / 91 |
+| rAF interval mean off / on | 16.614 / 16.511 ms | 17.667 / 17.626 ms |
+| rAF median / p95 off | 16.7 / 17.4 ms (max 18.7) | 18.0 / 19.9 ms (max 20.6) |
+| rAF median / p95 on | 16.7 / 17.2 ms (max 17.5) | 18.1 / 20.6 ms (max 23.2) |
+| Frames over 33.4 ms off / on | 0 / 0 | 0 / 0 |
+| Presented frames off (Stage / Preview) | 91 / 91 | 91 / 91 |
 | Presented frames on (Stage / Preview) | 91 / 92 | 91 / 91 |
-| Burst settle | timed out after 120,145 ms; no new pass | timed out after 120,125 ms; no new pass |
-| Final state | Stage and Preview overlays hidden; last pass 11.9 s before burst end | Stage and Preview overlays hidden; last pass 15.9 s before burst end |
+| Burst settle | timed out after 120,150 ms; no new pass | timed out after 120,162 ms; no new pass |
+| Final state | Stage and Preview overlays hidden; Stage last pass 5.3 s and last presentation 3.0 s before burst end | Stage and Preview overlays hidden; Stage last pass 5.4 s and last presentation 3.3 s before burst end |
 | Deltas after burst (presentation frames / finals / requested / cancelled / superseded) | 0 / 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 / 0 |
 
-The burst cadence is measured under the host load described above. The missing post-burst pass
-and hidden overlay do not depend on timing: no pass is requested after the burst.
+These are diagnostic baseline values from one session, not the WS5/WS7 matched responsiveness
+result. The missing post-burst pass and hidden overlay do not depend on timing: no pass is
+requested after the burst. The pre-existing `transport/stage.ts` defect records `endedFor`
+when the initial pass finishes, hides the overlay during camera motion without clearing
+`endedFor`, and then returns early forever when the pose returns to the exact base inputs.
 
 | Telemetry window | WebGPU Stage | WebGPU Preview | WebGL2 Stage | WebGL2 Preview |
 | --- | --- | --- | --- | --- |
 | Baseline capacity events | 30 | 30 | 30 | 30 |
 | Baseline coordinator events | 9,977 | 9,977 | 9,924 | 9,923 |
 | Baseline caustic events | 6 (3 start, 3 withheld) | 6 | 6 (3 start, 3 withheld) | 6 |
-| Post-burst capacity / coordinator / caustic | 2 / 3 / 0 | 2 / 3 / 0 | 4 / 6 / 0 | 4 / 6 / 0 |
+| Post-burst capacity / coordinator / caustic | 2 / 3 / 0 | 2 / 3 / 0 | 2 / 3 / 0 | 2 / 3 / 0 |
 | Dropped events (all streams, both windows) | 0 | 0 | 0 | 0 |
 
 Baseline coordinator event kinds: WebGPU 3325 submitted, 3325 started, 3324 completed,
 2 cancelled, 1 superseded; WebGL2 3307 submitted, 3307 started, 3306 completed, 3 cancelled,
-1 superseded. Events carry producer, purpose, work kind and epoch attribution. Every synthetic
-epoch probe run on both backends returns: matching frame accepted (`false`), stale frame
-detected (`true`), recovered frame accepted (`false`), unpresented stale frame ignored
-(`false`), stats `frames: 4`, `presentedFrames: 3`, `wrongEpochFrames: 1`.
+1 superseded. Events carry producer, purpose, work kind and epoch attribution.
+
+The mounted draw-path fault injection ran after the full capture while both overlays were
+visible. On Stage and Preview and on both backends: the injection armed on the visible overlay
+(`armed: true`), reached exactly one real overlay draw (`presentedFrames` delta 1), the
+draw-path probe recorded exactly one wrong-epoch presentation (delta 1) with the injected stale
+epoch against the current epoch, and the stale tile was suppressed with the overlay hidden
+fail-closed (`shown: false`, `shownEpoch: null`). The DEV probe record was then restored to its
+pre-injection value (`cleared: true`, wrong-epoch count 1 → 0) so later journeys and burst gates
+measure production-path counts; those later gates remain at zero wrong-epoch presentations.
 
 ### Gates
 
 | Backend | Gates | Passed | Failed |
 | --- | ---: | ---: | ---: |
-| WebGPU | 114 | 112 | 2 |
-| Forced WebGL2 | 114 | 112 | 2 |
-| **Total** | **228** | **224** | **4** |
+| WebGPU | 126 | 124 | 2 |
+| Forced WebGL2 | 126 | 124 | 2 |
+| **Total** | **252** | **248** | **4** |
 
 The same two gates fail on each backend: `a new final G3 pass settled after the burst` and
 `Stage overlay is shown after the interaction settle`. All other gates pass. They cover backend
-identity, host readiness, drawing-buffer size, device indicators, camera and projection match,
-generation consistency, G3 final/current/finite readback, linear readback, D1 terms, epoch
-journeys, wrong-epoch counts, telemetry, capacity/coordinator attribution, the synthetic probe
-and the G4 gate setting. The noDielectric G4 gates are skipped while G4 is withheld.
+identity, host readiness, drawing-buffer size, device indicators, camera and projection match
+(including behind-camera rejection), generation consistency, G3 final/current/finite readback,
+linear readback, D1 terms, epoch journeys, wrong-epoch counts, mounted draw-path fault
+injection, Preview isolation for G4 toggles, telemetry, capacity/coordinator attribution,
+floor hardware tier, clean tracked-source provenance and the G4 gate setting. The noDielectric
+G4 gates are skipped while G4 is withheld.
 
 ### Visual witness
 
@@ -263,6 +301,18 @@ block, brass cylinder and plinths. The `noDielectric` control removes the clear 
 block. The sky edit at 9.6 local hour makes the rooms brighter and warmer. Fixed grading keeps
 the interior dark relative to the sun patch. Preview graded captures show the door casing; the
 Stage graded capture does not show it.
+
+The full-scene graded frames also show coarse black-and-bright speckle in the clear glass orb.
+The cause is recorded, not fixed in WS0: G3 rejects the whole pixel if any of its 64 samples is
+not qualified (`uncertain-paths` or `shading-normal-leak`), so 7,325 of 8,538 (85.8%) WebGPU and
+7,345 of 8,538 (86.0%) WebGL2 primary specular/dielectric pixels are withheld (unresolved).
+Surviving high-radiance pixels alternate with alpha-0 holes over the dark raster. The G3
+radiance diagnostic now normalizes on owned-pixel p95 (15.71 WebGPU / 14.50 WebGL2) instead of
+the earlier all-pixel p95 = 0, so its distribution is meaningful; the graded speckle itself
+remains a downstream visual-convergence defect. The sunlit west wall also clips heavily
+(linear mean luminance about 4,384, peak above 20,900) against a dark interior. No WS0 denoiser
+was added. The Stage 6b plan adds a G3 pixel-withholding/visual-convergence investigation and
+gate to WS1/WS4 and graded-frame visual acceptance to WS7.
 
 ## Recorded baseline deficiencies and limits
 
@@ -274,14 +324,22 @@ Stage graded capture does not show it.
    forward transport with two casters, four sources and zero roots, then reports `withheld` with
    reason `forward-commit-refused`. Labels include `forward-commit-refused`, `reach-cutoff`,
    `receiver-coarsened`, `relative-rgb-ledger`, `shadow-disabled`,
-   `source-withheld:duplicate-source-id` and `untransported-sky`. This remains a recorded WS1/WS3
-   item.
+   `source-withheld:duplicate-source-id` and `untransported-sky`. The recorded refusal detail is
+   `invalid-root-history: Root at index 94 failed closure validation.` on WebGPU and
+   `invalid-root-history: Root at index 125 failed closure validation.` on WebGL2 (root-history
+   closure validation in `measure-stage.ts`, not `non-passive-transport`).
+   `source-withheld:duplicate-source-id` is also a pre-existing production defect: unnamed Sun
+   and Moon directional lights share the key `DirectionalLight` in `diffuse/binding.ts`.
+   Both remain recorded WS1/WS3 items.
 3. **Return-to-base interaction burst leaves the overlay hidden.** After a 90-frame pose burst
    returns to the exact base pose, the runner observes no new final G3 pass within
    `G4_6B_BURST_SETTLE_MS` (120 s), no new requested/cancelled/superseded pass, and
-   `shown: false` on Stage and Preview. Two gates fail on each backend: `a new final G3 pass
-   settled after the burst` and `Stage overlay is shown after the interaction settle`. This is a
-   recorded production deficiency, not a harness fix.
+   `shown: false` on Stage and Preview. The pre-existing production cause is in
+   `transport/stage.ts`: `endedFor` is recorded when the initial pass finishes, `hide()` during
+   camera motion does not clear `endedFor`, and returning to the exact base pose matches
+   `inputs === endedFor` forever. Two gates fail on each backend: `a new final G3 pass settled
+   after the burst` and `Stage overlay is shown after the interaction settle`. This is a recorded
+   production deficiency for WS2/WS4/WS5 responsiveness work, not a WS0 harness fix.
 4. **D1 is not a display contribution on this World.** The physical World reports
    `illuminationDemand = 0` on both surfaces. The D1 field is present and sampled through the
    qualification probe/capture path (`lf6-d1-display`, generation 2, `qualified: false`), with
@@ -297,16 +355,29 @@ Stage graded capture does not show it.
    surfaces are live readbacks from the same production sources; this difference is recorded,
    not fixed in WS0.
 7. **WebGL2 console warnings during the session.** The WebGL2 run ends with zero page errors
-   and finite, non-zero captures, but Chromium reports repeated
-   `GL_INVALID_OPERATION: glCopyTexSubImage2D: Invalid copy texture format combination`
-   warnings. WebGPU reports two zero-index-count draw warnings and no page errors. The WebGL2
-   warning cause is not investigated in WS0.
-8. **Visual baseline is judged on fixed grading.** The interior rooms remain dark relative to the
-   sun patch in the fixed-exposure baseline captures. The `noDielectric` control removes the
-   clear glass orb, and the sky edit makes the rooms brighter and warmer. Contact sheets record
-   the witness; owner visual acceptance remains WS7.
+   and finite, non-zero captures, but Chromium reports 516 console warnings: 2 WebGPU-unavailable
+   fallback warnings at `load`, and 514
+   `GL_INVALID_OPERATION: glCopyTexSubImage2D: Invalid copy texture format combination` warnings
+   during `initial-settle`. A `WebGL2RenderingContext.prototype.copyTexSubImage2D` diagnostic
+   recorded 4,182 calls over the run (first 40 sampled, all in `initial-settle`; none in the
+   `collect-*` capture phases). The stack is `WebGLTextureUtils.copyFramebufferToTexture` →
+   `WebGLBackend.copyFramebufferToTexture` → `WebGPURenderer.copyFramebufferToTexture` →
+   `ViewportTextureNode.updateBefore` → `NodeFrame.updateBeforeNode`. This is Three.js
+   transmission viewport-texture copying during production rendering, not the
+   `CanvasCapture.svelte` FloatType linear capture target. It is handed to WS6/WS7. WebGPU
+   reports two zero-index-count draw warnings at `load`, zero copy calls and no page errors.
+8. **Visual baseline is judged on fixed grading, with a recorded G3 withholding defect.** The
+   interior rooms remain dark relative to the sun patch in the fixed-exposure baseline captures.
+   The full-scene graded glass orb shows coarse speckle at the 85.8%–86.0% G3 primary-pixel
+   withholding rate; the radiance diagnostic p95 now uses owned pixels only. No WS0 denoiser is
+   added. The withholding/visual-convergence investigation is handed to WS1/WS4 and graded-frame
+   visual acceptance to WS7; owner visual acceptance remains WS7.
 9. **Manual device qualification only.** There is no new mandatory external CI lane. The M2
-   runbook is run by hand and refuses non-M2 hosts rather than extrapolating evidence.
+   runbook is run by hand. Floor certification requires base Apple M2 (`Mac14,2`, `Mac14,7` or
+   `Mac14,15`), chip exactly `Apple M2`, memory exactly `17179869184` bytes. `run-m2.sh`
+   refuses above-floor hosts unconditionally; the manual `mounted.mjs` runner refuses them too,
+   unless `G4_6B_ALLOW_ABOVE_FLOOR=1` marks a diagnostic run that is tagged
+   `above-floor-or-unsupported` and fails the floor hardware-tier gate.
 10. **Harness input boundary.** The pointer/keyboard input facade and Preview camera director are
     not mounted; see the harness boundary above.
 
@@ -335,16 +406,43 @@ Stage graded capture does not show it.
   `hmr: false` and `watch: null` so no page reload can destroy an in-flight settle.
 - **Strict baseline gates stay strict.** The baseline run exits non-zero and records its
   failures; no baseline deficiency was converted into a pass.
+- **Draw-path epoch probe and mounted fault injection.** The shared probe now runs inside the
+  overlay's real `onBeforeRender` with actual mesh visibility and bound texture epoch. The
+  disconnected synthetic probe was removed. The replacement mounted fault injection arms one
+  stale bound epoch while both full-scene overlays are visible, proves exactly one wrong draw is
+  caught and hidden, then restores the probe wrong-epoch record so later production-path
+  counters start from the pre-injection baseline.
+- **G4 toggles are Stage-only with Preview isolation.** `toggleCausticAndObserve()` waits only
+  for Stage to settle once G4 publishes and checks Preview pass state is unchanged;
+  `previewCaustic` reads Preview state instead of Stage state.
+- **Projection in-front test.** `CanvasCapture.projectWith` and `projectForPass` use
+  `eye[2] < 0 && clip[3] > 0` for `inFront`, and `inside` includes `inFront`.
+- **Honest G3 readback fields.** `g3Summary` reports `unresolved` and `withheldRatio` instead of
+  the inverted `resolved` field, and p95 luminance / `previewGain` use owned pixels only.
+- **DEV isolation.** The epoch probe, envelope fault hooks, world telemetry callbacks and
+  `CanvasHost` presented-frame counters are behind `import.meta.env.DEV`; `notePresentation()`
+  remains the production presentation signal.
+- **Exact floor tier and provenance.** `run-m2.sh` and the runner classify `floor-m2-16gb` only
+  for base Apple M2 with exactly 16 GiB, record hardware tier and git start/end provenance, and
+  gate on clean tracked source (only evidence outputs may be dirty).
+- **Runbook attribution corrected.** `noDielectric` `forward-commit-refused` is attributed to
+  `invalid-root-history` closure validation, not `non-passive-transport`. WebGL2 copy warnings
+  are attributed to production Three transmission viewport copies, not WS0 linear capture.
 
 ## Evidence bundle
 
 `docs/qa/g4-stage-6b/evidence/` contains the recorded M2 run:
 
-- `run-environment.txt` — host model, memory, OS, kernel, Node version, git base and branch.
-- `mounted.json` — structured report: contract, backend rows, all gates and failures, startup,
-  initial settle, full/noDielectric/skyEdit readbacks and journeys, matched controls, interaction
-  bursts, telemetry summaries, device indicators, baseline caustic outcomes and synthetic epoch
-  probe.
+- `run-environment.txt` — host model, chip, physical memory, `hardware_tier`,
+  `floor_memory_requirement_bytes`, OS, kernel, Node version, git commit and branch,
+  `worktree_dirty` and `tracked_source_dirty`.
+- `mounted.json` — structured report: contract with exact hardware classification and git
+  start/end provenance, backend rows, all gates and failures, startup, initial settle,
+  full/noDielectric/skyEdit readbacks and journeys (including `unresolved` and `withheldRatio`),
+  owned-pixel p95 and `previewGain`, camera projection probes, mounted draw-path epoch fault
+  injection, matched controls with Preview isolation, interaction bursts, telemetry summaries,
+  device indicators, baseline caustic outcomes and refusal details, `warningDiagnostics` by
+  phase and `webglCopyDiagnostics` stack samples.
 - `webgpu-contact-sheet.png`, `webgl2-contact-sheet.png` — selected live readbacks (graded
   Stage/Preview, linear preview, G3 radiance) with captions.
 - Per backend and scene (`full`, `noDielectric`, `skyEdit`):
@@ -361,7 +459,9 @@ runs.
 
 ## Reproduction
 
-Run the full floor-tier evidence pass from the repo root (10–30 minutes):
+Run the full floor-tier evidence pass from the repo root (10–30 minutes). Commit source
+changes first: the runner gates on clean tracked source, so only evidence outputs may be dirty
+at the end of the run.
 
 ```sh
 docs/qa/g4-stage-6b/run-m2.sh
