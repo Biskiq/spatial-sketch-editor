@@ -10,7 +10,12 @@
  *   by an independent reverse (receiver-to-source) estimator
  * - Tier 3: Richardson triplet + GCI (in `stats.ts`)
  */
-import { summarizeReplicates, type ReplicateSummary } from './stats';
+import {
+	jackknifeStatistic,
+	summarizeReplicates,
+	type JackknifeEstimate,
+	type ReplicateSummary,
+} from './stats';
 
 export const WS6_REFERENCES_VERSION = 'g4-ws6-references/1' as const;
 
@@ -346,10 +351,33 @@ export type FineCellReferenceGrid = {
 	readonly cellMeans: Float64Array;
 	readonly cellSes: Float64Array;
 	readonly totalFlux: ReplicateSummary;
-	readonly peakIrradiance: ReplicateSummary;
-	readonly fwhmM: ReplicateSummary;
+	/**
+	 * Unbiased peak reference: mean irradiance of the fine cells touching the optical axis
+	 * (the 2x2 block for even nx), whose expectations are equal by symmetry. Linear in the
+	 * replicate grids, so its Student-t interval is exact under replicate independence.
+	 */
+	readonly centerIrradiance: ReplicateSummary;
+	/** Cross-check: max_i of the pooled (replicate-mean) fine grid, jackknife SE. */
+	readonly pooledPeakIrradiance: JackknifeEstimate;
+	/**
+	 * Diagnostic only, never a reference: mean over replicates of each replicate's grid
+	 * maximum. Biased upward by the order statistic of per-replicate noise.
+	 */
+	readonly replicateMaxMeanDiagnostic: ReplicateSummary;
+	/** Axis-aligned half-maximum width of the pooled grid through its peak, jackknife SE. */
+	readonly fwhmM: JackknifeEstimate;
 	readonly centroidRadiusM: ReplicateSummary;
+	/** Launched aperture rays per replicate that reached the floor plane inside the ROI. */
+	readonly floorHitFraction: ReplicateSummary;
 };
+
+/** Indices of the fine cells touching the grid center (2x2 for even nx, 1 for odd). */
+export function centerCellIndices(nx: number): readonly number[] {
+	const ids = nx % 2 === 0 ? [nx / 2 - 1, nx / 2] : [(nx - 1) / 2];
+	const out: number[] = [];
+	for (const iz of ids) for (const ix of ids) out.push(iz * nx + ix);
+	return out;
+}
 
 /**
  * Tier 2 independent unsmoothed fine-cell forward reference for the ball lens
@@ -383,8 +411,8 @@ export function runIndependentLensForwardReference(options: {
 	const repGrids: Float64Array[] = [];
 	const repFluxes: number[] = [];
 	const repPeaks: number[] = [];
-	const repFwhms: number[] = [];
 	const repCentroidR: number[] = [];
+	const repHitFractions: number[] = [];
 
 	const launchY = spec.center[1] + spec.radiusM + 0.5;
 
@@ -394,6 +422,7 @@ export function runIndependentLensForwardReference(options: {
 		let fluxSum = 0;
 		let cxSum = 0;
 		let czSum = 0;
+		let floorHits = 0;
 		for (let s = 0; s < samplesPerReplicate; s++) {
 			const dir = sampleConeDown(rng, spec.sunHalfAngleRad);
 			// Build orthonormal basis around dir for perpendicular disk sampling
@@ -426,6 +455,7 @@ export function runIndependentLensForwardReference(options: {
 			const iz = Math.floor((hit.z + domainHalfM) / hM);
 			if (ix >= 0 && ix < nx && iz >= 0 && iz < nx) {
 				grid[iz * nx + ix] += power / cellArea;
+				floorHits++;
 				fluxSum += power;
 				cxSum += power * hit.x;
 				czSum += power * hit.z;
@@ -433,14 +463,38 @@ export function runIndependentLensForwardReference(options: {
 		}
 		repGrids.push(grid);
 		repFluxes.push(fluxSum);
+		repHitFractions.push(floorHits / samplesPerReplicate);
 		let peak = 0;
 		for (let i = 0; i < nCells; i++) if (grid[i]! > peak) peak = grid[i]!;
 		repPeaks.push(peak);
-		repFwhms.push(estimateGridRadialFwhm(grid, nx, domainHalfM, peak));
 		const cx = fluxSum > 0 ? cxSum / fluxSum : 0;
 		const cz = fluxSum > 0 ? czSum / fluxSum : 0;
 		repCentroidR.push(Math.hypot(cx, cz));
 	}
+
+	const pooledGrid = (indices: readonly number[]): Float64Array => {
+		const g = new Float64Array(nCells);
+		for (const r of indices) {
+			const rg = repGrids[r]!;
+			for (let i = 0; i < nCells; i++) g[i] = g[i]! + rg[i]!;
+		}
+		for (let i = 0; i < nCells; i++) g[i] = g[i]! / indices.length;
+		return g;
+	};
+	const gridMax = (g: Float64Array): number => {
+		let m = 0;
+		for (let i = 0; i < g.length; i++) if (g[i]! > m) m = g[i]!;
+		return m;
+	};
+	const centerIdx = centerCellIndices(nx);
+	const repCenter = repGrids.map(
+		(g) => centerIdx.reduce((acc, i) => acc + g[i]!, 0) / centerIdx.length,
+	);
+	const pooledPeakIrradiance = jackknifeStatistic(replicates, (ids) => gridMax(pooledGrid(ids)));
+	const fwhmM = jackknifeStatistic(replicates, (ids) => {
+		const g = pooledGrid(ids);
+		return estimateGridRadialFwhm(g, nx, domainHalfM);
+	});
 
 	const cellMeans = new Float64Array(nCells);
 	const cellSes = new Float64Array(nCells);
@@ -466,9 +520,12 @@ export function runIndependentLensForwardReference(options: {
 		cellMeans,
 		cellSes,
 		totalFlux: summarizeReplicates(repFluxes),
-		peakIrradiance: summarizeReplicates(repPeaks),
-		fwhmM: summarizeReplicates(repFwhms),
+		centerIrradiance: summarizeReplicates(repCenter),
+		pooledPeakIrradiance,
+		replicateMaxMeanDiagnostic: summarizeReplicates(repPeaks),
+		fwhmM,
 		centroidRadiusM: summarizeReplicates(repCentroidR),
+		floorHitFraction: summarizeReplicates(repHitFractions),
 	};
 }
 

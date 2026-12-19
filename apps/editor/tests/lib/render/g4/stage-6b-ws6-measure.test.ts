@@ -8,6 +8,8 @@
  * - Tier 2 independent forward vs reverse ball-lens reference agreement (H8)
  * - Tier 3 Richardson GCI asymptotic acceptance vs non-asymptotic rejection
  * - U2 10-phase sub-cell alignment sweep and parity with production `produceCaustic`
+ * - Production bandwidth-schedule parity of every Neumann operator the instruments evaluate
+ * - Display-kernel coverage (no cutoff holes), pooled lens peak, sequential milestone risk
  */
 import { describe, expect, it } from 'vitest';
 import { makeGridMesh } from './receiver-test-helpers';
@@ -15,6 +17,8 @@ import {
 	andersonDarlingStudentT,
 	evaluateRichardsonTriplet,
 	evaluateScalarGate,
+	jackknifeStatistic,
+	simulateSequentialMilestoneRisk,
 	studentTCdf,
 	t975,
 	welchDegreesOfFreedom,
@@ -27,9 +31,16 @@ import {
 } from './ws6-measure/references';
 import {
 	computeFiveTermDecomposition,
+	evaluateDisplayKernelMetrics,
 	isUnderResolved,
+	PRODUCTION_SETTLED_ROOTS,
+	PRODUCTION_SINGLE_UPDATE_ROOTS,
+	productionBandwidthRadiusByCell,
+	productionNeumannGraph,
+	productionSmoothingSigmaOverH,
 	SPATIAL_GATES,
 } from './ws6-measure/metrics';
+import { finiteVolumeGraphFromReceiverMesh } from '$lib/render/g4/receiver-reconstruction';
 import {
 	runReferenceValidation,
 	runU2PhaseSweep,
@@ -157,15 +168,55 @@ describe('WS6-measure statistical contracts (B4, B15, B18)', () => {
 
 	it('Richardson GCI validates asymptotic O(h^2) triplets and rejects non-monotone triplets', () => {
 		// Exact f(h) = 1.0 + 2.0 * h^2 at h = 0.01, 0.02, 0.04
-		const exact = evaluateRichardsonTriplet(0.01, 1.0002, 0.02, 1.0008, 0.04, 1.0032);
+		const exact = evaluateRichardsonTriplet(0.01, 1.0002, 0.02, 1.0008, 0.04, 1.0032, 2);
 		expect(exact.monotone).toBe(true);
 		expect(exact.observedOrderP).toBeCloseTo(2.0, 6);
 		expect(exact.richardsonExtrapolate).toBeCloseTo(1.0, 8);
 		expect(exact.asymptoticValid).toBe(true);
 
-		const nonMono = evaluateRichardsonTriplet(0.01, 1.0, 0.02, 1.05, 0.04, 1.02);
+		const nonMono = evaluateRichardsonTriplet(0.01, 1.0, 0.02, 1.05, 0.04, 1.02, 2);
 		expect(nonMono.monotone).toBe(false);
 		expect(nonMono.asymptoticValid).toBe(false);
+	});
+
+	it('Richardson asymptotic ratio is not tautological: a non-asymptotic triplet with fFine/fMid ~ 1 fails', () => {
+		// Observed order p = log2(8e-4 / 1e-4) = 3 while the scheme order is 2: the Roache ratio
+		// |e23| / (r^p_th |e12|) = 2 must reject, although |fFine/fMid| = 0.9999 ~ 1 (the old
+		// |e23| / (r^p_obs |e12|) * fFine/fMid ratio was identically ~1 here).
+		const t = evaluateRichardsonTriplet(0.01, 1.0001, 0.02, 1.0002, 0.04, 1.001, 2);
+		expect(t.monotone).toBe(true);
+		expect(Math.abs(t.fFine / t.fMid - 1)).toBeLessThan(1e-3);
+		expect(t.observedOrderP).toBeCloseTo(3, 6);
+		expect(t.asymptoticRatio).toBeCloseTo(2, 6);
+		expect(t.asymptoticValid).toBe(false);
+		expect(() => evaluateRichardsonTriplet(0.01, 1, 0.02, 1, 0.04, 1, 0)).toThrow();
+	});
+
+	it('quantifies repeated 95% gate checks at progressive milestones (sequential FWER)', () => {
+		const risk = simulateSequentialMilestoneRisk({
+			replicates: 8,
+			milestones: [1, 2, 4, 8, 16, 32, 64],
+			perUpdateReplicateSd: 0.05,
+			tolerance: 0.1,
+			trials: 20_000,
+			seed: 7,
+		});
+		expect(risk.singleCheckNonCoverage).toBeGreaterThan(0.035);
+		expect(risk.singleCheckNonCoverage).toBeLessThan(0.065);
+		expect(risk.familywiseNonCoverage).toBeGreaterThan(risk.singleCheckNonCoverage * 2);
+		expect(risk.familywiseNonCoverageBonferroni).toBeLessThan(risk.familywiseNonCoverage);
+		expect(risk.boundaryFalsePassFirstMilestone).toBeLessThan(0.035);
+		expect(risk.boundaryFalsePassAnyMilestone).toBeGreaterThan(risk.boundaryFalsePassFirstMilestone);
+	});
+
+	it('jackknife SE of a sample mean equals the classical SE', () => {
+		const xs = [1.2, 0.7, 1.9, 1.1, 0.4, 1.5, 0.9, 1.3];
+		const jk = jackknifeStatistic(xs.length, (idx) => idx.reduce((a, i) => a + xs[i]!, 0) / idx.length);
+		const m = xs.reduce((a, b) => a + b, 0) / xs.length;
+		const sd = Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1));
+		expect(jk.estimate).toBeCloseTo(m, 12);
+		expect(jk.se).toBeCloseTo(sd / Math.sqrt(xs.length), 12);
+		expect(jk.jackknifeBias).toBeCloseTo(0, 12);
 	});
 });
 
@@ -197,6 +248,7 @@ describe('WS6-measure five-term decomposition & references (B1, B2, B7)', () => 
 
 		const decomp = computeFiveTermDecomposition({
 			mesh,
+			bandwidthRoots: PRODUCTION_SINGLE_UPDATE_ROOTS,
 			rawFiniteRootByCellId: rawHat,
 			convergedV1CellAvgByCellId: v1Avg,
 			exactAnalyticCellAvgByCellId: exactAvg,
@@ -214,8 +266,62 @@ describe('WS6-measure five-term decomposition & references (B1, B2, B7)', () => 
 		expect(decomp.projectionL1).toBeGreaterThan(0);
 	});
 
+	it('evaluates every Neumann operator on the production bandwidth schedule', () => {
+		const h = 0.25;
+		const mesh = makeGridMesh({ nx: 8, ny: 8, h });
+		expect(productionSmoothingSigmaOverH(PRODUCTION_SINGLE_UPDATE_ROOTS)).toBeCloseTo(0.278, 3);
+		expect(productionSmoothingSigmaOverH(PRODUCTION_SETTLED_ROOTS)).toBe(0.25);
+		for (const [roots, sigmaOverH] of [
+			[PRODUCTION_SINGLE_UPDATE_ROOTS, 0.5 * (1 + 32.768) ** (-1 / 6)],
+			[PRODUCTION_SETTLED_ROOTS, 0.25],
+			[0, 0.5],
+		] as const) {
+			const radii = productionBandwidthRadiusByCell(mesh, roots);
+			for (const c of mesh.cells.filter((leaf) => leaf.isLeaf)) {
+				// sigma_smooth = r / 2
+				expect(radii[c.cellId]! / 2 / h).toBeCloseTo(sigmaOverH, 9);
+			}
+		}
+		const legacy = finiteVolumeGraphFromReceiverMesh(mesh);
+		const single = productionNeumannGraph(mesh, PRODUCTION_SINGLE_UPDATE_ROOTS);
+		const settled = productionNeumannGraph(mesh, PRODUCTION_SETTLED_ROOTS);
+		const c0 = (g: typeof legacy): number => g.faces[0]!.conductance;
+		// The radius-less default (sigma = 0.5h) is not the production operator at any root count.
+		expect(c0(settled)).toBeLessThan(c0(single));
+		expect(c0(single)).toBeLessThan(c0(legacy));
+	});
+
+	it('display-kernel metrics have no cutoff holes: a uniform field at h = 250 mm gives 0% L1', () => {
+		const h = 0.25;
+		const nx = 16;
+		const mesh = makeGridMesh({ nx, ny: nx, h });
+		const leaves = mesh.cells.filter((c) => c.isLeaf);
+		const values = new Map(leaves.map((c) => [c.cellId, 3.5] as const));
+		const centre = (nx * h) / 2;
+		for (const displaySigmaM of [0.02, 0.05, 0.1]) {
+			const d = evaluateDisplayKernelMetrics({
+				leaves,
+				valuesByCellId: values,
+				refField: () => 3.5,
+				evalOrigin: [centre, centre],
+				evalHalfM: 1.0,
+				evalGridN: 64,
+				displaySigmaM,
+			});
+			expect(d.displayL1).toBeLessThan(1e-5);
+			expect(Math.abs(d.displayPeakRelError)).toBeLessThan(1e-5);
+		}
+	});
+
 	it('cross-checks Tier 2 independent ball-lens forward vs reverse reference', () => {
 		const refVal = runReferenceValidation({ fast: true });
+		const t2 = refVal.tier2LensForwardVsReverse;
+		// The forward peak is an unbiased centre-cell mean that agrees with reverse r = 0.
+		expect(t2.peakVsReverseCenter.withinCombined2Se).toBe(true);
+		// Replicate-max is an upward-biased diagnostic, never the reported peak.
+		expect(t2.forwardReplicateMaxMeanDiagnostic).toBeGreaterThan(t2.forwardPeakMean);
+		expect(t2.forwardFloorHitFraction).toBeGreaterThan(0.9);
+		expect(t2.forwardFloorHitFraction).toBeLessThan(1);
 		// At r = 0 (focus peak) and r = 1 cm, forward and reverse must agree within 3 sigma
 		for (const check of refVal.tier2LensForwardVsReverse.radialCrossChecks) {
 			expect(Math.abs(check.zScore)).toBeLessThan(3.5);
@@ -258,5 +364,30 @@ describe('WS6-measure end-to-end fast suite parity', () => {
 		expect(report.sceneLadder.cabinetLadder.length).toBeGreaterThanOrEqual(3);
 		expect(report.lensRoi.ladder.length).toBe(5);
 		expect(report.lensRoi.b10AdaptiveLeafEstimates.length).toBe(4);
+		// Matched operator: replicate-mean Neumann equals production Neumann at the same roots.
+		expect(report.calibration.replicateMeanVsProductionMaxAbsDiff).toBeLessThan(1e-9);
+		expect(report.calibration.operatorSmoothingSigmaOverH).toBeCloseTo(
+			productionSmoothingSigmaOverH(report.calibration.operatorBandwidthRoots),
+			12,
+		);
+		for (const rung of report.sceneLadder.cabinetLadder) {
+			if (rung.replicateMeanVsProductionMaxAbsDiff !== null) {
+				expect(rung.replicateMeanVsProductionMaxAbsDiff).toBeLessThan(1e-9);
+			}
+		}
+		// Lens finite-hit curve separates launched rays from floor hits and uses pooled peaks.
+		for (const rung of report.lensRoi.ladder) {
+			for (const point of rung.finiteHitCurve) {
+				expect(point.floorHitsInRoi).toBeLessThanOrEqual(point.launchedApertureRays);
+				expect(Number.isFinite(point.neumannPooledPeakRelError.estimate)).toBe(true);
+			}
+		}
+		// Hall identity column comes from the identity field, not the selected method.
+		for (const rung of report.sceneLadder.hallPerRoomLadder) {
+			if (rung.selectedMethod !== 'neumann-diffusion') continue;
+			for (const room of rung.perRoom) {
+				expect(room.continuousL1Identity).not.toBe(room.continuousL1Selected);
+			}
+		}
 	}, 60_000);
 });

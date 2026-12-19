@@ -51,7 +51,6 @@ import {
 } from '$lib/render/g4/receiver-bridge';
 import {
 	createNeumannOperator,
-	finiteVolumeGraphFromReceiverMesh,
 	type ReconstructedReceiverField,
 } from '$lib/render/g4/receiver-reconstruction';
 import type { ReceiverCell, ReceiverMesh } from '$lib/render/g4/receiver-coverage';
@@ -86,8 +85,12 @@ import {
 	type BallLensSpec,
 } from './references';
 import {
+	PRODUCTION_SETTLED_ROOTS,
+	PRODUCTION_SINGLE_UPDATE_ROOTS,
 	SPATIAL_GATES,
 	computeFiveTermDecomposition,
+	productionNeumannGraph,
+	productionSmoothingSigmaOverH,
 	evaluateContinuousFieldMetrics,
 	evaluateDisplayKernelMetrics,
 	isUnderResolved,
@@ -100,6 +103,8 @@ import {
 	evaluateCalibrationStratum,
 	evaluateRichardsonTriplet,
 	evaluateScalarGate,
+	jackknifeStatistic,
+	simulateSequentialMilestoneRisk,
 	mean,
 	median,
 	quantile,
@@ -107,7 +112,9 @@ import {
 	summarizeReplicates,
 	t975,
 	type CalibrationStratumSummary,
+	type JackknifeEstimate,
 	type L1VarianceDiagnostic,
+	type SequentialMilestoneRisk,
 	type RichardsonTripletResult,
 	type ScalarGateResult,
 } from './stats';
@@ -344,6 +351,10 @@ export type PhasePointResult = {
 export type PhaseSweepScaleSummary = {
 	readonly hM: number;
 	readonly sigmaM: number;
+	/** Root count at which the production bandwidth schedule was evaluated. */
+	readonly bandwidthRoots: number;
+	/** Achieved production smoothing sigma / h at `bandwidthRoots` (0.25 settled). */
+	readonly smoothingSigmaOverH: number;
 	readonly hOverSigma: number;
 	readonly underResolved: boolean;
 	readonly domainM: number;
@@ -360,6 +371,8 @@ export type PhaseSweepScaleSummary = {
 
 export type MirrorStepPhaseResult = {
 	readonly hM: number;
+	readonly bandwidthRoots: number;
+	readonly smoothingSigmaOverH: number;
 	readonly shifts: readonly {
 		readonly shiftFraction: number;
 		readonly shiftM: number;
@@ -374,10 +387,45 @@ export type MirrorStepPhaseResult = {
 	readonly bestNeumannContL1: number;
 };
 
+export type HOverSigmaEnvelopePoint = {
+	readonly hOverSigma: number;
+	readonly hM: number;
+	readonly sigmaM: number;
+	readonly settledWorstPeakRelError: number;
+	readonly settledWorstFwhmRelError: number;
+	readonly settledWorstContL1: number;
+	readonly settledAllPhasesPass: boolean;
+	readonly settledAllPhasesPassPeakAndFwhm: boolean;
+	readonly singleUpdateWorstPeakRelError: number;
+	readonly singleUpdateWorstContL1: number;
+	readonly singleUpdateAllPhasesPass: boolean;
+	readonly identityWorstPeakRelError: number;
+	readonly identityWorstContL1: number;
+	readonly identityAllPhasesPass: boolean;
+};
+
 export type U2PhaseSweepReport = {
+	/** Zero-noise sweeps use the settled production schedule (sigma_smooth = 0.25 h). */
+	readonly bandwidthRoots: number;
 	readonly originalU2Scale: readonly PhaseSweepScaleSummary[];
+	/** Same U2 scales under the single-update schedule (32,768 roots, sigma_smooth ≈ 0.278 h). */
+	readonly originalU2ScaleSingleUpdate: readonly PhaseSweepScaleSummary[];
 	readonly lensRoiScaleSweep: readonly PhaseSweepScaleSummary[];
+	/**
+	 * Fixture-specific h/sigma envelope on an isotropic smooth 2 cm Gaussian, all 10
+	 * sub-cell phases, zero Monte Carlo noise. Not a universal production guarantee for
+	 * anisotropic, curved or discontinuous caustics.
+	 */
+	readonly hOverSigmaEnvelope: {
+		readonly points: readonly HOverSigmaEnvelopePoint[];
+		readonly maxPassingHOverSigmaSettledAllGates: number | null;
+		readonly maxPassingHOverSigmaSettledPeakAndFwhm: number | null;
+		readonly maxPassingHOverSigmaSingleUpdateAllGates: number | null;
+		readonly maxPassingHOverSigmaIdentityAllGates: number | null;
+	};
 	readonly mirrorStepEdgeSweep: readonly MirrorStepPhaseResult[];
+	/** Step-edge sweep under the single-update schedule (32,768 roots). */
+	readonly mirrorStepEdgeSweepSingleUpdate: readonly MirrorStepPhaseResult[];
 };
 
 /**
@@ -520,13 +568,14 @@ function runGaussianPhaseSweepAtScale(
 	hM: number,
 	sigmaM: number,
 	domainM: number,
+	bandwidthRoots: number = PRODUCTION_SETTLED_ROOTS,
 ): PhaseSweepScaleSummary {
 	const nx = Math.max(8, Math.round(domainM / hM));
 	const actualDomain = nx * hM;
 	const mesh = buildFastUniformGridMesh(nx, hM);
 	const leaves = mesh.cells;
 	const leafById = new Map(leaves.map((c) => [c.cellId, c]));
-	const graph = finiteVolumeGraphFromReceiverMesh(mesh);
+	const graph = productionNeumannGraph(mesh, bandwidthRoots);
 	const opNeumann = createNeumannOperator(graph, {
 		steps: 4,
 		relativeTolerance: 1e-13,
@@ -627,6 +676,8 @@ function runGaussianPhaseSweepAtScale(
 	return {
 		hM,
 		sigmaM,
+		bandwidthRoots,
+		smoothingSigmaOverH: productionSmoothingSigmaOverH(bandwidthRoots),
 		hOverSigma: hM / sigmaM,
 		underResolved: isUnderResolved(hM, sigmaM),
 		domainM: actualDomain,
@@ -642,12 +693,15 @@ function runGaussianPhaseSweepAtScale(
 	};
 }
 
-function runMirrorStepPhaseSweep(hM: number): MirrorStepPhaseResult {
+function runMirrorStepPhaseSweep(
+	hM: number,
+	bandwidthRoots: number = PRODUCTION_SETTLED_ROOTS,
+): MirrorStepPhaseResult {
 	const nx = Math.round(4.0 / hM);
 	const mesh = buildFastUniformGridMesh(nx, hM);
 	const leaves = mesh.cells;
 	const leafById = new Map(leaves.map((c) => [c.cellId, c]));
-	const graph = finiteVolumeGraphFromReceiverMesh(mesh);
+	const graph = productionNeumannGraph(mesh, bandwidthRoots);
 	const opNeumann = createNeumannOperator(graph, {
 		steps: 4,
 		relativeTolerance: 1e-13,
@@ -738,6 +792,8 @@ function runMirrorStepPhaseSweep(hM: number): MirrorStepPhaseResult {
 
 	return {
 		hM,
+		bandwidthRoots,
+		smoothingSigmaOverH: productionSmoothingSigmaOverH(bandwidthRoots),
 		shifts,
 		worstNeumannContL1: Math.max(...shifts.map((s) => s.neumannContL1)),
 		worstIdentityContL1: Math.max(...shifts.map((s) => s.identityContL1)),
@@ -763,8 +819,72 @@ export function runU2PhaseSweep(): U2PhaseSweepReport {
 		}
 	}
 
+	const originalU2ScaleSingleUpdate = [
+		runGaussianPhaseSweepAtScale(0.00625, 0.02, 0.15, PRODUCTION_SINGLE_UPDATE_ROOTS),
+		runGaussianPhaseSweepAtScale(0.00625, 0.04, 0.25, PRODUCTION_SINGLE_UPDATE_ROOTS),
+	];
+
+	// Fixture-specific h/sigma envelope on the isotropic 2 cm Gaussian.
+	const envelopeSigma = 0.02;
+	const envelopeRatios = [0.15, 0.2, 0.225, 0.25, 0.275, 0.3, 0.3125, 0.325, 0.35, 0.375, 0.4, 0.45, 0.5];
+	const points: HOverSigmaEnvelopePoint[] = envelopeRatios.map((ratio) => {
+		const h = ratio * envelopeSigma;
+		const domain = 10 * envelopeSigma;
+		const settled = runGaussianPhaseSweepAtScale(h, envelopeSigma, domain);
+		const single = runGaussianPhaseSweepAtScale(h, envelopeSigma, domain, PRODUCTION_SINGLE_UPDATE_ROOTS);
+		const worst = (sw: PhaseSweepScaleSummary, pick: (p: PhasePointResult) => number) =>
+			sw.phases.reduce((m, p) => (Math.abs(pick(p)) > Math.abs(m) ? pick(p) : m), 0);
+		return {
+			hOverSigma: ratio,
+			hM: h,
+			sigmaM: envelopeSigma,
+			settledWorstPeakRelError: worst(settled, (p) => p.neumannPeakRelError),
+			settledWorstFwhmRelError: worst(settled, (p) => p.neumannFwhmRelError),
+			settledWorstContL1: worst(settled, (p) => p.neumannContL1),
+			settledAllPhasesPass: settled.allPhasesPassNeumann,
+			settledAllPhasesPassPeakAndFwhm: settled.phases.every(
+				(p) =>
+					Math.abs(p.neumannPeakRelError) <= SPATIAL_GATES.peakRelMax &&
+					Math.abs(p.neumannFwhmRelError) <= SPATIAL_GATES.fwhmRelMax,
+			),
+			singleUpdateWorstPeakRelError: worst(single, (p) => p.neumannPeakRelError),
+			singleUpdateWorstContL1: worst(single, (p) => p.neumannContL1),
+			singleUpdateAllPhasesPass: single.allPhasesPassNeumann,
+			identityWorstPeakRelError: worst(settled, (p) => p.identityPeakRelError),
+			identityWorstContL1: worst(settled, (p) => p.identityContL1),
+			identityAllPhasesPass: settled.allPhasesPassIdentity,
+		};
+	});
+	// Largest ratio such that it and every smaller scanned ratio pass.
+	const maxPassing = (ok: (p: HOverSigmaEnvelopePoint) => boolean): number | null => {
+		let best: number | null = null;
+		for (const p of points) {
+			if (!ok(p)) break;
+			best = p.hOverSigma;
+		}
+		return best;
+	};
+
 	const mirrorStepEdgeSweep = [runMirrorStepPhaseSweep(0.125), runMirrorStepPhaseSweep(0.25)];
-	return { originalU2Scale, lensRoiScaleSweep, mirrorStepEdgeSweep };
+	const mirrorStepEdgeSweepSingleUpdate = [
+		runMirrorStepPhaseSweep(0.125, PRODUCTION_SINGLE_UPDATE_ROOTS),
+		runMirrorStepPhaseSweep(0.25, PRODUCTION_SINGLE_UPDATE_ROOTS),
+	];
+	return {
+		bandwidthRoots: PRODUCTION_SETTLED_ROOTS,
+		originalU2Scale,
+		originalU2ScaleSingleUpdate,
+		lensRoiScaleSweep,
+		hOverSigmaEnvelope: {
+			points,
+			maxPassingHOverSigmaSettledAllGates: maxPassing((p) => p.settledAllPhasesPass),
+			maxPassingHOverSigmaSettledPeakAndFwhm: maxPassing((p) => p.settledAllPhasesPassPeakAndFwhm),
+			maxPassingHOverSigmaSingleUpdateAllGates: maxPassing((p) => p.singleUpdateAllPhasesPass),
+			maxPassingHOverSigmaIdentityAllGates: maxPassing((p) => p.identityAllPhasesPass),
+		},
+		mirrorStepEdgeSweep,
+		mirrorStepEdgeSweepSingleUpdate,
+	};
 }
 
 // ─── 2. Three-Tier Reference Validation (B2, H8) ────────────────────────────
@@ -783,9 +903,28 @@ export type ReferenceValidationReport = {
 		readonly forwardSamplesPerRep: number;
 		readonly forwardTotalFluxMean: number;
 		readonly forwardTotalFluxHalfWidth95: number;
+		/** Launched aperture rays per replicate that reach the floor inside the ROI. */
+		readonly forwardFloorHitFraction: number;
+		/**
+		 * Unbiased forward peak reference: mean of the fine cells touching the optical axis
+		 * (replicate Student-t interval). Replaces the replicate-max mean.
+		 */
 		readonly forwardPeakMean: number;
+		readonly forwardPeakSe: number;
 		readonly forwardPeakHalfWidth95: number;
 		readonly forwardPeakRelHalfWidth95: number;
+		/** Cross-check: max_i of the pooled fine grid (jackknife SE). */
+		readonly forwardPooledMaxPeak: JackknifeEstimate;
+		/** Diagnostic only (order-statistic biased): mean over replicates of max_i grid_r[i]. */
+		readonly forwardReplicateMaxMeanDiagnostic: number;
+		/** Forward axis peak vs the independent reverse estimate in the r = 0 cell. */
+		readonly peakVsReverseCenter: {
+			readonly reverseMean: number;
+			readonly reverseSe: number;
+			readonly relDiff: number;
+			readonly zScore: number;
+			readonly withinCombined2Se: boolean;
+		};
 		readonly forwardFwhmM: number;
 		readonly forwardFwhmHalfWidth95: number;
 		readonly forwardImpliedSigmaM: number;
@@ -864,7 +1003,26 @@ export function runReferenceValidation(options: {
 		};
 	});
 
-	// Tier 3 Richardson triplets (applied to non-zero continuum-limit quantities: normalized peak = 1 + peakRelError, fidelity = 1 - contL1):
+	const centerCheck = radialCrossChecks[0]!;
+	const peakSe = fwd.centerIrradiance.se;
+	const peakCombinedSe = Math.hypot(peakSe, centerCheck.reverseSe);
+	const peakVsReverseCenter = {
+		reverseMean: centerCheck.reverseMean,
+		reverseSe: centerCheck.reverseSe,
+		relDiff:
+			centerCheck.reverseMean > 0
+				? (fwd.centerIrradiance.mean - centerCheck.reverseMean) / centerCheck.reverseMean
+				: 0,
+		zScore:
+			peakCombinedSe > 0 ? (fwd.centerIrradiance.mean - centerCheck.reverseMean) / peakCombinedSe : 0,
+		withinCombined2Se:
+			Math.abs(fwd.centerIrradiance.mean - centerCheck.reverseMean) <= 2 * peakCombinedSe,
+	};
+
+	// Tier 3 Richardson triplets (applied to non-zero continuum-limit quantities: normalized
+	// peak = 1 + peakRelError, fidelity = 1 - contL1), each checked against its formal order:
+	// a smooth centered peak converges at O(h^2) (midpoint cell average and the settled
+	// O(h^2)-variance kernel); continuous L1 of a piecewise-constant field converges at O(h).
 	// 1. Asymptotic triplet on sigma = 2 cm Gaussian: h = {1.953125, 3.90625, 7.8125} mm
 	const g1 = runGaussianPhaseSweepAtScale(0.001953125, 0.02, 0.15625);
 	const g2 = runGaussianPhaseSweepAtScale(0.00390625, 0.02, 0.15625);
@@ -876,6 +1034,7 @@ export function runReferenceValidation(options: {
 		1 + g2.centerPhase.neumannPeakRelError,
 		g3.hM,
 		1 + g3.centerPhase.neumannPeakRelError,
+		2,
 	);
 	const asymptoticGaussian2cmContL1 = evaluateRichardsonTriplet(
 		g1.hM,
@@ -884,6 +1043,7 @@ export function runReferenceValidation(options: {
 		1 - g2.centerPhase.neumannContL1,
 		g3.hM,
 		1 - g3.centerPhase.neumannContL1,
+		1,
 	);
 
 	// 2. Non-asymptotic triplet on sigma = 2 cm Gaussian at production scales {31.25, 62.5, 125} mm
@@ -897,6 +1057,7 @@ export function runReferenceValidation(options: {
 		1 + p2.centerPhase.neumannPeakRelError,
 		p3.hM,
 		1 + p3.centerPhase.neumannPeakRelError,
+		2,
 	);
 
 	// 3. Cabinet mirror step-caustic continuous fidelity (1 - L1) triplet at {31.25, 62.5, 125} mm (exact zero-noise)
@@ -908,6 +1069,7 @@ export function runReferenceValidation(options: {
 		mStep(0.0625),
 		0.125,
 		mStep(0.125),
+		1,
 	);
 
 	return {
@@ -924,13 +1086,20 @@ export function runReferenceValidation(options: {
 			forwardSamplesPerRep: samplesPerRep,
 			forwardTotalFluxMean: fwd.totalFlux.mean,
 			forwardTotalFluxHalfWidth95: fwd.totalFlux.halfWidth95,
-			forwardPeakMean: fwd.peakIrradiance.mean,
-			forwardPeakHalfWidth95: fwd.peakIrradiance.halfWidth95,
+			forwardFloorHitFraction: fwd.floorHitFraction.mean,
+			forwardPeakMean: fwd.centerIrradiance.mean,
+			forwardPeakSe: fwd.centerIrradiance.se,
+			forwardPeakHalfWidth95: fwd.centerIrradiance.halfWidth95,
 			forwardPeakRelHalfWidth95:
-				fwd.peakIrradiance.mean > 0 ? fwd.peakIrradiance.halfWidth95 / fwd.peakIrradiance.mean : 0,
-			forwardFwhmM: fwd.fwhmM.mean,
+				fwd.centerIrradiance.mean > 0
+					? fwd.centerIrradiance.halfWidth95 / fwd.centerIrradiance.mean
+					: 0,
+			forwardPooledMaxPeak: fwd.pooledPeakIrradiance,
+			forwardReplicateMaxMeanDiagnostic: fwd.replicateMaxMeanDiagnostic.mean,
+			peakVsReverseCenter,
+			forwardFwhmM: fwd.fwhmM.estimate,
 			forwardFwhmHalfWidth95: fwd.fwhmM.halfWidth95,
-			forwardImpliedSigmaM: fwd.fwhmM.mean / (2 * Math.sqrt(2 * Math.LN2)),
+			forwardImpliedSigmaM: fwd.fwhmM.estimate / (2 * Math.sqrt(2 * Math.LN2)),
 			radialCrossChecks,
 		},
 		tier3RichardsonGci: {
@@ -963,9 +1132,23 @@ type PreparedCabinetRunner = {
 		readonly patchDisagreementL1: number;
 		readonly storeFlux: number;
 		readonly storeSe: number;
-		/** Per-replicate reconstructed fields (Neumann) on topFloorLeaves for B16 intervals. */
+		/**
+		 * Per-replicate reconstructed fields (Neumann) on topFloorLeaves for B16 intervals,
+		 * produced by the SAME production operator as the combined field: the default
+		 * bandwidth plan scheduled at the update's total roots (replicates x rootsPerReplicate).
+		 * By linearity their mean equals `neumannByCellId` (see `replicateMeanVsProductionMaxAbsDiff`).
+		 */
 		readonly replicateNeumannFields: readonly Map<string, number>[];
 		readonly replicateRawFields: readonly Map<string, number>[];
+		/** Total roots of the update (the root count the production schedule is evaluated at). */
+		readonly totalRoots: number;
+		/** max |mean_r replicateNeumann - production Neumann| over top-floor cells. */
+		readonly replicateMeanVsProductionMaxAbsDiff: number;
+	};
+	/** Production Neumann operator on the top-floor component at `roots`. */
+	readonly floorOperatorAt: (roots: number) => {
+		readonly cellIds: readonly string[];
+		readonly apply: (values: readonly number[]) => number[];
 	};
 };
 
@@ -1079,7 +1262,9 @@ async function prepareCabinetAtScale(
 		exactFloorCellAvg.set(cell.cellId, sum / (n * n));
 	}
 
-	// Pre-build Neumann operator on the top-floor component only (decoupled from back-face & mirror components)
+	// Production Neumann operator on the top-floor component only (no face links to the
+	// back-face or mirror components), carrying the production bandwidth schedule at the
+	// evaluated root count. Cached per root count.
 	const topFloorCellIds = new Set(topFloorLeaves.map((c) => c.cellId));
 	const topFloorMesh: ReceiverMesh = {
 		...mesh,
@@ -1088,12 +1273,28 @@ async function prepareCabinetAtScale(
 			(fl) => topFloorCellIds.has(fl.cellA) && topFloorCellIds.has(fl.cellB),
 		),
 	};
-	const floorGraph = finiteVolumeGraphFromReceiverMesh(topFloorMesh);
-	const floorNeumannOp = createNeumannOperator(floorGraph, {
-		steps: 4,
-		relativeTolerance: 1e-12,
-		absoluteTolerance: 1e-15,
-	});
+	const floorOps = new Map<number, ReturnType<PreparedCabinetRunner['floorOperatorAt']>>();
+	const floorOperatorAt: PreparedCabinetRunner['floorOperatorAt'] = (roots) => {
+		const cached = floorOps.get(roots);
+		if (cached) return cached;
+		const graph = productionNeumannGraph(topFloorMesh, roots);
+		const op = createNeumannOperator(graph, {
+			steps: 4,
+			relativeTolerance: 1e-12,
+			absoluteTolerance: 1e-15,
+		});
+		const built = {
+			cellIds: graph.cells.map((c) => c.cellId),
+			apply: (values: readonly number[]) => {
+				const res = op.apply(values);
+				if (!res.ok) throw new Error(`floor Neumann failed: ${res.reason}`);
+				return [...res.values];
+			},
+		};
+		floorOps.set(roots, built);
+		return built;
+	};
+	const floorCellIdList = floorOperatorAt(PRODUCTION_SINGLE_UPDATE_ROOTS).cellIds;
 
 	const ceilings = { cpu: 256 * 2 ** 20, gpu: 0 };
 	const gains = { [source.sourceId]: 1 };
@@ -1162,14 +1363,17 @@ async function prepareCabinetAtScale(
 		const replicateRawFields: Map<string, number>[] = [];
 		const replicateNeumannFields: Map<string, number>[] = [];
 		const cellIdxByLeafId = new Map<string, number>();
-		for (let ci = 0; ci < floorGraph.cells.length; ci++) {
-			cellIdxByLeafId.set(floorGraph.cells[ci]!.cellId, ci);
+		for (let ci = 0; ci < floorCellIdList.length; ci++) {
+			cellIdxByLeafId.set(floorCellIdList[ci]!, ci);
 		}
+		const totalRoots = replicates * rootsPerReplicate;
+		const floorOp = floorOperatorAt(totalRoots);
+		const cellAreaById = new Map(topFloorLeaves.map((c) => [c.cellId, c.coveredAreaM2]));
 
 		const sliceRoots = Math.min(256, rootsPerReplicate);
 		for (let r = 0; r < replicates; r++) {
 			const replicateId = `r${r}`;
-			const repFluxVec = new Float64Array(floorGraph.cells.length);
+			const repFluxVec = new Float64Array(floorCellIdList.length);
 			for (let first = 0; first < rootsPerReplicate; first += sliceRoots) {
 				const count = Math.min(sliceRoots, rootsPerReplicate - first);
 				const binding = validateForwardProducerBinding(transport, replicateId, first, count);
@@ -1261,17 +1465,17 @@ async function prepareCabinetAtScale(
 			}
 
 			const repRaw = new Map<string, number>();
-			const repVec = new Array<number>(floorGraph.cells.length);
-			for (let ci = 0; ci < floorGraph.cells.length; ci++) {
-				const gc = floorGraph.cells[ci]!;
-				const repDensity = repFluxVec[ci]! / (rootsPerReplicate * gc.areaM2);
-				repRaw.set(gc.cellId, repDensity);
+			const repVec = new Array<number>(floorCellIdList.length);
+			for (let ci = 0; ci < floorCellIdList.length; ci++) {
+				const id = floorCellIdList[ci]!;
+				const repDensity = repFluxVec[ci]! / (rootsPerReplicate * cellAreaById.get(id)!);
+				repRaw.set(id, repDensity);
 				repVec[ci] = repDensity;
 			}
-			const repNeumannRes = floorNeumannOp.apply(repVec);
+			const repNeumannValues = floorOp.apply(repVec);
 			const repNeumann = new Map<string, number>();
-			for (let ci = 0; ci < floorGraph.cells.length; ci++) {
-				repNeumann.set(floorGraph.cells[ci]!.cellId, repNeumannRes.values[ci]!);
+			for (let ci = 0; ci < floorCellIdList.length; ci++) {
+				repNeumann.set(floorCellIdList[ci]!, repNeumannValues[ci]!);
 			}
 			replicateRawFields.push(repRaw);
 			replicateNeumannFields.push(repNeumann);
@@ -1348,6 +1552,15 @@ async function prepareCabinetAtScale(
 
 		store.release();
 
+		let replicateMeanVsProductionMaxAbsDiff = 0;
+		for (const id of floorCellIdList) {
+			let m = 0;
+			for (const rf of replicateNeumannFields) m += rf.get(id) ?? 0;
+			m /= replicateNeumannFields.length;
+			const d = Math.abs(m - (neumannByCellId.get(id) ?? 0));
+			if (d > replicateMeanVsProductionMaxAbsDiff) replicateMeanVsProductionMaxAbsDiff = d;
+		}
+
 		return {
 			rawByCellId,
 			neumannByCellId,
@@ -1358,6 +1571,8 @@ async function prepareCabinetAtScale(
 			storeSe: Math.sqrt(storeVar),
 			replicateNeumannFields,
 			replicateRawFields,
+			totalRoots,
+			replicateMeanVsProductionMaxAbsDiff,
 		};
 	};
 
@@ -1371,6 +1586,7 @@ async function prepareCabinetAtScale(
 			patchBindings,
 			exactFloorCellAvg,
 			runUpdate,
+			floorOperatorAt,
 		},
 	};
 }
@@ -1383,6 +1599,15 @@ export type SceneLadderRung = {
 	readonly topFloorLeafCount: number;
 	readonly roots: number;
 	readonly label: 'single-update' | 'settled-16x';
+	/** Root count of the production bandwidth schedule used for every Neumann field in this rung. */
+	readonly bandwidthRoots: number;
+	/** Achieved production smoothing sigma / h at `bandwidthRoots`. */
+	readonly smoothingSigmaOverH: number;
+	/**
+	 * Parity of the instrument's Neumann replicate fields with `reconstructReceiverFieldFromRaw`
+	 * (max |mean_r replicate - production|); null where no production field exists (fast grid).
+	 */
+	readonly replicateMeanVsProductionMaxAbsDiff: number | null;
 	readonly selectedMethod: 'neumann-diffusion' | 'identity';
 	readonly patchDisagreementL1: number;
 	readonly neumannMetrics: ContinuousFieldMetrics;
@@ -1403,7 +1628,9 @@ export type HallRoomRung = {
 		readonly roomIndex: number;
 		readonly flux: number;
 		readonly fluxRelError: number;
-		readonly continuousL1Neumann: number;
+		/** Continuous L1 of the published (guard-selected) production field. */
+		readonly continuousL1Selected: number;
+		/** Continuous L1 of the Identity field Σ_s gain_s · densityBase_s (raw cell densities). */
 		readonly continuousL1Identity: number;
 		readonly centroidErrorM: number;
 	}[];
@@ -1423,6 +1650,7 @@ export type SceneLadderReport = {
 		readonly neumannContL1: number;
 		readonly identityPeakRelError: number;
 		readonly identityContL1: number;
+		readonly bandwidthRoots: number;
 		readonly patchDisagreementL1: number;
 		readonly guardWouldSelectNeumann: boolean;
 	}[];
@@ -1473,6 +1701,7 @@ export async function runSceneLadder(options: {
 		const evalRung = (
 			label: 'single-update' | 'settled-16x',
 			roots: number,
+			parityDiff: number | null,
 			rawMap: Map<string, number>,
 			neumannMap: Map<string, number>,
 			identityMap: Map<string, number>,
@@ -1521,6 +1750,7 @@ export async function runSceneLadder(options: {
 				quadratureMode: 'midpoint',
 				midpointSubdivisions: 12,
 				method: 'neumann-diffusion',
+				bandwidthRoots: roots,
 			});
 			const fiveTermIdentity = computeFiveTermDecomposition({
 				mesh: floorOnlyMesh,
@@ -1532,6 +1762,7 @@ export async function runSceneLadder(options: {
 				quadratureMode: 'midpoint',
 				midpointSubdivisions: 12,
 				method: 'identity',
+				bandwidthRoots: roots,
 			});
 
 			const repFluxSummary = summarizeReplicates(repFluxes);
@@ -1554,6 +1785,9 @@ export async function runSceneLadder(options: {
 				topFloorLeafCount: floorOnlyCells.length,
 				roots,
 				label,
+				bandwidthRoots: roots,
+				smoothingSigmaOverH: productionSmoothingSigmaOverH(roots),
+				replicateMeanVsProductionMaxAbsDiff: parityDiff,
 				selectedMethod,
 				patchDisagreementL1,
 				neumannMetrics,
@@ -1576,6 +1810,7 @@ export async function runSceneLadder(options: {
 			evalRung(
 				'single-update',
 				8 * singleRootsPerRep,
+				runSingle.replicateMeanVsProductionMaxAbsDiff,
 				runSingle.rawByCellId,
 				runSingle.neumannByCellId,
 				runSingle.identityByCellId,
@@ -1604,11 +1839,13 @@ export async function runSceneLadder(options: {
 					cumRepFlux[r] = cumRepFlux[r]! + s / settledUpdates;
 				}
 			}
-			const fg = finiteVolumeGraphFromReceiverMesh(floorOnlyMesh);
-			const opN = createNeumannOperator(fg, { steps: 4, relativeTolerance: 1e-12 });
-			const nRes = opN.apply(fg.cells.map((gc) => cumRaw.get(gc.cellId) ?? 0));
+			// Settled field: linear average of the 16 updates' raw densities, reconstructed by the
+			// production operator at the cumulative root count (schedule on its 0.25 h floor).
+			const settledRoots = settledUpdates * 8 * singleRootsPerRep;
+			const settledOp = runner.floorOperatorAt(settledRoots);
+			const nValues = settledOp.apply(settledOp.cellIds.map((id) => cumRaw.get(id) ?? 0));
 			const nMap = new Map<string, number>();
-			for (let i = 0; i < fg.cells.length; i++) nMap.set(fg.cells[i]!.cellId, nRes.values[i]!);
+			for (let i = 0; i < settledOp.cellIds.length; i++) nMap.set(settledOp.cellIds[i]!, nValues[i]!);
 			// Compute patch disagreement L1 on the settled field
 			const pN = new Map<string, number>();
 			const pI = new Map<string, number>();
@@ -1627,7 +1864,8 @@ export async function runSceneLadder(options: {
 			cabinetLadder.push(
 				evalRung(
 					'settled-16x',
-					settledUpdates * 8 * singleRootsPerRep,
+					settledRoots,
+					null,
 					cumRaw,
 					nMap,
 					cumRaw,
@@ -1639,15 +1877,19 @@ export async function runSceneLadder(options: {
 		}
 	}
 
-	// Fourth prescribed scene-ladder rung: h = 31.25 mm (0.03125 m) via fast O(N) uniform grid
-	// (Note: uniform 31.25 mm in V1 buildV1ReceiverGeometry creates 33,792 leaves and exceeds 4 GiB V8 heap)
+	// Fourth prescribed scene-ladder rung: h = 31.25 mm (0.03125 m) via fast O(N) uniform grid.
+	// An isolated V1 `buildV1ReceiverGeometry` at 31.25 mm succeeds (33,792 leaves): the
+	// retained mesh is ~10.6x its `estimatedBytes` and the post-build heap before GC ~27x
+	// (see `v1-heap-probe.ts`); inside this suite, after earlier rungs, it exhausted the
+	// heap, so the top floor is measured on the O(N) grid.
 	if (!fast) {
 		log('  sceneLadder cabinet fast-grid h=31.25mm');
 		const hM = 0.03125;
 		const nx = 128; // 4 m / 0.03125 m
 		const mesh31 = buildFastUniformGridMesh(nx, hM);
 		const leaves31 = mesh31.cells;
-		const graph31 = finiteVolumeGraphFromReceiverMesh(mesh31);
+		const roots31 = 8 * 4096;
+		const graph31 = productionNeumannGraph(mesh31, roots31);
 		const op31 = createNeumannOperator(graph31, { steps: 4, relativeTolerance: 1e-12 });
 		const ref31 = (u: number, v: number) =>
 			u >= 1.5 && u <= 2.5 && v >= 1.5 && v <= 2.5 ? CABINET_ANALYTIC_IRRADIANCE : 0;
@@ -1724,8 +1966,11 @@ export async function runSceneLadder(options: {
 			hM,
 			leafCount: leaves31.length * 2 + 1024, // equivalent DoubleSide V1 count
 			topFloorLeafCount: leaves31.length,
-			roots: 32_768,
+			roots: roots31,
 			label: 'single-update',
+			bandwidthRoots: roots31,
+			smoothingSigmaOverH: productionSmoothingSigmaOverH(roots31),
+			replicateMeanVsProductionMaxAbsDiff: null,
 			selectedMethod: pL1 <= U2_L1_BOUND ? 'neumann-diffusion' : 'identity',
 			patchDisagreementL1: pL1,
 			neumannMetrics: evaluateContinuousFieldMetrics({
@@ -1769,6 +2014,7 @@ export async function runSceneLadder(options: {
 				quadratureMode: 'midpoint',
 				midpointSubdivisions: 8,
 				method: 'neumann-diffusion',
+				bandwidthRoots: roots31,
 			}),
 			fiveTermIdentity: computeFiveTermDecomposition({
 				mesh: mesh31,
@@ -1780,6 +2026,7 @@ export async function runSceneLadder(options: {
 				quadratureMode: 'midpoint',
 				midpointSubdivisions: 8,
 				method: 'identity',
+				bandwidthRoots: roots31,
 			}),
 			fluxGate: evaluateScalarGate({
 				metric: 'cabinet-flux-h31.25mm-single-update',
@@ -1900,7 +2147,17 @@ export async function runSceneLadder(options: {
 					return analyticCabinetFloorField(roomCenterX, 0)(x, z);
 				};
 				const neumannMap = new Map<string, number>();
-				for (const c of rLeaves) neumannMap.set(c.cellId, luma(field.cells[c.cellId]!.combinedValues));
+				const identityMap = new Map<string, number>();
+				for (const c of rLeaves) {
+					const fc = field.cells[c.cellId]!;
+					neumannMap.set(c.cellId, luma(fc.combinedValues));
+					// Identity = Σ_s gainFactor_s · densityBase_s (the unsmoothed raw cell densities)
+					const idRgb = [0, 0, 0];
+					for (const src of Object.values(fc.perSource)) {
+						for (let ch = 0; ch < 3; ch++) idRgb[ch] = idRgb[ch]! + src.gainFactor * src.densityBase[ch]!;
+					}
+					identityMap.set(c.cellId, luma(idRgb));
+				}
 				const refCU =
 					(roomCenterX - frame.origin[0]) * frame.uAxis[0] +
 					(0 - frame.origin[1]) * frame.uAxis[1] +
@@ -1919,12 +2176,22 @@ export async function runSceneLadder(options: {
 					quadratureMode: 'midpoint',
 					midpointSubdivisions: 8,
 				});
+				const mId = evaluateContinuousFieldMetrics({
+					leaves: rLeaves,
+					valuesByCellId: identityMap,
+					refField: refFieldChart,
+					refPeakValue: CABINET_ANALYTIC_IRRADIANCE,
+					refCentroid: [refCU, refCV],
+					refTotalFlux: CABINET_ANALYTIC_FLUX,
+					quadratureMode: 'midpoint',
+					midpointSubdivisions: 8,
+				});
 				return {
 					roomIndex,
 					flux: m.totalFlux,
 					fluxRelError: m.fluxRelError,
-					continuousL1Neumann: m.continuousL1,
-					continuousL1Identity: m.cellAverageL1Diagnostic,
+					continuousL1Selected: m.continuousL1,
+					continuousL1Identity: mId.continuousL1,
 					centroidErrorM: m.centroidErrorM,
 				};
 			})
@@ -1950,7 +2217,7 @@ export async function runSceneLadder(options: {
 			const mesh = buildFastUniformGridMesh(sweep.nx, hM);
 			const leaves = mesh.cells;
 			const leafById = new Map(leaves.map((c) => [c.cellId, c]));
-			const graph = finiteVolumeGraphFromReceiverMesh(mesh);
+			const graph = productionNeumannGraph(mesh, sweep.bandwidthRoots);
 			const opN = createNeumannOperator(graph, { steps: 4, relativeTolerance: 1e-13 });
 			const x0 = (Math.floor(sweep.nx / 2) + 0.5) * hM;
 			const fG = analyticGaussian2D(x0, x0, sigmaM, 1);
@@ -1986,6 +2253,7 @@ export async function runSceneLadder(options: {
 				neumannContL1: sweep.worstPhaseNeumann.neumannContL1,
 				identityPeakRelError: sweep.worstPhaseIdentity.identityPeakRelError,
 				identityContL1: sweep.worstPhaseIdentity.identityContL1,
+				bandwidthRoots: sweep.bandwidthRoots,
 				patchDisagreementL1,
 				guardWouldSelectNeumann: patchDisagreementL1 <= U2_L1_BOUND,
 			});
@@ -2006,16 +2274,35 @@ export type LensRoiRung = {
 	readonly neumannZeroNoiseContL1: number;
 	readonly identityZeroNoisePeakRelError: number;
 	readonly identityZeroNoiseContL1: number;
-	/** Settled finite-hit performance at B11 test points. */
+	/** Root count of the production schedule for the zero-noise fields (settled, 0.25 h). */
+	readonly zeroNoiseBandwidthRoots: number;
+	/** Finite-sample performance at B11 test points (R = 8 replicates per budget). */
 	readonly finiteHitCurve: readonly {
-		readonly focusHits: number;
+		/** Rays launched through the lens aperture disk (all replicates). */
+		readonly launchedApertureRays: number;
+		/** Launched rays that refract through the lens and land on the floor inside the ROI. */
+		readonly floorHitsInRoi: number;
+		readonly floorHitFraction: number;
+		/** Unguided scene-aperture roots needed to launch the same number of lens-aperture rays. */
 		readonly equivalentSceneApertureRoots: number;
-		readonly neumannPeakMeanRelError: number;
-		readonly neumannPeakHalfWidth95: number;
-		readonly neumannContL1Mean: number;
+		/**
+		 * Root count of the production schedule (= launched lens-aperture rays, the
+		 * caster-guided interpretation; unguided equivalents would sit on the 0.25 h floor).
+		 */
+		readonly bandwidthRoots: number;
+		readonly smoothingSigmaOverH: number;
+		/** (max_i of the pooled replicate-mean Neumann field) / refPeak - 1, jackknife SE. */
+		readonly neumannPooledPeakRelError: JackknifeEstimate;
+		/** Split-sample peak: location chosen on one half of the replicates, value read on the other (cross-fit mean). */
+		readonly neumannSplitSamplePeakRelError: number;
+		/** Diagnostic only (order-statistic biased): mean_r(max_i f_r[i]) / refPeak - 1. */
+		readonly neumannReplicateMaxMeanRelErrorDiagnostic: number;
+		/** Continuous L1 of the pooled Neumann field. */
+		readonly neumannPooledContL1: number;
+		/** Mean of single-replicate continuous L1 (diagnostic; one replicate holds 1/8 of the rays). */
+		readonly neumannReplicateContL1Mean: number;
 		readonly neumannPeakGate: ScalarGateResult;
-		readonly identityPeakMeanRelError: number;
-		readonly identityPeakHalfWidth95: number;
+		readonly identityPooledPeakRelError: JackknifeEstimate;
 		readonly fiveTermNeumann: FiveTermDecomposition;
 	}[];
 };
@@ -2037,16 +2324,23 @@ export type B10AdaptiveLeafEstimate = {
 export type LensRoiReport = {
 	readonly spec: BallLensSpec;
 	readonly refFineH_mm: number;
+	/** Axis-cell mean of the Tier 2 fine grid (unbiased; see FineCellReferenceGrid.centerIrradiance). */
 	readonly refPeak: number;
+	readonly refPeakSe: number;
+	/** Cross-check: max_i of the pooled fine grid (jackknife). */
+	readonly refPooledMaxPeak: JackknifeEstimate;
 	readonly refFwhmM: number;
 	readonly refImpliedSigmaM: number;
 	readonly refTotalFlux: number;
+	/** Fraction of launched lens-aperture rays that reach the floor inside the ROI (TIR/grazing misses excluded). */
+	readonly lensFloorHitFraction: number;
 	/**
 	 * Fraction of scene-aperture roots (enclosing sphere of 4x4m Cabinet floor + lens)
-	 * that actually hit the 10 cm radius glass lens: pi * R_lens^2 / (pi * R_scene^2).
+	 * that enter the 10 cm radius lens aperture: pi * R_lens^2 / (pi * R_scene^2).
 	 */
 	readonly sceneApertureHitFraction: number;
-	readonly expectedFocusHitsPer32kSceneUpdate: number;
+	readonly expectedLensApertureRaysPer32kSceneUpdate: number;
+	readonly expectedFloorHitsPer32kSceneUpdate: number;
 	readonly ladder: readonly LensRoiRung[];
 	readonly b10AdaptiveLeafEstimates: readonly B10AdaptiveLeafEstimate[];
 };
@@ -2201,25 +2495,31 @@ export function runLensRoiLadder(options: {
 		return (1 - tx) * (1 - ty) * v00 + tx * (1 - ty) * v10 + (1 - tx) * ty * v01 + tx * ty * v11;
 	};
 
-	const refPeak = refGrid.peakIrradiance.mean;
-	const refPeakSe = refGrid.peakIrradiance.se;
-	const refFwhmM = refGrid.fwhmM.mean;
+	const refPeak = refGrid.centerIrradiance.mean;
+	const refPeakSe = refGrid.centerIrradiance.se;
+	const refFwhmM = refGrid.fwhmM.estimate;
 	const refImpliedSigmaM = refFwhmM / (2 * Math.sqrt(2 * Math.LN2));
 	const refTotalFlux = refGrid.totalFlux.mean;
 
 	// Scene aperture hit fraction for a 4x4 m room enclosing sphere (R_scene = sqrt(2^2+2^2+1^2) = 3 m)
 	const rSceneM = Math.hypot(2, 2, 1);
 	const sceneApertureHitFraction = (spec.radiusM * spec.radiusM) / (rSceneM * rSceneM);
-	const expectedFocusHitsPer32kSceneUpdate = 32_768 * sceneApertureHitFraction;
+	const lensFloorHitFraction = refGrid.floorHitFraction.mean;
+	const expectedLensApertureRaysPer32kSceneUpdate = 32_768 * sceneApertureHitFraction;
+	const expectedFloorHitsPer32kSceneUpdate =
+		expectedLensApertureRaysPer32kSceneUpdate * lensFloorHitFraction;
 
 	// Prescribed lens ROI ladder: {125, 31.25, 7.8125, 3.90625, 1.953125} mm
 	const roiScales = [0.125, 0.03125, 0.0078125, 0.00390625, 0.001953125];
-	const hitBudgets = fast ? [1000, 10_000, 100_000] : [500, 4000, 32_768, 150_000, 500_000];
+	// Budgets are LAUNCHED lens-aperture rays (all replicates); floor hits are counted separately.
+	const launchBudgets = fast ? [1000, 10_000, 100_000] : [500, 4000, 32_768, 150_000, 500_000];
 	const ladder: LensRoiRung[] = [];
 
 	const apertureRadius = spec.radiusM * 1.001;
 	const apertureArea = Math.PI * apertureRadius * apertureRadius;
-	const perRootPower = spec.sunIrradiance * apertureArea;
+	// Same uniform-radiance sun-cone calibration as the Tier 2 reference (references.ts).
+	const omegaFactor = spec.sunHalfAngleRad > 0 ? 2 / (1 + Math.cos(spec.sunHalfAngleRad)) : 1;
+	const perRootPower = spec.sunIrradiance * apertureArea * omegaFactor;
 	const launchY = spec.center[1] + spec.radiusM + 0.5;
 
 	for (const hM of roiScales) {
@@ -2227,7 +2527,7 @@ export function runLensRoiLadder(options: {
 		const mesh = buildFastUniformGridMesh(nx, hM);
 		const leaves = mesh.cells;
 		const leafById = new Map(leaves.map((c) => [c.cellId, c]));
-		const graph = finiteVolumeGraphFromReceiverMesh(mesh);
+		const graph = productionNeumannGraph(mesh, PRODUCTION_SETTLED_ROOTS);
 		const opNeumann = createNeumannOperator(graph, {
 			steps: 4,
 			relativeTolerance: 1e-12,
@@ -2273,30 +2573,41 @@ export function runLensRoiLadder(options: {
 			exactCellAverages: exactAvg,
 		});
 
-		// Finite-hit progressive settling sweep (8 replicates per budget) on the key scales
+		// Finite-sample sweep (R = 8 replicates per launch budget) on the key scales.
 		const finiteHitCurve: LensRoiRung['finiteHitCurve'][number][] = [];
 		const runHits = hM <= 0.03125;
 		if (runHits) {
 			const R = 8;
-			for (const totalHits of hitBudgets) {
-				const hitsPerRep = Math.max(8, Math.round(totalHits / R));
-				const repNeumannPeaks: number[] = [];
-				const repIdentityPeaks: number[] = [];
+			const nCells = graph.cells.length;
+			const cellIdxByGrid = new Map<string, number>();
+			for (let i = 0; i < nCells; i++) {
+				const c = leafById.get(graph.cells[i]!.cellId)!;
+				const gx = Math.floor(c.centroidChart[0] / hM);
+				const gy = Math.floor(c.centroidChart[1] / hM);
+				cellIdxByGrid.set(`${gx}:${gy}`, i);
+			}
+			for (const totalLaunched of launchBudgets) {
+				const launchesPerRep = Math.max(8, Math.round(totalLaunched / R));
+				const launched = launchesPerRep * R;
+				// Production schedule at the source's root count (launched rays).
+				const finiteGraph = productionNeumannGraph(mesh, launched);
+				const finiteOp = createNeumannOperator(finiteGraph, {
+					steps: 4,
+					relativeTolerance: 1e-12,
+					absoluteTolerance: 1e-15,
+				});
+				const repRaw: number[][] = [];
+				const repNeumann: number[][] = [];
 				const repContL1s: number[] = [];
-				const pooledRaw = new Float64Array(graph.cells.length);
-				const cellIdxByGrid = new Map<string, number>();
-				for (let i = 0; i < graph.cells.length; i++) {
-					const c = leafById.get(graph.cells[i]!.cellId)!;
-					const gx = Math.floor(c.centroidChart[0] / hM);
-					const gy = Math.floor(c.centroidChart[1] / hM);
-					cellIdxByGrid.set(`${gx}:${gy}`, i);
-				}
+				let floorHits = 0;
 
 				for (let r = 0; r < R; r++) {
-					const rng = createIndependentRng(0x88c30001 + Math.round(hM * 1e6) * 31 + totalHits * 7 + r * 997);
-					const repVec = new Array<number>(graph.cells.length).fill(0);
+					const rng = createIndependentRng(
+						0x88c30001 + Math.round(hM * 1e6) * 31 + totalLaunched * 7 + r * 997,
+					);
+					const repVec = new Array<number>(nCells).fill(0);
 					const cellArea = hM * hM;
-					for (let s = 0; s < hitsPerRep; s++) {
+					for (let s = 0; s < launchesPerRep; s++) {
 						// Sample downward cone + lens disk
 						const cosMax = Math.cos(spec.sunHalfAngleRad);
 						const cosT = 1 - rng() * (1 - cosMax);
@@ -2331,36 +2642,80 @@ export function runLensRoiLadder(options: {
 						const gy = Math.floor((hit.z + domainHalfM) / hM);
 						const idx = cellIdxByGrid.get(`${gx}:${gy}`);
 						if (idx !== undefined) {
-							const dVal = (perRootPower * hit.throughput) / (hitsPerRep * cellArea);
-							repVec[idx] = repVec[idx]! + dVal;
-							pooledRaw[idx] = pooledRaw[idx]! + dVal / R;
+							floorHits++;
+							repVec[idx] = repVec[idx]! + (perRootPower * hit.throughput) / (launchesPerRep * cellArea);
 						}
 					}
-					const nRes = opNeumann.apply(repVec);
-					let nPeak = 0;
-					let iPeak = 0;
-					for (let i = 0; i < repVec.length; i++) {
-						if (nRes.values[i]! > nPeak) nPeak = nRes.values[i]!;
-						if (repVec[i]! > iPeak) iPeak = repVec[i]!;
-					}
-					repNeumannPeaks.push(nPeak);
-					repIdentityPeaks.push(iPeak);
+					const nRes = finiteOp.apply(repVec);
+					if (!nRes.ok) throw new Error(`lens ROI Neumann failed: ${nRes.reason}`);
+					repRaw.push(repVec);
+					repNeumann.push([...nRes.values]);
 					const nMap = new Map<string, number>();
-					for (let i = 0; i < graph.cells.length; i++) nMap.set(graph.cells[i]!.cellId, nRes.values[i]!);
-					const mRep = evaluateContinuousFieldMetrics({
-						leaves,
-						valuesByCellId: nMap,
-						refField,
-						refPeakValue: refPeak,
-						refCentroid: [domainHalfM, domainHalfM],
-						refTotalFlux,
-						exactCellAverages: exactAvg,
-					});
-					repContL1s.push(mRep.continuousL1);
+					for (let i = 0; i < nCells; i++) nMap.set(graph.cells[i]!.cellId, nRes.values[i]!);
+					repContL1s.push(
+						evaluateContinuousFieldMetrics({
+							leaves,
+							valuesByCellId: nMap,
+							refField,
+							refPeakValue: refPeak,
+							refCentroid: [domainHalfM, domainHalfM],
+							refTotalFlux,
+							exactCellAverages: exactAvg,
+						}).continuousL1,
+					);
 				}
 
+				const pooledOf = (fields: readonly number[][], ids: readonly number[]): number[] => {
+					const out = new Array<number>(nCells).fill(0);
+					for (const r of ids) {
+						const f = fields[r]!;
+						for (let i = 0; i < nCells; i++) out[i] = out[i]! + f[i]!;
+					}
+					for (let i = 0; i < nCells; i++) out[i] = out[i]! / ids.length;
+					return out;
+				};
+				const argMax = (v: readonly number[]): number => {
+					let best = 0;
+					for (let i = 1; i < v.length; i++) if (v[i]! > v[best]!) best = i;
+					return best;
+				};
+				// Pooled-field peak (never the replicate-max mean), jackknife over replicates.
+				const neumannPooledPeakRelError = jackknifeStatistic(R, (ids) => {
+					const pooled = pooledOf(repNeumann, ids);
+					return pooled[argMax(pooled)]! / refPeak - 1;
+				});
+				const identityPooledPeakRelError = jackknifeStatistic(R, (ids) => {
+					const pooled = pooledOf(repRaw, ids);
+					return pooled[argMax(pooled)]! / refPeak - 1;
+				});
+				// Split-sample: select the location on one half, read the value on the other.
+				const half = R / 2;
+				const idsA = Array.from({ length: half }, (_, i) => i);
+				const idsB = Array.from({ length: half }, (_, i) => i + half);
+				const pA = pooledOf(repNeumann, idsA);
+				const pB = pooledOf(repNeumann, idsB);
+				const neumannSplitSamplePeakRelError =
+					0.5 * (pB[argMax(pA)]! + pA[argMax(pB)]!) / refPeak - 1;
+				const neumannReplicateMaxMeanRelErrorDiagnostic =
+					mean(repNeumann.map((f) => f[argMax(f)]!)) / refPeak - 1;
+
+				const pooledNeumann = pooledOf(repNeumann, Array.from({ length: R }, (_, i) => i));
+				const pooledRaw = pooledOf(repRaw, Array.from({ length: R }, (_, i) => i));
+				const pooledNeumannMap = new Map<string, number>();
 				const rawPooledMap = new Map<string, number>();
-				for (let i = 0; i < graph.cells.length; i++) rawPooledMap.set(graph.cells[i]!.cellId, pooledRaw[i]!);
+				for (let i = 0; i < nCells; i++) {
+					pooledNeumannMap.set(graph.cells[i]!.cellId, pooledNeumann[i]!);
+					rawPooledMap.set(graph.cells[i]!.cellId, pooledRaw[i]!);
+				}
+				const pooledMetrics = evaluateContinuousFieldMetrics({
+					leaves,
+					valuesByCellId: pooledNeumannMap,
+					refField,
+					refPeakValue: refPeak,
+					refCentroid: [domainHalfM, domainHalfM],
+					refTotalFlux,
+					exactCellAverages: exactAvg,
+				});
 				const fiveTermNeumann = computeFiveTermDecomposition({
 					mesh,
 					rawFiniteRootByCellId: rawPooledMap,
@@ -2369,16 +2724,14 @@ export function runLensRoiLadder(options: {
 					refField,
 					refPeakValue: refPeak,
 					method: 'neumann-diffusion',
+					bandwidthRoots: launched,
 				});
 
-				// Replicate-level peak summary (normalized by refPeak)
-				const nPeakSum = summarizeReplicates(repNeumannPeaks.map((p) => p / refPeak));
-				const iPeakSum = summarizeReplicates(repIdentityPeaks.map((p) => p / refPeak));
 				const neumannPeakGate = evaluateScalarGate({
-					metric: `lens-peak-h${(hM * 1000).toFixed(2)}mm-hits${totalHits}`,
-					prodMean: nPeakSum.mean,
-					prodSe: nPeakSum.se,
-					prodDf: nPeakSum.df,
+					metric: `lens-peak-h${(hM * 1000).toFixed(2)}mm-launched${launched}`,
+					prodMean: 1 + neumannPooledPeakRelError.estimate,
+					prodSe: neumannPooledPeakRelError.se,
+					prodDf: neumannPooledPeakRelError.df,
 					refMean: 1.0,
 					refSe: refPeakSe / refPeak,
 					refDf: refGrid.replicates - 1,
@@ -2388,14 +2741,19 @@ export function runLensRoiLadder(options: {
 				});
 
 				finiteHitCurve.push({
-					focusHits: totalHits,
-					equivalentSceneApertureRoots: Math.round(totalHits / sceneApertureHitFraction),
-					neumannPeakMeanRelError: nPeakSum.mean - 1,
-					neumannPeakHalfWidth95: nPeakSum.halfWidth95,
-					neumannContL1Mean: mean(repContL1s),
+					launchedApertureRays: launched,
+					floorHitsInRoi: floorHits,
+					floorHitFraction: floorHits / launched,
+					equivalentSceneApertureRoots: Math.round(launched / sceneApertureHitFraction),
+					bandwidthRoots: launched,
+					smoothingSigmaOverH: productionSmoothingSigmaOverH(launched),
+					neumannPooledPeakRelError,
+					neumannSplitSamplePeakRelError,
+					neumannReplicateMaxMeanRelErrorDiagnostic,
+					neumannPooledContL1: pooledMetrics.continuousL1,
+					neumannReplicateContL1Mean: mean(repContL1s),
 					neumannPeakGate,
-					identityPeakMeanRelError: iPeakSum.mean - 1,
-					identityPeakHalfWidth95: iPeakSum.halfWidth95,
+					identityPooledPeakRelError,
 					fiveTermNeumann,
 				});
 			}
@@ -2405,6 +2763,7 @@ export function runLensRoiLadder(options: {
 			hM,
 			nx,
 			underResolved: isUnderResolved(hM, refImpliedSigmaM),
+			zeroNoiseBandwidthRoots: PRODUCTION_SETTLED_ROOTS,
 			neumannZeroNoisePeakRelError: mZeroN.peakRelError,
 			neumannZeroNoiseFwhmRelError: mZeroN.fwhmRelError ?? Number.NaN,
 			neumannZeroNoiseContL1: mZeroN.continuousL1,
@@ -2426,11 +2785,15 @@ export function runLensRoiLadder(options: {
 		spec,
 		refFineH_mm: refGrid.hM * 1000,
 		refPeak,
+		refPeakSe,
+		refPooledMaxPeak: refGrid.pooledPeakIrradiance,
 		refFwhmM,
 		refImpliedSigmaM,
 		refTotalFlux,
+		lensFloorHitFraction,
 		sceneApertureHitFraction,
-		expectedFocusHitsPer32kSceneUpdate,
+		expectedLensApertureRaysPer32kSceneUpdate,
+		expectedFloorHitsPer32kSceneUpdate,
 		ladder,
 		b10AdaptiveLeafEstimates,
 	};
@@ -2442,6 +2805,14 @@ export type CalibrationReport = {
 	readonly mUpdates: number;
 	readonly budget: { readonly replicates: number; readonly rootsPerReplicate: number };
 	readonly cellSizeM: number;
+	/**
+	 * Every per-update Neumann field (combined, replicate, successive-update L1, cell SE
+	 * accumulation) uses the production operator at the update's total roots.
+	 */
+	readonly operatorBandwidthRoots: number;
+	readonly operatorSmoothingSigmaOverH: number;
+	/** max over updates of max |mean_r replicate Neumann - production Neumann|. */
+	readonly replicateMeanVsProductionMaxAbsDiff: number;
 	/** Parity verification: max abs diff between update 0 and full `produceCaustic()`. */
 	readonly parityWithProduceCausticMaxAbsDiff: number;
 	readonly neumannSelectedCount: number;
@@ -2487,10 +2858,18 @@ export type CalibrationReport = {
 		readonly r16x2048AndersonDarlingA2: number;
 		readonly halfWidthReductionRatio: number;
 	};
+	/**
+	 * Risk of reading the nominal 95% flux gate at all 7 progressive milestones of one run
+	 * (simulated at this study's measured 1x replicate SD and the 10% tolerance).
+	 */
+	readonly sequentialMilestoneRisk: SequentialMilestoneRisk;
 	/** Progressive settling curve across cumulative updates (1x .. 64x). */
 	readonly progressiveSettlingCurve: readonly {
 		readonly updatesAccumulated: number;
 		readonly cumulativeRoots: number;
+		/** Production schedule root count for this milestone's Neumann field (= cumulative roots). */
+		readonly bandwidthRoots: number;
+		readonly smoothingSigmaOverH: number;
 		readonly neumannContL1: number;
 		readonly identityContL1: number;
 		readonly samplingL1: number;
@@ -2627,23 +3006,8 @@ export async function runCalibrationStudy(options: {
 			? c
 			: best,
 	);
-	// Exact Neumann expectation on interiorCell and patches (for separating smoothing bias from SE calibration)
-	const floorGraph = finiteVolumeGraphFromReceiverMesh(runner.mesh);
-	const exactNeumannOp = createNeumannOperator(floorGraph, {
-		steps: 4,
-		relativeTolerance: 1e-14,
-	});
-	const exactVec = floorGraph.cells.map((gc) => runner.exactFloorCellAvg.get(gc.cellId) ?? 0);
-	const exactNeumannRes = exactNeumannOp.apply(exactVec);
-	const exactNeumannMap = new Map<string, number>();
-	for (let i = 0; i < floorGraph.cells.length; i++) {
-		exactNeumannMap.set(floorGraph.cells[i]!.cellId, exactNeumannRes.values[i]!);
-	}
-	let interiorPatchNeumannTruth = 0;
-	for (const c of interiorPatchCells) {
-		interiorPatchNeumannTruth += c.coveredAreaM2 * (exactNeumannMap.get(c.cellId) ?? 0);
-	}
-	void interiorPatchNeumannTruth;
+	const updateRoots = replicates * rootsPerReplicate;
+	let replicateParityMax = 0;
 
 	// Run M independent updates!
 	const storeFluxEsts: number[] = [];
@@ -2698,6 +3062,7 @@ export async function runCalibrationStudy(options: {
 	for (let m = 0; m < mUpdates; m++) {
 		if (m > 0 && m % 25 === 0) log(`  calibration ${m}/${mUpdates}`);
 		const run = runner.runUpdate(`ws6-cal-m${m}`, replicates, rootsPerReplicate);
+		replicateParityMax = Math.max(replicateParityMax, run.replicateMeanVsProductionMaxAbsDiff);
 		if (run.selectedMethod === 'neumann-diffusion') neumannSelectedCount++;
 		else identityFallbackCount++;
 		guardPatchL1s.push(run.patchDisagreementL1);
@@ -2810,8 +3175,10 @@ export async function runCalibrationStudy(options: {
 				for (const c of runner.topFloorLeaves) {
 					avgRaw.set(c.cellId, (cumRawByCell.get(c.cellId) ?? 0) / countSoFar);
 				}
+				const milestoneRoots = countSoFar * replicates * rootsPerReplicate;
 				const decompN = computeFiveTermDecomposition({
 					mesh: floorOnlyMesh,
+					bandwidthRoots: milestoneRoots,
 					rawFiniteRootByCellId: avgRaw,
 					convergedV1CellAvgByCellId: runner.exactFloorCellAvg,
 					exactAnalyticCellAvgByCellId: runner.exactFloorCellAvg,
@@ -2823,6 +3190,7 @@ export async function runCalibrationStudy(options: {
 				});
 				const decompI = computeFiveTermDecomposition({
 					mesh: floorOnlyMesh,
+					bandwidthRoots: milestoneRoots,
 					rawFiniteRootByCellId: avgRaw,
 					convergedV1CellAvgByCellId: runner.exactFloorCellAvg,
 					exactAnalyticCellAvgByCellId: runner.exactFloorCellAvg,
@@ -2837,7 +3205,9 @@ export async function runCalibrationStudy(options: {
 				const fluxHwRel = progRepSummary.halfWidth95 / CABINET_ANALYTIC_FLUX;
 				progressiveSettlingCurve.push({
 					updatesAccumulated: countSoFar,
-					cumulativeRoots: countSoFar * replicates * rootsPerReplicate,
+					cumulativeRoots: milestoneRoots,
+					bandwidthRoots: milestoneRoots,
+					smoothingSigmaOverH: productionSmoothingSigmaOverH(milestoneRoots),
 					neumannContL1: decompN.totalContinuousL1,
 					identityContL1: decompI.totalContinuousL1,
 					samplingL1: decompN.samplingL1,
@@ -2942,10 +3312,25 @@ export async function runCalibrationStudy(options: {
 	const r8MedianHw = median(r8HwsRel);
 	const r16MedianHw = median(r16HwsRel);
 
+	// Per-update replicate SD of the footprint flux, relative to the analytic flux.
+	const perUpdateReplicateSdRel =
+		Math.sqrt(mean(repFuncFluxSes.map((se) => se * se * replicates))) / CABINET_ANALYTIC_FLUX;
+	const sequentialMilestoneRisk = simulateSequentialMilestoneRisk({
+		replicates,
+		milestones: [...progressiveMilestones].sort((a, b) => a - b),
+		perUpdateReplicateSd: perUpdateReplicateSdRel,
+		tolerance: SPATIAL_GATES.footprintFluxRelMax,
+		trials: 200_000,
+		seed: 0x5e9a0001,
+	});
+
 	return {
 		mUpdates,
 		budget: { replicates, rootsPerReplicate },
 		cellSizeM,
+		operatorBandwidthRoots: updateRoots,
+		operatorSmoothingSigmaOverH: productionSmoothingSigmaOverH(updateRoots),
+		replicateMeanVsProductionMaxAbsDiff: replicateParityMax,
 		parityWithProduceCausticMaxAbsDiff: maxParityDiff,
 		neumannSelectedCount,
 		identityFallbackCount,
@@ -2976,6 +3361,7 @@ export async function runCalibrationStudy(options: {
 			r16x2048AndersonDarlingA2: r16Cal.andersonDarling.statisticA2,
 			halfWidthReductionRatio: r16MedianHw / r8MedianHw,
 		},
+		sequentialMilestoneRisk,
 		progressiveSettlingCurve,
 	};
 }

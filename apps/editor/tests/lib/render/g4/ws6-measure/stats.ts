@@ -212,6 +212,157 @@ export function summarizeReplicates(values: readonly number[]): ReplicateSummary
 	};
 }
 
+/**
+ * Delete-one jackknife of a (possibly nonlinear) statistic over R independent replicates.
+ * Used for pooled-field peak and width functionals so that intervals never come from
+ * averaging per-replicate maxima (an order-statistic estimator biased upward by noise).
+ */
+export type JackknifeEstimate = {
+	readonly n: number;
+	readonly df: number;
+	/** Statistic on all replicates pooled (the reported point estimate; not bias-corrected). */
+	readonly estimate: number;
+	/** Jackknife bias estimate (R - 1)(mean of leave-one-out - estimate). */
+	readonly jackknifeBias: number;
+	readonly se: number;
+	readonly tCritical95: number;
+	readonly halfWidth95: number;
+	readonly ci95: readonly [number, number];
+};
+
+export function jackknifeStatistic(
+	replicates: number,
+	statistic: (indices: readonly number[]) => number,
+): JackknifeEstimate {
+	if (!(replicates >= 2)) throw new Error('Jackknife needs at least two replicates.');
+	const all = Array.from({ length: replicates }, (_, i) => i);
+	const estimate = statistic(all);
+	const loo: number[] = [];
+	for (let i = 0; i < replicates; i++) loo.push(statistic(all.filter((j) => j !== i)));
+	const looMean = mean(loo);
+	let ss = 0;
+	for (const v of loo) ss += (v - looMean) ** 2;
+	const se = Math.sqrt(((replicates - 1) / replicates) * ss);
+	const df = replicates - 1;
+	const tc = t975(df);
+	return {
+		n: replicates,
+		df,
+		estimate,
+		jackknifeBias: (replicates - 1) * (looMean - estimate),
+		se,
+		tCritical95: tc,
+		halfWidth95: tc * se,
+		ci95: [estimate - tc * se, estimate + tc * se],
+	};
+}
+
+/**
+ * Monte Carlo risk of checking a nominal 95% Student-t gate at several cumulative
+ * milestones of one progressive-accumulation run (R replicate streams, each milestone
+ * pooling the first k updates per stream, as `runCalibrationStudy` does).
+ *
+ * - `familywiseNonCoverage`: P(the 95% interval misses the truth at ANY milestone) for an
+ *   unbiased estimator.
+ * - `boundaryFalsePass`: P(|err| + HW <= tolerance at ANY milestone) when the true bias
+ *   equals the tolerance exactly (a correct gate should pass with probability <= 2.5%).
+ * - Bonferroni variants use t_{1 - 0.025/m} at each of m milestones.
+ * Normal replicate deviations; independent of production code.
+ */
+export type SequentialMilestoneRisk = {
+	readonly replicates: number;
+	readonly milestones: readonly number[];
+	readonly perUpdateReplicateSd: number;
+	readonly tolerance: number;
+	readonly trials: number;
+	readonly singleCheckNonCoverage: number;
+	readonly familywiseNonCoverage: number;
+	readonly familywiseNonCoverageBonferroni: number;
+	readonly boundaryFalsePassFirstMilestone: number;
+	readonly boundaryFalsePassAnyMilestone: number;
+	readonly boundaryFalsePassAnyMilestoneBonferroni: number;
+};
+
+export function simulateSequentialMilestoneRisk(options: {
+	readonly replicates: number;
+	readonly milestones: readonly number[];
+	readonly perUpdateReplicateSd: number;
+	readonly tolerance: number;
+	readonly trials: number;
+	readonly seed: number;
+}): SequentialMilestoneRisk {
+	const { replicates: R, milestones, perUpdateReplicateSd: sd, tolerance, trials } = options;
+	let state = options.seed >>> 0;
+	const u01 = (): number => {
+		state = (state + 0x9e3779b9) >>> 0;
+		let z = state;
+		z = Math.imul(z ^ (z >>> 16), 0x85ebca6b) >>> 0;
+		z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
+		z = (z ^ (z >>> 16)) >>> 0;
+		return (z + 0.5) / 4294967296;
+	};
+	const randn = (): number =>
+		Math.sqrt(-2 * Math.log(u01())) * Math.cos(2 * Math.PI * u01());
+	const df = R - 1;
+	const t = t975(df);
+	const tBonf = studentTQuantile(1 - 0.025 / milestones.length, df);
+	const maxK = Math.max(...milestones);
+	const milestoneSet = new Set(milestones);
+	let single = 0;
+	let fw = 0;
+	let fwB = 0;
+	let bpFirst = 0;
+	let bpAny = 0;
+	let bpAnyB = 0;
+	const sums = new Float64Array(R);
+	for (let trial = 0; trial < trials; trial++) {
+		sums.fill(0);
+		let miss = false;
+		let missB = false;
+		let pass = false;
+		let passB = false;
+		let first = true;
+		for (let k = 1; k <= maxK; k++) {
+			for (let r = 0; r < R; r++) sums[r] = sums[r]! + sd * randn();
+			if (!milestoneSet.has(k)) continue;
+			let m = 0;
+			for (let r = 0; r < R; r++) m += sums[r]! / k;
+			m /= R;
+			let v = 0;
+			for (let r = 0; r < R; r++) v += (sums[r]! / k - m) ** 2;
+			const se = Math.sqrt(v / (R - 1) / R);
+			const thisMiss = Math.abs(m) > t * se;
+			if (first && thisMiss) single++;
+			if (thisMiss) miss = true;
+			if (Math.abs(m) > tBonf * se) missB = true;
+			// Boundary: true bias = +tolerance.
+			const err = tolerance + m;
+			const thisPass = Math.abs(err) + t * se <= tolerance;
+			if (first && thisPass) bpFirst++;
+			if (thisPass) pass = true;
+			if (Math.abs(err) + tBonf * se <= tolerance) passB = true;
+			first = false;
+		}
+		if (miss) fw++;
+		if (missB) fwB++;
+		if (pass) bpAny++;
+		if (passB) bpAnyB++;
+	}
+	return {
+		replicates: R,
+		milestones,
+		perUpdateReplicateSd: sd,
+		tolerance,
+		trials,
+		singleCheckNonCoverage: single / trials,
+		familywiseNonCoverage: fw / trials,
+		familywiseNonCoverageBonferroni: fwB / trials,
+		boundaryFalsePassFirstMilestone: bpFirst / trials,
+		boundaryFalsePassAnyMilestone: bpAny / trials,
+		boundaryFalsePassAnyMilestoneBonferroni: bpAnyB / trials,
+	};
+}
+
 // ─── B4 & B18 Mechanical Gate & Inconclusive Evaluator ───────────────────────
 
 export type InconclusiveReason =
@@ -562,7 +713,16 @@ export type RichardsonTripletResult = {
 	readonly richardsonExtrapolate: number | null;
 	readonly gciFine: number | null;
 	readonly gciMid: number | null;
-	/** Asymptotic ratio GCI_mid / (r^p * GCI_fine); should be near 1 in asymptotic range. */
+	/** Theoretical (formal) order of accuracy p_th the triplet is checked against. */
+	readonly theoreticalOrder: number;
+	/**
+	 * Roache asymptotic-range ratio with the KNOWN theoretical order:
+	 *   |e23| / (r^{p_th} * |e12|) = r^{p_obs - p_th},
+	 * which is ~1 only when the observed order matches the formal order. (The former
+	 * `GCI_mid / (r^p * GCI_fine)` with the observed p is identically |fFine / fMid| for
+	 * every triplet, because r^p_obs = |e23 / e12| by construction, so it carried no
+	 * asymptotic-range information.)
+	 */
 	readonly asymptoticRatio: number | null;
 	readonly asymptoticValid: boolean;
 	readonly reason: string;
@@ -573,7 +733,9 @@ export type RichardsonTripletResult = {
  * with refinement ratio r = h2/h1 = h3/h2 (typically r = 2).
  *
  * Strictly enforces B2: "Richardson triplet with GCI on asymptotic rungs only".
- * Non-monotone, non-positive-order, or non-asymptotic triplets are flagged invalid.
+ * Non-monotone, non-positive-order triplets, and triplets whose observed order departs
+ * from the theoretical order `theoreticalOrder` (asymptotic ratio outside
+ * [0.85, 1.15], i.e. |p_obs - p_th| > ~0.2 at r = 2), are flagged invalid.
  */
 export function evaluateRichardsonTriplet(
 	hFine: number,
@@ -582,8 +744,10 @@ export function evaluateRichardsonTriplet(
 	fMid: number,
 	hCoarse: number,
 	fCoarse: number,
+	theoreticalOrder: number,
 	safetyFactor = 1.25,
 ): RichardsonTripletResult {
+	if (!(theoreticalOrder > 0)) throw new Error('Richardson triplet requires a positive theoretical order.');
 	const r12 = hMid / hFine;
 	const r23 = hCoarse / hMid;
 	const r = 0.5 * (r12 + r23);
@@ -604,6 +768,7 @@ export function evaluateRichardsonTriplet(
 			richardsonExtrapolate: null,
 			gciFine: null,
 			gciMid: null,
+			theoreticalOrder,
 			asymptoticRatio: null,
 			asymptoticValid: false,
 			reason: !monotone ? 'non-monotone-triplet' : 'zero-step-difference',
@@ -625,6 +790,7 @@ export function evaluateRichardsonTriplet(
 			richardsonExtrapolate: null,
 			gciFine: null,
 			gciMid: null,
+			theoreticalOrder,
 			asymptoticRatio: null,
 			asymptoticValid: false,
 			reason: 'divergent-or-nonpositive-order',
@@ -636,10 +802,11 @@ export function evaluateRichardsonTriplet(
 	const scaleMid = Math.max(1e-12, Math.abs(fMid));
 	const gciFine = (safetyFactor * Math.abs(e12)) / (scaleFine * (rp - 1));
 	const gciMid = (safetyFactor * Math.abs(e23)) / (scaleMid * (rp - 1));
-	const asymptoticRatio = gciFine > 0 ? gciMid / (rp * gciFine) : null;
-	// Asymptotic range check: ratio within [0.85, 1.15] and plausible order 0.5 <= p <= 4
+	const asymptoticRatio = Math.abs(e23) / (r ** theoreticalOrder * Math.abs(e12));
+	// Asymptotic range check against the formal order (Roache): ratio within [0.85, 1.15]
+	// and a plausible observed order 0.5 <= p <= 4.
 	const asymptoticValid =
-		asymptoticRatio !== null &&
+		Number.isFinite(asymptoticRatio) &&
 		asymptoticRatio >= 0.85 &&
 		asymptoticRatio <= 1.15 &&
 		p >= 0.5 &&
@@ -657,6 +824,7 @@ export function evaluateRichardsonTriplet(
 		richardsonExtrapolate: extrapolate,
 		gciFine,
 		gciMid,
+		theoreticalOrder,
 		asymptoticRatio,
 		asymptoticValid,
 		reason: asymptoticValid

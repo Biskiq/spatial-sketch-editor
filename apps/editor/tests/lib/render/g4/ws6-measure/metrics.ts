@@ -6,10 +6,15 @@
  * never against a target that moves with cell size h. Cell-average metrics are
  * retained explicitly as diagnostics only.
  */
+import {
+	bandwidthRadiusMapForRoots,
+	createDefaultBandwidthPlan,
+} from '$lib/render/g4/receiver-bandwidth';
 import type { ReceiverCell, ReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import {
 	createNeumannOperator,
 	finiteVolumeGraphFromReceiverMesh,
+	type FiniteVolumeGraph,
 } from '$lib/render/g4/receiver-reconstruction';
 import type { ContinuousField2D } from './references';
 
@@ -26,14 +31,13 @@ export const SPATIAL_GATES = Object.freeze({
 	broadFootprintRelSeMax: 0.03,
 	/**
 	 * Resolution envelope (B6): a smooth feature of width sigma is under-resolved
-	 * on cells of edge h whenever h / sigma exceeds the fundamental discretization
-	 * limit where even an ideal zero-noise, zero-smoothing cell-average projection
-	 * cannot meet the 5% worst-phase peak gate.
-	 *
-	 * Analytical & empirical bound: at corner alignment (phi = (0, 0)), a 2D
-	 * Gaussian averaged over [0, h]^2 has peak attenuation > 5% once h / sigma > 0.42
-	 * (and with Neumann smoothing sigma_smooth = h/2, once h / sigma > 0.22).
-	 * We define the hard cell-resolution envelope sigma_res(h) = 2.4 * h (h/sigma > 0.417).
+	 * on cells of edge h whenever h / sigma exceeds the limit where even an ideal
+	 * zero-noise, unsmoothed cell-average projection cannot meet the 5% worst-phase
+	 * peak gate. At corner alignment (phi = (0, 0)) a 2D Gaussian averaged over
+	 * [0, h]^2 loses > 5% of its peak once h / sigma > ~0.42, so
+	 * sigma_res(h) = 2.4 * h. This is a necessary condition only: the production
+	 * settled Neumann schedule (sigma_smooth = 0.25 h) and the continuous-L1 gate
+	 * impose the tighter, fixture-specific bound reported by the U2 phase sweep.
 	 */
 	underResolvedRatioHOverSigma: 1 / 2.4,
 });
@@ -44,6 +48,48 @@ export function isUnderResolved(hM: number, featureSigmaM: number): boolean {
 
 export function resolutionEnvelopeSigmaM(hM: number): number {
 	return hM / SPATIAL_GATES.underResolvedRatioHOverSigma;
+}
+
+// ─── Production bandwidth parity ──────────────────────────────────────────────
+
+/**
+ * Root count standing for the settled production schedule. `evaluateBandwidthSchedule`
+ * maps non-finite roots to 0, so a large finite count is used: at 1e12 roots the
+ * schedule radius h·(1 + N/1000)^(-1/6) is far below the 0.5·h floor, so every cell
+ * sits on its floor (sigma_smooth = r/2 = 0.25 h). The floor binds from N ≈ 63,000.
+ */
+export const PRODUCTION_SETTLED_ROOTS = 1e12;
+
+/** Single production update: R = 8 replicates x 4,096 roots (sigma_smooth ≈ 0.278 h). */
+export const PRODUCTION_SINGLE_UPDATE_ROOTS = 32_768;
+
+/**
+ * Per-cell bandwidth radii exactly as `reconstructReceiverFieldFromRaw` evaluates them:
+ * `createDefaultBandwidthPlan(mesh)` scheduled at the source's cumulative root count.
+ */
+export function productionBandwidthRadiusByCell(
+	mesh: ReceiverMesh,
+	roots: number,
+): Record<string, number> {
+	return bandwidthRadiusMapForRoots(createDefaultBandwidthPlan(mesh), roots);
+}
+
+/**
+ * Finite-volume graph carrying the production bandwidth schedule at `roots`. Every
+ * WS6-measure evaluation of the production Neumann operator goes through this helper;
+ * `finiteVolumeGraphFromReceiverMesh(mesh)` without radii defaults to r = sqrt(area)
+ * (sigma_smooth = 0.5 h), which is not the production operator at any root count.
+ */
+export function productionNeumannGraph(mesh: ReceiverMesh, roots: number): FiniteVolumeGraph {
+	return finiteVolumeGraphFromReceiverMesh(mesh, {
+		bandwidthRadiusByCell: productionBandwidthRadiusByCell(mesh, roots),
+	});
+}
+
+/** Achieved smoothing sigma / h of the production schedule at `roots` on a uniform cell. */
+export function productionSmoothingSigmaOverH(roots: number): number {
+	const scheduled = (1 + Math.max(0, roots) / 1000) ** (-1 / 6);
+	return 0.5 * Math.max(0.5, Math.min(8, scheduled));
 }
 
 // ─── Quadrature helpers for continuous consumed-field evaluation (B5) ────────
@@ -68,8 +114,16 @@ export type ContinuousFieldMetrics = {
 	readonly refPeakValue: number;
 	/** Signed relative peak error: (peak - refPeak) / refPeak. */
 	readonly peakRelError: number;
-	/** Estimated FWHM (meters) via row/col centroid interpolation through peak. */
+	/**
+	 * Estimated FWHM (meters): mean of the axis-aligned row and column half-maximum
+	 * widths through the peak cell, linearly interpolated between cell centroids.
+	 * Axis-aligned slices only (no radial or diagonal fit); no lower clamp is applied,
+	 * so a feature narrower than one cell reports its interpolated width and is
+	 * flagged by `fwhmUnderResolved`.
+	 */
 	readonly fwhmM: number | null;
+	/** True when the estimated FWHM is below 2 h of the peak cell (fewer than ~2 cells across). */
+	readonly fwhmUnderResolved: boolean;
 	/** Reference FWHM (meters), if defined. */
 	readonly refFwhmM: number | null;
 	/** Signed relative FWHM error, if defined. */
@@ -214,6 +268,8 @@ export function evaluateContinuousFieldMetrics(options: {
 	if (options.refFwhmM !== undefined && options.refFwhmM !== null && peakCell && peakValue > 0) {
 		fwhmM = estimateMeshFwhm(leaves, valuesByCellId, peakCell, peakValue);
 	}
+	const fwhmUnderResolved =
+		fwhmM !== null && peakCell !== null && fwhmM < 2 * Math.sqrt(peakCell.coveredAreaM2);
 
 	const peakRelError = refPeakValue > 0 ? (peakValue - refPeakValue) / refPeakValue : 0;
 	const fwhmRelError =
@@ -229,6 +285,7 @@ export function evaluateContinuousFieldMetrics(options: {
 		refPeakValue,
 		peakRelError,
 		fwhmM,
+		fwhmUnderResolved,
 		refFwhmM: options.refFwhmM ?? null,
 		fwhmRelError,
 		totalFlux,
@@ -288,7 +345,9 @@ function estimateMeshFwhm(
 				break;
 			}
 		}
-		return Math.max(h, right - left);
+		// No lower clamp: a sub-cell feature reports its interpolated width and is
+		// flagged by the caller as under-resolved (FWHM < 2 h).
+		return Math.max(0, right - left);
 	};
 
 	return 0.5 * (sliceWidth(rowPts) + sliceWidth(colPts));
@@ -302,10 +361,49 @@ export type DisplayKernelMetrics = {
 	readonly displayPeakRelError: number;
 };
 
+/** erf with |error| < 1.2e-7 (Numerical Recipes erfc Chebyshev fit). */
+function erfPrecise(x: number): number {
+	const z = Math.abs(x);
+	const t = 1 / (1 + 0.5 * z);
+	const erfc =
+		t *
+		Math.exp(
+			-z * z -
+				1.26551223 +
+				t *
+					(1.00002368 +
+						t *
+							(0.37409196 +
+								t *
+									(0.09678418 +
+										t *
+											(-0.18628806 +
+												t *
+													(0.27886807 +
+														t *
+															(-1.13520398 +
+																t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))),
+		);
+	return x >= 0 ? 1 - erfc : erfc - 1;
+}
+
+/** Mass of a 1D unit Gaussian N(x, sigma^2) on [a, b]. */
+function gaussianIntervalMass(a: number, b: number, x: number, sigma: number): number {
+	const s = Math.SQRT2 * sigma;
+	return 0.5 * (erfPrecise((b - x) / s) - erfPrecise((a - x) / s));
+}
+
 /**
  * Evaluate both the reconstructed piecewise-constant field and the continuous reference
- * convolved with a fixed mesh-independent Gaussian display kernel `sigmaDispM` (B5).
- * Evaluated on a fixed grid independent of mesh cell size h.
+ * convolved with a fixed mesh-independent Gaussian display kernel `sigmaDispM` (B5),
+ * on a fixed grid independent of mesh cell size h.
+ *
+ * The production side integrates the kernel exactly against each rectangular cell
+ * (separable erf masses over the cell bounds, scaled by covered/geometric area), so the
+ * evaluation has no cutoff holes at any h: cells tile the chart and every cell within
+ * 5 sigma contributes its exact kernel mass. Both sides are normalized by their
+ * integrated kernel mass, so a uniform field gives zero display error at every h.
+ * The reference side uses a 0.25 sigma midpoint rule over +-5 sigma.
  */
 export function evaluateDisplayKernelMetrics(options: {
 	readonly leaves: readonly ReceiverCell[];
@@ -318,30 +416,29 @@ export function evaluateDisplayKernelMetrics(options: {
 }): DisplayKernelMetrics {
 	const { leaves, valuesByCellId, refField, evalOrigin, evalHalfM, evalGridN, displaySigmaM } =
 		options;
-	const inv2s2 = 1 / (2 * displaySigmaM * displaySigmaM);
-	const cutoff = 3.5 * displaySigmaM;
+	const support = 5 * displaySigmaM;
 	const step = (2 * evalHalfM) / evalGridN;
 
-	// Precompute reference values on a finer subgrid for convolution
 	let l1Num = 0;
 	let l1Den = 0;
 	let prodPeak = 0;
 	let refPeak = 0;
 
-	// Only consider leaves within bounding box + cutoff
 	const activeLeaves = leaves.filter((c) => {
-		const [u, v] = c.centroidChart;
+		const { uMin, uMax, vMin, vMax } = c.bounds;
 		return (
-			Math.abs(u - evalOrigin[0]) <= evalHalfM + cutoff + Math.sqrt(c.coveredAreaM2) &&
-			Math.abs(v - evalOrigin[1]) <= evalHalfM + cutoff + Math.sqrt(c.coveredAreaM2)
+			uMax >= evalOrigin[0] - evalHalfM - support &&
+			uMin <= evalOrigin[0] + evalHalfM + support &&
+			vMax >= evalOrigin[1] - evalHalfM - support &&
+			vMin <= evalOrigin[1] + evalHalfM + support
 		);
 	});
 
-	// Small 5x5 Gauss-Hermite-like discrete kernel for reference convolution
-	const kRad = 4;
-	const kStep = (3.0 * displaySigmaM) / kRad;
+	const kRad = 20;
+	const kStep = support / kRad;
 	const kOffsets: { du: number; dv: number; w: number }[] = [];
 	let kWeightSum = 0;
+	const inv2s2 = 1 / (2 * displaySigmaM * displaySigmaM);
 	for (let di = -kRad; di <= kRad; di++) {
 		for (let dj = -kRad; dj <= kRad; dj++) {
 			const du = di * kStep;
@@ -357,15 +454,19 @@ export function evaluateDisplayKernelMetrics(options: {
 		const y = evalOrigin[1] - evalHalfM + (iy + 0.5) * step;
 		for (let ix = 0; ix < evalGridN; ix++) {
 			const x = evalOrigin[0] - evalHalfM + (ix + 0.5) * step;
-			// Convolve piecewise-constant leaf field with display kernel
 			let prodNum = 0;
 			let prodDen = 0;
 			for (const cell of activeLeaves) {
-				const du = cell.centroidChart[0] - x;
-				const dv = cell.centroidChart[1] - y;
-				const d2 = du * du + dv * dv;
-				if (d2 > cutoff * cutoff) continue;
-				const w = cell.coveredAreaM2 * Math.exp(-d2 * inv2s2);
+				const { uMin, uMax, vMin, vMax } = cell.bounds;
+				if (uMax < x - support || uMin > x + support || vMax < y - support || vMin > y + support)
+					continue;
+				const geomArea = (uMax - uMin) * (vMax - vMin);
+				const areaScale = geomArea > 0 ? cell.coveredAreaM2 / geomArea : 1;
+				const w =
+					areaScale *
+					gaussianIntervalMass(uMin, uMax, x, displaySigmaM) *
+					gaussianIntervalMass(vMin, vMax, y, displaySigmaM);
+				if (!(w > 0)) continue;
 				prodNum += w * (valuesByCellId.get(cell.cellId) ?? 0);
 				prodDen += w;
 			}
@@ -403,7 +504,14 @@ export type FiveTermDecomposition = {
 	readonly kernelL1: number;
 	readonly coverageL1: number;
 	readonly projectionL1: number;
-	/** Sum of individual term L1 norms (>= totalContinuousL1 by triangle inequality). */
+	/**
+	 * Sum of individual term L1 norms. The five L1 norms are NOT an orthogonal or additive
+	 * variance decomposition: by the triangle inequality their sum only upper-bounds
+	 * `totalContinuousL1`, and pointwise signed cancellation (e.g. negative kernel bias
+	 * against positive sampling noise in one cell) is invisible in the individual norms.
+	 * Only the signed pointwise identity (`telescopingResidualL1`) and the signed peak
+	 * decomposition are exact.
+	 */
 	readonly sumOfTermL1s: number;
 	/** Exact pointwise/cell-level algebraic telescoping residual (must be ~1e-15). */
 	readonly telescopingResidualL1: number;
@@ -426,6 +534,10 @@ export type FiveTermDecomposition = {
 /**
  * Compute the exact B1 five-term error decomposition with paired operators on
  * shared fields so no systematic term is ever charged twice.
+ *
+ * The Neumann operator carries the production bandwidth schedule evaluated at
+ * `bandwidthRoots` (`createDefaultBandwidthPlan` + `bandwidthRadiusMapForRoots`), i.e. the
+ * same operator `reconstructReceiverFieldFromRaw` applies to a source with that many roots.
  */
 export function computeFiveTermDecomposition(options: {
 	readonly mesh: ReceiverMesh;
@@ -442,6 +554,11 @@ export function computeFiveTermDecomposition(options: {
 	readonly midpointSubdivisions?: number;
 	/** Optional override: use identity instead of Neumann (for identity-fallback analysis). */
 	readonly method?: 'neumann-diffusion' | 'identity';
+	/**
+	 * Cumulative source root count at which the production bandwidth schedule is evaluated
+	 * (use `PRODUCTION_SETTLED_ROOTS` for the settled 0.25 h floor).
+	 */
+	readonly bandwidthRoots: number;
 	readonly neumannSteps?: number;
 }): FiveTermDecomposition {
 	const {
@@ -455,9 +572,10 @@ export function computeFiveTermDecomposition(options: {
 		midpointSubdivisions = 12,
 		method = 'neumann-diffusion',
 		neumannSteps = 4,
+		bandwidthRoots,
 	} = options;
 
-	const graph = finiteVolumeGraphFromReceiverMesh(mesh);
+	const graph = productionNeumannGraph(mesh, bandwidthRoots);
 	const cellIds = graph.cells.map((c) => c.cellId);
 	const leavesById = new Map(mesh.cells.filter((c) => c.isLeaf).map((c) => [c.cellId, c]));
 	const orderedLeaves = cellIds.map((id) => leavesById.get(id)!);
