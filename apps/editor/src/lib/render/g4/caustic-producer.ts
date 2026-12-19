@@ -880,7 +880,8 @@ export async function produceCaustic(
 					if (exec.status === 'cancelled') return cancelled();
 					if (exec.status !== 'committed') {
 						labels.add(`forward-${exec.status}`);
-						return refuse('withheld', `forward-${exec.status}`);
+						for (const label of exec.labels) labels.add(label);
+						return refuse('withheld', `forward-${exec.status}`, exec.reason);
 					}
 					for (const label of exec.labels) labels.add(label);
 					roots += count;

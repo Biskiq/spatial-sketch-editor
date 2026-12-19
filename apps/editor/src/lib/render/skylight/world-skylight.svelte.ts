@@ -15,6 +15,8 @@ import { createSpatialSkylight } from './producer';
 import { residencyView } from './surface-residency';
 import { provideG3Stage } from '../transport/world-g3.svelte';
 import type { TraceClient } from '../transport/stage';
+import type { TracePass } from '../transport/host';
+import type { Epoch } from '../optics/types';
 import type { CausticStageSource } from '../g4/publication-binding';
 import { createCausticController, type CausticControllerClient } from '../g4/caustic-controller';
 import {
@@ -37,6 +39,15 @@ export function provideSpatialSkylight(
 	optical?: DiffuseClient & TraceClient & Partial<CausticControllerClient>,
 	onIllumination?: (field: IlluminationField | null) => void,
 	caustic?: CausticStageSource,
+	telemetry?: {
+		readonly onG3Pass?: (pass: TracePass, epoch: Epoch) => void;
+		readonly onControls?: (controls: {
+			readonly g3: ReturnType<typeof provideG3Stage> | null;
+			readonly caustic: ReturnType<typeof createCausticController> | null;
+		}) => void;
+		/** Optional qualification gate; absent means the production caustic product is always read. */
+		readonly causticGate?: () => boolean;
+	},
 ) {
 	// Published even without a skylight, so the World below shows every product at once.
 	const publication = provideSkylightPublication(given);
@@ -87,16 +98,26 @@ export function provideSpatialSkylight(
 				})
 			: null;
 	// G3 composes exclusively with D1's settled level, or punctual non-geo sources.
-	if (optical)
-		provideG3Stage(
-			optical,
-			settledDiffuse,
-			roots,
-			readPaused,
-			invalidate,
-			readSky,
-			caustic ?? (causticController ? { read: () => causticController.read() } : undefined),
-		);
+	const causticSource =
+		caustic ??
+		(causticController
+			? {
+					read: () => ((telemetry?.causticGate?.() ?? true) ? causticController.read() : null),
+				}
+			: undefined);
+	const g3 = optical
+		? provideG3Stage(
+				optical,
+				settledDiffuse,
+				roots,
+				readPaused,
+				invalidate,
+				readSky,
+				causticSource,
+				telemetry?.onG3Pass,
+			)
+		: null;
+	telemetry?.onControls?.({ g3, caustic: causticController });
 	const casters = resources.casters;
 	const release = casters.subscribe(() => {
 		producer.setAnimating(casters.playing() > 0);

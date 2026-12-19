@@ -28,7 +28,8 @@
 import type { Camera, Material, Mesh, Object3D, Scene } from 'three';
 import type { DiffuseSources } from '../diffuse/types';
 import { occurrencePath } from '../optics/capture';
-import { sameEpoch, type Epoch, type Install, type SolidMedium } from '../optics/types';
+import { epochKey, sameEpoch, type Epoch, type Install, type SolidMedium } from '../optics/types';
+import { createPresentationEpochProbe } from '../qualification/presentation-epoch';
 import { createRefusedSolidFallback } from '../resources/optical-solid-material';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
@@ -78,6 +79,14 @@ export type G3StageOptions = {
 	readonly invalidate: () => void;
 	/** Optional per-pass observer (witness evidence; no production effect). */
 	readonly onPass?: (pass: TracePass, epoch: Epoch) => void;
+	/** Optional observation when the overlay's presented epoch/state changes or a stale epoch is caught. */
+	readonly onPresentation?: (info: {
+		readonly at: number;
+		readonly presented: boolean;
+		readonly shownEpoch: string | null;
+		readonly currentEpoch: string;
+		readonly wrongEpoch: boolean;
+	}) => void;
 	/** Opt-in Stage 3c physical caustic publication binding for this canvas surface. */
 	readonly caustic?: {
 		readonly surface?: CausticSurface;
@@ -100,6 +109,13 @@ export type G3StageStats = {
 	refusedSolids: readonly string[];
 	last: Omit<TracePass, 'radiance'> | null;
 	textureBytes: number;
+	/** Epoch of the overlay currently shown, or null. */
+	shownEpoch: string | null;
+	/** Frames on which a valid overlay was presented. */
+	presentationFrames: number;
+	/** Frames where a stale overlay reached presentation before the fail-closed hide. */
+	wrongEpochPresentations: number;
+	lastPresentedAt: number | null;
 	/** Present only when the stage was created with an opt-in caustic binding. */
 	caustic?: CausticBindingStatus;
 };
@@ -182,6 +198,10 @@ function initialStageStats(): G3StageStats {
 		refusedSolids: [],
 		last: null,
 		textureBytes: 0,
+		shownEpoch: null,
+		presentationFrames: 0,
+		wrongEpochPresentations: 0,
+		lastPresentedAt: null,
 	};
 }
 
@@ -241,13 +261,49 @@ export function createG3Stage(options: G3StageOptions) {
 	let disposed = false;
 	const refusedSolids = createRefusedSolidTracker();
 	const stats = initialStageStats();
+	const epochProbe = createPresentationEpochProbe('g3');
+	let lastPresentationSignature = '';
 
 	function hide() {
 		if (shown === null && !overlay.visible) return;
 		shown = null;
 		overlay.visible = false;
 		stats.shown = false;
+		stats.shownEpoch = null;
 		options.invalidate();
+	}
+
+	/** One shared per-frame epoch check: a stale overlay is caught and hidden before the draw. */
+	function observePresentation(): void {
+		if (disposed) return;
+		const current = epochKey(options.client.epoch());
+		const presented = overlay.visible && shown !== null;
+		const shownEpoch = shown === null ? null : epochKey(shown.epoch);
+		const at = performance.now();
+		const wrong = epochProbe.observe({
+			surface: 'g3',
+			presented,
+			shownEpoch,
+			currentEpoch: current,
+			at,
+		});
+		if (wrong) hide();
+		const probe = epochProbe.stats();
+		stats.presentationFrames = probe.presentedFrames;
+		stats.wrongEpochPresentations = probe.wrongEpochFrames;
+		stats.shownEpoch = overlay.visible && shown !== null ? shownEpoch : null;
+		stats.lastPresentedAt = probe.lastPresentedAt;
+		const signature = `${presented}|${shownEpoch}|${wrong}`;
+		if (signature !== lastPresentationSignature || wrong) {
+			lastPresentationSignature = signature;
+			options.onPresentation?.({
+				at,
+				presented,
+				shownEpoch,
+				currentEpoch: current,
+				wrongEpoch: wrong,
+			});
+		}
 	}
 
 	const causticConsumer: CausticPresentationConsumer = {
@@ -357,6 +413,7 @@ export function createG3Stage(options: G3StageOptions) {
 			};
 			overlay.visible = true;
 			stats.shown = true;
+			stats.shownEpoch = epochKey(outcome.epoch);
 			stats.published++;
 			const { radiance: _r, ...rest } = outcome.pass;
 			stats.last = rest;
@@ -387,6 +444,14 @@ export function createG3Stage(options: G3StageOptions) {
 		 * new job after the view has rested.
 		 */
 		frame() {
+			if (disposed) return;
+			try {
+				this.frameBody();
+			} finally {
+				observePresentation();
+			}
+		},
+		frameBody() {
 			if (disposed) return;
 			if (options.renderer) {
 				const currentRenderer = options.renderer();

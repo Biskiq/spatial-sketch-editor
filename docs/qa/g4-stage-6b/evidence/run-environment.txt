@@ -1,0 +1,9 @@
+date_utc: 2026-12-19T14:55:01Z
+os: macOS 15.8.2 (24H232)
+kernel: Darwin 24.6.0 arm64
+hardware_model: Mac14,2
+chip: Apple M2
+physical_memory_bytes: 17179869184
+node: v26.7.0
+git_commit: 398202d2cf04a1ae4530620d61ec9865fbab8804
+git_branch: feat/g4-stage-6b-ws0-qualification

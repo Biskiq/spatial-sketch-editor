@@ -24,6 +24,7 @@
 	import { onDestroy, type Snippet } from 'svelte';
 	import CanvasCameraProbe from './CanvasCameraProbe.svelte';
 	import CanvasCapture from './CanvasCapture.svelte';
+	import CanvasQualification from './CanvasQualification.svelte';
 	import { PCFShadowMap } from 'three';
 	import type { WebGPURenderer } from 'three/webgpu';
 	import { CANVAS_TONE_MAPPING, type RendererBackend, type RendererSurface } from './renderer-backend';
@@ -84,6 +85,7 @@
 	const toneMapping = $derived(response.kind === 'calibrated' ? CANVAS_TONE_MAPPING : SPATIAL_TONE_MAPPING);
 
 	const rendererState = provideCanvasRendererState();
+	rendererState.surface = surface;
 	/** Stable for this host; a replacement canvas advances only this owner. */
 	const viewOwner =
 		typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -186,6 +188,29 @@
 		rendererState.opticalCoordinator?.noteInput();
 	}
 
+	if (import.meta.env.DEV) {
+		// Read-only qualification view of this host's lifecycle and presentation counters.
+		const hostRead = () => ({
+			surface,
+			phase: snapshot.phase,
+			attempt: snapshot.attempt,
+			generation: snapshot.generation,
+			backend: snapshot.backend,
+			failure: snapshot.failure,
+			episodeLosses: snapshot.episodeLosses,
+			presentedFrames: rendererState.presentedFrames,
+			lastPresentedAt: rendererState.lastPresentedAt,
+			dataPhase: host?.dataset.phase ?? null,
+			dataBackend: host?.dataset.backend ?? null
+		});
+		const registry = ((globalThis as { __biskiqCanvasHosts?: Record<string, () => unknown> })
+			.__biskiqCanvasHosts ??= {});
+		registry[surface] = hostRead;
+		onDestroy(() => {
+			if (registry[surface] === hostRead) delete registry[surface];
+		});
+	}
+
 	function createRenderer(canvas: HTMLCanvasElement): never {
 		const generationOwner = createRendererGeneration({
 			canvas,
@@ -193,7 +218,11 @@
 			attempt,
 			surface,
 			onChange: ownerChanged,
-			onPresented: () => rendererState.opticalCoordinator?.notePresentation()
+			onPresented: () => {
+				rendererState.presentedFrames += 1;
+				rendererState.lastPresentedAt = performance.now();
+				rendererState.opticalCoordinator?.notePresentation();
+			}
 		});
 		currentRenderer = generationOwner.renderer;
 		currentPresenter = generationOwner.presenter;
@@ -243,6 +272,7 @@
 					<CanvasCameraProbe {surface} />
 					{#if import.meta.env.DEV}
 						<CanvasCapture {surface} />
+						<CanvasQualification {surface} />
 					{/if}
 				{/if}
 			</Canvas>
