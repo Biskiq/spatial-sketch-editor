@@ -58,8 +58,8 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
   graded scene, with the pixel-withholding/visual-convergence gate added to WS1/WS4/WS7.
 - **WS3 (resident generation and publication):** Implemented in the scene host, controller,
   publication binding, trace host and shared shading memo; see [`ws3-evidence.md`](ws3-evidence.md).
-  Use `startTelemetry()` to read coordinator and caustic events (now including generation
-  `installed`/`released` events), the optical snapshot's `transfers` counters
+  Use `startTelemetry()` to read coordinator and caustic events (controller `published`/
+  `released` events carry `generationId`/`residentBytes`), the optical snapshot's `transfers` counters
   (`requestBytes`/`responseBytes` plus DEV-only `requestSchemaBytes`/`responseSchemaBytes`),
   `causticStats` (`generationId`, `residentBytes`, `releasedGenerations`, `releaseRequests`,
   `shadingMemo`), `g3Stats().shadingMemo`, and `publicationBuilds`/`publicationReuses` on binding

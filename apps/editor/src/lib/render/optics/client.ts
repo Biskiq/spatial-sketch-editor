@@ -256,6 +256,23 @@ export function createWorldOpticalQueries(
 	 * obsolete epoch, or from geometry that became incomplete meanwhile, is
 	 * delivered: progress included.
 	 */
+	/** Release a resident generation if a delivered outcome is discarded as stale/unfit. */
+	async function discardResidentOutcome(value: unknown, at: Epoch): Promise<void> {
+		if (!value || typeof value !== 'object') return;
+		const outcome = value as {
+			readonly status?: unknown;
+			readonly generation?: { readonly generationId?: unknown };
+		};
+		if (outcome.status !== 'published') return;
+		const generationId = outcome.generation?.generationId;
+		if (typeof generationId !== 'string' || generationId.length === 0) return;
+		try {
+			await releaseCausticGeneration(generationId, at);
+		} catch {
+			// Worker cleanup on cancel/next job/snapshot is the fallback.
+		}
+	}
+
 	async function work<O extends { status: string; epoch: Epoch }>(
 		recipe: Recipe,
 		job: unknown,
@@ -287,10 +304,16 @@ export function createWorldOpticalQueries(
 					if (fit()) progress?.(value.outcome);
 				},
 			);
-			if (stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
+			if (stale(expected, combined)) {
+				await discardResidentOutcome(outcome, expected);
+				return refused('superseded', 'obsolete-acceptance');
+			}
 			// Geometry that became incomplete during the job makes the reply unfit, as for queries.
 			const lost = incompleteGeometry();
-			if (lost !== null) return refused('superseded', 'incomplete-world:' + lost);
+			if (lost !== null) {
+				await discardResidentOutcome(outcome, expected);
+				return refused('superseded', 'incomplete-world:' + lost);
+			}
 			return outcome;
 		} catch {
 			rejectedJobs++;

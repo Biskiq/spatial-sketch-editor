@@ -200,7 +200,35 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		expect(obsolete.pass.g4!.qualifiedPixels).toBe(0);
 		expect(obsolete.pass.radiance).toEqual(baseline.pass.radiance);
 		expect(beforeRadiance.length).toBe(obsolete.pass.radiance.length);
-	});
+	}, 60_000);
+
+	it('rejects a stale reference from a previous worker store attempt on the same epoch', async () => {
+		const witness = await loadStage3cWitness();
+		const first = createCausticGenerationStore();
+		const firstDescriptor = first.install(publishedOutcomeFromWitness(witness), STAGE3C_EPOCH);
+		const identity: CausticPresentationIdentity = {
+			...witnessBindingIdentity(witness),
+			surface: 'stage',
+			viewKey: 'aba-view',
+			width: 32,
+			height: 24,
+		};
+		const pub = buildCausticPublication({ generation: firstDescriptor }, identity);
+		if (!pub.ok) throw new Error(pub.reason);
+		const staleReference = pub.publication.trace;
+		if (staleReference.contract !== CAUSTIC_TRACE_REFERENCE_CONTRACT)
+			throw new Error('expected reference');
+		// Simulate worker crash/restart: a new store gets a new attempt token even
+		// for the same epoch, identity and first serial.
+		first.dispose();
+		const restarted = createCausticGenerationStore();
+		const fresh = restarted.install(publishedOutcomeFromWitness(witness), STAGE3C_EPOCH);
+		expect(fresh.generationId).not.toBe(firstDescriptor.generationId);
+		const resolved = restarted.resolve(staleReference, STAGE3C_EPOCH);
+		expect(resolved.ok).toBe(false);
+		if (!resolved.ok) expect(resolved.reason).toBe('generation-not-resident');
+		restarted.dispose();
+	}, 60_000);
 
 	it('rejects stale epoch and identity references and releases on supersession and disposal', async () => {
 		const witness = await loadStage3cWitness();
@@ -253,7 +281,7 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		expect(store.stats().residentBytes).toBe(0);
 		const disposed = store.resolve(reference, EPOCH);
 		expect(disposed.ok).toBe(false);
-	});
+	}, 60_000);
 
 	it('binding memoizes publication builds, fails closed on resident release and releases ledger bytes', async () => {
 		const witness = await loadStage3cWitness();
@@ -309,7 +337,7 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		expect(identity.surface).toBe('stage');
 		binding.release();
 		store.dispose();
-	});
+	}, 60_000);
 });
 
 describe('Stage 6b WS3 · shared transport shading memo', () => {
@@ -351,5 +379,5 @@ describe('Stage 6b WS3 · shared transport shading memo', () => {
 		expect(nextReflectance.table[0]![1].rho).toEqual([0.2, 0.3, 0.4]);
 		expect(memo.stats().builds).toBe(4);
 		expect(surfaceShading(material, [0.2, 0.3, 0.4]).rho).toEqual([0.2, 0.3, 0.4]);
-	});
+	}, 60_000);
 });

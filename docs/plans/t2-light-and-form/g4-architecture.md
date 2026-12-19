@@ -699,10 +699,12 @@ The scene host owns the caustic generation store; main owns only descriptors and
   composition. No field or mesh bytes cross main per tile. Inline trace input remains supported
   for witnesses and comparison.
 - Generation lifetime is explicit: release on the next caustic job start, on a committed worker
-  snapshot, on controller supersession/cancellation/disposal, and on worker disposal. Release
-  drops the entry, invalidates cached providers and runtimes, and releases the shared capacity
-  charge. Epoch and identity are checked at install and resolve; an obsolete reference fails
-  closed to the no-G4 baseline with explicit labels and cannot publish light.
+  snapshot, on controller supersession/cancellation/disposal, on a refused/cancelled completed
+  delivery, and on worker disposal. Generation IDs include a per-store attempt token so a stale
+  reference cannot match a restarted worker's fresh generation on the same epoch (ABA). Release
+  drops the entry, invalidates cached providers and runtimes, and the client/binding releases the
+  shared capacity charge. Epoch and identity are checked at install and resolve; an obsolete
+  reference fails closed to the no-G4 baseline with explicit labels and cannot publish light.
 - Publication builds are memoized by request, generation, view and presentation identity, and
   memo reuse re-checks generation liveness first. The resident publication is charged to the
   shared capacity ledger at the descriptor residency size. Transport shading is memoized by roots

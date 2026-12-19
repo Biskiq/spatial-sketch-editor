@@ -132,10 +132,24 @@ function runtimeOptionsKey(options: RuntimeOptions): string {
 	].join('|');
 }
 
+/**
+ * Unique per store/realm attempt. A crashed and restarted worker has a new
+ * attempt token, so a stale reference from the old worker cannot match the
+ * fresh generation 1 for the same epoch and identity (ABA).
+ */
+function storeAttemptToken(): string {
+	const crypto = globalThis.crypto;
+	if (crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID().slice(0, 8);
+	return Math.floor(Math.random() * 0xffffffff)
+		.toString(16)
+		.padStart(8, '0');
+}
+
 export type CausticGenerationStore = ReturnType<typeof createCausticGenerationStore>;
 
 export function createCausticGenerationStore(observer?: (event: CausticGenerationEvent) => void) {
 	const entries = new Map<string, Entry>();
+	const attempt = storeAttemptToken();
 	let serial = 0;
 	let installed = 0;
 	let released = 0;
@@ -266,7 +280,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			bindings: payload.bindings,
 		});
 		const bytes = residentPayloadBytes + estimateCausticPublicationBytes(reflectance);
-		const generationId = `g4g/${epochKeyOf(epoch)}/${++serial}`;
+		const generationId = `g4g/${attempt}/${epochKeyOf(epoch)}/${++serial}`;
 		const epochKey = epochKeyOf(epoch);
 		const provisional =
 			readback.causticStatus === 'provisional' || readback.fieldStatus === 'provisional';

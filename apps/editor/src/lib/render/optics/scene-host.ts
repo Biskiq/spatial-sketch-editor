@@ -63,9 +63,10 @@ const META: PayloadPageMeta = {
 };
 
 /** Emit a payload; a live token whose page cannot be sent fails, so its slot is freed. */
-function emit(context: BoundedProductContext, value: unknown, final: boolean): void {
-	if (!context.emitPayload(value, META, final) && !context.signal.aborted)
-		throw new Error('payload-emit-failed');
+function emit(context: BoundedProductContext, value: unknown, final: boolean): boolean {
+	if (context.emitPayload(value, META, final)) return true;
+	if (!context.signal.aborted) throw new Error('payload-emit-failed');
+	return false;
 }
 
 const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -78,9 +79,16 @@ function input<T>(context: BoundedProductContext): T {
 export function createSceneHost(observers: SceneHostObservers = {}) {
 	const scene = new OpticalScene();
 	const diffuse = createDiffuseHost(scene);
-	const generations = createCausticGenerationStore((event) =>
-		observers.onCausticGeneration?.(event),
-	);
+	/** Last caustic generation delivered by token id, for cancelled-delivery cleanup. */
+	const deliveredGenerations = new Map<number, string>();
+	const generations = createCausticGenerationStore((event) => {
+		if (event.event === 'released') {
+			for (const [tokenId, generationId] of deliveredGenerations) {
+				if (generationId === event.generationId) deliveredGenerations.delete(tokenId);
+			}
+		}
+		observers.onCausticGeneration?.(event);
+	});
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
 	});
@@ -293,8 +301,12 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 			}
 			let outcome: CausticResidentOutcome;
 			if (produced.status === 'published') {
-				// The full payload stays here; main receives only the small descriptor.
+				// The full payload stays here; main receives the descriptor and small outcome metadata.
 				const descriptor = generations.install(produced, epoch);
+				if (context.signal.aborted || token.stopped || !scene.current(epoch)) {
+					generations.release(descriptor.generationId, 'delivery-obsolete');
+					return;
+				}
 				outcome = {
 					status: 'published',
 					epoch: produced.epoch,
@@ -306,9 +318,16 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 					maxCasterRoughness: produced.maxCasterRoughness,
 					report: produced.report,
 				};
-			} else {
-				outcome = produced;
+				let delivered = false;
+				try {
+					delivered = emit(context, { outcome }, true);
+				} finally {
+					if (delivered) deliveredGenerations.set(token.id, descriptor.generationId);
+					else generations.release(descriptor.generationId, 'delivery-failed');
+				}
+				return;
 			}
+			outcome = produced;
 			emit(context, { outcome }, true);
 		} catch {
 			if (!context.signal.aborted)
@@ -373,7 +392,11 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 		}
 	}
 
-	const options = { integrateSnapshot, requestProduct } as const;
+	const onCompletedTokenCancelled = (tokenId: number): void => {
+		const generationId = deliveredGenerations.get(tokenId);
+		if (generationId !== undefined) generations.release(generationId, 'delivery-cancelled');
+	};
+	const options = { integrateSnapshot, requestProduct, onCompletedTokenCancelled } as const;
 	return {
 		options,
 		host: () => {

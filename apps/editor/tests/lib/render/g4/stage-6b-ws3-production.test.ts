@@ -159,7 +159,7 @@ describe('Stage 6b WS3 · production resident generation path', () => {
 					(event) =>
 						event.event === 'released' &&
 						event.generationId === oldGenerationId &&
-						(event.reason === 'superseded' || event.reason === 'controller-release'),
+						event.reason === 'controller-release',
 				),
 			).toBe(true);
 			expect(events.at(-1)!.stats.resident).toBe(0);
@@ -237,12 +237,57 @@ describe('Stage 6b WS3 · production resident generation path', () => {
 							(event) =>
 								event.event === 'released' &&
 								event.generationId === secondId &&
-								(event.reason === 'controller-release' || event.reason === 'worker-disposed'),
+								event.reason === 'controller-release',
 						),
 				'dispose release',
 			);
 			expect(state.generationEvents().at(-1)!.stats.resident).toBe(0);
 			expect(state.controller.stats().releasedGenerations).toBeGreaterThanOrEqual(2);
+		} finally {
+			state.dispose();
+		}
+	}, 120_000);
+
+	it('releases a resident generation when a completed outcome is refused during cancellation', async () => {
+		const state = setup();
+		try {
+			await state.settle();
+			const worker = state.worker();
+			const clientHandler = worker.onmessage;
+			expect(clientHandler).toBeTruthy();
+			let hold = true;
+			const held: MessageEvent<unknown>[] = [];
+			worker.onmessage = (event) => {
+				if (hold) held.push(event as MessageEvent<unknown>);
+				else clientHandler?.call(worker, event);
+			};
+			state.frame();
+			await until(
+				() => state.generationEvents().some((event) => event.event === 'installed'),
+				'installed generation before cancellation',
+			);
+			// Make D1 unsettled and read a frame: the controller aborts the in-flight
+			// caustic job before its completed response reaches main.
+			state.unsettle();
+			state.frame();
+			await until(
+				() =>
+					state
+						.generationEvents()
+						.some(
+							(event) =>
+								event.event === 'released' && event.reason === 'delivery-cancelled',
+						),
+				'cancelled-delivery release',
+			);
+			hold = false;
+			for (const event of held.splice(0)) clientHandler?.call(worker, event);
+			await until(
+				() => state.controller.stats().staleRejected >= 1,
+				'controller stale rejection after held reply',
+			);
+			expect(state.generationEvents().at(-1)!.stats.resident).toBe(0);
+			expect(state.generationEvents().at(-1)!.stats.residentBytes).toBe(0);
 		} finally {
 			state.dispose();
 		}

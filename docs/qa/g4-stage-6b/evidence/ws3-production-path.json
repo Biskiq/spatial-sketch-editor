@@ -1,7 +1,7 @@
 {
   "workStream": "G4 Stage 6b WS3 · Resident Generation and Publication",
-  "generatedAtUtc": "2026-12-19T18:17:31.588Z",
-  "sourceCommit": "0d4d4131233710d855c3378c96b05e7e2f9232ab",
+  "generatedAtUtc": "2026-12-19T18:35:27.231Z",
+  "sourceCommit": "5baf8676f45d58210c06b48d198f452bdf06a226",
   "sourceBranch": "feat/g4-stage-6b-ws3-resident-generation",
   "hardwareQualification": {
     "m2Run": false,
@@ -20,9 +20,9 @@
     "publication": {
       "descriptor": {
         "contract": "g4-caustic-trace-reference/v1",
-        "generationId": "g4g/world:1:0:0:0/1",
+        "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
         "epochKey": "world:1:0:0:0",
-        "publicationVersion": "53606e641fb46ef8",
+        "publicationVersion": "b42a67c5cccd4549",
         "qualified": true,
         "diagnostic": false,
         "labels": [
@@ -36,7 +36,7 @@
       },
       "firstFrame": {
         "state": "valid",
-        "publicationVersion": "53606e641fb46ef8",
+        "publicationVersion": "b42a67c5cccd4549",
         "publicationBuilds": 1,
         "publicationReuses": 0
       },
@@ -50,14 +50,14 @@
         "failed": 0,
         "staleRejected": 0,
         "running": false,
-        "generationId": "g4g/world:1:0:0:0/1",
+        "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
         "residentBytes": 2894998,
         "releasedGenerations": 0,
         "releaseRequests": 0,
         "shadingMemo": {
           "builds": 1,
           "reuses": 4,
-          "key": "1\u0000[\"f817f0ba-bddb-446c-8d1d-bc3419e08ee5\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"02abc8df-e5e6-474b-855f-b7d287e405c2\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
+          "key": "1\u0000[\"3b3403b5-ea9e-4e3c-bb4a-6fc93cccea6a\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"41647521-2555-4170-bd80-d5b509c22138\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
         },
         "lastStatus": "published",
         "lastReason": null
@@ -71,7 +71,7 @@
         "reconstruction": {
           "selected": "identity",
           "reason": "neumann-identity-disagreement-exceeds-bound",
-          "patchRelativeL1": 0.19697361553727497,
+          "patchRelativeL1": 0.26938665059747346,
           "bound": 0.08
         },
         "labels": [
@@ -85,18 +85,18 @@
         "responseBytes": 0,
         "pages": 1,
         "requestSchemaBytes": 940,
-        "responseSchemaBytes": 10223,
+        "responseSchemaBytes": 10229,
         "requestTotalBytes": 940,
-        "responseTotalBytes": 10223
+        "responseTotalBytes": 10229
       },
       "workerGenerationEvents": [
         {
           "event": "installed",
-          "generationId": "g4g/world:1:0:0:0/1",
+          "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/world:1:0:0:0/1",
+            "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
             "residentBytes": 2894998,
             "installed": 1,
@@ -120,7 +120,7 @@
       "shadingMemo": {
         "builds": 1,
         "reuses": 16,
-        "key": "1\u0000[\"f817f0ba-bddb-446c-8d1d-bc3419e08ee5\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"02abc8df-e5e6-474b-855f-b7d287e405c2\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
+        "key": "1\u0000[\"3b3403b5-ea9e-4e3c-bb4a-6fc93cccea6a\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"41647521-2555-4170-bd80-d5b509c22138\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
       }
     },
     "tileTrace": {
@@ -130,7 +130,7 @@
           "key": "ws3-tile-0",
           "status": "pass",
           "ownedPixels": 170,
-          "publicationVersion": "53606e641fb46ef8",
+          "publicationVersion": "b42a67c5cccd4549",
           "labels": [
             "caustic-omitted",
             "closure-diffuse-only",
@@ -150,7 +150,7 @@
           "key": "ws3-tile-1",
           "status": "pass",
           "ownedPixels": 170,
-          "publicationVersion": "53606e641fb46ef8",
+          "publicationVersion": "b42a67c5cccd4549",
           "labels": [
             "caustic-omitted",
             "closure-diffuse-only",
@@ -170,7 +170,7 @@
           "key": "ws3-tile-2",
           "status": "pass",
           "ownedPixels": 170,
-          "publicationVersion": "53606e641fb46ef8",
+          "publicationVersion": "b42a67c5cccd4549",
           "labels": [
             "caustic-omitted",
             "closure-diffuse-only",
@@ -190,7 +190,7 @@
           "key": "ws3-tile-3",
           "status": "pass",
           "ownedPixels": 170,
-          "publicationVersion": "53606e641fb46ef8",
+          "publicationVersion": "b42a67c5cccd4549",
           "labels": [
             "closure-diffuse-only",
             "closure-directional-coupling",
@@ -211,35 +211,35 @@
         "requestBytes": 0,
         "responseBytes": 193536,
         "pages": 4,
-        "requestSchemaBytes": 19052,
-        "responseSchemaBytes": 9613,
-        "requestTotalBytes": 19052,
-        "responseTotalBytes": 203149
+        "requestSchemaBytes": 19088,
+        "responseSchemaBytes": 9617,
+        "requestTotalBytes": 19088,
+        "responseTotalBytes": 203153
       },
       "controllerStats": {
-        "generationId": "g4g/world:1:0:0:0/1",
+        "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
         "residentBytes": 2894998,
         "shadingMemo": {
           "builds": 1,
           "reuses": 16,
-          "key": "1\u0000[\"f817f0ba-bddb-446c-8d1d-bc3419e08ee5\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"02abc8df-e5e6-474b-855f-b7d287e405c2\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
+          "key": "1\u0000[\"3b3403b5-ea9e-4e3c-bb4a-6fc93cccea6a\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"41647521-2555-4170-bd80-d5b509c22138\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
         }
       },
       "note": "Worker generation resolver/reuse totals after these tiles are recorded on the release event stats below (resolverCalls/resolverHits/runtimeBuilds/runtimeReuses)."
     },
     "lifecycle": {
-      "oldGenerationId": "g4g/world:1:0:0:0/1",
+      "oldGenerationId": "g4g/0aedcdd3/world:1:0:0:0/1",
       "withheldState": "absent",
       "releaseRequests": 1,
       "releasedGenerations": 1,
       "events": [
         {
           "event": "installed",
-          "generationId": "g4g/world:1:0:0:0/1",
+          "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/world:1:0:0:0/1",
+            "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
             "residentBytes": 2894998,
             "installed": 1,
@@ -253,7 +253,7 @@
         },
         {
           "event": "released",
-          "generationId": "g4g/world:1:0:0:0/1",
+          "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
           "reason": "controller-release",
           "stats": {
             "resident": 0,
@@ -289,10 +289,10 @@
     },
     "referenceTrace": {
       "binaryBytes": 0,
-      "schemaBytes": 3520,
-      "totalBytes": 3520
+      "schemaBytes": 3529,
+      "totalBytes": 3529
     },
-    "referenceReductionFactor": 28.1,
+    "referenceReductionFactor": 28,
     "referenceBinaryBytes": 0,
     "descriptorResidentBytes": 171544
   }
