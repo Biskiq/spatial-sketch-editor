@@ -25,12 +25,13 @@ from their coarse parent), `tests/lib/render/i2-display-components.test.ts`
 
 ## Run
 
+For new runs use explicit `webgpu` only. The historical runner defaults to both backends.
+The browser step requires [automation authorization](../../README.md#browser-qa-policy).
 From `apps/editor`:
 
 ```sh
 npx vitest run tests/e2e/i2-qualification/hall.test.ts
 node tests/e2e/i2-qualification/mounted.mjs <evidence-directory> webgpu
-node tests/e2e/i2-qualification/mounted.mjs <evidence-directory> webgl2
 ```
 
 `mounted.mjs` serves the page with its own Vite config on port 5389 and drives

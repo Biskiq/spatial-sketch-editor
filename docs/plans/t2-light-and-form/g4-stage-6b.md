@@ -33,6 +33,14 @@ Classification used throughout:
 
 ## 1. Product policy for Stage 6b
 
+**Subsequent owner decision · [WebGPU only](../../reference/rendering.md#one-renderer-one-generation).**
+Retire the WebGL2 arm of WS0, W7/I2/F12, WS5/U9/U11 and WS7, including the C5 pressure sweep,
+responsiveness comparison, visual captures and dual-backend exit. Mark it superseded in any
+in-flight plan or register. Preserve original observations and advisor inputs. Require the actual
+initialized WebGPU backend in both hosts. Missing device evidence remains open. No P1–P6,
+independent reference, H8 audit, pressure, loss, explicit optical fallback or live acceptance
+test on WebGPU is waived. Host retirement is separate engineering.
+
 Owner directions, 2026-12-18; P5's memory configuration settled the same day. These are settled. The plan resolves what follows from them.
 
 | ID | Policy | Consequence for the plan |
@@ -47,7 +55,7 @@ Owner directions, 2026-12-18; P5's memory configuration settled the same day. Th
 ## 2. Principal findings
 
 1. **6a proved CPU and contract integration, not the product.** These are all open, and all
-   mandatory: production canvases booted on WebGPU or WebGL2 (I2), live-pixel acceptance (F12),
+   mandatory: production canvases booted on WebGPU (I2), live-pixel acceptance (F12),
    measured capacity and scheduling (U9, U11), Hall-scale adoption (D10, H5), independent audit
    (H8), no isolated laboratory renderer (I4), and witness promotion (I6). 6a named each one, so
    none was lost.
@@ -123,7 +131,7 @@ Owner directions, 2026-12-18; P5's memory configuration settled the same day. Th
 
 | Obligation | Source | State at `d66f4e0a3` | 6b class |
 | --- | --- | --- | --- |
-| Live Stage and detached Preview, WebGPU and forced WebGL2, live-pixel acceptance | I2, F12, W7 | Canvases not booted | Mandatory |
+| Live Stage and detached Preview, verified WebGPU, live-pixel acceptance | I2, F12, W7 | Canvases not booted | Mandatory |
 | Dielectric casters, D1 refractive partition, mixed metal and glass | P1, commission, W1, W4, W7 | Scene-wide withholding | Mandatory + correction |
 | Sky through refractive casters (`L_sky S⁺`) | P1, P6; programme goal (frosted pane); ADR §5 owner | `untransported-sky` | Mandatory |
 | Navigation world term | Commission, ADR, P6 | Absent | Correction |
@@ -202,7 +210,7 @@ another.
 | K · CPU contract | Node/Vitest, fixed seeds | Laws, ownership, ordering, determinism, refusal | Memory, frame time, pixels, backend behaviour |
 | S · CPU statistical | Node, independent streams, separate reference | Expectation, bias, variance, discretization, calibration | Device behaviour |
 | P · Production pipeline | Booted Stage and detached Preview, production bindings (I4) | Ownership mask, wrong-epoch frames, composition, per-term linear and graded images | Statistical accuracy beyond S |
-| D · Physical device | Apple M2 floor tier, WebGPU and WebGL2 | Responsiveness, memory and pressure, adoption, visual acceptance | Correctness without K, S and P |
+| D · Physical device | Apple M2 floor tier, WebGPU | Responsiveness, memory and pressure, adoption, visual acceptance | Correctness without K, S and P |
 | D-sim · Simulated pressure | M2 with lowered budget or injected eviction | Admission, degradation, eviction and recovery behaviour | Performance of weaker hardware |
 
 The separations that matter here:
@@ -224,7 +232,7 @@ The separations that matter here:
 | Dielectric ownership | S, P | Witnesses W1–W7 ([adjudication](./g4-stage-6b-adjudication.md#witnesses-for-ws1)) | Tagged full-path reference | All pass; advisor figures reproduced before reliance |
 | Direction, spectral, path classes | S, P | Stage 4 fixtures on production bindings; dispersive lens | Per-class normalized RMS, sentinels, prism order | Spectral-first defaults qualified live |
 | Diffuse field regression | S | D1 scenes with and without glass | D1/D2 RMS, LF5 sealed, P7 | Unchanged without glass; gates met with glass |
-| Integration | K, P, D | Cabinet, Hall, Grand Hall, exhibition | Stale installs, leases, motion solves, wrong-epoch first-draw frame probe | Zero on both backends |
+| Integration | K, P, D | Cabinet, Hall, Grand Hall, exhibition | Stale installs, leases, motion solves, wrong-epoch first-draw frame probe | Zero on WebGPU |
 | Capacity (U9) | D, D-sim | Grand Hall with caustic witness; exhibition | §5.4 selection protocol; measured phase timelines | Budget selected and admitted predictably; rollbacks shown under D-sim |
 | Responsiveness (U11) | D | Hall and exhibition during orbit, gesture and edit bursts | §5.3 targets, paired against a G4-off control | Targets met |
 | Adoption (D10, H5) | D | Cabinet, Hall | ≥8 AB/BA pairs per consequential edit; paired 95% | Measured |
@@ -234,8 +242,7 @@ The separations that matter here:
 
 ### 5.3 Responsiveness and continuity targets
 
-These are adopted as the initial qualification targets. Each is measured on the M2, on both
-backends, paired against the same journey with G4 off.
+These are adopted as the initial qualification targets. Each is measured on the M2, on WebGPU, paired against the same journey with G4 off.
 
 | Target | Threshold |
 | --- | --- |
@@ -275,7 +282,7 @@ The budget comes out of this procedure. It is not chosen in advance.
    - D1 fine pages: display quality
 
    Value is measured on the qualification metrics, not on proxies.
-4. **Floor-tier envelope.** On the M2, sweep the shared budget in 64 MiB steps on both backends.
+4. **Floor-tier envelope.** On the M2, sweep the shared budget in 64 MiB steps on WebGPU.
    Measure the §5.3 targets plus system pressure: renderer and GPU process footprint, GC pause
    distribution and OS memory pressure. Then:
    - The **knee** is the first step at which any §5.3 target fails, OS pressure reaches WARN, swap
@@ -327,6 +334,12 @@ transitions, withholding integrity and recovery, never for physical ceilings.
   samples (ADR §4).
 
 ## 6. Workstreams
+
+**Dispatch on verified WebGPU alone.** Apply [§1](#1-product-policy-for-stage-6b) to every row.
+The original backend wording in WS0 and WS7 below records the earlier scope. For WS0 run
+Stage and detached Preview on WebGPU. For WS7 require both hosts on WebGPU, including the
+graded-frame visual convergence and G3 pixel-withholding gates. Keep the remaining work and
+evidence in each row. Neither row orders a forced fallback run.
 
 | WS | Content | Class | Depends on | Effort | Agent tier |
 | --- | --- | --- | --- | --- | --- |
@@ -419,7 +432,7 @@ Not built in 6b:
 | Shared accounting; no family holds a private allowance; gain-only and camera reuse classes | ADR §7; `optics/capacity.ts` |
 | With no retained solution, the explicit route | ADR §5 |
 | Neumann selected, Sinkhorn 1-hop comparator, IID law, Owen RQMC experimental | U2 (2b, 5c), 5c, 6a |
-| WebGPU primary; a WebGL2 advanced producer may be withheld with safe fallback | Constructive Optics README |
+| WebGPU only, with explicit optical admission and recovery | Constructive Optics README |
 | Inconclusive is never a pass; no gate weakening; no new mandatory external CI lane | Programme protocol |
 | Product policy P1–P6 | Owner, 2026-12-18 (§1) |
 
@@ -498,6 +511,6 @@ Each would be a change to accepted scope or architecture.
   designed or selected no estimator under audit.
 - **Closure.** Every §3 row is passed with evidence of its stated class, or recorded as an
   unresolved limit with its cause. Every gate is met or reported inconclusive with its cause. The
-  §5.3 targets hold on the M2 on both backends. The selected budget and its evidence are recorded in
+  §5.3 targets hold on the M2 on WebGPU. The selected budget and its evidence are recorded in
   the ADR. The Grand Hall shows caustics, or its withholding is recorded as an unresolved limit with
   measured cause. The owner accepts the live exhibition.

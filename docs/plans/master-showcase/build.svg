@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720"><title>Working through the arch with a pinned cut</title>
+<rect x="0" y="0" width="1280" height="720" fill="#f4f1e7" rx="0" stroke="none"/>
+<rect x="0" y="0" width="1280" height="56" fill="#162e22" rx="0" stroke="none"/>
+<text x="22" y="36" text-anchor="start" fill="#fffef9" font-family="Georgia,serif" font-size="25" font-weight="400">Biskiq</text>
+<text x="147" y="35" text-anchor="start" fill="#f4f1e7" font-family="Helvetica,Arial,sans-serif" font-size="16" font-weight="400">House of Impressions</text>
+<text x="440" y="35" text-anchor="start" fill="#e6c78d" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="700">World</text>
+<text x="540" y="35" text-anchor="start" fill="#fffef9" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="700">Experience</text>
+<path d="M436 52h54" fill="none" stroke="#e6c78d" stroke-width="3" stroke-linejoin="round" stroke-dasharray=""/>
+<text x="807" y="35" text-anchor="start" fill="#dce6d9" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="400">Saved</text>
+<defs><clipPath id="stage"><rect x="0" y="56" width="960" height="664"/></clipPath></defs>
+<rect x="0" y="56" width="960" height="664" fill="#dedaca" rx="0" stroke="none"/>
+<rect x="960" y="56" width="320" height="664" fill="#f4f1e7" rx="0" stroke="none"/>
+<rect x="0" y="56" width="960" height="62" fill="#f4f1e7" rx="0" stroke="none"/>
+<rect x="18" y="67" width="119" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="77.5" y="92" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">3D   ·   Salon</text>
+<rect x="165" y="67" width="100" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="215" y="92" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Solid</text>
+<rect x="268" y="67" width="100" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="318" y="92" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Material</text>
+<rect x="371" y="67" width="100" height="40" fill="#1d3b2a" rx="5" stroke="#1d3b2a"/>
+<text x="421" y="92" text-anchor="middle" fill="#fffef9" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Rendered</text>
+<rect x="499" y="67" width="167" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="582.5" y="92" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Cut   ·   2 pinned</text>
+<rect x="688" y="67" width="108" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="742" y="92" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Restore</text>
+<rect x="817" y="67" width="119" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="876.5" y="92" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Photograph</text>
+<g clip-path="url(#stage)">
+<path d="M0 460L450 363L960 460V720H0Z" fill="#bcb8a4" stroke="#526858" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L-300 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L-140 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L20 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L180 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L340 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L500 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L660 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L820 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L980 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L1140 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M460 360L1300 720" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M0 474H960" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M0 482H960" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M0 506H960" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M0 546H960" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M0 602H960" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M0 674H960" fill="none" stroke="#8d9281" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M0 118L240 184V480L0 583Z" fill="#c1c6b6" stroke="#1f3026" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M240 184H798V480H240Z" fill="#eae4d2" stroke="#1f3026" stroke-width="2" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M798 184L960 118V575L798 480Z" fill="#889887" stroke="#1f3026" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M266 480v-171a71 71 0 0 1 142 0v171Z" fill="#899785" stroke="#1d3b2a" stroke-width="2" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M278 480v-171a59 59 0 0 1 118 0" fill="none" stroke="#f4f1e7" stroke-width="2" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M286 437h122" fill="none" stroke="#f4f1e7" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M449 480v-171a71 71 0 0 1 142 0v171Z" fill="#899785" stroke="#1d3b2a" stroke-width="2" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M461 480v-171a59 59 0 0 1 118 0" fill="none" stroke="#f4f1e7" stroke-width="2" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M469 437h122" fill="none" stroke="#f4f1e7" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M632 480v-171a71 71 0 0 1 142 0v171Z" fill="#899785" stroke="#1d3b2a" stroke-width="2" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M644 480v-171a59 59 0 0 1 118 0" fill="none" stroke="#f4f1e7" stroke-width="2" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M652 437h122" fill="none" stroke="#f4f1e7" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M510 440L778 566L562 604L457 467Z" fill="#f8df9a" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-dasharray=""/>
+<path d="M449 480v-171a71 71 0 0 1 142 0v171" fill="none" stroke="#1d3b2a" stroke-width="5" stroke-linejoin="round" stroke-dasharray=""/>
+<circle cx="449" cy="310" r="7" fill="#fffef9" stroke="#1d3b2a" stroke-width="2"/>
+<circle cx="591" cy="310" r="7" fill="#fffef9" stroke="#1d3b2a" stroke-width="2"/>
+<path d="M449 308v-111M591 308v-111M449 208h142" fill="none" stroke="#1d3b2a" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray=""/>
+<rect x="472" y="187" width="96" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="520" y="212" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">1 420 mm</text>
+<path d="M56 579L507 673L910 577" fill="none" stroke="#1d3b2a" stroke-width="2" stroke-linejoin="round" stroke-dasharray="8 7"/>
+<rect x="27" y="155" width="160" height="40" fill="#1d3b2a" rx="5" stroke="#1d3b2a"/>
+<text x="107" y="180" text-anchor="middle" fill="#fffef9" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Inside   ·   Salon</text>
+<circle cx="585" cy="550" r="12" fill="#fffef9" stroke="#1d3b2a" stroke-width="2"/>
+<circle cx="585" cy="550" r="5" fill="#1d3b2a" stroke="#1d3b2a" stroke-width="2"/>
+<rect x="616" y="528" width="137" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="684.5" y="553" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Sun target</text>
+<rect x="151" y="642" width="660" height="56" fill="#162e22" rx="8" stroke="none"/>
+<text x="174" y="677" text-anchor="start" fill="#fffef9" font-family="Helvetica,Arial,sans-serif" font-size="16" font-weight="400">Salon     /     West wall     /     Opening 03      /     Face     ·     Room Unroll</text>
+</g>
+<text x="980" y="92" text-anchor="start" fill="#526858" font-family="Helvetica,Arial,sans-serif" font-size="12" font-weight="700">OPENING   /   WEST WALL</text>
+<text x="980" y="136" text-anchor="start" fill="#1f3026" font-family="Georgia,serif" font-size="26" font-weight="400">Courtyard arch</text>
+<text x="980" y="166" text-anchor="start" fill="#526858" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="400">Salon   ·   Ground floor</text>
+<path d="M980 187h280" fill="none" stroke="#babfaf" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<text x="980" y="232" text-anchor="start" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="400">Clear width</text>
+<rect x="1116" y="207" width="144" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="1188" y="232" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">1 420 mm</text>
+<text x="980" y="287" text-anchor="start" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="400">Spring line</text>
+<rect x="1116" y="262" width="144" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="1188" y="287" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">2 100 mm</text>
+<text x="980" y="342" text-anchor="start" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="400">Sill</text>
+<rect x="1116" y="317" width="144" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="1188" y="342" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">0 mm</text>
+<path d="M980 389h280" fill="none" stroke="#babfaf" stroke-width="1" stroke-linejoin="round" stroke-dasharray=""/>
+<text x="980" y="416" text-anchor="start" fill="#526858" font-family="Helvetica,Arial,sans-serif" font-size="12" font-weight="700">LIGHT   /   FIND SUNLIGHT</text>
+<text x="980" y="451" text-anchor="start" fill="#1f3026" font-family="Georgia,serif" font-size="22" font-weight="400">Across the floor</text>
+<text x="980" y="483" text-anchor="start" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="400">Target through both reveals</text>
+<text x="980" y="509" text-anchor="start" fill="#526858" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="400">Two times reach this point</text>
+<rect x="980" y="534" width="133" height="40" fill="#1d3b2a" rx="5" stroke="#1d3b2a"/>
+<text x="1046.5" y="559" text-anchor="middle" fill="#fffef9" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">17:42:37</text>
+<rect x="1124" y="534" width="136" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="1192" y="559" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">18:03:12</text>
+<text x="980" y="611" text-anchor="start" fill="#526858" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="400">Preview   ·   Natural sun</text>
+<rect x="980" y="651" width="104" height="40" fill="#fffef9" rx="5" stroke="#babfaf"/>
+<text x="1032" y="676" text-anchor="middle" fill="#1f3026" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Cancel</text>
+<rect x="1094" y="651" width="166" height="40" fill="#1d3b2a" rx="5" stroke="#1d3b2a"/>
+<text x="1177" y="676" text-anchor="middle" fill="#fffef9" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="600">Use this time</text>
+</svg>

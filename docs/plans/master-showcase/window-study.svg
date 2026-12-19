@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1380 868" width="1380" height="868">
+<title>The last wedge of sun — a value and aperture study</title>
+<desc>Two schematic frames show a small patch beyond a dark stool, then the same stool seen from the court. A braced gate and a section explain how the light gets there.</desc>
+<defs>
+ <linearGradient id="wall"><stop stop-color="#4c5145"/><stop offset=".68" stop-color="#aa976d"/><stop offset="1" stop-color="#dbba82"/></linearGradient>
+ <linearGradient id="ground" x2=".25" y2="1"><stop stop-color="#a57d53"/><stop offset=".8" stop-color="#62462f"/><stop offset="1" stop-color="#402f25"/></linearGradient>
+ <linearGradient id="air" x2="0" y2="1"><stop stop-color="#78877d"/><stop offset="1" stop-color="#d1c6a2"/></linearGradient>
+ <linearGradient id="depth"><stop stop-color="#1b2826"/><stop offset=".8" stop-color="#70563b"/><stop offset="1" stop-color="#98774a"/></linearGradient>
+ <pattern id="floor" width="36" height="20" patternUnits="userSpaceOnUse" patternTransform="skewX(-30) scale(1 .7)"><path d="M0 2L18 18 36 2" fill="none" stroke="#c6986d" stroke-width=".9"/></pattern>
+ <g id="seat">
+ <ellipse cx="1" cy="53" rx="57" ry="8" fill="#1e211a" opacity=".47"/>
+ <path d="M-32 0l-5 51h7l8-48M24 3l6 52h6L33 0M-12 0l-5 44h5L-4 0M20 0l4 45h5L28 0" fill="#271d17"/>
+ <path d="M-33 18l60 6M-31 24l59 6" stroke="#3f2a1c" stroke-width="4"/>
+ <path d="M-41-11l62-4 20 10v11l-65 5-17-11Z" fill="#281c17"/>
+ <path d="M-41-11l62-4 20 10-65 5Z" fill="#583323"/>
+ <path d="M21-15l20 10-65 5M33 6l3 49" stroke="#d59855" fill="none" stroke-width="2"/>
+ </g>
+ <clipPath id="frame"><rect width="640" height="360"/></clipPath>
+ <style>text{font:17px Helvetica,Arial,sans-serif;fill:#243e32}.title{font:35px Georgia,serif}.k{font:bold 14px Helvetica,Arial,sans-serif;letter-spacing:2px}.small{font-size:15px}.accent{fill:#87461f}</style>
+</defs>
+<rect width="1380" height="868" fill="#f5f0e3"/>
+<text class="title" x="36" y="54">The last wedge of sun</text>
+<text x="1344" y="52" class="k" text-anchor="end">M1   /   VALUE STUDIES     ·     NOT RENDERS</text>
+<g transform="translate(36 89)" clip-path="url(#frame)">
+ <rect width="640" height="360" fill="url(#wall)"/>
+ <path d="M0 126L432 155V202L0 185Z" fill="#68705a"/><path d="M0 131L432 160M8 184L432 201" stroke="#b4a077" stroke-width="3"/>
+ <path d="M0 185L432 202L640 252V360H0Z" fill="url(#ground)"/>
+ <path d="M0 194L432 209L640 265V360H0Z" fill="url(#floor)" opacity=".34"/>
+ <path d="M432 0H640V252L432 202Z" fill="#66543c"/>
+ <path d="M465 206V63Q475 7 520-5L640-15V244Z" fill="#d3b17b"/>
+ <path d="M485 201V66Q494 20 535 3L640-15V228Z" fill="url(#air)"/>
+ <path d="M485 171L545 147L565 146L640 127V228L485 201Z" fill="#67725d"/>
+ <path d="M561 0L566 215M485 86L640 73" stroke="#58543d" stroke-width="7"/>
+ <path d="M458 207L640 252M452 208L640 258" stroke="#ebc787" stroke-width="2"/>
+ <path d="M0 98L192 120L246 165V206L0 251Z" fill="#2d251c"/>
+ <path d="M0 139L205 156L246 165L36 166Z" fill="#b29970"/>
+ <path d="M0 149L192 160L152 162L0 159Z" fill="#39281b"/>
+ <path d="M227 200L222 277H207L204 202M0 185L75 180L55 345H0Z" fill="#201e17"/>
+ <path d="M232 273L460 231L429 285Z" fill="#ffd489"/>
+ <path d="M264 272L435 242L425 274Z" fill="#ffe1a4"/>
+ <path d="M243 270L419 278M324 257L431 264" stroke="#d5a05d" stroke-width="1"/>
+ <path d="M257 306L28 340L0 310L196 295Z" fill="#392818" opacity=".4"/>
+ <use href="#seat" transform="translate(249 247) scale(1.2)"/>
+ <path d="M0 0L49 0V360H0Z" fill="#19211c"/>
+</g>
+<g transform="translate(704 89)" clip-path="url(#frame)">
+ <rect width="640" height="360" fill="#6d7868"/>
+ <path d="M0 245L640 213V360H0Z" fill="#898776"/>
+ <path d="M0 285L640 253M0 340L640 308M67 360L365 231M448 360L489 215" stroke="#61655a" stroke-width="2"/>
+ <path d="M118 0H640V238L118 259Z" fill="#968d72"/>
+ <path d="M167 0H640V234L167 250Z" fill="#b8aa85"/>
+ <path d="M219 227V125C219-27 538-50 538 120V219Z" fill="#454a3a"/>
+ <path d="M248 222V126C248-6 538-16 538 120V219Z" fill="url(#depth)"/>
+ <path d="M255 193L526 185L538 217L249 223Z" fill="#765038"/>
+ <path d="M414 152L527 140V187L423 189Z" fill="#30271c"/>
+ <path d="M438 160L524 152" stroke="#b9a47d" stroke-width="3"/>
+ <path d="M402 212L467 206L416 216Z" fill="#fed384"/>
+ <use href="#seat" transform="translate(350 171) scale(.69)"/>
+ <path d="M211 228L550 218L540 227L214 237Z" fill="#d8c8a4"/>
+ <path d="M203 228V122C203-45 556-66 556 117V218" fill="none" stroke="#d5c19b" stroke-width="7"/>
+ <path d="M244 318L529 290L435 304Z" fill="#a0987a"/>
+ <path d="M0 0H131V254L176 302L0 333Z" fill="#313f36"/>
+ <path d="M0 0H425Q315 36 233 33L128 72L0 95Z" fill="#34483b"/>
+ <path d="M0 0Q180 29 227 72Q287 110 303 95M165 37Q221 33 280 55" fill="none" stroke="#283a2c" stroke-width="6"/>
+ <path d="M583 0H640V360H601V270H583Z" fill="#3a4537"/>
+</g>
+<text class="k" x="36" y="484">B    /    FROM THE DOOR</text><text x="36" y="515">Dark seat, a plane of honey, then the grey light beyond.</text>
+<text class="k" x="704" y="484">E    /    FROM THE COURT</text><text x="704" y="515">The seat is smaller. The light is a sliver. Keep both.</text>
+<path d="M36 548H1344" stroke="#bfb7a6"/>
+<text class="k" x="36" y="584">01    /    BRACED HEAD</text>
+<g transform="translate(48 618)">
+<path d="M0 144V0H258V144Z" fill="#657462"/>
+<path d="M24 126V16L234 126Z" fill="#ffda8f"/>
+<path d="M18 144V7H241V144M20 126H237M22 14L237 126" fill="none" stroke="#233d31" stroke-width="8"/>
+<text x="0" y="171" class="small">840 × 440 mm clear triangle</text>
+<text x="0" y="194" class="small">High end to the south</text>
+</g>
+<text class="k" x="382" y="584">02    /    THROUGH TWO OPENINGS</text>
+<g transform="translate(387 777)">
+<path d="M0 0H954" stroke="#4c594a" stroke-width="3"/>
+<path d="M90 0V-129M90-151V-174M690 0V-11M690-159V-177" stroke="#263d31" stroke-width="12"/>
+<path d="M0-144.56L90-129L836 0H963.5L90-151L0-166.56Z" fill="#efaf43" opacity=".6"/>
+<path d="M90-136.58L880 0" stroke="#984622" stroke-dasharray="5 4" stroke-width="2"/>
+<path d="M218-61L880 0" stroke="#335745" stroke-dasharray="3 4" stroke-width="2"/>
+<circle cx="218" cy="-61" r="5" fill="#335745"/><circle cx="880" cy="0" r="5" fill="#984622"/>
+<text x="104" y="-144" class="small">Gate</text><text x="229" y="-64" class="small">E</text>
+<text x="702" y="-106" class="small">West arch</text><text x="63" y="30">−6 m</text><text x="670" y="30">0 m</text><text x="810" y="30">+1.90 m</text>
+</g>
+<text x="382" y="842" class="small">Projected elevation   ·   horizontal scale twice vertical   ·   gold outer rays, dotted view to the target</text>
+</svg>
