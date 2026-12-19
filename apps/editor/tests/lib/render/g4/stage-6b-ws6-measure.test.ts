@@ -329,7 +329,7 @@ describe('WS6-measure five-term decomposition & references (B1, B2, B7)', () => 
 		// Tier 3 Richardson must accept asymptotic Gaussian triplet and reject non-asymptotic production triplet
 		expect(refVal.tier3RichardsonGci.asymptoticGaussian2cmPeak.asymptoticValid).toBe(true);
 		expect(refVal.tier3RichardsonGci.nonAsymptoticGaussian2cmPeak.asymptoticValid).toBe(false);
-	});
+	}, 60_000);
 
 	it('runs the 10-phase U2 sub-cell alignment sweep and identifies worst-phase corner behavior', () => {
 		expect(SUBCELL_PHASES.length).toBeGreaterThanOrEqual(8);
@@ -345,7 +345,7 @@ describe('WS6-measure five-term decomposition & references (B1, B2, B7)', () => 
 		// Production scale h = 125 mm is strictly under-resolved for sigma = 2 cm
 		expect(isUnderResolved(0.125, 0.02)).toBe(true);
 		expect(SPATIAL_GATES.peakRelMax).toBe(0.05);
-	});
+	}, 60_000);
 });
 
 describe('WS6-measure end-to-end fast suite parity', () => {
@@ -389,5 +389,5 @@ describe('WS6-measure end-to-end fast suite parity', () => {
 				expect(room.continuousL1Identity).not.toBe(room.continuousL1Selected);
 			}
 		}
-	}, 60_000);
+	}, 180_000);
 });

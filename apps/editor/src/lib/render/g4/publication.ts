@@ -18,7 +18,8 @@
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { OpticalCapacity } from '../optics/capacity';
-import type { CausticWorldLabReadback } from './caustic-readback';
+import type { Epoch } from '../optics/types';
+import type { CausticWorldLabReadback, CausticReadbackProvenance } from './caustic-readback';
 import {
 	projectDisplayNonNegative,
 	type NonNegativeDisplayProjection,
@@ -41,6 +42,8 @@ import {
 
 export const CAUSTIC_PUBLICATION_CONTRACT = 'g4-caustic-publication/v1' as const;
 export const CAUSTIC_TRACE_CONTRACT = 'g4-caustic-trace/v1' as const;
+export const CAUSTIC_TRACE_REFERENCE_CONTRACT = 'g4-caustic-trace-reference/v1' as const;
+export const CAUSTIC_GENERATION_CONTRACT = 'g4-caustic-generation/v1' as const;
 export const CAUSTIC_PUBLICATION_OWNER = 'g4-caustic-publication' as const;
 
 export type CausticSurface = 'stage' | 'preview' | 'public';
@@ -96,6 +99,67 @@ export type CausticPublicationCandidate = {
 	readonly spectralFirst?: boolean;
 };
 
+/** Small summary kept on the main side; the full payload stays in the worker. */
+export type CausticGenerationReadbackSummary = {
+	readonly domain: CausticWorldLabReadback['domain'];
+	readonly qualified: boolean;
+	readonly causticStatus: CausticWorldLabReadback['causticStatus'];
+	readonly withholdReason: string | null;
+	readonly provenance: CausticReadbackProvenance;
+	readonly fieldStatus: ReconstructedReceiverField['status'];
+	readonly fieldBasisKey: string;
+	readonly patchReturnAvailable: boolean;
+};
+
+/** Structured-cloneable reference to one worker-resident caustic generation. */
+export type CausticGenerationDescriptor = {
+	readonly contract: typeof CAUSTIC_GENERATION_CONTRACT;
+	readonly generationId: string;
+	readonly epochKey: string;
+	readonly patchKeysDigest: string;
+	readonly residentBytes: number;
+	readonly readback: CausticGenerationReadbackSummary;
+	readonly reflectance: readonly (readonly [
+		string,
+		{ readonly rho: Rgb; readonly labels?: readonly string[] },
+	])[];
+	readonly providerAvailable: boolean;
+};
+
+/** Per-tile trace input by reference: no field, mesh or binding bytes cross. */
+export type CausticTraceReference = {
+	readonly contract: typeof CAUSTIC_TRACE_REFERENCE_CONTRACT;
+	readonly generationId: string;
+	readonly epochKey: string;
+	readonly publicationVersion: string;
+	readonly qualified: boolean;
+	readonly diagnostic: boolean;
+	readonly labels: readonly string[];
+	readonly expected: DiffuseCausticIdentity;
+	readonly reflectance: readonly (readonly [
+		string,
+		{ readonly rho: Rgb; readonly labels?: readonly string[] },
+	])[];
+	readonly responseByCell: Readonly<Record<string, readonly number[]>> | null;
+	readonly allowProvisional: boolean;
+	readonly uStore: UReceiverStore | null;
+	readonly uExpectedIdentity: UReceiverStoreIdentity | null;
+	readonly spectralFirst?: boolean;
+};
+
+export type CausticTraceServerInput = CausticTraceInput | CausticTraceReference;
+
+export type CausticResidentPublicationCandidate = {
+	readonly generation: CausticGenerationDescriptor;
+	readonly uStore?: UReceiverStore | null;
+	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
+	readonly spectralFirst?: boolean;
+};
+
+export type CausticPublicationCandidateInput =
+	| CausticPublicationCandidate
+	| CausticResidentPublicationCandidate;
+
 export type CausticPublicationCoverage = {
 	readonly noD1: boolean;
 	readonly closureMiss: boolean;
@@ -131,7 +195,7 @@ export type CausticTraceInput = {
 	readonly spectralFirst?: boolean;
 };
 
-export type CausticPublication = {
+type CausticPublicationBase = {
 	readonly contract: typeof CAUSTIC_PUBLICATION_CONTRACT;
 	readonly version: string;
 	readonly surface: CausticSurface;
@@ -149,14 +213,25 @@ export type CausticPublication = {
 		readonly additiveTolerance: 1e-12;
 		readonly gradingIndependent: true;
 	};
-	readonly trace: CausticTraceInput;
 	readonly estimatedBytes: number;
 };
 
+export type CausticPublication = CausticPublicationBase & {
+	readonly trace: CausticTraceInput;
+};
+
+export type CausticResidentPublication = CausticPublicationBase & {
+	readonly trace: CausticTraceReference;
+};
+
+export type CausticAnyPublication = CausticPublication | CausticResidentPublication;
+
 export type CausticPublicationFailureStatus = 'absent' | 'withheld' | 'invalid';
 
-export type CausticPublicationOutcome =
-	| { readonly ok: true; readonly publication: CausticPublication }
+export type CausticPublicationOutcome<
+	TPublication extends CausticAnyPublication = CausticAnyPublication,
+> =
+	| { readonly ok: true; readonly publication: TPublication }
 	| {
 			readonly ok: false;
 			readonly status: CausticPublicationFailureStatus;
@@ -164,19 +239,18 @@ export type CausticPublicationOutcome =
 			readonly labels: readonly string[];
 	  };
 
-function fail(
+function fail<TPublication extends CausticAnyPublication = CausticAnyPublication>(
 	status: CausticPublicationFailureStatus,
 	reason: string,
 	labels: readonly string[] = [],
-): CausticPublicationOutcome {
+): CausticPublicationOutcome<TPublication> {
 	return { ok: false, status, reason, labels: [...new Set([reason, ...labels])].sort() };
 }
 
-function identityMismatch(
-	readback: CausticWorldLabReadback,
+function identityMismatchProvenance(
+	p: CausticReadbackProvenance,
 	expected: DiffuseCausticIdentity,
 ): string | null {
-	const p = readback.provenance;
 	if (p.snapshotKey !== expected.snapshotKey) return 'snapshot-key-mismatch';
 	if (p.partitionGeneration !== expected.partitionGeneration)
 		return 'partition-generation-mismatch';
@@ -184,6 +258,13 @@ function identityMismatch(
 	if (p.contactRevision !== expected.contactRevision) return 'contact-revision-mismatch';
 	if (p.basisKey !== expected.basisKey) return 'basis-key-mismatch';
 	return null;
+}
+
+function identityMismatch(
+	readback: CausticWorldLabReadback,
+	expected: DiffuseCausticIdentity,
+): string | null {
+	return identityMismatchProvenance(readback.provenance, expected);
 }
 
 function isFiniteRgb(rgb: readonly number[]): boolean {
@@ -272,6 +353,250 @@ export function estimateCausticPublicationBytes(value: unknown): number {
 	return bytes;
 }
 
+function buildResidentPublication(
+	candidate: CausticResidentPublicationCandidate,
+	identity: CausticPresentationIdentity,
+): CausticPublicationOutcome<CausticResidentPublication> {
+	const { generation } = candidate;
+	if (
+		!generation ||
+		generation.contract !== CAUSTIC_GENERATION_CONTRACT ||
+		!nonEmpty(generation.generationId) ||
+		!nonEmpty(generation.epochKey) ||
+		!nonEmpty(generation.patchKeysDigest) ||
+		!Number.isFinite(generation.residentBytes) ||
+		generation.residentBytes < 0
+	)
+		return fail('invalid', 'invalid-generation-descriptor', ['stale-identity']);
+	const readback = generation.readback;
+	if (!readback || readback.domain !== 'world')
+		return fail('withheld', 'q-readback-domain-mismatch', ['lab-domain-refused']);
+	const mismatch = identityMismatchProvenance(readback.provenance, identity.expected);
+	if (mismatch)
+		return fail('withheld', mismatch, [
+			'stale-identity',
+			...(mismatch === 'snapshot-key-mismatch' ||
+			mismatch === 'partition-generation-mismatch' ||
+			mismatch === 'coverage-revision-mismatch' ||
+			mismatch === 'contact-revision-mismatch'
+				? ['snapshot-key-mismatch']
+				: []),
+		]);
+	if (readback.causticStatus === 'off')
+		return fail('absent', 'no-g4', ['g3-only-fallback', 'no-g4']);
+	if (readback.causticStatus === 'withheld') {
+		const reason = nonEmpty(readback.withholdReason) ? readback.withholdReason : 'd1-withheld';
+		return fail('withheld', reason, ['d1-withheld', 'closure-miss']);
+	}
+	const provisional =
+		readback.causticStatus === 'provisional' || readback.fieldStatus === 'provisional';
+	const allowProvisional = identity.diagnosticOptIn === true;
+	if (provisional && !allowProvisional)
+		return fail('withheld', 'provisional-field-not-permitted', [
+			'caustic-provisional-diagnostic',
+			'provisional-q-diagnostic',
+		]);
+	if (!readback.qualified && readback.causticStatus !== 'provisional')
+		return fail('withheld', 'q-readback-unqualified', ['qualified-false']);
+	if (readback.fieldStatus === 'provisional' && !allowProvisional)
+		return fail('withheld', 'provisional-field-not-permitted', [
+			'caustic-provisional-diagnostic',
+			'provisional-q-diagnostic',
+		]);
+	if (readback.fieldBasisKey !== identity.expected.basisKey)
+		return fail('withheld', 'basis-key-mismatch', ['stale-identity']);
+	if (!readback.patchReturnAvailable)
+		return fail('withheld', 'q-patch-return-unavailable', ['no-caustic-patch-return']);
+
+	for (const [id, entry] of identity.reflectance) {
+		if (!nonEmpty(id) || !isFiniteRgb(entry.rho))
+			return fail('invalid', 'invalid-reflectance-table', [`invalid-reflectance:${id}`]);
+	}
+	if (generation.reflectance.length !== identity.reflectance.size)
+		return fail('withheld', 'reflectance-mismatch', ['stale-identity']);
+	for (const [id, entry] of generation.reflectance) {
+		if (!nonEmpty(id) || !isFiniteRgb(entry.rho))
+			return fail('invalid', 'invalid-reflectance-table', [`invalid-reflectance:${id}`]);
+		const expected = identity.reflectance.get(id);
+		if (
+			!expected ||
+			expected.rho[0] !== entry.rho[0] ||
+			expected.rho[1] !== entry.rho[1] ||
+			expected.rho[2] !== entry.rho[2]
+		)
+			return fail('withheld', 'reflectance-mismatch', ['stale-identity']);
+	}
+	let uStore: UReceiverStore | null = null;
+	if (candidate.uStore) {
+		const issues = validateUReceiverStore(candidate.uStore);
+		if (issues.length > 0) return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
+		uStore = candidate.uStore;
+		if (!isRegisteredUReceiverStore(uStore)) {
+			try {
+				uStore = createUReceiverStore(uStore);
+			} catch {
+				return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
+			}
+		}
+	}
+	const expectedU = identity.uExpectedIdentity ?? null;
+	if (expectedU && uStore) {
+		const fields = [
+			'snapshotKey',
+			'partitionGeneration',
+			'fieldGeneration',
+			'responseGeneration',
+			'materialGeneration',
+			'frameGeneration',
+		] as const;
+		for (const key of fields) {
+			if (uStore.identity[key] !== expectedU[key])
+				return fail('withheld', 'u-store-identity-mismatch', ['stale-u-identity']);
+		}
+	}
+	if (expectedU && !uStore && readback.causticStatus !== 'qualified')
+		return fail('withheld', 'u-store-released', ['resident-released']);
+
+	const spectralFirst = candidate.spectralFirst === true || identity.spectralFirst === true;
+	if (
+		!spectralFirst &&
+		identity.responseByCell &&
+		Object.values(identity.responseByCell).some((values) => values.some((value) => value < 0))
+	)
+		return fail('withheld', 'invalid-cell-response', ['qualified-false']);
+	if (!generation.providerAvailable)
+		return fail('withheld', 'q-provider-unavailable', ['qualified-false']);
+
+	const labels = new Set<string>(['g4-caustic-publication', ...readback.provenance.labels]);
+	if (provisional) {
+		labels.add('caustic-provisional-diagnostic');
+		labels.add('provisional-q-diagnostic');
+	}
+	if (readback.causticStatus === 'qualified') labels.add('qualified');
+	else if (readback.causticStatus === 'provisional') labels.add('qualified-false');
+	if (uStore) labels.add('u-store-bound');
+	if (spectralFirst) {
+		labels.add('linear-spectral-first');
+		const signedResponse = identity.responseByCell
+			? Object.values(identity.responseByCell).some((values) => values.some((value) => value < 0))
+			: false;
+		if (signedResponse) labels.add('signed-negative-lobe-preserved');
+	}
+	const sortedLabels = [...labels].sort();
+	const diagnostic = provisional;
+	const qualified = !diagnostic && readback.qualified;
+	const coverage: CausticPublicationCoverage = {
+		noD1: false,
+		closureMiss: false,
+		g3OnlyFallback: false,
+		noG4: false,
+		refusedPath: false,
+		provisionalQDiagnostic: diagnostic,
+		dispersiveRgbBoundary: false,
+		qualified,
+		labels: sortedLabels,
+	};
+	const reflectanceEntries = [...identity.reflectance.entries()].map(
+		([id, entry]) =>
+			[
+				id,
+				entry.labels
+					? {
+							rho: [entry.rho[0], entry.rho[1], entry.rho[2]] as Rgb,
+							labels: [...entry.labels],
+						}
+					: { rho: [entry.rho[0], entry.rho[1], entry.rho[2]] as Rgb },
+			] as const,
+	);
+	const responseByCell = identity.responseByCell
+		? Object.fromEntries(
+				Object.entries(identity.responseByCell).map(([id, values]) => [id, [...values]]),
+			)
+		: null;
+	const dependencies: CausticSceneDependencies = {
+		lensPresent: identity.dependencies.lensPresent,
+		roughness: identity.dependencies.roughness,
+		sizeM: identity.dependencies.sizeM,
+		spectrumKey: identity.dependencies.spectrumKey,
+		...(identity.dependencies.casterKey !== undefined
+			? { casterKey: identity.dependencies.casterKey }
+			: {}),
+	};
+	const view: CausticViewIdentity = {
+		key: identity.viewKey,
+		width: identity.width,
+		height: identity.height,
+	};
+	const keyInput = JSON.stringify({
+		contract: CAUSTIC_PUBLICATION_CONTRACT,
+		surface: identity.surface,
+		view,
+		sceneRevision: identity.sceneRevision,
+		dependencies,
+		expected: identity.expected,
+		uExpectedIdentity: expectedU,
+		uStoreIdentity: uStore?.identity ?? null,
+		generation: {
+			generationId: generation.generationId,
+			epochKey: generation.epochKey,
+			patchKeysDigest: generation.patchKeysDigest,
+			residentBytes: generation.residentBytes,
+			readback: {
+				domain: readback.domain,
+				qualified: readback.qualified,
+				causticStatus: readback.causticStatus,
+				withholdReason: readback.withholdReason,
+				provenance: readback.provenance,
+			},
+			field: { status: readback.fieldStatus, basisKey: readback.fieldBasisKey },
+		},
+		reflectance: reflectanceEntries,
+		responseByCell,
+		diagnosticOptIn: allowProvisional,
+		...(spectralFirst ? { spectralFirst: true } : {}),
+	});
+	const version = hashString(keyInput);
+	const trace: CausticTraceReference = {
+		contract: CAUSTIC_TRACE_REFERENCE_CONTRACT,
+		generationId: generation.generationId,
+		epochKey: generation.epochKey,
+		publicationVersion: version,
+		qualified,
+		diagnostic,
+		labels: sortedLabels,
+		expected: identity.expected,
+		reflectance: reflectanceEntries,
+		responseByCell,
+		allowProvisional,
+		uStore,
+		uExpectedIdentity: expectedU,
+		...(spectralFirst ? { spectralFirst: true } : {}),
+	};
+	const estimatedBytes = Math.max(0, Math.floor(generation.residentBytes));
+	const publication: CausticResidentPublication = {
+		contract: CAUSTIC_PUBLICATION_CONTRACT,
+		version,
+		surface: identity.surface,
+		view,
+		sceneRevision: identity.sceneRevision,
+		dependencies,
+		expected: identity.expected,
+		qualified,
+		diagnostic,
+		labels: sortedLabels,
+		...(spectralFirst ? { spectralFirst: true } : {}),
+		coverage,
+		attribution: {
+			terms: ['ordinary', 'retainedQ', 'explicitU', 'combined'],
+			additiveTolerance: 1e-12,
+			gradingIndependent: true,
+		},
+		trace,
+		estimatedBytes,
+	};
+	return { ok: true, publication };
+}
+
 /**
  * Validate and version one publication. Failure is fail-closed with an
  * explicit reason and labels; no provider is returned on failure.
@@ -279,7 +604,15 @@ export function estimateCausticPublicationBytes(value: unknown): number {
 export function buildCausticPublication(
 	candidate: CausticPublicationCandidate,
 	identity: CausticPresentationIdentity,
-): CausticPublicationOutcome {
+): CausticPublicationOutcome<CausticPublication>;
+export function buildCausticPublication(
+	candidate: CausticPublicationCandidateInput,
+	identity: CausticPresentationIdentity,
+): CausticPublicationOutcome<CausticAnyPublication>;
+export function buildCausticPublication(
+	candidate: CausticPublicationCandidateInput,
+	identity: CausticPresentationIdentity,
+): CausticPublicationOutcome<CausticAnyPublication> {
 	if (!nonEmpty(identity.viewKey))
 		return fail('invalid', 'stale-view-identity', ['stale-identity']);
 	if (
@@ -304,6 +637,7 @@ export function buildCausticPublication(
 			return fail('withheld', reason, ['resident-released']);
 		}
 	}
+	if ('generation' in candidate) return buildResidentPublication(candidate, identity);
 	const { readback, field, mesh, bindings } = candidate;
 	if (readback.domain !== 'world')
 		return fail('withheld', 'q-readback-domain-mismatch', ['lab-domain-refused']);
@@ -568,7 +902,10 @@ export function projectPublicationDisplayLinear(
  * Rebuild the Stage 3b provider and U resolver from a plain trace payload
  * inside the optical worker. No second solver or operator is constructed.
  */
-export function buildCausticTraceRuntime(trace: CausticTraceInput): {
+export function buildCausticTraceRuntime(
+	trace: CausticTraceInput,
+	options?: { readonly isLive?: () => { readonly live: boolean; readonly reason?: string } },
+): {
 	readonly provider: CausticQProvider;
 	readonly uStore: UReceiverStore | null;
 	readonly uPointResolver: UReceiverHitResolver | null;
@@ -590,6 +927,7 @@ export function buildCausticTraceRuntime(trace: CausticTraceInput): {
 		allowSignedResponse: trace.spectralFirst === true,
 		expected: trace.expected,
 		allowProvisional: trace.allowProvisional,
+		...(options?.isLive ? { isLive: options.isLive } : {}),
 	});
 	const uStore = trace.uStore ? createUReceiverStore(trace.uStore) : null;
 	return {
@@ -600,6 +938,22 @@ export function buildCausticTraceRuntime(trace: CausticTraceInput): {
 			: null,
 	};
 }
+
+export type CausticTraceRuntime = ReturnType<typeof buildCausticTraceRuntime>;
+
+export type CausticTraceResolution =
+	| {
+			readonly ok: true;
+			readonly runtime: CausticTraceRuntime;
+			/** Resident generation liveness re-checked by the trace across passes. */
+			readonly isLive?: () => boolean;
+	  }
+	| { readonly ok: false; readonly reason: string };
+
+export type CausticTraceReferenceResolver = (
+	reference: CausticTraceReference,
+	epoch: Epoch,
+) => CausticTraceResolution;
 
 export type CausticResidency = {
 	readonly owner: string;
@@ -629,7 +983,7 @@ export type CausticResidencyOutcome =
  */
 export function admitCausticPublicationResidency(input: {
 	readonly capacity: OpticalCapacity;
-	readonly publication: CausticPublication;
+	readonly publication: CausticAnyPublication;
 	readonly owner?: string;
 	readonly overlayBytes?: number;
 }): CausticResidencyOutcome {

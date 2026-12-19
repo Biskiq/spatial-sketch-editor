@@ -164,11 +164,24 @@ export function surfaceShading(
 	};
 }
 
+export type TransportShading = { table: [string, SurfaceShading][]; key: string };
+
+export type TransportShadingMemoStats = {
+	readonly builds: number;
+	readonly reuses: number;
+	readonly key: string | null;
+};
+
+export type TransportShadingMemo = ((
+	entries: Entries,
+	settled: Pick<D1Settled, 'reflectance'> & { readonly serial?: number },
+) => TransportShading) & { stats(): TransportShadingMemoStats };
+
 /** The shading table by drawable (material uuid), from D1's settled reflectance. */
 export function transportShading(
 	entries: Entries,
 	settled: Pick<D1Settled, 'reflectance'>,
-): { table: [string, SurfaceShading][]; key: string } {
+): TransportShading {
 	const rho = new Map(settled.reflectance);
 	const table: [string, SurfaceShading][] = [];
 	const seen = new Set<string>();
@@ -180,4 +193,170 @@ export function transportShading(
 			table.push([material.uuid, surfaceShading(material, entry?.rho ?? [0, 0, 0])]);
 		}
 	return { table, key: JSON.stringify(table) };
+}
+
+const shadingNumberBits = new Float64Array(1);
+const shadingNumberWords = new Uint32Array(shadingNumberBits.buffer);
+const WHITE_RGB: readonly [number, number, number] = [1, 1, 1];
+const BLACK_RGB: readonly [number, number, number] = [0, 0, 0];
+const ZERO_RHO: readonly number[] = [0, 0, 0];
+type ShadingDigest = { a: number; b: number };
+
+function shadeInt(digest: ShadingDigest, value: number): void {
+	digest.a = Math.imul(digest.a ^ (value | 0), 0x01000193);
+	digest.b = Math.imul(digest.b ^ (value | 0), 0x85ebca6b);
+}
+
+function shadeNumber(digest: ShadingDigest, value: number): void {
+	shadingNumberBits[0] = value;
+	shadeInt(digest, shadingNumberWords[0]!);
+	shadeInt(digest, shadingNumberWords[1]!);
+}
+
+function shadeString(digest: ShadingDigest, value: string): void {
+	shadeInt(digest, value.length);
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		digest.a = Math.imul(digest.a ^ code, 0x01000193);
+		digest.b = Math.imul(digest.b ^ code, 0x85ebca6b);
+	}
+}
+
+function shadeTag(digest: ShadingDigest, tag: number): void {
+	shadeInt(digest, tag);
+}
+
+function shadeOptionalString(digest: ShadingDigest, value: string | null | undefined): void {
+	if (value === null || value === undefined) {
+		shadeTag(digest, 0);
+		return;
+	}
+	shadeTag(digest, 1);
+	shadeString(digest, value);
+}
+
+function shadeNullableNumber(digest: ShadingDigest, value: number | null | undefined): void {
+	if (value === null || value === undefined) {
+		shadeTag(digest, 0);
+		return;
+	}
+	shadeTag(digest, 1);
+	shadeNumber(digest, value);
+}
+
+function shadeColor(
+	digest: ShadingDigest,
+	color: Color | undefined,
+	fallback: readonly [number, number, number],
+): void {
+	shadeNumber(digest, color ? color.r : fallback[0]);
+	shadeNumber(digest, color ? color.g : fallback[1]);
+	shadeNumber(digest, color ? color.b : fallback[2]);
+}
+
+/**
+ * Everything `surfaceShading` reads, mixed into a fixed-size digest without
+ * per-material JSON strings or array allocations so memo hits stay cheap.
+ */
+function digestMaterial(digest: ShadingDigest, material: Material, rho: readonly number[]): void {
+	const m = material as Material & Physical;
+	shadeString(digest, material.uuid);
+	shadeString(digest, material.type);
+	shadeInt(
+		digest,
+		m.map ||
+			m.roughnessMap ||
+			m.metalnessMap ||
+			m.emissiveMap ||
+			m.clearcoatMap ||
+			m.clearcoatRoughnessMap ||
+			m.sheenColorMap ||
+			m.sheenRoughnessMap ||
+			m.anisotropyMap ||
+			m.normalMap
+			? 1
+			: 0,
+	);
+	shadeOptionalString(digest, m.userData?.craftSubstrate);
+	shadeOptionalString(digest, m.userData?.solidWoodProfile);
+	shadeNullableNumber(digest, m.userData?.dryClearcoat);
+	const wetRaw = m.userData?.wetFilm;
+	const wet = wetFilmOf(wetRaw);
+	if (wet) {
+		shadeTag(digest, 2);
+		shadeNumber(digest, wet.coverage);
+		shadeInt(digest, wet.porous ? 1 : 0);
+		shadeNumber(digest, wet.internalDiffuse);
+		shadeNumber(digest, wet.externalDiffuse);
+		shadeNumber(digest, wet.filmEta);
+		shadeNumber(digest, wet.filmRoughness);
+	} else if (wetRaw !== undefined) shadeTag(digest, 1);
+	else shadeTag(digest, 0);
+	shadeNumber(digest, rho[0] ?? 0);
+	shadeNumber(digest, rho[1] ?? 0);
+	shadeNumber(digest, rho[2] ?? 0);
+	shadeNullableNumber(digest, m.metalness);
+	shadeNullableNumber(digest, m.roughness);
+	shadeColor(digest, m.color, WHITE_RGB);
+	const ior =
+		typeof m.ior === 'number' && Number.isFinite(m.ior) && m.ior >= 1 ? round(m.ior) : null;
+	shadeNullableNumber(digest, ior);
+	shadeNullableNumber(digest, m.specularIntensity);
+	shadeColor(digest, m.specularColor, WHITE_RGB);
+	shadeColor(digest, m.emissive, BLACK_RGB);
+	shadeNullableNumber(digest, m.emissiveIntensity);
+	shadeNullableNumber(digest, m.clearcoat);
+	shadeNullableNumber(digest, m.clearcoatRoughness);
+	shadeNullableNumber(digest, m.sheen);
+	shadeColor(digest, m.sheenColor, WHITE_RGB);
+	shadeNullableNumber(digest, m.sheenRoughness);
+	shadeNullableNumber(digest, m.anisotropy);
+}
+
+/** Memoizes the shared transport shading table by roots/material revision and D1 serial/reflectance. */
+export function createTransportShadingMemo(maxEntries = 8): TransportShadingMemo {
+	const cache = new Map<string, TransportShading>();
+	// Reused across calls: no per-frame Map/Set allocations on cache hits.
+	const rhoByMaterial = new Map<
+		string,
+		{ readonly rho: readonly number[]; readonly labels?: readonly string[] }
+	>();
+	const seen = new Set<string>();
+	let builds = 0;
+	let reuses = 0;
+	let lastKey: string | null = null;
+	const memo = ((
+		entries: Entries,
+		settled: Pick<D1Settled, 'reflectance'> & { readonly serial?: number },
+	): TransportShading => {
+		rhoByMaterial.clear();
+		for (const [id, entry] of settled.reflectance) rhoByMaterial.set(id, entry);
+		seen.clear();
+		const digest: ShadingDigest = { a: 0x811c9dc5, b: 0x9e3779b9 };
+		shadeNullableNumber(digest, settled.serial);
+		for (const { source } of entries)
+			for (const material of source) {
+				if (seen.has(material.uuid)) continue;
+				seen.add(material.uuid);
+				const entry = rhoByMaterial.get(material.uuid);
+				digestMaterial(digest, material, entry?.rho ?? ZERO_RHO);
+			}
+		const key = `${(digest.a >>> 0).toString(16).padStart(8, '0')}${(digest.b >>> 0).toString(16).padStart(8, '0')}`;
+		const cached = cache.get(key);
+		lastKey = key;
+		if (cached) {
+			reuses += 1;
+			return cached;
+		}
+		const value = transportShading(entries, settled);
+		builds += 1;
+		cache.set(key, value);
+		if (cache.size > maxEntries) {
+			const oldest = cache.keys().next().value;
+			if (oldest !== undefined) cache.delete(oldest);
+		}
+		return value;
+	}) as TransportShadingMemo;
+	memo.stats = () => ({ builds, reuses, key: lastKey });
+	return memo;
 }

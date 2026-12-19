@@ -42,7 +42,14 @@ import {
 	type CompositionFilterSample,
 	type OwnershipProbeResult,
 } from '../g4/composition-policy';
-import { buildCausticTraceRuntime, type CausticTraceInput } from '../g4/publication';
+import {
+	CAUSTIC_TRACE_CONTRACT,
+	CAUSTIC_TRACE_REFERENCE_CONTRACT,
+	buildCausticTraceRuntime,
+	type CausticTraceInput,
+	type CausticTraceReferenceResolver,
+	type CausticTraceServerInput,
+} from '../g4/publication';
 
 /** The longest tile edge G3 traces; larger views are upsampled (labelled). */
 export const TILE_MAX_EDGE = 480;
@@ -76,8 +83,8 @@ export type TraceJob = {
 	closure?: boolean;
 	/** Scene radius for source selection (metres). */
 	radius?: number;
-	/** Opt-in Stage 3c caustic publication; absent keeps ordinary G3 bit-identical. */
-	caustic?: CausticTraceInput;
+	/** Opt-in Stage 3c/6b caustic publication: inline payload or resident generation reference. */
+	caustic?: CausticTraceServerInput;
 };
 
 export type TraceStatsOut = Omit<TraceStats, 'labels'> & { labels: string[] };
@@ -315,7 +322,11 @@ async function findOwnedPixels(
 	return { owned, unresolved, boundaries };
 }
 
-export function createTraceHost(scene: OpticalScene, closureSource: TraceClosureSource) {
+export function createTraceHost(
+	scene: OpticalScene,
+	closureSource: TraceClosureSource,
+	options: { readonly resolveCausticReference?: CausticTraceReferenceResolver } = {},
+) {
 	let running: { id: number; stopped: boolean } | null = null;
 	return {
 		interrupt() {
@@ -337,9 +348,14 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 			running = token;
 			// A closure that D1 re-solves mid-tile would mix two solutions: stop instead.
 			let closureHeld = false;
+			// A resolved resident generation that becomes non-live mid-trace must
+			// never mix earlier samples with post-release fallback samples.
+			let g4ReferenceLive: (() => boolean) | null = null;
+			const g4ReferenceReleased = () => g4ReferenceLive !== null && !g4ReferenceLive();
 			const stopped = () =>
 				token.stopped ||
 				!scene.current(epoch) ||
+				g4ReferenceReleased() ||
 				(closureHeld && closureSource(epoch, job.sources.key) === null);
 			const started = performance.now();
 			try {
@@ -400,9 +416,25 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 				let g4Refused = false;
 				if (job.caustic) {
 					try {
-						const runtime = buildCausticTraceRuntime(job.caustic);
-						if (runtime.provider.isAvailable()) g4Runtime = runtime;
-						else {
+						if (job.caustic.contract === CAUSTIC_TRACE_CONTRACT) {
+							const runtime = buildCausticTraceRuntime(job.caustic as CausticTraceInput);
+							if (runtime.provider.isAvailable()) g4Runtime = runtime;
+							else {
+								g4Refused = true;
+								labels.add('g4-provider-unavailable');
+							}
+						} else if (job.caustic.contract === CAUSTIC_TRACE_REFERENCE_CONTRACT) {
+							const resolved = options.resolveCausticReference?.(job.caustic, epoch);
+							if (resolved?.ok && resolved.runtime.provider.isAvailable()) {
+								g4Runtime = resolved.runtime;
+								g4ReferenceLive =
+									resolved.isLive ?? (() => resolved.runtime.provider.isAvailable());
+							} else {
+								g4Refused = true;
+								labels.add('g4-generation-unavailable');
+								if (resolved && !resolved.ok) labels.add(`g4:${resolved.reason}`);
+							}
+						} else {
 							g4Refused = true;
 							labels.add('g4-provider-unavailable');
 						}
@@ -453,6 +485,7 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 				let chunkStarted = performance.now();
 				let last: TraceOutcome | null = null;
 				for (const target of passes) {
+					if (g4ReferenceReleased()) return stop(epoch, scene);
 					for (let s = done; s < target; s++)
 						for (const pixel of owned) {
 							if (
@@ -842,6 +875,9 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 							...(g4Pass ? { g4: g4Pass } : {}),
 						},
 					};
+					// Re-check at every pass boundary and immediately before publish:
+					// a released generation aborts instead of mixing fallback samples in.
+					if (g4ReferenceReleased()) return stop(epoch, scene);
 					if (target !== final) publish(last);
 				}
 				return last ?? { status: 'refused', epoch, reason: 'no-passes' };

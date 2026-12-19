@@ -105,6 +105,13 @@ export type BoundedWorkerHostOptions = {
 	) => IntegrationResult | Promise<IntegrationResult>;
 	/** Produce the header/pages through the supplied emit functions. */
 	readonly requestProduct?: (context: BoundedProductContext) => void | Promise<void>;
+	/**
+	 * Called when a Cancel arrives for a token whose producer already finished and
+	 * emitted its final page (the active token record is retired on final emit).
+	 * Lets a producer release an installed worker-resident result that the client
+	 * refused while cancelling.
+	 */
+	readonly onCompletedTokenCancelled?: (tokenId: number) => void;
 };
 
 /** false refuses; `{ detail }` accepts and returns a plain structured result. */
@@ -521,7 +528,10 @@ export function createBoundedWorkerHost(options: BoundedWorkerHostOptions = {}) 
 			return;
 		}
 		const record = activeTokens.get(message.tokenId);
-		if (record === undefined) return;
+		if (record === undefined) {
+			options.onCompletedTokenCancelled?.(message.tokenId);
+			return;
+		}
 		record.cancelled = true;
 		record.cancelRequested = true;
 		record.controller.abort(message.reason ?? 'cancelled');

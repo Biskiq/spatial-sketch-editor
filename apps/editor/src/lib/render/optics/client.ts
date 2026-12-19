@@ -1,7 +1,8 @@
 import type { Object3D } from 'three';
 import { createOpticalCapture, type CaptureLease } from './capture';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
-import type { CausticJob, CausticOutcome } from '../g4/caustic-producer';
+import type { CausticJob } from '../g4/caustic-producer';
+import type { CausticReleaseAck, CausticResidentOutcome } from '../g4/resident-generation';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import {
 	opticalRequest,
@@ -16,6 +17,8 @@ import {
 	SCENE_MANIFEST_VERSION,
 	SCENE_PAGE_RANGE,
 	SCENE_RECIPES,
+	type CausticGenerationInput,
+	type CausticGenerationOutput,
 	type QueryOutput,
 	type SolidTableOutput,
 } from './scene-recipes';
@@ -90,6 +93,42 @@ export function createWorldOpticalQueries(
 	let peakUploadBatchBytes = 0;
 	let peakMeshUploadBytes = 0;
 	let discardedUploads = 0;
+	const transfers = new Map<
+		string,
+		{
+			requests: number;
+			requestBytes: number;
+			responseBytes: number;
+			pages: number;
+			requestSchemaBytes: number;
+			responseSchemaBytes: number;
+		}
+	>();
+	const transferOf = (producer: string) => {
+		let entry = transfers.get(producer);
+		if (!entry) {
+			entry = {
+				requests: 0,
+				requestBytes: 0,
+				responseBytes: 0,
+				pages: 0,
+				requestSchemaBytes: 0,
+				responseSchemaBytes: 0,
+			};
+			transfers.set(producer, entry);
+		}
+		return entry;
+	};
+	// DEV-only WS0/WS3 telemetry: count JSON-schema bytes as well as binary pages.
+	// Production builds keep binary counters without serializing payloads.
+	const schemaBytes = (value: unknown): number => {
+		if (!import.meta.env.DEV) return 0;
+		try {
+			return new TextEncoder().encode(JSON.stringify(value)).byteLength;
+		} catch {
+			return 0;
+		}
+	};
 	const generation = () => coordinator?.stats().deviceGeneration ?? 0;
 	const worker = createBoundedWorkerClient({
 		createWorker: () => spawnWorker() as unknown as BoundedWorkerLike,
@@ -146,6 +185,10 @@ export function createWorldOpticalQueries(
 			return Promise.reject(new Error('snapshot-not-acknowledged'));
 		if (signal.aborted) return Promise.reject(signal.reason ?? new Error('cancelled'));
 		const encoded = encodePackedPayload(value, MAX_BOUNDED_PAGE_BYTES);
+		const transfer = transferOf(recipe.name);
+		transfer.requests += 1;
+		transfer.requestBytes += encoded.buffers.reduce((sum, buffer) => sum + buffer.byteLength, 0);
+		transfer.requestSchemaBytes += schemaBytes(encoded.schema);
 		const token: ProductToken = {
 			id: ++tokenSerial,
 			project: at.project,
@@ -179,6 +222,9 @@ export function createWorldOpticalQueries(
 			},
 			{
 				onPage: (page) => {
+					transfer.responseBytes += page.byteLength;
+					transfer.pages += 1;
+					if (page.payload !== undefined) transfer.responseSchemaBytes += schemaBytes(page.payload);
 					pages.push(page.bytes);
 					leases.push(page.lease);
 					if (page.payload === undefined) return;
@@ -210,6 +256,23 @@ export function createWorldOpticalQueries(
 	 * obsolete epoch, or from geometry that became incomplete meanwhile, is
 	 * delivered: progress included.
 	 */
+	/** Release a resident generation if a delivered outcome is discarded as stale/unfit. */
+	async function discardResidentOutcome(value: unknown, at: Epoch): Promise<void> {
+		if (!value || typeof value !== 'object') return;
+		const outcome = value as {
+			readonly status?: unknown;
+			readonly generation?: { readonly generationId?: unknown };
+		};
+		if (outcome.status !== 'published') return;
+		const generationId = outcome.generation?.generationId;
+		if (typeof generationId !== 'string' || generationId.length === 0) return;
+		try {
+			await releaseCausticGeneration(generationId, at);
+		} catch {
+			// Worker cleanup on cancel/next job/snapshot is the fallback.
+		}
+	}
+
 	async function work<O extends { status: string; epoch: Epoch }>(
 		recipe: Recipe,
 		job: unknown,
@@ -241,10 +304,16 @@ export function createWorldOpticalQueries(
 					if (fit()) progress?.(value.outcome);
 				},
 			);
-			if (stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
+			if (stale(expected, combined)) {
+				await discardResidentOutcome(outcome, expected);
+				return refused('superseded', 'obsolete-acceptance');
+			}
 			// Geometry that became incomplete during the job makes the reply unfit, as for queries.
 			const lost = incompleteGeometry();
-			if (lost !== null) return refused('superseded', 'incomplete-world:' + lost);
+			if (lost !== null) {
+				await discardResidentOutcome(outcome, expected);
+				return refused('superseded', 'incomplete-world:' + lost);
+			}
 			return outcome;
 		} catch {
 			rejectedJobs++;
@@ -513,15 +582,51 @@ export function createWorldOpticalQueries(
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
-	): Promise<CausticOutcome> =>
+	): Promise<CausticResidentOutcome> =>
 		coordinated(
 			descriptorOf('caustic-g4', 'g4/1', 'settled', dependency, {
 				coverage: `sources:${job.sources.key}`,
 			}),
 			signal,
-			(combined) => work<CausticOutcome>(SCENE_RECIPES.caustic, job, 'settled', combined),
+			(combined) => work<CausticResidentOutcome>(SCENE_RECIPES.caustic, job, 'settled', combined),
 			{ coalesceKey: `caustic-g4|${dependency}` },
 		);
+
+	/**
+	 * WS3 · release one worker-resident caustic generation by ID. The reply is a
+	 * fixed-size acknowledgement; a stale release of an already replaced ID is
+	 * harmless and never touches the current generation.
+	 */
+	async function releaseCausticGeneration(
+		generationId: string,
+		at: Epoch = epoch,
+	): Promise<CausticReleaseAck> {
+		if (disposed) return { acknowledged: false, reason: 'disposed' };
+		if (worker.snapshotId() === null || !resident())
+			return { acknowledged: false, reason: 'worker-not-resident' };
+		try {
+			// A release targets whatever snapshot the worker now holds: generation IDs
+			// are unique per store attempt, so an old ID on a newer snapshot is safe.
+			const targetEpoch = sameEpoch(at, epoch) ? at : epoch;
+			const result = await product<CausticGenerationOutput & { stats?: unknown }>(
+				SCENE_RECIPES.causticGeneration,
+				targetEpoch,
+				{
+					epoch: targetEpoch,
+					operation: 'release',
+					generationId,
+				} satisfies CausticGenerationInput,
+				new AbortController().signal,
+				'release',
+			);
+			return { acknowledged: true, released: result.released === true };
+		} catch (error) {
+			return {
+				acknowledged: false,
+				reason: error instanceof Error && error.message ? error.message : 'release-failed',
+			};
+		}
+	}
 
 	async function executeSolidTable(
 		mesh: string,
@@ -653,6 +758,7 @@ export function createWorldOpticalQueries(
 		diffuse,
 		trace,
 		caustic,
+		releaseCausticGeneration,
 		solidTable,
 		/**
 		 * Stable content identity of the accepted World's optical capture. This is
@@ -662,6 +768,16 @@ export function createWorldOpticalQueries(
 		dependencyKey: () => (settled?.status === 'installed' ? (lease?.dependency ?? null) : null),
 		/** The current accepted epoch (G3 hides a tile of any other). */
 		epoch: () => epoch,
+		/**
+		 * Identity of the live worker realm and accepted snapshot that owns resident
+		 * products; null when residency is lost (crash, on-demand restore pending,
+		 * invalidation or passive fallback).
+		 */
+		residencyKey: () => {
+			if (!resident() || !leased) return null;
+			const stats = worker.stats();
+			return `${stats.realm}:${stats.acceptedRealm}:${leased.generation}:${leased.snapshotId}`;
+		},
 		invalidate,
 		stats: () => {
 			const bounded = worker.stats();
@@ -677,6 +793,11 @@ export function createWorldOpticalQueries(
 				peakUploadBatchBytes,
 				peakMeshUploadBytes,
 				discardedUploads,
+				transfers: Object.fromEntries(
+					[...transfers.entries()]
+						.sort(([a], [b]) => a.localeCompare(b))
+						.map(([producer, entry]) => [producer, { ...entry }]),
+				),
 				/** The bounded boundary itself: realm, snapshot, leases, cancellations. */
 				bounded,
 			};

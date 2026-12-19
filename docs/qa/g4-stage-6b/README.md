@@ -7,6 +7,10 @@ The M2 floor-tier baseline evidence bundle was regenerated from clean source com
 the four recorded pre-existing burst-recovery failures. WS1–WS8 and final Stage 6b closure are
 not part of WS0.**
 
+WS3 resident generation and publication evidence is recorded in [`ws3-evidence.md`](ws3-evidence.md)
+and `evidence/ws3-production-path.json`; it does not claim M2 hardware qualification or Stage 6b
+closure.
+
 WS0 builds the production qualification route that later Stage 6b workstreams use. It mounts the
 real Stage and detached Preview canvases on an ordinary F2 exhibition World, on WebGPU and forced
 WebGL2. It adds DEV-only observation hooks, telemetry, linear readback, epoch checks, matched
@@ -52,10 +56,17 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
   and reduce the 85.8%–86.0% G3 primary-pixel withholding (`uncertain-paths`,
   `shading-normal-leak`, 64 spp full-pixel rejection) that produces coarse speckle on the full
   graded scene, with the pixel-withholding/visual-convergence gate added to WS1/WS4/WS7.
-- **WS3 (resident generation and publication):** Use `startTelemetry()` to read coordinator and
-  caustic events with producer/purpose/work-kind/epoch attribution, `setPassCapture()` plus
-  `g3Readback()` for publication labels and additive error, and `wrongEpochPresentations` for
-  stale publication rejection.
+- **WS3 (resident generation and publication):** Implemented in the scene host, controller,
+  publication binding, trace host and shared shading memo; see [`ws3-evidence.md`](ws3-evidence.md).
+  Use `startTelemetry()` to read coordinator and caustic events (controller `published`/
+  `released` events carry `generationId`/`residentBytes`), the optical snapshot's `transfers` counters
+  (`requestBytes`/`responseBytes` plus DEV-only `requestSchemaBytes`/`responseSchemaBytes`),
+  `causticStats` (`generationId`, `residentBytes`, logical `releasedGenerations`,
+  `acknowledgedReleases`, `releaseFailures`, `pendingReleases`, `releaseRequests`,
+  `releaseAttempts`, `shadingMemo`), `g3Stats().shadingMemo`, and
+  `publicationBuilds`/`publicationReuses` on binding status. Use `setPassCapture()` plus
+  `g3Readback()` for publication labels and additive error,
+  and `wrongEpochPresentations` for stale publication rejection.
 - **WS4 (lifecycle and reuse):** Extend `replaceAndMonitor()` journeys and the shared epoch probe
   for the remaining accepted-source edits. The two current journeys prove hide, recovery and
   zero wrong-epoch presentation; the mounted stale-draw fault injection proves the real draw-path

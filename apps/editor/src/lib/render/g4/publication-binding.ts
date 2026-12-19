@@ -15,8 +15,8 @@ import type { OpticalCapacity } from '../optics/capacity';
 import {
 	admitCausticPublicationResidency,
 	buildCausticPublication,
-	type CausticPublication,
-	type CausticPublicationCandidate,
+	type CausticAnyPublication,
+	type CausticPublicationCandidateInput,
 	type CausticPublicationCoverage,
 	type CausticPublicationOutcome,
 	type CausticResidency,
@@ -38,12 +38,13 @@ export type CausticBindingIdentity = {
 	readonly responseByCell?: Readonly<Record<string, readonly number[]>>;
 	readonly uExpectedIdentity?: import('./u-receiver-types').UReceiverStoreIdentity | null;
 	readonly diagnosticOptIn?: boolean;
+	readonly spectralFirst?: boolean;
 	/** Presentation-only grading/display identity; never changes the physical version. */
 	readonly displayResponseKey?: string;
 };
 
 export type CausticStageRequest = {
-	readonly candidate: CausticPublicationCandidate;
+	readonly candidate: CausticPublicationCandidateInput;
 	readonly identity: CausticBindingIdentity;
 };
 
@@ -55,7 +56,7 @@ export type CausticStageSource = {
 
 export type CausticPresentationConsumer = {
 	/** Called synchronously with a valid, newly versioned publication. */
-	install(publication: CausticPublication): void;
+	install(publication: CausticAnyPublication): void;
 	/** Called synchronously whenever the layer must be withheld (including release). */
 	clear(reason: string, labels: readonly string[]): void;
 	/** Measured overlay texture bytes, if the consumer owns one. */
@@ -78,6 +79,8 @@ export type CausticBindingStatus = {
 	readonly installs: number;
 	readonly clears: number;
 	readonly ghostFrames: number;
+	readonly publicationBuilds: number;
+	readonly publicationReuses: number;
 	readonly fog: typeof COMPOSITION_FOG_POLICY;
 };
 
@@ -106,6 +109,100 @@ function dependencyEditReason(previousKey: string, next: CausticSceneDependencie
 	return 'scene-dependencies-changed';
 }
 
+const keyNumberBits = new Float64Array(1);
+const keyNumberWords = new Uint32Array(keyNumberBits.buffer);
+type KeyDigest = { a: number; b: number };
+
+function keyInt(digest: KeyDigest, value: number): void {
+	digest.a = Math.imul(digest.a ^ (value | 0), 0x01000193);
+	digest.b = Math.imul(digest.b ^ (value | 0), 0x85ebca6b);
+}
+
+function keyNumber(digest: KeyDigest, value: number): void {
+	keyNumberBits[0] = value;
+	keyInt(digest, keyNumberWords[0]!);
+	keyInt(digest, keyNumberWords[1]!);
+}
+
+function keyString(digest: KeyDigest, value: string): void {
+	keyInt(digest, value.length);
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		digest.a = Math.imul(digest.a ^ code, 0x01000193);
+		digest.b = Math.imul(digest.b ^ code, 0x85ebca6b);
+	}
+}
+
+function keyTag(digest: KeyDigest, tag: number): void {
+	keyInt(digest, tag);
+}
+
+function keyBoolean(digest: KeyDigest, value: boolean): void {
+	keyInt(digest, value ? 1 : 0);
+}
+
+function keyOptionalString(digest: KeyDigest, value: string | null | undefined): void {
+	if (value === undefined) {
+		keyTag(digest, 0);
+		return;
+	}
+	if (value === null) {
+		keyTag(digest, 1);
+		return;
+	}
+	keyTag(digest, 2);
+	keyString(digest, value);
+}
+
+/** Walk small metadata records (readback provenance/summaries) without JSON.stringify. */
+function keyUnknown(digest: KeyDigest, value: unknown, depth = 0): void {
+	if (value === undefined) {
+		keyTag(digest, 0);
+		return;
+	}
+	if (value === null) {
+		keyTag(digest, 1);
+		return;
+	}
+	if (typeof value === 'number') {
+		keyTag(digest, 2);
+		keyNumber(digest, value);
+		return;
+	}
+	if (typeof value === 'string') {
+		keyTag(digest, 3);
+		keyString(digest, value);
+		return;
+	}
+	if (typeof value === 'boolean') {
+		keyTag(digest, 4);
+		keyBoolean(digest, value);
+		return;
+	}
+	if (typeof value !== 'object') {
+		keyTag(digest, 5);
+		keyString(digest, String(value));
+		return;
+	}
+	if (depth >= 12) {
+		keyTag(digest, 6);
+		return;
+	}
+	if (Array.isArray(value)) {
+		keyTag(digest, 7);
+		keyInt(digest, value.length);
+		for (const item of value) keyUnknown(digest, item, depth + 1);
+		return;
+	}
+	keyTag(digest, 8);
+	const record = value as Record<string, unknown>;
+	for (const key in record) {
+		if (!Object.hasOwn(record, key)) continue;
+		keyString(digest, key);
+		keyUnknown(digest, record[key], depth + 1);
+	}
+}
+
 /**
  * Create one surface-bound binding. `read()` returns the current camera/scene
  * request, or null when G4 is not requested/off. `publish()` must be called
@@ -120,12 +217,27 @@ export function createCausticPublicationBinding(options: {
 	let state: CausticBindingState = 'absent';
 	let reason: string | null = null;
 	let labels: readonly string[] = ['g3-only-fallback', 'no-g4'];
-	let publication: CausticPublication | null = null;
+	let publication: CausticAnyPublication | null = null;
 	let residency: CausticResidency | null = null;
 	let resolutionKey = '';
 	let installs = 0;
 	let clears = 0;
 	let ghostFrames = 0;
+	let publicationBuilds = 0;
+	let publicationReuses = 0;
+	let memoKey: string | null = null;
+	let memoOutcome: CausticPublicationOutcome | null = null;
+	let installedLive: (() => { readonly live: boolean; readonly reason?: string }) | undefined;
+	const inlineCandidateIds = new WeakMap<object, number>();
+	let nextInlineCandidateId = 0;
+	const inlineId = (value: object): number => {
+		let id = inlineCandidateIds.get(value);
+		if (id === undefined) {
+			id = ++nextInlineCandidateId;
+			inlineCandidateIds.set(value, id);
+		}
+		return id;
+	};
 	let overlayBytes = 0;
 	let disposed = false;
 	let reserved: { cpu: number; gpu: number } = { cpu: 0, gpu: 0 };
@@ -149,6 +261,7 @@ export function createCausticPublicationBinding(options: {
 		}
 		publication = null;
 		resolutionKey = '';
+		installedLive = undefined;
 		if (residency) {
 			residency.release();
 			residency = null;
@@ -174,6 +287,128 @@ export function createCausticPublicationBinding(options: {
 		return `${version}@${lastView?.width ?? 0}x${lastView?.height ?? 0}`;
 	}
 
+	function requestMemoKey(
+		request: CausticStageRequest,
+		fullIdentity: Parameters<typeof buildCausticPublication>[1],
+	): string {
+		// Non-stringifying digest over the presentation identity and the candidate
+		// fields buildCausticPublication reads. It walks reflectance, responseByCell
+		// and resident descriptor/readback metadata each frame so in-place mutations
+		// still invalidate exactly, without JSON.stringify allocations on hits. Inline
+		// witness payload arrays are keyed by object identity plus summary fields.
+		const candidate = request.candidate;
+		const identity = request.identity;
+		const digest: KeyDigest = { a: 0x811c9dc5, b: 0x9e3779b9 };
+		keyString(digest, options.surface);
+		keyTag(digest, 'generation' in candidate ? 1 : 0);
+		if ('generation' in candidate) {
+			const generation = candidate.generation;
+			keyString(digest, generation.contract);
+			keyString(digest, generation.generationId);
+			keyString(digest, generation.epochKey);
+			keyString(digest, generation.patchKeysDigest);
+			keyNumber(digest, generation.residentBytes);
+			keyBoolean(digest, generation.providerAvailable);
+			const readback = generation.readback;
+			keyString(digest, readback.domain);
+			keyBoolean(digest, readback.qualified);
+			keyString(digest, readback.causticStatus);
+			keyOptionalString(digest, readback.withholdReason);
+			keyString(digest, readback.fieldStatus);
+			keyString(digest, readback.fieldBasisKey);
+			keyBoolean(digest, readback.patchReturnAvailable);
+			keyUnknown(digest, readback.provenance);
+			keyInt(digest, generation.reflectance.length);
+			for (const [id, entry] of generation.reflectance) {
+				keyString(digest, id);
+				keyNumber(digest, entry.rho[0]);
+				keyNumber(digest, entry.rho[1]);
+				keyNumber(digest, entry.rho[2]);
+				if (entry.labels) {
+					keyTag(digest, 1);
+					keyInt(digest, entry.labels.length);
+					for (const label of entry.labels) keyString(digest, label);
+				} else keyTag(digest, 0);
+			}
+			if (candidate.uStore) keyUnknown(digest, candidate.uStore.identity);
+			keyInt(digest, candidate.uStore ? inlineId(candidate.uStore as object) : 0);
+			keyBoolean(digest, candidate.spectralFirst === true);
+		} else {
+			keyInt(digest, inlineId(candidate as object));
+			keyInt(digest, inlineId(candidate.readback as object));
+			keyInt(digest, inlineId(candidate.field as object));
+			keyInt(digest, inlineId(candidate.mesh as object));
+			keyString(digest, candidate.readback.domain);
+			keyBoolean(digest, candidate.readback.qualified);
+			keyString(digest, candidate.readback.causticStatus);
+			keyOptionalString(digest, candidate.readback.withholdReason);
+			keyUnknown(digest, candidate.readback.provenance);
+			keyString(digest, candidate.field.status);
+			keyString(digest, candidate.field.basisKey);
+			const patches = candidate.readback.caustic.patches;
+			keyBoolean(digest, !!(patches && patches.bounce));
+			keyInt(digest, candidate.bindings.length);
+			for (const binding of candidate.bindings) keyString(digest, binding.patchKey);
+			keyInt(digest, candidate.uStore ? inlineId(candidate.uStore as object) : 0);
+			keyBoolean(digest, candidate.spectralFirst === true);
+		}
+		keyString(digest, fullIdentity.viewKey);
+		keyInt(digest, fullIdentity.width);
+		keyInt(digest, fullIdentity.height);
+		keyString(digest, identity.sceneRevision);
+		keyBoolean(digest, identity.dependencies.lensPresent);
+		keyNumber(digest, identity.dependencies.roughness);
+		keyNumber(digest, identity.dependencies.sizeM);
+		keyString(digest, identity.dependencies.spectrumKey);
+		keyOptionalString(digest, identity.dependencies.casterKey);
+		keyString(digest, identity.expected.snapshotKey);
+		keyString(digest, identity.expected.partitionGeneration);
+		keyString(digest, identity.expected.coverageRevision);
+		keyString(digest, identity.expected.contactRevision);
+		keyString(digest, identity.expected.basisKey);
+		keyInt(digest, identity.reflectance.size);
+		for (const [id, entry] of identity.reflectance) {
+			keyString(digest, id);
+			keyNumber(digest, entry.rho[0]);
+			keyNumber(digest, entry.rho[1]);
+			keyNumber(digest, entry.rho[2]);
+			if (entry.labels) {
+				keyTag(digest, 1);
+				keyInt(digest, entry.labels.length);
+				for (const label of entry.labels) keyString(digest, label);
+			} else keyTag(digest, 0);
+		}
+		const responseByCell = identity.responseByCell;
+		if (!responseByCell) keyTag(digest, 0);
+		else {
+			keyTag(digest, 1);
+			let cells = 0;
+			for (const key in responseByCell) if (Object.hasOwn(responseByCell, key)) cells++;
+			keyInt(digest, cells);
+			for (const key in responseByCell) {
+				if (!Object.hasOwn(responseByCell, key)) continue;
+				keyString(digest, key);
+				const values = responseByCell[key]!;
+				keyInt(digest, values.length);
+				for (let i = 0; i < values.length; i++) keyNumber(digest, values[i]!);
+			}
+		}
+		const expectedU = identity.uExpectedIdentity;
+		keyTag(digest, expectedU ? 1 : 0);
+		if (expectedU) {
+			keyString(digest, expectedU.snapshotKey);
+			keyString(digest, expectedU.partitionGeneration);
+			keyString(digest, expectedU.fieldGeneration);
+			keyString(digest, expectedU.responseGeneration);
+			keyString(digest, expectedU.materialGeneration);
+			keyString(digest, expectedU.frameGeneration);
+		}
+		keyBoolean(digest, identity.diagnosticOptIn === true);
+		// Presentation identity spectral-first is read by buildCausticPublication.
+		keyBoolean(digest, identity.spectralFirst === true);
+		return `${(digest.a >>> 0).toString(16).padStart(8, '0')}${(digest.b >>> 0).toString(16).padStart(8, '0')}`;
+	}
+
 	function failClosedAllocation(
 		sourceLabels: readonly string[],
 		failedVersion?: string,
@@ -186,6 +421,7 @@ export function createCausticPublicationBinding(options: {
 		}
 		publication = null;
 		resolutionKey = '';
+		installedLive = undefined;
 		if (residency) {
 			residency.release();
 			residency = null;
@@ -211,6 +447,9 @@ export function createCausticPublicationBinding(options: {
 		if (disposed) return null;
 		if (!request) {
 			refusedOverlayKey = null;
+			memoKey = null;
+			memoOutcome = null;
+			installedLive = undefined;
 			state = 'absent';
 			if (publication || overlayBytes > 0) clear('no-g4', ['g3-only-fallback', 'no-g4']);
 			else {
@@ -234,6 +473,8 @@ export function createCausticPublicationBinding(options: {
 			const editReason = dependencyEditReason(pinnedDependenciesKey, identity.dependencies);
 			const editLabels = ['g3-only-fallback', 'no-g4', 'path-invalidated'].sort();
 			refusedOverlayKey = null;
+			memoKey = null;
+			memoOutcome = null;
 			clear(editReason, editLabels);
 			state = 'invalid';
 			return {
@@ -250,7 +491,24 @@ export function createCausticPublicationBinding(options: {
 			width: lastView?.width ?? 0,
 			height: lastView?.height ?? 0,
 		};
-		const outcome = buildCausticPublication(request.candidate, fullIdentity);
+		const live = request.candidate.isLive?.();
+		const dead = live !== undefined && !live.live;
+		const nextMemoKey = dead ? null : requestMemoKey(request, fullIdentity);
+		let outcome: CausticPublicationOutcome;
+		if (nextMemoKey !== null && nextMemoKey === memoKey && memoOutcome) {
+			publicationReuses++;
+			outcome = memoOutcome;
+		} else {
+			outcome = buildCausticPublication(request.candidate, fullIdentity);
+			publicationBuilds++;
+			if (nextMemoKey !== null) {
+				memoKey = nextMemoKey;
+				memoOutcome = outcome;
+			} else {
+				memoKey = null;
+				memoOutcome = null;
+			}
+		}
 		if (!outcome.ok) {
 			refusedOverlayKey = null;
 			state = outcome.status === 'absent' ? 'absent' : outcome.status;
@@ -276,6 +534,7 @@ export function createCausticPublicationBinding(options: {
 			refusedOverlayKey = null;
 		}
 		if (publication && publication.version === next.version) {
+			installedLive = request.candidate.isLive;
 			syncResidency();
 			return outcome;
 		}
@@ -302,6 +561,7 @@ export function createCausticPublicationBinding(options: {
 			residency = admitted.residency;
 		}
 		publication = next;
+		installedLive = request.candidate.isLive;
 		pinnedDependenciesKey = depsKey;
 		pinnedSceneRevision = identity.sceneRevision;
 		resolutionKey = next.version;
@@ -363,6 +623,8 @@ export function createCausticPublicationBinding(options: {
 		nextLabels: readonly string[] = ['g3-only-fallback', 'no-g4'],
 	): void {
 		refusedOverlayKey = null;
+		memoKey = null;
+		memoOutcome = null;
 		clear(reasonText, nextLabels);
 		state = 'invalid';
 	}
@@ -371,6 +633,8 @@ export function createCausticPublicationBinding(options: {
 		if (disposed) return;
 		disposed = true;
 		refusedOverlayKey = null;
+		memoKey = null;
+		memoOutcome = null;
 		clear('released', ['resident-released']);
 		pinnedDependenciesKey = null;
 		pinnedSceneRevision = null;
@@ -385,9 +649,21 @@ export function createCausticPublicationBinding(options: {
 		reportOverlayBytes,
 		clearLayer,
 		release,
-		/** Current valid publication, or null on any withheld/invalid/absent state. */
-		current(): CausticPublication | null {
-			return state === 'valid' ? publication : null;
+		/**
+		 * Current valid publication, or null on any withheld/invalid/absent state.
+		 * Re-checks the installed candidate's liveness so a released generation is
+		 * never observable before the next binding reconciliation.
+		 */
+		current(): CausticAnyPublication | null {
+			if (state !== 'valid' || publication === null) return null;
+			if (installedLive) {
+				try {
+					if (!installedLive().live) return null;
+				} catch {
+					return null;
+				}
+			}
+			return publication;
 		},
 		/** Marks a presentation frame observed; any layer left while invalid is a ghost. */
 		observeFrame(): number {
@@ -410,6 +686,8 @@ export function createCausticPublicationBinding(options: {
 				installs,
 				clears,
 				ghostFrames,
+				publicationBuilds,
+				publicationReuses,
 				fog: COMPOSITION_FOG_POLICY,
 			};
 		},
