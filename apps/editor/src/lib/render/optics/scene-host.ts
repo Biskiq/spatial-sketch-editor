@@ -11,6 +11,11 @@
  */
 import { createDiffuseHost } from '../diffuse/host';
 import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
+import {
+	createCausticGenerationStore,
+	type CausticGenerationEvent,
+	type CausticResidentOutcome,
+} from '../g4/resident-generation';
 import { createTraceHost } from '../transport/host';
 import {
 	createBoundedWorkerHost,
@@ -27,6 +32,7 @@ import { OpticalScene } from './scene';
 import {
 	SCENE_MANIFEST_VERSION,
 	SCENE_RECIPES,
+	type CausticGenerationInput,
 	type CausticInput,
 	type DiffuseInput,
 	type QueryInput,
@@ -44,6 +50,8 @@ export type SceneHostObservers = {
 	onJobSettled?: (id: number, recipe: string, cancelled: boolean) => void;
 	/** G4 producers resident in this worker after each start and release (at most one). */
 	onCausticResidency?: (resident: number) => void;
+	/** G4 resident generation lifecycle and resolver accounting (WS0/WS3 telemetry). */
+	onCausticGeneration?: (event: CausticGenerationEvent) => void;
 };
 
 const META: PayloadPageMeta = {
@@ -70,7 +78,12 @@ function input<T>(context: BoundedProductContext): T {
 export function createSceneHost(observers: SceneHostObservers = {}) {
 	const scene = new OpticalScene();
 	const diffuse = createDiffuseHost(scene);
-	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources));
+	const generations = createCausticGenerationStore((event) =>
+		observers.onCausticGeneration?.(event),
+	);
+	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
+		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
+	});
 	/** The running G4 caustic update (one at a time; a newer one stops it). */
 	let causticRunning: { id: number; stopped: boolean; settled: Promise<void> } | null = null;
 	let causticResident = 0;
@@ -115,6 +128,8 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 			diffuse.reset();
 			throw new Error(result.reason);
 		}
+		// A committed snapshot invalidates every earlier generation immediately.
+		generations.releaseAll('snapshot-installed');
 		diffuse.installed(result.bounds);
 		return { detail: result };
 	}
@@ -227,14 +242,15 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 		};
 		context.signal.addEventListener('abort', stop, { once: true });
 		try {
-			// One G4 producer is resident per worker: a superseded run releases its
-			// store, ledger and resident at its next poll before this one reserves.
+			// One G4 producer is resident per worker; a new update makes the previous
+			// generation obsolete at once, before any new work reserves memory.
+			generations.releaseAll('superseded');
 			if (previous) await previous.settled;
 			causticResident += 1;
 			observers.onCausticResidency?.(causticResident);
-			let outcome: CausticOutcome;
+			let produced: CausticOutcome;
 			try {
-				outcome = await produceCaustic(
+				produced = await produceCaustic(
 					scene,
 					diffuse,
 					token.id,
@@ -245,7 +261,7 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 			} catch (error) {
 				// A producer fault is a reasoned withhold, never light: the controller
 				// keeps the scene unlit by G4 until the next dependency change.
-				outcome = {
+				produced = {
 					status: 'failed',
 					epoch,
 					reason: 'worker-caustic-error',
@@ -255,12 +271,85 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 				causticResident -= 1;
 				observers.onCausticResidency?.(causticResident);
 			}
-			if (!context.signal.aborted) emit(context, { outcome }, true);
+			const obsolete =
+				token.stopped ||
+				context.signal.aborted ||
+				!scene.current(epoch) ||
+				!sameEpoch(produced.epoch, epoch);
+			if (obsolete) {
+				if (!context.signal.aborted)
+					emit(
+						context,
+						{
+							outcome: {
+								status: 'cancelled',
+								epoch,
+								reason: 'superseded',
+							} satisfies CausticResidentOutcome,
+						},
+						true,
+					);
+				return;
+			}
+			let outcome: CausticResidentOutcome;
+			if (produced.status === 'published') {
+				// The full payload stays here; main receives only the small descriptor.
+				const descriptor = generations.install(produced, epoch);
+				outcome = {
+					status: 'published',
+					epoch: produced.epoch,
+					sourcesKey: produced.sourcesKey,
+					generation: descriptor,
+					identity: produced.identity,
+					reflectance: produced.reflectance,
+					casterKey: produced.casterKey,
+					maxCasterRoughness: produced.maxCasterRoughness,
+					report: produced.report,
+				};
+			} else {
+				outcome = produced;
+			}
+			emit(context, { outcome }, true);
+		} catch {
+			if (!context.signal.aborted)
+				emit(
+					context,
+					{
+						outcome: {
+							status: 'failed',
+							epoch,
+							reason: 'worker-caustic-error',
+							detail: 'resident-install-failed',
+						} satisfies CausticResidentOutcome,
+					},
+					true,
+				);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
 			if (causticRunning === token) causticRunning = null;
 			settle();
 		}
+	}
+
+	/** Explicit release of a generation by ID; late releases of replaced IDs are harmless. */
+	async function causticGenerationProduct(context: BoundedProductContext): Promise<void> {
+		const request = input<CausticGenerationInput>(context);
+		if (
+			request.operation !== 'release' ||
+			typeof request.generationId !== 'string' ||
+			request.generationId.length === 0
+		)
+			throw new Error('invalid-caustic-generation-request');
+		const released = generations.release(request.generationId, 'controller-release');
+		emit(
+			context,
+			{
+				released,
+				generationId: request.generationId,
+				stats: generations.stats(),
+			},
+			true,
+		);
 	}
 
 	const recipes: Record<string, (context: BoundedProductContext) => Promise<void>> = {
@@ -269,6 +358,7 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 		[SCENE_RECIPES.diffuse.name]: diffuseProduct,
 		[SCENE_RECIPES.trace.name]: traceProduct,
 		[SCENE_RECIPES.caustic.name]: causticProduct,
+		[SCENE_RECIPES.causticGeneration.name]: causticGenerationProduct,
 	};
 
 	async function requestProduct(context: BoundedProductContext): Promise<void> {
@@ -284,10 +374,32 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 	}
 
 	const options = { integrateSnapshot, requestProduct } as const;
-	return { options, host: () => createBoundedWorkerHost(options), scene } as const;
+	return {
+		options,
+		host: () => {
+			const host = createBoundedWorkerHost(options);
+			return {
+				...host,
+				dispose() {
+					generations.dispose();
+					host.dispose();
+				},
+			};
+		},
+		scene,
+		generations,
+	} as const;
 }
 
 /** Attach the production scene host to a worker global. */
 export function serveSceneHost(port: BoundedWorkerHostPort, observers: SceneHostObservers = {}) {
-	return serveBoundedWorkerHost(port, createSceneHost(observers).options);
+	const sceneHost = createSceneHost(observers);
+	const served = serveBoundedWorkerHost(port, sceneHost.options);
+	return {
+		...served,
+		dispose() {
+			sceneHost.generations.dispose();
+			served.dispose();
+		},
+	};
 }

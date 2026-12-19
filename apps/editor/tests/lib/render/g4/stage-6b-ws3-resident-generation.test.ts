@@ -1,0 +1,355 @@
+/**
+ * G4 Stage 6b WS3 · resident generation, publication and shading memoization.
+ *
+ * Covers the worker-owned generation store, ID references, liveness and
+ * release on supersession, obsolete-reference fail-closed behaviour, payload
+ * transfer removal, publication memo hits and shading memo invalidation.
+ */
+import { describe, expect, it } from 'vitest';
+import { Group, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { MAX_BOUNDED_PAGE_BYTES } from '$lib/render/optics/bounded-protocol';
+import { encodePackedPayload, decodePayload } from '$lib/render/optics/payload';
+import {
+	CAUSTIC_GENERATION_CONTRACT,
+	CAUSTIC_TRACE_REFERENCE_CONTRACT,
+	buildCausticPublication,
+	buildCausticTraceRuntime,
+	estimateCausticPublicationBytes,
+	type CausticPresentationIdentity,
+	type CausticResidentPublication,
+} from '$lib/render/g4/publication';
+import { createCausticGenerationStore } from '$lib/render/g4/resident-generation';
+import { createCausticPublicationBinding } from '$lib/render/g4/publication-binding';
+import { createTransportShadingMemo, surfaceShading } from '$lib/render/transport/shading';
+import { createTraceHost } from '$lib/render/transport/host';
+import {
+	buildCabinetWorld,
+	cabinetCamera,
+	cabinetClosureSource,
+	loadStage3cWitness,
+	traceViewOf,
+	witnessBindingIdentity,
+	witnessPublication,
+	witnessStageRequest,
+} from './stage-3c-fixtures';
+import type { CausticOutcome } from '$lib/render/g4/caustic-producer';
+import type { DiffuseSources } from '$lib/render/diffuse/types';
+import { uniformSky } from '../diffuse/fixtures';
+import { STAGE3C_EPOCH } from './stage-3c-fixtures';
+
+const EPOCH = STAGE3C_EPOCH;
+const STALE_EPOCH = { project: 'g4-3a', source: 1, assets: 0, acceptance: 1 } as const;
+const sources = {
+	fog: [],
+	skyIrradiance: [0, 0, 0],
+	sky: uniformSky(2),
+	lights: [],
+	key: 'sky',
+} as unknown as DiffuseSources;
+
+function publishedOutcomeFromWitness(witness: Awaited<ReturnType<typeof loadStage3cWitness>>): Extract<CausticOutcome, { status: 'published' }> {
+	return {
+		status: 'published',
+		epoch: STAGE3C_EPOCH,
+		sourcesKey: 'sky',
+		candidate: {
+			readback: witness.readback,
+			field: witness.field,
+			mesh: witness.mesh,
+			bindings: witness.bindings,
+		},
+		identity: witness.identity,
+		reflectance: [...witness.reflectance].map(([id, entry]) => [
+			id,
+			{ rho: [entry.rho[0], entry.rho[1], entry.rho[2]] },
+		]),
+		casterKey: 'mirror',
+		maxCasterRoughness: 0.04,
+		report: { cellSizeM: 0.84 } as never,
+	};
+}
+
+describe('Stage 6b WS3 · resident generation store and reference publication', () => {
+	it('keeps the payload in the worker, publishes by descriptor, and preserves inline trace results', async () => {
+		const witness = await loadStage3cWitness();
+		const events: string[] = [];
+		const store = createCausticGenerationStore((event) => events.push(`${event.event}:${event.reason ?? ''}`));
+		const outcome = publishedOutcomeFromWitness(witness);
+		const descriptor = store.install(outcome, STAGE3C_EPOCH);
+		expect(descriptor.contract).toBe(CAUSTIC_GENERATION_CONTRACT);
+		expect(descriptor.residentBytes).toBeGreaterThan(10_000);
+		expect(descriptor.providerAvailable).toBe(true);
+		expect(store.stats().resident).toBe(1);
+		expect(store.stats().runtimeBuilds).toBe(1);
+
+		const identity: CausticPresentationIdentity = {
+			...witnessBindingIdentity(witness),
+			surface: 'stage',
+			viewKey: 'cabinet-view',
+			width: 48,
+			height: 36,
+		};
+		const inline = witnessPublication(witness, { view: { key: 'cabinet-view', width: 48, height: 36 } });
+		const resident = buildCausticPublication({ generation: descriptor }, identity);
+		expect(resident.ok).toBe(true);
+		if (!resident.ok) throw new Error(resident.reason);
+		const publication = resident.publication as CausticResidentPublication;
+		expect(publication.trace.contract).toBe(CAUSTIC_TRACE_REFERENCE_CONTRACT);
+		expect(publication.trace.generationId).toBe(descriptor.generationId);
+		expect(publication.estimatedBytes).toBe(descriptor.residentBytes);
+		expect(publication.qualified).toBe(inline.qualified);
+
+		// The per-tile reference is plain, cloneable and carries no field or mesh bytes.
+		const encodedReference = encodePackedPayload(publication.trace, MAX_BOUNDED_PAGE_BYTES);
+		const referenceBytes = encodedReference.buffers.reduce((sum, buffer) => sum + buffer.byteLength, 0);
+		const referenceSchemaBytes = JSON.stringify(encodedReference.schema).length;
+		const encodedInline = encodePackedPayload(inline.trace, MAX_BOUNDED_PAGE_BYTES);
+		const inlineBytes = encodedInline.buffers.reduce((sum, buffer) => sum + buffer.byteLength, 0);
+		const inlineSchemaBytes = JSON.stringify(encodedInline.schema).length;
+		expect(referenceBytes).toBe(0);
+		expect(referenceSchemaBytes).toBeLessThan(inlineSchemaBytes / 10);
+		expect(referenceBytes + referenceSchemaBytes).toBeLessThan((inlineBytes + inlineSchemaBytes) / 10);
+		expect(estimateCausticPublicationBytes(descriptor)).toBeLessThan(descriptor.residentBytes);
+		const cloned = decodePayload<typeof publication.trace>(encodedReference.schema, encodedReference.buffers);
+
+		const resolved = store.resolve(cloned, STAGE3C_EPOCH);
+		expect(resolved.ok).toBe(true);
+		if (!resolved.ok) throw new Error(resolved.reason);
+		expect(store.stats().resolverHits).toBe(1);
+		const secondResolve = store.resolve(cloned, STAGE3C_EPOCH);
+		expect(secondResolve.ok).toBe(true);
+		expect(store.stats().runtimeBuilds).toBe(1);
+		expect(store.stats().runtimeReuses).toBe(2);
+
+		// The real TraceHost composes the resident reference to the same math as the inline payload.
+		const cabinet = await buildCabinetWorld(witness);
+		const view = traceViewOf(cabinetCamera('primary'), 'ws3-cabinet', 48, 36);
+		const shading = cabinet.shading;
+		const inlineHost = createTraceHost(cabinet.scene, cabinetClosureSource(shading));
+		const residentHost = createTraceHost(cabinet.scene, cabinetClosureSource(shading), {
+			resolveCausticReference: (reference, epoch) => store.resolve(reference, epoch),
+		});
+		const inlineResult = await inlineHost.run(
+			1,
+			STAGE3C_EPOCH,
+			{ view, sources, shading, passes: [2], caustic: inline.trace },
+			() => {},
+		);
+		const residentResult = await residentHost.run(
+			2,
+			STAGE3C_EPOCH,
+			{ view, sources, shading, passes: [2], caustic: publication.trace },
+			() => {},
+		);
+		expect(inlineResult.status).toBe('pass');
+		expect(residentResult.status).toBe('pass');
+		if (inlineResult.status !== 'pass' || residentResult.status !== 'pass') return;
+		expect(residentResult.pass.g4).toBeDefined();
+		expect(inlineResult.pass.g4).toBeDefined();
+		if (!inlineResult.pass.g4 || !residentResult.pass.g4) return;
+		expect(residentResult.pass.g4.labels).not.toContain('g4-generation-unavailable');
+		expect(residentResult.pass.g4.qualifiedPixels).toBe(inlineResult.pass.g4.qualifiedPixels);
+		expect(residentResult.pass.g4.maxAdditiveError).toBeLessThanOrEqual(1e-12);
+		let maxDifference = 0;
+		for (let i = 0; i < inlineResult.pass.g4.channels.combined.length; i++)
+			maxDifference = Math.max(
+				maxDifference,
+				Math.abs(
+					residentResult.pass.g4.channels.combined[i]! - inlineResult.pass.g4.channels.combined[i]!,
+				),
+			);
+		expect(maxDifference).toBe(0);
+		const beforeRadiance = residentResult.pass.radiance.slice();
+
+		// Release invalidates both the store entry and every built runtime.
+		expect(store.release(descriptor.generationId, 'test-release')).toBe(true);
+		expect(store.stats().resident).toBe(0);
+		expect(store.stats().residentBytes).toBe(0);
+		expect(events).toContain('installed:');
+		expect(events).toContain('released:test-release');
+		expect((resolved.runtime.provider.isAvailable())).toBe(false);
+		expect(resolved.runtime.provider.query({} as never)).toMatchObject({
+			ok: false,
+			reason: 'resident-released',
+		});
+		const late = store.resolve(cloned, STAGE3C_EPOCH);
+		expect(late.ok).toBe(false);
+		if (!late.ok) expect(late.reason).toBe('generation-not-resident');
+
+		// An obsolete reference cannot publish light: the trace falls back bit-identically to no-G4.
+		const baselineHost = createTraceHost(cabinet.scene, cabinetClosureSource(shading));
+		const baseline = await baselineHost.run(
+			3,
+			STAGE3C_EPOCH,
+			{ view, sources, shading, passes: [2] },
+			() => {},
+		);
+		const obsolete = await residentHost.run(
+			4,
+			STAGE3C_EPOCH,
+			{ view, sources, shading, passes: [2], caustic: publication.trace },
+			() => {},
+		);
+		expect(baseline.status).toBe('pass');
+		expect(obsolete.status).toBe('pass');
+		if (baseline.status !== 'pass' || obsolete.status !== 'pass') return;
+		expect(obsolete.pass.labels).toContain('g4-generation-unavailable');
+		expect(obsolete.pass.g4).toBeDefined();
+		expect(obsolete.pass.g4!.coverage.refusedPath).toBe(true);
+		expect(obsolete.pass.g4!.qualifiedPixels).toBe(0);
+		expect(obsolete.pass.radiance).toEqual(baseline.pass.radiance);
+		expect(beforeRadiance.length).toBe(obsolete.pass.radiance.length);
+	});
+
+	it('rejects stale epoch and identity references and releases on supersession and disposal', async () => {
+		const witness = await loadStage3cWitness();
+		const store = createCausticGenerationStore();
+		const outcome = publishedOutcomeFromWitness(witness);
+		const first = store.install(outcome, STAGE3C_EPOCH);
+		const second = store.install(outcome, STAGE3C_EPOCH);
+		expect(second.generationId).not.toBe(first.generationId);
+		expect(store.generationIds()).toEqual([second.generationId]);
+		expect(store.stats().resident).toBe(1);
+		expect(store.stats().released).toBe(1);
+
+		const identity: CausticPresentationIdentity = {
+			...witnessBindingIdentity(witness),
+			surface: 'stage',
+			viewKey: 'v',
+			width: 32,
+			height: 24,
+		};
+		const pubFirst = buildCausticPublication(
+			{
+				generation: first,
+				isLive: () => ({ live: false, reason: 'resident-released' }),
+			},
+			identity,
+		);
+		expect(pubFirst.ok).toBe(false);
+		if (!pubFirst.ok) {
+			expect(pubFirst.reason).toBe('resident-released');
+			expect(pubFirst.labels).toContain('resident-released');
+		}
+
+		const pub = buildCausticPublication({ generation: second }, identity);
+		expect(pub.ok).toBe(true);
+		if (!pub.ok) return;
+		const reference = pub.publication.trace;
+		if (reference.contract !== CAUSTIC_TRACE_REFERENCE_CONTRACT) throw new Error('expected reference');
+		const staleEpoch = store.resolve(reference, STALE_EPOCH);
+		expect(staleEpoch.ok).toBe(false);
+		if (!staleEpoch.ok) expect(staleEpoch.reason).toBe('obsolete-generation-epoch');
+		const wrongIdentity = store.resolve(
+			{ ...reference, expected: { ...reference.expected, basisKey: 'other-basis' } },
+			EPOCH,
+		);
+		expect(wrongIdentity.ok).toBe(false);
+		if (!wrongIdentity.ok) expect(wrongIdentity.reason).toBe('generation-identity-mismatch');
+
+		store.dispose();
+		expect(store.stats().resident).toBe(0);
+		expect(store.stats().residentBytes).toBe(0);
+		const disposed = store.resolve(reference, EPOCH);
+		expect(disposed.ok).toBe(false);
+	});
+
+	it('binding memoizes publication builds, fails closed on resident release and releases ledger bytes', async () => {
+		const witness = await loadStage3cWitness();
+		const capacity = createOpticalCapacity();
+		const store = createCausticGenerationStore();
+		const descriptor = store.install(publishedOutcomeFromWitness(witness), STAGE3C_EPOCH);
+		const identity: CausticPresentationIdentity = {
+			...witnessBindingIdentity(witness),
+			surface: 'stage',
+			viewKey: 'memo-view',
+			width: 32,
+			height: 24,
+		};
+		let live = true;
+		const request = {
+			candidate: {
+				generation: descriptor,
+				isLive: () => (live ? { live: true } : { live: false, reason: 'resident-released' }),
+			},
+			identity: witnessBindingIdentity(witness),
+		};
+		let installs = 0;
+		const binding = createCausticPublicationBinding({
+			surface: 'stage',
+			capacity,
+			consumer: {
+				install() {
+					installs += 1;
+				},
+				clear() {},
+				overlayBytes: () => 0,
+			},
+		});
+		binding.setView({ key: 'memo-view', width: 32, height: 24 });
+		for (let frame = 0; frame < 4; frame++) {
+			const published = binding.publish(request);
+			expect(published?.ok).toBe(true);
+		}
+		expect(installs).toBe(1);
+		expect(binding.status().publicationBuilds).toBe(1);
+		expect(binding.status().publicationReuses).toBe(3);
+		expect(binding.status().residencyBytes.cpu).toBe(descriptor.residentBytes);
+		expect(capacity.stats().leases).toBe(1);
+
+		// A dead resident generation cannot reuse the memoized valid publication.
+		live = false;
+		const released = binding.publish(request);
+		expect(released?.ok).toBe(false);
+		if (released && !released.ok) expect(released.reason).toBe('resident-released');
+		expect(binding.status().state).toBe('withheld');
+		expect(binding.current()).toBeNull();
+		expect(capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
+		expect(identity.surface).toBe('stage');
+		binding.release();
+		store.dispose();
+	});
+});
+
+describe('Stage 6b WS3 · shared transport shading memo', () => {
+	it('keys on material revision, D1 serial and reflectance and invalidates on edits', () => {
+		const material = new MeshStandardMaterial({ metalness: 0.2, roughness: 0.4 });
+		const mesh = new Mesh(new PlaneGeometry(1, 1), material);
+		mesh.uuid = 'memo-mesh';
+		const root = new Group();
+		root.add(mesh);
+		root.updateMatrixWorld(true);
+		const settled = {
+			serial: 1,
+			reflectance: [[material.uuid, { rho: [0.5, 0.5, 0.5] as const, labels: [] }]],
+			labels: [],
+			sources: { sky: null, lights: [], key: 'sun' },
+		};
+		const entries = [{ mesh, source: [material], path: 'memo' }] as never;
+		const memo = createTransportShadingMemo();
+		const first = memo(entries, settled as never);
+		const second = memo(entries, settled as never);
+		expect(second).toBe(first);
+		expect(memo.stats().builds).toBe(1);
+		expect(memo.stats().reuses).toBe(1);
+
+		// Material edit changes the revision without a new D1 serial.
+		material.roughness = 0.7;
+		const edited = memo(entries, settled as never);
+		expect(edited).not.toBe(first);
+		expect(edited.table[0]![1].roughness).toBe(0.7);
+		expect(memo.stats().builds).toBe(2);
+
+		// D1 serial and reflectance changes also invalidate.
+		const nextSerial = memo(entries, { ...settled, serial: 2 } as never);
+		expect(nextSerial).not.toBe(edited);
+		const nextReflectance = memo(entries, {
+			...settled,
+			reflectance: [[material.uuid, { rho: [0.2, 0.3, 0.4] as const, labels: [] }]],
+		} as never);
+		expect(nextReflectance.table[0]![1].rho).toEqual([0.2, 0.3, 0.4]);
+		expect(memo.stats().builds).toBe(4);
+		expect(surfaceShading(material, [0.2, 0.3, 0.4]).rho).toEqual([0.2, 0.3, 0.4]);
+	});
+});

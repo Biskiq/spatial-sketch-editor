@@ -16,6 +16,7 @@ import type { DiffuseSources } from '$lib/render/diffuse/types';
 import { PRODUCTION_DIFFUSE_OPTIONS, type D1Settled } from '$lib/render/skylight/bounce-d1';
 import { createCausticController } from '$lib/render/g4/caustic-controller';
 import type { CausticBudget } from '$lib/render/g4/caustic-producer';
+import type { CausticGenerationEvent } from '$lib/render/g4/resident-generation';
 import { createCausticPublicationBinding } from '$lib/render/g4/publication-binding';
 import { lambert } from '../diffuse/fixtures';
 
@@ -24,6 +25,7 @@ export const SMALL_BUDGET = { replicates: 2, rootsPerReplicate: 128, cellSizeM: 
 
 export class SceneWorker {
 	static residency: number[] = [];
+	static generationEvents: CausticGenerationEvent[] = [];
 	onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
 	onerror: ((event: { message?: string }) => void) | null = null;
 	onmessageerror: (() => void) | null = null;
@@ -34,6 +36,7 @@ export class SceneWorker {
 	constructor() {
 		this.host = createSceneHost({
 			onCausticResidency: (resident) => SceneWorker.residency.push(resident),
+			onCausticGeneration: (event) => SceneWorker.generationEvents.push(event),
 		}).host();
 	}
 
@@ -90,8 +93,9 @@ export function setup(budget: Partial<CausticBudget> = SMALL_BUDGET) {
 	}
 	const previousWorker = (globalThis as { Worker?: unknown }).Worker;
 	(globalThis as { Worker?: unknown }).Worker = StubWorker;
-	SceneWorker.residency = [];
-	const coordinator = createOpticalCoordinator({ interactionTargetMs: 24, idleResumeMs: 80 });
+			SceneWorker.residency = [];
+		SceneWorker.generationEvents = [];
+		const coordinator = createOpticalCoordinator({ interactionTargetMs: 24, idleResumeMs: 80 });
 	coordinator.setDeviceGeneration(1);
 	const queries = createWorldOpticalQueries(() => [scene.root], () => false, () => null, coordinator);
 	let settled: D1Settled | null = null;
@@ -147,6 +151,7 @@ export function setup(budget: Partial<CausticBudget> = SMALL_BUDGET) {
 		frame,
 		installs,
 		clears,
+		generationEvents: () => SceneWorker.generationEvents,
 		worker: () => workers.at(-1)!,
 		workers,
 		invalidations: () => invalidations,

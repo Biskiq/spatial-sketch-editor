@@ -16,6 +16,7 @@ import { residencyView } from './surface-residency';
 import { provideG3Stage } from '../transport/world-g3.svelte';
 import type { TraceClient } from '../transport/stage';
 import type { TracePass } from '../transport/host';
+import { createTransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
 import type { CausticStageSource } from '../g4/publication-binding';
 import { createCausticController, type CausticControllerClient } from '../g4/caustic-controller';
@@ -88,6 +89,7 @@ export function provideSpatialSkylight(
 	// G4 Stage 6a: the production caustic product rides the same optical client
 	// and D1 settlement; an explicit source (a qualification harness) replaces it.
 	const settledDiffuse = producer.settledDiffuse;
+	const shadingMemo = createTransportShadingMemo();
 	const causticController =
 		optical && !caustic && optical.caustic && optical.dependencyKey
 			? createCausticController({
@@ -95,6 +97,7 @@ export function provideSpatialSkylight(
 					settled: settledDiffuse,
 					roots,
 					invalidate,
+					shadingMemo,
 				})
 			: null;
 	// G3 composes exclusively with D1's settled level, or punctual non-geo sources.
@@ -115,6 +118,7 @@ export function provideSpatialSkylight(
 				readSky,
 				causticSource,
 				telemetry?.onG3Pass,
+				shadingMemo,
 			)
 		: null;
 	telemetry?.onControls?.({ g3, caustic: causticController });

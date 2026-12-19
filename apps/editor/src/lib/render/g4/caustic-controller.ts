@@ -14,16 +14,23 @@
 import type { Object3D } from 'three';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
-import { transportShading } from '../transport/shading';
+import { createTransportShadingMemo, type TransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
 import type { CausticBudget, CausticJob, CausticOutcome, CausticReport } from './caustic-producer';
+import type { CausticResidentOutcome } from './resident-generation';
 import { PRODUCTION_DIFFUSE_OPTIONS } from '../skylight/bounce-d1';
 import type { CausticStageRequest } from './publication-binding';
 
 export type CausticControllerClient = {
-	caustic(job: CausticJob, dependency: string, signal?: AbortSignal): Promise<CausticOutcome>;
+	caustic(
+		job: CausticJob,
+		dependency: string,
+		signal?: AbortSignal,
+	): Promise<CausticOutcome | CausticResidentOutcome>;
 	epoch(): Epoch;
 	dependencyKey(): string | null;
+	/** WS3 explicit release of a worker-resident generation by ID (optional in mocks). */
+	releaseCausticGeneration?(generationId: string, epoch?: Epoch): Promise<boolean> | void;
 };
 
 export type CausticControllerStats = {
@@ -40,11 +47,18 @@ export type CausticControllerStats = {
 	readonly lastStatus: string | null;
 	readonly lastReason: string | null;
 	readonly lastReport: CausticReport | null;
+	/** WS3 resident generation currently installed in the worker, if any. */
+	readonly generationId: string | null;
+	readonly residentBytes: number;
+	readonly releasedGenerations: number;
+	readonly releaseRequests: number;
+	readonly shadingMemo: ReturnType<TransportShadingMemo['stats']>;
 };
 
 export type CausticControllerEventKind =
 	| 'start'
 	| 'published'
+	| 'released'
 	| 'absent'
 	| 'withheld'
 	| 'cancelled'
@@ -58,9 +72,14 @@ export type CausticControllerEvent = {
 	readonly key: string;
 	readonly epoch: string;
 	readonly reason: string | null;
+	/** Present on resident published/released lifecycle events (WS3 evidence). */
+	readonly generationId?: string | null;
+	readonly residentBytes?: number;
 };
 
-type Published = Extract<CausticOutcome, { status: 'published' }>;
+type Published =
+	| Extract<CausticOutcome, { status: 'published' }>
+	| Extract<CausticResidentOutcome, { status: 'published' }>;
 
 const epochKey = (epoch: Epoch) =>
 	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
@@ -71,13 +90,22 @@ export function createCausticController(options: {
 	readonly roots: () => readonly Object3D[];
 	readonly invalidate: () => void;
 	readonly budget?: Partial<CausticBudget>;
+	readonly shadingMemo?: TransportShadingMemo;
 }) {
+	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
 	let key: string | null = null;
 	let running: AbortController | null = null;
 	let current: {
 		readonly key: string;
 		readonly request: CausticStageRequest;
+		readonly token: {
+			readonly id: string;
+			readonly epoch: Epoch;
+			readonly bytes: number;
+			live: boolean;
+			reason: string | null;
+		} | null;
 	} | null = null;
 	/** After a D1-superseded or rejected update, wait for D1 to settle anew (no hot retry). */
 	let retryAfter: { readonly serial: number; readonly key: string } | null = null;
@@ -92,23 +120,65 @@ export function createCausticController(options: {
 	let lastStatus: string | null = null;
 	let lastReason: string | null = null;
 	let lastReport: CausticReport | null = null;
+	let releasedGenerations = 0;
+	let releaseRequests = 0;
 	const observers = new Set<(event: CausticControllerEvent) => void>();
 
 	function emit(
 		event: CausticControllerEventKind,
 		eventKey: string,
 		reason: string | null = null,
+		detail?: { readonly generationId?: string | null; readonly residentBytes?: number },
 	): void {
 		if (observers.size === 0) return;
 		const at = performance.now();
 		const epoch = epochKey(options.client.epoch());
 		for (const observer of observers) {
 			try {
-				observer({ at, event, key: eventKey, epoch, reason });
+				observer({ at, event, key: eventKey, epoch, reason, ...detail });
 			} catch {
 				// Observation must not change controller state or reject its job promise.
 			}
 		}
+	}
+
+	function requestRelease(generationId: string, epoch: Epoch): void {
+		const release = options.client.releaseCausticGeneration;
+		if (!release) return;
+		releaseRequests++;
+		try {
+			const result = release.call(options.client, generationId, epoch);
+			if (result && typeof (result as Promise<boolean>).catch === 'function') {
+				void (result as Promise<boolean>).catch(() => {});
+			}
+		} catch {
+			// Release is best effort at the transport edge; the worker also releases
+			// on superseding jobs and snapshot installation.
+		}
+	}
+
+	function releaseCurrent(reason: string): void {
+		const entry = current;
+		current = null;
+		if (!entry?.token || !entry.token.live) return;
+		entry.token.live = false;
+		entry.token.reason = reason;
+		releasedGenerations++;
+		emit('released', entry.key, reason, {
+			generationId: entry.token.id,
+			residentBytes: entry.token.bytes,
+		});
+		requestRelease(entry.token.id, entry.token.epoch);
+	}
+
+	function releaseUninstalled(outcome: Published, reason: string): void {
+		if (!('generation' in outcome)) return;
+		releasedGenerations++;
+		emit('released', key ?? '', reason, {
+			generationId: outcome.generation.generationId,
+			residentBytes: outcome.generation.residentBytes,
+		});
+		requestRelease(outcome.generation.generationId, outcome.epoch);
 	}
 
 	function stop(): void {
@@ -116,26 +186,58 @@ export function createCausticController(options: {
 		running = null;
 	}
 
-	function requestOf(outcome: Published, sceneRevision: string): CausticStageRequest {
-		return {
-			candidate: {
-				readback: outcome.candidate.readback,
-				field: outcome.candidate.field,
-				mesh: outcome.candidate.mesh,
-				bindings: outcome.candidate.bindings,
+	function requestOf(
+		outcome: Published,
+		sceneRevision: string,
+	): {
+		request: CausticStageRequest;
+		token: { id: string; epoch: Epoch; bytes: number; live: boolean; reason: string | null } | null;
+	} {
+		const identity: CausticStageRequest['identity'] = {
+			sceneRevision,
+			dependencies: {
+				lensPresent: true,
+				roughness: outcome.maxCasterRoughness,
+				sizeM: outcome.report.cellSizeM ?? 0.5,
+				spectrumKey: outcome.sourcesKey,
+				casterKey: outcome.casterKey,
 			},
-			identity: {
-				sceneRevision,
-				dependencies: {
-					lensPresent: true,
-					roughness: outcome.maxCasterRoughness,
-					sizeM: outcome.report.cellSizeM ?? 0.5,
-					spectrumKey: outcome.sourcesKey,
-					casterKey: outcome.casterKey,
+			expected: outcome.identity,
+			reflectance: new Map(outcome.reflectance),
+		};
+		if ('generation' in outcome) {
+			const token = {
+				id: outcome.generation.generationId,
+				epoch: outcome.epoch,
+				bytes: outcome.generation.residentBytes,
+				live: true,
+				reason: null as string | null,
+			};
+			return {
+				request: {
+					candidate: {
+						generation: outcome.generation,
+						isLive: () =>
+							token.live
+								? { live: true }
+								: { live: false, reason: token.reason ?? 'resident-released' },
+					},
+					identity,
 				},
-				expected: outcome.identity,
-				reflectance: new Map(outcome.reflectance),
+				token,
+			};
+		}
+		return {
+			request: {
+				candidate: {
+					readback: outcome.candidate.readback,
+					field: outcome.candidate.field,
+					mesh: outcome.candidate.mesh,
+					bindings: outcome.candidate.bindings,
+				},
+				identity,
 			},
+			token: null,
 		};
 	}
 
@@ -155,6 +257,7 @@ export function createCausticController(options: {
 				if (disposed || controller.signal.aborted || key !== nextKey) {
 					staleRejected++;
 					emit('stale-rejected', nextKey, 'stale');
+					if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
 					return;
 				}
 				lastStatus = outcome.status;
@@ -163,9 +266,20 @@ export function createCausticController(options: {
 				const reason = lastReason;
 				if (outcome.status === 'published') {
 					published++;
-					current = { key: nextKey, request: requestOf(outcome, sceneRevision) };
+					const built = requestOf(outcome, sceneRevision);
+					current = { key: nextKey, ...built };
 					const labels = lastReport?.labels;
-					emit('published', nextKey, Array.isArray(labels) ? labels.join(',') : null);
+					emit(
+						'published',
+						nextKey,
+						Array.isArray(labels) ? labels.join(',') : null,
+						built.token
+							? {
+									generationId: built.token.id,
+									residentBytes: built.token.bytes,
+								}
+							: undefined,
+					);
 					options.invalidate();
 				} else if (outcome.status === 'absent') {
 					absent++;
@@ -214,16 +328,16 @@ export function createCausticController(options: {
 			const dependency = options.client.dependencyKey();
 			if (!d1 || dependency === null) {
 				// Fail closed immediately across unsettled D1 transitions and capture drops,
-				// aborting any obsolete in-flight caustic job.
+				// aborting any obsolete in-flight caustic job and releasing its generation.
 				stop();
-				current = null;
+				releaseCurrent('unsettled');
 				key = null;
 				retryAfter = null;
 				return null;
 			}
 			const epoch = options.client.epoch();
 			const scope = JSON.stringify([epochKey(epoch), dependency]);
-			const shading = transportShading(participants(options.roots()), d1);
+			const shading = shadingMemo(participants(options.roots()), d1);
 			const nextKey = JSON.stringify([scope, d1.sources.key, shading.key]);
 			if (retryAfter !== null) {
 				if (d1.serial === retryAfter.serial && nextKey === retryAfter.key) {
@@ -232,9 +346,10 @@ export function createCausticController(options: {
 				retryAfter = null;
 			}
 			if (nextKey !== key) {
+				// Strict valid→invalid: the old layer is withheld at once and its
+				// worker-resident generation is released before the new update starts.
+				releaseCurrent('superseded');
 				key = nextKey;
-				// Strict valid→invalid: the old layer is withheld at once.
-				current = null;
 				start(
 					nextKey,
 					{
@@ -265,6 +380,11 @@ export function createCausticController(options: {
 				lastStatus,
 				lastReason,
 				lastReport,
+				generationId: current?.token?.id ?? null,
+				residentBytes: current?.token?.bytes ?? 0,
+				releasedGenerations,
+				releaseRequests,
+				shadingMemo: shadingMemo.stats(),
 			};
 		},
 		/** Opt-in event observer for qualification event timelines. */
@@ -275,7 +395,7 @@ export function createCausticController(options: {
 		dispose(): void {
 			disposed = true;
 			stop();
-			current = null;
+			releaseCurrent('disposed');
 			key = null;
 			retryAfter = null;
 		},

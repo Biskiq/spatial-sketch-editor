@@ -20,6 +20,7 @@ import type { CausticStageSource } from '../g4/publication-binding';
 import { participants } from '../skylight/participants';
 import { weatherScenes } from '../weather/playback';
 import { createG3Stage, type G3LightInputs, type TraceClient } from './stage';
+import type { TransportShadingMemo } from './shading';
 
 export function provideG3Stage(
 	client: TraceClient,
@@ -30,6 +31,7 @@ export function provideG3Stage(
 	readSky?: () => SceneSkySource | null,
 	caustic?: CausticStageSource,
 	onPassObserved?: (pass: TracePass, epoch: Epoch) => void,
+	shadingMemo?: TransportShadingMemo,
 ) {
 	const { scene, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
@@ -83,6 +85,7 @@ export function provideG3Stage(
 		roots,
 		settled: resolveInputs,
 		withheld,
+		...(shadingMemo ? { shadingMemo } : {}),
 		renderer: () => rendererState?.renderer ?? null,
 		size: () => {
 			const renderer = rendererState?.renderer;

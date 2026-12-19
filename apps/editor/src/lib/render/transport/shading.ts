@@ -164,11 +164,24 @@ export function surfaceShading(
 	};
 }
 
+export type TransportShading = { table: [string, SurfaceShading][]; key: string };
+
+export type TransportShadingMemoStats = {
+	readonly builds: number;
+	readonly reuses: number;
+	readonly key: string | null;
+};
+
+export type TransportShadingMemo = ((
+	entries: Entries,
+	settled: Pick<D1Settled, 'reflectance'> & { readonly serial?: number },
+) => TransportShading) & { stats(): TransportShadingMemoStats };
+
 /** The shading table by drawable (material uuid), from D1's settled reflectance. */
 export function transportShading(
 	entries: Entries,
 	settled: Pick<D1Settled, 'reflectance'>,
-): { table: [string, SurfaceShading][]; key: string } {
+): TransportShading {
 	const rho = new Map(settled.reflectance);
 	const table: [string, SurfaceShading][] = [];
 	const seen = new Set<string>();
@@ -180,4 +193,94 @@ export function transportShading(
 			table.push([material.uuid, surfaceShading(material, entry?.rho ?? [0, 0, 0])]);
 		}
 	return { table, key: JSON.stringify(table) };
+}
+
+/**
+ * Everything `surfaceShading` reads, so a material edit changes the memo key
+ * without recomputing the full response table or its JSON key every frame.
+ */
+function materialRevision(material: Material, rho: readonly number[]): string {
+	const m = material as Material & Physical;
+	const ior =
+		typeof m.ior === 'number' && Number.isFinite(m.ior) && m.ior >= 1 ? round(m.ior) : null;
+	const wetRaw = m.userData?.wetFilm;
+	const wet = wetFilmOf(wetRaw);
+	const wetKey = wet ? JSON.stringify(wet) : wetRaw !== undefined ? 'invalid' : null;
+	return JSON.stringify([
+		material.uuid,
+		material.type,
+		Boolean(
+			m.map ||
+				m.roughnessMap ||
+				m.metalnessMap ||
+				m.emissiveMap ||
+				m.clearcoatMap ||
+				m.clearcoatRoughnessMap ||
+				m.sheenColorMap ||
+				m.sheenRoughnessMap ||
+				m.anisotropyMap ||
+				m.normalMap,
+		),
+		m.userData?.craftSubstrate ?? null,
+		m.userData?.solidWoodProfile ?? null,
+		m.userData?.dryClearcoat ?? null,
+		wetKey,
+		rho[0],
+		rho[1],
+		rho[2],
+		m.metalness ?? null,
+		m.roughness ?? null,
+		rgbOf(m.color, [1, 1, 1]),
+		ior,
+		m.specularIntensity ?? null,
+		rgbOf(m.specularColor, [1, 1, 1]),
+		rgbOf(m.emissive, [0, 0, 0]),
+		m.emissiveIntensity ?? null,
+		m.clearcoat ?? null,
+		m.clearcoatRoughness ?? null,
+		m.sheen ?? null,
+		rgbOf(m.sheenColor, [1, 1, 1]),
+		m.sheenRoughness ?? null,
+		m.anisotropy ?? null,
+	]);
+}
+
+/** Memoizes the shared transport shading table by roots/material revision and D1 serial/reflectance. */
+export function createTransportShadingMemo(maxEntries = 8): TransportShadingMemo {
+	const cache = new Map<string, TransportShading>();
+	let builds = 0;
+	let reuses = 0;
+	let lastKey: string | null = null;
+	const memo = ((
+		entries: Entries,
+		settled: Pick<D1Settled, 'reflectance'> & { readonly serial?: number },
+	): TransportShading => {
+		const rho = new Map(settled.reflectance);
+		const seen = new Set<string>();
+		const revisions: string[] = [];
+		for (const { source } of entries)
+			for (const material of source) {
+				if (seen.has(material.uuid)) continue;
+				seen.add(material.uuid);
+				const entry = rho.get(material.uuid);
+				revisions.push(materialRevision(material, entry?.rho ?? [0, 0, 0]));
+			}
+		const key = `${settled.serial ?? ''}\u0000${revisions.join('|')}`;
+		const cached = cache.get(key);
+		lastKey = key;
+		if (cached) {
+			reuses += 1;
+			return cached;
+		}
+		const value = transportShading(entries, settled);
+		builds += 1;
+		cache.set(key, value);
+		if (cache.size > maxEntries) {
+			const oldest = cache.keys().next().value;
+			if (oldest !== undefined) cache.delete(oldest);
+		}
+		return value;
+	}) as TransportShadingMemo;
+	memo.stats = () => ({ builds, reuses, key: lastKey });
+	return memo;
 }

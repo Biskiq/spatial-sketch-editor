@@ -1,0 +1,395 @@
+/**
+ * G4 Stage 6b WS3 · worker-resident caustic generation ownership.
+ *
+ * A generation owns the complete producer payload (readback, reconstructed
+ * field, receiver mesh and patch bindings) inside the optical worker. Main
+ * holds only a small `CausticGenerationDescriptor` and references it by ID
+ * per tile (`CausticTraceReference`). The store releases the payload and
+ * every built trace runtime on supersession, snapshot installation, explicit
+ * controller release or worker disposal; released generations fail every
+ * later resolve closed.
+ */
+import type { Epoch } from '../optics/types';
+import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
+import type { Rgb } from '../diffuse/types';
+import type { CausticOutcome } from './caustic-producer';
+import {
+	CAUSTIC_GENERATION_CONTRACT,
+	CAUSTIC_TRACE_CONTRACT,
+	CAUSTIC_TRACE_REFERENCE_CONTRACT,
+	buildCausticTraceRuntime,
+	estimateCausticPublicationBytes,
+	type CausticGenerationDescriptor,
+	type CausticGenerationReadbackSummary,
+	type CausticTraceReference,
+	type CausticTraceResolution,
+	type CausticTraceRuntime,
+} from './publication';
+
+type PublishedInline = Extract<CausticOutcome, { status: 'published' }>;
+
+export type CausticResidentPublished = Omit<PublishedInline, 'candidate'> & {
+	readonly generation: CausticGenerationDescriptor;
+};
+
+export type CausticResidentOutcome =
+	| CausticResidentPublished
+	| Exclude<CausticOutcome, { status: 'published' }>;
+
+export type CausticGenerationEventKind = 'installed' | 'released' | 'rejected';
+
+export type CausticGenerationStats = {
+	readonly resident: number;
+	readonly generationId: string | null;
+	readonly epochKey: string | null;
+	readonly residentBytes: number;
+	readonly installed: number;
+	readonly released: number;
+	readonly resolverCalls: number;
+	readonly resolverHits: number;
+	readonly resolverRejections: number;
+	readonly runtimeBuilds: number;
+	readonly runtimeReuses: number;
+};
+
+export type CausticGenerationEvent = {
+	readonly at: number;
+	readonly event: CausticGenerationEventKind;
+	readonly generationId: string;
+	readonly epochKey: string;
+	readonly reason: string | null;
+	readonly residentBytes: number;
+	readonly stats: CausticGenerationStats;
+};
+
+export type CausticGenerationObserver = (event: CausticGenerationEvent) => void;
+
+type Entry = {
+	readonly generationId: string;
+	readonly epochKey: string;
+	readonly identity: DiffuseCausticIdentity;
+	readonly reflectance: readonly (readonly [
+		string,
+		{ readonly rho: Rgb; readonly labels?: readonly string[] },
+	])[];
+	readonly readback: CausticGenerationReadbackSummary;
+	readonly provisional: boolean;
+	live: boolean;
+	payload: PublishedInline['candidate'] | null;
+	descriptor: CausticGenerationDescriptor;
+	readonly runtimes: Map<string, CausticTraceRuntime>;
+};
+
+const epochKeyOf = (epoch: Epoch) =>
+	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+
+function hashString(value: string): string {
+	let a = 0x811c9dc5;
+	let b = 0x9e3779b9;
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		a = Math.imul(a ^ code, 0x01000193);
+		b = Math.imul(b ^ code, 0x85ebca6b);
+	}
+	return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function sameIdentity(a: DiffuseCausticIdentity, b: DiffuseCausticIdentity): boolean {
+	return (
+		a.snapshotKey === b.snapshotKey &&
+		a.partitionGeneration === b.partitionGeneration &&
+		a.coverageRevision === b.coverageRevision &&
+		a.contactRevision === b.contactRevision &&
+		a.basisKey === b.basisKey
+	);
+}
+
+/** Stable across structured clones: key by store content, not object identity. */
+function uStoreDigest(value: unknown): string {
+	if (value === null || value === undefined) return '';
+	try {
+		return hashString(JSON.stringify(value));
+	} catch {
+		return '';
+	}
+}
+
+type RuntimeOptions = {
+	readonly allowProvisional: boolean;
+	readonly spectralFirst: boolean;
+	readonly responseByCell: Readonly<Record<string, readonly number[]>> | null;
+	readonly uStore: CausticTraceReference['uStore'];
+	readonly uExpectedIdentity: CausticTraceReference['uExpectedIdentity'];
+};
+
+function runtimeOptionsKey(options: RuntimeOptions): string {
+	return [
+		options.allowProvisional ? 1 : 0,
+		options.spectralFirst ? 1 : 0,
+		uStoreDigest(options.uStore),
+		options.responseByCell ? hashString(JSON.stringify(options.responseByCell)) : '',
+		options.uExpectedIdentity ? hashString(JSON.stringify(options.uExpectedIdentity)) : '',
+	].join('|');
+}
+
+export type CausticGenerationStore = ReturnType<typeof createCausticGenerationStore>;
+
+export function createCausticGenerationStore(observer?: (event: CausticGenerationEvent) => void) {
+	const entries = new Map<string, Entry>();
+	let serial = 0;
+	let installed = 0;
+	let released = 0;
+	let resolverCalls = 0;
+	let resolverHits = 0;
+	let resolverRejections = 0;
+	let runtimeBuilds = 0;
+	let runtimeReuses = 0;
+	let residentBytes = 0;
+
+	function stats(): CausticGenerationStats {
+		const current = entries.values().next().value as Entry | undefined;
+		return {
+			resident: entries.size,
+			generationId: current?.generationId ?? null,
+			epochKey: current?.epochKey ?? null,
+			residentBytes,
+			installed,
+			released,
+			resolverCalls,
+			resolverHits,
+			resolverRejections,
+			runtimeBuilds,
+			runtimeReuses,
+		};
+	}
+
+	function emit(
+		event: CausticGenerationEventKind,
+		entry: { readonly generationId: string; readonly epochKey: string },
+		reason: string | null,
+		bytes: number,
+	): void {
+		if (!observer) return;
+		const record: CausticGenerationEvent = {
+			at: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+			event,
+			generationId: entry.generationId,
+			epochKey: entry.epochKey,
+			reason,
+			residentBytes: bytes,
+			stats: stats(),
+		};
+		try {
+			observer(record);
+		} catch {
+			// Observation must never alter generation ownership.
+		}
+	}
+
+	function buildRuntime(entry: Entry, options: RuntimeOptions): CausticTraceRuntime | null {
+		const payload = entry.payload;
+		if (!payload) return null;
+		const trace = {
+			contract: CAUSTIC_TRACE_CONTRACT,
+			publicationVersion: '',
+			qualified: entry.readback.qualified,
+			diagnostic: entry.provisional,
+			labels: [],
+			readback: payload.readback,
+			field: payload.field,
+			mesh: payload.mesh,
+			bindings: payload.bindings,
+			reflectance: entry.reflectance,
+			responseByCell: options.responseByCell,
+			expected: entry.identity,
+			allowProvisional: options.allowProvisional,
+			uStore: options.uStore,
+			uExpectedIdentity: options.uExpectedIdentity,
+			...(options.spectralFirst ? { spectralFirst: true } : {}),
+		} as Parameters<typeof buildCausticTraceRuntime>[0];
+		try {
+			return buildCausticTraceRuntime(trace, {
+				isLive: () =>
+					entry.live && entries.get(entry.generationId) === entry
+						? { live: true }
+						: { live: false, reason: 'resident-released' },
+			});
+		} catch {
+			return null;
+		}
+	}
+
+	function releaseEntry(entry: Entry, reason: string): boolean {
+		if (!entry.live && entries.get(entry.generationId) !== entry) return false;
+		entry.live = false;
+		entries.delete(entry.generationId);
+		entry.payload = null;
+		entry.runtimes.clear();
+		residentBytes = Math.max(0, residentBytes - entry.descriptor.residentBytes);
+		released++;
+		emit('released', entry, reason, entry.descriptor.residentBytes);
+		return true;
+	}
+
+	function install(outcome: PublishedInline, epoch: Epoch): CausticGenerationDescriptor {
+		// Defensive: one generation is resident at a time; a new install supersedes.
+		for (const existing of [...entries.values()]) releaseEntry(existing, 'superseded');
+		const payload = outcome.candidate;
+		const identity: DiffuseCausticIdentity = { ...outcome.identity };
+		const reflectance = outcome.reflectance.map(
+			([id, value]) =>
+				[
+					id,
+					{
+						rho: [value.rho[0], value.rho[1], value.rho[2]] as Rgb,
+					},
+				] as const,
+		);
+		const patches = payload.readback.caustic.patches;
+		const readback: CausticGenerationReadbackSummary = {
+			domain: payload.readback.domain,
+			qualified: payload.readback.qualified,
+			causticStatus: payload.readback.causticStatus,
+			withholdReason: payload.readback.withholdReason,
+			provenance: structuredClone(payload.readback.provenance),
+			fieldStatus: payload.field.status,
+			fieldBasisKey: payload.field.basisKey,
+			patchReturnAvailable: !!(patches && patches.bounce),
+		};
+		const patchKeysDigest = hashString(
+			payload.bindings.map((binding) => binding.patchKey).join('\n'),
+		);
+		const residentPayloadBytes = estimateCausticPublicationBytes({
+			readback: payload.readback,
+			field: payload.field,
+			mesh: payload.mesh,
+			bindings: payload.bindings,
+		});
+		const bytes = residentPayloadBytes + estimateCausticPublicationBytes(reflectance);
+		const generationId = `g4g/${epochKeyOf(epoch)}/${++serial}`;
+		const epochKey = epochKeyOf(epoch);
+		const provisional =
+			readback.causticStatus === 'provisional' || readback.fieldStatus === 'provisional';
+		const descriptorBase: CausticGenerationDescriptor = {
+			contract: CAUSTIC_GENERATION_CONTRACT,
+			generationId,
+			epochKey,
+			patchKeysDigest,
+			residentBytes: bytes,
+			readback,
+			reflectance,
+			providerAvailable: false,
+		};
+		const entry: Entry = {
+			generationId,
+			epochKey,
+			identity,
+			reflectance,
+			readback,
+			provisional,
+			live: true,
+			payload,
+			descriptor: descriptorBase,
+			runtimes: new Map(),
+		};
+		residentBytes += bytes;
+		entries.set(generationId, entry);
+		const initialOptions: RuntimeOptions = {
+			allowProvisional: provisional,
+			spectralFirst: false,
+			responseByCell: null,
+			uStore: null,
+			uExpectedIdentity: null,
+		};
+		const initial = buildRuntime(entry, initialOptions);
+		if (initial) runtimeBuilds++;
+		const providerAvailable = initial?.provider.isAvailable() ?? false;
+		const descriptor: CausticGenerationDescriptor = { ...descriptorBase, providerAvailable };
+		entry.descriptor = descriptor;
+		if (initial && providerAvailable)
+			entry.runtimes.set(runtimeOptionsKey(initialOptions), initial);
+		installed++;
+		emit('installed', entry, null, bytes);
+		return descriptor;
+	}
+
+	function release(generationId: string, reason: string): boolean {
+		const entry = entries.get(generationId);
+		if (!entry) return false;
+		return releaseEntry(entry, reason);
+	}
+
+	function releaseAll(reason: string): number {
+		let count = 0;
+		for (const entry of [...entries.values()]) if (releaseEntry(entry, reason)) count++;
+		return count;
+	}
+
+	function resolve(reference: CausticTraceReference, epoch: Epoch): CausticTraceResolution {
+		resolverCalls++;
+		const reject = (reason: string): CausticTraceResolution => {
+			resolverRejections++;
+			const missing = {
+				generationId: reference.generationId,
+				epochKey: reference.epochKey,
+			};
+			emit('rejected', missing, reason, 0);
+			return { ok: false, reason };
+		};
+		const entry = entries.get(reference.generationId);
+		if (!entry) return reject('generation-not-resident');
+		if (!entry.live) return reject('generation-released');
+		if (reference.contract !== CAUSTIC_TRACE_REFERENCE_CONTRACT) return reject('invalid-reference');
+		if (reference.epochKey !== entry.epochKey) return reject('obsolete-generation-epoch');
+		if (epochKeyOf(epoch) !== entry.epochKey) return reject('obsolete-generation-epoch');
+		if (!sameIdentity(reference.expected, entry.identity))
+			return reject('generation-identity-mismatch');
+		if (reference.reflectance.length !== entry.reflectance.length)
+			return reject('generation-reflectance-mismatch');
+		for (const [id, expected] of entry.reflectance) {
+			const actual = reference.reflectance.find(([candidate]) => candidate === id)?.[1];
+			if (
+				!actual ||
+				actual.rho[0] !== expected.rho[0] ||
+				actual.rho[1] !== expected.rho[1] ||
+				actual.rho[2] !== expected.rho[2]
+			)
+				return reject('generation-reflectance-mismatch');
+		}
+		const options: RuntimeOptions = {
+			allowProvisional: reference.allowProvisional === true,
+			spectralFirst: reference.spectralFirst === true,
+			responseByCell: reference.responseByCell,
+			uStore: reference.uStore,
+			uExpectedIdentity: reference.uExpectedIdentity,
+		};
+		const key = runtimeOptionsKey(options);
+		const cached = entry.runtimes.get(key);
+		if (cached) {
+			if (!cached.provider.isAvailable()) return reject('q-provider-unavailable');
+			resolverHits++;
+			runtimeReuses++;
+			return { ok: true, runtime: cached };
+		}
+		const runtime = buildRuntime(entry, options);
+		runtimeBuilds++;
+		if (!runtime || !runtime.provider.isAvailable()) return reject('q-provider-unavailable');
+		entry.runtimes.set(key, runtime);
+		return { ok: true, runtime };
+	}
+
+	return {
+		install,
+		release,
+		releaseAll,
+		resolve,
+		stats,
+		/** Test/evidence inspection: descriptors currently resident by ID. */
+		generationIds(): string[] {
+			return [...entries.keys()];
+		},
+		dispose(): void {
+			releaseAll('worker-disposed');
+		},
+	};
+}

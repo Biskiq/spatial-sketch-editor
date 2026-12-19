@@ -15,8 +15,8 @@ import type { OpticalCapacity } from '../optics/capacity';
 import {
 	admitCausticPublicationResidency,
 	buildCausticPublication,
-	type CausticPublication,
-	type CausticPublicationCandidate,
+	type CausticAnyPublication,
+	type CausticPublicationCandidateInput,
 	type CausticPublicationCoverage,
 	type CausticPublicationOutcome,
 	type CausticResidency,
@@ -43,7 +43,7 @@ export type CausticBindingIdentity = {
 };
 
 export type CausticStageRequest = {
-	readonly candidate: CausticPublicationCandidate;
+	readonly candidate: CausticPublicationCandidateInput;
 	readonly identity: CausticBindingIdentity;
 };
 
@@ -55,7 +55,7 @@ export type CausticStageSource = {
 
 export type CausticPresentationConsumer = {
 	/** Called synchronously with a valid, newly versioned publication. */
-	install(publication: CausticPublication): void;
+	install(publication: CausticAnyPublication): void;
 	/** Called synchronously whenever the layer must be withheld (including release). */
 	clear(reason: string, labels: readonly string[]): void;
 	/** Measured overlay texture bytes, if the consumer owns one. */
@@ -78,6 +78,8 @@ export type CausticBindingStatus = {
 	readonly installs: number;
 	readonly clears: number;
 	readonly ghostFrames: number;
+	readonly publicationBuilds: number;
+	readonly publicationReuses: number;
 	readonly fog: typeof COMPOSITION_FOG_POLICY;
 };
 
@@ -120,12 +122,26 @@ export function createCausticPublicationBinding(options: {
 	let state: CausticBindingState = 'absent';
 	let reason: string | null = null;
 	let labels: readonly string[] = ['g3-only-fallback', 'no-g4'];
-	let publication: CausticPublication | null = null;
+	let publication: CausticAnyPublication | null = null;
 	let residency: CausticResidency | null = null;
 	let resolutionKey = '';
 	let installs = 0;
 	let clears = 0;
 	let ghostFrames = 0;
+	let publicationBuilds = 0;
+	let publicationReuses = 0;
+	let memoKey: string | null = null;
+	let memoOutcome: CausticPublicationOutcome | null = null;
+	const inlineCandidateIds = new WeakMap<object, number>();
+	let nextInlineCandidateId = 0;
+	const inlineId = (value: object): number => {
+		let id = inlineCandidateIds.get(value);
+		if (id === undefined) {
+			id = ++nextInlineCandidateId;
+			inlineCandidateIds.set(value, id);
+		}
+		return id;
+	};
 	let overlayBytes = 0;
 	let disposed = false;
 	let reserved: { cpu: number; gpu: number } = { cpu: 0, gpu: 0 };
@@ -172,6 +188,50 @@ export function createCausticPublicationBinding(options: {
 
 	function currentOverlayKey(version: string): string {
 		return `${version}@${lastView?.width ?? 0}x${lastView?.height ?? 0}`;
+	}
+
+	function requestMemoKey(
+		request: CausticStageRequest,
+		fullIdentity: Parameters<typeof buildCausticPublication>[1],
+	): string {
+		const candidate = request.candidate;
+		const candidateKey =
+			'generation' in candidate
+				? [
+						'g',
+						candidate.generation.generationId,
+						candidate.generation.residentBytes,
+						candidate.generation.patchKeysDigest,
+						candidate.uStore ? inlineId(candidate.uStore as object) : 0,
+						candidate.spectralFirst === true ? 1 : 0,
+					]
+				: [
+						'i',
+						inlineId(candidate as object),
+						candidate.uStore ? inlineId(candidate.uStore as object) : 0,
+						candidate.spectralFirst === true ? 1 : 0,
+					];
+		const reflectance = [...request.identity.reflectance.entries()].map(([id, entry]) => [
+			id,
+			entry.rho[0],
+			entry.rho[1],
+			entry.rho[2],
+			entry.labels?.join(',') ?? '',
+		]);
+		return JSON.stringify([
+			options.surface,
+			candidateKey,
+			fullIdentity.viewKey,
+			fullIdentity.width,
+			fullIdentity.height,
+			request.identity.sceneRevision,
+			request.identity.dependencies,
+			request.identity.expected,
+			reflectance,
+			request.identity.responseByCell ?? null,
+			request.identity.uExpectedIdentity ?? null,
+			request.identity.diagnosticOptIn === true,
+		]);
 	}
 
 	function failClosedAllocation(
@@ -234,6 +294,8 @@ export function createCausticPublicationBinding(options: {
 			const editReason = dependencyEditReason(pinnedDependenciesKey, identity.dependencies);
 			const editLabels = ['g3-only-fallback', 'no-g4', 'path-invalidated'].sort();
 			refusedOverlayKey = null;
+			memoKey = null;
+			memoOutcome = null;
 			clear(editReason, editLabels);
 			state = 'invalid';
 			return {
@@ -250,7 +312,24 @@ export function createCausticPublicationBinding(options: {
 			width: lastView?.width ?? 0,
 			height: lastView?.height ?? 0,
 		};
-		const outcome = buildCausticPublication(request.candidate, fullIdentity);
+		const live = request.candidate.isLive?.();
+		const dead = live !== undefined && !live.live;
+		const nextMemoKey = dead ? null : requestMemoKey(request, fullIdentity);
+		let outcome: CausticPublicationOutcome;
+		if (nextMemoKey !== null && nextMemoKey === memoKey && memoOutcome) {
+			publicationReuses++;
+			outcome = memoOutcome;
+		} else {
+			outcome = buildCausticPublication(request.candidate, fullIdentity);
+			publicationBuilds++;
+			if (nextMemoKey !== null) {
+				memoKey = nextMemoKey;
+				memoOutcome = outcome;
+			} else {
+				memoKey = null;
+				memoOutcome = null;
+			}
+		}
 		if (!outcome.ok) {
 			refusedOverlayKey = null;
 			state = outcome.status === 'absent' ? 'absent' : outcome.status;
@@ -363,6 +442,8 @@ export function createCausticPublicationBinding(options: {
 		nextLabels: readonly string[] = ['g3-only-fallback', 'no-g4'],
 	): void {
 		refusedOverlayKey = null;
+		memoKey = null;
+		memoOutcome = null;
 		clear(reasonText, nextLabels);
 		state = 'invalid';
 	}
@@ -371,6 +452,8 @@ export function createCausticPublicationBinding(options: {
 		if (disposed) return;
 		disposed = true;
 		refusedOverlayKey = null;
+		memoKey = null;
+		memoOutcome = null;
 		clear('released', ['resident-released']);
 		pinnedDependenciesKey = null;
 		pinnedSceneRevision = null;
@@ -386,7 +469,7 @@ export function createCausticPublicationBinding(options: {
 		clearLayer,
 		release,
 		/** Current valid publication, or null on any withheld/invalid/absent state. */
-		current(): CausticPublication | null {
+		current(): CausticAnyPublication | null {
 			return state === 'valid' ? publication : null;
 		},
 		/** Marks a presentation frame observed; any layer left while invalid is a ghost. */
@@ -410,6 +493,8 @@ export function createCausticPublicationBinding(options: {
 				installs,
 				clears,
 				ghostFrames,
+				publicationBuilds,
+				publicationReuses,
 				fog: COMPOSITION_FOG_POLICY,
 			};
 		},

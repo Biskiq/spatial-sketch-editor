@@ -210,7 +210,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | F9 | Separate ordinary and caustic closure scoring, accumulation and continuation eligibility | 3a, 3b | W3 | Build · Stage 3a excludes `B₀`, ordinary sources and ordinary D1 bounce from the caustic RHS; Stage 3b adds extra-walk closure separation |
 | F10 | NEE, emitter, throughput and ordinary-termination audit against G3 | 3b | W3 | Verify · closure remaining sheen, traversal and MIS provenance |
 | F11 | Connector state versus retained segment eligibility | 1, 3b | W3 | Build · structural per-link `T` qualification and `C` identity preservation in Stage 1 (`reverse-cut.ts`); traversal predicate switching at 3b. |
-| F12 | Primary hits and real pixel mask, filtering, fog and response banks | 3c, 6a | W7 | Build · Stage 3c replaces whole owned tiles through the alpha ownership mask and suppresses the ordinary D1 raster diffuse suffix without overlap; linear channels `ordinary`, `retainedQ`, `explicitU` and `combined` are additively exact (max error 4.44e−16), fog is applied once, and native 2×2 vs capped 5/5 filters plus fractional mask/surface/foreground-slat boundaries are measured in W7; Stage 6a: the production controller feeds the Stage 3c G3 stage through `read()`, and the publication binding gains `casterKey`; live-pixel acceptance on the booted Stage is a 6b item (`docs/qa/g4-stage-6a/`); Stage 6b WS0: real production Stage and detached Preview boot on WebGPU and forced WebGL2 with G3 live-pixel readback (owned pixels, unresolved, withheldRatio, radiance, closure, labels) and linear float canvas readback plus per-term D1 sampling; G4 publication is absent at baseline, so G4 linear channels and additive replacement are not exercised until WS1/WS3/WS7. The 85.8%–86.0% full-scene unresolved rate and coarse graded speckle are recorded as a mandatory WS1/WS4 withholding investigation and WS7 visual-convergence gate; no WS0 denoiser is added (`docs/qa/g4-stage-6b/`) |
+| F12 | Primary hits and real pixel mask, filtering, fog and response banks | 3c, 6a | W7 | Build · Stage 3c replaces whole owned tiles through the alpha ownership mask and suppresses the ordinary D1 raster diffuse suffix without overlap; linear channels `ordinary`, `retainedQ`, `explicitU` and `combined` are additively exact (max error 4.44e−16), fog is applied once, and native 2×2 vs capped 5/5 filters plus fractional mask/surface/foreground-slat boundaries are measured in W7; Stage 6a: the production controller feeds the Stage 3c G3 stage through `read()`, and the publication binding gains `casterKey`; live-pixel acceptance on the booted Stage is a 6b item (`docs/qa/g4-stage-6a/`); Stage 6b WS0: real production Stage and detached Preview boot on WebGPU and forced WebGL2 with G3 live-pixel readback (owned pixels, unresolved, withheldRatio, radiance, closure, labels) and linear float canvas readback plus per-term D1 sampling; G4 publication is absent at baseline, so G4 linear channels and additive replacement are not exercised until WS1/WS3/WS7. WS3 exercises G4 trace composition from a worker-resident generation reference through the production worker boundary (inline resident parity max channel difference 0; obsolete reference equal to no-G4 baseline) in an in-process fixture, not on booted canvases; booted-canvas G4 publication and additive replacement remain WS1/WS7. The 85.8%–86.0% full-scene unresolved rate and coarse graded speckle are recorded as a mandatory WS1/WS4 withholding investigation and WS7 visual-convergence gate; no WS0 denoiser is added (`docs/qa/g4-stage-6b/`) |
 | F13 | Joint directional-spectral support for Charlie and coupled receivers | 4a, 4c | W4 | Verify · Stage 4a swapped wavelength/direction, opposite-azimuth, coat and max-attenuation witnesses recorded. Stage 4c real-fixture U adoption: Lambert same-basis spectral relight vs exact 2.17e−19 plus gain; coupled coated equal-flux normal/grazing ratio 1.45, anisotropic frame-rotation delta 2.19e−3, wet/dry gaps 0.227 porous / 0.120 nonporous; Charlie opposite-azimuth gap 0.049 and non-separable fail-closed (`non-separable-response`). |
 
 ### G · Adaptive diffuse exchange
@@ -239,7 +239,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a | W2, W4 | Build · radii, ESS, z-scores, CIs and floors; Stage 6a: every published update carries luminance-weighted flux, SE, relative SE and single-replicate SD from the store covariance; 24 production-budget updates show cross-update SD/RMS SE 0.84 and t₇ tail rates (`docs/qa/g4-stage-6a/`) |
 | H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · Stage 5c completed 8 balanced AB/BA pairs with 95% bootstrap/Student-t CIs, explicit `confirmed-savings` / `confirmed-regression` / `inconclusive` dispositions, and exact separated ledgers (`docs/qa/g4-stage-5c/`); pure-JS Owen RQMC is a `confirmed-regression` vs Mulberry32 on trivial analytic rays (`+1.901 ms` equal-root, `+1.350 ms` matched-MSE despite 2.95× root reduction); `sinkhorn-1hop vs neumann` gives `−0.790 ms` (+59.2% mean; `inconclusive` under worst-pair guard). Stage 6b closes Hall-scale comparisons; Stage 6b WS0: the runner adds matched full/noDielectric/skyEdit, Stage/Preview and G4 ON/OFF controls with per-surface linear captures, G3 readback and telemetry windows, plus telemetry-off/on interaction bursts; baseline G4 is withheld so no G4 adoption claim is made; paired Hall-scale and G4-off responsiveness comparisons remain WS5/WS7 (`docs/qa/g4-stage-6b/`) |
 | H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · Stage 1a coordinate/split identity; Stage 5a correlated 8×8 bundles have ESS diagnostic 64 but measured run-mean variance 5.47× naive IID; shared-scramble correlation 0.950 gives difference variance 0.109× independent scrambles; paired edits use paired differences/bootstrap and ESS is diagnostic only |
-| H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6.; Stage 6a: matrix-free Neumann/CG, graph adjacency, store, field, RHS lease and D1 residency accounted per update, transfer modeled separately, no dense `laws.matrix` estimate; ledger peak 22.6 MB Cabinet / 26.5 MB Hall under the 128 MiB ceiling (`docs/qa/g4-stage-6a/`) |
+| H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6.; Stage 6a: matrix-free Neumann/CG, graph adjacency, store, field, RHS lease and D1 residency accounted per update, transfer modeled separately, no dense `laws.matrix` estimate; ledger peak 22.6 MB Cabinet / 26.5 MB Hall under the 128 MiB ceiling (`docs/qa/g4-stage-6a/`); Stage 6b WS3: resident publication charges the shared capacity ledger at descriptor resident bytes and releases on generation release; per-producer transfer counters record actual encoded binary and DEV schema bytes (`docs/qa/g4-stage-6b/ws3-evidence.md`). Measured phase-timeline accounting replacing modeled resident bytes remains WS5. |
 | H8 | Independence of design, selection, estimation and external audit | 1a, 6b | W5 | Verify · repeated end-to-end qualification versus conditional intervals; Stage 6b WS0: qualification runner, production telemetry/readback hooks and exhibition World are delivered with strict gates and recorded baseline failures in `docs/qa/g4-stage-6b/`. Independent WS0 PR review found six integrity/readiness blockers (B1–B6) and DEV leaks; commits `2d85f6923` and `c6c1015ec` move the epoch probe to the real overlay draw path with mounted fault injection, make G4 toggles Stage-only with Preview isolation, fix behind-camera projection, p95 owned-pixel gain and unresolved/withheldRatio reporting, enforce exact base-M2/16 GiB tier plus clean-source provenance, guard DEV hooks, and attribute baseline defects accurately. Clean-source evidence rerun: 248/252 gates, only the four recorded pre-existing burst-recovery failures. Full-scene G3 withholds 85.8%–86.0% of primary specular/dielectric pixels; detailed withholding investigation is added to WS1/WS4 and graded-frame visual acceptance to WS7. The final H8 audit remains WS7. |
 
 ### I · Integration and lifecycle
@@ -248,12 +248,12 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | --- | --- | --- | --- | --- |
 | I1 | Retained world-space products through the existing worker | 2a, 2c | W8 | Build · one installed scene, resumable deterministic root transactions |
 | I2 | Stage and Live Preview on both backends | 3c, 6a | W7 | Build · Stage 3c wires opt-in Host/Stage/overlay plus skylight/WorldReflectionScope/world-reflection seams and keeps detached Preview isolated; W7 records a real raw WebGL2 shader/clear/readback contract pass in headless Chromium, while WebGPU is unavailable (`navigator.gpu` false) and production canvases are not booted (explicit limitation, not extrapolated); Stage 6a: production wiring through `world-skylight` into the G3 stage; production canvases on WebGL2/WebGPU still not booted (6b) (`docs/qa/g4-stage-6a/`); Stage 6b WS0: real StageCanvas (ViewportEvaluation path) and no-Experience VisitorPreviewSurface boot on WebGPU and forced WebGL2; each records backend identity, a 960x600 drawing buffer, generation 0, epoch-change hide/recovery, zero wrong-epoch presentations on two accepted-source journeys, a passing mounted draw-path stale-epoch fault injection on Stage and Preview, Preview isolation across G4 toggles, behind-camera projection rejection and an owned-pixel G3 diagnostic (85.8%–86.0% unresolved at full scene, coarse speckle remaining for WS1/WS4 investigation and WS7 graded-frame acceptance); final G4 live presentation remains WS1/WS7 (`docs/qa/g4-stage-6b/`) |
-| I3 | Invalidation, editing, resource lifetime, fallback | 1, 2c, 3a, 6 | W8 | Build · split across stages: pre-Stage 2 snapshot ABA currency and edit-scoped reuse rules for retained state in Stage 1 (`snapshot.ts`, `reuse.ts`, `ownership.ts`), operational worker delivery at 2c, Stage 3a capacity/ownership release and stale-identity withholding, and measured recovery/fallback at 6. Speculative downstream lifetime matrix withdrawn from executable runtime.; Stage 6a: W8 lifecycle on the production client and real scene-host endpoint: 0 stale installs, 0 wrong-epoch frames, 0 motion-triggered solves, crash recovery, full release on cancel and disposal (`docs/qa/g4-stage-6a/`) |
+| I3 | Invalidation, editing, resource lifetime, fallback | 1, 2c, 3a, 6 | W8 | Build · split across stages: pre-Stage 2 snapshot ABA currency and edit-scoped reuse rules for retained state in Stage 1 (`snapshot.ts`, `reuse.ts`, `ownership.ts`), operational worker delivery at 2c, Stage 3a capacity/ownership release and stale-identity withholding, and measured recovery/fallback at 6. Speculative downstream lifetime matrix withdrawn from executable runtime.; Stage 6a: W8 lifecycle on the production client and real scene-host endpoint: 0 stale installs, 0 wrong-epoch frames, 0 motion-triggered solves, crash recovery, full release on cancel and disposal (`docs/qa/g4-stage-6a/`); Stage 6b WS3: explicit worker-resident caustic generation lifetime: release on next caustic job start, committed snapshot, controller supersession/cancellation/disposal and worker dispose; stale epoch/identity rejected at install and resolve; obsolete references fail closed to no-G4 with labels (`docs/qa/g4-stage-6b/ws3-evidence.md`) |
 | I4 | No isolated laboratory renderer | 6b | W7, W8 | Verify · same authored source and production bindings; Stage 6b WS0: the qualification runner mounts the real StageCanvas and VisitorPreviewSurface on the ordinary F2 exhibition World; readback uses the live renderer through DEV-only hooks and adds no parallel renderer or test-only lighting path (`docs/qa/g4-stage-6b/`) |
 | I5 | `B₀` byte-identity scoped to unchanged ordinary operators and representations | 3a, 5b | W3, W6 | Verify · Stage 3a caustic absent/zero matches the ordinary D1 output exactly with zero caustic bytes; Stage 5b adds new-generation controls |
 | I6 | Retained reproducible fixtures promoted to witnesses | 1b, 6b | W1–W8 | Verify · executable evidence with negative controls |
 | I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1, 2c, 3a, 6 | W3, W8 | Build · split across stages: pre-Stage 2 range reservation, atomic commit over one committed draw set, executable branch closure and private byte ownership in Stage 1 (`incident-history.ts`, `ownership.ts`, `measure-store.ts`, `payload.ts`), operational streaming/delivery at 2c, Stage 3a packed-page staging and single-ledger coexistence, and measured coexistence/recovery at 6.; Stage 6a: two-source × 8-replicate production updates; each forward range replaces the store's previous retained holding, so one store is charged once (`docs/qa/g4-stage-6a/`) |
-| I8 | I1 scheduling and I2 logical page, validity and eviction interfaces | 3c, 6a | W7, W8 | Build · worker fairness, generation pinning, parent pages and live/prepared parity; Stage 6a: one serialised G4 producer per scene worker (residency peak 1) through the existing coordinator recipe `g4-caustic/1`; D1 skylight jobs supersede caustic updates (`docs/qa/g4-stage-6a/`) |
+| I8 | I1 scheduling and I2 logical page, validity and eviction interfaces | 3c, 6a | W7, W8 | Build · worker fairness, generation pinning, parent pages and live/prepared parity; Stage 6a: one serialised G4 producer per scene worker (residency peak 1) through the existing coordinator recipe `g4-caustic/1`; D1 skylight jobs supersede caustic updates (`docs/qa/g4-stage-6a/`); Stage 6b WS3: worker keeps one generation payload and publishes a descriptor; tiles carry generation-ID trace references resolved in the worker (4-tile production fixture: 19,052 schema bytes total, 0 binary request bytes; 10,208-byte descriptor reply vs 2,894,998 resident estimate); publication and shading memoized across repeated frames (`docs/qa/g4-stage-6b/ws3-evidence.md`) |
 
 ## Remaining decisions
 
@@ -2043,4 +2043,64 @@ npm run check
 npm run check:docs
 npx vitest run --mode arch apps/editor/tests/arch
 cd apps/editor && npx vitest run tests/e2e/g4-stage-6b/exhibition.test.ts
+```
+
+## Stage 6b WS3 checkpoint record (2026-12-19)
+
+**Implementation.** Stage 6b WS3 establishes worker-resident caustic generations and memoized
+publication/shading on the production paths. It does not absorb WS1, WS2, WS4, WS5, WS6 or WS8,
+changes no reconstruction mathematics, calibration or reference estimators, and does not claim
+Stage 6b closure.
+
+- **Worker ownership:** `optics/scene-host.ts` owns `createCausticGenerationStore()`
+  (`g4/resident-generation.ts`). Install keeps the candidate in the worker, records epoch and
+  identity, builds the runtime once and emits a `CausticGenerationDescriptor` only. No field,
+  mesh or binding buffers cross to main.
+- **References:** `g4/publication.ts` adds `CausticTraceReference`;
+  `transport/host.ts` resolves references against the scene-host store with explicit fail-closed
+  labels (`g4-generation-unavailable`, `g4:<reason>`). Inline `CausticTraceInput` remains for
+  existing witness and qualification paths.
+- **Lifetime:** release on next caustic job start, committed worker snapshot, controller
+  supersession/cancellation/disposal via the `g4-caustic-generation` recipe, and worker dispose.
+  Release drops the entry, invalidates cached providers/runtimes and frees the shared ledger.
+  Stale epoch/identity references fail closed; the controller liveness token cannot publish a
+  released generation. `world-skylight.svelte.ts` shares one `createTransportShadingMemo()`
+  between the controller and G3 stage; publication builds memoize by request/generation/view/
+  identity and re-check liveness before reuse.
+- **Transfer instrumentation:** WS0 per-producer counters gain DEV-only
+  `requestSchemaBytes`/`responseSchemaBytes` next to binary page bytes so descriptor and
+  reference replies are observable; production builds keep binary counters only.
+- **Evidence (production worker boundary, in-process harness):** 10,223-byte caustic descriptor
+  reply (0 binary, 10,223 schema) against a 2,894,998-byte resident estimate; four tile trace
+  requests total 19,052 schema bytes and 0 binary request bytes with 1 runtime build and 4
+  resolver hits/reuses; 12 repeated frames add 0 publication builds and 12 reuses, 0 shading
+  builds and 12 reuses, 0 caustic requests; supersession releases the generation
+  (`resident = 0`, `residentBytes = 0`) and the obsolete reference returns the no-G4 baseline
+  radiance with `g4-generation-unavailable`/`g4:generation-not-resident`. Cabinet witness
+  exact-encoded trace: 98,839 bytes inline vs 3,520 bytes reference (28.1× smaller, 0 binary
+  reference bytes). Full record: `docs/qa/g4-stage-6b/ws3-evidence.md` and
+  `evidence/ws3-production-path.json`.
+- **Tests:** `stage-6b-ws3-resident-generation.test.ts` (4 tests: payload residency/parity,
+  stale epoch/identity, binding memo/liveness/capacity, shading memo invalidation) and
+  `stage-6b-ws3-production.test.ts` (3 tests: descriptor transfer and tile references,
+  supersession and stale-reference refusal, snapshot/disposal release). Existing Stage 3c and
+  Stage 6a suites rerun without regression.
+
+**Limitations and handoff.** M2 hardware qualification was not run: WS6-measure holds exclusive M2
+access and no concurrent hardware-sensitive measurement was started. Evidence uses the
+in-process production worker boundary with real payload encode/decode, not booted Stage/Preview
+canvases and not the exhibition World. Resident bytes remain the existing modeled publication
+estimator until WS5 phase-timeline accounting. Booted-canvas G4 live presentation and visual
+acceptance remain WS1/WS7. WS2 can now consume the navigation world term from a resident
+publication generation ID; WS5 can add eviction/scheduling and worker-resident G3 handles; WS8
+reuses the generation contract for spectral-first publication.
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b/ws3-evidence.ts
+cd apps/editor && npx vitest run tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts tests/lib/render/g4/stage-6b-ws3-production.test.ts
+npm run check
+npm run check:docs
+npx vitest run --mode arch apps/editor/tests/arch
 ```

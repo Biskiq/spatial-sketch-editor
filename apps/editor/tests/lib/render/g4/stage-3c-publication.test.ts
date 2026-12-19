@@ -7,8 +7,8 @@ import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import {
 	buildCausticPublication,
 	buildCausticTraceRuntime,
+	type CausticAnyPublication,
 	type CausticPresentationIdentity,
-	type CausticPublication,
 	type CausticPublicationCandidate,
 } from '$lib/render/g4/publication';
 import {
@@ -76,7 +76,7 @@ function publisherHarness() {
 	let installs = 0;
 	let clears = 0;
 	let lastClearReason = '';
-	const installed: CausticPublication[] = [];
+	const installed: CausticAnyPublication[] = [];
 	const binding = createCausticPublicationBinding({
 		surface: 'stage',
 		capacity,

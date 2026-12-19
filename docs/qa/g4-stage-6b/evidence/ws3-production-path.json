@@ -1,0 +1,299 @@
+{
+  "workStream": "G4 Stage 6b WS3 · Resident Generation and Publication",
+  "generatedAtUtc": "2026-12-19T18:17:31.588Z",
+  "sourceCommit": "0d4d4131233710d855c3378c96b05e7e2f9232ab",
+  "sourceBranch": "feat/g4-stage-6b-ws3-resident-generation",
+  "hardwareQualification": {
+    "m2Run": false,
+    "reason": "M2 hardware qualification was not run: WS6-measure holds exclusive M2 access to avoid concurrent hardware-sensitive measurement. Production-path evidence here uses the in-process real worker boundary with actual payload encode/decode and WS0 telemetry counters."
+  },
+  "production": {
+    "source": {
+      "harness": "in-process production worker boundary (stage-6a-worker-harness)",
+      "budget": {
+        "replicates": 2,
+        "rootsPerReplicate": 128,
+        "cellSizeM": 0.25
+      },
+      "isM2HardwareQualification": false
+    },
+    "publication": {
+      "descriptor": {
+        "contract": "g4-caustic-trace-reference/v1",
+        "generationId": "g4g/world:1:0:0:0/1",
+        "epochKey": "world:1:0:0:0",
+        "publicationVersion": "53606e641fb46ef8",
+        "qualified": true,
+        "diagnostic": false,
+        "labels": [
+          "g4-caustic-publication",
+          "qualified"
+        ],
+        "reflectanceEntries": 2,
+        "responseByCellCells": 0,
+        "uStorePresent": false,
+        "publicationEstimatedBytes": 2894998
+      },
+      "firstFrame": {
+        "state": "valid",
+        "publicationVersion": "53606e641fb46ef8",
+        "publicationBuilds": 1,
+        "publicationReuses": 0
+      },
+      "controller": {
+        "starts": 1,
+        "published": 1,
+        "absent": 0,
+        "withheld": 0,
+        "cancelled": 0,
+        "superseded": 0,
+        "failed": 0,
+        "staleRejected": 0,
+        "running": false,
+        "generationId": "g4g/world:1:0:0:0/1",
+        "residentBytes": 2894998,
+        "releasedGenerations": 0,
+        "releaseRequests": 0,
+        "shadingMemo": {
+          "builds": 1,
+          "reuses": 4,
+          "key": "1\u0000[\"f817f0ba-bddb-446c-8d1d-bc3419e08ee5\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"02abc8df-e5e6-474b-855f-b7d287e405c2\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
+        },
+        "lastStatus": "published",
+        "lastReason": null
+      },
+      "producer": {
+        "cellSizeM": 0.25,
+        "roots": 256,
+        "receiverLeaves": 528,
+        "fieldBytes": 76032,
+        "storeMomentBytes": 50688,
+        "reconstruction": {
+          "selected": "identity",
+          "reason": "neumann-identity-disagreement-exceeds-bound",
+          "patchRelativeL1": 0.19697361553727497,
+          "bound": 0.08
+        },
+        "labels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger"
+        ]
+      },
+      "causticTransfer": {
+        "requests": 1,
+        "requestBytes": 0,
+        "responseBytes": 0,
+        "pages": 1,
+        "requestSchemaBytes": 940,
+        "responseSchemaBytes": 10223,
+        "requestTotalBytes": 940,
+        "responseTotalBytes": 10223
+      },
+      "workerGenerationEvents": [
+        {
+          "event": "installed",
+          "generationId": "g4g/world:1:0:0:0/1",
+          "reason": null,
+          "stats": {
+            "resident": 1,
+            "generationId": "g4g/world:1:0:0:0/1",
+            "epochKey": "world:1:0:0:0",
+            "residentBytes": 2894998,
+            "installed": 1,
+            "released": 0,
+            "resolverCalls": 0,
+            "resolverHits": 0,
+            "resolverRejections": 0,
+            "runtimeBuilds": 1,
+            "runtimeReuses": 0
+          }
+        }
+      ]
+    },
+    "repeatedFrames": {
+      "frames": 12,
+      "publicationBuildsDelta": 0,
+      "publicationReusesDelta": 12,
+      "shadingBuildsDelta": 0,
+      "shadingReusesDelta": 12,
+      "causticRequestsDelta": 0,
+      "shadingMemo": {
+        "builds": 1,
+        "reuses": 16,
+        "key": "1\u0000[\"f817f0ba-bddb-446c-8d1d-bc3419e08ee5\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"02abc8df-e5e6-474b-855f-b7d287e405c2\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
+      }
+    },
+    "tileTrace": {
+      "tiles": 4,
+      "passes": [
+        {
+          "key": "ws3-tile-0",
+          "status": "pass",
+          "ownedPixels": 170,
+          "publicationVersion": "53606e641fb46ef8",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "closure-directional-coupling",
+            "diffuse-continuation",
+            "explicit-u-store-absent",
+            "g4-caustic-composed",
+            "missing-response:u-response-unavailable",
+            "no-scattering-lobe",
+            "qualified-false",
+            "refused-path",
+            "specular-continuation",
+            "u-unavailable:u-store-absent"
+          ]
+        },
+        {
+          "key": "ws3-tile-1",
+          "status": "pass",
+          "ownedPixels": 170,
+          "publicationVersion": "53606e641fb46ef8",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "closure-directional-coupling",
+            "diffuse-continuation",
+            "explicit-u-store-absent",
+            "g4-caustic-composed",
+            "missing-response:u-response-unavailable",
+            "no-scattering-lobe",
+            "qualified-false",
+            "refused-path",
+            "specular-continuation",
+            "u-unavailable:u-store-absent"
+          ]
+        },
+        {
+          "key": "ws3-tile-2",
+          "status": "pass",
+          "ownedPixels": 170,
+          "publicationVersion": "53606e641fb46ef8",
+          "labels": [
+            "caustic-omitted",
+            "closure-diffuse-only",
+            "closure-directional-coupling",
+            "diffuse-continuation",
+            "explicit-u-store-absent",
+            "g4-caustic-composed",
+            "missing-response:u-response-unavailable",
+            "no-scattering-lobe",
+            "qualified-false",
+            "refused-path",
+            "specular-continuation",
+            "u-unavailable:u-store-absent"
+          ]
+        },
+        {
+          "key": "ws3-tile-3",
+          "status": "pass",
+          "ownedPixels": 170,
+          "publicationVersion": "53606e641fb46ef8",
+          "labels": [
+            "closure-diffuse-only",
+            "closure-directional-coupling",
+            "diffuse-continuation",
+            "explicit-u-store-absent",
+            "g4-caustic-composed",
+            "missing-response:u-response-unavailable",
+            "no-scattering-lobe",
+            "qualified-false",
+            "refused-path",
+            "specular-continuation",
+            "u-unavailable:u-store-absent"
+          ]
+        }
+      ],
+      "transfer": {
+        "requests": 4,
+        "requestBytes": 0,
+        "responseBytes": 193536,
+        "pages": 4,
+        "requestSchemaBytes": 19052,
+        "responseSchemaBytes": 9613,
+        "requestTotalBytes": 19052,
+        "responseTotalBytes": 203149
+      },
+      "controllerStats": {
+        "generationId": "g4g/world:1:0:0:0/1",
+        "residentBytes": 2894998,
+        "shadingMemo": {
+          "builds": 1,
+          "reuses": 16,
+          "key": "1\u0000[\"f817f0ba-bddb-446c-8d1d-bc3419e08ee5\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"02abc8df-e5e6-474b-855f-b7d287e405c2\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
+        }
+      },
+      "note": "Worker generation resolver/reuse totals after these tiles are recorded on the release event stats below (resolverCalls/resolverHits/runtimeBuilds/runtimeReuses)."
+    },
+    "lifecycle": {
+      "oldGenerationId": "g4g/world:1:0:0:0/1",
+      "withheldState": "absent",
+      "releaseRequests": 1,
+      "releasedGenerations": 1,
+      "events": [
+        {
+          "event": "installed",
+          "generationId": "g4g/world:1:0:0:0/1",
+          "reason": null,
+          "stats": {
+            "resident": 1,
+            "generationId": "g4g/world:1:0:0:0/1",
+            "epochKey": "world:1:0:0:0",
+            "residentBytes": 2894998,
+            "installed": 1,
+            "released": 0,
+            "resolverCalls": 0,
+            "resolverHits": 0,
+            "resolverRejections": 0,
+            "runtimeBuilds": 1,
+            "runtimeReuses": 0
+          }
+        },
+        {
+          "event": "released",
+          "generationId": "g4g/world:1:0:0:0/1",
+          "reason": "controller-release",
+          "stats": {
+            "resident": 0,
+            "generationId": null,
+            "epochKey": null,
+            "residentBytes": 0,
+            "installed": 1,
+            "released": 1,
+            "resolverCalls": 4,
+            "resolverHits": 4,
+            "resolverRejections": 0,
+            "runtimeBuilds": 1,
+            "runtimeReuses": 4
+          }
+        }
+      ],
+      "obsoleteReference": {
+        "labels": [
+          "closure-diffuse-only",
+          "g4-generation-unavailable",
+          "g4:generation-not-resident",
+          "qualified-false"
+        ],
+        "radianceEqualsNoG4Baseline": true
+      }
+    }
+  },
+  "witnessEncodedComparison": {
+    "inlineTrace": {
+      "binaryBytes": 6296,
+      "schemaBytes": 92543,
+      "totalBytes": 98839
+    },
+    "referenceTrace": {
+      "binaryBytes": 0,
+      "schemaBytes": 3520,
+      "totalBytes": 3520
+    },
+    "referenceReductionFactor": 28.1,
+    "referenceBinaryBytes": 0,
+    "descriptorResidentBytes": 171544
+  }
+}

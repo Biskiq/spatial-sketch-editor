@@ -126,10 +126,11 @@ export function witnessPublication(
 		readonly view?: { readonly key: string; readonly width: number; readonly height: number };
 	} = {},
 ): CausticPublication {
-	const request = witnessStageRequest(witness, overrides);
+	const candidate = witnessCandidate(witness, overrides.candidate);
+	const identity = witnessBindingIdentity(witness, overrides.identity);
 	const view = overrides.view ?? { key: 'cabinet-view', width: 64, height: 48 };
-	const outcome = buildCausticPublication(request.candidate, {
-		...request.identity,
+	const outcome = buildCausticPublication(candidate, {
+		...identity,
 		surface: 'stage',
 		viewKey: view.key,
 		width: view.width,

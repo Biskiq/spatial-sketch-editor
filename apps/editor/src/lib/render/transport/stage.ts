@@ -43,10 +43,15 @@ import {
 	type CausticPresentationConsumer,
 	type CausticStageRequest,
 } from '../g4/publication-binding';
-import type { CausticPublication, CausticSurface } from '../g4/publication';
+import type { CausticAnyPublication, CausticSurface } from '../g4/publication';
 import type { TraceJob, TraceOutcome, TracePass } from './host';
 import { createTileOverlay, type TileOverlayDraw } from './overlay';
-import { transportShading } from './shading';
+import {
+	createTransportShadingMemo,
+	type TransportShading,
+	type TransportShadingMemo,
+	type TransportShadingMemoStats,
+} from './shading';
 
 export { G3_RENDER_ORDER } from './overlay';
 
@@ -97,6 +102,8 @@ export type G3StageOptions = {
 		readonly owner?: string;
 		readonly read: () => CausticStageRequest | null;
 	};
+	/** Shared with the caustic controller so one shading table serves both. */
+	readonly shadingMemo?: TransportShadingMemo;
 };
 
 export type G3StageStats = {
@@ -123,6 +130,8 @@ export type G3StageStats = {
 	lastWrongCurrentEpoch: string | null;
 	/** Present only when the stage was created with an opt-in caustic binding. */
 	caustic?: CausticBindingStatus;
+	/** Shared transport shading memo accounting (WS3 evidence). */
+	shadingMemo?: TransportShadingMemoStats;
 };
 
 function viewKey(camera: Camera, size: readonly [number, number]): string {
@@ -217,8 +226,8 @@ function buildTraceJob(
 	settled: G3LightInputs,
 	camera: Camera,
 	size: readonly [number, number],
-	shading: ReturnType<typeof transportShading>,
-	caustic?: CausticPublication['trace'],
+	shading: TransportShading,
+	caustic?: CausticAnyPublication['trace'],
 ): TraceJob {
 	return {
 		view: {
@@ -236,6 +245,7 @@ function buildTraceJob(
 }
 
 export function createG3Stage(options: G3StageOptions) {
+	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let shown: {
 		key: string;
 		epoch: Epoch;
@@ -262,7 +272,7 @@ export function createG3Stage(options: G3StageOptions) {
 		/** False once aborted or superseded: nothing it delivers is shown. */
 		live: boolean;
 	} | null = null;
-	let activeCaustic: CausticPublication | null = null;
+	let activeCaustic: CausticAnyPublication | null = null;
 	let lastKey = '';
 	/** A job that ended with a final pass or refusal is not retried for the same inputs. */
 	let endedFor = '';
@@ -427,8 +437,8 @@ export function createG3Stage(options: G3StageOptions) {
 		camera: Camera,
 		size: readonly [number, number],
 		inputs: string,
-		shading: ReturnType<typeof transportShading>,
-		causticTrace?: CausticPublication['trace'],
+		shading: TransportShading,
+		causticTrace?: CausticAnyPublication['trace'],
 	) {
 		const controller = new AbortController();
 		job = {
@@ -559,7 +569,7 @@ export function createG3Stage(options: G3StageOptions) {
 				caustic.observeFrame();
 			}
 			const causticVersion = activeCaustic?.version ?? '';
-			const shading = settled ? transportShading(entries, settled) : null;
+			const shading = settled ? shadingMemo(entries, settled) : null;
 			const shadingKey = shading?.key ?? '';
 			const sourcesKey = settled?.sources.key ?? '';
 			const valid = (k: {
@@ -594,7 +604,11 @@ export function createG3Stage(options: G3StageOptions) {
 			start(key, settled, camera, size, inputs, shading, activeCaustic?.trace);
 		},
 		stats: (): G3StageStats => {
-			const base = { ...stats, refusedSolids: [...stats.refusedSolids] };
+			const base = {
+				...stats,
+				refusedSolids: [...stats.refusedSolids],
+				shadingMemo: shadingMemo.stats(),
+			};
 			return caustic ? { ...base, caustic: caustic.status() } : base;
 		},
 		...(import.meta.env.DEV
