@@ -20,7 +20,9 @@ import {
 	intersectPolygonsArea,
 	isSimplePolygon,
 	polygonArea,
+	polygonBox,
 	polygonContainsPointHalfOpen,
+	separatedBoxes,
 	triangulatePolygon,
 	type Point2,
 	type Polygon2,
@@ -393,6 +395,8 @@ function computeOverlapForPiece(
 	};
 }
 
+const sameChartScale = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, a, b);
+
 function collectFootprintOverlaps(input: {
 	readonly mesh: ReceiverMesh;
 	readonly leaves: readonly ReceiverCell[];
@@ -416,6 +420,14 @@ function collectFootprintOverlaps(input: {
 			for (const piece of footprint.pieces) {
 				if (piece.chartKey !== cell.chartKey) continue;
 				if (!ownershipMatches(cell, piece.ownership)) continue;
+				// Stage 6a · exact rejection: strictly separated chart boxes clip to
+				// nothing in every overlap branch, so the pair contributes no entry.
+				// A scale disagreement still reaches the refusing overlap below.
+				if (
+					separatedBoxes(polygonBox(piece.polygon), polygonBox(cell.polygon)) &&
+					sameChartScale(piece.chartAreaScaleM2, cell.chartAreaScaleM2)
+				)
+					continue;
 				const overlap = computeOverlapForPiece(piece, cell, mesh);
 				if (!overlap.ok) return overlap;
 				if (overlap.overlapAreaM2 <= 0 && overlap.errorBoundM2 <= 0) continue;

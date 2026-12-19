@@ -386,6 +386,13 @@ export function executeForwardRange(
 		memory,
 	);
 
+	// The retained bound is the whole store after this commit (every replicate's
+	// moments and every prior root), so it replaces the store's previous holding
+	// rather than adding to it: one holding per store, never one per range.
+	const previousHolding = store
+		.listResidentHandles()
+		.filter((handle) => ownership.isResidentLive(handle))
+		.at(-1);
 	const reservation = ownership.reserveRange({
 		snapshot,
 		plan: validatedTransport.plan,
@@ -395,6 +402,7 @@ export function executeForwardRange(
 		attemptId,
 		allocationPlan: stagingPlan,
 		retainedAllocationPlan: retainedPlan,
+		...(previousHolding ? { replacesResident: previousHolding } : {}),
 	});
 
 	if (!reservation.ok) {

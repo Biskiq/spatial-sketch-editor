@@ -15,7 +15,14 @@ import type { DiffuseCausticIdentity, DiffuseCausticRequest } from '../diffuse/e
 import type { PatchSet } from '../diffuse/exchange';
 import type { ReflectanceTable } from '../diffuse/types';
 import { compareCodeUnits, freezeContract } from './contract';
-import { intersectPolygonsArea, polygonArea, type Point2, type Polygon2 } from './chart-geometry';
+import {
+	intersectPolygonsArea,
+	polygonArea,
+	polygonBox,
+	separatedBoxes,
+	type Point2,
+	type Polygon2,
+} from './chart-geometry';
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import {
 	type FootprintPiece,
@@ -348,7 +355,12 @@ function bindingOverlap(
 	cell: ReceiverCell,
 ): number {
 	let overlap = 0;
-	for (const polygon of projected.polygons) overlap += intersectPolygonsArea(polygon, cell.polygon);
+	const cellBox = polygonBox(cell.polygon);
+	for (const polygon of projected.polygons) {
+		// Stage 6a · exact rejection: separated boxes intersect in exactly zero area.
+		if (separatedBoxes(polygonBox(polygon), cellBox)) continue;
+		overlap += intersectPolygonsArea(polygon, cell.polygon);
+	}
 	return overlap * cell.chartAreaScaleM2;
 }
 

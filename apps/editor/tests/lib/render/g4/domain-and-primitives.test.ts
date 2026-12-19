@@ -1,6 +1,9 @@
 import {
+	encodeCanonicalElement,
+	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
 	freezeContract,
+	joinCanonicalTuple,
 	G4_IDENTITY_VERSION,
 	safeMul,
 	safeSum,
@@ -51,6 +54,26 @@ describe('G4 primitives: canonical codec, hardened freeze and byte ownership', (
 		expect(encodeCanonicalTuple(['a', ['b']])).not.toBe(encodeCanonicalTuple([['a'], 'b']));
 		expect(encodeCanonicalTuple([-0])).toBe(encodeCanonicalTuple([0]));
 		expect(encodeCanonicalTuple([{ b: 1, a: 2 }])).toBe(encodeCanonicalTuple([{ a: 2, b: 1 }]));
+	});
+
+	it('joins pre-encoded elements byte-identically to the tuple codec', () => {
+		const longKey = JSON.stringify({ recipe: 'x"\\'.repeat(4000), n: [1, -0, null] });
+		const tuples: unknown[][] = [
+			[],
+			['g4', longKey, 'p', [[1, 'a', null, { b: -0, a: [true] }]], []],
+			[null, undefined, Number.NaN, 'null', [['nested']], { z: 1, y: { x: 'q' } }],
+		];
+		for (const tuple of tuples) {
+			const elements = tuple.map((value) =>
+				typeof value === 'string' ? encodeCanonicalStringElement(value) : encodeCanonicalElement(value),
+			);
+			expect(joinCanonicalTuple(elements)).toBe(encodeCanonicalTuple(tuple));
+		}
+		// The memo returns the same bytes on reuse and past its eviction limit.
+		const first = encodeCanonicalStringElement(longKey);
+		for (let i = 0; i < 40; i++) encodeCanonicalStringElement(`k${i}`);
+		expect(encodeCanonicalStringElement(longKey)).toBe(first);
+		expect(encodeCanonicalStringElement(longKey)).toBe(encodeCanonicalElement(longKey));
 	});
 
 	it('clones owned plain data and rejects borrowed views, collections and getters', () => {

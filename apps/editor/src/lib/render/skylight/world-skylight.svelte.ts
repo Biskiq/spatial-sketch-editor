@@ -16,6 +16,7 @@ import { residencyView } from './surface-residency';
 import { provideG3Stage } from '../transport/world-g3.svelte';
 import type { TraceClient } from '../transport/stage';
 import type { CausticStageSource } from '../g4/publication-binding';
+import { createCausticController, type CausticControllerClient } from '../g4/caustic-controller';
 import {
 	attachSkylight,
 	provideSkylightPublication,
@@ -33,7 +34,7 @@ export function provideSpatialSkylight(
 	invalidate: () => void,
 	notifyOpticalChange: () => void,
 	given?: SkylightPublication,
-	optical?: DiffuseClient & TraceClient,
+	optical?: DiffuseClient & TraceClient & Partial<CausticControllerClient>,
 	onIllumination?: (field: IlluminationField | null) => void,
 	caustic?: CausticStageSource,
 ) {
@@ -73,16 +74,28 @@ export function provideSpatialSkylight(
 		optical,
 	);
 	if (producer === null) return null;
+	// G4 Stage 6a: the production caustic product rides the same optical client
+	// and D1 settlement; an explicit source (a qualification harness) replaces it.
+	const settledDiffuse = producer.settledDiffuse;
+	const causticController =
+		optical && !caustic && optical.caustic && optical.dependencyKey
+			? createCausticController({
+					client: optical as CausticControllerClient,
+					settled: settledDiffuse,
+					roots,
+					invalidate,
+				})
+			: null;
 	// G3 composes exclusively with D1's settled level, or punctual non-geo sources.
 	if (optical)
 		provideG3Stage(
 			optical,
-			producer.settledDiffuse,
+			settledDiffuse,
 			roots,
 			readPaused,
 			invalidate,
 			readSky,
-			caustic,
+			caustic ?? (causticController ? { read: () => causticController.read() } : undefined),
 		);
 	const casters = resources.casters;
 	const release = casters.subscribe(() => {
@@ -142,6 +155,7 @@ export function provideSpatialSkylight(
 	onDestroy(() => {
 		if (settle !== null) clearTimeout(settle);
 		release();
+		causticController?.dispose();
 		void producer.dispose();
 	});
 	attachSkylight(publication, readSky, (product: GeographicOpticalProduct) => {

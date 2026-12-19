@@ -1,0 +1,796 @@
+{
+  "stage": "6a",
+  "date": "2026-12-18",
+  "modes": {
+    "registry": "g4-caustic-modes/1",
+    "entries": {
+      "samplingIid": {
+        "id": "sampling-iid",
+        "disposition": "active",
+        "condition": null,
+        "correctness": "Unbiased per-root streams; Stage 2a/2c energy ledgers and replay.",
+        "samplingEfficiency": "Baseline.",
+        "computationalEfficiency": "Baseline; the only law the V1 forward producer executes.",
+        "productionReadiness": "Runs in the scene worker under token cancellation.",
+        "evidence": [
+          "g4-programme Stage 2a",
+          "docs/qa/g4-stage-6a"
+        ]
+      },
+      "samplingOwenRqmc": {
+        "id": "sampling-owen-rqmc",
+        "disposition": "experimental",
+        "condition": "Workload-specific paired wall-time qualification on the V1 forward producer, which refuses non-IID laws today.",
+        "correctness": "Qualified in Stage 5a/5c (unbiased scrambled prefix).",
+        "samplingEfficiency": "Better error per root (5c: 2.95x root reduction at matched MSE).",
+        "computationalEfficiency": "Confirmed regression: +1.901 ms equal-root, +1.350 ms matched-MSE on the analytic rough sphere (5c H5).",
+        "productionReadiness": "Not executable: `deriveForwardProducerRecipe` refuses `rqmc-prefix`; activating it would add an unqualified producer law.",
+        "evidence": [
+          "docs/qa/g4-stage-5c",
+          "forward-transport.ts unsupported-sampling-law"
+        ]
+      },
+      "reconstructionNeumann": {
+        "id": "reconstruction-neumann",
+        "disposition": "active",
+        "condition": null,
+        "correctness": "Matrix-free conservative operator; laws verified per graph before use (conservation, positivity, symmetry).",
+        "samplingEfficiency": "Selected U2 method (5c); fixed full-cell bandwidth over-smooths once variance is low.",
+        "computationalEfficiency": "Matrix-free CG/Neumann over graph adjacency; no dense operator.",
+        "productionReadiness": "Runs in the worker; identity fallback when laws fail.",
+        "evidence": [
+          "docs/qa/g4-stage-5c U2",
+          "g4-programme Stage 2b"
+        ]
+      },
+      "reconstructionIdentity": {
+        "id": "reconstruction-identity",
+        "disposition": "active",
+        "condition": "Fallback when the Neumann operator fails its law check or its bias guard.",
+        "correctness": "Exact per-cell raw density; conservative by construction.",
+        "samplingEfficiency": "Highest variance; no bias.",
+        "computationalEfficiency": "Trivial.",
+        "productionReadiness": "Always available.",
+        "evidence": [
+          "g4-programme Stage 2b"
+        ]
+      },
+      "reconstructionSinkhorn1hop": {
+        "id": "reconstruction-sinkhorn-1hop",
+        "disposition": "conditional",
+        "condition": "Retained comparator: best MSE at N=1024 in 5c, but its wall-time saving versus Neumann was inconclusive (-0.790 ms).",
+        "correctness": "Qualified symmetric Sinkhorn laws.",
+        "samplingEfficiency": "Best overall at N=1024 (MSE 3.985e-3).",
+        "computationalEfficiency": "Inconclusive versus Neumann.",
+        "productionReadiness": "Not selected; no adoption without positive paired 95% savings.",
+        "evidence": [
+          "docs/qa/g4-stage-5c H5"
+        ]
+      },
+      "correlationSplitting": {
+        "id": "correlation-aware-splitting",
+        "disposition": "conditional",
+        "condition": "Corrected conditional variance guard: rho_cond=0.9377 -> K=1 (off); only rho_cond near 0 justifies K=3 (0.806x).",
+        "correctness": "Corrected 5c conditional variance model.",
+        "samplingEfficiency": "Workload-dependent; none on the correlated production witness.",
+        "computationalEfficiency": "Not measured on production scenes.",
+        "productionReadiness": "No production splitting producer; never unconditional. K=1 is the production setting.",
+        "evidence": [
+          "docs/qa/g4-stage-5c splitting guard"
+        ]
+      },
+      "adaptiveExchangeU6": {
+        "id": "adaptive-exchange-u6",
+        "disposition": "conditional",
+        "condition": "Stage 5b U6 qualification stays conditional; no new evidence in 6a.",
+        "correctness": "Qualified in 5b under its operating conditions.",
+        "samplingEfficiency": "Conditional.",
+        "computationalEfficiency": "Not measured on production scenes.",
+        "productionReadiness": "Not wired into the production D1 request.",
+        "evidence": [
+          "g4-programme Stage 5b"
+        ]
+      },
+      "learnedGuides": {
+        "id": "learned-guides",
+        "disposition": "experimental",
+        "condition": "Stage 4 guide laws are qualification-only producers.",
+        "correctness": "Qualified in Stage 4 fixtures.",
+        "samplingEfficiency": "Fixture-dependent.",
+        "computationalEfficiency": "Not measured on production scenes.",
+        "productionReadiness": "Not in runtime paths.",
+        "evidence": [
+          "g4-programme Stage 4c"
+        ]
+      },
+      "dielectricCasters": {
+        "id": "dielectric-casters",
+        "disposition": "conditional",
+        "condition": "Needs a qualified D1 ordinary/specular partition: D1 counts a straight segment through a refracting solid as uncertain-but-open (`refracted-path-required`), so combining it with a G4 refraction caustic would double count and leaves the ordinary readback provisional.",
+        "correctness": "G4 forward refraction qualified (Stage 2a slab/sphere witnesses).",
+        "samplingEfficiency": "Not applicable until the partition exists.",
+        "computationalEfficiency": "Not applicable until the partition exists.",
+        "productionReadiness": "Withheld with reason `ordinary-partition-unqualified`; the ordinary D1/G3 path stays unchanged.",
+        "evidence": [
+          "optics/query.ts refracted-path-required",
+          "docs/qa/g4-stage-3c-recovery deviation 1"
+        ]
+      },
+      "assembliesD4": {
+        "id": "assemblies-d4",
+        "disposition": "conditional",
+        "condition": "Production keeps `assemblies: off`; automatic activation needs a separate adoption decision.",
+        "correctness": "D4 certificate.",
+        "samplingEfficiency": "Correlates internal-row errors (D4 handoff).",
+        "computationalEfficiency": "Not adopted.",
+        "productionReadiness": "Off.",
+        "evidence": [
+          "g4-programme D4 handoff"
+        ]
+      }
+    }
+  },
+  "accuracy": {
+    "scene": "cabinet: Lambert floor 4×4 m, metal mirror 1 m² (f0 0.9, roughness 0) at 45° sun, E = 10",
+    "productionBudget": {
+      "replicates": 8,
+      "rootsPerReplicate": 4096,
+      "sliceRoots": 256,
+      "cellSizeM": 0.125,
+      "maxLeaves": 8192,
+      "cpuBytes": 134217728,
+      "maxBounces": 16
+    },
+    "production": {
+      "status": "published",
+      "cellSizeM": 0.125,
+      "roots": 32768,
+      "reconstruction": {
+        "selected": "neumann-diffusion",
+        "reason": "neumann-within-u2",
+        "patchRelativeL1": 0.03450148384193831,
+        "bound": 0.08
+      },
+      "meanFlux": 6.45701,
+      "standardError": 0.308,
+      "relativeSe": 0.0477,
+      "singleReplicateRelativeSd": 0.1349,
+      "labels": [
+        "relative-rgb-ledger"
+      ],
+      "timingsMs": {
+        "admission": 0.3779,
+        "receivers": 264,
+        "forward": 3357,
+        "reconstruction": 377.2,
+        "rhs": 309.4,
+        "coupled-d1": 13.21,
+        "total": 4349
+      },
+      "memory": {
+        "ledgerPeakLiveCpuBytes": 22559872,
+        "ledgerPeakReservedCpuBytes": 0,
+        "storeMomentBytes": 811008,
+        "receiverLeaves": 2112,
+        "receiverFaceLinks": 4080,
+        "graphAdjacencyBytes": 195840,
+        "cgTemporaryBytes": 185856,
+        "fieldBytes": 304128,
+        "rhsResidentBytes": 21120,
+        "d1RetainedBytes": 556148,
+        "d1PeakBytes": 601560,
+        "transferBytesModeled": 6308351,
+        "capacityPeakCpuBytes": 21120,
+        "capacityCeilingCpuBytes": 134217728,
+        "denseQualificationMatrixBytes": 0
+      },
+      "analyticFlux": 6.36549,
+      "z": 0.2972,
+      "wallMs": 4350,
+      "released": {
+        "storeReleased": true,
+        "ledgerReservations": 0,
+        "ledgerResidentHoldings": 0,
+        "ledgerRetainedHoldings": 0,
+        "capacityUsedCpuBytes": 0,
+        "capacityLeases": 0
+      }
+    },
+    "coarseCellsFallback": {
+      "status": "published",
+      "cellSizeM": 0.25,
+      "roots": 8192,
+      "reconstruction": {
+        "selected": "identity",
+        "reason": "neumann-patch-bias-excessive",
+        "patchRelativeL1": 0.1039753641061083,
+        "bound": 0.08
+      },
+      "meanFlux": 6.42739,
+      "standardError": 0.4211,
+      "relativeSe": 0.06552,
+      "singleReplicateRelativeSd": 0.1853,
+      "labels": [
+        "reconstruction-identity-fallback",
+        "relative-rgb-ledger"
+      ],
+      "timingsMs": {
+        "admission": 0.05933,
+        "receivers": 64.5,
+        "forward": 892.4,
+        "reconstruction": 67.68,
+        "rhs": 98.12,
+        "coupled-d1": 5.16,
+        "total": 1135
+      },
+      "memory": {
+        "ledgerPeakLiveCpuBytes": 6249344,
+        "ledgerPeakReservedCpuBytes": 0,
+        "storeMomentBytes": 202752,
+        "receiverLeaves": 528,
+        "receiverFaceLinks": 984,
+        "graphAdjacencyBytes": 47232,
+        "cgTemporaryBytes": 46464,
+        "fieldBytes": 76032,
+        "rhsResidentBytes": 21120,
+        "d1RetainedBytes": 556148,
+        "d1PeakBytes": 611196,
+        "transferBytesModeled": 1671527,
+        "capacityPeakCpuBytes": 21120,
+        "capacityCeilingCpuBytes": 134217728,
+        "denseQualificationMatrixBytes": 0
+      },
+      "analyticFlux": 6.36549,
+      "z": 0.147,
+      "wallMs": 1135,
+      "released": {
+        "storeReleased": true,
+        "ledgerReservations": 0,
+        "ledgerResidentHoldings": 0,
+        "ledgerRetainedHoldings": 0,
+        "capacityUsedCpuBytes": 0,
+        "capacityLeases": 0
+      }
+    }
+  },
+  "temporalStability": {
+    "budget": {
+      "replicates": 8,
+      "rootsPerReplicate": 4096,
+      "sliceRoots": 256,
+      "cellSizeM": 0.125,
+      "maxLeaves": 8192,
+      "cpuBytes": 134217728,
+      "maxBounces": 16
+    },
+    "updates": [
+      {
+        "epoch": 0,
+        "flux": 6.45701,
+        "se": 0.308,
+        "z": 0.2971,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.0345,
+        "successiveFieldL1": null
+      },
+      {
+        "epoch": 1,
+        "flux": 6.48663,
+        "se": 0.2321,
+        "z": 0.5218,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03444,
+        "successiveFieldL1": 0.24
+      },
+      {
+        "epoch": 2,
+        "flux": 6.38297,
+        "se": 0.1859,
+        "z": 0.09406,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03256,
+        "successiveFieldL1": 0.303
+      },
+      {
+        "epoch": 3,
+        "flux": 6.19043,
+        "se": 0.2225,
+        "z": -0.7868,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03418,
+        "successiveFieldL1": 0.3102
+      },
+      {
+        "epoch": 4,
+        "flux": 6.27189,
+        "se": 0.1765,
+        "z": -0.5304,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.0338,
+        "successiveFieldL1": 0.296
+      },
+      {
+        "epoch": 5,
+        "flux": 6.24227,
+        "se": 0.1357,
+        "z": -0.908,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03522,
+        "successiveFieldL1": 0.3212
+      },
+      {
+        "epoch": 6,
+        "flux": 6.24967,
+        "se": 0.2817,
+        "z": -0.4112,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03298,
+        "successiveFieldL1": 0.2582
+      },
+      {
+        "epoch": 7,
+        "flux": 6.2941,
+        "se": 0.3658,
+        "z": -0.1951,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.0365,
+        "successiveFieldL1": 0.291
+      },
+      {
+        "epoch": 8,
+        "flux": 6.30892,
+        "se": 0.2085,
+        "z": -0.2713,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03571,
+        "successiveFieldL1": 0.2731
+      },
+      {
+        "epoch": 9,
+        "flux": 6.55328,
+        "se": 0.257,
+        "z": 0.7308,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03383,
+        "successiveFieldL1": 0.3219
+      },
+      {
+        "epoch": 10,
+        "flux": 6.2867,
+        "se": 0.2586,
+        "z": -0.3047,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03409,
+        "successiveFieldL1": 0.3077
+      },
+      {
+        "epoch": 11,
+        "flux": 6.38296,
+        "se": 0.1151,
+        "z": 0.1518,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03288,
+        "successiveFieldL1": 0.2935
+      },
+      {
+        "epoch": 12,
+        "flux": 6.47922,
+        "se": 0.185,
+        "z": 0.615,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03663,
+        "successiveFieldL1": 0.2794
+      },
+      {
+        "epoch": 13,
+        "flux": 6.4348,
+        "se": 0.1749,
+        "z": 0.3964,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03373,
+        "successiveFieldL1": 0.28
+      },
+      {
+        "epoch": 14,
+        "flux": 6.76061,
+        "se": 0.216,
+        "z": 1.829,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03531,
+        "successiveFieldL1": 0.2805
+      },
+      {
+        "epoch": 15,
+        "flux": 6.53846,
+        "se": 0.1493,
+        "z": 1.158,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03717,
+        "successiveFieldL1": 0.2744
+      },
+      {
+        "epoch": 16,
+        "flux": 6.54586,
+        "se": 0.2191,
+        "z": 0.8233,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.0329,
+        "successiveFieldL1": 0.275
+      },
+      {
+        "epoch": 17,
+        "flux": 6.50144,
+        "se": 0.161,
+        "z": 0.8446,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03364,
+        "successiveFieldL1": 0.3019
+      },
+      {
+        "epoch": 18,
+        "flux": 6.80504,
+        "se": 0.2312,
+        "z": 1.901,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03374,
+        "successiveFieldL1": 0.317
+      },
+      {
+        "epoch": 19,
+        "flux": 6.4422,
+        "se": 0.3057,
+        "z": 0.2509,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.0345,
+        "successiveFieldL1": 0.2718
+      },
+      {
+        "epoch": 20,
+        "flux": 6.10898,
+        "se": 0.2387,
+        "z": -1.075,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03422,
+        "successiveFieldL1": 0.2934
+      },
+      {
+        "epoch": 21,
+        "flux": 6.25708,
+        "se": 0.2112,
+        "z": -0.5132,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03461,
+        "successiveFieldL1": 0.302
+      },
+      {
+        "epoch": 22,
+        "flux": 6.06455,
+        "se": 0.2153,
+        "z": -1.398,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03119,
+        "successiveFieldL1": 0.2774
+      },
+      {
+        "epoch": 23,
+        "flux": 6.13119,
+        "se": 0.1097,
+        "z": -2.136,
+        "selected": "neumann-diffusion",
+        "patchL1": 0.03443,
+        "successiveFieldL1": 0.2905
+      }
+    ],
+    "meanFlux": 6.38234,
+    "analyticFlux": 6.36549,
+    "crossUpdateSd": 0.1878,
+    "rmsReportedSe": 0.2236,
+    "sdToSeRatio": 0.8401,
+    "withinTwoSe": 23,
+    "perUpdateZ": {
+      "dof": 7,
+      "t95": 2.3646,
+      "beyondTwo": 1,
+      "expectedBeyondTwo": 2.05,
+      "beyondT95": 0,
+      "expectedBeyondT95": 1.2,
+      "maxAbsZ": 2.136,
+      "pooledMeanZ": 0.4397
+    },
+    "neumannSelected": 24,
+    "meanSuccessiveFieldL1": 0.2895
+  },
+  "hall": {
+    "scene": "3-room Hall: 4×4 m rooms, 3 m partition walls, one mirror per room, 45° sun",
+    "status": "published",
+    "cellSizeM": 0.25,
+    "roots": 32768,
+    "reconstruction": {
+      "selected": "neumann-diffusion",
+      "reason": "neumann-within-u2",
+      "patchRelativeL1": 0.07251724136692962,
+      "bound": 0.08
+    },
+    "meanFlux": 18.5765,
+    "standardError": 1.066,
+    "relativeSe": 0.05738,
+    "singleReplicateRelativeSd": 0.1623,
+    "labels": [
+      "receiver-coarsened",
+      "relative-rgb-ledger"
+    ],
+    "timingsMs": {
+      "admission": 0.05837,
+      "receivers": 561.5,
+      "forward": 5021,
+      "reconstruction": 863.6,
+      "rhs": 1301,
+      "coupled-d1": 44.04,
+      "total": 7859
+    },
+    "memory": {
+      "ledgerPeakLiveCpuBytes": 26492736,
+      "ledgerPeakReservedCpuBytes": 0,
+      "storeMomentBytes": 1622016,
+      "receiverLeaves": 4224,
+      "receiverFaceLinks": 7536,
+      "graphAdjacencyBytes": 361728,
+      "cgTemporaryBytes": 371712,
+      "fieldBytes": 608256,
+      "rhsResidentBytes": 182400,
+      "d1RetainedBytes": 5022428,
+      "d1PeakBytes": 5414592,
+      "transferBytesModeled": 13617582,
+      "capacityPeakCpuBytes": 182400,
+      "capacityCeilingCpuBytes": 134217728,
+      "denseQualificationMatrixBytes": 0
+    },
+    "perRoomFloorFlux": [
+      5.9875,
+      6.0898,
+      6.4992
+    ],
+    "analyticPerRoom": 6.36549,
+    "wallMs": 7860,
+    "released": {
+      "storeReleased": true,
+      "ledgerReservations": 0,
+      "ledgerResidentHoldings": 0,
+      "ledgerRetainedHoldings": 0,
+      "capacityUsedCpuBytes": 0,
+      "capacityLeases": 0
+    }
+  },
+  "performance": {
+    "comparison": "reference draw − IID fast path, ms per batch",
+    "draws": 20000,
+    "identicalOutput": true,
+    "n": 8,
+    "meanSaving": 530.9,
+    "bootstrap95": [
+      524.7,
+      538.3
+    ],
+    "t95": [
+      522.1,
+      539.8
+    ],
+    "worstPair": 521.7,
+    "disposition": "confirmed-improvement"
+  },
+  "lifecycle": {
+    "steps": [
+      {
+        "step": "first update",
+        "status": "published",
+        "starts": 1,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      },
+      {
+        "step": "second source added",
+        "status": "published",
+        "starts": 2,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      },
+      {
+        "step": "second source gain",
+        "status": "published",
+        "starts": 3,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      },
+      {
+        "step": "source hidden",
+        "status": "published",
+        "starts": 4,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      },
+      {
+        "step": "source reborn",
+        "status": "published",
+        "starts": 5,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      },
+      {
+        "step": "albedo edit",
+        "status": "published",
+        "starts": 6,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      },
+      {
+        "step": "mirror rough (no caster)",
+        "status": "absent",
+        "starts": 7,
+        "valid": false,
+        "binding": "absent",
+        "reason": "no-g4"
+      },
+      {
+        "step": "undo",
+        "status": "published",
+        "starts": 8,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      },
+      {
+        "step": "redo",
+        "status": "absent",
+        "starts": 9,
+        "valid": false,
+        "binding": "absent",
+        "reason": "no-g4"
+      },
+      {
+        "step": "undo again (ABA)",
+        "status": "published",
+        "starts": 10,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      },
+      {
+        "step": "geometry epoch",
+        "status": "published",
+        "starts": 11,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      },
+      {
+        "step": "recovered after crash",
+        "status": "published",
+        "starts": 13,
+        "valid": true,
+        "binding": "valid",
+        "reason": null
+      }
+    ],
+    "integrationGate": {
+      "staleInstalls": 0,
+      "staleRejected": 4,
+      "cancelled": 0,
+      "superseded": 1,
+      "failed": 0,
+      "motionTriggeredSolves": 0,
+      "wrongEpochFrames": 0,
+      "validFrames": 36,
+      "ghostFrames": 0,
+      "validAfterCrashBeforeResettle": false,
+      "workerResidencyPeak": 1,
+      "workerResidentAfterDisposal": 0,
+      "coordinatorActiveTokens": 0,
+      "bindingResidencyAfterRelease": {
+        "cpu": 0,
+        "gpu": 0
+      },
+      "workers": 2
+    },
+    "controller": {
+      "starts": 18,
+      "published": 11,
+      "absent": 2,
+      "withheld": 0,
+      "cancelled": 0,
+      "superseded": 1,
+      "failed": 0,
+      "staleRejected": 4,
+      "running": false,
+      "key": "[\"[\\\"world:1:1:0:1\\\",\\\"72b2faba36b78cc452724371ba45145465407ebf21a8a97e8cb82a1a8300319f\\\"]\",\"sun+moon\",\"[[\\\"02da5376-74e1-4384-a8fe-30a193c4a98e\\\",{\\\"rho\\\":[0.4,0.4,0.4],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"579683f1-f1c8-4888-92dd-69dc18847c50\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[1,1,1],\\\"roughness\\\":0.15,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+      "lastStatus": "published",
+      "lastReason": null,
+      "lastReport": {
+        "version": "g4-caustic-producer/1",
+        "modes": {
+          "registry": "g4-caustic-modes/1",
+          "samplingLaw": "iid",
+          "reconstruction": "neumann-diffusion",
+          "reconstructionFallback": "identity",
+          "splittingFactor": 1,
+          "adaptiveExchange": false,
+          "guides": false,
+          "dielectricCasters": false,
+          "key": "{\"registry\":\"g4-caustic-modes/1\",\"samplingLaw\":\"iid\",\"reconstruction\":\"neumann-diffusion\",\"reconstructionFallback\":\"identity\",\"splittingFactor\":1,\"adaptiveExchange\":false,\"guides\":false,\"dielectricCasters\":false}"
+        },
+        "casters": [
+          "579683f1-f1c8-4888-92dd-69dc18847c50"
+        ],
+        "sources": [
+          "sun",
+          "moon"
+        ],
+        "untransported": [],
+        "cellSizeM": 0.25,
+        "roots": 1024,
+        "slices": 4,
+        "timingsMs": {
+          "admission": 0.025125000000116415,
+          "receivers": 50.35241700000188,
+          "forward": 86.82279199999175,
+          "reconstruction": 78.48358300000837,
+          "rhs": 96.34991699999955,
+          "coupled-d1": 4.059708000000683,
+          "total": 323.14708399999654
+        },
+        "memory": {
+          "ledgerPeakLiveCpuBytes": 1855424,
+          "ledgerPeakReservedCpuBytes": 0,
+          "storeMomentBytes": 101376,
+          "receiverLeaves": 528,
+          "receiverFaceLinks": 984,
+          "graphAdjacencyBytes": 47232,
+          "cgTemporaryBytes": 46464,
+          "fieldBytes": 126720,
+          "rhsResidentBytes": 21120,
+          "d1RetainedBytes": 577460,
+          "d1PeakBytes": 632508,
+          "transferBytesModeled": 1671409,
+          "capacityPeakCpuBytes": 21120,
+          "capacityCeilingCpuBytes": 134217728,
+          "denseQualificationMatrixBytes": 0
+        },
+        "variability": {
+          "replicates": 2,
+          "rootsPerReplicate": 256,
+          "perSource": {
+            "sun": {
+              "flux": 6.316472079991813,
+              "standardError": 1.0526836142102813
+            },
+            "moon": {
+              "flux": 0,
+              "standardError": 0
+            }
+          },
+          "meanFlux": 6.316472079991813,
+          "meanFluxRelativeSe": 0.1666568934175746,
+          "singleReplicateRelativeSd": 0.23568843893410138,
+          "crossDomainCovariance": "omitted"
+        },
+        "reconstruction": {
+          "selected": "identity",
+          "reason": "neumann-patch-bias-excessive",
+          "patchRelativeL1": 0.13881723210540708,
+          "bound": 0.08
+        },
+        "labels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger"
+        ],
+        "detail": null
+      }
+    }
+  },
+  "runtimeMs": 123020
+}

@@ -523,3 +523,38 @@ export function freezePolygon(polygon: Polygon2): Polygon2 {
 	const clean = cleanPolygon(polygon);
 	return freezeContract(clean.map((point) => [point[0], point[1]] as const));
 }
+
+/** Axis-aligned chart box of a polygon (cached per polygon instance). */
+export type ChartBox = {
+	readonly minU: number;
+	readonly maxU: number;
+	readonly minV: number;
+	readonly maxV: number;
+};
+const POLYGON_BOXES = new WeakMap<Polygon2, ChartBox>();
+
+export function polygonBox(polygon: Polygon2): ChartBox {
+	let box = POLYGON_BOXES.get(polygon);
+	if (!box) {
+		let minU = Number.POSITIVE_INFINITY;
+		let maxU = Number.NEGATIVE_INFINITY;
+		let minV = Number.POSITIVE_INFINITY;
+		let maxV = Number.NEGATIVE_INFINITY;
+		for (const [u, v] of polygon) {
+			if (u < minU) minU = u;
+			if (u > maxU) maxU = u;
+			if (v < minV) minV = v;
+			if (v > maxV) maxV = v;
+		}
+		box = { minU, maxU, minV, maxV };
+		POLYGON_BOXES.set(polygon, box);
+	}
+	return box;
+}
+
+/**
+ * Strictly separated boxes: any intersection of the two polygons is empty, so
+ * every clipped overlap area between them is exactly zero.
+ */
+export const separatedBoxes = (a: ChartBox, b: ChartBox): boolean =>
+	a.maxU < b.minU || b.maxU < a.minU || a.maxV < b.minV || b.maxV < a.minV;

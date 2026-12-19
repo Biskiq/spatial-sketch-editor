@@ -89,11 +89,12 @@ function dependencyKey(dependencies: CausticSceneDependencies): string {
 		dependencies.roughness,
 		dependencies.sizeM,
 		dependencies.spectrumKey,
+		dependencies.casterKey ?? null,
 	]);
 }
 
 function dependencyEditReason(previousKey: string, next: CausticSceneDependencies): string {
-	const previous = JSON.parse(previousKey) as [boolean, number, number, string];
+	const previous = JSON.parse(previousKey) as [boolean, number, number, string, string | null];
 	if (!next.lensPresent) return 'lens-removed';
 	if (!Number.isFinite(next.roughness) || next.roughness < 0) return 'invalid-roughness';
 	if (!Number.isFinite(next.sizeM) || next.sizeM <= 0) return 'invalid-size';
@@ -101,6 +102,7 @@ function dependencyEditReason(previousKey: string, next: CausticSceneDependencie
 	if (next.roughness !== previous[1]) return 'roughness-changed';
 	if (next.sizeM !== previous[2]) return 'size-changed';
 	if (next.spectrumKey !== previous[3]) return 'spectrum-changed';
+	if ((next.casterKey ?? null) !== previous[4]) return 'caster-changed';
 	return 'scene-dependencies-changed';
 }
 
