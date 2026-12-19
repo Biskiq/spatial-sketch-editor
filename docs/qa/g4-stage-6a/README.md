@@ -1,7 +1,7 @@
 # G4 Stage 6a · production integration
 
-**Status: implementation complete; Stage 6a review-ready. Stage 6b (independent Lab, Stage, Preview,
-backend and Hall-scale qualification) is out of scope.**
+**Status: isolated CPU/contract integration ready for Stage 6a review; U9/U11 device evidence
+closure and live Stage/Preview runtime qualification (Stage 6b) are explicitly deferred.**
 
 Stage 6a takes the qualified G4 mechanisms and makes them one production lighting product. The
 product runs in the existing optical scene worker beside D1 and G3, uses the existing client,
@@ -14,7 +14,7 @@ below or it does not run.
 | File | Contents |
 | --- | --- |
 | `stage-6a-evidence.json` | Structured report: mode registry with evidence, analytic accuracy at the production budget, the identity-fallback case, a 24-update temporal and per-update variability study, a three-room Hall, paired RNG performance, and the W8 lifecycle run with integration-gate counters. |
-| `floor-caustic-sheet.png` | Floor irradiance of the Cabinet witness: production 0.125 m cells with Neumann (left), and 0.25 m cells where the U2 bias guard selects identity (right). Both panels use one shared scale (the left panel's peak). |
+| `floor-caustic-sheet.png` | Floor irradiance of the Cabinet witness: production 0.125 m cells with Neumann (left), and 0.25 m cells where the patch-level Neumann-vs-identity estimator-disagreement guard selects identity (right). Both panels use one shared scale (the left panel's peak). |
 
 ## Reproduction (repo root)
 
@@ -43,7 +43,8 @@ The D1/G3/G4 seam is kept:
 
 - G3 omits the `L S+ D E` paths, so G4 is their only owner.
 - The coupled D1 job uses the settled job's own sources, reflectance and `PRODUCTION_DIFFUSE_OPTIONS`.
-- The D1 host keeps its ordinary closure and restores it if the coupled job is cancelled.
+- The D1 host keeps its ordinary closure (`B_ordinary / π`) live during a restorable coupled caustic
+  solve and preserves it if the coupled job is cancelled, so in-flight G3 tiles are not aborted.
 - A skylight D1 job supersedes a caustic update, never the reverse.
 - The sky field is not a G4 source. It is labelled `untransported-sky`.
 
@@ -54,19 +55,22 @@ The D1/G3/G4 seam is kept:
 | IID sampling | **Active** | The only law the V1 forward producer executes. Unbiased per-root streams. |
 | Owen RQMC | **Experimental** | Better error per root (5c: 2.95× fewer roots at matched MSE). Confirmed wall-time regression in 5c H5 (+1.901 ms equal-root, +1.350 ms matched-MSE). `deriveForwardProducerRecipe` refuses `rqmc-prefix`, so activating it would add an unqualified producer law. |
 | Neumann reconstruction | **Active** | U2-selected method (2b/5c). Matrix-free conservative operator whose laws are checked per graph before use. |
-| Identity reconstruction | **Active (reasoned fallback)** | Selected when Neumann fails its law check, or when the patch-level relative L1 between Neumann and identity exceeds the existing U2 L1 bound (0.08), i.e. the excessive-bias region. |
+| Identity reconstruction | **Active (reasoned fallback)** | Selected when Neumann fails its law check, or when the patch-level relative L1 disagreement between Neumann and identity exceeds the 0.08 threshold (`U2_L1_BOUND`). This is an estimator-disagreement guard (`neumann` vs `identity`), not a ground-truth U2 error proof. |
 | Symmetric Sinkhorn 1-hop | **Conditional** | Best MSE at N = 1024 in 5c, but its wall-time saving over Neumann was inconclusive (−0.790 ms). No adoption without a positive paired 95% saving. |
 | Correlation-aware splitting | **Conditional, K = 1** | Corrected 5c conditional variance model: ρ_cond = 0.9377 gives K = 1. Only ρ_cond near 0 justifies K = 3. There is no production splitting producer, and splitting is never unconditional. |
 | U6 adaptive exchange | **Conditional** | Stage 5b qualification stays conditional; 6a adds no new evidence. Not wired into the production D1 request. |
 | Learned guides | **Experimental** | Stage 4 guide laws are qualification-only producers. |
-| Dielectric casters | **Conditional, withheld** | Needs a qualified D1 ordinary/specular partition. D1 keeps straight segments through glass as `refracted-path-required`, so a G4 refraction caustic would double count. Withheld with reason `ordinary-partition-unqualified`. |
+| Dielectric casters | **Conditional, withheld** | Any dielectric material in the scene withholds all G4—including co-present opaque casters—because Stage 2a forward transport actively refracts through dielectrics and the D1 ordinary/specular refractive partition is deferred to Stage 6b (D1 keeps straight segments through glass as `refracted-path-required`, so combining it with G4 refraction caustics would double count). Withheld with reason `ordinary-partition-unqualified`. |
 | D4 assemblies | **Conditional (off)** | Production keeps `assemblies: off`. Activation needs a separate adoption decision. |
 
 ### Caster gate
 
 A caster is an opaque solid with roughness ≤ 0.2 and either metalness ≥ 0.5 or specular
 luminance ≥ 0.5. Ordinary dielectric gloss (f0 ≈ 0.04) stays in G3's labelled omission. With no
-caster the product is `absent` before anything is reserved.
+caster the product is `absent` before anything is reserved. If any dielectric material is present in
+the scene, G4 withholds the entire scene—including co-present opaque casters—with reason
+`ordinary-partition-unqualified`, because Stage 2a forward transport actively refracts through
+dielectrics and the D1 ordinary/specular refractive partition is deferred to Stage 6b.
 
 ## Numerical results
 
@@ -81,8 +85,8 @@ against its own sampling-law-aware SE.
 | Production budget, 8 × 4096 | 32,768 | 0.125 m (2112 leaves) | Neumann, patch L1 0.0345 | 6.457 | 0.308 | +0.30 |
 | 8 × 1024 | 8,192 | 0.25 m (528 leaves) | Identity, patch L1 0.104 > 0.08 | 6.427 | 0.421 | +0.15 |
 
-At 0.25 m, diffusion over full-cell bandwidth moves too much patch flux, so the guard selects
-identity, which conserves flux.
+At 0.25 m, patch-level disagreement between the Neumann and identity estimators exceeds the 0.08
+threshold, so the estimator-disagreement guard selects identity, which conserves flux.
 
 ### Note 2: mean field versus individual updates
 
@@ -165,7 +169,8 @@ Residency rules:
 Three 4×4 m rooms, each with a 3 m partition wall and a mirror, under a 45° sun.
 
 - Requested 0.125 m cells exceed the 8192-leaf budget, so the receivers coarsen to 0.25 m
-  (labelled `receiver-coarsened`, 4224 leaves). Neumann stays within U2 (patch L1 0.073).
+  (labelled `receiver-coarsened`, 4224 leaves). Patch-level Neumann-vs-identity disagreement stays
+  within the 0.08 bound (patch L1 0.073).
 - Per-room floor flux: 5.99, 6.09, 6.50 against the analytic 6.365 per room (room SE ≈ 0.6).
 - Total time is 7.9 s per update, of which forward is 5.0 s.
 - The final Grand Hall claim stays reserved for its T1/I2 prerequisites.
@@ -237,8 +242,9 @@ regression test fails on the old behavior.
 
 ## Acceptance status, deviations and blockers
 
-- **Integration gate: met.** Zero stale installs, leaked leases, motion-triggered solves and
-  wrong-epoch light.
+- **Isolated CPU/contract integration readiness:** met in the in-process worker harness (zero stale
+  installs, leaked leases, motion-triggered solves and wrong-epoch light). U9/U11 device evidence
+  closure and live Stage/Preview runtime qualification are explicitly deferred to Stage 6b.
 - **Adoption gate:** applied to the one new performance mechanism (confirmed). No producer law
   was activated without qualification, and no guard was weakened.
 - **Deviation A8 (gain relighting).** A gain-only edit re-traces the update. It does not rescale a
@@ -258,9 +264,8 @@ regression test fails on the old behavior.
 
 1. Live Stage and Preview on WebGL2 and WebGPU with the production canvases booted (I2), and
    visual acceptance against the owner's target.
-2. Measured device capacity (U9) and scheduling (U11). This includes the Hall's 7.9 s update and
-   the G3 behavior during a coupled run: `DiffuseHost.closure()` returns null while any job runs,
-   so G3 traces indirect light for that interval.
+2. Measured device capacity (U9) and scheduling (U11) on live target devices, including the Hall's
+   7.9 s update and shared worker-wide capacity plumbing.
 3. A8 retained-store rescale without re-trace, or an explicit residency decision against it.
 4. The dielectric ordinary/specular partition (owner decision), then dielectric casters.
 5. Studio/no-D1 coverage.

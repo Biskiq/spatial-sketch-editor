@@ -147,7 +147,7 @@
       "roots": 32768,
       "reconstruction": {
         "selected": "neumann-diffusion",
-        "reason": "neumann-within-u2",
+        "reason": "neumann-identity-disagreement-within-bound",
         "patchRelativeL1": 0.03450148384193831,
         "bound": 0.08
       },
@@ -202,7 +202,7 @@
       "roots": 8192,
       "reconstruction": {
         "selected": "identity",
-        "reason": "neumann-patch-bias-excessive",
+        "reason": "neumann-identity-disagreement-exceeds-bound",
         "patchRelativeL1": 0.1039753641061083,
         "bound": 0.08
       },
@@ -507,7 +507,7 @@
     "roots": 32768,
     "reconstruction": {
       "selected": "neumann-diffusion",
-      "reason": "neumann-within-u2",
+      "reason": "neumann-identity-disagreement-within-bound",
       "patchRelativeL1": 0.07251724136692962,
       "bound": 0.08
     },
@@ -780,7 +780,7 @@
         },
         "reconstruction": {
           "selected": "identity",
-          "reason": "neumann-patch-bias-excessive",
+          "reason": "neumann-identity-disagreement-exceeds-bound",
           "patchRelativeL1": 0.13881723210540708,
           "bound": 0.08
         },
