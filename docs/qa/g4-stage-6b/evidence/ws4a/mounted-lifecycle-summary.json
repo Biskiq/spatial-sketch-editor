@@ -3,18 +3,11 @@
   "source": "mounted.json",
   "git": {
     "start": {
-      "capturedAt": "2026-12-19T20:05:23.450Z",
-      "gitCommit": "6e06dd00a6574abd9b49ea9f1b8d84b4440dc734",
+      "capturedAt": "2026-12-19T21:31:43.597Z",
+      "gitCommit": "0bd11bca6b8d879630abf3031591a03da1f56fdc",
       "gitBranch": "feat/g4-stage-6b-ws4a-lifecycle-reuse",
       "worktreeDirty": true,
       "trackedDirtyPaths": [
-        " M docs/qa/g4-stage-6b/evidence/ws4a/baseline-comparison.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-1.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-2.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-3.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-1.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-2.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-3.json",
         " M docs/qa/g4-stage-6b/evidence/ws4a/run-environment.txt",
         " M docs/qa/g4-stage-6b/evidence/ws4a/ws4a-qualification.json"
       ],
@@ -24,18 +17,11 @@
       "evidenceOutputsDirty": true
     },
     "end": {
-      "capturedAt": "2026-12-19T20:16:31.165Z",
-      "gitCommit": "6e06dd00a6574abd9b49ea9f1b8d84b4440dc734",
+      "capturedAt": "2026-12-19T21:40:59.063Z",
+      "gitCommit": "0bd11bca6b8d879630abf3031591a03da1f56fdc",
       "gitBranch": "feat/g4-stage-6b-ws4a-lifecycle-reuse",
       "worktreeDirty": true,
       "trackedDirtyPaths": [
-        " M docs/qa/g4-stage-6b/evidence/ws4a/baseline-comparison.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-1.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-2.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-baseline-3.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-1.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-2.json",
-        " M docs/qa/g4-stage-6b/evidence/ws4a/probe-candidate-3.json",
         " M docs/qa/g4-stage-6b/evidence/ws4a/run-environment.txt",
         " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-baseline-preview.json",
         " M docs/qa/g4-stage-6b/evidence/ws4a/webgl2-telemetry-baseline-stage.json",
@@ -63,14 +49,14 @@
     "webgpu": {
       "initialSettle": {
         "settled": true,
-        "elapsedMs": 96425,
+        "elapsedMs": 112372,
         "hideSeen": false,
-        "stageSettledAtMs": 96425,
-        "previewSettledAtMs": 95671
+        "stageSettledAtMs": 112372,
+        "previewSettledAtMs": 111363
       },
       "noDielectricJourney": {
         "settled": true,
-        "elapsedMs": 53106,
+        "elapsedMs": 57868,
         "hideSeen": {
           "stage": true,
           "preview": true
@@ -79,13 +65,13 @@
           "stage": true,
           "preview": true
         },
-        "stageSettledAtMs": 53106,
-        "previewSettledAtMs": 52500,
+        "stageSettledAtMs": 56957,
+        "previewSettledAtMs": 57868,
         "wrongEpochDelta": 0
       },
       "skyEditJourney": {
         "settled": true,
-        "elapsedMs": 52909,
+        "elapsedMs": 57589,
         "hideSeen": {
           "stage": true,
           "preview": true
@@ -94,8 +80,8 @@
           "stage": true,
           "preview": true
         },
-        "stageSettledAtMs": 52909,
-        "previewSettledAtMs": 51243,
+        "stageSettledAtMs": 56832,
+        "previewSettledAtMs": 57589,
         "wrongEpochDelta": 0
       },
       "interaction": {
@@ -103,7 +89,7 @@
           "shown": false,
           "shownEpoch": null,
           "epochKey": "world:1:22:19:41",
-          "lastPassAt": 225431.20000004768,
+          "lastPassAt": 250670.70000004768,
           "g3Requested": 3,
           "g3Published": 12,
           "g3Cancelled": 0,
@@ -125,35 +111,18 @@
           "receiverGeometryCache": {
             "builds": 1,
             "reuses": 0,
-            "invalidations": 0,
-            "releases": 0,
-            "residentBytesModeled": 4629616,
-            "residentKey": "[\"world:1:16:11:27\",\"v1-geom:28:2f927f46aaa46c8c\",0.5,0.5,8192]",
-            "lastProof": {
-              "contract": "g4-lifecycle-dependencies/v1",
-              "artifact": "receiver-geometry",
-              "key": "[\"world:1:16:11:27\",\"v1-geom:28:2f927f46aaa46c8c\",0.5,0.5,8192]",
-              "priorKey": "[\"world:1:16:11:27\",\"v1-geom:28:2f927f46aaa46c8c\",0.5,0.5,8192]",
-              "currentKey": "[\"world:1:16:11:27\",\"v1-geom:28:2f927f46aaa46c8c\",0.5,0.5,8192]",
-              "verified": true,
-              "matched": [
-                "epoch",
-                "sceneDigest",
-                "patchSizeM",
-                "cellSizeM",
-                "maxLeaves"
-              ],
-              "changed": [],
-              "outcome": "reusable",
-              "reason": "built-bound-to-dependencies"
-            }
+            "invalidations": 1,
+            "releases": 1,
+            "residentBytesModeled": 0,
+            "residentKey": null,
+            "lastProof": null
           }
         },
         "interactionToValid": {
-          "stageFinalPassAfterBurstEndMs": 24486,
-          "stageOverlayPresentedAfterBurstEndMs": 24487,
-          "previewFinalPassAfterBurstEndMs": 24509,
-          "previewOverlayPresentedAfterBurstEndMs": 24511,
+          "stageFinalPassAfterBurstEndMs": 24919,
+          "stageOverlayPresentedAfterBurstEndMs": 24920,
+          "previewFinalPassAfterBurstEndMs": 25004,
+          "previewOverlayPresentedAfterBurstEndMs": 25006,
           "stagePresentationFramesDelta": 4,
           "stageFinalPassesDelta": 1,
           "stageRequestedDelta": 1,
@@ -162,9 +131,9 @@
         },
         "settle": {
           "settled": true,
-          "elapsedMs": 24620,
-          "stageSettledAtMs": 24620,
-          "previewSettledAtMs": 24620
+          "elapsedMs": 25171,
+          "stageSettledAtMs": 24919,
+          "previewSettledAtMs": 25171
         },
         "telemetryOff": {
           "frames": 90,
@@ -172,15 +141,15 @@
             "stage": 91,
             "preview": 91
           },
-          "endedAt": 228939.40000009537
+          "endedAt": 255176.20000004768
         },
         "telemetryOn": {
           "frames": 90,
           "presented": {
             "stage": 91,
-            "preview": 92
+            "preview": 91
           },
-          "endedAt": 230474.29999995232
+          "endedAt": 256725.20000004768
         }
       },
       "lifecycleObservations": {
@@ -250,6 +219,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 0,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             },
             "preview": {
@@ -274,6 +252,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 0,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             }
           }
@@ -344,6 +331,32 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 4629616,
+                "residentKey": "[\"world:1:16:11:27\",\"v1-geom:28:55642dace181a96a\",0.5,0.125,8192]",
+                "lastProof": {
+                  "contract": "g4-lifecycle-dependencies/v1",
+                  "artifact": "receiver-geometry",
+                  "key": "[\"world:1:16:11:27\",\"v1-geom:28:55642dace181a96a\",0.5,0.125,8192]",
+                  "priorKey": "[\"world:1:16:11:27\",\"v1-geom:28:55642dace181a96a\",0.5,0.125,8192]",
+                  "currentKey": "[\"world:1:16:11:27\",\"v1-geom:28:55642dace181a96a\",0.5,0.125,8192]",
+                  "verified": true,
+                  "matched": [
+                    "epoch",
+                    "sceneDigest",
+                    "patchSizeM",
+                    "cellSizeM",
+                    "maxLeaves"
+                  ],
+                  "changed": [],
+                  "outcome": "reusable",
+                  "reason": "built-bound-to-dependencies"
+                }
               }
             },
             "preview": {
@@ -368,6 +381,32 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 4629616,
+                "residentKey": "[\"world:2:16:11:27\",\"v1-geom:28:b3e4e2d7f8f09819\",0.5,0.125,8192]",
+                "lastProof": {
+                  "contract": "g4-lifecycle-dependencies/v1",
+                  "artifact": "receiver-geometry",
+                  "key": "[\"world:2:16:11:27\",\"v1-geom:28:b3e4e2d7f8f09819\",0.5,0.125,8192]",
+                  "priorKey": "[\"world:2:16:11:27\",\"v1-geom:28:b3e4e2d7f8f09819\",0.5,0.125,8192]",
+                  "currentKey": "[\"world:2:16:11:27\",\"v1-geom:28:b3e4e2d7f8f09819\",0.5,0.125,8192]",
+                  "verified": true,
+                  "matched": [
+                    "epoch",
+                    "sceneDigest",
+                    "patchSizeM",
+                    "cellSizeM",
+                    "maxLeaves"
+                  ],
+                  "changed": [],
+                  "outcome": "reusable",
+                  "reason": "built-bound-to-dependencies"
+                }
               }
             }
           }
@@ -438,6 +477,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             },
             "preview": {
@@ -462,6 +510,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             }
           }
@@ -532,6 +589,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             },
             "preview": {
@@ -556,6 +622,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             }
           }
@@ -626,6 +701,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             },
             "preview": {
@@ -650,6 +734,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             }
           }
@@ -675,8 +768,8 @@
           "untransported-sky"
         ],
         "noDielectricCasters": [
-          "868c36b8-2962-4a66-bd04-1272150cfcd9",
-          "8c27bf98-e50c-4115-99c6-edbd2e55673a"
+          "3556f6ff-a277-43c6-855d-411ffe9ea24a",
+          "def62ecb-f1e2-4419-a7d4-a4ddf41d3c4f"
         ],
         "noDielectricSources": [
           "gallery-light-west",
@@ -684,7 +777,7 @@
           "gallery-light-east",
           "DirectionalLight"
         ],
-        "noDielectricRoots": 256,
+        "noDielectricRoots": 0,
         "noDielectricG4Present": false
       },
       "wrongEpochPresentations": {
@@ -708,14 +801,14 @@
     "webgl2": {
       "initialSettle": {
         "settled": true,
-        "elapsedMs": 99676,
+        "elapsedMs": 107314,
         "hideSeen": false,
-        "stageSettledAtMs": 98671,
-        "previewSettledAtMs": 99676
+        "stageSettledAtMs": 106054,
+        "previewSettledAtMs": 107314
       },
       "noDielectricJourney": {
         "settled": true,
-        "elapsedMs": 67000,
+        "elapsedMs": 55580,
         "hideSeen": {
           "stage": true,
           "preview": true
@@ -724,13 +817,13 @@
           "stage": true,
           "preview": true
         },
-        "stageSettledAtMs": 66697,
-        "previewSettledAtMs": 67000,
+        "stageSettledAtMs": 55429,
+        "previewSettledAtMs": 55580,
         "wrongEpochDelta": 0
       },
       "skyEditJourney": {
         "settled": true,
-        "elapsedMs": 157215,
+        "elapsedMs": 56569,
         "hideSeen": {
           "stage": true,
           "preview": true
@@ -739,8 +832,8 @@
           "stage": true,
           "preview": true
         },
-        "stageSettledAtMs": 157215,
-        "previewSettledAtMs": 155250,
+        "stageSettledAtMs": 56569,
+        "previewSettledAtMs": 55201,
         "wrongEpochDelta": 0
       },
       "interaction": {
@@ -748,7 +841,7 @@
           "shown": false,
           "shownEpoch": null,
           "epochKey": "world:1:22:19:41",
-          "lastPassAt": 345121.7999999523,
+          "lastPassAt": 241084.69999980927,
           "g3Requested": 3,
           "g3Published": 12,
           "g3Cancelled": 0,
@@ -770,35 +863,18 @@
           "receiverGeometryCache": {
             "builds": 1,
             "reuses": 0,
-            "invalidations": 0,
-            "releases": 0,
-            "residentBytesModeled": 4629616,
-            "residentKey": "[\"world:1:16:11:27\",\"v1-geom:28:5028e5a6133d7c48\",0.5,0.5,8192]",
-            "lastProof": {
-              "contract": "g4-lifecycle-dependencies/v1",
-              "artifact": "receiver-geometry",
-              "key": "[\"world:1:16:11:27\",\"v1-geom:28:5028e5a6133d7c48\",0.5,0.5,8192]",
-              "priorKey": "[\"world:1:16:11:27\",\"v1-geom:28:5028e5a6133d7c48\",0.5,0.5,8192]",
-              "currentKey": "[\"world:1:16:11:27\",\"v1-geom:28:5028e5a6133d7c48\",0.5,0.5,8192]",
-              "verified": true,
-              "matched": [
-                "epoch",
-                "sceneDigest",
-                "patchSizeM",
-                "cellSizeM",
-                "maxLeaves"
-              ],
-              "changed": [],
-              "outcome": "reusable",
-              "reason": "built-bound-to-dependencies"
-            }
+            "invalidations": 1,
+            "releases": 1,
+            "residentBytesModeled": 0,
+            "residentKey": null,
+            "lastProof": null
           }
         },
         "interactionToValid": {
-          "stageFinalPassAfterBurstEndMs": 54850,
-          "stageOverlayPresentedAfterBurstEndMs": 54857,
-          "previewFinalPassAfterBurstEndMs": 55598,
-          "previewOverlayPresentedAfterBurstEndMs": 55603,
+          "stageFinalPassAfterBurstEndMs": 24884,
+          "stageOverlayPresentedAfterBurstEndMs": 24886,
+          "previewFinalPassAfterBurstEndMs": 25057,
+          "previewOverlayPresentedAfterBurstEndMs": 25060,
           "stagePresentationFramesDelta": 4,
           "stageFinalPassesDelta": 1,
           "stageRequestedDelta": 1,
@@ -807,9 +883,9 @@
         },
         "settle": {
           "settled": true,
-          "elapsedMs": 55322,
-          "stageSettledAtMs": 54569,
-          "previewSettledAtMs": 55322
+          "elapsedMs": 25168,
+          "stageSettledAtMs": 24917,
+          "previewSettledAtMs": 25168
         },
         "telemetryOff": {
           "frames": 90,
@@ -817,15 +893,15 @@
             "stage": 91,
             "preview": 91
           },
-          "endedAt": 351604.5
+          "endedAt": 244737.69999980927
         },
         "telemetryOn": {
           "frames": 90,
           "presented": {
             "stage": 91,
-            "preview": 91
+            "preview": 92
           },
-          "endedAt": 354306.40000009537
+          "endedAt": 246334.09999990463
         }
       },
       "lifecycleObservations": {
@@ -896,6 +972,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 0,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             },
             "preview": {
@@ -920,6 +1005,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 0,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             }
           }
@@ -990,6 +1084,32 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 4629616,
+                "residentKey": "[\"world:1:16:11:27\",\"v1-geom:28:9796fb91bc12f9bb\",0.5,0.125,8192]",
+                "lastProof": {
+                  "contract": "g4-lifecycle-dependencies/v1",
+                  "artifact": "receiver-geometry",
+                  "key": "[\"world:1:16:11:27\",\"v1-geom:28:9796fb91bc12f9bb\",0.5,0.125,8192]",
+                  "priorKey": "[\"world:1:16:11:27\",\"v1-geom:28:9796fb91bc12f9bb\",0.5,0.125,8192]",
+                  "currentKey": "[\"world:1:16:11:27\",\"v1-geom:28:9796fb91bc12f9bb\",0.5,0.125,8192]",
+                  "verified": true,
+                  "matched": [
+                    "epoch",
+                    "sceneDigest",
+                    "patchSizeM",
+                    "cellSizeM",
+                    "maxLeaves"
+                  ],
+                  "changed": [],
+                  "outcome": "reusable",
+                  "reason": "built-bound-to-dependencies"
+                }
               }
             },
             "preview": {
@@ -1014,6 +1134,32 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 0,
+                "releases": 0,
+                "residentBytesModeled": 4629616,
+                "residentKey": "[\"world:2:16:11:27\",\"v1-geom:28:d44c083de8d63307\",0.5,0.125,8192]",
+                "lastProof": {
+                  "contract": "g4-lifecycle-dependencies/v1",
+                  "artifact": "receiver-geometry",
+                  "key": "[\"world:2:16:11:27\",\"v1-geom:28:d44c083de8d63307\",0.5,0.125,8192]",
+                  "priorKey": "[\"world:2:16:11:27\",\"v1-geom:28:d44c083de8d63307\",0.5,0.125,8192]",
+                  "currentKey": "[\"world:2:16:11:27\",\"v1-geom:28:d44c083de8d63307\",0.5,0.125,8192]",
+                  "verified": true,
+                  "matched": [
+                    "epoch",
+                    "sceneDigest",
+                    "patchSizeM",
+                    "cellSizeM",
+                    "maxLeaves"
+                  ],
+                  "changed": [],
+                  "outcome": "reusable",
+                  "reason": "built-bound-to-dependencies"
+                }
               }
             }
           }
@@ -1085,6 +1231,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             },
             "preview": {
@@ -1109,6 +1264,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             }
           }
@@ -1180,6 +1344,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             },
             "preview": {
@@ -1204,6 +1377,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             }
           }
@@ -1275,6 +1457,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             },
             "preview": {
@@ -1299,6 +1490,15 @@
                   "shading"
                 ],
                 "changed": []
+              },
+              "receiverGeometryCache": {
+                "builds": 1,
+                "reuses": 0,
+                "invalidations": 1,
+                "releases": 1,
+                "residentBytesModeled": 0,
+                "residentKey": null,
+                "lastProof": null
               }
             }
           }
@@ -1324,8 +1524,8 @@
           "untransported-sky"
         ],
         "noDielectricCasters": [
-          "5b21b6be-adef-4682-b6b1-fc0d1aca55b8",
-          "99a7e054-b9d1-4756-a177-eac6452e0a25"
+          "7235ec2d-5e31-419a-ada4-d836b6456e6c",
+          "fbc85936-e2a7-4df2-8ba2-b53df9dd2c4d"
         ],
         "noDielectricSources": [
           "gallery-light-west",

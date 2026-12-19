@@ -456,14 +456,15 @@ gate to WS1/WS4 and graded-frame visual acceptance to WS7.
 
 ## WS4a lifecycle and reuse evidence (2026-12-19)
 
-WS4a ran against clean tracked source commit `6e06dd00a` on the same floor M2 host. The bundle is
-in `evidence/ws4a/`; the detailed record, dependency model, decisions, WS3 integration
-requirements and limitations are in [`ws4a-evidence.md`](ws4a-evidence.md). Key results:
+WS4a ran against clean tracked source commit `0bd11bca6` (reconciled on top of merged WS3
+`455bdc395`) on the same floor M2 host. The bundle is in `evidence/ws4a/`; the detailed record,
+dependency model, decisions, WS3 integration record and limitations are in
+[`ws4a-evidence.md`](ws4a-evidence.md). Key results:
 
 - **340/340 gates pass, 0 failures** on WebGPU and forced WebGL2. Both former baseline failures
   (`a new final G3 pass settled after the burst`, `Stage overlay is shown after the interaction
-  settle`) pass: post-burst Stage final pass/overlay arrive 24,486/24,487 ms (WebGPU) and
-  54,850/54,857 ms (WebGL2) after burst end, with 1 requested, 1 final and 0 cancelled/superseded.
+  settle`) pass: post-burst Stage final pass/overlay arrive 24,919/24,920 ms (WebGPU) and
+  24,884/24,886 ms (WebGL2) after burst end, with 1 requested, 1 final and 0 cancelled/superseded.
 - **G3 lifecycle observations:** all initial, `noDielectric`, sky-edit, interaction-hidden and
   interaction-settled Stage/Preview observations are final, epoch-current and explicitly labelled.
   Stage withheld ratios are 85.79% / 95.53% / 84.59% / 84.59% / 84.59% (WebGPU) and 86.03% /
@@ -477,7 +478,7 @@ requirements and limitations are in [`ws4a-evidence.md`](ws4a-evidence.md). Key 
   mounted fault injection catches one stale draw and hides fail-closed. Booted-canvas G4
   publication is still withheld by the pre-existing dielectric/noDielectric refusals.
 - **Production worker-path qualification:** `ws4a-qualification.json` records verified D1-transition
-  reuse (starts/worker requests delta 0, presentation restored in 3.309 ms), receiver geometry
+  reuse (starts/worker requests delta 0, presentation restored in 0.969 ms), receiver geometry
   reuse (8 reuses from 1 build) and eviction (2 builds, 1 invalidation, 1 release), studio/no-D1
   qualified readback with `explicit-no-d1` certificate, a real fog-only studio edit that
   invalidates `sources` through the shared resolver while reusing geometry, weather/remote-blocker/
@@ -486,10 +487,15 @@ requirements and limitations are in [`ws4a-evidence.md`](ws4a-evidence.md). Key 
   replay bit parity in the focused fresh-module test and two-source gain invalidation. The UI
   Save/Escape/Undo/Redo actions are not mounted in this harness; the journeys model those states
   through repeated frames, capture loss/re-accept and source edits.
-- **Pinned baseline comparison (`0d4d41312` vs `6e06dd00a`, three alternating probe runs):**
-  D1 transition time-to-valid median 270.2 ms → 2.591 ms (−99.04%, starts/published/requests
-  +1 → 0); eight shading edits receiver timings 443.0 ms → 48.6 ms (−89.03%; 8 → 1 geometry
-  builds, 8 reuses); total shading latency 2,065 ms → 1,731 ms (−16.17%). Single-session
+- **Review-blocker fixes in the M2 bundle:** the sky-edit and interaction caches show
+  `builds 1, reuses 0, invalidations 1, releases 1`, `residentBytesModeled: 0` and
+  `residentKey: null` on both backends. Coarsened receiver geometry uses the requested budget as
+  its key and reuses across shading/source edits; `failed` and worker-side `cancelled` outcomes
+  clear the key and wait on `retryAfter` instead of becoming retained refusals.
+- **Pinned baseline comparison (`0d4d41312` vs `0bd11bca6`, three alternating probe runs):**
+  D1 transition time-to-valid median 324.2 ms → 0.304 ms (−99.91%, starts/published/requests
+  +1 → 0); eight shading edits receiver timings 531.1 ms → 53.96 ms (−89.84%; 8 → 1 geometry
+  builds, 8 reuses); total shading latency 2,474 ms → 1,869 ms (−24.45%). Single-session
   diagnostic, not a paired WS5/WS7 responsiveness claim.
 
 ## Evidence bundle

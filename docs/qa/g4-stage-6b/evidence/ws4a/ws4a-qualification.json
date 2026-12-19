@@ -31,7 +31,7 @@
     "d1TransitionReused": 1,
     "d1TransitionStartsDelta": 0,
     "d1TransitionWorkerRequestsDelta": 0,
-    "d1TransitionRestorePresentationMs": 3.309,
+    "d1TransitionRestorePresentationMs": 0.969,
     "geometryShadingReuses": 8,
     "geometryBuildsAcrossEviction": 2,
     "geometryInvalidationsAcrossEviction": 1,
@@ -41,12 +41,12 @@
     "studioFogInvalidatedSources": true,
     "constrainedOutcomeReuses": 1,
     "coldReplayFluxRelativeDifference": 0.0271069,
-    "twoSourceMoonFluxRatio": 1.963
+    "twoSourceMoonFluxRatio": 1.954
   },
   "journeys": {
     "reuseAcrossD1TransitionAndCameraRest": {
       "ok": true,
-      "sceneRevision": "[\"[\\\"world:1:0:0:0\\\",\\\"6d4400925e6d9beca1c1d37dc6c63211cd34f7b6ef12461155b03c05e619a05a\\\",\\\"d1-coupled\\\"]\",\"sun\",\"[[\\\"691e11a6-1781-4c5d-a7eb-ef3ccbae8cf9\\\",{\\\"rho\\\":[0.5,0.5,0.5],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"bdb21858-19eb-4844-bf87-710bf4fd6bc3\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[1,1,1],\\\"roughness\\\":0,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+      "sceneRevision": "[\"[\\\"world:1:0:0:0\\\",\\\"6d4400925e6d9beca1c1d37dc6c63211cd34f7b6ef12461155b03c05e619a05a\\\",\\\"d1-coupled\\\"]\",\"sun\",\"[[\\\"9faa8996-3e8b-4519-963a-4af6a19c1e6e\\\",{\\\"rho\\\":[0.5,0.5,0.5],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"5cd6ff15-0055-4f78-8486-c22f9acb6f8d\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[1,1,1],\\\"roughness\\\":0,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
       "steps": {
         "published": {
           "starts": 1,
@@ -84,7 +84,7 @@
           "residencyLast": 0,
           "binding": {
             "state": "valid",
-            "version": "0ed15fc552075a49",
+            "version": "1f3d49c9517491b5",
             "reason": null,
             "qualified": true,
             "installs": 1,
@@ -95,7 +95,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
               "receiverGeometryReused": false,
               "receiverGeometryCache": {
                 "builds": 1,
@@ -103,13 +103,13 @@
                 "invalidations": 0,
                 "releases": 0,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -125,7 +125,7 @@
               }
             },
             "casters": [
-              "bdb21858-19eb-4844-bf87-710bf4fd6bc3"
+              "5cd6ff15-0055-4f78-8486-c22f9acb6f8d"
             ],
             "sources": [
               "sun"
@@ -134,26 +134,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.424916999999823,
-              "receivers": 96.0512920000001,
-              "forward": 104.58095800000001,
-              "reconstruction": 90.41566699999976,
-              "rhs": 151.575875,
-              "coupled-d1": 9.383791000000201,
-              "total": 461.13724999999977
+              "admission": 0.38195800000039526,
+              "receivers": 86.07970799999975,
+              "forward": 90.55408399999988,
+              "reconstruction": 79.19183300000032,
+              "rhs": 133.05841699999974,
+              "coupled-d1": 7.904332999999951,
+              "total": 405.01241600000003
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 5.264391915488231,
-                  "standardError": 3.1586350316485077
+                  "flux": 3.158635084633449,
+                  "standardError": 1.0528783995391617
                 }
               },
-              "meanFlux": 5.264391915488231,
-              "meanFluxRelativeSe": 0.5999999776527978,
-              "singleReplicateRelativeSd": 0.8485281058201406,
+              "meanFlux": 3.158635084633449,
+              "meanFluxRelativeSe": 0.3333333453621615,
+              "singleReplicateRelativeSd": 0.4714045378023637,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -210,7 +210,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
               "receiverGeometryReused": false,
               "receiverGeometryCache": {
                 "builds": 1,
@@ -218,13 +218,13 @@
                 "invalidations": 0,
                 "releases": 0,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -240,7 +240,7 @@
               }
             },
             "casters": [
-              "bdb21858-19eb-4844-bf87-710bf4fd6bc3"
+              "5cd6ff15-0055-4f78-8486-c22f9acb6f8d"
             ],
             "sources": [
               "sun"
@@ -249,26 +249,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.424916999999823,
-              "receivers": 96.0512920000001,
-              "forward": 104.58095800000001,
-              "reconstruction": 90.41566699999976,
-              "rhs": 151.575875,
-              "coupled-d1": 9.383791000000201,
-              "total": 461.13724999999977
+              "admission": 0.38195800000039526,
+              "receivers": 86.07970799999975,
+              "forward": 90.55408399999988,
+              "reconstruction": 79.19183300000032,
+              "rhs": 133.05841699999974,
+              "coupled-d1": 7.904332999999951,
+              "total": 405.01241600000003
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 5.264391915488231,
-                  "standardError": 3.1586350316485077
+                  "flux": 3.158635084633449,
+                  "standardError": 1.0528783995391617
                 }
               },
-              "meanFlux": 5.264391915488231,
-              "meanFluxRelativeSe": 0.5999999776527978,
-              "singleReplicateRelativeSd": 0.8485281058201406,
+              "meanFlux": 3.158635084633449,
+              "meanFluxRelativeSe": 0.3333333453621615,
+              "singleReplicateRelativeSd": 0.4714045378023637,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -314,7 +314,7 @@
           "residencyLast": 0,
           "binding": {
             "state": "valid",
-            "version": "0ed15fc552075a49",
+            "version": "1f3d49c9517491b5",
             "reason": null,
             "qualified": true,
             "installs": 5,
@@ -325,7 +325,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
               "receiverGeometryReused": false,
               "receiverGeometryCache": {
                 "builds": 1,
@@ -333,13 +333,13 @@
                 "invalidations": 0,
                 "releases": 0,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -355,7 +355,7 @@
               }
             },
             "casters": [
-              "bdb21858-19eb-4844-bf87-710bf4fd6bc3"
+              "5cd6ff15-0055-4f78-8486-c22f9acb6f8d"
             ],
             "sources": [
               "sun"
@@ -364,26 +364,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.424916999999823,
-              "receivers": 96.0512920000001,
-              "forward": 104.58095800000001,
-              "reconstruction": 90.41566699999976,
-              "rhs": 151.575875,
-              "coupled-d1": 9.383791000000201,
-              "total": 461.13724999999977
+              "admission": 0.38195800000039526,
+              "receivers": 86.07970799999975,
+              "forward": 90.55408399999988,
+              "reconstruction": 79.19183300000032,
+              "rhs": 133.05841699999974,
+              "coupled-d1": 7.904332999999951,
+              "total": 405.01241600000003
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 5.264391915488231,
-                  "standardError": 3.1586350316485077
+                  "flux": 3.158635084633449,
+                  "standardError": 1.0528783995391617
                 }
               },
-              "meanFlux": 5.264391915488231,
-              "meanFluxRelativeSe": 0.5999999776527978,
-              "singleReplicateRelativeSd": 0.8485281058201406,
+              "meanFlux": 3.158635084633449,
+              "meanFluxRelativeSe": 0.3333333453621615,
+              "singleReplicateRelativeSd": 0.4714045378023637,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -415,7 +415,7 @@
             "artifact": "caustic-product",
             "outcome": "invalidate",
             "reason": "changed:sources",
-            "verified": true,
+            "verified": false,
             "matched": [
               "epoch",
               "capture",
@@ -441,7 +441,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
               "receiverGeometryReused": false,
               "receiverGeometryCache": {
                 "builds": 1,
@@ -449,13 +449,13 @@
                 "invalidations": 0,
                 "releases": 0,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -471,7 +471,7 @@
               }
             },
             "casters": [
-              "bdb21858-19eb-4844-bf87-710bf4fd6bc3"
+              "5cd6ff15-0055-4f78-8486-c22f9acb6f8d"
             ],
             "sources": [
               "sun"
@@ -480,26 +480,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.424916999999823,
-              "receivers": 96.0512920000001,
-              "forward": 104.58095800000001,
-              "reconstruction": 90.41566699999976,
-              "rhs": 151.575875,
-              "coupled-d1": 9.383791000000201,
-              "total": 461.13724999999977
+              "admission": 0.38195800000039526,
+              "receivers": 86.07970799999975,
+              "forward": 90.55408399999988,
+              "reconstruction": 79.19183300000032,
+              "rhs": 133.05841699999974,
+              "coupled-d1": 7.904332999999951,
+              "total": 405.01241600000003
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 5.264391915488231,
-                  "standardError": 3.1586350316485077
+                  "flux": 3.158635084633449,
+                  "standardError": 1.0528783995391617
                 }
               },
-              "meanFlux": 5.264391915488231,
-              "meanFluxRelativeSe": 0.5999999776527978,
-              "singleReplicateRelativeSd": 0.8485281058201406,
+              "meanFlux": 3.158635084633449,
+              "meanFluxRelativeSe": 0.3333333453621615,
+              "singleReplicateRelativeSd": 0.4714045378023637,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -531,7 +531,7 @@
             "artifact": "caustic-product",
             "outcome": "invalidate",
             "reason": "changed:shading",
-            "verified": true,
+            "verified": false,
             "matched": [
               "epoch",
               "capture",
@@ -557,7 +557,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
               "receiverGeometryReused": true,
               "receiverGeometryCache": {
                 "builds": 1,
@@ -565,13 +565,13 @@
                 "invalidations": 0,
                 "releases": 0,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -587,7 +587,7 @@
               }
             },
             "casters": [
-              "bdb21858-19eb-4844-bf87-710bf4fd6bc3"
+              "5cd6ff15-0055-4f78-8486-c22f9acb6f8d"
             ],
             "sources": [
               "sun"
@@ -596,26 +596,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.04083300000002055,
-              "receivers": 8.426249999999982,
-              "forward": 36.64433300000019,
-              "reconstruction": 72.6294170000001,
-              "rhs": 146.47999999999956,
-              "coupled-d1": 3.783917000000656,
-              "total": 276.422916
+              "admission": 0.14354099999991377,
+              "receivers": 10.37087500000007,
+              "forward": 43.03283400000009,
+              "reconstruction": 75.42470800000001,
+              "rhs": 153.11537499999986,
+              "coupled-d1": 3.586166999999932,
+              "total": 294.3795409999998
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 3.6850743315673946,
-                  "standardError": 0.5264392121627774
+                  "flux": 4.211513508991104,
+                  "standardError": 2.1057567666320756
                 }
               },
-              "meanFlux": 3.6850743315673946,
-              "meanFluxRelativeSe": 0.1428571488105815,
-              "singleReplicateRelativeSd": 0.20203051732987584,
+              "meanFlux": 4.211513508991104,
+              "meanFluxRelativeSe": 0.5000000028817486,
+              "singleReplicateRelativeSd": 0.7071067852619556,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -658,7 +658,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
               "receiverGeometryReused": true,
               "receiverGeometryCache": {
                 "builds": 1,
@@ -666,13 +666,13 @@
                 "invalidations": 0,
                 "releases": 0,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                "residentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                  "key": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:1:0:0:0\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -688,7 +688,7 @@
               }
             },
             "casters": [
-              "bdb21858-19eb-4844-bf87-710bf4fd6bc3"
+              "5cd6ff15-0055-4f78-8486-c22f9acb6f8d"
             ],
             "sources": [
               "sun"
@@ -697,26 +697,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.0500000000001819,
-              "receivers": 7.460707999999613,
-              "forward": 35.30504199999996,
-              "reconstruction": 64.37879200000043,
-              "rhs": 137.80279100000007,
-              "coupled-d1": 3.056542000000263,
-              "total": 255.74095800000032
+              "admission": 0.055749999999989086,
+              "receivers": 8.357582999999977,
+              "forward": 29.400250000000142,
+              "reconstruction": 56.69499999999971,
+              "rhs": 115.5159590000003,
+              "coupled-d1": 2.6938749999999345,
+              "total": 220.35774999999967
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 4.73744816196871,
-                  "standardError": 2.631880557799534
+                  "flux": 4.210979475874547,
+                  "standardError": 1.0527499586451683
                 }
               },
-              "meanFlux": 4.73744816196871,
-              "meanFluxRelativeSe": 0.5555481490916875,
-              "singleReplicateRelativeSd": 0.7856637269967347,
+              "meanFlux": 4.210979475874547,
+              "meanFluxRelativeSe": 0.2500012086680927,
+              "singleReplicateRelativeSd": 0.3535550999080829,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -762,7 +762,7 @@
           "residencyLast": 0,
           "binding": {
             "state": "valid",
-            "version": "0b1327f7a05555a3",
+            "version": "c6bb4b4ee8999f1a",
             "reason": null,
             "qualified": true,
             "installs": 8,
@@ -773,7 +773,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:1:1:0:1\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:1:1:0:1\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
               "receiverGeometryReused": false,
               "receiverGeometryCache": {
                 "builds": 2,
@@ -781,13 +781,13 @@
                 "invalidations": 1,
                 "releases": 1,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:1:1:0:1\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                "residentKey": "[\"world:1:1:0:1\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:1:1:0:1\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:1:1:0:1\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:1:1:0:1\",\"v1-geom:2:9ec5c6d25f146f14\",0.5,0.25,8192]",
+                  "key": "[\"world:1:1:0:1\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:1:1:0:1\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:1:1:0:1\",\"v1-geom:2:ff6459ae3b0e81de\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -803,7 +803,7 @@
               }
             },
             "casters": [
-              "bdb21858-19eb-4844-bf87-710bf4fd6bc3"
+              "5cd6ff15-0055-4f78-8486-c22f9acb6f8d"
             ],
             "sources": [
               "sun"
@@ -812,26 +812,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.0558340000006865,
-              "receivers": 75.26791599999979,
-              "forward": 32.171792000000096,
-              "reconstruction": 60.266874999999345,
-              "rhs": 134.0227500000001,
-              "coupled-d1": 3.1127080000005662,
-              "total": 312.2408750000004
+              "admission": 0.04220899999972971,
+              "receivers": 68.58787500000017,
+              "forward": 29.665040999999746,
+              "reconstruction": 55.75462500000049,
+              "rhs": 119.22433399999954,
+              "coupled-d1": 2.842540999999983,
+              "total": 282.7263750000002
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 2.6318591215851868,
-                  "standardError": 1.5791104974046617
+                  "flux": 3.1494189243985176,
+                  "standardError": 1.0439427338921936
                 }
               },
-              "meanFlux": 2.6318591215851868,
-              "meanFluxRelativeSe": 0.5999981094936239,
-              "singleReplicateRelativeSd": 0.8485254638441002,
+              "meanFlux": 3.1494189243985176,
+              "meanFluxRelativeSe": 0.33147153775091,
+              "singleReplicateRelativeSd": 0.4687715442280023,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -846,113 +846,113 @@
         {
           "view": "view-b",
           "state": "valid",
-          "version": "dd56872aa371eb6e"
+          "version": "24e1ef7a97085f46"
         },
         {
           "view": "view-c",
           "state": "valid",
-          "version": "e02131af25837953"
+          "version": "258fa5c3f8bb590f"
         },
         {
           "view": "view-a",
           "state": "valid",
-          "version": "0ed15fc552075a49"
+          "version": "1f3d49c9517491b5"
         }
       ],
-      "restorePresentationMs": 3.309
+      "restorePresentationMs": 0.969
     },
     "receiverGeometryPerEpoch": {
       "ok": true,
-      "firstGeometryKey": "[\"world:2:0:0:0\",\"v1-geom:2:455ec57a6d58b0ce\",0.5,0.25,8192]",
-      "firstReceiversMs": 72.65,
+      "firstGeometryKey": "[\"world:2:0:0:0\",\"v1-geom:2:fbbc36421dc47ad6\",0.5,0.25,8192]",
+      "firstReceiversMs": 63.7,
       "shadingRows": [
         {
           "roughness": 0.02,
-          "latencyMs": 258.6,
-          "receiverTimingsMs": 6.355,
-          "totalTimingsMs": 248,
+          "latencyMs": 215.6,
+          "receiverTimingsMs": 6.097,
+          "totalTimingsMs": 212.3,
           "geometryReused": true,
           "starts": 2,
           "workerCausticRequests": 2
         },
         {
           "roughness": 0.04,
-          "latencyMs": 252.2,
-          "receiverTimingsMs": 6.384,
-          "totalTimingsMs": 241,
+          "latencyMs": 212,
+          "receiverTimingsMs": 6.314,
+          "totalTimingsMs": 208.7,
           "geometryReused": true,
           "starts": 3,
           "workerCausticRequests": 3
         },
         {
           "roughness": 0.06,
-          "latencyMs": 255.2,
-          "receiverTimingsMs": 6.597,
-          "totalTimingsMs": 245.1,
+          "latencyMs": 215.5,
+          "receiverTimingsMs": 5.901,
+          "totalTimingsMs": 211.9,
           "geometryReused": true,
           "starts": 4,
           "workerCausticRequests": 4
         },
         {
           "roughness": 0.08,
-          "latencyMs": 264.8,
-          "receiverTimingsMs": 6.329,
-          "totalTimingsMs": 252.8,
+          "latencyMs": 212,
+          "receiverTimingsMs": 5.917,
+          "totalTimingsMs": 208.7,
           "geometryReused": true,
           "starts": 5,
           "workerCausticRequests": 5
         },
         {
           "roughness": 0.1,
-          "latencyMs": 318.8,
-          "receiverTimingsMs": 6.646,
-          "totalTimingsMs": 305,
+          "latencyMs": 214.6,
+          "receiverTimingsMs": 5.872,
+          "totalTimingsMs": 211.2,
           "geometryReused": true,
           "starts": 6,
           "workerCausticRequests": 6
         },
         {
           "roughness": 0.12,
-          "latencyMs": 331.2,
-          "receiverTimingsMs": 7.254,
-          "totalTimingsMs": 317,
+          "latencyMs": 210.9,
+          "receiverTimingsMs": 5.917,
+          "totalTimingsMs": 207.6,
           "geometryReused": true,
           "starts": 7,
           "workerCausticRequests": 7
         },
         {
           "roughness": 0.14,
-          "latencyMs": 304.4,
-          "receiverTimingsMs": 9.697,
-          "totalTimingsMs": 291.3,
+          "latencyMs": 211.1,
+          "receiverTimingsMs": 6.574,
+          "totalTimingsMs": 208,
           "geometryReused": true,
           "starts": 8,
           "workerCausticRequests": 8
         },
         {
           "roughness": 0.16,
-          "latencyMs": 314.3,
-          "receiverTimingsMs": 8.773,
-          "totalTimingsMs": 301.6,
+          "latencyMs": 212.9,
+          "receiverTimingsMs": 5.822,
+          "totalTimingsMs": 209.6,
           "geometryReused": true,
           "starts": 9,
           "workerCausticRequests": 9
         }
       ],
-      "shadingReceiversTotalMs": 58.03,
+      "shadingReceiversTotalMs": 48.41,
       "geometryCacheAfterShading": {
         "builds": 1,
         "reuses": 8,
         "invalidations": 0,
         "releases": 0,
         "residentBytesModeled": 293504,
-        "residentKey": "[\"world:2:0:0:0\",\"v1-geom:2:455ec57a6d58b0ce\",0.5,0.25,8192]",
+        "residentKey": "[\"world:2:0:0:0\",\"v1-geom:2:fbbc36421dc47ad6\",0.5,0.25,8192]",
         "lastProof": {
           "contract": "g4-lifecycle-dependencies/v1",
           "artifact": "receiver-geometry",
-          "key": "[\"world:2:0:0:0\",\"v1-geom:2:455ec57a6d58b0ce\",0.5,0.25,8192]",
-          "priorKey": "[\"world:2:0:0:0\",\"v1-geom:2:455ec57a6d58b0ce\",0.5,0.25,8192]",
-          "currentKey": "[\"world:2:0:0:0\",\"v1-geom:2:455ec57a6d58b0ce\",0.5,0.25,8192]",
+          "key": "[\"world:2:0:0:0\",\"v1-geom:2:fbbc36421dc47ad6\",0.5,0.25,8192]",
+          "priorKey": "[\"world:2:0:0:0\",\"v1-geom:2:fbbc36421dc47ad6\",0.5,0.25,8192]",
+          "currentKey": "[\"world:2:0:0:0\",\"v1-geom:2:fbbc36421dc47ad6\",0.5,0.25,8192]",
           "verified": true,
           "matched": [
             "epoch",
@@ -967,21 +967,21 @@
         }
       },
       "eviction": {
-        "beforeKey": "[\"world:2:0:0:0\",\"v1-geom:2:455ec57a6d58b0ce\",0.5,0.25,8192]",
-        "afterKey": "[\"world:2:1:0:1\",\"v1-geom:2:32554eee8c86c0e2\",0.5,0.25,8192]",
+        "beforeKey": "[\"world:2:0:0:0\",\"v1-geom:2:fbbc36421dc47ad6\",0.5,0.25,8192]",
+        "afterKey": "[\"world:2:1:0:1\",\"v1-geom:2:15111876096ee34a\",0.5,0.25,8192]",
         "cache": {
           "builds": 2,
           "reuses": 8,
           "invalidations": 1,
           "releases": 1,
           "residentBytesModeled": 293504,
-          "residentKey": "[\"world:2:1:0:1\",\"v1-geom:2:32554eee8c86c0e2\",0.5,0.25,8192]",
+          "residentKey": "[\"world:2:1:0:1\",\"v1-geom:2:15111876096ee34a\",0.5,0.25,8192]",
           "lastProof": {
             "contract": "g4-lifecycle-dependencies/v1",
             "artifact": "receiver-geometry",
-            "key": "[\"world:2:1:0:1\",\"v1-geom:2:32554eee8c86c0e2\",0.5,0.25,8192]",
-            "priorKey": "[\"world:2:1:0:1\",\"v1-geom:2:32554eee8c86c0e2\",0.5,0.25,8192]",
-            "currentKey": "[\"world:2:1:0:1\",\"v1-geom:2:32554eee8c86c0e2\",0.5,0.25,8192]",
+            "key": "[\"world:2:1:0:1\",\"v1-geom:2:15111876096ee34a\",0.5,0.25,8192]",
+            "priorKey": "[\"world:2:1:0:1\",\"v1-geom:2:15111876096ee34a\",0.5,0.25,8192]",
+            "currentKey": "[\"world:2:1:0:1\",\"v1-geom:2:15111876096ee34a\",0.5,0.25,8192]",
             "verified": true,
             "matched": [
               "epoch",
@@ -1036,7 +1036,7 @@
         "residencyLast": 0,
         "binding": {
           "state": "valid",
-          "version": "3543d0877f5e9af3",
+          "version": "69723aab60575d2f",
           "reason": null,
           "qualified": true,
           "installs": 1,
@@ -1047,7 +1047,7 @@
           "route": "studio-no-d1",
           "lifecycle": {
             "route": "studio-no-d1",
-            "receiverGeometryKey": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
+            "receiverGeometryKey": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
             "receiverGeometryReused": false,
             "receiverGeometryCache": {
               "builds": 1,
@@ -1055,13 +1055,13 @@
               "invalidations": 0,
               "releases": 0,
               "residentBytesModeled": 293504,
-              "residentKey": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
+              "residentKey": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
               "lastProof": {
                 "contract": "g4-lifecycle-dependencies/v1",
                 "artifact": "receiver-geometry",
-                "key": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
-                "priorKey": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
-                "currentKey": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
+                "key": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
+                "priorKey": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
+                "currentKey": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
                 "verified": true,
                 "matched": [
                   "epoch",
@@ -1077,7 +1077,7 @@
             }
           },
           "casters": [
-            "620f93da-47d2-4830-a99a-62807a134293"
+            "c63151fa-e6a5-459a-9af4-34ee302a9b5b"
           ],
           "sources": [
             "sun"
@@ -1086,25 +1086,25 @@
           "roots": 256,
           "cellSizeM": 0.25,
           "timingsMs": {
-            "admission": 0.033457999999882304,
-            "receivers": 77.54833299999973,
-            "forward": 32.28691700000036,
-            "reconstruction": 64.72954200000004,
-            "studio-readback": 2.197124999999687,
-            "total": 185.30375000000004
+            "admission": 0.028749999999490683,
+            "receivers": 66.04925000000003,
+            "forward": 36.061000000000604,
+            "reconstruction": 76.15270799999962,
+            "studio-readback": 3.3663750000005166,
+            "total": 189.93695800000023
           },
           "variability": {
             "replicates": 2,
             "rootsPerReplicate": 128,
             "perSource": {
               "sun": {
-                "flux": 2.1057567327041635,
-                "standardError": 2.1057567327041635
+                "flux": 8.991251650264742,
+                "standardError": 0.5682247460903367
               }
             },
-            "meanFlux": 2.1057567327041635,
-            "meanFluxRelativeSe": 1,
-            "singleReplicateRelativeSd": 1.4142135623730951,
+            "meanFlux": 8.991251650264742,
+            "meanFluxRelativeSe": 0.06319751333771263,
+            "singleReplicateRelativeSd": 0.08937478047044778,
             "crossDomainCovariance": "omitted"
           },
           "labels": [
@@ -1121,7 +1121,7 @@
         "artifact": "caustic-product",
         "outcome": "invalidate",
         "reason": "changed:shading",
-        "verified": true,
+        "verified": false,
         "matched": [
           "epoch",
           "capture",
@@ -1137,7 +1137,7 @@
         "artifact": "caustic-product",
         "outcome": "invalidate",
         "reason": "changed:sources",
-        "verified": true,
+        "verified": false,
         "matched": [
           "epoch",
           "capture",
@@ -1184,7 +1184,7 @@
         "residencyLast": 0,
         "binding": {
           "state": "valid",
-          "version": "077d9cb704465b43",
+          "version": "c8b587242d186ea8",
           "reason": null,
           "qualified": true,
           "installs": 5,
@@ -1195,7 +1195,7 @@
           "route": "studio-no-d1",
           "lifecycle": {
             "route": "studio-no-d1",
-            "receiverGeometryKey": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
+            "receiverGeometryKey": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
             "receiverGeometryReused": true,
             "receiverGeometryCache": {
               "builds": 1,
@@ -1203,13 +1203,13 @@
               "invalidations": 0,
               "releases": 0,
               "residentBytesModeled": 293504,
-              "residentKey": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
+              "residentKey": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
               "lastProof": {
                 "contract": "g4-lifecycle-dependencies/v1",
                 "artifact": "receiver-geometry",
-                "key": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
-                "priorKey": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
-                "currentKey": "[\"world:3:0:0:0\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
+                "key": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
+                "priorKey": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
+                "currentKey": "[\"world:3:0:0:0\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
                 "verified": true,
                 "matched": [
                   "epoch",
@@ -1225,7 +1225,7 @@
             }
           },
           "casters": [
-            "620f93da-47d2-4830-a99a-62807a134293"
+            "c63151fa-e6a5-459a-9af4-34ee302a9b5b"
           ],
           "sources": [
             "sun"
@@ -1234,25 +1234,25 @@
           "roots": 256,
           "cellSizeM": 0.25,
           "timingsMs": {
-            "admission": 0.028874999999970896,
-            "receivers": 6.731917000000067,
-            "forward": 41.260458000000654,
-            "reconstruction": 63.333958000000166,
-            "studio-readback": 1.6600839999991877,
-            "total": 120.97883300000103
+            "admission": 0.02891600000020844,
+            "receivers": 9.846792000000278,
+            "forward": 30.786082999999962,
+            "reconstruction": 63.39341699999932,
+            "studio-readback": 2.568167000000358,
+            "total": 114.51233299999967
           },
           "variability": {
             "replicates": 2,
             "rootsPerReplicate": 128,
             "perSource": {
               "sun": {
-                "flux": 9.474666995372983,
-                "standardError": 1.0527343704550312
+                "flux": 4.211049211458013,
+                "standardError": 0.000035172205532951743
               }
             },
-            "meanFlux": 9.474666995372983,
-            "meanFluxRelativeSe": 0.11111043490701478,
-            "singleReplicateRelativeSd": 0.15713388396667327,
+            "meanFlux": 4.211049211458013,
+            "meanFluxRelativeSe": 0.00000835236155332744,
+            "singleReplicateRelativeSd": 0.000011812022986559279,
             "crossDomainCovariance": "omitted"
           },
           "labels": [
@@ -1300,7 +1300,7 @@
         "residencyLast": 0,
         "binding": {
           "state": "valid",
-          "version": "cffb075592b53669",
+          "version": "3a9834ccbc25d060",
           "reason": null,
           "qualified": true,
           "installs": 7,
@@ -1311,7 +1311,7 @@
           "route": "studio-no-d1",
           "lifecycle": {
             "route": "studio-no-d1",
-            "receiverGeometryKey": "[\"world:3:1:0:1\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
+            "receiverGeometryKey": "[\"world:3:1:0:1\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
             "receiverGeometryReused": false,
             "receiverGeometryCache": {
               "builds": 2,
@@ -1319,13 +1319,13 @@
               "invalidations": 1,
               "releases": 1,
               "residentBytesModeled": 293504,
-              "residentKey": "[\"world:3:1:0:1\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
+              "residentKey": "[\"world:3:1:0:1\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
               "lastProof": {
                 "contract": "g4-lifecycle-dependencies/v1",
                 "artifact": "receiver-geometry",
-                "key": "[\"world:3:1:0:1\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
-                "priorKey": "[\"world:3:1:0:1\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
-                "currentKey": "[\"world:3:1:0:1\",\"v1-geom:2:791049808a2660a8\",0.5,0.25,8192]",
+                "key": "[\"world:3:1:0:1\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
+                "priorKey": "[\"world:3:1:0:1\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
+                "currentKey": "[\"world:3:1:0:1\",\"v1-geom:2:fd0c733b760a714d\",0.5,0.25,8192]",
                 "verified": true,
                 "matched": [
                   "epoch",
@@ -1341,7 +1341,7 @@
             }
           },
           "casters": [
-            "620f93da-47d2-4830-a99a-62807a134293"
+            "c63151fa-e6a5-459a-9af4-34ee302a9b5b"
           ],
           "sources": [
             "sun"
@@ -1350,25 +1350,25 @@
           "roots": 256,
           "cellSizeM": 0.25,
           "timingsMs": {
-            "admission": 0.03133300000081363,
-            "receivers": 73.4514169999984,
-            "forward": 32.479708000000755,
-            "reconstruction": 58.87383299999965,
-            "studio-readback": 1.6453750000000582,
-            "total": 174.53516599999966
+            "admission": 0.06829199999992852,
+            "receivers": 74.27412499999991,
+            "forward": 29.305250000000342,
+            "reconstruction": 54.08525000000009,
+            "studio-readback": 1.785291000000143,
+            "total": 165.99562499999956
           },
           "variability": {
             "replicates": 2,
             "rootsPerReplicate": 128,
             "perSource": {
               "sun": {
-                "flux": 3.368716729910812,
-                "standardError": 1.6843202553757664
+                "flux": 2.5265537088734265,
+                "standardError": 0.8422053853928465
               }
             },
-            "meanFlux": 3.368716729910812,
-            "meanFluxRelativeSe": 0.4999886872115719,
-            "singleReplicateRelativeSd": 0.7070907824877243,
+            "meanFlux": 2.5265537088734265,
+            "meanFluxRelativeSe": 0.33334157213241283,
+            "singleReplicateRelativeSd": 0.4714161722124276,
             "crossDomainCovariance": "omitted"
           },
           "labels": [
@@ -1429,7 +1429,7 @@
         "residencyLast": 0,
         "binding": {
           "state": "valid",
-          "version": "69ec176b8601f56f",
+          "version": "4825f1b17597ac4d",
           "reason": null,
           "qualified": true,
           "installs": 1,
@@ -1440,7 +1440,7 @@
           "route": "studio-no-d1",
           "lifecycle": {
             "route": "studio-no-d1",
-            "receiverGeometryKey": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
+            "receiverGeometryKey": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
             "receiverGeometryReused": false,
             "receiverGeometryCache": {
               "builds": 1,
@@ -1448,13 +1448,13 @@
               "invalidations": 0,
               "releases": 0,
               "residentBytesModeled": 293504,
-              "residentKey": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
+              "residentKey": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
               "lastProof": {
                 "contract": "g4-lifecycle-dependencies/v1",
                 "artifact": "receiver-geometry",
-                "key": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
-                "priorKey": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
-                "currentKey": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
+                "key": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
+                "priorKey": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
+                "currentKey": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
                 "verified": true,
                 "matched": [
                   "epoch",
@@ -1470,7 +1470,7 @@
             }
           },
           "casters": [
-            "af44dd0a-95ee-4298-9f16-b4fd19a1c6ae"
+            "efed0675-61da-425b-80da-f2a6d1ecad74"
           ],
           "sources": [
             "DirectionalLight"
@@ -1479,25 +1479,25 @@
           "roots": 256,
           "cellSizeM": 0.25,
           "timingsMs": {
-            "admission": 0.03333299999940209,
-            "receivers": 71.64579199999935,
-            "forward": 32.96808299999975,
-            "reconstruction": 59.689917000001515,
-            "studio-readback": 1.669499999999971,
-            "total": 173.71637499999997
+            "admission": 0.03187500000058208,
+            "receivers": 61.7407089999997,
+            "forward": 30.935457999999926,
+            "reconstruction": 57.015542000000096,
+            "studio-readback": 1.8187500000003638,
+            "total": 158.24537500000042
           },
           "variability": {
             "replicates": 2,
             "rootsPerReplicate": 128,
             "perSource": {
               "DirectionalLight": {
-                "flux": 8.188823927864554,
-                "standardError": 0.0008074426931123924
+                "flux": 2.0470119139986007,
+                "standardError": 2.0470119139986003
               }
             },
-            "meanFlux": 8.188823927864554,
-            "meanFluxRelativeSe": 0.00009860301066736378,
-            "singleReplicateRelativeSd": 0.00013944571497660483,
+            "meanFlux": 2.0470119139986007,
+            "meanFluxRelativeSe": 0.9999999999999998,
+            "singleReplicateRelativeSd": 1.414213562373095,
             "crossDomainCovariance": "omitted"
           },
           "labels": [
@@ -1514,7 +1514,7 @@
         "artifact": "caustic-product",
         "outcome": "invalidate",
         "reason": "changed:sources",
-        "verified": true,
+        "verified": false,
         "matched": [
           "epoch",
           "capture",
@@ -1561,7 +1561,7 @@
         "residencyLast": 0,
         "binding": {
           "state": "valid",
-          "version": "dee64fbb96688b3f",
+          "version": "71c54206ffe91ef2",
           "reason": null,
           "qualified": true,
           "installs": 4,
@@ -1572,7 +1572,7 @@
           "route": "studio-no-d1",
           "lifecycle": {
             "route": "studio-no-d1",
-            "receiverGeometryKey": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
+            "receiverGeometryKey": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
             "receiverGeometryReused": true,
             "receiverGeometryCache": {
               "builds": 1,
@@ -1580,13 +1580,13 @@
               "invalidations": 0,
               "releases": 0,
               "residentBytesModeled": 293504,
-              "residentKey": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
+              "residentKey": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
               "lastProof": {
                 "contract": "g4-lifecycle-dependencies/v1",
                 "artifact": "receiver-geometry",
-                "key": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
-                "priorKey": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
-                "currentKey": "[\"world:4:0:0:0\",\"v1-geom:2:1700d58c85eee34e\",0.5,0.25,8192]",
+                "key": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
+                "priorKey": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
+                "currentKey": "[\"world:4:0:0:0\",\"v1-geom:2:07c2caac119a0d5e\",0.5,0.25,8192]",
                 "verified": true,
                 "matched": [
                   "epoch",
@@ -1602,7 +1602,7 @@
             }
           },
           "casters": [
-            "af44dd0a-95ee-4298-9f16-b4fd19a1c6ae"
+            "efed0675-61da-425b-80da-f2a6d1ecad74"
           ],
           "sources": [
             "DirectionalLight"
@@ -1611,25 +1611,25 @@
           "roots": 256,
           "cellSizeM": 0.25,
           "timingsMs": {
-            "admission": 0.026499999999941792,
-            "receivers": 6.457832999998573,
-            "forward": 32.192958000001454,
-            "reconstruction": 58.70987499999865,
-            "studio-readback": 1.625292000000627,
-            "total": 106.75470799999857
+            "admission": 0.026625000000422006,
+            "receivers": 6.266041999999288,
+            "forward": 30.50091600000087,
+            "reconstruction": 54.26599999999962,
+            "studio-readback": 1.920708999999988,
+            "total": 99.40250000000015
           },
           "variability": {
             "replicates": 2,
             "rootsPerReplicate": 128,
             "perSource": {
               "DirectionalLight": {
-                "flux": 10.96554215919889,
-                "standardError": 1.8282950218353429
+                "flux": 4.570416225139575,
+                "standardError": 0.913213275372037
               }
             },
-            "meanFlux": 10.96554215919889,
-            "meanFluxRelativeSe": 0.1667309281467313,
-            "singleReplicateRelativeSd": 0.2357931398521614,
+            "meanFlux": 4.570416225139575,
+            "meanFluxRelativeSe": 0.19980965198506587,
+            "singleReplicateRelativeSd": 0.2825735197303284,
             "crossDomainCovariance": "omitted"
           },
           "labels": [
@@ -1664,7 +1664,7 @@
           ],
           "changed": []
         },
-        "geometryKey": "[\"world:5:0:0:0\",\"v1-geom:2:8a84a9e73a636ac9\",0.5,0.25,8192]",
+        "geometryKey": "[\"world:5:0:0:0\",\"v1-geom:2:7cb22933b2f8a857\",0.5,0.25,8192]",
         "geometryReused": false
       },
       "weather": {
@@ -1676,7 +1676,7 @@
           "artifact": "caustic-product",
           "outcome": "invalidate",
           "reason": "changed:sources",
-          "verified": true,
+          "verified": false,
           "matched": [
             "epoch",
             "capture",
@@ -1687,7 +1687,7 @@
             "sources"
           ]
         },
-        "geometryKey": "[\"world:5:0:0:0\",\"v1-geom:2:8a84a9e73a636ac9\",0.5,0.25,8192]",
+        "geometryKey": "[\"world:5:0:0:0\",\"v1-geom:2:7cb22933b2f8a857\",0.5,0.25,8192]",
         "geometryReused": true
       },
       "remoteBlocker": {
@@ -1709,7 +1709,7 @@
           ],
           "changed": []
         },
-        "geometryKey": "[\"world:5:1:0:1\",\"v1-geom:3:5294332012a60b91\",0.5,0.25,8192]",
+        "geometryKey": "[\"world:5:1:0:1\",\"v1-geom:3:642adc344ffba29f\",0.5,0.25,8192]",
         "geometryReused": false
       },
       "alphaArrival": {
@@ -1731,7 +1731,7 @@
           ],
           "changed": []
         },
-        "geometryKey": "[\"world:5:1:1:2\",\"v1-geom:3:026b8833b3794cda\",0.5,0.25,8192]",
+        "geometryKey": "[\"world:5:1:1:2\",\"v1-geom:3:1b651eafbc937bb8\",0.5,0.25,8192]",
         "geometryReused": false
       },
       "cacheFinal": {
@@ -1740,13 +1740,13 @@
         "invalidations": 2,
         "releases": 2,
         "residentBytesModeled": 132912,
-        "residentKey": "[\"world:5:1:1:2\",\"v1-geom:3:026b8833b3794cda\",0.5,0.25,8192]",
+        "residentKey": "[\"world:5:1:1:2\",\"v1-geom:3:1b651eafbc937bb8\",0.5,0.25,8192]",
         "lastProof": {
           "contract": "g4-lifecycle-dependencies/v1",
           "artifact": "receiver-geometry",
-          "key": "[\"world:5:1:1:2\",\"v1-geom:3:026b8833b3794cda\",0.5,0.25,8192]",
-          "priorKey": "[\"world:5:1:1:2\",\"v1-geom:3:026b8833b3794cda\",0.5,0.25,8192]",
-          "currentKey": "[\"world:5:1:1:2\",\"v1-geom:3:026b8833b3794cda\",0.5,0.25,8192]",
+          "key": "[\"world:5:1:1:2\",\"v1-geom:3:1b651eafbc937bb8\",0.5,0.25,8192]",
+          "priorKey": "[\"world:5:1:1:2\",\"v1-geom:3:1b651eafbc937bb8\",0.5,0.25,8192]",
+          "currentKey": "[\"world:5:1:1:2\",\"v1-geom:3:1b651eafbc937bb8\",0.5,0.25,8192]",
           "verified": true,
           "matched": [
             "epoch",
@@ -1801,7 +1801,7 @@
           "residencyLast": 0,
           "binding": {
             "state": "valid",
-            "version": "e36950cfd4872343",
+            "version": "dd7852a3efa64467",
             "reason": null,
             "qualified": true,
             "installs": 1,
@@ -1812,7 +1812,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
               "receiverGeometryReused": false,
               "receiverGeometryCache": {
                 "builds": 1,
@@ -1820,13 +1820,13 @@
                 "invalidations": 0,
                 "releases": 0,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+                "residentKey": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+                  "key": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -1842,7 +1842,7 @@
               }
             },
             "casters": [
-              "8e0a1c50-05b6-4055-8173-e885ec6805a6"
+              "a0f04459-8dab-498d-9ab6-5b03210180d6"
             ],
             "sources": [
               "sun"
@@ -1851,26 +1851,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.02733299999999872,
-              "receivers": 77.9129580000008,
-              "forward": 31.86420899999939,
-              "reconstruction": 61.25062500000058,
-              "rhs": 138.71033299999908,
-              "coupled-d1": 3.0110420000000886,
-              "total": 320.8052910000006
+              "admission": 0.030584000000089873,
+              "receivers": 64.18924999999945,
+              "forward": 27.00683300000128,
+              "reconstruction": 51.71141699999862,
+              "rhs": 114.37337500000103,
+              "coupled-d1": 2.423832999998922,
+              "total": 266.0176250000004
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 5.264391706991804,
-                  "standardError": 3.1586350534224814
+                  "flux": 7.370148511429834,
+                  "standardError": 3.1586350602217816
                 }
               },
-              "meanFlux": 5.264391706991804,
-              "meanFluxRelativeSe": 0.6000000055519044,
-              "singleReplicateRelativeSd": 0.8485281452754355,
+              "meanFlux": 7.370148511429834,
+              "meanFluxRelativeSe": 0.4285714263862229,
+              "singleReplicateRelativeSd": 0.6060915236409791,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -1916,7 +1916,7 @@
           "residencyLast": 0,
           "binding": {
             "state": "valid",
-            "version": "e36950cfd4872343",
+            "version": "dd7852a3efa64467",
             "reason": null,
             "qualified": true,
             "installs": 3,
@@ -1927,7 +1927,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
               "receiverGeometryReused": false,
               "receiverGeometryCache": {
                 "builds": 1,
@@ -1935,13 +1935,13 @@
                 "invalidations": 0,
                 "releases": 0,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+                "residentKey": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:6:0:0:0\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+                  "key": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:6:0:0:0\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -1957,7 +1957,7 @@
               }
             },
             "casters": [
-              "8e0a1c50-05b6-4055-8173-e885ec6805a6"
+              "a0f04459-8dab-498d-9ab6-5b03210180d6"
             ],
             "sources": [
               "sun"
@@ -1966,26 +1966,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.02733299999999872,
-              "receivers": 77.9129580000008,
-              "forward": 31.86420899999939,
-              "reconstruction": 61.25062500000058,
-              "rhs": 138.71033299999908,
-              "coupled-d1": 3.0110420000000886,
-              "total": 320.8052910000006
+              "admission": 0.030584000000089873,
+              "receivers": 64.18924999999945,
+              "forward": 27.00683300000128,
+              "reconstruction": 51.71141699999862,
+              "rhs": 114.37337500000103,
+              "coupled-d1": 2.423832999998922,
+              "total": 266.0176250000004
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 5.264391706991804,
-                  "standardError": 3.1586350534224814
+                  "flux": 7.370148511429834,
+                  "standardError": 3.1586350602217816
                 }
               },
-              "meanFlux": 5.264391706991804,
-              "meanFluxRelativeSe": 0.6000000055519044,
-              "singleReplicateRelativeSd": 0.8485281452754355,
+              "meanFlux": 7.370148511429834,
+              "meanFluxRelativeSe": 0.4285714263862229,
+              "singleReplicateRelativeSd": 0.6060915236409791,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -2033,7 +2033,7 @@
           "residencyLast": 0,
           "binding": {
             "state": "valid",
-            "version": "6acbbae1d8fffa7d",
+            "version": "bed03b8e249c8fca",
             "reason": null,
             "qualified": true,
             "installs": 4,
@@ -2044,7 +2044,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
               "receiverGeometryReused": false,
               "receiverGeometryCache": {
                 "builds": 2,
@@ -2052,13 +2052,13 @@
                 "invalidations": 1,
                 "releases": 1,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+                "residentKey": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+                  "key": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -2074,7 +2074,7 @@
               }
             },
             "casters": [
-              "8e0a1c50-05b6-4055-8173-e885ec6805a6"
+              "a0f04459-8dab-498d-9ab6-5b03210180d6"
             ],
             "sources": [
               "sun"
@@ -2083,26 +2083,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.03449999999975262,
-              "receivers": 75.08654200000092,
-              "forward": 32.11466599999949,
-              "reconstruction": 60.79399999999987,
-              "rhs": 133.1173749999998,
-              "coupled-d1": 2.8980420000007143,
-              "total": 311.45958299999984
+              "admission": 0.026959000000715605,
+              "receivers": 63.73520799999824,
+              "forward": 24.880833000001076,
+              "reconstruction": 49.328583999998955,
+              "rhs": 115.31091600000036,
+              "coupled-d1": 2.4390000000003056,
+              "total": 262.71429200000057
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 9.475905495193613,
-                  "standardError": 1.0528786551180573
+                  "flux": 6.317270272159362,
+                  "standardError": 2.105756850736041
                 }
               },
-              "meanFlux": 9.475905495193613,
-              "meanFluxRelativeSe": 0.11111113926284939,
-              "singleReplicateRelativeSd": 0.15713488007624732,
+              "meanFlux": 6.317270272159362,
+              "meanFluxRelativeSe": 0.33333334811022003,
+              "singleReplicateRelativeSd": 0.47140454168870527,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -2183,7 +2183,7 @@
           "residencyLast": 0,
           "binding": {
             "state": "valid",
-            "version": "b92c00e93a3e45e5",
+            "version": "9069a1231bae7a8f",
             "reason": null,
             "qualified": true,
             "installs": 5,
@@ -2194,7 +2194,7 @@
             "route": "d1-coupled",
             "lifecycle": {
               "route": "d1-coupled",
-              "receiverGeometryKey": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+              "receiverGeometryKey": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
               "receiverGeometryReused": true,
               "receiverGeometryCache": {
                 "builds": 2,
@@ -2202,13 +2202,13 @@
                 "invalidations": 1,
                 "releases": 1,
                 "residentBytesModeled": 293504,
-                "residentKey": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+                "residentKey": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
                 "lastProof": {
                   "contract": "g4-lifecycle-dependencies/v1",
                   "artifact": "receiver-geometry",
-                  "key": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
-                  "priorKey": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
-                  "currentKey": "[\"world:6:1:0:1\",\"v1-geom:2:5b50cba40a710a94\",0.5,0.25,8192]",
+                  "key": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
+                  "priorKey": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
+                  "currentKey": "[\"world:6:1:0:1\",\"v1-geom:2:ba6e5a75e8dad1a7\",0.5,0.25,8192]",
                   "verified": true,
                   "matched": [
                     "epoch",
@@ -2224,7 +2224,7 @@
               }
             },
             "casters": [
-              "8e0a1c50-05b6-4055-8173-e885ec6805a6"
+              "a0f04459-8dab-498d-9ab6-5b03210180d6"
             ],
             "sources": [
               "sun"
@@ -2233,26 +2233,26 @@
             "roots": 256,
             "cellSizeM": 0.25,
             "timingsMs": {
-              "admission": 0.024457999999867752,
-              "receivers": 6.331000000000131,
-              "forward": 27.974874999999884,
-              "reconstruction": 56.032084000000395,
-              "rhs": 131.78079099999923,
-              "coupled-d1": 2.6253340000002936,
-              "total": 232.30833299999904
+              "admission": 0.024166999999579275,
+              "receivers": 6.396957999999358,
+              "forward": 27.964750000001004,
+              "reconstruction": 50.829916999999114,
+              "rhs": 114.3080000000009,
+              "coupled-d1": 2.559624999999869,
+              "total": 208.81395799999882
             },
             "variability": {
               "replicates": 2,
               "rootsPerReplicate": 128,
               "perSource": {
                 "sun": {
-                  "flux": 3.1586351063268783,
-                  "standardError": 1.052878341993484
+                  "flux": 6.317270267501893,
+                  "standardError": 6.317270267501894
                 }
               },
-              "meanFlux": 3.1586351063268783,
-              "meanFluxRelativeSe": 0.33333332485430955,
-              "singleReplicateRelativeSd": 0.47140450879988127,
+              "meanFlux": 6.317270267501893,
+              "meanFluxRelativeSe": 1.0000000000000002,
+              "singleReplicateRelativeSd": 1.4142135623730954,
               "crossDomainCovariance": "omitted"
             },
             "labels": [
@@ -2262,7 +2262,7 @@
             "detail": null
           }
         },
-        "convergedVersion": "b92c00e93a3e45e5"
+        "convergedVersion": "9069a1231bae7a8f"
       }
     },
     "constrainedBudget": {
@@ -2328,7 +2328,7 @@
               }
             },
             "casters": [
-              "4fe5f4bc-fda5-4936-9124-5164006554b5"
+              "4ccb9b2f-a238-4db9-b665-efaa54a780de"
             ],
             "sources": [
               "sun"
@@ -2337,8 +2337,8 @@
             "roots": 0,
             "cellSizeM": null,
             "timingsMs": {
-              "admission": 0.035166000001481734,
-              "total": 6.180958000000828
+              "admission": 0.025708000001031905,
+              "total": 5.63433299999997
             },
             "variability": null,
             "labels": [
@@ -2408,7 +2408,7 @@
               }
             },
             "casters": [
-              "4fe5f4bc-fda5-4936-9124-5164006554b5"
+              "4ccb9b2f-a238-4db9-b665-efaa54a780de"
             ],
             "sources": [
               "sun"
@@ -2417,8 +2417,8 @@
             "roots": 0,
             "cellSizeM": null,
             "timingsMs": {
-              "admission": 0.035166000001481734,
-              "total": 6.180958000000828
+              "admission": 0.025708000001031905,
+              "total": 5.63433299999997
             },
             "variability": null,
             "labels": [
@@ -2487,7 +2487,7 @@
                 }
               },
               "casters": [
-                "4fe5f4bc-fda5-4936-9124-5164006554b5"
+                "4ccb9b2f-a238-4db9-b665-efaa54a780de"
               ],
               "sources": [
                 "sun"
@@ -2496,8 +2496,8 @@
               "roots": 0,
               "cellSizeM": null,
               "timingsMs": {
-                "admission": 0.021749999999883585,
-                "total": 5.493834000000788
+                "admission": 0.021290999999109772,
+                "total": 5.5080829999988055
               },
               "variability": null,
               "labels": [
@@ -2556,7 +2556,7 @@
           "route": "d1-coupled",
           "lifecycle": {
             "route": "d1-coupled",
-            "receiverGeometryKey": "[\"world:8:0:0:0\",\"v1-geom:2:62e068877ff9ea61\",0.5,0.25,8192]",
+            "receiverGeometryKey": "[\"world:8:0:0:0\",\"v1-geom:2:ab6a06a78e22a551\",0.5,0.25,8192]",
             "receiverGeometryReused": false,
             "receiverGeometryCache": {
               "builds": 1,
@@ -2564,13 +2564,13 @@
               "invalidations": 0,
               "releases": 0,
               "residentBytesModeled": 293504,
-              "residentKey": "[\"world:8:0:0:0\",\"v1-geom:2:62e068877ff9ea61\",0.5,0.25,8192]",
+              "residentKey": "[\"world:8:0:0:0\",\"v1-geom:2:ab6a06a78e22a551\",0.5,0.25,8192]",
               "lastProof": {
                 "contract": "g4-lifecycle-dependencies/v1",
                 "artifact": "receiver-geometry",
-                "key": "[\"world:8:0:0:0\",\"v1-geom:2:62e068877ff9ea61\",0.5,0.25,8192]",
-                "priorKey": "[\"world:8:0:0:0\",\"v1-geom:2:62e068877ff9ea61\",0.5,0.25,8192]",
-                "currentKey": "[\"world:8:0:0:0\",\"v1-geom:2:62e068877ff9ea61\",0.5,0.25,8192]",
+                "key": "[\"world:8:0:0:0\",\"v1-geom:2:ab6a06a78e22a551\",0.5,0.25,8192]",
+                "priorKey": "[\"world:8:0:0:0\",\"v1-geom:2:ab6a06a78e22a551\",0.5,0.25,8192]",
+                "currentKey": "[\"world:8:0:0:0\",\"v1-geom:2:ab6a06a78e22a551\",0.5,0.25,8192]",
                 "verified": true,
                 "matched": [
                   "epoch",
@@ -2586,7 +2586,7 @@
             }
           },
           "casters": [
-            "d817aeb5-da12-4f08-b33f-f2a839e67241"
+            "710848a5-8c47-4014-8854-63b30c9e48a1"
           ],
           "sources": [
             "sun"
@@ -2595,9 +2595,9 @@
           "roots": 0,
           "cellSizeM": 0.25,
           "timingsMs": {
-            "admission": 0.029999999998835847,
-            "receivers": 68.21429200000057,
-            "total": 70.22208299999875
+            "admission": 0.023708999999143998,
+            "receivers": 61.87670799999978,
+            "total": 63.912624999999025
           },
           "variability": null,
           "labels": [
@@ -4032,17 +4032,17 @@
           "rootsPerReplicate": 2048,
           "perSource": {
             "sun": {
-              "flux": 7.355235600460777,
-              "standardError": 0.684891909243288
+              "flux": 7.403051010388537,
+              "standardError": 0.5436376815961247
             },
             "moon": {
-              "flux": 2.020547789291711,
-              "standardError": 0.0365615914734121
+              "flux": 2.0041239234362878,
+              "standardError": 0.07297355488087925
             }
           },
-          "meanFlux": 9.375783389752488,
-          "meanFluxRelativeSe": 0.07315304442973207,
-          "singleReplicateRelativeSd": 0.14630608885946414,
+          "meanFlux": 9.407174933824825,
+          "meanFluxRelativeSe": 0.0583079949032497,
+          "singleReplicateRelativeSd": 0.1166159898064994,
           "crossDomainCovariance": "omitted"
         },
         "proof": {
@@ -4071,17 +4071,17 @@
           "rootsPerReplicate": 2048,
           "perSource": {
             "sun": {
-              "flux": 6.8165897184987365,
-              "standardError": 0.6746611304929196
+              "flux": 6.927461720741805,
+              "standardError": 0.12727853373729828
             },
             "moon": {
-              "flux": 3.9662645177900258,
-              "standardError": 0.09741624058674922
+              "flux": 3.9168453130149503,
+              "standardError": 0.3033731406492313
             }
           },
-          "meanFlux": 10.782854236288763,
-          "meanFluxRelativeSe": 0.06321683833350898,
-          "singleReplicateRelativeSd": 0.12643367666701796,
+          "meanFlux": 10.844307033756756,
+          "meanFluxRelativeSe": 0.03033767058326107,
+          "singleReplicateRelativeSd": 0.06067534116652214,
           "crossDomainCovariance": "omitted"
         },
         "proof": {
@@ -4089,7 +4089,7 @@
           "artifact": "caustic-product",
           "outcome": "invalidate",
           "reason": "changed:sources",
-          "verified": true,
+          "verified": false,
           "matched": [
             "epoch",
             "capture",
@@ -4105,7 +4105,7 @@
           "artifact": "caustic-product",
           "outcome": "invalidate",
           "reason": "changed:sources",
-          "verified": true,
+          "verified": false,
           "matched": [
             "epoch",
             "capture",
@@ -4117,12 +4117,12 @@
           ]
         }
       },
-      "moonFluxRatio": 1.963,
+      "moonFluxRatio": 1.954,
       "meanFlux": {
-        "before": 9.37578,
-        "after": 10.7829
+        "before": 9.40717,
+        "after": 10.8443
       }
     }
   },
-  "runtimeMs": 13755
+  "runtimeMs": 12093
 }

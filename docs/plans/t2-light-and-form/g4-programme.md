@@ -248,7 +248,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | --- | --- | --- | --- | --- |
 | I1 | Retained world-space products through the existing worker | 2a, 2c | W8 | Build · one installed scene, resumable deterministic root transactions |
 | I2 | Stage and Live Preview on both backends | 3c, 6a | W7 | Build · Stage 3c wires opt-in Host/Stage/overlay plus skylight/WorldReflectionScope/world-reflection seams and keeps detached Preview isolated; W7 records a real raw WebGL2 shader/clear/readback contract pass in headless Chromium, while WebGPU is unavailable (`navigator.gpu` false) and production canvases are not booted (explicit limitation, not extrapolated); Stage 6a: production wiring through `world-skylight` into the G3 stage; production canvases on WebGL2/WebGPU still not booted (6b) (`docs/qa/g4-stage-6a/`); Stage 6b WS0: real StageCanvas (ViewportEvaluation path) and no-Experience VisitorPreviewSurface boot on WebGPU and forced WebGL2; each records backend identity, a 960x600 drawing buffer, generation 0, epoch-change hide/recovery, zero wrong-epoch presentations on two accepted-source journeys, a passing mounted draw-path stale-epoch fault injection on Stage and Preview, Preview isolation across G4 toggles, behind-camera projection rejection and an owned-pixel G3 diagnostic (85.8%–86.0% unresolved at full scene, coarse speckle remaining for WS1/WS4 investigation and WS7 graded-frame acceptance); final G4 live presentation remains WS1/WS7 (`docs/qa/g4-stage-6b/`) |
-| I3 | Invalidation, editing, resource lifetime, fallback | 1, 2c, 3a, 6 | W8 | Build · split across stages: pre-Stage 2 snapshot ABA currency and edit-scoped reuse rules for retained state in Stage 1 (`snapshot.ts`, `reuse.ts`, `ownership.ts`), operational worker delivery at 2c, Stage 3a capacity/ownership release and stale-identity withholding, and measured recovery/fallback at 6. Speculative downstream lifetime matrix withdrawn from executable runtime.; Stage 6a: W8 lifecycle on the production client and real scene-host endpoint: 0 stale installs, 0 wrong-epoch frames, 0 motion-triggered solves, crash recovery, full release on cancel and disposal (`docs/qa/g4-stage-6a/`); Stage 6b WS3: explicit worker-resident caustic generation lifetime: release on next caustic job start, committed snapshot, controller supersession/cancellation/disposal, refused cancelled completed delivery and worker dispose; per-store attempt token rejects restarted-worker ABA; stale epoch/identity rejected at install and resolve; obsolete references fail closed to no-G4 with labels (`docs/qa/g4-stage-6b/ws3-evidence.md`); Stage 6b WS4a: explicit dependency proofs (`g4-lifecycle-dependencies/v1`) retain one verified caustic product and settled refusals with verified bound proofs across D1 transitions/camera rest with 0 starts/worker requests (D1 time-to-valid median 270.2 ms → 2.591 ms), reuse receiver geometry per geometry epoch (8 reuses/1 build; eviction invalidates/releases), execute explicit studio/no-D1 route with fog in the shared source key, fix G3 `endedFor` post-burst scheduling and observe D1 transitions in the stage while presentation stays fail-closed (340/340 mounted gates), and record G3 lifecycle withholding without resolving it (`docs/qa/g4-stage-6b/ws4a-evidence.md`) |
+| I3 | Invalidation, editing, resource lifetime, fallback | 1, 2c, 3a, 6 | W8 | Build · split across stages: pre-Stage 2 snapshot ABA currency and edit-scoped reuse rules for retained state in Stage 1 (`snapshot.ts`, `reuse.ts`, `ownership.ts`), operational worker delivery at 2c, Stage 3a capacity/ownership release and stale-identity withholding, and measured recovery/fallback at 6. Speculative downstream lifetime matrix withdrawn from executable runtime.; Stage 6a: W8 lifecycle on the production client and real scene-host endpoint: 0 stale installs, 0 wrong-epoch frames, 0 motion-triggered solves, crash recovery, full release on cancel and disposal (`docs/qa/g4-stage-6a/`); Stage 6b WS3: explicit worker-resident caustic generation lifetime: release on next caustic job start, committed snapshot, controller supersession/cancellation/disposal, refused cancelled completed delivery and worker dispose; per-store attempt token rejects restarted-worker ABA; stale epoch/identity rejected at install and resolve; obsolete references fail closed to no-G4 with labels (`docs/qa/g4-stage-6b/ws3-evidence.md`); Stage 6b WS4a: explicit dependency proofs (`g4-lifecycle-dependencies/v1`) retain one verified caustic product and deterministic `absent`/`withheld` refusals with verified bound proofs across D1 transitions/camera rest with 0 starts/worker requests (D1 time-to-valid median 324.2 ms → 0.304 ms), reuse receiver geometry per geometry epoch under the requested-budget key (8 reuses/1 build; eviction and snapshot commit/early refusal invalidate and release), execute explicit studio/no-D1 route with fog in the shared source key, fix G3 `endedFor` post-burst scheduling and observe D1 transitions in the stage while presentation stays fail-closed (340/340 mounted gates), and record G3 lifecycle withholding without resolving it (`docs/qa/g4-stage-6b/ws4a-evidence.md`) |
 | I4 | No isolated laboratory renderer | 6b | W7, W8 | Verify · same authored source and production bindings; Stage 6b WS0: the qualification runner mounts the real StageCanvas and VisitorPreviewSurface on the ordinary F2 exhibition World; readback uses the live renderer through DEV-only hooks and adds no parallel renderer or test-only lighting path (`docs/qa/g4-stage-6b/`) |
 | I5 | `B₀` byte-identity scoped to unchanged ordinary operators and representations | 3a, 5b | W3, W6 | Verify · Stage 3a caustic absent/zero matches the ordinary D1 output exactly with zero caustic bytes; Stage 5b adds new-generation controls |
 | I6 | Retained reproducible fixtures promoted to witnesses | 1b, 6b | W1–W8 | Verify · executable evidence with negative controls |
@@ -2048,34 +2048,42 @@ cd apps/editor && npx vitest run tests/e2e/g4-stage-6b/exhibition.test.ts
 ## Stage 6b WS4a checkpoint record (2026-12-19)
 
 **Implementation.** Stage 6b WS4a implements lifecycle and dependency-keyed reuse on branch
-`feat/g4-stage-6b-ws4a-lifecycle-reuse` (source commit `6e06dd00a`, branching from merged WS0
-`0d4d41312`; PR not merged). It does not implement WS4b relightable retention, WS5 capacity or
-scheduling policy, WS6 reconstruction corrections or WS1 dielectric transport, and does not
-claim Stage 6b closure. See [`ws4a-evidence.md`](../../qa/g4-stage-6b/ws4a-evidence.md) for the
-full record.
+`feat/g4-stage-6b-ws4a-lifecycle-reuse` (source commit `0bd11bca6`), reconciled on top of merged
+WS3 (`455bdc395`, PR #627) and merged WS6 (`b09d79e97`). It does not implement WS4b
+relightable retention, WS5 capacity or scheduling policy, WS6 reconstruction corrections or WS1
+dielectric transport, and does not claim Stage 6b closure. See
+[`ws4a-evidence.md`](../../qa/g4-stage-6b/ws4a-evidence.md) for the full record.
 
 **Dependency model (`g4-lifecycle-dependencies/v1`).** Physical caustic product key
 `JSON.stringify([scope, sources, shading])` with `scope = JSON.stringify([epoch, capture, route])`:
 accepted epoch, capture dependency, explicit route (`d1-coupled` or `studio-no-d1`), settled
 source key (sky/time, fog/weather, punctual lights and gains) and shading table key. Receiver
 geometry key binds epoch, deterministic 64-bit occurrence digest (not cryptographic),
-patch/cell size and leaf budget. Camera, view, surface, grading, D1 serial and D1 settle state
-are presentation/scheduling only. Every reuse requires a fresh verified `DependencyProof`
-against the stored dependency key; missing, malformed, unverified or mismatched proofs
-invalidate. Retained refusals store their dependency snapshot and bound proof; a verified reuse
-rewrites the proof as reusable with no changes. Capture loss clears retained products; epoch or
-physical changes invalidate before recomputation; transient D1 loss retains the verified product
-while presentation fails closed, and the stage calls the controller on that transition while
-publishing `null`.
+patch size, requested cell budget and leaf budget; the resolved coarsened cell size is stored on
+the entry, not in the key. Camera, view, surface, grading, D1 serial and D1 settle state are
+presentation/scheduling only. Every reuse requires a fresh verified `DependencyProof` against
+the stored dependencies and key; missing `prior.dependencies` invalidates with
+`unverified-prior-proof`, and all `bind*` helpers fail closed with `malformed-dependency`.
+Retained `absent`/`withheld` refusals require their dependency snapshot and bound proof; a
+verified reuse rewrites the proof as reusable with no changes. `failed`, `cancelled` and
+`superseded` outcomes are never retained as refusals: `failed` and worker-side `cancelled` clear
+`key` and set `retryAfter`, and `ordinary-baseline-unavailable` returns `superseded`. Capture
+loss clears retained products; epoch or physical changes invalidate before recomputation;
+transient D1 loss retains the verified product while presentation fails closed, and the stage
+calls the controller on that transition while publishing `null`.
 
 **Decisions.** The controller retains one published product and keyed settled refusals
-(`absent`/`withheld`/`failed`) across D1 transitions and camera rest with zero starts/worker
+(`absent`/`withheld` only) across D1 transitions and camera rest with zero starts/worker
 requests on verified reuse; it clears on capture drop (no ABA resurrection), epoch/key changes
-and disposal. The lifecycle classifier is used on the transient-input branch; a retained refusal
-reuses only after its bound proof verifies, and `route` reports the last valid route when an
-outcome is withheld. Receiver geometry uses one bounded `WeakMap` entry per optical scene,
-keyed by geometry proof; a mismatched entry is released at lookup before any rebuild attempt
-and a modeled-bytes stat (not a ledger). G3 and G4 share `transport/non-geo-lighting.ts` for
+and disposal. Failed and worker-cancelled outcomes clear `key` and set `retryAfter` instead of
+being retained; studio-route recovery waits for a key change or capture re-acceptance. The
+lifecycle classifier is used on the transient-input branch; a retained refusal reuses only
+after its dependency snapshot and bound proof verify, and `route` reports the last valid route
+when an outcome is withheld. Receiver geometry uses one bounded `WeakMap` entry per optical
+scene, keyed by requested-budget geometry proof with resolved size/coarsened state on the
+entry; a mismatched entry is released at lookup before any rebuild, `releaseReceiverGeometry`
+clears it on snapshot commit, host/serve disposal and stale-epoch admission, and a modeled-bytes
+stat (not a ledger) reports zero bytes and `residentKey: null` after relief. G3 and G4 share `transport/non-geo-lighting.ts` for
 `sky === null` or the `studio` preset with punctual lights; the shared source key includes
 `fog=...` so a fog-only edit invalidates. `g4/studio-readback.ts` emits `route: 'studio-no-d1'`,
 certificate `explicit-no-d1` (`reason: 'no-d1-route'`), labels
@@ -2089,22 +2097,24 @@ cache authority or scheduler is added.
 
 **Measured results.**
 
-- Booted canvases (floor M2, source commit `6e06dd00a`): **340/340 gates pass, 0 failures** on
+- Booted canvases (floor M2, source commit `0bd11bca6`): **340/340 gates pass, 0 failures** on
   WebGPU and forced WebGL2 (WS0 baseline 248/252). Post-burst Stage final pass/overlay arrive
-  24,486/24,487 ms (WebGPU) and 54,850/54,857 ms (WebGL2) after burst end, with 1 requested,
+  24,919/24,920 ms (WebGPU) and 24,884/24,886 ms (WebGL2) after burst end, with 1 requested,
   1 final and 0 cancelled/superseded; final wrong-epoch presentations 0/0; mounted fault
   injection catches 1 stale draw and hides fail-closed. Post-burst caustic starts delta 0. G4
   starts 1 → 2 → 3 across initial → `noDielectric` → sky edit; 0 published, 3 withheld
   (`ordinary-partition-unqualified`, `forward-commit-refused`, `ordinary-partition-unqualified`),
-  with `route: 'd1-coupled'` and verified reusable refusal proofs in observations.
+  with `route: 'd1-coupled'` and verified reusable refusal proofs in observations. Sky-edit and
+  interaction receiver-geometry caches show `builds 1, reuses 0, invalidations 1, releases 1`,
+  `residentBytesModeled: 0`, `residentKey: null` on both backends.
 - G3 lifecycle observations: Stage withheld ratios 85.79% / 95.53% / 84.59% / 84.59% / 84.59%
   (WebGPU initial / `noDielectric` / sky edit / interaction hidden / settled) and 86.03% /
   95.29% / 84.69% / 84.69% / 84.69% (WebGL2), all final, epoch-current and explicitly labelled;
   Preview confirms the same withholding. **G3 withholding and graded-frame speckle remain
   unresolved; handoff to WS1/WS7.**
 - Production worker-path qualification (`ws4a-qualification.json`): D1 transition reuse
-  (`reused = 1`, starts/worker requests delta 0, restore presentation 3.309 ms); receiver
-  geometry 1 build + 8 reuses across shading edits (58.03 ms total vs 72.65 ms first build),
+  (`reused = 1`, starts/worker requests delta 0, restore presentation 0.969 ms); receiver
+  geometry 1 build + 8 reuses across shading edits (48.41 ms total vs 63.7 ms first build),
   eviction 2 builds/1 invalidation/1 release; studio/no-D1 qualified readback with
   `explicit-no-d1` certificate; real studio fog-only edit invalidates `sources` through the
   shared resolver while reusing geometry; weather/remote-blocker/alpha arrival invalidation;
@@ -2112,29 +2122,24 @@ cache authority or scheduler is added.
   Save/Escape/Undo/Redo actions); constrained-budget refusal reuse (`outcomeReused = 1`) with
   verified reusable proof; same-process cold replay deterministic geometry/contract parity and
   mean flux relative difference 0.0271 (fresh-module test proves bit-identical replay);
-  two-source moon gain invalidation (moon flux ratio 1.963, sun present).
-- Pinned baseline comparison (`0d4d41312` vs `6e06dd00a`, three alternating probe runs on the
-  quiet host): D1 time-to-valid median 270.2 ms → 2.591 ms (−99.04%; starts/published/worker
-  requests +1 → 0); eight shading edits receiver timings 443.0 ms → 48.6 ms (−89.03%; 8 → 1
-  geometry builds, 8 reuses); total shading latency 2,065 ms → 1,731 ms (−16.17%). Single-session
+  two-source moon gain invalidation (moon flux ratio 1.954, sun present).
+- Pinned baseline comparison (`0d4d41312` vs `0bd11bca6`, three alternating probe runs on the
+  quiet host): D1 time-to-valid median 324.2 ms → 0.304 ms (−99.91%; starts/published/worker
+  requests +1 → 0); eight shading edits receiver timings 531.1 ms → 53.96 ms (−89.84%; 8 → 1
+  geometry builds, 8 reuses); total shading latency 2,474 ms → 1,869 ms (−24.45%). Single-session
   diagnostic, not a paired WS5/WS7 responsiveness claim.
 
-**WS3 integration requirements.** WS3 (`feat/g4-stage-6b-ws3-resident-generation`, commits
-`5baf8676f`, `07048886a`) was inspected read-only. Land WS4a first and rebase WS3 (or merge in
-reverse with the same edits). Merge controller fields/token/release with WS4a retention: keep
-retained product **and generation token live** across transient D1 loss (do not call WS3's
-`releaseCurrent('unsettled')` on `!d1`); release only on capture loss, physical proof
-invalidation, replacement or disposal. Use WS3's shared `shadingMemo` with the returned
-`TransportShading.key` as the physical shading dependency (not the memo stats key that includes
-D1 serial). Support both inline and resident candidates in `publication-binding.ts`, preserve
-route/certificate labels in publication/descriptor, keep `endedFor` clearing in `stage.ts`, and
-combine `world-skylight`/`world-g3` wiring (shared memo plus non-geo sources/studio callback).
-Retained resident generations keep their capacity lease while presentation is withheld; WS4a
-adds no ledger. Keep the stage's controller call on a D1 transition (publish `null` while the
-controller observes it), the fog-inclusive shared non-geo source key, the refusal dependency
-snapshot/bound proof and the cache release at lookup. Merge harness options
-(`studio`/`deterministicMaterials`) with WS3 release instrumentation and re-run both evidence
-suites plus M2 after integration.
+**WS3 integration (landed).** WS3 (PR #627, `feat/g4-stage-6b-ws3-resident-generation`) merged
+to `main` as `455bdc395` before reconciliation. WS4a is rebased onto it as `0bd11bca6` and keeps
+WS3's resident-generation fields/token/release, shared `shadingMemo` (physical shading key is the
+returned `TransportShading.key`), inline and resident publication candidates, route/certificate
+provenance, and `endedFor` clearing. A retained product and its generation token stay live
+across transient D1 loss; release happens on capture loss, physical proof invalidation,
+replacement, realm loss or disposal, and retained resident generations keep their capacity
+lease. The harness combines WS4a options with WS3 release instrumentation. Combined checks pass:
+45 WS3+WS4a focused tests (15 dependencies, 13 lifecycle, 7 WS3 production, 10 WS3 resident
+generation), 11 focused G4 files / 119 tests, `npm run check`, architecture tests (281),
+`npm run check:docs`, `ws4a-run.ts`, and the M2 runner (340/340 gates from clean tracked source).
 
 **Remaining limitations.** Booted exhibition G4 publication remains withheld by pre-existing
 dielectric/noDielectric refusals (`ordinary-partition-unqualified`, `forward-commit-refused`,

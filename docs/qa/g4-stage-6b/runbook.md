@@ -187,7 +187,11 @@ npx vite-node --config apps/editor/vitest.config.ts \
 npx vite-node --config apps/editor/vitest.config.ts \
   apps/editor/tests/e2e/g4-stage-6b/ws4a-baseline-probe.ts /tmp/ws4a-candidate-probe.json candidate
 docs/qa/g4-stage-6b/run-m2.sh docs/qa/g4-stage-6b/evidence/ws4a
-npx vitest run --mode fast apps/editor/tests/lib/render/g4/stage-6b-ws4a-dependencies.test.ts apps/editor/tests/lib/render/g4/stage-6b-ws4a-lifecycle.test.ts
+npx vitest run --mode fast \
+  apps/editor/tests/lib/render/g4/stage-6b-ws4a-dependencies.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws4a-lifecycle.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws3-production.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts
 ```
 
 The pinned baseline probe also runs from a baseline `0d4d41312` worktree with the same probe
@@ -197,8 +201,10 @@ shared resolver (the shared key includes `fog=...`), studio transport rejection/
 fail-closed until a key change or capture re-acceptance, and repeated-frame/accepted-state
 restore/scrub journeys. The UI Save, Escape, Undo and Redo actions are not mounted in this
 harness; those journeys model the controller states through repeated frames, capture loss and
-re-accept, and source edits. See [`ws4a-evidence.md`](ws4a-evidence.md) for the dependency model,
-measured results, WS3 integration requirements and limitations.
+re-accept, and source edits. The combined run covers WS3's merged resident generations as well
+as WS4a (PR #629 is reconciled on top of WS3 merge `455bdc395`). See
+[`ws4a-evidence.md`](ws4a-evidence.md) for the dependency model, measured results, WS3
+integration record and limitations.
 
 ## Known baseline conditions (WS0)
 
