@@ -14,7 +14,7 @@
 | Bind source geometry, materials and marks through revisions | [Surface domains, construction frames and craft materials](./surfaces-and-craft.md) |
 | Trace as-built geometry, solve multibounce diffuse, accelerate accepted edits | [Query interfaces, residual solver, portal guidance and repeated transfer](./transport.md) |
 | Deliver shaped light, reflections, glass and caustics | [Directional optics](./directional-optics.md) |
-| Review G4 at the planning gate | [Decision record](./g4-architecture.md) · [Sequence, register and handoff](./g4-programme.md) · [Stage 1a foundations](./g4-foundations.md) · [Evidence](./g4-adjudications.md) · [Reproduction](./fixtures/g4-contract-fixtures.mjs) · [Brief history](./g4-caustics.md) |
+| Review G4 at the planning gate | [Decision record](./g4-architecture.md) · [Sequence, register and handoff](./g4-programme.md) · [Stage 1a foundations](./g4-foundations.md) · [Evidence](./g4-adjudications.md) · [Reproduction](./fixtures/g4-contract-fixtures.mjs) · [Brief history](./g4-caustics.md) · [Stage 6b plan](./g4-stage-6b.md) and [advisor packets](./g4-stage-6b-advisor-packets.md) |
 | Deliver the Observatory and inverse sunlight authoring | [Atmosphere, weather and inverse specification](./observatory.md) |
 | Schedule work, deliver the Hall, author the Maquette, brief UX | [Computation, residency, style and operation semantics](./instrument.md) |
 | Deliver bounded computation and hand off residency | [I1 qualification and I2 handoff](./i1-qualification.md) |
