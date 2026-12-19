@@ -1475,6 +1475,16 @@ export function provideWorldReflections(
 					? hook.injectStaleDrawFault()
 					: { armed: false, reason: 'g3-qualification-hook-unavailable' };
 			},
+			clearInjectedStaleDrawRecord(): unknown {
+				const hook = (
+					g3Stage as unknown as {
+						qualification?: { clearInjectedStaleDrawRecord?: () => unknown };
+					} | null
+				)?.qualification;
+				return typeof hook?.clearInjectedStaleDrawRecord === 'function'
+					? hook.clearInjectedStaleDrawRecord()
+					: { cleared: false, reason: 'g3-qualification-hook-unavailable' };
+			},
 			startTelemetry,
 			stopTelemetry,
 			telemetry: telemetrySnapshot,

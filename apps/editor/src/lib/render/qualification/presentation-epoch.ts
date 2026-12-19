@@ -3,9 +3,10 @@
  *
  * One shared check for every presented optical product: a frame may show a
  * product only when the shown product's epoch equals the current accepted
- * epoch. G3's overlay uses it every frame (fail-closed hide); qualification
- * uses the same logic to prove no wrong-epoch frame reached presentation and,
- * with a synthetic stale observation, that the probe really detects one.
+ * epoch. G3's overlay uses it on every real draw (fail-closed hide);
+ * qualification uses the same logic to prove no wrong-epoch frame reached
+ * presentation and, with a mounted stale-draw fault injection, that the probe
+ * really detects one.
  */
 export type PresentationEpochObservation = {
 	readonly surface: string;
@@ -28,6 +29,12 @@ export type PresentationEpochProbeStats = {
 	readonly lastWrongShownEpoch: string | null;
 	readonly lastWrongCurrentEpoch: string | null;
 };
+
+/** The wrong-epoch record that mounted fault injection temporarily changes. */
+export type PresentationEpochWrongRecord = Pick<
+	PresentationEpochProbeStats,
+	'wrongEpochFrames' | 'lastWrongAt' | 'lastWrongShownEpoch' | 'lastWrongCurrentEpoch'
+>;
 
 export function createPresentationEpochProbe(surface: string) {
 	let frames = 0;
@@ -67,6 +74,22 @@ export function createPresentationEpochProbe(surface: string) {
 				lastWrongShownEpoch,
 				lastWrongCurrentEpoch,
 			};
+		},
+		/** Captures the wrong-epoch record before a mounted fault-injection check. */
+		wrongRecord(): PresentationEpochWrongRecord {
+			return {
+				wrongEpochFrames,
+				lastWrongAt,
+				lastWrongShownEpoch,
+				lastWrongCurrentEpoch,
+			};
+		},
+		/** Restores the pre-injection wrong-epoch record after the check is recorded. */
+		restoreWrongRecord(record: PresentationEpochWrongRecord): void {
+			wrongEpochFrames = record.wrongEpochFrames;
+			lastWrongAt = record.lastWrongAt;
+			lastWrongShownEpoch = record.lastWrongShownEpoch;
+			lastWrongCurrentEpoch = record.lastWrongCurrentEpoch;
 		},
 	};
 }

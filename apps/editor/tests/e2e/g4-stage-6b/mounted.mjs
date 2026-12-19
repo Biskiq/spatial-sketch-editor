@@ -100,11 +100,20 @@ function osTotalmem() {
 	}
 }
 
+function gitStatusLines() {
+	try {
+		return execFileSync('git', ['-C', repoDir, 'status', '--porcelain'], { encoding: 'utf8' })
+			.split('\n')
+			.filter(Boolean);
+	} catch {
+		return [];
+	}
+}
+
 function gitProvenance() {
 	const commit = gitOutput(['rev-parse', 'HEAD']);
 	const branch = gitOutput(['rev-parse', '--abbrev-ref', 'HEAD']);
-	const status = gitOutput(['status', '--porcelain']) ?? '';
-	const lines = status.split('\n').filter(Boolean);
+	const lines = gitStatusLines();
 	const tracked = lines.filter((line) => !line.startsWith('??'));
 	const untracked = lines.filter((line) => line.startsWith('??'));
 	const isEvidenceOutput = (line) => {
@@ -743,6 +752,88 @@ try {
 				}
 			}
 
+			// Mounted negative control: with both full-scene overlays visible,
+			// inject a stale bound-epoch marker into the next real overlay draw.
+			// The draw-time probe must catch it on that first affected draw, hide
+			// the overlay fail-closed, and then restore the probe wrong-epoch
+			// record so later production-path counters stay clean. The next
+			// accepted-source change recovers the overlays normally.
+			await setPhase('mounted-epoch-fault');
+			row.mountedEpochFault = await page.evaluate(async () => {
+				const inspector = globalThis.__biskiqWorldQualification;
+				const slim = globalThis.g4Control?.slimSnapshot;
+				const nextFrame = () =>
+					new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+				const pick = (g3) =>
+					g3
+						? {
+								shown: g3.shown,
+								shownEpoch: g3.shownEpoch,
+								presentationFrames: g3.presentationFrames,
+								wrongEpochPresentations: g3.wrongEpochPresentations,
+								lastPresentedAt: g3.lastPresentedAt,
+								lastWrongShownEpoch: g3.lastWrongShownEpoch ?? null,
+								lastWrongCurrentEpoch: g3.lastWrongCurrentEpoch ?? null,
+							}
+						: null;
+				const results = {};
+				for (const surface of ['stage', 'preview']) {
+					const world = inspector?.[surface];
+					const readG3 = () => {
+						if (typeof world?.snapshot !== 'function' || typeof slim !== 'function') return null;
+						return pick(slim(world.snapshot())?.g3 ?? null);
+					};
+					const before = readG3();
+					const armed = world?.faultInjectStaleDraw?.() ?? { armed: false, reason: 'hook-missing' };
+					if (!armed?.armed) {
+						results[surface] = {
+							armed,
+							before,
+							detected: null,
+							after: before,
+							clear: null,
+							wrongEpochDelta: null,
+							presentedFramesDelta: null,
+							staleEpochRecorded: false,
+							overlayHiddenAfter: false,
+						};
+						continue;
+					}
+					let detected = null;
+					for (let i = 0; i < 120; i += 1) {
+						await nextFrame();
+						const now = readG3();
+						if ((now?.wrongEpochPresentations ?? 0) > (before?.wrongEpochPresentations ?? 0)) {
+							detected = now;
+							break;
+						}
+					}
+					for (let i = 0; i < 3; i += 1) await nextFrame();
+					const after = readG3();
+					const clear = world?.clearInjectedStaleDrawRecord?.() ?? {
+						cleared: false,
+						reason: 'hook-missing',
+					};
+					results[surface] = {
+						armed,
+						before,
+						detected,
+						after,
+						clear,
+						wrongEpochDelta:
+							(after?.wrongEpochPresentations ?? 0) - (before?.wrongEpochPresentations ?? 0),
+						presentedFramesDelta:
+							(after?.presentationFrames ?? 0) - (before?.presentationFrames ?? 0),
+						staleEpochRecorded:
+							after?.lastWrongShownEpoch === armed.staleEpoch &&
+							after?.lastWrongCurrentEpoch === armed.currentEpoch,
+						overlayHiddenAfter: after?.shown === false && after?.shownEpoch === null,
+					};
+				}
+				return results;
+			});
+			await setPhase('post-fault');
+
 			// G4 ON/OFF toggle on the full (dielectric-withheld) scene.
 			await setPhase('caustic-toggle-full');
 			row.fullCausticToggle = {
@@ -1013,79 +1104,6 @@ try {
 				preview: summarizeSnapshot(finalState.preview),
 			};
 
-			// Mounted negative control: inject a stale bound-epoch marker into the real
-			// overlay draw path and verify the draw-time probe catches it on the first
-			// affected draw and hides the overlay fail-closed. Run after all other
-			// captures so the injected wrong-epoch count is isolated to this control.
-			await setPhase('mounted-epoch-fault');
-			row.mountedEpochFault = await page.evaluate(async () => {
-				const inspector = globalThis.__biskiqWorldQualification;
-				const slim = globalThis.g4Control?.slimSnapshot;
-				const nextFrame = () =>
-					new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-				const pick = (g3) =>
-					g3
-						? {
-								shown: g3.shown,
-								shownEpoch: g3.shownEpoch,
-								presentationFrames: g3.presentationFrames,
-								wrongEpochPresentations: g3.wrongEpochPresentations,
-								lastPresentedAt: g3.lastPresentedAt,
-								lastWrongShownEpoch: g3.lastWrongShownEpoch ?? null,
-								lastWrongCurrentEpoch: g3.lastWrongCurrentEpoch ?? null,
-							}
-						: null;
-				const results = {};
-				for (const surface of ['stage', 'preview']) {
-					const world = inspector?.[surface];
-					const readG3 = () => {
-						if (typeof world?.snapshot !== 'function' || typeof slim !== 'function') return null;
-						return pick(slim(world.snapshot())?.g3 ?? null);
-					};
-					const before = readG3();
-					const armed = world?.faultInjectStaleDraw?.() ?? { armed: false, reason: 'hook-missing' };
-					if (!armed?.armed) {
-						results[surface] = {
-							armed,
-							before,
-							detected: null,
-							after: before,
-							wrongEpochDelta: null,
-							presentedFramesDelta: null,
-							staleEpochRecorded: false,
-							overlayHiddenAfter: false,
-						};
-						continue;
-					}
-					let detected = null;
-					for (let i = 0; i < 120; i += 1) {
-						await nextFrame();
-						const now = readG3();
-						if ((now?.wrongEpochPresentations ?? 0) > (before?.wrongEpochPresentations ?? 0)) {
-							detected = now;
-							break;
-						}
-					}
-					for (let i = 0; i < 3; i += 1) await nextFrame();
-					const after = readG3();
-					results[surface] = {
-						armed,
-						before,
-						detected,
-						after,
-						wrongEpochDelta:
-							(after?.wrongEpochPresentations ?? 0) - (before?.wrongEpochPresentations ?? 0),
-						presentedFramesDelta:
-							(after?.presentationFrames ?? 0) - (before?.presentationFrames ?? 0),
-						staleEpochRecorded:
-							after?.lastWrongShownEpoch === armed.staleEpoch &&
-							after?.lastWrongCurrentEpoch === armed.currentEpoch,
-						overlayHiddenAfter: after?.shown === false && after?.shownEpoch === null,
-					};
-				}
-				return results;
-			});
-			await setPhase('post-fault');
 			const copyDiagnostics = await page.evaluate(() => ({
 				total: globalThis.__g4CopyCallCount ?? 0,
 				sampled: globalThis.__g4CopyCalls ?? [],

@@ -29,7 +29,10 @@ import type { Camera, Material, Mesh, Object3D, Scene } from 'three';
 import type { DiffuseSources } from '../diffuse/types';
 import { occurrencePath } from '../optics/capture';
 import { epochKey, sameEpoch, type Epoch, type Install, type SolidMedium } from '../optics/types';
-import { createPresentationEpochProbe } from '../qualification/presentation-epoch';
+import {
+	createPresentationEpochProbe,
+	type PresentationEpochWrongRecord,
+} from '../qualification/presentation-epoch';
 import { createRefusedSolidFallback } from '../resources/optical-solid-material';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
@@ -273,6 +276,7 @@ export function createG3Stage(options: G3StageOptions) {
 	const epochProbe = import.meta.env.DEV ? createPresentationEpochProbe('g3') : null;
 	let lastPresentationSignature = '';
 	let injectedStaleEpoch: string | null = null;
+	let injectedWrongBaseline: PresentationEpochWrongRecord | null = null;
 
 	function hide() {
 		if (shown === null && !overlay.visible) return;
@@ -346,9 +350,29 @@ export function createG3Stage(options: G3StageOptions) {
 		const current = epochKey(options.client.epoch());
 		const stale = `${current}#injected-stale-${Date.now()}`;
 		const before = epochProbe.stats();
+		injectedWrongBaseline = epochProbe.wrongRecord();
 		injectedStaleEpoch = stale;
 		options.invalidate();
 		return { armed: true, staleEpoch: stale, currentEpoch: current, before };
+	}
+
+	/**
+	 * DEV-only cleanup after the caller has recorded the mounted fault result.
+	 * Restores the wrong-epoch record to its pre-injection value so the injected
+	 * draw does not contaminate later production-path qualification counters.
+	 */
+	function clearInjectedStaleDrawRecord(): Record<string, unknown> {
+		if (!import.meta.env.DEV || epochProbe === null)
+			return { cleared: false, reason: 'dev-epoch-probe-unavailable' };
+		if (injectedWrongBaseline === null) return { cleared: false, reason: 'fault-not-armed' };
+		const beforeClear = epochProbe.stats();
+		epochProbe.restoreWrongRecord(injectedWrongBaseline);
+		injectedWrongBaseline = null;
+		const afterClear = epochProbe.stats();
+		stats.wrongEpochPresentations = afterClear.wrongEpochFrames;
+		stats.lastWrongShownEpoch = afterClear.lastWrongShownEpoch;
+		stats.lastWrongCurrentEpoch = afterClear.lastWrongCurrentEpoch;
+		return { cleared: true, beforeClear, afterClear };
 	}
 
 	const causticConsumer: CausticPresentationConsumer = {
@@ -574,7 +598,12 @@ export function createG3Stage(options: G3StageOptions) {
 			return caustic ? { ...base, caustic: caustic.status() } : base;
 		},
 		...(import.meta.env.DEV
-			? { qualification: { injectStaleDrawFault: faultInjectStaleDraw } }
+			? {
+					qualification: {
+						injectStaleDrawFault: faultInjectStaleDraw,
+						clearInjectedStaleDrawRecord,
+					},
+				}
 			: {}),
 		dispose() {
 			if (disposed) return;

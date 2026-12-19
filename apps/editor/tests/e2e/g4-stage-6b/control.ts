@@ -17,6 +17,7 @@ type WorldQualification = {
 	setPassCapture(enabled: boolean): unknown;
 	setCausticEnabled(enabled: boolean): unknown;
 	faultInjectStaleDraw(): Record<string, unknown> | null;
+	clearInjectedStaleDrawRecord(): Record<string, unknown> | null;
 	startTelemetry(limit?: number): unknown;
 	stopTelemetry(): void;
 	telemetry(): unknown;
