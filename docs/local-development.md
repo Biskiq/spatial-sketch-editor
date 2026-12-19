@@ -3,7 +3,7 @@
 Run these commands from the repository root. For the project overview and demos,
 see the [Biskiq README](../README.md).
 
-Needs Node.js 20+, Docker with Compose v2, and a WebGL browser. No cloud account,
+Needs Node.js 20+, Docker with Compose v2, and a WebGPU-capable browser and device. No cloud account,
 remote database or Cloudflare R2 credentials are needed for the self-contained
 stack.
 

@@ -53,7 +53,7 @@ process-local immutable results.
 | Physical page codecs, packed triangle storage, progressive worker delivery and attempt/retry protocol | Stage 2b/2c (requires tested encoder/decoder round-trip against dense reference and existing optics worker) |
 | Clipped overlap restriction, conservative reconstruction and fine D1 operator/RHS lease | Stage 2b (reconstruction/restriction) and Stage 3a (fine D1 solve and certificate) |
 | Standalone directional U receiver evaluation, support polygons and explicit eye suffixes | Stage 3b (exact first-arrival U) and Stage 4a–4c (proven response spans, joint sheen, compression) |
-| Physical publication binding, composition policy and pixel ownership | Stage 3c (Stage and detached Preview on both backends) |
+| Physical publication binding, composition policy and pixel ownership | Stage 3c (Stage and detached Preview on WebGPU) |
 | Bounded 2c/3c interactive feasibility experiments | Stage 2c and 3c execution (hypotheses and bounds live in programme/foundations docs, not production source) |
 
 Data flows from immutable accepted domain and frozen sampling plan → reserved range and commit
@@ -683,8 +683,8 @@ non-null replacement closure alone protects a mid-tile update.
    Preserve only revalidated immutable CPU data on renderer replacement. Restart a crashed
    worker once from the accepted manifest, consuming the retry atomically, rotating attempt
    identity and rejecting obsolete completions; then fall back until a changed key or explicit
-   retry. No idle polling. Bind Stage and detached Preview independently on WebGPU and forced
-   WebGL2. Report capable, provisional, withheld, capped and unsupported coverage per term.
+   retry. No idle polling. Bind Stage and detached Preview independently on verified WebGPU.
+   Report capable, provisional, withheld, capped and unsupported coverage per term.
 
 Each change class yields one explicit decision per artifact: **reuse-unconditional**,
 **reuse-conditional** (only with a verified `DependencyProof` matching change, artifact,
@@ -726,7 +726,7 @@ allocations sum per plan occurrence; transfer entries require their source live 
 phase and both overlapping generations count; retained-but-live generations count and are
 reported as a subset breakdown. Every listed live entry is charged regardless of `phase.active`,
 and ordered phase lists are compared structurally including length, so idle retained bytes cannot
-hide from the peak. Refusal reports the phase/domain/category/offending entry/plan. The admission
+hide from the peak. Refusal reports the phase/domain/category/offending entry/plan. For 6b and later apply [P2 and the measured budget](./g4-stage-6b.md#54-capacity-selection-protocol). The earlier admission
 contract enforces the 128 MiB CPU and 64 MiB GPU policy ceilings and is not a competing
 production allocation authority. Bounded 2c/3c feasibility manifests distribute explicit
 measurements for first useful illumination, accepted-edit recovery, settling and concurrent

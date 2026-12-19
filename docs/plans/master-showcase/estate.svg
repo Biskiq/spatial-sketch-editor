@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="816" viewBox="0 0 1280 816">
+<title>The Absent Hand · A house of impressions</title>
+<desc>Proposed set-out at 24 units per metre. A stepped L around the open southwest sky. From the east stair, cross the bridge and turn north to the print loft. The ground route joins the salon, cast shop, cistern, winter garden and pear arcade. Below, a west to east section at north seven metres looks into the loft.</desc>
+<defs>
+ <pattern id="flags" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M0 0H24V24M0 12H24M12 12V24" fill="none" stroke="#31584c" stroke-opacity=".2"/></pattern>
+ <pattern id="ribs" width="20" height="13" patternUnits="userSpaceOnUse"><path d="M0 0V13" stroke="#3b6656" stroke-width="3"/></pattern>
+ <pattern id="treads" width="32" height="6.72" patternUnits="userSpaceOnUse"><path d="M0 0H32" stroke="#76553a" stroke-width="1.5"/></pattern>
+ <marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#a46024"/></marker>
+ <style>
+ text{font-family:Helvetica,Arial,sans-serif;fill:#213e35;font-size:16px}
+ .head{font:34px Georgia,serif;fill:#fff6e4}.small{font-size:14px}.cap{font-weight:bold;font-size:14px;letter-spacing:2px}
+ .line,.wall,.fine,.loft,.walk{fill:none;stroke:#214438;stroke-width:3}.wall{stroke-width:6}.fine{stroke-width:1.3}
+ .loft{stroke:#8e4d31;stroke-dasharray:7 4;stroke-width:2}.walk{stroke:#b36a31;stroke-width:2.5;marker-end:url(#arrow)}
+ .num{fill:#fff7e9;font-size:13px;font-weight:bold;text-anchor:middle}.warm{fill:#93482e}
+ </style>
+ <circle id="spot" r="12" fill="#893d33"/>
+</defs>
+<path fill="#f7f2e6" d="M0 0H1280V816H0z"/>
+<path fill="#173b32" d="M0 0H1280V77H0z"/>
+<text class="head" x="54" y="50">The Absent Hand</text>
+<text x="570" y="46" class="cap" style="fill:#f8e7cb">THE HOUSE OF IMPRESSIONS</text>
+<text x="985" y="46" class="cap" style="fill:#f8e7cb">01   /   SET-OUT STUDY</text>
+<path d="M64 124H400V268H544V470H400V326H64Z" fill="#e2e5d7"/>
+<path d="M208 124H400V268H544V470H400V326H208Z" fill="url(#flags)"/>
+<path fill="#c3d8c7" d="M64 124H208V326H64Z"/><path fill="url(#ribs)" d="M64 124H208V326H64Z"/>
+<path d="M400 124H938V470H544V326H400Z" fill="#e4d3b8"/>
+<path d="M544 326H688V470H544Z" fill="#edc890"/>
+<path d="M698 268H794V470H698Z" fill="#c0bfad"/>
+<path d="M400 124H938V268H400Z" fill="#ecdcc8"/>
+<path class="wall" d="M208 244V124H64V326H208V310M208 124H938V264M938 299V470H544V441M544 364V326H586M636 326H698V359M698 394V470M400 268V214M400 182V124M544 268H833M872 268H938M794 268V282M794 316V470M698 268V282M698 316V359M400 268H461M497 268H544"/>
+<path class="line" d="M400 326H413M447 326H462M496 326H511M538 326H544M677 124V218M677 250V268"/>
+<path d="M240 179H376V243H240Z" fill="#faf1de" stroke="#466961" stroke-width="2"/>
+<path d="M248 187H368V235H248Z" fill="#67969a"/>
+<path class="fine" d="M250 194H318M280 201H366M258 224H351M359 207a8 4 0 1 0 .01 0"/>
+<path d="M830 348H902V434H830Z" fill="#f9edda"/>
+<path d="M830 348H862V410H830ZM870 348H902V410H870Z" fill="url(#treads)"/>
+<path class="loft" d="M410 134H928V258H410ZM701 258V316H794V278H740V258"/>
+<path class="walk" d="M929 284H849V209H715V239H651V198H394V263H199"/>
+<path class="walk" d="M168 295H608V363"/>
+<path class="walk" d="M478 295V383H528"/>
+<path class="walk" d="M846 351V418H886V337"/>
+<path d="M544 365V441" stroke="#5b989b" stroke-width="3"/>
+<path d="M598 383H637V444Q617 439 614 419L598 410Z" fill="#643d2d"/>
+<path d="M600 387H634" stroke="#fff5d9" stroke-width="4"/>
+<path d="M608 371H629V378H608Z" fill="#984630"/>
+<g fill="#829365"><circle cx="430" cy="364" r="22"/><circle cx="448" cy="353" r="16"/><circle cx="415" cy="348" r="12"/></g>
+<path d="M262 507L590 388" stroke="#cb8526" stroke-width="2" stroke-dasharray="4 4"/>
+<text x="273" y="474" class="small warm">Low sun</text>
+<text x="87" y="165">Winter garden</text><text x="267" y="156">Water court</text>
+<text x="485" y="163">Casting shop</text><text x="761" y="163">Packing room</text>
+<text x="494" y="247" class="small warm">Print loft above</text>
+<text x="453" y="317" class="small">Arcade</text><text x="588" y="287">Gallery</text>
+<text x="428" y="411">Pear court</text><text x="551" y="462" class="small">Salon</text>
+<text x="725" y="372">Hall</text><text x="712" y="310" class="small warm">Bridge</text>
+<text x="829" y="456" class="small">Stair house</text>
+<text x="64" y="393" class="cap">OPEN SKY</text><text x="64" y="420">Keep the southwest low.</text>
+<path d="M337 422V374l-7 15 7-4 7 4-7-15" class="fine"/><text x="331" y="364">N</text>
+<g>
+<use href="#spot" x="665" y="344"/><text class="num" x="665" y="349">A</text>
+<use href="#spot" x="622" y="313"/><text class="num" x="622" y="318">B</text>
+<use href="#spot" x="575" y="431"/><text class="num" x="575" y="436">C</text>
+<use href="#spot" x="732" y="440"/><text class="num" x="732" y="445">D</text>
+<use href="#spot" x="431" y="433"/><text class="num" x="431" y="438">E</text>
+<use href="#spot" x="864" y="323"/><text class="num" x="864" y="328">F</text>
+<use href="#spot" x="632" y="242"/><text class="num" x="632" y="247">G</text>
+<use href="#spot" x="483" y="181"/><text class="num" x="483" y="186">H</text>
+<use href="#spot" x="286" y="281"/><text class="num" x="286" y="286">I</text>
+<use href="#spot" x="84" y="140"/><text class="num" x="84" y="145">J</text>
+</g>
+<path class="fine" d="M64 498V512M64 505H184M112 498V512M184 498V512"/>
+<text class="small" x="60" y="532">0</text><text class="small" x="108" y="532">2</text><text class="small" x="177" y="532">5 m</text>
+<text class="small" x="534" y="496">0, 0</text><text class="small" x="805" y="496">+16.4 m east</text>
+<path class="fine" opacity=".4" d="M966 107V778M54 548H938"/>
+<text x="996" y="133" class="cap">PICTURES</text>
+<g transform="translate(996 171)">
+<text>A    Fingers</text><text y="29">B    The empty seat</text><text y="58">C    The reading glass</text><text y="87">D    Borrowed light</text><text y="116">E    The last window</text>
+<text y="158">F    The seam</text><text y="187">G    The proof</text><text y="216">H    The negative</text><text y="245">I     The missing rib</text><text y="274">J    The high reverse</text>
+<path d="M0 319H42" class="walk"/><text x="60" y="325" class="small">Ground connections</text>
+<path d="M0 349H42" class="loft"/><text x="60" y="355" class="small">Upper work</text>
+</g>
+<text x="64" y="582" class="cap">02   /   LOOKING NORTH AT 7 M</text>
+<path d="M67 745V663L136 620 205 663V745Z" fill="#d5e2d7"/>
+<path d="M400 745V668H698V745Z" fill="#ead8b8"/>
+<path fill="#eee3cc" d="M406 665V605H687V665Z"/>
+<path d="M400 662V599H688V662M450 605V661M498 605V661M546 605V661M594 605V661M642 605V661" class="fine"/>
+<path d="M64 745V662L136 617 208 662V745M400 745V666H698V572H794V745M794 619H938V745M698 666H794M698 745V666" class="wall"/>
+<path d="M64 662H208M100 640V745M136 617V745M172 640V745M240 745V735H376V745M400 745V706Q424 655 448 706V745M448 706Q472 655 496 706V745M496 706Q520 655 544 706V745M544 706Q621 626 698 706M698 642H794" class="line"/>
+<path d="M248 738H368" stroke="#54888c" stroke-width="5"/>
+<path d="M54 745H940" class="line"/>
+<path class="loft" d="M794 664H936"/>
+<text x="244" y="725" class="small">Tank beyond</text>
+<text class="small" x="70" y="772">West</text><text x="447" y="772" class="small">Arcade</text><text x="577" y="772" class="small">Entry gallery</text><text class="small" x="730" y="772">Hall</text>
+<text x="816" y="650" class="small warm">+3.4 bridge</text>
+<text x="996" y="615" class="cap">SECTION</text>
+<text x="996" y="650">Loft beyond the arcade.</text>
+<text x="996" y="678">A tall eastern hinge.</text>
+<text x="996" y="706">Open sky over the tank.</text>
+<text x="996" y="770" class="small warm">Indicative, before detailing.</text>
+</svg>
