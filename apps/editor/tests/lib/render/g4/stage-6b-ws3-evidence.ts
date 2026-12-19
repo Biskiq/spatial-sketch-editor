@@ -146,6 +146,9 @@ export async function runStage6bWs3Evidence() {
 	const sourceBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
 		encoding: 'utf8',
 	}).trim();
+	const dirty = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim();
+	if (dirty.length > 0)
+		throw new Error(`WS3 evidence requires a clean worktree at the source commit:\n${dirty}`);
 
 	// Production worker path: publish by descriptor, trace by generation id over
 	// four independent tile views, hold memoized publication/shading over repeated
@@ -224,6 +227,10 @@ export async function runStage6bWs3Evidence() {
 			() => state.generationEvents().some((event) => event.event === 'released'),
 			'generation release',
 		);
+		await until(
+			() => state.controller.stats().pendingReleases === 0,
+			'release acknowledged by worker',
+		);
 		const releaseEvents = state.generationEvents().map((event) => ({
 			event: event.event,
 			generationId: event.generationId,
@@ -267,7 +274,11 @@ export async function runStage6bWs3Evidence() {
 				generationId: initialController.generationId,
 				residentBytes: initialController.residentBytes,
 				releasedGenerations: initialController.releasedGenerations,
+				acknowledgedReleases: initialController.acknowledgedReleases,
+				releaseFailures: initialController.releaseFailures,
+				pendingReleases: initialController.pendingReleases,
 				releaseRequests: initialController.releaseRequests,
+				releaseAttempts: initialController.releaseAttempts,
 				shadingMemo: initialController.shadingMemo,
 				lastStatus: initialController.lastStatus,
 				lastReason: initialController.lastReason,
@@ -312,7 +323,11 @@ export async function runStage6bWs3Evidence() {
 			oldGenerationId,
 			withheldState: withheld.state,
 			releaseRequests: state.controller.stats().releaseRequests,
-			releasedGenerations: state.controller.stats().releasedGenerations,
+				releasedGenerations: state.controller.stats().releasedGenerations,
+			acknowledgedReleases: state.controller.stats().acknowledgedReleases,
+			releaseFailures: state.controller.stats().releaseFailures,
+			pendingReleases: state.controller.stats().pendingReleases,
+			releaseAttempts: state.controller.stats().releaseAttempts,
 			events: releaseEvents,
 			obsoleteReference: {
 				labels: obsoleteLabels,

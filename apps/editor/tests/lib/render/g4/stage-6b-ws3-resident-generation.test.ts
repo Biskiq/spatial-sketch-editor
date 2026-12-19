@@ -22,7 +22,7 @@ import {
 import { createCausticGenerationStore } from '$lib/render/g4/resident-generation';
 import { createCausticPublicationBinding } from '$lib/render/g4/publication-binding';
 import { createTransportShadingMemo, surfaceShading } from '$lib/render/transport/shading';
-import { createTraceHost } from '$lib/render/transport/host';
+import { createTraceHost, type TracePass } from '$lib/render/transport/host';
 import {
 	buildCabinetWorld,
 	cabinetCamera,
@@ -326,8 +326,10 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		expect(binding.status().residencyBytes.cpu).toBe(descriptor.residentBytes);
 		expect(capacity.stats().leases).toBe(1);
 
-		// A dead resident generation cannot reuse the memoized valid publication.
+		// A dead resident generation cannot reuse the memoized valid publication,
+		// and current() fails closed immediately before the next publish reconciliation.
 		live = false;
+		expect(binding.current()).toBeNull();
 		const released = binding.publish(request);
 		expect(released?.ok).toBe(false);
 		if (released && !released.ok) expect(released.reason).toBe('resident-released');
@@ -336,6 +338,238 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		expect(capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
 		expect(identity.surface).toBe('stage');
 		binding.release();
+		store.dispose();
+	}, 60_000);
+
+	it('aborts a multi-pass trace when the resolved generation releases after pass 1', async () => {
+		const witness = await loadStage3cWitness();
+		const store = createCausticGenerationStore();
+		const descriptor = store.install(publishedOutcomeFromWitness(witness), STAGE3C_EPOCH);
+		const identity: CausticPresentationIdentity = {
+			...witnessBindingIdentity(witness),
+			surface: 'stage',
+			viewKey: 'ws3-release-midpass',
+			width: 48,
+			height: 36,
+		};
+		const pub = buildCausticPublication({ generation: descriptor }, identity);
+		if (!pub.ok) throw new Error(pub.reason);
+		const cabinet = await buildCabinetWorld(witness);
+		const view = traceViewOf(cabinetCamera('primary'), 'ws3-release-midpass', 48, 36);
+		const shading = cabinet.shading;
+		const host = createTraceHost(cabinet.scene, cabinetClosureSource(shading), {
+			resolveCausticReference: (reference, epoch) => store.resolve(reference, epoch),
+		});
+		const published: TracePass[] = [];
+		const result = await host.run(
+			10,
+			STAGE3C_EPOCH,
+			{ view, sources, shading, passes: [1, 2], caustic: pub.publication.trace },
+			(outcome) => {
+				if (outcome.status !== 'pass') return;
+				published.push(outcome.pass);
+				if (published.length === 1) {
+					expect(store.release(descriptor.generationId, 'mid-tile-release')).toBe(true);
+				}
+			},
+		);
+		// Pass 1 is valid; release before pass 2 aborts instead of mixing a post-release
+		// fallback pass (q-unavailable:resident-released) into the final output.
+		expect(result.status).toBe('cancelled');
+		expect(published).toHaveLength(1);
+		expect(published[0]!.final).toBe(false);
+		expect(published[0]!.g4).toBeDefined();
+		const pass1 = published[0]!.g4!;
+		expect(pass1.labels.some((label) => label.includes('q-unavailable'))).toBe(false);
+		let retainedSum = 0;
+		for (const value of pass1.channels.retainedQ) retainedSum += value;
+		expect(retainedSum).toBeGreaterThan(0);
+		expect(store.stats().resident).toBe(0);
+	}, 60_000);
+
+	it('invalidates the publication memo on spectralFirst changes and clears it on publish(null)', async () => {
+		const witness = await loadStage3cWitness();
+		const capacity = createOpticalCapacity();
+		const store = createCausticGenerationStore();
+		const descriptor = store.install(publishedOutcomeFromWitness(witness), STAGE3C_EPOCH);
+		const baseIdentity = witnessBindingIdentity(witness);
+		const request = (spectralFirst: boolean) => ({
+			candidate: { generation: descriptor },
+			identity: { ...baseIdentity, spectralFirst },
+		});
+		let installs = 0;
+		const binding = createCausticPublicationBinding({
+			surface: 'stage',
+			capacity,
+			consumer: {
+				install() {
+					installs += 1;
+				},
+				clear() {},
+				overlayBytes: () => 0,
+			},
+		});
+		binding.setView({ key: 'spectral-view', width: 32, height: 24 });
+		const plain = binding.publish(request(false));
+		expect(plain?.ok).toBe(true);
+		if (plain?.ok) expect(plain.publication.spectralFirst).toBeUndefined();
+		expect(binding.publish(request(false))?.ok).toBe(true);
+		expect(binding.status().publicationBuilds).toBe(1);
+		expect(binding.status().publicationReuses).toBe(1);
+
+		const spectral = binding.publish(request(true));
+		expect(spectral?.ok).toBe(true);
+		if (spectral?.ok) expect(spectral.publication.spectralFirst).toBe(true);
+		expect(binding.status().publicationBuilds).toBe(2);
+
+		// identity.spectralFirst mutated in place must also invalidate the memo key.
+		const mutableIdentity = { ...baseIdentity, spectralFirst: false };
+		const mutableRequest = {
+			candidate: { generation: descriptor },
+			identity: mutableIdentity,
+		};
+		expect(binding.publish(mutableRequest)?.ok).toBe(true);
+		expect(binding.status().publicationBuilds).toBe(3);
+		mutableIdentity.spectralFirst = true;
+		const mutated = binding.publish(mutableRequest);
+		expect(mutated?.ok).toBe(true);
+		if (mutated?.ok) expect(mutated.publication.spectralFirst).toBe(true);
+		expect(binding.status().publicationBuilds).toBe(4);
+
+		// publish(null) clears the memoized outcome as well as the layer and lease.
+		expect(binding.publish(null)).toMatchObject({ ok: false, status: 'absent' });
+		expect(binding.current()).toBeNull();
+		expect(capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
+		expect(binding.publish(mutableRequest)?.ok).toBe(true);
+		expect(binding.status().publicationBuilds).toBe(5);
+		expect(installs).toBeGreaterThanOrEqual(2);
+		binding.release();
+		store.dispose();
+	}, 60_000);
+
+	it('reuses the publication memo without stringifying reflectance or responseByCell', async () => {
+		const witness = await loadStage3cWitness();
+		const store = createCausticGenerationStore();
+		const descriptor = store.install(publishedOutcomeFromWitness(witness), STAGE3C_EPOCH);
+		const base = witnessBindingIdentity(witness);
+		const cellKey = 'memo-cell-marker';
+		const responseByCell: Record<string, number[]> = { [cellKey]: [0.2, 0.3, 0.4] };
+		const mutableReflectance = new Map(
+			[...base.reflectance].map(([id, entry]) => [
+				id,
+				{
+					rho: [entry.rho[0], entry.rho[1], entry.rho[2]] as [number, number, number],
+					...(entry.labels ? { labels: [...entry.labels] } : {}),
+				},
+			] as const),
+		);
+		const identity = {
+			...base,
+			reflectance: mutableReflectance,
+			responseByCell,
+		};
+		const [firstId, firstEntry] = mutableReflectance.entries().next().value!;
+		mutableReflectance.set(firstId, { ...firstEntry, labels: ['memo-reflectance-marker'] });
+		const request = { candidate: { generation: descriptor }, identity };
+		let installs = 0;
+		const binding = createCausticPublicationBinding({
+			surface: 'stage',
+			consumer: {
+				install() {
+					installs += 1;
+				},
+				clear() {},
+				overlayBytes: () => 0,
+			},
+		});
+		binding.setView({ key: 'digest-view', width: 32, height: 24 });
+		expect(binding.publish(request)?.ok).toBe(true);
+		expect(binding.status().publicationBuilds).toBe(1);
+
+		// A memo hit must not call JSON.stringify on the reflectance or response table.
+		const originalStringify = JSON.stringify;
+		const calls: string[] = [];
+		JSON.stringify = ((value: unknown, replacer?: unknown, space?: unknown) => {
+			const text = originalStringify(value as never, replacer as never, space as never);
+			calls.push(text);
+			return text;
+		}) as typeof JSON.stringify;
+		try {
+			expect(binding.publish(request)?.ok).toBe(true);
+		} finally {
+			JSON.stringify = originalStringify;
+		}
+		expect(binding.status().publicationBuilds).toBe(1);
+		expect(binding.status().publicationReuses).toBe(1);
+		expect(calls.length).toBeGreaterThan(0);
+		for (const text of calls) {
+			expect(text).not.toContain('memo-reflectance-marker');
+			expect(text).not.toContain(cellKey);
+		}
+
+		// In-place mutations still invalidate the digest exactly.
+		responseByCell[cellKey]![0] = 0.25;
+		expect(binding.publish(request)?.ok).toBe(true);
+		expect(binding.status().publicationBuilds).toBe(2);
+		mutableReflectance.set(firstId, {
+			...firstEntry,
+			labels: ['memo-reflectance-marker', 'changed'],
+		});
+		expect(binding.publish(request)?.ok).toBe(true);
+		expect(binding.status().publicationBuilds).toBe(3);
+		expect(firstEntry.rho.length).toBe(3);
+		binding.release();
+		store.dispose();
+	}, 60_000);
+
+	it('counts resolverHits on runtime-variant cache misses', async () => {
+		const witness = await loadStage3cWitness();
+		const store = createCausticGenerationStore();
+		const descriptor = store.install(publishedOutcomeFromWitness(witness), STAGE3C_EPOCH);
+		const identity: CausticPresentationIdentity = {
+			...witnessBindingIdentity(witness),
+			surface: 'stage',
+			viewKey: 'variant-view',
+			width: 32,
+			height: 24,
+		};
+		const pub = buildCausticPublication({ generation: descriptor }, identity);
+		if (!pub.ok) throw new Error(pub.reason);
+		const reference = pub.publication.trace;
+		if (reference.contract !== CAUSTIC_TRACE_REFERENCE_CONTRACT)
+			throw new Error('expected reference');
+		const cached = store.resolve(reference, STAGE3C_EPOCH);
+		expect(cached.ok).toBe(true);
+		expect(store.stats()).toMatchObject({
+			resolverCalls: 1,
+			resolverHits: 1,
+			resolverRejections: 0,
+			runtimeBuilds: 1,
+			runtimeReuses: 1,
+		});
+		// spectralFirst builds a new runtime variant: still a resolver hit.
+		const variant = store.resolve({ ...reference, spectralFirst: true }, STAGE3C_EPOCH);
+		expect(variant.ok).toBe(true);
+		if (!variant.ok) return;
+		expect(variant.runtime.provider.isAvailable()).toBe(true);
+		expect(store.stats()).toMatchObject({
+			resolverCalls: 2,
+			resolverHits: 2,
+			resolverRejections: 0,
+			runtimeBuilds: 2,
+			runtimeReuses: 1,
+		});
+		const variantAgain = store.resolve({ ...reference, spectralFirst: true }, STAGE3C_EPOCH);
+		expect(variantAgain.ok).toBe(true);
+		const stats = store.stats();
+		expect(stats).toMatchObject({
+			resolverCalls: 3,
+			resolverHits: 3,
+			resolverRejections: 0,
+			runtimeBuilds: 2,
+			runtimeReuses: 2,
+		});
+		expect(stats.resolverCalls).toBe(stats.resolverHits + stats.resolverRejections);
 		store.dispose();
 	}, 60_000);
 });
@@ -357,8 +591,22 @@ describe('Stage 6b WS3 · shared transport shading memo', () => {
 		const entries = [{ mesh, source: [material], path: 'memo' }] as never;
 		const memo = createTransportShadingMemo();
 		const first = memo(entries, settled as never);
-		const second = memo(entries, settled as never);
+		// A hit must not serialize the material revision table with JSON.stringify.
+		const originalStringify = JSON.stringify;
+		const calls: string[] = [];
+		JSON.stringify = ((value: unknown, replacer?: unknown, space?: unknown) => {
+			const text = originalStringify(value as never, replacer as never, space as never);
+			calls.push(text);
+			return text;
+		}) as typeof JSON.stringify;
+		let second: ReturnType<typeof memo>;
+		try {
+			second = memo(entries, settled as never);
+		} finally {
+			JSON.stringify = originalStringify;
+		}
 		expect(second).toBe(first);
+		expect(calls.length).toBe(0);
 		expect(memo.stats().builds).toBe(1);
 		expect(memo.stats().reuses).toBe(1);
 

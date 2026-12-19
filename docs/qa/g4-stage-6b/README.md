@@ -61,9 +61,11 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
   Use `startTelemetry()` to read coordinator and caustic events (controller `published`/
   `released` events carry `generationId`/`residentBytes`), the optical snapshot's `transfers` counters
   (`requestBytes`/`responseBytes` plus DEV-only `requestSchemaBytes`/`responseSchemaBytes`),
-  `causticStats` (`generationId`, `residentBytes`, `releasedGenerations`, `releaseRequests`,
-  `shadingMemo`), `g3Stats().shadingMemo`, and `publicationBuilds`/`publicationReuses` on binding
-  status. Use `setPassCapture()` plus `g3Readback()` for publication labels and additive error,
+  `causticStats` (`generationId`, `residentBytes`, logical `releasedGenerations`,
+  `acknowledgedReleases`, `releaseFailures`, `pendingReleases`, `releaseRequests`,
+  `releaseAttempts`, `shadingMemo`), `g3Stats().shadingMemo`, and
+  `publicationBuilds`/`publicationReuses` on binding status. Use `setPassCapture()` plus
+  `g3Readback()` for publication labels and additive error,
   and `wrongEpochPresentations` for stale publication rejection.
 - **WS4 (lifecycle and reuse):** Extend `replaceAndMonitor()` journeys and the shared epoch probe
   for the remaining accepted-source edits. The two current journeys prove hide, recovery and

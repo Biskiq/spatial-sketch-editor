@@ -9,9 +9,10 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera } from 'three';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { surfaceShading } from '$lib/render/transport/shading';
 import type { TraceJob } from '$lib/render/transport/host';
-import { setup, until } from './stage-6a-worker-harness';
+import { SMALL_BUDGET, setup, until } from './stage-6a-worker-harness';
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -288,6 +289,148 @@ describe('Stage 6b WS3 · production resident generation path', () => {
 			);
 			expect(state.generationEvents().at(-1)!.stats.resident).toBe(0);
 			expect(state.generationEvents().at(-1)!.stats.residentBytes).toBe(0);
+		} finally {
+			state.dispose();
+		}
+	}, 120_000);
+
+	it('invalidates a dead generation on worker crash and regenerates on the on-demand realm', async () => {
+		const capacity = createOpticalCapacity();
+		const state = setup(SMALL_BUDGET, { capacity });
+		try {
+			await state.settle();
+			state.frame();
+			await until(() => state.controller.stats().published === 1, 'first publication');
+			state.frame();
+			expect(state.binding.status().state).toBe('valid');
+			const before = state.binding.current();
+			if (!before || before.trace.contract !== 'g4-caustic-trace-reference/v1')
+				throw new Error('expected resident trace reference');
+			const oldId = before.trace.generationId;
+			expect(capacity.stats().leases).toBe(1);
+			const startsBefore = state.controller.stats().starts;
+			const firstWorker = state.worker();
+
+			// Crash while idle: the main-side D1, epoch and dependency keys stay unchanged.
+			firstWorker.onerror?.({ message: 'crash-idle' });
+			const afterCrash = state.frame();
+			expect(afterCrash.state).not.toBe('valid');
+			expect(state.binding.current()).toBeNull();
+			expect(state.controller.stats().generationId).toBeNull();
+			expect(state.controller.stats().residentBytes).toBe(0);
+			expect(capacity.stats().used).toEqual({ cpu: 0, gpu: 0 });
+			expect(capacity.stats().leases).toBe(0);
+			// The controller starts a recovery job, which triggers on-demand snapshot restore.
+			expect(state.controller.stats().starts).toBeGreaterThanOrEqual(startsBefore + 1);
+			await until(() => !state.controller.stats().running, 'crash recovery attempt settled');
+
+			// D1 resettles on the new realm; no scene edit is needed to regenerate G4.
+			await state.settle();
+			state.frame();
+			await until(() => state.controller.stats().published === 2, 'post-crash publication');
+			const recovered = state.frame();
+			expect(recovered.state).toBe('valid');
+			const after = state.binding.current();
+			if (!after || after.trace.contract !== 'g4-caustic-trace-reference/v1')
+				throw new Error('expected recovered resident trace reference');
+			expect(after.trace.generationId).not.toBe(oldId);
+			expect(capacity.stats().leases).toBe(1);
+			expect(capacity.stats().used.cpu).toBeGreaterThan(0);
+
+			// The new realm resolves the fresh generation and rejects the dead one.
+			const fresh = await state.queries.trace(traceJob(state, after.trace), () => {});
+			expect(fresh.status).toBe('pass');
+			if (fresh.status === 'pass') {
+				expect(fresh.pass.labels).not.toContain('g4-generation-unavailable');
+				expect(fresh.pass.g4?.ownedPixels ?? 0).toBeGreaterThan(0);
+			}
+			const obsolete = await state.queries.trace(traceJob(state, before.trace), () => {});
+			expect(obsolete.status).toBe('pass');
+			if (obsolete.status === 'pass') {
+				expect(obsolete.pass.labels).toContain('g4-generation-unavailable');
+				if (obsolete.pass.g4) expect(obsolete.pass.g4.qualifiedPixels).toBe(0);
+			}
+
+			// Logical invalidation and worker acknowledgement are tracked separately.
+			await until(() => state.controller.stats().pendingReleases === 0, 'release acknowledged');
+			expect(state.controller.stats().releasedGenerations).toBeGreaterThanOrEqual(1);
+			expect(state.controller.stats().acknowledgedReleases).toBeGreaterThanOrEqual(1);
+		} finally {
+			state.dispose();
+		}
+	}, 120_000);
+
+	it('queues and retries an unacknowledged release until the worker acknowledges it', async () => {
+		const state = setup();
+		try {
+			await state.settle();
+			state.frame();
+			await until(() => state.controller.stats().published === 1, 'first publication');
+			state.frame();
+			const publication = state.binding.current();
+			if (!publication || publication.trace.contract !== 'g4-caustic-trace-reference/v1')
+				throw new Error('expected resident trace reference');
+			const oldId = publication.trace.generationId;
+			const worker = state.worker();
+			const handler = worker.onmessage;
+			expect(handler).toBeTruthy();
+			const held: MessageEvent<unknown>[] = [];
+			worker.onmessage = (event) => {
+				held.push(event as MessageEvent<unknown>);
+			};
+
+			// Start an on-demand snapshot install and hold its acknowledgement so the
+			// bounded client cannot accept new products while the install is pending.
+			state.queries.invalidate('source');
+			const installing = state.queries.accept();
+			await until(
+				() => state.queries.stats().bounded.pendingInstalls === 1,
+				'pending snapshot install',
+			);
+
+			// The controller logically releases the old generation; delivery fails with
+			// snapshot-install-pending and the ID stays queued instead of reported released.
+			const withheld = state.frame();
+			expect(withheld.state).not.toBe('valid');
+			await until(() => state.controller.stats().releaseFailures >= 1, 'release failure counted');
+			expect(state.controller.stats().releasedGenerations).toBeGreaterThanOrEqual(1);
+			expect(state.controller.stats().releaseRequests).toBe(1);
+			expect(state.controller.stats().releaseAttempts).toBe(1);
+			expect(state.controller.stats().releaseFailures).toBe(1);
+			expect(state.controller.stats().pendingReleases).toBe(1);
+			expect(state.controller.stats().acknowledgedReleases).toBe(0);
+
+			// Release the held acknowledgement; the queued release retries when ready.
+			worker.onmessage = handler;
+			for (const event of held.splice(0)) handler?.call(worker, event);
+			await installing;
+			await until(
+				() => state.queries.stats().bounded.pendingInstalls === 0,
+				'install acknowledgement processed',
+			);
+			state.unsettle();
+			state.frame();
+			await until(
+				() => state.controller.stats().pendingReleases === 0,
+				'release retried and acknowledged',
+			);
+			expect(state.controller.stats().releaseRequests).toBe(1);
+			expect(state.controller.stats().releaseAttempts).toBe(2);
+			expect(state.controller.stats().releaseFailures).toBe(1);
+			expect(state.controller.stats().acknowledgedReleases).toBe(1);
+			expect(state.controller.stats().generationId).toBeNull();
+			// The snapshot commit already released the old generation in the worker.
+			expect(
+				state
+					.generationEvents()
+					.some(
+						(event) =>
+							event.event === 'released' &&
+							event.generationId === oldId &&
+							event.reason === 'snapshot-installed',
+					),
+			).toBe(true);
+			expect(state.generationEvents().at(-1)!.stats.resident).toBe(0);
 		} finally {
 			state.dispose();
 		}

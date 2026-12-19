@@ -28,13 +28,18 @@ import {
 
 type PublishedInline = Extract<CausticOutcome, { status: 'published' }>;
 
-export type CausticResidentPublished = Omit<PublishedInline, 'candidate'> & {
+export type CausticResidentPublished = Omit<PublishedInline, 'candidate' | 'reflectance'> & {
 	readonly generation: CausticGenerationDescriptor;
 };
 
 export type CausticResidentOutcome =
 	| CausticResidentPublished
 	| Exclude<CausticOutcome, { status: 'published' }>;
+
+/** Worker acknowledgement of one explicit generation release request. */
+export type CausticReleaseAck =
+	| { readonly acknowledged: true; readonly released: boolean }
+	| { readonly acknowledged: false; readonly reason: string };
 
 export type CausticGenerationEventKind = 'installed' | 'released' | 'rejected';
 
@@ -378,18 +383,22 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			uExpectedIdentity: reference.uExpectedIdentity,
 		};
 		const key = runtimeOptionsKey(options);
+		const isLive = () => entry.live && entries.get(entry.generationId) === entry;
 		const cached = entry.runtimes.get(key);
 		if (cached) {
 			if (!cached.provider.isAvailable()) return reject('q-provider-unavailable');
 			resolverHits++;
 			runtimeReuses++;
-			return { ok: true, runtime: cached };
+			return { ok: true, runtime: cached, isLive };
 		}
 		const runtime = buildRuntime(entry, options);
 		runtimeBuilds++;
 		if (!runtime || !runtime.provider.isAvailable()) return reject('q-provider-unavailable');
 		entry.runtimes.set(key, runtime);
-		return { ok: true, runtime };
+		// Every successful resolve is one hit; runtime-variant cache misses build a
+		// new variant but still preserve resolverCalls === resolverHits + rejections.
+		resolverHits++;
+		return { ok: true, runtime, isLive };
 	}
 
 	return {

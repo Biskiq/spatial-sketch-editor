@@ -2,7 +2,7 @@ import type { Object3D } from 'three';
 import { createOpticalCapture, type CaptureLease } from './capture';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { CausticJob } from '../g4/caustic-producer';
-import type { CausticResidentOutcome } from '../g4/resident-generation';
+import type { CausticReleaseAck, CausticResidentOutcome } from '../g4/resident-generation';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import {
 	opticalRequest,
@@ -600,24 +600,31 @@ export function createWorldOpticalQueries(
 	async function releaseCausticGeneration(
 		generationId: string,
 		at: Epoch = epoch,
-	): Promise<boolean> {
-		if (disposed) return false;
-		if (worker.snapshotId() === null || !resident()) return false;
+	): Promise<CausticReleaseAck> {
+		if (disposed) return { acknowledged: false, reason: 'disposed' };
+		if (worker.snapshotId() === null || !resident())
+			return { acknowledged: false, reason: 'worker-not-resident' };
 		try {
+			// A release targets whatever snapshot the worker now holds: generation IDs
+			// are unique per store attempt, so an old ID on a newer snapshot is safe.
+			const targetEpoch = sameEpoch(at, epoch) ? at : epoch;
 			const result = await product<CausticGenerationOutput & { stats?: unknown }>(
 				SCENE_RECIPES.causticGeneration,
-				at,
+				targetEpoch,
 				{
-					epoch: at,
+					epoch: targetEpoch,
 					operation: 'release',
 					generationId,
 				} satisfies CausticGenerationInput,
 				new AbortController().signal,
 				'release',
 			);
-			return result.released === true;
-		} catch {
-			return false;
+			return { acknowledged: true, released: result.released === true };
+		} catch (error) {
+			return {
+				acknowledged: false,
+				reason: error instanceof Error && error.message ? error.message : 'release-failed',
+			};
 		}
 	}
 
@@ -761,6 +768,16 @@ export function createWorldOpticalQueries(
 		dependencyKey: () => (settled?.status === 'installed' ? (lease?.dependency ?? null) : null),
 		/** The current accepted epoch (G3 hides a tile of any other). */
 		epoch: () => epoch,
+		/**
+		 * Identity of the live worker realm and accepted snapshot that owns resident
+		 * products; null when residency is lost (crash, on-demand restore pending,
+		 * invalidation or passive fallback).
+		 */
+		residencyKey: () => {
+			if (!resident() || !leased) return null;
+			const stats = worker.stats();
+			return `${stats.realm}:${stats.acceptedRealm}:${leased.generation}:${leased.snapshotId}`;
+		},
 		invalidate,
 		stats: () => {
 			const bounded = worker.stats();

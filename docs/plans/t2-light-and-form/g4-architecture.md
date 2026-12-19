@@ -705,11 +705,21 @@ The scene host owns the caustic generation store; main owns only descriptors and
   drops the entry, invalidates cached providers and runtimes, and the client/binding releases the
   shared capacity charge. Epoch and identity are checked at install and resolve; an obsolete
   reference fails closed to the no-G4 baseline with explicit labels and cannot publish light.
-- Publication builds are memoized by request, generation, view and presentation identity, and
-  memo reuse re-checks generation liveness first. The resident publication is charged to the
-  shared capacity ledger at the descriptor residency size. Transport shading is memoized by roots
-  revision, all shading-input material revisions, D1 serial and reflectance, shared by the
-  controller and G3 stage; material and D1 edits invalidate by key change.
+  Resolved resident liveness is re-checked across cooperative yields and pass boundaries: a
+  release mid-tile aborts the trace instead of mixing post-release fallback samples into a later
+  pass. Worker realm/snapshot loss invalidates the controller's current generation immediately,
+  releases the binding capacity lease and triggers on-demand regeneration on the new realm;
+  `binding.current()` re-checks installed liveness before the next reconciliation. Controller
+  telemetry separates logical invalidation from worker acknowledgement and retries unacknowledged
+  release IDs when the transport is ready.
+- Publication builds are memoized by request, generation, view and presentation identity
+  (including `identity.spectralFirst`), and memo reuse re-checks generation liveness first. The
+  memo key is a non-stringifying digest over every publication input, so in-place mutations
+  invalidate exactly without per-frame `JSON.stringify` allocations; `publish(null)` clears the
+  memo. The resident publication is charged to the shared capacity ledger at the descriptor
+  residency size. Transport shading is memoized by roots revision, all shading-input material
+  revisions, D1 serial and reflectance, shared by the controller and G3 stage; material and D1
+  edits invalidate by key change, with reusable lookup maps and a per-material digest on hits.
 - Transfer telemetry records per-producer binary page bytes in production and additionally
   DEV-only JSON-schema byte counts so descriptor/reference transfers are visible. The transfer
   rule remains: renderers receive fresh transfer buffers, never live engine arrays; resident

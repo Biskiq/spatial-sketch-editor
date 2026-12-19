@@ -313,7 +313,6 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 					sourcesKey: produced.sourcesKey,
 					generation: descriptor,
 					identity: produced.identity,
-					reflectance: produced.reflectance,
 					casterKey: produced.casterKey,
 					maxCasterRoughness: produced.maxCasterRoughness,
 					report: produced.report,

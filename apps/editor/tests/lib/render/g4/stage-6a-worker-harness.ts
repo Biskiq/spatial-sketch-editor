@@ -18,6 +18,7 @@ import { createCausticController } from '$lib/render/g4/caustic-controller';
 import type { CausticBudget } from '$lib/render/g4/caustic-producer';
 import type { CausticGenerationEvent } from '$lib/render/g4/resident-generation';
 import { createCausticPublicationBinding } from '$lib/render/g4/publication-binding';
+import type { OpticalCapacity } from '$lib/render/optics/capacity';
 import { lambert } from '../diffuse/fixtures';
 
 const COS45 = Math.SQRT1_2;
@@ -82,7 +83,10 @@ function world() {
 	return { root, floor, floorMaterial, mirror, mirrorMaterial, sources, reflectance };
 }
 
-export function setup(budget: Partial<CausticBudget> = SMALL_BUDGET) {
+export function setup(
+	budget: Partial<CausticBudget> = SMALL_BUDGET,
+	options: { readonly capacity?: OpticalCapacity } = {},
+) {
 	const scene = world();
 	const workers: SceneWorker[] = [];
 	class StubWorker extends SceneWorker {
@@ -128,6 +132,7 @@ export function setup(budget: Partial<CausticBudget> = SMALL_BUDGET) {
 	const clears: string[] = [];
 	const binding = createCausticPublicationBinding({
 		surface: 'stage',
+		...(options.capacity ? { capacity: options.capacity } : {}),
 		consumer: {
 			install: (publication) => installs.push(publication.version),
 			clear: (reason) => clears.push(reason),

@@ -942,7 +942,12 @@ export function buildCausticTraceRuntime(
 export type CausticTraceRuntime = ReturnType<typeof buildCausticTraceRuntime>;
 
 export type CausticTraceResolution =
-	| { readonly ok: true; readonly runtime: CausticTraceRuntime }
+	| {
+			readonly ok: true;
+			readonly runtime: CausticTraceRuntime;
+			/** Resident generation liveness re-checked by the trace across passes. */
+			readonly isLive?: () => boolean;
+	  }
 	| { readonly ok: false; readonly reason: string };
 
 export type CausticTraceReferenceResolver = (
