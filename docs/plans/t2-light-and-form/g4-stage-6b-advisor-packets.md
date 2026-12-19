@@ -13,12 +13,12 @@ The earlier [G4 packets](./g4-advisor-packets.md) are historical, and these do n
 
 | Packet | Status | Priority | Expected value | Decisions it informs |
 | --- | --- | --- | --- | --- |
-| [A · Refractive ownership between a retained diffuse solve and caustic transport](#packet-a--refractive-ownership-between-a-retained-diffuse-solve-and-caustic-transport) | Dispatched | 1 | High: product policy P1 makes dielectric casters mandatory; cross-system correctness | WS1 design; R7; `L Q S⁺ Q` disposition; raster shadow consistency |
-| [B · Qualifying a reconstructed caustic field at production scale](#packet-b--qualifying-a-reconstructed-caustic-field-at-production-scale) | Dispatched | 1 | High: the spatial gate is unverified at production scale; the guard measures disagreement, not accuracy | WS6 measurement and selection; adaptive-receiver wiring; guard replacement |
-| [C · Selecting a shared optical memory budget, efficient retention and cooperative scheduling](#packet-c--selecting-a-shared-optical-memory-budget-efficient-retention-and-cooperative-scheduling) | Ready to dispatch | 1 | High: product policy P2 makes the budget evidence-selected, and P6 sets responsiveness targets the current phases miss | WS5 design; the [§5.4 selection protocol](./g4-stage-6b.md#54-capacity-selection-protocol); R3, R6, R9; U9, U11 evidence; Grand Hall admission |
+| [A · Refractive ownership between a retained diffuse solve and caustic transport](#packet-a--refractive-ownership-between-a-retained-diffuse-solve-and-caustic-transport) | Answered; [adjudicated](./g4-stage-6b-adjudication.md#packet-a--refractive-ownership) | 1 | High: product policy P1 makes dielectric casters mandatory; cross-system correctness | WS1 design; R7; `L Q S⁺ Q` disposition; raster shadow consistency |
+| [B · Qualifying a reconstructed caustic field at production scale](#packet-b--qualifying-a-reconstructed-caustic-field-at-production-scale) | Answered; [adjudicated](./g4-stage-6b-adjudication.md#packet-b--production-scale-reconstruction) | 1 | High: the spatial gate is unverified at production scale; the guard measures disagreement, not accuracy | WS6 measurement and selection; adaptive-receiver wiring; guard replacement |
+| [C · Selecting a shared optical memory budget, efficient retention and cooperative scheduling](#packet-c--selecting-a-shared-optical-memory-budget-efficient-retention-and-cooperative-scheduling) | Answered; [adjudicated](./g4-stage-6b-adjudication.md#packet-c--shared-capacity-retention-and-scheduling) | 1 | High: product policy P2 makes the budget evidence-selected, and P6 sets responsiveness targets the current phases miss | WS5 design; the [§5.4 selection protocol](./g4-stage-6b.md#54-capacity-selection-protocol); R3, R6, R9; U9, U11 evidence; Grand Hall admission |
 
-Packets A and B are recorded here as dispatched. Product policy adopted after dispatch
-([brief §1](./g4-stage-6b.md#1-product-policy-for-stage-6b)) governs their adjudication.
+Product policy ([brief §1](./g4-stage-6b.md#1-product-policy-for-stage-6b)) governs the
+adjudication of all three.
 
 **Not consulted.** These have no packet, because the contracts or ordinary engineering settle them:
 
