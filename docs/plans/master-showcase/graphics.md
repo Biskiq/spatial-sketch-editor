@@ -28,6 +28,8 @@ The first three are task choices. Visit and Photograph are named actions. Calibr
 
 ## Scheduling and correctness
 
+[The edit matrix](editing.md) determines affected work. Keep the accepted 6b scheduling, priorities and capacity obligations. Apply the following only within those constraints.
+
 - On a gesture, acknowledge immediately with the exact proposal outline and measured values. Coalesce to the latest token. Protect input, ink, visible upload and primary draw before light refinement. Bound work by observed frame slack and memory reservations. During an explicit cheap reading, invalidate affected products immediately and defer rebuilding until demanded. Avoid running the suppressed solve invisibly.
 - On release, dispatch one F4 intent. A valid edit can be accepted before lighting completes. Withdraw invalid light on the first affected draw. Install complete current coarse coverage, then coherent refinements. A blocked source can never hang around as “refining”. Restore a still-valid lease on Escape. Verify Save during settling, then cold reopen in Rendered without visiting a cheap mode first.
 - Pass desired quality and purpose into the existing per-Canvas scheduler. Key products by physical dependencies, algorithm, representation, achieved error and coverage, view where needed, accepted identity, token and device generation. Reuse only on a proved match. A display change reuses transport. A change in physical footprint may require replay. Reset temporal samples and cancel obsolete jobs on incompatible transitions. No mixed generations of coupled D1/G4. Do not evict a physical blocker to meet a draw budget.

@@ -1,6 +1,6 @@
 # What we inherit
 
-[Programme](README.md) · [Reconciliation](#before-dispatch) · [First milestone](first.md)
+[Programme](README.md) · [Capability adoption](adoption.md) · [Reconciliation](#before-dispatch) · [First milestone](first.md)
 
 **Planning cut [398202d2c](https://github.com/Biskiq/spatial-sketch-editor/tree/398202d2cf04a1ae4530620d61ec9865fbab8804), #624.** This is a repository and evidence audit, with no new device runs or World measurements. Assume successful G4 for the roadmap. Never use that assumption as a passed test. The table carries forward [the earlier audit](https://github.com/Biskiq/spatial-sketch-editor/blob/398202d2cf04a1ae4530620d61ec9865fbab8804/docs/plans/master-showcase/baseline.md) and its pinned evidence, including reports whose runners have since retired. [Factory 15855ec](https://github.com/Biskiq/3d-asset-factory/blob/15855ec20f6788365331f4f0e668f1609f1e6f75/docs/research/codevember-2026-retention-plan.md#2-suspension-and-resumption-point) remains the suspension record. Landed means present on the cut. Qualified applies only to the tested witness. A proposed interaction or open branch earns neither.
 
@@ -43,7 +43,15 @@ Require the [programme register](../t2-light-and-form/g4-programme.md#research-c
 
 Only the WebGL2 arm is superseded, including forced runs, cross-backend comparisons, dual pressure and visual matrices. Preserve all independently required WebGPU, simulation, safety, content and statistical evidence. Apply [retirement](graphics.md#retire-the-fallback) to any work already in flight.
 
-**Concurrent work to reconcile.** [WS0 #625](https://github.com/Biskiq/spatial-sketch-editor/pull/625) was open at review. Its [candidate report](https://github.com/Biskiq/spatial-sketch-editor/blob/0aa5c9819bff7b9f343f118b44abf684472c1020/docs/qa/g4-stage-6b/README.md) describes 960 × 600 Stage and no-Experience Preview observations. These cannot qualify a directed visit, a 720p budget or final caustic presentation. The candidate M2 wrapper and default runner request both backends. Do not use those defaults. For an authorized replay on that revision use the [runner](https://github.com/Biskiq/spatial-sketch-editor/blob/0aa5c9819bff7b9f343f118b44abf684472c1020/apps/editor/tests/e2e/g4-stage-6b/mounted.mjs) with a fresh output directory and explicit final argument `webgpu`, retaining floor verification and run metadata. Reconcile its actual landing, runbook, gate assertions and register. Keep earlier captures as history.
+### Supplemental audit at 455bdc395
+
+Main through [#627](https://github.com/Biskiq/spatial-sketch-editor/pull/627) advances three inputs to the original cut. The reports retain their own run commits and branch-time status. This audit checked the landed records, without rerunning their workloads.
+
+- [WS0, #625](https://github.com/Biskiq/spatial-sketch-editor/blob/455bdc395e673424dc3431e59a703b44500628f5/docs/qa/g4-stage-6b/README.md) regenerated the exhibition run from `c6c1015ec`. Its historical mixed-backend 248/252 count cannot certify WebGPU. On WebGPU the return-to-base burst lacked a new final G3 pass and a visible overlay, with no new request during observation. Track dielectric withholding, metal-only root closure refusal, colliding source identities and graded-frame convergence separately. Preserve explicit `webgpu` selection, fresh output and floor verification on the reconciled runner.
+- [WS3, #627](https://github.com/Biskiq/spatial-sketch-editor/blob/455bdc395e673424dc3431e59a703b44500628f5/docs/qa/g4-stage-6b/ws3-evidence.md) lands resident worker generations, publication by reference, shading reuse and release handling. Its in-process worker evidence establishes a boundary for reuse. It cannot close the live WS0 failure or prove device capacity. Carry [current-demand recovery](editing.md#implementation-sequence) into WS4 reconciliation.
+- [WS6-measure, #628](https://github.com/Biskiq/spatial-sketch-editor/blob/455bdc395e673424dc3431e59a703b44500628f5/docs/qa/g4-stage-6b/ws6-measure/README.md) uses the production bandwidth schedule after review. Use the corrected phase sweep, calibration and heap probe. Discard the earlier fixed-kernel stall diagnosis. Route the [spatial and memory failures](transport.md#before-accepting-a-focused-feature) through WS5 and WS6-correct before sizing an exhibit.
+
+At this cut WS1, WS2, WS4, WS5, WS6-correct, WS8 and final WS7 still need landing and evidence checks. Follow their actual dependency order. Inspect successor fixes before commissioning any duplicate work.
 
 ## Before dispatch
 

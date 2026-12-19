@@ -105,3 +105,113 @@ assert.equal(new Set(traces.map(t=>t.events.join('/'))).size,6);
 assert.equal(new Set(traces.map(t=>t.events[0]+'/H→E')).size,3);
 show('distinct Gate outcomes',traces.length);
 console.table(values);
+
+// Small counterexamples used to choose early experiments. All output is synthetic.
+const adverse = {};
+const note = (name,x) => { adverse[name] = Number(x.toPrecision(9)); };
+const rad = degrees => degrees*PI/180;
+const eastRun = 7.9;
+const gateN = 3.42-eastRun*Math.tan(rad(20));
+const gateY = eastRun*Math.tan(rad(18))/cos(rad(20));
+// Inward signed distances to the three lines bounding the clear opening.
+const clearance = Math.min(gateN-.22,gateY-2.58,
+  (1-(gateN-.22)/.84-(gateY-2.58)/.44)/hypot(1/.84,1/.44));
+// Conservative bound for intersection shift on x=-6 of any ray in a 0.27° cone.
+// At distance L the endpoints differ by at most chord. Project back to plane.
+const mu = cos(rad(20))*cos(rad(18)), chord = 2*sin(rad(.27)/2);
+const gateSpread = eastRun/mu*chord*(1+1/(mu-chord));
+assert.ok(clearance>gateSpread);
+note('gate centre clearance mm',1000*clearance);
+note('disc bound mm',1000*gateSpread);
+const reverseY=1.22*1.9/(1.9+4.72);
+assert.ok(reverseY>.22);
+note('reverse sill clearance mm',1000*(reverseY-.22));
+note('B depression deg',Math.atan2(1.46,hypot(6.54-4.30,3.26-3.05))*180/PI);
+close(9*.22+8*.025+2*.12,2.42);
+close((2.4-.24-.22)/7,.27714285714285714);
+
+// Reciprocal unit-area chain. A perturbation of one source affects distant sites.
+// Independent dense elimination compared with a converged series of bounces.
+const N=24, rho=.98;
+const exchange=Array.from({length:N},(_,i)=>Array.from({length:N},(_,j)=>
+  (Number(j===Math.max(0,i-1))+Number(j===Math.min(i+1,N-1)))*rho/2));
+const rhs=exchange.map((_,i)=>Number(i===0));
+const aug=exchange.map((row,i)=>[...row.map((f,j)=>Number(i===j)-f),rhs[i]]);
+for(let i=0;i<N;i++){
+  const pivot=aug[i][i];
+  assert.ok(pivot>0);
+  aug[i]=aug[i].map(v=>v/pivot);
+  for(let j=0;j<N;j++) if(i!==j) {
+    const factor=aug[j][i];
+    aug[j]=aug[j].map((v,k)=>v-factor*aug[i][k]);
+  }
+}
+const full=aug.map(row=>row[N]);
+let iter=rhs;
+for(let step=0;step<1600;step++){
+  iter=add(rhs,exchange.map(row=>row.reduce((s,f,j)=>s+f*iter[j],0)));
+}
+iter.forEach((v,i)=>close(v,full[i]));
+close(full.reduce((a,b)=>a+b),1/(1-rho));
+const beyond=full.slice(5).reduce((a,b)=>a+b)/50;
+assert.ok(beyond>.30);
+note('change beyond four links %',100*beyond);
+
+// A periodic component at 4 Hz is below the 30 fps Nyquist limit, yet vanishes
+// at all 16 stored phases AND all their midpoints on an 8 s loop.
+const slope=t=>.04*sin(2*PI*4*t);
+for(let j=0;j<=32;j++)close(slope(j/4),0);
+const s=slope(1/16), waterIOR=1.333;
+close(s,.04);
+const reflected=2*s/(1-s*s);
+const transmitted=depth*Math.tan(Math.atan(s)-Math.asin(s/hypot(1,s)/waterIOR));
+note('reflection miss at 1 m, mm',1000*reflected);
+note('refraction miss at 160 mm, mm',1000*transmitted);
+assert.ok(reflected>.080 && transmitted>.0015);
+// At a trough h=-a*cos(kx) the bottom map x+(d+h)*tan(theta_t)
+// has derivative 1+(d-a)*(1-1/n)*a*k², positive. At the crest it can fold.
+const k2=2*PI/.03, amp=.14/k2;
+const slopeToBed=(1-1/waterIOR)*amp*k2*k2;
+const jac=1-(depth+amp)*slopeToBed;
+const footprint=u=>{
+  const h=amp*cos(k2*u), grad=-amp*k2*sin(k2*u);
+  return u+(depth+h)*Math.tan(Math.atan(grad)-Math.asin(grad/hypot(1,grad)/waterIOR));
+};
+close((footprint(1e-7)-footprint(-1e-7))/2e-7,jac,1e-8);
+assert.ok(jac<0 && 1+(depth-amp)*slopeToBed>0);
+note('bed derivative at crest',jac);
+note('fold control temporal Hz',sqrt((g*k2+.072*k2**3/1000)*Math.tanh(k2*depth))/(2*PI));
+
+// Three collinear contributors above one floor. Transparent cover arrests rain,
+// yet a pair of separated panes transmits direct light. A leaf crosses between
+// endpoints and the clear glass underneath it remains an independent blocker.
+const exposed=(u,roof)=>{
+  const leaf=Math.abs(.4*(2*u-1))<.01;
+  return {first:leaf?'leaf':roof?'glass':'floor', light:leaf?0:roof?T*T:1};
+};
+assert.deepEqual(exposed(0,true),exposed(1,true));
+assert.equal(exposed(.5,true).first,'leaf');
+assert.equal(exposed(.5,true).light,0);
+assert.equal(exposed(1,true).first,'glass');
+assert.equal(exposed(1,false).first,'floor');
+
+// Hypothetical simultaneous allocation, not a device measurement.
+const MiB=2**20;
+const frame=1280*720*8, pcm=48000*131*2*4, maps=bytes;
+const old=maps+frame*2, replacement=maps+frame*2;
+const transfer=2048**2*4;
+const overlap=old+replacement+transfer+pcm;
+note('overlap MiB',overlap/MiB);
+note('naive largest isolated group MiB',Math.max(old,replacement,pcm,transfer)/MiB);
+assert.ok(overlap>2*Math.max(old,replacement,pcm,transfer));
+
+// The unwrapped half-open interval [previous,next) crosses cycle 960 once.
+const events=[959,960,964];
+const crossings=(a,b)=>events.filter(t=>a<=t && t<b);
+assert.deepEqual([...crossings(958,960),...crossings(960,960),...crossings(960,964)],[959,960]);
+assert.equal(events.filter(t=>958<=t && t<=960).length+events.filter(t=>960<=t && t<=964).length,4);
+const frameTicks=4;
+// An effect checking for equality with the frame time would miss tick 959.
+assert.ok(959%frameTicks!==0);
+note('impact tick rounded at 120 Hz',Math.round(flight*120));
+console.table(adverse);

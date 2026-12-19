@@ -28,15 +28,15 @@ The creator makes these encounters by fitting a real joint, picking two lamps, g
 
 ### How to use this design
 
-Begin with [execution and readiness](execution.md). The [roadmap](roadmap.md) owns the creative sequence. The specifications below resolve the earlier research alternatives for this production. They are proposals wherever they extend a landed contract.
+Start with [the first finished pair](first.md#the-first-picture), [execution and readiness](execution.md) and the [capability adoption map](adoption.md). The [roadmap](roadmap.md) owns the creative sequence. The specifications below resolve the earlier research alternatives for this production. They are proposals wherever they extend a landed contract.
 
 | Question | Owning design |
 | --- | --- |
-| How does a creator do it? | [Stage, controls and three wireframes](instruments.md) · [Adoption and Observatory](product.md) · [Shared operations and correspondence](foundations.md) |
+| How does a creator do it? | [Stage, controls and three wireframes](instruments.md) · [Adoption and Observatory](product.md) · [Shared operations and correspondence](foundations.md) · [Composition and transfer](creation.md) |
 | What is built and fitted? | [Construction](construction.md) · [Landscape and moving parts](site.md) · [Objects, rights and Factory](assets.md) · [Material book](materials.md) |
-| What moves and what light can survive? | [Time, rain, water and growth](dynamics.md) · [Optical ownership](transport.md) · [Graphics and photography](graphics.md) |
+| What moves and what light can survive? | [Time, rain, water and growth](dynamics.md) · [Optical ownership](transport.md) · [Graphics and photography](graphics.md) · [What survives an edit](editing.md) |
 | How does a visitor act, listen and return? | [Experience and conditional paths](experience.md) · [Sound](sound.md) · [Private edition](delivery.md) |
-| How is a claim earned? | [Qualification](qualification.md) · [Independent calculations](calculations.md) · [Inspected mechanisms](sources.md) · [Review and continuation](review.md) |
+| How is a claim earned? | [Qualification](qualification.md) · [Verification scope](qualification.md#choose-the-proof-before-running-it) · [Independent calculations](calculations.md) · [Inspected mechanisms](sources.md) · [Review and continuation](review.md) |
 
 ## The house
 
@@ -122,7 +122,7 @@ Use the [six Romantic Artisan plates](https://github.com/Biskiq/3d-asset-factory
 | View / portfolio piece | Eye east, north, height · initial framing | Direct the eye · reject the take if… |
 | --- | --- | --- |
 | **A · The interval** · opening still, 3∶2 | 5.38, 5.68, 0.98. Aim just between fingertips and keyboard. Begin around 34° vertical FOV, tune on the actual cast. | Bronze fills the lower left. Leave a visible gap of roughly a tenth of the frame to the keys. Reject if a bar, caption or shallow focus bridges the gap or hides the keys. |
-| **B · The empty seat** · 16∶9 room portrait and matched triptych | 3.26, 6.54, 1.46. Level into the room at about 48°. Step inside if the jamb eats the window. | Small dark seat against the parquet, lid clear of the pendant, one diagonal from right. Reject a clipped white arch, a chandelier tangent, parallel ruler-straight props or any floating foot. |
+| **B · The empty seat** · 16∶9 room portrait and matched triptych | 3.26, 6.54, 1.46. Start about 14° down at 48° vertical. Compare stepping back in [the first pair](first.md#the-first-picture) before registration. | Small dark seat against the parquet, lid clear of the pendant, one diagonal from right. Reject a clipped white arch, a chandelier tangent, parallel ruler-straight props or any floating foot. |
 | **C · The reading glass** · 8–12 s close study | 1.68, 1.22, 1.13. Look obliquely along the ledge, then frame the ruling and receiver together, about 25°. | Hold the object, distorted line and free pool of light in one picture. Reject a glint that moves only with the eye, an overexposed white blob or a pattern visible only in a difference image. |
 | **D · Borrowed light** · two-level reveal | 7.8, 1.24, 1.48, about 55°, toward underside and upper rail. Companion View above the bridge, clear of the guard. | Read warm reveal, shadow under slab, then high opening. Reject a black lower storey, a camera through a floor, or a lighting change caused by turning away. |
 | **E · The last window** · closing still and quiet hold | −4.72, 2.48, 1.22. Look just north of the arch, about 45°. Stand in the court, with a near pier just in frame if possible. | Arch on the right, stool against warm floor, one tall broken return on the flags. Reject a second perfect window on the ground, solid white glass or a glow unrelated to the practical. |
