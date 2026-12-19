@@ -59,12 +59,10 @@ export function createCausticController(options: {
 	let running: AbortController | null = null;
 	let current: {
 		readonly key: string;
-		/** Accepted epoch and capture the result belongs to. */
-		readonly scope: string;
 		readonly request: CausticStageRequest;
 	} | null = null;
-	/** After a D1-superseded update, wait for D1 to settle again (no hot retry). */
-	let retryAfterSerial: number | null = null;
+	/** After a D1-superseded or rejected update, wait for D1 to settle anew (no hot retry). */
+	let retryAfter: { readonly serial: number; readonly key: string } | null = null;
 	let starts = 0;
 	let published = 0;
 	let absent = 0;
@@ -105,7 +103,7 @@ export function createCausticController(options: {
 		};
 	}
 
-	function start(nextKey: string, scope: string, job: CausticJob, serial: number): void {
+	function start(nextKey: string, job: CausticJob, serial: number): void {
 		stop();
 		const controller = new AbortController();
 		running = controller;
@@ -126,7 +124,7 @@ export function createCausticController(options: {
 				if ('report' in outcome) lastReport = outcome.report;
 				if (outcome.status === 'published') {
 					published++;
-					current = { key: nextKey, scope, request: requestOf(outcome, sceneRevision) };
+					current = { key: nextKey, request: requestOf(outcome, sceneRevision) };
 					options.invalidate();
 				} else if (outcome.status === 'absent') absent++;
 				else if (outcome.status === 'withheld') withheld++;
@@ -136,13 +134,21 @@ export function createCausticController(options: {
 				else {
 					superseded++;
 					// Retry on this key once D1 settles anew (a skylight solve took priority).
-					retryAfterSerial = serial;
+					retryAfter = { serial, key: nextKey };
 					key = null;
 				}
 			},
 			() => {
 				if (running === controller) running = null;
+				if (disposed || controller.signal.aborted || key !== nextKey) {
+					staleRejected++;
+					return;
+				}
 				cancelled++;
+				// Worker crash or transport rejection: clear key so recovery retries cleanly
+				// once D1 resettles, even when all dependency keys are unchanged.
+				retryAfter = { serial, key: nextKey };
+				key = null;
 			},
 		);
 	}
@@ -153,23 +159,31 @@ export function createCausticController(options: {
 			if (disposed) return null;
 			const d1 = options.settled();
 			const dependency = options.client.dependencyKey();
-			const scope = JSON.stringify([epochKey(options.client.epoch()), dependency]);
-			// While D1 re-solves (a pause, a view replan) the result stays shown only on
-			// the accepted epoch and capture it was produced for: never wrong-epoch light.
-			const held = () => (current && current.scope === scope ? current.request : null);
-			if (!d1 || dependency === null) return held();
-			if (retryAfterSerial !== null && d1.serial === retryAfterSerial) return held();
-			retryAfterSerial = null;
-			const shading = transportShading(participants(options.roots()), d1);
+			if (!d1 || dependency === null) {
+				// Fail closed immediately across unsettled D1 transitions and capture drops,
+				// aborting any obsolete in-flight caustic job.
+				stop();
+				current = null;
+				key = null;
+				retryAfter = null;
+				return null;
+			}
 			const epoch = options.client.epoch();
+			const scope = JSON.stringify([epochKey(epoch), dependency]);
+			const shading = transportShading(participants(options.roots()), d1);
 			const nextKey = JSON.stringify([scope, d1.sources.key, shading.key]);
+			if (retryAfter !== null) {
+				if (d1.serial === retryAfter.serial && nextKey === retryAfter.key) {
+					return current && current.key === nextKey ? current.request : null;
+				}
+				retryAfter = null;
+			}
 			if (nextKey !== key) {
 				key = nextKey;
 				// Strict valid→invalid: the old layer is withheld at once.
 				current = null;
 				start(
 					nextKey,
-					scope,
 					{
 						revision: `${epochKey(epoch)}|${dependency}`,
 						sources: d1.sources,
@@ -205,6 +219,7 @@ export function createCausticController(options: {
 			stop();
 			current = null;
 			key = null;
+			retryAfter = null;
 		},
 	};
 }

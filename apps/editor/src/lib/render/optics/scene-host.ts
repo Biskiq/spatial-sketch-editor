@@ -210,7 +210,10 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 	async function causticProduct(context: BoundedProductContext): Promise<void> {
 		const { epoch, job } = input<CausticInput>(context);
 		const previous = causticRunning;
-		if (previous) previous.stopped = true;
+		if (previous) {
+			previous.stopped = true;
+			diffuse.cancel(previous.id);
+		}
 		let settle!: () => void;
 		const token = {
 			id: context.token.id,

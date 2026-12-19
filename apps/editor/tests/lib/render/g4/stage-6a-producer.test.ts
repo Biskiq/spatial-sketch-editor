@@ -6,9 +6,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	produceCaustic,
+	type CausticD1Host,
 	type CausticOutcome,
 	type CausticReleaseState,
 } from '$lib/render/g4/caustic-producer';
+import type { DiffuseJob } from '$lib/render/diffuse/host';
 import { CAUSTIC_MODES, selectCausticModes } from '$lib/render/g4/caustic-modes';
 import { ANALYTIC_CAUSTIC_FLUX, mirrorScene, type MirrorSceneOptions } from './stage-6a-fixtures';
 
@@ -127,7 +129,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expect(floorFlux(outcome)).toBeCloseTo(variability.meanFlux, 6);
 		expect(outcome.report.reconstruction).toMatchObject({
 			selected: 'neumann-diffusion',
-			reason: 'neumann-within-u2',
+			reason: 'neumann-identity-disagreement-within-bound',
 			bound: 0.08,
 		});
 		expect(outcome.report.reconstruction!.patchRelativeL1).toBeLessThanOrEqual(0.08);
@@ -144,7 +146,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expectReleased(released);
 	}, 120_000);
 
-	it('falls back to identity where Neumann patch bias exceeds the U2 bound, conserving flux', async () => {
+	it('falls back to identity where Neumann-vs-identity patch disagreement exceeds bound, conserving flux', async () => {
 		const fixture = await settled();
 		const { outcome, released } = await run(fixture, { ...SMALL, rootsPerReplicate: 512 });
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
@@ -152,7 +154,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expect(reconstruction.patchRelativeL1).toBeGreaterThan(0.08);
 		expect(reconstruction).toMatchObject({
 			selected: 'identity',
-			reason: 'neumann-patch-bias-excessive',
+			reason: 'neumann-identity-disagreement-exceeds-bound',
 		});
 		expect(outcome.report.labels).toContain('reconstruction-identity-fallback');
 		expect(floorFlux(outcome)).toBeCloseTo(outcome.report.variability!.meanFlux, 6);
@@ -277,5 +279,70 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 			4 * perSource.sun!.standardError,
 		);
 		expectReleased(released);
+	}, 60_000);
+
+	it('short-circuits before Phases 1 and 2 when already stopped', async () => {
+		const fixture = await settled();
+		const { outcome, released, phases } = await run(fixture, SMALL, { stopped: () => true });
+		expect(outcome).toMatchObject({ status: 'cancelled', reason: 'cancelled' });
+		expect(phases).toEqual([]);
+		expect(released).toEqual([]);
+	});
+
+	it('keeps ordinary closure available during a restorable coupled D1 solve and never restores stale previous over a superseding D1 job', async () => {
+		const fixture = await settled();
+		const epoch = fixture.epoch();
+		const ordinaryClosureBefore = fixture.host.closure(epoch, fixture.sources.key);
+		expect(ordinaryClosureBefore).not.toBeNull();
+
+		let capturedCoupledJob: DiffuseJob | null = null;
+		let closureChecksDuringCoupled = 0;
+		let closureNullDuringCoupled = 0;
+
+		const observingHost: CausticD1Host = {
+			busy: () => fixture.host.busy(),
+			closure: (e, s) => fixture.host.closure(e, s),
+			patches: (e, s) => fixture.host.patches(e, s),
+			run: async (id, e, job) => {
+				capturedCoupledJob = job;
+				const promise = fixture.host.run(id, e, job);
+				// Immediately after starting the restorable coupled solve, closure() must stay live.
+				while (fixture.host.busy()) {
+					closureChecksDuringCoupled++;
+					if (fixture.host.closure(e, fixture.sources.key) === null) closureNullDuringCoupled++;
+					await new Promise((resolve) => setTimeout(resolve, 0));
+				}
+				return promise;
+			},
+		};
+
+		const outcome = await produceCaustic(
+			fixture.world.scene,
+			observingHost,
+			2,
+			epoch,
+			fixture.causticJob(SMALL),
+			() => false,
+		);
+		expect(outcome.status).toBe('published');
+		expect(closureChecksDuringCoupled).toBeGreaterThan(0);
+		expect(closureNullDuringCoupled).toBe(0);
+		expect(capturedCoupledJob).not.toBeNull();
+
+		// Now overlap a restorable coupled D1 solve with a superseding skylight D1 job:
+		// the cancelled coupled solve must NOT overwrite `solved` with stale `previous`.
+		const pCoupled = fixture.host.run(10, epoch, capturedCoupledJob!);
+		const supersedingSources = { ...fixture.sources, key: 'sun-superseding' };
+		const pSuperseding = fixture.host.run(11, epoch, {
+			...fixture.d1Job(),
+			sources: supersedingSources,
+		});
+		// Once the non-restorable superseding job takes ownership, old closure is immediately withheld.
+		expect(fixture.host.closure(epoch, fixture.sources.key)).toBeNull();
+		const [coupledOutcome, supersedingOutcome] = await Promise.all([pCoupled, pSuperseding]);
+		expect(coupledOutcome.status).toBe('cancelled');
+		expect(supersedingOutcome.status).toBe('published');
+		expect(fixture.host.closure(epoch, supersedingSources.key)).not.toBeNull();
+		expect(fixture.host.closure(epoch, fixture.sources.key)).toBeNull();
 	}, 60_000);
 });

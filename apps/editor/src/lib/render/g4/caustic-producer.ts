@@ -567,9 +567,11 @@ function planFor(
 }
 
 /**
- * Patch-level relative L1 between two fields: where Neumann moves flux
- * across D1 patches by more than U2's L1 bound, its bias is excessive for
- * this footprint and the unbiased identity estimator is selected.
+ * Patch-level relative L1 disagreement between the Neumann and identity
+ * estimators on D1 patches: where Neumann moves flux across D1 patches by more
+ * than `U2_L1_BOUND` relative to identity, the guard falls back to the
+ * conservative identity estimator. This is an estimator-disagreement guard
+ * (`neumann` vs `identity`), not a proof of U2 ground-truth error.
  */
 function patchRelativeL1(
 	a: ReconstructedReceiverField,
@@ -596,7 +598,7 @@ function patchRelativeL1(
 	return total > 0 ? diff / total : 0;
 }
 
-/** U2's normalized L1 shape bound (programme spatial-resolution row); reused, not new. */
+/** Patch-level relative L1 estimator-disagreement threshold (reuses U2's 0.08 bound). */
 export const U2_L1_BOUND = 0.08;
 
 function fieldBytes(field: ReconstructedReceiverField): number {
@@ -693,6 +695,7 @@ export async function produceCaustic(
 	};
 
 	if (!scene.current(epoch)) return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
+	if (stopped()) return cancelled();
 	const shading = new Map(job.shading);
 
 	// 1 · Admission.
@@ -713,6 +716,9 @@ export async function produceCaustic(
 	sourceIds = admitted.map((s) => s.sourceId);
 	if (admitted.length === 0) return refuse('absent', 'no-transported-source');
 	phase('admission');
+	if (halted()) return cancelled();
+	await yieldTask();
+	if (halted()) return cancelled();
 
 	// 2 · Receivers on real V1 charts, coarsened under the leaf budget.
 	const patchSizeM = job.options.patch ?? 0.5;
@@ -742,6 +748,8 @@ export async function produceCaustic(
 		if (halted()) return cancelled();
 	}
 	if (!built) return refuse('withheld', 'receiver-leaf-budget-exceeded');
+	await yieldTask();
+	if (halted()) return cancelled();
 	const { mesh, patchBindings, leafPatchKeys } = built;
 	const leaves = mesh.cells.filter((cell) => cell.isLeaf);
 	const domain = createAcceptedDomain(snapshot, {
@@ -771,6 +779,8 @@ export async function produceCaustic(
 		rules: planarResolverRules(mesh, patchBindings),
 	});
 	phase('receivers');
+	if (halted()) return cancelled();
+	await yieldTask();
 	if (halted()) return cancelled();
 
 	// 3 · Forward transport, sliced and ledger-reserved.
@@ -882,8 +892,10 @@ export async function produceCaustic(
 		}
 		phase('forward');
 		if (halted()) return cancelled();
+		await yieldTask();
+		if (halted()) return cancelled();
 
-		// 4 · Reconstruction: Neumann, or identity where its patch-level bias is excessive.
+		// 4 · Reconstruction: Neumann, or identity when patch-level Neumann-vs-identity disagreement exceeds bound.
 		const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
 		// Note 1: read the live store in place. The worker serialises every commit
 		// and read of this store, so a retained snapshot (a full second copy of its
@@ -939,13 +951,17 @@ export async function produceCaustic(
 			field = excessive ? identityField.field : neumann.field;
 			reconstruction = {
 				selected: excessive ? 'identity' : 'neumann-diffusion',
-				reason: excessive ? 'neumann-patch-bias-excessive' : 'neumann-within-u2',
+				reason: excessive
+					? 'neumann-identity-disagreement-exceeds-bound'
+					: 'neumann-identity-disagreement-within-bound',
 				patchRelativeL1: l1,
 				bound: U2_L1_BOUND,
 			};
 		}
 		stagedReconstruction = reconstruction;
 		if (reconstruction.selected === 'identity') labels.add('reconstruction-identity-fallback');
+		await yieldTask();
+		if (halted()) return cancelled();
 		const perSource: Record<string, { flux: number; standardError: number }> = {};
 		for (const source of admitted) {
 			let flux = 0;
@@ -990,6 +1006,8 @@ export async function produceCaustic(
 		releaseStore();
 		phase('reconstruction');
 		if (halted()) return cancelled();
+		await yieldTask();
+		if (halted()) return cancelled();
 
 		// 5 · Coupling with the settled D1 solve on its own patch set.
 		// A running D1 job (a skylight re-solve) is awaited; an idle D1 with no
@@ -1033,6 +1051,8 @@ export async function produceCaustic(
 			isLive: () => ({ live: !halted(), reason: 'superseded' }),
 		});
 		if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
+		await yieldTask();
+		if (halted()) return cancelled();
 		capacity = createOpticalCapacity({ cpu: budget.cpuBytes, gpu: 0 });
 		const resident = createCausticRhsResident({
 			capacity,

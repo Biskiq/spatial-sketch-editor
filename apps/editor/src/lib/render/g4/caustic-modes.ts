@@ -65,7 +65,8 @@ export const CAUSTIC_MODES = freezeContract({
 	reconstructionIdentity: {
 		id: 'reconstruction-identity',
 		disposition: 'active',
-		condition: 'Fallback when the Neumann operator fails its law check or its bias guard.',
+		condition:
+			'Fallback when the Neumann operator fails its law check or its patch-level estimator-disagreement guard.',
 		correctness: 'Exact per-cell raw density; conservative by construction.',
 		samplingEfficiency: 'Highest variance; no bias.',
 		computationalEfficiency: 'Trivial.',

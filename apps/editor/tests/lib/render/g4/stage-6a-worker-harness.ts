@@ -110,6 +110,9 @@ export function setup(budget: Partial<CausticBudget> = SMALL_BUDGET) {
 		if (outcome.status !== 'published') throw new Error(`D1 did not settle: ${outcome.status}`);
 		settled = { serial: ++serial, sources: scene.sources, reflectance: scene.reflectance, labels: [] };
 	};
+	const unsettle = () => {
+		settled = null;
+	};
 	const controller = createCausticController({
 		client: queries,
 		settled: () => settled,
@@ -140,6 +143,7 @@ export function setup(budget: Partial<CausticBudget> = SMALL_BUDGET) {
 		controller,
 		binding,
 		settle,
+		unsettle,
 		frame,
 		installs,
 		clears,
