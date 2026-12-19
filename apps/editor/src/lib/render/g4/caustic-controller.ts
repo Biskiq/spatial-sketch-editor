@@ -102,7 +102,13 @@ export function createCausticController(options: {
 		if (observers.size === 0) return;
 		const at = performance.now();
 		const epoch = epochKey(options.client.epoch());
-		for (const observer of observers) observer({ at, event, key: eventKey, epoch, reason });
+		for (const observer of observers) {
+			try {
+				observer({ at, event, key: eventKey, epoch, reason });
+			} catch {
+				// Observation must not change controller state or reject its job promise.
+			}
+		}
 	}
 
 	function stop(): void {
@@ -158,7 +164,8 @@ export function createCausticController(options: {
 				if (outcome.status === 'published') {
 					published++;
 					current = { key: nextKey, request: requestOf(outcome, sceneRevision) };
-					emit('published', nextKey, lastReport?.labels.join(',') ?? null);
+					const labels = lastReport?.labels;
+					emit('published', nextKey, Array.isArray(labels) ? labels.join(',') : null);
 					options.invalidate();
 				} else if (outcome.status === 'absent') {
 					absent++;
