@@ -9,13 +9,15 @@
  */
 import { getContext, setContext } from 'svelte';
 import type { WebGPURenderer } from 'three/webgpu';
-import type { RendererBackend } from './renderer-backend';
+import type { RendererBackend, RendererSurface } from './renderer-backend';
 import type { FramePresenter } from './presentation/frame-presenter';
 import type { FinishViewGeneration } from './resources/finish-views';
 import type { OpticalCoordinator } from './optics/coordinator';
 import { createOpticalCapacity, type OpticalCapacity } from './optics/capacity';
 
 export type CanvasRendererState = {
+	/** The surface this host serves (`stage`, `preview`, ...), set once by CanvasHost. */
+	surface: RendererSurface | null;
 	/** The observed backend of the ready generation, or null before readiness. */
 	backend: RendererBackend | null;
 	/** Which fresh canvas is live; a new number is a new generation. */
@@ -54,6 +56,9 @@ export type CanvasRendererState = {
 	 * GPU and worker bytes are reserved here before dispatch.
 	 */
 	opticalCapacity: OpticalCapacity;
+	/** Presented frames of this host (CanvasHost's onPresented callback). */
+	presentedFrames: number;
+	lastPresentedAt: number | null;
 };
 
 const KEY = Symbol('biskiq.canvas-renderer-state');
@@ -61,6 +66,7 @@ const KEY = Symbol('biskiq.canvas-renderer-state');
 /** Called once by `CanvasHost`, during its own initialisation. */
 export function provideCanvasRendererState(): CanvasRendererState {
 	const state: CanvasRendererState = {
+		surface: null,
 		backend: null,
 		generation: 0,
 		viewGeneration: { owner: 'global', generation: 0 },
@@ -69,6 +75,8 @@ export function provideCanvasRendererState(): CanvasRendererState {
 		capture: { depth: 0, reason: null },
 		opticalCoordinator: null,
 		opticalCapacity: createOpticalCapacity(),
+		presentedFrames: 0,
+		lastPresentedAt: null,
 	};
 	setContext(KEY, state);
 	return state;

@@ -28,7 +28,11 @@
 import type { Camera, Material, Mesh, Object3D, Scene } from 'three';
 import type { DiffuseSources } from '../diffuse/types';
 import { occurrencePath } from '../optics/capture';
-import { sameEpoch, type Epoch, type Install, type SolidMedium } from '../optics/types';
+import { epochKey, sameEpoch, type Epoch, type Install, type SolidMedium } from '../optics/types';
+import {
+	createPresentationEpochProbe,
+	type PresentationEpochWrongRecord,
+} from '../qualification/presentation-epoch';
 import { createRefusedSolidFallback } from '../resources/optical-solid-material';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
@@ -41,7 +45,7 @@ import {
 } from '../g4/publication-binding';
 import type { CausticPublication, CausticSurface } from '../g4/publication';
 import type { TraceJob, TraceOutcome, TracePass } from './host';
-import { createTileOverlay } from './overlay';
+import { createTileOverlay, type TileOverlayDraw } from './overlay';
 import { transportShading } from './shading';
 
 export { G3_RENDER_ORDER } from './overlay';
@@ -78,6 +82,14 @@ export type G3StageOptions = {
 	readonly invalidate: () => void;
 	/** Optional per-pass observer (witness evidence; no production effect). */
 	readonly onPass?: (pass: TracePass, epoch: Epoch) => void;
+	/** Optional observation when the overlay's presented epoch/state changes or a stale epoch is caught. */
+	readonly onPresentation?: (info: {
+		readonly at: number;
+		readonly presented: boolean;
+		readonly shownEpoch: string | null;
+		readonly currentEpoch: string;
+		readonly wrongEpoch: boolean;
+	}) => void;
 	/** Opt-in Stage 3c physical caustic publication binding for this canvas surface. */
 	readonly caustic?: {
 		readonly surface?: CausticSurface;
@@ -100,6 +112,15 @@ export type G3StageStats = {
 	refusedSolids: readonly string[];
 	last: Omit<TracePass, 'radiance'> | null;
 	textureBytes: number;
+	/** Epoch of the overlay currently shown, or null. */
+	shownEpoch: string | null;
+	/** Frames on which a valid overlay was presented. */
+	presentationFrames: number;
+	/** Draws where a stale overlay reached presentation before the fail-closed hide. */
+	wrongEpochPresentations: number;
+	lastPresentedAt: number | null;
+	lastWrongShownEpoch: string | null;
+	lastWrongCurrentEpoch: string | null;
 	/** Present only when the stage was created with an opt-in caustic binding. */
 	caustic?: CausticBindingStatus;
 };
@@ -182,6 +203,12 @@ function initialStageStats(): G3StageStats {
 		refusedSolids: [],
 		last: null,
 		textureBytes: 0,
+		shownEpoch: null,
+		presentationFrames: 0,
+		wrongEpochPresentations: 0,
+		lastPresentedAt: null,
+		lastWrongShownEpoch: null,
+		lastWrongCurrentEpoch: null,
 	};
 }
 
@@ -209,11 +236,6 @@ function buildTraceJob(
 }
 
 export function createG3Stage(options: G3StageOptions) {
-	const tile = createTileOverlay((camera) => shown !== null && camera === options.camera());
-	const overlay = tile.mesh;
-
-	let attachedTo: Scene | null = null;
-	let lastRenderer: unknown = options.renderer?.();
 	let shown: {
 		key: string;
 		epoch: Epoch;
@@ -222,6 +244,14 @@ export function createG3Stage(options: G3StageOptions) {
 		sourcesKey: string;
 		caustic: string;
 	} | null = null;
+	const tile = createTileOverlay(
+		(camera) => shown !== null && camera === options.camera(),
+		(draw) => observeDraw(draw),
+	);
+	const overlay = tile.mesh;
+
+	let attachedTo: Scene | null = null;
+	let lastRenderer: unknown = options.renderer?.();
 	let job: {
 		key: string;
 		serial: number;
@@ -241,13 +271,108 @@ export function createG3Stage(options: G3StageOptions) {
 	let disposed = false;
 	const refusedSolids = createRefusedSolidTracker();
 	const stats = initialStageStats();
+	// Draw-time qualification probe is DEV-only; production keeps the fail-closed
+	// frame check, the tile gate and the epoch comparison without allocating it.
+	const epochProbe = import.meta.env.DEV ? createPresentationEpochProbe('g3') : null;
+	let lastPresentationSignature = '';
+	let injectedStaleEpoch: string | null = null;
+	let injectedWrongBaseline: PresentationEpochWrongRecord | null = null;
 
 	function hide() {
 		if (shown === null && !overlay.visible) return;
 		shown = null;
 		overlay.visible = false;
 		stats.shown = false;
+		stats.shownEpoch = null;
 		options.invalidate();
+	}
+
+	/**
+	 * Draw-path guard: runs from the overlay mesh's real onBeforeRender, with the
+	 * mesh's actual visibility and the epoch of the tile texture bound to the
+	 * material. A stale binding is suppressed on the first affected draw, hidden
+	 * fail-closed and recorded. Never ANDs visibility with `shown !== null`.
+	 */
+	function observeDraw(draw: TileOverlayDraw): boolean {
+		if (disposed || draw.camera !== options.camera()) return false;
+		if (epochProbe === null) {
+			return draw.visible && shown !== null && sameEpoch(shown.epoch, options.client.epoch());
+		}
+		const current = epochKey(options.client.epoch());
+		const boundEpoch = injectedStaleEpoch ?? draw.boundEpoch;
+		injectedStaleEpoch = null;
+		const at = performance.now();
+		const wrong = epochProbe.observe({
+			surface: 'g3',
+			presented: draw.visible,
+			shownEpoch: boundEpoch,
+			currentEpoch: current,
+			at,
+		});
+		if (wrong) hide();
+		const probe = epochProbe.stats();
+		stats.presentationFrames = probe.presentedFrames;
+		stats.wrongEpochPresentations = probe.wrongEpochFrames;
+		stats.shownEpoch = overlay.visible && shown !== null ? epochKey(shown.epoch) : null;
+		stats.lastPresentedAt = probe.lastPresentedAt;
+		stats.lastWrongShownEpoch = probe.lastWrongShownEpoch;
+		stats.lastWrongCurrentEpoch = probe.lastWrongCurrentEpoch;
+		const signature = `${draw.visible}|${boundEpoch}|${wrong}`;
+		if (signature !== lastPresentationSignature || wrong) {
+			lastPresentationSignature = signature;
+			options.onPresentation?.({
+				at,
+				presented: draw.visible,
+				shownEpoch: boundEpoch,
+				currentEpoch: current,
+				wrongEpoch: wrong,
+			});
+		}
+		if (wrong) return false;
+		return (
+			draw.visible &&
+			shown !== null &&
+			sameEpoch(shown.epoch, options.client.epoch()) &&
+			boundEpoch === epochKey(shown.epoch)
+		);
+	}
+
+	/**
+	 * DEV-only mounted fault injection: the next real main-view overlay draw
+	 * carries a stale bound-epoch marker so the draw-path probe must catch it on
+	 * that first affected draw, suppress the tile and hide the overlay.
+	 */
+	function faultInjectStaleDraw(): Record<string, unknown> {
+		if (!import.meta.env.DEV || epochProbe === null)
+			return { armed: false, reason: 'dev-epoch-probe-unavailable' };
+		if (disposed) return { armed: false, reason: 'disposed' };
+		if (!overlay.visible || shown === null) return { armed: false, reason: 'overlay-not-shown' };
+		const current = epochKey(options.client.epoch());
+		const stale = `${current}#injected-stale-${Date.now()}`;
+		const before = epochProbe.stats();
+		injectedWrongBaseline = epochProbe.wrongRecord();
+		injectedStaleEpoch = stale;
+		options.invalidate();
+		return { armed: true, staleEpoch: stale, currentEpoch: current, before };
+	}
+
+	/**
+	 * DEV-only cleanup after the caller has recorded the mounted fault result.
+	 * Restores the wrong-epoch record to its pre-injection value so the injected
+	 * draw does not contaminate later production-path qualification counters.
+	 */
+	function clearInjectedStaleDrawRecord(): Record<string, unknown> {
+		if (!import.meta.env.DEV || epochProbe === null)
+			return { cleared: false, reason: 'dev-epoch-probe-unavailable' };
+		if (injectedWrongBaseline === null) return { cleared: false, reason: 'fault-not-armed' };
+		const beforeClear = epochProbe.stats();
+		epochProbe.restoreWrongRecord(injectedWrongBaseline);
+		injectedWrongBaseline = null;
+		const afterClear = epochProbe.stats();
+		stats.wrongEpochPresentations = afterClear.wrongEpochFrames;
+		stats.lastWrongShownEpoch = afterClear.lastWrongShownEpoch;
+		stats.lastWrongCurrentEpoch = afterClear.lastWrongCurrentEpoch;
+		return { cleared: true, beforeClear, afterClear };
 	}
 
 	const causticConsumer: CausticPresentationConsumer = {
@@ -337,7 +462,7 @@ export function createG3Stage(options: G3StageOptions) {
 					return;
 				}
 			}
-			tile.install(outcome.pass);
+			tile.install(outcome.pass, epochKey(outcome.epoch));
 			stats.textureBytes = tile.bytes();
 			if (caustic && activeCaustic && !caustic.reportOverlayBytes(tile.bytes())) {
 				tile.clear();
@@ -357,6 +482,7 @@ export function createG3Stage(options: G3StageOptions) {
 			};
 			overlay.visible = true;
 			stats.shown = true;
+			stats.shownEpoch = epochKey(outcome.epoch);
 			stats.published++;
 			const { radiance: _r, ...rest } = outcome.pass;
 			stats.last = rest;
@@ -387,6 +513,10 @@ export function createG3Stage(options: G3StageOptions) {
 		 * new job after the view has rested.
 		 */
 		frame() {
+			if (disposed) return;
+			this.frameBody();
+		},
+		frameBody() {
 			if (disposed) return;
 			if (options.renderer) {
 				const currentRenderer = options.renderer();
@@ -467,6 +597,14 @@ export function createG3Stage(options: G3StageOptions) {
 			const base = { ...stats, refusedSolids: [...stats.refusedSolids] };
 			return caustic ? { ...base, caustic: caustic.status() } : base;
 		},
+		...(import.meta.env.DEV
+			? {
+					qualification: {
+						injectStaleDrawFault: faultInjectStaleDraw,
+						clearInjectedStaleDrawRecord,
+					},
+				}
+			: {}),
 		dispose() {
 			if (disposed) return;
 			disposed = true;

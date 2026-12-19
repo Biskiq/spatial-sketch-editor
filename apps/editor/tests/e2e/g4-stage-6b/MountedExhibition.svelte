@@ -1,0 +1,226 @@
+<script lang="ts">
+	/**
+	 * G4 Stage 6b WS0 · mounted exhibition World.
+	 *
+	 * Mounts the real production Stage surface (`StageCanvas`) and detached
+	 * Preview surface (`VisitorPreviewSurface`, no-Experience public path)
+	 * side by side. Each surface owns its own `<CanvasHost>`, renderer
+	 * generation and World reflection scope; this component supplies only the
+	 * admitted source and the Stage's ViewportEvaluation.
+	 *
+	 * Poses and source replacement are driven through exports so the runner
+	 * exercises accepted-source swaps on the same mounted surfaces (the real
+	 * wrong-epoch journey) rather than remounting.
+	 */
+	import { physicalGroundDatum } from '@portfolio/layout-core/geometry';
+	import type { LayoutBounds3 } from '@portfolio/layout-core/geometry';
+	import { admitSource } from '$lib/authoring/stage/source-admission';
+	import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
+	import StageCanvas from '$lib/authoring/stage/shell/StageCanvas.svelte';
+	import VisitorPreviewSurface from '$lib/visitor/VisitorPreviewSurface.svelte';
+	import {
+		prepareUnitRuntime,
+		type ProjectEnvelope,
+		type SceneSkySource,
+	} from '@portfolio/project-model/units';
+	import type { NavigationGraph, RuntimeScene } from '@portfolio/project-model/scene';
+	import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+	import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
+	import {
+		EXHIBITION_POSES,
+		exhibitionEnvelope,
+		exhibitionEvaluation,
+		type ExhibitionVariant,
+	} from './exhibition';
+
+	const PANE = { width: 960, height: 600 } as const;
+
+	type LoadOptions = {
+		readonly variant?: ExhibitionVariant;
+		readonly localHour?: number;
+		readonly revisionId?: string;
+	};
+	type PoseSpec = { readonly eye: readonly [number, number, number]; readonly target: readonly [number, number, number]; readonly fov: number };
+	type Source = {
+		readonly envelope: ProjectEnvelope;
+		readonly runtime: ReturnType<typeof prepareUnitRuntime> & { kind: 'ready' };
+		readonly sourceContentId: string;
+		readonly generationId: string;
+		readonly revisionId: string;
+		readonly geometry: CompiledLayoutGeometry;
+		readonly scene: RuntimeScene;
+		readonly graph: NavigationGraph;
+		readonly sky: SceneSkySource | null;
+	};
+
+	let source = $state.raw<Source | null>(null);
+	let evaluation = $state.raw<ViewportEvaluation | null>(null);
+	let pose = $state.raw<PoseSpec>(EXHIBITION_POSES.gallery);
+	let evaluationGeneration = 0;
+	let loadCount = 0;
+	let lastError = $state<string | null>(null);
+	const scenePick = createScenePickSource();
+	const resolveTexture = () => null;
+
+	const boundsRect = $derived.by(() => {
+		const bounds: LayoutBounds3 | null = source?.geometry.bounds ?? null;
+		if (bounds === null) return null;
+		return { minX: bounds.min[0], maxX: bounds.max[0], minZ: bounds.min[2], maxZ: bounds.max[2] };
+	});
+
+	export async function load(options: LoadOptions = {}): Promise<unknown> {
+		try {
+			loadCount += 1;
+			const envelope = await exhibitionEnvelope({
+				variant: options.variant,
+				localHour: options.localHour,
+				revisionId: options.revisionId ?? `g4-stage-6b-mount-${loadCount}`,
+			});
+			const admitted = await admitSource(envelope, {
+				sessionEpoch: 'g4-stage-6b',
+				acceptedRevision: envelope.acceptedRevision,
+			});
+			if (admitted.kind !== 'admitted') {
+				throw new Error(`admission ${admitted.kind}: ${JSON.stringify(admitted).slice(0, 700)}`);
+			}
+			const runtime = prepareUnitRuntime(envelope);
+			if (runtime.kind !== 'ready') {
+				throw new Error(`runtime ${runtime.kind}: ${JSON.stringify(runtime).slice(0, 700)}`);
+			}
+			const sky = runtime.runtimeScene.environment?.sky ?? null;
+			source = {
+				envelope,
+				runtime,
+				sourceContentId: admitted.snapshot.sourceContentId,
+				generationId: admitted.snapshot.compileGeneration ?? runtime.generationId,
+				revisionId: envelope.acceptedRevision.revisionId,
+				geometry: runtime.geometry,
+				scene: runtime.runtimeScene,
+				graph: runtime.graph,
+				sky,
+			};
+			evaluationGeneration += 1;
+			evaluation = exhibitionEvaluation(pose, PANE, evaluationGeneration);
+			lastError = null;
+			return info();
+		} catch (error) {
+			lastError = error instanceof Error ? error.message : String(error);
+			throw error;
+		}
+	}
+
+	export function setPose(next: PoseSpec): unknown {
+		pose = next;
+		if (source === null) return null;
+		evaluationGeneration += 1;
+		evaluation = exhibitionEvaluation(next, PANE, evaluationGeneration);
+		return { generation: evaluationGeneration };
+	}
+
+	export function setNamedPose(name: keyof typeof EXHIBITION_POSES): unknown {
+		return setPose(EXHIBITION_POSES[name]);
+	}
+
+	export function info(): unknown {
+		return {
+			loaded: source !== null,
+			loadCount,
+			lastError,
+			revisionId: source?.revisionId ?? null,
+			sourceContentId: source?.sourceContentId ?? null,
+			generationId: source?.generationId ?? null,
+			entityIds: source ? source.scene.entities.map((entity) => entity.id) : [],
+			geometry: source
+				? {
+						rooms: source.geometry.rooms.length,
+						walls: source.geometry.walls.length,
+						bounds: source.geometry.bounds,
+					}
+				: null,
+			sky: source?.sky
+				? {
+						kind: 'site' in source.sky ? 'geographic' : 'preset',
+						key: 'site' in source.sky ? JSON.stringify(source.sky.instant) : null,
+					}
+				: null,
+			pose,
+			evaluationGeneration,
+		};
+	}
+</script>
+
+<div class="exhibition-harness">
+	<div class="pane pane-stage" data-pane="stage" data-ready={source !== null && evaluation !== null}>
+		{#if source !== null && evaluation !== null}
+			<StageCanvas
+				geometry={source.geometry}
+				layoutRevision={source.generationId}
+				sourceContentId={source.sourceContentId}
+				scene={source.scene}
+				evaluation={evaluation}
+				{scenePick}
+				sky={source.sky}
+				acceptedSky={source.sky}
+				snapshotBounds={source.geometry.bounds}
+				contentBounds={boundsRect}
+				datumMeters={physicalGroundDatum(source.geometry)}
+			/>
+		{:else}
+			<p class="waiting">Stage idle</p>
+		{/if}
+	</div>
+	<div class="pane pane-preview" data-pane="preview" data-ready={source !== null}>
+		{#if source !== null}
+			<VisitorPreviewSurface
+				scene={source.scene}
+				sky={source.sky}
+				geometry={source.geometry}
+				graph={source.graph}
+				{resolveTexture}
+				mode="preview"
+				startMode="free"
+				active={true}
+				program={null}
+			/>
+		{:else}
+			<p class="waiting">Preview idle</p>
+		{/if}
+	</div>
+</div>
+
+<style>
+	:global(html),
+	:global(body) {
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		overflow: hidden;
+		background: #14181c;
+		font: 12px system-ui, sans-serif;
+	}
+	:global(#mount-root) {
+		width: 100%;
+		height: 100%;
+	}
+	.exhibition-harness {
+		display: flex;
+		width: 1920px;
+		height: 600px;
+	}
+	.pane {
+		position: relative;
+		width: 960px;
+		height: 600px;
+		flex: 0 0 960px;
+		overflow: hidden;
+		background: #1c2228;
+	}
+	.waiting {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
+		margin: 0;
+		color: #9aa6b2;
+	}
+</style>

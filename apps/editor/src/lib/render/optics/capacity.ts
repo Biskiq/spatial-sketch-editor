@@ -53,6 +53,18 @@ export type OpticalCapacityStats = {
 const valid = (bytes: CapacityBytes) =>
 	Number.isFinite(bytes.gpu) && Number.isFinite(bytes.cpu) && bytes.gpu >= 0 && bytes.cpu >= 0;
 
+/** One ledger action, recorded only while an opt-in observer is attached. */
+export type OpticalCapacityEvent = {
+	readonly at: number;
+	readonly kind: 'reserve' | 'require' | 'commit' | 'resize' | 'release' | 'limits';
+	readonly owner: string;
+	readonly ok: boolean;
+	readonly request?: CapacityBytes;
+	readonly measured?: CapacityBytes;
+	readonly used: CapacityBytes;
+	readonly leases: number;
+};
+
 export function createOpticalCapacity(
 	limits: CapacityBytes = { gpu: OPTICAL_GPU_TRIAL_BYTES, cpu: OPTICAL_CPU_TRIAL_BYTES },
 ) {
@@ -63,6 +75,18 @@ export function createOpticalCapacity(
 	let reservations = 0;
 	let refusals = 0;
 	let overruns = 0;
+	const observers = new Set<(event: OpticalCapacityEvent) => void>();
+
+	function emit(event: Omit<OpticalCapacityEvent, 'at' | 'used' | 'leases'>): void {
+		if (observers.size === 0) return;
+		const full: OpticalCapacityEvent = {
+			at: performance.now(),
+			...event,
+			used: { ...used },
+			leases: live.size,
+		};
+		for (const observer of observers) observer(full);
+	}
 
 	const fits = (gpu: number, cpu: number) =>
 		used.gpu + gpu <= current.gpu && used.cpu + cpu <= current.cpu;
@@ -91,15 +115,18 @@ export function createOpticalCapacity(
 				const ok = !grows || fits(measured.gpu - entry.gpu, measured.cpu - entry.cpu);
 				if (!ok) overruns += 1;
 				charge(entry, measured);
+				emit({ kind: 'commit', owner, ok, measured });
 				return ok;
 			},
 			resize(next) {
 				if (released || !valid(next)) return false;
 				if (!fits(next.gpu - entry.gpu, next.cpu - entry.cpu)) {
 					refusals += 1;
+					emit({ kind: 'resize', owner, ok: false, measured: next });
 					return false;
 				}
 				charge(entry, next);
+				emit({ kind: 'resize', owner, ok: true, measured: next });
 				return true;
 			},
 			release() {
@@ -107,6 +134,7 @@ export function createOpticalCapacity(
 				released = true;
 				charge(entry, { gpu: 0, cpu: 0 });
 				live.delete(entry);
+				emit({ kind: 'release', owner, ok: true });
 			},
 			released: () => released,
 		};
@@ -118,9 +146,12 @@ export function createOpticalCapacity(
 			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
 			if (!fits(request.gpu, request.cpu)) {
 				refusals += 1;
+				emit({ kind: 'reserve', owner, ok: false, request });
 				return null;
 			}
-			return open(owner, request);
+			const lease = open(owner, request);
+			emit({ kind: 'reserve', owner, ok: true, request });
+			return lease;
 		},
 		/**
 		 * Charge required state that is never refused: the physical transport
@@ -129,8 +160,11 @@ export function createOpticalCapacity(
 		 */
 		require(owner: string, request: CapacityBytes): CapacityLease {
 			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
-			if (!fits(request.gpu, request.cpu)) overruns += 1;
-			return open(owner, request);
+			const ok = fits(request.gpu, request.cpu);
+			if (!ok) overruns += 1;
+			const lease = open(owner, request);
+			emit({ kind: 'require', owner, ok, request });
+			return lease;
 		},
 		/** Derive a smaller cap from device support; never larger than the trial budget. */
 		setLimits(next: CapacityBytes) {
@@ -139,6 +173,12 @@ export function createOpticalCapacity(
 				gpu: Math.min(next.gpu, OPTICAL_GPU_TRIAL_BYTES),
 				cpu: Math.min(next.cpu, OPTICAL_CPU_TRIAL_BYTES),
 			};
+			emit({ kind: 'limits', owner: 'limits', ok: true, measured: current });
+		},
+		/** Opt-in event observer: no allocation or callback when unused. */
+		observe(observer: (event: OpticalCapacityEvent) => void): () => void {
+			observers.add(observer);
+			return () => observers.delete(observer);
 		},
 		limits: () => current,
 		stats(): OpticalCapacityStats {

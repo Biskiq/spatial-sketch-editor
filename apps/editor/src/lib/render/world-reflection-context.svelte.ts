@@ -33,7 +33,13 @@ import type { LocalBounds3 } from './reflection-bindings';
 import { tryUseCanvasRendererState } from './renderer-context';
 import { tryUseRenderResources } from './resources/render-resources';
 import { createWorldOpticalQueries } from './optics/client';
-import { createOpticalCoordinator } from './optics/coordinator';
+import { createOpticalCoordinator, type OpticalCoordinatorEvent } from './optics/coordinator';
+import type { OpticalCapacityEvent } from './optics/capacity';
+import { epochKey, type Epoch } from './optics/types';
+import type { TracePass } from './transport/host';
+import type { CausticControllerEvent } from './g4/caustic-controller';
+import type { provideG3Stage } from './transport/world-g3.svelte';
+import type { createCausticController } from './g4/caustic-controller';
 import { waitForGpuSubmission } from './optics/gpu-completion';
 import {
 	createSolidNavigationStage,
@@ -69,6 +75,24 @@ import { faceSummary } from './reflection/face-summary';
 const KEY = Symbol('World reflections');
 const ORIGIN_CLEARANCE = 0.02;
 const FALLBACK_WAIT_MS = 1_000;
+const TELEMETRY_LIMIT = 4_000;
+
+export type WorldTelemetryLog = {
+	readonly capacity: OpticalCapacityEvent[];
+	readonly coordinator: OpticalCoordinatorEvent[];
+	readonly caustic: CausticControllerEvent[];
+	readonly dropped: { capacity: number; coordinator: number; caustic: number };
+};
+
+export type IlluminationSample = {
+	readonly position: readonly [number, number, number];
+	readonly normal: readonly [number, number, number];
+};
+
+export type G3ReadbackSample = {
+	readonly name: string;
+	readonly position: readonly [number, number, number];
+};
 
 export type CaptureRole = 'shell' | 'content';
 
@@ -157,6 +181,25 @@ export function provideWorldReflections(
 	const roots = () => registrations.map(({ object }) => object);
 	const casters = tryUseRenderResources()?.casters;
 	let opticalQueriesRef: ReturnType<typeof createWorldOpticalQueries> | null = null;
+	let g3Stage: ReturnType<typeof provideG3Stage> | null = null;
+	let causticController: ReturnType<typeof createCausticController> | null = null;
+	let capturePasses = false;
+	let causticQualificationEnabled = true;
+	let lastG3Pass: {
+		readonly pass: TracePass;
+		readonly epoch: Epoch;
+		readonly at: number;
+		readonly camera: {
+			readonly world: readonly number[];
+			readonly inverse: readonly number[];
+			readonly projection: readonly number[];
+		};
+	} | null = null;
+	let telemetryLog: WorldTelemetryLog | null = null;
+	let reattachCausticTelemetry: (() => void) | null = null;
+	let stopCapacityObserver: (() => void) | null = null;
+	let stopCoordinatorObserver: (() => void) | null = null;
+	let stopCausticObserver: (() => void) | null = null;
 	const opticalCoordinator = createOpticalCoordinator({
 		interactionTargetMs: 24,
 		idleResumeMs: 80,
@@ -236,6 +279,34 @@ export function provideWorldReflections(
 			skylightIllumination = field;
 		},
 		options.caustic,
+		// Qualification callbacks are DEV-only: production attaches no telemetry
+		// object and always reads the production caustic product.
+		import.meta.env.DEV
+			? {
+					onG3Pass(pass, passEpoch) {
+						if (!capturePasses) return;
+						const lens = camera.current;
+						if (!lens) return;
+						lens.updateMatrixWorld();
+						lastG3Pass = {
+							pass,
+							epoch: passEpoch,
+							at: performance.now(),
+							camera: {
+								world: Array.from(lens.matrixWorld.elements),
+								inverse: Array.from(lens.matrixWorldInverse.elements),
+								projection: Array.from(lens.projectionMatrix.elements),
+							},
+						};
+					},
+					onControls(controls) {
+						g3Stage = controls.g3;
+						causticController = controls.caustic;
+						reattachCausticTelemetry?.();
+					},
+					causticGate: () => causticQualificationEnabled,
+				}
+			: undefined,
 	);
 
 	/**
@@ -818,6 +889,9 @@ export function provideWorldReflections(
 		skylightStats: () => skylight?.stats(),
 		cancelSpeculative: () => opticalCoordinator.cancelSpeculative(),
 		coordinatorStats: () => opticalCoordinator.stats(),
+		opticalEpoch: () => opticalQueries.epoch(),
+		g3Stats: () => g3Stage?.stats() ?? null,
+		causticStats: () => causticController?.stats() ?? null,
 		get revision() {
 			return revision;
 		},
@@ -953,6 +1027,479 @@ export function provideWorldReflections(
 		});
 	}
 
+	if (import.meta.env.DEV) {
+		// Durable WS0 qualification hook: one read-only inspector per Canvas surface.
+		// It reports the production objects' own stats and only records optional
+		// event logs / last-pass readback while a qualification run asks for them.
+		const surfaceName = rendererState?.surface ?? 'unscoped';
+		let telemetryLimit = TELEMETRY_LIMIT;
+		const activeField = () =>
+			skylightIllumination ?? (probeFieldCurrent ? probeIllumination : null);
+		const fieldMeta = () => {
+			const field = activeField();
+			return field === null
+				? null
+				: {
+						key: field.key,
+						generation: field.generation,
+						source: field.source,
+						qualified: field.qualified,
+					};
+		};
+
+		function pushTelemetry(
+			channel: 'capacity' | 'coordinator' | 'caustic',
+			event: OpticalCapacityEvent | OpticalCoordinatorEvent | CausticControllerEvent,
+		): void {
+			if (telemetryLog === null) return;
+			const list = telemetryLog[channel] as unknown[];
+			if (list.length >= telemetryLimit) {
+				list.shift();
+				(telemetryLog.dropped as Record<string, number>)[channel] =
+					((telemetryLog.dropped as Record<string, number>)[channel] ?? 0) + 1;
+			}
+			list.push(event);
+		}
+
+		function attachCausticObserver(): void {
+			stopCausticObserver?.();
+			stopCausticObserver = null;
+			if (telemetryLog === null || causticController === null) return;
+			stopCausticObserver = causticController.observe((event) => pushTelemetry('caustic', event));
+		}
+		reattachCausticTelemetry = attachCausticObserver;
+
+		function stopTelemetry(): void {
+			stopCapacityObserver?.();
+			stopCoordinatorObserver?.();
+			stopCausticObserver?.();
+			stopCapacityObserver = null;
+			stopCoordinatorObserver = null;
+			stopCausticObserver = null;
+		}
+
+		function startTelemetry(limit = TELEMETRY_LIMIT): unknown {
+			stopTelemetry();
+			telemetryLimit = Math.max(16, Math.min(20_000, Math.floor(limit)));
+			const log: WorldTelemetryLog = {
+				capacity: [],
+				coordinator: [],
+				caustic: [],
+				dropped: { capacity: 0, coordinator: 0, caustic: 0 },
+			};
+			telemetryLog = log;
+			stopCapacityObserver =
+				rendererState?.opticalCapacity.observe((event) => pushTelemetry('capacity', event)) ?? null;
+			stopCoordinatorObserver = opticalCoordinator.observe((event) =>
+				pushTelemetry('coordinator', event),
+			);
+			attachCausticObserver();
+			return {
+				installed: true,
+				capacity: stopCapacityObserver !== null,
+				coordinator: true,
+				caustic: stopCausticObserver !== null,
+				limit: telemetryLimit,
+				at: performance.now(),
+			};
+		}
+
+		function telemetrySnapshot(): unknown {
+			if (telemetryLog === null) return { events: null, dropped: null };
+			return {
+				events: {
+					capacity: [...telemetryLog.capacity],
+					coordinator: [...telemetryLog.coordinator],
+					caustic: [...telemetryLog.caustic],
+				},
+				dropped: { ...telemetryLog.dropped },
+				limit: telemetryLimit,
+			};
+		}
+
+		function sampleIllumination(samples: readonly IlluminationSample[]): unknown {
+			const field = activeField();
+			if (field === null) return { field: null, samples: samples.map(() => null) };
+			return {
+				field: fieldMeta(),
+				samples: samples.map((sample) => {
+					const terms = field.sample(sample.position, sample.normal);
+					return {
+						sky: [...terms.sky],
+						direct: [...terms.direct],
+						firstDiffuse: [...terms.firstDiffuse],
+						higherDiffuse: [...terms.higherDiffuse],
+						named: { ...terms.named },
+					};
+				}),
+			};
+		}
+
+		function projectForPass(
+			point: readonly [number, number, number],
+			cameraMatrices: {
+				readonly inverse: readonly number[];
+				readonly projection: readonly number[];
+			},
+			width: number,
+			height: number,
+		) {
+			const mul = (m: readonly number[], x: number, y: number, z: number, w: number) => [
+				m[0]! * x + m[4]! * y + m[8]! * z + m[12]! * w,
+				m[1]! * x + m[5]! * y + m[9]! * z + m[13]! * w,
+				m[2]! * x + m[6]! * y + m[10]! * z + m[14]! * w,
+				m[3]! * x + m[7]! * y + m[11]! * z + m[15]! * w,
+			];
+			const eye = mul(cameraMatrices.inverse, point[0], point[1], point[2], 1);
+			const clip = mul(cameraMatrices.projection, eye[0]!, eye[1]!, eye[2]!, eye[3]!);
+			const w = clip[3]!;
+			const ndcX = w !== 0 ? clip[0]! / w : Number.NaN;
+			const ndcY = w !== 0 ? clip[1]! / w : Number.NaN;
+			const px = Math.floor(((ndcX + 1) / 2) * width);
+			const py = Math.floor(((1 - ndcY) / 2) * height);
+			// Right-handed view space looks down -Z; affine view matrices keep eye[3] = 1.
+			const inFront = eye[2]! < 0 && clip[3]! > 0;
+			const inside =
+				Number.isFinite(ndcX) &&
+				Number.isFinite(ndcY) &&
+				inFront &&
+				px >= 0 &&
+				px < width &&
+				py >= 0 &&
+				py < height;
+			return {
+				ndc: [ndcX, ndcY] as [number, number],
+				pixel: [Math.min(width - 1, Math.max(0, px)), Math.min(height - 1, Math.max(0, py))] as [
+					number,
+					number,
+				],
+				inside,
+			};
+		}
+
+		function pngFromPixels(
+			width: number,
+			height: number,
+			write: (pixel: number, data: Uint8ClampedArray, offset: number) => void,
+		): string | null {
+			const canvas = document.createElement('canvas');
+			canvas.width = width;
+			canvas.height = height;
+			const context = canvas.getContext('2d');
+			if (context === null) return null;
+			const image = context.createImageData(width, height);
+			for (let p = 0; p < width * height; p += 1) {
+				const offset = p * 4;
+				write(p, image.data, offset);
+				image.data[offset + 3] = 255;
+			}
+			context.putImageData(image, 0, 0);
+			return canvas.toDataURL('image/png');
+		}
+
+		// Diagnostic PNG previews use the same sRGB transfer as display output;
+		// this local copy keeps the optical World context free of presentation imports.
+		const encodeByte = (value: number) => {
+			const c = Math.min(1, Math.max(0, value));
+			const encoded = c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+			return Math.round(encoded * 255);
+		};
+
+		function g3Readback(samples: readonly G3ReadbackSample[] = []): unknown {
+			if (lastG3Pass === null)
+				return {
+					available: false,
+					reason: capturePasses ? 'no-final-pass-yet' : 'pass-capture-disabled',
+				};
+			const { pass, epoch: passEpoch, at, camera: cameraMatrices } = lastG3Pass;
+			const width = pass.width;
+			const height = pass.height;
+			const count = width * height;
+			const radiance = pass.radiance;
+			let sumLuminance = 0;
+			let maxLuminance = 0;
+			let ownedByAlpha = 0;
+			let finite = true;
+			const luminances = new Float32Array(count);
+			const ownedLuminances: number[] = [];
+			for (let p = 0; p < count; p += 1) {
+				const i = p * 4;
+				const r = radiance[i]!;
+				const g = radiance[i + 1]!;
+				const b = radiance[i + 2]!;
+				const a = radiance[i + 3]!;
+				if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+					finite = false;
+					continue;
+				}
+				const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+				if (a > 0) {
+					ownedByAlpha += 1;
+					ownedLuminances.push(lum);
+				}
+				luminances[p] = lum;
+				sumLuminance += lum;
+				maxLuminance = Math.max(maxLuminance, lum);
+			}
+			const sorted = Array.from(luminances).sort((a, b) => a - b);
+			// Diagnostic preview exposure uses owned pixels only: unowned pixels
+			// are zero-filled and would otherwise force p95 to 0 and gain to 1e6.
+			const ownedSorted = ownedLuminances.sort((a, b) => a - b);
+			const p95 =
+				ownedSorted.length > 0
+					? (ownedSorted[Math.min(ownedSorted.length - 1, Math.floor(ownedSorted.length * 0.95))] ??
+						0)
+					: 0;
+			const previewGain = p95 > 0 ? 1 / p95 : 1;
+			const images: Record<string, string | null> = {
+				radiance: pngFromPixels(width, height, (p, data, offset) => {
+					const i = p * 4;
+					data[offset] = encodeByte(radiance[i]! * previewGain);
+					data[offset + 1] = encodeByte(radiance[i + 1]! * previewGain);
+					data[offset + 2] = encodeByte(radiance[i + 2]! * previewGain);
+				}),
+			};
+			let g4Summary: unknown = null;
+			if (pass.g4) {
+				const channels = pass.g4.channels;
+				const names = ['ordinary', 'retainedQ', 'explicitU', 'combined'] as const;
+				const channelStats: Record<
+					string,
+					{ sum: number; max: number; nonzero: number; nonFinite: number }
+				> = {};
+				for (const name of names) {
+					const array = channels[name];
+					let sum = 0;
+					let max = 0;
+					let nonzero = 0;
+					let nonFinite = 0;
+					for (let i = 0; i < array.length; i += 1) {
+						const value = array[i]!;
+						if (!Number.isFinite(value)) {
+							nonFinite += 1;
+							continue;
+						}
+						sum += value;
+						if (value > max) max = value;
+						if (value > 0) nonzero += 1;
+					}
+					channelStats[name] = { sum, max, nonzero, nonFinite };
+				}
+				let recomputedMaxAdditiveError = 0;
+				for (let p = 0; p < count; p += 1) {
+					const k = p * 3;
+					for (let c = 0; c < 3; c += 1) {
+						const sum =
+							channels.ordinary[k + c]! + channels.retainedQ[k + c]! + channels.explicitU[k + c]!;
+						const error = Math.abs(channels.combined[k + c]! - sum);
+						if (Number.isFinite(error) && error > recomputedMaxAdditiveError)
+							recomputedMaxAdditiveError = error;
+					}
+				}
+				g4Summary = {
+					publicationVersion: pass.g4.publicationVersion,
+					qualified: pass.g4.qualified,
+					diagnostic: pass.g4.diagnostic,
+					labels: [...pass.g4.labels],
+					additiveTolerance: pass.g4.additiveTolerance,
+					maxAdditiveError: pass.g4.maxAdditiveError,
+					recomputedMaxAdditiveError,
+					additiveOk: pass.g4.additiveOk,
+					ownedPixels: pass.g4.ownedPixels,
+					qualifiedPixels: pass.g4.qualifiedPixels,
+					provisionalPixels: pass.g4.provisionalPixels,
+					refusedPixels: pass.g4.refusedPixels,
+					dispersivePixels: pass.g4.dispersivePixels,
+					coverage: { ...pass.g4.coverage },
+					fractional: pass.g4.fractional === undefined ? null : { ...pass.g4.fractional },
+					channels: channelStats,
+				};
+				for (const name of ['retainedQ', 'explicitU', 'combined'] as const) {
+					const array = channels[name];
+					const gain = 1 / Math.max(1e-9, channelStats[name]!.max);
+					images[name] = pngFromPixels(width, height, (p, data, offset) => {
+						const k = p * 3;
+						data[offset] = encodeByte(array[k]! * gain);
+						data[offset + 1] = encodeByte(array[k + 1]! * gain);
+						data[offset + 2] = encodeByte(array[k + 2]! * gain);
+					});
+				}
+			}
+			const projectedSamples = samples.map((sample) => {
+				const projected = projectForPass(sample.position, cameraMatrices, width, height);
+				if (!projected.inside)
+					return {
+						name: sample.name,
+						ndc: projected.ndc,
+						pixel: projected.pixel,
+						inside: false,
+						radiance: null,
+						channels: null,
+					};
+				const [px, py] = projected.pixel;
+				const p = py * width + px;
+				const i = p * 4;
+				const k = p * 3;
+				return {
+					name: sample.name,
+					ndc: projected.ndc,
+					pixel: projected.pixel,
+					inside: true,
+					radiance: [radiance[i]!, radiance[i + 1]!, radiance[i + 2]!, radiance[i + 3]!],
+					channels: pass.g4
+						? {
+								ordinary: [
+									pass.g4.channels.ordinary[k]!,
+									pass.g4.channels.ordinary[k + 1]!,
+									pass.g4.channels.ordinary[k + 2]!,
+								],
+								retainedQ: [
+									pass.g4.channels.retainedQ[k]!,
+									pass.g4.channels.retainedQ[k + 1]!,
+									pass.g4.channels.retainedQ[k + 2]!,
+								],
+								explicitU: [
+									pass.g4.channels.explicitU[k]!,
+									pass.g4.channels.explicitU[k + 1]!,
+									pass.g4.channels.explicitU[k + 2]!,
+								],
+								combined: [
+									pass.g4.channels.combined[k]!,
+									pass.g4.channels.combined[k + 1]!,
+									pass.g4.channels.combined[k + 2]!,
+								],
+							}
+						: null,
+				};
+			});
+			return {
+				available: true,
+				epoch: epochKey(passEpoch),
+				currentEpoch: epochKey(opticalQueries.epoch()),
+				epochCurrent: epochKey(passEpoch) === epochKey(opticalQueries.epoch()),
+				at,
+				ageMs: performance.now() - at,
+				shown: g3Stage?.stats().shown ?? null,
+				width,
+				height,
+				spp: pass.spp,
+				owned: pass.owned,
+				ownedByAlpha,
+				unresolved: pass.unresolved,
+				final: pass.final,
+				closure: pass.closure,
+				labels: [...pass.labels],
+				milliseconds: pass.milliseconds,
+				bytes: pass.bytes,
+				stats: pass.stats,
+				finite,
+				radianceStats: {
+					minLuminance: sorted[0] ?? 0,
+					maxLuminance,
+					meanLuminance: sumLuminance / count,
+					p95Luminance: p95,
+					previewGain,
+				},
+				g4: g4Summary,
+				samples: projectedSamples,
+				images,
+			};
+		}
+
+		const qualification = {
+			snapshot(): unknown {
+				return {
+					surface: surfaceName,
+					epoch: opticalQueries.epoch(),
+					epochKey: epochKey(opticalQueries.epoch()),
+					dependencyKey: opticalQueries.dependencyKey(),
+					illumination: fieldMeta(),
+					illuminationDemand,
+					localPhase,
+					localStats,
+					revision,
+					localRevision: localPhase === 'local' ? revision : localPhase === 'fallback' ? -1 : 0,
+					selectionRevision,
+					skylight: skylight?.stats() ?? null,
+					g3: g3Stage?.stats() ?? null,
+					caustic: causticController?.stats() ?? null,
+					capacity: rendererState?.opticalCapacity.stats() ?? null,
+					coordinator: opticalCoordinator.stats(),
+					optical: opticalQueries.stats(),
+					solidNavigation: solidNavigation.stats(),
+					store: store.stats(),
+					receivers: receivers.stats(),
+					capturePasses,
+					causticQualificationEnabled,
+					lastPass:
+						lastG3Pass === null
+							? null
+							: {
+									at: lastG3Pass.at,
+									epoch: epochKey(lastG3Pass.epoch),
+									epochCurrent: epochKey(lastG3Pass.epoch) === epochKey(opticalQueries.epoch()),
+									width: lastG3Pass.pass.width,
+									height: lastG3Pass.pass.height,
+									spp: lastG3Pass.pass.spp,
+									owned: lastG3Pass.pass.owned,
+									final: lastG3Pass.pass.final,
+									labels: [...lastG3Pass.pass.labels],
+									hasG4: lastG3Pass.pass.g4 !== undefined,
+									g4Labels:
+										lastG3Pass.pass.g4 === undefined ? null : [...lastG3Pass.pass.g4.labels],
+									g4AdditiveOk: lastG3Pass.pass.g4?.additiveOk ?? null,
+									g4MaxAdditiveError: lastG3Pass.pass.g4?.maxAdditiveError ?? null,
+									g4RetainedQSum:
+										lastG3Pass.pass.g4?.channels.retainedQ.reduce((a, b) => a + b, 0) ?? null,
+								},
+				};
+			},
+			sampleIllumination,
+			setPassCapture(enabled: boolean): unknown {
+				capturePasses = enabled;
+				if (!enabled) lastG3Pass = null;
+				return { capturePasses };
+			},
+			setCausticEnabled(enabled: boolean): unknown {
+				causticQualificationEnabled = enabled;
+				invalidate();
+				return { causticQualificationEnabled };
+			},
+			faultInjectStaleDraw(): unknown {
+				const hook = (
+					g3Stage as unknown as {
+						qualification?: { injectStaleDrawFault?: () => unknown };
+					} | null
+				)?.qualification;
+				return typeof hook?.injectStaleDrawFault === 'function'
+					? hook.injectStaleDrawFault()
+					: { armed: false, reason: 'g3-qualification-hook-unavailable' };
+			},
+			clearInjectedStaleDrawRecord(): unknown {
+				const hook = (
+					g3Stage as unknown as {
+						qualification?: { clearInjectedStaleDrawRecord?: () => unknown };
+					} | null
+				)?.qualification;
+				return typeof hook?.clearInjectedStaleDrawRecord === 'function'
+					? hook.clearInjectedStaleDrawRecord()
+					: { cleared: false, reason: 'g3-qualification-hook-unavailable' };
+			},
+			startTelemetry,
+			stopTelemetry,
+			telemetry: telemetrySnapshot,
+			g3Readback,
+		};
+		const registry = ((
+			window as { __biskiqWorldQualification?: Record<string, unknown> }
+		).__biskiqWorldQualification ??= {});
+		registry[surfaceName] = qualification;
+		onDestroy(() => {
+			stopTelemetry();
+			if (registry[surfaceName] === qualification) delete registry[surfaceName];
+		});
+	}
+
 	if (options.transfer?.() === true) {
 		const owner = Symbol('local-reflection-transfer');
 		const transfer: LocalReflectionTransfer = {
@@ -998,6 +1545,9 @@ export function provideWorldReflections(
 
 	onDestroy(() => {
 		disposed = true;
+		stopCapacityObserver?.();
+		stopCoordinatorObserver?.();
+		stopCausticObserver?.();
 		cancelProbe();
 		stageLifetime.abort();
 		releaseOpticalAssets?.();

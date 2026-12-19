@@ -8,6 +8,11 @@ export type { SolidMedium };
 
 export type Epoch = { project: string; source: number; assets: number; acceptance: number };
 
+/** Stable string identity of an optical epoch (telemetry, UI keys, probes). */
+export function epochKey(epoch: Epoch): string {
+	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+}
+
 export type MeshBytes = {
 	/** V1's authoritative captured-content key: position, index, attributes, ranges. */
 	key: string;
