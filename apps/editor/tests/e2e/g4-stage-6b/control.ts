@@ -16,6 +16,7 @@ type WorldQualification = {
 	sampleIllumination(samples: readonly { position: Vec3; normal?: Vec3 }[]): unknown;
 	setPassCapture(enabled: boolean): unknown;
 	setCausticEnabled(enabled: boolean): unknown;
+	faultInjectStaleDraw(): Record<string, unknown> | null;
 	startTelemetry(limit?: number): unknown;
 	stopTelemetry(): void;
 	telemetry(): unknown;
@@ -258,6 +259,37 @@ export type WaitSettledResult = {
 	transitions: { wallMs: number; label: string }[];
 };
 
+/** Wait until Stage shows a current-epoch final G3 pass (Preview is checked separately). */
+export async function waitStageSettled(options: {
+	timeoutMs: number;
+	minPassAt?: number;
+}): Promise<{
+	settled: boolean;
+	elapsedMs: number;
+	timedOut: boolean;
+	state: SlimState | null;
+}> {
+	const started = performance.now();
+	while (performance.now() - started < options.timeoutMs) {
+		const state = readState().stage;
+		if (settledOf(state, options)) {
+			return {
+				settled: true,
+				elapsedMs: Math.round(performance.now() - started),
+				timedOut: false,
+				state,
+			};
+		}
+		await sleep(250);
+	}
+	return {
+		settled: false,
+		elapsedMs: Math.round(performance.now() - started),
+		timedOut: true,
+		state: readState().stage,
+	};
+}
+
 /** Wait until both surfaces show a current-epoch final G3 pass. */
 export async function waitSettled(options: {
 	timeoutMs: number;
@@ -419,7 +451,7 @@ export async function replaceAndMonitor(
 				previewFinals: after.preview?.g3?.finals ?? null,
 				previewPublished: after.preview?.g3?.published ?? null,
 				previewLastPassAt: after.preview?.lastPass?.at ?? null,
-				previewCaustic: after.stage?.caustic?.lastReason ?? after.stage?.caustic?.lastStatus ?? null,
+				previewCaustic: after.preview?.caustic?.lastReason ?? after.preview?.caustic?.lastStatus ?? null,
 			});
 		}
 		if (stageNow && previewNow) {
@@ -555,6 +587,27 @@ export type CausticToggleResult = {
 	before: { g3: G3State | null; caustic: Record<string, unknown> | null; lastPass: LastPass; settings: Record<string, unknown> };
 	early: { g3: G3State | null; caustic: Record<string, unknown> | null; lastPass: LastPass; settings: Record<string, unknown> };
 	final: { g3: G3State | null; caustic: Record<string, unknown> | null; lastPass: LastPass; settings: Record<string, unknown> };
+	previewIsolation: {
+		before: {
+			g3Requested: number | null;
+			g3Published: number | null;
+			g3Shown: boolean | null;
+			lastPassAt: number | null;
+			causticStatus: unknown;
+			causticReason: unknown;
+		};
+		after: {
+			g3Requested: number | null;
+			g3Published: number | null;
+			g3Shown: boolean | null;
+			lastPassAt: number | null;
+			causticStatus: unknown;
+			causticReason: unknown;
+		};
+		requestedDelta: number | null;
+		publishedDelta: number | null;
+		unchanged: boolean;
+	};
 	waitedMs: number;
 	settled: boolean;
 	snapshot: SlimState | null;
@@ -571,7 +624,8 @@ export async function toggleCausticAndObserve(
 	timeoutMs: number,
 ): Promise<CausticToggleResult> {
 	const qual = world('stage')!;
-	const beforeState = readState().stage;
+	const beforeWorld = readState();
+	const beforeState = beforeWorld.stage;
 	const requestedAt = performance.now();
 	const set = qual.setCausticEnabled(enabled);
 	const pick = (state: SlimState | null) => ({
@@ -583,6 +637,15 @@ export async function toggleCausticAndObserve(
 			capturePasses: state?.capturePasses ?? null,
 		},
 	});
+	const pickPreview = (state: SlimState | null) => ({
+		g3Requested: state?.g3?.requested ?? null,
+		g3Published: state?.g3?.published ?? null,
+		g3Shown: state?.g3?.shown ?? null,
+		lastPassAt: state?.lastPass?.at ?? null,
+		causticStatus: state?.caustic?.lastStatus ?? null,
+		causticReason: state?.caustic?.lastReason ?? null,
+	});
+	const previewBefore = pickPreview(beforeWorld.preview);
 	const before = pick(beforeState);
 	let earlyState = readState().stage;
 	let changed = false;
@@ -602,15 +665,38 @@ export async function toggleCausticAndObserve(
 	let settled = false;
 	let finalState = earlyState;
 	if (changed) {
-		const waited = await waitSettled({ timeoutMs, minPassAt: requestedAt });
+		// Only the Stage gate changed. Preview is not toggled and must stay settled
+		// on its existing pass; waiting for both surfaces would deadlock once G4 publishes.
+		const waited = await waitStageSettled({ timeoutMs, minPassAt: requestedAt });
 		settled = waited.settled;
-		finalState = waited.state.stage;
+		finalState = waited.state;
 	} else {
 		// Nothing new was scheduled; let any in-flight status settle briefly.
 		await sleep(600);
 		finalState = readState().stage;
 		settled = settledOf(finalState);
 	}
+	const previewAfter = pickPreview(readState().preview);
+	const requestedDelta =
+		previewAfter.g3Requested !== null && previewBefore.g3Requested !== null
+			? previewAfter.g3Requested - previewBefore.g3Requested
+			: null;
+	const publishedDelta =
+		previewAfter.g3Published !== null && previewBefore.g3Published !== null
+			? previewAfter.g3Published - previewBefore.g3Published
+			: null;
+	const previewIsolation = {
+		before: previewBefore,
+		after: previewAfter,
+		requestedDelta,
+		publishedDelta,
+		unchanged:
+			requestedDelta === 0 &&
+			publishedDelta === 0 &&
+			previewAfter.lastPassAt === previewBefore.lastPassAt &&
+			previewAfter.causticStatus === previewBefore.causticStatus &&
+			previewAfter.causticReason === previewBefore.causticReason,
+	};
 	const snapshot = world('stage')?.snapshot() ?? null;
 	return {
 		enabled,
@@ -619,6 +705,7 @@ export async function toggleCausticAndObserve(
 		before,
 		early,
 		final: pick(finalState),
+		previewIsolation,
 		waitedMs: Math.round(performance.now() - requestedAt),
 		settled,
 		snapshot: slimSnapshot(snapshot),

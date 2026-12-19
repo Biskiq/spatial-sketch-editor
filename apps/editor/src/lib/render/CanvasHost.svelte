@@ -219,8 +219,10 @@
 			surface,
 			onChange: ownerChanged,
 			onPresented: () => {
-				rendererState.presentedFrames += 1;
-				rendererState.lastPresentedAt = performance.now();
+				if (import.meta.env.DEV) {
+					rendererState.presentedFrames += 1;
+					rendererState.lastPresentedAt = performance.now();
+				}
 				rendererState.opticalCoordinator?.notePresentation();
 			}
 		});

@@ -279,30 +279,34 @@ export function provideWorldReflections(
 			skylightIllumination = field;
 		},
 		options.caustic,
-		{
-			onG3Pass(pass, passEpoch) {
-				if (!capturePasses) return;
-				const lens = camera.current;
-				if (!lens) return;
-				lens.updateMatrixWorld();
-				lastG3Pass = {
-					pass,
-					epoch: passEpoch,
-					at: performance.now(),
-					camera: {
-						world: Array.from(lens.matrixWorld.elements),
-						inverse: Array.from(lens.matrixWorldInverse.elements),
-						projection: Array.from(lens.projectionMatrix.elements),
+		// Qualification callbacks are DEV-only: production attaches no telemetry
+		// object and always reads the production caustic product.
+		import.meta.env.DEV
+			? {
+					onG3Pass(pass, passEpoch) {
+						if (!capturePasses) return;
+						const lens = camera.current;
+						if (!lens) return;
+						lens.updateMatrixWorld();
+						lastG3Pass = {
+							pass,
+							epoch: passEpoch,
+							at: performance.now(),
+							camera: {
+								world: Array.from(lens.matrixWorld.elements),
+								inverse: Array.from(lens.matrixWorldInverse.elements),
+								projection: Array.from(lens.projectionMatrix.elements),
+							},
+						};
 					},
-				};
-			},
-			onControls(controls) {
-				g3Stage = controls.g3;
-				causticController = controls.caustic;
-				reattachCausticTelemetry?.();
-			},
-			causticGate: () => causticQualificationEnabled,
-		},
+					onControls(controls) {
+						g3Stage = controls.g3;
+						causticController = controls.caustic;
+						reattachCausticTelemetry?.();
+					},
+					causticGate: () => causticQualificationEnabled,
+				}
+			: undefined,
 	);
 
 	/**
@@ -1153,10 +1157,12 @@ export function provideWorldReflections(
 			const ndcY = w !== 0 ? clip[1]! / w : Number.NaN;
 			const px = Math.floor(((ndcX + 1) / 2) * width);
 			const py = Math.floor(((1 - ndcY) / 2) * height);
+			// Right-handed view space looks down -Z; affine view matrices keep eye[3] = 1.
+			const inFront = eye[2]! < 0 && clip[3]! > 0;
 			const inside =
 				Number.isFinite(ndcX) &&
 				Number.isFinite(ndcY) &&
-				eye[3]! > 0 &&
+				inFront &&
 				px >= 0 &&
 				px < width &&
 				py >= 0 &&
@@ -1215,6 +1221,7 @@ export function provideWorldReflections(
 			let ownedByAlpha = 0;
 			let finite = true;
 			const luminances = new Float32Array(count);
+			const ownedLuminances: number[] = [];
 			for (let p = 0; p < count; p += 1) {
 				const i = p * 4;
 				const r = radiance[i]!;
@@ -1225,15 +1232,25 @@ export function provideWorldReflections(
 					finite = false;
 					continue;
 				}
-				if (a > 0) ownedByAlpha += 1;
 				const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+				if (a > 0) {
+					ownedByAlpha += 1;
+					ownedLuminances.push(lum);
+				}
 				luminances[p] = lum;
 				sumLuminance += lum;
 				maxLuminance = Math.max(maxLuminance, lum);
 			}
 			const sorted = Array.from(luminances).sort((a, b) => a - b);
-			const p95 = sorted[Math.min(count - 1, Math.floor(count * 0.95))] ?? 0;
-			const previewGain = 1 / Math.max(1e-6, p95);
+			// Diagnostic preview exposure uses owned pixels only: unowned pixels
+			// are zero-filled and would otherwise force p95 to 0 and gain to 1e6.
+			const ownedSorted = ownedLuminances.sort((a, b) => a - b);
+			const p95 =
+				ownedSorted.length > 0
+					? (ownedSorted[Math.min(ownedSorted.length - 1, Math.floor(ownedSorted.length * 0.95))] ??
+						0)
+					: 0;
+			const previewGain = p95 > 0 ? 1 / p95 : 1;
 			const images: Record<string, string | null> = {
 				radiance: pngFromPixels(width, height, (p, data, offset) => {
 					const i = p * 4;
@@ -1447,6 +1464,16 @@ export function provideWorldReflections(
 				causticQualificationEnabled = enabled;
 				invalidate();
 				return { causticQualificationEnabled };
+			},
+			faultInjectStaleDraw(): unknown {
+				const hook = (
+					g3Stage as unknown as {
+						qualification?: { injectStaleDrawFault?: () => unknown };
+					} | null
+				)?.qualification;
+				return typeof hook?.injectStaleDrawFault === 'function'
+					? hook.injectStaleDrawFault()
+					: { armed: false, reason: 'g3-qualification-hook-unavailable' };
 			},
 			startTelemetry,
 			stopTelemetry,

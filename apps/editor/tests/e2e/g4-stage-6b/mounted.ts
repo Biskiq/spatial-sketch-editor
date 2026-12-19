@@ -8,7 +8,6 @@
  * WebGL2 backend and compiles GLSL.
  */
 import { mount } from 'svelte';
-import { createPresentationEpochProbe } from '$lib/render/qualification/presentation-epoch';
 import * as control from './control';
 import MountedExhibition from './MountedExhibition.svelte';
 
@@ -43,44 +42,5 @@ Object.assign(window, {
 		setPose: (pose: Parameters<AppExports['setPose']>[0]) => exports.setPose(pose),
 		setNamedPose: (name: string) => exports.setNamedPose(name),
 		info: () => exports.info(),
-	},
-	/**
-	 * Discriminating negative control for the shared production epoch probe.
-	 * The probe is the same `createPresentationEpochProbe` instance type that
-	 * `createG3Stage` uses; this feeds it known-good and known-stale frames.
-	 */
-	g4SyntheticEpochProbe() {
-		const probe = createPresentationEpochProbe('synthetic');
-		const controlMatch = probe.observe({
-			surface: 'synthetic',
-			presented: true,
-			shownEpoch: 'epoch-A',
-			currentEpoch: 'epoch-A',
-		});
-		const detected = probe.observe({
-			surface: 'synthetic',
-			presented: true,
-			shownEpoch: 'epoch-A',
-			currentEpoch: 'epoch-B',
-		});
-		const recovered = probe.observe({
-			surface: 'synthetic',
-			presented: true,
-			shownEpoch: 'epoch-B',
-			currentEpoch: 'epoch-B',
-		});
-		const unpresentedStale = probe.observe({
-			surface: 'synthetic',
-			presented: false,
-			shownEpoch: 'epoch-B',
-			currentEpoch: 'epoch-C',
-		});
-		return {
-			controlMatch,
-			detected,
-			recovered,
-			unpresentedStale,
-			stats: probe.stats(),
-		};
 	},
 });

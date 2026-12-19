@@ -30,9 +30,21 @@ import type { TracePass } from './host';
 
 export const G3_RENDER_ORDER = 1_000_000;
 
-export function createTileOverlay(visibleTo: (camera: Camera) => boolean) {
+export type TileOverlayDraw = {
+	/** The overlay mesh's real visibility at the renderer draw call. */
+	readonly visible: boolean;
+	/** Epoch of the pass texture currently bound to the overlay material, or null. */
+	readonly boundEpoch: string | null;
+	readonly camera: Camera;
+};
+
+export function createTileOverlay(
+	visibleTo: (camera: Camera) => boolean,
+	onBeforeDraw?: (draw: TileOverlayDraw) => boolean,
+) {
 	const gate = uniform(0);
 	let tex: DataTexture | null = null;
+	let boundEpoch: string | null = null;
 	let bytes = 0;
 	const material = new MeshBasicNodeMaterial({
 		transparent: true,
@@ -61,14 +73,18 @@ export function createTileOverlay(visibleTo: (camera: Camera) => boolean) {
 	mesh.userData.g3Overlay = true;
 	mesh.visible = false;
 	mesh.onBeforeRender = (_renderer, _scene, camera) => {
-		gate.value = mesh.visible && visibleTo(camera) ? 1 : 0;
+		const allowed = onBeforeDraw
+			? onBeforeDraw({ visible: mesh.visible, boundEpoch, camera })
+			: true;
+		gate.value = mesh.visible && allowed && visibleTo(camera) ? 1 : 0;
 	};
 
 	return {
 		mesh,
 		bytes: () => bytes,
 		/** Upload one pass (premultiplied half float; alpha is the ownership mask). */
-		install(pass: TracePass) {
+		install(pass: TracePass, epoch: string | null = null) {
+			boundEpoch = epoch;
 			const n = pass.width * pass.height * 4;
 			const half = new Uint16Array(n);
 			for (let i = 0; i < n; i += 4) {
@@ -98,6 +114,7 @@ export function createTileOverlay(visibleTo: (camera: Camera) => boolean) {
 		resetTexture() {
 			tex?.dispose();
 			tex = null;
+			boundEpoch = null;
 			bytes = 0;
 		},
 		/** Hide and drop uploaded texels: invalid/release leaves zero ghost and zero bytes. */
@@ -105,6 +122,7 @@ export function createTileOverlay(visibleTo: (camera: Camera) => boolean) {
 			mesh.visible = false;
 			tex?.dispose();
 			tex = null;
+			boundEpoch = null;
 			bytes = 0;
 		},
 		dispose() {
@@ -112,6 +130,7 @@ export function createTileOverlay(visibleTo: (camera: Camera) => boolean) {
 			mesh.visible = false;
 			tex?.dispose();
 			tex = null;
+			boundEpoch = null;
 			bytes = 0;
 			material.dispose();
 			geometry.dispose();

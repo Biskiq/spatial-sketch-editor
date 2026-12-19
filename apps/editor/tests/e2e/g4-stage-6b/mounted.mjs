@@ -16,8 +16,8 @@
  * - linear float captures with point samples and graded captures;
  * - capacity, coordinator and caustic telemetry event timelines;
  * - matched controls: full vs noDielectric, G4 ON/OFF, Stage vs Preview;
- * - epoch-change journeys through accepted-source replacement and a synthetic
- *   negative control for the shared epoch probe;
+ * - epoch-change journeys through accepted-source replacement and a mounted
+ *   draw-path fault injection that proves the shared epoch probe fires on a stale draw;
  * - scripted view-interaction bursts with rAF cadence, presented frames and
  *   interaction-to-first-valid timing.
  *
@@ -26,10 +26,15 @@
  */
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
+import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { release as osRelease } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const editorDir = resolve(import.meta.dirname, '../../..');
+const repoDir = resolve(import.meta.dirname, '../../../..');
+const FLOOR_MEM_BYTES = 17_179_869_184;
+const FLOOR_MODELS = new Set(['Mac14,2', 'Mac14,7', 'Mac14,15']);
 const outArg = process.argv[2];
 const out = outArg ? resolve(outArg) : null;
 const requested = process.argv.slice(3);
@@ -40,6 +45,95 @@ const BURST_SETTLE_MS = Math.max(
 	Number(process.env.G4_6B_BURST_SETTLE_MS ?? Math.min(SETTLE_MS, 120_000)),
 );
 const BURST_FRAMES = Math.max(2, Math.floor(Number(process.env.G4_6B_BURST_FRAMES ?? 90)));
+
+function commandOutput(command, args) {
+	try {
+		return execFileSync(command, args, { encoding: 'utf8' }).trim();
+	} catch {
+		return null;
+	}
+}
+
+function gitOutput(args) {
+	try {
+		return execFileSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' }).trim();
+	} catch {
+		return null;
+	}
+}
+
+function hostHardware() {
+	const mac = process.platform === 'darwin';
+	const model = mac ? commandOutput('sysctl', ['-n', 'hw.model']) : null;
+	const chip = mac ? commandOutput('sysctl', ['-n', 'machdep.cpu.brand_string']) : null;
+	const reported = mac ? Number(commandOutput('sysctl', ['-n', 'hw.memsize']) ?? Number.NaN) : Number.NaN;
+	const memBytes = Number.isFinite(reported) ? reported : Math.round(osTotalmem());
+	const blockers = [];
+	if (!mac) blockers.push('platform-is-not-macos');
+	if (process.arch !== 'arm64') blockers.push('arch-is-not-arm64');
+	if (!FLOOR_MODELS.has(model)) blockers.push(`model-${model ?? 'unknown'}-is-not-base-m2-macbook`);
+	if (chip !== 'Apple M2') blockers.push(`chip-${chip ?? 'unknown'}-is-not-base-m2`);
+	if (memBytes !== FLOOR_MEM_BYTES) blockers.push(`memory-${memBytes}-is-not-16gib`);
+	const floor = blockers.length === 0;
+	return {
+		platform: process.platform,
+		arch: process.arch,
+		osRelease: osRelease(),
+		model,
+		chip,
+		memBytes,
+		tier: floor ? 'floor-m2-16gb' : 'above-floor-or-unsupported',
+		floorRequirement: {
+			models: [...FLOOR_MODELS],
+			chip: 'Apple M2',
+			memBytes: FLOOR_MEM_BYTES,
+		},
+		floorBlockers: blockers,
+	};
+}
+
+function osTotalmem() {
+	try {
+		return process.getBuiltinModule('node:os').totalmem();
+	} catch {
+		return Number.NaN;
+	}
+}
+
+function gitProvenance() {
+	const commit = gitOutput(['rev-parse', 'HEAD']);
+	const branch = gitOutput(['rev-parse', '--abbrev-ref', 'HEAD']);
+	const status = gitOutput(['status', '--porcelain']) ?? '';
+	const lines = status.split('\n').filter(Boolean);
+	const tracked = lines.filter((line) => !line.startsWith('??'));
+	const untracked = lines.filter((line) => line.startsWith('??'));
+	const isEvidenceOutput = (line) => {
+		const path = line.slice(3).trim();
+		return path.startsWith('docs/qa/g4-stage-6b/evidence/') || path === 'docs/qa/g4-stage-6b/run-environment.txt';
+	};
+	const trackedSourceDirtyPaths = tracked.filter((line) => !isEvidenceOutput(line));
+	return {
+		capturedAt: new Date().toISOString(),
+		gitCommit: commit,
+		gitBranch: branch,
+		worktreeDirty: lines.length > 0,
+		trackedDirtyPaths: tracked.slice(0, 80),
+		untrackedPaths: untracked.slice(0, 20),
+		trackedSourceDirty: trackedSourceDirtyPaths.length > 0,
+		trackedSourceDirtyPaths: trackedSourceDirtyPaths.slice(0, 80),
+		evidenceOutputsDirty: tracked.some(isEvidenceOutput),
+	};
+}
+
+const hardware = hostHardware();
+if (hardware.tier !== 'floor-m2-16gb' && process.env.G4_6B_ALLOW_ABOVE_FLOOR !== '1') {
+	console.error(
+		`mounted qualification refuses non-floor hardware: tier=${hardware.tier}; blockers=${hardware.floorBlockers.join(', ')}. ` +
+			'Floor certification requires a base Apple M2 MacBook with exactly 16 GiB. Set G4_6B_ALLOW_ABOVE_FLOOR=1 only for a diagnostic run that is not floor evidence.',
+	);
+	process.exit(2);
+}
+const initialProvenance = gitProvenance();
 
 if (out) await mkdir(out, { recursive: true });
 
@@ -70,13 +164,15 @@ const report = {
 		workstream: 'WS0',
 		settleTimeoutMs: SETTLE_MS,
 		burstFrames: BURST_FRAMES,
+		hardware,
 		evidenceLegend: {
 			device: 'Readback from the live production renderer: linear float canvas capture, G3 TracePass radiance and G4 channels.',
-			cpu: 'Production CPU-side records: D1 IlluminationField.sample terms, capacity/coordinator/caustic observer events, epoch probe counters.',
-			synthetic: 'A labelled control that drives the shared epoch probe with known-good and known-stale observations; never a production frame.',
+			cpu: 'Production CPU-side records: D1 IlluminationField.sample terms, capacity/coordinator/caustic observer events, draw-path epoch probe counters.',
+			faultInjection: 'A mounted negative control that injects a stale bound-epoch marker into the next real main-view overlay draw; the draw-path probe must catch it on that first affected draw, suppress the tile and hide the overlay. It is not production evidence.',
 			requested: 'The backend a runner asked for; actual is what the production renderer reports.',
 		},
 		provenance: {
+			git: { start: initialProvenance, end: null },
 			stageSurface: 'apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte (real production Stage Canvas)',
 			previewSurface: 'apps/editor/src/lib/visitor/VisitorPreviewSurface.svelte (real production Preview Canvas, no-Experience public path)',
 			world: 'apps/editor/tests/e2e/g4-stage-6b/exhibition.ts (ordinary F2 layout, scene and material resources)',
@@ -317,6 +413,9 @@ const backendIdentity = (hosts, backend, requestedGpuPresent) => {
 const g3Summary = (readback) => {
 	if (!readback) return null;
 	if (!readback.available) return { available: false, reason: readback.reason ?? null };
+	const owned = Number(readback.owned ?? 0);
+	const unresolved = Number(readback.unresolved ?? 0);
+	const primaryPixels = owned + unresolved;
 	return {
 		available: true,
 		epoch: readback.epoch,
@@ -326,8 +425,9 @@ const g3Summary = (readback) => {
 		width: readback.width,
 		height: readback.height,
 		spp: readback.spp,
-		owned: readback.owned,
-		resolved: readback.unresolved,
+		owned,
+		unresolved,
+		withheldRatio: primaryPixels > 0 ? unresolved / primaryPixels : null,
 		final: readback.final,
 		closure: readback.closure,
 		labels: readback.labels,
@@ -473,9 +573,19 @@ try {
 				let page;
 		const errors = [];
 		const warnings = [];
+		const warningCountsByPhase = {};
+		let warningPhase = 'boot';
 		const shaderIssues = [];
 		const pageErrors = errors;
 		const pageWarnings = warnings;
+		const setPhase = async (phase) => {
+			warningPhase = phase;
+			await page
+				?.evaluate((value) => {
+					globalThis.__g4Phase = value;
+				}, phase)
+				.catch(() => undefined);
+		};
 		try {
 			page = await browser.newPage({
 				viewport: { width: 1920, height: 600 },
@@ -483,12 +593,32 @@ try {
 			});
 			await page.addInitScript(() => {
 				globalThis.__BISKIQ_PERF__ = { enabled: true };
+				globalThis.__g4Phase = 'boot';
+				globalThis.__g4CopyCalls = [];
+				globalThis.__g4CopyCallCount = 0;
+				const proto = globalThis.WebGL2RenderingContext?.prototype;
+				if (proto?.copyTexSubImage2D) {
+					const original = proto.copyTexSubImage2D;
+					proto.copyTexSubImage2D = function (...args) {
+						globalThis.__g4CopyCallCount += 1;
+						if (globalThis.__g4CopyCalls.length < 40) {
+							globalThis.__g4CopyCalls.push({
+								phase: globalThis.__g4Phase,
+								stack: String(new Error().stack ?? '').split('\n').slice(1, 7).join('\n'),
+							});
+						}
+						return original.apply(this, args);
+					};
+				}
 			});
 			page.on('pageerror', (error) => errors.push(String(error).slice(0, 800)));
 			page.on('console', (message) => {
 				const text = message.text();
 				if (message.type() === 'error') errors.push(text.slice(0, 600));
-				if (message.type() === 'warning') warnings.push(text.slice(0, 400));
+				if (message.type() === 'warning') {
+					warnings.push(text.slice(0, 400));
+					warningCountsByPhase[warningPhase] = (warningCountsByPhase[warningPhase] ?? 0) + 1;
+				}
 				if (/wgsl|glsl|shader|compile error|pipeline/i.test(text) && message.type() !== 'debug') {
 					shaderIssues.push(text.slice(0, 400));
 				}
@@ -496,6 +626,7 @@ try {
 
 			const bootStarted = Date.now();
 			await page.goto(`${baseUrl}tests/e2e/g4-stage-6b/mounted.html?backend=${backend}`);
+			await setPhase('boot');
 			await waitForFunction(
 				page,
 				() =>
@@ -506,11 +637,13 @@ try {
 				'mounted harness export',
 			);
 			const requestedGpuPresent = await page.evaluate(() => window.g4RequestedGpuPresent);
+			await setPhase('load');
 			const loaded = await page.evaluate(() =>
 				window.g4Exhibition.load({ revisionId: 'g4-stage-6b-1' }),
 			);
 			await waitCanvasReady(page, 180_000);
 			const readyMs = Date.now() - bootStarted;
+			await setPhase('canvas-ready');
 
 			await page.evaluate(() => {
 				const world = window.__biskiqWorldQualification;
@@ -523,6 +656,7 @@ try {
 
 			row.startup = { readyMs, loaded };
 			row.causticTypes = 'unset';
+			await setPhase('initial-settle');
 
 			const initial = await page.evaluate(
 				(timeoutMs) => window.g4Control.waitSettled({ timeoutMs }),
@@ -542,6 +676,7 @@ try {
 				},
 			};
 
+			await setPhase('collect-full');
 			const full = await collect(page, backend, 'full');
 			row.full = {
 				info: full.report.info,
@@ -578,6 +713,25 @@ try {
 				images: full.images.map((image) => image.fileName),
 			};
 			row.identity = backendIdentity(full.report.hosts, backend, requestedGpuPresent);
+			await setPhase('projection-probe');
+			row.cameraProjection = await page.evaluate(() => {
+				const out = {};
+				const project = globalThis.__biskiqCanvasProject;
+				for (const surface of ['stage', 'preview']) {
+					const view = globalThis.__biskiqCanvasView?.(surface);
+					if (!view || typeof project !== 'function') {
+						out[surface] = null;
+						continue;
+					}
+					const [px, py, pz] = view.position;
+					const [dx, dy, dz] = view.direction;
+					const front = [px + dx * 10, py + dy * 10, pz + dz * 10];
+					const behind = [px - dx * 10, py - dy * 10, pz - dz * 10];
+					const points = project(surface, [behind, front]);
+					out[surface] = { behind: points?.[0] ?? null, front: points?.[1] ?? null };
+				}
+				return out;
+			});
 			for (const image of full.images) {
 				if (contactSelection(image.key)) contactCellsByBackend[backend] ??= [];
 				if (contactSelection(image.key)) {
@@ -589,10 +743,8 @@ try {
 				}
 			}
 
-			// Synthetic negative control for the shared epoch probe.
-			row.syntheticEpochProbe = await page.evaluate(() => window.g4SyntheticEpochProbe());
-
 			// G4 ON/OFF toggle on the full (dielectric-withheld) scene.
+			await setPhase('caustic-toggle-full');
 			row.fullCausticToggle = {
 				off: await page.evaluate((timeoutMs) => window.g4Control.toggleCausticAndObserve(false, timeoutMs), Math.min(SETTLE_MS, 120_000)),
 			};
@@ -610,6 +762,7 @@ try {
 			};
 
 			// Matched control and epoch change: replace the accepted source with noDielectric.
+			await setPhase('journey-noDielectric');
 			row.noDielectricJourney = await page.evaluate(
 				({ timeoutMs }) =>
 					window.g4Control.replaceAndMonitor(
@@ -627,6 +780,7 @@ try {
 				preview: summarizeSnapshot(row.noDielectricJourney.after.preview),
 			};
 
+			await setPhase('collect-noDielectric');
 			const noDielectric = await collect(page, backend, 'noDielectric');
 			row.noDielectric = {
 				info: noDielectric.report.info,
@@ -661,6 +815,7 @@ try {
 			const noDielectricG4 = Boolean(noDielectric.report.g3.stage?.g4);
 			row.noDielectricG4 = noDielectricG4;
 			if (noDielectricG4) {
+				await setPhase('caustic-toggle-noDielectric');
 				row.noDielectricCausticToggle = {
 					off: await page.evaluate(
 						(timeoutMs) => window.g4Control.toggleCausticAndObserve(false, timeoutMs),
@@ -678,6 +833,7 @@ try {
 			}
 
 			// Accepted-source sky edit: second epoch-change journey and visual witness.
+			await setPhase('journey-skyEdit');
 			row.skyEditJourney = await page.evaluate(
 				({ timeoutMs }) =>
 					window.g4Control.replaceAndMonitor(
@@ -694,6 +850,7 @@ try {
 				stage: summarizeSnapshot(row.skyEditJourney.after.stage),
 				preview: summarizeSnapshot(row.skyEditJourney.after.preview),
 			};
+			await setPhase('collect-skyEdit');
 			const skyEdit = await collect(page, backend, 'skyEdit');
 			row.skyEdit = {
 				info: skyEdit.report.info,
@@ -747,6 +904,7 @@ try {
 			}
 
 			// Interaction burst A (telemetry off) and B (telemetry on), same pose script.
+			await setPhase('interaction-burst');
 			await page.evaluate(() => {
 				const world = window.__biskiqWorldQualification;
 				world.stage.stopTelemetry();
@@ -854,6 +1012,104 @@ try {
 				stage: summarizeSnapshot(finalState.stage),
 				preview: summarizeSnapshot(finalState.preview),
 			};
+
+			// Mounted negative control: inject a stale bound-epoch marker into the real
+			// overlay draw path and verify the draw-time probe catches it on the first
+			// affected draw and hides the overlay fail-closed. Run after all other
+			// captures so the injected wrong-epoch count is isolated to this control.
+			await setPhase('mounted-epoch-fault');
+			row.mountedEpochFault = await page.evaluate(async () => {
+				const inspector = globalThis.__biskiqWorldQualification;
+				const slim = globalThis.g4Control?.slimSnapshot;
+				const nextFrame = () =>
+					new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+				const pick = (g3) =>
+					g3
+						? {
+								shown: g3.shown,
+								shownEpoch: g3.shownEpoch,
+								presentationFrames: g3.presentationFrames,
+								wrongEpochPresentations: g3.wrongEpochPresentations,
+								lastPresentedAt: g3.lastPresentedAt,
+								lastWrongShownEpoch: g3.lastWrongShownEpoch ?? null,
+								lastWrongCurrentEpoch: g3.lastWrongCurrentEpoch ?? null,
+							}
+						: null;
+				const results = {};
+				for (const surface of ['stage', 'preview']) {
+					const world = inspector?.[surface];
+					const readG3 = () => {
+						if (typeof world?.snapshot !== 'function' || typeof slim !== 'function') return null;
+						return pick(slim(world.snapshot())?.g3 ?? null);
+					};
+					const before = readG3();
+					const armed = world?.faultInjectStaleDraw?.() ?? { armed: false, reason: 'hook-missing' };
+					if (!armed?.armed) {
+						results[surface] = {
+							armed,
+							before,
+							detected: null,
+							after: before,
+							wrongEpochDelta: null,
+							presentedFramesDelta: null,
+							staleEpochRecorded: false,
+							overlayHiddenAfter: false,
+						};
+						continue;
+					}
+					let detected = null;
+					for (let i = 0; i < 120; i += 1) {
+						await nextFrame();
+						const now = readG3();
+						if ((now?.wrongEpochPresentations ?? 0) > (before?.wrongEpochPresentations ?? 0)) {
+							detected = now;
+							break;
+						}
+					}
+					for (let i = 0; i < 3; i += 1) await nextFrame();
+					const after = readG3();
+					results[surface] = {
+						armed,
+						before,
+						detected,
+						after,
+						wrongEpochDelta:
+							(after?.wrongEpochPresentations ?? 0) - (before?.wrongEpochPresentations ?? 0),
+						presentedFramesDelta:
+							(after?.presentationFrames ?? 0) - (before?.presentationFrames ?? 0),
+						staleEpochRecorded:
+							after?.lastWrongShownEpoch === armed.staleEpoch &&
+							after?.lastWrongCurrentEpoch === armed.currentEpoch,
+						overlayHiddenAfter: after?.shown === false && after?.shownEpoch === null,
+					};
+				}
+				return results;
+			});
+			await setPhase('post-fault');
+			const copyDiagnostics = await page.evaluate(() => ({
+				total: globalThis.__g4CopyCallCount ?? 0,
+				sampled: globalThis.__g4CopyCalls ?? [],
+			}));
+			const copyByPhase = {};
+			const uniqueStacks = new Map();
+			for (const call of copyDiagnostics.sampled) {
+				copyByPhase[call.phase] = (copyByPhase[call.phase] ?? 0) + 1;
+				if (!uniqueStacks.has(call.stack)) uniqueStacks.set(call.stack, { count: 0, phase: call.phase });
+				uniqueStacks.get(call.stack).count += 1;
+			}
+			row.webglCopyDiagnostics = {
+				totalCopyTexSubImage2DCalls: copyDiagnostics.total,
+				sampledCalls: copyDiagnostics.sampled.length,
+				sampledByPhase: copyByPhase,
+				sampledUniqueStacks: [...uniqueStacks.entries()]
+					.slice(0, 5)
+					.map(([stack, info]) => ({ ...info, stack })),
+			};
+			row.warningDiagnostics = {
+				totalWarnings: warnings.length,
+				byPhase: warningCountsByPhase,
+				first12: warnings.slice(0, 12),
+			};
 			row.errors = errors;
 			row.warnings = warnings.slice(0, 12);
 			row.shaderIssues = shaderIssues;
@@ -902,6 +1158,19 @@ try {
 			gate(backend, info.geometry?.rooms === 3, `exhibition has 3 rooms (${info.geometry?.rooms})`);
 			gate(backend, info.entityIds?.includes('exhibit-glass-orb'), 'full scene includes the optical glass orb');
 			gate(backend, info.entityIds?.includes('exhibit-mirror-sphere'), 'full scene includes the polished mirror sphere');
+			for (const surface of ['stage', 'preview']) {
+				const probe = row.cameraProjection?.[surface];
+				gate(
+					backend,
+					probe?.behind?.inFront === false && probe?.behind?.inside === false,
+					`${surface} projection rejects a point behind the camera (inFront ${probe?.behind?.inFront}, inside ${probe?.behind?.inside})`,
+				);
+				gate(
+					backend,
+					probe?.front?.inFront === true && probe?.front?.inside === true,
+					`${surface} projection accepts a point in front of the camera (inFront ${probe?.front?.inFront}, inside ${probe?.front?.inside})`,
+				);
+			}
 			const views = full.report.views;
 			const viewClose = (a, b, tolerance = 0.02) =>
 				Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 &&
@@ -1017,14 +1286,31 @@ try {
 				noDielectricG4Present: Boolean(row.noDielectric.g3.stage?.g4),
 			};
 
-			// Synthetic epoch probe negative control.
-			const synthetic = row.syntheticEpochProbe;
-			gate(backend, synthetic.controlMatch === false, 'synthetic epoch probe: matching frame is accepted');
-			gate(backend, synthetic.detected === true, 'synthetic epoch probe: stale frame is detected');
-			gate(backend, synthetic.recovered === false, 'synthetic epoch probe: recovered frame is accepted');
-			gate(backend, synthetic.unpresentedStale === false, 'synthetic epoch probe: unpresented stale frame is not counted');
-			gate(backend, synthetic.stats?.wrongEpochFrames === 1, `synthetic epoch probe counts exactly one wrong frame (${synthetic.stats?.wrongEpochFrames})`);
-			gate(backend, synthetic.stats?.frames === 4 && synthetic.stats?.presentedFrames === 3, 'synthetic epoch probe frame counts are 4/3');
+			// Mounted draw-path epoch fault injection negative control.
+			for (const surface of ['stage', 'preview']) {
+				const fault = row.mountedEpochFault?.[surface];
+				gate(backend, fault?.armed?.armed === true, `${surface} mounted epoch fault injection armed on the visible overlay`);
+				gate(
+					backend,
+					fault?.wrongEpochDelta === 1,
+					`${surface} draw-path probe caught the injected stale epoch on exactly one affected draw (${fault?.wrongEpochDelta})`,
+				);
+				gate(
+					backend,
+					fault?.presentedFramesDelta === 1,
+					`${surface} mounted fault injection reached exactly one real overlay draw (${fault?.presentedFramesDelta})`,
+				);
+				gate(
+					backend,
+					fault?.staleEpochRecorded === true,
+					`${surface} draw-path probe recorded the injected stale epoch against the current epoch`,
+				);
+				gate(
+					backend,
+					fault?.overlayHiddenAfter === true,
+					`${surface} stale injected overlay was suppressed and hidden fail-closed`,
+				);
+			}
 
 			// Epoch journeys.
 			for (const [name, journey] of [
@@ -1075,13 +1361,28 @@ try {
 			const toggleOn = row.fullCausticToggle.on;
 			gate(backend, toggleOff.set?.causticQualificationEnabled === false, 'G4 gate turns OFF on the full scene');
 			gate(backend, toggleOn.set?.causticQualificationEnabled === true, 'G4 gate turns ON again on the full scene');
+			gate(
+				backend,
+				toggleOff.previewIsolation?.unchanged === true,
+				'G4 OFF on Stage leaves Preview pass state unchanged (requested/published/lastPass/caustic)',
+			);
+			gate(
+				backend,
+				toggleOn.previewIsolation?.unchanged === true,
+				'G4 ON on Stage leaves Preview pass state unchanged (requested/published/lastPass/caustic)',
+			);
 			if (row.noDielectricG4 && row.noDielectricCausticToggle) {
 				const off = row.noDielectricCausticToggle.off;
 				const on = row.noDielectricCausticToggle.on;
-				gate(backend, off.changed === true && off.settled === true, 'G4 OFF on noDielectric schedules and settles a new pass');
+				gate(backend, off.changed === true && off.settled === true, 'G4 OFF on noDielectric schedules and settles a new Stage pass');
 				gate(backend, off.final.lastPass?.g4Labels === null, 'G4 OFF pass has no G4 channels/labels');
-				gate(backend, on.changed === true && on.settled === true, 'G4 ON on noDielectric schedules and settles a new pass');
+				gate(backend, on.changed === true && on.settled === true, 'G4 ON on noDielectric schedules and settles a new Stage pass');
 				gate(backend, Array.isArray(on.final.lastPass?.g4Labels), 'G4 ON pass carries G4 labels');
+				gate(
+					backend,
+					off.previewIsolation?.unchanged === true && on.previewIsolation?.unchanged === true,
+					'nonDielectric G4 toggles on Stage leave Preview pass state unchanged',
+				);
 			} else {
 				row.g4ToggleNote =
 					'G4 is withheld on both the full and noDielectric scenes, so the gate toggles did not schedule a new G3 pass; the change is visible only in causticQualificationEnabled and controller status.';
@@ -1167,6 +1468,21 @@ try {
 } finally {
 	if (browser) await browser.close().catch(() => undefined);
 	await server.close().catch(() => undefined);
+}
+
+const finalProvenance = gitProvenance();
+report.contract.provenance.git.end = finalProvenance;
+for (const backend of backends) {
+	gate(
+		backend,
+		report.contract.hardware?.tier === 'floor-m2-16gb',
+		`host is the floor M2 16 GiB tier (tier ${report.contract.hardware?.tier})`,
+	);
+	gate(
+		backend,
+		finalProvenance.trackedSourceDirty === false,
+		`recorded run has clean tracked source files (${finalProvenance.trackedSourceDirtyPaths.length} source paths dirty; evidence outputs may be dirty)`,
+	);
 }
 
 report.gates = gates;

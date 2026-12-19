@@ -238,14 +238,17 @@
 			const w = clip[3]!;
 			const ndcX = w !== 0 ? clip[0]! / w : Number.NaN;
 			const ndcY = w !== 0 ? clip[1]! / w : Number.NaN;
-			const inside = Number.isFinite(ndcX) && Number.isFinite(ndcY) && Math.abs(ndcX) <= 1 && Math.abs(ndcY) <= 1;
+			// Right-handed view space looks down -Z; affine view matrices keep eye[3] = 1.
+			const inFront = eye[2]! < 0 && clip[3]! > 0;
+			const inside =
+				inFront && Number.isFinite(ndcX) && Number.isFinite(ndcY) && Math.abs(ndcX) <= 1 && Math.abs(ndcY) <= 1;
 			const pixelX = Math.min(width - 1, Math.max(0, Math.floor(((ndcX + 1) / 2) * width)));
 			const pixelY = Math.min(height - 1, Math.max(0, Math.floor(((1 - ndcY) / 2) * height)));
 			return {
 				ndc: [ndcX, ndcY] as const,
 				pixel: [pixelX, pixelY] as const,
 				inside,
-				inFront: eye[3]! > 0,
+				inFront,
 			};
 		});
 	}
