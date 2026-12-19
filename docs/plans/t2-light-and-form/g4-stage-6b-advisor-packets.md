@@ -11,16 +11,19 @@ The earlier [G4 packets](./g4-advisor-packets.md) are historical, and these do n
 
 ## Consultation index
 
-| Packet | Priority | Expected value | Decisions it informs |
-| --- | --- | --- | --- |
-| [A · Refractive ownership between a retained diffuse solve and caustic transport](#packet-a--refractive-ownership-between-a-retained-diffuse-solve-and-caustic-transport) | 1 | High: blocks the commission's lens witness; cross-system correctness | WS1 design; R7; owner O1 framing; the `L Q S Q` disposition; raster shadow consistency |
-| [B · Qualifying a reconstructed caustic field at production scale](#packet-b--qualifying-a-reconstructed-caustic-field-at-production-scale) | 1 | High: the spatial gate is currently unverified at production scale; the guard measures disagreement, not accuracy | WS6 measurement design; adaptive-receiver wiring; guard replacement; owner O3 |
-| [C · Shared memory admission and cooperative scheduling in one optics worker](#packet-c--shared-memory-admission-and-cooperative-scheduling-in-one-optics-worker) | 2 | Medium: the policy is partly derivable, but the measurement methodology and the degradation order are not | WS5 policy; R3, R4 targets; U9, U11 evidence; owner O2 |
+| Packet | Status | Priority | Expected value | Decisions it informs |
+| --- | --- | --- | --- | --- |
+| [A · Refractive ownership between a retained diffuse solve and caustic transport](#packet-a--refractive-ownership-between-a-retained-diffuse-solve-and-caustic-transport) | Dispatched | 1 | High: product policy P1 makes dielectric casters mandatory; cross-system correctness | WS1 design; R7; `L Q S⁺ Q` disposition; raster shadow consistency |
+| [B · Qualifying a reconstructed caustic field at production scale](#packet-b--qualifying-a-reconstructed-caustic-field-at-production-scale) | Dispatched | 1 | High: the spatial gate is unverified at production scale; the guard measures disagreement, not accuracy | WS6 measurement and selection; adaptive-receiver wiring; guard replacement |
+| [C · Selecting a shared optical memory budget, efficient retention and cooperative scheduling](#packet-c--selecting-a-shared-optical-memory-budget-efficient-retention-and-cooperative-scheduling) | Ready to dispatch | 1 | High: product policy P2 makes the budget evidence-selected, and P6 sets responsiveness targets the current phases miss | WS5 design; the [§5.4 selection protocol](./g4-stage-6b.md#54-capacity-selection-protocol); R3, R6, R9; U9, U11 evidence; Grand Hall admission |
+
+Packets A and B are recorded here as dispatched. Product policy adopted after dispatch
+([brief §1](./g4-stage-6b.md#1-product-policy-for-stage-6b)) governs their adjudication.
 
 **Not consulted.** These have no packet, because the contracts or ordinary engineering settle them:
 
 - **Navigation world term.** The decision record specifies the composition.
-- **Gain-only rescale.** It is linear in gain, so the only open question is a residency trade-off,
+- **Gain-only rescale.** It is linear in gain, so the only open question is a retention trade-off,
   and that belongs to C.
 - **Publication efficiency.** This is memoization plus a resident handle.
 - **D1-transition reuse.** It is specified by `DependencyProof`.
@@ -287,109 +290,254 @@ is acceptable if the gate cannot be met.
 
 ---
 
-## Packet C — Shared memory admission and cooperative scheduling in one optics worker
+## Packet C — Selecting a shared optical memory budget, efficient retention and cooperative scheduling
 
 ### C.1 Problem and why it matters
 
-A browser editor runs all optical computation in **one Web Worker** per canvas. That worker hosts:
+A browser-based editor lets people build and light realistic spatial exhibitions: rooms, glazing,
+reflective and refractive objects. All of its optical computation runs in **one Web Worker per
+canvas**, which hosts four families:
 
-- a BVH and scene
-- the diffuse solver D1: retained rows, operator and display pages
-- view-tile path tracing G3
-- the caustic producer G4
+- **V1:** scene geometry and BVH queries.
+- **D1:** a retained diffuse multibounce solve.
+- **G3:** path-traced view tiles shown when the camera rests.
+- **G4:** a caustic producer. It traces light forward through mirrors and glass onto diffuse
+  receivers, reconstructs an irradiance field, and couples that field into D1.
 
-A main-thread coordinator dispatches jobs to it. Policy ceilings are **128 MiB CPU** and
-**64 MiB GPU** for *all incremental optical data*, and no single family may hold either full
-allowance. In the largest qualification scene, settled D1 alone reaches 122.3 MiB, and its
-journey peaks reach 173.8 MiB (these overruns are accepted evidence for D1). G4 currently
-allocates a private 128 MiB ledger, which violates the shared rule.
+A main-thread coordinator dispatches jobs to the worker. The main thread renders frames on
+WebGPU, or WebGL2 as a compatibility backend.
 
-G4 updates take 4–8 s, with long synchronous phases. Users edit and orbit continuously, so G4
-must neither starve other optical work nor degrade interaction.
+Historically, incremental optical data was capped at **128 MiB CPU and 64 MiB GPU**. The owner
+has made these caps **revisable engineering policy**:
 
-### C.2 Mechanics
+- A larger shared budget is acceptable when it buys visual quality, spatial accuracy,
+  computational reuse, capability or scale.
+- Interaction must stay responsive, and system memory pressure must stay acceptable on the
+  **minimum supported tier, an Apple M2 MacBook**.
+- More capable hardware may run larger budgets and higher quality.
+- Extra memory must never hide duplication or wasteful representations.
+- Shared accounting, bounded residency, predictable admission, cancellation, resource release and
+  graceful degradation remain mandatory.
+- The largest qualification scene (a multi-level "Grand Hall") is meant to show caustics.
+  Withholding them is a safety fallback, not an acceptable plan.
 
-- **Coordinator.** Non-preemptive. One slot by default. Selection is by rank, then FIFO. Ranks
-  (lower is first):
-  - input 0, presentation 0, preview 1, install 2, visibility 3
-  - D1 coarse 4
-  - D1 refined 5, settled 5 (shared by G3 view tiles and G4), anticipation 6
-  - temporal 7, background 8
+The final budget must come out of measurement, not be chosen in advance.
 
-  Ranks 5 and above are throttled.
-- **Cooperation.** Jobs yield via a macrotask between slices, and cancellation tokens are checked
-  at each yield. A helper runs batches of 32–256 operations with an elapsed-time budget.
-- **Ledger.**
-  - Allocations are charged by phase timeline, and admission takes the maximum over phases of all
-    simultaneously live entries.
-  - Shared allocations deduplicate only on identical physical identity.
-  - A refusal reports the phase, domain and entry.
-  - D1 is charged after dispatch rather than reserved before it.
-- **G4 phases** (ms; Cabinet / three-room Hall):
+The task is to design all of the following **together**:
 
-  | Phase | Cabinet | Hall | Yields? |
-  | --- | --- | --- | --- |
-  | Receiver build | 264 | 561 | No |
-  | Forward | 3,357 | 5,021 | Every 256 roots |
-  | Reconstruction (CG) | 377 | 864 | Once |
-  | RHS assembly | 309 | 1,301 | No (polls liveness only) |
-  | Coupled D1 solve | 13 | 44 | Yes |
-  | **Total** | 4,349 | 7,859 | |
+- how to select the budget
+- how every family is admitted against it
+- what reusable state is worth keeping
+- how work is scheduled so interaction stays fluid
+- how quality adapts under pressure
+- how the policy extends to stronger hardware
 
-- **G4 memory.** Ledger peak 22.6 MB (Cabinet) / 26.5 MB (Hall). Store moments 0.8–1.6 MB.
-  Receiver graph about 48 B per face. CG temporaries 88 B per cell. Modeled transfer 6.3 / 13.6
-  MB, from a JSON-size estimate.
-- **Retention.** Retaining per-source RHS vectors or store moments would let a gain-only edit
-  rescale instead of retrace, which saves about 4–8 s per edit, but it costs bytes.
+These are coupled. Retained state costs bytes but saves seconds per edit. Finer receivers cost
+bytes but are needed for accuracy. Long synchronous phases hurt responsiveness whatever the budget.
 
-### C.3 Constraints
+### C.2 System mechanics
 
-- Input and presentation come first. A camera move must never start world sampling.
-- Inference needs at least 8 independent replicates, so degradation may not drop below that and
-  still claim statistics.
-- The admission contract is a policy ceiling. It is not a second allocator.
-- Evidence must distinguish ledger-accounted bytes, derived and modeled bytes, and actual device
-  memory.
-- Only one device class (Apple M2) is available today. WebGPU is the primary backend and WebGL2 a
-  compatibility backend.
+- **Coordinator.**
+  - One slot by default; non-preemptive.
+  - Selection is by rank, then FIFO. Ranks (lower runs first):
+    - input 0, presentation 0, preview 1, install 2, visibility 3
+    - D1 coarse 4
+    - D1 refined 5, *settled* 5 (shared by G3 view tiles and G4 updates), anticipation 6
+    - temporal 7, background 8
+  - Ranks 5 and above are throttled.
+- **Cooperation.** A job yields to the event loop between slices and checks its cancellation token
+  at every yield. A helper runs batches of 32–256 operations with an elapsed-time budget. A
+  crashed worker restarts once from the accepted manifest.
+- **Ledger.** One accounting structure per canvas, with an admission check:
+  - Each job declares a **phase timeline**: ordered phases, each listing every live allocation with
+    domain, category, generation and byte count.
+  - Admission computes the maximum over phases of all simultaneously live entries, summed across
+    overlapping plans. Identical physical allocations are deduplicated, and nothing else is.
+  - A refusal names the phase, domain and entry.
+- **Departures from the ledger today.**
+  - G4 creates its own private ledger and capacity, each sized at the full historical CPU cap.
+  - D1 is charged *after* dispatch instead of reserving first.
+  - The BVH, atlas, visibility targets and G3 state are not yet metered.
+- **Main-thread exchange.** The worker posts products to the main thread, which renders them. Some
+  products are copied rather than transferred.
 
-### C.4 Competing approaches (not ranked)
+### C.3 Measured evidence
 
-- **Admission.** Static G4 quota; dynamic headroom with a degradation ladder; evicting D1 fine
-  pages to admit G4; labelled withholding of G4 when headroom is short.
-- **Ordering.** Distinct ranks for G3 rest tiles and G4; ageing; time-sliced alternation; a
-  second worker for G4, which duplicates the scene and BVH.
-- **Measurement.** Ledger accounting only; ledger plus process or heap sampling; an artificially
-  lowered ceiling as a proxy for reduced devices.
+All measurements are on an Apple M2, headless Chromium, WebGPU on Metal and WebGL2. The M2 is the
+only machine available.
 
-### C.5 Questions
+**D1 in the Grand Hall** (494 charts, two levels, glazed):
 
-1. Given an incumbent near the ceiling, which admission policy and **degradation order**
-   preserves interaction and statistical validity? Candidates: retained A8 channels, roots per
-   replicate, leaf resolution, receiver coverage, a G4 quota. When should G4 withhold rather than
-   degrade?
-2. Should admission reserve the whole job's phase-timeline peak up front, or admit phase by phase
-   and accept rollback? What are the failure modes of each with cooperative cancellation?
-3. In one non-preemptive slot, what ordering and ageing rules keep G3 rest tiles and D1 re-solves
-   responsive while G4 still completes? What slice duration is appropriate, and how should the
-   longest unsplittable unit be bounded?
-4. Which metrics best capture responsiveness for worker-side work? Consider main-thread frame-time
-   p95, queue latency of other optical jobs, cancellation latency and time to first valid result.
-   How should they be paired against a control?
-5. What is credible evidence of **actual device memory** in a browser for a worker plus WebGPU
-   (`measureUserAgentSpecificMemory` needs cross-origin isolation; WebGPU exposes no usage query)?
-   Is a lowered-ceiling run acceptable evidence for reduced-device rollback?
-6. When does a second worker pay for itself, given the duplicated scene and BVH?
+| Quantity | Value |
+| --- | --- |
+| Settled optical CPU | 122.3 MiB |
+| Journey peak | 173.8 MiB |
+| Before an earlier lossless compaction | 150 MB retained, 304 MB peak |
+| Cold open to settled | 111 s (WebGPU); 412 s (WebGL2, under machine load) |
 
-### C.6 Expected output
+**G4 phases**, in ms (Cabinet / three-room Hall, 4,224 receiver cells):
 
-- An admission and degradation policy with its ordering.
+| Phase | Cabinet | Hall | Yields? |
+| --- | --- | --- | --- |
+| Receiver build | 264 | 561 | No |
+| Forward tracing | 3,357 | 5,021 | Every 256 roots |
+| Reconstruction (conjugate gradient) | 377 | 864 | Once |
+| RHS assembly | 309 | 1,301 | No (polls liveness) |
+| Coupled D1 solve | 13 | 44 | Yes |
+| **Total** | 4,349 | 7,859 | |
+
+**G4 memory:**
+
+- Ledger peak: 22.6 MB (Cabinet) / 26.5 MB (Hall).
+- Retained forward moments: 0.8–1.6 MB.
+- Receiver graph: about 48 B per face.
+- Solver temporaries: 88 B per cell.
+- Main-thread transfer: modeled at 6.3 / 13.6 MB from a JSON-size estimate, not measured.
+
+**Duplication and rework observed:**
+
+- The publication is rebuilt, serialized and hashed every frame.
+- Every view-tile job carries the full caustic field and mesh worker → main → worker, and the
+  worker rebuilds it per job.
+- Receiver geometry is rebuilt on every update, although it depends only on scene geometry.
+- A camera rest replans D1 display pages, which discards and recomputes the caustic (4–8 s).
+- A brightness-only edit retraces everything (4–8 s), although the result is linear in source gain.
+
+**Reusable state and its approximate cost:**
+
+| State to keep | Bytes | Saves |
+| --- | --- | --- |
+| Per-source caustic right-hand-side vectors | patches × 3 × 8 B per source | Retrace and reconstruction on gain edits |
+| Forward moments | 0.8–1.6 MB | Also allows re-reconstruction |
+| Receiver geometry and graph | Tens to hundreds of KB per 1,000 cells | 0.3–0.6 s per update |
+
+**Accuracy pressure.** Caustic accuracy gates (peak ≤5%, FWHM and L1 ≤8% on 2–4 cm features) are
+qualified at 6.25 mm cells. Production uses 0.125–0.25 m cells. Meeting the gates at production
+scale may need adaptive refinement, with many more cells where light concentrates. How many is
+not yet known; another consultation and a measurement are under way.
+
+### C.4 Targets and constraints
+
+**Responsiveness targets** (adopted), each measured on the floor tier, on both backends, paired
+against the same journey with caustics off:
+
+| Target | Threshold |
+| --- | --- |
+| Stage frame-time p95 | Within 10% of the caustics-off control |
+| Cancellation p95 | ≤50 ms |
+| Longest non-yielding worker unit | ≤16 ms |
+| Caustic disappearance during navigation | Zero |
+| Camera-motion-triggered world sampling | Zero |
+| Stale or wrong-epoch presentation | Zero |
+
+Also reported, with no fixed threshold:
+
+- edit-to-first-valid-light
+- settled refinement time
+- view-tile interference
+- memory trend over repeated edits
+
+Background refinement may take longer if every target above holds.
+
+**Other constraints:**
+
+- **Statistics.** Any reported uncertainty needs at least 8 independent replicates.
+- **Separate quantities.** Ledger-accounted, modeled and device-observed memory are reported
+  separately.
+- **Separate evidence.** Simulated pressure (lowered budgets, injected eviction on the M2) is
+  labelled apart from physical-device evidence.
+- **Weaker hardware** is not a qualification requirement, but it must degrade safely: no wrong
+  light, no stale products, no crashes.
+- **Baseline.** The historical 128/64 MiB caps are kept as a comparison baseline.
+- **No duplicate engines.** The ledger is a policy and admission contract, not a second allocator.
+- **No mandatory CI lane** may be added for device runs.
+
+### C.5 Competing approaches (not ranked)
+
+- **Budget selection.**
+  - one fixed number
+  - a per-tier table
+  - marginal-value allocation (value per MiB, filled greedily or as a knapsack)
+  - runtime pressure feedback
+  - a combination of these
+- **Admission.**
+  - reserve the whole job's phase peak up front
+  - admit phase by phase, with rollback
+  - per-family quotas, or one pool with priorities
+  - eviction of reproducible detail to make room
+  - declared envelopes for incumbents whose peak is data-dependent
+- **Retention.**
+  - keep nothing and replay
+  - per-source RHS vectors
+  - forward moments
+  - receiver geometry per geometry epoch
+  - quantized or compressed retained forms
+  - cost-aware eviction
+- **Scheduling.**
+  - separate ranks with ageing
+  - time-sliced alternation
+  - deadline-based ordering
+  - slicing every long phase, including sparse solves and assembly
+  - a second worker, which duplicates the scene and BVH
+- **Adaptive quality.**
+  - progressive generations, coarse first then refined
+  - fewer roots or cells under pressure
+  - refinement only when the user is idle
+- **Hardware tiers.**
+  - browser signals (`navigator.deviceMemory`, `hardwareConcurrency`, GPU adapter limits)
+  - calibration probes at startup
+  - a user-visible quality setting
+
+### C.6 Questions
+
+1. **Budget selection.** Given value curves (accuracy, latency saved, capability per MiB) and a
+   pressure envelope measured on the floor tier, what procedure should select the shared budget?
+   What margin should it keep? How should it combine several scenes without overfitting to one
+   machine?
+2. **Joint admission.** How should admission cover every family, including incumbents whose peak
+   depends on the data, so that it stays predictable? Whole-job or per-phase reservation, and what
+   cancellation and rollback guarantees go with each?
+3. **Degradation order.** In what order should quality degrade under pressure, and when should
+   caustics be withheld rather than degraded? Respect the 8-replicate minimum and the fixed
+   accuracy gates.
+4. **Retention.** Which reusable state pays for itself, for which edit classes? Give a break-even
+   model of bytes against recompute time and edit frequency, and an eviction rule.
+5. **Efficiency before expansion.** Which transfer and representation patterns remove the observed
+   duplication in a worker-plus-main-thread renderer? Consider transferables, worker-resident
+   handles, and shared memory, which needs cross-origin isolation. How should savings be verified?
+6. **Scheduling.** Which ordering, ageing and slicing rules meet the responsiveness targets in one
+   non-preemptive slot? How should conjugate-gradient iterations and sparse assembly be sliced?
+   What bounds the longest unsplittable unit?
+7. **Adaptive quality.** How should progressive caustic generations be presented during
+   interaction without flicker or visible quality jumps?
+8. **Hardware tiers.** What tier policy is safe? Which signals are trustworthy, and what evidence
+   is enough to enable a larger budget on hardware that has not been tested?
+9. **Measurement.** What counts as credible evidence of actual device memory and system pressure
+   for a worker plus WebGPU on macOS? Note that `measureUserAgentSpecificMemory` needs
+   cross-origin isolation, WebGPU exposes no usage query, and GC pauses matter. When is simulated
+   pressure valid evidence for admission and recovery?
+10. **Second worker.** When would a second worker pay for itself, given the duplicated scene and
+    BVH?
+
+### C.7 Expected output
+
+- A budget-selection procedure with formulas and the margin rule.
+- An admission model covering all families.
+- A degradation ladder and withholding criterion.
+- A retention policy with break-even estimates and an eviction rule.
+- Efficiency recommendations ranked by expected saving.
 - Scheduling rules with slice and ageing parameters.
-- A metric set with paired designs.
-- A memory-measurement methodology that classifies each kind of evidence.
-- A recommendation on a second worker.
+- An adaptive-presentation rule.
+- A hardware-tier policy.
+- A measurement plan that labels every evidence class.
+- Which of the answers can only be settled by measurement.
 
-### C.7 Downstream decision
+### C.8 Downstream decision
 
-The Stage 6b capacity and scheduling workstream, the U9 and U11 evidence design, the
-responsiveness targets, and the owner's Grand Hall capacity decision.
+The answer will be adjudicated against the renderer's contracts. It informs:
+
+- the shared-capacity and scheduling design
+- the evidence protocol that selects the floor-tier budget and the rule for stronger hardware
+- the retained form used for gain-only relighting
+- the change from after-dispatch to reserve-before-dispatch accounting for the diffuse solve
+- whether the Grand Hall's caustics are admitted at the selected budget

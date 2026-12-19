@@ -1886,7 +1886,7 @@ No guard or producer refusal was weakened.
 - G3 traces indirect light while a coupled D1 job runs, because `closure()` returns null during
   any job. *Superseded in the same PR by `1d86961fa`: `closure()` stays live during a restorable
   coupled caustic job, and returns null only during an ordinary D1 re-solve
-  ([Stage 6b brief](./g4-stage-6b.md#1-principal-findings), finding 9).*
+  ([Stage 6b brief](./g4-stage-6b.md#2-principal-findings), finding 10).*
 
 All of these go to Stage 6b, together with Hall-scale scheduling.
 

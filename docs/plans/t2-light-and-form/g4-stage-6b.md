@@ -1,398 +1,438 @@
 # G4 · Stage 6b design and qualification brief
 
-**Initial planning draft for review. Nothing here authorizes implementation.** This brief covers
-Stage 6b, the [programme](./g4-programme.md#implementation-sequence) checkpoint that closes G4:
+**Planning draft for review. Nothing here authorizes implementation.** This brief covers Stage
+6b, the [programme](./g4-programme.md#implementation-sequence) checkpoint that closes G4:
 "Independent Lab, Stage, Preview, backend and Hall-scale evidence, self-review and reconciled
 register. Record every unresolved limit."
 
 It starts from the Stage 6a landing (`d66f4e0a3`, PR #623) and its
-[evidence](../../qa/g4-stage-6a/README.md). The authorities remain:
+[evidence](../../qa/g4-stage-6a/README.md). The authorities are unchanged:
 
 - the [decision record](./g4-architecture.md)
 - the [register and gates](./g4-programme.md#qualification-contract)
 - the [commission](./directional-optics.md#g4--caustic-flux-on-actual-receivers)
 
-This brief proposes how to discharge them. It does not restate them, and it does not change them.
-An accepted decision moves into the programme or ADR, and this file is deleted with the programme.
-The [advisor packets](./g4-stage-6b-advisor-packets.md) are technical input. They are not
-authorization.
+The owner's product policy for 6b (§1) is adopted. The [advisor packets](./g4-stage-6b-advisor-packets.md)
+are technical input, adjudicated against the repository and these contracts:
+
+- A and B have been dispatched.
+- C is ready to dispatch.
+
+The next planning dispatch adjudicates all three answers and fixes the implementation-ready
+design. Accepted decisions then move into the programme or the ADR, and this file is deleted with
+the programme.
 
 Classification used throughout:
 
-- **Mandatory**: an existing acceptance obligation.
-- **Correction**: a necessary architectural correction, where landed code contradicts a contract.
-- **Evidence-driven**: adopt only if measurement shows a need.
-- **Optional**: future optimization, outside 6b closure.
+| Class | Meaning |
+| --- | --- |
+| **Mandatory** | An existing acceptance obligation, or one set by the §1 policy |
+| **Correction** | Landed code contradicts a contract or policy |
+| **Evidence-driven** | Selected by the measurement protocol in §5 |
+| **Optional** | Outside 6b closure |
 
-Items marked **provisional** depend on an open decision in [§7](#7-decision-register).
+**Provisional** marks a technical choice that waits on an advisor answer or a planned
+measurement (§8.3–8.4).
 
-## 1. Principal findings
+## 1. Product policy for Stage 6b
 
-1. **Stage 6a proved isolated CPU and contract integration. The product has not yet been
-   qualified.** No production canvas has been booted on WebGPU or WebGL2 (I2). Live-pixel
-   acceptance (F12), measured device capacity and scheduling (U9, U11), Hall-scale comparisons
-   (H5, D10) and independent audit (H8) are all open. 6a deferred each of them by name, so none is
-   silently lost. All are mandatory.
-2. **The commission's exit witness cannot pass today.** The witness is a curved glass lens that
-   is moved, removed, roughened and resized. Any `surface.kind === 'dielectric'` material
-   withholds the whole scene (`ordinary-partition-unqualified`). The cause is D1, not G4. A
-   straight query that crosses a dielectric returns `refracted-path-required`, and D1's estimators
-   handle that result three different ways:
-   - G1 Area correction fills T = 1, so the glass counts as **open**.
-   - Shadow rows keep a zero sample in the mean, so the glass counts as **occluding**.
-   - Exchange classifies the sample as `UNCERTAIN` and drops it, so the energy is **lost**.
+Owner directions, 2026-12-18. These are settled. The plan resolves what follows from them.
 
-   The ADR partition already assigns `L S⁺ D` through solids to G4. What remains open is how D1
-   should own the complement.
+| ID | Policy | Consequence for the plan |
+| --- | --- | --- |
+| P1 · Dielectrics | Dielectric casters are mandatory for closure: the glass-lens exit witness, and mixed reflective and refractive scenes. Path ownership stays physically defensible. | Scene-wide withholding is a defect to remove, not a fallback for closure. The method follows the Packet A adjudication. |
+| P2 · Capacity | The 128 MiB CPU and 64 MiB GPU incremental-optics ceilings are revisable engineering policy. A larger shared budget is acceptable when it buys quality, spatial accuracy, reuse, capability or scale, provided interaction stays responsive and system memory pressure stays acceptable on the floor tier. Capacity growth and efficiency are examined together. Extra memory never hides duplication or wasteful representations. Shared accounting, bounded residency, predictable admission, cancellation, release and graceful degradation remain mandatory. | The budget is **selected by evidence** (§5.4), not set by decree. The historical ceilings become comparison baselines. Grand Hall caustics are the intended outcome; withholding is only a safety fallback. |
+| P3 · Spatial accuracy | The spatial gates stand. Measure production-scale error against independent ground truth before choosing receiver resolution, reconstruction or refinement. Prefer adaptive refinement, better allocation and justified expansion to a narrower claim. | WS6 measures first, then selects the engineering approach after Packet B is adjudicated. A narrower resolution claim is a last resort, not a planned exit. |
+| P4 · Colour, suffix and receivers | Adopted: spectral-first physical composition with a qualified display projection; full state-gated suffix coverage with qualified dispersive replay; the receiver and material families qualified through Stage 4c. Comparison controls and labelled fallbacks stay. No default to unqualified terminal truncation or unsupported material approximations. | These become the production defaults and are qualified live (WS8). |
+| P5 · Hardware tier | The Apple M2 MacBook is the minimum supported performance tier, not a ceiling. The required journeys qualify on it. Better hardware may run larger budgets and higher quality. Weaker devices are not a closure requirement. | Physical-device evidence is M2. Reduced-budget runs test admission, degradation, eviction and recovery, and are labelled **simulated pressure**. |
+| P6 · Responsiveness and visual target | The initial targets are adopted (§5.3). Measure edit-to-first-valid-light, settled refinement time, G3 interference and memory across repeated edits. Continuous creative interaction ranks above fast background completion. The visual target is a realistic, polished spatial exhibition with reflective and refractive objects, physically plausible caustics, coherent indirect light, and stable presentation while navigating and editing. | Background refinement may take longer if responsiveness, correctness and continuity hold. WS0 authors the exhibition World as the acceptance scene. |
+
+## 2. Principal findings
+
+1. **6a proved CPU and contract integration, not the product.** These are all open, and all
+   mandatory: production canvases booted on WebGPU or WebGL2 (I2), live-pixel acceptance (F12),
+   measured capacity and scheduling (U9, U11), Hall-scale adoption (D10, H5), independent audit
+   (H8), no isolated laboratory renderer (I4), and witness promotion (I6). 6a named each one, so
+   none was lost.
+2. **Glass disables caustics for the whole scene.** Any `surface.kind === 'dielectric'` withholds
+   the scene (`ordinary-partition-unqualified`). The cause is in D1. A straight query that crosses
+   glass returns `refracted-path-required`, and D1's estimators disagree on what that means:
+   - G1 Area correction fills T = 1, treating the glass as **open**.
+   - Shadow rows keep a zero in the mean, treating it as **occluding**.
+   - Exchange drops the sample as `UNCERTAIN`, so the energy is **lost**.
+
+   The ADR already assigns `L S⁺ D` through solids to G4. P1 makes the fix mandatory.
 3. **Caustics disappear during navigation.** Only settled G3 view tiles consume the retained
-   field: `transport/host.ts` owns a pixel when it hits a G4 receiver. No raster world-surface
-   caustic term exists in the D1 display banks. This contradicts the commission ("navigation
-   consumes retained world light; preserve deposits across camera moves") and the ADR row
-   "Raster world surface". It is a correction.
-4. **G4 holds a private full allowance.** `caustic-producer.ts` does two things here:
-   - It creates its own 128 MiB `createOwnershipLedger`.
-   - It creates its own `createOpticalCapacity({cpu: 128 MiB})` for the coupled solve.
+   field, and the D1 display banks have no raster world-surface caustic term. This contradicts the
+   commission ("navigation consumes retained world light; preserve deposits across camera moves"),
+   the ADR row "Raster world surface" and the P6 continuity target.
+4. **Capacity is neither shared nor selected.**
+   - `caustic-producer.ts` creates a private 128 MiB ledger and a private 128 MiB capacity for the
+     coupled solve, against `optics/capacity.ts` and ADR §7.
+   - D1 is charged after dispatch. In the Grand Hall it settles at 122.3 MiB and peaks at
+     173.8 MiB ([I2](./i2-qualification.md)), even after the lossless compaction of 2026-12-15.
+   - The modeled numbers are JSON-size estimates, not measurements.
 
-   Both contradict `optics/capacity.ts` ("no family may hold either full allowance") and ADR §7
-   ("Never reserve either full allowance for G4"). Settled D1 in the Grand Hall already holds
-   122.3 MiB of the 128 MiB ([I2](./i2-qualification.md)). This is a correction, and it creates an
-   owner decision: G4 plus the Grand Hall cannot both fit unchanged.
-5. **Receiver resolution was qualified at a different scale from the one production runs at.**
+   Under P2 the fix is shared, predictable admission across families, an efficiency audit, and a
+   budget chosen by measured value. Holding the old number is not the fix.
+5. **Receiver resolution was qualified at a different scale from the one production uses.**
    - **Qualified (U2 at 2b and 5c):** 6.25 mm cells against 2–4 cm σ features.
-   - **Production:** uniform 0.125 m leaves, coarsened to 0.25 m in the Hall. The bandwidth
-     defaults to √(cell area), so smoothing tracks cell size.
-   - **Not wired:** the adaptive receivers (B1, B2, B6, B7, B8) were built at 2b, but production
+   - **Production:** uniform 0.125 m leaves, 0.25 m in the Hall. Smoothing width tracks cell size
+     (σ ≈ h/2).
+   - **Not wired:** the adaptive receivers B1, B2, B6, B7 and B8 were built at 2b, but production
      does not use them.
-   - **The selection guard measures disagreement, not accuracy.** It compares Neumann with
-     identity, one estimator against another. It measures neither against ground truth.
+   - **The guard measures disagreement, not accuracy.** It compares Neumann with identity, two
+     estimators against each other, never against ground truth.
 
-   The Cabinet's flux agrees with the analytic value (z +0.30). That is a total-energy result, and
-   it does not establish the spatial gate (peak ≤5%, FWHM/L1 ≤8%) at production scale.
-6. **Scheduling falls short of ADR §7.2, which says to yield during refinement and solve.** Hall
-   phases that run with no yield:
-   - receiver build: 561 ms
-   - reconstruction, including CG: 864 ms
-   - RHS assembly: 1,301 ms (it polls `isLive` but never yields)
+   Total flux agrees with the analytic value (Cabinet z +0.30), but that is energy, not spatial
+   accuracy.
+6. **The accepted 4c policies are not production defaults.** The producer emits `rgb-control`
+   with `linear-rec709` units. `spectralFirst` is set only by the 4c harnesses. G3 marks dispersive
+   G4 hits `dispersiveRgbBoundary`. P4 makes spectral-first composition and dispersive replay the
+   production defaults.
+7. **Hall phases run without yielding:** receiver build 561 ms, reconstruction with CG 864 ms,
+   RHS 1,301 ms. G4 and G3 rest tiles share rank 5 in one non-preemptive slot, and the producer
+   waits for D1 by polling `d1.busy()`. This misses the 16 ms longest-unit target by about 80×.
+8. **Valid work is thrown away.**
+   - A camera rest replans D1 fine pages and calls `bounce.forget()`, which clears and fully
+     recomputes G4 (4–8 s). That is camera-triggered world sampling, which the ADR forbids.
+   - A gain-only edit retraces everything (the A8 deviation).
+   - The receiver mesh and graph, which depend only on the geometry epoch, are rebuilt on every
+     update.
+9. **Per-frame work scales with the field, not with what changed.** Every frame, `publish()`
+   rebuilds the publication: a Q provider, a `JSON.stringify` and a hash. The controller and the
+   Stage recompute `transportShading`. Every G3 tile job carries the whole field and mesh worker →
+   main → worker. This is duplication that P2 says must not be absorbed by a larger budget.
+10. **Register reconciliation.** The 6a record's `closure()` note was stale. Commit `1d86961fa`
+    keeps closure live during a restorable coupled caustic job; it still returns null during an
+    ordinary D1 re-solve. This PR corrects the record.
 
-   Caustic and G3 jobs share the purpose `settled` (rank 5) in a single non-preemptive slot, so a
-   4–8 s G4 update can delay resting G3 tiles. The producer also waits for D1 by polling
-   `d1.busy()` in a yield loop.
-7. **D1 transitions throw away valid caustic work.**
-   1. Camera rest triggers `producer.viewChanged`.
-   2. That replans the fine pages and calls `bounce.forget()`.
-   3. D1 becomes unsettled.
-   4. The controller fails closed and recomputes the whole caustic (4–8 s).
-
-   None of the caustic's world dependencies changed. A camera move therefore causes G4 world
-   sampling, which contradicts the ADR §7 camera row. A gain-only edit also retraces everything
-   (the A8 deviation).
-8. **Per-frame work scales with field size, not with change.** Every frame:
-   - `publish()` rebuilds `buildCausticPublication`, which includes a Q provider, a
-     `JSON.stringify` of the reflectance, responses and bindings, and a hash.
-   - The controller and the Stage recompute `transportShading`.
-
-   In addition, every G3 tile job carries the whole caustic field and mesh from worker to main and
-   back to the worker, where it is rebuilt per job.
-9. **Register text to reconcile.** The 6a record still says `closure()` "returns null during any
-   job". The review commit `1d86961fa` changed this: closure stays live during a restorable coupled
-   caustic job, and still returns null during an ordinary D1 re-solve. This brief records the
-   correction. The register row is updated at 6b closure.
-
-## 2. Reconciled scope and outstanding obligations
+## 3. Reconciled scope
 
 | Obligation | Source | State at `d66f4e0a3` | 6b class |
 | --- | --- | --- | --- |
-| Live Stage and detached Preview on WebGPU and forced WebGL2, live-pixel acceptance | I2, F12, W7 | CPU and contract only; canvases not booted | Mandatory |
-| Device capacity: simultaneous ceilings, reduced-device rollbacks | U9, Integration gate, ADR §7 | Modeled ledger only; private allowance (finding 4) | Mandatory + correction |
-| Scheduling, cancellation latency, interference with D1/G3 | U11, ADR §7.2 | Synchronous phases; shared rank (finding 6) | Mandatory + correction |
-| Gain-only rescale of retained channels | A8 deviation, ADR §7 | Full retrace | Mandatory |
-| Dielectric casters and the D1 refractive partition | Commission exit witness, W1, W4, W7 | Scene-wide withholding | Mandatory (owner disposition O1) |
-| Navigation-time world term | Commission, ADR "From histories to pixels" | Absent (finding 3) | Correction |
-| Studio/no-D1 explicit route | ADR §5 "no retained solution", W7 "no D1" | Coverage gap | Mandatory |
-| Remaining W8 journeys: IOR, absorption, weather, remote blocker, alpha arrival, Save, Escape, scrub, constrained budget, eviction, cold replay | W8 | Not exercised (several blocked on dielectric) | Mandatory |
-| Genuine two-source illumination | W8 | Lifecycle covers sun + moon; spatial accuracy of the superposition not measured | Mandatory |
-| Live invalidation during unsettled D1 transitions | Integration gate, ADR §7.1, 7.4 | Fails closed (correct), but discards valid work (finding 7) | Correction |
-| Spatial accuracy at production budget, separated from variance | W2, H3, Spatial gate | Mean-field qualified at 6.25 mm only (finding 5) | Mandatory |
-| Per-update confidence calibration | H1–H3, 6a Note 2 | 24-update SD/SE 0.84, t₇ tails | Mandatory (verify) |
-| Final adoption and presentation costs | D10, H5, Adoption gate | Modeled transfer; no presentation cost | Mandatory |
-| Independence of design, selection, estimation and audit | H8 | Not started | Mandatory |
-| No isolated laboratory renderer | I4 | 6a evidence runner is CPU-only | Mandatory |
-| Reproducible fixtures promoted to witnesses | I6 | Partial | Mandatory |
-| Grand Hall caustic witness | I2 handoff ("G4 adds the caustic witness"), W8 | Hall exists without a caster | Mandatory |
-| U1, U3, U4 visible policies | Remaining decisions | Implementation complete, owner acceptance pending | Owner (O4) |
-| Per-frame publication and shading cost | Finding 8 | Present | Correction (cost proportional to change) |
-| Conditional modes: Sinkhorn 1-hop, splitting K=1, U6, D4 assemblies off | 6a registry | Conditional | Evidence-driven; keep conditional unless 6b evidence decides |
-| Experimental modes: Owen RQMC, learned guides | 6a registry, 5c | Experimental | Optional; outside 6b closure |
+| Live Stage and detached Preview, WebGPU and forced WebGL2, live-pixel acceptance | I2, F12, W7 | Canvases not booted | Mandatory |
+| Dielectric casters, D1 refractive partition, mixed metal and glass | P1, commission, W1, W4, W7 | Scene-wide withholding | Mandatory + correction |
+| Navigation world term | Commission, ADR, P6 | Absent | Correction |
+| Shared capacity, efficient residency, evidence-selected budget | P2, U9, ADR §7 | Private allowance; modeled bytes | Mandatory + correction |
+| Scheduling, cancellation, interference | U11, ADR §7.2, P6 | Synchronous phases; shared rank | Mandatory + correction |
+| Spatial accuracy at production scale | P3, W2, H3, spatial gate | Mean field at 6.25 mm only | Mandatory |
+| Spectral-first composition, state-gated suffix, dispersive replay, 4c receiver families as defaults | P4, U1, U3, U4 | Harness only; production RGB | Mandatory |
+| Gain-only rescale | A8 deviation, ADR §7 | Full retrace | Mandatory |
+| Reuse across D1 transitions and camera rest | ADR §7, P6 | Full recompute | Correction |
+| Studio/no-D1 explicit route | ADR §5, W7 | Coverage gap | Mandatory |
+| Remaining W8 journeys: IOR, absorption, weather, remote blocker, alpha arrival, Save, Escape, scrub, constrained budget, eviction, cold replay; genuine two-source illumination | W8 | Not exercised | Mandatory |
+| Per-update confidence calibration | H1–H3 | SD/SE 0.84 over 24 updates | Mandatory (re-verify per configuration) |
+| Adoption and presentation cost | D10, H5 | Modeled | Mandatory |
+| Independence of design, selection, estimation and audit | H8 | — | Mandatory |
+| No isolated laboratory renderer; witnesses promoted | I4, I6 | CPU runner only | Mandatory |
+| Grand Hall caustic support | I2 handoff, P2 | Hall has no caster | Mandatory (withholding is only a safety fallback) |
+| Exhibition visual acceptance | P6 | — | Mandatory |
+| Per-frame publication and shading cost | Finding 9 | Present | Correction |
+| Conditional modes: Sinkhorn 1-hop, splitting K=1, U6, D4 off | 6a registry | Conditional | Evidence-driven |
+| Experimental modes: Owen RQMC, learned guides | 5c, 6a | Experimental | Optional |
+| Weaker-than-M2 device qualification | P5 | — | Optional; safe degradation covered by simulated pressure |
 
-Nothing in the register is reclassified downward. A capability can be reduced (for example,
-withholding G4 in the Grand Hall) only through an owner decision in §7.4.
+Nothing is reclassified downward.
 
-## 3. Architectural assessment
+## 4. Architectural assessment
 
-### 3.1 What holds
+### 4.1 What holds
 
-- **One owner per path.** The language cut, tagged references and additive linear channels
-  (`ordinary`, `retainedQ`, `explicitU`, `combined`; max error 4.44e−16) are sound.
-- **Lifecycle tokens.** Stale-install rejection, ABA, crash restart and `wrongEpochFrames: 0` hold
-  in the CPU integration.
-- **Fail-closed D1 coupling.** Since `1d86961fa`, an unsettled D1 clears G4 immediately, and a
-  coupled caustic job keeps `closure()` live.
-- **Mode registry.** `g4-caustic-modes/1` makes each mode's disposition explicit and testable.
+- **Partition.** One owner per path, the language cut, tagged references, and additive linear
+  channels exact to 4.44e−16.
+- **Lifecycle.** Stale-install rejection, ABA, crash restart and zero wrong-epoch frames, in CPU
+  integration.
+- **D1 coupling fails closed.** Since `1d86961fa` it does so without aborting G3 during a coupled
+  job.
+- **Mode registry** `g4-caustic-modes/1`, with explicit dispositions.
 
-### 3.2 Corrections, ordered by consequence
+### 4.2 Corrections
 
-| # | Contract | Landed behaviour | Correction direction |
+| # | Contract or policy | Landed behaviour | Direction |
 | --- | --- | --- | --- |
-| C1 | Commission lens witness; ADR §5 S includes solid transmission | Whole-scene dielectric withholding; D1 open, occluding or lossy by estimator | One definite ownership rule for refracted crossings in every D1 estimator, then dielectric casters (provisional, Packet A + O1) |
-| C2 | Navigation consumes retained world light | Caustic only in settled G3 tiles | Raster world-surface term: Q times local response, added once through the existing D1 display/material bank |
-| C3 | Shared per-Canvas ledger; never a full allowance | Private 128 MiB ledger and capacity | Reserve through the shared ledger with a phase timeline; degradation ladder under pressure (Packet C + O2) |
-| C4 | Yield in every phase; 32–256 operations per slice | Synchronous receivers, CG and RHS; polling wait on D1 | Sliced CG and assembly; awaitable D1 settle; G3-at-rest ahead of G4 background, with ageing |
-| C5 | Camera motion consumes, never resamples; DependencyProof reuse | D1 page replan forces a full G4 recompute | Key the caustic result on its true dependencies (epoch, D1 operator/patch set, source key, shading key), not on display pages |
-| C6 | Gain only reuses raw channels | Full retrace | Retain per-source raw or RHS channels within admitted capacity; replay when evicted |
-| C7 | Renderers receive transfer buffers, never live engine arrays; cost proportional to change | Per-frame rebuild, hash and round trip | Worker-resident generation referenced by id; memoize by (roots revision, D1 serial) |
+| C1 | P1; ADR §5 (S includes solid transmission) | Whole-scene dielectric withholding; D1 open, occluding or lossy depending on estimator | One ownership rule for refracted crossings in every D1 estimator, then per-caster dielectric admission (provisional: Packet A) |
+| C2 | Navigation consumes retained light; P6 | Caustic only in settled G3 tiles | Raster world-surface term: Q × local response, once, through the D1 display and material bank |
+| C3 | P2; ADR §7 | Private allowances; D1 charged after dispatch; modeled bytes | Every family reserves through one shared ledger before dispatch, using a phase timeline. Measured accounting. Degradation ladder. Budget from §5.4 (provisional: Packet C). |
+| C4 | ADR §7.2; P6 longest unit ≤16 ms | Synchronous receiver build, CG and RHS; polling wait | Sliced CG and assembly; awaitable D1 settle; rest tiles ahead of G4 background, with ageing |
+| C5 | ADR §7 change classes | D1 page replan and camera rest recompute G4 | Key products on their true dependencies: epoch, D1 operator and patch set, sources, shading. Keep receiver geometry per geometry epoch. |
+| C6 | A8, ADR §7 | Gain-only retrace | Retain relightable channels inside admitted capacity; replay when evicted |
+| C7 | ADR §7.4 transfer rule; P2 no duplication | Per-frame rebuild, per-tile round trip | Worker-resident generation referenced by id; memoize by (roots revision, D1 serial) |
+| C8 | P4 | Production RGB; dispersive RGB boundary | Spectral-first production path and dispersive replay as defaults; RGB kept as a labelled comparison control |
 
-### 3.3 Interactions to respect
+### 4.3 Interactions
 
-- **C1 changes D1.** Every previously qualified D1 gate (D1/D2 RMS, LF5 sealed, P7) must be re-run
-  on dielectric-free and dielectric scenes. A dielectric-free scene must show zero change.
-- **C3 and C6 compete for the same bytes.** The retention decision for A8 cannot be made before
-  the shared admission policy exists.
-- **C2 changes what a caustic error looks like.** It makes the spatial error from finding 5
-  visible during navigation, at raster resolution and without the masking of G3 tiles. That moves
-  the spatial-gate measurement (WS6) ahead of visual acceptance.
-- **C4 cuts latency but not throughput.** The 7.9 s Hall update remains. Responsiveness is judged
-  on input and frame metrics (§4.3), not on total update time.
+- **C1 changes D1.** Scenes without glass must be numerically unchanged, and every D1 gate (D1/D2
+  RMS, LF5 sealed, P7) is re-run with glass present.
+- **C3 couples to C5, C6 and the WS6 refinement choice,** because each spends bytes to buy reuse
+  or accuracy. They are selected together by value per MiB (§5.4), never one at a time.
+- **C3 extends to D1.** Admission is predictable only if D1's peak is reserved, or declared as a
+  phase envelope, before dispatch. 6b changes the I2 after-dispatch charging, which was accepted
+  only as I2 evidence, and keeps D1's arithmetic and compaction unchanged.
+- **C2 makes reconstruction error visible during navigation,** so WS6's measurement comes before
+  visual acceptance.
+- **C4 shortens latency, not throughput.** P6 accepts longer refinement.
 
-## 4. Qualification methodology
+## 5. Qualification methodology
 
-### 4.1 Three proofs and four evidence classes
+### 5.1 Proofs and evidence classes
 
-The programme requires three distinct proofs:
-
-1. the language cut
-2. the estimator against an independent reference
-3. the production pipeline
-
-6b adds the rule that **each piece of evidence states its class**. One class never stands in for
+The programme's three proofs stand: language cut, estimator against an independent reference, and
+production pipeline. Every item of evidence states its class, and no class substitutes for
 another.
 
-| Class | Runs on | Can establish | Cannot establish |
+| Class | Runs on | Establishes | Never establishes |
 | --- | --- | --- | --- |
-| K · CPU contract | Node/Vitest, fixed seeds | Laws, ownership, lifecycle ordering, determinism, refusal | Device memory, frame time, pixels, backend behaviour |
-| S · CPU statistical | Node, independent replicate streams and a separate reference implementation | Expectation, bias, variance, discretization, confidence calibration | Anything on a device |
-| P · Production pipeline | Booted Stage and detached Preview in a browser, production bindings (I4) | Pixel ownership, wrong-epoch frames, composite, per-term linear and graded images | Statistical accuracy, beyond what S provides for the same fixture |
-| D · Device | Named physical hardware, both backends, Hall-scale scenes | Memory high-water, scheduling, interaction latency, rollbacks | Correctness without K, S or P |
+| K · CPU contract | Node/Vitest, fixed seeds | Laws, ownership, ordering, determinism, refusal | Memory, frame time, pixels, backend behaviour |
+| S · CPU statistical | Node, independent streams, separate reference | Expectation, bias, variance, discretization, calibration | Device behaviour |
+| P · Production pipeline | Booted Stage and detached Preview, production bindings (I4) | Ownership mask, wrong-epoch frames, composition, per-term linear and graded images | Statistical accuracy beyond S |
+| D · Physical device | Apple M2 floor tier, WebGPU and WebGL2 | Responsiveness, memory and pressure, adoption, visual acceptance | Correctness without K, S and P |
+| D-sim · Simulated pressure | M2 with lowered budget or injected eviction | Admission, degradation, eviction and recovery behaviour | Performance of weaker hardware |
 
-Three further separations:
+The separations that matter here:
 
-- **Total energy is not spatial accuracy.** Report flux (z against analytic) and spatial metrics
-  (peak, FWHM, area-weighted L1, centroid, dark maxima) as separate rows. Neither implies the
-  other.
-- **Sampling efficiency is not end-to-end performance.** Variance per root and the D10 work
-  ledger stay in S. Adoption needs D-class wall time, memory, transfer and presentation under the
-  Adoption gate's paired protocol.
-- **Throughput is not responsiveness.** Update duration is reported, but acceptance favours the
-  interaction metrics in §4.3.
+- Total energy (flux z) is not spatial accuracy (peak, FWHM, L1, centroid, dark maxima).
+- Sampling efficiency (variance per root, the D10 ledger) is not end-to-end performance.
+- Throughput is not responsiveness.
+- Ledger-accounted bytes, modeled bytes and device memory indicators are three different
+  quantities.
 
-### 4.2 Evidence matrix
+### 5.2 Evidence matrix
 
-Proposed. Scene names refer to existing fixtures where they exist. "New" marks a fixture 6b must
-author.
+| Gate or row | Class | Scenes | Design | 6b exit |
+| --- | --- | --- | --- | --- |
+| Conservation, validity | K, S | Cabinet, Hall, glass slab, no-D1 studio, exhibition | Exact ledgers, FP64 reference | Passes, including glass and no-D1 |
+| Transport ±1% | S | Analytic mirror, lens, slab | ≥8 randomizations; reference half-width ≤ tol/3 | All caster kinds |
+| Spatial resolution | S, then P | Lens focus at production scale; 2–4 cm σ controls on production receivers | Multi-scale protocol separating variance, reconstruction bias and discretization (Packet B) | Gate met at the selected configuration |
+| Broad transmission SE | S | Frosted pane lighting a room | Relative SE at lit footprints and patches | ≤3% / ≤1% |
+| Direction, spectral, path classes | S, P | Stage 4 fixtures on production bindings; dispersive lens | Per-class normalized RMS, sentinels, prism order | Spectral-first defaults qualified live |
+| Diffuse field regression | S | D1 scenes with and without glass | D1/D2 RMS, LF5 sealed, P7 | Unchanged without glass; gates met with glass |
+| Integration | K, P, D | Cabinet, Hall, Grand Hall, exhibition | Stale installs, leases, motion solves, wrong-epoch first-draw frame probe | Zero on both backends |
+| Capacity (U9) | D, D-sim | Grand Hall with caustic witness; exhibition | §5.4 selection protocol; measured phase timelines | Budget selected and admitted predictably; rollbacks shown under D-sim |
+| Responsiveness (U11) | D | Hall and exhibition during orbit, gesture and edit bursts | §5.3 targets, paired against a G4-off control | Targets met |
+| Adoption (D10, H5) | D | Cabinet, Hall | ≥8 AB/BA pairs per consequential edit; paired 95% | Measured |
+| Lifecycle (W8) | K, P | All W8 journeys | Scripted on the production Stage | All pass |
+| Visual (P6) | P, D | Exhibition World | Owner review of live Stage and Preview on the M2 | Accepted |
+| Independence (H8) | Process | All | Separate design, selection, estimation and audit authors | Audit report |
 
-| Gate / row | Class | Scenes | Design and statistics | Current state | 6b exit |
-| --- | --- | --- | --- | --- | --- |
-| Conservation, validity | K, S | Cabinet, three-room Hall, dielectric slab (new), no-D1 studio (new) | Exact ledgers; FP64 reference | Passes (non-dielectric) | Passes, including dielectric and no-D1 |
-| Transport ±1% | S | Analytic mirror, lens and slab controls | ≥8 randomizations; reference half-width ≤ tol/3 | Cabinet z +0.30 | All casters, including glass |
-| Spatial resolution | S, then P | Lens focus on a floor (new, production scale); 2–4 cm σ controls on production receivers | Multi-scale ladder that separates variance, reconstruction bias and discretization (Packet B) | Mean field at 6.25 mm only | Gate at production budget, or an owner disposition |
-| Broad transmission SE | S | Frosted pane over a room (commission) | Relative SE at lit footprints and patches | Not run (dielectric) | ≤3% / ≤1% |
-| Direction, spectral, path classes | S, P | Stage 4 fixtures on production bindings | Per-class linear normalized RMS, sentinels | CPU only | Linear and graded on Stage |
-| Diffuse field (regression) | S | D1 qualification scenes ± dielectric | D1/D2 RMS, LF5 sealed, P7 | Qualified before C1 | Unchanged where dielectric-free; gates met with dielectric |
-| Integration | K, P, D | Cabinet, Hall, Grand Hall | Stale installs, leases, motion solves, wrong-epoch first draw (frame probe) | K passes | P and D pass on both backends |
-| Capacity (U9) | D | Grand Hall + caustic witness | Measured phase timeline; ledger vs device; rollbacks | Modeled, private | Shared admission; measured |
-| Scheduling (U11) | D | Hall during orbit and gesture | §4.3 metrics, paired against a G4-off control | Unmeasured | Within §4.3 targets |
-| Adoption (D10, H5) | D | Cabinet, Hall | ≥8 AB/BA pairs per consequential edit; paired 95% savings | Modeled | Measured |
-| Lifecycle (W8) | K, P | All W8 journeys, including dielectric and no-D1 | Scripted journeys on production Stage | 12 steps CPU | All journeys, including the remaining ones |
-| Independence (H8) | process | All | Separate design, selection, estimation and audit authors | — | Audit report |
+### 5.3 Responsiveness and continuity targets
 
-### 4.3 Responsiveness metrics
+These are adopted as the initial qualification targets. Each is measured on the M2, on both
+backends, paired against the same journey with G4 off.
 
-These come first, because creative interaction is the product. They are measured on the Stage,
-paired against the same journey with G4 disabled:
+| Target | Threshold |
+| --- | --- |
+| Stage frame-time p95 | Within 10% of the G4-off control |
+| Cancellation p95 (request to scratch released) | ≤50 ms |
+| Longest non-yielding worker unit | ≤16 ms |
+| Navigation-induced caustic disappearance | Zero |
+| Camera-motion-triggered world sampling | Zero |
+| Stale-field or wrong-epoch presentation | Zero |
 
-- input-to-frame latency and frame-time p95 during background G4 work
-- longest unsplittable G4 unit (ms) and cancellation latency p95 (cancel request to released
-  scratch)
-- caustic visible continuously during orbit (C2), with zero motion-triggered world sampling
-- time to first valid caustic after an edit, and to settle; G3 tile settle delay with and without
-  G4
-- memory high-water and its rollback when admission refuses
+Also measured and reported, with no fixed threshold:
 
-Provisional targets are in [§7.2](#72-provisional-recommendations). Final thresholds need owner
-agreement (O6), because they trade update time against interaction.
+- edit-to-first-valid-light
+- settled refinement time
+- G3 tile delay with and without G4
+- queue latency of other optical jobs
+- memory high-water and trend across repeated edits; growth after the first settle is a leak
+  until explained
 
-### 4.4 Statistical protocol additions
+A longer refinement passes if every target above holds.
 
-- Use the programme protocol unchanged: ≥8 randomizations, Student-t or paired bootstrap, and an
+### 5.4 Capacity selection protocol
+
+The budget comes out of this procedure. It is not chosen in advance.
+
+1. **Inventory.** Measure per-family, per-phase live bytes from the shared ledger for the Cabinet,
+   Hall, Grand Hall and exhibition. Record the device indicators the browser exposes. List every
+   duplicate copy, transient serialization and rebuildable structure.
+2. **Remove waste first.** Fix the duplication in finding 9 and C7, and check that each retained
+   representation is the most compact lossless form. Record the bytes saved. Nothing spent in
+   later steps may stand in for this step.
+3. **Value curves.** For each candidate use of memory, measure marginal value per MiB:
+   - adaptive leaves: spatial error, from WS6
+   - retained relightable channels: gain-edit latency
+   - retained receiver geometry: update latency
+   - replicates and roots: SE
+   - D1 fine pages: display quality
+
+   Value is measured on the qualification metrics, not on proxies.
+4. **Floor-tier envelope.** On the M2, sweep the shared budget. Measure the §5.3 targets plus
+   system pressure: browser process footprint, GC pause distribution and OS memory pressure. The
+   floor-tier budget is the largest one at which every target holds with a declared margin and
+   pressure stays acceptable.
+5. **Allocate.** Fill the floor budget in descending order of measured value. The degradation
+   ladder is the reverse order. Withholding is the last rung and is labelled.
+6. **Higher tiers.** Admit larger budgets on more capable hardware only by rule: a declared tier
+   signal and a re-run of step 4 on the larger configuration, or an explicit statement that the
+   larger tier is unqualified.
+7. **Record.** Record the selected numbers, curves and margins as engineering policy in the ADR,
+   replacing the historical ceilings. The 128/64 MiB ceilings stay in the evidence as the
+   comparison baseline.
+
+Packet C supplies the admission semantics, the degradation order and the measurement
+methodology. This protocol fixes what evidence they must produce.
+
+### 5.5 Statistical protocol
+
+- The programme protocol is unchanged: ≥8 randomizations, Student-t or paired bootstrap, and an
   inconclusive result is never a pass.
-- 6a found SD/SE 0.84 over 24 updates. Calibration must be re-measured on each new production
-  configuration (dielectric, adaptive receivers, coarsened Hall), not carried over.
-- Ground truth for spatial metrics comes from an independent reference: a separate
-  implementation, or a converged higher-budget run at finer leaves with independent seeds.
-  Production's own estimator pair never supplies it (Packet B).
+- Calibration is re-measured for every production configuration: glass, adaptive receivers,
+  coarsened Hall, spectral-first.
+- Spatial ground truth comes from an independent reference, never from production's own
+  estimator pair (Packet B).
 
-## 5. Workstreams
+## 6. Workstreams
 
 | WS | Content | Class | Depends on | Effort | Agent tier |
 | --- | --- | --- | --- | --- | --- |
-| WS0 | **Production qualification runner and telemetry.** Boots Stage and detached Preview through production bindings, on forced WebGL2 and on WebGPU. Adds a wrong-epoch frame probe, per-term linear readback, measured phase timeline from the ledgers, scheduling event log and device runbook. Also: register reconciliation (finding 9). | Mandatory (enabling) | — | M | Strong implementer |
-| WS1 | **Dielectric partition.** One D1 ownership rule for refracted crossings across G1 Area, shadow rows, exchange and retention. Lift whole-scene withholding to per-caster admission. Raster shadow consistency. Mixed metal and glass, rough or frosted solids, thin sheets. W1/W4 dielectric controls and the lens witness. | Mandatory + correction | Packet A, O1, WS0 | XL | Frontier design and review; strong implementer |
-| WS2 | **Navigation world term.** Caustic Q times local response once in the D1 display/material bank. No double count with G3 tiles (owned pixels replace). Valid during motion; withdrawn on the first affected draw. | Correction | WS3 | L | Frontier design; strong implementer |
-| WS3 | **Resident generation and publication.** Keep the caustic generation worker-resident and refer to it by id. Memoize publication and shading by (roots revision, D1 serial). Stop the per-tile field round trip. | Correction | WS0 (measurement) | M | Strong implementer |
-| WS4 | **Lifecycle and reuse.** (a) DependencyProof keying across D1 transitions; studio/no-D1 explicit route; remaining non-dielectric W8 journeys. (b) A8 gain-only rescale with a provisional retention policy. | Mandatory + correction | (a) WS0; (b) WS5 | L | Strong implementer; frontier review of the proofs |
-| WS5 | **Shared capacity and scheduling.** Reserve through the per-Canvas ledger with a phase timeline. Degradation ladder (roots, replicates, leaves, retention). Sliced receivers, CG and RHS. Awaitable D1 settle. Coordinator ordering and ageing. | Correction + mandatory (U9, U11) | Packet C, O2, WS0 | L | Frontier policy; strong implementer |
-| WS6 | **Production-scale spatial qualification.** First measure current production error against independent ground truth (multi-scale). Then wire adaptive receivers (B1–B8), or show that uniform leaves meet the gate. Re-measure confidence calibration. | Mandatory | Packet B; measurement only needs WS0 | L | Frontier statistics; strong implementer |
-| WS7 | **Device and Hall qualification, final acceptance.** Live Stage and Preview on both backends. Grand Hall with a mirror and lens witness. U9, U11, D10, H5. Visual acceptance against the approved target. H8 audit, I6 promotion, reconciled register, unresolved-limit record. | Mandatory | All | L | Strong implementer; independent auditor |
+| WS0 | **Qualification runner, telemetry and exhibition World.** Boot Stage and detached Preview on production bindings, on forced WebGL2 and WebGPU. Wrong-epoch frame probe; per-term linear readback; ledger phase timelines and device indicators; scheduling event log; M2 runbook. Author the exhibition World in ordinary F2 source: reflective and refractive objects, glazing, multiple rooms. Register reconciliation. | Mandatory (enabling) | — | M–L | Strong implementer |
+| WS1 | **Dielectric partition.** One D1 ownership rule across G1 Area, shadow rows, exchange and retention. Per-caster dielectric admission. Raster shadow consistency. Mixed metal and glass, rough and frosted solids, thin sheets. W1/W4 dielectric controls and the lens witness. | Mandatory + correction | Packet A; WS0 | XL | Frontier design and review; strong implementer |
+| WS2 | **Navigation world term.** Q × local response once in the D1 display bank. Owned G3 pixels replace it. Valid during motion; withdrawn on the first affected draw. | Correction | WS3 | L | Frontier design; strong implementer |
+| WS3 | **Resident generation and publication.** Worker-resident caustic generation referenced by id; memoized publication and shading; no per-tile field round trip. | Correction | WS0 | M | Strong implementer |
+| WS4 | **Lifecycle and reuse.** (a) Dependency-keyed reuse across D1 transitions and camera rest; receiver geometry per geometry epoch; studio/no-D1 explicit route; remaining non-glass W8 journeys. (b) A8 relightable retention at the §5.4 allocation. | Mandatory + correction | (a) WS0; (b) WS5 | L | Strong implementer; frontier review of proofs |
+| WS5 | **Shared capacity, efficient residency and scheduling.** One ledger with reserve-before-dispatch for G4 and D1; phase-timeline admission; §5.4 protocol and degradation ladder; sliced receivers, CG and RHS; awaitable D1 settle; coordinator order and ageing; tier policy. | Mandatory + correction | Packet C; WS0; WS3 | L–XL | Frontier policy; strong implementer |
+| WS6 | **Production-scale spatial accuracy.** Measure production error against independent ground truth (multi-scale). Then select and wire receiver resolution, reconstruction and refinement, with adaptive receivers B1–B8 the default candidate. Replace the disagreement guard. Re-measure calibration. | Mandatory | Measure: WS0. Correct: Packet B, WS5 value curves | L | Frontier statistics; strong implementer |
+| WS8 | **Accepted 4c policies in production.** Spectral-first composition with display projection; dispersive replay for glass casters; full state-gated suffix with a labelled terminal fallback; 4c receiver families; RGB kept as a labelled control. | Mandatory | WS3; WS1 for dispersive casters | M–L | Strong implementer; frontier review |
+| WS7 | **Final qualification.** Live Stage and Preview on both backends; Grand Hall with mirror and lens witness; exhibition visual review; U9, U11, D10, H5; H8 audit; I6 promotion; reconciled register; unresolved-limit record. | Mandatory | All | L | Strong implementer; independent auditor |
 
-### 5.1 Sequencing
+### 6.1 Sequencing
 
 ```text
-Wave 1 (no consultation needed)   WS0 ─┬─ WS3 ── WS2
-                                       ├─ WS4a
-                                       └─ WS6-measure
-Wave 2 (after Packet C, O2)       WS5 ── WS4b
-Wave 3 (after Packet A/B, O1)     WS1        WS6-correct
-Wave 4                            WS7 (device, Hall, audit, closure)
+Wave 1  (no consultation)      WS0 ─┬─ WS3 ─┬─ WS2
+                                    │       └─ WS8 (non-dispersive part)
+                                    ├─ WS4a
+                                    ├─ WS6-measure
+                                    └─ WS5-inventory (§5.4 steps 1–2)
+Wave 2  (after adjudication)   WS5 policy, slicing and selection ── WS4b
+                               WS1 (D1 half first, then G4 casters) ── WS8 dispersive
+                               WS6-correct (uses WS5 value curves)
+Wave 3                         WS7
 ```
 
-- Run the WS6 measurement in Wave 1. It decides whether the spatial work is a wiring task or a
-  redesign before anyone commits to either.
-- WS1 can start its D1-only half (ownership semantics, dielectric-free regression) once Packet A
-  and O1 return, before G4 caster admission.
-- **File conflicts.** WS4b, WS5 and WS6-correct all edit `caustic-producer.ts`, so they are
-  serialized (WS5 → WS4b → WS6-correct). WS2 and WS3 share the publication and stage files and
-  run in sequence. WS1 touches `diffuse/` estimators that no other workstream edits.
+- **Wave 1 produces the evidence the adjudication needs.** It measures current spatial error,
+  byte inventory, duplication and phase timings. It also removes waste that would otherwise
+  distort the budget.
+- **Serialized files.** WS5 → WS4b → WS6-correct all edit `caustic-producer.ts`. WS3 → WS2 →
+  WS8 share the publication and Stage files. WS1 owns the `diffuse/` estimators and caster
+  admission.
 
-## 6. Infrastructure leverage, risks and alternatives
+## 7. Infrastructure, risks and alternatives
 
-### 6.1 Infrastructure worth building
+### 7.1 Infrastructure worth building
 
 | Investment | Serves | Justification |
 | --- | --- | --- |
-| Dependency-keyed product reuse (a `DependencyProof` check on product keys) | WS4, WS2, later D1/G3 | Avoids 4–8 s recomputes on camera rest and gain edits. The ADR already specifies the proof. |
-| Worker-resident generation handles | WS3, WS2, later G3 | Removes per-tile megabyte transfers and per-frame hashing. One owner of field bytes. |
-| Cooperative sparse linear algebra (sliced CG and assembly on `runCooperativeBatches`) | WS5, D1 | Same latency defect in D1 re-solves. Reuses the existing cooperative primitive. |
-| Measured phase-timeline telemetry from the existing ledgers | WS5, WS7, I2 | Replaces the modeled transfer and JSON-size estimates. Needed for U9 on every device. |
-| Production Stage qualification runner | WS0, WS7, I4, F12, L1 | One path from production bindings to evidence. L1 reuses it. |
+| Dependency-keyed product reuse (`DependencyProof` on product keys) | WS4, WS2, later D1 and G3 | Removes 4–8 s recomputes after camera rest and gain edits |
+| Worker-resident generation handles | WS3, WS2, WS8 | One owner of field bytes; no per-tile copies |
+| Cooperative sparse linear algebra on `runCooperativeBatches` | WS5, D1 | Meets the 16 ms unit target for G4 and D1 alike |
+| Measured phase-timeline telemetry from the shared ledger | WS5, WS7, I2 | The §5.4 inventory; replaces modeled bytes |
+| Production Stage qualification runner | WS0, WS7, I4, F12, later L1 | One route from production bindings to evidence |
 
-Not recommended in 6b:
+Not built in 6b:
 
-- a new preemptive scheduler or a general scheduling framework (ordering plus slicing first)
-- a GPU port of forward transport (speculative; no measured need)
-- a new mandatory external CI lane (contrary to the gates protocol)
-- advancing Owen RQMC or learned guides (confirmed regression or experimental)
+- a general preemptive scheduler (ordering plus slicing first)
+- a GPU port of forward transport (no measured need)
+- a new mandatory external CI lane
+- advancement of Owen RQMC or learned guides
 
-### 6.2 Risks
+### 7.2 Risks
 
 | Risk | Consequence | Mitigation |
 | --- | --- | --- |
-| C1 regresses qualified D1 evidence | Reopens D1 gates | Prove that dielectric-free scenes are unchanged; re-run D1 gates |
-| Grand Hall cannot admit G4 within the shared ceiling | Capability reduction | Degradation ladder; owner decision O2 before WS7 |
-| The spatial gate fails at production budget | Adaptive receivers exceed capacity or time | WS6 measures first; owner disposition O3 on resolution claims |
-| Only one device (Apple M2) is available | U9 rollbacks unproven on reduced devices | O5: acquire devices or record the limit explicitly |
-| Headless WebGPU is unavailable in CI | P/D evidence stays manual | Device runbook with pinned commands; no new CI lane |
-| Scope breadth | Multi-PR stage with producer conflicts | Serialized producer edits; waves |
-| Advisor answers conflict with contracts | Confusion | Adjudicated against ADR and register; contracts win unless the owner changes them |
+| C1 regresses qualified D1 evidence | D1 gates reopen | Show no change without glass; re-run D1 gates |
+| Packet A finds `L Q S⁺ Q` material in exhibition scenes | G4 carries diffuse-emitted light through glass at extra cost | Adjudicate with measured magnitude; budget through §5.4 |
+| Extra memory hides inefficiency | Budget grows without value | §5.4 step 2 comes first; value per MiB is mandatory evidence |
+| M2 system pressure limits the budget below what the Grand Hall needs | Grand Hall falls back | Efficiency work, adaptive allocation, ladder; withholding only as a labelled safety fallback, reported as an unresolved limit |
+| Spatial gate needs more leaves than the floor budget allows | Accuracy limit | Adaptive refinement concentrates leaves; WS6 measures feasibility first |
+| Spectral-first raises transport cost or memory | Responsiveness | Measured in WS8 under §5.3; RGB control stays labelled |
+| Headless WebGPU unavailable in CI | P and D evidence is manual | M2 runbook with pinned commands; no new CI lane |
+| Changing D1 admission disturbs the I2 Hall | I2 evidence moves | D1 arithmetic and compaction unchanged; re-run the I2 Hall journey |
+| Producer file contention | Merge churn | Serialized waves |
 
-### 6.3 Alternatives considered
+### 7.3 Alternatives set aside
 
-- **Close G4 without dielectrics.** This contradicts the commission's exit witness and the "frosted
-  pane" claim. Admissible only as an explicit owner capability reduction (O1). Not recommended.
-- **Keep caustics G3-only and drop the navigation term.** This contradicts the commission and the
-  ADR. Not recommended.
-- **Raise the 128 MiB ceiling for G4.** This is a gate change, so it is the owner's call (O2). The
-  alternatives are a shared reservation with degradation, or a labelled withholding in the Grand
-  Hall.
-- **Retain store moments for A8 instead of RHS vectors.** Both are linear in gain. RHS vectors
-  are smaller and skip reconstruction. Moments also serve re-reconstruction (WS6). Decide by
-  measured bytes (provisional).
+- **Closing without dielectrics.** Excluded by P1.
+- **G3-only caustics, with no navigation term.** Excluded by the commission and P6.
+- **Holding 128 MiB and degrading Grand Hall caustics to fit.** Excluded by P2 as the planned
+  outcome. It survives only as the safety rung.
+- **Narrowing the resolution claim up front.** Excluded by P3 until measurement and adjudication
+  show adaptive refinement cannot reach the gate at the selected budget.
 
-## 7. Decision register
+## 8. Decision register
 
-### 7.1 Established by contracts or evidence
+### 8.1 Established
 
 | Decision | Authority |
 | --- | --- |
-| One owner per path; S includes rough or smooth solid transmission and TIR; diffuse-first histories stay ordinary | ADR §5 |
+| One owner per path. S includes rough or smooth solid transmission and TIR. Diffuse-first histories stay ordinary. | ADR §5 |
 | Navigation consumes retained world light through a raster world-surface term | Commission; ADR "From histories to pixels" |
-| G4 reserves through the shared ledger and never holds a full allowance | ADR §7; `optics/capacity.ts` |
-| Gain only reuses raw channels with `g'/baseGain`; camera motion consumes without resampling | ADR §7 change classes |
-| With no retained solution, supported diffuse terms take the explicit route | ADR §5 |
-| Neumann is selected; Sinkhorn 1-hop is the comparator; IID is the sampling law; Owen RQMC is experimental | U2 (2b, 5c), 5c, 6a registry |
-| WebGPU is the primary backend; a WebGL2 advanced producer may be withheld with safe fallback | Constructive Optics README |
-| Inconclusive is never a pass; no gate weakening; no new mandatory external CI lane | Programme gates protocol |
-| The conventional producer can close Hall when an accelerator loses | Dispatch graph, I2 row |
+| Shared accounting; no family holds a private allowance; gain-only and camera reuse classes | ADR §7; `optics/capacity.ts` |
+| With no retained solution, the explicit route | ADR §5 |
+| Neumann selected, Sinkhorn 1-hop comparator, IID law, Owen RQMC experimental | U2 (2b, 5c), 5c, 6a |
+| WebGPU primary; a WebGL2 advanced producer may be withheld with safe fallback | Constructive Optics README |
+| Inconclusive is never a pass; no gate weakening; no new mandatory external CI lane | Programme protocol |
+| Product policy P1–P6 | Owner, 2026-12-18 (§1) |
 
-### 7.2 Provisional recommendations
+### 8.2 Engineering defaults
 
-| ID | Recommendation | Rationale |
+These are the starting choices. Evidence or adjudication may revise them.
+
+| ID | Default | Rationale |
 | --- | --- | --- |
-| R1 | Run Wave 1 (WS0, WS3, WS4a, WS6-measure) now | Needs no consultation. Unblocks every later measurement. |
-| R2 | Key the caustic result on (epoch, D1 operator/patch-set key, source key, shading key). Keep the last valid result through a D1 display-page replan | ADR camera row; finding 7 |
-| R3 | Order a resting G3 view tile ahead of G4 background work; age waiting G4 jobs; yield every 32–256 operations or ≤8 ms in every G4 phase | ADR §7.2; interaction priority |
-| R4 | Provisional §4.3 targets: frame p95 with G4 within 10% of the G4-off control; cancellation p95 ≤50 ms; longest unit ≤16 ms; zero caustic gaps during orbit | Starting points for O6 |
-| R5 | Navigation term enters through the existing D1 display bank as a separate irradiance channel, multiplied once by local response | Reuses LF/D1 bindings; one composition point |
-| R6 | A8 retains per-source RHS vectors first, falling back to replay when not admitted | Linear; smallest; avoids reconstruction |
-| R7 | Ground the D1 dielectric rule in ownership, not uncertainty: a crossing sample is a definite "G4-owned zero" in every D1 estimator | Removes the open/occluding/lossy inconsistency. Final form depends on Packet A. |
-| R8 | Grand Hall caustic witness: one mirror and one lens in the glazed clerestory hall at T1-supported geometry | I2 handoff; commission |
+| R1 | Start Wave 1 now | Needs no consultation; produces adjudication evidence |
+| R2 | Key the caustic result on epoch, D1 operator and patch-set key, source key and shading key. Keep the last valid result through a display-page replan. Keep receiver geometry per geometry epoch. | ADR camera row; finding 8 |
+| R3 | A resting G3 view tile runs ahead of G4 background work. Waiting G4 jobs age. Every phase yields at ≤8 ms or 32–256 operations. | §5.3 targets |
+| R5 | The navigation term is a separate irradiance channel in the existing D1 display bank, multiplied once by local response | One composition point |
+| R6 | Relightable retention starts with per-source RHS vectors (smallest, skips reconstruction). Store moments are retained instead if WS6 shows re-reconstruction value per MiB. | §5.4 step 3 |
+| R7 | In every D1 estimator, a refracted crossing is a definite G4-owned zero, never `uncertain` | Removes the estimator inconsistency; final form after Packet A |
+| R8 | Witness placement: a mirror and a lens in the Grand Hall's glazed clerestory hall; glass and metal exhibits in the exhibition World | I2 handoff; P6 |
+| R9 | D1 reserves before dispatch, or declares a phase envelope, in the shared ledger | Predictable admission (P2) |
+| R10 | Spectral-first production uses the 4b spectral sampling and projection already qualified; RGB stays a labelled control | P4 |
 
-### 7.3 Pending advisor consultation
+### 8.3 Engineering adjudication after consultation
 
-| Decision | Packet |
+| Question | Packet |
 | --- | --- |
-| D1 treatment of diffuse-emitted light through glass (`L Q S Q`): labelled incumbent approximation or G4-carried | A |
-| Rough and frosted solid threshold and the ownership boundary between G4 and D1 straight attenuation | A |
-| Raster direct shadow of glass: consistency with the partition | A |
-| Ground-truth construction and error decomposition for production-scale receivers | B |
-| Whether uniform leaves can meet the spatial gate; adaptive refinement criteria at production budget | B |
-| A replacement for the estimator-disagreement selection guard | B |
-| Per-update confidence calibration with 8 replicates | B |
-| Admission and degradation policy within the shared ceiling; phase-timeline admission | C |
-| Measuring actual device memory in a browser, and what counts as qualification | C |
-| Ordering and ageing among input, G3 rest, D1 and G4 in one slot | C |
+| D1 rule for refracted crossings per estimator; disposition of `L Q S⁺ Q`; rough and thin dielectric boundary; raster fallback | A |
+| Ground truth and error decomposition; uniform versus adaptive receivers; bandwidth selection; guard replacement; calibration | B |
+| Admission semantics, degradation order, retention trade-offs, scheduling order and ageing, tier policy, device-memory methodology | C |
 
-### 7.4 Owner adjudication
+### 8.4 Evidence-driven selection
 
-| ID | Question | Recommendation |
-| --- | --- | --- |
-| O1 | Are dielectric casters mandatory for G4 closure? | Yes. The exit witness is a lens. Any reduction needs an explicit disposition. |
-| O2 | Grand Hall capacity: shared reservation with degradation, labelled G4 withholding in the Grand Hall, or a ceiling change | Shared reservation with degradation first; decide after the WS5 measurement |
-| O3 | If the spatial gate cannot be met at production budget, accept a coarser receiver claim, or require adaptive receivers at extra cost | Defer until WS6 measurement |
-| O4 | Accept the U1, U3 and U4 dispositions (4c contact sheets) | Needed before live visual acceptance |
-| O5 | Device coverage beyond the Apple M2 for reduced-device rollbacks | Acquire at least one lower-tier device, or record the limit as unresolved |
-| O6 | Responsiveness targets (R4) and the approved live visual target for caustics on Stage | Needed for WS7 acceptance |
+- The floor-tier shared budget, the higher-tier rule and the allocation order (§5.4)
+- The receiver configuration that meets the spatial gate (WS6)
+- The relightable retention form (R6)
+- The slice parameters that meet the 16 ms unit (WS5)
 
-## 8. Provisional execution strategy
+### 8.5 Owner escalation
 
-- **Dispatch units.** One PR per workstream (WS4 splits into a and b; WS6 into measure and correct).
-  Each PR carries its own falsifiers and evidence under `docs/qa/g4-stage-6b/`, and updates the
-  register rows it moves.
-- **Difficulty.** WS1 is the hardest: a cross-system correctness argument that touches qualified D1
-  estimators. WS5 and WS6 are next: policy and statistics under measurement. WS0, WS3 and WS4a are
+None open. The §1 policy covers every product question this plan raised. Escalate only if
+adjudication or measurement shows one of these:
+
+- the spatial gate cannot be met on the M2 floor tier at any justified budget
+- the Grand Hall cannot admit caustics on the M2 without breaching §5.3
+- Packet A requires a change to the ADR path partition itself
+
+Each would be a change to accepted scope or architecture.
+
+## 9. Execution strategy
+
+- **Dispatch units.** One PR per workstream, with WS4, WS5 and WS6 split as in §6.1. Each PR
+  carries its falsifiers and evidence under `docs/qa/g4-stage-6b/` and updates the register rows it
+  moves.
+- **Difficulty.** WS1 is hardest: a cross-system correctness argument over qualified D1. WS5 and
+  WS6 are next: policy and statistics under measurement. WS0, WS3, WS4a and WS8 are
   well-specified engineering.
-- **Frontier reasoning** is needed for the WS1 partition design and proof, the WS6 statistical
-  design, the WS5 admission policy, and the WS2 composition design. Strong implementation agents
-  can take WS0, WS3, WS4 and the implementation halves once designs are fixed.
-- **Independent review.**
-  - Each PR gets a reviewer who did not author it. Findings are reported in full, ranked.
-  - WS1 and WS6 also get a separate correctness reviewer who checks the derivation against the ADR.
-  - H8 requires that the final audit author did not design or select any estimator under audit.
-- **Final acceptance conditions for 6b.** Every row in §2 is either:
-  - passed with K, S, P or D evidence of the stated class, or
-  - dispositioned by the owner and recorded as an unresolved limit.
-
-  In addition:
-  - Every gate in the programme is met, or reported inconclusive with its cause. Nothing is
-    reported as passed when it is inconclusive.
-  - The register is reconciled.
-  - Device evidence names its hardware.
-  - The owner accepts the live visual result.
+- **Frontier reasoning** is needed for the WS1 partition, WS6 statistics, WS5 admission and
+  selection, and WS2 composition designs. Strong implementation agents build once a design is
+  fixed.
+- **Independent review.** Each PR gets a reviewer who did not author it, with all verified findings
+  ranked. WS1 and WS6 also get a separate derivation review against the ADR. The H8 auditor
+  designed or selected no estimator under audit.
+- **Closure.** Every §3 row is passed with evidence of its stated class, or recorded as an
+  unresolved limit with its cause. Every gate is met or reported inconclusive with its cause. The
+  §5.3 targets hold on the M2 on both backends. The selected budget and its evidence are recorded in
+  the ADR. The Grand Hall shows caustics, or its withholding is recorded as an unresolved limit with
+  measured cause. The owner accepts the live exhibition.
