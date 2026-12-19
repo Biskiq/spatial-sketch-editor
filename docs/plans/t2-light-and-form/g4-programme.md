@@ -30,7 +30,7 @@ diff, falsifiers and evidence. They need not be separate PRs. Only planning is i
 | **3 · Hybrid GI** | After 2c. A test operator and path walker can be prepared from 1b. | **3a** Qualified Q-only caustic RHS, unchanged ordinary control, world and Lab read. **3b** Distinct eye estimator with gated suffixes and full explicit fallback, tagged contributions and primary tests. **3c** First vertical Stage/Preview slice showing primary, pane, indirect view, remote bounce, edit and real pixel replacement on both backends. | P4 composition, P5 and first P10 bindings |
 | **4 · Directional and spectral fidelity** | Response quadrature and independent spectral controls can begin after 1. Integrate after 3. | **4a** Qualify Q and U terms, separable and general joint response, exact-event reference versus bounded representations. **4b** Qualify spectral sampling, projections and first response, coupled bundles, dispersive suffix join and bounded multi-bounce feasibility. **4c** Cross angular × spectral × suffix × gain, measure cost and attribution and present U1/U3/U4 evidence. | P6 and P7 with shared payload and view work |
 | **5 · Adaptive transport** | Sequence generators after 1. Sampling arms after 2a, adaptive physical exchange after 3a. Independent of each other. Final comparisons include 4c. | **5a** Freeze or retire each proposal, allocation and splitting arm on matched evidence. **5b** New physical exchange partition, fine residual and D2/D4 comparisons. **5c** Combined replay probes sampling × reconstruction × propagation interactions on the chosen models. | P8 and P9 |
-| **6 · Product and qualification** | Lifecycle fault injection starts in 2, visible integration in 3. Close only after 3c, 4c and 5c. | **6a** All qualified modes and reasoned fallback decisions wired through the same worker, bindings and presenter, integrated memory and edit evidence. **6b** Independent Lab, Stage, Preview, backend and Hall-scale evidence, self-review and reconciled register. Record every unresolved limit. | Remaining P10, P11 |
+| **6 · Product and qualification** | Lifecycle fault injection starts in 2, visible integration in 3. Close only after 3c, 4c and 5c. | **6a** All qualified modes and reasoned fallback decisions wired through the same worker, bindings and presenter, integrated memory and edit evidence. **6b** Independent Lab, Stage, Preview, backend and Hall-scale evidence, self-review and reconciled register. Record every unresolved limit. Planning: [6b brief](./g4-stage-6b.md) · [advisor packets](./g4-stage-6b-advisor-packets.md). | Remaining P10, P11 |
 
 The dependency graph is a fork after foundations, a join at the first complete field and a
 second fork after scalar ownership. Numerical qualification cannot wait until Stage integration.
@@ -1884,7 +1884,9 @@ No guard or producer refusal was weakened.
   - Save, Escape and scrub
 - The studio/no-D1 coverage gap remains.
 - G3 traces indirect light while a coupled D1 job runs, because `closure()` returns null during
-  any job.
+  any job. *Superseded in the same PR by `1d86961fa`: `closure()` stays live during a restorable
+  coupled caustic job, and returns null only during an ordinary D1 re-solve
+  ([Stage 6b brief](./g4-stage-6b.md#2-principal-findings), finding 11).*
 
 All of these go to Stage 6b, together with Hall-scale scheduling.
 
