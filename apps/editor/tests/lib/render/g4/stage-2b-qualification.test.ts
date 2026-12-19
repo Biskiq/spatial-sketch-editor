@@ -146,7 +146,8 @@ describe('G4 Stage 2b measured qualification gates and U2 disposition', () => {
 
 	it('shows 3.125 mm refinement stability and measured operator laws on the finer grid', () => {
 		const stability = report.refinementStability;
-		expect(stability.grid).toEqual({ nx: 40, hM: 0.003125, cells: 1600, estimatedBytes: 811520 });
+		// Calibrated V8 heap-shape accounting replaces the former fixed 320 B/cell model.
+		expect(stability.grid).toEqual({ nx: 40, hM: 0.003125, cells: 1600, estimatedBytes: 2975531 });
 		for (const metrics of [
 			stability.gaussianSigma2cm.neumann,
 			stability.gaussianSigma2cm.sinkhornMaxHops1,

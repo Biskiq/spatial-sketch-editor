@@ -1,0 +1,24 @@
+{
+  "contract": "g4-stage-6b-ws5-parity/v1",
+  "note": "Field values compared from production fixture candidate fields relative to origin/main baseline 455bdc395; fieldDigest differs only because cell coveredAreaM2 differs from removed full-rect clipping rounding.",
+  "scenes": {
+    "cabinet": {
+      "fieldNumericValues": 35923,
+      "changedFieldValues": 104,
+      "maxAbsFieldDelta": 1.942890293094024e-16,
+      "maxRelativeFieldDelta": 5.368586992034071e-15,
+      "receiverCells": 2112,
+      "changedCoveredAreas": 26,
+      "maxAbsCoveredAreaDeltaM2": 8.326672684688674e-17
+    },
+    "hall": {
+      "fieldNumericValues": 71827,
+      "changedFieldValues": 1664,
+      "maxAbsFieldDelta": 1.2531642390456454e-14,
+      "maxRelativeFieldDelta": 2.848492257848832e-13,
+      "receiverCells": 4224,
+      "changedCoveredAreas": 416,
+      "maxAbsCoveredAreaDeltaM2": 7.105427357601002e-15
+    }
+  }
+}

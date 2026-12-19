@@ -11,6 +11,11 @@ WS3 resident generation and publication evidence is recorded in [`ws3-evidence.m
 and `evidence/ws3-production-path.json`; it does not claim M2 hardware qualification or Stage 6b
 closure.
 
+WS5-inventory evidence (§5.4 steps 1–2: truthful resource accounting and proven receiver waste
+removal) is recorded in [`ws5-inventory/README.md`](ws5-inventory/README.md). It does not select
+the shared capacity budget, adaptive leaf ceiling, degradation ladder or scheduling policy, and
+does not claim M2 hardware qualification or Stage 6b closure.
+
 WS0 builds the production qualification route that later Stage 6b workstreams use. It mounts the
 real Stage and detached Preview canvases on an ordinary F2 exhibition World, on WebGPU and forced
 WebGL2. It adds DEV-only observation hooks, telemetry, linear readback, epoch checks, matched

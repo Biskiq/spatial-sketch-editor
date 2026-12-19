@@ -1,0 +1,340 @@
+{
+  "contract": "g4-stage-6b-ws5-heap-attribution/v1",
+  "generatedAt": "2026-12-19T21:40:59.583Z",
+  "fixture": "Cabinet (Stage 6a mirror fixture), receiver mesh only (wrapper dropped), patched 0.5 m, cell 0.03125 m",
+  "cellSizeM": 0.03125,
+  "totals": {
+    "beforeMiB": 97.993,
+    "afterMiB": 269.792,
+    "deltaMiB": 171.799,
+    "deltaNodes": 3633263
+  },
+  "typeDeltas": {
+    "hidden": {
+      "count": 67155,
+      "KiB": 4270.9
+    },
+    "string": {
+      "count": 201918,
+      "KiB": 19170.5
+    },
+    "object shape": {
+      "count": 33970,
+      "KiB": 2383.2
+    },
+    "code": {
+      "count": -7308,
+      "KiB": -89.4
+    },
+    "array": {
+      "count": 747368,
+      "KiB": 88311.7
+    },
+    "number": {
+      "count": 1539712,
+      "KiB": 24058
+    },
+    "object": {
+      "count": 1016774,
+      "KiB": 36764.4
+    },
+    "closure": {
+      "count": 8,
+      "KiB": 0.4
+    },
+    "concatenated string": {
+      "count": 33697,
+      "KiB": 1053
+    },
+    "sliced string": {
+      "count": -3,
+      "KiB": -0.1
+    },
+    "bigint": {
+      "count": -28,
+      "KiB": -0.6
+    }
+  },
+  "topNameDeltas": [
+    [
+      "array:(object properties)",
+      {
+        "count": 33794,
+        "KiB": 54336.5
+      }
+    ],
+    [
+      "array:(object elements)",
+      {
+        "count": 713774,
+        "KiB": 28633.7
+      }
+    ],
+    [
+      "number:heap number",
+      {
+        "count": 1539712,
+        "KiB": 24058
+      }
+    ],
+    [
+      "object:Array",
+      {
+        "count": 747549,
+        "KiB": 23360.9
+      }
+    ],
+    [
+      "string:<long-string:[\"arr\",[[\"str\",\">",
+      {
+        "count": 134259,
+        "KiB": 16023.5
+      }
+    ],
+    [
+      "object:Object",
+      {
+        "count": 269220,
+        "KiB": 13403.4
+      }
+    ],
+    [
+      "array:",
+      {
+        "count": -200,
+        "KiB": 5341.5
+      }
+    ],
+    [
+      "hidden:system / PropertyArray",
+      {
+        "count": 67009,
+        "KiB": 4188.1
+      }
+    ],
+    [
+      "object shape:system / Map",
+      {
+        "count": 33983,
+        "KiB": 2389.4
+      }
+    ],
+    [
+      "string:v1-domain:[\"scene-entity\",\"d1-fixture:0\",null]",
+      {
+        "count": 32768,
+        "KiB": 2048
+      }
+    ],
+    [
+      "concatenated string:(concatenated string)",
+      {
+        "count": 33697,
+        "KiB": 1053
+      }
+    ],
+    [
+      "code:",
+      {
+        "count": 73,
+        "KiB": 132.3
+      }
+    ],
+    [
+      "string:v1-domain:[\"scene-entity\",\"d1-fixture:1\",null]",
+      {
+        "count": 1024,
+        "KiB": 64
+      }
+    ],
+    [
+      "hidden:system / DoubleStringCache",
+      {
+        "count": 0,
+        "KiB": 62
+      }
+    ],
+    [
+      "code:system / FeedbackVector",
+      {
+        "count": 154,
+        "KiB": 53.8
+      }
+    ],
+    [
+      "code:system / ProtectedFixedArray",
+      {
+        "count": 73,
+        "KiB": 49.6
+      }
+    ],
+    [
+      "code:system / UncompiledDataWithoutPreparseData",
+      {
+        "count": 1803,
+        "KiB": 42.3
+      }
+    ],
+    [
+      "code:(instruction stream for buildMeshFromCells)",
+      {
+        "count": 1,
+        "KiB": 40.3
+      }
+    ],
+    [
+      "code:(instruction stream for buildV1ReceiverGeometry)",
+      {
+        "count": 1,
+        "KiB": 29.1
+      }
+    ],
+    [
+      "hidden:system / WeakArrayList",
+      {
+        "count": 143,
+        "KiB": 24
+      }
+    ],
+    [
+      "code:(BASELINE instruction stream)",
+      {
+        "count": 43,
+        "KiB": 20.1
+      }
+    ],
+    [
+      "code:(instruction stream for chartPatches)",
+      {
+        "count": 1,
+        "KiB": 11.8
+      }
+    ],
+    [
+      "code:(instruction stream for patchGeometry)",
+      {
+        "count": 1,
+        "KiB": 9
+      }
+    ],
+    [
+      "code:(instruction stream for prepareCoverageSource)",
+      {
+        "count": 1,
+        "KiB": 8.8
+      }
+    ],
+    [
+      "code:(instruction stream for worldFaces)",
+      {
+        "count": 1,
+        "KiB": 8.3
+      }
+    ],
+    [
+      "code:system / LoadHandler",
+      {
+        "count": 245,
+        "KiB": 7.7
+      }
+    ],
+    [
+      "code:system / WeakArrayList",
+      {
+        "count": 91,
+        "KiB": 6.8
+      }
+    ],
+    [
+      "code:(code)",
+      {
+        "count": 73,
+        "KiB": 6.8
+      }
+    ],
+    [
+      "code:(instruction stream for sharedBoundaryFragments)",
+      {
+        "count": 1,
+        "KiB": 6.7
+      }
+    ],
+    [
+      "code:system / AllocationSite",
+      {
+        "count": 137,
+        "KiB": 6.4
+      }
+    ],
+    [
+      "code:system / TrustedWeakFixedArray",
+      {
+        "count": 73,
+        "KiB": 6
+      }
+    ],
+    [
+      "code:(instruction stream for triangulatePolygon)",
+      {
+        "count": 1,
+        "KiB": 5.7
+      }
+    ],
+    [
+      "code:(object elements)",
+      {
+        "count": 32,
+        "KiB": 5.6
+      }
+    ],
+    [
+      "code:(instruction stream for cloneAndFreeze)",
+      {
+        "count": 1,
+        "KiB": 5
+      }
+    ],
+    [
+      "code:(instruction stream for mergeSlivers)",
+      {
+        "count": 1,
+        "KiB": 4.7
+      }
+    ],
+    [
+      "string:v1-comp:[\"scene-entity\",\"d1-fixture:0\",null]:front:p1",
+      {
+        "count": 64,
+        "KiB": 4.5
+      }
+    ],
+    [
+      "string:v1-comp:[\"scene-entity\",\"d1-fixture:0\",null]:back:p1",
+      {
+        "count": 64,
+        "KiB": 4.5
+      }
+    ],
+    [
+      "code:(instruction stream for tagCanonicalValue)",
+      {
+        "count": 1,
+        "KiB": 4.4
+      }
+    ],
+    [
+      "code:(instruction stream for subdivideLeaf)",
+      {
+        "count": 1,
+        "KiB": 4.3
+      }
+    ],
+    [
+      "code:(instruction stream for planarCharts)",
+      {
+        "count": 1,
+        "KiB": 4.3
+      }
+    ]
+  ]
+}
