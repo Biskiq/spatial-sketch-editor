@@ -70,7 +70,8 @@ reference and witness costs.
 
 ## 3. Receiver inventory: before and after
 
-Baseline `origin/main` `455bdc395` vs WS5 working tree. All rows use `patchSizeM = 0.5`;
+Baseline `origin/main` `455bdc395` vs clean WS5 source commit `84232407b`
+(`trackedSourceDirty: false`). All rows use `patchSizeM = 0.5`;
 budget configs use `maxLeaves = 8192`. "Retained" includes mesh and wrapper; "Mesh" is
 mesh-only retained bytes; "Est." is `mesh.estimatedBytes`; "Amp." is mesh-only
 retained/estimated; "Build" is the synchronous receiver build. Budget configs that refuse
@@ -79,16 +80,16 @@ below.
 
 | Scene · config | Leaves | Retained MiB before → after | Reduction | Mesh MiB | Wrapper MiB | Est. MiB before → after | Mesh amp. before → after | Build ms before → after |
 | --- | ---: | --- | --- | --- | --- | --- | --- | --- |
-| Cabinet prod. 0.125 m | 2,112 | 11.85 → 4.33 | 2.74× (63%) | 11.67 → 4.19 | 0.18 → 0.14 | 1.02 → 3.32 | 11.46 → 1.26 | 212 → 100 |
-| Cabinet WS6 0.03125 m | 33,792 | 172.76 → 56.19 | 3.07× (67%) | 171.32 → 54.59 | 1.44 → 1.60 | 16.45 → 54.30 | 10.42 → 1.01 | 3,101 → 1,261 |
-| Hall prod. 0.25 m | 4,224 | 24.32 → 7.80 | 3.12× (68%) | 22.41 → 6.45 | 1.91 → 1.35 | 1.98 → 6.11 | 11.32 → 1.06 | 453 → 202 |
-| Hall unconstr. 0.125 m | 16,224 | 85.24 → 23.41 | 3.64× (73%) | 83.25 → 22.06 | 1.99 → 1.35 | 7.76 → 24.19 | 10.73 → 0.91 | 1,523 → 671 |
-| Grand Hall unconstr. 0.5 m | 23,881 | 199.90 → 73.39 | 2.72× (63%) | 161.36 → 43.38 | 38.53 → 30.02 | 11.24 → 37.77 | 14.35 → 1.15 | 7,266 → 1,600 |
-| Grand Hall unconstr. 0.25 m | 76,862 | 495.90 → 161.17 | 3.08× (67%) | 458.75 → 130.76 | 37.15 → 30.41 | 36.86 → 124.12 | 12.45 → 1.05 | 15,163 → 4,035 |
-| Exhibition full prod. 0.5 m | 6,619 | 56.38 → 20.47 | 2.75× (64%) | 46.75 → 12.85 | 9.64 → 7.62 | 3.06 → 10.60 | 15.28 → 1.21 | 2,981 → 1,009 |
-| Exhibition full unconstr. 0.125 m | 62,931 | 371.26 → 119.19 | 3.11× (68%) | 361.16 → 111.58 | 10.10 → 7.62 | 30.21 → 105.39 | 11.96 → 1.06 | 10,750 → 3,401 |
-| Exhibition `noDielectric` prod. 0.5 m | 6,619 | 56.56 → 20.52 | 2.76× (64%) | 46.92 → 12.90 | 9.64 → 7.62 | 3.06 → 10.60 | 15.34 → 1.22 | 3,092 → 966 |
-| Exhibition `noDielectric` unconstr. 0.125 m | 62,931 | 371.35 → 119.21 | 3.12× (68%) | 361.25 → 111.56 | 10.09 → 7.65 | 30.21 → 105.39 | 11.96 → 1.06 | 10,409 → 3,510 |
+| Cabinet prod. 0.125 m | 2,112 | 11.85 → 4.33 | 2.74× (63%) | 11.67 → 4.19 | 0.18 → 0.14 | 1.02 → 3.32 | 11.46 → 1.26 | 212 → 93 |
+| Cabinet WS6 0.03125 m | 33,792 | 172.76 → 56.19 | 3.07× (67%) | 171.32 → 54.59 | 1.44 → 1.61 | 16.45 → 54.30 | 10.42 → 1.01 | 3,101 → 1,193 |
+| Hall prod. 0.25 m | 4,224 | 24.32 → 7.91 | 3.07× (67%) | 22.41 → 6.56 | 1.91 → 1.35 | 1.98 → 6.11 | 11.32 → 1.07 | 453 → 186 |
+| Hall unconstr. 0.125 m | 16,224 | 85.24 → 26.70 | 3.19× (69%) | 83.25 → 25.26 | 1.99 → 1.44 | 7.76 → 24.19 | 10.73 → 1.04 | 1,523 → 618 |
+| Grand Hall unconstr. 0.5 m | 23,881 | 199.90 → 73.37 | 2.72× (63%) | 161.36 → 43.36 | 38.53 → 30.02 | 11.24 → 37.77 | 14.35 → 1.15 | 7,266 → 1,543 |
+| Grand Hall unconstr. 0.25 m | 76,862 | 495.90 → 161.18 | 3.08× (67%) | 458.75 → 130.77 | 37.15 → 30.41 | 36.86 → 124.12 | 12.45 → 1.05 | 15,163 → 3,783 |
+| Exhibition full prod. 0.5 m | 6,619 | 56.38 → 20.47 | 2.75× (64%) | 46.75 → 12.86 | 9.64 → 7.62 | 3.06 → 10.60 | 15.28 → 1.21 | 2,981 → 940 |
+| Exhibition full unconstr. 0.125 m | 62,931 | 371.26 → 119.19 | 3.11× (68%) | 361.16 → 111.57 | 10.10 → 7.62 | 30.21 → 105.39 | 11.96 → 1.06 | 10,750 → 3,212 |
+| Exhibition `noDielectric` prod. 0.5 m | 6,619 | 56.56 → 20.53 | 2.75× (64%) | 46.92 → 12.91 | 9.64 → 7.62 | 3.06 → 10.60 | 15.34 → 1.22 | 3,092 → 918 |
+| Exhibition `noDielectric` unconstr. 0.125 m | 62,931 | 371.35 → 119.20 | 3.12× (68%) | 361.25 → 111.55 | 10.09 → 7.65 | 30.21 → 105.39 | 11.96 → 1.06 | 10,409 → 3,326 |
 
 Other measured receiver rows:
 
@@ -96,27 +97,27 @@ Other measured receiver rows:
   full 0.125/0.25 m; Exhibition `noDielectric` 0.125/0.25 m all refuse with
   `receiver-leaf-budget-exceeded`. The budget is a leaf-count configuration in this harness,
   not the WS5 shared budget.
-- **Bytes per leaf** fall to 2 KiB (Cabinet 0.125–0.03125 m, Grand Hall 0.25 m, Exhibition
-  0.125–0.5 m) and 1 KiB (Hall 0.125 m) after starting at 5–9 KiB; the remaining cost is
-  canonical `linkId` strings and the cell/link/neighbor object graph.
+- **Bytes per leaf** fall to 2–3 KiB after starting at 5–9 KiB (2 KiB for every row except
+  the 3 KiB Grand Hall 0.5 m and Exhibition 0.5 m rows); the remaining cost is canonical
+  `linkId` strings and the cell/link/neighbor object graph.
 - **Repeated build ×5** shows no cumulative retention trend beyond host noise. Cabinet prod.
   retained 11.76→11.70 MiB before (`retainedTrendBytes` -55,800) and 3.62→3.65 MiB after
-  (+33,720); Hall prod. 24.22→24.32 before (+104,224) and 7.83→7.92 after (+91,816);
-  Grand Hall 0.5 m 199.38→199.39 before (+17,616) and 72.90→72.91 after (+12,632);
-  Exhibition prod. 56.43→56.42 before (-8,248) and 20.43→20.42 after (-5,984);
+  (+32,800); Hall prod. 24.22→24.32 before (+104,224) and 7.83→7.92 after (+95,208);
+  Grand Hall 0.5 m 199.38→199.39 before (+17,616) and 72.90→72.91 after (+7,664);
+  Exhibition prod. 56.43→56.42 before (-8,248) and 20.43→20.42 after (-1,600);
   Exhibition `noDielectric` prod. 56.34→56.34 before (-6,800) and 20.42→20.42 after
-  (-7,864). Maximum post-release deltas stay below 0.2 MiB (0 before for both Exhibition
-  controls), and all five cycles per scene succeed with the same leaf count.
+  (-5,904). Maximum post-release deltas stay below 0.1 MiB (0 for Grand Hall and both
+  Exhibition controls), and all five cycles per scene succeed with the same leaf count.
 - **Post-build heap without GC** (transient allocation pressure, not peak): Cabinet 31.25 mm
-  456.74 → 209.86 MiB; Cabinet prod. 44.86 → 37.24 MiB; Hall prod. 68.85 → 51.08 MiB; Hall
-  unconstrained 229.83 → 95.14 MiB; Grand Hall 0.5 m 441.45 → 141.17 MiB; Grand Hall 0.25 m
-  1,157.54 → 242.79 MiB; Exhibition prod. 147.58 → 74.80 MiB; Exhibition unconstrained
-  883.12 → 334.24 MiB; `noDielectric` prod. 133.50 → 62.77 MiB; unconstr. 907.09 →
-  329.73 MiB. The synchronous construction burst is roughly 2–4.8× smaller, but an actual
-  peak envelope is still a WS5/browser measurement.
+  456.74 → 210.07 MiB; Cabinet prod. 44.86 → 38.79 MiB; Hall prod. 68.85 → 24.93 MiB; Hall
+  unconstrained 229.83 → 103.27 MiB; Grand Hall 0.5 m 441.45 → 185.04 MiB; Grand Hall 0.25 m
+  1,157.54 → 409.87 MiB; Exhibition prod. 147.58 → 77.59 MiB; Exhibition unconstrained
+  883.12 → 311.17 MiB; `noDielectric` prod. 133.50 → 87.15 MiB; unconstr. 907.09 →
+  342.32 MiB. The synchronous construction burst is roughly 1.2–2.8× smaller, but an
+  actual peak envelope is still a WS5/browser measurement.
 - **Structured-clone and serialization volume:** receiver `structuredClone` time falls from
-  600 → 363 ms (Cabinet 0.03125 m), 386 → 257 ms (Grand Hall 0.5 m), 1,307 → 849 ms (Grand
-  Hall 0.25 m), 1,151 → 734 ms (Exhibition 0.125 m) and 1,029 → 738 ms (`noDielectric`
+  600 → 368 ms (Cabinet 0.03125 m), 386 → 260 ms (Grand Hall 0.5 m), 1,307 → 880 ms (Grand
+  Hall 0.25 m), 1,151 → 739 ms (Exhibition 0.125 m) and 1,029 → 721 ms (`noDielectric`
   0.125 m). `v8.serialize(mesh)` volume falls much less, for example 79.77 → 70.63 MiB
   (Cabinet 0.03125 m), 183.64 → 163.61 MiB (Grand Hall 0.25 m) and 168.09 → 150.77 MiB
   (Exhibition 0.125 m). The removed waste is mostly V8 object metadata/property-array
@@ -161,13 +162,14 @@ candidate/runtime; measured release deltas are noisy under conservative stack sc
 | Scene | D1 ledger MiB | D1 physical MiB | Physical/ledger | G4 outcome (baseline → after) | Receiver demand notes |
 | --- | ---: | ---: | ---: | --- | --- |
 | Cabinet | 0.52 | 1.72 | 3.30× | `published` @ 0.125 m, 2,112 leaves, 32,768 roots | Production budget fits; WS6 0.03125 m is 33,792 leaves / 56.19 MiB retained after. |
-| Hall | 4.71 | 8.44 | 1.79× | `published` @ 0.25 m, 4,224 leaves, 32,768 roots | Producer coarsens from requested 0.125 m; 0.125 m needs 16,224 leaves / 23.41 MiB after. |
-| Grand Hall | 80.08 | 133.53 | 1.67× | `absent` / `no-caustic-caster` | Headless fixture has no caustic caster. All budget sizes ≤0.5 m refuse; unconstrained demand is 23,881 leaves / 73.39 MiB at 0.5 m and 76,862 leaves / 161.17 MiB at 0.25 m after. |
-| Exhibition full | 17.27 | 29.29 | 1.70× | `withheld` / `ordinary-partition-unqualified` | Production uses 0.5 m coarsened 6,619 leaves / 20.47 MiB after. 0.125 m needs 62,931 leaves / 119.19 MiB after; 0.25 m also exceeds the 8,192-leaf budget. |
-| Exhibition `noDielectric` | 17.28 | 29.56 | 1.71× | `withheld` / `forward-commit-refused` | Same receiver sizes as full; D1 published. Forward refuses before commit (`released` reports store released, ledger holdings 0). |
+| Hall | 4.71 | 8.45 | 1.79× | `published` @ 0.25 m, 4,224 leaves, 32,768 roots | Producer coarsens from requested 0.125 m; 0.125 m needs 16,224 leaves / 26.70 MiB after. |
+| Grand Hall | 80.08 | 133.54 | 1.67× | `absent` / `no-caustic-caster` | Headless fixture has no caustic caster. All budget sizes ≤0.5 m refuse; unconstrained demand is 23,881 leaves / 73.37 MiB at 0.5 m and 76,862 leaves / 161.18 MiB at 0.25 m after. |
+| Exhibition full | 17.27 | 29.27 | 1.70× | `withheld` / `ordinary-partition-unqualified` | Production uses 0.5 m coarsened 6,619 leaves / 20.47 MiB after. 0.125 m needs 62,931 leaves / 119.19 MiB after; 0.25 m also exceeds the 8,192-leaf budget. |
+| Exhibition `noDielectric` | 17.28 | 29.10 | 1.68× | `withheld` / `forward-commit-refused` | Same receiver sizes as full; D1 published. Forward refuses before commit (`released` reports store released, ledger holdings 0). |
 
-D1 physical stays the same before and after (for example Cabinet 1.72 → 1.72 MiB, Hall
-8.45 → 8.44 MiB, Grand Hall 133.52 → 133.53 MiB), confirming no D1 ownership change. The
+D1 physical stays the same before and after within forced-GC noise (Cabinet 1.72 → 1.72 MiB,
+Hall 8.45 → 8.45 MiB, Grand Hall 133.52 → 133.54 MiB, Exhibition full 29.78 → 29.27 MiB,
+`noDielectric` 29.57 → 29.10 MiB), confirming no D1 ownership change. The
 D1 modeled ledger consistently understates observed host retention by 1.67–3.30× across
 scenes; this is a WS5 accounting item, not corrected here because D1 storage is outside this
 slice's ownership. G4 D1 retention reported in the G4 ledger (`d1RetainedBytes`) is similarly
@@ -177,45 +179,53 @@ a modeled number.
 
 | Measure | Cabinet before | Cabinet after | Hall before | Hall after |
 | --- | ---: | ---: | ---: | ---: |
-| G4 endpoint time | 4,166 ms | 4,225 ms | 8,196 ms | 7,799 ms |
-| Receiver phase | 253 ms | 126 ms | 558 ms | 269 ms |
-| Forward phase | 3,176 ms | 3,437 ms | 5,172 ms | 5,664 ms |
-| Reconstruction phase | 387 ms | 405 ms | 977 ms | 1,036 ms |
+| G4 endpoint time | 4,166 ms | 4,033 ms | 8,196 ms | 7,213 ms |
+| Receiver phase | 253 ms | 117 ms | 558 ms | 255 ms |
+| Forward phase | 3,176 ms | 3,290 ms | 5,172 ms | 5,138 ms |
+| Reconstruction phase | 387 ms | 377 ms | 977 ms | 973 ms |
 | Ledger peak live CPU | 21.52 MiB | 21.52 MiB | 25.27 MiB | 25.27 MiB |
-| Caustic retained physical (heap + AB) | 13.32 MiB | 6.66 MiB | 27.27 MiB | 11.55 MiB |
+| Caustic retained physical (heap + AB) | 13.32 MiB | 3.48 MiB | 27.27 MiB | 11.57 MiB |
 | WS3 descriptor modeled resident | 11.12 MiB | 10.24 MiB | 24.25 MiB | 22.46 MiB |
 | WS3 descriptor JSON / serialized | 4,548 / 4,001 B | 4,548 / 4,001 B | 8,943 / 7,871 B | 8,943 / 7,871 B |
 | WS3 reference JSON / serialized | 3,677 / 3,259 B | 3,677 / 3,259 B | 8,033 / 7,115 B | 8,033 / 7,115 B |
-| Reference clone (median) | 0.0067 ms | 0.0062 ms | 0.0061 ms | 0.0070 ms |
+| Reference clone (median) | 0.0067 ms | 0.0065 ms | 0.0061 ms | 0.0059 ms |
 | Inline witness serialized | 5.86 MiB | 5.27 MiB | 12.91 MiB | 11.64 MiB |
-| Inline witness clone | 38.8 ms | 30.2 ms | 86.5 ms | 66.5 ms |
+| Inline witness clone | 38.8 ms | 30.6 ms | 86.5 ms | 70.7 ms |
 | Inline witness trace JSON / typed bytes | 6.28 MB / 35,904 B | 6.28 MB / 35,904 B | 13.32 MB / 310,080 B | 13.31 MB / 310,080 B |
-| Post-run no-GC heap (uncollected, not peak) | 907.8 MiB | 1,124.3 MiB | 2.90 GiB | 2.85 GiB |
+| Post-run no-GC heap (uncollected, not peak) | 865.7 MiB | 1,062.0 MiB | 2,769.7 MiB | 2,842.4 MiB |
 
 Observations:
 
-- The receiver phase halves (Cabinet 253 → 126 ms, Hall 558 → 269 ms), and physical G4
-  retention falls 2.0× (Cabinet) and 2.4× (Hall). Total G4 time is **not** claimed as an
-  improvement: forward and reconstruction vary in this single session and dominate runtime
-  (Cabinet 4,166 → 4,225 ms; Hall 8,196 → 7,799 ms).
+- The receiver phase drops by more than half (Cabinet 253 → 117 ms, Hall 558 → 255 ms),
+  and the physical G4 scalar window falls from 13.32 to 3.48 MiB (Cabinet) and 27.27 to
+  11.57 MiB (Hall). The Cabinet scalar window is noisy and can read below its receiver mesh
+  size (see §9); only the Hall reduction is treated as a stable quantitative ratio. Total G4
+  time in this single session is 4,166 → 4,033 ms (Cabinet) and 8,196 → 7,213 ms (Hall), but
+  forward/reconstruction variation dominates and is not claimed as a paired improvement.
 - **WS3 finding 10 / adjudication C7 status:** production publication uses the resident descriptor and
   `CausticTraceReference`: descriptor and reference transfer only a few KiB of JSON/V8 bytes
   per publication/tile request, the worker keeps the candidate, and the store reports one
   resident generation on install and zero after dispose. The inline witness still clones the
-  whole trace (5.27 MiB / 30 ms Cabinet; 11.64 MiB / 66.5 ms Hall), but it is not the
+  whole trace (5.27 MiB / 30.6 ms Cabinet; 11.64 MiB / 70.7 ms Hall), but it is not the
   production worker path. The WS5 receiver compaction reduces the witness and candidate
   sizes; it does not add another transfer path.
 - **Remaining modeling gap:** the WS3 descriptor charge (10.24 MiB Cabinet, 22.46 MiB Hall)
-  now overstates the observed physical G4 retention (6.66 MiB, 11.55 MiB) by 1.54× and 1.95×.
-  It is a safe upper charge, not a measured phase-timeline cost. WS5 must reconcile the
-  capacity charge and descriptor estimate with measured physical storage and add the
+  is above the observed physical G4 scalar window: 1.94× for the stable Hall reading
+  (22.46 vs 11.57 MiB); for Cabinet it is 2.94× in the clean run (10.24 vs 3.48 MiB), and a
+  prior complete run of the same code measured 6.66 MiB (1.54×), so the Cabinet scalar
+  window has GC/baseline noise of several MiB. The descriptor charge is therefore a
+  conservative upper estimate rather than a measured phase-timeline cost. WS5 must reconcile
+  the capacity charge and descriptor estimate with measured physical storage and add the
   `WeakMap` runtime, shared ledger accounting and GC headroom; this is not selected here.
-- **Transient garbage:** `postRunNoGcHeapBytes` is large (about 0.9–1.1 GiB Cabinet, 2.85 GiB
-  Hall). These numbers are uncollected heaps after work, not live memory and not peak memory;
-  they show that construction garbage can be much larger than retained storage and that a
-  real peak envelope needs browser/GC tracing in WS5. They are not reported as savings.
-- D1 and G4 phase times and post-build transient measures vary between single runs; retained
-  memory, topology and digests are deterministic forced-GC quantities.
+- **Transient garbage:** `postRunNoGcHeapBytes` is large (about 0.8–1.0 GiB Cabinet, 2.7–2.8
+  GiB Hall). These numbers are uncollected heaps after work, not live memory and not peak
+  memory; they show that construction garbage can be much larger than retained storage and
+  that a real peak envelope needs browser/GC tracing in WS5. They are not reported as
+  savings.
+- D1 and G4 phase times, physical G4 windows and post-build transient measures vary between
+  single runs; receiver topology, identities, digests and `mesh.estimatedBytes` are
+  deterministic forced-GC quantities (receiver retained windows repeat within about 1%,
+  except the noisier Hall 0.125 m row at 26.70 vs 23.41 MiB in a prior run).
 
 ### 5.2 Grand Hall and Exhibition outcomes
 
@@ -223,8 +233,8 @@ These are existing production outcomes, not regressions or fixes in this slice:
 
 - **Grand Hall:** the headless fixture has no caustic caster, so G4 endpoint is `absent`
   with `no-caustic-caster`; production receiver demand is still measured. At 0.125 m the
-  budget refuses; at 0.5 m unconstrained demand is 23,881 leaves (73.39 MiB retained after,
-  vs 199.90 MiB before), and at 0.25 m it is 76,862 leaves (161.17 MiB after, vs 495.90 MiB
+  budget refuses; at 0.5 m unconstrained demand is 23,881 leaves (73.37 MiB retained after,
+  vs 199.90 MiB before), and at 0.25 m it is 76,862 leaves (161.18 MiB after, vs 495.90 MiB
   before). The 8,192-leaf ceiling cannot admit 0.5 m Grand Hall even after compaction. A
   mirror/lens caster witness is required in WS7; WS5/WS6-correct must not assume Grand Hall
   G4 publishes at the current uniform grid.
@@ -232,9 +242,9 @@ These are existing production outcomes, not regressions or fixes in this slice:
   dielectric partition policy); the receiver builder still constructs the coarsened 0.5 m
   mesh (6,619 leaves, 20.47 MiB after) and D1 publishes. At 0.125 m unconstrained demand is
   62,931 leaves / 119.19 MiB after; 0.25 m and 0.125 m exceed the 8,192-leaf ceiling.
-- **Exhibition `noDielectric`:** D1 publishes (29.56 MiB physical vs 17.28 MiB ledger); G4
+- **Exhibition `noDielectric`:** D1 publishes (29.10 MiB physical vs 17.28 MiB ledger); G4
   reaches forward transport and is withheld with `forward-commit-refused` after 3,587 ms
-  before / 1,732 ms after; receiver construction is 3,494 → 1,633 ms and no candidate is
+  before / 1,629 ms after; receiver construction is 3,494 → 1,538 ms and no candidate is
   retained. Labels are `forward-commit-refused`, `receiver-coarsened`, `relative-rgb-ledger`.
   The reconciled response stays within the existing contract; this slice does not change
   forward admission.
@@ -271,21 +281,21 @@ adaptive leaf ceiling, degradation ladder or scheduling policy.
 
 - **WS5 shared capacity and scheduling:** use the calibrated mesh estimate plus an explicit
   wrapper charge, and replace the still-modeled D1 ledger (1.67–3.30× under observed) and
-  WS3 descriptor charge (1.54–1.95× over observed) with phase-timeline/measured accounting
-  in step 4. The baseline inventory is ready: receivers are now 2.7–3.6× smaller in retained
-  bytes, 2.2–4.5× faster to build, and 2–4.8× smaller in post-build heap. Remaining WS5
-  work is the physical M2 envelope and browser peak measurement, budget/budget-envelope
-  selection, eviction, slicing and GC/headroom policy; uncollected construction heaps of
-  about 1 GiB (Cabinet) and 2.85 GiB (Hall) need explicit transient treatment. The Grand Hall
-  leaf-budget refusal and Exhibition 0.125 m demand (62,931 leaves / 119 MiB after) are the
-  binding capacity cases.
+  WS3 descriptor charge (about 1.5–2.9× over the observed G4 scalar window, with noisy
+  Cabinet scalar readings) with phase-timeline/measured accounting in step 4. The baseline
+  inventory is ready: receivers are now 2.7–3.2× smaller in retained bytes, 2.3–4.7× faster
+  to build, and 1.2–2.8× smaller in post-build heap. Remaining WS5 work is the physical M2
+  envelope and browser peak measurement, budget/budget-envelope selection, eviction, slicing
+  and GC/headroom policy; uncollected construction heaps of about 1.0 GiB (Cabinet) and 2.8
+  GiB (Hall) need explicit transient treatment. The Grand Hall leaf-budget refusal and
+  Exhibition 0.125 m demand (62,931 leaves / 119 MiB after) are the binding capacity cases.
 - **WS4b relightable retention:** size the per-source retention allocation against the
-  corrected published-candidate baseline (about 6.7 MiB physical / 10.2 MiB modeled for
+  corrected published-candidate baseline (about 3.5–6.7 MiB physical / 10.2 MiB modeled for
   Cabinet and 11.6 MiB physical / 22.5 MiB modeled for Hall, plus the per-source field and
   statistics), not the former inflated/understated mesh numbers. It must share the WS5
   capacity ledger; no relightable retention was added here.
 - **WS6-correct adaptive allocation:** uniform 0.125 m demand is 33,792 leaves for Cabinet
-  (56 MiB after), 16,224 for Hall (23 MiB), 76,862 for Grand Hall 0.25 m (161 MiB) and 62,931
+  (56 MiB after), 16,224 for Hall (27 MiB), 76,862 for Grand Hall 0.25 m (161 MiB) and 62,931
   for Exhibition 0.125 m (119 MiB). The corrected representation remains too large for the
   8,192-leaf budget in Grand Hall and Exhibition, so adaptive 2:1 leaf allocation and value
   curves are still required; the compacted baseline lowers the cost per leaf but does not
@@ -345,35 +355,37 @@ they are diagnostic, not a paired performance verdict.
 
 Limitations: headless Node CPU path only; no booted Stage/Preview canvas, GPU/WebGPU/WebGL2
 or M2 browser peak/RSS measurement; forced-GC retained windows include host compilation and
-conservative stack-scanning noise (release deltas ±1–8 MiB), so physical G4 retention is
-approximate; `postRunNoGc` measures uncollected garbage, not peak; single session timings
-are not statistical; the headless Grand Hall has no caster and Exhibition G4 outcomes are
-existing withholding/refusal states; the evidence was recorded from the WS5 working tree
-with `trackedSourceDirty: true` on top of baseline `455bdc395` (final branch commit and diff
-are in the PR). The M2 browser qualification window is reserved for WS5/WS7 as this is not
-hardware-qualified evidence.
+conservative stack-scanning noise (several MiB for scalar process windows; release deltas
+±1–8 MiB), so physical G4 scalar retention is approximate (Cabinet read 3.48 MiB in the
+clean run and 6.66 MiB in an earlier complete run; Hall was stable at 11.57/11.55 MiB);
+receiver retained windows repeat within about 1% except Hall 0.125 m (26.70 vs 23.41 MiB);
+`postRunNoGc` measures uncollected garbage, not peak; single session timings are not
+statistical; the headless Grand Hall has no caster and Exhibition G4 outcomes are existing
+withholding/refusal states. Baseline evidence was recorded at `455bdc395`
+(`trackedSourceDirty: false`); after evidence was recorded from clean tracked source at
+WS5 commit `84232407b` (`trackedSourceDirty: false`). The M2 browser qualification window is
+reserved for WS5/WS7 as this is not hardware-qualified evidence.
 
-Reproduce from the worktree (baseline and after commands are identical; baseline was a
+Reproduce from the repo root (baseline and after commands are identical; baseline was a
 detached worktree at `455bdc395`):
 
 ```sh
-cd apps/editor
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" \
-  ../../node_modules/.bin/vite-node --config vitest.config.ts \
-  tests/e2e/g4-stage-6b-ws5-inventory/inventory.ts \
-  ../../docs/qa/g4-stage-6b/ws5-inventory/inventory-after.json --cycles=5
+  npx vite-node --config apps/editor/vitest.config.ts \
+  apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/inventory.ts \
+  docs/qa/g4-stage-6b/ws5-inventory/inventory-after.json --cycles=5
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" \
-  ../../node_modules/.bin/vite-node --config vitest.config.ts \
-  tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts \
-  ../../docs/qa/g4-stage-6b/ws5-inventory/heap-attribution-after.json
+  npx vite-node --config apps/editor/vitest.config.ts \
+  apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts \
+  docs/qa/g4-stage-6b/ws5-inventory/heap-attribution-after.json
 ```
 
 Evidence files:
 
 - [`inventory-before.json`](inventory-before.json) — baseline `455bdc395` per-scene receiver
   and production inventory (forced GC, 5 cycles).
-- [`inventory-after.json`](inventory-after.json) — WS5 working-tree per-scene inventory with
-  identical configs, digests and production runs.
+- [`inventory-after.json`](inventory-after.json) — clean WS5 source commit `84232407b`
+  per-scene inventory with identical configs, digests and production runs.
 - [`heap-attribution-before.json`](heap-attribution-before.json) /
   [`heap-attribution-after.json`](heap-attribution-after.json) — V8 heap-snapshot attribution
   for the Cabinet 31.25 mm mesh-only build.

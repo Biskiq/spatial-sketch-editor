@@ -1,10 +1,10 @@
 {
   "contract": "g4-stage-6b-ws5-inventory/v1",
-  "generatedAt": "2026-12-19T21:46:32.790Z",
+  "generatedAt": "2026-12-19T22:01:01.840Z",
   "provenance": {
-    "commit": "455bdc395e673424dc3431e59a703b44500628f5",
+    "commit": "84232407b1f6ba84dfd91eb490d616e8287380d0",
     "branch": "feat/g4-stage-6b-ws5-inventory",
-    "trackedSourceDirty": true,
+    "trackedSourceDirty": false,
     "command": "NODE_OPTIONS=--expose-gc --max-old-space-size=6144 vite-node --config vitest.config.ts tests/e2e/g4-stage-6b-ws5-inventory/inventory.ts"
   },
   "runtime": {
@@ -34,11 +34,11 @@
             "production": true
           },
           "ok": true,
-          "buildMs": 100.121083,
-          "postBuildNoGcBytes": 39053536,
-          "retainedAllBytes": 4543432,
-          "retainedMeshOnlyBytes": 4395376,
-          "wrapperBytes": 148056,
+          "buildMs": 93.46012500000006,
+          "postBuildNoGcBytes": 40674072,
+          "retainedAllBytes": 4542616,
+          "retainedMeshOnlyBytes": 4394400,
+          "wrapperBytes": 148216,
           "leaves": 2112,
           "cells": 2112,
           "faceLinks": 4080,
@@ -52,13 +52,13 @@
           "leafPatchKeys": 2112,
           "coveredAreaM2": 33,
           "estimatedBytes": 3486496,
-          "meshAmplification": 1.2606858002992116,
-          "allAmplification": 1.3031513588428039,
-          "bytesPerLeaf": 2151.246212121212,
-          "accountingPassMs": 7.493542000000161,
-          "cloneMs": 21.31987500000014,
+          "meshAmplification": 1.2604058630785753,
+          "allAmplification": 1.3029173129698126,
+          "bytesPerLeaf": 2150.8598484848485,
+          "accountingPassMs": 5.940000000000055,
+          "cloneMs": 21.990790999999717,
           "serialized": {
-            "meshBytes": 4516631,
+            "meshBytes": 4516610,
             "cellsBytes": 2826634,
             "faceLinksBytes": 1477013,
             "neighborsBytes": 165299,
@@ -75,7 +75,7 @@
             "geometry": "1b712e8bd346608d1fb447e1a0689d98799843ca38e3e0a4a14330f77b30ea3f",
             "topologyIdentity": "d1a8afc14dbcac8d4516b1c4631b611fbd205f0d06d03f356d71cc974d0fa9a9"
           },
-          "releaseDeltaBytes": 770360
+          "releaseDeltaBytes": 769400
         },
         {
           "config": {
@@ -86,11 +86,11 @@
             "production": false
           },
           "ok": true,
-          "buildMs": 1261.396541,
-          "postBuildNoGcBytes": 220050816,
-          "retainedAllBytes": 58922192,
-          "retainedMeshOnlyBytes": 57242752,
-          "wrapperBytes": 1679440,
+          "buildMs": 1192.9690419999997,
+          "postBuildNoGcBytes": 220277584,
+          "retainedAllBytes": 58921968,
+          "retainedMeshOnlyBytes": 57238736,
+          "wrapperBytes": 1683232,
           "leaves": 33792,
           "cells": 33792,
           "faceLinks": 67008,
@@ -104,13 +104,13 @@
           "leafPatchKeys": 33792,
           "coveredAreaM2": 33,
           "estimatedBytes": 56941035,
-          "meshAmplification": 1.0052987621317386,
-          "allAmplification": 1.0347931329312858,
-          "bytesPerLeaf": 1743.672821969697,
-          "accountingPassMs": 142.2869580000006,
-          "cloneMs": 362.75804100000005,
+          "meshAmplification": 1.0052282330308888,
+          "allAmplification": 1.0347891990372144,
+          "bytesPerLeaf": 1743.6661931818182,
+          "accountingPassMs": 137.17895800000042,
+          "cloneMs": 367.93333299999995,
           "serialized": {
-            "meshBytes": 74056182,
+            "meshBytes": 74056161,
             "cellsBytes": 45512303,
             "faceLinksBytes": 24790602,
             "neighborsBytes": 2898962,
@@ -127,7 +127,7 @@
             "geometry": "757c3ac70da0bd84bc6ebe7e17dc2984606a2e1facb1f4dea0f48edb43da5a30",
             "topologyIdentity": "c17b656754e65ae37731605dad7916864fcb81c40d96c3e648c9dea58619e9fa"
           },
-          "releaseDeltaBytes": -1451360
+          "releaseDeltaBytes": -1455712
         }
       ],
       "repeatedBuilds": {
@@ -136,46 +136,46 @@
           {
             "cycle": 0,
             "ok": true,
-            "buildMs": 105.15691599999991,
-            "retainedBytes": 3796360,
-            "releasedDeltaBytes": 35328,
+            "buildMs": 89.53120800000033,
+            "retainedBytes": 3797488,
+            "releasedDeltaBytes": 36472,
             "leaves": 2112
           },
           {
             "cycle": 1,
             "ok": true,
-            "buildMs": 108.07049999999981,
-            "retainedBytes": 3808392,
-            "releasedDeltaBytes": 47344,
+            "buildMs": 91.67054100000041,
+            "retainedBytes": 3808272,
+            "releasedDeltaBytes": 47224,
             "leaves": 2112
           },
           {
             "cycle": 2,
             "ok": true,
-            "buildMs": 94.96033399999942,
-            "retainedBytes": 3819280,
-            "releasedDeltaBytes": 58232,
+            "buildMs": 88.37354100000084,
+            "retainedBytes": 3819360,
+            "releasedDeltaBytes": 58312,
             "leaves": 2112
           },
           {
             "cycle": 3,
             "ok": true,
-            "buildMs": 106.80454099999952,
-            "retainedBytes": 3829616,
-            "releasedDeltaBytes": 68568,
+            "buildMs": 90.69237499999872,
+            "retainedBytes": 3829752,
+            "releasedDeltaBytes": 68704,
             "leaves": 2112
           },
           {
             "cycle": 4,
             "ok": true,
-            "buildMs": 106.49954199999956,
-            "retainedBytes": 3830080,
-            "releasedDeltaBytes": 68976,
+            "buildMs": 89.24591599999985,
+            "retainedBytes": 3830288,
+            "releasedDeltaBytes": 69184,
             "leaves": 2112
           }
         ],
-        "retainedTrendBytes": 33720,
-        "maxReleasedDeltaBytes": 68976
+        "retainedTrendBytes": 32800,
+        "maxReleasedDeltaBytes": 69184
       },
       "production": {
         "scene": "cabinet",
@@ -191,13 +191,13 @@
         },
         "d1": {
           "status": "published",
-          "ms": 46.30224999999882,
-          "postRunNoGcHeapBytes": 26816144,
-          "retainedWithPublicationHeapBytes": 1294096,
+          "ms": 45.50087499999972,
+          "postRunNoGcHeapBytes": 25084408,
+          "retainedWithPublicationHeapBytes": 1294456,
           "retainedWithPublicationArrayBufferBytes": 509808,
-          "hostRetainedHeapBytes": 1294544,
+          "hostRetainedHeapBytes": 1294904,
           "hostRetainedArrayBufferBytes": 509808,
-          "hostRetainedTotalBytes": 1804352,
+          "hostRetainedTotalBytes": 1804712,
           "memory": {
             "operator": 5836,
             "solution": 3168,
@@ -220,36 +220,36 @@
         },
         "caustic": {
           "status": "published",
-          "ms": 4224.887708,
-          "postRunNoGcHeapBytes": 1124257176,
-          "postRunNoGcArrayBufferBytes": 549236,
-          "retainedHeapBytes": 6939360,
+          "ms": 4033.297917,
+          "postRunNoGcHeapBytes": 1113586520,
+          "postRunNoGcArrayBufferBytes": 550304,
+          "retainedHeapBytes": 3601368,
           "retainedArrayBufferBytes": 45540,
-          "retainedBytes": 6984900,
+          "retainedBytes": 3646908,
           "phasesMs": [
             {
               "phase": "admission",
-              "ms": 2.350666000000274
+              "ms": 1.2204170000004524
             },
             {
               "phase": "receivers",
-              "ms": 125.78995899999973
+              "ms": 116.8492499999993
             },
             {
               "phase": "forward",
-              "ms": 3436.526250000001
+              "ms": 3290.2691250000007
             },
             {
               "phase": "reconstruction",
-              "ms": 404.7802499999998
+              "ms": 377.11333299999933
             },
             {
               "phase": "rhs",
-              "ms": 218.9472910000004
+              "ms": 205.57591700000012
             },
             {
               "phase": "coupled-d1",
-              "ms": 11.485042000000249
+              "ms": 14.891750000000684
             }
           ],
           "released": {
@@ -284,13 +284,13 @@
             "roots": 32768,
             "slices": 128,
             "timingsMs": {
-              "admission": 0.7509169999993901,
-              "receivers": 125.79912499999955,
-              "forward": 3436.5202499999996,
-              "reconstruction": 404.78258300000016,
-              "rhs": 218.95058400000016,
-              "coupled-d1": 11.485582999999679,
-              "total": 4223.208124999999
+              "admission": 0.4344999999993888,
+              "receivers": 116.8583749999998,
+              "forward": 3290.2542090000006,
+              "reconstruction": 377.1257079999996,
+              "rhs": 205.578042000001,
+              "coupled-d1": 14.893207999999504,
+              "total": 4032.4037499999995
             },
             "memory": {
               "ledgerPeakLiveCpuBytes": 22559872,
@@ -336,16 +336,16 @@
           },
           "fieldDigest": "8c23fa258fb6def3aa84e9a8645be2f9194debefec103a0cdb4a5294295b1358",
           "fieldBytes": 794688,
-          "releaseDeltaHeapBytes": 1729208,
+          "releaseDeltaHeapBytes": -1608840,
           "releaseDeltaArrayBufferBytes": 9636,
-          "releaseDeltaBytes": 1738844
+          "releaseDeltaBytes": -1599204
         },
         "publication": {
           "ok": true,
-          "buildMsMedian": 8.782500000001164,
+          "buildMsMedian": 8.280749999999898,
           "estimatedBytes": 10740956,
           "traceCloneBytes": 5530545,
-          "traceCloneMs": 30.202707999998893,
+          "traceCloneMs": 30.56304099999943,
           "traceTransfer": {
             "typedBytes": 35904,
             "jsonChars": 6275351,
@@ -360,7 +360,7 @@
           "descriptorJsonBytes": 4548,
           "referenceSerializedBytes": 3259,
           "referenceJsonBytes": 3677,
-          "referenceCloneMs": 0.006208999999216758,
+          "referenceCloneMs": 0.006500000001324224,
           "publicationEstimatedBytes": 10741146,
           "residentAfterInstall": 1,
           "residentAfterDispose": 0
@@ -381,9 +381,9 @@
           "ok": false,
           "reason": "receiver-leaf-budget-exceeded",
           "message": "Receiver geometry needs more than 8192 leaves at 0.125 m.",
-          "buildMs": 22.093166999999085,
-          "postBuildNoGcBytes": 10502416,
-          "releaseDeltaBytes": 43984
+          "buildMs": 19.66479199999958,
+          "postBuildNoGcBytes": 11097696,
+          "releaseDeltaBytes": 39624
         },
         {
           "config": {
@@ -394,11 +394,11 @@
             "production": true
           },
           "ok": true,
-          "buildMs": 201.92624999999862,
-          "postBuildNoGcBytes": 53560904,
-          "retainedAllBytes": 8178768,
-          "retainedMeshOnlyBytes": 6759104,
-          "wrapperBytes": 1419664,
+          "buildMs": 185.85316599999896,
+          "postBuildNoGcBytes": 26140288,
+          "retainedAllBytes": 8294536,
+          "retainedMeshOnlyBytes": 6875192,
+          "wrapperBytes": 1419344,
           "leaves": 4224,
           "cells": 4224,
           "faceLinks": 7536,
@@ -412,11 +412,11 @@
           "leafPatchKeys": 4224,
           "coveredAreaM2": 251.40000012516975,
           "estimatedBytes": 6402220,
-          "meshAmplification": 1.0557437888732346,
-          "allAmplification": 1.277489370874478,
-          "bytesPerLeaf": 1936.2613636363637,
-          "accountingPassMs": 13.134124999998676,
-          "cloneMs": 39.7143329999999,
+          "meshAmplification": 1.073876249176067,
+          "allAmplification": 1.2955718485150463,
+          "bytesPerLeaf": 1963.6685606060605,
+          "accountingPassMs": 11.081500000000233,
+          "cloneMs": 37.62299999999959,
           "serialized": {
             "meshBytes": 8769341,
             "cellsBytes": 5642884,
@@ -435,7 +435,7 @@
             "geometry": "b0e7dfc18367f029818bdd13ebeb819deb33e9193d679be47c47343a07d84807",
             "topologyIdentity": "05db33d34288dce71576d63864014dcfc554a4ec8b7bfe6e8df25b7e2fc509fe"
           },
-          "releaseDeltaBytes": 46112
+          "releaseDeltaBytes": 53400
         },
         {
           "config": {
@@ -446,11 +446,11 @@
             "production": false
           },
           "ok": true,
-          "buildMs": 670.9930000000022,
-          "postBuildNoGcBytes": 99760728,
-          "retainedAllBytes": 24547056,
-          "retainedMeshOnlyBytes": 23127800,
-          "wrapperBytes": 1419256,
+          "buildMs": 618.2312079999992,
+          "postBuildNoGcBytes": 108283960,
+          "retainedAllBytes": 27994136,
+          "retainedMeshOnlyBytes": 26488576,
+          "wrapperBytes": 1505560,
           "leaves": 16224,
           "cells": 16224,
           "faceLinks": 30648,
@@ -464,11 +464,11 @@
           "leafPatchKeys": 16224,
           "coveredAreaM2": 251.40000012516975,
           "estimatedBytes": 25362133,
-          "meshAmplification": 0.9119027961883175,
-          "allAmplification": 0.9678624428000594,
-          "bytesPerLeaf": 1513.008875739645,
-          "accountingPassMs": 64.57649999999921,
-          "cloneMs": 164.03087500000038,
+          "meshAmplification": 1.0444143637287921,
+          "allAmplification": 1.1037768787033804,
+          "bytesPerLeaf": 1725.4768244575937,
+          "accountingPassMs": 64.34341700000004,
+          "cloneMs": 161.5016660000001,
           "serialized": {
             "meshBytes": 34524609,
             "cellsBytes": 21732151,
@@ -487,7 +487,7 @@
             "geometry": "477aeadf3897e684711b502f4ac4631c138639b53521438b1aebc591012a04a9",
             "topologyIdentity": "ca32c898f29be1a3ddef3441d5d953ba061a368d43809bbeff942ca95f9bfac6"
           },
-          "releaseDeltaBytes": -3434856
+          "releaseDeltaBytes": -74360
         }
       ],
       "repeatedBuilds": {
@@ -496,46 +496,46 @@
           {
             "cycle": 0,
             "ok": true,
-            "buildMs": 230.17841699999917,
-            "retainedBytes": 8213744,
-            "releasedDeltaBytes": 6336,
+            "buildMs": 177.11812500000087,
+            "retainedBytes": 8212216,
+            "releasedDeltaBytes": 4808,
             "leaves": 4224
           },
           {
             "cycle": 1,
             "ok": true,
-            "buildMs": 179.49224999999933,
-            "retainedBytes": 8217096,
-            "releasedDeltaBytes": 9672,
+            "buildMs": 166.16770800000086,
+            "retainedBytes": 8216240,
+            "releasedDeltaBytes": 8816,
             "leaves": 4224
           },
           {
             "cycle": 2,
             "ok": true,
-            "buildMs": 202.11816700000054,
-            "retainedBytes": 8242536,
-            "releasedDeltaBytes": 35056,
+            "buildMs": 179.7256669999988,
+            "retainedBytes": 8243248,
+            "releasedDeltaBytes": 35768,
             "leaves": 4224
           },
           {
             "cycle": 3,
             "ok": true,
-            "buildMs": 200.31595799999923,
-            "retainedBytes": 8257912,
-            "releasedDeltaBytes": 50488,
+            "buildMs": 180.7677079999994,
+            "retainedBytes": 8258624,
+            "releasedDeltaBytes": 51200,
             "leaves": 4224
           },
           {
             "cycle": 4,
             "ok": true,
-            "buildMs": 186.77758399999948,
-            "retainedBytes": 8305560,
-            "releasedDeltaBytes": 98136,
+            "buildMs": 171.82633400000122,
+            "retainedBytes": 8307424,
+            "releasedDeltaBytes": 100000,
             "leaves": 4224
           }
         ],
-        "retainedTrendBytes": 91816,
-        "maxReleasedDeltaBytes": 98136
+        "retainedTrendBytes": 95208,
+        "maxReleasedDeltaBytes": 100000
       },
       "production": {
         "scene": "hall",
@@ -551,13 +551,13 @@
         },
         "d1": {
           "status": "published",
-          "ms": 488.0759169999983,
-          "postRunNoGcHeapBytes": 29754952,
-          "retainedWithPublicationHeapBytes": 4229016,
+          "ms": 472.1703750000015,
+          "postRunNoGcHeapBytes": 42318152,
+          "retainedWithPublicationHeapBytes": 4239088,
           "retainedWithPublicationArrayBufferBytes": 4623160,
-          "hostRetainedHeapBytes": 4229632,
+          "hostRetainedHeapBytes": 4239704,
           "hostRetainedArrayBufferBytes": 4623160,
-          "hostRetainedTotalBytes": 8852792,
+          "hostRetainedTotalBytes": 8862864,
           "memory": {
             "operator": 216964,
             "solution": 27360,
@@ -580,36 +580,36 @@
         },
         "caustic": {
           "status": "published",
-          "ms": 7798.779999999999,
-          "postRunNoGcHeapBytes": 2852630576,
+          "ms": 7213.229207999997,
+          "postRunNoGcHeapBytes": 2980453696,
           "postRunNoGcArrayBufferBytes": 4716132,
-          "retainedHeapBytes": 11714816,
+          "retainedHeapBytes": 11737632,
           "retainedArrayBufferBytes": 393300,
-          "retainedBytes": 12108116,
+          "retainedBytes": 12130932,
           "phasesMs": [
             {
               "phase": "admission",
-              "ms": 0.1770409999990079
+              "ms": 0.6088340000023891
             },
             {
               "phase": "receivers",
-              "ms": 268.9742920000026
+              "ms": 254.92449999999735
             },
             {
               "phase": "forward",
-              "ms": 5663.929957999997
+              "ms": 5137.987416
             },
             {
               "phase": "reconstruction",
-              "ms": 1035.9997090000033
+              "ms": 973.0219590000015
             },
             {
               "phase": "rhs",
-              "ms": 712.679666
+              "ms": 733.7047500000008
             },
             {
               "phase": "coupled-d1",
-              "ms": 63.60912499999904
+              "ms": 55.12633300000016
             }
           ],
           "released": {
@@ -644,13 +644,13 @@
             "roots": 32768,
             "slices": 128,
             "timingsMs": {
-              "admission": 0.11337499999717693,
-              "receivers": 268.9730000000018,
-              "forward": 5663.927167000002,
-              "reconstruction": 1036.0001249999987,
-              "rhs": 712.6800409999996,
-              "coupled-d1": 63.611541999998735,
-              "total": 7798.630249999998
+              "admission": 0.46037499999874854,
+              "receivers": 254.92462499999965,
+              "forward": 5137.985833999999,
+              "reconstruction": 973.0212080000019,
+              "rhs": 733.7047500000008,
+              "coupled-d1": 55.128249999997934,
+              "total": 7212.9674589999995
             },
             "memory": {
               "ledgerPeakLiveCpuBytes": 26492736,
@@ -697,16 +697,16 @@
           },
           "fieldDigest": "68fd33547838b1fbd59b47d3e12cd910686a017cf877a448f5b7f6b9fa384aaa",
           "fieldBytes": 1601694,
-          "releaseDeltaHeapBytes": 364656,
+          "releaseDeltaHeapBytes": 413512,
           "releaseDeltaArrayBufferBytes": 83220,
-          "releaseDeltaBytes": 447876
+          "releaseDeltaBytes": 496732
         },
         "publication": {
           "ok": true,
-          "buildMsMedian": 20.716874999998254,
+          "buildMsMedian": 23.12633300000016,
           "estimatedBytes": 23554492,
           "traceCloneBytes": 12203185,
-          "traceCloneMs": 66.52379199999996,
+          "traceCloneMs": 70.67758400000093,
           "traceTransfer": {
             "typedBytes": 310080,
             "jsonChars": 13309915,
@@ -721,7 +721,7 @@
           "descriptorJsonBytes": 8943,
           "referenceSerializedBytes": 7115,
           "referenceJsonBytes": 8033,
-          "referenceCloneMs": 0.006958000001759501,
+          "referenceCloneMs": 0.005916999998589745,
           "publicationEstimatedBytes": 23554682,
           "residentAfterInstall": 1,
           "residentAfterDispose": 0
@@ -742,9 +742,9 @@
           "ok": false,
           "reason": "receiver-leaf-budget-exceeded",
           "message": "Receiver geometry needs more than 8192 leaves at 0.125 m.",
-          "buildMs": 266.0181249999987,
-          "postBuildNoGcBytes": 39738152,
-          "releaseDeltaBytes": 207856
+          "buildMs": 249.96166699999958,
+          "postBuildNoGcBytes": 40411208,
+          "releaseDeltaBytes": 228864
         },
         {
           "config": {
@@ -757,9 +757,9 @@
           "ok": false,
           "reason": "receiver-leaf-budget-exceeded",
           "message": "Receiver geometry needs more than 8192 leaves at 0.25 m.",
-          "buildMs": 242.09016699999847,
-          "postBuildNoGcBytes": 47435336,
-          "releaseDeltaBytes": 17824
+          "buildMs": 228.50887499999953,
+          "postBuildNoGcBytes": 46886472,
+          "releaseDeltaBytes": -2248
         },
         {
           "config": {
@@ -772,9 +772,9 @@
           "ok": false,
           "reason": "receiver-leaf-budget-exceeded",
           "message": "Receiver geometry needs more than 8192 leaves at 0.5 m.",
-          "buildMs": 239.93654199999946,
-          "postBuildNoGcBytes": 52836464,
-          "releaseDeltaBytes": -24312
+          "buildMs": 234.94095899999957,
+          "postBuildNoGcBytes": 42013352,
+          "releaseDeltaBytes": -120544
         },
         {
           "config": {
@@ -785,11 +785,11 @@
             "production": false
           },
           "ok": true,
-          "buildMs": 1599.7877500000031,
-          "postBuildNoGcBytes": 148031336,
-          "retainedAllBytes": 76957336,
-          "retainedMeshOnlyBytes": 45482440,
-          "wrapperBytes": 31474896,
+          "buildMs": 1542.5888749999976,
+          "postBuildNoGcBytes": 194032232,
+          "retainedAllBytes": 76937768,
+          "retainedMeshOnlyBytes": 45463136,
+          "wrapperBytes": 31474632,
           "leaves": 23881,
           "cells": 23881,
           "faceLinks": 43215,
@@ -803,11 +803,11 @@
           "leafPatchKeys": 23881,
           "coveredAreaM2": 3917.438157727002,
           "estimatedBytes": 39599906,
-          "meshAmplification": 1.148549191000605,
-          "allAmplification": 1.9433716837610675,
-          "bytesPerLeaf": 3222.5340647376574,
-          "accountingPassMs": 89.38795899999968,
-          "cloneMs": 256.8709170000002,
+          "meshAmplification": 1.1480617150959904,
+          "allAmplification": 1.9428775411739614,
+          "bytesPerLeaf": 3221.714668564968,
+          "accountingPassMs": 95.01612500000192,
+          "cloneMs": 260.1428339999984,
           "serialized": {
             "meshBytes": 52703689,
             "cellsBytes": 34014476,
@@ -826,7 +826,7 @@
             "geometry": "e161b78ddea8d449bf22de83ecce0ddf5e8e08e89bfeca7b7776d4e601ca648d",
             "topologyIdentity": "0af6a67c10ba20c6ef5047553db00f374501ce510bea117bf169da5d24f10c29"
           },
-          "releaseDeltaBytes": 237440
+          "releaseDeltaBytes": 218008
         },
         {
           "config": {
@@ -837,11 +837,11 @@
             "production": false
           },
           "ok": true,
-          "buildMs": 4035.473582999999,
-          "postBuildNoGcBytes": 254582736,
-          "retainedAllBytes": 169003824,
-          "retainedMeshOnlyBytes": 137116040,
-          "wrapperBytes": 31887784,
+          "buildMs": 3783.196874999998,
+          "postBuildNoGcBytes": 429781376,
+          "retainedAllBytes": 169009376,
+          "retainedMeshOnlyBytes": 137120792,
+          "wrapperBytes": 31888584,
           "leaves": 76862,
           "cells": 76862,
           "faceLinks": 146381,
@@ -855,11 +855,11 @@
           "leafPatchKeys": 76862,
           "coveredAreaM2": 3917.4381577272784,
           "estimatedBytes": 130152619,
-          "meshAmplification": 1.0535019660265155,
-          "allAmplification": 1.2985049805259778,
-          "bytesPerLeaf": 2198.795555671203,
-          "accountingPassMs": 342.82595800000126,
-          "cloneMs": 848.9986250000002,
+          "meshAmplification": 1.0535384770090566,
+          "allAmplification": 1.2985476381385763,
+          "bytesPerLeaf": 2198.8677890244853,
+          "accountingPassMs": 355.06495800000266,
+          "cloneMs": 879.8896669999958,
           "serialized": {
             "meshBytes": 171561887,
             "cellsBytes": 108244860,
@@ -878,7 +878,7 @@
             "geometry": "711bc1fc4fb766da7aaa60eca73d68789ef9d76005eb8b9ea8a879f8699d300c",
             "topologyIdentity": "a8aa48241b938cb2521a2ca260879eaa63d5ec541ef6c9ae03fd3d2b7fc2e529"
           },
-          "releaseDeltaBytes": -401792
+          "releaseDeltaBytes": -397464
         }
       ],
       "repeatedBuilds": {
@@ -887,46 +887,46 @@
           {
             "cycle": 0,
             "ok": true,
-            "buildMs": 1495.581707999998,
-            "retainedBytes": 76440064,
-            "releasedDeltaBytes": -10024,
+            "buildMs": 1415.7624159999978,
+            "retainedBytes": 76440832,
+            "releasedDeltaBytes": -9256,
             "leaves": 23881
           },
           {
             "cycle": 1,
             "ok": true,
-            "buildMs": 1543.1225420000046,
-            "retainedBytes": 76442744,
-            "releasedDeltaBytes": -7576,
+            "buildMs": 1457.6548750000002,
+            "retainedBytes": 76439912,
+            "releasedDeltaBytes": -10384,
             "leaves": 23881
           },
           {
             "cycle": 2,
             "ok": true,
-            "buildMs": 1502.970583000002,
-            "retainedBytes": 76448208,
-            "releasedDeltaBytes": -1896,
+            "buildMs": 1409.0565410000054,
+            "retainedBytes": 76446024,
+            "releasedDeltaBytes": -4080,
             "leaves": 23881
           },
           {
             "cycle": 3,
             "ok": true,
-            "buildMs": 1559.8576670000039,
-            "retainedBytes": 76451856,
-            "releasedDeltaBytes": 1536,
+            "buildMs": 1449.4297920000026,
+            "retainedBytes": 76446744,
+            "releasedDeltaBytes": -3552,
             "leaves": 23881
           },
           {
             "cycle": 4,
             "ok": true,
-            "buildMs": 1484.2288750000007,
-            "retainedBytes": 76452696,
-            "releasedDeltaBytes": 2592,
+            "buildMs": 1409.4415420000005,
+            "retainedBytes": 76448496,
+            "releasedDeltaBytes": -1608,
             "leaves": 23881
           }
         ],
-        "retainedTrendBytes": 12632,
-        "maxReleasedDeltaBytes": 2592
+        "retainedTrendBytes": 7664,
+        "maxReleasedDeltaBytes": 0
       },
       "production": {
         "scene": "grand-hall",
@@ -942,13 +942,13 @@
         },
         "d1": {
           "status": "published",
-          "ms": 28604.811750000008,
-          "postRunNoGcHeapBytes": 165456656,
-          "retainedWithPublicationHeapBytes": 60222904,
+          "ms": 27371.35141599999,
+          "postRunNoGcHeapBytes": 191563056,
+          "retainedWithPublicationHeapBytes": 60234256,
           "retainedWithPublicationArrayBufferBytes": 79798185,
-          "hostRetainedHeapBytes": 60217288,
+          "hostRetainedHeapBytes": 60228640,
           "hostRetainedArrayBufferBytes": 79798185,
-          "hostRetainedTotalBytes": 140015473,
+          "hostRetainedTotalBytes": 140026825,
           "memory": {
             "operator": 10046736,
             "solution": 399864,
@@ -972,8 +972,8 @@
         "caustic": {
           "status": "absent",
           "reason": "no-caustic-caster",
-          "ms": 0.24858299999323208,
-          "postRunNoGcHeapBytes": 35208,
+          "ms": 0.2630419999914011,
+          "postRunNoGcHeapBytes": 34904,
           "postRunNoGcArrayBufferBytes": 0,
           "phasesMs": [],
           "released": null,
@@ -997,7 +997,7 @@
             "roots": 0,
             "slices": 0,
             "timingsMs": {
-              "total": 0.09745800000382587
+              "total": 0.10125000000698492
             },
             "memory": null,
             "variability": null,
@@ -1007,9 +1007,9 @@
             ],
             "detail": null
           },
-          "releaseDeltaHeapBytes": -9160,
+          "releaseDeltaHeapBytes": -9048,
           "releaseDeltaArrayBufferBytes": 0,
-          "releaseDeltaBytes": -9160
+          "releaseDeltaBytes": -9048
         }
       }
     },
@@ -1027,9 +1027,9 @@
           "ok": false,
           "reason": "receiver-leaf-budget-exceeded",
           "message": "Receiver geometry needs more than 8192 leaves at 0.125 m.",
-          "buildMs": 275.35008299999754,
-          "postBuildNoGcBytes": 14229680,
-          "releaseDeltaBytes": 148200
+          "buildMs": 263.53620799999044,
+          "postBuildNoGcBytes": 17292856,
+          "releaseDeltaBytes": 124912
         },
         {
           "config": {
@@ -1042,9 +1042,9 @@
           "ok": false,
           "reason": "receiver-leaf-budget-exceeded",
           "message": "Receiver geometry needs more than 8192 leaves at 0.25 m.",
-          "buildMs": 345.7178750000021,
-          "postBuildNoGcBytes": 34430064,
-          "releaseDeltaBytes": -18088
+          "buildMs": 339.12358299999323,
+          "postBuildNoGcBytes": 66771320,
+          "releaseDeltaBytes": 3960
         },
         {
           "config": {
@@ -1055,11 +1055,11 @@
             "production": true
           },
           "ok": true,
-          "buildMs": 1009.1202090000006,
-          "postBuildNoGcBytes": 78437440,
-          "retainedAllBytes": 21463864,
-          "retainedMeshOnlyBytes": 13478144,
-          "wrapperBytes": 7985720,
+          "buildMs": 940.0522920000076,
+          "postBuildNoGcBytes": 81359840,
+          "retainedAllBytes": 21465656,
+          "retainedMeshOnlyBytes": 13480072,
+          "wrapperBytes": 7985584,
           "leaves": 6619,
           "cells": 6619,
           "faceLinks": 11349,
@@ -1073,11 +1073,11 @@
           "leafPatchKeys": 6619,
           "coveredAreaM2": 815.5834787692588,
           "estimatedBytes": 11111455,
-          "meshAmplification": 1.2129954177918194,
-          "allAmplification": 1.9316879742571968,
-          "bytesPerLeaf": 3242.7653724127513,
-          "accountingPassMs": 19.012084000001778,
-          "cloneMs": 62.50008300000627,
+          "meshAmplification": 1.2131689324215416,
+          "allAmplification": 1.9318492492657353,
+          "bytesPerLeaf": 3243.03610817344,
+          "accountingPassMs": 18.292541999995592,
+          "cloneMs": 62.855458000005456,
           "serialized": {
             "meshBytes": 15930201,
             "cellsBytes": 10976702,
@@ -1096,7 +1096,7 @@
             "geometry": "dc5b6bc5df51e51f840c95c28ba28e86c8fd55fcb3dea71f8f1b3a187eeee1c3",
             "topologyIdentity": "25d10267fdd62fac2369836c9b30b7f1ccce2d76dfa5086f0c51dbd1c4c50db1"
           },
-          "releaseDeltaBytes": -2128
+          "releaseDeltaBytes": -304
         },
         {
           "config": {
@@ -1107,11 +1107,11 @@
             "production": false
           },
           "ok": true,
-          "buildMs": 3400.926833999998,
-          "postBuildNoGcBytes": 350471160,
-          "retainedAllBytes": 124984808,
-          "retainedMeshOnlyBytes": 116997856,
-          "wrapperBytes": 7986952,
+          "buildMs": 3212.4469580000004,
+          "postBuildNoGcBytes": 326287928,
+          "retainedAllBytes": 124978832,
+          "retainedMeshOnlyBytes": 116989936,
+          "wrapperBytes": 7988896,
           "leaves": 62931,
           "cells": 62931,
           "faceLinks": 120155,
@@ -1125,11 +1125,11 @@
           "leafPatchKeys": 62931,
           "coveredAreaM2": 815.5834787694718,
           "estimatedBytes": 110508050,
-          "meshAmplification": 1.058726997716456,
-          "allAmplification": 1.1310018410423495,
-          "bytesPerLeaf": 1986.0610509923567,
-          "accountingPassMs": 302.5023339999898,
-          "cloneMs": 733.6702499999956,
+          "meshAmplification": 1.0586553287294456,
+          "allAmplification": 1.1309477635339689,
+          "bytesPerLeaf": 1985.9660898444329,
+          "accountingPassMs": 291.0210420000076,
+          "cloneMs": 738.9630830000096,
           "serialized": {
             "meshBytes": 158097878,
             "cellsBytes": 105585601,
@@ -1148,7 +1148,7 @@
             "geometry": "3cfb18b1a33c91b64d1bb71b34f32795cce32bfd8d9c0525979d74bb8d4d20b8",
             "topologyIdentity": "634023d31f9cf79abc44422d146b567c45f2b9078534da8f5c37ca382251dc79"
           },
-          "releaseDeltaBytes": -3216
+          "releaseDeltaBytes": -11584
         }
       ],
       "repeatedBuilds": {
@@ -1157,46 +1157,46 @@
           {
             "cycle": 0,
             "ok": true,
-            "buildMs": 1001.6062919999968,
-            "retainedBytes": 21417104,
-            "releasedDeltaBytes": 2160,
+            "buildMs": 997.2230829999899,
+            "retainedBytes": 21416976,
+            "releasedDeltaBytes": 2032,
             "leaves": 6619
           },
           {
             "cycle": 1,
             "ok": true,
-            "buildMs": 965.1726659999986,
-            "retainedBytes": 21402096,
-            "releasedDeltaBytes": -12808,
+            "buildMs": 930.2391669999924,
+            "retainedBytes": 21406776,
+            "releasedDeltaBytes": -8584,
             "leaves": 6619
           },
           {
             "cycle": 2,
             "ok": true,
-            "buildMs": 997.3239579999936,
-            "retainedBytes": 21402184,
-            "releasedDeltaBytes": -12776,
+            "buildMs": 956.0701659999904,
+            "retainedBytes": 21410176,
+            "releasedDeltaBytes": -4784,
             "leaves": 6619
           },
           {
             "cycle": 3,
             "ok": true,
-            "buildMs": 1004.8839590000134,
-            "retainedBytes": 21359856,
-            "releasedDeltaBytes": -55048,
+            "buildMs": 910.6269999999931,
+            "retainedBytes": 21364192,
+            "releasedDeltaBytes": -50784,
             "leaves": 6619
           },
           {
             "cycle": 4,
             "ok": true,
-            "buildMs": 1001.7713749999966,
-            "retainedBytes": 21411120,
-            "releasedDeltaBytes": -3784,
+            "buildMs": 938.2789170000033,
+            "retainedBytes": 21415376,
+            "releasedDeltaBytes": 280,
             "leaves": 6619
           }
         ],
-        "retainedTrendBytes": -5984,
-        "maxReleasedDeltaBytes": 2160
+        "retainedTrendBytes": -1600,
+        "maxReleasedDeltaBytes": 2032
       },
       "production": {
         "scene": "exhibition-full",
@@ -1212,13 +1212,13 @@
         },
         "d1": {
           "status": "published",
-          "ms": 4707.35554199999,
-          "postRunNoGcHeapBytes": 78131992,
-          "retainedWithPublicationHeapBytes": 13307696,
+          "ms": 4615.330499999996,
+          "postRunNoGcHeapBytes": 24773024,
+          "retainedWithPublicationHeapBytes": 13288776,
           "retainedWithPublicationArrayBufferBytes": 17407816,
-          "hostRetainedHeapBytes": 13308144,
+          "hostRetainedHeapBytes": 13289224,
           "hostRetainedArrayBufferBytes": 17407816,
-          "hostRetainedTotalBytes": 30715960,
+          "hostRetainedTotalBytes": 30697040,
           "memory": {
             "operator": 1803048,
             "solution": 85728,
@@ -1244,8 +1244,8 @@
         "caustic": {
           "status": "withheld",
           "reason": "ordinary-partition-unqualified",
-          "ms": 1.6990829999995185,
-          "postRunNoGcHeapBytes": 34464,
+          "ms": 0.25879200000781566,
+          "postRunNoGcHeapBytes": 34336,
           "postRunNoGcArrayBufferBytes": 0,
           "phasesMs": [],
           "released": null,
@@ -1269,7 +1269,7 @@
             "roots": 0,
             "slices": 0,
             "timingsMs": {
-              "total": 0.11520799998834264
+              "total": 0.10700000000360887
             },
             "memory": null,
             "variability": null,
@@ -1280,9 +1280,9 @@
             ],
             "detail": null
           },
-          "releaseDeltaHeapBytes": -8816,
+          "releaseDeltaHeapBytes": -9120,
           "releaseDeltaArrayBufferBytes": 0,
-          "releaseDeltaBytes": -8816
+          "releaseDeltaBytes": -9120
         }
       }
     },
@@ -1300,9 +1300,9 @@
           "ok": false,
           "reason": "receiver-leaf-budget-exceeded",
           "message": "Receiver geometry needs more than 8192 leaves at 0.125 m.",
-          "buildMs": 266.3327500000014,
-          "postBuildNoGcBytes": 20435800,
-          "releaseDeltaBytes": 76224
+          "buildMs": 258.0604580000072,
+          "postBuildNoGcBytes": 20107392,
+          "releaseDeltaBytes": 36672
         },
         {
           "config": {
@@ -1315,9 +1315,9 @@
           "ok": false,
           "reason": "receiver-leaf-budget-exceeded",
           "message": "Receiver geometry needs more than 8192 leaves at 0.25 m.",
-          "buildMs": 329.1328749999957,
-          "postBuildNoGcBytes": 30405840,
-          "releaseDeltaBytes": -48216
+          "buildMs": 330.6545000000042,
+          "postBuildNoGcBytes": 63496944,
+          "releaseDeltaBytes": -22328
         },
         {
           "config": {
@@ -1328,10 +1328,10 @@
             "production": true
           },
           "ok": true,
-          "buildMs": 965.5723339999968,
-          "postBuildNoGcBytes": 65814728,
-          "retainedAllBytes": 21511672,
-          "retainedMeshOnlyBytes": 13523760,
+          "buildMs": 917.7617500000051,
+          "postBuildNoGcBytes": 91381856,
+          "retainedAllBytes": 21529520,
+          "retainedMeshOnlyBytes": 13541608,
           "wrapperBytes": 7987912,
           "leaves": 6619,
           "cells": 6619,
@@ -1346,11 +1346,11 @@
           "leafPatchKeys": 6619,
           "coveredAreaM2": 815.5834787692588,
           "estimatedBytes": 11111458,
-          "meshAmplification": 1.2171004021254457,
-          "allAmplification": 1.9359900383910014,
-          "bytesPerLeaf": 3249.988215742559,
-          "accountingPassMs": 19.676625000007334,
-          "cloneMs": 61.48020800000813,
+          "meshAmplification": 1.2187066719777009,
+          "allAmplification": 1.9375963082432566,
+          "bytesPerLeaf": 3252.6846955733495,
+          "accountingPassMs": 18.339292000004207,
+          "cloneMs": 62.54204200000095,
           "serialized": {
             "meshBytes": 15930204,
             "cellsBytes": 10976702,
@@ -1369,7 +1369,7 @@
             "geometry": "c45bec7fb5f61d2796aeb573594286efecef138cdab246be2d5494c494d84b28",
             "topologyIdentity": "0b9e6c4edc2d1a2cb790ed305e7435e13effd35af40664b5c3384a7f9c39eff5"
           },
-          "releaseDeltaBytes": 43408
+          "releaseDeltaBytes": 61080
         },
         {
           "config": {
@@ -1380,11 +1380,11 @@
             "production": false
           },
           "ok": true,
-          "buildMs": 3510.3848330000037,
-          "postBuildNoGcBytes": 345745552,
-          "retainedAllBytes": 124999400,
-          "retainedMeshOnlyBytes": 116975416,
-          "wrapperBytes": 8023984,
+          "buildMs": 3325.5233749999898,
+          "postBuildNoGcBytes": 358944392,
+          "retainedAllBytes": 124991632,
+          "retainedMeshOnlyBytes": 116973168,
+          "wrapperBytes": 8018464,
           "leaves": 62931,
           "cells": 62931,
           "faceLinks": 120155,
@@ -1398,11 +1398,11 @@
           "leafPatchKeys": 62931,
           "coveredAreaM2": 815.5834787694718,
           "estimatedBytes": 110508053,
-          "meshAmplification": 1.0585239068504808,
-          "allAmplification": 1.131133855014168,
-          "bytesPerLeaf": 1986.2929239961227,
-          "accountingPassMs": 297.1559589999961,
-          "cloneMs": 737.8151250000083,
+          "meshAmplification": 1.0585035644415888,
+          "allAmplification": 1.131063561494473,
+          "bytesPerLeaf": 1986.1694872161574,
+          "accountingPassMs": 291.5486660000024,
+          "cloneMs": 720.9246660000063,
           "serialized": {
             "meshBytes": 158097881,
             "cellsBytes": 105585601,
@@ -1421,7 +1421,7 @@
             "geometry": "cc65ab33e687238cfd1622de01ac06205a6e7443ad7a7eb966a8569181155e4e",
             "topologyIdentity": "f43a3bbe8b6662e2e0fcba769453d4b4aff7396aa071808c911d1683a18660d1"
           },
-          "releaseDeltaBytes": -25720
+          "releaseDeltaBytes": -28328
         }
       ],
       "repeatedBuilds": {
@@ -1430,45 +1430,45 @@
           {
             "cycle": 0,
             "ok": true,
-            "buildMs": 954.7202079999988,
-            "retainedBytes": 21407688,
-            "releasedDeltaBytes": -6888,
+            "buildMs": 908.937957999995,
+            "retainedBytes": 21414344,
+            "releasedDeltaBytes": -232,
             "leaves": 6619
           },
           {
             "cycle": 1,
             "ok": true,
-            "buildMs": 1032.7010420000006,
-            "retainedBytes": 21348872,
-            "releasedDeltaBytes": -65664,
+            "buildMs": 967.2086249999993,
+            "retainedBytes": 21367328,
+            "releasedDeltaBytes": -47208,
             "leaves": 6619
           },
           {
             "cycle": 2,
             "ok": true,
-            "buildMs": 965.8360419999954,
-            "retainedBytes": 21397544,
-            "releasedDeltaBytes": -16992,
+            "buildMs": 914.0815410000068,
+            "retainedBytes": 21408256,
+            "releasedDeltaBytes": -6408,
             "leaves": 6619
           },
           {
             "cycle": 3,
             "ok": true,
-            "buildMs": 1000.14783300001,
-            "retainedBytes": 21397864,
-            "releasedDeltaBytes": -16728,
+            "buildMs": 927.278707999998,
+            "retainedBytes": 21408704,
+            "releasedDeltaBytes": -6288,
             "leaves": 6619
           },
           {
             "cycle": 4,
             "ok": true,
-            "buildMs": 961.7715000000026,
-            "retainedBytes": 21399824,
-            "releasedDeltaBytes": -14712,
+            "buildMs": 913.25,
+            "retainedBytes": 21408440,
+            "releasedDeltaBytes": -6168,
             "leaves": 6619
           }
         ],
-        "retainedTrendBytes": -7864,
+        "retainedTrendBytes": -5904,
         "maxReleasedDeltaBytes": 0
       },
       "production": {
@@ -1485,13 +1485,13 @@
         },
         "d1": {
           "status": "published",
-          "ms": 4680.053667,
-          "postRunNoGcHeapBytes": 56672872,
-          "retainedWithPublicationHeapBytes": 13567296,
+          "ms": 4608.744625000007,
+          "postRunNoGcHeapBytes": 42423432,
+          "retainedWithPublicationHeapBytes": 13092376,
           "retainedWithPublicationArrayBufferBytes": 17425348,
-          "hostRetainedHeapBytes": 13567704,
+          "hostRetainedHeapBytes": 13092824,
           "hostRetainedArrayBufferBytes": 17425348,
-          "hostRetainedTotalBytes": 30993052,
+          "hostRetainedTotalBytes": 30518172,
           "memory": {
             "operator": 1820580,
             "solution": 85728,
@@ -1517,17 +1517,17 @@
         "caustic": {
           "status": "withheld",
           "reason": "forward-commit-refused",
-          "ms": 1732.1891250000044,
-          "postRunNoGcHeapBytes": 130008048,
-          "postRunNoGcArrayBufferBytes": 4608,
+          "ms": 1629.084084000002,
+          "postRunNoGcHeapBytes": 222147928,
+          "postRunNoGcArrayBufferBytes": 2593916,
           "phasesMs": [
             {
               "phase": "admission",
-              "ms": 0.5483749999984866
+              "ms": 0.5580419999896549
             },
             {
               "phase": "receivers",
-              "ms": 1632.9429999999993
+              "ms": 1538.177291
             }
           ],
           "released": {
@@ -1563,9 +1563,9 @@
             "roots": 0,
             "slices": 0,
             "timingsMs": {
-              "admission": 0.4802090000011958,
-              "receivers": 1632.9438749999972,
-              "total": 1731.8957919999957
+              "admission": 0.41662499999802094,
+              "receivers": 1538.1776249999966,
+              "total": 1628.861625000005
             },
             "memory": null,
             "variability": null,
@@ -1577,9 +1577,9 @@
             ],
             "detail": "invalid-root-history: Root at index 39 failed closure validation."
           },
-          "releaseDeltaHeapBytes": 215568,
+          "releaseDeltaHeapBytes": 718672,
           "releaseDeltaArrayBufferBytes": 4608,
-          "releaseDeltaBytes": 220176
+          "releaseDeltaBytes": 723280
         }
       }
     }
