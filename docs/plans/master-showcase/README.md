@@ -14,11 +14,29 @@ Upstairs, a sheet hangs from two pins. A blind impression in the paper becomes r
 
 The workshop opens to a long water table. A drop falls from a copper lip. The roof breaks into moving strips on the water, reforms, breaks again. The same three leaves cut through the rail grow against the garden glass. Return under the arcade in rain. Across the dry edge the entire lit salon stands in its stone frame, and the gap is still there.
 
-**Proposal for ratification.** Build this silent, explorable exhibition as one editable World from the first window onward. Let a creator change its construction, light, weather and telling in the real editor. Require the instruments to work in a second, unfamiliar house. The [WebGPU decision](../../reference/rendering.md#one-renderer-one-generation) already stands. Everything else here proposes direction or carries an existing obligation. No execution, storage provisioning, dependency, spending, Factory restart, public action or merge is authorized.
+**Proposal for ratification.** Build this explorable exhibition, complete in silence and richer by ear, as one editable World from the first window onward. Let a creator change its construction, light, weather and telling in the real editor. Require the instruments to work in a second, unfamiliar house. The [WebGPU decision](../../reference/rendering.md#one-renderer-one-generation) already stands. Everything else here proposes direction or carries an existing obligation. No execution, storage provisioning, dependency, spending, Factory restart, public action or merge is authorized.
 
 [Walk the plan](#the-house) · [Milestones](roadmap.md) · [First achievement](first.md) · [What exists](baseline.md) · [Making it](product.md) · [Graphics and budgets](graphics.md) · [Research choices](research.md) · [Tests](qualification.md) · [Checkpoint review](review.md) · [Custody](custody.md)
 
 <a id="house"></a>
+
+## What the visitor can change
+
+Carry one decision through the house. At the print, keep the direction of light that best reveals the fingers. At the landing choose the water or the mould. At the chalk, call up the same side again. A hollow answers the ridge. On the way back, open a shutter to hear the rain on zinc. Stop a drop in midair, return to the lip and follow it to the stone. Only at the empty seat is there an invitation to stay and listen to a recording. The opening remains quiet. Every action has a route through the companion and an equivalent way to discover it without sound.
+
+The creator makes these encounters by fitting a real joint, picking two lamps, grading the court, choosing where to hear it from and giving two paths a common return. Each action uses the same World a visitor sees. The **short Guide** protects the uninterrupted composition. The **maker’s Guide** supports choices and remembered comparisons. **Explore the house** offers direct free entry to the same places.
+
+### How to use this design
+
+Begin with [execution and readiness](execution.md). The [roadmap](roadmap.md) owns the creative sequence. The specifications below resolve the earlier research alternatives for this production. They are proposals wherever they extend a landed contract.
+
+| Question | Owning design |
+| --- | --- |
+| How does a creator do it? | [Stage, controls and three wireframes](instruments.md) · [Adoption and Observatory](product.md) · [Shared operations and correspondence](foundations.md) |
+| What is built and fitted? | [Construction](construction.md) · [Landscape and moving parts](site.md) · [Objects, rights and Factory](assets.md) · [Material book](materials.md) |
+| What moves and what light can survive? | [Time, rain, water and growth](dynamics.md) · [Optical ownership](transport.md) · [Graphics and photography](graphics.md) |
+| How does a visitor act, listen and return? | [Experience and conditional paths](experience.md) · [Sound](sound.md) · [Private edition](delivery.md) |
+| How is a claim earned? | [Qualification](qualification.md) · [Independent calculations](calculations.md) · [Inspected mechanisms](sources.md) · [Review and continuation](review.md) |
 
 ## The house
 
@@ -59,13 +77,13 @@ The [previous plan](https://github.com/Biskiq/spatial-sketch-editor/blob/398202d
 
 <a id="decision-rights-and-integration"></a>
 
-Use the [checkpoint and decision record](review.md) to take over, challenge a result or authorize the next scope. Start with the [west window brief](first.md). The remaining pages keep the core house measurable as the estate grows.
+Use the [checkpoint and decision record](review.md) to take over, challenge a result or authorize the next scope. Start with the [west window brief](first.md). Use the [dispatch table](execution.md#implementation-and-demonstration-order) to find dependencies for each passage.
 
 ## Directing the original salon
 
 **Make the interval between cast and keys the first compositional test.** A museum visitor should feel the distance between the hand and the instrument. An artist should be able to move the case until the picture works, find the late sun that draws the line across the floor, and invite someone else into that exact composition. A technical viewer should see what changes when the light is interrupted. The same opening, piano, case, light and Camera must survive all three encounters.
 
-This is an imagined Paris house for a small cultural exhibition, an architectural artist’s portfolio and a short live product demonstration. Keep it silent. No avatar, biography wall, simulated performance or compulsory narration. The only repeated ornament is a tapering three-leaf cut, first pierced into the case rail, then enlarged in the screen over the east hall. The pear tree outside makes its origin apparent.
+This is an imagined Paris house for a small cultural exhibition, an architectural artist’s portfolio and a short live product demonstration. Keep the opening silent. No avatar, biography wall, simulated performance or compulsory narration. The only repeated ornament is a tapering three-leaf cut, first pierced into the case rail, then enlarged in the screen over the east hall. The pear tree outside makes its origin apparent.
 
 Use the [six Romantic Artisan plates](https://github.com/Biskiq/3d-asset-factory/tree/15855ec20f6788365331f4f0e668f1609f1e6f75/docs/art-direction/romantic-artisan/plates) as follows. Keep 01’s angled light and intimate scale, 02’s legible architectural reveal, 03’s sculptural hierarchy, 04’s discipline of proportion, 05’s contrasts in finish and 06’s change of emphasis across a day. Turn the camera around. Remove the competing relief, centre rug and flower table from the key sightlines. Spend that visual richness on the window reveal, the edges of the instrument and what can be seen **outside**. Preserve detail in the shadow side of the hand and the shoulder of the white keys. Aim for the clarity of a painted interior at room scale and plausible construction at arm’s length.
 
@@ -115,7 +133,7 @@ Treat the fields of view as starting instructions for Camera. Check framing at 1
 
 **The visitor’s hand.** Try [raking light](product.md#the-visitor-lends-a-hand) on the paper and chalk. One reversible action links G and H. It belongs to voluntary inspection and leaves the saved sitting untouched.
 
-**The long visit.** Reuse B and the case joint in a manual maker's Guide. Look under the rail, at the turned plinth, through the weight, up F to the drying loft, down to the two halves of the mould, across to the pear and out to J. Return to E under the arcade. Let a visitor inspect a 0.3 m detail, choose a second View under raking light or go back to the wider construction. Resume the exact suspended occurrence. Keep alternatives in the companion, with descriptions such as “Light catches on three knuckles. Beyond them, the keys are still.” C's concentrated sunlight belongs to the clear sitting. A visitor in rain can still see the bent ruling.
+**The long visit.** Reuse B and the case joint in a manual maker's Guide. Look under the rail, at the turned plinth, through the weight, up F to the drying loft, then back to the same landing at a new Stop. Choose the mould or the basin first, inspect the other and return to E under the arcade. Follow the pear to J and Resume at E. Use [the worked itinerary](experience.md#worked-itinerary-and-event-boundary). Let a visitor inspect a 0.3 m detail, choose a second View under raking light or go back to the wider construction. Resume the exact suspended occurrence. Keep alternatives in the companion, with descriptions such as “Light catches on three knuckles. Beyond them, the keys are still.” C's concentrated sunlight belongs to the clear sitting. A visitor in rain can still see the bent ruling.
 
 ## The visual references
 
@@ -146,8 +164,8 @@ Review the ungraded running visit first. A first-time viewer should recognize th
 | **E · weather and presence** | Cool outer masonry, warm gap at sill and a broken, tapering reflection. One recognizable empty seat inside. | At fixed time take precipitation to zero and back, then switch off the local source independently. Exposed paving changes. The arcade stays dry. The warm return dies with its source. | Verify visible falling rain, physical shelter and wet response, physical lamp contribution, no duplicate emission, actual pane admission and repeatable current-frame capture on reopen. Hold exposure for the isolation. |
 | **The visit and its maker** | A clean image and quiet, legible editor. No control covers the hand or the sun target. | A creator starts in Plan, places, revises, lights, frames, saves and reopens. A first-time visitor can find the close look, return to the same Stop and finish using just keyboard or touch. | Check both Guides, exact edge binding, no phantom Travel, preserved remaining stay and 2 s Resume lead-in, seek, reduced motion, DOM navigation, focus return, Preview isolation and prepared parity when available. |
 
-**Deliver privately** two direct hero stills, the registered B triptych, C’s clear-day arc and D’s lower and upper views in motion, a restrained X1 cabinet print, both complete Guide runs and a normal-speed maker recording. In that recording place sunlight, revise the metre, change rain and restore the visit. Show a refusal, cancellation and recovery. Keep the uncut timing when a reel omits settling. Label any secondary grading. Preserve the [sitting records](custody.md#one-writer) and the measured controls at the same revisions.
+**Deliver privately** two direct hero stills, the registered B triptych, C’s clear-day arc and D’s lower and upper views in motion, a restrained X1 cabinet print, both complete Guide runs and a normal-speed maker recording. In that recording place sunlight, revise the metre, change rain and restore the visit. Include a separate creator take of a route, recalled light, shutter, listening position and drop inspection. Demonstrate both branch choices, free entry, captions, audio controls and intentional silence. Show a refusal, cancellation and recovery. Keep the uncut timing when a reel omits settling. Label any secondary grading. Preserve the [sitting records](custody.md#one-writer) and the measured controls at the same revisions.
 
 Close the private portfolio after the enlarged portfolio and all six rows pass independently for picture, manipulation and engineering, including the original Study and a cold restore. Close the programme after that **and** a verified prepared handoff or explicit owner disposition of outstanding delivery. A suspended Factory milestone, missing rights or absent reader cannot be marked passed. Preserve a resumable checkpoint when blocked. On closure or explicit retirement, transfer enduring rules to owning contracts, leave the summary and reproducible evidence with their PRs and private custodian, and remove this folder and index entry. Other programmes retain their own exits and [research preservation obligations](../../../broad-research/constructive-optics/README.md#source-preservation-and-reproducibility).
 
-**The enlarged portfolio also requires F–J.** Keep a paired print and mould plate at matched apparent hand size, the continuous reflection breaking at I, and the long descent in scale from J to a graft tie. Deliver the uncut creator return from roof edit to water, reframe, reopen and repeat in the held-out room. Review these with the six core rows above, the [milestone reversals](roadmap.md) and [combined qualification](qualification.md#in-use) before private closure.
+**The enlarged portfolio also requires F–J and the [joined production proof](qualification.md#joined-production-proof).** Keep a paired print and mould plate at matched apparent hand size, the continuous reflection breaking at I, and the long descent in scale from J to a graft tie. Deliver the uncut creator return from roof edit to water, reframe, reopen and repeat in the held-out room. Review these with the six core rows above, the [milestone reversals](roadmap.md) and [combined qualification](qualification.md#in-use) before private closure.

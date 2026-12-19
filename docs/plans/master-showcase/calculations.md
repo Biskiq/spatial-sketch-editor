@@ -1,0 +1,18 @@
+# Small witnesses before a device run
+
+Run `node docs/plans/master-showcase/controls.mjs` from the root. The [standalone arithmetic](controls.mjs) imports only Node assertions. These are calculated controls executed during planning. They exercise no app, browser, graphics hardware, actual recording or accepted creative work. Retain them independently of a future implementation. Do not import production algorithms into the reference.
+
+| Control | Result at this cut | What a future implementation must discriminate |
+| --- | --- | --- |
+| White patch seeing only a quarter-reflecting neighbour | Max row sum 1. For w=(2,1.25), weighted q=.625. With already reflected b=(0,3), exact exitance (4,4). Double reflection gives (1,1). | Verify the bound on every iterate, then make the second patch white to require lossless handling. Check the raw RHS independently. |
+| Two parallel lossless normal sheets | Relative omitted transmission 0.00591716 ignoring internal returns | Recheck at grazing with a displaced bright card. Do not transfer that number to tint, reflection or refracting glass. |
+| Mixed pixel, patch and layers | Quarter coverage over 4 with a tile of 8 yields 5. Correlated half-patch returns 1 versus .5. Two equal media halves compose to one whole. | Wrong premultiply, independent averaging, a second fog layer or grading before gain gives a different control. |
+| Sun corridor | At east 0, north 2.72846 and height .65697. At −6, north .54464 and height 2.73160. | Test a finite disc and actual local second. A single centre line does not pass the opening. |
+| Stair, rail and paving | 4.02 × 3.12 before approaches, rise total 3.4. Right turn reach equals radius. A 179° elbow exceeds the ratio. 1 in 50 falls .04 over 2. | Inspect actual underside and endpoint contacts, face inversion and low spots. |
+| Swing and drop | A unit-radius quarter turn can strike a point over .7 m from both endpoints. Midpoint envelope .76537 m. Drop from .8 m lands after .403855 s, .080771 m across. | Test continuous clearance and visible impact discrepancy against the displaced interface. |
+| Water dispersion | At depth .16 m the long-wave speed is 1.25284 m/s. The .1 m mode has phase speed .400818 m/s. | Over threefold error. Phase speed is distinct from group velocity. Compare a packet separately. |
+| Periodic forced solution | A unit sinusoidal force at 31 cycles in 8 s, β=.8, .1 m mode. Independent RK4 from zero state over 40 s versus analytic response. Maximum displacement error over final 8 s divided by steady amplitude is 1.280e−6 at 480 Hz and 7.996e−8 at 960 Hz. | Roughly sixteenfold reduction under step halving. Test the full band-limited impulse train, seam, mean mode and shelf separately. High integration rates here are reference resolution. |
+| Residence and sound | Three full 2048² RGBA8 chains 67,108,860 bytes. Four metres at 343 m/s gives 11.662 ms. A 6×4×3 room of uniform absorption .2 gives illustrative T₆₀=.53667 s. | Require measured allocation, actual output latency, band-specific decay and opening tests. |
+| Joined routes | Two orders and three light memories give six distinguishable pairs of fact and incoming edge. Forcing all arrivals through H collapses this to three. | This is an enumeration of expected outcomes. Test the actual transition, camera invocation, optional second look, pending callbacks and restore through [the interpreter traces](experience.md#acceptance-traces). |
+
+Keep the exposed control, measured limit, independent reference and visible event together under [qualification](qualification.md#measurement). Passing arithmetic cannot certify an estimator, authorize a source change or imply a frame budget.
