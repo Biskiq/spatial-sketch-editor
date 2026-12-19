@@ -1,7 +1,7 @@
 {
   "workStream": "G4 Stage 6b WS3 · Resident Generation and Publication",
-  "generatedAtUtc": "2026-12-19T18:35:27.231Z",
-  "sourceCommit": "5baf8676f45d58210c06b48d198f452bdf06a226",
+  "generatedAtUtc": "2026-12-19T19:49:49.710Z",
+  "sourceCommit": "b549f5a6332cf341c9f91ff33e5707290cf6e22f",
   "sourceBranch": "feat/g4-stage-6b-ws3-resident-generation",
   "hardwareQualification": {
     "m2Run": false,
@@ -20,9 +20,9 @@
     "publication": {
       "descriptor": {
         "contract": "g4-caustic-trace-reference/v1",
-        "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
+        "generationId": "g4g/0569ca03/world:1:0:0:0/1",
         "epochKey": "world:1:0:0:0",
-        "publicationVersion": "b42a67c5cccd4549",
+        "publicationVersion": "1c78fd7a3fd0f0c6",
         "qualified": true,
         "diagnostic": false,
         "labels": [
@@ -36,7 +36,7 @@
       },
       "firstFrame": {
         "state": "valid",
-        "publicationVersion": "b42a67c5cccd4549",
+        "publicationVersion": "1c78fd7a3fd0f0c6",
         "publicationBuilds": 1,
         "publicationReuses": 0
       },
@@ -50,14 +50,18 @@
         "failed": 0,
         "staleRejected": 0,
         "running": false,
-        "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
+        "generationId": "g4g/0569ca03/world:1:0:0:0/1",
         "residentBytes": 2894998,
         "releasedGenerations": 0,
+        "acknowledgedReleases": 0,
+        "releaseFailures": 0,
+        "pendingReleases": 0,
         "releaseRequests": 0,
+        "releaseAttempts": 0,
         "shadingMemo": {
           "builds": 1,
           "reuses": 4,
-          "key": "1\u0000[\"3b3403b5-ea9e-4e3c-bb4a-6fc93cccea6a\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"41647521-2555-4170-bd80-d5b509c22138\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
+          "key": "6a4d0bd9b4b4fb6d"
         },
         "lastStatus": "published",
         "lastReason": null
@@ -71,7 +75,7 @@
         "reconstruction": {
           "selected": "identity",
           "reason": "neumann-identity-disagreement-exceeds-bound",
-          "patchRelativeL1": 0.26938665059747346,
+          "patchRelativeL1": 0.15564317146233125,
           "bound": 0.08
         },
         "labels": [
@@ -85,18 +89,18 @@
         "responseBytes": 0,
         "pages": 1,
         "requestSchemaBytes": 940,
-        "responseSchemaBytes": 10229,
+        "responseSchemaBytes": 9964,
         "requestTotalBytes": 940,
-        "responseTotalBytes": 10229
+        "responseTotalBytes": 9964
       },
       "workerGenerationEvents": [
         {
           "event": "installed",
-          "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
+          "generationId": "g4g/0569ca03/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
+            "generationId": "g4g/0569ca03/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
             "residentBytes": 2894998,
             "installed": 1,
@@ -120,7 +124,7 @@
       "shadingMemo": {
         "builds": 1,
         "reuses": 16,
-        "key": "1\u0000[\"3b3403b5-ea9e-4e3c-bb4a-6fc93cccea6a\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"41647521-2555-4170-bd80-d5b509c22138\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
+        "key": "6a4d0bd9b4b4fb6d"
       }
     },
     "tileTrace": {
@@ -129,8 +133,8 @@
         {
           "key": "ws3-tile-0",
           "status": "pass",
-          "ownedPixels": 170,
-          "publicationVersion": "b42a67c5cccd4549",
+          "ownedPixels": 166,
+          "publicationVersion": "1c78fd7a3fd0f0c6",
           "labels": [
             "caustic-omitted",
             "closure-diffuse-only",
@@ -149,8 +153,8 @@
         {
           "key": "ws3-tile-1",
           "status": "pass",
-          "ownedPixels": 170,
-          "publicationVersion": "b42a67c5cccd4549",
+          "ownedPixels": 166,
+          "publicationVersion": "1c78fd7a3fd0f0c6",
           "labels": [
             "caustic-omitted",
             "closure-diffuse-only",
@@ -169,8 +173,8 @@
         {
           "key": "ws3-tile-2",
           "status": "pass",
-          "ownedPixels": 170,
-          "publicationVersion": "b42a67c5cccd4549",
+          "ownedPixels": 166,
+          "publicationVersion": "1c78fd7a3fd0f0c6",
           "labels": [
             "caustic-omitted",
             "closure-diffuse-only",
@@ -189,8 +193,8 @@
         {
           "key": "ws3-tile-3",
           "status": "pass",
-          "ownedPixels": 170,
-          "publicationVersion": "b42a67c5cccd4549",
+          "ownedPixels": 166,
+          "publicationVersion": "1c78fd7a3fd0f0c6",
           "labels": [
             "closure-diffuse-only",
             "closure-directional-coupling",
@@ -217,29 +221,33 @@
         "responseTotalBytes": 203153
       },
       "controllerStats": {
-        "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
+        "generationId": "g4g/0569ca03/world:1:0:0:0/1",
         "residentBytes": 2894998,
         "shadingMemo": {
           "builds": 1,
           "reuses": 16,
-          "key": "1\u0000[\"3b3403b5-ea9e-4e3c-bb4a-6fc93cccea6a\",\"MeshLambertMaterial\",false,null,null,null,null,0.5,0.5,0.5,null,null,[0.5,0.5,0.5],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]|[\"41647521-2555-4170-bd80-d5b509c22138\",\"MeshStandardMaterial\",false,null,null,null,null,0,0,0,1,0,[1,1,1],null,null,[1,1,1],[0,0,0],1,null,null,null,[1,1,1],null,null]"
+          "key": "6a4d0bd9b4b4fb6d"
         }
       },
       "note": "Worker generation resolver/reuse totals after these tiles are recorded on the release event stats below (resolverCalls/resolverHits/runtimeBuilds/runtimeReuses)."
     },
     "lifecycle": {
-      "oldGenerationId": "g4g/0aedcdd3/world:1:0:0:0/1",
+      "oldGenerationId": "g4g/0569ca03/world:1:0:0:0/1",
       "withheldState": "absent",
       "releaseRequests": 1,
       "releasedGenerations": 1,
+      "acknowledgedReleases": 1,
+      "releaseFailures": 0,
+      "pendingReleases": 0,
+      "releaseAttempts": 1,
       "events": [
         {
           "event": "installed",
-          "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
+          "generationId": "g4g/0569ca03/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
+            "generationId": "g4g/0569ca03/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
             "residentBytes": 2894998,
             "installed": 1,
@@ -253,7 +261,7 @@
         },
         {
           "event": "released",
-          "generationId": "g4g/0aedcdd3/world:1:0:0:0/1",
+          "generationId": "g4g/0569ca03/world:1:0:0:0/1",
           "reason": "controller-release",
           "stats": {
             "resident": 0,

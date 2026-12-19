@@ -2066,27 +2066,42 @@ Stage 6b closure.
   providers/runtimes and the client/binding releases the shared ledger charge. Generation IDs
   carry a per-store attempt token so stale references from a restarted worker fail closed (ABA).
   Stale epoch/identity references fail closed; the controller liveness token cannot publish a
-  released generation. `world-skylight.svelte.ts` shares one `createTransportShadingMemo()`
-  between the controller and G3 stage; publication builds memoize by request/generation/view/
-  identity and re-check liveness before reuse.
+  released generation. Resolved liveness is re-checked across cooperative yields and pass
+  boundaries so release during a multi-pass trace aborts before a later pass mixes generations.
+  `binding.current()` re-checks installed liveness before the next reconciliation. Worker
+  realm/snapshot loss (`client.residencyKey()`) immediately invalidates controller `current`,
+  releases the shared capacity lease and starts on-demand regeneration. Controller telemetry
+  separates logical `releasedGenerations` from `acknowledgedReleases`/`releaseFailures`/
+  `pendingReleases`/`releaseRequests`/`releaseAttempts`, and queues unacknowledged release IDs for
+  retry once transport is ready. `world-skylight.svelte.ts` shares one
+  `createTransportShadingMemo()` between the controller and G3 stage. Publication builds memoize
+  by a non-stringifying digest over all request/generation/view/identity inputs (including
+  `spectralFirst`), clear the memo on `publish(null)`, and re-check liveness before reuse;
+  shading memo hits reuse lookup maps and a per-material digest instead of per-material
+  `JSON.stringify`.
 - **Transfer instrumentation:** WS0 per-producer counters gain DEV-only
   `requestSchemaBytes`/`responseSchemaBytes` next to binary page bytes so descriptor and
   reference replies are observable; production builds keep binary counters only.
-- **Evidence (production worker boundary, in-process harness):** 10,229-byte caustic descriptor
-  reply (0 binary, 10,229 schema) against a 2,894,998-byte resident estimate; four tile trace
+- **Evidence (production worker boundary, in-process harness):** 9,964-byte caustic descriptor
+  reply (0 binary, 9,964 schema; reflectance carried once on the descriptor) against a
+  2,894,998-byte resident estimate; generation `g4g/0569ca03/world:1:0:0:0/1`; four tile trace
   requests total 19,088 schema bytes and 0 binary request bytes with 1 runtime build and 4
-  resolver hits/reuses; 12 repeated frames add 0 publication builds and 12 reuses, 0 shading
-  builds and 12 reuses, 0 caustic requests; supersession releases the generation
-  (`resident = 0`, `residentBytes = 0`) and the obsolete reference returns the no-G4 baseline
-  radiance with `g4-generation-unavailable`/`g4:generation-not-resident`. Cabinet witness
-  exact-encoded trace: 98,839 bytes inline vs 3,529 bytes reference (28.0× smaller, 0 binary
-  reference bytes). Full record: `docs/qa/g4-stage-6b/ws3-evidence.md` and
-  `evidence/ws3-production-path.json`.
-- **Tests:** `stage-6b-ws3-resident-generation.test.ts` (5 tests: payload residency/parity,
-  worker-restart ABA rejection, stale epoch/identity, binding memo/liveness/capacity, shading
-  memo invalidation) and `stage-6b-ws3-production.test.ts` (4 tests: descriptor transfer and
-  tile references, supersession and stale-reference refusal, snapshot/disposal release,
-  cancelled-delivery release). Existing Stage 3c and Stage 6a suites rerun without regression.
+  resolver hits/reuses and 0 rejections; 12 repeated frames add 0 publication builds and 12
+  reuses, 0 shading builds and 12 reuses, 0 caustic requests; supersession sends 1 release
+  request (1 attempt, 1 logical release, 1 acknowledged release, 0 failures, 0 pending), worker
+  drops the generation (`resident = 0`, `residentBytes = 0`) and the obsolete reference returns
+  the no-G4 baseline radiance with `g4-generation-unavailable`/`g4:generation-not-resident`.
+  Cabinet witness exact-encoded trace: 98,839 bytes inline vs 3,529 bytes reference (28.0×
+  smaller, 0 binary reference bytes). Record regenerated from clean commit `b549f5a63`. Full
+  record: `docs/qa/g4-stage-6b/ws3-evidence.md` and `evidence/ws3-production-path.json`.
+- **Tests:** `stage-6b-ws3-resident-generation.test.ts` (9 tests: payload residency/parity,
+  worker-restart ABA rejection, stale epoch/identity, mid-tile release abort, binding
+  memo/liveness/capacity/current, `spectralFirst` and `publish(null)` memo behavior,
+  non-stringifying digest invalidation, resolverHits invariant, shading memo invalidation) and
+  `stage-6b-ws3-production.test.ts` (6 tests: descriptor transfer and tile references,
+  supersession and stale-reference refusal, snapshot/disposal release, cancelled-delivery
+  release, worker-crash invalidation with on-demand regeneration, failed release retry/ack
+  telemetry). Existing Stage 3c and Stage 6a suites rerun without regression.
 
 **Limitations and handoff.** M2 hardware qualification was not run: WS6-measure holds exclusive M2
 access and no concurrent hardware-sensitive measurement was started. Evidence uses the
@@ -2104,5 +2119,6 @@ npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-sta
 cd apps/editor && npx vitest run tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts tests/lib/render/g4/stage-6b-ws3-production.test.ts
 npm run check
 npm run check:docs
+npm run build
 npx vitest run --mode arch apps/editor/tests/arch
 ```
