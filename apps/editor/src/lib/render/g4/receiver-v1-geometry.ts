@@ -797,6 +797,12 @@ export function buildV1ReceiverGeometry(
 						? subdivideRect(bounds, cellSize)
 						: subdivideLeaf(bounds, projected.polygons, cellSize);
 					if (children.length === 0) continue;
+					if (cells.length + children.length > maxLeaves)
+						return {
+							ok: false,
+							reason: 'receiver-leaf-budget-exceeded',
+							message: `Receiver geometry needs more than ${maxLeaves} leaves at ${cellSize} m.`,
+						};
 					const childSpecs: ReceiverLeafSpec[] = [];
 					for (const child of children) {
 						// A `subdivideRect` child is already proven full by its parent. A
@@ -1142,6 +1148,12 @@ export async function buildV1ReceiverGeometryCooperative(
 						? subdivideRect(bounds, cellSize)
 						: subdivideLeaf(bounds, projected.polygons, cellSize);
 					if (children.length === 0) continue;
+					if (cells.length + children.length > maxLeaves)
+						return {
+							ok: false,
+							reason: 'receiver-leaf-budget-exceeded',
+							message: `Receiver geometry needs more than ${maxLeaves} leaves at ${cellSize} m.`,
+						};
 					const childSpecs: ReceiverLeafSpec[] = [];
 					for (let ci = 0; ci < children.length; ci++) {
 						if (

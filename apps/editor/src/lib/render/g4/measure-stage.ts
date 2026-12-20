@@ -11,8 +11,8 @@ import {
 import { payloadPowerUnit } from './incident-quantity';
 import {
 	addLaunchToAccumChecked,
-	cloneReplicateState,
 	makeAccum,
+	type MomentAccum,
 	type RangeCommitResult,
 	type RawMeasureStoreConfig,
 	type ReplicateState,
@@ -490,8 +490,20 @@ export function stageReplicateTransition(
 				message: 'Store generation exceeded safe integer range.',
 			}),
 		};
+	// Copy-on-write staging: shallow-copy top-level Maps and only deep-clone
+	// entries actually touched by this batch. Preserves 100% atomic rollback
+	// while avoiding O(leaves) allocation churn and major GC pauses per slice.
 	const stagedRep: ReplicateState = existingRep
-		? cloneReplicateState(existingRep)
+		? {
+				sourceId: existingRep.sourceId,
+				replicateId: existingRep.replicateId,
+				roots: existingRep.roots,
+				misses: existingRep.misses,
+				byDomain: new Map(existingRep.byDomain),
+				byLeaf: new Map(existingRep.byLeaf),
+				bySequence: new Map(existingRep.bySequence),
+				intervals: [...existingRep.intervals],
+			}
 		: {
 				sourceId: reservation.sourceId,
 				replicateId: reservation.replicateId,
@@ -502,6 +514,13 @@ export function stageReplicateTransition(
 				bySequence: new Map(),
 				intervals: [],
 			};
+	const clonedLeaves = new Set<string>();
+	const clonedDomains = new Set<string>();
+	const clonedSeqs = new Set<string>();
+	const cloneAccum = (acc: MomentAccum): MomentAccum => ({
+		sumX: [...acc.sumX],
+		sumXX: [...acc.sumXX],
+	});
 	let missCount = 0;
 	let nextProvisional = currentProvisional;
 	let nextOmittedMassBound = currentOmittedMassBound;
@@ -521,7 +540,17 @@ export function stageReplicateTransition(
 			stagedRep.misses += 1;
 			missCount += 1;
 		}
-		const seq = stagedRep.bySequence.get(root.draw.sequenceId) ?? { roots: 0, misses: 0 };
+		const seqId = root.draw.sequenceId;
+		let seq = stagedRep.bySequence.get(seqId);
+		if (!seq) {
+			seq = { roots: 0, misses: 0 };
+			stagedRep.bySequence.set(seqId, seq);
+			clonedSeqs.add(seqId);
+		} else if (!clonedSeqs.has(seqId)) {
+			seq = { roots: seq.roots, misses: seq.misses };
+			stagedRep.bySequence.set(seqId, seq);
+			clonedSeqs.add(seqId);
+		}
 		seq.roots += 1;
 		if (!Number.isSafeInteger(seq.roots))
 			return {
@@ -533,13 +562,17 @@ export function stageReplicateTransition(
 				}),
 			};
 		if (root.isAllMiss) seq.misses += 1;
-		stagedRep.bySequence.set(root.draw.sequenceId, seq);
 
 		for (const [leafId, vec] of leafSums.entries()) {
 			let leafAcc = stagedRep.byLeaf.get(leafId);
 			if (!leafAcc) {
 				leafAcc = makeAccum(d);
 				stagedRep.byLeaf.set(leafId, leafAcc);
+				clonedLeaves.add(leafId);
+			} else if (!clonedLeaves.has(leafId)) {
+				leafAcc = cloneAccum(leafAcc);
+				stagedRep.byLeaf.set(leafId, leafAcc);
+				clonedLeaves.add(leafId);
 			}
 			if (!addLaunchToAccumChecked(leafAcc, vec, leafOuters.get(leafId)!))
 				return {
@@ -556,6 +589,11 @@ export function stageReplicateTransition(
 			if (!domAcc) {
 				domAcc = makeAccum(d);
 				stagedRep.byDomain.set(domKey, domAcc);
+				clonedDomains.add(domKey);
+			} else if (!clonedDomains.has(domKey)) {
+				domAcc = cloneAccum(domAcc);
+				stagedRep.byDomain.set(domKey, domAcc);
+				clonedDomains.add(domKey);
 			}
 			if (!addLaunchToAccumChecked(domAcc, domVec, domainOuters.get(domKey)!))
 				return {

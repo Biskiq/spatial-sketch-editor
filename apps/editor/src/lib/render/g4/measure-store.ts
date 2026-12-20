@@ -379,6 +379,33 @@ export function getRegisteredStoreBasisLayout(store: RawMeasureStore): BasisLayo
 	return REGISTERED_STORES.get(store)?.layout ?? null;
 }
 
+/** O(replicates) memory-bound counters avoiding O(intervals) snapshot copies per slice. */
+export function getRegisteredStoreMemoryCounts(
+	store: RawMeasureStore,
+	sourceId: string,
+	replicateId: string,
+): {
+	readonly priorReplicateRoots: number;
+	readonly priorReplicateIntervals: number;
+	readonly priorTotalStoreRoots: number;
+	readonly priorReplicateCount: number;
+	readonly isNewReplicate: boolean;
+} | null {
+	const rt = REGISTERED_STORES.get(store);
+	if (!rt) return null;
+	const repKey = encodeCanonicalTuple([sourceId, replicateId]);
+	const existingRep = rt.replicates.get(repKey);
+	let priorTotalStoreRoots = 0;
+	for (const rep of rt.replicates.values()) priorTotalStoreRoots += rep.roots;
+	return {
+		priorReplicateRoots: existingRep?.roots ?? 0,
+		priorReplicateIntervals: existingRep?.intervals.length ?? 0,
+		priorTotalStoreRoots,
+		priorReplicateCount: rt.replicates.size,
+		isNewReplicate: existingRep === undefined,
+	};
+}
+
 export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasureStore {
 	if (!isRegisteredAcceptedDomain(config.domain))
 		throw new Error('RawMeasureStore requires a registered AcceptedDomain.');

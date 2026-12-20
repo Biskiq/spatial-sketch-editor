@@ -18,6 +18,7 @@ import {
 import { evaluateExclusiveLedger, type ExclusiveLedgerReport } from './incident-ledgers';
 import {
 	getRegisteredStoreBasisLayout,
+	getRegisteredStoreMemoryCounts,
 	type RangeCommitResult,
 	type RawMeasureStore,
 } from './measure-store';
@@ -105,30 +106,27 @@ export function computeForwardRangeMemoryBoundsForStore(input: {
 	readonly count: number;
 }): ConservativeRangeMemoryBounds {
 	const layout = getRegisteredStoreBasisLayout(input.store);
-	if (!layout) {
+	const memCounts = getRegisteredStoreMemoryCounts(
+		input.store,
+		input.transport.source.sourceId,
+		input.replicateId,
+	);
+	if (!layout || !memCounts) {
 		throw new Error(
 			'unregistered-measure-store: Cannot derive authoritative basis layout from an unregistered RawMeasureStore.',
 		);
 	}
-	const counts = input.store.getCommittedCounts();
-	const sourceId = input.transport.source.sourceId;
-	const existingRep = counts.bySourceReplicate.find(
-		(r) => r.sourceId === sourceId && r.replicateId === input.replicateId,
-	);
-	const priorReplicateIntervals = counts.committedIntervals.filter(
-		(iv) => iv.sourceId === sourceId && iv.replicateId === input.replicateId,
-	).length;
 	return computeConservativeForwardRangeBytes({
 		count: input.count,
 		maxBounces: input.transport.limits?.maxBounces ?? DEFAULT_FORWARD_LIMITS.maxBounces,
 		basisDimension: layout.dimension,
 		leafCount: input.transport.domain.listLeafIds().length,
 		domainCount: input.transport.domain.listDomainKeys().length,
-		priorReplicateRoots: existingRep?.roots ?? 0,
-		priorReplicateIntervals,
-		priorTotalStoreRoots: counts.bySource.reduce((s, r) => s + r.roots, 0),
-		priorReplicateCount: counts.bySourceReplicate.length,
-		isNewReplicate: existingRep === undefined,
+		priorReplicateRoots: memCounts.priorReplicateRoots,
+		priorReplicateIntervals: memCounts.priorReplicateIntervals,
+		priorTotalStoreRoots: memCounts.priorTotalStoreRoots,
+		priorReplicateCount: memCounts.priorReplicateCount,
+		isNewReplicate: memCounts.isNewReplicate,
 	});
 }
 

@@ -109,10 +109,9 @@
 			close: true,
 			capture: {
 				nonce: 'ws5-shell',
-				createdAt: '2026-12-20T00:00:00Z',
 			},
 		});
-		if (shell.kind !== 'planned' && shell.kind !== 'success')
+		if (shell.kind !== 'success')
 			throw new Error(`ws5 shell refused: ${shell.kind}`);
 		const singleRoomLayout: LayoutDocument = {
 			...shell.document,

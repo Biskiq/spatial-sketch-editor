@@ -614,7 +614,7 @@ export function createWorldOpticalQueries(
 				},
 			}),
 			signal,
-			async (combined, yieldQuantum) => {
+			async (combined) => {
 				const result = await work<TraceOutcome>(
 					SCENE_RECIPES.trace,
 					job,
@@ -622,7 +622,6 @@ export function createWorldOpticalQueries(
 					combined,
 					(pass) => {
 						onPass(pass);
-						void yieldQuantum();
 					},
 				);
 				return result;

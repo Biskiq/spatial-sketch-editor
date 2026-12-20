@@ -71,9 +71,9 @@ import {
 import { createRawMeasureStore } from './measure-store';
 import type { RawMeasureReader, RawMeasureStore } from './measure-types';
 import { createOwnershipLedger } from './ownership';
+import { createDefaultBandwidthPlanCooperative } from './receiver-bandwidth';
 import {
-	resolveRawReceiverFieldFromReader,
-	reconstructReceiverFieldFromRaw,
+	resolveRawReceiverFieldFromReaderCooperative,
 	reconstructReceiverFieldFromRawCooperative,
 } from './receiver-bridge';
 import type { ReceiverMesh } from './receiver-coverage';
@@ -728,7 +728,7 @@ export async function produceCaustic(
 		labels.add('explicit-diffuse-route');
 	}
 	const sliceClock = createSliceClock({
-		softBudgetMs: Math.min(4, OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs),
+		softBudgetMs: Math.min(3, OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs),
 		watchdogMs: OPTICAL_FLOOR_POLICY.sliceWatchdogMs,
 		yieldTask,
 	});
@@ -1092,10 +1092,8 @@ export async function produceCaustic(
 			};
 			for (let r = 0; r < budget.replicates; r++) {
 				const replicateId = `r${r}`;
-				// C18: start at the smallest deterministic root range (32) and ramp up
-				// only when a range finishes well below softBudgetMs, so the first slice
-				// on a complex scene never spikes past the 16 ms watchdog.
-				let adaptiveSlice = Math.min(32, Math.max(1, budget.sliceRoots));
+				// C18: start at 16 roots and adapt smoothly between 8 and 64 roots targeting <= 5 ms.
+				let adaptiveSlice = Math.min(16, Math.max(1, budget.sliceRoots));
 				for (let first = 0; first < budget.rootsPerReplicate; ) {
 					if (halted()) return cancelled();
 					const count = Math.min(adaptiveSlice, budget.rootsPerReplicate - first);
@@ -1127,12 +1125,11 @@ export async function produceCaustic(
 					});
 					const sliceElapsed = performance.now() - sliceStarted;
 					sliceClock.endUnit();
-					// C18: adapt micro-batch size within ADR §7's 32–64 root safe envelope so
-					// individual forward ranges stay well under the 16 ms watchdog.
-					const maxAdaptiveSlice = Math.min(64, Math.max(32, budget.sliceRoots));
-					if (sliceElapsed > 5 && adaptiveSlice > 32) {
-						adaptiveSlice = Math.max(32, Math.floor(adaptiveSlice / 2));
-					} else if (sliceElapsed < 2.5 && adaptiveSlice < maxAdaptiveSlice) {
+					// C18: keep forward slices comfortably under 4 ms soft / 16 ms watchdog.
+					const maxAdaptiveSlice = Math.min(32, Math.max(4, budget.sliceRoots));
+					if (sliceElapsed > 4 && adaptiveSlice > 4) {
+						adaptiveSlice = Math.max(4, Math.floor(adaptiveSlice / 2));
+					} else if (sliceElapsed < 2 && adaptiveSlice < maxAdaptiveSlice) {
 						adaptiveSlice = Math.min(maxAdaptiveSlice, adaptiveSlice * 2);
 					}
 					if (exec.status === 'cancelled') return cancelled();
@@ -1172,15 +1169,31 @@ export async function produceCaustic(
 			readRawMeasure: (request) => live.readRawMeasure(request),
 			readDomainIntegral: (request) => live.readDomainIntegral(request),
 		};
-		const raw = resolveRawReceiverFieldFromReader({
-			reader,
-			mesh,
-			functional: { kind: 'basis-channels' },
-			sourceFilter: null,
-			gains,
-			expectedPartitionGeneration: mesh.partitionGeneration,
-		});
+		sliceClock.beginUnit();
+		const raw = await resolveRawReceiverFieldFromReaderCooperative(
+			{
+				reader,
+				mesh,
+				functional: { kind: 'basis-channels' },
+				sourceFilter: null,
+				gains,
+				expectedPartitionGeneration: mesh.partitionGeneration,
+			},
+			sliceClock,
+			halted,
+		);
+		sliceClock.endUnit();
+		if (!raw.ok && raw.reason === 'cancelled') return cancelled();
 		if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
+		sliceClock.beginUnit();
+		const sharedBandwidthPlan = await createDefaultBandwidthPlanCooperative(
+			mesh,
+			{},
+			sliceClock,
+			halted,
+		);
+		sliceClock.endUnit();
+		if (!sharedBandwidthPlan) return cancelled();
 		sliceClock.beginUnit();
 		const identityField = await reconstructReceiverFieldFromRawCooperative(
 			{
@@ -1188,6 +1201,7 @@ export async function produceCaustic(
 				rawField: raw.field,
 				gains,
 				method: 'identity',
+				bandwidthPlan: sharedBandwidthPlan,
 			},
 			sliceClock,
 			halted,
@@ -1204,6 +1218,7 @@ export async function produceCaustic(
 				rawField: raw.field,
 				gains,
 				method: 'neumann-diffusion',
+				bandwidthPlan: sharedBandwidthPlan,
 			},
 			sliceClock,
 			halted,

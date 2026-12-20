@@ -1100,6 +1100,12 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			activeGpuOwner = null;
 			activeGpu = Math.max(0, activeGpu - 1);
 		} else {
+			if (suspendedHeavy !== null && suspendedHeavy.entry === entry) {
+				const target = suspendedHeavy;
+				suspendedHeavy = null;
+				counts.suspendedHeavyCount = 0;
+				target.resume();
+			}
 			// Guard against double-decrement when a suspendedHeavy entry is cancelled
 			// while suspended (its slot was already yielded before suspension).
 			if (!activeWorkerEntries.delete(entry)) {
@@ -1157,8 +1163,21 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				}
 			}
 			if (entry === null) {
-				if (workerQueue.some((candidate) => candidate.rank >= 5) && inNavigationCooldown(at)) {
+				const hasDeferredNav =
+					inNavigationCooldown(at) &&
+					(workerQueue.some((candidate) => candidate.rank >= 5) ||
+						(suspendedHeavy !== null && suspendedHeavy.entry.rank >= 5));
+				if (hasDeferredNav) {
 					counts.navigationDeferrals += 1;
+					if (!navTimerArmed) armNavTimer(navigationCooldownUntil - at);
+				}
+				const hasDeferredBg =
+					throttled &&
+					(workerQueue.some((candidate) => BACKGROUND.has(candidate.token.descriptor.purpose)) ||
+						(suspendedHeavy !== null &&
+							BACKGROUND.has(suspendedHeavy.entry.token.descriptor.purpose)));
+				if (hasDeferredBg && !idleTimerArmed) {
+					armIdleTimer();
 				}
 				break;
 			}

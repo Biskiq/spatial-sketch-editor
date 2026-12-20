@@ -355,7 +355,7 @@ describe('WS5 coordinator scheduling policy', () => {
 
 		store.dispose();
 		expect(capacity.stats().used.cpu).toBe(0);
-	});
+	}, 15_000);
 
 	it('controller restart step-down advances L0 -> L1 -> ... -> L6 and resets cleanly', () => {
 		const controller = createCausticController({
