@@ -434,10 +434,37 @@ export function prepareAndValidateBatch(
 		ok: true,
 		batch: {
 			ordered: items,
-			digests: items.map((entry) => entry.root.canonicalDigest),
+			digests: items.map((entry) => compactRootDigest(entry.root.canonicalDigest)),
 			samplingLaw: planned.value.samplingLaw,
 		},
 	};
+}
+
+/**
+ * Compact 128-bit + length fingerprint of a root's canonicalDigest so
+ * `CommittedIntervalRecord.rootDigests` retains O(1) bytes per root instead of
+ * retaining the full embedded plan/resolver key string across 32k+ roots.
+ */
+function compactRootDigest(canonicalDigest: string): string {
+	let h1 = 0x811c9dc5;
+	let h2 = 0x9e3779b1;
+	let h3 = 0x85ebca77;
+	let h4 = 0xc2b2ae3d;
+	for (let i = 0; i < canonicalDigest.length; i++) {
+		const c = canonicalDigest.charCodeAt(i);
+		h1 = Math.imul(h1 ^ c, 0x01000193);
+		h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+		h3 = Math.imul(h3 ^ (c * 31 + 7), 0xc2b2ae35);
+		h4 = Math.imul(h4 ^ (c ^ (i >>> 3)), 0x27d4eb2f);
+	}
+	return (
+		canonicalDigest.length.toString(36) +
+		':' +
+		(h1 >>> 0).toString(16).padStart(8, '0') +
+		(h2 >>> 0).toString(16).padStart(8, '0') +
+		(h3 >>> 0).toString(16).padStart(8, '0') +
+		(h4 >>> 0).toString(16).padStart(8, '0')
+	);
 }
 
 export function checkIntervalConflict(
