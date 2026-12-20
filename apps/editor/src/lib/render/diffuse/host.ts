@@ -230,10 +230,9 @@ export function createDiffuseHost(scene: OpticalScene) {
 				return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
 			if (!engine || !solved || !sameEpoch(solved.epoch, epoch) || (running && !running.restorable))
 				return {
-					status: 'withheld',
+					status: 'superseded',
 					epoch,
-					reason: 'caustic-navigation-display-unavailable',
-					labels: ['caustic-navigation-display-unavailable', 'g4-caustic-navigation'],
+					reason: 'caustic-navigation-display-pending',
 				};
 			const kept = engine.displayRetained(request.level);
 			return evaluateCausticNavigation({
@@ -242,9 +241,7 @@ export function createDiffuseHost(scene: OpticalScene) {
 				display: kept ? { state: kept.state, set: kept.set } : null,
 				epoch,
 				isLive: () =>
-					generation.isLive()
-						? { live: true }
-						: { live: false, reason: 'generation-released' },
+					generation.isLive() ? { live: true } : { live: false, reason: 'generation-released' },
 				shouldStop,
 				pause: yieldTask,
 			});

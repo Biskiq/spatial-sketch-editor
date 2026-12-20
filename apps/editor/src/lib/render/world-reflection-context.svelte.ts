@@ -40,6 +40,7 @@ import type { TracePass } from './transport/host';
 import type { CausticControllerEvent } from './g4/caustic-controller';
 import type { provideG3Stage } from './transport/world-g3.svelte';
 import type { createCausticController } from './g4/caustic-controller';
+import type { createCausticNavigationStage } from './g4/navigation-controller';
 import { waitForGpuSubmission } from './optics/gpu-completion';
 import {
 	createSolidNavigationStage,
@@ -183,6 +184,7 @@ export function provideWorldReflections(
 	let opticalQueriesRef: ReturnType<typeof createWorldOpticalQueries> | null = null;
 	let g3Stage: ReturnType<typeof provideG3Stage> | null = null;
 	let causticController: ReturnType<typeof createCausticController> | null = null;
+	let causticNavigation: ReturnType<typeof createCausticNavigationStage> | null = null;
 	let capturePasses = false;
 	let causticQualificationEnabled = true;
 	let lastG3Pass: {
@@ -302,6 +304,7 @@ export function provideWorldReflections(
 					onControls(controls) {
 						g3Stage = controls.g3;
 						causticController = controls.caustic;
+						causticNavigation = controls.causticNavigation ?? null;
 						reattachCausticTelemetry?.();
 					},
 					causticGate: () => causticQualificationEnabled,
@@ -892,6 +895,7 @@ export function provideWorldReflections(
 		opticalEpoch: () => opticalQueries.epoch(),
 		g3Stats: () => g3Stage?.stats() ?? null,
 		causticStats: () => causticController?.stats() ?? null,
+		causticNavigationStats: () => causticNavigation?.status() ?? null,
 		get revision() {
 			return revision;
 		},
@@ -1423,6 +1427,7 @@ export function provideWorldReflections(
 					skylight: skylight?.stats() ?? null,
 					g3: g3Stage?.stats() ?? null,
 					caustic: causticController?.stats() ?? null,
+					causticNavigation: causticNavigation?.status() ?? null,
 					capacity: rendererState?.opticalCapacity.stats() ?? null,
 					coordinator: opticalCoordinator.stats(),
 					optical: opticalQueries.stats(),

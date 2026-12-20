@@ -30,6 +30,8 @@ export type CausticNavigationClient = {
 export type CausticNavigationReceiver = {
 	installCausticNavigation(bank: CausticNavigationBank | null): void;
 	clearCausticNavigation(): void;
+	/** Optional receiver-side invalidation signal (display/sky/detach/forget/dispose). */
+	subscribeCausticNavigationInvalidated?(listener: () => void): () => void;
 };
 
 export type CausticNavigationStatus = {
@@ -126,6 +128,21 @@ export function createCausticNavigationStage(options: {
 	let bytes = 0;
 	let labels: readonly string[] = [];
 	let lastStats: CausticNavigationStats | null = null;
+
+	const stopReceiverListener =
+		options.receiver.subscribeCausticNavigationInvalidated?.(() => {
+			if (disposed) return;
+			// A receiver-side clear (new display/sky, detach, forget, dispose) retires
+			// the installed bank; the next observe starts a fresh request if current.
+			installedKey = null;
+			cancelPending();
+			cancelRetry();
+			state = 'absent';
+			reason = 'receiver-cleared';
+			labels = [];
+			bytes = 0;
+			lastStats = null;
+		}) ?? null;
 
 	const status = (): CausticNavigationStatus => ({
 		state,
@@ -353,6 +370,7 @@ export function createCausticNavigationStage(options: {
 		dispose(): void {
 			if (disposed) return;
 			disposed = true;
+			stopReceiverListener?.();
 			cancelRetry();
 			clearInstalled();
 			desiredKey = null;

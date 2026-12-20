@@ -43,7 +43,10 @@ export function provideSpatialSkylight(
 	invalidate: () => void,
 	notifyOpticalChange: () => void,
 	given?: SkylightPublication,
-	optical?: DiffuseClient & TraceClient & Partial<CausticControllerClient>,
+	optical?: DiffuseClient &
+		TraceClient &
+		Partial<CausticControllerClient> &
+		Partial<CausticNavigationClient>,
 	onIllumination?: (field: IlluminationField | null) => void,
 	caustic?: CausticStageSource,
 	telemetry?: {
@@ -113,10 +116,14 @@ export function provideSpatialSkylight(
 			: null;
 	// WS2 · the raster navigation term reads the verified generation over the
 	// installed D1 display layout; it never schedules on camera motion.
+	const navigationRequest = optical?.causticNavigation;
 	const causticNavigation =
-		causticController && optical && 'causticNavigation' in optical
+		causticController && optical && navigationRequest
 			? createCausticNavigationStage({
-					client: optical as unknown as CausticNavigationClient,
+					client: {
+						causticNavigation: (request, signal) => navigationRequest(request, signal),
+						residencyKey: () => optical.residencyKey?.() ?? null,
+					},
 					receiver: resources.skylight,
 					display: () => producer!.displayLayout(),
 					invalidate,

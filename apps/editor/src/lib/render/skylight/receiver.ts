@@ -428,9 +428,9 @@ export function createSkylightReceiver() {
 	});
 
 	let storage: ReturnType<typeof makeTextures> | null = null;
+	const causticInvalidationListeners = new Set<() => void>();
 
-	/** Withdraw the raster navigation term synchronously on the next draw. */
-	function clearCausticNavigation(): void {
+	function clearCausticNavigationBanks(): void {
 		causticEnabled.value = 0;
 		causticReturnEnabled.value = 0;
 		causticDecode.value = 1;
@@ -439,6 +439,17 @@ export function createSkylightReceiver() {
 			storage.causticField.needsUpdate = true;
 		}
 		surfaces.installCausticNavigation(null);
+	}
+
+	/** Withdraw the raster navigation term synchronously on the next draw. */
+	function clearCausticNavigation(): void {
+		clearCausticNavigationBanks();
+	}
+
+	/** Internal retirement (new sky/display, detach, forget, dispose): also notify the controller. */
+	function retireCausticNavigation(): void {
+		clearCausticNavigationBanks();
+		for (const listener of [...causticInvalidationListeners]) listener();
 	}
 
 	return {
@@ -510,7 +521,7 @@ export function createSkylightReceiver() {
 			storage.correction.needsUpdate = true;
 			correctionDecode.value = 1;
 			correctionEnabled.value = 0;
-			clearCausticNavigation();
+			retireCausticNavigation();
 			origin.value.set(...grid.origin);
 			dimensions.value.set(...grid.dimensions);
 			spacing.value = grid.spacing;
@@ -536,7 +547,7 @@ export function createSkylightReceiver() {
 		) {
 			if (storage === null) return;
 			// A new display layout retires the navigation bank built for the old one.
-			clearCausticNavigation();
+			retireCausticNavigation();
 			const source = bounce?.irradiance ?? (storage.irradiance.image.data as Uint16Array);
 			(storage.display.image.data as Uint16Array).set(source);
 			storage.display.needsUpdate = true;
@@ -572,23 +583,45 @@ export function createSkylightReceiver() {
 				return;
 			}
 			const site = storage.causticField.image.data as Uint16Array;
-			if (bank.irradiance.length === site.length) {
-				site.set(bank.irradiance);
-				causticDecode.value = 2 ** -bank.exponent;
-				causticEnabled.value = 1;
-			} else {
+			const raw = bank.surface ?? null;
+			const ret = bank.returnSurface ?? null;
+			// The worker packs site tiles for the active LF grid rows only. The
+			// receiver texture is the fixed full atlas, so the packed rows are a
+			// contiguous prefix; copy into a zeroed atlas and keep the channel live.
+			if (bank.irradiance.length > site.length || !Number.isFinite(bank.exponent)) {
 				site.fill(0);
 				causticDecode.value = 1;
 				causticEnabled.value = 0;
+				storage.causticField.needsUpdate = true;
+				surfaces.installCausticNavigation(null);
+				causticReturnEnabled.value = 0;
+				return;
 			}
+			site.fill(0);
+			if (bank.irradiance.length > 0) site.set(bank.irradiance);
+			causticDecode.value = 2 ** -bank.exponent;
+			causticEnabled.value = bank.irradiance.length > 0 || raw !== null ? 1 : 0;
 			storage.causticField.needsUpdate = true;
-			surfaces.installCausticNavigation({
-				raw: bank.surface ?? null,
-				ret: bank.returnSurface ?? null,
-			});
-			causticReturnEnabled.value = bank.returnSurface ? 1 : 0;
+			surfaces.installCausticNavigation({ raw, ret });
+			causticReturnEnabled.value = ret ? 1 : 0;
 		},
 		clearCausticNavigation,
+		/** Subscribe to receiver-side navigation invalidation (display/sky/detach/forget/dispose). */
+		subscribeCausticNavigationInvalidated(listener: () => void): () => void {
+			causticInvalidationListeners.add(listener);
+			return () => causticInvalidationListeners.delete(listener);
+		},
+		/** Read-only inspection snapshot for tests and qualification evidence. */
+		inspectCausticNavigation() {
+			if (storage === null) return null;
+			return {
+				rawEnabled: causticEnabled.value === 1,
+				returnEnabled: causticReturnEnabled.value === 1,
+				siteDecode: causticDecode.value,
+				site: (storage.causticField.image.data as Uint16Array).slice(),
+				surfaces: surfaces.inspectCausticNavigation(),
+			};
+		},
 		/** GPU bytes of the LF6 display banks (sparse tiles plus chart values). */
 		displayBytes: () =>
 			storage === null
@@ -600,19 +633,20 @@ export function createSkylightReceiver() {
 		detach() {
 			enabled.value = 0;
 			correctionEnabled.value = 0;
-			clearCausticNavigation();
+			retireCausticNavigation();
 		},
 		/** A confirmed empty World: no lattice, and no obsolete extent left to shadow the ground. */
 		forget() {
 			enabled.value = 0;
 			correctionEnabled.value = 0;
-			clearCausticNavigation();
+			retireCausticNavigation();
 			latticeKnown.value = 0;
 		},
 		dispose() {
 			surfaces.dispose();
 			enabled.value = 0;
-			clearCausticNavigation();
+			retireCausticNavigation();
+			causticInvalidationListeners.clear();
 			if (storage !== null) {
 				for (const item of Object.values(storage)) item.dispose();
 				storage = null;
