@@ -2048,8 +2048,9 @@ cd apps/editor && npx vitest run tests/e2e/g4-stage-6b/exhibition.test.ts
 ## Stage 6b WS4a checkpoint record (2026-12-19)
 
 **Implementation.** Stage 6b WS4a implements lifecycle and dependency-keyed reuse on branch
-`feat/g4-stage-6b-ws4a-lifecycle-reuse` (source commit `0bd11bca6`), reconciled on top of merged
-WS3 (`455bdc395`, PR #627) and merged WS6 (`b09d79e97`). It does not implement WS4b
+`feat/g4-stage-6b-ws4a-lifecycle-reuse` (evidence source commit `0bd11bca6`; review follow-up
+`d5f369cd6`), reconciled on top of merged WS3 (`455bdc395`, PR #627) and merged WS6
+(`b09d79e97`). It does not implement WS4b
 relightable retention, WS5 capacity or scheduling policy, WS6 reconstruction corrections or WS1
 dielectric transport, and does not claim Stage 6b closure. See
 [`ws4a-evidence.md`](../../qa/g4-stage-6b/ws4a-evidence.md) for the full record.
@@ -2067,8 +2068,10 @@ the stored dependencies and key; missing `prior.dependencies` invalidates with
 Retained `absent`/`withheld` refusals require their dependency snapshot and bound proof; a
 verified reuse rewrites the proof as reusable with no changes. `failed`, `cancelled` and
 `superseded` outcomes are never retained as refusals: `failed` and worker-side `cancelled` clear
-`key` and set `retryAfter`, and `ordinary-baseline-unavailable` returns `superseded`. Capture
-loss clears retained products; epoch or physical changes invalidate before recomputation;
+`key` and set `retryAfter`. D1 non-injection is deterministic: `caustic.status === 'off'` (such
+as `zero-caustic-rhs`) returns `absent`, `withheld` returns `withheld`, and only an injected
+caustic with no attached ordinary baseline returns `superseded` (`ordinary-baseline-unavailable`).
+Capture loss clears retained products; epoch or physical changes invalidate before recomputation;
 transient D1 loss retains the verified product while presentation fails closed, and the stage
 calls the controller on that transition while publishing `null`.
 
@@ -2132,14 +2135,18 @@ cache authority or scheduler is added.
 **WS3 integration (landed).** WS3 (PR #627, `feat/g4-stage-6b-ws3-resident-generation`) merged
 to `main` as `455bdc395` before reconciliation. WS4a is rebased onto it as `0bd11bca6` and keeps
 WS3's resident-generation fields/token/release, shared `shadingMemo` (physical shading key is the
-returned `TransportShading.key`), inline and resident publication candidates, route/certificate
-provenance, and `endedFor` clearing. A retained product and its generation token stay live
+returned `TransportShading.key`; the controller passes the full settled D1 state so stage and
+controller share one entry per D1 serial), inline and resident publication candidates,
+route/certificate provenance, and `endedFor` clearing. A retained product and its generation token stay live
 across transient D1 loss; release happens on capture loss, physical proof invalidation,
 replacement, realm loss or disposal, and retained resident generations keep their capacity
-lease. The harness combines WS4a options with WS3 release instrumentation. Combined checks pass:
-45 WS3+WS4a focused tests (15 dependencies, 13 lifecycle, 7 WS3 production, 10 WS3 resident
-generation), 11 focused G4 files / 119 tests, `npm run check`, architecture tests (281),
-`npm run check:docs`, `ws4a-run.ts`, and the M2 runner (340/340 gates from clean tracked source).
+lease. The harness combines WS4a options with WS3 release instrumentation. Combined checks on
+`0bd11bca6` pass: 45 WS3+WS4a focused tests (15 dependencies, 13 lifecycle, 7 WS3 production,
+10 WS3 resident generation), 11 focused G4 files / 119 tests, `npm run check`, architecture
+tests (281), `npm run check:docs`, `ws4a-run.ts`, and the M2 runner (340/340 gates from clean
+tracked source). Review follow-up `d5f369cd6` reran the lifecycle file (15), focused 11-file
+suite (121), `npm run check` and `ws4a-run.ts` (all pass); architecture and M2 evidence remain
+on `0bd11bca6`.
 
 **Remaining limitations.** Booted exhibition G4 publication remains withheld by pre-existing
 dielectric/noDielectric refusals (`ordinary-partition-unqualified`, `forward-commit-refused`,

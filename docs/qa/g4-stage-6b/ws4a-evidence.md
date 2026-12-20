@@ -1,9 +1,10 @@
 # G4 Stage 6b · WS4a lifecycle and dependency-keyed reuse
 
-**Status: WS4a implemented on branch `feat/g4-stage-6b-ws4a-lifecycle-reuse` (source commit
-`0bd11bca6`), reconciled on top of merged WS3 (`455bdc395`). It is not merged and does not claim
-Stage 6b closure. WS4b relightable retention, WS5 capacity/scheduling policy, WS6 reconstruction
-corrections and WS1 dielectric transport are not implemented here.**
+**Status: WS4a implemented on branch `feat/g4-stage-6b-ws4a-lifecycle-reuse` (M2/qualification
+evidence source commit `0bd11bca6`; review follow-up `d5f369cd6`), reconciled on top of merged
+WS3 (`455bdc395`). It is not merged and does not claim Stage 6b closure. WS4b relightable
+retention, WS5 capacity/scheduling policy, WS6 reconstruction corrections and WS1 dielectric
+transport are not implemented here.**
 
 This record covers the WS4a scope in the [Stage 6b design](../../plans/t2-light-and-form/g4-stage-6b.md):
 dependency-keyed product reuse across D1 transitions and camera rest, receiver geometry reuse
@@ -19,7 +20,7 @@ Stage/Preview isolation and existing transport semantics. It adds no parallel ca
 | Browser M2 evidence (class P) | `evidence/ws4a/mounted.json`, `evidence/ws4a/mounted-lifecycle-summary.json`, run environment in `evidence/ws4a/run-environment.txt`. Floor tier: base Apple M2 (`Mac14,2`), 16 GiB (`17179869184` bytes), macOS 15.8.2, Node v26.7.0. Source commit `0bd11bca6`, branch `feat/g4-stage-6b-ws4a-lifecycle-reuse`; `trackedSourceDirty: false` at start and end. Run 2026-12-19T21:31:43Z to 21:40:59Z. **340/340 gates pass, 0 failures.** |
 | Production worker path | `apps/editor/tests/e2e/g4-stage-6b/ws4a-run.ts` → `apps/editor/tests/lib/render/g4/stage-6b-ws4a-qualification.ts`. Real optical client, scene host, caustic controller, publication binding and producer in the in-process production worker harness. Record: `evidence/ws4a/ws4a-qualification.json`. Not a booted-browser G4 publication run. |
 | Pinned baseline comparison | Independent instrument `apps/editor/tests/e2e/g4-stage-6b/ws4a-baseline-probe.ts` uses only baseline-compatible harness APIs. Three alternating candidate/baseline runs on the same M2 host: `evidence/ws4a/probe-{candidate,baseline}-{1,2,3}.json` and `evidence/ws4a/baseline-comparison.json`. Pinned baseline commit `0d4d41312`. Single-session diagnostic, not a paired quiet-session WS5/WS7 responsiveness claim. |
-| Focused regression coverage | `stage-6b-ws4a-dependencies.test.ts` (15 tests), `stage-6b-ws4a-lifecycle.test.ts` (13 tests), combined WS3 `stage-6b-ws3-production.test.ts` (7 tests) and `stage-6b-ws3-resident-generation.test.ts` (10 tests), updated `stage-3a-d1-coupling.test.ts`, `stage-3c-composition-policy.test.ts` (+studio composition), `stage-3c-host-stage.test.ts` (+post-burst/D1 transition observation). The lifecycle tests cover coarsened-budget receiver reuse, early-refusal geometry release, failed/worker-cancelled recovery, a real studio fog-only edit through the shared resolver, studio transport rejection and recovery, retained refusal proof, receiver eviction and cold replay. |
+| Focused regression coverage | `stage-6b-ws4a-dependencies.test.ts` (15 tests), `stage-6b-ws4a-lifecycle.test.ts` (15 tests), combined WS3 `stage-6b-ws3-production.test.ts` (7 tests) and `stage-6b-ws3-resident-generation.test.ts` (10 tests), updated `stage-3a-d1-coupling.test.ts`, `stage-3c-composition-policy.test.ts` (+studio composition), `stage-3c-host-stage.test.ts` (+post-burst/D1 transition observation). The lifecycle tests cover coarsened-budget receiver reuse, deterministic `zero-caustic-rhs` absent classification and refusal reuse, shared stage/controller `shadingMemo` hits per D1 serial, early-refusal geometry release, failed/worker-cancelled recovery, a real studio fog-only edit through the shared resolver, studio transport rejection and recovery, retained refusal proof, receiver eviction and cold replay. |
 | Browser-boundary limitation | The mounted exhibition World is a geographic, dielectric/geometric scene. Its full scene and `noDielectric` control still withhold G4 (`ordinary-partition-unqualified`; `forward-commit-refused` with `invalid-root-history` and `source-withheld:duplicate-source-id`). The browser run therefore verifies G3 lifecycle observations, post-burst recovery, exact refusal/start lifecycle and fail-closed epoch behavior, not published G4 product reuse on booted canvases. Product reuse, receiver geometry reuse and the explicit studio/no-D1 route are verified through the production worker path and focused tests. Booted-canvas G4 publication remains WS1/WS7. |
 
 ## Dependency model
@@ -60,7 +61,10 @@ snapshot clears the refusal and recomputes. A verified reuse replaces the stored
 fresh `reusable` proof (`reason: 'unchanged-physical-dependencies'`, verified, no changes).
 `failed` outcomes are never retained: they increment `failed`, set
 `retryAfter = { serial, key: nextKey }` and clear `key = null`. Worker-side `cancelled` outcomes
-also clear `key` and set `retryAfter`; `ordinary-baseline-unavailable` returns `superseded`.
+also clear `key` and set `retryAfter`. D1 non-injection is deterministic: a `caustic.status ===
+'off'` result (such as `zero-caustic-rhs`) returns `absent`, `withheld` returns `withheld`, and
+only an injected caustic with no attached ordinary baseline returns `superseded`
+(`ordinary-baseline-unavailable`).
 D1-coupled retries wait for D1 to settle anew; studio-route supersession, rejection or a worker
 crash waits for a dependency-key change or for capture loss and fresh acceptance. The stage
 calls `controller.read()` on a D1 transition even while it publishes `null`, so the controller
@@ -79,7 +83,9 @@ and route changes.
   snapshot and bound proof; a verified reuse rewrites the proof as `reusable` with no changes,
   and a failing proof check clears the refusal. Failed and cancelled outcomes are never retained
   as refusals; failed sets `retryAfter = { serial, key: nextKey }` and clears `key`, and
-  worker-side cancelled also clears `key` and sets `retryAfter`. Stats add `reused`,
+  worker-side cancelled also clears `key` and sets `retryAfter`. D1 non-injection returns
+  `absent` for `caustic.status === 'off'` and `withheld` for `withheld`; only a missing ordinary
+  baseline on an injected caustic returns `superseded`. Stats add `reused`,
   `outcomeReused`, `retainedOutcome`, `retainedKey`, `route` (the current route or the last valid
   route when an outcome is withheld) and `lastDependencyProof`; events add `reused`. Added option
   `studio?: () => StudioCausticLighting | null` supplies explicit non-geographic lighting only
@@ -213,8 +219,9 @@ they are not a paired WS5/WS7 responsiveness claim.
 | Check | Result |
 | --- | --- |
 | `npm run check` | exit 0; svelte-check 0 errors (17 warnings in 11 files) |
-| Combined WS3+WS4a focused fast suite (ws4a dependencies 15 + lifecycle 13, WS3 production 7 + resident generation 10) | 4 files, 45 tests pass |
-| Focused G4 fast suite (stage-6a-producer, stage-6a-integration, ws4a dependencies/lifecycle, stage-3c host-stage/composition/publication, stage-3b q-receiver, stage-3a d1-coupling) | 7 files, 74 tests pass; with the combined WS3 tests, 11 files and 119 tests pass |
+| Combined WS3+WS4a focused fast suite (ws4a dependencies 15 + lifecycle 15, WS3 production 7 + resident generation 10) | 4 files, 47 tests pass |
+| Focused G4 fast suite (stage-6a-producer, stage-6a-integration, ws4a dependencies/lifecycle, stage-3c host-stage/composition/publication, stage-3b q-receiver, stage-3a d1-coupling) | 7 files, 76 tests pass; with the combined WS3 tests, 11 files and 121 tests pass |
+| Review follow-up checks on `d5f369cd6` | lifecycle file full run 15/15; focused 11-file suite 121/121; `npm run check` exit 0 (0 errors, 17 warnings); `ws4a-run.ts` exit 0 into a temporary directory. M2 evidence was not rerun and remains from `0bd11bca6`. |
 | Full G4 fast directory `apps/editor/tests/lib/render/g4` | 52 files, 421 tests pass |
 | Architecture tests `npx vitest run --mode arch apps/editor/tests/arch` | 10 files, 281 tests pass |
 | WS4a qualification runner | exit 0; `ws4a-qualification.json` |
@@ -246,7 +253,10 @@ programme/QA docs. The combined tree keeps:
 2. **Shading memo (`transport/shading.ts`).** WS3's shared `createTransportShadingMemo()` is
    passed into the WS4a controller and G3 stage; the physical dependency proof uses the
    returned `TransportShading.key` (material/rho/specular key), not the memo stats key that
-   includes D1 serial. One memo is shared; no second shading cache exists.
+   includes D1 serial. One memo is shared; no second shading cache exists. The controller
+   passes the full settled D1 state (including `serial`) to the memo, matching `stage.ts` on
+   D1-coupled frames, so both callers share one cached entry per D1 serial while `shading.key`
+   stays invariant to D1 rescheduling.
 3. **Publication binding/generation (`publication-binding.ts`, `publication.ts`).** Both the
    inline candidate (WS4a studio route and existing tests) and WS3's generation candidate are
    supported. WS4a request identity (`sceneRevision`, dependencies, expected identity,
@@ -269,10 +279,13 @@ programme/QA docs. The combined tree keeps:
    disposal). WS4a adds no ledger or eviction policy; WS5 owns capacity/scheduling policy.
 6. **Harness/tests.** WS4a `{ studio, deterministicMaterials }` options and `accept()` helper are
    combined with WS3's release instrumentation in `stage-6a-worker-harness.ts`; both `ws4a` and
-   `ws3` evidence scripts remain. Combined verification passed: 45 WS3+WS4a focused tests
-   (including 15 dependencies and 13 lifecycle tests), 11 focused G4 files / 119 tests, `npm
-   run check`, architecture tests (281), `npm run check:docs`, `ws4a-run.ts`, and the M2 runner
-   (340/340 gates on both backends from clean tracked source).
+   `ws3` evidence scripts remain. Combined verification on `0bd11bca6` passed: 45 WS3+WS4a
+   focused tests (15 dependencies, 13 lifecycle, 7 WS3 production, 10 WS3 resident generation),
+   11 focused G4 files / 119 tests, `npm run check`, architecture tests (281), `npm run
+   check:docs`, `ws4a-run.ts`, and the M2 runner (340/340 gates on both backends from clean
+   tracked source). Review follow-up `d5f369cd6` reran the lifecycle file (15), focused 11-file
+   suite (121), `npm run check` and `ws4a-run.ts` (all pass); architecture and M2 evidence
+   remain on `0bd11bca6`.
 
 ## Remaining limitations
 
