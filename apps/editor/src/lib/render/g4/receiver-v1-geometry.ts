@@ -23,6 +23,7 @@ import { chartKeyOfLeaf } from './domain-validation';
 import { clipPolygonToRect, polygonArea, type Point2, type Polygon2 } from './chart-geometry';
 import {
 	createReceiverMesh,
+	plainDataAccountedBytes,
 	type CoverageQuadrantClass,
 	type ReceiverBounds,
 	type ReceiverLeafSpec,
@@ -98,6 +99,10 @@ export type V1ReceiverGeometryResult =
 			readonly patchBindings: readonly V1PatchChartBinding[];
 			/** Stage 6a · receiver leaf id → the D1 patch key whose rectangle it tiles. */
 			readonly leafPatchKeys: Readonly<Record<string, string>>;
+			/** Accounted structural bytes of the wrapper fields, incremental to the mesh. */
+			readonly wrapperAccountedBytes: number;
+			/** Accounted structural bytes of the complete result (mesh + wrapper). */
+			readonly accountedBytes: number;
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
@@ -872,7 +877,7 @@ export function buildV1ReceiverGeometry(
 	for (const cell of built.mesh.cells) {
 		if (cell.isLeaf) leafPatchKeys[cell.cellId] = basePatchKeys.get(cell.baseCellId)!;
 	}
-	return {
+	const result = {
 		ok: true as const,
 		mesh: built.mesh,
 		occurrences: freezeContract(summaries),
@@ -881,12 +886,14 @@ export function buildV1ReceiverGeometry(
 		patchBindings: freezeOwned(patchBindings),
 		leafPatchKeys: Object.freeze(leafPatchKeys),
 	};
+	const accountedBytes = plainDataAccountedBytes(result);
+	return {
+		...result,
+		wrapperAccountedBytes: Math.max(0, accountedBytes - built.mesh.estimatedBytes),
+		accountedBytes,
+	};
 }
 
-/**
- * Split one exactly clipped leaf rectangle into a uniform grid of edge at most
- * `cellSize`; each child keeps only its own exactly clipped coverage pieces.
- */
 /** 2^-30 m (about 0.93 nm): exact in binary, far below any receiver feature. */
 const EDGE_QUANTUM = 2 ** 30;
 function snapEdge(value: number): number {
@@ -961,8 +968,8 @@ function subdivideRect(bounds: ReceiverBounds, cellSize: number): SubdividedLeaf
 				vMax: snapEdge(j === nv - 1 ? bounds.vMax : bounds.vMin + (j + 1) * dv),
 			};
 			const boundsArea = (rect.uMax - rect.uMin) * (rect.vMax - rect.vMin);
-							if (!(boundsArea > 1e-12)) continue;
-				out.push({ bounds: rect, boundsArea, area: boundsArea });
+			if (!(boundsArea > 1e-12)) continue;
+			out.push({ bounds: rect, boundsArea, area: boundsArea });
 		}
 	return out;
 }

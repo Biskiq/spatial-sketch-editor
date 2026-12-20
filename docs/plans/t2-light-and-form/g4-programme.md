@@ -2203,7 +2203,7 @@ WS4a lifecycle boundary, and claims no M2 browser/GPU qualification or Stage 6b 
 npm run check
 npm run check:docs
 npx vitest run --mode arch apps/editor/tests/arch
-cd apps/editor && npx vitest run tests/lib/render/g4/receiver-compaction-invariants.test.ts tests/lib/render/g4/stage-2b-qualification.test.ts tests/lib/render/g4/stage-3c-publication.test.ts tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts tests/lib/render/g4/stage-6b-ws3-production.test.ts tests/lib/render/g4/receiver-coverage-and-pilots.test.ts tests/lib/render/g4/receiver-rebin-and-integration.test.ts tests/lib/render/g4/receiver-reconstruction.test.ts tests/lib/render/g4/domain-and-primitives.test.ts
+(cd apps/editor && npx vitest run tests/lib/render/g4/receiver-compaction-invariants.test.ts tests/lib/render/g4/stage-2b-qualification.test.ts tests/lib/render/g4/stage-3c-publication.test.ts tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts tests/lib/render/g4/stage-6b-ws3-production.test.ts tests/lib/render/g4/receiver-coverage-and-pilots.test.ts tests/lib/render/g4/receiver-rebin-and-integration.test.ts tests/lib/render/g4/receiver-reconstruction.test.ts tests/lib/render/g4/domain-and-primitives.test.ts)
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/inventory.ts docs/qa/g4-stage-6b/ws5-inventory/inventory-after.json --cycles=5
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts docs/qa/g4-stage-6b/ws5-inventory/heap-attribution-after.json
 ```

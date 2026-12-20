@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { freezeContract, freezeOwned } from '$lib/render/g4/contract';
 import {
 	createReceiverMesh,
+	plainDataAccountedBytes,
 	receiverCellCoverageInfo,
+	receiverLeafChartKey,
 	receiverMeshAccountedBytes,
 	receiverMeshLeaves,
 	receiverMeshTotalCoveredArea,
@@ -67,6 +69,22 @@ describe('G4 WS5 receiver compaction, accounting and lifecycle invariants', () =
 		const accessor: Record<string, unknown> = {};
 		Object.defineProperty(accessor, 'value', { enumerable: true, get: () => 1 });
 		expect(() => freezeOwned(accessor)).toThrow();
+
+		// Both freeze boundaries apply the same validator rules and error labels.
+		for (const [name, freeze] of [
+			['freezeContract', freezeContract],
+			['freezeOwned', freezeOwned],
+		] as const) {
+			expect(() => freeze(new Map())).toThrow(`${name} rejects borrowed buffers`);
+			expect(() => freeze(new Float32Array([1]))).toThrow(`${name} rejects borrowed buffers`);
+			expect(() => freeze(accessor)).toThrow(`${name} rejects non-plain object instance`);
+			expect(() => freeze(cycle)).toThrow(`${name} rejects circular reference`);
+			class CustomRecord {
+				value = 1;
+			}
+			expect(() => freeze(new CustomRecord())).toThrow(`${name} rejects non-plain object instance`);
+			expect(() => freeze(() => 1)).toThrow(`${name} rejects non-data value`);
+		}
 	});
 
 	it('keeps the freezeContract clone contract for large records', () => {
@@ -131,6 +149,62 @@ describe('G4 WS5 receiver compaction, accounting and lifecycle invariants', () =
 		expect(repeat.cells.map((cell) => cell.polygon)).toEqual(
 			shared.cells.map((cell) => cell.polygon),
 		);
+	});
+
+	it('counts shared objects, strings and heap numbers with the calibrated shape model', () => {
+		expect(plainDataAccountedBytes({})).toBe(24);
+		expect(plainDataAccountedBytes([])).toBe(48);
+		expect(plainDataAccountedBytes('x'.repeat(100))).toBe(22 + 100);
+		expect(plainDataAccountedBytes(7)).toBe(0);
+		expect(plainDataAccountedBytes(2 ** 40)).toBe(16);
+
+		const text = 'x'.repeat(200);
+		const shared = { value: 1, text, big: 2 ** 40 };
+		const once = plainDataAccountedBytes({ a: shared, b: shared });
+		const twice = plainDataAccountedBytes({ a: shared, b: { ...shared } });
+		// Root object 24 + 2 slots = 40; one shared object 24 + 3 slots = 48;
+		// string 22 + 200 once; one HeapNumber 16 per numeric slot.
+		expect(once).toBe(40 + 48 + 222 + 16);
+		expect(twice).toBe(40 + 96 + 222 + 32);
+		expect(twice - once).toBe(64);
+	});
+
+	it('rejects a supplied chartKey that disagrees with the leaf chart identity', () => {
+		const leaf = makeReceiverLeaf({ leafId: 'ck', bounds: { uMin: 0, uMax: 1, vMin: 0, vMax: 1 } });
+		const chartKey = receiverLeafChartKey(leaf);
+		const matching = createReceiverMesh({
+			partitionGeneration: 'ws5-ck',
+			coverageRevision: 'ws5-ck',
+			contactRevision: 'ws5-ck',
+			cells: [{ leaf, chartKey }],
+		});
+		expect(matching.ok).toBe(true);
+		if (matching.ok) expect(matching.mesh.cells[0]!.chartKey).toBe(chartKey);
+
+		const mismatched = createReceiverMesh({
+			partitionGeneration: 'ws5-ck',
+			coverageRevision: 'ws5-ck',
+			contactRevision: 'ws5-ck',
+			cells: [{ leaf, chartKey: `${chartKey}-wrong` }],
+		});
+		expect(mismatched).toMatchObject({ ok: false, reason: 'chart-key-mismatch' });
+
+		// Reusing one claimed key across different chart identities also fails.
+		const otherLeaf = makeReceiverLeaf({
+			leafId: 'ck2',
+			chartId: 'other-chart',
+			bounds: { uMin: 1, uMax: 2, vMin: 0, vMax: 1 },
+		});
+		const reused = createReceiverMesh({
+			partitionGeneration: 'ws5-ck',
+			coverageRevision: 'ws5-ck',
+			contactRevision: 'ws5-ck',
+			cells: [
+				{ leaf, chartKey },
+				{ leaf: otherLeaf, chartKey },
+			],
+		});
+		expect(reused).toMatchObject({ ok: false, reason: 'chart-key-mismatch' });
 	});
 
 	it('refines default full-cell meshes repeatedly without mutating frozen prior meshes', () => {

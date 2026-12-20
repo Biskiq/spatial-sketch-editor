@@ -181,6 +181,39 @@ function isBorrowedOrMutableBuiltin(value: object): boolean {
 	return false;
 }
 
+type FreezeKind = 'freezeContract' | 'freezeOwned';
+
+function assertFreezeObject(
+	kind: FreezeKind,
+	object: object,
+	path: string,
+	active: WeakSet<object>,
+): void {
+	if (isBorrowedOrMutableBuiltin(object))
+		throw new Error(
+			`${kind} rejects borrowed buffers, typed arrays and mutable collections at ${path}. Use createBytePayload for byte ownership.`,
+		);
+	if (active.has(object)) throw new Error(`${kind} rejects circular reference at ${path}.`);
+}
+
+function assertNoAccessor(
+	kind: FreezeKind,
+	label: string,
+	descriptor: PropertyDescriptor | undefined,
+	path: string,
+): void {
+	if (descriptor && (descriptor.get || descriptor.set))
+		throw new Error(`${kind} rejects ${label} at ${path}.`);
+}
+
+function assertPlainRecord(
+	kind: FreezeKind,
+	object: object,
+	path: string,
+): asserts object is Record<string, unknown> {
+	if (!isPlainObject(object)) throw new Error(`${kind} rejects non-plain object instance at ${path}.`);
+}
+
 /**
  * Deep-clone owned plain data and recursively freeze it.
  *
@@ -198,30 +231,31 @@ export function freezeContract<T>(value: T): T {
 		if (kind !== 'object')
 			throw new Error(`freezeContract rejects non-data value at ${path} (${kind}).`);
 		const object = item as object;
-		if (isBorrowedOrMutableBuiltin(object))
-			throw new Error(
-				`freezeContract rejects borrowed buffers, typed arrays and mutable collections at ${path}. Use createBytePayload for byte ownership.`,
-			);
-		if (active.has(object))
-			throw new Error(`freezeContract rejects circular reference at ${path}.`);
+		assertFreezeObject('freezeContract', object, path, active);
 		active.add(object);
 		try {
 			if (Array.isArray(object)) {
 				const copy = new Array<unknown>(object.length);
 				for (let index = 0; index < object.length; index++) {
-					const descriptor = Object.getOwnPropertyDescriptor(object, index);
-					if (descriptor && (descriptor.get || descriptor.set))
-						throw new Error(`freezeContract rejects accessor element at ${path}[${index}].`);
-					copy[index] = cloneAndFreeze(object[index], `${path}[${index}]`);
+					const elementPath = `${path}[${index}]`;
+					assertNoAccessor(
+						'freezeContract',
+						'accessor element',
+						Object.getOwnPropertyDescriptor(object, index),
+						elementPath,
+					);
+					copy[index] = cloneAndFreeze(object[index], elementPath);
 				}
 				return Object.freeze(copy);
 			}
-			if (!isPlainObject(object))
-				throw new Error(`freezeContract rejects non-plain object instance at ${path}.`);
+			assertPlainRecord('freezeContract', object, path);
 			for (const key of Object.keys(object)) {
-				const descriptor = Object.getOwnPropertyDescriptor(object, key);
-				if (descriptor && (descriptor.get || descriptor.set))
-					throw new Error(`freezeContract rejects getter/setter property at ${path}.${key}.`);
+				assertNoAccessor(
+					'freezeContract',
+					'getter/setter property',
+					Object.getOwnPropertyDescriptor(object, key),
+					`${path}.${key}`,
+				);
 			}
 			// Spread initialises the same key order with fast properties. Assigning
 			// keys dynamically (``{}`` then ``copy[key] = ...``) pushes larger records
@@ -261,31 +295,32 @@ export function freezeOwned<T>(value: T): T {
 		if (kind !== 'object')
 			throw new Error(`freezeOwned rejects non-data value at ${path} (${kind}).`);
 		const object = item as object;
-		if (isBorrowedOrMutableBuiltin(object))
-			throw new Error(
-				`freezeOwned rejects borrowed buffers, typed arrays and mutable collections at ${path}. Use createBytePayload for byte ownership.`,
-			);
-		if (active.has(object))
-			throw new Error(`freezeOwned rejects circular reference at ${path}.`);
+		assertFreezeObject('freezeOwned', object, path, active);
 		if (Object.getOwnPropertySymbols(object).length > 0)
 			throw new Error(`freezeOwned rejects symbol-keyed properties at ${path}.`);
 		active.add(object);
 		try {
 			if (Array.isArray(object)) {
 				for (let index = 0; index < object.length; index++) {
-					const descriptor = Object.getOwnPropertyDescriptor(object, index);
-					if (descriptor && (descriptor.get || descriptor.set))
-						throw new Error(`freezeOwned rejects accessor element at ${path}[${index}].`);
-					validateAndFreeze(object[index], `${path}[${index}]`);
+					const elementPath = `${path}[${index}]`;
+					assertNoAccessor(
+						'freezeOwned',
+						'accessor element',
+						Object.getOwnPropertyDescriptor(object, index),
+						elementPath,
+					);
+					validateAndFreeze(object[index], elementPath);
 				}
 				return Object.freeze(object);
 			}
-			if (!isPlainObject(object))
-				throw new Error(`freezeOwned rejects non-plain object instance at ${path}.`);
+			assertPlainRecord('freezeOwned', object, path);
 			for (const key of Object.keys(object)) {
-				const descriptor = Object.getOwnPropertyDescriptor(object, key);
-				if (descriptor && (descriptor.get || descriptor.set))
-					throw new Error(`freezeOwned rejects getter/setter property at ${path}.${key}.`);
+				assertNoAccessor(
+					'freezeOwned',
+					'getter/setter property',
+					Object.getOwnPropertyDescriptor(object, key),
+					`${path}.${key}`,
+				);
 				validateAndFreeze(object[key], `${path}.${key}`);
 			}
 			return Object.freeze(object);

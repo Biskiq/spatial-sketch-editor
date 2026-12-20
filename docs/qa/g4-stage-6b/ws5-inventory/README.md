@@ -20,10 +20,14 @@ time, serialization, cloning, ledger accuracy, repeated-build behaviour and nume
 | File | Change |
 | --- | --- |
 | `g4/contract.ts` | `freezeContract` builds clones with key-ordered object spread instead of dynamic property stores, so large contract records keep fast properties instead of V8 dictionary mode; validation, deep clone, freezing and symbol rejection are unchanged. New `freezeOwned` validates and freezes a graph created inside the boundary in place, preserves shared immutable subtrees and rejects symbols, accessors, borrowed buffers and mutable collections. |
-| `g4/receiver-coverage.ts` | Shares chart objects, chart keys, canonical domain keys and empty child arrays across cells; interns `[u,v]` points through `PointPool`; stores full-cell coverage sources without duplicate per-cell runtime sources; builds `cellById` lazily; freezes owned mesh graphs in place and replaces frozen cells only when a value changed during refinement; uses exact singleton fragment arrays instead of push-grown intermediate arrays; adds calibrated `receiverMeshAccountedBytes` and uses it for `mesh.estimatedBytes`; refines default full-cell meshes without mutating a prior frozen mesh. |
-| `g4/receiver-v1-geometry.ts` | Hoists shared chart/domain/key objects; removes the per-cell `polygon` array and uses exact rectangle/subdivision area for full-chart cells; adds `subdivideRect` and full-child fast paths; freezes owned `patchBindings`, `summaries` and `solids` with `freezeOwned`; uses a `Map` for base patch keys and one loop for `leafPatchKeys`; preserves canonical `linkId`, receiver identity and transport semantics. |
-| `tests/lib/render/g4/receiver-compaction-invariants.test.ts` | New 5-test regression suite for in-place owned freezing/shared subtrees, large-record contract cloning, shared charts/keys/points/empty child lists, calibrated accounting of shared vs distinct graphs, and repeated refinement without mutating frozen prior meshes. |
+| `g4/receiver-coverage.ts` | Shares chart objects, chart keys, canonical domain keys and empty child arrays across cells; interns `[u,v]` points through `PointPool`; stores full-cell coverage sources without duplicate per-cell runtime sources; builds `cellById` lazily; freezes owned mesh graphs in place and replaces frozen cells only when a value changed during refinement; uses exact singleton fragment arrays instead of push-grown intermediate arrays; adds calibrated `receiverMeshAccountedBytes` (and generic `plainDataAccountedBytes`) and uses it for `mesh.estimatedBytes`; validates optional supplied `chartKey` against the leaf chart identity; refines default full-cell meshes without mutating a prior frozen mesh. |
+| `g4/receiver-v1-geometry.ts` | Hoists shared chart/domain/key objects; removes the per-cell `polygon` array and uses exact rectangle/subdivision area for full-chart cells; adds `subdivideRect` and full-child fast paths; freezes owned `patchBindings`, `summaries` and `solids` with `freezeOwned`; uses a `Map` for base patch keys and one loop for `leafPatchKeys`; exposes accounted wrapper and total receiver bytes (`wrapperAccountedBytes`, `accountedBytes`); preserves canonical `linkId`, receiver identity and transport semantics. |
+| `g4/caustic-producer.ts` | `CausticMemoryReport` reports accounted receiver `receiverMeshBytes`, `receiverWrapperBytes` and `receiverAccountedBytes`; no scoring, reconstruction or withholding policy changes. |
+| `g4/receiver-progressive.ts` | Optional `wrapperBytes` is charged with the mesh in `estimateProgressiveSessionBytes` (`breakdown.wrapper`, metadata bytes) and in the progressive session capacity/ownership plan before allocation. |
+| `g4/contract.ts` | `freezeContract` and `freezeOwned` share the same builtin, circular, accessor and plain-object validator helpers while preserving their clone vs in-place semantics. |
+| `tests/lib/render/g4/receiver-compaction-invariants.test.ts` | New 7-test regression suite for in-place owned freezing/shared subtrees, shared validator rules, large-record contract cloning, shared charts/keys/points/empty child lists, calibrated shape accounting (including shared objects/strings/heap numbers), optional `chartKey` rejection, and repeated refinement without mutating frozen prior meshes. |
 | `tests/lib/render/g4/stage-2b-qualification.test.ts` | Expected 1,600-cell receiver estimate updated from `811520` to `2975531` B for the calibrated model. |
+| `tests/e2e/g4-stage-6b-ws5-inventory/*`, `tests/lib/render/g4/ws5-inventory/*` | Inventory, heap attribution and field-parity runners; measurement helpers split into `measure-common.ts`, `receiver-measure.ts` and `production-measure.ts` (re-exported by `measure.ts`). |
 
 No WS3 residency/publication interface, WS4a lifecycle/cache, reconstruction mathematics,
 optical tolerance, transport contract or test gate was changed. The receiver estimator and
@@ -37,10 +41,15 @@ with a calibrated V8 heap-shape count: plain object header 24 B plus 8 B/slot; J
 including backing header plus 8 B/element; latin1/UTF-16 string header 22 B plus character
 bytes; non-Smi number 16 B HeapNumber; more than 1,024 keys adds a 40 B/key property
 dictionary allowance. Each reachable object and each distinct string value is counted once,
-so shared charts, keys, points, fragments and parent lists are charged once. The estimate
-covers the receiver mesh object graph only. It excludes the V8 `WeakMap` refinement runtime,
-wrapper objects (`patchBindings`, `leafPatchKeys`, `summaries`, `solids`), allocator
-fragmentation and GC headroom; observed physical amplification is reported separately.
+so shared charts, keys, points, fragments and parent lists are charged once. The same
+`plainDataAccountedBytes` model accounts the geometry wrapper (`patchBindings`,
+`leafPatchKeys`, `summaries`, `solids`): `buildV1ReceiverGeometry` returns
+`wrapperAccountedBytes` (incremental to the mesh) and `accountedBytes` (mesh + wrapper),
+`CausticMemoryReport` reports `receiverMeshBytes`, `receiverWrapperBytes` and
+`receiverAccountedBytes`, and `estimateProgressiveSessionBytes`/session options accept
+`wrapperBytes` and charge it in `breakdown.wrapper`. The model excludes the V8 `WeakMap`
+refinement runtime, allocator fragmentation and GC headroom; observed physical
+amplification is reported separately.
 
 WS3 was already merged at baseline. The existing inline `CausticPublication` witness remains
 for qualification paths; the production worker path uses a resident-generation descriptor
@@ -106,8 +115,10 @@ Other measured receiver rows:
   Grand Hall 0.5 m 199.38→199.39 before (+17,616) and 72.90→72.91 after (+7,664);
   Exhibition prod. 56.43→56.42 before (-8,248) and 20.43→20.42 after (-1,600);
   Exhibition `noDielectric` prod. 56.34→56.34 before (-6,800) and 20.42→20.42 after
-  (-5,904). Maximum post-release deltas stay below 0.1 MiB (0 for Grand Hall and both
-  Exhibition controls), and all five cycles per scene succeed with the same leaf count.
+  (-5,904). After the change, maximum post-release deltas stay below 0.1 MiB (0 for Grand
+  Hall and Exhibition `noDielectric`, 2,032 B for Exhibition full), compared with up to
+  0.15 MiB before (Cabinet 152,704 B and Hall 152,872 B), and all five cycles per scene
+  succeed with the same leaf count.
 - **Post-build heap without GC** (transient allocation pressure, not peak): Cabinet 31.25 mm
   456.74 → 210.07 MiB; Cabinet prod. 44.86 → 38.79 MiB; Hall prod. 68.85 → 24.93 MiB; Hall
   unconstrained 229.83 → 103.27 MiB; Grand Hall 0.5 m 441.45 → 185.04 MiB; Grand Hall 0.25 m
@@ -132,7 +143,7 @@ Other measured receiver rows:
 
 | V8 node type | Before delta | After delta | Main cause removed |
 | --- | ---: | ---: | --- |
-| array | 86.24 MiB | 9.94 MiB | `array:(object properties)` 54.34 → 1.50 MiB and push-grown elements arrays 28.63 → 8.44 MiB. Dynamic property assignment inside `freezeContract` pushed large records into dictionary/out-of-object property arrays; per-cell pushing of points, fragments, neighbor lists and child arrays grew many small arrays. |
+| array | 86.24 MiB | 9.94 MiB | `array:(object properties)` 53.06 → 1.50 MiB and push-grown elements arrays 27.96 → 8.44 MiB. Dynamic property assignment inside `freezeContract` pushed large records into dictionary/out-of-object property arrays; per-cell pushing of points, fragments, neighbor lists and child arrays grew many small arrays. |
 | object | 35.90 MiB | 25.90 MiB | Per-cell duplicate `polygon`, duplicated chart objects and duplicated coverage source records (and wrapper clones). After the change, `object:Object` is 19.25 MiB (from 13.09 MiB) because fast properties now live in-object instead of in property arrays, while total object bytes still fall by 10 MiB. |
 | number | 23.49 MiB | 10.71 MiB | Boxed HeapNumbers for non-Smi coordinates/areas held in property/element arrays. Shared interned points and removed polygons eliminate most duplicates; remaining HeapNumbers are canonical cell/link numeric fields. |
 | string | 18.72 MiB | 7.68 MiB | `linkId` long strings 15.65 → 6.63 MiB and per-cell `v1-domain` strings 2.00 MiB + 0.06 MiB removed by sharing. Remaining cost is canonical `linkId` strings (about 67,018 strings / 6.63 MiB) plus short field keys. |
@@ -143,10 +154,12 @@ The remaining 54.95 MiB mesh at 31.25 mm is dominated by the contract-required r
 structure: plain cell/link/neighbor objects (about 19 MiB), boxed numeric values (about
 10.7 MiB), array backing/element stores (about 9.9 MiB) and Array objects (about 6.6 MiB),
 canonical link strings (about 6.6 MiB), and other strings/shapes (about 1.2 MiB). The
-calibrated mesh model accounts 54.30 MiB, matching observed mesh retention at 1.01×. The wrapper is separate: 30.0–30.4 MiB for the 23,881–76,862
-leaf Grand Hall meshes and 7.6 MiB for Exhibition (large `leafPatchKeys` and binding
-structures), versus 1.4–1.6 MiB for Cabinet and 1.35 MiB for Hall. `mesh.estimatedBytes` does
-not include the wrapper; WS5 admission must add it explicitly or share the wrapper's mapping.
+calibrated mesh model accounts 54.30 MiB, matching observed mesh retention at 1.01×. The wrapper is separate: after the change it is 30.0–30.4 MiB for the 23,881–76,862
+leaf Grand Hall meshes (37.2–38.5 MiB before) and 7.6 MiB for Exhibition (9.6–10.1 MiB
+before) because of large `leafPatchKeys` and binding structures, versus 0.14–1.61 MiB for
+Cabinet and 1.35–1.44 MiB for Hall. `mesh.estimatedBytes` stays mesh-only; the geometry
+result, producer memory report and progressive session estimate now expose and charge the
+accounted wrapper separately (see §1.2 and §5.1).
 The contract-forced canonical `linkId` string identity was kept; replacing it with indexed
 storage would change receiver identity contracts and is left to a coordinated WS5/WS4a
 decision if the value curves justify it.
@@ -332,7 +345,7 @@ the PR):
 npm run check
 npm run check:docs
 npx vitest run --mode arch apps/editor/tests/arch
-cd apps/editor && npx vitest run tests/lib/render/g4/receiver-compaction-invariants.test.ts \
+(cd apps/editor && npx vitest run tests/lib/render/g4/receiver-compaction-invariants.test.ts \
   tests/lib/render/g4/stage-2b-qualification.test.ts \
   tests/lib/render/g4/stage-3c-publication.test.ts \
   tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts \
@@ -340,7 +353,7 @@ cd apps/editor && npx vitest run tests/lib/render/g4/receiver-compaction-invaria
   tests/lib/render/g4/receiver-coverage-and-pilots.test.ts \
   tests/lib/render/g4/receiver-rebin-and-integration.test.ts \
   tests/lib/render/g4/receiver-reconstruction.test.ts \
-  tests/lib/render/g4/domain-and-primitives.test.ts
+  tests/lib/render/g4/domain-and-primitives.test.ts)
 ```
 
 Result: `npm run check` reports 0 errors (17 pre-existing warnings), `npm run check:docs`

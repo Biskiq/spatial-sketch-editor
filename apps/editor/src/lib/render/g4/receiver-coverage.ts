@@ -311,21 +311,22 @@ function isSmiNumber(value: number): boolean {
 }
 
 /**
- * Accounted structural bytes of one receiver mesh (retained V8 object graph).
+ * Accounted structural bytes of a plain owned data graph (retained V8 shapes).
  *
  * Counts each reachable object/array once, its slots and backing, each
  * non-Smi heap number, and each distinct string value once. The model is
  * calibrated to measured heap-snapshot node sizes on the WS5 host and replaces
  * the former fixed 320-byte cell model, which understated the retained graph
- * by about an order of magnitude. It excludes the WeakMap refinement runtime,
+ * by about an order of magnitude. It excludes WeakMap runtime entries,
  * allocator fragmentation and GC headroom; the WS5 inventory probe reports
  * observed physical amplification separately.
  */
-export function receiverMeshAccountedBytes(mesh: ReceiverMesh): number {
+export function plainDataAccountedBytes(value: unknown): number {
 	const seenObjects = new WeakSet<object>();
 	const seenStrings = new Set<string>();
 	let bytes = 0;
-	const visit = (value: unknown): void => {
+	const visit = (item: unknown): void => {
+		const value = item;
 		if (value === null || value === undefined) return;
 		const kind = typeof value;
 		if (kind === 'string') {
@@ -356,8 +357,13 @@ export function receiverMeshAccountedBytes(mesh: ReceiverMesh): number {
 			(keys.length > 1024 ? keys.length * ACCOUNT_DICTIONARY_PROPERTY_BYTES : 0);
 		for (const key of keys) visit(record[key]);
 	};
-	visit(mesh);
+	visit(value);
 	return bytes;
+}
+
+/** Accounted structural bytes of one receiver mesh (retained V8 object graph). */
+export function receiverMeshAccountedBytes(mesh: ReceiverMesh): number {
+	return plainDataAccountedBytes(mesh);
 }
 
 export function isRegisteredReceiverMesh(value: unknown): value is ReceiverMesh {
@@ -925,10 +931,7 @@ function buildMeshFromCells(
 	};
 	draft.estimatedBytes = receiverMeshAccountedBytes(draft as unknown as ReceiverMesh);
 	const mesh = freezeOwned(draft) as ReceiverMesh;
-	const retainedSources = new Map<string, CoverageSource>();
-	for (const [id, source] of meta.sourceByBaseCellId) {
-		if (source.kind !== 'full-cell') retainedSources.set(id, source);
-	}
+	const retainedSources = new Map(meta.sourceByBaseCellId);
 	REGISTERED_MESHES.set(mesh, {
 		cells: mesh.cells,
 		cellById: null,
@@ -1012,6 +1015,44 @@ export function createReceiverMesh(input: ReceiverMeshBuildInput): ReceiverMeshB
 	const excludedLeafIds: string[] = [];
 	const warnings: string[] = [];
 	const seenLeafIds = new Set<string>();
+	const chartKeySignatures = new Map<
+		string,
+		{
+			readonly domainKey: string;
+			readonly occurrencePath: string;
+			readonly side: DomainLeaf['side'];
+			readonly component: string;
+			readonly chart: LeafChartDomain;
+		}
+	>();
+	const sameChartKeyInputs = (
+		cached: {
+			readonly domainKey: string;
+			readonly occurrencePath: string;
+			readonly side: DomainLeaf['side'];
+			readonly component: string;
+			readonly chart: LeafChartDomain;
+		},
+		leaf: DomainLeaf,
+	): boolean => {
+		if (
+			cached.domainKey !== leaf.domainKey ||
+			cached.occurrencePath !== leaf.occurrencePath ||
+			cached.side !== leaf.side ||
+			cached.component !== leaf.component ||
+			cached.chart.kind !== leaf.chart.kind
+		)
+			return false;
+		if (cached.chart.kind === 's1-chart' && leaf.chart.kind === 's1-chart')
+			return cached.chart.chartId === leaf.chart.chartId;
+		if (cached.chart.kind === 'triangle-barycentric' && leaf.chart.kind === 'triangle-barycentric')
+			return (
+				cached.chart.activeRange === leaf.chart.activeRange &&
+				cached.chart.group === leaf.chart.group &&
+				cached.chart.triangle === leaf.chart.triangle
+			);
+		return false;
+	};
 	for (const spec of input.cells) {
 		const leaf = spec.leaf;
 		if (seenLeafIds.has(leaf.leafId))
@@ -1021,6 +1062,31 @@ export function createReceiverMesh(input: ReceiverMeshBuildInput): ReceiverMeshB
 				message: `Duplicate receiver leaf id ${leaf.leafId}.`,
 			};
 		seenLeafIds.add(leaf.leafId);
+		if (spec.chartKey !== undefined) {
+			const cached = chartKeySignatures.get(spec.chartKey);
+			if (cached) {
+				if (!sameChartKeyInputs(cached, leaf))
+					return {
+						ok: false,
+						reason: 'chart-key-mismatch',
+						message: `Leaf ${leaf.leafId} chartKey does not match its chart identity.`,
+					};
+			} else if (spec.chartKey !== chartKeyOfLeaf(leaf)) {
+				return {
+					ok: false,
+					reason: 'chart-key-mismatch',
+					message: `Leaf ${leaf.leafId} chartKey does not match its chart identity.`,
+				};
+			} else {
+				chartKeySignatures.set(spec.chartKey, {
+					domainKey: leaf.domainKey,
+					occurrencePath: leaf.occurrencePath,
+					side: leaf.side,
+					component: leaf.component,
+					chart: leaf.chart,
+				});
+			}
+		}
 		if (!isSupportedLeaf(leaf)) {
 			excludedLeafIds.push(leaf.leafId);
 			continue;
@@ -1046,7 +1112,7 @@ export function createReceiverMesh(input: ReceiverMeshBuildInput): ReceiverMeshB
 			reason: 'empty-mesh',
 			message: 'No supported positive-area receiver cells remain after coverage reconciliation.',
 		};
-			const mesh = buildMeshFromCells(
+	const mesh = buildMeshFromCells(
 		baseCells,
 		{
 			partitionGeneration: input.partitionGeneration,

@@ -12,6 +12,7 @@
  *     tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts \
  *     docs/qa/g4-stage-6b/ws5-inventory/heap-attribution-after.json
  */
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -28,6 +29,17 @@ const settle = (): void => {
 const cellSizeM = Number(process.env.WS5_CELL_SIZE_M ?? 0.03125);
 const outFile = resolve(process.argv[2] ?? 'heap-attribution.json');
 const temp = mkdtempSync(join(tmpdir(), 'ws5-heap-'));
+
+function git(args: readonly string[]): string | null {
+	try {
+		return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+	} catch {
+		return null;
+	}
+}
+const commit = process.env.WS5_GIT_COMMIT ?? git(['rev-parse', 'HEAD']);
+const branch = process.env.WS5_GIT_BRANCH ?? git(['branch', '--show-current']);
+const dirty = git(['status', '--porcelain', '--untracked-files=no']);
 
 function buildMesh(scene: Awaited<ReturnType<typeof mirrorScene>>['world']['scene']): ReceiverMesh {
 	const built = buildV1ReceiverGeometry({
@@ -120,6 +132,13 @@ topNameDeltas.sort((x, y) => y[1].KiB - x[1].KiB);
 const report = {
 	contract: 'g4-stage-6b-ws5-heap-attribution/v1',
 	generatedAt: new Date().toISOString(),
+	provenance: {
+		commit,
+		branch,
+		trackedSourceDirty: dirty === null ? null : dirty.length > 0,
+		command:
+			'NODE_OPTIONS=--expose-gc --max-old-space-size=6144 vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts',
+	},
 	fixture: 'Cabinet (Stage 6a mirror fixture), receiver mesh only (wrapper dropped), patched 0.5 m, cell 0.03125 m',
 	cellSizeM,
 	totals: {

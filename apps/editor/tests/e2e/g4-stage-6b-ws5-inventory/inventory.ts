@@ -46,54 +46,53 @@ const MAX_LEAVES = 8192;
 function config(
 	label: string,
 	cellSizeM: number,
-	options: { maxLeaves?: number | null; production?: boolean } = {},
+	options: { maxLeaves?: number | null } = {},
 ): ReceiverBuildConfig {
 	return {
 		label,
 		patchSizeM: PATCH,
 		cellSizeM,
 		maxLeaves: options.maxLeaves === undefined ? MAX_LEAVES : options.maxLeaves,
-		production: options.production ?? true,
 	};
 }
 
 const RECEIVER_CONFIGS: Record<InventoryScene, readonly ReceiverBuildConfig[]> = {
 	cabinet: [
-		config('cabinet-production-0.125m', 0.125, { production: true }),
-		config('cabinet-ws6-0.03125m', 0.03125, { maxLeaves: null, production: false }),
+		config('cabinet-production-0.125m', 0.125),
+		config('cabinet-ws6-0.03125m', 0.03125, { maxLeaves: null }),
 	],
 	hall: [
 		config('hall-budget-0.125m', 0.125),
-		config('hall-production-0.25m', 0.25, { production: true }),
-		config('hall-unconstrained-0.125m', 0.125, { maxLeaves: null, production: false }),
+		config('hall-production-0.25m', 0.25),
+		config('hall-unconstrained-0.125m', 0.125, { maxLeaves: null }),
 	],
 	'grand-hall': [
 		config('grand-hall-budget-0.125m', 0.125),
 		config('grand-hall-budget-0.25m', 0.25),
 		config('grand-hall-budget-0.5m', 0.5),
-		config('grand-hall-unconstrained-0.5m', 0.5, { maxLeaves: null, production: false }),
-		config('grand-hall-unconstrained-0.25m', 0.25, { maxLeaves: null, production: false }),
+		config('grand-hall-unconstrained-0.5m', 0.5, { maxLeaves: null }),
+		config('grand-hall-unconstrained-0.25m', 0.25, { maxLeaves: null }),
 	],
 	'exhibition-full': [
 		config('exhibition-budget-0.125m', 0.125),
 		config('exhibition-budget-0.25m', 0.25),
-		config('exhibition-production-0.5m', 0.5, { production: true }),
-		config('exhibition-unconstrained-0.125m', 0.125, { maxLeaves: null, production: false }),
+		config('exhibition-production-0.5m', 0.5),
+		config('exhibition-unconstrained-0.125m', 0.125, { maxLeaves: null }),
 	],
 	'exhibition-no-dielectric': [
 		config('exhibition-nd-budget-0.125m', 0.125),
 		config('exhibition-nd-budget-0.25m', 0.25),
-		config('exhibition-nd-production-0.5m', 0.5, { production: true }),
-		config('exhibition-nd-unconstrained-0.125m', 0.125, { maxLeaves: null, production: false }),
+		config('exhibition-nd-production-0.5m', 0.5),
+		config('exhibition-nd-unconstrained-0.125m', 0.125, { maxLeaves: null }),
 	],
 };
 
 const REPEAT_CONFIG: Record<InventoryScene, ReceiverBuildConfig> = {
-	cabinet: config('cabinet-production-0.125m', 0.125, { production: true }),
-	hall: config('hall-production-0.25m', 0.25, { production: true }),
-	'grand-hall': config('grand-hall-unconstrained-0.5m', 0.5, { maxLeaves: null, production: false }),
-	'exhibition-full': config('exhibition-production-0.5m', 0.5, { production: true }),
-	'exhibition-no-dielectric': config('exhibition-nd-production-0.5m', 0.5, { production: true }),
+	cabinet: config('cabinet-production-0.125m', 0.125),
+	hall: config('hall-production-0.25m', 0.25),
+	'grand-hall': config('grand-hall-unconstrained-0.5m', 0.5, { maxLeaves: null }),
+	'exhibition-full': config('exhibition-production-0.5m', 0.5),
+	'exhibition-no-dielectric': config('exhibition-nd-production-0.5m', 0.5),
 };
 
 async function buildFixture(scene: InventoryScene): Promise<ProductionFixture> {
