@@ -1126,7 +1126,7 @@ export async function produceCaustic(
 					const sliceElapsed = performance.now() - sliceStarted;
 					sliceClock.endUnit();
 					// C18: keep forward slices comfortably under 4 ms soft / 16 ms watchdog.
-					const maxAdaptiveSlice = Math.min(32, Math.max(4, budget.sliceRoots));
+					const maxAdaptiveSlice = Math.min(16, Math.max(4, budget.sliceRoots));
 					if (sliceElapsed > 4 && adaptiveSlice > 4) {
 						adaptiveSlice = Math.max(4, Math.floor(adaptiveSlice / 2));
 					} else if (sliceElapsed < 2 && adaptiveSlice < maxAdaptiveSlice) {

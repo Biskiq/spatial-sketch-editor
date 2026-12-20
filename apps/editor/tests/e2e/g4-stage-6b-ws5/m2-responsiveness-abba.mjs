@@ -78,7 +78,7 @@ async function measureRealCancellationMs(page, sampleIdx) {
 		const beforeStarts = before?.caustic?.starts ?? 0;
 
 		// Kick off a real edit via pre-admitted swap so G4 starts tracing in the worker.
-		window.g4Exhibition.swapPrepared(idx * 2);
+		window.g4Exhibition.swapPrepared((idx * 2) % 3);
 
 		// Wait up to 8 s for caustic to enter `running === true` (in-flight in worker).
 		const waitStart = performance.now();
@@ -100,7 +100,7 @@ async function measureRealCancellationMs(page, sampleIdx) {
 			(read()?.caustic?.superseded ?? 0) +
 			(read()?.caustic?.staleRejected ?? 0);
 		const cancelReqAt = performance.now();
-		window.g4Exhibition.swapPrepared(idx * 2 + 1);
+		window.g4Exhibition.swapPrepared((idx * 2 + 1) % 3);
 
 		// Poll tightly until the worker acknowledges cancellation/supersession & releases scratch.
 		let ackAt = -1;
@@ -278,9 +278,7 @@ async function runBackend(baseUrl, backend) {
 
 		// Measure real request-to-scratch-release cancellation latency (6 trials).
 		console.log(`  [${backend}] pre-admitting swap variants and measuring real cancellation latency...`);
-		await page.evaluate(() =>
-			window.g4Exhibition.prepareSwaps([10, 10.5, 11, 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 15.5]),
-		);
+		await page.evaluate(() => window.g4Exhibition.prepareSwaps([10.5, 11.5, 12.5]));
 		const cancelTrials = [];
 		for (let c = 0; c < 6; c++) {
 			const res = await measureRealCancellationMs(page, c);

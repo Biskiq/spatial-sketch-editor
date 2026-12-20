@@ -460,7 +460,12 @@ export function createCausticController(options: {
 		const targetRoots =
 			degradedBudget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
 		const useProgressive = options.progressive ?? targetRoots >= 1024;
-		const stages = useProgressive ? progressiveRootStages(targetRoots) : [targetRoots];
+		// Two-stage progressive schedule (first-valid at 12.5% -> settled refinement at 100%)
+		// avoids redundant intermediate full re-traces while preserving fast edit-to-light
+		// and rank 5a -> 5b WRR + dual-slot atomic swap.
+		const stages = useProgressive
+			? [progressiveRootStages(targetRoots)[0]!, targetRoots]
+			: [targetRoots];
 		const runStage = (stageIndex: number): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
 			const stageRoots = stages[stageIndex]!;
