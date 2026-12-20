@@ -1088,7 +1088,10 @@ export async function produceCaustic(
 			};
 			for (let r = 0; r < budget.replicates; r++) {
 				const replicateId = `r${r}`;
-				let adaptiveSlice = Math.max(32, budget.sliceRoots);
+				// C18: start at the smallest deterministic root range (32) and ramp up
+				// only when a range finishes well below softBudgetMs, so the first slice
+				// on a complex scene never spikes past the 16 ms watchdog.
+				let adaptiveSlice = Math.min(32, Math.max(1, budget.sliceRoots));
 				for (let first = 0; first < budget.rootsPerReplicate; ) {
 					if (halted()) return cancelled();
 					const count = Math.min(adaptiveSlice, budget.rootsPerReplicate - first);

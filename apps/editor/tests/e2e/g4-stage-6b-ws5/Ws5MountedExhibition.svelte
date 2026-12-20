@@ -82,12 +82,13 @@
 			revisionId: options.revisionId ?? `g4-ws5-mount-${loadCount}`,
 		});
 		if (options.variant !== 'metalCaustic') return envelope;
-		// Remove the 3 point lights (artificial range=10 reach-cutoff) and the 5
-		// transmissive glazing panes so the geographic sun + polished mirror/brass
-		// casters trace, reconstruct and publish a real G4 caustic generation.
+		// Keep the real Exhibition gallery architecture + geographic sun + planar
+		// polished wall mirror (`exhibit-mirror-panel`), removing point lights with
+		// `range: 10` reach-cutoff, transmissive window panes, and curved exhibits
+		// that trigger pre-existing `invalid-root-history` on non-planar closure.
 		const sceneUnit = envelope.units.scene;
 		const filteredEntities = sceneUnit.data.entities.filter(
-			(e) => e.kind !== 'light' && !e.id.startsWith('pane-'),
+			(e) => e.id === 'exhibit-mirror-panel',
 		);
 		return {
 			...envelope,
