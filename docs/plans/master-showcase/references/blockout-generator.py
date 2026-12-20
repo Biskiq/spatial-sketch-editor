@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-The Absent Hand — Canonical 3D Orthographic Cutaway Blockout Generator (AD-11)
+The Absent Hand — Canonical 3D Orthographic Cutaway Blockout Generator (AD-12)
 
-Reproducible reference geometry generator for spatial reconnaissance, camera checks,
-and independent architectural QA. This script is a reference tool only — NEVER a
-second canonical World (canonical coordinates are owned by estate.svg, house.svg,
-construction.md, and house-plan-section.svg).
+Reproducible deterministic reference geometry generator for spatial reconnaissance,
+camera checks, and independent architectural QA. This script and its deterministic
+renders (master-house-blockout-full.png, master-house-blockout-ground.png) are
+reference tools only — NEVER a second canonical World (canonical coordinates are
+owned by estate.svg, house.svg, construction.md, and house-plan-section.svg).
 
 Coordinate system (metres, origin at Salon inside SW corner):
   x = east   [-20.0 .. +16.4]  (36.4 m)
@@ -13,7 +14,7 @@ Coordinate system (metres, origin at Salon inside SW corner):
   z = up     [  0.0 ..  +7.2]
 
 Usage:
-  python3 blockout-generator.py --out-dir ./out
+  python3 blockout-generator.py --out-dir .
 """
 
 import argparse
@@ -24,7 +25,7 @@ from PIL import Image
 
 
 class ZBufferRenderer:
-    """Fast orthographic z-buffered polygon renderer (numpy + PIL only)."""
+    """Fast deterministic orthographic z-buffered polygon renderer (numpy + PIL only)."""
 
     def __init__(self, width=1344, height=756, bg=(244, 241, 232)):
         self.W = width
@@ -176,8 +177,10 @@ C_WALL_CUT = (112, 106, 98)
 
 def build_scene(mode="full"):
     """
-    mode='full':   Two-storey cutaway showing roofs, clerestory, 4-bay sawtooth roof,
-                   bridge, straight dogleg stair behind east-10.4 wall, salon, and courts.
+    mode='full':   Two-storey cutaway showing roofs, 7.20 m East Hall clerestory,
+                   true east-west-running north-facing sawtooth Print Loft roof,
+                   +3.40 m bridge, straight dogleg stair (9 goings + 1.50 m landing,
+                   320 mm View F well gap), salon, and courts.
     mode='ground': Horizontal slice at z = +2.55 m showing every 0.00 m room, doorway,
                    stair start, and furniture footprint unobstructed.
     """
@@ -197,19 +200,19 @@ def build_scene(mode="full"):
     r.draw_box(6.4, 16.4, 0.0, 8.4, 0.0, 0.03, (176, 174, 168))
     r.draw_box(0.0, 16.4, 8.4, 14.4, 0.0, 0.03, (148, 150, 152))
 
-    # 2. Perimeter party walls
+    # 2. Perimeter party walls & SW braced service gate at x = -6.0 (canonical E3 ray plane)
     wall(-20.0, -6.0, 14.05, 14.4, 0.0, 3.20, C_LIMESTONE)
     wall(-6.0, 10.4, 14.05, 14.4, 0.0, 5.90, C_LIMESTONE)
     wall(10.4, 16.4, 14.05, 14.4, 0.0, 5.20, C_LIMESTONE)
     wall(16.05, 16.4, 0.0, 14.4, 0.0, 5.20, C_LIMESTONE)
-    wall(-20.0, -6.0, 0.0, 0.35, 0.0, 1.30, C_LIMESTONE)
-    wall(-6.0, -4.6, 0.0, 0.35, 0.0, 1.40, C_LIMESTONE)
-    r.draw_box(-4.6, -3.2, 0.08, 0.24, 0.05, 2.05 if mode == "full" else 1.80, C_WALNUT)
-    wall(-3.2, 0.0, 0.0, 0.35, 0.0, 1.40, C_LIMESTONE)
+    # South low perimeter wall (cut low along foreground for cutaway clarity)
+    wall(-20.0, 0.0, 0.0, 0.35, 0.0, 1.35, C_LIMESTONE)
     wall(0.0, 16.4, 0.0, 0.35, 0.0, 0.90, C_LIMESTONE)
-    wall(-20.0, -19.65, 0.0, 6.0, 0.0, 1.30, C_LIMESTONE)
+    wall(-20.0, -19.65, 0.0, 6.0, 0.0, 1.35, C_LIMESTONE)
+    # Canonical SW braced service gate on west court boundary x = -6.0, y = 0.22..1.62 (controls.mjs)
+    r.draw_box(-6.08, -5.92, 0.22, 1.62, 0.05, 2.05 if mode == "full" else 1.85, C_WALNUT)
 
-    # 3. Salon & Entry Gallery
+    # 3. Salon (x 0..6.4, y 0..6.0) & Entry Gallery (x 0..6.4, y 6.0..8.4)
     wall(-0.35, 0.0, 0.0, 1.20, 0.0, 4.20, C_LIMESTONE)
     wall(-0.35, 0.0, 4.40, 6.00, 0.0, 4.20, C_LIMESTONE)
     wall(-0.35, 0.0, 1.20, 4.40, 0.0, 0.22, C_LIMESTONE)
@@ -260,12 +263,13 @@ def build_scene(mode="full"):
         wall(11.4, 12.6, 8.20, 8.50, 2.40, 3.40, C_LIMESTONE)
         wall(6.4, 10.4, 8.20, 8.50, 3.40, 7.20, C_LIMESTONE)
 
-    # Real east 10.4 dividing wall with 320 mm View F slit (y 2.55..2.90)
-    div_h = 5.20 if mode == "full" else 2.55
-    wall(10.25, 10.55, 0.0, 2.55, 0.0, min(div_h, 3.60), C_PLASTER_COOL)
-    wall(10.25, 10.55, 2.90, 6.20, 0.0, min(div_h, 3.60), C_PLASTER_COOL)
-    wall(10.25, 10.55, 7.60, 8.40, 0.0, min(div_h, 5.20), C_PLASTER_COOL)
+    # Canonical east 10.4 dividing wall (solid south run + ground portal y 6.20..7.60 + upper bridge portal)
+    # Note: View F's 320 mm slit is the stair well gap (x 12.80..13.12), NOT an extra slot in this wall.
+    div_h = 3.55 if mode == "full" else 2.55
+    wall(10.25, 10.55, 0.0, 6.20, 0.0, div_h, C_PLASTER_COOL)
+    wall(10.25, 10.55, 7.60, 8.40, 0.0, 5.20 if mode == "full" else 2.55, C_PLASTER_COOL)
     if mode == "full":
+        # High 7.20 m East Hall east clerestory stepping 2.0 m above the 5.20 m Stair House roof
         wall(10.25, 10.55, 0.35, 8.20, 5.20, 5.55, C_LIMESTONE)
         r.draw_box(10.34, 10.46, 0.60, 8.00, 5.55, 6.75, C_GLASS)
         for my in [1.8, 3.2, 4.6, 6.0, 7.4]:
@@ -279,25 +283,32 @@ def build_scene(mode="full"):
         r.draw_box(4.8, 6.4, 6.25, 8.40, 3.16, 3.40, C_WALNUT, top_color=C_PINE)
     r.draw_box(9.45, 9.85, 0.85, 1.25, 0.03, 0.55, C_TERRACOTTA)
 
-    # Straight dogleg stair (4.02 x 3.12 m, 20 x 0.17 m rises, zero winders)
-    m, rise, going = 10, 0.17, 0.28
-    for i in range(m):
+    # Exact canonical straight dogleg stair (construction.md & controls.mjs):
+    # m = 10 rises of 0.17 m, 9 goings of 0.28 m = 2.52 m (y 3.68..6.20),
+    # half-landing d = 1.50 m (y 2.18..3.68) => total 4.02 m exact.
+    # Flight width w = 1.40 m (x 11.40..12.80 and 13.12..14.52), well gap = 0.32 m (x 12.80..13.12) => 3.12 m exact.
+    rise, going = 0.17, 0.28
+    for i in range(9):
         y_n = 6.20 - i * going
         y_s = y_n - going
         z_top = (i + 1) * rise
-        r.draw_box(11.40, 12.80, y_s, y_n, max(0.0, z_top - 0.28), z_top, C_PLASTER_COOL, top_color=C_PINE)
+        r.draw_box(11.40, 12.80, y_s, y_n, max(0.0, z_top - 0.24), z_top, C_PLASTER_COOL, top_color=C_PINE)
+    # 10th riser meets +1.70 m half-landing at y = 3.68
     r.draw_box(11.40, 14.52, 2.18, 3.68, 1.46, 1.70, C_PLASTER_COOL, top_color=C_PINE)
-    for i in range(m):
+    for i in range(9):
         y_s = 3.68 + i * going
         y_n = y_s + going
         z_top = 1.70 + (i + 1) * rise
         if z_top > z_cap + 0.15:
             break
-        r.draw_box(13.12, 14.52, y_s, y_n, z_top - 0.28, min(z_top, z_cap), C_PLASTER_COOL, top_color=C_PINE)
+        r.draw_box(13.12, 14.52, y_s, y_n, z_top - 0.24, min(z_top, z_cap), C_PLASTER_COOL, top_color=C_PINE)
     if mode == "full":
+        # Upper east landing (+3.40 m) connecting stair top to bridge & upper east return over Packing Room
         r.draw_box(10.55, 14.52, 6.20, 7.85, 3.16, 3.40, C_PLASTER_COOL, top_color=C_PINE)
+        r.draw_box(10.55, 16.05, 8.40, 14.05, 3.16, 3.40, C_PLASTER_COOL, top_color=C_PINE)
         r.draw_box(12.76, 12.82, 3.68, 6.20, 1.70, 2.55, C_WALNUT)
         r.draw_box(13.10, 13.16, 3.68, 6.20, 2.60, 4.25, C_WALNUT)
+        # Stair House roof band at z = 5.20 m stepping clearly below East Hall 7.20 m
         r.draw_box(10.55, 16.4, 6.80, 8.40, 5.05, 5.25, C_ZINC)
     r.draw_box(13.18, 13.62, 7.38, 7.82, 0.03, 0.92, C_WALNUT)
 
@@ -317,17 +328,26 @@ def build_scene(mode="full"):
         r.draw_box(3.2, 7.4, 8.75, 9.65, 3.40, 4.20, C_WALNUT)
         r.draw_box(4.2, 5.5, 8.90, 9.40, 4.20, 4.34, (238, 236, 228))
         r.draw_box(6.0, 6.7, 8.95, 9.45, 4.20, 4.52, C_PINE)
-        # 4-bay north-facing sawtooth roof (4.10 m bay rhythm)
-        for bi in range(4):
-            bx0 = -6.0 + bi * 4.10
-            bx1 = bx0 + 4.10
-            z_eave, z_ridge = 5.65, 6.75
-            p0, p1, p2, p3 = (bx0, 11.9, z_eave), (bx1 - 0.12, 11.9, z_ridge), (bx1 - 0.12, 14.15, z_ridge), (bx0, 14.15, z_eave)
-            r.draw_quad(p0, p1, p2, p3, C_ZINC)
-            r.draw_quad((bx1 - 0.12, 11.9, z_eave), (bx1 - 0.12, 14.15, z_eave), (bx1 - 0.12, 14.15, z_ridge), (bx1 - 0.12, 11.9, z_ridge), C_GLASS)
-            r.draw_line(p1, p2, (72, 78, 84), width=1)
-            r.draw_line(p0, p1, (72, 78, 84), width=1)
-            r.draw_tri((bx0, 14.15, z_eave), (bx1 - 0.12, 14.15, z_eave), (bx1 - 0.12, 14.15, z_ridge), C_LIMESTONE)
+
+        # TRUE NORTH-FACING SAWTOOTH ROOF (AD-12 fix):
+        # Ridges and north-facing glazing run EAST-WEST (x = -6.0..+10.4);
+        # 2 parallel bays repeat NORTH-SOUTH (3.00 m each: y 8.4..11.4 cutaway, y 11.4..14.15 shown intact).
+        # Sloped south-facing standing-seam dull zinc plane rises from y=11.4 (eave 5.65 m) to y=14.05 (ridge 6.75 m),
+        # with vertical north-facing clerestory glazing along y=14.05 and 2.8 m structural bay mullions!
+        z_eave, z_ridge = 5.65, 6.75
+        y_s, y_n = 11.40, 14.05
+        # Sloped south-facing standing-seam zinc roof plane (continuous east-west, zero terraces!)
+        r.draw_quad((-5.85, y_s, z_eave), (10.30, y_s, z_eave), (10.30, y_n, z_ridge), (-5.85, y_n, z_ridge), C_ZINC)
+        # Vertical north-facing glazed clerestory drop along y = y_n (facing true geographic north)
+        r.draw_quad((-5.85, y_n, z_eave), (10.30, y_n, z_eave), (10.30, y_n, z_ridge), (-5.85, y_n, z_ridge), C_GLASS)
+        # End triangular sawtooth cheeks at west (x=-5.85) and east (x=10.30)
+        r.draw_tri((-5.85, y_s, z_eave), (-5.85, y_n, z_eave), (-5.85, y_n, z_ridge), C_LIMESTONE)
+        r.draw_tri((10.30, y_s, z_eave), (10.30, y_n, z_eave), (10.30, y_n, z_ridge), C_LIMESTONE)
+        # Canonical ~2.8 m east-west structural bay rhythm (6 bays across 16.4 m) shown as standing-seam ribs
+        for k in range(7):
+            rx = -5.85 + k * (16.15 / 6.0)
+            r.draw_line((rx, y_s, z_eave), (rx, y_n, z_ridge), (72, 78, 84), width=1)
+        r.draw_line((-5.85, y_n, z_ridge), (10.30, y_n, z_ridge), (64, 70, 76), width=2)
 
     # 6. North Arcade & lean zinc E canopy
     for px in [-5.85, -3.90, -1.95]:
@@ -344,13 +364,14 @@ def build_scene(mode="full"):
     r.draw_box(-2.90, -2.74, 4.22, 4.38, 0.0, 1.45, C_WALNUT)
     r.draw_box(-3.35, -2.25, 3.75, 4.85, 1.45, 2.55 if mode == "ground" else 2.85, C_FOLIAGE)
 
-    # 7. Water Court — true 5.0 x 2.0 m (2.5:1) shallow stone cistern + anchored wash roof
+    # 7. Water Court — true 5.0 x 2.0 x 0.16 m (2.5:1) cistern with SINGLE submerged west step
     r.draw_box(-12.75, -7.25, 8.95, 9.20, 0.0, 0.42, C_LIMESTONE)
     r.draw_box(-12.75, -7.25, 11.20, 11.45, 0.0, 0.42, C_LIMESTONE)
     r.draw_box(-12.75, -12.50, 9.20, 11.20, 0.0, 0.42, C_LIMESTONE)
     r.draw_box(-7.50, -7.25, 9.20, 11.20, 0.0, 0.42, C_LIMESTONE)
     r.draw_box(-12.50, -7.50, 9.20, 11.20, 0.0, 0.34, C_WATER)
-    r.draw_box(-12.50, -11.85, 9.20, 11.20, 0.34, 0.36, (108, 126, 138))
+    # Single flat submerged west step (x -12.50..-11.85, 60 mm below water surface) — zero extra steps
+    r.draw_box(-12.50, -11.85, 9.20, 11.20, 0.34, 0.355, (104, 124, 138))
     wall(-6.20, -5.90, 8.40, 14.05, 0.0, 3.30, C_LIMESTONE)
     if mode == "full":
         r.draw_quad((-6.0, 8.8, 3.15), (-7.70, 8.8, 2.65), (-7.70, 11.6, 2.65), (-6.0, 11.6, 3.15), C_ZINC)
@@ -386,11 +407,11 @@ def build_scene(mode="full"):
 
 def main():
     parser = argparse.ArgumentParser(description="Generate canonical 3D orthographic cutaway blockouts.")
-    parser.add_argument("--out-dir", default=".", help="Directory to write blockout_full.png and blockout_ground.png")
+    parser.add_argument("--out-dir", default=".", help="Directory to write deterministic blockout PNGs")
     args = parser.parse_args()
 
-    full_path = os.path.join(args.out_dir, "blockout_full.png")
-    ground_path = os.path.join(args.out_dir, "blockout_ground.png")
+    full_path = os.path.join(args.out_dir, "master-house-blockout-full.png")
+    ground_path = os.path.join(args.out_dir, "master-house-blockout-ground.png")
 
     build_scene("full").save(full_path)
     print(f"Wrote {full_path}")

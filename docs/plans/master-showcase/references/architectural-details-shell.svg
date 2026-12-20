@@ -30,12 +30,12 @@
   <rect x="20" y="20" width="1560" height="1000" fill="none" stroke="#b9b0a0" stroke-width="1.2"/>
 
   <!-- Header -->
-  <text x="44" y="58" class="title">THE ABSENT HAND — ARCHITECTURAL DETAIL SHEET 1: SHELL, OPENINGS &amp; ROOF PROFILES (AD-11)</text>
-  <text x="44" y="79" class="subtitle">Native tectonic vocabulary for Biskiq Studio construction (1:10 / 1:20, all dimensions in mm). Austere 19th-century Parisian stonework, flat-panelled joinery and standing-seam zinc — zero classical ornament.</text>
+  <text x="44" y="58" class="title">THE ABSENT HAND — ARCHITECTURAL DETAIL SHEET 1: SHELL, OPENINGS &amp; ROOF PROFILES (AD-12)</text>
+  <text x="44" y="79" class="subtitle">Dimensioned construction schematics (NTS — Not to Scale; exact build dimensions in mm). Austere 19th-century Parisian stonework, flat-panelled joinery and standing-seam zinc — zero classical ornament.</text>
 
   <!-- PANEL 1: ARCADE PIER & E-CANOPY PIER -->
   <rect class="panel" x="40" y="100" width="480" height="430"/>
-  <text x="58" y="126" class="h2">1 · ARCADE PIER &amp; SLIM E-CANOPY PIER (1:20)</text>
+  <text x="58" y="126" class="h2">1 · ARCADE PIER &amp; SLIM E-CANOPY PIER (Schematic · NTS)</text>
   <text x="58" y="144" class="note">Cut pale limestone; chamfered arris (18 mm); stepped plinth &amp; impost block</text>
 
   <!-- Main Arcade Pier Elevation -->
@@ -72,7 +72,7 @@
 
   <!-- PANEL 2: SALON BOISERIE, DADO, CORNICE & PARQUET BORDER -->
   <rect class="panel" x="540" y="100" width="500" height="430"/>
-  <text x="558" y="126" class="h2">2 · SALON WALL, DADO, CORNICE &amp; FLOOR EDGE (1:10)</text>
+  <text x="558" y="126" class="h2">2 · SALON WALL, DADO, CORNICE &amp; FLOOR EDGE (Schematic · NTS)</text>
   <text x="558" y="144" class="note">Flat-panelled satin sage boiserie below quiet ivory lime plaster (lid at 4200 mm)</text>
 
   <!-- Wall section (left) -->
@@ -116,7 +116,7 @@
 
   <!-- PANEL 3: WEST ARCH, SILL, M1 SHUTTER & M4 GLAZING -->
   <rect class="panel" x="1060" y="100" width="500" height="430"/>
-  <text x="1078" y="126" class="h2">3 · WEST ARCH, SILL &amp; M4 GLAZING / SHUTTER (1:20)</text>
+  <text x="1078" y="126" class="h2">3 · WEST ARCH, SILL &amp; M4 GLAZING / SHUTTER (Schematic · NTS)</text>
   <text x="1078" y="144" class="note">3200 span · sill 220 · transom 2650 (chord 3071) · crown 3800 · zero vertical mullions</text>
 
   <!-- Arch Elevation -->
@@ -153,10 +153,10 @@
   <text x="1069" y="395" class="dim" transform="rotate(-90,1069,395)">2650 TRANSOM</text>
   <text x="1126" y="494" class="dim">3200 CLEAR SPAN · 3800 CROWN</text>
 
-  <!-- PANEL 4: ROOF PROFILES — PARAPET, STANDING-SEAM ZINC, 4-BAY SAWTOOTH & COPPER LIP -->
+  <!-- PANEL 4: ROOF PROFILES — PARAPET, STANDING-SEAM ZINC, NORTH-FACING SAWTOOTH & COPPER SPOUT -->
   <rect class="panel" x="40" y="555" width="1520" height="445"/>
-  <text x="58" y="582" class="h2">4 · ROOF PROFILES: PARAPET, 4-BAY NORTH SAWTOOTH LOFT &amp; WASH-ROOF COPPER LIP (1:20)</text>
-  <text x="58" y="600" class="note">Standing-seam dull weathered zinc (500 mm rib pitch) behind cut limestone parapets; 4 north-facing sawtooth bays across Print Loft G (16.4 m ÷ 4 = 4.10 m rhythm).</text>
+  <text x="58" y="582" class="h2">4 · ROOF PROFILES: PARAPET, NORTH-FACING SAWTOOTH LOFT (N–S SECTION) &amp; COPPER DISCHARGE (Schematic · NTS)</text>
+  <text x="58" y="600" class="note">Standing-seam dull weathered zinc (500 mm rib pitch) behind cut limestone parapets; Print Loft G uses 2 parallel north-facing sawtooth bays (3.00 m N–S each; ridges run E–W across x=-6.0…+10.4).</text>
 
   <!-- Left sub-diagram: Parapet & Standing-Seam Zinc Eaves -->
   <text x="64" y="632" class="lbl">A · Stone Parapet &amp; Zinc Roof Junction</text>
@@ -170,61 +170,56 @@
   <text x="180" y="742" class="lbl">Standing-seam dull zinc (500 mm pitch, 32 mm rib H)</text>
   <text x="180" y="760" class="note">Box gutter hidden behind parapet; 10°–12° fall</text>
   <text x="180" y="805" class="note">Applies to: Salon lid (4.20 m), North Arcade (3.40 m),</text>
-  <text x="180" y="821" class="note">Stair House (5.20 m) and East Hall (7.20 m) roofs.</text>
+  <text x="180" y="821" class="note">Stair House / Packing Room (5.20 m) &amp; East Hall (7.20 m).</text>
 
-  <!-- Center sub-diagram: 4-Bay North-Facing Sawtooth Roof (Print Loft G) -->
-  <text x="520" y="632" class="lbl">B · Print Loft G — 4-Bay Sawtooth Roof Profile (east -6.0 to +10.4)</text>
-  <!-- 4 sawtooth bays -->
+  <!-- Center sub-diagram: True North-South Cross-Section of Print Loft G Sawtooth Roof -->
+  <text x="520" y="632" class="lbl">B · Print Loft G — North–South Section (y = 8.4 S to 14.4 N; ridges run E–W)</text>
   <g transform="translate(520,655)">
     <!-- Loft floor slab at +3.40 m -->
-    <rect class="stone" x="0" y="250" width="520" height="22"/>
-    <text x="12" y="265" class="dim">+3.40 m PRINT LOFT FLOOR (oiled pine over slab)</text>
-    <!-- End parapet walls -->
+    <rect class="stone" x="0" y="250" width="480" height="22"/>
+    <text x="12" y="265" class="dim">+3.40 m PRINT LOFT FLOOR (y = 8.4 south to 14.4 north)</text>
+    <!-- South wall (y=8.4) and North boundary wall (y=14.4) -->
     <rect class="stone" x="0" y="95" width="20" height="155"/>
-    <rect class="stone" x="500" y="95" width="20" height="155"/>
-    <!-- 4 sawtooth bays (120 px each = 4.10 m) -->
-    <!-- Bay 1 -->
-    <polygon class="zinc" points="20,118 134,52 134,64 20,130"/>
-    <rect class="glass" x="134" y="52" width="6" height="72"/>
-    <!-- Bay 2 -->
-    <polygon class="zinc" points="140,118 254,52 254,64 140,130"/>
-    <rect class="glass" x="254" y="52" width="6" height="72"/>
-    <!-- Bay 3 -->
-    <polygon class="zinc" points="260,118 374,52 374,64 260,130"/>
-    <rect class="glass" x="374" y="52" width="6" height="72"/>
-    <!-- Bay 4 -->
-    <polygon class="zinc" points="380,118 494,52 494,64 380,130"/>
-    <rect class="glass" x="494" y="52" width="6" height="72"/>
+    <rect class="stone" x="460" y="95" width="20" height="155"/>
+    <text x="2" y="90" class="dim">S (8.4)</text>
+    <text x="442" y="90" class="dim">N (14.4)</text>
+    <!-- 2 parallel N–S sawtooth bays (220 px each = 3000 mm) -->
+    <!-- South Bay (y = 8.4..11.4): zinc slopes down south, vertical 1100 mm glazing faces NORTH (right) -->
+    <polygon class="zinc" points="20,124 232,52 232,66 20,138"/>
+    <rect class="glass" x="232" y="52" width="8" height="78"/>
+    <!-- North Bay (y = 11.4..14.4): zinc slopes down south, vertical 1100 mm glazing faces NORTH (right) -->
+    <polygon class="zinc" points="240,124 452,52 452,66 240,138"/>
+    <rect class="glass" x="452" y="52" width="8" height="78"/>
 
-    <line class="dline" x1="20" y1="36" x2="140" y2="36" marker-start="url(#arr)" marker-end="url(#arr)"/>
-    <text x="48" y="30" class="dim">4100 BAY (×4)</text>
-    <line class="dline" x1="534" y1="52" x2="534" y2="250" marker-start="url(#arr)" marker-end="url(#arr)"/>
-    <text x="542" y="158" class="dim">RIDGE 6.75 m</text>
-    <text x="542" y="175" class="dim">EAVE 5.65 m</text>
-    <text x="542" y="192" class="note">Glazed vertical</text>
-    <text x="542" y="207" class="note">1100 H clerestory</text>
-    <text x="12" y="294" class="note">Four equal 4.10 m bays deliver uniform glare-free north sky light across the print bed (G)</text>
-    <text x="12" y="310" class="note">while keeping the standing-seam zinc ridges legible behind the stone perimeter parapet.</text>
+    <line class="dline" x1="20" y1="36" x2="240" y2="36" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text x="72" y="30" class="dim">3000 N–S BAY (×2)</text>
+    <line class="dline" x1="496" y1="52" x2="496" y2="250" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text x="506" y="138" class="dim">RIDGE 6.75 m</text>
+    <text x="506" y="156" class="dim">EAVE 5.65 m</text>
+    <text x="506" y="174" class="note">Vertical 1100 H</text>
+    <text x="506" y="189" class="note">north glazing →</text>
+    <text x="12" y="294" class="note">Ridges &amp; glazing run continuously east–west (x=-6.0…+10.4, framed by ~2.8 m structural bays).</text>
+    <text x="12" y="310" class="note">Two 3.00 m N–S bays deliver glare-free north sky light — never east-facing stepped terraces.</text>
   </g>
 
-  <!-- Right sub-diagram: Wash Roof Copper Drip Lip & Court Crossfall -->
-  <text x="1165" y="632" class="lbl">C · Wash Roof, Copper Lip &amp; Court Drain</text>
+  <!-- Right sub-diagram: Wash Roof, Copper Discharge Spout & Court Drain -->
+  <text x="1165" y="632" class="lbl">C · Wash Roof, Copper Spout &amp; Court Drain</text>
   <rect class="stone" x="1475" y="655" width="52" height="310"/> <!-- east masonry wall at x=-6.0 -->
   <!-- Pitched dull-zinc wash roof -->
   <polygon class="zinc" points="1475,705 1245,768 1245,782 1475,719"/>
-  <!-- Oxidized copper drip lip -->
-  <polygon class="copper" points="1245,768 1222,775 1222,787 1245,782"/>
-  <!-- Falling single drop trajectory -->
-  <line class="dash" x1="1225" y1="787" x2="1225" y2="915"/>
-  <circle cx="1225" cy="848" r="4" fill="#4f7488"/>
+  <!-- Oxidized copper downspout / discharge lip at +0.80 m above cistern water -->
+  <polygon class="copper" points="1245,768 1222,775 1222,846 1212,846 1212,856 1234,856 1234,782 1245,782"/>
+  <!-- Falling single drop trajectory (800 mm canonical fall) -->
+  <line class="dash" x1="1217" y1="856" x2="1217" y2="916"/>
+  <circle cx="1217" cy="884" r="4" fill="#4f7488"/>
   <!-- Cistern east coping & dark water -->
   <rect class="stone" x="1242" y="905" width="38" height="60"/>
   <rect x="1165" y="916" width="77" height="49" fill="#4b687c" stroke="#2c3e4a" stroke-width="1.2"/>
   <line x1="1150" y1="965" x2="1535" y2="965" stroke="#3a352e" stroke-width="2"/>
   <text x="1268" y="726" class="lbl">Short zinc wash roof</text>
   <text x="1268" y="742" class="dim">1700 projection · anchored to x=-6.0 wall</text>
-  <text x="1155" y="810" class="lbl">Oxidized copper lip</text>
-  <text x="1155" y="826" class="dim">2650 H · drop fall ~2.25 m</text>
-  <text x="1155" y="842" class="note">(single drop hits water at I)</text>
+  <text x="1150" y="816" class="lbl">Copper discharge spout</text>
+  <text x="1150" y="832" class="dim">800 mm canonical drop fall</text>
+  <text x="1150" y="848" class="note">(controls.mjs: flight = 0.404 s)</text>
   <text x="1292" y="948" class="dim">40 mm court fall → linear slot drain</text>
 </svg>

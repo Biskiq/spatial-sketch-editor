@@ -31,13 +31,13 @@
   <rect x="20" y="20" width="1560" height="1000" fill="none" stroke="#b9b0a0" stroke-width="1.2"/>
 
   <!-- Header -->
-  <text x="44" y="58" class="title">THE ABSENT HAND — ARCHITECTURAL DETAIL SHEET 2: RECURRING ELEMENTS &amp; MATERIAL JUNCTIONS (AD-11)</text>
-  <text x="44" y="79" class="subtitle">Native construction references for M1 braced gate, M5 bridge guard (95 mm three-leaf motif), M5 dogleg stair + F slit, M8 stone cistern and key floor/material transitions.</text>
+  <text x="44" y="58" class="title">THE ABSENT HAND — ARCHITECTURAL DETAIL SHEET 2: RECURRING ELEMENTS &amp; MATERIAL JUNCTIONS (AD-12)</text>
+  <text x="44" y="79" class="subtitle">Dimensioned construction schematics (NTS — Not to Scale; exact build dimensions in mm) for M1 gate, M5 bridge guard, M5 stair + F well gap, M8 cistern and junctions.</text>
 
   <!-- PANEL 1: M1 SOUTHWEST BRACED SERVICE GATE -->
   <rect class="panel" x="40" y="100" width="460" height="430"/>
-  <text x="58" y="126" class="h2">1 · M1 BRACED SERVICE GATE (1:20)</text>
-  <text x="58" y="144" class="note">SW court boundary; casts E3 sun-clearance shadow; dark stained oak + iron straps</text>
+  <text x="58" y="126" class="h2">1 · M1 BRACED SERVICE GATE (Schematic · NTS)</text>
+  <text x="58" y="144" class="note">Pear Court west boundary x = -6.0 (y = 0.22…1.62); E3 sun-clearance plane; dark oak + iron</text>
 
   <!-- Flanking stone piers -->
   <rect class="stone" x="68" y="185" width="46" height="295"/>
@@ -70,7 +70,7 @@
 
   <!-- PANEL 2: M5 +3.40 m BRIDGE GUARD & 95 mm THREE-LEAF REPEAT -->
   <rect class="panel" x="520" y="100" width="520" height="430"/>
-  <text x="538" y="126" class="h2">2 · M5 BRIDGE GUARD &amp; 95 mm THREE-LEAF MOTIF (1:10)</text>
+  <text x="538" y="126" class="h2">2 · M5 BRIDGE GUARD &amp; 95 mm THREE-LEAF MOTIF (Schematic · NTS)</text>
   <text x="538" y="144" class="note">Scale 2 of the sole recurring motif (enlarged from M2's 28 mm vitrine cut); waxed walnut + brass rail</text>
 
   <!-- Bridge slab & timber soffit -->
@@ -129,19 +129,19 @@
   <text x="556" y="492" class="dim">95 mm 3-leaf cut · ≥22 mm retained walnut web · plain 160 mm end margin before corner post</text>
   <text x="556" y="510" class="note">Linear parametric repeat (construction.md); zero Gothic arches or trefoil lancets.</text>
 
-  <!-- PANEL 3: M5 STRAIGHT DOGLEG STAIR & EAST 10.4 SLIT -->
+  <!-- PANEL 3: M5 STRAIGHT DOGLEG STAIR & VIEW F 320 mm WELL GAP -->
   <rect class="panel" x="1060" y="100" width="500" height="430"/>
-  <text x="1078" y="126" class="h2">3 · M5 STRAIGHT DOGLEG STAIR &amp; F SLIT (1:50)</text>
-  <text x="1078" y="144" class="note">4020 × 3120 envelope · 20 × 170 rises · 280 goings · 320 well gap · zero winders</text>
+  <text x="1078" y="126" class="h2">3 · M5 DOGLEG STAIR &amp; F 320 mm WELL SLIT (Schematic · NTS)</text>
+  <text x="1078" y="144" class="note">4020 × 3120 envelope · 20 × 170 rises · 9 × 280 goings + 1500 landing · 320 well gap · zero winders</text>
 
   <!-- Section through straight dogleg stair -->
   <rect class="stone" x="1085" y="458" width="450" height="18"/> <!-- 0.00 m ground slab -->
-  <!-- Lower flight (10 risers going left/south) -->
+  <!-- Lower flight (10 risers / 9 goings going left/south) -->
   <polygon class="plaster" points="1450,458 1450,444 1430,444 1430,430 1410,430 1410,416 1390,416 1390,402 1370,402 1370,388 1350,388 1350,374 1330,374 1330,360 1310,360 1310,346 1290,346 1290,332 1270,332 1270,318 1175,318 1175,342 1276,342 1418,458"/>
   <!-- Upper flight returning right/north to +3.40 m -->
   <polygon class="pine" points="1270,318 1270,304 1290,304 1290,290 1310,290 1310,276 1330,276 1330,262 1350,262 1350,248 1370,248 1370,234 1390,234 1390,220 1410,220 1410,206 1430,206 1430,192 1450,192 1450,178 1530,178 1530,202 1446,202 1294,318"/>
-  <!-- Half landing label & East 10.4 wall slit callout -->
-  <line class="dash" x1="1195" y1="215" x2="1475" y2="412"/> <!-- View F sightline through 320 mm slit -->
+  <!-- View F sightline looking north down 320 mm stair well gap (x=12.80..13.12) -->
+  <line class="dash" x1="1195" y1="215" x2="1475" y2="412"/>
   <circle cx="1195" cy="215" r="4" fill="#99462a"/>
   <rect class="walnut" x="1470" y="410" width="24" height="48"/> <!-- chair stack at (13.40, 7.60) -->
 
@@ -149,16 +149,16 @@
   <text x="1088" y="348" class="note">Half-landing</text>
   <text x="1088" y="362" class="note">(1500 deep)</text>
   <text x="1458" y="168" class="dim">+3.40 m BRIDGE</text>
-  <text x="1088" y="206" class="lbl">F eye (+3.15 m)</text>
-  <text x="1088" y="222" class="note">Sightline through</text>
-  <text x="1088" y="237" class="dim">320 mm slit</text>
-  <text x="1088" y="252" class="note">to chair stack</text>
+  <text x="1088" y="206" class="lbl">F eye (12.96, 2.90, 3.15)</text>
+  <text x="1088" y="222" class="note">Looks north down</text>
+  <text x="1088" y="237" class="dim">320 mm well gap</text>
+  <text x="1088" y="252" class="note">(x=12.80–13.12) to stack</text>
   <text x="1435" y="400" class="lbl">Chair stack</text>
-  <text x="1088" y="498" class="dim">240 mm stepped soffit · ≥2100 clear headroom · straight plastered cheek (east 10.4 wall)</text>
+  <text x="1088" y="498" class="dim">240 mm stepped soffit · ≥2100 headroom · solid east 10.4 wall (no extra wall slot)</text>
 
   <!-- PANEL 4: M8 5.0 x 2.0 x 0.16 m STONE CISTERN CROSS-SECTION -->
   <rect class="panel" x="40" y="555" width="740" height="445"/>
-  <text x="58" y="582" class="h2">4 · M8 WATER COURT CISTERN — LONGITUDINAL SECTION (1:25)</text>
+  <text x="58" y="582" class="h2">4 · M8 WATER COURT CISTERN — LONGITUDINAL SECTION (Schematic · NTS)</text>
   <text x="58" y="600" class="note">True 5000 × 2000 × 160 mm shallow water table (2.5:1) · east -12.5 to -7.5, north 9.2 to 11.2</text>
 
   <!-- Ground datum -->
@@ -177,20 +177,20 @@
   <line class="dash" x1="592" y1="650" x2="592" y2="788"/>
   <ellipse cx="592" cy="788" rx="22" ry="4" fill="none" stroke="#dce8ee" stroke-width="1.4"/>
   <ellipse cx="592" cy="788" rx="44" ry="7" fill="none" stroke="#dce8ee" stroke-width="1"/>
-  <text x="546" y="642" class="dim">Copper lip drop (~2.25 m fall)</text>
+  <text x="504" y="642" class="dim">Copper spout drop (800 mm fall; 0.404 s)</text>
 
   <line class="dline" x1="143" y1="742" x2="625" y2="742" marker-start="url(#arr)" marker-end="url(#arr)"/>
   <text x="308" y="734" class="dim">5000 CLEAR WATER LENGTH (2000 WIDE)</text>
   <line class="dline" x1="78" y1="775" x2="78" y2="855" marker-start="url(#arr)" marker-end="url(#arr)"/>
   <text x="52" y="820" class="dim">420</text>
   <text x="146" y="704" class="lbl">Dark overflow slot</text>
-  <text x="146" y="720" class="note">Submerged west step</text>
-  <text x="146" y="906" class="dim">160 mm water depth · 250 mm limestone coping · dark honed slate/stone bed for crisp sky/rib reflection</text>
-  <text x="146" y="926" class="note">Finite-depth dispersion &amp; shelf discriminator (dynamics.md / site.md) require exact 160 mm / 60 mm step depths.</text>
+  <text x="146" y="720" class="note">Strictly ONE flat west step (60 mm below water)</text>
+  <text x="146" y="906" class="dim">160 mm water depth · 250 mm limestone coping · dark honed slate bed (NO multiple descending steps)</text>
+  <text x="146" y="926" class="note">Finite-depth dispersion &amp; shelf discriminator (controls.mjs / dynamics.md) require exact 160 mm / 60 mm depths.</text>
 
-  <!-- PANEL 5: KEY MATERIAL JUNCTIONS (1:5) -->
+  <!-- PANEL 5: KEY MATERIAL JUNCTIONS -->
   <rect class="panel" x="800" y="555" width="760" height="445"/>
-  <text x="818" y="582" class="h2">5 · KEY MATERIAL JUNCTIONS (1:5 BUILDER DETAILS)</text>
+  <text x="818" y="582" class="h2">5 · KEY MATERIAL JUNCTIONS (Schematic · NTS)</text>
   <text x="818" y="600" class="note">How floor, wall, wet exterior and display materials meet cleanly without floating edges or shader hacks.</text>
 
   <!-- Junction A: Parquet to Limestone Threshold -->
