@@ -493,11 +493,11 @@ optical client/coordinator/scene host/diffuse host, worker payload codec and rec
 contract on the worker-boundary fixture. The record is in `evidence/ws2-navigation-illumination.json`
 and [`ws2-evidence.md`](ws2-evidence.md). Key results:
 
-- Bank `g4g/2e0cfc71/world:1:0:0:0/1` at `coarse|1` (10,496 bytes): 3 active sites, 16/16 mapped
-  chart samples, 432 raw and return texels checked; raw half-float max relative error 1.37e-4;
-  composition `raw·ρ/π + return` matches the Q receiver relation at max relative error 1.37e-4.
-  Production return is zero in this fixture; a positive-return evaluation of the same qualified
-  payload distinguished once from double multiplication on 48 channel values.
+- Bank `g4g/a8ebf434/world:1:0:0:0/1` at `coarse|1` (10,496 bytes): 3 active sites, 16/16 mapped
+  chart samples, 432 raw and return texels checked; the recorded stochastic fixture had zero
+  mapped chart raw and zero production return (site lattice nonzero, `rawPeak = 0.73998`); a
+  synthetic nonzero raw/return evaluation of the same qualified payload distinguished once from
+  double multiplication on 48 channel values.
 - Camera motion over 12 frames added 0 navigation, D1, G4 caustic or G3 trace requests and kept
   the installed bank unchanged. Display layout changes withdrew the old bank synchronously and
   installed the new layout from the same generation; a layout with no retained display rays

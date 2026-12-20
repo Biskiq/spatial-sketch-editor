@@ -18,7 +18,7 @@ during camera motion, replaced by owned G3 pixels, and withdrawn on the first af
 | Boundary | Real production G3 stage frame hook (`onCaustic`) → caustic controller request → production navigation controller → production optical client, coordinator, scene host and diffuse host → bounded worker payload codec (encode/decode per request and page) → production evaluator → receiver-bank install contract. |
 | Fixture | `stage-6a-worker-harness` two-surface scene (floor and mirror), small budget 2 replicates × 128 roots, 0.25 m cells, synthetic 4×4 LF floor chart centered on the mirror axis, 3 active sites and 1 null site. |
 | Hardware qualification | **M2 not run.** WS6-measure holds exclusive M2 access; no concurrent hardware-sensitive run was started. No frame-time, device-memory or M2 adoption claim is made. |
-| Record | `docs/qa/g4-stage-6b/evidence/ws2-navigation-illumination.json` (generated 2026-12-20T19:40:49.947Z from clean commit `f775a3ac6b1fb33f1e948a7299319b7af80f8dc1`, branch `feat/g4-stage-6b-ws2-navigation-illumination`). |
+| Record | `docs/qa/g4-stage-6b/evidence/ws2-navigation-illumination.json` (generated 2026-12-20T20:10:29.022Z from clean commit `546d3dbcf2d12680dc130f7cab6d3ba38ec0ac99`, branch `feat/g4-stage-6b-ws2-navigation-illumination`). |
 | Focused tests | `apps/editor/tests/lib/render/g4/stage-6b-ws2-production.test.ts` (4 tests). |
 
 The fixture is a diagnostic worker-path scene, not the exhibition World. Its synthetic chart and
@@ -90,6 +90,20 @@ Applied here:
   no return can be a few ulps negative. The evaluator admits non-finite/negative only beyond a
   `1e-9` absolute roundoff tolerance and clamps the packed value to zero, matching the
   zero-return physical meaning without masking genuinely negative radiance.
+- **Post-audit corrections (commit `546d3dbcf`).**
+  - The receiver accepts the worker's active-grid site bank as a prefix of its fixed
+    `MAX_SITES` atlas (zero-filling the tail) instead of requiring equal lengths. This keeps the
+    site and chart navigation channels live in normal production and fails closed only on
+    oversize or non-finite exponent; a real `createSkylightReceiver` test checks flags, decodes,
+    prefix/tail values, clear zeroing, oversize rejection and internal-retire notifications.
+  - Receiver-side invalidation (new display/sky, detach, forget, dispose) notifies the navigation
+    controller, which drops its stale installed identity and re-requests on the next observe.
+  - A transiently unavailable D1 display now answers `superseded` (bounded retry) instead of a
+    permanent withheld state; deterministic worker errors stay withheld.
+  - Site integration applies the same fog transmittance (`exp(-fogDepth(...))`) as the D1 display
+    radiance, covered by a dense-fog parity assertion.
+  - `world-skylight.svelte.ts` types the navigation client seam without casts, and the World
+    qualification snapshot exposes `causticNavigation` status.
 
 ## Measured results
 
@@ -97,16 +111,16 @@ Applied here:
 
 | Measurement | Value |
 | --- | --- |
-| Installation | 1 navigation request, 1 install, state `installed`, generation `g4g/2e0cfc71/world:1:0:0:0/1`, epoch `world:1:0:0:0`, layout `coarse|1`. |
+| Installation | 1 navigation request, 1 install, state `installed`, generation `g4g/a8ebf434/world:1:0:0:0/1`, epoch `world:1:0:0:0`, layout `coarse|1`. |
 | Bank coverage | 3 active sites (1 null), 1,152 site rays, 411 hitting rays; 16 chart samples, 16 mapped, 0 unmapped. |
-| Bank values | `rawPeak = 33.6921`, `returnPeak = 0`, `rawExponent = 7`, `zero = false`; labels `already-reflected-return`, `caustic-navigation-raster`, `g4-caustic-navigation`, `qualified`, `raw-local-irradiance`. |
+| Bank values | `rawPeak = 0.73998`, `returnPeak = 0`, `rawExponent = 13`, `zero = false`; labels `already-reflected-return`, `caustic-navigation-raster`, `g4-caustic-navigation`, `qualified`, `raw-local-irradiance`. |
 | Bank bytes | 10,496 bytes: site irradiance 8,192 + chart raw 1,152 + chart return 1,152. |
-| Transfer (`g4-caustic-navigation`) | 1 request: 8 binary + 749 DEV schema = 757 bytes. 1 response page: 10,496 binary + 1,278 DEV schema = 11,774 bytes. |
-| Resident generation | `g4g/2e0cfc71/world:1:0:0:0/1`, resident estimate 2,690,876 bytes; 1 worker generation installed, 1 runtime build. |
-| Chart parity vs decoded generation payload | 432 raw texels and 432 return texels checked (16 samples × 9 normals × 3 channels). Raw max relative decode error 1.37e-4 (half-float precision), max abs 4.61e-3; return error 0 (production return is zero). |
-| Composition parity | `raster = raw·ρ/π + return` matches `(ρ·raw + bounce)/π` over 3 nonzero chart samples (max abs 7.33e-4, max rel 1.37e-4). Production return is zero up to readback roundoff, so the production run alone does not distinguish a double multiply. |
-| Nonzero return channel check | The qualified production payload was reused with positive patch bounce and evaluated through the same production evaluator: `returnPeak = 0.127324`, 16 samples, 48 channel values distinguish once from a double multiply, max return decode error 1.22e-4, max composition abs error 8.55e-4. |
-| Site lattice check | 576 values (3 sites × 64 directions × 3 channels) finite and nonnegative, peak decoded 0.88623. |
+| Transfer (`g4-caustic-navigation`) | 1 request: 8 binary + 749 DEV schema = 757 bytes. 1 response page: 10,496 binary + 1,287 DEV schema = 11,783 bytes. |
+| Resident generation | `g4g/a8ebf434/world:1:0:0:0/1`, resident estimate 2,690,876 bytes; 1 worker generation installed, 1 runtime build. |
+| Chart parity vs decoded generation payload | 432 raw texels and 432 return texels checked (16 samples × 9 normals × 3 channels). In this recorded stochastic-fixture run the mapped chart cells were zero, so raw max error 0; return max abs error 1.41e-16 (production return is zero). The site lattice is nonzero (`rawPeak = 0.73998`). |
+| Composition parity | Production `raster = raw·ρ/π + return` matches `(ρ·raw + bounce)/π` over all 16 mapped samples (max abs 1.41e-16). The production return is zero up to readback roundoff. |
+| Nonzero raw/return channel check | The qualified payload was reused with nonzero field cells and positive patch bounce through the same production evaluator: 16 samples, `returnPeak = 0.127324`, 48 channel values distinguish once from a double multiply, max return decode error 1.22053e-4, max composition abs error 1.22053e-4. |
+| Site lattice check | 576 values (3 sites × 64 directions × 3 channels) finite and nonnegative, peak decoded 0.739746. |
 
 ### Lifecycle and fail-closed results
 
@@ -119,7 +133,8 @@ Applied here:
 | Non-caster edit (`mirror roughness = 0.6`) | Term withdrawn on the first affected frame (receiver clears +1, status `absent`, binding `absent`); controller became `absent`; 1 release request, 1 logical release, 1 acknowledged release, 0 pending; worker generation released (`resident = 0`, `residentBytes = 0`); late request for the old generation withheld `generation-not-resident`. |
 | Restore caster | New publication and generation `g4g/2e0cfc71/world:1:0:0:0/2` installed at `coarse|5`; still 1 runtime build. |
 | Worker realm loss | On the crash frame: term withdrawn (receiver clears +1, status `absent`, controller `generationId = null`). |
-| Stale/wrong-identity controller checks (focused test) | Layout A reply resolving after layout B observed is discarded and never installed; wrong-identity published reply (mismatched generation) is rejected `stale-layout`; withheld `q-readback-unqualified` clears and stays withheld for that key; unqualified/provisional/blocked-domain requests produce no navigation source; `observe(null)` withdraws at once. |
+| Stale/wrong-identity controller checks (focused test) | Layout A reply resolving after layout B observed is discarded and never installed; wrong-identity published reply (mismatched generation) is rejected `stale-layout`; withheld `q-readback-unqualified` clears and stays withheld for that key; transient `superseded` clears and schedules retry; receiver-side invalidation clears stale installed identity and re-requests; unqualified/provisional/blocked-domain requests produce no navigation source; `observe(null)` withdraws at once. |
+| Receiver bank acceptance (focused test) | A worker-shaped 8,192-byte active-grid site prefix installs live in the fixed 65,536-half atlas with a zero tail; chart raw/return banks, decodes and flags match; public clear zeroes every bank silently; oversize site payload fails closed; internal display retirement clears and notifies; a dense-fog synthetic evaluation matches `exp(-0.7)` site attenuation. |
 
 ### §5.3 responsiveness and continuity targets (measured scope)
 
@@ -166,8 +181,18 @@ npx vitest run --mode arch apps/editor/tests/arch
 # 10 files, 281 tests passed
 npm run check
 # svelte-check: 0 errors, 17 pre-existing warnings (11 files)
+npm run check:docs
 npm run build
 # built successfully
+npx biome check apps/editor/src/lib/render/skylight/receiver.ts \
+  apps/editor/src/lib/render/skylight/surface-receiver.ts \
+  apps/editor/src/lib/render/g4/navigation-controller.ts \
+  apps/editor/src/lib/render/g4/navigation-display.ts \
+  apps/editor/src/lib/render/diffuse/host.ts \
+  apps/editor/src/lib/render/diffuse/display.ts \
+  apps/editor/src/lib/render/skylight/world-skylight.svelte.ts \
+  apps/editor/src/lib/render/world-reflection-context.svelte.ts
+# clean
 ```
 
 Evidence regeneration from a clean worktree at the branch head (writes the JSON record):
