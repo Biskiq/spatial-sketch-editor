@@ -130,6 +130,8 @@ async function runBackend(baseUrl, backend) {
 			deviceScaleFactor: 1,
 		});
 		const page = await context.newPage();
+		page.on('crash', () => console.error(`  [${backend}] page crashed`));
+		page.on('pageerror', (err) => console.error(`  [${backend}] pageerror: ${String(err).slice(0, 200)}`));
 		await page.goto(`${baseUrl}tests/e2e/g4-stage-6b/mounted.html?backend=${backend}`, {
 			waitUntil: 'domcontentloaded',
 			timeout: 60_000,
@@ -144,11 +146,14 @@ async function runBackend(baseUrl, backend) {
 		await page.evaluate(() =>
 			window.g4Exhibition.load({ variant: 'noDielectric', revisionId: 'ws5-abba-1' }),
 		);
+		console.log(`  [${backend}] waiting for canvas ready...`);
 		const ready = await waitCanvasReady(page, 120_000);
 		if (!ready) return { backend, ok: false, reason: 'canvas-not-ready' };
 
 		await page.evaluate(() => window.g4Control.syncPose('gallery'));
-		await page.evaluate(() => window.g4Control.waitSettled({ timeoutMs: 180_000 }));
+		console.log(`  [${backend}] warming up (15s settle window)...`);
+		await page.evaluate(() => window.g4Control.waitSettled({ timeoutMs: 15_000 }));
+		console.log(`  [${backend}] running yield microbench and ${PAIRS} AB/BA pairs...`);
 
 		const micro = await measureYieldMicrobench(page);
 		const onP95 = [];
