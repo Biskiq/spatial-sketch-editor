@@ -1,0 +1,1595 @@
+{
+  "contract": "g4-stage-6b-ws5-inventory/v1",
+  "generatedAt": "2026-12-20T01:40:51.136Z",
+  "provenance": {
+    "commit": "518a1b3a5abcf87ce38a58eeaf7923c6fd0846ad",
+    "branch": "feat/g4-stage-6b-ws5-inventory",
+    "trackedSourceDirty": false,
+    "command": "NODE_OPTIONS=--expose-gc --max-old-space-size=6144 vite-node --config vitest.config.ts tests/e2e/g4-stage-6b-ws5-inventory/inventory.ts"
+  },
+  "runtime": {
+    "node": "v26.7.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M2",
+    "cpus": 8,
+    "totalMemoryBytes": 17179869184
+  },
+  "measurementNotes": {
+    "physical": "Forced-GC heapUsed deltas around named allocations. D1 and G4 production stages also report ArrayBuffer storage separately because typed-array storage is not part of V8 heapUsed. postBuildNoGc/postRunNoGc are heap immediately after an operation before GC (uncollected garbage included), not RSS or V8 heap peak.",
+    "accounted": "Mesh estimatedBytes is the production estimator. D1 and G4 ledger figures come from the production memory reports; per-leaf figures are observed heap deltas.",
+    "serialization": "v8.serialize byte lengths and structuredClone timings measure the payload form; traceTransfer reproduces the producer modeled transfer count (typed bytes + JSON text).",
+    "fixtures": "Headless production CPU path (OpticalScene, D1 host, caustic producer) on the four qualification scenes. Grand Hall/Exhibition use a 45 degree distant sun for headless isolation; mounted WS0 Exhibition telemetry is a separate evidence file."
+  },
+  "scenes": {
+    "cabinet": {
+      "note": "Stage 6a mirror fixture: 4×4 m double-sided Lambert floor, 1 m² metal mirror, 45° distant sun E=10.",
+      "receivers": [
+        {
+          "config": {
+            "label": "cabinet-production-0.125m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.125,
+            "maxLeaves": 8192
+          },
+          "ok": true,
+          "buildMs": 106.15262499999972,
+          "postBuildNoGcBytes": 26127376,
+          "retainedAllBytes": 4510296,
+          "retainedMeshOnlyBytes": 4406960,
+          "wrapperBytes": 103336,
+          "leaves": 2112,
+          "cells": 2112,
+          "faceLinks": 4080,
+          "fragments": 4080,
+          "components": 3,
+          "componentCellRefs": 2112,
+          "neighborKeys": 2112,
+          "neighborRefs": 8160,
+          "patchBindings": 132,
+          "bindingTriangles": 2376,
+          "leafPatchKeys": 2112,
+          "coveredAreaM2": 33,
+          "estimatedBytes": 3486496,
+          "wrapperAccountedBytes": 232508,
+          "receiverAccountedBytes": 3719004,
+          "meshAmplification": 1.2640083338687325,
+          "allAmplification": 1.293647260745459,
+          "bytesPerLeaf": 2135.556818181818,
+          "accountingPassMs": 6.102208000000246,
+          "cloneMs": 22.124708000000282,
+          "serialized": {
+            "meshBytes": 4516610,
+            "cellsBytes": 2826634,
+            "faceLinksBytes": 1477013,
+            "neighborsBytes": 165299,
+            "bindingsBytes": 159440,
+            "leafPatchKeysBytes": 131568
+          },
+          "digests": {
+            "cells": "8db944eab9d3f33d1da6e0beb60994b089dd382687ed3b863fe069fc060b7f0c",
+            "cellIdentity": "c35f05b72894da0b4e7b42383e42a42fd8e8330e169a4045ac8e189969ad3386",
+            "faceLinks": "25bcc5a7ca7a1714097d0468121c42eff5b251ea7f06cc363dd98d75a3014519",
+            "neighbors": "4b119efd697579c9ac33314d9f684ab315fd9c4e1d21ae5b9b0b429cedd3110c",
+            "bindings": "9233c1fddfb1f38e9561fb803f385e7dba5e7b748228f2ee6c06b6e1aa51e6cb",
+            "leafPatchKeys": "929b8d13591c064979be571102a02c090a9f4eb0405350b0ed7f4f9502926819",
+            "geometry": "1b712e8bd346608d1fb447e1a0689d98799843ca38e3e0a4a14330f77b30ea3f",
+            "topologyIdentity": "d1a8afc14dbcac8d4516b1c4631b611fbd205f0d06d03f356d71cc974d0fa9a9"
+          },
+          "releaseDeltaBytes": 783760
+        },
+        {
+          "config": {
+            "label": "cabinet-ws6-0.03125m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.03125,
+            "maxLeaves": null
+          },
+          "ok": true,
+          "buildMs": 1433.443292,
+          "postBuildNoGcBytes": 257349728,
+          "retainedAllBytes": 58902056,
+          "retainedMeshOnlyBytes": 57240784,
+          "wrapperBytes": 1661272,
+          "leaves": 33792,
+          "cells": 33792,
+          "faceLinks": 67008,
+          "fragments": 67008,
+          "components": 3,
+          "componentCellRefs": 33792,
+          "neighborKeys": 33792,
+          "neighborRefs": 134016,
+          "patchBindings": 132,
+          "bindingTriangles": 2376,
+          "leafPatchKeys": 33792,
+          "coveredAreaM2": 33,
+          "estimatedBytes": 56941035,
+          "wrapperAccountedBytes": 1753148,
+          "receiverAccountedBytes": 58694183,
+          "meshAmplification": 1.005264200062398,
+          "allAmplification": 1.0344395039535197,
+          "bytesPerLeaf": 1743.0769412878788,
+          "accountingPassMs": 151.0439580000002,
+          "cloneMs": 386.275916999999,
+          "serialized": {
+            "meshBytes": 74056161,
+            "cellsBytes": 45512303,
+            "faceLinksBytes": 24790602,
+            "neighborsBytes": 2898962,
+            "bindingsBytes": 159440,
+            "leafPatchKeysBytes": 2145441
+          },
+          "digests": {
+            "cells": "7e139772c00d3a376bfe4a3987d0c1392dbdd6f5e71d22c26c7e638a55920bdb",
+            "cellIdentity": "5c2e6ba94b21813af28d5a90d41b99a386392b55cc10eeb45c539df723201d10",
+            "faceLinks": "777488b41ea602b6c8ad1997cd8f112ccc4d0a9a486f90db1ab576a80df43d4f",
+            "neighbors": "b72491e9b51f929e27fb07c393286a2cf669d54ed05eb521b29c74ade188a6e2",
+            "bindings": "9233c1fddfb1f38e9561fb803f385e7dba5e7b748228f2ee6c06b6e1aa51e6cb",
+            "leafPatchKeys": "0bca74aeceadccbc19d9519275bf033daab646993d3f9c4a6543b1562cc4c30a",
+            "geometry": "757c3ac70da0bd84bc6ebe7e17dc2984606a2e1facb1f4dea0f48edb43da5a30",
+            "topologyIdentity": "c17b656754e65ae37731605dad7916864fcb81c40d96c3e648c9dea58619e9fa"
+          },
+          "releaseDeltaBytes": -1452832
+        }
+      ],
+      "repeatedBuilds": {
+        "cycles": 5,
+        "rows": [
+          {
+            "cycle": 0,
+            "ok": true,
+            "buildMs": 115.91491599999972,
+            "retainedBytes": 3775792,
+            "releasedDeltaBytes": 36504,
+            "leaves": 2112
+          },
+          {
+            "cycle": 1,
+            "ok": true,
+            "buildMs": 114.73862499999996,
+            "retainedBytes": 3789152,
+            "releasedDeltaBytes": 49784,
+            "leaves": 2112
+          },
+          {
+            "cycle": 2,
+            "ok": true,
+            "buildMs": 100.1899169999997,
+            "retainedBytes": 3801840,
+            "releasedDeltaBytes": 62472,
+            "leaves": 2112
+          },
+          {
+            "cycle": 3,
+            "ok": true,
+            "buildMs": 120.84562499999993,
+            "retainedBytes": 3819672,
+            "releasedDeltaBytes": 80304,
+            "leaves": 2112
+          },
+          {
+            "cycle": 4,
+            "ok": true,
+            "buildMs": 112.679666,
+            "retainedBytes": 3820280,
+            "releasedDeltaBytes": 80856,
+            "leaves": 2112
+          }
+        ],
+        "retainedTrendBytes": 44488,
+        "maxReleasedDeltaBytes": 80856
+      },
+      "production": {
+        "scene": "cabinet",
+        "note": "Stage 6a mirror fixture: 4×4 m double-sided Lambert floor, 1 m² metal mirror, 45° distant sun E=10.",
+        "defaultBudget": {
+          "replicates": 8,
+          "rootsPerReplicate": 4096,
+          "sliceRoots": 256,
+          "cellSizeM": 0.125,
+          "maxLeaves": 8192,
+          "cpuBytes": 134217728,
+          "maxBounces": 16
+        },
+        "d1": {
+          "status": "published",
+          "ms": 49.836457999999766,
+          "postRunNoGcHeapBytes": 27959440,
+          "retainedWithPublicationHeapBytes": 1310504,
+          "retainedWithPublicationArrayBufferBytes": 509808,
+          "hostRetainedHeapBytes": 1300216,
+          "hostRetainedArrayBufferBytes": 509808,
+          "hostRetainedTotalBytes": 1810024,
+          "memory": {
+            "operator": 5836,
+            "solution": 3168,
+            "multigrid": 0,
+            "exchange": 405504,
+            "shadows": 71808,
+            "receivers": 4,
+            "display": {},
+            "geometry": 60192,
+            "assembly": 0,
+            "caustic": 0,
+            "retained": 546512,
+            "scratch": 35904,
+            "previous": 0,
+            "peak": 582416,
+            "transfer": 0
+          },
+          "quality": "qualified",
+          "labels": []
+        },
+        "caustic": {
+          "status": "published",
+          "ms": 4655.689333,
+          "postRunNoGcHeapBytes": 629649584,
+          "postRunNoGcArrayBufferBytes": 549236,
+          "retainedHeapBytes": 3619096,
+          "retainedArrayBufferBytes": 45540,
+          "retainedBytes": 3664636,
+          "phasesMs": [
+            {
+              "phase": "admission",
+              "ms": 1.8474169999990409
+            },
+            {
+              "phase": "receivers",
+              "ms": 142.21345800000017
+            },
+            {
+              "phase": "forward",
+              "ms": 3698.172584
+            },
+            {
+              "phase": "reconstruction",
+              "ms": 491.3777910000008
+            },
+            {
+              "phase": "rhs",
+              "ms": 251.09029199999895
+            },
+            {
+              "phase": "coupled-d1",
+              "ms": 16.933000000000902
+            }
+          ],
+          "released": {
+            "storeReleased": true,
+            "ledgerReservations": 0,
+            "ledgerResidentHoldings": 0,
+            "ledgerRetainedHoldings": 0,
+            "capacityUsedCpuBytes": 0,
+            "capacityLeases": 0
+          },
+          "report": {
+            "version": "g4-caustic-producer/1",
+            "modes": {
+              "registry": "g4-caustic-modes/1",
+              "samplingLaw": "iid",
+              "reconstruction": "neumann-diffusion",
+              "reconstructionFallback": "identity",
+              "splittingFactor": 1,
+              "adaptiveExchange": false,
+              "guides": false,
+              "dielectricCasters": false,
+              "key": "{\"registry\":\"g4-caustic-modes/1\",\"samplingLaw\":\"iid\",\"reconstruction\":\"neumann-diffusion\",\"reconstructionFallback\":\"identity\",\"splittingFactor\":1,\"adaptiveExchange\":false,\"guides\":false,\"dielectricCasters\":false}"
+            },
+            "casters": [
+              "mirror-material"
+            ],
+            "sources": [
+              "sun"
+            ],
+            "untransported": [],
+            "cellSizeM": 0.125,
+            "roots": 32768,
+            "slices": 128,
+            "timingsMs": {
+              "admission": 0.831000000000131,
+              "receivers": 142.25570899999911,
+              "forward": 3698.1594160000004,
+              "reconstruction": 491.38850000000093,
+              "rhs": 251.09170899999845,
+              "coupled-d1": 16.932749999999942,
+              "total": 4654.597292
+            },
+            "memory": {
+              "ledgerPeakLiveCpuBytes": 22559872,
+              "ledgerPeakReservedCpuBytes": 0,
+              "storeMomentBytes": 811008,
+              "receiverLeaves": 2112,
+              "receiverFaceLinks": 4080,
+              "receiverMeshBytes": 3486520,
+              "receiverWrapperBytes": 232508,
+              "receiverAccountedBytes": 3719028,
+              "graphAdjacencyBytes": 195840,
+              "cgTemporaryBytes": 185856,
+              "fieldBytes": 304128,
+              "rhsResidentBytes": 21120,
+              "d1RetainedBytes": 556148,
+              "d1PeakBytes": 601560,
+              "transferBytesModeled": 6307652,
+              "capacityPeakCpuBytes": 21120,
+              "capacityCeilingCpuBytes": 134217728,
+              "denseQualificationMatrixBytes": 0
+            },
+            "variability": {
+              "replicates": 8,
+              "rootsPerReplicate": 4096,
+              "perSource": {
+                "sun": {
+                  "flux": 6.175624567439154,
+                  "standardError": 0.16290643190384846
+                }
+              },
+              "meanFlux": 6.175624567439154,
+              "meanFluxRelativeSe": 0.026378940320104474,
+              "singleReplicateRelativeSd": 0.07461091032344444,
+              "crossDomainCovariance": "omitted"
+            },
+            "reconstruction": {
+              "selected": "neumann-diffusion",
+              "reason": "neumann-identity-disagreement-within-bound",
+              "patchRelativeL1": 0.033880132215328165,
+              "bound": 0.08
+            },
+            "labels": [
+              "relative-rgb-ledger"
+            ],
+            "detail": null
+          },
+          "fieldDigest": "8c23fa258fb6def3aa84e9a8645be2f9194debefec103a0cdb4a5294295b1358",
+          "fieldBytes": 794898,
+          "releaseDeltaHeapBytes": -1592016,
+          "releaseDeltaArrayBufferBytes": 9636,
+          "releaseDeltaBytes": -1582380
+        },
+        "publication": {
+          "ok": true,
+          "buildMsMedian": 9.225875000000087,
+          "estimatedBytes": 10740956,
+          "traceCloneBytes": 5530755,
+          "traceCloneMs": 31.680082999999286,
+          "traceTransfer": {
+            "typedBytes": 35904,
+            "jsonChars": 6275351,
+            "modeledBytes": 6311255
+          },
+          "serializedPublicationBytes": 5531394
+        },
+        "resident": {
+          "ok": true,
+          "descriptorResidentBytes": 10741146,
+          "descriptorSerializedBytes": 4001,
+          "descriptorJsonBytes": 4548,
+          "referenceSerializedBytes": 3259,
+          "referenceJsonBytes": 3677,
+          "referenceCloneMs": 0.007166999999753898,
+          "publicationEstimatedBytes": 10741146,
+          "residentAfterInstall": 1,
+          "residentAfterDispose": 0
+        }
+      }
+    },
+    "hall": {
+      "note": "3-room Stage 6a Hall: 4×4 m double-sided floors, three partition walls, one 1 m² mirror per room, 45° distant sun E=10.",
+      "receivers": [
+        {
+          "config": {
+            "label": "hall-budget-0.125m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.125,
+            "maxLeaves": 8192
+          },
+          "ok": false,
+          "reason": "receiver-leaf-budget-exceeded",
+          "message": "Receiver geometry needs more than 8192 leaves at 0.125 m.",
+          "buildMs": 24.253583000001527,
+          "postBuildNoGcBytes": 10637032,
+          "releaseDeltaBytes": 40776
+        },
+        {
+          "config": {
+            "label": "hall-production-0.25m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.25,
+            "maxLeaves": 8192
+          },
+          "ok": true,
+          "buildMs": 213.55483299999833,
+          "postBuildNoGcBytes": 49588872,
+          "retainedAllBytes": 8103536,
+          "retainedMeshOnlyBytes": 6868224,
+          "wrapperBytes": 1235312,
+          "leaves": 4224,
+          "cells": 4224,
+          "faceLinks": 7536,
+          "fragments": 7536,
+          "components": 45,
+          "componentCellRefs": 4224,
+          "neighborKeys": 4224,
+          "neighborRefs": 15072,
+          "patchBindings": 1140,
+          "bindingTriangles": 25272,
+          "leafPatchKeys": 4224,
+          "coveredAreaM2": 251.40000012516975,
+          "estimatedBytes": 6402220,
+          "wrapperAccountedBytes": 1401889,
+          "receiverAccountedBytes": 7804109,
+          "meshAmplification": 1.0727878767052679,
+          "allAmplification": 1.2657384469762052,
+          "bytesPerLeaf": 1918.4507575757575,
+          "accountingPassMs": 12.118124999997235,
+          "cloneMs": 39.5881249999984,
+          "serialized": {
+            "meshBytes": 8769341,
+            "cellsBytes": 5642884,
+            "faceLinksBytes": 2667230,
+            "neighborsBytes": 316278,
+            "bindingsBytes": 1408276,
+            "leafPatchKeysBytes": 264048
+          },
+          "digests": {
+            "cells": "047f6b7a59a9cb1724e0514f3df2c0695dd6428513db2a0a97b1fae23d838f63",
+            "cellIdentity": "094610107c1685aa9d318fa5898c719bc79273b38d01ef0a1a6f58043c04e984",
+            "faceLinks": "9ca794b7c064e1f93475fdc5e37399a4c06b6c7c4b08fc24fe63bac87a3d7e3d",
+            "neighbors": "a1d7afe2f21c1668475b0f371b1da3801bd30ba7252bccc92a35ba6fc542b888",
+            "bindings": "b42abc8c87a59cafc8203cadd29cfa8ff9e2c9899b3169bd5042459608c5f9bb",
+            "leafPatchKeys": "3586481007234f19a5b6a40cba653092d82d3109efa17bf263e7b9f7bf7974ce",
+            "geometry": "b0e7dfc18367f029818bdd13ebeb819deb33e9193d679be47c47343a07d84807",
+            "topologyIdentity": "05db33d34288dce71576d63864014dcfc554a4ec8b7bfe6e8df25b7e2fc509fe"
+          },
+          "releaseDeltaBytes": 54744
+        },
+        {
+          "config": {
+            "label": "hall-unconstrained-0.125m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.125,
+            "maxLeaves": null
+          },
+          "ok": true,
+          "buildMs": 725.5595410000024,
+          "postBuildNoGcBytes": 117366536,
+          "retainedAllBytes": 27802416,
+          "retainedMeshOnlyBytes": 26479880,
+          "wrapperBytes": 1322536,
+          "leaves": 16224,
+          "cells": 16224,
+          "faceLinks": 30648,
+          "fragments": 30648,
+          "components": 45,
+          "componentCellRefs": 16224,
+          "neighborKeys": 16224,
+          "neighborRefs": 61296,
+          "patchBindings": 1140,
+          "bindingTriangles": 25272,
+          "leafPatchKeys": 16224,
+          "coveredAreaM2": 251.40000012516975,
+          "estimatedBytes": 25362133,
+          "wrapperAccountedBytes": 1977889,
+          "receiverAccountedBytes": 27340022,
+          "meshAmplification": 1.0440714903592692,
+          "allAmplification": 1.0962175775988559,
+          "bytesPerLeaf": 1713.6597633136096,
+          "accountingPassMs": 64.46016599999712,
+          "cloneMs": 157.35766700000022,
+          "serialized": {
+            "meshBytes": 34524609,
+            "cellsBytes": 21732151,
+            "faceLinksBytes": 10954848,
+            "neighborsBytes": 1313191,
+            "bindingsBytes": 1408276,
+            "leafPatchKeysBytes": 1023776
+          },
+          "digests": {
+            "cells": "5ba0d56170e53d4ef523bf6e0cbaee40accc59dd9c8e82fa8a0cf41a0ea0f9f9",
+            "cellIdentity": "77ddc06169c8c2459bb9672bedb3319845079f3fe47aec53171aed6b05e3f95e",
+            "faceLinks": "029dd6ac5ec480fe016f1c314e2e0903b5166a2add513258d0316f96672dd2a1",
+            "neighbors": "9eacf1790b243a619b02e2628200b6989b10638878a146800bea4c804393af84",
+            "bindings": "b42abc8c87a59cafc8203cadd29cfa8ff9e2c9899b3169bd5042459608c5f9bb",
+            "leafPatchKeys": "a20130d8829f581fb9f5101dc6915bc86f21737c86df0186d7172b5b18514722",
+            "geometry": "477aeadf3897e684711b502f4ac4631c138639b53521438b1aebc591012a04a9",
+            "topologyIdentity": "ca32c898f29be1a3ddef3441d5d953ba061a368d43809bbeff942ca95f9bfac6"
+          },
+          "releaseDeltaBytes": -75088
+        }
+      ],
+      "repeatedBuilds": {
+        "cycles": 5,
+        "rows": [
+          {
+            "cycle": 0,
+            "ok": true,
+            "buildMs": 211.90499999999884,
+            "retainedBytes": 8018224,
+            "releasedDeltaBytes": 3664,
+            "leaves": 4224
+          },
+          {
+            "cycle": 1,
+            "ok": true,
+            "buildMs": 196.4968749999971,
+            "retainedBytes": 8025104,
+            "releasedDeltaBytes": 10528,
+            "leaves": 4224
+          },
+          {
+            "cycle": 2,
+            "ok": true,
+            "buildMs": 230.643041000003,
+            "retainedBytes": 8048512,
+            "releasedDeltaBytes": 33880,
+            "leaves": 4224
+          },
+          {
+            "cycle": 3,
+            "ok": true,
+            "buildMs": 222.9961669999975,
+            "retainedBytes": 8064272,
+            "releasedDeltaBytes": 49696,
+            "leaves": 4224
+          },
+          {
+            "cycle": 4,
+            "ok": true,
+            "buildMs": 215.6675839999989,
+            "retainedBytes": 8113552,
+            "releasedDeltaBytes": 98976,
+            "leaves": 4224
+          }
+        ],
+        "retainedTrendBytes": 95328,
+        "maxReleasedDeltaBytes": 98976
+      },
+      "production": {
+        "scene": "hall",
+        "note": "3-room Stage 6a Hall: 4×4 m double-sided floors, three partition walls, one 1 m² mirror per room, 45° distant sun E=10.",
+        "defaultBudget": {
+          "replicates": 8,
+          "rootsPerReplicate": 4096,
+          "sliceRoots": 256,
+          "cellSizeM": 0.125,
+          "maxLeaves": 8192,
+          "cpuBytes": 134217728,
+          "maxBounces": 16
+        },
+        "d1": {
+          "status": "published",
+          "ms": 478.34300000000076,
+          "postRunNoGcHeapBytes": 30838768,
+          "retainedWithPublicationHeapBytes": 4238184,
+          "retainedWithPublicationArrayBufferBytes": 4623160,
+          "hostRetainedHeapBytes": 4238800,
+          "hostRetainedArrayBufferBytes": 4623160,
+          "hostRetainedTotalBytes": 8861960,
+          "memory": {
+            "operator": 216964,
+            "solution": 27360,
+            "multigrid": 0,
+            "exchange": 3502080,
+            "shadows": 620160,
+            "receivers": 4,
+            "display": {},
+            "geometry": 572640,
+            "assembly": 0,
+            "caustic": 0,
+            "retained": 4939208,
+            "scratch": 310080,
+            "previous": 0,
+            "peak": 5249288,
+            "transfer": 0
+          },
+          "quality": "qualified",
+          "labels": []
+        },
+        "caustic": {
+          "status": "published",
+          "ms": 7753.151583999999,
+          "postRunNoGcHeapBytes": 2834756104,
+          "postRunNoGcArrayBufferBytes": 4717200,
+          "retainedHeapBytes": 11768008,
+          "retainedArrayBufferBytes": 393300,
+          "retainedBytes": 12161308,
+          "phasesMs": [
+            {
+              "phase": "admission",
+              "ms": 0.5867920000018785
+            },
+            {
+              "phase": "receivers",
+              "ms": 288.06887500000084
+            },
+            {
+              "phase": "forward",
+              "ms": 5434.201042000001
+            },
+            {
+              "phase": "reconstruction",
+              "ms": 1155.700499999999
+            },
+            {
+              "phase": "rhs",
+              "ms": 764.5229999999974
+            },
+            {
+              "phase": "coupled-d1",
+              "ms": 58.99050000000352
+            }
+          ],
+          "released": {
+            "storeReleased": true,
+            "ledgerReservations": 0,
+            "ledgerResidentHoldings": 0,
+            "ledgerRetainedHoldings": 0,
+            "capacityUsedCpuBytes": 0,
+            "capacityLeases": 0
+          },
+          "report": {
+            "version": "g4-caustic-producer/1",
+            "modes": {
+              "registry": "g4-caustic-modes/1",
+              "samplingLaw": "iid",
+              "reconstruction": "neumann-diffusion",
+              "reconstructionFallback": "identity",
+              "splittingFactor": 1,
+              "adaptiveExchange": false,
+              "guides": false,
+              "dielectricCasters": false,
+              "key": "{\"registry\":\"g4-caustic-modes/1\",\"samplingLaw\":\"iid\",\"reconstruction\":\"neumann-diffusion\",\"reconstructionFallback\":\"identity\",\"splittingFactor\":1,\"adaptiveExchange\":false,\"guides\":false,\"dielectricCasters\":false}"
+            },
+            "casters": [
+              "hall-mirror"
+            ],
+            "sources": [
+              "sun"
+            ],
+            "untransported": [],
+            "cellSizeM": 0.25,
+            "roots": 32768,
+            "slices": 128,
+            "timingsMs": {
+              "admission": 0.44624999999723514,
+              "receivers": 288.0687080000025,
+              "forward": 5434.189834000001,
+              "reconstruction": 1155.7076659999984,
+              "rhs": 764.5250420000011,
+              "coupled-d1": 58.992582999999286,
+              "total": 7752.937875
+            },
+            "memory": {
+              "ledgerPeakLiveCpuBytes": 26492736,
+              "ledgerPeakReservedCpuBytes": 0,
+              "storeMomentBytes": 1622016,
+              "receiverLeaves": 4224,
+              "receiverFaceLinks": 7536,
+              "receiverMeshBytes": 6402247,
+              "receiverWrapperBytes": 1401889,
+              "receiverAccountedBytes": 7804136,
+              "graphAdjacencyBytes": 361728,
+              "cgTemporaryBytes": 371712,
+              "fieldBytes": 608256,
+              "rhsResidentBytes": 182400,
+              "d1RetainedBytes": 5022428,
+              "d1PeakBytes": 5414592,
+              "transferBytesModeled": 13612036,
+              "capacityPeakCpuBytes": 182400,
+              "capacityCeilingCpuBytes": 134217728,
+              "denseQualificationMatrixBytes": 0
+            },
+            "variability": {
+              "replicates": 8,
+              "rootsPerReplicate": 4096,
+              "perSource": {
+                "sun": {
+                  "flux": 18.67884563758984,
+                  "standardError": 0.7859271996430249
+                }
+              },
+              "meanFlux": 18.67884563758984,
+              "meanFluxRelativeSe": 0.04207579070418584,
+              "singleReplicateRelativeSd": 0.11900830772286285,
+              "crossDomainCovariance": "omitted"
+            },
+            "reconstruction": {
+              "selected": "neumann-diffusion",
+              "reason": "neumann-identity-disagreement-within-bound",
+              "patchRelativeL1": 0.07034122666080249,
+              "bound": 0.08
+            },
+            "labels": [
+              "receiver-coarsened",
+              "relative-rgb-ledger"
+            ],
+            "detail": null
+          },
+          "fieldDigest": "68fd33547838b1fbd59b47d3e12cd910686a017cf877a448f5b7f6b9fa384aaa",
+          "fieldBytes": 1601883,
+          "releaseDeltaHeapBytes": 401920,
+          "releaseDeltaArrayBufferBytes": 83220,
+          "releaseDeltaBytes": 485140
+        },
+        "publication": {
+          "ok": true,
+          "buildMsMedian": 21.89008400000239,
+          "estimatedBytes": 23554492,
+          "traceCloneBytes": 12203374,
+          "traceCloneMs": 69.16137500000332,
+          "traceTransfer": {
+            "typedBytes": 310080,
+            "jsonChars": 13309915,
+            "modeledBytes": 13619995
+          },
+          "serializedPublicationBytes": 12203978
+        },
+        "resident": {
+          "ok": true,
+          "descriptorResidentBytes": 23554682,
+          "descriptorSerializedBytes": 7871,
+          "descriptorJsonBytes": 8943,
+          "referenceSerializedBytes": 7115,
+          "referenceJsonBytes": 8033,
+          "referenceCloneMs": 0.0066659999974945094,
+          "publicationEstimatedBytes": 23554682,
+          "residentAfterInstall": 1,
+          "residentAfterDispose": 0
+        }
+      }
+    },
+    "grand-hall": {
+      "note": "I2 multilevel Grand Hall layout world through evaluateWorld (production Room/Wall/Object/Region representations) with default layout materials and a 45° distant sun; renderer material finishes are not part of the evaluated L0 shell.",
+      "receivers": [
+        {
+          "config": {
+            "label": "grand-hall-budget-0.125m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.125,
+            "maxLeaves": 8192
+          },
+          "ok": false,
+          "reason": "receiver-leaf-budget-exceeded",
+          "message": "Receiver geometry needs more than 8192 leaves at 0.125 m.",
+          "buildMs": 269.4539169999989,
+          "postBuildNoGcBytes": 41048216,
+          "releaseDeltaBytes": 229144
+        },
+        {
+          "config": {
+            "label": "grand-hall-budget-0.25m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.25,
+            "maxLeaves": 8192
+          },
+          "ok": false,
+          "reason": "receiver-leaf-budget-exceeded",
+          "message": "Receiver geometry needs more than 8192 leaves at 0.25 m.",
+          "buildMs": 237.57108300000255,
+          "postBuildNoGcBytes": 46377832,
+          "releaseDeltaBytes": 114232
+        },
+        {
+          "config": {
+            "label": "grand-hall-budget-0.5m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.5,
+            "maxLeaves": 8192
+          },
+          "ok": false,
+          "reason": "receiver-leaf-budget-exceeded",
+          "message": "Receiver geometry needs more than 8192 leaves at 0.5 m.",
+          "buildMs": 264.5079579999983,
+          "postBuildNoGcBytes": 43483312,
+          "releaseDeltaBytes": 8192
+        },
+        {
+          "config": {
+            "label": "grand-hall-unconstrained-0.5m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.5,
+            "maxLeaves": null
+          },
+          "ok": true,
+          "buildMs": 2025.6324999999997,
+          "postBuildNoGcBytes": 218904944,
+          "retainedAllBytes": 74189768,
+          "retainedMeshOnlyBytes": 45333256,
+          "wrapperBytes": 28856512,
+          "leaves": 23881,
+          "cells": 23881,
+          "faceLinks": 43215,
+          "fragments": 43382,
+          "components": 146,
+          "componentCellRefs": 23881,
+          "neighborKeys": 23881,
+          "neighborRefs": 86430,
+          "patchBindings": 16661,
+          "bindingTriangles": 799938,
+          "leafPatchKeys": 23881,
+          "coveredAreaM2": 3917.438157727002,
+          "estimatedBytes": 39599906,
+          "wrapperAccountedBytes": 29103868,
+          "receiverAccountedBytes": 68703774,
+          "meshAmplification": 1.144781909330795,
+          "allAmplification": 1.8734834370566436,
+          "bytesPerLeaf": 3106.6441103806374,
+          "accountingPassMs": 101.13183299999946,
+          "cloneMs": 422.90054200000304,
+          "serialized": {
+            "meshBytes": 52703689,
+            "cellsBytes": 34014476,
+            "faceLinksBytes": 16314378,
+            "neighborsBytes": 1892904,
+            "bindingsBytes": 26469770,
+            "leafPatchKeysBytes": 1715832
+          },
+          "digests": {
+            "cells": "04e879385396a6f11ad26edad19138c3b11333a4f98db33a9506f748e1abae09",
+            "cellIdentity": "70e18f5a214f49cc07250bb7ef551bc7eb9705bf9895d43682a4db69b283a837",
+            "faceLinks": "8c62e69406182566508b29f44a0994d16c59f3e937eb4fe12c62c815ef6b5cb2",
+            "neighbors": "eaf229a0408ae4fa65e55decf6efae16dd82ffcaa5a0fc75010c529b9a7a750e",
+            "bindings": "62ffc826314c245d18b8a9e4105329d0422ffe9ae7363ec04de92bcc5917f442",
+            "leafPatchKeys": "12f122201304632bf3c3176c96ba4311d362a833117ac001cecc282909bb4364",
+            "geometry": "e161b78ddea8d449bf22de83ecce0ddf5e8e08e89bfeca7b7776d4e601ca648d",
+            "topologyIdentity": "0af6a67c10ba20c6ef5047553db00f374501ce510bea117bf169da5d24f10c29"
+          },
+          "releaseDeltaBytes": 220088
+        },
+        {
+          "config": {
+            "label": "grand-hall-unconstrained-0.25m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.25,
+            "maxLeaves": null
+          },
+          "ok": true,
+          "buildMs": 4453.0848750000005,
+          "postBuildNoGcBytes": 321654416,
+          "retainedAllBytes": 166243672,
+          "retainedMeshOnlyBytes": 136974392,
+          "wrapperBytes": 29269280,
+          "leaves": 76862,
+          "cells": 76862,
+          "faceLinks": 146381,
+          "fragments": 146830,
+          "components": 146,
+          "componentCellRefs": 76862,
+          "neighborKeys": 76862,
+          "neighborRefs": 292762,
+          "patchBindings": 16661,
+          "bindingTriangles": 799938,
+          "leafPatchKeys": 76862,
+          "coveredAreaM2": 3917.4381577272784,
+          "estimatedBytes": 130152619,
+          "wrapperAccountedBytes": 31646956,
+          "receiverAccountedBytes": 161799575,
+          "meshAmplification": 1.052413643708545,
+          "allAmplification": 1.2772979389680972,
+          "bytesPerLeaf": 2162.885066742994,
+          "accountingPassMs": 355.66100000000006,
+          "cloneMs": 836.8218340000021,
+          "serialized": {
+            "meshBytes": 171561887,
+            "cellsBytes": 108244860,
+            "faceLinksBytes": 55193499,
+            "neighborsBytes": 6456843,
+            "bindingsBytes": 26469770,
+            "leafPatchKeysBytes": 5398507
+          },
+          "digests": {
+            "cells": "05459e8531445c7dda076d17df3507884feb29b3d7d64e340c69c2fe575fd921",
+            "cellIdentity": "f5c807d7e04f348d7b6af175b513f2fc0c23f6eb4bc4f72ef48cec4e12faad67",
+            "faceLinks": "9f08fb11e2b708a724b56dc5fb6c3cabd1595d016e6663b4e2238e817f3e0083",
+            "neighbors": "7f951914b2587c849c270cc554c1f65d338ab8d40d885039678087e8250f3bc9",
+            "bindings": "62ffc826314c245d18b8a9e4105329d0422ffe9ae7363ec04de92bcc5917f442",
+            "leafPatchKeys": "bb05152040815b79b3f86658170bd682bb48b85b0be4bd3470f7df67a2f827bd",
+            "geometry": "711bc1fc4fb766da7aaa60eca73d68789ef9d76005eb8b9ea8a879f8699d300c",
+            "topologyIdentity": "a8aa48241b938cb2521a2ca260879eaa63d5ec541ef6c9ae03fd3d2b7fc2e529"
+          },
+          "releaseDeltaBytes": -411968
+        }
+      ],
+      "repeatedBuilds": {
+        "cycles": 5,
+        "rows": [
+          {
+            "cycle": 0,
+            "ok": true,
+            "buildMs": 1776.439250000003,
+            "retainedBytes": 73696736,
+            "releasedDeltaBytes": -1768,
+            "leaves": 23881
+          },
+          {
+            "cycle": 1,
+            "ok": true,
+            "buildMs": 1871.6170839999977,
+            "retainedBytes": 73697432,
+            "releasedDeltaBytes": -1280,
+            "leaves": 23881
+          },
+          {
+            "cycle": 2,
+            "ok": true,
+            "buildMs": 1769.8200829999987,
+            "retainedBytes": 73707624,
+            "releasedDeltaBytes": 9104,
+            "leaves": 23881
+          },
+          {
+            "cycle": 3,
+            "ok": true,
+            "buildMs": 1944.9095420000012,
+            "retainedBytes": 73701376,
+            "releasedDeltaBytes": 2696,
+            "leaves": 23881
+          },
+          {
+            "cycle": 4,
+            "ok": true,
+            "buildMs": 1931.7982919999995,
+            "retainedBytes": 73711128,
+            "releasedDeltaBytes": 12416,
+            "leaves": 23881
+          }
+        ],
+        "retainedTrendBytes": 14392,
+        "maxReleasedDeltaBytes": 12416
+      },
+      "production": {
+        "scene": "grand-hall",
+        "note": "I2 multilevel Grand Hall layout world through evaluateWorld (production Room/Wall/Object/Region representations) with default layout materials and a 45° distant sun; renderer material finishes are not part of the evaluated L0 shell.",
+        "defaultBudget": {
+          "replicates": 8,
+          "rootsPerReplicate": 4096,
+          "sliceRoots": 256,
+          "cellSizeM": 0.125,
+          "maxLeaves": 8192,
+          "cpuBytes": 134217728,
+          "maxBounces": 16
+        },
+        "d1": {
+          "status": "published",
+          "ms": 33301.35049999999,
+          "postRunNoGcHeapBytes": 244746656,
+          "retainedWithPublicationHeapBytes": 60233432,
+          "retainedWithPublicationArrayBufferBytes": 79798185,
+          "hostRetainedHeapBytes": 60227816,
+          "hostRetainedArrayBufferBytes": 79798185,
+          "hostRetainedTotalBytes": 140026001,
+          "memory": {
+            "operator": 10046736,
+            "solution": 399864,
+            "multigrid": 0,
+            "exchange": 51305472,
+            "shadows": 9063584,
+            "receivers": 4,
+            "display": {},
+            "geometry": 13153416,
+            "assembly": 0,
+            "caustic": 0,
+            "retained": 83969076,
+            "scratch": 4531792,
+            "previous": 0,
+            "peak": 88500868,
+            "transfer": 0
+          },
+          "quality": "qualified",
+          "labels": []
+        },
+        "caustic": {
+          "status": "absent",
+          "reason": "no-caustic-caster",
+          "ms": 0.26129099998797756,
+          "postRunNoGcHeapBytes": 35432,
+          "postRunNoGcArrayBufferBytes": 0,
+          "phasesMs": [],
+          "released": null,
+          "report": {
+            "version": "g4-caustic-producer/1",
+            "modes": {
+              "registry": "g4-caustic-modes/1",
+              "samplingLaw": "iid",
+              "reconstruction": "neumann-diffusion",
+              "reconstructionFallback": "identity",
+              "splittingFactor": 1,
+              "adaptiveExchange": false,
+              "guides": false,
+              "dielectricCasters": false,
+              "key": "{\"registry\":\"g4-caustic-modes/1\",\"samplingLaw\":\"iid\",\"reconstruction\":\"neumann-diffusion\",\"reconstructionFallback\":\"identity\",\"splittingFactor\":1,\"adaptiveExchange\":false,\"guides\":false,\"dielectricCasters\":false}"
+            },
+            "casters": [],
+            "sources": [],
+            "untransported": [],
+            "cellSizeM": null,
+            "roots": 0,
+            "slices": 0,
+            "timingsMs": {
+              "total": 0.10695899999700487
+            },
+            "memory": null,
+            "variability": null,
+            "reconstruction": null,
+            "labels": [
+              "no-caustic-caster"
+            ],
+            "detail": null
+          },
+          "releaseDeltaHeapBytes": -9048,
+          "releaseDeltaArrayBufferBytes": 0,
+          "releaseDeltaBytes": -9048
+        }
+      }
+    },
+    "exhibition-full": {
+      "note": "WS0 Exhibition World through the production Room/Wall/Object/Region and Scene entity representations with admitted material resources; 45° distant sun replaces the geographic sky for headless D1/G4 inventory.",
+      "receivers": [
+        {
+          "config": {
+            "label": "exhibition-budget-0.125m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.125,
+            "maxLeaves": 8192
+          },
+          "ok": false,
+          "reason": "receiver-leaf-budget-exceeded",
+          "message": "Receiver geometry needs more than 8192 leaves at 0.125 m.",
+          "buildMs": 280.176833000005,
+          "postBuildNoGcBytes": 18285408,
+          "releaseDeltaBytes": -29024
+        },
+        {
+          "config": {
+            "label": "exhibition-budget-0.25m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.25,
+            "maxLeaves": 8192
+          },
+          "ok": false,
+          "reason": "receiver-leaf-budget-exceeded",
+          "message": "Receiver geometry needs more than 8192 leaves at 0.25 m.",
+          "buildMs": 351.92237499999464,
+          "postBuildNoGcBytes": 32566568,
+          "releaseDeltaBytes": 1944
+        },
+        {
+          "config": {
+            "label": "exhibition-production-0.5m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.5,
+            "maxLeaves": 8192
+          },
+          "ok": true,
+          "buildMs": 1066.2877500000031,
+          "postBuildNoGcBytes": 65577440,
+          "retainedAllBytes": 21015568,
+          "retainedMeshOnlyBytes": 13490016,
+          "wrapperBytes": 7525552,
+          "leaves": 6619,
+          "cells": 6619,
+          "faceLinks": 11349,
+          "fragments": 11349,
+          "components": 171,
+          "componentCellRefs": 6619,
+          "neighborKeys": 6619,
+          "neighborRefs": 22698,
+          "patchBindings": 3572,
+          "bindingTriangles": 213327,
+          "leafPatchKeys": 6619,
+          "coveredAreaM2": 815.5834787692588,
+          "estimatedBytes": 11111455,
+          "wrapperAccountedBytes": 7638311,
+          "receiverAccountedBytes": 18749766,
+          "meshAmplification": 1.2140638647233868,
+          "allAmplification": 1.8913425829470578,
+          "bytesPerLeaf": 3175.0367124943346,
+          "accountingPassMs": 20.44179099999019,
+          "cloneMs": 64.71041700000933,
+          "serialized": {
+            "meshBytes": 15930201,
+            "cellsBytes": 10976702,
+            "faceLinksBytes": 4303644,
+            "neighborsBytes": 483655,
+            "bindingsBytes": 7326695,
+            "leafPatchKeysBytes": 642319
+          },
+          "digests": {
+            "cells": "dfa99802606deae16ed2a1376dbf2edfe5abd37eabe6c952866ceac0d85784da",
+            "cellIdentity": "c5d94bc6df62045d5ef57a89996e42942f5e59399ae9aee306aae78c924fb74e",
+            "faceLinks": "294c121f4ca2b731a83290ecb8a545daa32d06d75d3682fc287684631ecd2c31",
+            "neighbors": "29316be774b142e7d983b7ad134abd3ed6d819f3b8e2c043d20dbefaa2d3b4d6",
+            "bindings": "210fd88b3e69895ae417c16b962d7be4c39bf574ad1920f33f1a61f168fa0f81",
+            "leafPatchKeys": "f3737bccd7dc74881b23d87de610ffb3339ec03a17e54b130baf5e400c54185a",
+            "geometry": "dc5b6bc5df51e51f840c95c28ba28e86c8fd55fcb3dea71f8f1b3a187eeee1c3",
+            "topologyIdentity": "25d10267fdd62fac2369836c9b30b7f1ccce2d76dfa5086f0c51dbd1c4c50db1"
+          },
+          "releaseDeltaBytes": 36792
+        },
+        {
+          "config": {
+            "label": "exhibition-unconstrained-0.125m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.125,
+            "maxLeaves": null
+          },
+          "ok": true,
+          "buildMs": 3756.1732920000068,
+          "postBuildNoGcBytes": 459916392,
+          "retainedAllBytes": 124527240,
+          "retainedMeshOnlyBytes": 116970984,
+          "wrapperBytes": 7556256,
+          "leaves": 62931,
+          "cells": 62931,
+          "faceLinks": 120155,
+          "fragments": 120155,
+          "components": 171,
+          "componentCellRefs": 62931,
+          "neighborKeys": 62931,
+          "neighborRefs": 240310,
+          "patchBindings": 3572,
+          "bindingTriangles": 213327,
+          "leafPatchKeys": 62931,
+          "coveredAreaM2": 815.5834787694718,
+          "estimatedBytes": 110508050,
+          "wrapperAccountedBytes": 10341287,
+          "receiverAccountedBytes": 120849337,
+          "meshAmplification": 1.0584838299110337,
+          "allAmplification": 1.126861255808966,
+          "bytesPerLeaf": 1978.790103446632,
+          "accountingPassMs": 298.3729580000072,
+          "cloneMs": 758.8614579999994,
+          "serialized": {
+            "meshBytes": 158097878,
+            "cellsBytes": 105585601,
+            "faceLinksBytes": 46103084,
+            "neighborsBytes": 5289178,
+            "bindingsBytes": 7326695,
+            "leafPatchKeysBytes": 6282976
+          },
+          "digests": {
+            "cells": "f3764364ef48f4323c4f8915083c17a23086b532d10f27da2027ae6a6f9be7ce",
+            "cellIdentity": "48e178f5f817bceb7726b8c27eb4107531d09ef98981d09978908a44cc926c00",
+            "faceLinks": "1893c1e87c946be9172ec1d50962ed2a9c4d37597fa2228f7b252ecef65cc0d6",
+            "neighbors": "bab5c0c578857e933903d23f838d0abda319ee42480c355f0b9b407a6378505e",
+            "bindings": "210fd88b3e69895ae417c16b962d7be4c39bf574ad1920f33f1a61f168fa0f81",
+            "leafPatchKeys": "78359188f95749a04027425482d981aebf5f0711aa9043f251ea3ddadb87a45f",
+            "geometry": "3cfb18b1a33c91b64d1bb71b34f32795cce32bfd8d9c0525979d74bb8d4d20b8",
+            "topologyIdentity": "634023d31f9cf79abc44422d146b567c45f2b9078534da8f5c37ca382251dc79"
+          },
+          "releaseDeltaBytes": -3576
+        }
+      ],
+      "repeatedBuilds": {
+        "cycles": 5,
+        "rows": [
+          {
+            "cycle": 0,
+            "ok": true,
+            "buildMs": 1068.9013339999947,
+            "retainedBytes": 20922488,
+            "releasedDeltaBytes": -2176,
+            "leaves": 6619
+          },
+          {
+            "cycle": 1,
+            "ok": true,
+            "buildMs": 1001.1099169999943,
+            "retainedBytes": 20925296,
+            "releasedDeltaBytes": 672,
+            "leaves": 6619
+          },
+          {
+            "cycle": 2,
+            "ok": true,
+            "buildMs": 1042.9206249999988,
+            "retainedBytes": 20921400,
+            "releasedDeltaBytes": -3224,
+            "leaves": 6619
+          },
+          {
+            "cycle": 3,
+            "ok": true,
+            "buildMs": 1026.9252089999936,
+            "retainedBytes": 20873328,
+            "releasedDeltaBytes": -51352,
+            "leaves": 6619
+          },
+          {
+            "cycle": 4,
+            "ok": true,
+            "buildMs": 1079.7356659999932,
+            "retainedBytes": 20923768,
+            "releasedDeltaBytes": -856,
+            "leaves": 6619
+          }
+        ],
+        "retainedTrendBytes": 1280,
+        "maxReleasedDeltaBytes": 672
+      },
+      "production": {
+        "scene": "exhibition-full",
+        "note": "WS0 Exhibition World through the production Room/Wall/Object/Region and Scene entity representations with admitted material resources; 45° distant sun replaces the geographic sky for headless D1/G4 inventory.",
+        "defaultBudget": {
+          "replicates": 8,
+          "rootsPerReplicate": 4096,
+          "sliceRoots": 256,
+          "cellSizeM": 0.125,
+          "maxLeaves": 8192,
+          "cpuBytes": 134217728,
+          "maxBounces": 16
+        },
+        "d1": {
+          "status": "published",
+          "ms": 4643.238209000003,
+          "postRunNoGcHeapBytes": 47437192,
+          "retainedWithPublicationHeapBytes": 13831176,
+          "retainedWithPublicationArrayBufferBytes": 17407816,
+          "hostRetainedHeapBytes": 13831624,
+          "hostRetainedArrayBufferBytes": 17407816,
+          "hostRetainedTotalBytes": 31239440,
+          "memory": {
+            "operator": 1803048,
+            "solution": 85728,
+            "multigrid": 0,
+            "exchange": 10988544,
+            "shadows": 1943168,
+            "receivers": 4,
+            "display": {},
+            "geometry": 3284732,
+            "assembly": 0,
+            "caustic": 0,
+            "retained": 18105224,
+            "scratch": 971584,
+            "previous": 0,
+            "peak": 19076808,
+            "transfer": 0
+          },
+          "quality": "provisional",
+          "labels": [
+            "uncertain-rays"
+          ]
+        },
+        "caustic": {
+          "status": "withheld",
+          "reason": "ordinary-partition-unqualified",
+          "ms": 0.12579200000618584,
+          "postRunNoGcHeapBytes": 32648,
+          "postRunNoGcArrayBufferBytes": 0,
+          "phasesMs": [],
+          "released": null,
+          "report": {
+            "version": "g4-caustic-producer/1",
+            "modes": {
+              "registry": "g4-caustic-modes/1",
+              "samplingLaw": "iid",
+              "reconstruction": "neumann-diffusion",
+              "reconstructionFallback": "identity",
+              "splittingFactor": 1,
+              "adaptiveExchange": false,
+              "guides": false,
+              "dielectricCasters": false,
+              "key": "{\"registry\":\"g4-caustic-modes/1\",\"samplingLaw\":\"iid\",\"reconstruction\":\"neumann-diffusion\",\"reconstructionFallback\":\"identity\",\"splittingFactor\":1,\"adaptiveExchange\":false,\"guides\":false,\"dielectricCasters\":false}"
+            },
+            "casters": [],
+            "sources": [],
+            "untransported": [],
+            "cellSizeM": null,
+            "roots": 0,
+            "slices": 0,
+            "timingsMs": {
+              "total": 0.05762500000128057
+            },
+            "memory": null,
+            "variability": null,
+            "reconstruction": null,
+            "labels": [
+              "dielectric-caster-conditional",
+              "ordinary-partition-unqualified"
+            ],
+            "detail": null
+          },
+          "releaseDeltaHeapBytes": -11272,
+          "releaseDeltaArrayBufferBytes": 0,
+          "releaseDeltaBytes": -11272
+        }
+      }
+    },
+    "exhibition-no-dielectric": {
+      "note": "WS0 noDielectric control: the two optical-solid exhibits are removed, all other entities/resources stay.",
+      "receivers": [
+        {
+          "config": {
+            "label": "exhibition-nd-budget-0.125m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.125,
+            "maxLeaves": 8192
+          },
+          "ok": false,
+          "reason": "receiver-leaf-budget-exceeded",
+          "message": "Receiver geometry needs more than 8192 leaves at 0.125 m.",
+          "buildMs": 268.62433299999975,
+          "postBuildNoGcBytes": 24839016,
+          "releaseDeltaBytes": 32216
+        },
+        {
+          "config": {
+            "label": "exhibition-nd-budget-0.25m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.25,
+            "maxLeaves": 8192
+          },
+          "ok": false,
+          "reason": "receiver-leaf-budget-exceeded",
+          "message": "Receiver geometry needs more than 8192 leaves at 0.25 m.",
+          "buildMs": 331.37895800000115,
+          "postBuildNoGcBytes": 31928184,
+          "releaseDeltaBytes": -48456
+        },
+        {
+          "config": {
+            "label": "exhibition-nd-production-0.5m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.5,
+            "maxLeaves": 8192
+          },
+          "ok": true,
+          "buildMs": 1014.7565420000028,
+          "postBuildNoGcBytes": 79097400,
+          "retainedAllBytes": 21063072,
+          "retainedMeshOnlyBytes": 13536808,
+          "wrapperBytes": 7526264,
+          "leaves": 6619,
+          "cells": 6619,
+          "faceLinks": 11349,
+          "fragments": 11349,
+          "components": 171,
+          "componentCellRefs": 6619,
+          "neighborKeys": 6619,
+          "neighborRefs": 22698,
+          "patchBindings": 3572,
+          "bindingTriangles": 213327,
+          "leafPatchKeys": 6619,
+          "coveredAreaM2": 815.5834787692588,
+          "estimatedBytes": 11111458,
+          "wrapperAccountedBytes": 7637860,
+          "receiverAccountedBytes": 18749318,
+          "meshAmplification": 1.2182746854643198,
+          "allAmplification": 1.8956172988279305,
+          "bytesPerLeaf": 3182.2136274361687,
+          "accountingPassMs": 19.365792000011425,
+          "cloneMs": 62.85550000000512,
+          "serialized": {
+            "meshBytes": 15930204,
+            "cellsBytes": 10976702,
+            "faceLinksBytes": 4303644,
+            "neighborsBytes": 483655,
+            "bindingsBytes": 7358843,
+            "leafPatchKeysBytes": 642319
+          },
+          "digests": {
+            "cells": "dfa99802606deae16ed2a1376dbf2edfe5abd37eabe6c952866ceac0d85784da",
+            "cellIdentity": "c5d94bc6df62045d5ef57a89996e42942f5e59399ae9aee306aae78c924fb74e",
+            "faceLinks": "294c121f4ca2b731a83290ecb8a545daa32d06d75d3682fc287684631ecd2c31",
+            "neighbors": "29316be774b142e7d983b7ad134abd3ed6d819f3b8e2c043d20dbefaa2d3b4d6",
+            "bindings": "779717b61958236cc7fab6b17638c9b842d0848460e7e2a0b55aa5f2a81eb864",
+            "leafPatchKeys": "f3737bccd7dc74881b23d87de610ffb3339ec03a17e54b130baf5e400c54185a",
+            "geometry": "c45bec7fb5f61d2796aeb573594286efecef138cdab246be2d5494c494d84b28",
+            "topologyIdentity": "0b9e6c4edc2d1a2cb790ed305e7435e13effd35af40664b5c3384a7f9c39eff5"
+          },
+          "releaseDeltaBytes": 83528
+        },
+        {
+          "config": {
+            "label": "exhibition-nd-unconstrained-0.125m",
+            "patchSizeM": 0.5,
+            "cellSizeM": 0.125,
+            "maxLeaves": null
+          },
+          "ok": true,
+          "buildMs": 4029.520000000004,
+          "postBuildNoGcBytes": 472542232,
+          "retainedAllBytes": 124501008,
+          "retainedMeshOnlyBytes": 116974800,
+          "wrapperBytes": 7526208,
+          "leaves": 62931,
+          "cells": 62931,
+          "faceLinks": 120155,
+          "fragments": 120155,
+          "components": 171,
+          "componentCellRefs": 62931,
+          "neighborKeys": 62931,
+          "neighborRefs": 240310,
+          "patchBindings": 3572,
+          "bindingTriangles": 213327,
+          "leafPatchKeys": 62931,
+          "coveredAreaM2": 815.5834787694718,
+          "estimatedBytes": 110508053,
+          "wrapperAccountedBytes": 10340836,
+          "receiverAccountedBytes": 120848889,
+          "meshAmplification": 1.058518332596087,
+          "allAmplification": 1.1266238488519926,
+          "bytesPerLeaf": 1978.373265957954,
+          "accountingPassMs": 316.8777919999993,
+          "cloneMs": 814.9311670000025,
+          "serialized": {
+            "meshBytes": 158097881,
+            "cellsBytes": 105585601,
+            "faceLinksBytes": 46103084,
+            "neighborsBytes": 5289178,
+            "bindingsBytes": 7358843,
+            "leafPatchKeysBytes": 6282976
+          },
+          "digests": {
+            "cells": "f3764364ef48f4323c4f8915083c17a23086b532d10f27da2027ae6a6f9be7ce",
+            "cellIdentity": "48e178f5f817bceb7726b8c27eb4107531d09ef98981d09978908a44cc926c00",
+            "faceLinks": "1893c1e87c946be9172ec1d50962ed2a9c4d37597fa2228f7b252ecef65cc0d6",
+            "neighbors": "bab5c0c578857e933903d23f838d0abda319ee42480c355f0b9b407a6378505e",
+            "bindings": "779717b61958236cc7fab6b17638c9b842d0848460e7e2a0b55aa5f2a81eb864",
+            "leafPatchKeys": "78359188f95749a04027425482d981aebf5f0711aa9043f251ea3ddadb87a45f",
+            "geometry": "cc65ab33e687238cfd1622de01ac06205a6e7443ad7a7eb966a8569181155e4e",
+            "topologyIdentity": "f43a3bbe8b6662e2e0fcba769453d4b4aff7396aa071808c911d1683a18660d1"
+          },
+          "releaseDeltaBytes": 368
+        }
+      ],
+      "repeatedBuilds": {
+        "cycles": 5,
+        "rows": [
+          {
+            "cycle": 0,
+            "ok": true,
+            "buildMs": 1010.6764169999951,
+            "retainedBytes": 20920568,
+            "releasedDeltaBytes": -3728,
+            "leaves": 6619
+          },
+          {
+            "cycle": 1,
+            "ok": true,
+            "buildMs": 1062.3878750000003,
+            "retainedBytes": 20870488,
+            "releasedDeltaBytes": -53768,
+            "leaves": 6619
+          },
+          {
+            "cycle": 2,
+            "ok": true,
+            "buildMs": 1036.6704170000012,
+            "retainedBytes": 20911048,
+            "releasedDeltaBytes": -13208,
+            "leaves": 6619
+          },
+          {
+            "cycle": 3,
+            "ok": true,
+            "buildMs": 1053.64170800001,
+            "retainedBytes": 20911224,
+            "releasedDeltaBytes": -13088,
+            "leaves": 6619
+          },
+          {
+            "cycle": 4,
+            "ok": true,
+            "buildMs": 1007.349332999991,
+            "retainedBytes": 20911432,
+            "releasedDeltaBytes": -12824,
+            "leaves": 6619
+          }
+        ],
+        "retainedTrendBytes": -9136,
+        "maxReleasedDeltaBytes": 0
+      },
+      "production": {
+        "scene": "exhibition-no-dielectric",
+        "note": "WS0 noDielectric control: the two optical-solid exhibits are removed, all other entities/resources stay.",
+        "defaultBudget": {
+          "replicates": 8,
+          "rootsPerReplicate": 4096,
+          "sliceRoots": 256,
+          "cellSizeM": 0.125,
+          "maxLeaves": 8192,
+          "cpuBytes": 134217728,
+          "maxBounces": 16
+        },
+        "d1": {
+          "status": "published",
+          "ms": 4652.167916000006,
+          "postRunNoGcHeapBytes": 47666680,
+          "retainedWithPublicationHeapBytes": 13549272,
+          "retainedWithPublicationArrayBufferBytes": 17425348,
+          "hostRetainedHeapBytes": 13549720,
+          "hostRetainedArrayBufferBytes": 17425348,
+          "hostRetainedTotalBytes": 30975068,
+          "memory": {
+            "operator": 1820580,
+            "solution": 85728,
+            "multigrid": 0,
+            "exchange": 10988544,
+            "shadows": 1943168,
+            "receivers": 4,
+            "display": {},
+            "geometry": 3284732,
+            "assembly": 0,
+            "caustic": 0,
+            "retained": 18122756,
+            "scratch": 971584,
+            "previous": 0,
+            "peak": 19094340,
+            "transfer": 0
+          },
+          "quality": "provisional",
+          "labels": [
+            "uncertain-rays"
+          ]
+        },
+        "caustic": {
+          "status": "withheld",
+          "reason": "forward-commit-refused",
+          "ms": 1776.9754590000084,
+          "postRunNoGcHeapBytes": 148305664,
+          "postRunNoGcArrayBufferBytes": 4608,
+          "phasesMs": [
+            {
+              "phase": "admission",
+              "ms": 3.6414590000058524
+            },
+            {
+              "phase": "receivers",
+              "ms": 1674.0404160000035
+            }
+          ],
+          "released": {
+            "storeReleased": true,
+            "ledgerReservations": 0,
+            "ledgerResidentHoldings": 0,
+            "ledgerRetainedHoldings": 0,
+            "capacityUsedCpuBytes": 0,
+            "capacityLeases": 0
+          },
+          "report": {
+            "version": "g4-caustic-producer/1",
+            "modes": {
+              "registry": "g4-caustic-modes/1",
+              "samplingLaw": "iid",
+              "reconstruction": "neumann-diffusion",
+              "reconstructionFallback": "identity",
+              "splittingFactor": 1,
+              "adaptiveExchange": false,
+              "guides": false,
+              "dielectricCasters": false,
+              "key": "{\"registry\":\"g4-caustic-modes/1\",\"samplingLaw\":\"iid\",\"reconstruction\":\"neumann-diffusion\",\"reconstructionFallback\":\"identity\",\"splittingFactor\":1,\"adaptiveExchange\":false,\"guides\":false,\"dielectricCasters\":false}"
+            },
+            "casters": [
+              "ws5-exhibition-no-dielectric-material-7",
+              "ws5-exhibition-no-dielectric-material-8"
+            ],
+            "sources": [
+              "sun"
+            ],
+            "untransported": [],
+            "cellSizeM": 0.5,
+            "roots": 0,
+            "slices": 0,
+            "timingsMs": {
+              "admission": 3.5596669999940787,
+              "receivers": 1674.0429160000058,
+              "total": 1776.8140829999757
+            },
+            "memory": null,
+            "variability": null,
+            "reconstruction": null,
+            "labels": [
+              "forward-commit-refused",
+              "receiver-coarsened",
+              "relative-rgb-ledger"
+            ],
+            "detail": "invalid-root-history: Root at index 39 failed closure validation."
+          },
+          "releaseDeltaHeapBytes": 368456,
+          "releaseDeltaArrayBufferBytes": 4608,
+          "releaseDeltaBytes": 373064
+        }
+      }
+    }
+  }
+}

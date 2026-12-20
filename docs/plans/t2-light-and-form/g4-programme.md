@@ -173,7 +173,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | D7 | Pilot-trained directional guiding | 5a | W5 | Compare · Stage 5a selected frozen learned launch guide (256 pilot roots, floor 0.15, 0.111× base MSE) and rough-event guide (384 pilot roots, 1024 measurement roots, 15.2× reduction, 8704 B, floor 0.1); separate training; provenance edit invalidates guide (stale/fresh MSE ratio 2.42); bare tables retired, defensive components only |
 | D8 | Bounded rough-interface splitting | 5a | W5 | Compare · Stage 5a selected bounded `K=8` fanout (cost-weight objective 8.1→4.95; measured matched-cost MSE ratio 0.676 vs predicted 0.611); smooth and delta controls stay `K=1`; pilot correlation 0.853 forces unsplit while naive independent `K=8` worsens 4.28×; cap refusal never drops children |
 | D9 | Source-domain stratification | 5a | W5 | Compare · Stage 5a selected 4×4 source-grid complete bundle vs IID at 64 roots: smooth 0.342, rough-wedge 0.230, narrow shifted feature 0.570 (2×2: 0.958/0.409/0.771); gain ×2.5 scales variance consistently (ratio gap 0.078); synthetic gain is not assumed to transfer |
-| D10 | Equal-work and equal-quality comparisons | 5a, 6b | W5, W8 | Verify · Stage 5a conditional: matched-quality total-work ledger at 100000 reference units charges pilot/setup/fit/memory/edit rebuilds; ratios RQMC 0.069, geometry 6.09e−4, guide 0.211, splitting 0.696, stratification 0.470, allocation 0.519; break-even allocation 2086, splitting 6318, guide 483 roots; final adoption and presentation costs remain Stage 6b; Stage 6b WS0: the M2 qualification runner measures baseline production presentation costs on WebGPU and forced WebGL2 (initial settle, two accepted-source replacement journeys, 90-frame interaction bursts with telemetry off/on, presented frames and per-surface linear captures) and records the capacity ledger; no G4-on/off adoption comparison is made because G4 is withheld on both scenes; adoption and presentation cost remain WS5/WS7 (`docs/qa/g4-stage-6b/`) |
+| D10 | Equal-work and equal-quality comparisons | 5a, 6b | W5, W8 | Verify · Stage 5a conditional: matched-quality total-work ledger at 100000 reference units charges pilot/setup/fit/memory/edit rebuilds; ratios RQMC 0.069, geometry 6.09e−4, guide 0.211, splitting 0.696, stratification 0.470, allocation 0.519; break-even allocation 2086, splitting 6318, guide 483 roots; final adoption and presentation costs remain Stage 6b; Stage 6b WS0: the M2 qualification runner measures baseline production presentation costs on WebGPU and forced WebGL2 (initial settle, two accepted-source replacement journeys, 90-frame interaction bursts with telemetry off/on, presented frames and per-surface linear captures) and records the capacity ledger; no G4-on/off adoption comparison is made because G4 is withheld on both scenes; adoption and presentation cost remain WS5/WS7 (`docs/qa/g4-stage-6b/`); Stage 6b WS5-inventory: finding 10/adjudication C7 measured on the WS3 production path (resident descriptor/reference 4.0/3.3 KB serialized Cabinet, 7.9/7.1 KB Hall vs 5.86/12.91 MiB inline witness after compaction 5.27/11.64 MiB; receiver compaction reduces retained candidate/witness sizes 2.76–3.21×); adoption and presentation cost remain WS5/WS7 (`docs/qa/g4-stage-6b/ws5-inventory/`) |
 
 ### E · Spectral response
 
@@ -237,9 +237,9 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | H2 | Independent replicates, covariance | 1, 4c | W4, W5 | Build · Stage 1 `sampling-plan.ts`/`moments.ts` identity and covariance laws; Stage 5a 8-replicate covariance has channel correlation 0.950 and full/diagonal linear-combination variance ratio 0.057, gain transform matches direct transformed covariance to 0, single-replicate covariance withheld. Stage 4c Stage 4b coupled bundle (6 lanes, 2048 replicas): coupled variance 1.503e−1 vs naive diagonal 2.605e−2 (82.7% underestimate), max off-diagonal correlation 0.987; exact gain transform G Σ Gᵀ parity error 2.17e−19 ≤1e−12; coupled gain variances [1.029e−3, 8.14e−4, 7.69e−4] read the transformed diagonal without double G (parity 1.08e−19) vs naive [4.23e−4, 4.35e−4, 5.78e−4]. |
 | H3 | Deterministic bias versus statistical confidence separated | 2c, 6b | W2, W6 | Verify · separate systematic and confidence budgets; Stage 6b WS6-measure (`docs/qa/g4-stage-6b/ws6-measure/`, revised after review so every Neumann field uses the production bandwidth schedule): five-term error decomposition (telescoping residual ≤2.2e−17; term L1s are a triangle-inequality bound, not additive) isolates solver (≤5e−12), sampling, kernel, coverage and projection across scene `{250, 125, 62.5, 31.25} mm` and lens ROI `{125, 31.25, 7.81, 3.91, 1.95} mm` ladders, a 10-phase U2 sub-cell sweep and 3-tier independent references (Tier 2 unbiased on-axis forward peak `322.0 ± 1.46` vs reverse `320.9`, `z = 0.58`; Tier 3 Roache GCI with theoretical order validates asymptotic rungs and rejects non-asymptotic ones). Cabinet settled kernel L1 is `5.96%` at 250 mm and `2.99%` at 125 mm; progressive Neumann L1 at 125 mm passes 8% at 32× (`7.64%`), Identity at 16× (`7.04%`). U2 `h = 6.25 mm` (`σ = 2 cm`) passes worst-phase peak (`−3.74%`) and FWHM but fails continuous L1 (`9.57%`, Identity `9.55%`); all gates pass for `h/σ ≤ 0.25` on this isotropic-Gaussian fixture. B10 geometric compression (`768–1,056` adaptive leaves/focus) is verified, runtime/memory and pilot discovery are not; the 5% lens peak gate remains inconclusive at 500k launched rays (`+1.02% ± 4.67%`). WS6-correct closes recalibration and adaptive/bandwidth production fixes. |
 | H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a, 6b | W2, W4 | Build · radii, ESS, z-scores, CIs and floors; Stage 6a: every published update carries luminance-weighted flux, SE, relative SE and single-replicate SD from the store covariance; 24 production-budget updates show cross-update SD/RMS SE 0.84 and t₇ tail rates (`docs/qa/g4-stage-6a/`). Stage 6b WS6-measure (`docs/qa/g4-stage-6b/ws6-measure/`, `M = 200` independent Cabinet updates at `8 × 4096` roots, `0` parity diff with `produceCaustic`, matched production operator): footprint flux SE is calibrated (`SD/SE = 0.997`, 95% coverage `96.0%` [92.3%, 98.0%], AD `A² = 0.686`, `p = 0.57`), the single-update 10% flux gate passes `94/200` (`47.0%`, median bound `10.33%`), naive cell-quadrature understates footprint SE by only `1.12×` (coverage `95.5%`) and lit-patch SE by `1.09×` (B16), successive-update cell L1 `0.288` gives `R_L1 = 1.076` at `23.7%` flux-weighted cell relative SE, and `R = 16 × 2048` reduces median flux HW by `7.9%` (`0.921×`) at matched roots (B17). Reading the 95% gate at 7 progressive milestones gives `23.8%` familywise non-coverage and `12.1%` false pass at the tolerance (Bonferroni: `4.4%` / `2.2%`), so progressive gates need a sequential procedure. Patch, cell and peak intervals fail under Neumann leakage, low-hit skewness and `+186%` peak order-statistic bias. |
-| H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · Stage 5c completed 8 balanced AB/BA pairs with 95% bootstrap/Student-t CIs, explicit `confirmed-savings` / `confirmed-regression` / `inconclusive` dispositions, and exact separated ledgers (`docs/qa/g4-stage-5c/`); pure-JS Owen RQMC is a `confirmed-regression` vs Mulberry32 on trivial analytic rays (`+1.901 ms` equal-root, `+1.350 ms` matched-MSE despite 2.95× root reduction); `sinkhorn-1hop vs neumann` gives `−0.790 ms` (+59.2% mean; `inconclusive` under worst-pair guard). Stage 6b closes Hall-scale comparisons; Stage 6b WS0: the runner adds matched full/noDielectric/skyEdit, Stage/Preview and G4 ON/OFF controls with per-surface linear captures, G3 readback and telemetry windows, plus telemetry-off/on interaction bursts; baseline G4 is withheld so no G4 adoption claim is made; paired Hall-scale and G4-off responsiveness comparisons remain WS5/WS7 (`docs/qa/g4-stage-6b/`) |
+| H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · Stage 5c completed 8 balanced AB/BA pairs with 95% bootstrap/Student-t CIs, explicit `confirmed-savings` / `confirmed-regression` / `inconclusive` dispositions, and exact separated ledgers (`docs/qa/g4-stage-5c/`); pure-JS Owen RQMC is a `confirmed-regression` vs Mulberry32 on trivial analytic rays (`+1.901 ms` equal-root, `+1.350 ms` matched-MSE despite 2.95× root reduction); `sinkhorn-1hop vs neumann` gives `−0.790 ms` (+59.2% mean; `inconclusive` under worst-pair guard). Stage 6b closes Hall-scale comparisons; Stage 6b WS0: the runner adds matched full/noDielectric/skyEdit, Stage/Preview and G4 ON/OFF controls with per-surface linear captures, G3 readback and telemetry windows, plus telemetry-off/on interaction bursts; baseline G4 is withheld so no G4 adoption claim is made; paired Hall-scale and G4-off responsiveness comparisons remain WS5/WS7 (`docs/qa/g4-stage-6b/`); Stage 6b WS5-inventory: single-session receiver build and clone baseline recorded for later matched comparisons (build 212→106 ms Cabinet 0.125 m, 3,101→1,433 ms Cabinet 31.25 mm, 453→214 ms Hall 0.25 m; clone fell in nine of ten rows; no paired responsiveness claim) (`docs/qa/g4-stage-6b/ws5-inventory/`) |
 | H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · Stage 1a coordinate/split identity; Stage 5a correlated 8×8 bundles have ESS diagnostic 64 but measured run-mean variance 5.47× naive IID; shared-scramble correlation 0.950 gives difference variance 0.109× independent scrambles; paired edits use paired differences/bootstrap and ESS is diagnostic only |
-| H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6.; Stage 6a: matrix-free Neumann/CG, graph adjacency, store, field, RHS lease and D1 residency accounted per update, transfer modeled separately, no dense `laws.matrix` estimate; ledger peak 22.6 MB Cabinet / 26.5 MB Hall under the 128 MiB ceiling (`docs/qa/g4-stage-6a/`); Stage 6b WS3: resident publication charges the shared capacity ledger at descriptor resident bytes and releases on generation release; per-producer transfer counters record actual encoded binary and DEV schema bytes (`docs/qa/g4-stage-6b/ws3-evidence.md`). Measured phase-timeline accounting replacing modeled resident bytes remains WS5. |
+| H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6.; Stage 6a: matrix-free Neumann/CG, graph adjacency, store, field, RHS lease and D1 residency accounted per update, transfer modeled separately, no dense `laws.matrix` estimate; ledger peak 22.6 MB Cabinet / 26.5 MB Hall under the 128 MiB ceiling (`docs/qa/g4-stage-6a/`); Stage 6b WS3: resident publication charges the shared capacity ledger at descriptor resident bytes and releases on generation release; per-producer transfer counters record actual encoded binary and DEV schema bytes (`docs/qa/g4-stage-6b/ws3-evidence.md`). Stage 6b WS5-inventory: calibrated V8 heap-shape accounting replaces the fixed cell/link model; observed mesh amplification is 1.01–1.26× (was 10.4–15.3×), V8 heap-snapshot delta for the Cabinet 31.25 mm mesh falls 172.8→55.0 MiB, and retained receiver graphs fall 2.76–3.21× with post-build heap about 1.5–3.8× smaller. The geometry wrapper is now accounted, reported and charged separately, with combined receiver accounting at 1.00–1.21× observed total retention. D1 modeled retention remains 1.67–3.31× under observed physical memory and the WS3 descriptor charge is about 1.5–2.9× over the noisy observed G4 scalar window (stable Hall ratio 1.94×); measured phase-timeline accounting and physical peak/browser envelope remain WS5 (`docs/qa/g4-stage-6b/ws5-inventory/`). |
 | H8 | Independence of design, selection, estimation and external audit | 1a, 6b | W5 | Verify · repeated end-to-end qualification versus conditional intervals; Stage 6b WS0: qualification runner, production telemetry/readback hooks and exhibition World are delivered with strict gates and recorded baseline failures in `docs/qa/g4-stage-6b/`. Independent WS0 PR review found six integrity/readiness blockers (B1–B6) and DEV leaks; commits `2d85f6923` and `c6c1015ec` move the epoch probe to the real overlay draw path with mounted fault injection, make G4 toggles Stage-only with Preview isolation, fix behind-camera projection, p95 owned-pixel gain and unresolved/withheldRatio reporting, enforce exact base-M2/16 GiB tier plus clean-source provenance, guard DEV hooks, and attribute baseline defects accurately. Clean-source evidence rerun: 248/252 gates, only the four recorded pre-existing burst-recovery failures. Full-scene G3 withholds 85.8%–86.0% of primary specular/dielectric pixels; detailed withholding investigation is added to WS1/WS4 and graded-frame visual acceptance to WS7. The final H8 audit remains WS7. |
 
 ### I · Integration and lifecycle
@@ -2246,4 +2246,108 @@ npm run check:docs
 npm run build
 npx vitest run --mode arch apps/editor/tests/arch
 cd apps/editor && npx vitest run tests/e2e/g4-stage-6b/exhibition.test.ts
+```
+
+## Stage 6b WS5-inventory checkpoint record (2026-12-19)
+
+**Implementation.** Stage 6b WS5-inventory covers §5.4 steps 1–2 only, on the headless
+production CPU path, on top of `origin/main` `455bdc395` after WS3 (`#627`) and WS6-measure
+(`#628`) landed. It selects no shared budget, adaptive leaf ceiling, degradation ladder or
+scheduling policy, changes no reconstruction mathematics, optical tolerance, WS3 residency or
+WS4a lifecycle boundary, and claims no M2 browser/GPU qualification or Stage 6b closure.
+
+- **Truthful accounting:** `receiverMeshAccountedBytes` replaces the fixed 320 B/cell + 96 B/link
+  estimate with a calibrated V8 heap-shape model, shared through `plainDataAccountedBytes`
+  (object slots, array backing, string bytes, boxed HeapNumbers, dictionary allowance, shared
+  objects counted once). The same walker accounts the geometry wrapper (`patchBindings`,
+  `leafPatchKeys`, summaries, solids); `buildV1ReceiverGeometry` returns
+  `wrapperAccountedBytes` and `accountedBytes`, `CausticMemoryReport` reports
+  `receiverMeshBytes`/`receiverWrapperBytes`/`receiverAccountedBytes`, and progressive session
+  estimates accept and charge `wrapperBytes`; `G4ReceiverWorkerHostOptions.sessionOptions`
+  forwards `wrapperBytes` for host-created sessions. `mesh.estimatedBytes` remains mesh-only; the
+  refinement WeakMap runtime, fragmentation and GC headroom are still excluded. Across all
+  measured configs the mesh estimate is 1.01–1.26× observed mesh retention (was 10.4–15.3×),
+  and combined receiver accounting is 1.00–1.21× observed total retention. The WS6-measure
+  31.25 mm Cabinet defect is closed: retained 172.76→56.17 MiB, mesh 171.32→54.59, estimate
+  16.45→54.30 MiB (mesh amplification 1.01×).
+- **Waste removed:** `freezeContract` keeps large clones in V8 fast properties; new `freezeOwned`
+  validates/freezes owned graphs in place and preserves shared subtrees; receiver meshes share
+  charts, chart/domain keys, empty child arrays and interned points; removed duplicate per-cell
+  polygons, full-cell runtime sources and push-grown fragment arrays; lazy `cellById`; refinement
+  replaces frozen cells only when changed; geometry hoists shared keys, uses exact rectangle
+  subdivision/full-child fast paths, a base-patch-key Map and a single leaf-patch-key loop;
+  optional supplied `chartKey` is validated against the leaf chart identity through a signature
+  cache. Canonical `linkId` identity and receiver contracts are preserved.
+- **Evidence (baseline `455bdc395` vs clean WS5 commit `518a1b3a5`, forced GC, identical
+  configs, 5 cycles):** retained receiver graphs fall 2.76–3.21× (64–69%) across Cabinet,
+  Hall, Grand Hall and both Exhibition fixtures; receiver build time falls 2.00–3.59×;
+  post-build no-GC heap falls 1.46–3.77×. Examples: Cabinet 0.125 m 11.85→4.30 MiB,
+  212→106 ms; Cabinet 31.25 mm 172.76→56.17 MiB, 3,101→1,433 ms; Hall 0.25 m
+  24.32→7.73 MiB, 453→214 ms; Grand Hall 0.5 m 199.90→70.75 MiB, 7,266→2,026 ms;
+  Exhibition 0.125 m 371.26→118.76 MiB, 10,750→3,756 ms. V8 heap-snapshot delta for the
+  Cabinet 31.25 mm mesh falls 172.768→54.956 MiB (nodes 3,644,868→1,443,422), cross-checking
+  the retained window. Repeated builds show no cumulative retention trend beyond host noise
+  (after max release delta below 0.1 MiB). Structured-clone time falls in nine of ten rows
+  (1.3–1.6×), with Grand Hall 0.5 m reading 386→423 ms as single-session noise; serialized
+  mesh volume falls about 10–12% because the removed waste was mostly V8 metadata. After
+  provenance is commit `518a1b3a5`, `trackedSourceDirty: false`; baseline is also clean. Review
+  follow-up after `518a1b3a5` adds worker-host `sessionOptions.wrapperBytes` forwarding, its
+  codec-worker assertion, non-enumerable freeze validation, full-rectangle/full-child overlap
+  guards and doc corrections. The branch also merges main `33f5a908f` (WS4a #629); receiver
+  digests/areas, candidate fields and production outcomes are unchanged, while recorded
+  heap/physical/timing figures remain tied to `518a1b3a5`.
+- **Finding 10 / adjudication C7:** WS3's resident path is already active at baseline. Cabinet
+  descriptor/reference are 4,548/3,677 JSON bytes (4,001/3,259 V8 bytes) with 0.006 ms clone;
+  Hall is 8,943/8,033 JSON bytes (7,871/7,115 V8 bytes). Inline witness serialized volume falls
+  5.86→5.27 MiB (Cabinet) and 12.91→11.64 MiB (Hall); production G4 retained physical scalar
+  windows read 13.32→3.49 MiB (Cabinet; clean runs 3.48/3.49 MiB, 6.66 MiB in an earlier
+  complete run) and 27.27→11.60 MiB (Hall; 11.55–11.60 MiB across runs). The WS3 descriptor
+  charge is 1.94× the stable Hall observation (22.46 vs 11.60 MiB) and 1.54–2.93× the
+  Cabinet scalar window across runs; D1's modeled ledger remains 1.67–3.31× under observed
+  host retention (Cabinet 0.52 vs 1.72→1.73 MiB, Hall 4.71 vs 8.45, Grand Hall 80.08 vs
+  133.54, Exhibition full 17.27 vs 29.79, noDielectric 17.28 vs 29.54). Both remain
+  documented WS5 phase-accounting work.
+- **Production outcomes and parity:** Cabinet and Hall publish G4 (Cabinet 0.125 m 2,112 leaves;
+  Hall coarsened 0.25 m 4,224 leaves); Grand Hall has `absent`/`no-caustic-caster` and all
+  budget sizes refuse; Exhibition full is `withheld`/`ordinary-partition-unqualified`;
+  Exhibition noDielectric is `withheld`/`forward-commit-refused` (3,587→1,777 ms; receiver
+  phase 3,494→1,674 ms). All 10 successful receiver
+  configs preserve counts and topology/cell/links/neighbors/bindings/leafPatchKeys identities
+  exactly; full-chart simplification changes only clip-area rounding (Cabinet 26/2112 cells
+  ≤8.33e-17 m², Hall 416/4224 ≤7.11e-15 m², Grand Hall/Exhibition total ≤6.31e-7/4.47e-7 m²).
+  Cabinet and Hall production candidate fields preserve structure and mean flux; changed values
+  are within 1.94e-16 absolute / 5.37e-15 relative (Cabinet) and 1.25e-14 / 2.85e-13 (Hall).
+- **Tests:** new `receiver-compaction-invariants.test.ts` (7 tests) covering in-place freezing,
+  shared validator rules, calibrated shape accounting, chartKey mismatch/reuse and refinement;
+  calibrated Stage 2b expectation (`811520`→`2975531` B); Stage 2c bridge-progressive wrapper
+  charge/session ledger, Stage 2c codec-worker host `sessionOptions.wrapperBytes` forwarding
+  and Stage 6a producer receiver-report assertions added. Twelve focused suites pass (126
+  tests). `npm run check` (0 errors, 17 pre-existing warnings),
+  `npm run check:docs` and architecture mode (281 tests) pass.
+- **Limitations and handoff:** headless Apple M2 Node CPU receiver/candidate path only; no
+  booted Stage/Preview, WebGPU/WebGL2, GPU allocations or physical peak/RSS measurement.
+  `postRunNoGcHeapBytes` (about 0.6–0.9 GiB Cabinet, 2.7 GiB Hall across runs) is uncollected
+  construction garbage, not live or peak. Wrapper costs up to 27.9 MiB measured (Grand Hall)
+  are now accounted and charged separately from `mesh.estimatedBytes`; canonical link strings
+  (about 6.6 MiB at Cabinet 31.25 mm) are contract-forced. WS5 still owns capacity selection,
+  D1/descriptor reconciliation, phase-timeline accounting, eviction, slicing, scheduling and
+  the M2 physical/browser envelope; WS4b sizes relightable retention from this compacted
+  baseline; WS6-correct adaptive allocation remains required because Grand Hall 0.5 m
+  (23,881 leaves / 70.75 MiB) and Exhibition 0.125 m (62,931 / 118.76 MiB) still exceed the
+  8,192-leaf budget. Full record and evidence:
+  `docs/qa/g4-stage-6b/ws5-inventory/README.md`.
+
+**Reproduction commands (repo root unless noted).** Runners/fixtures are new branch files and
+must be copied from the after commit into a detached `455bdc395` worktree for the baseline
+run; `WS5_GIT_BRANCH` is only a provenance label for detached worktrees.
+
+```sh
+npm run check
+npm run check:docs
+npx vitest run --mode arch apps/editor/tests/arch
+(cd apps/editor && npx vitest run tests/lib/render/g4/receiver-compaction-invariants.test.ts tests/lib/render/g4/stage-2b-qualification.test.ts tests/lib/render/g4/stage-3c-publication.test.ts tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts tests/lib/render/g4/stage-6b-ws3-production.test.ts tests/lib/render/g4/receiver-coverage-and-pilots.test.ts tests/lib/render/g4/receiver-rebin-and-integration.test.ts tests/lib/render/g4/receiver-reconstruction.test.ts tests/lib/render/g4/domain-and-primitives.test.ts tests/lib/render/g4/stage-2c-bridge-progressive.test.ts tests/lib/render/g4/stage-2c-codec-worker.test.ts tests/lib/render/g4/stage-6a-producer.test.ts)
+NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/inventory.ts docs/qa/g4-stage-6b/ws5-inventory/inventory-after.json --cycles=5
+NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts docs/qa/g4-stage-6b/ws5-inventory/heap-attribution-after.json
+NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts emit /tmp/ws5-field-after.json
+NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts compare /tmp/ws5-field-before.json /tmp/ws5-field-after.json docs/qa/g4-stage-6b/ws5-inventory/field-parity.json
 ```

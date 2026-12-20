@@ -159,7 +159,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function hasAccessorProperty(value: object): boolean {
-	for (const key of Object.keys(value)) {
+	for (const key of Object.getOwnPropertyNames(value)) {
 		const descriptor = Object.getOwnPropertyDescriptor(value, key);
 		if (descriptor && (descriptor.get || descriptor.set)) return true;
 	}
@@ -181,6 +181,40 @@ function isBorrowedOrMutableBuiltin(value: object): boolean {
 	return false;
 }
 
+type FreezeKind = 'freezeContract' | 'freezeOwned';
+
+function assertFreezeObject(
+	kind: FreezeKind,
+	object: object,
+	path: string,
+	active: WeakSet<object>,
+): void {
+	if (isBorrowedOrMutableBuiltin(object))
+		throw new Error(
+			`${kind} rejects borrowed buffers, typed arrays and mutable collections at ${path}. Use createBytePayload for byte ownership.`,
+		);
+	if (active.has(object)) throw new Error(`${kind} rejects circular reference at ${path}.`);
+}
+
+function assertNoAccessor(
+	kind: FreezeKind,
+	label: string,
+	descriptor: PropertyDescriptor | undefined,
+	path: string,
+): void {
+	if (descriptor && (descriptor.get || descriptor.set))
+		throw new Error(`${kind} rejects ${label} at ${path}.`);
+}
+
+function assertPlainRecord(
+	kind: FreezeKind,
+	object: object,
+	path: string,
+): asserts object is Record<string, unknown> {
+	if (!isPlainObject(object))
+		throw new Error(`${kind} rejects non-plain object instance at ${path}.`);
+}
+
 /**
  * Deep-clone owned plain data and recursively freeze it.
  *
@@ -198,39 +232,107 @@ export function freezeContract<T>(value: T): T {
 		if (kind !== 'object')
 			throw new Error(`freezeContract rejects non-data value at ${path} (${kind}).`);
 		const object = item as object;
-		if (isBorrowedOrMutableBuiltin(object))
-			throw new Error(
-				`freezeContract rejects borrowed buffers, typed arrays and mutable collections at ${path}. Use createBytePayload for byte ownership.`,
-			);
-		if (active.has(object))
-			throw new Error(`freezeContract rejects circular reference at ${path}.`);
+		assertFreezeObject('freezeContract', object, path, active);
 		active.add(object);
 		try {
 			if (Array.isArray(object)) {
 				const copy = new Array<unknown>(object.length);
 				for (let index = 0; index < object.length; index++) {
-					const descriptor = Object.getOwnPropertyDescriptor(object, index);
-					if (descriptor && (descriptor.get || descriptor.set))
-						throw new Error(`freezeContract rejects accessor element at ${path}[${index}].`);
-					copy[index] = cloneAndFreeze(object[index], `${path}[${index}]`);
+					const elementPath = `${path}[${index}]`;
+					assertNoAccessor(
+						'freezeContract',
+						'accessor element',
+						Object.getOwnPropertyDescriptor(object, index),
+						elementPath,
+					);
+					copy[index] = cloneAndFreeze(object[index], elementPath);
 				}
 				return Object.freeze(copy);
 			}
-			if (!isPlainObject(object))
-				throw new Error(`freezeContract rejects non-plain object instance at ${path}.`);
-			const copy: Record<string, unknown> = {};
+			assertPlainRecord('freezeContract', object, path);
 			for (const key of Object.keys(object)) {
-				const descriptor = Object.getOwnPropertyDescriptor(object, key);
-				if (descriptor && (descriptor.get || descriptor.set))
-					throw new Error(`freezeContract rejects getter/setter property at ${path}.${key}.`);
-				copy[key] = cloneAndFreeze(object[key], `${path}.${key}`);
+				assertNoAccessor(
+					'freezeContract',
+					'getter/setter property',
+					Object.getOwnPropertyDescriptor(object, key),
+					`${path}.${key}`,
+				);
 			}
+			// Spread initialises the same key order with fast properties. Assigning
+			// keys dynamically (``{}`` then ``copy[key] = ...``) pushes larger records
+			// into V8 dictionary mode, which costs ~6x the retained bytes per object.
+			// Symbol-keyed properties are not part of the contract; use the slow path
+			// for the rare object that carries one so the clone stays string-key-only.
+			const keys = Object.keys(object);
+			if (Object.getOwnPropertySymbols(object).length > 0) {
+				const copy: Record<string, unknown> = {};
+				for (const key of keys) copy[key] = cloneAndFreeze(object[key], `${path}.${key}`);
+				return Object.freeze(copy);
+			}
+			const copy = { ...object } as Record<string, unknown>;
+			for (const key of keys) copy[key] = cloneAndFreeze(object[key], `${path}.${key}`);
 			return Object.freeze(copy);
 		} finally {
 			active.delete(object);
 		}
 	};
 	return cloneAndFreeze(value, '$') as T;
+}
+
+/**
+ * Validate and recursively freeze plain data owned by the current boundary.
+ *
+ * Same validation and immutability contract as `freezeContract`, without the
+ * defensive deep clone. Use this only for a tree created inside the boundary
+ * whose caller retains no mutable alias to it; it avoids a second full
+ * allocation of large owned graphs and preserves shared immutable subtrees.
+ */
+export function freezeOwned<T>(value: T): T {
+	const active = new WeakSet<object>();
+	const validateAndFreeze = (item: unknown, path: string): unknown => {
+		if (item === null || item === undefined) return item;
+		const kind = typeof item;
+		if (kind === 'boolean' || kind === 'number' || kind === 'string') return item;
+		if (kind !== 'object')
+			throw new Error(`freezeOwned rejects non-data value at ${path} (${kind}).`);
+		const object = item as object;
+		assertFreezeObject('freezeOwned', object, path, active);
+		if (Object.getOwnPropertySymbols(object).length > 0)
+			throw new Error(`freezeOwned rejects symbol-keyed properties at ${path}.`);
+		active.add(object);
+		try {
+			// Inspect every own string key, not only enumerable ones: freezing in
+			// place leaves hidden properties (and their nested graphs) attached.
+			if (Array.isArray(object)) {
+				for (const key of Object.getOwnPropertyNames(object)) {
+					if (key === 'length') continue;
+					const elementPath = /^(0|[1-9]\d*)$/.test(key) ? `${path}[${key}]` : `${path}.${key}`;
+					assertNoAccessor(
+						'freezeOwned',
+						'accessor element',
+						Object.getOwnPropertyDescriptor(object, key),
+						elementPath,
+					);
+					validateAndFreeze((object as unknown as Record<string, unknown>)[key], elementPath);
+				}
+				return Object.freeze(object);
+			}
+			assertPlainRecord('freezeOwned', object, path);
+			for (const key of Object.getOwnPropertyNames(object)) {
+				assertNoAccessor(
+					'freezeOwned',
+					'getter/setter property',
+					Object.getOwnPropertyDescriptor(object, key),
+					`${path}.${key}`,
+				);
+				validateAndFreeze(object[key], `${path}.${key}`);
+			}
+			return Object.freeze(object);
+		} finally {
+			active.delete(object);
+		}
+	};
+	return validateAndFreeze(value, '$') as T;
 }
 
 /** Build a closure-backed immutable `ReadonlyMap` with no mutation methods. */

@@ -133,6 +133,12 @@ export type CausticMemoryReport = {
 	/** Receiver leaves and face links (accounted from array lengths). */
 	readonly receiverLeaves: number;
 	readonly receiverFaceLinks: number;
+	/** Accounted receiver mesh structural bytes (`mesh.estimatedBytes`; excludes WeakMap/GC headroom). */
+	readonly receiverMeshBytes: number;
+	/** Accounted receiver wrapper bytes (patch bindings, leaf patch keys, summaries, solids; incremental to mesh). */
+	readonly receiverWrapperBytes: number;
+	/** Accounted total receiver footprint (mesh + wrapper, shared strings counted once). */
+	readonly receiverAccountedBytes: number;
 	/**
 	 * Neumann graph adjacency, derived from the face-link count F: the internal
 	 * face list (i, j, conductance, distance: 4 × 8 bytes) and two neighbour
@@ -812,6 +818,9 @@ export async function produceCaustic(
 	await yieldTask();
 	if (halted()) return cancelled();
 	const { mesh, patchBindings, leafPatchKeys } = built;
+	const receiverMeshBytes = mesh.estimatedBytes;
+	const receiverWrapperBytes = built.wrapperAccountedBytes;
+	const receiverAccountedBytes = built.accountedBytes;
 	const leaves = mesh.cells.filter((cell) => cell.isLeaf);
 	const domain = createAcceptedDomain(snapshot, {
 		identityVersion: 1,
@@ -1209,6 +1218,9 @@ export async function produceCaustic(
 			storeMomentBytes,
 			receiverLeaves: leaves.length,
 			receiverFaceLinks: mesh.faceLinks.length,
+			receiverMeshBytes,
+			receiverWrapperBytes,
+			receiverAccountedBytes,
 			graphAdjacencyBytes: 48 * mesh.faceLinks.length,
 			cgTemporaryBytes: 11 * leaves.length * 8,
 			fieldBytes: fieldBytes(field) * 2,

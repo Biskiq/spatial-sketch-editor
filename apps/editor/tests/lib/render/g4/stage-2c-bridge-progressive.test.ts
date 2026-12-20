@@ -296,9 +296,24 @@ describe('Stage 2c bridge, C3/C9 milestones and progressive lifecycle', () => {
 			estimate.breakdown.fluxArrays +
 				estimate.breakdown.eventStore +
 				estimate.breakdown.rootScoreTable +
-				estimate.breakdown.mesh,
+				estimate.breakdown.mesh +
+				estimate.breakdown.wrapper,
 		);
 		expect(estimate.typedArrayBytes + estimate.metadataBytes).toBe(estimate.cpu);
+		expect(estimate.breakdown.wrapper).toBe(0);
+		// Optional receiver wrapper bytes are charged with the mesh before allocation.
+		const wrappedEstimate = estimateProgressiveSessionBytes({
+			mesh: fixture.mesh,
+			dimension: 1,
+			sourceCount: 1,
+			plannedRootsTotal: 4,
+			maxEventCount: 16,
+			maxRootScoreEntries: 64,
+			wrapperBytes: 1234.4,
+		});
+		expect(wrappedEstimate.breakdown.wrapper).toBe(1235);
+		expect(wrappedEstimate.cpu - estimate.cpu).toBe(1235);
+		expect(wrappedEstimate.metadataBytes - estimate.metadataBytes).toBe(1235);
 		// Pre-allocation refusal: tiny capacity refuses before any typed array is allocated.
 		const tiny = createOpticalCapacity({ cpu: 64, gpu: 0 });
 		const refused = createProgressiveReceiverSession(
@@ -312,6 +327,16 @@ describe('Stage 2c bridge, C3/C9 milestones and progressive lifecycle', () => {
 		}
 		expect(tiny.stats().used).toEqual({ cpu: 0, gpu: 0 });
 		expect(tiny.stats().peak).toEqual({ cpu: 0, gpu: 0 });
+
+		const wrappedSession = createProgressiveReceiverSession(
+			sessionOptions(fixture, { wrapperBytes: 1234 }),
+		);
+		expect(wrappedSession.ok).toBe(true);
+		if (!wrappedSession.ok) return;
+		expect(wrappedSession.session.getStatus().sessionBytes).toBe(estimate.cpu + 1234);
+		expect(wrappedSession.session.getStatus().ledgerBytes).toBe(estimate.cpu + 1234);
+		// Release the wrapper-charged probe so the capacity assertions below see one session.
+		expect(wrappedSession.session.release().ok).toBe(true);
 
 		const created = createProgressiveReceiverSession(sessionOptions(fixture));
 		expect(created.ok).toBe(true);

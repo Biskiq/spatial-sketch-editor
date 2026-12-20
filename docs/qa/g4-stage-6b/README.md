@@ -11,6 +11,11 @@ WS3 resident generation and publication evidence is recorded in [`ws3-evidence.m
 and `evidence/ws3-production-path.json`; it does not claim M2 hardware qualification or Stage 6b
 closure.
 
+WS5-inventory evidence (§5.4 steps 1–2: truthful resource accounting and proven receiver waste
+removal) is recorded in [`ws5-inventory/README.md`](ws5-inventory/README.md). It does not select
+the shared capacity budget, adaptive leaf ceiling, degradation ladder or scheduling policy, and
+does not claim M2 hardware qualification or Stage 6b closure.
+
 WS4a lifecycle and dependency-keyed reuse evidence is recorded in [`ws4a-evidence.md`](ws4a-evidence.md)
 and `evidence/ws4a/`; it adds explicit dependency proofs, retained product/outcome reuse across D1
 transitions and camera rest, receiver geometry reuse per geometry epoch, an explicit studio/no-D1

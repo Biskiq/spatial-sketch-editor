@@ -62,6 +62,7 @@ export type ProgressiveByteEstimate = {
 		readonly eventStore: number;
 		readonly rootScoreTable: number;
 		readonly mesh: number;
+		readonly wrapper: number;
 	};
 };
 
@@ -90,6 +91,8 @@ export type ProgressiveSessionOptions = {
 	readonly capacityOwner?: string;
 	readonly maxEventCount?: number;
 	readonly maxRootScoreEntries?: number;
+	/** Accounted receiver wrapper bytes (bindings, leaf patch keys) when held with the mesh. */
+	readonly wrapperBytes?: number;
 	readonly neumann?: NeumannOptions;
 	readonly sinkhorn?: SinkhornOptions;
 	readonly certifiedMaxCollapsedFraction?: number;
@@ -216,6 +219,7 @@ export function estimateProgressiveSessionBytes(input: {
 	readonly plannedRootsTotal: number;
 	readonly maxEventCount?: number;
 	readonly maxRootScoreEntries?: number;
+	readonly wrapperBytes?: number;
 }): ProgressiveByteEstimate {
 	const leaves = input.mesh.cells.filter((cell) => cell.isLeaf).length;
 	const dimension = Math.max(1, input.dimension);
@@ -234,15 +238,16 @@ export function estimateProgressiveSessionBytes(input: {
 	const rootMetadataBytes = maxRootScores * PROGRESSIVE_ROOT_SCORE_METADATA_BYTES;
 	const rootScoreTable = rootArrayBytes + rootMetadataBytes;
 	const mesh = Math.max(0, Math.ceil(input.mesh.estimatedBytes));
+	const wrapper = Math.max(0, Math.ceil(input.wrapperBytes ?? 0));
 	const typedArrayBytes = fluxArrays + eventArrayBytes + rootArrayBytes;
-	const metadataBytes = eventMetadataBytes + rootMetadataBytes + mesh;
-	const cpu = fluxArrays + eventStore + rootScoreTable + mesh;
+	const metadataBytes = eventMetadataBytes + rootMetadataBytes + mesh + wrapper;
+	const cpu = fluxArrays + eventStore + rootScoreTable + mesh + wrapper;
 	return freezeContract({
 		cpu,
 		gpu: 0,
 		typedArrayBytes,
 		metadataBytes,
-		breakdown: { fluxArrays, eventStore, rootScoreTable, mesh },
+		breakdown: { fluxArrays, eventStore, rootScoreTable, mesh, wrapper },
 	});
 }
 
@@ -441,6 +446,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 		...(options.maxRootScoreEntries !== undefined
 			? { maxRootScoreEntries: options.maxRootScoreEntries }
 			: {}),
+		...(options.wrapperBytes !== undefined ? { wrapperBytes: options.wrapperBytes } : {}),
 	});
 	const owner = options.capacityOwner ?? 'g4-receiver-progressive';
 	const ownerToken = { owner };
@@ -487,6 +493,18 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 			generationState: 'current',
 			provenance: 'g4-progressive-mesh',
 		}),
+		...(estimate.breakdown.wrapper > 0
+			? [
+					entry({
+						id: `${sessionId}-wrapper`,
+						category: 'domain-support',
+						bytes: estimate.breakdown.wrapper,
+						generationKey: sessionId,
+						generationState: 'current',
+						provenance: 'g4-progressive-wrapper',
+					}),
+				]
+			: []),
 	]);
 	let released = false;
 	let releaseReason: 'store-released' | 'snapshot-released' | null = null;

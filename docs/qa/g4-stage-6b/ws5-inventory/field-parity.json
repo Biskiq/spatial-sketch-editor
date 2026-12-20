@@ -1,0 +1,53 @@
+{
+  "contract": "g4-stage-6b-ws5-parity/v1",
+  "generatedAt": "2026-12-20T01:40:01.301Z",
+  "provenance": {
+    "generator": "apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts",
+    "command": "NODE_OPTIONS=--expose-gc --max-old-space-size=6144 vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts compare",
+    "baseline": {
+      "commit": "455bdc395e673424dc3431e59a703b44500628f5",
+      "branch": "baseline-origin/main",
+      "trackedSourceDirty": false,
+      "command": "NODE_OPTIONS=--expose-gc --max-old-space-size=6144 vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts emit"
+    },
+    "after": {
+      "commit": "518a1b3a5abcf87ce38a58eeaf7923c6fd0846ad",
+      "branch": "feat/g4-stage-6b-ws5-inventory",
+      "trackedSourceDirty": false,
+      "command": "NODE_OPTIONS=--expose-gc --max-old-space-size=6144 vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts emit"
+    }
+  },
+  "note": "Field values compared from production fixture candidate fields relative to origin/main baseline 455bdc395; fieldDigest differs only because cell coveredAreaM2 differs from removed full-rect clipping rounding.",
+  "scenes": {
+    "cabinet": {
+      "fieldNumericValues": 35923,
+      "changedFieldValues": 104,
+      "maxAbsFieldDelta": 1.942890293094024e-16,
+      "maxRelativeFieldDelta": 5.3685869920341004e-15,
+      "receiverCells": 2112,
+      "changedCoveredAreas": 26,
+      "maxAbsCoveredAreaDeltaM2": 8.326672684688674e-17,
+      "fieldStructureIdentical": true,
+      "fieldSerializedBytes": 919583,
+      "fieldSerializedBytesAfter": 919282,
+      "meanFluxBaseline": 6.175624567439154,
+      "meanFluxAfter": 6.175624567439154,
+      "meanFluxIdentical": true
+    },
+    "hall": {
+      "fieldNumericValues": 71827,
+      "changedFieldValues": 1664,
+      "maxAbsFieldDelta": 1.2531642390456454e-14,
+      "maxRelativeFieldDelta": 2.848492257849643e-13,
+      "receiverCells": 4224,
+      "changedCoveredAreas": 416,
+      "maxAbsCoveredAreaDeltaM2": 7.105427357601002e-15,
+      "fieldStructureIdentical": true,
+      "fieldSerializedBytes": 1677833,
+      "fieldSerializedBytesAfter": 1675111,
+      "meanFluxBaseline": 18.67884563758984,
+      "meanFluxAfter": 18.67884563758984,
+      "meanFluxIdentical": true
+    }
+  }
+}
