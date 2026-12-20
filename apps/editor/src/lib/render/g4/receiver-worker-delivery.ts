@@ -115,6 +115,7 @@ export type G4ReceiverWorkerHostOptions = {
 			| 'neumann'
 			| 'sinkhorn'
 			| 'capacityOwner'
+			| 'wrapperBytes'
 		>
 	>;
 };

@@ -28,8 +28,9 @@ M2 browser envelope are not measured here.
 | `g4/receiver-v1-geometry.ts` | Hoists shared chart/domain/key objects; removes the per-cell `polygon` array and uses exact rectangle/subdivision area for full-chart cells; adds `subdivideRect` and full-child fast paths; freezes owned `patchBindings`, `summaries` and `solids` with `freezeOwned`; uses a `Map` for base patch keys and one loop for `leafPatchKeys`; exposes accounted wrapper and total receiver bytes (`wrapperAccountedBytes`, `accountedBytes`); preserves canonical `linkId`, receiver identity and transport semantics. |
 | `g4/caustic-producer.ts` | `CausticMemoryReport` reports accounted receiver `receiverMeshBytes`, `receiverWrapperBytes` and `receiverAccountedBytes`; no scoring, reconstruction or withholding policy changes. |
 | `g4/receiver-progressive.ts` | Optional `wrapperBytes` is charged with the mesh in `estimateProgressiveSessionBytes` (`breakdown.wrapper`, metadata bytes) and in the progressive session capacity/ownership plan before allocation. |
+| `g4/receiver-worker-delivery.ts` | `G4ReceiverWorkerHostOptions.sessionOptions` accepts `wrapperBytes`, so host-created progressive sessions can receive and charge the wrapper estimate. |
 | `tests/lib/render/g4/receiver-compaction-invariants.test.ts` | New 7-test regression suite for in-place owned freezing/shared subtrees, shared validator rules, large-record contract cloning, shared charts/keys/points/empty child lists, calibrated shape accounting (including shared objects/strings/heap numbers), optional `chartKey` rejection and reuse, and repeated refinement without mutating frozen prior meshes. |
-| `tests/lib/render/g4/stage-2b-qualification.test.ts`, `stage-2c-bridge-progressive.test.ts`, `stage-6a-producer.test.ts` | Expected 1,600-cell receiver estimate updated from `811520` to `2975531` B; wrapper accounting assertions, progressive session wrapper-charge and session-ledger assertions, and producer memory-report receiver totals assertions added. |
+| `tests/lib/render/g4/stage-2b-qualification.test.ts`, `stage-2c-bridge-progressive.test.ts`, `stage-2c-codec-worker.test.ts`, `stage-6a-producer.test.ts` | Expected 1,600-cell receiver estimate updated from `811520` to `2975531` B; wrapper accounting assertions, progressive session wrapper-charge and session-ledger assertions, worker-host `sessionOptions.wrapperBytes` forwarding assertion, and producer memory-report receiver totals assertions added. |
 | `tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts` | New reproducible field-parity generator: `emit <snapshot>` writes production candidate fields and covered areas for Cabinet and Hall; `compare <baseline> <after> <out>` writes the parity summary with provenance. |
 | `tests/e2e/g4-stage-6b-ws5-inventory/*`, `tests/lib/render/g4/ws5-inventory/*` | Inventory, heap attribution (now with commit/branch/cleanliness/command provenance) and field-parity runners; measurement helpers split into `measure-common.ts`, `receiver-measure.ts` and `production-measure.ts` (re-exported by `measure.ts`); mesh-only heap windows release wrapper locals before measurement. |
 
@@ -119,7 +120,7 @@ Other measured receiver rows:
   full 0.125/0.25 m; Exhibition `noDielectric` 0.125/0.25 m all refuse with
   `receiver-leaf-budget-exceeded`. The budget is a leaf-count configuration in this harness,
   not the WS5 shared budget.
-- **Bytes per leaf** fall to 1.7–3.1 KiB after starting at 5.2–8.7 KiB; the remaining cost is
+- **Bytes per leaf** fall to 1.7–3.1 KiB after starting at 5.2–8.8 KiB; the remaining cost is
   canonical `linkId` strings and the cell/link/neighbor object graph.
 - **Wrapper accounting:** total receiver retained bytes are 1.00–1.21× the combined
   `receiverAccountedBytes` after the change. The accounted wrapper tracks large wrappers
@@ -142,8 +143,8 @@ Other measured receiver rows:
 - **Post-build heap without GC** (transient allocation pressure, not peak): Cabinet 31.25 mm
   456.74 → 245.43 MiB; Cabinet prod. 44.86 → 24.92 MiB; Hall prod. 68.85 → 47.29 MiB; Hall
   unconstrained 229.83 → 111.93 MiB; Grand Hall 0.5 m 441.45 → 208.76 MiB; Grand Hall 0.25 m
-  1,157.54 → 306.75 MiB; Exhibition prod. 147.58 → 62.48 MiB; Exhibition unconstrained
-  883.12 → 438.62 MiB; `noDielectric` prod. 133.50 → 75.43 MiB; unconstr. 907.09 →
+  1,157.54 → 306.75 MiB; Exhibition prod. 147.58 → 62.54 MiB; Exhibition unconstrained
+  883.12 → 438.61 MiB; `noDielectric` prod. 133.50 → 75.43 MiB; unconstr. 907.09 →
   450.65 MiB. The synchronous construction burst is about 1.5–3.8× smaller, but an actual
   peak envelope is still a WS5/browser measurement.
 - **Structured-clone and serialization volume:** receiver `structuredClone` time falls in nine
@@ -269,7 +270,7 @@ Observations:
   and candidate sizes; it does not add another transfer path.
 - **Remaining modeling gap:** the WS3 descriptor charge (10.24 MiB Cabinet, 22.46 MiB Hall)
   is above the observed physical G4 scalar window: 1.94× for the stable Hall reading (22.46
-  vs 11.60 MiB); for Cabinet it is 2.94× in this clean run (10.24 vs 3.49 MiB), and 1.54×
+  vs 11.60 MiB); for Cabinet it is 2.93× in this clean run (10.24 vs 3.49 MiB), and 1.54×
   against the earlier 6.66 MiB reading, so the Cabinet scalar window has GC/baseline noise of
   several MiB. The descriptor charge is therefore a conservative upper estimate rather than
   a measured phase-timeline cost. WS5 must reconcile the capacity charge and descriptor
@@ -317,8 +318,8 @@ These are existing production outcomes, not regressions or fixes in this slice:
   receiver identity and canonical `linkId`s; material UUIDs were stabilised so bindings are
   deterministic. Production D1 status and G4 outcome/reason/residency counts are unchanged.
 - **Geometry area parity:** Cabinet and Hall total covered areas are unchanged. Grand Hall
-  and Exhibition total covered area differs by at most 6.32e-7 m² (relative 1.61e-10) and
-  4.48e-7 m² (relative 5.49e-10) respectively, because full-chart cells now use the exact
+  and Exhibition total covered area differs by at most 6.31e-7 m² (relative 1.61e-10) and
+  4.47e-7 m² (relative 5.49e-10) respectively, because full-chart cells now use the exact
   rectangle area instead of clip-polygon rounding. Cabinet production has 26 of 2,112 cells
   differing by at most 8.33e-17 m²; Hall production has 416 of 4,224 differing by at most
   7.11e-15 m².
@@ -343,7 +344,7 @@ adaptive leaf ceiling, degradation ladder or scheduling policy.
 - **WS5 shared capacity and scheduling:** use the calibrated mesh estimate plus the explicit
   wrapper charge; the combined receiver estimate is 1.00–1.21× observed total retention.
   Replace the still-modeled D1 ledger (1.67–3.31× under observed) and WS3 descriptor charge
-  (about 1.5–2.9× over the observed G4 scalar window, with noisy Cabinet scalar readings)
+  (about 1.5–2.9× over the observed G4 scalar window, with noisy Cabinet scalar readings; 1.54–2.93× Cabinet, 1.94× Hall)
   with phase-timeline/measured accounting in step 4. The baseline inventory is ready:
   receivers are now 2.76–3.21× smaller in retained bytes, 2.0–3.6× faster to build in this
   session, and 1.5–3.8× smaller in post-build heap. Remaining WS5 work is the physical M2
@@ -406,14 +407,15 @@ npx vitest run --mode arch apps/editor/tests/arch
   tests/lib/render/g4/receiver-reconstruction.test.ts \
   tests/lib/render/g4/domain-and-primitives.test.ts \
   tests/lib/render/g4/stage-2c-bridge-progressive.test.ts \
+  tests/lib/render/g4/stage-2c-codec-worker.test.ts \
   tests/lib/render/g4/stage-6a-producer.test.ts)
 ```
 
 Result: `npm run check` reports 0 errors (17 pre-existing warnings), `npm run check:docs`
-passes and architecture mode passes 281 tests in 10 files. The listed focused suites pass 120
-tests in 11 files (including the 7 new compaction invariant tests). The focused suites cover
-corrected accounting, shared-subtree freezing/immutability, wrapper charge, refinement
-lifecycle and numerical/qualification compatibility. No timing improvement is claimed from
+passes and architecture mode passes 281 tests in 10 files. The listed focused suites pass 126
+tests in 12 files (including the 7 new compaction invariant tests). The focused suites cover
+corrected accounting, shared-subtree freezing/immutability, wrapper charge and worker-host
+forwarding, refinement lifecycle and numerical/qualification compatibility. No timing improvement is claimed from
 the single-session measurements except the observed receiver build and clone timings above;
 they are diagnostic, not a paired performance verdict.
 
@@ -431,13 +433,20 @@ under varying host load (load average about 5 during the recorded after run); th
 Grand Hall has no caster and Exhibition G4 outcomes are existing withholding/refusal states.
 Baseline evidence was recorded at `455bdc395` (`trackedSourceDirty: false`); after evidence
 was recorded from clean tracked source at WS5 commit
-`518a1b3a5abcf87ce38a58eeaf7923c6fd0846ad` (`trackedSourceDirty: false`). The M2 browser
+`518a1b3a5abcf87ce38a58eeaf7923c6fd0846ad` (`trackedSourceDirty: false`). Later review
+follow-up changes (`receiver-worker-delivery.ts` host option type, tests and docs) do not
+alter the measured receiver, heap, production or field-parity paths. The M2 browser
 qualification window is reserved for WS5/WS7; this is not hardware-qualified evidence.
 
-Reproduce from the repo root (baseline and after commands are identical; baseline was a
-detached worktree at `455bdc395` and after at `518a1b3a5`, with `WS5_GIT_BRANCH` set to
-`baseline-origin/main` or `feat/g4-stage-6b-ws5-inventory` as needed for detached-tree
-provenance):
+Reproduce from the repo root at the after commit. The runners and fixtures are new files in
+this branch and do not exist at baseline `455bdc395`; for the baseline run, copy
+`apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/` and
+`apps/editor/tests/lib/render/g4/ws5-inventory/` from the after commit into a detached
+`455bdc395` worktree (with `node_modules` linked and `apps/editor/.svelte-kit` copied as
+needed; untracked copies do not change the tracked-source cleanliness check). `WS5_GIT_BRANCH`
+is only a provenance label for detached worktrees (`baseline-origin/main` or
+`feat/g4-stage-6b-ws5-inventory`), not real git state. Baseline and after commands are then
+identical:
 
 ```sh
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" \

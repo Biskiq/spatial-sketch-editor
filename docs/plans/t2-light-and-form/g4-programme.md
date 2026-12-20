@@ -2141,7 +2141,8 @@ WS4a lifecycle boundary, and claims no M2 browser/GPU qualification or Stage 6b 
   `leafPatchKeys`, summaries, solids); `buildV1ReceiverGeometry` returns
   `wrapperAccountedBytes` and `accountedBytes`, `CausticMemoryReport` reports
   `receiverMeshBytes`/`receiverWrapperBytes`/`receiverAccountedBytes`, and progressive session
-  estimates accept and charge `wrapperBytes`. `mesh.estimatedBytes` remains mesh-only; the
+  estimates accept and charge `wrapperBytes`; `G4ReceiverWorkerHostOptions.sessionOptions`
+  forwards `wrapperBytes` for host-created sessions. `mesh.estimatedBytes` remains mesh-only; the
   refinement WeakMap runtime, fragmentation and GC headroom are still excluded. Across all
   measured configs the mesh estimate is 1.01–1.26× observed mesh retention (was 10.4–15.3×),
   and combined receiver accounting is 1.00–1.21× observed total retention. The WS6-measure
@@ -2167,14 +2168,14 @@ WS4a lifecycle boundary, and claims no M2 browser/GPU qualification or Stage 6b 
   (after max release delta below 0.1 MiB). Structured-clone time falls in nine of ten rows
   (1.3–1.6×), with Grand Hall 0.5 m reading 386→423 ms as single-session noise; serialized
   mesh volume falls about 10–12% because the removed waste was mostly V8 metadata. After
-  provenance is commit `518a1b3a5`, `trackedSourceDirty: false`; baseline is also clean.
+  provenance is commit `518a1b3a5`,   `trackedSourceDirty: false`; baseline is also clean. Review follow-up after `518a1b3a5` adds\n  worker-host `sessionOptions.wrapperBytes` forwarding, its codec-worker assertion and doc\n  corrections; it does not change the measured receiver, heap, production or field paths.
 - **Finding 10 / adjudication C7:** WS3's resident path is already active at baseline. Cabinet
   descriptor/reference are 4,548/3,677 JSON bytes (4,001/3,259 V8 bytes) with 0.006 ms clone;
   Hall is 8,943/8,033 JSON bytes (7,871/7,115 V8 bytes). Inline witness serialized volume falls
   5.86→5.27 MiB (Cabinet) and 12.91→11.64 MiB (Hall); production G4 retained physical scalar
   windows read 13.32→3.49 MiB (Cabinet; clean runs 3.48/3.49 MiB, 6.66 MiB in an earlier
   complete run) and 27.27→11.60 MiB (Hall; 11.55–11.60 MiB across runs). The WS3 descriptor
-  charge is 1.94× the stable Hall observation (22.46 vs 11.60 MiB) and 1.54–2.94× the
+  charge is 1.94× the stable Hall observation (22.46 vs 11.60 MiB) and 1.54–2.93× the
   Cabinet scalar window across runs; D1's modeled ledger remains 1.67–3.31× under observed
   host retention (Cabinet 0.52 vs 1.72→1.73 MiB, Hall 4.71 vs 8.45, Grand Hall 80.08 vs
   133.54, Exhibition full 17.27 vs 29.79, noDielectric 17.28 vs 29.54). Both remain
@@ -2186,14 +2187,15 @@ WS4a lifecycle boundary, and claims no M2 browser/GPU qualification or Stage 6b 
   phase 3,494→1,674 ms). All 10 successful receiver
   configs preserve counts and topology/cell/links/neighbors/bindings/leafPatchKeys identities
   exactly; full-chart simplification changes only clip-area rounding (Cabinet 26/2112 cells
-  ≤8.33e-17 m², Hall 416/4224 ≤7.11e-15 m², Grand Hall/Exhibition total ≤6.32e-7/4.48e-7 m²).
+  ≤8.33e-17 m², Hall 416/4224 ≤7.11e-15 m², Grand Hall/Exhibition total ≤6.31e-7/4.47e-7 m²).
   Cabinet and Hall production candidate fields preserve structure and mean flux; changed values
   are within 1.94e-16 absolute / 5.37e-15 relative (Cabinet) and 1.25e-14 / 2.85e-13 (Hall).
 - **Tests:** new `receiver-compaction-invariants.test.ts` (7 tests) covering in-place freezing,
   shared validator rules, calibrated shape accounting, chartKey mismatch/reuse and refinement;
   calibrated Stage 2b expectation (`811520`→`2975531` B); Stage 2c bridge-progressive wrapper
-  charge/session ledger and Stage 6a producer receiver-report assertions added. Eleven focused
-  suites pass (120 tests). `npm run check` (0 errors, 17 pre-existing warnings),
+  charge/session ledger, Stage 2c codec-worker host `sessionOptions.wrapperBytes` forwarding
+  and Stage 6a producer receiver-report assertions added. Twelve focused suites pass (126
+  tests). `npm run check` (0 errors, 17 pre-existing warnings),
   `npm run check:docs` and architecture mode (281 tests) pass.
 - **Limitations and handoff:** headless Apple M2 Node CPU receiver/candidate path only; no
   booted Stage/Preview, WebGPU/WebGL2, GPU allocations or physical peak/RSS measurement.
@@ -2208,13 +2210,15 @@ WS4a lifecycle boundary, and claims no M2 browser/GPU qualification or Stage 6b 
   8,192-leaf budget. Full record and evidence:
   `docs/qa/g4-stage-6b/ws5-inventory/README.md`.
 
-**Reproduction commands (repo root unless noted).**
+**Reproduction commands (repo root unless noted).** Runners/fixtures are new branch files and
+must be copied from the after commit into a detached `455bdc395` worktree for the baseline
+run; `WS5_GIT_BRANCH` is only a provenance label for detached worktrees.
 
 ```sh
 npm run check
 npm run check:docs
 npx vitest run --mode arch apps/editor/tests/arch
-(cd apps/editor && npx vitest run tests/lib/render/g4/receiver-compaction-invariants.test.ts tests/lib/render/g4/stage-2b-qualification.test.ts tests/lib/render/g4/stage-3c-publication.test.ts tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts tests/lib/render/g4/stage-6b-ws3-production.test.ts tests/lib/render/g4/receiver-coverage-and-pilots.test.ts tests/lib/render/g4/receiver-rebin-and-integration.test.ts tests/lib/render/g4/receiver-reconstruction.test.ts tests/lib/render/g4/domain-and-primitives.test.ts tests/lib/render/g4/stage-2c-bridge-progressive.test.ts tests/lib/render/g4/stage-6a-producer.test.ts)
+(cd apps/editor && npx vitest run tests/lib/render/g4/receiver-compaction-invariants.test.ts tests/lib/render/g4/stage-2b-qualification.test.ts tests/lib/render/g4/stage-3c-publication.test.ts tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts tests/lib/render/g4/stage-6b-ws3-production.test.ts tests/lib/render/g4/receiver-coverage-and-pilots.test.ts tests/lib/render/g4/receiver-rebin-and-integration.test.ts tests/lib/render/g4/receiver-reconstruction.test.ts tests/lib/render/g4/domain-and-primitives.test.ts tests/lib/render/g4/stage-2c-bridge-progressive.test.ts tests/lib/render/g4/stage-2c-codec-worker.test.ts tests/lib/render/g4/stage-6a-producer.test.ts)
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/inventory.ts docs/qa/g4-stage-6b/ws5-inventory/inventory-after.json --cycles=5
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts docs/qa/g4-stage-6b/ws5-inventory/heap-attribution-after.json
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts emit /tmp/ws5-field-after.json
