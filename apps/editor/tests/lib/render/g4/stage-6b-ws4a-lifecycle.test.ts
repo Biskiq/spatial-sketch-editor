@@ -1098,4 +1098,38 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			state.dispose();
 		}
 	}, 120_000);
+
+	it('withholds with webgpu-required on an observed non-WebGPU backend', () => {
+		let backend: string | null = 'webgl2';
+		const controller = createCausticController({
+			client: {
+				epoch: () => ({ project: 'p', source: 1, assets: 1, acceptance: 1 }),
+				dependencyKey: () => 'dep-1',
+				caustic: () => {
+					throw new Error('G4 must not start on a non-WebGPU backend');
+				},
+			},
+			settled: () => null,
+			roots: () => [],
+			invalidate: () => {},
+			backend: () => backend,
+		});
+		try {
+			expect(controller.read()).toBeNull();
+			expect(controller.read()).toBeNull();
+			expect(controller.stats()).toMatchObject({
+				starts: 0,
+				withheld: 1,
+				lastStatus: 'withheld',
+				lastReason: 'webgpu-required',
+				retainedOutcome: null,
+				retainedKey: null,
+			});
+			backend = null;
+			expect(controller.read()).toBeNull();
+			expect(controller.stats().withheld).toBe(1);
+		} finally {
+			controller.dispose();
+		}
+	});
 });

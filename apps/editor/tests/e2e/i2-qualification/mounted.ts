@@ -27,7 +27,15 @@ import {
 import MountedHall from './MountedHall.svelte';
 
 const backend = new URLSearchParams(location.search).get('backend') ?? 'webgpu';
-if (backend === 'webgl2') Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
+if (backend !== 'webgpu') {
+	const refusal = {
+		requestedBackend: backend,
+		reason: 'webgpu-required',
+		message: `I2 qualification requires WebGPU; '${backend}' is unsupported (webgpu-required).`,
+	};
+	Object.assign(window, { i2Backend: backend, i2UnsupportedBackend: refusal });
+	throw new Error(refusal.message);
+}
 
 // A large imported screen: one 4.2 × 2.4 m panel, exported as a binary glTF.
 const panel = new Mesh(new BoxGeometry(4.2, 2.4, 0.08), new MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.35 }));
@@ -73,6 +81,7 @@ const stageReading: StageReading = {
 };
 Object.assign(window, {
 	i2Backend: backend,
+	i2UnsupportedBackend: null,
 	i2Poses: HALL_POSES,
 	i2GlbBytes: glb.byteLength,
 	i2Receivers: HALL_RECEIVERS,

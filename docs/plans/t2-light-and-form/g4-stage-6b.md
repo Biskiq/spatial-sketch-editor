@@ -33,6 +33,21 @@ Classification used throughout:
 
 ## 1. Product policy for Stage 6b
 
+**Subsequent owner decision · [WebGPU only](../../reference/rendering.md#one-renderer-one-generation).**
+WebGPU is the sole backend for G4 development, optimization, capacity calibration, mounted
+testing and acceptance, effective immediately. Retire the WebGL2 arm of WS0, W7/I2/F12,
+WS5/U9/U11 and WS7, including the C5 pressure sweep, responsiveness comparison, visual captures
+and dual-backend exit. Mark it superseded in any in-flight plan or register. Preserve original
+observations and advisor inputs. Require the actual initialized WebGPU backend in both hosts.
+Missing device evidence remains open. No P1–P6, independent reference, H8 audit, pressure, loss,
+explicit optical fallback or live acceptance test on WebGPU is waived. Host retirement is
+separate engineering.
+
+On any observed backend other than WebGPU, G4 withholds with reason `webgpu-required` and
+advertises no qualified result. Active G4 qualification runners reject a non-`webgpu` argument
+with exit status 2 instead of launching WebGL2. Non-G4 compatibility keeps the existing renderer
+fallback.
+
 Owner directions, 2026-12-18; P5's memory configuration settled the same day. These are settled. The plan resolves what follows from them.
 
 | ID | Policy | Consequence for the plan |
@@ -47,7 +62,7 @@ Owner directions, 2026-12-18; P5's memory configuration settled the same day. Th
 ## 2. Principal findings
 
 1. **6a proved CPU and contract integration, not the product.** These are all open, and all
-   mandatory: production canvases booted on WebGPU or WebGL2 (I2), live-pixel acceptance (F12),
+   mandatory: production canvases booted on verified WebGPU (I2), live-pixel acceptance (F12),
    measured capacity and scheduling (U9, U11), Hall-scale adoption (D10, H5), independent audit
    (H8), no isolated laboratory renderer (I4), and witness promotion (I6). 6a named each one, so
    none was lost.
@@ -123,7 +138,7 @@ Owner directions, 2026-12-18; P5's memory configuration settled the same day. Th
 
 | Obligation | Source | State at `d66f4e0a3` | 6b class |
 | --- | --- | --- | --- |
-| Live Stage and detached Preview, WebGPU and forced WebGL2, live-pixel acceptance | I2, F12, W7 | Canvases not booted | Mandatory |
+| Live Stage and detached Preview, verified WebGPU, live-pixel acceptance | I2, F12, W7 | Canvases not booted | Mandatory |
 | Dielectric casters, D1 refractive partition, mixed metal and glass | P1, commission, W1, W4, W7 | Scene-wide withholding | Mandatory + correction |
 | Sky through refractive casters (`L_sky S⁺`) | P1, P6; programme goal (frosted pane); ADR §5 owner | `untransported-sky` | Mandatory |
 | Navigation world term | Commission, ADR, P6 | Absent | Correction |
@@ -141,7 +156,7 @@ Owner directions, 2026-12-18; P5's memory configuration settled the same day. Th
 | No isolated laboratory renderer; witnesses promoted | I4, I6 | CPU runner only | Mandatory |
 | Grand Hall caustic support | I2 handoff, P2 | Hall has no caster | Mandatory (withholding is only a safety fallback) |
 | Exhibition visual acceptance | P6 | WS0: full-scene graded glass orb shows coarse speckle at 85.8%–86.0% G3 prime-pixel withholding (`uncertain-paths`, `shading-normal-leak`); radiance p95 now uses owned pixels | Mandatory |
-| G3 primary-pixel withholding / graded visual convergence | P6, F7, H8 | WS0: 85.8% (WebGPU) / 86.0% (WebGL2) unresolved on full scene; no WS0 denoiser | Mandatory (WS1/WS4 investigation, WS7 acceptance gate) |
+| G3 primary-pixel withholding / graded visual convergence | P6, F7, H8 | WS0 historical: 85.8% (WebGPU) / 86.0% (WebGL2, superseded) unresolved on full scene; no WS0 denoiser | Mandatory (WS1/WS4 investigation, WS7 acceptance gate) |
 | Per-frame publication and shading cost | Finding 10 | Present | Correction |
 | Conditional modes: Sinkhorn 1-hop, splitting K=1, U6, D4 off | 6a registry | Conditional | Evidence-driven |
 | Experimental modes: Owen RQMC, learned guides | 5c, 6a | Experimental | Optional |
@@ -202,7 +217,7 @@ another.
 | K · CPU contract | Node/Vitest, fixed seeds | Laws, ownership, ordering, determinism, refusal | Memory, frame time, pixels, backend behaviour |
 | S · CPU statistical | Node, independent streams, separate reference | Expectation, bias, variance, discretization, calibration | Device behaviour |
 | P · Production pipeline | Booted Stage and detached Preview, production bindings (I4) | Ownership mask, wrong-epoch frames, composition, per-term linear and graded images | Statistical accuracy beyond S |
-| D · Physical device | Apple M2 floor tier, WebGPU and WebGL2 | Responsiveness, memory and pressure, adoption, visual acceptance | Correctness without K, S and P |
+| D · Physical device | Apple M2 floor tier, verified WebGPU | Responsiveness, memory and pressure, adoption, visual acceptance | Correctness without K, S and P |
 | D-sim · Simulated pressure | M2 with lowered budget or injected eviction | Admission, degradation, eviction and recovery behaviour | Performance of weaker hardware |
 
 The separations that matter here:
@@ -224,7 +239,7 @@ The separations that matter here:
 | Dielectric ownership | S, P | Witnesses W1–W7 ([adjudication](./g4-stage-6b-adjudication.md#witnesses-for-ws1)) | Tagged full-path reference | All pass; advisor figures reproduced before reliance |
 | Direction, spectral, path classes | S, P | Stage 4 fixtures on production bindings; dispersive lens | Per-class normalized RMS, sentinels, prism order | Spectral-first defaults qualified live |
 | Diffuse field regression | S | D1 scenes with and without glass | D1/D2 RMS, LF5 sealed, P7 | Unchanged without glass; gates met with glass |
-| Integration | K, P, D | Cabinet, Hall, Grand Hall, exhibition | Stale installs, leases, motion solves, wrong-epoch first-draw frame probe | Zero on both backends |
+| Integration | K, P, D | Cabinet, Hall, Grand Hall, exhibition | Stale installs, leases, motion solves, wrong-epoch first-draw frame probe | Zero on WebGPU |
 | Capacity (U9) | D, D-sim | Grand Hall with caustic witness; exhibition | §5.4 selection protocol; measured phase timelines | Budget selected and admitted predictably; rollbacks shown under D-sim |
 | Responsiveness (U11) | D | Hall and exhibition during orbit, gesture and edit bursts | §5.3 targets, paired against a G4-off control | Targets met |
 | Adoption (D10, H5) | D | Cabinet, Hall | ≥8 AB/BA pairs per consequential edit; paired 95% | Measured |
@@ -234,8 +249,8 @@ The separations that matter here:
 
 ### 5.3 Responsiveness and continuity targets
 
-These are adopted as the initial qualification targets. Each is measured on the M2, on both
-backends, paired against the same journey with G4 off.
+These are adopted as the initial qualification targets. Each is measured on the M2, on
+verified WebGPU, paired against the same journey with G4 off.
 
 | Target | Threshold |
 | --- | --- |
@@ -275,7 +290,7 @@ The budget comes out of this procedure. It is not chosen in advance.
    - D1 fine pages: display quality
 
    Value is measured on the qualification metrics, not on proxies.
-4. **Floor-tier envelope.** On the M2, sweep the shared budget in 64 MiB steps on both backends.
+4. **Floor-tier envelope.** On the M2, sweep the shared budget in 64 MiB steps on WebGPU.
    Measure the §5.3 targets plus system pressure: renderer and GPU process footprint, GC pause
    distribution and OS memory pressure. Then:
    - The **knee** is the first step at which any §5.3 target fails, OS pressure reaches WARN, swap
@@ -330,7 +345,7 @@ transitions, withholding integrity and recovery, never for physical ceilings.
 
 | WS | Content | Class | Depends on | Effort | Agent tier |
 | --- | --- | --- | --- | --- | --- |
-| WS0 | **Qualification runner, telemetry and exhibition World.** Boot Stage and detached Preview on production bindings, on forced WebGL2 and WebGPU. Wrong-epoch frame probe; per-term linear readback; ledger phase timelines and device indicators; scheduling event log; M2 runbook. Author the exhibition World in ordinary F2 source: reflective and refractive objects, glazing, multiple rooms. Register reconciliation. | Mandatory (enabling) | — | M–L | Strong implementer |
+| WS0 | **Qualification runner, telemetry and exhibition World.** Boot Stage and detached Preview on production bindings, on verified WebGPU. Wrong-epoch frame probe; per-term linear readback; ledger phase timelines and device indicators; scheduling event log; M2 runbook. Author the exhibition World in ordinary F2 source: reflective and refractive objects, glazing, multiple rooms. Register reconciliation. | Mandatory (enabling) | — | M–L | Strong implementer |
 | WS1 | **Dielectric partition.** (a) A definite retained G4-owned zero in G1, H₀ rows and raster; no refracted G4 history from shadow-off sources. (b) A V1 straight-chord query through admitted solids (Fresnel, Beer–Lambert, exit TIR, opaque cores), used only by D1 exchange and display gather and counted only on diffuse-patch hits; a gather ray that escapes through a solid scores zero. (c) Per-caster admission; labelled raster transmission while a caster is pending or withheld. (d) G4 sky emission through casters, with the ADR §7 sky, time and weather change classes. (e) Rough-sheet measurement and disposition. (f) **G3 primary-pixel withholding and dielectric visual convergence:** root-cause the 85.8%–86.0% unresolved (`uncertain-paths`, `shading-normal-leak`, 64 spp full-pixel rejection) primary dielectric/specular pixels on the full exhibition control and remove or bound the resulting graded-frame speckle without a premature denoiser; add pixel-withholding and visual-convergence gates with WS4/WS7. Witnesses W1–W7, including nested identical occurrences. | Mandatory + correction | WS0; (d) WS5 for cost | XL | Frontier design and review; strong implementer |
 | WS2 | **Navigation world term.** Q × local response once in the D1 display bank. Owned G3 pixels replace it. Valid during motion; withdrawn on the first affected draw. | Correction | WS3 | L | Frontier design; strong implementer |
 | WS3 | **Resident generation and publication.** Worker-resident caustic generation referenced by id; memoized publication and shading; no per-tile field round trip. | Correction | WS0 | M | Strong implementer |
@@ -338,7 +353,7 @@ transitions, withholding integrity and recovery, never for physical ceilings.
 | WS5 | **Shared capacity, efficient residency and scheduling.** One pool with four residency classes and CPU, GPU and unified caps. Reserve-before-dispatch for every family: whole-job timelines, and preflight envelopes with labelled clamping for D1 and adaptive G4. Dry-run eviction by cost-aware GreedyDual-Size. The §5.4 protocol, ladder and withholding criterion. Cursor-sliced receivers, roots, CG row blocks, RHS and coupled solve at 8 ms, yielding through `MessageChannel`. Resumable rank-5 quanta; split 5a/5b with G3 : G4 = 2 : 1; floored ageing; navigation cooldown; upload pacing. Epoch-gated transferable publication and worker-resident G3 handles. (inventory — **complete for the measured headless CPU receiver/candidate path**, [evidence](../../qa/g4-stage-6b/ws5-inventory/README.md)): the WS6-measure defect (`ReceiverMesh.estimatedBytes` understated retained V1 mesh about 10.6× at 31.25 mm) is corrected with a calibrated V8 heap-shape model; the receiver graph is compacted (retained 2.76–3.21× lower, post-build heap about 1.5–3.8× lower, mesh amplification 1.01–1.26×) and the geometry wrapper is accounted, reported and charged separately (combined receiver estimate 1.00–1.21× observed retention); finding 10/adjudication C7 duplication is absent on the WS3 resident path. D1 ledger calibration, phase-timeline accounting, GPU/browser peak measurement and policy selection still feed WS5. | Mandatory + correction | WS0; WS3 | L–XL | Frontier policy; strong implementer |
 | WS6 | **Production-scale spatial accuracy.** (measure — **complete**, [evidence](../../qa/g4-stage-6b/ws6-measure/README.md)) The five-term decomposition, the three-tier reference, both ladders, a 10-phase sweep of U2, and M = 200 calibration of the current configuration on pinned post-WS0 baseline `0d4d41312`. Revised after review: every Neumann field is evaluated on the production bandwidth schedule; the guard does not track true L1; all gates pass for h/σ ≤ 0.25 on the isotropic-Gaussian fixture; the 5% lens peak gate is still inconclusive at 500k launched rays; repeated progressive looks need a sequential correction. (correct) Adaptive 2:1 leaves by the ADR §4 pilot protocol, with runtime, memory and pilot discovery still to be verified. Retire or replace the disagreement guard; Replicate-SURE is an unverified candidate that needs an N-decay law, a heteroscedastic tr(S_τ Σ̂) risk with off-diagonal terms, and qualification on discontinuities and the h/σ ≤ 0.25 envelope before selection. Progressive accumulation to a settled field. Caster-guided emission. Selection of h_min and R. Recalibration. | Mandatory | Measure: WS0 (done). Correct: WS5 value curves and settle-time policy | L | Frontier statistics; strong implementer |
 | WS8 | **Accepted 4c policies in production.** Spectral-first composition with display projection; dispersive replay for glass casters; full state-gated suffix with a labelled terminal fallback; 4c receiver families; RGB kept as a labelled control. | Mandatory | WS3; WS1 for dispersive casters | M–L | Strong implementer; frontier review |
-| WS7 | **Final qualification.** Live Stage and Preview on both backends; Grand Hall with mirror and lens witness; exhibition visual review; **graded-frame visual-convergence acceptance and G3 pixel-withholding gates** (reject severe speckle or highlight clipping on settled graded frames); U9, U11, D10, H5; H8 audit; I6 promotion; reconciled register; unresolved-limit record. | Mandatory | All | L | Strong implementer; independent auditor |
+| WS7 | **Final qualification.** Live Stage and Preview on WebGPU; Grand Hall with mirror and lens witness; exhibition visual review; **graded-frame visual-convergence acceptance and G3 pixel-withholding gates** (reject severe speckle or highlight clipping on settled graded frames); U9, U11, D10, H5; H8 audit; I6 promotion; reconciled register; unresolved-limit record. | Mandatory | All | L | Strong implementer; independent auditor |
 
 ### 6.1 Sequencing
 
@@ -419,7 +434,7 @@ Not built in 6b:
 | Shared accounting; no family holds a private allowance; gain-only and camera reuse classes | ADR §7; `optics/capacity.ts` |
 | With no retained solution, the explicit route | ADR §5 |
 | Neumann selected, Sinkhorn 1-hop comparator, IID law, Owen RQMC experimental | U2 (2b, 5c), 5c, 6a |
-| WebGPU primary; a WebGL2 advanced producer may be withheld with safe fallback | Constructive Optics README |
+| WebGPU only for G4; any other observed backend withholds as `webgpu-required` and never qualifies | Owner decision, [rendering policy](../../reference/rendering.md#one-renderer-one-generation) |
 | Inconclusive is never a pass; no gate weakening; no new mandatory external CI lane | Programme protocol |
 | Product policy P1–P6 | Owner, 2026-12-18 (§1) |
 
@@ -498,6 +513,6 @@ Each would be a change to accepted scope or architecture.
   designed or selected no estimator under audit.
 - **Closure.** Every §3 row is passed with evidence of its stated class, or recorded as an
   unresolved limit with its cause. Every gate is met or reported inconclusive with its cause. The
-  §5.3 targets hold on the M2 on both backends. The selected budget and its evidence are recorded in
+  §5.3 targets hold on the M2 on verified WebGPU. The selected budget and its evidence are recorded in
   the ADR. The Grand Hall shows caustics, or its withholding is recorded as an unresolved limit with
   measured cause. The owner accepts the live exhibition.

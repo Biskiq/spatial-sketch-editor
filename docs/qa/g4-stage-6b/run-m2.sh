@@ -1,8 +1,9 @@
 #!/bin/sh
 # G4 Stage 6b WS0 · executable M2 qualification runbook.
 #
-# Runs the production qualification runner on both backends from the repo root
-# and writes the evidence bundle under docs/qa/g4-stage-6b/evidence.
+# Runs the production qualification runner on observed WebGPU from the repo root
+# and writes the evidence bundle under docs/qa/g4-stage-6b/evidence. WebGL2 is
+# unsupported for G4: a non-webgpu argument is rejected with `webgpu-required`.
 #
 # Usage:
 #   docs/qa/g4-stage-6b/run-m2.sh [output-dir]
@@ -81,7 +82,7 @@ printf 'G4 Stage 6b WS0 M2 qualification\n'
 printf '  host: %s (%s), %s bytes, %s\n' "$MODEL" "$(uname -m)" "$MEM_BYTES" "$CHIP"
 printf '  tier: floor-m2-16gb\n'
 printf '  output: %s\n' "$OUT_DIR"
-printf '  This run settles D1, G3 and G4 on both surfaces and both backends. Expect 10-30 minutes.\n'
+printf '  This run settles D1, G3 and G4 on both surfaces on WebGPU only. Expect 10-30 minutes.\n'
 
 cd "$REPO_ROOT"
-node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs "$OUT_DIR" webgpu webgl2
+node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs "$OUT_DIR" webgpu

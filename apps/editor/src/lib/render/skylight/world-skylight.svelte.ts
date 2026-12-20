@@ -103,6 +103,7 @@ export function provideSpatialSkylight(
 					roots,
 					invalidate,
 					shadingMemo,
+					backend: () => owner.backend,
 				})
 			: null;
 	// G3 composes exclusively with D1's settled level, or punctual non-geo sources.
