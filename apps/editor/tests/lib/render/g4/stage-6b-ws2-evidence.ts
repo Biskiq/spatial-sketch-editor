@@ -129,11 +129,11 @@ async function waitForInstalled(
 ) {
 	const started = performance.now();
 	while (performance.now() - started < timeoutMs) {
+		frame();
 		const status = state.navigation.status();
 		if (status.state === 'installed') return;
 		if (status.state === 'withheld')
 			throw new Error(`WS2 evidence failed (${label}): withheld ${status.reason}`);
-		frame();
 		await new Promise((resolve) => setTimeout(resolve, 5));
 	}
 	throw new Error(`WS2 evidence failed (${label}): navigation install timeout`);
