@@ -1391,3 +1391,105 @@ function hashKey(value: string): string {
 	for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 0x01000193);
 	return (h >>> 0).toString(36);
 }
+
+/**
+ * WS5/C27 progressive root doubling schedule (default starting share 12.5%):
+ * returns ascending `rootsPerReplicate` stages ending at `targetRoots`.
+ */
+export function progressiveRootStages(
+	targetRoots: number,
+	firstShare = PROVISIONAL_FLOOR_POLICY.firstGenerationRootShare,
+): number[] {
+	const safeTarget = Math.max(1, Math.round(targetRoots));
+	const minRoots = Math.min(safeTarget, Math.max(32, Math.round(safeTarget * firstShare)));
+	const stages: number[] = [];
+	let current = minRoots;
+	while (current < safeTarget) {
+		stages.push(current);
+		current = Math.min(safeTarget, current * 2);
+	}
+	stages.push(safeTarget);
+	return stages;
+}
+
+export type ProgressiveCausticStage = {
+	readonly stageIndex: number;
+	readonly stageCount: number;
+	readonly rootsPerReplicate: number;
+	readonly purpose: 'first-valid' | 'refinement';
+	readonly isRefining: boolean;
+	readonly outcome: CausticOutcome;
+};
+
+/**
+ * WS5/C27 progressive first-valid caustic delivery. Runs the first pass at
+ * `firstGenerationRootShare` (12.5% default, labeled `refining`) and then
+ * doubles roots up to 100% on idle, calling `onStage` after each pass.
+ * Stops cleanly if cancelled or if an earlier pass refuses/fails.
+ */
+export async function produceCausticProgressive(
+	scene: OpticalScene,
+	d1: CausticD1Host,
+	serial: number,
+	epoch: Epoch,
+	job: CausticJob,
+	stopped: () => boolean,
+	options: {
+		readonly firstShare?: number;
+		readonly yieldQuantum?: () => Promise<void>;
+		readonly onStage?: (stage: ProgressiveCausticStage) => void | Promise<void>;
+		readonly observers?: Parameters<typeof produceCaustic>[6];
+	} = {},
+): Promise<CausticOutcome> {
+	const baseBudget = { ...DEFAULT_CAUSTIC_BUDGET, ...job.budget };
+	const stages = progressiveRootStages(baseBudget.rootsPerReplicate, options.firstShare);
+	let lastOutcome: CausticOutcome = { status: 'cancelled', epoch, reason: 'cancelled' };
+	for (let i = 0; i < stages.length; i++) {
+		if (stopped()) return { status: 'cancelled', epoch, reason: 'cancelled' };
+		const rootsPerReplicate = stages[i]!;
+		const isRefining = i < stages.length - 1;
+		const purpose: 'first-valid' | 'refinement' = i === 0 ? 'first-valid' : 'refinement';
+		const stageOutcome = await produceCaustic(
+			scene,
+			d1,
+			serial,
+			epoch,
+			{ ...job, budget: { ...baseBudget, rootsPerReplicate } },
+			stopped,
+			options.observers,
+		);
+		lastOutcome = stageOutcome;
+		if (stageOutcome.status === 'published' && isRefining) {
+			const labeled: CausticOutcome = {
+				...stageOutcome,
+				report: {
+					...stageOutcome.report,
+					labels: Object.freeze([...stageOutcome.report.labels, 'refining']),
+				},
+			};
+			lastOutcome = labeled;
+			await options.onStage?.({
+				stageIndex: i,
+				stageCount: stages.length,
+				rootsPerReplicate,
+				purpose,
+				isRefining,
+				outcome: labeled,
+			});
+		} else {
+			await options.onStage?.({
+				stageIndex: i,
+				stageCount: stages.length,
+				rootsPerReplicate,
+				purpose,
+				isRefining: false,
+				outcome: stageOutcome,
+			});
+			if (stageOutcome.status !== 'published') return stageOutcome;
+		}
+		if (isRefining && options.yieldQuantum) {
+			await options.yieldQuantum();
+		}
+	}
+	return lastOutcome;
+}

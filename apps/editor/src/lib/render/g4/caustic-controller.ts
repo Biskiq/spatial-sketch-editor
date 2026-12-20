@@ -30,6 +30,7 @@ import type { DiffuseSources } from '../diffuse/types';
 import type { CausticBudget, CausticJob, CausticOutcome, CausticReport } from './caustic-producer';
 import type { CausticReleaseAck, CausticResidentOutcome } from './resident-generation';
 import { PRODUCTION_DIFFUSE_OPTIONS } from '../skylight/bounce-d1';
+import type { DegradationLevel } from '../optics/resource-policy';
 import type { CausticStageRequest } from './publication-binding';
 import {
 	bindCausticOutcomeDependencies,
@@ -104,6 +105,8 @@ export type CausticControllerStats = {
 	readonly releaseRequests: number;
 	readonly releaseAttempts: number;
 	readonly shadingMemo: ReturnType<TransportShadingMemo['stats']>;
+	/** WS5/C13 current degradation ladder rung (0..6). */
+	readonly degradationLevel: DegradationLevel;
 };
 
 export type CausticControllerEventKind =
@@ -206,6 +209,7 @@ export function createCausticController(options: {
 	let releaseAttempts = 0;
 	let acknowledgedReleases = 0;
 	let releaseFailures = 0;
+	let degradationLevel: DegradationLevel = 0;
 	const pendingReleases = new Map<string, PendingRelease>();
 	let lastResidency: string | null | undefined = undefined;
 	const observers = new Set<(event: CausticControllerEvent) => void>();
@@ -728,7 +732,19 @@ export function createCausticController(options: {
 				releaseRequests,
 				releaseAttempts,
 				shadingMemo: shadingMemo.stats(),
+				degradationLevel,
 			};
+		},
+		/** WS5/C13 step down one degradation rung on worker restart or capacity refusal. */
+		stepDownDegradation(): DegradationLevel {
+			if (degradationLevel < 6) {
+				degradationLevel = (degradationLevel + 1) as DegradationLevel;
+			}
+			return degradationLevel;
+		},
+		/** Reset degradation rung to L0 after pressure clears cleanly. */
+		resetDegradation(): void {
+			degradationLevel = 0;
 		},
 		/** Opt-in event observer for qualification event timelines. */
 		observe(observer: (event: CausticControllerEvent) => void): () => void {

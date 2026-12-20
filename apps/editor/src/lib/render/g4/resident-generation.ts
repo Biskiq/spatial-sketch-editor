@@ -10,6 +10,7 @@
  * later resolve closed.
  */
 import type { Epoch } from '../optics/types';
+import type { CapacityLease, CapacityRefusal, OpticalCapacity } from '../optics/capacity';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { CausticOutcome } from './caustic-producer';
@@ -89,6 +90,7 @@ type Entry = {
 	payload: PublishedInline['candidate'] | null;
 	descriptor: CausticGenerationDescriptor;
 	readonly runtimes: Map<string, CausticTraceRuntime>;
+	lease: CapacityLease | null;
 };
 
 const epochKeyOf = (epoch: Epoch) =>
@@ -250,17 +252,22 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		entries.delete(entry.generationId);
 		entry.payload = null;
 		entry.runtimes.clear();
+		entry.lease?.release();
+		entry.lease = null;
 		residentBytes = Math.max(0, residentBytes - entry.descriptor.residentBytes);
 		released++;
 		emit('released', entry, reason, entry.descriptor.residentBytes);
 		return true;
 	}
 
-	function install(outcome: PublishedInline, epoch: Epoch): CausticGenerationDescriptor {
-		// Defensive: one generation is resident at a time; a new install supersedes.
-		for (const existing of [...entries.values()]) releaseEntry(existing, 'superseded');
+	function computeOutcomeBytes(outcome: PublishedInline): {
+		readonly bytes: number;
+		readonly reflectance: readonly (readonly [
+			string,
+			{ readonly rho: Rgb; readonly labels?: readonly string[] },
+		])[];
+	} {
 		const payload = outcome.candidate;
-		const identity: DiffuseCausticIdentity = { ...outcome.identity };
 		const reflectance = outcome.reflectance.map(
 			([id, value]) =>
 				[
@@ -270,6 +277,29 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 					},
 				] as const,
 		);
+		const readbackBytes = plainDataAccountedBytes(payload.readback);
+		const fieldBytes = plainDataAccountedBytes(payload.field);
+		const reflectanceBytes = plainDataAccountedBytes(reflectance);
+		const receiverBytes = payload.mesh.estimatedBytes;
+		const wrapperBytes = plainDataAccountedBytes(payload.bindings);
+		return {
+			bytes: receiverBytes + wrapperBytes + fieldBytes + readbackBytes + reflectanceBytes,
+			reflectance,
+		};
+	}
+
+	function buildEntry(
+		outcome: PublishedInline,
+		epoch: Epoch,
+		bytes: number,
+		reflectance: readonly (readonly [
+			string,
+			{ readonly rho: Rgb; readonly labels?: readonly string[] },
+		])[],
+		lease: CapacityLease | null,
+	): { readonly entry: Entry; readonly descriptor: CausticGenerationDescriptor } {
+		const payload = outcome.candidate;
+		const identity: DiffuseCausticIdentity = { ...outcome.identity };
 		const patches = payload.readback.caustic.patches;
 		const readback: CausticGenerationReadbackSummary = {
 			domain: payload.readback.domain,
@@ -284,14 +314,6 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		const patchKeysDigest = hashString(
 			payload.bindings.map((binding) => binding.patchKey).join('\n'),
 		);
-		const readbackBytes = plainDataAccountedBytes(payload.readback);
-		const fieldBytes = plainDataAccountedBytes(payload.field);
-		const reflectanceBytes = plainDataAccountedBytes(reflectance);
-		// Use the calibrated mesh + wrapper accounted bytes instead of JSON.stringify
-		// (fixes the ~1.94× WS5-inventory overstatement and eliminates install stalls).
-		const receiverBytes = payload.mesh.estimatedBytes;
-		const wrapperBytes = plainDataAccountedBytes(payload.bindings);
-		const bytes = receiverBytes + wrapperBytes + fieldBytes + readbackBytes + reflectanceBytes;
 		const generationId = `g4g/${attempt}/${epochKeyOf(epoch)}/${++serial}`;
 		const epochKey = epochKeyOf(epoch);
 		const provisional =
@@ -317,6 +339,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			payload,
 			descriptor: descriptorBase,
 			runtimes: new Map(),
+			lease,
 		};
 		residentBytes += bytes;
 		entries.set(generationId, entry);
@@ -336,7 +359,79 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			entry.runtimes.set(runtimeOptionsKey(initialOptions), initial);
 		installed++;
 		emit('installed', entry, null, bytes);
-		return descriptor;
+		return { entry, descriptor };
+	}
+
+	function install(outcome: PublishedInline, epoch: Epoch): CausticGenerationDescriptor {
+		// Defensive: one generation is resident at a time; a new install supersedes.
+		for (const existing of [...entries.values()]) releaseEntry(existing, 'superseded');
+		const { bytes, reflectance } = computeOutcomeBytes(outcome);
+		return buildEntry(outcome, epoch, bytes, reflectance, null).descriptor;
+	}
+
+	/**
+	 * WS5/C26 dual-slot atomic generation swap.
+	 * - On same optical epoch: declares BOTH old and new generation bytes live in
+	 *   `capacity` during the atomic swap, builds/commits the new slot, and then
+	 *   releases the old slot immediately.
+	 * - On optical epoch change: detaches and releases the old generation BEFORE
+	 *   installing the new one (never holds two epochs simultaneously).
+	 */
+	function installAtomic(
+		outcome: PublishedInline,
+		epoch: Epoch,
+		options?: { readonly capacity?: OpticalCapacity },
+	):
+		| {
+				readonly ok: true;
+				readonly descriptor: CausticGenerationDescriptor;
+				readonly swapPeakBytes: number;
+				readonly detachedOldBeforeSwap: boolean;
+		  }
+		| { readonly ok: false; readonly refusal: CapacityRefusal } {
+		const nextEpochKey = epochKeyOf(epoch);
+		const existing = [...entries.values()];
+		let detachedOldBeforeSwap = false;
+		for (const old of existing) {
+			if (old.epochKey !== nextEpochKey) {
+				releaseEntry(old, 'obsolete-epoch');
+				detachedOldBeforeSwap = true;
+			}
+		}
+		const { bytes, reflectance } = computeOutcomeBytes(outcome);
+		const sameEpochExisting = [...entries.values()];
+		const oldBytes = sameEpochExisting.reduce((sum, e) => sum + e.descriptor.residentBytes, 0);
+		const swapPeakBytes = oldBytes + bytes;
+		let lease: CapacityLease | null = null;
+		if (options?.capacity) {
+			const reserved = options.capacity.reserve(
+				'caustic-generation',
+				{ gpu: 0, cpu: bytes },
+				'committed-optical',
+			);
+			if (!reserved) {
+				const stats = options.capacity.stats();
+				return {
+					ok: false,
+					refusal: stats.lastRefusal ?? {
+						phase: 'atomic-swap',
+						domain: 'cpu',
+						entry: 'caustic-generation',
+						deficitBytes: Math.max(0, stats.used.cpu + bytes - stats.limits.cpu),
+						evictableBytes: 0,
+						requiredBytes: bytes,
+						usedBytes: stats.used.cpu,
+						limitBytes: stats.limits.cpu,
+					},
+				};
+			}
+			lease = reserved;
+		}
+		const { descriptor } = buildEntry(outcome, epoch, bytes, reflectance, lease);
+		for (const old of sameEpochExisting) {
+			releaseEntry(old, 'superseded');
+		}
+		return { ok: true, descriptor, swapPeakBytes, detachedOldBeforeSwap };
 	}
 
 	function release(generationId: string, reason: string): boolean {
@@ -410,6 +505,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 
 	return {
 		install,
+		installAtomic,
 		release,
 		releaseAll,
 		resolve,
