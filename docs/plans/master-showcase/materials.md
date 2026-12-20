@@ -18,7 +18,7 @@ The local SHA-256 of each shipped WebP agrees with the [catalogue](../../../pack
 
 ### Observable visual order under held light
 
-Judge finishes by **observable separation under held light** rather than sampling constants from JPEG plates. From sharpest specular catch to deepest matte absorption, surfaces must preserve this strict ordinal separation across direct sun, shade and grazing reflection:
+Judge finishes by **observable separation under held light** rather than sampling constants from JPEG plates. Under controlled comparison lighting, surfaces generally preserve this artistic separation from sharpest specular catch to deepest matte absorption — intended as an **artistic comparison guide**, not a universal physical ordering or automatic asset rejection criterion, and compatible with expressive localized accents (see [expanded room palettes](references/vocab-room-palettes.jpg)):
 
 1. **Satin brass** (vitrine lip, bridge rail, lever stop) — brightest, tightest warm metallic highlight flipping cleanly across an orbit.
 2. **Dark patinated bronze** (hand cast) — deeper base value than brass with tighter warm directional sheen strictly along worn ridges and knuckles.
@@ -31,7 +31,7 @@ Judge finishes by **observable separation under held light** rather than samplin
 9. **Matte off-white chalk** (H) — deepest mineral matte, slightly cooler/duller than rag paper so convex print and concave mould read as distinct materials.
 10. **Deep matte wine velvet nap** (vitrine tray) — darkest core value with soft, broad grazing lift that never competes with the bronze silhouette.
 
-**Tolerable variation:** Minor batch shifts in timber warmth, plaster trowel softness or stone mottling are acceptable provided adjacent rungs never invert their visual order under held light.
+**Tolerable variation:** Minor batch shifts in timber warmth, plaster trowel softness, ceramic glazes, leather patina or stone mottling are welcome provided primary salon and studio materials remain clearly distinct under held light.
 
 Suggested dry chips are sRGB appearance references for trials. Roughness ranges are perceptual starts under one neutral rig. Verify linear response and source maps before changing factors. Never multiply an already coloured scan by its full target chip. A dielectric uses metallic zero, bare conductor one. Deal separately with a real layer of oxide, paint or clear coat. The served look depends on the light. Shipped curated base IDs (`wood-herringbone-parquet`, `wood-oak-planks`, `wood-walnut-veneer`, `plaster-painted`, `stone-travertine`, `metal-brass-satin`, `textile-linen`) live in [catalogue.ts](../../../packages/project-model/src/materials/catalogue.ts) and suffice for M1–M2 before any external or Factory material intake.
 

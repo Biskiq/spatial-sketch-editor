@@ -8,7 +8,9 @@
 
 ## Creative identity
 
-*The Absent Hand* is not a period museum reconstruction and not a luxury-interior showroom. It is a quiet, lived-in **mid-19th-century Parisian artisan house and chamber-music workshop** (circa 1840s–1880s) set behind a street wall on a deep urban plot — a place where a maker cast a hand, printed from its impression, listened to an instrument, and then left the room a moment ago.
+*The Absent Hand* is not a historical Chopin museum reconstruction and not a luxury-interior showroom. It is an **imagined Parisian musician-artist's personal home and working house** (rooted in 19th-century Parisian architecture, with Chopin as its principal musical and emotional inspiration rather than a biographical subject) set behind a street wall on a deep urban plot — a place where someone lives, composes, repairs instruments, casts and prints, collects expressive artwork and well-made objects, and occasionally leaves a drink unfinished.
+
+**Narrative identity versus decorative vocabulary.** The inhabitant's core creative focus remains the physical trace of the hand across music, impression and botanical graft — never a five-hobby showcase designed to justify every tool. At the same time, the house's decorative vocabulary is freer than its narrative spine: a finely made wooden toolbox, a glazed stoneware vessel, an expressive small oil study or small brass instruments can belong simply because they are beautiful, personal and well-crafted, without needing to prove a technical feature or extra storyline.
 
 ![Master house cutaway axonometric study](references/master-house-axonometric.jpg)
 
@@ -36,11 +38,11 @@ The house is structured as a five-stage architectural circuit that moves steadil
 
 ### Colour, material and tonal relationships
 
-The house's colour architecture is governed by **low-chroma mineral and timber harmony** anchored by a single warm-cool polarity:
+The house's **architectural shell** is governed by low-chroma mineral and timber harmony anchored by a warm-cool polarity, specifically so localized personal artwork, distinctive ceramics, richer textiles and occasional stronger colour accents can sing without turning the house noisy (see [expanded room palettes](references/vocab-room-palettes.jpg)):
 
-- **Warm interior nucleus (salon):** Ivory lime plaster (`#DED5BD`), muted satin sage dado (`#74816C`), honey-oak herringbone (`#99653E`), dark walnut (`#563324`), deep mahogany piano case, and a single muted wine-velvet accent (`#602535`). Gold is restricted strictly to the slim vitrine sight edge, small hardware, the bridge handrail line and the single brass pendant stem.
-- **Neutral-cool workshop spine (east hall, stair, loft, casting shop):** Pale chalk plaster (`#DDD7C6`), raw grey board, oiled pine (`#BC915F`), matte off-white chalk and lead-grey stone.
-- **Cool mineral exterior (courts and winter garden):** Blue-grey flagstones (darkening and sharpening in rain), weathered pale limestone, dull zinc roofs, whitewashed brick plinth, dark iron glazing bars, and deep pear foliage (`#425A34` upper / pale silver-green underside) punctuated only once by a single small red linen graft tie at J.
+- **Warm interior nucleus (entry gallery & salon):** Ivory lime plaster (`#DED5BD`), muted satin sage dado (`#74816C`), honey-oak herringbone (`#99653E`), dark walnut (`#563324`), deep mahogany piano case and muted wine velvet (`#602535`), absorbing localized personal accents such as worn cognac leather, smoked blue-grey stoneware, and Prussian-blue or warm-ochre oil studies.
+- **Neutral-cool workshop spine (east hall, stair, loft, casting shop):** Pale chalk plaster (`#DDD7C6`), raw grey board, oiled pine (`#BC915F`), matte off-white chalk and lead-grey stone, accented naturally by indigo-stained wiping linen, dark glass ink bottles and warm brass hand tools.
+- **Cool mineral exterior (courts and winter garden):** Blue-grey flagstones (darkening and sharpening in rain), weathered pale limestone, dull zinc roofs, oxidized copper lip, whitewashed brick plinth, dark iron glazing bars, weathered terracotta and deep pear foliage (`#425A34` upper / pale silver-green underside) punctuated by the small red linen graft tie at J.
 
 ### Clear afternoon versus rainy dusk
 
@@ -87,12 +89,26 @@ Visual references carry explicit artistic authority **without becoming accidenta
 | **7 · Matched physical & numerical references** | Mitsuba/Cycles offline renders, LF5/LF6/D1/G4 controls, [controls.mjs](controls.mjs) | Owns physical accuracy of light transport, shadows, refraction, caustics, wetness and water dispersion. | Cannot overrule artistic direction or excuse a lifeless composition. |
 | **8 · Actual Biskiq milestone evidence** | Accepted Stage/Preview captures, recordings and restored checkpoints | Establishes what the real World actually achieves; anchors visual targets for subsequent milestones. | Cannot close a milestone if it violates either Tier 2 artistic protection or Tier 7 physical qualification. |
 
+### Three-tier commitment model: Committed, Preferred dressing & Open creative opportunities
+
+To keep engineering completion crisp while keeping the house creatively alive and expandable throughout construction, every architectural, furnishing and decorative decision belongs to one of three commitment tiers (mapped spatially on [house-furnished-plan.svg](references/house-furnished-plan.svg) and [house-interior-elevations.svg](references/house-interior-elevations.svg)):
+
+1. **Committed (milestone-blocking):** Tier 1 set-out geometry, principal Views `A–J`, optical/engineering witnesses, protected spatial relationships and Class 1 hero objects. Changing a committed requirement requires an explicit programme amendment (`AD-*`).
+2. **Preferred dressing (substitutable, non-blocking):** Suggested furnishings, artwork hangs and lived-in vignettes across supporting rooms and Flexible Dressing Pockets (`P1–P8`) shown in complementary Views `K–O` and the vocabulary sheets (`vocab-*.jpg`). These strengthen identity but may be substituted, simplified or omitted during construction without blocking a milestone.
+3. **Open creative opportunities (permissive, zero-amendment admission):** Unplanned compatible additions discovered during construction — a striking existing asset, a newly enabled Biskiq capability, or a spontaneous decorative detail — may enrich both new and previously completed rooms without requiring a formal amendment or new milestone. An optional object may also inspire a reusable Biskiq capability on its own artistic and product merits, provided it does not silently expand committed engineering gates.
+
+**Lightweight 4-point fit guidance** (artistic and practical guidance for Preferred dressing and Open opportunities — never rigid bureaucracy):
+- *Spatial & focal respect:* Protect circulation, optical witnesses and focal compositions — without automatically excluding a personal object from a principal view if it genuinely strengthens the picture.
+- *Coherence & tonal balance:* Harmonize with the room's architectural shell and controlled material hierarchy while welcoming expressive artwork, ceramics and textiles.
+- *Craft at viewing distance:* Confirm silhouette, surface response and physical contact hold up at actual viewing distance.
+- *Budget & verified rights:* Stay within existing performance budgets and verified licensing.
+
 ### Protected qualities versus flexible execution
 
-No implementer or reviewer may require pixel-identical reproduction of a generated plate. Instead, each authoritative reference in [references/README.md](references/README.md) separates:
+No implementer or reviewer may require pixel-identical reproduction of a generated plate. Vocabulary sheets (`vocab-furniture-objects.jpg`, `vocab-room-palettes.jpg`, `vocab-traces-of-life.jpg`) establish a **vocabulary of possibilities, never a mandatory production checklist**. Each authoritative reference in [references/README.md](references/README.md) separates:
 
 - **Protected artistic qualities** (composition, value structure, silhouette hierarchy, restraint, material separation, narrative pause) that **must** be preserved unless a demonstrably stronger alternative is accepted through [review.md](review.md).
-- **Flexible execution details** (exact board seam phase, minor stone flagging variation, secondary shadow softness from true solar geometry) that naturally follow the real built World.
+- **Flexible execution details** (exact board seam phase, minor stone flagging variation, secondary shadow softness from true solar geometry, substitutable dressing) that naturally follow the real built World.
 - **Incidental or excluded generated elements** (e.g., an extra chair edge, a Paris roofline outside a ground-level arch, a fruit silhouette added to a leaf cut, or a fireplace in an axonometric cutaway) that are **explicitly excluded** from production obligations.
 
 **Amendment rule.** Neither a concept image nor a written paragraph acts unilaterally. A reference cannot smuggle in an unbudgeted asset or engineering mechanism; equally, a written constraint cannot be used to excuse an aesthetically weak room. Any consequential change to architecture, asset scope, material strategy or milestone dependencies enters through an explicit amendment to the owning programme documents and is logged in the ledger below.
@@ -162,6 +178,7 @@ The following consequential artistic amendments have been integrated directly in
 | **AD-6** | Specify straight plastered stair-house enclosure with optional native curved apron at half-landing turn rather than requiring curved-Room Layout support. | [README.md](README.md), [construction.md](construction.md), [execution.md](execution.md) | Removes unnecessary curved-Room Layout dependency from M5 while preserving the cool plastered stair cheek and slit sightline in F. |
 | **AD-7** | Formalize 9-criterion artistic qualification, 3-artifact comparison protocol and screenshot-anchored visual continuation across M1–M11. | [qualification.md](qualification.md), [review.md](review.md), [roadmap.md](roadmap.md) | Integrates directly into existing checkpoint review cadence; no new software tooling or CI lane required. |
 | **AD-8** | Targeted reference library correction (2026-12-20): register M1 B/E + lighting triptych, M2 three-leaf-only rail, M3 A open lid/arch/round stool, M4 E recessed single pane + short west canopy return, dimensioned `hero-assets-orthographic.jpg` (with M7 projecting `+R8 mm` bosses), and joined `house-plan-section.svg` with flagged `J_high`/canopy and F-slit sightline checks; clarify C orbit separation and observable material visual order. | [references/README.md](references/README.md), [references/house-plan-section.svg](references/house-plan-section.svg), [first.md](first.md), [materials.md](materials.md), [art-direction.md](art-direction.md) | Resolves all `plate-review.md` visual contradictions without adding external asset pins or unbudgeted engineering dependencies; records two measured sightline constraints (`J_high` vs. E canopy soffit `≤2.65 m`, F `320 mm` stair slit stringer clearance) for P3 layout verification. |
+| **AD-9** | Musician-artist house reorientation & complete pre-production design package (2026-12-20): move from Chopin museum to imagined Parisian musician-artist's personal home (Chopin as musical inspiration); establish 3-tier commitment model (Committed / Preferred dressing / Open creative opportunities) + 4-point fit guidance; add `house-furnished-plan.svg`, `house-interior-elevations.svg`, 5 complementary room perspectives (`comp-*.jpg`, Views K–O), 3 non-mandatory vocabulary sheets (`vocab-*.jpg`), and practical shipped + curated external asset sourcing scan. | [art-direction.md](art-direction.md), [assets.md](assets.md), [materials.md](materials.md), [roadmap.md](roadmap.md), [references/README.md](references/README.md) | Preserves all 11 milestones, single-World accumulation and engineering qualification gates intact; zero new committed Factory/bespoke obligations; concludes substantial artistic pre-production so subsequent artistic refinement proceeds through live construction and Biskiq captures. |
 
 ### Open owner decisions and unresolved dependencies
 

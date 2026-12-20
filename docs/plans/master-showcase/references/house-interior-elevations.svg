@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 980" width="1440" height="980">
+  <style>
+    .bg { fill: #F8F5EE; }
+    .title { font-family: Georgia, serif; font-size: 20px; fill: #1F2421; font-weight: bold; }
+    .sub { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; fill: #555A54; }
+    .hdr { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: bold; fill: #232824; }
+    .lbl { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 10px; fill: #4A4F49; }
+    .pkt-lbl { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 9.5px; font-weight: bold; fill: #7D5524; }
+    .plaster { fill: #EFE9DC; stroke: #2B302C; stroke-width: 1.8; }
+    .dado { fill: #BFC7B9; stroke: #5A6457; stroke-width: 1.2; }
+    .stone { fill: #E4DFD2; stroke: #2B302C; stroke-width: 1.8; }
+    .wood { fill: #7A5438; stroke: #3E2818; stroke-width: 1.2; }
+    .door { fill: #4A382B; stroke: #1F1711; stroke-width: 1.4; }
+    .pocket { fill: #D9A962; fill-opacity: 0.22; stroke: #9E6E2B; stroke-width: 1.4; stroke-dasharray: 5,4; rx: 3; }
+    .datum { stroke: #7C8782; stroke-width: 0.9; stroke-dasharray: 4,3; }
+    .art { fill: #4E5B66; stroke: #1D2124; stroke-width: 2.2; }
+  </style>
+  <rect class="bg" width="1440" height="980"/>
+  <text class="title" x="40" y="38">THE ABSENT HAND — INTERIOR WALL ELEVATIONS &amp; ARTWORK / DRESSING RHYTHM</text>
+  <text class="sub" x="40" y="58">Four unfolded interior wall runs showing architectural datums, dado proportions, deliberately calm resting walls, and dashed Flexible Dressing Pockets (P1–P5)</text>
+
+  <!-- ELEVATION 1: SALON SOUTH & EAST WALLS (top-left, x=40..780, y=95..450) -->
+  <text class="hdr" x="40" y="92">1 · SALON — SOUTH WALL (6.4 m) &amp; EAST WALL (5.6 m) · 4.20 m CEILING</text>
+  <!-- Plaster field (scale ~56 px/m horiz, 60 px/m vert -> 4.2m = 252px; floor at y=380, ceiling at y=128) -->
+  <rect x="40" y="128" width="720" height="252" class="plaster"/>
+  <!-- Dado (1.05 m = 63 px -> y=317..380) -->
+  <rect x="40" y="317" width="720" height="63" class="dado"/>
+  <!-- Corner fold line between South & East wall -->
+  <line x1="424" y1="128" x2="424" y2="380" stroke="#7A7F78" stroke-width="1.4" stroke-dasharray="6,3"/>
+  <text class="lbl" x="430" y="146">SE corner fold</text>
+  <!-- Calm resting wall left + Corot painting -->
+  <rect x="135" y="198" width="66" height="48" class="art"/>
+  <text class="lbl" x="130" y="262">Corot / dark slip frame</text>
+  <text class="lbl" x="130" y="275">(1.60 m eye centre)</text>
+  <!-- SE Reading Corner Dressing Pocket P2 (spans SE corner) -->
+  <rect x="330" y="265" width="215" height="115" class="pocket"/>
+  <text class="pkt-lbl" x="340" y="282">P2 · SE Reading Corner</text>
+  <text class="lbl" x="340" y="297">Armchair, side table, drink,</text>
+  <text class="lbl" x="340" y="310">scores, leaning oil study</text>
+  <!-- Doorway to East Hall on East wall -->
+  <rect x="610" y="232" width="74" height="148" class="door"/>
+  <rect x="618" y="240" width="58" height="140" fill="#CFC9BC"/>
+  <text class="lbl" x="610" y="222">Door to East Hall</text>
+  <!-- Datum labels -->
+  <line x1="30" y1="317" x2="770" y2="317" class="datum"/>
+  <text class="lbl" x="40" y="400">0.00 m floor · Dado rail +1.05 m · Calm ivory plaster field above dado · Ceiling +4.20 m</text>
+
+  <!-- ELEVATION 2: ENTRY GALLERY NORTH/WEST WALL (top-right, x=830..1400, y=95..450) -->
+  <text class="hdr" x="830" y="92">2 · ENTRY GALLERY — COLLECTOR WALL (4.0 m) &amp; SALON THRESHOLD</text>
+  <rect x="830" y="152" width="570" height="228" class="plaster"/>
+  <rect x="830" y="317" width="570" height="63" class="dado"/>
+  <!-- Pocket P1: Asymmetric small oil studies + slim walnut bench + coat/umbrella -->
+  <rect x="875" y="190" width="265" height="190" class="pocket"/>
+  <rect x="900" y="206" width="58" height="44" fill="#3B5B78" stroke="#1F2421" stroke-width="2"/>
+  <rect x="978" y="226" width="38" height="34" fill="#6E5A49" stroke="#5A4B3C" stroke-width="1"/>
+  <rect x="895" y="344" width="135" height="10" class="wood"/>
+  <line x1="910" y1="354" x2="906" y2="380" stroke="#3E2818" stroke-width="3"/>
+  <line x1="1015" y1="354" x2="1019" y2="380" stroke="#3E2818" stroke-width="3"/>
+  <text class="pkt-lbl" x="885" y="280">P1 · Collector hang (Prussian blue / ochre)</text>
+  <text class="lbl" x="885" y="294">+ slim walnut bench, folded coat &amp; umbrella</text>
+  <!-- Dark-trimmed doorway into Salon -->
+  <rect x="1215" y="232" width="84" height="148" class="door"/>
+  <rect x="1225" y="242" width="64" height="138" fill="#E9E0CB"/>
+  <text class="lbl" x="1215" y="222">Threshold to Salon (View K)</text>
+  <text class="lbl" x="830" y="400">Compressed threshold (+3.40 m ceiling under loft) opening to taller +4.20 m sunlit salon</text>
+
+  <!-- ELEVATION 3: EAST HALL & +3.40 m BRIDGE (bottom-left, x=40..660, y=475..920) -->
+  <text class="hdr" x="40" y="472">3 · EAST HALL (8.4 m WIDE × 7.20 m HIGH) &amp; +3.40 m BRIDGE</text>
+  <!-- Scale 46 px/m vert -> 7.2m = 331 px (floor y=840, ceiling y=509) -->
+  <rect x="40" y="509" width="600" height="331" class="stone"/>
+  <!-- High East Clerestory band -->
+  <rect x="110" y="528" width="460" height="46" fill="#DCE6EB" stroke="#4D5D66" stroke-width="1.4"/>
+  <text class="lbl" x="260" y="555">High east clerestory (+5.80…+6.80 m)</text>
+  <!-- +3.40 m Bridge deck (y = 840 - 3.4*46 = 683.6) -->
+  <rect x="40" y="684" width="600" height="18" class="wood"/>
+  <!-- 95 mm three-leaf pierced walnut guard + satin brass rail (1.05 m = 48 px -> y=636..684) -->
+  <rect x="40" y="636" width="600" height="48" fill="#6E4E35" fill-opacity="0.30" stroke="#4E3424" stroke-width="1.4"/>
+  <line x1="40" y1="634" x2="640" y2="634" stroke="#C9A85C" stroke-width="2.6"/>
+  <text class="lbl" x="54" y="662">+3.40 m bridge · 95 mm three-leaf walnut guard · slim satin-brass handrail</text>
+  <!-- Ground Alcove Pocket P3 -->
+  <rect x="75" y="750" width="165" height="90" class="pocket"/>
+  <text class="pkt-lbl" x="85" y="772">P3 · Ground Alcove</text>
+  <text class="lbl" x="85" y="788">Tall glazed stoneware</text>
+  <text class="lbl" x="85" y="802">vessel or low bench</text>
+  <!-- Calm limestone vertical void right -->
+  <text class="lbl" x="340" y="775">Protected vertical shadow &amp; calm limestone field (View D)</text>
+  <text class="lbl" x="40" y="864">0.00 m stone floor · +3.40 m bridge datum · +7.20 m clerestory ceiling</text>
+
+  <!-- ELEVATION 4: UPPER PRINT LOFT (G) SOUTH WORK WALL (bottom-right, x=700..1400, y=475..920) -->
+  <text class="hdr" x="700" y="472">4 · UPPER PRINT LOFT (G, +3.40 m) — SOUTH WORK WALL (10.4 m)</text>
+  <!-- Loft wall (floor y=840, ridge/sawtooth y=620) -->
+  <rect x="700" y="635" width="700" height="205" fill="#F2EFE8" stroke="#2B302C" stroke-width="1.8"/>
+  <!-- Sawtooth roof hint -->
+  <polyline points="700,635 840,585 840,635 980,585 980,635 1120,585 1120,635 1260,585 1260,635 1400,585 1400,635" fill="#E3E9EC" stroke="#4D5D66" stroke-width="1.4"/>
+  <text class="lbl" x="720" y="625">North sawtooth daylight above (+5.60…+6.70 m)</text>
+  <!-- Left calm zone opposite print bed -->
+  <text class="lbl" x="740" y="742">Quiet pale chalk plaster wall</text>
+  <text class="lbl" x="740" y="758">(keeps View G white-on-white glare-free)</text>
+  <!-- Right Atelier Work Pocket P5 -->
+  <rect x="975" y="685" width="395" height="155" class="pocket"/>
+  <!-- Relocated M1 loose key-action trestle -->
+  <rect x="1005" y="768" width="135" height="10" class="wood"/>
+  <rect x="1015" y="755" width="115" height="13" fill="#D9D1BF" stroke="#3E2818" stroke-width="1"/>
+  <line x1="1020" y1="778" x2="1012" y2="840" stroke="#3E2818" stroke-width="3"/>
+  <line x1="1125" y1="778" x2="1133" y2="840" stroke="#3E2818" stroke-width="3"/>
+  <!-- Wooden toolbox + leaning canvas -->
+  <rect x="1165" y="745" width="52" height="32" class="wood"/>
+  <rect x="1250" y="762" width="68" height="78" fill="#E3DCCB" stroke="#7A6A53" stroke-width="1.6"/>
+  <text class="pkt-lbl" x="990" y="706">P5 · Atelier Work Zone (View M)</text>
+  <text class="lbl" x="990" y="722">Relocated M1 key-action bench, dovetailed toolbox, ink jars, indigo rag &amp; leaning canvas</text>
+  <text class="lbl" x="700" y="864">+3.40 m oiled pine loft floor · Strict separation between ascetic print wall (west) and lived-in work wall (east)</text>
+
+  <!-- Footer -->
+  <rect x="40" y="895" width="1360" height="55" fill="#F2EFE6" stroke="#C8C2B4" stroke-width="1.2" rx="5"/>
+  <text class="sub" x="60" y="920"><tspan font-weight="bold" fill="#1F2421">Authority note:</tspan> Architectural datums and openings follow Tier 1 set-out (house.svg, house-plan-section.svg). Dashed ochre envelopes (P1–P5) are <tspan font-weight="bold" fill="#1F2421">Preferred Dressing &amp; Open Creative Opportunities</tspan>—objects shown illustrate scale, hang height and density, not a closed production inventory.</text>
+  <text class="lbl" x="60" y="938">Complementary photographic targets: View K (comp-entry-gallery.jpg) · View L (comp-salon-reading-corner.jpg) · View M (comp-print-loft-atelier.jpg) · View N (comp-casting-shop-shelf.jpg) · View O (comp-arcade-garden-return.jpg)</text>
+</svg>
