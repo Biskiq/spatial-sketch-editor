@@ -1065,7 +1065,10 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			state.frame();
 			await until(() => state.controller.stats().published === 1, 'two-source publication');
 			expect(state.frame().state).toBe('valid');
+			// Compare settled (100%) estimates, not the 12.5% first-valid stage.
+			await until(() => !state.controller.stats().running, 'two-source refinement idle');
 			const first = lastReport(state);
+			expect(first.labels).not.toContain('refining');
 			expect(first.sources).toEqual(expect.arrayContaining(['sun', 'moon']));
 			const before = first.variability;
 			expect(before).not.toBeNull();
@@ -1086,6 +1089,8 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			});
 			await until(() => state.controller.stats().published === 2, 'two-source gain publication');
 			expect(state.frame().state).toBe('valid');
+			await until(() => !state.controller.stats().running, 'two-source gain refinement idle');
+			expect(lastReport(state).labels).not.toContain('refining');
 			const after = lastReport(state).variability;
 			expect(after).not.toBeNull();
 			expect(after!.perSource.sun?.flux ?? 0).toBeGreaterThan(0);

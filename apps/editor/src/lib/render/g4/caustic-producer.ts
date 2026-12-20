@@ -855,11 +855,14 @@ export async function produceCaustic(
 		store = null;
 	};
 	const release = () => {
+		// Exits before anything was reserved (no timeline lease, ledger or store)
+		// have nothing to release and report nothing.
+		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
 		releaseStore();
 		geometryCache.pin(false);
 		if (timelineLease && !timelineLease.released()) timelineLease.release();
 		timelineLease = null;
-		if (!observers.onReleased) return;
+		if (!acquired || !observers.onReleased) return;
 		const ledger = ownership?.getStatus();
 		const held = capacity?.stats();
 		observers.onReleased({
