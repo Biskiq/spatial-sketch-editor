@@ -14,6 +14,12 @@ import type { FramePresenter } from './presentation/frame-presenter';
 import type { FinishViewGeneration } from './resources/finish-views';
 import type { OpticalCoordinator } from './optics/coordinator';
 import { createOpticalCapacity, type OpticalCapacity } from './optics/capacity';
+import {
+	detectOpticalTier,
+	limitsForTier,
+	PROVISIONAL_FLOOR_POLICY,
+	readHostDeviceMemory,
+} from './optics/resource-policy';
 
 export type CanvasRendererState = {
 	/** The surface this host serves (`stage`, `preview`, ...), set once by CanvasHost. */
@@ -65,6 +71,8 @@ const KEY = Symbol('biskiq.canvas-renderer-state');
 
 /** Called once by `CanvasHost`, during its own initialisation. */
 export function provideCanvasRendererState(): CanvasRendererState {
+	const tier = detectOpticalTier({ deviceMemory: readHostDeviceMemory() });
+	const limits = limitsForTier(PROVISIONAL_FLOOR_POLICY, tier.tier);
 	const state: CanvasRendererState = {
 		surface: null,
 		backend: null,
@@ -74,7 +82,10 @@ export function provideCanvasRendererState(): CanvasRendererState {
 		presenter: null,
 		capture: { depth: 0, reason: null },
 		opticalCoordinator: null,
-		opticalCapacity: createOpticalCapacity(),
+		opticalCapacity: createOpticalCapacity(limits, {
+			ceiling: limits,
+			evictionHalfLifeMs: PROVISIONAL_FLOOR_POLICY.evictionHalfLifeMs,
+		}),
 		presentedFrames: 0,
 		lastPresentedAt: null,
 	};

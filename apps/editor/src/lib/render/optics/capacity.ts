@@ -1,29 +1,115 @@
 /**
- * Optical capacity admission (I2; G4 §7 "Capacity admission").
+ * Optical capacity admission (I2; G4 §7 "Capacity admission"; Stage 6b WS5).
  *
- * One ledger per Canvas meters the **incremental** optical data a producer adds
- * on top of ordinary draw resources: GPU textures/buffers it allocates for light
- * products and the worker/CPU state it retains for them. A producer reserves its
- * bytes **before** it dispatches the work that allocates them, commits the
- * measured size once the work settles, and releases the lease when the product
- * is replaced or abandoned. A refused reservation is pressure: the caller first
- * halves optional detail, then falls back to a complete coarser product, and
- * rolls back whatever it reserved for the refused attempt.
+ * One shared ledger meters the **incremental** optical data producers add on
+ * top of ordinary draw resources: GPU textures/buffers and worker/CPU state.
+ * A producer reserves its bytes **before** dispatching allocating work (or
+ * declares a phase timeline for atomic-swap coexistence), commits the measured
+ * size once the work settles, and releases the lease when the product is
+ * replaced or abandoned.
  *
- * The limits are the I2 trial budget (64 MiB GPU, 128 MiB CPU) unless the Canvas
- * derives smaller caps from what the device actually admits. Nothing here
- * estimates private VRAM. Other optical families (G4 photons, LF3 reflections)
- * reserve through the same ledger rather than owning a second allowance; no
- * family may hold either full allowance.
+ * Four residency classes share one pool (adjudication C9):
+ * - `pinned-structural`: required geometry/BVH/active transport state
+ * - `committed-optical`: live published optical products (D1, G4, LF3)
+ * - `reproducible-cache`: evictable unpinned caches (GreedyDual-Size, C17)
+ * - `job-scratch`: transient working buffers during a single job
+ *
+ * On unified-memory architectures (e.g. Apple M2), `unified` bounds the joint
+ * `gpu + cpu` sum alongside the individual domain caps (adjudication C3).
+ * `OPTICAL_GPU_TRIAL_BYTES` (64 MiB) and `OPTICAL_CPU_TRIAL_BYTES` (128 MiB)
+ * remain exported as the historical I2 comparison baselines.
  */
 
 export const OPTICAL_GPU_TRIAL_BYTES = 64 * 2 ** 20;
 export const OPTICAL_CPU_TRIAL_BYTES = 128 * 2 ** 20;
 
+export type CapacityDomain = 'gpu' | 'cpu' | 'unified';
+
 export type CapacityBytes = { readonly gpu: number; readonly cpu: number };
+
+export type CapacityLimits = CapacityBytes & {
+	/** Optional joint unified-memory cap on UMA devices (`used.gpu + used.cpu <= unified`). */
+	readonly unified?: number;
+};
+
+export type CapacityResidencyClass =
+	| 'pinned-structural'
+	| 'committed-optical'
+	| 'reproducible-cache'
+	| 'job-scratch';
+
+export const CAPACITY_RESIDENCY_CLASSES: readonly CapacityResidencyClass[] = Object.freeze([
+	'pinned-structural',
+	'committed-optical',
+	'reproducible-cache',
+	'job-scratch',
+]);
+
+export type CapacityRefusal = {
+	readonly phase: string;
+	readonly domain: CapacityDomain;
+	readonly entry: string;
+	readonly requiredBytes: number;
+	readonly limitBytes: number;
+	readonly usedBytes: number;
+	readonly evictableBytes: number;
+	readonly deficitBytes: number;
+};
+
+export type ReproducibleCacheRegistration = {
+	readonly id: string;
+	readonly owner: string;
+	readonly bytes: CapacityBytes;
+	/** Estimated cost to recompute this cache entry if evicted (ms). */
+	readonly recomputeCostMs: number;
+	readonly lastUsedAt?: number;
+	/** Pinned entries cannot be evicted by GreedyDual-Size. */
+	readonly isPinned?: () => boolean;
+	/** Synchronous eviction callback that releases the entry's backing memory. */
+	readonly evict: () => void;
+};
+
+export type CapacityTimelinePhase = {
+	readonly name: string;
+	/** Total incremental bytes required live during this phase (including coexistence). */
+	readonly bytes: CapacityBytes;
+	readonly residencyClass?: CapacityResidencyClass;
+};
+
+export type CapacityTimelineAdmission =
+	| {
+			readonly ok: true;
+			readonly lease: CapacityTimelineLease;
+			readonly evicted: readonly string[];
+			readonly evictedBytes: CapacityBytes;
+			readonly peak: CapacityBytes;
+	  }
+	| {
+			readonly ok: false;
+			readonly refusal: CapacityRefusal;
+	  };
+
+export type CapacityTimelineLease = {
+	readonly owner: string;
+	readonly phase: () => string;
+	readonly bytes: () => CapacityBytes;
+	readonly released: () => boolean;
+	/** Advance to a declared phase; updates charged bytes and checks limits. */
+	advancePhase(phaseName: string): boolean;
+	/** True up the current phase charge to measured bytes (may record an overrun). */
+	trueUp(measured: CapacityBytes): boolean;
+	/**
+	 * Transition the timeline lease to its final committed residency footprint and
+	 * class (e.g. releasing transient scratch after publish).
+	 */
+	commit(finalBytes: CapacityBytes, residencyClass?: CapacityResidencyClass): boolean;
+	/** O(1) rollback/release of all bytes held by this timeline lease. */
+	release(): void;
+};
 
 export type CapacityLease = {
 	readonly owner: string;
+	readonly residencyClass: CapacityResidencyClass;
 	/** Bytes currently charged to this lease. */
 	readonly bytes: () => CapacityBytes;
 	/**
@@ -39,48 +125,143 @@ export type CapacityLease = {
 };
 
 export type OpticalCapacityStats = {
-	limits: CapacityBytes;
+	limits: CapacityLimits;
 	used: CapacityBytes;
 	peak: CapacityBytes;
+	unified: {
+		limit: number | null;
+		used: number;
+		peak: number;
+	};
+	byClass: Record<CapacityResidencyClass, CapacityBytes>;
 	leases: number;
 	reservations: number;
 	refusals: number;
 	/** Commits whose measured size exceeded the remaining limit. */
 	overruns: number;
+	evictions: number;
+	evictedBytes: CapacityBytes;
+	cacheCount: number;
+	lastRefusal: CapacityRefusal | null;
 	owners: Record<string, CapacityBytes>;
 };
 
 const valid = (bytes: CapacityBytes) =>
 	Number.isFinite(bytes.gpu) && Number.isFinite(bytes.cpu) && bytes.gpu >= 0 && bytes.cpu >= 0;
 
+const validLimits = (limits: CapacityLimits) =>
+	valid(limits) &&
+	(limits.unified === undefined || (Number.isFinite(limits.unified) && limits.unified >= 0));
+
 /** One ledger action, recorded only while an opt-in observer is attached. */
 export type OpticalCapacityEvent = {
 	readonly at: number;
-	readonly kind: 'reserve' | 'require' | 'commit' | 'resize' | 'release' | 'limits';
+	readonly kind:
+		| 'reserve'
+		| 'require'
+		| 'commit'
+		| 'resize'
+		| 'release'
+		| 'limits'
+		| 'evict'
+		| 'timeline-admit'
+		| 'timeline-phase';
 	readonly owner: string;
 	readonly ok: boolean;
+	readonly residencyClass?: CapacityResidencyClass;
+	readonly phase?: string;
 	readonly request?: CapacityBytes;
 	readonly measured?: CapacityBytes;
+	readonly evicted?: readonly string[];
+	readonly refusal?: CapacityRefusal;
 	readonly used: CapacityBytes;
 	readonly leases: number;
 };
 
+export type OpticalCapacityOptions = {
+	/** Hard upper ceiling `setLimits` cannot exceed (defaults to initial `limits`). */
+	readonly ceiling?: CapacityLimits;
+	/** GreedyDual-Size decay half-life (ms, C17). Default 30 s. */
+	readonly evictionHalfLifeMs?: number;
+	readonly now?: () => number;
+};
+
+type LiveEntry = {
+	owner: string;
+	residencyClass: CapacityResidencyClass;
+	gpu: number;
+	cpu: number;
+};
+
+type CacheEntry = {
+	readonly id: string;
+	readonly owner: string;
+	readonly bytes: CapacityBytes;
+	recomputeCostMs: number;
+	lastUsedAt: number;
+	readonly isPinned?: () => boolean;
+	readonly evict: () => void;
+};
+
+const DEFAULT_EVICTION_HALF_LIFE_MS = 30_000;
+
 export function createOpticalCapacity(
-	limits: CapacityBytes = { gpu: OPTICAL_GPU_TRIAL_BYTES, cpu: OPTICAL_CPU_TRIAL_BYTES },
+	limits: CapacityLimits = { gpu: OPTICAL_GPU_TRIAL_BYTES, cpu: OPTICAL_CPU_TRIAL_BYTES },
+	options: OpticalCapacityOptions = {},
 ) {
-	let current = limits;
+	if (!validLimits(limits)) {
+		throw new RangeError('capacity limits must be finite and non-negative');
+	}
+	const ceiling: CapacityLimits = options.ceiling
+		? { ...options.ceiling }
+		: {
+				gpu: limits.gpu,
+				cpu: limits.cpu,
+				...(limits.unified === undefined ? {} : { unified: limits.unified }),
+			};
+	if (!validLimits(ceiling)) {
+		throw new RangeError('capacity ceiling must be finite and non-negative');
+	}
+	const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+	const evictionHalfLifeMs = Math.max(1, options.evictionHalfLifeMs ?? DEFAULT_EVICTION_HALF_LIFE_MS);
+
+	let current: CapacityLimits = {
+		gpu: Math.min(limits.gpu, ceiling.gpu),
+		cpu: Math.min(limits.cpu, ceiling.cpu),
+		...(limits.unified === undefined && ceiling.unified === undefined
+			? {}
+			: {
+					unified: Math.min(
+						limits.unified ?? Number.POSITIVE_INFINITY,
+						ceiling.unified ?? Number.POSITIVE_INFINITY,
+					),
+				}),
+	};
+
 	const used = { gpu: 0, cpu: 0 };
 	const peak = { gpu: 0, cpu: 0 };
-	const live = new Set<{ owner: string; gpu: number; cpu: number }>();
+	let unifiedPeak = 0;
+	const byClass: Record<CapacityResidencyClass, { gpu: number; cpu: number }> = {
+		'pinned-structural': { gpu: 0, cpu: 0 },
+		'committed-optical': { gpu: 0, cpu: 0 },
+		'reproducible-cache': { gpu: 0, cpu: 0 },
+		'job-scratch': { gpu: 0, cpu: 0 },
+	};
+	const live = new Set<LiveEntry>();
+	const caches = new Map<string, CacheEntry>();
+	let inflationL = 0;
 	let reservations = 0;
 	let refusals = 0;
 	let overruns = 0;
+	let evictions = 0;
+	const evictedBytes = { gpu: 0, cpu: 0 };
+	let lastRefusal: CapacityRefusal | null = null;
 	const observers = new Set<(event: OpticalCapacityEvent) => void>();
 
 	function emit(event: Omit<OpticalCapacityEvent, 'at' | 'used' | 'leases'>): void {
 		if (observers.size === 0) return;
 		const full: OpticalCapacityEvent = {
-			at: performance.now(),
+			at: now(),
 			...event,
 			used: { ...used },
 			leases: live.size,
@@ -88,45 +269,263 @@ export function createOpticalCapacity(
 		for (const observer of observers) observer(full);
 	}
 
-	const fits = (gpu: number, cpu: number) =>
-		used.gpu + gpu <= current.gpu && used.cpu + cpu <= current.cpu;
-	function charge(entry: { gpu: number; cpu: number }, next: CapacityBytes) {
+	function overflowDomain(deltaGpu: number, deltaCpu: number): CapacityDomain | null {
+		if (used.gpu + deltaGpu > current.gpu) return 'gpu';
+		if (used.cpu + deltaCpu > current.cpu) return 'cpu';
+		if (
+			current.unified !== undefined &&
+			used.gpu + deltaGpu + used.cpu + deltaCpu > current.unified
+		) {
+			return 'unified';
+		}
+		return null;
+	}
+
+	const fits = (gpu: number, cpu: number) => overflowDomain(gpu, cpu) === null;
+
+	function charge(
+		entry: LiveEntry,
+		next: CapacityBytes,
+		nextClass: CapacityResidencyClass = entry.residencyClass,
+	) {
+		const prevClass = byClass[entry.residencyClass];
+		prevClass.gpu -= entry.gpu;
+		prevClass.cpu -= entry.cpu;
 		used.gpu += next.gpu - entry.gpu;
 		used.cpu += next.cpu - entry.cpu;
 		entry.gpu = next.gpu;
 		entry.cpu = next.cpu;
+		entry.residencyClass = nextClass;
+		const targetClass = byClass[nextClass];
+		targetClass.gpu += entry.gpu;
+		targetClass.cpu += entry.cpu;
 		peak.gpu = Math.max(peak.gpu, used.gpu);
 		peak.cpu = Math.max(peak.cpu, used.cpu);
+		unifiedPeak = Math.max(unifiedPeak, used.gpu + used.cpu);
 	}
 
-	function open(owner: string, request: CapacityBytes): CapacityLease {
+	function makeRefusal(
+		phase: string,
+		entry: string,
+		deltaGpu: number,
+		deltaCpu: number,
+		evictableGpu: number,
+		evictableCpu: number,
+	): CapacityRefusal {
+		const domain = overflowDomain(deltaGpu, deltaCpu) ?? 'cpu';
+		if (domain === 'gpu') {
+			const requiredBytes = used.gpu + deltaGpu;
+			return {
+				phase,
+				domain,
+				entry,
+				requiredBytes,
+				limitBytes: current.gpu,
+				usedBytes: used.gpu,
+				evictableBytes: evictableGpu,
+				deficitBytes: Math.max(0, requiredBytes - evictableGpu - current.gpu),
+			};
+		}
+		if (domain === 'unified' && current.unified !== undefined) {
+			const requiredBytes = used.gpu + used.cpu + deltaGpu + deltaCpu;
+			const evictableBytes = evictableGpu + evictableCpu;
+			return {
+				phase,
+				domain,
+				entry,
+				requiredBytes,
+				limitBytes: current.unified,
+				usedBytes: used.gpu + used.cpu,
+				evictableBytes,
+				deficitBytes: Math.max(0, requiredBytes - evictableBytes - current.unified),
+			};
+		}
+		const requiredBytes = used.cpu + deltaCpu;
+		return {
+			phase,
+			domain: 'cpu',
+			entry,
+			requiredBytes,
+			limitBytes: current.cpu,
+			usedBytes: used.cpu,
+			evictableBytes: evictableCpu,
+			deficitBytes: Math.max(0, requiredBytes - evictableCpu - current.cpu),
+		};
+	}
+
+	/**
+	 * Cost-aware GreedyDual-Size priority (C17):
+	 *   H = L + (cost / sizeBytes) * 0.5^(age / halfLifeMs)
+	 * Lower priority entries are evicted first.
+	 */
+	function gdSizePriority(entry: CacheEntry, at: number): number {
+		const sizeBytes = Math.max(1, entry.bytes.gpu + entry.bytes.cpu);
+		const ageMs = Math.max(0, at - entry.lastUsedAt);
+		const decay = 0.5 ** (ageMs / evictionHalfLifeMs);
+		const costPerByte = Math.max(0, entry.recomputeCostMs) / sizeBytes;
+		return inflationL + costPerByte * decay;
+	}
+
+	/**
+	 * Dry-run GreedyDual-Size eviction plan over unpinned reproducible caches.
+	 * Checks every phase of `timeline` simultaneously against `gpu`, `cpu`, and
+	 * `unified` caps so disjoint GPU-heavy and CPU-heavy phases never trigger a
+	 * false unified refusal. Does NOT mutate state or call `evict()` until the
+	 * caller confirms the complete timeline fits.
+	 */
+	function planEviction(timeline: readonly CapacityTimelinePhase[]): {
+		readonly ok: boolean;
+		readonly victims: readonly CacheEntry[];
+		readonly offendingPhase: CapacityTimelinePhase | null;
+		readonly evictedGpu: number;
+		readonly evictedCpu: number;
+		readonly evictableGpu: number;
+		readonly evictableCpu: number;
+	} {
+		const firstFailingPhase = (freedGpu: number, freedCpu: number): CapacityTimelinePhase | null => {
+			for (const phase of timeline) {
+				const nextGpu = Math.max(0, used.gpu - freedGpu) + phase.bytes.gpu;
+				const nextCpu = Math.max(0, used.cpu - freedCpu) + phase.bytes.cpu;
+				if (nextGpu > current.gpu) return phase;
+				if (nextCpu > current.cpu) return phase;
+				if (current.unified !== undefined && nextGpu + nextCpu > current.unified) return phase;
+			}
+			return null;
+		};
+
+		const initialFail = firstFailingPhase(0, 0);
+		if (initialFail === null) {
+			return {
+				ok: true,
+				victims: [],
+				offendingPhase: null,
+				evictedGpu: 0,
+				evictedCpu: 0,
+				evictableGpu: 0,
+				evictableCpu: 0,
+			};
+		}
+
+		const at = now();
+		const candidates = [...caches.values()]
+			.filter((entry) => entry.isPinned?.() !== true)
+			.map((entry) => ({ entry, priority: gdSizePriority(entry, at) }))
+			.sort(
+				(a, b) =>
+					a.priority - b.priority ||
+					(a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0),
+			);
+
+		let evictableGpu = 0;
+		let evictableCpu = 0;
+		for (const candidate of candidates) {
+			evictableGpu += candidate.entry.bytes.gpu;
+			evictableCpu += candidate.entry.bytes.cpu;
+		}
+
+		let freedGpu = 0;
+		let freedCpu = 0;
+		const victims: CacheEntry[] = [];
+		for (const candidate of candidates) {
+			victims.push(candidate.entry);
+			freedGpu += candidate.entry.bytes.gpu;
+			freedCpu += candidate.entry.bytes.cpu;
+			if (firstFailingPhase(freedGpu, freedCpu) === null) {
+				return {
+					ok: true,
+					victims,
+					offendingPhase: null,
+					evictedGpu: freedGpu,
+					evictedCpu: freedCpu,
+					evictableGpu,
+					evictableCpu,
+				};
+			}
+		}
+
+		return {
+			ok: false,
+			victims: [],
+			offendingPhase: firstFailingPhase(evictableGpu, evictableCpu) ?? initialFail,
+			evictedGpu: 0,
+			evictedCpu: 0,
+			evictableGpu,
+			evictableCpu,
+		};
+	}
+
+	function executeEviction(victims: readonly CacheEntry[]): readonly string[] {
+		if (victims.length === 0) return [];
+		const at = now();
+		const ids: string[] = [];
+		for (const victim of victims) {
+			if (caches.get(victim.id) !== victim) continue;
+			const priority = gdSizePriority(victim, at);
+			if (Number.isFinite(priority)) inflationL = Math.max(inflationL, priority);
+			caches.delete(victim.id);
+			evictions += 1;
+			evictedBytes.gpu += victim.bytes.gpu;
+			evictedBytes.cpu += victim.bytes.cpu;
+			ids.push(victim.id);
+			try {
+				victim.evict();
+			} catch {
+				// Eviction errors must not corrupt ledger accounting.
+			}
+			emit({
+				kind: 'evict',
+				owner: victim.owner,
+				ok: true,
+				residencyClass: 'reproducible-cache',
+				evicted: [victim.id],
+				measured: victim.bytes,
+			});
+		}
+		return ids;
+	}
+
+	function open(
+		owner: string,
+		request: CapacityBytes,
+		residencyClass: CapacityResidencyClass,
+	): CapacityLease {
 		reservations += 1;
-		const entry = { owner, gpu: 0, cpu: 0 };
+		const entry: LiveEntry = { owner, residencyClass, gpu: 0, cpu: 0 };
 		live.add(entry);
-		charge(entry, request);
+		charge(entry, request, residencyClass);
 		let released = false;
 		return {
 			owner,
+			residencyClass,
 			bytes: () => ({ gpu: entry.gpu, cpu: entry.cpu }),
 			commit(measured) {
 				if (released) return false;
 				if (!valid(measured)) throw new RangeError('measured bytes must be finite');
-				const grows = measured.gpu > entry.gpu || measured.cpu > entry.cpu;
-				const ok = !grows || fits(measured.gpu - entry.gpu, measured.cpu - entry.cpu);
-				if (!ok) overruns += 1;
+				const deltaGpu = measured.gpu - entry.gpu;
+				const deltaCpu = measured.cpu - entry.cpu;
+				const grows = deltaGpu > 0 || deltaCpu > 0;
+				const ok = !grows || fits(deltaGpu, deltaCpu);
+				if (!ok) {
+					overruns += 1;
+					lastRefusal = makeRefusal('commit', owner, deltaGpu, deltaCpu, 0, 0);
+				}
 				charge(entry, measured);
-				emit({ kind: 'commit', owner, ok, measured });
+				emit({ kind: 'commit', owner, ok, residencyClass: entry.residencyClass, measured });
 				return ok;
 			},
 			resize(next) {
 				if (released || !valid(next)) return false;
-				if (!fits(next.gpu - entry.gpu, next.cpu - entry.cpu)) {
+				const deltaGpu = next.gpu - entry.gpu;
+				const deltaCpu = next.cpu - entry.cpu;
+				if (!fits(deltaGpu, deltaCpu)) {
 					refusals += 1;
-					emit({ kind: 'resize', owner, ok: false, measured: next });
+					const refusal = makeRefusal('resize', owner, deltaGpu, deltaCpu, 0, 0);
+					lastRefusal = refusal;
+					emit({ kind: 'resize', owner, ok: false, residencyClass: entry.residencyClass, measured: next, refusal });
 					return false;
 				}
 				charge(entry, next);
-				emit({ kind: 'resize', owner, ok: true, measured: next });
+				emit({ kind: 'resize', owner, ok: true, residencyClass: entry.residencyClass, measured: next });
 				return true;
 			},
 			release() {
@@ -134,23 +533,217 @@ export function createOpticalCapacity(
 				released = true;
 				charge(entry, { gpu: 0, cpu: 0 });
 				live.delete(entry);
-				emit({ kind: 'release', owner, ok: true });
+				emit({ kind: 'release', owner, ok: true, residencyClass: entry.residencyClass });
 			},
 			released: () => released,
 		};
 	}
 
+	function admitTimeline(
+		owner: string,
+		timeline: readonly CapacityTimelinePhase[],
+		admitOptions: { readonly allowEviction?: boolean } = {},
+	): CapacityTimelineAdmission {
+		if (timeline.length === 0) {
+			throw new RangeError('capacity timeline must contain at least one phase');
+		}
+		let peakGpu = 0;
+		let peakCpu = 0;
+		let peakPhase = timeline[0]!;
+		for (const phase of timeline) {
+			if (!valid(phase.bytes)) {
+				throw new RangeError(`capacity timeline phase "${phase.name}" bytes must be finite and non-negative`);
+			}
+			const score = phase.bytes.gpu + phase.bytes.cpu;
+			const bestScore = peakGpu + peakCpu;
+			if (
+				phase.bytes.gpu > peakGpu ||
+				phase.bytes.cpu > peakCpu ||
+				score > bestScore
+			) {
+				peakGpu = Math.max(peakGpu, phase.bytes.gpu);
+				peakCpu = Math.max(peakCpu, phase.bytes.cpu);
+				peakPhase = phase;
+			}
+		}
+
+		const allowEviction = admitOptions.allowEviction !== false;
+		let evictionPlan: ReturnType<typeof planEviction>;
+		if (allowEviction) {
+			evictionPlan = planEviction(timeline);
+		} else {
+			let failing: CapacityTimelinePhase | null = null;
+			for (const phase of timeline) {
+				if (!fits(phase.bytes.gpu, phase.bytes.cpu)) {
+					failing = phase;
+					break;
+				}
+			}
+			evictionPlan = {
+				ok: failing === null,
+				victims: [],
+				offendingPhase: failing,
+				evictedGpu: 0,
+				evictedCpu: 0,
+				evictableGpu: 0,
+				evictableCpu: 0,
+			};
+		}
+
+		if (!evictionPlan.ok) {
+			const offendingPhase = evictionPlan.offendingPhase ?? timeline[0]!;
+			refusals += 1;
+			const refusal = makeRefusal(
+				offendingPhase.name,
+				owner,
+				offendingPhase.bytes.gpu,
+				offendingPhase.bytes.cpu,
+				evictionPlan.evictableGpu,
+				evictionPlan.evictableCpu,
+			);
+			lastRefusal = refusal;
+			emit({
+				kind: 'timeline-admit',
+				owner,
+				ok: false,
+				phase: offendingPhase.name,
+				request: offendingPhase.bytes,
+				refusal,
+			});
+			return { ok: false, refusal };
+		}
+
+		// Execute eviction only after the full timeline is confirmed to fit.
+		const evicted = executeEviction(evictionPlan.victims);
+		const first = timeline[0]!;
+		const initialClass = first.residencyClass ?? 'job-scratch';
+		const entry: LiveEntry = { owner, residencyClass: initialClass, gpu: 0, cpu: 0 };
+		reservations += 1;
+		live.add(entry);
+		charge(entry, first.bytes, initialClass);
+		let currentPhaseName = first.name;
+		let released = false;
+		const phaseByName = new Map(timeline.map((p) => [p.name, p]));
+
+		emit({
+			kind: 'timeline-admit',
+			owner,
+			ok: true,
+			residencyClass: initialClass,
+			phase: peakPhase.name,
+			request: { gpu: peakGpu, cpu: peakCpu },
+			...(evicted.length > 0 ? { evicted } : {}),
+		});
+
+		const lease: CapacityTimelineLease = {
+			owner,
+			phase: () => currentPhaseName,
+			bytes: () => ({ gpu: entry.gpu, cpu: entry.cpu }),
+			released: () => released,
+			advancePhase(phaseName) {
+				if (released) return false;
+				const next = phaseByName.get(phaseName);
+				if (!next) return false;
+				currentPhaseName = next.name;
+				const deltaGpu = next.bytes.gpu - entry.gpu;
+				const deltaCpu = next.bytes.cpu - entry.cpu;
+				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu);
+				if (!ok) {
+					overruns += 1;
+					lastRefusal = makeRefusal(next.name, owner, deltaGpu, deltaCpu, 0, 0);
+				}
+				charge(entry, next.bytes, next.residencyClass ?? entry.residencyClass);
+				emit({
+					kind: 'timeline-phase',
+					owner,
+					ok,
+					phase: next.name,
+					residencyClass: entry.residencyClass,
+					measured: next.bytes,
+				});
+				return ok;
+			},
+			trueUp(measured) {
+				if (released || !valid(measured)) return false;
+				const deltaGpu = measured.gpu - entry.gpu;
+				const deltaCpu = measured.cpu - entry.cpu;
+				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu);
+				if (!ok) {
+					overruns += 1;
+					lastRefusal = makeRefusal(currentPhaseName, owner, deltaGpu, deltaCpu, 0, 0);
+				}
+				charge(entry, measured);
+				emit({
+					kind: 'commit',
+					owner,
+					ok,
+					phase: currentPhaseName,
+					residencyClass: entry.residencyClass,
+					measured,
+				});
+				return ok;
+			},
+			commit(finalBytes, residencyClass = 'committed-optical') {
+				if (released || !valid(finalBytes)) return false;
+				const deltaGpu = finalBytes.gpu - entry.gpu;
+				const deltaCpu = finalBytes.cpu - entry.cpu;
+				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu);
+				if (!ok) {
+					overruns += 1;
+					lastRefusal = makeRefusal('commit', owner, deltaGpu, deltaCpu, 0, 0);
+				}
+				charge(entry, finalBytes, residencyClass);
+				emit({
+					kind: 'commit',
+					owner,
+					ok,
+					phase: 'commit',
+					residencyClass,
+					measured: finalBytes,
+				});
+				return ok;
+			},
+			release() {
+				if (released) return;
+				released = true;
+				charge(entry, { gpu: 0, cpu: 0 });
+				live.delete(entry);
+				emit({
+					kind: 'release',
+					owner,
+					ok: true,
+					phase: currentPhaseName,
+					residencyClass: entry.residencyClass,
+				});
+			},
+		};
+
+		return {
+			ok: true,
+			lease,
+			evicted,
+			evictedBytes: { gpu: evictionPlan.evictedGpu, cpu: evictionPlan.evictedCpu },
+			peak: { gpu: peakGpu, cpu: peakCpu },
+		};
+	}
+
 	return {
 		/** Reserve before dispatch; `null` is pressure (nothing is charged). */
-		reserve(owner: string, request: CapacityBytes): CapacityLease | null {
+		reserve(
+			owner: string,
+			request: CapacityBytes,
+			residencyClass: CapacityResidencyClass = 'committed-optical',
+		): CapacityLease | null {
 			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
 			if (!fits(request.gpu, request.cpu)) {
 				refusals += 1;
-				emit({ kind: 'reserve', owner, ok: false, request });
+				const refusal = makeRefusal('reserve', owner, request.gpu, request.cpu, 0, 0);
+				lastRefusal = refusal;
+				emit({ kind: 'reserve', owner, ok: false, residencyClass, request, refusal });
 				return null;
 			}
-			const lease = open(owner, request);
-			emit({ kind: 'reserve', owner, ok: true, request });
+			const lease = open(owner, request, residencyClass);
+			emit({ kind: 'reserve', owner, ok: true, residencyClass, request });
 			return lease;
 		},
 		/**
@@ -158,29 +751,78 @@ export function createOpticalCapacity(
 		 * problem and the coarsest complete field. Over the limit it is an overrun,
 		 * reported, and every optional reservation is refused until it shrinks.
 		 */
-		require(owner: string, request: CapacityBytes): CapacityLease {
+		require(
+			owner: string,
+			request: CapacityBytes,
+			residencyClass: CapacityResidencyClass = 'pinned-structural',
+		): CapacityLease {
 			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
 			const ok = fits(request.gpu, request.cpu);
-			if (!ok) overruns += 1;
-			const lease = open(owner, request);
-			emit({ kind: 'require', owner, ok, request });
+			if (!ok) {
+				overruns += 1;
+				lastRefusal = makeRefusal('require', owner, request.gpu, request.cpu, 0, 0);
+			}
+			const lease = open(owner, request, residencyClass);
+			emit({ kind: 'require', owner, ok, residencyClass, request });
 			return lease;
 		},
-		/** Derive a smaller cap from device support; never larger than the trial budget. */
-		setLimits(next: CapacityBytes) {
-			if (!valid(next)) throw new RangeError('capacity limits must be finite and non-negative');
+		/**
+		 * Admit an ordered phase timeline with dry-run GreedyDual-Size eviction of
+		 * unpinned reproducible caches before mutating state (C12/C17).
+		 */
+		admitTimeline,
+		/**
+		 * Register an evictable reproducible cache entry (receiver geometry,
+		 * relightable source channels, etc.) for dry-run GreedyDual-Size eviction.
+		 */
+		registerCache(registration: ReproducibleCacheRegistration): void {
+			if (!valid(registration.bytes)) {
+				throw new RangeError('cache entry bytes must be finite and non-negative');
+			}
+			caches.set(registration.id, {
+				id: registration.id,
+				owner: registration.owner,
+				bytes: { gpu: registration.bytes.gpu, cpu: registration.bytes.cpu },
+				recomputeCostMs: Math.max(0, registration.recomputeCostMs),
+				lastUsedAt: registration.lastUsedAt ?? now(),
+				...(registration.isPinned ? { isPinned: registration.isPinned } : {}),
+				evict: registration.evict,
+			});
+		},
+		touchCache(id: string, recomputeCostMs?: number): void {
+			const entry = caches.get(id);
+			if (!entry) return;
+			entry.lastUsedAt = now();
+			if (recomputeCostMs !== undefined && Number.isFinite(recomputeCostMs)) {
+				entry.recomputeCostMs = Math.max(0, recomputeCostMs);
+			}
+		},
+		unregisterCache(id: string): boolean {
+			return caches.delete(id);
+		},
+		/** Derive a smaller cap from device support; never larger than the ledger's ceiling. */
+		setLimits(next: CapacityLimits) {
+			if (!validLimits(next)) throw new RangeError('capacity limits must be finite and non-negative');
 			current = {
-				gpu: Math.min(next.gpu, OPTICAL_GPU_TRIAL_BYTES),
-				cpu: Math.min(next.cpu, OPTICAL_CPU_TRIAL_BYTES),
+				gpu: Math.min(next.gpu, ceiling.gpu),
+				cpu: Math.min(next.cpu, ceiling.cpu),
+				...(next.unified === undefined && ceiling.unified === undefined
+					? {}
+					: {
+							unified: Math.min(
+								next.unified ?? Number.POSITIVE_INFINITY,
+								ceiling.unified ?? Number.POSITIVE_INFINITY,
+							),
+						}),
 			};
-			emit({ kind: 'limits', owner: 'limits', ok: true, measured: current });
+			emit({ kind: 'limits', owner: 'limits', ok: true, measured: { gpu: current.gpu, cpu: current.cpu } });
 		},
 		/** Opt-in event observer: no allocation or callback when unused. */
 		observe(observer: (event: OpticalCapacityEvent) => void): () => void {
 			observers.add(observer);
 			return () => observers.delete(observer);
 		},
-		limits: () => current,
+		limits: () => ({ ...current }),
 		stats(): OpticalCapacityStats {
 			const owners: Record<string, { gpu: number; cpu: number }> = {};
 			for (const { owner, gpu, cpu } of live) {
@@ -189,13 +831,28 @@ export function createOpticalCapacity(
 				total.cpu += cpu;
 			}
 			return {
-				limits: current,
+				limits: { ...current },
 				used: { ...used },
 				peak: { ...peak },
+				unified: {
+					limit: current.unified ?? null,
+					used: used.gpu + used.cpu,
+					peak: unifiedPeak,
+				},
+				byClass: {
+					'pinned-structural': { ...byClass['pinned-structural'] },
+					'committed-optical': { ...byClass['committed-optical'] },
+					'reproducible-cache': { ...byClass['reproducible-cache'] },
+					'job-scratch': { ...byClass['job-scratch'] },
+				},
 				leases: live.size,
 				reservations,
 				refusals,
 				overruns,
+				evictions,
+				evictedBytes: { ...evictedBytes },
+				cacheCount: caches.size,
+				lastRefusal,
 				owners,
 			};
 		},

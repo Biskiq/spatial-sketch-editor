@@ -13,12 +13,12 @@ import type { Epoch } from '../optics/types';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { CausticOutcome } from './caustic-producer';
+import { plainDataAccountedBytes } from './receiver-coverage';
 import {
 	CAUSTIC_GENERATION_CONTRACT,
 	CAUSTIC_TRACE_CONTRACT,
 	CAUSTIC_TRACE_REFERENCE_CONTRACT,
 	buildCausticTraceRuntime,
-	estimateCausticPublicationBytes,
 	type CausticGenerationDescriptor,
 	type CausticGenerationReadbackSummary,
 	type CausticTraceReference,
@@ -284,13 +284,14 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		const patchKeysDigest = hashString(
 			payload.bindings.map((binding) => binding.patchKey).join('\n'),
 		);
-		const residentPayloadBytes = estimateCausticPublicationBytes({
-			readback: payload.readback,
-			field: payload.field,
-			mesh: payload.mesh,
-			bindings: payload.bindings,
-		});
-		const bytes = residentPayloadBytes + estimateCausticPublicationBytes(reflectance);
+		const readbackBytes = plainDataAccountedBytes(payload.readback);
+		const fieldBytes = plainDataAccountedBytes(payload.field);
+		const reflectanceBytes = plainDataAccountedBytes(reflectance);
+		// Use the calibrated mesh + wrapper accounted bytes instead of JSON.stringify
+		// (fixes the ~1.94× WS5-inventory overstatement and eliminates install stalls).
+		const receiverBytes = payload.mesh.estimatedBytes;
+		const wrapperBytes = plainDataAccountedBytes(payload.bindings);
+		const bytes = receiverBytes + wrapperBytes + fieldBytes + readbackBytes + reflectanceBytes;
 		const generationId = `g4g/${attempt}/${epochKeyOf(epoch)}/${++serial}`;
 		const epochKey = epochKeyOf(epoch);
 		const provisional =

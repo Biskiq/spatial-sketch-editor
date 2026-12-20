@@ -1,0 +1,296 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+	OPTICAL_CPU_TRIAL_BYTES,
+	OPTICAL_GPU_TRIAL_BYTES,
+	createOpticalCapacity,
+} from '$lib/render/optics/capacity';
+import {
+	DEGRADATION_LADDER,
+	PROVISIONAL_FLOOR_POLICY,
+	detectOpticalTier,
+	evaluateWithholdingTrigger,
+	limitsForTier,
+	nextDegradationLevel,
+} from '$lib/render/optics/resource-policy';
+import {
+	D1_PHYSICAL_AMPLIFICATION_DEFAULT,
+	preflightDiffuseEnvelope,
+} from '$lib/render/diffuse/memory';
+import { transportMeter } from '$lib/render/skylight/bounce-d1';
+import { admitAdaptiveRefinementIncrement } from '$lib/render/g4/caustic-producer';
+import {
+	receiverGeometryCache,
+	releaseReceiverGeometry,
+	type BuiltReceiverGeometry,
+} from '$lib/render/g4/receiver-geometry-cache';
+import { OpticalScene } from '$lib/render/optics/scene';
+
+describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
+	it('tracks all four residency classes separately and enforces the unified UMA cap', () => {
+		const capacity = createOpticalCapacity({ gpu: 100, cpu: 150, unified: 180 });
+		const pinned = capacity.reserve('d1', { gpu: 0, cpu: 60 }, 'pinned-structural')!;
+		const committed = capacity.reserve('g4', { gpu: 40, cpu: 20 }, 'committed-optical')!;
+		const cached = capacity.reserve('geom-cache', { gpu: 0, cpu: 30 }, 'reproducible-cache')!;
+		const scratch = capacity.reserve('cg-scratch', { gpu: 10, cpu: 10 }, 'job-scratch')!;
+
+		expect(pinned && committed && cached && scratch).toBeTruthy();
+		expect(capacity.stats().byClass).toEqual({
+			'pinned-structural': { gpu: 0, cpu: 60 },
+			'committed-optical': { gpu: 40, cpu: 20 },
+			'reproducible-cache': { gpu: 0, cpu: 30 },
+			'job-scratch': { gpu: 10, cpu: 10 },
+		});
+		expect(capacity.stats().unified).toEqual({ limit: 180, used: 170, peak: 170 });
+
+		// Exceeds unified (170 + 20 = 190 > 180) even though gpu=50<=100 and cpu=140<=150.
+		expect(capacity.reserve('extra', { gpu: 0, cpu: 20 }, 'job-scratch')).toBeNull();
+		expect(capacity.stats().lastRefusal).toMatchObject({
+			phase: 'reserve',
+			domain: 'unified',
+			entry: 'extra',
+			deficitBytes: 10,
+		});
+
+		scratch.release();
+		cached.release();
+		committed.release();
+		pinned.release();
+		expect(capacity.stats().used).toEqual({ gpu: 0, cpu: 0 });
+		expect(capacity.stats().unified.used).toBe(0);
+		expect(capacity.stats().leases).toBe(0);
+	});
+
+	it('clamps setLimits against policy ceiling and keeps historical trial constants exported', () => {
+		expect(OPTICAL_GPU_TRIAL_BYTES).toBe(64 * 2 ** 20);
+		expect(OPTICAL_CPU_TRIAL_BYTES).toBe(128 * 2 ** 20);
+		const capacity = createOpticalCapacity({ gpu: 128, cpu: 256, unified: 300 });
+		capacity.setLimits({ gpu: 9999, cpu: 100, unified: 9999 });
+		expect(capacity.limits()).toEqual({ gpu: 128, cpu: 100, unified: 300 });
+	});
+
+	it('performs dry-run GreedyDual-Size eviction before mutating state and refuses cleanly when insufficient', () => {
+		let nowMs = 1000;
+		const capacity = createOpticalCapacity(
+			{ gpu: 0, cpu: 100 },
+			{ now: () => nowMs, evictionHalfLifeMs: 1000 },
+		);
+
+		const evictedIds: string[] = [];
+		let cacheAHeld = capacity.reserve('cache-a', { gpu: 0, cpu: 40 }, 'reproducible-cache')!;
+		let cacheBHeld = capacity.reserve('cache-b', { gpu: 0, cpu: 40 }, 'reproducible-cache')!;
+
+		capacity.registerCache({
+			id: 'cache-a',
+			owner: 'cache-a',
+			bytes: { gpu: 0, cpu: 40 },
+			recomputeCostMs: 5, // cheaper to recompute → evicted first
+			lastUsedAt: 0,
+			evict: () => {
+				evictedIds.push('cache-a');
+				cacheAHeld.release();
+			},
+		});
+		capacity.registerCache({
+			id: 'cache-b',
+			owner: 'cache-b',
+			bytes: { gpu: 0, cpu: 40 },
+			recomputeCostMs: 500, // expensive to recompute → kept
+			lastUsedAt: 1000,
+			evict: () => {
+				evictedIds.push('cache-b');
+				cacheBHeld.release();
+			},
+		});
+
+		// Dry-run refusal: timeline needs 120 B > 100 B limit; NO cache may be evicted.
+		const refused = capacity.admitTimeline('big-job', [
+			{ name: 'forward', bytes: { gpu: 0, cpu: 120 }, residencyClass: 'job-scratch' },
+		]);
+		expect(refused.ok).toBe(false);
+		expect(evictedIds).toEqual([]);
+		expect(capacity.stats().cacheCount).toBe(2);
+		if (!refused.ok) {
+			expect(refused.refusal).toMatchObject({
+				phase: 'forward',
+				domain: 'cpu',
+				entry: 'big-job',
+				deficitBytes: 20,
+			});
+		}
+
+		// Timeline needs 60 B peak; evicting only cache-a (40 B) frees enough (used 40 + 60 = 100).
+		const admitted = capacity.admitTimeline('medium-job', [
+			{ name: 'receivers', bytes: { gpu: 0, cpu: 20 }, residencyClass: 'reproducible-cache' },
+			{ name: 'forward', bytes: { gpu: 0, cpu: 60 }, residencyClass: 'job-scratch' },
+			{ name: 'atomic-swap', bytes: { gpu: 0, cpu: 40 }, residencyClass: 'committed-optical' },
+		]);
+		expect(admitted.ok).toBe(true);
+		expect(evictedIds).toEqual(['cache-a']);
+		expect(capacity.stats().evictions).toBe(1);
+		if (admitted.ok) {
+			expect(admitted.lease.advancePhase('forward')).toBe(true);
+			expect(admitted.lease.commit({ gpu: 0, cpu: 30 }, 'committed-optical')).toBe(true);
+			expect(capacity.stats().byClass['committed-optical'].cpu).toBe(30);
+			admitted.lease.release();
+		}
+		cacheBHeld.release();
+		capacity.unregisterCache('cache-b');
+		expect(capacity.stats().used.cpu).toBe(0);
+		expect(capacity.stats().cacheCount).toBe(0);
+	});
+
+	it('respects pinned cache entries during GreedyDual-Size eviction', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 100 });
+		const held = capacity.reserve('pinned-cache', { gpu: 0, cpu: 80 }, 'reproducible-cache')!;
+		const evict = vi.fn(() => held.release());
+		capacity.registerCache({
+			id: 'pinned-cache',
+			owner: 'pinned-cache',
+			bytes: { gpu: 0, cpu: 80 },
+			recomputeCostMs: 1,
+			isPinned: () => true,
+			evict,
+		});
+		const refused = capacity.admitTimeline('job', [
+			{ name: 'forward', bytes: { gpu: 0, cpu: 50 }, residencyClass: 'job-scratch' },
+		]);
+		expect(refused.ok).toBe(false);
+		expect(evict).not.toHaveBeenCalled();
+		held.release();
+		capacity.unregisterCache('pinned-cache');
+	});
+
+	it('admits disjoint GPU and CPU phases under a UMA cap smaller than maxGpu + maxCpu', () => {
+		const capacity = createOpticalCapacity({ gpu: 100, cpu: 100, unified: 120 });
+		const admitted = capacity.admitTimeline('disjoint-job', [
+			{ name: 'cpu-heavy', bytes: { gpu: 10, cpu: 90 }, residencyClass: 'job-scratch' },
+			{ name: 'gpu-heavy', bytes: { gpu: 90, cpu: 10 }, residencyClass: 'job-scratch' },
+		]);
+		expect(admitted.ok).toBe(true);
+		if (admitted.ok) {
+			expect(admitted.lease.advancePhase('gpu-heavy')).toBe(true);
+			expect(capacity.stats().unified.used).toBe(100);
+			admitted.lease.release();
+		}
+		expect(capacity.stats().unified.used).toBe(0);
+	});
+
+	it('charges cached receiver geometry once as reproducible-cache and releases on eviction or invalidation', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 1000 });
+		const scene = new OpticalScene();
+		const cache = receiverGeometryCache(scene, capacity);
+		const deps = {
+			epoch: 'e:1:0:1',
+			sceneDigest: 'digest-1',
+			patchSizeM: 0.5,
+			cellSizeM: 0.125,
+			maxLeaves: 8192,
+		};
+		const fakeBuilt = { accountedBytes: 400 } as unknown as BuiltReceiverGeometry;
+
+		cache.store(deps, fakeBuilt, 0.125);
+		expect(cache.chargedBytes()).toBe(400);
+		expect(capacity.stats().byClass['reproducible-cache'].cpu).toBe(400);
+		expect(capacity.stats().used.cpu).toBe(400);
+
+		// Pressure evicts the unpinned geometry cache and frees its lease.
+		const admitted = capacity.admitTimeline('incoming', [
+			{ name: 'forward', bytes: { gpu: 0, cpu: 800 }, residencyClass: 'job-scratch' },
+		]);
+		expect(admitted.ok).toBe(true);
+		expect(cache.chargedBytes()).toBe(0);
+		expect(capacity.stats().byClass['reproducible-cache'].cpu).toBe(0);
+		if (admitted.ok) admitted.lease.release();
+
+		// Store again and release on snapshot invalidation.
+		cache.store(deps, fakeBuilt, 0.125);
+		expect(capacity.stats().used.cpu).toBe(400);
+		releaseReceiverGeometry(scene);
+		expect(capacity.stats().used.cpu).toBe(0);
+		expect(capacity.stats().cacheCount).toBe(0);
+	});
+});
+
+describe('WS5 · tier detection, degradation ladder & withholding triggers', () => {
+	it('uses deviceMemory strictly as a downward guard (< 8, NOT <= 8)', () => {
+		// Chrome caps deviceMemory at 8 on 16+ GB M2 Macs!
+		expect(detectOpticalTier({ deviceMemory: 8 }).tier).toBe('tier-1-floor-m2-16gb');
+		expect(detectOpticalTier({ deviceMemory: undefined }).tier).toBe('tier-1-floor-m2-16gb');
+		expect(detectOpticalTier({ deviceMemory: 4 }).tier).toBe('tier-0-subfloor');
+		expect(detectOpticalTier({ deviceMemory: 8, sessionDemoted: true }).tier).toBe('tier-0-subfloor');
+		expect(detectOpticalTier({}).higherTiersStatus).toBe('unqualified');
+		expect(limitsForTier(PROVISIONAL_FLOOR_POLICY, 'tier-0-subfloor').cpu).toBeLessThan(
+			limitsForTier(PROVISIONAL_FLOOR_POLICY, 'tier-1-floor-m2-16gb').cpu,
+		);
+	});
+
+	it('implements L0–L6 degradation ladder and observable runtime withholding triggers', () => {
+		expect(DEGRADATION_LADDER.map((s) => s.id)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6']);
+		expect(nextDegradationLevel(0)).toBe(1);
+		expect(nextDegradationLevel(6)).toBe(6);
+
+		expect(evaluateWithholdingTrigger({ ladderLevel: 4, sustainedLatencyBreach: true }).withhold).toBe(
+			false,
+		);
+		expect(evaluateWithholdingTrigger({ ladderLevel: 5, sustainedLatencyBreach: true })).toMatchObject(
+			{ withhold: true, trigger: 'sustained-latency-after-l5', label: 'g4-withheld-latency' },
+		);
+		expect(
+			evaluateWithholdingTrigger({
+				ladderLevel: 5,
+				refusal: {
+					phase: 'forward',
+					domain: 'cpu',
+					entry: 'g4',
+					requiredBytes: 200,
+					limitBytes: 100,
+					usedBytes: 80,
+					evictableBytes: 0,
+					deficitBytes: 100,
+				},
+			}),
+		).toMatchObject({ withhold: true, trigger: 'admission-deficit-after-l5' });
+		expect(evaluateWithholdingTrigger({ ladderLevel: 0, workerOrDeviceLost: true })).toMatchObject({
+			withhold: true,
+			trigger: 'worker-or-device-loss',
+		});
+		expect(evaluateWithholdingTrigger({ ladderLevel: 0, rPropertyViolation: true })).toMatchObject({
+			withhold: true,
+			trigger: 'r-property-violation',
+		});
+	});
+});
+
+describe('WS5 · D1 preflight reserve-before-dispatch & adaptive G4 increment seam', () => {
+	it('computes calibrated D1 preflight envelopes and reserves before dispatch', () => {
+		const env = preflightDiffuseEnvelope({
+			previousRetainedBytes: 1000,
+			previousPeakBytes: 1500,
+			level: 'fine',
+		});
+		expect(env.peakBytes).toBe(Math.ceil(1500 * 1.25 * D1_PHYSICAL_AMPLIFICATION_DEFAULT));
+
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 10_000 });
+		const meter = transportMeter({ capacity: () => capacity });
+		const pre = meter.reserveBeforeDispatch({ level: 'coarse', estimatedPatches: 1, displayPoints: 0 });
+		expect(pre.clamped).toBe(false);
+		expect(capacity.stats().used.cpu).toBe(pre.reservedBytes);
+		expect(capacity.stats().byClass['pinned-structural'].cpu).toBe(pre.reservedBytes);
+		meter.release();
+		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('clamps adaptive G4 refinement increments with explicit receiver-coarsened label', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 1000 });
+		const ok = admitAdaptiveRefinementIncrement(capacity, 600);
+		expect(ok.ok).toBe(true);
+		const refused = admitAdaptiveRefinementIncrement(capacity, 600);
+		expect(refused.ok).toBe(false);
+		if (!refused.ok) {
+			expect(refused.label).toBe('receiver-coarsened');
+			expect(refused.refusal?.deficitBytes).toBe(200);
+		}
+		if (ok.ok) ok.lease.release();
+		expect(capacity.stats().used.cpu).toBe(0);
+	});
+});

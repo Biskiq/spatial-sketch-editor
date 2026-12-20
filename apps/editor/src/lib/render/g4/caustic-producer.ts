@@ -34,7 +34,14 @@ import type { DiffuseOptions, DiffuseSources, ReflectanceTable, Rgb } from '../d
 import { DISTANT_ANGULAR_RADIUS } from '../transport/lights';
 import type { OpticalScene } from '../optics/scene';
 import type { Epoch, SurfaceShading } from '../optics/types';
-import { createOpticalCapacity } from '../optics/capacity';
+import {
+	createOpticalCapacity,
+	type CapacityLease,
+	type CapacityRefusal,
+	type CapacityTimelineLease,
+	type OpticalCapacity,
+} from '../optics/capacity';
+import { PROVISIONAL_FLOOR_POLICY } from '../optics/resource-policy';
 import { buildCausticQOnlyRhs, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
@@ -97,7 +104,7 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	sliceRoots: 256,
 	cellSizeM: 0.125,
 	maxLeaves: 8192,
-	cpuBytes: 128 * 2 ** 20,
+	cpuBytes: PROVISIONAL_FLOOR_POLICY.limits.cpu,
 	maxBounces: 16,
 });
 
@@ -279,7 +286,35 @@ export type CausticProducerObservers = {
 	readonly onSlice?: (sourceId: string, replicate: number, roots: number) => void;
 	/** After every exit: whether the store is released and the ledger/capacity hold nothing. */
 	readonly onReleased?: (state: CausticReleaseState) => void;
+	/**
+	 * Optional shared worker OpticalCapacity ledger (WS5/C3). When omitted, a
+	 * ledger bounded by `budget.cpuBytes` is created for this call only.
+	 */
+	readonly capacity?: OpticalCapacity;
 };
+
+/**
+ * Two-stage adaptive G4 refinement admission seam (adjudication C11, for WS6-correct).
+ * The base trace reserves exactly; adaptive leaf refinement requests its
+ * incremental bytes through the shared ledger. Refusal clamps to the base
+ * envelope and returns the explicit `receiver-coarsened` label.
+ */
+export function admitAdaptiveRefinementIncrement(
+	capacity: OpticalCapacity,
+	incrementBytes: number,
+	owner = 'g4-adaptive-refinement',
+):
+	| { readonly ok: true; readonly lease: CapacityLease }
+	| { readonly ok: false; readonly label: 'receiver-coarsened'; readonly refusal: CapacityRefusal | null } {
+	const bytes = Math.max(0, Math.ceil(incrementBytes));
+	const lease = capacity.reserve(owner, { gpu: 0, cpu: bytes }, 'job-scratch');
+	if (lease) return { ok: true, lease };
+	return {
+		ok: false,
+		label: 'receiver-coarsened',
+		refusal: capacity.stats().lastRefusal,
+	};
+}
 
 export type CausticReleaseState = {
 	readonly storeReleased: boolean;
@@ -637,15 +672,22 @@ function fieldBytes(field: ReconstructedReceiverField): number {
 }
 
 function modeledTransferBytes(payload: CausticCandidatePayload): number {
-	let typed = 0;
-	const text = JSON.stringify(payload, (_key, value: unknown) => {
-		if (ArrayBuffer.isView(value)) {
-			typed += value.byteLength;
-			return null;
-		}
-		return value;
-	});
-	return typed + text.length;
+	// Accounted sizing replaces full JSON.stringify(candidate) on the publish path (C7/finding 10).
+	const causticPatches = payload.readback.caustic.patches;
+	const patchArrayBytes = causticPatches
+		? causticPatches.incident.byteLength +
+			causticPatches.firstResponse.byteLength +
+			causticPatches.total.byteLength +
+			causticPatches.bounce.byteLength
+		: 0;
+	return (
+		payload.mesh.estimatedBytes +
+		fieldBytes(payload.field) * 2 +
+		payload.bindings.length * 512 +
+		patchArrayBytes +
+		payload.readback.combined.patches.exitance.byteLength +
+		payload.readback.combined.patches.bounce.byteLength
+	);
 }
 
 /**
@@ -671,7 +713,8 @@ export async function produceCaustic(
 		labels.add('studio-no-d1');
 		labels.add('explicit-diffuse-route');
 	}
-	const geometryCache = receiverGeometryCache(scene);
+	const sharedCapacity = observers.capacity ?? null;
+	const geometryCache = receiverGeometryCache(scene, sharedCapacity ?? undefined);
 	const key = epochKey(epoch);
 	let geometryKey: string | null = null;
 	let geometryReused = false;
@@ -818,6 +861,7 @@ export async function produceCaustic(
 	await yieldTask();
 	if (halted()) return cancelled();
 	const { mesh, patchBindings, leafPatchKeys } = built;
+	geometryCache.pin(true);
 	const receiverMeshBytes = mesh.estimatedBytes;
 	const receiverWrapperBytes = built.wrapperAccountedBytes;
 	const receiverAccountedBytes = built.accountedBytes;
@@ -854,7 +898,10 @@ export async function produceCaustic(
 	if (halted()) return cancelled();
 
 	// 3 · Forward transport, sliced and ledger-reserved.
-	const ceilings = { cpu: budget.cpuBytes, gpu: 0 };
+	const ceilings = {
+		cpu: sharedCapacity ? Math.min(sharedCapacity.limits().cpu, budget.cpuBytes) : budget.cpuBytes,
+		gpu: 0,
+	};
 	const ownership = createOwnershipLedger(snapshot, ceilings);
 	const aperture = computeOpticalSceneAperture(scene);
 	const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
@@ -881,7 +928,8 @@ export async function produceCaustic(
 		basisLayout: BASIS,
 		plans: contexts.map((c) => c.plan),
 	});
-	let capacity: ReturnType<typeof createOpticalCapacity> | null = null;
+	let capacity: OpticalCapacity | null = sharedCapacity;
+	let timelineLease: CapacityTimelineLease | null = null;
 	const releaseStore = () => {
 		if (store && !store.isReleased()) store.release();
 		store = null;
@@ -889,6 +937,9 @@ export async function produceCaustic(
 	const storeOwned: RawMeasureStore | null = store;
 	const release = () => {
 		releaseStore();
+		geometryCache.pin(false);
+		if (timelineLease && !timelineLease.released()) timelineLease.release();
+		timelineLease = null;
 		if (!observers.onReleased) return;
 		const ledger = ownership.getStatus();
 		const held = capacity?.stats();
@@ -902,6 +953,34 @@ export async function produceCaustic(
 		});
 	};
 	try {
+		// WS5/C10/C12: reserve a whole-job phase timeline through the shared ledger
+		// before forward tracing begins.
+		if (sharedCapacity) {
+			// Subtract already-charged reproducible-cache receiver bytes so they are
+			// never double-counted in the job-scratch/committed timeline.
+			const incrementalReceiverBytes = Math.max(0, receiverAccountedBytes - geometryCache.chargedBytes());
+			const estStoreBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			const estCgScratch = 11 * leaves.length * 8;
+			const estFieldBytes = leaves.length * 3 * 8 * 2;
+			const timelineAdmission = sharedCapacity.admitTimeline('g4-caustic-producer', [
+				{ name: 'receivers', bytes: { gpu: 0, cpu: incrementalReceiverBytes }, residencyClass: 'job-scratch' },
+				{ name: 'forward', bytes: { gpu: 0, cpu: incrementalReceiverBytes + estStoreBytes }, residencyClass: 'job-scratch' },
+				{ name: 'reconstruction', bytes: { gpu: 0, cpu: incrementalReceiverBytes + estStoreBytes + estCgScratch + estFieldBytes }, residencyClass: 'job-scratch' },
+				{ name: 'rhs', bytes: { gpu: 0, cpu: incrementalReceiverBytes + estFieldBytes }, residencyClass: 'job-scratch' },
+				{ name: 'coupled-d1', bytes: { gpu: 0, cpu: incrementalReceiverBytes + estFieldBytes }, residencyClass: 'job-scratch' },
+				{ name: 'atomic-swap', bytes: { gpu: 0, cpu: (incrementalReceiverBytes + estFieldBytes) * 2 }, residencyClass: 'committed-optical' },
+			]);
+			if (!timelineAdmission.ok) {
+				labels.add('capacity-admission-refused');
+				return refuse(
+					'withheld',
+					'capacity-admission-refused',
+					`phase=${timelineAdmission.refusal.phase} domain=${timelineAdmission.refusal.domain} deficit=${timelineAdmission.refusal.deficitBytes}B`,
+				);
+			}
+			timelineLease = timelineAdmission.lease;
+			timelineLease.advancePhase('forward');
+		}
 		for (const { source, plan } of contexts) {
 			const transport: ForwardTransportContext = {
 				scene,
@@ -961,6 +1040,7 @@ export async function produceCaustic(
 				}
 			}
 		}
+		timelineLease?.advancePhase('reconstruction');
 		phase('forward');
 		if (halted()) return cancelled();
 		await yieldTask();
@@ -1075,6 +1155,7 @@ export async function produceCaustic(
 		const ledger = ownership.getStatus();
 		const storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
 		releaseStore();
+		timelineLease?.advancePhase('rhs');
 		phase('reconstruction');
 		if (halted()) return cancelled();
 		await yieldTask();
@@ -1147,16 +1228,17 @@ export async function produceCaustic(
 			if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
 			await yieldTask();
 			if (halted()) return cancelled();
-			capacity = createOpticalCapacity({ cpu: budget.cpuBytes, gpu: 0 });
+			if (!capacity) capacity = createOpticalCapacity({ cpu: budget.cpuBytes, gpu: 0 });
 			const resident = createCausticRhsResident({
 				capacity,
 				ownership,
 				snapshot,
 				result: rhs,
-				capacityOwner: 'g4-caustic-producer',
+				capacityOwner: 'g4-caustic-rhs',
 			});
 			if (!resident.ok) return refuse('withheld', `rhs-${resident.reason}`, resident.message);
 			rhsResidentBytes = resident.resident.reservedBytes;
+			timelineLease?.advancePhase('coupled-d1');
 			phase('rhs');
 			let combinedOutcome: Awaited<ReturnType<CausticD1Host['run']>>;
 			try {
@@ -1204,6 +1286,9 @@ export async function produceCaustic(
 			capacityPeakCpuBytes = capacity.stats().peak.cpu;
 			phase('coupled-d1');
 			if (halted()) return cancelled();
+		}
+		if (timelineLease) {
+			timelineLease.commit({ gpu: 0, cpu: receiverAccountedBytes + fieldBytes(field) * 2 }, 'committed-optical');
 		}
 
 		const candidate: CausticCandidatePayload = {
