@@ -57,6 +57,12 @@ export type CausticGenerationStats = {
 	readonly runtimeReuses: number;
 };
 
+export type CausticGenerationInspection = {
+	readonly descriptor: CausticGenerationDescriptor;
+	readonly payload: PublishedInline['candidate'];
+	readonly identity: DiffuseCausticIdentity;
+};
+
 export type CausticGenerationEvent = {
 	readonly at: number;
 	readonly event: CausticGenerationEventKind;
@@ -410,6 +416,12 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		/** Test/evidence inspection: descriptors currently resident by ID. */
 		generationIds(): string[] {
 			return [...entries.keys()];
+		},
+		/** Test/evidence inspection only; runtime paths resolve through `resolve`. */
+		inspect(generationId: string): CausticGenerationInspection | null {
+			const entry = entries.get(generationId);
+			if (!entry?.live || !entry.payload) return null;
+			return { descriptor: entry.descriptor, payload: entry.payload, identity: entry.identity };
 		},
 		dispose(): void {
 			releaseAll('worker-disposed');

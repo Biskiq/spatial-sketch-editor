@@ -231,6 +231,19 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 	if (d1Missing) labels.add('no-d1');
 	if (closureMiss) labels.add('closure-miss');
 	if (input.refusedPath) labels.add('refused-path');
+	// WS4a explicit studio/no-D1 route: the Q first-response field is composed
+	// under the no-d1/closure-miss labels while G3's explicit integrator owns
+	// subsequent diffuse bounces. Generic missing D1 without this proof still
+	// falls back to ordinary radiance.
+	const explicitStudioRoute =
+		d1Missing &&
+		input.eye !== null &&
+		input.eye.labels.includes('studio-no-d1') &&
+		input.eye.labels.includes('explicit-diffuse-route');
+	if (explicitStudioRoute) {
+		labels.add('studio-no-d1');
+		labels.add('explicit-diffuse-route');
+	}
 
 	const baseCoverage = {
 		noD1: d1Missing,
@@ -317,7 +330,7 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 		};
 		return ordinaryOnly(input.ordinary, labels, coverage, 'ordinary-only', false);
 	}
-	if (d1Missing || closureMiss) {
+	if ((d1Missing || closureMiss) && !explicitStudioRoute) {
 		const coverage = {
 			...baseCoverage,
 			provisionalQDiagnostic: provisional,
@@ -338,7 +351,13 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 	const additive = checkAdditiveChannels(channels);
 	if (!additive.ok) labels.add('composition-additive-mismatch');
 	const causticQualified = eye.qualified && additive.ok;
-	const qualified = ordinaryQualified && causticQualified && !provisional && !dispersive;
+	const explicitRouteWithoutClosure = explicitStudioRoute && (d1Missing || closureMiss);
+	const qualified =
+		ordinaryQualified &&
+		causticQualified &&
+		!provisional &&
+		!dispersive &&
+		!explicitRouteWithoutClosure;
 	if (!qualified) labels.add('qualified-false');
 	if (dispersive) addOnce(labels, 'dispersive-rgb-boundary-unqualified');
 	const coverage: CausticCoverage = {

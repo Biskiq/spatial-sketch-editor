@@ -689,6 +689,8 @@ function queryCausticQAtHitWithIndex(
 	];
 	const diagnostic = field.status === 'provisional' || readback.causticStatus === 'provisional';
 	const labels: string[] = ['local-q-exact'];
+	if (readback.provenance.route === 'studio-no-d1')
+		labels.push('studio-no-d1', 'explicit-diffuse-route');
 	if (bounceExitance.some((value) => value !== 0)) labels.push('patch-constant-bounce');
 	if (diagnostic) labels.push('caustic-provisional-diagnostic');
 	if (radiance.every((value) => value === 0)) labels.push('sampled-zero');

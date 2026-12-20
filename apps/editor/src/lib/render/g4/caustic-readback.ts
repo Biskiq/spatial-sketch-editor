@@ -30,6 +30,14 @@ export type D1PhysicalCertificateReadback = {
 	readonly quality: string;
 };
 
+/** WS4a explicit studio/no-D1 route: no D1 solve exists to certify. */
+export type ExplicitNoD1CertificateReadback = {
+	readonly kind: 'explicit-no-d1';
+	readonly route: 'studio-no-d1';
+	readonly fieldStatus: string;
+	readonly reason: 'no-d1-route';
+};
+
 export type CausticPatchTerms = {
 	readonly keys: readonly string[];
 	readonly area: Float64Array;
@@ -75,13 +83,15 @@ export type CausticReadbackProvenance = {
 	readonly coverageRevision: string;
 	readonly contactRevision: string;
 	readonly basisKey: string;
+	/** Physical execution route; absent means the D1-coupled route. */
+	readonly route?: 'd1-coupled' | 'studio-no-d1';
 	readonly causticStatus: DiffuseCausticStatus;
 	readonly withholdReason: string | null;
 	readonly areaUncertaintyM2: number;
 	readonly fieldStatus: unknown;
 	readonly labels: readonly string[];
 	readonly diagnosticOptIn: boolean;
-	readonly d1Certificate: D1PhysicalCertificateReadback;
+	readonly d1Certificate: D1PhysicalCertificateReadback | ExplicitNoD1CertificateReadback;
 	readonly domain: CausticReadbackDomain;
 	readonly units?: Readonly<Record<string, unknown>>;
 };
@@ -261,6 +271,7 @@ function emptyCausticReadback(
 		coverageRevision: identity.coverageRevision,
 		contactRevision: identity.contactRevision,
 		basisKey: identity.basisKey,
+		route: 'd1-coupled',
 		causticStatus,
 		withholdReason,
 		areaUncertaintyM2: 0,
@@ -411,6 +422,7 @@ export function buildCausticReadback(options: {
 		coverageRevision: identity.coverageRevision,
 		contactRevision: identity.contactRevision,
 		basisKey: identity.basisKey,
+		route: 'd1-coupled',
 		causticStatus: status,
 		withholdReason: null,
 		areaUncertaintyM2:

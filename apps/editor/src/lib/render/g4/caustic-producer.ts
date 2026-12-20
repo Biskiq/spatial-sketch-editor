@@ -38,6 +38,13 @@ import { createOpticalCapacity } from '../optics/capacity';
 import { buildCausticQOnlyRhs, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
+import { buildStudioWorldReadback } from './studio-readback';
+import {
+	receiverGeometryCache,
+	receiverGeometrySceneDigest,
+	type ReceiverGeometryCacheStats,
+} from './receiver-geometry-cache';
+import type { CausticRoute } from './lifecycle-dependencies';
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
 import { createAcceptedDomain } from './domain';
 import { computeOpticalSceneAperture } from './forward-aperture';
@@ -97,6 +104,8 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 export type CausticJob = {
 	/** Accepted revision of the epoch (snapshot identity). */
 	readonly revision: string;
+	/** Explicit physical execution route; absent defaults to the D1-coupled route. */
+	readonly route?: CausticRoute;
 	/** Exactly the settled D1 job's sources, reflectance and options. */
 	readonly sources: DiffuseSources;
 	readonly reflectance: DiffuseJob['reflectance'];
@@ -183,8 +192,17 @@ export type CausticReconstructionReport = {
 	readonly bound: number;
 };
 
+export type CausticLifecycleReport = {
+	readonly route: CausticRoute;
+	readonly receiverGeometryKey: string | null;
+	readonly receiverGeometryReused: boolean;
+	readonly receiverGeometryCache: ReceiverGeometryCacheStats;
+};
+
 export type CausticReport = {
 	readonly version: typeof CAUSTIC_PRODUCER_VERSION;
+	readonly route: CausticRoute;
+	readonly lifecycle: CausticLifecycleReport;
 	readonly modes: CausticModeSelection;
 	readonly casters: readonly string[];
 	readonly sources: readonly string[];
@@ -639,9 +657,18 @@ export async function produceCaustic(
 	observers: CausticProducerObservers = {},
 ): Promise<CausticOutcome> {
 	const budget: CausticBudget = { ...DEFAULT_CAUSTIC_BUDGET, ...(job.budget ?? {}) };
+	const route: CausticRoute = job.route ?? 'd1-coupled';
 	const modes = selectCausticModes();
 	const timings: Record<string, number> = {};
 	const labels = new Set<string>();
+	if (route === 'studio-no-d1') {
+		labels.add('studio-no-d1');
+		labels.add('explicit-diffuse-route');
+	}
+	const geometryCache = receiverGeometryCache(scene);
+	const key = epochKey(epoch);
+	let geometryKey: string | null = null;
+	let geometryReused = false;
 	const started = performance.now();
 	let phaseStart = started;
 	const phase = (name: string) => {
@@ -670,6 +697,13 @@ export async function produceCaustic(
 		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> = {},
 	): CausticReport => ({
 		version: CAUSTIC_PRODUCER_VERSION,
+		route,
+		lifecycle: {
+			route,
+			receiverGeometryKey: geometryKey,
+			receiverGeometryReused: geometryReused,
+			receiverGeometryCache: geometryCache.stats(),
+		},
 		modes,
 		casters,
 		sources: sourceIds,
@@ -696,6 +730,9 @@ export async function produceCaustic(
 
 	if (!scene.current(epoch)) return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
 	if (stopped()) return cancelled();
+	// Snapshot commits mutate an OpticalScene in place; release any retained
+	// geometry from another epoch before an early admission exit can return.
+	geometryCache.invalidateStaleEpoch(key);
 	const shading = new Map(job.shading);
 
 	// 1 · Admission.
@@ -722,30 +759,54 @@ export async function produceCaustic(
 
 	// 2 · Receivers on real V1 charts, coarsened under the leaf budget.
 	const patchSizeM = job.options.patch ?? 0.5;
-	const key = epochKey(epoch);
 	const snapshot = buildSnapshot(scene, epoch, job.revision);
 	const snapshotKey = acceptedSnapshotKey(snapshot);
+	const sceneDigest = receiverGeometrySceneDigest(scene);
+	// The dependency key is the requested build budget (minimum cell size), not
+	// the coarsened size resolved inside the budget. The resolved size and the
+	// `receiver-coarsened` state stay on the cached entry, so a coarsened build
+	// reuses across shading/source edits instead of evicting itself at lookup.
+	const geometryDependencies = {
+		epoch: key,
+		sceneDigest,
+		patchSizeM,
+		cellSizeM: budget.cellSizeM,
+		maxLeaves: budget.maxLeaves,
+	};
 	let built: Extract<ReturnType<typeof buildV1ReceiverGeometry>, { ok: true }> | null = null;
-	for (let size = budget.cellSizeM; size <= patchSizeM * (1 + 1e-9); size *= 2) {
-		const attempt = buildV1ReceiverGeometry({
-			scene,
-			partitionGeneration: `g4-6a:${key}:${size}`,
-			coverageRevision: snapshot.coverage.revision,
-			contactRevision: snapshot.coverage.contactRevision,
-			patchSizeM,
-			cellSizeM: size,
-			maxLeaves: budget.maxLeaves,
-		});
-		if (attempt.ok) {
-			built = attempt;
-			cellSizeM = size;
-			break;
+	const cached = geometryCache.lookup(geometryDependencies);
+	if (cached) {
+		built = cached.built;
+		geometryKey = cached.key;
+		geometryReused = true;
+		cellSizeM = cached.resolvedCellSizeM;
+		if (cached.coarsened) labels.add('receiver-coarsened');
+	} else {
+		for (let size = budget.cellSizeM; size <= patchSizeM * (1 + 1e-9); size *= 2) {
+			const attempt = buildV1ReceiverGeometry({
+				scene,
+				partitionGeneration: `g4-6a:${key}:${size}`,
+				coverageRevision: snapshot.coverage.revision,
+				contactRevision: snapshot.coverage.contactRevision,
+				patchSizeM,
+				cellSizeM: size,
+				maxLeaves: budget.maxLeaves,
+			});
+			if (attempt.ok) {
+				const stored = geometryCache.store(geometryDependencies, attempt, size);
+				built = stored.built;
+				geometryKey = stored.key;
+				geometryReused = false;
+				cellSizeM = size;
+				if (stored.coarsened) labels.add('receiver-coarsened');
+				break;
+			}
+			if (attempt.reason !== 'receiver-leaf-budget-exceeded')
+				return refuse('withheld', `receiver-${attempt.reason}`);
+			labels.add('receiver-coarsened');
+			await yieldTask();
+			if (halted()) return cancelled();
 		}
-		if (attempt.reason !== 'receiver-leaf-budget-exceeded')
-			return refuse('withheld', `receiver-${attempt.reason}`);
-		labels.add('receiver-coarsened');
-		await yieldTask();
-		if (halted()) return cancelled();
 	}
 	if (!built) return refuse('withheld', 'receiver-leaf-budget-exceeded');
 	await yieldTask();
@@ -1010,20 +1071,7 @@ export async function produceCaustic(
 		await yieldTask();
 		if (halted()) return cancelled();
 
-		// 5 · Coupling with the settled D1 solve on its own patch set.
-		// A running D1 job (a skylight re-solve) is awaited; an idle D1 with no
-		// settled closure for these sources supersedes this update, and the
-		// controller retries once D1 settles anew. No spin on an idle host.
-		while (d1.busy()) {
-			if (halted()) return cancelled();
-			await yieldTask();
-		}
-		if (!d1.closure(epoch, sourcesKey)) {
-			if (halted()) return cancelled();
-			return { status: 'superseded', epoch, reason: 'd1-unsettled' };
-		}
-		const set = d1.patches(epoch, sourcesKey);
-		if (!set) return { status: 'superseded', epoch, reason: 'd1-superseded' };
+		// 5 · Coupling (D1-coupled) or explicit studio/no-D1 readback.
 		const reflectanceByDrawable = new Map(job.reflectance);
 		const reflectance = new Map<string, { rho: Rgb }>();
 		for (const occurrence of scene.occurrences.values())
@@ -1038,69 +1086,123 @@ export async function produceCaustic(
 			contactRevision: mesh.contactRevision,
 			basisKey: basisLayoutKey(BASIS),
 		};
-		const rhs = buildCausticQOnlyRhs({
-			mesh,
-			field,
-			set,
-			bindings: patchBindings,
-			reflectance: reflectance as ReflectanceTable,
-			identity,
-			expected: identity,
-			expectedChannelUnits: ['rgb', 'rgb', 'rgb'],
-			sourceUnits: snapshot.units.source,
-			expectedSourceUnits: snapshot.units.source,
-			isLive: () => ({ live: !halted(), reason: 'superseded' }),
-		});
-		if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
-		await yieldTask();
-		if (halted()) return cancelled();
-		capacity = createOpticalCapacity({ cpu: budget.cpuBytes, gpu: 0 });
-		const resident = createCausticRhsResident({
-			capacity,
-			ownership,
-			snapshot,
-			result: rhs,
-			capacityOwner: 'g4-caustic-producer',
-		});
-		if (!resident.ok) return refuse('withheld', `rhs-${resident.reason}`, resident.message);
-		phase('rhs');
-		let combinedOutcome: Awaited<ReturnType<CausticD1Host['run']>>;
-		try {
-			const request = causticRhsToDiffuseRequest(rhs, {
-				bytes: resident.resident.reservedBytes,
-				isLive: () => resident.resident.isLive(),
+		let readback: CausticWorldLabReadback;
+		let combined: DiffuseResult | null = null;
+		let rhsResidentBytes = 0;
+		let capacityPeakCpuBytes = 0;
+		if (route === 'studio-no-d1') {
+			// Explicit route: no D1 solve or coupled bounce. G3's explicit integrator
+			// owns subsequent diffuse bounces; this readback carries local Q only.
+			const studioReadback = buildStudioWorldReadback({
+				field,
+				mesh,
+				bindings: patchBindings,
+				leafPatchKeys,
+				reflectance,
+				identity,
+				labels: [...labels],
 			});
-			combinedOutcome = await d1.run(id, epoch, {
-				options: job.options,
-				reflectance: job.reflectance,
-				sources: job.sources,
-				receivers: [],
-				gatherRays: 0,
-				patches: true,
-				caustic: request,
-			});
-		} finally {
-			resident.resident.release();
-		}
-		if (combinedOutcome.status !== 'published') {
+			if (!studioReadback.ok)
+				return refuse('withheld', `readback-${studioReadback.reason}`, studioReadback.message);
+			readback = studioReadback.readback;
+			phase('studio-readback');
 			if (halted()) return cancelled();
-			return { status: 'superseded', epoch, reason: 'd1-superseded' };
+		} else {
+			// Coupling with the settled D1 solve on its own patch set.
+			// A running D1 job (a skylight re-solve) is awaited; an idle D1 with no
+			// settled closure for these sources supersedes this update, and the
+			// controller retries once D1 settles anew. No spin on an idle host.
+			while (d1.busy()) {
+				if (halted()) return cancelled();
+				await yieldTask();
+			}
+			if (!d1.closure(epoch, sourcesKey)) {
+				if (halted()) return cancelled();
+				return { status: 'superseded', epoch, reason: 'd1-unsettled' };
+			}
+			const set = d1.patches(epoch, sourcesKey);
+			if (!set) return { status: 'superseded', epoch, reason: 'd1-superseded' };
+			const rhs = buildCausticQOnlyRhs({
+				mesh,
+				field,
+				set,
+				bindings: patchBindings,
+				reflectance: reflectance as ReflectanceTable,
+				identity,
+				expected: identity,
+				expectedChannelUnits: ['rgb', 'rgb', 'rgb'],
+				sourceUnits: snapshot.units.source,
+				expectedSourceUnits: snapshot.units.source,
+				isLive: () => ({ live: !halted(), reason: 'superseded' }),
+			});
+			if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
+			await yieldTask();
+			if (halted()) return cancelled();
+			capacity = createOpticalCapacity({ cpu: budget.cpuBytes, gpu: 0 });
+			const resident = createCausticRhsResident({
+				capacity,
+				ownership,
+				snapshot,
+				result: rhs,
+				capacityOwner: 'g4-caustic-producer',
+			});
+			if (!resident.ok) return refuse('withheld', `rhs-${resident.reason}`, resident.message);
+			rhsResidentBytes = resident.resident.reservedBytes;
+			phase('rhs');
+			let combinedOutcome: Awaited<ReturnType<CausticD1Host['run']>>;
+			try {
+				const request = causticRhsToDiffuseRequest(rhs, {
+					bytes: resident.resident.reservedBytes,
+					isLive: () => resident.resident.isLive(),
+				});
+				combinedOutcome = await d1.run(id, epoch, {
+					options: job.options,
+					reflectance: job.reflectance,
+					sources: job.sources,
+					receivers: [],
+					gatherRays: 0,
+					patches: true,
+					caustic: request,
+				});
+			} finally {
+				resident.resident.release();
+			}
+			if (combinedOutcome.status !== 'published') {
+				if (halted()) return cancelled();
+				return { status: 'superseded', epoch, reason: 'd1-superseded' };
+			}
+			const combinedResult = combinedOutcome.result as unknown as DiffuseResult;
+			const ordinary = ordinaryBaselineResult(combinedOutcome.result);
+			if (!ordinary) {
+				// Deterministic D1 non-injection is a retained refusal, not transient
+				// scheduling supersession: D1 omits the ordinary baseline whenever the
+				// caustic RHS is not injected (`off`/`withheld`). Classifying it as
+				// superseded would set retryAfter and stall edits that keep D1's serial.
+				if (combinedResult.caustic?.status === 'off')
+					return refuse('absent', combinedResult.caustic.reason ?? 'zero-caustic-rhs');
+				if (combinedResult.caustic?.status === 'withheld')
+					return refuse('withheld', combinedResult.caustic.reason ?? 'caustic-withheld');
+				return { status: 'superseded', epoch, reason: 'ordinary-baseline-unavailable' };
+			}
+			const coupled = buildCausticWorldReadback({
+				ordinary,
+				combined: combinedResult,
+				identity,
+			});
+			if (!coupled.ok) return refuse('withheld', `readback-${coupled.reason}`);
+			readback = coupled.readback;
+			combined = combinedResult;
+			capacityPeakCpuBytes = capacity.stats().peak.cpu;
+			phase('coupled-d1');
+			if (halted()) return cancelled();
 		}
-		const combined = combinedOutcome.result as unknown as DiffuseResult;
-		const ordinary = ordinaryBaselineResult(combinedOutcome.result);
-		if (!ordinary) return refuse('withheld', 'ordinary-baseline-unavailable');
-		const readback = buildCausticWorldReadback({ ordinary, combined, identity });
-		if (!readback.ok) return refuse('withheld', `readback-${readback.reason}`);
-		phase('coupled-d1');
-		if (halted()) return cancelled();
 
 		const candidate: CausticCandidatePayload = {
-			readback: readback.readback,
+			readback,
 			field,
 			mesh,
 			bindings: patchBindings,
 		};
-		const capacityStats = capacity.stats();
 		const memory: CausticMemoryReport = {
 			ledgerPeakLiveCpuBytes: ledger.peakLiveBytes.cpu,
 			ledgerPeakReservedCpuBytes: ledger.peakReservedBytes.cpu,
@@ -1110,15 +1212,15 @@ export async function produceCaustic(
 			graphAdjacencyBytes: 48 * mesh.faceLinks.length,
 			cgTemporaryBytes: 11 * leaves.length * 8,
 			fieldBytes: fieldBytes(field) * 2,
-			rhsResidentBytes: resident.resident.reservedBytes,
-			d1RetainedBytes: combined.work.memory?.retained ?? 0,
-			d1PeakBytes: combined.work.memory?.peak ?? 0,
+			rhsResidentBytes,
+			d1RetainedBytes: combined?.work.memory?.retained ?? 0,
+			d1PeakBytes: combined?.work.memory?.peak ?? 0,
 			transferBytesModeled: modeledTransferBytes(candidate),
-			capacityPeakCpuBytes: capacityStats.peak.cpu,
+			capacityPeakCpuBytes,
 			capacityCeilingCpuBytes: budget.cpuBytes,
 			denseQualificationMatrixBytes: 0,
 		};
-		if (combined.quality !== 'qualified') labels.add(`d1-${combined.quality}`);
+		if (combined && combined.quality !== 'qualified') labels.add(`d1-${combined.quality}`);
 		return {
 			status: 'published',
 			epoch,

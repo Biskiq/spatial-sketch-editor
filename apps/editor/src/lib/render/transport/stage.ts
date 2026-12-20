@@ -561,11 +561,16 @@ export function createG3Stage(options: G3StageOptions) {
 			if (key !== lastKey) {
 				lastKey = key;
 				lastChange = performance.now();
+				// A view change invalidates the scheduling record: returning to an earlier
+				// view (for example after an interaction burst) must schedule a new pass.
+				endedFor = '';
 			}
 			if (caustic) {
 				caustic.setView({ key, width: size[0], height: size[1] });
-				const request = settled && !stats.withheldReason ? (options.caustic?.read() ?? null) : null;
-				caustic.publish(request);
+				// Let the controller observe a D1 transition (it stops obsolete in-flight
+				// work and retains a verified product) while presentation fails closed.
+				const observed = stats.withheldReason ? null : (options.caustic?.read() ?? null);
+				caustic.publish(settled ? observed : null);
 				caustic.observeFrame();
 			}
 			const causticVersion = activeCaustic?.version ?? '';
@@ -585,7 +590,10 @@ export function createG3Stage(options: G3StageOptions) {
 				k.shading === shadingKey &&
 				k.sourcesKey === sourcesKey &&
 				k.caustic === causticVersion;
-			if (shown && !(valid(shown) && sameEpoch(shown.epoch, epoch))) hide();
+			if (shown && !(valid(shown) && sameEpoch(shown.epoch, epoch))) {
+				hide();
+				endedFor = '';
+			}
 			if (job && !valid(job)) abort();
 			if (!settled || !shading || job || (shown && valid(shown))) return;
 			const inputs =

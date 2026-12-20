@@ -109,7 +109,11 @@ The page checks and records that forcing actually took effect.
 `mounted.json` holds the full structured report, with all gates and failures, exact hardware
 classification (`contract.hardware`), git start/end provenance (`contract.provenance.git`),
 backend rows with `unresolved`/`withheldRatio`, owned-pixel p95/`previewGain`, camera
-projection probes, `mountedEpochFault`, `warningDiagnostics` and `webglCopyDiagnostics`. Each
+projection probes, `mountedEpochFault`, `warningDiagnostics` and `webglCopyDiagnostics`. Since
+WS4a each backend row also has `lifecycleObservations` (G3 owned/unresolved/withheldRatio,
+epoch, finality, labels and caustic controller state at `initial`, `noDielectric`, `skyEdit`,
+`interactionHidden`, `interactionSettled`) and `interaction.causticLifecycle` (burst deltas for
+caustic starts, reused outcomes, publications, withdrawals and receiver geometry cache). Each
 backend also writes:
 
 - `{backend}-contact-sheet.png` · selected live readbacks (graded, linear preview, G3 radiance
@@ -122,9 +126,11 @@ backend also writes:
   through sky edit);
 - `{backend}-telemetry-{stage,preview}.json` · post-burst telemetry window (burst B).
 
-`docs/qa/g4-stage-6b/evidence/` keeps the committed evidence bundle from the recorded M2
-run. It includes the full JSON reports, telemetry logs and selected images; larger
-scratch-run images can be left in the run directory.
+`docs/qa/g4-stage-6b/evidence/` keeps the committed WS0 baseline evidence bundle from the
+recorded M2 run. It includes the full JSON reports, telemetry logs and selected images; larger
+scratch-run images can be left in the run directory. `docs/qa/g4-stage-6b/evidence/ws4a/` keeps
+the WS4a M2 bundle (same layout), plus `ws4a-qualification.json`, `baseline-comparison.json`,
+the raw probe runs and `mounted-lifecycle-summary.json`.
 
 ## Reading the result
 
@@ -137,6 +143,15 @@ scratch-run images can be left in the run directory.
 - `backends[backend].interaction` records the burst frame intervals with telemetry off and
   on, presented frames, and whether a new final pass and overlay presentation arrived
   after the burst returned to the base pose.
+- `backends[backend].lifecycleObservations.*.g3` records Stage and Preview owned/unresolved
+  counts, `withheldRatio` (derived as unresolved / (owned + unresolved)), epoch currency,
+  finality, shown state and explicit labels at each lifecycle point. `.caustic` records the
+  Stage/Preview controller starts, publications, withheld outcomes, `reused`/`outcomeReused`,
+  retained outcome/product, route and dependency proof. WS4a gates require available finite
+  observations in the current epoch with labels, a final current post-burst observation, one
+  new dependency-keyed G4 update per accepted source change, and 0 G4 starts across the
+  interaction burst. These observations are evidence for WS1/WS7; they do not remove G3
+  withholding.
 - `backends[backend].initialSettle` and each `*Journey` record timing, overlay hide
   evidence, epoch-key changes and wrong-epoch presentation deltas.
 - `backends[backend].mountedEpochFault` is the negative control. On both Stage and Preview it
@@ -161,7 +176,42 @@ npx vitest run --mode arch apps/editor/tests/arch
 cd apps/editor && npx vitest run tests/e2e/g4-stage-6b/exhibition.test.ts
 ```
 
+## WS4a lifecycle and reuse checks
+
+Run the production worker-path qualification and the WS0 runner into the WS4a evidence directory
+from clean tracked source:
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts \
+  apps/editor/tests/e2e/g4-stage-6b/ws4a-run.ts docs/qa/g4-stage-6b/evidence/ws4a
+npx vite-node --config apps/editor/vitest.config.ts \
+  apps/editor/tests/e2e/g4-stage-6b/ws4a-baseline-probe.ts /tmp/ws4a-candidate-probe.json candidate
+docs/qa/g4-stage-6b/run-m2.sh docs/qa/g4-stage-6b/evidence/ws4a
+npx vitest run --mode fast \
+  apps/editor/tests/lib/render/g4/stage-6b-ws4a-dependencies.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws4a-lifecycle.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws3-production.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts
+```
+
+The pinned baseline probe also runs from a baseline `0d4d41312` worktree with the same probe
+file; keep runs alternating and record the medians in `baseline-comparison.json`. The
+qualification includes the explicit studio/no-D1 route, a real fog-only studio edit through the
+shared resolver (the shared key includes `fog=...`), studio transport rejection/crash holding
+fail-closed until a key change or capture re-acceptance, and repeated-frame/accepted-state
+restore/scrub journeys. The UI Save, Escape, Undo and Redo actions are not mounted in this
+harness; those journeys model the controller states through repeated frames, capture loss and
+re-accept, and source edits. The combined run covers WS3's merged resident generations as well
+as WS4a (PR #629 is reconciled on top of WS3 merge `455bdc395`). See
+[`ws4a-evidence.md`](ws4a-evidence.md) for the dependency model, measured results, WS3
+integration record and limitations.
+
 ## Known baseline conditions (WS0)
+
+WS4a fixes the `endedFor` post-burst defect: on the WS4a M2 evidence bundle
+(`evidence/ws4a/mounted.json`) 340/340 gates pass, the post-burst final pass and overlay
+presentation arrive on both backends, and G4 starts stay 0 across the interaction burst. The
+G3 withholding and dielectric/noDielectric refusal conditions below remain open (WS1/WS7).
 
 These are observed production behaviours that WS0 records rather than fixes:
 

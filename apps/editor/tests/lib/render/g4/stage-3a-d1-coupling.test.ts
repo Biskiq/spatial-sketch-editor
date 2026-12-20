@@ -510,7 +510,10 @@ describe('G4 Stage 3a single D1 solve coupling', () => {
 			expect(readback.readback.qualified).toBe(false);
 			expect(readback.readback.causticStatus).toBe('provisional');
 			expect(readback.readback.provenance.diagnosticOptIn).toBe(true);
-			expect(readback.readback.provenance.d1Certificate.quality).toBe('provisional');
+			const certificate = readback.readback.provenance.d1Certificate;
+			expect(certificate.kind).toBe('d1-physical');
+			if (certificate.kind === 'd1-physical')
+				expect(certificate.quality).toBe('provisional');
 		}
 	});
 

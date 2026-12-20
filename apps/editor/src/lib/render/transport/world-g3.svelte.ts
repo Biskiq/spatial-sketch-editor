@@ -11,15 +11,13 @@ import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/u
 import { useTask, useThrelte } from '@threlte/core';
 import { onDestroy } from 'svelte';
 import { Vector2, type Object3D } from 'three';
-import { participantReflectance, punctualSources } from '../diffuse/binding';
 import { tryUseCanvasRendererState } from '../renderer-context';
 import type { D1Settled } from '../skylight/bounce-d1';
 import type { Epoch } from '../optics/types';
 import type { TracePass } from './host';
 import type { CausticStageSource } from '../g4/publication-binding';
-import { participants } from '../skylight/participants';
-import { weatherScenes } from '../weather/playback';
 import { createG3Stage, type G3LightInputs, type TraceClient } from './stage';
+import { nonGeoRouteAvailable, resolveNonGeoLighting } from './non-geo-lighting';
 import type { TransportShadingMemo } from './shading';
 
 export function provideG3Stage(
@@ -51,27 +49,16 @@ export function provideG3Stage(
 		const d1 = settled();
 		if (d1) return d1;
 		if (!readSky) return null;
-		const sky = readSky();
-		if (sky !== null && isGeographicSky(sky)) return null;
-		if (sky !== null && sky.preset !== 'studio') return null;
-		const punctual = punctualSources(scene);
-		if (punctual.lights.length === 0) return null;
-		const fog = weatherScenes.get(scene)?.volumes;
-		const entries = participants(roots());
-		const refl = participantReflectance(entries);
-		const key = `non-geo#${punctual.key}#${JSON.stringify(fog ?? [])}#${refl.key}`;
-		if (key !== lastNonGeoKey || !cachedNonGeo) {
-			lastNonGeoKey = key;
+		if (!nonGeoRouteAvailable(readSky())) return null;
+		const lighting = resolveNonGeoLighting(scene, roots());
+		if (!lighting) return null;
+		if (lighting.key !== lastNonGeoKey || !cachedNonGeo) {
+			lastNonGeoKey = lighting.key;
 			cachedNonGeo = {
 				serial: --nonGeoSerial,
-				sources: {
-					sky: null,
-					fog,
-					lights: punctual.lights,
-					key: `non-geo#${punctual.key}`,
-				},
-				reflectance: refl.table,
-				labels: ['non-geographic-sources', ...punctual.labels],
+				sources: lighting.sources,
+				reflectance: lighting.reflectance,
+				labels: [...lighting.labels],
 				closure: false,
 			};
 		}
