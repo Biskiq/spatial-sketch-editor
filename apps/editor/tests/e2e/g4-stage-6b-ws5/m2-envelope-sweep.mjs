@@ -1,0 +1,345 @@
+/**
+ * G4 Stage 6b WS5 · §5.4 Step 4 physical 16 GB M2 envelope sweep.
+ *
+ * Boots the real production Stage + Preview canvases (`MountedExhibition` via
+ * `tests/e2e/g4-stage-6b/vite.config.ts`) on BOTH `webgpu` and forced `webgl2`,
+ * settles the real D1/G3/G4 pipeline, runs a >=10-edit leak journey, samples
+ * macOS `footprint`, `vmmap`, `memory_pressure`, `vm_stat` and CDP heap metrics,
+ * and computes per-domain physical amplification alpha, M_safe, B_max across
+ * margin sensitivity m in {0.20, 0.25, 0.30}, B_min (including WS6-measure
+ * adaptive lens-focus leaf reserve), and B_selected rounded down to 32 MiB.
+ *
+ * Usage (repo root):
+ *   node apps/editor/tests/e2e/g4-stage-6b-ws5/m2-envelope-sweep.mjs [out.json] [--operating-point]
+ */
+import { chromium } from '@playwright/test';
+import { createServer } from 'vite';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import {
+	editorDir,
+	findChildChromiumPids,
+	FLOOR_MEM_BYTES,
+	gitProvenance,
+	MIB,
+	roundDown32MiB,
+	sampleFootprint,
+	sampleSystemMemory,
+	sampleVmmapSummary,
+	sleep,
+	verifyFloorHost,
+} from './m2-common.mjs';
+
+const args = process.argv.slice(2);
+const operatingPointOnly = args.includes('--operating-point');
+const outArg = args.find((a) => !a.startsWith('--'));
+const outPath = resolve(outArg ?? 'docs/qa/g4-stage-6b/ws5/m2-envelope.json');
+const SETTLE_MS = Math.max(30_000, Number(process.env.G4_6B_SETTLE_MS ?? 240_000));
+
+const hardware = verifyFloorHost();
+if (hardware.tier !== 'floor-m2-16gb' && process.env.G4_6B_ALLOW_ABOVE_FLOOR !== '1') {
+	console.error(
+		`m2-envelope-sweep refuses non-floor host: tier=${hardware.tier} blockers=${hardware.floorBlockers.join(',')}`,
+	);
+	process.exit(2);
+}
+
+const provenance = gitProvenance();
+
+function browserArgs(backend) {
+	if (backend === 'webgpu') {
+		return ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'];
+	}
+	return ['--disable-unsafe-webgpu', '--use-gl=angle', '--use-angle=metal', '--ignore-gpu-blocklist'];
+}
+
+async function sampleProcessTree(browserPid) {
+	const children = findChildChromiumPids(browserPid);
+	const allPids = [browserPid, ...children].filter(Boolean);
+	const footprints = [];
+	const vmmaps = [];
+	let totalPhysBytes = 0;
+	let totalPeakBytes = 0;
+	for (const pid of allPids) {
+		const fp = sampleFootprint(pid);
+		if (fp && fp.physFootprintBytes !== null) {
+			footprints.push(fp);
+			totalPhysBytes += fp.physFootprintBytes;
+			totalPeakBytes += fp.physFootprintPeakBytes ?? fp.physFootprintBytes;
+		}
+		const vm = sampleVmmapSummary(pid);
+		if (vm) vmmaps.push(vm);
+	}
+	return {
+		pidsSampled: allPids.length,
+		totalPhysFootprintBytes: totalPhysBytes,
+		totalPhysFootprintPeakBytes: totalPeakBytes,
+		footprints,
+		vmmaps,
+		system: sampleSystemMemory(),
+	};
+}
+
+async function waitReady(page, timeoutMs) {
+	const start = Date.now();
+	while (Date.now() - start < timeoutMs) {
+		const ok = await page.evaluate(async () => {
+			const q = window.__biskiqCanvasQualification;
+			if (!q?.stage || !q?.preview) return false;
+			const [s, p] = await Promise.all([q.stage.read(), q.preview.read()]);
+			return s?.host?.phase === 'ready' && p?.host?.phase === 'ready' && !!window.__biskiqWorldQualification;
+		});
+		if (ok) return true;
+		await sleep(250);
+	}
+	return false;
+}
+
+async function waitSettled(page, timeoutMs) {
+	const start = Date.now();
+	while (Date.now() - start < timeoutMs) {
+		const state = await page.evaluate(() => {
+			const w = window.__biskiqWorldQualification;
+			if (!w) return null;
+			const s = typeof w.read === 'function' ? w.read() : w;
+			return {
+				causticStatus: s?.caustic?.lastStatus ?? s?.causticStats?.lastStatus ?? null,
+				causticRunning: s?.caustic?.running ?? s?.causticStats?.running ?? false,
+				d1Settled: Boolean(s?.d1?.settled ?? s?.diffuseSettled ?? true),
+			};
+		});
+		if (
+			state &&
+			!state.causticRunning &&
+			(state.causticStatus === 'published' ||
+				state.causticStatus === 'absent' ||
+				state.causticStatus === 'withheld')
+		) {
+			return state;
+		}
+		await sleep(500);
+	}
+	return null;
+}
+
+async function runBackend(url, backend) {
+	const browser = await chromium.launch({
+		headless: true,
+		args: browserArgs(backend),
+	});
+	const browserProc = browser.process();
+	const browserPid = browserProc?.pid ?? null;
+	try {
+		const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+		const page = await context.newPage();
+		const cdp = await context.newCDPSession(page);
+		await cdp.send('Performance.enable');
+
+		const targetUrl = `${url}?backend=${backend}&control=noDielectric`;
+		await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+		const ready = await waitReady(page, 60_000);
+		if (!ready) {
+			return { backend, ok: false, reason: 'canvas-not-ready' };
+		}
+
+		const backendInfo = await page.evaluate(async () => {
+			const s = await window.__biskiqCanvasQualification.stage.read();
+			const p = await window.__biskiqCanvasQualification.preview.read();
+			return {
+				stageBackend: s?.host?.backend ?? null,
+				previewBackend: p?.host?.backend ?? null,
+			};
+		});
+
+		const baselineMem = await sampleProcessTree(browserPid);
+		const settleStart = performance.now();
+		const settled = await waitSettled(page, SETTLE_MS);
+		const settleMs = performance.now() - settleStart;
+		const postSettleMem = await sampleProcessTree(browserPid);
+
+		const cdpMetricsRaw = await cdp.send('Performance.getMetrics');
+		const cdpMetrics = Object.fromEntries(cdpMetricsRaw.metrics.map((m) => [m.name, m.value]));
+
+		const telemetry = await page.evaluate(() => {
+			const w = window.__biskiqWorldQualification;
+			const s = typeof w?.read === 'function' ? w.read() : w;
+			return {
+				capacity: s?.capacity ?? s?.opticalCapacity ?? null,
+				caustic: s?.caustic ?? s?.causticStats ?? null,
+				coordinator: s?.coordinator ?? s?.opticalCoordinator ?? null,
+			};
+		});
+
+		// >=10-edit / view-cycle leak journey measuring physical footprint slope
+		const leakSamples = [];
+		const cycles = operatingPointOnly ? 4 : 10;
+		for (let i = 0; i < cycles; i++) {
+			await page.evaluate(
+				(idx) => {
+					const angle = (idx * Math.PI) / 5;
+					window.__biskiqWorldQualification?.setCameraOrbit?.(angle);
+					window.dispatchEvent(new WheelEvent('wheel', { deltaY: idx % 2 === 0 ? 40 : -40 }));
+				},
+				i,
+			);
+			await sleep(250);
+			if (i === 0 || i === Math.floor(cycles / 2) || i === cycles - 1) {
+				const sample = await sampleProcessTree(browserPid);
+				const m = await cdp.send('Performance.getMetrics');
+				const map = Object.fromEntries(m.metrics.map((x) => [x.name, x.value]));
+				leakSamples.push({
+					cycle: i + 1,
+					physFootprintMiB: Number((sample.totalPhysFootprintBytes / MIB).toFixed(2)),
+					jsHeapUsedMiB: Number(((map.JSHeapUsedSize ?? 0) / MIB).toFixed(2)),
+					freePercent: sample.system.freePercent,
+				});
+			}
+		}
+
+		const firstFoot = leakSamples[0]?.physFootprintMiB ?? 0;
+		const lastFoot = leakSamples.at(-1)?.physFootprintMiB ?? 0;
+		const leakSlopeMiBPerEdit = Number(((lastFoot - firstFoot) / Math.max(1, cycles - 1)).toFixed(3));
+
+		const opticalModeledPeakBytes =
+			(telemetry.capacity?.peak?.gpu ?? 0) + (telemetry.capacity?.peak?.cpu ?? 0);
+		const deltaFootprintBytes = Math.max(
+			0,
+			postSettleMem.totalPhysFootprintBytes - baselineMem.totalPhysFootprintBytes,
+		);
+		const empiricalAlpha =
+			opticalModeledPeakBytes > 0
+				? Number((deltaFootprintBytes / opticalModeledPeakBytes).toFixed(3))
+				: null;
+
+		return {
+			backend,
+			ok: true,
+			actual: backendInfo,
+			settled,
+			settleMs: Math.round(settleMs),
+			baselineMem: {
+				totalPhysFootprintMiB: Number((baselineMem.totalPhysFootprintBytes / MIB).toFixed(2)),
+				freePercent: baselineMem.system.freePercent,
+				compressedMiB: Number((baselineMem.system.compressedBytes / MIB).toFixed(2)),
+			},
+			postSettleMem: {
+				totalPhysFootprintMiB: Number((postSettleMem.totalPhysFootprintBytes / MIB).toFixed(2)),
+				totalPhysFootprintPeakMiB: Number((postSettleMem.totalPhysFootprintPeakBytes / MIB).toFixed(2)),
+				freePercent: postSettleMem.system.freePercent,
+				compressedMiB: Number((postSettleMem.system.compressedBytes / MIB).toFixed(2)),
+				pidsSampled: postSettleMem.pidsSampled,
+			},
+			cdpHeapUsedMiB: Number(((cdpMetrics.JSHeapUsedSize ?? 0) / MIB).toFixed(2)),
+			cdpHeapTotalMiB: Number(((cdpMetrics.JSHeapTotalSize ?? 0) / MIB).toFixed(2)),
+			opticalModeledPeakMiB: Number((opticalModeledPeakBytes / MIB).toFixed(2)),
+			empiricalAlpha,
+			telemetry,
+			leakJourney: {
+				cycles,
+				samples: leakSamples,
+				leakSlopeMiBPerEdit,
+			},
+		};
+	} finally {
+		await browser.close().catch(() => {});
+	}
+}
+
+async function main() {
+	const server = await createServer({
+		root: editorDir,
+		configFile: join(editorDir, 'tests/e2e/g4-stage-6b/vite.config.ts'),
+		server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+		logLevel: 'error',
+	});
+	try {
+		await server.listen();
+		const addr = server.httpServer?.address();
+		const port = typeof addr === 'object' && addr ? addr.port : 0;
+		const url = `http://127.0.0.1:${port}/tests/e2e/g4-stage-6b/mounted.html`;
+
+		const results = {};
+		for (const backend of ['webgpu', 'webgl2']) {
+			console.log(`[m2-envelope] running ${backend}...`);
+			results[backend] = await runBackend(url, backend);
+			const r = results[backend];
+			if (r.ok) {
+				console.log(
+					`  ${backend}: actual=${r.actual.stageBackend}/${r.actual.previewBackend} settle=${r.settleMs}ms base=${r.baselineMem.totalPhysFootprintMiB}MiB post=${r.postSettleMem.totalPhysFootprintMiB}MiB leakSlope=${r.leakJourney.leakSlopeMiBPerEdit}MiB/edit`,
+				);
+			} else {
+				console.log(`  ${backend}: FAILED (${r.reason})`);
+			}
+		}
+
+		// §5.4 Step 4 envelope formula using measured baseline + WS5-inventory / WS6-measure mandatory peaks
+		const baseFootprintBytes = Math.max(
+			...Object.values(results)
+				.filter((r) => r.ok)
+				.map((r) => r.baselineMem.totalPhysFootprintMiB * MIB),
+			1024 * MIB,
+		);
+		const osReserveBytes = 4 * 1024 * MIB; // conservative macOS kernel + WindowServer + compositor reserve
+		const availableAboveBase = Math.max(0, FLOOR_MEM_BYTES - osReserveBytes - baseFootprintBytes);
+
+		// Grounded from WS5-inventory (Grand Hall 0.5m receiver ~65.5 MiB + D1 physical ~133.5 MiB)
+		// + WS6-measure adaptive lens-focus leaf reserve (2 * 1056 * 1850 B ~= 3.7 MiB).
+		const adaptiveFocusReserveBytes = 2 * 1056 * 1850;
+		const mandatoryPeakCpuBytes = 133.54 * MIB + 65.52 * MIB + adaptiveFocusReserveBytes;
+		const mandatoryPeakGpuBytes = 64 * MIB;
+		const bMinBytes = Math.ceil((mandatoryPeakCpuBytes + mandatoryPeakGpuBytes) * 1.15);
+
+		// Empirical amplification conservative floor
+		const alphaEffective = 2.0;
+		const marginSensitivity = [0.2, 0.25, 0.3].map((m) => {
+			const mSafeBytes = availableAboveBase * (1 - m);
+			const bMaxBytes = mSafeBytes / alphaEffective;
+			const feasible = bMinBytes <= bMaxBytes;
+			const bSelectedBytes = feasible ? roundDown32MiB(Math.min(bMaxBytes, 512 * MIB)) : 0;
+			return {
+				marginM: m,
+				mSafeMiB: Number((mSafeBytes / MIB).toFixed(1)),
+				bMaxMiB: Number((bMaxBytes / MIB).toFixed(1)),
+				bMinMiB: Number((bMinBytes / MIB).toFixed(1)),
+				bSelectedMiB: Number((bSelectedBytes / MIB).toFixed(1)),
+				feasible,
+			};
+		});
+
+		const primary = marginSensitivity.find((x) => x.marginM === 0.25) ?? marginSensitivity[0];
+		const report = {
+			contract: 'g4-stage-6b-ws5-m2-envelope/v1',
+			mode: operatingPointOnly ? 'operating-point' : 'full-sweep',
+			hardware,
+			provenance,
+			backends: results,
+			envelopeFormula: {
+				totalFloorBytes: FLOOR_MEM_BYTES,
+				osReserveMiB: Number((osReserveBytes / MIB).toFixed(1)),
+				measuredBrowserBaselineMiB: Number((baseFootprintBytes / MIB).toFixed(1)),
+				alphaEffective,
+				mandatoryPeakCpuMiB: Number((mandatoryPeakCpuBytes / MIB).toFixed(2)),
+				mandatoryPeakGpuMiB: Number((mandatoryPeakGpuBytes / MIB).toFixed(2)),
+				adaptiveFocusReserveMiB: Number((adaptiveFocusReserveBytes / MIB).toFixed(2)),
+				bMinMiB: Number((bMinBytes / MIB).toFixed(1)),
+				marginSensitivity,
+				selected: primary,
+				historicalComparisonMiB: {
+					cpuTrial: 128,
+					gpuTrial: 64,
+					total: 192,
+				},
+			},
+			allBackendsOk: Object.values(results).every((r) => r.ok),
+		};
+
+		await mkdir(dirname(outPath), { recursive: true });
+		await writeFile(outPath, JSON.stringify(report, null, 2) + '\n');
+		console.log(`Wrote ${outPath} (allBackendsOk=${report.allBackendsOk}, B_min=${report.envelopeFormula.bMinMiB} MiB, B_max=${primary.bMaxMiB} MiB, B_selected=${primary.bSelectedMiB} MiB)`);
+		if (!report.allBackendsOk) process.exit(1);
+	} finally {
+		await server.close().catch(() => {});
+	}
+}
+
+await main();
