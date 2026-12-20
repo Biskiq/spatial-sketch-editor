@@ -10,6 +10,7 @@
  * moment is calibrated as h²/4 for a uniform 2D interior disk.
  */
 import { compareCodeUnits, freezeContract } from './contract';
+import type { SliceClock } from '../optics/cooperative';
 import type { ReceiverMesh } from './receiver-coverage';
 
 export type BandwidthMode = 'fixed' | 'feature-half' | 'feature' | 'amse';
@@ -272,6 +273,248 @@ export function createDefaultBandwidthPlan(
 			? { maxProjectionIterations: options.maxProjectionIterations }
 			: {}),
 	});
+}
+
+/**
+ * WS5/C20 cooperative adaptive bandwidth plan selection. Identical math and
+ * output to `selectAdaptiveBandwidths`, yielding across `clock` checkpoints.
+ */
+export async function selectAdaptiveBandwidthsCooperative(
+	cells: readonly BandwidthSeedCell[],
+	options: AdaptiveBandwidthOptions,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<BandwidthPlan | null> {
+	if (!(options.nRef > 0) || !Number.isFinite(options.nRef))
+		throw new Error('Bandwidth plan requires positive finite nRef.');
+	const ratioLimit = options.neighborRatioLimit ?? 2;
+	if (!(ratioLimit >= 1) || !Number.isFinite(ratioLimit))
+		throw new Error('Neighbor ratio limit must be finite and >= 1.');
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	const seeds = [...cells].sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	const radii = new Map<string, number>();
+	const floors = new Map<string, number>();
+	const ceilings = new Map<string, number>();
+	const unprojected = new Map<string, number>();
+	for (let i = 0; i < seeds.length; i++) {
+		if (i > 0 && i % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const seed = seeds[i]!;
+		if (seed.curvature !== undefined && (!Number.isFinite(seed.curvature) || seed.curvature < 0))
+			throw new Error(`Bandwidth curvature for ${seed.cellId} must be finite and nonnegative.`);
+		if (
+			seed.noiseVariance !== undefined &&
+			(!Number.isFinite(seed.noiseVariance) || seed.noiseVariance < 0)
+		)
+			throw new Error(`Bandwidth noiseVariance for ${seed.cellId} must be finite and nonnegative.`);
+		const computed = logisticRadius(seed, options);
+		if (
+			!(computed.floor > 0) ||
+			!(computed.ceiling >= computed.floor) ||
+			!Number.isFinite(computed.floor) ||
+			!Number.isFinite(computed.ceiling) ||
+			!Number.isFinite(computed.raw)
+		)
+			throw new Error('Bandwidth bounds must be finite with 0 < floor <= ceiling.');
+		const clamped = Math.max(computed.floor, Math.min(computed.ceiling, computed.raw));
+		radii.set(seed.cellId, clamped);
+		floors.set(seed.cellId, computed.floor);
+		ceilings.set(seed.cellId, computed.ceiling);
+		unprojected.set(seed.cellId, clamped);
+	}
+	const adjacency = new Map<string, Set<string>>();
+	const addEdge = (a: string, b: string): void => {
+		if (a === b) return;
+		if (!radii.has(a) || !radii.has(b)) return;
+		const left = a <= b ? a : b;
+		const right = a <= b ? b : a;
+		const setLeft = adjacency.get(left) ?? new Set<string>();
+		setLeft.add(right);
+		adjacency.set(left, setLeft);
+		const setRight = adjacency.get(right) ?? new Set<string>();
+		setRight.add(left);
+		adjacency.set(right, setRight);
+	};
+	if (options.neighbors) {
+		let idx = 0;
+		for (const [cellId, neighbors] of Object.entries(options.neighbors)) {
+			if (
+				idx > 0 &&
+				idx % 256 === 0 &&
+				clock.shouldYield() &&
+				!(await clock.checkpoint(shouldStop))
+			)
+				return null;
+			idx++;
+			for (const neighborId of neighbors) addEdge(cellId, neighborId);
+		}
+	} else {
+		for (let i = 0; i < seeds.length; i++) {
+			if (i > 0 && i % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const seed = seeds[i]!;
+			for (const neighborId of seed.neighborIds ?? []) addEdge(seed.cellId, neighborId);
+		}
+	}
+	const edges: [string, string][] = [];
+	let adjIdx = 0;
+	for (const [a, neighbors] of adjacency) {
+		if (
+			adjIdx > 0 &&
+			adjIdx % 256 === 0 &&
+			clock.shouldYield() &&
+			!(await clock.checkpoint(shouldStop))
+		)
+			return null;
+		adjIdx++;
+		for (const b of neighbors) if (a < b) edges.push([a, b]);
+	}
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	edges.sort((a, b) => compareCodeUnits(a[0], b[0]) || compareCodeUnits(a[1], b[1]));
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	const logLimit = Math.log(ratioLimit);
+	const maxIterations = options.maxProjectionIterations ?? 64;
+	const minLog = new Map<string, number>();
+	const maxLog = new Map<string, number>();
+	for (let i = 0; i < seeds.length; i++) {
+		if (i > 0 && i % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const seed = seeds[i]!;
+		const floor = floors.get(seed.cellId)!;
+		const ceiling = ceilings.get(seed.cellId)!;
+		minLog.set(seed.cellId, Math.log(Math.max(floor, 1e-12)));
+		maxLog.set(seed.cellId, Math.log(Math.max(ceiling, 1e-12)));
+	}
+	let iterations = 0;
+	for (; iterations < maxIterations; iterations++) {
+		for (let ei = 0; ei < edges.length; ei++) {
+			if (ei > 0 && ei % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const [a, b] = edges[ei]!;
+			const la = Math.log(radii.get(a)!);
+			const lb = Math.log(radii.get(b)!);
+			const diff = la - lb;
+			const violation = Math.abs(diff) - logLimit;
+			if (violation > 1e-12) {
+				const excess = violation / 2;
+				const nextA = diff > 0 ? la - excess : la + excess;
+				const nextB = diff > 0 ? lb + excess : lb - excess;
+				radii.set(a, Math.exp(Math.max(minLog.get(a)!, Math.min(maxLog.get(a)!, nextA))));
+				radii.set(b, Math.exp(Math.max(minLog.get(b)!, Math.min(maxLog.get(b)!, nextB))));
+			}
+		}
+		for (let i = 0; i < seeds.length; i++) {
+			if (i > 0 && i % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const id = seeds[i]!.cellId;
+			radii.set(
+				id,
+				Math.exp(Math.max(minLog.get(id)!, Math.min(maxLog.get(id)!, Math.log(radii.get(id)!)))),
+			);
+		}
+		let maxViolation = 0;
+		for (let ei = 0; ei < edges.length; ei++) {
+			if (ei > 0 && ei % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const [a, b] = edges[ei]!;
+			const currentViolation =
+				Math.abs(Math.log(radii.get(a)!) - Math.log(radii.get(b)!)) - logLimit;
+			if (currentViolation > maxViolation) maxViolation = currentViolation;
+		}
+		if (maxViolation <= 1e-10) {
+			iterations++;
+			break;
+		}
+	}
+	let finalViolation = 0;
+	for (let ei = 0; ei < edges.length; ei++) {
+		if (ei > 0 && ei % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const [a, b] = edges[ei]!;
+		finalViolation = Math.max(
+			finalViolation,
+			Math.abs(Math.log(radii.get(a)!) - Math.log(radii.get(b)!)) - logLimit,
+		);
+	}
+	const projectionConverged = finalViolation <= 1e-7;
+	const planCells: BandwidthPlanCell[] = new Array(seeds.length);
+	for (let i = 0; i < seeds.length; i++) {
+		if (i > 0 && i % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const seed = seeds[i]!;
+		const initialRadiusM = radii.get(seed.cellId)!;
+		const initialSupportAreaM2 = Math.PI * initialRadiusM * initialRadiusM;
+		planCells[i] = Object.freeze({
+			cellId: seed.cellId,
+			areaM2: seed.areaM2,
+			unprojectedRadiusM: unprojected.get(seed.cellId)!,
+			initialRadiusM,
+			initialSupportAreaM2,
+			floorRadiusM: floors.get(seed.cellId)!,
+			ceilingRadiusM: ceilings.get(seed.cellId)!,
+			achievedSecondMomentM2: (initialRadiusM * initialRadiusM) / 4,
+			projectedByNeighborLimit: Math.abs(initialRadiusM - unprojected.get(seed.cellId)!) > 1e-9,
+		});
+	}
+	return Object.freeze({
+		contract: 'g4-bandwidth-plan/v1',
+		mode: options.mode,
+		nRef: options.nRef,
+		neighborRatioLimit: ratioLimit,
+		projectionIterations: iterations,
+		projectionConverged,
+		cells: Object.freeze(planCells),
+	});
+}
+
+export async function createDefaultBandwidthPlanCooperative(
+	mesh: ReceiverMesh,
+	options: Partial<AdaptiveBandwidthOptions> & {
+		readonly curvatureByCell?: Readonly<Record<string, number>>;
+		readonly noiseVarianceByCell?: Readonly<Record<string, number>>;
+		readonly featureScaleByCell?: Readonly<Record<string, number>>;
+	},
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<BandwidthPlan | null> {
+	const seeds: BandwidthSeedCell[] = [];
+	for (let i = 0; i < mesh.cells.length; i++) {
+		if (i > 0 && i % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const cell = mesh.cells[i]!;
+		if (!cell.isLeaf) continue;
+		seeds.push({
+			cellId: cell.cellId,
+			areaM2: cell.coveredAreaM2,
+			cellResolutionM: Math.sqrt(Math.max(cell.coveredAreaM2, 1e-30)),
+			curvature: options.curvatureByCell?.[cell.cellId] ?? 0,
+			noiseVariance: options.noiseVarianceByCell?.[cell.cellId] ?? 0,
+			featureScaleM: options.featureScaleByCell?.[cell.cellId] ?? 2 * Math.sqrt(cell.coveredAreaM2),
+			neighborIds: mesh.neighbors[cell.cellId] ?? [],
+		});
+	}
+	return selectAdaptiveBandwidthsCooperative(
+		seeds,
+		{
+			mode: options.mode ?? 'feature-half',
+			nRef: options.nRef ?? 1000,
+			...(options.fixedRadiusM !== undefined ? { fixedRadiusM: options.fixedRadiusM } : {}),
+			...(options.featureFraction !== undefined
+				? { featureFraction: options.featureFraction }
+				: {}),
+			...(options.floorRadiusM !== undefined ? { floorRadiusM: options.floorRadiusM } : {}),
+			...(options.ceilingRadiusM !== undefined ? { ceilingRadiusM: options.ceilingRadiusM } : {}),
+			...(options.neighborRatioLimit !== undefined
+				? { neighborRatioLimit: options.neighborRatioLimit }
+				: {}),
+			...(options.maxProjectionIterations !== undefined
+				? { maxProjectionIterations: options.maxProjectionIterations }
+				: {}),
+		},
+		clock,
+		shouldStop,
+	);
 }
 
 const BANDWIDTH_CELL_INDEX = new WeakMap<BandwidthPlan, Map<string, BandwidthPlanCell>>();

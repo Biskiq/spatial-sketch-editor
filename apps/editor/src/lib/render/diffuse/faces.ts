@@ -4,6 +4,7 @@
  */
 import type { Vec3 } from '../atmosphere/types';
 import type { BuiltOccurrence } from '../optics/scene';
+import type { SliceClock } from '../optics/cooperative';
 
 const WELD = 1e6;
 
@@ -124,5 +125,62 @@ export function closedSolid(occurrence: BuiltOccurrence): {
 	all.forEach((f, i) => {
 		solid.set([...f.a, ...f.b, ...f.c, ...f.n], i * 12);
 	});
+	return { closed: true, solid };
+}
+
+/** Cooperative variant of `closedSolid` (WS5/C18) yielding across `clock` budgets. */
+export async function closedSolidCooperative(
+	occurrence: BuiltOccurrence,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<{ closed: boolean; solid: SolidFaces | null } | null> {
+	const no = { closed: false, solid: null };
+	const sides = new Set<number>();
+	for (const { range } of occurrence.mesh.ranges) {
+		const material = occurrence.materials[range.materialIndex];
+		if (!material || material.surface.kind !== 'opaque' || material.side === 2) return no;
+		sides.add(material.side);
+	}
+	if (sides.size !== 1) return no;
+	const all: Face[] = [];
+	const edges = new Map<string, number>();
+	const welded = new Map<string, number>();
+	let triangles = 0;
+	for (let r = 0; r < occurrence.mesh.ranges.length; r++) {
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+		const rangeFaces = worldFaces(occurrence, r, welded);
+		for (let fi = 0; fi < rangeFaces.length; fi++) {
+			if (fi > 0 && fi % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const face = rangeFaces[fi];
+			if (!face) continue;
+			triangles++;
+			all.push(face);
+			const [a, b, c] = face.ids;
+			for (const [p, q] of [
+				[a, b],
+				[b, c],
+				[c, a],
+			] as const)
+				edges.set(`${p}>${q}`, (edges.get(`${p}>${q}`) ?? 0) + 1);
+		}
+	}
+	if (!triangles) return no;
+	let edgeCount = 0;
+	for (const [edge, count] of edges) {
+		edgeCount += 1;
+		if (edgeCount % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const [p, q] = edge.split('>');
+		if (count !== 1 || edges.get(`${q}>${p}`) !== 1) return no;
+	}
+	if (sides.has(1)) return { closed: true, solid: null };
+	const solid = new Float64Array(all.length * 12);
+	for (let i = 0; i < all.length; i++) {
+		if (i > 0 && i % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const f = all[i]!;
+		solid.set([...f.a, ...f.b, ...f.c, ...f.n], i * 12);
+	}
 	return { closed: true, solid };
 }

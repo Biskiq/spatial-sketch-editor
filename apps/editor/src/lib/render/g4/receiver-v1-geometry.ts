@@ -14,10 +14,21 @@
  * and a non-identity transform is rejected.
  */
 import type { Vec3 } from '../atmosphere/types';
-import { contactSplit, solidOf, touchingSolids, type Solid } from '../diffuse/contact';
-import { occurrencePatches, type PatchGeometry } from '../diffuse/patches';
+import {
+	contactSplit,
+	solidOf,
+	solidOfCooperative,
+	touchingSolids,
+	type Solid,
+} from '../diffuse/contact';
+import {
+	occurrencePatches,
+	occurrencePatchesCooperative,
+	type PatchGeometry,
+} from '../diffuse/patches';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { OpticalMaterial } from '../optics/types';
+import type { SliceClock } from '../optics/cooperative';
 import {
 	encodeCanonicalTuple,
 	freezeContract,
@@ -35,7 +46,9 @@ import {
 } from './chart-geometry';
 import {
 	createReceiverMesh,
+	createReceiverMeshCooperative,
 	plainDataAccountedBytes,
+	plainDataAccountedBytesCooperative,
 	type CoverageQuadrantClass,
 	type ReceiverBounds,
 	type ReceiverLeafSpec,
@@ -784,6 +797,12 @@ export function buildV1ReceiverGeometry(
 						? subdivideRect(bounds, cellSize)
 						: subdivideLeaf(bounds, projected.polygons, cellSize);
 					if (children.length === 0) continue;
+					if (cells.length + children.length > maxLeaves)
+						return {
+							ok: false,
+							reason: 'receiver-leaf-budget-exceeded',
+							message: `Receiver geometry needs more than ${maxLeaves} leaves at ${cellSize} m.`,
+						};
 					const childSpecs: ReceiverLeafSpec[] = [];
 					for (const child of children) {
 						// A `subdivideRect` child is already proven full by its parent. A
@@ -932,6 +951,375 @@ export function buildV1ReceiverGeometry(
 		leafPatchKeys: Object.freeze(leafPatchKeys),
 	};
 	const accountedBytes = plainDataAccountedBytes(result);
+	return {
+		...result,
+		wrapperAccountedBytes: Math.max(0, accountedBytes - built.mesh.estimatedBytes),
+		accountedBytes,
+	};
+}
+
+function cancelledV1Geometry(): V1ReceiverGeometryResult {
+	return { ok: false, reason: 'cancelled', message: 'Receiver geometry build cancelled.' };
+}
+
+/**
+ * WS5/C20 cooperative V1 receiver geometry build. Genuine 4-stage cursor
+ * slicing (occurrence patches, contact split/projection/subdivision,
+ * `createReceiverMeshCooperative`, and finalization) producing byte-identical
+ * topology, digests, areas and accounted bytes to `buildV1ReceiverGeometry`.
+ */
+export async function buildV1ReceiverGeometryCooperative(
+	options: V1ReceiverGeometryOptions,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<V1ReceiverGeometryResult> {
+	if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
+	const { scene } = options;
+	const patchSize = options.patchSizeM ?? 0.5;
+	const maxDepth = options.maxQuadratureDepth ?? 6;
+	const cellSize = options.cellSizeM;
+	const maxLeaves = options.maxLeaves ?? Number.POSITIVE_INFINITY;
+	if (!(patchSize > 0) || !Number.isFinite(patchSize))
+		return {
+			ok: false,
+			reason: 'invalid-patch-size',
+			message: 'V1 receiver geometry patchSizeM must be positive and finite.',
+		};
+	if (cellSize !== undefined && (!(cellSize > 0) || !Number.isFinite(cellSize)))
+		return {
+			ok: false,
+			reason: 'invalid-cell-size',
+			message: 'V1 receiver geometry cellSizeM must be positive and finite.',
+		};
+	const selectedPaths = options.occurrencePaths ? new Set(options.occurrencePaths) : null;
+	const entries = [...scene.occurrences.entries()]
+		.filter(([path]) => selectedPaths === null || selectedPaths.has(path))
+		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	if (entries.length === 0)
+		return {
+			ok: false,
+			reason: 'empty-scene',
+			message: 'No selected V1 occurrences are available for receiver geometry.',
+		};
+	// Stage 1: cooperative occurrence patch & solid extraction.
+	const patchesByPath = new Map<string, ReturnType<typeof occurrencePatches>>();
+	const solids: Solid[] = [];
+	for (const [path, occurrence] of entries) {
+		const patches = await occurrencePatchesCooperative(occurrence, patchSize, clock, shouldStop);
+		if (patches === null) return cancelledV1Geometry();
+		patchesByPath.set(path, patches);
+		if (patches.solid) {
+			const solid = await solidOfCooperative(path, patches.solid, clock, shouldStop);
+			if (solid === null) return cancelledV1Geometry();
+			solids.push(solid);
+		}
+		if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
+	}
+	// Stage 2: contact split, projection & leaf subdivision.
+	const cells: ReceiverLeafSpec[] = [];
+	const summaries: V1OccurrenceGeometrySummary[] = [];
+	const patchBindings: V1PatchChartBinding[] = [];
+	const basePatchKeys = new Map<string, string>();
+	const chartObjectByChartId = new Map<
+		string,
+		{ readonly kind: 's1-chart'; readonly chartId: string }
+	>();
+	const chartKeyByChartId = new Map<string, string>();
+	let leafSerial = 0;
+	let patchesProcessed = 0;
+	for (const [path, occurrence] of entries) {
+		const patches = patchesByPath.get(path)!;
+		const domainKey = `v1-domain:${path}`;
+		const parity: 1 | -1 = occurrence.parity;
+		const determinantSign: 1 | -1 = occurrence.world.determinant() < 0 ? -1 : 1;
+		const sides = new Set<'front' | 'back'>();
+		const barrierGroups = new Set<string>();
+		const chartPlaneGroups = new Map<'front' | 'back', ChartPlaneGroup[]>();
+		let patchCount = 0;
+		let contactCutCount = 0;
+		let alphaMaskedCellCount = 0;
+		let coveredAreaM2 = 0;
+		for (const patch of patches.patches) {
+			patchesProcessed += 1;
+			if (
+				patchesProcessed > 1 &&
+				(patchesProcessed % 4 === 0 || clock.shouldYield()) &&
+				!(await clock.checkpoint(shouldStop))
+			)
+				return cancelledV1Geometry();
+			const materialIndex = occurrence.mesh.ranges[patch.range]?.range.materialIndex;
+			const material = materialIndex !== undefined ? occurrence.materials[materialIndex] : null;
+			if (!material || material.surface.kind !== 'opaque') continue;
+			const touching = touchingSolids(patch, solids);
+			const split = touching.length > 0 ? contactSplit(patch, touching) : null;
+			const pieces = split ? split.patches : [patch];
+			if (split) contactCutCount += 1;
+			for (let pi = 0; pi < pieces.length; pi++) {
+				if (pi > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+					return cancelledV1Geometry();
+				const piece = pieces[pi]!;
+				patchCount += 1;
+				const sideName = piece.side === 0 ? 'front' : 'back';
+				sides.add(sideName);
+				let planeGroups = chartPlaneGroups.get(sideName);
+				if (!planeGroups) {
+					planeGroups = [];
+					chartPlaneGroups.set(sideName, planeGroups);
+				}
+				const planeGroup = chartPlaneGroup(piece, parity, path, sideName, planeGroups);
+				const frame = planeGroup.frame;
+				const projected = projectedTriangles(piece, frame);
+				if (projected.polygons.length === 0 || !(projected.area > 1e-12)) continue;
+				const bounds = projected.bounds;
+				const boundsArea = (bounds.uMax - bounds.uMin) * (bounds.vMax - bounds.vMin);
+				if (!(boundsArea > 0)) continue;
+				const chartId = planeGroup.chartId;
+				const component = `v1-comp:${path}:${sideName}:p${parity}`;
+				const barrierGroup = encodeCanonicalTuple([
+					'g4-v1-barrier/v1',
+					path,
+					sideName,
+					component,
+					String(parity),
+				]);
+				barrierGroups.add(barrierGroup);
+				let chart = chartObjectByChartId.get(chartId);
+				if (!chart) {
+					chart = { kind: 's1-chart' as const, chartId };
+					chartObjectByChartId.set(chartId, chart);
+				}
+				let chartKey = chartKeyByChartId.get(chartId);
+				if (!chartKey) {
+					chartKey = encodeCanonicalTuple([
+						domainKey,
+						path,
+						sideName,
+						component,
+						's1-chart',
+						chartId,
+					]);
+					chartKeyByChartId.set(chartId, chartKey);
+				}
+				const leafId = `v1-cell-${leafSerial++}`;
+				const alphaMasked = material.coverage !== null;
+				const fullRectBounds =
+					!alphaMasked && coversFullRect(projected.polygons, projected.area, boundsArea);
+				let coveredArea = projected.area;
+				let supportError = 0;
+				let spec: ReceiverLeafSpec;
+				if (alphaMasked) {
+					const classify = (rect: ReceiverBounds) =>
+						classifyAlphaRect(
+							rect,
+							frame,
+							projected.polygons,
+							occurrence,
+							material,
+							materialIndex!,
+						);
+					const measured = measureQuadrature(bounds, classify, maxDepth);
+					if (!(measured.coveredAreaM2 > 1e-12)) continue;
+					coveredArea = measured.coveredAreaM2;
+					supportError = measured.errorM2;
+					alphaMaskedCellCount += 1;
+					spec = {
+						leaf: {
+							leafId,
+							domainKey,
+							occurrencePath: path,
+							meshRevision: occurrence.record.mesh,
+							side: sideName,
+							component,
+							chart,
+							bounds,
+							geometricAreaM2: boundsArea,
+							coveredAreaM2: coveredArea,
+							supportErrorM2: supportError,
+							coverageStatus: 'supported',
+						},
+						chartKey,
+						chartAreaScaleM2: 1,
+						boundedQuadrature: { classify, maxDepth },
+						barrierGroup,
+					};
+				} else if (cellSize !== undefined) {
+					leafSerial -= 1;
+					const children = fullRectBounds
+						? subdivideRect(bounds, cellSize)
+						: subdivideLeaf(bounds, projected.polygons, cellSize);
+					if (children.length === 0) continue;
+					if (cells.length + children.length > maxLeaves)
+						return {
+							ok: false,
+							reason: 'receiver-leaf-budget-exceeded',
+							message: `Receiver geometry needs more than ${maxLeaves} leaves at ${cellSize} m.`,
+						};
+					const childSpecs: ReceiverLeafSpec[] = [];
+					for (let ci = 0; ci < children.length; ci++) {
+						if (
+							ci > 0 &&
+							(ci % 64 === 0 || clock.shouldYield()) &&
+							!(await clock.checkpoint(shouldStop))
+						)
+							return cancelledV1Geometry();
+						const child = children[ci]!;
+						const fullChild =
+							child.polygons === undefined ||
+							coversFullRect(child.polygons, child.area, child.boundsArea);
+						childSpecs.push({
+							leaf: {
+								leafId: `v1-cell-${leafSerial++}`,
+								domainKey,
+								occurrencePath: path,
+								meshRevision: occurrence.record.mesh,
+								side: sideName,
+								component,
+								chart,
+								bounds: child.bounds,
+								geometricAreaM2: child.boundsArea,
+								coveredAreaM2: child.area,
+								supportErrorM2: 0,
+								coverageStatus: 'supported',
+							},
+							chartKey,
+							chartAreaScaleM2: 1,
+							...(child.polygons !== undefined && !fullChild
+								? { coveragePolygons: child.polygons }
+								: {}),
+							barrierGroup,
+						});
+					}
+					cells.push(...childSpecs);
+					for (const child of childSpecs) basePatchKeys.set(child.leaf.leafId, piece.key);
+					if (cells.length > maxLeaves)
+						return {
+							ok: false,
+							reason: 'receiver-leaf-budget-exceeded',
+							message: `Receiver geometry needs more than ${maxLeaves} leaves at ${cellSize} m.`,
+						};
+					spec = childSpecs[0]!;
+				} else {
+					spec = {
+						leaf: {
+							leafId,
+							domainKey,
+							occurrencePath: path,
+							meshRevision: occurrence.record.mesh,
+							side: sideName,
+							component,
+							chart,
+							bounds,
+							geometricAreaM2: boundsArea,
+							coveredAreaM2: coveredArea,
+							supportErrorM2: 0,
+							coverageStatus: 'supported',
+						},
+						chartKey,
+						chartAreaScaleM2: 1,
+						...(fullRectBounds ? {} : { coveragePolygons: projected.polygons }),
+						barrierGroup,
+					};
+				}
+				if (alphaMasked || cellSize === undefined) {
+					cells.push(spec);
+					basePatchKeys.set(spec.leaf.leafId, piece.key);
+					if (cells.length > maxLeaves)
+						return {
+							ok: false,
+							reason: 'receiver-leaf-budget-exceeded',
+							message: `Receiver geometry needs more than ${maxLeaves} leaves.`,
+						};
+				}
+				patchBindings.push({
+					patchKey: piece.key,
+					path,
+					range: piece.range,
+					side: piece.side,
+					parity,
+					material: material.id,
+					chartId,
+					chartKey,
+					component,
+					barrierGroup,
+					chartAreaScaleM2: 1,
+					area: projected.area,
+					triangles: Array.from(piece.triangles),
+					frame: {
+						origin: [frame.origin[0], frame.origin[1], frame.origin[2]],
+						uAxis: [frame.uAxis[0], frame.uAxis[1], frame.uAxis[2]],
+						vAxis: [frame.vAxis[0], frame.vAxis[1], frame.vAxis[2]],
+						normal: [frame.normal[0], frame.normal[1], frame.normal[2]],
+						parity: frame.parity,
+					},
+				});
+				coveredAreaM2 += coveredArea;
+			}
+		}
+		summaries.push(
+			freezeContract({
+				path,
+				parity,
+				determinantSign,
+				sides: [...sides].sort(),
+				patchCount,
+				contactCutCount,
+				alphaMaskedCellCount,
+				coveredAreaM2,
+				barrierGroups: [...barrierGroups].sort(),
+			}),
+		);
+	}
+	if (cells.length === 0)
+		return {
+			ok: false,
+			reason: 'no-receiver-cells',
+			message: 'V1 geometry produced no supported receiver cells.',
+		};
+	// Stage 3: cooperative receiver mesh construction.
+	const built = await createReceiverMeshCooperative(
+		{
+			partitionGeneration: options.partitionGeneration,
+			coverageRevision: options.coverageRevision,
+			contactRevision: options.contactRevision,
+			cells,
+			provedSeams: [],
+		},
+		clock,
+		shouldStop,
+	);
+	if (!built.ok)
+		return {
+			ok: false,
+			reason: built.reason,
+			message: built.message,
+		};
+	// Stage 4: leafPatchKeys, freeze and byte accounting.
+	if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
+	const leafPatchKeys: Record<string, string> = {};
+	for (let i = 0; i < built.mesh.cells.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop)))
+			return cancelledV1Geometry();
+		const cell = built.mesh.cells[i]!;
+		if (cell.isLeaf) leafPatchKeys[cell.cellId] = basePatchKeys.get(cell.baseCellId)!;
+	}
+	for (let i = 0; i < patchBindings.length; i++) {
+		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return cancelledV1Geometry();
+		if (!Object.isFrozen(patchBindings[i])) freezeOwned(patchBindings[i]);
+	}
+	Object.freeze(patchBindings);
+	const result = {
+		ok: true as const,
+		mesh: built.mesh,
+		occurrences: freezeContract(summaries),
+		solids: freezeContract(solids.map((solid) => solid.path).sort()),
+		seamPolicy: V1_SEAM_POLICY,
+		patchBindings,
+		leafPatchKeys: Object.freeze(leafPatchKeys),
+	};
+	if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
+	const accountedBytes = await plainDataAccountedBytesCooperative(result, clock, shouldStop);
+	if (accountedBytes === null) return cancelledV1Geometry();
 	return {
 		...result,
 		wrapperAccountedBytes: Math.max(0, accountedBytes - built.mesh.estimatedBytes),

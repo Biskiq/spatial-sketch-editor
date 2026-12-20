@@ -188,6 +188,18 @@
 		rendererState.opticalCoordinator?.noteInput();
 	}
 
+	function notePointerMove(event: PointerEvent): void {
+		noteInput();
+		if (event.buttons !== 0) {
+			rendererState.opticalCoordinator?.noteNavigation();
+		}
+	}
+
+	function noteWheel(): void {
+		noteInput();
+		rendererState.opticalCoordinator?.noteNavigation();
+	}
+
 	if (import.meta.env.DEV) {
 		// Read-only qualification view of this host's lifecycle and presentation counters.
 		const hostRead = () => ({
@@ -243,8 +255,8 @@
 	data-backend={snapshot.backend ?? ''}
 	style:--canvas-placeholder={placeholder ?? '#e9ebe6'}
 	onpointerdown={noteInput}
-	onpointermove={noteInput}
-	onwheel={noteInput}
+	onpointermove={notePointerMove}
+	onwheel={noteWheel}
 	onkeydown={noteInput}
 >
 	{#if unavailable}

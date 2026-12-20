@@ -15,6 +15,7 @@ import {
 } from '$lib/render/g4/caustic-controller';
 import type { CausticJob, CausticOutcome } from '$lib/render/g4/caustic-producer';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
+import { yieldCooperative } from '$lib/render/optics/yield';
 import { Group, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { SceneWorker, setup, until } from './stage-6a-worker-harness';
 
@@ -101,7 +102,7 @@ describe('Stage 6a production integration (real worker host)', () => {
 			for (let i = 0; i < 4; i++) {
 				state.mirrorMaterial.roughness = i % 2 === 0 ? 0.05 : 0.1;
 				state.frame();
-				await new Promise((resolve) => setTimeout(resolve, 3));
+				await yieldCooperative();
 			}
 			const lastKey = state.controller.stats().key;
 			await until(() => !state.controller.stats().running, 'settled after rapid edits');
@@ -422,7 +423,7 @@ describe('Stage 6a production integration (real worker host)', () => {
 			// and supersede job 2 with job 3 while job 2 is waiting on job 1's settlement.
 			state.mirrorMaterial.roughness = 0.02;
 			state.frame();
-			await new Promise((resolve) => setTimeout(resolve, 10));
+			await yieldCooperative();
 			state.mirrorMaterial.roughness = 0.04;
 			state.frame();
 			state.mirrorMaterial.roughness = 0.06;

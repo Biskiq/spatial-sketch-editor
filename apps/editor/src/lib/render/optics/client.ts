@@ -13,16 +13,21 @@ import {
 import { createBoundedWorkerClient, type BoundedWorkerLike } from './bounded-worker';
 import { MAX_BOUNDED_PAGE_BYTES, type BoundedHandle, type ProductToken } from './bounded-protocol';
 import { decodePayload, encodePackedPayload, encodeReferencePayload } from './payload';
+import type { CapacityLease, OpticalCapacity } from './capacity';
 import {
 	SCENE_MANIFEST_VERSION,
 	SCENE_PAGE_RANGE,
 	SCENE_RECIPES,
+	type CausticCapacitySync,
 	type CausticGenerationInput,
 	type CausticGenerationOutput,
+	type CausticStatusInput,
+	type CausticStatusOutput,
+	type CausticWorkerStatus,
 	type QueryOutput,
 	type SolidTableOutput,
 } from './scene-recipes';
-import { planMeshUploads } from './upload-batches';
+import { planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
 import {
 	sameEpoch,
 	uncertainty,
@@ -74,6 +79,7 @@ export function createWorldOpticalQueries(
 	coordinator?: OpticalCoordinator,
 	spawnWorker: () => Worker = () =>
 		new Worker(new URL('./scene.worker.ts', import.meta.url), { type: 'module' }),
+	capacity?: OpticalCapacity,
 ) {
 	const capture = createOpticalCapture();
 	const project = 'world:' + ++nextWorldScope;
@@ -93,6 +99,47 @@ export function createWorldOpticalQueries(
 	let peakUploadBatchBytes = 0;
 	let peakMeshUploadBytes = 0;
 	let discardedUploads = 0;
+	/** Main-thread committed-optical mirror lease for the worker-resident G4 generation. */
+	let causticCommittedLease: CapacityLease | null = null;
+	const releaseCausticCommittedLease = () => {
+		causticCommittedLease?.release();
+		causticCommittedLease = null;
+	};
+	const commitCausticCommittedBytes = (bytes: number) => {
+		if (!capacity) return;
+		const safeBytes = Math.max(0, Math.round(bytes));
+		if (safeBytes === 0) {
+			releaseCausticCommittedLease();
+			return;
+		}
+		if (!causticCommittedLease || causticCommittedLease.released()) {
+			causticCommittedLease = capacity.require(
+				'g4-caustic-committed',
+				{ gpu: 0, cpu: safeBytes },
+				'committed-optical',
+			);
+		} else {
+			causticCommittedLease.commit({ gpu: 0, cpu: safeBytes });
+		}
+	};
+	const buildCausticCapacitySync = (): CausticCapacitySync | undefined => {
+		if (!capacity) return undefined;
+		const stats = capacity.stats();
+		const ownCommitted = causticCommittedLease?.released()
+			? 0
+			: (causticCommittedLease?.bytes().cpu ?? 0);
+		return {
+			limits: {
+				gpu: stats.limits.gpu,
+				cpu: stats.limits.cpu,
+				...(stats.limits.unified === undefined ? {} : { unified: stats.limits.unified }),
+			},
+			externalUsed: {
+				gpu: stats.used.gpu,
+				cpu: Math.max(0, stats.used.cpu - ownCommitted),
+			},
+		};
+	};
 	const transfers = new Map<
 		string,
 		{
@@ -279,6 +326,7 @@ export function createWorldOpticalQueries(
 		purpose: string,
 		signal?: AbortSignal,
 		progress?: (outcome: O) => void,
+		extraPayload?: Record<string, unknown>,
 	): Promise<O | { status: 'cancelled' | 'superseded'; epoch: Epoch; reason: string }> {
 		const expected = epoch;
 		const lifetime = controller.signal;
@@ -297,7 +345,7 @@ export function createWorldOpticalQueries(
 			const { outcome } = await product<{ outcome: O }>(
 				recipe,
 				expected,
-				{ epoch: expected, job },
+				extraPayload ? { epoch: expected, job, ...extraPayload } : { epoch: expected, job },
 				combined,
 				purpose,
 				(value) => {
@@ -358,7 +406,7 @@ export function createWorldOpticalQueries(
 				const captured = await capture(roots(), expected, base, signal);
 				if (!current()) return refused('superseded', 'obsolete-acceptance');
 				const { update } = captured;
-				const plan = planMeshUploads(update.meshes);
+				const plan = planMeshUploads(update.meshes, POLICY_OPTICAL_UPLOAD_BYTES);
 				uploadBatches += plan.batches.length;
 				uploadBytes += plan.totalBytes;
 				peakUploadBatchBytes = Math.max(peakUploadBatchBytes, plan.peakBatchBytes);
@@ -490,10 +538,11 @@ export function createWorldOpticalQueries(
 	async function coordinated<T extends { status: string; epoch: Epoch }>(
 		descriptor: OpticalRequestDescriptor,
 		signal: AbortSignal | undefined,
-		run: (combinedSignal: AbortSignal) => Promise<T>,
+		run: (combinedSignal: AbortSignal, yieldQuantum: () => Promise<void>) => Promise<T>,
 		options: { readonly fallbackEpoch?: Epoch; readonly coalesceKey?: string } = {},
 	): Promise<T> {
-		if (!coordinator) return run(signal ?? new AbortController().signal);
+		const noopYield = async () => {};
+		if (!coordinator) return run(signal ?? new AbortController().signal, noopYield);
 		coordinator.bindAccepted({
 			project: epoch.project,
 			epoch,
@@ -509,7 +558,7 @@ export function createWorldOpticalQueries(
 			producer: descriptor.producer,
 			...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
 			current: () => !signal?.aborted,
-			run: () => run(combined),
+			run: ({ yieldQuantum }) => run(combined, yieldQuantum ?? noopYield),
 		});
 		signal?.removeEventListener('abort', onAbort);
 		if (outcome.status === 'completed') return outcome.value;
@@ -568,29 +617,67 @@ export function createWorldOpticalQueries(
 				},
 			}),
 			signal,
-			(combined) => work<TraceOutcome>(SCENE_RECIPES.trace, job, 'settled', combined, onPass),
+			async (combined) => {
+				const result = await work<TraceOutcome>(
+					SCENE_RECIPES.trace,
+					job,
+					'settled',
+					combined,
+					(pass) => {
+						onPass(pass);
+					},
+				);
+				return result;
+			},
 			{
 				coalesceKey: `trace-g3|${job.view.key}|${job.sources.key}|${job.view.width}x${job.view.height}`,
 			},
 		);
 
 	/**
-	 * G4 Stage 6a · one caustic update on the accepted World. It never runs on
+	 * G4 Stage 6a/6b · one caustic update on the accepted World. It never runs on
 	 * camera motion: its dependency is the D1 source key and the caster key.
+	 * Accepts WS5 progressive `purpose` ('first-valid' at rank 5a, 'refinement' at
+	 * rank 5b WRR, or 'settled') and synchronizes per-Canvas UMA capacity limits.
 	 */
 	const caustic = (
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
-	): Promise<CausticResidentOutcome> =>
-		coordinated(
-			descriptorOf('caustic-g4', 'g4/1', 'settled', dependency, {
+		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
+	): Promise<CausticResidentOutcome> => {
+		const purpose = options?.purpose ?? 'settled';
+		return coordinated(
+			descriptorOf('caustic-g4', 'g4/1', purpose, dependency, {
 				coverage: `sources:${job.sources.key}`,
 			}),
 			signal,
-			(combined) => work<CausticResidentOutcome>(SCENE_RECIPES.caustic, job, 'settled', combined),
-			{ coalesceKey: `caustic-g4|${dependency}` },
+			async (combined, yieldQuantum) => {
+				// Yield a quantum before starting background refinement if a higher-priority
+				// or WRR-preferred peer is waiting.
+				if (purpose === 'refinement') await yieldQuantum();
+				if (combined.aborted) {
+					return { status: 'cancelled', epoch, reason: 'cancelled' } as CausticResidentOutcome;
+				}
+				const capacitySync = buildCausticCapacitySync();
+				const outcome = await work<CausticResidentOutcome>(
+					SCENE_RECIPES.caustic,
+					job,
+					purpose,
+					combined,
+					undefined,
+					capacitySync ? { capacitySync } : undefined,
+				);
+				if (outcome.status === 'published') {
+					commitCausticCommittedBytes(outcome.generation.residentBytes);
+				} else if (outcome.status === 'absent' || outcome.status === 'withheld') {
+					releaseCausticCommittedLease();
+				}
+				return outcome;
+			},
+			{ coalesceKey: `caustic-g4|${purpose}|${dependency}` },
 		);
+	};
 
 	/**
 	 * WS3 · release one worker-resident caustic generation by ID. The reply is a
@@ -619,12 +706,34 @@ export function createWorldOpticalQueries(
 				new AbortController().signal,
 				'release',
 			);
+			if (result.released === true) releaseCausticCommittedLease();
 			return { acknowledged: true, released: result.released === true };
 		} catch (error) {
 			return {
 				acknowledged: false,
 				reason: error instanceof Error && error.message ? error.message : 'release-failed',
 			};
+		}
+	}
+
+	/**
+	 * WS5 qualification · worker-side `produceCaustic` lifecycle and `job-scratch`
+	 * residency (the main-thread ledger never holds worker scratch). Null while the
+	 * worker is not resident or the query fails.
+	 */
+	async function causticWorkerStatus(): Promise<CausticWorkerStatus | null> {
+		if (disposed || worker.snapshotId() === null || !resident()) return null;
+		try {
+			const result = await product<CausticStatusOutput>(
+				SCENE_RECIPES.causticStatus,
+				epoch,
+				{ epoch } satisfies CausticStatusInput,
+				new AbortController().signal,
+				'status',
+			);
+			return result.status;
+		} catch {
+			return null;
 		}
 	}
 
@@ -759,6 +868,7 @@ export function createWorldOpticalQueries(
 		trace,
 		caustic,
 		releaseCausticGeneration,
+		causticWorkerStatus,
 		solidTable,
 		/**
 		 * Stable content identity of the accepted World's optical capture. This is
@@ -822,6 +932,7 @@ export function createWorldOpticalQueries(
 		coordinatorStats: () => coordinator?.stats() ?? null,
 		dispose() {
 			disposed = true;
+			releaseCausticCommittedLease();
 			controller.abort('disposed');
 			worker.dispose();
 		},

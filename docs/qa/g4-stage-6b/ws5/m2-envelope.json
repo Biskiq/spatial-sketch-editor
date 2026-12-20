@@ -1,0 +1,759 @@
+{
+  "contract": "g4-stage-6b-ws5-m2-envelope/v2",
+  "policyStatus": "provisional-pre-measurement",
+  "policyScopeNote": "Verified provisional floor operating point (320 CPU / 96 GPU / 384 unified MiB). Full 64 MiB physical knee sweep and evidence-selected lock await WS1 dielectric admission and WS6-correct adaptive focus refinement.",
+  "mode": "full-sweep",
+  "hardware": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "osRelease": "24.6.0",
+    "model": "Mac14,2",
+    "chip": "Apple M2",
+    "memBytes": 17179869184,
+    "tier": "floor-m2-16gb",
+    "floorBlockers": []
+  },
+  "provenance": {
+    "capturedAt": "2026-12-20T18:41:28.289Z",
+    "gitCommit": "588a10569732707ae446b483f6eda260e06ecb4b",
+    "gitBranch": "shared_capacity_scheduling_ws5",
+    "worktreeDirty": false,
+    "trackedSourceDirty": false,
+    "trackedSourceDirtyPaths": []
+  },
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "ok": true,
+      "actual": {
+        "stageBackend": "webgpu",
+        "previewBackend": "webgpu"
+      },
+      "settled": false,
+      "settleMs": 240220,
+      "baselineMem": {
+        "totalPhysFootprintMiB": 618,
+        "freePercent": 60,
+        "compressedMiB": 2516.8
+      },
+      "postSettleMem": {
+        "totalPhysFootprintMiB": 1070,
+        "totalPhysFootprintPeakMiB": 2079,
+        "freePercent": 46,
+        "compressedMiB": 4742.88,
+        "pidsSampled": 4
+      },
+      "cdpHeapUsedMiB": 70.85,
+      "cdpHeapTotalMiB": 114.39,
+      "opticalModeledPeakMiB": 95.1,
+      "empiricalAlpha": 4.753,
+      "stageCapacity": {
+        "limits": {
+          "gpu": 100663296,
+          "cpu": 335544320,
+          "unified": 402653184
+        },
+        "used": {
+          "gpu": 0,
+          "cpu": 49858872
+        },
+        "peak": {
+          "gpu": 0,
+          "cpu": 49858872
+        },
+        "unified": {
+          "limit": 402653184,
+          "used": 49858872,
+          "peak": 49858872
+        },
+        "byClass": {
+          "pinned-structural": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "committed-optical": {
+            "gpu": 0,
+            "cpu": 49858872
+          },
+          "reproducible-cache": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "job-scratch": {
+            "gpu": 0,
+            "cpu": 0
+          }
+        },
+        "leases": 2,
+        "reservations": 3,
+        "refusals": 0,
+        "overruns": 0,
+        "evictions": 0,
+        "evictedBytes": {
+          "gpu": 0,
+          "cpu": 0
+        },
+        "cacheCount": 0,
+        "lastRefusal": null,
+        "owners": {
+          "g4-caustic-committed": {
+            "gpu": 0,
+            "cpu": 24929436
+          },
+          "g4-caustic-publication:9ad21f6c65e8a128": {
+            "gpu": 0,
+            "cpu": 24929436
+          }
+        }
+      },
+      "previewCapacity": {
+        "limits": {
+          "gpu": 100663296,
+          "cpu": 335544320,
+          "unified": 402653184
+        },
+        "used": {
+          "gpu": 0,
+          "cpu": 49861752
+        },
+        "peak": {
+          "gpu": 0,
+          "cpu": 49861752
+        },
+        "unified": {
+          "limit": 402653184,
+          "used": 49861752,
+          "peak": 49861752
+        },
+        "byClass": {
+          "pinned-structural": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "committed-optical": {
+            "gpu": 0,
+            "cpu": 49861752
+          },
+          "reproducible-cache": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "job-scratch": {
+            "gpu": 0,
+            "cpu": 0
+          }
+        },
+        "leases": 2,
+        "reservations": 3,
+        "refusals": 0,
+        "overruns": 0,
+        "evictions": 0,
+        "evictedBytes": {
+          "gpu": 0,
+          "cpu": 0
+        },
+        "cacheCount": 0,
+        "lastRefusal": null,
+        "owners": {
+          "g4-caustic-committed": {
+            "gpu": 0,
+            "cpu": 24930876
+          },
+          "g4-caustic-publication:0b679ae48da59100": {
+            "gpu": 0,
+            "cpu": 24930876
+          }
+        }
+      },
+      "stageCaustic": {
+        "starts": 1,
+        "published": 1,
+        "absent": 0,
+        "withheld": 0,
+        "cancelled": 0,
+        "superseded": 0,
+        "failed": 0,
+        "staleRejected": 0,
+        "reused": 0,
+        "outcomeReused": 0,
+        "retainedOutcome": null,
+        "running": false,
+        "key": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"1270adce-92c6-42c4-8d07-e0eb16b6aced\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"eabdc475-349e-4de2-afc2-b83a9250dfab\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"d663bb78-9924-410b-981b-0b8ffe47e8d8\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"928b1ebd-184b-409f-ad22-10da6727b709\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"680f4294-6e04-44f9-87a7-54907e2e685f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+        "retainedKey": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"1270adce-92c6-42c4-8d07-e0eb16b6aced\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"eabdc475-349e-4de2-afc2-b83a9250dfab\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"d663bb78-9924-410b-981b-0b8ffe47e8d8\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"928b1ebd-184b-409f-ad22-10da6727b709\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"680f4294-6e04-44f9-87a7-54907e2e685f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+        "route": "studio-no-d1",
+        "lastStatus": "published",
+        "lastReason": null,
+        "lastReport": {
+          "version": "g4-caustic-producer/1",
+          "route": "studio-no-d1",
+          "lifecycle": {
+            "route": "studio-no-d1",
+            "receiverGeometryKey": "[\"world:1:10:0:10\",\"v1-geom:7:affac95a3173bcf1\",0.5,0.125,8192]",
+            "receiverGeometryReused": true,
+            "receiverGeometryCache": {
+              "builds": 1,
+              "reuses": 1,
+              "invalidations": 0,
+              "releases": 0,
+              "residentBytesModeled": 15991601,
+              "residentKey": "[\"world:1:10:0:10\",\"v1-geom:7:affac95a3173bcf1\",0.5,0.125,8192]",
+              "lastProof": {
+                "contract": "g4-lifecycle-dependencies/v1",
+                "artifact": "receiver-geometry",
+                "key": "[\"world:1:10:0:10\",\"v1-geom:7:affac95a3173bcf1\",0.5,0.125,8192]",
+                "priorKey": "[\"world:1:10:0:10\",\"v1-geom:7:affac95a3173bcf1\",0.5,0.125,8192]",
+                "currentKey": "[\"world:1:10:0:10\",\"v1-geom:7:affac95a3173bcf1\",0.5,0.125,8192]",
+                "verified": true,
+                "matched": [
+                  "epoch",
+                  "sceneDigest",
+                  "patchSizeM",
+                  "cellSizeM",
+                  "maxLeaves"
+                ],
+                "changed": [],
+                "outcome": "reusable",
+                "reason": "unchanged-geometry-dependencies"
+              }
+            }
+          },
+          "modes": {
+            "registry": "g4-caustic-modes/1",
+            "samplingLaw": "iid",
+            "reconstruction": "neumann-diffusion",
+            "reconstructionFallback": "identity",
+            "splittingFactor": 1,
+            "adaptiveExchange": false,
+            "guides": false,
+            "dielectricCasters": false,
+            "key": "{\"registry\":\"g4-caustic-modes/1\",\"samplingLaw\":\"iid\",\"reconstruction\":\"neumann-diffusion\",\"reconstructionFallback\":\"identity\",\"splittingFactor\":1,\"adaptiveExchange\":false,\"guides\":false,\"dielectricCasters\":false}"
+          },
+          "casters": [
+            "680f4294-6e04-44f9-87a7-54907e2e685f"
+          ],
+          "sources": [
+            "DirectionalLight"
+          ],
+          "untransported": [],
+          "cellSizeM": 0.5,
+          "roots": 32768,
+          "slices": 2755,
+          "timingsMs": {
+            "admission": 0.10000014305114746,
+            "receivers": 37.89999985694885,
+            "forward": 9278.100000143051,
+            "reconstruction": 7524.199999809265,
+            "studio-readback": 5.700000047683716,
+            "total": 16847.5
+          },
+          "memory": {
+            "ledgerPeakLiveCpuBytes": 28789920,
+            "ledgerPeakReservedCpuBytes": 0,
+            "storeMomentBytes": 2249472,
+            "receiverLeaves": 5858,
+            "receiverFaceLinks": 10694,
+            "receiverMeshBytes": 10103830,
+            "receiverWrapperBytes": 5887771,
+            "receiverAccountedBytes": 15991601,
+            "graphAdjacencyBytes": 513312,
+            "cgTemporaryBytes": 515504,
+            "fieldBytes": 843552,
+            "rhsResidentBytes": 0,
+            "d1RetainedBytes": 0,
+            "d1PeakBytes": 0,
+            "transferBytesModeled": 12975734,
+            "capacityPeakCpuBytes": 0,
+            "capacityCeilingCpuBytes": 335544320,
+            "denseQualificationMatrixBytes": 0
+          },
+          "variability": {
+            "replicates": 8,
+            "rootsPerReplicate": 4096,
+            "perSource": {
+              "DirectionalLight": {
+                "flux": 2.6259370473017625,
+                "standardError": 0.1038876272825851
+              }
+            },
+            "meanFlux": 2.6259370473017625,
+            "meanFluxRelativeSe": 0.039562116460230105,
+            "singleReplicateRelativeSd": 0.11189856330848257,
+            "crossDomainCovariance": "omitted"
+          },
+          "reconstruction": {
+            "selected": "identity",
+            "reason": "neumann-identity-disagreement-exceeds-bound",
+            "patchRelativeL1": 0.1735436904067812,
+            "bound": 0.08
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 17.799999952316284,
+            "sliceCount": 4857,
+            "yieldCount": 2097,
+            "watchdogBreaches": 3,
+            "totalWorkMs": 15308.700006961823
+          },
+          "labels": [
+            "explicit-diffuse-route",
+            "receiver-coarsened",
+            "reconstruction-identity-fallback",
+            "relative-rgb-ledger",
+            "source-withheld:duplicate-source-id",
+            "studio-no-d1"
+          ],
+          "detail": null
+        },
+        "lastDependencyProof": {
+          "contract": "g4-lifecycle-dependencies/v1",
+          "artifact": "caustic-product",
+          "key": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"1270adce-92c6-42c4-8d07-e0eb16b6aced\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"eabdc475-349e-4de2-afc2-b83a9250dfab\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"d663bb78-9924-410b-981b-0b8ffe47e8d8\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"928b1ebd-184b-409f-ad22-10da6727b709\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"680f4294-6e04-44f9-87a7-54907e2e685f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+          "priorKey": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"1270adce-92c6-42c4-8d07-e0eb16b6aced\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"eabdc475-349e-4de2-afc2-b83a9250dfab\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"d663bb78-9924-410b-981b-0b8ffe47e8d8\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"928b1ebd-184b-409f-ad22-10da6727b709\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"680f4294-6e04-44f9-87a7-54907e2e685f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+          "currentKey": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"1270adce-92c6-42c4-8d07-e0eb16b6aced\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"eabdc475-349e-4de2-afc2-b83a9250dfab\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"d663bb78-9924-410b-981b-0b8ffe47e8d8\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"928b1ebd-184b-409f-ad22-10da6727b709\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"680f4294-6e04-44f9-87a7-54907e2e685f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+          "verified": true,
+          "matched": [
+            "epoch",
+            "capture",
+            "route",
+            "sources",
+            "shading"
+          ],
+          "changed": [],
+          "outcome": "reusable",
+          "reason": "unchanged-physical-dependencies"
+        },
+        "generationId": "g4g/fefcb825/world:1:10:0:10/2",
+        "residentBytes": 24929436,
+        "releasedGenerations": 0,
+        "acknowledgedReleases": 0,
+        "releaseFailures": 0,
+        "pendingReleases": 0,
+        "releaseRequests": 0,
+        "releaseAttempts": 0,
+        "shadingMemo": {
+          "builds": 2,
+          "reuses": 29171,
+          "key": "f80fe5403dca4abc"
+        },
+        "degradationLevel": 0
+      },
+      "leakJourney": {
+        "cycles": 10,
+        "samples": [
+          {
+            "cycle": 1,
+            "physFootprintMiB": 1484,
+            "jsHeapUsedMiB": 61.84,
+            "freePercent": 49
+          },
+          {
+            "cycle": 6,
+            "physFootprintMiB": 1289,
+            "jsHeapUsedMiB": 87.3,
+            "freePercent": 37
+          },
+          {
+            "cycle": 10,
+            "physFootprintMiB": 1277,
+            "jsHeapUsedMiB": 93.15,
+            "freePercent": 36
+          }
+        ],
+        "leakSlopeMiBPerEdit": -23
+      }
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "ok": true,
+      "actual": {
+        "stageBackend": "webgl2",
+        "previewBackend": "webgl2"
+      },
+      "settled": false,
+      "settleMs": 240345,
+      "baselineMem": {
+        "totalPhysFootprintMiB": 558,
+        "freePercent": 46,
+        "compressedMiB": 4866.39
+      },
+      "postSettleMem": {
+        "totalPhysFootprintMiB": 1639,
+        "totalPhysFootprintPeakMiB": 2070,
+        "freePercent": 37,
+        "compressedMiB": 6279.83,
+        "pidsSampled": 4
+      },
+      "cdpHeapUsedMiB": 48.94,
+      "cdpHeapTotalMiB": 83.89,
+      "opticalModeledPeakMiB": 95.14,
+      "empiricalAlpha": 11.362,
+      "stageCapacity": {
+        "limits": {
+          "gpu": 100663296,
+          "cpu": 335544320,
+          "unified": 402653184
+        },
+        "used": {
+          "gpu": 0,
+          "cpu": 49876152
+        },
+        "peak": {
+          "gpu": 0,
+          "cpu": 49876152
+        },
+        "unified": {
+          "limit": 402653184,
+          "used": 49876152,
+          "peak": 49876152
+        },
+        "byClass": {
+          "pinned-structural": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "committed-optical": {
+            "gpu": 0,
+            "cpu": 49876152
+          },
+          "reproducible-cache": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "job-scratch": {
+            "gpu": 0,
+            "cpu": 0
+          }
+        },
+        "leases": 2,
+        "reservations": 3,
+        "refusals": 0,
+        "overruns": 0,
+        "evictions": 0,
+        "evictedBytes": {
+          "gpu": 0,
+          "cpu": 0
+        },
+        "cacheCount": 0,
+        "lastRefusal": null,
+        "owners": {
+          "g4-caustic-committed": {
+            "gpu": 0,
+            "cpu": 24938076
+          },
+          "g4-caustic-publication:b4ca8996645e9c52": {
+            "gpu": 0,
+            "cpu": 24938076
+          }
+        }
+      },
+      "previewCapacity": {
+        "limits": {
+          "gpu": 100663296,
+          "cpu": 335544320,
+          "unified": 402653184
+        },
+        "used": {
+          "gpu": 0,
+          "cpu": 49885176
+        },
+        "peak": {
+          "gpu": 0,
+          "cpu": 49885176
+        },
+        "unified": {
+          "limit": 402653184,
+          "used": 49885176,
+          "peak": 49885176
+        },
+        "byClass": {
+          "pinned-structural": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "committed-optical": {
+            "gpu": 0,
+            "cpu": 49885176
+          },
+          "reproducible-cache": {
+            "gpu": 0,
+            "cpu": 0
+          },
+          "job-scratch": {
+            "gpu": 0,
+            "cpu": 0
+          }
+        },
+        "leases": 2,
+        "reservations": 3,
+        "refusals": 0,
+        "overruns": 0,
+        "evictions": 0,
+        "evictedBytes": {
+          "gpu": 0,
+          "cpu": 0
+        },
+        "cacheCount": 0,
+        "lastRefusal": null,
+        "owners": {
+          "g4-caustic-committed": {
+            "gpu": 0,
+            "cpu": 24942588
+          },
+          "g4-caustic-publication:140685f3fba7abb7": {
+            "gpu": 0,
+            "cpu": 24942588
+          }
+        }
+      },
+      "stageCaustic": {
+        "starts": 1,
+        "published": 1,
+        "absent": 0,
+        "withheld": 0,
+        "cancelled": 0,
+        "superseded": 0,
+        "failed": 0,
+        "staleRejected": 0,
+        "reused": 0,
+        "outcomeReused": 0,
+        "retainedOutcome": null,
+        "running": false,
+        "key": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"54fc0cc3-d32b-4620-93fc-9eb488a7b979\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"b71553a3-b9c4-4215-85e1-b0d5e5582f1d\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"f137b2bc-dd38-435b-bd01-b8a4a6fba318\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"576f614b-c849-41e2-aa67-70637026e764\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"36e7c7d1-392f-4f6b-8c7d-79362977776f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+        "retainedKey": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"54fc0cc3-d32b-4620-93fc-9eb488a7b979\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"b71553a3-b9c4-4215-85e1-b0d5e5582f1d\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"f137b2bc-dd38-435b-bd01-b8a4a6fba318\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"576f614b-c849-41e2-aa67-70637026e764\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"36e7c7d1-392f-4f6b-8c7d-79362977776f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+        "route": "studio-no-d1",
+        "lastStatus": "published",
+        "lastReason": null,
+        "lastReport": {
+          "version": "g4-caustic-producer/1",
+          "route": "studio-no-d1",
+          "lifecycle": {
+            "route": "studio-no-d1",
+            "receiverGeometryKey": "[\"world:1:10:0:10\",\"v1-geom:7:b2ff26101acc0841\",0.5,0.125,8192]",
+            "receiverGeometryReused": true,
+            "receiverGeometryCache": {
+              "builds": 1,
+              "reuses": 1,
+              "invalidations": 0,
+              "releases": 0,
+              "residentBytesModeled": 15991601,
+              "residentKey": "[\"world:1:10:0:10\",\"v1-geom:7:b2ff26101acc0841\",0.5,0.125,8192]",
+              "lastProof": {
+                "contract": "g4-lifecycle-dependencies/v1",
+                "artifact": "receiver-geometry",
+                "key": "[\"world:1:10:0:10\",\"v1-geom:7:b2ff26101acc0841\",0.5,0.125,8192]",
+                "priorKey": "[\"world:1:10:0:10\",\"v1-geom:7:b2ff26101acc0841\",0.5,0.125,8192]",
+                "currentKey": "[\"world:1:10:0:10\",\"v1-geom:7:b2ff26101acc0841\",0.5,0.125,8192]",
+                "verified": true,
+                "matched": [
+                  "epoch",
+                  "sceneDigest",
+                  "patchSizeM",
+                  "cellSizeM",
+                  "maxLeaves"
+                ],
+                "changed": [],
+                "outcome": "reusable",
+                "reason": "unchanged-geometry-dependencies"
+              }
+            }
+          },
+          "modes": {
+            "registry": "g4-caustic-modes/1",
+            "samplingLaw": "iid",
+            "reconstruction": "neumann-diffusion",
+            "reconstructionFallback": "identity",
+            "splittingFactor": 1,
+            "adaptiveExchange": false,
+            "guides": false,
+            "dielectricCasters": false,
+            "key": "{\"registry\":\"g4-caustic-modes/1\",\"samplingLaw\":\"iid\",\"reconstruction\":\"neumann-diffusion\",\"reconstructionFallback\":\"identity\",\"splittingFactor\":1,\"adaptiveExchange\":false,\"guides\":false,\"dielectricCasters\":false}"
+          },
+          "casters": [
+            "36e7c7d1-392f-4f6b-8c7d-79362977776f"
+          ],
+          "sources": [
+            "DirectionalLight"
+          ],
+          "untransported": [],
+          "cellSizeM": 0.5,
+          "roots": 32768,
+          "slices": 7863,
+          "timingsMs": {
+            "admission": 0.10000014305114746,
+            "receivers": 90.59999990463257,
+            "forward": 32996.200000047684,
+            "reconstruction": 39136.799999952316,
+            "studio-readback": 3.4000000953674316,
+            "total": 72229.10000014305
+          },
+          "memory": {
+            "ledgerPeakLiveCpuBytes": 28891936,
+            "ledgerPeakReservedCpuBytes": 0,
+            "storeMomentBytes": 2249472,
+            "receiverLeaves": 5858,
+            "receiverFaceLinks": 10694,
+            "receiverMeshBytes": 10103830,
+            "receiverWrapperBytes": 5887771,
+            "receiverAccountedBytes": 15991601,
+            "graphAdjacencyBytes": 513312,
+            "cgTemporaryBytes": 515504,
+            "fieldBytes": 843552,
+            "rhsResidentBytes": 0,
+            "d1RetainedBytes": 0,
+            "d1PeakBytes": 0,
+            "transferBytesModeled": 12975734,
+            "capacityPeakCpuBytes": 0,
+            "capacityCeilingCpuBytes": 335544320,
+            "denseQualificationMatrixBytes": 0
+          },
+          "variability": {
+            "replicates": 8,
+            "rootsPerReplicate": 4096,
+            "perSource": {
+              "DirectionalLight": {
+                "flux": 2.817720585150247,
+                "standardError": 0.11596343805370082
+              }
+            },
+            "meanFlux": 2.817720585150247,
+            "meanFluxRelativeSe": 0.04115505230179429,
+            "singleReplicateRelativeSd": 0.1164040662507431,
+            "crossDomainCovariance": "omitted"
+          },
+          "reconstruction": {
+            "selected": "identity",
+            "reason": "neumann-identity-disagreement-exceeds-bound",
+            "patchRelativeL1": 0.16281321947356245,
+            "bound": 0.08
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 89.29999995231628,
+            "sliceCount": 13768,
+            "yieldCount": 5900,
+            "watchdogBreaches": 71,
+            "totalWorkMs": 67406.60000538826
+          },
+          "labels": [
+            "explicit-diffuse-route",
+            "receiver-coarsened",
+            "reconstruction-identity-fallback",
+            "relative-rgb-ledger",
+            "source-withheld:duplicate-source-id",
+            "studio-no-d1"
+          ],
+          "detail": null
+        },
+        "lastDependencyProof": {
+          "contract": "g4-lifecycle-dependencies/v1",
+          "artifact": "caustic-product",
+          "key": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"54fc0cc3-d32b-4620-93fc-9eb488a7b979\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"b71553a3-b9c4-4215-85e1-b0d5e5582f1d\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"f137b2bc-dd38-435b-bd01-b8a4a6fba318\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"576f614b-c849-41e2-aa67-70637026e764\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"36e7c7d1-392f-4f6b-8c7d-79362977776f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+          "priorKey": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"54fc0cc3-d32b-4620-93fc-9eb488a7b979\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"b71553a3-b9c4-4215-85e1-b0d5e5582f1d\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"f137b2bc-dd38-435b-bd01-b8a4a6fba318\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"576f614b-c849-41e2-aa67-70637026e764\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"36e7c7d1-392f-4f6b-8c7d-79362977776f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+          "currentKey": "[\"[\\\"world:1:10:0:10\\\",\\\"baa6301463a851418c157307f853c15937acd4ff5cdc4bb275eb8c308d726cab\\\",\\\"studio-no-d1\\\"]\",\"non-geo#[[{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[0.384111,0.768221,0.512148],\\\"irradiance\\\":[1.1,1.1,1.1]},{\\\"kind\\\":\\\"distant\\\",\\\"key\\\":\\\"DirectionalLight\\\",\\\"direction\\\":[-0.685994,0.514496,-0.514496],\\\"irradiance\\\":[0.35,0.35,0.35]}],[]]#fog=[]\",\"[[\\\"54fc0cc3-d32b-4620-93fc-9eb488a7b979\\\",{\\\"rho\\\":[0.7667126657026606,0.7896243464756356,0.7367740782731197],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":1,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"b71553a3-b9c4-4215-85e1-b0d5e5582f1d\\\",{\\\"rho\\\":[0.005363708456818482,0.0049581314782118895,0.008739908957372537],\\\"f0\\\":[0.0393121078,0.0393036303,0.0393826812],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"f137b2bc-dd38-435b-bd01-b8a4a6fba318\\\",{\\\"rho\\\":[0.37179846575282766,0.37179846575282766,0.40744408601750753],\\\"f0\\\":[0.04,0.04,0.04],\\\"roughness\\\":0.9,\\\"metalness\\\":0,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}],[\\\"576f614b-c849-41e2-aa67-70637026e764\\\",{\\\"rho\\\":[0.8339031568386227,0.750883543687207,0.5931565719881962],\\\"f0\\\":[0.0567924479,0.0550259588,0.0516792078],\\\"roughness\\\":0.92,\\\"metalness\\\":0.02,\\\"emission\\\":[0.439811198,0.39564897,0.311980196],\\\"labels\\\":[]}],[\\\"36e7c7d1-392f-4f6b-8c7d-79362977776f\\\",{\\\"rho\\\":[0,0,0],\\\"f0\\\":[0.323143209,0.313988713,0.296138271],\\\"roughness\\\":0.03,\\\"metalness\\\":1,\\\"emission\\\":[0,0,0],\\\"labels\\\":[]}]]\"]",
+          "verified": true,
+          "matched": [
+            "epoch",
+            "capture",
+            "route",
+            "sources",
+            "shading"
+          ],
+          "changed": [],
+          "outcome": "reusable",
+          "reason": "unchanged-physical-dependencies"
+        },
+        "generationId": "g4g/2fc5a621/world:1:10:0:10/2",
+        "residentBytes": 24938076,
+        "releasedGenerations": 0,
+        "acknowledgedReleases": 0,
+        "releaseFailures": 0,
+        "pendingReleases": 0,
+        "releaseRequests": 0,
+        "releaseAttempts": 0,
+        "shadingMemo": {
+          "builds": 2,
+          "reuses": 29365,
+          "key": "7768433cf607cb60"
+        },
+        "degradationLevel": 0
+      },
+      "leakJourney": {
+        "cycles": 10,
+        "samples": [
+          {
+            "cycle": 1,
+            "physFootprintMiB": 1899,
+            "jsHeapUsedMiB": 75.39,
+            "freePercent": 38
+          },
+          {
+            "cycle": 6,
+            "physFootprintMiB": 1866,
+            "jsHeapUsedMiB": 58.47,
+            "freePercent": 35
+          },
+          {
+            "cycle": 10,
+            "physFootprintMiB": 1607,
+            "jsHeapUsedMiB": 74.2,
+            "freePercent": 37
+          }
+        ],
+        "leakSlopeMiBPerEdit": -32.444
+      }
+    }
+  },
+  "envelopeFormula": {
+    "totalFloorBytes": 17179869184,
+    "osReserveMiB": 4096,
+    "measuredBrowserBaselineMiB": 1024,
+    "alphaEffective": 2,
+    "mandatoryPeakCpuMiB": 202.79,
+    "mandatoryPeakGpuMiB": 64,
+    "adaptiveFocusReserveMiB": 3.73,
+    "bMinMiB": 306.8,
+    "marginSensitivity": [
+      {
+        "marginM": 0.2,
+        "mSafeMiB": 9011.2,
+        "bMaxMiB": 4505.6,
+        "bMinMiB": 306.8,
+        "bSelectedMiB": 384,
+        "feasible": true
+      },
+      {
+        "marginM": 0.25,
+        "mSafeMiB": 8448,
+        "bMaxMiB": 4224,
+        "bMinMiB": 306.8,
+        "bSelectedMiB": 384,
+        "feasible": true
+      },
+      {
+        "marginM": 0.3,
+        "mSafeMiB": 7884.8,
+        "bMaxMiB": 3942.4,
+        "bMinMiB": 306.8,
+        "bSelectedMiB": 384,
+        "feasible": true
+      }
+    ],
+    "selected": {
+      "marginM": 0.25,
+      "mSafeMiB": 8448,
+      "bMaxMiB": 4224,
+      "bMinMiB": 306.8,
+      "bSelectedMiB": 384,
+      "feasible": true
+    },
+    "selectedOperatingPointMiB": {
+      "cpu": 320,
+      "gpu": 96,
+      "unified": 384
+    },
+    "historicalComparisonMiB": {
+      "cpuTrial": 128,
+      "gpuTrial": 64,
+      "total": 192
+    }
+  },
+  "allBackendsOk": true
+}

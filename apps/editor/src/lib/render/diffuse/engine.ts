@@ -34,7 +34,7 @@ import {
 } from './passes';
 import { vec3 } from './random';
 import { changedBoxes, retentionDomain } from './retention';
-import { allFinite, type Solution, solve } from './solve';
+import { allFinite, type Solution, solve, solveCooperative } from './solve';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
 import { newPortalStats } from './portal';
@@ -665,15 +665,18 @@ export class DiffuseEngine {
 				ordinaryCacheNext = cached;
 				ordinaryReused = true;
 			} else {
-				const ordSolution: Solution = solve(
-					operator,
-					rho,
-					h0,
-					x0,
-					o,
-					accelerator ?? undefined,
-					null,
-				);
+				const ordSolution: Solution = request.pause
+					? await solveCooperative(
+							operator,
+							rho,
+							h0,
+							x0,
+							o,
+							checkpoint,
+							accelerator ?? undefined,
+							null,
+						)
+					: solve(operator, rho, h0, x0, o, accelerator ?? undefined, null);
 				const ordRho = Float64Array.from(rho);
 				const ordH0 = Float64Array.from(h0);
 				ordinaryCacheNext = {
@@ -697,15 +700,26 @@ export class DiffuseEngine {
 				};
 			}
 		}
-		const solution: Solution = solve(
-			operator,
-			rho,
-			h0,
-			ordinaryCacheNext ? ordinaryCacheNext.x : x0,
-			o,
-			accelerator ?? undefined,
-			causticResolution && causticResolution.inject ? causticResolution.rhs : null,
-		);
+		const solution: Solution = request.pause
+			? await solveCooperative(
+					operator,
+					rho,
+					h0,
+					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
+					o,
+					checkpoint,
+					accelerator ?? undefined,
+					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
+				)
+			: solve(
+					operator,
+					rho,
+					h0,
+					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
+					o,
+					accelerator ?? undefined,
+					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
+				);
 		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
 			// Safe withholding: discard this attempt's shared rows/cache and deliver a
 			// conventional D1 update. The rejected attempt keeps its diagnostic stats

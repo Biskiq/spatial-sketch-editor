@@ -127,7 +127,9 @@ export type G4ReceiverWorkerHost = {
 	dispose(): void;
 };
 
-const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+import { yieldCooperative } from '../optics/yield';
+
+const yieldTask = yieldCooperative;
 
 type PageTransferAccounting = {
 	readonly tokenId: number;

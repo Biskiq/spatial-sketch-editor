@@ -198,11 +198,39 @@ export function setup(
 	};
 }
 
-export async function until(check: () => boolean, label: string, timeoutMs = 30_000): Promise<void> {
+export async function until(
+	check: () => boolean,
+	label: string,
+	timeoutMs = 30_000,
+	/** Optional state snapshot appended to the timeout error, so a CI-only timeout is attributable. */
+	describe?: () => unknown,
+): Promise<void> {
 	const started = performance.now();
 	while (!check()) {
-		if (performance.now() - started > timeoutMs) throw new Error(`timeout: ${label}`);
+		if (performance.now() - started > timeoutMs) {
+			let detail = '';
+			if (describe) {
+				try {
+					detail = ` ${JSON.stringify(describe()).slice(0, 12_000)}`;
+				} catch (error) {
+					detail = ` (describe failed: ${error instanceof Error ? error.message : String(error)})`;
+				}
+			}
+			throw new Error(`timeout: ${label}${detail}`);
+		}
 		await new Promise((resolve) => setTimeout(resolve, 2));
 	}
+}
+
+/** Controller, coordinator and worker-residency snapshot for `until` timeouts. */
+export function describeCausticLifecycle(state: ReturnType<typeof setup>): unknown {
+	const { lastReport, ...stats } = state.controller.stats();
+	return {
+		residency: SceneWorker.residency.slice(-8),
+		causticRequests: state.workers.at(-1)?.causticRequests ?? null,
+		coordinator: state.coordinator.stats(),
+		controller: stats,
+		lastReport: lastReport ? { labels: lastReport.labels, lifecycle: lastReport.lifecycle } : null,
+	};
 }
 

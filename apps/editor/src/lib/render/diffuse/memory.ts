@@ -26,6 +26,14 @@ export const POINT_OVERHEAD = 96;
 /** Scratch Float64 words per patch (solve, balance, source and gather vectors). */
 const SCRATCH_PER_PATCH = 34;
 
+/**
+ * Calibrated physical/modeled ratio from WS5-inventory (docs/qa/g4-stage-6b/ws5-inventory):
+ * Cabinet 3.31×, Hall 1.79×, Grand Hall 1.67×, Exhibition 1.71–1.73×.
+ * Used for preflight envelopes and calibrated ledger charging while keeping
+ * `retained` and `peak` unchanged for existing I2 comparisons.
+ */
+export const D1_PHYSICAL_AMPLIFICATION_DEFAULT = 2.0;
+
 export type MemoryLedger = {
 	operator: number;
 	solution: number;
@@ -48,7 +56,42 @@ export type MemoryLedger = {
 	previous: number;
 	peak: number;
 	transfer: number;
+	/** Optional WS5 calibrated physical estimates (retained × amplification). */
+	calibratedRetained?: number;
+	calibratedPeak?: number;
 };
+
+/**
+ * Reserve-before-dispatch preflight envelope for one D1 update (C10, R9).
+ * Uses the previous known retained/peak when available, or a conservative
+ * patch/point-based estimate scaled by `amplification`.
+ */
+export function preflightDiffuseEnvelope(input: {
+	readonly previousRetainedBytes?: number;
+	readonly previousPeakBytes?: number;
+	readonly estimatedPatches?: number;
+	readonly displayPoints?: number;
+	readonly level?: DisplayLevel;
+	readonly amplification?: number;
+}): { readonly retainedBytes: number; readonly peakBytes: number } {
+	const amp = Math.max(1, input.amplification ?? D1_PHYSICAL_AMPLIFICATION_DEFAULT);
+	if (input.previousPeakBytes !== undefined && input.previousPeakBytes > 0) {
+		const retained = Math.max(0, input.previousRetainedBytes ?? input.previousPeakBytes);
+		const growth = input.level === 'fine' ? 1.25 : 1.0;
+		return {
+			retainedBytes: Math.ceil(retained * growth * amp),
+			peakBytes: Math.ceil(Math.max(input.previousPeakBytes, retained) * growth * amp),
+		};
+	}
+	const patches = Math.max(1, input.estimatedPatches ?? 256);
+	const points = Math.max(0, input.displayPoints ?? 0);
+	const levelBytes = input.level === 'fine' ? points * 256 : points * 96;
+	const base = patches * (PATCH_OVERHEAD + 8 * SCRATCH_PER_PATCH + 512) + levelBytes;
+	return {
+		retainedBytes: Math.ceil(base * amp),
+		peakBytes: Math.ceil(base * 1.5 * amp),
+	};
+}
 
 type Retained = {
 	set: PatchSet;
@@ -214,11 +257,14 @@ export function memoryLedger(
 	const transfer = product
 		? product.irradiance.byteLength + (product.surface?.values.byteLength ?? 0)
 		: 0;
+	const peak = previous + held.retained + held.caustic + scratch + transfer;
 	return {
 		...held,
 		scratch,
 		previous,
-		peak: previous + held.retained + held.caustic + scratch + transfer,
+		peak,
 		transfer,
+		calibratedRetained: Math.ceil(held.retained * D1_PHYSICAL_AMPLIFICATION_DEFAULT),
+		calibratedPeak: Math.ceil(peak * D1_PHYSICAL_AMPLIFICATION_DEFAULT),
 	};
 }
