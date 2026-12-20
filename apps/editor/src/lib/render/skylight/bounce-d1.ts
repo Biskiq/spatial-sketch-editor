@@ -297,8 +297,12 @@ export function transportMeter(options: {
 			readonly estimatedPatches?: number;
 		}): { readonly reservedBytes: number; readonly clamped: boolean } {
 			const envelope = preflightDiffuseEnvelope({
-				...(lastPeak > 0 ? { previousPeakBytes: lastPeak, previousRetainedBytes: lastRetained } : {}),
-				...(input.estimatedPatches !== undefined ? { estimatedPatches: input.estimatedPatches } : {}),
+				...(lastPeak > 0
+					? { previousPeakBytes: lastPeak, previousRetainedBytes: lastRetained }
+					: {}),
+				...(input.estimatedPatches !== undefined
+					? { estimatedPatches: input.estimatedPatches }
+					: {}),
 				...(input.displayPoints !== undefined ? { displayPoints: input.displayPoints } : {}),
 				...(input.level !== undefined ? { level: input.level } : {}),
 				...(options.preflightMultiplier !== undefined

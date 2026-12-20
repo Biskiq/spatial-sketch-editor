@@ -2345,7 +2345,10 @@ export async function buildDeferredReconstructionFieldCooperative(
 	> = {};
 	const perCellSourceValues = new Map<string, Map<string, ReconstructedCellSource>>();
 	for (const cell of leaves) perCellSourceValues.set(cell.cellId, new Map());
-	const effectiveMethodBySource: Record<string, 'neumann-diffusion' | 'symmetric-sinkhorn' | 'identity'> = {};
+	const effectiveMethodBySource: Record<
+		string,
+		'neumann-diffusion' | 'symmetric-sinkhorn' | 'identity'
+	> = {};
 	let maxResidual = 0;
 
 	for (const sourceId of selectedSources) {
@@ -2407,7 +2410,10 @@ export async function buildDeferredReconstructionFieldCooperative(
 				return {
 					ok: false,
 					status: 'withheld',
-					reason: result.reason === 'cancelled' ? 'cancelled' : `operator-failure:${result.reason ?? 'unknown'}`,
+					reason:
+						result.reason === 'cancelled'
+							? 'cancelled'
+							: `operator-failure:${result.reason ?? 'unknown'}`,
 					message: `Reconstruction operator failed for source ${sourceId}, channel ${channel}: ${result.reason ?? 'unknown'}.`,
 				};
 			}

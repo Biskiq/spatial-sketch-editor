@@ -676,15 +676,7 @@ export class DiffuseEngine {
 							accelerator ?? undefined,
 							null,
 						)
-					: solve(
-							operator,
-							rho,
-							h0,
-							x0,
-							o,
-							accelerator ?? undefined,
-							null,
-						);
+					: solve(operator, rho, h0, x0, o, accelerator ?? undefined, null);
 				const ordRho = Float64Array.from(rho);
 				const ordH0 = Float64Array.from(h0);
 				ordinaryCacheNext = {

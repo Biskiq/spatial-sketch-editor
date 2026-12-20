@@ -1021,7 +1021,12 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 	}
 
 	function shouldYieldHeavy(entry: Queued<unknown>): boolean {
-		if (disposed || hidden || entry.token.cancelled || !tokenCurrent(entry.token, entry.options.current))
+		if (
+			disposed ||
+			hidden ||
+			entry.token.cancelled ||
+			!tokenCurrent(entry.token, entry.options.current)
+		)
 			return false;
 		if (entry.rank < 5 || suspendedHeavy !== null) return false;
 		const at = now();

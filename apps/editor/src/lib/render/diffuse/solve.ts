@@ -340,7 +340,8 @@ export async function solveCooperative(
 		splitDipoles(accelerator.graph, hierarchy, r);
 		active = { ...accelerator, hierarchy };
 	}
-	const mg = options.solver === 'sweep' && active ? new Multigrid(op, rho, b, withheld, active) : null;
+	const mg =
+		options.solver === 'sweep' && active ? new Multigrid(op, rho, b, withheld, active) : null;
 	let fresh = false;
 	while (bound() > target() && sweeps < options.maxSweeps) {
 		if (mg?.enabled && sweeps + 2 <= options.maxSweeps) {

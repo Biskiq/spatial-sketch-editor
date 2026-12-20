@@ -1315,8 +1315,14 @@ async function buildMeshFromCellsCooperative(
 		setB.add(a.cellId);
 		adjacency.set(b.cellId, setB);
 		const fragLength = link.fragments.reduce((sum, fragment) => sum + fragment.lengthChart, 0);
-		sharedChartLengthByCell.set(a.cellId, (sharedChartLengthByCell.get(a.cellId) ?? 0) + fragLength);
-		sharedChartLengthByCell.set(b.cellId, (sharedChartLengthByCell.get(b.cellId) ?? 0) + fragLength);
+		sharedChartLengthByCell.set(
+			a.cellId,
+			(sharedChartLengthByCell.get(a.cellId) ?? 0) + fragLength,
+		);
+		sharedChartLengthByCell.set(
+			b.cellId,
+			(sharedChartLengthByCell.get(b.cellId) ?? 0) + fragLength,
+		);
 	}
 	if (!(await clock.checkpoint(shouldStop))) return null;
 	faceLinks.sort((a, b) => (a.linkId < b.linkId ? -1 : a.linkId > b.linkId ? 1 : 0));

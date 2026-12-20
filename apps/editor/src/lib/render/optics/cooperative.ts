@@ -36,15 +36,18 @@ export type SliceClock = {
 /**
  * Cooperative slice clock enforcing 8 ms soft / 16 ms watchdog budgets (WS5/C18).
  */
-export function createSliceClock(options: {
-	readonly softBudgetMs?: number;
-	readonly watchdogMs?: number;
-	readonly now?: () => number;
-	readonly yieldTask?: () => Promise<void>;
-} = {}): SliceClock {
+export function createSliceClock(
+	options: {
+		readonly softBudgetMs?: number;
+		readonly watchdogMs?: number;
+		readonly now?: () => number;
+		readonly yieldTask?: () => Promise<void>;
+	} = {},
+): SliceClock {
 	const softBudgetMs = Math.max(0.5, options.softBudgetMs ?? 8);
 	const watchdogMs = Math.max(softBudgetMs, options.watchdogMs ?? 16);
-	const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+	const now =
+		options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
 	const yieldTask = options.yieldTask ?? yieldCooperative;
 
 	let unitStart = now();

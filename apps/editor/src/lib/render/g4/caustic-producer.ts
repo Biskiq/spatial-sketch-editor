@@ -44,10 +44,7 @@ import {
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
 import { createSliceClock, type SliceClockStats } from '../optics/cooperative';
 import { yieldCooperative } from '../optics/yield';
-import {
-	buildCausticQOnlyRhsCooperative,
-	causticRhsToDiffuseRequest,
-} from './caustic-rhs';
+import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
 import { buildStudioWorldReadback } from './studio-readback';
@@ -318,7 +315,11 @@ export function admitAdaptiveRefinementIncrement(
 	owner = 'g4-adaptive-refinement',
 ):
 	| { readonly ok: true; readonly lease: CapacityLease }
-	| { readonly ok: false; readonly label: 'receiver-coarsened'; readonly refusal: CapacityRefusal | null } {
+	| {
+			readonly ok: false;
+			readonly label: 'receiver-coarsened';
+			readonly refusal: CapacityRefusal | null;
+	  } {
 	const bytes = Math.max(0, Math.ceil(incrementBytes));
 	const lease = capacity.reserve(owner, { gpu: 0, cpu: bytes }, 'job-scratch');
 	if (lease) return { ok: true, lease };
@@ -982,17 +983,47 @@ export async function produceCaustic(
 		if (sharedCapacity) {
 			// Subtract already-charged reproducible-cache receiver bytes so they are
 			// never double-counted in the job-scratch/committed timeline.
-			const incrementalReceiverBytes = Math.max(0, receiverAccountedBytes - geometryCache.chargedBytes());
+			const incrementalReceiverBytes = Math.max(
+				0,
+				receiverAccountedBytes - geometryCache.chargedBytes(),
+			);
 			const estStoreBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
 			const estCgScratch = 11 * leaves.length * 8;
 			const estFieldBytes = leaves.length * 3 * 8 * 2;
 			const timelineAdmission = sharedCapacity.admitTimeline('g4-caustic-producer', [
-				{ name: 'receivers', bytes: { gpu: 0, cpu: incrementalReceiverBytes }, residencyClass: 'job-scratch' },
-				{ name: 'forward', bytes: { gpu: 0, cpu: incrementalReceiverBytes + estStoreBytes }, residencyClass: 'job-scratch' },
-				{ name: 'reconstruction', bytes: { gpu: 0, cpu: incrementalReceiverBytes + estStoreBytes + estCgScratch + estFieldBytes }, residencyClass: 'job-scratch' },
-				{ name: 'rhs', bytes: { gpu: 0, cpu: incrementalReceiverBytes + estFieldBytes }, residencyClass: 'job-scratch' },
-				{ name: 'coupled-d1', bytes: { gpu: 0, cpu: incrementalReceiverBytes + estFieldBytes }, residencyClass: 'job-scratch' },
-				{ name: 'atomic-swap', bytes: { gpu: 0, cpu: (incrementalReceiverBytes + estFieldBytes) * 2 }, residencyClass: 'committed-optical' },
+				{
+					name: 'receivers',
+					bytes: { gpu: 0, cpu: incrementalReceiverBytes },
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'forward',
+					bytes: { gpu: 0, cpu: incrementalReceiverBytes + estStoreBytes },
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'reconstruction',
+					bytes: {
+						gpu: 0,
+						cpu: incrementalReceiverBytes + estStoreBytes + estCgScratch + estFieldBytes,
+					},
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'rhs',
+					bytes: { gpu: 0, cpu: incrementalReceiverBytes + estFieldBytes },
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'coupled-d1',
+					bytes: { gpu: 0, cpu: incrementalReceiverBytes + estFieldBytes },
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'atomic-swap',
+					bytes: { gpu: 0, cpu: (incrementalReceiverBytes + estFieldBytes) * 2 },
+					residencyClass: 'committed-optical',
+				},
 			]);
 			if (!timelineAdmission.ok) {
 				labels.add('capacity-admission-refused');
@@ -1340,7 +1371,10 @@ export async function produceCaustic(
 			if (halted()) return cancelled();
 		}
 		if (timelineLease) {
-			timelineLease.commit({ gpu: 0, cpu: receiverAccountedBytes + fieldBytes(field) * 2 }, 'committed-optical');
+			timelineLease.commit(
+				{ gpu: 0, cpu: receiverAccountedBytes + fieldBytes(field) * 2 },
+				'committed-optical',
+			);
 		}
 
 		const candidate: CausticCandidatePayload = {

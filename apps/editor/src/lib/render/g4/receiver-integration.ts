@@ -882,7 +882,11 @@ export function integrateReconstructedRhsProducts(input: {
 	};
 }
 
-function cancelledIntegration(): { readonly ok: false; readonly reason: string; readonly message: string } {
+function cancelledIntegration(): {
+	readonly ok: false;
+	readonly reason: string;
+	readonly message: string;
+} {
 	return fail('cancelled', 'Cooperative footprint integration cancelled.');
 }
 
@@ -1022,7 +1026,12 @@ async function collectFootprintOverlapsCooperative(
 			if (!chartLeaves) continue;
 			const pieceBox = polygonBox(piece.polygon);
 			for (let li = 0; li < chartLeaves.length; li++) {
-				if (li > 0 && li % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				if (
+					li > 0 &&
+					li % 256 === 0 &&
+					clock.shouldYield() &&
+					!(await clock.checkpoint(shouldStop))
+				)
 					return cancelledIntegration();
 				const cell = chartLeaves[li]!;
 				if (!ownershipMatches(cell, piece.ownership)) continue;

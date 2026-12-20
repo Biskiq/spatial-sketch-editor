@@ -211,10 +211,7 @@ export function detectOpticalTier(env: TierEnvironment = {}): {
 	};
 }
 
-export function limitsForTier(
-	policy: OpticalResourcePolicy,
-	tier: OpticalTier,
-): CapacityLimits {
+export function limitsForTier(policy: OpticalResourcePolicy, tier: OpticalTier): CapacityLimits {
 	return tier === 'tier-0-subfloor' ? { ...policy.subfloorLimits } : { ...policy.limits };
 }
 

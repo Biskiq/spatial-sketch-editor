@@ -222,8 +222,12 @@ export function createOpticalCapacity(
 	if (!validLimits(ceiling)) {
 		throw new RangeError('capacity ceiling must be finite and non-negative');
 	}
-	const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
-	const evictionHalfLifeMs = Math.max(1, options.evictionHalfLifeMs ?? DEFAULT_EVICTION_HALF_LIFE_MS);
+	const now =
+		options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+	const evictionHalfLifeMs = Math.max(
+		1,
+		options.evictionHalfLifeMs ?? DEFAULT_EVICTION_HALF_LIFE_MS,
+	);
 
 	let current: CapacityLimits = {
 		gpu: Math.min(limits.gpu, ceiling.gpu),
@@ -382,7 +386,10 @@ export function createOpticalCapacity(
 		readonly evictableGpu: number;
 		readonly evictableCpu: number;
 	} {
-		const firstFailingPhase = (freedGpu: number, freedCpu: number): CapacityTimelinePhase | null => {
+		const firstFailingPhase = (
+			freedGpu: number,
+			freedCpu: number,
+		): CapacityTimelinePhase | null => {
 			for (const phase of timeline) {
 				const nextGpu = Math.max(0, used.gpu - freedGpu) + phase.bytes.gpu;
 				const nextCpu = Math.max(0, used.cpu - freedCpu) + phase.bytes.cpu;
@@ -521,11 +528,24 @@ export function createOpticalCapacity(
 					refusals += 1;
 					const refusal = makeRefusal('resize', owner, deltaGpu, deltaCpu, 0, 0);
 					lastRefusal = refusal;
-					emit({ kind: 'resize', owner, ok: false, residencyClass: entry.residencyClass, measured: next, refusal });
+					emit({
+						kind: 'resize',
+						owner,
+						ok: false,
+						residencyClass: entry.residencyClass,
+						measured: next,
+						refusal,
+					});
 					return false;
 				}
 				charge(entry, next);
-				emit({ kind: 'resize', owner, ok: true, residencyClass: entry.residencyClass, measured: next });
+				emit({
+					kind: 'resize',
+					owner,
+					ok: true,
+					residencyClass: entry.residencyClass,
+					measured: next,
+				});
 				return true;
 			},
 			release() {
@@ -552,15 +572,13 @@ export function createOpticalCapacity(
 		let peakPhase = timeline[0]!;
 		for (const phase of timeline) {
 			if (!valid(phase.bytes)) {
-				throw new RangeError(`capacity timeline phase "${phase.name}" bytes must be finite and non-negative`);
+				throw new RangeError(
+					`capacity timeline phase "${phase.name}" bytes must be finite and non-negative`,
+				);
 			}
 			const score = phase.bytes.gpu + phase.bytes.cpu;
 			const bestScore = peakGpu + peakCpu;
-			if (
-				phase.bytes.gpu > peakGpu ||
-				phase.bytes.cpu > peakCpu ||
-				score > bestScore
-			) {
+			if (phase.bytes.gpu > peakGpu || phase.bytes.cpu > peakCpu || score > bestScore) {
 				peakGpu = Math.max(peakGpu, phase.bytes.gpu);
 				peakCpu = Math.max(peakCpu, phase.bytes.cpu);
 				peakPhase = phase;
@@ -802,7 +820,8 @@ export function createOpticalCapacity(
 		},
 		/** Derive a smaller cap from device support; never larger than the ledger's ceiling. */
 		setLimits(next: CapacityLimits) {
-			if (!validLimits(next)) throw new RangeError('capacity limits must be finite and non-negative');
+			if (!validLimits(next))
+				throw new RangeError('capacity limits must be finite and non-negative');
 			current = {
 				gpu: Math.min(next.gpu, ceiling.gpu),
 				cpu: Math.min(next.cpu, ceiling.cpu),
@@ -815,7 +834,12 @@ export function createOpticalCapacity(
 							),
 						}),
 			};
-			emit({ kind: 'limits', owner: 'limits', ok: true, measured: { gpu: current.gpu, cpu: current.cpu } });
+			emit({
+				kind: 'limits',
+				owner: 'limits',
+				ok: true,
+				measured: { gpu: current.gpu, cpu: current.cpu },
+			});
 		},
 		/** Opt-in event observer: no allocation or callback when unused. */
 		observe(observer: (event: OpticalCapacityEvent) => void): () => void {
