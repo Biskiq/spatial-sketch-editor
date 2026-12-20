@@ -17,7 +17,14 @@ import type { TraceJob } from '$lib/render/transport/host';
 import { createG3Stage } from '$lib/render/transport/stage';
 import { createSkylightReceiver } from '$lib/render/skylight/receiver';
 import { chartPosition, SURFACE_NORMALS, SURFACE_ORIGIN_OFFSET, type SurfaceChart } from '$lib/render/skylight/surface-layout';
-import { paddedOctTile, IRRADIANCE_SIZE, MAX_SITES, DIRECTION_COUNT, atlasDimensions } from '$lib/render/skylight/sampling';
+import {
+	ATLAS_COLUMNS,
+	paddedOctTile,
+	IRRADIANCE_SIZE,
+	MAX_SITES,
+	DIRECTION_COUNT,
+	atlasDimensions,
+} from '$lib/render/skylight/sampling';
 import { CAUSTIC_GENERATION_CONTRACT } from '$lib/render/g4/publication';
 import {
 	createCausticNavigationStage,
@@ -329,8 +336,10 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 				charts: state.charts,
 			};
 			const raysFor = () => ({
+				origin: [0, 0, 0] as [number, number, number],
 				target: Int32Array.from([0]),
 				indices: Int32Array.from([0]),
+				distance: Float32Array.from([1]),
 			});
 			const points = new Map<string, ReturnType<typeof raysFor>>();
 			for (const site of state.sites)
@@ -359,6 +368,47 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			if (returnOutcome.status !== 'published') return;
 			expect(returnOutcome.bank.stats.returnPeak).toBeGreaterThan(0);
 			expect(returnOutcome.bank.stats.zero).toBe(false);
+			// Site integration applies the same fog transmittance as the D1 display
+			// radiance: one unit chord at density 0.7 attenuates by exp(-0.7).
+			const foggedDisplay = {
+				...syntheticDisplay,
+				state: {
+					...(syntheticDisplay as unknown as { state: Record<string, unknown> }).state,
+					fog: [
+						{
+							id: 'ws2-fog',
+							center: [0, 0, 0],
+							halfSize: [100, 100, 100],
+							yaw: 0,
+							density: 0.7,
+							albedo: [0, 0, 0],
+							g: 0,
+						},
+					],
+				},
+			} as unknown as CausticNavigationEvaluation['display'];
+			const fogOutcome = await evaluateCausticNavigation({
+				request: syntheticRequest,
+				payload: syntheticPayload,
+				display: foggedDisplay,
+				epoch: state.queries.epoch(),
+				isLive: () => ({ live: true }),
+				shouldStop: () => false,
+				pause: async () => {},
+			} as unknown as CausticNavigationEvaluation);
+			expect(fogOutcome.status).toBe('published');
+			if (fogOutcome.status !== 'published') return;
+			let fogCompared = 0;
+			const fogBaseDecode = 2 ** -returnOutcome.bank.exponent;
+			const fogDecode = 2 ** -fogOutcome.bank.exponent;
+			for (let i = 0; i < returnOutcome.bank.irradiance.length; i += 4) {
+				const base = decodeHalf(returnOutcome.bank.irradiance, i, fogBaseDecode);
+				if (base <= 1e-6) continue;
+				const fogged = decodeHalf(fogOutcome.bank.irradiance, i, fogDecode);
+				expect(fogged / base).toBeCloseTo(Math.exp(-0.7), 2);
+				fogCompared++;
+			}
+			expect(fogCompared).toBeGreaterThan(0);
 			const returnSurface = returnOutcome.bank.returnSurface!;
 			const rawSurface = returnOutcome.bank.surface!;
 			const sampleChart = state.charts.charts[0]!;
@@ -583,6 +633,7 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 		const installs: CausticNavigationBank[] = [];
 		let clears = 0;
 		let invalidations = 0;
+		const invalidationListeners = new Set<() => void>();
 		const receiver = {
 			installCausticNavigation(bank: CausticNavigationBank | null) {
 				if (bank) installs.push(bank);
@@ -590,6 +641,13 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			clearCausticNavigation() {
 				clears++;
 			},
+			subscribeCausticNavigationInvalidated(listener: () => void) {
+				invalidationListeners.add(listener);
+				return () => invalidationListeners.delete(listener);
+			},
+		};
+		const invalidateReceiver = () => {
+			for (const listener of [...invalidationListeners]) listener();
 		};
 		const navigation = createCausticNavigationStage({
 			client,
@@ -712,6 +770,28 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 		expect(installs[0]!.layoutKey).toBe('coarse|2');
 		expect(navigation.status().state).toBe('installed');
 
+		// A receiver-side clear (new display/sky publication, detach, forget or
+		// dispose) retires the installed bank; the controller drops its stale
+		// installed identity and re-requests on the next observe.
+		invalidateReceiver();
+		expect(navigation.status().state).toBe('absent');
+		expect(navigation.status().reason).toBe('receiver-cleared');
+		expect(navigation.status().installedKey).toBeNull();
+		navigation.observe(request('g1'));
+		const rebuilt = pending.shift()!;
+		rebuilt.resolve({
+			status: 'published',
+			epoch,
+			generationId: rebuilt.job.generationId,
+			layoutKey: rebuilt.job.layoutKey,
+			level: rebuilt.job.level,
+			epochKey: rebuilt.job.epochKey,
+			bank: bank(rebuilt.job),
+		});
+		await flush();
+		expect(installs).toHaveLength(2);
+		expect(navigation.status().state).toBe('installed');
+
 		// Wrong-identity published reply (mismatched generation or layout) is
 		// rejected fail-closed and clears the installed term.
 		layout = { ...layout, layoutKey: 'coarse|3' };
@@ -727,7 +807,7 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			bank: bank(third.job, { generationId: 'g-other' }),
 		});
 		await flush();
-		expect(installs).toHaveLength(1);
+		expect(installs).toHaveLength(2);
 		expect(navigation.status().state).toBe('withheld');
 		expect(navigation.status().reason).toBe('stale-layout');
 
@@ -744,12 +824,27 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 		};
 		fourth.resolve(withheld);
 		await flush();
-		expect(installs).toHaveLength(1);
+		expect(installs).toHaveLength(2);
 		expect(navigation.status().state).toBe('withheld');
 		expect(navigation.status().reason).toBe('q-readback-unqualified');
 		navigation.observe(request('g2'));
 		expect(pending).toHaveLength(0);
 		expect(navigation.status().state).toBe('withheld');
+
+		// A transiently unavailable display (pending D1 solve/layout) answers
+		// superseded: it clears and schedules a retry instead of staying withheld.
+		layout = { ...layout, layoutKey: 'coarse|5' };
+		navigation.observe(request('g1'));
+		const fifth = pending.shift()!;
+		fifth.resolve({
+			status: 'superseded',
+			epoch,
+			reason: 'caustic-navigation-display-pending',
+		});
+		await flush();
+		expect(installs).toHaveLength(2);
+		expect(navigation.status().state).toBe('absent');
+		expect(navigation.status().superseded).toBeGreaterThanOrEqual(1);
 
 		// Invalidation/epoch loss withdraws at once.
 		navigation.observe(null);
@@ -797,31 +892,102 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			receiver.install(grid as never, atlas, { light, visibility, objects: new Map() } as never);
 			const base = receiver.displayBytes();
 			expect(base).toBeGreaterThan(0);
-			const siteBank = new Uint16Array(4 * iw * ih);
-			siteBank.fill(DataUtils.toHalfFloat(1));
-			const chartRaw = {
-				values: new Uint16Array(4 * SURFACE_NORMALS * capacity),
-				decode: 1,
-			};
-			chartRaw.values.fill(DataUtils.toHalfFloat(0.5));
-			const chartReturn = {
-				values: new Uint16Array(4 * SURFACE_NORMALS * capacity),
-				decode: 2,
-			};
-			chartReturn.values.fill(DataUtils.toHalfFloat(0.25));
+			// Worker-shaped active-grid prefix: 4 site rows of one atlas row, not
+			// the receiver's fixed MAX_SITES atlas. The prefix must install live.
+			const packedSites = new Uint16Array(
+				4 * ATLAS_COLUMNS * Math.ceil(4 / ATLAS_COLUMNS) * (IRRADIANCE_SIZE + 2) ** 2,
+			);
+			packedSites.fill(DataUtils.toHalfFloat(1));
+			const rawValues = new Uint16Array(4 * SURFACE_NORMALS * capacity);
+			rawValues.fill(DataUtils.toHalfFloat(0.5));
+			const returnValues = new Uint16Array(4 * SURFACE_NORMALS * capacity);
+			returnValues.fill(DataUtils.toHalfFloat(0.25));
+			const chartRaw = { values: rawValues, decode: 2 ** -2 };
+			const chartReturn = { values: returnValues, decode: 2 ** -4 };
+			let notifications = 0;
+			const stopNotifications = receiver.subscribeCausticNavigationInvalidated(() => {
+				notifications++;
+			});
 			receiver.installCausticNavigation({
-				irradiance: siteBank,
-				exponent: 0,
+				irradiance: packedSites,
+				exponent: 3,
 				surface: chartRaw,
 				returnSurface: chartReturn,
 			});
 			expect(receiver.displayBytes()).toBe(base);
-			receiver.installCausticNavigation(null);
-			expect(receiver.displayBytes()).toBe(base);
+			const installed = receiver.inspectCausticNavigation()!;
+			expect(installed.rawEnabled).toBe(true);
+			expect(installed.returnEnabled).toBe(true);
+			expect(installed.siteDecode).toBe(2 ** -3);
+			expect(installed.site.length).toBe(4 * iw * ih);
+			expect(installed.site.subarray(0, packedSites.length)).toEqual(packedSites);
+			expect(installed.site.subarray(packedSites.length).every((v) => v === 0)).toBe(true);
+			expect(installed.surfaces).not.toBeNull();
+			if (!installed.surfaces) return;
+			expect(installed.surfaces.raw.decode).toBe(2 ** -2);
+			expect(installed.surfaces.ret.decode).toBe(2 ** -4);
+			expect(installed.surfaces.raw.values.length).toBeGreaterThan(rawValues.length);
+			expect(installed.surfaces.raw.values.subarray(0, rawValues.length)).toEqual(rawValues);
+			expect(installed.surfaces.raw.values.subarray(rawValues.length).every((v) => v === 0)).toBe(
+				true,
+			);
+			expect(installed.surfaces.ret.values.subarray(0, returnValues.length)).toEqual(
+				returnValues,
+			);
+			expect(installed.surfaces.ret.values.subarray(returnValues.length).every((v) => v === 0)).toBe(
+				true,
+			);
+			// Public withdrawal zeroes every bank and is deliberately silent; the
+			// controller owns that transition and clears its own installed key.
+			receiver.clearCausticNavigation();
+			expect(notifications).toBe(0);
+			const cleared = receiver.inspectCausticNavigation()!;
+			expect(cleared.rawEnabled).toBe(false);
+			expect(cleared.returnEnabled).toBe(false);
+			expect(cleared.siteDecode).toBe(1);
+			expect(cleared.site.every((v) => v === 0)).toBe(true);
+			expect(cleared.surfaces?.raw.decode).toBe(1);
+			expect(cleared.surfaces?.raw.values.every((v) => v === 0)).toBe(true);
+			expect(cleared.surfaces?.ret.decode).toBe(1);
+			expect(cleared.surfaces?.ret.values.every((v) => v === 0)).toBe(true);
+			// Oversize site payloads fail closed across both channels.
+			const oversize = new Uint16Array(4 * iw * ih + 1);
+			receiver.installCausticNavigation({
+				irradiance: oversize,
+				exponent: 3,
+				surface: chartRaw,
+				returnSurface: chartReturn,
+			});
+			const rejected = receiver.inspectCausticNavigation()!;
+			expect(rejected.rawEnabled).toBe(false);
+			expect(rejected.returnEnabled).toBe(false);
+			expect(rejected.site.every((v) => v === 0)).toBe(true);
+			expect(rejected.surfaces?.raw.values.every((v) => v === 0)).toBe(true);
+			expect(rejected.surfaces?.ret.values.every((v) => v === 0)).toBe(true);
+			// Internal display retirement clears the banks and notifies the owner.
+			receiver.installCausticNavigation({
+				irradiance: packedSites,
+				exponent: 3,
+				surface: chartRaw,
+				returnSurface: chartReturn,
+			});
 			receiver.installDisplay(null);
-			expect(receiver.displayBytes()).toBe(base);
+			expect(notifications).toBe(1);
+			expect(receiver.inspectCausticNavigation()!.rawEnabled).toBe(false);
+			expect(receiver.inspectCausticNavigation()!.site.every((v) => v === 0)).toBe(true);
+			receiver.installCausticNavigation({
+				irradiance: packedSites,
+				exponent: 3,
+				surface: chartRaw,
+			});
+			expect(receiver.inspectCausticNavigation()!.rawEnabled).toBe(true);
+			expect(receiver.inspectCausticNavigation()!.returnEnabled).toBe(false);
 			receiver.detach();
+			expect(notifications).toBe(2);
+			expect(receiver.inspectCausticNavigation()!.rawEnabled).toBe(false);
 			receiver.forget();
+			expect(notifications).toBe(3);
+			stopNotifications();
 			receiver.setGeographic(true);
 		} finally {
 			receiver.dispose();

@@ -151,8 +151,9 @@ function nonFiniteHalves(values: Uint16Array | undefined): number {
 export type DisplayState = {
 	points: Map<string, PointRays>;
 	set: PatchSet | null;
+	/** Fog volumes of the solve that produced these rays (site integration attenuation). */
+	fog?: import('../weather/bounds').Fog;
 };
-
 
 export const displayPointKey = (level: DisplayLevel, origin: Vec3, hemisphere: Vec3 | null) =>
 	`${level}|${origin.map((v) => v.toFixed(6)).join(',')}|${hemisphere?.map((v) => v.toFixed(6)).join(',') ?? 'sphere'}`;
@@ -245,7 +246,11 @@ export async function gatherDisplay(
 		}
 		return out.map((v) => v / w) as unknown as Vec3;
 	});
-	const next: DisplayState = { points: new Map(), set };
+	const next: DisplayState = {
+		points: new Map(),
+		set,
+		fog: solved.fog && solved.fog.length > 0 ? solved.fog : undefined,
+	};
 	const hemispheres = new Map<string, Uint16Array>();
 	const { previous, reused, boxes } = retained;
 

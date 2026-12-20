@@ -11,13 +11,10 @@
  */
 import type { Vec3 } from '../atmosphere/types';
 import { directionSet } from '../diffuse/directions';
-import {
-	displayPointKey,
-	type DisplayLevel,
-	type DisplayState,
-} from '../diffuse/display';
+import { displayPointKey, type DisplayLevel, type DisplayState } from '../diffuse/display';
 import { packBank, packChartBank } from '../diffuse/display-pack';
 import type { PatchSet } from '../diffuse/exchange';
+import { fogDepth } from '../weather/bounds';
 import { radianceExponent } from '../skylight/atlas';
 import { IRRADIANCE_SIZE, paddedOctTile } from '../skylight/sampling';
 import {
@@ -177,17 +174,25 @@ function validatePayload(
 	if (!readback || readback.domain !== 'world') return 'q-readback-domain-mismatch';
 	if (readback.causticStatus === 'off') return 'no-g4';
 	if (readback.causticStatus === 'withheld') return 'd1-withheld';
-	if (readback.causticStatus === 'provisional' || readback.provenance?.fieldStatus === 'provisional')
+	if (
+		readback.causticStatus === 'provisional' ||
+		readback.provenance?.fieldStatus === 'provisional'
+	)
 		return 'provisional-field-not-permitted';
 	if (readback.causticStatus !== 'qualified' || !readback.qualified)
 		return 'q-readback-unqualified';
-	if (!readback.caustic.patches || !readback.caustic.patches.bounce || !readback.caustic.patches.total)
+	if (
+		!readback.caustic.patches ||
+		!readback.caustic.patches.bounce ||
+		!readback.caustic.patches.total
+	)
 		return 'q-patch-return-unavailable';
 	if (!field || field.status !== 'measured') return 'provisional-field-not-permitted';
 	if (field.basisKey !== readback.provenance?.basisKey) return 'basis-key-mismatch';
 	if (field.dimension !== 3) return 'invalid-caustic-navigation-dimension';
 	if (!mesh || !Array.isArray(mesh.cells)) return 'invalid-caustic-navigation-field';
-	if (!Array.isArray(bindings) || bindings.length === 0) return 'invalid-caustic-navigation-bindings';
+	if (!Array.isArray(bindings) || bindings.length === 0)
+		return 'invalid-caustic-navigation-bindings';
 	const patchKeys = readback.ordinary?.patches?.keys;
 	if (!Array.isArray(patchKeys) || patchKeys.length === 0) return 'patch-key-mismatch';
 	const count = patchKeys.length;
@@ -265,6 +270,7 @@ export async function evaluateCausticNavigation(
 
 	const stride = request.level === 'coarse' ? 2 : 1;
 	const ds = directionSet(stride);
+	const fog = state.fog ?? null;
 	const tileNormals = paddedOctTile(IRRADIANCE_SIZE);
 	const siteValues: (Float64Array | null)[] = [];
 	const chartRaw: Float64Array[] = [];
@@ -301,10 +307,15 @@ export async function evaluateCausticNavigation(
 			const pi = patchIndexByKey.get(patch.key);
 			if (pi === undefined) return withheld(epoch, 'patch-key-mismatch');
 			hitRays++;
+			const beer =
+				fog && fog.length > 0
+					? Math.exp(
+							-fogDepth(fog, rays.origin, ds.direction[rays.indices[k]!]!, rays.distance[k]!),
+						)
+					: 1;
 			for (let c = 0; c < 3; c++) {
-				const value = patchTotal[pi * 3 + c]! / PI;
+				const value = (patchTotal[pi * 3 + c]! * beer) / PI;
 				radiance[k * 3 + c] = value;
-				rawPeak = Math.max(rawPeak, value / PI);
 			}
 		}
 		const values = new Float64Array(3 * tileNormals.length);
@@ -349,17 +360,14 @@ export async function evaluateCausticNavigation(
 					const raw = [0, 0, 0];
 					const ret = [0, 0, 0];
 					const match =
-						candidates.length > 0
-							? findCausticQBindingForPoint(candidates, point)
-							: null;
+						candidates.length > 0 ? findCausticQBindingForPoint(candidates, point) : null;
 					if (match) {
 						const patchIndex = patchIndexByKey.get(match.binding.patchKey);
 						if (patchIndex === undefined) return withheld(epoch, 'patch-key-mismatch');
 						const cell = findReceiverCellForPoint(mesh, match.binding, match.point);
 						if (cell) {
 							const fieldCell = field.cells[cell.cellId];
-							if (!fieldCell)
-								return withheld(epoch, 'invalid-caustic-navigation-field');
+							if (!fieldCell) return withheld(epoch, 'invalid-caustic-navigation-field');
 							const combined = fieldCell.combinedValues;
 							if (
 								!Array.isArray(combined) ||
@@ -417,8 +425,7 @@ export async function evaluateCausticNavigation(
 	);
 	const returnExponent = radianceExponent(returnPeak);
 	const packedReturn = packChartBank(chartReturn, request.charts, returnExponent);
-	const rawBytes =
-		packedRaw.irradiance.byteLength + (packedRaw.surface?.values.byteLength ?? 0);
+	const rawBytes = packedRaw.irradiance.byteLength + (packedRaw.surface?.values.byteLength ?? 0);
 	const returnBytes = packedReturn?.values.byteLength ?? 0;
 	const zero = rawPeak === 0 && returnPeak === 0;
 	const stats: CausticNavigationStats = {

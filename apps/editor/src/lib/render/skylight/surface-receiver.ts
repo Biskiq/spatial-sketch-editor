@@ -31,12 +31,7 @@ import {
 } from './surface-layout';
 import { CHART_CUT_COLUMN, chartTapWeights } from './surface-taps';
 
-export type SurfaceBank =
-	| 'direct'
-	| 'display'
-	| 'correction'
-	| 'causticRaw'
-	| 'causticReturn';
+export type SurfaceBank = 'direct' | 'display' | 'correction' | 'causticRaw' | 'causticReturn';
 const BANKS = ['direct', 'display', 'correction', 'causticRaw', 'causticReturn'] as const;
 /** Texels per chart row: five of frame, then every cut. */
 const CHART_ROW = CHART_CUT_COLUMN + MAX_CHART_CUTS;
@@ -341,7 +336,10 @@ export function createSurfaceReceiver() {
 			light: { readonly raw?: SurfaceLight | null; readonly ret?: SurfaceLight | null } | null,
 		) {
 			if (storage === null) return;
-			const set = (bank: 'causticRaw' | 'causticReturn', value: SurfaceLight | null | undefined) => {
+			const set = (
+				bank: 'causticRaw' | 'causticReturn',
+				value: SurfaceLight | null | undefined,
+			) => {
 				const target = storage![bank];
 				if (value && value.values.length <= target.length) {
 					target.fill(0);
@@ -355,6 +353,22 @@ export function createSurfaceReceiver() {
 			set('causticRaw', light?.raw ?? null);
 			set('causticReturn', light?.ret ?? null);
 			storage.values.needsUpdate = true;
+		},
+		/** Read-only inspection snapshot for tests and qualification evidence. */
+		inspectCausticNavigation() {
+			if (storage === null) return null;
+			return {
+				raw: {
+					row: banks.causticRaw.row.value,
+					decode: banks.causticRaw.decode.value,
+					values: storage.causticRaw.slice(),
+				},
+				ret: {
+					row: banks.causticReturn.row.value,
+					decode: banks.causticReturn.decode.value,
+					values: storage.causticReturn.slice(),
+				},
+			};
 		},
 		/** Bytes of one allocated bank (direct, display, correction or caustic). */
 		bankBytes: () => (storage === null ? 0 : storage.direct.byteLength),
