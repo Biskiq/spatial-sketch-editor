@@ -43,7 +43,6 @@ import {
 } from '../optics/capacity';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
 import { createSliceClock, type SliceClockStats } from '../optics/cooperative';
-import { yieldCooperative } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
@@ -347,7 +346,7 @@ export type CausticReleaseState = {
 export const CASTER_MAX_ROUGHNESS = 0.2;
 export const CASTER_MIN_F0 = 0.5;
 
-const yieldTask = yieldCooperative;
+const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function epochKey(epoch: Epoch): string {
 	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
