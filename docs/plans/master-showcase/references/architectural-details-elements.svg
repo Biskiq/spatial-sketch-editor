@@ -1,0 +1,227 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1040" width="1600" height="1040">
+  <defs>
+    <style>
+      .bg { fill: #f6f3eb; }
+      .panel { fill: #fbf9f4; stroke: #8d8475; stroke-width: 1.4; }
+      .title { font: 700 22px 'Helvetica Neue', Arial, sans-serif; fill: #24211c; letter-spacing: 0.4px; }
+      .subtitle { font: 400 13px 'Helvetica Neue', Arial, sans-serif; fill: #5a544a; }
+      .h2 { font: 700 15px 'Helvetica Neue', Arial, sans-serif; fill: #2b2722; }
+      .lbl { font: 600 11.5px 'Helvetica Neue', Arial, sans-serif; fill: #2f2b25; }
+      .dim { font: 500 11px 'Menlo', 'Consolas', monospace; fill: #7c3a23; }
+      .note { font: 400 11px 'Helvetica Neue', Arial, sans-serif; fill: #524c43; }
+      .stone { fill: #ded6c4; stroke: #3a352e; stroke-width: 1.5; }
+      .plaster { fill: #ede8dc; stroke: #3a352e; stroke-width: 1.4; }
+      .walnut { fill: #694534; stroke: #2b1b13; stroke-width: 1.3; }
+      .oak { fill: #be8c5c; stroke: #4e341e; stroke-width: 1.2; }
+      .pine { fill: #d6b180; stroke: #6a5131; stroke-width: 1.2; }
+      .brass { fill: #dec37a; stroke: #75612c; stroke-width: 1.3; }
+      .iron { fill: #3f4448; stroke: #1e2124; stroke-width: 1.2; }
+      .water { fill: #526f82; stroke: #2c3e4a; stroke-width: 1.2; }
+      .velvet { fill: #6c2c3c; stroke: #36131c; stroke-width: 1.2; }
+      .flag { fill: #9ba1a6; stroke: #454a4e; stroke-width: 1.3; }
+      .dline { stroke: #99462a; stroke-width: 1; fill: none; }
+      .dash { stroke: #70695e; stroke-width: 1; stroke-dasharray: 5,4; fill: none; }
+    </style>
+    <marker id="arr" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 7 4 L 1 7 z" fill="#99462a"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="1600" height="1040"/>
+  <rect x="20" y="20" width="1560" height="1000" fill="none" stroke="#b9b0a0" stroke-width="1.2"/>
+
+  <!-- Header -->
+  <text x="44" y="58" class="title">THE ABSENT HAND — ARCHITECTURAL DETAIL SHEET 2: RECURRING ELEMENTS &amp; MATERIAL JUNCTIONS (AD-11)</text>
+  <text x="44" y="79" class="subtitle">Native construction references for M1 braced gate, M5 bridge guard (95 mm three-leaf motif), M5 dogleg stair + F slit, M8 stone cistern and key floor/material transitions.</text>
+
+  <!-- PANEL 1: M1 SOUTHWEST BRACED SERVICE GATE -->
+  <rect class="panel" x="40" y="100" width="460" height="430"/>
+  <text x="58" y="126" class="h2">1 · M1 BRACED SERVICE GATE (1:20)</text>
+  <text x="58" y="144" class="note">SW court boundary; casts E3 sun-clearance shadow; dark stained oak + iron straps</text>
+
+  <!-- Flanking stone piers -->
+  <rect class="stone" x="68" y="185" width="46" height="295"/>
+  <rect class="stone" x="284" y="185" width="46" height="295"/>
+  <!-- Vertical oak boards (7 boards) -->
+  <rect class="walnut" x="118" y="198" width="162" height="272"/>
+  <line x1="141" y1="198" x2="141" y2="470" stroke="#2b1b13" stroke-width="1"/>
+  <line x1="164" y1="198" x2="164" y2="470" stroke="#2b1b13" stroke-width="1"/>
+  <line x1="187" y1="198" x2="187" y2="470" stroke="#2b1b13" stroke-width="1"/>
+  <line x1="210" y1="198" x2="210" y2="470" stroke="#2b1b13" stroke-width="1"/>
+  <line x1="233" y1="198" x2="233" y2="470" stroke="#2b1b13" stroke-width="1"/>
+  <line x1="256" y1="198" x2="256" y2="470" stroke="#2b1b13" stroke-width="1"/>
+  <!-- Z-brace rear frame (shown cleanly) -->
+  <rect x="122" y="220" width="154" height="18" fill="#523325" stroke="#2b1b13" stroke-width="1.2"/>
+  <rect x="122" y="424" width="154" height="18" fill="#523325" stroke="#2b1b13" stroke-width="1.2"/>
+  <polygon points="128,424 146,424 270,238 252,238" fill="#523325" stroke="#2b1b13" stroke-width="1.2"/>
+  <!-- Wrought-iron strap hinges -->
+  <rect class="iron" x="114" y="225" width="72" height="8"/>
+  <rect class="iron" x="114" y="429" width="72" height="8"/>
+  <line x1="56" y1="480" x2="350" y2="480" stroke="#3a352e" stroke-width="2"/>
+  <line class="dline" x1="118" y1="176" x2="280" y2="176" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="158" y="170" class="dim">1400 CLEAR</text>
+  <line class="dline" x1="344" y1="198" x2="344" y2="470" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="352" y="340" class="dim">2000 H</text>
+  <text x="352" y="232" class="note">28 mm T&amp;G boards</text>
+  <text x="352" y="248" class="note">45×120 Z-brace</text>
+  <text x="352" y="264" class="note">Black iron straps</text>
+  <text x="352" y="465" class="dim">45 mm ground gap</text>
+  <text x="352" y="481" class="note">(clears court fall)</text>
+
+  <!-- PANEL 2: M5 +3.40 m BRIDGE GUARD & 95 mm THREE-LEAF REPEAT -->
+  <rect class="panel" x="520" y="100" width="520" height="430"/>
+  <text x="538" y="126" class="h2">2 · M5 BRIDGE GUARD &amp; 95 mm THREE-LEAF MOTIF (1:10)</text>
+  <text x="538" y="144" class="note">Scale 2 of the sole recurring motif (enlarged from M2's 28 mm vitrine cut); waxed walnut + brass rail</text>
+
+  <!-- Bridge slab & timber soffit -->
+  <rect class="walnut" x="545" y="432" width="465" height="36"/> <!-- 240 mm bridge slab -->
+  <text x="560" y="454" fill="#ede8dc" font-family="Menlo, monospace" font-size="11">+3.40 m BRIDGE SLAB (240 mm thick, dark timber soffit)</text>
+  <!-- Plain stopped end posts -->
+  <rect class="walnut" x="552" y="262" width="28" height="170"/>
+  <rect class="walnut" x="978" y="262" width="28" height="170"/>
+  <!-- Top and bottom walnut rails -->
+  <rect class="walnut" x="580" y="270" width="398" height="20"/>
+  <rect class="walnut" x="580" y="408" width="398" height="24"/>
+  <!-- Walnut guard panels with 95 mm tapering 3-leaf pear negative cutouts (NO fruit, NO lancets) -->
+  <rect class="walnut" x="580" y="290" width="398" height="118"/>
+  <!-- Draw 5 crisp tapering 3-leaf incisions stopped cleanly before end posts -->
+  <g fill="#fbf9f4" stroke="#2b1b13" stroke-width="1">
+    <g transform="translate(632,349)">
+      <path d="M 0,-36 C 7,-20 7,-4 0,8 C -7,-4 -7,-20 0,-36 Z"/>
+      <path d="M -3,8 C -17,-6 -24,-20 -18,-28 C -10,-22 -4,-8 -3,8 Z"/>
+      <path d="M 3,8 C 17,-6 24,-20 18,-28 C 10,-22 4,-8 3,8 Z"/>
+      <rect x="-2" y="8" width="4" height="34"/>
+    </g>
+    <g transform="translate(706,349)">
+      <path d="M 0,-36 C 7,-20 7,-4 0,8 C -7,-4 -7,-20 0,-36 Z"/>
+      <path d="M -3,8 C -17,-6 -24,-20 -18,-28 C -10,-22 -4,-8 -3,8 Z"/>
+      <path d="M 3,8 C 17,-6 24,-20 18,-28 C 10,-22 4,-8 3,8 Z"/>
+      <rect x="-2" y="8" width="4" height="34"/>
+    </g>
+    <g transform="translate(780,349)">
+      <path d="M 0,-36 C 7,-20 7,-4 0,8 C -7,-4 -7,-20 0,-36 Z"/>
+      <path d="M -3,8 C -17,-6 -24,-20 -18,-28 C -10,-22 -4,-8 -3,8 Z"/>
+      <path d="M 3,8 C 17,-6 24,-20 18,-28 C 10,-22 4,-8 3,8 Z"/>
+      <rect x="-2" y="8" width="4" height="34"/>
+    </g>
+    <g transform="translate(854,349)">
+      <path d="M 0,-36 C 7,-20 7,-4 0,8 C -7,-4 -7,-20 0,-36 Z"/>
+      <path d="M -3,8 C -17,-6 -24,-20 -18,-28 C -10,-22 -4,-8 -3,8 Z"/>
+      <path d="M 3,8 C 17,-6 24,-20 18,-28 C 10,-22 4,-8 3,8 Z"/>
+      <rect x="-2" y="8" width="4" height="34"/>
+    </g>
+    <g transform="translate(928,349)">
+      <path d="M 0,-36 C 7,-20 7,-4 0,8 C -7,-4 -7,-20 0,-36 Z"/>
+      <path d="M -3,8 C -17,-6 -24,-20 -18,-28 C -10,-22 -4,-8 -3,8 Z"/>
+      <path d="M 3,8 C 17,-6 24,-20 18,-28 C 10,-22 4,-8 3,8 Z"/>
+      <rect x="-2" y="8" width="4" height="34"/>
+    </g>
+  </g>
+  <!-- Floating slim satin-brass swept handrail on concealed pins -->
+  <rect class="brass" x="546" y="236" width="466" height="12" rx="4"/>
+  <rect class="brass" x="564" y="248" width="5" height="14"/>
+  <rect class="brass" x="778" y="248" width="5" height="22"/>
+  <rect class="brass" x="989" y="248" width="5" height="14"/>
+
+  <line class="dline" x1="538" y1="236" x2="538" y2="432" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="532" y="360" class="dim" transform="rotate(-90,532,360)">1050 GUARD H</text>
+  <text x="556" y="220" class="lbl">Swept Ø28 satin-brass rail (35 mm clear stand-off)</text>
+  <text x="556" y="492" class="dim">95 mm 3-leaf cut · ≥22 mm retained walnut web · plain 160 mm end margin before corner post</text>
+  <text x="556" y="510" class="note">Linear parametric repeat (construction.md); zero Gothic arches or trefoil lancets.</text>
+
+  <!-- PANEL 3: M5 STRAIGHT DOGLEG STAIR & EAST 10.4 SLIT -->
+  <rect class="panel" x="1060" y="100" width="500" height="430"/>
+  <text x="1078" y="126" class="h2">3 · M5 STRAIGHT DOGLEG STAIR &amp; F SLIT (1:50)</text>
+  <text x="1078" y="144" class="note">4020 × 3120 envelope · 20 × 170 rises · 280 goings · 320 well gap · zero winders</text>
+
+  <!-- Section through straight dogleg stair -->
+  <rect class="stone" x="1085" y="458" width="450" height="18"/> <!-- 0.00 m ground slab -->
+  <!-- Lower flight (10 risers going left/south) -->
+  <polygon class="plaster" points="1450,458 1450,444 1430,444 1430,430 1410,430 1410,416 1390,416 1390,402 1370,402 1370,388 1350,388 1350,374 1330,374 1330,360 1310,360 1310,346 1290,346 1290,332 1270,332 1270,318 1175,318 1175,342 1276,342 1418,458"/>
+  <!-- Upper flight returning right/north to +3.40 m -->
+  <polygon class="pine" points="1270,318 1270,304 1290,304 1290,290 1310,290 1310,276 1330,276 1330,262 1350,262 1350,248 1370,248 1370,234 1390,234 1390,220 1410,220 1410,206 1430,206 1430,192 1450,192 1450,178 1530,178 1530,202 1446,202 1294,318"/>
+  <!-- Half landing label & East 10.4 wall slit callout -->
+  <line class="dash" x1="1195" y1="215" x2="1475" y2="412"/> <!-- View F sightline through 320 mm slit -->
+  <circle cx="1195" cy="215" r="4" fill="#99462a"/>
+  <rect class="walnut" x="1470" y="410" width="24" height="48"/> <!-- chair stack at (13.40, 7.60) -->
+
+  <text x="1088" y="334" class="dim">+1.70 m</text>
+  <text x="1088" y="348" class="note">Half-landing</text>
+  <text x="1088" y="362" class="note">(1500 deep)</text>
+  <text x="1458" y="168" class="dim">+3.40 m BRIDGE</text>
+  <text x="1088" y="206" class="lbl">F eye (+3.15 m)</text>
+  <text x="1088" y="222" class="note">Sightline through</text>
+  <text x="1088" y="237" class="dim">320 mm slit</text>
+  <text x="1088" y="252" class="note">to chair stack</text>
+  <text x="1435" y="400" class="lbl">Chair stack</text>
+  <text x="1088" y="498" class="dim">240 mm stepped soffit · ≥2100 clear headroom · straight plastered cheek (east 10.4 wall)</text>
+
+  <!-- PANEL 4: M8 5.0 x 2.0 x 0.16 m STONE CISTERN CROSS-SECTION -->
+  <rect class="panel" x="40" y="555" width="740" height="445"/>
+  <text x="58" y="582" class="h2">4 · M8 WATER COURT CISTERN — LONGITUDINAL SECTION (1:25)</text>
+  <text x="58" y="600" class="note">True 5000 × 2000 × 160 mm shallow water table (2.5:1) · east -12.5 to -7.5, north 9.2 to 11.2</text>
+
+  <!-- Ground datum -->
+  <rect class="flag" x="64" y="855" width="690" height="22"/>
+  <!-- Outer coping & dark basin -->
+  <rect class="stone" x="105" y="775" width="38" height="80"/> <!-- west coping 250 wide -->
+  <rect class="stone" x="625" y="775" width="38" height="80"/> <!-- east coping 250 wide -->
+  <rect class="stone" x="143" y="828" width="482" height="27"/> <!-- basin bed -->
+  <!-- Submerged west step (650 mm wide, 60 mm below water) -->
+  <rect class="stone" x="143" y="806" width="84" height="22"/>
+  <!-- Dark water level (160 mm deep) -->
+  <rect class="water" x="143" y="788" width="482" height="40" fill-opacity="0.82"/>
+  <!-- Dark overflow slot at west coping -->
+  <rect class="iron" x="135" y="788" width="8" height="10"/>
+  <!-- Drop impact ripple from copper lip -->
+  <line class="dash" x1="592" y1="650" x2="592" y2="788"/>
+  <ellipse cx="592" cy="788" rx="22" ry="4" fill="none" stroke="#dce8ee" stroke-width="1.4"/>
+  <ellipse cx="592" cy="788" rx="44" ry="7" fill="none" stroke="#dce8ee" stroke-width="1"/>
+  <text x="546" y="642" class="dim">Copper lip drop (~2.25 m fall)</text>
+
+  <line class="dline" x1="143" y1="742" x2="625" y2="742" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="308" y="734" class="dim">5000 CLEAR WATER LENGTH (2000 WIDE)</text>
+  <line class="dline" x1="78" y1="775" x2="78" y2="855" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="52" y="820" class="dim">420</text>
+  <text x="146" y="704" class="lbl">Dark overflow slot</text>
+  <text x="146" y="720" class="note">Submerged west step</text>
+  <text x="146" y="906" class="dim">160 mm water depth · 250 mm limestone coping · dark honed slate/stone bed for crisp sky/rib reflection</text>
+  <text x="146" y="926" class="note">Finite-depth dispersion &amp; shelf discriminator (dynamics.md / site.md) require exact 160 mm / 60 mm step depths.</text>
+
+  <!-- PANEL 5: KEY MATERIAL JUNCTIONS (1:5) -->
+  <rect class="panel" x="800" y="555" width="760" height="445"/>
+  <text x="818" y="582" class="h2">5 · KEY MATERIAL JUNCTIONS (1:5 BUILDER DETAILS)</text>
+  <text x="818" y="600" class="note">How floor, wall, wet exterior and display materials meet cleanly without floating edges or shader hacks.</text>
+
+  <!-- Junction A: Parquet to Limestone Threshold -->
+  <g transform="translate(824,625)">
+    <text x="0" y="16" class="lbl">A · Salon Oak Parquet ↔ Gallery / Hall Limestone Threshold</text>
+    <rect class="oak" x="0" y="40" width="150" height="24"/>
+    <rect class="walnut" x="150" y="40" width="14" height="24"/> <!-- 4 mm fillet / border -->
+    <rect class="brass" x="164" y="40" width="12" height="24"/> <!-- 6 mm flush brass divider strip -->
+    <rect class="stone" x="176" y="40" width="160" height="24"/>
+    <text x="10" y="84" class="dim">Honey-oak herringbone + 90 border · 6 mm flush satin-brass bar · pale limestone flag</text>
+    <text x="10" y="100" class="note">Stop parquet polish cleanly at the brass bar; zero elevation step (0.00 m continuous datum).</text>
+  </g>
+
+  <!-- Junction B: Wet Flagstone ↔ Dry Mortar ↔ Limestone Plinth -->
+  <g transform="translate(824,752)">
+    <text x="0" y="16" class="lbl">B · Court Wet Flagstone ↔ Matte Mortar Joint ↔ Limestone Plinth</text>
+    <rect class="flag" x="0" y="44" width="120" height="26"/>
+    <rect x="120" y="48" width="16" height="22" fill="#c7c1b3" stroke="#5a544a" stroke-width="1"/> <!-- recessed mortar -->
+    <rect class="flag" x="136" y="44" width="120" height="26"/>
+    <rect class="stone" x="256" y="24" width="80" height="46"/>
+    <text x="10" y="88" class="dim">10–14 mm recessed lime mortar joint (stays matte) · eased flag arris (4 mm)</text>
+    <text x="10" y="104" class="note">Breaks wet amber reflection into discrete slabs in View E (never a continuous mirror sheet).</text>
+  </g>
+
+  <!-- Junction C: Walnut Vitrine ↔ Satin-Brass Sight Lip ↔ Wine Velvet Tray -->
+  <g transform="translate(824,880)">
+    <text x="0" y="16" class="lbl">C · Vitrine Rim: Dark Walnut ↔ Satin-Brass Sight Edge ↔ Wine Velvet</text>
+    <rect class="walnut" x="0" y="34" width="76" height="46"/>
+    <rect class="brass" x="76" y="34" width="14" height="28"/> <!-- 4 mm proud brass sight edge -->
+    <rect class="velvet" x="90" y="46" width="246" height="16"/> <!-- removable velvet tray -->
+    <rect class="walnut" x="76" y="62" width="260" height="18"/> <!-- support ledge -->
+    <text x="10" y="98" class="dim">4 mm satin-brass sight lip catches grazing light; matte wine velvet sits 6 mm below lip.</text>
+  </g>
+</svg>

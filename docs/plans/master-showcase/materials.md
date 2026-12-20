@@ -1,6 +1,6 @@
 # Surfaces in two lights
 
-[Art direction](art-direction.md) · [Material palette board](references/materials-palette-board.jpg) · [Objects and rights](assets.md) · [Common sample](foundations.md#addressing-and-evaluation) · [Transport](transport.md) · [Instruments](instruments.md)
+[Art direction](art-direction.md) · [Builder guide](builder-guide.md) · [Material palette board](references/materials-palette-board.jpg) · [Objects and rights](assets.md) · [Common sample](foundations.md#addressing-and-evaluation) · [Transport](transport.md) · [Instruments](instruments.md)
 
 ## The first square metre
 
@@ -44,6 +44,8 @@ Suggested dry chips are sRGB appearance references for trials. Roughness ranges 
 | Cloth and paper | Wine #602535 .65–.88. [Linen](../../../apps/editor/assets-source/licenses/material-textile-linen.md) from [Rough Linen](https://polyhaven.com/a/rough_linen) at about .3 m. Ivory rag paper #E4DEC9 .76–.9 | Use restrained WP-2 velour and faded jacquard on licensed stock. Resolve warp direction, drape silhouette and edge. Use filtered fibre relief at sub-mm scale and a real dent on the print. Test backlight. No light direction painted onto fibres. |
 | Clear materials | Near-neutral window sheet, measured thickness on the weight. Absorption per metre on solids and pool | Keep true pane and solid interfaces distinct. Test two angles and two lengths. No grey alpha trick. Keep finished glass rims clean. |
 | Garden and exposed surfaces | Leaf scale 40–90 mm, upper #425A34, paler underside. Wet band tied to shelter and actual stone | Native silhouette and vein frame, stable instance tint from seed. Bark follows taper. Keep matte dust under the roof. Distinguish wetting, rainfall in air and standing water. |
+| Exterior metals & brick *(AD-11)* | Standing-seam dull zinc `#848C92` (.45–.62, 500 mm rib pitch); oxidized copper lip `#6F9482` (.48–.68); painted dark iron `#3C4044` (.38–.55); whitewashed brick `#E0DCD4` (.78–.90, 220×65 mm courses) | Keep zinc weathered and low-sheen (never chrome/mirror); let copper lip patina stay localized to drip edge; keep dark iron satin-matte with crisp glazing-bar silhouettes; allow subtle brick mortar relief under whitewash. |
+| Ebonized trim & preferred dressing *(AD-11, non-blocking)* | Ebonized oak `#2C2622` (.35–.48); worn cognac leather `#8B5232` (.42–.62, slightly tighter sheen at seat crease); smoked stoneware glaze `#5A656B` (.24–.40); charcoal wool / oiled linen `#3E4145` (.82–.94); indigo rag `#35485E` (.85–.95) | Applies to AD-9 Preferred dressing pockets (`P1–P8`) and artwork frames — substitutable and non-blocking. Pair with the [Room Finish Schedule](builder-guide.md#1-room-ceiling--finish-schedule) and [Material Junctions](references/architectural-details-elements.svg). |
 
 ## From source to a hit
 
