@@ -312,7 +312,7 @@ export function prepareAndValidateBatch(
 				failure: freezeContract({
 					ok: false,
 					reason: 'invalid-root-history',
-					message: `Root at index ${i} failed closure validation.`,
+					message: `Root at index ${i} failed closure validation (${res.issues[0]?.code ?? 'unknown'} at ${res.issues[0]?.path ?? '$'}: ${res.issues[0]?.message ?? ''}).`,
 					issues: res.issues,
 				}),
 			};

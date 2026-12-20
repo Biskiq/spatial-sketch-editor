@@ -371,7 +371,7 @@ export async function plainDataAccountedBytesCooperative(
 	let ops = 0;
 	while (stack.length > 0) {
 		ops += 1;
-		if (ops % 128 === 0 && clock.shouldYield()) {
+		if (ops % 64 === 0 && clock.shouldYield()) {
 			if (!(await clock.checkpoint(shouldStop))) return null;
 		}
 		const item = stack.pop();
@@ -1362,7 +1362,7 @@ async function buildMeshFromCellsCooperative(
 		);
 		for (let i = 0; i < sorted.length; i++) {
 			outerPairs += 1;
-			if ((outerPairs % 64 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
+			if ((outerPairs % 16 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
 				return null;
 			const a = sorted[i]!;
 			for (let j = i + 1; j < sorted.length; j++) {
@@ -1407,7 +1407,7 @@ async function buildMeshFromCellsCooperative(
 	for (const link of rawLinks.values()) {
 		if (
 			faceLinkIndex > 0 &&
-			(faceLinkIndex % 256 === 0 || clock.shouldYield()) &&
+			(faceLinkIndex % 64 === 0 || clock.shouldYield()) &&
 			!(await clock.checkpoint(shouldStop))
 		)
 			return null;

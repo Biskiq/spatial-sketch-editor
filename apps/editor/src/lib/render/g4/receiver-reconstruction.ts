@@ -2425,6 +2425,13 @@ export async function buildDeferredReconstructionFieldCooperative(
 		const totalFluxReconstructed = zeroVector(dimension);
 		const totalFluxAbsBase = zeroVector(dimension);
 		for (let index = 0; index < leaves.length; index++) {
+			if (
+				index > 0 &&
+				index % 128 === 0 &&
+				clock.shouldYield() &&
+				!(await clock.checkpoint(shouldStop))
+			)
+				return cancelledReconstruction();
 			const cell = leaves[index]!;
 			const rawEntry = rawField.cells[cell.cellId]?.perSource[sourceId];
 			const collapsedFraction = rawEntry?.collapsedFraction ?? 0;
@@ -2468,30 +2475,36 @@ export async function buildDeferredReconstructionFieldCooperative(
 	}
 	const cells: Record<string, ReconstructedReceiverCell> = {};
 	let maxChannelAbs = 0;
-	for (const cell of leaves) {
+	for (let li = 0; li < leaves.length; li++) {
+		if (li > 0 && li % 128 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return cancelledReconstruction();
+		const cell = leaves[li]!;
 		const perSource: Record<string, ReconstructedCellSource> = {};
 		const combined = zeroVector(dimension);
 		for (const sourceId of selectedSources) {
 			const entry = perCellSourceValues.get(cell.cellId)!.get(sourceId)!;
-			perSource[sourceId] = entry;
+			perSource[sourceId] = Object.freeze(entry);
 			for (let channel = 0; channel < dimension; channel++) {
 				combined[channel] = combined[channel]! + entry.gainFactor * entry.valuesBase[channel]!;
 				maxChannelAbs = Math.max(maxChannelAbs, Math.abs(combined[channel]!));
 			}
 		}
-		cells[cell.cellId] = {
+		cells[cell.cellId] = Object.freeze({
 			cellId: cell.cellId,
 			coveredAreaM2: cell.coveredAreaM2,
 			combinedValues: Object.freeze(combined),
-			perSource,
-		};
+			perSource: Object.freeze(perSource),
+		});
 	}
 	const negativeThreshold = 1e-9 * Math.max(1, maxChannelAbs);
 	let minPhysicalValue = Number.POSITIVE_INFINITY;
 	let hasNegativePublishedTotal = false;
 	let maxCollapsedFraction = 0;
 	let maxInheritedCountFraction = 0;
-	for (const cellId of cellIds) {
+	for (let ci = 0; ci < cellIds.length; ci++) {
+		if (ci > 0 && ci % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return cancelledReconstruction();
+		const cellId = cellIds[ci]!;
 		const cellField = cells[cellId]!;
 		for (let channel = 0; channel < dimension; channel++) {
 			if (rawField.channelSignedness[channel] === true) continue;
@@ -2513,28 +2526,39 @@ export async function buildDeferredReconstructionFieldCooperative(
 			message:
 				'Reconstructed nonnegative physical channel contains a negative value beyond numerical tolerance.',
 		};
-	const field: ReconstructedReceiverField = freezeContract({
+	// Freeze remaining top-level containers cooperatively (cells are already frozen above).
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+		return cancelledReconstruction();
+	for (const sourceId of selectedSources) {
+		const s = sourceResults[sourceId]!;
+		Object.freeze(s.totalFluxBase);
+		Object.freeze(s.totalFluxReconstructed);
+		Object.freeze(s.conservationRelativeError);
+		Object.freeze(s.bandwidthRadiusMByCell);
+		Object.freeze(s);
+	}
+	const field: ReconstructedReceiverField = Object.freeze({
 		contract: 'g4-reconstructed-receiver-field/v1' as const,
 		status: rawField.status,
 		method: input.method,
-		effectiveMethodBySource,
+		effectiveMethodBySource: Object.freeze({ ...effectiveMethodBySource }),
 		basisKey: rawField.basisKey,
 		dimension,
-		channelSignedness: rawField.channelSignedness,
-		channelUnits: rawField.channelUnits,
-		cellIds,
-		cells,
-		sources: sourceResults,
+		channelSignedness: Object.freeze([...rawField.channelSignedness]),
+		channelUnits: Object.freeze([...rawField.channelUnits]),
+		cellIds: Object.freeze([...cellIds]),
+		cells: Object.freeze(cells),
+		sources: Object.freeze(sourceResults),
 		collapsedHistoryFraction: maxCollapsedFraction,
 		omittedMassBound: rawField.omittedMassBound,
-		diagnostics: {
-			operatorFallbackSources: [],
+		diagnostics: Object.freeze({
+			operatorFallbackSources: Object.freeze([]),
 			maxResidual,
 			minPhysicalValue: Number.isFinite(minPhysicalValue) ? minPhysicalValue : 0,
 			negativePhysicalThreshold: negativeThreshold,
 			hasNegativePublishedTotal,
 			maxInheritedCountFraction,
-		},
+		}),
 	});
 	return { ok: true, field };
 }

@@ -9,6 +9,11 @@
 	 */
 	import { physicalGroundDatum } from '@portfolio/layout-core/geometry';
 	import type { LayoutBounds3 } from '@portfolio/layout-core/geometry';
+	import {
+		createEmptyWallFirstLayoutDocument,
+		planWallChain,
+		type LayoutDocument,
+	} from '@portfolio/layout-core/wall';
 	import { admitSource } from '$lib/authoring/stage/source-admission';
 	import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 	import StageCanvas from '$lib/authoring/stage/shell/StageCanvas.svelte';
@@ -83,15 +88,64 @@
 			revisionId: options.revisionId ?? `g4-ws5-mount-${loadCount}`,
 		});
 		if (options.variant !== 'metalCaustic') return envelope;
-		// Keep the real Exhibition gallery architecture + planar polished wall
-		// mirror (`exhibit-mirror-panel`) with a studio punctual light (`range: 0`,
-		// `castShadow: true`, `sky: null`) so G4 runs the production `studio-no-d1`
-		// route end-to-end (cooperative receivers -> forward -> Neumann -> installAtomic)
-		// and actively publishes (`published > 0`, `generationId !== null`).
+		// Build a clean single-room gallery layout (no interior T-junctions or
+		// openings) + free-standing polished metal mirror + studio area panel light
+		// (`studio-no-d1` route) so G4 traces, reconstructs, swaps via `installAtomic`,
+		// and publishes (`published > 0`, `generationId !== null`).
+		const levelId = 'level-ws5-studio';
+		const shell = planWallChain({
+			baseline: {
+				...createEmptyWallFirstLayoutDocument(),
+				levels: [{ id: levelId, name: 'Ground', elevation: 0 }],
+			},
+			levelId,
+			points: [
+				[0, 0],
+				[14, 0],
+				[14, 9],
+				[0, 9],
+			],
+			height: 3.6,
+			close: true,
+			capture: {
+				nonce: 'ws5-shell',
+				createdAt: '2026-12-20T00:00:00Z',
+			},
+		});
+		if (shell.kind !== 'planned' && shell.kind !== 'success')
+			throw new Error(`ws5 shell refused: ${shell.kind}`);
+		const singleRoomLayout: LayoutDocument = {
+			...shell.document,
+			regions: [
+				{
+					id: 'ws5-floor',
+					levelId,
+					role: 'floor',
+					elevation: 0,
+					thickness: 0.3,
+					footprint: {
+						kind: 'polygon',
+						points: [
+							[0, 0],
+							[14, 0],
+							[14, 9],
+							[0, 9],
+						],
+					},
+					form: { kind: 'flat' },
+					intendedGaps: [],
+				},
+			],
+		};
+		const layoutUnit = envelope.units.layout;
 		const sceneUnit = envelope.units.scene;
-		const mirrorEntities = sceneUnit.data.entities.filter(
-			(e) => e.id === 'exhibit-mirror-panel',
-		);
+		const mirrorEntities = sceneUnit.data.entities
+			.filter((e) => e.id === 'exhibit-mirror-panel')
+			.map((e) => ({
+				...e,
+				position: [7.0, 1.4, 3.0] as [number, number, number],
+				rotation: [0, 0.15, 0] as [number, number, number],
+			}));
 		const studioLight = {
 			kind: 'light' as const,
 			light: 'area' as const,
@@ -102,13 +156,17 @@
 			height: 0.8,
 			flux: { unit: 'lm' as const, value: Math.round(4800 + ((options.localHour ?? 13) - 13) * 400) },
 			castShadow: true,
-			position: [7.0, 3.2, 4.5] as [number, number, number],
+			position: [7.0, 2.6, 5.0] as [number, number, number],
 			rotation: [-Math.PI / 2, 0, 0] as [number, number, number],
 		};
 		return {
 			...envelope,
 			units: {
 				...envelope.units,
+				layout: {
+					...layoutUnit,
+					data: singleRoomLayout,
+				},
 				scene: {
 					...sceneUnit,
 					data: {
