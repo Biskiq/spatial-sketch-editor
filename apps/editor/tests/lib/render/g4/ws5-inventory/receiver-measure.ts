@@ -70,6 +70,20 @@ export type ReceiverBuildMeasurement = {
 	};
 };
 
+function receiverAccountedFields(built: unknown): {
+	readonly wrapperAccountedBytes?: number;
+	readonly receiverAccountedBytes?: number;
+} {
+	const result = built as {
+		readonly wrapperAccountedBytes?: number;
+		readonly accountedBytes?: number;
+	};
+	return {
+		wrapperAccountedBytes: result.wrapperAccountedBytes,
+		receiverAccountedBytes: result.accountedBytes,
+	};
+}
+
 function digestsOf(
 	mesh: ReceiverMesh,
 	built: Extract<V1ReceiverGeometryResult, { ok: true }>,
@@ -253,12 +267,11 @@ export function measureReceiverBuild(
 		leafPatchKeyCount = Object.keys(wrapper.leafPatchKeys).length;
 		coveredAreaM2 = leafCells.reduce((sum, cell) => sum + cell.coveredAreaM2, 0);
 		estimatedBytes = mesh.estimatedBytes;
-		const accounted = built as unknown as {
-			readonly wrapperAccountedBytes?: number;
-			readonly accountedBytes?: number;
-		};
-		wrapperAccountedBytes = accounted.wrapperAccountedBytes;
-		receiverAccountedBytes = accounted.accountedBytes;
+		// Keep only primitive numbers: a live reference to the wrapper result
+		// would keep the wrapper reachable during the mesh-only heap window.
+		const accountedFields = receiverAccountedFields(built);
+		wrapperAccountedBytes = accountedFields.wrapperAccountedBytes;
+		receiverAccountedBytes = accountedFields.receiverAccountedBytes;
 		retainedAllBytes = settleHeap(gc) - baseline;
 
 		fragmentCount = mesh.faceLinks.reduce((sum, link) => sum + link.fragments.length, 0);
