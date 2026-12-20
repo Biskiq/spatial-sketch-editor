@@ -272,11 +272,12 @@ function projectedTriangles(
 }
 
 /**
- * True only when the projected triangles provably fill their bounding
- * rectangle. Matching summed areas alone is not enough: overlapping triangles
- * can sum to the bounds area while leaving part of the rectangle empty. Every
- * vertex lies inside the bounds by construction, so a matching area sum with
- * pairwise-disjoint triangle interiors fills the rectangle up to measure zero.
+ * True only when the convex projected polygons (triangles or clipped pieces)
+ * provably fill their bounding rectangle. Matching summed areas alone is not
+ * enough: overlapping polygons can sum to the bounds area while leaving part
+ * of the rectangle empty. Every vertex lies inside the bounds by construction,
+ * so a matching area sum with pairwise-disjoint polygon interiors fills the
+ * rectangle up to measure zero.
  */
 function coversFullRect(polygons: readonly Polygon2[], area: number, boundsArea: number): boolean {
 	const tolerance = Math.max(1e-12, 1e-12 * Math.max(1, boundsArea));
@@ -735,9 +736,10 @@ export function buildV1ReceiverGeometry(
 					]);
 					chartKeyByChartId.set(chartId, chartKey);
 				}
-				const fullRectBounds = coversFullRect(projected.polygons, projected.area, boundsArea);
 				const leafId = `v1-cell-${leafSerial++}`;
 				const alphaMasked = material.coverage !== null;
+				const fullRectBounds =
+					!alphaMasked && coversFullRect(projected.polygons, projected.area, boundsArea);
 				let coveredArea = projected.area;
 				let supportError = 0;
 				let spec: ReceiverLeafSpec;
@@ -784,10 +786,12 @@ export function buildV1ReceiverGeometry(
 					if (children.length === 0) continue;
 					const childSpecs: ReceiverLeafSpec[] = [];
 					for (const child of children) {
+						// A `subdivideRect` child is already proven full by its parent. A
+						// clipped child must prove full coverage the same way, so overlapping
+						// pieces cannot hide an uncovered gap behind a matching area sum.
 						const fullChild =
 							child.polygons === undefined ||
-							Math.abs(child.area - child.boundsArea) <=
-								Math.max(1e-12, 1e-12 * Math.max(1, child.boundsArea));
+							coversFullRect(child.polygons, child.area, child.boundsArea);
 						childSpecs.push({
 							leaf: {
 								leafId: `v1-cell-${leafSerial++}`,

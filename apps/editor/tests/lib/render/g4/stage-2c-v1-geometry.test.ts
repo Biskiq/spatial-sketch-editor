@@ -293,6 +293,31 @@ describe('Stage 2c B3 V1 geometry integration', () => {
 		expect(built.occurrences[0]!.coveredAreaM2).toBeCloseTo(0.5, 12);
 	});
 
+	it('rejects overlapping non-identical triangles that sum to a full leaf area', async () => {
+		// Two right triangles inside a 0.5 m square overlap and leave a gap: their
+		// summed area equals the square (0.25 m²) while the union is 0.1875 m².
+		const positions = new Float32Array([
+			0, 0, 0, 0.5, 0, 0, 0, 0.5, 0,
+			0, 0, 0, 0.5, 0, 0, 0.5, 0.5, 0,
+		]);
+		const uvs = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 1]);
+		const normals = new Float32Array([
+			0, 0, 1, 0, 0, 1, 0, 0, 1,
+			0, 0, 1, 0, 0, 1, 0, 0, 1,
+		]);
+		const geometry = new BufferGeometry();
+		geometry.setAttribute('position', new BufferAttribute(positions, 3));
+		geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
+		geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+		const mesh = new Mesh(geometry, new MeshBasicMaterial({ side: FrontSide }));
+		mesh.uuid = 'overlapping-non-identical-triangles';
+		const scene = await captureScene([mesh]);
+		const built = buildV1ReceiverGeometry({ ...geometryOptions(scene, 1), cellSizeM: 0.5 });
+		// The child must keep its coverage polygons; the mesh refuses the overlap
+		// instead of accepting the gap as a full-cell leaf.
+		expect(built).toMatchObject({ ok: false, reason: 'overlapping-coverage-polygons' });
+	});
+
 	it('keeps chart seams identity-only and rejects non-identity transforms', () => {
 		const identity = validateV1SeamProofs([
 			{

@@ -130,6 +130,13 @@ describe('G4 WS5 receiver compaction, accounting and lifecycle invariants', () =
 		expect(() => {
 			list.push(3);
 		}).toThrow();
+
+		const hiddenArrayAccessor: unknown[] = [1];
+		Object.defineProperty(hiddenArrayAccessor, 'hidden', {
+			enumerable: false,
+			get: () => 1,
+		});
+		expect(() => freezeOwned(hiddenArrayAccessor)).toThrow(/freezeOwned rejects accessor element/);
 	});
 
 	it('keeps the freezeContract clone contract for large records', () => {

@@ -25,13 +25,13 @@ M2 browser envelope are not measured here.
 | --- | --- |
 | `g4/contract.ts` | `freezeContract` builds clones with key-ordered object spread instead of dynamic property stores, so large contract records keep fast properties instead of V8 dictionary mode; validation, deep clone, freezing and symbol rejection are unchanged. New `freezeOwned` validates and freezes a graph created inside the boundary in place, preserves shared immutable subtrees and rejects symbols, accessors, borrowed buffers and mutable collections. Both boundaries inspect all own property names, so non-enumerable accessors are rejected; `freezeOwned` also recursively validates and freezes non-enumerable nested data. `freezeContract` and `freezeOwned` share the same builtin, circular, accessor and plain-object validator helpers while preserving their clone vs in-place semantics. |
 | `g4/receiver-coverage.ts` | Shares chart objects, chart keys, canonical domain keys and empty child arrays across cells; interns `[u,v]` points through `PointPool`; stores full-cell coverage sources without duplicate per-cell runtime sources; builds `cellById` lazily; freezes owned mesh graphs in place and replaces frozen cells only when a value changed during refinement; uses exact singleton fragment arrays instead of push-grown intermediate arrays; adds calibrated `receiverMeshAccountedBytes` and the generic heap-shape walker `plainDataAccountedBytes`; uses the calibrated model for `mesh.estimatedBytes`; validates an optional supplied `chartKey` against the leaf chart identity through a signature cache (rejecting `chart-key-mismatch`); refines default full-cell meshes without mutating a prior frozen mesh. |
-| `g4/receiver-v1-geometry.ts` | Hoists shared chart/domain/key objects; removes the per-cell `polygon` array and uses exact rectangle/subdivision area for full-chart cells; adds `subdivideRect` and full-child fast paths; freezes `patchBindings` with `freezeOwned`, `summaries` and `solids` with `freezeContract`, and `leafPatchKeys` with `Object.freeze`; deduplicates exact duplicate projected triangles and only takes the `subdivideRect` fast path when the summed triangle area matches the bounds and the projected triangles have pairwise-disjoint interiors (proving full-rectangle coverage without fabricating leaves in empty quadrants); uses a `Map` for base patch keys and one loop for `leafPatchKeys`; exposes accounted wrapper and total receiver bytes (`wrapperAccountedBytes`, `accountedBytes`); preserves canonical `linkId`, receiver identity and transport semantics. |
+| `g4/receiver-v1-geometry.ts` | Hoists shared chart/domain/key objects; removes the per-cell `polygon` array and uses exact rectangle/subdivision area for full-chart cells; adds `subdivideRect` and full-child fast paths; freezes `patchBindings` with `freezeOwned`, `summaries` and `solids` with `freezeContract`, and `leafPatchKeys` with `Object.freeze`; deduplicates exact duplicate projected triangles and only takes the `subdivideRect` fast path when the summed area matches the bounds and the convex projected polygons have pairwise-disjoint interiors (proving full-rectangle coverage without fabricating leaves in empty quadrants); the same proof decides full-child leaves in `subdivideLeaf`, so overlapping pieces cannot hide gaps behind matching area sums (the mesh then refuses overlapping coverage polygons); uses a `Map` for base patch keys and one loop for `leafPatchKeys`; exposes accounted wrapper and total receiver bytes (`wrapperAccountedBytes`, `accountedBytes`); preserves canonical `linkId`, receiver identity and transport semantics. |
 | `g4/caustic-producer.ts` | `CausticMemoryReport` reports accounted receiver `receiverMeshBytes`, `receiverWrapperBytes` and `receiverAccountedBytes`; no scoring, reconstruction or withholding policy changes. |
 | `g4/receiver-progressive.ts` | Optional `wrapperBytes` is charged with the mesh in `estimateProgressiveSessionBytes` (`breakdown.wrapper`, metadata bytes) and in the progressive session capacity/ownership plan before allocation. |
 | `g4/receiver-worker-delivery.ts` | `G4ReceiverWorkerHostOptions.sessionOptions` accepts `wrapperBytes`, so host-created progressive sessions can receive and charge the wrapper estimate. |
 | `tests/lib/render/g4/receiver-compaction-invariants.test.ts` | New 8-test regression suite for in-place owned freezing/shared subtrees, shared validator rules, non-enumerable accessor rejection and non-enumerable nested data freezing, large-record contract cloning, shared charts/keys/points/empty child lists, calibrated shape accounting (including shared objects/strings/heap numbers), optional `chartKey` rejection and reuse, and repeated refinement without mutating frozen prior meshes. |
 | `tests/lib/render/g4/stage-2b-qualification.test.ts`, `stage-2c-bridge-progressive.test.ts`, `stage-2c-codec-worker.test.ts`, `stage-6a-producer.test.ts` | Expected 1,600-cell receiver estimate updated from `811520` to `2975531` B; wrapper accounting assertions, progressive session wrapper-charge and session-ledger assertions, worker-host `sessionOptions.wrapperBytes` forwarding assertion, and producer memory-report receiver totals assertions added. |
-| `tests/lib/render/g4/stage-2c-v1-geometry.test.ts` | Regression test with two identical overlapping right triangles covering half a patch: verifies the overlap guard prevents the full-rect fast path from emitting a leaf in the empty quadrant (three leaves, 0.5 m² covered). |
+| `tests/lib/render/g4/stage-2c-v1-geometry.test.ts` | Regression tests with two identical overlapping right triangles covering half a patch (three leaves, 0.5 m² covered; no leaf in the empty quadrant) and two non-identical overlapping triangles whose summed area equals a full child leaf (mesh refuses `overlapping-coverage-polygons` instead of accepting the gap). |
 | `tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts` | New reproducible field-parity generator: `emit <snapshot>` writes production candidate fields and covered areas for Cabinet and Hall; `compare <baseline> <after> <out>` writes the parity summary with provenance. |
 | `tests/e2e/g4-stage-6b-ws5-inventory/*`, `tests/lib/render/g4/ws5-inventory/*` | Inventory, heap attribution (now with commit/branch/cleanliness/command provenance) and field-parity runners; measurement helpers split into `measure-common.ts`, `receiver-measure.ts` and `production-measure.ts` (re-exported by `measure.ts`); mesh-only heap windows release wrapper locals before measurement. |
 
@@ -416,11 +416,12 @@ npm run test:arch
 ```
 
 Result: `npm run check` reports 0 errors (17 pre-existing warnings), `npm run check:docs`
-passes and `npm run test:arch` passes 298 tests in 12 files. The listed focused suites pass 134
-tests in 13 files (including the 8 compaction invariant tests and the new geometry overlap
-test). The focused suites cover corrected accounting, shared-subtree freezing/immutability,
+passes and `npm run test:arch` passes 298 tests in 12 files. The listed focused suites pass 135
+tests in 13 files (including the 8 compaction invariant tests and the 8 geometry tests).
+The focused suites cover corrected accounting, shared-subtree freezing/immutability,
 non-enumerable property validation, wrapper charge and worker-host forwarding, refinement
-lifecycle, overlap-safe full-rect subdivision and numerical/qualification compatibility. No timing improvement is claimed from
+lifecycle, overlap-safe full-rect and full-child subdivision and numerical/qualification
+compatibility. No timing improvement is claimed from
 the single-session measurements except the observed receiver build and clone timings above;
 they are diagnostic, not a paired performance verdict.
 
@@ -440,9 +441,9 @@ Baseline evidence was recorded at `455bdc395` (`trackedSourceDirty: false`); aft
 was recorded from clean tracked source at WS5 commit
 `518a1b3a5abcf87ce38a58eeaf7923c6fd0846ad` (`trackedSourceDirty: false`). Later review
 follow-up changes (`receiver-worker-delivery.ts` host option type, non-enumerable freeze
-validation in `contract.ts`, the `fullRectBounds` duplicate-triangle/overlap guard in
-`receiver-v1-geometry.ts`, tests and docs) do not alter the measured receiver, heap,
-production or field-parity digests or areas on the measured fixtures. The M2 browser
+validation in `contract.ts`, the `fullRectBounds`/full-child duplicate-triangle and overlap
+guard in `receiver-v1-geometry.ts`, tests and docs) do not alter the measured receiver,
+heap, production or field-parity digests or areas on the measured fixtures. The M2 browser
 qualification window is reserved for WS5/WS7; this is not hardware-qualified evidence.
 
 Reproduce from the repo root at the after commit. The runners and fixtures are new files in
