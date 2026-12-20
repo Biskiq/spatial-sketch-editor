@@ -94,14 +94,16 @@
 		);
 		const studioLight = {
 			kind: 'light' as const,
-			light: 'point' as const,
+			light: 'area' as const,
 			id: 'ws5-studio-key',
-			name: 'WS5 gallery key light',
+			name: 'WS5 gallery area panel',
 			color: '#fff4e0',
-			intensity: 240 + ((options.localHour ?? 13) - 13) * 20,
+			width: 1.6,
+			height: 0.8,
+			flux: { unit: 'lm' as const, value: Math.round(4800 + ((options.localHour ?? 13) - 13) * 400) },
 			castShadow: true,
-			position: [7.0, 2.8, 5.2] as [number, number, number],
-			rotation: [0, 0, 0] as [number, number, number],
+			position: [7.0, 3.2, 4.5] as [number, number, number],
+			rotation: [-Math.PI / 2, 0, 0] as [number, number, number],
 		};
 		return {
 			...envelope,

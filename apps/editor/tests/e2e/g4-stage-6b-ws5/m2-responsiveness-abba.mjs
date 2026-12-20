@@ -240,7 +240,7 @@ async function runBackend(baseUrl, backend) {
 		const settledRefinementMs = Math.round(performance.now() - settleStart);
 		if (firstValidEditToLightMs === null) firstValidEditToLightMs = settledRefinementMs;
 		console.log(
-			`  [${backend}] initial settle: published=${initialState?.caustic?.published ?? 0} withheld=${initialState?.caustic?.withheld ?? 0} lastStatus=${initialState?.caustic?.lastStatus} lastReason=${initialState?.caustic?.lastReason} longestUnitMs=${initialState?.caustic?.lastReport?.sliceTelemetry?.longestUnitMs?.toFixed(2) ?? 'null'} breaches=${initialState?.caustic?.lastReport?.sliceTelemetry?.watchdogBreaches ?? 'null'}`,
+			`  [${backend}] initial settle: published=${initialState?.caustic?.published ?? 0} withheld=${initialState?.caustic?.withheld ?? 0} lastStatus=${initialState?.caustic?.lastStatus} lastReason=${initialState?.caustic?.lastReason} detail=${initialState?.caustic?.lastReport?.detail ?? 'none'} longestUnitMs=${initialState?.caustic?.lastReport?.sliceTelemetry?.longestUnitMs?.toFixed(2) ?? 'null'} breaches=${initialState?.caustic?.lastReport?.sliceTelemetry?.watchdogBreaches ?? 'null'}`,
 		);
 
 		// Measure MessageChannel vs setTimeout(0) INSIDE a real Web Worker (C19).
