@@ -1,38 +1,44 @@
 {
   "contract": "g4-stage-6b-ws5-heap-attribution/v1",
-  "generatedAt": "2026-12-19T21:40:59.583Z",
+  "generatedAt": "2026-12-20T01:32:51.086Z",
+  "provenance": {
+    "commit": "455bdc395e673424dc3431e59a703b44500628f5",
+    "branch": "baseline-origin/main",
+    "trackedSourceDirty": false,
+    "command": "NODE_OPTIONS=--expose-gc --max-old-space-size=6144 vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts"
+  },
   "fixture": "Cabinet (Stage 6a mirror fixture), receiver mesh only (wrapper dropped), patched 0.5 m, cell 0.03125 m",
   "cellSizeM": 0.03125,
   "totals": {
-    "beforeMiB": 97.993,
-    "afterMiB": 269.792,
-    "deltaMiB": 171.799,
-    "deltaNodes": 3633263
+    "beforeMiB": 95.565,
+    "afterMiB": 268.332,
+    "deltaMiB": 172.768,
+    "deltaNodes": 3644868
   },
   "typeDeltas": {
     "hidden": {
-      "count": 67155,
-      "KiB": 4270.9
+      "count": 67299,
+      "KiB": 4280.3
     },
     "string": {
-      "count": 201918,
-      "KiB": 19170.5
+      "count": 202146,
+      "KiB": 19207.8
     },
     "object shape": {
-      "count": 33970,
-      "KiB": 2383.2
+      "count": 34072,
+      "KiB": 2400.5
     },
     "code": {
-      "count": -7308,
-      "KiB": -89.4
+      "count": 3602,
+      "KiB": 804.7
     },
     "array": {
-      "count": 747368,
-      "KiB": 88311.7
+      "count": 747550,
+      "KiB": 88344.8
     },
     "number": {
-      "count": 1539712,
-      "KiB": 24058
+      "count": 1539716,
+      "KiB": 24058.1
     },
     "object": {
       "count": 1016774,
@@ -43,16 +49,12 @@
       "KiB": 0.4
     },
     "concatenated string": {
-      "count": 33697,
-      "KiB": 1053
+      "count": 33704,
+      "KiB": 1053.3
     },
     "sliced string": {
       "count": -3,
       "KiB": -0.1
-    },
-    "bigint": {
-      "count": -28,
-      "KiB": -0.6
     }
   },
   "topNameDeltas": [
@@ -66,15 +68,15 @@
     [
       "array:(object elements)",
       {
-        "count": 713774,
-        "KiB": 28633.7
+        "count": 713752,
+        "KiB": 28632
       }
     ],
     [
       "number:heap number",
       {
-        "count": 1539712,
-        "KiB": 24058
+        "count": 1539716,
+        "KiB": 24058.1
       }
     ],
     [
@@ -87,8 +89,8 @@
     [
       "string:<long-string:[\"arr\",[[\"str\",\">",
       {
-        "count": 134259,
-        "KiB": 16023.5
+        "count": 134212,
+        "KiB": 16022.4
       }
     ],
     [
@@ -101,8 +103,8 @@
     [
       "array:",
       {
-        "count": -200,
-        "KiB": 5341.5
+        "count": 4,
+        "KiB": 5376.3
       }
     ],
     [
@@ -129,15 +131,22 @@
     [
       "concatenated string:(concatenated string)",
       {
-        "count": 33697,
-        "KiB": 1053
+        "count": 33704,
+        "KiB": 1053.3
+      }
+    ],
+    [
+      "code:system / TrustedByteArray",
+      {
+        "count": 793,
+        "KiB": 153.1
       }
     ],
     [
       "code:",
       {
-        "count": 73,
-        "KiB": 132.3
+        "count": 72,
+        "KiB": 128.8
       }
     ],
     [
@@ -155,6 +164,13 @@
       }
     ],
     [
+      "code:system / BytecodeArray",
+      {
+        "count": 187,
+        "KiB": 57
+      }
+    ],
+    [
       "code:system / FeedbackVector",
       {
         "count": 154,
@@ -164,15 +180,8 @@
     [
       "code:system / ProtectedFixedArray",
       {
-        "count": 73,
-        "KiB": 49.6
-      }
-    ],
-    [
-      "code:system / UncompiledDataWithoutPreparseData",
-      {
-        "count": 1803,
-        "KiB": 42.3
+        "count": 72,
+        "KiB": 47.8
       }
     ],
     [
@@ -193,7 +202,7 @@
       "hidden:system / WeakArrayList",
       {
         "count": 143,
-        "KiB": 24
+        "KiB": 26.7
       }
     ],
     [
@@ -204,10 +213,31 @@
       }
     ],
     [
+      "code:system / ScopeInfo",
+      {
+        "count": 209,
+        "KiB": 18.9
+      }
+    ],
+    [
+      "code:(constant pool)",
+      {
+        "count": 154,
+        "KiB": 16.4
+      }
+    ],
+    [
       "code:(instruction stream for chartPatches)",
       {
         "count": 1,
         "KiB": 11.8
+      }
+    ],
+    [
+      "code:(object elements)",
+      {
+        "count": 15,
+        "KiB": 10.4
       }
     ],
     [
@@ -225,10 +255,24 @@
       }
     ],
     [
+      "code:system / ObjectBoilerplateDescription",
+      {
+        "count": 84,
+        "KiB": 8.6
+      }
+    ],
+    [
       "code:(instruction stream for worldFaces)",
       {
         "count": 1,
         "KiB": 8.3
+      }
+    ],
+    [
+      "code:system / FeedbackMetadata",
+      {
+        "count": 159,
+        "KiB": 8
       }
     ],
     [
@@ -239,17 +283,24 @@
       }
     ],
     [
-      "code:system / WeakArrayList",
+      "code:(code)",
       {
-        "count": 91,
+        "count": 72,
         "KiB": 6.8
       }
     ],
     [
-      "code:(code)",
+      "object shape:system / DescriptorArray",
       {
-        "count": 73,
-        "KiB": 6.8
+        "count": 38,
+        "KiB": 6.7
+      }
+    ],
+    [
+      "code:system / WeakArrayList",
+      {
+        "count": 91,
+        "KiB": 6.7
       }
     ],
     [
@@ -269,7 +320,7 @@
     [
       "code:system / TrustedWeakFixedArray",
       {
-        "count": 73,
+        "count": 72,
         "KiB": 6
       }
     ],
@@ -281,59 +332,10 @@
       }
     ],
     [
-      "code:(object elements)",
+      "code:(shared function info)",
       {
-        "count": 32,
-        "KiB": 5.6
-      }
-    ],
-    [
-      "code:(instruction stream for cloneAndFreeze)",
-      {
-        "count": 1,
-        "KiB": 5
-      }
-    ],
-    [
-      "code:(instruction stream for mergeSlivers)",
-      {
-        "count": 1,
-        "KiB": 4.7
-      }
-    ],
-    [
-      "string:v1-comp:[\"scene-entity\",\"d1-fixture:0\",null]:front:p1",
-      {
-        "count": 64,
-        "KiB": 4.5
-      }
-    ],
-    [
-      "string:v1-comp:[\"scene-entity\",\"d1-fixture:0\",null]:back:p1",
-      {
-        "count": 64,
-        "KiB": 4.5
-      }
-    ],
-    [
-      "code:(instruction stream for tagCanonicalValue)",
-      {
-        "count": 1,
-        "KiB": 4.4
-      }
-    ],
-    [
-      "code:(instruction stream for subdivideLeaf)",
-      {
-        "count": 1,
-        "KiB": 4.3
-      }
-    ],
-    [
-      "code:(instruction stream for planarCharts)",
-      {
-        "count": 1,
-        "KiB": 4.3
+        "count": 74,
+        "KiB": 5.2
       }
     ]
   ]
