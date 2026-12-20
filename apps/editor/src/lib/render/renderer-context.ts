@@ -17,7 +17,7 @@ import { createOpticalCapacity, type OpticalCapacity } from './optics/capacity';
 import {
 	detectOpticalTier,
 	limitsForTier,
-	PROVISIONAL_FLOOR_POLICY,
+	OPTICAL_FLOOR_POLICY,
 	readHostDeviceMemory,
 } from './optics/resource-policy';
 
@@ -72,7 +72,7 @@ const KEY = Symbol('biskiq.canvas-renderer-state');
 /** Called once by `CanvasHost`, during its own initialisation. */
 export function provideCanvasRendererState(): CanvasRendererState {
 	const tier = detectOpticalTier({ deviceMemory: readHostDeviceMemory() });
-	const limits = limitsForTier(PROVISIONAL_FLOOR_POLICY, tier.tier);
+	const limits = limitsForTier(OPTICAL_FLOOR_POLICY, tier.tier);
 	const state: CanvasRendererState = {
 		surface: null,
 		backend: null,
@@ -84,7 +84,7 @@ export function provideCanvasRendererState(): CanvasRendererState {
 		opticalCoordinator: null,
 		opticalCapacity: createOpticalCapacity(limits, {
 			ceiling: limits,
-			evictionHalfLifeMs: PROVISIONAL_FLOOR_POLICY.evictionHalfLifeMs,
+			evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
 		}),
 		presentedFrames: 0,
 		lastPresentedAt: null,

@@ -41,7 +41,7 @@ import {
 	type CapacityTimelineLease,
 	type OpticalCapacity,
 } from '../optics/capacity';
-import { PROVISIONAL_FLOOR_POLICY } from '../optics/resource-policy';
+import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
 import { createSliceClock, type SliceClockStats } from '../optics/cooperative';
 import { yieldCooperative } from '../optics/yield';
 import {
@@ -114,7 +114,7 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	sliceRoots: 256,
 	cellSizeM: 0.125,
 	maxLeaves: 8192,
-	cpuBytes: PROVISIONAL_FLOOR_POLICY.limits.cpu,
+	cpuBytes: OPTICAL_FLOOR_POLICY.limits.cpu,
 	maxBounces: 16,
 });
 
@@ -727,8 +727,8 @@ export async function produceCaustic(
 		labels.add('explicit-diffuse-route');
 	}
 	const sliceClock = createSliceClock({
-		softBudgetMs: PROVISIONAL_FLOOR_POLICY.sliceSoftBudgetMs,
-		watchdogMs: PROVISIONAL_FLOOR_POLICY.sliceWatchdogMs,
+		softBudgetMs: OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs,
+		watchdogMs: OPTICAL_FLOOR_POLICY.sliceWatchdogMs,
 		yieldTask,
 	});
 	const sharedCapacity = observers.capacity ?? null;
@@ -1056,10 +1056,10 @@ export async function produceCaustic(
 					const sliceElapsed = performance.now() - sliceStarted;
 					// C18: adapt micro-batch size downward when a range exceeds softBudgetMs
 					// while still committing only full deterministic root ranges (ADR §7 step 3).
-					if (sliceElapsed > PROVISIONAL_FLOOR_POLICY.sliceSoftBudgetMs && adaptiveSlice > 32) {
+					if (sliceElapsed > OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs && adaptiveSlice > 32) {
 						adaptiveSlice = Math.max(32, Math.floor(adaptiveSlice / 2));
 					} else if (
-						sliceElapsed < PROVISIONAL_FLOOR_POLICY.sliceSoftBudgetMs * 0.5 &&
+						sliceElapsed < OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs * 0.5 &&
 						adaptiveSlice < budget.sliceRoots
 					) {
 						adaptiveSlice = Math.min(budget.sliceRoots, adaptiveSlice * 2);
@@ -1398,7 +1398,7 @@ function hashKey(value: string): string {
  */
 export function progressiveRootStages(
 	targetRoots: number,
-	firstShare = PROVISIONAL_FLOOR_POLICY.firstGenerationRootShare,
+	firstShare = OPTICAL_FLOOR_POLICY.firstGenerationRootShare,
 ): number[] {
 	const safeTarget = Math.max(1, Math.round(targetRoots));
 	const minRoots = Math.min(safeTarget, Math.max(32, Math.round(safeTarget * firstShare)));

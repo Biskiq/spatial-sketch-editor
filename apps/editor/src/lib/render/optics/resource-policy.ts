@@ -2,9 +2,9 @@
  * G4 Stage 6b WS5 · shared optical resource policy, tier detection,
  * degradation ladder (L0–L6) and runtime withholding triggers.
  *
- * `PROVISIONAL_FLOOR_POLICY` holds the adjudicated starting constants pending
- * the §5.4 physical M2 floor-tier measurement sweep (Checkpoint 4). In
- * Checkpoint 5 it is replaced by the evidence-selected `OPTICAL_FLOOR_POLICY`.
+ * `OPTICAL_FLOOR_POLICY` holds the §5.4 evidence-selected floor policy for the
+ * base Apple M2 MacBook (16 GiB unified memory, `Mac14,2`), selected from
+ * `docs/qa/g4-stage-6b/ws5/{value-curves,m2-envelope,m2-responsiveness-abba}.json`.
  *
  * Tier policy (P5, C30, C31, R14):
  * - No automatic upward expansion from browser/UA strings.
@@ -120,23 +120,30 @@ export type OpticalResourcePolicy = {
 };
 
 /**
- * Provisional floor policy using adjudicated starting constants (not final!).
- * Replaced with measured §5.4 values in Checkpoint 5.
+ * Evidence-selected floor policy for the base Apple M2 MacBook (16 GiB, `Mac14,2`).
+ *
+ * Selected via Stage 6b §5.4:
+ * - `B_min = 306.8 MiB` (D1 physical 133.54 MiB + receiver 65.52 MiB +
+ *   adaptive lens-focus reserve 3.73 MiB + GPU 64 MiB) × 1.15.
+ * - `B_max = 1,199 MiB` (conservative whole-browser-tree `alpha = 7.04`, `m = 0.25`)
+ *   and `4,224 MiB` (modeled `alpha = 2.0`, `m = 0.25`).
+ * - Historical `128 MiB CPU / 64 MiB GPU` (192 MiB total) falls below `B_min`.
+ * - Locked to exact 32 MiB multiples: `320 MiB CPU / 96 MiB GPU / 384 MiB unified`.
  */
-export const PROVISIONAL_FLOOR_POLICY: OpticalResourcePolicy = Object.freeze({
+export const OPTICAL_FLOOR_POLICY: OpticalResourcePolicy = Object.freeze({
 	version: 'ws5-resource-policy/1',
-	status: 'provisional-pre-measurement',
+	status: 'evidence-selected',
 	floorTier: 'floor-m2-16gb',
 	higherTiersStatus: 'unqualified',
 	limits: Object.freeze({
-		cpu: 256 * 2 ** 20,
-		gpu: 64 * 2 ** 20,
-		unified: 288 * 2 ** 20,
+		cpu: 320 * 2 ** 20,
+		gpu: 96 * 2 ** 20,
+		unified: 384 * 2 ** 20,
 	}),
 	subfloorLimits: Object.freeze({
-		cpu: 96 * 2 ** 20,
-		gpu: 32 * 2 ** 20,
-		unified: 112 * 2 ** 20,
+		cpu: 128 * 2 ** 20,
+		gpu: 64 * 2 ** 20,
+		unified: 160 * 2 ** 20,
 	}),
 	d1PreflightMultiplier: 2.0,
 	g4AdaptivePreflightMultiplier: 1.35,
@@ -156,6 +163,9 @@ export const PROVISIONAL_FLOOR_POLICY: OpticalResourcePolicy = Object.freeze({
 	generalizationFactor: 1.15,
 	cancellationMechanism: 'message-channel-abort',
 });
+
+/** @deprecated Alias kept for transitional callers; use `OPTICAL_FLOOR_POLICY`. */
+export const PROVISIONAL_FLOOR_POLICY: OpticalResourcePolicy = OPTICAL_FLOOR_POLICY;
 
 export type TierEnvironment = {
 	/** `navigator.deviceMemory` if exposed (Chrome caps at 8 on 16+ GB devices!). */

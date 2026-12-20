@@ -23,7 +23,7 @@
  * explicit idle resume.
  */
 import type { GpuRetirement } from './gpu-completion';
-import { PROVISIONAL_FLOOR_POLICY } from './resource-policy';
+import { OPTICAL_FLOOR_POLICY } from './resource-policy';
 import { epochKey, sameEpoch, type Epoch } from './types';
 
 export type OpticalPurpose =
@@ -300,14 +300,14 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 	const interactionTargetMs = options.interactionTargetMs ?? 24;
 	const idleResumeMs = options.idleResumeMs ?? Math.max(interactionTargetMs, 80);
 	const navigationCooldownMs =
-		options.navigationCooldownMs ?? PROVISIONAL_FLOOR_POLICY.navigationCooldownMs;
-	const ageingIntervalMs = options.ageingIntervalMs ?? PROVISIONAL_FLOOR_POLICY.ageingIntervalMs;
-	const wrrG3Weight = Math.max(1, options.wrrG3Weight ?? PROVISIONAL_FLOOR_POLICY.wrrG3Weight);
-	const wrrG4Weight = Math.max(1, options.wrrG4Weight ?? PROVISIONAL_FLOOR_POLICY.wrrG4Weight);
+		options.navigationCooldownMs ?? OPTICAL_FLOOR_POLICY.navigationCooldownMs;
+	const ageingIntervalMs = options.ageingIntervalMs ?? OPTICAL_FLOOR_POLICY.ageingIntervalMs;
+	const wrrG3Weight = Math.max(1, options.wrrG3Weight ?? OPTICAL_FLOOR_POLICY.wrrG3Weight);
+	const wrrG4Weight = Math.max(1, options.wrrG4Weight ?? OPTICAL_FLOOR_POLICY.wrrG4Weight);
 	const sustainedLatencyWindowMs =
-		options.sustainedLatencyWindowMs ?? PROVISIONAL_FLOOR_POLICY.sustainedLatencyWindowMs;
+		options.sustainedLatencyWindowMs ?? OPTICAL_FLOOR_POLICY.sustainedLatencyWindowMs;
 	const sustainedLatencyMinSamples =
-		options.sustainedLatencyMinSamples ?? PROVISIONAL_FLOOR_POLICY.sustainedLatencyMinSamples;
+		options.sustainedLatencyMinSamples ?? OPTICAL_FLOOR_POLICY.sustainedLatencyMinSamples;
 	const setTimer =
 		options.setTimer ?? ((callback: () => void, ms: number) => setTimeout(callback, ms));
 	const clearTimer =

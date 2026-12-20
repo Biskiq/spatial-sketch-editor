@@ -39,8 +39,7 @@ function runScenario(label: string, gpuMiB: number, cpuMiB: number, unifiedMiB: 
 	let clock = 0;
 	const cap = createOpticalCapacity(
 		{ gpu: gpuMiB * MIB, cpu: cpuMiB * MIB, unified: unifiedMiB * MIB },
-		undefined,
-		{ now: () => clock, halfLifeMs: 30_000 },
+		{ now: () => clock, evictionHalfLifeMs: 30_000 },
 	);
 	let evictions = 0;
 	const pinned = cap.reserve('pinned-structural', { gpu: 4 * MIB, cpu: 8 * MIB }, 'pinned-structural');
@@ -88,6 +87,7 @@ function runScenario(label: string, gpuMiB: number, cpuMiB: number, unifiedMiB: 
 	const afterImpossible = cap.stats().used.cpu;
 
 	const trigger = evaluateWithholdingTrigger({
+		ladderLevel: timeline.ok ? 0 : 6,
 		refusal: timeline.ok ? null : timeline.refusal,
 		sustainedLatencyBreach: !timeline.ok && timeline.refusal.deficitBytes > 16 * MIB,
 	});
@@ -127,6 +127,7 @@ function runSustainedLatencyScenario() {
 	}
 	const breached = coord.sustainedLatencyBreach(t);
 	const trigger = evaluateWithholdingTrigger({
+		ladderLevel: breached ? 6 : 0,
 		refusal: null,
 		sustainedLatencyBreach: breached,
 	});

@@ -6,7 +6,7 @@ import {
 } from '$lib/render/optics/capacity';
 import {
 	DEGRADATION_LADDER,
-	PROVISIONAL_FLOOR_POLICY,
+	OPTICAL_FLOOR_POLICY,
 	detectOpticalTier,
 	evaluateWithholdingTrigger,
 	limitsForTier,
@@ -219,8 +219,12 @@ describe('WS5 · tier detection, degradation ladder & withholding triggers', () 
 		expect(detectOpticalTier({ deviceMemory: 4 }).tier).toBe('tier-0-subfloor');
 		expect(detectOpticalTier({ deviceMemory: 8, sessionDemoted: true }).tier).toBe('tier-0-subfloor');
 		expect(detectOpticalTier({}).higherTiersStatus).toBe('unqualified');
-		expect(limitsForTier(PROVISIONAL_FLOOR_POLICY, 'tier-0-subfloor').cpu).toBeLessThan(
-			limitsForTier(PROVISIONAL_FLOOR_POLICY, 'tier-1-floor-m2-16gb').cpu,
+		expect(OPTICAL_FLOOR_POLICY.status).toBe('evidence-selected');
+		expect(OPTICAL_FLOOR_POLICY.limits.cpu).toBe(320 * 2 ** 20);
+		expect(OPTICAL_FLOOR_POLICY.limits.gpu).toBe(96 * 2 ** 20);
+		expect(OPTICAL_FLOOR_POLICY.limits.unified).toBe(384 * 2 ** 20);
+		expect(limitsForTier(OPTICAL_FLOOR_POLICY, 'tier-0-subfloor').cpu).toBeLessThan(
+			limitsForTier(OPTICAL_FLOOR_POLICY, 'tier-1-floor-m2-16gb').cpu,
 		);
 	});
 

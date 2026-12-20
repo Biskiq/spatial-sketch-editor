@@ -29,7 +29,7 @@ import {
 import { runCooperativeBatches } from './cooperative';
 import { yieldCooperative } from './yield';
 import { createOpticalCapacity, type OpticalCapacity } from './capacity';
-import { PROVISIONAL_FLOOR_POLICY } from './resource-policy';
+import { OPTICAL_FLOOR_POLICY } from './resource-policy';
 import { decodePayload } from './payload';
 import { queryOpticalScene } from './query';
 import { OpticalScene } from './scene';
@@ -82,9 +82,9 @@ function input<T>(context: BoundedProductContext): T {
 
 export function createSceneHost(observers: SceneHostObservers = {}) {
 	const scene = new OpticalScene();
-	const capacity: OpticalCapacity = createOpticalCapacity(PROVISIONAL_FLOOR_POLICY.limits, {
-		ceiling: PROVISIONAL_FLOOR_POLICY.limits,
-		evictionHalfLifeMs: PROVISIONAL_FLOOR_POLICY.evictionHalfLifeMs,
+	const capacity: OpticalCapacity = createOpticalCapacity(OPTICAL_FLOOR_POLICY.limits, {
+		ceiling: OPTICAL_FLOOR_POLICY.limits,
+		evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
 	});
 	const diffuse = createDiffuseHost(scene);
 	/** Last caustic generation delivered by token id, for cancelled-delivery cleanup. */

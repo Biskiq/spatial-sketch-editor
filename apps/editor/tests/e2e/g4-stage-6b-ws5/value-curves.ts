@@ -87,7 +87,7 @@ async function measureCacheReuse(name: string, fixture: ProductionFixture, cellS
 		cellSizeM: opts.cellSizeM,
 		maxLeaves: opts.maxLeaves,
 	};
-	cache.store(deps, built, cellSizeM, coldBuildMs);
+	cache.store(deps, built, cellSizeM, { buildCostMs: coldBuildMs });
 	const t1 = performance.now();
 	const hit = cache.lookup(deps);
 	const hitLookupMs = performance.now() - t1;
