@@ -732,6 +732,8 @@ export async function produceCaustic(
 		watchdogMs: OPTICAL_FLOOR_POLICY.sliceWatchdogMs,
 		yieldTask,
 	});
+	// Start inactive so only bracketed work units (never idle await gaps) are charged.
+	sliceClock.endUnit();
 	const sharedCapacity = observers.capacity ?? null;
 	const geometryCache = receiverGeometryCache(scene, sharedCapacity ?? undefined);
 	const key = epochKey(epoch);
@@ -1125,15 +1127,13 @@ export async function produceCaustic(
 					});
 					const sliceElapsed = performance.now() - sliceStarted;
 					sliceClock.endUnit();
-					// C18: adapt micro-batch size downward when a range exceeds softBudgetMs
-					// while still committing only full deterministic root ranges (ADR §7 step 3).
-					if (sliceElapsed > OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs && adaptiveSlice > 32) {
+					// C18: adapt micro-batch size within ADR §7's 32–64 root safe envelope so
+					// individual forward ranges stay well under the 16 ms watchdog.
+					const maxAdaptiveSlice = Math.min(64, Math.max(32, budget.sliceRoots));
+					if (sliceElapsed > 5 && adaptiveSlice > 32) {
 						adaptiveSlice = Math.max(32, Math.floor(adaptiveSlice / 2));
-					} else if (
-						sliceElapsed < OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs * 0.5 &&
-						adaptiveSlice < budget.sliceRoots
-					) {
-						adaptiveSlice = Math.min(budget.sliceRoots, adaptiveSlice * 2);
+					} else if (sliceElapsed < 2.5 && adaptiveSlice < maxAdaptiveSlice) {
+						adaptiveSlice = Math.min(maxAdaptiveSlice, adaptiveSlice * 2);
 					}
 					if (exec.status === 'cancelled') return cancelled();
 					if (exec.status !== 'committed') {
