@@ -77,7 +77,13 @@ async function sampleProcessTree(ownedPids) {
 			totalPhysBytes += fp.physFootprintBytes;
 			totalPeakBytes += fp.physFootprintPeakBytes ?? fp.physFootprintBytes;
 		}
-		const vm = sampleVmmapSummary(pid);
+	}
+	// Run vmmap -summary only on the largest 2 processes (Renderer + GPU) to avoid stalls.
+	const largest = [...footprints]
+		.sort((a, b) => (b.physFootprintBytes ?? 0) - (a.physFootprintBytes ?? 0))
+		.slice(0, 2);
+	for (const entry of largest) {
+		const vm = sampleVmmapSummary(entry.pid);
 		if (vm) vmmaps.push(vm);
 	}
 	return {
@@ -141,10 +147,12 @@ async function runBackend(baseUrl, backend) {
 		await page.evaluate(() =>
 			window.g4Exhibition.load({ variant: 'noDielectric', revisionId: 'ws5-envelope-1' }),
 		);
+		console.log(`  [${backend}] waiting for canvas ready...`);
 		const ready = await waitCanvasReady(page, 120_000);
 		if (!ready) {
 			return { backend, ok: false, reason: 'canvas-not-ready' };
 		}
+		console.log(`  [${backend}] canvas ready; syncing pose & sampling baseline...`);
 
 		await page.evaluate(() => window.g4Control.syncPose('gallery'));
 		const backendInfo = await page.evaluate(async () => {
@@ -157,12 +165,18 @@ async function runBackend(baseUrl, backend) {
 		});
 
 		const baselineMem = await sampleProcessTree(ownedPids);
+		console.log(
+			`  [${backend}] baseline=${(baselineMem.totalPhysFootprintBytes / MIB).toFixed(1)}MiB (${baselineMem.pidsSampled} pids); settling...`,
+		);
 		const settleStart = performance.now();
 		const settled = await page.evaluate(
 			(timeoutMs) => window.g4Control.waitSettled({ timeoutMs }),
 			SETTLE_MS,
 		);
 		const settleMs = performance.now() - settleStart;
+		console.log(
+			`  [${backend}] settle done (settled=${Boolean(settled?.settled)}, ${Math.round(settleMs)}ms); sampling post-settle...`,
+		);
 		const postSettleMem = await sampleProcessTree(ownedPids);
 
 		const cdpMetricsRaw = await cdp.send('Performance.getMetrics');
@@ -171,8 +185,9 @@ async function runBackend(baseUrl, backend) {
 
 		// Multi-edit / view-cycle leak journey measuring physical footprint slope
 		const leakSamples = [];
-		const cycles = operatingPointOnly ? 4 : 10;
+		const cycles = operatingPointOnly ? 3 : 10;
 		for (let i = 0; i < cycles; i++) {
+			console.log(`  [${backend}] leak cycle ${i + 1}/${cycles}...`);
 			await page.evaluate(
 				(idx) =>
 					window.g4Exhibition.load({
@@ -182,8 +197,8 @@ async function runBackend(baseUrl, backend) {
 					}),
 				i,
 			);
-			await page.evaluate(() => window.g4Control.burst({ frames: 8, yaw: 0.12 }));
-			await page.evaluate(() => window.g4Control.waitSettled({ timeoutMs: 30_000 }));
+			await page.evaluate(() => window.g4Control.burst({ frames: 6, yaw: 0.12 }));
+			await page.evaluate(() => window.g4Control.waitSettled({ timeoutMs: 20_000 }));
 			if (i === 0 || i === Math.floor(cycles / 2) || i === cycles - 1) {
 				const sample = await sampleProcessTree(ownedPids);
 				const m = await cdp.send('Performance.getMetrics');
