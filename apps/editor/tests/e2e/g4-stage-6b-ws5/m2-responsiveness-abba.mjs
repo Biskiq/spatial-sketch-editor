@@ -336,7 +336,7 @@ async function runBackend(baseUrl, backend) {
 			trials,
 			targets: {
 				g4ActivePublished: totalPublished > 0,
-				frameP95RelCIUpperLe10Pct: relCI.hi <= 0.1,
+				frameP95RelCIUpperLe10Pct: relCI.ci95High <= 0.1,
 				cancelP95Le50Ms: Number.isFinite(cancelP95Ms) && cancelP95Ms <= 50,
 				sliceTelemetryPresent: hasSliceTelemetry,
 				longestUnitLe16Ms: maxLongestUnitMs !== null && maxLongestUnitMs <= 16,
@@ -369,7 +369,7 @@ async function main() {
 			const r = backends[backend];
 			if (r.ok) {
 				console.log(
-					`  ${backend}: on=${r.g4OnFrameP95MeanMs}ms off=${r.g4OffFrameP95MeanMs}ms relCI=[${(r.frameP95RelDeltaCI95.lo * 100).toFixed(2)}%, ${(r.frameP95RelDeltaCI95.hi * 100).toFixed(2)}%] cancelP95=${r.cancelLatencyP95Ms}ms longestUnit=${r.longestUnitMs}ms breaches=${r.watchdogBreaches} published=${r.publishedCount} workerMcP50=${r.workerYieldMicrobench.messageChannelP50Ms}ms workerTimerP50=${r.workerYieldMicrobench.setTimeoutZeroP50Ms}ms`,
+					`  ${backend}: on=${r.g4OnFrameP95MeanMs}ms off=${r.g4OffFrameP95MeanMs}ms relCI=[${(r.frameP95RelDeltaCI95.ci95Low * 100).toFixed(2)}%, ${(r.frameP95RelDeltaCI95.ci95High * 100).toFixed(2)}%] cancelP95=${r.cancelLatencyP95Ms}ms longestUnit=${r.longestUnitMs}ms breaches=${r.watchdogBreaches} published=${r.publishedCount} workerMcP50=${r.workerYieldMicrobench.messageChannelP50Ms}ms workerTimerP50=${r.workerYieldMicrobench.setTimeoutZeroP50Ms}ms`,
 				);
 			} else {
 				console.log(`  ${backend}: FAILED (${r.reason})`);

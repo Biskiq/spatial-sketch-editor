@@ -706,6 +706,106 @@ function prepareCoverageSource(
 	return { ok: true, source, polygon, boundsArea };
 }
 
+async function prepareCoverageSourceCooperative(
+	spec: ReceiverLeafSpec,
+	leaf: DomainLeaf,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<ReturnType<typeof prepareCoverageSource> | null> {
+	if (!spec.coveragePolygons || spec.coveragePolygons.length <= 16) {
+		return prepareCoverageSource(spec, leaf);
+	}
+	const bounds = leaf.bounds;
+	const boundsArea = rectArea(bounds);
+	if (!(boundsArea > 0))
+		return {
+			ok: false,
+			reason: 'invalid-leaf-bounds',
+			message: `Leaf ${leaf.leafId} has empty bounds.`,
+		};
+	const chartAreaScaleM2 = spec.chartAreaScaleM2 ?? leaf.geometricAreaM2 / boundsArea;
+	if (!(isFiniteNumber(chartAreaScaleM2) && chartAreaScaleM2 > 0))
+		return {
+			ok: false,
+			reason: 'invalid-chart-area-scale',
+			message: `Leaf ${leaf.leafId} needs a positive finite chart area scale.`,
+		};
+	if (spec.polygon !== undefined && !isSimplePolygon(spec.polygon))
+		return {
+			ok: false,
+			reason: 'invalid-cell-polygon',
+			message: `Leaf ${leaf.leafId} cell footprint polygon must be simple.`,
+		};
+	for (let i = 0; i < spec.coveragePolygons.length; i++) {
+		if (i > 0 && i % 32 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		if (!isSimplePolygon(spec.coveragePolygons[i]!))
+			return {
+				ok: false,
+				reason: 'invalid-coverage-polygon',
+				message: `Leaf ${leaf.leafId} coverage polygon must be simple.`,
+			};
+	}
+	const polygons: Polygon2[] = [];
+	for (let i = 0; i < spec.coveragePolygons.length; i++) {
+		if (i > 0 && i % 32 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const poly = freezePolygon(clipPolygonToRect(spec.coveragePolygons[i]!, bounds));
+		if (polygonArea(poly) > 0) polygons.push(poly);
+	}
+	if (polygons.length === 0)
+		return {
+			ok: false,
+			reason: 'empty-coverage-polygons',
+			message: `Leaf ${leaf.leafId} coveragePolygons contain no positive area inside bounds.`,
+		};
+	let pairOps = 0;
+	for (let i = 0; i < polygons.length; i++) {
+		for (let j = i + 1; j < polygons.length; j++) {
+			pairOps += 1;
+			if (pairOps % 128 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const overlap = intersectPolygonsArea(polygons[i]!, polygons[j]!);
+			if (overlap > areaTolerance(Math.min(polygonArea(polygons[i]!), polygonArea(polygons[j]!))))
+				return {
+					ok: false,
+					reason: 'overlapping-coverage-polygons',
+					message: `Leaf ${leaf.leafId} coveragePolygons must be disjoint.`,
+				};
+		}
+	}
+	const source: CoverageSource = { kind: 'polygons', chartAreaScaleM2, polygons };
+	const clippedPolygon =
+		spec.polygon === undefined ? chartRectPolygon(bounds) : clipPolygonToRect(spec.polygon, bounds);
+	if (spec.polygon !== undefined && polygonArea(clippedPolygon) <= 0)
+		return {
+			ok: false,
+			reason: 'empty-cell-footprint',
+			message: `Leaf ${leaf.leafId} cell footprint has no positive area inside bounds.`,
+		};
+	const area = measureCellArea(clippedPolygon, bounds, source);
+	const tolerance = Math.max(areaTolerance(leaf.coveredAreaM2), area.coverageErrorM2);
+	if (
+		leaf.coveredAreaM2 < area.lowerAreaM2 - tolerance ||
+		leaf.coveredAreaM2 > area.upperAreaM2 + tolerance
+	)
+		return {
+			ok: false,
+			reason: 'coverage-area-disagreement',
+			message: `Leaf ${leaf.leafId} accepted covered area ${leaf.coveredAreaM2} disagrees with measured covered area ${area.coveredAreaM2} (interval ${area.lowerAreaM2}..${area.upperAreaM2}, error bound ${area.coverageErrorM2}).`,
+		};
+	if (area.method === 'exact-clip') {
+		const exactTolerance = areaTolerance(leaf.coveredAreaM2);
+		if (Math.abs(area.coveredAreaM2 - leaf.coveredAreaM2) > exactTolerance)
+			return {
+				ok: false,
+				reason: 'coverage-area-disagreement',
+				message: `Leaf ${leaf.leafId} accepted covered area ${leaf.coveredAreaM2} disagrees with clipped footprint area ${area.coveredAreaM2}.`,
+			};
+	}
+	return { ok: true, source, polygon: clippedPolygon, boundsArea };
+}
+
 function buildMeshFromCells(
 	baseCells: readonly ReceiverCell[],
 	meta: {
@@ -1605,7 +1705,7 @@ export async function createReceiverMeshCooperative(
 		return false;
 	};
 	for (let i = 0; i < input.cells.length; i++) {
-		if (i > 0 && (i % 64 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
+		if (i > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
 			return cancelledMeshBuild();
 		const spec = input.cells[i]!;
 		const leaf = spec.leaf;
@@ -1645,7 +1745,8 @@ export async function createReceiverMeshCooperative(
 			excludedLeafIds.push(leaf.leafId);
 			continue;
 		}
-		const prepared = prepareCoverageSource(spec, leaf);
+		const prepared = await prepareCoverageSourceCooperative(spec, leaf, clock, shouldStop);
+		if (prepared === null) return cancelledMeshBuild();
 		if (!prepared.ok) return { ok: false, reason: prepared.reason, message: prepared.message };
 		const cachedChart = chartClones.get(leaf.chart);
 		const chart = cachedChart ?? freezeContract(leaf.chart);

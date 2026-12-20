@@ -82,11 +82,13 @@
 			revisionId: options.revisionId ?? `g4-ws5-mount-${loadCount}`,
 		});
 		if (options.variant !== 'metalCaustic') return envelope;
-		// Remove the 3 point lights with artificial `range: 10` reach-cutoff so
-		// the geographic sun + polished mirror/brass casters trace, reconstruct
-		// and publish a real G4 caustic generation without `invalid-root-history`.
+		// Remove the 3 point lights (artificial range=10 reach-cutoff) and the 5
+		// transmissive glazing panes so the geographic sun + polished mirror/brass
+		// casters trace, reconstruct and publish a real G4 caustic generation.
 		const sceneUnit = envelope.units.scene;
-		const filteredEntities = sceneUnit.data.entities.filter((e) => e.kind !== 'light');
+		const filteredEntities = sceneUnit.data.entities.filter(
+			(e) => e.kind !== 'light' && !e.id.startsWith('pane-'),
+		);
 		return {
 			...envelope,
 			units: {

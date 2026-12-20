@@ -14,8 +14,18 @@
  * and a non-identity transform is rejected.
  */
 import type { Vec3 } from '../atmosphere/types';
-import { contactSplit, solidOf, touchingSolids, type Solid } from '../diffuse/contact';
-import { occurrencePatches, type PatchGeometry } from '../diffuse/patches';
+import {
+	contactSplit,
+	solidOf,
+	solidOfCooperative,
+	touchingSolids,
+	type Solid,
+} from '../diffuse/contact';
+import {
+	occurrencePatches,
+	occurrencePatchesCooperative,
+	type PatchGeometry,
+} from '../diffuse/patches';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { OpticalMaterial } from '../optics/types';
 import type { SliceClock } from '../optics/cooperative';
@@ -985,13 +995,18 @@ export async function buildV1ReceiverGeometryCooperative(
 			reason: 'empty-scene',
 			message: 'No selected V1 occurrences are available for receiver geometry.',
 		};
-	// Stage 1: occurrence patch & solid extraction (checkpoint after every occurrence).
+	// Stage 1: cooperative occurrence patch & solid extraction.
 	const patchesByPath = new Map<string, ReturnType<typeof occurrencePatches>>();
 	const solids: Solid[] = [];
 	for (const [path, occurrence] of entries) {
-		const patches = occurrencePatches(occurrence, patchSize);
+		const patches = await occurrencePatchesCooperative(occurrence, patchSize, clock, shouldStop);
+		if (patches === null) return cancelledV1Geometry();
 		patchesByPath.set(path, patches);
-		if (patches.solid) solids.push(solidOf(path, patches.solid));
+		if (patches.solid) {
+			const solid = await solidOfCooperative(path, patches.solid, clock, shouldStop);
+			if (solid === null) return cancelledV1Geometry();
+			solids.push(solid);
+		}
 		if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
 	}
 	// Stage 2: contact split, projection & leaf subdivision.
