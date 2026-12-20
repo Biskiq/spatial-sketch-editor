@@ -625,11 +625,19 @@ async function clusterSmallChartsCooperative(
 	clock: SliceClock,
 	shouldStop?: () => boolean,
 ): Promise<Provisional[] | null> {
-	const small = new Set<number>();
+	// Must select exactly the set `clusterSmallCharts` selects: patch keys are
+	// shared with D1's synchronous `occurrencePatches`, so any divergence leaves
+	// receiver patches without a V1 chart binding.
+	const perChart = new Map<number, number[]>();
 	for (let i = 0; i < patches.length; i++) {
-		if (patches[i]!.area < (h * h) / 4) small.add(i);
+		const list = perChart.get(patches[i]!.chart);
+		if (list) list.push(i);
+		else perChart.set(patches[i]!.chart, [i]);
 	}
-	if (!small.size) return patches;
+	const small = new Set<number>();
+	for (const [, list] of perChart)
+		if (list.length === 1 && patches[list[0]!]!.area < (h * h) / 4) small.add(list[0]!);
+	if (small.size < 2) return patches;
 	const byVertex = new Map<number, number[]>();
 	let vops = 0;
 	for (const i of small) {

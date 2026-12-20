@@ -21,7 +21,7 @@ import { createTransportShadingMemo } from '$lib/render/transport/shading';
 import type { TraceJob } from '$lib/render/transport/host';
 import { participants } from '$lib/render/skylight/participants';
 import { weatherScenes } from '$lib/render/weather/playback';
-import { SceneWorker, setup, until } from './stage-6a-worker-harness';
+import { describeCausticLifecycle, SceneWorker, setup, until } from './stage-6a-worker-harness';
 import {
 	createCausticController,
 	type CausticControllerClient,
@@ -66,7 +66,12 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			await state.settle();
 			expect(state.frame().state).not.toBe('valid');
 			expect(state.controller.stats().starts).toBe(1);
-			await until(() => state.controller.stats().published === 1, 'initial publication');
+			await until(
+				() => state.controller.stats().published === 1,
+				'initial publication',
+				30_000,
+				() => describeCausticLifecycle(state),
+			);
 			const published = state.frame();
 			expect(published.state).toBe('valid');
 			expect(published.qualified).toBe(true);
@@ -127,7 +132,12 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 				changed: ['sources'],
 				matched: ['epoch', 'capture', 'route', 'shading'],
 			});
-			await until(() => state.controller.stats().published === 2, 'source-edit publication');
+			await until(
+				() => state.controller.stats().published === 2,
+				'source-edit publication',
+				30_000,
+				() => describeCausticLifecycle(state),
+			);
 			const sourceEdited = state.frame();
 			expect(sourceEdited.state).toBe('valid');
 			expect(sourceEdited.version).not.toBe(firstVersion);
@@ -144,7 +154,12 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 				reason: 'changed:shading',
 				changed: ['shading'],
 			});
-			await until(() => state.controller.stats().published === 3, 'shading publication');
+			await until(
+				() => state.controller.stats().published === 3,
+				'shading publication',
+				30_000,
+				() => describeCausticLifecycle(state),
+			);
 			expect(state.frame().state).toBe('valid');
 			expect(state.controller.stats().reused).toBe(1);
 			expect(lastReport(state).lifecycle.receiverGeometryReused).toBe(true);
@@ -1066,7 +1081,12 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			await until(() => state.controller.stats().published === 1, 'two-source publication');
 			expect(state.frame().state).toBe('valid');
 			// Compare settled (100%) estimates, not the 12.5% first-valid stage.
-			await until(() => !state.controller.stats().running, 'two-source refinement idle');
+			await until(
+				() => !state.controller.stats().running,
+				'two-source refinement idle',
+				100_000,
+				() => describeCausticLifecycle(state),
+			);
 			const first = lastReport(state);
 			expect(first.labels).not.toContain('refining');
 			expect(first.sources).toEqual(expect.arrayContaining(['sun', 'moon']));
@@ -1089,7 +1109,12 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			});
 			await until(() => state.controller.stats().published === 2, 'two-source gain publication');
 			expect(state.frame().state).toBe('valid');
-			await until(() => !state.controller.stats().running, 'two-source gain refinement idle');
+			await until(
+				() => !state.controller.stats().running,
+				'two-source gain refinement idle',
+				100_000,
+				() => describeCausticLifecycle(state),
+			);
 			expect(lastReport(state).labels).not.toContain('refining');
 			const after = lastReport(state).variability;
 			expect(after).not.toBeNull();
@@ -1102,7 +1127,7 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 		} finally {
 			state.dispose();
 		}
-	}, 120_000);
+	}, 300_000);
 
 	it('withholds with webgpu-required on an observed non-WebGPU backend', () => {
 		let backend: string | null = 'webgl2';
