@@ -224,7 +224,7 @@ async function runBackend(baseUrl, backend) {
 		// Wait directly for G4 publication (studio-no-d1 route settles without geographic D1).
 		let initialState = null;
 		let firstValidEditToLightMs = null;
-		while (performance.now() - settleStart < 60_000) {
+		while (performance.now() - settleStart < SETTLE_MS) {
 			initialState = await page.evaluate(() => window.g4Control.readState()?.stage ?? null);
 			if ((initialState?.caustic?.published ?? 0) > 0 && firstValidEditToLightMs === null) {
 				firstValidEditToLightMs = Math.round(performance.now() - loadStart);
