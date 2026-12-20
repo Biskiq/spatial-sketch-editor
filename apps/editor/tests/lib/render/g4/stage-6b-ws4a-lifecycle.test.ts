@@ -9,12 +9,17 @@ import {
 	Group,
 	Mesh,
 	MeshStandardMaterial,
+	PerspectiveCamera,
 	PlaneGeometry,
 	Scene,
 } from 'three';
 import type { FogVolume, SceneSkySource } from '@portfolio/project-model/units';
 import { lambert } from '../diffuse/fixtures';
 import { resolveNonGeoLighting, nonGeoRouteAvailable } from '$lib/render/transport/non-geo-lighting';
+import { createG3Stage, REST_MS } from '$lib/render/transport/stage';
+import { createTransportShadingMemo } from '$lib/render/transport/shading';
+import type { TraceJob } from '$lib/render/transport/host';
+import { participants } from '$lib/render/skylight/participants';
 import { weatherScenes } from '$lib/render/weather/playback';
 import { SceneWorker, setup, until } from './stage-6a-worker-harness';
 import {
@@ -404,9 +409,11 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 	}, 120_000);
 
 	it('reuses coarsened receiver geometry across shading and source edits without self-eviction', async () => {
+		// Dense enough that every epoch (the coarsened shading and source edits)
+		// finds a non-zero caustic path instead of stochastic zero-caustic-rhs.
 		const state = setup({
-			replicates: 2,
-			rootsPerReplicate: 32,
+			replicates: 4,
+			rootsPerReplicate: 512,
 			cellSizeM: 0.0625,
 			maxLeaves: 512,
 		});
@@ -418,6 +425,7 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			const first = lastReport(state);
 			expect(first.cellSizeM).toBe(0.5);
 			expect(first.labels).toContain('receiver-coarsened');
+			expect(first.variability?.meanFlux ?? 0).toBeGreaterThan(0);
 			expect(first.lifecycle.receiverGeometryReused).toBe(false);
 			const geometryKey = first.lifecycle.receiverGeometryKey;
 			expect(geometryKey).toBeTruthy();
@@ -439,6 +447,7 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			const second = lastReport(state);
 			expect(second.cellSizeM).toBe(0.5);
 			expect(second.labels).toContain('receiver-coarsened');
+			expect(second.variability?.meanFlux ?? 0).toBeGreaterThan(0);
 			expect(second.lifecycle.receiverGeometryReused).toBe(true);
 			expect(second.lifecycle.receiverGeometryKey).toBe(geometryKey);
 			expect(second.lifecycle.receiverGeometryCache).toMatchObject({
@@ -458,6 +467,7 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			const third = lastReport(state);
 			expect(third.cellSizeM).toBe(0.5);
 			expect(third.labels).toContain('receiver-coarsened');
+			expect(third.variability?.meanFlux ?? 0).toBeGreaterThan(0);
 			expect(third.lifecycle.receiverGeometryReused).toBe(true);
 			expect(third.lifecycle.receiverGeometryKey).toBe(geometryKey);
 			expect(third.lifecycle.receiverGeometryCache).toMatchObject({
@@ -470,6 +480,146 @@ describe('Stage 6b WS4a lifecycle reuse (production worker host)', () => {
 			state.dispose();
 		}
 	}, 120_000);
+
+	it('classifies deterministic zero caustic RHS as retained absent instead of superseded', async () => {
+		const state = setup();
+		try {
+			// Black metal keeps the mirror a qualifying caster (metalness ≥ 0.5)
+			// with zero Fresnel response; an IOR of 1 removes the floor surface's
+			// residual dielectric lobe too. No forward root can then deposit a
+			// caustic RHS, so D1 deterministically reports zero-caustic-rhs.
+			state.mirrorMaterial.color.setRGB(0, 0, 0);
+			state.mirrorMaterial.needsUpdate = true;
+			(state.floorMaterial as unknown as { ior: number }).ior = 1;
+			await state.settle();
+			state.frame();
+			await until(
+				() => {
+					const stats = state.controller.stats();
+					return !stats.running && stats.starts >= 1 && stats.lastStatus !== null;
+				},
+				'zero-caustic-rhs outcome',
+			);
+			const refused = state.controller.stats();
+			expect(refused.lastStatus).toBe('absent');
+			expect(refused.lastReason).toBe('zero-caustic-rhs');
+			expect(refused.superseded).toBe(0);
+			expect(refused.retainedOutcome).toBe('absent');
+			expect(refused.retainedKey).toBeNull();
+			const refusedReport = lastReport(state);
+			expect(refusedReport.labels).toContain('zero-caustic-rhs');
+			expect(refusedReport.casters).toContain(state.mirrorMaterial.uuid);
+			expect(refusedReport.variability?.meanFlux ?? -1).toBe(0);
+			const refusalStarts = refused.starts;
+
+			// The refusal is keyed to verified dependencies and survives a D1
+			// transition on the same key without superseded retry suppression.
+			state.unsettle();
+			expect(state.frame().state).not.toBe('valid');
+			await state.settle();
+			expect(state.frame().state).not.toBe('valid');
+			const reused = state.controller.stats();
+			expect(reused.starts).toBe(refusalStarts);
+			expect(reused.outcomeReused).toBe(1);
+			expect(reused.retainedOutcome).toBe('absent');
+			expect(reused.lastReason).toBe('zero-caustic-rhs');
+
+			// A shading edit without a D1 serial advance still starts a fresh update.
+			state.mirrorMaterial.roughness = 0.15;
+			expect(state.frame().state).not.toBe('valid');
+			expect(state.controller.stats().starts).toBe(refusalStarts + 1);
+			await until(
+				() => {
+					const stats = state.controller.stats();
+					return (
+						!stats.running && stats.starts === refusalStarts + 1 && stats.lastStatus !== null
+					);
+				},
+				'zero-caustic-rhs shading edit outcome',
+			);
+			expect(state.controller.stats().lastStatus).toBe('absent');
+			expect(state.controller.stats().lastReason).toBe('zero-caustic-rhs');
+			expect(state.controller.stats().superseded).toBe(0);
+		} finally {
+			state.dispose();
+		}
+	}, 120_000);
+
+	it('shares the transport shading memo between the G3 stage and controller on D1-coupled frames', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+		const root = new Group();
+		const material = new MeshStandardMaterial({ metalness: 1, roughness: 0 });
+		root.add(new Mesh(new PlaneGeometry(1, 1), material));
+		root.updateMatrixWorld(true);
+		const world = new Scene();
+		const camera = new PerspectiveCamera(40, 1.5, 0.1, 100);
+		camera.updateMatrixWorld();
+		const epoch = { project: 'p', source: 1, assets: 1, acceptance: 1 };
+		let settled: D1Settled = {
+			serial: 1,
+			sources: { sky: null, lights: [], key: 'sun' } as unknown as D1Settled['sources'],
+			reflectance: [[material.uuid, { rho: [0, 0, 0], labels: [] }]],
+			labels: [],
+		};
+		const shared = createTransportShadingMemo();
+		const controller = createCausticController({
+			client: {
+				epoch: () => epoch,
+				dependencyKey: () => 'dep-1',
+				caustic: () => new Promise<CausticOutcome>(() => {}),
+			},
+			settled: () => settled,
+			roots: () => [root],
+			invalidate: () => {},
+			shadingMemo: shared,
+		});
+		const traceJobs: TraceJob[] = [];
+		const stage = createG3Stage({
+			client: {
+				epoch: () => epoch,
+				trace: (job) => {
+					traceJobs.push(job);
+					return new Promise<never>(() => {});
+				},
+			},
+			scene: () => world,
+			camera: () => camera,
+			roots: () => [root],
+			settled: () => settled,
+			size: () => [48, 32],
+			caustic: { surface: 'stage', read: () => controller.read() },
+			invalidate: () => {},
+			shadingMemo: shared,
+		});
+		try {
+			// The controller reads first in the stage frame; the stage's own shading
+			// call then reuses the same D1-serial-keyed memo entry.
+			stage.frame();
+			expect(shared.stats()).toMatchObject({ builds: 1, reuses: 1 });
+			expect(stage.stats().shadingMemo).toMatchObject({ builds: 1, reuses: 1 });
+			expect(controller.stats().starts).toBe(1);
+			const key = controller.stats().key;
+			expect(key).toBeTruthy();
+
+			// A D1 serial-only resettle builds one shared entry (not one per caller)
+			// while the controller's physical dependency key stays fixed.
+			settled = { ...settled, serial: 2 };
+			stage.frame();
+			expect(shared.stats()).toMatchObject({ builds: 2, reuses: 2 });
+			expect(controller.stats().key).toBe(key);
+			expect(controller.stats().starts).toBe(1);
+
+			vi.advanceTimersByTime(REST_MS + 1);
+			stage.frame();
+			expect(traceJobs).toHaveLength(1);
+			expect(traceJobs[0]!.shading).toEqual(shared(participants([root]), settled).table);
+			expect(shared.stats().builds).toBe(2);
+		} finally {
+			stage.dispose();
+			controller.dispose();
+			vi.useRealTimers();
+		}
+	});
 
 	it('releases receiver geometry when a snapshot epoch change ends in an early admission refusal', async () => {
 		const state = setup();

@@ -594,7 +594,11 @@ export function createCausticController(options: {
 			}
 			lastRoute = route;
 			const epoch = options.client.epoch();
-			const shading = shadingMemo(participants(options.roots()), { reflectance });
+			// Share the memo key with the G3 stage on D1-coupled frames: `stage.ts`
+			// passes the full settled D1 state (including serial). The returned
+			// `shading.key` remains the material/reflectance table key only, so the
+			// physical dependency stays invariant to D1 rescheduling.
+			const shading = shadingMemo(participants(options.roots()), d1 ?? { reflectance });
 			const dependencies: CausticTransportDependencies = {
 				epoch: epochKey(epoch),
 				capture: dependency,

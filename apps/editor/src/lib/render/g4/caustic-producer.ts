@@ -1173,8 +1173,17 @@ export async function produceCaustic(
 			}
 			const combinedResult = combinedOutcome.result as unknown as DiffuseResult;
 			const ordinary = ordinaryBaselineResult(combinedOutcome.result);
-			if (!ordinary)
+			if (!ordinary) {
+				// Deterministic D1 non-injection is a retained refusal, not transient
+				// scheduling supersession: D1 omits the ordinary baseline whenever the
+				// caustic RHS is not injected (`off`/`withheld`). Classifying it as
+				// superseded would set retryAfter and stall edits that keep D1's serial.
+				if (combinedResult.caustic?.status === 'off')
+					return refuse('absent', combinedResult.caustic.reason ?? 'zero-caustic-rhs');
+				if (combinedResult.caustic?.status === 'withheld')
+					return refuse('withheld', combinedResult.caustic.reason ?? 'caustic-withheld');
 				return { status: 'superseded', epoch, reason: 'ordinary-baseline-unavailable' };
+			}
 			const coupled = buildCausticWorldReadback({
 				ordinary,
 				combined: combinedResult,
