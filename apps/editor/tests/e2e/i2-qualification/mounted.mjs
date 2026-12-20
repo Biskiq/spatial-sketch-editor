@@ -1,5 +1,5 @@
 /**
- * I2 mounted Grand Hall on both backends (production World components):
+ * I2 mounted Grand Hall on WebGPU (production World components):
  * cold open in the Stage host with both Levels in one pose and the imported
  * GLB screen, finite idle, Stage readings (Lift, cutaway, Slice) and reset with
  * no producer work, the three edits with orbit during recovery, Undo back to
@@ -10,7 +10,10 @@
  * display exposure (a display change only: no optical work), an illuminated
  * low-sun Hall, and the negative control (the backend fallback World, whose
  * unoccluded hemisphere stands in for wrong indirect light), with a labelled
- * contact sheet. Run from apps/editor: node tests/e2e/i2-qualification/mounted.mjs [out]
+ * contact sheet. Run from apps/editor: node tests/e2e/i2-qualification/mounted.mjs [out] [webgpu]
+ *
+ * WebGL2 is unsupported for G4 qualification: a non-webgpu argument exits with status 2
+ * and reason `webgpu-required` rather than launching WebGL2 qualification.
  */
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
@@ -20,6 +23,14 @@ import { decodePng } from '../d8c-probe/requal/png.mjs';
 
 const out = process.argv[2];
 const only = process.argv.slice(3);
+const unsupported = only.filter((backend) => backend !== 'webgpu');
+if (unsupported.length > 0) {
+	console.error(
+		`I2 qualification requires WebGPU (webgpu-required); unsupported backend: ${unsupported.join(', ')}`,
+	);
+	process.exit(2);
+}
+const backends = only.length ? only : ['webgpu'];
 if (out) await mkdir(out, { recursive: true });
 const server = await createServer({
 	configFile: resolve('tests/e2e/i2-qualification/vite.config.ts'),
@@ -117,7 +128,7 @@ try {
 	browser = await chromium.launch({
 		args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
 	});
-	for (const backend of only.length ? only : ['webgpu', 'webgl2']) {
+	for (const backend of backends) {
 		const page = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 1 });
 		const errors = [];
 		page.on('pageerror', (e) => (console.error(String(e).slice(0, 800)), errors.push(String(e))));

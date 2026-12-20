@@ -131,12 +131,11 @@ Confirm the selection is nonempty. To focus an API test, build once in `apps/api
 ### Browser QA policy
 
 Exercise affected visual and interaction behavior with focused manual browser QA. Inspect
-rendering and console errors and capture targeted evidence. Under the standing rendering backend
-policy, **WebGPU is the primary and required acceptance backend** for the remainder of the current
-programme, while **WebGL2 is a supported transitional fallback**: preserve fallback compatibility
-and inexpensive automated coverage, address fallback defects proportionately, do not require
-exhaustive dual-backend browser journeys, visual matrices or numerical fidelity qualification, and
-retain previously collected WebGL2 evidence. Keep the non-browser gates and
+rendering and console errors and capture targeted evidence. Qualify G4 graphics on **observed WebGPU only** under
+the [rendering policy](../../../docs/reference/rendering.md#one-renderer-one-generation).
+No WebGL2 G4 development, fallback testing, forced captures or parity runs. Retain old evidence.
+Test unsupported environments and device loss when affected. An unavailable adapter cannot
+establish a visual pass. Non-G4 compatibility coverage stays unchanged. Keep the non-browser gates and
 leave final manual acceptance to the owner. One browser owner per task and cleanup of only
 agent-owned sessions follow [browser hygiene](../../../.agents/skills/browser-hygiene/SKILL.md). Full Playwright capture, automated journey replay
 and bulk recording require explicit owner authorization. For authorized automation, use

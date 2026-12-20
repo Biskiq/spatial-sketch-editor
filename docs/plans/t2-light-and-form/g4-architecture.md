@@ -29,6 +29,13 @@ and the Canvas presenter output. Keep one optical scene and worker per World, ru
 Stage and detached Live Preview. No new authored controls, exposure input, Scene cache, worker
 renderer, independent solver authority, mandatory GPU compute or delivery format.
 
+**Backend scope (owner decision, effective immediately).** G4 is WebGPU-exclusive for development,
+optimization, capacity calibration, mounted testing and acceptance. All active G4 dual-backend
+obligations are superseded; historical WebGL2 evidence stays measured. On any observed backend
+other than WebGPU, G4 withholds with reason `webgpu-required` and advertises no qualified result.
+Non-G4 compatibility keeps the existing renderer fallback as separate retirement work. See the
+[rendering policy](../../reference/rendering.md#one-renderer-one-generation).
+
 ## 1. Interfaces frozen before producer work
 
 Predeclare the full mathematical obligations. Before producer work bind the **accepted domain**,
@@ -53,7 +60,7 @@ process-local immutable results.
 | Physical page codecs, packed triangle storage, progressive worker delivery and attempt/retry protocol | Stage 2b/2c (requires tested encoder/decoder round-trip against dense reference and existing optics worker) |
 | Clipped overlap restriction, conservative reconstruction and fine D1 operator/RHS lease | Stage 2b (reconstruction/restriction) and Stage 3a (fine D1 solve and certificate) |
 | Standalone directional U receiver evaluation, support polygons and explicit eye suffixes | Stage 3b (exact first-arrival U) and Stage 4a–4c (proven response spans, joint sheen, compression) |
-| Physical publication binding, composition policy and pixel ownership | Stage 3c (Stage and detached Preview on both backends) |
+| Physical publication binding, composition policy and pixel ownership | Stage 3c (Stage and detached Preview on verified WebGPU) |
 | Bounded 2c/3c interactive feasibility experiments | Stage 2c and 3c execution (hypotheses and bounds live in programme/foundations docs, not production source) |
 
 Data flows from immutable accepted domain and frozen sampling plan → reserved range and commit
@@ -683,8 +690,8 @@ non-null replacement closure alone protects a mid-tile update.
    Preserve only revalidated immutable CPU data on renderer replacement. Restart a crashed
    worker once from the accepted manifest, consuming the retry atomically, rotating attempt
    identity and rejecting obsolete completions; then fall back until a changed key or explicit
-   retry. No idle polling. Bind Stage and detached Preview independently on WebGPU and forced
-   WebGL2. Report capable, provisional, withheld, capped and unsupported coverage per term.
+   retry. No idle polling. Bind Stage and detached Preview independently on verified WebGPU.
+   Report capable, provisional, withheld, capped and unsupported coverage per term.
 
 ### Resident generation and publication (WS3)
 

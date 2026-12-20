@@ -1,8 +1,11 @@
 /**
- * G4 Stage 6b WS0 · production qualification runner (WebGPU & forced WebGL2).
+ * G4 Stage 6b WS0 · production qualification runner (WebGPU only).
  *
  * Usage (repo root):
- *   node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs [outDir] [webgpu|webgl2...]
+ *   node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs [outDir] [webgpu]
+ *
+ * WebGL2 is unsupported for G4: a non-webgpu argument exits with status 2 and
+ * reason `webgpu-required` rather than launching WebGL2 qualification.
  *
  * Env:
  *   G4_6B_SETTLE_MS   per-settle timeout (default 600000)
@@ -38,7 +41,14 @@ const FLOOR_MODELS = new Set(['Mac14,2', 'Mac14,7', 'Mac14,15']);
 const outArg = process.argv[2];
 const out = outArg ? resolve(outArg) : null;
 const requested = process.argv.slice(3);
-const backends = requested.length ? requested : ['webgpu', 'webgl2'];
+const unsupported = requested.filter((backend) => backend !== 'webgpu');
+if (unsupported.length > 0) {
+	console.error(
+		`G4 Stage 6b qualification requires WebGPU (webgpu-required); unsupported backend: ${unsupported.join(', ')}`,
+	);
+	process.exit(2);
+}
+const backends = ['webgpu'];
 const SETTLE_MS = Math.max(30_000, Number(process.env.G4_6B_SETTLE_MS ?? 600_000));
 const BURST_SETTLE_MS = Math.max(
 	30_000,
@@ -1323,23 +1333,21 @@ try {
 			const identity = row.identity;
 			for (const surface of ['stage', 'preview']) {
 				const read = identity[surface];
-				gate(backend, read.backend === backend, `${surface} reported backend ${read.backend} is ${backend}`);
+				gate(backend, read.backend === 'webgpu', `${surface} reported backend ${read.backend} is webgpu`);
 				gate(
 					backend,
-					read.observedBackend === backend && read.backendMatches === true,
+					read.observedBackend === 'webgpu' && read.backendMatches === true,
 					`${surface} observed backend ${read.observedBackend} matches reported (${read.backendMatches})`,
 				);
 				gate(
 					backend,
-					backend === 'webgpu' ? read.rendererBackendFlag === true : read.rendererBackendFlag !== true,
-					`${surface} renderer backend flag ${read.rendererBackendFlag} is consistent with ${backend}`,
+					read.rendererBackendFlag === true,
+					`${surface} renderer backend flag ${read.rendererBackendFlag} is a WebGPU backend`,
 				);
 				gate(
 					backend,
-					backend === 'webgpu'
-						? /webgpu/i.test(String(read.backendClass))
-						: /webgl/i.test(String(read.backendClass)),
-					`${surface} backend class ${read.backendClass} is consistent with ${backend}`,
+					/webgpu/i.test(String(read.backendClass)),
+					`${surface} backend class ${read.backendClass} is WebGPU`,
 				);
 				gate(backend, read.hostPhase === 'ready', `${surface} CanvasHost phase is ready (${read.hostPhase})`);
 				gate(
@@ -1347,15 +1355,10 @@ try {
 					read.canvas?.width === 960 && read.canvas?.height === 600,
 					`${surface} drawing buffer is 960x600 (${read.canvas?.width}x${read.canvas?.height})`,
 				);
-				if (backend === 'webgl2') {
-					gate(backend, read.navigatorGpu === false, `${surface} navigator.gpu is unavailable after forcing WebGL2`);
-					gate(backend, Boolean(read.webglRenderer), `${surface} reports a WebGL debug renderer string`);
-				} else {
-					gate(backend, read.navigatorGpu === true, `${surface} navigator.gpu is available`);
-					gate(backend, Boolean(read.webgpuAdapter), `${surface} reports a WebGPU adapter`);
-				}
+				gate(backend, read.navigatorGpu === true, `${surface} navigator.gpu is available`);
+				gate(backend, Boolean(read.webgpuAdapter), `${surface} reports a WebGPU adapter`);
 			}
-			gate(backend, requestedGpuPresent === true, 'navigator.gpu existed before any backend forcing');
+			gate(backend, requestedGpuPresent === true, 'navigator.gpu was available before boot');
 
 			// Bindings, info and matched cameras.
 			const info = full.report.info;

@@ -620,6 +620,14 @@ function stageTransitionControl(witness: Awaited<ReturnType<typeof loadStage3cWi
 }
 
 async function backendProbe() {
+	const unsupportedWebgl2 = {
+		available: false,
+		status: 'unsupported',
+		reason: 'webgpu-required',
+		rendererContract: null,
+		limitation:
+			'WebGL2 qualification is superseded by the owner decision; G4 qualification requires observed WebGPU (webgpu-required). Historical WebGL2 records are retained as evidence and are not rerun.',
+	};
 	try {
 		const { chromium } = await import('playwright');
 		const browser = await chromium.launch({
@@ -652,73 +660,6 @@ async function backendProbe() {
 			} catch (error) {
 				adapterError = String(error);
 			}
-			const canvas = document.createElement('canvas');
-			canvas.width = 16;
-			canvas.height = 16;
-			const gl = canvas.getContext('webgl2', {
-				preserveDrawingBuffer: true,
-				antialias: false,
-			}) as WebGL2RenderingContext | null;
-			let webgl2: Record<string, unknown> | null = null;
-			if (gl) {
-				const info = {
-					version: gl.getParameter(gl.VERSION) as string,
-					vendor: gl.getParameter(gl.VENDOR) as string,
-					renderer: gl.getParameter(gl.RENDERER) as string,
-					shadingLanguageVersion: gl.getParameter(gl.SHADING_LANGUAGE_VERSION) as string,
-				};
-				gl.viewport(0, 0, 16, 16);
-				gl.clearColor(0.25, 0.5, 0.75, 1);
-				gl.clear(gl.COLOR_BUFFER_BIT);
-				const cleared = new Uint8Array(4);
-				gl.readPixels(8, 8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, cleared);
-				const vertex = gl.createShader(gl.VERTEX_SHADER)!;
-				gl.shaderSource(
-					vertex,
-					'#version 300 es\nin vec2 p; void main(){gl_Position=vec4(p,0.0,1.0);}',
-				);
-				gl.compileShader(vertex);
-				const fragment = gl.createShader(gl.FRAGMENT_SHADER)!;
-				gl.shaderSource(
-					fragment,
-					'#version 300 es\nprecision mediump float; out vec4 c; void main(){c=vec4(0.2,0.4,0.8,1.0);}',
-				);
-				gl.compileShader(fragment);
-				const program = gl.createProgram()!;
-				gl.attachShader(program, vertex);
-				gl.attachShader(program, fragment);
-				gl.linkProgram(program);
-				const buffer = gl.createBuffer()!;
-				gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-				gl.bufferData(
-					gl.ARRAY_BUFFER,
-					new Float32Array([-1, -1, 3, -1, -1, 3]),
-					gl.STATIC_DRAW,
-				);
-				const location = gl.getAttribLocation(program, 'p');
-				gl.enableVertexAttribArray(location);
-				gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
-				gl.useProgram(program);
-				gl.drawArrays(gl.TRIANGLES, 0, 3);
-				const drawn = new Uint8Array(4);
-				gl.readPixels(8, 8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, drawn);
-				webgl2 = {
-					...info,
-					linkOk: Boolean(gl.getProgramParameter(program, gl.LINK_STATUS)),
-					vertexCompiled: Boolean(gl.getShaderParameter(vertex, gl.COMPILE_STATUS)),
-					fragmentCompiled: Boolean(gl.getShaderParameter(fragment, gl.COMPILE_STATUS)),
-					glError: gl.getError(),
-					clearPixels: [...cleared],
-					trianglePixels: [...drawn],
-					deterministic:
-						[...drawn].join(',') === '51,102,204,255' &&
-						[...cleared].join(',') === '64,128,191,255',
-				};
-				gl.deleteBuffer(buffer);
-				gl.deleteProgram(program);
-				gl.deleteShader(vertex);
-				gl.deleteShader(fragment);
-			}
 			return {
 				userAgent: navigator.userAgent,
 				webgpuSupported,
@@ -731,7 +672,6 @@ async function backendProbe() {
 						}
 					: null,
 				adapterError,
-				webgl2,
 			};
 		});
 		await browser.close();
@@ -748,13 +688,7 @@ async function backendProbe() {
 					? null
 					: 'Headless Chromium exposes no WebGPU adapter; Stage/Preview WebGPU canvas evidence is not captured and is not extrapolated from WebGL2.',
 			},
-			webgl2: {
-				available: Boolean(probe.webgl2),
-				rendererContract: probe.webgl2,
-				limitation: probe.webgl2
-					? 'Real raw WebGL2 shader/clear/readback contract passed in headless Chromium; production Stage/Preview canvas presentation was not booted in this runner.'
-					: 'Headless Chromium returned no WebGL2 context.',
-			},
+			webgl2: unsupportedWebgl2,
 		};
 	} catch (error) {
 		return {
@@ -765,13 +699,9 @@ async function backendProbe() {
 				navigatorGpuSupported: false,
 				adapter: null,
 				error: String(error),
-				limitation: 'Headless browser probe failed; no WebGPU/WebGL2 backend evidence captured.',
+				limitation: 'Headless browser probe failed; no WebGPU backend evidence captured.',
 			},
-			webgl2: {
-				available: false,
-				rendererContract: null,
-				limitation: 'Headless browser probe failed; no WebGL2 renderer contract evidence captured.',
-			},
+			webgl2: unsupportedWebgl2,
 		};
 	}
 }
@@ -1456,9 +1386,9 @@ export async function runStage3cQualification() {
 			'W7 qualification runs deterministic single-pass/single-process fixtures, not a paired convergence benchmark or production GPU performance run.',
 			'The Cabinet uses the real Stage 3a V1 witness readback/field/mesh/bindings and a controlled zero diffuse closure fixture so the host takes its D1-available branch; D1 diffuse recomputation is not re-solved here.',
 			'The thin wall and foreground slat are geometric occluders with zero-reflectance fixture shading; only the floor and box carry Q receiver bindings, so positive Cabinet qualifying cases contain no uncovered diffuse vertices while the withheld-provider control exercises refusal.',
-			'filterFractionalComposition and tileReplacesRasterSuffix are executed per-pixel for G4 boundary pixels inside transport/host.ts; see apps/editor/tests/e2e/g4-stage-3c/mounted.mjs for live mounted WebGPU and forced WebGL2 Cabinet evidence.',
+			'filterFractionalComposition and tileReplacesRasterSuffix are executed per-pixel for G4 boundary pixels inside transport/host.ts; see apps/editor/tests/e2e/g4-stage-3c/mounted.mjs for live mounted verified WebGPU Cabinet evidence.',
 			'Stage valid→invalid/preview isolation measurements use a controlled lifecycle trace client; real host radiance measurements are reported separately in cases and controls.',
-			'The headless browser backend probe verifies a real raw WebGL2 shader/clear/readback contract but cannot expose WebGPU or boot the production Stage/Preview canvases; no WebGPU or graphic-canvas parity is claimed.',
+			'The headless browser backend probe records WebGPU availability and marks WebGL2 unsupported (`webgpu-required`); it launches no WebGL2 qualification and does not boot the production Stage/Preview canvases. No graphic-canvas parity is claimed.',
 			'Dispersive and provisional Q suffixes are composed as explicit unqualified controls; physical dispersive replay remains Stage 4c, and adaptive exchange wiring remains Stage 5c/6a.',
 		],
 	};
@@ -1722,8 +1652,10 @@ function findFailedGates(report: QualificationReport): string[] {
 			preservation.marks.stageMaskWithOverlay.includes(STYLE_RENDER_LAYER) &&
 			!preservation.marks.stageMaskWithoutOverlay.includes(STYLE_RENDER_LAYER),
 	);
-	require('backend:webgl2Contract', report.backend.webgl2.available &&
-		Boolean((report.backend.webgl2.rendererContract as { deterministic?: boolean } | null)?.deterministic));
+	require(
+		'backend:webgl2Unsupported',
+		!report.backend.webgl2.available && report.backend.webgl2.reason === 'webgpu-required',
+	);
 	require('backend:honestWebgpuLimitation', report.backend.webgpu.available || Boolean(report.backend.webgpu.limitation));
 	return failures;
 }

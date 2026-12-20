@@ -10,7 +10,8 @@ describe('G4 Stage 3c measured W7 qualification gates', () => {
 		expect(report.contracts.newSolver).toBe(false);
 		expect(report.contracts.savedSchemaChanged).toBe(false);
 		expect(report.controls.linearVsGraded.physicalVersionUnchanged).toBe(true);
-		expect(report.backend.webgl2.available).toBe(true);
+		expect(report.backend.webgl2.available).toBe(false);
+		expect(report.backend.webgl2.reason).toBe('webgpu-required');
 		expect(
 			report.backend.webgpu.available || Boolean(report.backend.webgpu.limitation),
 		).toBe(true);
