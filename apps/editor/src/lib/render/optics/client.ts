@@ -3,6 +3,10 @@ import { createOpticalCapture, type CaptureLease } from './capture';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { CausticJob } from '../g4/caustic-producer';
 import type { CausticReleaseAck, CausticResidentOutcome } from '../g4/resident-generation';
+import type {
+	CausticNavigationOutcome,
+	CausticNavigationRequest,
+} from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import {
 	opticalRequest,
@@ -593,6 +597,36 @@ export function createWorldOpticalQueries(
 		);
 
 	/**
+	 * WS2 · raster navigation term on the accepted World. It reads the retained
+	 * display state and one resident generation; camera motion never requests it.
+	 */
+	const causticNavigation = (
+		job: CausticNavigationRequest,
+		signal?: AbortSignal,
+	): Promise<CausticNavigationOutcome> =>
+		coordinated(
+			descriptorOf(
+				'g4-caustic-navigation',
+				'g4/1',
+				'presentation',
+				`${job.generationId}|${job.epochKey}|${job.layoutKey}`,
+				{
+					coverage: `layout:${job.level}`,
+					resolution: job.sites.length,
+				},
+			),
+			signal,
+			(combined) =>
+				work<CausticNavigationOutcome>(
+					SCENE_RECIPES.causticNavigation,
+					job,
+					'presentation',
+					combined,
+				),
+			{ coalesceKey: `g4-caustic-navigation|${job.generationId}|${job.epochKey}|${job.layoutKey}` },
+		);
+
+	/**
 	 * WS3 · release one worker-resident caustic generation by ID. The reply is a
 	 * fixed-size acknowledgement; a stale release of an already replaced ID is
 	 * harmless and never touches the current generation.
@@ -758,6 +792,7 @@ export function createWorldOpticalQueries(
 		diffuse,
 		trace,
 		caustic,
+		causticNavigation,
 		releaseCausticGeneration,
 		solidTable,
 		/**

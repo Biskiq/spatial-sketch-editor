@@ -104,6 +104,8 @@ export type G3StageOptions = {
 	};
 	/** Shared with the caustic controller so one shading table serves both. */
 	readonly shadingMemo?: TransportShadingMemo;
+	/** WS2 · caustic request observed for this frame (once per frame, before draw). */
+	readonly onCaustic?: (request: CausticStageRequest | null) => void;
 };
 
 export type G3StageStats = {
@@ -528,6 +530,8 @@ export function createG3Stage(options: G3StageOptions) {
 		},
 		frameBody() {
 			if (disposed) return;
+			let navigation: CausticStageRequest | null = null;
+			try {
 			if (options.renderer) {
 				const currentRenderer = options.renderer();
 				if (currentRenderer !== lastRenderer) {
@@ -572,6 +576,7 @@ export function createG3Stage(options: G3StageOptions) {
 				const observed = stats.withheldReason ? null : (options.caustic?.read() ?? null);
 				caustic.publish(settled ? observed : null);
 				caustic.observeFrame();
+				navigation = settled ? observed : null;
 			}
 			const causticVersion = activeCaustic?.version ?? '';
 			const shading = settled ? shadingMemo(entries, settled) : null;
@@ -610,6 +615,9 @@ export function createG3Stage(options: G3StageOptions) {
 				return;
 			}
 			start(key, settled, camera, size, inputs, shading, activeCaustic?.trace);
+			} finally {
+				options.onCaustic?.(navigation);
+			}
 		},
 		stats: (): G3StageStats => {
 			const base = {

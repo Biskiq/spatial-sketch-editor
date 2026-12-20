@@ -131,17 +131,19 @@ export function setup(
 	let serial = 0;
 	let invalidations = 0;
 	/** Settle D1 on the worker exactly as the skylight driver does. */
-	const settle = async () => {
+	const settle = async (overrides: { readonly display?: DiffuseJob['display'] } = {}) => {
 		const job: DiffuseJob = {
 			options: PRODUCTION_DIFFUSE_OPTIONS,
 			reflectance: scene.reflectance as DiffuseJob['reflectance'],
 			sources: scene.sources,
 			receivers: [],
 			gatherRays: 0,
+			...(overrides.display ? { display: overrides.display } : {}),
 		};
 		const outcome = await queries.diffuse(job);
 		if (outcome.status !== 'published') throw new Error(`D1 did not settle: ${outcome.status}`);
 		settled = { serial: ++serial, sources: scene.sources, reflectance: scene.reflectance, labels: [] };
+		return outcome;
 	};
 	const unsettle = () => {
 		settled = null;
@@ -178,6 +180,8 @@ export function setup(
 		controller,
 		binding,
 		settle,
+		settledNow: () => settled !== null,
+		d1Settled: () => settled,
 		unsettle,
 		/** Install the accepted optical capture without running a D1 solve. */
 		accept: () => queries.accept(),

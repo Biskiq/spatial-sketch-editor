@@ -228,6 +228,27 @@ export function findCausticQBindingForHit(
 	return candidates[0]!;
 }
 
+/** Find the V1 patch binding that covers a world-space point on any receiver chart. */
+export function findCausticQBindingForPoint(
+	bindings: readonly V1PatchChartBinding[],
+	position: Vec3,
+): CausticQBindingMatch | null {
+	const scan = (strictHalfOpen: boolean): CausticQBindingMatch | null => {
+		const candidates: CausticQBindingMatch[] = [];
+		for (const binding of bindings) {
+			const projected = projectPointToChart(binding, position);
+			const scale = Math.max(1, Math.sqrt(binding.area));
+			if (projected.planeDistance > DEFAULT_PLANE_TOLERANCE * scale) continue;
+			if (!bindingContainsPoint(binding, projected.point, strictHalfOpen)) continue;
+			candidates.push({ binding, point: projected.point });
+		}
+		if (candidates.length === 0) return null;
+		candidates.sort((a, b) => compareCodeUnits(a.binding.patchKey, b.binding.patchKey));
+		return candidates[0]!;
+	};
+	return scan(true) ?? scan(false);
+}
+
 export function findReceiverCellForPoint(
 	mesh: ReceiverMesh,
 	binding: V1PatchChartBinding,

@@ -25,6 +25,7 @@ import {
 	displayPhase,
 	gatherPhase,
 	newWork,
+	type DisplayRetained,
 	type Pass,
 	type Phase,
 	retainedDiagnostics,
@@ -367,6 +368,14 @@ export class DiffuseEngine {
 	 */
 	patchSet(): PatchSet | null {
 		return this.#state?.set ?? null;
+	}
+
+	/**
+	 * WS2 · the retained display rays of one level, read in place by the raster
+	 * navigation term. Never transferred; the caller owns epoch matching.
+	 */
+	displayRetained(level: 'coarse' | 'fine'): DisplayRetained | null {
+		return this.#state?.display.get(level) ?? null;
 	}
 
 	closure(): DiffuseClosure | null {

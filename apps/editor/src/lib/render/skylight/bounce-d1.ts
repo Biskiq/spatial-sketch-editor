@@ -24,11 +24,22 @@ import type { Site } from './atlas';
 import type { SiteGrid } from './sampling';
 import type { SkyInput } from './atlas';
 import type { SurfaceVisibility } from './surface-field';
+import type { SurfaceLayout } from './surface-layout';
+import type { Vec3 } from '../atmosphere/types';
 import { fieldFromDisplay } from '../illumination/display-field';
 import type { IlluminationField } from '../illumination/field';
 
 export type DiffuseClient = {
 	diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome>;
+};
+
+/** The display layout currently installed in the D1 raster bank (WS2 navigation key). */
+export type D1DisplayLayout = {
+	readonly level: DisplayLevel;
+	/** Unique per display publication; coarse and fine have different keys. */
+	readonly layoutKey: string;
+	readonly sites: readonly (Vec3 | null)[];
+	readonly charts: SurfaceLayout | null;
 };
 
 export type D1Stats = {
@@ -336,9 +347,32 @@ export function createD1Stage(options: D1StageOptions) {
 
 	/** Publication serial for the read-only illumination field of this stage. */
 	let fieldGeneration = 0;
+	/** WS2 · layout of the display bank on screen, or null when none is installed. */
+	let shownLayout: D1DisplayLayout | null = null;
+	let layoutSerial = 0;
 
-	function show(display: DisplayProduct | null, field: IlluminationField | null = null) {
-		if (display === null) settled = null;
+	function show(
+		display: DisplayProduct | null,
+		field: IlluminationField | null = null,
+		layout?: {
+			readonly level: DisplayLevel;
+			readonly sites: readonly (Vec3 | null)[];
+			readonly charts: SurfaceLayout | null;
+		},
+	) {
+		if (display === null) {
+			settled = null;
+			shownLayout = null;
+		} else {
+			shownLayout = layout
+				? {
+						level: layout.level,
+						layoutKey: `${layout.level}|${++layoutSerial}`,
+						sites: layout.sites,
+						charts: layout.charts,
+					}
+				: null;
+		}
 		activeField = display === null ? null : field;
 		const weather = display?.weather;
 		stats.weather = weather
@@ -441,6 +475,7 @@ export function createD1Stage(options: D1StageOptions) {
 						solved.stats.labels.length === 0,
 					source: 'lf6-d1-display',
 				}),
+				{ level, sites: inputs.sites, charts: inputs.charts },
 			);
 			settled = level === 'fine' ? settledOf(inputs, solved.stats) : null;
 			stats[level] += 1;
@@ -523,7 +558,10 @@ export function createD1Stage(options: D1StageOptions) {
 			provisional = false;
 			settled = null;
 			activeField = null;
+			shownLayout = null;
 		},
+		/** WS2 · the display layout on screen, or null when no D1 display is installed. */
+		displayLayout: () => shownLayout,
 		illumination: () => activeField,
 		/** The fine D1 level on screen, or null (G3 then waits). */
 		settled: () => settled,

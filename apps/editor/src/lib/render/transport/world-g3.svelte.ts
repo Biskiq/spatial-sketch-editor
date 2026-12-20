@@ -15,7 +15,7 @@ import { tryUseCanvasRendererState } from '../renderer-context';
 import type { D1Settled } from '../skylight/bounce-d1';
 import type { Epoch } from '../optics/types';
 import type { TracePass } from './host';
-import type { CausticStageSource } from '../g4/publication-binding';
+import type { CausticStageRequest, CausticStageSource } from '../g4/publication-binding';
 import { createG3Stage, type G3LightInputs, type TraceClient } from './stage';
 import { nonGeoRouteAvailable, resolveNonGeoLighting } from './non-geo-lighting';
 import type { TransportShadingMemo } from './shading';
@@ -30,6 +30,7 @@ export function provideG3Stage(
 	caustic?: CausticStageSource,
 	onPassObserved?: (pass: TracePass, epoch: Epoch) => void,
 	shadingMemo?: TransportShadingMemo,
+	onCaustic?: (request: CausticStageRequest | null) => void,
 ) {
 	const { scene, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
@@ -107,6 +108,7 @@ export function provideG3Stage(
 				}
 			: {}),
 		invalidate,
+		...(onCaustic ? { onCaustic } : {}),
 	});
 	useTask(() => stage.frame(), { autoInvalidate: false });
 	onDestroy(() => stage.dispose());
