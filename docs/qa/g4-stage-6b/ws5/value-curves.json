@@ -1,11 +1,11 @@
 {
-  "contract": "g4-stage-6b-ws5-value-curves/v1",
+  "contract": "g4-stage-6b-ws5-value-curves/v2",
   "provenance": {
-    "capturedAt": "2026-12-20T04:30:41.948Z",
-    "gitCommit": "54e4e955cf7db9d5f8c5240e0a1a804a359f28cf",
+    "capturedAt": "2026-12-20T18:40:14.646Z",
+    "gitCommit": "588a10569732707ae446b483f6eda260e06ecb4b",
     "gitBranch": "shared_capacity_scheduling_ws5",
-    "worktreeDirty": true,
-    "trackedSourceDirty": true,
+    "worktreeDirty": false,
+    "trackedSourceDirty": false,
     "host": {
       "platform": "darwin",
       "arch": "arm64",
@@ -14,245 +14,252 @@
       "node": "v26.7.0"
     }
   },
-  "receiverCurves": [
-    {
-      "scene": "cabinet",
-      "cellSizeM": 0.125,
-      "ok": true,
-      "leafCount": 2112,
-      "faceLinks": 4080,
-      "meshEstimatedBytes": 3486488,
-      "wrapperAccountedBytes": 232508,
-      "accountedBytes": 3718996,
-      "bytesPerLeaf": 1760.8882575757575,
-      "coldBuildMs": 105.98450000000048,
-      "hitLookupMs": 0.11208299999998417,
-      "storedInCache": true,
-      "cacheHit": true,
-      "chargedBytes": 3718996,
-      "capacityLeasedAfterClear": 0
-    },
-    {
-      "scene": "cabinet",
-      "cellSizeM": 0.0625,
-      "ok": false,
-      "reason": "receiver-leaf-budget-exceeded",
-      "coldBuildMs": 6.252749999999651
-    },
-    {
-      "scene": "hall",
-      "cellSizeM": 0.25,
-      "ok": true,
-      "leafCount": 4224,
-      "faceLinks": 7536,
-      "meshEstimatedBytes": 6402213,
-      "wrapperAccountedBytes": 1401889,
-      "accountedBytes": 7804102,
-      "bytesPerLeaf": 1847.5620265151515,
-      "coldBuildMs": 174.10995900000034,
-      "hitLookupMs": 0.028166999999484688,
-      "storedInCache": true,
-      "cacheHit": true,
-      "chargedBytes": 7804102,
-      "capacityLeasedAfterClear": 0
-    },
-    {
-      "scene": "exhibition-no-dielectric",
-      "cellSizeM": 0.5,
-      "ok": true,
-      "leafCount": 6619,
-      "faceLinks": 11349,
-      "meshEstimatedBytes": 11111463,
-      "wrapperAccountedBytes": 7637860,
-      "accountedBytes": 18749323,
-      "bytesPerLeaf": 2832.6519111648286,
-      "coldBuildMs": 934.7165839999998,
-      "hitLookupMs": 0.02287499999965803,
-      "storedInCache": true,
-      "cacheHit": true,
-      "chargedBytes": 18749323,
-      "capacityLeasedAfterClear": 0
-    },
-    {
-      "scene": "grand-hall",
-      "cellSizeM": 0.5,
-      "ok": false,
-      "reason": "receiver-leaf-budget-exceeded",
-      "coldBuildMs": 231.33195799999976
-    }
-  ],
-  "adaptiveFocusCurve": [
-    {
-      "focusCount": 1,
-      "extraLeavesLow": 768,
-      "extraLeavesHigh": 1056,
-      "extraBytesLowMiB": 1.35,
-      "extraBytesHighMiB": 1.86
-    },
-    {
-      "focusCount": 2,
-      "extraLeavesLow": 1536,
-      "extraLeavesHigh": 2112,
-      "extraBytesLowMiB": 2.71,
-      "extraBytesHighMiB": 3.73
-    },
-    {
-      "focusCount": 4,
-      "extraLeavesLow": 3072,
-      "extraLeavesHigh": 4224,
-      "extraBytesLowMiB": 5.42,
-      "extraBytesHighMiB": 7.45
-    },
-    {
-      "focusCount": 8,
-      "extraLeavesLow": 6144,
-      "extraLeavesHigh": 8448,
-      "extraBytesLowMiB": 10.84,
-      "extraBytesHighMiB": 14.9
-    },
-    {
-      "focusCount": 12,
-      "extraLeavesLow": 9216,
-      "extraLeavesHigh": 12672,
-      "extraBytesLowMiB": 16.26,
-      "extraBytesHighMiB": 22.36
-    }
-  ],
-  "relightableStorageCurve": [
-    {
-      "sources": 1,
-      "perSourceF64MiB": 0.188,
-      "perSourceF32MiB": 0.094,
-      "r8ReplicatesF64MiB": 1.5,
-      "r8ReplicatesF32MiB": 0.75,
-      "top4ResidualF32MiB": 0.094,
-      "topKBreakEven": false
-    },
-    {
-      "sources": 2,
-      "perSourceF64MiB": 0.375,
-      "perSourceF32MiB": 0.188,
-      "r8ReplicatesF64MiB": 3,
-      "r8ReplicatesF32MiB": 1.5,
-      "top4ResidualF32MiB": 0.188,
-      "topKBreakEven": false
-    },
-    {
-      "sources": 4,
-      "perSourceF64MiB": 0.75,
-      "perSourceF32MiB": 0.375,
-      "r8ReplicatesF64MiB": 6,
-      "r8ReplicatesF32MiB": 3,
-      "top4ResidualF32MiB": 0.375,
-      "topKBreakEven": false
-    },
-    {
-      "sources": 8,
-      "perSourceF64MiB": 1.5,
-      "perSourceF32MiB": 0.75,
-      "r8ReplicatesF64MiB": 12,
-      "r8ReplicatesF32MiB": 6,
-      "top4ResidualF32MiB": 0.469,
-      "topKBreakEven": true
-    },
-    {
-      "sources": 16,
-      "perSourceF64MiB": 3,
-      "perSourceF32MiB": 1.5,
-      "r8ReplicatesF64MiB": 24,
-      "r8ReplicatesF32MiB": 12,
-      "top4ResidualF32MiB": 0.469,
-      "topKBreakEven": true
-    },
-    {
-      "sources": 32,
-      "perSourceF64MiB": 6,
-      "perSourceF32MiB": 3,
-      "r8ReplicatesF64MiB": 48,
-      "r8ReplicatesF32MiB": 24,
-      "top4ResidualF32MiB": 0.469,
-      "topKBreakEven": true
-    }
-  ],
-  "progressiveAndReplicateCurve": {
-    "targetRoots": 4096,
-    "schedules": [
+  "measuredReceiverCurves": {
+    "source": "measured-runtime",
+    "rows": [
       {
-        "firstShare": 0.125,
-        "stages": [
-          512,
-          1024,
-          2048,
-          4096
-        ],
-        "firstPassWorkFraction": 0.125
+        "scene": "cabinet",
+        "cellSizeM": 0.125,
+        "ok": true,
+        "leafCount": 2112,
+        "faceLinks": 4080,
+        "meshEstimatedBytes": 3486488,
+        "wrapperAccountedBytes": 232508,
+        "accountedBytes": 3718996,
+        "bytesPerLeaf": 1760.8882575757575,
+        "coldBuildMs": 115.95779200000015,
+        "hitLookupMs": 0.11320900000009715,
+        "storedInCache": true,
+        "cacheHit": true,
+        "chargedBytes": 3718996,
+        "capacityLeasedAfterClear": 0
       },
       {
-        "firstShare": 0.25,
-        "stages": [
-          1024,
-          2048,
-          4096
-        ],
-        "firstPassWorkFraction": 0.25
+        "scene": "cabinet",
+        "cellSizeM": 0.0625,
+        "ok": false,
+        "reason": "receiver-leaf-budget-exceeded",
+        "coldBuildMs": 6.974584000000505
       },
       {
-        "firstShare": 0.5,
-        "stages": [
-          2048,
-          4096
-        ],
-        "firstPassWorkFraction": 0.5
-      }
-    ],
-    "replicates": [
-      {
-        "replicates": 4,
-        "relativeSeReductionVsR8": 1.414,
-        "momentBufferBytes8192Leaves": 1572864,
-        "momentBufferMiB8192Leaves": 1.5
+        "scene": "hall",
+        "cellSizeM": 0.25,
+        "ok": true,
+        "leafCount": 4224,
+        "faceLinks": 7536,
+        "meshEstimatedBytes": 6402213,
+        "wrapperAccountedBytes": 1401889,
+        "accountedBytes": 7804102,
+        "bytesPerLeaf": 1847.5620265151515,
+        "coldBuildMs": 214.88329200000044,
+        "hitLookupMs": 0.027334000000337255,
+        "storedInCache": true,
+        "cacheHit": true,
+        "chargedBytes": 7804102,
+        "capacityLeasedAfterClear": 0
       },
       {
-        "replicates": 8,
-        "relativeSeReductionVsR8": 1,
-        "momentBufferBytes8192Leaves": 3145728,
-        "momentBufferMiB8192Leaves": 3
+        "scene": "exhibition-no-dielectric",
+        "cellSizeM": 0.5,
+        "ok": true,
+        "leafCount": 6619,
+        "faceLinks": 11349,
+        "meshEstimatedBytes": 11111463,
+        "wrapperAccountedBytes": 7637860,
+        "accountedBytes": 18749323,
+        "bytesPerLeaf": 2832.6519111648286,
+        "coldBuildMs": 996.8395419999997,
+        "hitLookupMs": 0.023624999999810825,
+        "storedInCache": true,
+        "cacheHit": true,
+        "chargedBytes": 18749323,
+        "capacityLeasedAfterClear": 0
       },
       {
-        "replicates": 16,
-        "relativeSeReductionVsR8": 0.707,
-        "momentBufferBytes8192Leaves": 6291456,
-        "momentBufferMiB8192Leaves": 6
+        "scene": "grand-hall",
+        "cellSizeM": 0.5,
+        "ok": false,
+        "reason": "receiver-leaf-budget-exceeded",
+        "coldBuildMs": 251.85158299999966
       }
     ]
   },
-  "d1FinePagesCurve": [
-    {
-      "finePages": 64,
-      "modeledMiB": 4,
-      "calibratedMiB": 8
+  "analyticalDownstreamModels": {
+    "source": "analytical-downstream-model",
+    "note": "Analytical sizing inputs grounded in WS5-inventory and WS6-measure empirical bytes/leaf; not measured end-to-end value curves (WS4b relightable storage and WS6-correct adaptive focus subdivision are downstream).",
+    "adaptiveFocusCurve": [
+      {
+        "focusCount": 1,
+        "extraLeavesLow": 768,
+        "extraLeavesHigh": 1056,
+        "extraBytesLowMiB": 1.35,
+        "extraBytesHighMiB": 1.86
+      },
+      {
+        "focusCount": 2,
+        "extraLeavesLow": 1536,
+        "extraLeavesHigh": 2112,
+        "extraBytesLowMiB": 2.71,
+        "extraBytesHighMiB": 3.73
+      },
+      {
+        "focusCount": 4,
+        "extraLeavesLow": 3072,
+        "extraLeavesHigh": 4224,
+        "extraBytesLowMiB": 5.42,
+        "extraBytesHighMiB": 7.45
+      },
+      {
+        "focusCount": 8,
+        "extraLeavesLow": 6144,
+        "extraLeavesHigh": 8448,
+        "extraBytesLowMiB": 10.84,
+        "extraBytesHighMiB": 14.9
+      },
+      {
+        "focusCount": 12,
+        "extraLeavesLow": 9216,
+        "extraLeavesHigh": 12672,
+        "extraBytesLowMiB": 16.26,
+        "extraBytesHighMiB": 22.36
+      }
+    ],
+    "relightableStorageCurve": [
+      {
+        "sources": 1,
+        "perSourceF64MiB": 0.188,
+        "perSourceF32MiB": 0.094,
+        "r8ReplicatesF64MiB": 1.5,
+        "r8ReplicatesF32MiB": 0.75,
+        "top4ResidualF32MiB": 0.094,
+        "topKBreakEven": false
+      },
+      {
+        "sources": 2,
+        "perSourceF64MiB": 0.375,
+        "perSourceF32MiB": 0.188,
+        "r8ReplicatesF64MiB": 3,
+        "r8ReplicatesF32MiB": 1.5,
+        "top4ResidualF32MiB": 0.188,
+        "topKBreakEven": false
+      },
+      {
+        "sources": 4,
+        "perSourceF64MiB": 0.75,
+        "perSourceF32MiB": 0.375,
+        "r8ReplicatesF64MiB": 6,
+        "r8ReplicatesF32MiB": 3,
+        "top4ResidualF32MiB": 0.375,
+        "topKBreakEven": false
+      },
+      {
+        "sources": 8,
+        "perSourceF64MiB": 1.5,
+        "perSourceF32MiB": 0.75,
+        "r8ReplicatesF64MiB": 12,
+        "r8ReplicatesF32MiB": 6,
+        "top4ResidualF32MiB": 0.469,
+        "topKBreakEven": true
+      },
+      {
+        "sources": 16,
+        "perSourceF64MiB": 3,
+        "perSourceF32MiB": 1.5,
+        "r8ReplicatesF64MiB": 24,
+        "r8ReplicatesF32MiB": 12,
+        "top4ResidualF32MiB": 0.469,
+        "topKBreakEven": true
+      },
+      {
+        "sources": 32,
+        "perSourceF64MiB": 6,
+        "perSourceF32MiB": 3,
+        "r8ReplicatesF64MiB": 48,
+        "r8ReplicatesF32MiB": 24,
+        "top4ResidualF32MiB": 0.469,
+        "topKBreakEven": true
+      }
+    ],
+    "progressiveAndReplicateCurve": {
+      "targetRoots": 4096,
+      "schedules": [
+        {
+          "firstShare": 0.125,
+          "stages": [
+            512,
+            1024,
+            2048,
+            4096
+          ],
+          "firstPassWorkFraction": 0.125
+        },
+        {
+          "firstShare": 0.25,
+          "stages": [
+            1024,
+            2048,
+            4096
+          ],
+          "firstPassWorkFraction": 0.25
+        },
+        {
+          "firstShare": 0.5,
+          "stages": [
+            2048,
+            4096
+          ],
+          "firstPassWorkFraction": 0.5
+        }
+      ],
+      "replicates": [
+        {
+          "replicates": 4,
+          "relativeSeReductionVsR8": 1.414,
+          "momentBufferBytes8192Leaves": 1572864,
+          "momentBufferMiB8192Leaves": 1.5
+        },
+        {
+          "replicates": 8,
+          "relativeSeReductionVsR8": 1,
+          "momentBufferBytes8192Leaves": 3145728,
+          "momentBufferMiB8192Leaves": 3
+        },
+        {
+          "replicates": 16,
+          "relativeSeReductionVsR8": 0.707,
+          "momentBufferBytes8192Leaves": 6291456,
+          "momentBufferMiB8192Leaves": 6
+        }
+      ]
     },
-    {
-      "finePages": 128,
-      "modeledMiB": 8,
-      "calibratedMiB": 16
-    },
-    {
-      "finePages": 256,
-      "modeledMiB": 16,
-      "calibratedMiB": 32
-    },
-    {
-      "finePages": 512,
-      "modeledMiB": 32,
-      "calibratedMiB": 64
-    },
-    {
-      "finePages": 1024,
-      "modeledMiB": 64,
-      "calibratedMiB": 128
-    }
-  ],
+    "d1FinePagesCurve": [
+      {
+        "finePages": 64,
+        "modeledMiB": 4,
+        "calibratedMiB": 8
+      },
+      {
+        "finePages": 128,
+        "modeledMiB": 8,
+        "calibratedMiB": 16
+      },
+      {
+        "finePages": 256,
+        "modeledMiB": 16,
+        "calibratedMiB": 32
+      },
+      {
+        "finePages": 512,
+        "modeledMiB": 32,
+        "calibratedMiB": 64
+      },
+      {
+        "finePages": 1024,
+        "modeledMiB": 64,
+        "calibratedMiB": 128
+      }
+    ]
+  },
   "recommendations": {
     "adaptiveLeafBaseline": 8192,
     "adaptiveFocusReserveLeaves": 2112,

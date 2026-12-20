@@ -1,5 +1,5 @@
 {
-  "contract": "g4-stage-6b-ws5-m2-responsiveness-abba/v1",
+  "contract": "g4-stage-6b-ws5-m2-responsiveness-abba/v2",
   "hardware": {
     "platform": "darwin",
     "arch": "arm64",
@@ -11,94 +11,1007 @@
     "floorBlockers": []
   },
   "provenance": {
-    "capturedAt": "2026-12-20T05:04:45.675Z",
-    "gitCommit": "fa60f0e366f2eaeee8f76e89a1ad0e6dba05c933",
+    "capturedAt": "2026-12-20T18:37:00.749Z",
+    "gitCommit": "588a10569732707ae446b483f6eda260e06ecb4b",
     "gitBranch": "shared_capacity_scheduling_ws5",
-    "worktreeDirty": true,
+    "worktreeDirty": false,
     "trackedSourceDirty": false,
     "trackedSourceDirtyPaths": []
   },
+  "scene": "ws5-metalCaustic (Exhibition gallery layout + polished mirror/brass casters, geographic sun, no artificial range=10 reach-cutoff)",
   "pairs": 8,
   "backends": {
     "webgpu": {
       "backend": "webgpu",
       "ok": true,
       "pairs": 8,
-      "g4OnFrameP95MeanMs": 18.838,
-      "g4OffFrameP95MeanMs": 18.25,
+      "g4OnFrameP95MeanMs": 17.637,
+      "g4OffFrameP95MeanMs": 17.55,
       "frameP95DeltaMsCI95": {
         "n": 8,
-        "mean": 0.5874999999999999,
-        "ci95Low": -0.1499999999999999,
-        "ci95High": 1.6125000000000007
+        "mean": 0.0875000000000008,
+        "ci95Low": -0.16249999999999876,
+        "ci95High": 0.31250000000000044
       },
       "frameP95RelDeltaCI95": {
         "n": 8,
-        "mean": 0.03311276411308904,
-        "ci95Low": -0.0077595660527194,
-        "ci95High": 0.08991079170427
+        "mean": 0.005133929650435363,
+        "ci95Low": -0.008967194177885843,
+        "ci95High": 0.017930987834005124
       },
-      "cancelLatencyP95Ms": 0.2,
-      "longestUnitMs": 0,
+      "cancelLatencyP95Ms": 5.4,
+      "cancelTrials": [
+        {
+          "elapsedMs": 5.400000095367432,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 1.6000001430511475,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 1.7999999523162842,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 1.6000001430511475,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 2.5,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 1.5999999046325684,
+          "sawRunning": true
+        }
+      ],
+      "longestUnitMs": 46.4,
+      "watchdogBreaches": 12,
+      "hasSliceTelemetry": true,
+      "publishedCount": 1,
       "wrongEpochDraws": 0,
       "cameraMotionWorldSamples": 0,
-      "yieldMicrobench": {
-        "messageChannelP50Ms": 0,
-        "messageChannelP95Ms": 39.3,
-        "setTimeoutZeroP50Ms": 0,
-        "setTimeoutZeroP95Ms": 15.7
+      "navigationCausticDisappearances": 0,
+      "auxiliaryMetrics": {
+        "firstValidEditToLightMs": 14298,
+        "settledRefinementMs": 53441,
+        "initialStageCaustic": {
+          "starts": 1,
+          "published": 1,
+          "withheld": 0,
+          "lastStatus": "published",
+          "lastReason": null,
+          "timingsMs": {
+            "admission": 0.10000014305114746,
+            "receivers": 49.59999990463257,
+            "forward": 17633.5,
+            "reconstruction": 22091.299999952316,
+            "studio-readback": 3.200000047683716,
+            "total": 39781.300000190735
+          }
+        }
       },
+      "workerYieldMicrobench": {
+        "scope": "web-worker-thread",
+        "messageChannelP50Ms": 0,
+        "messageChannelP95Ms": 0,
+        "setTimeoutZeroP50Ms": 4.9,
+        "setTimeoutZeroP95Ms": 5.1
+      },
+      "trials": [
+        {
+          "pair": 1,
+          "g4Enabled": true,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.35,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 1,
+          "g4Enabled": false,
+          "frameP95Ms": 17.1,
+          "frameMeanMs": 16.063,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 2,
+          "g4Enabled": false,
+          "frameP95Ms": 17.4,
+          "frameMeanMs": 16.496,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 2,
+          "g4Enabled": true,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.546,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 3,
+          "g4Enabled": true,
+          "frameP95Ms": 18,
+          "frameMeanMs": 16.367,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 3,
+          "g4Enabled": false,
+          "frameP95Ms": 17.4,
+          "frameMeanMs": 16.346,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 4,
+          "g4Enabled": false,
+          "frameP95Ms": 17.6,
+          "frameMeanMs": 16.417,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 4,
+          "g4Enabled": true,
+          "frameP95Ms": 17.5,
+          "frameMeanMs": 16.6,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 5,
+          "g4Enabled": true,
+          "frameP95Ms": 17.8,
+          "frameMeanMs": 16.358,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 5,
+          "g4Enabled": false,
+          "frameP95Ms": 17.5,
+          "frameMeanMs": 16.367,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 6,
+          "g4Enabled": false,
+          "frameP95Ms": 18,
+          "frameMeanMs": 16.567,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 6,
+          "g4Enabled": true,
+          "frameP95Ms": 18.1,
+          "frameMeanMs": 16.492,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 7,
+          "g4Enabled": true,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.292,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 7,
+          "g4Enabled": false,
+          "frameP95Ms": 17.9,
+          "frameMeanMs": 16.35,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 8,
+          "g4Enabled": false,
+          "frameP95Ms": 17.5,
+          "frameMeanMs": 16.404,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 8,
+          "g4Enabled": true,
+          "frameP95Ms": 17.8,
+          "frameMeanMs": 16.546,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/9a164d6a/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 46.40000009536743,
+            "sliceCount": 10173,
+            "yieldCount": 4385,
+            "watchdogBreaches": 12,
+            "totalWorkMs": 37168.900002002716
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        }
+      ],
       "targets": {
-        "frameP95DeltaLe10Pct": true,
+        "g4ActivePublished": true,
+        "frameP95RelCIUpperLe10Pct": true,
         "cancelP95Le50Ms": true,
-        "longestUnitLe16Ms": true,
+        "sliceTelemetryPresent": true,
+        "longestUnitLe16Ms": false,
+        "zeroWatchdogBreaches": false,
         "zeroWrongEpochDraws": true,
-        "zeroCameraMotionWorldSamples": true
+        "zeroCameraMotionWorldSamples": true,
+        "zeroNavigationCausticDisappearances": true
       }
     },
     "webgl2": {
       "backend": "webgl2",
       "ok": true,
       "pairs": 8,
-      "g4OnFrameP95MeanMs": 17.925,
-      "g4OffFrameP95MeanMs": 159.45,
+      "g4OnFrameP95MeanMs": 17.425,
+      "g4OffFrameP95MeanMs": 17.35,
       "frameP95DeltaMsCI95": {
         "n": 8,
-        "mean": -141.525,
-        "ci95Low": -425.5125,
-        "ci95High": 0.7874999999999996
+        "mean": 0.07499999999999929,
+        "ci95Low": -0.11250000000000027,
+        "ci95High": 0.27499999999999947
       },
       "frameP95RelDeltaCI95": {
         "n": 8,
-        "mean": -0.10268091814618424,
-        "ci95Low": -0.36269970957290515,
-        "ci95High": 0.04543442744108232
+        "mean": 0.0044263854676040056,
+        "ci95Low": -0.006366704608739868,
+        "ci95High": 0.01596679508487206
       },
-      "cancelLatencyP95Ms": 0.2,
-      "longestUnitMs": 0,
+      "cancelLatencyP95Ms": 4.8,
+      "cancelTrials": [
+        {
+          "elapsedMs": 4.799999952316284,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 1.5,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 1.4000000953674316,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 2,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 2,
+          "sawRunning": true
+        },
+        {
+          "elapsedMs": 1.2999999523162842,
+          "sawRunning": true
+        }
+      ],
+      "longestUnitMs": 105.7,
+      "watchdogBreaches": 14,
+      "hasSliceTelemetry": true,
+      "publishedCount": 1,
       "wrongEpochDraws": 0,
       "cameraMotionWorldSamples": 0,
-      "yieldMicrobench": {
+      "navigationCausticDisappearances": 0,
+      "auxiliaryMetrics": {
+        "firstValidEditToLightMs": 12154,
+        "settledRefinementMs": 46359,
+        "initialStageCaustic": {
+          "starts": 1,
+          "published": 1,
+          "withheld": 0,
+          "lastStatus": "published",
+          "lastReason": null,
+          "timingsMs": {
+            "admission": 0.10000014305114746,
+            "receivers": 49,
+            "forward": 17197.099999904633,
+            "reconstruction": 17626.299999952316,
+            "studio-readback": 7.700000047683716,
+            "total": 34884.40000009537
+          }
+        }
+      },
+      "workerYieldMicrobench": {
+        "scope": "web-worker-thread",
         "messageChannelP50Ms": 0,
         "messageChannelP95Ms": 0.1,
-        "setTimeoutZeroP50Ms": 0,
-        "setTimeoutZeroP95Ms": 5.7
+        "setTimeoutZeroP50Ms": 5,
+        "setTimeoutZeroP95Ms": 5.1
       },
+      "trials": [
+        {
+          "pair": 1,
+          "g4Enabled": true,
+          "frameP95Ms": 17.4,
+          "frameMeanMs": 16.321,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 1,
+          "g4Enabled": false,
+          "frameP95Ms": 17.2,
+          "frameMeanMs": 16.408,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 2,
+          "g4Enabled": false,
+          "frameP95Ms": 17.5,
+          "frameMeanMs": 16.508,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 2,
+          "g4Enabled": true,
+          "frameP95Ms": 17.2,
+          "frameMeanMs": 16.379,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 3,
+          "g4Enabled": true,
+          "frameP95Ms": 17.4,
+          "frameMeanMs": 16.492,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 3,
+          "g4Enabled": false,
+          "frameP95Ms": 17.6,
+          "frameMeanMs": 16.55,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 4,
+          "g4Enabled": false,
+          "frameP95Ms": 17.2,
+          "frameMeanMs": 16.279,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 4,
+          "g4Enabled": true,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.621,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 5,
+          "g4Enabled": true,
+          "frameP95Ms": 17.5,
+          "frameMeanMs": 16.512,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 5,
+          "g4Enabled": false,
+          "frameP95Ms": 17.2,
+          "frameMeanMs": 16.596,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 6,
+          "g4Enabled": false,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.412,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 6,
+          "g4Enabled": true,
+          "frameP95Ms": 17.9,
+          "frameMeanMs": 16.408,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 7,
+          "g4Enabled": true,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.525,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 7,
+          "g4Enabled": false,
+          "frameP95Ms": 17.5,
+          "frameMeanMs": 16.571,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 8,
+          "g4Enabled": false,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.208,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 8,
+          "g4Enabled": true,
+          "frameP95Ms": 17.4,
+          "frameMeanMs": 16.604,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/14ed2dae/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 105.70000004768372,
+            "sliceCount": 8789,
+            "yieldCount": 3572,
+            "watchdogBreaches": 14,
+            "totalWorkMs": 32787.89999437332
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        }
+      ],
       "targets": {
-        "frameP95DeltaLe10Pct": true,
+        "g4ActivePublished": true,
+        "frameP95RelCIUpperLe10Pct": true,
         "cancelP95Le50Ms": true,
-        "longestUnitLe16Ms": true,
+        "sliceTelemetryPresent": true,
+        "longestUnitLe16Ms": false,
+        "zeroWatchdogBreaches": false,
         "zeroWrongEpochDraws": true,
-        "zeroCameraMotionWorldSamples": true
+        "zeroCameraMotionWorldSamples": true,
+        "zeroNavigationCausticDisappearances": true
       }
     }
   },
   "sabDisposition": {
     "cancellationMechanism": "message-channel-abort",
-    "maxCancelP95Ms": 0.2,
+    "maxCancelP95Ms": 5.4,
     "targetMs": 50,
     "coopCoepRequired": false,
-    "rationale": "MessageChannel abort cancellation p95 is well under the 50 ms target on physical M2; SharedArrayBuffer and COOP/COEP headers are not required."
+    "rationale": "Real production request-to-scratch-release cancellation p95 is under the 50 ms target on physical M2; SharedArrayBuffer and COOP/COEP headers are not required."
   },
   "parameterSelections": {
     "navigationCooldownCandidatesMs": [
@@ -114,5 +1027,5 @@
     ],
     "selectedUploadBatchMiB": 4
   },
-  "allPassed": true
+  "allPassed": false
 }

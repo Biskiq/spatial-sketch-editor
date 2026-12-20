@@ -3,8 +3,8 @@
   "evidenceClass": "Class D-sim",
   "warning": "Simulated reduced-budget pressure evidence only. Verifies admission, dry-run eviction, degradation ladder L0-L6, withholding triggers, zero leaks, and recovery. NEVER used to set physical M2 memory ceilings.",
   "provenance": {
-    "capturedAt": "2026-12-20T04:59:32.053Z",
-    "gitCommit": "fa60f0e366f2eaeee8f76e89a1ad0e6dba05c933",
+    "capturedAt": "2026-12-20T18:40:15.174Z",
+    "gitCommit": "588a10569732707ae446b483f6eda260e06ecb4b",
     "gitBranch": "shared_capacity_scheduling_ws5"
   },
   "ladder": [
