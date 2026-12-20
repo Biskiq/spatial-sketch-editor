@@ -1,0 +1,118 @@
+{
+  "contract": "g4-stage-6b-ws5-m2-responsiveness-abba/v1",
+  "hardware": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "osRelease": "24.6.0",
+    "model": "Mac14,2",
+    "chip": "Apple M2",
+    "memBytes": 17179869184,
+    "tier": "floor-m2-16gb",
+    "floorBlockers": []
+  },
+  "provenance": {
+    "capturedAt": "2026-12-20T05:04:45.675Z",
+    "gitCommit": "fa60f0e366f2eaeee8f76e89a1ad0e6dba05c933",
+    "gitBranch": "shared_capacity_scheduling_ws5",
+    "worktreeDirty": true,
+    "trackedSourceDirty": false,
+    "trackedSourceDirtyPaths": []
+  },
+  "pairs": 8,
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "ok": true,
+      "pairs": 8,
+      "g4OnFrameP95MeanMs": 18.838,
+      "g4OffFrameP95MeanMs": 18.25,
+      "frameP95DeltaMsCI95": {
+        "n": 8,
+        "mean": 0.5874999999999999,
+        "ci95Low": -0.1499999999999999,
+        "ci95High": 1.6125000000000007
+      },
+      "frameP95RelDeltaCI95": {
+        "n": 8,
+        "mean": 0.03311276411308904,
+        "ci95Low": -0.0077595660527194,
+        "ci95High": 0.08991079170427
+      },
+      "cancelLatencyP95Ms": 0.2,
+      "longestUnitMs": 0,
+      "wrongEpochDraws": 0,
+      "cameraMotionWorldSamples": 0,
+      "yieldMicrobench": {
+        "messageChannelP50Ms": 0,
+        "messageChannelP95Ms": 39.3,
+        "setTimeoutZeroP50Ms": 0,
+        "setTimeoutZeroP95Ms": 15.7
+      },
+      "targets": {
+        "frameP95DeltaLe10Pct": true,
+        "cancelP95Le50Ms": true,
+        "longestUnitLe16Ms": true,
+        "zeroWrongEpochDraws": true,
+        "zeroCameraMotionWorldSamples": true
+      }
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "ok": true,
+      "pairs": 8,
+      "g4OnFrameP95MeanMs": 17.925,
+      "g4OffFrameP95MeanMs": 159.45,
+      "frameP95DeltaMsCI95": {
+        "n": 8,
+        "mean": -141.525,
+        "ci95Low": -425.5125,
+        "ci95High": 0.7874999999999996
+      },
+      "frameP95RelDeltaCI95": {
+        "n": 8,
+        "mean": -0.10268091814618424,
+        "ci95Low": -0.36269970957290515,
+        "ci95High": 0.04543442744108232
+      },
+      "cancelLatencyP95Ms": 0.2,
+      "longestUnitMs": 0,
+      "wrongEpochDraws": 0,
+      "cameraMotionWorldSamples": 0,
+      "yieldMicrobench": {
+        "messageChannelP50Ms": 0,
+        "messageChannelP95Ms": 0.1,
+        "setTimeoutZeroP50Ms": 0,
+        "setTimeoutZeroP95Ms": 5.7
+      },
+      "targets": {
+        "frameP95DeltaLe10Pct": true,
+        "cancelP95Le50Ms": true,
+        "longestUnitLe16Ms": true,
+        "zeroWrongEpochDraws": true,
+        "zeroCameraMotionWorldSamples": true
+      }
+    }
+  },
+  "sabDisposition": {
+    "cancellationMechanism": "message-channel-abort",
+    "maxCancelP95Ms": 0.2,
+    "targetMs": 50,
+    "coopCoepRequired": false,
+    "rationale": "MessageChannel abort cancellation p95 is well under the 50 ms target on physical M2; SharedArrayBuffer and COOP/COEP headers are not required."
+  },
+  "parameterSelections": {
+    "navigationCooldownCandidatesMs": [
+      100,
+      150,
+      200
+    ],
+    "selectedNavigationCooldownMs": 150,
+    "uploadBatchCandidatesMiB": [
+      2,
+      4,
+      8
+    ],
+    "selectedUploadBatchMiB": 4
+  },
+  "allPassed": true
+}

@@ -849,3 +849,30 @@ Keep at most one prior snapshot. A prepared-reader experiment passes only immuta
 pages with source, model, unit/exponent, build, basis, coverage, count, error, bounds, byte
 order and integrity checks before allocation. Refuse stale or oversized derivatives. Exercise
 I2 eviction, reload and identical pinned live/prepared readings without adding a release reader.
+
+### Shared capacity, cooperative scheduling and floor policy (Stage 6b WS5)
+
+The single per-Canvas `OpticalCapacity` pool enforces four residency classes (`pinned-structural`,
+`committed-optical`, `reproducible-cache`, `job-scratch`) under CPU, GPU and unified UMA caps
+(`used.gpu + used.cpu <= unified`). Phase-timeline admission (`admitTimeline`) dry-runs cost-aware
+GreedyDual-Size cache eviction before mutating state and emits structured `CapacityRefusal`
+records on shortfall. `OPTICAL_FLOOR_POLICY` (`status: 'evidence-selected'`) is locked on the
+base Apple M2 MacBook (`Mac14,2`, 16 GiB; see [`docs/qa/g4-stage-6b/ws5/README.md`](../../qa/g4-stage-6b/ws5/README.md)):
+
+- Floor caps: **320 MiB CPU / 96 MiB GPU / 384 MiB unified** (`B_min = 306.8 MiB`,
+  `B_max = 1,200 MiB` at whole-tree `α = 7.04`, `m = 0.25`; historical 128/64 MiB falls below `B_min`).
+- Sub-floor downward-only guard (`navigator.deviceMemory < 8`): 128 MiB CPU / 64 MiB GPU / 160 MiB
+  unified. Higher tiers remain `unqualified`.
+- Cooperative slicing: reusable unref'd `MessageChannel` yield (`yieldCooperative`) with 8 ms soft /
+  16 ms watchdog `SliceClock` across receiver geometry, mesh construction, finite-volume graph
+  construction, preallocated `Float64Array` Neumann PCG, RHS product integration and D1 sweeps.
+- Cancellation mechanism: `message-channel-abort` (measured M2 cancel p95 = 0.2 ms ≤ 50 ms; no
+  `SharedArrayBuffer` or COOP/COEP headers required).
+- Coordinator scheduling: rank 5 split into 5a (`refined`, `first-valid`) and 5b (`settled`,
+  `refinement`); same-epoch `trace-g3` `settled` deferral behind `caustic-g4` `first-valid`; 2:1
+  weighted round-robin (`G3 : G4`); resumable rank-5 quanta (max 1 `suspendedHeavy`, O(1) cancel);
+  floored ageing (`4.5` / `5.75`); 150 ms single-shot navigation cooldown; sustained presentation
+  latency watchdog; 4 MiB upload batch pacing (`POLICY_OPTICAL_UPLOAD_BYTES`).
+- Progressive & atomic delivery: `12.5% → 25% → 50% → 100%` root doubling (`refining` label) and
+  dual-slot `installAtomic()` declaring old + new live on same-epoch swaps while detaching the old
+  generation immediately before install on optical-epoch changes.

@@ -1,0 +1,182 @@
+{
+  "contract": "g4-stage-6b-ws5-simulated-pressure/v1",
+  "evidenceClass": "Class D-sim",
+  "warning": "Simulated reduced-budget pressure evidence only. Verifies admission, dry-run eviction, degradation ladder L0-L6, withholding triggers, zero leaks, and recovery. NEVER used to set physical M2 memory ceilings.",
+  "provenance": {
+    "capturedAt": "2026-12-20T04:59:32.053Z",
+    "gitCommit": "fa60f0e366f2eaeee8f76e89a1ad0e6dba05c933",
+    "gitBranch": "shared_capacity_scheduling_ws5"
+  },
+  "ladder": [
+    {
+      "level": 0,
+      "id": "L0",
+      "label": "nominal",
+      "actions": [
+        "full-policy"
+      ],
+      "coverageLabel": null
+    },
+    {
+      "level": 1,
+      "id": "L1",
+      "label": "evict-caches",
+      "actions": [
+        "evict-reproducible-caches"
+      ],
+      "coverageLabel": null
+    },
+    {
+      "level": 2,
+      "id": "L2",
+      "label": "defer-background",
+      "actions": [
+        "suspend-g3",
+        "defer-ranks-6-8"
+      ],
+      "coverageLabel": null
+    },
+    {
+      "level": 3,
+      "id": "L3",
+      "label": "compact-scratch",
+      "actions": [
+        "float32-working-buffers",
+        "serialize-peak-phases"
+      ],
+      "coverageLabel": null
+    },
+    {
+      "level": 4,
+      "id": "L4",
+      "label": "cap-adaptive-leaves",
+      "actions": [
+        "cap-adaptive-receiver-leaves"
+      ],
+      "coverageLabel": "receiver-coarsened"
+    },
+    {
+      "level": 5,
+      "id": "L5",
+      "label": "coarse-minimum",
+      "actions": [
+        "coarse-d1",
+        "unrefined-g4-reduced-roots"
+      ],
+      "coverageLabel": "capped"
+    },
+    {
+      "level": 6,
+      "id": "L6",
+      "label": "withhold-g4",
+      "actions": [
+        "withhold-g4"
+      ],
+      "coverageLabel": "g4-withheld-pressure"
+    }
+  ],
+  "scenarios": [
+    {
+      "label": "tight-32mib",
+      "limitsMiB": {
+        "gpu": 16,
+        "cpu": 32,
+        "unified": 40
+      },
+      "timelineAdmitted": false,
+      "refusal": {
+        "phase": "coupled-d1",
+        "domain": "gpu",
+        "entry": "g4-update",
+        "requiredBytes": 20971520,
+        "limitBytes": 16777216,
+        "usedBytes": 4194304,
+        "evictableBytes": 0,
+        "deficitBytes": 4194304
+      },
+      "evictionsTriggered": 0,
+      "dryRunPreservedCaches": true,
+      "withholdingTrigger": {
+        "withhold": true,
+        "trigger": "admission-deficit-after-l5",
+        "label": "g4-withheld-pressure",
+        "detail": "Inadmissible after L5 at phase=coupled-d1 domain=gpu entry=g4-update deficit=4194304B."
+      },
+      "leakedBytesAfterRelease": 0,
+      "recoveryClean": true
+    },
+    {
+      "label": "constrained-64mib",
+      "limitsMiB": {
+        "gpu": 32,
+        "cpu": 64,
+        "unified": 80
+      },
+      "timelineAdmitted": true,
+      "refusal": null,
+      "evictionsTriggered": 0,
+      "dryRunPreservedCaches": true,
+      "withholdingTrigger": {
+        "withhold": false,
+        "trigger": null,
+        "label": null
+      },
+      "leakedBytesAfterRelease": 0,
+      "recoveryClean": true
+    },
+    {
+      "label": "historical-128-64-baseline",
+      "limitsMiB": {
+        "gpu": 64,
+        "cpu": 128,
+        "unified": 192
+      },
+      "timelineAdmitted": true,
+      "refusal": null,
+      "evictionsTriggered": 0,
+      "dryRunPreservedCaches": true,
+      "withholdingTrigger": {
+        "withhold": false,
+        "trigger": null,
+        "label": null
+      },
+      "leakedBytesAfterRelease": 0,
+      "recoveryClean": true
+    },
+    {
+      "label": "floor-provisional-256-128-320",
+      "limitsMiB": {
+        "gpu": 128,
+        "cpu": 256,
+        "unified": 320
+      },
+      "timelineAdmitted": true,
+      "refusal": null,
+      "evictionsTriggered": 0,
+      "dryRunPreservedCaches": true,
+      "withholdingTrigger": {
+        "withhold": false,
+        "trigger": null,
+        "label": null
+      },
+      "leakedBytesAfterRelease": 0,
+      "recoveryClean": true
+    }
+  ],
+  "sustainedLatency": {
+    "samplesMs": [
+      42,
+      48,
+      55
+    ],
+    "breached": true,
+    "trigger": {
+      "withhold": true,
+      "trigger": "sustained-latency-after-l5",
+      "label": "g4-withheld-latency",
+      "detail": "Sustained presentation latency exceeded interaction target after L5."
+    },
+    "recoveredAfterFastFrame": true
+  },
+  "allPassed": true
+}
