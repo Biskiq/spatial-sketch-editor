@@ -6,6 +6,8 @@
 
 ## The first picture
 
+For P3 use the [paired set-out checks](plate-review.md#one-opening-and-one-seat) and [round seat and trestle](construction.md#fit-the-four-native-studies). The lighting strip governs tonal change only. Keep its cased keyboard and high balcony out. The distance below uses the furnished seed. Recompute the near foot for the selected loose-action arrangement.
+
 ![Paired value studies from the door and court, with the proposed braced opening and ray section](window-study.svg)
 
 ![M1 execution-grade target for View B](references/m1-view-b-sunlit-bay.jpg)

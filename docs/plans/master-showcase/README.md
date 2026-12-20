@@ -16,7 +16,7 @@ The workshop opens to a long water table. A drop falls from a copper lip. The ro
 
 **Proposal for ratification.** Build this explorable exhibition, complete in silence and richer by ear, as one editable World from the first window onward. Let a creator change its construction, light, weather and telling in the real editor. Require the instruments to work in a second, unfamiliar house. The [WebGPU decision](../../reference/rendering.md#one-renderer-one-generation) already stands. Everything else here proposes direction or carries an existing obligation. No execution, storage provisioning, dependency, spending, Factory restart, public action or merge is authorized.
 
-[Art direction](art-direction.md) · [Visual library](references/README.md) · [Walk the plan](#the-house) · [Milestones](roadmap.md) · [First achievement](first.md) · [What exists](baseline.md) · [Making it](product.md) · [Graphics and budgets](graphics.md) · [Research choices](research.md) · [Reciprocal light](radiance.md) · [Tests](qualification.md) · [Checkpoint review](review.md) · [Custody](custody.md)
+[Art direction](art-direction.md) · [Visual library](references/README.md) · [Walk the plan](#the-house) · [Milestones](roadmap.md) · [First achievement](first.md) · [What exists](baseline.md) · [Making it](product.md) · [Graphics and budgets](graphics.md) · [Research choices](research.md) · [Reciprocal light](radiance.md) · [MuTracer](mutracer.md) · [Plate review](plate-review.md) · [Art follow-up](art-director-dispatch.md) · [Closeout](execution.md#closeout-after-g4-and-art) · [Tests](qualification.md) · [Checkpoint review](review.md) · [Custody](custody.md)
 
 <a id="house"></a>
 
@@ -87,8 +87,6 @@ Use the [checkpoint and decision record](review.md) to take over, challenge a re
 This is an imagined Paris house for a small cultural exhibition, an architectural artist’s portfolio and a short live product demonstration. Keep the opening silent. No avatar, biography wall, simulated performance or compulsory narration. The only repeated ornament is a tapering three-leaf cut, first pierced into the case rail, then enlarged in the screen over the east hall. The pear tree outside makes its origin apparent.
 
 Use the [six Romantic Artisan plates](https://github.com/Biskiq/3d-asset-factory/tree/15855ec20f6788365331f4f0e668f1609f1e6f75/docs/art-direction/romantic-artisan/plates) as follows. Keep 01’s angled light and intimate scale, 02’s legible architectural reveal, 03’s sculptural hierarchy, 04’s discipline of proportion, 05’s contrasts in finish and 06’s change of emphasis across a day. Turn the camera around. Remove the competing relief, centre rug and flower table from the key sightlines. Spend that visual richness on the window reveal, the edges of the instrument and what can be seen **outside**. Preserve detail in the shadow side of the hand and the shoulder of the white keys. Aim for the clarity of a painted interior at room scale and plausible construction at arm’s length.
-
-<a id="house"></a>
 
 ## One opening seen from both sides
 

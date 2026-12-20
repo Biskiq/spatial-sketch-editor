@@ -47,3 +47,29 @@ Run `node docs/plans/master-showcase/reciprocal-controls.mjs` from the root. The
 | Crossed slots at a point | In slope space intersect rectangles of half-widths (.4,.04) and (.04,.4). Target density f=1/[π(1+u²+v²)²] on the overlap. Integrate I=∫f and variance ∫f²/q−I² there, with q half cosine over the hemisphere and half uniform in slopes on one rectangle or their intersection. Midpoint grids 256² and 512² agree to 10⁻⁵ relative on each integral and variance. I=.002032847. Single/joint variance ratio 18.6773. With both half-widths .4 the ratio is exactly one. The simpler arm wins if extra work consumes the variance advantage. |
 
 The short script checks one case of each identity. The [qualification cases](qualification.md#when-a-transport-shortcut-earns-its-place) deliberately change the assumptions.
+
+## MuTracer controls
+
+From the repository root with Node 26 run `node docs/plans/master-showcase/mutracer-controls.mjs`. The [source](mutracer-controls.mjs) is independent arithmetic with no installed dependencies. For the optional builder comparison only, append `--bvh ../research-libraries/mutracer` pointing to a trusted local checkout at the [reviewed revision](mutracer.md). This checks HEAD and the builder file hash and imports that TypeScript file in place. No network, application launch, asset or GPU required.
+
+**What an inverse connection misses.** In metres let a water graph h=.16+.35 cos(kx)/k have slope m=h′, k=2π/period. A vertical parallel beam enters index 1.333 from air. The tangential Snell residual to the origin is C=m−1.333(x+hm)/hypot(x,h). For x within ±60 mm bracket sign changes on 16,384 intervals, bisect 48 times, check analytic C′ by differences and check each ray against a separate forward refraction construction y(x) on the bed. For simple roots the local concentration is Σ1/|y′| by change of variables. Compare independent midpoint counts pushed into the finite strip divided by incident count per unit width times strip width. Check flat and half resolution. No Fresnel, scattering, angular spread, occlusion, side walls or assumed completeness for tangencies.
+
+| Period / strip half-width / rays | Detected roots | Point / finite strip | Four starts / capped 64 |
+| --- | ---: | ---: | ---: |
+| 30 mm / .25 mm / 2²⁰ | 3 | 1.222040 / 1.221771 | 71.44% / >99.99% |
+| 5 mm / .05 mm / 2²³ | 11 | .821747 / .821686 | 17.90% / 95.53% |
+
+Estimate basin mass p using 16,384 uniform horizontal starts and at most 20 decreasing-residual Newton steps with backtracking. Last columns weight each detected root by its concentration and 1−(1−p)ᴸ. This describes expected unique coverage for independent starts and the expected fraction with a truncated geometric reciprocal at the same cap. A single p=.005 path loses 72.56% at 64. It does not predict donor output with its straight seed, triangle CDF or roulette. The adverse change at equal slope motivates a finite-area forward check at both ripple scales.
+
+**Planar check on the [surface Jacobian](mutracer.md#the-research-directory).** For a mirror at z=0, receiver (0,0,.7) and parallel emitter at (.91,−.42,1.3), compare the determinant formula to the virtual source. The ray meets the plane .7/2 of the way across. Solid angle per source area must be 2/(.91²+.42²+2²)³ᐟ². Test a unit chart, a strongly stretched chart and reversed orientation to 10⁻¹⁰ absolute. The same change of coordinates multiplies surface area and |det J| equally. This checks a regular root only.
+
+**Small counterexamples.** Enumerating two candidates (probabilities .8/.2, contributions 2/1, visibility 0/1, competing probabilities .3/.7) gives one with the [corrected selection](transport.md#one-estimator-per-history), 1.096970 without it. A disk centred r/4 inside a straight edge sees .657481 of its area. A parallel full sheet r/4 below passes the same-normal test and raises unit density to 1.9375. Renormalizing at the first boundary cannot remove the second sheet. Four toy replicates with one coincident bright event give 73 times the path-only variance. The [loss-complement test](materials.md#one-finish-program) integrates to one at incident cosine .15. Adding the same lobe over an intact unit base gives 1.225075. The script also checks [set-out seeds](plate-review.md), transfer-curve examples and memory arithmetic.
+
+**Measured CPU comparison.** Local 16 GB Apple M2, Node v26.7.0. Call `buildBinnedSahBvh` over identical 8,192 nonuniform boxes, two warm pairs then twelve alternating AB/BA pairs. Time only construction. Traverse the final trees with a separate all-hits parallel slab test for 1,024 sightlines. Both matched the complete exhaustive ID lists.
+
+| Bins | Build median (range), ms | Nodes | Visits | Primitive tests |
+| --- | ---: | ---: | ---: | ---: |
+| 8 | 5.353 (5.265–13.146) | 15,985 | 53,590 | 932 |
+| 64 | 22.053 (21.969–45.619) | 15,991 | 52,052 | 941 |
+
+About 2.9% fewer visits came with slightly more primitive tests and over four times the construction median. Keep the cheaper build as the first dynamic challenger. No inference about GPU traversal, triangle precision, warm refits, a real house or a portable time threshold. Counts are reproducible, timings vary.
