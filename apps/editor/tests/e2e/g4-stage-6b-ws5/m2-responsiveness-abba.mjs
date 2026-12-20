@@ -84,10 +84,10 @@ async function measureYieldMicrobench(page) {
 }
 
 async function runBurstTrial(page, g4Enabled) {
-	await page.evaluate(
-		(enabled) => window.g4Control.toggleCausticAndObserve(enabled, 15_000),
-		g4Enabled,
-	);
+	await page.evaluate((enabled) => {
+		window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(enabled);
+	}, g4Enabled);
+	await sleep(150);
 	const burstResult = await page.evaluate(() => window.g4Control.burst({ frames: 24, yaw: 0.35 }));
 	const cancelLatencyMs = await page.evaluate(async () => {
 		const cancelStart = performance.now();
@@ -164,6 +164,7 @@ async function runBackend(baseUrl, backend) {
 		let totalMotionWorldSamples = 0;
 
 		for (let pair = 0; pair < PAIRS; pair++) {
+			console.log(`  [${backend}] pair ${pair + 1}/${PAIRS}...`);
 			const order = pair % 2 === 0 ? [true, false] : [false, true];
 			for (const g4On of order) {
 				const trial = await runBurstTrial(page, g4On);
