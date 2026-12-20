@@ -46,7 +46,24 @@ export type DiffuseOutput = { readonly outcome: DiffuseOutcome };
 export type TraceInput = { readonly epoch: Epoch; readonly job: TraceJob };
 export type TraceOutput = { readonly outcome: TraceOutcome };
 
-export type CausticInput = { readonly epoch: Epoch; readonly job: CausticJob };
+export type CausticCapacitySync = {
+	readonly limits: {
+		readonly gpu: number;
+		readonly cpu: number;
+		readonly unified?: number;
+	};
+	readonly externalUsed: {
+		readonly gpu: number;
+		readonly cpu: number;
+	};
+};
+
+export type CausticInput = {
+	readonly epoch: Epoch;
+	readonly job: CausticJob;
+	/** Synchronized per-Canvas limits and non-caustic usage so worker enforces one joint UMA cap. */
+	readonly capacitySync?: CausticCapacitySync;
+};
 export type CausticOutput = { readonly outcome: CausticResidentOutcome };
 
 export type CausticGenerationInput = {

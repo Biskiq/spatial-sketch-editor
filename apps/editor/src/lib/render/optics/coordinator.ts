@@ -1100,8 +1100,13 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			activeGpuOwner = null;
 			activeGpu = Math.max(0, activeGpu - 1);
 		} else {
-			activeWorkerEntries.delete(entry);
-			activeWorkers = Math.max(0, activeWorkers - 1);
+			// Guard against double-decrement when a suspendedHeavy entry is cancelled
+			// while suspended (its slot was already yielded before suspension).
+			if (!activeWorkerEntries.delete(entry)) {
+				drain();
+				return;
+			}
+			activeWorkers = activeWorkerEntries.size;
 		}
 		drain();
 	}
@@ -1128,19 +1133,28 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		const at = now();
 		while (!hidden && activeWorkers < limit) {
 			const entry = nextEntry(workerQueue, true);
-			if (
-				suspendedHeavy !== null &&
-				isEligibleWorkerEntry(suspendedHeavy.entry, at) &&
-				(entry === null || effectiveRank(suspendedHeavy.entry, at) <= effectiveRank(entry, at))
-			) {
-				const resumeTarget = suspendedHeavy;
-				suspendedHeavy = null;
-				counts.suspendedHeavyCount = 0;
-				activeWorkers += 1;
-				activeWorkerEntries.add(resumeTarget.entry);
-				counts.peakActiveWorkers = Math.max(counts.peakActiveWorkers, activeWorkers);
-				resumeTarget.resume();
-				continue;
+			if (suspendedHeavy !== null && isEligibleWorkerEntry(suspendedHeavy.entry, at)) {
+				const suspendedRank = effectiveRank(suspendedHeavy.entry, at);
+				const queuedRank = entry === null ? Number.POSITIVE_INFINITY : effectiveRank(entry, at);
+				const suspendedWrr = wrrClassOf(suspendedHeavy.entry);
+				const queuedWrr = entry === null ? null : wrrClassOf(entry);
+				const wrrPrefersQueued =
+					entry !== null &&
+					suspendedRank === queuedRank &&
+					suspendedWrr !== null &&
+					queuedWrr !== null &&
+					suspendedWrr !== queuedWrr &&
+					queuedWrr === wrrPreferred;
+				if (suspendedRank <= queuedRank && !wrrPrefersQueued) {
+					const resumeTarget = suspendedHeavy;
+					suspendedHeavy = null;
+					counts.suspendedHeavyCount = 0;
+					activeWorkerEntries.add(resumeTarget.entry);
+					activeWorkers = activeWorkerEntries.size;
+					counts.peakActiveWorkers = Math.max(counts.peakActiveWorkers, activeWorkers);
+					resumeTarget.resume();
+					continue;
+				}
 			}
 			if (entry === null) {
 				if (workerQueue.some((candidate) => candidate.rank >= 5) && inNavigationCooldown(at)) {
@@ -1346,6 +1360,12 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 					queued = true;
 				}
 				if (!queued) abortToken(state, reason);
+				if (suspendedHeavy !== null && suspendedHeavy.entry.token === state) {
+					const prev = suspendedHeavy;
+					suspendedHeavy = null;
+					counts.suspendedHeavyCount = 0;
+					prev.resume();
+				}
 				drain();
 				return true;
 			}

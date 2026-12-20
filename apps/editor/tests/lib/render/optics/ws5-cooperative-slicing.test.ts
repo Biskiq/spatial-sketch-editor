@@ -372,4 +372,21 @@ describe('WS5 cooperative slicing & parity', () => {
 		expect(performance.now() - abortStart).toBeLessThan(20);
 		expect(typeof createDiffuseHost).toBe('function');
 	});
+
+	it('SliceClock beginUnit closes prior active slice, endUnit records discrete slices, and finish flushes', () => {
+		let t = 0;
+		const clock = createSliceClock({ softBudgetMs: 8, watchdogMs: 16, now: () => t });
+		t = 5;
+		clock.beginUnit(); // closes initial [0..5] = 5 ms unit and starts new unit at t=5
+		t = 12;
+		clock.endUnit(); // records [5..12] = 7 ms unit
+		t = 30; // idle gap (e.g. await yieldTask) must NOT be charged while inactive
+		clock.beginUnit(); // starts new unit at t=30
+		t = 34;
+		const final = clock.finish(); // flushes [30..34] = 4 ms unit
+		expect(final.sliceCount).toBe(3);
+		expect(final.longestUnitMs).toBe(7);
+		expect(final.totalWorkMs).toBe(16);
+		expect(final.watchdogBreaches).toBe(0);
+	});
 });

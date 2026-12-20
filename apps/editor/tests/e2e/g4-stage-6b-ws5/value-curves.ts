@@ -201,13 +201,20 @@ async function main() {
 	];
 
 	const report = {
-		contract: 'g4-stage-6b-ws5-value-curves/v1',
+		contract: 'g4-stage-6b-ws5-value-curves/v2',
 		provenance: provenance(),
-		receiverCurves,
-		adaptiveFocusCurve: computeAdaptiveFocusCurve(),
-		relightableStorageCurve: computeRelightableStorageCurve(),
-		progressiveAndReplicateCurve: computeProgressiveAndReplicateCurve(),
-		d1FinePagesCurve: computeD1FinePagesCurve(),
+		measuredReceiverCurves: {
+			source: 'measured-runtime',
+			rows: receiverCurves,
+		},
+		analyticalDownstreamModels: {
+			source: 'analytical-downstream-model',
+			note: 'Analytical sizing inputs grounded in WS5-inventory and WS6-measure empirical bytes/leaf; not measured end-to-end value curves (WS4b relightable storage and WS6-correct adaptive focus subdivision are downstream).',
+			adaptiveFocusCurve: computeAdaptiveFocusCurve(),
+			relightableStorageCurve: computeRelightableStorageCurve(),
+			progressiveAndReplicateCurve: computeProgressiveAndReplicateCurve(),
+			d1FinePagesCurve: computeD1FinePagesCurve(),
+		},
 		recommendations: {
 			adaptiveLeafBaseline: 8192,
 			adaptiveFocusReserveLeaves: 2 * 1056,

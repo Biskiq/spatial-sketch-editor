@@ -1,0 +1,229 @@
+<script lang="ts">
+	/**
+	 * G4 Stage 6b WS5 · mounted qualification World.
+	 *
+	 * Identical to WS0's `MountedExhibition.svelte`, plus a `metalCaustic`
+	 * variant that removes artificial `range: 10` reach-cutoff on the gallery
+	 * fixtures so G4 actively traces, reconstructs, solves coupled D1 and
+	 * publishes on the real booted Stage and Preview canvases.
+	 */
+	import { physicalGroundDatum } from '@portfolio/layout-core/geometry';
+	import type { LayoutBounds3 } from '@portfolio/layout-core/geometry';
+	import { admitSource } from '$lib/authoring/stage/source-admission';
+	import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
+	import StageCanvas from '$lib/authoring/stage/shell/StageCanvas.svelte';
+	import VisitorPreviewSurface from '$lib/visitor/VisitorPreviewSurface.svelte';
+	import {
+		prepareUnitRuntime,
+		type ProjectEnvelope,
+		type SceneSkySource,
+	} from '@portfolio/project-model/units';
+	import type { NavigationGraph, RuntimeScene } from '@portfolio/project-model/scene';
+	import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+	import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
+	import {
+		EXHIBITION_POSES,
+		exhibitionEnvelope,
+		exhibitionEvaluation,
+		type ExhibitionVariant,
+	} from '../g4-stage-6b/exhibition';
+
+	const PANE = { width: 960, height: 600 } as const;
+
+	type Ws5Variant = ExhibitionVariant | 'metalCaustic';
+	type LoadOptions = {
+		readonly variant?: Ws5Variant;
+		readonly localHour?: number;
+		readonly revisionId?: string;
+	};
+	type PoseSpec = {
+		readonly eye: readonly [number, number, number];
+		readonly target: readonly [number, number, number];
+		readonly fov: number;
+	};
+	type Source = {
+		readonly envelope: ProjectEnvelope;
+		readonly runtime: ReturnType<typeof prepareUnitRuntime> & { kind: 'ready' };
+		readonly sourceContentId: string;
+		readonly generationId: string;
+		readonly revisionId: string;
+		readonly geometry: CompiledLayoutGeometry;
+		readonly scene: RuntimeScene;
+		readonly graph: NavigationGraph;
+		readonly sky: SceneSkySource | null;
+	};
+
+	let source = $state.raw<Source | null>(null);
+	let evaluation = $state.raw<ViewportEvaluation | null>(null);
+	let pose = $state.raw<PoseSpec>(EXHIBITION_POSES.gallery);
+	let evaluationGeneration = 0;
+	let loadCount = 0;
+	let lastError = $state<string | null>(null);
+	const scenePick = createScenePickSource();
+	const resolveTexture = () => null;
+
+	const boundsRect = $derived.by(() => {
+		const bounds: LayoutBounds3 | null = source?.geometry.bounds ?? null;
+		if (bounds === null) return null;
+		return {
+			minX: bounds.min[0],
+			maxX: bounds.max[0],
+			minZ: bounds.min[2],
+			maxZ: bounds.max[2],
+		};
+	});
+
+	async function buildWs5Envelope(options: LoadOptions): Promise<ProjectEnvelope> {
+		const baseVariant: ExhibitionVariant =
+			options.variant === 'metalCaustic' ? 'noDielectric' : (options.variant ?? 'full');
+		const envelope = await exhibitionEnvelope({
+			variant: baseVariant,
+			localHour: options.localHour,
+			revisionId: options.revisionId ?? `g4-ws5-mount-${loadCount}`,
+		});
+		if (options.variant !== 'metalCaustic') return envelope;
+		// Remove the 3 point lights with artificial `range: 10` reach-cutoff so
+		// the geographic sun + polished mirror/brass casters trace, reconstruct
+		// and publish a real G4 caustic generation without `invalid-root-history`.
+		const sceneUnit = envelope.units.scene;
+		const filteredEntities = sceneUnit.data.entities.filter((e) => e.kind !== 'light');
+		return {
+			...envelope,
+			units: {
+				...envelope.units,
+				scene: {
+					...sceneUnit,
+					data: {
+						...sceneUnit.data,
+						entities: filteredEntities,
+					},
+				},
+			},
+		};
+	}
+
+	export async function load(options: LoadOptions = {}): Promise<unknown> {
+		try {
+			loadCount += 1;
+			const envelope = await buildWs5Envelope(options);
+			const admitted = await admitSource(envelope, {
+				sessionEpoch: 'g4-stage-6b-ws5',
+				acceptedRevision: envelope.acceptedRevision,
+			});
+			if (admitted.kind !== 'admitted') {
+				throw new Error(`admission ${admitted.kind}: ${JSON.stringify(admitted).slice(0, 700)}`);
+			}
+			const runtime = prepareUnitRuntime(envelope);
+			if (runtime.kind !== 'ready') {
+				throw new Error(`runtime ${runtime.kind}: ${JSON.stringify(runtime).slice(0, 700)}`);
+			}
+			const sky = runtime.runtimeScene.environment?.sky ?? null;
+			source = {
+				envelope,
+				runtime,
+				sourceContentId: admitted.snapshot.sourceContentId,
+				generationId: admitted.snapshot.compileGeneration ?? runtime.generationId,
+				revisionId: envelope.acceptedRevision.revisionId,
+				geometry: runtime.geometry,
+				scene: runtime.runtimeScene,
+				graph: runtime.graph,
+				sky,
+			};
+			evaluationGeneration += 1;
+			evaluation = exhibitionEvaluation(pose, PANE, evaluationGeneration);
+			lastError = null;
+			return info();
+		} catch (error) {
+			lastError = error instanceof Error ? error.message : String(error);
+			throw error;
+		}
+	}
+
+	export function setPose(next: PoseSpec): unknown {
+		pose = next;
+		if (source === null) return null;
+		evaluationGeneration += 1;
+		evaluation = exhibitionEvaluation(next, PANE, evaluationGeneration);
+		return { generation: evaluationGeneration };
+	}
+
+	export function setNamedPose(name: keyof typeof EXHIBITION_POSES): unknown {
+		const next = EXHIBITION_POSES[name];
+		if (!next) throw new Error(`unknown pose: ${String(name)}`);
+		return setPose(next);
+	}
+
+	export function info(): unknown {
+		return {
+			loaded: source !== null,
+			loadCount,
+			revisionId: source?.revisionId ?? null,
+			sourceContentId: source?.sourceContentId ?? null,
+			generationId: source?.generationId ?? null,
+			evaluationGeneration,
+			pose,
+			lastError,
+		};
+	}
+</script>
+
+<div class="exhibition-harness" data-ws5-exhibition-loaded={source !== null ? '1' : '0'}>
+	<div class="pane pane-stage" data-pane="stage" data-ready={source !== null && evaluation !== null}>
+		{#if source !== null && evaluation !== null}
+			<StageCanvas
+				geometry={source.geometry}
+				layoutRevision={source.generationId}
+				sourceContentId={source.sourceContentId}
+				scene={source.scene}
+				evaluation={evaluation}
+				{scenePick}
+				sky={source.sky}
+				acceptedSky={source.sky}
+				snapshotBounds={source.geometry.bounds}
+				contentBounds={boundsRect}
+				datumMeters={physicalGroundDatum(source.geometry)}
+			/>
+		{:else if lastError}
+			<pre class="error">{lastError}</pre>
+		{/if}
+	</div>
+	<div class="pane pane-preview" data-pane="preview" data-ready={source !== null}>
+		{#if source !== null}
+			<VisitorPreviewSurface
+				scene={source.scene}
+				sky={source.sky}
+				geometry={source.geometry}
+				graph={source.graph}
+				{resolveTexture}
+				mode="preview"
+				startMode="free"
+				active={true}
+				program={null}
+			/>
+		{/if}
+	</div>
+</div>
+
+<style>
+	.exhibition-harness {
+		display: flex;
+		width: 1920px;
+		height: 600px;
+		background: #14181c;
+	}
+	.pane {
+		position: relative;
+		width: 960px;
+		height: 600px;
+		flex: 0 0 960px;
+		overflow: hidden;
+		background: #1c2228;
+	}
+	.error {
+		color: #ffb4a8;
+		padding: 16px;
+		font-family: ui-monospace, monospace;
+		font-size: 12px;
+		white-space: pre-wrap;
+	}
+</style>

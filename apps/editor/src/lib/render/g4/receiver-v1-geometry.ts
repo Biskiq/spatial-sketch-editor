@@ -38,6 +38,7 @@ import {
 	createReceiverMesh,
 	createReceiverMeshCooperative,
 	plainDataAccountedBytes,
+	plainDataAccountedBytesCooperative,
 	type CoverageQuadrantClass,
 	type ReceiverBounds,
 	type ReceiverLeafSpec,
@@ -1021,7 +1022,7 @@ export async function buildV1ReceiverGeometryCooperative(
 			patchesProcessed += 1;
 			if (
 				patchesProcessed > 1 &&
-				(patchesProcessed % 8 === 0 || clock.shouldYield()) &&
+				(patchesProcessed % 4 === 0 || clock.shouldYield()) &&
 				!(await clock.checkpoint(shouldStop))
 			)
 				return cancelledV1Geometry();
@@ -1032,7 +1033,10 @@ export async function buildV1ReceiverGeometryCooperative(
 			const split = touching.length > 0 ? contactSplit(patch, touching) : null;
 			const pieces = split ? split.patches : [patch];
 			if (split) contactCutCount += 1;
-			for (const piece of pieces) {
+			for (let pi = 0; pi < pieces.length; pi++) {
+				if (pi > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+					return cancelledV1Geometry();
+				const piece = pieces[pi]!;
 				patchCount += 1;
 				const sideName = piece.side === 0 ? 'front' : 'back';
 				sides.add(sideName);
@@ -1271,17 +1275,24 @@ export async function buildV1ReceiverGeometryCooperative(
 		const cell = built.mesh.cells[i]!;
 		if (cell.isLeaf) leafPatchKeys[cell.cellId] = basePatchKeys.get(cell.baseCellId)!;
 	}
+	for (let i = 0; i < patchBindings.length; i++) {
+		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return cancelledV1Geometry();
+		if (!Object.isFrozen(patchBindings[i])) freezeOwned(patchBindings[i]);
+	}
+	Object.freeze(patchBindings);
 	const result = {
 		ok: true as const,
 		mesh: built.mesh,
 		occurrences: freezeContract(summaries),
 		solids: freezeContract(solids.map((solid) => solid.path).sort()),
 		seamPolicy: V1_SEAM_POLICY,
-		patchBindings: freezeOwned(patchBindings),
+		patchBindings,
 		leafPatchKeys: Object.freeze(leafPatchKeys),
 	};
 	if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledV1Geometry();
-	const accountedBytes = plainDataAccountedBytes(result);
+	const accountedBytes = await plainDataAccountedBytesCooperative(result, clock, shouldStop);
+	if (accountedBytes === null) return cancelledV1Geometry();
 	return {
 		...result,
 		wrapperAccountedBytes: Math.max(0, accountedBytes - built.mesh.estimatedBytes),

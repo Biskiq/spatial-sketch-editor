@@ -2,9 +2,11 @@
  * G4 Stage 6b WS5 · shared optical resource policy, tier detection,
  * degradation ladder (L0–L6) and runtime withholding triggers.
  *
- * `OPTICAL_FLOOR_POLICY` holds the §5.4 evidence-selected floor policy for the
- * base Apple M2 MacBook (16 GiB unified memory, `Mac14,2`), selected from
- * `docs/qa/g4-stage-6b/ws5/{value-curves,m2-envelope,m2-responsiveness-abba}.json`.
+ * `OPTICAL_FLOOR_POLICY` holds the §5.4 verified provisional floor operating
+ * point for the base Apple M2 MacBook (16 GiB unified memory, `Mac14,2`),
+ * grounded in `docs/qa/g4-stage-6b/ws5/{value-curves,m2-envelope,m2-responsiveness-abba}.json`.
+ * Status remains `provisional-pre-measurement` until WS1 dielectric admission
+ * and WS6-correct adaptive refinement enable the full physical 64 MiB knee sweep.
  *
  * Tier policy (P5, C30, C31, R14):
  * - No automatic upward expansion from browser/UA strings.
@@ -132,7 +134,7 @@ export type OpticalResourcePolicy = {
  */
 export const OPTICAL_FLOOR_POLICY: OpticalResourcePolicy = Object.freeze({
 	version: 'ws5-resource-policy/1',
-	status: 'evidence-selected',
+	status: 'provisional-pre-measurement',
 	floorTier: 'floor-m2-16gb',
 	higherTiersStatus: 'unqualified',
 	limits: Object.freeze({

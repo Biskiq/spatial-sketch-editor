@@ -18,8 +18,10 @@ export type SliceClockStats = {
 };
 
 export type SliceClock = {
-	/** Mark the start of a synchronous work slice. */
+	/** Mark the start of a synchronous work slice (closing any prior active slice). */
 	beginUnit(): void;
+	/** Explicitly close the current synchronous work slice and record its duration. */
+	endUnit(): void;
 	/** True when elapsed work since `beginUnit()` reached `softBudgetMs`. */
 	shouldYield(): boolean;
 	/**
@@ -78,8 +80,12 @@ export function createSliceClock(
 
 	return {
 		beginUnit() {
+			if (active) closeUnit();
 			unitStart = now();
 			active = true;
+		},
+		endUnit() {
+			closeUnit();
 		},
 		shouldYield() {
 			return now() - unitStart >= softBudgetMs;

@@ -10,6 +10,7 @@ import { createSceneHost } from '$lib/render/optics/scene-host';
 import { SCENE_MANIFEST_VERSION, SCENE_PAGE_RANGE, SCENE_RECIPES } from '$lib/render/optics/scene-recipes';
 import type { Epoch, MeshBytes, Update } from '$lib/render/optics/types';
 import { MAX_OPTICAL_UPLOAD_MESHES } from '$lib/render/optics/upload-batches';
+import { yieldCooperative } from '$lib/render/optics/yield';
 
 const REALM = 1;
 const DEVICE = 1;
@@ -202,7 +203,8 @@ describe('production scene host over the bounded families', () => {
 			ray: { origin: [0.2, 0.2, 5], direction: [0, 0, -1], mip: 0 },
 		}));
 		const running = state.receive(product(8, epochOf(1), SCENE_RECIPES.query.name, { epoch: epochOf(1), queries }));
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		// Interleave on the same MessageChannel turn as cooperative batches (mirrors worker postMessage).
+		await yieldCooperative();
 		await state.receive({ family: 'cancel', realm: REALM, tokenId: 8 });
 		const cancelledReply = () =>
 			state.responses.some((r) => r.family === 'product' && r.tokenId === 8 && r.cancelled === true);

@@ -27,8 +27,19 @@ import {
 	type PayloadPageMeta,
 } from './bounded-worker-host';
 import { runCooperativeBatches } from './cooperative';
-import { createOpticalCapacity, type OpticalCapacity } from './capacity';
-import { OPTICAL_FLOOR_POLICY } from './resource-policy';
+import { yieldCooperative } from './yield';
+import {
+	createOpticalCapacity,
+	type CapacityLease,
+	type CapacityLimits,
+	type OpticalCapacity,
+} from './capacity';
+import {
+	detectOpticalTier,
+	limitsForTier,
+	OPTICAL_FLOOR_POLICY,
+	readHostDeviceMemory,
+} from './resource-policy';
 import { decodePayload } from './payload';
 import { queryOpticalScene } from './query';
 import { OpticalScene } from './scene';
@@ -72,19 +83,45 @@ function emit(context: BoundedProductContext, value: unknown, final: boolean): b
 	return false;
 }
 
-const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const yieldTask = yieldCooperative;
 
 function input<T>(context: BoundedProductContext): T {
 	if (context.input === undefined) throw new Error('missing-product-input');
 	return decodePayload<T>(context.input, context.inputBuffers);
 }
 
-export function createSceneHost(observers: SceneHostObservers = {}) {
+export type SceneHostOptions = {
+	/** Optional initial capacity limits (defaults to tier-detected floor/sub-floor limits). */
+	readonly capacityLimits?: CapacityLimits;
+};
+
+export function createSceneHost(
+	observers: SceneHostObservers = {},
+	hostOptions: SceneHostOptions = {},
+) {
 	const scene = new OpticalScene();
-	const capacity: OpticalCapacity = createOpticalCapacity(OPTICAL_FLOOR_POLICY.limits, {
+	const detectedTier = detectOpticalTier({ deviceMemory: readHostDeviceMemory() });
+	const initialLimits =
+		hostOptions.capacityLimits ?? limitsForTier(OPTICAL_FLOOR_POLICY, detectedTier.tier);
+	const capacity: OpticalCapacity = createOpticalCapacity(initialLimits, {
 		ceiling: OPTICAL_FLOOR_POLICY.limits,
 		evictionHalfLifeMs: OPTICAL_FLOOR_POLICY.evictionHalfLifeMs,
 	});
+	/** Synchronized lease representing main-thread GPU + non-caustic CPU bytes (D1, display). */
+	let externalCanvasLease: CapacityLease | null = null;
+	const syncExternalCapacity = (sync: CausticInput['capacitySync']): void => {
+		if (!sync) return;
+		capacity.setLimits(sync.limits);
+		const used = {
+			gpu: Math.max(0, sync.externalUsed.gpu),
+			cpu: Math.max(0, sync.externalUsed.cpu),
+		};
+		if (!externalCanvasLease || externalCanvasLease.released()) {
+			externalCanvasLease = capacity.require('canvas-external', used, 'pinned-structural');
+		} else {
+			externalCanvasLease.commit(used);
+		}
+	};
 	const diffuse = createDiffuseHost(scene);
 	/** Last caustic generation delivered by token id, for cancelled-delivery cleanup. */
 	const deliveredGenerations = new Map<number, string>();
@@ -241,7 +278,8 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 	 * cancels it between bounded units, and it holds nothing once settled.
 	 */
 	async function causticProduct(context: BoundedProductContext): Promise<void> {
-		const { epoch, job } = input<CausticInput>(context);
+		const { epoch, job, capacitySync } = input<CausticInput>(context);
+		syncExternalCapacity(capacitySync);
 		const previous = causticRunning;
 		if (previous) {
 			previous.stopped = true;
@@ -260,9 +298,14 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 		};
 		context.signal.addEventListener('abort', stop, { once: true });
 		try {
-			// One G4 producer is resident per worker; a new update makes the previous
-			// generation obsolete at once, before any new work reserves memory.
-			generations.releaseAll('superseded');
+			// WS5/C26: on an optical-epoch change, detach and release the old
+			// generation before reserving memory; on a same-epoch refinement, keep
+			// the prior generation live until `installAtomic` swaps atomically.
+			const nextEpochKey = `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+			const residentStats = generations.stats();
+			if (residentStats.epochKey !== null && residentStats.epochKey !== nextEpochKey) {
+				generations.releaseAll('obsolete-epoch');
+			}
 			if (previous) await previous.settled;
 			causticResident += 1;
 			observers.onCausticResidency?.(causticResident);
@@ -312,8 +355,27 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 			}
 			let outcome: CausticResidentOutcome;
 			if (produced.status === 'published') {
-				// The full payload stays here; main receives the descriptor and small outcome metadata.
-				const descriptor = generations.install(produced, epoch);
+				// WS5/C26: atomic dual-slot swap charges old + new simultaneously on
+				// same-epoch updates, detaches old first on epoch changes, and keeps
+				// the committed generation charged in `committed-optical` after
+				// produceCaustic's scratch lease releases.
+				const installed = generations.installAtomic(produced, epoch, { capacity });
+				if (!installed.ok) {
+					outcome = {
+						status: 'withheld',
+						epoch: produced.epoch,
+						sourcesKey: produced.sourcesKey,
+						reason: 'capacity-admission-refused',
+						report: {
+							...produced.report,
+							labels: [...produced.report.labels, 'capacity-admission-refused'].sort(),
+							detail: `phase=${installed.refusal.phase} domain=${installed.refusal.domain} deficit=${installed.refusal.deficitBytes}B`,
+						},
+					};
+					emit(context, { outcome }, true);
+					return;
+				}
+				const descriptor = installed.descriptor;
 				if (context.signal.aborted || token.stopped || !scene.current(epoch)) {
 					generations.release(descriptor.generationId, 'delivery-obsolete');
 					return;
@@ -336,6 +398,10 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 					else generations.release(descriptor.generationId, 'delivery-failed');
 				}
 				return;
+			}
+			// A deterministic refusal/absence on a new key supersedes any stale generation.
+			if (produced.status === 'absent' || produced.status === 'withheld') {
+				generations.releaseAll('superseded');
 			}
 			outcome = produced;
 			emit(context, { outcome }, true);
@@ -416,6 +482,8 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 				dispose() {
 					releaseReceiverGeometry(scene);
 					generations.dispose();
+					externalCanvasLease?.release();
+					externalCanvasLease = null;
 					host.dispose();
 				},
 			};

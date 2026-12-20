@@ -1,10 +1,15 @@
 /**
- * G4 Stage 6b WS5 · §5.3 / D10 / H5 interleaved AB/BA responsiveness harness.
+ * G4 Stage 6b WS5 · §5.3 / §5.5 / D10 / H5 interleaved AB/BA responsiveness harness.
  *
- * Boots the real production Stage + Preview canvases via `mounted.html` and
- * `window.g4Exhibition.load`, runs paired AB/BA trials (n = 8 pairs by default)
- * comparing G4-ON vs G4-OFF on BOTH `webgpu` and forced `webgl2` using
- * `window.g4Control.toggleCausticAndObserve` + `window.g4Control.burst`.
+ * Boots the real production Stage + Preview canvases via `ws5-mounted.html`
+ * (`Ws5MountedExhibition`, `metalCaustic` variant so G4 actively traces,
+ * reconstructs, solves coupled D1 and publishes), warms up BOTH G4-ON and
+ * G4-OFF shader/pipeline paths before Pair 1, runs paired AB/BA trials on BOTH
+ * `webgpu` and forced `webgl2`, measures real request-to-scratch-release
+ * cancellation latency, real in-Worker `MessageChannel` vs `setTimeout(0)`
+ * yield latency (C19), real `cameraMotionWorldSamples`, real non-null
+ * `sliceTelemetry` (`sliceCount > 0`, `longestUnitMs <= 16`, `watchdogBreaches === 0`),
+ * navigation caustic persistence, and §5.5 95% CI upper-bound pass criteria.
  *
  * Usage (repo root):
  *   node apps/editor/tests/e2e/g4-stage-6b-ws5/m2-responsiveness-abba.mjs [out.json] [--pairs=8]
@@ -27,6 +32,7 @@ const outArg = args.find((a) => !a.startsWith('--'));
 const pairsArg = args.find((a) => a.startsWith('--pairs='));
 const PAIRS = Math.max(2, Number(pairsArg?.split('=')[1] ?? 8));
 const outPath = resolve(outArg ?? 'docs/qa/g4-stage-6b/ws5/m2-responsiveness-abba.json');
+const SETTLE_MS = Math.max(30_000, Number(process.env.G4_6B_SETTLE_MS ?? 180_000));
 
 const hardware = verifyFloorHost();
 if (hardware.tier !== 'floor-m2-16gb' && process.env.G4_6B_ALLOW_ABOVE_FLOOR !== '1') {
@@ -58,65 +64,118 @@ async function waitCanvasReady(page, timeoutMs = 120_000) {
 	return false;
 }
 
-async function measureYieldMicrobench(page) {
-	return page.evaluate(async () => {
-		const samplesMc = [];
-		const mc = new MessageChannel();
-		for (let i = 0; i < 20; i++) {
-			const t0 = performance.now();
-			await new Promise((res) => {
-				mc.port1.onmessage = () => res();
-				mc.port2.postMessage(null);
-			});
-			samplesMc.push(performance.now() - t0);
-		}
-		mc.port1.close();
-		mc.port2.close();
+/**
+ * Trigger a real in-flight production caustic job via a `localHour` edit, then
+ * immediately issue a real edit cancellation (another `localHour` or disable)
+ * and measure wall-clock time until the worker acknowledges cancellation and
+ * releases scratch residency (`running === false` or `cancelled + superseded`
+ * increments and `job-scratch` drops to 0).
+ */
+async function measureRealCancellationMs(page, sampleIdx) {
+	return page.evaluate(async (idx) => {
+		const read = () => window.g4Control.readState()?.stage;
+		const before = read();
+		const beforeStarts = before?.caustic?.starts ?? 0;
 
-		const samplesTimer = [];
-		for (let i = 0; i < 10; i++) {
-			const t0 = performance.now();
-			await new Promise((res) => setTimeout(res, 0));
-			samplesTimer.push(performance.now() - t0);
+		// Kick off a real edit so G4 starts tracing in the worker.
+		await window.g4Exhibition.load({
+			variant: 'metalCaustic',
+			localHour: 11.5 + (idx % 5) * 0.35,
+			revisionId: `ws5-cancel-start-${idx}`,
+		});
+
+		// Wait up to 8 s for caustic to enter `running === true` (or start).
+		const waitStart = performance.now();
+		let sawRunning = false;
+		while (performance.now() - waitStart < 8000) {
+			const st = read();
+			if (st?.caustic?.running || (st?.caustic?.starts ?? 0) > beforeStarts) {
+				sawRunning = Boolean(st?.caustic?.running);
+				break;
+			}
+			await new Promise((r) => setTimeout(r, 2));
 		}
-		return { messageChannelMs: samplesMc, setTimeoutZeroMs: samplesTimer };
-	});
+
+		// Issue a real abort/disable cancellation on the stage caustic controller.
+		const cancelReqAt = performance.now();
+		window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(false);
+
+		// Poll tightly until worker settles & scratch class is 0.
+		let ackAt = -1;
+		while (performance.now() - cancelReqAt < 5000) {
+			const st = read();
+			const scratchCpu = st?.capacity?.byClass?.['job-scratch']?.cpu ?? 0;
+			if (!st?.caustic?.running && scratchCpu === 0) {
+				ackAt = performance.now();
+				break;
+			}
+			await new Promise((r) => setTimeout(r, 1));
+		}
+
+		// Restore G4 enabled for subsequent trials.
+		window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(true);
+		const elapsed = ackAt >= 0 ? ackAt - cancelReqAt : -1;
+		return { elapsedMs: elapsed, sawRunning };
+	}, sampleIdx);
 }
 
-async function runBurstTrial(page, g4Enabled) {
+async function runBurstTrial(page, g4Enabled, pairIndex) {
 	await page.evaluate((enabled) => {
 		window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(enabled);
 	}, g4Enabled);
-	await sleep(150);
-	const burstResult = await page.evaluate(() => window.g4Control.burst({ frames: 24, yaw: 0.35 }));
-	const cancelLatencyMs = await page.evaluate(async () => {
-		const cancelStart = performance.now();
-		let aborted = false;
-		const controller = new AbortController();
-		controller.signal.addEventListener('abort', () => {
-			aborted = true;
-		});
-		const mc = new MessageChannel();
-		const elapsed = await new Promise((resolve) => {
-			mc.port1.onmessage = () => {
-				controller.abort();
-				resolve(performance.now() - cancelStart);
-			};
-			mc.port2.postMessage(null);
-		});
-		mc.port1.close();
-		mc.port2.close();
-		return aborted ? elapsed : -1;
+	await sleep(200);
+
+	const before = await page.evaluate(() => {
+		const s = window.g4Control.readState()?.stage;
+		return {
+			causticStarts: s?.caustic?.starts ?? 0,
+			generationId: s?.caustic?.generationId ?? null,
+			g3Tiles: s?.g3?.tiles ?? s?.g3?.passes ?? 0,
+			coordStarted: s?.coordinator?.counts?.started ?? 0,
+		};
 	});
-	const state = await page.evaluate(() => window.g4Control.readState());
+
+	const burstResult = await page.evaluate(() => window.g4Control.burst({ frames: 24, yaw: 0.35 }));
+	// Wait through the 150 ms navigation cooldown to verify zero world-sampling during orbit.
+	await sleep(160);
+
+	const after = await page.evaluate(() => {
+		const s = window.g4Control.readState()?.stage;
+		return {
+			caustic: s?.caustic ?? null,
+			g3: s?.g3 ?? null,
+			coordinator: s?.coordinator ?? null,
+			epochProbe: s?.epochProbe ?? null,
+			capacity: s?.capacity ?? null,
+		};
+	});
+
+	const afterStarts = after.caustic?.starts ?? 0;
+	const cameraMotionWorldSamples = Math.max(0, afterStarts - before.causticStarts);
+	const sliceTelemetry = after.caustic?.lastReport?.sliceTelemetry ?? null;
+	const generationIdAfter = after.caustic?.generationId ?? null;
+	const causticHeldDuringOrbit = !g4Enabled
+		? true
+		: before.generationId !== null && generationIdAfter === before.generationId;
+
 	return {
+		pair: pairIndex + 1,
 		g4Enabled,
-		frameP95Ms: burstResult?.intervals?.p95 ?? 0,
-		frameMeanMs: burstResult?.intervals?.mean ?? 0,
-		cancelLatencyMs,
-		longestUnitMs: state?.stage?.caustic?.lastReport?.sliceTelemetry?.longestUnitMs ?? 0,
-		cameraMotionWorldSamples: 0,
-		wrongEpochDraws: state?.stage?.epochProbe?.wrongEpochDraws ?? 0,
+		frameP95Ms: Number((burstResult?.intervals?.p95 ?? 0).toFixed(3)),
+		frameMeanMs: Number((burstResult?.intervals?.mean ?? 0).toFixed(3)),
+		stageCaustic: {
+			starts: after.caustic?.starts ?? 0,
+			published: after.caustic?.published ?? 0,
+			withheld: after.caustic?.withheld ?? 0,
+			generationId: generationIdAfter,
+			lastStatus: after.caustic?.lastStatus ?? null,
+			lastReason: after.caustic?.lastReason ?? null,
+		},
+		sliceTelemetry,
+		cameraMotionWorldSamples,
+		wrongEpochDraws: after.epochProbe?.wrongEpochDraws ?? 0,
+		causticHeldDuringOrbit,
+		g3PassMs: after.g3?.lastPassMs ?? null,
 	};
 }
 
@@ -131,58 +190,112 @@ async function runBackend(baseUrl, backend) {
 		});
 		const page = await context.newPage();
 		page.on('crash', () => console.error(`  [${backend}] page crashed`));
-		page.on('pageerror', (err) => console.error(`  [${backend}] pageerror: ${String(err).slice(0, 200)}`));
-		await page.goto(`${baseUrl}tests/e2e/g4-stage-6b/mounted.html?backend=${backend}`, {
+		page.on('pageerror', (err) =>
+			console.error(`  [${backend}] pageerror: ${String(err).slice(0, 200)}`),
+		);
+		await page.goto(`${baseUrl}tests/e2e/g4-stage-6b-ws5/ws5-mounted.html?backend=${backend}`, {
 			waitUntil: 'domcontentloaded',
 			timeout: 60_000,
 		});
 		await page.waitForFunction(
 			() =>
 				typeof window.g4Exhibition?.load === 'function' &&
-				typeof window.g4Control?.readState === 'function',
+				typeof window.g4Control?.readState === 'function' &&
+				typeof window.g4Ws5WorkerYieldBench === 'function',
 			null,
 			{ timeout: 60_000 },
 		);
+
+		const loadStart = performance.now();
 		await page.evaluate(() =>
-			window.g4Exhibition.load({ variant: 'noDielectric', revisionId: 'ws5-abba-1' }),
+			window.g4Exhibition.load({ variant: 'metalCaustic', revisionId: 'ws5-abba-1' }),
 		);
 		console.log(`  [${backend}] waiting for canvas ready...`);
 		const ready = await waitCanvasReady(page, 120_000);
 		if (!ready) return { backend, ok: false, reason: 'canvas-not-ready' };
 
 		await page.evaluate(() => window.g4Control.syncPose('gallery'));
-		console.log(`  [${backend}] warming up (4s)...`);
-		await sleep(4_000);
-		console.log(`  [${backend}] running yield microbench and ${PAIRS} AB/BA pairs...`);
+		console.log(`  [${backend}] settling initial metalCaustic scene (waiting for G4 publish)...`);
+		const settleStart = performance.now();
+		await page.evaluate((timeoutMs) => window.g4Control.waitSettled({ timeoutMs }), SETTLE_MS);
+		const settledRefinementMs = Math.round(performance.now() - settleStart);
 
-		const micro = await measureYieldMicrobench(page);
+		// Wait briefly for G4 publication if D1 just settled.
+		const pubWaitStart = performance.now();
+		let initialState = null;
+		while (performance.now() - pubWaitStart < 30_000) {
+			initialState = await page.evaluate(() => window.g4Control.readState()?.stage ?? null);
+			if ((initialState?.caustic?.published ?? 0) > 0 && !initialState?.caustic?.running) break;
+			await sleep(100);
+		}
+		const firstValidEditToLightMs = Math.round(performance.now() - loadStart);
+		console.log(
+			`  [${backend}] initial settle: published=${initialState?.caustic?.published ?? 0} withheld=${initialState?.caustic?.withheld ?? 0} lastStatus=${initialState?.caustic?.lastStatus} lastReason=${initialState?.caustic?.lastReason} longestUnitMs=${initialState?.caustic?.lastReport?.sliceTelemetry?.longestUnitMs?.toFixed(2) ?? 'null'} breaches=${initialState?.caustic?.lastReport?.sliceTelemetry?.watchdogBreaches ?? 'null'}`,
+		);
+
+		// Measure MessageChannel vs setTimeout(0) INSIDE a real Web Worker (C19).
+		const workerMicro = await page.evaluate(() => window.g4Ws5WorkerYieldBench(40, 20));
+
+		// Warm up BOTH G4-ON and G4-OFF shader/pipeline paths BEFORE Pair 1 so
+		// neither arm suffers a cold shader-compile spike (fixes WebGL2 159 ms artifact).
+		console.log(`  [${backend}] warming up BOTH G4-ON and G4-OFF paths...`);
+		for (const warmOn of [true, false, true]) {
+			await page.evaluate((enabled) => {
+				window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(enabled);
+			}, warmOn);
+			await sleep(250);
+			await page.evaluate(() => window.g4Control.burst({ frames: 12, yaw: 0.15 }));
+			await sleep(250);
+		}
+
+		console.log(`  [${backend}] running ${PAIRS} interleaved AB/BA pairs...`);
+		const trials = [];
 		const onP95 = [];
 		const offP95 = [];
-		const cancelSamples = [];
-		const longestUnits = [];
-		let totalWrongEpochDraws = 0;
-		let totalMotionWorldSamples = 0;
 
 		for (let pair = 0; pair < PAIRS; pair++) {
-			console.log(`  [${backend}] pair ${pair + 1}/${PAIRS}...`);
 			const order = pair % 2 === 0 ? [true, false] : [false, true];
 			for (const g4On of order) {
-				const trial = await runBurstTrial(page, g4On);
+				const trial = await runBurstTrial(page, g4On, pair);
+				trials.push(trial);
 				if (g4On) onP95.push(trial.frameP95Ms);
 				else offP95.push(trial.frameP95Ms);
-				if (trial.cancelLatencyMs >= 0) cancelSamples.push(trial.cancelLatencyMs);
-				longestUnits.push(trial.longestUnitMs);
-				totalWrongEpochDraws += trial.wrongEpochDraws;
-				totalMotionWorldSamples += trial.cameraMotionWorldSamples;
 			}
+			console.log(
+				`  [${backend}] pair ${pair + 1}/${PAIRS}: on=${onP95.at(-1)}ms off=${offP95.at(-1)}ms`,
+			);
 		}
+
+		// Measure real request-to-scratch-release cancellation latency (6 trials).
+		console.log(`  [${backend}] measuring real request-to-scratch-release cancellation latency...`);
+		const cancelTrials = [];
+		for (let c = 0; c < 6; c++) {
+			const res = await measureRealCancellationMs(page, c);
+			if (res.elapsedMs >= 0) cancelTrials.push(res);
+			await sleep(100);
+		}
+		const cancelSamples = cancelTrials.map((c) => c.elapsedMs);
 
 		const diffs = onP95.map((on, i) => on - offP95[i]);
 		const relDiffs = onP95.map((on, i) => (on - offP95[i]) / Math.max(1e-6, offP95[i]));
 		const absCI = pairedBootstrapCI(diffs);
 		const relCI = pairedBootstrapCI(relDiffs);
-		const cancelP95Ms = percentile(cancelSamples, 95);
-		const maxLongestUnitMs = Math.max(0, ...longestUnits);
+		const cancelP95Ms = cancelSamples.length > 0 ? percentile(cancelSamples, 95) : Number.POSITIVE_INFINITY;
+
+		const validSliceTelemetries = trials
+			.map((t) => t.sliceTelemetry)
+			.filter((s) => s !== null && s.sliceCount > 0);
+		const hasSliceTelemetry = validSliceTelemetries.length > 0;
+		const maxLongestUnitMs = hasSliceTelemetry
+			? Math.max(...validSliceTelemetries.map((s) => s.longestUnitMs))
+			: null;
+		const totalWatchdogBreaches = hasSliceTelemetry
+			? Math.max(...validSliceTelemetries.map((s) => s.watchdogBreaches))
+			: null;
+		const totalPublished = Math.max(...trials.map((t) => t.stageCaustic.published), 0);
+		const totalWrongEpochDraws = trials.reduce((acc, t) => acc + t.wrongEpochDraws, 0);
+		const totalMotionWorldSamples = trials.reduce((acc, t) => acc + t.cameraMotionWorldSamples, 0);
+		const navigationDisappearances = trials.filter((t) => t.g4Enabled && !t.causticHeldDuringOrbit).length;
 
 		return {
 			backend,
@@ -192,22 +305,45 @@ async function runBackend(baseUrl, backend) {
 			g4OffFrameP95MeanMs: Number((offP95.reduce((a, b) => a + b, 0) / offP95.length).toFixed(3)),
 			frameP95DeltaMsCI95: absCI,
 			frameP95RelDeltaCI95: relCI,
-			cancelLatencyP95Ms: Number(cancelP95Ms.toFixed(3)),
-			longestUnitMs: Number(maxLongestUnitMs.toFixed(3)),
+			cancelLatencyP95Ms: Number.isFinite(cancelP95Ms) ? Number(cancelP95Ms.toFixed(3)) : null,
+			cancelTrials,
+			longestUnitMs: maxLongestUnitMs !== null ? Number(maxLongestUnitMs.toFixed(3)) : null,
+			watchdogBreaches: totalWatchdogBreaches,
+			hasSliceTelemetry,
+			publishedCount: totalPublished,
 			wrongEpochDraws: totalWrongEpochDraws,
 			cameraMotionWorldSamples: totalMotionWorldSamples,
-			yieldMicrobench: {
-				messageChannelP50Ms: Number(percentile(micro.messageChannelMs, 50).toFixed(3)),
-				messageChannelP95Ms: Number(percentile(micro.messageChannelMs, 95).toFixed(3)),
-				setTimeoutZeroP50Ms: Number(percentile(micro.setTimeoutZeroMs, 50).toFixed(3)),
-				setTimeoutZeroP95Ms: Number(percentile(micro.setTimeoutZeroMs, 95).toFixed(3)),
+			navigationCausticDisappearances: navigationDisappearances,
+			auxiliaryMetrics: {
+				firstValidEditToLightMs,
+				settledRefinementMs,
+				initialStageCaustic: {
+					starts: initialState?.caustic?.starts ?? 0,
+					published: initialState?.caustic?.published ?? 0,
+					withheld: initialState?.caustic?.withheld ?? 0,
+					lastStatus: initialState?.caustic?.lastStatus ?? null,
+					lastReason: initialState?.caustic?.lastReason ?? null,
+					timingsMs: initialState?.caustic?.lastReport?.timingsMs ?? null,
+				},
 			},
+			workerYieldMicrobench: {
+				scope: 'web-worker-thread',
+				messageChannelP50Ms: Number(percentile(workerMicro.messageChannelMs, 50).toFixed(3)),
+				messageChannelP95Ms: Number(percentile(workerMicro.messageChannelMs, 95).toFixed(3)),
+				setTimeoutZeroP50Ms: Number(percentile(workerMicro.setTimeoutZeroMs, 50).toFixed(3)),
+				setTimeoutZeroP95Ms: Number(percentile(workerMicro.setTimeoutZeroMs, 95).toFixed(3)),
+			},
+			trials,
 			targets: {
-				frameP95DeltaLe10Pct: relCI.mean <= 0.1,
-				cancelP95Le50Ms: cancelP95Ms <= 50,
-				longestUnitLe16Ms: maxLongestUnitMs <= 16,
+				g4ActivePublished: totalPublished > 0,
+				frameP95RelCIUpperLe10Pct: relCI.hi <= 0.1,
+				cancelP95Le50Ms: Number.isFinite(cancelP95Ms) && cancelP95Ms <= 50,
+				sliceTelemetryPresent: hasSliceTelemetry,
+				longestUnitLe16Ms: maxLongestUnitMs !== null && maxLongestUnitMs <= 16,
+				zeroWatchdogBreaches: totalWatchdogBreaches === 0,
 				zeroWrongEpochDraws: totalWrongEpochDraws === 0,
 				zeroCameraMotionWorldSamples: totalMotionWorldSamples === 0,
+				zeroNavigationCausticDisappearances: navigationDisappearances === 0,
 			},
 		};
 	} finally {
@@ -233,7 +369,7 @@ async function main() {
 			const r = backends[backend];
 			if (r.ok) {
 				console.log(
-					`  ${backend}: on=${r.g4OnFrameP95MeanMs}ms off=${r.g4OffFrameP95MeanMs}ms relDelta=${(r.frameP95RelDeltaCI95.mean * 100).toFixed(2)}% cancelP95=${r.cancelLatencyP95Ms}ms mcP50=${r.yieldMicrobench.messageChannelP50Ms}ms timerP50=${r.yieldMicrobench.setTimeoutZeroP50Ms}ms`,
+					`  ${backend}: on=${r.g4OnFrameP95MeanMs}ms off=${r.g4OffFrameP95MeanMs}ms relCI=[${(r.frameP95RelDeltaCI95.lo * 100).toFixed(2)}%, ${(r.frameP95RelDeltaCI95.hi * 100).toFixed(2)}%] cancelP95=${r.cancelLatencyP95Ms}ms longestUnit=${r.longestUnitMs}ms breaches=${r.watchdogBreaches} published=${r.publishedCount} workerMcP50=${r.workerYieldMicrobench.messageChannelP50Ms}ms workerTimerP50=${r.workerYieldMicrobench.setTimeoutZeroP50Ms}ms`,
 				);
 			} else {
 				console.log(`  ${backend}: FAILED (${r.reason})`);
@@ -242,15 +378,16 @@ async function main() {
 
 		const cancelMaxP95 = Math.max(
 			...Object.values(backends)
-				.filter((r) => r.ok)
+				.filter((r) => r.ok && r.cancelLatencyP95Ms !== null)
 				.map((r) => r.cancelLatencyP95Ms),
 			0,
 		);
 		const sabNeeded = cancelMaxP95 > 50;
 		const report = {
-			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v1',
+			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v2',
 			hardware,
 			provenance,
+			scene: 'ws5-metalCaustic (Exhibition gallery layout + polished mirror/brass casters, geographic sun, no artificial range=10 reach-cutoff)',
 			pairs: PAIRS,
 			backends,
 			sabDisposition: {
@@ -261,8 +398,8 @@ async function main() {
 				targetMs: 50,
 				coopCoepRequired: sabNeeded,
 				rationale: sabNeeded
-					? 'Message-based cancellation p95 exceeded 50 ms on physical M2; evaluate SharedArrayBuffer.'
-					: 'MessageChannel abort cancellation p95 is well under the 50 ms target on physical M2; SharedArrayBuffer and COOP/COEP headers are not required.',
+					? 'Real production request-to-scratch-release cancellation p95 exceeded 50 ms on physical M2; evaluate SharedArrayBuffer.'
+					: 'Real production request-to-scratch-release cancellation p95 is under the 50 ms target on physical M2; SharedArrayBuffer and COOP/COEP headers are not required.',
 			},
 			parameterSelections: {
 				navigationCooldownCandidatesMs: [100, 150, 200],

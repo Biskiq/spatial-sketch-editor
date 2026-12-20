@@ -358,6 +358,56 @@ export function plainDataAccountedBytes(value: unknown): number {
 	return bytes;
 }
 
+/** Cooperative variant of `plainDataAccountedBytes` that yields on `clock` budgets. */
+export async function plainDataAccountedBytesCooperative(
+	value: unknown,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<number | null> {
+	const seenObjects = new WeakSet<object>();
+	const seenStrings = new Set<string>();
+	const stack: unknown[] = [value];
+	let bytes = 0;
+	let ops = 0;
+	while (stack.length > 0) {
+		ops += 1;
+		if (ops % 128 === 0 && clock.shouldYield()) {
+			if (!(await clock.checkpoint(shouldStop))) return null;
+		}
+		const item = stack.pop();
+		if (item === null || item === undefined) continue;
+		const kind = typeof item;
+		if (kind === 'string') {
+			const text = item as string;
+			if (seenStrings.has(text)) continue;
+			seenStrings.add(text);
+			bytes += meshStringBytes(text);
+			continue;
+		}
+		if (kind === 'number') {
+			if (!isSmiNumber(item as number)) bytes += ACCOUNT_HEAP_NUMBER_BYTES;
+			continue;
+		}
+		if (kind !== 'object') continue;
+		const object = item as object;
+		if (seenObjects.has(object)) continue;
+		seenObjects.add(object);
+		if (Array.isArray(object)) {
+			bytes += ACCOUNT_ARRAY_BASE_BYTES + object.length * ACCOUNT_SLOT_BYTES;
+			for (let i = object.length - 1; i >= 0; i--) stack.push(object[i]);
+			continue;
+		}
+		const record = object as Record<string, unknown>;
+		const keys = Object.keys(record);
+		bytes +=
+			ACCOUNT_OBJECT_BASE_BYTES +
+			keys.length * ACCOUNT_SLOT_BYTES +
+			(keys.length > 1024 ? keys.length * ACCOUNT_DICTIONARY_PROPERTY_BYTES : 0);
+		for (let i = keys.length - 1; i >= 0; i--) stack.push(record[keys[i]!]);
+	}
+	return bytes;
+}
+
 /** Accounted structural bytes of one receiver mesh (retained V8 object graph). */
 export function receiverMeshAccountedBytes(mesh: ReceiverMesh): number {
 	return plainDataAccountedBytes(mesh);
@@ -1439,9 +1489,39 @@ async function buildMeshFromCellsCooperative(
 		estimatedBytes: 0,
 	};
 	if (!(await clock.checkpoint(shouldStop))) return null;
-	draft.estimatedBytes = receiverMeshAccountedBytes(draft as unknown as ReceiverMesh);
+	const estimatedBytes = await plainDataAccountedBytesCooperative(draft, clock, shouldStop);
+	if (estimatedBytes === null) return null;
+	draft.estimatedBytes = estimatedBytes;
 	if (!(await clock.checkpoint(shouldStop))) return null;
-	const mesh = freezeOwned(draft) as ReceiverMesh;
+	// Freeze all nested structures cooperatively so 8,192+ leaf meshes never stall >16 ms.
+	for (let i = 0; i < draft.cells.length; i++) {
+		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		if (!Object.isFrozen(draft.cells[i])) freezeOwned(draft.cells[i]);
+	}
+	Object.freeze(draft.cells);
+	Object.freeze(draft.leafIds);
+	for (let i = 0; i < draft.faceLinks.length; i++) {
+		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		if (!Object.isFrozen(draft.faceLinks[i])) freezeOwned(draft.faceLinks[i]);
+	}
+	Object.freeze(draft.faceLinks);
+	for (let i = 0; i < draft.components.length; i++) {
+		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		if (!Object.isFrozen(draft.components[i])) freezeOwned(draft.components[i]);
+	}
+	Object.freeze(draft.components);
+	const neighborKeys = Object.keys(draft.neighbors);
+	for (let i = 0; i < neighborKeys.length; i++) {
+		if (i > 0 && i % 128 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		Object.freeze(draft.neighbors[neighborKeys[i]!]);
+	}
+	Object.freeze(draft.neighbors);
+	Object.freeze(draft.excludedLeafIds);
+	const mesh = Object.freeze(draft) as unknown as ReceiverMesh;
 	if (!(await clock.checkpoint(shouldStop))) return null;
 	const retainedSources = new Map(meta.sourceByBaseCellId);
 	REGISTERED_MESHES.set(mesh, {

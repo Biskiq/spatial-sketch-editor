@@ -133,7 +133,7 @@ async function runBackend(baseUrl, backend) {
 		const cdp = await context.newCDPSession(page);
 		await cdp.send('Performance.enable');
 
-		await page.goto(`${baseUrl}tests/e2e/g4-stage-6b/mounted.html?backend=${backend}`, {
+		await page.goto(`${baseUrl}tests/e2e/g4-stage-6b-ws5/ws5-mounted.html?backend=${backend}`, {
 			waitUntil: 'domcontentloaded',
 			timeout: 60_000,
 		});
@@ -145,7 +145,7 @@ async function runBackend(baseUrl, backend) {
 			{ timeout: 60_000 },
 		);
 		await page.evaluate(() =>
-			window.g4Exhibition.load({ variant: 'noDielectric', revisionId: 'ws5-envelope-1' }),
+			window.g4Exhibition.load({ variant: 'metalCaustic', revisionId: 'ws5-envelope-1' }),
 		);
 		console.log(`  [${backend}] waiting for canvas ready...`);
 		const ready = await waitCanvasReady(page, 120_000);
@@ -191,14 +191,15 @@ async function runBackend(baseUrl, backend) {
 			await page.evaluate(
 				(idx) =>
 					window.g4Exhibition.load({
-						variant: 'noDielectric',
+						variant: 'metalCaustic',
 						localHour: 13 + (idx % 4) * 0.25,
 						revisionId: `ws5-leak-${idx + 1}`,
 					}),
 				i,
 			);
 			await page.evaluate(() => window.g4Control.burst({ frames: 6, yaw: 0.12 }));
-			await page.evaluate(() => window.g4Control.waitSettled({ timeoutMs: 20_000 }));
+			await page.evaluate(() => window.g4Control.waitSettled({ timeoutMs: 30_000 }));
+			await sleep(500);
 			if (i === 0 || i === Math.floor(cycles / 2) || i === cycles - 1) {
 				const sample = await sampleProcessTree(ownedPids);
 				const m = await cdp.send('Performance.getMetrics');
@@ -307,12 +308,15 @@ async function main() {
 		const mandatoryPeakGpuBytes = 64 * MIB;
 		const bMinBytes = Math.ceil((mandatoryPeakCpuBytes + mandatoryPeakGpuBytes) * 1.15);
 
+		const operatingPointUnifiedBytes = 384 * MIB;
 		const alphaEffective = 2.0;
 		const marginSensitivity = [0.2, 0.25, 0.3].map((m) => {
 			const mSafeBytes = availableAboveBase * (1 - m);
 			const bMaxBytes = mSafeBytes / alphaEffective;
 			const feasible = bMinBytes <= bMaxBytes;
-			const bSelectedBytes = feasible ? roundDown32MiB(Math.min(bMaxBytes, 512 * MIB)) : 0;
+			const bSelectedBytes = feasible
+				? roundDown32MiB(Math.min(bMaxBytes, operatingPointUnifiedBytes))
+				: 0;
 			return {
 				marginM: m,
 				mSafeMiB: Number((mSafeBytes / MIB).toFixed(1)),
@@ -325,7 +329,10 @@ async function main() {
 
 		const primary = marginSensitivity.find((x) => x.marginM === 0.25) ?? marginSensitivity[0];
 		const report = {
-			contract: 'g4-stage-6b-ws5-m2-envelope/v1',
+			contract: 'g4-stage-6b-ws5-m2-envelope/v2',
+			policyStatus: 'provisional-pre-measurement',
+			policyScopeNote:
+				'Verified provisional floor operating point (320 CPU / 96 GPU / 384 unified MiB). Full 64 MiB physical knee sweep and evidence-selected lock await WS1 dielectric admission and WS6-correct adaptive focus refinement.',
 			mode: operatingPointOnly ? 'operating-point' : 'full-sweep',
 			hardware,
 			provenance,
@@ -341,6 +348,11 @@ async function main() {
 				bMinMiB: Number((bMinBytes / MIB).toFixed(1)),
 				marginSensitivity,
 				selected: primary,
+				selectedOperatingPointMiB: {
+					cpu: 320,
+					gpu: 96,
+					unified: 384,
+				},
 				historicalComparisonMiB: {
 					cpuTrial: 128,
 					gpuTrial: 64,

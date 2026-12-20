@@ -103,6 +103,8 @@ export function provideSpatialSkylight(
 					roots,
 					invalidate,
 					shadingMemo,
+					progressive: true,
+					sustainedLatencyBreach: () => owner.opticalCoordinator?.sustainedLatencyBreach() ?? false,
 				})
 			: null;
 	// G3 composes exclusively with D1's settled level, or punctual non-geo sources.

@@ -27,10 +27,22 @@ import { participants } from '../skylight/participants';
 import { createTransportShadingMemo, type TransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
 import type { DiffuseSources } from '../diffuse/types';
-import type { CausticBudget, CausticJob, CausticOutcome, CausticReport } from './caustic-producer';
+import {
+	DEFAULT_CAUSTIC_BUDGET,
+	progressiveRootStages,
+	type CausticBudget,
+	type CausticJob,
+	type CausticOutcome,
+	type CausticReport,
+} from './caustic-producer';
 import type { CausticReleaseAck, CausticResidentOutcome } from './resident-generation';
 import { PRODUCTION_DIFFUSE_OPTIONS } from '../skylight/bounce-d1';
-import type { DegradationLevel } from '../optics/resource-policy';
+import {
+	degradationSpec,
+	evaluateWithholdingTrigger,
+	nextDegradationLevel,
+	type DegradationLevel,
+} from '../optics/resource-policy';
 import type { CausticStageRequest } from './publication-binding';
 import {
 	bindCausticOutcomeDependencies,
@@ -48,6 +60,7 @@ export type CausticControllerClient = {
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
+		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
 	): Promise<CausticOutcome | CausticResidentOutcome>;
 	epoch(): Epoch;
 	dependencyKey(): string | null;
@@ -174,6 +187,10 @@ export function createCausticController(options: {
 	/** Explicit studio/no-D1 route inputs; null when the World needs D1. */
 	readonly studio?: () => StudioCausticLighting | null;
 	readonly shadingMemo?: TransportShadingMemo;
+	/** Enable WS5 progressive first-valid → refinement stages (default: true when targetRoots >= 1024). */
+	readonly progressive?: boolean;
+	/** WS5/C15 sustained presentation latency breach reader (from per-Canvas OpticalCoordinator). */
+	readonly sustainedLatencyBreach?: () => boolean;
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
@@ -399,6 +416,29 @@ export function createCausticController(options: {
 		};
 	}
 
+	function stepDownDegradationInternal(): DegradationLevel {
+		degradationLevel = nextDegradationLevel(degradationLevel);
+		return degradationLevel;
+	}
+
+	function applyDegradationBudget(base?: Partial<CausticBudget>): Partial<CausticBudget> {
+		const spec = degradationSpec(degradationLevel);
+		const targetRoots = base?.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
+		const targetLeaves = base?.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves;
+		const rootScale = spec.level >= 5 ? 0.5 : 1;
+		const maxLeaves =
+			spec.level >= 5
+				? Math.min(targetLeaves, 2048)
+				: spec.level >= 4
+					? Math.min(targetLeaves, 4096)
+					: targetLeaves;
+		return {
+			...base,
+			rootsPerReplicate: Math.max(32, Math.round(targetRoots * rootScale)),
+			maxLeaves,
+		};
+	}
+
 	function start(
 		nextKey: string,
 		job: CausticJob,
@@ -416,99 +456,137 @@ export function createCausticController(options: {
 		// changes the optics dependency but is a new update, which the binding must see as a new
 		// revision rather than as a dependency edit under the old one (fail-closed).
 		const sceneRevision = nextKey;
-		void options.client.caustic(job, nextKey, controller.signal).then(
-			(outcome) => {
-				if (running === controller) running = null;
-				if (disposed || controller.signal.aborted || key !== nextKey) {
-					staleRejected++;
-					emit('stale-rejected', nextKey, 'stale');
-					if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
-					return;
-				}
-				lastStatus = outcome.status;
-				lastReason = 'reason' in outcome ? outcome.reason : null;
-				if ('report' in outcome) lastReport = outcome.report;
-				const reason = lastReason;
-				if (outcome.status === 'published') {
-					published++;
-					const residency = options.client.residencyKey?.();
-					const built = requestOf(outcome, sceneRevision, residency);
-					current = {
-						key: nextKey,
-						residency,
-						request: built.request,
-						token: built.token,
-						dependencies,
-						route,
-						serial,
-					};
-					lastDependencyProof = bindCausticProductDependencies(dependencies);
-					sawUnsettled = false;
-					clearOutcome();
-					const labels = lastReport?.labels;
-					emit(
-						'published',
-						nextKey,
-						Array.isArray(labels) ? labels.join(',') : null,
-						built.token
+		const degradedBudget = applyDegradationBudget(job.budget);
+		const targetRoots =
+			degradedBudget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
+		const useProgressive = options.progressive ?? targetRoots >= 1024;
+		const stages = useProgressive ? progressiveRootStages(targetRoots) : [targetRoots];
+		const runStage = (stageIndex: number): void => {
+			if (disposed || controller.signal.aborted || key !== nextKey) return;
+			const stageRoots = stages[stageIndex]!;
+			const isRefining = stageIndex < stages.length - 1;
+			const purpose: 'first-valid' | 'refinement' | 'settled' =
+				stages.length > 1 ? (stageIndex === 0 ? 'first-valid' : 'refinement') : 'first-valid';
+			const stageJob: CausticJob = {
+				...job,
+				budget: { ...degradedBudget, rootsPerReplicate: stageRoots },
+			};
+			void options.client.caustic(stageJob, nextKey, controller.signal, { purpose }).then(
+				(outcome) => {
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						if (running === controller) running = null;
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'stale');
+						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
+						return;
+					}
+					lastStatus = outcome.status;
+					lastReason = 'reason' in outcome ? outcome.reason : null;
+					if ('report' in outcome) {
+						const existingLabels = Array.isArray(outcome.report.labels)
+							? outcome.report.labels
+							: [];
+						lastReport = isRefining
 							? {
-									generationId: built.token.id,
-									residentBytes: built.token.bytes,
+									...outcome.report,
+									labels: [...new Set([...existingLabels, 'refining'])].sort(),
 								}
-							: undefined,
-					);
-					options.invalidate();
-				} else if (outcome.status === 'absent') {
-					absent++;
-					outcomeKey = nextKey;
-					outcomeStatus = 'absent';
-					outcomeDependencies = dependencies;
-					lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
-					emit('absent', nextKey, reason);
-				} else if (outcome.status === 'withheld') {
-					withheld++;
-					outcomeKey = nextKey;
-					outcomeStatus = 'withheld';
-					outcomeDependencies = dependencies;
-					lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
-					emit('withheld', nextKey, reason);
-				} else if (outcome.status === 'cancelled') {
+							: outcome.report;
+					}
+					const reason = lastReason;
+					if (outcome.status === 'published') {
+						if (stageIndex === 0) published++;
+						const residency = options.client.residencyKey?.();
+						const built = requestOf(outcome, sceneRevision, residency);
+						// Same-epoch refinement swaps atomically: release prior main token
+						// without sending a duplicate worker release (worker already swapped via installAtomic).
+						if (current?.token) {
+							current.token.live = false;
+							current.token.reason = 'superseded';
+						}
+						current = {
+							key: nextKey,
+							residency,
+							request: built.request,
+							token: built.token,
+							dependencies,
+							route,
+							serial,
+						};
+						lastDependencyProof = bindCausticProductDependencies(dependencies);
+						sawUnsettled = false;
+						clearOutcome();
+						const labels = lastReport?.labels;
+						emit(
+							'published',
+							nextKey,
+							Array.isArray(labels) ? labels.join(',') : null,
+							built.token
+								? {
+										generationId: built.token.id,
+										residentBytes: built.token.bytes,
+									}
+								: undefined,
+						);
+						options.invalidate();
+						if (isRefining) {
+							runStage(stageIndex + 1);
+						} else if (running === controller) {
+							running = null;
+						}
+						return;
+					}
+					if (running === controller) running = null;
+					if (outcome.status === 'absent') {
+						absent++;
+						outcomeKey = nextKey;
+						outcomeStatus = 'absent';
+						outcomeDependencies = dependencies;
+						lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+						emit('absent', nextKey, reason);
+					} else if (outcome.status === 'withheld') {
+						withheld++;
+						outcomeKey = nextKey;
+						outcomeStatus = 'withheld';
+						outcomeDependencies = dependencies;
+						lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+						emit('withheld', nextKey, reason);
+					} else if (outcome.status === 'cancelled') {
+						cancelled++;
+						emit('cancelled', nextKey, reason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					} else if (outcome.status === 'failed') {
+						// WS5/C13: step down one degradation rung on worker execution failure.
+						stepDownDegradationInternal();
+						failed++;
+						emit('failed', nextKey, reason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					} else {
+						superseded++;
+						emit('superseded', nextKey, reason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					}
+				},
+				() => {
+					if (running === controller) running = null;
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'rejected');
+						return;
+					}
+					// WS5/C13: worker crash or transport rejection steps down one degradation rung.
+					stepDownDegradationInternal();
 					cancelled++;
-					emit('cancelled', nextKey, reason);
-					// Worker-side cancellation without a main-side abort: clear the key so
-					// the update retries on a new D1 serial or dependency key, not hot on the same one.
+					emit('cancelled', nextKey, 'transport-rejected');
 					retryAfter = { serial, key: nextKey };
 					key = null;
-				} else if (outcome.status === 'failed') {
-					// Execution failures are recoverable: never retain them as refusals.
-					failed++;
-					emit('failed', nextKey, reason);
-					retryAfter = { serial, key: nextKey };
-					key = null;
-				} else {
-					superseded++;
-					emit('superseded', nextKey, reason);
-					// Retry on this key once D1 settles anew (a skylight solve took priority).
-					retryAfter = { serial, key: nextKey };
-					key = null;
-				}
-			},
-			() => {
-				if (running === controller) running = null;
-				if (disposed || controller.signal.aborted || key !== nextKey) {
-					staleRejected++;
-					emit('stale-rejected', nextKey, 'rejected');
-					return;
-				}
-				cancelled++;
-				emit('cancelled', nextKey, 'transport-rejected');
-				// Worker crash or transport rejection: clear key so recovery retries cleanly
-				// once D1 resettles (or the dependency key changes on the studio route), even
-				// when all dependency keys are unchanged.
-				retryAfter = { serial, key: nextKey };
-				key = null;
-			},
-		);
+				},
+			);
+		};
+		runStage(0);
 	}
 
 	return {
@@ -539,11 +617,29 @@ export function createCausticController(options: {
 					const lost = previous !== null && previous !== undefined && residency === null;
 					const restored = previous === null && residency !== null;
 					const replaced = typeof previous === 'string' && typeof residency === 'string';
+					const realmRestarted = replaced && previous.split(':')[0] !== residency.split(':')[0];
+					if (realmRestarted) {
+						// WS5/C13: worker crash restart steps down one degradation rung.
+						stepDownDegradationInternal();
+					}
 					if ((lost || restored || replaced) && options.settled() !== null) {
 						retryAfter = null;
 						if (running === null) key = null;
 					}
 				}
+			}
+			// WS5/C15: evaluate observable runtime withholding triggers (sustained
+			// presentation latency breach after L5, or degradation ladder at L6).
+			const sustainedLatencyBreach = options.sustainedLatencyBreach?.() ?? false;
+			const withholding = evaluateWithholdingTrigger({
+				ladderLevel: degradationLevel,
+				sustainedLatencyBreach,
+			});
+			if (withholding.withhold || degradationLevel >= 6) {
+				stop();
+				lastStatus = 'withheld';
+				lastReason = withholding.withhold ? withholding.label : 'g4-withheld-pressure';
+				return null;
 			}
 			const dependency = options.client.dependencyKey();
 			if (dependency === null) {
@@ -737,10 +833,7 @@ export function createCausticController(options: {
 		},
 		/** WS5/C13 step down one degradation rung on worker restart or capacity refusal. */
 		stepDownDegradation(): DegradationLevel {
-			if (degradationLevel < 6) {
-				degradationLevel = (degradationLevel + 1) as DegradationLevel;
-			}
-			return degradationLevel;
+			return stepDownDegradationInternal();
 		},
 		/** Reset degradation rung to L0 after pressure clears cleanly. */
 		resetDegradation(): void {

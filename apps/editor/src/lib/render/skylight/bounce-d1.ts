@@ -337,14 +337,21 @@ export function transportMeter(options: {
 			if (!memory) return;
 			lastRetained = memory.retained;
 			lastPeak = memory.peak;
+			// Apply the same calibrated multiplier as preflight (when configured) so
+			// retained D1 accounting stays consistent with preflight and α calibration.
+			const amp = Math.max(1, options.preflightMultiplier ?? 1);
+			const peakBytes = Math.round(memory.peak * amp);
+			const retainedBytes = Math.round(memory.retained * amp);
 			// The physical transport problem is required state, charged even over the limit.
 			if (!lease || lease.released()) {
 				lease = options.capacity().require('d1-transport', { gpu: 0, cpu: 0 }, 'pinned-structural');
 			}
-			lease.commit({ gpu: 0, cpu: memory.peak });
-			lease.commit({ gpu: 0, cpu: memory.retained });
+			lease.commit({ gpu: 0, cpu: peakBytes });
+			lease.commit({ gpu: 0, cpu: retainedBytes });
 			const { used, limits } = options.capacity().stats();
-			shed = used.cpu > limits.cpu && options.onPressure?.() === true;
+			const overCpu = used.cpu > limits.cpu;
+			const overUnified = limits.unified !== undefined && used.gpu + used.cpu > limits.unified;
+			shed = (overCpu || overUnified) && options.onPressure?.() === true;
 		},
 		/** The last solve shed detail: the layout it served is already replaced. */
 		shed: () => shed,

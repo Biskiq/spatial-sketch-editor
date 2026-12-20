@@ -43,6 +43,7 @@ import {
 } from '../optics/capacity';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
 import { createSliceClock, type SliceClockStats } from '../optics/cooperative';
+import { yieldCooperative } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
@@ -346,7 +347,7 @@ export type CausticReleaseState = {
 export const CASTER_MAX_ROUGHNESS = 0.2;
 export const CASTER_MIN_F0 = 0.5;
 
-const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const yieldTask = yieldCooperative;
 
 function epochKey(epoch: Epoch): string {
 	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
@@ -782,7 +783,7 @@ export async function produceCaustic(
 		memory: extra.memory ?? null,
 		variability: extra.variability ?? stagedVariability,
 		reconstruction: extra.reconstruction ?? stagedReconstruction,
-		sliceTelemetry: sliceClock.stats(),
+		sliceTelemetry: sliceClock.finish(),
 		labels: [...labels].sort(),
 		detail,
 	});
@@ -842,185 +843,83 @@ export async function produceCaustic(
 		maxLeaves: budget.maxLeaves,
 	};
 	let built: Extract<V1ReceiverGeometryResult, { ok: true }> | null = null;
-	const cached = geometryCache.lookup(geometryDependencies);
-	if (cached) {
-		built = cached.built;
-		geometryKey = cached.key;
-		geometryReused = true;
-		cellSizeM = cached.resolvedCellSizeM;
-		if (cached.coarsened) labels.add('receiver-coarsened');
-	} else {
-		for (let size = budget.cellSizeM; size <= patchSizeM * (1 + 1e-9); size *= 2) {
-			const attempt = await buildV1ReceiverGeometryCooperative(
-				{
-					scene,
-					partitionGeneration: `g4-6a:${key}:${size}`,
-					coverageRevision: snapshot.coverage.revision,
-					contactRevision: snapshot.coverage.contactRevision,
-					patchSizeM,
-					cellSizeM: size,
-					maxLeaves: budget.maxLeaves,
-				},
-				sliceClock,
-				halted,
-			);
-			if (!attempt.ok && attempt.reason === 'cancelled') return cancelled();
-			if (attempt.ok) {
-				const stored = geometryCache.store(geometryDependencies, attempt, size);
-				built = stored.built;
-				geometryKey = stored.key;
-				geometryReused = false;
-				cellSizeM = size;
-				if (stored.coarsened) labels.add('receiver-coarsened');
-				break;
-			}
-			if (attempt.reason !== 'receiver-leaf-budget-exceeded')
-				return refuse('withheld', `receiver-${attempt.reason}`);
-			labels.add('receiver-coarsened');
-			await yieldTask();
-			if (halted()) return cancelled();
-		}
-	}
-	if (!built) return refuse('withheld', 'receiver-leaf-budget-exceeded');
-	await yieldTask();
-	if (halted()) return cancelled();
-	const { mesh, patchBindings, leafPatchKeys } = built;
-	geometryCache.pin(true);
-	const receiverMeshBytes = mesh.estimatedBytes;
-	const receiverWrapperBytes = built.wrapperAccountedBytes;
-	const receiverAccountedBytes = built.accountedBytes;
-	const leaves = mesh.cells.filter((cell) => cell.isLeaf);
-	const domain = createAcceptedDomain(snapshot, {
-		identityVersion: 1,
-		partitionGeneration: mesh.partitionGeneration,
-		snapshotKey,
-		coverageRevision: snapshot.coverage.revision,
-		contactRevision: snapshot.coverage.contactRevision,
-		leaves: leaves.map((cell) => ({
-			leafId: cell.cellId,
-			domainKey: cell.domainKey,
-			occurrencePath: cell.occurrencePath,
-			meshRevision: cell.meshRevision,
-			side: cell.side,
-			component: cell.component,
-			chart: cell.chart,
-			bounds: cell.bounds,
-			geometricAreaM2: cell.geometricAreaM2,
-			coveredAreaM2: cell.coveredAreaM2,
-			supportErrorM2: cell.supportErrorM2,
-			coverageStatus: cell.coverageStatus,
-		})),
-	});
-	const resolveSurfaceAddress = admitForwardSurfaceResolver({
-		coverageRevision: snapshot.coverage.revision,
-		default: { kind: 'excluded', reason: 'non-receiver-surface' },
-		rules: planarResolverRules(mesh, patchBindings),
-	});
-	phase('receivers');
-	if (halted()) return cancelled();
-	await yieldTask();
-	if (halted()) return cancelled();
-
-	// 3 · Forward transport, sliced and ledger-reserved.
-	const ceilings = {
-		cpu: sharedCapacity ? Math.min(sharedCapacity.limits().cpu, budget.cpuBytes) : budget.cpuBytes,
-		gpu: 0,
-	};
-	const ownership = createOwnershipLedger(snapshot, ceilings);
-	const aperture = computeOpticalSceneAperture(scene);
-	const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
-	const rectEmitters = job.sources.lights.flatMap((l) => (l.kind === 'rect' ? [l.emitter] : []));
-	const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}`;
-	const contexts = admitted.map((source) => {
-		const recipe = deriveForwardProducerRecipe({
-			source,
-			aperture,
-			scene,
-			shading,
-			resolveSurfaceAddress,
-			...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-			...(rectEmitters.length ? { rectEmitters } : {}),
-			spectral: { mode: 'rgb-control' },
-			limits,
-		});
-		const plan = planFor(snapshotKey, source, recipe, budget, designEpoch);
-		return { source, plan };
-	});
-	let store: RawMeasureStore | null = createRawMeasureStore({
-		domain,
-		ownership,
-		basisLayout: BASIS,
-		plans: contexts.map((c) => c.plan),
-	});
+	let store: RawMeasureStore | null = null;
+	let storeOwned: RawMeasureStore | null = null;
+	let ownership: ReturnType<typeof createOwnershipLedger> | null = null;
 	let capacity: OpticalCapacity | null = sharedCapacity;
 	let timelineLease: CapacityTimelineLease | null = null;
 	const releaseStore = () => {
 		if (store && !store.isReleased()) store.release();
 		store = null;
 	};
-	const storeOwned: RawMeasureStore | null = store;
 	const release = () => {
 		releaseStore();
 		geometryCache.pin(false);
 		if (timelineLease && !timelineLease.released()) timelineLease.release();
 		timelineLease = null;
 		if (!observers.onReleased) return;
-		const ledger = ownership.getStatus();
+		const ledger = ownership?.getStatus();
 		const held = capacity?.stats();
 		observers.onReleased({
 			storeReleased: storeOwned === null || storeOwned.isReleased(),
-			ledgerReservations: ledger.activeReservationCount,
-			ledgerResidentHoldings: ledger.residentHoldingCount,
-			ledgerRetainedHoldings: ledger.retainedHoldingCount,
+			ledgerReservations: ledger?.activeReservationCount ?? 0,
+			ledgerResidentHoldings: ledger?.residentHoldingCount ?? 0,
+			ledgerRetainedHoldings: ledger?.retainedHoldingCount ?? 0,
 			capacityUsedCpuBytes: held?.used.cpu ?? 0,
 			capacityLeases: held?.leases ?? 0,
 		});
 	};
 	try {
+		const cached = geometryCache.lookup(geometryDependencies);
 		// WS5/C10/C12: reserve a whole-job phase timeline through the shared ledger
-		// before forward tracing begins.
+		// BEFORE receiver geometry construction and RawMeasureStore allocation, using
+		// preflight estimates and truing up once actual receiver leaf counts are known.
 		if (sharedCapacity) {
-			// Subtract already-charged reproducible-cache receiver bytes so they are
-			// never double-counted in the job-scratch/committed timeline.
-			const incrementalReceiverBytes = Math.max(
-				0,
-				receiverAccountedBytes - geometryCache.chargedBytes(),
-			);
-			const estStoreBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
-			const estCgScratch = 11 * leaves.length * 8;
-			const estFieldBytes = leaves.length * 3 * 8 * 2;
+			const preflightLeaves = cached
+				? cached.built.mesh.leafCount
+				: Math.min(budget.maxLeaves, Math.max(64, scene.occurrences.size * 128));
+			const preflightReceiverBytes = cached
+				? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
+				: preflightLeaves * 768;
+			const preflightStoreBytes = preflightLeaves * budget.replicates * admitted.length * 2 * 3 * 8;
+			const preflightCgScratch = 11 * preflightLeaves * 8;
+			const preflightFieldBytes = preflightLeaves * 3 * 8 * 2;
 			const timelineAdmission = sharedCapacity.admitTimeline('g4-caustic-producer', [
 				{
 					name: 'receivers',
-					bytes: { gpu: 0, cpu: incrementalReceiverBytes },
+					bytes: { gpu: 0, cpu: preflightReceiverBytes },
 					residencyClass: 'job-scratch',
 				},
 				{
 					name: 'forward',
-					bytes: { gpu: 0, cpu: incrementalReceiverBytes + estStoreBytes },
+					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
 					residencyClass: 'job-scratch',
 				},
 				{
 					name: 'reconstruction',
 					bytes: {
 						gpu: 0,
-						cpu: incrementalReceiverBytes + estStoreBytes + estCgScratch + estFieldBytes,
+						cpu:
+							preflightReceiverBytes +
+							preflightStoreBytes +
+							preflightCgScratch +
+							preflightFieldBytes,
 					},
 					residencyClass: 'job-scratch',
 				},
 				{
 					name: 'rhs',
-					bytes: { gpu: 0, cpu: incrementalReceiverBytes + estFieldBytes },
+					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
 					residencyClass: 'job-scratch',
 				},
 				{
 					name: 'coupled-d1',
-					bytes: { gpu: 0, cpu: incrementalReceiverBytes + estFieldBytes },
+					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
 					residencyClass: 'job-scratch',
 				},
 				{
 					name: 'atomic-swap',
-					bytes: { gpu: 0, cpu: (incrementalReceiverBytes + estFieldBytes) * 2 },
+					bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
 					residencyClass: 'committed-optical',
 				},
 			]);
@@ -1033,8 +932,144 @@ export async function produceCaustic(
 				);
 			}
 			timelineLease = timelineAdmission.lease;
+		}
+		if (cached) {
+			built = cached.built;
+			geometryKey = cached.key;
+			geometryReused = true;
+			cellSizeM = cached.resolvedCellSizeM;
+			if (cached.coarsened) labels.add('receiver-coarsened');
+		} else {
+			for (let size = budget.cellSizeM; size <= patchSizeM * (1 + 1e-9); size *= 2) {
+				const attempt = await buildV1ReceiverGeometryCooperative(
+					{
+						scene,
+						partitionGeneration: `g4-6a:${key}:${size}`,
+						coverageRevision: snapshot.coverage.revision,
+						contactRevision: snapshot.coverage.contactRevision,
+						patchSizeM,
+						cellSizeM: size,
+						maxLeaves: budget.maxLeaves,
+					},
+					sliceClock,
+					halted,
+				);
+				if (!attempt.ok && attempt.reason === 'cancelled') return cancelled();
+				if (attempt.ok) {
+					const stored = geometryCache.store(geometryDependencies, attempt, size);
+					built = stored.built;
+					geometryKey = stored.key;
+					geometryReused = false;
+					cellSizeM = size;
+					if (stored.coarsened) labels.add('receiver-coarsened');
+					break;
+				}
+				if (attempt.reason !== 'receiver-leaf-budget-exceeded')
+					return refuse('withheld', `receiver-${attempt.reason}`);
+				labels.add('receiver-coarsened');
+				await yieldTask();
+				if (halted()) return cancelled();
+			}
+		}
+		if (!built) return refuse('withheld', 'receiver-leaf-budget-exceeded');
+		await yieldTask();
+		if (halted()) return cancelled();
+		const { mesh, patchBindings, leafPatchKeys } = built;
+		geometryCache.pin(true);
+		const receiverMeshBytes = mesh.estimatedBytes;
+		const receiverWrapperBytes = built.wrapperAccountedBytes;
+		const receiverAccountedBytes = built.accountedBytes;
+		const leaves = mesh.cells.filter((cell) => cell.isLeaf);
+		// True-up the preflight timeline lease with actual built receiver geometry
+		// and exact RawMeasureStore / reconstruction estimates BEFORE store allocation.
+		if (timelineLease && sharedCapacity) {
+			const incrementalReceiverBytes = Math.max(
+				0,
+				receiverAccountedBytes - geometryCache.chargedBytes(),
+			);
+			const exactStoreBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			const exactCgScratch = 11 * leaves.length * 8;
+			const exactFieldBytes = leaves.length * 3 * 8 * 2;
+			const exactPeak =
+				incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
+			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak })) {
+				labels.add('capacity-admission-refused');
+				const refusal = sharedCapacity.stats().lastRefusal;
+				return refuse(
+					'withheld',
+					'capacity-admission-refused',
+					refusal
+						? `phase=true-up domain=${refusal.domain} deficit=${refusal.deficitBytes}B`
+						: `phase=true-up domain=cpu required=${exactPeak}B`,
+				);
+			}
 			timelineLease.advancePhase('forward');
 		}
+		const domain = createAcceptedDomain(snapshot, {
+			identityVersion: 1,
+			partitionGeneration: mesh.partitionGeneration,
+			snapshotKey,
+			coverageRevision: snapshot.coverage.revision,
+			contactRevision: snapshot.coverage.contactRevision,
+			leaves: leaves.map((cell) => ({
+				leafId: cell.cellId,
+				domainKey: cell.domainKey,
+				occurrencePath: cell.occurrencePath,
+				meshRevision: cell.meshRevision,
+				side: cell.side,
+				component: cell.component,
+				chart: cell.chart,
+				bounds: cell.bounds,
+				geometricAreaM2: cell.geometricAreaM2,
+				coveredAreaM2: cell.coveredAreaM2,
+				supportErrorM2: cell.supportErrorM2,
+				coverageStatus: cell.coverageStatus,
+			})),
+		});
+		const resolveSurfaceAddress = admitForwardSurfaceResolver({
+			coverageRevision: snapshot.coverage.revision,
+			default: { kind: 'excluded', reason: 'non-receiver-surface' },
+			rules: planarResolverRules(mesh, patchBindings),
+		});
+		phase('receivers');
+		if (halted()) return cancelled();
+		await yieldTask();
+		if (halted()) return cancelled();
+
+		// 3 · Forward transport, sliced and ledger-reserved.
+		const ceilings = {
+			cpu: sharedCapacity
+				? Math.min(sharedCapacity.limits().cpu, budget.cpuBytes)
+				: budget.cpuBytes,
+			gpu: 0,
+		};
+		ownership = createOwnershipLedger(snapshot, ceilings);
+		const aperture = computeOpticalSceneAperture(scene);
+		const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
+		const rectEmitters = job.sources.lights.flatMap((l) => (l.kind === 'rect' ? [l.emitter] : []));
+		const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}`;
+		const contexts = admitted.map((source) => {
+			const recipe = deriveForwardProducerRecipe({
+				source,
+				aperture,
+				scene,
+				shading,
+				resolveSurfaceAddress,
+				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+				...(rectEmitters.length ? { rectEmitters } : {}),
+				spectral: { mode: 'rgb-control' },
+				limits,
+			});
+			const plan = planFor(snapshotKey, source, recipe, budget, designEpoch);
+			return { source, plan };
+		});
+		store = createRawMeasureStore({
+			domain,
+			ownership,
+			basisLayout: BASIS,
+			plans: contexts.map((c) => c.plan),
+		});
+		storeOwned = store;
 		for (const { source, plan } of contexts) {
 			const transport: ForwardTransportContext = {
 				scene,
@@ -1084,6 +1119,7 @@ export async function produceCaustic(
 						shouldCancel: () => halted(),
 					});
 					const sliceElapsed = performance.now() - sliceStarted;
+					sliceClock.endUnit();
 					// C18: adapt micro-batch size downward when a range exceeds softBudgetMs
 					// while still committing only full deterministic root ranges (ADR §7 step 3).
 					if (sliceElapsed > OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs && adaptiveSlice > 32) {

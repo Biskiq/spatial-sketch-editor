@@ -24,6 +24,7 @@ import {
 	type BuiltReceiverGeometry,
 } from '$lib/render/g4/receiver-geometry-cache';
 import { OpticalScene } from '$lib/render/optics/scene';
+import { createSceneHost } from '$lib/render/optics/scene-host';
 
 describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 	it('tracks all four residency classes separately and enforces the unified UMA cap', () => {
@@ -219,7 +220,7 @@ describe('WS5 · tier detection, degradation ladder & withholding triggers', () 
 		expect(detectOpticalTier({ deviceMemory: 4 }).tier).toBe('tier-0-subfloor');
 		expect(detectOpticalTier({ deviceMemory: 8, sessionDemoted: true }).tier).toBe('tier-0-subfloor');
 		expect(detectOpticalTier({}).higherTiersStatus).toBe('unqualified');
-		expect(OPTICAL_FLOOR_POLICY.status).toBe('evidence-selected');
+		expect(OPTICAL_FLOOR_POLICY.status).toBe('provisional-pre-measurement');
 		expect(OPTICAL_FLOOR_POLICY.limits.cpu).toBe(320 * 2 ** 20);
 		expect(OPTICAL_FLOOR_POLICY.limits.gpu).toBe(96 * 2 ** 20);
 		expect(OPTICAL_FLOOR_POLICY.limits.unified).toBe(384 * 2 ** 20);
@@ -296,5 +297,51 @@ describe('WS5 · D1 preflight reserve-before-dispatch & adaptive G4 increment se
 		}
 		if (ok.ok) ok.lease.release();
 		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('transportMeter sheds on unified UMA cap overflow and commits calibrated preflightMultiplier', () => {
+		const capacity = createOpticalCapacity({ gpu: 600, cpu: 1000, unified: 800 });
+		const gpuLease = capacity.reserve('gpu-display', { gpu: 500, cpu: 0 }, 'committed-optical');
+		expect(gpuLease).not.toBeNull();
+		let pressureCalls = 0;
+		const meter = transportMeter({
+			capacity: () => capacity,
+			preflightMultiplier: 2.0,
+			onPressure: () => {
+				pressureCalls += 1;
+				return true;
+			},
+		});
+		// Retained 200 * 2.0 = 400 CPU; 400 <= 1000 CPU cap, BUT 500 GPU + 400 CPU = 900 > 800 unified!
+		meter.record({ retained: 200, peak: 250 } as never);
+		expect(capacity.stats().used.cpu).toBe(400);
+		expect(meter.shed()).toBe(true);
+		expect(pressureCalls).toBe(1);
+		meter.release();
+		gpuLease?.release();
+		expect(capacity.stats().used.cpu).toBe(0);
+	});
+
+	it('scene-host honors sub-floor deviceMemory < 8 guard and custom tier limits', () => {
+		const originalNav = globalThis.navigator;
+		try {
+			Object.defineProperty(globalThis, 'navigator', {
+				configurable: true,
+				value: { deviceMemory: 4 },
+			});
+			const subfloorHost = createSceneHost();
+			expect(subfloorHost.capacity.limits()).toEqual(OPTICAL_FLOOR_POLICY.subfloorLimits);
+			subfloorHost.host().dispose();
+
+			const customLimits = { gpu: 32 * 1024 * 1024, cpu: 64 * 1024 * 1024, unified: 80 * 1024 * 1024 };
+			const customHost = createSceneHost({}, { capacityLimits: customLimits });
+			expect(customHost.capacity.limits()).toEqual(customLimits);
+			customHost.host().dispose();
+		} finally {
+			Object.defineProperty(globalThis, 'navigator', {
+				configurable: true,
+				value: originalNav,
+			});
+		}
 	});
 });

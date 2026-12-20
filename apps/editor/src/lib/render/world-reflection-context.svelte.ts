@@ -220,6 +220,8 @@ export function provideWorldReflections(
 			registrations.map(({ incompleteGeometry }) => incompleteGeometry?.()).find(Boolean) ??
 			(registrations.length === 0 ? 'roots-not-registered' : null),
 		opticalCoordinator,
+		undefined,
+		rendererState?.opticalCapacity,
 	);
 	opticalQueriesRef = opticalQueries;
 	let skylightIllumination = $state.raw<IlluminationField | null>(null);

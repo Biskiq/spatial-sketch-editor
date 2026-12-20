@@ -377,4 +377,139 @@ describe('WS5 coordinator scheduling policy', () => {
 		expect(controller.stats().degradationLevel).toBe(0);
 		controller.dispose();
 	});
+
+	it('cancelling a suspendedHeavy entry never underflows activeWorkers or exceeds workerLimit', async () => {
+		let nowMs = 0;
+		const coord = createOpticalCoordinator({
+			now: () => nowMs,
+			workerPoolLimit: 1,
+		});
+		coord.bindAccepted({ project: 'p1', epoch: EPOCH_A, acceptedRevision: 'rev-1' });
+
+		// Start a rank-5.5 heavy G4 refinement job and suspend it by queuing a higher-priority job.
+		const heavyToken = coord.open(req('caustic-g4', 'refinement', EPOCH_A));
+		let reachedYield = false;
+		let finishHeavy!: () => void;
+		const heavyDone = new Promise<void>((r) => (finishHeavy = r));
+		let heavyResumedAfterCancel = false;
+		const heavyPromise = coord.submit(heavyToken, {
+			kind: 'worker',
+			producer: 'caustic-g4',
+			run: async ({ yieldQuantum, signal }) => {
+				// Queue a higher-priority visibility query so yieldQuantum suspends heavyToken.
+				const visToken = coord.open(req('optical-query', 'visibility', EPOCH_A));
+				void coord.submit(visToken, {
+					kind: 'worker',
+					producer: 'optical-query',
+					run: async () => {
+						await heavyDone;
+						return 'vis-ok';
+					},
+				});
+				reachedYield = true;
+				await yieldQuantum?.();
+				heavyResumedAfterCancel = signal.aborted;
+				return 'heavy-done';
+			},
+		});
+
+		await Promise.resolve();
+		expect(reachedYield).toBe(true);
+		expect(coord.stats().suspendedHeavyCount).toBe(1);
+		expect(coord.stats().activeWorkers).toBe(1); // visToken owns the 1 worker slot
+
+		// Cancel heavyToken while it is suspended: must NOT decrement visToken's activeWorkers slot!
+		coord.cancel(heavyToken, 'cancelled');
+		await heavyPromise;
+		expect(heavyResumedAfterCancel).toBe(true);
+		expect(coord.stats().suspendedHeavyCount).toBe(0);
+		expect(coord.stats().activeWorkers).toBe(1);
+		expect(coord.stats().peakActiveWorkers).toBeLessThanOrEqual(1);
+
+		// Finish visToken and verify activeWorkers returns cleanly to 0 (no underflow).
+		finishHeavy();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(coord.stats().activeWorkers).toBe(0);
+		expect(coord.stats().peakActiveWorkers).toBeLessThanOrEqual(1);
+		coord.dispose();
+	});
+
+	it('drain() respects wrrPreferred for equal-rank 5.5 peers instead of unconditionally resuming suspendedHeavy', async () => {
+		let nowMs = 0;
+		const coord = createOpticalCoordinator({
+			now: () => nowMs,
+			workerPoolLimit: 1,
+			wrrG3Weight: 2,
+			wrrG4Weight: 1,
+		});
+		coord.bindAccepted({ project: 'p1', epoch: EPOCH_A, acceptedRevision: 'rev-1' });
+
+		const order: string[] = [];
+		// Start a rank-5.5 G4 refinement job (wrrPreferred starts as 'g3').
+		const g4Token = coord.open(req('caustic-g4', 'refinement', EPOCH_A));
+		const g4Promise = coord.submit(g4Token, {
+			kind: 'worker',
+			producer: 'caustic-g4',
+			run: async ({ yieldQuantum }) => {
+				order.push('g4:q1');
+				// Queue a G3 settled peer at equal rank 5.5, then yield.
+				const g3Token = coord.open(req('trace-g3', 'settled', EPOCH_A));
+				void coord.submit(g3Token, {
+					kind: 'worker',
+					producer: 'trace-g3',
+					run: async () => {
+						order.push('g3:q1');
+						return 'g3';
+					},
+				});
+				await yieldQuantum?.();
+				order.push('g4:q2');
+				return 'g4';
+			},
+		});
+
+		await g4Promise;
+		// Because wrrPreferred is 'g3', drain() must dispatch g3:q1 BEFORE resuming suspended g4:q2.
+		expect(order).toEqual(['g4:q1', 'g3:q1', 'g4:q2']);
+		coord.dispose();
+	});
+
+	it('caustic-controller wires progressive first-valid -> refinement stages and C15 latency withholding', async () => {
+		const purposes: Array<string | undefined> = [];
+		const rootCounts: number[] = [];
+		let breach = false;
+		const controller = createCausticController({
+			client: {
+				caustic: async (job, _dep, _sig, opts) => {
+					purposes.push(opts?.purpose);
+					rootCounts.push(job.budget?.rootsPerReplicate ?? 0);
+					return { status: 'absent', epoch: EPOCH_A, sourcesKey: 's', reason: 'no-caustic-caster', report: { labels: [] } as never };
+				},
+				epoch: () => EPOCH_A,
+				dependencyKey: () => 'dep-1',
+			},
+			settled: () => ({
+				serial: 1,
+				sources: { sky: null, lights: [], key: 's' } as never,
+				reflectance: [],
+				labels: [],
+			}),
+			roots: () => [],
+			invalidate: () => {},
+			progressive: true,
+			sustainedLatencyBreach: () => breach,
+		});
+		// First read starts stage 0 with purpose 'first-valid' at 12.5% of 4096 = 512 roots.
+		controller.read();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(purposes[0]).toBe('first-valid');
+		expect(rootCounts[0]).toBe(512);
+
+		// C15: after L5 + sustainedLatencyBreach, read() withholds with g4-withheld-latency.
+		for (let i = 0; i < 5; i++) controller.stepDownDegradation();
+		breach = true;
+		expect(controller.read()).toBeNull();
+		expect(controller.stats().lastReason).toBe('g4-withheld-latency');
+		controller.dispose();
+	});
 });
