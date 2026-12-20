@@ -1,0 +1,330 @@
+{
+  "workStream": "G4 Stage 6b WS2 · Navigation Illumination",
+  "generatedAtUtc": "2026-12-20T19:40:49.947Z",
+  "sourceCommit": "f775a3ac6b1fb33f1e948a7299319b7af80f8dc1",
+  "sourceBranch": "feat/g4-stage-6b-ws2-navigation-illumination",
+  "backendScope": {
+    "directive": "Owner directive (2026-12-20): WebGPU is the sole supported backend for G4 development, optimization and qualification.",
+    "application": "Applied. No WebGL2-specific WS2 implementation, investigation or qualification was performed; historical WebGL2 evidence is preserved unchanged.",
+    "webgpuExclusive": true
+  },
+  "webgl2ObligationsSuperseded": [
+    "Dual-backend implementation and parity for the WS2 raster navigation illumination term.",
+    "WebGL2 measurement, performance calibration, mounted verification and acceptance for WS2 navigation continuity.",
+    "WebGL2 backend-specific qualification of navigation-bank persistence, camera-motion world-sampling targets and stale-field/wrong-epoch presentation targets.",
+    "These obligations are superseded by owner directive, not failed, deferred or passed. Existing non-G4 WebGL2 compatibility and historical WebGL2 evidence are unchanged."
+  ],
+  "hardwareQualification": {
+    "m2Run": false,
+    "reason": "M2 hardware qualification was not run: WS6-measure holds exclusive M2 access to avoid concurrent hardware-sensitive measurement. This record is production-path worker-boundary evidence, not class D physical M2 evidence."
+  },
+  "evidenceClass": {
+    "class": "Production-path worker-boundary evidence (K/production path); not class D and not a booted-browser class P run.",
+    "fixture": "stage-6a two-surface scene with a synthetic 4×4 LF floor chart centered on the mirror axis, 3 active sites and 1 null site; small budget 2 replicates × 128 roots, 0.25 m cells.",
+    "budget": {
+      "replicates": 2,
+      "rootsPerReplicate": 128,
+      "cellSizeM": 0.25
+    },
+    "driver": "apps/editor/tests/e2e/g4-stage-6b/ws2-evidence.ts via apps/editor/tests/lib/render/g4/stage-6b-ws2-evidence.ts",
+    "focusedTests": "apps/editor/tests/lib/render/g4/stage-6b-ws2-production.test.ts (4 tests)"
+  },
+  "production": {
+    "publication": {
+      "boundary": "production G3 stage frame hook → caustic controller request → production navigation controller → in-process worker boundary",
+      "generationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+      "epochKey": "world:1:0:0:0",
+      "level": "coarse",
+      "layoutKey": "coarse|1",
+      "stats": {
+        "level": "coarse",
+        "layoutKey": "coarse|1",
+        "generationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+        "siteCount": 3,
+        "siteRays": 1152,
+        "hitRays": 411,
+        "chartSamples": 16,
+        "mappedChartSamples": 16,
+        "unmappedChartSamples": 0,
+        "rawPeak": 33.69210752177865,
+        "returnPeak": 0,
+        "rawExponent": 7,
+        "returnDecode": 1,
+        "rawBytes": 9344,
+        "returnBytes": 1152,
+        "bytes": 10496,
+        "zero": false
+      },
+      "labels": [
+        "already-reflected-return",
+        "caustic-navigation-raster",
+        "g4-caustic-navigation",
+        "qualified",
+        "raw-local-irradiance"
+      ],
+      "bankBytes": {
+        "siteIrradiance": 8192,
+        "chartRaw": 1152,
+        "chartReturn": 1152
+      },
+      "navigationController": {
+        "state": "installed",
+        "reason": null,
+        "generationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+        "layoutKey": "coarse|1",
+        "level": "coarse",
+        "installedKey": "g4g/2e0cfc71/world:1:0:0:0/1|coarse|1",
+        "requests": 1,
+        "installs": 1,
+        "clears": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "withheld": 0,
+        "bytes": 10496,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "lastStats": {
+          "level": "coarse",
+          "layoutKey": "coarse|1",
+          "generationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+          "siteCount": 3,
+          "siteRays": 1152,
+          "hitRays": 411,
+          "chartSamples": 16,
+          "mappedChartSamples": 16,
+          "unmappedChartSamples": 0,
+          "rawPeak": 33.69210752177865,
+          "returnPeak": 0,
+          "rawExponent": 7,
+          "returnDecode": 1,
+          "rawBytes": 9344,
+          "returnBytes": 1152,
+          "bytes": 10496,
+          "zero": false
+        }
+      },
+      "transfer": {
+        "requests": 1,
+        "requestBytes": 8,
+        "responseBytes": 10496,
+        "pages": 1,
+        "requestSchemaBytes": 749,
+        "responseSchemaBytes": 1278,
+        "requestTotalBytes": 757,
+        "responseTotalBytes": 11774
+      },
+      "otherTransfers": {
+        "g4Caustic": {
+          "requests": 1,
+          "requestBytes": 0,
+          "responseBytes": 0,
+          "pages": 1,
+          "requestSchemaBytes": 961,
+          "responseSchemaBytes": 10911,
+          "requestTotalBytes": 961,
+          "responseTotalBytes": 10911
+        },
+        "d1Diffuse": {
+          "requests": 1,
+          "requestBytes": 8,
+          "responseBytes": 9344,
+          "pages": 1,
+          "requestSchemaBytes": 1081,
+          "responseSchemaBytes": 3233,
+          "requestTotalBytes": 1089,
+          "responseTotalBytes": 12577
+        }
+      },
+      "workerGenerationEvents": [
+        {
+          "event": "installed",
+          "generationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+          "reason": null,
+          "stats": {
+            "resident": 1,
+            "generationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+            "epochKey": "world:1:0:0:0",
+            "residentBytes": 2690876,
+            "installed": 1,
+            "released": 0,
+            "resolverCalls": 0,
+            "resolverHits": 0,
+            "resolverRejections": 0,
+            "runtimeBuilds": 1,
+            "runtimeReuses": 0
+          }
+        }
+      ],
+      "parity": {
+        "chartSamples": 16,
+        "mappedChartSamples": 16,
+        "unmappedChartSamples": 0,
+        "nonzeroChartSamples": 3,
+        "rawTexelsChecked": 432,
+        "returnTexelsChecked": 432,
+        "rawMaxAbsError": 0.00460752,
+        "rawMaxRelativeError": 0.000136754,
+        "returnMaxAbsError": 0,
+        "returnMaxRelativeError": 0,
+        "compositionMaxAbsError": 0.00073331,
+        "compositionMaxRelativeError": 0.000136754,
+        "productionReturnPositiveValues": 0,
+        "doubleMultiplyDistinguished": 0,
+        "formula": "raster = rawLocalIrradiance * rho / pi + returnRadiance; Q_receiver = (rho * rawLocalIrradiance + bounce) / pi",
+        "siteLattice": {
+          "activeSites": 3,
+          "valuesChecked": 576,
+          "finiteNonNegative": true,
+          "peakDecoded": 0.88623,
+          "note": "Site tiles carry raw local incident Q irradiance (already-reflected return integrated through the site directions); the return chart bank has no site texture."
+        }
+      },
+      "syntheticReturn": {
+        "note": "The fixture has no reflected return (production bounce = 0 up to roundoff). To exercise the nonzero return channel, the qualified production payload is reused with positive patch bounce and evaluated through the same production evaluator.",
+        "returnPeak": 0.127324,
+        "rawExponent": 7,
+        "returnDecode": 0.000030517578125,
+        "chartSamples": 16,
+        "maxReturnDecodeError": 0.000122053,
+        "maxCompositionAbsError": 0.000855363,
+        "doubleMultiplyDistinguished": 48,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ]
+      }
+    },
+    "cameraMotion": {
+      "frames": 12,
+      "navigationRequestsDelta": 0,
+      "d1DiffuseRequestsDelta": 0,
+      "g4CausticRequestsDelta": 0,
+      "g3TraceCallsDelta": 0,
+      "controllerPublishedDelta": 0,
+      "installsDelta": 0,
+      "installedBankUnchanged": true,
+      "status": "installed",
+      "note": "No caustic, D1 exchange or G3 view trace request is launched during camera motion; the installed bank is world-space and persists across view changes."
+    },
+    "layoutChange": {
+      "newLayoutKey": "coarse|2",
+      "oldTermWithdrawnSynchronously": true,
+      "pendingImmediatelyAfterObserve": true,
+      "navigationRequestsDelta": 1,
+      "d1DiffuseRequestsDelta": 0,
+      "installsTotal": 2,
+      "sameGeneration": true
+    },
+    "layoutMismatch": {
+      "layoutKey": "fine|3",
+      "withdrawnSynchronously": true,
+      "state": "withheld",
+      "reason": "stale-layout",
+      "bytes": 0,
+      "installsTotal": 2
+    },
+    "workerFailClosed": {
+      "unknownGeneration": {
+        "status": "withheld",
+        "reason": "generation-not-resident"
+      },
+      "staleEpoch": {
+        "status": "withheld",
+        "reason": "obsolete-generation-epoch"
+      },
+      "validRequest": {
+        "status": "published",
+        "layoutKey": "coarse|3"
+      }
+    },
+    "invalidation": {
+      "edit": "mirror material roughness 0.6 (non-caster; caustic superset becomes absent)",
+      "oldGenerationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+      "termWithdrawnOnFirstAffectedFrame": true,
+      "receiverClearsDelta": 1,
+      "navigationStatusAfterFrame": "absent",
+      "bindingStatusAfterFrame": "absent",
+      "controllerAbsent": 1,
+      "releaseRequestsDelta": 1,
+      "releasedGenerations": 1,
+      "acknowledgedReleases": 1,
+      "pendingReleases": 0,
+      "workerGenerationEvents": [
+        {
+          "event": "installed",
+          "generationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+          "reason": null,
+          "stats": {
+            "resident": 1,
+            "generationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+            "epochKey": "world:1:0:0:0",
+            "residentBytes": 2690876,
+            "installed": 1,
+            "released": 0,
+            "resolverCalls": 0,
+            "resolverHits": 0,
+            "resolverRejections": 0,
+            "runtimeBuilds": 1,
+            "runtimeReuses": 0
+          }
+        },
+        {
+          "event": "released",
+          "generationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+          "reason": "controller-release",
+          "stats": {
+            "resident": 0,
+            "generationId": null,
+            "epochKey": null,
+            "residentBytes": 0,
+            "installed": 1,
+            "released": 1,
+            "resolverCalls": 0,
+            "resolverHits": 0,
+            "resolverRejections": 0,
+            "runtimeBuilds": 1,
+            "runtimeReuses": 0
+          }
+        }
+      ],
+      "oldGenerationRequest": {
+        "status": "withheld",
+        "reason": "generation-not-resident"
+      }
+    },
+    "workerLoss": {
+      "firstGenerationId": "g4g/2e0cfc71/world:1:0:0:0/1",
+      "secondGenerationId": "g4g/2e0cfc71/world:1:0:0:0/2",
+      "newGenerationAfterRestore": true,
+      "termWithdrawnOnCrashFrame": true,
+      "receiverClearsDelta": 1,
+      "navigationStatus": "absent",
+      "controllerGenerationId": null
+    },
+    "declaredTargets": {
+      "navigationInducedCausticDisappearance": {
+        "target": "Zero",
+        "measured": "Zero: navigation bank stayed installed and unchanged across 12 camera-motion frames.",
+        "evidence": "cameraMotion, layoutChange"
+      },
+      "cameraMotionTriggeredWorldSampling": {
+        "target": "Zero",
+        "measured": "Zero: no navigation, D1 exchange, G4 caustic or G3 trace request during camera motion.",
+        "evidence": "cameraMotion"
+      },
+      "staleFieldOrWrongEpochPresentation": {
+        "target": "Zero",
+        "measured": "Zero: stale-layout, wrong-generation, wrong-epoch and released-generation requests were withheld and cleared; controller unit tests cover late-reply discard and wrong-identity rejection.",
+        "evidence": "layoutMismatch, workerFailClosed, invalidation, stage-6b-ws2-production.test.ts"
+      }
+    }
+  }
+}

@@ -2351,3 +2351,68 @@ NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts emit /tmp/ws5-field-after.json
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts compare /tmp/ws5-field-before.json /tmp/ws5-field-after.json docs/qa/g4-stage-6b/ws5-inventory/field-parity.json
 ```
+
+## Stage 6b WS2 checkpoint record (2026-12-20)
+
+**Implementation.** Stage 6b WS2 adds the raster navigation illumination world term on top of
+merged WS3 (`455bdc395`) and does not absorb WS1, WS4, WS5, WS6, WS7 or WS8. Under the owner
+directive of 2026-12-20, G4 development, optimization and qualification are **WebGPU-exclusive**;
+WS2 performed no WebGL2 work, preserved historical WebGL2 evidence and records its superseded
+WebGL2 obligations explicitly (not failed, deferred or passed).
+
+- **Worker recipe (`g4-caustic-navigation`):** evaluates two channels from the retained D1
+  display state (`Engine.displayRetained` with the installed `D1DisplayLayout` key) and the
+  resident caustic generation resolved by ID; no solve, new V1 rays or world sampling. Raw local
+  incident Q irradiance (`E_c⁺` on charts; site-lattice integrated irradiance) is packed to a
+  site texture and chart bank and applied once through the material direct BRDF
+  (`(physical ? diffuseContribution : diffuseColor.rgb) × 1/π`) into
+  `reflectedLight.directDiffuse`; already-reflected return radiance `(B_c − b_c)/π` on charts is
+  added directly to `reflectedLight.indirectDiffuse` without a second material multiply.
+- **Controller and lifecycle:** `createCausticNavigationStage` mirrors the verified request
+  observed by the G3 stage frame hook (`onCaustic`) and the installed display layout key, clears
+  the receiver synchronously on generation, invalidation, withholding, release or layout change,
+  aborts superseded requests, discards late/wrong-residency replies and installs only on matching
+  generation, epoch, level and layout. Qualified/measured/world readback gating is mirrored in
+  the generator store and main controller.
+- **Receiver/material binding:** five stacked surface chart banks (direct, display, correction,
+  caustic raw, caustic return), caustic site texture and decode/enable uniforms;
+  `install`/`installDisplay`/`detach`/`forget`/`dispose` clear the term; `displayBytes()` accounts
+  the new site texture and four extra chart banks. Capture/hit twins and exterior ground pass
+  null caustic nodes; reflection/mirror environment overrides do not read the skylight receiver,
+  keeping the term out of G2 secondary draws.
+- **Evidence (production worker boundary, in-process harness):** generation
+  `g4g/2e0cfc71/world:1:0:0:0/1` at `coarse|1`, 10,496-byte bank (3 sites, 16/16 mapped chart
+  samples, 411 hit rays), 1 navigation request (757 bytes total request / 11,774 bytes total
+  response), raw half-float max relative error 1.37e-4 and composition parity max relative error
+  1.37e-4 over 432 raw/return texels; production return is zero in the fixture and a positive
+  return reuse of the qualified payload distinguishes once from double multiply on 48 channel
+  values. Camera motion over 12 frames adds 0 navigation, D1, G4 caustic or G3 trace requests and
+  keeps the bank installed; layout change withdraws synchronously and reinstalls from the same
+  generation; `fine|3` with no retained fine display rays withholds `stale-layout` (0 bytes);
+  unknown generation, stale epoch and released generation withhold fail-closed; a non-caster
+  edit withdraws on the first affected frame with 1 acknowledged release and worker release; a
+  worker crash withdraws on the crash frame. Focused tests
+  `stage-6b-ws2-production.test.ts` (4 tests) add late-reply discard, wrong-identity rejection,
+  withheld/q-readback gating, receiver bank allocation/retirement and the real G3 stage hook.
+  Combined 6-file focused run 48 tests, architecture 281 tests, `npm run check` (0 errors, 17
+  warnings), `npm run check:docs`, `npm run build` pass. Record: `docs/qa/g4-stage-6b/ws2-evidence.md`
+  and `evidence/ws2-navigation-illumination.json`, regenerated from clean commit `f775a3ac6`.
+- **Limitations and handoff:** M2 hardware qualification was not run (WS6-measure holds exclusive
+  access); the §5.3 continuity rows (navigation-induced caustic disappearance, camera-motion world
+  sampling, stale-field/wrong-epoch presentation) are measured zero on the production fixture,
+  but M2 responsiveness/memory and booted Stage/Preview live-pixel acceptance remain WS5/WS1/WS7.
+  The fixture uses a synthetic 4×4 floor chart and 3 sites; production exhibition pages, display
+  page eviction and navigation cooldown policy remain WS5. WS8 spectral/U extensions reuse the
+  same resident generation and navigation channels. WebGL2 obligations for WS2 are superseded,
+  not failed/deferred/passed.
+
+**Reproduction commands (repo root).**
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b/ws2-evidence.ts
+cd apps/editor && npx vitest run tests/lib/render/g4/stage-6b-ws2-production.test.ts tests/lib/render/g4/stage-6b-ws3-resident-generation.test.ts tests/lib/render/g4/stage-6b-ws3-production.test.ts tests/lib/render/g4/stage-6a-integration.test.ts tests/lib/render/skylight-surface.test.ts tests/lib/render/skylight-bounce.test.ts
+npm run check
+npm run check:docs
+npm run build
+npx vitest run --mode arch apps/editor/tests/arch
+```
