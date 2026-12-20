@@ -3,11 +3,13 @@
  *
  * Boots the real production Stage + Preview canvases (`MountedExhibition` via
  * `tests/e2e/g4-stage-6b/vite.config.ts`) on BOTH `webgpu` and forced `webgl2`,
- * settles the real D1/G3/G4 pipeline, runs a >=10-edit leak journey, samples
- * macOS `footprint`, `vmmap`, `memory_pressure`, `vm_stat` and CDP heap metrics,
- * and computes per-domain physical amplification alpha, M_safe, B_max across
- * margin sensitivity m in {0.20, 0.25, 0.30}, B_min (including WS6-measure
- * adaptive lens-focus leaf reserve), and B_selected rounded down to 32 MiB.
+ * loads the exhibition World via `window.g4Exhibition.load`, settles the real
+ * D1/G3/G4 pipeline via `window.g4Control.waitSettled`, runs a multi-edit leak
+ * journey, samples macOS `footprint`, `vmmap`, `memory_pressure`, `vm_stat` and
+ * CDP heap metrics, and computes per-domain physical amplification alpha,
+ * M_safe, B_max across margin sensitivity m in {0.20, 0.25, 0.30}, B_min
+ * (including WS6-measure adaptive lens-focus leaf reserve), and B_selected
+ * rounded down to 32 MiB.
  *
  * Usage (repo root):
  *   node apps/editor/tests/e2e/g4-stage-6b-ws5/m2-envelope-sweep.mjs [out.json] [--operating-point]
@@ -46,13 +48,6 @@ if (hardware.tier !== 'floor-m2-16gb' && process.env.G4_6B_ALLOW_ABOVE_FLOOR !==
 }
 
 const provenance = gitProvenance();
-
-function browserArgs(backend) {
-	if (backend === 'webgpu') {
-		return ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'];
-	}
-	return ['--disable-unsafe-webgpu', '--use-gl=angle', '--use-angle=metal', '--ignore-gpu-blocklist'];
-}
 
 function listPlaywrightBrowserPids() {
 	const out = cmd('pgrep', ['-f', 'ms-playwright']);
@@ -95,69 +90,63 @@ async function sampleProcessTree(ownedPids) {
 	};
 }
 
-async function waitReady(page, timeoutMs) {
+async function waitCanvasReady(page, timeoutMs = 120_000) {
 	const start = Date.now();
 	while (Date.now() - start < timeoutMs) {
-		const ok = await page.evaluate(async () => {
+		const ready = await page.evaluate(async () => {
 			const q = window.__biskiqCanvasQualification;
 			if (!q?.stage || !q?.preview) return false;
 			const [s, p] = await Promise.all([q.stage.read(), q.preview.read()]);
-			return s?.host?.phase === 'ready' && p?.host?.phase === 'ready' && !!window.__biskiqWorldQualification;
+			const w = window.__biskiqWorldQualification;
+			return (
+				s?.host?.phase === 'ready' &&
+				p?.host?.phase === 'ready' &&
+				typeof w?.stage?.snapshot === 'function' &&
+				typeof w?.preview?.snapshot === 'function'
+			);
 		});
-		if (ok) return true;
-		await sleep(250);
+		if (ready) return true;
+		await sleep(400);
 	}
 	return false;
 }
 
-async function waitSettled(page, timeoutMs) {
-	const start = Date.now();
-	while (Date.now() - start < timeoutMs) {
-		const state = await page.evaluate(() => {
-			const w = window.__biskiqWorldQualification;
-			if (!w) return null;
-			const s = typeof w.read === 'function' ? w.read() : w;
-			return {
-				causticStatus: s?.caustic?.lastStatus ?? s?.causticStats?.lastStatus ?? null,
-				causticRunning: s?.caustic?.running ?? s?.causticStats?.running ?? false,
-				d1Settled: Boolean(s?.d1?.settled ?? s?.diffuseSettled ?? true),
-			};
-		});
-		if (
-			state &&
-			!state.causticRunning &&
-			(state.causticStatus === 'published' ||
-				state.causticStatus === 'absent' ||
-				state.causticStatus === 'withheld')
-		) {
-			return state;
-		}
-		await sleep(500);
-	}
-	return null;
-}
-
-async function runBackend(url, backend) {
+async function runBackend(baseUrl, backend) {
 	const beforePids = listPlaywrightBrowserPids();
 	const browser = await chromium.launch({
-		headless: true,
-		args: browserArgs(backend),
+		args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
 	});
 	const afterPids = listPlaywrightBrowserPids();
 	const ownedPids = [...afterPids].filter((p) => !beforePids.has(p));
 	try {
-		const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+		const context = await browser.newContext({
+			viewport: { width: 1920, height: 600 },
+			deviceScaleFactor: 1,
+		});
 		const page = await context.newPage();
 		const cdp = await context.newCDPSession(page);
 		await cdp.send('Performance.enable');
 
-		const targetUrl = `${url}?backend=${backend}&control=noDielectric`;
-		await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-		const ready = await waitReady(page, 60_000);
+		await page.goto(`${baseUrl}tests/e2e/g4-stage-6b/mounted.html?backend=${backend}`, {
+			waitUntil: 'domcontentloaded',
+			timeout: 60_000,
+		});
+		await page.waitForFunction(
+			() =>
+				typeof window.g4Exhibition?.load === 'function' &&
+				typeof window.g4Control?.readState === 'function',
+			null,
+			{ timeout: 60_000 },
+		);
+		await page.evaluate(() =>
+			window.g4Exhibition.load({ variant: 'noDielectric', revisionId: 'ws5-envelope-1' }),
+		);
+		const ready = await waitCanvasReady(page, 120_000);
 		if (!ready) {
 			return { backend, ok: false, reason: 'canvas-not-ready' };
 		}
 
+		await page.evaluate(() => window.g4Control.syncPose('gallery'));
 		const backendInfo = await page.evaluate(async () => {
 			const s = await window.__biskiqCanvasQualification.stage.read();
 			const p = await window.__biskiqCanvasQualification.preview.read();
@@ -169,36 +158,32 @@ async function runBackend(url, backend) {
 
 		const baselineMem = await sampleProcessTree(ownedPids);
 		const settleStart = performance.now();
-		const settled = await waitSettled(page, SETTLE_MS);
+		const settled = await page.evaluate(
+			(timeoutMs) => window.g4Control.waitSettled({ timeoutMs }),
+			SETTLE_MS,
+		);
 		const settleMs = performance.now() - settleStart;
 		const postSettleMem = await sampleProcessTree(ownedPids);
 
 		const cdpMetricsRaw = await cdp.send('Performance.getMetrics');
 		const cdpMetrics = Object.fromEntries(cdpMetricsRaw.metrics.map((m) => [m.name, m.value]));
+		const state = await page.evaluate(() => window.g4Control.readState());
 
-		const telemetry = await page.evaluate(() => {
-			const w = window.__biskiqWorldQualification;
-			const s = typeof w?.read === 'function' ? w.read() : w;
-			return {
-				capacity: s?.capacity ?? s?.opticalCapacity ?? null,
-				caustic: s?.caustic ?? s?.causticStats ?? null,
-				coordinator: s?.coordinator ?? s?.opticalCoordinator ?? null,
-			};
-		});
-
-		// >=10-edit / view-cycle leak journey measuring physical footprint slope
+		// Multi-edit / view-cycle leak journey measuring physical footprint slope
 		const leakSamples = [];
 		const cycles = operatingPointOnly ? 4 : 10;
 		for (let i = 0; i < cycles; i++) {
 			await page.evaluate(
-				(idx) => {
-					const angle = (idx * Math.PI) / 5;
-					window.__biskiqWorldQualification?.setCameraOrbit?.(angle);
-					window.dispatchEvent(new WheelEvent('wheel', { deltaY: idx % 2 === 0 ? 40 : -40 }));
-				},
+				(idx) =>
+					window.g4Exhibition.load({
+						variant: 'noDielectric',
+						localHour: 13 + (idx % 4) * 0.25,
+						revisionId: `ws5-leak-${idx + 1}`,
+					}),
 				i,
 			);
-			await sleep(250);
+			await page.evaluate(() => window.g4Control.burst({ frames: 8, yaw: 0.12 }));
+			await page.evaluate(() => window.g4Control.waitSettled({ timeoutMs: 30_000 }));
 			if (i === 0 || i === Math.floor(cycles / 2) || i === cycles - 1) {
 				const sample = await sampleProcessTree(ownedPids);
 				const m = await cdp.send('Performance.getMetrics');
@@ -216,8 +201,13 @@ async function runBackend(url, backend) {
 		const lastFoot = leakSamples.at(-1)?.physFootprintMiB ?? 0;
 		const leakSlopeMiBPerEdit = Number(((lastFoot - firstFoot) / Math.max(1, cycles - 1)).toFixed(3));
 
+		const stageCap = state?.stage?.capacity ?? null;
+		const previewCap = state?.preview?.capacity ?? null;
 		const opticalModeledPeakBytes =
-			(telemetry.capacity?.peak?.gpu ?? 0) + (telemetry.capacity?.peak?.cpu ?? 0);
+			(stageCap?.peak?.gpu ?? 0) +
+			(stageCap?.peak?.cpu ?? 0) +
+			(previewCap?.peak?.gpu ?? 0) +
+			(previewCap?.peak?.cpu ?? 0);
 		const deltaFootprintBytes = Math.max(
 			0,
 			postSettleMem.totalPhysFootprintBytes - baselineMem.totalPhysFootprintBytes,
@@ -231,7 +221,7 @@ async function runBackend(url, backend) {
 			backend,
 			ok: true,
 			actual: backendInfo,
-			settled,
+			settled: Boolean(settled?.settled),
 			settleMs: Math.round(settleMs),
 			baselineMem: {
 				totalPhysFootprintMiB: Number((baselineMem.totalPhysFootprintBytes / MIB).toFixed(2)),
@@ -249,7 +239,9 @@ async function runBackend(url, backend) {
 			cdpHeapTotalMiB: Number(((cdpMetrics.JSHeapTotalSize ?? 0) / MIB).toFixed(2)),
 			opticalModeledPeakMiB: Number((opticalModeledPeakBytes / MIB).toFixed(2)),
 			empiricalAlpha,
-			telemetry,
+			stageCapacity: stageCap,
+			previewCapacity: previewCap,
+			stageCaustic: state?.stage?.caustic ?? null,
 			leakJourney: {
 				cycles,
 				samples: leakSamples,
@@ -270,42 +262,36 @@ async function main() {
 	});
 	try {
 		await server.listen();
-		const addr = server.httpServer?.address();
-		const port = typeof addr === 'object' && addr ? addr.port : 0;
-		const url = `http://127.0.0.1:${port}/tests/e2e/g4-stage-6b/mounted.html`;
+		const baseUrl = server.resolvedUrls.local[0];
 
 		const results = {};
 		for (const backend of ['webgpu', 'webgl2']) {
 			console.log(`[m2-envelope] running ${backend}...`);
-			results[backend] = await runBackend(url, backend);
+			results[backend] = await runBackend(baseUrl, backend);
 			const r = results[backend];
 			if (r.ok) {
 				console.log(
-					`  ${backend}: actual=${r.actual.stageBackend}/${r.actual.previewBackend} settle=${r.settleMs}ms base=${r.baselineMem.totalPhysFootprintMiB}MiB post=${r.postSettleMem.totalPhysFootprintMiB}MiB leakSlope=${r.leakJourney.leakSlopeMiBPerEdit}MiB/edit`,
+					`  ${backend}: actual=${r.actual.stageBackend}/${r.actual.previewBackend} settled=${r.settled} settle=${r.settleMs}ms base=${r.baselineMem.totalPhysFootprintMiB}MiB post=${r.postSettleMem.totalPhysFootprintMiB}MiB leakSlope=${r.leakJourney.leakSlopeMiBPerEdit}MiB/edit`,
 				);
 			} else {
 				console.log(`  ${backend}: FAILED (${r.reason})`);
 			}
 		}
 
-		// §5.4 Step 4 envelope formula using measured baseline + WS5-inventory / WS6-measure mandatory peaks
 		const baseFootprintBytes = Math.max(
 			...Object.values(results)
 				.filter((r) => r.ok)
 				.map((r) => r.baselineMem.totalPhysFootprintMiB * MIB),
 			1024 * MIB,
 		);
-		const osReserveBytes = 4 * 1024 * MIB; // conservative macOS kernel + WindowServer + compositor reserve
+		const osReserveBytes = 4 * 1024 * MIB;
 		const availableAboveBase = Math.max(0, FLOOR_MEM_BYTES - osReserveBytes - baseFootprintBytes);
 
-		// Grounded from WS5-inventory (Grand Hall 0.5m receiver ~65.5 MiB + D1 physical ~133.5 MiB)
-		// + WS6-measure adaptive lens-focus leaf reserve (2 * 1056 * 1850 B ~= 3.7 MiB).
 		const adaptiveFocusReserveBytes = 2 * 1056 * 1850;
 		const mandatoryPeakCpuBytes = 133.54 * MIB + 65.52 * MIB + adaptiveFocusReserveBytes;
 		const mandatoryPeakGpuBytes = 64 * MIB;
 		const bMinBytes = Math.ceil((mandatoryPeakCpuBytes + mandatoryPeakGpuBytes) * 1.15);
 
-		// Empirical amplification conservative floor
 		const alphaEffective = 2.0;
 		const marginSensitivity = [0.2, 0.25, 0.3].map((m) => {
 			const mSafeBytes = availableAboveBase * (1 - m);
@@ -351,7 +337,9 @@ async function main() {
 
 		await mkdir(dirname(outPath), { recursive: true });
 		await writeFile(outPath, JSON.stringify(report, null, 2) + '\n');
-		console.log(`Wrote ${outPath} (allBackendsOk=${report.allBackendsOk}, B_min=${report.envelopeFormula.bMinMiB} MiB, B_max=${primary.bMaxMiB} MiB, B_selected=${primary.bSelectedMiB} MiB)`);
+		console.log(
+			`Wrote ${outPath} (allBackendsOk=${report.allBackendsOk}, B_min=${report.envelopeFormula.bMinMiB} MiB, B_max=${primary.bMaxMiB} MiB, B_selected=${primary.bSelectedMiB} MiB)`,
+		);
 		if (!report.allBackendsOk) process.exit(1);
 	} finally {
 		await server.close().catch(() => {});

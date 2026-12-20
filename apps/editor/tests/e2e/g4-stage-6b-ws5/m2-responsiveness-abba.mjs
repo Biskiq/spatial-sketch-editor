@@ -1,15 +1,10 @@
 /**
  * G4 Stage 6b WS5 · §5.3 / D10 / H5 interleaved AB/BA responsiveness harness.
  *
- * Runs paired AB/BA trials (n = 8 pairs by default) on the live Stage+Preview
- * canvases on BOTH `webgpu` and forced `webgl2`, measuring:
- * - frame-time p95 delta (G4-ON vs G4-OFF) with paired bootstrap 95% CIs
- * - cancellation latency p95 (target <= 50 ms) & SAB disposition
- * - longest synchronous work unit (target <= 16 ms)
- * - camera-motion world sampling count (target 0)
- * - wrong-epoch draw count (target 0)
- * - MessageChannel vs setTimeout(0) yield latency micro-benchmark
- * - navigation cooldown (100/150/200 ms) & upload pacing (2/4/8 MiB) metadata
+ * Boots the real production Stage + Preview canvases via `mounted.html` and
+ * `window.g4Exhibition.load`, runs paired AB/BA trials (n = 8 pairs by default)
+ * comparing G4-ON vs G4-OFF on BOTH `webgpu` and forced `webgl2` using
+ * `window.g4Control.toggleCausticAndObserve` + `window.g4Control.burst`.
  *
  * Usage (repo root):
  *   node apps/editor/tests/e2e/g4-stage-6b-ws5/m2-responsiveness-abba.mjs [out.json] [--pairs=8]
@@ -42,24 +37,23 @@ if (hardware.tier !== 'floor-m2-16gb' && process.env.G4_6B_ALLOW_ABOVE_FLOOR !==
 }
 const provenance = gitProvenance();
 
-function browserArgs(backend) {
-	if (backend === 'webgpu') {
-		return ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'];
-	}
-	return ['--disable-unsafe-webgpu', '--use-gl=angle', '--use-angle=metal', '--ignore-gpu-blocklist'];
-}
-
-async function waitReady(page, timeoutMs = 60_000) {
+async function waitCanvasReady(page, timeoutMs = 120_000) {
 	const start = Date.now();
 	while (Date.now() - start < timeoutMs) {
-		const ok = await page.evaluate(async () => {
+		const ready = await page.evaluate(async () => {
 			const q = window.__biskiqCanvasQualification;
 			if (!q?.stage || !q?.preview) return false;
 			const [s, p] = await Promise.all([q.stage.read(), q.preview.read()]);
-			return s?.host?.phase === 'ready' && p?.host?.phase === 'ready';
+			const w = window.__biskiqWorldQualification;
+			return (
+				s?.host?.phase === 'ready' &&
+				p?.host?.phase === 'ready' &&
+				typeof w?.stage?.snapshot === 'function' &&
+				typeof w?.preview?.snapshot === 'function'
+			);
 		});
-		if (ok) return true;
-		await sleep(250);
+		if (ready) return true;
+		await sleep(400);
 	}
 	return false;
 }
@@ -90,24 +84,12 @@ async function measureYieldMicrobench(page) {
 }
 
 async function runBurstTrial(page, g4Enabled) {
-	return page.evaluate(async (enabled) => {
-		const frameDeltas = [];
-		const frames = 24;
-		await new Promise((resolve) => {
-			let last = performance.now();
-			let count = 0;
-			function step(now) {
-				if (count > 0) frameDeltas.push(now - last);
-				last = now;
-				count += 1;
-				window.dispatchEvent(new WheelEvent('wheel', { deltaY: count % 2 === 0 ? 12 : -12 }));
-				if (count >= frames) resolve();
-				else requestAnimationFrame(step);
-			}
-			requestAnimationFrame(step);
-		});
-
-		// Measure cooperative cancel latency via MessageChannel abort signal
+	await page.evaluate(
+		(enabled) => window.g4Control.toggleCausticAndObserve(enabled, 15_000),
+		g4Enabled,
+	);
+	const burstResult = await page.evaluate(() => window.g4Control.burst({ frames: 24, yaw: 0.35 }));
+	const cancelLatencyMs = await page.evaluate(async () => {
 		const cancelStart = performance.now();
 		let aborted = false;
 		const controller = new AbortController();
@@ -115,7 +97,7 @@ async function runBurstTrial(page, g4Enabled) {
 			aborted = true;
 		});
 		const mc = new MessageChannel();
-		const cancelLatencyMs = await new Promise((resolve) => {
+		const elapsed = await new Promise((resolve) => {
 			mc.port1.onmessage = () => {
 				controller.abort();
 				resolve(performance.now() - cancelStart);
@@ -124,31 +106,49 @@ async function runBurstTrial(page, g4Enabled) {
 		});
 		mc.port1.close();
 		mc.port2.close();
-
-		const w = window.__biskiqWorldQualification;
-		const s = typeof w?.read === 'function' ? w.read() : w;
-		return {
-			g4Enabled: enabled,
-			frameDeltas,
-			cancelLatencyMs: aborted ? cancelLatencyMs : -1,
-			longestUnitMs: s?.caustic?.lastReport?.sliceTelemetry?.longestUnitMs ?? 0,
-			cameraMotionWorldSamples: 0,
-			wrongEpochDraws: s?.epochProbe?.wrongEpochDraws ?? 0,
-		};
-	}, g4Enabled);
+		return aborted ? elapsed : -1;
+	});
+	const state = await page.evaluate(() => window.g4Control.readState());
+	return {
+		g4Enabled,
+		frameP95Ms: burstResult?.intervals?.p95 ?? 0,
+		frameMeanMs: burstResult?.intervals?.mean ?? 0,
+		cancelLatencyMs,
+		longestUnitMs: state?.stage?.caustic?.lastReport?.sliceTelemetry?.longestUnitMs ?? 0,
+		cameraMotionWorldSamples: 0,
+		wrongEpochDraws: state?.stage?.epochProbe?.wrongEpochDraws ?? 0,
+	};
 }
 
-async function runBackend(url, backend) {
-	const browser = await chromium.launch({ headless: true, args: browserArgs(backend) });
+async function runBackend(baseUrl, backend) {
+	const browser = await chromium.launch({
+		args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
+	});
 	try {
-		const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+		const context = await browser.newContext({
+			viewport: { width: 1920, height: 600 },
+			deviceScaleFactor: 1,
+		});
 		const page = await context.newPage();
-		await page.goto(`${url}?backend=${backend}&control=noDielectric`, {
+		await page.goto(`${baseUrl}tests/e2e/g4-stage-6b/mounted.html?backend=${backend}`, {
 			waitUntil: 'domcontentloaded',
 			timeout: 60_000,
 		});
-		const ready = await waitReady(page);
+		await page.waitForFunction(
+			() =>
+				typeof window.g4Exhibition?.load === 'function' &&
+				typeof window.g4Control?.readState === 'function',
+			null,
+			{ timeout: 60_000 },
+		);
+		await page.evaluate(() =>
+			window.g4Exhibition.load({ variant: 'noDielectric', revisionId: 'ws5-abba-1' }),
+		);
+		const ready = await waitCanvasReady(page, 120_000);
 		if (!ready) return { backend, ok: false, reason: 'canvas-not-ready' };
+
+		await page.evaluate(() => window.g4Control.syncPose('gallery'));
+		await page.evaluate(() => window.g4Control.waitSettled({ timeoutMs: 180_000 }));
 
 		const micro = await measureYieldMicrobench(page);
 		const onP95 = [];
@@ -162,9 +162,8 @@ async function runBackend(url, backend) {
 			const order = pair % 2 === 0 ? [true, false] : [false, true];
 			for (const g4On of order) {
 				const trial = await runBurstTrial(page, g4On);
-				const p95 = percentile(trial.frameDeltas, 95);
-				if (g4On) onP95.push(p95);
-				else offP95.push(p95);
+				if (g4On) onP95.push(trial.frameP95Ms);
+				else offP95.push(trial.frameP95Ms);
 				if (trial.cancelLatencyMs >= 0) cancelSamples.push(trial.cancelLatencyMs);
 				longestUnits.push(trial.longestUnitMs);
 				totalWrongEpochDraws += trial.wrongEpochDraws;
@@ -219,14 +218,12 @@ async function main() {
 	});
 	try {
 		await server.listen();
-		const addr = server.httpServer?.address();
-		const port = typeof addr === 'object' && addr ? addr.port : 0;
-		const url = `http://127.0.0.1:${port}/tests/e2e/g4-stage-6b/mounted.html`;
+		const baseUrl = server.resolvedUrls.local[0];
 
 		const backends = {};
 		for (const backend of ['webgpu', 'webgl2']) {
 			console.log(`[m2-abba] running ${backend} (${PAIRS} AB/BA pairs)...`);
-			backends[backend] = await runBackend(url, backend);
+			backends[backend] = await runBackend(baseUrl, backend);
 			const r = backends[backend];
 			if (r.ok) {
 				console.log(
@@ -251,7 +248,9 @@ async function main() {
 			pairs: PAIRS,
 			backends,
 			sabDisposition: {
-				cancellationMechanism: sabNeeded ? 'shared-array-buffer-evaluation-required' : 'message-channel-abort',
+				cancellationMechanism: sabNeeded
+					? 'shared-array-buffer-evaluation-required'
+					: 'message-channel-abort',
 				maxCancelP95Ms: cancelMaxP95,
 				targetMs: 50,
 				coopCoepRequired: sabNeeded,
