@@ -7,8 +7,12 @@
  * unsplittable unit and is reported explicitly for qualification.
  */
 import type { MeshBytes } from './types';
+import { PROVISIONAL_FLOOR_POLICY } from './resource-policy';
 
+/** Historical I1 upload ceiling kept for backward compatibility with I1 tests. */
 export const MAX_OPTICAL_UPLOAD_BYTES = 8 * 1024 * 1024;
+/** WS5 policy-driven upload batch cap (C25; starting 4 MiB, locked after M2 pacing sweep). */
+export const POLICY_OPTICAL_UPLOAD_BYTES = PROVISIONAL_FLOOR_POLICY.uploadBatchMaxBytes;
 export const MAX_OPTICAL_UPLOAD_MESHES = 16;
 
 export function meshUploadBytes(mesh: MeshBytes): number {

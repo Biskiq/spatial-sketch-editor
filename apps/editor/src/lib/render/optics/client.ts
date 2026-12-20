@@ -22,7 +22,7 @@ import {
 	type QueryOutput,
 	type SolidTableOutput,
 } from './scene-recipes';
-import { planMeshUploads } from './upload-batches';
+import { planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
 import {
 	sameEpoch,
 	uncertainty,
@@ -358,7 +358,7 @@ export function createWorldOpticalQueries(
 				const captured = await capture(roots(), expected, base, signal);
 				if (!current()) return refused('superseded', 'obsolete-acceptance');
 				const { update } = captured;
-				const plan = planMeshUploads(update.meshes);
+				const plan = planMeshUploads(update.meshes, POLICY_OPTICAL_UPLOAD_BYTES);
 				uploadBatches += plan.batches.length;
 				uploadBytes += plan.totalBytes;
 				peakUploadBatchBytes = Math.max(peakUploadBatchBytes, plan.peakBatchBytes);

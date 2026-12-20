@@ -47,7 +47,9 @@ export type DiffuseOutcome =
 	| { status: 'published'; epoch: Epoch; result: DiffusePublication }
 	| { status: 'cancelled' | 'superseded'; epoch: Epoch; reason: string };
 
-const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+import { yieldCooperative } from '../optics/yield';
+
+const yieldTask = yieldCooperative;
 
 /**
  * Buffers of a publication, for zero-copy posting. The engine returns fresh arrays
@@ -203,8 +205,22 @@ export function createDiffuseHost(scene: OpticalScene) {
 			if (!sameEpoch(solved.epoch, epoch) || solved.sources !== sources) return null;
 			return engine.patchSet();
 		},
-		/** Whether a D1 job is running (the caustic producer waits for it). */
+		/** Whether a D1 job is running (the caustic producer awaits `waitUntilIdle`). */
 		busy: () => running !== null,
+		/**
+		 * Await completion of the currently running D1 job without polling (WS5/C4).
+		 * Resolves early as `false` if `shouldStop()` becomes true before settle.
+		 */
+		async waitUntilIdle(shouldStop?: () => boolean): Promise<boolean> {
+			while (running !== null) {
+				if (shouldStop?.()) return false;
+				const current = running;
+				if (!current) break;
+				await current.settled;
+				if (shouldStop?.()) return false;
+			}
+			return true;
+		},
 		/** Called before an install touches the scene. */
 		interrupt() {
 			if (running) running.stopped = true;

@@ -27,6 +27,7 @@ import {
 	type PayloadPageMeta,
 } from './bounded-worker-host';
 import { runCooperativeBatches } from './cooperative';
+import { yieldCooperative } from './yield';
 import { createOpticalCapacity, type OpticalCapacity } from './capacity';
 import { PROVISIONAL_FLOOR_POLICY } from './resource-policy';
 import { decodePayload } from './payload';
@@ -44,7 +45,7 @@ import {
 	type TraceInput,
 } from './scene-recipes';
 import { sameEpoch, uncertainty, type Epoch } from './types';
-import { meshUploadBytes, planMeshUploads } from './upload-batches';
+import { meshUploadBytes, planMeshUploads, POLICY_OPTICAL_UPLOAD_BYTES } from './upload-batches';
 
 /** Optional per-host observers (qualification evidence, never behaviour). */
 export type SceneHostObservers = {
@@ -72,7 +73,7 @@ function emit(context: BoundedProductContext, value: unknown, final: boolean): b
 	return false;
 }
 
-const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const yieldTask = yieldCooperative;
 
 function input<T>(context: BoundedProductContext): T {
 	if (context.input === undefined) throw new Error('missing-product-input');
@@ -115,8 +116,8 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 			scene.discardStaged();
 			return new Error('cancelled');
 		};
-		// Bound the integration work per scheduling turn as I1's upload batches did.
-		for (const batch of planMeshUploads(content.meshes).batches) {
+		// Bound the integration work per scheduling turn using the WS5 policy upload cap (C25).
+		for (const batch of planMeshUploads(content.meshes, POLICY_OPTICAL_UPLOAD_BYTES).batches) {
 			if (signal.aborted) throw abandoned();
 			const staged = scene.stageMeshes(batch);
 			if (!staged.ok) {

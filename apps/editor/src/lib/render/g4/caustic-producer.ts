@@ -42,7 +42,12 @@ import {
 	type OpticalCapacity,
 } from '../optics/capacity';
 import { PROVISIONAL_FLOOR_POLICY } from '../optics/resource-policy';
-import { buildCausticQOnlyRhs, causticRhsToDiffuseRequest } from './caustic-rhs';
+import { createSliceClock, type SliceClockStats } from '../optics/cooperative';
+import { yieldCooperative } from '../optics/yield';
+import {
+	buildCausticQOnlyRhsCooperative,
+	causticRhsToDiffuseRequest,
+} from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
 import { buildStudioWorldReadback } from './studio-readback';
@@ -72,10 +77,15 @@ import { createOwnershipLedger } from './ownership';
 import {
 	resolveRawReceiverFieldFromReader,
 	reconstructReceiverFieldFromRaw,
+	reconstructReceiverFieldFromRawCooperative,
 } from './receiver-bridge';
 import type { ReceiverMesh } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
-import { buildV1ReceiverGeometry, type V1PatchChartBinding } from './receiver-v1-geometry';
+import {
+	buildV1ReceiverGeometryCooperative,
+	type V1PatchChartBinding,
+	type V1ReceiverGeometryResult,
+} from './receiver-v1-geometry';
 import { createSamplingPlan, type SamplingPlan } from './sampling-plan';
 import { acceptedSnapshotKey, createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
@@ -227,6 +237,7 @@ export type CausticReport = {
 	readonly memory: CausticMemoryReport | null;
 	readonly variability: CausticVariabilityReport | null;
 	readonly reconstruction: CausticReconstructionReport | null;
+	readonly sliceTelemetry?: SliceClockStats;
 	readonly labels: readonly string[];
 	/** The refusing contract's own message, when an update is withheld. */
 	readonly detail: string | null;
@@ -277,6 +288,8 @@ export type CausticD1Host = {
 	closure(epoch: Epoch, sources: string): unknown;
 	patches(epoch: Epoch, sources: string): import('../diffuse/exchange').PatchSet | null;
 	busy(): boolean;
+	/** WS5/C4 awaitable settle (zero polling). Optional for minimal mocks. */
+	waitUntilIdle?(shouldStop?: () => boolean): Promise<boolean>;
 	run(id: number, epoch: Epoch, job: DiffuseJob): Promise<import('../diffuse/host').DiffuseOutcome>;
 };
 
@@ -333,7 +346,7 @@ export type CausticReleaseState = {
 export const CASTER_MAX_ROUGHNESS = 0.2;
 export const CASTER_MIN_F0 = 0.5;
 
-const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const yieldTask = yieldCooperative;
 
 function epochKey(epoch: Epoch): string {
 	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
@@ -713,6 +726,11 @@ export async function produceCaustic(
 		labels.add('studio-no-d1');
 		labels.add('explicit-diffuse-route');
 	}
+	const sliceClock = createSliceClock({
+		softBudgetMs: PROVISIONAL_FLOOR_POLICY.sliceSoftBudgetMs,
+		watchdogMs: PROVISIONAL_FLOOR_POLICY.sliceWatchdogMs,
+		yieldTask,
+	});
 	const sharedCapacity = observers.capacity ?? null;
 	const geometryCache = receiverGeometryCache(scene, sharedCapacity ?? undefined);
 	const key = epochKey(epoch);
@@ -764,6 +782,7 @@ export async function produceCaustic(
 		memory: extra.memory ?? null,
 		variability: extra.variability ?? stagedVariability,
 		reconstruction: extra.reconstruction ?? stagedReconstruction,
+		sliceTelemetry: sliceClock.stats(),
 		labels: [...labels].sort(),
 		detail,
 	});
@@ -822,7 +841,7 @@ export async function produceCaustic(
 		cellSizeM: budget.cellSizeM,
 		maxLeaves: budget.maxLeaves,
 	};
-	let built: Extract<ReturnType<typeof buildV1ReceiverGeometry>, { ok: true }> | null = null;
+	let built: Extract<V1ReceiverGeometryResult, { ok: true }> | null = null;
 	const cached = geometryCache.lookup(geometryDependencies);
 	if (cached) {
 		built = cached.built;
@@ -832,15 +851,20 @@ export async function produceCaustic(
 		if (cached.coarsened) labels.add('receiver-coarsened');
 	} else {
 		for (let size = budget.cellSizeM; size <= patchSizeM * (1 + 1e-9); size *= 2) {
-			const attempt = buildV1ReceiverGeometry({
-				scene,
-				partitionGeneration: `g4-6a:${key}:${size}`,
-				coverageRevision: snapshot.coverage.revision,
-				contactRevision: snapshot.coverage.contactRevision,
-				patchSizeM,
-				cellSizeM: size,
-				maxLeaves: budget.maxLeaves,
-			});
+			const attempt = await buildV1ReceiverGeometryCooperative(
+				{
+					scene,
+					partitionGeneration: `g4-6a:${key}:${size}`,
+					coverageRevision: snapshot.coverage.revision,
+					contactRevision: snapshot.coverage.contactRevision,
+					patchSizeM,
+					cellSizeM: size,
+					maxLeaves: budget.maxLeaves,
+				},
+				sliceClock,
+				halted,
+			);
+			if (!attempt.ok && attempt.reason === 'cancelled') return cancelled();
 			if (attempt.ok) {
 				const stored = geometryCache.store(geometryDependencies, attempt, size);
 				built = stored.built;
@@ -999,9 +1023,12 @@ export async function produceCaustic(
 			};
 			for (let r = 0; r < budget.replicates; r++) {
 				const replicateId = `r${r}`;
-				for (let first = 0; first < budget.rootsPerReplicate; first += budget.sliceRoots) {
+				let adaptiveSlice = Math.max(32, budget.sliceRoots);
+				for (let first = 0; first < budget.rootsPerReplicate; ) {
 					if (halted()) return cancelled();
-					const count = Math.min(budget.sliceRoots, budget.rootsPerReplicate - first);
+					const count = Math.min(adaptiveSlice, budget.rootsPerReplicate - first);
+					const sliceStarted = performance.now();
+					sliceClock.beginUnit();
 					const bounds = computeForwardRangeMemoryBoundsForStore({
 						store: store!,
 						transport,
@@ -1026,6 +1053,17 @@ export async function produceCaustic(
 						},
 						shouldCancel: () => halted(),
 					});
+					const sliceElapsed = performance.now() - sliceStarted;
+					// C18: adapt micro-batch size downward when a range exceeds softBudgetMs
+					// while still committing only full deterministic root ranges (ADR §7 step 3).
+					if (sliceElapsed > PROVISIONAL_FLOOR_POLICY.sliceSoftBudgetMs && adaptiveSlice > 32) {
+						adaptiveSlice = Math.max(32, Math.floor(adaptiveSlice / 2));
+					} else if (
+						sliceElapsed < PROVISIONAL_FLOOR_POLICY.sliceSoftBudgetMs * 0.5 &&
+						adaptiveSlice < budget.sliceRoots
+					) {
+						adaptiveSlice = Math.min(budget.sliceRoots, adaptiveSlice * 2);
+					}
 					if (exec.status === 'cancelled') return cancelled();
 					if (exec.status !== 'committed') {
 						labels.add(`forward-${exec.status}`);
@@ -1033,6 +1071,7 @@ export async function produceCaustic(
 						return refuse('withheld', `forward-${exec.status}`, exec.reason);
 					}
 					for (const label of exec.labels) labels.add(label);
+					first += count;
 					roots += count;
 					slices += 1;
 					observers.onSlice?.(source.sourceId, r, count);
@@ -1080,12 +1119,17 @@ export async function produceCaustic(
 		if (!identityField.ok) return refuse('withheld', `identity-${identityField.reason}`);
 		await yieldTask();
 		if (halted()) return cancelled();
-		const neumann = reconstructReceiverFieldFromRaw({
-			mesh,
-			rawField: raw.field,
-			gains,
-			method: 'neumann-diffusion',
-		});
+		const neumann = await reconstructReceiverFieldFromRawCooperative(
+			{
+				mesh,
+				rawField: raw.field,
+				gains,
+				method: 'neumann-diffusion',
+			},
+			sliceClock,
+			halted,
+		);
+		if (!neumann.ok && neumann.reason === 'cancelled') return cancelled();
 		let field: ReconstructedReceiverField;
 		let reconstruction: CausticReconstructionReport;
 		if (!neumann.ok) {
@@ -1199,12 +1243,15 @@ export async function produceCaustic(
 			if (halted()) return cancelled();
 		} else {
 			// Coupling with the settled D1 solve on its own patch set.
-			// A running D1 job (a skylight re-solve) is awaited; an idle D1 with no
-			// settled closure for these sources supersedes this update, and the
-			// controller retries once D1 settles anew. No spin on an idle host.
-			while (d1.busy()) {
-				if (halted()) return cancelled();
-				await yieldTask();
+			// WS5/C4: awaitable D1 settle (zero polling when `waitUntilIdle` is provided).
+			if (d1.waitUntilIdle) {
+				const ready = await d1.waitUntilIdle(halted);
+				if (!ready || halted()) return cancelled();
+			} else {
+				while (d1.busy()) {
+					if (halted()) return cancelled();
+					await yieldTask();
+				}
 			}
 			if (!d1.closure(epoch, sourcesKey)) {
 				if (halted()) return cancelled();
@@ -1212,19 +1259,24 @@ export async function produceCaustic(
 			}
 			const set = d1.patches(epoch, sourcesKey);
 			if (!set) return { status: 'superseded', epoch, reason: 'd1-superseded' };
-			const rhs = buildCausticQOnlyRhs({
-				mesh,
-				field,
-				set,
-				bindings: patchBindings,
-				reflectance: reflectance as ReflectanceTable,
-				identity,
-				expected: identity,
-				expectedChannelUnits: ['rgb', 'rgb', 'rgb'],
-				sourceUnits: snapshot.units.source,
-				expectedSourceUnits: snapshot.units.source,
-				isLive: () => ({ live: !halted(), reason: 'superseded' }),
-			});
+			const rhs = await buildCausticQOnlyRhsCooperative(
+				{
+					mesh,
+					field,
+					set,
+					bindings: patchBindings,
+					reflectance: reflectance as ReflectanceTable,
+					identity,
+					expected: identity,
+					expectedChannelUnits: ['rgb', 'rgb', 'rgb'],
+					sourceUnits: snapshot.units.source,
+					expectedSourceUnits: snapshot.units.source,
+					isLive: () => ({ live: !halted(), reason: 'superseded' }),
+				},
+				sliceClock,
+				halted,
+			);
+			if (!rhs.ok && rhs.reason === 'cancelled') return cancelled();
 			if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
 			await yieldTask();
 			if (halted()) return cancelled();

@@ -30,6 +30,7 @@ import {
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
 import { receiverCellCoverageInfo } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
+import type { SliceClock } from '../optics/cooperative';
 import type { SurfaceSide } from './surface-address';
 
 const AREA_REL_TOL = 1e-9;
@@ -833,6 +834,421 @@ export function integrateReconstructedRhsProducts(input: {
 	const fieldTotalFlux = computeTotalFlux(fieldRes.leaves, fieldRes.valuesByCell, dimension);
 	const fieldProductMap = new Map<string, readonly number[]>();
 	for (const leaf of fieldRes.leaves) {
+		const fieldValues = fieldRes.valuesByCell.get(leaf.cellId)!;
+		const responseValues = responseByCell.get(leaf.cellId)!;
+		fieldProductMap.set(
+			leaf.cellId,
+			fieldValues.map((value, channel) => value * responseValues[channel]!),
+		);
+	}
+	const fieldTotalProductFlux = computeTotalFlux(fieldRes.leaves, fieldProductMap, dimension);
+	const footprintFieldTotalFlux = zeroVector(dimension);
+	for (const footprint of footprints) {
+		for (let channel = 0; channel < dimension; channel++)
+			footprintFieldTotalFlux[channel] =
+				footprintFieldTotalFlux[channel]! + footprint.areaM2 * footprint.fieldMean[channel]!;
+	}
+	const fullCoverageConservation =
+		options.requireFullCellCoverage === true && options.allowFootprintOverlap !== true;
+	const maxRowAreaMarginErrorM2 = footprints.reduce(
+		(max, footprint) => Math.max(max, Math.abs(footprint.coveredAreaM2 - footprint.areaM2)),
+		0,
+	);
+	return {
+		ok: true,
+		result: freezeContract({
+			contract: 'g4-rhs-product-integration/v1' as const,
+			dimension,
+			fieldStatus: input.field.status,
+			footprints,
+			cellCoveredAreaM2: overlapRes.cellCoveredAreaM2,
+			diagnostics: {
+				maxRowAreaMarginErrorM2,
+				maxColumnOverflowM2: overlapRes.maxColumnOverflowM2,
+				maxColumnUndercoverageM2: overlapRes.maxColumnUndercoverageM2,
+				totalAreaUncertaintyM2: overlapRes.totalAreaUncertaintyM2,
+				fieldTotalFlux,
+				footprintTotalFlux: footprintFieldTotalFlux,
+				totalFluxRelativeError: fullCoverageConservation
+					? relativeErrors(footprintFieldTotalFlux, fieldTotalFlux)
+					: null,
+				fieldTotalProductFlux,
+				footprintTotalProductFlux,
+				productFluxRelativeError: fullCoverageConservation
+					? relativeErrors(footprintTotalProductFlux, fieldTotalProductFlux)
+					: null,
+			},
+		}),
+	};
+}
+
+function cancelledIntegration(): { readonly ok: false; readonly reason: string; readonly message: string } {
+	return fail('cancelled', 'Cooperative footprint integration cancelled.');
+}
+
+async function validateFootprintsCooperative(
+	footprints: readonly ReceiverFootprint[],
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<
+	| { readonly ok: true; readonly list: readonly NormalizedFootprint[] }
+	| { readonly ok: false; readonly reason: string; readonly message: string }
+> {
+	if (!Array.isArray(footprints) || footprints.length === 0)
+		return fail('empty-footprints', 'Integration requires at least one footprint.');
+	const seenIds = new Set<string>();
+	const list: NormalizedFootprint[] = [];
+	const sorted = [...footprints].sort((a, b) => compareCodeUnits(a.footprintId, b.footprintId));
+	for (let fi = 0; fi < sorted.length; fi++) {
+		if (fi > 0 && (fi % 32 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
+			return cancelledIntegration();
+		const footprint = sorted[fi]!;
+		if (typeof footprint.footprintId !== 'string' || footprint.footprintId.length === 0)
+			return fail('invalid-footprint', 'Footprint id must be nonempty.');
+		if (seenIds.has(footprint.footprintId))
+			return fail('duplicate-footprint', `Duplicate footprint ${footprint.footprintId}.`);
+		seenIds.add(footprint.footprintId);
+		if (!Array.isArray(footprint.pieces) || footprint.pieces.length === 0)
+			return fail('empty-footprint-pieces', `Footprint ${footprint.footprintId} needs pieces.`);
+		const pieces: {
+			chartKey: string;
+			chartAreaScaleM2: number;
+			polygon: Polygon2;
+			ownership?: FootprintOwnership;
+			areaM2: number;
+		}[] = [];
+		let area = 0;
+		for (const piece of footprint.pieces) {
+			if (typeof piece.chartKey !== 'string' || piece.chartKey.length === 0)
+				return fail(
+					'invalid-footprint-piece',
+					`Footprint ${footprint.footprintId} piece needs a chart key.`,
+				);
+			if (!isPositiveFinite(piece.chartAreaScaleM2))
+				return fail(
+					'invalid-chart-scale',
+					`Footprint ${footprint.footprintId} piece needs a positive chart area scale.`,
+				);
+			if (!piece.polygon || piece.polygon.length < 3)
+				return fail(
+					'invalid-footprint-piece',
+					`Footprint ${footprint.footprintId} piece polygon is missing.`,
+				);
+			if (!isSimplePolygon(piece.polygon))
+				return fail(
+					'invalid-footprint-piece',
+					`Footprint ${footprint.footprintId} piece polygon must be simple.`,
+				);
+			const chartArea = polygonArea(piece.polygon);
+			if (!(chartArea > 0))
+				return fail(
+					'empty-footprint-piece',
+					`Footprint ${footprint.footprintId} piece has zero area.`,
+				);
+			const pieceArea = chartArea * piece.chartAreaScaleM2;
+			pieces.push({
+				chartKey: piece.chartKey,
+				chartAreaScaleM2: piece.chartAreaScaleM2,
+				polygon: piece.polygon,
+				...(piece.ownership ? { ownership: piece.ownership } : {}),
+				areaM2: pieceArea,
+			});
+			area += pieceArea;
+		}
+		for (let i = 0; i < pieces.length; i++) {
+			for (let j = i + 1; j < pieces.length; j++) {
+				if (pieces[i]!.chartKey !== pieces[j]!.chartKey) continue;
+				const overlap = intersectPolygonsArea(pieces[i]!.polygon, pieces[j]!.polygon);
+				const minChart = Math.min(polygonArea(pieces[i]!.polygon), polygonArea(pieces[j]!.polygon));
+				if (overlap > areaTolerance(minChart))
+					return fail(
+						'overlapping-footprint-pieces',
+						`Footprint ${footprint.footprintId} has overlapping pieces in chart ${pieces[i]!.chartKey}.`,
+					);
+			}
+		}
+		if (footprint.declaredAreaM2 !== undefined) {
+			if (
+				!isPositiveFinite(footprint.declaredAreaM2) ||
+				Math.abs(footprint.declaredAreaM2 - area) > areaTolerance(area)
+			)
+				return fail(
+					'footprint-declared-area-mismatch',
+					`Footprint ${footprint.footprintId} declared area ${footprint.declaredAreaM2} disagrees with piece area ${area}.`,
+				);
+		}
+		list.push({ footprintId: footprint.footprintId, areaM2: area, pieces });
+	}
+	return { ok: true, list };
+}
+
+async function collectFootprintOverlapsCooperative(
+	input: {
+		readonly mesh: ReceiverMesh;
+		readonly leaves: readonly ReceiverCell[];
+		readonly footprints: readonly NormalizedFootprint[];
+		readonly options: FootprintIntegrationOptions;
+	},
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<InternalOverlapResult> {
+	const { mesh, leaves, footprints, options } = input;
+	const columnSums = new Map<string, number>();
+	const columnErrors = new Map<string, number>();
+	const leafById = new Map<string, ReceiverCell>();
+	for (let i = 0; i < leaves.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop)))
+			return cancelledIntegration();
+		const leaf = leaves[i]!;
+		columnSums.set(leaf.cellId, 0);
+		columnErrors.set(leaf.cellId, 0);
+		leafById.set(leaf.cellId, leaf);
+	}
+	const leavesByChart = new Map<string, ReceiverCell[]>();
+	for (const leaf of leaves) {
+		const group = leavesByChart.get(leaf.chartKey);
+		if (group) group.push(leaf);
+		else leavesByChart.set(leaf.chartKey, [leaf]);
+	}
+	const internalFootprints: InternalFootprint[] = [];
+	let totalAreaUncertaintyM2 = 0;
+	for (let fi = 0; fi < footprints.length; fi++) {
+		if (fi > 0 && (fi % 8 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
+			return cancelledIntegration();
+		const footprint = footprints[fi]!;
+		const byCell = new Map<string, InternalContribution>();
+		for (const piece of footprint.pieces) {
+			const chartLeaves = leavesByChart.get(piece.chartKey);
+			if (!chartLeaves) continue;
+			const pieceBox = polygonBox(piece.polygon);
+			for (let li = 0; li < chartLeaves.length; li++) {
+				if (li > 0 && li % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+					return cancelledIntegration();
+				const cell = chartLeaves[li]!;
+				if (!ownershipMatches(cell, piece.ownership)) continue;
+				if (
+					separatedBoxes(pieceBox, polygonBox(cell.polygon)) &&
+					sameChartScale(piece.chartAreaScaleM2, cell.chartAreaScaleM2)
+				)
+					continue;
+				const overlap = computeOverlapForPiece(piece, cell, mesh);
+				if (!overlap.ok) return overlap;
+				if (overlap.overlapAreaM2 <= 0 && overlap.errorBoundM2 <= 0) continue;
+				const existing = byCell.get(cell.cellId);
+				if (existing) {
+					existing.overlapAreaM2 += overlap.overlapAreaM2;
+					existing.overlapAreaLowerM2 += overlap.lowerM2;
+					existing.overlapAreaUpperM2 += overlap.upperM2;
+					existing.overlapAreaErrorBoundM2 += overlap.errorBoundM2;
+				} else {
+					byCell.set(cell.cellId, {
+						cellId: cell.cellId,
+						overlapAreaM2: overlap.overlapAreaM2,
+						overlapAreaLowerM2: overlap.lowerM2,
+						overlapAreaUpperM2: overlap.upperM2,
+						overlapAreaErrorBoundM2: overlap.errorBoundM2,
+					});
+				}
+			}
+		}
+		const contributions = [...byCell.values()].sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+		const componentIds = new Set<string>();
+		for (const entry of contributions) {
+			const leaf = leafById.get(entry.cellId);
+			if (leaf) componentIds.add(leaf.connectedComponentId);
+		}
+		if (componentIds.size > 1)
+			return fail(
+				'footprint-spans-components',
+				`Footprint ${footprint.footprintId} spans disconnected receiver components.`,
+			);
+		const covered = contributions.reduce((sum, entry) => sum + entry.overlapAreaM2, 0);
+		const uncertainty = contributions.reduce(
+			(sum, entry) => sum + entry.overlapAreaErrorBoundM2,
+			0,
+		);
+		const tolerance = areaTolerance(footprint.areaM2);
+		const margin = covered - footprint.areaM2;
+		if (margin > tolerance + uncertainty)
+			return fail(
+				'footprint-overlap-exceeds-area',
+				`Footprint ${footprint.footprintId} overlap area ${covered} exceeds footprint area ${footprint.areaM2}.`,
+			);
+		if (margin < -(tolerance + uncertainty) && options.allowUncoveredArea !== true)
+			return fail(
+				'footprint-coverage-mismatch',
+				`Footprint ${footprint.footprintId} covers ${covered} of ${footprint.areaM2} m² (uncovered ${footprint.areaM2 - covered}).`,
+			);
+		totalAreaUncertaintyM2 += uncertainty;
+		internalFootprints.push({
+			footprintId: footprint.footprintId,
+			areaM2: footprint.areaM2,
+			contributions,
+			coveredAreaM2: covered,
+			areaUncertaintyM2: uncertainty,
+			rowAreaMarginSignedM2: margin,
+		});
+		for (const entry of contributions) {
+			columnSums.set(entry.cellId, (columnSums.get(entry.cellId) ?? 0) + entry.overlapAreaM2);
+			columnErrors.set(
+				entry.cellId,
+				(columnErrors.get(entry.cellId) ?? 0) + entry.overlapAreaErrorBoundM2,
+			);
+		}
+	}
+	if (
+		options.maxAreaUncertaintyM2 !== undefined &&
+		totalAreaUncertaintyM2 > options.maxAreaUncertaintyM2
+	)
+		return fail(
+			'area-uncertainty-exceeds-limit',
+			`Total footprint overlap area uncertainty ${totalAreaUncertaintyM2} exceeds limit ${options.maxAreaUncertaintyM2}.`,
+		);
+	const cellCoveredAreaM2: Record<string, number> = {};
+	let maxColumnOverflowM2 = 0;
+	let maxColumnUndercoverageM2 = 0;
+	for (let i = 0; i < leaves.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop)))
+			return cancelledIntegration();
+		const cell = leaves[i]!;
+		const sum = columnSums.get(cell.cellId) ?? 0;
+		const error = columnErrors.get(cell.cellId) ?? 0;
+		const overflow = Math.max(0, sum - cell.coveredAreaM2);
+		const undercoverage = Math.max(0, cell.coveredAreaM2 - sum);
+		maxColumnOverflowM2 = Math.max(maxColumnOverflowM2, overflow);
+		maxColumnUndercoverageM2 = Math.max(maxColumnUndercoverageM2, undercoverage);
+		const tolerance = areaTolerance(cell.coveredAreaM2);
+		if (overflow > tolerance + error && options.allowFootprintOverlap !== true)
+			return fail(
+				'column-area-margin-overflow',
+				`Footprint overlaps exceed cell ${cell.cellId} covered area by ${overflow} m².`,
+			);
+		if (
+			options.requireFullCellCoverage === true &&
+			Math.abs(sum - cell.coveredAreaM2) > tolerance + error
+		)
+			return fail(
+				'column-area-undercoverage',
+				`Footprints cover ${sum} of cell ${cell.cellId} area ${cell.coveredAreaM2} m².`,
+			);
+		cellCoveredAreaM2[cell.cellId] = sum;
+	}
+	return {
+		ok: true,
+		footprints: internalFootprints,
+		cellCoveredAreaM2,
+		maxColumnOverflowM2,
+		maxColumnUndercoverageM2,
+		totalAreaUncertaintyM2,
+	};
+}
+
+/**
+ * WS5/C20 cooperative RHS product integration. Cursor-slices footprint
+ * validation, overlap collection (indexed by chartKey with identical results),
+ * and product accumulation across `clock` checkpoints.
+ */
+export async function integrateReconstructedRhsProductsCooperative(
+	input: Parameters<typeof integrateReconstructedRhsProducts>[0],
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<RhsFootprintProductOutcome> {
+	if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledIntegration();
+	const options = input.options ?? {};
+	const footprintRes = await validateFootprintsCooperative(input.footprints, clock, shouldStop);
+	if (!footprintRes.ok) return footprintRes;
+	const fieldRes = validateFieldForMesh({
+		mesh: input.mesh,
+		field: input.field,
+		options,
+	});
+	if (!fieldRes.ok) return fieldRes;
+	const dimension = fieldRes.dimension;
+	const responseByCell = new Map<string, readonly number[]>();
+	for (let i = 0; i < fieldRes.leaves.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop)))
+			return cancelledIntegration();
+		const leaf = fieldRes.leaves[i]!;
+		const response = input.responseByCell[leaf.cellId];
+		if (!isFiniteVector(response) || response.length !== dimension)
+			return fail(
+				'invalid-rhs-response',
+				`RHS response for cell ${leaf.cellId} must be a finite ${dimension}-vector.`,
+			);
+		responseByCell.set(leaf.cellId, response);
+	}
+	const overlapRes = await collectFootprintOverlapsCooperative(
+		{
+			mesh: input.mesh,
+			leaves: fieldRes.leaves,
+			footprints: footprintRes.list,
+			options,
+		},
+		clock,
+		shouldStop,
+	);
+	if (!overlapRes.ok) return overlapRes;
+	const footprints: RhsFootprintProductResult[] = [];
+	const footprintTotalProductFlux = zeroVector(dimension);
+	for (let fi = 0; fi < overlapRes.footprints.length; fi++) {
+		if (fi > 0 && (fi % 64 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
+			return cancelledIntegration();
+		const footprint = overlapRes.footprints[fi]!;
+		const fieldMean = zeroVector(dimension);
+		const responseMean = zeroVector(dimension);
+		const meanProduct = zeroVector(dimension);
+		const integratedProduct = zeroVector(dimension);
+		const contributions: FootprintFieldContribution[] = [];
+		for (const contribution of footprint.contributions) {
+			const fieldValues = fieldRes.valuesByCell.get(contribution.cellId)!;
+			const responseValues = responseByCell.get(contribution.cellId)!;
+			const weight = contribution.overlapAreaM2 / footprint.areaM2;
+			for (let channel = 0; channel < dimension; channel++) {
+				const f = fieldValues[channel]!;
+				const g = responseValues[channel]!;
+				fieldMean[channel] = fieldMean[channel]! + weight * f;
+				responseMean[channel] = responseMean[channel]! + weight * g;
+				meanProduct[channel] = meanProduct[channel]! + weight * f * g;
+				integratedProduct[channel] =
+					integratedProduct[channel]! + contribution.overlapAreaM2 * f * g;
+			}
+			contributions.push({
+				cellId: contribution.cellId,
+				overlapAreaM2: contribution.overlapAreaM2,
+				overlapAreaLowerM2: contribution.overlapAreaLowerM2,
+				overlapAreaUpperM2: contribution.overlapAreaUpperM2,
+				overlapAreaErrorBoundM2: contribution.overlapAreaErrorBoundM2,
+				weight,
+			});
+		}
+		const productOfAverages = fieldMean.map((value, channel) => value * responseMean[channel]!);
+		const restrictionDifference = meanProduct.map(
+			(value, channel) => value - productOfAverages[channel]!,
+		);
+		for (let channel = 0; channel < dimension; channel++)
+			footprintTotalProductFlux[channel] =
+				footprintTotalProductFlux[channel]! + integratedProduct[channel]!;
+		footprints.push({
+			footprintId: footprint.footprintId,
+			areaM2: footprint.areaM2,
+			coveredAreaM2: footprint.coveredAreaM2,
+			areaUncertaintyM2: footprint.areaUncertaintyM2,
+			contributions,
+			fieldMean,
+			responseMean,
+			meanProduct,
+			productOfAverages,
+			restrictionDifference,
+			integratedProduct,
+		});
+	}
+	if (!(await clock.checkpoint(shouldStop))) return cancelledIntegration();
+	const fieldTotalFlux = computeTotalFlux(fieldRes.leaves, fieldRes.valuesByCell, dimension);
+	const fieldProductMap = new Map<string, readonly number[]>();
+	for (let i = 0; i < fieldRes.leaves.length; i++) {
+		if (i > 0 && i % 256 === 0 && !(await clock.checkpoint(shouldStop)))
+			return cancelledIntegration();
+		const leaf = fieldRes.leaves[i]!;
 		const fieldValues = fieldRes.valuesByCell.get(leaf.cellId)!;
 		const responseValues = responseByCell.get(leaf.cellId)!;
 		fieldProductMap.set(

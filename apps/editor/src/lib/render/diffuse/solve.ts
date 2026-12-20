@@ -286,6 +286,107 @@ export function solve(
 }
 
 /**
+ * WS5/C20 cooperative D1 solve: identical math, residual, bound, sweeps and
+ * status to `solve()`, yielding between sweeps via `checkpoint` so large
+ * solves stay inside the cooperative slice budget.
+ */
+export async function solveCooperative(
+	op: Operator,
+	rho: Float64Array,
+	h0: Float64Array,
+	x0: Float64Array | null,
+	options: { tolerance: number; maxSweeps: number; solver: 'sweep' | 'cg' },
+	checkpoint: () => Promise<void>,
+	accelerator?: Accelerator,
+	causticRhs?: Float64Array | null,
+): Promise<Solution> {
+	const start = performance.now();
+	const n = op.n;
+	const b = new Float64Array(3 * n);
+	for (let k = 0; k < b.length; k++) b[k] = rho[k]! * h0[k]!;
+	if (causticRhs) for (let k = 0; k < b.length; k++) b[k] = b[k]! + causticRhs[k]!;
+	const withheld = losslessWithheld(op, rho, b);
+	for (let i = 0; i < n; i++) if (withheld[i]) b[i * 3] = b[i * 3 + 1] = b[i * 3 + 2] = 0;
+	const { w, q } = weights(op, rho, withheld);
+	await checkpoint();
+	let peakWeight = 0;
+	for (const v of w) peakWeight = Math.max(peakWeight, v);
+	const x = x0 ? Float64Array.from(x0) : Float64Array.from(b);
+	for (let i = 0; i < n; i++) if (withheld[i]) x[i * 3] = x[i * 3 + 1] = x[i * 3 + 2] = 0;
+	const r = new Float64Array(3 * n);
+	let scale = 0;
+	for (const v of b) scale = Math.max(scale, v);
+	const target = () => {
+		let peak = scale;
+		for (const v of x) peak = Math.max(peak, Math.abs(v));
+		return options.tolerance * Math.max(peak, 1e-30);
+	};
+	let norm = residual(op, rho, b, x, r);
+	let sweeps = 0;
+	const bound = () => {
+		if (!(q < 1)) return Infinity;
+		let weighted = 0;
+		for (let k = 0; k < r.length; k++) weighted = Math.max(weighted, Math.abs(r[k]!) / w[k]!);
+		return (peakWeight * weighted) / (1 - q);
+	};
+	if (options.solver === 'cg') {
+		sweeps = conjugate(op, rho, b, x, withheld, options.maxSweeps);
+		norm = residual(op, rho, b, x, r);
+		await checkpoint();
+	}
+	let active = accelerator;
+	if (accelerator && accelerator.hierarchy.arm === 'constructive' && accelerator.hierarchy.usable) {
+		const hierarchy = cloneHierarchy(accelerator.hierarchy);
+		splitDipoles(accelerator.graph, hierarchy, r);
+		active = { ...accelerator, hierarchy };
+	}
+	const mg = options.solver === 'sweep' && active ? new Multigrid(op, rho, b, withheld, active) : null;
+	let fresh = false;
+	while (bound() > target() && sweeps < options.maxSweeps) {
+		if (mg?.enabled && sweeps + 2 <= options.maxSweeps) {
+			sweeps += mg.cycle(x, r);
+			norm = mg.lastNorm;
+			fresh = true;
+		} else {
+			sweep(op, rho, b, x, withheld, r);
+			sweeps++;
+			fresh = false;
+		}
+		if (!fresh) norm = residual(op, rho, b, x, r);
+		await checkpoint();
+	}
+	norm = residual(op, rho, b, x, r);
+	const anyWithheld = withheld.some(Boolean);
+	const finalBound = bound();
+	const finite =
+		allFinite(x) &&
+		allFinite(b) &&
+		(!causticRhs || allFinite(causticRhs)) &&
+		allFinite(op.value) &&
+		allFinite(op.area) &&
+		Number.isFinite(norm);
+	return {
+		x,
+		residual: norm,
+		bound: finalBound,
+		q,
+		sweeps,
+		multigrid: mg ? mg.stats : null,
+		status: !finite
+			? 'invalid'
+			: anyWithheld
+				? 'unsupported-lossless'
+				: finalBound <= target()
+					? 'converged'
+					: Number.isFinite(finalBound)
+						? 'unconverged'
+						: 'unbounded',
+		withheld,
+		milliseconds: performance.now() - start,
+	};
+}
+
+/**
  * Jacobi-preconditioned CG per channel on diag(A/ρ) − S, S = A F (symmetric), to a
  * relative preconditioned residual of 1e-12. Rows with ρ = 0 or withheld stay at b.
  */

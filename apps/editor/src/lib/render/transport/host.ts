@@ -157,7 +157,9 @@ export type TraceOutcome =
 	| { status: 'pass'; epoch: Epoch; pass: TracePass }
 	| { status: 'cancelled' | 'superseded' | 'refused'; epoch: Epoch; reason: string };
 
-const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+import { yieldCooperative } from '../optics/yield';
+
+const yieldTask = yieldCooperative;
 
 function transformPoint(m: readonly number[], x: number, y: number, z: number): Vec3 {
 	const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;

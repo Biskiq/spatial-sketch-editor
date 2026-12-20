@@ -7,6 +7,105 @@
  * sample ids survive compaction. Both units stop issuing work on cancellation
  * and check the request token when an already-submitted batch completes.
  */
+import { yieldCooperative } from './yield';
+
+export type SliceClockStats = {
+	readonly longestUnitMs: number;
+	readonly sliceCount: number;
+	readonly yieldCount: number;
+	readonly watchdogBreaches: number;
+	readonly totalWorkMs: number;
+};
+
+export type SliceClock = {
+	/** Mark the start of a synchronous work slice. */
+	beginUnit(): void;
+	/** True when elapsed work since `beginUnit()` reached `softBudgetMs`. */
+	shouldYield(): boolean;
+	/**
+	 * Check cancellation and, when `shouldYield()` holds, record the completed
+	 * unit duration, yield cooperatively, restart the slice clock, and re-check
+	 * cancellation. Returns `false` if cancelled before or after yielding.
+	 */
+	checkpoint(shouldStop?: () => boolean): Promise<boolean>;
+	/** Finalize the current slice duration and return accumulated telemetry. */
+	finish(): SliceClockStats;
+	stats(): SliceClockStats;
+};
+
+/**
+ * Cooperative slice clock enforcing 8 ms soft / 16 ms watchdog budgets (WS5/C18).
+ */
+export function createSliceClock(options: {
+	readonly softBudgetMs?: number;
+	readonly watchdogMs?: number;
+	readonly now?: () => number;
+	readonly yieldTask?: () => Promise<void>;
+} = {}): SliceClock {
+	const softBudgetMs = Math.max(0.5, options.softBudgetMs ?? 8);
+	const watchdogMs = Math.max(softBudgetMs, options.watchdogMs ?? 16);
+	const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+	const yieldTask = options.yieldTask ?? yieldCooperative;
+
+	let unitStart = now();
+	let active = true;
+	let longestUnitMs = 0;
+	let sliceCount = 0;
+	let yieldCount = 0;
+	let watchdogBreaches = 0;
+	let totalWorkMs = 0;
+
+	const closeUnit = () => {
+		if (!active) return;
+		const elapsed = Math.max(0, now() - unitStart);
+		active = false;
+		totalWorkMs += elapsed;
+		sliceCount += 1;
+		if (elapsed > longestUnitMs) longestUnitMs = elapsed;
+		if (elapsed > watchdogMs) watchdogBreaches += 1;
+	};
+
+	const snapshot = (): SliceClockStats => ({
+		longestUnitMs,
+		sliceCount,
+		yieldCount,
+		watchdogBreaches,
+		totalWorkMs,
+	});
+
+	return {
+		beginUnit() {
+			unitStart = now();
+			active = true;
+		},
+		shouldYield() {
+			return now() - unitStart >= softBudgetMs;
+		},
+		async checkpoint(shouldStop) {
+			if (shouldStop?.()) {
+				closeUnit();
+				return false;
+			}
+			if (now() - unitStart >= softBudgetMs) {
+				closeUnit();
+				yieldCount += 1;
+				await yieldTask();
+				unitStart = now();
+				active = true;
+				if (shouldStop?.()) {
+					closeUnit();
+					return false;
+				}
+			}
+			return true;
+		},
+		finish() {
+			closeUnit();
+			return snapshot();
+		},
+		stats: snapshot,
+	};
+}
 
 /** Adaptive batch size: 32–256 operations or one elapsed-time ceiling. */
 export type CooperativeBatchOptions = {

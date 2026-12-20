@@ -21,6 +21,7 @@ import {
 import { projectDepositToBasis } from './measure-stage';
 import {
 	buildDeferredReconstructionField,
+	buildDeferredReconstructionFieldCooperative,
 	readRawReceiverField,
 	type DeferredReconstructionResult,
 	type NeumannOptions,
@@ -32,6 +33,7 @@ import {
 	type ReconstructionMethod,
 	type SinkhornOptions,
 } from './receiver-reconstruction';
+import type { SliceClock } from '../optics/cooperative';
 import {
 	isRegisteredReceiverMesh,
 	type ReceiverCell,
@@ -837,6 +839,35 @@ export function reconstructReceiverFieldFromRaw(input: {
 			message: `Raw receiver field violates the factor-of-N invariant: ${rawScaling.issues[0] ?? 'unknown'}.`,
 		};
 	const result = buildDeferredReconstructionField(input);
+	if (!result.ok) return result;
+	const scaling = verifyReconstructedFieldScaling(input.rawField, result.field);
+	if (!scaling.ok)
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'reconstructed-field-scaling-mismatch',
+			message: `Reconstructed field violates the per-root mean invariant: ${scaling.issues[0] ?? 'unknown'}.`,
+		};
+	return { ok: true, field: result.field, scaling };
+}
+
+/**
+ * WS5/C20 cooperative deferred reconstruction with both scaling invariants verified.
+ */
+export async function reconstructReceiverFieldFromRawCooperative(
+	input: Parameters<typeof reconstructReceiverFieldFromRaw>[0],
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<DeferredReconstructionResult & { readonly scaling?: ScalingCheck }> {
+	const rawScaling = verifyRawReceiverFieldScaling(input.rawField);
+	if (!rawScaling.ok)
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'raw-field-scaling-mismatch',
+			message: `Raw receiver field violates the factor-of-N invariant: ${rawScaling.issues[0] ?? 'unknown'}.`,
+		};
+	const result = await buildDeferredReconstructionFieldCooperative(input, clock, shouldStop);
 	if (!result.ok) return result;
 	const scaling = verifyReconstructedFieldScaling(input.rawField, result.field);
 	if (!scaling.ok)
