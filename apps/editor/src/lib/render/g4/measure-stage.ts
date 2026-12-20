@@ -437,33 +437,85 @@ export function prepareAndValidateBatch(
 			}),
 		};
 	items.sort((a, b) => a.root.draw.ordinal - b.root.draw.ordinal);
-	const encodedPlanKey = encodeCanonicalStringElement(plan.planKey);
-	const planKeyHash = hashPlanKeyCached(plan.planKey);
+	const planContext = createPlanKeyDigestContext(plan.planKey);
 	return {
 		ok: true,
 		batch: {
 			ordered: items,
-			digests: items.map((entry) => compactRootDigest(entry.root, encodedPlanKey, planKeyHash)),
+			digests: items.map((entry) => compactRootDigest(entry.root, planContext)),
 			samplingLaw: planned.value.samplingLaw,
 		},
 	};
 }
 
-let cachedPlanKey: string | null = null;
-let cachedPlanKeyHash = '';
+/**
+ * Exact canonical prefix of `ClosedRootRecord.canonicalDigest`
+ * (`joinCanonicalTuple` over `g4-closed-root-digest/v1`, `launchKey`, plan key,
+ * proposal id, deposits, sinks; see `incident-history.ts`). Includes the comma
+ * that follows the version element; the launch-key element comes next.
+ */
+export const CLOSED_ROOT_DIGEST_PREFIX = `["arr",[${encodeCanonicalElement('g4-closed-root-digest/v1')},`;
 
-function hashString128(text: string): string {
+const ROTL = (x: number, r: number): number => (x << r) | (x >>> (32 - r));
+
+function fmix32(h: number): number {
+	h ^= h >>> 16;
+	h = Math.imul(h, 0x85ebca6b);
+	h ^= h >>> 13;
+	h = Math.imul(h, 0xc2b2ae35);
+	h ^= h >>> 16;
+	return h >>> 0;
+}
+
+/**
+ * 128-bit non-cryptographic fingerprint: four Murmur3-style lanes (distinct
+ * seeds and block constants) over UTF-16 code units, then the Murmur3_x86_128
+ * finalization (length fold-in, cross-lane adds, `fmix32` per lane) so every
+ * input bit avalanches into every output bit. Rendered as `<length>:<32 hex>`.
+ *
+ * Collision assumption for `CommittedIntervalRecord.rootDigests`: digests are
+ * compared only pairwise, position by position, between two commits of the
+ * *same* (source, replicate, sequence, ordinal range), never searched across a
+ * population. A false `idempotent-duplicate` therefore needs a collision for one
+ * specific pair of distinct payloads. Inputs are honest, non-adversarial
+ * canonical encodings, so we assume lane outputs behave as independent uniform
+ * 32-bit values (<= 2^-128 per compared pair; the length prefix and the
+ * per-segment structure below only reduce it further). This is not collision
+ * resistant against an adversary and must not be used for authentication.
+ */
+export function hashString128(text: string): string {
 	let h1 = 0x811c9dc5;
 	let h2 = 0x9e3779b1;
 	let h3 = 0x85ebca77;
 	let h4 = 0xc2b2ae3d;
 	for (let i = 0; i < text.length; i++) {
 		const c = text.charCodeAt(i);
-		h1 = Math.imul(h1 ^ c, 0x01000193);
-		h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
-		h3 = Math.imul(h3 ^ (c * 31 + 7), 0xc2b2ae35);
-		h4 = Math.imul(h4 ^ (c ^ (i >>> 3)), 0x27d4eb2f);
+		h1 ^= Math.imul(ROTL(Math.imul(c, 0x239b961b), 15), 0xab0e9789);
+		h1 = (Math.imul(ROTL(h1, 19), 5) + 0x561ccd1b) | 0;
+		h2 ^= Math.imul(ROTL(Math.imul(c, 0xab0e9789), 16), 0x38b34ae5);
+		h2 = (Math.imul(ROTL(h2, 17), 5) + 0x0bcaa747) | 0;
+		h3 ^= Math.imul(ROTL(Math.imul(c, 0x38b34ae5), 17), 0xa1e38b93);
+		h3 = (Math.imul(ROTL(h3, 15), 5) + 0x96cd1c35) | 0;
+		h4 ^= Math.imul(ROTL(Math.imul(c, 0xa1e38b93), 18), 0x239b961b);
+		h4 = (Math.imul(ROTL(h4, 13), 5) + 0x32ac3b17) | 0;
 	}
+	const n = text.length | 0;
+	h1 ^= n;
+	h2 ^= n;
+	h3 ^= n;
+	h4 ^= n;
+	h1 = (h1 + h2 + h3 + h4) | 0;
+	h2 = (h2 + h1) | 0;
+	h3 = (h3 + h1) | 0;
+	h4 = (h4 + h1) | 0;
+	h1 = fmix32(h1);
+	h2 = fmix32(h2);
+	h3 = fmix32(h3);
+	h4 = fmix32(h4);
+	h1 = (h1 + h2 + h3 + h4) | 0;
+	h2 = (h2 + h1) | 0;
+	h3 = (h3 + h1) | 0;
+	h4 = (h4 + h1) | 0;
 	return (
 		text.length.toString(36) +
 		':' +
@@ -474,32 +526,104 @@ function hashString128(text: string): string {
 	);
 }
 
-function hashPlanKeyCached(planKey: string): string {
-	if (cachedPlanKey === planKey) return cachedPlanKeyHash;
-	cachedPlanKey = planKey;
-	cachedPlanKeyHash = hashString128(planKey);
-	return cachedPlanKeyHash;
+/** Plan-key encoding and fingerprint, computed once per distinct plan key. */
+export type PlanKeyDigestContext = {
+	readonly planKey: string;
+	readonly encoded: string;
+	readonly hash: string;
+};
+
+let cachedPlanContext: PlanKeyDigestContext | null = null;
+
+export function createPlanKeyDigestContext(planKey: string): PlanKeyDigestContext {
+	if (cachedPlanContext?.planKey === planKey) return cachedPlanContext;
+	const encoded = encodeCanonicalStringElement(planKey);
+	cachedPlanContext = { planKey, encoded, hash: hashString128(encoded) };
+	return cachedPlanContext;
+}
+
+const BOUNDARY_SAMPLE = 64;
+
+/** Index one past the closing `"]` of a `["str","…"]` element starting at `start`, or -1. */
+function scanStringElementEnd(digest: string, start: number): number {
+	const head = '["str","';
+	if (!digest.startsWith(head, start)) return -1;
+	for (let i = start + head.length; i < digest.length; i++) {
+		const ch = digest.charCodeAt(i);
+		if (ch === 0x5c /* \ */) {
+			i += 1;
+		} else if (ch === 0x22 /* " */) {
+			return digest.charCodeAt(i + 1) === 0x5d /* ] */ ? i + 2 : -1;
+		}
+	}
+	return -1;
+}
+
+function segmentedDigest(launchElement: string, planHash: string, tail: string): string {
+	return `${planHash}|${hashString128(launchElement)}|${hashString128(tail)}`;
 }
 
 /**
- * Compact 128-bit + length fingerprint of a root's canonicalDigest so
+ * Compact 128-bit-per-segment fingerprint of a root's `canonicalDigest`, so
  * `CommittedIntervalRecord.rootDigests` retains O(1) bytes per root without
- * re-hashing the constant 100 KB+ embedded `plan.planKey` on every root.
+ * re-hashing the constant 100 KB+ embedded plan key on every root.
+ *
+ * The digest is the segment triple `<plan>|<launchKey>|<tail>` where each part is
+ * `hashString128` of the canonical launch-key element, the canonical plan-key
+ * element and everything after the plan-key element's trailing comma (proposal,
+ * deposits, sinks). Two derivations produce the identical result:
+ *
+ * - fast path: the plan-key hash is cached and the segment boundaries are
+ *   *validated*, not assumed: exact prefix, exact launch-key element, comma, the
+ *   plan-key element's first and last {@link BOUNDARY_SAMPLE} characters at the
+ *   expected offsets, `root.planKey === ctx.planKey` (the full plan key is bound
+ *   by the reservation/plan admission), and a following comma;
+ * - fallback: when any check fails the digest is segmented by an escape-aware
+ *   scan (O(plan key), no cache). A digest that is not a closed-root tuple at
+ *   all is hashed whole under a `raw:` tag, which cannot collide with a triple.
  */
-function compactRootDigest(
-	root: ClosedRootRecord,
-	encodedPlanKey: string,
-	planKeyHash: string,
+export function compactRootDigest(
+	root: Pick<ClosedRootRecord, 'canonicalDigest' | 'launchKey' | 'planKey'>,
+	plan: PlanKeyDigestContext,
 ): string {
 	const digest = root.canonicalDigest;
-	// Layout from incident-history.ts:
-	// `["arr",[["str","g4-closed-root-digest/v1"],<launchKey>,<encodedPlanKey>,<tail>`
-	const headerLen = 44 + encodeCanonicalElement(root.launchKey).length + 1;
-	const tailStart = headerLen + encodedPlanKey.length;
-	if (tailStart < digest.length) {
-		return `${planKeyHash}|${hashString128(root.launchKey)}|${hashString128(digest.slice(tailStart))}`;
+	const launchElement = encodeCanonicalElement(root.launchKey);
+	const planStart = CLOSED_ROOT_DIGEST_PREFIX.length + launchElement.length + 1;
+	const tailStart = planStart + plan.encoded.length + 1;
+	const enc = plan.encoded;
+	const sample = Math.min(BOUNDARY_SAMPLE, enc.length);
+	if (
+		root.planKey === plan.planKey &&
+		tailStart <= digest.length &&
+		digest.startsWith(CLOSED_ROOT_DIGEST_PREFIX) &&
+		digest.startsWith(launchElement, CLOSED_ROOT_DIGEST_PREFIX.length) &&
+		digest.charCodeAt(planStart - 1) === 0x2c &&
+		digest.startsWith(enc.slice(0, sample), planStart) &&
+		digest.startsWith(enc.slice(enc.length - sample), tailStart - 1 - sample) &&
+		digest.charCodeAt(tailStart - 1) === 0x2c
+	) {
+		return segmentedDigest(launchElement, plan.hash, digest.slice(tailStart));
 	}
-	return hashString128(digest);
+	return compactRootDigestFromText(digest);
+}
+
+/** Cache-free segmentation of a canonical digest string (the fallback and test oracle). */
+export function compactRootDigestFromText(digest: string): string {
+	const launchStart = CLOSED_ROOT_DIGEST_PREFIX.length;
+	if (digest.startsWith(CLOSED_ROOT_DIGEST_PREFIX)) {
+		const launchEnd = scanStringElementEnd(digest, launchStart);
+		if (launchEnd > 0 && digest.charCodeAt(launchEnd) === 0x2c) {
+			const planEnd = scanStringElementEnd(digest, launchEnd + 1);
+			if (planEnd > 0 && digest.charCodeAt(planEnd) === 0x2c) {
+				return segmentedDigest(
+					digest.slice(launchStart, launchEnd),
+					hashString128(digest.slice(launchEnd + 1, planEnd)),
+					digest.slice(planEnd + 1),
+				);
+			}
+		}
+	}
+	return `raw:${hashString128(digest)}`;
 }
 
 export function checkIntervalConflict(

@@ -943,7 +943,7 @@ export async function produceCaustic(
 			if (cached.coarsened) labels.add('receiver-coarsened');
 		} else {
 			for (let size = budget.cellSizeM; size <= patchSizeM * (1 + 1e-9); size *= 2) {
-				sliceClock.beginUnit();
+				sliceClock.beginUnit('receiver-geometry');
 				const attempt = await buildV1ReceiverGeometryCooperative(
 					{
 						scene,
@@ -996,7 +996,24 @@ export async function produceCaustic(
 			const exactFieldBytes = leaves.length * 3 * 8 * 2;
 			const exactPeak =
 				incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
-			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak })) {
+			// Carry the measured receiver/store/scratch sizes into every later phase so
+			// `advancePhase` charges exact budgets, never the stale preflight estimate.
+			const exactForward = incrementalReceiverBytes + exactStoreBytes;
+			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
+			if (
+				!timelineLease.trueUp(
+					{ gpu: 0, cpu: exactPeak },
+					{
+						phaseTable: [
+							{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } },
+							{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak } },
+							{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
+							{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
+							{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
+						],
+					},
+				)
+			) {
 				labels.add('capacity-admission-refused');
 				const refusal = sharedCapacity.stats().lastRefusal;
 				return refuse(
@@ -1098,7 +1115,7 @@ export async function produceCaustic(
 					if (halted()) return cancelled();
 					const count = Math.min(adaptiveSlice, budget.rootsPerReplicate - first);
 					const sliceStarted = performance.now();
-					sliceClock.beginUnit();
+					sliceClock.beginUnit('forward-transport');
 					const bounds = computeForwardRangeMemoryBoundsForStore({
 						store: store!,
 						transport,
@@ -1169,7 +1186,7 @@ export async function produceCaustic(
 			readRawMeasure: (request) => live.readRawMeasure(request),
 			readDomainIntegral: (request) => live.readDomainIntegral(request),
 		};
-		sliceClock.beginUnit();
+		sliceClock.beginUnit('raw-field');
 		const raw = await resolveRawReceiverFieldFromReaderCooperative(
 			{
 				reader,
@@ -1185,7 +1202,7 @@ export async function produceCaustic(
 		sliceClock.endUnit();
 		if (!raw.ok && raw.reason === 'cancelled') return cancelled();
 		if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
-		sliceClock.beginUnit();
+		sliceClock.beginUnit('bandwidth-plan');
 		const sharedBandwidthPlan = await createDefaultBandwidthPlanCooperative(
 			mesh,
 			{},
@@ -1194,7 +1211,7 @@ export async function produceCaustic(
 		);
 		sliceClock.endUnit();
 		if (!sharedBandwidthPlan) return cancelled();
-		sliceClock.beginUnit();
+		sliceClock.beginUnit('identity-reconstruction');
 		const identityField = await reconstructReceiverFieldFromRawCooperative(
 			{
 				mesh,
@@ -1211,7 +1228,7 @@ export async function produceCaustic(
 		if (!identityField.ok) return refuse('withheld', `identity-${identityField.reason}`);
 		await yieldTask();
 		if (halted()) return cancelled();
-		sliceClock.beginUnit();
+		sliceClock.beginUnit('neumann-reconstruction');
 		const neumann = await reconstructReceiverFieldFromRawCooperative(
 			{
 				mesh,
@@ -1354,7 +1371,7 @@ export async function produceCaustic(
 			}
 			const set = d1.patches(epoch, sourcesKey);
 			if (!set) return { status: 'superseded', epoch, reason: 'd1-superseded' };
-			sliceClock.beginUnit();
+			sliceClock.beginUnit('rhs');
 			const rhs = await buildCausticQOnlyRhsCooperative(
 				{
 					mesh,

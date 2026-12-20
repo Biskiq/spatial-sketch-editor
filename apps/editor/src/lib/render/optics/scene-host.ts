@@ -48,6 +48,9 @@ import {
 	SCENE_RECIPES,
 	type CausticGenerationInput,
 	type CausticInput,
+	type CausticStatusInput,
+	type CausticWorkerExit,
+	type CausticWorkerStatus,
 	type DiffuseInput,
 	type QueryInput,
 	type SceneContent,
@@ -84,6 +87,10 @@ function emit(context: BoundedProductContext, value: unknown, final: boolean): b
 }
 
 const yieldTask = yieldCooperative;
+
+/** Cross-thread comparable instant (`timeOrigin + now`), in epoch milliseconds. */
+const workerEpochMs = (): number => performance.timeOrigin + performance.now();
+const CAUSTIC_RECENT_EXITS = 16;
 
 function input<T>(context: BoundedProductContext): T {
 	if (context.input === undefined) throw new Error('missing-product-input');
@@ -137,8 +144,51 @@ export function createSceneHost(
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
 	});
 	/** The running G4 caustic update (one at a time; a newer one stops it). */
-	let causticRunning: { id: number; stopped: boolean; settled: Promise<void> } | null = null;
+	type CausticToken = {
+		id: number;
+		stopped: boolean;
+		stopObservedAtMs: number | null;
+		settled: Promise<void>;
+	};
+	let causticRunning: CausticToken | null = null;
 	let causticResident = 0;
+	/** Worker-side `produceCaustic` lifecycle telemetry (qualification; never behaviour). */
+	let causticActive: {
+		tokenId: number;
+		epoch: Epoch;
+		startedAtMs: number;
+		token: CausticToken;
+	} | null = null;
+	let causticLastExit: CausticWorkerExit | null = null;
+	let causticExits = 0;
+	/** Bounded history so a poller cannot miss an exit overwritten by later jobs. */
+	const causticRecentExits: CausticWorkerExit[] = [];
+	const stopCausticToken = (token: CausticToken): void => {
+		if (!token.stopped) token.stopObservedAtMs ??= workerEpochMs();
+		token.stopped = true;
+	};
+	const jobScratchNow = (): { gpu: number; cpu: number } => {
+		const bytes = capacity.stats().byClass['job-scratch'];
+		return { gpu: bytes.gpu, cpu: bytes.cpu };
+	};
+	function causticStatus(): CausticWorkerStatus {
+		return {
+			active:
+				causticActive === null
+					? null
+					: {
+							tokenId: causticActive.tokenId,
+							epoch: causticActive.epoch,
+							startedAtMs: causticActive.startedAtMs,
+							stopObservedAtMs: causticActive.token.stopObservedAtMs,
+						},
+			jobScratch: jobScratchNow(),
+			lastExit: causticLastExit,
+			recentExits: causticRecentExits.slice(),
+			exits: causticExits,
+			sampledAtMs: workerEpochMs(),
+		};
+	}
 
 	async function integrateSnapshot({ snapshot, buffers, signal }: BoundedSnapshotIntegration) {
 		if (snapshot.manifest.version !== SCENE_MANIFEST_VERSION)
@@ -170,7 +220,7 @@ export function createSceneHost(
 		// Commit: nothing below observes the abandonment signal.
 		diffuse.interrupt();
 		trace.interrupt();
-		if (causticRunning) causticRunning.stopped = true;
+		if (causticRunning) stopCausticToken(causticRunning);
 		const result = scene.install(
 			{ ...content.update, meshes: [] },
 			{ keys: content.meshes.map((mesh) => mesh.key) },
@@ -282,18 +332,19 @@ export function createSceneHost(
 		syncExternalCapacity(capacitySync);
 		const previous = causticRunning;
 		if (previous) {
-			previous.stopped = true;
+			stopCausticToken(previous);
 			diffuse.cancel(previous.id);
 		}
 		let settle!: () => void;
-		const token = {
+		const token: CausticToken = {
 			id: context.token.id,
 			stopped: false,
+			stopObservedAtMs: null,
 			settled: new Promise<void>((resolve) => (settle = resolve)),
 		};
 		causticRunning = token;
 		const stop = () => {
-			token.stopped = true;
+			stopCausticToken(token);
 			diffuse.cancel(token.id);
 		};
 		context.signal.addEventListener('abort', stop, { once: true });
@@ -310,6 +361,7 @@ export function createSceneHost(
 			causticResident += 1;
 			observers.onCausticResidency?.(causticResident);
 			let produced: CausticOutcome;
+			causticActive = { tokenId: token.id, epoch, startedAtMs: workerEpochMs(), token };
 			try {
 				produced = await produceCaustic(
 					scene,
@@ -330,6 +382,22 @@ export function createSceneHost(
 					detail: error instanceof Error ? error.message : String(error),
 				};
 			} finally {
+				// `produceCaustic` has returned (its `finally` released the job-scratch
+				// lease); a replacement job cannot start until `token.settled`.
+				const exitedAtMs = workerEpochMs();
+				causticExits += 1;
+				causticLastExit = {
+					serial: causticExits,
+					tokenId: token.id,
+					epoch,
+					aborted: token.stopped || context.signal.aborted,
+					stopObservedAtMs: token.stopObservedAtMs ?? (context.signal.aborted ? exitedAtMs : null),
+					producerExitedAtMs: exitedAtMs,
+					jobScratchAtExit: jobScratchNow(),
+				};
+				causticRecentExits.push(causticLastExit);
+				if (causticRecentExits.length > CAUSTIC_RECENT_EXITS) causticRecentExits.shift();
+				causticActive = null;
 				causticResident -= 1;
 				observers.onCausticResidency?.(causticResident);
 			}
@@ -447,6 +515,12 @@ export function createSceneHost(
 		);
 	}
 
+	/** Lightweight worker-side caustic lifecycle/scratch status (no solver work). */
+	async function causticStatusProduct(context: BoundedProductContext): Promise<void> {
+		input<CausticStatusInput>(context);
+		emit(context, { status: causticStatus() }, true);
+	}
+
 	const recipes: Record<string, (context: BoundedProductContext) => Promise<void>> = {
 		[SCENE_RECIPES.query.name]: query,
 		[SCENE_RECIPES.solidTable.name]: solidTable,
@@ -454,6 +528,7 @@ export function createSceneHost(
 		[SCENE_RECIPES.trace.name]: traceProduct,
 		[SCENE_RECIPES.caustic.name]: causticProduct,
 		[SCENE_RECIPES.causticGeneration.name]: causticGenerationProduct,
+		[SCENE_RECIPES.causticStatus.name]: causticStatusProduct,
 	};
 
 	async function requestProduct(context: BoundedProductContext): Promise<void> {
@@ -491,6 +566,8 @@ export function createSceneHost(
 		scene,
 		generations,
 		capacity,
+		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
+		causticStatus,
 	} as const;
 }
 

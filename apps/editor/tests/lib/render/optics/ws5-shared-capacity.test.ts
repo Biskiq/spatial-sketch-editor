@@ -176,6 +176,103 @@ describe('WS5 · shared capacity ledger, residency classes & UMA cap', () => {
 		expect(capacity.stats().unified.used).toBe(0);
 	});
 
+	it('preserves the trued-up phase budget across advancePhase (explicit phase table)', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 10_000 });
+		const admitted = capacity.admitTimeline('trueup-table', [
+			{ name: 'receivers', bytes: { gpu: 0, cpu: 100 }, residencyClass: 'job-scratch' },
+			{ name: 'forward', bytes: { gpu: 0, cpu: 500 }, residencyClass: 'job-scratch' },
+			{ name: 'reconstruction', bytes: { gpu: 0, cpu: 900 }, residencyClass: 'job-scratch' },
+		]);
+		expect(admitted.ok).toBe(true);
+		if (!admitted.ok) return;
+		const { lease } = admitted;
+		// Receiver build came in smaller than preflight: exact budgets are 200/300.
+		expect(
+			lease.trueUp(
+				{ gpu: 0, cpu: 300 },
+				{
+					phaseTable: [
+						{ name: 'forward', bytes: { gpu: 0, cpu: 200 } },
+						{ name: 'reconstruction', bytes: { gpu: 0, cpu: 300 } },
+					],
+				},
+			),
+		).toBe(true);
+		expect(capacity.stats().byClass['job-scratch'].cpu).toBe(300);
+		expect(lease.advancePhase('forward')).toBe(true);
+		expect(lease.bytes().cpu).toBe(200); // never the stale 500
+		expect(capacity.stats().byClass['job-scratch'].cpu).toBe(200);
+		expect(lease.advancePhase('reconstruction')).toBe(true);
+		expect(lease.bytes().cpu).toBe(300); // never the stale 900
+		lease.release();
+		expect(capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+		expect(capacity.stats().unified.used).toBe(0);
+	});
+
+	it('scales remaining phases by the measured/preflight ratio when no table is given', () => {
+		const capacity = createOpticalCapacity({ gpu: 1000, cpu: 10_000 });
+		const admitted = capacity.admitTimeline('trueup-scale', [
+			{ name: 'receivers', bytes: { gpu: 10, cpu: 100 }, residencyClass: 'job-scratch' },
+			{ name: 'forward', bytes: { gpu: 0, cpu: 500 }, residencyClass: 'job-scratch' },
+			{ name: 'reconstruction', bytes: { gpu: 40, cpu: 900 }, residencyClass: 'job-scratch' },
+		]);
+		expect(admitted.ok).toBe(true);
+		if (!admitted.ok) return;
+		const { lease } = admitted;
+		expect(lease.trueUp({ gpu: 20, cpu: 50 })).toBe(true); // gpu x2, cpu x0.5
+		expect(lease.advancePhase('forward')).toBe(true);
+		expect(lease.bytes()).toEqual({ gpu: 0, cpu: 250 });
+		expect(lease.advancePhase('reconstruction')).toBe(true);
+		expect(lease.bytes()).toEqual({ gpu: 80, cpu: 450 });
+		expect(lease.advancePhase('receivers')).toBe(true);
+		expect(lease.bytes()).toEqual({ gpu: 20, cpu: 50 }); // current phase entry == measurement
+		lease.release();
+		expect(capacity.stats().unified.used).toBe(0);
+	});
+
+	it('rejects a true-up phase table naming an undeclared phase without mutating the lease', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 1000 });
+		const admitted = capacity.admitTimeline('trueup-bad', [
+			{ name: 'receivers', bytes: { gpu: 0, cpu: 100 }, residencyClass: 'job-scratch' },
+			{ name: 'forward', bytes: { gpu: 0, cpu: 200 }, residencyClass: 'job-scratch' },
+		]);
+		expect(admitted.ok).toBe(true);
+		if (!admitted.ok) return;
+		expect(() =>
+			admitted.lease.trueUp(
+				{ gpu: 0, cpu: 50 },
+				{ phaseTable: [{ name: 'nope', bytes: { gpu: 0, cpu: 1 } }] },
+			),
+		).toThrow(RangeError);
+		expect(admitted.lease.bytes().cpu).toBe(100);
+		admitted.lease.advancePhase('forward');
+		expect(admitted.lease.bytes().cpu).toBe(200);
+		admitted.lease.release();
+	});
+
+	it('releases a trued-up lease cleanly when the job is aborted mid-timeline', () => {
+		const capacity = createOpticalCapacity({ gpu: 0, cpu: 10_000 });
+		const admitted = capacity.admitTimeline('trueup-abort', [
+			{ name: 'receivers', bytes: { gpu: 0, cpu: 100 }, residencyClass: 'job-scratch' },
+			{ name: 'forward', bytes: { gpu: 0, cpu: 500 }, residencyClass: 'job-scratch' },
+		]);
+		expect(admitted.ok).toBe(true);
+		if (!admitted.ok) return;
+		const { lease } = admitted;
+		lease.trueUp(
+			{ gpu: 0, cpu: 120 },
+			{ phaseTable: [{ name: 'forward', bytes: { gpu: 0, cpu: 150 } }] },
+		);
+		lease.advancePhase('forward');
+		expect(capacity.stats().byClass['job-scratch'].cpu).toBe(150);
+		lease.release(); // abort path
+		expect(lease.released()).toBe(true);
+		expect(lease.advancePhase('receivers')).toBe(false);
+		expect(lease.trueUp({ gpu: 0, cpu: 1 })).toBe(false);
+		expect(capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+		expect(capacity.stats().unified.used).toBe(0);
+	});
+
 	it('charges cached receiver geometry once as reproducible-cache and releases on eviction or invalidation', () => {
 		const capacity = createOpticalCapacity({ gpu: 0, cpu: 1000 });
 		const scene = new OpticalScene();

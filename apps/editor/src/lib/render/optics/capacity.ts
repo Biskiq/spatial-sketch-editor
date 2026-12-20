@@ -76,6 +76,11 @@ export type CapacityTimelinePhase = {
 	readonly residencyClass?: CapacityResidencyClass;
 };
 
+export type CapacityTrueUpOptions = {
+	/** Exact post-measurement bytes per declared phase, replacing the preflight estimate. */
+	readonly phaseTable?: readonly { readonly name: string; readonly bytes: CapacityBytes }[];
+};
+
 export type CapacityTimelineAdmission =
 	| {
 			readonly ok: true;
@@ -96,8 +101,20 @@ export type CapacityTimelineLease = {
 	readonly released: () => boolean;
 	/** Advance to a declared phase; updates charged bytes and checks limits. */
 	advancePhase(phaseName: string): boolean;
-	/** True up the current phase charge to measured bytes (may record an overrun). */
-	trueUp(measured: CapacityBytes): boolean;
+	/**
+	 * True up the current charge to measured bytes (may record an overrun) and
+	 * carry that measurement into every later phase, so a following
+	 * `advancePhase` never reverts the charge to the stale preflight estimate.
+	 *
+	 * - With `options.phaseTable`: each named (declared) phase is replaced by the
+	 *   caller's exact post-measurement bytes (e.g. after a receiver build). An
+	 *   undeclared name throws `RangeError` without changing any state.
+	 * - Without it: every other declared phase is scaled by
+	 *   `measured / preflight(currentPhase)` per resource (a resource whose
+	 *   preflight baseline is zero is left unchanged), and the current phase's
+	 *   entry becomes `measured`.
+	 */
+	trueUp(measured: CapacityBytes, options?: CapacityTrueUpOptions): boolean;
 	/**
 	 * Transition the timeline lease to its final committed residency footprint and
 	 * class (e.g. releasing transient scratch after publish).
@@ -641,7 +658,9 @@ export function createOpticalCapacity(
 		charge(entry, first.bytes, initialClass);
 		let currentPhaseName = first.name;
 		let released = false;
-		const phaseByName = new Map(timeline.map((p) => [p.name, p]));
+		// Mutable post-true-up table: preflight estimates until `trueUp` records
+		// measured bytes, so `advancePhase` never reverts to stale estimates.
+		const phaseByName = new Map<string, CapacityTimelinePhase>(timeline.map((p) => [p.name, p]));
 
 		emit({
 			kind: 'timeline-admit',
@@ -681,8 +700,19 @@ export function createOpticalCapacity(
 				});
 				return ok;
 			},
-			trueUp(measured) {
+			trueUp(measured, options) {
 				if (released || !valid(measured)) return false;
+				const table = options?.phaseTable;
+				if (table) {
+					for (const row of table) {
+						if (!phaseByName.has(row.name))
+							throw new RangeError(`capacity true-up names undeclared phase "${row.name}"`);
+						if (!valid(row.bytes))
+							throw new RangeError(
+								`capacity true-up phase "${row.name}" bytes must be finite and non-negative`,
+							);
+					}
+				}
 				const deltaGpu = measured.gpu - entry.gpu;
 				const deltaCpu = measured.cpu - entry.cpu;
 				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu);
@@ -691,6 +721,25 @@ export function createOpticalCapacity(
 					lastRefusal = makeRefusal(currentPhaseName, owner, deltaGpu, deltaCpu, 0, 0);
 				}
 				charge(entry, measured);
+				if (table) {
+					for (const row of table)
+						phaseByName.set(row.name, { ...phaseByName.get(row.name)!, bytes: row.bytes });
+				} else {
+					const base = phaseByName.get(currentPhaseName)!.bytes;
+					const scaleGpu = base.gpu > 0 ? measured.gpu / base.gpu : 1;
+					const scaleCpu = base.cpu > 0 ? measured.cpu / base.cpu : 1;
+					for (const [name, phase] of phaseByName) {
+						phaseByName.set(
+							name,
+							name === currentPhaseName
+								? { ...phase, bytes: measured }
+								: {
+										...phase,
+										bytes: { gpu: phase.bytes.gpu * scaleGpu, cpu: phase.bytes.cpu * scaleCpu },
+									},
+						);
+					}
+				}
 				emit({
 					kind: 'commit',
 					owner,

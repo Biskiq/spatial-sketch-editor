@@ -9,6 +9,8 @@
 import { mount } from 'svelte';
 import * as control from '../g4-stage-6b/control';
 import Ws5MountedExhibition from './Ws5MountedExhibition.svelte';
+import { measureWorkerCancellation, type CancellationLatencyOptions } from './cancellation-latency';
+import type { CausticWorkerStatus } from '../../../src/lib/render/optics/scene-recipes';
 
 const backend = new URLSearchParams(location.search).get('backend') ?? 'webgpu';
 const requestedGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
@@ -84,11 +86,39 @@ function runWorkerYieldBench(
 	});
 }
 
+type WorldQualification = {
+	readonly stage?: { readonly causticWorkerStatus?: () => Promise<CausticWorkerStatus | null> };
+};
+
+/**
+ * Real worker cancellation-to-scratch-release latency: arm on a Stage caustic
+ * job holding worker `job-scratch`, supersede it with a prepared swap, and
+ * confirm via the worker's own exit sample (not main-thread residency).
+ */
+function measureCancellation(swapIndex: number, options?: CancellationLatencyOptions) {
+	const world = () =>
+		(window as unknown as { __biskiqWorldQualification?: WorldQualification })
+			.__biskiqWorldQualification;
+	return measureWorkerCancellation(
+		{
+			now: () => performance.now(),
+			epochNow: () => performance.timeOrigin + performance.now(),
+			sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+			queryStatus: async () => (await world()?.stage?.causticWorkerStatus?.()) ?? null,
+			trigger: () => {
+				exports.swapPrepared(swapIndex);
+			},
+		},
+		options,
+	);
+}
+
 Object.assign(window, {
 	g4Backend: backend,
 	g4RequestedGpuPresent: requestedGpu,
 	g4Control: control,
 	g4Ws5WorkerYieldBench: runWorkerYieldBench,
+	g4Ws5Cancellation: measureCancellation,
 	g4Exhibition: {
 		load: (options?: Record<string, unknown>) => exports.load(options),
 		setPose: (pose: Parameters<AppExports['setPose']>[0]) => exports.setPose(pose),

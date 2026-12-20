@@ -9,17 +9,43 @@
  */
 import { yieldCooperative } from './yield';
 
+/**
+ * One wall-clock slice that exceeded the watchdog, with enough context to
+ * attribute it (WS5 qualification): the work phase it ran in, absolute worker
+ * time (`timeOrigin + now`, comparable to Chrome trace GC events), and the JS
+ * heap delta across the slice (`null` where `performance.memory` is absent). A
+ * negative delta means a collection ran inside the slice.
+ */
+export type SliceBreach = {
+	/** 1-based breach serial within this clock. */
+	readonly serial: number;
+	readonly phase: string | null;
+	readonly elapsedMs: number;
+	readonly startedAtMs: number;
+	readonly endedAtMs: number;
+	readonly heapUsedBeforeBytes: number | null;
+	readonly heapUsedAfterBytes: number | null;
+};
+
+/** Cap on retained breach records (the count itself is never capped). */
+export const SLICE_BREACH_RECORD_LIMIT = 64;
+
 export type SliceClockStats = {
 	readonly longestUnitMs: number;
 	readonly sliceCount: number;
 	readonly yieldCount: number;
 	readonly watchdogBreaches: number;
 	readonly totalWorkMs: number;
+	/** First `SLICE_BREACH_RECORD_LIMIT` watchdog breaches, in order. */
+	readonly breaches: readonly SliceBreach[];
 };
 
 export type SliceClock = {
-	/** Mark the start of a synchronous work slice (closing any prior active slice). */
-	beginUnit(): void;
+	/**
+	 * Mark the start of a synchronous work slice (closing any prior active slice).
+	 * `phase` labels this and following slices until the next labelled call.
+	 */
+	beginUnit(phase?: string): void;
 	/** Explicitly close the current synchronous work slice and record its duration. */
 	endUnit(): void;
 	/** True when elapsed work since `beginUnit()` reached `softBudgetMs`. */
@@ -59,6 +85,23 @@ export function createSliceClock(
 	let yieldCount = 0;
 	let watchdogBreaches = 0;
 	let totalWorkMs = 0;
+	let phase: string | null = null;
+	let unitStartHeap: number | null = null;
+	let unitStartEpochMs = 0;
+	const breaches: SliceBreach[] = [];
+	const heapUsed = (): number | null => {
+		const memory = (globalThis as { performance?: { memory?: { usedJSHeapSize?: number } } })
+			.performance?.memory;
+		return typeof memory?.usedJSHeapSize === 'number' ? memory.usedJSHeapSize : null;
+	};
+	const epochMs = (): number =>
+		typeof performance !== 'undefined' ? performance.timeOrigin + performance.now() : Date.now();
+	const openUnit = () => {
+		unitStart = now();
+		active = true;
+		unitStartHeap = heapUsed();
+		unitStartEpochMs = epochMs();
+	};
 
 	const closeUnit = () => {
 		if (!active) return;
@@ -67,7 +110,20 @@ export function createSliceClock(
 		totalWorkMs += elapsed;
 		sliceCount += 1;
 		if (elapsed > longestUnitMs) longestUnitMs = elapsed;
-		if (elapsed > watchdogMs) watchdogBreaches += 1;
+		if (elapsed > watchdogMs) {
+			watchdogBreaches += 1;
+			if (breaches.length < SLICE_BREACH_RECORD_LIMIT) {
+				breaches.push({
+					serial: watchdogBreaches,
+					phase,
+					elapsedMs: elapsed,
+					startedAtMs: unitStartEpochMs,
+					endedAtMs: epochMs(),
+					heapUsedBeforeBytes: unitStartHeap,
+					heapUsedAfterBytes: heapUsed(),
+				});
+			}
+		}
 	};
 
 	const snapshot = (): SliceClockStats => ({
@@ -76,13 +132,14 @@ export function createSliceClock(
 		yieldCount,
 		watchdogBreaches,
 		totalWorkMs,
+		breaches: breaches.slice(),
 	});
 
 	return {
-		beginUnit() {
+		beginUnit(label) {
 			if (active) closeUnit();
-			unitStart = now();
-			active = true;
+			if (label !== undefined) phase = label;
+			openUnit();
 		},
 		endUnit() {
 			closeUnit();
@@ -99,8 +156,7 @@ export function createSliceClock(
 				closeUnit();
 				yieldCount += 1;
 				await yieldTask();
-				unitStart = now();
-				active = true;
+				openUnit();
 				if (shouldStop?.()) {
 					closeUnit();
 					return false;

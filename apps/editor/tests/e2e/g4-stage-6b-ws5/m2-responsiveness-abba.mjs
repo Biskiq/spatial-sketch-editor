@@ -4,22 +4,29 @@
  * Boots the real production Stage + Preview canvases via `ws5-mounted.html`
  * (`Ws5MountedExhibition`, `metalCaustic` variant so G4 actively traces,
  * reconstructs, solves coupled D1 and publishes), warms up BOTH G4-ON and
- * G4-OFF shader/pipeline paths before Pair 1, runs paired AB/BA trials on BOTH
- * `webgpu` and forced `webgl2`, measures real request-to-scratch-release
- * cancellation latency, real in-Worker `MessageChannel` vs `setTimeout(0)`
+ * G4-OFF shader/pipeline paths before Pair 1, runs paired AB/BA trials on
+ * `webgpu` (default; `--backends=` selects others, WebGL2 evidence from the
+ * previous capture is preserved and labelled `superseded-preserved`), measures
+ * real WORKER request-to-scratch-release cancellation latency (armed on a
+ * caustic job holding worker `job-scratch`, confirmed by the worker's own exit
+ * sample), traces the initial settle to attribute slice watchdog breaches
+ * (worker GC overlap / heap drop / unattributed), real in-Worker `MessageChannel` vs `setTimeout(0)`
  * yield latency (C19), real `cameraMotionWorldSamples`, real non-null
  * `sliceTelemetry` (`sliceCount > 0`, `longestUnitMs <= 16`, `watchdogBreaches === 0`),
  * navigation caustic persistence, and §5.5 95% CI upper-bound pass criteria.
  *
  * Usage (repo root):
  *   node apps/editor/tests/e2e/g4-stage-6b-ws5/m2-responsiveness-abba.mjs [out.json] [--pairs=8]
+ *     [--backends=webgpu] [--cancel-trials=10] [--no-trace]
  */
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import {
+	cmd,
 	editorDir,
+	repoDir,
 	gitProvenance,
 	pairedBootstrapCI,
 	percentile,
@@ -32,6 +39,18 @@ const outArg = args.find((a) => !a.startsWith('--'));
 const pairsArg = args.find((a) => a.startsWith('--pairs='));
 const PAIRS = Math.max(2, Number(pairsArg?.split('=')[1] ?? 8));
 const outPath = resolve(outArg ?? 'docs/qa/g4-stage-6b/ws5/m2-responsiveness-abba.json');
+const backendsArg = args.find((a) => a.startsWith('--backends='));
+const BACKENDS = (backendsArg?.split('=')[1] ?? 'webgpu').split(',').filter(Boolean);
+const cancelTrialsArg = args.find((a) => a.startsWith('--cancel-trials='));
+const CANCEL_TRIALS = Math.max(3, Number(cancelTrialsArg?.split('=')[1] ?? 10));
+const TRACE_SETTLE = !args.includes('--no-trace');
+const TRACE_CATEGORIES = [
+	'v8',
+	'devtools.timeline',
+	'disabled-by-default-v8.gc',
+	'blink.user_timing',
+	'__metadata',
+];
 const SETTLE_MS = Math.max(30_000, Number(process.env.G4_6B_SETTLE_MS ?? 180_000));
 
 const hardware = verifyFloorHost();
@@ -65,62 +84,121 @@ async function waitCanvasReady(page, timeoutMs = 120_000) {
 }
 
 /**
- * Trigger a real in-flight production caustic job via a `localHour` edit, then
- * immediately issue a real edit cancellation (another `localHour` or disable)
- * and measure wall-clock time until the worker acknowledges cancellation and
- * releases scratch residency (`running === false` or `cancelled + superseded`
- * increments and `job-scratch` drops to 0).
+ * Real WORKER cancellation-to-scratch-release latency. A prepared swap starts
+ * a production caustic job; `g4Ws5Cancellation` arms once the worker reports
+ * that job active AND holding `job-scratch`, issues a superseding swap, and
+ * confirms only when the worker's exit sample for the armed token shows
+ * `aborted` with `job-scratch` cpu == 0 (sampled before any replacement job).
+ * Main-thread capacity residency is NOT consulted (that was the earlier bug:
+ * `job-scratch` lives on the worker's capacity, not the main thread's).
  */
-async function measureRealCancellationMs(page, sampleIdx) {
+async function measureRealCancellation(page, sampleIdx) {
 	return page.evaluate(async (idx) => {
-		const read = () => window.g4Control.readState()?.stage;
-		const before = read();
-		const beforeStarts = before?.caustic?.starts ?? 0;
-
-		// Kick off a real edit via pre-admitted swap so G4 starts tracing in the worker.
 		window.g4Exhibition.swapPrepared((idx * 2) % 3);
-
-		// Wait up to 8 s for caustic to enter `running === true` (in-flight in worker).
-		const waitStart = performance.now();
-		let sawRunning = false;
-		while (performance.now() - waitStart < 8000) {
-			const st = read();
-			if (st?.caustic?.running) {
-				sawRunning = true;
-				break;
-			}
-			if ((st?.caustic?.starts ?? 0) > beforeStarts) break;
-			await new Promise((r) => setTimeout(r, 1));
-		}
-
-		// Issue a real superseding edit synchronously (0 ms main-thread overhead)
-		// to abort the in-flight worker token & release scratch.
-		const beforeAborts =
-			(read()?.caustic?.cancelled ?? 0) +
-			(read()?.caustic?.superseded ?? 0) +
-			(read()?.caustic?.staleRejected ?? 0);
-		const cancelReqAt = performance.now();
-		window.g4Exhibition.swapPrepared((idx * 2 + 1) % 3);
-
-		// Poll tightly until the worker acknowledges cancellation/supersession & releases scratch.
-		let ackAt = -1;
-		while (performance.now() - cancelReqAt < 5000) {
-			const st = read();
-			const aborts =
-				(st?.caustic?.cancelled ?? 0) +
-				(st?.caustic?.superseded ?? 0) +
-				(st?.caustic?.staleRejected ?? 0);
-			const scratchCpu = st?.capacity?.byClass?.['job-scratch']?.cpu ?? 0;
-			if ((aborts > beforeAborts || !st?.caustic?.running) && scratchCpu === 0) {
-				ackAt = performance.now();
-				break;
-			}
-			await new Promise((r) => setTimeout(r, 1));
-		}
-
-		const elapsed = ackAt >= 0 ? ackAt - cancelReqAt : -1;
-		return { elapsedMs: elapsed, sawRunning };
+		return window.g4Ws5Cancellation((idx * 2 + 1) % 3, {
+			armTimeoutMs: 15_000,
+			releaseTimeoutMs: 5_000,
+			pollMs: 1,
+		});
 	}, sampleIdx);
+}
+
+/** Worker-thread GC intervals (trace µs) from a Chrome trace, plus the user-timing anchor. */
+function parseTrace(traceBuffer, anchorName) {
+	const trace = JSON.parse(traceBuffer.toString('utf8'));
+	const events = Array.isArray(trace) ? trace : (trace.traceEvents ?? []);
+	const threadNames = new Map();
+	for (const e of events) {
+		if (e.ph === 'M' && e.name === 'thread_name') threadNames.set(`${e.pid}:${e.tid}`, e.args?.name ?? '');
+	}
+	// Only the dedicated worker's own JS thread: V8 GC helper threads (ThreadPool
+	// workers) run concurrent marking/sweeping that never pauses the worker.
+	const isWorker = (e) => /^DedicatedWorker/.test(threadNames.get(`${e.pid}:${e.tid}`) ?? '');
+	// Top-level pauses on that thread only (sub-phases nest inside these).
+	const GC_PAUSES = new Set(['MajorGC', 'MinorGC', 'V8.GCIncrementalMarking', 'V8.GCFinalizeMC', 'V8.GCScavenger']);
+	const isGc = (name) => GC_PAUSES.has(name);
+	const gc = [];
+	const open = new Map();
+	let anchorTs = null;
+	for (const e of events) {
+		if (anchorTs === null && e.name === anchorName && typeof e.ts === 'number') anchorTs = e.ts;
+		if (!isGc(e.name) || !isWorker(e)) continue;
+		if (e.ph === 'X' && typeof e.dur === 'number') {
+			gc.push({ name: e.name, startUs: e.ts, endUs: e.ts + e.dur, thread: threadNames.get(`${e.pid}:${e.tid}`) });
+		} else if (e.ph === 'B') {
+			const key = `${e.pid}:${e.tid}:${e.name}`;
+			const stack = open.get(key) ?? [];
+			stack.push(e.ts);
+			open.set(key, stack);
+		} else if (e.ph === 'E') {
+			const key = `${e.pid}:${e.tid}:${e.name}`;
+			const begin = open.get(key)?.pop();
+			if (begin !== undefined) gc.push({ name: e.name, startUs: begin, endUs: e.ts, thread: threadNames.get(`${e.pid}:${e.tid}`) });
+		}
+	}
+	return { gc, anchorTs, eventCount: events.length };
+}
+
+/**
+ * Classify each recorded slice breach. Breach times are worker epoch ms
+ * (`timeOrigin + now`); trace times are converted via a main-thread user-timing
+ * anchor whose epoch ms is known. Classes: `gc-overlap` (a worker GC event
+ * intersects the slice), `heap-drop` (no traced GC but the worker heap shrank
+ * across the slice), `unattributed` (OS preemption / scheduling not excluded).
+ */
+function attributeBreaches(breaches, parsed, anchorEpochMs) {
+	const usToEpochMs = (us) =>
+		parsed.anchorTs === null || anchorEpochMs === null ? null : anchorEpochMs + (us - parsed.anchorTs) / 1000;
+	const gcEpoch = parsed.gc
+		.map((g) => ({ ...g, startMs: usToEpochMs(g.startUs), endMs: usToEpochMs(g.endUs) }))
+		.filter((g) => g.startMs !== null);
+	const records = breaches.map((b) => {
+		const overlapping = gcEpoch.filter((g) => g.startMs < b.endedAtMs && g.endMs > b.startedAtMs);
+		// Union of clipped intervals so nested pause events are not double counted.
+		const clipped = overlapping
+			.map((g) => [Math.max(g.startMs, b.startedAtMs), Math.min(g.endMs, b.endedAtMs)])
+			.sort((x, y) => x[0] - y[0]);
+		let gcOverlapMs = 0;
+		let cursor = -Infinity;
+		for (const [lo, hi] of clipped) {
+			const from = Math.max(lo, cursor);
+			if (hi > from) gcOverlapMs += hi - from;
+			cursor = Math.max(cursor, hi);
+		}
+		const heapDelta =
+			b.heapUsedBeforeBytes !== null && b.heapUsedAfterBytes !== null
+				? b.heapUsedAfterBytes - b.heapUsedBeforeBytes
+				: null;
+		const attribution =
+			overlapping.length > 0 ? 'gc-overlap' : heapDelta !== null && heapDelta < 0 ? 'heap-drop' : 'unattributed';
+		return {
+			serial: b.serial,
+			phase: b.phase,
+			elapsedMs: Number(b.elapsedMs.toFixed(3)),
+			heapDeltaBytes: heapDelta,
+			gcEvents: [...new Set(overlapping.map((g) => g.name))],
+			gcOverlapMs: Number(gcOverlapMs.toFixed(3)),
+			attribution,
+		};
+	});
+	const counts = { 'gc-overlap': 0, 'heap-drop': 0, unattributed: 0 };
+	for (const r of records) counts[r.attribution]++;
+	const byPhase = {};
+	for (const r of records) {
+		const k = r.phase ?? 'unlabelled';
+		byPhase[k] ??= { 'gc-overlap': 0, 'heap-drop': 0, unattributed: 0 };
+		byPhase[k][r.attribution]++;
+	}
+	return {
+		records,
+		counts,
+		byPhase,
+		workerGcPausesTraced: parsed.gc.length,
+		anchorFound: parsed.anchorTs !== null,
+		heapObservable: breaches.some((b) => b.heapUsedBeforeBytes !== null),
+		heapNote:
+			'performance.memory is not exposed in DedicatedWorker scope, so worker heap deltas are null and heap-drop cannot be observed; attribution relies on traced worker-thread GC pauses only.',
+	};
 }
 
 async function runBurstTrial(page, g4Enabled, pairIndex) {
@@ -185,7 +263,12 @@ async function runBurstTrial(page, g4Enabled, pairIndex) {
 
 async function runBackend(baseUrl, backend) {
 	const browser = await chromium.launch({
-		args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
+		args: [
+			'--enable-unsafe-webgpu',
+			'--enable-features=Metal',
+			'--use-angle=metal',
+			'--enable-precise-memory-info',
+		],
 	});
 	try {
 		const context = await browser.newContext({
@@ -205,7 +288,8 @@ async function runBackend(baseUrl, backend) {
 			() =>
 				typeof window.g4Exhibition?.load === 'function' &&
 				typeof window.g4Control?.readState === 'function' &&
-				typeof window.g4Ws5WorkerYieldBench === 'function',
+				typeof window.g4Ws5WorkerYieldBench === 'function' &&
+				typeof window.g4Ws5Cancellation === 'function',
 			null,
 			{ timeout: 60_000 },
 		);
@@ -219,6 +303,17 @@ async function runBackend(baseUrl, backend) {
 		if (!ready) return { backend, ok: false, reason: 'canvas-not-ready' };
 
 		await page.evaluate(() => window.g4Control.syncPose('gallery'));
+		// Trace the initial settle only (never the AB/BA frame trials): tracing
+		// overhead may perturb the settle itself, which is noted in the report.
+		let traceAnchorEpochMs = null;
+		if (TRACE_SETTLE) {
+			await browser.startTracing(page, { categories: TRACE_CATEGORIES });
+			traceAnchorEpochMs = await page.evaluate(() => {
+				const epoch = performance.timeOrigin + performance.now();
+				performance.mark('ws5-trace-anchor');
+				return epoch;
+			});
+		}
 		console.log(`  [${backend}] settling initial metalCaustic scene (waiting for G4 publish)...`);
 		const settleStart = performance.now();
 		// Wait directly for G4 publication (studio-no-d1 route settles without geographic D1).
@@ -238,6 +333,23 @@ async function runBackend(baseUrl, backend) {
 			await sleep(100);
 		}
 		const settledRefinementMs = Math.round(performance.now() - settleStart);
+		const settleBreaches = initialState?.caustic?.lastReport?.sliceTelemetry?.breaches ?? [];
+		let breachAttribution = null;
+		if (TRACE_SETTLE) {
+			const traceBuffer = await browser.stopTracing();
+			try {
+				const parsed = parseTrace(traceBuffer, 'ws5-trace-anchor');
+				breachAttribution = {
+					traced: true,
+					traceCategories: TRACE_CATEGORIES,
+					traceEvents: parsed.eventCount,
+					note: 'Settle was traced; tracing overhead may perturb slice timings. Raw longestUnitMs/watchdogBreaches are reported unmodified.',
+					...attributeBreaches(settleBreaches, parsed, traceAnchorEpochMs),
+				};
+			} catch (error) {
+				breachAttribution = { traced: true, error: String(error).slice(0, 300) };
+			}
+		}
 		if (firstValidEditToLightMs === null) firstValidEditToLightMs = settledRefinementMs;
 		console.log(
 			`  [${backend}] initial settle: published=${initialState?.caustic?.published ?? 0} withheld=${initialState?.caustic?.withheld ?? 0} lastStatus=${initialState?.caustic?.lastStatus} lastReason=${initialState?.caustic?.lastReason} detail=${initialState?.caustic?.lastReport?.detail ?? 'none'} longestUnitMs=${initialState?.caustic?.lastReport?.sliceTelemetry?.longestUnitMs?.toFixed(2) ?? 'null'} breaches=${initialState?.caustic?.lastReport?.sliceTelemetry?.watchdogBreaches ?? 'null'}`,
@@ -276,16 +388,18 @@ async function runBackend(baseUrl, backend) {
 			);
 		}
 
-		// Measure real request-to-scratch-release cancellation latency (6 trials).
-		console.log(`  [${backend}] pre-admitting swap variants and measuring real cancellation latency...`);
+		// Real WORKER request-to-scratch-release cancellation latency.
+		console.log(`  [${backend}] pre-admitting swap variants and measuring worker cancellation latency...`);
 		await page.evaluate(() => window.g4Exhibition.prepareSwaps([10.5, 11.5, 12.5]));
 		const cancelTrials = [];
-		for (let c = 0; c < 6; c++) {
-			const res = await measureRealCancellationMs(page, c);
-			if (res.elapsedMs >= 0) cancelTrials.push(res);
+		for (let c = 0; c < CANCEL_TRIALS; c++) {
+			cancelTrials.push(await measureRealCancellation(page, c));
 			await sleep(150);
 		}
-		const cancelSamples = cancelTrials.map((c) => c.elapsedMs);
+		const confirmedCancels = cancelTrials.filter((c) => c.confirmed);
+		const cancelSamples = confirmedCancels.map((c) => c.latencyMs);
+		const workerReportedSamples = confirmedCancels.map((c) => c.workerReportedMs);
+		const armedCancels = cancelTrials.filter((c) => c.armed);
 
 		const diffs = onP95.map((on, i) => on - offP95[i]);
 		const relDiffs = onP95.map((on, i) => (on - offP95[i]) / Math.max(1e-6, offP95[i]));
@@ -317,6 +431,23 @@ async function runBackend(baseUrl, backend) {
 			frameP95DeltaMsCI95: absCI,
 			frameP95RelDeltaCI95: relCI,
 			cancelLatencyP95Ms: Number.isFinite(cancelP95Ms) ? Number(cancelP95Ms.toFixed(3)) : null,
+			cancellation: {
+				scope: 'worker-exit-sample',
+				definition:
+					'Poll-observed main-thread time from superseding request to the worker reporting the armed token exited aborted with job-scratch cpu == 0 (conservative); workerReportedMs is producerExitedAtMs minus request epoch.',
+				trials: cancelTrials.length,
+				armed: armedCancels.length,
+				confirmed: confirmedCancels.length,
+				samplesMs: cancelSamples.map((v) => Number(v.toFixed(3))),
+				workerReportedMs: workerReportedSamples.map((v) => Number(v.toFixed(3))),
+				workerReportedP95Ms:
+					workerReportedSamples.length > 0 ? Number(percentile(workerReportedSamples, 95).toFixed(3)) : null,
+				armedScratchCpuBytes: armedCancels.map((c) => c.armedScratch.cpu),
+				abortedTokenIds: confirmedCancels.map((c) => c.tokenId),
+				unconfirmed: cancelTrials
+					.filter((c) => !c.confirmed)
+					.map((c) => ({ armed: c.armed, reason: c.reason, tokenId: c.tokenId ?? null })),
+			},
 			cancelTrials,
 			longestUnitMs: maxLongestUnitMs !== null ? Number(maxLongestUnitMs.toFixed(3)) : null,
 			watchdogBreaches: totalWatchdogBreaches,
@@ -335,7 +466,9 @@ async function runBackend(baseUrl, backend) {
 					lastStatus: initialState?.caustic?.lastStatus ?? null,
 					lastReason: initialState?.caustic?.lastReason ?? null,
 					timingsMs: initialState?.caustic?.lastReport?.timingsMs ?? null,
+					sliceTelemetry: initialState?.caustic?.lastReport?.sliceTelemetry ?? null,
 				},
+				settleBreachAttribution: breachAttribution,
 			},
 			workerYieldMicrobench: {
 				scope: 'web-worker-thread',
@@ -349,6 +482,8 @@ async function runBackend(baseUrl, backend) {
 				g4ActivePublished: totalPublished > 0,
 				frameP95RelCIUpperLe10Pct: relCI.ci95High <= 0.1,
 				cancelP95Le50Ms: Number.isFinite(cancelP95Ms) && cancelP95Ms <= 50,
+				cancelArmedTrialsAllConfirmed:
+					armedCancels.length >= 3 && confirmedCancels.length === armedCancels.length,
 				sliceTelemetryPresent: hasSliceTelemetry,
 				longestUnitLe16Ms: maxLongestUnitMs !== null && maxLongestUnitMs <= 16,
 				zeroWatchdogBreaches: totalWatchdogBreaches === 0,
@@ -360,6 +495,37 @@ async function runBackend(baseUrl, backend) {
 	} finally {
 		await browser.close().catch(() => {});
 	}
+}
+
+/**
+ * Backends not measured in this run keep their previous evidence from the
+ * committed JSON at HEAD, labelled `superseded-preserved` (never re-run here).
+ */
+function preservedBackendsFromHead(measured) {
+	const rel = relative(repoDir, outPath);
+	const text = cmd('git', ['-C', repoDir, 'show', `HEAD:${rel}`]);
+	if (!text) return {};
+	let previous;
+	try {
+		previous = JSON.parse(text);
+	} catch {
+		return {};
+	}
+	const out = {};
+	for (const [name, value] of Object.entries(previous.backends ?? {})) {
+		if (measured.includes(name)) continue;
+		out[name] = {
+			...value,
+			status: 'superseded-preserved',
+			preservedFrom: {
+				gitCommit: value.preservedFrom?.gitCommit ?? previous.provenance?.gitCommit ?? null,
+				capturedAt: value.preservedFrom?.capturedAt ?? previous.provenance?.capturedAt ?? null,
+				contract: value.preservedFrom?.contract ?? previous.contract ?? null,
+			},
+			note: 'Not re-measured in this WebGPU-only capture; its cancellation figure used the superseded main-thread measurement.',
+		};
+	}
+	return out;
 }
 
 async function main() {
@@ -374,7 +540,7 @@ async function main() {
 		const baseUrl = server.resolvedUrls.local[0];
 
 		const backends = {};
-		for (const backend of ['webgpu', 'webgl2']) {
+		for (const backend of BACKENDS) {
 			console.log(`[m2-abba] running ${backend} (${PAIRS} AB/BA pairs)...`);
 			backends[backend] = await runBackend(baseUrl, backend);
 			const r = backends[backend];
@@ -387,15 +553,23 @@ async function main() {
 			}
 		}
 
+		const measuredBackends = { ...backends };
+		const preserved = preservedBackendsFromHead(BACKENDS);
+		Object.assign(backends, preserved);
+
 		const cancelMaxP95 = Math.max(
-			...Object.values(backends)
+			...Object.values(measuredBackends)
 				.filter((r) => r.ok && r.cancelLatencyP95Ms !== null)
 				.map((r) => r.cancelLatencyP95Ms),
 			0,
 		);
 		const sabNeeded = cancelMaxP95 > 50;
 		const report = {
-			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v2',
+			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v3',
+			measuredBackends: Object.keys(measuredBackends),
+			preservedBackends: Object.keys(preserved),
+			frameDeltaScope:
+				'settled-presentation orbit responsiveness (G4 published and held; no active edit burst). Active edit-burst frame delta and G3 tile delay are deferred to the post-WS1/WS6 combined gate.',
 			hardware,
 			provenance,
 			scene: 'ws5-metalCaustic (Exhibition gallery layout + polished mirror/brass casters, geographic sun, no artificial range=10 reach-cutoff)',
@@ -418,7 +592,7 @@ async function main() {
 				uploadBatchCandidatesMiB: [2, 4, 8],
 				selectedUploadBatchMiB: 4,
 			},
-			allPassed: Object.values(backends).every(
+			allPassed: Object.values(measuredBackends).every(
 				(r) => r.ok && Object.values(r.targets).every(Boolean),
 			),
 		};

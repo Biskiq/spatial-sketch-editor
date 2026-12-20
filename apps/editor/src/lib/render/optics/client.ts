@@ -21,6 +21,9 @@ import {
 	type CausticCapacitySync,
 	type CausticGenerationInput,
 	type CausticGenerationOutput,
+	type CausticStatusInput,
+	type CausticStatusOutput,
+	type CausticWorkerStatus,
 	type QueryOutput,
 	type SolidTableOutput,
 } from './scene-recipes';
@@ -713,6 +716,27 @@ export function createWorldOpticalQueries(
 		}
 	}
 
+	/**
+	 * WS5 qualification · worker-side `produceCaustic` lifecycle and `job-scratch`
+	 * residency (the main-thread ledger never holds worker scratch). Null while the
+	 * worker is not resident or the query fails.
+	 */
+	async function causticWorkerStatus(): Promise<CausticWorkerStatus | null> {
+		if (disposed || worker.snapshotId() === null || !resident()) return null;
+		try {
+			const result = await product<CausticStatusOutput>(
+				SCENE_RECIPES.causticStatus,
+				epoch,
+				{ epoch } satisfies CausticStatusInput,
+				new AbortController().signal,
+				'status',
+			);
+			return result.status;
+		} catch {
+			return null;
+		}
+	}
+
 	async function executeSolidTable(
 		mesh: string,
 		medium: SolidMedium,
@@ -844,6 +868,7 @@ export function createWorldOpticalQueries(
 		trace,
 		caustic,
 		releaseCausticGeneration,
+		causticWorkerStatus,
 		solidTable,
 		/**
 		 * Stable content identity of the accepted World's optical capture. This is
