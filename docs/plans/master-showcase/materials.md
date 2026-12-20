@@ -16,6 +16,23 @@ The local SHA-256 of each shipped WebP agrees with the [catalogue](../../../pack
 
 *Shared whole-house material harmony board (`references/materials-palette-board.jpg`, Tier 3). Shows artistic target relationships, roughness hierarchy and joinery transitions from formal salon to working garden; never sample RGB values from this JPEG as calibrated PBR measurements.*
 
+### Observable visual order under held light
+
+Judge finishes by **observable separation under held light** rather than sampling constants from JPEG plates. From sharpest specular catch to deepest matte absorption, surfaces must preserve this strict ordinal separation across direct sun, shade and grazing reflection:
+
+1. **Satin brass** (vitrine lip, bridge rail, lever stop) — brightest, tightest warm metallic highlight flipping cleanly across an orbit.
+2. **Dark patinated bronze** (hand cast) — deeper base value than brass with tighter warm directional sheen strictly along worn ridges and knuckles.
+3. **Rubbed waxed wood edge** (stool pulled lip, echoed on loft repair bench) — tighter, warmer specular ribbon than adjacent untouched satin walnut/mahogany; **cut end-grain** reads visibly darker and more absorbent than long-grain on the same piece.
+4. **Wet blue-grey flagstones** — sharply darkened diffuse base with directional sky/lamp sheen broken cleanly by matte dry mortar joints (never a uniform mirror sheet).
+5. **Satin sage enamel** (salon dado) — soft, broad controlled sheen picking up subtle floor bounce without glare.
+6. **Dry flagstones & carved limestone** — cool-to-warm mineral mid-matte with crisp reveal shadow edges.
+7. **Warm ivory lime plaster** — quiet, broad matte resting field with subtle trowel variation.
+8. **Heavy ivory cotton rag paper** (G) — brighter fibrous matte showing relief strictly by raking shadow.
+9. **Matte off-white chalk** (H) — deepest mineral matte, slightly cooler/duller than rag paper so convex print and concave mould read as distinct materials.
+10. **Deep matte wine velvet nap** (vitrine tray) — darkest core value with soft, broad grazing lift that never competes with the bronze silhouette.
+
+**Tolerable variation:** Minor batch shifts in timber warmth, plaster trowel softness or stone mottling are acceptable provided adjacent rungs never invert their visual order under held light.
+
 Suggested dry chips are sRGB appearance references for trials. Roughness ranges are perceptual starts under one neutral rig. Verify linear response and source maps before changing factors. Never multiply an already coloured scan by its full target chip. A dielectric uses metallic zero, bare conductor one. Deal separately with a real layer of oxide, paint or clear coat. The served look depends on the light. Shipped curated base IDs (`wood-herringbone-parquet`, `wood-oak-planks`, `wood-walnut-veneer`, `plaster-painted`, `stone-travertine`, `metal-brass-satin`, `textile-linen`) live in [catalogue.ts](../../../packages/project-model/src/materials/catalogue.ts) and suffice for M1–M2 before any external or Factory material intake.
 
 | Family | Scale and starting response | Treatment and failure to catch |

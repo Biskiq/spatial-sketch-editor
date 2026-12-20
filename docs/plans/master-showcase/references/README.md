@@ -1,88 +1,109 @@
 # Curated Visual Reference Library
 
-[Definitive art direction](../art-direction.md) · [Programme](../README.md) · [M1 brief](../first.md) · [Roadmap](../roadmap.md) · [Assets](../assets.md) · [Materials](../materials.md)
+[Definitive art direction](../art-direction.md) · [Programme](../README.md) · [Plate review](../plate-review.md) · [M1 brief](../first.md) · [Roadmap](../roadmap.md) · [Assets](../assets.md) · [Materials](../materials.md)
 
-This directory holds the curated, reconciled visual reference plates for *The Absent Hand*. All 14 plates are AI-generated artistic targets and construction studies (not renders of Biskiq, not physical evidence of light transport, and not historical photographs). Every plate is paired below with a binding reconciliation record that separates **protected artistic qualities** from **flexible execution details** and **excluded incidental elements**, and maps visible subjects directly to the programme's actual architecture, asset routes and engineering gates.
+This directory holds the curated, reconciled visual reference library for *The Absent Hand*: 14 visual plates (13 AI-generated artistic targets + 1 dimensioned orthographic native construction sheet) and 1 joined architectural plan-and-stepped-section companion SVG ([house-plan-section.svg](house-plan-section.svg)). A plate is never a Biskiq render, proof of physics, confirmation of asset custody or calibrated material data. Every plate is paired below with a binding reconciliation record that separates **protected artistic qualities** from **flexible execution details** and **excluded incidental elements**, and maps visible subjects directly to the programme's actual architecture, asset routes and engineering gates.
 
-**Provenance & sizing.** Plates `master-house-axonometric.jpg` through `hero-assets-orthographic.jpg` were generated during the Principal Art Direction Commission on `codex/absent-hand-programme` (2026-12-19) and stored as review-sized progressive JPEGs (`1248–1280 px` wide, `100–221 KB` each, `2.02 MB` total). External real-world visual precedents remain linked separately in [Real-world visual precedents](#real-world-visual-precedents-tier-6-reference-only) and are never copied into this directory.
+**Provenance & sizing.** Initial plates were established at art cut `79e5a226c` (2026-12-19). Seven plates (`m1-view-b-sunlit-bay.jpg`, `m1-view-e-court-reverse.jpg`, `m1-lighting-alternatives.jpg`, `m2-metre-under-hand.jpg`, `m3-view-a-interval.jpg`, `m4-view-e-rainy-dusk.jpg`, `hero-assets-orthographic.jpg`) were corrected and `house-plan-section.svg` was added during the targeted library correction on `codex/absent-hand-programme` (2026-12-20) in response to [plate-review.md](../plate-review.md). All 14 JPEGs (`1248–1600 px` wide, `103.6–356.5 KB` each) plus `house-plan-section.svg` (`19.8 KB`) total `2.28 MB` (`2,387,783` bytes). External real-world visual precedents remain linked separately in [Real-world visual precedents](#real-world-visual-precedents-tier-6-reference-only) and are never copied into this directory.
 
----
+## Before / after correction index (2026-12-20)
 
-## Index of retained plates
+| File | Status | Chosen correction / disposition | Remaining incidental drift or open engineering reconciliation |
+| --- | --- | --- | --- |
+| [m1-view-b-sunlit-bay.jpg](m1-view-b-sunlit-bay.jpg) | **Corrected** | Registered to E as one room: `Ø400 × 450 H` round dark walnut stool at `(2.55, 3.97)`, `1100 mm` loose key-action trestle at `(1.25, 2.65)`, sun wedge `(1.90, 3.42)` cleanly between them, visible `220 mm` stone sill, `90 mm` border + `4 mm` walnut fillet, plain ivory plaster above sage dado, bare ground court. | Reconcile exact sun-cone penumbra and near-foot crop against compiled braced gate at P3; deliberate move of stool to `(3.05, 4.30)` recorded for M3/M10 piano arrival. |
+| [m1-view-e-court-reverse.jpg](m1-view-e-court-reverse.jpg) | **Corrected** | Registered to B as one room: same round turned walnut stool left-of-centre, same sun wedge in middle, credible finished back of `1100 mm` loose key-action trestle on right (extra chair removed), visible `220 mm` sill, plain upper ivory plaster (upper mouldings removed), bare dry court. | Confirm exact sill clearance (`+130 mm` to mark) and near pier crop at P3 on compiled opening. |
+| [m1-lighting-alternatives.jpg](m1-lighting-alternatives.jpg) | **Replaced** | Rebuilt directly from corrected View B: holds identical room, `220 mm` sill, bare ground court (balcony and elevated Paris skyline removed), round turned stool and `1100 mm` loose key-action trestle (upright cased piano removed) across clear sun, opaque physical shutter and overcast states at held exposure. | Vertical 1:3 panel aspect crops the dark doorway jamb and stool slightly closer to the left frame edge than the 16:9 View B still; framing follows 16:9 View B. |
+| [m2-metre-under-hand.jpg](m2-metre-under-hand.jpg) | **Corrected** | Replaced pear-fruit silhouette with **three tapering pointed pear leaves only** (`28 mm` scale), stopped cleanly before the plain dark walnut upright return; kept luminous slim satin-brass sight edge, matte wine velvet tray, `90 mm` border and `4 mm` walnut fillet. | Verify `≥6 mm` retained solid web and cut shadow depth at `0.3 m` in native Studio repeat. |
+| [m3-view-a-interval.jpg](m3-view-a-interval.jpg) | **Corrected** | Carried exact M2 tray vocabulary (slim brass edge, wine velvet, three-leaf pierced rail) quietly into A; resolved genuinely open raised mahogany piano lid with prop stick, same round turned walnut stool (square bench removed), open unmullioned afternoon arch (glazed grid removed), small Corot in narrow dark frame. | Generated top shows a thin clear glass vitrine return (Study 3 optional enclosure test); primary View A keeps the tray open-backed with zero glass crossing fingertips. Final bronze cast (WP-0a) and open Pleyel (WP-6) remain target subjects pending Factory custody. |
+| [m4-view-e-rainy-dusk.jpg](m4-view-e-rainy-dusk.jpg) | **Corrected** | Registered to dry E: visible `220 mm` sill, plain ivory plaster above sage dado, same round turned walnut stool, recessed single unmullioned clear lower glass sheet + fitted side cheeks + horizontal transom (`2.65 m`) + fitted upper semicircular lunette, short west canopy return at upper left sheltering crisp dry foreground strip + drip edge, single opal pendant clear of open lid, broken amber wet reflection. | Reconcile exact `3.071 m` chord at `2.65 m` (`35.4 mm` per side at `3.00 m` pane) and short west canopy return soffit (`≤2.65 m`) against SW sun beam and `J_high` sightline at P3. Brass stem vs. shipped dark metal stem declared in [assets.md](../assets.md#the-arrival-in-a). |
+| [hero-assets-orthographic.jpg](hero-assets-orthographic.jpg) | **Replaced** | Replaced with one readable, mathematically exact dimensioned construction sheet (`1600 × 1000`, mm): paired elevations + decisive section for all four native subjects, pivot (`+`), bearing planes, collar clearance (`16.4 mm` / `164 mm` clear), action lift-off, `28 mm` 3-leaf webs (`≥6 mm`) + brass lip + removable tray, and M7 true negative with two **projecting `+R8 mm` positive bosses**, knuckles `K1–K3` and rake direction. | Trial mm dimensions confirmed against [construction.md](../construction.md#fit-the-four-native-studies); verify live Studio tessellation and `0.3 m` silhouette deviation (`≤0.5 px`). |
+| [house-plan-section.svg](house-plan-section.svg) | **Added** | Joined `36.4 × 14.4 m` plan and aligned stepped longitudinal section keyed to `master-house-axonometric.jpg`, `m5`, `m8` and `m9`; resolves straight dogleg (`4.02 × 3.12 m`), `+3.40` bridge clear of `4.20` salon lid, `7.20` hall + clerestory, F `320 mm` slit to single chair stack, G over H, chosen E canopy, wash roof + `5 × 2 m` cistern and greenhouse + high J return. | Flags two measured sightline constraints for P3 layout verification: (1) `J_high` vs. E canopy return (`≤2.65 m` soffit + `J_high` at `(−19.5, 8.2, 5.8)`), (2) F `320 mm` stair well slit stringer clearance. |
+| [m3-view-c-reading-glass.jpg](m3-view-c-reading-glass.jpg) | **Unchanged** | Retained intact; record clarified to distinguish displaced ink, travelling rim glint and stationary stone sunlight patch across the walnut-to-limestone inset seam during orbit. | Clear afternoon has no window frame bar at upper left; physical refraction/caustic verified only by G4 controls. |
+| [materials-palette-board.jpg](materials-palette-board.jpg) | **Unchanged** | Retained intact; record and [materials.md](../materials.md#observable-visual-order-under-held-light) now declare the observable visual order of wax, cut grain, brass, bronze, velvet nap, paper, chalk and wet flags under held light plus tolerable variation. | Never sample RGB or roughness constants from this JPEG. |
+| [m6-m7-view-g-h-print-mould.jpg](m6-m7-view-g-h-print-mould.jpg) | **Unchanged** | Retained paired white-on-white study; explicit callout added rejecting the recessed socket-like circles in H and referencing Panel 4 of `hero-assets-orthographic.jpg` for the true projecting `+R8 mm` positive registration bosses. | Native signed relief replaces illustrative palm creases; zero scan derivation. |
+| [master-house-axonometric.jpg](master-house-axonometric.jpg), [m5-view-d-f-stair-bridge.jpg](m5-view-d-f-stair-bridge.jpg), [m8-view-i-water-table.jpg](m8-view-i-water-table.jpg), [m9-view-j-winter-garden.jpg](m9-view-j-winter-garden.jpg) | **Unchanged** | Retained as Tier 2/5 mood and sequence studies, now geometrically governed by [house-plan-section.svg](house-plan-section.svg) (excluding winders, extra workshop floor, lancet motifs, ivy walls, invented city skyline and second canal). | Anchored to accepted Biskiq captures as M1–M8 close per cumulative visual continuation. |
 
-| Plate | Tier | Milestone(s) | World location / View | Primary role |
-| --- | --- | --- | --- | --- |
-| [master-house-axonometric.jpg](master-house-axonometric.jpg) | Tier 5 (Master massing) | M1–M11 | Whole plot (`36.4 × 14.4 m`) | Five-zone spatial sequence and exterior-to-interior narrative arc |
-| [m1-view-b-sunlit-bay.jpg](m1-view-b-sunlit-bay.jpg) | Tier 2 (Execution-grade) | M1 | Salon from north threshold · **View B** | Primary M1 composition, framing, restraint and sun wedge |
-| [m1-view-e-court-reverse.jpg](m1-view-e-court-reverse.jpg) | Tier 2 (Execution-grade) | M1 | Dry pear court looking east · **View E** | M1 reverse composition, masonry cool/warm contrast, bare court |
-| [m1-lighting-alternatives.jpg](m1-lighting-alternatives.jpg) | Tier 2 (Execution-grade) | M1 | Salon west bay · **View B** | Three-state lighting response (clear sun / shutter closed / overcast) |
-| [m2-metre-under-hand.jpg](m2-metre-under-hand.jpg) | Tier 2 (Execution-grade) | M2 | Salon northeast corner (`0.3 m`) | Pierced rail craftsmanship, stopped corner repeat, brass edge, floor border |
-| [m3-view-a-interval.jpg](m3-view-a-interval.jpg) | Tier 2 (Approved target) | M3, M10 | Entry gallery → Salon · **View A** | Hero opening still replacing `hand.png`; fingertip-to-key interval |
-| [m3-view-c-reading-glass.jpg](m3-view-c-reading-glass.jpg) | Tier 2 (Approved target) | M3, M10 | West window ledge · **View C** | Refraction of ink line + separate concentrated sunlight pool on stone |
-| [m4-view-e-rainy-dusk.jpg](m4-view-e-rainy-dusk.jpg) | Tier 2 (Approved target) | M4, M10 | Arcade → Salon in rain · **View E** | Hero closing still replacing `court.png`; dry-to-wet edge, single pane |
-| [m5-view-d-f-stair-bridge.jpg](m5-view-d-f-stair-bridge.jpg) | Tier 2 (Concept target) | M5 | East hall & stair slit · **Views D, F** | Vertical compression/release, `+3.4 m` bridge rail, stacked chairs in slit |
-| [m6-m7-view-g-h-print-mould.jpg](m6-m7-view-g-h-print-mould.jpg) | Tier 2 (Concept target) | M6, M7 | Upper print loft & lower shop · **Views G, H** | Matched-scale convex paper relief vs. concave chalk negative under raking light |
-| [m8-view-i-water-table.jpg](m8-view-i-water-table.jpg) | Tier 2 (Concept target) | M8 | Water court coping · **View I** | Broken roof-rib reflection on single ripple, copper lip, submerged step |
-| [m9-view-j-winter-garden.jpg](m9-view-j-winter-garden.jpg) | Tier 2 (Concept target) | M9 | West propagation house · **View J** | Espalier pear with red graft tie, bare adjacent bay, east sightline to salon |
-| [materials-palette-board.jpg](materials-palette-board.jpg) | Tier 3 (Material standard) | M1–M11 | Whole house | Shared material palette, roughness hierarchy, grain and transitions |
-| [hero-assets-orthographic.jpg](hero-assets-orthographic.jpg) | Tier 4 (Asset design) | M1, M2, M6–M7 | Salon, loft, casting shop | Construction geometry for four native hero subjects |
+## Index of retained plates and companion drawings
 
----
+| File | Tier | Milestone(s) | World location / View | Size | Primary role |
+| --- | --- | --- | --- | --- | --- |
+| [house-plan-section.svg](house-plan-section.svg) | Tier 1/2 (Joined companion) | M1–M11 | Whole plot (`36.4 × 14.4 m`) | `19.8 KB` | Joined plan and aligned stepped section keyed to master, M5, M8 and M9; sightline clearances |
+| [master-house-axonometric.jpg](master-house-axonometric.jpg) | Tier 5 (Master massing) | M1–M11 | Whole plot (`36.4 × 14.4 m`) | `184.8 KB` | Five-zone spatial sequence and exterior-to-interior narrative mood study |
+| [m1-view-b-sunlit-bay.jpg](m1-view-b-sunlit-bay.jpg) | Tier 2 (Execution-grade) | M1 | Salon from north threshold · **View B** | `115.9 KB` | Registered M1 primary target: stool, sun wedge, loose key-action trestle, `220 mm` sill |
+| [m1-view-e-court-reverse.jpg](m1-view-e-court-reverse.jpg) | Tier 2 (Execution-grade) | M1 | Dry pear court looking east · **View E** | `152.1 KB` | Registered M1 reverse target: same stool, wedge, finished trestle back, bare court |
+| [m1-lighting-alternatives.jpg](m1-lighting-alternatives.jpg) | Tier 2 (Execution-grade) | M1 | Salon west bay · **View B** | `128.2 KB` | Held-framing, held-exposure triptych (clear sun / physical shutter / overcast) |
+| [m2-metre-under-hand.jpg](m2-metre-under-hand.jpg) | Tier 2 (Execution-grade) | M2 | Salon northeast corner (`0.3 m`) | `184.8 KB` | `28 mm` three-leaf pierced rail, stopped corner, luminous brass lip, matte wine velvet |
+| [m3-view-a-interval.jpg](m3-view-a-interval.jpg) | Tier 2 (Approved target) | M3, M10 | Entry gallery → Salon · **View A** | `135.9 KB` | Hero opening target: bronze fingertips, dark interval, open mahogany lid, round stool, open arch |
+| [m3-view-c-reading-glass.jpg](m3-view-c-reading-glass.jpg) | Tier 2 (Approved target) | M3, M10 | West window ledge · **View C** | `146.0 KB` | Displaced ink, travelling highlight and stationary stone patch across inset seam |
+| [m4-view-e-rainy-dusk.jpg](m4-view-e-rainy-dusk.jpg) | Tier 2 (Approved target) | M4, M10 | Court canopy → Salon in rain · **View E** | `146.6 KB` | Registered rainy dusk target: single lower pane + cheeks + transom, short canopy, broken reflection |
+| [m5-view-d-f-stair-bridge.jpg](m5-view-d-f-stair-bridge.jpg) | Tier 2 (Concept mood) | M5 | East hall & stair slit · **Views D, F** | `107.5 KB` | Vertical compression/release, `+3.40 m` bridge underside, stair slit mood (keyed to plan/section) |
+| [m6-m7-view-g-h-print-mould.jpg](m6-m7-view-g-h-print-mould.jpg) | Tier 2 (Concept target) | M6, M7 | Upper print loft & lower shop · **Views G, H** | `103.6 KB` | Paired white-on-white convex paper vs. concave chalk under same-side rake (bosses corrected on hero sheet) |
+| [m8-view-i-water-table.jpg](m8-view-i-water-table.jpg) | Tier 2 (Concept mood) | M8 | Water court coping · **View I** | `177.6 KB` | Broken roof-rib reflection on single ripple, copper lip, enamel jug (keyed to plan/section) |
+| [m9-view-j-winter-garden.jpg](m9-view-j-winter-garden.jpg) | Tier 2 (Concept mood) | M9 | West propagation house · **View J** | `220.6 KB` | Espalier pear with red graft tie, bare bay, terracotta pot (keyed to plan/section) |
+| [materials-palette-board.jpg](materials-palette-board.jpg) | Tier 3 (Material standard) | M1–M11 | Whole house | `152.1 KB` | Shared material family and observable visual roughness/sheen order under held light |
+| [hero-assets-orthographic.jpg](hero-assets-orthographic.jpg) | Tier 4 (Construction sheet) | M1, M2, M6–M7 | Salon, loft, casting shop | `356.5 KB` | Dimensioned (mm) elevations, decisive sections, pivots, grain and `300 mm` inspection callouts |
 
-## Master house reference
+## Joined plan and stepped section companion
 
-### `master-house-axonometric.jpg` — Whole-house massing and progression
+### `house-plan-section.svg` — Whole-house spatial and sightline reconciliation
+
+![Joined plan and stepped section companion](house-plan-section.svg)
+
+- **Purpose & keyed plates:** Authoritative joined plan and aligned stepped longitudinal section (`36.4 × 14.4 m`, east `−20…+16.4`, north `0…+14.4`) keyed directly to `master-house-axonometric.jpg`, `m5-view-d-f-stair-bridge.jpg`, `m8-view-i-water-table.jpg` and `m9-view-j-winter-garden.jpg`.
+- **Resolved architecture:**
+  - **Concealed straight dogleg stair (M5):** `4.02 × 3.12 m` envelope inside east stair house (`east 10.4…16.4, north 0…8.4`), starting at `north 6.20`, turning at half-landing (`+1.70 m`, `north 2.18…3.68`, optional non-structural curved apron at turn in side light), returning to `+3.40 m` east landing (`20 × 0.17 m` rises, `w = 1.40 m`, `g = 0.28 m`, `gap = 0.32 m`, `≥2.10 m` clear headroom, zero winders).
+  - **Bridge & east hall (M5):** `+3.40 m` flat floor Region across `east 6.4…10.4, north 6.25…7.85`, landing west over the gallery clear of the `4.20 m` salon lid; `7.20 m` east hall with high east clerestory above the `5.20 m` stair-house roof; `95 mm` three-leaf pierced guards.
+  - **North range (M6–M7):** Two storeys only — print loft G (`+3.40 m`, north sawtooth light) aligned directly over casting shop H (`0.00 m`).
+  - **Courts, cistern & greenhouse (M4, M8, M9):** Gallery arcade (`north 6.0…8.4`), chosen E short west canopy return (`x = −6…−4, north = 2.40…6.00`, soffit `≤2.65 m`, slim pier at `(−3.90, 3.26)`), short wash roof overhanging the east lip of the single `5 × 2 m` shallow stone cistern (`0.16 m` deep, dark overflow slot, submerged west step, dry south walking strip), and western gabled greenhouse (`east −20…−14`, ridge `4.40 m`, close espalier pear graft + high J return).
+- **Flagged sightline conflicts & measured preferred corrections:**
+  1. **`J_high` vs. E canopy return:** A `3.20 m` canopy roof over `x = −6…−4` clips the high oblique `J_high → salon arch` sightline (`y = 2.66 m` at `x = −4`). **Preferred correction:** cap the E canopy return soffit at `≤2.65 m` (`north 2.40…6.00`, slim pier at `(−3.90, 3.26)`) and raise `J_high` to `(−19.5, 8.2, 5.8)`, yielding `+0.13…0.20 m` clearance while keeping the southwest sun beam (`north 1.27` at `x = −4`) unobstructed.
+  2. **F `320 mm` stair well slit:** From the half-landing eye (`+3.15 m`, `north 2.90`), the sightline passes cleanly under the `+3.16 m` upper landing soffit to a single ground chair stack at `(13.40, 7.60)`. **Preferred correction if stringers encroach:** if compiled stair stringers narrow the clear slit below `260 mm`, shift the chair stack north to `north 7.90` or widen the well gap to `360 mm` before detailing.
+- **Explicit exclusions:** No invented Paris skyline, no second canal/fountain, no third middle workshop storey and no curved stair winders.
+
+### `master-house-axonometric.jpg` — Whole-house massing mood study (Tier 5)
 
 ![Master house axonometric study](master-house-axonometric.jpg)
 
-- **Purpose, milestone & location:** Master narrative and spatial-sequence overview across all five zones (M1–M11, `36.4 × 14.4 m` plot).
-- **Protected artistic qualities:** Clear left-to-right (west-to-east) progression from glazed winter garden → stone water court → pear court and arcade → warm ground-floor salon → tall east hall with upper bridge and stair house → long north sawtooth-lit print loft; restrained limestone, dull zinc and timber materiality.
-- **Required visible subjects & relationships:** Continuous courtyard axis linking winter garden, water cistern, pear tree and salon west arch; east hall rising higher than the salon; upper bridge spanning east–west; north workshop range running behind the salon and court.
-- **Flexible execution details:** Exact roof truss framing, exact sawtooth bay count (actual north range uses `2.8 m` structural rhythm per [README.md](../README.md#the-house)), exterior stone jointing pattern.
-- **Incidental / excluded generated elements:** **Exclude** the sofa, armchairs, coffee table and fireplace shown inside the cut-away salon; **exclude** the extra middle workshop floor (actual north range is **two** levels: ground casting shop at `0.00 m` and north-lit print loft at `+3.40 m`); **exclude** the curved stair winders (actual stair is a straight dogleg with intermediate landing per [construction.md](../construction.md#stair-and-bridge)).
-- **Dependencies & discrepancy:** Dimensions and exact room layouts are governed solely by [estate.svg](../estate.svg), [house.svg](../house.svg) and [construction.md](../construction.md).
-- **Verification required:** Disposable whole-skyline massing and sightline check at P3 before M1 detail.
-
----
+- **Purpose:** Narrative and spatial-sequence mood overview across all five zones (M1–M11).
+- **Protected artistic qualities:** Clear west-to-east progression from glazed winter garden → stone water court → pear court and arcade → warm ground-floor salon → tall east hall with upper bridge and stair house → long north sawtooth-lit print loft; restrained limestone, dull zinc and timber materiality.
+- **Incidental / excluded generated elements:** **Exclude** salon sofa, armchairs, coffee table and fireplace; **exclude** the extra middle workshop storey (actual north range is two levels: H at `0.00 m`, G at `+3.40 m`); **exclude** curved stair winders. Exact geometry is governed by [house-plan-section.svg](house-plan-section.svg), [estate.svg](../estate.svg) and [house.svg](../house.svg).
 
 ## M1 execution-grade references
+
+**Registered M1 room blocking (adopted across B, E and lighting triptych):**
+- **B eye:** `(3.26, 6.54, 1.46)`, `~14°` downward pitch, `48°` vertical FOV (compare stepped-back gallery position at P3).
+- **E eye:** `(−4.72, 2.48, 1.22)`, `~45°` FOV (paired camera preserved identically into M4).
+- **M1 turned dark walnut stool:** `Ø400 × 450 H`, centred at `(2.55, 3.97)`, skewed `~8°` toward the loose action (`B` signed ratio `−0.276`).
+- **M1 floor sun mark:** `(1.90, 3.42)` (`B` signed ratio `−0.436`), sitting cleanly **between** stool and loose action in B and reversing cleanly in E.
+- **M1 loose key-action trestle:** `1100 × 400 × 690 H` dark walnut trestle (naturals at `750 mm`), centred at `(1.25, 2.65)` east–west (`B` signed ratio `−0.517`), finished all four sides for E reverse.
+- **Explicit later move (M3/M10):** Nothing moves between B and E in M1. When the full mahogany grand piano arrives at `(3.05, 3.65)` (keys north), the loose key-action lifts off to the M6 loft repair bench and the same round walnut stool moves deliberately to `(3.05, 4.30)` (`0.65 m` back from keys, skewed `8°`).
 
 ### `m1-view-b-sunlit-bay.jpg` — View B: The last wedge of sun
 
 ![M1 View B sunlit bay](m1-view-b-sunlit-bay.jpg)
 
-- **Purpose, milestone & location:** Execution-grade primary target for M1 · Salon seen from shaded north gallery threshold (`3.26, 6.54, 1.46`, pitched ~`14°` down, or stepped-back threshold comparison per [first.md](../first.md#the-first-picture)).
-- **Protected artistic qualities:** Narrow dark doorway jamb biting the left edge; broad calm warm ivory lime plaster above satin sage flat-panel dado; deep splayed pale-limestone open west arch on the right with cool reveal shadow; heavy turned dark walnut stool skewed `~8°` beside the cropped dark walnut loose key-action bench; sharp late-afternoon sun wedge landing across the honey-oak herringbone between stool and keys; quiet human implication without clutter.
-- **Required visible subjects & relationships:** Open unmullioned west arch; honey-oak herringbone terminating in a `90 mm` straight oak border and `4 mm` dark walnut fillet; satin sage dado (`~0.95 m` high); native turned walnut stool (`450 mm H × 400 mm Ø`); native dark walnut craftsman's bench with loose key-action fragment (`1.10 m W`).
-- **Flexible execution details:** Exact parquet board phase, exact sun wedge vertex angle once solved by E3 against the braced southwest service gate, subtle plaster trowel variation.
-- **Incidental / excluded generated elements:** None — every visible element in this plate maps to an actual M1 native or shipped-catalogue item. Explicitly confirm **no** full piano, **no** bronze hand, **no** chandelier, **no** drapes, **no** wall painting.
-- **Asset & material dependencies:** Native Layout room & arch; native Studio stool & key-action bench; shipped `wood-herringbone-parquet`, `wood-oak-planks` (border), `wood-walnut-veneer` (fillet/bench/stool), `plaster-painted` (ivory and sage tint), `stone-travertine` / light limestone reveal.
-- **Independent verification required:** E3 inverse-sunlight reachability against the braced service gate (`calculations.md`); LF5/D1 incident and indirect bounce readings on floor, reveal and hidden card; open → shutter → reopen → repaint → Undo sequence (`first.md`).
+- **Purpose, milestone & location:** Execution-grade primary target for M1 · Salon seen from shaded north gallery threshold (`3.26, 6.54, 1.46`).
+- **Protected artistic qualities:** Narrow dark doorway jamb biting the left edge; calm matte warm ivory lime plaster above flat-panelled satin sage dado (zero upper mouldings); deep splayed pale-limestone open unmullioned west arch on the right with clearly visible `220 mm` stone sill opening onto bare ground-level court and low wall; honey-oak herringbone terminating in a `90 mm` straight oak border and `4 mm` dark walnut fillet; heavy turned dark walnut stool (`Ø400 × 450 H`, collars, stretchers, worn lip) left of centre; `1100 mm` dark walnut trestle carrying only the exposed loose key-action to the right; sharp narrow sun wedge landing cleanly between them.
+- **Incidental / excluded generated elements:** Confirm **no** cased piano, **no** bronze hand, **no** chandelier, **no** drapes, **no** wall painting, **no** mullions and **no** extra furniture.
+- **Verification required:** E3 inverse-sunlight reachability and full finite penumbra against braced service gate (`calculations.md`); LF5/D1 incident and indirect bounce readings; open → shutter → reopen → repaint → Undo sequence (`first.md`).
 
 ### `m1-view-e-court-reverse.jpg` — View E: Reverse from bare court
 
 ![M1 View E court reverse](m1-view-e-court-reverse.jpg)
 
-- **Purpose, milestone & location:** Execution-grade reverse target for M1 · Dry pear court looking east into the sunlit salon (`−4.72, 2.48, 1.22`, ~`45°` FOV).
-- **Protected artistic qualities:** Broad cool shadowed limestone arcade pier filling the left third as visual rest; dry uneven blue-grey flagstones in foreground; open unmullioned stone arch on the right framing the warm salon interior; skewed dark walnut stool immediately recognizable against the sunlit herringbone floor and triangular light patch.
-- **Required visible subjects & relationships:** Near arcade pier; dry court flagstones; open stone arch with visible reveal thickness and low `0.22 m` sill; skewed stool and sunlit floor patch inside; cropped dark walnut key-action bench visible on the opposite (south/right) side.
-- **Flexible execution details:** Exact limestone ashlar coursing, flagstone joint geometry, exact shadow fall of the arcade pier.
-- **Incidental / excluded generated elements:** The small wooden chair back glimpsed at the far right inside the arch is an **incidental generated detail** — in the actual M1 World, that right-hand edge holds the cropped dark walnut loose key-action bench from View B. Exclude upper wall mouldings above the dado rail (actual salon uses flat ivory plaster above the sage dado, matching `m1-view-b-sunlit-bay.jpg`).
-- **Asset & material dependencies:** Same M1 native room/stool/bench plus native court paving (`site.md`) and bare masonry arcade pier.
-- **Independent verification required:** Reverse sightline clearance over the `0.22 m` sill (`calculations.md#early-adverse-cases`); matched exposure comparison with View B; uncoached recognition of the same stool.
+- **Purpose, milestone & location:** Execution-grade reverse target for M1 · Bare dry pear court looking east into the exact same sunlit salon (`−4.72, 2.48, 1.22`).
+- **Protected artistic qualities:** Broad cool shadowed pale-limestone pier filling the left third; dry uneven blue-grey flagstones in foreground; bare court; wide open unmullioned stone arch with clearly visible `220 mm` raised limestone sill step; plain warm ivory plaster above restrained flat satin sage dado inside (zero upper wall mouldings); same round turned dark walnut stool left-of-centre; same narrow triangular sun wedge in the middle; credible finished back of the `1100 mm` loose key-action trestle on the right.
+- **Incidental / excluded generated elements:** Zero extra chair, zero cased piano, zero upper wall mouldings, zero bushes or drapes.
+- **Verification required:** Reverse sightline clearance over `220 mm` sill (`+130 mm` to mark); matched exposure comparison with View B; uncoached recognition of the same stool and trestle.
 
-### `m1-lighting-alternatives.jpg` — View B lighting triptych
+### `m1-lighting-alternatives.jpg` — View B three-state lighting triptych
 
 ![M1 lighting alternatives triptych](m1-lighting-alternatives.jpg)
 
-- **Purpose, milestone & location:** Execution-grade lighting behaviour target for M1 · Salon west bay under (L) clear late afternoon sun, (C) opaque timber shutter closed, and (R) overcast diffuse daylight.
-- **Protected artistic qualities:** Distinct, physically grounded tonal and colour-temperature shifts across all three states with held exposure — warm golden floor wedge and ceiling bounce in clear sun; deep, calm shadow with cool rear indirect fill when shuttered (no glowing bevels or orange shadow wash); even cool-neutral diffuse skylight revealing parquet grain and stool silhouette under overcast sky.
-- **Required visible subjects & relationships:** Identical camera pose, arch geometry, sage dado, ivory plaster, herringbone floor and turned stool across all three panels; opaque timber shutter closing cleanly across the arch in the centre panel.
-- **Flexible execution details:** Exact shutter panel stile pattern (a simple flat-framed opaque native timber leaf suffices in M1).
-- **Incidental / excluded generated elements:** **Exclude** the upright piano silhouette on the far left (M1 uses the loose key-action bench) and **exclude** the elevated Paris rooftops and balustrade outside the arch (actual salon sits at ground datum `0.00 m` opening onto the pear court and party wall).
-- **Independent verification required:** Matched linear irradiance and indirect bounce checks across open, shuttered and overcast states (`first.md`, `qualification.md#studies`).
-
----
+- **Purpose, milestone & location:** Execution-grade lighting behaviour target for M1 · Salon west bay holding identical B camera, subjects, bare ground-level court, `220 mm` sill and exposure across (L) clear late-afternoon sun, (C) opaque dark timber physical shutter closed flush across arch, and (R) overcast diffuse Parisian sky.
+- **Protected artistic qualities:** Distinct, physically grounded tonal and colour-temperature shifts at held exposure — warm golden floor wedge and ceiling bounce in clear sun; deep, calm shadow with cool indirect fill when shuttered (no glowing bevels or orange wash); even cool-neutral diffuse daylight under overcast sky.
+- **Residual generated drift (explicitly recorded):** Because each panel uses a narrower vertical 1:3 aspect ratio inside the 16:9 triptych, the dark doorway jamb and turned stool sit slightly tighter to the left panel edge than in the full 16:9 `m1-view-b-sunlit-bay.jpg`. Full-frame B composition follows `m1-view-b-sunlit-bay.jpg`; this triptych governs tonal and colour-temperature progression only.
+- **Verification required:** Matched linear irradiance and indirect bounce checks across open, shuttered and overcast states (`first.md`, `qualification.md#studies`).
 
 ## M2–M4 salon and court references
 
@@ -91,127 +112,107 @@ This directory holds the curated, reconciled visual reference plates for *The Ab
 ![M2 metre under the hand craftsmanship detail](m2-metre-under-hand.jpg)
 
 - **Purpose, milestone & location:** Execution-grade close-inspection craftsmanship target for M2 · Salon northeast display case corner at `0.3 m` viewing distance (`(5.05, 5.15)`).
-- **Protected artistic qualities:** Crisp dark walnut joinery with real wood grain and subtle hand-worn arris; slim satin-brass sight edge catching a clean grazing highlight; deep matte wine velvet tray (empty in M2); pierced repeating cutout stopping deliberately before the plain corner upright return to leave a quiet uncarved band; honey-oak herringbone terminating cleanly into the `90 mm` straight border and `4 mm` dark walnut fillet against the sage baseboard.
-- **Required visible subjects & relationships:** Native Studio walnut vitrine rail with parametric pierced repeat and suppressed end member; slim brass sight strip; removable velvet-lined tray; parquet-to-border-to-fillet floor junction.
-- **Flexible execution details:** Exact plinth moulding step depth, walnut grain figure.
-- **Incidental / excluded generated elements:** The generated cutout adds a pear-fruit body beneath the three leaves; the authoritative native keyed-hole profile is the **tapering three-leaf incision alone** (matching `hero-assets-orthographic.jpg` and [README.md](../README.md#directing-the-original-salon)) so the motif remains abstract until the pear tree outdoors explains it.
-- **Asset & material dependencies:** Native Studio parametric assembly (`construction.md#bay-pattern-and-finish`); `wood-walnut-veneer` / directional stock, `metal-brass-satin`, `velvet-dark` / restrained WP-2 velour, `wood-herringbone-parquet`.
-- **Independent verification required:** Study 2 (`qualification.md#studies`) — `0.3 m` silhouette deviation `≤ 0.5 px`, end-grain continuity across recut/suppression, and detached library copy survival.
+- **Protected artistic qualities:** Crisp dark walnut joinery with real wood grain; luminous slim satin-brass sight edge catching a clean grazing highlight; deep matte wine velvet tray (empty in M2); pierced through-cutouts strictly as **three tapering pointed pear leaves (`28 mm` scale, zero fruit body, zero Gothic arch)** stopping deliberately before the plain dark walnut corner upright to leave a calm uncarved end margin; honey-oak herringbone terminating cleanly into the `90 mm` straight oak border and `4 mm` dark walnut fillet against the satin sage skirting.
+- **Asset & material dependencies:** Native Studio parametric repeat (`construction.md#fit-the-four-native-studies`); `wood-walnut-veneer` / directional stock, `metal-brass-satin`, matte wine velvet / restrained WP-2 velour, `wood-herringbone-parquet`.
+- **Verification required:** Study 2 (`qualification.md#studies`) — `0.3 m` silhouette deviation `≤0.5 px`, `≥6 mm` retained solid web, end-grain continuity across recut/suppression and detached library copy survival.
 
 ### `m3-view-a-interval.jpg` — View A: The interval (replaces `hand.png`)
 
 ![M3 View A the interval hero reference](m3-view-a-interval.jpg)
 
-- **Purpose, milestone & location:** Authoritative hero opening still target (`3:2`) for M3 (staged) and M10 (final assets) · Entry gallery looking southwest into salon (`5.38, 5.68, 0.98`, `~34°` vertical FOV).
-- **Protected artistic qualities:** Bronze cast of the left hand filling the lower-left foreground on matte wine velvet inside a clean open-backed dark walnut-and-brass architectural case; a crisp dark interval of roughly one-tenth of the frame separating fingertips from ivory keys; restrained 1840s mahogany grand piano with clean tapered legs and skewed walnut stool; quiet satin sage flat-panel dado below calm ivory plaster; small Corot-style landscape in a narrow matte dark ebonized frame; legible shadow detail on the dark side of the bronze and key shoulders.
-- **Required visible subjects & relationships:** Bronze left hand cast on wine velvet tray with slim satin-brass sight edge; mahogany grand piano keyboard and open lid; skewed empty walnut stool; framed landscape on south/far wall; open west arch off to the right casting raking afternoon light.
-- **Flexible execution details:** Exact wrist angle within the tray, exact open-lid prop angle, slight framing crop of piano tail.
-- **Incidental / excluded generated elements:** Confirm **no** glass wall bisecting the fingertips (unlike superseded `hand.png`), **no** Corinthian pilaster capitals, **no** baroque gilt picture frame, **no** carved baroque piano legs. Note: the stool shown here has four square tapered legs; retain the M1 round turned walnut stool (`hero-assets-orthographic.jpg`) consistently across A, B and E for whole-house continuity.
-- **Asset & material dependencies:** WP-0a verified bronze hand (blocked on Factory resumption; native proxy in M3); WP-6 open-lid Pleyel (blocked on Factory resumption; native key-bench/proxy reserve in M3); native M2 vitrine & M1 stool; Corot *Ville-d'Avray* (Met Open Access lead, unverified intake).
-- **Independent verification required:** Uncoached silent recognition of the absent player (`README.md#acceptance`); bronze/velvet/varnish material separation in shade; Study 2 and Study 3 glazing check when optional enclosure is tested separately.
+- **Purpose, milestone & location:** Authoritative hero opening still target (`3:2`) for M3 (provisional staging) and M10 (final assets) · Entry gallery looking southwest into salon (`5.38, 5.68, 0.98`, `~34°` vertical FOV).
+- **Protected artistic qualities:** Slim dark walnut vitrine carrying the exact M2 vocabulary (luminous satin-brass sight edge, matte wine velvet tray, quiet glimpse of the three-leaf pierced rail below) in the lower-left foreground; dark patinated bronze cast of the left hand resting on velvet with fingertips pointing right; crisp unobstructed dark interval (~1/10 of frame width) separating fingertips from ivory keys; restrained 1840s mahogany grand piano with **genuinely raised open lid and slim prop stick** and clean tapered legs; **same round turned dark walnut stool** from M1 (not a square bench); **completely open unmullioned afternoon arch** at right edge (not a glazed French-door grid); calm ivory plaster above flat sage dado with small Corot landscape in a narrow matte dark ebonized frame.
+- **Residual generated drift & custody:** The generated upper frame shows a thin clear glass vitrine return (matching Study 3's separate full-enclosure optical test); primary View A keeps the tray open-backed with zero glass crossing the fingertips. Final bronze cast (`WP-0a`) and open-lid Pleyel (`WP-6`) are **targets** blocked on Factory suspension; M3 stages declared provisional stand-ins under [custody.md](../custody.md#asset-handoff) and [assets.md](../assets.md#the-arrival-in-a).
+- **Declared brass treatment (AD-3):** The shipped CC0 opal pendant (`fixture-modern-ceiling-lamp-01`, hash `38f2fd32`, `5,602` tri) has a **dark spun-metal stem**. A **native editable satin-brass stem + opal globe alternative** at the identical mount and single P8 physical point emitter may carry the AD-3 satin-brass intent without modifying any pinned catalogue asset.
 
-### `m3-view-c-reading-glass.jpg` — View C: The reading glass
+### `m3-view-c-reading-glass.jpg` — View C: The reading glass (unchanged)
 
 ![M3 View C reading glass optical study](m3-view-c-reading-glass.jpg)
 
 - **Purpose, milestone & location:** Authoritative optical beauty target (`3:2`) for M3 and M10 · Window writing ledge near `(0.95, 2.1, 0.80)` (`1.68, 1.22, 1.13`, `~25°` FOV).
-- **Protected artistic qualities:** Narrow dark walnut writing ledge with pale matte limestone inset beside the deep limestone arch reveal; folded unprinted ivory cotton rag sheet crossed by one crisp black ink ruling; clear solid optical-glass dome paperweight resting over the line; **two distinct optical phenomena** legible in one frame — (1) refraction breaking/displacing the ink line inside the solid, and (2) a narrow concentrated bright pool of sunlight landing on the matte surface beyond it.
-- **Required visible subjects & relationships:** Pale limestone jamb reveal; dark walnut writing ledge with pale matte inset and small raised east lip; folded ivory rag sheet with single ink line; closed solid optical-glass paperweight (`~80 mm` across).
-- **Flexible execution details:** Exact deckle edge of paper, subtle limestone veining.
-- **Incidental / excluded generated elements:** **Exclude** any metal window frame bar at the upper-left corner during the clear-afternoon sitting (central arch is open in clear afternoon). No extra inkwells, pens or glass bottles.
-- **Asset & material dependencies:** Native Studio writing ledge, folded sheet and closed solid glass dome (`G4` dielectric solid).
-- **Independent verification required:** **Generated refraction/caustic is NOT physical evidence.** Must pass G4 forward caustic flux (`±10%`), centroid, opaque-twin negative control, `120 mm` slide, roughening and orbit separation (`qualification.md#studies`, `first.md`).
+- **Three phenomena separated during an orbit:** During an 8–12 s slow arc around the writing ledge (and a `120 mm` slide), three distinct optical effects must separate visibly without captions:
+  1. **Displaced ink line** refracted and broken inside the solid clear optical-glass dome (`~80 mm` across).
+  2. **Travelling specular highlight** gliding smoothly across the curved glass rim strictly with camera motion.
+  3. **Stationary concentrated sunlight patch** landing on the matte surface **beyond** the paper edge (holding fixed on the stone during an orbit, sliding with the glass during the `120 mm` translation, broadening when roughened and vanishing for the opaque twin).
+- **Decisive receiver joint:** Frame the **walnut-to-limestone inset seam** and the **overhanging east paper edge** directly in shot so the stationary concentrated sunlight patch reads unmistakably on the pale matte limestone receiver rather than merging into the white rag paper or being confused with the rim glint.
+- **Incidental / excluded generated elements:** Exclude any metal window frame bar at upper left during the clear-afternoon sitting (central arch is completely open). No extra inkwells, pens or bottles.
+- **Independent verification required:** **Generated refraction/caustic is NOT physical evidence.** Must pass G4 forward caustic flux (`±10%`), centroid, opaque-twin negative control, `120 mm` slide, roughening and orbit separation (`qualification.md#studies`).
 
 ### `m4-view-e-rainy-dusk.jpg` — View E: The last window, rainy dusk (replaces `court.png`)
 
 ![M4 View E rainy dusk hero reference](m4-view-e-rainy-dusk.jpg)
 
-- **Purpose, milestone & location:** Authoritative hero closing still target (`16:9`) for M4 and M10 (default visitor edition) · Under the dry pear-court arcade looking east into the lit salon (`−4.72, 2.48, 1.22`, `~45°` FOV).
-- **Protected artistic qualities:** Broad dark shadowed limestone pier on the left third; crisp dry-to-wet shelter transition across the foreground flagstones; visible light rain shower in cool blue-hour dusk; **single unmullioned clear glass pane** in the lower salon arch below a clean horizontal transom bar (no vertical mullions, no drapes); single restrained frosted-opal globe pendant hanging well clear of the open mahogany grand piano lid; empty skewed dark walnut stool inside; tall **broken** amber reflection tapering across wet uneven flagstones with dry mortar breaks; one sparse dark pear branch high at upper left and one fallen leaf on the wet stone.
-- **Required visible subjects & relationships:** Arcade pier and dry covered paving; wet court flagstones; perimeter party wall; open-to-sky rain volume; salon arch with single lower native glass sheet; single ceiling pendant (`fixture-modern-ceiling-lamp-01`); mahogany piano and empty stool inside; sparse pear branch and single fallen leaf.
-- **Flexible execution details:** Exact raindrop streak density, exact mortar joint pattern, exact leaf resting position.
-- **Incidental / excluded generated elements:** Confirm **no** triple vertical mullions, **no** crimson opera drapes, **no** ornate 3-globe chandelier, **no** wall-base decorative bushes (all rejected from superseded `court.png`). Use the M1 round turned walnut stool consistently inside the room.
-- **Asset & material dependencies:** Native arcade, graded court paving (`site.md`), single planar native glass pane (`construction.md`), shipped `fixture-modern-ceiling-lamp-01` (CC0), M9/M4 pear scaffold, piano/stool.
+- **Purpose, milestone & location:** Authoritative hero closing still target (`16:9`) for M4 and M10 (default visitor edition) · Same paired E camera (`−4.72, 2.48, 1.22`, `~45°` FOV) looking east into the lit salon.
+- **Protected artistic qualities:** Registered tightly against dry M1 View E: broad cool shadowed limestone pier at left third; cropped dark underside of the **chosen short west canopy return** (`x = −6…−4, north = 2.40…6.00`, soffit `≤2.65 m`, slim pier at `(−3.90, 3.26)`) sheltering a crisp **dry blue-grey flagstone strip** in the left foreground with a visible drip line transitioning cleanly to rain-darkened uneven wet flagstones under light visible rain; wide limestone arch (`3.20 m` span, `220 mm` sill, `3.80 m` crown, `3.071 m` chord at `2.65 m`) fitted with a **recessed single unmullioned clear lower glass sheet (`~3.00 m`)**, **fitted pale side cheeks**, **clean horizontal transom bar at `2.65 m`** and **fitted glazed upper semicircular segment** (zero vertical mullions, zero drapes); plain ivory plaster above flat sage dado inside; single restrained frosted-opal globe pendant hanging well clear of the raised open mahogany piano lid; **same round turned dark walnut stool** skewed beside the keyboard; tall **broken** amber reflection interrupted cleanly by real stone joints and dry mortar; sparse dark pear branch at upper left and single fallen leaf.
+- **Relationship to approach & light:** Preserves the exact paired E eye without shifting north (which would hide the furnished stool behind the jamb) while keeping the southwest sun beam (`north 1.27` at `x = −4`), pear crown and high J return clear (`house-plan-section.svg`). The sheltered visitor approach remains its own Cut.
 - **Independent verification required:** Study 4 (`qualification.md#studies`) — shelter query with dry flags beneath glass, independent precipitation-to-zero and lamp-off isolation controls, broken non-mirror wet reflection, and audible zinc/court rain contrast (`sound.md`).
 
----
+## M5–M9 evolving house mood studies
 
-## M5–M9 evolving house references
+*Note: Plates `m5-*` through `m9-*` are retained Tier 2 mood studies geometrically governed by [house-plan-section.svg](house-plan-section.svg). Per [Cumulative visual continuation](../art-direction.md#cumulative-visual-continuation), their exact final compositions will be anchored to accepted Biskiq screenshots as earlier milestones close.*
 
-*Note: Plates `m5-*` through `m9-*` are Tier 2 concept targets establishing architectural character, lighting and narrative continuity. Per [Cumulative visual continuation](../art-direction.md#cumulative-visual-continuation), their exact final compositions will be anchored to accepted Biskiq screenshots as each earlier milestone closes.*
-
-### `m5-view-d-f-stair-bridge.jpg` — Views D & F: East hall, bridge and stair seam
+### `m5-view-d-f-stair-bridge.jpg` — Views D & F: East hall, bridge and stair seam (unchanged)
 
 ![M5 Views D and F stair and bridge reference](m5-view-d-f-stair-bridge.jpg)
 
-- **Purpose, milestone & location:** Concept target for M5 · East hall (`4 × 8.4 × 7.2 m`, View D at `7.8, 1.24, 1.48`) looking across the compressed lower floor toward the `+3.4 m` bridge and east stair house slit (View F).
-- **Protected artistic qualities:** Sir John Soane-inspired contrast between compressed shadowed lower reading recess and luminous clerestory-lit upper void; dark structural underside of the `+3.4 m` bridge; pierced dark walnut guard rail repeating the tapering three-leaf cut at `95 mm` architectural scale topped by a gleaming slim satin-brass handrail; tall narrow opening on the right framing two simple dark wooden chairs stacked neatly against pale plaster on the stair landing.
-- **Required visible subjects & relationships:** `7.2 m` east hall with high east clerestory; `+3.4 m` bridge Region supported at both ends; pierced three-leaf guard rail with brass handrail; shadowed reading recess with simple dark timber bench; stair-house opening with stacked chairs.
-- **Flexible execution details:** Exact stone-to-plaster wall transition, timber joist spacing beneath bridge, exact chair stacking angle.
-- **Incidental / excluded generated elements:** The three-leaf pierced motif in the guard rail should stay strictly aligned with the tapering three-leaf pear profile established in M2 (not trefoil Gothic lancets). The dogleg stair flights themselves remain behind the stair-house wall per [construction.md](../construction.md#stair-and-bridge).
-- **Asset & material dependencies:** Native Layout Levels, Height Sheet, Void, dogleg connector and bridge Region; native Studio parametric guard rail & swept brass handrail (`construction.md`); curated/adapted period wooden chairs (excluding BY-SA `salon-chair.md` unless cleared).
-- **Independent verification required:** Section headroom (`≥ 2.10 m`) and tread/landing solid contact; Study 1 remote diffuse bounce under the bridge and across levels; offscreen upper-opening edit recovery (`roadmap.md#m5--a-room-tall-enough-to-cast-a-shadow`).
+- **Purpose, milestone & location:** Mood study for M5 · East hall (`4 × 8.4 × 7.2 m`, View D at `7.8, 1.24, 1.48`) looking across the compressed shadowed recess toward the `+3.40 m` bridge and east stair house.
+- **Protected artistic qualities:** Soane-inspired contrast between compressed shadowed lower recess and clerestory-lit upper void; dark structural underside of the `+3.40 m` bridge; bright slim satin-brass handrail over dark walnut guard.
+- **Reconciled geometry (governed by `house-plan-section.svg`):** Replace the generated lancet-like openings with the **`95 mm` tapering three-leaf pear incision** stopped before plain end posts; deliver View F as a dedicated second Cut from the `+1.70 m` half-landing looking north through the **`320 mm` stair well slit** to a single stack of chairs against cool plaster; optional non-structural curved apron may soften the half-landing turn in side light.
 
-### `m6-m7-view-g-h-print-mould.jpg` — Views G & H: White-on-white print and chalk negative
+### `m6-m7-view-g-h-print-mould.jpg` — Views G & H: White-on-white print and chalk negative (unchanged, boss callout added)
 
 ![M6 and M7 paired print and chalk mould diptych](m6-m7-view-g-h-print-mould.jpg)
 
-- **Purpose, milestone & location:** Paired concept target for M6 (upper north print loft at `+3.4 m`, View G) and M7 (lower casting shop directly below at `0.00 m`, View H).
-- **Protected artistic qualities:** Exact matched apparent hand size and orientation across both frames; extreme tonal restraint — nearly white-on-white heavy ivory cotton rag paper hanging from two steel pins against a raw grey board with one curled corner and a small brass lever stop (G), paired against thick matte chalk in a raw pine cradle on lead-grey stone with two circular registration bosses and subtle chalk dust (H); raking light from the **same side** visibly turning a convex embossed ridge (G) into a concave hollow cavity (H).
-- **Required visible subjects & relationships:** Pin-hung blind-embossed rag sheet on raw grey board with brass lever (G); thick open-face chalk negative mould with registration bosses in pine cradle on lead-grey stone bench (H).
-- **Flexible execution details:** Exact deckle edge of rag sheet, subtle chalk flange bruise, pine finger-joint detail.
-- **Incidental / excluded generated elements:** **Do not** derive the relief mesh from the WP-0a bronze hand scan without explicit authorization; use the independent native signed-relief generator (`construction.md#paper-and-chalk`) with opposite-sign copies for G and H. Note: the palm creases shown here are illustrative — the native relief focuses on the recognizable hand contour and three knuckle ridges legible at viewing distance.
-- **Asset & material dependencies:** Native geometry-core rectangular relief generator (G and H); native pine cradle, pins, brass lever and stone bench; `textile-linen` / rag paper stock and matte chalk material (`materials.md`).
-- **Independent verification required:** Physical raking-light reversal across two real lamps (`experience.md`); zero albedo-painted fake shading; X1 print and X2 scale-one photograph checks in M6; paired visitor memory recall (`Keep this light` → `Use my light`) in M7.
+- **Purpose, milestone & location:** Paired concept target for M6 (upper north print loft at `+3.40 m`, View G) and M7 (lower casting shop directly below at `0.00 m`, View H).
+- **Protected artistic qualities:** Exact matched apparent hand size and orientation across both frames; extreme white-on-white tonal restraint on pin-hung cotton rag paper with curled corner and small brass lever stop (G) paired against thick matte chalk in raw pine cradle on lead-grey stone (H); raking light from the **same side** turning a convex embossed ridge (G) into a concave hollow (H).
+- **Explicit registration-boss correction:** The two round dimples on the chalk face in this generated plate read as **recessed sockets** and are **explicitly rejected**. Authoritative H geometry is defined in Panel 4 of [hero-assets-orthographic.jpg](hero-assets-orthographic.jpg) and [construction.md](../construction.md#fit-the-four-native-studies): a flat `15 mm` parting flange carrying **two projecting `+R8 mm` positive registration bosses** outside the concave hand hollow, paired with three corresponding knuckles (`K1–K3`) using the independent native signed-relief generator (zero scan derivation).
 
-### `m8-view-i-water-table.jpg` — View I: The missing rib
+### `m8-view-i-water-table.jpg` — View I: The missing rib (unchanged)
 
 ![M8 View I water table reference](m8-view-i-water-table.jpg)
 
-- **Purpose, milestone & location:** Concept target for M8 · Water court (`east −14 to −6, north 6 to 14.4`) seen from coping height looking east along the `5 × 2 m` shallow stone cistern.
-- **Protected artistic qualities:** Quiet, meditative water surface (zero fountain spectacle); broad pale limestone coping framing dark blue-grey stone water (`0.16 m` deep); weathered dull-zinc and dark timber wash canopy with small copper spout releasing a single clear drop; one clean concentric ripple momentarily breaking a reflected straight roof rib before the reflection reforms; submerged stone step subtly visible through clear water; single plain off-white enamel jug on the coping; dry south walk leading back to the distant warm salon arch.
-- **Required visible subjects & relationships:** `5 × 2 m` basin with broad coping, dark overflow slot and submerged west step; zinc-and-timber wash canopy with copper lip spout; single enamel jug; dry south stone walk and distant salon arch.
-- **Flexible execution details:** Exact timber bracket profile, limestone coping joint spacing.
-- **Incidental / excluded generated elements:** **Exclude** ivy vines on the stone wall and multi-storey Paris apartment windows in the upper-left background (actual boundary is the low street party wall and north workshop range per `estate.svg`).
-- **Asset & material dependencies:** Native bounded basin & water evaluator (`dynamics.md#the-water-table`); native turned enamel jug with separate loop (`assets.md`); native wash canopy and copper spout.
-- **Independent verification required:** **Generated ripples and reflections are NOT physical evidence.** Must pass linear finite-depth dispersion & variable-bed shelf discriminator (`dynamics.md`), single synchronized drop-to-ring-to-sound event (`site.md#from-lip-to-ring`), and moving reflection/refraction proof (`transport.md`).
+- **Purpose, milestone & location:** Mood study for M8 · Water court (`east −14 to −6, north 6 to 14.4`) seen from coping height looking east along the single `5 × 2 m` shallow stone cistern (`0.16 m` deep).
+- **Protected artistic qualities:** Meditative stillness (zero fountain spectacle); broad pale limestone coping framing dark water; weathered dull-zinc short wash roof with copper lip releasing a single drop; one concentric ripple momentarily breaking a reflected straight roof rib while its real masonry stays still; submerged west step; plain off-white enamel jug; dry south walk back to the salon arch.
+- **Reconciled geometry (governed by `house-plan-section.svg`):** **Exclude** tall ivy walls, deep arcade and multi-storey Paris apartment windows; keep the short wash canopy, dark overflow slot and low boundary wall. **Generated ripples and reflections are NOT physical evidence** — must pass finite-depth dispersion, shelf discriminator and drop-to-ring-to-sound proofs (`dynamics.md`, `site.md`).
 
-### `m9-view-j-winter-garden.jpg` — View J: The winter garden and espalier pear
+### `m9-view-j-winter-garden.jpg` — View J: The winter garden and espalier pear (unchanged)
 
 ![M9 View J winter garden reference](m9-view-j-winter-garden.jpg)
 
-- **Purpose, milestone & location:** Concept target for M9 · Western gabled propagation house (`east −20 to −14, north 6 to 14.4`) looking obliquely east across the espalier pear, water court and roofs toward the warm salon window.
-- **Protected artistic qualities:** Austere dark-iron-and-glass gabled house on a low whitewashed brick plinth; horizontal espalier pear trained along tension wires with one crisp small red linen graft tie holding a pale-underside pear leaf against dark glass; one deliberately bare adjacent glass bay holding only a plain terracotta clay pot; clear visual link east along the water cistern, dull zinc roofs and tall east hall silhouette under a cool silver-grey Parisian sky.
-- **Required visible subjects & relationships:** Narrow gabled propagation house with clear lower glass band and ridge sky strip; whitewashed brick plinth; trained espalier pear with red graft tie; bare empty bay with single terracotta pot; eastward sightline across water court to the salon.
-- **Flexible execution details:** Exact iron glazing-bar spacing, weathered whitewash wear on brick plinth.
-- **Incidental / excluded generated elements:** **Exclude** tall surrounding Haussmann apartment blocks towering over the east wing (actual perimeter uses a rendered party wall and thin abstract distant roof layer per `site.md#the-outside-is-a-room`). Note: keep the salon warm window visible along the south-east return axis in the actual oblique J camera.
-- **Asset & material dependencies:** Native adjustable greenhouse frame (`roadmap.md#m9--the-winter-garden`); native botanical scaffold pear tree (`dynamics.md#pear-grafts-and-cloth`); adapted terracotta pot (`Planter Pot Clay` CC0 lead, unverified intake).
-- **Independent verification required:** Protected graft stability across seed regeneration; bounded wind sway without glass penetration; moving leaf shadow/shelter parity (`dynamics.md`); full-house memory and 30 fps floor cadence.
-
----
+- **Purpose, milestone & location:** Mood study for M9 · Western gabled propagation house (`east −20 to −14, north 6 to 14.4`) pairing the close espalier pear graft with the high west oblique return to the warm salon arch.
+- **Protected artistic qualities:** Austere dark-iron-and-glass gable on whitewashed brick plinth; horizontal espalier pear with one crisp small red linen graft tie holding a pale-underside leaf against dark glass; one deliberately bare adjacent bay with a single plain terracotta pot.
+- **Reconciled geometry (governed by `house-plan-section.svg`):** **Exclude** tall surrounding Haussmann apartment blocks and elongated second canal/trough; connect the close graft view to `J_high` at `(−19.5, 8.2, 5.8)` looking east-southeast over the single `5 × 2 m` cistern, dry south walk and capped E canopy (`≤2.65 m`) directly to the warm salon arch.
 
 ## Material and hero asset construction references
 
-### `materials-palette-board.jpg` — Shared material and craftsmanship standard
+### `materials-palette-board.jpg` — Shared material standard (unchanged, visual order specified)
 
 ![Shared material palette board](materials-palette-board.jpg)
 
-- **Purpose & scope:** Tier 3 whole-house material harmony board (M1–M11) arranged from formal salon (top-left) to workshop and wet exterior (bottom-right).
-- **Protected artistic qualities:** Calm, low-chroma mineral/timber family; legible roughness ladder from ultra-matte chalk (`~0.85–0.92`) and rag paper (`~0.76–0.90`) through satin sage enamel (`~0.34–0.50`) and honey oak (`~0.42–0.60`) to satin brass (`~0.26–0.42`) and darkened wet flagstone; consistent wood end-grain versus long-grain relationship; restrained patina on bronze without fake uniform scratches.
-- **Distinction from calibration:** Swatches show **artistic target relationships only**. Exact linear reflectance, roughness factors, tile scales and shipped catalogue hashes are owned exclusively by [materials.md](../materials.md) and `packages/project-model/src/materials/catalogue.ts`. Never sample RGB values from this JPEG as calibrated PBR inputs.
+- **Purpose & scope:** Tier 3 whole-house material harmony board (M1–M11). Shows **artistic target relationships only**; never sample RGB or roughness constants from this JPEG (calibrated data lives in [materials.md](../materials.md) and `packages/project-model/src/materials/catalogue.ts`).
+- **Observable visual order under held light (sharpest specular catch → deepest matte absorption):**
+  1. **Satin brass** (vitrine lip, bridge rail, brass lever) — brightest, tightest warm metallic highlight; flips cleanly from dark to bright across an orbit.
+  2. **Dark patinated bronze** (hand cast) — deeper base value than brass with warm, tighter directional sheen strictly along worn ridges and knuckles.
+  3. **Rubbed waxed wood edge** (stool pulled lip, loft repair bench echo) — slightly tighter, warmer specular ribbon than the adjacent untouched satin walnut/mahogany face; **cut end-grain** reads visibly darker and more absorbent than long-grain on the same piece.
+  4. **Wet blue-grey flagstones** — sharply darkened diffuse value with directional sky/lamp sheen cleanly interrupted by matte dry mortar joints (never a uniform mirror sheet).
+  5. **Satin sage enamel** (salon dado) — soft, broad controlled sheen picking up subtle floor bounce without specular glare.
+  6. **Dry flagstones & carved limestone** — cool-to-warm mineral mid-matte with crisp reveal shadow edges.
+  7. **Warm ivory lime plaster** — quiet, broad matte resting field with subtle trowel variation (never noisy or glossy).
+  8. **Heavy ivory cotton rag paper** (G) — brighter, cooler-warm fibrous matte showing relief solely via raking shadow.
+  9. **Matte off-white chalk** (H) — deepest mineral matte, slightly cooler/duller than rag paper so embossed paper and chalk negative remain distinct.
+  10. **Deep matte wine velvet nap** (vitrine tray) — darkest core value with soft, broad grazing lift that never competes with the bronze silhouette.
+- **Tolerable variation:** Minor batch shifts in timber warmth, plaster trowel softness or stone mottling are acceptable provided the **strict ordinal separation** between adjacent rungs above holds in sun, shade and grazing reflection.
 
-### `hero-assets-orthographic.jpg` — Native hero asset construction sheet
+### `hero-assets-orthographic.jpg` — Dimensioned native hero construction sheet (replaced)
 
-![Hero asset orthographic construction sheet](hero-assets-orthographic.jpg)
+![Dimensioned native hero asset construction sheet](hero-assets-orthographic.jpg)
 
-- **Purpose & scope:** Tier 4 construction reference for four native Studio/geometry-core hero assets:
-  1. **M1 turned dark walnut stool (top-left):** `450 mm H × 400 mm Ø` round seat, subtle pulled-edge arris polish, four simple tapered turned legs with narrow upper collars and clean stretcher rails; feet grounded within `1 mm` on floor datum.
-  2. **M1 loose key-action bench fragment (top-right):** `1.10 m W` craftsman's dark walnut trestle bench with mortise-and-tenon stretchers carrying a credible loose piano key-action frame (white/black keys and exposed wooden levers), finished on all four sides so it transfers cleanly to the M6 loft repair bench once the full Pleyel arrives.
-  3. **M2 pierced vitrine rail and open tray (bottom-left):** Dark walnut recessed rail with tapering three-leaf pear cutouts (`28 mm` scale) stopping cleanly before the plain corner upright return, slim satin-brass sight strip on the top lip, and removable recessed tray lined in deep matte wine velvet.
-  4. **M7 open-face chalk negative mould in pine cradle (bottom-right):** Thick rectangular matte chalk block with flat parting flange, two circular registration bosses and recessed hand negative, seated inside a simple finger-jointed raw pine cradle.
-- **Production route:** All four are **native editable Biskiq constructions** (Studio Forms / parametric assemblies / geometry-core relief) — zero external mesh import or Factory dependency required.
-
----
+- **Purpose & scope:** Tier 4 mathematically exact construction sheet (`1600 × 1000`, all dimensions in `mm`) giving paired elevations, decisive sections, pivot markers (`+`), bearing planes, grain orientation, adjustable parameters and `300 mm` close-inspection criteria for all four native Biskiq subjects:
+  1. **M1 round dark walnut stool:** `Ø400 × 450 H`, `36 mm` top, floor-centre pivot, legs at `(±110, ±110)`, `R28` collar (`16.4 mm` radial margin outside collar, `164 mm` clear between parallel collars), constant-radius stretchers, 4 foot planes `≤1 mm` coplanar, grain parallel to single rubbed worn lip.
+  2. **M1 loose key-action trestle:** `1100 × 400 × 690 H` dark walnut trestle (`32 mm` solid top with end-grain, `120 mm` inset legs, low longitudinal stretcher between mating shoulders, credible finished back for E), carrying detachable `42`-natural key action (`23.5 mm` pitch = `987 mm` run, naturals at `750 mm`) registered to top-front centre for clean lift-off to the M6 loft repair bench.
+  3. **M2 pierced three-leaf vitrine rail & removable tray:** `28 mm` tapering three-leaf pear negative only (zero fruit, zero Gothic arch), `≥6 mm` retained solid walnut web, full blank stopped end margin before plain corner upright, seated slim satin-brass sight lip, solid walnut tray support ledge, removable matte wine-velvet lined tray, open back for View A.
+  4. **M7 open-face chalk negative mould in pine cradle:** `300 × 200 × 45 mm` chalk blank on flat datum, `15 mm` clear parting flange with **two projecting `+R8 mm` positive registration bosses** (explicitly correcting the recessed socket-like circles in `m6-m7-view-g-h-print-mould.jpg`), concave hand hollow with three corresponding knuckles (`K1–K3`) paired to G under same-side raking light, inside separate finger-jointed raw pine cradle with open working side.
+- **Production route:** All four are **native editable Biskiq constructions** (Studio Forms / parametric repeats / signed relief) — zero external mesh import or Factory dependency required.
 
 ## Superseded exploratory plates and real-world precedents
 
