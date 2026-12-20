@@ -49,9 +49,9 @@ function runScenario(label: string, gpuMiB: number, cpuMiB: number, unifiedMiB: 
 	if (cacheA) {
 		cap.registerCache({
 			id: 'cache-a',
-			domain: 'cpu',
-			bytes: 16 * MIB,
-			costMs: 120,
+			owner: 'receiver-geometry-cache',
+			bytes: { gpu: 0, cpu: 16 * MIB },
+			recomputeCostMs: 120,
 			evict: () => {
 				evictions += 1;
 				cacheA.release();
@@ -61,9 +61,9 @@ function runScenario(label: string, gpuMiB: number, cpuMiB: number, unifiedMiB: 
 	if (cacheB) {
 		cap.registerCache({
 			id: 'cache-b',
-			domain: 'cpu',
-			bytes: 16 * MIB,
-			costMs: 1200,
+			owner: 'receiver-geometry-cache',
+			bytes: { gpu: 0, cpu: 16 * MIB },
+			recomputeCostMs: 1200,
 			evict: () => {
 				evictions += 1;
 				cacheB.release();
@@ -75,15 +75,15 @@ function runScenario(label: string, gpuMiB: number, cpuMiB: number, unifiedMiB: 
 
 	// Attempt to admit a timeline that needs 24 MiB CPU + 16 MiB GPU simultaneously.
 	const timeline = cap.admitTimeline('g4-update', [
-		{ name: 'receivers', gpu: 0, cpu: 8 * MIB },
-		{ name: 'forward', gpu: 0, cpu: 24 * MIB },
-		{ name: 'coupled-d1', gpu: 16 * MIB, cpu: 20 * MIB },
+		{ name: 'receivers', bytes: { gpu: 0, cpu: 8 * MIB }, residencyClass: 'job-scratch' },
+		{ name: 'forward', bytes: { gpu: 0, cpu: 24 * MIB }, residencyClass: 'job-scratch' },
+		{ name: 'coupled-d1', bytes: { gpu: 16 * MIB, cpu: 20 * MIB }, residencyClass: 'job-scratch' },
 	]);
 
 	// Dry-run refusal check: an impossible request must NOT evict existing caches.
 	const beforeImpossible = cap.stats().used.cpu;
 	const impossible = cap.admitTimeline('impossible-job', [
-		{ name: 'huge', gpu: 0, cpu: (cpuMiB + 64) * MIB },
+		{ name: 'huge', bytes: { gpu: 0, cpu: (cpuMiB + 64) * MIB }, residencyClass: 'job-scratch' },
 	]);
 	const afterImpossible = cap.stats().used.cpu;
 

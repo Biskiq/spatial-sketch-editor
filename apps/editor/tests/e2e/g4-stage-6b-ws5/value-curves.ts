@@ -19,7 +19,10 @@ import {
 } from '../../lib/render/g4/ws5-inventory/fixtures';
 import { buildV1ReceiverGeometry } from '$lib/render/g4/receiver-v1-geometry';
 import { progressiveRootStages } from '$lib/render/g4/caustic-producer';
-import { receiverGeometryCache } from '$lib/render/g4/receiver-geometry-cache';
+import {
+	receiverGeometryCache,
+	receiverGeometrySceneDigest,
+} from '$lib/render/g4/receiver-geometry-cache';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 
 function git(args: readonly string[]): string | null {
@@ -50,11 +53,11 @@ function provenance() {
 }
 
 async function measureCacheReuse(name: string, fixture: ProductionFixture, cellSizeM: number) {
+	const scene = fixture.scene;
 	const cap = createOpticalCapacity({ gpu: 64 * 1024 * 1024, cpu: 256 * 1024 * 1024 });
-	const cache = receiverGeometryCache;
-	cache.clear();
+	const cache = receiverGeometryCache(scene, cap);
 	const opts = {
-		scene: fixture.world.scene,
+		scene,
 		partitionGeneration: `vc-${name}`,
 		coverageRevision: 'vc-cov',
 		contactRevision: 'vc-cnt',
@@ -74,16 +77,25 @@ async function measureCacheReuse(name: string, fixture: ProductionFixture, cellS
 			coldBuildMs,
 		};
 	}
-	const key = `vc-key:${name}:${cellSizeM}`;
-	const stored = cache.store(key, built, { capacity: cap });
+	const deps = {
+		epoch: `vc:${name}`,
+		sceneDigest: receiverGeometrySceneDigest(scene),
+		partitionGeneration: opts.partitionGeneration,
+		coverageRevision: opts.coverageRevision,
+		contactRevision: opts.contactRevision,
+		patchSizeM: opts.patchSizeM,
+		cellSizeM: opts.cellSizeM,
+		maxLeaves: opts.maxLeaves,
+	};
+	cache.store(deps, built, cellSizeM, coldBuildMs);
 	const t1 = performance.now();
-	const hit = cache.get(key);
+	const hit = cache.lookup(deps);
 	const hitLookupMs = performance.now() - t1;
 	const leafCount = built.mesh.leafCount;
 	const accountedBytes = built.accountedBytes;
 	const bytesPerLeaf = accountedBytes / Math.max(1, leafCount);
 	const chargedBytes = cache.chargedBytes();
-	cache.clear();
+	cache.release();
 	return {
 		scene: name,
 		cellSizeM,
@@ -96,7 +108,7 @@ async function measureCacheReuse(name: string, fixture: ProductionFixture, cellS
 		bytesPerLeaf,
 		coldBuildMs,
 		hitLookupMs,
-		storedInCache: stored,
+		storedInCache: chargedBytes > 0,
 		cacheHit: hit !== null,
 		chargedBytes,
 		capacityLeasedAfterClear: cache.chargedBytes(),
