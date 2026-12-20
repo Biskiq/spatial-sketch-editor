@@ -2381,22 +2381,25 @@ WebGL2 obligations explicitly (not failed, deferred or passed).
   null caustic nodes; reflection/mirror environment overrides do not read the skylight receiver,
   keeping the term out of G2 secondary draws.
 - **Evidence (production worker boundary, in-process harness):** generation
-  `g4g/2e0cfc71/world:1:0:0:0/1` at `coarse|1`, 10,496-byte bank (3 sites, 16/16 mapped chart
-  samples, 411 hit rays), 1 navigation request (757 bytes total request / 11,774 bytes total
-  response), raw half-float max relative error 1.37e-4 and composition parity max relative error
-  1.37e-4 over 432 raw/return texels; production return is zero in the fixture and a positive
-  return reuse of the qualified payload distinguishes once from double multiply on 48 channel
-  values. Camera motion over 12 frames adds 0 navigation, D1, G4 caustic or G3 trace requests and
-  keeps the bank installed; layout change withdraws synchronously and reinstalls from the same
-  generation; `fine|3` with no retained fine display rays withholds `stale-layout` (0 bytes);
-  unknown generation, stale epoch and released generation withhold fail-closed; a non-caster
-  edit withdraws on the first affected frame with 1 acknowledged release and worker release; a
-  worker crash withdraws on the crash frame. Focused tests
-  `stage-6b-ws2-production.test.ts` (4 tests) add late-reply discard, wrong-identity rejection,
-  withheld/q-readback gating, receiver bank allocation/retirement and the real G3 stage hook.
-  Combined 6-file focused run 48 tests, architecture 281 tests, `npm run check` (0 errors, 17
-  warnings), `npm run check:docs`, `npm run build` pass. Record: `docs/qa/g4-stage-6b/ws2-evidence.md`
-  and `evidence/ws2-navigation-illumination.json`, regenerated from clean commit `f775a3ac6`.
+  `g4g/a8ebf434/world:1:0:0:0/1` at `coarse|1`, 10,496-byte bank (3 sites, 16/16 mapped chart
+  samples, 411 hit rays), 1 navigation request (757 bytes total request / 11,783 bytes total
+  response). The recorded stochastic-fixture run had zero mapped chart raw and zero production
+  return, so production chart parity errors are zero except return roundoff (1.41e-16); the site
+  lattice is nonzero (`rawPeak = 0.73998`), and a synthetic nonzero raw/return reuse of the
+  qualified payload distinguishes once from double multiply on 48 channel values. Camera motion
+  over 12 frames adds 0 navigation, D1, G4 caustic or G3 trace requests and keeps the bank
+  installed; layout change withdraws synchronously and reinstalls from the same generation;
+  `fine|3` with no retained fine display rays withholds `stale-layout` (0 bytes); unknown
+  generation, stale epoch and released generation withhold fail-closed; a non-caster edit
+  withdraws on the first affected frame with 1 acknowledged release and worker release; a worker
+  crash withdraws on the crash frame. Focused tests `stage-6b-ws2-production.test.ts` (4 tests)
+  add late-reply discard, wrong-identity rejection, withheld/q-readback gating, transient
+  superseded retry, receiver-side invalidation ownership, real receiver active-grid prefix
+  acceptance/inspection/clear/fail-closed checks, fog-attenuation parity and the real G3 stage
+  hook. Combined 6-file focused run 48 tests, architecture 281 tests, `npm run check` (0 errors,
+  17 warnings), `npm run check:docs`, `npm run build` and focused biome check pass. Record:
+  `docs/qa/g4-stage-6b/ws2-evidence.md` and `evidence/ws2-navigation-illumination.json`,
+  regenerated from clean commit `546d3dbcf`.
 - **Limitations and handoff:** M2 hardware qualification was not run (WS6-measure holds exclusive
   access); the §5.3 continuity rows (navigation-induced caustic disappearance, camera-motion world
   sampling, stale-field/wrong-epoch presentation) are measured zero on the production fixture,
