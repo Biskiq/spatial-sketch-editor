@@ -473,7 +473,7 @@ export function stageReplicateTransition(
 ):
 	| {
 			readonly ok: true;
-			readonly stagedRep: ReplicateState;
+			readonly apply: (replicates: Map<string, ReplicateState>, repKey: string) => void;
 			readonly missCount: number;
 			readonly nextGeneration: number;
 			readonly nextProvisional: boolean;
@@ -490,33 +490,14 @@ export function stageReplicateTransition(
 				message: 'Store generation exceeded safe integer range.',
 			}),
 		};
-	// Copy-on-write staging: shallow-copy top-level Maps and only deep-clone
-	// entries actually touched by this batch. Preserves 100% atomic rollback
-	// while avoiding O(leaves) allocation churn and major GC pauses per slice.
-	const stagedRep: ReplicateState = existingRep
-		? {
-				sourceId: existingRep.sourceId,
-				replicateId: existingRep.replicateId,
-				roots: existingRep.roots,
-				misses: existingRep.misses,
-				byDomain: new Map(existingRep.byDomain),
-				byLeaf: new Map(existingRep.byLeaf),
-				bySequence: new Map(existingRep.bySequence),
-				intervals: [...existingRep.intervals],
-			}
-		: {
-				sourceId: reservation.sourceId,
-				replicateId: reservation.replicateId,
-				roots: 0,
-				misses: 0,
-				byDomain: new Map(),
-				byLeaf: new Map(),
-				bySequence: new Map(),
-				intervals: [],
-			};
-	const clonedLeaves = new Set<string>();
-	const clonedDomains = new Set<string>();
-	const clonedSeqs = new Set<string>();
+	// O(touched) delta staging: only clone entries actually touched by this batch
+	// and apply them after ownership commit succeeds. Preserves 100% atomic rollback
+	// without O(leaves) Map cloning or O(intervals) array cloning per slice.
+	let nextRoots = existingRep?.roots ?? 0;
+	let nextMisses = existingRep?.misses ?? 0;
+	const touchedLeaves = new Map<string, MomentAccum>();
+	const touchedDomains = new Map<string, MomentAccum>();
+	const touchedSeqs = new Map<string, { roots: number; misses: number }>();
 	const cloneAccum = (acc: MomentAccum): MomentAccum => ({
 		sumX: [...acc.sumX],
 		sumXX: [...acc.sumXX],
@@ -526,8 +507,8 @@ export function stageReplicateTransition(
 	let nextOmittedMassBound = currentOmittedMassBound;
 
 	for (const { root, leafSums, leafOuters, domainSums, domainOuters } of batch.ordered) {
-		stagedRep.roots += 1;
-		if (!Number.isSafeInteger(stagedRep.roots))
+		nextRoots += 1;
+		if (!Number.isSafeInteger(nextRoots))
 			return {
 				ok: false,
 				failure: freezeContract({
@@ -537,19 +518,15 @@ export function stageReplicateTransition(
 				}),
 			};
 		if (root.isAllMiss) {
-			stagedRep.misses += 1;
+			nextMisses += 1;
 			missCount += 1;
 		}
 		const seqId = root.draw.sequenceId;
-		let seq = stagedRep.bySequence.get(seqId);
+		let seq = touchedSeqs.get(seqId);
 		if (!seq) {
-			seq = { roots: 0, misses: 0 };
-			stagedRep.bySequence.set(seqId, seq);
-			clonedSeqs.add(seqId);
-		} else if (!clonedSeqs.has(seqId)) {
-			seq = { roots: seq.roots, misses: seq.misses };
-			stagedRep.bySequence.set(seqId, seq);
-			clonedSeqs.add(seqId);
+			const prior = existingRep?.bySequence.get(seqId);
+			seq = prior ? { roots: prior.roots, misses: prior.misses } : { roots: 0, misses: 0 };
+			touchedSeqs.set(seqId, seq);
 		}
 		seq.roots += 1;
 		if (!Number.isSafeInteger(seq.roots))
@@ -564,15 +541,11 @@ export function stageReplicateTransition(
 		if (root.isAllMiss) seq.misses += 1;
 
 		for (const [leafId, vec] of leafSums.entries()) {
-			let leafAcc = stagedRep.byLeaf.get(leafId);
+			let leafAcc = touchedLeaves.get(leafId);
 			if (!leafAcc) {
-				leafAcc = makeAccum(d);
-				stagedRep.byLeaf.set(leafId, leafAcc);
-				clonedLeaves.add(leafId);
-			} else if (!clonedLeaves.has(leafId)) {
-				leafAcc = cloneAccum(leafAcc);
-				stagedRep.byLeaf.set(leafId, leafAcc);
-				clonedLeaves.add(leafId);
+				const prior = existingRep?.byLeaf.get(leafId);
+				leafAcc = prior ? cloneAccum(prior) : makeAccum(d);
+				touchedLeaves.set(leafId, leafAcc);
 			}
 			if (!addLaunchToAccumChecked(leafAcc, vec, leafOuters.get(leafId)!))
 				return {
@@ -585,15 +558,11 @@ export function stageReplicateTransition(
 				};
 		}
 		for (const [domKey, domVec] of domainSums.entries()) {
-			let domAcc = stagedRep.byDomain.get(domKey);
+			let domAcc = touchedDomains.get(domKey);
 			if (!domAcc) {
-				domAcc = makeAccum(d);
-				stagedRep.byDomain.set(domKey, domAcc);
-				clonedDomains.add(domKey);
-			} else if (!clonedDomains.has(domKey)) {
-				domAcc = cloneAccum(domAcc);
-				stagedRep.byDomain.set(domKey, domAcc);
-				clonedDomains.add(domKey);
+				const prior = existingRep?.byDomain.get(domKey);
+				domAcc = prior ? cloneAccum(prior) : makeAccum(d);
+				touchedDomains.set(domKey, domAcc);
 			}
 			if (!addLaunchToAccumChecked(domAcc, domVec, domainOuters.get(domKey)!))
 				return {
@@ -619,12 +588,34 @@ export function stageReplicateTransition(
 				};
 		}
 	}
-	stagedRep.intervals.push({
+	const interval = {
 		sequenceId: reservation.sequenceId,
 		firstOrdinal: reservation.firstOrdinal,
 		count: reservation.count,
 		samplingLaw: batch.samplingLaw,
 		rootDigests: batch.digests,
-	});
-	return { ok: true, stagedRep, missCount, nextGeneration, nextProvisional, nextOmittedMassBound };
+	};
+	const apply = (replicates: Map<string, ReplicateState>, repKey: string): void => {
+		let target = replicates.get(repKey);
+		if (!target) {
+			target = {
+				sourceId: reservation.sourceId,
+				replicateId: reservation.replicateId,
+				roots: 0,
+				misses: 0,
+				byDomain: new Map(),
+				byLeaf: new Map(),
+				bySequence: new Map(),
+				intervals: [],
+			};
+			replicates.set(repKey, target);
+		}
+		target.roots = nextRoots;
+		target.misses = nextMisses;
+		for (const [k, v] of touchedSeqs) target.bySequence.set(k, v);
+		for (const [k, v] of touchedLeaves) target.byLeaf.set(k, v);
+		for (const [k, v] of touchedDomains) target.byDomain.set(k, v);
+		target.intervals.push(interval);
+	};
+	return { ok: true, apply, missCount, nextGeneration, nextProvisional, nextOmittedMassBound };
 }

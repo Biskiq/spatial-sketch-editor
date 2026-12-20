@@ -222,7 +222,7 @@ function commitRangeOnRuntime(
 			...(committedRight.refusal ? { refusal: committedRight.refusal } : {}),
 		});
 
-	rt.replicates.set(repKey, staged.stagedRep);
+	staged.apply(rt.replicates, repKey);
 	for (const entry of ordered) rt.committedLaunchKeys.add(entry.root.launchKey);
 	// Drop any same-store holding atomically replaced by this commit before recording the new handle.
 	for (let i = rt.residentHandles.length - 1; i >= 0; i--) {
