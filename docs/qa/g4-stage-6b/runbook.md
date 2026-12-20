@@ -7,7 +7,7 @@ the machine before a workstream claims a device result.
 
 ## What it measures
 
-The runner boots the real production canvases on both backends in headless Chromium:
+The runner boots the real production canvases on observed WebGPU in headless Chromium:
 
 - `StageCanvas.svelte`, driven by its production `ViewportEvaluation` path
   (`inspectionPoseFromView` → `createViewportCameraState` → `evaluateViewport`), with
@@ -36,8 +36,8 @@ doors and windows, thin-pane glazing, reflective metal exhibits, refractive
   inject a stale bound epoch into the next real overlay draw while both full-scene overlays are
   visible, check the probe catches exactly one affected draw and hides fail-closed, then restore
   the probe wrong-epoch record;
-- behind-camera projection probes and a per-surface/per-backend warning phase and WebGL2 copy
-  stack diagnostic.
+- behind-camera projection probes and per-surface warning phase diagnostics (the retained WebGL
+  copy-call counter is expected to be 0 on WebGPU).
 
 ## Floor-tier preconditions
 
@@ -50,8 +50,8 @@ doors and windows, thin-pane glazing, reflective metal exhibits, refractive
 - A clean tracked source tree before the run. The runner records git start/end provenance and
   gates on `trackedSourceDirty: false`; only evidence outputs may become dirty during the run.
   Commit source changes before collecting certification evidence.
-- A quiet machine: close other GPU-heavy apps. Do not run other WebGPU/WebGL workloads
-  while settling; baseline timings are diagnostic, not paired WS5/WS7 responsiveness claims.
+- A quiet machine: close other GPU-heavy apps. Do not run other WebGPU workloads while
+  settling; baseline timings are diagnostic, not paired WS5/WS7 responsiveness claims.
 
 `run-m2.sh` refuses any host that is not on this exact floor tier, including M2 Pro/Max models
 and 24/32/64 GiB hosts. The manual `mounted.mjs` runner also refuses non-floor hosts unless
@@ -69,9 +69,10 @@ docs/qa/g4-stage-6b/run-m2.sh
 The script checks and classifies the exact floor tier, writes
 `docs/qa/g4-stage-6b/evidence/run-environment.txt` (host model, chip, memory,
 `hardware_tier`, `floor_memory_requirement_bytes`, git commit/branch, `worktree_dirty` and
-`tracked_source_dirty`), then runs the runner for `webgpu` and `webgl2`. It takes 10–30
-minutes: the first D1/G3 settle is the long wait on the M2, and each accepted-source change
-settles again.
+`tracked_source_dirty`), then runs the runner for `webgpu` only. A non-`webgpu` argument is
+refused with reason `webgpu-required` and exit status 2; WebGL2 qualification is no longer
+launched. It takes 10–30 minutes: the first D1/G3 settle is the long wait on the M2, and each
+accepted-source change settles again.
 
 To write to a scratch directory instead (for a trial run):
 
@@ -82,13 +83,15 @@ docs/qa/g4-stage-6b/run-m2.sh /tmp/g4-6b-run
 ## Manual runner invocation
 
 ```sh
-# both backends, into the evidence directory
-node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs docs/qa/g4-stage-6b/evidence webgpu webgl2
+# WebGPU only, into the evidence directory
+node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs docs/qa/g4-stage-6b/evidence webgpu
 
-# one backend, one surface sequence, with explicit timeouts (milliseconds)
+# one surface sequence, with explicit timeouts (milliseconds)
 G4_6B_SETTLE_MS=600000 G4_6B_BURST_FRAMES=90 \
   node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs /tmp/g4-6b-webgpu webgpu
 ```
+
+Any non-`webgpu` argument exits with status 2 and reason `webgpu-required`.
 
 Environment variables:
 
@@ -99,17 +102,18 @@ Environment variables:
 | `G4_6B_BURST_FRAMES` | `90` | Frames in each interaction burst (telemetry off and on) |
 | `G4_6B_ALLOW_ABOVE_FLOOR` | unset | Manual `mounted.mjs` runs only. Set to `1` only for a diagnostic run on a host that is not the exact floor tier; the report is tagged `above-floor-or-unsupported`, floor-tier gates still fail and the run is not floor evidence. `run-m2.sh` always refuses above-floor hosts. |
 
-The backend forcing is explicit: for `webgl2`, the runner removes `navigator.gpu` before
-the page loads, so the production renderer-factory path falls back to WebGL2. For `webgpu`
-it launches Chromium with `--enable-unsafe-webgpu --enable-features=Metal --use-angle=metal`.
-The page checks and records that forcing actually took effect.
+WebGPU is required. The runner launches Chromium with
+`--enable-unsafe-webgpu --enable-features=Metal --use-angle=metal` and gates that the reported
+and observed backend is WebGPU on both surfaces. It rejects non-`webgpu` arguments with
+`webgpu-required`; there is no WebGL2 forcing path.
 
 ## Evidence produced
 
 `mounted.json` holds the full structured report, with all gates and failures, exact hardware
 classification (`contract.hardware`), git start/end provenance (`contract.provenance.git`),
 backend rows with `unresolved`/`withheldRatio`, owned-pixel p95/`previewGain`, camera
-projection probes, `mountedEpochFault`, `warningDiagnostics` and `webglCopyDiagnostics`. Since
+projection probes, `mountedEpochFault`, `warningDiagnostics` and the retained
+`webglCopyDiagnostics` counter (0 on WebGPU). Since
 WS4a each backend row also has `lifecycleObservations` (G3 owned/unresolved/withheldRatio,
 epoch, finality, labels and caustic controller state at `initial`, `noDielectric`, `skyEdit`,
 `interactionHidden`, `interactionSettled`) and `interaction.causticLifecycle` (burst deltas for
@@ -164,8 +168,8 @@ the raw probe runs and `mounted-lifecycle-summary.json`.
   behind must be `inFront: false, inside: false`, front must be `inFront: true, inside: true`.
 - `g3Readback` fields `unresolved` and `withheldRatio` report withheld primary pixels honestly;
   `radianceStats.p95Luminance` and `previewGain` use owned pixels only.
-- `warningDiagnostics.byPhase` and `webglCopyDiagnostics` attribute console warnings to phases
-  and record `copyTexSubImage2D` stack samples.
+- `warningDiagnostics.byPhase` attributes console warnings to phases; `webglCopyDiagnostics`
+  is retained and reports 0 copy calls on WebGPU.
 
 ## Reproducing the automated checks
 
@@ -178,7 +182,9 @@ cd apps/editor && npx vitest run tests/e2e/g4-stage-6b/exhibition.test.ts
 
 ## WS4a lifecycle and reuse checks
 
-Run the production worker-path qualification and the WS0 runner into the WS4a evidence directory
+The WS4a evidence bundle is a historical dual-backend run; the WebGL2 arm is superseded and new
+runs use WebGPU only. For a fresh reproduction, write to a scratch directory rather than
+overwriting historical evidence. Run the production worker-path qualification and the WS0 runner
 from clean tracked source:
 
 ```sh
@@ -186,7 +192,7 @@ npx vite-node --config apps/editor/vitest.config.ts \
   apps/editor/tests/e2e/g4-stage-6b/ws4a-run.ts docs/qa/g4-stage-6b/evidence/ws4a
 npx vite-node --config apps/editor/vitest.config.ts \
   apps/editor/tests/e2e/g4-stage-6b/ws4a-baseline-probe.ts /tmp/ws4a-candidate-probe.json candidate
-docs/qa/g4-stage-6b/run-m2.sh docs/qa/g4-stage-6b/evidence/ws4a
+docs/qa/g4-stage-6b/run-m2.sh /tmp/g4-6b-ws4a-webgpu
 npx vitest run --mode fast \
   apps/editor/tests/lib/render/g4/stage-6b-ws4a-dependencies.test.ts \
   apps/editor/tests/lib/render/g4/stage-6b-ws4a-lifecycle.test.ts \
@@ -207,6 +213,9 @@ as WS4a (PR #629 is reconciled on top of WS3 merge `455bdc395`). See
 integration record and limitations.
 
 ## Known baseline conditions (WS0)
+
+**Historical evidence note.** The WS0 and WS4a dual-backend figures in this section are retained
+as measured historical evidence. The WebGL2 arm is superseded; new runs use WebGPU only.
 
 WS4a fixes the `endedFor` post-burst defect: on the WS4a M2 evidence bundle
 (`evidence/ws4a/mounted.json`) 340/340 gates pass, the post-burst final pass and overlay

@@ -7,6 +7,14 @@ The M2 floor-tier baseline evidence bundle was regenerated from clean source com
 the four recorded pre-existing burst-recovery failures. WS1–WS8 and final Stage 6b closure are
 not part of WS0.**
 
+**WebGPU-only amendment (owner decision, effective immediately).** G4 development, calibration,
+mounted testing and acceptance use observed WebGPU only; the WebGL2 arm of every active
+workstream and runner is superseded, and a non-`webgpu` request refuses with `webgpu-required`.
+The WebGL2 numbers, images and reports below are retained as historical evidence and are not
+rerun. No G4 qualification is claimed on WebGL2. Non-G4 compatibility keeps the existing renderer
+fallback. See the [rendering policy](../../reference/rendering.md#one-renderer-one-generation)
+and [Stage 6b brief §1](../../plans/t2-light-and-form/g4-stage-6b.md#1-product-policy-for-stage-6b).
+
 WS3 resident generation and publication evidence is recorded in [`ws3-evidence.md`](ws3-evidence.md)
 and `evidence/ws3-production-path.json`; it does not claim M2 hardware qualification or Stage 6b
 closure.
@@ -20,12 +28,14 @@ WS4a lifecycle and dependency-keyed reuse evidence is recorded in [`ws4a-evidenc
 and `evidence/ws4a/`; it adds explicit dependency proofs, retained product/outcome reuse across D1
 transitions and camera rest, receiver geometry reuse per geometry epoch, an explicit studio/no-D1
 route and the G3 post-interaction `endedFor` fix, layered on WS3 resident generations. The WS4a
-M2 run passes 340/340 gates on both backends. It does not resolve G3 withholding/visual
+M2 run passes 340/340 gates on both backends (historical dual-backend run; WebGL2 arm
+superseded). It does not resolve G3 withholding/visual
 convergence or claim Stage 6b closure.
 
 WS0 builds the production qualification route that later Stage 6b workstreams use. It mounts the
-real Stage and detached Preview canvases on an ordinary F2 exhibition World, on WebGPU and forced
-WebGL2. It adds DEV-only observation hooks, telemetry, linear readback, epoch checks, matched
+real Stage and detached Preview canvases on an ordinary F2 exhibition World, on observed WebGPU.
+The committed WS0 baseline bundle also retains the superseded forced-WebGL2 arm as historical
+evidence. It adds DEV-only observation hooks, telemetry, linear readback, epoch checks, matched
 controls, an executable M2 runbook and this evidence record. It adds no parallel renderer, no
 test-only lighting path, no new mandatory CI lane and no fixed replacement memory ceiling. The
 16 GB M2 floor and the approved responsiveness targets are unchanged.
@@ -56,7 +66,7 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
 | `apps/editor/tests/e2e/g4-stage-6b/MountedExhibition.svelte` | Side-by-side real `StageCanvas` and no-Experience `VisitorPreviewSurface`; accepted-source reload and pose exports. |
 | `apps/editor/tests/e2e/g4-stage-6b/mounted.html`, `mounted.ts`, `vite.config.ts`, `mounted.mjs` | Mounted page, DEV globals, isolated Vite server with HMR and file watching disabled, and the Playwright qualification runner. The runner includes mounted draw-path epoch fault injection, behind-camera projection probes, Preview isolation gates, hardware-tier and clean-source provenance gates, warning phase/stack diagnostics, and `unresolved`/`withheldRatio` readback reporting. |
 | `apps/editor/tests/e2e/g4-stage-6b/control.ts` | Harness-side helpers: slim state, `syncPreviewToStage`, `waitSettled`, Stage-only `waitStageSettled`, `replaceAndMonitor`, `burst`, `toggleCausticAndObserve`. G4 toggles wait only for Stage and assert Preview pass state stays unchanged; `previewCaustic` reads Preview state. |
-| `docs/qa/g4-stage-6b/run-m2.sh` | Executable M2 runbook. Restricts floor certification to base Apple M2 (`Mac14,2`, `Mac14,7` or `Mac14,15`), chip exactly `Apple M2` and memory exactly `17179869184` bytes; classifies above-floor hosts and refuses them unconditionally. Writes `evidence/run-environment.txt` with hardware tier, git commit/branch, worktree dirty and tracked-source dirty flags, then runs both backends. The manual `mounted.mjs` runner also refuses non-floor hosts unless `G4_6B_ALLOW_ABOVE_FLOOR=1` is set; that mode is diagnostic only, is tagged `above-floor-or-unsupported` and fails the floor hardware-tier gate. |
+| `docs/qa/g4-stage-6b/run-m2.sh` | Executable M2 runbook. Restricts floor certification to base Apple M2 (`Mac14,2`, `Mac14,7` or `Mac14,15`), chip exactly `Apple M2` and memory exactly `17179869184` bytes; classifies above-floor hosts and refuses them unconditionally. Writes `evidence/run-environment.txt` with hardware tier, git commit/branch, worktree dirty and tracked-source dirty flags, then runs observed WebGPU only and rejects non-`webgpu` arguments with `webgpu-required`. The manual `mounted.mjs` runner also refuses non-floor hosts unless `G4_6B_ALLOW_ABOVE_FLOOR=1` is set; that mode is diagnostic only, is tagged `above-floor-or-unsupported` and fails the floor hardware-tier gate. |
 | `docs/qa/g4-stage-6b/runbook.md` | Preconditions, commands, outputs, result reading and known baseline conditions. |
 
 ## How WS1–WS8 consume it
@@ -141,7 +151,7 @@ requests 58); the runner copies that matrix to Preview and checks both projectio
 generation check accepts generation 0 as the valid first generation when the host and top-level
 generation agree.
 
-## M2 baseline run
+## M2 baseline run (historical dual-backend baseline)
 
 ### Host and session
 
@@ -529,8 +539,8 @@ dependency model, decisions, WS3 integration record and limitations are in
   through sky edit) with capacity, coordinator and caustic events.
 - `{backend}-telemetry-{stage,preview}.json` — post-burst telemetry window (telemetry-on burst).
 
-`run-m2.sh` rewrites the evidence directory by default. Use a scratch output directory for trial
-runs.
+The committed `evidence/` directory is the historical WS0 bundle. Pass a new output directory
+(such as `/tmp/g4-6b-webgpu`) to `run-m2.sh` so historical evidence is not overwritten.
 
 ## Reproduction
 
@@ -542,13 +552,16 @@ at the end of the run.
 docs/qa/g4-stage-6b/run-m2.sh
 ```
 
-Run one backend into a scratch directory:
+Run WebGPU into a scratch directory:
 
 ```sh
 node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs /tmp/g4-6b-webgpu webgpu
 G4_6B_SETTLE_MS=600000 G4_6B_BURST_FRAMES=90 \
-  node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs /tmp/g4-6b-webgl2 webgl2
+  node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs /tmp/g4-6b-webgpu webgpu
 ```
+
+A non-`webgpu` argument exits with status 2 and reason `webgpu-required`. The historical
+WebGL2 evidence bundle stays committed and is not regenerated.
 
 Run the automated checks:
 

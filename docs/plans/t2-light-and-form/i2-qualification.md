@@ -1,7 +1,7 @@
 # I2 · Bounded residency, prepared reading and Grand Hall qualification
 
 **Status.** Implemented for independent acceptance review on the reference
-Apple M2, headless Chromium with WebGPU on Metal and the WebGL2 fallback. Only
+Apple M2, headless Chromium with WebGPU on Metal and the historical WebGL2 fallback arm. Only
 the Apple M2 was available; wall times are load-sensitive (the machine shared
 8 cores with other applications, load average 5–70) and the raw JSON is the
 authoritative record. Commands, harness files and raw runs are in the
@@ -11,6 +11,12 @@ and mounted runs in [`evidence/webgpu/`](https://github.com/Biskiq/spatial-sketc
 and [`evidence/webgl2/`](https://github.com/Biskiq/spatial-sketch-editor/tree/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/i2-qualification/evidence/webgl2).
 The specification is [I2 in the instrument plan](./instrument.md#i2--bounded-residency-prepared-reading-and-grand-hall-acceptance);
 the handoff it consumes is [I1's](./i1-qualification.md#i2-handoff).
+
+**WebGPU-only amendment (owner decision, effective immediately).** New G4/I2 qualification runs
+use observed WebGPU only; the WebGL2 arm and runner option are superseded and refuse with
+`webgpu-required`. The measured WebGPU and WebGL2 figures below remain historical evidence and
+are not rerun or extrapolated. See the [rendering policy](../../reference/rendering.md#one-renderer-one-generation)
+and [Stage 6b brief §1](./g4-stage-6b.md#1-product-policy-for-stage-6b).
 
 ## What shipped
 

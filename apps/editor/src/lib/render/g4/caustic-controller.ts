@@ -171,9 +171,12 @@ export function createCausticController(options: {
 	/** Explicit studio/no-D1 route inputs; null when the World needs D1. */
 	readonly studio?: () => StudioCausticLighting | null;
 	readonly shadingMemo?: TransportShadingMemo;
+	/** Observed renderer backend; G4 refuses to run unless this is `webgpu`. */
+	readonly backend?: () => string | null;
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
+	let backendRefusal = false;
 	let key: string | null = null;
 	let running: AbortController | null = null;
 	let current: RetainedProduct | null = null;
@@ -511,6 +514,34 @@ export function createCausticController(options: {
 		/** Called by the G3 stage before each frame; never starts work for a camera change. */
 		read(): CausticStageRequest | null {
 			if (disposed) return null;
+			const backend = options.backend ? options.backend() : 'webgpu';
+			if (backend !== 'webgpu') {
+				if (!backendRefusal) {
+					stop();
+					releaseCurrent('webgpu-required');
+					key = null;
+					retryAfter = null;
+					sawUnsettled = false;
+					clearOutcome();
+					lastRoute = null;
+					lastDependencyProof = null;
+					lastReport = null;
+					lastStatus = 'withheld';
+					lastReason = 'webgpu-required';
+					withheld++;
+					backendRefusal = true;
+					emit('withheld', 'webgpu-required', 'webgpu-required');
+					options.invalidate();
+				} else {
+					releaseCurrent('webgpu-required');
+				}
+				return null;
+			}
+			if (backendRefusal) {
+				backendRefusal = false;
+				lastStatus = null;
+				lastReason = null;
+			}
 			retryPendingReleases();
 			const residency = options.client.residencyKey?.();
 			if (residency !== undefined) {

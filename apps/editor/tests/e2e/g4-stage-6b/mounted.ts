@@ -2,10 +2,9 @@
  * G4 Stage 6b WS0 mounted exhibition qualification entry point.
  *
  * Boots the real production Stage (`StageCanvas`) and detached Preview
- * (`VisitorPreviewSurface`) on the accepted exhibition World. Backend
- * forcing follows the existing qualification convention: `webgl2` removes
- * `navigator.gpu` before any renderer boots so WebGPURenderer executes its
- * WebGL2 backend and compiles GLSL.
+ * (`VisitorPreviewSurface`) on the accepted exhibition World. G4 qualification
+ * requires WebGPU; a non-webgpu `backend` parameter refuses with
+ * `webgpu-required` and records the refusal instead of mounting a WebGL2 run.
  */
 import { mount } from 'svelte';
 import * as control from './control';
@@ -13,8 +12,21 @@ import MountedExhibition from './MountedExhibition.svelte';
 
 const backend = new URLSearchParams(location.search).get('backend') ?? 'webgpu';
 const requestedGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
-if (backend === 'webgl2') {
-	Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
+const refusal =
+	backend === 'webgpu'
+		? null
+		: {
+				requestedBackend: backend,
+				reason: 'webgpu-required',
+				message: `G4 qualification requires WebGPU; '${backend}' is unsupported (webgpu-required).`,
+			};
+if (refusal) {
+	Object.assign(window, {
+		g4Backend: backend,
+		g4RequestedGpuPresent: requestedGpu,
+		g4UnsupportedBackend: refusal,
+	});
+	throw new Error(refusal.message);
 }
 
 const root = document.getElementById('mount-root')!;
@@ -36,6 +48,7 @@ const exports = app as unknown as AppExports;
 Object.assign(window, {
 	g4Backend: backend,
 	g4RequestedGpuPresent: requestedGpu,
+	g4UnsupportedBackend: null,
 	g4Control: control,
 	g4Exhibition: {
 		load: (options?: Record<string, unknown>) => exports.load(options),

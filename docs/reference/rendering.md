@@ -41,13 +41,25 @@ requesting native WebGPU with Three's own WebGL2 fallback, on the host's own DOM
 keeps stencil, alpha, antialias, DPR 1–1.5 and the accepted `NoToneMapping` pipeline; the factory
 names that pipeline once (`CANVAS_TONE_MAPPING`) and counts frames per surface.
 
-- **Backend policy (standing owner ruling):** For the remainder of the current implementation
-  programme, **WebGPU is the primary and required acceptance backend**, and **WebGL2 is a supported
-  transitional fallback** intended for eventual retirement. Preserve existing fallback compatibility
-  and inexpensive automated coverage, address known fallback defects proportionately, do not require
-  exhaustive dual-backend browser journeys, visual matrices or numerical fidelity qualification, and
-  retain previously collected WebGL2 evidence. Do not remove the fallback implementation or weaken
-  WebGPU acceptance.
+- **Backend policy — G4 WebGPU-only (owner decision, effective immediately):** WebGPU is the sole
+  backend for G4 development, optimization, capacity calibration, mounted testing and acceptance.
+  This supersedes all transitional dual-backend G4 obligations, including earlier Stage 6b briefs.
+  End G4 WebGL2 development, forced captures, specific regression qualification, fallback work and
+  parity requirements now. Preserve historical WebGL2 evidence as measured. Retain every physical,
+  numerical, architectural, performance, lifecycle, accessibility, live WebGPU and Stage/visitor
+  agreement gate. A lower quality profile still requires usable WebGPU. On any observed backend
+  other than WebGPU, G4 refuses to run or present: the caustic controller withholds with reason
+  `webgpu-required`, and no qualified G4 result is advertised. Non-G4 compatibility is unchanged:
+  ordinary rendering keeps the existing WebGL2 fallback during the separate retirement window.
+
+**Implementation gap.** `renderer-backend.ts` is the sole construction site. On this base Three
+r187 can still fall back internally and `canvas-lifecycle.ts` can explicitly retry WebGL2; that
+generic fallback remains for non-G4 compatibility and is separate retirement work. A successful
+G4 initialization or mounted qualification on the wrong backend cannot qualify. For the WebGPU-only
+host, require a usable device, admitted limits and verified backend before mount. Cancel captured
+gestures before replacement, dispose the generation, bound recovery to fresh WebGPU attempts and
+offer accessible in-place unavailability, Retry and safe exit without discarding accepted work.
+No silent G4 downgrade or second renderer.
 
 `CanvasHost.svelte` makes the renderer usable before anything draws:
 
@@ -57,13 +69,13 @@ names that pipeline once (`CANVAS_TONE_MAPPING`) and counts frames per surface.
 - a fresh generation is a **new DOM canvas**, never a restored context, and a captured Stage gesture
   is cancelled through the pointer-cancel seam before its canvas leaves the page;
 - a failed init or lost device retries on a fresh canvas — first WebGPU, then the WebGL2-compatible
-  request; an exhausted episode shows an in-place unavailable state with Retry.
+  request for non-G4 compatibility; an exhausted episode shows an in-place unavailable state with
+  Retry. G4 never qualifies or publishes from that fallback and withholds as `webgpu-required`.
 
 Camera poses remain Camera's: `camera-realization.ts` copies an evaluated pose onto the Three camera
 at the renderer boundary, sets the coordinate system first (so r187 never recomputes the evaluated
 projection), converts clip-space Z for native WebGPU and rebuilds the physical inverse.
-`frame-scissor.ts` passes the capture frame as a top-left rectangle, the common convention on both
-backends.
+`frame-scissor.ts` passes the capture frame as a top-left rectangle, also used for WebGPU.
 
 **Portability allowlist is empty.** Product code has no `onBeforeCompile`, `ShaderMaterial`,
 `WebGLRenderTarget`, non-2D `getContext`, custom depth/distance material or WebGL-only Three import
