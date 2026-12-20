@@ -113,9 +113,11 @@ function makeTextures() {
 		new DataTexture(new Uint16Array(4 * iw * ih), iw, ih, RGBAFormat, HalfFloatType);
 	// LF5 direct sky is read only by LF6 captures; display carries LF6 once ready.
 	// `correction` is the signed G1 settled direct term, shaded as direct light.
+	// `causticField` is the WS2 navigation term's raw local Q irradiance.
 	const irradiance = tile();
 	const display = tile();
 	const correction = tile();
+	const causticField = tile();
 	const moments = new DataTexture(new Uint16Array(2 * mw * mh), mw, mh, RGFormat, HalfFloatType);
 	const depth = new DataTexture(
 		new Float32Array(DIRECTION_COUNT * MAX_SITES),
@@ -131,9 +133,9 @@ function makeTextures() {
 		RGBAFormat,
 		FloatType,
 	);
-	for (const item of [irradiance, display, correction, moments])
+	for (const item of [irradiance, display, correction, causticField, moments])
 		item.minFilter = item.magFilter = LinearFilter;
-	return { irradiance, display, correction, moments, depth, meta };
+	return { irradiance, display, correction, causticField, moments, depth, meta };
 }
 
 type ReceiverUniforms = ReturnType<typeof receiverUniforms>;
@@ -143,6 +145,7 @@ function receiverUniforms(zeroHalf: DataTexture, zeroFloat: DataTexture) {
 		field: uniformTexture(zeroHalf),
 		displayField: uniformTexture(zeroHalf),
 		correctionField: uniformTexture(zeroHalf),
+		causticField: uniformTexture(zeroHalf),
 		moments: uniformTexture(zeroHalf),
 		depth: uniformTexture(zeroFloat),
 		meta: uniformTexture(zeroFloat),
@@ -155,6 +158,9 @@ function receiverUniforms(zeroHalf: DataTexture, zeroFloat: DataTexture) {
 		displayDecode: uniform(1),
 		correctionDecode: uniform(1),
 		correctionEnabled: uniform(0),
+		causticDecode: uniform(1),
+		causticEnabled: uniform(0),
+		causticReturnEnabled: uniform(0),
 		enabled: uniform(0),
 		geographic: uniform(0),
 		/** A lattice has been installed at least once; its extent stays known after a detach. */
@@ -217,6 +223,7 @@ function lightingRead(
 		field,
 		displayField,
 		correctionField,
+		causticField,
 		moments,
 		depth,
 		meta,
@@ -226,10 +233,43 @@ function lightingRead(
 		rows,
 		far,
 	} = uniforms;
-	const { decode, displayDecode, correctionDecode, correctionEnabled, enabled } = uniforms;
+	const {
+		decode,
+		displayDecode,
+		correctionDecode,
+		correctionEnabled,
+		causticDecode,
+		causticEnabled,
+		causticReturnEnabled,
+		enabled,
+	} = uniforms;
 	const irradiance =
-		bank === 'direct' ? field : bank === 'display' ? displayField : correctionField;
-	const scale = bank === 'direct' ? decode : bank === 'display' ? displayDecode : correctionDecode;
+		bank === 'direct'
+			? field
+			: bank === 'display'
+				? displayField
+				: bank === 'correction'
+					? correctionField
+					: causticField;
+	const scale =
+		bank === 'direct'
+			? decode
+			: bank === 'display'
+				? displayDecode
+				: bank === 'correction'
+					? correctionDecode
+					: bank === 'causticRaw'
+						? causticDecode
+						: decode;
+	const gate =
+		bank === 'correction'
+			? correctionEnabled
+			: bank === 'causticRaw'
+				? causticEnabled
+				: bank === 'causticReturn'
+					? causticReturnEnabled
+					: null;
+	const latticeEnabled = bank === 'causticReturn' ? enabled.mul(0) : enabled;
 	return Fn((_inputs: unknown[], builder: Parameters<LightingNode['setup']>[0]) => {
 		// Derivatives alone cannot establish the visible side on both framebuffer
 		// conventions. View direction orients the actual triangle even when an
@@ -254,7 +294,7 @@ function lightingRead(
 			cached.assign(surfaces.read[bank](positionWorld, geometric, shading));
 		});
 		If(
-			enabled
+			latticeEnabled
 				.greaterThan(0)
 				.and(cached.a.equal(0))
 				.and(surfaces.needsLocal(geometric, builder).not()),
@@ -327,10 +367,10 @@ function lightingRead(
 			cached.rgb,
 			summed.mul(scale).div(total.max(1e-20)),
 		);
-		// The correction is the one bank that can be retired without detaching the
-		// receiver: LF5's fallback keeps the display read live while the correction
-		// must not add stale direct light.
-		return bank === 'correction' ? value.mul(correctionEnabled) : value;
+		// The correction and caustic banks can be retired without detaching the
+		// receiver: LF5's fallback keeps the display read live while these terms
+		// must not add stale light.
+		return gate === null ? value : value.mul(gate);
 	});
 }
 
@@ -344,6 +384,7 @@ export function createSkylightReceiver() {
 		field,
 		displayField,
 		correctionField,
+		causticField,
 		moments,
 		depth,
 		meta,
@@ -357,6 +398,9 @@ export function createSkylightReceiver() {
 		displayDecode,
 		correctionDecode,
 		correctionEnabled,
+		causticDecode,
+		causticEnabled,
+		causticReturnEnabled,
 		enabled,
 		geographic,
 		latticeKnown,
@@ -368,6 +412,8 @@ export function createSkylightReceiver() {
 		direct: lightingRead(uniforms, surfaces, 'direct'),
 		display: lightingRead(uniforms, surfaces, 'display'),
 		correction: lightingRead(uniforms, surfaces, 'correction'),
+		causticRaw: lightingRead(uniforms, surfaces, 'causticRaw'),
+		causticReturn: lightingRead(uniforms, surfaces, 'causticReturn'),
 	};
 	const exteriorGround = exteriorGroundRead(uniforms, () => read.display());
 	const binding = createMaterialBinding({
@@ -376,10 +422,24 @@ export function createSkylightReceiver() {
 		display: read.display,
 		direct: read.direct,
 		correction: read.correction,
+		caustic: read.causticRaw,
+		causticReturn: read.causticReturn,
 		ground: exteriorGround,
 	});
 
 	let storage: ReturnType<typeof makeTextures> | null = null;
+
+	/** Withdraw the raster navigation term synchronously on the next draw. */
+	function clearCausticNavigation(): void {
+		causticEnabled.value = 0;
+		causticReturnEnabled.value = 0;
+		causticDecode.value = 1;
+		if (storage !== null) {
+			(storage.causticField.image.data as Uint16Array).fill(0);
+			storage.causticField.needsUpdate = true;
+		}
+		surfaces.installCausticNavigation(null);
+	}
 
 	return {
 		/** Keep a stable node across publication and source edits. `content` is
@@ -434,6 +494,7 @@ export function createSkylightReceiver() {
 				field.value = storage.irradiance;
 				displayField.value = storage.display;
 				correctionField.value = storage.correction;
+				causticField.value = storage.causticField;
 				moments.value = storage.moments;
 				depth.value = storage.depth;
 				meta.value = storage.meta;
@@ -449,6 +510,7 @@ export function createSkylightReceiver() {
 			storage.correction.needsUpdate = true;
 			correctionDecode.value = 1;
 			correctionEnabled.value = 0;
+			clearCausticNavigation();
 			origin.value.set(...grid.origin);
 			dimensions.value.set(...grid.dimensions);
 			spacing.value = grid.spacing;
@@ -473,6 +535,8 @@ export function createSkylightReceiver() {
 			} | null,
 		) {
 			if (storage === null) return;
+			// A new display layout retires the navigation bank built for the old one.
+			clearCausticNavigation();
 			const source = bounce?.irradiance ?? (storage.irradiance.image.data as Uint16Array);
 			(storage.display.image.data as Uint16Array).set(source);
 			storage.display.needsUpdate = true;
@@ -490,26 +554,65 @@ export function createSkylightReceiver() {
 				surfaces.installDisplayCorrection(null);
 			}
 		},
+		/**
+		 * G4 Stage 6b WS2 · publish the raster navigation bank for the current
+		 * display layout. `null` withdraws the term at once.
+		 */
+		installCausticNavigation(
+			bank: {
+				readonly irradiance: Uint16Array;
+				readonly exponent: number;
+				readonly surface?: SurfaceLight | null;
+				readonly returnSurface?: SurfaceLight | null;
+			} | null,
+		) {
+			if (storage === null) return;
+			if (bank === null) {
+				clearCausticNavigation();
+				return;
+			}
+			const site = storage.causticField.image.data as Uint16Array;
+			if (bank.irradiance.length === site.length) {
+				site.set(bank.irradiance);
+				causticDecode.value = 2 ** -bank.exponent;
+				causticEnabled.value = 1;
+			} else {
+				site.fill(0);
+				causticDecode.value = 1;
+				causticEnabled.value = 0;
+			}
+			storage.causticField.needsUpdate = true;
+			surfaces.installCausticNavigation({
+				raw: bank.surface ?? null,
+				ret: bank.returnSurface ?? null,
+			});
+			causticReturnEnabled.value = bank.returnSurface ? 1 : 0;
+		},
+		clearCausticNavigation,
 		/** GPU bytes of the LF6 display banks (sparse tiles plus chart values). */
 		displayBytes: () =>
 			storage === null
 				? 0
 				: (storage.display.image.data as Uint16Array).byteLength +
 					(storage.correction.image.data as Uint16Array).byteLength +
-					2 * surfaces.bankBytes(),
+					(storage.causticField.image.data as Uint16Array).byteLength +
+					4 * surfaces.bankBytes(),
 		detach() {
 			enabled.value = 0;
 			correctionEnabled.value = 0;
+			clearCausticNavigation();
 		},
 		/** A confirmed empty World: no lattice, and no obsolete extent left to shadow the ground. */
 		forget() {
 			enabled.value = 0;
 			correctionEnabled.value = 0;
+			clearCausticNavigation();
 			latticeKnown.value = 0;
 		},
 		dispose() {
 			surfaces.dispose();
 			enabled.value = 0;
+			clearCausticNavigation();
 			if (storage !== null) {
 				for (const item of Object.values(storage)) item.dispose();
 				storage = null;

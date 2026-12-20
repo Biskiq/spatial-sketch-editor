@@ -61,6 +61,31 @@ export function packBank(
 	return { irradiance, surface };
 }
 
+/** Pack chart values alone (no site lattice); `null` when no layout. */
+export function packChartBank(
+	charts: readonly Float64Array[],
+	layout: SurfaceLayout | null,
+	exponent: number,
+): PackedBank['surface'] {
+	if (!layout) return null;
+	const values = new Uint16Array(4 * SURFACE_NORMALS * layout.samples);
+	let cursor = 0;
+	for (const chart of layout.charts) {
+		if (chart.cuts === null) continue;
+		for (let y = 0; y < chart.height; y++)
+			for (let x = 0; x < chart.width; x++) {
+				const sample = chart.offset + y * chart.width + x;
+				const v = charts[cursor++]!;
+				for (let i = 0; i < SURFACE_NORMALS; i++)
+					for (let c = 0; c < 3; c++)
+						values[4 * (SURFACE_NORMALS * sample + i) + c] = toHalf(
+							v[i * 3 + c]! * 2 ** exponent,
+						);
+			}
+	}
+	return { values, decode: 2 ** -exponent };
+}
+
 /**
  * The settled direct correction is signed and can exceed the display bank (an
  * Area's occluded correction is negative and can exceed its open preview), so it

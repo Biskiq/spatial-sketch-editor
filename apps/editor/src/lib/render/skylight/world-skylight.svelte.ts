@@ -20,6 +20,11 @@ import { createTransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
 import type { CausticStageSource } from '../g4/publication-binding';
 import { createCausticController, type CausticControllerClient } from '../g4/caustic-controller';
+import {
+	createCausticNavigationStage,
+	type CausticNavigationClient,
+	type CausticNavigationStage,
+} from '../g4/navigation-controller';
 import { nonGeoRouteAvailable, resolveNonGeoLighting } from '../transport/non-geo-lighting';
 import {
 	attachSkylight,
@@ -46,6 +51,7 @@ export function provideSpatialSkylight(
 		readonly onControls?: (controls: {
 			readonly g3: ReturnType<typeof provideG3Stage> | null;
 			readonly caustic: ReturnType<typeof createCausticController> | null;
+			readonly causticNavigation?: CausticNavigationStage | null;
 		}) => void;
 		/** Optional qualification gate; absent means the production caustic product is always read. */
 		readonly causticGate?: () => boolean;
@@ -105,6 +111,17 @@ export function provideSpatialSkylight(
 					shadingMemo,
 				})
 			: null;
+	// WS2 · the raster navigation term reads the verified generation over the
+	// installed D1 display layout; it never schedules on camera motion.
+	const causticNavigation =
+		causticController && optical && 'causticNavigation' in optical
+			? createCausticNavigationStage({
+					client: optical as unknown as CausticNavigationClient,
+					receiver: resources.skylight,
+					display: () => producer!.displayLayout(),
+					invalidate,
+				})
+			: null;
 	// G3 composes exclusively with D1's settled level, or punctual non-geo sources.
 	const causticSource =
 		caustic ??
@@ -124,9 +141,11 @@ export function provideSpatialSkylight(
 				causticSource,
 				telemetry?.onG3Pass,
 				shadingMemo,
+				causticNavigation ? (request) => causticNavigation.observe(request) : undefined,
 			)
 		: null;
-	telemetry?.onControls?.({ g3, caustic: causticController });
+	if (g3 === null) causticNavigation?.dispose();
+	telemetry?.onControls?.({ g3, caustic: causticController, causticNavigation });
 	const casters = resources.casters;
 	const release = casters.subscribe(() => {
 		producer.setAnimating(casters.playing() > 0);
@@ -185,6 +204,7 @@ export function provideSpatialSkylight(
 	onDestroy(() => {
 		if (settle !== null) clearTimeout(settle);
 		release();
+		causticNavigation?.dispose();
 		causticController?.dispose();
 		void producer.dispose();
 	});

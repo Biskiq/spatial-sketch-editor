@@ -153,8 +153,10 @@ export type DisplayState = {
 	set: PatchSet | null;
 };
 
-const pointKey = (level: DisplayLevel, origin: Vec3, hemisphere: Vec3 | null) =>
+
+export const displayPointKey = (level: DisplayLevel, origin: Vec3, hemisphere: Vec3 | null) =>
 	`${level}|${origin.map((v) => v.toFixed(6)).join(',')}|${hemisphere?.map((v) => v.toFixed(6)).join(',') ?? 'sphere'}`;
+const pointKey = displayPointKey;
 
 /** Samples whose segment meets a changed box, or whose answer V1 could not certify. */
 function staleDirect(row: DirectRow, start: Vec3, boxes: readonly Box[]): number[] {
