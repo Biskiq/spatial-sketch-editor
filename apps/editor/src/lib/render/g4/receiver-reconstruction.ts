@@ -277,10 +277,14 @@ export function createFiniteVolumeGraph(
 		components.push({ componentId, cellIds: Object.freeze(ids) });
 	}
 	components.sort((a, b) => compareCodeUnits(a.componentId, b.componentId));
-	const finalCells: FiniteVolumeGraphCell[] = cells.map((cell, index) => ({
-		...cell,
-		connectedComponentId: componentIdByIndex.get(index)!,
-	}));
+	const finalCells: FiniteVolumeGraphCell[] = cells.map((cell, index) =>
+		Object.freeze({
+			...cell,
+			connectedComponentId: componentIdByIndex.get(index)!,
+		}),
+	);
+	const frozenFaces = faces.map((f) => Object.freeze(f));
+	const frozenComponents = components.map((c) => Object.freeze(c));
 	const neighbors: GraphFaceInternal[][] = finalCells.map(() => []);
 	for (const face of faceIndices) {
 		neighbors[face.i]!.push(face);
@@ -290,11 +294,11 @@ export function createFiniteVolumeGraph(
 	for (const component of components) {
 		componentIndices.push(component.cellIds.map((id) => cellIndexById.get(id)!));
 	}
-	const graph = freezeContract({
+	const graph: FiniteVolumeGraph = Object.freeze({
 		contract: 'g4-finite-volume-graph/v1' as const,
-		cells: finalCells,
-		faces,
-		components,
+		cells: Object.freeze(finalCells),
+		faces: Object.freeze(frozenFaces),
+		components: Object.freeze(frozenComponents),
 	});
 	GRAPH_RUNTIME.set(graph, {
 		cellIndexById,
@@ -515,9 +519,9 @@ function finalizeOperatorResult(
 	if (Number.isFinite(massRelativeError) && massRelativeError > massTol)
 		reason = reason ?? 'mass-conservation-violation';
 	const ok = reason === undefined;
-	return freezeContract({
+	return Object.freeze({
 		ok,
-		values: ok ? values : new Array<number>(values.length).fill(0),
+		values: Object.freeze(ok ? [...values] : new Array<number>(values.length).fill(0)),
 		iterations: options.iterations,
 		residualInf: options.residualInf,
 		massBefore,
@@ -2362,7 +2366,10 @@ export async function buildDeferredReconstructionFieldCooperative(
 		const roots = sourceInfo.roots;
 		const bandwidthByCell: Record<string, number> = {};
 		const supportAreaByCell: Record<string, number> = {};
-		for (const cell of leaves) {
+		for (let li = 0; li < leaves.length; li++) {
+			if (li > 0 && li % 128 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return cancelledReconstruction();
+			const cell = leaves[li]!;
 			const schedule = evaluateBandwidthSchedule(bandwidthPlan, cell.cellId, roots);
 			bandwidthByCell[cell.cellId] = schedule.radiusM;
 			supportAreaByCell[cell.cellId] = schedule.supportAreaM2;
