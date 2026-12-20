@@ -84,36 +84,47 @@ async function measureRealCancellationMs(page, sampleIdx) {
 			revisionId: `ws5-cancel-start-${idx}`,
 		});
 
-		// Wait up to 8 s for caustic to enter `running === true` (or start).
+		// Wait up to 8 s for caustic to enter `running === true` (in-flight in worker).
 		const waitStart = performance.now();
 		let sawRunning = false;
 		while (performance.now() - waitStart < 8000) {
 			const st = read();
-			if (st?.caustic?.running || (st?.caustic?.starts ?? 0) > beforeStarts) {
-				sawRunning = Boolean(st?.caustic?.running);
+			if (st?.caustic?.running) {
+				sawRunning = true;
 				break;
 			}
+			if ((st?.caustic?.starts ?? 0) > beforeStarts) break;
 			await new Promise((r) => setTimeout(r, 2));
 		}
 
-		// Issue a real abort/disable cancellation on the stage caustic controller.
+		// Issue a real superseding edit to abort the in-flight worker token & release scratch.
+		const beforeAborts =
+			(read()?.caustic?.cancelled ?? 0) +
+			(read()?.caustic?.superseded ?? 0) +
+			(read()?.caustic?.staleRejected ?? 0);
 		const cancelReqAt = performance.now();
-		window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(false);
+		void window.g4Exhibition.load({
+			variant: 'metalCaustic',
+			localHour: 15.0 + (idx % 5) * 0.25,
+			revisionId: `ws5-cancel-abort-${idx}`,
+		});
 
-		// Poll tightly until worker settles & scratch class is 0.
+		// Poll tightly until the worker acknowledges cancellation/supersession & releases scratch.
 		let ackAt = -1;
 		while (performance.now() - cancelReqAt < 5000) {
 			const st = read();
+			const aborts =
+				(st?.caustic?.cancelled ?? 0) +
+				(st?.caustic?.superseded ?? 0) +
+				(st?.caustic?.staleRejected ?? 0);
 			const scratchCpu = st?.capacity?.byClass?.['job-scratch']?.cpu ?? 0;
-			if (!st?.caustic?.running && scratchCpu === 0) {
+			if ((aborts > beforeAborts || !st?.caustic?.running) && scratchCpu === 0) {
 				ackAt = performance.now();
 				break;
 			}
 			await new Promise((r) => setTimeout(r, 1));
 		}
 
-		// Restore G4 enabled for subsequent trials.
-		window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(true);
 		const elapsed = ackAt >= 0 ? ackAt - cancelReqAt : -1;
 		return { elapsedMs: elapsed, sawRunning };
 	}, sampleIdx);

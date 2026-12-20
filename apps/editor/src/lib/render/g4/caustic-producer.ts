@@ -941,6 +941,7 @@ export async function produceCaustic(
 			if (cached.coarsened) labels.add('receiver-coarsened');
 		} else {
 			for (let size = budget.cellSizeM; size <= patchSizeM * (1 + 1e-9); size *= 2) {
+				sliceClock.beginUnit();
 				const attempt = await buildV1ReceiverGeometryCooperative(
 					{
 						scene,
@@ -954,6 +955,7 @@ export async function produceCaustic(
 					sliceClock,
 					halted,
 				);
+				sliceClock.endUnit();
 				if (!attempt.ok && attempt.reason === 'cancelled') return cancelled();
 				if (attempt.ok) {
 					const stored = geometryCache.store(geometryDependencies, attempt, size);
@@ -1179,15 +1181,23 @@ export async function produceCaustic(
 			expectedPartitionGeneration: mesh.partitionGeneration,
 		});
 		if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
-		const identityField = reconstructReceiverFieldFromRaw({
-			mesh,
-			rawField: raw.field,
-			gains,
-			method: 'identity',
-		});
+		sliceClock.beginUnit();
+		const identityField = await reconstructReceiverFieldFromRawCooperative(
+			{
+				mesh,
+				rawField: raw.field,
+				gains,
+				method: 'identity',
+			},
+			sliceClock,
+			halted,
+		);
+		sliceClock.endUnit();
+		if (!identityField.ok && identityField.reason === 'cancelled') return cancelled();
 		if (!identityField.ok) return refuse('withheld', `identity-${identityField.reason}`);
 		await yieldTask();
 		if (halted()) return cancelled();
+		sliceClock.beginUnit();
 		const neumann = await reconstructReceiverFieldFromRawCooperative(
 			{
 				mesh,
@@ -1198,6 +1208,7 @@ export async function produceCaustic(
 			sliceClock,
 			halted,
 		);
+		sliceClock.endUnit();
 		if (!neumann.ok && neumann.reason === 'cancelled') return cancelled();
 		let field: ReconstructedReceiverField;
 		let reconstruction: CausticReconstructionReport;
@@ -1328,6 +1339,7 @@ export async function produceCaustic(
 			}
 			const set = d1.patches(epoch, sourcesKey);
 			if (!set) return { status: 'superseded', epoch, reason: 'd1-superseded' };
+			sliceClock.beginUnit();
 			const rhs = await buildCausticQOnlyRhsCooperative(
 				{
 					mesh,
@@ -1345,6 +1357,7 @@ export async function produceCaustic(
 				sliceClock,
 				halted,
 			);
+			sliceClock.endUnit();
 			if (!rhs.ok && rhs.reason === 'cancelled') return cancelled();
 			if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
 			await yieldTask();

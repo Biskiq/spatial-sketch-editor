@@ -82,14 +82,27 @@
 			revisionId: options.revisionId ?? `g4-ws5-mount-${loadCount}`,
 		});
 		if (options.variant !== 'metalCaustic') return envelope;
-		// Keep the real Exhibition gallery architecture + geographic sun + planar
-		// polished wall mirror (`exhibit-mirror-panel`), removing point lights with
-		// `range: 10` reach-cutoff, transmissive window panes, and curved exhibits
-		// that trigger pre-existing `invalid-root-history` on non-planar closure.
+		// Keep the real Exhibition gallery architecture + planar polished wall
+		// mirror (`exhibit-mirror-panel`) with a studio punctual light (`range: 0`,
+		// `castShadow: true`, `sky: null`) so G4 runs the production `studio-no-d1`
+		// route end-to-end (cooperative receivers -> forward -> Neumann -> installAtomic)
+		// and actively publishes (`published > 0`, `generationId !== null`).
 		const sceneUnit = envelope.units.scene;
-		const filteredEntities = sceneUnit.data.entities.filter(
+		const mirrorEntities = sceneUnit.data.entities.filter(
 			(e) => e.id === 'exhibit-mirror-panel',
 		);
+		const studioLight = {
+			kind: 'light' as const,
+			light: 'point' as const,
+			id: 'ws5-studio-key',
+			name: 'WS5 gallery key light',
+			color: '#fff4e0',
+			intensity: 240 + ((options.localHour ?? 13) - 13) * 20,
+			range: 200,
+			castShadow: true,
+			position: [7.0, 2.8, 5.2] as [number, number, number],
+			rotation: [0, 0, 0] as [number, number, number],
+		};
 		return {
 			...envelope,
 			units: {
@@ -98,7 +111,8 @@
 					...sceneUnit,
 					data: {
 						...sceneUnit.data,
-						entities: filteredEntities,
+						environment: {},
+						entities: [...mirrorEntities, studioLight],
 					},
 				},
 			},
