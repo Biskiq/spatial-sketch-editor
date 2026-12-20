@@ -151,8 +151,8 @@ async function runBackend(baseUrl, backend) {
 		if (!ready) return { backend, ok: false, reason: 'canvas-not-ready' };
 
 		await page.evaluate(() => window.g4Control.syncPose('gallery'));
-		console.log(`  [${backend}] warming up (15s settle window)...`);
-		await page.evaluate(() => window.g4Control.waitSettled({ timeoutMs: 15_000 }));
+		console.log(`  [${backend}] warming up (4s)...`);
+		await sleep(4_000);
 		console.log(`  [${backend}] running yield microbench and ${PAIRS} AB/BA pairs...`);
 
 		const micro = await measureYieldMicrobench(page);
