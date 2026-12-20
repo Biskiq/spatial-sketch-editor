@@ -33,12 +33,19 @@ export class SceneWorker {
 	terminated = false;
 	causticRequests = 0;
 	private readonly host: BoundedWorkerHost;
+	private readonly sceneHost: ReturnType<typeof createSceneHost>;
 
 	constructor() {
-		this.host = createSceneHost({
+		this.sceneHost = createSceneHost({
 			onCausticResidency: (resident) => SceneWorker.residency.push(resident),
 			onCausticGeneration: (event) => SceneWorker.generationEvents.push(event),
-		}).host();
+		});
+		this.host = this.sceneHost.host();
+	}
+
+	/** In-process test/evidence inspection of a worker-resident generation. */
+	inspectGeneration(generationId: string) {
+		return this.sceneHost.generations.inspect(generationId);
 	}
 
 	postMessage(message: BoundedWorkerRequest): void {
@@ -58,13 +65,19 @@ export class SceneWorker {
 	}
 }
 
-function world() {
+function world(deterministicMaterials = false) {
 	const root = new Group();
 	const floorMaterial = lambert(0.5, DoubleSide);
+	if (deterministicMaterials) {
+		(floorMaterial as unknown as { uuid: string }).uuid = 'floor-material-fixed';
+	}
 	const floor = new Mesh(new PlaneGeometry(4, 4), floorMaterial);
 	floor.uuid = 'floor';
 	floor.rotation.x = -Math.PI / 2;
 	const mirrorMaterial = new MeshStandardMaterial({ metalness: 1, roughness: 0 });
+	if (deterministicMaterials) {
+		(mirrorMaterial as unknown as { uuid: string }).uuid = 'mirror-material-fixed';
+	}
 	const mirror = new Mesh(new PlaneGeometry(1, 1), mirrorMaterial);
 	mirror.uuid = 'mirror';
 	mirror.position.set(-1, 1, 0);
@@ -83,11 +96,23 @@ function world() {
 	return { root, floor, floorMaterial, mirror, mirrorMaterial, sources, reflectance };
 }
 
+export type WorkerHarnessOptions = {
+	/** Explicit studio/no-D1 lighting resolver; absent keeps the D1-coupled route. */
+	readonly studio?: () => {
+		readonly sources: DiffuseSources;
+		readonly reflectance: D1Settled['reflectance'];
+	} | null;
+	/** Fixed material/drawable UUIDs so two independent harnesses are bit-comparable. */
+	readonly deterministicMaterials?: boolean;
+	/** Optional optical capacity shared with the publication binding. */
+	readonly capacity?: OpticalCapacity;
+};
+
 export function setup(
 	budget: Partial<CausticBudget> = SMALL_BUDGET,
-	options: { readonly capacity?: OpticalCapacity } = {},
+	options: WorkerHarnessOptions = {},
 ) {
-	const scene = world();
+	const scene = world(options.deterministicMaterials === true);
 	const workers: SceneWorker[] = [];
 	class StubWorker extends SceneWorker {
 		constructor() {
@@ -97,9 +122,9 @@ export function setup(
 	}
 	const previousWorker = (globalThis as { Worker?: unknown }).Worker;
 	(globalThis as { Worker?: unknown }).Worker = StubWorker;
-			SceneWorker.residency = [];
-		SceneWorker.generationEvents = [];
-		const coordinator = createOpticalCoordinator({ interactionTargetMs: 24, idleResumeMs: 80 });
+	SceneWorker.residency = [];
+	SceneWorker.generationEvents = [];
+	const coordinator = createOpticalCoordinator({ interactionTargetMs: 24, idleResumeMs: 80 });
 	coordinator.setDeviceGeneration(1);
 	const queries = createWorldOpticalQueries(() => [scene.root], () => false, () => null, coordinator);
 	let settled: D1Settled | null = null;
@@ -124,6 +149,7 @@ export function setup(
 	const controller = createCausticController({
 		client: queries,
 		settled: () => settled,
+		...(options.studio ? { studio: options.studio } : {}),
 		roots: () => [scene.root],
 		invalidate: () => invalidations++,
 		budget,
@@ -153,6 +179,8 @@ export function setup(
 		binding,
 		settle,
 		unsettle,
+		/** Install the accepted optical capture without running a D1 solve. */
+		accept: () => queries.accept(),
 		frame,
 		installs,
 		clears,

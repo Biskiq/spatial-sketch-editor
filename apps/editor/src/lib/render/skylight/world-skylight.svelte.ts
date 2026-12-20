@@ -20,6 +20,7 @@ import { createTransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
 import type { CausticStageSource } from '../g4/publication-binding';
 import { createCausticController, type CausticControllerClient } from '../g4/caustic-controller';
+import { nonGeoRouteAvailable, resolveNonGeoLighting } from '../transport/non-geo-lighting';
 import {
 	attachSkylight,
 	provideSkylightPublication,
@@ -95,6 +96,10 @@ export function provideSpatialSkylight(
 			? createCausticController({
 					client: optical as CausticControllerClient,
 					settled: settledDiffuse,
+					studio: () => {
+						if (!nonGeoRouteAvailable(readSky())) return null;
+						return resolveNonGeoLighting(scene(), roots());
+					},
 					roots,
 					invalidate,
 					shadingMemo,

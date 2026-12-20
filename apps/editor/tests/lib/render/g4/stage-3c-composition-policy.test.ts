@@ -211,6 +211,34 @@ describe('Stage 3c F7 coverage and fallbacks', () => {
 		expect(result.additive.ok).toBe(true);
 	});
 
+	it('composes the explicit studio/no-d1 Q field under no-d1 labels, unqualified', () => {
+		const result = composeCausticSample({
+			ordinary: [0.3, 0.2, 0.1],
+			eye: eyeSample({
+				labels: ['local-q-exact', 'studio-no-d1', 'explicit-diffuse-route'],
+			}),
+			d1: 'missing',
+			closureMiss: true,
+		});
+		expect(result.fallback).toBe('none');
+		expect(result.coverage.noD1).toBe(true);
+		expect(result.coverage.closureMiss).toBe(true);
+		expect(result.coverage.qualified).toBe(false);
+		expect(result.qualified).toBe(false);
+		expect(result.causticQualified).toBe(true);
+		expect(result.channels.retainedQ).toEqual([0.2, 0.4, 0.6]);
+		expect(result.coverage.labels).toEqual(
+			expect.arrayContaining([
+				'no-d1',
+				'closure-miss',
+				'qualified-false',
+				'studio-no-d1',
+				'explicit-diffuse-route',
+			]),
+		);
+		expect(result.additive.ok).toBe(true);
+	});
+
 	it('labels refused paths and withholds their caustic terms', () => {
 		const refused = composeCausticSample({
 			ordinary: [0.2, 0.2, 0.2],

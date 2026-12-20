@@ -748,6 +748,43 @@ stale, unverified or unknown dependency proofs default to withholding, never reu
 | Refinement or storage pressure | Refine only with §4 history rules. A different exchange partition invalidates the corresponding operator, factors, gather and solution. Conditional preservation needs a verified edit-scoped proof; pending publications whose inputs are invalidated are invalidated, not promoted. Eviction only removes unleased reproducible detail. Lost channels lose exact gain reuse and trigger replay. |
 | Gesture, Escape, Save, Undo/Redo, asset arrival, new project | Keep preview tokens separate. Restore compatible accepted leases on cancel. Revalidate dependencies with fresh acceptance and operation tokens even when bytes recur. No persisted derived data. A Save with unchanged inputs needs no physical rebuild. |
 
+### Lifecycle dependency proofs and reuse (WS4a)
+
+A retained optical product is reusable only with a verified proof bound to its dependency key.
+The proof contract is `g4-lifecycle-dependencies/v1` (`lifecycle-dependencies.ts`): each
+`DependencyProof` carries the artifact, prior key, current key, matched/changed fields, outcome
+and reason. Missing, malformed, unverified or mismatched proofs invalidate; presentation-only
+changes never invalidate a physical product.
+
+- **Physical caustic product:** accepted epoch, optical capture dependency, explicit execution
+  route (`d1-coupled` or `studio-no-d1`), settled source key (sky/time, fog/weather, punctual
+  lights and gains) and shading table key. Camera, view, surface, grading, D1 scheduling serial
+  and D1 settle state are presentation/scheduling only. A D1 transition withholds presentation
+  and stops obsolete in-flight work but retains the verified product; the same key returns by
+  proof with no worker request, while a changed physical key invalidates before recomputation.
+    Capture loss clears the retained product (no ABA resurrection). Settled refusals
+  (`absent`/`withheld`/`failed`) store their physical dependency snapshot and bound proof; a
+  verified reuse rewrites the proof as reusable with no changes, and a failed check clears the
+  refusal. The stage calls the controller on a D1 transition while publishing `null`, so the
+  controller cancels obsolete work and observes the transition while presentation stays
+  fail-closed.
+- **Receiver geometry:** accepted epoch, deterministic 64-bit occurrence digest (paths, mesh
+  revisions, world matrices, parity, material IDs, unqualified markers; not cryptographic) and
+  receiver build budget. One bounded entry per optical scene is replaced and released when the
+  geometry key changes; a mismatched entry is released at lookup before a rebuild is attempted,
+  including on refusal. It is not a solver, scheduler or capacity authority.
+- **Explicit studio/no-D1 route:** `sky === null` or the `studio` preset with punctual lights
+  uses shared non-geographic sources in G3 and G4 whose key includes `fog=...`; a fog-only edit
+  therefore invalidates the retained caustic product. The readback carries an `explicit-no-d1`
+  certificate, `studio-no-d1`/`explicit-diffuse-route` labels, zero ordinary terms, first-response
+  caustic Q only and zero bounce. Composition keeps `no-d1`, `closure-miss` and
+  `qualified: false`; generic missing D1 falls back to ordinary radiance. A studio-route
+  supersession, rejection or worker crash waits for a key change or capture re-acceptance
+  (no hot retry); scheduling policy remains WS5.
+- **Presentation and scheduling:** camera rest, view changes and the G3 `endedFor` scheduling
+  record never create a physical dependency. `endedFor` clears on view change and invalid-shown
+  hide so a returned pose schedules and settles a new final pass.
+
 ### Capacity admission
 
 The [Hall trials](./instrument.md#i2--bounded-residency-prepared-reading-and-grand-hall-acceptance)

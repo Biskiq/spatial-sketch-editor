@@ -11,6 +11,7 @@
  */
 import { createDiffuseHost } from '../diffuse/host';
 import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
+import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
 import {
 	createCausticGenerationStore,
 	type CausticGenerationEvent,
@@ -136,7 +137,10 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 			diffuse.reset();
 			throw new Error(result.reason);
 		}
-		// A committed snapshot invalidates every earlier generation immediately.
+		// The commit mutates the optical scene in place: any retained receiver
+		// geometry belongs to the previous snapshot and must be released, and
+		// every earlier resident generation is invalidated immediately.
+		releaseReceiverGeometry(scene);
 		generations.releaseAll('snapshot-installed');
 		diffuse.installed(result.bounds);
 		return { detail: result };
@@ -267,8 +271,8 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 					() => token.stopped || context.signal.aborted,
 				);
 			} catch (error) {
-				// A producer fault is a reasoned withhold, never light: the controller
-				// keeps the scene unlit by G4 until the next dependency change.
+				// A producer fault is reported as failed, never light: the controller
+				// fails closed and retries on D1 resettlement or a key change, not hot.
 				produced = {
 					status: 'failed',
 					epoch,
@@ -403,6 +407,7 @@ export function createSceneHost(observers: SceneHostObservers = {}) {
 			return {
 				...host,
 				dispose() {
+					releaseReceiverGeometry(scene);
 					generations.dispose();
 					host.dispose();
 				},
@@ -420,6 +425,7 @@ export function serveSceneHost(port: BoundedWorkerHostPort, observers: SceneHost
 	return {
 		...served,
 		dispose() {
+			releaseReceiverGeometry(sceneHost.scene);
 			sceneHost.generations.dispose();
 			served.dispose();
 		},

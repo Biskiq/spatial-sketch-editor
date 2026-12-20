@@ -416,12 +416,13 @@ npm run test:arch
 ```
 
 Result: `npm run check` reports 0 errors (17 pre-existing warnings), `npm run check:docs`
-passes and `npm run test:arch` passes 298 tests in 12 files. The listed focused suites pass 135
-tests in 13 files (including the 8 compaction invariant tests and the 8 geometry tests).
-The focused suites cover corrected accounting, shared-subtree freezing/immutability,
-non-enumerable property validation, wrapper charge and worker-host forwarding, refinement
-lifecycle, overlap-safe full-rect and full-child subdivision and numerical/qualification
-compatibility. No timing improvement is claimed from
+passes and `npm run test:arch` passes 298 tests in 12 files. The listed focused suites pass 136
+tests in 13 files (including the 8 compaction invariant tests and the 8 geometry tests); the
+merged WS4a suites (`stage-6b-ws4a-lifecycle`, `stage-6b-ws4a-dependencies`,
+`stage-6a-integration`) pass 38 tests in 3 files. The focused suites cover corrected
+accounting, shared-subtree freezing/immutability, non-enumerable property validation, wrapper
+charge and worker-host forwarding, refinement lifecycle, overlap-safe full-rect and full-child
+subdivision and numerical/qualification compatibility. No timing improvement is claimed from
 the single-session measurements except the observed receiver build and clone timings above;
 they are diagnostic, not a paired performance verdict.
 
@@ -442,9 +443,12 @@ was recorded from clean tracked source at WS5 commit
 `518a1b3a5abcf87ce38a58eeaf7923c6fd0846ad` (`trackedSourceDirty: false`). Later review
 follow-up changes (`receiver-worker-delivery.ts` host option type, non-enumerable freeze
 validation in `contract.ts`, the `fullRectBounds`/full-child duplicate-triangle and overlap
-guard in `receiver-v1-geometry.ts`, tests and docs) do not alter the measured receiver,
-heap, production or field-parity digests or areas on the measured fixtures. The M2 browser
-qualification window is reserved for WS5/WS7; this is not hardware-qualified evidence.
+guard in `receiver-v1-geometry.ts`, tests and docs) and the merge of current main `33f5a908f`
+(WS4a #629) do not alter receiver digests/areas, candidate fields or production outcomes on
+the measured fixtures: a fresh merged-tree 1-cycle inventory matched all 18 receiver rows,
+field parity changed 0 values, and production statuses are unchanged. The recorded
+heap/physical/timing figures remain tied to `518a1b3a5`. The M2 browser qualification
+window is reserved for WS5/WS7; this is not hardware-qualified evidence.
 
 Reproduce from the repo root at the after commit. The runners and fixtures are new files in
 this branch and do not exist at baseline `455bdc395`; for the baseline run, copy

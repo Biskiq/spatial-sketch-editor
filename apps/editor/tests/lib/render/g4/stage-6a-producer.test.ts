@@ -194,6 +194,41 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expectReleased(released);
 	});
 
+	it('classifies deterministic D1 withheld non-injection as withheld instead of superseded', async () => {
+		const fixture = await settled();
+		const host: CausticD1Host = {
+			busy: () => fixture.host.busy(),
+			closure: (epoch, sources) => fixture.host.closure(epoch, sources),
+			patches: (epoch, sources) => fixture.host.patches(epoch, sources),
+			run: async (id, epoch, job) => {
+				const outcome = await fixture.host.run(id, epoch, job);
+				if (outcome.status !== 'published') return outcome;
+				const caustic = outcome.result.caustic;
+				if (!caustic) throw new Error('expected caustic readback on the coupled D1 request');
+				return {
+					...outcome,
+					result: {
+						...outcome.result,
+						ordinary: undefined,
+						caustic: { ...caustic, status: 'withheld', reason: 'caustic-live-failure' },
+					},
+				};
+			},
+		};
+		const outcome = await produceCaustic(
+			fixture.world.scene,
+			host,
+			2,
+			fixture.epoch(),
+			fixture.causticJob(SMALL),
+			() => false,
+		);
+		expect(outcome).toMatchObject({ status: 'withheld', reason: 'caustic-live-failure' });
+		if (outcome.status !== 'withheld') throw new Error('expected withheld outcome');
+		expect(outcome.report.labels).toContain('caustic-live-failure');
+		expect(outcome.report.lifecycle.receiverGeometryKey).not.toBeNull();
+	});
+
 	it('replays an unchanged scene bit-identically and reseeds on a new epoch', async () => {
 		const fixture = await settled();
 		const a = await run(fixture);

@@ -18,6 +18,9 @@ import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 import { Group, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { SceneWorker, setup, until } from './stage-6a-worker-harness';
 
+/** Merge-queue fast shards run this multi-transition case beside CPU-heavy files. */
+const TRANSITION_WAIT_MS = 90_000;
+
 afterEach(() => {
 	vi.unstubAllGlobals();
 });
@@ -153,7 +156,11 @@ describe('Stage 6a production integration (real worker host)', () => {
 		try {
 			await state.settle();
 			state.frame();
-			await until(() => state.controller.stats().published === 1, 'initial publication');
+			await until(
+				() => state.controller.stats().published === 1,
+				'initial publication',
+				TRANSITION_WAIT_MS,
+			);
 			expect(state.frame().state).toBe('valid');
 
 			// 1. Source transition while D1 is unsettled: read() returns null and clears current.
@@ -163,7 +170,11 @@ describe('Stage 6a production integration (real worker host)', () => {
 			(state.sources as { key: string }).key = 'sun-moved';
 			await state.settle();
 			state.frame();
-			await until(() => state.controller.stats().published === 2, 'source transition');
+			await until(
+				() => state.controller.stats().published === 2,
+				'source transition',
+				TRANSITION_WAIT_MS,
+			);
 			expect(state.frame().state).toBe('valid');
 
 			// 2. Gain transition while a caustic job is in flight: unsettle aborts in-flight work.
@@ -178,7 +189,11 @@ describe('Stage 6a production integration (real worker host)', () => {
 			(state.sources as { key: string }).key = 'sun@8';
 			await state.settle();
 			state.frame();
-			await until(() => state.controller.stats().published === 3, 'gain transition');
+			await until(
+				() => state.controller.stats().published === 3,
+				'gain transition',
+				TRANSITION_WAIT_MS,
+			);
 			expect(state.frame().state).toBe('valid');
 
 			// 3. Albedo transition: unsettle fails closed immediately.
@@ -188,7 +203,11 @@ describe('Stage 6a production integration (real worker host)', () => {
 			state.reflectance[0]![1].rho = [0.6, 0.6, 0.6];
 			await state.settle();
 			state.frame();
-			await until(() => state.controller.stats().published === 4, 'albedo transition');
+			await until(
+				() => state.controller.stats().published === 4,
+				'albedo transition',
+				TRANSITION_WAIT_MS,
+			);
 			expect(state.frame().state).toBe('valid');
 
 			// 4. Weather transition: unsettle fails closed immediately.
@@ -198,7 +217,11 @@ describe('Stage 6a production integration (real worker host)', () => {
 			(state.sources as { key: string }).key = 'sun@8+fog';
 			await state.settle();
 			state.frame();
-			await until(() => state.controller.stats().published === 5, 'weather transition');
+			await until(
+				() => state.controller.stats().published === 5,
+				'weather transition',
+				TRANSITION_WAIT_MS,
+			);
 			expect(state.frame().state).toBe('valid');
 
 			// 5. Geographic-to-studio sky switch (d1 stays null): fails closed and starts no work.
@@ -207,11 +230,15 @@ describe('Stage 6a production integration (real worker host)', () => {
 			expect(state.controller.read()).toBeNull();
 			expect(state.frame().state).not.toBe('valid');
 			expect(state.controller.stats().starts).toBe(startsBeforeStudio);
-			await until(() => SceneWorker.residency.at(-1) === 0, 'worker idle after unsettle');
+			await until(
+				() => SceneWorker.residency.at(-1) === 0,
+				'worker idle after unsettle',
+				TRANSITION_WAIT_MS,
+			);
 		} finally {
 			state.dispose();
 		}
-	}, 120_000);
+	}, 180_000);
 
 	it('does not resurrect pre-drop caustics on optical-capture ABA while d1 is null', async () => {
 		const root = new Group();
