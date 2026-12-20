@@ -87,6 +87,12 @@ async function emit(outFile: string, scenes: readonly SceneName[]): Promise<void
 		const fixture = scene === 'cabinet' ? await buildCabinet() : await buildHall(3);
 		const epoch = fixture.epoch();
 		const d1Job = fixture.d1Job();
+		const d1Outcome = await fixture.host.run(1, epoch, d1Job);
+		if (d1Outcome.status !== 'published') {
+			throw new Error(
+				`${scene}: expected published D1 outcome, got ${d1Outcome.status}/${'reason' in d1Outcome ? d1Outcome.reason : 'unknown'}`,
+			);
+		}
 		const outcome = await produceCaustic(
 			fixture.scene,
 			fixture.host,
