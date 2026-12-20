@@ -1,6 +1,6 @@
 # Surfaces in two lights
 
-[Objects and rights](assets.md) · [Common sample](foundations.md#addressing-and-evaluation) · [Transport](transport.md) · [Instruments](instruments.md)
+[Art direction](art-direction.md) · [Material palette board](references/materials-palette-board.jpg) · [Objects and rights](assets.md) · [Common sample](foundations.md#addressing-and-evaluation) · [Transport](transport.md) · [Instruments](instruments.md)
 
 ## The first square metre
 
@@ -12,7 +12,11 @@ The local SHA-256 of each shipped WebP agrees with the [catalogue](../../../pack
 
 ## Material book
 
-Suggested dry chips are sRGB appearance references for trials. Roughness ranges are perceptual starts under one neutral rig. Verify linear response and source maps before changing factors. Never multiply an already coloured scan by its full target chip. A dielectric uses metallic zero, bare conductor one. Deal separately with a real layer of oxide, paint or clear coat. The served look depends on the light.
+![Shared material palette board](references/materials-palette-board.jpg)
+
+*Shared whole-house material harmony board (`references/materials-palette-board.jpg`, Tier 3). Shows artistic target relationships, roughness hierarchy and joinery transitions from formal salon to working garden; never sample RGB values from this JPEG as calibrated PBR measurements.*
+
+Suggested dry chips are sRGB appearance references for trials. Roughness ranges are perceptual starts under one neutral rig. Verify linear response and source maps before changing factors. Never multiply an already coloured scan by its full target chip. A dielectric uses metallic zero, bare conductor one. Deal separately with a real layer of oxide, paint or clear coat. The served look depends on the light. Shipped curated base IDs (`wood-herringbone-parquet`, `wood-oak-planks`, `wood-walnut-veneer`, `plaster-painted`, `stone-travertine`, `metal-brass-satin`, `textile-linen`) live in [catalogue.ts](../../../packages/project-model/src/materials/catalogue.ts) and suffice for M1–M2 before any external or Factory material intake.
 
 | Family | Scale and starting response | Treatment and failure to catch |
 | --- | --- | --- |

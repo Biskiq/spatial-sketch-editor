@@ -4,9 +4,9 @@
 
 A bronze hand stops just short of a keyboard. Walk far enough into this Paris house and you will find the hollow it left behind.
 
-![The opening composition. The fingertips nearly continue into the keys.](hand.png)
+![The opening composition. The fingertips nearly continue into the keys.](references/m3-view-a-interval.jpg)
 
-*Inherited concept plate A. The two colour plates are generated studies, never evidence of a render, asset or historical interior.*
+*Approved artistic target for View A (`references/m3-view-a-interval.jpg`), superseding the earlier exploratory concept plate [hand.png](hand.png). Generated studies are artistic targets, never evidence of a render, asset or historical interior; see [art direction](art-direction.md#reference-authority).*
 
 Start low enough to mistake the hand for a living one. The small dark interval beyond the fingers is the sharpest thing in the frame. When the view widens, the stool has been pulled away. Nothing plays. High in the next room, a line of light follows a brass rail, breaks at a stair, picks up on the far side. Below it, someone has stacked the chairs against the wall.
 
@@ -16,7 +16,7 @@ The workshop opens to a long water table. A drop falls from a copper lip. The ro
 
 **Proposal for ratification.** Build this explorable exhibition, complete in silence and richer by ear, as one editable World from the first window onward. Let a creator change its construction, light, weather and telling in the real editor. Require the instruments to work in a second, unfamiliar house. The [WebGPU decision](../../reference/rendering.md#one-renderer-one-generation) already stands. Everything else here proposes direction or carries an existing obligation. No execution, storage provisioning, dependency, spending, Factory restart, public action or merge is authorized.
 
-[Walk the plan](#the-house) · [Milestones](roadmap.md) · [First achievement](first.md) · [What exists](baseline.md) · [Making it](product.md) · [Graphics and budgets](graphics.md) · [Research choices](research.md) · [Reciprocal light](radiance.md) · [Tests](qualification.md) · [Checkpoint review](review.md) · [Custody](custody.md)
+[Art direction](art-direction.md) · [Visual library](references/README.md) · [Walk the plan](#the-house) · [Milestones](roadmap.md) · [First achievement](first.md) · [What exists](baseline.md) · [Making it](product.md) · [Graphics and budgets](graphics.md) · [Research choices](research.md) · [Reciprocal light](radiance.md) · [Tests](qualification.md) · [Checkpoint review](review.md) · [Custody](custody.md)
 
 <a id="house"></a>
 
@@ -32,11 +32,12 @@ Start with [the first finished pair](first.md#the-first-picture), [execution and
 
 | Question | Owning design |
 | --- | --- |
+| What does the house look and feel like? | [Definitive art direction](art-direction.md) · [Curated visual library](references/README.md) · [Material book](materials.md) |
 | How does a creator do it? | [Stage, controls and three wireframes](instruments.md) · [Adoption and Observatory](product.md) · [Shared operations and correspondence](foundations.md) · [Composition and transfer](creation.md) |
 | What is built and fitted? | [Construction](construction.md) · [Landscape and moving parts](site.md) · [Objects, rights and Factory](assets.md) · [Material book](materials.md) |
 | What moves and what light can survive? | [Time, rain, water and growth](dynamics.md) · [Optical ownership](transport.md) · [Graphics and photography](graphics.md) · [What survives an edit](editing.md) |
 | How does a visitor act, listen and return? | [Experience and conditional paths](experience.md) · [Sound](sound.md) · [Private edition](delivery.md) |
-| How is a claim earned? | [Qualification](qualification.md) · [Verification scope](qualification.md#choose-the-proof-before-running-it) · [Independent calculations](calculations.md) · [Inspected mechanisms](sources.md) · [Review and continuation](review.md) |
+| How is a claim earned? | [Qualification](qualification.md) · [Artistic qualification](art-direction.md#artistic-qualification) · [Verification scope](qualification.md#choose-the-proof-before-running-it) · [Independent calculations](calculations.md) · [Inspected mechanisms](sources.md) · [Review and continuation](review.md) |
 
 ## The house
 
@@ -47,7 +48,7 @@ Set this on a deep urban plot behind a street wall. Enter from the east through 
 | Set-out in metres, east and north from the salon southwest corner | Architecture and lived detail | Picture to bring back |
 | --- | --- | --- |
 | South range, east −6 to 10.4, north 0 to 8.4 | Keep the [measured nucleus](#one-opening-seen-from-both-sides). A roof of dull zinc behind a parapet, three deep stone bays with pale soffits, the taller hall as hinge. Reserve the southwest for low light. | **A–E** from fingers to the returning room. The lamp remains visible from the last pier. |
-| Stair house, east 10.4 to 16.4, north 0 to 8.4 | Dogleg around a tall narrow well. Test two flights of ten rises at 170 mm, nine goings at 280 mm per flight, 1.4 m clear runs, intermediate landing and headroom in section. Return north at +3.4 to the bridge. A curved plaster cheek catches cool light, worn inner nosings face dark balusters. | **F · The seam.** From the turn, a slit between flights frames a single stack of chairs. From above, see the discontinuity in the rail and the shadow of the upper screen on the landing. |
+| Stair house, east 10.4 to 16.4, north 0 to 8.4 | Dogleg around a tall narrow well. Test two flights of ten rises at 170 mm, nine goings at 280 mm per flight, 1.4 m clear runs, intermediate landing and headroom in section. Return north at +3.4 to the bridge. Straight plastered well walls with an optional native curved apron at the half-landing turn catch cool light; worn inner nosings face dark balusters. | **F · The seam.** From the turn, a slit between flights frames a single stack of chairs. From above, see the discontinuity in the rail and the shadow of the upper screen on the landing. |
 | North range, east −6 to 16.4, north 8.4 to 14.4 | Below, a dim packing room at the stair, casting bench behind the salon and open wash porch to the west. Above, a long north-lit print room at +3.4, broad east table and a drying rack at its west end. Repeated 2.8 m structural rhythm. Offset one bay to make a tall end window. Keep the return to the east stair. | **G · The proof.** A nearly white print against a raw grey board, pin shadows and a turned corner. **H · The negative.** Powder in the hollow, cord pressed into a soft block, two registration keys on the parting plane. G and H share a footprint, separated by the floor. |
 | Water court, east −14 to −6, north 6 to 14.4 | One 5 × 2 m shallow stone cistern within a broad coping, under the lip of a short wash canopy. A dark overflow slot, enamel jug and one thread of water. Keep the south walk free, a low boundary to the street side and a sightline back along the three arches. | **I · The missing rib.** From coping height a roof rib continues in reflection, then rain removes the middle. In the clear sitting a narrow moving band crosses the submerged stone. |
 | Winter garden, east −20 to −14, north 6 to 14.4 | A narrow gabled propagation house. Leave a strip of sky at the ridge, a clear lower band and a louvred return. Espalier pear, graft ties, zinc labels, a bare bay and a whitewashed brick plinth. Follow the training wire east along the court wall to the orchard tree. | **J · The house in section.** Oblique from above the west gable. Read the offset sheds, high hall, trough, uncovered walk and solitary warm window as one silhouette. Come down to a leaf held by a knot. |
@@ -97,7 +98,7 @@ Use the [six Romantic Artisan plates](https://github.com/Biskiq/3d-asset-factory
 
 | Part | Build and furnish | Reason to keep it |
 | --- | --- | --- |
-| Salon, 6.4 × 6 clear, lid at 4.2 | A 3.2 m west opening from north 1.2 to 4.4, sill 0.22, arched head near 3.8. Recess a pale frame. Pair the drapes outside the clear beam. Keep a broad north threshold and a narrower door east. Piano long axis north–south, keys to north centred near (3.05, 3.65), stool 0.65 back, skew about 8°. | A flank to the court and a keyboard to the gallery. The visible furnished corner keeps the intimacy of the original 4.8 × 3.4 stage. The extra depth earns a real reverse shot. |
+| Salon, 6.4 × 6 clear, lid at 4.2 | A 3.2 m west opening from north 1.2 to 4.4, sill 0.22, arched head near 3.8. Recess a pale frame. Keep the arch reveal free of heavy drapes in the primary exhibition sittings (retaining the WP-4 curtain strictly for the mandatory single-level Study witness and an optional restrained linen return trial per [art direction](art-direction.md#amendments-and-reconciliation)). Keep a broad north threshold and a narrower door east. Piano long axis north–south, keys to north centred near (3.05, 3.65), stool 0.65 back, skew about 8°. | A flank to the court and a keyboard to the gallery. The visible furnished corner keeps the intimacy of the original 4.8 × 3.4 stage. The extra depth earns a real reverse shot. |
 | Entry gallery, 2.4 deep, and salon return | Approach from shade. Set the bronze hand near (5.05, 5.15) inside a low, open-backed display case facing the entrance, fingers toward the keys. One slim brass sight edge. Desk and chair southeast, landscape on south wall, pale bust southwest on a turned native plinth. Keep the main approach clear by about 1.2 m. | A museum case that reads as part of a working room. Choose an open tray, side guard or partial front for the strongest silhouette. Test full enclosure separately in the optical study. Keep the vitrine’s construction legible in the wider view. |
 | Window table | Narrow writing ledge near (0.95, 2.1), top about 0.8 high. A clear solid paperweight, a folded unprinted note with a single ink ruling, a pale matte inset and a small raised lip on its east edge. Move the table south if it masks the stool from E. | Refraction breaks the line inside the weight. Concentrated light lands **beyond** it. A short arc around the table separates these phenomena without a caption. |
 | Pear court, 6 × 6, sheltered north edge | Open to the southwest. Three short bays under the gallery roof. One cropped pear crown to the northwest, sparse branches, one fallen leaf. Large uneven blue-grey flags with eased joints. Continue the same paving under cover. | Distance through the window, a dry control within a wet picture and a cool mass against which the lit room can glow. Keep foliage out of the critical ray bundle. |
@@ -113,9 +114,9 @@ Use the [six Romantic Artisan plates](https://github.com/Biskiq/3d-asset-factory
 
 ## The portfolio in one World
 
-![Closing composition study. A dark pear arcade frames a lit salon and the reflection breaks across wet paving.](court.png)
+![Closing composition target. A dark pear arcade frames a lit salon through a single unmullioned pane and the reflection breaks across wet paving.](references/m4-view-e-rainy-dusk.jpg)
 
-*Plate E · The room becomes the case. Generated concept art. Keep the cool left third, the silhouette inside the arch and the broken amber return below. Use the plan for placement and the admitted assets for actual proportions.*
+*Approved artistic target for View E (`references/m4-view-e-rainy-dusk.jpg`), superseding the earlier exploratory concept plate [court.png](court.png). Keep the cool left third, dry-to-wet shelter edge, single unmullioned lower glass pane, restrained single pendant clear of the lid and broken amber return below. Use the plan for placement and the admitted assets for actual proportions.*
 
 **Photograph the house twice.** The visitor edition opens in cool blue light with practical lamps, a light shower over the exposed court and the screen fitted. The afternoon is a creator performance and a second photographic sitting. Keep one editable project identity, one set of Views and a record of the accepted edits between sittings. Return to the visitor state and save it. No per-Stop time changes, automatic lamp choreography or duplicated environments. “After rain” describes the look. The shower must be visible. No drying history is implied.
 
@@ -137,7 +138,7 @@ Treat the fields of view as starting instructions for Camera. Check framing at 1
 
 ## The visual references
 
-Use the two plates for the interval, the colour masses and the reversal. The fingers can rest in an open or partially enclosed vitrine. A line in generated glass sets no interface count. Read the following alongside them without copying assets, production settings or historical claims.
+Use the [curated visual reference library](references/README.md) and [definitive art direction](art-direction.md) as the authoritative artistic targets across M1–M11; the earlier plates [hand.png](hand.png) and [court.png](court.png) are retained only as superseded exploratory studies. The fingers rest in an open-backed dark walnut-and-brass vitrine (with full enclosure tested separately in Study 3). A line in generated glass sets no interface count. Read the real-world precedents below alongside the library without copying assets, production settings or historical claims.
 
 | Look at | Translate into a direction for this house |
 | --- | --- |

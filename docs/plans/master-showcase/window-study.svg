@@ -30,7 +30,6 @@
  <path d="M465 206V63Q475 7 520-5L640-15V244Z" fill="#d3b17b"/>
  <path d="M485 201V66Q494 20 535 3L640-15V228Z" fill="url(#air)"/>
  <path d="M485 171L545 147L565 146L640 127V228L485 201Z" fill="#67725d"/>
- <path d="M561 0L566 215M485 86L640 73" stroke="#58543d" stroke-width="7"/>
  <path d="M458 207L640 252M452 208L640 258" stroke="#ebc787" stroke-width="2"/>
  <path d="M0 98L192 120L246 165V206L0 251Z" fill="#2d251c"/>
  <path d="M0 139L205 156L246 165L36 166Z" fill="#b29970"/>

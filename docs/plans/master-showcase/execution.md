@@ -1,6 +1,6 @@
 # From an accepted design to work
 
-[Creative milestones](roadmap.md) · [Shared invariants](foundations.md) · [Live controls](instruments.md) · [Acceptance](qualification.md) · [Handover](review.md)
+[Art direction](art-direction.md) · [Visual library](references/README.md) · [Creative milestones](roadmap.md) · [Shared invariants](foundations.md) · [Live controls](instruments.md) · [Acceptance](qualification.md) · [Handover](review.md)
 
 **Planning cut.** Proposed decisions, contingent on ratification and separate execution authority. Apply [baseline reconciliation](baseline.md#before-dispatch) to the affected contracts only. Include the open Experience decision on joined choices, scope of new persisted families and product checkpoints in ratification. An existing invariant, the accepted Observatory and stronger qualification requirements prevail. No prerequisite is presumed landed by its PR number.
 
@@ -27,7 +27,7 @@ Use the order in each row. Entries separated by arrows are reviewable slices. Ke
 
 | ID | Executable work, dependencies and stop test |
 | --- | --- |
-| P0 | Diff actual G4 against the [three landed inputs](baseline.md#supplemental-audit-at-455bdc395), pin optical and schema state and successor tests. Inventory reader versions and design approvals. Check the latest floor evidence and [hidden return case](qualification.md#early-discriminators). Record changed assumptions before implementation. |
+| P0 | Diff actual G4 against the [three landed inputs](baseline.md#supplemental-audit-at-455bdc395), pin optical and schema state and successor tests. Inventory reader versions, design approvals and the [art-direction amendments](art-direction.md#amendments-and-reconciliation) (AD-1–AD-7, none claiming prior engineering validation). Check the latest floor evidence and [hidden return case](qualification.md#early-discriminators). Record changed assumptions before implementation. |
 | P1 | After P0, [WebGPU admission](graphics.md#implementation-cut) → loss and UI recovery → retire GL branches and historical runner defaults → parity in both hosts. Stop on a single unintended context or stale draw. |
 | P2 | With scoped retention authority, independent of P1, disposable API project → verified byte reads → recover two heads and grants → migration rehearsal. No private creation without it. |
 | P3 | From P0, [set out](README.md#the-house) the skyline and both levels in a disposable section. Reserve lid, stair opening, [gate and reverse sightline](first.md#make-the-light-earn-its-shape), threshold, drain, overflow and empty view. Register [slot and finish](assets.md#the-cut-list) candidates and rights owner. No ingestion on this plan. |
