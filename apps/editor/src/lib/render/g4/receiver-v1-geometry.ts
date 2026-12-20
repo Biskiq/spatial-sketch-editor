@@ -18,9 +18,21 @@ import { contactSplit, solidOf, touchingSolids, type Solid } from '../diffuse/co
 import { occurrencePatches, type PatchGeometry } from '../diffuse/patches';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { OpticalMaterial } from '../optics/types';
-import { encodeCanonicalTuple, freezeContract, freezeOwned, issue, type ValidationIssue } from './contract';
+import {
+	encodeCanonicalTuple,
+	freezeContract,
+	freezeOwned,
+	issue,
+	type ValidationIssue,
+} from './contract';
 import { chartKeyOfLeaf } from './domain-validation';
-import { clipPolygonToRect, polygonArea, type Point2, type Polygon2 } from './chart-geometry';
+import {
+	clipPolygonByConvex,
+	clipPolygonToRect,
+	polygonArea,
+	type Point2,
+	type Polygon2,
+} from './chart-geometry';
 import {
 	createReceiverMesh,
 	plainDataAccountedBytes,
@@ -211,6 +223,11 @@ function unprojectPoint(frame: ChartFrame, point: Point2): Vec3 {
 	return addScaled(frame.origin, frame.uAxis, point[0], frame.vAxis, point[1]);
 }
 
+function sameTriangle(a: Polygon2, b: Polygon2): boolean {
+	if (a.length !== 3 || b.length !== 3) return false;
+	return a.every((point) => b.some((other) => other[0] === point[0] && other[1] === point[1]));
+}
+
 function projectedTriangles(
 	piece: PatchGeometry,
 	frame: ChartFrame,
@@ -240,7 +257,11 @@ function projectedTriangles(
 		}
 		const triangleArea = Math.abs(signedArea2D(points));
 		if (!(triangleArea > 1e-14)) continue;
-		polygons.push(ensureCcw(points));
+		const polygon = ensureCcw(points);
+		// Exact duplicate coplanar triangles (for example a doubled face) cover
+		// one surface; count that surface once.
+		if (polygons.some((existing) => sameTriangle(existing, polygon))) continue;
+		polygons.push(polygon);
 		area += triangleArea;
 	}
 	return {
@@ -248,6 +269,25 @@ function projectedTriangles(
 		area,
 		bounds: { uMin, uMax, vMin, vMax },
 	};
+}
+
+/**
+ * True only when the projected triangles provably fill their bounding
+ * rectangle. Matching summed areas alone is not enough: overlapping triangles
+ * can sum to the bounds area while leaving part of the rectangle empty. Every
+ * vertex lies inside the bounds by construction, so a matching area sum with
+ * pairwise-disjoint triangle interiors fills the rectangle up to measure zero.
+ */
+function coversFullRect(polygons: readonly Polygon2[], area: number, boundsArea: number): boolean {
+	const tolerance = Math.max(1e-12, 1e-12 * Math.max(1, boundsArea));
+	if (Math.abs(area - boundsArea) > tolerance) return false;
+	for (let i = 0; i < polygons.length; i++) {
+		for (let j = i + 1; j < polygons.length; j++) {
+			const overlap = polygonArea(clipPolygonByConvex(polygons[i]!, polygons[j]!));
+			if (overlap > tolerance) return false;
+		}
+	}
+	return true;
 }
 
 function findOriginalTriangle(
@@ -626,7 +666,10 @@ export function buildV1ReceiverGeometry(
 	const summaries: V1OccurrenceGeometrySummary[] = [];
 	const patchBindings: V1PatchChartBinding[] = [];
 	const basePatchKeys = new Map<string, string>();
-	const chartObjectByChartId = new Map<string, { readonly kind: 's1-chart'; readonly chartId: string }>();
+	const chartObjectByChartId = new Map<
+		string,
+		{ readonly kind: 's1-chart'; readonly chartId: string }
+	>();
 	const chartKeyByChartId = new Map<string, string>();
 	let leafSerial = 0;
 	for (const [path, occurrence] of entries) {
@@ -692,9 +735,7 @@ export function buildV1ReceiverGeometry(
 					]);
 					chartKeyByChartId.set(chartId, chartKey);
 				}
-				const fullRectBounds =
-					Math.abs(projected.area - boundsArea) <=
-					Math.max(1e-12, 1e-12 * Math.max(1, boundsArea));
+				const fullRectBounds = coversFullRect(projected.polygons, projected.area, boundsArea);
 				const leafId = `v1-cell-${leafSerial++}`;
 				const alphaMasked = material.coverage !== null;
 				let coveredArea = projected.area;

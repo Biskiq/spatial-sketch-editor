@@ -262,6 +262,37 @@ describe('Stage 2c B3 V1 geometry integration', () => {
 		expect(mirroredFront[0]!.chartKey).not.toBe(normalFront.chartKey);
 	});
 
+	it('does not subdivide overlapping duplicate triangles into an empty quadrant', async () => {
+		// Two identical right triangles cover half of a 1 m² patch. Their summed
+		// area equals the patch bounds area, but the upper-right quadrant is empty.
+		const positions = new Float32Array([
+			0, 0, 0, 1, 0, 0, 0, 1, 0,
+			0, 0, 0, 1, 0, 0, 0, 1, 0,
+		]);
+		const uvs = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+		const normals = new Float32Array([
+			0, 0, 1, 0, 0, 1, 0, 0, 1,
+			0, 0, 1, 0, 0, 1, 0, 0, 1,
+		]);
+		const geometry = new BufferGeometry();
+		geometry.setAttribute('position', new BufferAttribute(positions, 3));
+		geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
+		geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+		const mesh = new Mesh(geometry, new MeshBasicMaterial({ side: FrontSide }));
+		mesh.uuid = 'overlapping-right-triangles';
+		const scene = await captureScene([mesh]);
+		const built = buildV1ReceiverGeometry({ ...geometryOptions(scene, 1), cellSizeM: 0.5 });
+		expect(built.ok, JSON.stringify(built)).toBe(true);
+		if (!built.ok) return;
+		const leaves = built.mesh.cells.filter((cell) => cell.isLeaf);
+		expect(leaves).toHaveLength(3);
+		for (const leaf of leaves) {
+			expect(leaf.bounds.uMin >= 0.5 && leaf.bounds.vMin >= 0.5).toBe(false);
+			expect(leaf.coveredAreaM2).toBeGreaterThan(0);
+		}
+		expect(built.occurrences[0]!.coveredAreaM2).toBeCloseTo(0.5, 12);
+	});
+
 	it('keeps chart seams identity-only and rejects non-identity transforms', () => {
 		const identity = validateV1SeamProofs([
 			{

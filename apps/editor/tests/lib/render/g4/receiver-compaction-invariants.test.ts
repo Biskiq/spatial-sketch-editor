@@ -87,6 +87,51 @@ describe('G4 WS5 receiver compaction, accounting and lifecycle invariants', () =
 		}
 	});
 
+	it('rejects non-enumerable accessors and freezes non-enumerable nested data in place', () => {
+		for (const [name, freeze] of [
+			['freezeContract', freezeContract],
+			['freezeOwned', freezeOwned],
+		] as const) {
+			const hiddenAccessor: Record<string, unknown> = {};
+			Object.defineProperty(hiddenAccessor, 'hidden', {
+				enumerable: false,
+				get: () => 1,
+			});
+			expect(() => freeze(hiddenAccessor)).toThrow(`${name} rejects non-plain object instance`);
+		}
+
+		const nested = { value: 1 };
+		const owner: Record<string, unknown> = {};
+		Object.defineProperty(owner, 'hidden', {
+			value: nested,
+			enumerable: false,
+			writable: true,
+			configurable: true,
+		});
+		const frozen = freezeOwned(owner);
+		expect(frozen).toBe(owner);
+		expect(Object.isFrozen(frozen)).toBe(true);
+		expect(Object.isFrozen(frozen.hidden)).toBe(true);
+		expect(Object.getOwnPropertyDescriptor(frozen, 'hidden')?.enumerable).toBe(false);
+		expect(() => {
+			nested.value = 2;
+		}).toThrow();
+
+		const list = [1, 2];
+		const array: unknown[] = [1];
+		Object.defineProperty(array, 'hidden', {
+			value: list,
+			enumerable: false,
+			writable: true,
+			configurable: true,
+		});
+		freezeOwned(array);
+		expect(Object.isFrozen(list)).toBe(true);
+		expect(() => {
+			list.push(3);
+		}).toThrow();
+	});
+
 	it('keeps the freezeContract clone contract for large records', () => {
 		const record = Object.fromEntries(
 			Array.from({ length: 2000 }, (_, index) => [`k${index}`, index]),

@@ -503,7 +503,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 						generationState: 'current',
 						provenance: 'g4-progressive-wrapper',
 					}),
-			  ]
+				]
 			: []),
 	]);
 	let released = false;

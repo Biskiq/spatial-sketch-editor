@@ -299,11 +299,7 @@ const ACCOUNT_SMI_LIMIT = 0x3fffffff;
 
 function meshStringBytes(value: string): number {
 	// V8 stores latin1 strings one byte per character; other strings are two bytes.
-	return (
-		ACCOUNT_STRING_BASE_BYTES +
-		value.length +
-		(/[^\x00-\xff]/.test(value) ? value.length : 0)
-	);
+	return ACCOUNT_STRING_BASE_BYTES + value.length + (/[^\x00-\xff]/.test(value) ? value.length : 0);
 }
 
 function isSmiNumber(value: number): boolean {
@@ -617,9 +613,7 @@ function prepareCoverageSource(
 	// The default footprint is the bounds rectangle itself: skip clipping and
 	// its temporary copies. A caller-supplied footprint is still clipped exactly.
 	const clippedPolygon =
-		spec.polygon === undefined
-			? chartRectPolygon(bounds)
-			: clipPolygonToRect(spec.polygon, bounds);
+		spec.polygon === undefined ? chartRectPolygon(bounds) : clipPolygonToRect(spec.polygon, bounds);
 	if (spec.polygon !== undefined && polygonArea(clippedPolygon) <= 0)
 		return {
 			ok: false,
@@ -1102,8 +1096,7 @@ export function createReceiverMesh(input: ReceiverMeshBuildInput): ReceiverMeshB
 			continue;
 		}
 		baseCells[baseCellCount++] = cell;
-		if (prepared.source.kind !== 'full-cell')
-			sourceByBaseCellId.set(leaf.leafId, prepared.source);
+		if (prepared.source.kind !== 'full-cell') sourceByBaseCellId.set(leaf.leafId, prepared.source);
 	}
 	baseCells.length = baseCellCount;
 	if (baseCells.length === 0)

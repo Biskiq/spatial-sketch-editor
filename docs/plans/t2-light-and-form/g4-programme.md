@@ -2168,7 +2168,10 @@ WS4a lifecycle boundary, and claims no M2 browser/GPU qualification or Stage 6b 
   (after max release delta below 0.1 MiB). Structured-clone time falls in nine of ten rows
   (1.3–1.6×), with Grand Hall 0.5 m reading 386→423 ms as single-session noise; serialized
   mesh volume falls about 10–12% because the removed waste was mostly V8 metadata. After
-  provenance is commit `518a1b3a5`,   `trackedSourceDirty: false`; baseline is also clean. Review follow-up after `518a1b3a5` adds\n  worker-host `sessionOptions.wrapperBytes` forwarding, its codec-worker assertion and doc\n  corrections; it does not change the measured receiver, heap, production or field paths.
+  provenance is commit `518a1b3a5`, `trackedSourceDirty: false`; baseline is also clean. Review
+  follow-up after `518a1b3a5` adds worker-host `sessionOptions.wrapperBytes` forwarding, its
+  codec-worker assertion, non-enumerable freeze validation, a full-rectangle overlap guard and
+  doc corrections; it does not change the measured receiver, heap, production or field paths.
 - **Finding 10 / adjudication C7:** WS3's resident path is already active at baseline. Cabinet
   descriptor/reference are 4,548/3,677 JSON bytes (4,001/3,259 V8 bytes) with 0.006 ms clone;
   Hall is 8,943/8,033 JSON bytes (7,871/7,115 V8 bytes). Inline witness serialized volume falls

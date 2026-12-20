@@ -159,7 +159,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function hasAccessorProperty(value: object): boolean {
-	for (const key of Object.keys(value)) {
+	for (const key of Object.getOwnPropertyNames(value)) {
 		const descriptor = Object.getOwnPropertyDescriptor(value, key);
 		if (descriptor && (descriptor.get || descriptor.set)) return true;
 	}
@@ -211,7 +211,8 @@ function assertPlainRecord(
 	object: object,
 	path: string,
 ): asserts object is Record<string, unknown> {
-	if (!isPlainObject(object)) throw new Error(`${kind} rejects non-plain object instance at ${path}.`);
+	if (!isPlainObject(object))
+		throw new Error(`${kind} rejects non-plain object instance at ${path}.`);
 }
 
 /**
@@ -300,21 +301,24 @@ export function freezeOwned<T>(value: T): T {
 			throw new Error(`freezeOwned rejects symbol-keyed properties at ${path}.`);
 		active.add(object);
 		try {
+			// Inspect every own string key, not only enumerable ones: freezing in
+			// place leaves hidden properties (and their nested graphs) attached.
 			if (Array.isArray(object)) {
-				for (let index = 0; index < object.length; index++) {
-					const elementPath = `${path}[${index}]`;
+				for (const key of Object.getOwnPropertyNames(object)) {
+					if (key === 'length') continue;
+					const elementPath = /^(0|[1-9]\d*)$/.test(key) ? `${path}[${key}]` : `${path}.${key}`;
 					assertNoAccessor(
 						'freezeOwned',
 						'accessor element',
-						Object.getOwnPropertyDescriptor(object, index),
+						Object.getOwnPropertyDescriptor(object, key),
 						elementPath,
 					);
-					validateAndFreeze(object[index], elementPath);
+					validateAndFreeze((object as unknown as Record<string, unknown>)[key], elementPath);
 				}
 				return Object.freeze(object);
 			}
 			assertPlainRecord('freezeOwned', object, path);
-			for (const key of Object.keys(object)) {
+			for (const key of Object.getOwnPropertyNames(object)) {
 				assertNoAccessor(
 					'freezeOwned',
 					'getter/setter property',
