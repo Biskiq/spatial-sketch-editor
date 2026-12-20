@@ -405,7 +405,16 @@ async function runBackend(baseUrl, backend) {
 		const relDiffs = onP95.map((on, i) => (on - offP95[i]) / Math.max(1e-6, offP95[i]));
 		const absCI = pairedBootstrapCI(diffs);
 		const relCI = pairedBootstrapCI(relDiffs);
-		const cancelP95Ms = cancelSamples.length > 0 ? percentile(cancelSamples, 95) : Number.POSITIVE_INFINITY;
+		// Owner-approved gate (PR #631): worker-reported request-to-exit p95. The
+		// main-thread poll latency adds post-release status-query observation
+		// delay and is reported as a conservative upper bound only.
+		const cancelP95Ms =
+			workerReportedSamples.length > 0
+				? percentile(workerReportedSamples, 95)
+				: Number.POSITIVE_INFINITY;
+		const pollObservedP95Ms =
+			cancelSamples.length > 0 ? percentile(cancelSamples, 95) : Number.POSITIVE_INFINITY;
+		const observationGapsMs = confirmedCancels.map((c) => c.latencyMs - c.workerReportedMs);
 
 		const validSliceTelemetries = trials
 			.map((t) => t.sliceTelemetry)
@@ -433,6 +442,17 @@ async function runBackend(baseUrl, backend) {
 			cancelLatencyP95Ms: Number.isFinite(cancelP95Ms) ? Number(cancelP95Ms.toFixed(3)) : null,
 			cancellation: {
 				scope: 'worker-exit-sample',
+				gateMetric: 'workerReportedMs p95 (owner-approved, PR #631)',
+				gateP95Ms: Number.isFinite(cancelP95Ms) ? Number(cancelP95Ms.toFixed(3)) : null,
+				pollObservedP95Ms: Number.isFinite(pollObservedP95Ms)
+					? Number(pollObservedP95Ms.toFixed(3))
+					: null,
+				pollObservedRole: 'conservative upper bound (includes post-release status-poll observation delay)',
+				observationGapMs: {
+					min: observationGapsMs.length ? Number(Math.min(...observationGapsMs).toFixed(3)) : null,
+					p50: observationGapsMs.length ? Number(percentile(observationGapsMs, 50).toFixed(3)) : null,
+					max: observationGapsMs.length ? Number(Math.max(...observationGapsMs).toFixed(3)) : null,
+				},
 				definition:
 					'Poll-observed main-thread time from superseding request to the worker reporting the armed token exited aborted with job-scratch cpu == 0 (conservative); workerReportedMs is producerExitedAtMs minus request epoch.',
 				trials: cancelTrials.length,
@@ -583,8 +603,8 @@ async function main() {
 				targetMs: 50,
 				coopCoepRequired: sabNeeded,
 				rationale: sabNeeded
-					? 'Real production request-to-scratch-release cancellation p95 exceeded 50 ms on physical M2; evaluate SharedArrayBuffer.'
-					: 'Real production request-to-scratch-release cancellation p95 is under the 50 ms target on physical M2; SharedArrayBuffer and COOP/COEP headers are not required.',
+					? 'Worker-reported request-to-scratch-release cancellation p95 exceeded 50 ms on physical M2; evaluate SharedArrayBuffer.'
+					: 'Worker-reported request-to-scratch-release cancellation p95 is under the 50 ms target on physical M2; SharedArrayBuffer and COOP/COEP headers are not required. Main-thread poll-observed p95 is reported per backend as a conservative upper bound.',
 			},
 			parameterSelections: {
 				navigationCooldownCandidatesMs: [100, 150, 200],
