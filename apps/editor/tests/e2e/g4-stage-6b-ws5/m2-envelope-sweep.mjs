@@ -17,6 +17,7 @@ import { createServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import {
+	cmd,
 	editorDir,
 	findChildChromiumPids,
 	FLOOR_MEM_BYTES,
@@ -53,9 +54,23 @@ function browserArgs(backend) {
 	return ['--disable-unsafe-webgpu', '--use-gl=angle', '--use-angle=metal', '--ignore-gpu-blocklist'];
 }
 
-async function sampleProcessTree(browserPid) {
-	const children = findChildChromiumPids(browserPid);
-	const allPids = [browserPid, ...children].filter(Boolean);
+function listPlaywrightBrowserPids() {
+	const out = cmd('pgrep', ['-f', 'ms-playwright']);
+	if (!out) return new Set();
+	return new Set(
+		out
+			.split('\n')
+			.map((s) => Number(s.trim()))
+			.filter((n) => Number.isInteger(n) && n > 0),
+	);
+}
+
+async function sampleProcessTree(ownedPids) {
+	const pidSet = new Set(ownedPids);
+	for (const pid of [...ownedPids]) {
+		for (const child of findChildChromiumPids(pid)) pidSet.add(child);
+	}
+	const allPids = [...pidSet].filter(Boolean);
 	const footprints = [];
 	const vmmaps = [];
 	let totalPhysBytes = 0;
@@ -123,12 +138,13 @@ async function waitSettled(page, timeoutMs) {
 }
 
 async function runBackend(url, backend) {
+	const beforePids = listPlaywrightBrowserPids();
 	const browser = await chromium.launch({
 		headless: true,
 		args: browserArgs(backend),
 	});
-	const browserProc = browser.process();
-	const browserPid = browserProc?.pid ?? null;
+	const afterPids = listPlaywrightBrowserPids();
+	const ownedPids = [...afterPids].filter((p) => !beforePids.has(p));
 	try {
 		const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 		const page = await context.newPage();
@@ -151,11 +167,11 @@ async function runBackend(url, backend) {
 			};
 		});
 
-		const baselineMem = await sampleProcessTree(browserPid);
+		const baselineMem = await sampleProcessTree(ownedPids);
 		const settleStart = performance.now();
 		const settled = await waitSettled(page, SETTLE_MS);
 		const settleMs = performance.now() - settleStart;
-		const postSettleMem = await sampleProcessTree(browserPid);
+		const postSettleMem = await sampleProcessTree(ownedPids);
 
 		const cdpMetricsRaw = await cdp.send('Performance.getMetrics');
 		const cdpMetrics = Object.fromEntries(cdpMetricsRaw.metrics.map((m) => [m.name, m.value]));
@@ -184,7 +200,7 @@ async function runBackend(url, backend) {
 			);
 			await sleep(250);
 			if (i === 0 || i === Math.floor(cycles / 2) || i === cycles - 1) {
-				const sample = await sampleProcessTree(browserPid);
+				const sample = await sampleProcessTree(ownedPids);
 				const m = await cdp.send('Performance.getMetrics');
 				const map = Object.fromEntries(m.metrics.map((x) => [x.name, x.value]));
 				leakSamples.push({
