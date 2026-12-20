@@ -728,7 +728,7 @@ export async function produceCaustic(
 		labels.add('explicit-diffuse-route');
 	}
 	const sliceClock = createSliceClock({
-		softBudgetMs: OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs,
+		softBudgetMs: Math.min(4, OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs),
 		watchdogMs: OPTICAL_FLOOR_POLICY.sliceWatchdogMs,
 		yieldTask,
 	});

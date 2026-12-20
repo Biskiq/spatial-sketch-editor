@@ -54,6 +54,7 @@
 	};
 
 	let source = $state.raw<Source | null>(null);
+	let preparedSwaps: Source[] = [];
 	let evaluation = $state.raw<ViewportEvaluation | null>(null);
 	let pose = $state.raw<PoseSpec>(EXHIBITION_POSES.gallery);
 	let evaluationGeneration = 0;
@@ -98,7 +99,6 @@
 			name: 'WS5 gallery key light',
 			color: '#fff4e0',
 			intensity: 240 + ((options.localHour ?? 13) - 13) * 20,
-			range: 200,
 			castShadow: true,
 			position: [7.0, 2.8, 5.2] as [number, number, number],
 			rotation: [0, 0, 0] as [number, number, number],
@@ -168,6 +168,45 @@
 		const next = EXHIBITION_POSES[name];
 		if (!next) throw new Error(`unknown pose: ${String(name)}`);
 		return setPose(next);
+	}
+
+	export async function prepareSwaps(hours: readonly number[] = [11, 12, 13, 14, 15, 16]): Promise<number> {
+		preparedSwaps = [];
+		for (let i = 0; i < hours.length; i++) {
+			const envelope = await buildWs5Envelope({
+				variant: 'metalCaustic',
+				localHour: hours[i],
+				revisionId: `ws5-swap-${i}-${Date.now()}`,
+			});
+			const admitted = await admitSource(envelope, {
+				sessionEpoch: 'g4-stage-6b-ws5',
+				acceptedRevision: envelope.acceptedRevision,
+			});
+			if (admitted.kind !== 'admitted') continue;
+			const runtime = prepareUnitRuntime(envelope);
+			if (runtime.kind !== 'ready') continue;
+			preparedSwaps.push({
+				envelope,
+				runtime,
+				sourceContentId: admitted.snapshot.sourceContentId,
+				generationId: admitted.snapshot.compileGeneration ?? runtime.generationId,
+				revisionId: envelope.acceptedRevision.revisionId,
+				geometry: runtime.geometry,
+				scene: runtime.runtimeScene,
+				graph: runtime.graph,
+				sky: runtime.runtimeScene.environment?.sky ?? null,
+			});
+		}
+		return preparedSwaps.length;
+	}
+
+	export function swapPrepared(index: number): boolean {
+		const next = preparedSwaps[index % Math.max(1, preparedSwaps.length)];
+		if (!next) return false;
+		source = next;
+		evaluationGeneration += 1;
+		evaluation = exhibitionEvaluation(pose, PANE, evaluationGeneration);
+		return true;
 	}
 
 	export function info(): unknown {

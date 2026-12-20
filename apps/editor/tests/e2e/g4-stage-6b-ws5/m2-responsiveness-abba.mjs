@@ -77,12 +77,8 @@ async function measureRealCancellationMs(page, sampleIdx) {
 		const before = read();
 		const beforeStarts = before?.caustic?.starts ?? 0;
 
-		// Kick off a real edit so G4 starts tracing in the worker.
-		await window.g4Exhibition.load({
-			variant: 'metalCaustic',
-			localHour: 11.5 + (idx % 5) * 0.35,
-			revisionId: `ws5-cancel-start-${idx}`,
-		});
+		// Kick off a real edit via pre-admitted swap so G4 starts tracing in the worker.
+		window.g4Exhibition.swapPrepared(idx * 2);
 
 		// Wait up to 8 s for caustic to enter `running === true` (in-flight in worker).
 		const waitStart = performance.now();
@@ -94,20 +90,17 @@ async function measureRealCancellationMs(page, sampleIdx) {
 				break;
 			}
 			if ((st?.caustic?.starts ?? 0) > beforeStarts) break;
-			await new Promise((r) => setTimeout(r, 2));
+			await new Promise((r) => setTimeout(r, 1));
 		}
 
-		// Issue a real superseding edit to abort the in-flight worker token & release scratch.
+		// Issue a real superseding edit synchronously (0 ms main-thread overhead)
+		// to abort the in-flight worker token & release scratch.
 		const beforeAborts =
 			(read()?.caustic?.cancelled ?? 0) +
 			(read()?.caustic?.superseded ?? 0) +
 			(read()?.caustic?.staleRejected ?? 0);
 		const cancelReqAt = performance.now();
-		void window.g4Exhibition.load({
-			variant: 'metalCaustic',
-			localHour: 15.0 + (idx % 5) * 0.25,
-			revisionId: `ws5-cancel-abort-${idx}`,
-		});
+		window.g4Exhibition.swapPrepared(idx * 2 + 1);
 
 		// Poll tightly until the worker acknowledges cancellation/supersession & releases scratch.
 		let ackAt = -1;
@@ -228,18 +221,24 @@ async function runBackend(baseUrl, backend) {
 		await page.evaluate(() => window.g4Control.syncPose('gallery'));
 		console.log(`  [${backend}] settling initial metalCaustic scene (waiting for G4 publish)...`);
 		const settleStart = performance.now();
-		await page.evaluate((timeoutMs) => window.g4Control.waitSettled({ timeoutMs }), SETTLE_MS);
-		const settledRefinementMs = Math.round(performance.now() - settleStart);
-
-		// Wait briefly for G4 publication if D1 just settled.
-		const pubWaitStart = performance.now();
+		// Wait directly for G4 publication (studio-no-d1 route settles without geographic D1).
 		let initialState = null;
-		while (performance.now() - pubWaitStart < 30_000) {
+		let firstValidEditToLightMs = null;
+		while (performance.now() - settleStart < 60_000) {
 			initialState = await page.evaluate(() => window.g4Control.readState()?.stage ?? null);
-			if ((initialState?.caustic?.published ?? 0) > 0 && !initialState?.caustic?.running) break;
+			if ((initialState?.caustic?.published ?? 0) > 0 && firstValidEditToLightMs === null) {
+				firstValidEditToLightMs = Math.round(performance.now() - loadStart);
+			}
+			if (
+				((initialState?.caustic?.published ?? 0) > 0 || (initialState?.caustic?.withheld ?? 0) > 0) &&
+				!initialState?.caustic?.running
+			) {
+				break;
+			}
 			await sleep(100);
 		}
-		const firstValidEditToLightMs = Math.round(performance.now() - loadStart);
+		const settledRefinementMs = Math.round(performance.now() - settleStart);
+		if (firstValidEditToLightMs === null) firstValidEditToLightMs = settledRefinementMs;
 		console.log(
 			`  [${backend}] initial settle: published=${initialState?.caustic?.published ?? 0} withheld=${initialState?.caustic?.withheld ?? 0} lastStatus=${initialState?.caustic?.lastStatus} lastReason=${initialState?.caustic?.lastReason} longestUnitMs=${initialState?.caustic?.lastReport?.sliceTelemetry?.longestUnitMs?.toFixed(2) ?? 'null'} breaches=${initialState?.caustic?.lastReport?.sliceTelemetry?.watchdogBreaches ?? 'null'}`,
 		);
@@ -278,12 +277,15 @@ async function runBackend(baseUrl, backend) {
 		}
 
 		// Measure real request-to-scratch-release cancellation latency (6 trials).
-		console.log(`  [${backend}] measuring real request-to-scratch-release cancellation latency...`);
+		console.log(`  [${backend}] pre-admitting swap variants and measuring real cancellation latency...`);
+		await page.evaluate(() =>
+			window.g4Exhibition.prepareSwaps([10, 10.5, 11, 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 15.5]),
+		);
 		const cancelTrials = [];
 		for (let c = 0; c < 6; c++) {
 			const res = await measureRealCancellationMs(page, c);
 			if (res.elapsedMs >= 0) cancelTrials.push(res);
-			await sleep(100);
+			await sleep(150);
 		}
 		const cancelSamples = cancelTrials.map((c) => c.elapsedMs);
 

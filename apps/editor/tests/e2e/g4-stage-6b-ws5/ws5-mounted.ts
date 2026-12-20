@@ -27,6 +27,8 @@ type AppExports = {
 		readonly fov: number;
 	}) => unknown;
 	setNamedPose: (name: string) => unknown;
+	prepareSwaps: (hours?: readonly number[]) => Promise<number>;
+	swapPrepared: (index: number) => boolean;
 	info: () => unknown;
 };
 
@@ -91,6 +93,8 @@ Object.assign(window, {
 		load: (options?: Record<string, unknown>) => exports.load(options),
 		setPose: (pose: Parameters<AppExports['setPose']>[0]) => exports.setPose(pose),
 		setNamedPose: (name: string) => exports.setNamedPose(name),
+		prepareSwaps: (hours?: readonly number[]) => exports.prepareSwaps(hours),
+		swapPrepared: (index: number) => exports.swapPrepared(index),
 		info: () => exports.info(),
 	},
 });
