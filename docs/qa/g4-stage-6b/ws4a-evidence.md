@@ -220,11 +220,11 @@ they are not a paired WS5/WS7 responsiveness claim.
 | --- | --- |
 | `npm run check` | exit 0; svelte-check 0 errors (17 warnings in 11 files) |
 | Combined WS3+WS4a focused fast suite (ws4a dependencies 15 + lifecycle 15, WS3 production 7 + resident generation 10) | 4 files, 47 tests pass |
-| Focused G4 fast suite (stage-6a-producer, stage-6a-integration, ws4a dependencies/lifecycle, stage-3c host-stage/composition/publication, stage-3b q-receiver, stage-3a d1-coupling) | 7 files, 76 tests pass; with the combined WS3 tests, 11 files and 121 tests pass |
-| Review follow-up checks on `d5f369cd6` | lifecycle file full run 15/15; focused 11-file suite 121/121; `npm run check` exit 0 (0 errors, 17 warnings); `ws4a-run.ts` exit 0 into a temporary directory. M2 evidence was not rerun and remains from `0bd11bca6`. |
-| Full G4 fast directory `apps/editor/tests/lib/render/g4` | 52 files, 421 tests pass |
-| Architecture tests `npx vitest run --mode arch apps/editor/tests/arch` | 10 files, 281 tests pass |
-| WS4a qualification runner | exit 0; `ws4a-qualification.json` |
+| Focused G4 fast suite (stage-6a-producer, stage-6a-integration, ws4a dependencies/lifecycle, stage-3c host-stage/composition/publication, stage-3b q-receiver, stage-3a d1-coupling) | 7 files, 77 tests pass; with the combined WS3 tests, 11 files and 122 tests pass |
+| Review follow-up checks on `d5f369cd6` plus withheld-branch test `9e4c8b5b2` | lifecycle file full run 15/15; focused 11-file suite 122/122; `npm run check` exit 0 (0 errors, 17 warnings); `ws4a-run.ts` exit 0 into a temporary directory. M2 evidence was not rerun and remains from `0bd11bca6`. |
+| Full G4 fast directory `apps/editor/tests/lib/render/g4` | 52 files, 421 tests pass on `0bd11bca6` |
+| Architecture tests `npx vitest run --mode arch apps/editor/tests/arch` | 10 files, 281 tests pass on `0bd11bca6` |
+| WS4a qualification runner | exit 0; `ws4a-qualification.json` artifact from `0bd11bca6`; rerun on the follow-up tree into a temporary directory passes |
 | Floor M2 WS0 runner into `evidence/ws4a` | exit 0; 340/340 gates, 0 failures, both backends, `trackedSourceDirty: false`; sky-edit and interaction caches show `residentKey: null`, `residentBytesModeled: 0` |
 | `npm run check:docs` | passes after this evidence commit |
 
@@ -283,9 +283,9 @@ programme/QA docs. The combined tree keeps:
    focused tests (15 dependencies, 13 lifecycle, 7 WS3 production, 10 WS3 resident generation),
    11 focused G4 files / 119 tests, `npm run check`, architecture tests (281), `npm run
    check:docs`, `ws4a-run.ts`, and the M2 runner (340/340 gates on both backends from clean
-   tracked source). Review follow-up `d5f369cd6` reran the lifecycle file (15), focused 11-file
-   suite (121), `npm run check` and `ws4a-run.ts` (all pass); architecture and M2 evidence
-   remain on `0bd11bca6`.
+   tracked source). Review follow-up `d5f369cd6` plus the producer withheld-branch test
+   `9e4c8b5b2` reran the lifecycle file (15), focused 11-file suite (122), `npm run check` and
+   `ws4a-run.ts` (all pass); architecture and M2 evidence remain on `0bd11bca6`.
 
 ## Remaining limitations
 

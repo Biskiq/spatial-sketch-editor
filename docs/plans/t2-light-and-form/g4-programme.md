@@ -2144,9 +2144,9 @@ lease. The harness combines WS4a options with WS3 release instrumentation. Combi
 `0bd11bca6` pass: 45 WS3+WS4a focused tests (15 dependencies, 13 lifecycle, 7 WS3 production,
 10 WS3 resident generation), 11 focused G4 files / 119 tests, `npm run check`, architecture
 tests (281), `npm run check:docs`, `ws4a-run.ts`, and the M2 runner (340/340 gates from clean
-tracked source). Review follow-up `d5f369cd6` reran the lifecycle file (15), focused 11-file
-suite (121), `npm run check` and `ws4a-run.ts` (all pass); architecture and M2 evidence remain
-on `0bd11bca6`.
+tracked source). Review follow-up `d5f369cd6` plus the producer withheld-branch test
+`9e4c8b5b2` reran the lifecycle file (15), focused 11-file suite (122), `npm run check` and
+`ws4a-run.ts` (all pass); architecture and M2 evidence remain on `0bd11bca6`.
 
 **Remaining limitations.** Booted exhibition G4 publication remains withheld by pre-existing
 dielectric/noDielectric refusals (`ordinary-partition-unqualified`, `forward-commit-refused`,
