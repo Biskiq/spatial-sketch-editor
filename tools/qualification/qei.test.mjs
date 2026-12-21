@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import * as mounted from '../../apps/editor/tests/e2e/g4-stage-6b/witnesses.mjs';
+import {
+	acquireHostLock,
+	attemptsFor,
+	cachedReference,
+	computeBase,
+	createRun,
+	evaluateWitness,
+	expectedContext,
+	inventoryOf,
+	need,
+	planPhases,
+	readRuns,
+	retentionFor,
+	selectWitnesses,
+	storeRoot,
+	voidRun,
+	witnessFingerprint,
+} from './qei.mjs';
+
+let repo;
+const previousStore = process.env.QEI_STORE;
+const git = (...args) =>
+	execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args]);
+
+before(() => {
+	repo = mkdtempSync(join(tmpdir(), 'qei-'));
+	process.env.QEI_STORE = join(repo, '.git', 'qei-test');
+	git('init', '-q');
+	mkdirSync(join(repo, 'src/deep'), { recursive: true });
+	mkdirSync(join(repo, 'docs'));
+	writeFileSync(join(repo, 'src/a.ts'), 'a');
+	writeFileSync(join(repo, 'src/deep/b.ts'), 'b');
+	writeFileSync(join(repo, 'docs/x.md'), 'x');
+	git('add', '-A');
+	git('commit', '-qm', 'base');
+});
+after(() => {
+	if (previousStore === undefined) delete process.env.QEI_STORE;
+	else process.env.QEI_STORE = previousStore;
+	rmSync(repo, { recursive: true, force: true });
+});
+
+const spec = { groups: { production: ['src'] }, environment: { host: 'h' }, config: { n: 1 } };
+const witness = {
+	id: 'w',
+	owner: 'WS1',
+	lane: 'ws1',
+	context: 'independent',
+	phases: ['read'],
+	evaluate(o, gate) {
+		gate('value', () => [need(o.row?.value, 'withheld') === 1, 'value is 1']);
+	},
+};
+const programmeFor = (name) => ({
+	PROGRAMME: name,
+	PHASES: [
+		{ id: 'boot', effect: 'action', requires: [] },
+		{ id: 'read', effect: 'read', requires: ['boot'] },
+	],
+	WITNESSES: [witness],
+	CAPABILITIES: {},
+});
+async function runOnce(programme, value, { failBoot = false, during } = {}) {
+	const row = {};
+	const run = createRun({ repo, programme, selected: ['w'], spec, observe: () => ({ row }) });
+	await run.phase('boot', () => {
+		if (failBoot) throw new Error('gpu lost');
+	});
+	await run.phase('read', () => {
+		row.value = value;
+		during?.();
+	});
+	return run.finish();
+}
+const current = (overrides = {}) => witnessFingerprint(computeBase(repo, { ...spec, ...overrides }));
+const retained = (programme, fingerprint = current()) =>
+	retentionFor(readRuns(storeRoot(repo, programme.PROGRAMME)).runs, witness, fingerprint, {
+		context: expectedContext(programme.PHASES, witness),
+	});
+
+test('mounted inventory matches the reviewed snapshot', () => {
+	const path = new URL('../../apps/editor/tests/e2e/g4-stage-6b/inventory.json', import.meta.url);
+	const actual = Object.fromEntries(mounted.WITNESSES.map((w) => [w.id, inventoryOf(w)]));
+	assert.deepEqual(actual, JSON.parse(readFileSync(path, 'utf8')));
+});
+
+test('with nothing observed every mounted gate stays visible and no witness passes', () => {
+	for (const w of mounted.WITNESSES) {
+		const result = evaluateWitness(w, {});
+		assert.deepEqual(result.gates.map((g) => g.id), inventoryOf(w));
+		assert.notEqual(result.verdict, 'pass', w.id);
+	}
+});
+
+test('conditionally emitted and undeclared gates fail', () => {
+	const conditional = {
+		id: 'c',
+		evaluate(o, gate) {
+			if (!o.hide) gate('declared', () => [true, '']);
+			if (o.hide) gate('extra', () => [true, '']);
+		},
+	};
+	const { gates } = evaluateWitness(conditional, { hide: true });
+	assert.deepEqual(gates.map((g) => [g.id, g.disposition]), [['declared', 'fail'], ['extra', 'fail']]);
+});
+
+test('the Preview witness runs without Stage convergence or journeys', () => {
+	const pick = (id) => mounted.WITNESSES.find((w) => w.id === id);
+	assert.deepEqual(planPhases(mounted.PHASES, [pick('ws1.preview-initial-publication')]), [
+		'boot', 'load', 'caustic-terminal-preview', 'preview-post-g4-settle', 'collect-full',
+	]);
+	const actions = mounted.PHASES.filter((p) => p.effect === 'action').map((p) => p.id);
+	const lifecycle = planPhases(mounted.PHASES, [pick('ws4.lifecycle')]);
+	for (const id of actions) assert.ok(lifecycle.includes(id), id);
+});
+
+test('the WS1 lane has no witness waiting on WS6 or WS8', () => {
+	for (const id of selectWitnesses(mounted, mounted.LANES, { lane: 'ws1' })) {
+		assert.deepEqual(mounted.WITNESSES.find((w) => w.id === id).capabilities ?? [], []);
+	}
+});
+
+test('unlanded capability is outstanding, not pass', () => {
+	assert.equal(evaluateWitness(witness, { row: { value: 1 } }, { pendingCapabilities: ['x'] }).verdict, 'outstanding');
+});
+
+test('unrelated changes keep evidence; relevant, transitive and unknown inputs do not', async () => {
+	const programme = programmeFor('invalidation');
+	assert.equal((await runOnce(programme, 1)).evidenceTier, 'acceptance');
+	writeFileSync(join(repo, 'docs/x.md'), 'changed');
+	assert.ok(retained(programme).retained);
+	writeFileSync(join(repo, 'src/deep/b.ts'), 'changed');
+	const stale = retained(programme);
+	assert.equal(stale.retained, null);
+	assert.deepEqual(stale.explain[0].reasons, ['changed: group:production']);
+	git('checkout', '-q', '--', '.');
+	assert.ok(retained(programme).retained);
+	assert.equal(retained(programme, current({ environment: { host: 'other' } })).retained, null);
+	const unknown = retained(programme, current({ groups: { ...spec.groups, added: ['docs'] } }));
+	assert.match(unknown.explain[0].reasons.join(), /unknown: group:added/);
+});
+
+test('an unresolvable dependency group is reported unknown', () => {
+	assert.equal(computeBase(repo, { ...spec, groups: { gone: ['missing'] } }).unknown.length, 1);
+});
+
+test('a source change during a run invalidates its evidence', async () => {
+	const programme = programmeFor('midrun');
+	const manifest = await runOnce(programme, 1, { during: () => writeFileSync(join(repo, 'src/a.ts'), 'mid') });
+	assert.equal(manifest.evidenceTier, 'diagnostic');
+	assert.equal(retained(programme).retained, null);
+	git('checkout', '-q', '--', '.');
+	assert.equal(retained(programme).retained, null);
+});
+
+test('a failed prerequisite blocks its witness; voiding needs a reason', async () => {
+	const programme = programmeFor('blocked');
+	const manifest = await runOnce(programme, 1, { failBoot: true });
+	assert.equal(manifest.status, 'aborted');
+	assert.equal(manifest.witnesses[0].verdict, 'blocked');
+	const root = storeRoot(repo, 'blocked');
+	assert.throws(() => voidRun(root, manifest.runId, ''));
+	voidRun(root, manifest.runId, 'gpu process killed by host');
+	assert.equal(retained(programme).retained, null);
+});
+
+test('a rerun never hides an earlier compatible failure', async () => {
+	const programme = programmeFor('rerun');
+	await runOnce(programme, 0);
+	assert.equal(retained(programme).retained.record.verdict, 'fail');
+	await new Promise((resolve) => setTimeout(resolve, 1100));
+	await runOnce(programme, 1);
+	const { runs } = readRuns(storeRoot(repo, 'rerun'));
+	assert.deepEqual(attemptsFor(runs, 'w', current()).map((a) => a.verdict), ['fail', 'pass']);
+});
+
+test('references are reused only for identical provenance and intact content', async () => {
+	const root = storeRoot(repo, 'references');
+	const provenance = { problem: 'p', algorithm: 'v1', precision: 1e-3, sampling: 's', generator: 'g' };
+	let calls = 0;
+	const get = (extra) => cachedReference(root, { ...provenance, ...extra }, () => ({ n: ++calls }));
+	const first = await get();
+	assert.equal((await get()).reused, true);
+	assert.equal((await get({ algorithm: 'v2' })).reused, false);
+	writeFileSync(join(root, 'references', first.key, 'artifact.json'), '{"n":99}');
+	assert.equal((await get()).reused, false);
+	await assert.rejects(cachedReference(root, { problem: 'p' }, () => 1), /lacks algorithm/);
+});
+
+test('the host lock is exclusive and released', () => {
+	const root = storeRoot(repo, 'lock');
+	const release = acquireHostLock(root, { owner: 'a' });
+	assert.throws(() => acquireHostLock(root, { owner: 'b' }), { code: 'QEI_LOCKED' });
+	release();
+	acquireHostLock(root, { owner: 'b' })();
+});

@@ -292,6 +292,46 @@ export async function waitStageSettled(options: {
 	};
 }
 
+/**
+ * Wait until one surface shows a current-epoch final G3 pass; with
+ * `requireG4`, one whose pass carries G4 labels (the pass that consumed a
+ * published G4 product). A focused witness uses it to wait only on the surface
+ * it observes; the other surface keeps running.
+ */
+export async function waitSurfaceSettled(options: {
+	surface: 'stage' | 'preview';
+	timeoutMs: number;
+	requireG4?: boolean;
+}): Promise<{
+	settled: boolean;
+	elapsedMs: number;
+	timedOut: boolean;
+	state: SlimState | null;
+}> {
+	const started = performance.now();
+	// Let a just-finished G4 publication reach the mounted consumer first.
+	await sleep(250);
+	while (performance.now() - started < options.timeoutMs) {
+		const state = readState()[options.surface];
+		const carriesG4 = Array.isArray((state?.lastPass as { g4Labels?: unknown } | null)?.g4Labels);
+		if (settledOf(state) && (!options.requireG4 || carriesG4)) {
+			return {
+				settled: true,
+				elapsedMs: Math.round(performance.now() - started),
+				timedOut: false,
+				state,
+			};
+		}
+		await sleep(250);
+	}
+	return {
+		settled: false,
+		elapsedMs: Math.round(performance.now() - started),
+		timedOut: true,
+		state: readState()[options.surface],
+	};
+}
+
 /** Wait until both surfaces show a current-epoch final G3 pass. */
 export async function waitSettled(options: {
 	timeoutMs: number;
