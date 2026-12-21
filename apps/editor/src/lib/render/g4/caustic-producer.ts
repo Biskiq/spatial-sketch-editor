@@ -14,10 +14,14 @@
  *     size (coarsened by doubling under the leaf budget), with a declarative
  *     planar-chart resolver from actual hits to chart addresses.
  *  3. **Forward transport.** One IID plan per transported source (`R` complete
- *     replicates); root ranges of at most `sliceRoots` are reserved through
- *     the ownership ledger, traced, committed whole, and yielded between.
- *  4. **Reconstruction.** Neumann diffusion (Stage 2b/5c), or the identity
- *     estimator where diffusion moves more patch-level flux than U2 admits.
+ *     replicates); a small independent validation pilot feeds the WS6
+ *     allocator under the configured budget cap, an analytic geometry launch
+ *     guide is bound for point/distant/sky sources, and root ranges of at most
+ *     `sliceRoots` are reserved through the ownership ledger, traced,
+ *     committed whole, and yielded between.
+ *  4. **Reconstruction.** The WS6 `ws6-neumann-1` operator (four implicit
+ *     Neumann steps with component Jacobi PCG); failed physical laws or
+ *     solver checks withhold instead of falling back.
  *  5. **Coupling.** The Q-only RHS on D1's own retained patch set, a coupled
  *     D1 solve through the single D1 host (which keeps its ordinary closure),
  *     and the world readback. D1 must be settled on this epoch and source key
@@ -82,13 +86,20 @@ import {
 import { createRawMeasureStore } from './measure-store';
 import type { RawMeasureReader, RawMeasureStore } from './measure-types';
 import { createOwnershipLedger } from './ownership';
-import { createDefaultBandwidthPlanCooperative } from './receiver-bandwidth';
 import {
 	resolveRawReceiverFieldFromReaderCooperative,
-	reconstructReceiverFieldFromRawCooperative,
+	verifyReconstructedFieldScaling,
 } from './receiver-bridge';
-import { plainDataAccountedBytes, type ReceiverMesh } from './receiver-coverage';
-import type { ReconstructedReceiverField } from './receiver-reconstruction';
+import {
+	getRegisteredReceiverMeshSupport,
+	plainDataAccountedBytes,
+	type ReceiverMesh,
+} from './receiver-coverage';
+import type {
+	ReconstructedCellSource,
+	ReconstructedReceiverCell,
+	ReconstructedReceiverField,
+} from './receiver-reconstruction';
 import {
 	buildV1ReceiverGeometryCooperative,
 	type V1PatchChartBinding,
@@ -97,7 +108,29 @@ import {
 import { createSamplingPlan, type SamplingPlan } from './sampling-plan';
 import { acceptedSnapshotKey, createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
-import { basisLayoutKey, createBasisLayout, type FieldUnits, type SourceUnits } from './units';
+import {
+	basisLayoutKey,
+	createBasisLayout,
+	resolveGain,
+	type FieldUnits,
+	type SourceUnits,
+} from './units';
+import {
+	createGeometryLaunchGuide,
+	validateLaunchGuideForAperture,
+	type LaunchBoxGeometry,
+	type LaunchGuide,
+} from './launch-guide';
+import {
+	allocateWs6Targets,
+	createWs6Objective,
+	type Ws6AllocationObjective,
+} from './ws6-allocation';
+import {
+	createWs6NeumannOperatorFromMesh,
+	resolveWs6MinimumCumulativeRoots,
+	type Ws6NeumannOperator,
+} from './ws6-reconstruction';
 
 export const CAUSTIC_PRODUCER_VERSION = 'g4-caustic-producer/1' as const;
 
@@ -141,6 +174,12 @@ export type CausticJob = {
 	/** Surface response by drawable, as G3's trace job carries it. */
 	readonly shading: [string, SurfaceShading][];
 	readonly budget?: Partial<CausticBudget>;
+	/**
+	 * WS6: optional independent design-epoch tag. First-light and later
+	 * estimator runs use different tags so their roots and randomization ids
+	 * never overlap in one denominator.
+	 */
+	readonly designEpochTag?: string;
 };
 
 /**
@@ -230,12 +269,47 @@ export type CausticVariabilityReport = {
 };
 
 export type CausticReconstructionReport = {
-	readonly selected: 'neumann-diffusion' | 'identity';
+	readonly selected: 'ws6-neumann-1';
+	readonly recipe: 'ws6-neumann-1';
 	readonly reason: string;
-	/** Patch-level relative L1 between Neumann and identity (null if Neumann failed). */
-	readonly patchRelativeL1: number | null;
-	/** The U2 L1 bound this selection reuses (unchanged; not a new criterion). */
-	readonly bound: number;
+	/** Immutable operator identity (topology, metric, bandwidth and arithmetic). */
+	readonly operatorKey: string;
+	/** WS6 bandwidth radius table identity bound into the operator key. */
+	readonly bandwidthKey: string;
+	readonly steps: 4;
+	readonly minimumCumulativeRoots: number;
+	readonly laneCount: number;
+	readonly iterations: number;
+	readonly maxRelativeResidualInf: number;
+	readonly massDrift: number;
+	/**
+	 * @deprecated Retained as null for older qualification readers that still
+	 * read the replaced dual-solve guard field. Never populated by production.
+	 */
+	readonly patchRelativeL1?: null;
+};
+
+/** WS6 validation-pilot allocation summary for one production update. */
+export type CausticAllocationSourceReport = {
+	readonly sourceId: string;
+	/** Allocated total production roots before the configured budget cap. */
+	readonly allocatedRoots: number;
+	/** Roots per replicate actually traced by production. */
+	readonly actualRootsPerReplicate: number;
+	readonly budgetCapped: boolean;
+	readonly sparse: boolean;
+	readonly unresolvedFlags: readonly string[];
+};
+
+export type CausticAllocationReport = {
+	readonly status: 'allocated' | 'refused';
+	readonly reason: string | null;
+	readonly planKey: string | null;
+	readonly pilotReplicates: number;
+	readonly pilotRootsPerReplicate: number;
+	readonly sources: readonly CausticAllocationSourceReport[];
+	readonly unresolvedFlags: readonly string[];
+	readonly budgetCapped: boolean;
 };
 
 export type CausticLifecycleRelightReport = {
@@ -286,6 +360,10 @@ export type CausticReport = {
 	readonly memory: CausticMemoryReport | null;
 	readonly variability: CausticVariabilityReport | null;
 	readonly reconstruction: CausticReconstructionReport | null;
+	/** WS6 validation-pilot allocation result for this update (null when not run). */
+	readonly allocation?: CausticAllocationReport | null;
+	/** Geometry launch-guide key bound into guided transport, when applied. */
+	readonly guideKey?: string | null;
 	readonly sliceTelemetry?: SliceClockStats;
 	readonly labels: readonly string[];
 	/** The refusing contract's own message, when an update is withheld. */
@@ -431,7 +509,7 @@ function fieldUnits(source: SourceUnits): FieldUnits {
 	return { unitsVersion: G4_UNITS_VERSION, measure: 'incident-density', unit: 'W/m2', source };
 }
 
-const BASIS = createBasisLayout({
+export const CAUSTIC_BASIS = createBasisLayout({
 	layoutVersion: 1,
 	dimension: 3,
 	channels: [
@@ -440,6 +518,7 @@ const BASIS = createBasisLayout({
 		{ id: 'b', kind: 'linear-rgb', signed: false, unit: 'rgb' },
 	],
 });
+const BASIS = CAUSTIC_BASIS;
 
 type Scan =
 	| { readonly kind: 'casters'; readonly casters: string[]; readonly maxRoughness: number }
@@ -623,6 +702,10 @@ export function mergeRects(rects: readonly Rect[]): Rect[] {
 	return merged.sort((a, b) => a[2] - b[2] || a[0] - b[0]);
 }
 
+export function buildProducerSnapshot(scene: OpticalScene, epoch: Epoch, revision: string): AcceptedSnapshot {
+	return buildSnapshot(scene, epoch, revision);
+}
+
 function buildSnapshot(scene: OpticalScene, epoch: Epoch, revision: string): AcceptedSnapshot {
 	const key = epochKey(epoch);
 	const participants = [...scene.occurrences.entries()]
@@ -653,14 +736,24 @@ function buildSnapshot(scene: OpticalScene, epoch: Epoch, revision: string): Acc
 	} as unknown as AcceptedSnapshot);
 }
 
+export function planForSource(
+	snapshotKey: string,
+	source: ForwardTransportContext['source'],
+	recipe: ReturnType<typeof deriveForwardProducerRecipe>,
+	design: { readonly replicates: number; readonly rootsPerReplicate: number },
+	designEpoch: string,
+): SamplingPlan {
+	return planFor(snapshotKey, source, recipe, design, designEpoch);
+}
+
 function planFor(
 	snapshotKey: string,
 	source: ForwardTransportContext['source'],
 	recipe: ReturnType<typeof deriveForwardProducerRecipe>,
-	budget: CausticBudget,
+	design: { readonly replicates: number; readonly rootsPerReplicate: number },
 	designEpoch: string,
 ): SamplingPlan {
-	const replicates = Array.from({ length: budget.replicates }, (_, i) => ({
+	const replicates = Array.from({ length: design.replicates }, (_, i) => ({
 		replicateId: `r${i}`,
 		randomizationId: `${designEpoch}:${source.sourceId}:r${i}`,
 	}));
@@ -691,46 +784,328 @@ function planFor(
 			replicateId: r.replicateId,
 			sequenceId: `seq-${r.replicateId}`,
 			firstOrdinal: 0,
-			count: budget.rootsPerReplicate,
+			count: design.rootsPerReplicate,
 			samplingLaw: { kind: 'iid', lawKey: 'iid-v1' },
 		})),
 	});
 }
 
 /**
- * Patch-level relative L1 disagreement between the Neumann and identity
- * estimators on D1 patches: where Neumann moves flux across D1 patches by more
- * than `U2_L1_BOUND` relative to identity, the guard falls back to the
- * conservative identity estimator. This is an estimator-disagreement guard
- * (`neumann` vs `identity`), not a proof of U2 ground-truth error.
+ * Legacy U2 estimator-disagreement threshold. The producer no longer selects
+ * between dual estimators; `ws6-neumann-1` refuses on failed physical laws or
+ * solver checks. Kept exported for historical qualification readers.
  */
-function patchRelativeL1(
-	a: ReconstructedReceiverField,
-	b: ReconstructedReceiverField,
-	leafPatchKeys: Readonly<Record<string, string>>,
-): number {
-	const fluxA = new Map<string, number>();
-	const fluxB = new Map<string, number>();
-	for (const id of a.cellIds) {
-		const patch = leafPatchKeys[id] ?? id;
-		const ca = a.cells[id]!;
-		const cb = b.cells[id];
-		const la = ca.coveredAreaM2 * luminance(ca.combinedValues);
-		const lb = cb ? cb.coveredAreaM2 * luminance(cb.combinedValues) : 0;
-		fluxA.set(patch, (fluxA.get(patch) ?? 0) + la);
-		fluxB.set(patch, (fluxB.get(patch) ?? 0) + lb);
+export const U2_L1_BOUND = 0.08;
+
+export type ProducerGuideRecipe = {
+	readonly source: ForwardTransportContext['source'];
+	readonly recipe: ReturnType<typeof deriveForwardProducerRecipe>;
+	readonly launchGuide: LaunchGuide | undefined;
+};
+
+/** Build an analytic geometry launch guide from the actual caster world bounds. */
+export function createProducerLaunchGuide(input: {
+	readonly scene: OpticalScene;
+	readonly casters: readonly string[];
+	readonly supportKey: string;
+}): LaunchGuide | null {
+	const casterSet = new Set(input.casters);
+	if (casterSet.size === 0) return null;
+	const boxes: LaunchBoxGeometry[] = [];
+	const entries = [...input.scene.occurrences.entries()].sort(([a], [b]) =>
+		a < b ? -1 : a > b ? 1 : 0,
+	);
+	for (const [path, occurrence] of entries) {
+		const casterMaterial = occurrence.materials.find(
+			(material) =>
+				material !== null &&
+				material.surface.kind === 'opaque' &&
+				material.drawableId !== undefined &&
+				casterSet.has(material.drawableId),
+		);
+		if (!casterMaterial) continue;
+		const min: [number, number, number] = [
+			occurrence.bounds.min.x,
+			occurrence.bounds.min.y,
+			occurrence.bounds.min.z,
+		];
+		const max: [number, number, number] = [
+			occurrence.bounds.max.x,
+			occurrence.bounds.max.y,
+			occurrence.bounds.max.z,
+		];
+		if (![...min, ...max].every(Number.isFinite)) continue;
+		let positiveAxes = 0;
+		for (let axis = 0; axis < 3; axis++) if (max[axis]! - min[axis]! > 0) positiveAxes += 1;
+		if (positiveAxes < 2) continue;
+		boxes.push({
+			targetId: `${casterMaterial.drawableId ?? casterMaterial.id}:${path}`,
+			occurrencePath: path,
+			min,
+			max,
+		});
 	}
-	let diff = 0;
-	let total = 0;
-	for (const [patch, value] of fluxB) {
-		diff += Math.abs((fluxA.get(patch) ?? 0) - value);
-		total += Math.abs(value);
-	}
-	return total > 0 ? diff / total : 0;
+	if (boxes.length === 0) return null;
+	const guide = createGeometryLaunchGuide({ supportKey: input.supportKey, boxes });
+	return guide.ok ? guide.value : null;
 }
 
-/** Patch-level relative L1 estimator-disagreement threshold (reuses U2's 0.08 bound). */
-export const U2_L1_BOUND = 0.08;
+export function ws6LaneFailureLabel(reason: string): string {
+	if (
+		reason === 'negative-physical-sum' ||
+		reason === 'negative-physical-total' ||
+		reason === 'positivity-violation' ||
+		reason === 'mass-conservation-violation' ||
+		reason === 'missing-required-stratum-roots' ||
+		reason === 'nonfinite-extensive-sum' ||
+		reason === 'dimension-mismatch'
+	)
+		return 'failed-physical-law';
+	return 'invalid-solver';
+}
+
+/**
+ * WS6 `ws6-neumann-1` production reconstruction over the committed raw field.
+ * One pooled immutable operator serves every source/channel lane; solver,
+ * positivity and mass failures refuse instead of falling back to identity.
+ */
+export function buildWs6ReconstructedField(input: {
+	readonly mesh: ReceiverMesh;
+	readonly raw: import('./receiver-reconstruction').RawReceiverField;
+	readonly committedBySource: Readonly<Record<string, readonly number[]>>;
+	readonly sourceIds: readonly string[];
+}):
+	| { readonly ok: true; readonly field: ReconstructedReceiverField; readonly report: CausticReconstructionReport }
+	| { readonly ok: false; readonly reason: string; readonly message: string; readonly label: string } {
+	const fail = (reason: string, message: string, label = ws6LaneFailureLabel(reason)) => ({
+		ok: false as const,
+		reason,
+		message,
+		label,
+	});
+	const sourceIds = [...input.sourceIds].sort();
+	if (sourceIds.length === 0) return fail('no-sources', 'WS6 reconstruction requires at least one source.');
+	const strata = sourceIds.map((sourceId) => ({
+		stratumId: sourceId,
+		replicateRoots: input.committedBySource[sourceId] ?? [],
+		required: true,
+	}));
+	const minRoots = resolveWs6MinimumCumulativeRoots(strata);
+	if (!minRoots.ok) return fail(minRoots.reason, minRoots.message, 'failed-physical-law');
+	const created = createWs6NeumannOperatorFromMesh({
+		mesh: input.mesh,
+		minimumCumulativeRoots: minRoots.minimumCumulativeRoots,
+		topologyRevision: input.mesh.partitionGeneration,
+		laneOrdering: sourceIds,
+	});
+	if (!created.ok) return fail(created.reason, created.message, 'failed-physical-law');
+	const operator: Ws6NeumannOperator = created.operator;
+	const raw = input.raw;
+	const dimension = raw.dimension;
+	const leafById = new Map(
+		input.mesh.cells.filter((cell) => cell.isLeaf).map((cell) => [cell.cellId, cell] as const),
+	);
+	const cellIds = operator.cellIds;
+	const cellCount = cellIds.length;
+	for (let i = 0; i < cellCount; i++) {
+		const cellId = cellIds[i]!;
+		if (!leafById.has(cellId) || !raw.cells[cellId])
+			return fail('raw-field-missing-cell', `WS6 reconstruction is missing receiver cell ${cellId}.`, 'failed-physical-law');
+	}
+	let laneCount = 0;
+	let iterations = 0;
+	let maxRelativeResidualInf = 0;
+	let massDrift = 0;
+	const sourceReports: Record<string, ReconstructedReceiverField['sources'][string]> = {};
+	const perCellBySource = new Map<string, Map<string, ReconstructedCellSource>>();
+	for (const cellId of cellIds) perCellBySource.set(cellId, new Map());
+	let maxCollapsedFraction = 0;
+	let maxInheritedCountFraction = 0;
+	for (const sourceId of sourceIds) {
+		const rawSource = raw.sources[sourceId];
+		if (!rawSource)
+			return fail('raw-field-missing-source', `WS6 reconstruction is missing source ${sourceId}.`, 'failed-physical-law');
+		const committedRoots = rawSource.roots;
+		const gainRes = resolveGain(1, rawSource.baseGain);
+		if (!gainRes.ok)
+			return fail('invalid-gain', `WS6 reconstruction has no valid gain for ${sourceId}.`, 'failed-physical-law');
+		const gainFactor = gainRes.value.factor;
+		const values: number[][] = Array.from({ length: cellCount }, () => new Array<number>(dimension).fill(0));
+		for (let channel = 0; channel < dimension; channel++) {
+			const extensiveSums = new Array<number>(cellCount);
+			for (let i = 0; i < cellCount; i++) {
+				const entry = raw.cells[cellIds[i]!]?.perSource[sourceId];
+				if (!entry || entry.fluxBase.length !== dimension)
+					return fail(
+						'raw-field-missing-source-cell',
+						`WS6 reconstruction is missing ${sourceId} flux for cell ${cellIds[i]}.`,
+						'failed-physical-law',
+					);
+				extensiveSums[i] = entry.fluxBase[channel]!;
+			}
+			const lane = operator.reconstructLane({
+				laneId: `${sourceId}:c${channel}`,
+				extensiveSums,
+				committedRoots,
+				nonnegative: raw.channelSignedness[channel] !== true,
+			});
+			laneCount += 1;
+			if (!lane.ok)
+				return fail(
+					lane.reason ?? 'lane-solve-failed',
+					`WS6 reconstruction failed for ${sourceId} channel ${channel}: ${lane.reason ?? 'unknown'}.`,
+				);
+			iterations += lane.iterations;
+			maxRelativeResidualInf = Math.max(maxRelativeResidualInf, lane.maxRelativeResidualInf);
+			const relativeDrift = Math.abs(lane.massAfter - lane.massBefore) / Math.max(1e-30, Math.abs(lane.massBefore));
+			if (!Number.isFinite(relativeDrift))
+				return fail('nonfinite-mass-drift', `WS6 mass drift is non-finite for ${sourceId}.`);
+			massDrift = Math.max(massDrift, relativeDrift);
+			for (let i = 0; i < cellCount; i++) values[i]![channel] = lane.values[i]!;
+		}
+		const totalFluxBase = new Array<number>(dimension).fill(0);
+		const totalFluxReconstructed = new Array<number>(dimension).fill(0);
+		const totalFluxAbsBase = new Array<number>(dimension).fill(0);
+		const bandwidthRadiusMByCell: Record<string, number> = {};
+		for (let i = 0; i < cellCount; i++) {
+			const cellId = cellIds[i]!;
+			const leaf = leafById.get(cellId)!;
+			const rawEntry = raw.cells[cellId]!.perSource[sourceId]!;
+			const solved = values[i]!;
+			if (!solved.every(Number.isFinite))
+				return fail('nonfinite-iterate', `WS6 reconstruction produced a non-finite value for ${cellId}.`, 'invalid-solver');
+			const radius = operator.radiiM[i]!;
+			bandwidthRadiusMByCell[cellId] = radius;
+			const collapsedFraction = rawEntry.collapsedFraction ?? 0;
+			const inheritedCountFraction =
+				rawEntry.roots > 0 ? (rawEntry.inheritedCount ?? 0) / rawEntry.roots : 0;
+			maxCollapsedFraction = Math.max(maxCollapsedFraction, collapsedFraction);
+			maxInheritedCountFraction = Math.max(maxInheritedCountFraction, inheritedCountFraction);
+			for (let channel = 0; channel < dimension; channel++) {
+				totalFluxBase[channel] = totalFluxBase[channel]! + leaf.coveredAreaM2 * rawEntry.densityBase[channel]!;
+				totalFluxReconstructed[channel] =
+					totalFluxReconstructed[channel]! + leaf.coveredAreaM2 * solved[channel]!;
+				totalFluxAbsBase[channel] =
+					totalFluxAbsBase[channel]! + leaf.coveredAreaM2 * Math.abs(rawEntry.densityBase[channel]!);
+			}
+			perCellBySource.get(cellId)!.set(sourceId, {
+				sourceId,
+				valuesBase: Object.freeze([...solved]),
+				densityBase: Object.freeze([...rawEntry.densityBase]),
+				roots: rawSource.roots,
+				gainFactor,
+				bandwidthRadiusM: radius,
+				supportAreaM2: Math.PI * radius * radius,
+				collapsedFraction,
+				inheritedCountFraction,
+			});
+		}
+		const conservationRelativeError = totalFluxBase.map((baseValue, channel) => {
+			const scale = Math.max(1e-30, Math.abs(baseValue), totalFluxAbsBase[channel]!);
+			return Math.abs(totalFluxReconstructed[channel]! - baseValue) / scale;
+		});
+		if (!conservationRelativeError.every(Number.isFinite))
+			return fail('numerical-overflow', `WS6 conservation accounting overflowed for ${sourceId}.`);
+		sourceReports[sourceId] = {
+			baseGain: rawSource.baseGain,
+			roots: rawSource.roots,
+			gainFactor,
+			totalFluxBase: Object.freeze(totalFluxBase),
+			totalFluxReconstructed: Object.freeze(totalFluxReconstructed),
+			conservationRelativeError: Object.freeze(conservationRelativeError),
+			bandwidthRadiusMByCell: Object.freeze(bandwidthRadiusMByCell),
+		};
+	}
+	const cells: Record<string, ReconstructedReceiverCell> = {};
+	const effectiveMethodBySource: Record<string, string> = {};
+	const negativeThresholdScale = { max: 0 };
+	for (const sourceId of sourceIds) effectiveMethodBySource[sourceId] = 'ws6-neumann-1';
+	for (let i = 0; i < cellCount; i++) {
+		const cellId = cellIds[i]!;
+		const leaf = leafById.get(cellId)!;
+		const perSource: Record<string, ReconstructedCellSource> = {};
+		const combined = new Array<number>(dimension).fill(0);
+		for (const sourceId of sourceIds) {
+			const entry = perCellBySource.get(cellId)!.get(sourceId)!;
+			perSource[sourceId] = entry;
+			for (let channel = 0; channel < dimension; channel++) {
+				combined[channel] = combined[channel]! + entry.gainFactor * entry.valuesBase[channel]!;
+				negativeThresholdScale.max = Math.max(negativeThresholdScale.max, Math.abs(combined[channel]!));
+			}
+		}
+		cells[cellId] = {
+			cellId,
+			coveredAreaM2: leaf.coveredAreaM2,
+			combinedValues: Object.freeze(combined),
+			perSource: Object.freeze(perSource),
+		};
+	}
+	const negativeThreshold = 1e-9 * Math.max(1, negativeThresholdScale.max);
+	let minPhysicalValue = Number.POSITIVE_INFINITY;
+	let hasNegativePublishedTotal = false;
+	for (const cellId of cellIds) {
+		const cell = cells[cellId]!;
+		for (let channel = 0; channel < dimension; channel++) {
+			if (raw.channelSignedness[channel] === true) continue;
+			const value = cell.combinedValues[channel]!;
+			minPhysicalValue = Math.min(minPhysicalValue, value);
+			if (value < -negativeThreshold) hasNegativePublishedTotal = true;
+		}
+	}
+	if (hasNegativePublishedTotal)
+		return fail(
+			'negative-physical-value',
+			'WS6 reconstructed field has a negative nonnegative physical channel.',
+			'failed-physical-law',
+		);
+	const field: ReconstructedReceiverField = Object.freeze({
+		contract: 'g4-reconstructed-receiver-field/v1' as const,
+		status: raw.status,
+		method: 'neumann-diffusion' as const,
+		effectiveMethodBySource: Object.freeze(effectiveMethodBySource),
+		basisKey: raw.basisKey,
+		dimension,
+		channelSignedness: Object.freeze([...raw.channelSignedness]),
+		channelUnits: Object.freeze([...raw.channelUnits]),
+		cellIds: Object.freeze([...cellIds]),
+		cells: Object.freeze(cells),
+		sources: Object.freeze(sourceReports),
+		collapsedHistoryFraction: maxCollapsedFraction,
+		omittedMassBound: raw.omittedMassBound,
+		diagnostics: Object.freeze({
+			operatorFallbackSources: Object.freeze([]),
+			maxResidual: maxRelativeResidualInf,
+			minPhysicalValue: Number.isFinite(minPhysicalValue) ? minPhysicalValue : 0,
+			negativePhysicalThreshold: negativeThreshold,
+			hasNegativePublishedTotal,
+			maxInheritedCountFraction,
+		}),
+	});
+	const scaling = verifyReconstructedFieldScaling(raw, field);
+	if (!scaling.ok)
+		return fail(
+			'raw-field-scaling-mismatch',
+			`WS6 reconstructed field violates scaling: ${scaling.issues[0] ?? 'unknown'}.`,
+			'failed-physical-law',
+		);
+	return {
+		ok: true,
+		field,
+		report: {
+			selected: 'ws6-neumann-1',
+			recipe: 'ws6-neumann-1',
+			reason: 'ws6-neumann-1',
+			operatorKey: operator.operatorKey,
+			bandwidthKey: operator.bandwidthKey,
+			steps: 4,
+			minimumCumulativeRoots: minRoots.minimumCumulativeRoots,
+			laneCount,
+			iterations,
+			maxRelativeResidualInf,
+			massDrift,
+		},
+	};
+}
 
 function fieldBytes(field: ReconstructedReceiverField): number {
 	let values = 0;
@@ -832,6 +1207,8 @@ export async function produceCaustic(
 	let detail: string | null = null;
 	let stagedReconstruction: CausticReconstructionReport | null = null;
 	let stagedVariability: CausticVariabilityReport | null = null;
+	let allocationReport: CausticAllocationReport | null = null;
+	let guideKey: string | null = null;
 	let retainedStatistics: readonly RetainedSourceMoment[] = [];
 	const lifecycleRelight = (): CausticLifecycleRelightReport =>
 		relightReport ?? {
@@ -875,6 +1252,8 @@ export async function produceCaustic(
 		memory: extra.memory ?? null,
 		variability: extra.variability ?? stagedVariability,
 		reconstruction: extra.reconstruction ?? stagedReconstruction,
+		allocation: allocationReport,
+		guideKey,
 		sliceTelemetry: sliceClock.finish(),
 		labels: [...labels].sort(),
 		detail,
@@ -1203,27 +1582,41 @@ export async function produceCaustic(
 			}
 			timelineLease.advancePhase(relightMode ? 'relight' : 'forward');
 		}
-		const domain = createAcceptedDomain(snapshot, {
-			identityVersion: 1,
-			partitionGeneration: mesh.partitionGeneration,
-			snapshotKey,
-			coverageRevision: snapshot.coverage.revision,
-			contactRevision: snapshot.coverage.contactRevision,
-			leaves: leaves.map((cell) => ({
-				leafId: cell.cellId,
-				domainKey: cell.domainKey,
-				occurrencePath: cell.occurrencePath,
-				meshRevision: cell.meshRevision,
-				side: cell.side,
-				component: cell.component,
-				chart: cell.chart,
-				bounds: cell.bounds,
-				geometricAreaM2: cell.geometricAreaM2,
-				coveredAreaM2: cell.coveredAreaM2,
-				supportErrorM2: cell.supportErrorM2,
-				coverageStatus: cell.coverageStatus,
-			})),
-		});
+		// WS6 adaptive support: mesh creation registers the support forest and
+		// index; attach the matching indexes to the accepted domain for support
+		// resolution. Diagnostics stay explicit and never change the mesh.
+		const supportRegistration = getRegisteredReceiverMeshSupport(mesh);
+		if (supportRegistration && supportRegistration.indexes.length > 0)
+			labels.add('ws6-support-index');
+		for (const diagnostic of supportRegistration?.diagnostics ?? [])
+			labels.add(`ws6-support-${diagnostic.reason}`);
+		const domain = createAcceptedDomain(
+			snapshot,
+			{
+				identityVersion: 1,
+				partitionGeneration: mesh.partitionGeneration,
+				snapshotKey,
+				coverageRevision: snapshot.coverage.revision,
+				contactRevision: snapshot.coverage.contactRevision,
+				leaves: leaves.map((cell) => ({
+					leafId: cell.cellId,
+					domainKey: cell.domainKey,
+					occurrencePath: cell.occurrencePath,
+					meshRevision: cell.meshRevision,
+					side: cell.side,
+					component: cell.component,
+					chart: cell.chart,
+					bounds: cell.bounds,
+					geometricAreaM2: cell.geometricAreaM2,
+					coveredAreaM2: cell.coveredAreaM2,
+					supportErrorM2: cell.supportErrorM2,
+					coverageStatus: cell.coverageStatus,
+				})),
+			},
+			supportRegistration && supportRegistration.indexes.length > 0
+				? { supportIndexes: supportRegistration.indexes }
+				: undefined,
+		);
 		const resolveSurfaceAddress = admitForwardSurfaceResolver({
 			coverageRevision: snapshot.coverage.revision,
 			default: { kind: 'excluded', reason: 'non-receiver-surface' },
@@ -1292,21 +1685,335 @@ export async function produceCaustic(
 			const rectEmitters = job.sources.lights.flatMap((l) =>
 				l.kind === 'rect' ? [l.emitter] : [],
 			);
-			const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}`;
-			const contexts = admitted.map((source) => {
+			const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
+			const guide = createProducerLaunchGuide({
+				scene,
+				casters,
+				supportKey: mesh.partitionGeneration,
+			});
+			let guideApplied = false;
+			const guideForSource = (source: ForwardTransportContext['source']): LaunchGuide | undefined => {
+				if (!guide) return undefined;
+				if (source.kind === 'point') {
+					guideApplied = true;
+					return guide;
+				}
+				if (source.kind === 'distant' || source.kind === 'sky') {
+					const issues = validateLaunchGuideForAperture(guide, {
+						center: aperture.center,
+						radius: aperture.radius,
+						launchDistance: aperture.launchDistance,
+					});
+					if (issues.length === 0) {
+						guideApplied = true;
+						return guide;
+					}
+				}
+				return undefined;
+			};
+			const recipes: ProducerGuideRecipe[] = admitted.map((source) => {
+				const launchGuide = guideForSource(source);
 				const recipe = deriveForwardProducerRecipe({
 					source,
 					aperture,
 					scene,
 					shading,
 					resolveSurfaceAddress,
+					...(launchGuide ? { launchGuide } : {}),
 					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 					...(rectEmitters.length ? { rectEmitters } : {}),
 					spectral: { mode: 'rgb-control' },
 					limits,
 				});
-				const plan = planFor(snapshotKey, source, recipe, budget, designEpoch);
-				return { source, plan };
+				return { source, recipe, launchGuide };
+			});
+			if (guide && guideApplied) {
+				guideKey = guide.key;
+				labels.add('ws6-launch-guide');
+			} else {
+				labels.add('ws6-launch-guide-unavailable');
+			}
+			const makeTransport = (
+				source: ForwardTransportContext['source'],
+				plan: SamplingPlan,
+				launchGuide: LaunchGuide | undefined,
+			): ForwardTransportContext => ({
+				scene,
+				domain,
+				plan,
+				source,
+				aperture,
+				shading,
+				...(launchGuide ? { launchGuide } : {}),
+				...(rectEmitters.length ? { rectEmitters } : {}),
+				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+				coverageRevision: snapshot.coverage.revision,
+				expectedPartitionGeneration: mesh.partitionGeneration,
+				resolveSurfaceAddress,
+				spectral: { mode: 'rgb-control' },
+				limits,
+			});
+
+			// WS6 validation pilot and allocation. The configured budget is the hard
+			// resource cap; the pilot is independent (own epochs, randomization ids,
+			// store and releases everything before production transport starts).
+			const budgetRootsPerSource = budget.replicates * budget.rootsPerReplicate;
+			const plannedPerReplicate: Record<string, number> = Object.fromEntries(
+				admitted.map((source) => [source.sourceId, budget.rootsPerReplicate]),
+			);
+			const pilotRoots = Math.min(budget.rootsPerReplicate, 32);
+			const pilotReplicates = 1;
+			let allocationFailureReason: string | null = null;
+			{
+				let pilotStore: RawMeasureStore | null = null;
+				try {
+					const pilotBudget = {
+						replicates: pilotReplicates,
+						rootsPerReplicate: pilotRoots,
+					};
+					const pilotEpoch = `${designEpoch}:pilot`;
+					const pilotPlans = recipes.map(({ source, recipe }) =>
+						planFor(snapshotKey, source, recipe, pilotBudget, pilotEpoch),
+					);
+					if (pilotRoots >= 2) {
+						pilotStore = createRawMeasureStore({
+							domain,
+							ownership,
+							basisLayout: BASIS,
+							plans: pilotPlans,
+						});
+						for (let ci = 0; ci < recipes.length && !allocationFailureReason; ci++) {
+							const { source, launchGuide } = recipes[ci]!;
+							const transport = makeTransport(source, pilotPlans[ci]!, launchGuide);
+							let adaptiveSlice = Math.min(16, Math.max(1, budget.sliceRoots));
+							for (let first = 0; first < pilotRoots; ) {
+								if (halted()) return cancelled();
+								const count = Math.min(adaptiveSlice, pilotRoots - first);
+								const startedAt = performance.now();
+								sliceClock.beginUnit('forward-pilot');
+								const bounds = computeForwardRangeMemoryBoundsForStore({
+									store: pilotStore,
+									transport,
+									replicateId: 'r0',
+									count,
+								});
+								const exec = executeForwardRange({
+									transport,
+									ownership,
+									store: pilotStore,
+									snapshot,
+									replicateId: 'r0',
+									firstOrdinal: first,
+									count,
+									attemptId: `${id}:pilot:${source.sourceId}:${first}`,
+									memory: {
+										stagingCpuBytes: bounds.minStagingCpuBytes,
+										retainedCpuBytes: bounds.minRetainedCpuBytes,
+										ceilings,
+										headroomBytes: 0,
+										sharedHeadroomOwner: 'g4-ledger',
+									},
+									shouldCancel: () => halted(),
+								});
+								const elapsed = performance.now() - startedAt;
+								sliceClock.endUnit();
+								if (exec.status === 'cancelled') return cancelled();
+								if (exec.status !== 'committed') {
+									allocationFailureReason = `pilot-${exec.status}`;
+									break;
+								}
+								if (elapsed > 4 && adaptiveSlice > 4)
+									adaptiveSlice = Math.max(4, Math.floor(adaptiveSlice / 2));
+								first += count;
+								await yieldTask();
+							}
+						}
+						if (!allocationFailureReason) {
+							const means: Record<string, number[]> = {};
+							const covariances: Record<string, number[][]> = {};
+							for (const source of admitted) {
+								means[source.sourceId] = [0, 0, 0];
+								covariances[source.sourceId] = [
+									[0, 0, 0],
+									[0, 0, 0],
+									[0, 0, 0],
+								];
+							}
+							const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
+							let covarianceOk = true;
+							for (const domainKey of domain.listDomainKeys()) {
+								const integral = pilotStore.readDomainIntegral({
+									domainKey,
+									expectedPartitionGeneration: mesh.partitionGeneration,
+									functional: { kind: 'basis-channels' },
+									sourceFilter: null,
+									gains,
+								});
+								if (integral.status !== 'measured' && integral.status !== 'provisional') {
+									allocationFailureReason = `pilot-integral-${integral.status}`;
+									break;
+								}
+								for (const contribution of integral.sourceContributions) {
+									const mean = means[contribution.sourceId];
+									if (!mean) continue;
+									for (let c = 0; c < 3; c++)
+										mean[c] = mean[c]! + (contribution.integratedFluxBase[c] ?? 0);
+									if (contribution.integratedCovarianceBase.ok) {
+										const matrix = contribution.integratedCovarianceBase.fullMatrix;
+										const sum = covariances[contribution.sourceId]!;
+										for (let i = 0; i < 3; i++)
+											for (let j = 0; j < 3; j++)
+												sum[i]![j] = sum[i]![j]! + (matrix[i]?.[j] ?? 0);
+									} else covarianceOk = false;
+								}
+							}
+							if (!allocationFailureReason && covarianceOk) {
+								const vBySource: Record<string, number> = {};
+								let pilotAbsolute = 0;
+								for (const source of admitted) {
+									const mean = means[source.sourceId]!;
+									const meanLuma = LUMA[0] * mean[0]! + LUMA[1] * mean[1]! + LUMA[2] * mean[2]!;
+									pilotAbsolute += Math.abs(meanLuma);
+									const matrix = covariances[source.sourceId]!;
+									let variance = 0;
+									for (let i = 0; i < 3; i++)
+										for (let j = 0; j < 3; j++)
+											variance += LUMA[i]! * LUMA[j]! * (matrix[i]?.[j] ?? 0);
+									variance *= pilotRoots;
+									if (!(Number.isFinite(variance) && variance >= 0)) {
+										allocationFailureReason = 'pilot-variance-invalid';
+										break;
+									}
+									vBySource[source.sourceId] = variance;
+								}
+								if (!allocationFailureReason) {
+									const objective = createWs6Objective({
+										objectiveId: 'ws6-chart-flux',
+										kind: 'flux',
+										regionId: mesh.partitionGeneration,
+										regionKind: 'chart-component',
+										target: 0.03 * pilotAbsolute,
+										targetFraction: 0.03,
+										pilotScale: pilotAbsolute,
+										vBySource,
+										sparseSources: [],
+										deterministicZeroSources: [],
+									});
+									if (!objective.ok)
+										allocationFailureReason = `objective-${objective.reason}`;
+									else {
+										const allocated = allocateWs6Targets({
+											sources: admitted.map((source) => ({
+												sourceId: source.sourceId,
+												validationWork: 1,
+											})),
+											objectives: [objective.objective],
+											replicateCount: budget.replicates,
+										});
+										if (!allocated.ok)
+											allocationFailureReason = `allocation-${allocated.reason}`;
+										else {
+											const nextPlanned: Record<string, number> = {};
+											const perSource: CausticAllocationSourceReport[] = [];
+											const flags = new Set<string>();
+											let cappedAny = false;
+											let budgetMisaligned = false;
+											for (const allocationSource of allocated.sources) {
+												const allocatedRoots = allocationSource.targetRoots;
+												let plannedTotal = allocatedRoots;
+												let budgetCapped = false;
+												if (plannedTotal > budgetRootsPerSource) {
+													plannedTotal = budgetRootsPerSource;
+													budgetCapped = true;
+												}
+												const perReplicate = plannedTotal / budget.replicates;
+												if (
+													!Number.isSafeInteger(perReplicate) ||
+													perReplicate <= 0 ||
+													perReplicate > budget.rootsPerReplicate
+												) {
+													budgetMisaligned = true;
+													break;
+												}
+												if (budgetCapped) cappedAny = true;
+												nextPlanned[allocationSource.sourceId] = perReplicate;
+												for (const flag of allocationSource.unresolvedFlags) flags.add(flag);
+												perSource.push({
+													sourceId: allocationSource.sourceId,
+													allocatedRoots,
+													actualRootsPerReplicate: perReplicate,
+													budgetCapped,
+													sparse:
+														allocationSource.sparseFloorApplied ||
+														allocationSource.stopLimitedAtSparseFloor ||
+														allocationSource.unresolvedFlags.includes('sparse-caster-support') ||
+														allocationSource.unresolvedFlags.includes(
+															'wholly-unobserved-active-support',
+														),
+													unresolvedFlags: allocationSource.unresolvedFlags,
+												});
+											}
+											if (budgetMisaligned)
+												allocationFailureReason = 'allocation-budget-misaligned';
+											else {
+												for (const sourceId of Object.keys(nextPlanned))
+													plannedPerReplicate[sourceId] = nextPlanned[sourceId]!;
+												allocationReport = {
+													status: 'allocated',
+													reason: null,
+													planKey: allocated.productionPlan.planKey,
+													pilotReplicates,
+													pilotRootsPerReplicate: pilotRoots,
+													sources: perSource.sort((a, b) =>
+														a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
+													),
+													unresolvedFlags: [...flags].sort(),
+													budgetCapped: cappedAny,
+												};
+												labels.add('ws6-allocation');
+												if (cappedAny) labels.add('ws6-allocation-capped');
+											}
+										}
+									}
+								}
+							}
+						}
+					} else allocationFailureReason = 'pilot-too-few-roots';
+				} finally {
+					if (pilotStore && !pilotStore.isReleased()) pilotStore.release();
+				}
+			}
+			if (!allocationReport) {
+				allocationReport = {
+					status: 'refused',
+					reason: allocationFailureReason ?? 'allocation-unavailable',
+					planKey: null,
+					pilotReplicates,
+					pilotRootsPerReplicate: pilotRoots,
+					sources: admitted
+						.map((source) => ({
+							sourceId: source.sourceId,
+							allocatedRoots: budgetRootsPerSource,
+							actualRootsPerReplicate: budget.rootsPerReplicate,
+							budgetCapped: false,
+							sparse: false,
+							unresolvedFlags: [],
+						}))
+						.sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0)),
+					unresolvedFlags: [],
+					budgetCapped: false,
+				};
+				labels.add('ws6-allocation-refused');
+			}
+			const contexts = recipes.map(({ source, recipe, launchGuide }) => {
+				const plan = planFor(
+					snapshotKey,
+					source,
+					recipe,
+					{ replicates: budget.replicates, rootsPerReplicate: plannedPerReplicate[source.sourceId]! },
+					designEpoch,
+				);
+				return { source, plan, launchGuide };
 			});
 			store = createRawMeasureStore({
 				domain,
@@ -1315,29 +2022,16 @@ export async function produceCaustic(
 				plans: contexts.map((c) => c.plan),
 			});
 			storeOwned = store;
-			for (const { source, plan } of contexts) {
-				const transport: ForwardTransportContext = {
-					scene,
-					domain,
-					plan,
-					source,
-					aperture,
-					shading,
-					...(rectEmitters.length ? { rectEmitters } : {}),
-					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-					coverageRevision: snapshot.coverage.revision,
-					expectedPartitionGeneration: mesh.partitionGeneration,
-					resolveSurfaceAddress,
-					spectral: { mode: 'rgb-control' },
-					limits,
-				};
+			for (const { source, plan, launchGuide } of contexts) {
+				const transport = makeTransport(source, plan, launchGuide);
+				const rootsPerReplicate = plannedPerReplicate[source.sourceId]!;
 				for (let r = 0; r < budget.replicates; r++) {
 					const replicateId = `r${r}`;
 					// C18: start at 16 roots and adapt smoothly between 8 and 64 roots targeting <= 5 ms.
 					let adaptiveSlice = Math.min(16, Math.max(1, budget.sliceRoots));
-					for (let first = 0; first < budget.rootsPerReplicate; ) {
+					for (let first = 0; first < rootsPerReplicate; ) {
 						if (halted()) return cancelled();
-						const count = Math.min(adaptiveSlice, budget.rootsPerReplicate - first);
+						const count = Math.min(adaptiveSlice, rootsPerReplicate - first);
 						const sliceStarted = performance.now();
 						sliceClock.beginUnit('forward-transport');
 						const bounds = computeForwardRangeMemoryBoundsForStore({
@@ -1394,7 +2088,7 @@ export async function produceCaustic(
 			await yieldTask();
 			if (halted()) return cancelled();
 
-			// 4 · Reconstruction: Neumann, or identity when patch-level Neumann-vs-identity disagreement exceeds bound.
+			// 4 · Reconstruction: WS6 `ws6-neumann-1` operator over the committed raw field.
 			const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
 			// Note 1: read the live store in place. The worker serialises every commit
 			// and read of this store, so a retained snapshot (a full second copy of its
@@ -1426,69 +2120,34 @@ export async function produceCaustic(
 			sliceClock.endUnit();
 			if (!raw.ok && raw.reason === 'cancelled') return cancelled();
 			if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
-			sliceClock.beginUnit('bandwidth-plan');
-			const sharedBandwidthPlan = await createDefaultBandwidthPlanCooperative(
-				mesh,
-				{},
-				sliceClock,
-				halted,
-			);
-			sliceClock.endUnit();
-			if (!sharedBandwidthPlan) return cancelled();
-			sliceClock.beginUnit('identity-reconstruction');
-			const identityField = await reconstructReceiverFieldFromRawCooperative(
-				{
-					mesh,
-					rawField: raw.field,
-					gains,
-					method: 'identity',
-					bandwidthPlan: sharedBandwidthPlan,
-				},
-				sliceClock,
-				halted,
-			);
-			sliceClock.endUnit();
-			if (!identityField.ok && identityField.reason === 'cancelled') return cancelled();
-			if (!identityField.ok) return refuse('withheld', `identity-${identityField.reason}`);
-			await yieldTask();
-			if (halted()) return cancelled();
-			sliceClock.beginUnit('neumann-reconstruction');
-			const neumann = await reconstructReceiverFieldFromRawCooperative(
-				{
-					mesh,
-					rawField: raw.field,
-					gains,
-					method: 'neumann-diffusion',
-					bandwidthPlan: sharedBandwidthPlan,
-				},
-				sliceClock,
-				halted,
-			);
-			sliceClock.endUnit();
-			if (!neumann.ok && neumann.reason === 'cancelled') return cancelled();
-			if (!neumann.ok) {
-				field = identityField.field;
-				reconstruction = {
-					selected: 'identity',
-					reason: `neumann-${neumann.reason}`,
-					patchRelativeL1: null,
-					bound: U2_L1_BOUND,
-				};
-			} else {
-				const l1 = patchRelativeL1(neumann.field, identityField.field, leafPatchKeys);
-				const excessive = !(l1 <= U2_L1_BOUND);
-				field = excessive ? identityField.field : neumann.field;
-				reconstruction = {
-					selected: excessive ? 'identity' : 'neumann-diffusion',
-					reason: excessive
-						? 'neumann-identity-disagreement-exceeds-bound'
-						: 'neumann-identity-disagreement-within-bound',
-					patchRelativeL1: l1,
-					bound: U2_L1_BOUND,
-				};
+			const committed = live.getCommittedCounts();
+			const committedBySource: Record<string, number[]> = {};
+			for (const source of admitted) {
+				committedBySource[source.sourceId] = committed.bySourceReplicate
+					.filter((entry) => entry.sourceId === source.sourceId)
+					.sort((a, b) => (a.replicateId < b.replicateId ? -1 : a.replicateId > b.replicateId ? 1 : 0))
+					.map((entry) => entry.roots);
 			}
+			sliceClock.beginUnit('ws6-reconstruction');
+			const reconstructed = buildWs6ReconstructedField({
+				mesh,
+				raw: raw.field,
+				committedBySource,
+				sourceIds: admitted.map((source) => source.sourceId),
+			});
+			sliceClock.endUnit();
+			if (!reconstructed.ok) {
+				labels.add(reconstructed.label);
+				labels.add('ws6-reconstruction-failed');
+				return refuse(
+					'withheld',
+					`ws6-reconstruction-${reconstructed.reason}`,
+					reconstructed.message,
+				);
+			}
+			field = reconstructed.field;
+			reconstruction = reconstructed.report;
 			stagedReconstruction = reconstruction;
-			if (reconstruction.selected === 'identity') labels.add('reconstruction-identity-fallback');
 			await yieldTask();
 			if (halted()) return cancelled();
 			// Retain per-source domain-integral moments (flux vector + covariance full
@@ -1541,9 +2200,15 @@ export async function produceCaustic(
 					covarianceSamplingLaw: samplingLaw,
 				});
 			}
+			const tracedRootsPerReplicate = [
+				...new Set(admitted.map((source) => plannedPerReplicate[source.sourceId]!)),
+			];
 			const recomputedVariability = variabilityFromRetainedStatistics(retainedMoments, {
 				replicates: budget.replicates,
-				rootsPerReplicate: budget.rootsPerReplicate,
+				rootsPerReplicate:
+					tracedRootsPerReplicate.length === 1
+						? tracedRootsPerReplicate[0]!
+						: budget.rootsPerReplicate,
 			});
 			if (!recomputedVariability) return refuse('withheld', 'variability-invalid-gains');
 			variability = recomputedVariability;
@@ -1849,7 +2514,7 @@ export async function produceCaustic(
 	}
 }
 
-function hashKey(value: string): string {
+export function hashKey(value: string): string {
 	let h = 0x811c9dc5;
 	for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 0x01000193);
 	return (h >>> 0).toString(36);

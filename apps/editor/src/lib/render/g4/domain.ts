@@ -30,6 +30,13 @@ import {
 	type SurfaceFrame,
 	type SurfaceSide,
 } from './surface-address';
+import {
+	getSupportIndexBoundPartition,
+	isRegisteredSupportIndex,
+	type SupportIndex,
+	type SupportIndexQuery,
+	type SupportIndexResolution,
+} from './support-index';
 
 export {
 	IMPLICIT_MATERIAL_GROUP,
@@ -150,6 +157,26 @@ type DomainRecord = {
 
 const REGISTERED_DOMAINS = new WeakMap<AcceptedDomain, DomainRecord>();
 
+export type DomainSupportDiagnostic = {
+	readonly reason: string;
+	readonly message: string;
+};
+
+export type DomainSupportRegistration = {
+	readonly indexes: readonly SupportIndex[];
+	readonly diagnostics: readonly DomainSupportDiagnostic[];
+};
+
+export type DomainSupportResolution =
+	| SupportIndexResolution
+	| {
+			readonly ok: false;
+			readonly reason: 'unregistered-domain' | 'no-support-index';
+			readonly message: string;
+	  };
+
+const REGISTERED_DOMAIN_SUPPORT = new WeakMap<AcceptedDomain, DomainSupportRegistration>();
+
 export function isRegisteredAcceptedDomain(value: unknown): value is AcceptedDomain {
 	return (
 		typeof value === 'object' && value !== null && REGISTERED_DOMAINS.has(value as AcceptedDomain)
@@ -212,6 +239,9 @@ function buildResolvedLeafResult(leaf: DomainLeaf, record: DomainRecord): Suppor
 export function createAcceptedDomain(
 	snapshotInput: AcceptedSnapshot,
 	partitionInput: DomainPartition,
+	options?: {
+		readonly supportIndexes?: readonly SupportIndex[];
+	},
 ): AcceptedDomain {
 	const snapshot = freezeContract(
 		assertValid('AcceptedSnapshot', readAcceptedSnapshot(snapshotInput)),
@@ -361,5 +391,126 @@ export function createAcceptedDomain(
 		},
 	});
 	REGISTERED_DOMAINS.set(handle, record);
+	if (options?.supportIndexes && options.supportIndexes.length > 0)
+		attachDomainSupportIndexes(handle, options.supportIndexes);
 	return handle;
+}
+
+/**
+ * Attach WS6 support indexes to a registered accepted domain. Indexes bound to
+ * a different partition generation are refused as diagnostics, never attached.
+ */
+export function attachDomainSupportIndexes(
+	domain: AcceptedDomain,
+	indexes: readonly SupportIndex[],
+): DomainSupportRegistration | null {
+	if (!isRegisteredAcceptedDomain(domain)) return null;
+	const existing = REGISTERED_DOMAIN_SUPPORT.get(domain);
+	const attached = [...(existing?.indexes ?? [])];
+	const diagnostics: DomainSupportDiagnostic[] = [...(existing?.diagnostics ?? [])];
+	for (const index of indexes) {
+		if (!isRegisteredSupportIndex(index)) {
+			diagnostics.push(
+				Object.freeze({
+					reason: 'unregistered-support-index',
+					message: 'Support index was not created by createSupportIndex.',
+				}),
+			);
+			continue;
+		}
+		const boundPartition = getSupportIndexBoundPartition(index) ?? index.partitionGeneration;
+		if (boundPartition !== domain.partitionGeneration) {
+			diagnostics.push(
+				Object.freeze({
+					reason: 'stale-partition-generation',
+					message: `Support index partition ${boundPartition} disagrees with domain ${domain.partitionGeneration}.`,
+				}),
+			);
+			continue;
+		}
+		if (!attached.includes(index)) attached.push(index);
+	}
+	const registration: DomainSupportRegistration = Object.freeze({
+		indexes: Object.freeze(attached),
+		diagnostics: Object.freeze(diagnostics),
+	});
+	REGISTERED_DOMAIN_SUPPORT.set(domain, registration);
+	return registration;
+}
+
+export function getRegisteredDomainSupportIndexes(
+	domain: AcceptedDomain,
+): readonly SupportIndex[] | null {
+	if (!isRegisteredAcceptedDomain(domain)) return null;
+	return REGISTERED_DOMAIN_SUPPORT.get(domain)?.indexes ?? null;
+}
+
+export function getRegisteredDomainSupportDiagnostics(
+	domain: AcceptedDomain,
+): readonly DomainSupportDiagnostic[] {
+	if (!isRegisteredAcceptedDomain(domain)) return Object.freeze([]);
+	return REGISTERED_DOMAIN_SUPPORT.get(domain)?.diagnostics ?? Object.freeze([]);
+}
+
+/** Resolve a chart point through the domain's registered WS6 support index(es). */
+export function resolveDomainSupportPoint(
+	domain: AcceptedDomain,
+	query: SupportIndexQuery,
+): DomainSupportResolution {
+	if (!isRegisteredAcceptedDomain(domain))
+		return Object.freeze({
+			ok: false as const,
+			reason: 'unregistered-domain' as const,
+			message: 'Support resolution requires a registered AcceptedDomain.',
+		});
+	const indexes = REGISTERED_DOMAIN_SUPPORT.get(domain)?.indexes ?? [];
+	if (indexes.length === 0)
+		return Object.freeze({
+			ok: false as const,
+			reason: 'no-support-index' as const,
+			message: 'Domain has no registered WS6 support index.',
+		});
+	if (
+		query.expectedPartitionGeneration !== undefined &&
+		query.expectedPartitionGeneration !== domain.partitionGeneration
+	)
+		return freezeContract({
+			ok: false as const,
+			reason: 'stale-partition-generation' as const,
+			message: `Expected partition generation ${query.expectedPartitionGeneration}, got ${domain.partitionGeneration}.`,
+		});
+	const matching = indexes.filter((index) => {
+		const leaves = index.listLeaves();
+		const leaf = leaves[0];
+		if (!leaf) return false;
+		if (query.domainKey !== undefined && leaf.domainKey !== query.domainKey) return false;
+		if (query.occurrencePath !== undefined && leaf.occurrencePath !== query.occurrencePath)
+			return false;
+		if (query.meshRevision !== undefined && leaf.meshRevision !== query.meshRevision) return false;
+		if (query.side !== undefined && leaf.side !== query.side) return false;
+		if (query.component !== undefined && leaf.component !== query.component) return false;
+		return true;
+	});
+	if (matching.length === 0)
+		return freezeContract({
+			ok: false as const,
+			reason: 'context-mismatch' as const,
+			message: 'No registered support index matches the query context.',
+		});
+	let lastFailure: SupportIndexResolution | null = null;
+	for (const index of matching) {
+		const resolved = index.resolvePoint({
+			...query,
+			expectedPartitionGeneration: index.partitionGeneration,
+		});
+		if (resolved.ok) return resolved;
+		lastFailure = resolved;
+	}
+	return freezeContract(
+		lastFailure ?? {
+			ok: false as const,
+			reason: 'outside-domain-support' as const,
+			message: 'Point lies outside certified support coverage.',
+		},
+	);
 }

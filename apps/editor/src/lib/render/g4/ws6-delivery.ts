@@ -31,6 +31,7 @@ export type Ws6MilestoneRequest = {
 	readonly realizationKey: string;
 	readonly planKey: string;
 	readonly epochKey: string;
+	readonly captureKey: string;
 	readonly step: number;
 	readonly ranges: readonly Ws6MilestoneRange[];
 	/** Absent on the first milestone; equals `continuationId` afterwards. */
@@ -357,6 +358,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				realizationKey: config.realizationKey,
 				planKey: plan.planKey,
 				epochKey: config.epochKey,
+				captureKey: config.captureKey,
 				step,
 				ranges: freezeContract(milestone.ranges.map((r) => ({ ...r }))),
 				...(step > 0 ? { expectedContinuationId: continuationId } : {}),

@@ -1,0 +1,263 @@
+/**
+ * WS6-correct · single live producer continuation tests.
+ *
+ * Proves that one continuation accumulates ranges without retracing them,
+ * matches the direct producer at the same frozen canonical target, refuses
+ * protocol/prefix violations and releases store, ledger and lease on every
+ * terminal path.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+	openCausticContinuation,
+	type CausticContinuation,
+} from '$lib/render/g4/ws6-caustic-continuation';
+import {
+	produceCaustic,
+	type CausticOutcome,
+	type CausticReleaseState,
+} from '$lib/render/g4/caustic-producer';
+import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import { mirrorScene } from '../stage-6a-fixtures';
+
+type Fixture = Awaited<ReturnType<typeof mirrorScene>>;
+type Published = Extract<CausticOutcome, { status: 'published' }>;
+
+const COARSE = {
+	replicates: 8,
+	rootsPerReplicate: 4096,
+	cellSizeM: 0.5,
+	maxLeaves: 4096,
+} as const;
+
+async function settled(): Promise<Fixture> {
+	const fixture = await mirrorScene();
+	const outcome = await fixture.host.run(1, fixture.epoch(), fixture.d1Job());
+	expect(outcome.status).toBe('published');
+	return fixture;
+}
+
+function planFor(replicateCount: number, exponent: number, sourceIds = ['sun']) {
+	const targetRoots = 32768 * 2 ** exponent;
+	const result = createWs6ProductionPlan({
+		sources: sourceIds.map((sourceId) => ({ sourceId, targetRoots, exponent })),
+		replicateCount,
+	});
+	if (!result.ok) throw new Error(result.message);
+	return result.plan;
+}
+
+async function open(
+	fixture: Fixture,
+	plan: ReturnType<typeof planFor>,
+	budget: Parameters<Fixture['causticJob']>[0] = COARSE,
+): Promise<{ continuation: CausticContinuation; released: CausticReleaseState[] }> {
+	const released: CausticReleaseState[] = [];
+	const opened = await openCausticContinuation({
+		scene: fixture.world.scene,
+		d1: fixture.host,
+		id: 2,
+		epoch: fixture.epoch(),
+		job: fixture.causticJob(budget),
+		stopped: () => false,
+		observers: { onReleased: (state) => released.push(state) },
+		continuationId: 'cont-1',
+		plan,
+		physicalKey: 'physical-1',
+		realizationKey: 'realization-1',
+		epochKey: `${fixture.epoch().project}:${fixture.epoch().source}:${fixture.epoch().assets}:${fixture.epoch().acceptance}`,
+		captureKey: 'capture-1',
+	});
+	if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
+	return { continuation: opened.continuation, released };
+}
+
+function expectReleased(released: readonly CausticReleaseState[]) {
+	expect(released.length).toBeGreaterThan(0);
+	expect(released.at(-1)).toEqual({
+		storeReleased: true,
+		ledgerReservations: 0,
+		ledgerResidentHoldings: 0,
+		ledgerRetainedHoldings: 0,
+		capacityUsedCpuBytes: 0,
+		capacityLeases: 0,
+	});
+}
+
+describe('WS6 producer single continuation', () => {
+	it('matches the direct producer at the canonical 8 × 4096 target and releases everything', async () => {
+		const fixture = await settled();
+		const plan = planFor(8, 0);
+		const { continuation, released } = await open(fixture, plan);
+		expect(continuation.sealedRanges).toEqual([]);
+		expect(continuation.sealedBySource.sun).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+		const step = plan.milestones[0]!;
+		const outcome = await continuation.runStep({
+			step: 0,
+			ranges: step.ranges,
+			finalSeal: true,
+		});
+		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+		expect(outcome.report.roots).toBe(32768);
+		expect(outcome.report.slices).toBeGreaterThan(0);
+		expect(outcome.report.reconstruction!.selected).toBe('ws6-neumann-1');
+		expect(outcome.report.reconstruction!.minimumCumulativeRoots).toBe(32768);
+		expect(outcome.report.allocation!.planKey).toBe(plan.planKey);
+		expect(outcome.report.allocation!.pilotReplicates).toBe(0);
+		expect(outcome.report.labels).toContain('ws6-milestone-continuation');
+		expect(continuation.sealedBySource.sun).toEqual([4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096]);
+		expect(continuation.sealedRanges).toHaveLength(8);
+		expect(continuation.released).toBe(true);
+		expectReleased(released);
+		// The next step on a released continuation refuses without touching state.
+		const after = await continuation.runStep({ step: 1, ranges: [], finalSeal: true });
+		expect(after.status).toBe('withheld');
+
+		// Direct producer at the same canonical target: identical field, variability and operator.
+		const direct = await produceCaustic(
+			fixture.world.scene,
+			fixture.host,
+			3,
+			fixture.epoch(),
+			fixture.causticJob(COARSE),
+			() => false,
+		);
+		if (direct.status !== 'published') throw new Error(JSON.stringify(direct));
+		expect(outcome.candidate.field).toEqual(direct.candidate.field);
+		expect(outcome.report.variability).toEqual(direct.report.variability);
+		expect(outcome.report.reconstruction).toEqual(direct.report.reconstruction);
+		expect(outcome.report.guideKey).toBe(direct.report.guideKey);
+		expect(outcome.report.roots).toBe(direct.report.roots);
+	}, 120_000);
+
+	it('appends two milestones without retracing committed roots and seals at the final barrier', async () => {
+		const fixture = await settled();
+		const plan = planFor(8, 1, ['sun']);
+		expect(plan.milestones).toHaveLength(2);
+		let tracedRoots = 0;
+		const released: CausticReleaseState[] = [];
+		const opened = await openCausticContinuation({
+			scene: fixture.world.scene,
+			d1: fixture.host,
+			id: 4,
+			epoch: fixture.epoch(),
+			job: fixture.causticJob({ ...COARSE, rootsPerReplicate: 8192 }),
+			stopped: () => false,
+			observers: {
+				onSlice: (_sourceId, _replicate, count) => {
+					tracedRoots += count;
+				},
+				onReleased: (state) => released.push(state),
+			},
+			continuationId: 'cont-2',
+			plan,
+			physicalKey: 'physical-2',
+			realizationKey: 'realization-2',
+			epochKey: `${fixture.epoch().project}:${fixture.epoch().source}:${fixture.epoch().assets}:${fixture.epoch().acceptance}`,
+			captureKey: 'capture-2',
+		});
+		if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
+		const continuation = opened.continuation;
+		const first = await continuation.runStep({
+			step: 0,
+			ranges: plan.milestones[0]!.ranges,
+			finalSeal: false,
+		});
+		if (first.status !== 'published') throw new Error(JSON.stringify(first));
+		expect(first.report.roots).toBe(32768);
+		expect(tracedRoots).toBe(32768);
+		expect(continuation.released).toBe(false);
+		expect(continuation.sealedBySource.sun).toEqual([4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096]);
+		expect(released).toEqual([]);
+		const second = await continuation.runStep({
+			step: 1,
+			ranges: plan.milestones[1]!.ranges,
+			finalSeal: true,
+		});
+		if (second.status !== 'published') throw new Error(JSON.stringify(second));
+		expect(second.report.roots).toBe(65536);
+		// Only the second milestone's 32,768 roots were traced; nothing was replayed.
+		expect(tracedRoots).toBe(65536);
+		expect(second.report.reconstruction!.minimumCumulativeRoots).toBe(65536);
+		expect(continuation.sealedBySource.sun).toEqual([8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192]);
+		expect(continuation.sealedRanges).toHaveLength(16);
+		expect(continuation.released).toBe(true);
+		expectReleased(released);
+	}, 120_000);
+
+	it('refuses non-contiguous ranges and protocol mismatches, releasing the continuation', async () => {
+		const fixture = await settled();
+		const plan = planFor(8, 1, ['sun']);
+		const { continuation, released } = await open(fixture, plan, { ...COARSE, rootsPerReplicate: 8192 });
+		const bad = plan.milestones[0]!.ranges.map((range, index) =>
+			index === 0 ? { ...range, firstOrdinal: 256 } : range,
+		);
+		const mismatch = await continuation.runStep({ step: 0, ranges: bad, finalSeal: false });
+		expect(mismatch.status).toBe('withheld');
+		if (mismatch.status !== 'withheld') return;
+		expect(mismatch.reason).toMatch(/^ws6-continuation-protocol-/);
+		expect(continuation.released).toBe(true);
+		expectReleased(released);
+
+		// A missing-caster open refuses cleanly and acquires nothing.
+		const noMirror = await mirrorScene({ noMirror: true });
+		const denied = await openCausticContinuation({
+			scene: noMirror.world.scene,
+			d1: noMirror.host,
+			id: 5,
+			epoch: noMirror.epoch(),
+			job: noMirror.causticJob(COARSE),
+			stopped: () => false,
+			continuationId: 'cont-denied',
+			plan,
+			physicalKey: 'p',
+			realizationKey: 'r',
+			epochKey: `${noMirror.epoch().project}:${noMirror.epoch().source}:${noMirror.epoch().assets}:${noMirror.epoch().acceptance}`,
+			captureKey: 'c',
+		});
+		expect(denied.ok).toBe(false);
+		if (!denied.ok) expect(denied.outcome).toMatchObject({ status: 'absent', reason: 'no-caustic-caster' });
+	}, 60_000);
+
+	it('cancels mid-step and on explicit release with zero held resources', async () => {
+		const fixture = await settled();
+		const plan = planFor(8, 0);
+		let stop = false;
+		const released: CausticReleaseState[] = [];
+		const opened = await openCausticContinuation({
+			scene: fixture.world.scene,
+			d1: fixture.host,
+			id: 6,
+			epoch: fixture.epoch(),
+			job: fixture.causticJob(COARSE),
+			stopped: () => false,
+			observers: { onReleased: (state) => released.push(state) },
+			continuationId: 'cont-cancel',
+			plan,
+			physicalKey: 'p',
+			realizationKey: 'r',
+			epochKey: `${fixture.epoch().project}:${fixture.epoch().source}:${fixture.epoch().assets}:${fixture.epoch().acceptance}`,
+			captureKey: 'c',
+		});
+		if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
+		stop = true;
+		const outcome = await opened.continuation.runStep({
+			step: 0,
+			ranges: plan.milestones[0]!.ranges,
+			finalSeal: true,
+			stopped: () => stop,
+		});
+		expect(outcome.status).toBe('cancelled');
+		expect(opened.continuation.released).toBe(true);
+		expectReleased(released);
+	}, 60_000);
+
+	it('releases a live idle continuation explicitly before any milestone', async () => {
+		const fixture = await settled();
+		const plan = planFor(8, 0);
+		const { continuation, released } = await open(fixture, plan);
+		expect(continuation.released).toBe(false);
+		continuation.release('test-cancel');
+		expect(continuation.released).toBe(true);
+		expectReleased(released);
+	}, 60_000);
+});

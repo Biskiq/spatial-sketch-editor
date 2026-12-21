@@ -148,6 +148,7 @@ type IndexRuntime = {
 };
 
 const REGISTERED_INDEXES = new WeakMap<SupportIndex, IndexRuntime>();
+const BOUND_INDEX_PARTITIONS = new WeakMap<SupportIndex, string>();
 const EDGE_TOL = 1e-9;
 
 function nodeKey(level: number, i: number, j: number): string {
@@ -711,7 +712,7 @@ function canonicalPieceOfLeaf(leaf: SupportIndexLeaf): string {
 	const piece = leaf.pieces[0];
 	return piece
 		? encodeCanonicalTuple([piece.pieceId, piece.pieceIndex, piece.triangleIndex])
-		: leaf.leafId;
+		: leaf.measureLeafId;
 }
 
 function resolveBoundaryEdgeOwnership(
@@ -723,7 +724,7 @@ function resolveBoundaryEdgeOwnership(
 	readonly ownerTie: boolean;
 } | null {
 	if (candidates.length === 0) return null;
-	const candidateIds = new Set(candidates.map((leaf) => leaf.leafId));
+	const candidateIds = new Set(candidates.map((leaf) => leaf.measureLeafId));
 	// Group collinear candidate edges by their integer/absolute supporting line.
 	const groups = new Map<
 		string,
@@ -901,10 +902,14 @@ function resolvePoint(runtime: IndexRuntime, query: SupportIndexQuery): SupportI
 	}
 	if (interior.length > 0) {
 		interior.sort((a, b) => {
-			const pieceA = a.leaf.pieces[0]?.pieceId ?? a.leaf.leafId;
-			const pieceB = b.leaf.pieces[0]?.pieceId ?? b.leaf.leafId;
+			const pieceA = a.leaf.pieces[0]?.pieceId ?? a.leaf.measureLeafId;
+			const pieceB = b.leaf.pieces[0]?.pieceId ?? b.leaf.measureLeafId;
 			if (pieceA !== pieceB) return pieceA < pieceB ? -1 : 1;
-			return a.leaf.leafId < b.leaf.leafId ? -1 : a.leaf.leafId > b.leaf.leafId ? 1 : 0;
+			return a.leaf.measureLeafId < b.leaf.measureLeafId
+				? -1
+				: a.leaf.measureLeafId > b.leaf.measureLeafId
+					? 1
+					: 0;
 		});
 		// A genuinely interior point has one owner; a boundary point may match
 		// several half-open polygons, resolved by canonical piece ID.
@@ -927,7 +932,7 @@ function resolvePoint(runtime: IndexRuntime, query: SupportIndexQuery): SupportI
 	// Boundary fallback: lower-inclusive half-open outer edges. Also consider
 	// leaves in the up to eight adjacent base tiles touching the point.
 	const expandedCandidates = new Map<string, SupportIndexLeaf>();
-	for (const leaf of candidateObjects) expandedCandidates.set(leaf.leafId, leaf);
+	for (const leaf of candidateObjects) expandedCandidates.set(leaf.measureLeafId, leaf);
 	for (const [di, dj] of [
 		[1, 0],
 		[-1, 0],
@@ -942,11 +947,11 @@ function resolvePoint(runtime: IndexRuntime, query: SupportIndexQuery): SupportI
 		descendRoot(rootI + di, rootJ + dj, neighbourLeaves);
 		for (const id of neighbourLeaves) {
 			const leaf = runtime.leafById.get(id);
-			if (leaf && contextMatches(leaf, query)) expandedCandidates.set(leaf.leafId, leaf);
+			if (leaf && contextMatches(leaf, query)) expandedCandidates.set(leaf.measureLeafId, leaf);
 		}
 	}
 	const boundaryCandidates = [...expandedCandidates.values()].filter((leaf) =>
-		pointOnFragmentBoundary(runtime, leaf.leafId, point),
+		pointOnFragmentBoundary(runtime, leaf.measureLeafId, point),
 	);
 	const boundaryOwner = resolveBoundaryEdgeOwnership(runtime, point, boundaryCandidates);
 	if (boundaryOwner) {
@@ -1030,4 +1035,24 @@ export function getRegisteredSupportIndexRuntime(index: SupportIndex): {
 		partitionGeneration: runtime.forest.partitionGeneration,
 		leafCount: runtime.leaves.length,
 	};
+}
+
+/**
+ * Bind a registered support index to the partition generation of the mesh or
+ * domain it was built for. Standalone indexes keep their forest hash; mesh
+ * creation binds the mesh's accepted partition generation so domain attachment
+ * can verify the real partition identity.
+ */
+export function bindSupportIndexPartition(index: SupportIndex, partitionGeneration: string): boolean {
+	if (!isRegisteredSupportIndex(index)) return false;
+	if (typeof partitionGeneration !== 'string' || partitionGeneration.length === 0) return false;
+	const existing = BOUND_INDEX_PARTITIONS.get(index);
+	if (existing !== undefined && existing !== partitionGeneration) return false;
+	BOUND_INDEX_PARTITIONS.set(index, partitionGeneration);
+	return true;
+}
+
+/** Partition generation bound by mesh/domain creation, or null for standalone indexes. */
+export function getSupportIndexBoundPartition(index: SupportIndex): string | null {
+	return BOUND_INDEX_PARTITIONS.get(index) ?? null;
 }

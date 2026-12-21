@@ -148,6 +148,7 @@ function ownForwardTransportContext(
 	const {
 		shading,
 		resolveSurfaceAddress,
+		launchGuide,
 		scene: _scene,
 		domain: _domain,
 		plan: _plan,
@@ -163,11 +164,14 @@ function ownForwardTransportContext(
 	const ownedShading = immutableReadonlyMap(
 		[...shading].map(([id, s]) => [id, freezeContract(s)] as const),
 	);
+	// A launch guide is a registered capability handle; cloning it through
+	// freezeContract would forge an unregistered copy and fail derivation.
 	return Object.freeze({
 		...ownedInputs,
 		...handles,
 		shading: ownedShading,
 		...(resolveSurfaceAddress !== undefined ? { resolveSurfaceAddress } : {}),
+		...(launchGuide !== undefined ? { launchGuide } : {}),
 	}) as OwnedForwardTransportContext;
 }
 

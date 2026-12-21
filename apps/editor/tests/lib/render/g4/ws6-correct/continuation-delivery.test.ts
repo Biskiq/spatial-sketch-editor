@@ -1,0 +1,699 @@
+/**
+ * WS6-correct · single-continuation milestone protocol through the scene host,
+ * worker client and caustic controller.
+ *
+ * Exercises (a) the controller's first-light 8 × 512 publication followed by
+ * one WS6 delivery transaction with reachable first/refining/settled labels,
+ * withheld/cancel/fallback paths, and (b) the real worker recipe with a tiny
+ * canonical-aligned plan so no-retrace stepping, resident generation install,
+ * protocol refusal and continuation release are exercised end to end.
+ */
+import { describe, expect, it } from 'vitest';
+import { Group, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
+import { createOpticalCapture } from '$lib/render/optics/capture';
+import type {
+	BoundedWorkerResponse,
+	InstallSnapshot,
+	ProductResponse,
+	RequestProduct,
+} from '$lib/render/optics/bounded-protocol';
+import { decodePayload, encodePackedPayload, encodeReferencePayload } from '$lib/render/optics/payload';
+import { createSceneHost } from '$lib/render/optics/scene-host';
+import {
+	SCENE_MANIFEST_VERSION,
+	SCENE_PAGE_RANGE,
+	SCENE_RECIPES,
+} from '$lib/render/optics/scene-recipes';
+import type { Epoch } from '$lib/render/optics/types';
+import {
+	createCausticController,
+	type CausticControllerClient,
+	type CausticControllerEvent,
+} from '$lib/render/g4/caustic-controller';
+import type {
+	CausticJob,
+	CausticOutcome,
+	CausticReport,
+} from '$lib/render/g4/caustic-producer';
+import type { CausticResidentPublished } from '$lib/render/g4/resident-generation';
+import type { D1Settled } from '$lib/render/skylight/bounce-d1';
+import {
+	createWs6ProductionPlan,
+	type Ws6ProductionPlan,
+} from '$lib/render/g4/ws6-allocation';
+import {
+	WS6_MILESTONE_REPLY_CONTRACT,
+	WS6_MILESTONE_REQUEST_CONTRACT,
+	type Ws6MilestoneReply,
+	type Ws6MilestoneRequest,
+} from '$lib/render/g4/ws6-delivery';
+import { mirrorScene } from '../stage-6a-fixtures';
+
+const EPOCH: Epoch = { project: 'ws6-test', source: 1, assets: 0, acceptance: 1 };
+const epochKeyOf = (epoch: Epoch) =>
+	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+
+function canonicalPlan(exponent = 1, sourceIds = ['sun']): Ws6ProductionPlan {
+	const targetRoots = 32768 * 2 ** exponent;
+	const created = createWs6ProductionPlan({
+		sources: sourceIds.map((sourceId) => ({ sourceId, targetRoots, exponent })),
+		replicateCount: 8,
+	});
+	if (!created.ok) throw new Error(created.message);
+	return created.plan;
+}
+
+function tinyPlan(steps = 2, replicateCount = 2, sourceIds = ['sun']): Ws6ProductionPlan {
+	const perStep = 256;
+	const targetPerReplicate = perStep * steps;
+	const targetRoots = targetPerReplicate * replicateCount;
+	const sources = sourceIds.map((sourceId) => ({
+		sourceId,
+		targetRoots,
+		targetPerReplicate,
+		exponent: steps - 1,
+		sparse: false,
+		unresolvedFlags: [],
+		planReasons: [],
+		milestones: Array.from({ length: steps }, (_, step) => ({
+			sourceId,
+			step,
+			cumulativeRootsTotal: perStep * (step + 1) * replicateCount,
+			cumulativePerReplicate: perStep * (step + 1),
+			appendTotal: perStep * replicateCount,
+			appendPerReplicate: perStep,
+		})),
+	}));
+	const milestones = Array.from({ length: steps }, (_, step) => ({
+		step,
+		sources: sources.map((source) => ({ ...source.milestones[step]! })),
+		ranges: sources.flatMap((source) =>
+			Array.from({ length: replicateCount }, (_, replicateIndex) => ({
+				sourceId: source.sourceId,
+				replicateIndex,
+				firstOrdinal: perStep * step,
+				count: perStep,
+			})),
+		),
+	}));
+	return {
+		contract: 'g4-ws6-production-plan/v1',
+		planKey: 'tiny-plan',
+		replicateCount,
+		sources,
+		milestones,
+		unresolvedFlags: [],
+		planReasons: [],
+		deterministicZeroSources: [],
+	} as unknown as Ws6ProductionPlan;
+}
+
+function fakeReport(labels: string[]): CausticReport {
+	return {
+		version: 'g4-caustic-producer/1',
+		route: 'd1-coupled',
+		lifecycle: {} as never,
+		modes: {} as never,
+		casters: ['mirror-material'],
+		sources: ['sun'],
+		untransported: [],
+		cellSizeM: 0.5,
+		roots: 512,
+		slices: 1,
+		timingsMs: {},
+		memory: null,
+		variability: null,
+		reconstruction: null,
+		allocation: null,
+		guideKey: null,
+		labels,
+		detail: null,
+	};
+}
+
+let generationSerial = 0;
+function residentPublished(
+	epoch: Epoch,
+	labels: string[] = [],
+): CausticResidentPublished {
+	generationSerial += 1;
+	return {
+		status: 'published',
+		epoch,
+		sourcesKey: 'sun',
+		generation: {
+			contract: 'g4-caustic-generation/v1',
+			generationId: `gen-${generationSerial}`,
+			epochKey: epochKeyOf(epoch),
+			patchKeysDigest: 'digest',
+			residentBytes: 1024,
+			readback: {} as never,
+			reflectance: [['mat', { rho: [0.5, 0.5, 0.5] }]],
+			providerAvailable: false,
+		},
+		identity: {
+			snapshotKey: 'snapshot',
+			partitionGeneration: 'partition',
+			coverageRevision: 'coverage',
+			contactRevision: 'contact',
+			basisKey: 'basis',
+		},
+		casterKey: 'mirror-material',
+		maxCasterRoughness: 0,
+		report: fakeReport(labels),
+	};
+}
+
+function controllerHarness(options: {
+	readonly canonical?: boolean;
+	readonly onMilestone?: (
+		request: Ws6MilestoneRequest,
+		plan: Ws6ProductionPlan,
+		context: { readonly epoch: Epoch },
+	) => Promise<Ws6MilestoneReply<CausticResidentPublished> | null>;
+}) {
+	const root = new Group();
+	const mirrorMat = new MeshStandardMaterial({ metalness: 1, roughness: 0 });
+	root.add(new Mesh(new PlaneGeometry(1, 1), mirrorMat));
+	const settled: D1Settled = {
+		serial: 1,
+		sources: {
+			sky: null,
+			lights: [
+				{
+					kind: 'distant',
+					key: 'sun',
+					direction: [0, 1, 0],
+					irradiance: [10, 10, 10],
+				},
+			],
+			key: 'sun',
+		} as unknown as D1Settled['sources'],
+		reflectance: [[mirrorMat.uuid, { rho: [0, 0, 0], labels: [] }]],
+		labels: [],
+	};
+	const causticCalls: { readonly job: CausticJob; readonly purpose?: string }[] = [];
+	const milestoneCalls: {
+		readonly job: CausticJob;
+		readonly request: Ws6MilestoneRequest;
+		readonly plan: Ws6ProductionPlan;
+		readonly purpose?: string;
+	}[] = [];
+	const releasedContinuations: string[] = [];
+	const releasedGenerations: string[] = [];
+	const client: CausticControllerClient = {
+		epoch: () => EPOCH,
+		dependencyKey: () => 'dep-1',
+		residencyKey: () => 'realm:1:snap:1',
+		caustic: async (job, _dependency, _signal, callOptions) => {
+			causticCalls.push({ job, purpose: callOptions?.purpose });
+			return residentPublished(EPOCH, ['ws6-launch-guide']);
+		},
+		causticMilestone: async (job, request, plan, _dependency, _signal, callOptions) => {
+			milestoneCalls.push({ job, request, plan, purpose: callOptions?.purpose });
+			if (options.onMilestone) return options.onMilestone(request, plan, { epoch: EPOCH });
+			const milestone = plan.milestones[request.step]!;
+			const sealedBySource: Record<string, number[]> = {};
+			for (const source of plan.sources) {
+				const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+				sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(
+					entry?.cumulativePerReplicate ?? 0,
+				);
+			}
+			return {
+				contract: WS6_MILESTONE_REPLY_CONTRACT,
+				continuationId: request.continuationId,
+				tokenId: request.tokenId,
+				physicalKey: request.physicalKey,
+				realizationKey: request.realizationKey,
+				planKey: request.planKey,
+				epochKey: request.epochKey,
+				captureKey: request.captureKey,
+				step: request.step,
+				finalSeal: request.finalSeal,
+				sealedRanges: request.ranges,
+				sealedBySource,
+				outcome: 'publication',
+				candidate: residentPublished(EPOCH),
+			};
+		},
+		releaseCausticContinuation: async (continuationId) => {
+			releasedContinuations.push(continuationId);
+			return { acknowledged: true, released: true };
+		},
+		releaseCausticGeneration: async (generationId) => {
+			releasedGenerations.push(generationId);
+			return true;
+		},
+	};
+	const events: CausticControllerEvent[] = [];
+	const controller = createCausticController({
+		client,
+		settled: () => settled,
+		roots: () => [root],
+		invalidate: () => {},
+		budget: options.canonical === false
+			? { replicates: 2, rootsPerReplicate: 128, cellSizeM: 0.25 }
+			: { replicates: 8, rootsPerReplicate: 8192, cellSizeM: 0.25 },
+	});
+	controller.observe((event) => events.push(event));
+	return {
+		controller,
+		events,
+		causticCalls,
+		milestoneCalls,
+		releasedContinuations,
+		releasedGenerations,
+	};
+}
+
+async function until(check: () => boolean, timeoutMs = 5000): Promise<void> {
+	const started = performance.now();
+	while (!check()) {
+		if (performance.now() - started > timeoutMs) throw new Error('timeout');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	}
+}
+
+describe('WS6 controller single-continuation protocol', () => {
+	it('publishes first light, then refines and settles one continuation with reachable labels', async () => {
+		const harness = controllerHarness({ canonical: true });
+		try {
+			expect(harness.controller.read()).toBeNull();
+			await until(
+				() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
+			);
+			expect(harness.causticCalls).toHaveLength(1);
+			const firstLight = harness.causticCalls[0]!;
+			expect(firstLight.purpose).toBe('first-valid');
+			expect(firstLight.job.designEpochTag).toBe('first-light');
+			expect(firstLight.job.budget).toMatchObject({ replicates: 8, rootsPerReplicate: 512 });
+			expect(harness.milestoneCalls.map((call) => call.request.step)).toEqual([0, 1]);
+			expect(harness.milestoneCalls.map((call) => call.purpose)).toEqual([
+				'first-valid',
+				'settled',
+			]);
+			for (const call of harness.milestoneCalls) {
+				expect(call.job.designEpochTag).toBeUndefined();
+				expect(call.request.contract).toBe(WS6_MILESTONE_REQUEST_CONTRACT);
+				expect(call.request.expectedContinuationId).toBe(
+					call.request.step === 0 ? undefined : call.request.continuationId,
+				);
+				expect(call.request.finalSeal).toBe(call.request.step === 1);
+				expect(call.plan.planKey).toBe(canonicalPlan(1).planKey);
+			}
+			const publishedReasons = harness.events
+				.filter((event) => event.event === 'published')
+				.map((event) => event.reason ?? '');
+			expect(publishedReasons).toHaveLength(3);
+			expect(publishedReasons[0]!.split(',')).toContain('first');
+			expect(publishedReasons[1]!.split(',')).toContain('refining');
+			expect(publishedReasons[2]!.split(',')).toContain('settled');
+			const stats = harness.controller.stats();
+			expect(stats.starts).toBe(1);
+			expect(stats.published).toBe(1);
+			expect(stats.running).toBe(false);
+			expect(stats.lastStatus).toBe('published');
+			expect(stats.lastReason).toBeNull();
+			expect(stats.ws6Milestones).toBe(2);
+			expect(stats.ws6Progress?.state).toBe('settled');
+			expect(stats.ws6FirstLightMs).not.toBeNull();
+			expect(stats.retainedKey).toBeTruthy();
+			expect(stats.generationId).toBe(`gen-${generationSerial}`);
+			expect(harness.releasedContinuations).toHaveLength(1);
+			expect(harness.controller.read()).not.toBeNull();
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('maps a withheld continuation reply without overwriting the incumbent', async () => {
+		const harness = controllerHarness({
+			canonical: true,
+			onMilestone: async (request, plan) => {
+				const milestone = plan.milestones[request.step]!;
+				const sealedBySource: Record<string, number[]> = {};
+				for (const source of plan.sources) {
+					const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+					sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(
+						entry?.cumulativePerReplicate ?? 0,
+					);
+				}
+				return {
+					contract: WS6_MILESTONE_REPLY_CONTRACT,
+					continuationId: request.continuationId,
+					tokenId: request.tokenId,
+					physicalKey: request.physicalKey,
+					realizationKey: request.realizationKey,
+					planKey: request.planKey,
+					epochKey: request.epochKey,
+					captureKey: request.captureKey,
+					step: request.step,
+					finalSeal: request.finalSeal,
+					sealedRanges: request.ranges,
+					sealedBySource,
+					outcome: 'withheld',
+					flags: { invalidSolver: true },
+					reason: 'ws6-reconstruction-invalid-solver',
+				};
+			},
+		});
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().withheld === 1);
+			const stats = harness.controller.stats();
+			expect(stats.published).toBe(1); // first light remains published
+			expect(stats.withheld).toBe(1);
+			expect(stats.running).toBe(false);
+			expect(stats.lastStatus).toBe('withheld');
+			expect(stats.lastReason).toBe('ws6-reconstruction-invalid-solver');
+			expect(stats.retainedOutcome).toBe('withheld');
+			expect(stats.retainedKey).toBeTruthy();
+			expect(harness.releasedContinuations).toHaveLength(1);
+			expect(harness.events.some((event) => event.event === 'withheld')).toBe(true);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('cancels a pending continuation on dispose and releases the late candidate', async () => {
+		let releaseReply!: (reply: Ws6MilestoneReply<CausticResidentPublished> | null) => void;
+		let capturedRequest: Ws6MilestoneRequest | null = null;
+		const harness = controllerHarness({
+			canonical: true,
+			onMilestone: (request, plan) =>
+				new Promise((resolve) => {
+					capturedRequest = request;
+					releaseReply = resolve;
+					expect(plan.planKey).toBeTruthy();
+				}),
+		});
+		try {
+			harness.controller.read();
+			await until(() => capturedRequest !== null);
+			harness.controller.dispose();
+			expect(harness.releasedContinuations).toHaveLength(1);
+			const request = capturedRequest!;
+			const milestone = canonicalPlan(1).milestones[request.step]!;
+			const late = residentPublished(EPOCH, ['late']);
+			releaseReply({
+				contract: WS6_MILESTONE_REPLY_CONTRACT,
+				continuationId: request.continuationId,
+				tokenId: request.tokenId,
+				physicalKey: request.physicalKey,
+				realizationKey: request.realizationKey,
+				planKey: request.planKey,
+				epochKey: request.epochKey,
+				captureKey: request.captureKey,
+				step: request.step,
+				finalSeal: request.finalSeal,
+				sealedRanges: request.ranges,
+				sealedBySource: {
+					[request.ranges[0]!.sourceId]: new Array(request.ranges.length).fill(
+						milestone.sources[0]!.cumulativePerReplicate,
+					),
+				},
+				outcome: 'publication',
+				candidate: late,
+			});
+			await until(() => harness.releasedGenerations.includes(late.generation.generationId));
+			expect(harness.controller.stats().generationId).toBeNull();
+			expect(harness.events.filter((event) => event.event === 'published')).toHaveLength(1);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('falls back to the legacy path when the client lacks milestone support or the budget is non-canonical', async () => {
+		const noMilestoneHarness = controllerHarness({ canonical: false });
+		try {
+			noMilestoneHarness.controller.read();
+			await until(() => noMilestoneHarness.controller.stats().published === 1);
+			expect(noMilestoneHarness.milestoneCalls).toHaveLength(0);
+			expect(noMilestoneHarness.causticCalls).toHaveLength(1);
+			expect(noMilestoneHarness.causticCalls[0]!.job.designEpochTag).toBeUndefined();
+			expect(noMilestoneHarness.controller.stats().ws6Milestones).toBe(0);
+		} finally {
+			noMilestoneHarness.controller.dispose();
+		}
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Real scene-host worker recipe with a tiny canonical-aligned plan
+// ---------------------------------------------------------------------------
+
+function requestProduct(
+	id: number,
+	epoch: Epoch,
+	snapshotId: string,
+	recipe: string,
+	value: unknown,
+): RequestProduct {
+	const encoded = encodePackedPayload(value, 8 << 20);
+	return {
+		family: 'request-product',
+		realm: 1,
+		snapshotId,
+		token: {
+			id,
+			project: epoch.project,
+			epoch,
+			acceptedRevision: `rev-${epoch.acceptance}`,
+			dependencySignature: 'v1-scene',
+			producer: recipe,
+			producerVersion: '1',
+			purpose: 'accepted',
+			deviceGeneration: 1,
+		},
+		recipe: {
+			name: recipe,
+			version: '1',
+			sourceMask: [],
+			pathMask: [],
+			pageRange: SCENE_PAGE_RANGE,
+			resolution: 1,
+			seedRange: [0, 0],
+		},
+		input: encoded.schema,
+		inputBuffers: encoded.buffers,
+	};
+}
+
+describe('WS6 scene-host continuation recipe (real producer)', () => {
+	it('steps one live continuation, installs generations, refuses mismatches and releases on demand', async () => {
+		const fixture = await mirrorScene();
+		const epoch: Epoch = { project: 'ws6-host', source: 1, assets: 0, acceptance: 1 };
+		const snapshotId = `snap-${epoch.acceptance}`;
+		const capture = createOpticalCapture();
+		const prepared = await capture([fixture.floor, fixture.mirror], epoch, null);
+		const update = { ...prepared.update, meshes: [] };
+		const encoded = encodeReferencePayload({ update, meshes: prepared.update.meshes });
+		const installMessage: InstallSnapshot = {
+			family: 'install-snapshot',
+			requestId: 1,
+			realm: 1,
+			deviceGeneration: 1,
+			epoch,
+			acceptedRevision: `rev-${epoch.acceptance}`,
+			dependencySignature: 'v1-scene',
+			snapshotId,
+			manifest: {
+				version: SCENE_MANIFEST_VERSION,
+				hash: epochKeyOf(epoch),
+				geometryHash: '',
+				coverageHash: '',
+				textureHash: '',
+				byteLength: encoded.buffers.reduce((sum, bytes) => sum + bytes.byteLength, 0),
+			},
+			changed: encoded.buffers.map((bytes, index) => ({
+				name: `c${index}`,
+				bytes,
+				byteLength: bytes.byteLength,
+			})),
+			content: encoded.schema,
+			released: [],
+		};
+		const created = createSceneHost();
+		const host = created.host();
+		const responses: BoundedWorkerResponse[] = [];
+		const receive = (message: unknown) => host.receive(message, (r) => responses.push(r));
+		const product = async <T,>(id: number, recipe: string, value: unknown): Promise<T> => {
+			await receive(requestProduct(id, epoch, snapshotId, recipe, value));
+			const pages = responses.filter(
+				(r): r is ProductResponse => r.family === 'product' && r.tokenId === id,
+			);
+			const final = pages.at(-1)?.page;
+			if (!final?.payload)
+				throw new Error(
+					`no product payload for ${recipe}: ${JSON.stringify(
+						responses.map((r) => {
+							const response = r as unknown as Record<string, unknown>;
+							return {
+								family: response.family,
+								tokenId: response.tokenId,
+								ok: response.ok,
+								reason: response.reason,
+								error: response.error,
+							};
+						}),
+					)}`,
+				);
+			return decodePayload<T>(
+				final.payload,
+				pages.map((page) => page.page!.bytes),
+			);
+		};
+		try {
+			await receive(installMessage);
+			const d1 = await product<{ outcome: CausticOutcome }>(
+				10,
+				SCENE_RECIPES.diffuse.name,
+				{ epoch, job: fixture.d1Job() },
+			);
+			expect(d1.outcome.status).toBe('published');
+			const plan = tinyPlan(2, 2, ['sun']);
+			const job = fixture.causticJob({
+				replicates: 2,
+				rootsPerReplicate: 512,
+				cellSizeM: 0.5,
+				maxLeaves: 2048,
+			});
+			const baseRequest = {
+				contract: WS6_MILESTONE_REQUEST_CONTRACT,
+				continuationId: 'cont-tiny',
+				tokenId: 21,
+				physicalKey: 'phys-tiny',
+				realizationKey: 'real-tiny',
+				planKey: plan.planKey,
+				epochKey: epochKeyOf(epoch),
+				captureKey: 'cap-tiny',
+			};
+			const step0 = await product<{
+				reply: Ws6MilestoneReply<CausticResidentPublished> | null;
+			}>(20, SCENE_RECIPES.causticMilestone.name, {
+				epoch,
+				job,
+				plan,
+				request: {
+					...baseRequest,
+					step: 0,
+					ranges: plan.milestones[0]!.ranges,
+					finalSeal: false,
+				},
+			});
+			expect(step0.reply?.outcome).toBe('publication');
+			if (!step0.reply || step0.reply.outcome !== 'publication') return;
+			expect(step0.reply.sealedBySource.sun).toEqual([256, 256]);
+			expect(step0.reply.sealedRanges).toHaveLength(2);
+			expect(step0.reply.contract).toBe(WS6_MILESTONE_REPLY_CONTRACT);
+			const firstGeneration = step0.reply.candidate!.generation.generationId;
+			expect(created.generations.inspect(firstGeneration)).not.toBeNull();
+			expect(created.causticContinuationCount()).toBe(1);
+			const step1 = await product<{
+				reply: Ws6MilestoneReply<CausticResidentPublished> | null;
+			}>(22, SCENE_RECIPES.causticMilestone.name, {
+				epoch,
+				job,
+				plan,
+				request: {
+					...baseRequest,
+					tokenId: 23,
+					step: 1,
+					expectedContinuationId: 'cont-tiny',
+					ranges: plan.milestones[1]!.ranges,
+					finalSeal: true,
+				},
+			});
+			expect(step1.reply?.outcome).toBe('publication');
+			if (!step1.reply || step1.reply.outcome !== 'publication') return;
+			expect(step1.reply.sealedBySource.sun).toEqual([512, 512]);
+			expect(step1.reply.sealedRanges).toHaveLength(4);
+			const secondGeneration = step1.reply.candidate!.generation.generationId;
+			expect(secondGeneration).not.toBe(firstGeneration);
+			expect(created.generations.inspect(secondGeneration)).not.toBeNull();
+			expect(created.generations.inspect(firstGeneration)).toBeNull();
+			expect(created.causticContinuationCount()).toBe(0);
+			expect(created.capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+
+			// Protocol refusal: a step-one request without a live continuation.
+			const missing = await product<{
+				reply: Ws6MilestoneReply<CausticResidentPublished> | null;
+			}>(24, SCENE_RECIPES.causticMilestone.name, {
+				epoch,
+				job,
+				plan,
+				request: {
+					...baseRequest,
+					continuationId: 'cont-missing',
+					step: 1,
+					expectedContinuationId: 'cont-missing',
+					ranges: plan.milestones[1]!.ranges,
+					finalSeal: true,
+				},
+			});
+			expect(missing.reply?.outcome).toBe('withheld');
+			expect(missing.reply?.reason).toMatch(/^ws6-protocol-/);
+			expect(created.causticContinuationCount()).toBe(0);
+
+			// Prefix/range mismatch inside a live continuation refuses and releases it.
+			await product<{ reply: Ws6MilestoneReply<CausticResidentPublished> | null }>(
+				25,
+				SCENE_RECIPES.causticMilestone.name,
+				{
+					epoch,
+					job,
+					plan,
+					request: {
+						...baseRequest,
+						continuationId: 'cont-bad',
+						step: 0,
+						ranges: plan.milestones[1]!.ranges,
+						finalSeal: false,
+					},
+				},
+			);
+			expect(created.causticContinuationCount()).toBe(0);
+			expect(created.capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+
+			// Explicit continuation release discards an idle live prefix.
+			const live = await product<{ reply: Ws6MilestoneReply<CausticResidentPublished> | null }>(
+				26,
+				SCENE_RECIPES.causticMilestone.name,
+				{
+					epoch,
+					job,
+					plan,
+					request: {
+						...baseRequest,
+						continuationId: 'cont-release',
+						step: 0,
+						ranges: plan.milestones[0]!.ranges,
+						finalSeal: false,
+					},
+				},
+			);
+			expect(live.reply?.outcome).toBe('publication');
+			expect(created.causticContinuationCount()).toBe(1);
+			const released = await product<{
+				released: boolean;
+				continuationId: string;
+			}>(27, SCENE_RECIPES.causticGeneration.name, {
+				epoch,
+				operation: 'release-continuation',
+				continuationId: 'cont-release',
+			});
+			expect(released).toMatchObject({ released: true, continuationId: 'cont-release' });
+			expect(created.causticContinuationCount()).toBe(0);
+			expect(created.capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+			// Release the installed generation left by the publication.
+			await product(28, SCENE_RECIPES.causticGeneration.name, {
+				epoch,
+				operation: 'release',
+				generationId: secondGeneration,
+			});
+		} finally {
+			host.dispose();
+		}
+	}, 120_000);
+});

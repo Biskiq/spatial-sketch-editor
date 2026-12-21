@@ -19,6 +19,7 @@ import {
 } from './contract';
 import {
 	chartRectPolygon,
+	clipPolygonByConvex,
 	clipPolygonToRect,
 	distancePointToSegment,
 	freezePolygon,
@@ -26,13 +27,26 @@ import {
 	isSimplePolygon,
 	polygonArea,
 	polygonCentroid,
+	polygonSignedArea,
 	rectArea,
 	sharedBoundaryFragments,
+	triangulatePolygon,
 	type BoundaryFragment,
 	type ChartRect2,
 	type Point2,
 	type Polygon2,
 } from './chart-geometry';
+import {
+	createSupportForest,
+	WS6_MAX_SUPPORT_DEPTH,
+	type SupportFaceInput,
+	type SupportForest,
+} from './receiver-support-forest';
+import {
+	bindSupportIndexPartition,
+	createSupportIndex,
+	type SupportIndex,
+} from './support-index';
 import {
 	getRegisteredDomainSnapshot,
 	isRegisteredAcceptedDomain,
@@ -229,6 +243,31 @@ type MeshRuntime = {
 };
 
 const REGISTERED_MESHES = new WeakMap<ReceiverMesh, MeshRuntime>();
+
+/** Diagnostics recorded while building a mesh's WS6 support registration. */
+export type ReceiverMeshSupportDiagnostic = {
+	readonly chartKey: string;
+	readonly barrierGroup: string;
+	readonly reason: string;
+	readonly message: string;
+};
+
+export type ReceiverMeshSupportEntry = {
+	readonly chartKey: string;
+	readonly barrierGroup: string;
+	readonly forest: SupportForest;
+	readonly index: SupportIndex;
+};
+
+/** WS6-correct support forest and index registered for one receiver mesh. */
+export type ReceiverMeshSupportRegistration = {
+	readonly entries: readonly ReceiverMeshSupportEntry[];
+	readonly forests: readonly SupportForest[];
+	readonly indexes: readonly SupportIndex[];
+	readonly diagnostics: readonly ReceiverMeshSupportDiagnostic[];
+};
+
+const REGISTERED_MESH_SUPPORT = new WeakMap<ReceiverMesh, ReceiverMeshSupportRegistration>();
 const AREA_TOLERANCE_REL = 1e-9;
 const AREA_TOLERANCE_ABS = 1e-10;
 const MAX_QUADRATURE_DEPTH_DEFAULT = 7;
@@ -1083,7 +1122,254 @@ function buildMeshFromCells(
 		sourceByBaseCellId: retainedSources,
 		provedSeams: meta.provedSeamMap,
 	});
+	registerReceiverMeshSupport(mesh, retainedSources);
 	return mesh;
+}
+
+function supportChartId(chart: LeafChartDomain): string {
+	if (chart.kind === 's1-chart') return chart.chartId;
+	return `triangle-barycentric:${chart.activeRange}:${chart.group}:${chart.triangle}`;
+}
+
+function ensureCcwPolygon(polygon: Polygon2): Point2[] {
+	const points = polygon.map((point) => [point[0], point[1]] as Point2);
+	return polygonSignedArea(points) < 0 ? points.reverse() : points;
+}
+
+/** Exact intersection pieces of one simple polygon with one or more coverage masks. */
+function clipCoveragePolygonsToFootprint(
+	footprint: Polygon2,
+	polygons: readonly Polygon2[],
+): Polygon2[] {
+	const footprintTris = triangulatePolygon(ensureCcwPolygon(footprint));
+	if (footprintTris.length === 0) return [];
+	const clipped: Polygon2[] = [];
+	for (const polygon of polygons) {
+		const coverageTris = triangulatePolygon(ensureCcwPolygon(polygon));
+		for (const coverageTri of coverageTris) {
+			for (const footprintTri of footprintTris) {
+				const piece = clipPolygonByConvex(coverageTri, footprintTri);
+				if (piece.length < 3) continue;
+				const area = polygonArea(piece);
+				if (!(area > 1e-12)) continue;
+				clipped.push(piece.map((point) => [point[0], point[1]] as Point2));
+			}
+		}
+	}
+	return clipped;
+}
+
+type SupportFaceBuild =
+	| { readonly ok: true; readonly faces: readonly SupportFaceInput[] }
+	| { readonly ok: false; readonly reason: string; readonly message: string };
+
+function supportFacesForCell(
+	cell: ReceiverCell,
+	source: CoverageSource | undefined,
+): SupportFaceBuild {
+	if (cell.coverageMethod === 'bounded-quadrature' || source?.kind === 'quadrature')
+		return {
+			ok: false,
+			reason: 'quadrature-support-unavailable',
+			message: `Cell ${cell.cellId} uses bounded quadrature; exact WS6 support polygons are not retained.`,
+		};
+	let polygons: Polygon2[];
+	if (source === undefined || source.kind === 'full-cell') {
+		polygons = [cell.polygon.map((point) => [point[0], point[1]] as Point2)];
+	} else if (source.kind === 'polygons') {
+		polygons = clipCoveragePolygonsToFootprint(cell.polygon, source.polygons);
+		if (polygons.length === 0)
+			return {
+				ok: false,
+				reason: 'empty-support-intersection',
+				message: `Cell ${cell.cellId} coverage polygons do not intersect its footprint.`,
+			};
+	} else {
+		return {
+			ok: false,
+			reason: 'quadrature-support-unavailable',
+			message: `Cell ${cell.cellId} uses bounded coverage quadrature.`,
+		};
+	}
+	let chartArea = 0;
+	for (const polygon of polygons) chartArea += polygonArea(polygon);
+	const measuredAreaM2 = chartArea * cell.chartAreaScaleM2;
+	const tolerance = Math.max(1e-9, 1e-6 * Math.max(1, cell.coveredAreaM2));
+	if (!(Math.abs(measuredAreaM2 - cell.coveredAreaM2) <= tolerance))
+		return {
+			ok: false,
+			reason: 'support-area-mismatch',
+			message: `Cell ${cell.cellId} support polygons measure ${measuredAreaM2} m2, expected ${cell.coveredAreaM2} m2.`,
+		};
+	return {
+		ok: true,
+		faces: polygons.map((polygon, index) => ({
+			pieceId: cell.cellId,
+			triangleIndex: index,
+			pieceIndex: index,
+			polygon,
+			barrierGroup: cell.barrierGroup,
+		})),
+	};
+}
+
+function registerReceiverMeshSupport(
+	mesh: ReceiverMesh,
+	sourceByBaseCellId: ReadonlyMap<string, CoverageSource>,
+): void {
+	const diagnostics: ReceiverMeshSupportDiagnostic[] = [];
+	const entries: ReceiverMeshSupportEntry[] = [];
+	const leaves = mesh.cells
+		.filter((cell) => cell.isLeaf)
+		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
+	const groups = new Map<string, ReceiverCell[]>();
+	for (const cell of leaves) {
+		const key = encodeCanonicalTuple([
+			'g4-support-group/v1',
+			cell.chartKey,
+			cell.barrierGroup,
+			cell.chartAreaScaleM2,
+		]);
+		const group = groups.get(key) ?? [];
+		group.push(cell);
+		groups.set(key, group);
+	}
+	for (const [, cells] of [...groups.entries()].sort(([a], [b]) =>
+		a < b ? -1 : a > b ? 1 : 0,
+	)) {
+		if (cells.length === 0) continue;
+		const first = cells[0]!;
+		const diagnostic = (reason: string, message: string): void => {
+			diagnostics.push(
+				Object.freeze({
+					chartKey: first.chartKey,
+					barrierGroup: first.barrierGroup,
+					reason,
+					message,
+				}),
+			);
+		};
+		const scale = first.chartAreaScaleM2;
+		const uniformScale = cells.every(
+			(cell) => Math.abs(cell.chartAreaScaleM2 - scale) <= 1e-9 * Math.max(1, scale),
+		);
+		if (!uniformScale) {
+			diagnostic(
+				'nonuniform-chart-scale',
+				`Chart ${first.chartKey} mixes chart area scales; WS6 support requires one metric frame.`,
+			);
+			continue;
+		}
+		const faces: SupportFaceInput[] = [];
+		let failed = false;
+		for (const cell of cells) {
+			const built = supportFacesForCell(cell, sourceByBaseCellId.get(cell.baseCellId));
+			if (!built.ok) {
+				diagnostic(built.reason, built.message);
+				failed = true;
+				break;
+			}
+			faces.push(...built.faces);
+		}
+		if (failed || faces.length === 0) continue;
+		const pitches = cells
+			.map((cell) => Math.sqrt(rectArea(cell.bounds)))
+			.filter((value) => Number.isFinite(value) && value > 0)
+			.sort((a, b) => a - b);
+		if (pitches.length === 0) {
+			diagnostic('invalid-support-pitch', `Chart ${first.chartKey} has no positive leaf extent.`);
+			continue;
+		}
+		let maxExtent = 0;
+		for (const cell of cells) {
+			const extent = Math.max(
+				cell.bounds.uMax - cell.bounds.uMin,
+				cell.bounds.vMax - cell.bounds.vMin,
+			);
+			if (Number.isFinite(extent) && extent > maxExtent) maxExtent = extent;
+		}
+		const medianPitch = pitches[Math.floor(pitches.length / 2)]!;
+		const basePitchM = Math.max(medianPitch, maxExtent > 0 ? maxExtent / 64 : 0);
+		if (!(basePitchM > 0) || !Number.isFinite(basePitchM)) {
+			diagnostic('invalid-support-pitch', `Chart ${first.chartKey} support pitch is invalid.`);
+			continue;
+		}
+		const context = {
+			geometryKey: `g4-receiver-mesh:${mesh.partitionGeneration}`,
+			supportRevision: mesh.coverageRevision,
+			domainKey: first.domainKey,
+			occurrencePath: first.occurrencePath,
+			meshRevision: first.meshRevision,
+			side: first.side,
+			component: first.component,
+			chartId: supportChartId(first.chart),
+			barrierGroup: first.barrierGroup,
+			basePitchM,
+			gridMode: 'general' as const,
+			maxDepth: WS6_MAX_SUPPORT_DEPTH,
+			frame: {
+				lengthScaleM: Math.sqrt(scale),
+				worldAreaJacobian: scale,
+			},
+		};
+		const forestResult = createSupportForest(context, faces);
+		if (!forestResult.ok) {
+			diagnostic(forestResult.reason, forestResult.message);
+			continue;
+		}
+		const indexResult = createSupportIndex(forestResult.forest);
+		if (!indexResult.ok) {
+			diagnostic(indexResult.reason, indexResult.message);
+			continue;
+		}
+		bindSupportIndexPartition(indexResult.index, mesh.partitionGeneration);
+		entries.push(
+			Object.freeze({
+				chartKey: first.chartKey,
+				barrierGroup: first.barrierGroup,
+				forest: forestResult.forest,
+				index: indexResult.index,
+			}),
+		);
+	}
+	const registration: ReceiverMeshSupportRegistration = Object.freeze({
+		entries: Object.freeze(entries),
+		forests: Object.freeze(entries.map((entry) => entry.forest)),
+		indexes: Object.freeze(entries.map((entry) => entry.index)),
+		diagnostics: Object.freeze(diagnostics),
+	});
+	REGISTERED_MESH_SUPPORT.set(mesh, registration);
+}
+
+/**
+ * WS6-correct support registration built during mesh creation, or null for a
+ * legacy/unregistered mesh. Mesh fields, IDs, areas and byte accounting are
+ * unchanged; support lives behind this WeakMap registration.
+ */
+export function getRegisteredReceiverMeshSupport(
+	mesh: ReceiverMesh,
+): ReceiverMeshSupportRegistration | null {
+	if (!isRegisteredReceiverMesh(mesh)) return null;
+	return REGISTERED_MESH_SUPPORT.get(mesh) ?? null;
+}
+
+export function getReceiverMeshSupportEntries(
+	mesh: ReceiverMesh,
+	chartKey: string,
+): readonly ReceiverMeshSupportEntry[] {
+	const registration = getRegisteredReceiverMeshSupport(mesh);
+	if (!registration) return Object.freeze([]);
+	return Object.freeze(registration.entries.filter((entry) => entry.chartKey === chartKey));
+}
+
+export function getReceiverMeshSupportIndex(
+	mesh: ReceiverMesh,
+	chartKey?: string,
+): SupportIndex | null {
+	const registration = getRegisteredReceiverMeshSupport(mesh);
+	if (!registration) return null;
+	if (chartKey === undefined) return registration.indexes[0] ?? null;
+	return registration.entries.find((entry) => entry.chartKey === chartKey)?.index ?? null;
 }
 
 function polygonPerimeter(polygon: Polygon2): number {
@@ -1630,6 +1916,7 @@ async function buildMeshFromCellsCooperative(
 		sourceByBaseCellId: retainedSources,
 		provedSeams: meta.provedSeamMap,
 	});
+	registerReceiverMeshSupport(mesh, retainedSources);
 	return mesh;
 }
 

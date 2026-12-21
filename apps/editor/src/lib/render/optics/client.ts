@@ -2,7 +2,13 @@ import type { Object3D } from 'three';
 import { createOpticalCapture, type CaptureLease } from './capture';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { CausticJob } from '../g4/caustic-producer';
-import type { CausticReleaseAck, CausticResidentOutcome } from '../g4/resident-generation';
+import type {
+	CausticReleaseAck,
+	CausticResidentOutcome,
+	CausticResidentPublished,
+} from '../g4/resident-generation';
+import type { Ws6MilestoneReply, Ws6MilestoneRequest } from '../g4/ws6-delivery';
+import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import {
@@ -22,6 +28,7 @@ import {
 	type CausticCapacitySync,
 	type CausticGenerationInput,
 	type CausticGenerationOutput,
+	type CausticMilestoneOutput,
 	type CausticStatusInput,
 	type CausticStatusOutput,
 	type CausticWorkerStatus,
@@ -681,6 +688,109 @@ export function createWorldOpticalQueries(
 	};
 
 	/**
+	 * WS6-correct · one milestone on the single live producer continuation.
+	 * Returns null on cancellation, supersession or transport error so the
+	 * delivery transaction drops the continuation without installing.
+	 */
+	const causticMilestone = async (
+		job: CausticJob,
+		request: Ws6MilestoneRequest,
+		plan: Ws6ProductionPlan,
+		dependency: string,
+		signal?: AbortSignal,
+		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
+	): Promise<Ws6MilestoneReply<CausticResidentPublished> | null> => {
+		const purpose = options?.purpose ?? 'settled';
+		const envelope = await coordinated<{
+			status: string;
+			epoch: Epoch;
+			reply: Ws6MilestoneReply<CausticResidentPublished> | null;
+		}>(
+			descriptorOf('caustic-g4', 'g4/1', purpose, dependency, {
+				coverage: `sources:${job.sources.key}`,
+				resolution: request.step,
+			}),
+			signal,
+			async (combined, yieldQuantum) => {
+				if (purpose === 'refinement') await yieldQuantum();
+				if (combined.aborted) return { status: 'cancelled', epoch, reply: null };
+				const expected = epoch;
+				const install = await accept();
+				if (stale(expected, combined) || install.status !== 'installed')
+					return { status: 'cancelled', epoch, reply: null };
+				const capacitySync = buildCausticCapacitySync();
+				try {
+					const { reply } = await product<CausticMilestoneOutput>(
+						SCENE_RECIPES.causticMilestone,
+						expected,
+						{
+							epoch: expected,
+							job,
+							request,
+							plan,
+							...(capacitySync ? { capacitySync } : {}),
+						},
+						combined,
+						purpose,
+					);
+					if (stale(expected, combined) || incompleteGeometry() !== null) {
+						if (reply?.outcome === 'publication' && reply.candidate)
+							await discardResidentOutcome(
+								{ status: 'published', generation: reply.candidate.generation },
+								expected,
+							);
+						return { status: 'cancelled', epoch, reply: null };
+					}
+					if (reply?.outcome === 'publication' && reply.candidate)
+						commitCausticCommittedBytes(reply.candidate.generation.residentBytes);
+					return { status: 'published', epoch, reply };
+				} catch {
+					rejectedJobs++;
+					return { status: 'cancelled', epoch, reply: null };
+				}
+			},
+			{
+				coalesceKey: `caustic-milestone|${request.continuationId}|${request.step}|${dependency}`,
+				fallbackEpoch: epoch,
+			},
+		);
+		return 'reply' in envelope ? envelope.reply : null;
+	};
+
+	/**
+	 * WS6 · release a live producer continuation and discard its unsealed
+	 * prefix. Installed generations stay resident until released by ID.
+	 */
+	async function releaseCausticContinuation(
+		continuationId: string,
+		at: Epoch = epoch,
+	): Promise<CausticReleaseAck> {
+		if (disposed) return { acknowledged: false, reason: 'disposed' };
+		if (worker.snapshotId() === null || !resident())
+			return { acknowledged: false, reason: 'worker-not-resident' };
+		try {
+			const targetEpoch = sameEpoch(at, epoch) ? at : epoch;
+			const result = await product<CausticGenerationOutput>(
+				SCENE_RECIPES.causticGeneration,
+				targetEpoch,
+				{
+					epoch: targetEpoch,
+					operation: 'release-continuation',
+					continuationId,
+				} satisfies CausticGenerationInput,
+				new AbortController().signal,
+				'release',
+			);
+			return { acknowledged: true, released: result.released === true };
+		} catch (error) {
+			return {
+				acknowledged: false,
+				reason: error instanceof Error && error.message ? error.message : 'release-failed',
+			};
+		}
+	}
+
+	/**
 	 * WS2 · raster navigation term on the accepted World. It reads the retained
 	 * display state and one resident generation; camera motion never requests it.
 	 */
@@ -898,6 +1008,8 @@ export function createWorldOpticalQueries(
 		diffuse,
 		trace,
 		caustic,
+		causticMilestone,
+		releaseCausticContinuation,
 		causticNavigation,
 		releaseCausticGeneration,
 		causticWorkerStatus,

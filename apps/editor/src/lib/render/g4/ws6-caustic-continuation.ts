@@ -1,0 +1,1349 @@
+/**
+ * G4 Stage 6b WS6-correct · single live producer continuation.
+ *
+ * One continuation owns the accepted snapshot, receiver geometry/domain,
+ * persistent `RawMeasureStore`, ownership ledger and capacity timeline across
+ * milestone requests. Each `runStep` traces ONLY the newly declared ranges
+ * (contiguous per-replicate prefixes of the frozen WS6 production plan),
+ * reconstructs the cumulative field with `ws6-neumann-1`, couples to D1 and
+ * returns one self-contained publication outcome. Committed roots are never
+ * retraced; final seal or `release()` releases the store, ledger and lease.
+ */
+import { ordinaryBaselineResult } from '../diffuse/host';
+import type { DiffuseResult } from '../diffuse/engine';
+import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
+import type { ReflectanceTable, Rgb } from '../diffuse/types';
+import type { OpticalScene } from '../optics/scene';
+import type { Epoch } from '../optics/types';
+import {
+	createOpticalCapacity,
+	type CapacityTimelineLease,
+	type CapacityTimelinePhase,
+	type OpticalCapacity,
+} from '../optics/capacity';
+import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
+import { createSliceClock } from '../optics/cooperative';
+import { yieldCooperative } from '../optics/yield';
+import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
+import { createCausticRhsResident } from './caustic-resident';
+import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
+import { buildStudioWorldReadback } from './studio-readback';
+import {
+	receiverGeometryCache,
+	receiverGeometrySceneDigest,
+	type ReceiverGeometryCacheStats,
+} from './receiver-geometry-cache';
+import {
+	receiverGeometryKey,
+	type CausticRoute,
+} from './lifecycle-dependencies';
+import {
+	DEFAULT_RELIGHT_TOP_K,
+	variabilityFromRetainedStatistics,
+	type RetainedSourceMoment,
+} from './relightable-store';
+import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
+import { createAcceptedDomain } from './domain';
+import { computeOpticalSceneAperture } from './forward-aperture';
+import {
+	computeForwardRangeMemoryBoundsForStore,
+	executeForwardRange,
+} from './forward-executor';
+import {
+	admitForwardSurfaceResolver,
+	type ForwardPlanarChart,
+	type ForwardSurfaceResolverRule,
+} from './forward-receiver-resolver';
+import { admitForwardSources } from './forward-source-admission';
+import {
+	deriveForwardProducerRecipe,
+	type ForwardTransportContext,
+} from './forward-surface-address';
+import { createRawMeasureStore } from './measure-store';
+import type { RawMeasureReader, RawMeasureStore } from './measure-types';
+import { createOwnershipLedger } from './ownership';
+import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge';
+import {
+	getRegisteredReceiverMeshSupport,
+	plainDataAccountedBytes,
+	type ReceiverMesh,
+} from './receiver-coverage';
+import type {
+	ReconstructedReceiverField,
+} from './receiver-reconstruction';
+import {
+	buildV1ReceiverGeometryCooperative,
+	type V1PatchChartBinding,
+	type V1ReceiverGeometryResult,
+} from './receiver-v1-geometry';
+import type { SamplingPlan } from './sampling-plan';
+import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
+import { basisLayoutKey } from './units';
+import {
+	validateLaunchGuideForAperture,
+	type LaunchGuide,
+} from './launch-guide';
+import {
+	verifyWs6ProductionPlan,
+	type Ws6MilestoneRange,
+	type Ws6ProductionPlan,
+} from './ws6-allocation';
+import {
+	buildProducerSnapshot,
+	buildWs6ReconstructedField,
+	causticSourceCandidates,
+	CAUSTIC_BASIS,
+	CAUSTIC_PRODUCER_VERSION,
+	createProducerLaunchGuide,
+	DEFAULT_CAUSTIC_BUDGET,
+	hashKey,
+	mergeRects,
+	planForSource,
+	scanCausticCasters,
+	type CausticAllocationReport,
+	type CausticAllocationSourceReport,
+	type CausticBudget,
+	type CausticCandidatePayload,
+	type CausticD1Host,
+	type CausticJob,
+	type CausticLifecycleRelightReport,
+	type CausticMemoryReport,
+	type CausticOutcome,
+	type CausticProducerObservers,
+	type CausticReconstructionReport,
+	type CausticReport,
+	type CausticVariabilityReport,
+	type ProducerGuideRecipe,
+} from './caustic-producer';
+
+export type CausticContinuationStepInput = {
+	readonly step: number;
+	readonly ranges: readonly Ws6MilestoneRange[];
+	readonly finalSeal: boolean;
+	/** Worker request token id used for the coupled D1 solve on this step. */
+	readonly d1Id?: number;
+	/** Per-request cancellation predicate (worker token / signal). */
+	readonly stopped?: () => boolean;
+};
+
+export type CausticContinuation = {
+	readonly continuationId: string;
+	readonly planKey: string;
+	readonly physicalKey: string;
+	readonly realizationKey: string;
+	readonly epochKey: string;
+	readonly captureKey: string;
+	readonly sealedRanges: readonly Ws6MilestoneRange[];
+	readonly sealedBySource: Readonly<Record<string, readonly number[]>>;
+	readonly released: boolean;
+	runStep(input: CausticContinuationStepInput): Promise<CausticOutcome>;
+	release(reason: string): void;
+};
+
+export type OpenCausticContinuationInput = {
+	readonly scene: OpticalScene;
+	readonly d1: CausticD1Host;
+	readonly id: number;
+	readonly epoch: Epoch;
+	readonly job: CausticJob;
+	readonly stopped: () => boolean;
+	readonly observers?: CausticProducerObservers;
+	readonly continuationId: string;
+	readonly plan: Ws6ProductionPlan;
+	readonly physicalKey: string;
+	readonly realizationKey: string;
+	readonly epochKey: string;
+	readonly captureKey: string;
+};
+
+export type CausticContinuationRefusal = Exclude<CausticOutcome, { readonly status: 'published' }>;
+
+export type OpenCausticContinuationResult =
+	| { readonly ok: true; readonly continuation: CausticContinuation }
+	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
+
+const LUMA = [0.2126, 0.7152, 0.0722] as const;
+const yieldTask = yieldCooperative;
+
+function epochKeyOf(epoch: Epoch): string {
+	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+}
+
+function rangesKey(ranges: readonly Ws6MilestoneRange[]): string {
+	return JSON.stringify(
+		[...ranges]
+			.map((r) => [r.sourceId, r.replicateIndex, r.firstOrdinal, r.count] as const)
+			.sort((a, b) =>
+				a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1] || a[2] - b[2] || a[3] - b[3],
+			),
+	);
+}
+
+function fieldBytes(field: ReconstructedReceiverField): number {
+	let values = 0;
+	for (const id of field.cellIds) {
+		const cell = field.cells[id]!;
+		values += cell.combinedValues.length;
+		for (const source of Object.values(cell.perSource))
+			values += source.valuesBase.length + source.densityBase.length;
+	}
+	return values * 8;
+}
+
+function modeledTransferBytes(payload: CausticCandidatePayload): number {
+	const causticPatches = payload.readback.caustic.patches;
+	const patchArrayBytes = causticPatches
+		? causticPatches.incident.byteLength +
+			causticPatches.firstResponse.byteLength +
+			causticPatches.total.byteLength +
+			causticPatches.bounce.byteLength
+		: 0;
+	return (
+		payload.mesh.estimatedBytes +
+		fieldBytes(payload.field) * 2 +
+		payload.bindings.length * 512 +
+		patchArrayBytes +
+		payload.readback.combined.patches.exitance.byteLength +
+		payload.readback.combined.patches.bounce.byteLength
+	);
+}
+
+/**
+ * Open one production continuation. Admission, receiver geometry/domain and
+ * the persistent store are created once; no production root is traced until a
+ * milestone `runStep` is accepted.
+ */
+export async function openCausticContinuation(
+	input: OpenCausticContinuationInput,
+): Promise<OpenCausticContinuationResult> {
+	const { scene, d1, epoch, job, observers = {} } = input;
+	const budget: CausticBudget = { ...DEFAULT_CAUSTIC_BUDGET, ...(job.budget ?? {}) };
+	const route: CausticRoute = job.route ?? 'd1-coupled';
+	const modes: CausticModeSelection = selectCausticModes();
+	const timings: Record<string, number> = {};
+	const labels = new Set<string>();
+	if (route === 'studio-no-d1') {
+		labels.add('studio-no-d1');
+		labels.add('explicit-diffuse-route');
+	}
+	const sliceClock = createSliceClock({
+		softBudgetMs: Math.min(3, OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs),
+		watchdogMs: OPTICAL_FLOOR_POLICY.sliceWatchdogMs,
+		yieldTask,
+	});
+	sliceClock.endUnit();
+	const sharedCapacity = observers.capacity ?? null;
+	const relightTopK =
+		Number.isFinite(budget.relightTopK) && budget.relightTopK >= 1
+			? Math.floor(budget.relightTopK)
+			: DEFAULT_RELIGHT_TOP_K;
+	const geometryCache = receiverGeometryCache(scene, sharedCapacity ?? undefined);
+	const key = epochKeyOf(epoch);
+	const sourcesKey = job.sources.key;
+	const started = performance.now();
+	let phaseStart = started;
+	const phase = (name: string) => {
+		const now = performance.now();
+		timings[name] = now - phaseStart;
+		phaseStart = now;
+		observers.onPhase?.(name);
+	};
+	const halted = () => stopped() || !scene.current(epoch);
+	let stopped = input.stopped;
+	let released = false;
+	let continuationStopped = false;
+	let geometryKey: string | null = null;
+	let geometryReused = false;
+	let casters: readonly string[] = [];
+	let sourceIds: string[] = [];
+	let untransported: string[] = [];
+	let cellSizeM: number | null = null;
+	let roots = 0;
+	let slices = 0;
+	let detail: string | null = null;
+	let stagedReconstruction: CausticReconstructionReport | null = null;
+	let stagedVariability: CausticVariabilityReport | null = null;
+	let allocationReport: CausticAllocationReport | null = null;
+	let guideKey: string | null = null;
+	let retainedStatistics: readonly RetainedSourceMoment[] = [];
+
+	const lifecycleRelight = (): CausticLifecycleRelightReport => ({
+		mode: 'traced',
+		outcome: 'retention-unavailable',
+		transportFingerprint: null,
+		topK: relightTopK,
+		retainedChannels: [],
+		residualSources: [],
+		retainedBytes: 0,
+		retainedFieldBytes: 0,
+		retainedEntryId: null,
+		retainedRootsPerReplicate: null,
+		gains: {},
+		statisticsRecomputed: false,
+		forwardSkipped: false,
+		missReason: 'no-relight-store',
+		retainedMomentBytes: plainDataAccountedBytes(retainedStatistics),
+		recomputeCostMs: 0,
+	});
+	const report = (
+		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> = {},
+	): CausticReport => ({
+		version: CAUSTIC_PRODUCER_VERSION,
+		route,
+		lifecycle: {
+			route,
+			receiverGeometryKey: geometryKey,
+			receiverGeometryReused: geometryReused,
+			receiverGeometryCache: geometryCache.stats() as ReceiverGeometryCacheStats,
+			relight: lifecycleRelight(),
+		},
+		modes,
+		casters,
+		sources: sourceIds,
+		untransported,
+		cellSizeM,
+		roots,
+		slices,
+		timingsMs: { ...timings, total: performance.now() - started },
+		memory: extra.memory ?? null,
+		variability: extra.variability ?? stagedVariability,
+		reconstruction: extra.reconstruction ?? stagedReconstruction,
+		allocation: allocationReport,
+		guideKey,
+		sliceTelemetry: sliceClock.finish(),
+		labels: [...labels].sort(),
+		detail,
+	});
+	const refuse = (
+		status: 'absent' | 'withheld',
+		reason: string,
+		message?: string,
+	): CausticContinuationRefusal => {
+		labels.add(reason);
+		if (message) detail = message;
+		return { status, epoch, sourcesKey, reason, report: report() };
+	};
+	const cancelled = (): CausticContinuationRefusal => ({
+		status: scene.current(epoch) ? 'cancelled' : 'superseded',
+		epoch,
+		reason: scene.current(epoch) ? 'cancelled' : 'obsolete-acceptance',
+	});
+
+	const planCheck = verifyWs6ProductionPlan(input.plan);
+	if (!planCheck.ok)
+		return {
+			ok: false,
+			outcome: refuse('withheld', 'ws6-continuation-invalid-plan', planCheck.issues.join(',')),
+		};
+	const plan = input.plan;
+	if (
+		!input.continuationId ||
+		!input.physicalKey ||
+		!input.realizationKey ||
+		!input.epochKey ||
+		!input.captureKey
+	)
+		return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-identity') };
+	if (input.epochKey !== epochKeyOf(epoch))
+		return { ok: false, outcome: refuse('withheld', 'ws6-continuation-epoch-mismatch') };
+	if (plan.replicateCount !== budget.replicates)
+		return {
+			ok: false,
+			outcome: refuse(
+				'withheld',
+				'ws6-continuation-replicate-mismatch',
+				`plan replicates ${plan.replicateCount} != budget replicates ${budget.replicates}`,
+			),
+		};
+	if (!scene.current(epoch)) return { ok: false, outcome: cancelled() };
+	if (halted()) return { ok: false, outcome: cancelled() };
+	geometryCache.invalidateStaleEpoch(key);
+	const shading = new Map(job.shading);
+	const patchSizeM = job.options.patch ?? 0.5;
+	const snapshot: AcceptedSnapshot = buildProducerSnapshot(scene, epoch, job.revision);
+	const snapshotKey = acceptedSnapshotKey(snapshot);
+	const sceneDigest = receiverGeometrySceneDigest(scene);
+	const geometryDependencies = {
+		epoch: key,
+		sceneDigest,
+		patchSizeM,
+		cellSizeM: budget.cellSizeM,
+		maxLeaves: budget.maxLeaves,
+	};
+	const requestedGeometryKey = receiverGeometryKey(geometryDependencies);
+
+	// 1 · Admission.
+	const scan = scanCausticCasters(scene, shading);
+	if (scan.kind === 'none') return { ok: false, outcome: refuse('absent', 'no-caustic-caster') };
+	if (scan.kind === 'dielectric') {
+		labels.add('dielectric-caster-conditional');
+		return { ok: false, outcome: refuse('withheld', 'ordinary-partition-unqualified') };
+	}
+	casters = scan.casters;
+	const { candidates, untransported: skipped } = causticSourceCandidates(job.sources);
+	untransported = skipped;
+	for (const id of skipped) labels.add(`untransported-${id}`);
+	const admission = admitForwardSources(candidates);
+	for (const withheld of admission.withheldSources)
+		labels.add(`source-withheld:${withheld.reason}`);
+	const admitted = admission.admitted.filter((s) => s.storedGain > 0);
+	sourceIds = admitted.map((s) => s.sourceId);
+	if (admitted.length === 0) {
+		return { ok: false, outcome: refuse('absent', 'no-transported-source') };
+	}
+	const admittedSet = new Set(sourceIds);
+	if (
+		plan.sources.length !== sourceIds.length ||
+		plan.sources.some((source) => !admittedSet.has(source.sourceId))
+	)
+		return {
+			ok: false,
+			outcome: refuse(
+				'withheld',
+				'ws6-continuation-plan-source-mismatch',
+				`plan sources ${plan.sources.map((s) => s.sourceId).join(',')} != admitted ${sourceIds.join(',')}`,
+			),
+		};
+	if (admitted.some((source) => !(plan.sources.find((s) => s.sourceId === source.sourceId)!.targetPerReplicate > 0)))
+		return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-plan') };
+	phase('admission');
+	if (halted()) return { ok: false, outcome: cancelled() };
+	await yieldTask();
+	if (halted()) return { ok: false, outcome: cancelled() };
+
+	// 2 · Receivers on real V1 charts, coarsened under the leaf budget.
+	let built: Extract<V1ReceiverGeometryResult, { ok: true }> | null = null;
+	let store: RawMeasureStore | null = null;
+	let storeOwned: RawMeasureStore | null = null;
+	let ownership: ReturnType<typeof createOwnershipLedger> | null = null;
+	let capacity: OpticalCapacity | null = sharedCapacity;
+	let timelineLease: CapacityTimelineLease | null = null;
+	const releaseStore = () => {
+		if (store && !store.isReleased()) store.release();
+		store = null;
+	};
+	const release = () => {
+		if (released) return;
+		released = true;
+		continuationStopped = true;
+		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
+		releaseStore();
+		geometryCache.pin(false);
+		if (timelineLease && !timelineLease.released()) timelineLease.release();
+		timelineLease = null;
+		if (!acquired || !observers.onReleased) return;
+		const ledger = ownership?.getStatus();
+		const held = capacity?.stats();
+		observers.onReleased({
+			storeReleased: storeOwned === null || storeOwned.isReleased(),
+			ledgerReservations: ledger?.activeReservationCount ?? 0,
+			ledgerResidentHoldings: ledger?.residentHoldingCount ?? 0,
+			ledgerRetainedHoldings: ledger?.retainedHoldingCount ?? 0,
+			capacityUsedCpuBytes: held?.used.cpu ?? 0,
+			capacityLeases: held?.leases ?? 0,
+		});
+	};
+	const failOpen = (outcome: CausticContinuationRefusal): OpenCausticContinuationResult => {
+		release();
+		return { ok: false, outcome };
+	};
+	try {
+		const cached = geometryCache.lookup(geometryDependencies);
+		if (sharedCapacity) {
+			const preflightLeaves = cached
+				? cached.built.mesh.leafCount
+				: Math.min(budget.maxLeaves, Math.max(64, scene.occurrences.size * 128));
+			const preflightReceiverBytes = cached
+				? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
+				: preflightLeaves * 768;
+			const preflightStoreBytes = preflightLeaves * budget.replicates * admitted.length * 2 * 3 * 8;
+			const preflightCgScratch = 11 * preflightLeaves * 8;
+			const preflightFieldBytes = preflightLeaves * 3 * 8 * 2;
+			const timelinePhases: CapacityTimelinePhase[] = [
+				{
+					name: 'receivers',
+					bytes: { gpu: 0, cpu: preflightReceiverBytes },
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'forward',
+					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'reconstruction',
+					bytes: {
+						gpu: 0,
+						cpu:
+							preflightReceiverBytes + preflightStoreBytes + preflightCgScratch + preflightFieldBytes,
+					},
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'rhs',
+					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'coupled-d1',
+					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+					residencyClass: 'job-scratch',
+				},
+				{
+					name: 'atomic-swap',
+					bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
+					residencyClass: 'committed-optical',
+				},
+			];
+			const timelineAdmission = sharedCapacity.admitTimeline('g4-caustic-producer', timelinePhases);
+			if (!timelineAdmission.ok) {
+				labels.add('capacity-admission-refused');
+				return failOpen(
+					refuse(
+						'withheld',
+						'capacity-admission-refused',
+						`phase=${timelineAdmission.refusal.phase} domain=${timelineAdmission.refusal.domain} deficit=${timelineAdmission.refusal.deficitBytes}B`,
+					),
+				);
+			}
+			timelineLease = timelineAdmission.lease;
+		}
+		if (cached) {
+			built = cached.built;
+			geometryKey = cached.key;
+			geometryReused = true;
+			cellSizeM = cached.resolvedCellSizeM;
+			if (cached.coarsened) labels.add('receiver-coarsened');
+		} else {
+			for (let size = budget.cellSizeM; size <= patchSizeM * (1 + 1e-9); size *= 2) {
+				sliceClock.beginUnit('receiver-geometry');
+				const attempt = await buildV1ReceiverGeometryCooperative(
+					{
+						scene,
+						partitionGeneration: `g4-6a:${key}:${size}`,
+						coverageRevision: snapshot.coverage.revision,
+						contactRevision: snapshot.coverage.contactRevision,
+						patchSizeM,
+						cellSizeM: size,
+						maxLeaves: budget.maxLeaves,
+					},
+					sliceClock,
+					halted,
+				);
+				sliceClock.endUnit();
+				if (!attempt.ok && attempt.reason === 'cancelled') return failOpen(cancelled());
+				if (attempt.ok) {
+					const stored = geometryCache.store(geometryDependencies, attempt, size);
+					built = stored.built;
+					geometryKey = stored.key;
+					geometryReused = false;
+					cellSizeM = size;
+					if (stored.coarsened) labels.add('receiver-coarsened');
+					break;
+				}
+				if (attempt.reason !== 'receiver-leaf-budget-exceeded')
+					return failOpen(refuse('withheld', `receiver-${attempt.reason}`));
+				labels.add('receiver-coarsened');
+				await yieldTask();
+				if (halted()) return failOpen(cancelled());
+			}
+		}
+		if (!built) return failOpen(refuse('withheld', 'receiver-leaf-budget-exceeded'));
+		await yieldTask();
+		if (halted()) return failOpen(cancelled());
+		const { mesh, patchBindings, leafPatchKeys } = built;
+		geometryCache.pin(true);
+		const receiverMeshBytes = mesh.estimatedBytes;
+		const receiverWrapperBytes = built.wrapperAccountedBytes;
+		const receiverAccountedBytes = built.accountedBytes;
+		const leaves = mesh.cells.filter((cell) => cell.isLeaf);
+		if (timelineLease && sharedCapacity) {
+			const incrementalReceiverBytes = Math.max(
+				0,
+				receiverAccountedBytes - geometryCache.chargedBytes(),
+			);
+			const exactStoreBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			const exactCgScratch = 11 * leaves.length * 8;
+			const exactFieldBytes = leaves.length * 3 * 8 * 2;
+			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
+			const exactPeak =
+				incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
+			const exactForward = incrementalReceiverBytes + exactStoreBytes;
+			const exactPhaseTable = [
+				{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } },
+				{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak } },
+				{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
+				{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
+				{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
+			];
+			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak }, { phaseTable: exactPhaseTable })) {
+				labels.add('capacity-admission-refused');
+				const refusal = sharedCapacity.stats().lastRefusal;
+				return failOpen(
+					refuse(
+						'withheld',
+						'capacity-admission-refused',
+						refusal
+							? `phase=true-up domain=${refusal.domain} deficit=${refusal.deficitBytes}B`
+							: `phase=true-up domain=cpu required=${exactPeak}B`,
+					),
+				);
+			}
+			timelineLease.advancePhase('forward');
+		}
+		const supportRegistration = getRegisteredReceiverMeshSupport(mesh);
+		if (supportRegistration && supportRegistration.indexes.length > 0)
+			labels.add('ws6-support-index');
+		for (const diagnostic of supportRegistration?.diagnostics ?? [])
+			labels.add(`ws6-support-${diagnostic.reason}`);
+		const domain = createAcceptedDomain(
+			snapshot,
+			{
+				identityVersion: 1,
+				partitionGeneration: mesh.partitionGeneration,
+				snapshotKey,
+				coverageRevision: snapshot.coverage.revision,
+				contactRevision: snapshot.coverage.contactRevision,
+				leaves: leaves.map((cell) => ({
+					leafId: cell.cellId,
+					domainKey: cell.domainKey,
+					occurrencePath: cell.occurrencePath,
+					meshRevision: cell.meshRevision,
+					side: cell.side,
+					component: cell.component,
+					chart: cell.chart,
+					bounds: cell.bounds,
+					geometricAreaM2: cell.geometricAreaM2,
+					coveredAreaM2: cell.coveredAreaM2,
+					supportErrorM2: cell.supportErrorM2,
+					coverageStatus: cell.coverageStatus,
+				})),
+			},
+			supportRegistration && supportRegistration.indexes.length > 0
+				? { supportIndexes: supportRegistration.indexes }
+				: undefined,
+		);
+		const resolveSurfaceAddress = admitForwardSurfaceResolver({
+			coverageRevision: snapshot.coverage.revision,
+			default: { kind: 'excluded', reason: 'non-receiver-surface' },
+			rules: planarResolverRulesLocal(mesh, patchBindings),
+		});
+		phase('receivers');
+		if (halted()) return failOpen(cancelled());
+		await yieldTask();
+		if (halted()) return failOpen(cancelled());
+
+		// 3 · Freeze plans from the WS6 production plan and allocate the store.
+		const ceilings = {
+			cpu: sharedCapacity
+				? Math.min(sharedCapacity.limits().cpu, budget.cpuBytes)
+				: budget.cpuBytes,
+			gpu: 0,
+		};
+		ownership = createOwnershipLedger(snapshot, ceilings);
+		const aperture = computeOpticalSceneAperture(scene);
+		const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
+		const rectEmitters = job.sources.lights.flatMap((l) =>
+			l.kind === 'rect' ? [l.emitter] : [],
+		);
+		const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
+		const guide = createProducerLaunchGuide({
+			scene,
+			casters,
+			supportKey: mesh.partitionGeneration,
+		});
+		let guideApplied = false;
+		const guideForSource = (source: ForwardTransportContext['source']): LaunchGuide | undefined => {
+			if (!guide) return undefined;
+			if (source.kind === 'point') {
+				guideApplied = true;
+				return guide;
+			}
+			if (source.kind === 'distant' || source.kind === 'sky') {
+				const issues = validateLaunchGuideForAperture(guide, {
+					center: aperture.center,
+					radius: aperture.radius,
+					launchDistance: aperture.launchDistance,
+				});
+				if (issues.length === 0) {
+					guideApplied = true;
+					return guide;
+				}
+			}
+			return undefined;
+		};
+		const recipes: ProducerGuideRecipe[] = admitted.map((source) => {
+			const launchGuide = guideForSource(source);
+			const recipe = deriveForwardProducerRecipe({
+				source,
+				aperture,
+				scene,
+				shading,
+				resolveSurfaceAddress,
+				...(launchGuide ? { launchGuide } : {}),
+				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+				...(rectEmitters.length ? { rectEmitters } : {}),
+				spectral: { mode: 'rgb-control' },
+				limits,
+			});
+			return { source, recipe, launchGuide };
+		});
+		if (guide && guideApplied) {
+			guideKey = guide.key;
+			labels.add('ws6-launch-guide');
+		} else labels.add('ws6-launch-guide-unavailable');
+		const makeTransport = (
+			source: ForwardTransportContext['source'],
+			planInput: SamplingPlan,
+			launchGuide: LaunchGuide | undefined,
+		): ForwardTransportContext => ({
+			scene,
+			domain,
+			plan: planInput,
+			source,
+			aperture,
+			shading,
+			...(launchGuide ? { launchGuide } : {}),
+			...(rectEmitters.length ? { rectEmitters } : {}),
+			...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+			coverageRevision: snapshot.coverage.revision,
+			expectedPartitionGeneration: mesh.partitionGeneration,
+			resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control' },
+			limits,
+		});
+		const plannedPerReplicate: Record<string, number> = {};
+		const contexts = recipes.map(({ source, recipe, launchGuide }) => {
+			const planSource = plan.sources.find((s) => s.sourceId === source.sourceId)!;
+			plannedPerReplicate[source.sourceId] = planSource.targetPerReplicate;
+			const samplingPlan = planForSource(
+				snapshotKey,
+				source,
+				recipe,
+				{ replicates: plan.replicateCount, rootsPerReplicate: planSource.targetPerReplicate },
+				designEpoch,
+			);
+			return { source, plan: samplingPlan, launchGuide };
+		});
+		const allocationSources: CausticAllocationSourceReport[] = plan.sources.map((ps) => ({
+			sourceId: ps.sourceId,
+			allocatedRoots: ps.targetRoots,
+			actualRootsPerReplicate: ps.targetPerReplicate,
+			budgetCapped: false,
+			sparse: ps.sparse,
+			unresolvedFlags: ps.unresolvedFlags,
+		}));
+		allocationReport = {
+			status: 'allocated',
+			reason: null,
+			planKey: plan.planKey,
+			pilotReplicates: 0,
+			pilotRootsPerReplicate: 0,
+			sources: allocationSources.sort((a, b) =>
+				a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
+			),
+			unresolvedFlags: [...plan.unresolvedFlags],
+			budgetCapped: false,
+		};
+		labels.add('ws6-allocation');
+		labels.add('ws6-milestone-continuation');
+		store = createRawMeasureStore({
+			domain,
+			ownership,
+			basisLayout: CAUSTIC_BASIS,
+			plans: contexts.map((c) => c.plan),
+		});
+		storeOwned = store;
+
+		phase('forward');
+		if (halted()) return failOpen(cancelled());
+
+		// Mutable continuation state.
+		const sealedBySourceMutable: Record<string, number[]> = Object.fromEntries(
+			plan.sources.map((s) => [s.sourceId, new Array<number>(plan.replicateCount).fill(0)]),
+		);
+		const sealedRangesMutable: Ws6MilestoneRange[] = [];
+		let stepDone = 0;
+		let terminal = false;
+		let currentD1Id = input.id;
+
+		const traceRange = async (
+			contextIndex: number,
+			replicateId: string,
+			firstOrdinal: number,
+			count: number,
+		): Promise<{ status: 'ok' } | { status: 'outcome'; outcome: CausticOutcome }> => {
+			const context = contexts[contextIndex]!;
+			const transport = makeTransport(context.source, context.plan, context.launchGuide);
+			let adaptiveSlice = Math.min(16, Math.max(1, budget.sliceRoots));
+			for (let offset = 0; offset < count; ) {
+				if (halted()) return { status: 'outcome', outcome: cancelled() };
+				const sliceCount = Math.min(adaptiveSlice, count - offset);
+				const first = firstOrdinal + offset;
+				const sliceStarted = performance.now();
+				sliceClock.beginUnit('forward-transport');
+				const bounds = computeForwardRangeMemoryBoundsForStore({
+					store: store!,
+					transport,
+					replicateId,
+					count: sliceCount,
+				});
+				const exec = executeForwardRange({
+					transport,
+					ownership: ownership!,
+					store: store!,
+					snapshot,
+					replicateId,
+					firstOrdinal: first,
+					count: sliceCount,
+					attemptId: `${input.id}:${context.source.sourceId}:${replicateId}:${first}`,
+					memory: {
+						stagingCpuBytes: bounds.minStagingCpuBytes,
+						retainedCpuBytes: bounds.minRetainedCpuBytes,
+						ceilings,
+						headroomBytes: 0,
+						sharedHeadroomOwner: 'g4-ledger',
+					},
+					shouldCancel: () => halted(),
+				});
+				const sliceElapsed = performance.now() - sliceStarted;
+				sliceClock.endUnit();
+				const maxAdaptiveSlice = Math.min(16, Math.max(4, budget.sliceRoots));
+				if (sliceElapsed > 4 && adaptiveSlice > 4)
+					adaptiveSlice = Math.max(4, Math.floor(adaptiveSlice / 2));
+				else if (sliceElapsed < 2 && adaptiveSlice < maxAdaptiveSlice)
+					adaptiveSlice = Math.min(maxAdaptiveSlice, adaptiveSlice * 2);
+				if (exec.status === 'cancelled') return { status: 'outcome', outcome: cancelled() };
+				if (exec.status !== 'committed') {
+					labels.add(`forward-${exec.status}`);
+					for (const label of exec.labels) labels.add(label);
+					return {
+						status: 'outcome',
+						outcome: refuse('withheld', `forward-${exec.status}`, exec.reason),
+					};
+				}
+				for (const label of exec.labels) labels.add(label);
+				offset += sliceCount;
+				roots += sliceCount;
+				slices += 1;
+				observers.onSlice?.(context.source.sourceId, Number(replicateId.slice(1)), sliceCount);
+				await yieldTask();
+			}
+			return { status: 'ok' };
+		};
+
+		const executeStep = async (holdScratch: boolean): Promise<CausticOutcome> => {
+			timelineLease?.advancePhase('reconstruction');
+			const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
+			const live = store!;
+			const reader: RawMeasureReader = {
+				generation: live.getGeneration(),
+				residentHoldingId: null,
+				isReleased: () => live.isReleased(),
+				release: () => live.release(),
+				getCommittedCounts: () => live.getCommittedCounts(),
+				deriveReplayMetadata: (sourceId) => live.deriveReplayMetadata(sourceId),
+				readRawMeasure: (request) => live.readRawMeasure(request),
+				readDomainIntegral: (request) => live.readDomainIntegral(request),
+			};
+			sliceClock.beginUnit('raw-field');
+			const raw = await resolveRawReceiverFieldFromReaderCooperative(
+				{
+					reader,
+					mesh,
+					functional: { kind: 'basis-channels' },
+					sourceFilter: null,
+					gains,
+					expectedPartitionGeneration: mesh.partitionGeneration,
+				},
+				sliceClock,
+				halted,
+			);
+			sliceClock.endUnit();
+			if (!raw.ok && raw.reason === 'cancelled') return cancelled();
+			if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
+			const committed = live.getCommittedCounts();
+			const committedBySource: Record<string, number[]> = {};
+			for (const source of admitted) {
+				committedBySource[source.sourceId] = committed.bySourceReplicate
+					.filter((entry) => entry.sourceId === source.sourceId)
+					.sort((a, b) => (a.replicateId < b.replicateId ? -1 : a.replicateId > b.replicateId ? 1 : 0))
+					.map((entry) => entry.roots);
+			}
+			sliceClock.beginUnit('ws6-reconstruction');
+			const reconstructed = buildWs6ReconstructedField({
+				mesh,
+				raw: raw.field,
+				committedBySource,
+				sourceIds: admitted.map((source) => source.sourceId),
+			});
+			sliceClock.endUnit();
+			if (!reconstructed.ok) {
+				labels.add(reconstructed.label);
+				labels.add('ws6-reconstruction-failed');
+				return refuse(
+					'withheld',
+					`ws6-reconstruction-${reconstructed.reason}`,
+					reconstructed.message,
+				);
+			}
+			const field = reconstructed.field;
+			const reconstruction = reconstructed.report;
+			stagedReconstruction = reconstruction;
+			await yieldTask();
+			if (halted()) return cancelled();
+			const retainedMoments: RetainedSourceMoment[] = [];
+			for (const source of admitted) {
+				const fluxVec: [number, number, number] = [0, 0, 0];
+				const covarianceSum = [
+					[0, 0, 0],
+					[0, 0, 0],
+					[0, 0, 0],
+				];
+				let covarianceOkAny = false;
+				let estimator: string | null = null;
+				let samplingLaw: string | null = null;
+				let rootsStat = 0;
+				let baseGain = 1;
+				for (const domainKey of domain.listDomainKeys()) {
+					const integral = live.readDomainIntegral({
+						domainKey,
+						expectedPartitionGeneration: mesh.partitionGeneration,
+						functional: { kind: 'basis-channels' },
+						sourceFilter: [source.sourceId],
+						gains: { [source.sourceId]: 1 },
+					});
+					if (integral.status !== 'measured' && integral.status !== 'provisional') continue;
+					const contribution = integral.sourceContributions[0];
+					if (!contribution) continue;
+					rootsStat = Math.max(rootsStat, contribution.roots);
+					baseGain = contribution.baseGain;
+					for (let c = 0; c < 3; c++)
+						fluxVec[c] = fluxVec[c]! + (contribution.integratedFluxBase[c] ?? 0);
+					const covariance = contribution.integratedCovarianceBase;
+					if (covariance.ok) {
+						covarianceOkAny = true;
+						estimator = covariance.estimator;
+						samplingLaw = covariance.samplingLawKind;
+						for (let i = 0; i < 3; i++)
+							for (let j = 0; j < 3; j++)
+								covarianceSum[i]![j] = covarianceSum[i]![j]! + covariance.fullMatrix[i]![j]!;
+					}
+				}
+				retainedMoments.push({
+					sourceId: source.sourceId,
+					roots: rootsStat,
+					baseGain,
+					integratedFluxBase: fluxVec,
+					integratedCovarianceBase: covarianceOkAny ? covarianceSum : null,
+					covarianceEstimator: estimator,
+					covarianceSamplingLaw: samplingLaw,
+				});
+			}
+			const tracedRootsPerReplicate = [
+				...new Set(admitted.map((source) => plannedPerReplicate[source.sourceId]!)),
+			];
+			const recomputedVariability = variabilityFromRetainedStatistics(retainedMoments, {
+				replicates: budget.replicates,
+				rootsPerReplicate:
+					tracedRootsPerReplicate.length === 1
+						? tracedRootsPerReplicate[0]!
+						: budget.rootsPerReplicate,
+			});
+			if (!recomputedVariability) return refuse('withheld', 'variability-invalid-gains');
+			const variability = recomputedVariability;
+			stagedVariability = variability;
+			retainedStatistics = retainedMoments;
+			const ledger = ownership!.getStatus();
+			const storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			timelineLease?.advancePhase('rhs');
+			phase('reconstruction');
+			if (halted()) return cancelled();
+			await yieldTask();
+			if (halted()) return cancelled();
+
+			// 5 · Coupling (D1-coupled) or explicit studio/no-D1 readback.
+			const reflectanceByDrawable = new Map(job.reflectance);
+			const reflectance = new Map<string, { rho: Rgb }>();
+			for (const occurrence of scene.occurrences.values())
+				for (const material of occurrence.materials) {
+					const entry = material?.drawableId ? reflectanceByDrawable.get(material.drawableId) : null;
+					if (material && entry) reflectance.set(material.id, { rho: [...entry.rho] as Rgb });
+				}
+			const identity: DiffuseCausticIdentity = {
+				snapshotKey,
+				partitionGeneration: mesh.partitionGeneration,
+				coverageRevision: mesh.coverageRevision,
+				contactRevision: mesh.contactRevision,
+				basisKey: basisLayoutKey(CAUSTIC_BASIS),
+			};
+			let readback: CausticWorldLabReadback;
+			let combined: DiffuseResult | null = null;
+			let rhsResidentBytes = 0;
+			let capacityPeakCpuBytes = 0;
+			if (route === 'studio-no-d1') {
+				const studioReadback = buildStudioWorldReadback({
+					field,
+					mesh,
+					bindings: patchBindings,
+					leafPatchKeys,
+					reflectance,
+					identity,
+					labels: [...labels],
+				});
+				if (!studioReadback.ok)
+					return refuse('withheld', `readback-${studioReadback.reason}`, studioReadback.message);
+				readback = studioReadback.readback;
+				phase('studio-readback');
+				if (halted()) return cancelled();
+			} else {
+				if (d1.waitUntilIdle) {
+					const ready = await d1.waitUntilIdle(halted);
+					if (!ready || halted()) return cancelled();
+				} else {
+					while (d1.busy()) {
+						if (halted()) return cancelled();
+						await yieldTask();
+					}
+				}
+				if (!d1.closure(epoch, sourcesKey)) {
+					if (halted()) return cancelled();
+					return { status: 'superseded', epoch, reason: 'd1-unsettled' };
+				}
+				const set = d1.patches(epoch, sourcesKey);
+				if (!set) return { status: 'superseded', epoch, reason: 'd1-superseded' };
+				sliceClock.beginUnit('rhs');
+				const rhs = await buildCausticQOnlyRhsCooperative(
+					{
+						mesh,
+						field,
+						set,
+						bindings: patchBindings,
+						reflectance: reflectance as ReflectanceTable,
+						identity,
+						expected: identity,
+						expectedChannelUnits: ['rgb', 'rgb', 'rgb'],
+						sourceUnits: snapshot.units.source,
+						expectedSourceUnits: snapshot.units.source,
+						isLive: () => ({ live: !halted(), reason: 'superseded' }),
+					},
+					sliceClock,
+					halted,
+				);
+				sliceClock.endUnit();
+				if (!rhs.ok && rhs.reason === 'cancelled') return cancelled();
+				if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
+				await yieldTask();
+				if (halted()) return cancelled();
+				if (!capacity) capacity = createOpticalCapacity({ cpu: budget.cpuBytes, gpu: 0 });
+				const resident = createCausticRhsResident({
+					capacity,
+					ownership: ownership!,
+					snapshot,
+					result: rhs,
+					capacityOwner: 'g4-caustic-rhs',
+				});
+				if (!resident.ok) return refuse('withheld', `rhs-${resident.reason}`, resident.message);
+				rhsResidentBytes = resident.resident.reservedBytes;
+				timelineLease?.advancePhase('coupled-d1');
+				phase('rhs');
+				let combinedOutcome: Awaited<ReturnType<CausticD1Host['run']>>;
+				try {
+					const request = causticRhsToDiffuseRequest(rhs, {
+						bytes: resident.resident.reservedBytes,
+						isLive: () => resident.resident.isLive(),
+					});
+					combinedOutcome = await d1.run(currentD1Id, epoch, {
+						options: job.options,
+						reflectance: job.reflectance,
+						sources: job.sources,
+						receivers: [],
+						gatherRays: 0,
+						patches: true,
+						caustic: request,
+					});
+				} finally {
+					resident.resident.release();
+				}
+				if (combinedOutcome.status !== 'published') {
+					if (halted()) return cancelled();
+					return { status: 'superseded', epoch, reason: 'd1-superseded' };
+				}
+				const combinedResult = combinedOutcome.result as unknown as DiffuseResult;
+				const ordinary = ordinaryBaselineResult(combinedOutcome.result);
+				if (!ordinary) {
+					if (combinedResult.caustic?.status === 'off')
+						return refuse('absent', combinedResult.caustic.reason ?? 'zero-caustic-rhs');
+					if (combinedResult.caustic?.status === 'withheld')
+						return refuse('withheld', combinedResult.caustic.reason ?? 'caustic-withheld');
+					return { status: 'superseded', epoch, reason: 'ordinary-baseline-unavailable' };
+				}
+				const coupled = buildCausticWorldReadback({
+					ordinary,
+					combined: combinedResult,
+					identity,
+				});
+				if (!coupled.ok) return refuse('withheld', `readback-${coupled.reason}`);
+				readback = coupled.readback;
+				combined = combinedResult;
+				capacityPeakCpuBytes = capacity.stats().peak.cpu;
+				phase('coupled-d1');
+				if (halted()) return cancelled();
+			}
+			if (timelineLease) {
+				if (holdScratch) {
+					timelineLease.advancePhase('forward');
+				} else {
+					timelineLease.commit(
+						{ gpu: 0, cpu: receiverAccountedBytes + fieldBytes(field) * 2 },
+						'committed-optical',
+					);
+					timelineLease.release();
+					timelineLease = null;
+				}
+			}
+			if (sharedCapacity)
+				capacityPeakCpuBytes = Math.max(capacityPeakCpuBytes, sharedCapacity.stats().peak.cpu);
+			const candidate: CausticCandidatePayload = {
+				readback,
+				field,
+				mesh,
+				bindings: patchBindings,
+			};
+			const memory: CausticMemoryReport = {
+				ledgerPeakLiveCpuBytes: ledger.peakLiveBytes.cpu,
+				ledgerPeakReservedCpuBytes: ledger.peakReservedBytes.cpu,
+				storeMomentBytes,
+				receiverLeaves: leaves.length,
+				receiverFaceLinks: mesh.faceLinks.length,
+				receiverMeshBytes,
+				receiverWrapperBytes,
+				receiverAccountedBytes,
+				graphAdjacencyBytes: 48 * mesh.faceLinks.length,
+				cgTemporaryBytes: 11 * leaves.length * 8,
+				fieldBytes: fieldBytes(field) * 2,
+				rhsResidentBytes,
+				d1RetainedBytes: combined?.work.memory?.retained ?? 0,
+				d1PeakBytes: combined?.work.memory?.peak ?? 0,
+				transferBytesModeled: modeledTransferBytes(candidate),
+				retainedChannels: 0,
+				retainedEntryBytes: 0,
+				retainedFieldSharedBytes: 0,
+				retainedResidualSources: 0,
+				relightForwardSkipped: false,
+				relightRecombinedCells: 0,
+				capacityPeakCpuBytes,
+				capacityCeilingCpuBytes: budget.cpuBytes,
+				denseQualificationMatrixBytes: 0,
+			};
+			if (combined && combined.quality !== 'qualified') labels.add(`d1-${combined.quality}`);
+			return {
+				status: 'published',
+				epoch,
+				sourcesKey,
+				candidate,
+				identity,
+				reflectance: [...reflectance],
+				casterKey: casters.join('|'),
+				maxCasterRoughness: scan.maxRoughness,
+				report: report({ memory, variability, reconstruction }),
+			};
+		};
+
+		const continuation: CausticContinuation = {
+			continuationId: input.continuationId,
+			planKey: plan.planKey,
+			physicalKey: input.physicalKey,
+			realizationKey: input.realizationKey,
+			epochKey: input.epochKey,
+			captureKey: input.captureKey,
+			get sealedRanges() {
+				return Object.freeze(sealedRangesMutable.map((r) => ({ ...r })));
+			},
+			get sealedBySource() {
+				return Object.freeze(
+					Object.fromEntries(
+						Object.entries(sealedBySourceMutable).map(([id, counts]) => [
+							id,
+							Object.freeze([...counts]),
+						]),
+					),
+				);
+			},
+			get released() {
+				return released;
+			},
+			async runStep(stepInput: CausticContinuationStepInput): Promise<CausticOutcome> {
+				const protocolFail = (reason: string, message: string): CausticOutcome => {
+					const outcome = refuse('withheld', `ws6-continuation-${reason}`, message);
+					release();
+					return outcome;
+				};
+				if (released)
+					return refuse(
+						'withheld',
+						'ws6-continuation-released',
+						'Continuation was released before this step.',
+					);
+				if (terminal)
+					return protocolFail('protocol-terminal-step', 'Continuation is already sealed.');
+				const milestone = plan.milestones[stepInput.step];
+				if (!milestone)
+					return protocolFail('protocol-step', `Unknown milestone step ${stepInput.step}.`);
+				if (stepInput.step !== stepDone)
+					return protocolFail(
+						'protocol-step',
+						`Expected step ${stepDone}, received ${stepInput.step}.`,
+					);
+				const lastStep = plan.milestones.length - 1;
+				if (stepInput.finalSeal !== (stepInput.step === lastStep))
+					return protocolFail('protocol-final-seal', 'finalSeal disagrees with the frozen plan.');
+				if (rangesKey(stepInput.ranges) !== rangesKey(milestone.ranges))
+					return protocolFail('protocol-ranges', 'Ranges do not match the declared milestone.');
+				// Validate exact contiguous prefixes and resulting cumulative totals.
+				const pendingBySource: Record<string, number[]> = {};
+				const seen = new Set<string>();
+				for (const range of stepInput.ranges) {
+					const context = contexts.find((c) => c.source.sourceId === range.sourceId);
+					if (!context)
+						return protocolFail('protocol-source', `Unknown plan source ${range.sourceId}.`);
+					const planSource = plan.sources.find((s) => s.sourceId === range.sourceId)!;
+					if (
+						!Number.isInteger(range.replicateIndex) ||
+						range.replicateIndex < 0 ||
+						range.replicateIndex >= plan.replicateCount
+					)
+						return protocolFail('protocol-replicate', 'Invalid replicate index.');
+					if (!Number.isSafeInteger(range.firstOrdinal) || range.firstOrdinal < 0)
+						return protocolFail('protocol-range', 'Invalid range first ordinal.');
+					if (!Number.isSafeInteger(range.count) || range.count <= 0)
+						return protocolFail('protocol-range', 'Range count must be a positive integer.');
+					const key = `${range.sourceId}:${range.replicateIndex}`;
+					if (seen.has(key)) return protocolFail('protocol-range', `Duplicate range ${key}.`);
+					seen.add(key);
+					const currentSealed = sealedBySourceMutable[range.sourceId]![range.replicateIndex]!;
+					if (range.firstOrdinal !== currentSealed)
+						return protocolFail(
+							'protocol-prefix',
+							`Range ${key} starts at ${range.firstOrdinal}, expected ${currentSealed}.`,
+						);
+					const nextTotal = currentSealed + range.count;
+					if (nextTotal > planSource.targetPerReplicate)
+						return protocolFail('protocol-target', `Range ${key} exceeds the frozen target.`);
+					if (!pendingBySource[range.sourceId])
+						pendingBySource[range.sourceId] = [
+							...sealedBySourceMutable[range.sourceId]!,
+						];
+					pendingBySource[range.sourceId]![range.replicateIndex] = nextTotal;
+				}
+				for (const planSource of plan.sources) {
+					const expected = stepInput.step >= planSource.milestones.length
+						? planSource.targetPerReplicate
+						: planSource.milestones[stepInput.step]!.cumulativePerReplicate;
+					const pending = pendingBySource[planSource.sourceId] ?? [
+						...sealedBySourceMutable[planSource.sourceId]!,
+					];
+					if (pending.some((count) => count !== expected))
+						return protocolFail(
+							'protocol-cumulative',
+							`Milestone ${stepInput.step} cumulative roots for ${planSource.sourceId} disagree with the plan.`,
+						);
+				}
+				stopped = () => continuationStopped || input.stopped() || stepInput.stopped?.() === true;
+				currentD1Id = stepInput.d1Id ?? input.id;
+				for (const range of stepInput.ranges) {
+					const contextIndex = contexts.findIndex(
+						(c) => c.source.sourceId === range.sourceId,
+					);
+					const traced = await traceRange(
+						contextIndex,
+						`r${range.replicateIndex}`,
+						range.firstOrdinal,
+						range.count,
+					);
+					if (traced.status === 'outcome') {
+						release();
+						return traced.outcome;
+					}
+				}
+				// The whole step traced: commit the sealed prefix bookkeeping.
+				for (const range of stepInput.ranges) {
+					sealedRangesMutable.push({ ...range });
+					sealedBySourceMutable[range.sourceId]![range.replicateIndex] =
+						range.firstOrdinal + range.count;
+				}
+				stepDone += 1;
+				phase('forward');
+				const outcome = await executeStep(!stepInput.finalSeal);
+				if (outcome.status !== 'published' || stepInput.finalSeal) {
+					if (stepInput.finalSeal && outcome.status === 'published') terminal = true;
+					release();
+				}
+				return outcome;
+			},
+			release(reason: string) {
+				void reason;
+				release();
+			},
+		};
+		return { ok: true, continuation };
+	} catch (error) {
+		release();
+		throw error;
+	}
+
+}
+
+type ChartRects = ForwardPlanarChart & { rects: [number, number, number, number][] };
+
+/** Group leaves by chart and declare one planar-chart rule per occurrence. */
+function planarResolverRulesLocal(
+	mesh: ReceiverMesh,
+	bindings: readonly V1PatchChartBinding[],
+): ForwardSurfaceResolverRule[] {
+	const frameByChart = new Map<string, V1PatchChartBinding>();
+	for (const binding of bindings)
+		if (!frameByChart.has(binding.chartKey)) frameByChart.set(binding.chartKey, binding);
+	const byPath = new Map<string, { domainKey: string; charts: Map<string, ChartRects> }>();
+	for (const cell of mesh.cells) {
+		if (!cell.isLeaf || cell.chart.kind !== 's1-chart') continue;
+		const binding = frameByChart.get(cell.chartKey);
+		if (!binding) continue;
+		let entry = byPath.get(cell.occurrencePath);
+		if (!entry) {
+			entry = { domainKey: cell.domainKey, charts: new Map() };
+			byPath.set(cell.occurrencePath, entry);
+		}
+		const key = `${cell.chart.chartId}|${cell.side}`;
+		let chart = entry.charts.get(key);
+		if (!chart) {
+			const f = binding.frame;
+			chart = {
+				chartId: cell.chart.chartId,
+				side: cell.side,
+				component: cell.component,
+				origin: [f.origin[0]!, f.origin[1]!, f.origin[2]!],
+				uAxis: [f.uAxis[0]!, f.uAxis[1]!, f.uAxis[2]!],
+				vAxis: [f.vAxis[0]!, f.vAxis[1]!, f.vAxis[2]!],
+				normal: [f.normal[0]!, f.normal[1]!, f.normal[2]!],
+				planeToleranceM: 1e-4,
+				rects: [],
+			};
+			entry.charts.set(key, chart);
+		}
+		chart.rects.push([cell.bounds.uMin, cell.bounds.uMax, cell.bounds.vMin, cell.bounds.vMax]);
+	}
+	return [...byPath]
+		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+		.map(([occurrencePath, entry]) => ({
+			match: { occurrencePath },
+			result: {
+				kind: 's1-planar-charts' as const,
+				domainKey: entry.domainKey,
+				charts: [...entry.charts.values()].map((chart) => ({
+					...chart,
+					rects: mergeRects(chart.rects),
+				})),
+			},
+		}));
+}

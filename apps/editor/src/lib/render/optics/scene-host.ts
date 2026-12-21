@@ -11,6 +11,17 @@
  */
 import { createDiffuseHost } from '../diffuse/host';
 import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
+import {
+	openCausticContinuation,
+	type CausticContinuation,
+} from '../g4/ws6-caustic-continuation';
+import type { Ws6MilestoneRange, Ws6ProductionPlan } from '../g4/ws6-allocation';
+import {
+	WS6_MILESTONE_REPLY_CONTRACT,
+	WS6_MILESTONE_REQUEST_CONTRACT,
+	type Ws6MilestoneReply,
+	type Ws6MilestoneRequest,
+} from '../g4/ws6-delivery';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
 import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
 import { createCausticRelightableStore } from '../g4/relightable-store';
@@ -18,6 +29,7 @@ import {
 	createCausticGenerationStore,
 	type CausticGenerationEvent,
 	type CausticResidentOutcome,
+	type CausticResidentPublished,
 } from '../g4/resident-generation';
 import { createTraceHost } from '../transport/host';
 import {
@@ -50,6 +62,9 @@ import {
 	SCENE_RECIPES,
 	type CausticGenerationInput,
 	type CausticInput,
+	type CausticMilestoneCandidate,
+	type CausticMilestoneInput,
+	type CausticMilestoneOutput,
 	type CausticNavigationInput,
 	type CausticStatusInput,
 	type CausticWorkerExit,
@@ -159,6 +174,25 @@ export function createSceneHost(
 	};
 	let causticRunning: CausticToken | null = null;
 	let causticResident = 0;
+	/** WS6: live single-continuation producer sessions keyed by continuation id. */
+	type ActiveContinuation = {
+		readonly continuationId: string;
+		readonly epoch: Epoch;
+		readonly plan: Ws6ProductionPlan;
+		readonly planKey: string;
+		readonly physicalKey: string;
+		readonly realizationKey: string;
+		readonly epochKey: string;
+		readonly captureKey: string;
+		readonly continuation: CausticContinuation;
+		step: number;
+		stopped: boolean;
+		stopReason: string | null;
+		busy: boolean;
+		token: CausticToken | null;
+	};
+	const activeContinuations = new Map<string, ActiveContinuation>();
+	const MAX_ACTIVE_CONTINUATIONS = 4;
 	/** Worker-side `produceCaustic` lifecycle telemetry (qualification; never behaviour). */
 	let causticActive: {
 		tokenId: number;
@@ -228,6 +262,7 @@ export function createSceneHost(
 		diffuse.interrupt();
 		trace.interrupt();
 		if (causticRunning) stopCausticToken(causticRunning);
+		releaseAllContinuations('snapshot-installed');
 		const result = scene.install(
 			{ ...content.update, meshes: [] },
 			{ keys: content.meshes.map((mesh) => mesh.key) },
@@ -331,6 +366,106 @@ export function createSceneHost(
 		}
 	}
 
+	function releaseEntry(entry: ActiveContinuation, reason: string): void {
+		if (activeContinuations.get(entry.continuationId) === entry)
+			activeContinuations.delete(entry.continuationId);
+		entry.stopped = true;
+		entry.token = null;
+		if (!entry.continuation.released) {
+			try {
+				entry.continuation.release(reason);
+			} catch {
+				// Releasing a continuation must not fail worker cleanup.
+			}
+		}
+	}
+
+	function requestStopContinuation(entry: ActiveContinuation, reason: string): void {
+		entry.stopped = true;
+		entry.stopReason = reason;
+		if (entry.token) {
+			stopCausticToken(entry.token);
+			diffuse.cancel(entry.token.id);
+		}
+		if (!entry.busy) releaseEntry(entry, reason);
+	}
+
+	function releaseAllContinuations(reason: string): void {
+		for (const entry of [...activeContinuations.values()]) requestStopContinuation(entry, reason);
+	}
+
+	function installPublishedOutcome(produced: Extract<CausticOutcome, { status: 'published' }>):
+		| { readonly ok: true; readonly published: CausticResidentPublished }
+		| {
+			readonly ok: false;
+			readonly outcome: Exclude<CausticResidentOutcome, { status: 'published' }>;
+		  } {
+		let effective = produced;
+		const retentionId = effective.candidate.retentionId;
+		const retentionPinned = retentionId !== undefined && relightStore.pinEntry(retentionId);
+		if (retentionId !== undefined && !retentionPinned) {
+			const {
+				retentionId: _detachedRetentionId,
+				retainedFieldBytes: _detachedSharedBytes,
+				...fullCandidate
+			} = effective.candidate;
+			effective = { ...effective, candidate: fullCandidate };
+		}
+		const installed = generations.installAtomic(effective, produced.epoch, { capacity });
+		if (!installed.ok) {
+			if (retentionPinned && retentionId !== undefined) relightStore.unpinEntry(retentionId);
+			return {
+				ok: false,
+				outcome: {
+					status: 'withheld',
+					epoch: effective.epoch,
+					sourcesKey: effective.sourcesKey,
+					reason: 'capacity-admission-refused',
+					report: {
+						...effective.report,
+						labels: [...effective.report.labels, 'capacity-admission-refused'].sort(),
+						detail: `phase=${installed.refusal.phase} domain=${installed.refusal.domain} deficit=${installed.refusal.deficitBytes}B`,
+					},
+				},
+			};
+		}
+		const descriptor = installed.descriptor;
+		if (retentionPinned && retentionId !== undefined) {
+			const attached = relightStore.attachGeneration(retentionId, descriptor.generationId);
+			relightStore.unpinEntry(retentionId);
+			if (!attached) {
+				generations.release(descriptor.generationId, 'retention-attachment-lost');
+				return {
+					ok: false,
+					outcome: {
+						status: 'withheld',
+						epoch: effective.epoch,
+						sourcesKey: effective.sourcesKey,
+						reason: 'retention-attachment-lost',
+						report: {
+							...effective.report,
+							labels: [...effective.report.labels, 'relight-retention-attachment-lost'].sort(),
+							detail: 'retained entry was not live at generation attachment',
+						},
+					},
+				};
+			}
+		}
+		return {
+			ok: true,
+			published: {
+				status: 'published',
+				epoch: effective.epoch,
+				sourcesKey: effective.sourcesKey,
+				generation: descriptor,
+				identity: effective.identity,
+				casterKey: effective.casterKey,
+				maxCasterRoughness: effective.maxCasterRoughness,
+				report: effective.report,
+			},
+		};
+	}
+
 	/**
 	 * G4 Stage 6a: the caustic producer shares this worker's scene and its one
 	 * D1 host. An install or a superseding D1 job stops it; its token's abort
@@ -339,6 +474,7 @@ export function createSceneHost(
 	async function causticProduct(context: BoundedProductContext): Promise<void> {
 		const { epoch, job, capacitySync } = input<CausticInput>(context);
 		syncExternalCapacity(capacitySync);
+		releaseAllContinuations('superseded');
 		const previous = causticRunning;
 		if (previous) {
 			stopCausticToken(previous);
@@ -436,76 +572,21 @@ export function createSceneHost(
 				// same-epoch updates, detaches old first on epoch changes, and keeps
 				// the committed generation charged in `committed-optical` after
 				// produceCaustic's scratch lease releases.
-				// Hold the retained entry across the admission→install→attach handoff.
-				// If it is no longer live, the candidate must charge the full field
-				// (clear the shared-byte deduction) instead of borrowing a dead lease.
-				const retentionId = produced.candidate.retentionId;
-				const retentionPinned = retentionId !== undefined && relightStore.pinEntry(retentionId);
-				if (retentionId !== undefined && !retentionPinned) {
-					const {
-						retentionId: _detachedRetentionId,
-						retainedFieldBytes: _detachedSharedBytes,
-						...fullCandidate
-					} = produced.candidate;
-					produced = { ...produced, candidate: fullCandidate };
-				}
-				const installed = generations.installAtomic(produced, epoch, { capacity });
+				const installed = installPublishedOutcome(produced);
 				if (!installed.ok) {
-					if (retentionPinned && retentionId !== undefined) relightStore.unpinEntry(retentionId);
-					outcome = {
-						status: 'withheld',
-						epoch: produced.epoch,
-						sourcesKey: produced.sourcesKey,
-						reason: 'capacity-admission-refused',
-						report: {
-							...produced.report,
-							labels: [...produced.report.labels, 'capacity-admission-refused'].sort(),
-							detail: `phase=${installed.refusal.phase} domain=${installed.refusal.domain} deficit=${installed.refusal.deficitBytes}B`,
-						},
-					};
-					emit(context, { outcome }, true);
+					emit(context, { outcome: installed.outcome }, true);
 					return;
 				}
-				const descriptor = installed.descriptor;
-				// Attach the live generation to the retained entry (shares the charged
-				// per-source arrays; the entry cannot be evicted until it releases).
-				if (retentionPinned && retentionId !== undefined) {
-					const attached = relightStore.attachGeneration(retentionId, descriptor.generationId);
-					relightStore.unpinEntry(retentionId);
-					if (!attached) {
-						generations.release(descriptor.generationId, 'retention-attachment-lost');
-						outcome = {
-							status: 'withheld',
-							epoch: produced.epoch,
-							sourcesKey: produced.sourcesKey,
-							reason: 'retention-attachment-lost',
-							report: {
-								...produced.report,
-								labels: [...produced.report.labels, 'relight-retention-attachment-lost'].sort(),
-								detail: 'retained entry was not live at generation attachment',
-							},
-						};
-						emit(context, { outcome }, true);
-						return;
-					}
-				}
+				const published = installed.published;
+				const descriptor = published.generation;
 				if (context.signal.aborted || token.stopped || !scene.current(epoch)) {
 					generations.release(descriptor.generationId, 'delivery-obsolete');
 					return;
 				}
-				outcome = {
-					status: 'published',
-					epoch: produced.epoch,
-					sourcesKey: produced.sourcesKey,
-					generation: descriptor,
-					identity: produced.identity,
-					casterKey: produced.casterKey,
-					maxCasterRoughness: produced.maxCasterRoughness,
-					report: produced.report,
-				};
+				outcome = published;
 				let delivered = false;
 				try {
-					delivered = emit(context, { outcome }, true);
+					delivered = emit(context, { outcome: published }, true);
 				} finally {
 					if (delivered) deliveredGenerations.set(token.id, descriptor.generationId);
 					else generations.release(descriptor.generationId, 'delivery-failed');
@@ -539,9 +620,374 @@ export function createSceneHost(
 		}
 	}
 
-	/** Explicit release of a generation by ID; late releases of replaced IDs are harmless. */
+	function milestoneEpochKey(epoch: Epoch): string {
+		return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+	}
+
+	function sealedForPlanStep(plan: Ws6ProductionPlan, step: number): Record<string, number[]> {
+		const result: Record<string, number[]> = {};
+		for (const source of plan.sources) {
+			let perReplicate = source.targetPerReplicate;
+			if (step < 0) perReplicate = 0;
+			else if (step < plan.milestones.length) {
+				const entry = plan.milestones[step]!.sources.find(
+					(candidate) => candidate.sourceId === source.sourceId,
+				);
+				if (entry) perReplicate = entry.cumulativePerReplicate;
+			}
+			result[source.sourceId] = new Array<number>(plan.replicateCount).fill(perReplicate);
+		}
+		return result;
+	}
+
+	function sealedRangesForPlanStep(
+		plan: Ws6ProductionPlan,
+		step: number,
+	): readonly Ws6MilestoneRange[] {
+		if (step < 0 || step >= plan.milestones.length) return [];
+		return plan.milestones[step]!.ranges.map((range) => ({ ...range }));
+	}
+
+	function withheldMilestoneReply(
+		request: Ws6MilestoneRequest,
+		plan: Ws6ProductionPlan,
+		reason: string,
+		detail?: string,
+	): Ws6MilestoneReply<CausticMilestoneCandidate> {
+		const flags: { failedPhysicalLaw?: boolean; invalidSolver?: boolean } = {};
+		if (reason.includes('failed-physical-law')) flags.failedPhysicalLaw = true;
+		if (reason.includes('invalid-solver')) flags.invalidSolver = true;
+		return {
+			contract: WS6_MILESTONE_REPLY_CONTRACT,
+			continuationId: request.continuationId,
+			tokenId: request.tokenId,
+			physicalKey: request.physicalKey,
+			realizationKey: request.realizationKey,
+			planKey: request.planKey,
+			epochKey: request.epochKey,
+			captureKey: request.captureKey,
+			step: request.step,
+			finalSeal: request.finalSeal,
+			sealedRanges: sealedRangesForPlanStep(plan, request.step),
+			sealedBySource: sealedForPlanStep(plan, request.step),
+			outcome: 'withheld',
+			...(Object.keys(flags).length > 0 ? { flags } : {}),
+			reason,
+			...(detail ? { detail } : {}),
+		};
+	}
+
+	/**
+	 * WS6-correct · one bounded milestone on the single live continuation. The
+	 * worker owns the persistent accumulation prefix between requests; only a
+	 * fully verified step installs a resident generation atomically.
+	 */
+	async function causticMilestoneProduct(context: BoundedProductContext): Promise<void> {
+		const requestInput = input<CausticMilestoneInput>(context);
+		const { epoch, job, request, plan, capacitySync } = requestInput;
+		syncExternalCapacity(capacitySync);
+		const id = context.token.id;
+		let reply: Ws6MilestoneReply<CausticMilestoneCandidate> | null = null;
+		let deliveredGenerationId: string | null = null;
+		if (
+			!plan ||
+			typeof plan !== 'object' ||
+			!request ||
+			typeof request !== 'object' ||
+			plan.planKey !== request.planKey
+		) {
+			if (!context.signal.aborted) emit(context, { reply: null } satisfies CausticMilestoneOutput, true);
+			return;
+		}
+		const protocolFailure = (reason: string, detail?: string) => {
+			reply = withheldMilestoneReply(request, plan, `ws6-protocol-${reason}`, detail);
+		};
+		if (
+			request.contract !== WS6_MILESTONE_REQUEST_CONTRACT ||
+			typeof request.continuationId !== 'string' ||
+			request.continuationId.length === 0 ||
+			!Number.isSafeInteger(request.step) ||
+			request.step < 0 ||
+			request.epochKey !== milestoneEpochKey(epoch) ||
+			typeof request.physicalKey !== 'string' ||
+			request.physicalKey.length === 0 ||
+			typeof request.realizationKey !== 'string' ||
+			request.realizationKey.length === 0 ||
+			typeof request.captureKey !== 'string' ||
+			request.captureKey.length === 0 ||
+			!Array.isArray(request.ranges)
+		) {
+			protocolFailure('invalid-request');
+			if (!context.signal.aborted) emit(context, { reply } satisfies CausticMilestoneOutput, true);
+			return;
+		}
+		if (!scene.current(epoch)) {
+			const existing = activeContinuations.get(request.continuationId);
+			if (existing) releaseEntry(existing, 'obsolete-acceptance');
+			if (!context.signal.aborted) emit(context, { reply: null } satisfies CausticMilestoneOutput, true);
+			return;
+		}
+		let entry = activeContinuations.get(request.continuationId);
+		if (entry) {
+			if (
+				entry.stopped ||
+				entry.busy ||
+				request.expectedContinuationId !== entry.continuationId ||
+				request.step !== entry.step ||
+				request.planKey !== entry.planKey ||
+				request.physicalKey !== entry.physicalKey ||
+				request.realizationKey !== entry.realizationKey ||
+				request.epochKey !== entry.epochKey ||
+				request.captureKey !== entry.captureKey ||
+				!sameEpoch(entry.epoch, epoch)
+			) {
+				releaseEntry(entry, 'protocol-mismatch');
+				protocolFailure('continuation-mismatch');
+				if (!context.signal.aborted) emit(context, { reply } satisfies CausticMilestoneOutput, true);
+				return;
+			}
+		} else {
+			if (request.step !== 0 || request.expectedContinuationId !== undefined) {
+				protocolFailure('missing-continuation');
+				if (!context.signal.aborted) emit(context, { reply } satisfies CausticMilestoneOutput, true);
+				return;
+			}
+			// One live continuation per producer: a new continuation supersedes
+			// any previous one before it traces roots.
+			for (const existing of [...activeContinuations.values()])
+				requestStopContinuation(existing, 'superseded');
+			if (activeContinuations.size >= MAX_ACTIVE_CONTINUATIONS) {
+				const oldest = activeContinuations.values().next().value as ActiveContinuation | undefined;
+				if (oldest) requestStopContinuation(oldest, 'continuation-limit');
+			}
+		}
+		const previous = causticRunning;
+		if (previous) {
+			stopCausticToken(previous);
+			diffuse.cancel(previous.id);
+		}
+		let settle!: () => void;
+		const token: CausticToken = {
+			id,
+			stopped: false,
+			stopObservedAtMs: null,
+			settled: new Promise<void>((resolve) => (settle = resolve)),
+		};
+		causticRunning = token;
+		causticResident += 1;
+		observers.onCausticResidency?.(causticResident);
+		const stop = () => {
+			stopCausticToken(token);
+			diffuse.cancel(token.id);
+		};
+		context.signal.addEventListener('abort', stop, { once: true });
+		let addedEntry = false;
+		let entryRef: ActiveContinuation | null = entry ?? null;
+		try {
+			if (previous) await previous.settled;
+			if (!context.signal.aborted && !token.stopped && scene.current(epoch)) {
+				if (!entry) {
+					const opened = await openCausticContinuation({
+						scene,
+						d1: diffuse,
+						id,
+						epoch,
+						job,
+						stopped: () =>
+							token.stopped || context.signal.aborted || entryRef?.stopped === true,
+						observers: { capacity, relightable: relightStore },
+						continuationId: request.continuationId,
+						plan,
+						physicalKey: request.physicalKey,
+						realizationKey: request.realizationKey,
+						epochKey: request.epochKey,
+						captureKey: request.captureKey,
+					});
+					if (!opened.ok) {
+						const outcome = opened.outcome;
+						if (outcome.status === 'cancelled' || outcome.status === 'superseded') reply = null;
+						else {
+							const detail = 'detail' in outcome ? outcome.detail : undefined;
+							const flags =
+								outcome.status === 'absent' || outcome.status === 'withheld'
+									? outcome.report.labels
+									: [];
+							reply = withheldMilestoneReply(request, plan, outcome.reason, detail);
+							if (flags.includes('failed-physical-law') || flags.includes('invalid-solver')) {
+								reply = {
+									...reply,
+									flags: {
+										...(flags.includes('failed-physical-law') ? { failedPhysicalLaw: true } : {}),
+										...(flags.includes('invalid-solver') ? { invalidSolver: true } : {}),
+									},
+								};
+							}
+						}
+					} else {
+						entry = {
+							continuationId: request.continuationId,
+							epoch,
+							plan,
+							planKey: plan.planKey,
+							physicalKey: request.physicalKey,
+							realizationKey: request.realizationKey,
+							epochKey: request.epochKey,
+							captureKey: request.captureKey,
+							continuation: opened.continuation,
+							step: 0,
+							stopped: false,
+							stopReason: null,
+							busy: false,
+							token: null,
+						};
+						activeContinuations.set(entry.continuationId, entry);
+						entryRef = entry;
+						addedEntry = true;
+					}
+				}
+				if (entry && reply === null) {
+					entry.busy = true;
+					entry.token = token;
+					let outcome: CausticOutcome;
+					try {
+						outcome = await entry.continuation.runStep({
+							step: request.step,
+							ranges: request.ranges,
+							finalSeal: request.finalSeal,
+							d1Id: token.id,
+							stopped: () => entry!.stopped || token.stopped || context.signal.aborted,
+						});
+					} catch (error) {
+						outcome = {
+							status: 'failed',
+							epoch,
+							reason: 'worker-caustic-error',
+							detail: error instanceof Error ? error.message : String(error),
+						};
+					}
+					entry.busy = false;
+					entry.token = null;
+					if (entry.stopped || token.stopped || context.signal.aborted) {
+						releaseEntry(entry, entry.stopReason ?? 'cancelled');
+						reply = null;
+					} else if (outcome.status === 'cancelled' || outcome.status === 'superseded') {
+						releaseEntry(entry, outcome.reason);
+						reply = null;
+					} else if (outcome.status === 'published') {
+						const sealedRanges = entry.continuation.sealedRanges;
+						const sealedBySource = entry.continuation.sealedBySource;
+						const installed = installPublishedOutcome(outcome);
+						if (!installed.ok) {
+							releaseEntry(entry, 'install-refused');
+							const detail = 'detail' in installed.outcome ? installed.outcome.detail : undefined;
+							reply = withheldMilestoneReply(request, plan, installed.outcome.reason, detail);
+						} else {
+							const published = installed.published;
+							reply = {
+								contract: WS6_MILESTONE_REPLY_CONTRACT,
+								continuationId: request.continuationId,
+								tokenId: request.tokenId,
+								physicalKey: request.physicalKey,
+								realizationKey: request.realizationKey,
+								planKey: request.planKey,
+								epochKey: request.epochKey,
+								captureKey: request.captureKey,
+								step: request.step,
+								finalSeal: request.finalSeal,
+								sealedRanges,
+								sealedBySource,
+								outcome: 'publication',
+								candidate: published,
+							};
+							deliveredGenerationId = published.generation.generationId;
+							if (request.finalSeal) releaseEntry(entry, 'sealed');
+							else entry.step = request.step + 1;
+						}
+					} else {
+						releaseEntry(entry, 'withheld');
+						const detail = 'detail' in outcome ? outcome.detail : undefined;
+						const reportLabels =
+							outcome.status === 'withheld' || outcome.status === 'absent'
+								? outcome.report.labels
+								: [];
+						reply = withheldMilestoneReply(request, plan, outcome.reason, detail);
+						if (reportLabels.includes('failed-physical-law') || reportLabels.includes('invalid-solver')) {
+							reply = {
+								...reply,
+								flags: {
+									...(reportLabels.includes('failed-physical-law') ? { failedPhysicalLaw: true } : {}),
+									...(reportLabels.includes('invalid-solver') ? { invalidSolver: true } : {}),
+								},
+							};
+						}
+					}
+				}
+			} else {
+				reply = null;
+				if (entry) releaseEntry(entry, 'cancelled');
+			}
+			if (!context.signal.aborted) {
+				if (deliveredGenerationId && (token.stopped || !scene.current(epoch))) {
+					generations.release(deliveredGenerationId, 'delivery-obsolete');
+					if (entryRef) releaseEntry(entryRef, 'delivery-obsolete');
+					deliveredGenerationId = null;
+					reply = null;
+				}
+				const delivered = emit(context, { reply } satisfies CausticMilestoneOutput, true);
+				if (deliveredGenerationId) {
+					if (delivered) deliveredGenerations.set(id, deliveredGenerationId);
+					else generations.release(deliveredGenerationId, 'delivery-failed');
+				}
+			}
+		} catch {
+			if (entryRef) releaseEntry(entryRef, 'worker-milestone-error');
+			if (deliveredGenerationId) generations.release(deliveredGenerationId, 'delivery-failed');
+			if (!context.signal.aborted)
+				emit(
+					context,
+					{
+						reply: withheldMilestoneReply(
+							request,
+							plan,
+							'worker-caustic-error',
+							'resident-install-failed',
+						),
+					} satisfies CausticMilestoneOutput,
+					true,
+				);
+		} finally {
+			context.signal.removeEventListener('abort', stop);
+			if (causticRunning === token) causticRunning = null;
+			causticResident -= 1;
+			observers.onCausticResidency?.(causticResident);
+			settle();
+			if (addedEntry && entryRef) entryRef.token = null;
+		}
+	}
+
+	/** Explicit release of a generation by ID, or of a live WS6 continuation. */
 	async function causticGenerationProduct(context: BoundedProductContext): Promise<void> {
 		const request = input<CausticGenerationInput>(context);
+		if (request.operation === 'release-continuation') {
+			if (typeof request.continuationId !== 'string' || request.continuationId.length === 0)
+				throw new Error('invalid-caustic-generation-request');
+			const entry = activeContinuations.get(request.continuationId);
+			let released = false;
+			if (entry) {
+				requestStopContinuation(entry, 'controller-release');
+				released = true;
+			}
+			emit(
+				context,
+				{
+					released,
+					continuationId: request.continuationId,
+					stats: generations.stats(),
+				},
+				true,
+			);
+			return;
+		}
 		if (
 			request.operation !== 'release' ||
 			typeof request.generationId !== 'string' ||
@@ -635,6 +1081,7 @@ export function createSceneHost(
 		[SCENE_RECIPES.diffuse.name]: diffuseProduct,
 		[SCENE_RECIPES.trace.name]: traceProduct,
 		[SCENE_RECIPES.caustic.name]: causticProduct,
+		[SCENE_RECIPES.causticMilestone.name]: causticMilestoneProduct,
 		[SCENE_RECIPES.causticGeneration.name]: causticGenerationProduct,
 		[SCENE_RECIPES.causticNavigation.name]: causticNavigationProduct,
 		[SCENE_RECIPES.causticStatus.name]: causticStatusProduct,
@@ -664,6 +1111,7 @@ export function createSceneHost(
 			return {
 				...host,
 				dispose() {
+					releaseAllContinuations('worker-disposed');
 					releaseReceiverGeometry(scene);
 					generations.dispose();
 					relightStore.releaseAll();
@@ -679,6 +1127,8 @@ export function createSceneHost(
 		relightStore,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
 		causticStatus,
+		causticContinuationCount: () => activeContinuations.size,
+		releaseCausticContinuations: (reason: string) => releaseAllContinuations(reason),
 	} as const;
 }
 
@@ -689,6 +1139,7 @@ export function serveSceneHost(port: BoundedWorkerHostPort, observers: SceneHost
 	return {
 		...served,
 		dispose() {
+			sceneHost.releaseCausticContinuations('worker-disposed');
 			releaseReceiverGeometry(sceneHost.scene);
 			sceneHost.generations.dispose();
 			sceneHost.relightStore.releaseAll();
