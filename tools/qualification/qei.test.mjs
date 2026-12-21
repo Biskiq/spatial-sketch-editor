@@ -27,7 +27,15 @@ import {
 let repo;
 const previousStore = process.env.QEI_STORE;
 const git = (...args) =>
-	execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args]);
+	execFileSync('git', [
+		'-C',
+		repo,
+		'-c',
+		'user.name=t',
+		'-c',
+		'user.email=t@example.invalid',
+		...args,
+	]);
 
 before(() => {
 	repo = mkdtempSync(join(tmpdir(), 'qei-'));
@@ -79,7 +87,8 @@ async function runOnce(programme, value, { failBoot = false, during } = {}) {
 	});
 	return run.finish();
 }
-const current = (overrides = {}) => witnessFingerprint(computeBase(repo, { ...spec, ...overrides }));
+const current = (overrides = {}) =>
+	witnessFingerprint(computeBase(repo, { ...spec, ...overrides }));
 const retained = (programme, fingerprint = current()) =>
 	retentionFor(readRuns(storeRoot(repo, programme.PROGRAMME)).runs, witness, fingerprint, {
 		context: expectedContext(programme.PHASES, witness),
@@ -94,9 +103,46 @@ test('mounted inventory matches the reviewed snapshot', () => {
 test('with nothing observed every mounted gate stays visible and no witness passes', () => {
 	for (const w of mounted.WITNESSES) {
 		const result = evaluateWitness(w, {});
-		assert.deepEqual(result.gates.map((g) => g.id), inventoryOf(w));
+		assert.deepEqual(
+			result.gates.map((g) => g.id),
+			inventoryOf(w),
+		);
 		assert.notEqual(result.verdict, 'pass', w.id);
 	}
+});
+
+test('a Preview job that withholds early does not pass the refusal gates', () => {
+	const w = mounted.WITNESSES.find((item) => item.id === 'ws1.preview-initial-publication');
+	const ids = ['root-history-valid', 'forward-commit-accepted', 'no-transmission-fallback'].map(
+		(id) => `preview.initial-g4.${id}`,
+	);
+	const dispositions = (state) => {
+		const { gates } = evaluateWitness(w, {
+			row: {
+				initialPreviewCausticOutcome: {
+					state: { transmissionFallback: null, labels: [], ...state },
+				},
+			},
+		});
+		return ids.map((id) => gates.find((g) => g.id === id).disposition);
+	};
+	assert.deepEqual(
+		dispositions({ lastStatus: 'withheld', lastReason: 'ordinary-partition-unqualified' }),
+		['not-observed', 'not-observed', 'not-observed'],
+	);
+	assert.deepEqual(
+		dispositions({
+			lastStatus: 'withheld',
+			lastReason: 'forward-commit-refused',
+			detail: 'invalid-root-history',
+		}),
+		['fail', 'fail', 'not-observed'],
+	);
+	assert.deepEqual(dispositions({ lastStatus: 'published', lastReason: null }), [
+		'pass',
+		'pass',
+		'pass',
+	]);
 });
 
 test('conditionally emitted and undeclared gates fail', () => {
@@ -108,13 +154,23 @@ test('conditionally emitted and undeclared gates fail', () => {
 		},
 	};
 	const { gates } = evaluateWitness(conditional, { hide: true });
-	assert.deepEqual(gates.map((g) => [g.id, g.disposition]), [['declared', 'fail'], ['extra', 'fail']]);
+	assert.deepEqual(
+		gates.map((g) => [g.id, g.disposition]),
+		[
+			['declared', 'fail'],
+			['extra', 'fail'],
+		],
+	);
 });
 
 test('the Preview witness runs without Stage convergence or journeys', () => {
 	const pick = (id) => mounted.WITNESSES.find((w) => w.id === id);
 	assert.deepEqual(planPhases(mounted.PHASES, [pick('ws1.preview-initial-publication')]), [
-		'boot', 'load', 'caustic-terminal-preview', 'preview-post-g4-settle', 'collect-full',
+		'boot',
+		'load',
+		'caustic-terminal-preview',
+		'preview-post-g4-settle',
+		'collect-full',
 	]);
 	const actions = mounted.PHASES.filter((p) => p.effect === 'action').map((p) => p.id);
 	const lifecycle = planPhases(mounted.PHASES, [pick('ws4.lifecycle')]);
@@ -128,7 +184,10 @@ test('the WS1 lane has no witness waiting on WS6 or WS8', () => {
 });
 
 test('unlanded capability is outstanding, not pass', () => {
-	assert.equal(evaluateWitness(witness, { row: { value: 1 } }, { pendingCapabilities: ['x'] }).verdict, 'outstanding');
+	assert.equal(
+		evaluateWitness(witness, { row: { value: 1 } }, { pendingCapabilities: ['x'] }).verdict,
+		'outstanding',
+	);
 });
 
 test('unrelated changes keep evidence; relevant, transitive and unknown inputs do not', async () => {
@@ -153,7 +212,9 @@ test('an unresolvable dependency group is reported unknown', () => {
 
 test('a source change during a run invalidates its evidence', async () => {
 	const programme = programmeFor('midrun');
-	const manifest = await runOnce(programme, 1, { during: () => writeFileSync(join(repo, 'src/a.ts'), 'mid') });
+	const manifest = await runOnce(programme, 1, {
+		during: () => writeFileSync(join(repo, 'src/a.ts'), 'mid'),
+	});
 	assert.equal(manifest.evidenceTier, 'diagnostic');
 	assert.equal(retained(programme).retained, null);
 	git('checkout', '-q', '--', '.');
@@ -178,12 +239,21 @@ test('a rerun never hides an earlier compatible failure', async () => {
 	await new Promise((resolve) => setTimeout(resolve, 1100));
 	await runOnce(programme, 1);
 	const { runs } = readRuns(storeRoot(repo, 'rerun'));
-	assert.deepEqual(attemptsFor(runs, 'w', current()).map((a) => a.verdict), ['fail', 'pass']);
+	assert.deepEqual(
+		attemptsFor(runs, 'w', current()).map((a) => a.verdict),
+		['fail', 'pass'],
+	);
 });
 
 test('references are reused only for identical provenance and intact content', async () => {
 	const root = storeRoot(repo, 'references');
-	const provenance = { problem: 'p', algorithm: 'v1', precision: 1e-3, sampling: 's', generator: 'g' };
+	const provenance = {
+		problem: 'p',
+		algorithm: 'v1',
+		precision: 1e-3,
+		sampling: 's',
+		generator: 'g',
+	};
 	let calls = 0;
 	const get = (extra) => cachedReference(root, { ...provenance, ...extra }, () => ({ n: ++calls }));
 	const first = await get();
@@ -191,7 +261,10 @@ test('references are reused only for identical provenance and intact content', a
 	assert.equal((await get({ algorithm: 'v2' })).reused, false);
 	writeFileSync(join(root, 'references', first.key, 'artifact.json'), '{"n":99}');
 	assert.equal((await get()).reused, false);
-	await assert.rejects(cachedReference(root, { problem: 'p' }, () => 1), /lacks algorithm/);
+	await assert.rejects(
+		cachedReference(root, { problem: 'p' }, () => 1),
+		/lacks algorithm/,
+	);
 });
 
 test('the host lock is exclusive and released', () => {

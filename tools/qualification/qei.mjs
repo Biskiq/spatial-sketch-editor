@@ -51,7 +51,14 @@ export const QEI_SEMANTICS = 1;
  * example "the control was captured while its update was still running; the
  * full-scene toggle covers it"). It is never produced by a missing value.
  */
-export const DISPOSITIONS = ['pass', 'not-applicable', 'fail', 'not-observed', 'blocked', 'outstanding'];
+export const DISPOSITIONS = [
+	'pass',
+	'not-applicable',
+	'fail',
+	'not-observed',
+	'blocked',
+	'outstanding',
+];
 const SATISFIED = new Set(['pass', 'not-applicable']);
 
 export const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -221,7 +228,8 @@ export function planPhases(phases, witnesses) {
 		if (needed.has(id)) return;
 		needed.add(id);
 		for (const dep of phase.requires ?? []) {
-			if (byId.get(dep)?.index >= phase.index) throw new Error(`phase ${id} requires later phase ${dep}`);
+			if (byId.get(dep)?.index >= phase.index)
+				throw new Error(`phase ${id} requires later phase ${dep}`);
 			visit(dep, `phase ${id}`);
 		}
 	};
@@ -229,7 +237,8 @@ export function planPhases(phases, witnesses) {
 		for (const id of witness.phases) visit(id, `witness ${witness.id}`);
 		if (witness.context === 'canonical') {
 			const last = Math.max(...witness.phases.map((id) => byId.get(id).index));
-			for (const phase of phases.slice(0, last)) if (phase.effect === 'action') visit(phase.id, `witness ${witness.id}`);
+			for (const phase of phases.slice(0, last))
+				if (phase.effect === 'action') visit(phase.id, `witness ${witness.id}`);
 		}
 	}
 	return phases.filter((phase) => needed.has(phase.id)).map((phase) => phase.id);
@@ -239,7 +248,9 @@ export function planPhases(phases, witnesses) {
 export function contextOf(phases, executed, witness) {
 	const order = phases.map((phase) => phase.id);
 	const last = Math.max(...witness.phases.map((id) => order.indexOf(id)));
-	const actions = new Set(phases.filter((phase) => phase.effect === 'action').map((phase) => phase.id));
+	const actions = new Set(
+		phases.filter((phase) => phase.effect === 'action').map((phase) => phase.id),
+	);
 	return executed.filter((id) => actions.has(id) && order.indexOf(id) <= last);
 }
 
@@ -265,14 +276,18 @@ function blobId(content) {
  */
 export function fingerprintFiles(repo, roots) {
 	const files = {};
-	const listed = git(repo, ['ls-files', '-s', '-z', '--', ...roots]).split('\0').filter(Boolean);
+	const listed = git(repo, ['ls-files', '-s', '-z', '--', ...roots])
+		.split('\0')
+		.filter(Boolean);
 	for (const line of listed) {
 		const tab = line.indexOf('\t');
 		const [, blob] = line.slice(0, tab).split(' ');
 		files[line.slice(tab + 1)] = blob;
 	}
 	const changed = new Set(
-		git(repo, ['diff', '--name-only', '-z', 'HEAD', '--', ...roots]).split('\0').filter(Boolean),
+		git(repo, ['diff', '--name-only', '-z', 'HEAD', '--', ...roots])
+			.split('\0')
+			.filter(Boolean),
 	);
 	for (const path of git(repo, ['ls-files', '--others', '--exclude-standard', '-z', '--', ...roots])
 		.split('\0')
@@ -281,10 +296,12 @@ export function fingerprintFiles(repo, roots) {
 	}
 	for (const path of changed) {
 		const absolute = join(repo, path);
-		if (existsSync(absolute) && statSync(absolute).isFile()) files[path] = blobId(readFileSync(absolute));
+		if (existsSync(absolute) && statSync(absolute).isFile())
+			files[path] = blobId(readFileSync(absolute));
 		else delete files[path];
 	}
-	if (Object.keys(files).length === 0) throw new Error(`dependency group ${roots.join(', ')} is empty`);
+	if (Object.keys(files).length === 0)
+		throw new Error(`dependency group ${roots.join(', ')} is empty`);
 	const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
 	return {
 		digest: sha256(stableJson(sorted)),
@@ -316,7 +333,10 @@ export function gitIdentity(repo) {
 export function compareFingerprints(stored, current) {
 	const reasons = [];
 	if (!stored || stored.semantics !== QEI_SEMANTICS) {
-		return { compatible: false, reasons: [`unknown: QEI semantics ${stored?.semantics ?? 'absent'} != ${QEI_SEMANTICS}`] };
+		return {
+			compatible: false,
+			reasons: [`unknown: QEI semantics ${stored?.semantics ?? 'absent'} != ${QEI_SEMANTICS}`],
+		};
 	}
 	for (const key of Object.keys(current.components)) {
 		const a = stored.components?.[key];
@@ -335,7 +355,9 @@ export function changedFiles(before = {}, after = {}, limit = 12) {
 	const out = [];
 	for (const path of new Set([...Object.keys(before), ...Object.keys(after)])) {
 		if (before[path] !== after[path]) {
-			out.push(before[path] === undefined ? `+${path}` : after[path] === undefined ? `-${path}` : path);
+			out.push(
+				before[path] === undefined ? `+${path}` : after[path] === undefined ? `-${path}` : path,
+			);
 		}
 	}
 	out.sort();
@@ -362,7 +384,10 @@ export function writeJsonAtomic(path, value) {
 }
 
 export function newRunId() {
-	return `${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${randomBytes(3).toString('hex')}`;
+	return `${new Date()
+		.toISOString()
+		.replace(/[-:]/g, '')
+		.replace(/\.\d+Z$/, 'Z')}-${randomBytes(3).toString('hex')}`;
 }
 
 /** Every readable run manifest, oldest first. Unreadable manifests are reported, not trusted. */
@@ -400,7 +425,11 @@ export function voidRun(root, runId, reason) {
 	const dir = join(root, 'runs', runId);
 	if (!existsSync(join(dir, 'manifest.json'))) throw new Error(`no run ${runId}`);
 	if (!reason) throw new Error('a void needs a reason');
-	writeJsonAtomic(join(dir, 'void.json'), { reason, at: new Date().toISOString(), host: hostname() });
+	writeJsonAtomic(join(dir, 'void.json'), {
+		reason,
+		at: new Date().toISOString(),
+		host: hostname(),
+	});
 }
 
 /**
@@ -411,13 +440,19 @@ export function voidRun(root, runId, reason) {
  * never replaced by rerunning unchanged code. `explain` lists why each newer
  * record was rejected.
  */
-export function retentionFor(runs, witness, current, { minTier = 'diagnostic', context = null } = {}) {
+export function retentionFor(
+	runs,
+	witness,
+	current,
+	{ minTier = 'diagnostic', context = null } = {},
+) {
 	const tierRank = { diagnostic: 0, acceptance: 1 };
 	const explain = [];
 	const records = [];
 	for (const run of runs) {
 		if (run.voided) continue;
-		for (const record of run.witnesses ?? []) if (record.id === witness.id) records.push({ run, record });
+		for (const record of run.witnesses ?? [])
+			if (record.id === witness.id) records.push({ run, record });
 	}
 	records.reverse();
 	for (const { run, record } of records) {
@@ -427,11 +462,19 @@ export function retentionFor(runs, witness, current, { minTier = 'diagnostic', c
 			continue;
 		}
 		if ((tierRank[record.evidenceTier] ?? -1) < tierRank[minTier]) {
-			explain.push({ runId: run.runId, verdict: record.verdict, reasons: [`tier ${record.evidenceTier} < ${minTier}`] });
+			explain.push({
+				runId: run.runId,
+				verdict: record.verdict,
+				reasons: [`tier ${record.evidenceTier} < ${minTier}`],
+			});
 			continue;
 		}
 		if (context && stableJson(record.context) !== stableJson(context)) {
-			explain.push({ runId: run.runId, verdict: record.verdict, reasons: ['context: different action history'] });
+			explain.push({
+				runId: run.runId,
+				verdict: record.verdict,
+				reasons: ['context: different action history'],
+			});
 			continue;
 		}
 		return { retained: { runId: run.runId, record }, explain };
@@ -502,7 +545,8 @@ export async function cachedReference(root, provenance, generate) {
 
 // ---------------------------------------------------------------- host
 
-const HEAVY = /\b(vitest|vite-node|tsc|svelte-check|playwright|mounted\.mjs|run-m2\.sh)\b|--type=gpu-process.*(chrome|chromium)/i;
+const HEAVY =
+	/\b(vitest|vite-node|tsc|svelte-check|playwright|mounted\.mjs|run-m2\.sh)\b|--type=gpu-process.*(chrome|chromium)/i;
 
 /**
  * Host readiness: load, free memory, power, thermal limit and other heavy
@@ -514,7 +558,8 @@ export function hostReadiness({ ownPid = process.pid } = {}) {
 	const mac = process.platform === 'darwin';
 	const cores = cpus().length;
 	const [load1] = loadavg();
-	if (load1 > cores * 0.5) reasons.push(`load-average-${load1.toFixed(1)}-over-${(cores * 0.5).toFixed(1)}`);
+	if (load1 > cores * 0.5)
+		reasons.push(`load-average-${load1.toFixed(1)}-over-${(cores * 0.5).toFixed(1)}`);
 	const run = (cmd, args) => {
 		try {
 			return execFileSync(cmd, args, { encoding: 'utf8', timeout: 5000 });
@@ -527,9 +572,12 @@ export function hostReadiness({ ownPid = process.pid } = {}) {
 		const vm = run('vm_stat', []);
 		const page = Number(vm?.match(/page size of (\d+)/)?.[1] ?? 16384);
 		const pages = (name) => Number(vm?.match(new RegExp(`${name}:\\s+(\\d+)`))?.[1] ?? 0);
-		if (vm) available = (pages('Pages free') + pages('Pages inactive') + pages('Pages speculative')) * page;
+		if (vm)
+			available =
+				(pages('Pages free') + pages('Pages inactive') + pages('Pages speculative')) * page;
 	}
-	if (available < totalmem() * 0.25) reasons.push(`available-memory-${Math.round(available / 2 ** 20)}-MiB-under-25%`);
+	if (available < totalmem() * 0.25)
+		reasons.push(`available-memory-${Math.round(available / 2 ** 20)}-MiB-under-25%`);
 	const power = mac ? run('pmset', ['-g', 'batt']) : null;
 	if (power && !/AC Power/.test(power)) reasons.push('not-on-ac-power');
 	const therm = mac ? run('pmset', ['-g', 'therm']) : null;
@@ -543,7 +591,8 @@ export function hostReadiness({ ownPid = process.pid } = {}) {
 		if (!match) continue;
 		const [, pid, ppid, pcpu, args] = match;
 		if (Number(pid) === ownPid || Number(ppid) === ownPid) continue;
-		if (HEAVY.test(args) && Number(pcpu) >= 20) heavy.push({ pid: Number(pid), pcpu: Number(pcpu), args: args.slice(0, 120) });
+		if (HEAVY.test(args) && Number(pcpu) >= 20)
+			heavy.push({ pid: Number(pid), pcpu: Number(pcpu), args: args.slice(0, 120) });
 	}
 	if (heavy.length > 0) reasons.push(`heavy-processes-${heavy.length}`);
 	return {
@@ -592,7 +641,9 @@ export function acquireHostLock(root, holder) {
 				current = null;
 			}
 			if (current && current.host === hostname() && isAlive(current.pid)) {
-				const err = new Error(`heavy-qualification lock held by pid ${current.pid} (${current.owner ?? 'unknown'}: ${current.label ?? ''}) since ${current.at}`);
+				const err = new Error(
+					`heavy-qualification lock held by pid ${current.pid} (${current.owner ?? 'unknown'}: ${current.label ?? ''}) since ${current.at}`,
+				);
 				err.code = 'QEI_LOCKED';
 				err.holder = current;
 				throw err;
@@ -710,13 +761,22 @@ export function unrunRecord(witness, disposition, reason) {
 export function selectWitnesses(programme, lanes, { lane = null, witness = null } = {}) {
 	const known = new Set(programme.WITNESSES.map((w) => w.id));
 	if (witness) {
-		const ids = [...new Set(witness.split(',').map((id) => id.trim()).filter(Boolean))];
+		const ids = [
+			...new Set(
+				witness
+					.split(',')
+					.map((id) => id.trim())
+					.filter(Boolean),
+			),
+		];
 		const unknown = ids.filter((id) => !known.has(id));
-		if (unknown.length > 0) throw new Error(`unknown witness ${unknown.join(', ')}; known: ${[...known].join(', ')}`);
+		if (unknown.length > 0)
+			throw new Error(`unknown witness ${unknown.join(', ')}; known: ${[...known].join(', ')}`);
 		return ids;
 	}
 	const name = lane ?? 'integrated';
-	if (!lanes[name]) throw new Error(`unknown lane ${name}; known: ${Object.keys(lanes).join(', ')}`);
+	if (!lanes[name])
+		throw new Error(`unknown lane ${name}; known: ${Object.keys(lanes).join(', ')}`);
 	return [...lanes[name]];
 }
 
@@ -741,7 +801,16 @@ export const pendingOf = (witness, capabilities) =>
  * checks that sources did not change during the run, decides the evidence
  * tier and writes the manifest.
  */
-export function createRun({ repo, programme, selected, spec, observe, label = '', tierRequest = 'acceptance', notes = [] }) {
+export function createRun({
+	repo,
+	programme,
+	selected,
+	spec,
+	observe,
+	label = '',
+	tierRequest = 'acceptance',
+	notes = [],
+}) {
 	const { PROGRAMME, PHASES, WITNESSES } = programme;
 	const byId = new Map(WITNESSES.map((w) => [w.id, w]));
 	for (const id of selected) if (!byId.has(id)) throw new Error(`unknown witness ${id}`);
@@ -754,7 +823,8 @@ export function createRun({ repo, programme, selected, spec, observe, label = ''
 	const dir = join(root, 'runs', runId);
 	mkdirSync(join(dir, 'checkpoints'), { recursive: true });
 	const base = computeBase(repo, spec);
-	for (const [name, files] of Object.entries(base.files)) writeJsonAtomic(join(dir, `sources-${name}.json`), files);
+	for (const [name, files] of Object.entries(base.files))
+		writeJsonAtomic(join(dir, `sources-${name}.json`), files);
 	const startGit = gitIdentity(repo);
 	const phaseRecords = new Map();
 	const records = [];
@@ -773,7 +843,11 @@ export function createRun({ repo, programme, selected, spec, observe, label = ''
 		git: { start: startGit, end: null },
 		selected,
 		plan,
-		fingerprint: { components: base.components, unknown: base.unknown, dirty: base.dirty.slice(0, 40) },
+		fingerprint: {
+			components: base.components,
+			unknown: base.unknown,
+			dirty: base.dirty.slice(0, 40),
+		},
 		environment: base.environment,
 		config: base.config,
 		tierRequest,
@@ -797,7 +871,9 @@ export function createRun({ repo, programme, selected, spec, observe, label = ''
 
 	const evaluateReady = (afterPhase, final = false) => {
 		const ready = evaluated.filter(
-			(w) => !done.has(w.id) && (final ? true : w.lane !== 'always' && closureOf.get(w.id).every(settled)),
+			(w) =>
+				!done.has(w.id) &&
+				(final ? true : w.lane !== 'always' && closureOf.get(w.id).every(settled)),
 		);
 		if (ready.length === 0) return;
 		const checkpoint = `checkpoints/${String(phaseRecords.size).padStart(2, '0')}-${afterPhase}.json.gz`;
@@ -807,12 +883,18 @@ export function createRun({ repo, programme, selected, spec, observe, label = ''
 		for (const w of ready) {
 			done.add(w.id);
 			const closure = closureOf.get(w.id);
-			const blockedPhase = closure.find((id) => phaseRecords.get(id)?.status !== 'completed') ?? null;
+			const blockedPhase =
+				closure.find((id) => phaseRecords.get(id)?.status !== 'completed') ?? null;
 			const completed = plan.filter((id) => phaseRecords.get(id)?.status === 'completed');
 			const actions = new Set(PHASES.filter((p) => p.effect === 'action').map((p) => p.id));
-			const context = w.phases.length > 0 ? contextOf(PHASES, completed, w) : completed.filter((id) => actions.has(id));
+			const context =
+				w.phases.length > 0
+					? contextOf(PHASES, completed, w)
+					: completed.filter((id) => actions.has(id));
 			const result = evaluateWitness(w, obs, {
-				blockedBy: blockedPhase ? `${blockedPhase} (${phaseRecords.get(blockedPhase)?.status ?? 'not run'})` : null,
+				blockedBy: blockedPhase
+					? `${blockedPhase} (${phaseRecords.get(blockedPhase)?.status ?? 'not run'})`
+					: null,
 				pendingCapabilities: pendingOf(w, programme.CAPABILITIES),
 			});
 			records.push({
@@ -842,7 +924,9 @@ export function createRun({ repo, programme, selected, spec, observe, label = ''
 		async phase(id, fn) {
 			if (!plan.includes(id)) return undefined;
 			const phaseDef = PHASES.find((p) => p.id === id);
-			const unmet = (phaseDef.requires ?? []).filter((dep) => phaseRecords.get(dep)?.status !== 'completed');
+			const unmet = (phaseDef.requires ?? []).filter(
+				(dep) => phaseRecords.get(dep)?.status !== 'completed',
+			);
 			const t0 = performance.now();
 			const startedAt = new Date().toISOString();
 			if (abortedBy || unmet.length > 0) {
@@ -850,7 +934,9 @@ export function createRun({ repo, programme, selected, spec, observe, label = ''
 					id,
 					effect: phaseDef.effect,
 					status: 'blocked',
-					reason: abortedBy ? `earlier phase ${abortedBy} raised` : `prerequisite ${unmet.join(', ')} did not complete`,
+					reason: abortedBy
+						? `earlier phase ${abortedBy} raised`
+						: `prerequisite ${unmet.join(', ')} did not complete`,
 					startedAt,
 					elapsedMs: 0,
 				});
@@ -861,7 +947,13 @@ export function createRun({ repo, programme, selected, spec, observe, label = ''
 			let value;
 			try {
 				value = await fn();
-				phaseRecords.set(id, { id, effect: phaseDef.effect, status: 'completed', startedAt, elapsedMs: Math.round(performance.now() - t0) });
+				phaseRecords.set(id, {
+					id,
+					effect: phaseDef.effect,
+					status: 'completed',
+					startedAt,
+					elapsedMs: Math.round(performance.now() - t0),
+				});
 			} catch (error) {
 				abortedBy = id;
 				phaseRecords.set(id, {
@@ -878,7 +970,8 @@ export function createRun({ repo, programme, selected, spec, observe, label = ''
 			return value;
 		},
 		/** Phase records so far, in plan order (for witnesses that check the run itself). */
-		phaseRecords: () => plan.filter((id) => phaseRecords.has(id)).map((id) => ({ ...phaseRecords.get(id) })),
+		phaseRecords: () =>
+			plan.filter((id) => phaseRecords.has(id)).map((id) => ({ ...phaseRecords.get(id) })),
 		/** Record an exception outside any phase (for example browser launch). */
 		abort(reason) {
 			abortedBy ??= reason;
@@ -886,26 +979,37 @@ export function createRun({ repo, programme, selected, spec, observe, label = ''
 		finish({ tierBlockers = [] } = {}) {
 			for (const id of plan) {
 				if (!phaseRecords.has(id)) {
-					phaseRecords.set(id, { id, status: 'blocked', reason: abortedBy ? `run aborted: ${abortedBy}` : 'not reached', elapsedMs: 0 });
+					phaseRecords.set(id, {
+						id,
+						status: 'blocked',
+						reason: abortedBy ? `run aborted: ${abortedBy}` : 'not reached',
+						elapsedMs: 0,
+					});
 				}
 			}
 			manifest.phases = plan.map((id) => phaseRecords.get(id));
 			evaluateReady('finish', true);
 			const end = computeBase(repo, spec);
-			const changed = Object.keys(base.components).filter((key) => base.components[key] !== end.components[key]);
+			const changed = Object.keys(base.components).filter(
+				(key) => base.components[key] !== end.components[key],
+			);
 			const reasons = [...tierBlockers];
 			if (tierRequest !== 'acceptance') reasons.push(`requested ${tierRequest}`);
-			if (base.unknown.length > 0) reasons.push(`unknown fingerprint components: ${base.unknown.join('; ')}`);
+			if (base.unknown.length > 0)
+				reasons.push(`unknown fingerprint components: ${base.unknown.join('; ')}`);
 			if (changed.length > 0) reasons.push(`sources changed during the run: ${changed.join(', ')}`);
 			if (base.dirty.length > 0) {
-				reasons.push(`fingerprinted sources differ from HEAD: ${base.dirty.slice(0, 6).join(', ')}${base.dirty.length > 6 ? ', ...' : ''}`);
+				reasons.push(
+					`fingerprinted sources differ from HEAD: ${base.dirty.slice(0, 6).join(', ')}${base.dirty.length > 6 ? ', ...' : ''}`,
+				);
 			}
 			if (abortedBy) reasons.push(`run aborted at ${abortedBy}`);
 			manifest.evidenceTier = reasons.length === 0 ? 'acceptance' : 'diagnostic';
 			manifest.tierReasons = reasons;
 			for (const record of records) {
 				record.evidenceTier = manifest.evidenceTier;
-				if (changed.length > 0 || base.unknown.length > 0) record.fingerprint = { semantics: QEI_SEMANTICS, components: {}, invalid: reasons };
+				if (changed.length > 0 || base.unknown.length > 0)
+					record.fingerprint = { semantics: QEI_SEMANTICS, components: {}, invalid: reasons };
 			}
 			manifest.git.end = gitIdentity(repo);
 			manifest.status = abortedBy ? 'aborted' : 'complete';

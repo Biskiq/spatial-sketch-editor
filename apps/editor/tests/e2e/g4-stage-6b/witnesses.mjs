@@ -116,6 +116,14 @@ const previewInitialPublication = {
 			const s = state();
 			return Array.isArray(s.labels) ? s.labels : [];
 		};
+		// The next gates assert that a refusal did not happen. Only a published job
+		// proves that: one that withheld earlier never reached the checked step.
+		const absent = (s, refused) => {
+			if (!refused && s.lastStatus !== 'published') {
+				need(null, `Preview job withheld before this step (reason=${s.lastReason})`);
+			}
+			return !refused;
+		};
 		gate('preview.initial-g4.terminal', () => {
 			const r = need(outcome, 'Preview terminal wait did not run');
 			return [
@@ -134,21 +142,21 @@ const previewInitialPublication = {
 			const s = state();
 			const text = `${s.lastReason ?? ''} ${JSON.stringify(s.detail ?? '')}`;
 			return [
-				!/invalid-root-history|failed closure validation/.test(text),
+				absent(s, /invalid-root-history|failed closure validation/.test(text)),
 				`Preview root history validates (reason=${s.lastReason}, detail=${String(JSON.stringify(s.detail ?? null)).slice(0, 240)})`,
 			];
 		});
 		gate('preview.initial-g4.forward-commit-accepted', () => {
 			const s = state();
 			return [
-				s.lastReason !== 'forward-commit-refused',
+				absent(s, s.lastReason === 'forward-commit-refused'),
 				`Preview forward commit is not refused (reason=${s.lastReason})`,
 			];
 		});
 		gate('preview.initial-g4.no-transmission-fallback', () => {
 			const s = state();
 			return [
-				s.transmissionFallback === null && !labels().includes('preview-approx-transmission'),
+				absent(s, s.transmissionFallback !== null || labels().includes('preview-approx-transmission')),
 				`Preview settles dielectric casters without preview-approx-transmission fallback (state=${s.transmissionFallback}, labels=${labels().join(', ')})`,
 			];
 		});
