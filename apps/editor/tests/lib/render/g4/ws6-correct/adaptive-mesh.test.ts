@@ -8,6 +8,7 @@ import {
 	type Ws6ReceiverObservation,
 } from '$lib/render/g4/ws6-adaptive-mesh';
 import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import { createPilotEpochRegistry } from '$lib/render/g4/receiver-epochs';
 import { ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
 import {
 	allocateCausticProductionPlan,
@@ -56,6 +57,66 @@ function stream(cellId: string, point: [number, number], roots: number): Ws6Rece
 }
 
 describe('WS6 adaptive transport mesh selection', () => {
+	it('allocates canonical pilot seed tuples, refuses duplicates and replays identically', () => {
+		const estimation = {
+			measurementEpoch: 'est-measure',
+			designEpoch: 'est-design',
+			randomizationIds: ['est-rand'],
+		};
+		const request = {
+			sourceId: 'sun',
+			estimation,
+			runNamespace: 'ws6-run-1',
+			recipeKey: 'recipe-a',
+			physicalRevision: 'phys-1',
+			designAttempt: 0,
+			role: 'validation' as const,
+			wave: 0,
+			replicateIds: ['r0', 'r1'],
+		};
+		const registry = createPilotEpochRegistry();
+		const first = registry.allocate(request);
+		expect(first.ok).toBe(true);
+		if (!first.ok) return;
+		expect(first.epoch.role).toBe('validation');
+		expect(first.epoch.seedTuples).toHaveLength(2);
+		expect(first.epoch.seedTuples![0]).toMatchObject({
+			runNamespace: 'ws6-run-1',
+			recipeKey: 'recipe-a',
+			physicalRevision: 'phys-1',
+			designAttempt: 0,
+			role: 'validation',
+			wave: 0,
+			sourceId: 'sun',
+			replicateId: 'r0',
+		});
+		expect(first.epoch.seedTuples![0]!.randomizationId).not.toBe(
+			first.epoch.seedTuples![1]!.randomizationId,
+		);
+		expect(registry.validate(first.epoch, estimation).ok).toBe(true);
+		const duplicate = registry.allocate(request);
+		expect(duplicate.ok).toBe(false);
+		if (!duplicate.ok) expect(duplicate.reason).toBe('duplicate-pilot-identity');
+		const missingRecipe = registry.allocate({ ...request, recipeKey: '' });
+		expect(missingRecipe.ok).toBe(false);
+		if (!missingRecipe.ok) expect(missingRecipe.reason).toBe('invalid-recipe-key');
+		const replayed = createPilotEpochRegistry().allocate(request);
+		expect(replayed.ok).toBe(true);
+		if (replayed.ok) {
+			expect(replayed.epoch.epochId).toBe(first.epoch.epochId);
+			expect(replayed.epoch.seedTuples).toEqual(first.epoch.seedTuples);
+		}
+		const otherNamespace = registry.allocate({ ...request, runNamespace: 'ws6-run-2' });
+		expect(otherNamespace.ok).toBe(true);
+		if (otherNamespace.ok)
+			expect(otherNamespace.epoch.measurementEpoch).not.toBe(first.epoch.measurementEpoch);
+		const shared = {
+			...estimation,
+			randomizationIds: [first.epoch.seedTuples![0]!.randomizationId],
+		};
+		expect(registry.validate(first.epoch, shared).ok).toBe(false);
+	});
+
 	it('selects no split on uniform or empty A/B observations', () => {
 		const mesh = squareMesh();
 		const empty = selectWs6AdaptivePartition({

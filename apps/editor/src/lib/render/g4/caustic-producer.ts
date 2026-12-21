@@ -639,6 +639,13 @@ function buildSnapshot(scene: OpticalScene, epoch: Epoch, revision: string): Acc
 	} as unknown as AcceptedSnapshot);
 }
 
+export type PilotPlanIdentity = {
+	readonly measurementEpoch: string;
+	readonly designEpoch: string;
+	readonly proposalEpoch: string;
+	readonly randomizationIds: readonly string[];
+};
+
 export function planForSource(
 	snapshotKey: string,
 	source: ForwardTransportContext['source'],
@@ -646,8 +653,9 @@ export function planForSource(
 	design: { readonly replicates: number; readonly rootsPerReplicate: number },
 	designEpoch: string,
 	launchGuide?: LaunchGuide,
+	identity?: PilotPlanIdentity,
 ): SamplingPlan {
-	return planFor(snapshotKey, source, recipe, design, designEpoch, launchGuide);
+	return planFor(snapshotKey, source, recipe, design, designEpoch, launchGuide, identity);
 }
 
 export type Ws6PilotRole = 'discovery' | 'split-a' | 'split-b' | 'training' | 'validation';
@@ -665,11 +673,16 @@ export function planPilotForSource(
 	designEpoch: string,
 	role: Ws6PilotRole,
 	launchGuide?: LaunchGuide,
+	identity?: PilotPlanIdentity,
 ): SamplingPlan {
-	const pilotEpoch = `${designEpoch}:pilot:${role}:${source.sourceId}`;
+	if (identity && identity.randomizationIds.length !== design.replicates)
+		throw new Error('Pilot plan identity replicate count mismatch.');
+	const pilotEpoch = identity?.designEpoch ?? `${designEpoch}:pilot:${role}:${source.sourceId}`;
 	const replicates = Array.from({ length: design.replicates }, (_, i) => ({
 		replicateId: `r${i}`,
-		randomizationId: `${pilotEpoch}:${source.sourceId}:r${i}`,
+		randomizationId: identity
+			? identity.randomizationIds[i]!
+			: `${pilotEpoch}:${source.sourceId}:r${i}`,
 	}));
 	return createSamplingPlan({
 		identityVersion: 1,
@@ -677,7 +690,7 @@ export function planPilotForSource(
 		dimensionMapVersion: 1,
 		branchMapVersion: 1,
 		snapshotKey,
-		measurementEpoch: `pilot-measure:${pilotEpoch}`,
+		measurementEpoch: identity?.measurementEpoch ?? `pilot-measure:${pilotEpoch}`,
 		sourceId: source.sourceId,
 		units: rgbUnits(),
 		baseGain: source.storedGain,
@@ -687,7 +700,7 @@ export function planPilotForSource(
 		physicalRecipeKey: recipe.physicalRecipeKey,
 		samplingRecipeKey: recipe.samplingRecipeKey,
 		pdfFamily: recipe.pdfFamily,
-		proposalEpoch: `pilot-proposal:${pilotEpoch}`,
+		proposalEpoch: identity?.proposalEpoch ?? `pilot-proposal:${pilotEpoch}`,
 		proposalKeys: [recipe.proposalKey],
 		proposalOrigin: launchGuide
 			? proposalOriginFromLaunchGuide(launchGuide)
@@ -713,10 +726,16 @@ function planFor(
 	design: { readonly replicates: number; readonly rootsPerReplicate: number },
 	designEpoch: string,
 	launchGuide?: LaunchGuide,
+	identity?: PilotPlanIdentity,
 ): SamplingPlan {
+	if (identity && identity.randomizationIds.length !== design.replicates)
+		throw new Error('Pilot plan identity replicate count mismatch.');
+	const effectiveDesignEpoch = identity?.designEpoch ?? designEpoch;
 	const replicates = Array.from({ length: design.replicates }, (_, i) => ({
 		replicateId: `r${i}`,
-		randomizationId: `${designEpoch}:${source.sourceId}:r${i}`,
+		randomizationId: identity
+			? identity.randomizationIds[i]!
+			: `${effectiveDesignEpoch}:${source.sourceId}:r${i}`,
 	}));
 	return createSamplingPlan({
 		identityVersion: 1,
@@ -724,7 +743,7 @@ function planFor(
 		dimensionMapVersion: 1,
 		branchMapVersion: 1,
 		snapshotKey,
-		measurementEpoch: `measure:${designEpoch}`,
+		measurementEpoch: identity?.measurementEpoch ?? `measure:${effectiveDesignEpoch}`,
 		sourceId: source.sourceId,
 		units: rgbUnits(),
 		baseGain: source.storedGain,
@@ -734,14 +753,14 @@ function planFor(
 		physicalRecipeKey: recipe.physicalRecipeKey,
 		samplingRecipeKey: recipe.samplingRecipeKey,
 		pdfFamily: recipe.pdfFamily,
-		proposalEpoch: `proposal:${designEpoch}`,
+		proposalEpoch: identity?.proposalEpoch ?? `proposal:${effectiveDesignEpoch}`,
 		proposalKeys: [recipe.proposalKey],
 		proposalOrigin: launchGuide
 			? proposalOriginFromLaunchGuide(launchGuide)
 			: { kind: 'analytic-fixed' },
 		designKind: 'per-source-complete',
 		purpose: 'estimation',
-		designEpoch,
+		designEpoch: effectiveDesignEpoch,
 		replicates,
 		plannedIntervals: replicates.map((r) => ({
 			replicateId: r.replicateId,

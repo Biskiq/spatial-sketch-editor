@@ -93,6 +93,7 @@ import type { SamplingPlan } from './sampling-plan';
 import { encodeCanonicalTuple, type ValidationIssue } from './contract';
 import { validateProposalOrigin } from './random-coordinates';
 import { validatePilotIndependence, type PilotIdentity } from './receiver-pilots';
+import { createPilotEpochRegistry } from './receiver-epochs';
 import {
 	evaluateWs6ValidationBlock,
 	replayWs6PartitionRefinement,
@@ -154,6 +155,7 @@ import {
 	type CausticReconstructionReport,
 	type CausticReport,
 	type CausticVariabilityReport,
+	type PilotPlanIdentity,
 	type ProducerGuideRecipe,
 	type Ws6PilotRole,
 } from './caustic-producer';
@@ -438,6 +440,7 @@ async function runProductionSession(
 	const pilotIdentities: PilotIdentity[] = [];
 	const seenPilotRandomizations = new Set<string>();
 	const seenPilotMeasurementEpochs = new Set<string>();
+	const pilotRegistry = createPilotEpochRegistry();
 	const pilotBoundaryIssues: string[] = [];
 	const recordPilotPlan = (plan: SamplingPlan, role: Ws6PilotRole): void => {
 		const spec = plan.getSpec();
@@ -1273,6 +1276,57 @@ async function runProductionSession(
 				l.kind === 'rect' ? [l.emitter] : [],
 			);
 			const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
+			const pilotNamespaceBase = encodeCanonicalTuple([
+				'g4-ws6-pilot-run/v1',
+				snapshotKey,
+				key,
+				sourcesKey,
+			]);
+			const allocatePilotPlanIdentity = (input: {
+				readonly source: ForwardTransportContext['source'];
+				readonly role: Ws6PilotRole;
+				readonly designAttempt: number;
+				readonly wave: number;
+				readonly replicates: number;
+				readonly recipe: {
+					readonly physicalRecipeKey: string;
+					readonly samplingRecipeKey: string;
+				};
+				readonly phase: string;
+			}): PilotPlanIdentity => {
+				const replicateIds = Array.from({ length: input.replicates }, (_, index) => `r${index}`);
+				const allocated = pilotRegistry.allocate({
+					sourceId: input.source.sourceId,
+					estimation: productionEstimationIdentity(
+						designEpoch,
+						input.source.sourceId,
+						WS6_REPLICATE_COUNT,
+					),
+					runNamespace: encodeCanonicalTuple([
+						pilotNamespaceBase,
+						`a${input.designAttempt}`,
+						input.phase,
+					]),
+					recipeKey: input.recipe.samplingRecipeKey,
+					physicalRevision: input.recipe.physicalRecipeKey,
+					designAttempt: input.designAttempt,
+					role: input.role,
+					wave: input.wave,
+					replicateIds,
+				});
+				if (!allocated.ok)
+					throw new Error(
+						`Producer pilot epoch refused (${allocated.reason}): ${allocated.message}`,
+					);
+				const epoch = allocated.epoch;
+				const seedTuples = epoch.seedTuples ?? [];
+				return {
+					measurementEpoch: epoch.measurementEpoch,
+					designEpoch: epoch.designEpoch,
+					proposalEpoch: epoch.proposalEpoch,
+					randomizationIds: seedTuples.map((tuple) => tuple.randomizationId),
+				};
+			};
 			const makeAnalyticGuide = (targetMesh: ReceiverMesh): LaunchGuide | null =>
 				createProducerLaunchGuide({
 					scene,
@@ -1318,6 +1372,7 @@ async function runProductionSession(
 				analyticGuide: LaunchGuide | null,
 				attemptEpoch: string,
 				phase: 'discovery-base' | 'discovery-refined',
+				designAttempt: number,
 			): Promise<{
 				readonly guide: LaunchGuide | null;
 				readonly receiverGuideFrozen: boolean;
@@ -1381,6 +1436,15 @@ async function runProductionSession(
 							const observedCasters = new Set<string>();
 							while (waveRoots > 0) {
 								const wave = waveSerial++;
+								const discoveryIdentity = allocatePilotPlanIdentity({
+									source,
+									role: 'discovery',
+									designAttempt,
+									wave,
+									replicates: 1,
+									recipe: baseRecipe,
+									phase,
+								});
 								const discoveryPlan = planPilotForSource(
 									snapshotKey,
 									source,
@@ -1389,6 +1453,7 @@ async function runProductionSession(
 									`${attemptEpoch}:${phase}:${wave}`,
 									'discovery',
 									analyticGuide ?? undefined,
+									discoveryIdentity,
 								);
 								recordPilotPlan(discoveryPlan, 'discovery');
 								randomizationIds.push(discoveryPlan.planKey);
@@ -1541,6 +1606,7 @@ async function runProductionSession(
 				activeAnalyticGuide,
 				`${designEpoch}:a${plannedAttempt}`,
 				plannedPartition ? 'discovery-refined' : 'discovery-base',
+				plannedAttempt,
 			);
 			if (discoveryState.cancelled) return failOpen(cancelled());
 			let guide: LaunchGuide | null = discoveryState.guide;
@@ -1572,6 +1638,7 @@ async function runProductionSession(
 							activeAnalyticGuide,
 							attemptEpoch,
 							'discovery-base',
+							attempt,
 						);
 						if (discoveryState.cancelled) return failOpen(cancelled());
 					}
@@ -1612,6 +1679,15 @@ async function runProductionSession(
 								limits,
 							});
 							const abRole = side === 'a' ? 'split-a' : 'split-b';
+							const abIdentity = allocatePilotPlanIdentity({
+								source,
+								role: abRole,
+								designAttempt: attempt,
+								wave: side === 'a' ? 0 : 1,
+								replicates: 1,
+								recipe: abRecipe,
+								phase: 'discovery-ab',
+							});
 							const abPlan = planPilotForSource(
 								snapshotKey,
 								source,
@@ -1620,6 +1696,7 @@ async function runProductionSession(
 								`${attemptEpoch}:discovery-ab:${side.toUpperCase()}`,
 								abRole,
 								activeGuide ?? undefined,
+								abIdentity,
 							);
 							recordPilotPlan(abPlan, abRole);
 							const transport = makeTransport(source, abPlan, activeGuide ?? undefined);
@@ -1691,11 +1768,12 @@ async function runProductionSession(
 						({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
 						activeAnalyticGuide = makeAnalyticGuide(activeMesh);
 						discoveryState = await freezeDiscoveryGuide(
-							activeMesh,
-							activeAnalyticGuide,
-							attemptEpoch,
-							'discovery-refined',
-						);
+								activeMesh,
+								activeAnalyticGuide,
+								attemptEpoch,
+								'discovery-refined',
+								attempt,
+							);
 						if (discoveryState.cancelled) return failOpen(cancelled());
 					} else {
 						activeMesh = baseMeshForAdaptive;
@@ -1736,6 +1814,15 @@ async function runProductionSession(
 							spectral: { mode: 'rgb-control' },
 							limits,
 						});
+						const validationIdentity = allocatePilotPlanIdentity({
+							source,
+							role: 'validation',
+							designAttempt: attempt,
+							wave: 0,
+							replicates: validationReplicates,
+							recipe: validationRecipe,
+							phase: 'validation',
+						});
 						const validationPlan = planPilotForSource(
 							snapshotKey,
 							source,
@@ -1744,6 +1831,7 @@ async function runProductionSession(
 							`${attemptEpoch}:validation`,
 							'validation',
 							candidateGuide ?? undefined,
+							validationIdentity,
 						);
 						recordPilotPlan(validationPlan, 'validation');
 						const transport = makeTransport(source, validationPlan, candidateGuide ?? undefined);
@@ -1999,7 +2087,18 @@ async function runProductionSession(
 					else {
 						const pilotBudget = { replicates: pilotReplicates, rootsPerReplicate: pilotRoots };
 						const pilotEpoch = `${designEpoch}:pilot`;
+						const allocationAttempt =
+							adaptiveRefinement?.discoveryAttempt ?? plannedPartition?.discoveryAttempt ?? 0;
 						const pilotPlans = recipes.map(({ source, recipe, launchGuide }) => {
+							const pilotIdentity = allocatePilotPlanIdentity({
+								source,
+								role: 'validation',
+								designAttempt: allocationAttempt,
+								wave: 0,
+								replicates: pilotReplicates,
+								recipe,
+								phase: 'allocation-pilot',
+							});
 							const pilotPlan = planForSource(
 								snapshotKey,
 								source,
@@ -2007,6 +2106,7 @@ async function runProductionSession(
 								pilotBudget,
 								pilotEpoch,
 								launchGuide,
+								pilotIdentity,
 							);
 							recordPilotPlan(pilotPlan, 'validation');
 							return pilotPlan;
