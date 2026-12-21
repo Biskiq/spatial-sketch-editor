@@ -1340,6 +1340,455 @@ export function summarizeWs6ValidationBlockVariance(
 	return { ok: true, bySource: Object.freeze(bySource) };
 }
 
+export type Ws6ValidationRegionKind =
+	| 'chart-component'
+	| 'voted-interior'
+	| 'base-tile'
+	| 'd1-patch'
+	| 'display-footprint';
+
+export type Ws6DisplayFootprint = {
+	readonly footprintId: string;
+	readonly chartKey?: string;
+	readonly minU: number;
+	readonly maxU: number;
+	readonly minV: number;
+	readonly maxV: number;
+};
+
+export type Ws6ValidationRegionVote = {
+	readonly chartKey?: string;
+	readonly level: number;
+	readonly i: number;
+	readonly j: number;
+};
+
+export type Ws6ValidationRegionSummary = {
+	readonly regionId: string;
+	readonly regionKind: Ws6ValidationRegionKind;
+	readonly chartKey: string | null;
+	readonly bounds: {
+		readonly uMin: number;
+		readonly uMax: number;
+		readonly vMin: number;
+		readonly vMax: number;
+	} | null;
+	readonly leafIds: readonly string[];
+	readonly bySource: Readonly<Record<string, Ws6ValidationVarianceSummary>>;
+};
+
+export type Ws6ValidationRegionVarianceResult =
+	| {
+			readonly ok: true;
+			readonly regions: readonly Ws6ValidationRegionSummary[];
+			readonly leafVariancesBySource: Readonly<
+				Record<string, Readonly<Record<string, number>>>
+			>;
+	  }
+	| { readonly ok: false; readonly reason: string; readonly message: string };
+
+type RegionDef = {
+	readonly regionId: string;
+	readonly regionKind: Ws6ValidationRegionKind;
+	readonly chartKey: string | null;
+	readonly bounds: {
+		readonly uMin: number;
+		readonly uMax: number;
+		readonly vMin: number;
+		readonly vMax: number;
+	} | null;
+	readonly leafIds: readonly string[];
+};
+
+function regionBounds(points: readonly Point2[]) {
+	let uMin = Number.POSITIVE_INFINITY;
+	let uMax = Number.NEGATIVE_INFINITY;
+	let vMin = Number.POSITIVE_INFINITY;
+	let vMax = Number.NEGATIVE_INFINITY;
+	for (const point of points) {
+		uMin = Math.min(uMin, point[0]);
+		uMax = Math.max(uMax, point[0]);
+		vMin = Math.min(vMin, point[1]);
+		vMax = Math.max(vMax, point[1]);
+	}
+	return { uMin, uMax, vMin, vMax };
+}
+
+/**
+ * Compute per-region per-root validation sums including unobserved zero roots:
+ * each chart/component, each base tile, every nonempty D1 patch, each voted
+ * interior box and any supplied fixed display footprints. The validation block
+ * supplies variance only; the production kernel keeps pilot means.
+ */
+export function summarizeWs6ValidationRegionVariance(input: {
+	readonly mesh: ReceiverMesh;
+	readonly streams: readonly Ws6DiscoveryStream[];
+	readonly votes?: readonly Ws6ValidationRegionVote[];
+	readonly leafPatchKeys?: Readonly<Record<string, string>>;
+	readonly displayFootprints?: readonly Ws6DisplayFootprint[];
+}): Ws6ValidationRegionVarianceResult {
+	if (!Array.isArray(input.streams))
+		return { ok: false, reason: 'invalid-streams', message: 'Validation streams must be a list.' };
+	const seenSources = new Set<string>();
+	for (const stream of input.streams) {
+		if (!stream || typeof stream.sourceId !== 'string' || stream.sourceId.length === 0)
+			return {
+				ok: false,
+				reason: 'invalid-source',
+				message: 'Validation region variance requires a nonempty source id.',
+			};
+		if (seenSources.has(stream.sourceId))
+			return {
+				ok: false,
+				reason: 'duplicate-source',
+				message: `Validation region variance received duplicate source ${stream.sourceId}.`,
+			};
+		seenSources.add(stream.sourceId);
+		if (!Number.isSafeInteger(stream.roots) || stream.roots < 1)
+			return {
+				ok: false,
+				reason: 'invalid-roots',
+				message: 'Validation region variance requires positive integer root counts per half.',
+			};
+	}
+	const leaves = input.mesh.cells.filter((cell) => cell.isLeaf);
+	const leafById = new Map(leaves.map((cell) => [cell.cellId, cell] as const));
+	const chartLayoutsMap = new Map<
+		string,
+		{
+			readonly chartKey: string;
+			readonly minU: number;
+			readonly minV: number;
+			readonly basePitchM: number;
+			readonly baseResolution: number;
+			readonly sideM: number;
+		}
+	>();
+	const leavesByChart = new Map<string, ReceiverCell[]>();
+	for (const leaf of leaves) {
+		const list = leavesByChart.get(leaf.chartKey) ?? [];
+		list.push(leaf);
+		leavesByChart.set(leaf.chartKey, list);
+	}
+	for (const [chartKey, chartLeaves] of leavesByChart) {
+		let minU = Number.POSITIVE_INFINITY;
+		let minV = Number.POSITIVE_INFINITY;
+		let maxU = Number.NEGATIVE_INFINITY;
+		let maxV = Number.NEGATIVE_INFINITY;
+		for (const cell of chartLeaves) {
+			minU = Math.min(minU, cell.bounds.uMin);
+			minV = Math.min(minV, cell.bounds.vMin);
+			maxU = Math.max(maxU, cell.bounds.uMax);
+			maxV = Math.max(maxV, cell.bounds.vMax);
+		}
+		const basePitchM = geometryBasePitch(chartLeaves);
+		if (!(basePitchM > 0)) continue;
+		const baseResolution = Math.max(
+			1,
+			Math.ceil(Math.max(maxU - minU, maxV - minV) / basePitchM - 1e-9),
+		);
+		chartLayoutsMap.set(chartKey, {
+			chartKey,
+			minU,
+			minV,
+			basePitchM,
+			baseResolution,
+			sideM: baseResolution * basePitchM,
+		});
+	}
+	const regionMap = new Map<string, RegionDef>();
+	const addRegion = (def: RegionDef): void => {
+		if (def.leafIds.length === 0 || regionMap.has(def.regionId)) return;
+		regionMap.set(def.regionId, def);
+	};
+	const componentIdsByLeaf = new Map<string, string>();
+	for (const component of input.mesh.components) {
+		const leafIds = component.cellIds
+			.filter((cellId) => leafById.has(cellId))
+			.sort(compareCodeUnits);
+		if (leafIds.length === 0) continue;
+		for (const leafId of leafIds) componentIdsByLeaf.set(leafId, component.componentId);
+		const bounds = regionBounds(leafIds.map((id) => leafById.get(id)!.centroidChart));
+		addRegion({
+			regionId: `chart-component:${component.componentId}`,
+			regionKind: 'chart-component',
+			chartKey: component.chartKeys.length === 1 ? component.chartKeys[0]! : null,
+			bounds,
+			leafIds,
+		});
+	}
+	const unassignedByComponent = new Map<string, string[]>();
+	for (const leaf of leaves) {
+		if (componentIdsByLeaf.has(leaf.cellId)) continue;
+		const key = leaf.connectedComponentId || leaf.chartKey;
+		const list = unassignedByComponent.get(key) ?? [];
+		list.push(leaf.cellId);
+		unassignedByComponent.set(key, list);
+	}
+	for (const [componentId, ids] of unassignedByComponent) {
+		const leafIds = ids.sort(compareCodeUnits);
+		addRegion({
+			regionId: `chart-component:${componentId}`,
+			regionKind: 'chart-component',
+			chartKey: null,
+			bounds: regionBounds(leafIds.map((id) => leafById.get(id)!.centroidChart)),
+			leafIds,
+		});
+	}
+	const byBaseTile = new Map<string, string[]>();
+	for (const leaf of leaves) {
+		const list = byBaseTile.get(leaf.baseCellId) ?? [];
+		list.push(leaf.cellId);
+		byBaseTile.set(leaf.baseCellId, list);
+	}
+	for (const baseId of [...byBaseTile.keys()].sort(compareCodeUnits)) {
+		const leafIds = byBaseTile.get(baseId)!.sort(compareCodeUnits);
+		addRegion({
+			regionId: `base-tile:${baseId}`,
+			regionKind: 'base-tile',
+			chartKey: leafById.get(leafIds[0]!)?.chartKey ?? null,
+			bounds: regionBounds(leafIds.map((id) => leafById.get(id)!.centroidChart)),
+			leafIds,
+		});
+	}
+	const patchByLeaf = new Map<string, string>();
+	if (input.leafPatchKeys) {
+		for (const leaf of leaves) {
+			const patchKey = input.leafPatchKeys[leaf.cellId] ?? input.leafPatchKeys[leaf.baseCellId];
+			if (typeof patchKey === 'string' && patchKey.length > 0) patchByLeaf.set(leaf.cellId, patchKey);
+		}
+		const byPatch = new Map<string, string[]>();
+		for (const [leafId, patchKey] of patchByLeaf) {
+			const list = byPatch.get(patchKey) ?? [];
+			list.push(leafId);
+			byPatch.set(patchKey, list);
+		}
+		for (const patchKey of [...byPatch.keys()].sort(compareCodeUnits)) {
+			const leafIds = byPatch.get(patchKey)!.sort(compareCodeUnits);
+			addRegion({
+				regionId: `d1-patch:${patchKey}`,
+				regionKind: 'd1-patch',
+				chartKey: leafById.get(leafIds[0]!)?.chartKey ?? null,
+				bounds: regionBounds(leafIds.map((id) => leafById.get(id)!.centroidChart)),
+				leafIds,
+			});
+		}
+	}
+	const spatialRegionsByChart = new Map<string, RegionDef[]>();
+	const spatialRegionsAllCharts: RegionDef[] = [];
+	const inside = (
+		bounds: { readonly uMin: number; readonly uMax: number; readonly vMin: number; readonly vMax: number },
+		point: Point2,
+	): boolean =>
+		point[0] >= bounds.uMin &&
+		point[0] <= bounds.uMax &&
+		point[1] >= bounds.vMin &&
+		point[1] <= bounds.vMax;
+	const addSpatialRegion = (def: RegionDef): void => {
+		if (def.leafIds.length === 0 || regionMap.has(def.regionId) || !def.bounds) return;
+		regionMap.set(def.regionId, def);
+		if (def.chartKey === null) spatialRegionsAllCharts.push(def);
+		else {
+			const list = spatialRegionsByChart.get(def.chartKey) ?? [];
+			list.push(def);
+			spatialRegionsByChart.set(def.chartKey, list);
+		}
+	};
+	for (const vote of input.votes ?? []) {
+		if (typeof vote.chartKey !== 'string' || !vote.chartKey) continue;
+		const layout = chartLayoutsMap.get(vote.chartKey);
+		if (!layout) continue;
+		if (!Number.isInteger(vote.level) || vote.level <= 0) continue;
+		if (!Number.isInteger(vote.i) || !Number.isInteger(vote.j)) continue;
+		const pitch = layout.sideM / vote.level;
+		if (!(pitch > 0)) continue;
+		const bounds = {
+			uMin: layout.minU + vote.i * pitch,
+			uMax: layout.minU + (vote.i + 1) * pitch,
+			vMin: layout.minV + vote.j * pitch,
+			vMax: layout.minV + (vote.j + 1) * pitch,
+		};
+		const leafIds = leaves
+			.filter((leaf) => leaf.chartKey === vote.chartKey && inside(bounds, leaf.centroidChart))
+			.map((leaf) => leaf.cellId)
+			.sort(compareCodeUnits);
+		addSpatialRegion({
+			regionId: `voted-interior:${vote.chartKey}:${vote.level}:${vote.i}:${vote.j}`,
+			regionKind: 'voted-interior',
+			chartKey: vote.chartKey,
+			bounds,
+			leafIds,
+		});
+	}
+	for (const footprint of input.displayFootprints ?? []) {
+		if (typeof footprint.footprintId !== 'string' || footprint.footprintId.length === 0) continue;
+		if (
+			!Number.isFinite(footprint.minU) ||
+			!Number.isFinite(footprint.maxU) ||
+			!Number.isFinite(footprint.minV) ||
+			!Number.isFinite(footprint.maxV) ||
+			!(footprint.maxU > footprint.minU) ||
+			!(footprint.maxV > footprint.minV)
+		)
+			continue;
+		const bounds = {
+			uMin: footprint.minU,
+			uMax: footprint.maxU,
+			vMin: footprint.minV,
+			vMax: footprint.maxV,
+		};
+		const leafIds = leaves
+			.filter(
+				(leaf) =>
+					(!footprint.chartKey || leaf.chartKey === footprint.chartKey) &&
+					inside(bounds, leaf.centroidChart),
+			)
+			.map((leaf) => leaf.cellId)
+			.sort(compareCodeUnits);
+		addSpatialRegion({
+			regionId: `display-footprint:${footprint.footprintId}`,
+			regionKind: 'display-footprint',
+			chartKey: footprint.chartKey ?? null,
+			bounds,
+			leafIds,
+		});
+	}
+	const regions = [...regionMap.values()].sort((a, b) => compareCodeUnits(a.regionId, b.regionId));
+	const componentRegionByLeaf = new Map<string, string>();
+	const baseRegionByBaseId = new Map<string, string>();
+	const patchRegionByPatchKey = new Map<string, string>();
+	for (const region of regions) {
+		if (region.regionKind === 'chart-component') {
+			for (const leafId of region.leafIds) componentRegionByLeaf.set(leafId, region.regionId);
+		} else if (region.regionKind === 'base-tile') {
+			const baseId = region.regionId.slice('base-tile:'.length);
+			baseRegionByBaseId.set(baseId, region.regionId);
+		} else if (region.regionKind === 'd1-patch') {
+			patchRegionByPatchKey.set(region.regionId.slice('d1-patch:'.length), region.regionId);
+		}
+	}
+	const regionTotalsBySource = new Map<string, Map<string, Map<string, number>>>();
+	const leafTotalsBySource = new Map<string, Map<string, Map<string, number>>>();
+	const observationRegions = (
+		leaf: ReceiverCell,
+		point: Point2 | null,
+	): readonly string[] => {
+		const ids = new Set<string>();
+		const componentId = componentRegionByLeaf.get(leaf.cellId);
+		if (componentId) ids.add(componentId);
+		const baseId = baseRegionByBaseId.get(leaf.baseCellId);
+		if (baseId) ids.add(baseId);
+		const patchKey = patchByLeaf.get(leaf.cellId);
+		if (patchKey) {
+			const patchId = patchRegionByPatchKey.get(patchKey);
+			if (patchId) ids.add(patchId);
+		}
+		if (point) {
+			for (const region of spatialRegionsByChart.get(leaf.chartKey) ?? [])
+				if (region.bounds && inside(region.bounds, point)) ids.add(region.regionId);
+			for (const region of spatialRegionsAllCharts)
+				if (region.bounds && inside(region.bounds, point)) ids.add(region.regionId);
+		}
+		return [...ids];
+	};
+	for (const stream of input.streams) {
+		const regionTotals = new Map<string, Map<string, number>>();
+		const leafTotals = new Map<string, Map<string, number>>();
+		for (const half of [stream.a, stream.b]) {
+			for (const observation of half) {
+				if (
+					!observation ||
+					typeof observation.rootId !== 'string' ||
+					observation.rootId.length === 0
+				)
+					continue;
+				const leaf = leafById.get(observation.cellId);
+				if (!leaf) continue;
+				const raw = observation.lumaWeight ?? observation.weight;
+				if (!Number.isFinite(raw) || raw <= 0) continue;
+				const point: Point2 | null =
+					Number.isFinite(observation.pointChart[0]) &&
+					Number.isFinite(observation.pointChart[1])
+						? observation.pointChart
+						: null;
+				for (const regionId of observationRegions(leaf, point)) {
+					let totals = regionTotals.get(regionId);
+					if (!totals) {
+						totals = new Map();
+						regionTotals.set(regionId, totals);
+					}
+					totals.set(observation.rootId, (totals.get(observation.rootId) ?? 0) + raw);
+				}
+				let leafMap = leafTotals.get(leaf.cellId);
+				if (!leafMap) {
+					leafMap = new Map();
+					leafTotals.set(leaf.cellId, leafMap);
+				}
+				leafMap.set(observation.rootId, (leafMap.get(observation.rootId) ?? 0) + raw);
+			}
+		}
+		regionTotalsBySource.set(stream.sourceId, regionTotals);
+		leafTotalsBySource.set(stream.sourceId, leafTotals);
+	}
+	const summarizeTotals = (totals: ReadonlyMap<string, number> | undefined, totalRoots: number) => {
+		const positive = totals
+			? [...totals.entries()].filter(([, value]) => Number.isFinite(value) && value > 0)
+			: [];
+		const values = new Array<number>(Math.max(totalRoots, positive.length)).fill(0);
+		for (let index = 0; index < positive.length; index++) values[index] = positive[index]![1];
+		return { positive, values };
+	};
+	const summaries: Ws6ValidationRegionSummary[] = [];
+	for (const region of regions) {
+		const bySource: Record<string, Ws6ValidationVarianceSummary> = {};
+		for (const stream of input.streams) {
+			const totalRoots = stream.roots * 2;
+			const regionTotals = regionTotalsBySource.get(stream.sourceId)?.get(region.regionId);
+			const { positive, values } = summarizeTotals(regionTotals, totalRoots);
+			const summary = summarizeWs6PilotVariance(values, 1);
+			if (!summary.ok)
+				return { ok: false, reason: summary.reason, message: summary.message };
+			bySource[stream.sourceId] = Object.freeze({
+				roots: summary.summary.roots,
+				observedRoots: positive.length,
+				mean: summary.summary.mean,
+				variance: summary.summary.variance,
+				allZero: summary.summary.allZero,
+			});
+		}
+		summaries.push(
+			Object.freeze({
+				regionId: region.regionId,
+				regionKind: region.regionKind,
+				chartKey: region.chartKey,
+				bounds: region.bounds ? Object.freeze({ ...region.bounds }) : null,
+				leafIds: Object.freeze([...region.leafIds]),
+				bySource: Object.freeze(bySource),
+			}),
+		);
+	}
+	const leafVariancesBySource: Record<string, Record<string, number>> = {};
+	for (const stream of input.streams) {
+		const out: Record<string, number> = {};
+		const leafTotals = leafTotalsBySource.get(stream.sourceId);
+		if (leafTotals) {
+			for (const leafId of [...leafTotals.keys()].sort(compareCodeUnits)) {
+				const { values } = summarizeTotals(leafTotals.get(leafId), stream.roots * 2);
+				const summary = summarizeWs6PilotVariance(values, 1);
+				if (!summary.ok)
+					return { ok: false, reason: summary.reason, message: summary.message };
+				out[leafId] = summary.summary.variance;
+			}
+		}
+		leafVariancesBySource[stream.sourceId] = Object.freeze(out);
+	}
+	return {
+		ok: true,
+		regions: Object.freeze(summaries),
+		leafVariancesBySource: Object.freeze(leafVariancesBySource),
+	};
+}
+
 /**
  * Replay an ordered split-round descriptor onto a freshly built base mesh.
  * Every requested cell must still be a leaf in the expected round.

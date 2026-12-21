@@ -7,6 +7,7 @@ import {
 	replayWs6PartitionRefinement,
 	selectWs6AdaptivePartition,
 	summarizeWs6ValidationBlockVariance,
+	summarizeWs6ValidationRegionVariance,
 	type Ws6ReceiverObservation,
 } from '$lib/render/g4/ws6-adaptive-mesh';
 import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
@@ -610,6 +611,68 @@ describe('WS6 adaptive transport mesh selection', () => {
 			summarizeWs6ValidationBlockVariance([
 				{ sourceId: 'sun', roots: 0, a: [], b: [] },
 			]).ok,
+		).toBe(false);
+		const regionStreams = [
+			{
+				sourceId: 'sun',
+				roots: 8,
+				a: [
+					{ cellId: 'base', pointChart: [0.25, 0.25] as [number, number], weight: 2, lumaWeight: 1, rootId: 'r1' },
+					{ cellId: 'base', pointChart: [0.25, 0.25] as [number, number], weight: 2, lumaWeight: 1, rootId: 'r1' },
+					{ cellId: 'base', pointChart: [0.25, 0.25] as [number, number], weight: 2, lumaWeight: 2, rootId: 'r2' },
+					{ cellId: 'base', pointChart: [0.75, 0.75] as [number, number], weight: 2, lumaWeight: 4, rootId: 'r5' },
+				],
+				b: [
+					{ cellId: 'base', pointChart: [0.25, 0.25] as [number, number], weight: 2, lumaWeight: 2, rootId: 'r3' },
+					{ cellId: 'base', pointChart: [0.25, 0.25] as [number, number], weight: 2, lumaWeight: 2, rootId: 'r4' },
+				],
+			},
+		];
+		const chartKey = mesh.cells.find((cell) => cell.isLeaf)!.chartKey;
+		const regionVariance = summarizeWs6ValidationRegionVariance({
+			mesh,
+			streams: regionStreams,
+			leafPatchKeys: { base: 'patch-1' },
+			votes: [{ chartKey, level: 1, i: 0, j: 0 }],
+			displayFootprints: [
+				{ footprintId: 'fp-q0', chartKey, minU: 0, maxU: 0.5, minV: 0, maxV: 0.5 },
+				{ footprintId: 'fp-q3', chartKey, minU: 0.5, maxU: 1, minV: 0.5, maxV: 1 },
+			],
+		});
+		expect(regionVariance.ok).toBe(true);
+		if (regionVariance.ok) {
+			const kinds = new Set(regionVariance.regions.map((region) => region.regionKind));
+			expect(kinds.has('chart-component')).toBe(true);
+			expect(kinds.has('base-tile')).toBe(true);
+			expect(kinds.has('d1-patch')).toBe(true);
+			expect(kinds.has('voted-interior')).toBe(true);
+			expect(kinds.has('display-footprint')).toBe(true);
+			const q0 = regionVariance.regions.find(
+				(region) => region.regionId === 'display-footprint:fp-q0',
+			);
+			const q3 = regionVariance.regions.find(
+				(region) => region.regionId === 'display-footprint:fp-q3',
+			);
+			expect(q0?.bySource.sun?.observedRoots).toBe(4);
+			expect(q3?.bySource.sun?.observedRoots).toBe(1);
+			expect(q0?.bySource.sun?.variance).not.toBeCloseTo(q3?.bySource.sun?.variance ?? 0, 12);
+			const baseRegion = regionVariance.regions.find(
+				(region) => region.regionId === 'base-tile:base',
+			);
+			expect(baseRegion?.bySource.sun?.observedRoots).toBe(5);
+			expect(regionVariance.leafVariancesBySource.sun?.base).toBeCloseTo(
+				baseRegion?.bySource.sun?.variance ?? -1,
+				12,
+			);
+		}
+		expect(
+			summarizeWs6ValidationRegionVariance({
+				mesh,
+				streams: [
+					{ sourceId: 'sun', roots: 1, a: [], b: [] },
+					{ sourceId: 'sun', roots: 1, a: [], b: [] },
+				],
+			}).ok,
 		).toBe(false);
 		const limited = evaluateWs6ValidationBlock({
 			mesh,

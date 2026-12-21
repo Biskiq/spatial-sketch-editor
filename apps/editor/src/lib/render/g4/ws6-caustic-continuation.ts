@@ -79,6 +79,7 @@ import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge'
 import {
 	getRegisteredReceiverMeshSupport,
 	plainDataAccountedBytes,
+	type ReceiverCell,
 	type ReceiverMesh,
 } from './receiver-coverage';
 import type {
@@ -98,9 +99,11 @@ import {
 	evaluateWs6ValidationBlock,
 	replayWs6PartitionRefinement,
 	summarizeWs6ValidationBlockVariance,
+	summarizeWs6ValidationRegionVariance,
 	selectWs6AdaptivePartition,
 	type Ws6CasterEvidence,
 	type Ws6ReceiverObservation,
+	type Ws6ValidationRegionSummary,
 } from './ws6-adaptive-mesh';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
 import { basisLayoutKey } from './units';
@@ -121,6 +124,7 @@ import {
 	createWs6IntegratedShapeObjective,
 	createWs6PeakObjective,
 	createWs6ProductionPlan,
+	type Ws6AllocationObjective,
 	verifyWs6ProductionPlan,
 	WS6_BASE_ROOTS,
 	WS6_CANONICAL_COMMIT_ROOTS,
@@ -1105,6 +1109,10 @@ async function runProductionSession(
 		let activeLeafPatchKeys: Readonly<Record<string, string>> = built.leafPatchKeys;
 		let adaptiveRefinement: Ws6PartitionRefinement | undefined;
 		let validationChartVarianceBySource: Readonly<Record<string, number>> = {};
+		let validationRegionSummaries: readonly Ws6ValidationRegionSummary[] = [];
+		let validationLeafVariancesBySource: Readonly<
+			Record<string, Readonly<Record<string, number>>>
+		> = {};
 		if (plannedPartition) {
 			const replayed = replayWs6PartitionRefinement(
 				activeMesh,
@@ -1934,6 +1942,16 @@ async function runProductionSession(
 						}
 						validationChartVarianceBySource = bySource;
 					}
+					const regionVariance = summarizeWs6ValidationRegionVariance({
+						mesh: activeMesh,
+						streams: validationStreams,
+						votes: selection.votes,
+						leafPatchKeys: activeLeafPatchKeys,
+					});
+					if (regionVariance.ok) {
+						validationRegionSummaries = regionVariance.regions;
+						validationLeafVariancesBySource = regionVariance.leafVariancesBySource;
+					}
 					for (const label of validation.labels) labels.add(label);
 					if (!validation.requiresRetry) labels.add('ws6-adaptive-validated');
 					if (validation.requiresRetry) {
@@ -2226,6 +2244,50 @@ async function runProductionSession(
 							const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
 							let covarianceOk = true;
 							let validationVarianceUsed = false;
+							const regionPilotMeans = new Map<string, Map<string, [number, number, number]>>();
+							const regionPilotCovariances = new Map<string, Map<string, number[][]>>();
+							const regionPilotPeaks = new Map<
+								string,
+								Map<string, { meanDensity: number; varianceDensity: number }>
+							>();
+							const domainRegionWeights = new Map<
+								string,
+								readonly { readonly regionId: string; readonly fraction: number }[]
+							>();
+							if (validationRegionSummaries.length > 0) {
+								const leafRegionIds = new Map<string, string[]>();
+								for (const region of validationRegionSummaries)
+									for (const leafId of region.leafIds) {
+										const list = leafRegionIds.get(leafId) ?? [];
+										list.push(region.regionId);
+										leafRegionIds.set(leafId, list);
+									}
+								const cellsByDomain = new Map<string, ReceiverCell[]>();
+								for (const cell of activeMesh.cells.filter((entry) => entry.isLeaf)) {
+									const list = cellsByDomain.get(cell.domainKey) ?? [];
+									list.push(cell);
+									cellsByDomain.set(cell.domainKey, list);
+								}
+								for (const [domainKey, cells] of cellsByDomain) {
+									const totalArea = cells.reduce((sum, cell) => sum + Math.max(0, cell.coveredAreaM2), 0);
+									if (!(totalArea > 0)) continue;
+									const areaByRegion = new Map<string, number>();
+									for (const cell of cells) {
+										for (const regionId of leafRegionIds.get(cell.cellId) ?? [])
+											areaByRegion.set(
+												regionId,
+												(areaByRegion.get(regionId) ?? 0) + Math.max(0, cell.coveredAreaM2),
+											);
+									}
+									const entries = [...areaByRegion.entries()]
+										.map(([regionId, area]) => ({ regionId, fraction: area / totalArea }))
+										.filter((entry) => entry.fraction > 0)
+										.sort((a, b) =>
+											a.regionId < b.regionId ? -1 : a.regionId > b.regionId ? 1 : 0,
+										);
+									if (entries.length > 0) domainRegionWeights.set(domainKey, entries);
+								}
+							}
 							for (const domainKey of domain.listDomainKeys()) {
 								const integral = pilotStore.readDomainIntegral({
 									domainKey,
@@ -2238,11 +2300,28 @@ async function runProductionSession(
 									allocationFailureReason = `pilot-integral-${integral.status}`;
 									break;
 								}
+								const domainRegions = domainRegionWeights.get(domainKey) ?? [];
 								for (const contribution of integral.sourceContributions) {
 									const mean = means[contribution.sourceId];
 									if (!mean) continue;
 									for (let c = 0; c < 3; c++)
 										mean[c] = mean[c]! + (contribution.integratedFluxBase[c] ?? 0);
+									for (const sample of domainRegions) {
+										let bySource = regionPilotMeans.get(sample.regionId);
+										if (!bySource) {
+											bySource = new Map();
+											regionPilotMeans.set(sample.regionId, bySource);
+										}
+										let regionMean = bySource.get(contribution.sourceId);
+										if (!regionMean) {
+											regionMean = [0, 0, 0];
+											bySource.set(contribution.sourceId, regionMean);
+										}
+										for (let c = 0; c < 3; c++)
+											regionMean[c] =
+												regionMean[c]! +
+												sample.fraction * (contribution.integratedFluxBase[c] ?? 0);
+									}
 									const domainMeanLuma =
 										LUMA[0] * (contribution.integratedFluxBase[0] ?? 0) +
 										LUMA[1] * (contribution.integratedFluxBase[1] ?? 0) +
@@ -2253,6 +2332,27 @@ async function runProductionSession(
 										for (let i = 0; i < 3; i++)
 											for (let j = 0; j < 3; j++)
 												sum[i]![j] = sum[i]![j]! + (matrix[i]?.[j] ?? 0);
+										for (const sample of domainRegions) {
+											let bySource = regionPilotCovariances.get(sample.regionId);
+											if (!bySource) {
+												bySource = new Map();
+												regionPilotCovariances.set(sample.regionId, bySource);
+											}
+											let regionCov = bySource.get(contribution.sourceId);
+											if (!regionCov) {
+												regionCov = [
+													[0, 0, 0],
+													[0, 0, 0],
+													[0, 0, 0],
+												];
+												bySource.set(contribution.sourceId, regionCov);
+											}
+											const weight = sample.fraction * sample.fraction;
+											for (let i = 0; i < 3; i++)
+												for (let j = 0; j < 3; j++)
+													regionCov[i]![j] =
+														regionCov[i]![j]! + weight * (matrix[i]?.[j] ?? 0);
+										}
 										let domainVariance = 0;
 										for (let i = 0; i < 3; i++)
 											for (let j = 0; j < 3; j++)
@@ -2271,6 +2371,20 @@ async function runProductionSession(
 												meanDensity: densityMean,
 												varianceDensity: densityVar,
 											};
+										for (const sample of domainRegions) {
+											if (sample.fraction < 0.5) continue;
+											let bySource = regionPilotPeaks.get(sample.regionId);
+											if (!bySource) {
+												bySource = new Map();
+												regionPilotPeaks.set(sample.regionId, bySource);
+											}
+											const previous = bySource.get(contribution.sourceId);
+											if (!previous || densityMean > previous.meanDensity)
+												bySource.set(contribution.sourceId, {
+													meanDensity: densityMean,
+													varianceDensity: densityVar,
+												});
+										}
 									} else covarianceOk = false;
 								}
 							}
@@ -2371,8 +2485,115 @@ async function runProductionSession(
 										pilotPeakDensity,
 										chartPeakDensity: pilotPeakDensity,
 									});
-									const objectiveFailure =
-										!fluxObjective.ok
+									const extraObjectives: Ws6AllocationObjective[] = [];
+									let regionValidationVarianceUsed = false;
+									for (const region of validationRegionSummaries) {
+										const regionRootValuesBySource: Record<string, readonly number[]> = {};
+										const regionFluxBySource: Record<string, number> = {};
+										const regionLeafVariances: Record<string, Record<string, number>> = {};
+										for (const source of admitted) {
+											const sourceId = source.sourceId;
+											const meanVec = regionPilotMeans.get(region.regionId)?.get(sourceId) ?? [0, 0, 0];
+											const lumaMean =
+												LUMA[0] * meanVec[0]! +
+												LUMA[1] * meanVec[1]! +
+												LUMA[2] * meanVec[2]!;
+											const meanAbs = Math.abs(lumaMean);
+											let variance = 0;
+											const validationSummary = region.bySource[sourceId];
+											if (validationSummary && validationSummary.observedRoots > 0) {
+												variance = validationSummary.variance;
+												regionValidationVarianceUsed = true;
+											} else {
+												const cov = regionPilotCovariances.get(region.regionId)?.get(sourceId);
+												if (cov) {
+													let pilotVariance = 0;
+													for (let i = 0; i < 3; i++)
+														for (let j = 0; j < 3; j++)
+															pilotVariance +=
+																LUMA[i]! * LUMA[j]! * (cov[i]?.[j] ?? 0);
+													variance = Math.max(0, pilotVariance * pilotRoots);
+												}
+											}
+											regionFluxBySource[sourceId] = meanAbs;
+											regionRootValuesBySource[sourceId] = proxyFor(meanAbs, variance);
+											const leafMap: Record<string, number> = {};
+											const sourceLeafVariances =
+												validationLeafVariancesBySource[sourceId] ?? {};
+											for (const leafId of region.leafIds)
+												leafMap[leafId] = Math.max(0, sourceLeafVariances[leafId] ?? 0);
+											regionLeafVariances[sourceId] = leafMap;
+										}
+										const regionFlux = createWs6FluxObjective({
+											objectiveId: `ws6-region-flux:${region.regionId}`,
+											regionId: region.regionId,
+											regionKind: region.regionKind,
+											pilotRootValuesBySource: regionRootValuesBySource,
+											gainsBySource: gains,
+											chartAbsoluteFlux: pilotAbsolute,
+											potentiallyLit: true,
+											local: true,
+										});
+										if (!regionFlux.ok) {
+											allocationFailureReason = `objective-region-${regionFlux.reason}`;
+											break;
+										}
+										extraObjectives.push(regionFlux.objective);
+										if (region.regionKind === 'voted-interior') {
+											const regionShape = createWs6IntegratedShapeObjective({
+												objectiveId: `ws6-voted-interior-shape:${region.regionId}`,
+												regionId: region.regionId,
+												regionKind: 'voted-interior',
+												leafFluxVariancesBySource: regionLeafVariances,
+												pilotFluxBySource: regionFluxBySource,
+												pilotAbsoluteFluxBySource: regionFluxBySource,
+												gainsBySource: gains,
+												chartAbsoluteFlux: pilotAbsolute,
+												potentiallyLit: true,
+												local: true,
+											});
+											if (!regionShape.ok) {
+												allocationFailureReason = `objective-region-${regionShape.reason}`;
+												break;
+											}
+											extraObjectives.push(regionShape.objective);
+											const regionPeakBySource: Record<string, readonly number[]> = {};
+											let regionPilotPeakDensity = 0;
+											for (const source of admitted) {
+												const peak = regionPilotPeaks
+													.get(region.regionId)
+													?.get(source.sourceId) ?? {
+													meanDensity: 0,
+													varianceDensity: 0,
+												};
+												regionPilotPeakDensity += peak.meanDensity;
+												regionPeakBySource[source.sourceId] = proxyFor(
+													peak.meanDensity,
+													peak.varianceDensity,
+												);
+											}
+											const regionPeak = createWs6PeakObjective({
+												objectiveId: `ws6-voted-interior-peak:${region.regionId}`,
+												regionId: region.regionId,
+												regionKind: 'voted-interior',
+												peakLeafRootDensitiesBySource: regionPeakBySource,
+												gainsBySource: gains,
+												pilotPeakDensity: regionPilotPeakDensity,
+												chartPeakDensity: pilotPeakDensity,
+												potentiallyLit: true,
+												local: true,
+											});
+											if (!regionPeak.ok) {
+												allocationFailureReason = `objective-region-${regionPeak.reason}`;
+												break;
+											}
+											extraObjectives.push(regionPeak.objective);
+										}
+									}
+									if (regionValidationVarianceUsed) labels.add('ws6-validation-region-variance');
+									const objectiveFailure = allocationFailureReason
+										? null
+										: !fluxObjective.ok
 											? fluxObjective.reason
 											: !shapeObjective.ok
 												? shapeObjective.reason
@@ -2380,7 +2601,12 @@ async function runProductionSession(
 													? peakObjective.reason
 													: null;
 									if (objectiveFailure) allocationFailureReason = `objective-${objectiveFailure}`;
-									else if (fluxObjective.ok && shapeObjective.ok && peakObjective.ok) {
+									else if (
+										!allocationFailureReason &&
+										fluxObjective.ok &&
+										shapeObjective.ok &&
+										peakObjective.ok
+									) {
 										const allocated = allocateWs6Targets({
 											sources: admitted.map((source) => ({
 												sourceId: source.sourceId,
@@ -2390,6 +2616,7 @@ async function runProductionSession(
 												fluxObjective.objective,
 												shapeObjective.objective,
 												peakObjective.objective,
+												...extraObjectives,
 											],
 											replicateCount: budget.replicates,
 										});

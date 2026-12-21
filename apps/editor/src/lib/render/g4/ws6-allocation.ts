@@ -275,6 +275,8 @@ export type Ws6FluxObjectiveInput = {
 	readonly chartAbsoluteFlux: number;
 	readonly signed?: boolean;
 	readonly potentiallyLit?: boolean;
+	/** Force the local scale-floor rule even for chart-component region objectives. */
+	readonly local?: boolean;
 };
 
 function fluxTargetFraction(regionKind: Ws6RegionKind): number {
@@ -319,7 +321,7 @@ export function createWs6FluxObjective(input: Ws6FluxObjectiveInput): Ws6Objecti
 	}
 	const fraction = fluxTargetFraction(input.regionKind);
 	let target = fraction * pilotAbsolute;
-	const local = input.regionKind !== 'chart-component';
+	const local = input.local ?? input.regionKind !== 'chart-component';
 	const floorValue = local ? 0.01 * input.chartAbsoluteFlux : 0;
 	const scaleFloorApplied = local && floorValue > target;
 	if (scaleFloorApplied) target = floorValue;
@@ -363,6 +365,7 @@ export type Ws6IntegratedShapeObjectiveInput = {
 	readonly chartAbsoluteFlux: number;
 	readonly signed?: boolean;
 	readonly potentiallyLit?: boolean;
+	readonly local?: boolean;
 };
 
 /**
@@ -448,7 +451,7 @@ export function createWs6IntegratedShapeObjective(
 	}
 	const fraction = 0.03;
 	let target = fraction * pilotAbsolute;
-	const local = input.regionKind !== 'chart-component';
+	const local = input.local ?? input.regionKind !== 'chart-component';
 	const floorValue = local ? 0.01 * input.chartAbsoluteFlux : 0;
 	const scaleFloorApplied = local && floorValue > target;
 	if (scaleFloorApplied) target = floorValue;
@@ -490,6 +493,7 @@ export type Ws6PeakObjectiveInput = {
 	readonly pilotPeakDensity: number;
 	readonly chartPeakDensity: number;
 	readonly potentiallyLit?: boolean;
+	readonly local?: boolean;
 };
 
 /** Peak objective in density units, target 1% of the pilot peak. */
@@ -542,7 +546,7 @@ export function createWs6PeakObjective(input: Ws6PeakObjectiveInput): Ws6Objecti
 	}
 	const fraction = 0.01;
 	let target = fraction * input.pilotPeakDensity;
-	const local = input.regionKind !== 'chart-component';
+	const local = input.local ?? input.regionKind !== 'chart-component';
 	const floorValue = local ? 0.01 * input.chartPeakDensity : 0;
 	const scaleFloorApplied = local && floorValue > target;
 	if (scaleFloorApplied) target = floorValue;
