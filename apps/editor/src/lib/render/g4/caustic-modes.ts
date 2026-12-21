@@ -121,12 +121,12 @@ export const CAUSTIC_MODES = freezeContract({
 		disposition: 'active',
 		condition: null,
 		correctness:
-			'WS1 partition (provisional): D1 owns straight paths as definite G4-owned zeros and guarded chord exchange/display gather; G4 owns reflected/refracted transport and sky through casters (V1 admission). Chord is provisional on W5a/W5b, which are not yet executed; rough-sheet A8 routing and mounted G4-on validation remain open.',
+			'WS1 partition: D1 owns straight paths as definite G4-owned zeros and guarded chord exchange/display gather; G4 owns reflected/refracted transport, A8 rough-sheet transmission and sky through casters (V1 admission). W5a/W5b production/D1 witnesses pass and W6a validates the independent rough-sheet reference; full Stage 6b acceptance remains WS7.',
 		samplingEfficiency:
 			'Unchanged IID forward transport; per-caster admission does not change root accounting.',
 		computationalEfficiency: 'Absorbed in the existing G4 worker capacity; WS5 owns cost policy.',
 		productionReadiness:
-			'Draft WS1: per-caster admission with labelled preview-approx-transmission fallback for pending/refused casters; D1 never switches owners on runtime job state. Mounted G4-on execution crashes after the controller starts, so this entry is not accepted for production.',
+			'Active on the production path: per-caster admission with labelled preview-approx-transmission fallback for pending/refused casters; D1 never switches owners on runtime job state. Mounted WebGPU qualification publishes the dielectric-scene caustic product; full-scene G4 composition still withholds coupled-dielectric receivers because no production U receiver store exists (WS8), so no full-scene acceptance claim is made.',
 		evidence: [
 			'docs/qa/g4-stage-6b/ws1-evidence.md',
 			'docs/plans/t2-light-and-form/g4-stage-6b-adjudication.md A1–A8',
