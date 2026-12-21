@@ -1,14 +1,10 @@
 # G4 Stage 6b · WS1 dielectric partition evidence
 
-**Status: WS1 implementation and WS1-owned focused qualification are complete on
-branch `feat/g4-stage-6b-ws1-dielectric-partition` at source commit
-`7fa3ede71100a2675c43d26d3cbc667fc2fcc270`, on draft PR #632 (not merged). Both
-QEI focused lanes pass at evidence tier `acceptance`: `ws1-preview`
-(`ws1.preview-initial-publication` 10/10 gates) and `ws1` (99/99 gates over four
-witnesses). WS6-owned cell-size, qualified-pixel and matched-ON gates remain
-explicitly outstanding downstream under owner-approved WS6 execution ownership;
-WS7 and WS8 obligations also remain outstanding. WS1 acceptance does not claim
-the integrated journey or Stage 6b closure.**
+**Status: final acceptance in progress on PR #632. The independent review found
+that rough thin-sheet transmission was lost between D1 and G4, so the lane results
+recorded at `7fa3ede71` below are superseded. The corrected production source is
+`a06a81c3c`; both WS1 focused lanes must pass again on it before WS1 is accepted.
+WS6, WS7 and WS8 obligations remain outstanding downstream.**
 
 Detailed acceptance record: [`evidence/ws1/qei-acceptance.md`](evidence/ws1/qei-acceptance.md).
 Programme QEI guide: [`docs/qa/qei/README.md`](../qei/README.md). Efficiency
@@ -68,11 +64,11 @@ harvest for the earlier full run: [`qualification-efficiency.md`](qualification-
 
 | Item | Implementation and observed result | State |
 | --- | --- | --- |
-| **a · Definite G4-owned zero** | D1 direct, shadow and exchange estimators take a definite retained G4-owned zero at refracted crossings. Shadow-off sources carry no refracted G4 history; labels include `shadow-disabled` and `shadow-disabled-refraction-suppressed`. | Implemented; focused contract tests pass. |
+| **a · Definite G4-owned zero** | D1 direct, shadow and exchange estimators take a definite retained G4-owned zero at refracted crossings. Shadow-off sources carry no refracted G4 history; labels include `shadow-disabled` and `shadow-disabled-refraction-suppressed`. Final review extended the suppression to rough sheets, which would otherwise be counted by both D1 (T = 1) and G4. | Corrected at `a06a81c3c`; regression test in `forward-transport-physics.test.ts`. |
 | **b · V1 straight-chord query** | V1 straight-chord transmission through admitted solids (Fresnel, Beer–Lambert, exit TIR, opaque cores) is used only by D1 exchange and display gather on diffuse-patch hits; escaping gather rays score zero. W5a and W5b pass independent references. No dispersion in the chord; WS8 needs wavelength-dependent chord/D1 or replay. | Implemented; reported W5a/W5b pass. |
 | **c · Per-caster admission** | Full scene admits 9 casters (7 dielectric, 2 specular) with no refused caster; `casterAdmission` and `transmissionFallback` remain stable interfaces. Labels include `dielectric-caster-active`, `sky-caster-guided`; refused casters retain per-caster reasons. | Implemented; closed on both surfaces in acceptance run. |
-| **d · G4 sky emission and change classes** | Full product carries 6 sources and `sky-caster-guided`. Sky/source edit journeys are not part of the WS1 focused lane; the earlier full run recorded sky-gain/weather-fog scheduling failures that belong to the downstream WS4/WS7 journey qualification. | Focused interface implemented; edit-journey acceptance remains integrated/WS7. |
-| **e · Rough-sheet measurement and disposition** | A8 routes rough-sheet transmission to G4. Independent W6a reference validates the smooth baseline; production G4 matches rough-sheet and frosted-slab references within gates (`w6a-closed-box-measurement.log`); rough panes carry `pane-rough-sheet`, smooth panes `pane-delta-roughness`. Current focused W6a test passes 2/2 in 103.93 s. | Implemented and measured; focused W6a tests pass. |
+| **d · G4 sky emission and change classes** | Full product carries 6 sources and `sky-caster-guided`. The guide now includes flat casters (panes, mirror sheets), which it had discarded; the estimator was unbiased without them, but they received only base coverage. Sky/source edit journeys are not part of the WS1 focused lane; the earlier full run recorded sky-gain/weather-fog scheduling failures that belong to the downstream WS4/WS7 journey qualification. | Focused interface implemented; edit-journey acceptance remains integrated/WS7. |
+| **e · Rough-sheet measurement and disposition** | A8 routes rough-sheet transmission to G4. **Until `a06a81c3c` the production walk still classed it as straight T, so it never deposited while D1 held a G4-owned zero.** W6a did not detect this: it tallies `scatterForwardSheet` directly and does not exercise production deposits. Forward and eye paths now treat it as S (`sheet-rough-transmission`), including the scattered eye direction. Independent W6a reference validates the smooth baseline; production G4 matches rough-sheet and frosted-slab references within gates (`w6a-closed-box-measurement.log`); rough panes carry `pane-rough-sheet`, smooth panes `pane-delta-roughness`. Current focused W6a test passes 2/2 in 103.93 s. | Corrected at `a06a81c3c`; production deposit and eye regressions added; W6a passes 2/2. |
 | **f · G3 withholding and visual convergence** | G3 readback reaches 143,988 owned / 0 unresolved under G4 composition, with additive-valid G4 channels. The product is unqualified and refuses about 143k pixels because receiver/U families, cell resolution and qualified-pixel coverage need WS6-correct/WS8. Graded visual acceptance remains WS4c/WS7. | Published on both surfaces; visual/product qualification is downstream WS6/WS7/WS8. |
 
 ## Focused and independent-reference evidence
