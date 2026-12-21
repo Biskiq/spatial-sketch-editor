@@ -97,6 +97,7 @@ import {
 	evaluateWs6ValidationBlock,
 	replayWs6PartitionRefinement,
 	selectWs6AdaptivePartition,
+	type Ws6CasterEvidence,
 	type Ws6ReceiverObservation,
 } from './ws6-adaptive-mesh';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
@@ -156,6 +157,29 @@ import {
 	type ProducerGuideRecipe,
 	type Ws6PilotRole,
 } from './caustic-producer';
+
+type Ws6CasterGroupAccumulator = {
+	scoredRoots: number;
+	weightSum: number;
+	weightSquares: number;
+};
+
+function finalizeWs6CasterEvidence(
+	groups: ReadonlyMap<string, Ws6CasterGroupAccumulator>,
+): Record<string, Ws6CasterEvidence> {
+	const out: Record<string, Ws6CasterEvidence> = {};
+	for (const [casterId, group] of [...groups.entries()].sort(([a], [b]) =>
+		a < b ? -1 : a > b ? 1 : 0,
+	))
+		out[casterId] = {
+			scoredRoots: group.scoredRoots,
+			ess:
+				group.weightSquares > 0
+					? (group.weightSum * group.weightSum) / group.weightSquares
+					: 0,
+		};
+	return out;
+}
 
 export type CausticContinuationStepInput = {
 	readonly step: number;
@@ -1264,10 +1288,19 @@ async function runProductionSession(
 				scene,
 				domain,
 				plan: planInput,
-				source,
-				aperture,
-				shading,
-				...(launchGuide ? { launchGuide } : {}),
+									source,
+					aperture,
+					shading,
+					...((activeAnalyticGuide?.boxes.length ?? 0) > 0
+						? {
+								casterOccurrencePaths: [
+									...new Set(
+										activeAnalyticGuide!.boxes.map((box) => box.occurrencePath),
+									),
+								].sort(),
+							}
+						: {}),
+					...(launchGuide ? { launchGuide } : {}),
 				...(rectEmitters.length ? { rectEmitters } : {}),
 				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 				coverageRevision: snapshot.coverage.revision,
@@ -1289,11 +1322,13 @@ async function runProductionSession(
 				readonly guide: LaunchGuide | null;
 				readonly receiverGuideFrozen: boolean;
 				readonly discoveryGuideFrozen: boolean;
+				readonly knownCastersBySource: Readonly<Record<string, readonly string[]>>;
 				readonly cancelled: boolean;
 			}> => {
 				let frozenGuide: LaunchGuide | null = analyticGuide;
 				let receiverGuideFrozen = false;
 				let discoveryGuideFrozen = false;
+				const knownCastersBySource: Record<string, readonly string[]> = {};
 				if (analyticGuide && analyticGuide.boxes.length > 0) {
 					const discoveryBoxes: LaunchBoxGeometry[] = analyticGuide.boxes.map((box) => ({
 						targetId: box.targetId,
@@ -1334,6 +1369,16 @@ async function runProductionSession(
 							let scoredRoots = 0;
 							let weightSum = 0;
 							let weightSquares = 0;
+							const casterEvidence = new Map<string, Ws6CasterGroupAccumulator>();
+							for (const box of analyticGuide?.boxes ?? []) {
+								if (!casterEvidence.has(box.occurrencePath))
+									casterEvidence.set(box.occurrencePath, {
+										scoredRoots: 0,
+										weightSum: 0,
+										weightSquares: 0,
+									});
+							}
+							const observedCasters = new Set<string>();
 							while (waveRoots > 0) {
 								const wave = waveSerial++;
 								const discoveryPlan = planPilotForSource(
@@ -1356,7 +1401,13 @@ async function runProductionSession(
 								const records: DiscoveryRootRecord[] = [];
 								for (let ordinal = 0; ordinal < waveRoots; ordinal++) {
 									if (halted())
-										return { guide: null, receiverGuideFrozen: false, discoveryGuideFrozen: false, cancelled: true };
+										return {
+											guide: null,
+											receiverGuideFrozen: false,
+											discoveryGuideFrozen: false,
+											knownCastersBySource: {},
+											cancelled: true,
+										};
 									const traced = traceForwardRoot(transport, 'r0', ordinal, discoveryBinding);
 									const launch = traced.launchTrace;
 									const hit = launch !== undefined && launch.target >= 0;
@@ -1378,6 +1429,20 @@ async function runProductionSession(
 											scoredRoots += 1;
 											weightSum += rootWeight;
 											weightSquares += rootWeight * rootWeight;
+											const casterId =
+												traced.firstCasterOccurrencePath;
+											if (casterId !== undefined) {
+												observedCasters.add(casterId);
+												const group = casterEvidence.get(casterId) ?? {
+													scoredRoots: 0,
+													weightSum: 0,
+													weightSquares: 0,
+												};
+												group.scoredRoots += 1;
+												group.weightSum += rootWeight;
+												group.weightSquares += rootWeight * rootWeight;
+												casterEvidence.set(casterId, group);
+											}
 										} else rootWeight = 0;
 									}
 									records.push({
@@ -1403,8 +1468,22 @@ async function runProductionSession(
 								cumulative += waveRoots;
 								const rootEss =
 									weightSquares > 0 ? (weightSum * weightSum) / weightSquares : 0;
-								if (!productionScale || (scoredRoots >= 64 && rootEss >= 64) || cumulative >= maxDiscoveryRoots) {
-									if (productionScale && (scoredRoots < 64 || rootEss < 64)) {
+								const casterGroupsSatisfied =
+									casterEvidence.size > 0 &&
+									[...casterEvidence.values()].every((group) => {
+										const ess =
+											group.weightSquares > 0
+												? (group.weightSum * group.weightSum) /
+													group.weightSquares
+												: 0;
+										return group.scoredRoots >= 64 && ess >= 64 - 1e-9;
+									});
+								const evidenceSatisfied =
+									scoredRoots >= 64 &&
+									rootEss >= 64 - 1e-9 &&
+									casterGroupsSatisfied;
+								if (!productionScale || evidenceSatisfied || cumulative >= maxDiscoveryRoots) {
+									if (productionScale && !evidenceSatisfied) {
 										labels.add('ws6-discovery-low-evidence');
 									}
 									break;
@@ -1412,6 +1491,7 @@ async function runProductionSession(
 								const remaining = maxDiscoveryRoots - cumulative;
 								waveRoots = Math.min(cumulative, remaining);
 							}
+							knownCastersBySource[source.sourceId] = [...observedCasters].sort();
 							if (discoveryFailed) break;
 						}
 						const sealed = discoveryFailed ? null : collector.seal();
@@ -1447,7 +1527,13 @@ async function runProductionSession(
 						}
 					}
 				}
-				return { guide: frozenGuide, receiverGuideFrozen, discoveryGuideFrozen, cancelled: false };
+				return {
+					guide: frozenGuide,
+					receiverGuideFrozen,
+					discoveryGuideFrozen,
+					knownCastersBySource,
+					cancelled: false,
+				};
 			};
 			const plannedAttempt = plannedPartition?.discoveryAttempt ?? 0;
 			let discoveryState = await freezeDiscoveryGuide(
@@ -1492,6 +1578,13 @@ async function runProductionSession(
 					const attemptDiscovery = discoveryState;
 					const activeGuide = attemptDiscovery.guide ?? activeAnalyticGuide;
 					const abRoots = WS6_BASE_ROOTS * (attempt === 0 ? 1 : 2);
+					const splitEvidenceBySource = new Map<
+						string,
+						{
+							readonly a: Record<string, Ws6CasterEvidence>;
+							readonly b: Record<string, Ws6CasterEvidence>;
+						}
+					>();
 					const streams: {
 						sourceId: string;
 						roots: number;
@@ -1501,6 +1594,10 @@ async function runProductionSession(
 					for (const source of admitted) {
 						const streamA: Ws6ReceiverObservation[] = [];
 						const streamB: Ws6ReceiverObservation[] = [];
+						const sourceSplit: {
+							a: Record<string, Ws6CasterEvidence>;
+							b: Record<string, Ws6CasterEvidence>;
+						} = { a: {}, b: {} };
 						for (const side of ['a', 'b'] as const) {
 							const abRecipe = deriveForwardProducerRecipe({
 								source,
@@ -1532,10 +1629,13 @@ async function runProductionSession(
 									`Producer binding refused (${abBinding.reason}): ${abBinding.message}`,
 								);
 							const target = side === 'a' ? streamA : streamB;
+							const splitGroups = new Map<string, Ws6CasterGroupAccumulator>();
 							for (let ordinal = 0; ordinal < abRoots; ordinal++) {
 								if (halted()) return failOpen(cancelled());
 								const traced = traceForwardRoot(transport, 'r0', ordinal, abBinding);
 								const closed = traced.closedRoot;
+								const casterId = traced.firstCasterOccurrencePath ?? 'unknown';
+								let rootTotal = 0;
 								if (closed) {
 									const rootId = `${source.sourceId}:a${attempt}:${side}:${ordinal}`;
 									for (const deposit of closed.deposits) {
@@ -1551,17 +1651,32 @@ async function runProductionSession(
 												scalar += Math.abs(lane.extensiveWeight);
 										}
 										if (!(Number.isFinite(scalar) && scalar > 0)) continue;
+										rootTotal += scalar;
 										target.push({
 											cellId: deposit.leafId,
 											pointChart: [deposit.address.chart.u, deposit.address.chart.v],
 											weight: scalar,
 											rootId,
+											casterId,
 										});
 									}
 								}
+								if (Number.isFinite(rootTotal) && rootTotal > 0) {
+									const group = splitGroups.get(casterId) ?? {
+										scoredRoots: 0,
+										weightSum: 0,
+										weightSquares: 0,
+									};
+									group.scoredRoots += 1;
+									group.weightSum += rootTotal;
+									group.weightSquares += rootTotal * rootTotal;
+									splitGroups.set(casterId, group);
+								}
 								if ((ordinal + 1) % 512 === 0) await yieldTask();
 							}
+							sourceSplit[side] = finalizeWs6CasterEvidence(splitGroups);
 						}
+						splitEvidenceBySource.set(source.sourceId, sourceSplit);
 						streams.push({ sourceId: source.sourceId, roots: abRoots, a: streamA, b: streamB });
 					}
 					const selection = selectWs6AdaptivePartition({
@@ -1600,6 +1715,11 @@ async function runProductionSession(
 						roots: number;
 						a: Ws6ReceiverObservation[];
 						b: Ws6ReceiverObservation[];
+						knownCasters: readonly string[];
+						splitCasterEvidence: {
+							readonly a: Record<string, Ws6CasterEvidence>;
+							readonly b: Record<string, Ws6CasterEvidence>;
+						};
 					}[] = [];
 					for (const source of admitted) {
 						const halfA: Ws6ReceiverObservation[] = [];
@@ -1644,6 +1764,7 @@ async function runProductionSession(
 								if (halted()) return failOpen(cancelled());
 								const traced = traceForwardRoot(transport, replicateId, ordinal, binding);
 								const closed = traced.closedRoot;
+								const casterId = traced.firstCasterOccurrencePath ?? 'unknown';
 								if (closed) {
 									const rootId = `${source.sourceId}:a${attempt}:v:${replicate}:${ordinal}`;
 									for (const deposit of closed.deposits) {
@@ -1664,6 +1785,7 @@ async function runProductionSession(
 											pointChart: [deposit.address.chart.u, deposit.address.chart.v],
 											weight: scalar,
 											rootId,
+											casterId,
 										});
 									}
 								}
@@ -1675,6 +1797,8 @@ async function runProductionSession(
 							roots: validationRoots / 2,
 							a: halfA,
 							b: halfB,
+							knownCasters: discoveryState.knownCastersBySource[source.sourceId] ?? [],
+							splitCasterEvidence: splitEvidenceBySource.get(source.sourceId) ?? { a: {}, b: {} },
 						});
 					}
 					const validation = evaluateWs6ValidationBlock({

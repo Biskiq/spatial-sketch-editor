@@ -40,6 +40,11 @@ export type Ws6ReceiverObservation = {
 	readonly casterId?: string;
 };
 
+export type Ws6CasterEvidence = {
+	readonly scoredRoots: number;
+	readonly ess: number;
+};
+
 export type Ws6DiscoveryStream = {
 	readonly sourceId: string;
 	readonly roots: number;
@@ -47,6 +52,11 @@ export type Ws6DiscoveryStream = {
 	readonly b: readonly Ws6ReceiverObservation[];
 	/** Casters proved during discovery; a validation caster outside this set is newly found. */
 	readonly knownCasters?: readonly string[];
+	/** Per-caster scored-root and ESS evidence from the independent A/B split pilots. */
+	readonly splitCasterEvidence?: {
+		readonly a: Readonly<Record<string, Ws6CasterEvidence>>;
+		readonly b: Readonly<Record<string, Ws6CasterEvidence>>;
+	};
 };
 
 export type Ws6AdaptivePartitionResult =
@@ -535,6 +545,21 @@ export function evaluateWs6ValidationBlock(input: {
 					deficiencies.push(`new-caster:${stream.sourceId}:${caster}`);
 			}
 		}
+		if (stream.splitCasterEvidence && stream.knownCasters !== undefined) {
+			for (const caster of [...stream.knownCasters].sort(compareCodeUnits)) {
+				for (const side of ['a', 'b'] as const) {
+					const evidence = stream.splitCasterEvidence[side]?.[caster];
+					if (
+						!evidence ||
+						evidence.scoredRoots < VALIDATION_MINIMUM_EVIDENCE ||
+						evidence.ess < VALIDATION_MINIMUM_EVIDENCE - 1e-9
+					)
+						deficiencies.push(
+							`unproved-caster:${stream.sourceId}:${side}:${caster}`,
+						);
+				}
+			}
+		}
 	}
 	deficiencies.sort(compareCodeUnits);
 	const requiresRetry = deficiencies.length > 0;
@@ -549,6 +574,8 @@ export function evaluateWs6ValidationBlock(input: {
 		labels.push('ws6-adaptive-validation-low-evidence');
 	if (deficiencies.some((entry) => entry.startsWith('new-caster:')))
 		labels.push('ws6-adaptive-validation-new-caster');
+	if (deficiencies.some((entry) => entry.startsWith('unproved-caster:')))
+		labels.push('ws6-adaptive-validation-unproved-caster');
 	if (limited) labels.push('ws6-adaptive-validation-limited');
 	return {
 		ok: true,

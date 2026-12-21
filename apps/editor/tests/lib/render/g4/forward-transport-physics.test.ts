@@ -743,9 +743,21 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			opaqueProposalMode: 's-only-proposal',
 		};
 
+		const mixedPath = [...scene.occurrences.keys()].find(
+			(path) => path === 'mixed-1' || path === JSON.stringify(['mesh', 'mixed-1']),
+		)!;
+		const attributedCtx: ForwardTransportContext = {
+			...ctx,
+			casterOccurrencePaths: [mixedPath],
+		};
+		let attributedCasterRoots = 0;
 		for (let ord = 0; ord < 500; ord += 1) {
-			const res = traceForwardRoot(ctx, 'r0', ord);
+			const res = traceForwardRoot(attributedCtx, 'r0', ord);
 			expect(res.closedRoot).not.toBeNull();
+			if (res.firstCasterOccurrencePath !== undefined) {
+				expect(res.firstCasterOccurrencePath).toBe(mixedPath);
+				attributedCasterRoots += 1;
+			}
 			totalSensorPower += res.sensorPower;
 			totalLaunchPower += res.exclusiveLedger.launchPower;
 			maxBalanceErr = Math.max(maxBalanceErr, Math.abs(res.exclusiveLedger.balanceDifference));
@@ -756,6 +768,7 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 			}
 		}
 		expect(multiDepositRoots).toBeGreaterThan(20);
+		expect(attributedCasterRoots).toBeGreaterThan(20);
 		expect(maxBalanceErr).toBeLessThan(1e-10);
 		expect(totalSensorPower).toBeGreaterThan(0);
 		expect(totalLaunchPower).toBeGreaterThan(0);

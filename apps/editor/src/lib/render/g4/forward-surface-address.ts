@@ -98,6 +98,8 @@ export type ForwardTransportContext = {
 	readonly proposalId?: string;
 	/** Optional registered WS6 launch guide; its key enters the proposal identity. */
 	readonly launchGuide?: LaunchGuide;
+	/** Optional caster occurrence paths for first-caster attribution (pilots/audits). */
+	readonly casterOccurrencePaths?: readonly string[];
 	readonly limits?: Partial<ForwardTransportLimits>;
 	readonly unitConversion?: QualifiedUnitConversion;
 };
@@ -131,6 +133,8 @@ export type ForwardRootTraceResult = {
 	readonly rawHistory: RootHistoryInput;
 	/** Conditional base/mixture PDFs for guided launches (pilots/audits only). */
 	readonly launchTrace?: LaunchTrace;
+	/** First actual caster occurrence hit on this root, independent of guide target. */
+	readonly firstCasterOccurrencePath?: string;
 	readonly closedRoot: ClosedRootRecord | null;
 	readonly admissionIssues: readonly { readonly code: string; readonly message: string }[];
 	readonly sensorPower: number;
@@ -550,6 +554,8 @@ export function appendNoDepositSink(
 
 export type ForwardWalkState = {
 	readonly ctx: ForwardTransportContext;
+	readonly casterPathSet: ReadonlySet<string> | null;
+	firstCasterOccurrencePath: string | null;
 	readonly limits: ForwardTransportLimits;
 	readonly rng: RootRandomStream;
 	readonly emission: ForwardEmissionSample;

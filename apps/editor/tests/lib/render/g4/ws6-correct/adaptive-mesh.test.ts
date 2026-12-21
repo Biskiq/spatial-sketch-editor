@@ -249,6 +249,35 @@ describe('WS6 adaptive transport mesh selection', () => {
 			expect(newCaster.requiresRetry).toBe(true);
 			expect(newCaster.labels).toContain('ws6-adaptive-validation-new-caster');
 		}
+		const unprovedCaster = evaluateWs6ValidationBlock({
+			mesh,
+			streams: [
+				{
+					sourceId: 'sun',
+					roots: 128,
+					a: stream('base', [0.25, 0.25], 96).map((entry) => ({
+						...entry,
+						casterId: 'mirror',
+					})),
+					b: stream('base', [0.25, 0.25], 96).map((entry) => ({
+						...entry,
+						casterId: 'mirror',
+					})),
+					knownCasters: ['mirror'],
+					splitCasterEvidence: {
+						a: { mirror: { scoredRoots: 10, ess: 10 } },
+						b: { mirror: { scoredRoots: 96, ess: 96 } },
+					},
+				},
+			],
+		});
+		expect(unprovedCaster.ok).toBe(true);
+		if (unprovedCaster.ok) {
+			expect(unprovedCaster.requiresRetry).toBe(true);
+			expect(unprovedCaster.labels).toContain('ws6-adaptive-validation-unproved-caster');
+			expect(unprovedCaster.deficiencies).toContain('unproved-caster:sun:a:mirror');
+			expect(unprovedCaster.deficiencies).not.toContain('unproved-caster:sun:b:mirror');
+		}
 		const limited = evaluateWs6ValidationBlock({
 			mesh,
 			streams: validationStreams,
@@ -332,6 +361,9 @@ describe('WS6 adaptive transport mesh selection', () => {
 		expect(allocation.labels).toContain('ws6-adaptive-refined');
 		expect(allocation.labels).toContain('ws6-adaptive-validation');
 		expect(allocation.labels).toContain('ws6-pilot-independent');
+		expect(allocation.labels).not.toContain('ws6-adaptive-validation-new-caster');
+		expect(allocation.labels).not.toContain('ws6-adaptive-validation-unproved-caster');
+		expect(allocation.labels).not.toContain('ws6-discovery-low-evidence');
 		expect(
 			allocation.labels.includes('ws6-adaptive-validated') ||
 				allocation.labels.includes('ws6-adaptive-validation-limited'),

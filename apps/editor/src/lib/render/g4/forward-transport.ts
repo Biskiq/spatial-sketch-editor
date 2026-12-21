@@ -400,6 +400,8 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 	}
 
 	const hit: OpticalHit | null = qRes.status === 'hit' ? qRes.hit : null;
+	if (hit && ws.firstCasterOccurrencePath === null && ws.casterPathSet?.has(hit.instancePath))
+		ws.firstCasterOccurrencePath = hit.instancePath;
 	const far = hit ? hit.distance : Number.POSITIVE_INFINITY;
 	const topMedium = ws.stack[ws.stack.length - 1] ?? null;
 
@@ -602,6 +604,8 @@ export function traceForwardRoot(
 
 	const ws: ForwardWalkState = {
 		ctx: execCtx,
+		casterPathSet: ctx.casterOccurrencePaths ? new Set(ctx.casterOccurrencePaths) : null,
+		firstCasterOccurrencePath: null,
 		limits,
 		rng,
 		emission,
@@ -680,7 +684,10 @@ export function traceForwardRoot(
 	};
 
 	const traced = finalizeForwardRoot(ws, rawHistory);
-	return emission.launchTrace
+	const withTrace = emission.launchTrace
 		? freezeContract({ ...traced, launchTrace: emission.launchTrace })
 		: traced;
+	return ws.firstCasterOccurrencePath
+		? freezeContract({ ...withTrace, firstCasterOccurrencePath: ws.firstCasterOccurrencePath })
+		: withTrace;
 }
