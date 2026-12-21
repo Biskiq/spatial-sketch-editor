@@ -2107,6 +2107,8 @@ export async function runSceneLadder(options: {
 				sources: hallSources,
 				reflectance: hallReflectance,
 				options: PRODUCTION_OPTIONS,
+				// WS6-measure calibration uses the explicit labelled RGB comparison control.
+				spectral: 'rgb-control',
 				shading: hallShading,
 				budget: {
 					replicates: 8,
@@ -2897,18 +2899,23 @@ export async function runCalibrationStudy(options: {
 
 	const { fixture, runner } = await prepareCabinetAtScale(cellSizeM);
 
-	// Verify bit-identical parity between update 0 and full `produceCaustic()`
+	// Verify bit-identical parity between update 0 and full `produceCaustic()`.
+	// The measurement runner implements the RGB calibration path, which is the
+	// explicit labelled comparison control; production defaults to spectral-first.
 	const epoch = fixture.epoch();
 	const fullProd = await produceCaustic(
 		fixture.world.scene,
 		fixture.host,
 		9001,
 		epoch,
-		fixture.causticJob({
-			replicates,
-			rootsPerReplicate,
-			cellSizeM,
-		}),
+		{
+			...fixture.causticJob({
+				replicates,
+				rootsPerReplicate,
+				cellSizeM,
+			}),
+			spectral: 'rgb-control',
+		},
 		() => false,
 	);
 	if (fullProd.status !== 'published') throw new Error('Full produceCaustic parity check failed');

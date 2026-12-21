@@ -151,6 +151,8 @@ export type WorkerHarnessOptions = {
 	readonly diffuseWall?: boolean;
 	/** Optional optical capacity shared with the publication binding. */
 	readonly capacity?: OpticalCapacity;
+	/** Explicit spectral policy override; production default is spectral-first. */
+	readonly spectral?: 'spectral-first' | 'rgb-control';
 };
 
 export function setup(
@@ -197,6 +199,7 @@ export function setup(
 		client: queries,
 		settled: () => settled,
 		...(options.studio ? { studio: options.studio } : {}),
+		...(options.spectral ? { spectral: options.spectral } : {}),
 		roots: () => [scene.root],
 		invalidate: () => invalidations++,
 		budget,

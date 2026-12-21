@@ -110,3 +110,15 @@ The production producer uses `DEFAULT_SPECTRAL_BASIS` and
 `rgb-control` as an explicitly labelled comparison control. RGB control uses the
 legacy linear-RGB three-channel basis with `'rgb-control'` labels and is not a
 fallback architecture.
+
+- Production receiver families live in `receiver-families.ts`
+  (`lambert-uncoupled` Q, `coupled-dielectric-diffuse` U, `charlie-sheen-layered` U);
+  non-conforming shadings (for example metalness ≠ 0) stay explicitly
+  `receiver-family-withheld`.
+- WS2 navigation consumes signed spectral-first field/readback values by projecting each
+  triple once to nonnegative E2 display RGB with labels
+  `linear-spectral-first` / `display-projection-e2`; RGB control keeps the existing
+  nonnegative navigation validation path.
+- WS6-measure's calibration harness pins `produceCaustic` to the labelled
+  `rgb-control` path for its bit-identical RGB parity; production default remains
+  spectral-first.
