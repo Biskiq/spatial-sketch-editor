@@ -1151,7 +1151,8 @@ function clipCoveragePolygonsToFootprint(
 				const piece = clipPolygonByConvex(coverageTri, footprintTri);
 				if (piece.length < 3) continue;
 				const area = polygonArea(piece);
-				if (!(area > 1e-12)) continue;
+				// Keep every positive clipped area; never floor tiny polygons away.
+				if (!(area > 0) || !Number.isFinite(area)) continue;
 				clipped.push(piece.map((point) => [point[0], point[1]] as Point2));
 			}
 		}
@@ -1167,12 +1168,109 @@ function supportFacesForCell(
 	cell: ReceiverCell,
 	source: CoverageSource | undefined,
 ): SupportFaceBuild {
-	if (cell.coverageMethod === 'bounded-quadrature' || source?.kind === 'quadrature')
-		return {
-			ok: false,
-			reason: 'quadrature-support-unavailable',
-			message: `Cell ${cell.cellId} uses bounded quadrature; exact WS6 support polygons are not retained.`,
-		};
+	if (cell.coverageMethod === 'bounded-quadrature' || source?.kind === 'quadrature') {
+		if (!source || source.kind !== 'quadrature')
+			return {
+				ok: false,
+				reason: 'quadrature-support-unavailable',
+				message: `Cell ${cell.cellId} is bounded quadrature without a retained classifier.`,
+			};
+		const scale = source.chartAreaScaleM2;
+		const maxDepth = Math.max(0, Math.min(16, source.maxDepth));
+		const insideRects: { uMin: number; uMax: number; vMin: number; vMax: number }[] = [];
+		const uncertainRects: { uMin: number; uMax: number; vMin: number; vMax: number }[] = [];
+		const stack: { rect: ReceiverBounds; depth: number }[] = [
+			{ rect: cell.bounds, depth: 0 },
+		];
+		let visited = 0;
+		while (stack.length > 0 && visited < 100_000) {
+			const entry = stack.pop()!;
+			visited += 1;
+			const classification = source.classify(entry.rect);
+			if (classification === 'inside') {
+				insideRects.push(entry.rect);
+				continue;
+			}
+			if (classification === 'outside') continue;
+			const areaChart = rectArea(entry.rect);
+			if (entry.depth >= maxDepth || areaChart * scale <= 1e-12) {
+				uncertainRects.push(entry.rect);
+				continue;
+			}
+			const uMid = (entry.rect.uMin + entry.rect.uMax) / 2;
+			const vMid = (entry.rect.vMin + entry.rect.vMax) / 2;
+			stack.push(
+				{ rect: { uMin: entry.rect.uMin, uMax: uMid, vMin: entry.rect.vMin, vMax: vMid }, depth: entry.depth + 1 },
+				{ rect: { uMin: uMid, uMax: entry.rect.uMax, vMin: entry.rect.vMin, vMax: vMid }, depth: entry.depth + 1 },
+				{ rect: { uMin: entry.rect.uMin, uMax: uMid, vMin: vMid, vMax: entry.rect.vMax }, depth: entry.depth + 1 },
+				{ rect: { uMin: uMid, uMax: entry.rect.uMax, vMin: vMid, vMax: entry.rect.vMax }, depth: entry.depth + 1 },
+			);
+		}
+		const faces: SupportFaceInput[] = [];
+		let faceIndex = 0;
+		let measuredAreaM2 = 0;
+		for (const rect of insideRects) {
+			const polygon: Polygon2 = [
+				[rect.uMin, rect.vMin],
+				[rect.uMax, rect.vMin],
+				[rect.uMax, rect.vMax],
+				[rect.uMin, rect.vMax],
+			];
+			measuredAreaM2 += rectArea(rect) * scale;
+			faces.push({
+				pieceId: cell.cellId,
+				triangleIndex: faceIndex,
+				pieceIndex: faceIndex,
+				polygon,
+				barrierGroup: cell.barrierGroup,
+			});
+			faceIndex += 1;
+		}
+		for (const rect of uncertainRects) {
+			const areaChart = rectArea(rect);
+			// Carry certified inside area plus half the unresolved area in the
+			// support polygon; the full unresolved area stays in uncertainty.
+			const halfScale = Math.sqrt(0.5);
+			const cf = (rect.uMin + rect.uMax) / 2;
+			const cv = (rect.vMin + rect.vMax) / 2;
+			const hw = ((rect.uMax - rect.uMin) / 2) * halfScale;
+			const hh = ((rect.vMax - rect.vMin) / 2) * halfScale;
+			const polygon: Polygon2 = [
+				[cf - hw, cv - hh],
+				[cf + hw, cv - hh],
+				[cf + hw, cv + hh],
+				[cf - hw, cv + hh],
+			];
+			measuredAreaM2 += 0.5 * areaChart * scale;
+			faces.push({
+				pieceId: cell.cellId,
+				triangleIndex: faceIndex,
+				pieceIndex: faceIndex,
+				polygon,
+				barrierGroup: cell.barrierGroup,
+				uncertainAreaM2: areaChart * scale,
+			});
+			faceIndex += 1;
+		}
+		if (faces.length === 0)
+			return {
+				ok: false,
+				reason: 'empty-support-intersection',
+				message: `Cell ${cell.cellId} bounded quadrature certified no positive support.`,
+			};
+		const tolerance = Math.max(
+			1e-9,
+			1e-6 * Math.max(1, cell.coveredAreaM2),
+			cell.coverageErrorM2 + cell.supportErrorM2,
+		);
+		if (!(Math.abs(measuredAreaM2 - cell.coveredAreaM2) <= tolerance))
+			return {
+				ok: false,
+				reason: 'support-area-mismatch',
+				message: `Cell ${cell.cellId} bounded quadrature support measures ${measuredAreaM2} m2, expected ${cell.coveredAreaM2} m2.`,
+			};
+		return { ok: true, faces };
+	}
 	let polygons: Polygon2[];
 	if (source === undefined || source.kind === 'full-cell') {
 		polygons = [cell.polygon.map((point) => [point[0], point[1]] as Point2)];

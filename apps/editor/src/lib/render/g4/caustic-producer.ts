@@ -76,6 +76,7 @@ import {
 } from './units';
 import {
 	createGeometryLaunchGuide,
+	proposalOriginFromLaunchGuide,
 	type LaunchBoxGeometry,
 	type LaunchGuide,
 } from './launch-guide';
@@ -644,8 +645,9 @@ export function planForSource(
 	recipe: ReturnType<typeof deriveForwardProducerRecipe>,
 	design: { readonly replicates: number; readonly rootsPerReplicate: number },
 	designEpoch: string,
+	launchGuide?: LaunchGuide,
 ): SamplingPlan {
-	return planFor(snapshotKey, source, recipe, design, designEpoch);
+	return planFor(snapshotKey, source, recipe, design, designEpoch, launchGuide);
 }
 
 function planFor(
@@ -654,6 +656,7 @@ function planFor(
 	recipe: ReturnType<typeof deriveForwardProducerRecipe>,
 	design: { readonly replicates: number; readonly rootsPerReplicate: number },
 	designEpoch: string,
+	launchGuide?: LaunchGuide,
 ): SamplingPlan {
 	const replicates = Array.from({ length: design.replicates }, (_, i) => ({
 		replicateId: `r${i}`,
@@ -677,7 +680,9 @@ function planFor(
 		pdfFamily: recipe.pdfFamily,
 		proposalEpoch: `proposal:${designEpoch}`,
 		proposalKeys: [recipe.proposalKey],
-		proposalOrigin: { kind: 'analytic-fixed' },
+		proposalOrigin: launchGuide
+			? proposalOriginFromLaunchGuide(launchGuide)
+			: { kind: 'analytic-fixed' },
 		designKind: 'per-source-complete',
 		purpose: 'estimation',
 		designEpoch,

@@ -1359,7 +1359,8 @@ describe('WS6-correct Slice 1 · ordered-prefix accumulation (K1)', () => {
 			replicateId: 'r0',
 			count: 256,
 		});
-		expect(oBounds.minStagingCpuBytes).toBe(gBounds.minStagingCpuBytes);
+		// Ordered staging has no retained per-prior-root launch-key/digest term.
+		expect(gBounds.minStagingCpuBytes - oBounds.minStagingCpuBytes).toBe(256 * 384);
 		expect(oBounds.minRetainedCpuBytes).toBeLessThan(gBounds.minRetainedCpuBytes);
 
 		const oCounts = getRegisteredStoreMemoryCounts(orderedStore, 'A', 'r0');
@@ -1401,7 +1402,9 @@ describe('WS6-correct Slice 1 · ordered-prefix accumulation (K1)', () => {
 			priorReplicateCount: 1,
 			isNewReplicate: false,
 		});
-		expect(directCompact.minStagingCpuBytes).toBe(directGeneral.minStagingCpuBytes);
+		expect(directGeneral.minStagingCpuBytes - directCompact.minStagingCpuBytes).toBe(
+			256 * 384,
+		);
 		expect(directCompact.minRetainedCpuBytes).toBeLessThan(directGeneral.minRetainedCpuBytes);
 		// Retained growth from prior roots: 48 B/block vs 544 B/root + interval metadata.
 		const freshCompact = computeConservativeOrderedPrefixRangeBytes({

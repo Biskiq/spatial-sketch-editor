@@ -99,11 +99,13 @@ export function computeConservativeForwardRangeBytes(
 }
 
 /**
- * Compact retained bound for the registered ordered-prefix store path. The
- * per-prior-root 544-byte term and per-root digest/launch-key retention are
- * removed because the ordered store keeps only accumulated moments and O(1)
- * per-block metadata. Staging uses the same conservative bound as the general
- * store. Never use this unless `isRegisteredOrderedPrefixStore(store)` is true.
+ * Compact bound for the registered ordered-prefix store path. Both the
+ * per-prior-root 544-byte retained term and the per-prior-root 384-byte
+ * staging term are removed because the ordered store keeps only accumulated
+ * moments and O(1) per-block metadata, with no retained launch-key set or
+ * per-root history. Staging still includes the bounded prepared roots and
+ * touched-accumulator delta clone. Never use this unless
+ * `isRegisteredOrderedPrefixStore(store)` is true.
  */
 export function computeConservativeOrderedPrefixRangeBytes(
 	input: ForwardRangeMemoryEstimateInput & { readonly priorOrderedBlocks?: number },
@@ -119,8 +121,8 @@ export function computeConservativeOrderedPrefixRangeBytes(
 	const priorRepCount = Math.max(0, Math.floor(input.priorReplicateCount ?? 0));
 	const isNewRep = input.isNewReplicate ?? priorRepRoots === 0;
 
-	// Identical staging bound to the general path (prepared roots, histories,
-	// closed records and the touched-accumulator delta clone).
+	// Same prepared-root/history terms; the touched-accumulator delta clone omits
+	// the non-retained per-prior-root launch-key/digest term.
 	const momentAccumBytes = (d + (d * (d + 1)) / 2) * 8 + 160;
 	const perRootHistoryBytes = 384 + nodes * 704 + 4 * maxBounces * nodes;
 	const perRootClosedBytes = 640 + nodes * 448;
@@ -129,7 +131,7 @@ export function computeConservativeOrderedPrefixRangeBytes(
 		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
 		256;
 	const stagedRepCloneBytes =
-		(leaves + domains) * momentAccumBytes + priorRepIntervals * 160 + priorRepRoots * 384 + 512;
+		(leaves + domains) * momentAccumBytes + priorRepIntervals * 160 + 512;
 	const minStagingCpuBytes =
 		count * (perRootHistoryBytes + perRootClosedBytes + perRootPreparedBytes) + stagedRepCloneBytes;
 

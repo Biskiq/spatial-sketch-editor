@@ -217,6 +217,22 @@ export function createSceneHost(
 		const bytes = capacity.stats().byClass['job-scratch'];
 		return { gpu: bytes.gpu, cpu: bytes.cpu };
 	};
+	const recordCausticExit = (token: CausticToken, epoch: Epoch, aborted: boolean): void => {
+		const exitedAtMs = workerEpochMs();
+		causticExits += 1;
+		causticLastExit = {
+			serial: causticExits,
+			tokenId: token.id,
+			epoch,
+			aborted,
+			stopObservedAtMs: token.stopObservedAtMs ?? (aborted ? exitedAtMs : null),
+			producerExitedAtMs: exitedAtMs,
+			jobScratchAtExit: jobScratchNow(),
+		};
+		causticRecentExits.push(causticLastExit);
+		if (causticRecentExits.length > CAUSTIC_RECENT_EXITS) causticRecentExits.shift();
+		causticActive = null;
+	};
 	function causticStatus(): CausticWorkerStatus {
 		return {
 			active:
@@ -708,7 +724,7 @@ export function createSceneHost(
 						epoch,
 						job,
 						stopped: () => token.stopped || context.signal.aborted,
-						observers: { capacity },
+						observers: { capacity, relightable: relightStore },
 					});
 					if (
 						!token.stopped &&
@@ -746,7 +762,7 @@ export function createSceneHost(
 							},
 						};
 				} finally {
-					causticActive = null;
+					recordCausticExit(token, epoch, token.stopped || context.signal.aborted);
 				}
 			}
 		} finally {
@@ -814,6 +830,10 @@ export function createSceneHost(
 			if (!context.signal.aborted) emit(context, { reply: null } satisfies CausticMilestoneOutput, true);
 			return;
 		}
+		const nextEpochKey = milestoneEpochKey(epoch);
+		const residentStats = generations.stats();
+		if (residentStats.epochKey !== null && residentStats.epochKey !== nextEpochKey)
+			generations.releaseAll('obsolete-epoch');
 		let entry = activeContinuations.get(request.continuationId);
 		if (entry) {
 			const identityMismatch =
@@ -867,18 +887,21 @@ export function createSceneHost(
 			settled: new Promise<void>((resolve) => (settle = resolve)),
 		};
 		causticRunning = token;
-		causticResident += 1;
-		observers.onCausticResidency?.(causticResident);
 		const stop = () => {
 			stopCausticToken(token);
 			diffuse.cancel(token.id);
 		};
 		context.signal.addEventListener('abort', stop, { once: true });
 		let addedEntry = false;
+		let resident = false;
 		let entryRef: ActiveContinuation | null = entry ?? null;
 		try {
 			if (previous) await previous.settled;
 			if (!context.signal.aborted && !token.stopped && scene.current(epoch)) {
+				causticResident += 1;
+				resident = true;
+				observers.onCausticResidency?.(causticResident);
+				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
 				if (!entry) {
 					const opened = await openCausticContinuation({
 						scene,
@@ -1051,8 +1074,11 @@ export function createSceneHost(
 		} finally {
 			context.signal.removeEventListener('abort', stop);
 			if (causticRunning === token) causticRunning = null;
-			causticResident -= 1;
-			observers.onCausticResidency?.(causticResident);
+			if (resident) {
+				recordCausticExit(token, epoch, token.stopped || context.signal.aborted);
+				causticResident -= 1;
+				observers.onCausticResidency?.(causticResident);
+			}
 			settle();
 			if (addedEntry && entryRef) entryRef.token = null;
 		}

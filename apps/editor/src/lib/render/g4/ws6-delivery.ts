@@ -206,6 +206,20 @@ function rangesKey(ranges: readonly Ws6MilestoneRange[]): string {
 	);
 }
 
+/**
+ * Cumulative ranges sealed through `milestone.step`, in plan order. Every
+ * accepted reply reports the whole sealed prefix, not only the latest step.
+ */
+function expectedSealedRanges(
+	plan: Ws6ProductionPlan,
+	milestone: Ws6MilestonePlan,
+): Ws6MilestoneRange[] {
+	const result: Ws6MilestoneRange[] = [];
+	for (let step = 0; step <= milestone.step && step < plan.milestones.length; step++)
+		for (const range of plan.milestones[step]!.ranges) result.push({ ...range });
+	return result;
+}
+
 function expectedSealedBySource(
 	plan: Ws6ProductionPlan,
 	milestone: Ws6MilestonePlan,
@@ -388,6 +402,19 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			try {
 				reply = await hooks.dispatch(request);
 			} catch (error) {
+				// A cancelled transaction reports cancelled even when its pending dispatch
+				// rejects (for example, after the transport aborts on the same signal).
+				if (cancelled || generation !== dispatchGeneration) {
+					releaseContinuationOnce(cancelReason);
+					return finish({
+						status: 'cancelled',
+						reason: cancelReason,
+						labels,
+						milestones,
+						publications,
+						firstLightMs,
+					});
+				}
 				releaseContinuationOnce('dispatch-error');
 				return finish({
 					status: 'failed',
@@ -495,7 +522,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				});
 			}
 			if (
-				rangesKey(reply.sealedRanges) !== rangesKey(milestone.ranges) ||
+				rangesKey(reply.sealedRanges) !== rangesKey(expectedSealedRanges(plan, milestone)) ||
 				!sameSealedTotals(
 					reply.sealedBySource,
 					expectedSealedBySource(plan, milestone),

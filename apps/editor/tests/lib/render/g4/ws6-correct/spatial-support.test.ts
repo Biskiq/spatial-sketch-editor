@@ -296,6 +296,73 @@ describe('WS6 base support clipping and conservation', () => {
 		}
 	});
 
+	it('resolves an unsplit leaf on a mixed tile that also holds a split fragment', () => {
+		const built = createSupportForest(context({ basePitchM: 1 }), [
+			face('left', 0, rectPolygon(0, 0, 0.5, 1)),
+			face('right', 1, rectPolygon(0.5, 0, 1, 1)),
+		]);
+		expect(built.ok).toBe(true);
+		if (!built.ok) return;
+		const left = built.forest.fragments.find(
+			(fragment) => fragment.isLeaf && fragment.pieces[0]?.pieceId === 'left',
+		)!;
+		const right = built.forest.fragments.find(
+			(fragment) => fragment.isLeaf && fragment.pieces[0]?.pieceId === 'right',
+		)!;
+		expect(left).toBeDefined();
+		expect(right).toBeDefined();
+		const split = applySplitClosure(built.forest, [left.fragmentId]);
+		expect(split.ok).toBe(true);
+		if (!split.ok) return;
+		// The base tile now has an internal left tree and the unsplit right leaf.
+		expect(split.forest.fragments.some((fragment) => !fragment.isLeaf && fragment.level === 0)).toBe(true);
+		expect(split.forest.fragments.some((fragment) => fragment.isLeaf && fragment.pieces[0]?.pieceId === 'right')).toBe(true);
+		const indexed = createSupportIndex(split.forest);
+		expect(indexed.ok, indexed.ok ? '' : indexed.message).toBe(true);
+		if (!indexed.ok) return;
+		const hit = indexed.index.resolvePoint({ pointChart: [0.75, 0.5] });
+		expect(hit.ok, JSON.stringify(hit)).toBe(true);
+		if (hit.ok) {
+			expect(hit.leaf.pieces.some((piece) => piece.pieceId === 'right')).toBe(true);
+		}
+	});
+
+	it('preserves multi-piece provenance and area accounting across splits', () => {
+		const built = createSupportForest(context({ basePitchM: 1 }), [
+			face('base', 0, rectPolygon(0, 0, 1, 1)),
+		]);
+		expect(built.ok).toBe(true);
+		if (!built.ok) return;
+		const root = built.forest.fragments.find((fragment) => fragment.isLeaf)!;
+		const pieces = [
+			{ pieceId: 'piece-a', triangleIndex: 0, pieceIndex: 0 },
+			{ pieceId: 'piece-b', triangleIndex: 1, pieceIndex: 1 },
+		];
+		const multiPieceForest: SupportForest = {
+			...built.forest,
+			fragments: built.forest.fragments.map((fragment) =>
+				fragment.fragmentId === root.fragmentId ? { ...fragment, pieces } : fragment,
+			),
+		};
+		const split = applySplitClosure(multiPieceForest, [root.fragmentId]);
+		expect(split.ok).toBe(true);
+		if (!split.ok) return;
+		const childLeaves = split.forest.fragments.filter((fragment) => fragment.isLeaf);
+		expect(childLeaves.length).toBeGreaterThan(1);
+		for (const child of childLeaves) {
+			expect(child.pieces.map((piece) => piece.pieceId).sort()).toEqual(['piece-a', 'piece-b']);
+		}
+		const indexed = createSupportIndex(split.forest);
+		expect(indexed.ok, indexed.ok ? '' : JSON.stringify(indexed.issues)).toBe(true);
+		if (!indexed.ok) return;
+		const aggregated = aggregateSupportLeavesByPiece(indexed.index);
+		expect(aggregated.map((entry) => entry.pieceId).sort()).toEqual(['piece-a', 'piece-b']);
+		for (const entry of aggregated) {
+			expect(entry.areaM2).toBeCloseTo(0.5, 12);
+			expect(entry.measureLeafIds.length).toBe(indexed.index.leafCount);
+		}
+	});
+
 	it('carries unresolved uncertain area separately and reconciles split measures', () => {
 		const result = createSupportForest(context({ basePitchM: 1 }), [
 			face('uncertain', 0, rectPolygon(0, 0, 1, 1), { uncertainAreaM2: 1e-6 }),
@@ -893,10 +960,48 @@ describe('WS6 support index resolution and tie rules', () => {
 		expect(resolvedAddress.ok).toBe(true);
 		if (resolvedAddress.ok) expect(resolvedAddress.coverage).not.toBe('interior' as never);
 		if (resolvedAddress.ok) expect(resolvedAddress.leaf.measureLeafId).toBeTruthy();
-		// Unsupported barycentric chart addresses are refused.
+		// Mismatched barycentric chart addresses are refused; a matching index resolves them.
 		expect(
 			result.index.resolveSurfaceAddress({ ...address, chart: { kind: 'triangle-barycentric', barycentric: [1, 0, 0] } }).ok,
 		).toBe(false);
+		const triForest = createSupportForest(
+			context({
+				basePitchM: 1,
+				chartId: 'triangle-barycentric:0:0:0',
+			}),
+			[
+				face('tri', 0, [
+					[0, 0],
+					[1, 0],
+					[0, 1],
+				], {
+					intrinsicFrame: {
+						triangle: [
+							[0, 0],
+							[1, 0],
+							[0, 1],
+						],
+						activeRange: 0,
+						group: 0,
+						triangleIndex: 0,
+					},
+				}),
+			],
+		);
+		expect(triForest.ok).toBe(true);
+		if (triForest.ok) {
+			const triIndex = createSupportIndex(triForest.forest);
+			expect(triIndex.ok).toBe(true);
+			if (triIndex.ok) {
+				const resolvedTriangle = triIndex.index.resolveSurfaceAddress({
+					...address,
+					triangle: 0,
+					chart: { kind: 'triangle-barycentric', barycentric: [0.2, 0.3, 0.5] },
+				});
+				expect(resolvedTriangle.ok).toBe(true);
+				if (resolvedTriangle.ok) expect(resolvedTriangle.leaf.pieces[0]!.pieceId).toBe('tri');
+			}
+		}
 		const aggregated = aggregateSupportLeavesByPiece(result.index);
 		expect(aggregated).toHaveLength(1);
 		expect(aggregated[0]!.areaM2).toBeCloseTo(1, 12);

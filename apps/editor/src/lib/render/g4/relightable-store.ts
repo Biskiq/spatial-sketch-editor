@@ -710,6 +710,8 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			readonly statistics: readonly RetainedSourceMoment[];
 			readonly reconstruction: CausticReconstructionReport;
 			readonly recomputeCostMs: number;
+			/** Skip a lower-root first-light retention when a richer entry already exists. */
+			readonly preserveHigherRetained?: boolean;
 		}):
 			| { readonly ok: true; readonly entry: RetainedRelightEntry }
 			| { readonly ok: false; readonly reason: string } {
@@ -717,6 +719,16 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			const density = field.dimension;
 			if (!Number.isInteger(density) || density <= 0)
 				return { ok: false, reason: 'invalid-field-dimension' };
+			if (
+				input.preserveHigherRetained === true &&
+				[...state.entries.values()].some(
+					(entry) =>
+						entry.live &&
+						entry.transportKey === context.transportKey &&
+						entry.rootsPerReplicate > context.rootsPerReplicate,
+				)
+			)
+				return { ok: false, reason: 'higher-roots-retained' };
 			const sourceIds = [...sourcesInOrder];
 			const baseSources: Record<string, RelightableSourceDescriptor> = {};
 			const orderedSources = context.sources;

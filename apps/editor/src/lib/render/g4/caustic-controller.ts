@@ -26,8 +26,10 @@ import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
 import { createTransportShadingMemo, type TransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
+import type { OpticalCapacity } from '../optics/capacity';
 import type { DiffuseSources } from '../diffuse/types';
 import {
+	CAUSTIC_BASIS,
 	DEFAULT_CAUSTIC_BUDGET,
 	progressiveRootStages,
 	type CausticAllocationReport,
@@ -39,6 +41,7 @@ import {
 import {
 	verifyWs6ProductionPlan,
 	WS6_REPLICATE_COUNT,
+	type Ws6MilestoneRange,
 	type Ws6ProductionPlan,
 	type Ws6Progress,
 } from './ws6-allocation';
@@ -218,6 +221,8 @@ type RetainedProduct = {
 	readonly route: CausticRoute;
 	/** Last D1 scheduling serial the product was served on (derived state only). */
 	serial: number;
+	/** First-light/in-flight refinement product; never a settled proof for reuse. */
+	provisional: boolean;
 };
 
 const epochKey = (epoch: Epoch) =>
@@ -238,6 +243,8 @@ export function createCausticController(options: {
 	readonly sustainedLatencyBreach?: () => boolean;
 	/** Observed renderer backend; G4 refuses to run unless this is `webgpu`. */
 	readonly backend?: () => string | null;
+	/** Optional shared optical capacity ledger for delivery admission accounting. */
+	readonly capacity?: OpticalCapacity;
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
@@ -381,6 +388,14 @@ export function createCausticController(options: {
 			residentBytes: entry.token.bytes,
 		});
 		requestRelease(entry.token.id, entry.token.epoch);
+	}
+
+	function releaseProvisionalFor(targetKey: string, reason: string): void {
+		if (current?.key === targetKey && current.provisional) releaseCurrent(reason);
+	}
+
+	function markProvisionalFor(targetKey: string): void {
+		if (current?.key === targetKey) current.provisional = true;
 	}
 
 	function releaseUninstalled(outcome: Published, reason: string): void {
@@ -551,11 +566,14 @@ export function createCausticController(options: {
 		if (plan.planKey !== allocation.planKey) return 'ws6-allocation-plan-key-mismatch';
 		if (plan.replicateCount !== WS6_REPLICATE_COUNT) return 'ws6-allocation-replicates';
 		if (allocation.status !== 'allocated') return `ws6-allocation-${allocation.status}`;
+		const pilotBypassedByRelight = allocation.reason === 'relight-reused';
 		if (
 			!Number.isSafeInteger(allocation.pilotReplicates) ||
-			allocation.pilotReplicates < 1 ||
+			(pilotBypassedByRelight ? allocation.pilotReplicates !== 0 : allocation.pilotReplicates < 1) ||
 			!Number.isSafeInteger(allocation.pilotRootsPerReplicate) ||
-			allocation.pilotRootsPerReplicate < 2
+			(pilotBypassedByRelight
+				? allocation.pilotRootsPerReplicate !== 0
+				: allocation.pilotRootsPerReplicate < 2)
 		)
 			return 'ws6-allocation-pilot-missing';
 		const replicates = budget.replicates ?? DEFAULT_CAUSTIC_BUDGET.replicates;
@@ -602,6 +620,42 @@ export function createCausticController(options: {
 		const beginTransaction = (plan: Ws6ProductionPlan, allocation: CausticAllocationReport): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
 			const transactionStartedAtMs = performance.now();
+			const basisDimension = CAUSTIC_BASIS.dimension;
+			const maxLeaves = Math.max(
+				1,
+				Math.floor(degradedBudget.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves),
+			);
+			const maxBounces = Math.max(
+				0,
+				Math.floor(degradedBudget.maxBounces ?? DEFAULT_CAUSTIC_BUDGET.maxBounces),
+			);
+			const nodes = maxBounces + 1;
+			const perRootBytes =
+				384 +
+				nodes * 704 +
+				4 * maxBounces * nodes +
+				640 +
+				nodes * 448 +
+				384 +
+				256;
+			// Real WS6 raw-store bound: 8(L + domains)(D + D(D+1)/2) per
+			// source/replicate, with domains bounded by leaves until the worker
+			// measures the exact count. Add receiver, field and slice staging.
+			const storeBytes =
+				8 *
+				(maxLeaves + maxLeaves) *
+				(basisDimension + (basisDimension * (basisDimension + 1)) / 2) *
+				plan.sources.length *
+				plan.replicateCount;
+			const receiverBytes = maxLeaves * 768;
+			const fieldBytes =
+				8 * maxLeaves * basisDimension * (2 * (Math.min(4, plan.sources.length) + 1) + 1);
+			const sliceRoots = Math.min(
+				256,
+				Math.max(1, Math.floor(degradedBudget.sliceRoots ?? 256)),
+			);
+			const estimateMilestoneBytes = (ranges: readonly Ws6MilestoneRange[]): number =>
+				receiverBytes + storeBytes + fieldBytes + (ranges.length > 0 ? sliceRoots * perRootBytes : 0);
 			const targetPerReplicate = Math.max(
 				...plan.sources.map((source) => source.targetPerReplicate),
 			);
@@ -627,9 +681,38 @@ export function createCausticController(options: {
 				},
 				{
 					now: () => performance.now(),
-					estimateBytes: ({ ranges }) =>
-						ranges.reduce((sum, range) => sum + range.count * 128, 0),
-					admit: () => ({ ok: true }),
+					estimateBytes: ({ ranges }) => estimateMilestoneBytes(ranges),
+					admit: ({ step, ranges, estimateBytes }) => {
+						if (options.capacity) {
+							const admission = options.capacity.admitTimeline(
+								'g4-caustic-delivery',
+								[
+									{
+										name: `milestone-${step}`,
+										bytes: { gpu: 0, cpu: estimateBytes },
+										residencyClass: 'job-scratch',
+									},
+								],
+								{ allowEviction: false },
+							);
+							if (!admission.ok) {
+								return {
+									ok: false,
+									reason: `capacity-denied:${admission.refusal.domain}:${admission.refusal.deficitBytes}`,
+								};
+							}
+							admission.lease.release();
+						}
+						const ceiling = degradedBudget.cpuBytes ?? DEFAULT_CAUSTIC_BUDGET.cpuBytes;
+						const residentBytes = current?.token?.bytes ?? 0;
+						const required = estimateMilestoneBytes(ranges);
+						if (!options.capacity && residentBytes + required > ceiling)
+							return {
+								ok: false,
+								reason: `budget-denied:cpu:${Math.round(residentBytes + required - ceiling)}`,
+							};
+						return { ok: true };
+					},
 					dispatch: async (request) => {
 						if (!options.client.causticMilestone) return null;
 						const purpose = request.finalSeal
@@ -670,6 +753,7 @@ export function createCausticController(options: {
 							dependencies,
 							route,
 							serial,
+							provisional: !meta.final,
 						};
 						lastDependencyProof = bindCausticProductDependencies(dependencies);
 						sawUnsettled = false;
@@ -724,10 +808,12 @@ export function createCausticController(options: {
 				ws6Progress = result.lastProgress ?? ws6Progress;
 				if (result.firstLightMs !== null) ws6FirstLightMs = result.firstLightMs;
 				if (result.status === 'settled' || result.status === 'limited') {
+					if (current?.key === nextKey) current.provisional = false;
 					lastStatus = 'published';
 					lastReason = result.status === 'limited' ? result.reason : null;
 				} else if (result.status === 'withheld' || result.status === 'capacity-limited') {
 					withheld++;
+					releaseProvisionalFor(nextKey, result.reason ?? 'withheld');
 					outcomeKey = nextKey;
 					outcomeStatus = 'withheld';
 					outcomeDependencies = dependencies;
@@ -736,14 +822,19 @@ export function createCausticController(options: {
 					lastReason = result.reason ?? result.reasons[0] ?? 'withheld';
 					emit('withheld', nextKey, lastReason);
 				} else if (result.status === 'cancelled') {
+					markProvisionalFor(nextKey);
 					cancelled++;
 					emit('cancelled', nextKey, result.reason ?? 'cancelled');
 					retryAfter = { serial, key: nextKey };
 					key = null;
 				} else if (result.status === 'stale-discarded') {
+					markProvisionalFor(nextKey);
 					staleRejected++;
 					emit('stale-rejected', nextKey, result.reason ?? 'stale');
+					retryAfter = { serial, key: nextKey };
+					key = null;
 				} else {
+					markProvisionalFor(nextKey);
 					failed++;
 					stepDownDegradationInternal();
 					lastStatus = 'failed';
@@ -758,6 +849,7 @@ export function createCausticController(options: {
 			const allocate = options.client.causticAllocate;
 			if (!allocate) {
 				if (running === controller) running = null;
+				markProvisionalFor(nextKey);
 				stepDownDegradationInternal();
 				failed++;
 				lastStatus = 'failed';
@@ -777,6 +869,7 @@ export function createCausticController(options: {
 					}
 					if (!reply) {
 						if (running === controller) running = null;
+						markProvisionalFor(nextKey);
 						cancelled++;
 						lastStatus = 'cancelled';
 						lastReason = 'allocation-cancelled';
@@ -793,6 +886,7 @@ export function createCausticController(options: {
 						lastReason = reason;
 						if (outcome.status === 'absent') {
 							absent++;
+							releaseProvisionalFor(nextKey, reason ?? 'ws6-allocation-absent');
 							outcomeKey = nextKey;
 							outcomeStatus = 'absent';
 							outcomeDependencies = dependencies;
@@ -800,22 +894,26 @@ export function createCausticController(options: {
 							emit('absent', nextKey, reason ?? 'ws6-allocation-absent');
 						} else if (outcome.status === 'withheld') {
 							withheld++;
+							releaseProvisionalFor(nextKey, reason ?? 'ws6-allocation-withheld');
 							outcomeKey = nextKey;
 							outcomeStatus = 'withheld';
 							outcomeDependencies = dependencies;
 							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
 							emit('withheld', nextKey, reason ?? 'ws6-allocation-withheld');
 						} else if (outcome.status === 'cancelled') {
+							markProvisionalFor(nextKey);
 							cancelled++;
 							emit('cancelled', nextKey, reason ?? 'ws6-allocation-cancelled');
 							retryAfter = { serial, key: nextKey };
 							key = null;
 						} else if (outcome.status === 'superseded') {
+							markProvisionalFor(nextKey);
 							superseded++;
 							emit('superseded', nextKey, reason ?? 'ws6-allocation-superseded');
 							retryAfter = { serial, key: nextKey };
 							key = null;
 						} else {
+							markProvisionalFor(nextKey);
 							stepDownDegradationInternal();
 							failed++;
 							emit('failed', nextKey, reason ?? 'ws6-allocation-failed');
@@ -832,6 +930,7 @@ export function createCausticController(options: {
 					}
 					if (invalid) {
 						if (running === controller) running = null;
+						markProvisionalFor(nextKey);
 						stepDownDegradationInternal();
 						failed++;
 						lastStatus = 'failed';
@@ -845,6 +944,7 @@ export function createCausticController(options: {
 						beginTransaction(reply.plan, reply.allocation);
 					} catch (error) {
 						if (running === controller) running = null;
+						markProvisionalFor(nextKey);
 						stepDownDegradationInternal();
 						failed++;
 						const reason = `ws6-allocation-start-failed:${error instanceof Error ? error.message : String(error)}`;
@@ -862,6 +962,7 @@ export function createCausticController(options: {
 						emit('stale-rejected', nextKey, 'rejected');
 						return;
 					}
+					markProvisionalFor(nextKey);
 					stepDownDegradationInternal();
 					cancelled++;
 					lastStatus = 'cancelled';
@@ -909,6 +1010,7 @@ export function createCausticController(options: {
 						dependencies,
 						route,
 						serial,
+						provisional: true,
 					};
 					lastDependencyProof = bindCausticProductDependencies(dependencies);
 					sawUnsettled = false;
@@ -1069,6 +1171,7 @@ export function createCausticController(options: {
 							dependencies,
 							route,
 							serial,
+							provisional: false,
 						};
 						lastDependencyProof = bindCausticProductDependencies(dependencies);
 						sawUnsettled = false;
@@ -1332,7 +1435,12 @@ export function createCausticController(options: {
 					dependencies,
 				);
 				lastDependencyProof = proof.proof;
-				if (proof.outcome === 'reusable') {
+				// Reuse a provisional product while its WS6 job is running. Only the retry
+				// path (key === null after cancel/failure) must refuse it so the retry starts.
+				if (
+					proof.outcome === 'reusable' &&
+					!(current.provisional && current.key === nextKey && key === null)
+				) {
 					key = nextKey;
 					const schedulingChanged =
 						sawUnsettled || (route === 'd1-coupled' && serial !== current.serial);

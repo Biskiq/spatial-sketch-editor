@@ -7,6 +7,8 @@
  * terminal path.
  */
 import { describe, expect, it } from 'vitest';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
 import {
 	openCausticContinuation,
 	type CausticContinuation,
@@ -16,7 +18,10 @@ import {
 	type CausticOutcome,
 	type CausticReleaseState,
 } from '$lib/render/g4/caustic-producer';
-import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import {
+	createWs6ProductionPlan,
+	type Ws6ProductionPlan,
+} from '$lib/render/g4/ws6-allocation';
 import { mirrorScene } from '../stage-6a-fixtures';
 
 type Fixture = Awaited<ReturnType<typeof mirrorScene>>;
@@ -69,6 +74,52 @@ async function open(
 	});
 	if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
 	return { continuation: opened.continuation, released };
+}
+
+function tinyPlan(replicateCount = 2, perStep = 256, steps = 1): Ws6ProductionPlan {
+	const targetPerReplicate = perStep * steps;
+	const targetRoots = targetPerReplicate * replicateCount;
+	const sources = [
+		{
+			sourceId: 'sun',
+			targetRoots,
+			targetPerReplicate,
+			exponent: steps - 1,
+			sparse: false,
+			unresolvedFlags: [],
+			planReasons: [],
+			milestones: Array.from({ length: steps }, (_, step) => ({
+				sourceId: 'sun',
+				step,
+				cumulativeRootsTotal: perStep * (step + 1) * replicateCount,
+				cumulativePerReplicate: perStep * (step + 1),
+				appendTotal: perStep * replicateCount,
+				appendPerReplicate: perStep,
+			})),
+		},
+	];
+	const milestones = Array.from({ length: steps }, (_, step) => ({
+		step,
+		sources: sources.map((source) => ({ ...source.milestones[step]! })),
+		ranges: sources.flatMap((source) =>
+			Array.from({ length: replicateCount }, (_, replicateIndex) => ({
+				sourceId: source.sourceId,
+				replicateIndex,
+				firstOrdinal: perStep * step,
+				count: perStep,
+			})),
+		),
+	}));
+	return {
+		contract: 'g4-ws6-production-plan/v1',
+		planKey: 'tiny-producer-plan',
+		replicateCount,
+		sources,
+		milestones,
+		unresolvedFlags: [],
+		planReasons: [],
+		deterministicZeroSources: [],
+	} as unknown as Ws6ProductionPlan;
 }
 
 function expectReleased(released: readonly CausticReleaseState[]) {
@@ -134,6 +185,7 @@ describe('WS6 producer single continuation', () => {
 		const plan = planFor(8, 1, ['sun']);
 		expect(plan.milestones).toHaveLength(2);
 		let tracedRoots = 0;
+		const sliceCounts: number[] = [];
 		const released: CausticReleaseState[] = [];
 		const opened = await openCausticContinuation({
 			scene: fixture.world.scene,
@@ -145,6 +197,7 @@ describe('WS6 producer single continuation', () => {
 			observers: {
 				onSlice: (_sourceId, _replicate, count) => {
 					tracedRoots += count;
+					sliceCounts.push(count);
 				},
 				onReleased: (state) => released.push(state),
 			},
@@ -164,6 +217,9 @@ describe('WS6 producer single continuation', () => {
 		});
 		if (first.status !== 'published') throw new Error(JSON.stringify(first));
 		expect(first.report.roots).toBe(32768);
+		expect(first.report.variability!.rootsPerReplicate).toBe(4096);
+		expect(Math.max(...sliceCounts)).toBeLessThanOrEqual(256);
+		expect(sliceCounts.every((count) => count === 256)).toBe(true);
 		expect(tracedRoots).toBe(32768);
 		expect(continuation.released).toBe(false);
 		expect(continuation.sealedBySource.sun).toEqual([4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096]);
@@ -259,5 +315,103 @@ describe('WS6 producer single continuation', () => {
 		continuation.release('test-cancel');
 		expect(continuation.released).toBe(true);
 		expectReleased(released);
+	}, 60_000);
+
+	it('defers teardown requested during an in-flight step until the step unwinds', async () => {
+		const fixture = await settled();
+		const plan = tinyPlan(2, 256, 1);
+		const released: CausticReleaseState[] = [];
+		let continuation: CausticContinuation | null = null;
+		const opened = await openCausticContinuation({
+			scene: fixture.world.scene,
+			d1: fixture.host,
+			id: 7,
+			epoch: fixture.epoch(),
+			job: fixture.causticJob({ replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.5, maxLeaves: 2048 }),
+			stopped: () => false,
+			observers: {
+				onSlice: () => continuation?.release('mid-step-cancel'),
+				onReleased: (state) => released.push(state),
+			},
+			continuationId: 'cont-deferred-release',
+			plan,
+			physicalKey: 'p-deferred',
+			realizationKey: 'r-deferred',
+			epochKey: `${fixture.epoch().project}:${fixture.epoch().source}:${fixture.epoch().assets}:${fixture.epoch().acceptance}`,
+			captureKey: 'c-deferred',
+		});
+		if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
+		continuation = opened.continuation;
+		const outcome = await continuation.runStep({
+			step: 0,
+			ranges: plan.milestones[0]!.ranges,
+			finalSeal: true,
+		});
+		expect(outcome.status).toBe('cancelled');
+		expect(continuation.released).toBe(true);
+		expectReleased(released);
+	}, 60_000);
+
+	it('retains a continuation final seal for gain-only relight reuse', async () => {
+		const fixture = await settled();
+		const budget = { replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.5, maxLeaves: 2048 } as const;
+		const plan = tinyPlan(2, 256, 1);
+		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });
+		const store = createCausticRelightableStore(capacity);
+		try {
+			const opened = await openCausticContinuation({
+				scene: fixture.world.scene,
+				d1: fixture.host,
+				id: 11,
+				epoch: fixture.epoch(),
+				job: fixture.causticJob(budget),
+				stopped: () => false,
+				observers: { relightable: store },
+				continuationId: 'cont-relight-retain',
+				plan,
+				physicalKey: 'p-relight',
+				realizationKey: 'r-relight',
+				epochKey: `${fixture.epoch().project}:${fixture.epoch().source}:${fixture.epoch().assets}:${fixture.epoch().acceptance}`,
+				captureKey: 'c-relight',
+			});
+			if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
+			const outcome = await opened.continuation.runStep({
+				step: 0,
+				ranges: plan.milestones[0]!.ranges,
+				finalSeal: true,
+			});
+			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+			expect(outcome.report.labels).toContain('relight-retained');
+			expect(outcome.report.lifecycle.relight.outcome).toBe('retained');
+			expect(store.stats()).toMatchObject({ entries: 1, stores: 1, hits: 0 });
+
+			// Double the sun gain, resettle D1 and recombine without forward tracing.
+			const sun = fixture.sources.lights.find(
+				(light) => light.kind === 'distant' && light.key === 'sun',
+			);
+			if (!sun || sun.kind !== 'distant') throw new Error('fixture has no sun');
+			const base = sun.irradiance[0]!;
+			(sun as { irradiance: [number, number, number] }).irradiance = [base * 2, base * 2, base * 2];
+			(fixture.sources as { key: string }).key = 'sun@2';
+			const d1 = await fixture.host.run(12, fixture.epoch(), fixture.d1Job());
+			expect(d1.status).toBe('published');
+			const relit = await produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				13,
+				fixture.epoch(),
+				fixture.causticJob(budget),
+				() => false,
+				{ capacity, relightable: store },
+			);
+			if (relit.status !== 'published') throw new Error(JSON.stringify(relit));
+			expect(relit.report.labels).toContain('relight-reused');
+			expect(relit.report.roots).toBe(0);
+			expect(relit.report.lifecycle.relight.mode).toBe('recombined');
+			expect(relit.report.lifecycle.relight.gains).toEqual({ sun: 2 });
+			expect(store.stats()).toMatchObject({ entries: 1, stores: 1, hits: 1 });
+		} finally {
+			store.releaseAll();
+		}
 	}, 60_000);
 });

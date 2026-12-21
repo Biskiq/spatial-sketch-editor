@@ -396,61 +396,57 @@ export function createAcceptedDomain(
 			// example a point inside the leaf box but outside certified support)
 			// is never widened back to the rectangle.
 			const addressChart = address.chart;
-			if (addressChart.kind === 's1-chart') {
-				const matching =
-					REGISTERED_DOMAIN_SUPPORT.get(handle)?.indexByContext.get(
-						supportContextKey(
-							resolvedDomain,
-							address.occurrencePath,
-							address.meshRevision,
-							address.side,
-							address.component,
-							addressChart.chartId,
-						),
-					) ?? [];
-				if (matching.length > 0) {
-					let lastFailure: SupportResolutionResult | null = null;
-					for (const index of matching) {
-						const resolved = index.resolvePoint({
-							pointChart: [u, v],
-							expectedPartitionGeneration: index.partitionGeneration,
-							domainKey: resolvedDomain,
-							occurrencePath: address.occurrencePath,
-							meshRevision: address.meshRevision,
-							side: address.side,
-							component: address.component,
-						});
-						if (resolved.ok) {
-							const pieceId = resolved.leaf.pieces.find((piece) =>
-								record.leavesById.has(piece.pieceId),
-							)?.pieceId;
-							const leaf =
-								(pieceId ? record.leavesById.get(pieceId) : undefined) ??
-								record.leavesById.get(resolved.leaf.cellId);
-							if (leaf) return buildResolvedLeafResult(leaf, record);
-							lastFailure = freezeContract({
-								ok: false,
-								reason: 'unknown-leaf' as const,
-								leafId: resolved.cellId,
-								message: `Support index resolved a leaf that is not present in partition ${record.partition.partitionGeneration}.`,
-							});
-							continue;
-						}
+			const supportChartId =
+				addressChart.kind === 's1-chart'
+					? addressChart.chartId
+					: `triangle-barycentric:${address.activeRange}:${address.group}:${address.triangle}`;
+			const matching =
+				REGISTERED_DOMAIN_SUPPORT.get(handle)?.indexByContext.get(
+					supportContextKey(
+						resolvedDomain,
+						address.occurrencePath,
+						address.meshRevision,
+						address.side,
+						address.component,
+						supportChartId,
+					),
+				) ?? [];
+			if (matching.length > 0) {
+				let lastFailure: SupportResolutionResult | null = null;
+				for (const index of matching) {
+					const resolved = index.resolveSurfaceAddress(address, {
+						expectedPartitionGeneration: index.partitionGeneration,
+					});
+					if (resolved.ok) {
+						const pieceId = resolved.leaf.pieces.find((piece) =>
+							record.leavesById.has(piece.pieceId),
+						)?.pieceId;
+						const leaf =
+							(pieceId ? record.leavesById.get(pieceId) : undefined) ??
+							record.leavesById.get(resolved.leaf.cellId);
+						if (leaf) return buildResolvedLeafResult(leaf, record);
 						lastFailure = freezeContract({
 							ok: false,
-							reason: resolved.reason,
-							message: resolved.message,
-							...(resolved.issues ? { issues: resolved.issues } : {}),
+							reason: 'unknown-leaf' as const,
+							leafId: resolved.cellId,
+							message: `Support index resolved a leaf that is not present in partition ${record.partition.partitionGeneration}.`,
 						});
+						continue;
 					}
-					return freezeContract(
-						lastFailure ?? {
-							ok: false,
-							reason: 'outside-domain-support',
-							message: 'Point lies outside certified support coverage.',
-						},
-					);
+					lastFailure = freezeContract({
+						ok: false,
+						reason: resolved.reason,
+						message: resolved.message,
+						...(resolved.issues ? { issues: resolved.issues } : {}),
+					});
 				}
+				return freezeContract(
+					lastFailure ?? {
+						ok: false,
+						reason: 'outside-domain-support',
+						message: 'Point lies outside certified support coverage.',
+					},
+				);
 			}
 			const candidates = leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? [];
 			const matched = candidates.find(

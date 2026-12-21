@@ -26,6 +26,7 @@ import type { CausticBudget } from '$lib/render/g4/caustic-producer';
 import type { CausticGenerationEvent } from '$lib/render/g4/resident-generation';
 import { createCausticPublicationBinding } from '$lib/render/g4/publication-binding';
 import type { OpticalCapacity } from '$lib/render/optics/capacity';
+import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import { lambert } from '../diffuse/fixtures';
 
 const COS45 = Math.SQRT1_2;
@@ -151,6 +152,8 @@ export type WorkerHarnessOptions = {
 	readonly diffuseWall?: boolean;
 	/** Optional optical capacity shared with the publication binding. */
 	readonly capacity?: OpticalCapacity;
+	/** Test-only canonical production-plan exponent override after real allocation. */
+	readonly allocationPlanExponent?: number;
 };
 
 export function setup(
@@ -193,8 +196,53 @@ export function setup(
 	const unsettle = () => {
 		settled = null;
 	};
+	const controllerClient =
+		options.allocationPlanExponent === undefined
+			? queries
+			: {
+					...queries,
+					causticAllocate: async (job: Parameters<NonNullable<typeof queries.causticAllocate>>[0]) => {
+						const real = await queries.causticAllocate(job, 'ws6-integration');
+						if (!real?.ok) return real;
+						const exponent = options.allocationPlanExponent!;
+						const targetRoots = 32768 * 2 ** exponent;
+						const created = createWs6ProductionPlan({
+							sources: real.plan.sources.map((source) => ({
+								sourceId: source.sourceId,
+								targetRoots,
+								exponent,
+								sparse: source.sparse,
+								unresolvedFlags: source.unresolvedFlags,
+							})),
+							replicateCount: real.plan.replicateCount,
+							unresolvedFlags: real.plan.unresolvedFlags,
+						});
+						if (!created.ok) return real;
+						const bySource = new Map(
+							created.plan.sources.map((source) => [source.sourceId, source] as const),
+						);
+						return {
+							...real,
+							plan: created.plan,
+							allocation: {
+								...real.allocation,
+								planKey: created.plan.planKey,
+								budgetCapped: false,
+								sources: real.allocation.sources.map((source) => {
+									const planned = bySource.get(source.sourceId)!;
+									return {
+										...source,
+										allocatedRoots: planned.targetRoots,
+										actualRootsPerReplicate: planned.targetPerReplicate,
+										budgetCapped: false,
+									};
+								}),
+							},
+						};
+					},
+			  };
 	const controller = createCausticController({
-		client: queries,
+		client: controllerClient,
 		settled: () => settled,
 		...(options.studio ? { studio: options.studio } : {}),
 		roots: () => [scene.root],

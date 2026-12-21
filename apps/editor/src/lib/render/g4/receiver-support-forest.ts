@@ -418,7 +418,38 @@ export function convexPolygonToTriangles(polygon: Polygon2): Triangle2[] {
 function triangulateSupportPolygon(polygon: Polygon2): Triangle2[] {
 	const ccw = ensureCounterClockwise(polygon);
 	if (ccw.length < 3) return [];
-	return triangulatePolygon(ccw).map((tri) => [tri[0], tri[1], tri[2]]);
+	try {
+		const triangles = triangulatePolygon(ccw);
+		if (triangles.length > 0)
+			return triangles.map((tri) => [tri[0], tri[1], tri[2]]);
+	} catch {
+		// Tiny positive convex polygons can fall below chart-geometry's ear
+		// threshold; use an exact fan fallback below.
+	}
+	const fan: Triangle2[] = [];
+	for (let i = 1; i + 1 < ccw.length; i++) fan.push([ccw[0]!, ccw[i]!, ccw[i + 1]!]);
+	const fanArea = fan.reduce(
+		(sum, tri) =>
+			sum +
+			Math.abs(
+				(tri[1][0] - tri[0][0]) * (tri[2][1] - tri[0][1]) -
+					(tri[1][1] - tri[0][1]) * (tri[2][0] - tri[0][0]),
+			) /
+				2,
+		0,
+	);
+	const area = polygonArea(ccw);
+	let coordinateScale = 0;
+	for (let i = 0; i < ccw.length; i++) {
+		const a = ccw[i]!;
+		const b = ccw[(i + 1) % ccw.length]!;
+		coordinateScale += Math.abs(a[0] * b[1]) + Math.abs(b[0] * a[1]);
+	}
+	const tolerance =
+		1e-9 * Math.max(area, 1e-30) +
+		64 * Number.EPSILON * Math.max(1, coordinateScale);
+	if (!(area > 0) || !(fanArea > 0) || Math.abs(fanArea - area) > tolerance) return [];
+	return fan;
 }
 
 /** Convert a convex clipped polygon (possibly >3 vertices) into triangles. */
@@ -670,6 +701,23 @@ function buildFragmentFromDraft(
 	});
 }
 
+function mergeSupportPieceRefs(
+	...groups: readonly (readonly SupportPieceRef[])[]
+): SupportPieceRef[] {
+	const refsByKey = new Map<string, SupportPieceRef>();
+	for (const group of groups) {
+		for (const ref of group) {
+			refsByKey.set(encodeCanonicalTuple([ref.pieceId, ref.pieceIndex, ref.triangleIndex]), ref);
+		}
+	}
+	return [...refsByKey.values()].sort(
+		(a, b) =>
+			a.triangleIndex - b.triangleIndex ||
+			a.pieceIndex - b.pieceIndex ||
+			compareCodeUnits(a.pieceId, b.pieceId),
+	);
+}
+
 function draftFromClipped(
 	context: SupportForestContext,
 	address: SupportTileAddress,
@@ -684,6 +732,7 @@ function draftFromClipped(
 	parentFragmentId: string | null,
 	barrierGroup: string,
 	intrinsicFrame?: SupportFaceInput['intrinsicFrame'],
+	inheritedPieces: readonly SupportPieceRef[] = [],
 ): InternalFragmentDraft[] {
 	if (clipped.length === 0) return [];
 	const groups = groupTrianglesBySharedEdges(clipped);
@@ -710,11 +759,9 @@ function draftFromClipped(
 			if (!ref) continue;
 			refsByKey.set(encodeCanonicalTuple([ref.pieceId, ref.pieceIndex, ref.triangleIndex]), ref);
 		}
-		const pieces = [...refsByKey.values()].sort(
-			(a, b) =>
-				a.triangleIndex - b.triangleIndex ||
-				a.pieceIndex - b.pieceIndex ||
-				compareCodeUnits(a.pieceId, b.pieceId),
+		const pieces = mergeSupportPieceRefs(
+			[...refsByKey.values()],
+			inheritedPieces,
 		);
 		const groupArea = triangles.reduce((sum, tri) => {
 			return (
@@ -1604,6 +1651,7 @@ export function applySplitClosure(
 				current.fragmentId,
 				current.barrierGroup,
 				current.intrinsicFrame,
+				current.pieces,
 			);
 			childDrafts.push(...drafts);
 		}
@@ -2183,6 +2231,7 @@ export function buildRestrictionOverlap(input: {
 	readonly excludedFragmentIds?: readonly string[];
 	readonly excludedPatchIds?: readonly string[];
 	readonly areaTolerance?: number;
+	readonly allowUncoveredPatches?: boolean;
 }): RestrictionOverlapResult {
 	const { forest, patches } = input;
 	const frame = forest.context.frame;
@@ -2240,8 +2289,10 @@ export function buildRestrictionOverlap(input: {
 	const entries: RestrictionOverlapEntry[] = [];
 	const columnAreaByFragment = new Map<string, number>();
 	const rowAreaByPatch = new Map<string, number>();
+	const patchUncertaintyM2 = new Map<string, number>();
 	for (const patch of includedPatches) {
 		rowAreaByPatch.set(patch.patchId, 0);
+		patchUncertaintyM2.set(patch.patchId, 0);
 	}
 	for (const fragment of includedFragments) {
 		columnAreaByFragment.set(fragment.fragmentId, 0);
@@ -2266,6 +2317,12 @@ export function buildRestrictionOverlap(input: {
 				(columnAreaByFragment.get(fragment.fragmentId) ?? 0) + areaM2,
 			);
 			rowAreaByPatch.set(patch.patchId, (rowAreaByPatch.get(patch.patchId) ?? 0) + areaM2);
+			if (fragment.uncertainAreaM2 > 0 && fragment.areaM2 > 0)
+				patchUncertaintyM2.set(
+					patch.patchId,
+					(patchUncertaintyM2.get(patch.patchId) ?? 0) +
+						0.5 * fragment.uncertainAreaM2 * Math.min(1, areaM2 / fragment.areaM2),
+				);
 		}
 	}
 	const tolerance = input.areaTolerance ?? 1e-9;
@@ -2290,10 +2347,14 @@ export function buildRestrictionOverlap(input: {
 	for (const patch of includedPatches) {
 		const total = rowAreaByPatch.get(patch.patchId) ?? 0;
 		const expected = patchAreas.get(patch.patchId)!;
-		const tol = tolerance * Math.max(1, expected) + 1e-15;
+		const tol =
+			tolerance * Math.max(1, expected) +
+			(patchUncertaintyM2.get(patch.patchId) ?? 0) +
+			1e-15;
 		const error = Math.abs(total - expected);
 		patchErrors[patch.patchId] = error;
-		if (!(error <= tol)) {
+		const uncoveredAllowed = input.allowUncoveredPatches === true && total <= expected;
+		if (!(error <= tol) && !uncoveredAllowed) {
 			marginsOk = false;
 			issues.push({
 				path: `$.margins.patches.${patch.patchId}`,
@@ -2394,7 +2455,7 @@ export function integrateRestrictionRhs(input: {
 	readonly patches: readonly SupportPatchInput[];
 	readonly overlap: Extract<RestrictionOverlapResult, { ok: true }>;
 	readonly sourceIncident: Readonly<Record<string, number>>;
-	readonly response: (patchId: string, pointChart: Point2) => number;
+	readonly response: (patchId: string, pointChart: Point2, fragmentId?: string) => number;
 }): RestrictionRhsResult {
 	const { overlap } = input;
 	const frame = input.forest.context.frame;
@@ -2457,7 +2518,7 @@ export function integrateRestrictionRhs(input: {
 				const triangles = convexPolygonToTriangles(polygon);
 				for (const tri of triangles) {
 					weightedExitance += integrateTriangleMidpoints(tri, (point) =>
-						input.response(patchId, point),
+						input.response(patchId, point, entry.fragmentId),
 					);
 				}
 			}

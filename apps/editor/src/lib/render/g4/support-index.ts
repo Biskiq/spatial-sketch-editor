@@ -20,6 +20,7 @@ import {
 import { encodeCanonicalTuple, freezeContract, type ValidationIssue } from './contract';
 import {
 	WS6_SUPPORT_FOREST_VERSION,
+	mapIntrinsicBarycentricToChart,
 	type SupportFaceInput,
 	type SupportForest,
 	type SupportFragment,
@@ -429,10 +430,15 @@ function validateIndexSource(forest: SupportForest): {
 	const pieceKeyOf = (piece: SupportPieceRef): string =>
 		encodeCanonicalTuple([piece.pieceId, piece.pieceIndex, piece.triangleIndex]);
 	for (const root of rootFragments) {
-		for (const piece of root.pieces) {
-			const key = pieceKeyOf(piece);
-			rootAreaByPiece.set(key, (rootAreaByPiece.get(key) ?? 0) + root.areaM2);
-		}
+		const uniqueKeys = new Set(root.pieces.map(pieceKeyOf));
+		if (uniqueKeys.size === 0)
+			issues.push({
+				path: `$.fragments.${root.fragmentId}.pieces`,
+				code: 'missing-piece-ownership',
+				message: 'Root fragment has no original triangle ownership.',
+			});
+		const share = root.areaM2 / Math.max(1, uniqueKeys.size);
+		for (const key of uniqueKeys) rootAreaByPiece.set(key, (rootAreaByPiece.get(key) ?? 0) + share);
 	}
 	for (const leaf of leafFragments) {
 		if (leaf.pieces.length === 0)
@@ -445,9 +451,11 @@ function validateIndexSource(forest: SupportForest): {
 		const share = leaf.areaM2 / Math.max(1, uniqueKeys.size);
 		for (const key of uniqueKeys) leafAreaByPiece.set(key, (leafAreaByPiece.get(key) ?? 0) + share);
 	}
-	for (const [key, rootArea] of rootAreaByPiece) {
+	const allPieceKeys = new Set([...rootAreaByPiece.keys(), ...leafAreaByPiece.keys()]);
+	for (const key of allPieceKeys) {
+		const rootArea = rootAreaByPiece.get(key) ?? 0;
 		const leafArea = leafAreaByPiece.get(key) ?? 0;
-		if (Math.abs(rootArea - leafArea) > 1e-8 * Math.max(1, rootArea))
+		if (Math.abs(rootArea - leafArea) > 1e-8 * Math.max(1, rootArea, leafArea))
 			issues.push({
 				path: `$.pieces.${key}`,
 				code: 'piece-area-mismatch',
@@ -584,15 +592,72 @@ export function createSupportIndex(forest: SupportForest): SupportIndexBuildResu
 					message: 'Surface address must be an object.',
 				};
 			const addr = address as Partial<SurfaceAddress>;
-			if (!addr.chart || addr.chart.kind !== 's1-chart')
+			if (!addr.chart || (addr.chart.kind !== 's1-chart' && addr.chart.kind !== 'triangle-barycentric'))
 				return {
 					ok: false,
 					reason: 'invalid-surface-address',
-					message: 'Support index requires an s1-chart surface address.',
+					message: 'Support index requires an s1-chart or triangle-barycentric surface address.',
 				};
-			const chart = addr.chart;
+			let pointChart: Point2;
+			const barycentricAddress = addr.chart.kind === 'triangle-barycentric';
+			if (addr.chart.kind === 's1-chart') {
+				pointChart = [addr.chart.u, addr.chart.v];
+			} else {
+				const barycentric = addr.chart.barycentric;
+				if (
+					!Array.isArray(barycentric) ||
+					barycentric.length !== 3 ||
+					!barycentric.every((value) => Number.isFinite(value) && value >= 0) ||
+					Math.abs(barycentric[0] + barycentric[1] + barycentric[2] - 1) > 1e-9
+				)
+					return {
+						ok: false,
+						reason: 'invalid-surface-address',
+						message: 'Triangle-barycentric address requires finite nonnegative barycentrics summing to one.',
+					};
+				const activeRange = addr.activeRange;
+				const group = addr.group;
+				const triangle = addr.triangle;
+				if (
+					!Number.isInteger(activeRange) ||
+					!Number.isInteger(group) ||
+					!Number.isInteger(triangle)
+				)
+					return {
+						ok: false,
+						reason: 'invalid-surface-address',
+						message: 'Triangle-barycentric address requires integer activeRange, group and triangle.',
+					};
+				const expectedChartId = `triangle-barycentric:${activeRange}:${group}:${triangle}`;
+				if (runtime.forest.context.chartId !== expectedChartId)
+					return {
+						ok: false,
+						reason: 'context-mismatch',
+						message: 'Triangle-barycentric address chart disagrees with this support index.',
+					};
+				const frame = runtime.leaves.find(
+					(leaf) =>
+						leaf.intrinsicFrame &&
+						leaf.intrinsicFrame.activeRange === activeRange &&
+						leaf.intrinsicFrame.group === group &&
+						leaf.intrinsicFrame.triangleIndex === triangle,
+				)?.intrinsicFrame;
+				if (frame) {
+					const mapped = mapIntrinsicBarycentricToChart(frame, barycentric as [number, number, number]);
+					if (!mapped.ok)
+						return {
+							ok: false,
+							reason: 'invalid-surface-address',
+							message: mapped.message,
+						};
+					pointChart = mapped.pointChart;
+				} else {
+					// Barycentric chart coordinates without an intrinsic frame use (b0, b1).
+					pointChart = [barycentric[0]!, barycentric[1]!];
+				}
+			}
 			return resolvePoint(runtime, {
-				pointChart: [chart.u, chart.v],
+				pointChart,
 				...(options?.expectedPartitionGeneration
 					? { expectedPartitionGeneration: options.expectedPartitionGeneration }
 					: {}),
@@ -600,9 +665,13 @@ export function createSupportIndex(forest: SupportForest): SupportIndexBuildResu
 				...(addr.meshRevision !== undefined ? { meshRevision: addr.meshRevision } : {}),
 				...(addr.side !== undefined ? { side: addr.side } : {}),
 				...(addr.component !== undefined ? { component: addr.component } : {}),
-				...(addr.activeRange !== undefined ? { activeRange: addr.activeRange } : {}),
-				...(addr.group !== undefined ? { group: addr.group } : {}),
-				...(addr.triangle !== undefined ? { triangleIndex: addr.triangle } : {}),
+				...(barycentricAddress && addr.activeRange !== undefined
+					? { activeRange: addr.activeRange }
+					: {}),
+				...(barycentricAddress && addr.group !== undefined ? { group: addr.group } : {}),
+				...(barycentricAddress && addr.triangle !== undefined
+					? { triangleIndex: addr.triangle }
+					: {}),
 			});
 		},
 	});
@@ -869,11 +938,11 @@ function resolvePoint(runtime: IndexRuntime, query: SupportIndexQuery): SupportI
 			for (const address of frontier) {
 				const node = runtime.nodes.get(nodeKey(address.level, address.i, address.j));
 				if (!node) continue;
-				if (!node.internal && node.leafIds.length > 0) {
-					for (const id of node.leafIds) collect.add(id);
-					continue;
-				}
-				if (node.level >= maxDepth) continue;
+				// A mixed tile can hold an internal fragment tree and unsplit
+				// disconnected leaf fragments; always collect its leaf IDs before
+				// descending into child tiles.
+				for (const id of node.leafIds) collect.add(id);
+				if (!node.internal || node.level >= maxDepth) continue;
 				// Children whose closed rect contains the point (expands only on tile edges).
 				for (const digit of [0, 1, 2, 3]) {
 					const childI = 2 * address.i + (digit & 1);
@@ -997,19 +1066,25 @@ export function aggregateSupportLeavesByPiece(index: SupportIndex): readonly {
 		}
 	>();
 	for (const leaf of index.listLeaves()) {
-		const piece = leaf.pieces[0];
-		if (!piece) continue;
-		const key = encodeCanonicalTuple([piece.pieceId, piece.pieceIndex, piece.triangleIndex]);
-		const group = groups.get(key) ?? {
-			pieceId: piece.pieceId,
-			pieceIndex: piece.pieceIndex,
-			triangleIndex: piece.triangleIndex,
-			measureLeafIds: [],
-			areaM2: 0,
-		};
-		group.measureLeafIds.push(leaf.measureLeafId);
-		group.areaM2 += leaf.areaM2;
-		groups.set(key, group);
+		if (leaf.pieces.length === 0) continue;
+		const unique = new Map<string, SupportPieceRef>();
+		for (const piece of leaf.pieces) {
+			const key = encodeCanonicalTuple([piece.pieceId, piece.pieceIndex, piece.triangleIndex]);
+			if (!unique.has(key)) unique.set(key, piece);
+		}
+		const share = leaf.areaM2 / unique.size;
+		for (const [key, piece] of unique) {
+			const group = groups.get(key) ?? {
+				pieceId: piece.pieceId,
+				pieceIndex: piece.pieceIndex,
+				triangleIndex: piece.triangleIndex,
+				measureLeafIds: [],
+				areaM2: 0,
+			};
+			group.measureLeafIds.push(leaf.measureLeafId);
+			group.areaM2 += share;
+			groups.set(key, group);
+		}
 	}
 	return Object.freeze(
 		[...groups.entries()]

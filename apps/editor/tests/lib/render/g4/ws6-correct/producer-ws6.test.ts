@@ -55,6 +55,38 @@ describe('WS6-correct production producer wiring', () => {
 		expect(report.patchRelativeL1).toBeUndefined();
 		expect(outcome.candidate.field.effectiveMethodBySource.sun).toBe('ws6-neumann-1');
 		expect(outcome.candidate.field.diagnostics.operatorFallbackSources).toEqual([]);
+		const leaves = outcome.candidate.mesh.cells.filter((cell) => cell.isLeaf);
+		const domains = new Set(leaves.map((cell) => cell.domainKey)).size;
+		const d = outcome.candidate.field.dimension;
+		expect(outcome.report.memory!.storeMomentBytes).toBe(
+			8 * (leaves.length + domains) * (d + (d * (d + 1)) / 2) * 2 * 1,
+		);
+	}, 60_000);
+
+	it('fails closed when the validation pilot cannot run in direct mode', async () => {
+		const fixture = await settled();
+		const outcome = await produceCaustic(
+			fixture.world.scene,
+			fixture.host,
+			2,
+			fixture.epoch(),
+			fixture.causticJob({ replicates: 2, rootsPerReplicate: 1, cellSizeM: 0.25 }),
+			() => false,
+		);
+		expect(outcome.status).toBe('withheld');
+		if (outcome.status !== 'withheld') return;
+		expect(outcome.reason).toBe('ws6-allocation-refused');
+		expect(outcome.report.allocation).toBeNull();
+		expect(outcome.report.detail).toBe('pilot-too-few-roots');
+	}, 60_000);
+
+	it('skips the validation pilot on an 8 × 512 first-light run', async () => {
+		const fixture = await settled();
+		const outcome = await run(fixture, { replicates: 8, rootsPerReplicate: 512, cellSizeM: 0.25 });
+		expect(outcome.report.labels).toContain('ws6-first-light');
+		expect(outcome.report.labels).not.toContain('ws6-allocation');
+		expect(outcome.report.allocation).toBeNull();
+		expect(outcome.report.roots).toBe(8 * 512);
 	}, 60_000);
 
 	it('allocates with a validation pilot and honors the configured budget cap', async () => {

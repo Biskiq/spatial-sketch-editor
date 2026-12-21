@@ -143,7 +143,55 @@ describe('WS6 support forest/index in mesh creation', () => {
 			);
 	});
 
-	it('returns null gracefully for legacy unregistered meshes and records quadrature diagnostics', () => {
+	it('keeps tiny positive coverage slivers in the registered support index', () => {
+		const tinyWidth = 5e-11;
+		const tinyHeight = 0.01;
+		const tinyArea = 8e-13;
+		// Footprint and coverage polygons each have positive area above 1e-12;
+		// their clipped intersection is a genuine positive sliver below 1e-12.
+		const footprint: [number, number][] = [
+			[0.5, 0],
+			[0.500000001, 0],
+			[0.500000001, 0.01],
+			[0.5, 0.01],
+		];
+		const coveragePolygon: [number, number][] = [
+			[0, 0],
+			[0.5 + tinyWidth + 3e-11, 0],
+			[0.5 + tinyWidth + 3e-11, tinyHeight],
+			[0, tinyHeight],
+		];
+		const built = createReceiverMesh({
+			partitionGeneration: 'tiny-part',
+			coverageRevision: 'tiny-cov',
+			contactRevision: 'tiny-contact',
+			cells: [
+				{
+					leaf: makeReceiverLeaf({
+						leafId: 'tiny-cell',
+						coveredAreaM2: tinyArea,
+						geometricAreaM2: 1,
+					}),
+					polygon: footprint,
+					coveragePolygons: [coveragePolygon],
+				},
+			],
+		});
+		expect(built.ok, JSON.stringify(built)).toBe(true);
+		if (!built.ok) return;
+		const registration = getRegisteredReceiverMeshSupport(built.mesh);
+		expect(registration).not.toBeNull();
+		expect(registration!.diagnostics).toEqual([]);
+		expect(registration!.indexes).toHaveLength(1);
+		const leaves = registration!.indexes[0]!.listLeaves();
+		expect(leaves.length).toBeGreaterThan(0);
+		const leafArea = leaves.reduce((sum, leaf) => sum + leaf.areaM2, 0);
+		expect(leafArea).toBeGreaterThan(0);
+		expect(leafArea).toBeLessThanOrEqual(tinyArea);
+		expect(leafArea).toBeLessThan(1e-12);
+	});
+
+	it('returns null gracefully for legacy unregistered meshes and registers bounded-quadrature support', () => {
 		expect(getRegisteredReceiverMeshSupport({} as ReceiverMesh)).toBeNull();
 		expect(getReceiverMeshSupportIndex({} as ReceiverMesh)).toBeNull();
 		const quadrature = createReceiverMesh({
@@ -161,10 +209,43 @@ describe('WS6 support forest/index in mesh creation', () => {
 		if (!quadrature.ok) return;
 		const registration = getRegisteredReceiverMeshSupport(quadrature.mesh);
 		expect(registration).not.toBeNull();
-		expect(registration!.entries).toHaveLength(0);
-		expect(registration!.diagnostics.map((entry) => entry.reason)).toContain(
-			'quadrature-support-unavailable',
+		expect(registration!.entries).toHaveLength(1);
+		expect(registration!.diagnostics).toEqual([]);
+		const quadIndex = registration!.indexes[0]!;
+		expect(quadIndex.leafCount).toBeGreaterThan(0);
+		expect(supportLeafArea(quadrature.mesh)).toBeCloseTo(
+			quadrature.mesh.cells.find((cell) => cell.isLeaf)!.coveredAreaM2,
+			9,
 		);
+		const quadCell = quadrature.mesh.cells.find((cell) => cell.isLeaf)!;
+		const resolved = quadIndex.resolvePoint({
+			pointChart: interiorPoint(quadCell.bounds),
+			pieceId: 'quad-cell',
+		});
+		expect(resolved.ok).toBe(true);
+		if (resolved.ok) expect(Number.isFinite(resolved.leaf.uncertainAreaM2)).toBe(true);
+		// A mixed classifier contributes certified inside area plus half unresolved area.
+		const mixed = createReceiverMesh({
+			partitionGeneration: 'quad-mixed-part',
+			coverageRevision: 'quad-mixed-cov',
+			contactRevision: 'quad-mixed-contact',
+			cells: [
+				{
+					leaf: makeReceiverLeaf({ leafId: 'quad-mixed', bounds: { uMin: 0, uMax: 1, vMin: 0, vMax: 1 } }),
+					boundedQuadrature: { classify: () => 'mixed', maxDepth: 0 },
+				},
+			],
+		});
+		expect(mixed.ok, JSON.stringify(mixed)).toBe(true);
+		if (mixed.ok) {
+			const mixedReg = getRegisteredReceiverMeshSupport(mixed.mesh);
+			expect(mixedReg).not.toBeNull();
+			expect(mixedReg!.entries).toHaveLength(1);
+			const mixedIndex = mixedReg!.indexes[0]!;
+			const mixedLeaf = mixedIndex.listLeaves()[0]!;
+			expect(mixedLeaf.areaM2).toBeCloseTo(0.5, 9);
+			expect(mixedLeaf.uncertainAreaM2).toBeCloseTo(1, 9);
+		}
 		expect(quadrature.mesh.leafCount).toBe(1);
 	});
 });

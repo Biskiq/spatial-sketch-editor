@@ -848,6 +848,7 @@ function verifyOrderedDuplicateRangeOnRuntime(
 			rt.layout,
 			rt.domainSnapshot.units.source,
 			rt.config,
+			{ requireOrderedLaunchIdentity: true },
 		);
 	} catch (err) {
 		return orderedFailure(
@@ -856,6 +857,22 @@ function verifyOrderedDuplicateRangeOnRuntime(
 		);
 	}
 	if (!suppliedPrepared.ok) return suppliedPrepared.failure;
+	const suppliedDigests = suppliedPrepared.batch.digests;
+	if (suppliedDigests.length !== reservation.count)
+		return orderedFailure(
+			'conflicting-duplicate-range',
+			'Duplicate interval delivery did not produce one canonical digest per root.',
+		);
+	if (committedInterval.rootDigests.length > 0) {
+		if (
+			committedInterval.rootDigests.length !== suppliedDigests.length ||
+			!committedInterval.rootDigests.every((digest, index) => digest === suppliedDigests[index])
+		)
+			return orderedFailure(
+				'conflicting-duplicate-range',
+				'Duplicate interval canonical root digests disagree with previously committed roots.',
+			);
+	}
 	const suppliedSummary = summarizeOrderedPreparedBlock(
 		suppliedPrepared.batch.ordered,
 		suppliedPrepared.batch.digests,
@@ -916,6 +933,7 @@ function verifyOrderedDuplicateRangeOnRuntime(
 			rt.layout,
 			rt.domainSnapshot.units.source,
 			rt.config,
+			{ requireOrderedLaunchIdentity: true },
 		);
 	} catch (err) {
 		return orderedFailure(
@@ -928,6 +946,25 @@ function verifyOrderedDuplicateRangeOnRuntime(
 			'replay-failed',
 			`Deterministic ordered block replay failed validation: ${replayPrepared.failure.ok ? 'unknown' : replayPrepared.failure.reason}.`,
 		);
+	const replayDigests = replayPrepared.batch.digests;
+	if (
+		replayDigests.length !== suppliedDigests.length ||
+		!replayDigests.every((digest, index) => digest === suppliedDigests[index])
+	)
+		return orderedFailure(
+			'conflicting-duplicate-range',
+			'Deterministic ordered block replay disagrees with delivered canonical root digests in order.',
+		);
+	if (committedInterval.rootDigests.length > 0) {
+		if (
+			committedInterval.rootDigests.length !== replayDigests.length ||
+			!committedInterval.rootDigests.every((digest, index) => digest === replayDigests[index])
+		)
+			return orderedFailure(
+				'conflicting-duplicate-range',
+				'Deterministic ordered block replay disagrees with previously committed canonical root digests.',
+			);
+	}
 	const replaySummary = summarizeOrderedPreparedBlock(
 		replayPrepared.batch.ordered,
 		replayPrepared.batch.digests,

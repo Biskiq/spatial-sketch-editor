@@ -51,10 +51,47 @@ import {
 	type Ws6MilestoneRequest,
 } from '$lib/render/g4/ws6-delivery';
 import { mirrorScene } from '../stage-6a-fixtures';
+import { setup, until as untilHarness } from '../stage-6a-worker-harness';
 
 const EPOCH: Epoch = { project: 'ws6-test', source: 1, assets: 0, acceptance: 1 };
 const epochKeyOf = (epoch: Epoch) =>
 	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+
+function cumulativeRanges(plan: Ws6ProductionPlan, step: number) {
+	return plan.milestones
+		.slice(0, step + 1)
+		.flatMap((milestone) => milestone.ranges.map((range) => ({ ...range })));
+}
+
+function publicationReply(
+	request: Ws6MilestoneRequest,
+	plan: Ws6ProductionPlan,
+): Ws6MilestoneReply<CausticResidentPublished> {
+	const milestone = plan.milestones[request.step]!;
+	const sealedBySource: Record<string, number[]> = {};
+	for (const source of plan.sources) {
+		const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+		sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(
+			entry?.cumulativePerReplicate ?? 0,
+		);
+	}
+	return {
+		contract: WS6_MILESTONE_REPLY_CONTRACT,
+		continuationId: request.continuationId,
+		tokenId: request.tokenId,
+		physicalKey: request.physicalKey,
+		realizationKey: request.realizationKey,
+		planKey: request.planKey,
+		epochKey: request.epochKey,
+		captureKey: request.captureKey,
+		step: request.step,
+		finalSeal: request.finalSeal,
+		sealedRanges: cumulativeRanges(plan, request.step),
+		sealedBySource,
+		outcome: 'publication',
+		candidate: residentPublished(EPOCH),
+	};
+}
 
 function canonicalPlan(exponent = 1, sourceIds = ['sun']): Ws6ProductionPlan {
 	const targetRoots = 32768 * 2 ** exponent;
@@ -274,7 +311,7 @@ function controllerHarness(options: {
 				captureKey: request.captureKey,
 				step: request.step,
 				finalSeal: request.finalSeal,
-				sealedRanges: request.ranges,
+				sealedRanges: cumulativeRanges(plan, request.step),
 				sealedBySource,
 				outcome: 'publication',
 				candidate: residentPublished(EPOCH),
@@ -303,6 +340,7 @@ function controllerHarness(options: {
 	return {
 		controller,
 		events,
+		settled,
 		causticCalls,
 		allocateCalls,
 		milestoneCalls,
@@ -379,7 +417,7 @@ describe('WS6 controller single-continuation protocol', () => {
 		}
 	});
 
-	it('maps a withheld continuation reply without overwriting the incumbent', async () => {
+	it('releases the first-light incumbent and surfaces a withheld continuation refusal', async () => {
 		const harness = controllerHarness({
 			canonical: true,
 						onMilestone: async (request, plan) => {
@@ -411,15 +449,177 @@ describe('WS6 controller single-continuation protocol', () => {
 			harness.controller.read();
 			await until(() => harness.controller.stats().withheld === 1);
 			const stats = harness.controller.stats();
-			expect(stats.published).toBe(1); // first light remains published
+			expect(stats.published).toBe(1);
 			expect(stats.withheld).toBe(1);
 			expect(stats.running).toBe(false);
 			expect(stats.lastStatus).toBe('withheld');
 			expect(stats.lastReason).toBe('ws6-reconstruction-invalid-solver');
 			expect(stats.retainedOutcome).toBe('withheld');
-			expect(stats.retainedKey).toBeTruthy();
+			expect(stats.retainedKey).toBeNull();
+			expect(harness.releasedGenerations).toHaveLength(1);
+			expect(harness.controller.read()).toBeNull();
 			expect(harness.releasedContinuations).toHaveLength(1);
 			expect(harness.events.some((event) => event.event === 'withheld')).toBe(true);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('releases the first-light incumbent when allocation returns terminal withheld or absent', async () => {
+		for (const status of ['withheld', 'absent'] as const) {
+			const harness = controllerHarness({
+				canonical: true,
+				allocationReply: () =>
+					({
+						contract: WS6_ALLOCATION_REPLY_CONTRACT,
+						ok: false,
+						outcome: {
+							status,
+							epoch: EPOCH,
+							reason: status === 'withheld' ? 'failed-physical-law' : 'no-transported-source',
+							report: fakeReport([status === 'withheld' ? 'failed-physical-law' : 'no-transported-source']),
+						},
+					}) as unknown as Ws6AllocationReply,
+			});
+			try {
+				harness.controller.read();
+				await until(
+					() => harness.controller.stats()[status === 'withheld' ? 'withheld' : 'absent'] === 1,
+				);
+				const stats = harness.controller.stats();
+				expect(stats.retainedKey).toBeNull();
+				expect(stats.generationId).toBeNull();
+				expect(harness.releasedGenerations).toHaveLength(1);
+				expect(harness.controller.read()).toBeNull();
+			} finally {
+				harness.controller.dispose();
+			}
+		}
+	});
+
+	it('retries a cancelled transaction after D1 resettles instead of reusing provisional first light', async () => {
+		let milestoneAttempts = 0;
+		const harness = controllerHarness({
+			canonical: true,
+			onMilestone: async (request, plan) => {
+				milestoneAttempts += 1;
+				if (milestoneAttempts === 1) return null;
+				const milestone = plan.milestones[request.step]!;
+				const sealedBySource: Record<string, number[]> = {};
+				for (const source of plan.sources) {
+					const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+					sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(
+						entry?.cumulativePerReplicate ?? 0,
+					);
+				}
+				return {
+					contract: WS6_MILESTONE_REPLY_CONTRACT,
+					continuationId: request.continuationId,
+					tokenId: request.tokenId,
+					physicalKey: request.physicalKey,
+					realizationKey: request.realizationKey,
+					planKey: request.planKey,
+					epochKey: request.epochKey,
+					captureKey: request.captureKey,
+					step: request.step,
+					finalSeal: request.finalSeal,
+					sealedRanges: cumulativeRanges(plan, request.step),
+					sealedBySource,
+					outcome: 'publication',
+					candidate: residentPublished(EPOCH),
+				};
+			},
+		});
+		try {
+			harness.controller.read();
+			await until(
+				() =>
+					harness.controller.stats().cancelled === 1 &&
+					!harness.controller.stats().running,
+			);
+			expect(harness.controller.stats().retainedKey).toBeTruthy();
+			expect(harness.causticCalls).toHaveLength(1);
+			// Same D1 serial: no hot retry and the provisional first light may display.
+			expect(harness.controller.read()).not.toBeNull();
+			expect(harness.causticCalls).toHaveLength(1);
+			// D1 resettles: the provisional product must not short-circuit the retry.
+			(harness.settled as { serial: number }).serial = 2;
+			harness.controller.read();
+			await until(
+				() =>
+					harness.controller.stats().ws6Milestones >= 2 &&
+					!harness.controller.stats().running,
+			);
+			expect(harness.causticCalls).toHaveLength(2);
+			expect(harness.controller.stats().lastStatus).toBe('published');
+			expect(harness.controller.stats().ws6Progress?.state).toBe('settled');
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('reuses a provisional product while the WS6 job is still running', async () => {
+		const deferred: {
+			readonly request: Ws6MilestoneRequest;
+			readonly plan: Ws6ProductionPlan;
+			readonly resolve: (reply: Ws6MilestoneReply<CausticResidentPublished>) => void;
+		}[] = [];
+		const harness = controllerHarness({
+			canonical: true,
+			onMilestone: (request, plan) =>
+				new Promise((resolve) => {
+					deferred.push({ request, plan, resolve });
+				}),
+		});
+		try {
+			expect(harness.controller.read()).toBeNull();
+			await until(() => deferred.length === 1);
+			const started = harness.controller.stats();
+			expect(started.running).toBe(true);
+			expect(started.starts).toBe(1);
+			expect(started.published).toBe(1);
+			expect(started.generationId).not.toBeNull();
+			expect(started.retainedKey).toBeTruthy();
+
+			// A frame read while milestone 0 is pending must reuse the provisional
+			// first light, not release it or restart the transaction.
+			expect(harness.controller.read()).not.toBeNull();
+			const whileStep0 = harness.controller.stats();
+			expect(whileStep0.starts).toBe(1);
+			expect(whileStep0.published).toBe(1);
+			expect(whileStep0.generationId).toBe(started.generationId);
+			expect(whileStep0.running).toBe(true);
+			expect(harness.causticCalls).toHaveLength(1);
+			expect(harness.allocateCalls).toHaveLength(1);
+			expect(harness.milestoneCalls).toHaveLength(1);
+			expect(harness.releasedContinuations).toHaveLength(0);
+			expect(harness.releasedGenerations).toHaveLength(0);
+
+			deferred[0]!.resolve(publicationReply(deferred[0]!.request, deferred[0]!.plan));
+			await until(() => deferred.length === 2);
+			// After milestone 0 installs, the product is still provisional and the
+			// final milestone is pending: a frame read must still not restart.
+			expect(harness.controller.read()).not.toBeNull();
+			const whileStep1 = harness.controller.stats();
+			expect(whileStep1.starts).toBe(1);
+			expect(whileStep1.generationId).not.toBeNull();
+			expect(whileStep1.generationId).not.toBe(started.generationId);
+			expect(whileStep1.running).toBe(true);
+			expect(harness.causticCalls).toHaveLength(1);
+			expect(harness.milestoneCalls).toHaveLength(2);
+			expect(harness.releasedContinuations).toHaveLength(0);
+			expect(harness.releasedGenerations).toHaveLength(0);
+
+			deferred[1]!.resolve(publicationReply(deferred[1]!.request, deferred[1]!.plan));
+			await until(() => !harness.controller.stats().running);
+			const settled = harness.controller.stats();
+			expect(settled.starts).toBe(1);
+			expect(settled.published).toBe(1);
+			expect(settled.ws6Milestones).toBe(2);
+			expect(settled.ws6Progress?.state).toBe('settled');
+			expect(settled.lastStatus).toBe('published');
+			expect(harness.releasedContinuations).toHaveLength(1);
+			expect(harness.controller.read()).not.toBeNull();
 		} finally {
 			harness.controller.dispose();
 		}
@@ -456,12 +656,12 @@ describe('WS6 controller single-continuation protocol', () => {
 				captureKey: request.captureKey,
 				step: request.step,
 				finalSeal: request.finalSeal,
-				sealedRanges: request.ranges,
-				sealedBySource: {
-					[request.ranges[0]!.sourceId]: new Array(request.ranges.length).fill(
-						milestone.sources[0]!.cumulativePerReplicate,
-					),
-				},
+									sealedRanges: cumulativeRanges(canonicalPlan(1), request.step),
+					sealedBySource: {
+						[request.ranges[0]!.sourceId]: new Array(8).fill(
+							milestone.sources[0]!.cumulativePerReplicate,
+						),
+					},
 				outcome: 'publication',
 				candidate: late,
 			});
@@ -585,6 +785,35 @@ function requestProduct(
 		inputBuffers: encoded.buffers,
 	};
 }
+
+describe('WS6 real controller to scene-host continuation integration', () => {
+	it('drives two real milestones to 65,536 roots through the production controller and scene host', async () => {
+		const state = setup(
+			{ replicates: 8, rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 2048 },
+			{ allocationPlanExponent: 1 },
+		);
+		try {
+			await state.settle();
+			state.frame();
+			await untilHarness(
+				() => state.controller.stats().ws6Milestones >= 2 && !state.controller.stats().running,
+				'two real WS6 milestones',
+				230_000,
+			);
+			const stats = state.controller.stats();
+			expect(stats.lastStatus).toBe('published');
+			expect(stats.ws6Milestones).toBe(2);
+			expect(stats.ws6Progress?.state).toBe('settled');
+			expect(stats.lastReport?.roots).toBe(65_536);
+			// Real first light, allocation preflight and both milestones ran on the
+			// resident scene host with one producer resident at a time.
+			expect(state.worker().causticRequests).toBeGreaterThanOrEqual(1);
+			expect(state.frame().state).toBe('valid');
+		} finally {
+			state.dispose();
+		}
+	}, 240_000);
+});
 
 describe('WS6 scene-host continuation recipe (real producer)', () => {
 	it('steps one live continuation, installs generations, refuses mismatches and releases on demand', async () => {

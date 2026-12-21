@@ -42,6 +42,12 @@ function configFor(exponent = 1, targetRoots = 65536): Ws6DeliveryConfig {
 	return { ...CONFIG_BASE, plan: makePlan(exponent, targetRoots) };
 }
 
+function cumulativeRanges(plan: ReturnType<typeof makePlan>, step: number) {
+	return plan.milestones
+		.slice(0, step + 1)
+		.flatMap((milestone) => milestone.ranges.map((range) => ({ ...range })));
+}
+
 function replyFor(
 	request: Ws6MilestoneRequest,
 	plan: ReturnType<typeof makePlan>,
@@ -66,7 +72,7 @@ function replyFor(
 		captureKey: CONFIG_BASE.captureKey,
 		step: request.step,
 		finalSeal: request.finalSeal,
-		sealedRanges: request.ranges,
+		sealedRanges: cumulativeRanges(plan, request.step),
 		sealedBySource,
 		outcome: 'publication',
 		candidate: { id: `candidate-${request.step}` },
@@ -252,6 +258,23 @@ describe('WS6-correct unified milestone delivery', () => {
 		expect(hooks.releasedContinuations[0]?.reason).toBe('sealed-prefix-mismatch');
 	});
 
+	it('requires cumulative sealedRanges on a later milestone, not step-k ranges', async () => {
+		const config = configFor(1);
+		const hooks = baseHooks(config.plan, (request) =>
+			replyFor(request, config.plan, {
+				...(request.step === 1
+					? { sealedRanges: config.plan.milestones[1]!.ranges }
+					: {}),
+			}),
+		);
+		const result = await createWs6DeliveryTransaction(config, hooks).start();
+		expect(result.status).toBe('protocol-violation');
+		expect(result.reason).toBe('sealed-prefix-mismatch');
+		expect(result.publications).toBe(1);
+		expect(hooks.installed.map((install) => install.step)).toEqual([0]);
+		expect(hooks.releasedContinuations[0]?.reason).toBe('sealed-prefix-mismatch');
+	});
+
 	it('cancellation during dispatch releases the in-flight candidate and drops the mutable prefix', async () => {
 		const config = configFor(1);
 		let release!: () => void;
@@ -279,6 +302,34 @@ describe('WS6-correct unified milestone delivery', () => {
 			reason: 'cancelled',
 		});
 		expect(hooks.releasedContinuations[0]?.reason).toBe('navigation');
+		expect(tx.getStatus().cancelled).toBe(true);
+	});
+
+	it('reports cancelled when an in-flight dispatch rejects after cancel()', async () => {
+		const config = configFor(1);
+		let rejectDispatch!: (error: Error) => void;
+		const hooks = baseHooks(config.plan, () => null, {
+			dispatch: (request) => {
+				hooks.requests.push(request);
+				return new Promise<Ws6MilestoneReply<Candidate> | null>((_resolve, reject) => {
+					rejectDispatch = reject;
+				});
+			},
+		});
+		const tx = createWs6DeliveryTransaction(config, hooks);
+		const running = tx.start();
+		await Promise.resolve();
+		expect(hooks.requests).toHaveLength(1);
+		tx.cancel('dispose');
+		rejectDispatch(new Error('worker lost'));
+		const result = await running;
+		expect(result.status).toBe('cancelled');
+		expect(result.reason).toBe('dispose');
+		expect(result.publications).toBe(0);
+		expect(result.incumbentRetained).toBe(false);
+		expect(hooks.installed).toHaveLength(0);
+		expect(hooks.releasedCandidates).toHaveLength(0);
+		expect(hooks.releasedContinuations).toEqual([{ id: tx.continuationId, reason: 'dispose' }]);
 		expect(tx.getStatus().cancelled).toBe(true);
 	});
 

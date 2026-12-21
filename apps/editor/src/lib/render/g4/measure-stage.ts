@@ -438,6 +438,7 @@ export function prepareAndValidateBatch(
 	layout: BasisLayout,
 	targetSourceUnits: SourceUnits,
 	config: RawMeasureStoreConfig,
+	options?: { readonly requireOrderedLaunchIdentity?: boolean },
 ):
 	| { readonly ok: true; readonly batch: PreparedBatch }
 	| { readonly ok: false; readonly failure: RangeCommitResult } {
@@ -489,6 +490,7 @@ export function prepareAndValidateBatch(
 			plan,
 			planSpec,
 			config,
+			requireOrderedLaunchIdentity: options?.requireOrderedLaunchIdentity === true,
 		});
 		if (!admitted.ok) return { ok: false, failure: admitted.failure };
 		const root = admitted.root;
