@@ -101,6 +101,7 @@ import { basisLayoutKey, createBasisLayout, type FieldUnits, type SourceUnits } 
 import { projection } from '../transport/spectrum';
 import {
 	DEFAULT_SPECTRAL_BASIS,
+	DEFAULT_SPECTRAL_PRODUCTION_CONTRACT,
 	DEFAULT_SPECTRAL_SAMPLING,
 	SPECTRAL_MEASURE_TAG,
 	spectralStorageSizing,
@@ -172,8 +173,10 @@ export type CausticMemoryReport = {
 	readonly ledgerPeakLiveCpuBytes: number;
 	readonly ledgerPeakReservedCpuBytes: number;
 	/**
-	 * Store per-leaf moments from its layout: leaves × replicates × sources × 2 ×
-	 * dim × 8 (derived from counts; the ledger peak above is the charged figure).
+	 * Store moment bytes for the active layout: spectral-first uses the packed
+	 * raw moment/covariance sizing for dimension D (spectralStorageSizing);
+	 * RGB control uses leaves × replicates × sources × 2 × 3 × 8. Derived from
+	 * counts; the ledger peak above is the charged figure.
 	 */
 	readonly storeMomentBytes: number;
 	/** Receiver leaves and face links (accounted from array lengths). */
@@ -829,6 +832,8 @@ export async function produceCaustic(
 	const spectralMode: CausticSpectralMode =
 		job.spectral === 'rgb-control' ? 'rgb-control' : 'spectral-first';
 	const spectralFirst = spectralMode === 'spectral-first';
+	// Production spectral-first uses the canonical basis/sampling; RGB control
+	// keeps the legacy linear comparison basis.
 	const basis = spectralFirst ? DEFAULT_SPECTRAL_BASIS.layout : CAUSTIC_RGB_BASIS;
 	const spectralSampling = spectralFirst ? DEFAULT_SPECTRAL_SAMPLING : null;
 	const sourceUnits = spectralFirst ? DEFAULT_SPECTRAL_BASIS.units : rgbUnits();
@@ -934,10 +939,14 @@ export async function produceCaustic(
 		receiverFamilies,
 		spectral: {
 			mode: spectralMode,
-			basisId: spectralFirst ? DEFAULT_SPECTRAL_BASIS.basisId : 'linear-rgb-control',
-			basisKey: basisLayoutKey(basis),
+			basisId: spectralFirst
+				? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.basisId
+				: 'linear-rgb-control',
+			basisKey: spectralFirst
+				? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.layoutKey
+				: basisLayoutKey(basis),
 			dimension: basis.dimension,
-			measureTag: spectralFirst ? SPECTRAL_MEASURE_TAG : null,
+			measureTag: spectralFirst ? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.measureTag : null,
 			samplingKey: spectralSampling?.key ?? null,
 			responsePolicy: spectralFirst
 				? 'spectral-first-display-projection'

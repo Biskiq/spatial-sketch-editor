@@ -33,7 +33,8 @@ import {
 } from '$lib/render/g4/publication';
 import type { SurfaceShading } from '$lib/render/optics/types';
 import { mirrorScene, type MirrorSceneOptions } from './stage-6a-fixtures';
-import { makeQProviderFixture } from './stage-3b-fixtures';
+import { makeFabricatedHit, makeQProviderFixture } from './stage-3b-fixtures';
+import { createCausticQProvider } from '$lib/render/g4/q-receiver';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
 
@@ -242,6 +243,42 @@ describe('WS8 production spectral-first pipeline', () => {
 	});
 });
 
+describe('WS8 signed spectral Q response', () => {
+	it('preserves signed negative lanes through the Q provider under spectral-first gating', () => {
+		const fixture = makeQProviderFixture({
+			fieldValues: { 'cell-a': [-0.5, 0.2, 0.1], 'cell-b': [0.3, -0.2, 0.05] },
+			bounce: [-0.05, 0.02, 0.01],
+		});
+		const signed = {
+			...fixture.field,
+			channelSignedness: [true, true, true],
+			channelUnits: ['W', 'W', 'W'],
+		};
+		const base = {
+			readback: fixture.readback,
+			field: signed,
+			mesh: fixture.fixture.mesh,
+			bindings: [fixture.fixture.binding],
+			reflectance: fixture.reflectance,
+			expected: fixture.expected,
+		} as const;
+		const hit = makeFabricatedHit([0.5, 0, 0.5], '/floor');
+		const controlled = createCausticQProvider({ ...base, allowSignedResponse: true }).query(hit);
+		expect(controlled.ok).toBe(true);
+		if (controlled.ok) {
+			expect(controlled.bounceExitance).toEqual([-0.05, 0.02, 0.01]);
+			expect(controlled.localExitance[0]).toBeLessThan(0);
+			expect(controlled.labels).toContain('linear-spectral-first');
+			expect(controlled.labels).toContain('signed-negative-lobe-preserved');
+		}
+		// Legacy RGB gating still rejects signed lanes fail-closed.
+		const legacy = createCausticQProvider(base).query(hit);
+		expect(legacy.ok).toBe(false);
+		if (!legacy.ok)
+			expect(['invalid-caustic-bounce', 'q-field-cell-missing']).toContain(legacy.reason);
+	});
+});
+
 describe('WS8 spectral gain reuse, replay and invalidation', () => {
 	it('reuses a retained spectral field for a gain edit and invalidates it when spectral mode changes', async () => {
 		const fixture = await settled();
@@ -323,7 +360,7 @@ describe('WS8 composition and terminal fallback', () => {
 
 	it('composes an explicitly labelled unqualified terminal fallback only under spectral-first', () => {
 		const terminal = eyeSample({
-			qualified: false,
+			qualified: true,
 			fallback: { explicitU: true, g3Only: false, terminal: true, labels: ['terminal-approximation'] },
 			termination: {
 				reason: 'depth-cap',
@@ -394,7 +431,22 @@ describe('WS8 accepted Stage 4c receiver families', () => {
 			'coupled-dielectric-diffuse',
 			'charlie-sheen-layered',
 		]);
-		expect(report.every((entry) => entry.qualified)).toBe(true);
+		expect(report.every((entry) => entry.descriptorValid)).toBe(true);
+		// Only the Lambert Q response is wired into production transport today;
+		// accepted Stage 4c U families stay descriptor-valid but fail closed.
+		expect(report[0]).toMatchObject({ qualified: true, transport: 'lambert-q-rho' });
+		expect(report[1]).toMatchObject({
+			qualified: false,
+			transport: 'not-wired',
+			reason: 'u-receiver-response-not-wired-in-production',
+		});
+		expect(report[2]).toMatchObject({
+			qualified: false,
+			transport: 'not-wired',
+			reason: 'u-receiver-response-not-wired-in-production',
+		});
+		expect(report[1]!.labels).toContain('receiver-family-descriptor-valid');
+		expect(report[1]!.labels).toContain('receiver-family-transport-not-wired');
 	});
 });
 
@@ -445,5 +497,17 @@ describe('WS8 dispersive replay publication hook', () => {
 		expect(out.publication.trace.dispersiveReplay).toEqual(replay);
 		const runtime = buildCausticTraceRuntime(structuredClone(out.publication.trace));
 		expect(runtime.dispersiveReplay).toEqual(replay);
+		const changed = buildCausticPublication(
+			{
+				...candidate,
+				dispersiveReplay: {
+					...replay,
+					suffix: { kind: 'changed' },
+				} as unknown as EyeDispersiveReplayInput,
+			},
+			identity,
+		);
+		expect(changed.ok).toBe(true);
+		if (changed.ok) expect(changed.publication.version).not.toBe(out.publication.version);
 	});
 });

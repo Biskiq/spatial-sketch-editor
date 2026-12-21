@@ -57,6 +57,7 @@ import {
 	type ResponseFrame,
 	type ResponseSpanQuery,
 } from './response';
+import { responseDescriptorKey } from './response-eval';
 import { RESPONSE_SPAN_MATRIX, responseSpanRow } from './response-span';
 import {
 	OBSERVER_Y_WEIGHTS,
@@ -621,25 +622,9 @@ export function validateSpectralSamplingContract(
 }
 
 export function spectralResponseDescriptorKey(descriptor: ResponseDescriptor): string {
-	return encodeCanonicalTuple([
-		'g4-response-descriptor/v1',
-		descriptor.recipeVersion,
-		descriptor.identityVersion,
-		descriptor.materialGeneration,
-		descriptor.side,
-		descriptor.frame,
-		descriptor.spectral,
-		descriptor.shading,
-		descriptor.query,
-		descriptor.family,
-		descriptor.class,
-		descriptor.terms,
-		descriptor.incidentEligible,
-		descriptor.requiredMoments,
-		descriptor.angularBasis,
-		descriptor.compression,
-		descriptor.replayManifestKey,
-	]);
+	// One authoritative response identity: reuse the Stage 4a/4c descriptor key
+	// instead of maintaining a second, drifting tuple schema.
+	return responseDescriptorKey(descriptor);
 }
 
 export function spectralResponseSpanKey(
@@ -884,9 +869,15 @@ export function checkSpectralGainProportionality(args: {
 			maxRelativeError,
 			error / Math.max(Math.abs(expected), Math.abs(args.scaled[k]!), 1e-30),
 		);
-		if (args.factor === 0) {
-			if (args.scaled[k] !== 0) maxAbsError = Math.max(maxAbsError, Math.abs(args.scaled[k]!));
-		}
+	}
+	if (args.factor === 0) {
+		const exactZero = args.scaled.every((value) => value === 0);
+		return freezeContract({
+			ok: exactZero,
+			factor: 0,
+			maxAbsError: args.scaled.reduce((max, value) => Math.max(max, Math.abs(value)), 0),
+			maxRelativeError: args.scaled.some((value) => value !== 0) ? 1 : 0,
+		});
 	}
 	return freezeContract({
 		ok: maxAbsError <= absTol || maxRelativeError <= relTol,
@@ -1087,6 +1078,12 @@ export type SpectralReplayIdentity = {
 		readonly nodeCount: number | null;
 	};
 	readonly responseSpanKey: string | null;
+	readonly materialGeneration?: string | null;
+	readonly frameGeneration?: string | null;
+	readonly storedGain?: number;
+	readonly geometryKey?: string | null;
+	readonly coverageKey?: string | null;
+	readonly proposalEpoch?: string | null;
 	readonly key: string;
 };
 
@@ -1112,6 +1109,12 @@ export function createSpectralReplayIdentity(args: {
 	readonly replayManifestKey: string;
 	readonly nodeCount?: number;
 	readonly responseSpanKey?: string | null;
+	readonly materialGeneration?: string | null;
+	readonly frameGeneration?: string | null;
+	readonly storedGain?: number;
+	readonly geometryKey?: string | null;
+	readonly coverageKey?: string | null;
+	readonly proposalEpoch?: string | null;
 }): SpectralReplayIdentity {
 	const issues: ValidationIssue[] = [];
 	if (typeof args.quadratureId !== 'string' || args.quadratureId.length === 0)
@@ -1139,6 +1142,14 @@ export function createSpectralReplayIdentity(args: {
 			nodeCount: args.nodeCount ?? null,
 		},
 		responseSpanKey: args.responseSpanKey ?? null,
+		...(args.materialGeneration !== undefined
+			? { materialGeneration: args.materialGeneration }
+			: {}),
+		...(args.frameGeneration !== undefined ? { frameGeneration: args.frameGeneration } : {}),
+		...(args.storedGain !== undefined ? { storedGain: args.storedGain } : {}),
+		...(args.geometryKey !== undefined ? { geometryKey: args.geometryKey } : {}),
+		...(args.coverageKey !== undefined ? { coverageKey: args.coverageKey } : {}),
+		...(args.proposalEpoch !== undefined ? { proposalEpoch: args.proposalEpoch } : {}),
 	};
 	const key = encodeCanonicalTuple(['g4-spectral-replay/v1', body]);
 	return freezeContract({ ...body, key });
@@ -1157,6 +1168,18 @@ export function spectralReplayMatches(
 	if (previous.quadrature.suffixKey !== next.quadrature.suffixKey) reasons.push('suffix-response-changed');
 	if ((previous.responseSpanKey ?? null) !== (next.responseSpanKey ?? null))
 		reasons.push('response-span-changed');
+	if ((previous.materialGeneration ?? null) !== (next.materialGeneration ?? null))
+		reasons.push('material-generation-changed');
+	if ((previous.frameGeneration ?? null) !== (next.frameGeneration ?? null))
+		reasons.push('frame-changed');
+	if ((previous.storedGain ?? null) !== (next.storedGain ?? null))
+		reasons.push('stored-gain-changed');
+	if ((previous.geometryKey ?? null) !== (next.geometryKey ?? null))
+		reasons.push('geometry-changed');
+	if ((previous.coverageKey ?? null) !== (next.coverageKey ?? null))
+		reasons.push('coverage-changed');
+	if ((previous.proposalEpoch ?? null) !== (next.proposalEpoch ?? null))
+		reasons.push('proposal-epoch-changed');
 	return { same: reasons.length === 0, reasons: [...new Set(reasons)].sort() };
 }
 

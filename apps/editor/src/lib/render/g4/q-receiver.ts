@@ -781,16 +781,30 @@ function queryCausticQAtHitWithIndex(
 			hasFirstResponse ? Math.abs(firstResponse[channel]!) : 0,
 		);
 		const tolerance = READBACK_ROUNDOFF * Math.max(1, bounceScale) + 2 * solverBound;
-		if (!Number.isFinite(value) || value < -tolerance)
-			return fail(
-				'withheld',
-				'invalid-caustic-bounce',
-				'Caustic patch bounce readback is negative or non-finite.',
-			);
-		bounceExitance[offset] = Math.max(0, value);
+		if (config.allowSignedResponse === true) {
+			if (!Number.isFinite(value))
+				return fail(
+					'withheld',
+					'invalid-caustic-bounce',
+					'Caustic patch bounce readback is non-finite.',
+				);
+			bounceExitance[offset] = value;
+		} else {
+			if (!Number.isFinite(value) || value < -tolerance)
+				return fail(
+					'withheld',
+					'invalid-caustic-bounce',
+					'Caustic patch bounce readback is negative or non-finite.',
+				);
+			bounceExitance[offset] = Math.max(0, value);
+		}
 	}
 	const fieldCell = field.cells[cell.cellId];
-	if (!fieldCell || !hasValidRgb(fieldCell.combinedValues))
+	const validFieldValues =
+		config.allowSignedResponse === true
+			? fieldCell && hasValidSignedRgb(fieldCell.combinedValues)
+			: fieldCell && hasValidRgb(fieldCell.combinedValues);
+	if (!validFieldValues)
 		return fail(
 			'unavailable',
 			'q-field-cell-missing',
@@ -855,6 +869,15 @@ function queryCausticQAtHitWithIndex(
 	];
 	const diagnostic = field.status === 'provisional' || readback.causticStatus === 'provisional';
 	const labels: string[] = ['local-q-exact'];
+	if (config.allowSignedResponse === true) {
+		labels.push('linear-spectral-first');
+		if (
+			bounceExitance.some((value) => value < 0) ||
+			localExitance.some((value) => value < 0) ||
+			fieldCell.combinedValues.some((value) => value < 0)
+		)
+			labels.push('signed-negative-lobe-preserved');
+	}
 	if (readback.provenance.route === 'studio-no-d1')
 		labels.push('studio-no-d1', 'explicit-diffuse-route');
 	if (bounceExitance.some((value) => value !== 0)) labels.push('patch-constant-bounce');

@@ -360,13 +360,14 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 	};
 	const additive = checkAdditiveChannels(channels);
 	if (!additive.ok) labels.add('composition-additive-mismatch');
-	const causticQualified = eye.qualified && additive.ok;
+	const causticQualified = eye.qualified && additive.ok && !terminalAccepted;
 	const explicitRouteWithoutClosure = explicitStudioRoute && (d1Missing || closureMiss);
 	const qualified =
 		ordinaryQualified &&
 		causticQualified &&
 		!provisional &&
 		!dispersive &&
+		!terminalAccepted &&
 		!explicitRouteWithoutClosure;
 	if (!qualified) labels.add('qualified-false');
 	if (dispersive) addOnce(labels, 'dispersive-rgb-boundary-unqualified');

@@ -55,8 +55,9 @@ and invalidation, and spectral-versus-RGB resource measurements on the mirror fi
 | Signed lanes | `caustic-producer.ts`, `caustic-rhs.ts`, `diffuse/engine.ts`, `diffuse/engine-types.ts` | Explicit `spectralFirst`/`signedSpectral` gating permits signed field lanes and signed RHS/incident linearly; legacy signed `responseByCell` rejection remains fail-closed (Stage 4c E11). RHS labels `spectral-first-rhs` / `signed-spectral-lanes-preserved`. |
 | Composition | `composition-policy.ts` | Linear signed channels accumulate without clamping; single labelled E2 display projection (`display-projection-e2`) attached at output; `signed-negative-lobe-preserved` when negative lobes exist. |
 | Terminal suffix | `composition-policy.ts` | Under `spectralFirst`, terminal approximation is accepted with labels `terminal-fallback` and `terminal-approximation-composed`, keeps `qualified:false`, and composes contributions additively (no double count). Legacy path still refuses ordinary-only. |
-| Receiver families | `receiver-families.ts`, `caustic-producer.ts` | Production shading classifies to `lambert-uncoupled` (Q, `spectral-lambert`), `coupled-dielectric-diffuse` (U, coupled query), `charlie-sheen-layered` (U, Charlie query) and validates through `createResponseDescriptor`. Non-conforming shading (for example metalness ≠ 0) stays `receiver-family-withheld`. |
-| Dispersive hook | `publication.ts`, `resident-generation.ts`, `transport/host.ts`, `eye-transport.ts` | `EyeDispersiveReplayInput` carries through candidate, resident candidate, trace input/reference/runtime, resident runtime key and eye transport sampling. Dielectric scenes remain fail-closed `ordinary-partition-unqualified` with `dispersive-caster-ws1-admission-unavailable` until WS1 admission/transport merges. |
+| Receiver families | `receiver-families.ts`, `caustic-producer.ts` | Production shading classifies to `lambert-uncoupled` (Q, `spectral-lambert`), `coupled-dielectric-diffuse` (U, coupled query), `charlie-sheen-layered` (U, Charlie query) and validates through `createResponseDescriptor`. Only the Lambert Q response is currently applied by production RHS/Q transport (`transport: lambert-q-rho`); the accepted Stage 4c U families stay descriptor-valid but fail closed (`qualified:false`, `transport:not-wired`, `u-receiver-response-not-wired-in-production`) until the explicit U response path is wired. Non-conforming shading (for example metalness ≠ 0) stays `receiver-family-withheld`. |
+| Signed Q response | `q-receiver.ts` | Under `allowSignedResponse` (set from `trace.spectralFirst`), signed field cells and signed bounce lanes are accepted and preserved without clamping; negative lobes keep `signed-negative-lobe-preserved`/`linear-spectral-first` labels. Legacy RGB gating still rejects signed bounce/field lanes fail-closed. |
+| Dispersive hook | `publication.ts`, `resident-generation.ts`, `transport/host.ts`, `eye-transport.ts` | `EyeDispersiveReplayInput` carries through candidate, resident candidate, trace input/reference/runtime, resident publication version key, resident runtime key and eye transport sampling. Dielectric scenes remain fail-closed `ordinary-partition-unqualified` with `dispersive-caster-ws1-admission-unavailable` until WS1 admission/transport merges. The injected payload is a typed pass-through hook, not a newly validated WS1 dispersive transport record. |
 | Gain reuse | `relightable-store.ts`, `caustic-producer.ts` | Relight transport key v3 includes spectral identity (`spectral-dual-rec709` vs `rgb-linear-rec709`). Same-mode gain edits reuse retained field; spectral-mode change invalidates and replays. |
 | WS2 navigation | `navigation-display.ts` | Navigation bank consumes signed spectral-first fields/readback by projecting each triple once to nonnegative E2 display RGB, labels `linear-spectral-first` + `display-projection-e2`, and fails closed on non-finite or infeasible luminance; RGB generations keep the existing nonnegative validation path. |
 | Lifecycle/publication | `caustic-controller.ts`, `resident-generation.ts`, `optics/scene-host.ts`, `publication.ts` | `spectralFirst` threads through controller identity/candidate, resident descriptor/initial options and scene-host outcome; `dispersiveReplay` threads through publication trace runtime and runtime options hash. |
@@ -91,6 +92,8 @@ Focused commands run from `apps/editor` in the WS8 worktree:
   qualification passes alone (8/8). The WS2 parity/review fixes also rely on the display
   projection and labelled-control pin described here.
 - `npm run check` → 0 errors (17 pre-existing warnings in untouched files).
+- Audit corrections verified: WS8 suite is 10 tests (added signed Q-provider negative-lane round-trip and replay-version invalidation); `stage-4c-qualification.test.ts` 12 passed, `spectral-contract.test.ts` 7 passed, composition policy 16 passed. Combined targeted run: 95 passed, 1 WS2-review timing assertion (`144 ms < 100 ms`) failed under concurrent CPU load; it passed alone earlier and is rerun alone.
+- Audit hardening: terminal fallback forces `qualified:false` even when the eye sample claims `qualified:true`; resident publication version includes `dispersiveReplay`; `spectralResponseDescriptorKey` delegates to the existing Stage 4a/4c `responseDescriptorKey`; zero-gain proportionality requires exact zero lanes; `spectralReplayMatches` now reports optional material/frame/stored-gain/geometry/coverage/proposal invalidation causes when present; stale moment-size docs updated.
 
 ### Spectral versus RGB measurement
 
@@ -146,7 +149,12 @@ not measured here.
    admission; accepted Stage 4c E14 evidence remains the independent dispersive reference.
 3. WS6 integration against the canonical contract (PR #637) and reconciliation of shared
    producer/forward/receiver edits.
-4. Mounted G4 qualification on WebGPU-exclusive hardware, coordinated with WS1/WS6; no final
+4. Accepted Stage 4c U receiver families (`coupled-dielectric-diffuse`,
+   `charlie-sheen-layered`): descriptors and classification are validated and reported, but
+   production RHS/Q transport still applies only the Lambert diffuse response. Wiring the
+   explicit U response evaluation through production eye/RHS is outstanding and is not
+   claimed as complete; non-conforming shadings remain withheld.
+5. Mounted G4 qualification on WebGPU-exclusive hardware, coordinated with WS1/WS6; no final
    integrated qualification is claimed from isolated tests.
-5. Full `tests/lib/render/g4` fast suite run (timed out at 240 s in this environment);
-   targeted suites passed.
+6. Full `tests/lib/render/g4` fast suite run after the audit fixes is not repeated; the
+   earlier full run and targeted reruns are recorded above.

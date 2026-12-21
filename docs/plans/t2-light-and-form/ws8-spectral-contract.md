@@ -112,9 +112,12 @@ legacy linear-RGB three-channel basis with `'rgb-control'` labels and is not a
 fallback architecture.
 
 - Production receiver families live in `receiver-families.ts`
-  (`lambert-uncoupled` Q, `coupled-dielectric-diffuse` U, `charlie-sheen-layered` U);
-  non-conforming shadings (for example metalness ≠ 0) stay explicitly
-  `receiver-family-withheld`.
+  (`lambert-uncoupled` Q, `coupled-dielectric-diffuse` U, `charlie-sheen-layered` U).
+  Descriptors validate for all three; only the Lambert Q response is wired into
+  production RHS/Q transport today, so the two U families are reported descriptor-valid
+  with `qualified:false`, `transport:'not-wired'` and
+  `u-receiver-response-not-wired-in-production`. Non-conforming shadings (for example
+  metalness ≠ 0) stay explicitly `receiver-family-withheld`.
 - WS2 navigation consumes signed spectral-first field/readback values by projecting each
   triple once to nonnegative E2 display RGB with labels
   `linear-spectral-first` / `display-projection-e2`; RGB control keeps the existing

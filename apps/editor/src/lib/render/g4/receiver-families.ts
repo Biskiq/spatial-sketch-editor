@@ -50,7 +50,11 @@ export type ProductionReceiverFamilyReport = {
 	readonly family: ProductionReceiverFamily;
 	readonly class: 'Q' | 'U';
 	readonly query: ResponseSpanQuery;
+	/** True only when the Stage 4a/4c descriptor validates AND production applies that response. */
 	readonly qualified: boolean;
+	readonly descriptorValid: boolean;
+	/** Production response actually applied: Lambert Q albedo, or not wired for U families. */
+	readonly transport: 'lambert-q-rho' | 'not-wired';
 	readonly reason: string | null;
 	readonly labels: readonly string[];
 };
@@ -209,14 +213,41 @@ export function reportProductionReceiverFamilies(
 		const classified = classifyProductionReceiverFamily(surface);
 		try {
 			productionReceiverDescriptor({ id: materialId, shading: surface, spectral });
+			if (classified.family === 'lambert-uncoupled')
+				return {
+					materialId,
+					family: classified.family,
+					class: classified.class,
+					query: classified.query,
+					qualified: true,
+					descriptorValid: true,
+					transport: 'lambert-q-rho',
+					reason: null,
+					labels: [
+						`receiver-family:${classified.family}`,
+						`receiver-family-query:${classified.query}`,
+						'receiver-family-transport:lambert-q-rho',
+					],
+				};
+			// Accepted Stage 4c U families validate against their descriptors, but
+			// production RHS/Q transport still applies only the Lambert diffuse
+			// response; report them fail-closed until the explicit U response path
+			// is wired through production.
 			return {
 				materialId,
 				family: classified.family,
 				class: classified.class,
 				query: classified.query,
-				qualified: true,
-				reason: null,
-				labels: [`receiver-family:${classified.family}`, `receiver-family-query:${classified.query}`],
+				qualified: false,
+				descriptorValid: true,
+				transport: 'not-wired',
+				reason: 'u-receiver-response-not-wired-in-production',
+				labels: [
+					`receiver-family:${classified.family}`,
+					`receiver-family-query:${classified.query}`,
+					'receiver-family-descriptor-valid',
+					'receiver-family-transport-not-wired',
+				],
 			};
 		} catch (error) {
 			return {
@@ -225,6 +256,8 @@ export function reportProductionReceiverFamilies(
 				class: classified.class,
 				query: classified.query,
 				qualified: false,
+				descriptorValid: false,
+				transport: 'not-wired',
 				reason: error instanceof Error ? error.message : 'invalid-receiver-family',
 				labels: [`receiver-family:${classified.family}`, 'receiver-family-withheld'],
 			};

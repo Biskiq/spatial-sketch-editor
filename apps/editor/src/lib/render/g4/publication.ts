@@ -563,6 +563,7 @@ function buildResidentPublication(
 		responseByCell,
 		diagnosticOptIn: allowProvisional,
 		...(spectralFirst ? { spectralFirst: true } : {}),
+		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	});
 	const version = hashString(keyInput);
 	const trace: CausticTraceReference = {
