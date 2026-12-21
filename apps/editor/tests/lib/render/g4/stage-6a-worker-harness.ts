@@ -5,7 +5,14 @@
  * coordinator, caustic controller and publication binding are the production
  * ones. Nothing here is imported by runtime code.
  */
-import { DoubleSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
+import {
+	DoubleSide,
+	Group,
+	Mesh,
+	MeshLambertMaterial,
+	MeshStandardMaterial,
+	PlaneGeometry,
+} from 'three';
 import { createOpticalCoordinator } from '$lib/render/optics/coordinator';
 import { createWorldOpticalQueries } from '$lib/render/optics/client';
 import type { BoundedWorkerRequest, BoundedWorkerResponse } from '$lib/render/optics/bounded-protocol';
@@ -48,6 +55,17 @@ export class SceneWorker {
 		return this.sceneHost.generations.inspect(generationId);
 	}
 
+	/** WS4b inspection: retained relightable cache and shared capacity stats. */
+	relightStats() {
+		return this.sceneHost.relightStore.stats();
+	}
+	capacityStats() {
+		return this.sceneHost.capacity.stats();
+	}
+	releaseRelight() {
+		return this.sceneHost.relightStore.releaseAll();
+	}
+
 	postMessage(message: BoundedWorkerRequest): void {
 		if (message.family === 'request-product' && message.token.producer === 'g4-caustic')
 			this.causticRequests++;
@@ -65,7 +83,7 @@ export class SceneWorker {
 	}
 }
 
-function world(deterministicMaterials = false) {
+function world(deterministicMaterials = false, diffuseWall = false) {
 	const root = new Group();
 	const floorMaterial = lambert(0.5, DoubleSide);
 	if (deterministicMaterials) {
@@ -83,6 +101,20 @@ function world(deterministicMaterials = false) {
 	mirror.position.set(-1, 1, 0);
 	mirror.rotation.y = Math.PI / 2;
 	root.add(floor, mirror);
+	let wall: Mesh | null = null;
+	let wallMaterial: MeshLambertMaterial | null = null;
+	if (diffuseWall) {
+		// A second diffuse surface that receives the caustic-lit floor's bounce:
+		// its patch return is nonzero while its first caustic response is zero.
+		wallMaterial = lambert(0.8);
+		if (deterministicMaterials) {
+			(wallMaterial as unknown as { uuid: string }).uuid = 'wall-material-fixed';
+		}
+		wall = new Mesh(new PlaneGeometry(4, 2), wallMaterial);
+		wall.uuid = 'wall';
+		wall.position.set(0, 1, -2);
+		root.add(wall);
+	}
 	root.updateMatrixWorld(true);
 	const sources = {
 		sky: null,
@@ -93,7 +125,18 @@ function world(deterministicMaterials = false) {
 		[floorMaterial.uuid, { rho: [0.5, 0.5, 0.5], labels: [] }],
 		[mirrorMaterial.uuid, { rho: [0, 0, 0], labels: [] }],
 	];
-	return { root, floor, floorMaterial, mirror, mirrorMaterial, sources, reflectance };
+	if (wallMaterial) reflectance.push([wallMaterial.uuid, { rho: [0.8, 0.8, 0.8], labels: [] }]);
+	return {
+		root,
+		floor,
+		floorMaterial,
+		mirror,
+		mirrorMaterial,
+		wall,
+		wallMaterial,
+		sources,
+		reflectance,
+	};
 }
 
 export type WorkerHarnessOptions = {
@@ -104,6 +147,8 @@ export type WorkerHarnessOptions = {
 	} | null;
 	/** Fixed material/drawable UUIDs so two independent harnesses are bit-comparable. */
 	readonly deterministicMaterials?: boolean;
+	/** Adds a diffuse wall behind the mirror/floor scene for nonzero patch return. */
+	readonly diffuseWall?: boolean;
 	/** Optional optical capacity shared with the publication binding. */
 	readonly capacity?: OpticalCapacity;
 };
@@ -112,7 +157,7 @@ export function setup(
 	budget: Partial<CausticBudget> = SMALL_BUDGET,
 	options: WorkerHarnessOptions = {},
 ) {
-	const scene = world(options.deterministicMaterials === true);
+	const scene = world(options.deterministicMaterials === true, options.diffuseWall === true);
 	const workers: SceneWorker[] = [];
 	class StubWorker extends SceneWorker {
 		constructor() {
@@ -131,17 +176,19 @@ export function setup(
 	let serial = 0;
 	let invalidations = 0;
 	/** Settle D1 on the worker exactly as the skylight driver does. */
-	const settle = async () => {
+	const settle = async (overrides: { readonly display?: DiffuseJob['display'] } = {}) => {
 		const job: DiffuseJob = {
 			options: PRODUCTION_DIFFUSE_OPTIONS,
 			reflectance: scene.reflectance as DiffuseJob['reflectance'],
 			sources: scene.sources,
 			receivers: [],
 			gatherRays: 0,
+			...(overrides.display ? { display: overrides.display } : {}),
 		};
 		const outcome = await queries.diffuse(job);
 		if (outcome.status !== 'published') throw new Error(`D1 did not settle: ${outcome.status}`);
 		settled = { serial: ++serial, sources: scene.sources, reflectance: scene.reflectance, labels: [] };
+		return outcome;
 	};
 	const unsettle = () => {
 		settled = null;
@@ -178,6 +225,8 @@ export function setup(
 		controller,
 		binding,
 		settle,
+		settledNow: () => settled !== null,
+		d1Settled: () => settled,
 		unsettle,
 		/** Install the accepted optical capture without running a D1 solve. */
 		accept: () => queries.accept(),
@@ -187,6 +236,8 @@ export function setup(
 		generationEvents: () => SceneWorker.generationEvents,
 		worker: () => workers.at(-1)!,
 		workers,
+		relightStats: () => workers.at(-1)?.relightStats() ?? null,
+		capacityStats: () => workers.at(-1)?.capacityStats() ?? null,
 		invalidations: () => invalidations,
 		dispose() {
 			controller.dispose();

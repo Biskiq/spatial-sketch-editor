@@ -21,7 +21,7 @@ type WorldQualification = {
 	startTelemetry(limit?: number): unknown;
 	stopTelemetry(): void;
 	telemetry(): unknown;
-	g3Readback(samples?: readonly { name: string; position: Vec3 }[]): Record<string, unknown> | null;
+	g3Readback(samples?: readonly { name: string; position: Vec3 }[], pixels?: readonly (readonly [number, number])[]): Record<string, unknown> | null;
 };
 
 type CanvasQualification = {

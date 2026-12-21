@@ -46,6 +46,7 @@ import {
 	type UnitRuntimeReady,
 } from '@portfolio/project-model/units';
 import {
+	DEFAULT_CRAFT_SURFACE_RECIPE,
 	NEUTRAL_RECIPE,
 	expectedMaterialLockCapability,
 	readRecipeWithHash,
@@ -97,6 +98,8 @@ export const EXHIBITION_IDS = {
 		opticalClear: 'finish-optical-clear',
 		opticalAmber: 'finish-optical-amber',
 		mirror: 'finish-mirror-polished',
+		caster: 'finish-ws2-caster',
+		diffuse: 'finish-ws2-diffuse',
 		brass: 'finish-brass-polished',
 	},
 } as const;
@@ -132,6 +135,8 @@ export type ExhibitionWorldOptions = {
 	readonly variant?: ExhibitionVariant;
 	readonly localHour?: number;
 	readonly revisionId?: string;
+	readonly compact?: boolean;
+	readonly preview?: boolean;
 	/** Linear gain on the disc-free sky (`artistic.skyTint`, channels in [0, 4]). */
 	readonly skyGain?: number;
 	readonly clouds?: CloudLayer;
@@ -256,8 +261,24 @@ export const EXHIBITION_OPENINGS = {
 	doorEast: { kind: 'door', axis: 0, at: 9.4, along: 4.5, width: 1.3, height: 2.25, sillHeight: 0 },
 } as const;
 
+/** Compact single-room WS2 scene: open-top 6 m x 6 m diffuse shell, no openings. */
+export const EXHIBITION_WS2 = { width: 6, depth: 6, height: 3 } as const;
+
 /** The accepted exhibition Layout document: three ground-level rooms in a row. */
-export function exhibitionLayout(): LayoutDocument {
+export function exhibitionLayout(options: { compact?: boolean } = {}): LayoutDocument {
+	if (options.compact) {
+		const { width: W, depth: D } = EXHIBITION_WS2;
+		const doc: LayoutDocument = {
+			...createEmptyWallFirstLayoutDocument(),
+			levels: [{ id: EXHIBITION_IDS.level, name: 'Ground', elevation: 0 }],
+			regions: [region(EXHIBITION_IDS.floorRegion, EXHIBITION_IDS.level, 'floor', 0, 0.3, box(0, 0, W, D))],
+		};
+		const compiled = compileWallFirstLayoutGeometry(doc);
+		if ((compiled.issues ?? []).length > 0) {
+			throw new Error(`Exhibition compact: compile issues ${JSON.stringify(compiled.issues).slice(0, 800)}`);
+		}
+		return doc;
+	}
 	const { width: W, depth: D, height: H, partitionWestX: PW, partitionEastX: PE } = EXHIBITION;
 	let doc: LayoutDocument = {
 		...createEmptyWallFirstLayoutDocument(),
@@ -296,6 +317,8 @@ export type ExhibitionMaterialHashes = {
 	readonly opticalClear: string;
 	readonly opticalAmber: string;
 	readonly mirror: string;
+	readonly caster: string;
+	readonly diffuse: string;
 	readonly brass: string;
 };
 
@@ -304,6 +327,8 @@ export type ExhibitionRecipes = {
 	readonly opticalClear: Recipe;
 	readonly opticalAmber: Recipe;
 	readonly mirror: Recipe;
+	readonly caster: Recipe;
+	readonly diffuse: Recipe;
 	readonly brass: Recipe;
 };
 
@@ -353,12 +378,26 @@ export async function exhibitionMaterials(): Promise<{
 		roughness: 0.05,
 		metalness: 1,
 	});
+	const caster = await readExhibitionRecipe('caster', {
+		...DEFAULT_CRAFT_SURFACE_RECIPE,
+		substrate: { kind: 'ceramic', color: [0.2, 0.19, 0.18], ior: 2 },
+		roughness: 0.03,
+		anisotropy: 0,
+	});
+	const diffuse = await readExhibitionRecipe('diffuse', {
+		...NEUTRAL_RECIPE,
+		color: '#c8c0b2',
+		roughness: 0.85,
+		metalness: 0,
+	});
 	return {
 		recipes: {
 			glazing: glazing.recipe,
 			opticalClear: opticalClear.recipe,
 			opticalAmber: opticalAmber.recipe,
 			mirror: mirror.recipe,
+			caster: caster.recipe,
+			diffuse: diffuse.recipe,
 			brass: brass.recipe,
 		},
 		hashes: {
@@ -366,6 +405,8 @@ export async function exhibitionMaterials(): Promise<{
 			opticalClear: opticalClear.hash,
 			opticalAmber: opticalAmber.hash,
 			mirror: mirror.hash,
+			caster: caster.hash,
+			diffuse: diffuse.hash,
 			brass: brass.hash,
 		},
 	};
@@ -444,7 +485,7 @@ function exhibitionFloorFinishes(layout: LayoutDocument) {
 	return surfaces;
 }
 
-export type ExhibitionVariant = 'full' | 'noDielectric';
+export type ExhibitionVariant = 'full' | 'noDielectric' | 'ws2';
 
 /** The exhibition Scene for the admitted materials and selected variant. */
 export function exhibitionScene(
@@ -657,10 +698,57 @@ export function exhibitionScene(
 		},
 	];
 	const dielectricIds = new Set<string>([ids.glassOrb, ids.glassBlock]);
-	const visible =
-		variant === 'noDielectric'
-			? entities.filter((entity) => !dielectricIds.has(entity.id))
-			: entities;
+	const ws2 = variant === 'ws2';
+	const hidden =
+		ws2
+			? new Set<string>([...dielectricIds, ...ids.panes])
+			: variant === 'noDielectric'
+				? dielectricIds
+				: new Set<string>();
+	const visible = entities.filter((entity) => !hidden.has(entity.id) && !(ws2 && entity.kind === 'light'));
+	const ws2Entities = ws2
+		? [
+				{
+					kind: 'primitive' as const,
+					primitive: 'plane' as const,
+					id: ids.mirrorSphere,
+					name: 'Exhibit · high-index caster plane',
+					dimensions: { width: 1.2, height: 1.2 },
+					position: [4.2, 1.2, 3.0] as Vec3,
+					rotation: rotate(Math.PI / 2),
+					materialId: 'tile-ceramic-white' as const,
+					materialInstanceId: EXHIBITION_IDS.materials.caster,
+					castShadow: true,
+					receiveShadow: true,
+				},
+				{
+					kind: 'primitive' as const,
+					primitive: 'plane' as const,
+					id: ids.mirrorPanel,
+					name: 'Diffuse north wall',
+					dimensions: { width: 6, height: 3 },
+					position: [3, 1.5, 0.3] as Vec3,
+					rotation: rotate(0),
+					materialId: 'plaster-warm' as const,
+					materialInstanceId: EXHIBITION_IDS.materials.diffuse,
+					castShadow: true,
+					receiveShadow: true,
+				},
+				{
+					kind: 'primitive' as const,
+					primitive: 'plane' as const,
+					id: ids.benchWest,
+					name: 'Diffuse bench top',
+					dimensions: { width: 1.6, height: 0.7 },
+					position: [4.1, 0.54, 1.4] as Vec3,
+					rotation: [-Math.PI / 2, 0, 0] as Vec3,
+					materialId: 'plaster-warm' as const,
+					materialInstanceId: EXHIBITION_IDS.materials.diffuse,
+					castShadow: true,
+					receiveShadow: true,
+				},
+			]
+		: visible;
 	return {
 		...createEmptyUnitSceneDocument(),
 		environment: {
@@ -671,14 +759,21 @@ export function exhibitionScene(
 		},
 		...(options.fog ? { fog: [...options.fog] } : {}),
 		surfaceFinishes: exhibitionFloorFinishes(layout) as CameraFreeSceneDocument['surfaceFinishes'],
-		materials: [
-			{ id: EXHIBITION_IDS.materials.glazing, name: 'Gallery glazing', base: { material: hashes.glazing } },
-			{ id: EXHIBITION_IDS.materials.opticalClear, name: 'Optical clear glass', base: { material: hashes.opticalClear } },
-			{ id: EXHIBITION_IDS.materials.opticalAmber, name: 'Optical amber glass', base: { material: hashes.opticalAmber } },
-			{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
-			{ id: EXHIBITION_IDS.materials.brass, name: 'Polished brass', base: { material: hashes.brass } },
-		],
-		entities: visible as CameraFreeSceneDocument['entities'],
+		materials: ws2
+			? [
+					{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
+					{ id: EXHIBITION_IDS.materials.caster, name: 'WS2 caster ceramic', base: { material: hashes.caster } },
+					{ id: EXHIBITION_IDS.materials.diffuse, name: 'WS2 diffuse plaster', base: { material: hashes.diffuse } },
+					{ id: EXHIBITION_IDS.materials.brass, name: 'Polished brass', base: { material: hashes.brass } },
+				]
+			: [
+					{ id: EXHIBITION_IDS.materials.glazing, name: 'Gallery glazing', base: { material: hashes.glazing } },
+					{ id: EXHIBITION_IDS.materials.opticalClear, name: 'Optical clear glass', base: { material: hashes.opticalClear } },
+					{ id: EXHIBITION_IDS.materials.opticalAmber, name: 'Optical amber glass', base: { material: hashes.opticalAmber } },
+					{ id: EXHIBITION_IDS.materials.mirror, name: 'Polished mirror metal', base: { material: hashes.mirror } },
+					{ id: EXHIBITION_IDS.materials.brass, name: 'Polished brass', base: { material: hashes.brass } },
+				],
+		entities: ws2Entities as CameraFreeSceneDocument['entities'],
 	};
 }
 
@@ -686,16 +781,24 @@ export function exhibitionScene(
 export async function exhibitionEnvelope(
 	options: ExhibitionWorldOptions = {},
 ): Promise<ProjectEnvelope> {
-	const layout = exhibitionLayout();
+	const layout = exhibitionLayout({ compact: options.compact });
 	const { recipes, hashes } = await exhibitionMaterials();
 	const scene = exhibitionScene(layout, hashes, options);
-	const resourceEntries = [
-		{ recipe: recipes.glazing, hash: hashes.glazing },
-		{ recipe: recipes.opticalClear, hash: hashes.opticalClear },
-		{ recipe: recipes.opticalAmber, hash: hashes.opticalAmber },
-		{ recipe: recipes.mirror, hash: hashes.mirror },
-		{ recipe: recipes.brass, hash: hashes.brass },
-	];
+	const resourceEntries =
+		options.variant === 'ws2'
+			? [
+					{ recipe: recipes.mirror, hash: hashes.mirror },
+					{ recipe: recipes.caster, hash: hashes.caster },
+					{ recipe: recipes.diffuse, hash: hashes.diffuse },
+					{ recipe: recipes.brass, hash: hashes.brass },
+				]
+			: [
+					{ recipe: recipes.glazing, hash: hashes.glazing },
+					{ recipe: recipes.opticalClear, hash: hashes.opticalClear },
+					{ recipe: recipes.opticalAmber, hash: hashes.opticalAmber },
+					{ recipe: recipes.mirror, hash: hashes.mirror },
+					{ recipe: recipes.brass, hash: hashes.brass },
+				];
 	const resources: ProjectEnvelope['units']['resources']['data'] = {
 		formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
 		resources: resourceEntries.map(({ recipe, hash }) => ({
@@ -751,7 +854,17 @@ export const EXHIBITION_POSES = {
 	enfilade: { eye: [3.55, 1.65, 6.5] as Vec3, target: [8.7, 1.05, 4.4] as Vec3, fov: 60 },
 	/** West gallery: mirror sphere and bench. */
 	west: { eye: [3.9, 1.55, 7.3] as Vec3, target: [1.7, 1.05, 3.1] as Vec3, fov: 58 },
+	/** Compact WS2 room: floor, diffuse walls, bench and polished mirror caster. */
+	ws2: { eye: [3.0, 1.6, 5.35] as Vec3, target: [2.6, 0.75, 2.6] as Vec3, fov: 58 },
 } as const;
+
+export const EXHIBITION_WS2_RECEIVERS = [
+	{ name: 'floor below mirror', position: [2.6, 0.02, 2.6] as Vec3, normal: [0, 1, 0] as Vec3 },
+	{ name: 'floor in front of mirror', position: [2.9, 0.02, 3.6] as Vec3, normal: [0, 1, 0] as Vec3 },
+	{ name: 'floor near bench', position: [4.0, 0.02, 2.0] as Vec3, normal: [0, 1, 0] as Vec3 },
+	{ name: 'north diffuse wall', position: [3.0, 1.5, 0.33] as Vec3, normal: [0, 0, 1] as Vec3 },
+	{ name: 'diffuse bench top', position: [4.1, 0.56, 1.4] as Vec3, normal: [0, 1, 0] as Vec3 },
+] as const;
 
 export const EXHIBITION_RECEIVERS = [
 	{ name: 'west floor by north window', position: [2.3, 0.02, 1.7] as Vec3, normal: [0, 1, 0] as Vec3 },

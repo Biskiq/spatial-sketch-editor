@@ -4,9 +4,11 @@ import type { ChartCut } from './surface-cuts';
 import type { SurfaceMesh, SurfaceSnapshot, SurfaceTriangle } from './surface-meshes';
 
 export const SURFACE_COLUMNS = 128;
-/** Texture rows the three stacked receiver banks of a `capacity`-sample field occupy. */
+/** Stacked receiver chart banks: direct, display, correction, caustic raw, caustic return. */
+export const SURFACE_BANKS = 5;
+/** Texture rows the stacked receiver banks of a `capacity`-sample field occupy. */
 export const surfaceTextureRows = (capacity: number) =>
-	3 * Math.ceil((capacity * SURFACE_NORMALS) / SURFACE_COLUMNS);
+	SURFACE_BANKS * Math.ceil((capacity * SURFACE_NORMALS) / SURFACE_COLUMNS);
 export const SURFACE_ROWS = 64;
 export const SURFACE_NORMALS = 9;
 export const SURFACE_ORIGIN_OFFSET = 0.002;

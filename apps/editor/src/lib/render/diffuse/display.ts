@@ -151,10 +151,13 @@ function nonFiniteHalves(values: Uint16Array | undefined): number {
 export type DisplayState = {
 	points: Map<string, PointRays>;
 	set: PatchSet | null;
+	/** Fog volumes of the solve that produced these rays (site integration attenuation). */
+	fog?: import('../weather/bounds').Fog;
 };
 
-const pointKey = (level: DisplayLevel, origin: Vec3, hemisphere: Vec3 | null) =>
+export const displayPointKey = (level: DisplayLevel, origin: Vec3, hemisphere: Vec3 | null) =>
 	`${level}|${origin.map((v) => v.toFixed(6)).join(',')}|${hemisphere?.map((v) => v.toFixed(6)).join(',') ?? 'sphere'}`;
+const pointKey = displayPointKey;
 
 /** Samples whose segment meets a changed box, or whose answer V1 could not certify. */
 function staleDirect(row: DirectRow, start: Vec3, boxes: readonly Box[]): number[] {
@@ -243,7 +246,11 @@ export async function gatherDisplay(
 		}
 		return out.map((v) => v / w) as unknown as Vec3;
 	});
-	const next: DisplayState = { points: new Map(), set };
+	const next: DisplayState = {
+		points: new Map(),
+		set,
+		fog: solved.fog && solved.fog.length > 0 ? solved.fog : undefined,
+	};
 	const hemispheres = new Map<string, Uint16Array>();
 	const { previous, reused, boxes } = retained;
 
@@ -507,10 +514,16 @@ export async function gatherDisplay(
 	// Pack exactly as LF6 does (bounce.ts integrateSites / integrateCharts).
 	for (const rgb of sky) peak = Math.max(peak, ...rgb);
 	const exponent = radianceExponent(peak);
-	const packed = packBank(siteValues, chartValues, request.sites.length, request.charts, exponent);
+	const packed = await packBank(
+		siteValues,
+		chartValues,
+		request.sites.length,
+		request.charts,
+		exponent,
+	);
 	const irradiance = packed.irradiance;
 	const surface = packed.surface;
-	const direct = packDirectBank(
+	const direct = await packDirectBank(
 		settled.sources.length > 0,
 		siteDirect,
 		chartDirect,

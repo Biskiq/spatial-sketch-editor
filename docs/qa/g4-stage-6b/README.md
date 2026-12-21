@@ -19,6 +19,13 @@ WS3 resident generation and publication evidence is recorded in [`ws3-evidence.m
 and `evidence/ws3-production-path.json`; it does not claim M2 hardware qualification or Stage 6b
 closure.
 
+WS2 navigation illumination evidence is recorded in [`ws2-evidence.md`](ws2-evidence.md) and
+`evidence/ws2-navigation-illumination.json`. It adds the raster world-surface caustic term over
+the WS3 resident generation and retained D1 display bank. Under the owner directive of
+2026-12-20, G4 development and qualification are WebGPU-exclusive; the superseded WebGL2
+obligations are identified in that record rather than reported as failed, deferred or passed.
+WS2 does not claim M2 hardware qualification or Stage 6b closure.
+
 WS5-inventory evidence (§5.4 steps 1–2: truthful resource accounting and proven receiver waste
 removal) is recorded in [`ws5-inventory/README.md`](ws5-inventory/README.md). It does not select
 the shared capacity budget, adaptive leaf ceiling, degradation ladder or scheduling policy, and
@@ -33,10 +40,20 @@ superseded). It does not resolve G3 withholding/visual
 convergence or claim Stage 6b closure.
 
 WS1 dielectric partition evidence is recorded in [`ws1-evidence.md`](ws1-evidence.md) and
-`evidence/ws1/`. The implementation is integrated through commits `b619952b5`, `d5a287dcb` and
-`03fb21623` on draft PR #632. The clean WebGPU floor run at `03fb21623` passes 222/249 gates
-and fails 27; WS1 is not qualified and does not claim Stage 6b closure. Focused W5a, W5b and
-W6a independent-reference witnesses pass.
+`evidence/ws1/`. The implementation is integrated on draft PR #632; the clean WebGPU floor
+run at `03fb21623` passes 222/249 gates and fails 27; WS1 is not qualified and does not claim
+Stage 6b closure. Focused W5a, W5b and W6a independent-reference witnesses pass.
+
+WS4b relightable retention and source recombination evidence is recorded in
+[`ws4b-evidence.md`](ws4b-evidence.md) and `evidence/ws4b/ws4b-qualification.json` (on top of
+`2a13dbac3`). It retains per-source unprojected linear top-K channels plus one residual bucket
+and moment summaries keyed from `admitForwardSources` output, recombines gain-only edits with
+zero forwarded roots, verifies exact frozen-field arithmetic and statistical compatibility
+against independent cold traces, integrates exact inclusion-exclusion shared-byte accounting
+with WS5 capacity, eviction/refusal/fallback and WS3 resident-generation lifecycle, and adds
+measured source-count, top-K, capacity-ladder and paired worker latency curves. It does not
+measure booted-canvas WebGPU publication, physical M2 footprint, WS6 spatial accuracy or claim
+Stage 6b closure.
 
 WS0 builds the production qualification route that later Stage 6b workstreams use. It mounts the
 real Stage and detached Preview canvases on an ordinary F2 exhibition World, on observed WebGPU.
@@ -85,6 +102,16 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
   families/U-store, the 0.125 m cell gate (0.5 m coarsened), G4 presentation/lifecycle and
   post-burst gates remain failed. Do not fake Q/U or claim WS1 closure until those gates pass;
   graded-frame visual convergence remains open for WS4c/WS7.
+- **WS2 (navigation illumination):** Implemented in the worker navigation recipe and diffuse
+  host, the main navigation controller wired through the G3 stage frame hook, the five-bank
+  surface receiver and the skylight material binding; see [`ws2-evidence.md`](ws2-evidence.md).
+  Use the controller status (`state`, `requests`, `installs`, `clears`, `superseded`, `rejected`,
+  `withheld`, `bytes`, `lastStats`), receiver bank clears and the `g4-caustic-navigation` transfer
+  counters. The term reads a qualified resident generation through the WS3 generation ID and the
+  installed D1 display layout; it launches no world sampling on camera motion and withdraws
+  synchronously on invalidation, release or layout change. M2 hardware qualification is deferred
+  (WS6-measure holds access); WebGL2 WS2 obligations are superseded by the WebGPU-exclusive
+  owner directive.
 - **WS3 (resident generation and publication):** Implemented in the scene host, controller,
   publication binding, trace host and shared shading memo; see [`ws3-evidence.md`](ws3-evidence.md).
   Use `startTelemetry()` to read coordinator and caustic events (controller `published`/`released`
@@ -103,8 +130,10 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
   `noDielectric`, `skyEdit`, interaction-hidden and interaction-settled; gates check finite
   ratios, current epoch, explicit labels, post-burst recovery, 0 burst caustic starts and one
   dependency-keyed G4 update per accepted source change. WS4a fixes the `endedFor` post-burst
-  defect. Remaining WS4b relightable retention and WS4c G3 withholding/visual-convergence work
-  stay open with WS1/WS5/WS7.
+  defect.   WS4b relightable retention and source recombination is implemented in `relightable-store.ts`
+  with the caustic producer, scene host and resident-generation integration; see
+  [`ws4b-evidence.md`](ws4b-evidence.md). WS4c G3 withholding/visual-convergence work stays open
+  with WS1/WS5/WS7.
 - **WS5 (shared capacity and scheduling):** Use the capacity and coordinator event streams and
   `CanvasQualification.read()` device indicators for the §5.4 inventory. The event log records
   per-family owners, requests, measured usage, leases and `dropped` counters. Add phase-timeline
@@ -480,6 +509,31 @@ receiver-family/U-store gap, receiver resolution and lifecycle/presentation defe
 - **Runbook attribution corrected.** `noDielectric` `forward-commit-refused` is attributed to
   `invalid-root-history` closure validation, not `non-passive-transport`. WebGL2 copy warnings
   are attributed to production Three transmission viewport copies, not WS0 linear capture.
+
+## WS2 navigation illumination evidence (2026-12-20)
+
+WS2 ran through the production G3 stage frame hook, caustic controller, navigation controller,
+optical client/coordinator/scene host/diffuse host, worker payload codec and receiver-bank install
+contract on the worker-boundary fixture. The record is in `evidence/ws2-navigation-illumination.json`
+and [`ws2-evidence.md`](ws2-evidence.md). Key results:
+
+- Bank `g4g/a8ebf434/world:1:0:0:0/1` at `coarse|1` (10,496 bytes): 3 active sites, 16/16 mapped
+  chart samples, 432 raw and return texels checked; the recorded stochastic fixture had zero
+  mapped chart raw and zero production return (site lattice nonzero, `rawPeak = 0.73998`); a
+  synthetic nonzero raw/return evaluation of the same qualified payload distinguished once from
+  double multiplication on 48 channel values.
+- Camera motion over 12 frames added 0 navigation, D1, G4 caustic or G3 trace requests and kept
+  the installed bank unchanged. Display layout changes withdrew the old bank synchronously and
+  installed the new layout from the same generation; a layout with no retained display rays
+  withheld `stale-layout` with 0 bytes.
+- Unknown generation, stale epoch and released generation withheld fail-closed. A non-caster
+  edit withdrew the term on the first affected frame with 0 pending releases, and worker realm
+  loss withdrew it on the crash frame.
+- Focused tests: `stage-6b-ws2-production.test.ts` (4 tests); combined focused run 6 files / 48
+  tests, architecture 281 tests, `npm run check` (0 errors), `npm run build` pass.
+- **Limitations:** M2 hardware qualification did not run (WS6-measure holds exclusive access);
+  booted-canvas live pixels remain WS1/WS7; WebGL2 obligations are superseded by the owner
+  directive (not failed, deferred or passed); historical WebGL2 evidence is unchanged.
 
 ## WS4a lifecycle and reuse evidence (2026-12-19)
 

@@ -556,6 +556,8 @@ export function createSpatialSkylight(
 			if (replan && (settledFor(illuminationKey(input)) || jobs.busy())) request();
 		},
 		settledDiffuse: () => (active && !animating ? bounce.settled() : null), // G3's D1 inputs
+		/** WS2 · the display layout currently in the D1 raster bank, or null. */
+		displayLayout: () => ('displayLayout' in bounce ? bounce.displayLayout() : null),
 		setAnimating(playing: boolean) {
 			if (playing === animating) return;
 			animating = playing;

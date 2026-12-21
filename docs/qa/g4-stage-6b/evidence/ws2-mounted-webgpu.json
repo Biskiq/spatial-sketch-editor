@@ -1,0 +1,3375 @@
+{
+  "schema": "biskiq.g4-stage-6b.ws2-mounted-webgpu/1",
+  "title": "G4 Stage 6b WS2 mounted WebGPU Class P live-pixel evidence",
+  "qualificationClass": "P",
+  "classification": "Class P live-pixel proof on a mounted production WebGPU canvas; not a Class D physical M2 timing or memory measurement (stays WS6-measure).",
+  "generatedAt": "2026-12-21T02:28:50.656Z",
+  "run": {
+    "command": "node apps/editor/tests/e2e/g4-stage-6b/ws2-mounted-webgpu.mjs <outDir>",
+    "url": "tests/e2e/g4-stage-6b/mounted.html?backend=webgpu",
+    "load": {
+      "variant": "ws2",
+      "compact": true,
+      "preview": false,
+      "revisionId": "ws2-mounted-webgpu-1"
+    },
+    "devControls": {
+      "holdG3UntilFineCausticPublished": true,
+      "causticBudget": {
+        "replicates": 2,
+        "rootsPerReplicate": 256,
+        "cellSizeM": 0.25
+      },
+      "causticProgressive": false,
+      "g3Passes": [
+        1
+      ],
+      "setPassCapture": true,
+      "qualificationCasterIor": 6.5,
+      "restore": "setCausticNavigationPresentation(true) after every hidden-overlay capture"
+    },
+    "receivers": [
+      {
+        "name": "floor below mirror",
+        "position": [
+          2.6,
+          0.02,
+          2.6
+        ]
+      },
+      {
+        "name": "floor in front of mirror",
+        "position": [
+          2.9,
+          0.02,
+          3.6
+        ]
+      },
+      {
+        "name": "floor near bench",
+        "position": [
+          4,
+          0.02,
+          2
+        ]
+      },
+      {
+        "name": "north diffuse wall",
+        "position": [
+          3,
+          1.5,
+          0.33
+        ]
+      },
+      {
+        "name": "diffuse bench top",
+        "position": [
+          4.1,
+          0.56,
+          1.4
+        ]
+      }
+    ],
+    "pose": {
+      "eye": [
+        3,
+        1.6,
+        5.35
+      ],
+      "target": [
+        2.6,
+        0.75,
+        2.6
+      ],
+      "fov": 58
+    },
+    "movedPose": {
+      "eye": [
+        2.55,
+        1.72,
+        5.5
+      ],
+      "target": [
+        2.6,
+        0.75,
+        2.6
+      ],
+      "fov": 58
+    },
+    "proc": {
+      "platform": "darwin",
+      "arch": "arm64",
+      "node": "v26.7.0",
+      "cpus": 8,
+      "chromiumArgs": [
+        "--enable-unsafe-webgpu",
+        "--enable-features=Metal",
+        "--use-angle=metal"
+      ],
+      "channel": "chromium",
+      "viewport": {
+        "width": 1920,
+        "height": 600,
+        "deviceScaleFactor": 1
+      }
+    }
+  },
+  "provenance": {
+    "sourceCommit": "a6ca7f9b51e39023a43d7385db6e8824f5f55275",
+    "sourceBranch": "feat/g4-stage-6b-ws2-navigation-illumination",
+    "sourceClean": true,
+    "sourceDirtyPaths": []
+  },
+  "backend": {
+    "backend": "webgpu",
+    "observedBackend": "webgpu",
+    "backendMatches": true,
+    "rendererBackendFlag": true,
+    "backendClass": "WebGPUBackend",
+    "rendererClass": "WebGPURenderer",
+    "canvas": {
+      "width": 960,
+      "height": 600
+    },
+    "navigatorGpu": true,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.0.0 Safari/537.36",
+    "webgpu": {
+      "devicePresent": true,
+      "features": [
+        "bgra8unorm-storage",
+        "clip-distances",
+        "core-features-and-limits",
+        "depth-clip-control",
+        "depth32float-stencil8",
+        "dual-source-blending",
+        "float32-blendable",
+        "float32-filterable",
+        "indirect-first-instance",
+        "rg11b10ufloat-renderable",
+        "shader-f16",
+        "subgroups",
+        "texture-compression-astc",
+        "texture-compression-astc-sliced-3d",
+        "texture-compression-bc",
+        "texture-compression-bc-sliced-3d",
+        "texture-compression-etc2",
+        "texture-formats-tier1",
+        "texture-formats-tier2",
+        "timestamp-query"
+      ],
+      "limits": {
+        "maxTextureDimension2D": 8192,
+        "maxTextureArrayLayers": 256,
+        "maxBindGroups": 4,
+        "maxStorageBufferBindingSize": 134217728,
+        "maxBufferSize": 268435456,
+        "maxComputeWorkgroupSizeX": 256,
+        "maxComputeInvocationsPerWorkgroup": 256
+      },
+      "adapter": {
+        "present": true,
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "maxTextureDimension2D": 16384,
+        "maxStorageBufferBindingSize": 4294967292
+      }
+    },
+    "toneMapping": 1,
+    "outputColorSpace": "srgb"
+  },
+  "holdRelease": {
+    "phase": "ok",
+    "d1": {
+      "status": "converged",
+      "quality": "qualified",
+      "level": "fine",
+      "labels": []
+    },
+    "caustic": {
+      "starts": 1,
+      "published": 1,
+      "withheld": 0,
+      "absent": 0,
+      "lastStatus": "published",
+      "lastReason": null,
+      "generationId": "g4g/7f0a0ba9/world:1:11:0:11/1",
+      "lastReportLabels": [
+        "reconstruction-identity-fallback",
+        "relative-rgb-ledger",
+        "source-withheld:duplicate-source-id",
+        "untransported-sky"
+      ]
+    },
+    "causticEvents": [
+      {
+        "event": "start",
+        "reason": null
+      },
+      {
+        "event": "published",
+        "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+      }
+    ],
+    "navigation": {
+      "state": "absent",
+      "reason": "receiver-cleared",
+      "requests": 0,
+      "installs": 0,
+      "bytes": 0,
+      "layoutKey": null,
+      "level": null,
+      "generationId": null,
+      "installedKey": null,
+      "withheld": 0,
+      "superseded": 0,
+      "rejected": 0,
+      "labels": [],
+      "stats": null
+    },
+    "inspection": {
+      "rawEnabled": false,
+      "returnEnabled": false,
+      "siteAllocated": false,
+      "siteVersion": 0,
+      "site": {
+        "count": 0,
+        "nonzero": 0,
+        "peak": 0,
+        "sum": 0
+      },
+      "raw": {
+        "decode": 1,
+        "count": 635904,
+        "nonzero": 0,
+        "peak": 0,
+        "sum": 0
+      },
+      "ret": {
+        "decode": 1,
+        "count": 635904,
+        "nonzero": 0,
+        "peak": 0,
+        "sum": 0
+      },
+      "surfaceVersion": 6
+    },
+    "g3": {
+      "requested": 0,
+      "published": 0,
+      "finals": 0,
+      "shown": false,
+      "shownEpoch": null,
+      "epoch": null
+    },
+    "lastPass": null,
+    "coordinator": {
+      "requested": 6,
+      "started": 456,
+      "completed": 456
+    },
+    "optical": {
+      "transfers": {
+        "d1-diffuse": {
+          "requests": 2
+        },
+        "g4-caustic": {
+          "requests": 1
+        }
+      }
+    }
+  },
+  "setup": {
+    "phase": "ok",
+    "d1": {
+      "status": "converged",
+      "quality": "qualified",
+      "level": "fine",
+      "labels": []
+    },
+    "caustic": {
+      "starts": 2,
+      "published": 2,
+      "withheld": 0,
+      "absent": 0,
+      "lastStatus": "published",
+      "lastReason": null,
+      "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+      "lastReportLabels": [
+        "reconstruction-identity-fallback",
+        "relative-rgb-ledger",
+        "source-withheld:duplicate-source-id",
+        "untransported-sky"
+      ]
+    },
+    "causticEvents": [
+      {
+        "event": "start",
+        "reason": null
+      },
+      {
+        "event": "published",
+        "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+      },
+      {
+        "event": "released",
+        "reason": "superseded"
+      },
+      {
+        "event": "start",
+        "reason": null
+      },
+      {
+        "event": "published",
+        "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+      }
+    ],
+    "navigation": {
+      "state": "installed",
+      "reason": null,
+      "requests": 2,
+      "installs": 2,
+      "bytes": 546288,
+      "layoutKey": "fine|4",
+      "level": "fine",
+      "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+      "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+      "withheld": 0,
+      "superseded": 0,
+      "rejected": 0,
+      "labels": [
+        "already-reflected-return",
+        "caustic-navigation-raster",
+        "g4-caustic-navigation",
+        "qualified",
+        "raw-local-irradiance"
+      ],
+      "stats": {
+        "level": "fine",
+        "layoutKey": "fine|4",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "siteCount": 48,
+        "siteRays": 73728,
+        "hitRays": 19646,
+        "chartSamples": 2332,
+        "mappedChartSamples": 2332,
+        "unmappedChartSamples": 0,
+        "rawPeak": 228513.19245970203,
+        "returnPeak": 481.3116748382691,
+        "rawExponent": -5,
+        "returnDecode": 0.0625,
+        "rawBytes": 285432,
+        "returnBytes": 260856,
+        "bytes": 546288,
+        "zero": false
+      }
+    },
+    "inspection": {
+      "rawEnabled": true,
+      "returnEnabled": true,
+      "siteAllocated": true,
+      "siteVersion": 2,
+      "site": {
+        "count": 65536,
+        "nonzero": 8976,
+        "peak": 4244,
+        "sum": 897655.5788955688
+      },
+      "raw": {
+        "decode": 32,
+        "count": 635904,
+        "nonzero": 162,
+        "peak": 228480,
+        "sum": 21314304
+      },
+      "ret": {
+        "decode": 0.0625,
+        "count": 635904,
+        "nonzero": 44172,
+        "peak": 481.25,
+        "sum": 785184.764831543
+      },
+      "surfaceVersion": 13
+    },
+    "g3": {
+      "requested": 3,
+      "published": 2,
+      "finals": 2,
+      "shown": true,
+      "shownEpoch": "world:1:11:0:11",
+      "epoch": null
+    },
+    "lastPass": {
+      "at": 307083.89999985695,
+      "final": true,
+      "epoch": "world:1:11:0:11",
+      "epochCurrent": true,
+      "width": 480,
+      "height": 300,
+      "samples": null,
+      "passCount": null
+    },
+    "coordinator": {
+      "requested": 15,
+      "started": 466,
+      "completed": 465
+    },
+    "optical": {
+      "transfers": {
+        "d1-diffuse": {
+          "requests": 4
+        },
+        "g3-trace": {
+          "requests": 3
+        },
+        "g4-caustic": {
+          "requests": 2
+        },
+        "g4-caustic-generation": {
+          "requests": 1
+        },
+        "g4-caustic-navigation": {
+          "requests": 2
+        }
+      }
+    }
+  },
+  "settled": {
+    "elapsed": {
+      "onMs": 704.2000000476837,
+      "offMs": 352.60000014305115,
+      "totalMs": 1270
+    },
+    "viewBefore": {
+      "position": [
+        2.999999999999999,
+        1.5999999999999999,
+        5.349999999999999
+      ],
+      "direction": [
+        -0.13764491260362713,
+        -0.29249543928270777,
+        -0.9463087741499366
+      ],
+      "fov": 50,
+      "aspect": 1.6,
+      "near": 0.01,
+      "far": 156.5060282173441,
+      "projection": [
+        1.1275298470446398,
+        0,
+        0,
+        0,
+        0,
+        1.8040477552714238,
+        0,
+        0,
+        0,
+        0,
+        -1.000063899385268,
+        -1,
+        0,
+        0,
+        -0.010000638993852682,
+        0
+      ],
+      "canvas": {
+        "width": 960,
+        "height": 600
+      },
+      "cameraClass": "PerspectiveCamera"
+    },
+    "viewAfter": {
+      "position": [
+        2.999999999999999,
+        1.5999999999999999,
+        5.349999999999999
+      ],
+      "direction": [
+        -0.13764491260362713,
+        -0.29249543928270777,
+        -0.9463087741499366
+      ],
+      "fov": 50,
+      "aspect": 1.6,
+      "near": 0.01,
+      "far": 156.5060282173441,
+      "projection": [
+        1.1275298470446398,
+        0,
+        0,
+        0,
+        0,
+        1.8040477552714238,
+        0,
+        0,
+        0,
+        0,
+        -1.000063899385268,
+        -1,
+        0,
+        0,
+        -0.010000638993852682,
+        0
+      ],
+      "canvas": {
+        "width": 960,
+        "height": 600
+      },
+      "cameraClass": "PerspectiveCamera"
+    },
+    "stateBefore": {
+      "phase": "ok",
+      "d1": {
+        "status": "converged",
+        "quality": "qualified",
+        "level": "fine",
+        "labels": []
+      },
+      "caustic": {
+        "starts": 2,
+        "published": 2,
+        "withheld": 0,
+        "absent": 0,
+        "lastStatus": "published",
+        "lastReason": null,
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "lastReportLabels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ]
+      },
+      "causticEvents": [
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
+        },
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        }
+      ],
+      "navigation": {
+        "state": "installed",
+        "reason": null,
+        "requests": 2,
+        "installs": 2,
+        "bytes": 546288,
+        "layoutKey": "fine|4",
+        "level": "fine",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "withheld": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "stats": {
+          "level": "fine",
+          "layoutKey": "fine|4",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+          "siteCount": 48,
+          "siteRays": 73728,
+          "hitRays": 19646,
+          "chartSamples": 2332,
+          "mappedChartSamples": 2332,
+          "unmappedChartSamples": 0,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
+          "rawBytes": 285432,
+          "returnBytes": 260856,
+          "bytes": 546288,
+          "zero": false
+        }
+      },
+      "inspection": {
+        "rawEnabled": true,
+        "returnEnabled": true,
+        "siteAllocated": true,
+        "siteVersion": 2,
+        "site": {
+          "count": 65536,
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
+        },
+        "raw": {
+          "decode": 32,
+          "count": 635904,
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
+        },
+        "ret": {
+          "decode": 0.0625,
+          "count": 635904,
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
+        },
+        "surfaceVersion": 13
+      },
+      "g3": {
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
+        "shown": true,
+        "shownEpoch": "world:1:11:0:11",
+        "epoch": null
+      },
+      "lastPass": {
+        "at": 307083.89999985695,
+        "final": true,
+        "epoch": "world:1:11:0:11",
+        "epochCurrent": true,
+        "width": 480,
+        "height": 300,
+        "samples": null,
+        "passCount": null
+      },
+      "coordinator": {
+        "requested": 15,
+        "started": 466,
+        "completed": 465
+      },
+      "optical": {
+        "transfers": {
+          "d1-diffuse": {
+            "requests": 4
+          },
+          "g3-trace": {
+            "requests": 3
+          },
+          "g4-caustic": {
+            "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
+          "g4-caustic-navigation": {
+            "requests": 2
+          }
+        }
+      }
+    },
+    "stateAfter": {
+      "phase": "ok",
+      "d1": {
+        "status": "converged",
+        "quality": "qualified",
+        "level": "fine",
+        "labels": []
+      },
+      "caustic": {
+        "starts": 2,
+        "published": 2,
+        "withheld": 0,
+        "absent": 0,
+        "lastStatus": "published",
+        "lastReason": null,
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "lastReportLabels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ]
+      },
+      "causticEvents": [
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
+        },
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        }
+      ],
+      "navigation": {
+        "state": "installed",
+        "reason": null,
+        "requests": 2,
+        "installs": 2,
+        "bytes": 546288,
+        "layoutKey": "fine|4",
+        "level": "fine",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "withheld": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "stats": {
+          "level": "fine",
+          "layoutKey": "fine|4",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+          "siteCount": 48,
+          "siteRays": 73728,
+          "hitRays": 19646,
+          "chartSamples": 2332,
+          "mappedChartSamples": 2332,
+          "unmappedChartSamples": 0,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
+          "rawBytes": 285432,
+          "returnBytes": 260856,
+          "bytes": 546288,
+          "zero": false
+        }
+      },
+      "inspection": {
+        "rawEnabled": true,
+        "returnEnabled": true,
+        "siteAllocated": true,
+        "siteVersion": 2,
+        "site": {
+          "count": 65536,
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
+        },
+        "raw": {
+          "decode": 32,
+          "count": 635904,
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
+        },
+        "ret": {
+          "decode": 0.0625,
+          "count": 635904,
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
+        },
+        "surfaceVersion": 13
+      },
+      "g3": {
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
+        "shown": true,
+        "shownEpoch": "world:1:11:0:11",
+        "epoch": null
+      },
+      "lastPass": {
+        "at": 307083.89999985695,
+        "final": true,
+        "epoch": "world:1:11:0:11",
+        "epochCurrent": true,
+        "width": 480,
+        "height": 300,
+        "samples": null,
+        "passCount": null
+      },
+      "coordinator": {
+        "requested": 15,
+        "started": 466,
+        "completed": 465
+      },
+      "optical": {
+        "transfers": {
+          "d1-diffuse": {
+            "requests": 4
+          },
+          "g3-trace": {
+            "requests": 3
+          },
+          "g4-caustic": {
+            "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
+          "g4-caustic-navigation": {
+            "requests": 2
+          }
+        }
+      }
+    },
+    "stateAfterReadback": {
+      "phase": "ok",
+      "d1": {
+        "status": "converged",
+        "quality": "qualified",
+        "level": "fine",
+        "labels": []
+      },
+      "caustic": {
+        "starts": 2,
+        "published": 2,
+        "withheld": 0,
+        "absent": 0,
+        "lastStatus": "published",
+        "lastReason": null,
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "lastReportLabels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ]
+      },
+      "causticEvents": [
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
+        },
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        }
+      ],
+      "navigation": {
+        "state": "installed",
+        "reason": null,
+        "requests": 2,
+        "installs": 2,
+        "bytes": 546288,
+        "layoutKey": "fine|4",
+        "level": "fine",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "withheld": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "stats": {
+          "level": "fine",
+          "layoutKey": "fine|4",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+          "siteCount": 48,
+          "siteRays": 73728,
+          "hitRays": 19646,
+          "chartSamples": 2332,
+          "mappedChartSamples": 2332,
+          "unmappedChartSamples": 0,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
+          "rawBytes": 285432,
+          "returnBytes": 260856,
+          "bytes": 546288,
+          "zero": false
+        }
+      },
+      "inspection": {
+        "rawEnabled": true,
+        "returnEnabled": true,
+        "siteAllocated": true,
+        "siteVersion": 2,
+        "site": {
+          "count": 65536,
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
+        },
+        "raw": {
+          "decode": 32,
+          "count": 635904,
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
+        },
+        "ret": {
+          "decode": 0.0625,
+          "count": 635904,
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
+        },
+        "surfaceVersion": 13
+      },
+      "g3": {
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
+        "shown": true,
+        "shownEpoch": "world:1:11:0:11",
+        "epoch": null
+      },
+      "lastPass": {
+        "at": 307083.89999985695,
+        "final": true,
+        "epoch": "world:1:11:0:11",
+        "epochCurrent": true,
+        "width": 480,
+        "height": 300,
+        "samples": null,
+        "passCount": null
+      },
+      "coordinator": {
+        "requested": 15,
+        "started": 466,
+        "completed": 465
+      },
+      "optical": {
+        "transfers": {
+          "d1-diffuse": {
+            "requests": 4
+          },
+          "g3-trace": {
+            "requests": 3
+          },
+          "g4-caustic": {
+            "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
+          "g4-caustic-navigation": {
+            "requests": 2
+          }
+        }
+      }
+    },
+    "stateAfterNeighbors": {
+      "phase": "ok",
+      "d1": {
+        "status": "converged",
+        "quality": "qualified",
+        "level": "fine",
+        "labels": []
+      },
+      "caustic": {
+        "starts": 2,
+        "published": 2,
+        "withheld": 0,
+        "absent": 0,
+        "lastStatus": "published",
+        "lastReason": null,
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "lastReportLabels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ]
+      },
+      "causticEvents": [
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
+        },
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        }
+      ],
+      "navigation": {
+        "state": "installed",
+        "reason": null,
+        "requests": 2,
+        "installs": 2,
+        "bytes": 546288,
+        "layoutKey": "fine|4",
+        "level": "fine",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "withheld": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "stats": {
+          "level": "fine",
+          "layoutKey": "fine|4",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+          "siteCount": 48,
+          "siteRays": 73728,
+          "hitRays": 19646,
+          "chartSamples": 2332,
+          "mappedChartSamples": 2332,
+          "unmappedChartSamples": 0,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
+          "rawBytes": 285432,
+          "returnBytes": 260856,
+          "bytes": 546288,
+          "zero": false
+        }
+      },
+      "inspection": {
+        "rawEnabled": true,
+        "returnEnabled": true,
+        "siteAllocated": true,
+        "siteVersion": 2,
+        "site": {
+          "count": 65536,
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
+        },
+        "raw": {
+          "decode": 32,
+          "count": 635904,
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
+        },
+        "ret": {
+          "decode": 0.0625,
+          "count": 635904,
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
+        },
+        "surfaceVersion": 13
+      },
+      "g3": {
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
+        "shown": true,
+        "shownEpoch": "world:1:11:0:11",
+        "epoch": null
+      },
+      "lastPass": {
+        "at": 307083.89999985695,
+        "final": true,
+        "epoch": "world:1:11:0:11",
+        "epochCurrent": true,
+        "width": 480,
+        "height": 300,
+        "samples": null,
+        "passCount": null
+      },
+      "coordinator": {
+        "requested": 15,
+        "started": 466,
+        "completed": 465
+      },
+      "optical": {
+        "transfers": {
+          "d1-diffuse": {
+            "requests": 4
+          },
+          "g3-trace": {
+            "requests": 3
+          },
+          "g4-caustic": {
+            "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
+          "g4-caustic-navigation": {
+            "requests": 2
+          }
+        }
+      }
+    },
+    "captureOn": {
+      "ok": true,
+      "width": 960,
+      "height": 600,
+      "backend": "webgpu",
+      "finite": true,
+      "nonFiniteValues": 0,
+      "minLuminance": 30.646021874999995,
+      "maxLuminance": 23224.646399999998,
+      "meanLuminance": 6081.874770461957,
+      "p95Luminance": 19010.86328125,
+      "nonZeroPixels": 576000,
+      "previewGain": 0.000052601503950968826,
+      "camera": {
+        "position": [
+          2.999999999999999,
+          1.5999999999999999,
+          5.349999999999999
+        ],
+        "direction": [
+          -0.13764491260362713,
+          -0.29249543928270777,
+          -0.9463087741499366
+        ]
+      },
+      "points": [
+        {
+          "ndc": [
+            3.21023132714929e-16,
+            -0.403699383338677
+          ],
+          "pixel": [
+            480,
+            421
+          ],
+          "inside": true,
+          "value": [
+            15864,
+            13328,
+            10944,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.08088378836934386,
+            -0.8463280987161229
+          ],
+          "pixel": [
+            518,
+            553
+          ],
+          "inside": true,
+          "value": [
+            2388,
+            3536,
+            5620,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.47486582219310164,
+            -0.3011438170058886
+          ],
+          "pixel": [
+            707,
+            390
+          ],
+          "inside": true,
+          "value": [
+            18640,
+            15360,
+            12344,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.1704552485107815,
+            0.5123380643610774
+          ],
+          "pixel": [
+            561,
+            146
+          ],
+          "inside": true,
+          "value": [
+            5628,
+            4464,
+            3344,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.48023118974845497,
+            0.047525528667465296
+          ],
+          "pixel": [
+            710,
+            285
+          ],
+          "inside": true,
+          "value": [
+            13640,
+            10504,
+            7312,
+            1
+          ]
+        }
+      ],
+      "dataUrlBytes": 1828542
+    },
+    "captureOff": {
+      "ok": true,
+      "width": 960,
+      "height": 600,
+      "backend": "webgpu",
+      "finite": true,
+      "nonFiniteValues": 0,
+      "minLuminance": 30.646021874999995,
+      "maxLuminance": 23224.646399999998,
+      "meanLuminance": 6081.861168381687,
+      "p95Luminance": 19010.86328125,
+      "nonZeroPixels": 576000,
+      "previewGain": 0.000052601503950968826,
+      "camera": {
+        "position": [
+          2.999999999999999,
+          1.5999999999999999,
+          5.349999999999999
+        ],
+        "direction": [
+          -0.13764491260362713,
+          -0.29249543928270777,
+          -0.9463087741499366
+        ]
+      },
+      "points": [
+        {
+          "ndc": [
+            3.21023132714929e-16,
+            -0.403699383338677
+          ],
+          "pixel": [
+            480,
+            421
+          ],
+          "inside": true,
+          "value": [
+            15864,
+            13328,
+            10944,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.08088378836934386,
+            -0.8463280987161229
+          ],
+          "pixel": [
+            518,
+            553
+          ],
+          "inside": true,
+          "value": [
+            2388,
+            3536,
+            5620,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.47486582219310164,
+            -0.3011438170058886
+          ],
+          "pixel": [
+            707,
+            390
+          ],
+          "inside": true,
+          "value": [
+            18640,
+            15360,
+            12344,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.1704552485107815,
+            0.5123380643610774
+          ],
+          "pixel": [
+            561,
+            146
+          ],
+          "inside": true,
+          "value": [
+            5628,
+            4464,
+            3344,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.48023118974845497,
+            0.047525528667465296
+          ],
+          "pixel": [
+            710,
+            285
+          ],
+          "inside": true,
+          "value": [
+            13640,
+            10504,
+            7312,
+            1
+          ]
+        }
+      ],
+      "dataUrlBytes": 1828514
+    },
+    "readback": {
+      "available": true,
+      "epoch": "world:1:11:0:11",
+      "currentEpoch": "world:1:11:0:11",
+      "epochCurrent": true,
+      "at": 307083.89999985695,
+      "ageMs": 2782.9000000953674,
+      "shown": true,
+      "width": 480,
+      "height": 300,
+      "spp": 1,
+      "owned": 118227,
+      "ownedByAlpha": 118227,
+      "unresolved": 0,
+      "final": true,
+      "closure": "d1",
+      "labels": [
+        "caustic-omitted",
+        "closure-diffuse-only",
+        "closure-directional-coupling",
+        "diffuse-continuation",
+        "explicit-u-store-absent",
+        "g4-caustic-composed",
+        "missing-response:u-response-unavailable",
+        "mixed-resolution-conservative-ownership",
+        "no-scattering-lobe",
+        "qualified-false",
+        "refused-path",
+        "roulette-tail",
+        "specular-continuation",
+        "tile-resolution-capped",
+        "u-unavailable:u-store-absent"
+      ],
+      "milliseconds": 143825.79999995232,
+      "bytes": 34897152,
+      "stats": {
+        "paths": 118227,
+        "vertices": 148450,
+        "queries": 317225,
+        "triangles": 1222266,
+        "truncatedDepth": 0,
+        "truncatedWork": 0,
+        "roulette": 3222,
+        "spectral": 0,
+        "closures": 30237,
+        "closureMisses": 0,
+        "tracedIndirect": 0,
+        "causticOmitted": 28764,
+        "stackOverflow": 0,
+        "stackMismatch": 0,
+        "coincident": 0,
+        "shadingLeak": 0,
+        "uncertain": {},
+        "labels": [
+          "closure-directional-coupling"
+        ]
+      },
+      "finite": true,
+      "radianceStats": {
+        "minLuminance": 0,
+        "maxLuminance": 24923.615306640626,
+        "meanLuminance": 5386.0650188476875,
+        "p95Luminance": 20222.818157421876,
+        "previewGain": 0.00004944909221927583
+      },
+      "g4": {
+        "publicationVersion": "ddf7d4a2a8329f4e",
+        "qualified": false,
+        "diagnostic": false,
+        "labels": [
+          "diffuse-continuation",
+          "explicit-u-store-absent",
+          "missing-response:u-response-unavailable",
+          "no-scattering-lobe",
+          "refused-path",
+          "roulette-tail",
+          "specular-continuation",
+          "u-unavailable:u-store-absent"
+        ],
+        "additiveTolerance": 1e-12,
+        "maxAdditiveError": 0,
+        "recomputedMaxAdditiveError": 0,
+        "additiveOk": true,
+        "ownedPixels": 118227,
+        "qualifiedPixels": 14,
+        "provisionalPixels": 0,
+        "refusedPixels": 118213,
+        "dispersivePixels": 0,
+        "coverage": {
+          "noD1": false,
+          "closureMiss": false,
+          "g3OnlyFallback": false,
+          "noG4": false,
+          "refusedPath": true,
+          "provisionalQDiagnostic": false,
+          "dispersiveRgbBoundary": false,
+          "qualified": false
+        },
+        "fractional": {
+          "boundaryPixels": 0,
+          "fractionalOwnedPixels": 0,
+          "rasterRetainedPixels": 0,
+          "replacedSuffixPixels": 118227,
+          "retainedSuffixPixels": 0,
+          "foregroundExcluded": 0,
+          "surfaceBoundaryExcluded": 0,
+          "zeroCoverageExcluded": 0,
+          "labels": []
+        },
+        "channels": {
+          "ordinary": {
+            "sum": 2321423819.7282853,
+            "max": 28636.634804104724,
+            "nonzero": 349041,
+            "nonFinite": 0
+          },
+          "retainedQ": {
+            "sum": 0,
+            "max": 0,
+            "nonzero": 0,
+            "nonFinite": 0
+          },
+          "explicitU": {
+            "sum": 0,
+            "max": 0,
+            "nonzero": 0,
+            "nonFinite": 0
+          },
+          "combined": {
+            "sum": 2321423819.7282853,
+            "max": 28636.634804104724,
+            "nonzero": 349041,
+            "nonFinite": 0
+          }
+        }
+      },
+      "samples": [
+        {
+          "name": "receiver-0",
+          "ndc": [
+            1.6051156635746448e-16,
+            -0.4036993833386766
+          ],
+          "pixel": [
+            240,
+            210
+          ],
+          "inside": true,
+          "radiance": [
+            23426.68359375,
+            18870.173828125,
+            13941.171875,
+            1
+          ],
+          "channels": {
+            "ordinary": [
+              23426.683747069852,
+              18870.173856813777,
+              13941.172344344934
+            ],
+            "retainedQ": [
+              0,
+              0,
+              0
+            ],
+            "explicitU": [
+              0,
+              0,
+              0
+            ],
+            "combined": [
+              23426.683747069852,
+              18870.173856813777,
+              13941.172344344934
+            ]
+          }
+        },
+        {
+          "name": "receiver-1",
+          "ndc": [
+            0.08088378836934361,
+            -0.8463280987161221
+          ],
+          "pixel": [
+            259,
+            276
+          ],
+          "inside": true,
+          "radiance": [
+            3310.04150390625,
+            4835.33544921875,
+            7572.92578125,
+            1
+          ],
+          "channels": {
+            "ordinary": [
+              3310.0414644289667,
+              4835.33526070134,
+              7572.9259752313765
+            ],
+            "retainedQ": [
+              0,
+              0,
+              0
+            ],
+            "explicitU": [
+              0,
+              0,
+              0
+            ],
+            "combined": [
+              3310.0414644289667,
+              4835.33526070134,
+              7572.9259752313765
+            ]
+          }
+        },
+        {
+          "name": "receiver-2",
+          "ndc": [
+            0.47486582219310147,
+            -0.30114381700588844
+          ],
+          "pixel": [
+            353,
+            195
+          ],
+          "inside": true,
+          "radiance": [
+            22173.97265625,
+            18152.98828125,
+            14421.66015625,
+            1
+          ],
+          "channels": {
+            "ordinary": [
+              22173.97360748004,
+              18152.98897576092,
+              14421.659910602099
+            ],
+            "retainedQ": [
+              0,
+              0,
+              0
+            ],
+            "explicitU": [
+              0,
+              0,
+              0
+            ],
+            "combined": [
+              22173.97360748004,
+              18152.98897576092,
+              14421.659910602099
+            ]
+          }
+        },
+        {
+          "name": "receiver-3",
+          "ndc": [
+            0.17045524851078145,
+            0.5123380643610774
+          ],
+          "pixel": [
+            280,
+            73
+          ],
+          "inside": true,
+          "radiance": [
+            7291.96923828125,
+            5516.7509765625,
+            3743.11572265625,
+            1
+          ],
+          "channels": {
+            "ordinary": [
+              7291.969144043954,
+              5516.751190394319,
+              3743.1157426233412
+            ],
+            "retainedQ": [
+              0,
+              0,
+              0
+            ],
+            "explicitU": [
+              0,
+              0,
+              0
+            ],
+            "combined": [
+              7291.969144043954,
+              5516.751190394319,
+              3743.1157426233412
+            ]
+          }
+        },
+        {
+          "name": "receiver-4",
+          "ndc": [
+            0.4802311897484548,
+            0.04752552866746538
+          ],
+          "pixel": [
+            355,
+            142
+          ],
+          "inside": true,
+          "radiance": [
+            13852.2431640625,
+            10628.0712890625,
+            7153.7548828125,
+            1
+          ],
+          "channels": {
+            "ordinary": [
+              13852.243082471048,
+              10628.07173291841,
+              7153.755102144962
+            ],
+            "retainedQ": [
+              0,
+              0,
+              0
+            ],
+            "explicitU": [
+              0,
+              0,
+              0
+            ],
+            "combined": [
+              13852.243082471048,
+              10628.07173291841,
+              7153.755102144962
+            ]
+          }
+        }
+      ],
+      "pixels": [],
+      "imagesBytes": 0
+    },
+    "neighborReadback": {
+      "available": true,
+      "pixelCount": 20,
+      "uniquePassPixels": 20
+    },
+    "samples": [
+      {
+        "name": "floor below mirror",
+        "inside": true,
+        "pixel": [
+          480,
+          421
+        ],
+        "nav": null,
+        "passAlphaInterpolated": 1,
+        "passRadianceStraight": [
+          23426.7,
+          18870.2,
+          13941.2,
+          1
+        ],
+        "captureOn": [
+          15864,
+          13328,
+          10944,
+          1
+        ],
+        "captureOff": [
+          15864,
+          13328,
+          10944,
+          1
+        ],
+        "navDelta": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "predicted": [
+          15864.2,
+          13329.6,
+          10946.9
+        ],
+        "residual": [
+          -0.18721,
+          -1.63251,
+          -2.9335
+        ],
+        "residualAbsMax": 2.9335,
+        "residualRelToPredicted": 0.000184913,
+        "doubleCountErrorAbsMax": 15864.2,
+        "owned": true,
+        "ownedCounted": true
+      },
+      {
+        "name": "floor in front of mirror",
+        "inside": true,
+        "pixel": [
+          518,
+          553
+        ],
+        "nav": null,
+        "passAlphaInterpolated": 1,
+        "passRadianceStraight": [
+          3310.04,
+          4835.34,
+          7572.93,
+          1
+        ],
+        "captureOn": [
+          2388,
+          3536,
+          5620,
+          1
+        ],
+        "captureOff": [
+          2388,
+          3536,
+          5620,
+          1
+        ],
+        "navDelta": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "predicted": [
+          2388.73,
+          3537.46,
+          5621.3
+        ],
+        "residual": [
+          -0.732273,
+          -1.45971,
+          -1.30326
+        ],
+        "residualAbsMax": 1.45971,
+        "residualRelToPredicted": 0.000259674,
+        "doubleCountErrorAbsMax": 5621.3,
+        "owned": true,
+        "ownedCounted": true
+      },
+      {
+        "name": "floor near bench",
+        "inside": true,
+        "pixel": [
+          707,
+          390
+        ],
+        "nav": null,
+        "passAlphaInterpolated": 1,
+        "passRadianceStraight": [
+          22174,
+          18153,
+          14421.7,
+          1
+        ],
+        "captureOn": [
+          18640,
+          15360,
+          12344,
+          1
+        ],
+        "captureOff": [
+          18640,
+          15360,
+          12344,
+          1
+        ],
+        "navDelta": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "predicted": [
+          18643.6,
+          15369.8,
+          12350.6
+        ],
+        "residual": [
+          -3.5741,
+          -9.81799,
+          -6.5551
+        ],
+        "residualAbsMax": 9.81799,
+        "residualRelToPredicted": 0.000526615,
+        "doubleCountErrorAbsMax": 18643.6,
+        "owned": true,
+        "ownedCounted": true
+      },
+      {
+        "name": "north diffuse wall",
+        "inside": true,
+        "pixel": [
+          561,
+          146
+        ],
+        "nav": null,
+        "passAlphaInterpolated": 1,
+        "passRadianceStraight": [
+          7291.97,
+          5516.75,
+          3743.12,
+          1
+        ],
+        "captureOn": [
+          5628,
+          4464,
+          3344,
+          1
+        ],
+        "captureOff": [
+          5628,
+          4464,
+          3344,
+          1
+        ],
+        "navDelta": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "predicted": [
+          5632.48,
+          4465.34,
+          3345.3
+        ],
+        "residual": [
+          -4.48343,
+          -1.33607,
+          -1.29544
+        ],
+        "residualAbsMax": 4.48343,
+        "residualRelToPredicted": 0.000795994,
+        "doubleCountErrorAbsMax": 5632.48,
+        "owned": true,
+        "ownedCounted": true
+      },
+      {
+        "name": "diffuse bench top",
+        "inside": true,
+        "pixel": [
+          710,
+          285
+        ],
+        "nav": null,
+        "passAlphaInterpolated": 1,
+        "passRadianceStraight": [
+          13852.2,
+          10628.1,
+          7153.75,
+          1
+        ],
+        "captureOn": [
+          13640,
+          10504,
+          7312,
+          1
+        ],
+        "captureOff": [
+          13640,
+          10504,
+          7312,
+          1
+        ],
+        "navDelta": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "predicted": [
+          13640.2,
+          10505,
+          7314.9
+        ],
+        "residual": [
+          -0.230896,
+          -1.02826,
+          -2.90338
+        ],
+        "residualAbsMax": 2.90338,
+        "residualRelToPredicted": 0.000212854,
+        "doubleCountErrorAbsMax": 13640.2,
+        "owned": true,
+        "ownedCounted": true
+      }
+    ],
+    "aggregate": {
+      "ownedCount": 5,
+      "requiredOwned": 3,
+      "maxAbsResidual": 9.81799,
+      "maxRelResidual": 0.000795994,
+      "maxNavDelta": 0,
+      "maxAbsDoubleCountError": 18643.6,
+      "maxOwnedMagnitude": 18640,
+      "bilinearMapping": "tx=((cx+0.5)/captureWidth)*passWidth-0.5; premultiplied rgb*a weighted sum plus captureOff*(1-alphaSum)"
+    },
+    "deltas": {
+      "capturePair": {
+        "navigationRequests": 0,
+        "navigationInstalls": 0,
+        "causticStarts": 0,
+        "causticPublished": 0,
+        "causticWithheld": 0,
+        "g3Requested": 0,
+        "g3Published": 0,
+        "g3Finals": 0,
+        "coordinatorRequested": 0,
+        "coordinatorStarted": 0,
+        "coordinatorCompleted": 0,
+        "transfers": {},
+        "transferTotal": 0,
+        "total": 0
+      },
+      "readback": {
+        "navigationRequests": 0,
+        "navigationInstalls": 0,
+        "causticStarts": 0,
+        "causticPublished": 0,
+        "causticWithheld": 0,
+        "g3Requested": 0,
+        "g3Published": 0,
+        "g3Finals": 0,
+        "coordinatorRequested": 0,
+        "coordinatorStarted": 0,
+        "coordinatorCompleted": 0,
+        "transfers": {},
+        "transferTotal": 0,
+        "total": 0
+      },
+      "neighborReadback": {
+        "navigationRequests": 0,
+        "navigationInstalls": 0,
+        "causticStarts": 0,
+        "causticPublished": 0,
+        "causticWithheld": 0,
+        "g3Requested": 0,
+        "g3Published": 0,
+        "g3Finals": 0,
+        "coordinatorRequested": 0,
+        "coordinatorStarted": 0,
+        "coordinatorCompleted": 0,
+        "transfers": {},
+        "transferTotal": 0,
+        "total": 0
+      }
+    }
+  },
+  "moved": {
+    "elapsed": {
+      "onMs": 262.5,
+      "offMs": 279.5,
+      "pairMs": 542
+    },
+    "frameCount": 45,
+    "motionElapsedMs": 716.3,
+    "viewSweepMax": 0.168322,
+    "guard": 2,
+    "postMoveShown": false,
+    "viewStart": {
+      "position": [
+        2.5500009999999995,
+        1.7199999999999995,
+        5.5
+      ],
+      "direction": [
+        0.016348449381462373,
+        -0.3171662613255957,
+        -0.9482290287053893
+      ],
+      "fov": 50,
+      "aspect": 1.6,
+      "near": 0.01,
+      "far": 168.17833286285207,
+      "projection": [
+        1.1275298470446398,
+        0,
+        0,
+        0,
+        0,
+        1.8040477552714238,
+        0,
+        0,
+        0,
+        0,
+        -1.0000594642274783,
+        -1,
+        0,
+        0,
+        -0.010000594642274784,
+        0
+      ],
+      "canvas": {
+        "width": 960,
+        "height": 600
+      },
+      "cameraClass": "PerspectiveCamera"
+    },
+    "viewEnd": {
+      "position": [
+        2.5499999999999994,
+        1.72,
+        5.5
+      ],
+      "direction": [
+        0.016348776269595598,
+        -0.3171662596301528,
+        -0.9482290236365396
+      ],
+      "fov": 50,
+      "aspect": 1.6,
+      "near": 0.01,
+      "far": 168.17833287920067,
+      "projection": [
+        1.1275298470446398,
+        0,
+        0,
+        0,
+        0,
+        1.8040477552714238,
+        0,
+        0,
+        0,
+        0,
+        -1.0000594642274725,
+        -1,
+        0,
+        0,
+        -0.010000594642274725,
+        0
+      ],
+      "canvas": {
+        "width": 960,
+        "height": 600
+      },
+      "cameraClass": "PerspectiveCamera"
+    },
+    "stateAfterMove": {
+      "phase": "ok",
+      "d1": {
+        "status": "converged",
+        "quality": "qualified",
+        "level": "fine",
+        "labels": []
+      },
+      "caustic": {
+        "starts": 2,
+        "published": 2,
+        "withheld": 0,
+        "absent": 0,
+        "lastStatus": "published",
+        "lastReason": null,
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "lastReportLabels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ]
+      },
+      "causticEvents": [
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
+        },
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        }
+      ],
+      "navigation": {
+        "state": "installed",
+        "reason": null,
+        "requests": 2,
+        "installs": 2,
+        "bytes": 546288,
+        "layoutKey": "fine|4",
+        "level": "fine",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "withheld": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "stats": {
+          "level": "fine",
+          "layoutKey": "fine|4",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+          "siteCount": 48,
+          "siteRays": 73728,
+          "hitRays": 19646,
+          "chartSamples": 2332,
+          "mappedChartSamples": 2332,
+          "unmappedChartSamples": 0,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
+          "rawBytes": 285432,
+          "returnBytes": 260856,
+          "bytes": 546288,
+          "zero": false
+        }
+      },
+      "inspection": {
+        "rawEnabled": true,
+        "returnEnabled": true,
+        "siteAllocated": true,
+        "siteVersion": 2,
+        "site": {
+          "count": 65536,
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
+        },
+        "raw": {
+          "decode": 32,
+          "count": 635904,
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
+        },
+        "ret": {
+          "decode": 0.0625,
+          "count": 635904,
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
+        },
+        "surfaceVersion": 13
+      },
+      "g3": {
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
+        "shown": false,
+        "shownEpoch": null,
+        "epoch": null
+      },
+      "lastPass": {
+        "at": 307083.89999985695,
+        "final": true,
+        "epoch": "world:1:11:0:11",
+        "epochCurrent": true,
+        "width": 480,
+        "height": 300,
+        "samples": null,
+        "passCount": null
+      },
+      "coordinator": {
+        "requested": 15,
+        "started": 466,
+        "completed": 465
+      },
+      "optical": {
+        "transfers": {
+          "d1-diffuse": {
+            "requests": 4
+          },
+          "g3-trace": {
+            "requests": 3
+          },
+          "g4-caustic": {
+            "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
+          "g4-caustic-navigation": {
+            "requests": 2
+          }
+        }
+      }
+    },
+    "stateBefore": {
+      "phase": "ok",
+      "d1": {
+        "status": "converged",
+        "quality": "qualified",
+        "level": "fine",
+        "labels": []
+      },
+      "caustic": {
+        "starts": 2,
+        "published": 2,
+        "withheld": 0,
+        "absent": 0,
+        "lastStatus": "published",
+        "lastReason": null,
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "lastReportLabels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ]
+      },
+      "causticEvents": [
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
+        },
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        }
+      ],
+      "navigation": {
+        "state": "installed",
+        "reason": null,
+        "requests": 2,
+        "installs": 2,
+        "bytes": 546288,
+        "layoutKey": "fine|4",
+        "level": "fine",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "withheld": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "stats": {
+          "level": "fine",
+          "layoutKey": "fine|4",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+          "siteCount": 48,
+          "siteRays": 73728,
+          "hitRays": 19646,
+          "chartSamples": 2332,
+          "mappedChartSamples": 2332,
+          "unmappedChartSamples": 0,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
+          "rawBytes": 285432,
+          "returnBytes": 260856,
+          "bytes": 546288,
+          "zero": false
+        }
+      },
+      "inspection": {
+        "rawEnabled": true,
+        "returnEnabled": true,
+        "siteAllocated": true,
+        "siteVersion": 2,
+        "site": {
+          "count": 65536,
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
+        },
+        "raw": {
+          "decode": 32,
+          "count": 635904,
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
+        },
+        "ret": {
+          "decode": 0.0625,
+          "count": 635904,
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
+        },
+        "surfaceVersion": 13
+      },
+      "g3": {
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
+        "shown": false,
+        "shownEpoch": null,
+        "epoch": null
+      },
+      "lastPass": {
+        "at": 307083.89999985695,
+        "final": true,
+        "epoch": "world:1:11:0:11",
+        "epochCurrent": true,
+        "width": 480,
+        "height": 300,
+        "samples": null,
+        "passCount": null
+      },
+      "coordinator": {
+        "requested": 15,
+        "started": 466,
+        "completed": 465
+      },
+      "optical": {
+        "transfers": {
+          "d1-diffuse": {
+            "requests": 4
+          },
+          "g3-trace": {
+            "requests": 3
+          },
+          "g4-caustic": {
+            "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
+          "g4-caustic-navigation": {
+            "requests": 2
+          }
+        }
+      }
+    },
+    "stateAfter": {
+      "phase": "ok",
+      "d1": {
+        "status": "converged",
+        "quality": "qualified",
+        "level": "fine",
+        "labels": []
+      },
+      "caustic": {
+        "starts": 2,
+        "published": 2,
+        "withheld": 0,
+        "absent": 0,
+        "lastStatus": "published",
+        "lastReason": null,
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "lastReportLabels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ]
+      },
+      "causticEvents": [
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
+        },
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        }
+      ],
+      "navigation": {
+        "state": "installed",
+        "reason": null,
+        "requests": 2,
+        "installs": 2,
+        "bytes": 546288,
+        "layoutKey": "fine|4",
+        "level": "fine",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "withheld": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "stats": {
+          "level": "fine",
+          "layoutKey": "fine|4",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+          "siteCount": 48,
+          "siteRays": 73728,
+          "hitRays": 19646,
+          "chartSamples": 2332,
+          "mappedChartSamples": 2332,
+          "unmappedChartSamples": 0,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
+          "rawBytes": 285432,
+          "returnBytes": 260856,
+          "bytes": 546288,
+          "zero": false
+        }
+      },
+      "inspection": {
+        "rawEnabled": true,
+        "returnEnabled": true,
+        "siteAllocated": true,
+        "siteVersion": 2,
+        "site": {
+          "count": 65536,
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
+        },
+        "raw": {
+          "decode": 32,
+          "count": 635904,
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
+        },
+        "ret": {
+          "decode": 0.0625,
+          "count": 635904,
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
+        },
+        "surfaceVersion": 13
+      },
+      "g3": {
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
+        "shown": false,
+        "shownEpoch": null,
+        "epoch": null
+      },
+      "lastPass": {
+        "at": 307083.89999985695,
+        "final": true,
+        "epoch": "world:1:11:0:11",
+        "epochCurrent": true,
+        "width": 480,
+        "height": 300,
+        "samples": null,
+        "passCount": null
+      },
+      "coordinator": {
+        "requested": 15,
+        "started": 466,
+        "completed": 465
+      },
+      "optical": {
+        "transfers": {
+          "d1-diffuse": {
+            "requests": 4
+          },
+          "g3-trace": {
+            "requests": 3
+          },
+          "g4-caustic": {
+            "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
+          "g4-caustic-navigation": {
+            "requests": 2
+          }
+        }
+      }
+    },
+    "stateMotionBefore": {
+      "phase": "ok",
+      "d1": {
+        "status": "converged",
+        "quality": "qualified",
+        "level": "fine",
+        "labels": []
+      },
+      "caustic": {
+        "starts": 2,
+        "published": 2,
+        "withheld": 0,
+        "absent": 0,
+        "lastStatus": "published",
+        "lastReason": null,
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "lastReportLabels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ]
+      },
+      "causticEvents": [
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
+        },
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        }
+      ],
+      "navigation": {
+        "state": "installed",
+        "reason": null,
+        "requests": 2,
+        "installs": 2,
+        "bytes": 546288,
+        "layoutKey": "fine|4",
+        "level": "fine",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "withheld": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "stats": {
+          "level": "fine",
+          "layoutKey": "fine|4",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+          "siteCount": 48,
+          "siteRays": 73728,
+          "hitRays": 19646,
+          "chartSamples": 2332,
+          "mappedChartSamples": 2332,
+          "unmappedChartSamples": 0,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
+          "rawBytes": 285432,
+          "returnBytes": 260856,
+          "bytes": 546288,
+          "zero": false
+        }
+      },
+      "inspection": {
+        "rawEnabled": true,
+        "returnEnabled": true,
+        "siteAllocated": true,
+        "siteVersion": 2,
+        "site": {
+          "count": 65536,
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
+        },
+        "raw": {
+          "decode": 32,
+          "count": 635904,
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
+        },
+        "ret": {
+          "decode": 0.0625,
+          "count": 635904,
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
+        },
+        "surfaceVersion": 13
+      },
+      "g3": {
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
+        "shown": false,
+        "shownEpoch": null,
+        "epoch": null
+      },
+      "lastPass": {
+        "at": 307083.89999985695,
+        "final": true,
+        "epoch": "world:1:11:0:11",
+        "epochCurrent": true,
+        "width": 480,
+        "height": 300,
+        "samples": null,
+        "passCount": null
+      },
+      "coordinator": {
+        "requested": 15,
+        "started": 466,
+        "completed": 465
+      },
+      "optical": {
+        "transfers": {
+          "d1-diffuse": {
+            "requests": 4
+          },
+          "g3-trace": {
+            "requests": 3
+          },
+          "g4-caustic": {
+            "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
+          "g4-caustic-navigation": {
+            "requests": 2
+          }
+        }
+      }
+    },
+    "stateMotionAfter": {
+      "phase": "ok",
+      "d1": {
+        "status": "converged",
+        "quality": "qualified",
+        "level": "fine",
+        "labels": []
+      },
+      "caustic": {
+        "starts": 2,
+        "published": 2,
+        "withheld": 0,
+        "absent": 0,
+        "lastStatus": "published",
+        "lastReason": null,
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "lastReportLabels": [
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "source-withheld:duplicate-source-id",
+          "untransported-sky"
+        ]
+      },
+      "causticEvents": [
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
+        },
+        {
+          "event": "start",
+          "reason": null
+        },
+        {
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        }
+      ],
+      "navigation": {
+        "state": "installed",
+        "reason": null,
+        "requests": 2,
+        "installs": 2,
+        "bytes": 546288,
+        "layoutKey": "fine|4",
+        "level": "fine",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "withheld": 0,
+        "superseded": 0,
+        "rejected": 0,
+        "labels": [
+          "already-reflected-return",
+          "caustic-navigation-raster",
+          "g4-caustic-navigation",
+          "qualified",
+          "raw-local-irradiance"
+        ],
+        "stats": {
+          "level": "fine",
+          "layoutKey": "fine|4",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+          "siteCount": 48,
+          "siteRays": 73728,
+          "hitRays": 19646,
+          "chartSamples": 2332,
+          "mappedChartSamples": 2332,
+          "unmappedChartSamples": 0,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
+          "rawBytes": 285432,
+          "returnBytes": 260856,
+          "bytes": 546288,
+          "zero": false
+        }
+      },
+      "inspection": {
+        "rawEnabled": true,
+        "returnEnabled": true,
+        "siteAllocated": true,
+        "siteVersion": 2,
+        "site": {
+          "count": 65536,
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
+        },
+        "raw": {
+          "decode": 32,
+          "count": 635904,
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
+        },
+        "ret": {
+          "decode": 0.0625,
+          "count": 635904,
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
+        },
+        "surfaceVersion": 13
+      },
+      "g3": {
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
+        "shown": false,
+        "shownEpoch": null,
+        "epoch": null
+      },
+      "lastPass": {
+        "at": 307083.89999985695,
+        "final": true,
+        "epoch": "world:1:11:0:11",
+        "epochCurrent": true,
+        "width": 480,
+        "height": 300,
+        "samples": null,
+        "passCount": null
+      },
+      "coordinator": {
+        "requested": 15,
+        "started": 466,
+        "completed": 465
+      },
+      "optical": {
+        "transfers": {
+          "d1-diffuse": {
+            "requests": 4
+          },
+          "g3-trace": {
+            "requests": 3
+          },
+          "g4-caustic": {
+            "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
+          "g4-caustic-navigation": {
+            "requests": 2
+          }
+        }
+      }
+    },
+    "captureOn": {
+      "ok": true,
+      "width": 960,
+      "height": 600,
+      "backend": "webgpu",
+      "finite": true,
+      "nonFiniteValues": 0,
+      "minLuminance": 578.0136121826172,
+      "maxLuminance": 34408.106719140626,
+      "meanLuminance": 5576.646195839455,
+      "p95Luminance": 9280.2646484375,
+      "nonZeroPixels": 576000,
+      "previewGain": 0.00010775554770071864,
+      "camera": {
+        "position": [
+          2.5499989999999997,
+          1.7200000000000002,
+          5.5
+        ],
+        "direction": [
+          0.01634910315772358,
+          -0.31716625793467634,
+          -0.9482290185675887
+        ]
+      },
+      "points": [
+        {
+          "ndc": [
+            1.5220197512698117e-16,
+            -0.37963889016808533
+          ],
+          "pixel": [
+            480,
+            413
+          ],
+          "inside": true,
+          "value": [
+            10842.333984375,
+            7408.3583984375,
+            4052.291015625,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.15241434633147624,
+            -0.7748000441194515
+          ],
+          "pixel": [
+            553,
+            532
+          ],
+          "inside": true,
+          "value": [
+            11857.072265625,
+            8094.5029296875,
+            4734.201171875,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.40359854470693113,
+            -0.2297689806459381
+          ],
+          "pixel": [
+            673,
+            368
+          ],
+          "inside": true,
+          "value": [
+            10544.083984375,
+            7051.9951171875,
+            3870.050537109375,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.0816996137433069,
+            0.5192887300268441
+          ],
+          "pixel": [
+            519,
+            144
+          ],
+          "inside": true,
+          "value": [
+            2978.6826171875,
+            2668.9248046875,
+            2484.60986328125,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.3895634135540287,
+            0.08788654974156662
+          ],
+          "pixel": [
+            666,
+            273
+          ],
+          "inside": true,
+          "value": [
+            9806.3427734375,
+            7514.5986328125,
+            5295.7431640625,
+            1
+          ]
+        }
+      ],
+      "dataUrlBytes": 735918
+    },
+    "captureOff": {
+      "ok": true,
+      "width": 960,
+      "height": 600,
+      "backend": "webgpu",
+      "finite": true,
+      "nonFiniteValues": 0,
+      "minLuminance": 577.0995184326172,
+      "maxLuminance": 11243.53933769531,
+      "meanLuminance": 5526.365856238673,
+      "p95Luminance": 9245.2177734375,
+      "nonZeroPixels": 576000,
+      "previewGain": 0.0001081640286368491,
+      "camera": {
+        "position": [
+          2.5500009999999995,
+          1.7199999999999995,
+          5.5
+        ],
+        "direction": [
+          0.016348449381462373,
+          -0.3171662613255957,
+          -0.9482290287053893
+        ]
+      },
+      "points": [
+        {
+          "ndc": [
+            1.5220197652517732e-16,
+            -0.37963889320165767
+          ],
+          "pixel": [
+            480,
+            413
+          ],
+          "inside": true,
+          "value": [
+            10833.255859375,
+            7401.6767578125,
+            4047.943115234375,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.15241403216889934,
+            -0.7748001774888307
+          ],
+          "pixel": [
+            553,
+            532
+          ],
+          "inside": true,
+          "value": [
+            11856.6728515625,
+            8094.1708984375,
+            4733.84765625,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.40359876735962963,
+            -0.22976917609332323
+          ],
+          "pixel": [
+            673,
+            368
+          ],
+          "inside": true,
+          "value": [
+            10420.3212890625,
+            6962.767578125,
+            3816.881103515625,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.08169997364158624,
+            0.5192887324780078
+          ],
+          "pixel": [
+            519,
+            144
+          ],
+          "inside": true,
+          "value": [
+            2968.766845703125,
+            2662.48291015625,
+            2481.376220703125,
+            1
+          ]
+        },
+        {
+          "ndc": [
+            0.38956372717114485,
+            0.08788643582702059
+          ],
+          "pixel": [
+            666,
+            273
+          ],
+          "inside": true,
+          "value": [
+            9728.380859375,
+            7463.3115234375,
+            5269.99072265625,
+            1
+          ]
+        }
+      ],
+      "dataUrlBytes": 729586
+    },
+    "samples": [
+      {
+        "name": "floor below mirror",
+        "inside": true,
+        "pixel": [
+          480,
+          413
+        ],
+        "captureOn": [
+          10842.3,
+          7408.36,
+          4052.29,
+          1
+        ],
+        "captureOff": [
+          10833.3,
+          7401.68,
+          4047.94,
+          1
+        ],
+        "navDelta": [
+          9.07813,
+          6.68164,
+          4.3479,
+          0
+        ],
+        "navDeltaMax": 9.07813,
+        "poseDeltaMax": 6891.71,
+        "positive": true
+      },
+      {
+        "name": "floor in front of mirror",
+        "inside": true,
+        "pixel": [
+          553,
+          532
+        ],
+        "captureOn": [
+          11857.1,
+          8094.5,
+          4734.2,
+          1
+        ],
+        "captureOff": [
+          11856.7,
+          8094.17,
+          4733.85,
+          1
+        ],
+        "navDelta": [
+          0.399414,
+          0.332031,
+          0.353516,
+          0
+        ],
+        "navDeltaMax": 0.399414,
+        "poseDeltaMax": 9469.07,
+        "positive": true
+      },
+      {
+        "name": "floor near bench",
+        "inside": true,
+        "pixel": [
+          673,
+          368
+        ],
+        "captureOn": [
+          10544.1,
+          7052,
+          3870.05,
+          1
+        ],
+        "captureOff": [
+          10420.3,
+          6962.77,
+          3816.88,
+          1
+        ],
+        "navDelta": [
+          123.763,
+          89.2275,
+          53.1694,
+          0
+        ],
+        "navDeltaMax": 123.763,
+        "poseDeltaMax": 8473.95,
+        "positive": true
+      },
+      {
+        "name": "north diffuse wall",
+        "inside": true,
+        "pixel": [
+          519,
+          144
+        ],
+        "captureOn": [
+          2978.68,
+          2668.92,
+          2484.61,
+          1
+        ],
+        "captureOff": [
+          2968.77,
+          2662.48,
+          2481.38,
+          1
+        ],
+        "navDelta": [
+          9.91577,
+          6.44189,
+          3.23364,
+          0
+        ],
+        "navDeltaMax": 9.91577,
+        "poseDeltaMax": 2649.32,
+        "positive": true
+      },
+      {
+        "name": "diffuse bench top",
+        "inside": true,
+        "pixel": [
+          666,
+          273
+        ],
+        "captureOn": [
+          9806.34,
+          7514.6,
+          5295.74,
+          1
+        ],
+        "captureOff": [
+          9728.38,
+          7463.31,
+          5269.99,
+          1
+        ],
+        "navDelta": [
+          77.9619,
+          51.2871,
+          25.7524,
+          0
+        ],
+        "navDeltaMax": 77.9619,
+        "poseDeltaMax": 3833.66,
+        "positive": true
+      }
+    ],
+    "positiveSamples": 5,
+    "maxDelta": 123.763,
+    "maxPoseDelta": 9469.07,
+    "deltas": {
+      "capturePair": {
+        "navigationRequests": 0,
+        "navigationInstalls": 0,
+        "causticStarts": 0,
+        "causticPublished": 0,
+        "causticWithheld": 0,
+        "g3Requested": 0,
+        "g3Published": 0,
+        "g3Finals": 0,
+        "coordinatorRequested": 0,
+        "coordinatorStarted": 0,
+        "coordinatorCompleted": 0,
+        "transfers": {},
+        "transferTotal": 0,
+        "total": 0
+      },
+      "motionBurst": {
+        "navigationRequests": 0,
+        "navigationInstalls": 0,
+        "causticStarts": 0,
+        "causticPublished": 0,
+        "causticWithheld": 0,
+        "g3Requested": 0,
+        "g3Published": 0,
+        "g3Finals": 0,
+        "coordinatorRequested": 0,
+        "coordinatorStarted": 0,
+        "coordinatorCompleted": 0,
+        "transfers": {},
+        "transferTotal": 0,
+        "total": 0
+      }
+    }
+  },
+  "gates": [
+    {
+      "name": "webgpu-backend",
+      "ok": true,
+      "detail": "{\"backend\":\"webgpu\",\"observedBackend\":\"webgpu\",\"backendMatches\":true,\"rendererBackendFlag\":true,\"navigatorGpu\":true}"
+    },
+    {
+      "name": "production-nonzero-source-banks",
+      "ok": true,
+      "detail": "{\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/7f0a0ba9/world:1:11:0:11/2\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":228513.19245970203,\"returnPeak\":481.3116748382691,\"rawExponent\":-5,\"returnDecode\":0.0625,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":2,\"site\":{\"count\":65536,\"nonzero\":8976,\"peak\":4244,\"sum\":897655.5788955688},\"raw\":{\"decode\":32,\"count\":635904,\"nonzero\":162,\"peak\":228480,\"sum\":21314304},\"ret\":{\"decode\":0.0625,\"count\":635904,\"nonzero\":44172,\"peak\":481.25,\"sum\":785184.764831543},\"surfaceVersion\":13}}"
+    },
+    {
+      "name": "no-page-errors",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "settled-ready-before-captures",
+      "ok": true,
+      "detail": "{\"g3\":{\"requested\":3,\"published\":2,\"finals\":2,\"shown\":true,\"shownEpoch\":\"world:1:11:0:11\",\"epoch\":null},\"lastPass\":{\"at\":307083.89999985695,\"final\":true,\"epoch\":\"world:1:11:0:11\",\"epochCurrent\":true,\"width\":480,\"height\":300,\"samples\":null,\"passCount\":null},\"readback\":{\"available\":true,\"final\":true,\"epochCurrent\":true,\"shown\":true,\"width\":480,\"height\":300}}"
+    },
+    {
+      "name": "g3-overlay-visible-on-settled-samples",
+      "ok": true,
+      "detail": "{\"ownedCount\":5,\"requiredOwned\":3,\"samples\":[{\"name\":\"floor below mirror\",\"owned\":true,\"passAlphaInterpolated\":1},{\"name\":\"floor in front of mirror\",\"owned\":true,\"passAlphaInterpolated\":1},{\"name\":\"floor near bench\",\"owned\":true,\"passAlphaInterpolated\":1},{\"name\":\"north diffuse wall\",\"owned\":true,\"passAlphaInterpolated\":1},{\"name\":\"diffuse bench top\",\"owned\":true,\"passAlphaInterpolated\":1}]}"
+    },
+    {
+      "name": "settled-g3-premultiplied-no-double-count",
+      "ok": true,
+      "detail": "{\"g4\":{\"publicationVersion\":\"ddf7d4a2a8329f4e\",\"qualified\":false,\"diagnostic\":false,\"labels\":[\"diffuse-continuation\",\"explicit-u-store-absent\",\"missing-response:u-response-unavailable\",\"no-scattering-lobe\",\"refused-path\",\"roulette-tail\",\"specular-continuation\",\"u-unavailable:u-store-absent\"],\"additiveTolerance\":1e-12,\"maxAdditiveError\":0,\"recomputedMaxAdditiveError\":0,\"additiveOk\":true,\"ownedPixels\":118227,\"qualifiedPixels\":14,\"provisionalPixels\":0,\"refusedPixels\":118213,\"dispersivePixels\":0,\"coverage\":{\"noD1\":false,\"closureMiss\":false,\"g3OnlyFallback\":false,\"noG4\":false,\"refusedPath\":true,\"provisionalQDiagnostic\":false,\"dispersiveRgbBoundary\":false,\"qualified\":false},\"fractional\":{\"boundaryPixels\":0,\"fractionalOwnedPixels\":0,\"rasterRetainedPixels\":0,\"replacedSuffixPixels\":118227,\"retainedSuffixPixels\":0,\"foregroundExcluded\":0,\"surfaceBoundaryExcluded\":0,\"zeroCoverageExcluded\":0,\"labels\":[]},\"channels\":{\"ordinary\":{\"sum\":2321423819.7282853,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0},\"retainedQ\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"explicitU\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"combined\":{\"sum\":2321423819.7282853,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0}}},\"ownedCount\":5,\"maxAbsResidual\":9.81799,\"maxRelResidual\":0.000795994,\"maxNavDelta\":0,\"maxAbsDoubleCountError\":18643.6,\"maxOwnedMagnitude\":18640}"
+    },
+    {
+      "name": "settled-pair-no-requests",
+      "ok": true,
+      "detail": "{\"settledDelta\":{\"navigationRequests\":0,\"navigationInstalls\":0,\"causticStarts\":0,\"causticPublished\":0,\"causticWithheld\":0,\"g3Requested\":0,\"g3Published\":0,\"g3Finals\":0,\"coordinatorRequested\":0,\"coordinatorStarted\":0,\"coordinatorCompleted\":0,\"transfers\":{},\"transferTotal\":0,\"total\":0},\"afterReadbackDelta\":{\"navigationRequests\":0,\"navigationInstalls\":0,\"causticStarts\":0,\"causticPublished\":0,\"causticWithheld\":0,\"g3Requested\":0,\"g3Published\":0,\"g3Finals\":0,\"coordinatorRequested\":0,\"coordinatorStarted\":0,\"coordinatorCompleted\":0,\"transfers\":{},\"transferTotal\":0,\"total\":0},\"neighborsDelta\":{\"navigationRequests\":0,\"navigationInstalls\":0,\"causticStarts\":0,\"causticPublished\":0,\"causticWithheld\":0,\"g3Requested\":0,\"g3Published\":0,\"g3Finals\":0,\"coordinatorRequested\":0,\"coordinatorStarted\":0,\"coordinatorCompleted\":0,\"transfers\":{},\"transferTotal\":0,\"total\":0}}"
+    },
+    {
+      "name": "settled-pass-and-navigation-stable",
+      "ok": true,
+      "detail": "{\"passAtStable\":true,\"navStable\":true}"
+    },
+    {
+      "name": "moved-overlay-hidden-before-and-after-pair",
+      "ok": true,
+      "detail": "{\"guard\":2,\"postMoveShown\":false,\"before\":false,\"after\":false,\"g3Finals\":{\"settled\":2,\"before\":2,\"after\":2}}"
+    },
+    {
+      "name": "moved-raster-nonzero-caustic-contribution",
+      "ok": true,
+      "detail": "{\"positive\":5,\"required\":5,\"maxDelta\":123.763,\"maxPoseDelta\":9469.07,\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/7f0a0ba9/world:1:11:0:11/2\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":228513.19245970203,\"returnPeak\":481.3116748382691,\"rawExponent\":-5,\"returnDecode\":0.0625,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":2,\"site\":{\"count\":65536,\"nonzero\":8976,\"peak\":4244,\"sum\":897655.5788955688},\"raw\":{\"decode\":32,\"count\":635904,\"nonzero\":162,\"peak\":228480,\"sum\":21314304},\"ret\":{\"decode\":0.0625,\"count\":635904,\"nonzero\":44172,\"peak\":481.25,\"sum\":785184.764831543},\"surfaceVersion\":13}}"
+    },
+    {
+      "name": "moved-pair-no-requests",
+      "ok": true,
+      "detail": "{\"navigationRequests\":0,\"navigationInstalls\":0,\"causticStarts\":0,\"causticPublished\":0,\"causticWithheld\":0,\"g3Requested\":0,\"g3Published\":0,\"g3Finals\":0,\"coordinatorRequested\":0,\"coordinatorStarted\":0,\"coordinatorCompleted\":0,\"transfers\":{},\"transferTotal\":0,\"total\":0}"
+    },
+    {
+      "name": "active-motion-zero-new-requests",
+      "ok": true,
+      "detail": "{\"motionDelta\":{\"navigationRequests\":0,\"navigationInstalls\":0,\"causticStarts\":0,\"causticPublished\":0,\"causticWithheld\":0,\"g3Requested\":0,\"g3Published\":0,\"g3Finals\":0,\"coordinatorRequested\":0,\"coordinatorStarted\":0,\"coordinatorCompleted\":0,\"transfers\":{},\"transferTotal\":0,\"total\":0},\"navBefore\":\"installed\",\"navAfter\":\"installed\",\"g3ShownAfter\":false,\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":2,\"site\":{\"count\":65536,\"nonzero\":8976,\"peak\":4244,\"sum\":897655.5788955688},\"raw\":{\"decode\":32,\"count\":635904,\"nonzero\":162,\"peak\":228480,\"sum\":21314304},\"ret\":{\"decode\":0.0625,\"count\":635904,\"nonzero\":44172,\"peak\":481.25,\"sum\":785184.764831543},\"surfaceVersion\":13}}"
+    },
+    {
+      "name": "active-motion-view-changed",
+      "ok": true,
+      "detail": "{\"frameCount\":45,\"motionElapsedMs\":716.3,\"viewSweepMax\":0.168322,\"viewStart\":[2.5500009999999995,1.7199999999999995,5.5],\"viewEnd\":[2.5499999999999994,1.72,5.5]}"
+    }
+  ],
+  "failures": [],
+  "acceptance": {
+    "nonZeroRasterCausticContributionDuringNavigation": true,
+    "cleanG3ReplacementNoDoubleCountOnSettledOwnedPixels": true,
+    "zeroNewRequestsDuringActiveCameraMotion": true,
+    "allGatesPass": true
+  }
+}

@@ -11,7 +11,9 @@
  */
 import { createDiffuseHost } from '../diffuse/host';
 import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
+import type { CausticNavigationOutcome } from '../g4/navigation-display';
 import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
+import { createCausticRelightableStore } from '../g4/relightable-store';
 import {
 	createCausticGenerationStore,
 	type CausticGenerationEvent,
@@ -48,6 +50,7 @@ import {
 	SCENE_RECIPES,
 	type CausticGenerationInput,
 	type CausticInput,
+	type CausticNavigationInput,
 	type CausticStatusInput,
 	type CausticWorkerExit,
 	type CausticWorkerStatus,
@@ -130,6 +133,8 @@ export function createSceneHost(
 		}
 	};
 	const diffuse = createDiffuseHost(scene);
+	/** WS4b: worker-owned relightable retention integrated with `capacity`. */
+	const relightStore = createCausticRelightableStore(capacity);
 	/** Last caustic generation delivered by token id, for cancelled-delivery cleanup. */
 	const deliveredGenerations = new Map<number, string>();
 	const generations = createCausticGenerationStore((event) => {
@@ -137,6 +142,8 @@ export function createSceneHost(
 			for (const [tokenId, generationId] of deliveredGenerations) {
 				if (generationId === event.generationId) deliveredGenerations.delete(tokenId);
 			}
+			// WS4b: release an old retained entry once its last generation goes.
+			relightStore.detachGeneration(event.generationId);
 		}
 		observers.onCausticGeneration?.(event);
 	});
@@ -235,6 +242,8 @@ export function createSceneHost(
 		// every earlier resident generation is invalidated immediately.
 		releaseReceiverGeometry(scene);
 		generations.releaseAll('snapshot-installed');
+		// Every retained relight entry belongs to the previous snapshot epoch.
+		relightStore.releaseAll();
 		diffuse.installed(result.bounds);
 		return { detail: result };
 	}
@@ -370,7 +379,7 @@ export function createSceneHost(
 					epoch,
 					job,
 					() => token.stopped || context.signal.aborted,
-					{ capacity },
+					{ capacity, relightable: relightStore },
 				);
 			} catch (error) {
 				// A producer fault is reported as failed, never light: the controller
@@ -427,8 +436,22 @@ export function createSceneHost(
 				// same-epoch updates, detaches old first on epoch changes, and keeps
 				// the committed generation charged in `committed-optical` after
 				// produceCaustic's scratch lease releases.
+				// Hold the retained entry across the admission→install→attach handoff.
+				// If it is no longer live, the candidate must charge the full field
+				// (clear the shared-byte deduction) instead of borrowing a dead lease.
+				const retentionId = produced.candidate.retentionId;
+				const retentionPinned = retentionId !== undefined && relightStore.pinEntry(retentionId);
+				if (retentionId !== undefined && !retentionPinned) {
+					const {
+						retentionId: _detachedRetentionId,
+						retainedFieldBytes: _detachedSharedBytes,
+						...fullCandidate
+					} = produced.candidate;
+					produced = { ...produced, candidate: fullCandidate };
+				}
 				const installed = generations.installAtomic(produced, epoch, { capacity });
 				if (!installed.ok) {
+					if (retentionPinned && retentionId !== undefined) relightStore.unpinEntry(retentionId);
 					outcome = {
 						status: 'withheld',
 						epoch: produced.epoch,
@@ -444,6 +467,28 @@ export function createSceneHost(
 					return;
 				}
 				const descriptor = installed.descriptor;
+				// Attach the live generation to the retained entry (shares the charged
+				// per-source arrays; the entry cannot be evicted until it releases).
+				if (retentionPinned && retentionId !== undefined) {
+					const attached = relightStore.attachGeneration(retentionId, descriptor.generationId);
+					relightStore.unpinEntry(retentionId);
+					if (!attached) {
+						generations.release(descriptor.generationId, 'retention-attachment-lost');
+						outcome = {
+							status: 'withheld',
+							epoch: produced.epoch,
+							sourcesKey: produced.sourcesKey,
+							reason: 'retention-attachment-lost',
+							report: {
+								...produced.report,
+								labels: [...produced.report.labels, 'relight-retention-attachment-lost'].sort(),
+								detail: 'retained entry was not live at generation attachment',
+							},
+						};
+						emit(context, { outcome }, true);
+						return;
+					}
+				}
 				if (context.signal.aborted || token.stopped || !scene.current(epoch)) {
 					generations.release(descriptor.generationId, 'delivery-obsolete');
 					return;
@@ -515,6 +560,69 @@ export function createSceneHost(
 		);
 	}
 
+	/**
+	 * WS2 · raster navigation term. It resolves the resident generation and
+	 * evaluates the navigation bank from retained D1 display rays; no solve, no
+	 * tracing, no world sampling. Any unqualified or released generation fails
+	 * closed.
+	 */
+	async function causticNavigationProduct(context: BoundedProductContext): Promise<void> {
+		const { epoch, job } = input<CausticNavigationInput>(context);
+		if (
+			!job ||
+			typeof job !== 'object' ||
+			typeof job.generationId !== 'string' ||
+			typeof job.epochKey !== 'string' ||
+			!Array.isArray(job.sites)
+		)
+			throw new Error('invalid-caustic-navigation-request');
+		await yieldTask();
+		if (context.signal.aborted) return;
+		const resolved = generations.resolveNavigation(job.generationId, job.epochKey, epoch);
+		if (!resolved.ok) {
+			emit(
+				context,
+				{
+					outcome: {
+						status: 'withheld',
+						epoch,
+						reason: resolved.reason,
+						labels: [resolved.reason, 'g4-caustic-navigation'].sort(),
+					} satisfies CausticNavigationOutcome,
+				},
+				true,
+			);
+			return;
+		}
+		let outcome: CausticNavigationOutcome;
+		try {
+			outcome = await diffuse.causticNavigation(
+				epoch,
+				job,
+				{ payload: resolved.payload, isLive: resolved.isLive },
+				() => context.signal.aborted || !scene.current(epoch),
+			);
+		} catch {
+			outcome = {
+				status: 'withheld',
+				epoch,
+				reason: 'caustic-navigation-worker-error',
+				labels: ['caustic-navigation-worker-error', 'g4-caustic-navigation'],
+			};
+		}
+		if (context.signal.aborted) return;
+		if (outcome.status === 'published' && !resolved.isLive())
+			outcome = {
+				status: 'withheld',
+				epoch,
+				reason: 'generation-released',
+				labels: ['generation-released', 'g4-caustic-navigation'],
+			};
+		if (!scene.current(epoch))
+			outcome = { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
+		emit(context, { outcome }, true);
+	}
+
 	/** Lightweight worker-side caustic lifecycle/scratch status (no solver work). */
 	async function causticStatusProduct(context: BoundedProductContext): Promise<void> {
 		input<CausticStatusInput>(context);
@@ -528,6 +636,7 @@ export function createSceneHost(
 		[SCENE_RECIPES.trace.name]: traceProduct,
 		[SCENE_RECIPES.caustic.name]: causticProduct,
 		[SCENE_RECIPES.causticGeneration.name]: causticGenerationProduct,
+		[SCENE_RECIPES.causticNavigation.name]: causticNavigationProduct,
 		[SCENE_RECIPES.causticStatus.name]: causticStatusProduct,
 	};
 
@@ -557,6 +666,7 @@ export function createSceneHost(
 				dispose() {
 					releaseReceiverGeometry(scene);
 					generations.dispose();
+					relightStore.releaseAll();
 					externalCanvasLease?.release();
 					externalCanvasLease = null;
 					host.dispose();
@@ -566,6 +676,7 @@ export function createSceneHost(
 		scene,
 		generations,
 		capacity,
+		relightStore,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
 		causticStatus,
 	} as const;
@@ -580,6 +691,7 @@ export function serveSceneHost(port: BoundedWorkerHostPort, observers: SceneHost
 		dispose() {
 			releaseReceiverGeometry(sceneHost.scene);
 			sceneHost.generations.dispose();
+			sceneHost.relightStore.releaseAll();
 			served.dispose();
 		},
 	};
