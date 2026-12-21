@@ -333,6 +333,40 @@ describe('WS6-correct unified milestone delivery', () => {
 		expect(tx.getStatus().cancelled).toBe(true);
 	});
 
+	it('keeps the incumbent when a later milestone dispatch rejects after cancel()', async () => {
+		const config = configFor(1);
+		let rejectStepOne: ((error: Error) => void) | null = null;
+		const hooks = baseHooks(config.plan, (request) => replyFor(request, config.plan), {
+			dispatch: (request) => {
+				hooks.requests.push(request);
+				if (request.step === 0) return Promise.resolve(replyFor(request, config.plan));
+				return new Promise<Ws6MilestoneReply<Candidate> | null>((_resolve, reject) => {
+					rejectStepOne = reject;
+				});
+			},
+		});
+		const tx = createWs6DeliveryTransaction(config, hooks);
+		const running = tx.start();
+		for (let attempt = 0; attempt < 20 && rejectStepOne === null; attempt++) {
+			await Promise.resolve();
+		}
+		expect(rejectStepOne).not.toBeNull();
+		expect(hooks.installed).toHaveLength(1);
+		expect(hooks.requests.map((request) => request.step)).toEqual([0, 1]);
+		tx.cancel('epoch');
+		rejectStepOne!(new Error('worker lost'));
+		const result = await running;
+		expect(result.status).toBe('cancelled');
+		expect(result.reason).toBe('epoch');
+		expect(result.publications).toBe(1);
+		expect(result.labels).toEqual(['refining']);
+		expect(result.lastProgress?.state).toBe('refining');
+		expect(result.incumbentRetained).toBe(true);
+		expect(hooks.installed).toHaveLength(1);
+		expect(hooks.releasedCandidates).toHaveLength(0);
+		expect(hooks.releasedContinuations).toEqual([{ id: tx.continuationId, reason: 'epoch' }]);
+	});
+
 	it('withheld C15 disposition releases the candidate and never overwrites the label', async () => {
 		const config = configFor(1);
 		const hooks = baseHooks(config.plan, (request) =>

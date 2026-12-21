@@ -354,19 +354,20 @@ export function createWs6DeliveryTransaction<TCandidate>(
 		const milestones: Ws6MilestoneRecord[] = [];
 		let publications = 0;
 		let firstLightMs: number | null = null;
+		const finishCancelled = (reason: string): Ws6DeliveryResult => {
+			releaseContinuationOnce(reason);
+			return finish({
+				status: 'cancelled',
+				reason,
+				labels,
+				milestones,
+				publications,
+				firstLightMs,
+			});
+		};
 		const totalSteps = plan.milestones.length;
 		for (let step = 0; step < totalSteps; step++) {
-			if (cancelled) {
-				releaseContinuationOnce(cancelReason);
-				return finish({
-					status: 'cancelled',
-					reason: cancelReason,
-					labels,
-					milestones,
-					publications,
-					firstLightMs,
-				});
-			}
+			if (cancelled) return finishCancelled(cancelReason);
 			const milestone = plan.milestones[step]!;
 			const finalSeal = step === totalSteps - 1;
 			const estimateBytes = hooks.estimateBytes({ step, ranges: milestone.ranges });
@@ -404,17 +405,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			} catch (error) {
 				// A cancelled transaction reports cancelled even when its pending dispatch
 				// rejects (for example, after the transport aborts on the same signal).
-				if (cancelled || generation !== dispatchGeneration) {
-					releaseContinuationOnce(cancelReason);
-					return finish({
-						status: 'cancelled',
-						reason: cancelReason,
-						labels,
-						milestones,
-						publications,
-						firstLightMs,
-					});
-				}
+				if (cancelled || generation !== dispatchGeneration) return finishCancelled(cancelReason);
 				releaseContinuationOnce('dispatch-error');
 				return finish({
 					status: 'failed',
@@ -430,27 +421,9 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			if (staleByCancel) {
 				if (reply?.candidate !== undefined)
 					hooks.releaseCandidate(reply.candidate, 'cancelled');
-				releaseContinuationOnce(cancelReason);
-				return finish({
-					status: 'cancelled',
-					reason: cancelReason,
-					labels,
-					milestones,
-					publications,
-					firstLightMs,
-				});
+				return finishCancelled(cancelReason);
 			}
-			if (reply === null) {
-				releaseContinuationOnce('no-reply');
-				return finish({
-					status: 'cancelled',
-					reason: 'no-reply',
-					labels,
-					milestones,
-					publications,
-					firstLightMs,
-				});
-			}
+			if (reply === null) return finishCancelled('no-reply');
 			const discard = (reason: string) => {
 				if (reply.candidate !== undefined) hooks.releaseCandidate(reply.candidate, reason);
 				releaseContinuationOnce(reason);

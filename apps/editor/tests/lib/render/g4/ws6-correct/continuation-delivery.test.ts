@@ -228,6 +228,7 @@ function controllerHarness(options: {
 	readonly canonical?: boolean;
 	readonly withAllocate?: boolean;
 	readonly allocationReply?: () => Ws6AllocationReply | null;
+	readonly sustainedLatencyBreach?: () => boolean;
 	readonly onMilestone?: (
 		request: Ws6MilestoneRequest,
 		plan: Ws6ProductionPlan,
@@ -335,6 +336,9 @@ function controllerHarness(options: {
 		budget: options.canonical === false
 			? { replicates: 2, rootsPerReplicate: 128, cellSizeM: 0.25 }
 			: { replicates: 8, rootsPerReplicate: 8192, cellSizeM: 0.25 },
+		...(options.sustainedLatencyBreach
+			? { sustainedLatencyBreach: options.sustainedLatencyBreach }
+			: {}),
 	});
 	controller.observe((event) => events.push(event));
 	return {
@@ -620,6 +624,98 @@ describe('WS6 controller single-continuation protocol', () => {
 			expect(settled.lastStatus).toBe('published');
 			expect(harness.releasedContinuations).toHaveLength(1);
 			expect(harness.controller.read()).not.toBeNull();
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('releases a provisional product and restarts after a withholding stop clears', async () => {
+		let breached = false;
+		const deferred: {
+			readonly request: Ws6MilestoneRequest;
+			readonly plan: Ws6ProductionPlan;
+			readonly resolve: (reply: Ws6MilestoneReply<CausticResidentPublished> | null) => void;
+		}[] = [];
+		const harness = controllerHarness({
+			canonical: true,
+			sustainedLatencyBreach: () => breached,
+			onMilestone: (request, plan) =>
+				new Promise((resolve) => {
+					deferred.push({ request, plan, resolve });
+				}),
+		});
+		try {
+			harness.controller.read();
+			await until(() => deferred.length === 1);
+			const started = harness.controller.stats();
+			expect(started.running).toBe(true);
+			expect(started.generationId).not.toBeNull();
+			// WS5/C15: L5 + sustained latency breach withholds and stops the job.
+			for (let level = 0; level < 5; level++) harness.controller.stepDownDegradation();
+			breached = true;
+			expect(harness.controller.read()).toBeNull();
+			const withheld = harness.controller.stats();
+			expect(withheld.lastStatus).toBe('withheld');
+			expect(withheld.lastReason).toBe('g4-withheld-latency');
+			expect(withheld.running).toBe(false);
+			expect(withheld.starts).toBe(1);
+			expect(harness.releasedContinuations).toHaveLength(1);
+			deferred[0]!.resolve(null);
+			// While the trigger persists, no new job starts.
+			expect(harness.controller.read()).toBeNull();
+			expect(harness.controller.stats().starts).toBe(1);
+			// Clearing the trigger must release the provisional product and restart.
+			breached = false;
+			harness.controller.resetDegradation();
+			expect(harness.controller.read()).toBeNull();
+			await until(() => deferred.length === 2);
+			const restarted = harness.controller.stats();
+			expect(restarted.starts).toBe(2);
+			expect(restarted.running).toBe(true);
+			expect(harness.releasedGenerations).toContain(started.generationId);
+			deferred[1]!.resolve(publicationReply(deferred[1]!.request, deferred[1]!.plan));
+			await until(() => deferred.length === 3);
+			deferred[2]!.resolve(publicationReply(deferred[2]!.request, deferred[2]!.plan));
+			await until(() => !harness.controller.stats().running);
+			const settled = harness.controller.stats();
+			expect(settled.starts).toBe(2);
+			expect(settled.published).toBe(2);
+			expect(settled.ws6Milestones).toBe(2);
+			expect(settled.ws6Progress?.state).toBe('settled');
+			expect(settled.lastStatus).toBe('published');
+			expect(harness.releasedContinuations).toHaveLength(2);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('restarts after withholding stops an in-flight first light', async () => {
+		let breached = false;
+		const harness = controllerHarness({
+			canonical: true,
+			sustainedLatencyBreach: () => breached,
+		});
+		try {
+			// Start first light, then trigger withholding before it can publish.
+			expect(harness.controller.read()).toBeNull();
+			for (let level = 0; level < 5; level++) harness.controller.stepDownDegradation();
+			breached = true;
+			expect(harness.controller.read()).toBeNull();
+			expect(harness.controller.stats().running).toBe(false);
+			expect(harness.controller.stats().published).toBe(0);
+			breached = false;
+			harness.controller.resetDegradation();
+			expect(harness.controller.read()).toBeNull();
+			await until(
+				() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
+			);
+			const stats = harness.controller.stats();
+			expect(stats.starts).toBe(2);
+			expect(stats.published).toBe(1);
+			expect(stats.ws6Milestones).toBe(2);
+			expect(stats.ws6Progress?.state).toBe('settled');
+			expect(stats.lastStatus).toBe('published');
+			expect(harness.releasedGenerations.length).toBeGreaterThanOrEqual(1);
 		} finally {
 			harness.controller.dispose();
 		}

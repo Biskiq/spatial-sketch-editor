@@ -1325,6 +1325,10 @@ export function createCausticController(options: {
 			});
 			if (withholding.withhold || degradationLevel >= 6) {
 				stop();
+				// Drop the requested key so a job stopped before first light, or a
+				// provisional product stopped mid-transaction, restarts when the
+				// withholding clears.
+				key = null;
 				lastStatus = 'withheld';
 				lastReason = withholding.withhold ? withholding.label : 'g4-withheld-pressure';
 				return null;
@@ -1435,11 +1439,12 @@ export function createCausticController(options: {
 					dependencies,
 				);
 				lastDependencyProof = proof.proof;
-				// Reuse a provisional product while its WS6 job is running. Only the retry
-				// path (key === null after cancel/failure) must refuse it so the retry starts.
+				// Reuse a provisional product only while its WS6 job is running. A
+				// provisional product left behind by a retry, failure or withholding stop
+				// must not short-circuit recovery when that stop clears.
 				if (
 					proof.outcome === 'reusable' &&
-					!(current.provisional && current.key === nextKey && key === null)
+					!(current.provisional && current.key === nextKey && running === null)
 				) {
 					key = nextKey;
 					const schedulingChanged =
