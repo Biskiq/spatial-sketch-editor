@@ -6,10 +6,7 @@
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { CausticJob } from '../g4/caustic-producer';
 import type { CausticResidentOutcome } from '../g4/resident-generation';
-import type {
-	CausticNavigationOutcome,
-	CausticNavigationRequest,
-} from '../g4/navigation-display';
+import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import type { SolidExitTable } from './solid-exit-table';
 import type { Epoch, Install, MeshBytes, Query, QueryResult, SolidMedium, Update } from './types';

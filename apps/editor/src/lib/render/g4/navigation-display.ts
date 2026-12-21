@@ -12,7 +12,8 @@
 import type { Vec3 } from '../atmosphere/types';
 import { directionSet } from '../diffuse/directions';
 import { displayPointKey, type DisplayLevel, type DisplayState } from '../diffuse/display';
-import { packBank, packChartBank } from '../diffuse/display-pack';
+import { pageParents } from '../diffuse/display-pages';
+import { packBank, packChartBank, type PackCheckpoint } from '../diffuse/display-pack';
 import type { PatchSet } from '../diffuse/exchange';
 import { fogDepth } from '../weather/bounds';
 import { radianceExponent } from '../skylight/atlas';
@@ -27,10 +28,13 @@ import {
 } from '../skylight/surface-layout';
 import type { Epoch } from '../optics/types';
 import type { CausticCandidatePayload } from './caustic-producer';
-import { findCausticQBindingForPoint, findReceiverCellForPoint } from './q-receiver';
+import { createCausticBindingPointLookup, createCausticReceiverCellLookup } from './q-receiver';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
 
 const PI = Math.PI;
+/** Soft cooperative slice budget before yielding to the worker event loop.
+ * Every loop ticks often enough to stay below the 16 ms watchdog. */
+const SLICE_BUDGET_MS = 6;
 
 /** Layout-stable navigation request from one installed D1 display level. */
 export type CausticNavigationRequest = {
@@ -114,15 +118,26 @@ export type CausticNavigationEvaluation = {
 const nonEmpty = (value: unknown): value is string =>
 	typeof value === 'string' && value.trim().length > 0;
 
-const finiteNonNegative = (values: ArrayLike<number>, length: number, tolerance = 0): boolean => {
+/** Qualified readback differences subtract two solve terms. Their tolerance is
+ * the absolute readback roundoff scaled by the cancelling magnitude, plus the
+ * certified D1 error bound (doubled: the ordinary baseline solve carries its
+ * own residual). */
+const finiteNonNegativeScaled = (
+	values: ArrayLike<number>,
+	scales: ArrayLike<number> | undefined,
+	length: number,
+	solverBound = 0,
+): boolean => {
 	if (values.length !== length) return false;
 	for (let i = 0; i < values.length; i++) {
 		const value = values[i]!;
+		const base = scales && scales.length === length ? Math.abs(scales[i]!) : 0;
+		const tolerance = READBACK_ROUNDOFF * Math.max(1, base) + 2 * solverBound;
 		if (!Number.isFinite(value) || value < -tolerance) return false;
 	}
 	return true;
 };
-/** Absorbs zero-mean subtraction roundoff in qualified readback (for example
+/** Absorbs subtraction roundoff in qualified readback (for example
  * `total − firstResponse` for a patch with no return) without admitting a
  * genuinely negative radiance term. */
 const READBACK_ROUNDOFF = 1e-9;
@@ -196,10 +211,36 @@ function validatePayload(
 	const patchKeys = readback.ordinary?.patches?.keys;
 	if (!Array.isArray(patchKeys) || patchKeys.length === 0) return 'patch-key-mismatch';
 	const count = patchKeys.length;
-	if (!finiteNonNegative(readback.caustic.patches.bounce, 3 * count, READBACK_ROUNDOFF))
-		return 'invalid-caustic-navigation-bounce';
-	if (!finiteNonNegative(readback.caustic.patches.total, 3 * count, READBACK_ROUNDOFF))
+	const channels = 3 * count;
+	const total = readback.caustic.patches.total;
+	const bounce = readback.caustic.patches.bounce;
+	const firstResponse = readback.caustic.patches.firstResponse;
+	const ordinaryExitance = readback.ordinary?.patches?.exitance;
+	const combinedExitance = readback.combined?.patches?.exitance;
+	let exitanceScale: Float64Array | undefined;
+	if (ordinaryExitance?.length === channels && combinedExitance?.length === channels) {
+		exitanceScale = new Float64Array(channels);
+		for (let i = 0; i < channels; i++)
+			exitanceScale[i] = Math.max(Math.abs(ordinaryExitance[i]!), Math.abs(combinedExitance[i]!));
+	}
+	const bounceScale = new Float64Array(channels);
+	for (let i = 0; i < channels; i++)
+		bounceScale[i] = Math.max(
+			exitanceScale?.[i] ?? 0,
+			Math.abs(total[i] ?? 0),
+			Math.abs(firstResponse?.[i] ?? 0),
+		);
+	const certificate = readback.provenance?.d1Certificate;
+	const solverBound =
+		certificate?.kind === 'd1-physical' &&
+		Number.isFinite(certificate.bound) &&
+		certificate.bound > 0
+			? certificate.bound
+			: 0;
+	if (!finiteNonNegativeScaled(total, exitanceScale, channels, solverBound))
 		return 'invalid-caustic-navigation-total';
+	if (!finiteNonNegativeScaled(bounce, bounceScale, channels, solverBound))
+		return 'invalid-caustic-navigation-bounce';
 	if (!nonEmpty(request.layoutKey)) return 'stale-layout';
 	if (!(request.level === 'coarse' || request.level === 'fine')) return 'invalid-display-level';
 	if (!Array.isArray(request.sites)) return 'invalid-navigation-sites';
@@ -207,53 +248,85 @@ function validatePayload(
 	return null;
 }
 
-function validateDisplayLayout(
+type LayoutValidation =
+	| { readonly status: 'ok' }
+	| { readonly status: 'stale-layout' }
+	| { readonly status: 'stopped'; readonly outcome: CausticNavigationOutcome };
+
+async function validateDisplayLayout(
 	request: CausticNavigationRequest,
 	display: { state: DisplayState; set: PatchSet | null } | null,
-): boolean {
-	if (!display || !display.set || display.set.patches.length === 0) return false;
+	expired: () => boolean,
+	yieldSlice: () => Promise<CausticNavigationOutcome | null>,
+): Promise<LayoutValidation> {
+	if (!display || !display.set || display.set.patches.length === 0)
+		return { status: 'stale-layout' };
 	const points = display.state.points;
 	for (const origin of request.sites) {
 		if (!origin) continue;
-		if (!points.has(displayPointKey(request.level, origin, null))) return false;
+		if (expired()) {
+			const stop = await yieldSlice();
+			if (stop) return { status: 'stopped', outcome: stop };
+		}
+		if (!points.has(displayPointKey(request.level, origin, null)))
+			return { status: 'stale-layout' };
 	}
 	if (request.charts) {
-		for (const chart of request.charts.charts) {
-			if (chart.cuts === null) continue;
+		// Page charts are resampled from their traced coarse parent (display-pages):
+		// their own texel points are not in the retained display state.
+		const parents = pageParents(request.charts);
+		for (const [index, chart] of request.charts.charts.entries()) {
+			if (chart.cuts === null || parents.has(index)) continue;
 			for (let y = 0; y < chart.height; y++)
 				for (let x = 0; x < chart.width; x++) {
+					if (expired()) {
+						const stop = await yieldSlice();
+						if (stop) return { status: 'stopped', outcome: stop };
+					}
 					const position = chartPosition(chart, x, y);
-					if (!points.has(displayPointKey(request.level, position, chart.normal))) return false;
+					if (!points.has(displayPointKey(request.level, position, chart.normal)))
+						return { status: 'stale-layout' };
 				}
 		}
 	}
-	return true;
+	return { status: 'ok' };
 }
+
+const STOP_SLICE = Symbol('stop-slice');
 
 /**
  * Evaluate the navigation bank for one installed display layout from the
  * retained D1 display state and one qualified resident caustic generation.
- * Every checkpoint re-checks liveness so a released generation never packs.
+ * Every loop yields on an elapsed-time slice budget and re-checks liveness, so
+ * a released generation never packs and no worker task exceeds the watchdog.
  */
 export async function evaluateCausticNavigation(
 	evaluation: CausticNavigationEvaluation,
 ): Promise<CausticNavigationOutcome> {
 	const { request, payload, display, epoch, isLive, shouldStop, pause } = evaluation;
-	const steps = { count: 0 };
-	const checkpoint = async (): Promise<CausticNavigationOutcome | null> => {
-		if (++steps.count % 32 !== 0) return null;
+	let sliceStart = performance.now();
+	const expired = (): boolean => performance.now() - sliceStart >= SLICE_BUDGET_MS;
+
+	const yieldSlice = async (): Promise<CausticNavigationOutcome | null> => {
 		await pause();
+		sliceStart = performance.now();
 		if (shouldStop()) return cancelled(epoch, 'superseded');
 		const live = isLive();
 		if (!live.live) return withheld(epoch, live.reason ?? 'generation-released');
 		return null;
+	};
+	const stopNow = async (): Promise<CausticNavigationOutcome | null> => {
+		if (!expired()) return null;
+		return yieldSlice();
 	};
 
 	const earlyLive = isLive();
 	if (!earlyLive.live) return withheld(epoch, earlyLive.reason ?? 'generation-released');
 	const invalid = validatePayload(payload, request, epoch);
 	if (invalid !== null) return withheld(epoch, invalid);
-	if (!validateDisplayLayout(request, display)) return withheld(epoch, 'stale-layout');
+	const layoutCheck = await validateDisplayLayout(request, display, expired, yieldSlice);
+	if (layoutCheck.status === 'stale-layout') return withheld(epoch, 'stale-layout');
+	if (layoutCheck.status === 'stopped') return layoutCheck.outcome;
 
 	const { readback, field, mesh, bindings } = payload;
 	const set = display!.set!;
@@ -267,6 +340,9 @@ export async function evaluateCausticNavigation(
 		if (patchIndexByKey.has(key)) return withheld(epoch, 'patch-key-mismatch');
 		patchIndexByKey.set(key, i);
 	}
+	// Pre-indexed once per build: per-texel chart mapping allocates no arrays
+	// and scans only the binding's own receiver cells and prepared triangles.
+	const cellLookup = createCausticReceiverCellLookup(mesh);
 
 	const stride = request.level === 'coarse' ? 2 : 1;
 	const ds = directionSet(stride);
@@ -282,8 +358,6 @@ export async function evaluateCausticNavigation(
 	let chartSamples = 0;
 	let mappedChartSamples = 0;
 
-	const check = async (): Promise<CausticNavigationOutcome | null> => checkpoint();
-
 	// The site lattice: integrate already-reflected patch return radiance into
 	// incident caustic irradiance (applied once by the material response).
 	for (let index = 0; index < request.sites.length; index++) {
@@ -298,7 +372,7 @@ export async function evaluateCausticNavigation(
 		siteRays += count;
 		const radiance = new Float64Array(3 * count);
 		for (let k = 0; k < count; k++) {
-			const stop = await check();
+			const stop = await stopNow();
 			if (stop) return stop;
 			const target = rays.target[k]!;
 			if (target < 0) continue;
@@ -320,8 +394,14 @@ export async function evaluateCausticNavigation(
 		}
 		const values = new Float64Array(3 * tileNormals.length);
 		for (let n = 0; n < tileNormals.length; n++) {
+			const stop = await stopNow();
+			if (stop) return stop;
 			const normal = tileNormals[n]!;
 			for (let k = 0; k < count; k++) {
+				if ((k & 31) === 0) {
+					const innerStop = await stopNow();
+					if (innerStop) return innerStop;
+				}
 				const j = rays.indices[k]!;
 				const d = ds.direction[j]!;
 				const w = Math.max(0, dot(normal, d)) * ds.omega[j]!;
@@ -340,6 +420,7 @@ export async function evaluateCausticNavigation(
 		for (const chart of layout.charts) {
 			if (chart.cuts === null) continue;
 			const candidates = chartCandidates(chart, bindings);
+			const pointLookup = createCausticBindingPointLookup(candidates);
 			const normals = chartNormals(chart);
 			const offset: Vec3 = [
 				chart.normal[0] * SURFACE_ORIGIN_OFFSET,
@@ -348,7 +429,7 @@ export async function evaluateCausticNavigation(
 			];
 			for (let y = 0; y < chart.height; y++)
 				for (let x = 0; x < chart.width; x++) {
-					const stop = await check();
+					const stop = await stopNow();
 					if (stop) return stop;
 					chartSamples++;
 					const sampled = chartPosition(chart, x, y);
@@ -359,12 +440,11 @@ export async function evaluateCausticNavigation(
 					];
 					const raw = [0, 0, 0];
 					const ret = [0, 0, 0];
-					const match =
-						candidates.length > 0 ? findCausticQBindingForPoint(candidates, point) : null;
+					const match = candidates.length > 0 ? pointLookup.find(point) : null;
 					if (match) {
 						const patchIndex = patchIndexByKey.get(match.binding.patchKey);
 						if (patchIndex === undefined) return withheld(epoch, 'patch-key-mismatch');
-						const cell = findReceiverCellForPoint(mesh, match.binding, match.point);
+						const cell = cellLookup.find(match.binding, match.point);
 						if (cell) {
 							const fieldCell = field.cells[cell.cellId];
 							if (!fieldCell) return withheld(epoch, 'invalid-caustic-navigation-field');
@@ -405,9 +485,8 @@ export async function evaluateCausticNavigation(
 		return withheld(epoch, 'empty-navigation-layout');
 	}
 
-	const finalLive = isLive();
-	if (!finalLive.live) return withheld(epoch, finalLive.reason ?? 'generation-released');
-	if (shouldStop()) return cancelled(epoch, 'superseded');
+	const prePackStop = await stopNow();
+	if (prePackStop) return prePackStop;
 
 	// Sites integrate `patchTotal/π` (already reflected); charts carry local raw
 	// `E_c⁺` plus already-reflected `patchReturn/π`.
@@ -416,15 +495,35 @@ export async function evaluateCausticNavigation(
 		for (let i = 0; i < values.length; i++) rawPeak = Math.max(rawPeak, values[i]!);
 	}
 	const rawExponent = radianceExponent(rawPeak);
-	const packedRaw = packBank(
+	let halted: CausticNavigationOutcome | null = null;
+	const packCheckpoint: PackCheckpoint = () => {
+		if (!expired()) return false;
+		return yieldSlice().then((stop) => {
+			if (stop) halted = stop;
+			return stop !== null;
+		});
+	};
+	const packedRaw = await packBank(
 		siteValues,
 		chartRaw,
 		request.sites.length,
 		request.charts,
 		rawExponent,
+		packCheckpoint,
 	);
+	if (!packedRaw) return halted ?? cancelled(epoch, 'superseded');
 	const returnExponent = radianceExponent(returnPeak);
-	const packedReturn = packChartBank(chartReturn, request.charts, returnExponent);
+	const packedReturn = await packChartBank(
+		chartReturn,
+		request.charts,
+		returnExponent,
+		packCheckpoint,
+	);
+	if (halted) return halted;
+	const finalStop = shouldStop() ? cancelled(epoch, 'superseded') : null;
+	if (finalStop) return finalStop;
+	const finalLive = isLive();
+	if (!finalLive.live) return withheld(epoch, finalLive.reason ?? 'generation-released');
 	const rawBytes = packedRaw.irradiance.byteLength + (packedRaw.surface?.values.byteLength ?? 0);
 	const returnBytes = packedReturn?.values.byteLength ?? 0;
 	const zero = rawPeak === 0 && returnPeak === 0;

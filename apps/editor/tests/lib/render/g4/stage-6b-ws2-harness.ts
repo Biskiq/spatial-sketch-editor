@@ -23,8 +23,12 @@ export const WS2_SITES: readonly (Vec3 | null)[] = [
 ];
 
 export function ws2Charts(): SurfaceLayout {
-	const width = 4;
-	const height = 4;
+	const floorWidth = 4;
+	const floorHeight = 4;
+	const wallWidth = 4;
+	const wallHeight = 2;
+	const floorSamples = floorWidth * floorHeight;
+	const wallSamples = wallWidth * wallHeight;
 	return {
 		charts: [
 			{
@@ -38,16 +42,33 @@ export function ws2Charts(): SurfaceLayout {
 				tangent: [1, 0, 0],
 				inverseU: [1 / 1.2, 0, 0],
 				inverseV: [0, 0, 1 / 1.2],
-				width,
-				height,
+				width: floorWidth,
+				height: floorHeight,
 				offset: 0,
 				cuts: [],
 				key: 'floor|c0',
 			},
+			{
+				// The diffuse wall at z=-2 facing +z: it receives the caustic-lit
+				// floor's reflected bounce, so its patch return is nonzero.
+				anchor: [-2, 0, -2],
+				normal: [0, 0, 1],
+				edgeU: [4, 0, 0],
+				edgeV: [0, 2, 0],
+				rectangle: true,
+				tangent: [1, 0, 0],
+				inverseU: [1 / 4, 0, 0],
+				inverseV: [0, 1 / 2, 0],
+				width: wallWidth,
+				height: wallHeight,
+				offset: floorSamples,
+				cuts: [],
+				key: 'wall|c0',
+			},
 		],
-		ranges: Int32Array.from([0, 0]),
-		samples: width * height,
-		capacity: width * height,
+		ranges: Int32Array.from([0, 2]),
+		samples: floorSamples + wallSamples,
+		capacity: floorSamples + wallSamples,
 		omitted: 0,
 		trimmed: 0,
 		coarseLevel: 0,
@@ -65,7 +86,13 @@ export function ws2DisplayRequest(level: 'coarse' | 'fine' = 'coarse'): DiffuseJ
 }
 
 export function createWs2Harness(options: WorkerHarnessOptions = {}) {
-	const state = setup(SMALL_BUDGET, options);
+	// Deterministic materials and a floor + diffuse-wall scene: unmodified
+	// production execution records nonzero site, chart raw and chart return.
+	const state = setup(SMALL_BUDGET, {
+		deterministicMaterials: true,
+		diffuseWall: true,
+		...options,
+	});
 	const charts = ws2Charts();
 	const sites = WS2_SITES;
 	let level: 'coarse' | 'fine' = 'coarse';
@@ -79,6 +106,7 @@ export function createWs2Harness(options: WorkerHarnessOptions = {}) {
 		installCausticNavigation(bank: CausticNavigationBank | null) {
 			installed = bank;
 			if (bank) installs.push(bank);
+			return true;
 		},
 		clearCausticNavigation() {
 			installed = null;

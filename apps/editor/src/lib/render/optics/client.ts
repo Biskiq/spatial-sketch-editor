@@ -3,10 +3,7 @@ import { createOpticalCapture, type CaptureLease } from './capture';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { CausticJob } from '../g4/caustic-producer';
 import type { CausticReleaseAck, CausticResidentOutcome } from '../g4/resident-generation';
-import type {
-	CausticNavigationOutcome,
-	CausticNavigationRequest,
-} from '../g4/navigation-display';
+import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import {
 	opticalRequest,

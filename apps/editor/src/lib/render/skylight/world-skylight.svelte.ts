@@ -98,6 +98,11 @@ export function provideSpatialSkylight(
 	if (producer === null) return null;
 	// G4 Stage 6a: the production caustic product rides the same optical client
 	// and D1 settlement; an explicit source (a qualification harness) replaces it.
+	// DEV-only mounted qualification override: tests may cap the caustic budget
+	// (e.g. for a bounded browser class P run) without changing production defaults.
+	const qualificationBudget = import.meta.env.DEV
+		? (globalThis as { __biskiqCausticBudget?: Record<string, number> }).__biskiqCausticBudget
+		: undefined;
 	const settledDiffuse = producer.settledDiffuse;
 	const shadingMemo = createTransportShadingMemo();
 	const causticController =
@@ -113,6 +118,7 @@ export function provideSpatialSkylight(
 					invalidate,
 					shadingMemo,
 					backend: () => owner.backend,
+					...(qualificationBudget ? { budget: qualificationBudget } : {}),
 				})
 			: null;
 	// WS2 · the raster navigation term reads the verified generation over the
@@ -141,7 +147,14 @@ export function provideSpatialSkylight(
 	const g3 = optical
 		? provideG3Stage(
 				optical,
-				settledDiffuse,
+				() => {
+					// DEV-only mounted qualification control: hold G3 tracing while the
+					// initial LF6 fine-page replan settles, then release without a reload.
+					const hold = import.meta.env.DEV
+						? (globalThis as { __biskiqHoldG3?: boolean }).__biskiqHoldG3 === true
+						: false;
+					return hold ? null : settledDiffuse();
+				},
 				roots,
 				readPaused,
 				invalidate,

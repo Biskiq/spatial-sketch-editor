@@ -3,10 +3,12 @@
  *
  * It mirrors the verified caustic request observed by the G3 stage each frame
  * and the D1 display layout currently in the raster bank. A navigation bank is
- * requested only when both exist and change, never on camera motion, and is
- * installed only if both are still current when the reply arrives. Any change
- * of generation, invalidation, withholding, release or display layout clears
- * the installed term synchronously before the next draw.
+ * requested only when the full target identity (generation, epoch, level,
+ * layout and worker residency) changes, never on camera motion, and is
+ * installed only if that identity is still current when the reply arrives. Any
+ * change of generation, epoch, layout, residency, invalidation, withholding,
+ * release or display layout clears the installed term synchronously before the
+ * next draw. Failed or transient requests retry with backoff and never hot-loop.
  */
 import type { D1DisplayLayout } from '../skylight/bounce-d1';
 import type { CausticStageRequest } from './publication-binding';
@@ -28,7 +30,8 @@ export type CausticNavigationClient = {
 };
 
 export type CausticNavigationReceiver = {
-	installCausticNavigation(bank: CausticNavigationBank | null): void;
+	/** Install a bank atomically; false means the receiver refused it. */
+	installCausticNavigation(bank: CausticNavigationBank | null): boolean;
 	clearCausticNavigation(): void;
 	/** Optional receiver-side invalidation signal (display/sky/detach/forget/dispose). */
 	subscribeCausticNavigationInvalidated?(listener: () => void): () => void;
@@ -66,10 +69,13 @@ type Pending = {
 	readonly token: number;
 	readonly controller: AbortController;
 	readonly job: CausticNavigationRequest;
-	readonly residency: string | null | undefined;
 };
 
 export type CausticNavigationStage = ReturnType<typeof createCausticNavigationStage>;
+
+const RETRY_DELAY_MS = 200;
+/** Receiver refusals retry this many times before the target stays withheld. */
+const MAX_RECEIVER_RETRIES = 2;
 
 /** Resolve the navigation source from a verified caustic request and display layout. */
 export function causticNavigationSource(
@@ -100,6 +106,11 @@ export function causticNavigationSource(
 	};
 }
 
+/** Full target identity checked against every worker reply field and residency. */
+function targetIdentity(source: Source, residency: string): string {
+	return `${source.generationId}\u0000${source.epochKey}\u0000${source.level}\u0000${source.layoutKey}\u0000${residency}`;
+}
+
 export function createCausticNavigationStage(options: {
 	readonly client: CausticNavigationClient;
 	readonly receiver: CausticNavigationReceiver;
@@ -114,6 +125,7 @@ export function createCausticNavigationStage(options: {
 	let pending: Pending | null = null;
 	let tokenSerial = 0;
 	let retryTimer: ReturnType<typeof setTimeout> | null = null;
+	let installFailures = 0;
 	let state: CausticNavigationStatus['state'] = 'absent';
 	let reason: string | null = null;
 	let generationId: string | null = null;
@@ -137,6 +149,7 @@ export function createCausticNavigationStage(options: {
 			installedKey = null;
 			cancelPending();
 			cancelRetry();
+			installFailures = 0;
 			state = 'absent';
 			reason = 'receiver-cleared';
 			labels = [];
@@ -191,10 +204,15 @@ export function createCausticNavigationStage(options: {
 		return causticNavigationSource(observed, options.display());
 	}
 
+	function currentResidency(): string | null {
+		return options.client.residencyKey?.() ?? null;
+	}
+
 	function fail(key: string, why: string, resultLabels: readonly string[]): void {
 		if (withheldKey !== key) withheld++;
 		withheldKey = key;
 		clearInstalled();
+		installFailures = 0;
 		state = 'withheld';
 		reason = why;
 		labels = resultLabels;
@@ -209,13 +227,11 @@ export function createCausticNavigationStage(options: {
 			if (disposed) return;
 			reconcile();
 			options.invalidate();
-		}, 200);
+		}, RETRY_DELAY_MS);
 	}
 
-	async function start(source: Source): Promise<void> {
+	async function start(source: Source, key: string): Promise<void> {
 		cancelPending();
-		cancelRetry();
-		const key = `${source.generationId}|${source.layoutKey}`;
 		const token = ++tokenSerial;
 		const job: CausticNavigationRequest = {
 			generationId: source.generationId,
@@ -226,8 +242,7 @@ export function createCausticNavigationStage(options: {
 			charts: source.charts,
 		};
 		const controller = new AbortController();
-		const residency = options.client.residencyKey?.();
-		pending = { key, token, controller, job, residency };
+		pending = { key, token, controller, job };
 		state = 'pending';
 		reason = null;
 		labels = [];
@@ -240,6 +255,8 @@ export function createCausticNavigationStage(options: {
 			pending = null;
 			superseded++;
 			state = 'absent';
+			reason = 'request-failed';
+			labels = [];
 			scheduleRetry();
 			return;
 		}
@@ -249,15 +266,25 @@ export function createCausticNavigationStage(options: {
 			superseded++;
 			return;
 		}
-		const now = currentSource();
-		if (!now || `${now.generationId}|${now.layoutKey}` !== key) {
+		// The reply is valid only for the full identity it was requested for.
+		// A changed residency without an observe schedules the retry instead of
+		// dispatching immediately, so a moving realm never hot-loops.
+		const nowSource = currentSource();
+		const nowResidency = currentResidency();
+		const nowKey =
+			nowSource && nowResidency !== null ? targetIdentity(nowSource, nowResidency) : null;
+		if (nowKey !== key) {
 			superseded++;
-			reconcile();
-			return;
-		}
-		if (residency !== undefined && options.client.residencyKey?.() !== residency) {
-			superseded++;
-			reconcile();
+			if (nowSource === null || nowResidency === null) {
+				reconcile();
+			} else {
+				state = 'absent';
+				reason = 'residency-changed';
+				labels = [];
+				bytes = 0;
+				lastStats = null;
+				scheduleRetry();
+			}
 			return;
 		}
 		if (outcome.status === 'published') {
@@ -271,9 +298,26 @@ export function createCausticNavigationStage(options: {
 				fail(key, 'stale-layout', ['stale-layout']);
 				return;
 			}
-			options.receiver.installCausticNavigation(outcome.bank);
+			if (!options.receiver.installCausticNavigation(outcome.bank)) {
+				rejected++;
+				installFailures++;
+				installedKey = null;
+				state = 'absent';
+				reason = 'receiver-rejected';
+				labels = ['receiver-rejected'];
+				bytes = 0;
+				lastStats = null;
+				if (installFailures > MAX_RECEIVER_RETRIES) {
+					fail(key, 'receiver-rejected', ['receiver-rejected']);
+					options.invalidate();
+				} else {
+					scheduleRetry();
+				}
+				return;
+			}
 			installedKey = key;
 			withheldKey = null;
+			installFailures = 0;
 			state = 'installed';
 			reason = null;
 			labels = outcome.bank.labels;
@@ -287,19 +331,25 @@ export function createCausticNavigationStage(options: {
 			fail(key, outcome.reason, outcome.labels);
 			return;
 		}
-		// Transient cancellation/supersession without a local abort: retry once
-		// the frame loop yields, never on a hot loop.
+		// Transient cancellation/supersession without a local abort: retry with
+		// backoff. Do not invalidate here; the retry timer notifies when it fires.
 		superseded++;
 		state = 'absent';
+		reason = outcome.reason ?? 'superseded';
+		labels = [];
+		bytes = 0;
+		lastStats = null;
 		scheduleRetry();
-		options.invalidate();
 	}
 
 	function reconcile(): void {
 		if (disposed) return;
 		const source = currentSource();
-		const key = source ? `${source.generationId}|${source.layoutKey}` : null;
+		const residency = currentResidency();
+		const key = source && residency !== null ? targetIdentity(source, residency) : null;
 		if (key !== desiredKey) {
+			// Target identity changed: withdraw at once and dispatch only for a
+			// complete, resident target. A changed target cancels any retry wait.
 			cancelPending();
 			cancelRetry();
 			if (installedKey !== null) {
@@ -309,6 +359,7 @@ export function createCausticNavigationStage(options: {
 			}
 			desiredKey = key;
 			withheldKey = null;
+			installFailures = 0;
 			reason = null;
 			labels = [];
 			bytes = 0;
@@ -316,16 +367,20 @@ export function createCausticNavigationStage(options: {
 			generationId = source?.generationId ?? null;
 			layoutKey = source?.layoutKey ?? null;
 			level = source?.level ?? null;
-			if (!source) {
+			if (!source || residency === null) {
 				state = 'absent';
+				if (source) reason = 'residency-lost';
 				return;
 			}
-			void start(source);
+			void start(source, key!);
 			return;
 		}
-		if (!source) {
+		if (!source || residency === null) {
+			cancelPending();
+			cancelRetry();
 			clearInstalled();
 			state = 'absent';
+			if (source) reason = 'residency-lost';
 			return;
 		}
 		generationId = source.generationId;
@@ -343,7 +398,12 @@ export function createCausticNavigationStage(options: {
 			state = 'withheld';
 			return;
 		}
-		void start(source);
+		// A pending retry owns the next dispatch for this identity.
+		if (retryTimer !== null) {
+			state = 'absent';
+			return;
+		}
+		void start(source, key!);
 	}
 
 	return {
@@ -360,6 +420,7 @@ export function createCausticNavigationStage(options: {
 			clearInstalled();
 			desiredKey = null;
 			withheldKey = null;
+			installFailures = 0;
 			generationId = null;
 			layoutKey = null;
 			level = null;

@@ -103,21 +103,29 @@ function readTile(
 	);
 }
 
+const [SITE_ATLAS_WIDTH, SITE_ATLAS_HEIGHT] = atlasDimensions(MAX_SITES, IRRADIANCE_SIZE + 2);
+const SITE_ATLAS_VALUES = 4 * SITE_ATLAS_WIDTH * SITE_ATLAS_HEIGHT;
+
 /** One fixed-size texture set per receiver. The renderer queues its texture
  * updates before the first draw that reads the new epoch. Texture bindings
- * therefore stay stable across both backends' bind-group caches. */
+ * therefore stay stable across both backends' bind-group caches. The WS2
+ * caustic site atlas is allocated lazily on its first navigation install so a
+ * G4-off scene carries none of its capacity. */
 function makeTextures() {
-	const [iw, ih] = atlasDimensions(MAX_SITES, IRRADIANCE_SIZE + 2);
 	const [mw, mh] = atlasDimensions(MAX_SITES, MOMENT_SIZE + 2);
 	const tile = () =>
-		new DataTexture(new Uint16Array(4 * iw * ih), iw, ih, RGBAFormat, HalfFloatType);
+		new DataTexture(
+			new Uint16Array(SITE_ATLAS_VALUES),
+			SITE_ATLAS_WIDTH,
+			SITE_ATLAS_HEIGHT,
+			RGBAFormat,
+			HalfFloatType,
+		);
 	// LF5 direct sky is read only by LF6 captures; display carries LF6 once ready.
 	// `correction` is the signed G1 settled direct term, shaded as direct light.
-	// `causticField` is the WS2 navigation term's raw local Q irradiance.
 	const irradiance = tile();
 	const display = tile();
 	const correction = tile();
-	const causticField = tile();
 	const moments = new DataTexture(new Uint16Array(2 * mw * mh), mw, mh, RGFormat, HalfFloatType);
 	const depth = new DataTexture(
 		new Float32Array(DIRECTION_COUNT * MAX_SITES),
@@ -133,9 +141,9 @@ function makeTextures() {
 		RGBAFormat,
 		FloatType,
 	);
-	for (const item of [irradiance, display, correction, causticField, moments])
+	for (const item of [irradiance, display, correction, moments])
 		item.minFilter = item.magFilter = LinearFilter;
-	return { irradiance, display, correction, causticField, moments, depth, meta };
+	return { irradiance, display, correction, moments, depth, meta };
 }
 
 type ReceiverUniforms = ReturnType<typeof receiverUniforms>;
@@ -427,17 +435,26 @@ export function createSkylightReceiver() {
 		ground: exteriorGround,
 	});
 
-	let storage: ReturnType<typeof makeTextures> | null = null;
+	let storage: (ReturnType<typeof makeTextures> & { causticField?: DataTexture }) | null = null;
 	const causticInvalidationListeners = new Set<() => void>();
+	let causticSiteInstalled = false;
+	let causticChartInstalled = false;
+	let causticPresentationEnabled = true;
+
+	/** Apply the presentation gate without changing the installed bank or uniforms. */
+	function applyCausticPresentation(): void {
+		causticEnabled.value = causticPresentationEnabled && causticSiteInstalled ? 1 : 0;
+		causticReturnEnabled.value = causticPresentationEnabled && causticChartInstalled ? 1 : 0;
+	}
 
 	function clearCausticNavigationBanks(): void {
+		// Withdrawal disables both reads and resets decodes; it never zero-fills or
+		// uploads either caustic texture. Bytes transfer only when a new bank installs.
+		causticSiteInstalled = false;
+		causticChartInstalled = false;
 		causticEnabled.value = 0;
 		causticReturnEnabled.value = 0;
 		causticDecode.value = 1;
-		if (storage !== null) {
-			(storage.causticField.image.data as Uint16Array).fill(0);
-			storage.causticField.needsUpdate = true;
-		}
 		surfaces.installCausticNavigation(null);
 	}
 
@@ -505,7 +522,6 @@ export function createSkylightReceiver() {
 				field.value = storage.irradiance;
 				displayField.value = storage.display;
 				correctionField.value = storage.correction;
-				causticField.value = storage.causticField;
 				moments.value = storage.moments;
 				depth.value = storage.depth;
 				meta.value = storage.meta;
@@ -567,7 +583,9 @@ export function createSkylightReceiver() {
 		},
 		/**
 		 * G4 Stage 6b WS2 · publish the raster navigation bank for the current
-		 * display layout. `null` withdraws the term at once.
+		 * display layout. `null` withdraws the term at once. Returns false when the
+		 * storage is absent or any bank scale/length is invalid; validation happens
+		 * before mutation so both channels fail closed together and no bytes upload.
 		 */
 		installCausticNavigation(
 			bank: {
@@ -576,36 +594,69 @@ export function createSkylightReceiver() {
 				readonly surface?: SurfaceLight | null;
 				readonly returnSurface?: SurfaceLight | null;
 			} | null,
-		) {
-			if (storage === null) return;
+		): boolean {
+			if (storage === null) return false;
 			if (bank === null) {
 				clearCausticNavigation();
-				return;
+				return true;
 			}
-			const site = storage.causticField.image.data as Uint16Array;
 			const raw = bank.surface ?? null;
 			const ret = bank.returnSurface ?? null;
+			const exponentOk = typeof bank.exponent === 'number' && Number.isFinite(bank.exponent);
+			const scale = exponentOk ? 2 ** -bank.exponent : Number.NaN;
+			const validSite =
+				bank.irradiance instanceof Uint16Array &&
+				bank.irradiance.length <= SITE_ATLAS_VALUES &&
+				exponentOk &&
+				Number.isFinite(scale) &&
+				scale > 0;
+			if (!validSite || !surfaces.validateCausticNavigation({ raw, ret })) {
+				clearCausticNavigationBanks();
+				return false;
+			}
+			if (storage.causticField === undefined) {
+				const texture = new DataTexture(
+					new Uint16Array(SITE_ATLAS_VALUES),
+					SITE_ATLAS_WIDTH,
+					SITE_ATLAS_HEIGHT,
+					RGBAFormat,
+					HalfFloatType,
+				);
+				texture.minFilter = texture.magFilter = LinearFilter;
+				storage.causticField = texture;
+				causticField.value = texture;
+			}
+			const site = storage.causticField.image.data as Uint16Array;
 			// The worker packs site tiles for the active LF grid rows only. The
 			// receiver texture is the fixed full atlas, so the packed rows are a
 			// contiguous prefix; copy into a zeroed atlas and keep the channel live.
-			if (bank.irradiance.length > site.length || !Number.isFinite(bank.exponent)) {
+			const siteEnabled = bank.irradiance.length > 0 || raw !== null;
+			if (siteEnabled) {
 				site.fill(0);
-				causticDecode.value = 1;
-				causticEnabled.value = 0;
+				if (bank.irradiance.length > 0) site.set(bank.irradiance);
 				storage.causticField.needsUpdate = true;
-				surfaces.installCausticNavigation(null);
-				causticReturnEnabled.value = 0;
-				return;
 			}
-			site.fill(0);
-			if (bank.irradiance.length > 0) site.set(bank.irradiance);
-			causticDecode.value = 2 ** -bank.exponent;
-			causticEnabled.value = bank.irradiance.length > 0 || raw !== null ? 1 : 0;
-			storage.causticField.needsUpdate = true;
-			surfaces.installCausticNavigation({ raw, ret });
-			causticReturnEnabled.value = ret ? 1 : 0;
+			if (!surfaces.installCausticNavigation({ raw, ret })) {
+				clearCausticNavigationBanks();
+				return false;
+			}
+			causticDecode.value = scale;
+			causticSiteInstalled = siteEnabled;
+			causticChartInstalled = ret !== null;
+			applyCausticPresentation();
+			return true;
 		},
 		clearCausticNavigation,
+		/**
+		 * Qualification/tests: suppress only the raster navigation presentation for
+		 * a live-pixel A/B comparison. The installed bank, controller and request
+		 * state stay unchanged; enabling restores the same cells without upload.
+		 */
+		setCausticNavigationPresentation(enabled: boolean): boolean {
+			causticPresentationEnabled = enabled;
+			applyCausticPresentation();
+			return causticPresentationEnabled;
+		},
 		/** Subscribe to receiver-side navigation invalidation (display/sky/detach/forget/dispose). */
 		subscribeCausticNavigationInvalidated(listener: () => void): () => void {
 			causticInvalidationListeners.add(listener);
@@ -618,7 +669,11 @@ export function createSkylightReceiver() {
 				rawEnabled: causticEnabled.value === 1,
 				returnEnabled: causticReturnEnabled.value === 1,
 				siteDecode: causticDecode.value,
-				site: (storage.causticField.image.data as Uint16Array).slice(),
+				siteAllocated: storage.causticField !== undefined,
+				siteVersion: storage.causticField?.version ?? 0,
+				site: storage.causticField
+					? (storage.causticField.image.data as Uint16Array).slice()
+					: new Uint16Array(0),
 				surfaces: surfaces.inspectCausticNavigation(),
 			};
 		},
@@ -628,7 +683,7 @@ export function createSkylightReceiver() {
 				? 0
 				: (storage.display.image.data as Uint16Array).byteLength +
 					(storage.correction.image.data as Uint16Array).byteLength +
-					(storage.causticField.image.data as Uint16Array).byteLength +
+					((storage.causticField?.image.data as Uint16Array | undefined)?.byteLength ?? 0) +
 					4 * surfaces.bankBytes(),
 		detach() {
 			enabled.value = 0;

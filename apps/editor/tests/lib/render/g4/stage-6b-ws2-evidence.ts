@@ -13,7 +13,6 @@ import { execFileSync } from 'node:child_process';
 import { DataUtils, PerspectiveCamera, Scene } from 'three';
 import { createTransportShadingMemo } from '$lib/render/transport/shading';
 import { createG3Stage, type TraceClient } from '$lib/render/transport/stage';
-import { displayPointKey } from '$lib/render/diffuse/display';
 import {
 	chartPosition,
 	SURFACE_NORMALS,
@@ -24,7 +23,6 @@ import { IRRADIANCE_SIZE, paddedOctTile } from '$lib/render/skylight/sampling';
 import {
 	evaluateCausticNavigation,
 	type CausticNavigationBank,
-	type CausticNavigationEvaluation,
 	type CausticNavigationRequest,
 } from '$lib/render/g4/navigation-display';
 import { causticNavigationSource } from '$lib/render/g4/navigation-controller';
@@ -149,7 +147,6 @@ function parityReport(
 	inspection: Inspection,
 ) {
 	const { readback, field, mesh, bindings } = inspection.payload;
-	const chart = state.charts.charts[0]!;
 	const surface = bank.surface!;
 	const returnSurface = bank.returnSurface!;
 	const ordinaryPatches = readback.ordinary.patches;
@@ -166,50 +163,84 @@ function parityReport(
 	let compositionMaxRelativeError = 0;
 	let productionReturnPositive = 0;
 	let doubleMultiplyDistinguished = 0;
-	for (let y = 0; y < chart.height; y++)
-		for (let x = 0; x < chart.width; x++) {
-			const match = findCausticQBindingForPoint(bindings, chartPoint(chart, x, y));
-			if (!match) continue;
-			const cell = findReceiverCellForPoint(mesh, match.binding, match.point);
-			if (!cell) continue;
-			const fieldCell = field.cells[cell.cellId]!;
-			const patchIndex = ordinaryPatches.keys.indexOf(match.binding.patchKey);
-			mapped++;
-			const sample = chart.offset + y * chart.width + x;
-			for (let c = 0; c < 3; c++) {
-				const rawExpected = fieldCell.combinedValues[c]!;
-				const returnExpected = causticPatches.bounce[patchIndex * 3 + c]! / Math.PI;
-				if (rawExpected > 1e-9) nonzeroChartSamples++;
-				if (returnExpected > 1e-12) productionReturnPositive++;
-				const rho = ordinaryPatches.rho[patchIndex * 3 + c]!;
-				const rawIndex = 4 * (SURFACE_NORMALS * sample + 0) + c;
-				for (let n = 0; n < SURFACE_NORMALS; n++) {
-					const at = rawIndex + 4 * n;
-					const rawDecoded = decodeHalf(surface.values, at, surface.decode);
-					const returnDecoded = decodeHalf(returnSurface.values, at, returnSurface.decode);
-					const rawAbs = Math.abs(rawDecoded - rawExpected);
-					const returnAbs = Math.abs(returnDecoded - returnExpected);
-					rawTexelsChecked++;
-					returnTexelsChecked++;
-					rawMaxAbsError = Math.max(rawMaxAbsError, rawAbs);
-					returnMaxAbsError = Math.max(returnMaxAbsError, returnAbs);
-					if (rawExpected > 1e-9)
-						rawMaxRelativeError = Math.max(rawMaxRelativeError, rawAbs / rawExpected);
-					if (returnExpected > 1e-12)
-						returnMaxRelativeError = Math.max(returnMaxRelativeError, returnAbs / returnExpected);
+	const perChart = state.charts.charts.map((chart, chartIndex) => {
+		let chartMapped = 0;
+		let chartNonzeroRaw = 0;
+		let chartPositiveReturn = 0;
+		let chartRawPeak = 0;
+		let chartReturnPeak = 0;
+		for (let y = 0; y < chart.height; y++)
+			for (let x = 0; x < chart.width; x++) {
+				const match = findCausticQBindingForPoint(bindings, chartPoint(chart, x, y));
+				if (!match) continue;
+				const cell = findReceiverCellForPoint(mesh, match.binding, match.point);
+				if (!cell) continue;
+				const fieldCell = field.cells[cell.cellId]!;
+				const patchIndex = ordinaryPatches.keys.indexOf(match.binding.patchKey);
+				mapped++;
+				chartMapped++;
+				const sample = chart.offset + y * chart.width + x;
+				for (let c = 0; c < 3; c++) {
+					const rawExpected = fieldCell.combinedValues[c]!;
+					const returnExpected = causticPatches.bounce[patchIndex * 3 + c]! / Math.PI;
+					if (rawExpected > 1e-9) {
+						nonzeroChartSamples++;
+						chartNonzeroRaw++;
+					}
+					if (returnExpected > 1e-12) {
+						productionReturnPositive++;
+						chartPositiveReturn++;
+					}
+					chartRawPeak = Math.max(chartRawPeak, rawExpected);
+					chartReturnPeak = Math.max(chartReturnPeak, returnExpected);
+					const rho = ordinaryPatches.rho[patchIndex * 3 + c]!;
+					const rawIndex = 4 * (SURFACE_NORMALS * sample + 0) + c;
+					for (let n = 0; n < SURFACE_NORMALS; n++) {
+						const at = rawIndex + 4 * n;
+						const rawDecoded = decodeHalf(surface.values, at, surface.decode);
+						const returnDecoded = decodeHalf(returnSurface.values, at, returnSurface.decode);
+						const rawAbs = Math.abs(rawDecoded - rawExpected);
+						const returnAbs = Math.abs(returnDecoded - returnExpected);
+						rawTexelsChecked++;
+						returnTexelsChecked++;
+						rawMaxAbsError = Math.max(rawMaxAbsError, rawAbs);
+						returnMaxAbsError = Math.max(returnMaxAbsError, returnAbs);
+						if (rawExpected > 1e-9)
+							rawMaxRelativeError = Math.max(rawMaxRelativeError, rawAbs / rawExpected);
+						if (returnExpected > 1e-12)
+							returnMaxRelativeError = Math.max(
+								returnMaxRelativeError,
+								returnAbs / returnExpected,
+							);
+					}
+					const raw = decodeHalf(surface.values, rawIndex, surface.decode);
+					const ret = decodeHalf(returnSurface.values, rawIndex, returnSurface.decode);
+					const raster = (raw * rho) / Math.PI + ret;
+					const receiver =
+						(rho * rawExpected + causticPatches.bounce[patchIndex * 3 + c]!) / Math.PI;
+					const abs = Math.abs(raster - receiver);
+					compositionMaxAbsError = Math.max(compositionMaxAbsError, abs);
+					if (Math.abs(receiver) > 1e-8)
+						compositionMaxRelativeError = Math.max(
+							compositionMaxRelativeError,
+							abs / Math.abs(receiver),
+						);
+					const doubleMultiply = (raw * rho + ret * rho) / Math.PI;
+					if (Math.abs(raster - doubleMultiply) > 1e-6) doubleMultiplyDistinguished++;
 				}
-				const raw = decodeHalf(surface.values, rawIndex, surface.decode);
-				const ret = decodeHalf(returnSurface.values, rawIndex, returnSurface.decode);
-				const raster = (raw * rho) / Math.PI + ret;
-				const receiver = (rho * rawExpected + causticPatches.bounce[patchIndex * 3 + c]!) / Math.PI;
-				const abs = Math.abs(raster - receiver);
-				compositionMaxAbsError = Math.max(compositionMaxAbsError, abs);
-				if (Math.abs(receiver) > 1e-8)
-					compositionMaxRelativeError = Math.max(compositionMaxRelativeError, abs / Math.abs(receiver));
-				const doubleMultiply = (raw * rho + ret * rho) / Math.PI;
-				if (Math.abs(raster - doubleMultiply) > 1e-6) doubleMultiplyDistinguished++;
 			}
-		}
+		return {
+			index: chartIndex,
+			offset: chart.offset,
+			width: chart.width,
+			height: chart.height,
+			mapped: chartMapped,
+			nonzeroRawValues: chartNonzeroRaw,
+			positiveReturnValues: chartPositiveReturn,
+			rawPeak: round(chartRawPeak),
+			returnPeak: round(chartReturnPeak),
+		};
+	});
 	const is = IRRADIANCE_SIZE + 2;
 	const tileNormals = paddedOctTile(IRRADIANCE_SIZE);
 	const siteValues: number[] = [];
@@ -230,6 +261,7 @@ function parityReport(
 	return {
 		chartSamples: bank.stats.chartSamples,
 		mappedChartSamples: mapped,
+		perChart,
 		unmappedChartSamples: bank.stats.unmappedChartSamples,
 		nonzeroChartSamples,
 		rawTexelsChecked,
@@ -250,107 +282,6 @@ function parityReport(
 			peakDecoded: round(Math.max(0, ...siteValues)),
 			note: 'Site tiles carry raw local incident Q irradiance (already-reflected return integrated through the site directions); the return chart bank has no site texture.',
 		},
-	};
-}
-
-async function syntheticReturnReport(
-	state: Ws2Harness,
-	bank: CausticNavigationBank,
-	inspection: Inspection,
-) {
-	const { readback, field, mesh, bindings } = inspection.payload;
-	const ordinaryPatches = readback.ordinary.patches;
-	const keys = ordinaryPatches.keys;
-	const bounce = new Float64Array(3 * keys.length);
-	const total = new Float64Array(3 * keys.length);
-	for (let i = 0; i < keys.length; i++)
-		for (let c = 0; c < 3; c++) {
-			const value = 0.25 + i * 0.001 + c * 0.05;
-			bounce[i * 3 + c] = value;
-			total[i * 3 + c] = readback.caustic.patches!.firstResponse[i * 3 + c]! + value;
-		}
-	const payload = {
-		...inspection.payload,
-		readback: {
-			...readback,
-			caustic: {
-				...readback.caustic,
-				patches: { ...readback.caustic.patches!, bounce, total },
-			},
-		},
-	};
-	const request: CausticNavigationRequest = {
-		generationId: bank.generationId,
-		epochKey: bank.epochKey,
-		level: 'coarse',
-		layoutKey: 'coarse|synthetic-return',
-		sites: state.sites,
-		charts: state.charts,
-	};
-	const raysFor = () => ({ target: Int32Array.from([0]), indices: Int32Array.from([0]) });
-	const points = new Map<string, ReturnType<typeof raysFor>>();
-	for (const site of state.sites)
-		if (site) points.set(displayPointKey('coarse', site, null), raysFor());
-	for (const chart of state.charts.charts)
-		for (let y = 0; y < chart.height; y++)
-			for (let x = 0; x < chart.width; x++)
-				points.set(displayPointKey('coarse', chartPosition(chart, x, y), chart.normal), raysFor());
-	const display = {
-		state: { points },
-		set: { patches: keys.map((key) => ({ key })) },
-	} as unknown as CausticNavigationEvaluation['display'];
-	const outcome = await evaluateCausticNavigation({
-		request,
-		payload,
-		display,
-		epoch: state.queries.epoch(),
-		isLive: () => ({ live: true }),
-		shouldStop: () => false,
-		pause: async () => {},
-	} as unknown as CausticNavigationEvaluation);
-	if (outcome.status !== 'published')
-		throw new Error(`WS2 evidence failed: synthetic return evaluation ${outcome.status}`);
-	const rawSurface = outcome.bank.surface!;
-	const returnSurface = outcome.bank.returnSurface!;
-	const chart = state.charts.charts[0]!;
-	let samples = 0;
-	let maxCompositionError = 0;
-	let distinguished = 0;
-	let maxReturnError = 0;
-	for (let y = 0; y < chart.height; y++)
-		for (let x = 0; x < chart.width; x++) {
-			const match = findCausticQBindingForPoint(bindings, chartPoint(chart, x, y));
-			if (!match) continue;
-			const cell = findReceiverCellForPoint(mesh, match.binding, match.point);
-			if (!cell) continue;
-			const fieldCell = field.cells[cell.cellId]!;
-			const patchIndex = keys.indexOf(match.binding.patchKey);
-			const sample = chart.offset + y * chart.width + x;
-			samples++;
-			for (let c = 0; c < 3; c++) {
-				const at = 4 * (SURFACE_NORMALS * sample + 0) + c;
-				const raw = decodeHalf(rawSurface.values, at, rawSurface.decode);
-				const ret = decodeHalf(returnSurface.values, at, returnSurface.decode);
-				const rho = ordinaryPatches.rho[patchIndex * 3 + c]!;
-				const expectedReturn = bounce[patchIndex * 3 + c]! / Math.PI;
-				maxReturnError = Math.max(maxReturnError, Math.abs(ret - expectedReturn));
-				const once = (raw * rho) / Math.PI + ret;
-				const receiver = (rho * fieldCell.combinedValues[c]! + bounce[patchIndex * 3 + c]!) / Math.PI;
-				maxCompositionError = Math.max(maxCompositionError, Math.abs(once - receiver));
-				const twice = (raw * rho + ret * rho) / Math.PI;
-				if (Math.abs(once - twice) > 1e-6) distinguished++;
-			}
-		}
-	return {
-		note: 'The fixture has no reflected return (production bounce = 0 up to roundoff). To exercise the nonzero return channel, the qualified production payload is reused with positive patch bounce and evaluated through the same production evaluator.',
-		returnPeak: round(outcome.bank.stats.returnPeak),
-		rawExponent: outcome.bank.stats.rawExponent,
-		returnDecode: outcome.bank.stats.returnDecode,
-		chartSamples: samples,
-		maxReturnDecodeError: round(maxReturnError),
-		maxCompositionAbsError: round(maxCompositionError),
-		doubleMultiplyDistinguished: distinguished,
-		labels: outcome.bank.labels,
 	};
 }
 
@@ -379,8 +310,7 @@ export async function runStage6bWs2Evidence() {
 		const inspection = state.worker().inspectGeneration(bank.generationId);
 		if (!inspection) throw new Error('WS2 evidence failed: resident generation missing');
 		const navTransfer = transferOf(state, 'g4-caustic-navigation');
-		const quick = parityReport(state, bank, inspection);
-		const syntheticReturn = await syntheticReturnReport(state, bank, inspection);
+		const parity = parityReport(state, bank, inspection);
 
 		report.publication = {
 			boundary: 'production G3 stage frame hook → caustic controller request → production navigation controller → in-process worker boundary',
@@ -402,8 +332,7 @@ export async function runStage6bWs2Evidence() {
 				d1Diffuse: transferSummary(transferOf(state, 'd1-diffuse')),
 			},
 			workerGenerationEvents: generationEvents(state),
-			parity: quick,
-			syntheticReturn,
+			parity,
 		};
 
 		// Camera motion over the installed world-space bank.
@@ -639,12 +568,13 @@ export async function runStage6bWs2Evidence() {
 				'M2 hardware qualification was not run: WS6-measure holds exclusive M2 access to avoid concurrent hardware-sensitive measurement. This record is production-path worker-boundary evidence, not class D physical M2 evidence.',
 		},
 		evidenceClass: {
-			class: 'Production-path worker-boundary evidence (K/production path); not class D and not a booted-browser class P run.',
+			class: 'Production-path worker-boundary evidence (K/production path); not class D. Mounted WebGPU class P live-pixel verification is recorded separately.',
 			fixture:
-				'stage-6a two-surface scene with a synthetic 4×4 LF floor chart centered on the mirror axis, 3 active sites and 1 null site; small budget 2 replicates × 128 roots, 0.25 m cells.',
+				'stage-6a deterministic-materials scene with floor, mirror and a diffuse wall; 3 active sites and 1 null site; synthetic two-chart LF layout (4×4 floor chart centered on the mirror axis and 4×2 wall chart, 24 samples); small budget 2 replicates × 128 roots, 0.25 m cells.',
 			budget: SMALL_BUDGET,
 			driver: 'apps/editor/tests/e2e/g4-stage-6b/ws2-evidence.ts via apps/editor/tests/lib/render/g4/stage-6b-ws2-evidence.ts',
-			focusedTests: 'apps/editor/tests/lib/render/g4/stage-6b-ws2-production.test.ts (4 tests)',
+			focusedTests:
+				'apps/editor/tests/lib/render/g4/stage-6b-ws2-production.test.ts and apps/editor/tests/lib/render/g4/stage-6b-ws2-review.test.ts',
 		},
 		production: report,
 	};

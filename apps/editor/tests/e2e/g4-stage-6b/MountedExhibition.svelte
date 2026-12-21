@@ -39,6 +39,8 @@
 		readonly variant?: ExhibitionVariant;
 		readonly localHour?: number;
 		readonly revisionId?: string;
+		readonly compact?: boolean;
+		readonly preview?: boolean;
 	};
 	type PoseSpec = { readonly eye: readonly [number, number, number]; readonly target: readonly [number, number, number]; readonly fov: number };
 	type Source = {
@@ -58,6 +60,7 @@
 	let pose = $state.raw<PoseSpec>(EXHIBITION_POSES.gallery);
 	let evaluationGeneration = 0;
 	let loadCount = 0;
+	let preview = $state(true);
 	let lastError = $state<string | null>(null);
 	const scenePick = createScenePickSource();
 	const resolveTexture = () => null;
@@ -75,6 +78,7 @@
 				variant: options.variant,
 				localHour: options.localHour,
 				revisionId: options.revisionId ?? `g4-stage-6b-mount-${loadCount}`,
+				compact: options.compact ?? options.variant === 'ws2',
 			});
 			const admitted = await admitSource(envelope, {
 				sessionEpoch: 'g4-stage-6b',
@@ -88,6 +92,7 @@
 				throw new Error(`runtime ${runtime.kind}: ${JSON.stringify(runtime).slice(0, 700)}`);
 			}
 			const sky = runtime.runtimeScene.environment?.sky ?? null;
+			preview = options.preview !== false;
 			source = {
 				envelope,
 				runtime,
@@ -99,6 +104,7 @@
 				graph: runtime.graph,
 				sky,
 			};
+			if (options.variant === 'ws2') pose = EXHIBITION_POSES.ws2;
 			evaluationGeneration += 1;
 			evaluation = exhibitionEvaluation(pose, PANE, evaluationGeneration);
 			lastError = null;
@@ -169,8 +175,8 @@
 			<p class="waiting">Stage idle</p>
 		{/if}
 	</div>
-	<div class="pane pane-preview" data-pane="preview" data-ready={source !== null}>
-		{#if source !== null}
+	<div class="pane pane-preview" data-pane="preview" data-ready={source !== null && preview}>
+		{#if source !== null && preview}
 			<VisitorPreviewSurface
 				scene={source.scene}
 				sky={source.sky}

@@ -8,6 +8,7 @@ import {
 	MAX_CHART_CUTS,
 	MAX_COARSE_LEVEL,
 	MAX_SURFACE_CHARTS,
+	SURFACE_BANKS,
 	SURFACE_NORMALS,
 	surfaceTextureRows,
 	type SurfaceDirectory,
@@ -33,9 +34,9 @@ const HIT_RECORD_BYTES = (DIRECTION_COUNT / 2) * 11;
 
 /**
  * Bytes a surface field of `capacity` samples with `samples` traced costs:
- * three GPU banks (direct, display, correction) plus their CPU images, chart
- * meta and cuts, escape bits, the packed light and, before upload, one staging
- * copy of every bank.
+ * the `SURFACE_BANKS` GPU banks (direct, display, correction, caustic raw and
+ * caustic return) plus their CPU images, chart meta and cuts, escape bits, the
+ * packed light and, before upload, one staging copy of every bank.
  */
 export function surfaceFieldBytes(
 	capacity: number,
@@ -43,7 +44,7 @@ export function surfaceFieldBytes(
 	hits: boolean,
 	sharedBanks = false,
 ): { reserve: CapacityBytes; resident: CapacityBytes } {
-	const banks = 3 * capacity * SAMPLE_BANK_BYTES;
+	const banks = SURFACE_BANKS * capacity * SAMPLE_BANK_BYTES;
 	const traced = samples * (4 * WORDS + SAMPLE_BANK_BYTES + (hits ? HIT_RECORD_BYTES : 0));
 	const cpu = banks + META_BYTES + traced;
 	return {

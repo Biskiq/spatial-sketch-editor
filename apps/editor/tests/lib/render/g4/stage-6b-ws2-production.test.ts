@@ -16,7 +16,16 @@ import type { TraceClient } from '$lib/render/transport/stage';
 import type { TraceJob } from '$lib/render/transport/host';
 import { createG3Stage } from '$lib/render/transport/stage';
 import { createSkylightReceiver } from '$lib/render/skylight/receiver';
-import { chartPosition, SURFACE_NORMALS, SURFACE_ORIGIN_OFFSET, type SurfaceChart } from '$lib/render/skylight/surface-layout';
+import {
+	chartPosition,
+	MAX_CHART_CUTS,
+	MAX_SURFACE_CHARTS,
+	SURFACE_BANKS,
+	SURFACE_NORMALS,
+	SURFACE_ORIGIN_OFFSET,
+	type SurfaceChart,
+} from '$lib/render/skylight/surface-layout';
+import { surfaceFieldBytes } from '$lib/render/skylight/surface-epoch';
 import {
 	ATLAS_COLUMNS,
 	paddedOctTile,
@@ -171,9 +180,9 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			expect(bank.level).toBe('coarse');
 			expect(bank.generationId).toBe(state.controller.stats().generationId);
 			expect(state.installs).toHaveLength(1);
-			expect(bank.stats.chartSamples).toBe(16);
+			expect(bank.stats.chartSamples).toBe(24);
 			expect(bank.stats.mappedChartSamples).toBeGreaterThan(0);
-			expect(bank.stats.mappedChartSamples + bank.stats.unmappedChartSamples).toBe(16);
+			expect(bank.stats.mappedChartSamples + bank.stats.unmappedChartSamples).toBe(24);
 			expect(bank.stats.siteCount).toBe(3);
 			expect(bank.stats.hitRays).toBeGreaterThan(0);
 			expect(bank.stats.siteRays).toBeGreaterThan(0);
@@ -189,23 +198,22 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			const ordinaryPatches = readback.ordinary.patches;
 			expect(causticPatches.bounce.length).toBe(3 * ordinaryPatches.keys.length);
 
-			const chart = state.charts.charts[0]!;
 			let mapped = 0;
 			let nonzeroSamples = 0;
+			let productionReturnPositive = 0;
 			let expectedRawPeak = 0;
 			let expectedReturnPeak = 0;
-			for (let y = 0; y < chart.height; y++)
-				for (let x = 0; x < chart.width; x++) {
-					const point = chartPoint(chart, x, y);
-					const match = findCausticQBindingForPoint(bindings, point);
-					const sample = chart.offset + y * chart.width + x;
-					const surface = bank.surface!;
-					const retSurface = bank.returnSurface!;
-					expect(surface).not.toBeNull();
-					expect(retSurface).not.toBeNull();
-					const rawValues: [number, number, number] = [0, 0, 0];
-					const returnValues: [number, number, number] = [0, 0, 0];
-					if (match) {
+			const surface = bank.surface!;
+			const retSurface = bank.returnSurface!;
+			expect(surface).not.toBeNull();
+			expect(retSurface).not.toBeNull();
+			for (const chart of state.charts.charts) {
+				for (let y = 0; y < chart.height; y++)
+					for (let x = 0; x < chart.width; x++) {
+						const point = chartPoint(chart, x, y);
+						const match = findCausticQBindingForPoint(bindings, point);
+						const sample = chart.offset + y * chart.width + x;
+						if (!match) continue;
 						const cell = findReceiverCellForPoint(mesh, match.binding, match.point);
 						expect(cell).not.toBeNull();
 						if (!cell) continue;
@@ -213,22 +221,26 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 						const patchIndex = ordinaryPatches.keys.indexOf(match.binding.patchKey);
 						expect(patchIndex).toBeGreaterThanOrEqual(0);
 						mapped++;
+						const rho = [
+							ordinaryPatches.rho[patchIndex * 3]!,
+							ordinaryPatches.rho[patchIndex * 3 + 1]!,
+							ordinaryPatches.rho[patchIndex * 3 + 2]!,
+						];
+						const rawIndex = 4 * (SURFACE_NORMALS * sample + 4);
 						for (let c = 0; c < 3; c++) {
 							const rawExpected = fieldCell.combinedValues[c]!;
 							const returnExpected = causticPatches.bounce[patchIndex * 3 + c]! / Math.PI;
-							rawValues[c] = rawExpected;
-							returnValues[c] = returnExpected;
 							if (rawExpected > 1e-9) nonzeroSamples++;
+							if (returnExpected > 1e-12) productionReturnPositive++;
 							expectedRawPeak = Math.max(expectedRawPeak, rawExpected);
 							expectedReturnPeak = Math.max(expectedReturnPeak, returnExpected);
 							// Every oriented normal carries the same local value at this texel.
 							for (let n = 0; n < SURFACE_NORMALS; n++) {
-								const rawIndex = 4 * (SURFACE_NORMALS * sample + n) + c;
-								const retIndex = rawIndex;
-								const rawDecoded = decodeHalf(surface.values, rawIndex, surface.decode);
+								const at = 4 * (SURFACE_NORMALS * sample + n) + c;
+								const rawDecoded = decodeHalf(surface.values, at, surface.decode);
 								const retDecoded = decodeHalf(
 									retSurface.values,
-									retIndex,
+									at,
 									retSurface.decode,
 								);
 								expect(Math.abs(rawDecoded - rawExpected)).toBeLessThanOrEqual(
@@ -238,16 +250,8 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 									Math.max(1e-9, returnExpected * 3e-3),
 								);
 							}
-						}
-						// Q × local response once: raw local irradiance takes the material
-						// direct response `rho/π` and the return radiance is added once.
-						const rho = [
-							ordinaryPatches.rho[patchIndex * 3]!,
-							ordinaryPatches.rho[patchIndex * 3 + 1]!,
-							ordinaryPatches.rho[patchIndex * 3 + 2]!,
-						];
-						const rawIndex = 4 * (SURFACE_NORMALS * sample + 4);
-						for (let c = 0; c < 3; c++) {
+							// Q × local response once: raw local irradiance takes the material
+							// direct response `rho/π` and the return radiance is added once.
 							const raw = decodeHalf(surface.values, rawIndex + c, surface.decode);
 							const ret = decodeHalf(retSurface.values, rawIndex + c, retSurface.decode);
 							const raster = (raw * rho[c]!) / Math.PI + ret;
@@ -259,23 +263,45 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 								Math.max(1e-8, Math.abs(qReceiver) * 5e-3),
 							);
 							if (causticPatches.bounce[patchIndex * 3 + c]! > 1e-6)
-								expect(Math.abs(raster - ((raw * rho[c]! + ret * rho[c]!) / Math.PI))).toBeGreaterThan(0);
+								expect(
+									Math.abs(raster - (raw * rho[c]! + ret * rho[c]!) / Math.PI),
+								).toBeGreaterThan(0);
 						}
 					}
-				}
+			}
 			expect(mapped).toBe(bank.stats.mappedChartSamples);
-			let maxField = 0;
-			for (const cell of Object.values(field.cells))
-				for (const value of cell.combinedValues) maxField = Math.max(maxField, value);
-			// The small stochastic fixture can leave the mapped chart cells with
-			// zero raw Q while the site lattice is nonzero; the production parity
-			// above still checks every texel, and the synthetic block below forces
-			// nonzero raw and return values through the same evaluator.
-			expect(mapped).toBeGreaterThan(0);
-			expect(nonzeroSamples).toBeLessThanOrEqual(mapped * 3);
+			expect(mapped).toBe(24);
+			expect(bank.stats.chartSamples).toBe(24);
+			expect(nonzeroSamples).toBeGreaterThan(0);
+			expect(productionReturnPositive).toBeGreaterThan(0);
+			expect(bank.stats.returnPeak).toBeGreaterThan(0);
 			expect(bank.stats.rawPeak).toBeGreaterThanOrEqual(expectedRawPeak - 1e-12);
 			expect(bank.stats.returnPeak).toBeGreaterThanOrEqual(expectedReturnPeak - 1e-12);
 			expect(bank.stats.rawPeak).toBeGreaterThan(0);
+			// Multi-diffuse production result: the floor chart carries raw local
+			// irradiance, while the diffuse wall chart carries nonzero return.
+			const floorChart = state.charts.charts[0]!;
+			const wallChart = state.charts.charts[1]!;
+			let floorRawPositive = 0;
+			for (let y = 0; y < floorChart.height; y++)
+				for (let x = 0; x < floorChart.width; x++) {
+					const sample = floorChart.offset + y * floorChart.width + x;
+					const at = 4 * (SURFACE_NORMALS * sample + 4);
+					for (let c = 0; c < 3; c++)
+						if (decodeHalf(surface.values, at + c, surface.decode) > 1e-9)
+							floorRawPositive++;
+				}
+			let wallReturnPositive = 0;
+			for (let y = 0; y < wallChart.height; y++)
+				for (let x = 0; x < wallChart.width; x++) {
+					const sample = wallChart.offset + y * wallChart.width + x;
+					const at = 4 * (SURFACE_NORMALS * sample + 4);
+					for (let c = 0; c < 3; c++)
+						if (decodeHalf(retSurface.values, at + c, retSurface.decode) > 1e-12)
+							wallReturnPositive++;
+				}
+			expect(floorRawPositive).toBeGreaterThan(0);
+			expect(wallReturnPositive).toBeGreaterThan(0);
 
 			// Site lattice values decode finite and nonnegative (the 8×10×10 padded
 			// site tile holds one 3-channel local irradiance per direction texel).
@@ -649,6 +675,7 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 		const receiver = {
 			installCausticNavigation(bank: CausticNavigationBank | null) {
 				if (bank) installs.push(bank);
+				return true;
 			},
 			clearCausticNavigation() {
 				clears++;
@@ -901,9 +928,24 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 				values: new Uint16Array(4 * SURFACE_NORMALS * capacity),
 				decode: 1,
 			};
+			// Capacity accounting matches the five allocated surface banks 1:1.
+			const bankBytes = SURFACE_BANKS * capacity * SURFACE_NORMALS * 8;
+			const metaBytes = MAX_SURFACE_CHARTS * (20 + MAX_CHART_CUTS * 4) * 4;
+			expect(SURFACE_BANKS).toBe(5);
+			expect(surfaceFieldBytes(capacity, 0, false).resident.gpu).toBe(bankBytes + metaBytes);
+			expect(surfaceFieldBytes(capacity, 0, false).reserve.gpu).toBe(2 * bankBytes + metaBytes);
+			expect(surfaceFieldBytes(capacity, 0, false, true).reserve.gpu).toBe(0);
 			receiver.install(grid as never, atlas, { light, visibility, objects: new Map() } as never);
 			const base = receiver.displayBytes();
 			expect(base).toBeGreaterThan(0);
+			// G4 off: no caustic site atlas is allocated or charged yet.
+			const off = receiver.inspectCausticNavigation()!;
+			expect(off.rawEnabled).toBe(false);
+			expect(off.returnEnabled).toBe(false);
+			expect(off.siteAllocated).toBe(false);
+			expect(off.site.length).toBe(0);
+			expect(off.siteVersion).toBe(0);
+			const causticFieldBytes = new Uint16Array(4 * iw * ih).byteLength;
 			// Worker-shaped active-grid prefix: 4 site rows of one atlas row, not
 			// the receiver's fixed MAX_SITES atlas. The prefix must install live.
 			const packedSites = new Uint16Array(
@@ -920,17 +962,21 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			const stopNotifications = receiver.subscribeCausticNavigationInvalidated(() => {
 				notifications++;
 			});
-			receiver.installCausticNavigation({
-				irradiance: packedSites,
-				exponent: 3,
-				surface: chartRaw,
-				returnSurface: chartReturn,
-			});
-			expect(receiver.displayBytes()).toBe(base);
+			expect(
+				receiver.installCausticNavigation({
+					irradiance: packedSites,
+					exponent: 3,
+					surface: chartRaw,
+					returnSurface: chartReturn,
+				}),
+			).toBe(true);
+			expect(receiver.displayBytes()).toBe(base + causticFieldBytes);
 			const installed = receiver.inspectCausticNavigation()!;
 			expect(installed.rawEnabled).toBe(true);
 			expect(installed.returnEnabled).toBe(true);
 			expect(installed.siteDecode).toBe(2 ** -3);
+			expect(installed.siteAllocated).toBe(true);
+			expect(installed.siteVersion).toBeGreaterThan(0);
 			expect(installed.site.length).toBe(4 * iw * ih);
 			expect(installed.site.subarray(0, packedSites.length)).toEqual(packedSites);
 			expect(installed.site.subarray(packedSites.length).every((v) => v === 0)).toBe(true);
@@ -949,54 +995,96 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			expect(installed.surfaces.ret.values.subarray(returnValues.length).every((v) => v === 0)).toBe(
 				true,
 			);
-			// Public withdrawal zeroes every bank and is deliberately silent; the
-			// controller owns that transition and clears its own installed key.
+			const installedSiteVersion = installed.siteVersion;
+			const installedSurfaceVersion = installed.surfaces.version;
+			// Public withdrawal disables both reads and resets decodes without
+			// zero-filling or uploading either caustic texture; it is deliberately silent.
 			receiver.clearCausticNavigation();
 			expect(notifications).toBe(0);
 			const cleared = receiver.inspectCausticNavigation()!;
 			expect(cleared.rawEnabled).toBe(false);
 			expect(cleared.returnEnabled).toBe(false);
 			expect(cleared.siteDecode).toBe(1);
-			expect(cleared.site.every((v) => v === 0)).toBe(true);
+			expect(cleared.siteVersion).toBe(installedSiteVersion);
 			expect(cleared.surfaces?.raw.decode).toBe(1);
-			expect(cleared.surfaces?.raw.values.every((v) => v === 0)).toBe(true);
 			expect(cleared.surfaces?.ret.decode).toBe(1);
-			expect(cleared.surfaces?.ret.values.every((v) => v === 0)).toBe(true);
-			// Oversize site payloads fail closed across both channels.
-			const oversize = new Uint16Array(4 * iw * ih + 1);
-			receiver.installCausticNavigation({
-				irradiance: oversize,
-				exponent: 3,
-				surface: chartRaw,
-				returnSurface: chartReturn,
-			});
-			const rejected = receiver.inspectCausticNavigation()!;
-			expect(rejected.rawEnabled).toBe(false);
-			expect(rejected.returnEnabled).toBe(false);
-			expect(rejected.site.every((v) => v === 0)).toBe(true);
-			expect(rejected.surfaces?.raw.values.every((v) => v === 0)).toBe(true);
-			expect(rejected.surfaces?.ret.values.every((v) => v === 0)).toBe(true);
-			// Internal display retirement clears the banks and notifies the owner.
-			receiver.installCausticNavigation({
-				irradiance: packedSites,
-				exponent: 3,
-				surface: chartRaw,
-				returnSurface: chartReturn,
-			});
+			expect(cleared.surfaces?.version).toBe(installedSurfaceVersion);
+			expect(cleared.site.some((v) => v !== 0)).toBe(true);
+			expect(cleared.surfaces?.raw.values.subarray(0, rawValues.length)).toEqual(rawValues);
+			expect(cleared.surfaces?.ret.values.subarray(0, returnValues.length)).toEqual(
+				returnValues,
+			);
+			// Oversize site and non-finite scales fail closed across both channels
+			// before any mutation, so no texture uploads and both enables stay off.
+			const oversized = new Uint16Array(4 * iw * ih + 1);
+			expect(
+				receiver.installCausticNavigation({
+					irradiance: oversized,
+					exponent: 3,
+					surface: chartRaw,
+					returnSurface: chartReturn,
+				}),
+			).toBe(false);
+			const rejectedOversize = receiver.inspectCausticNavigation()!;
+			expect(rejectedOversize.rawEnabled).toBe(false);
+			expect(rejectedOversize.returnEnabled).toBe(false);
+			expect(rejectedOversize.siteVersion).toBe(installedSiteVersion);
+			expect(rejectedOversize.surfaces?.version).toBe(installedSurfaceVersion);
+			expect(
+				receiver.installCausticNavigation({
+					irradiance: packedSites,
+					exponent: Number.NaN,
+					surface: chartRaw,
+					returnSurface: chartReturn,
+				}),
+			).toBe(false);
+			expect(
+				receiver.installCausticNavigation({
+					irradiance: packedSites,
+					exponent: 3,
+					surface: { values: rawValues, decode: Number.NaN },
+					returnSurface: chartReturn,
+				}),
+			).toBe(false);
+			const rejectedScale = receiver.inspectCausticNavigation()!;
+			expect(rejectedScale.rawEnabled).toBe(false);
+			expect(rejectedScale.returnEnabled).toBe(false);
+			expect(rejectedScale.siteVersion).toBe(installedSiteVersion);
+			expect(rejectedScale.surfaces?.version).toBe(installedSurfaceVersion);
+			// Internal display retirement disables reads without uploading the
+			// caustic site atlas, and notifies the owner.
+			expect(
+				receiver.installCausticNavigation({
+					irradiance: packedSites,
+					exponent: 3,
+					surface: chartRaw,
+					returnSurface: chartReturn,
+				}),
+			).toBe(true);
+			const beforeDisplayRetire = receiver.inspectCausticNavigation()!;
 			receiver.installDisplay(null);
 			expect(notifications).toBe(1);
-			expect(receiver.inspectCausticNavigation()!.rawEnabled).toBe(false);
-			expect(receiver.inspectCausticNavigation()!.site.every((v) => v === 0)).toBe(true);
-			receiver.installCausticNavigation({
-				irradiance: packedSites,
-				exponent: 3,
-				surface: chartRaw,
-			});
-			expect(receiver.inspectCausticNavigation()!.rawEnabled).toBe(true);
-			expect(receiver.inspectCausticNavigation()!.returnEnabled).toBe(false);
+			const afterDisplayRetire = receiver.inspectCausticNavigation()!;
+			expect(afterDisplayRetire.rawEnabled).toBe(false);
+			expect(afterDisplayRetire.returnEnabled).toBe(false);
+			expect(afterDisplayRetire.siteVersion).toBe(beforeDisplayRetire.siteVersion);
+			// Raw-only install keeps the return channel off; detach/forget retire
+			// without uploading caustic bytes.
+			expect(
+				receiver.installCausticNavigation({
+					irradiance: packedSites,
+					exponent: 3,
+					surface: chartRaw,
+				}),
+			).toBe(true);
+			const rawOnly = receiver.inspectCausticNavigation()!;
+			expect(rawOnly.rawEnabled).toBe(true);
+			expect(rawOnly.returnEnabled).toBe(false);
 			receiver.detach();
 			expect(notifications).toBe(2);
-			expect(receiver.inspectCausticNavigation()!.rawEnabled).toBe(false);
+			const afterDetach = receiver.inspectCausticNavigation()!;
+			expect(afterDetach.rawEnabled).toBe(false);
+			expect(afterDetach.siteVersion).toBe(rawOnly.siteVersion);
 			receiver.forget();
 			expect(notifications).toBe(3);
 			stopNotifications();

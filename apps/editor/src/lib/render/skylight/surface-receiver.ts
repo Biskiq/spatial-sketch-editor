@@ -60,6 +60,19 @@ export type SurfacePublication = {
 	objects: ReadonlyMap<Object3D, number>;
 };
 
+export type CausticNavigationLight = {
+	readonly raw?: SurfaceLight | null;
+	readonly ret?: SurfaceLight | null;
+};
+
+/** Validate one caustic chart bank before any receiver state is mutated. */
+function validSurfaceLight(light: SurfaceLight | null | undefined, capacity: number): boolean {
+	if (light === null || light === undefined) return true;
+	if (!light || !(light.values instanceof Uint16Array)) return false;
+	if (!Number.isFinite(light.decode) || light.decode <= 0) return false;
+	return light.values.length <= capacity;
+}
+
 type ChartTextures = {
 	readonly range: Node<'vec3'>;
 	/** One row per chart: its frame, then its cuts from `CHART_CUT_COLUMN`. */
@@ -328,31 +341,50 @@ export function createSurfaceReceiver() {
 			storage.values.needsUpdate = true;
 		},
 		/**
+		 * Validate both chart navigation banks without mutating receiver state.
+		 * The owner calls this before changing its own site bank so installation is
+		 * all-or-nothing.
+		 */
+		validateCausticNavigation(light: CausticNavigationLight | null): boolean {
+			if (storage === null) return false;
+			return (
+				validSurfaceLight(light?.raw ?? null, storage.causticRaw.length) &&
+				validSurfaceLight(light?.ret ?? null, storage.causticReturn.length)
+			);
+		},
+		/**
 		 * G4 Stage 6b WS2 · chart navigation banks. `raw` is local incident Q
 		 * irradiance (shaded once by the material's direct response); `ret` is the
-		 * already-reflected return radiance (added directly). `null` clears both.
+		 * already-reflected return radiance (added directly). `null` withdraws both
+		 * without uploading texture bytes. Returns false when the bank is invalid
+		 * and leaves both channels unchanged for the owner to fail closed.
 		 */
-		installCausticNavigation(
-			light: { readonly raw?: SurfaceLight | null; readonly ret?: SurfaceLight | null } | null,
-		) {
-			if (storage === null) return;
-			const set = (
-				bank: 'causticRaw' | 'causticReturn',
-				value: SurfaceLight | null | undefined,
-			) => {
-				const target = storage![bank];
-				if (value && value.values.length <= target.length) {
+		installCausticNavigation(light: CausticNavigationLight | null): boolean {
+			if (storage === null) return false;
+			const raw = light?.raw ?? null;
+			const ret = light?.ret ?? null;
+			if (
+				!validSurfaceLight(raw, storage.causticRaw.length) ||
+				!validSurfaceLight(ret, storage.causticReturn.length)
+			) {
+				return false;
+			}
+			const set = (bank: 'causticRaw' | 'causticReturn', value: SurfaceLight | null) => {
+				if (value) {
+					const target = storage![bank];
 					target.fill(0);
 					target.set(value.values);
 					banks[bank].decode.value = value.decode;
 				} else {
-					target.fill(0);
 					banks[bank].decode.value = 1;
 				}
 			};
-			set('causticRaw', light?.raw ?? null);
-			set('causticReturn', light?.ret ?? null);
-			storage.values.needsUpdate = true;
+			set('causticRaw', raw);
+			set('causticReturn', ret);
+			// Only upload when new chart values were written; a withdraw or decode
+			// reset changes uniforms alone.
+			if (raw !== null || ret !== null) storage.values.needsUpdate = true;
+			return true;
 		},
 		/** Read-only inspection snapshot for tests and qualification evidence. */
 		inspectCausticNavigation() {
@@ -368,6 +400,7 @@ export function createSurfaceReceiver() {
 					decode: banks.causticReturn.decode.value,
 					values: storage.causticReturn.slice(),
 				},
+				version: storage.values.version,
 			};
 		},
 		/** Bytes of one allocated bank (direct, display, correction or caustic). */

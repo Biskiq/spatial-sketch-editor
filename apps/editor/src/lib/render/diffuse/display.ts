@@ -511,10 +511,16 @@ export async function gatherDisplay(
 	// Pack exactly as LF6 does (bounce.ts integrateSites / integrateCharts).
 	for (const rgb of sky) peak = Math.max(peak, ...rgb);
 	const exponent = radianceExponent(peak);
-	const packed = packBank(siteValues, chartValues, request.sites.length, request.charts, exponent);
+	const packed = await packBank(
+		siteValues,
+		chartValues,
+		request.sites.length,
+		request.charts,
+		exponent,
+	);
 	const irradiance = packed.irradiance;
 	const surface = packed.surface;
-	const direct = packDirectBank(
+	const direct = await packDirectBank(
 		settled.sources.length > 0,
 		siteDirect,
 		chartDirect,
