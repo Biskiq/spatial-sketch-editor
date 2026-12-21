@@ -136,7 +136,7 @@ function makeField(
 			roots: 64,
 			gainFactor: options.gainFactor ?? 1,
 			totalFluxBase,
-			totalFluxReconstructed: [...totalFluxBase],
+			totalFluxReconstructed: totalFluxBase.map((value) => value * (options.gainFactor ?? 1)),
 			conservationRelativeError: [0.01, 0.01, 0.01],
 			bandwidthRadiusMByCell: Object.fromEntries(cellIds.map((id) => [id, 0.25])),
 		};
@@ -288,10 +288,134 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		expect(cell.perSource.sun!.valuesBase).toBe(built.field.cells.c1!.perSource.sun!.valuesBase);
 		expect(cell.perSource.sun!.gainFactor).toBe(1);
 		expect(recombined.field.sources.sun!.gainFactor).toBe(1);
+		expect(built.field.sources.sun!.totalFluxReconstructed).toEqual([1, 2, 3]);
+		expect(recombined.field.sources.sun!.totalFluxReconstructed).toEqual([2, 4, 6]);
 		store.releaseAll();
 	});
 
-	it('classifies scalar, zero, chromaticity, source-set and residual gains fail-closed', () => {
+	it('keys and invalidates point, rect, profile, cone, shadow, cloud and stored-gain transport inputs', () => {
+		const capacity = createOpticalCapacity({ gpu: 8 * MiB, cpu: 8 * MiB });
+		const store = createCausticRelightableStore(capacity);
+		const mixed = (): DiffuseSources => ({
+			sky: null,
+			key: 'mixed',
+			lights: [
+				{ kind: 'distant', key: 'sun', direction: [1, 0, 0], irradiance: [4, 4, 4] },
+				{
+					kind: 'point',
+					key: 'lamp',
+					position: [0, 1, 2],
+					intensity: [10, 10, 10],
+					decay: 2,
+					range: 5,
+					shadow: true,
+					cone: { axis: [0, -1, 0], cosOuter: 0.7, cosInner: 0.9 },
+					profile: {
+						table: {} as never,
+						peak: 1,
+						digest: 'IES-A',
+						integral: 2,
+						axes: [
+							[1, 0, 0],
+							[0, 1, 0],
+							[0, 0, 1],
+						] as never,
+					},
+				},
+				{
+					kind: 'rect',
+					key: 'panel',
+					radiance: [3, 3, 3],
+					shadow: true,
+					emitter: { kind: 'rect', center: [0, 2, 0], u: [1, 0, 0], v: [0, 0, 1] },
+				},
+			],
+		});
+		const base = mixed();
+		const context = contextOf(base, { topK: 3 });
+		const built = makeField(
+			{ sun: [4, 4, 4], lamp: [10, 10, 10], panel: [3, 3, 3] },
+			{ c1: { sun: [1, 1, 1], lamp: [2, 2, 2], panel: [1, 1, 1] } },
+		);
+		const retained = store.retain({
+			context,
+			field: built.field,
+			sourcesInOrder: ['sun', 'lamp', 'panel'],
+			statistics: built.statistics,
+			reconstruction: built.reconstruction,
+			recomputeCostMs: 1,
+		});
+		if (!retained.ok) throw new Error(retained.reason);
+		const keyChanged = (mutate: (sources: DiffuseSources) => void) => {
+			const next = mixed();
+			mutate(next);
+			return contextOf(next, { topK: 3 }).transportKey !== context.transportKey;
+		};
+		const classify = (mutate: (sources: DiffuseSources) => void) => {
+			const next = mixed();
+			mutate(next);
+			return classifyRetainedGains(retained.entry, contextOf(next, { topK: 3 }).sources);
+		};
+		const lamp = (s: DiffuseSources) =>
+			s.lights[1] as unknown as {
+				position: number[];
+				intensity: number[];
+				cone: { cosOuter: number };
+				profile: { digest: string };
+				shadow: boolean;
+				decay: number;
+				range: number;
+				storedGain: number;
+			};
+		const panel = (s: DiffuseSources) =>
+			s.lights[2] as unknown as {
+				radiance: number[];
+				shadow: boolean;
+				storedGain: number;
+				emitter: { center: number[] };
+			};
+		// Position, cone, profile, shadow, decay, range and stored gain invalidate.
+		expect(keyChanged((s) => (lamp(s).position = [1, 1, 2]))).toBe(true);
+		expect(keyChanged((s) => (lamp(s).cone.cosOuter = 0.65))).toBe(true);
+		expect(keyChanged((s) => (lamp(s).profile.digest = 'IES-B'))).toBe(true);
+		expect(keyChanged((s) => (lamp(s).shadow = false))).toBe(true);
+		expect(keyChanged((s) => (lamp(s).decay = 1))).toBe(true);
+		expect(keyChanged((s) => (lamp(s).range = 8))).toBe(true);
+		expect(keyChanged((s) => (lamp(s).storedGain = 2))).toBe(true);
+		expect(classify((s) => (lamp(s).storedGain = 2))).toEqual({
+			ok: false,
+			reason: 'source-transport-changed',
+		});
+		// Rect center, axes and shadow invalidate; radiance stays gain-only.
+		expect(keyChanged((s) => (panel(s).emitter.center = [0.5, 2, 0]))).toBe(true);
+		expect(keyChanged((s) => (panel(s).shadow = false))).toBe(true);
+		expect(keyChanged((s) => (panel(s).storedGain = 2))).toBe(true);
+		expect(classify((s) => (panel(s).radiance = [6, 6, 6]))).toEqual({
+			ok: true,
+			gains: { sun: 1, lamp: 1, panel: 2 },
+		});
+		expect(classify((s) => (lamp(s).intensity = [20, 20, 20]))).toEqual({
+			ok: true,
+			gains: { sun: 1, lamp: 2, panel: 1 },
+		});
+		expect(classify((s) => (lamp(s).intensity = [0, 0, 0]))).toEqual({
+			ok: true,
+			gains: { sun: 1, lamp: 0, panel: 1 },
+		});
+		// Cloud weather aligned with the sun changes only that distant descriptor.
+		const clouded = mixed();
+		(clouded as { sky: unknown }).sky = {
+			field: { weather: { bodies: [{ direction: [1, 0, 0] }] } },
+		};
+		expect(contextOf(clouded, { topK: 3 }).transportKey).not.toBe(context.transportKey);
+		expect(classifyRetainedGains(retained.entry, contextOf(clouded, { topK: 3 }).sources)).toEqual({
+			ok: false,
+			reason: 'source-transport-changed',
+		});
+		store.releaseAll();
+	});
+
+	it('classifies scalar, zero, chromaticity, source-set and residual gains fail-closed', async () => {
 		const capacity = createOpticalCapacity({ gpu: 8 * MiB, cpu: 8 * MiB });
 		const store = createCausticRelightableStore(capacity);
 		const sources = sourcesOf({ sun: [10, 10, 10], moon: [2, 2, 2] });
@@ -343,7 +467,17 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		expect(
 			classifyRetainedGains(retained.entry, contextOf(sourcesOf({ sun: [25, 25, 25], moon: [2, 2, 2] })).sources),
 		).toEqual({ ok: true, gains: { sun: 2.5, moon: 1 } });
-		// Zeroing a residual source cannot be folded out without replay.
+		// A within-tolerance residual change is normalised to exact gain 1 so
+		// classification and recombination cannot disagree.
+		const tinyResidual = classifyRetainedGains(
+			retained.entry,
+			contextOf(sourcesOf({ sun: [10, 10, 10], moon: [2, 2.0000005, 2] })).sources,
+		);
+		expect(tinyResidual).toEqual({ ok: true, gains: { sun: 1, moon: 1 } });
+		if (tinyResidual.ok) {
+			expect(await recombineRetainedField(retained.entry, tinyResidual.gains)).toMatchObject({ ok: true });
+		}
+		// Zeroing or editing a residual source beyond tolerance replays.
 		expect(
 			classifyRetainedGains(retained.entry, contextOf(sourcesOf({ sun: [10, 10, 10], moon: [0, 0, 0] })).sources),
 		).toEqual({ ok: false, reason: 'residual-source-gain-edit' });
@@ -698,6 +832,26 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		expect(store.releaseAll()).toBe(0);
 		expect(store.stats().entries).toBe(1);
 		store.detachGeneration('gen-a');
+		expect(store.stats().entries).toBe(0);
+		expect(capacity.stats().leases).toBe(0);
+		expect(capacity.stats().cacheCount).toBe(0);
+
+		// A producer-style pin survives release-all (snapshot install) until the
+		// handoff unpins it, then releases with no residual lease.
+		const handoff = store.retain({
+			context,
+			field: built.field,
+			sourcesInOrder: ['sun'],
+			statistics: built.statistics,
+			reconstruction: built.reconstruction,
+			recomputeCostMs: 5,
+		});
+		if (!handoff.ok) throw new Error(handoff.reason);
+		expect(store.pinEntry('missing')).toBe(false);
+		expect(store.pinEntry(handoff.entry.id)).toBe(true);
+		expect(store.releaseAll()).toBe(0);
+		expect(store.stats().entries).toBe(1);
+		store.unpinEntry(handoff.entry.id);
 		expect(store.stats().entries).toBe(0);
 		expect(capacity.stats().leases).toBe(0);
 		expect(capacity.stats().cacheCount).toBe(0);

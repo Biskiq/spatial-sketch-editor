@@ -32,11 +32,7 @@ import type {
 	ReconstructedReceiverCell,
 	ReconstructedReceiverField,
 } from './receiver-reconstruction';
-import type {
-	CausticLifecycleRelightReport,
-	CausticReconstructionReport,
-	CausticVariabilityReport,
-} from './caustic-producer';
+import type { CausticReconstructionReport, CausticVariabilityReport } from './caustic-producer';
 import type { CausticRoute } from './lifecycle-dependencies';
 
 export const DEFAULT_RELIGHT_TOP_K = 4;
@@ -470,6 +466,9 @@ export function classifyRetainedGains(
 		if (residual.has(sourceId)) {
 			if (Math.abs(gain - 1) > CHROMA_RELATIVE_TOLERANCE)
 				return { ok: false, reason: 'residual-source-gain-edit' };
+			// Residual sums have no per-source channel; a within-tolerance residual
+			// gain is classified as exactly 1 so recombination cannot disagree.
+			gain = 1;
 		}
 		gains[sourceId] = gain;
 	}
@@ -553,10 +552,6 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 
 	return {
 		stats,
-		/** Entry ids currently live (test/evidence inspection only). */
-		entryIds(): string[] {
-			return [...state.entries.keys()];
-		},
 		/**
 		 * Observe the transport key before early admission exits. Releases every
 		 * unpinned entry whose key no longer matches; entries referenced by a live
@@ -840,8 +835,29 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			return { ok: true, entry };
 		},
 		/**
+		 * Pin a live retained entry across the producer→install handoff so the
+		 * generation can attach before the entry becomes evictable. Returns false
+		 * when the entry is no longer live; the caller must then charge the full
+		 * field in the generation (no shared-byte deduction).
+		 */
+		pinEntry(entryId: string): boolean {
+			const entry = state.entries.get(entryId);
+			if (!entry || !entry.live || !entry.lease || entry.lease.released()) return false;
+			entry.pinCount += 1;
+			return true;
+		},
+		unpinEntry(entryId: string): void {
+			const entry = state.entries.get(entryId);
+			if (!entry) return;
+			entry.pinCount = Math.max(0, entry.pinCount - 1);
+			if (entry.pinCount === 0 && entry.generationIds.size === 0 && entry.id !== state.activeEntryId) {
+				releaseEntry(state, entry, 'release');
+			}
+		},
+		/**
 		 * Bind a live generation to a retained entry so the shared arrays stay
 		 * charged by the entry and cannot be evicted while the generation lives.
+		 * The caller must hold a pin across this call and install.
 		 */
 		attachGeneration(entryId: string, generationId: string): boolean {
 			const entry = state.entries.get(entryId);
@@ -991,7 +1007,7 @@ export async function recombineRetainedField(
 			gainFactor: stored.gainFactor * factor,
 			totalFluxBase: stored.totalFluxBase,
 			totalFluxReconstructed: Object.freeze(
-				stored.totalFluxBase.map((value) => value * factor),
+				stored.totalFluxBase.map((value) => value * stored.gainFactor * factor),
 			),
 			conservationRelativeError: stored.conservationRelativeError,
 			bandwidthRadiusMByCell: Object.freeze(bandwidthRadiusMByCell),
@@ -1024,20 +1040,3 @@ export async function recombineRetainedField(
 	}) as ReconstructedReceiverField;
 	return { ok: true, field, minCombinedValue };
 }
-
-export type RelightReportInput = {
-	readonly mode: CausticLifecycleRelightReport['mode'];
-	readonly outcome: CausticLifecycleRelightReport['outcome'];
-	readonly transportFingerprint: string | null;
-	readonly topK: number;
-	readonly retainedChannels: readonly string[];
-	readonly residualSources: readonly string[];
-	readonly retainedBytes: number;
-	readonly retainedFieldBytes: number;
-	readonly retainedEntryId: string | null;
-	readonly gains: Readonly<Record<string, number>>;
-	readonly statisticsRecomputed: boolean;
-	readonly forwardSkipped: boolean;
-	readonly missReason: string | null;
-	readonly retainedMomentBytes: number;
-};

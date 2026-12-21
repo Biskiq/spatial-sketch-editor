@@ -434,8 +434,23 @@ export function createSceneHost(
 				// same-epoch updates, detaches old first on epoch changes, and keeps
 				// the committed generation charged in `committed-optical` after
 				// produceCaustic's scratch lease releases.
+				// Hold the retained entry across the admission→install→attach handoff.
+				// If it is no longer live, the candidate must charge the full field
+				// (clear the shared-byte deduction) instead of borrowing a dead lease.
+				const retentionId = produced.candidate.retentionId;
+				const retentionPinned =
+					retentionId !== undefined && relightStore.pinEntry(retentionId);
+				if (retentionId !== undefined && !retentionPinned) {
+					const {
+						retentionId: _detachedRetentionId,
+						retainedFieldBytes: _detachedSharedBytes,
+						...fullCandidate
+					} = produced.candidate;
+					produced = { ...produced, candidate: fullCandidate };
+				}
 				const installed = generations.installAtomic(produced, epoch, { capacity });
 				if (!installed.ok) {
+					if (retentionPinned && retentionId !== undefined) relightStore.unpinEntry(retentionId);
 					outcome = {
 						status: 'withheld',
 						epoch: produced.epoch,
@@ -453,9 +468,29 @@ export function createSceneHost(
 				const descriptor = installed.descriptor;
 				// Attach the live generation to the retained entry (shares the charged
 				// per-source arrays; the entry cannot be evicted until it releases).
-				const retentionId = produced.candidate.retentionId;
-				if (retentionId !== undefined)
-					relightStore.attachGeneration(retentionId, descriptor.generationId);
+				if (retentionPinned && retentionId !== undefined) {
+					const attached = relightStore.attachGeneration(retentionId, descriptor.generationId);
+					relightStore.unpinEntry(retentionId);
+					if (!attached) {
+						generations.release(descriptor.generationId, 'retention-attachment-lost');
+						outcome = {
+							status: 'withheld',
+							epoch: produced.epoch,
+							sourcesKey: produced.sourcesKey,
+							reason: 'retention-attachment-lost',
+							report: {
+								...produced.report,
+								labels: [
+									...produced.report.labels,
+									'relight-retention-attachment-lost',
+								].sort(),
+								detail: 'retained entry was not live at generation attachment',
+							},
+						};
+						emit(context, { outcome }, true);
+						return;
+					}
+				}
 				if (context.signal.aborted || token.stopped || !scene.current(epoch)) {
 					generations.release(descriptor.generationId, 'delivery-obsolete');
 					return;

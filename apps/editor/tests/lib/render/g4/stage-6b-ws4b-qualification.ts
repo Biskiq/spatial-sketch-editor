@@ -39,6 +39,24 @@ type RelightReport = Published['report']['lifecycle']['relight'];
 const MiB = 1024 * 1024;
 const round = (value: number, digits = 6) => Number(value.toPrecision(digits));
 
+// Two-sided 95% Student-t critical values by degrees of freedom; df above 30
+// uses the conservative df=30 value.
+const T95_BY_DF: readonly number[] = [
+	0, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+	2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08,
+	2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045, 2.042,
+];
+
+function welchStudentT(seA: number, nA: number, seB: number, nB: number) {
+	const va = seA * seA;
+	const vb = seB * seB;
+	const termA = nA > 1 ? (va * va) / (nA - 1) : 0;
+	const termB = nB > 1 ? (vb * vb) / (nB - 1) : 0;
+	const rawDf = termA + termB > 0 ? ((va + vb) * (va + vb)) / (termA + termB) : 30;
+	const dfFloor = Math.max(1, Math.min(30, Math.floor(rawDf)));
+	return { df: round(rawDf, 3), tCritical95: T95_BY_DF[dfFloor]! };
+}
+
 function assert(condition: unknown, message: string): asserts condition {
 	if (!condition) throw new Error(`WS4b qualification failed: ${message}`);
 }
@@ -905,9 +923,11 @@ async function latencyCompare() {
 }
 
 async function equivalence() {
+	// Eight independent replicates satisfy the §5.5 minimum for both the retained
+	// production trace and the cold reference; total roots match 4 × 512.
 	const budget: CausticJob['budget'] = {
-		replicates: 4,
-		rootsPerReplicate: 512,
+		replicates: 8,
+		rootsPerReplicate: 256,
 		cellSizeM: 0.25,
 		maxLeaves: 512,
 		relightTopK: 4,
@@ -980,121 +1000,190 @@ async function equivalence() {
 			),
 		);
 
-		// Independent cold full trace with different sampling seeds (source key changed).
-		const coldFixture = await sourceFixture(2, 'ws4b-equiv-cold');
-		setDistantRgb(coldFixture, 'moon', [5, 5, 5], 'cold');
-		const coldCapacity = createOpticalCapacity({ gpu: 32 * MiB, cpu: 32 * MiB });
-		try {
-			const coldTrace = await runProducer({
-				fixture: coldFixture,
-				capacity: coldCapacity,
-				id: 3,
-				budget,
-				route: 'studio-no-d1',
-			});
-			assert(coldTrace.outcome.status === 'published', 'equivalence cold published');
-			const cold = coldTrace.outcome;
-			assert(cold.report.variability, 'equivalence cold variability');
-			const coldVariability = cold.report.variability;
-			const relitSe = relitVariability.meanFlux * relitVariability.meanFluxRelativeSe;
-			const coldSe = coldVariability.meanFlux * coldVariability.meanFluxRelativeSe;
-			const combinedSe = Math.hypot(relitSe, coldSe);
-			const meanFluxDifference = Math.abs(coldVariability.meanFlux - relitVariability.meanFlux);
-			const meanFluxZ = meanFluxDifference / Math.max(combinedSe, 1e-12);
-			const perSource = (['sun', 'moon'] as const).map((sourceId) => {
-				const a = relitVariability.perSource[sourceId]!;
-				const b = coldVariability.perSource[sourceId]!;
-				const se = Math.hypot(a.standardError, b.standardError);
-				const diff = Math.abs(a.flux - b.flux);
-				return {
-					sourceId,
-					relitFlux: round(a.flux, 6),
-					coldFlux: round(b.flux, 6),
-					relitStandardError: round(a.standardError, 6),
-					coldStandardError: round(b.standardError, 6),
-					z: round(diff / Math.max(se, 1e-12), 4),
-				};
-			});
-			for (const row of perSource) {
-				assert(row.z <= 4, `equivalence per-source z ${row.sourceId} <= 4`);
+		// Independent cold full traces with fresh seeds (8 randomisations) for a
+		// two-sided 95% Welch Student-t comparison against the recombined result.
+		const coldRunCount = 8;
+		const coldRuns: {
+			readonly meanFlux: number;
+			readonly meanWallMs: number;
+			readonly roots: number;
+			readonly fieldFlux: number;
+			readonly incident: number;
+			readonly perSource: Readonly<Record<string, { readonly flux: number; readonly standardError: number }>>;
+		}[] = [];
+		for (let run = 0; run < coldRunCount; run++) {
+			const coldFixture = await sourceFixture(2, `ws4b-equiv-cold-${run}`);
+			setDistantRgb(coldFixture, 'moon', [5, 5, 5], `cold-${run}`);
+			const coldCapacity = createOpticalCapacity({ gpu: 32 * MiB, cpu: 32 * MiB });
+			try {
+				const coldTrace = await runProducer({
+					fixture: coldFixture,
+					capacity: coldCapacity,
+					id: 10 + run,
+					budget,
+					route: 'studio-no-d1',
+				});
+				assert(coldTrace.outcome.status === 'published', `equivalence cold ${run} published`);
+				const cold = coldTrace.outcome;
+				assert(cold.report.variability, `equivalence cold ${run} variability`);
+				const variability = cold.report.variability;
+				coldRuns.push({
+					meanFlux: variability.meanFlux,
+					meanWallMs: coldTrace.wallMs,
+					roots: cold.report.roots,
+					fieldFlux: fieldLuminanceFlux(cold.candidate.field),
+					incident: patchesLuminanceSum(cold.candidate.readback),
+					perSource: Object.fromEntries(
+						Object.entries(variability.perSource).map(([id, value]) => [id, { ...value }]),
+					),
+				});
+			} finally {
+				releaseFixture(coldFixture);
 			}
-			assert(meanFluxZ <= 4, 'equivalence mean flux z <= 4');
-			const relitFieldFlux = fieldLuminanceFlux(relit.candidate.field);
-			const coldFieldFlux = fieldLuminanceFlux(cold.candidate.field);
-			const fieldFluxDifference = Math.abs(coldFieldFlux - relitFieldFlux);
-			const fieldFluxWithinFourSe = fieldFluxDifference <= 4 * combinedSe + 1e-9;
-			assert(fieldFluxWithinFourSe, 'equivalence field luminance flux within 4 combined SE');
-			const relitIncident = patchesLuminanceSum(relit.candidate.readback);
-			const coldIncident = patchesLuminanceSum(cold.candidate.readback);
-			const incidentDifference = Math.abs(coldIncident - relitIncident);
-			// Patch-projected incident luminance is a correlated linear functional of
-			// the same samples; retained moments give domain-integral intervals, not
-			// independent per-patch intervals. Compare its relative difference against
-			// the same relative 4-SE envelope as the integrated flux.
-			const combinedRelativeSe =
-				combinedSe /
-				Math.max((relitVariability.meanFlux + coldVariability.meanFlux) / 2, 1e-12);
-			const incidentRelativeDifference =
-				incidentDifference / Math.max((relitIncident + coldIncident) / 2, 1e-12);
-			const incidentRelativeZ =
-				incidentRelativeDifference / Math.max(combinedRelativeSe, 1e-12);
-			const incidentWithinFourSe = incidentRelativeZ <= 4;
-			assert(incidentWithinFourSe, 'equivalence incident patch luminance within relative 4 combined SE');
-
-			assert(
-				arithmetic.maxRelative < 1e-12,
-				'equivalence arithmetic field parity within 1e-12',
+		}
+		const mean = (values: readonly number[]) =>
+			values.reduce((sum, value) => sum + value, 0) / Math.max(values.length, 1);
+		const sampleSd = (values: readonly number[], center: number) =>
+			Math.sqrt(
+				values.reduce((sum, value) => sum + (value - center) ** 2, 0) /
+					Math.max(values.length - 1, 1),
 			);
+		const relitSe = relitVariability.meanFlux * relitVariability.meanFluxRelativeSe;
+		const retainedReplicates = relitVariability.replicates;
+		const coldMeanFlux = mean(coldRuns.map((row) => row.meanFlux));
+		const coldMeanFluxSd = sampleSd(
+			coldRuns.map((row) => row.meanFlux),
+			coldMeanFlux,
+		);
+		const coldMeanFluxSe = coldMeanFluxSd / Math.sqrt(coldRunCount);
+		const combinedSe = Math.hypot(relitSe, coldMeanFluxSe);
+		const meanFluxDifference = Math.abs(coldMeanFlux - relitVariability.meanFlux);
+		const meanFluxT = meanFluxDifference / Math.max(combinedSe, 1e-12);
+		const fluxT = welchStudentT(relitSe, retainedReplicates, coldMeanFluxSe, coldRunCount);
+		const meanFluxWithin95 = meanFluxT <= fluxT.tCritical95;
+		assert(
+			meanFluxWithin95,
+			`equivalence mean flux within 95% Student-t (t=${round(meanFluxT, 4)} critical=${fluxT.tCritical95})`,
+		);
+		const perSource = (['sun', 'moon'] as const).map((sourceId) => {
+			const a = relitVariability.perSource[sourceId]!;
+			const coldSeries = coldRuns.map((row) => row.perSource[sourceId]!.flux);
+			const coldMean = mean(coldSeries);
+			const coldSeMean = sampleSd(coldSeries, coldMean) / Math.sqrt(coldRunCount);
+			const se = Math.hypot(a.standardError, coldSeMean);
+			const diff = Math.abs(a.flux - coldMean);
+			const tStatistic = diff / Math.max(se, 1e-12);
+			const tTest = welchStudentT(
+				a.standardError,
+				retainedReplicates,
+				coldSeMean,
+				coldRunCount,
+			);
+			const within95 = tStatistic <= tTest.tCritical95;
 			assert(
-				variabilityMaxRelativeError < 1e-12,
-				'equivalence statistics recomputation exact within 1e-12',
+				within95,
+				`equivalence per-source ${sourceId} within 95% Student-t (t=${round(tStatistic, 4)} critical=${tTest.tCritical95})`,
 			);
 			return {
-				budget,
-				baseRetention: reportSummary(base),
-				gainRelight: reportSummary(relit),
-				exactArithmetic: {
-					maxAbsError: arithmetic.maxAbs,
-					maxRelativeError: arithmetic.maxRelative,
-					variabilityMaxRelativeError,
-				},
-				statisticsRecomputed: relight.statisticsRecomputed,
-				coldRetrace: {
-					wallMs: round(coldTrace.wallMs, 4),
-					rootsForwarded: cold.report.roots,
-					forwardMs: round(cold.report.timingsMs.forward ?? 0, 4),
-					reconstructionMs: round(cold.report.timingsMs.reconstruction ?? 0, 4),
-					meanFlux: round(coldVariability.meanFlux, 6),
-					meanFluxRelativeSe: round(coldVariability.meanFluxRelativeSe, 6),
-				},
-				relit: {
-					meanFlux: round(relitVariability.meanFlux, 6),
-					meanFluxRelativeSe: round(relitVariability.meanFluxRelativeSe, 6),
-				},
-				combinedSe: round(combinedSe, 6),
-				meanFluxZ: round(meanFluxZ, 4),
-				meanFluxWithinFourSe: meanFluxZ <= 4,
-				perSource,
-				fieldLuminanceFlux: {
-					relit: round(relitFieldFlux, 6),
-					cold: round(coldFieldFlux, 6),
-					difference: round(fieldFluxDifference, 6),
-					withinFourSe: fieldFluxWithinFourSe,
-				},
-				incidentPatchLuminance: {
-					relit: round(relitIncident, 6),
-					cold: round(coldIncident, 6),
-					difference: round(incidentDifference, 6),
-					relativeDifference: round(incidentRelativeDifference, 6),
-					relativeZ: round(incidentRelativeZ, 4),
-					withinFourSe: incidentWithinFourSe,
-				},
-				statisticalMethod:
-					'Independent full traces use fresh source-key seeds; integrated flux and field luminance flux are bounded absolutely by 4 × sqrt(SE_relit² + SE_cold²). Per-cell differences are not treated as independent or exact. Patch-projected incident luminance is a correlated functional of the same samples; it is compared with the same relative 4-SE envelope and is not an independent interval.',
+				sourceId,
+				relitFlux: round(a.flux, 6),
+				coldMeanFlux: round(coldMean, 6),
+				coldMeanStandardError: round(coldSeMean, 6),
+				relitStandardError: round(a.standardError, 6),
+				difference: round(diff, 6),
+				tStatistic: round(tStatistic, 4),
+				df: tTest.df,
+				tCritical95: tTest.tCritical95,
+				within95Ci: within95,
 			};
-		} finally {
-			releaseFixture(coldFixture);
-		}
+		});
+		const relitFieldFlux = fieldLuminanceFlux(relit.candidate.field);
+		const coldFieldFlux = mean(coldRuns.map((row) => row.fieldFlux));
+		const fieldFluxDifference = Math.abs(coldFieldFlux - relitFieldFlux);
+		const fieldFluxWithin95 = fieldFluxDifference <= fluxT.tCritical95 * combinedSe + 1e-9;
+		assert(fieldFluxWithin95, 'equivalence field luminance flux within 95% Student-t half-width');
+		const relitIncident = patchesLuminanceSum(relit.candidate.readback);
+		const coldIncident = mean(coldRuns.map((row) => row.incident));
+		const incidentDifference = Math.abs(coldIncident - relitIncident);
+		// Patch-projected incident luminance is a correlated linear functional of
+		// the same samples; retained moments give domain-integral intervals, not
+		// independent per-patch intervals. Compare its relative difference against
+		// the same relative 95% t half-width as the integrated flux.
+		const combinedRelativeSe =
+			combinedSe / Math.max((relitVariability.meanFlux + coldMeanFlux) / 2, 1e-12);
+		const incidentRelativeDifference =
+			incidentDifference / Math.max((relitIncident + coldIncident) / 2, 1e-12);
+		const incidentRelativeT =
+			incidentRelativeDifference / Math.max(combinedRelativeSe, 1e-12);
+		const incidentWithin95 = incidentRelativeT <= fluxT.tCritical95;
+		assert(incidentWithin95, 'equivalence incident patch luminance within relative 95% Student-t');
+
+		assert(
+			arithmetic.maxRelative < 1e-12,
+			'equivalence arithmetic field parity within 1e-12',
+		);
+		assert(
+			variabilityMaxRelativeError < 1e-12,
+			'equivalence statistics recomputation exact within 1e-12',
+		);
+		return {
+			budget,
+			baseRetention: reportSummary(base),
+			gainRelight: reportSummary(relit),
+			exactArithmetic: {
+				maxAbsError: arithmetic.maxAbs,
+				maxRelativeError: arithmetic.maxRelative,
+				variabilityMaxRelativeError,
+			},
+			statisticsRecomputed: relight.statisticsRecomputed,
+			coldRetrace: {
+				runs: coldRunCount,
+				rootsForwardedPerRun: coldRuns[0]!.roots,
+				meanWallMs: round(mean(coldRuns.map((row) => row.meanWallMs)), 4),
+				meanFlux: round(coldMeanFlux, 6),
+				meanFluxSampleSd: round(coldMeanFluxSd, 6),
+				meanFluxStandardError: round(coldMeanFluxSe, 6),
+				meanFluxRelativeSe: round(coldMeanFluxSe / Math.max(coldMeanFlux, 1e-12), 6),
+				perSourceMeans: Object.fromEntries(
+					(['sun', 'moon'] as const).map((id) => [
+						id,
+						round(mean(coldRuns.map((row) => row.perSource[id]!.flux)), 6),
+					]),
+				),
+			},
+			relit: {
+				meanFlux: round(relitVariability.meanFlux, 6),
+				meanFluxRelativeSe: round(relitVariability.meanFluxRelativeSe, 6),
+				standardError: round(relitSe, 6),
+			},
+			combinedSe: round(combinedSe, 6),
+			studentT: {
+				method:
+					'Two-sided 95% Welch Student-t; retained trace variance from n=8 replicates, cold reference from n=8 independent end-to-end randomisations',
+				df: fluxT.df,
+				tCritical95: fluxT.tCritical95,
+				meanFluxDifference: round(meanFluxDifference, 6),
+				meanFluxTStatistic: round(meanFluxT, 4),
+				meanFluxWithin95Ci: meanFluxWithin95,
+			},
+			perSource,
+			fieldLuminanceFlux: {
+				relit: round(relitFieldFlux, 6),
+				cold: round(coldFieldFlux, 6),
+				difference: round(fieldFluxDifference, 6),
+				within95Ci: fieldFluxWithin95,
+			},
+			incidentPatchLuminance: {
+				relit: round(relitIncident, 6),
+				cold: round(coldIncident, 6),
+				difference: round(incidentDifference, 6),
+				relativeDifference: round(incidentRelativeDifference, 6),
+				relativeTStatistic: round(incidentRelativeT, 4),
+				within95Ci: incidentWithin95,
+			},
+			statisticalMethod:
+				'Eight independent cold full traces use fresh source-key seeds; mean flux and per-source flux are tested with a two-sided 95% Welch Student-t interval using the retained-trace SE (8 replicates) and the cold-ensemble mean SE (8 independent runs). Per-cell differences are not treated as independent or exact. Patch-projected incident luminance is a correlated functional of the same samples; it is compared with the relative 95% t half-width of the integrated flux and is not an independent per-patch interval.',
+		};
 	} finally {
 		releaseFixture(fixture, store);
 	}
@@ -1304,9 +1393,11 @@ export async function runStage6bWs4bQualification(outDir?: string) {
 			equivalenceExactMaxRelativeError: equivalenceResult.exactArithmetic.maxRelativeError,
 			equivalenceVariabilityMaxRelativeError:
 				equivalenceResult.exactArithmetic.variabilityMaxRelativeError,
-			equivalenceMeanFluxZ: equivalenceResult.meanFluxZ,
-			equivalenceFieldFluxWithinFourSe: equivalenceResult.fieldLuminanceFlux.withinFourSe,
-			equivalenceIncidentFluxWithinFourSe: equivalenceResult.incidentPatchLuminance.withinFourSe,
+			equivalenceMeanFluxT: equivalenceResult.studentT.meanFluxTStatistic,
+			equivalenceMeanFluxTCritical95: equivalenceResult.studentT.tCritical95,
+			equivalenceMeanFluxWithin95Ci: equivalenceResult.studentT.meanFluxWithin95Ci,
+			equivalenceFieldFluxWithin95Ci: equivalenceResult.fieldLuminanceFlux.within95Ci,
+			equivalenceIncidentFluxWithin95Ci: equivalenceResult.incidentPatchLuminance.within95Ci,
 			sourceCountRows: sourceCurve.length,
 			sourceCountRetainedBytesRange: [
 				Math.min(...sourceCurve.map((row) => row.retainedBytes)),
