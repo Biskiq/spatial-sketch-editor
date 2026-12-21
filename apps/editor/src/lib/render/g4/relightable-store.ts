@@ -1,0 +1,1141 @@
+/**
+ * G4 Stage 6b WS4b · relightable retention and source recombination.
+ *
+ * Retains the smallest representation needed to recombine gain-only edits
+ * without retracing optical transport:
+ * - per-source unprojected linear `valuesBase` entries for the top-K sources,
+ *   referenced by identity from the captured field (never copied);
+ * - one residual sum-values bucket per cell for the remaining sources (a
+ *   folded contribution; a gain edit to a residual source replays transport);
+ * - per-source domain-integral moment summaries (flux vector + covariance
+ *   full matrix) sufficient to recompute the accepted variability report
+ *   exactly under gain scaling.
+ *
+ * Entry admission, eviction, pinning and release all run through the shared
+ * WS5 `OpticalCapacity` (residency class `reproducible-cache`, owner
+ * `g4-relightable-retention`). There is no second pool or scheduler.
+ *
+ * Invalidation boundary: the transport key holds everything that changes
+ * optical transport (epoch, receiver geometry, route, shading, fog budget
+ * sampling, cloud weather, per-source kind/identity/geometry/shadow/profile
+ * and stored gain) and excludes only source radiometry. Radiometry is
+ * classified after lookup: zero → hidden gain 0; proportional → scalar gain;
+ * non-proportional chromaticity → replay; any residual-source gain edit →
+ * replay.
+ */
+import type { DiffuseSources } from '../diffuse/types';
+import type { SurfaceShading } from '../optics/types';
+import type { CapacityTimelineLease, OpticalCapacity } from '../optics/capacity';
+import type { AdmittedForwardSource } from './forward-source-admission';
+import { plainDataAccountedBytes } from './receiver-coverage';
+import type {
+	ReconstructedCellSource,
+	ReconstructedReceiverCell,
+	ReconstructedReceiverField,
+} from './receiver-reconstruction';
+import type { CausticReconstructionReport, CausticVariabilityReport } from './caustic-producer';
+import type { CausticRoute } from './lifecycle-dependencies';
+
+export const DEFAULT_RELIGHT_TOP_K = 4;
+export const RELIGHT_RETENTION_OWNER = 'g4-relightable-retention';
+
+/** Relative tolerance for accepting changed radiometry as proportional (same chromaticity). */
+const CHROMA_RELATIVE_TOLERANCE = 1e-6;
+const CHROMA_ABSOLUTE_TOLERANCE = 1e-12;
+
+export type RelightableSourceDescriptor = {
+	readonly sourceId: string;
+	readonly kind: 'distant' | 'point' | 'rect';
+	/** Linear radiometry: irradiance / intensity / radiance, excluded from the transport key. */
+	readonly radiometry: readonly [number, number, number];
+	/**
+	 * Canonical transport-only signature (identity, geometry, shadow, profile,
+	 * cloud participation, stored gain). Radiometry is intentionally absent.
+	 */
+	readonly transportSignature: string;
+};
+
+export type RelightTransportContext = {
+	readonly transportKey: string;
+	readonly fingerprint: string;
+	readonly epochKey: string;
+	readonly geometryKey: string;
+	readonly route: CausticRoute;
+	readonly shadingDigest: string;
+	readonly fogDigest: string;
+	readonly skyWeatherDigest: string;
+	readonly replicates: number;
+	readonly rootsPerReplicate: number;
+	readonly maxBounces: number;
+	readonly topK: number;
+	readonly sources: readonly RelightableSourceDescriptor[];
+	/** Source ids in job order (admitted source order before gain edits). */
+	readonly sourceIdsInOrder: readonly string[];
+};
+
+/** Per-source domain-integral moments retained for exact gain-scaled statistics. */
+export type RetainedSourceMoment = {
+	readonly sourceId: string;
+	readonly roots: number;
+	readonly baseGain: number;
+	/** Summed across domains: Σ_D ∫_D L_base dA, linear RGB. */
+	readonly integratedFluxBase: readonly [number, number, number];
+	/** Summed across domains: covariance full matrix (symmetric 3×3), or null if omitted. */
+	readonly integratedCovarianceBase: readonly (readonly number[])[] | null;
+	readonly covarianceEstimator: string | null;
+	readonly covarianceSamplingLaw: string | null;
+};
+
+/**
+ * Public immutable view of one retained relight entry. All per-source entries
+ * and shared arrays are references into the captured field, not copies.
+ */
+export type RetainedRelightEntry = {
+	readonly id: string;
+	readonly transportKey: string;
+	readonly fingerprint: string;
+	readonly epochKey: string;
+	readonly geometryKey: string;
+	readonly topK: number;
+	readonly retainedChannels: readonly string[];
+	readonly residualSources: readonly string[];
+	readonly orderedSourceIds: readonly string[];
+	readonly baseSources: Readonly<Record<string, RelightableSourceDescriptor>>;
+	readonly retainedBytes: number;
+	readonly retainedFieldBytes: number;
+	readonly recomputeCostMs: number;
+	readonly replicates: number;
+	readonly rootsPerReplicate: number;
+	readonly dimension: number;
+	readonly cellIds: readonly string[];
+	readonly cellEntriesBySource: Readonly<
+		Record<string, Readonly<Record<string, ReconstructedCellSource>>>
+	>;
+	readonly residualValuesByCell: Readonly<Record<string, readonly number[]>> | null;
+	readonly coveredAreaByCell: Readonly<Record<string, number>>;
+	readonly fieldTemplate: {
+		readonly status: ReconstructedReceiverField['status'];
+		readonly method: ReconstructedReceiverField['method'];
+		readonly effectiveMethodBySource: Readonly<Record<string, string>>;
+		readonly basisKey: string;
+		readonly channelSignedness: readonly boolean[];
+		readonly channelUnits: readonly string[];
+		readonly collapsedHistoryFraction: number;
+		readonly omittedMassBound: number;
+		readonly diagnostics: ReconstructedReceiverField['diagnostics'];
+	};
+	readonly baseSourceSummaries: Readonly<
+		Record<
+			string,
+			{
+				readonly baseGain: number;
+				readonly gainFactor: number;
+				readonly roots: number;
+				readonly totalFluxBase: readonly number[];
+				readonly conservationRelativeError: readonly number[];
+			}
+		>
+	>;
+	readonly statistics: readonly RetainedSourceMoment[];
+	readonly reconstruction: CausticReconstructionReport;
+};
+
+export type RelightLookupResult =
+	| {
+			readonly hit: true;
+			readonly entry: RetainedRelightEntry;
+			readonly gains: Readonly<Record<string, number>>;
+	  }
+	| { readonly hit: false; readonly reason: string };
+
+export type RelightableStoreStats = {
+	readonly entries: number;
+	readonly currentKeyFingerprint: string | null;
+	readonly activeEntryId: string | null;
+	readonly retainedBytes: number;
+	readonly hits: number;
+	readonly misses: number;
+	readonly stores: number;
+	readonly evictions: number;
+	readonly capacityRefusals: number;
+	readonly invalidations: number;
+	readonly releases: number;
+	readonly lastMissReason: string | null;
+	readonly lastGainClassification: readonly (readonly [string, number])[] | null;
+};
+
+type InternalEntry = Omit<RetainedRelightEntry, 'recomputeCostMs'> & {
+	recomputeCostMs: number;
+	live: boolean;
+	pinCount: number;
+	readonly generationIds: Set<string>;
+	lease: CapacityTimelineLease | null;
+	readonly cacheId: string;
+	readonly retainedGraph: object;
+	readonly retainedGraphBytes: number;
+};
+
+type StoreState = {
+	readonly capacity: OpticalCapacity;
+	readonly entries: Map<string, InternalEntry>;
+	currentKey: string | null;
+	activeEntryId: string | null;
+	serial: number;
+	hits: number;
+	misses: number;
+	stores: number;
+	evictions: number;
+	capacityRefusals: number;
+	invalidations: number;
+	releases: number;
+	lastMissReason: string | null;
+	lastGainClassification: [string, number][] | null;
+};
+
+function mixHash(a: number, b: number, value: string): readonly [number, number] {
+	let ha = a;
+	let hb = b;
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		ha = Math.imul(ha ^ code, 0x01000193) >>> 0;
+		hb = Math.imul(hb ^ code, 0x85ebca6b) >>> 0;
+	}
+	return [ha, hb];
+}
+
+function digestString(value: string): string {
+	const [a, b] = mixHash(0x811c9dc5, 0x9e3779b9, value);
+	return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function stableJson(value: unknown): string {
+	if (value === null || value === undefined) return 'null';
+	if (typeof value !== 'object') return JSON.stringify(value);
+	if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+	const record = value as Record<string, unknown>;
+	const keys = Object.keys(record).sort();
+	return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`;
+}
+
+const num = (value: number): string =>
+	Number.isFinite(value) ? value.toPrecision(12) : String(value);
+const vec = (value: readonly number[]): string => value.map(num).join(',');
+
+function storedGainOf(light: object): number {
+	const raw = (light as { readonly storedGain?: unknown }).storedGain;
+	return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : 1;
+}
+
+/**
+ * Transport-only source descriptors. Mirrors `causticSourceCandidates`: all
+ * lights participate (even zero radiometry, which is a gain-0 view of a
+ * retained base source); sky is untransported except for cloud weather.
+ */
+export function relightSourceDescriptors(sources: DiffuseSources): RelightableSourceDescriptor[] {
+	const weatherBodies = sources.sky?.field.weather?.bodies ?? [];
+	const descriptors: RelightableSourceDescriptor[] = [];
+	for (const light of sources.lights) {
+		const storedGain = storedGainOf(light);
+		if (light.kind === 'distant') {
+			const cloud = weatherBodies.some(
+				(body) =>
+					body.direction[0] * light.direction[0] +
+						body.direction[1] * light.direction[1] +
+						body.direction[2] * light.direction[2] >
+					0.999999,
+			);
+			descriptors.push({
+				sourceId: light.key,
+				kind: 'distant',
+				radiometry: [light.irradiance[0], light.irradiance[1], light.irradiance[2]],
+				transportSignature: `distant|${light.key}|dir:${vec(light.direction)}|cloud:${cloud ? 1 : 0}|g:${num(storedGain)}`,
+			});
+		} else if (light.kind === 'point') {
+			const profile = light.profile
+				? `profile:${light.profile.digest}:${num(light.profile.peak)}:${num(light.profile.integral)}:${vec(light.profile.axes[0])}:${vec(light.profile.axes[1])}:${vec(light.profile.axes[2])}`
+				: 'profile:none';
+			const cone = light.cone
+				? `cone:${vec(light.cone.axis)}:${num(light.cone.cosOuter)}:${num(light.cone.cosInner)}`
+				: 'cone:none';
+			descriptors.push({
+				sourceId: light.key,
+				kind: 'point',
+				radiometry: [light.intensity[0], light.intensity[1], light.intensity[2]],
+				transportSignature: `point|${light.key}|pos:${vec(light.position)}|decay:${num(light.decay ?? 2)}|range:${num(light.range ?? 0)}|shadow:${light.shadow !== false ? 1 : 0}|${cone}|${profile}|g:${num(storedGain)}`,
+			});
+		} else {
+			const e = light.emitter;
+			descriptors.push({
+				sourceId: light.key,
+				kind: 'rect',
+				radiometry: [light.radiance[0], light.radiance[1], light.radiance[2]],
+				transportSignature: `rect|${light.key}|center:${vec(e.center)}|u:${vec(e.u)}|v:${vec(e.v)}|shadow:${light.shadow !== false ? 1 : 0}|g:${num(storedGain)}`,
+			});
+		}
+	}
+	return descriptors;
+}
+
+/**
+ * Transport-only source descriptors derived directly from the admitted forward
+ * sources produced by `admitForwardSources`. Ensures the relight transport key
+ * and gain classification agree exactly with source admission (withheld emitters,
+ * duplicate sourceIds and normalized shadow defaults).
+ */
+export function relightSourceDescriptorsFromAdmitted(
+	admitted: readonly AdmittedForwardSource[],
+): RelightableSourceDescriptor[] {
+	const descriptors: RelightableSourceDescriptor[] = [];
+	for (const source of admitted) {
+		if (source.kind === 'distant') {
+			descriptors.push({
+				sourceId: source.sourceId,
+				kind: 'distant',
+				radiometry: [source.irradiance[0], source.irradiance[1], source.irradiance[2]],
+				transportSignature: `distant|${source.sourceId}|dir:${vec(source.cone.direction)}|cloud:${source.cloud ? 1 : 0}|g:${num(source.storedGain)}`,
+			});
+		} else if (source.kind === 'point') {
+			const light = source.light;
+			const profile = light.profile
+				? `profile:${light.profile.digest}:${num(light.profile.peak)}:${num(light.profile.integral)}:${vec(light.profile.axes[0])}:${vec(light.profile.axes[1])}:${vec(light.profile.axes[2])}`
+				: 'profile:none';
+			const cone = light.cone
+				? `cone:${vec(light.cone.axis)}:${num(light.cone.cosOuter)}:${num(light.cone.cosInner)}`
+				: 'cone:none';
+			descriptors.push({
+				sourceId: source.sourceId,
+				kind: 'point',
+				radiometry: [light.intensity[0], light.intensity[1], light.intensity[2]],
+				transportSignature: `point|${source.sourceId}|pos:${vec(light.position)}|decay:${num(light.decay ?? 2)}|range:${num(light.range ?? 0)}|shadow:${source.shadow ? 1 : 0}|${cone}|${profile}|g:${num(source.storedGain)}`,
+			});
+		} else if (source.kind === 'rect') {
+			const e = source.emitter;
+			descriptors.push({
+				sourceId: source.sourceId,
+				kind: 'rect',
+				radiometry: [source.radiance[0], source.radiance[1], source.radiance[2]],
+				transportSignature: `rect|${source.sourceId}|center:${vec(e.center)}|u:${vec(e.u)}|v:${vec(e.v)}|shadow:${source.shadow ? 1 : 0}|g:${num(source.storedGain)}`,
+			});
+		}
+	}
+	return descriptors;
+}
+
+export function relightShadingDigest(
+	shading: ReadonlyMap<string, SurfaceShading> | readonly (readonly [string, SurfaceShading])[],
+): string {
+	const entries =
+		shading instanceof Map
+			? [...shading.entries()]
+			: (shading as readonly (readonly [string, SurfaceShading])[]).map(
+					([id, value]) => [id, value] as const,
+				);
+	const sorted = [...entries].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+	return digestString(stableJson(sorted));
+}
+
+export function relightFogDigest(fog: unknown): string {
+	return digestString(stableJson(fog ?? null));
+}
+
+export function buildRelightTransportContext(input: {
+	readonly epochKey: string;
+	readonly geometryKey: string;
+	readonly route: CausticRoute;
+	readonly shading: ReadonlyMap<string, SurfaceShading>;
+	readonly fog?: unknown;
+	readonly sky?: DiffuseSources['sky'];
+	readonly replicates: number;
+	readonly rootsPerReplicate: number;
+	readonly maxBounces: number;
+	readonly topK: number;
+	readonly sources: DiffuseSources;
+	readonly admittedSources?: readonly AdmittedForwardSource[];
+}): RelightTransportContext {
+	const sources = input.admittedSources
+		? relightSourceDescriptorsFromAdmitted(input.admittedSources)
+		: relightSourceDescriptors(input.sources);
+	const shadingDigest = relightShadingDigest(input.shading);
+	const fogDigest = relightFogDigest(input.fog);
+	const skyWeatherDigest = digestString(stableJson(input.sky?.field.weather ?? null));
+	const sortedSources = [...sources].sort((a, b) =>
+		a.sourceId < b.sourceId
+			? -1
+			: a.sourceId > b.sourceId
+				? 1
+				: a.transportSignature < b.transportSignature
+					? -1
+					: a.transportSignature > b.transportSignature
+						? 1
+						: 0,
+	);
+	// `rootsPerReplicate` is a minimum-quality request, not a transport change:
+	// a retained field sampled at 4096 roots is a valid (more precise) estimator
+	// for a progressive first-valid stage requesting 512 roots. It is matched
+	// in `acquire` (`entry.rootsPerReplicate >= request`), so progressive stages
+	// reuse a settled retained entry instead of retracing. A request above the
+	// retained roots misses with `insufficient-retained-roots` and replays.
+	const transportKey = JSON.stringify([
+		'g4-relightable-transport/v2',
+		input.epochKey,
+		input.geometryKey,
+		input.route,
+		shadingDigest,
+		fogDigest,
+		skyWeatherDigest,
+		input.replicates,
+		input.maxBounces,
+		input.topK,
+		sortedSources.map((source) => [source.sourceId, source.kind, source.transportSignature]),
+	]);
+	return {
+		transportKey,
+		fingerprint: digestString(transportKey),
+		epochKey: input.epochKey,
+		geometryKey: input.geometryKey,
+		route: input.route,
+		shadingDigest,
+		fogDigest,
+		skyWeatherDigest,
+		replicates: input.replicates,
+		rootsPerReplicate: input.rootsPerReplicate,
+		maxBounces: input.maxBounces,
+		topK: input.topK,
+		sources,
+		sourceIdsInOrder: sources.map((source) => source.sourceId),
+	};
+}
+
+const luma = (value: readonly number[]): number =>
+	0.2126 * (value[0] ?? 0) + 0.7152 * (value[1] ?? 0) + 0.0722 * (value[2] ?? 0);
+
+const LUMA_WEIGHTS: readonly [number, number, number] = [0.2126, 0.7152, 0.0722];
+
+/**
+ * Exact gain-scaled variability report from retained moment summaries.
+ * Flux scales by `g`; variance scales by `g²`; the standard error and the
+ * replicate relative SD follow from the same moment formulas used at capture.
+ * Cross-domain covariance remains `omitted` as accepted by WS6-measure/5c.
+ */
+export function variabilityFromRetainedStatistics(
+	statistics: readonly RetainedSourceMoment[],
+	design: { readonly replicates: number; readonly rootsPerReplicate: number },
+	gains: Readonly<Record<string, number>> = {},
+): CausticVariabilityReport | null {
+	const perSource: Record<string, { flux: number; standardError: number }> = {};
+	for (const stat of statistics) {
+		// Classified gains are relative multipliers against the retained capture
+		// (base radiometry → 1), not absolute user gains. Scaling retained moments
+		// by that factor is exact independently of the sampling `baseGain`.
+		const factor = gains[stat.sourceId] ?? 1;
+		if (!Number.isFinite(factor) || factor < 0) return null;
+		const flux = factor * luma(stat.integratedFluxBase);
+		let variance = 0;
+		if (stat.integratedCovarianceBase) {
+			const matrix = stat.integratedCovarianceBase;
+			for (let i = 0; i < 3; i++)
+				for (let j = 0; j < 3; j++)
+					variance += LUMA_WEIGHTS[i]! * LUMA_WEIGHTS[j]! * (matrix[i]?.[j] ?? 0) * factor * factor;
+		}
+		perSource[stat.sourceId] = {
+			flux,
+			standardError: Math.sqrt(Math.max(0, variance)),
+		};
+	}
+	const meanFlux = Object.values(perSource).reduce((sum, entry) => sum + entry.flux, 0);
+	const se = Math.sqrt(
+		Object.values(perSource).reduce((sum, entry) => sum + entry.standardError ** 2, 0),
+	);
+	const relativeSe = meanFlux > 0 ? se / meanFlux : 0;
+	return {
+		replicates: design.replicates,
+		rootsPerReplicate: design.rootsPerReplicate,
+		perSource,
+		meanFlux,
+		meanFluxRelativeSe: relativeSe,
+		singleReplicateRelativeSd: relativeSe * Math.sqrt(design.replicates),
+		crossDomainCovariance: 'omitted',
+	};
+}
+
+/**
+ * Classify current source radiometry against the retained base.
+ * Returns gains relative to the retained base (base radiometry → 1).
+ * Fails closed with an explicit replay reason whenever transport reuse would
+ * be mathematically wrong.
+ */
+export function classifyRetainedGains(
+	entry: Pick<RetainedRelightEntry, 'baseSources' | 'residualSources'>,
+	sources: readonly RelightableSourceDescriptor[],
+):
+	| { readonly ok: true; readonly gains: Record<string, number> }
+	| { readonly ok: false; readonly reason: string } {
+	const current = new Map<string, RelightableSourceDescriptor>();
+	for (const source of sources) {
+		if (!current.has(source.sourceId)) current.set(source.sourceId, source);
+	}
+	const expectedIds = Object.keys(entry.baseSources);
+	if (current.size !== expectedIds.length) return { ok: false, reason: 'source-set-changed' };
+	const residual = new Set(entry.residualSources);
+	const gains: Record<string, number> = {};
+	for (const sourceId of expectedIds) {
+		const base = entry.baseSources[sourceId]!;
+		const candidate = current.get(sourceId);
+		if (!candidate) return { ok: false, reason: 'source-set-changed' };
+		if (candidate.kind !== base.kind || candidate.transportSignature !== base.transportSignature)
+			return { ok: false, reason: 'source-transport-changed' };
+		const baseRgb = base.radiometry;
+		const nextRgb = candidate.radiometry;
+		if (!baseRgb.every(Number.isFinite)) return { ok: false, reason: 'retained-base-invalid' };
+		if (!nextRgb.every(Number.isFinite)) return { ok: false, reason: 'invalid-radiometry' };
+		const basePeak = Math.max(Math.abs(baseRgb[0]), Math.abs(baseRgb[1]), Math.abs(baseRgb[2]));
+		const nextPeak = Math.max(Math.abs(nextRgb[0]), Math.abs(nextRgb[1]), Math.abs(nextRgb[2]));
+		let gain: number;
+		if (basePeak === 0) {
+			if (nextPeak === 0) {
+				// Zero-at-capture source that remains zero contributes 0 unchanged;
+				// residual sources stay at relative gain 1 so other channels can reuse.
+				gain = residual.has(sourceId) ? 1 : 0;
+			} else {
+				// Zero-at-capture source has no sampled transport or chromaticity;
+				// reactivating it to positive radiometry must replay transport.
+				return { ok: false, reason: 'zero-base-reactivated' };
+			}
+		} else if (nextPeak === 0) {
+			gain = 0;
+		} else {
+			let axis = 0;
+			for (let c = 1; c < 3; c++) if (Math.abs(baseRgb[c]!) > Math.abs(baseRgb[axis]!)) axis = c;
+			gain = nextRgb[axis]! / baseRgb[axis]!;
+			if (!(Number.isFinite(gain) && gain > 0))
+				return { ok: false, reason: 'chromaticity-changed' };
+			const magnitude = Math.max(1, nextPeak, Math.abs(gain) * basePeak);
+			for (let c = 0; c < 3; c++) {
+				const expected = gain * baseRgb[c]!;
+				const tolerance =
+					CHROMA_ABSOLUTE_TOLERANCE +
+					CHROMA_RELATIVE_TOLERANCE * Math.max(magnitude, Math.abs(expected));
+				if (Math.abs(nextRgb[c]! - expected) > tolerance)
+					return { ok: false, reason: 'chromaticity-changed' };
+			}
+		}
+		if (residual.has(sourceId)) {
+			if (Math.abs(gain - 1) > CHROMA_RELATIVE_TOLERANCE)
+				return { ok: false, reason: 'residual-source-gain-edit' };
+			// Residual sums have no per-source channel; a within-tolerance residual
+			// gain is classified as exactly 1 so recombination cannot disagree.
+			gain = 1;
+		}
+		gains[sourceId] = gain;
+	}
+	return { ok: true, gains };
+}
+
+function releaseEntry(
+	state: StoreState,
+	entry: InternalEntry,
+	reason: 'invalidate' | 'evict' | 'release',
+): void {
+	if (!entry.live) return;
+	entry.live = false;
+	state.entries.delete(entry.id);
+	if (state.activeEntryId === entry.id) state.activeEntryId = null;
+	state.capacity.unregisterCache(entry.cacheId);
+	if (entry.lease && !entry.lease.released()) entry.lease.release();
+	entry.lease = null;
+	if (reason === 'invalidate') state.invalidations += 1;
+	if (reason === 'evict') state.evictions += 1;
+	state.releases += 1;
+}
+
+/** Release cached entries that are no longer pinned by a live generation. */
+function releaseUnpinned(
+	state: StoreState,
+	filter: (entry: InternalEntry) => boolean,
+	reason: 'invalidate' | 'evict' | 'release',
+): number {
+	let count = 0;
+	for (const entry of [...state.entries.values()]) {
+		if (!entry.live) continue;
+		if (entry.pinCount > 0 || entry.generationIds.size > 0) continue;
+		if (!filter(entry)) continue;
+		releaseEntry(state, entry, reason);
+		count += 1;
+	}
+	return count;
+}
+
+const PAIR_WRAPPER_BYTES = plainDataAccountedBytes([null, null]);
+
+/**
+ * Exact shared-byte overlap between a candidate `field` and a retained entry's
+ * accounted `retainedGraph`, via inclusion-exclusion on `plainDataAccountedBytes`.
+ * Guarantees `(fieldBytes - shared) + entry.retainedBytes === unionBytes + 256`:
+ * only objects, arrays and strings genuinely shared by identity/value with the
+ * pinned retained entry are deducted from the generation's residency charge.
+ */
+function exactSharedFieldBytes(
+	field: ReconstructedReceiverField,
+	retainedGraph: object,
+	retainedGraphBytes: number,
+): number {
+	const fieldBytes = plainDataAccountedBytes(field);
+	const unionBytes = plainDataAccountedBytes([field, retainedGraph]) - PAIR_WRAPPER_BYTES;
+	return Math.max(0, Math.min(fieldBytes, fieldBytes + retainedGraphBytes - unionBytes));
+}
+
+export type CausticRelightableStore = ReturnType<typeof createCausticRelightableStore>;
+
+export function createCausticRelightableStore(capacity: OpticalCapacity) {
+	const state: StoreState = {
+		capacity,
+		entries: new Map(),
+		currentKey: null,
+		activeEntryId: null,
+		serial: 0,
+		hits: 0,
+		misses: 0,
+		stores: 0,
+		evictions: 0,
+		capacityRefusals: 0,
+		invalidations: 0,
+		releases: 0,
+		lastMissReason: null,
+		lastGainClassification: null,
+	};
+
+	const stats = (): RelightableStoreStats => {
+		let retainedBytes = 0;
+		for (const entry of state.entries.values()) {
+			const lease = entry.lease;
+			if (entry.live && lease && !lease.released()) retainedBytes += lease.bytes().cpu;
+		}
+		return {
+			entries: state.entries.size,
+			currentKeyFingerprint: state.currentKey ? digestString(state.currentKey) : null,
+			activeEntryId: state.activeEntryId,
+			retainedBytes,
+			hits: state.hits,
+			misses: state.misses,
+			stores: state.stores,
+			evictions: state.evictions,
+			capacityRefusals: state.capacityRefusals,
+			invalidations: state.invalidations,
+			releases: state.releases,
+			lastMissReason: state.lastMissReason,
+			lastGainClassification: state.lastGainClassification
+				? state.lastGainClassification.map(([id, gain]) => [id, gain] as const)
+				: null,
+		};
+	};
+
+	return {
+		stats,
+		/**
+		 * Observe the transport key before early admission exits. Releases every
+		 * unpinned entry whose key no longer matches; entries referenced by a live
+		 * generation remain pinned until that generation releases.
+		 */
+		invalidateStale(transportKey: string): void {
+			if (state.currentKey === transportKey) return;
+			state.currentKey = transportKey;
+			const active = state.activeEntryId ? state.entries.get(state.activeEntryId) : undefined;
+			if (active && active.transportKey !== transportKey) state.activeEntryId = null;
+			releaseUnpinned(state, (entry) => entry.transportKey !== transportKey, 'invalidate');
+		},
+		/**
+		 * Match the transport context and classify current radiometry gains.
+		 * On a hit the entry is pinned immediately for the caller's producer pass
+		 * and the caller must call `releaseHandle(entry.id)` when done.
+		 */
+		acquire(context: RelightTransportContext): RelightLookupResult {
+			if (state.currentKey !== context.transportKey) {
+				state.currentKey = context.transportKey;
+				releaseUnpinned(
+					state,
+					(entry) => entry.transportKey !== context.transportKey,
+					'invalidate',
+				);
+			}
+			const candidates = [...state.entries.values()]
+				.filter((entry) => entry.live && entry.transportKey === context.transportKey)
+				.sort(
+					(a, b) => (a.id === state.activeEntryId ? 0 : 1) - (b.id === state.activeEntryId ? 0 : 1),
+				);
+			let lastReason = 'transport-key-miss';
+			for (const entry of candidates) {
+				if (entry.rootsPerReplicate < context.rootsPerReplicate) {
+					if (lastReason === 'transport-key-miss') lastReason = 'insufficient-retained-roots';
+					continue;
+				}
+				const classified = classifyRetainedGains(entry, context.sources);
+				if (!classified.ok) {
+					lastReason = classified.reason;
+					continue;
+				}
+				entry.pinCount += 1;
+				state.activeEntryId = entry.id;
+				state.hits += 1;
+				state.lastGainClassification = Object.entries(classified.gains);
+				state.capacity.touchCache(entry.cacheId, entry.recomputeCostMs);
+				return { hit: true, entry, gains: classified.gains };
+			}
+			state.misses += 1;
+			state.lastMissReason = lastReason;
+			state.lastGainClassification = null;
+			return { hit: false, reason: lastReason };
+		},
+		releaseHandle(entryId: string): void {
+			const entry = state.entries.get(entryId);
+			if (!entry) return;
+			entry.pinCount = Math.max(0, entry.pinCount - 1);
+			if (
+				entry.pinCount === 0 &&
+				entry.generationIds.size === 0 &&
+				entry.id !== state.activeEntryId
+			) {
+				releaseEntry(state, entry, 'release');
+			}
+		},
+		/**
+		 * Retain one traced field. All per-source top-K entries are referenced
+		 * directly from `field` (no array copies); only residual sums and moment
+		 * summaries allocate new retained data. Capacity admission runs through
+		 * the shared WS5 timeline and registers the entry as an evictable cache.
+		 */
+		retain(input: {
+			readonly context: RelightTransportContext;
+			readonly field: ReconstructedReceiverField;
+			readonly sourcesInOrder: readonly string[];
+			readonly statistics: readonly RetainedSourceMoment[];
+			readonly reconstruction: CausticReconstructionReport;
+			readonly recomputeCostMs: number;
+		}):
+			| { readonly ok: true; readonly entry: RetainedRelightEntry }
+			| { readonly ok: false; readonly reason: string } {
+			const { context, field, sourcesInOrder, statistics, reconstruction } = input;
+			const density = field.dimension;
+			if (!Number.isInteger(density) || density <= 0)
+				return { ok: false, reason: 'invalid-field-dimension' };
+			const sourceIds = [...sourcesInOrder];
+			const baseSources: Record<string, RelightableSourceDescriptor> = {};
+			const orderedSources = context.sources;
+			for (const id of sourceIds) {
+				const descriptor = orderedSources.find((source) => source.sourceId === id);
+				if (!descriptor) return { ok: false, reason: 'missing-source-descriptor' };
+				if (baseSources[id]) return { ok: false, reason: 'duplicate-admitted-source-id' };
+				baseSources[id] = descriptor;
+			}
+			const momentById = new Map(statistics.map((stat) => [stat.sourceId, stat]));
+			for (const id of sourceIds)
+				if (!momentById.has(id)) return { ok: false, reason: 'missing-source-statistics' };
+			const statsNow = statistics.filter((stat) => baseSources[stat.sourceId] !== undefined);
+
+			// Rank by base flux contribution descending; deterministic tie by source id.
+			const ranked = [...sourceIds].sort((a, b) => {
+				const fluxA = luma(momentById.get(a)!.integratedFluxBase);
+				const fluxB = luma(momentById.get(b)!.integratedFluxBase);
+				if (fluxA !== fluxB) return fluxB > fluxA ? 1 : -1;
+				return a < b ? -1 : a > b ? 1 : 0;
+			});
+			const retainedChannels = ranked.slice(0, Math.max(1, context.topK));
+			const residualSources = ranked.slice(retainedChannels.length);
+
+			const cellEntriesBySource: Record<string, Record<string, ReconstructedCellSource>> = {};
+			const baseSourceSummaries: Record<
+				string,
+				{
+					readonly baseGain: number;
+					readonly gainFactor: number;
+					readonly roots: number;
+					readonly totalFluxBase: readonly number[];
+					readonly conservationRelativeError: readonly number[];
+				}
+			> = {};
+			for (const id of retainedChannels) {
+				const summary = field.sources[id];
+				if (!summary) return { ok: false, reason: 'missing-source-summary' };
+				const entries: Record<string, ReconstructedCellSource> = {};
+				for (const cellId of field.cellIds) {
+					const cell = field.cells[cellId];
+					const cellSource = cell?.perSource[id];
+					if (!cellSource) return { ok: false, reason: 'missing-per-source-channel' };
+					if (cellSource.valuesBase.length !== density)
+						return { ok: false, reason: 'channel-dimension-mismatch' };
+					entries[cellId] = cellSource;
+				}
+				cellEntriesBySource[id] = entries;
+				baseSourceSummaries[id] = {
+					baseGain: summary.baseGain,
+					gainFactor: summary.gainFactor,
+					roots: summary.roots,
+					totalFluxBase: summary.totalFluxBase,
+					conservationRelativeError: summary.conservationRelativeError,
+				};
+			}
+
+			// One folded residual bucket for sources beyond top-K.
+			const coveredAreaByCell: Record<string, number> = {};
+			let residualValuesByCell: Record<string, readonly number[]> | null = null;
+			if (residualSources.length > 0) {
+				const residual: Record<string, readonly number[]> = {};
+				let anyNonZero = false;
+				for (const cellId of field.cellIds) {
+					const cell = field.cells[cellId];
+					if (!cell) return { ok: false, reason: 'missing-field-cell' };
+					const sum = new Array<number>(density).fill(0);
+					for (const id of residualSources) {
+						const cellSource = cell.perSource[id];
+						if (!cellSource) return { ok: false, reason: 'missing-residual-channel' };
+						for (let c = 0; c < density; c++) sum[c] = sum[c]! + cellSource.valuesBase[c]!;
+					}
+					if (sum.some((value) => value !== 0)) anyNonZero = true;
+					residual[cellId] = Object.freeze(sum);
+				}
+				if (anyNonZero) residualValuesByCell = residual;
+			}
+			for (const cellId of field.cellIds) {
+				const cell = field.cells[cellId];
+				if (!cell) return { ok: false, reason: 'missing-field-cell' };
+				coveredAreaByCell[cellId] = cell.coveredAreaM2;
+			}
+
+			const effectiveBase: Record<string, string> = {};
+			for (const id of retainedChannels) {
+				const method = field.effectiveMethodBySource[id];
+				if (method !== undefined) effectiveBase[id] = method;
+			}
+			const diagnostics = field.diagnostics;
+			const fieldTemplate = {
+				status: field.status,
+				method: field.method,
+				effectiveMethodBySource: Object.freeze(effectiveBase),
+				basisKey: field.basisKey,
+				channelSignedness: field.channelSignedness,
+				channelUnits: field.channelUnits,
+				collapsedHistoryFraction: field.collapsedHistoryFraction,
+				omittedMassBound: field.omittedMassBound,
+				diagnostics: Object.freeze({
+					operatorFallbackSources: diagnostics.operatorFallbackSources,
+					maxResidual: diagnostics.maxResidual,
+					minPhysicalValue: diagnostics.minPhysicalValue,
+					negativePhysicalThreshold: diagnostics.negativePhysicalThreshold,
+					hasNegativePublishedTotal: diagnostics.hasNegativePublishedTotal,
+					maxInheritedCountFraction: diagnostics.maxInheritedCountFraction,
+				}),
+			} as const;
+
+			const retainedGraph = {
+				cellEntriesBySource,
+				baseSourceSummaries,
+				residualValuesByCell,
+				coveredAreaByCell,
+				fieldTemplate,
+				statistics: statsNow,
+				reconstruction,
+				baseSources,
+			};
+			const retainedGraphBytes = plainDataAccountedBytes(retainedGraph);
+			const chargedBytes = retainedGraphBytes + 256;
+			// Exact shared bytes between the captured `field` and `retainedGraph`.
+			const retainedFieldBytes = exactSharedFieldBytes(field, retainedGraph, retainedGraphBytes);
+
+			// Admission dry-runs eviction through the shared WS5 capacity, so idle
+			// entries can pay for the new one without destroying an existing cache
+			// entry when admission is refused. Entries referenced by a live
+			// generation stay pinned until it releases.
+			const admission = capacity.admitTimeline(RELIGHT_RETENTION_OWNER, [
+				{
+					name: 'retention',
+					bytes: { gpu: 0, cpu: chargedBytes },
+					residencyClass: 'reproducible-cache',
+				},
+			]);
+			if (!admission.ok) {
+				state.capacityRefusals += 1;
+				return { ok: false, reason: 'capacity-admission-refused' };
+			}
+			const id = `relight:${++state.serial}`;
+			const cacheId = `${RELIGHT_RETENTION_OWNER}:${id}`;
+			const entry: InternalEntry = {
+				id,
+				transportKey: context.transportKey,
+				fingerprint: context.fingerprint,
+				epochKey: context.epochKey,
+				geometryKey: context.geometryKey,
+				topK: context.topK,
+				retainedChannels,
+				residualSources,
+				orderedSourceIds: sourceIds,
+				baseSources,
+				retainedBytes: chargedBytes,
+				retainedFieldBytes,
+				recomputeCostMs: Math.max(0, input.recomputeCostMs),
+				replicates: context.replicates,
+				rootsPerReplicate: context.rootsPerReplicate,
+				dimension: density,
+				cellIds: field.cellIds,
+				cellEntriesBySource,
+				residualValuesByCell,
+				coveredAreaByCell,
+				fieldTemplate,
+				baseSourceSummaries,
+				statistics: statsNow,
+				reconstruction,
+				live: true,
+				pinCount: 0,
+				generationIds: new Set(),
+				lease: admission.lease,
+				cacheId,
+				retainedGraph,
+				retainedGraphBytes,
+			};
+			state.entries.set(id, entry);
+			state.currentKey = context.transportKey;
+			state.activeEntryId = id;
+			state.stores += 1;
+			state.lastGainClassification = sourceIds.map((sourceId) => [sourceId, 1] as const);
+			capacity.registerCache({
+				id: cacheId,
+				owner: RELIGHT_RETENTION_OWNER,
+				bytes: { gpu: 0, cpu: chargedBytes },
+				recomputeCostMs: entry.recomputeCostMs,
+				isPinned: () => entry.live && (entry.pinCount > 0 || entry.generationIds.size > 0),
+				evict: () => {
+					if (!entry.live) return;
+					// Capacity already removed this cache id from its registry.
+					entry.live = false;
+					state.entries.delete(entry.id);
+					if (state.activeEntryId === entry.id) state.activeEntryId = null;
+					if (entry.lease && !entry.lease.released()) entry.lease.release();
+					entry.lease = null;
+					state.evictions += 1;
+					state.releases += 1;
+				},
+			});
+			// Old idle entries are now stale: retain only the active cache.
+			releaseUnpinned(state, (candidate) => candidate.id !== id, 'release');
+			return { ok: true, entry };
+		},
+		/**
+		 * Exact shared-byte overlap between a specific `field` (captured or
+		 * recombined) and a live retained entry's accounted graph. Returns 0
+		 * when the entry is no longer live or leased.
+		 */
+		sharedFieldBytes(entryId: string, field: ReconstructedReceiverField): number {
+			const entry = state.entries.get(entryId);
+			if (!entry || !entry.live || !entry.lease || entry.lease.released()) return 0;
+			return exactSharedFieldBytes(field, entry.retainedGraph, entry.retainedGraphBytes);
+		},
+		/**
+		 * Pin a live retained entry across the producer→install handoff so the
+		 * generation can attach before the entry becomes evictable. Returns false
+		 * when the entry is no longer live; the caller must then charge the full
+		 * field in the generation (no shared-byte deduction).
+		 */
+		pinEntry(entryId: string): boolean {
+			const entry = state.entries.get(entryId);
+			if (!entry || !entry.live || !entry.lease || entry.lease.released()) return false;
+			entry.pinCount += 1;
+			return true;
+		},
+		unpinEntry(entryId: string): void {
+			const entry = state.entries.get(entryId);
+			if (!entry) return;
+			entry.pinCount = Math.max(0, entry.pinCount - 1);
+			if (
+				entry.pinCount === 0 &&
+				entry.generationIds.size === 0 &&
+				entry.id !== state.activeEntryId
+			) {
+				releaseEntry(state, entry, 'release');
+			}
+		},
+		/**
+		 * Bind a live generation to a retained entry so the shared arrays stay
+		 * charged by the entry and cannot be evicted while the generation lives.
+		 * The caller must hold a pin across this call and install.
+		 */
+		attachGeneration(entryId: string, generationId: string): boolean {
+			const entry = state.entries.get(entryId);
+			if (!entry || !entry.live) return false;
+			entry.generationIds.add(generationId);
+			return true;
+		},
+		/**
+		 * Detach a released generation. An old entry left behind by a transport
+		 * change is released once its last generation reference goes away.
+		 */
+		detachGeneration(generationId: string): void {
+			for (const entry of [...state.entries.values()]) {
+				if (!entry.generationIds.delete(generationId)) continue;
+				if (
+					entry.generationIds.size === 0 &&
+					entry.pinCount === 0 &&
+					entry.id !== state.activeEntryId &&
+					entry.live
+				)
+					releaseEntry(state, entry, 'release');
+			}
+		},
+		/** Release every retained entry (snapshot install, worker dispose). */
+		releaseAll(): number {
+			let count = 0;
+			for (const entry of [...state.entries.values()]) {
+				if (!entry.live) continue;
+				if (entry.generationIds.size > 0 || entry.pinCount > 0) {
+					// Keep pinned entries until their producer/generation releases; mark
+					// them inactive so detach releases them after the last reference.
+					if (state.activeEntryId === entry.id) state.activeEntryId = null;
+					continue;
+				}
+				releaseEntry(state, entry, 'release');
+				count += 1;
+			}
+			state.activeEntryId = null;
+			return count;
+		},
+		/** Last-used recompute cost updated from a measured trace. */
+		updateRecomputeCost(entryId: string, recomputeCostMs: number): void {
+			const entry = state.entries.get(entryId);
+			if (!entry || !Number.isFinite(recomputeCostMs)) return;
+			entry.recomputeCostMs = Math.max(0, recomputeCostMs);
+			capacity.touchCache(entry.cacheId, entry.recomputeCostMs);
+		},
+	} as const;
+}
+
+export type RecombineRetainedResult =
+	| {
+			readonly ok: true;
+			readonly field: ReconstructedReceiverField;
+			readonly minCombinedValue: number;
+	  }
+	| { readonly ok: false; readonly reason: string };
+
+/**
+ * Recombine a retained field for the classified gains. Transport is not
+ * re-run and no per-source base arrays are copied; only the new combined
+ * values, per-source wrappers (reused at gain 1), and summary records are
+ * allocated. Signed linear values are preserved; material response stays in
+ * the RHS/readback stage and is applied once.
+ */
+export async function recombineRetainedField(
+	entry: RetainedRelightEntry,
+	gains: Readonly<Record<string, number>>,
+	options: {
+		readonly shouldStop?: () => boolean;
+		readonly yieldQuantum?: () => Promise<void>;
+		readonly yieldEvery?: number;
+	} = {},
+): Promise<RecombineRetainedResult> {
+	const factors = new Map<string, number>();
+	for (const id of entry.orderedSourceIds) {
+		const gain = gains[id];
+		if (gain === undefined) return { ok: false, reason: 'missing-gain' };
+		// Relative multiplier against the retained capture: valuesBase already
+		// includes the frozen reconstruction factor at capture gain, so no second
+		// division by `baseGain` is permitted.
+		if (!Number.isFinite(gain) || gain < 0) return { ok: false, reason: 'invalid-gain' };
+		factors.set(id, gain);
+	}
+	for (const id of entry.residualSources) {
+		const factor = factors.get(id) ?? 0;
+		if (factor !== 1) return { ok: false, reason: 'residual-source-gain-edit' };
+	}
+	const density = entry.dimension;
+	const yieldEvery = Math.max(1, options.yieldEvery ?? 512);
+	const cells: Record<string, ReconstructedReceiverCell> = {};
+	let minCombinedValue = Number.POSITIVE_INFINITY;
+	let index = 0;
+	for (const cellId of entry.cellIds) {
+		if (options.shouldStop?.()) return { ok: false, reason: 'cancelled' };
+		if (index > 0 && index % yieldEvery === 0 && options.yieldQuantum) {
+			await options.yieldQuantum();
+			if (options.shouldStop?.()) return { ok: false, reason: 'cancelled' };
+		}
+		index += 1;
+		const residual = entry.residualValuesByCell?.[cellId];
+		if (residual && residual.length !== density)
+			return { ok: false, reason: 'residual-dimension-mismatch' };
+		const combined = new Array<number>(density);
+		for (let c = 0; c < density; c++) combined[c] = residual ? residual[c]! : 0;
+		const perSource: Record<string, ReconstructedCellSource> = {};
+		for (const sourceId of entry.retainedChannels) {
+			const cellSource = entry.cellEntriesBySource[sourceId]?.[cellId];
+			if (!cellSource) return { ok: false, reason: 'missing-per-source-channel' };
+			const factor = factors.get(sourceId)!;
+			if (cellSource.valuesBase.length !== density)
+				return { ok: false, reason: 'channel-dimension-mismatch' };
+			const nextGainFactor = cellSource.gainFactor * factor;
+			if (factor === 0) {
+				perSource[sourceId] =
+					cellSource.gainFactor === 0
+						? cellSource
+						: Object.freeze({ ...cellSource, gainFactor: 0 });
+				continue;
+			}
+			for (let c = 0; c < density; c++)
+				combined[c] = combined[c]! + cellSource.valuesBase[c]! * factor;
+			perSource[sourceId] =
+				cellSource.gainFactor === nextGainFactor
+					? cellSource
+					: Object.freeze({ ...cellSource, gainFactor: nextGainFactor });
+		}
+		for (let c = 0; c < density; c++)
+			if (combined[c]! < minCombinedValue) minCombinedValue = combined[c]!;
+		cells[cellId] = Object.freeze({
+			cellId,
+			coveredAreaM2: entry.coveredAreaByCell[cellId] ?? 0,
+			combinedValues: Object.freeze(combined),
+			perSource: Object.freeze(perSource),
+		});
+	}
+	if (!Number.isFinite(minCombinedValue)) minCombinedValue = 0;
+	const sources: Record<string, ReconstructedReceiverField['sources'][string]> = {};
+	for (const sourceId of entry.retainedChannels) {
+		const stored = entry.baseSourceSummaries[sourceId]!;
+		const factor = factors.get(sourceId)!;
+		const bandwidthRadiusMByCell: Record<string, number> = {};
+		const cellEntries = entry.cellEntriesBySource[sourceId]!;
+		for (const cellId of entry.cellIds)
+			bandwidthRadiusMByCell[cellId] = cellEntries[cellId]!.bandwidthRadiusM;
+		sources[sourceId] = Object.freeze({
+			baseGain: stored.baseGain,
+			roots: stored.roots,
+			gainFactor: stored.gainFactor * factor,
+			totalFluxBase: stored.totalFluxBase,
+			totalFluxReconstructed: Object.freeze(
+				stored.totalFluxBase.map((value) => value * stored.gainFactor * factor),
+			),
+			conservationRelativeError: stored.conservationRelativeError,
+			bandwidthRadiusMByCell: Object.freeze(bandwidthRadiusMByCell),
+		});
+	}
+	const template = entry.fieldTemplate;
+	const field = Object.freeze({
+		contract: 'g4-reconstructed-receiver-field/v1' as const,
+		status: template.status,
+		method: template.method,
+		effectiveMethodBySource: template.effectiveMethodBySource,
+		basisKey: template.basisKey,
+		dimension: density,
+		channelSignedness: template.channelSignedness,
+		channelUnits: template.channelUnits,
+		cellIds: entry.cellIds,
+		cells: Object.freeze(cells),
+		sources: Object.freeze(sources),
+		collapsedHistoryFraction: template.collapsedHistoryFraction,
+		omittedMassBound: template.omittedMassBound,
+		diagnostics: Object.freeze({
+			operatorFallbackSources: template.diagnostics.operatorFallbackSources,
+			maxResidual: template.diagnostics.maxResidual,
+			minPhysicalValue: Math.min(template.diagnostics.minPhysicalValue, minCombinedValue),
+			negativePhysicalThreshold: template.diagnostics.negativePhysicalThreshold,
+			hasNegativePublishedTotal:
+				template.diagnostics.hasNegativePublishedTotal || minCombinedValue < 0,
+			maxInheritedCountFraction: template.diagnostics.maxInheritedCountFraction,
+		}),
+	}) as ReconstructedReceiverField;
+	return { ok: true, field, minCombinedValue };
+}

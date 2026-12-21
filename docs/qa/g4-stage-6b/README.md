@@ -39,6 +39,17 @@ M2 run passes 340/340 gates on both backends (historical dual-backend run; WebGL
 superseded). It does not resolve G3 withholding/visual
 convergence or claim Stage 6b closure.
 
+WS4b relightable retention and source recombination evidence is recorded in
+[`ws4b-evidence.md`](ws4b-evidence.md) and `evidence/ws4b/ws4b-qualification.json` (on top of
+`2a13dbac3`). It retains per-source unprojected linear top-K channels plus one residual bucket
+and moment summaries keyed from `admitForwardSources` output, recombines gain-only edits with
+zero forwarded roots, verifies exact frozen-field arithmetic and statistical compatibility
+against independent cold traces, integrates exact inclusion-exclusion shared-byte accounting
+with WS5 capacity, eviction/refusal/fallback and WS3 resident-generation lifecycle, and adds
+measured source-count, top-K, capacity-ladder and paired worker latency curves. It does not
+measure booted-canvas WebGPU publication, physical M2 footprint, WS6 spatial accuracy or claim
+Stage 6b closure.
+
 WS0 builds the production qualification route that later Stage 6b workstreams use. It mounts the
 real Stage and detached Preview canvases on an ordinary F2 exhibition World, on observed WebGPU.
 The committed WS0 baseline bundle also retains the superseded forced-WebGL2 arm as historical
@@ -113,8 +124,10 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
   `noDielectric`, `skyEdit`, interaction-hidden and interaction-settled; gates check finite
   ratios, current epoch, explicit labels, post-burst recovery, 0 burst caustic starts and one
   dependency-keyed G4 update per accepted source change. WS4a fixes the `endedFor` post-burst
-  defect. Remaining WS4b relightable retention and WS4c G3 withholding/visual-convergence work
-  stay open with WS1/WS5/WS7.
+  defect.   WS4b relightable retention and source recombination is implemented in `relightable-store.ts`
+  with the caustic producer, scene host and resident-generation integration; see
+  [`ws4b-evidence.md`](ws4b-evidence.md). WS4c G3 withholding/visual-convergence work stays open
+  with WS1/WS5/WS7.
 - **WS5 (shared capacity and scheduling):** Use the capacity and coordinator event streams and
   `CanvasQualification.read()` device indicators for the §5.4 inventory. The event log records
   per-family owners, requests, measured usage, leases and `dropped` counters. Add phase-timeline

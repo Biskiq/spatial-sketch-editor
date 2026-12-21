@@ -212,6 +212,29 @@ as WS4a (PR #629 is reconciled on top of WS3 merge `455bdc395`). See
 [`ws4a-evidence.md`](ws4a-evidence.md) for the dependency model, measured results, WS3
 integration record and limitations.
 
+## WS4b relightable retention checks
+
+The WS4b evidence record is produced by the production worker-path qualification runner (no
+browser launch, about 28 s including eight cold reference traces). Write to a scratch directory to keep the committed record:
+
+```sh
+npx vite-node --config apps/editor/vitest.config.ts \
+  apps/editor/tests/e2e/g4-stage-6b/ws4b-run.ts docs/qa/g4-stage-6b/evidence/ws4b
+npx vitest run --mode fast \
+  apps/editor/tests/lib/render/g4/stage-6b-ws4b-relightable.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws4b-production.test.ts
+```
+
+The runner covers exact frozen-field arithmetic verification and a two-sided 95% Welch
+Student-t statistical compatibility check (not a proven equivalence bound) against eight
+independent cold full traces, source-count and top-K retention value curves, the capacity
+ladder with simulated pressure and production refusal/recovery, a WS5 progressive stage
+journey, a D1-coupled journey, paired worker full-recompute vs gain-relight latency, and
+chromaticity/source-set/shading replay fallbacks. It writes `ws4b-qualification.json` with
+production report rows, byte accounting, phase timings and worker statistics. Booted-canvas
+WebGPU presentation, WS6 spatial accuracy and physical M2 footprint remain unexecuted
+obligations. See [`ws4b-evidence.md`](ws4b-evidence.md).
+
 ## Known baseline conditions (WS0)
 
 **Historical evidence note.** The WS0 and WS4a dual-backend figures in this section are retained
