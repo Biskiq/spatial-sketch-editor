@@ -1,11 +1,27 @@
 import type { InstancedMesh, Mesh, Object3D, Texture } from 'three';
 import type { MeshStandardNodeMaterial } from 'three/webgpu';
 import { opticalVisibility } from '../render-layers';
+import { captureQuietOf } from '../resources/capture-fallback';
 
 export type SourceMaterial = MeshStandardNodeMaterial & {
 	readonly isShadowMaterial?: boolean;
 	readonly transmission?: number;
 };
+
+/**
+ * The physical surface material an occurrence draws. Frame optics replaces an
+ * admitted pane or mirror with a presentation binding whose material carries the
+ * capture tag; the World's physical surface is the authored material the tag
+ * names. Every capture and shading table then keys the same material whether or
+ * not a binding is currently shown, so camera-driven admission changes never
+ * restart physical work.
+ */
+function physicalMaterial(material: SourceMaterial): SourceMaterial {
+	const quiet = captureQuietOf(material);
+	if (quiet === null) return material;
+	const authored = quiet.kind === 'hide' ? quiet.authored : quiet.material;
+	return (authored as SourceMaterial | undefined) ?? material;
+}
 
 export function uncertainCoverage(material: SourceMaterial): boolean {
 	// A G3 optical solid's coverage is its V1 dielectric boundary, not raster transmission.
@@ -41,9 +57,9 @@ export function participants(roots: readonly Object3D[]) {
 			// light is sampled from the source, and its panel never occludes it.
 			if (mesh.userData.emitterPanel === true) return;
 			visited.add(mesh);
-			const source = (
-				Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-			) as SourceMaterial[];
+			const source = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(
+				(material) => physicalMaterial(material as SourceMaterial),
+			);
 			if (source.every((material) => !material.visible || material.isShadowMaterial)) return;
 			const deformation = mesh as Mesh & { isSkinnedMesh?: boolean; isBatchedMesh?: boolean };
 			const uncertain = Boolean(

@@ -14,6 +14,7 @@ import {
 	ExtrudeGeometry,
 	Group,
 	Mesh,
+	MeshBasicMaterial,
 	MeshLambertMaterial,
 	MeshStandardMaterial,
 	PlaneGeometry,
@@ -51,6 +52,8 @@ import { produceCaustic, type CausticJob } from '$lib/render/g4/caustic-producer
 import { createCausticController } from '$lib/render/g4/caustic-controller';
 import { scatterForwardSheet } from '$lib/render/g4/forward-scattering';
 import { PRODUCTION_DIFFUSE_OPTIONS } from '$lib/render/skylight/bounce-d1';
+import { participants } from '$lib/render/skylight/participants';
+import { tagCaptureQuiet } from '$lib/render/resources/capture-fallback';
 
 const GLASS: OpticalSolidDescriptor = {
 	transmittance: [0.8, 0.9, 1],
@@ -1545,6 +1548,40 @@ describe('Stage 6b WS1d · sky source and per-caster admission', () => {
 			expect(controller.stats().transmissionFallback).toBe('preview-approx-transmission');
 		} finally {
 			controller.dispose();
+		}
+	});
+
+	it('keys physical participants by the authored material while a presentation binding is shown', () => {
+		const authored = new MeshStandardMaterial({ color: '#a9d6ea', roughness: 0.04 });
+		const mirrorAuthored = new MeshStandardMaterial({ color: '#ffffff', roughness: 0, metalness: 1 });
+		const pane: Mesh = new Mesh(new PlaneGeometry(1, 1), authored);
+		const mirror: Mesh = new Mesh(new PlaneGeometry(1, 1), mirrorAuthored);
+		const root = new Group();
+		root.add(pane, mirror);
+		const before = participants([root]);
+		expect(before[0]!.source[0]).toBe(authored);
+		expect(before[1]!.source[0]).toBe(mirrorAuthored);
+		// Frame optics swaps in tagged presentation materials while the occurrence is
+		// admitted and restores the authored ones when it is released.
+		const paneBinding = new MeshBasicMaterial();
+		const undoPane = tagCaptureQuiet(paneBinding, { kind: 'hide', authored });
+		const mirrorBinding = new MeshBasicMaterial();
+		const undoMirror = tagCaptureQuiet(mirrorBinding, {
+			kind: 'material',
+			material: mirrorAuthored,
+		});
+		pane.material = paneBinding;
+		mirror.material = mirrorBinding;
+		try {
+			// Camera-driven binding admission never changes the shading table's materials.
+			const bound = participants([root]);
+			expect(bound[0]!.source[0]).toBe(authored);
+			expect(bound[1]!.source[0]).toBe(mirrorAuthored);
+		} finally {
+			undoPane();
+			undoMirror();
+			pane.material = authored;
+			mirror.material = mirrorAuthored;
 		}
 	});
 });
