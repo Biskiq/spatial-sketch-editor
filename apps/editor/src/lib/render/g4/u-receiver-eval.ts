@@ -10,6 +10,7 @@
 import { freezeContract } from './contract';
 import { evaluateExactResponse, responseDescriptorKey } from './response-eval';
 import {
+	findUReceiverStoreEntry,
 	isRegisteredUReceiverStore,
 	readUReceiverQuery,
 	validateUReceiverIdentityMatch,
@@ -57,7 +58,7 @@ export function queryUReceiver(store: unknown, queryInput: unknown): UReceiverQu
 	const checkedQuery = readUReceiverQuery(queryInput);
 	if (!checkedQuery.ok) return fail('invalid', 'invalid-u-query', messageOf(checkedQuery.issues));
 	const query = checkedQuery.value as UReceiverQuery;
-	const entry = store.entries.find((candidate) => candidate.leafId === query.expected.leafId);
+	const entry = findUReceiverStoreEntry(store, query.expected.leafId);
 	if (!entry)
 		return fail(
 			'unavailable',

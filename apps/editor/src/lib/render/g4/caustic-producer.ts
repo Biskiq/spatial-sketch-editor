@@ -1384,6 +1384,7 @@ export async function produceCaustic(
 			readRawMeasure: (request) => live.readRawMeasure(request),
 			readDomainIntegral: (request) => live.readDomainIntegral(request),
 		};
+		let reconMark = performance.now();
 		sliceClock.beginUnit('raw-field');
 		const raw = await resolveRawReceiverFieldFromReaderCooperative(
 			{
@@ -1398,6 +1399,8 @@ export async function produceCaustic(
 			halted,
 		);
 		sliceClock.endUnit();
+		timings.reconstructionRawField = performance.now() - reconMark;
+		reconMark = performance.now();
 		if (!raw.ok && raw.reason === 'cancelled') return cancelled();
 		if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
 		sliceClock.beginUnit('bandwidth-plan');
@@ -1408,6 +1411,8 @@ export async function produceCaustic(
 			halted,
 		);
 		sliceClock.endUnit();
+		timings.reconstructionBandwidthPlan = performance.now() - reconMark;
+		reconMark = performance.now();
 		if (!sharedBandwidthPlan) return cancelled();
 		sliceClock.beginUnit('identity-reconstruction');
 		const identityField = await reconstructReceiverFieldFromRawCooperative(
@@ -1422,6 +1427,8 @@ export async function produceCaustic(
 			halted,
 		);
 		sliceClock.endUnit();
+		timings.reconstructionIdentity = performance.now() - reconMark;
+		reconMark = performance.now();
 		if (!identityField.ok && identityField.reason === 'cancelled') return cancelled();
 		if (!identityField.ok) return refuse('withheld', `identity-${identityField.reason}`);
 		await yieldTask();
@@ -1439,6 +1446,8 @@ export async function produceCaustic(
 			halted,
 		);
 		sliceClock.endUnit();
+		timings.reconstructionNeumann = performance.now() - reconMark;
+		reconMark = performance.now();
 		if (!neumann.ok && neumann.reason === 'cancelled') return cancelled();
 		let field: ReconstructedReceiverField;
 		let reconstruction: CausticReconstructionReport;
@@ -1510,6 +1519,7 @@ export async function produceCaustic(
 		const storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
 		releaseStore();
 		timelineLease?.advancePhase('rhs');
+		timings.reconstructionVariability = performance.now() - reconMark;
 		phase('reconstruction');
 		if (halted()) return cancelled();
 		await yieldTask();

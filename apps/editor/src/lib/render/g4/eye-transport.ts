@@ -238,6 +238,16 @@ type UHitInfo =
 
 const COINCIDENT_RELATIVE = 1e-7;
 
+/** Deep-freeze freshly built plain result data without clone/validation overhead. */
+function freezeTrustedResult<T>(value: T): T {
+	if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+		const record = value as Record<string, unknown>;
+		Object.freeze(record);
+		for (const key of Object.keys(record)) freezeTrustedResult(record[key]);
+	}
+	return value;
+}
+
 const EYE_REPLAY_LABELS = [
 	'dispersive-eye-suffix-replayed',
 	'single-dual-projection',
@@ -1255,33 +1265,31 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const pathWordEyeToLight = pathLettersEyeToLight.join('');
 	const pathWord = [...pathLettersEyeToLight].reverse().join('');
 	const finalLength = pathLettersEyeToLight.length;
-	const contributions: EyeContribution[] = pendingContributions.map((entry) =>
-		freezeContract({
-			tag: {
-				kind: 'eye-path-contribution' as const,
-				pathTag,
-				pixelOwner,
-				pathWord,
-				eyeOrder: entry.eyeOrder,
-				lightOrder: Math.max(0, finalLength - 1 - entry.eyeOrder),
-				owner: entry.owner,
-				term: entry.term,
-				responseClass: entry.term,
-				authority: entry.authority,
-				emitter: entry.emitter,
-				sourceId: entry.sourceId,
-				eventIds: entry.eventIds,
-				side: entry.side,
-				medium: entry.medium,
-				measure: 'radiance' as const,
-				response: entry.response,
-				throughput: entry.throughput,
-				rgb: entry.rgb,
-				labels: entry.labels,
-				fallbackLabel: entry.fallbackLabel,
-			},
-		}),
-	);
+	const contributions: EyeContribution[] = pendingContributions.map((entry) => ({
+		tag: {
+			kind: 'eye-path-contribution' as const,
+			pathTag,
+			pixelOwner,
+			pathWord,
+			eyeOrder: entry.eyeOrder,
+			lightOrder: Math.max(0, finalLength - 1 - entry.eyeOrder),
+			owner: entry.owner,
+			term: entry.term,
+			responseClass: entry.term,
+			authority: entry.authority,
+			emitter: entry.emitter,
+			sourceId: entry.sourceId,
+			eventIds: entry.eventIds,
+			side: entry.side,
+			medium: entry.medium,
+			measure: 'radiance' as const,
+			response: entry.response,
+			throughput: entry.throughput,
+			rgb: entry.rgb,
+			labels: entry.labels,
+			fallbackLabel: entry.fallbackLabel,
+		},
+	}));
 	const omissions: EyeOmission[] = pendingOmissions.map((entry) => ({
 		reason: entry.reason,
 		label: entry.label,
@@ -1324,7 +1332,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			label.startsWith('terminal-') ||
 			label.startsWith('missing-response:'),
 	);
-	return freezeContract({
+	return freezeTrustedResult({
 		ok: true as const,
 		mode: modeInfo.mode,
 		radiance,
