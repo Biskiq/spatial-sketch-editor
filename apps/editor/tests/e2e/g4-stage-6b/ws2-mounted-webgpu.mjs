@@ -38,6 +38,8 @@ const RECEIVERS = [
 ];
 const POSE = { eye: [3.0, 1.6, 5.35], target: [2.6, 0.75, 2.6], fov: 58 };
 const MOVE_EYE = [2.55, 1.72, 5.5];
+const CAUSTIC_BUDGET = { replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.25 };
+const CAUSTIC_PROGRESSIVE = false;
 
 const round = (value, digits = 6) =>
 	typeof value === 'number' && Number.isFinite(value) ? Number(value.toPrecision(digits)) : value;
@@ -180,13 +182,14 @@ try {
 	page.on('console', (message) => {
 		if (message.type() === 'error') console.log('CONSOLE ERROR', message.text().slice(0, 800));
 	});
-	await page.addInitScript(() => {
-		globalThis.__BISKIQ_PERF__ = { enabled: true };
-		globalThis.__biskiqCausticBudget = { replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.25 };
-		// Qualification budget runs one settled pass; WS5 progressive stages are
-		// exercised by their own lane and would re-key the bounded WS2 run.
-		globalThis.__biskiqCausticProgressive = false;
-		globalThis.__biskiqG3Passes = [1];
+	await page.addInitScript(
+		({ causticBudget, causticProgressive }) => {
+			globalThis.__BISKIQ_PERF__ = { enabled: true };
+			globalThis.__biskiqCausticBudget = causticBudget;
+			// Qualification budget runs one settled pass; WS5 progressive stages are
+			// exercised by their own lane and would re-key the bounded WS2 run.
+			globalThis.__biskiqCausticProgressive = causticProgressive;
+			globalThis.__biskiqG3Passes = [1];
 		globalThis.__biskiqHoldG3 = true;
 		const pickPass = (pass) =>
 			pass
@@ -297,7 +300,9 @@ try {
 				},
 			};
 		};
-	});
+	},
+		{ causticBudget: CAUSTIC_BUDGET, causticProgressive: CAUSTIC_PROGRESSIVE },
+	);
 	await page.goto(`${baseUrl}tests/e2e/g4-stage-6b/mounted.html?backend=webgpu`);
 	await page.waitForFunction(
 		() =>
@@ -999,7 +1004,8 @@ try {
 			load: { variant: 'ws2', compact: true, preview: false, revisionId: 'ws2-mounted-webgpu-1' },
 			devControls: {
 				holdG3UntilFineCausticPublished: true,
-				causticBudget: { replicates: 2, rootsPerReplicate: 128, cellSizeM: 0.25 },
+				causticBudget: CAUSTIC_BUDGET,
+				causticProgressive: CAUSTIC_PROGRESSIVE,
 				g3Passes: [1],
 				setPassCapture: true,
 				qualificationCasterIor: 6.5,
