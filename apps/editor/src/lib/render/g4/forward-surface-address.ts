@@ -548,6 +548,8 @@ export type ForwardWalkState = {
 	direction: Vec3;
 	from: From | null;
 	lastPath: string | null;
+	/** A reflection that stays inside the same dielectric solid can continue on a new RNG lane. */
+	foldSameStep: boolean;
 	appliedPointFalloff: boolean;
 	nextEventSeq: number;
 	queries: number;

@@ -1291,4 +1291,89 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		expect(truncExec.stats.truncatedRoots).toBeGreaterThan(0);
 		expect(truncExec.stats.exclusiveLedger.omittedMassBound).toBeGreaterThan(0);
 	});
+
+	it('A4: folds grazing internal dielectric reflections into one outer bounce step without truncating closed histories', async () => {
+		const glassMat = stableMaterial(
+			createOpticalSolidMaterial(
+				glassRecipe({ transmittance: [1, 1, 1], roughness: 0, refraction: { kind: 'constant', ior: 1.5 } }),
+			),
+			'glass-rod',
+		);
+		const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-rod');
+		const { scene } = await buildV1Scene([
+			{ geometry: new BoxGeometry(0.04, 0.04, 1), material: glassMat, at: [0, 0, 0.5], uuid: 'rod' },
+			{
+				geometry: new PlaneGeometry(2, 2),
+				material: sensorMat,
+				at: [0, 0, 1.2],
+				rotation: [0, Math.PI, 0],
+				uuid: 'sensor-rod-plane',
+			},
+		]);
+		const { snapshot, snapshotKey, domain, resolveSurfaceAddress } = buildDomainForSensors(scene, [
+			{ occurrencePath: 'sensor-rod-plane', leafId: 'leaf-rod', areaM2: 4 },
+		]);
+		const aperture = computeOpticalSceneAperture(scene);
+		const emitted = admitForwardSources([
+			{
+				kind: 'rect',
+				sourceId: 'rod-lamp',
+				emitter: { kind: 'rect', center: [0, 0, -0.001], u: [0.02, 0, 0], v: [0, 0.02, 0] },
+				radiance: [1, 1, 1],
+				radiancePower: 1,
+				shadow: true,
+			},
+		]).admitted[0]!;
+		const shading = new Map<string, SurfaceShading>([
+			[sensorMat.uuid, opaqueShading({ rho: [0, 0, 0], f0: [0, 0, 0] })],
+		]);
+		const limits: Partial<ForwardTransportLimits> = { maxBounces: 16, rouletteStartBounce: 4 };
+		const plan = buildPlan(
+			snapshotKey,
+			emitted,
+			scene,
+			shading,
+			aperture,
+			[{ replicateId: 'r0', randomizationId: 'rand-rod', count: 256 }],
+			{ limits, resolveSurfaceAddress },
+		);
+		const ownership = createOwnershipLedger(snapshot, CEILINGS);
+		const store = createRawMeasureStore({
+			domain,
+			ownership,
+			basisLayout: POWER_LAYOUT,
+			plans: [plan],
+		});
+		const transport: ForwardTransportContext = {
+			scene,
+			domain,
+			plan,
+			source: emitted,
+			aperture,
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			limits,
+		};
+		const exec = executeForwardRange({
+			transport,
+			ownership,
+			store,
+			snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 256,
+			attemptId: 'rod-fold',
+			memory: budgetFor(256, 16, 1, 4),
+		});
+		expect(exec.status).toBe('committed');
+		expect(exec.stats.truncatedRoots).toBe(0);
+		expect(exec.stats.rootsAdmitted).toBe(256);
+		expect(exec.stats.deposits).toBeGreaterThan(0);
+		expect(
+			Math.abs(exec.stats.exclusiveLedger.balanceDifference) /
+				Math.max(1, exec.stats.exclusiveLedger.launchPower),
+		).toBeLessThan(1e-12);
+	});
 });

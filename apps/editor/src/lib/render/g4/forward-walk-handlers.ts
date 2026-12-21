@@ -39,7 +39,7 @@ import {
 	type HistoryNode,
 	type RootHistoryInput,
 } from './incident-history';
-import { prefixAllowsIncidentDeposit } from './path';
+import { advancePrefixFlags, prefixAllowsIncidentDeposit } from './path';
 
 export const curWalkPower = (ws: ForwardWalkState): number => {
 	const base = ws.scalarPower !== null ? ws.scalarPower : fallbackRelativePower(ws.throughput);
@@ -306,11 +306,16 @@ function resolveOpaqueReceiverDeposit(
 }
 
 /** Unbiased continuation roulette shared by specular, dielectric and sheet paths. */
-function applyContinuationRoulette(ws: ForwardWalkState, step: number): boolean {
-	if (step + 1 < ws.limits.rouletteStartBounce) return true;
+function applyContinuationRoulette(
+	ws: ForwardWalkState,
+	step: number,
+	lane = 0,
+	physicalDepth = step,
+): boolean {
+	if (physicalDepth + 1 < ws.limits.rouletteStartBounce) return true;
 	const pNow = curWalkPower(ws);
 	const q = Math.min(0.95, Math.max(0.05, pNow / Math.max(1e-12, ws.launchPower)));
-	if (ws.rng.bounce(step, 'roulette') >= q) {
+	if (ws.rng.bounce(step, 'roulette', { lane }) >= q) {
 		ws.rouletteKills += 1;
 		ws.rouletteResidual += pNow;
 		terminateNoDepositWalk(ws, 'absorbed', 'roulette-kill');
@@ -321,7 +326,13 @@ function applyContinuationRoulette(ws: ForwardWalkState, step: number): boolean 
 	return true;
 }
 
-export function handleOpaqueWalkHit(ws: ForwardWalkState, hit: OpticalHit, step: number): boolean {
+export function handleOpaqueWalkHit(
+	ws: ForwardWalkState,
+	hit: OpticalHit,
+	step: number,
+	lane = 0,
+	physicalDepth = step,
+): boolean {
 	const shading = ws.ctx.shading.get(hit.materialId);
 	if (!shading) {
 		const p = curWalkPower(ws);
@@ -375,10 +386,10 @@ export function handleOpaqueWalkHit(ws: ForwardWalkState, hit: OpticalHit, step:
 				shading,
 				ws.direction,
 				ws.lambdaNm,
-				ws.rng.bounce(step, 'proposal'),
-				ws.rng.bounce(step, 'direction-u'),
-				ws.rng.bounce(step, 'direction-v'),
-				ws.rng.bounce(step, 'label'),
+				ws.rng.bounce(step, 'proposal', { lane }),
+				ws.rng.bounce(step, 'direction-u', { lane }),
+				ws.rng.bounce(step, 'direction-v', { lane }),
+				ws.rng.bounce(step, 'label', { lane }),
 				ws.ctx.opaqueProposalMode ?? 'label-after-direction',
 			)
 		: ({ outcome: 'stop-diffuse-or-absorbed', reason: 'no-specular-lobe' } as const);
@@ -407,7 +418,7 @@ export function handleOpaqueWalkHit(ws: ForwardWalkState, hit: OpticalHit, step:
 			ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
 			ws.lastPath = hit.instancePath;
 			pushChildWalkNode(ws, 'specular', 'density');
-			return applyContinuationRoulette(ws, step);
+			return applyContinuationRoulette(ws, step, lane, physicalDepth);
 		}
 	}
 
@@ -430,6 +441,8 @@ export function handleNonOpaqueWalkHit(
 	ws: ForwardWalkState,
 	hit: OpticalHit,
 	step: number,
+	lane = 0,
+	physicalDepth = step,
 ): boolean {
 	const face = hit.mediumInterface;
 	if (face.kind === 'thin-sheet') {
@@ -451,8 +464,11 @@ export function handleNonOpaqueWalkHit(
 			hit,
 			ws.direction,
 			ws.lambdaNm,
-			ws.rng.bounce(step, 'fresnel'),
-			() => ws.rng.bounce(step, 'spare', { lane: sheetLane++ }),
+			ws.rng.bounce(step, 'fresnel', { lane }),
+			() =>
+				ws.rng.bounce(step, 'spare', {
+					lane: lane === 0 ? sheetLane++ : 1_000_000 + lane * 1024 + sheetLane++,
+				}),
 		);
 		if (res.outcome === 'absorbed') {
 			ws.absorbedPower += pBefore * sheetAlb.absorbed;
@@ -475,7 +491,7 @@ export function handleNonOpaqueWalkHit(
 			'mass',
 			res.outcome === 'transmit' ? res.breaksExchange : undefined,
 		);
-		return applyContinuationRoulette(ws, step);
+		return applyContinuationRoulette(ws, step, lane, physicalDepth);
 	}
 
 	if (face.kind === 'dielectric') {
@@ -512,9 +528,9 @@ export function handleNonOpaqueWalkHit(
 			ws.direction,
 			ws.stack,
 			ws.lambdaNm,
-			ws.rng.bounce(step, 'fresnel'),
-			ws.rng.bounce(step, 'direction-u'),
-			ws.rng.bounce(step, 'direction-v'),
+			ws.rng.bounce(step, 'fresnel', { lane }),
+			ws.rng.bounce(step, 'direction-u', { lane }),
+			ws.rng.bounce(step, 'direction-v', { lane }),
 		);
 		if (res.outcome === 'unresolved') {
 			ws.omittedMassBound += pBefore;
@@ -546,15 +562,43 @@ export function handleNonOpaqueWalkHit(
 		ws.direction = res.outgoingDirection;
 		ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
 		ws.lastPath = hit.instancePath;
-		pushChildWalkNode(
-			ws,
-			res.event === 'transmission' ? 'transmission' : 'specular',
-			res.delta ? 'mass' : 'density',
-		);
-		return applyContinuationRoulette(ws, step);
+		// A reflection that remains inside the same dielectric occurrence (Fresnel
+		// or total internal reflection) is internal propagation across the solid,
+		// not an external bounce. Fold it into the enclosing history event on a
+		// new RNG lane of this step, like the rough sheet's internal reflections.
+		// The event keeps its full weight, medium stack and roulette, while a
+		// grazing TIR chain does not consume the external bounce budget or add
+		// history nodes beyond the accepted memory bound.
+		const internalReflection =
+			res.event === 'reflection' &&
+			res.nextStack.some((entry) => entry.occurrencePath === hit.instancePath);
+		const measure = res.delta ? 'mass' : 'density';
+		if (internalReflection && ws.currentNode.event !== 'launch') {
+			const nextFlags = advancePrefixFlags(ws.flags, 'specular');
+			ws.flags = nextFlags;
+			ws.currentNode.event = 'specular';
+			ws.currentNode.measure = measure;
+			ws.currentNode.mediumStack = ws.stack.map((entry) => ({
+				occurrencePath: entry.occurrencePath,
+				mediumKey: entry.medium.key,
+			}));
+			ws.currentNode.throughput = [ws.throughput[0], ws.throughput[1], ws.throughput[2]];
+			ws.currentNode.prefixFlags = nextFlags;
+			ws.currentNode.status = 'terminal';
+			ws.currentNode.outcome = 'absorbed';
+			ws.currentNode.expectedChildCount = 0;
+		} else {
+			pushChildWalkNode(
+				ws,
+				res.event === 'transmission' ? 'transmission' : 'specular',
+				measure,
+			);
+		}
+		ws.foldSameStep = internalReflection;
+		return applyContinuationRoulette(ws, step, lane, physicalDepth);
 	}
 
-	return handleOpaqueWalkHit(ws, hit, step);
+	return handleOpaqueWalkHit(ws, hit, step, lane, physicalDepth);
 }
 
 export function finalizeForwardRoot(
