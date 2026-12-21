@@ -40,6 +40,8 @@ import {
 	geographicSkyFrom,
 	prepareUnitRuntime,
 	type CameraFreeSceneDocument,
+	type CloudLayer,
+	type FogVolume,
 	type ProjectEnvelope,
 	type UnitRuntimeReady,
 } from '@portfolio/project-model/units';
@@ -104,6 +106,42 @@ export const EXHIBITION_IDS = {
 
 export const EXHIBITION_SUN_HOUR = 8.2;
 export const EXHIBITION_EDIT_SUN_HOUR = 9.6;
+export const EXHIBITION_SKY_GAIN = 1.5;
+export const EXHIBITION_CLOUDS: CloudLayer = {
+	base: 1200,
+	top: 2600,
+	coverage: 0.45,
+	opticalDepth: 5,
+	seed: 7,
+	originX: 0,
+	originZ: 0,
+	phaseX: 0,
+	phaseZ: 0,
+	precipitation: 0.2,
+};
+export const EXHIBITION_FOG: readonly FogVolume[] = [
+	{
+		id: 'gallery-fog',
+		center: [7, 1.5, 4.5],
+		halfSize: [6, 1.5, 4],
+		yaw: 0,
+		density: 0.03,
+		albedo: [0.9, 0.9, 0.9],
+		g: 0.6,
+	},
+];
+
+export type ExhibitionWorldOptions = {
+	readonly variant?: ExhibitionVariant;
+	readonly localHour?: number;
+	readonly revisionId?: string;
+	readonly compact?: boolean;
+	readonly preview?: boolean;
+	/** Linear gain on the disc-free sky (`artistic.skyTint`, channels in [0, 4]). */
+	readonly skyGain?: number;
+	readonly clouds?: CloudLayer;
+	readonly fog?: readonly FogVolume[];
+};
 
 type Vec2 = [number, number];
 type Vec3 = [number, number, number];
@@ -374,29 +412,46 @@ export async function exhibitionMaterials(): Promise<{
 	};
 }
 
-function exhibitionSky(localHour: number) {
+function exhibitionSky(
+	localHour: number,
+	options: Pick<ExhibitionWorldOptions, 'skyGain' | 'clouds'> = {},
+) {
 	return geographicSkyFrom({
 		site: { latitude: 43, longitude: -79, elevation: 70, northBearing: 0 },
 		instant: {
 			utcSeconds: Date.UTC(2025, 5, 21, 4) / 1000 + localHour * 3600,
 			offsetMinutes: -240,
 		},
+		...(options.clouds ? { clouds: options.clouds } : {}),
+		...(options.skyGain === undefined
+			? {}
+			: {
+					artistic: {
+						skyTint: [options.skyGain, options.skyGain, options.skyGain] as const,
+					},
+				}),
 	});
 }
 
+/**
+ * A glazing pane is a zero-thickness planar sheet: the shared pane admission
+ * refuses a closed box (`pane-nonplanar` / `pane-thick`), and a refused pane
+ * makes every path that crosses it uncertain. WS1f root-caused the 85.8% G3
+ * withholding on the exhibition to the original 12 mm box glazing.
+ */
 const paneEntity = (
 	id: string,
 	name: string,
 	position: Vec3,
-	dimensions: { width: number; height: number; depth: number },
+	dimensions: { width: number; height: number; rotationY?: number },
 ) => ({
 	kind: 'primitive' as const,
-	primitive: 'box' as const,
+	primitive: 'plane' as const,
 	id,
 	name,
 	position,
-	rotation: [0, 0, 0] as Vec3,
-	dimensions,
+	rotation: [0, dimensions.rotationY ?? 0, 0] as Vec3,
+	dimensions: { width: dimensions.width, height: dimensions.height },
 	materialId: 'tile-ceramic-white' as const,
 	materialInstanceId: EXHIBITION_IDS.materials.glazing,
 	castShadow: false,
@@ -436,7 +491,7 @@ export type ExhibitionVariant = 'full' | 'noDielectric' | 'ws2';
 export function exhibitionScene(
 	layout: LayoutDocument,
 	hashes: ExhibitionMaterialHashes,
-	options: { variant?: ExhibitionVariant; localHour?: number } = {},
+	options: ExhibitionWorldOptions = {},
 ): CameraFreeSceneDocument {
 	const variant = options.variant ?? 'full';
 	const ids = EXHIBITION_IDS.entities;
@@ -586,27 +641,23 @@ export function exhibitionScene(
 		paneEntity(ids.panes[0], 'Glazing · north-west window', [2.3, 1.7, 0], {
 			width: 1.9,
 			height: 1.5,
-			depth: 0.012,
 		}),
 		paneEntity(ids.panes[1], 'Glazing · north-centre window', [7.0, 1.7, 0], {
 			width: 2.2,
 			height: 1.5,
-			depth: 0.012,
 		}),
 		paneEntity(ids.panes[2], 'Glazing · north-east window', [11.7, 1.7, 0], {
 			width: 1.9,
 			height: 1.5,
-			depth: 0.012,
 		}),
 		paneEntity(ids.panes[3], 'Glazing · east window', [14, 1.75, 4.5], {
-			width: 0.012,
+			width: 2.6,
 			height: 1.8,
-			depth: 2.6,
+			rotationY: Math.PI / 2,
 		}),
 		paneEntity(ids.panes[4], 'Glazing · south window', [7.0, 1.75, 9], {
 			width: 1.8,
 			height: 1.4,
-			depth: 0.012,
 		}),
 		// Warm fixtures.
 		{
@@ -700,7 +751,13 @@ export function exhibitionScene(
 		: visible;
 	return {
 		...createEmptyUnitSceneDocument(),
-		environment: { sky: exhibitionSky(options.localHour ?? EXHIBITION_SUN_HOUR) },
+		environment: {
+			sky: exhibitionSky(options.localHour ?? EXHIBITION_SUN_HOUR, {
+				...(options.skyGain === undefined ? {} : { skyGain: options.skyGain }),
+				...(options.clouds ? { clouds: options.clouds } : {}),
+			}),
+		},
+		...(options.fog ? { fog: [...options.fog] } : {}),
 		surfaceFinishes: exhibitionFloorFinishes(layout) as CameraFreeSceneDocument['surfaceFinishes'],
 		materials: ws2
 			? [
@@ -722,12 +779,7 @@ export function exhibitionScene(
 
 /** The admitted exhibition envelope with material resources and dependency locks. */
 export async function exhibitionEnvelope(
-	options: {
-		variant?: ExhibitionVariant;
-		localHour?: number;
-		revisionId?: string;
-		compact?: boolean;
-	} = {},
+	options: ExhibitionWorldOptions = {},
 ): Promise<ProjectEnvelope> {
 	const layout = exhibitionLayout({ compact: options.compact });
 	const { recipes, hashes } = await exhibitionMaterials();
@@ -867,7 +919,7 @@ export function exhibitionEvaluation(
 
 /** Convenience for pure consumers/tests: prepare the full exhibition runtime. */
 export async function preparedExhibition(
-	options: { variant?: ExhibitionVariant; localHour?: number } = {},
+	options: ExhibitionWorldOptions = {},
 ): Promise<UnitRuntimeReady> {
 	const envelope = await exhibitionEnvelope(options);
 	const runtime = prepareUnitRuntime(envelope);

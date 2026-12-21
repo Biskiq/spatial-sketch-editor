@@ -28,7 +28,7 @@
 		"check:geometry-core": "npm run check -w @portfolio/geometry-core",
 		"check:project-model": "npm run check -w @portfolio/project-model",
 		"test": "vitest run",
-		"test:harness": "node --test tools/ci/classify.test.mjs tools/ci/ci-reliability.test.mjs",
+		"test:harness": "node --test tools/ci/classify.test.mjs tools/ci/ci-reliability.test.mjs tools/qualification/qei.test.mjs",
 		"test:fast": "vitest run --mode fast",
 		"test:arch": "vitest run --mode arch",
 		"test:heavy": "vitest run --mode heavy",
