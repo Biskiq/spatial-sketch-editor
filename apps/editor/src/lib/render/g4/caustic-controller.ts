@@ -535,6 +535,8 @@ export function createCausticController(options: {
 	): void {
 		const controller = new AbortController();
 		running = controller;
+		ws6Progress = null;
+		ws6FirstLightMs = null;
 		const tokenId = ++ws6TokenSerial;
 		const targetPerReplicate = plan.sources[0]!.targetPerReplicate;
 		const firstLightJob: CausticJob = {
@@ -544,6 +546,7 @@ export function createCausticController(options: {
 		};
 		const beginTransaction = (): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
+			const transactionStartedAtMs = performance.now();
 			const stageJob: CausticJob = {
 				...job,
 				budget: {
@@ -615,6 +618,11 @@ export function createCausticController(options: {
 						lastStatus = 'published';
 						lastReason = null;
 						lastReport = labeled.report;
+						if (
+							ws6FirstLightMs === null &&
+							meta.progress.completeRoots.some((count) => count > 0)
+						)
+							ws6FirstLightMs = performance.now() - transactionStartedAtMs;
 						ws6Progress = meta.progress;
 						ws6Milestones += 1;
 						emit(

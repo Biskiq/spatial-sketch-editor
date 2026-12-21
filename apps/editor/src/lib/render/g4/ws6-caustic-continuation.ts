@@ -355,6 +355,20 @@ export async function openCausticContinuation(
 				`plan replicates ${plan.replicateCount} != budget replicates ${budget.replicates}`,
 			),
 		};
+	const maxBudgetRootsPerSource = budget.replicates * budget.rootsPerReplicate;
+	if (
+		!Number.isSafeInteger(maxBudgetRootsPerSource) ||
+		maxBudgetRootsPerSource <= 0 ||
+		plan.sources.some((source) => source.targetRoots > maxBudgetRootsPerSource)
+	)
+		return {
+			ok: false,
+			outcome: refuse(
+				'withheld',
+				'ws6-continuation-plan-exceeds-budget',
+				`plan target exceeds budget cap ${maxBudgetRootsPerSource} roots per source`,
+			),
+		};
 	if (!scene.current(epoch)) return { ok: false, outcome: cancelled() };
 	if (halted()) return { ok: false, outcome: cancelled() };
 	geometryCache.invalidateStaleEpoch(key);
@@ -735,7 +749,7 @@ export async function openCausticContinuation(
 		}));
 		allocationReport = {
 			status: 'allocated',
-			reason: null,
+			reason: 'frozen-production-plan',
 			planKey: plan.planKey,
 			pilotReplicates: 0,
 			pilotRootsPerReplicate: 0,
@@ -745,7 +759,7 @@ export async function openCausticContinuation(
 			unresolvedFlags: [...plan.unresolvedFlags],
 			budgetCapped: false,
 		};
-		labels.add('ws6-allocation');
+		labels.add('ws6-allocation-frozen');
 		labels.add('ws6-milestone-continuation');
 		store = createRawMeasureStore({
 			domain,

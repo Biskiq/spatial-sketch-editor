@@ -330,14 +330,11 @@ describe('WS6 controller single-continuation protocol', () => {
 	it('maps a withheld continuation reply without overwriting the incumbent', async () => {
 		const harness = controllerHarness({
 			canonical: true,
-			onMilestone: async (request, plan) => {
-				const milestone = plan.milestones[request.step]!;
+						onMilestone: async (request, plan) => {
+				// Truthful refusal: nothing sealed, zero committed roots.
 				const sealedBySource: Record<string, number[]> = {};
 				for (const source of plan.sources) {
-					const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
-					sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(
-						entry?.cumulativePerReplicate ?? 0,
-					);
+					sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(0);
 				}
 				return {
 					contract: WS6_MILESTONE_REPLY_CONTRACT,
@@ -350,7 +347,7 @@ describe('WS6 controller single-continuation protocol', () => {
 					captureKey: request.captureKey,
 					step: request.step,
 					finalSeal: request.finalSeal,
-					sealedRanges: request.ranges,
+					sealedRanges: [],
 					sealedBySource,
 					outcome: 'withheld',
 					flags: { invalidSolver: true },

@@ -205,7 +205,7 @@ describe('WS6 producer single continuation', () => {
 			d1: noMirror.host,
 			id: 5,
 			epoch: noMirror.epoch(),
-			job: noMirror.causticJob(COARSE),
+			job: noMirror.causticJob({ ...COARSE, rootsPerReplicate: 8192 }),
 			stopped: () => false,
 			continuationId: 'cont-denied',
 			plan,

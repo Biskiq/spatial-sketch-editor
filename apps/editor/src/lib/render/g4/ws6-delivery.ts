@@ -434,24 +434,6 @@ export function createWs6DeliveryTransaction<TCandidate>(
 					firstLightMs,
 				});
 			}
-			if (
-				rangesKey(reply.sealedRanges) !== rangesKey(milestone.ranges) ||
-				!sameSealedTotals(
-					reply.sealedBySource,
-					expectedSealedBySource(plan, milestone),
-				)
-			) {
-				const reason = 'sealed-prefix-mismatch';
-				discard(reason);
-				return finish({
-					status: 'protocol-violation',
-					reason,
-					labels,
-					milestones,
-					publications,
-					firstLightMs,
-				});
-			}
 			const { outcome, candidate } = reply;
 			if (outcome === 'progress') {
 				const reason = 'progress-without-publication';
@@ -467,6 +449,41 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			}
 			if ((outcome === 'publication') !== (candidate !== undefined)) {
 				const reason = 'candidate-transfer-mismatch';
+				discard(reason);
+				return finish({
+					status: 'protocol-violation',
+					reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			// A withheld reply is a refusal: it need not claim the requested prefix
+			// was sealed and never carries a candidate.
+			if (outcome === 'withheld') {
+				if (candidate !== undefined) hooks.releaseCandidate(candidate, 'withheld');
+				releaseContinuationOnce('withheld');
+				const reasons = reply.reason ? [reply.reason] : ['withheld'];
+				hooks.onWithheld?.({ step, reasons });
+				return finish({
+					status: 'withheld',
+					reason: reply.reason ?? 'withheld',
+					reasons,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			if (
+				rangesKey(reply.sealedRanges) !== rangesKey(milestone.ranges) ||
+				!sameSealedTotals(
+					reply.sealedBySource,
+					expectedSealedBySource(plan, milestone),
+				)
+			) {
+				const reason = 'sealed-prefix-mismatch';
 				discard(reason);
 				return finish({
 					status: 'protocol-violation',
@@ -507,21 +524,6 @@ export function createWs6DeliveryTransaction<TCandidate>(
 					status: 'withheld',
 					reason: reply.reason ?? evaluated.reasons[0] ?? 'withheld',
 					reasons: evaluated.reasons,
-					labels,
-					milestones,
-					publications,
-					firstLightMs,
-				});
-			}
-			if (outcome === 'withheld') {
-				if (candidate !== undefined) hooks.releaseCandidate(candidate, 'withheld');
-				releaseContinuationOnce('withheld');
-				const reasons = reply.reason ? [reply.reason] : ['withheld'];
-				hooks.onWithheld?.({ step, reasons });
-				return finish({
-					status: 'withheld',
-					reason: reply.reason ?? 'withheld',
-					reasons,
 					labels,
 					milestones,
 					publications,

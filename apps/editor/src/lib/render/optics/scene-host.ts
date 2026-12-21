@@ -15,7 +15,7 @@ import {
 	openCausticContinuation,
 	type CausticContinuation,
 } from '../g4/ws6-caustic-continuation';
-import type { Ws6MilestoneRange, Ws6ProductionPlan } from '../g4/ws6-allocation';
+import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import {
 	WS6_MILESTONE_REPLY_CONTRACT,
 	WS6_MILESTONE_REQUEST_CONTRACT,
@@ -624,30 +624,6 @@ export function createSceneHost(
 		return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
 	}
 
-	function sealedForPlanStep(plan: Ws6ProductionPlan, step: number): Record<string, number[]> {
-		const result: Record<string, number[]> = {};
-		for (const source of plan.sources) {
-			let perReplicate = source.targetPerReplicate;
-			if (step < 0) perReplicate = 0;
-			else if (step < plan.milestones.length) {
-				const entry = plan.milestones[step]!.sources.find(
-					(candidate) => candidate.sourceId === source.sourceId,
-				);
-				if (entry) perReplicate = entry.cumulativePerReplicate;
-			}
-			result[source.sourceId] = new Array<number>(plan.replicateCount).fill(perReplicate);
-		}
-		return result;
-	}
-
-	function sealedRangesForPlanStep(
-		plan: Ws6ProductionPlan,
-		step: number,
-	): readonly Ws6MilestoneRange[] {
-		if (step < 0 || step >= plan.milestones.length) return [];
-		return plan.milestones[step]!.ranges.map((range) => ({ ...range }));
-	}
-
 	function withheldMilestoneReply(
 		request: Ws6MilestoneRequest,
 		plan: Ws6ProductionPlan,
@@ -657,6 +633,11 @@ export function createSceneHost(
 		const flags: { failedPhysicalLaw?: boolean; invalidSolver?: boolean } = {};
 		if (reason.includes('failed-physical-law')) flags.failedPhysicalLaw = true;
 		if (reason.includes('invalid-solver')) flags.invalidSolver = true;
+		// Refusals report truthfully that nothing was sealed: no ranges and zero
+		// committed roots per source.
+		const sealedBySource: Record<string, number[]> = {};
+		for (const source of plan.sources)
+			sealedBySource[source.sourceId] = new Array<number>(plan.replicateCount).fill(0);
 		return {
 			contract: WS6_MILESTONE_REPLY_CONTRACT,
 			continuationId: request.continuationId,
@@ -668,8 +649,8 @@ export function createSceneHost(
 			captureKey: request.captureKey,
 			step: request.step,
 			finalSeal: request.finalSeal,
-			sealedRanges: sealedRangesForPlanStep(plan, request.step),
-			sealedBySource: sealedForPlanStep(plan, request.step),
+			sealedRanges: [],
+			sealedBySource,
 			outcome: 'withheld',
 			...(Object.keys(flags).length > 0 ? { flags } : {}),
 			reason,
@@ -723,15 +704,16 @@ export function createSceneHost(
 		}
 		if (!scene.current(epoch)) {
 			const existing = activeContinuations.get(request.continuationId);
-			if (existing) releaseEntry(existing, 'obsolete-acceptance');
+			if (existing) {
+				if (existing.busy) requestStopContinuation(existing, 'obsolete-acceptance');
+				else releaseEntry(existing, 'obsolete-acceptance');
+			}
 			if (!context.signal.aborted) emit(context, { reply: null } satisfies CausticMilestoneOutput, true);
 			return;
 		}
 		let entry = activeContinuations.get(request.continuationId);
 		if (entry) {
-			if (
-				entry.stopped ||
-				entry.busy ||
+			const identityMismatch =
 				request.expectedContinuationId !== entry.continuationId ||
 				request.step !== entry.step ||
 				request.planKey !== entry.planKey ||
@@ -739,10 +721,18 @@ export function createSceneHost(
 				request.realizationKey !== entry.realizationKey ||
 				request.epochKey !== entry.epochKey ||
 				request.captureKey !== entry.captureKey ||
-				!sameEpoch(entry.epoch, epoch)
-			) {
-				releaseEntry(entry, 'protocol-mismatch');
+				!sameEpoch(entry.epoch, epoch);
+			if (entry.stopped || identityMismatch) {
+				// Never pull the store/lease of a step that is still tracing.
+				if (entry.busy) requestStopContinuation(entry, 'protocol-mismatch');
+				else releaseEntry(entry, 'protocol-mismatch');
 				protocolFailure('continuation-mismatch');
+				if (!context.signal.aborted) emit(context, { reply } satisfies CausticMilestoneOutput, true);
+				return;
+			}
+			if (entry.busy) {
+				requestStopContinuation(entry, 'continuation-busy');
+				protocolFailure('continuation-busy');
 				if (!context.signal.aborted) emit(context, { reply } satisfies CausticMilestoneOutput, true);
 				return;
 			}
@@ -974,8 +964,12 @@ export function createSceneHost(
 			const entry = activeContinuations.get(request.continuationId);
 			let released = false;
 			if (entry) {
+				const token = entry.token;
 				requestStopContinuation(entry, 'controller-release');
-				released = true;
+				if (token) await token.settled;
+				if (activeContinuations.get(entry.continuationId) === entry)
+					releaseEntry(entry, 'controller-release');
+				released = entry.continuation.released;
 			}
 			emit(
 				context,
