@@ -2,7 +2,7 @@
 
 **Status: Implemented and verified on the physical base Apple M2 MacBook (`Mac14,2`, 16 GiB unified memory). AB/BA responsiveness and worker cancellation were re-captured on WebGPU at clean commit `8732298b1` (§3); the envelope, value-curve and pressure bundles remain from clean commit `588a10569` (`trackedSourceDirty: false` across all evidence bundles).**
 
-> **Policy Status (Path B — Scoped Provisional Operating Point):** `OPTICAL_FLOOR_POLICY.status` remains **`provisional-pre-measurement`** (`320 MiB CPU / 96 MiB GPU / 384 MiB unified`, verified above `B_min = 306.8 MiB`). Full §5.4 64 MiB step-sweep lock to `evidence-selected` awaits WS1 dielectric caster admission and WS6-correct adaptive focus leaf subdivision (both outside WS5 scope).
+> **Policy Status (Path B — Scoped Provisional Operating Point):** `OPTICAL_FLOOR_POLICY.status` remains **`provisional-pre-measurement`** (`320 MiB CPU / 96 MiB GPU / 384 MiB unified`, verified above `B_min = 306.8 MiB`). Full §5.4 64 MiB step-sweep lock to `evidence-selected` awaits WS1 dielectric qualification closeout and WS6-correct adaptive focus leaf subdivision (both outside WS5 scope).
 >
 > **Backend Scope (Owner Directive — WebGPU-Exclusive G4):** WebGPU is the sole supported backend for G4 development, optimization and qualification. WebGL2 G4 obligations are **superseded**; historical WebGL2 measurements already captured in [`m2-responsiveness-abba.json`](./m2-responsiveness-abba.json) and [`m2-envelope.json`](./m2-envelope.json) are preserved for reference without rerunning experiments.
 
@@ -12,7 +12,7 @@ Configured in [`apps/editor/src/lib/render/optics/resource-policy.ts`](../../../
 
 | Parameter | Historical Trial | Provisional Operating Point (`OPTICAL_FLOOR_POLICY`) | Basis |
 | --- | ---: | ---: | --- |
-| Status | — | **`provisional-pre-measurement`** | Path B; full §5.4 sweep awaits WS1 + WS6-correct |
+| Status | — | **`provisional-pre-measurement`** | Path B; full §5.4 sweep awaits WS1 closeout + WS6-correct |
 | CPU limit | 128 MiB | **320 MiB** | `B_min = 306.8 MiB` (exact 32 MiB step) |
 | GPU limit | 64 MiB | **96 MiB** | Exact 32 MiB step |
 | Unified UMA cap (`gpu + cpu <= unified`) | unguarded (192 MiB) | **384 MiB** | `>= B_min = 306.8 MiB`, `<< B_max` |
@@ -55,7 +55,7 @@ Margin sensitivity (`4 GiB` OS reserve, `1 GiB` conservative browser baseline, `
 
 Authoritative bundle: [`m2-responsiveness-abba.json`](./m2-responsiveness-abba.json) (WebGPU only, `--cancel-trials=30 --no-trace`, `worktreeDirty: false`, `trackedSourceDirty: false`). Scene: production `metalCaustic` (`studio-no-d1` route, `published = 1`, `withheld = 0`, 2-stage progressive `512 → 4096` roots × 8 replicates), warmed up on both G4-ON and G4-OFF paths before Pair 1.
 
-**Scope of the frame delta:** the AB/BA delta measures **settled-presentation orbit responsiveness** — orbit bursts with G4 published and held, not an active edit burst. Active edit-burst frame delta and G3 tile delay are deferred to the post-WS1/WS6 combined gate.
+**Scope of the frame delta:** the AB/BA delta measures **settled-presentation orbit responsiveness** — orbit bursts with G4 published and held, not an active edit burst. Active edit-burst frame delta and G3 tile delay are deferred to the post-WS1-closeout/WS6 combined gate.
 
 | Backend | Status | G4-ON p95 (ms) | G4-OFF p95 (ms) | Rel. delta 95% CI | Cancel p95, worker-reported (gate) | Cancel p95, main-thread poll (upper bound) | Worker `MessageChannel` / `setTimeout(0)` p50 (ms) | Slices (mean ms) | Watchdog breaches (> 16 ms) | Wrong-epoch / motion-samples / nav-drops |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
@@ -117,12 +117,12 @@ Bundle: [`simulated-pressure.json`](./simulated-pressure.json) (`allPassed: true
 - **Tracked follow-up (WS1d/WS7): main ↔ worker capacity visibility.** `job-scratch` and `reproducible-cache` residency live on the worker's `OpticalCapacity`; the main-thread mirror does not see them (the cause of the withdrawn 5.4 ms cancellation figure). Worker residency is currently observable only through the `g4-caustic-status` recipe.
 
 **Genuine unresolved limits:**
-- **Policy lock deferred to post-WS1/WS6-correct (Path B):** `OPTICAL_FLOOR_POLICY.status` remains `provisional-pre-measurement`; full §5.4 64 MiB knee sweep requires WS1 dielectric caster admission and WS6-correct adaptive focus leaf subdivision.
+- **Policy lock deferred to post-WS1/WS6-correct (Path B):** `OPTICAL_FLOOR_POLICY.status` remains `provisional-pre-measurement`; full §5.4 64 MiB knee sweep requires WS1 dielectric qualification closeout and WS6-correct adaptive focus leaf subdivision.
 - **Watchdog breaches on 32,768-root settled refinement (tracked follow-up):** `longestUnitLe16Ms` and `zeroWatchdogBreaches` remain **false** (3–121 breaches per capture, max 33.5–101.6 ms). Per §3, most breaches are coarse `raw-field` slices (~17–25 ms) rather than GC; a minority overlap worker GC pauses. Splitting the `raw-field` read unit is deferred out of PR #631 and the gate is **not** declared passed.
   - *Why not in this PR:* `resolveRawReceiverFieldFromReaderCooperative` has three unyielded segments: the leaf-ID set and sort before the read loop, any single `readRawMeasure` that exceeds the soft budget on its own (per-source replicate scans and covariance), and the synchronous `verifyRawReceiverFieldScaling` pass over every cell × source × channel. Chunking the first and last is mechanical. Which segment produces the 17–35 ms slices on M2 is not resolved by the current telemetry. Splitting a single measure read changes the estimator path that WS6-correct is replacing. Proving the gate also needs a new physical M2 capture. That is new work, not a WS5 correction.
   - *Corrective owner:* **WS6-correct**, which reworks the receiver read path (adaptive 2:1 leaves, progressive accumulation to a settled field) and follows WS5 → WS4b in the serialized `caustic-producer.ts` order. **WS7** owns the final verification.
   - *Acceptance condition:* add per-segment `SliceClock` units inside `raw-field` and keep a bit-identical raw-field parity test against the synchronous reader. Then, on the physical M2 WebGPU AB/BA harness at a clean commit, settled 32,768-root refinement must report `longestUnitLe16Ms: true` and `zeroWatchdogBreaches: true`. Any residual breach that overlaps a traced worker GC pause must be listed individually.
   - *Owner decision requested:* a scoped infrastructure acceptance exception for WS5, covering only this watchdog target, until that condition is met.
-- **Dielectric casters & uniform Grand Hall cap:** Dielectric casters remain withheld pending WS1; Grand Hall uniform `0.5 m` still exceeds the uniform `8,192`-leaf cap (`receiver-leaf-budget-exceeded`) pending WS6-correct adaptive focus leaves.
+- **Dielectric casters & uniform Grand Hall cap:** Dielectric casters are admitted in WS1 production (PR #632) with strict mounted qualification still open (WS8 U-store/receiver families, 0.5 m receiver coarsening and WS1 lifecycle gates; see [`../ws1-evidence.md`](../ws1-evidence.md)); Grand Hall uniform `0.5 m` still exceeds the uniform `8,192`-leaf cap (`receiver-leaf-budget-exceeded`) pending WS6-correct adaptive focus leaves.
 - **Higher hardware tiers (Tier 2/3):** Remain **`unqualified`**; only the 16 GiB base Apple M2 floor tier (`Mac14,2`) is measured.
 - **Superseded WebGL2 obligations:** Dual-backend WebGL2 G4 qualification is superseded by the owner's WebGPU-exclusive G4 directive; historical WebGL2 records are preserved in the JSON bundles.
