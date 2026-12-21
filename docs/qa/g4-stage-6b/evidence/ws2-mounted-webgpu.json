@@ -3,7 +3,7 @@
   "title": "G4 Stage 6b WS2 mounted WebGPU Class P live-pixel evidence",
   "qualificationClass": "P",
   "classification": "Class P live-pixel proof on a mounted production WebGPU canvas; not a Class D physical M2 timing or memory measurement (stays WS6-measure).",
-  "generatedAt": "2026-12-21T01:34:37.457Z",
+  "generatedAt": "2026-12-21T02:28:50.656Z",
   "run": {
     "command": "node apps/editor/tests/e2e/g4-stage-6b/ws2-mounted-webgpu.mjs <outDir>",
     "url": "tests/e2e/g4-stage-6b/mounted.html?backend=webgpu",
@@ -17,9 +17,10 @@
       "holdG3UntilFineCausticPublished": true,
       "causticBudget": {
         "replicates": 2,
-        "rootsPerReplicate": 128,
+        "rootsPerReplicate": 256,
         "cellSizeM": 0.25
       },
+      "causticProgressive": false,
       "g3Passes": [
         1
       ],
@@ -114,7 +115,7 @@
     }
   },
   "provenance": {
-    "sourceCommit": "c3dbb25539da3e15e0178b8c515948675ac14128",
+    "sourceCommit": "a6ca7f9b51e39023a43d7385db6e8824f5f55275",
     "sourceBranch": "feat/g4-stage-6b-ws2-navigation-illumination",
     "sourceClean": true,
     "sourceDirtyPaths": []
@@ -187,13 +188,13 @@
       "labels": []
     },
     "caustic": {
-      "starts": 2,
-      "published": 2,
+      "starts": 1,
+      "published": 1,
       "withheld": 0,
       "absent": 0,
       "lastStatus": "published",
       "lastReason": null,
-      "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+      "generationId": "g4g/7f0a0ba9/world:1:11:0:11/1",
       "lastReportLabels": [
         "reconstruction-identity-fallback",
         "relative-rgb-ledger",
@@ -202,18 +203,6 @@
       ]
     },
     "causticEvents": [
-      {
-        "event": "start",
-        "reason": null
-      },
-      {
-        "event": "published",
-        "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
-      },
-      {
-        "event": "released",
-        "reason": "superseded"
-      },
       {
         "event": "start",
         "reason": null
@@ -264,7 +253,7 @@
         "peak": 0,
         "sum": 0
       },
-      "surfaceVersion": 11
+      "surfaceVersion": 6
     },
     "g3": {
       "requested": 0,
@@ -276,19 +265,16 @@
     },
     "lastPass": null,
     "coordinator": {
-      "requested": 10,
-      "started": 461,
-      "completed": 461
+      "requested": 6,
+      "started": 456,
+      "completed": 456
     },
     "optical": {
       "transfers": {
         "d1-diffuse": {
-          "requests": 4
-        },
-        "g4-caustic": {
           "requests": 2
         },
-        "g4-caustic-generation": {
+        "g4-caustic": {
           "requests": 1
         }
       }
@@ -309,7 +295,7 @@
       "absent": 0,
       "lastStatus": "published",
       "lastReason": null,
-      "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+      "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
       "lastReportLabels": [
         "reconstruction-identity-fallback",
         "relative-rgb-ledger",
@@ -342,13 +328,13 @@
     "navigation": {
       "state": "installed",
       "reason": null,
-      "requests": 1,
-      "installs": 1,
+      "requests": 2,
+      "installs": 2,
       "bytes": 546288,
       "layoutKey": "fine|4",
       "level": "fine",
-      "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-      "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+      "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+      "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
       "withheld": 0,
       "superseded": 0,
       "rejected": 0,
@@ -362,17 +348,17 @@
       "stats": {
         "level": "fine",
         "layoutKey": "fine|4",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "siteCount": 48,
         "siteRays": 73728,
         "hitRays": 19646,
         "chartSamples": 2332,
         "mappedChartSamples": 2332,
         "unmappedChartSamples": 0,
-        "rawPeak": 467953.3634888421,
-        "returnPeak": 216.07374338883847,
-        "rawExponent": -6,
-        "returnDecode": 0.03125,
+        "rawPeak": 228513.19245970203,
+        "returnPeak": 481.3116748382691,
+        "rawExponent": -5,
+        "returnDecode": 0.0625,
         "rawBytes": 285432,
         "returnBytes": 260856,
         "bytes": 546288,
@@ -383,39 +369,39 @@
       "rawEnabled": true,
       "returnEnabled": true,
       "siteAllocated": true,
-      "siteVersion": 1,
+      "siteVersion": 2,
       "site": {
         "count": 65536,
-        "nonzero": 8973,
-        "peak": 4380,
-        "sum": 1162948.9748382568
+        "nonzero": 8976,
+        "peak": 4244,
+        "sum": 897655.5788955688
       },
       "raw": {
-        "decode": 64,
+        "decode": 32,
         "count": 635904,
-        "nonzero": 81,
-        "peak": 467712,
-        "sum": 25611264
+        "nonzero": 162,
+        "peak": 228480,
+        "sum": 21314304
       },
       "ret": {
-        "decode": 0.03125,
+        "decode": 0.0625,
         "count": 635904,
-        "nonzero": 42021,
-        "peak": 216,
-        "sum": 681141.6636638939
+        "nonzero": 44172,
+        "peak": 481.25,
+        "sum": 785184.764831543
       },
-      "surfaceVersion": 12
+      "surfaceVersion": 13
     },
     "g3": {
-      "requested": 1,
-      "published": 1,
-      "finals": 1,
+      "requested": 3,
+      "published": 2,
+      "finals": 2,
       "shown": true,
       "shownEpoch": "world:1:11:0:11",
       "epoch": null
     },
     "lastPass": {
-      "at": 127136.70000004768,
+      "at": 307083.89999985695,
       "final": true,
       "epoch": "world:1:11:0:11",
       "epochCurrent": true,
@@ -425,9 +411,9 @@
       "passCount": null
     },
     "coordinator": {
-      "requested": 12,
-      "started": 463,
-      "completed": 463
+      "requested": 15,
+      "started": 466,
+      "completed": 465
     },
     "optical": {
       "transfers": {
@@ -435,7 +421,7 @@
           "requests": 4
         },
         "g3-trace": {
-          "requests": 1
+          "requests": 3
         },
         "g4-caustic": {
           "requests": 2
@@ -444,16 +430,16 @@
           "requests": 1
         },
         "g4-caustic-navigation": {
-          "requests": 1
+          "requests": 2
         }
       }
     }
   },
   "settled": {
     "elapsed": {
-      "onMs": 495.2999999523163,
-      "offMs": 255.90000009536743,
-      "totalMs": 905.7999999523163
+      "onMs": 704.2000000476837,
+      "offMs": 352.60000014305115,
+      "totalMs": 1270
     },
     "viewBefore": {
       "position": [
@@ -548,7 +534,7 @@
         "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -581,13 +567,13 @@
       "navigation": {
         "state": "installed",
         "reason": null,
-        "requests": 1,
-        "installs": 1,
+        "requests": 2,
+        "installs": 2,
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -601,17 +587,17 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 467953.3634888421,
-          "returnPeak": 216.07374338883847,
-          "rawExponent": -6,
-          "returnDecode": 0.03125,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
           "rawBytes": 285432,
           "returnBytes": 260856,
           "bytes": 546288,
@@ -622,39 +608,39 @@
         "rawEnabled": true,
         "returnEnabled": true,
         "siteAllocated": true,
-        "siteVersion": 1,
+        "siteVersion": 2,
         "site": {
           "count": 65536,
-          "nonzero": 8973,
-          "peak": 4380,
-          "sum": 1162948.9748382568
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
         },
         "raw": {
-          "decode": 64,
+          "decode": 32,
           "count": 635904,
-          "nonzero": 81,
-          "peak": 467712,
-          "sum": 25611264
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
         },
         "ret": {
-          "decode": 0.03125,
+          "decode": 0.0625,
           "count": 635904,
-          "nonzero": 42021,
-          "peak": 216,
-          "sum": 681141.6636638939
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
         },
-        "surfaceVersion": 12
+        "surfaceVersion": 13
       },
       "g3": {
-        "requested": 1,
-        "published": 1,
-        "finals": 1,
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
         "shown": true,
         "shownEpoch": "world:1:11:0:11",
         "epoch": null
       },
       "lastPass": {
-        "at": 127136.70000004768,
+        "at": 307083.89999985695,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -664,9 +650,9 @@
         "passCount": null
       },
       "coordinator": {
-        "requested": 12,
-        "started": 463,
-        "completed": 463
+        "requested": 15,
+        "started": 466,
+        "completed": 465
       },
       "optical": {
         "transfers": {
@@ -674,7 +660,7 @@
             "requests": 4
           },
           "g3-trace": {
-            "requests": 1
+            "requests": 3
           },
           "g4-caustic": {
             "requests": 2
@@ -683,7 +669,7 @@
             "requests": 1
           },
           "g4-caustic-navigation": {
-            "requests": 1
+            "requests": 2
           }
         }
       }
@@ -703,7 +689,7 @@
         "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -736,13 +722,13 @@
       "navigation": {
         "state": "installed",
         "reason": null,
-        "requests": 1,
-        "installs": 1,
+        "requests": 2,
+        "installs": 2,
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -756,17 +742,17 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 467953.3634888421,
-          "returnPeak": 216.07374338883847,
-          "rawExponent": -6,
-          "returnDecode": 0.03125,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
           "rawBytes": 285432,
           "returnBytes": 260856,
           "bytes": 546288,
@@ -777,39 +763,39 @@
         "rawEnabled": true,
         "returnEnabled": true,
         "siteAllocated": true,
-        "siteVersion": 1,
+        "siteVersion": 2,
         "site": {
           "count": 65536,
-          "nonzero": 8973,
-          "peak": 4380,
-          "sum": 1162948.9748382568
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
         },
         "raw": {
-          "decode": 64,
+          "decode": 32,
           "count": 635904,
-          "nonzero": 81,
-          "peak": 467712,
-          "sum": 25611264
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
         },
         "ret": {
-          "decode": 0.03125,
+          "decode": 0.0625,
           "count": 635904,
-          "nonzero": 42021,
-          "peak": 216,
-          "sum": 681141.6636638939
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
         },
-        "surfaceVersion": 12
+        "surfaceVersion": 13
       },
       "g3": {
-        "requested": 1,
-        "published": 1,
-        "finals": 1,
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
         "shown": true,
         "shownEpoch": "world:1:11:0:11",
         "epoch": null
       },
       "lastPass": {
-        "at": 127136.70000004768,
+        "at": 307083.89999985695,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -819,9 +805,9 @@
         "passCount": null
       },
       "coordinator": {
-        "requested": 12,
-        "started": 463,
-        "completed": 463
+        "requested": 15,
+        "started": 466,
+        "completed": 465
       },
       "optical": {
         "transfers": {
@@ -829,7 +815,7 @@
             "requests": 4
           },
           "g3-trace": {
-            "requests": 1
+            "requests": 3
           },
           "g4-caustic": {
             "requests": 2
@@ -838,7 +824,7 @@
             "requests": 1
           },
           "g4-caustic-navigation": {
-            "requests": 1
+            "requests": 2
           }
         }
       }
@@ -858,7 +844,7 @@
         "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -891,13 +877,13 @@
       "navigation": {
         "state": "installed",
         "reason": null,
-        "requests": 1,
-        "installs": 1,
+        "requests": 2,
+        "installs": 2,
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -911,17 +897,17 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 467953.3634888421,
-          "returnPeak": 216.07374338883847,
-          "rawExponent": -6,
-          "returnDecode": 0.03125,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
           "rawBytes": 285432,
           "returnBytes": 260856,
           "bytes": 546288,
@@ -932,39 +918,39 @@
         "rawEnabled": true,
         "returnEnabled": true,
         "siteAllocated": true,
-        "siteVersion": 1,
+        "siteVersion": 2,
         "site": {
           "count": 65536,
-          "nonzero": 8973,
-          "peak": 4380,
-          "sum": 1162948.9748382568
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
         },
         "raw": {
-          "decode": 64,
+          "decode": 32,
           "count": 635904,
-          "nonzero": 81,
-          "peak": 467712,
-          "sum": 25611264
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
         },
         "ret": {
-          "decode": 0.03125,
+          "decode": 0.0625,
           "count": 635904,
-          "nonzero": 42021,
-          "peak": 216,
-          "sum": 681141.6636638939
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
         },
-        "surfaceVersion": 12
+        "surfaceVersion": 13
       },
       "g3": {
-        "requested": 1,
-        "published": 1,
-        "finals": 1,
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
         "shown": true,
         "shownEpoch": "world:1:11:0:11",
         "epoch": null
       },
       "lastPass": {
-        "at": 127136.70000004768,
+        "at": 307083.89999985695,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -974,9 +960,9 @@
         "passCount": null
       },
       "coordinator": {
-        "requested": 12,
-        "started": 463,
-        "completed": 463
+        "requested": 15,
+        "started": 466,
+        "completed": 465
       },
       "optical": {
         "transfers": {
@@ -984,7 +970,7 @@
             "requests": 4
           },
           "g3-trace": {
-            "requests": 1
+            "requests": 3
           },
           "g4-caustic": {
             "requests": 2
@@ -993,7 +979,7 @@
             "requests": 1
           },
           "g4-caustic-navigation": {
-            "requests": 1
+            "requests": 2
           }
         }
       }
@@ -1013,7 +999,7 @@
         "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -1046,13 +1032,13 @@
       "navigation": {
         "state": "installed",
         "reason": null,
-        "requests": 1,
-        "installs": 1,
+        "requests": 2,
+        "installs": 2,
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -1066,17 +1052,17 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 467953.3634888421,
-          "returnPeak": 216.07374338883847,
-          "rawExponent": -6,
-          "returnDecode": 0.03125,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
           "rawBytes": 285432,
           "returnBytes": 260856,
           "bytes": 546288,
@@ -1087,39 +1073,39 @@
         "rawEnabled": true,
         "returnEnabled": true,
         "siteAllocated": true,
-        "siteVersion": 1,
+        "siteVersion": 2,
         "site": {
           "count": 65536,
-          "nonzero": 8973,
-          "peak": 4380,
-          "sum": 1162948.9748382568
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
         },
         "raw": {
-          "decode": 64,
+          "decode": 32,
           "count": 635904,
-          "nonzero": 81,
-          "peak": 467712,
-          "sum": 25611264
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
         },
         "ret": {
-          "decode": 0.03125,
+          "decode": 0.0625,
           "count": 635904,
-          "nonzero": 42021,
-          "peak": 216,
-          "sum": 681141.6636638939
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
         },
-        "surfaceVersion": 12
+        "surfaceVersion": 13
       },
       "g3": {
-        "requested": 1,
-        "published": 1,
-        "finals": 1,
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
         "shown": true,
         "shownEpoch": "world:1:11:0:11",
         "epoch": null
       },
       "lastPass": {
-        "at": 127136.70000004768,
+        "at": 307083.89999985695,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -1129,9 +1115,9 @@
         "passCount": null
       },
       "coordinator": {
-        "requested": 12,
-        "started": 463,
-        "completed": 463
+        "requested": 15,
+        "started": 466,
+        "completed": 465
       },
       "optical": {
         "transfers": {
@@ -1139,7 +1125,7 @@
             "requests": 4
           },
           "g3-trace": {
-            "requests": 1
+            "requests": 3
           },
           "g4-caustic": {
             "requests": 2
@@ -1148,7 +1134,7 @@
             "requests": 1
           },
           "g4-caustic-navigation": {
-            "requests": 1
+            "requests": 2
           }
         }
       }
@@ -1162,7 +1148,7 @@
       "nonFiniteValues": 0,
       "minLuminance": 30.646021874999995,
       "maxLuminance": 23224.646399999998,
-      "meanLuminance": 6081.850448365196,
+      "meanLuminance": 6081.874770461957,
       "p95Luminance": 19010.86328125,
       "nonZeroPixels": 576000,
       "previewGain": 0.000052601503950968826,
@@ -1265,7 +1251,7 @@
           ]
         }
       ],
-      "dataUrlBytes": 1828570
+      "dataUrlBytes": 1828542
     },
     "captureOff": {
       "ok": true,
@@ -1276,7 +1262,7 @@
       "nonFiniteValues": 0,
       "minLuminance": 30.646021874999995,
       "maxLuminance": 23224.646399999998,
-      "meanLuminance": 6081.836879580085,
+      "meanLuminance": 6081.861168381687,
       "p95Luminance": 19010.86328125,
       "nonZeroPixels": 576000,
       "previewGain": 0.000052601503950968826,
@@ -1379,15 +1365,15 @@
           ]
         }
       ],
-      "dataUrlBytes": 1828586
+      "dataUrlBytes": 1828514
     },
     "readback": {
       "available": true,
       "epoch": "world:1:11:0:11",
       "currentEpoch": "world:1:11:0:11",
       "epochCurrent": true,
-      "at": 127136.70000004768,
-      "ageMs": 2603.5,
+      "at": 307083.89999985695,
+      "ageMs": 2782.9000000953674,
       "shown": true,
       "width": 480,
       "height": 300,
@@ -1414,7 +1400,7 @@
         "tile-resolution-capped",
         "u-unavailable:u-store-absent"
       ],
-      "milliseconds": 110034.40000009537,
+      "milliseconds": 143825.79999995232,
       "bytes": 34897152,
       "stats": {
         "paths": 118227,
@@ -1442,12 +1428,12 @@
       "radianceStats": {
         "minLuminance": 0,
         "maxLuminance": 24923.615306640626,
-        "meanLuminance": 5386.040507765709,
-        "p95Luminance": 20222.735541992184,
-        "previewGain": 0.00004944929423240076
+        "meanLuminance": 5386.0650188476875,
+        "p95Luminance": 20222.818157421876,
+        "previewGain": 0.00004944909221927583
       },
       "g4": {
-        "publicationVersion": "3c71ae27c10b8083",
+        "publicationVersion": "ddf7d4a2a8329f4e",
         "qualified": false,
         "diagnostic": false,
         "labels": [
@@ -1492,7 +1478,7 @@
         },
         "channels": {
           "ordinary": {
-            "sum": 2321414072.3064137,
+            "sum": 2321423819.7282853,
             "max": 28636.634804104724,
             "nonzero": 349041,
             "nonFinite": 0
@@ -1510,7 +1496,7 @@
             "nonFinite": 0
           },
           "combined": {
-            "sum": 2321414072.3064137,
+            "sum": 2321423819.7282853,
             "max": 28636.634804104724,
             "nonzero": 349041,
             "nonFinite": 0
@@ -1530,16 +1516,16 @@
           ],
           "inside": true,
           "radiance": [
-            23426.654296875,
-            18870.154296875,
-            13941.1611328125,
+            23426.68359375,
+            18870.173828125,
+            13941.171875,
             1
           ],
           "channels": {
             "ordinary": [
-              23426.654209982713,
-              18870.1551771328,
-              13941.161431894372
+              23426.683747069852,
+              18870.173856813777,
+              13941.172344344934
             ],
             "retainedQ": [
               0,
@@ -1552,9 +1538,9 @@
               0
             ],
             "combined": [
-              23426.654209982713,
-              18870.1551771328,
-              13941.161431894372
+              23426.683747069852,
+              18870.173856813777,
+              13941.172344344934
             ]
           }
         },
@@ -1650,16 +1636,16 @@
           ],
           "inside": true,
           "radiance": [
-            7291.6923828125,
-            5516.52099609375,
-            3742.8466796875,
+            7291.96923828125,
+            5516.7509765625,
+            3743.11572265625,
             1
           ],
           "channels": {
             "ordinary": [
-              7291.692147319115,
-              5516.521216356304,
-              3742.8466364005685
+              7291.969144043954,
+              5516.751190394319,
+              3743.1157426233412
             ],
             "retainedQ": [
               0,
@@ -1672,9 +1658,9 @@
               0
             ],
             "combined": [
-              7291.692147319115,
-              5516.521216356304,
-              3742.8466364005685
+              7291.969144043954,
+              5516.751190394319,
+              3743.1157426233412
             ]
           }
         },
@@ -1767,12 +1753,12 @@
           10946.9
         ],
         "residual": [
-          -0.164505,
-          -1.61781,
-          -2.92545
+          -0.18721,
+          -1.63251,
+          -2.9335
         ],
-        "residualAbsMax": 2.92545,
-        "residualRelToPredicted": 0.000184406,
+        "residualAbsMax": 2.9335,
+        "residualRelToPredicted": 0.000184913,
         "doubleCountErrorAbsMax": 15864.2,
         "owned": true,
         "ownedCounted": true
@@ -1865,12 +1851,12 @@
           12350.6
         ],
         "residual": [
-          -3.55213,
-          -9.80627,
-          -6.55217
+          -3.5741,
+          -9.81799,
+          -6.5551
         ],
-        "residualAbsMax": 9.80627,
-        "residualRelToPredicted": 0.000525987,
+        "residualAbsMax": 9.81799,
+        "residualRelToPredicted": 0.000526615,
         "doubleCountErrorAbsMax": 18643.6,
         "owned": true,
         "ownedCounted": true
@@ -1885,9 +1871,9 @@
         "nav": null,
         "passAlphaInterpolated": 1,
         "passRadianceStraight": [
-          7291.69,
-          5516.52,
-          3742.85,
+          7291.97,
+          5516.75,
+          3743.12,
           1
         ],
         "captureOn": [
@@ -1909,18 +1895,18 @@
           0
         ],
         "predicted": [
-          5632.32,
-          4465.21,
-          3345.14
+          5632.48,
+          4465.34,
+          3345.3
         ],
         "residual": [
-          -4.32357,
-          -1.20524,
-          -1.14484
+          -4.48343,
+          -1.33607,
+          -1.29544
         ],
-        "residualAbsMax": 4.32357,
-        "residualRelToPredicted": 0.000767636,
-        "doubleCountErrorAbsMax": 5632.32,
+        "residualAbsMax": 4.48343,
+        "residualRelToPredicted": 0.000795994,
+        "doubleCountErrorAbsMax": 5632.48,
         "owned": true,
         "ownedCounted": true
       },
@@ -1977,8 +1963,8 @@
     "aggregate": {
       "ownedCount": 5,
       "requiredOwned": 3,
-      "maxAbsResidual": 9.80627,
-      "maxRelResidual": 0.000767636,
+      "maxAbsResidual": 9.81799,
+      "maxRelResidual": 0.000795994,
       "maxNavDelta": 0,
       "maxAbsDoubleCountError": 18643.6,
       "maxOwnedMagnitude": 18640,
@@ -2037,12 +2023,12 @@
   },
   "moved": {
     "elapsed": {
-      "onMs": 192.40000009536743,
-      "offMs": 207.19999980926514,
-      "pairMs": 399.59999990463257
+      "onMs": 262.5,
+      "offMs": 279.5,
+      "pairMs": 542
     },
     "frameCount": 45,
-    "motionElapsedMs": 705.6,
+    "motionElapsedMs": 716.3,
     "viewSweepMax": 0.168322,
     "guard": 2,
     "postMoveShown": false,
@@ -2139,7 +2125,7 @@
         "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2172,13 +2158,13 @@
       "navigation": {
         "state": "installed",
         "reason": null,
-        "requests": 1,
-        "installs": 1,
+        "requests": 2,
+        "installs": 2,
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2192,17 +2178,17 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 467953.3634888421,
-          "returnPeak": 216.07374338883847,
-          "rawExponent": -6,
-          "returnDecode": 0.03125,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
           "rawBytes": 285432,
           "returnBytes": 260856,
           "bytes": 546288,
@@ -2213,39 +2199,39 @@
         "rawEnabled": true,
         "returnEnabled": true,
         "siteAllocated": true,
-        "siteVersion": 1,
+        "siteVersion": 2,
         "site": {
           "count": 65536,
-          "nonzero": 8973,
-          "peak": 4380,
-          "sum": 1162948.9748382568
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
         },
         "raw": {
-          "decode": 64,
+          "decode": 32,
           "count": 635904,
-          "nonzero": 81,
-          "peak": 467712,
-          "sum": 25611264
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
         },
         "ret": {
-          "decode": 0.03125,
+          "decode": 0.0625,
           "count": 635904,
-          "nonzero": 42021,
-          "peak": 216,
-          "sum": 681141.6636638939
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
         },
-        "surfaceVersion": 12
+        "surfaceVersion": 13
       },
       "g3": {
-        "requested": 1,
-        "published": 1,
-        "finals": 1,
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
         "shown": false,
         "shownEpoch": null,
         "epoch": null
       },
       "lastPass": {
-        "at": 127136.70000004768,
+        "at": 307083.89999985695,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2255,9 +2241,9 @@
         "passCount": null
       },
       "coordinator": {
-        "requested": 12,
-        "started": 463,
-        "completed": 463
+        "requested": 15,
+        "started": 466,
+        "completed": 465
       },
       "optical": {
         "transfers": {
@@ -2265,7 +2251,7 @@
             "requests": 4
           },
           "g3-trace": {
-            "requests": 1
+            "requests": 3
           },
           "g4-caustic": {
             "requests": 2
@@ -2274,7 +2260,7 @@
             "requests": 1
           },
           "g4-caustic-navigation": {
-            "requests": 1
+            "requests": 2
           }
         }
       }
@@ -2294,7 +2280,7 @@
         "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2327,13 +2313,13 @@
       "navigation": {
         "state": "installed",
         "reason": null,
-        "requests": 1,
-        "installs": 1,
+        "requests": 2,
+        "installs": 2,
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2347,17 +2333,17 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 467953.3634888421,
-          "returnPeak": 216.07374338883847,
-          "rawExponent": -6,
-          "returnDecode": 0.03125,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
           "rawBytes": 285432,
           "returnBytes": 260856,
           "bytes": 546288,
@@ -2368,39 +2354,39 @@
         "rawEnabled": true,
         "returnEnabled": true,
         "siteAllocated": true,
-        "siteVersion": 1,
+        "siteVersion": 2,
         "site": {
           "count": 65536,
-          "nonzero": 8973,
-          "peak": 4380,
-          "sum": 1162948.9748382568
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
         },
         "raw": {
-          "decode": 64,
+          "decode": 32,
           "count": 635904,
-          "nonzero": 81,
-          "peak": 467712,
-          "sum": 25611264
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
         },
         "ret": {
-          "decode": 0.03125,
+          "decode": 0.0625,
           "count": 635904,
-          "nonzero": 42021,
-          "peak": 216,
-          "sum": 681141.6636638939
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
         },
-        "surfaceVersion": 12
+        "surfaceVersion": 13
       },
       "g3": {
-        "requested": 1,
-        "published": 1,
-        "finals": 1,
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
         "shown": false,
         "shownEpoch": null,
         "epoch": null
       },
       "lastPass": {
-        "at": 127136.70000004768,
+        "at": 307083.89999985695,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2410,9 +2396,9 @@
         "passCount": null
       },
       "coordinator": {
-        "requested": 12,
-        "started": 463,
-        "completed": 463
+        "requested": 15,
+        "started": 466,
+        "completed": 465
       },
       "optical": {
         "transfers": {
@@ -2420,7 +2406,7 @@
             "requests": 4
           },
           "g3-trace": {
-            "requests": 1
+            "requests": 3
           },
           "g4-caustic": {
             "requests": 2
@@ -2429,7 +2415,7 @@
             "requests": 1
           },
           "g4-caustic-navigation": {
-            "requests": 1
+            "requests": 2
           }
         }
       }
@@ -2449,7 +2435,7 @@
         "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2482,13 +2468,13 @@
       "navigation": {
         "state": "installed",
         "reason": null,
-        "requests": 1,
-        "installs": 1,
+        "requests": 2,
+        "installs": 2,
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2502,17 +2488,17 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 467953.3634888421,
-          "returnPeak": 216.07374338883847,
-          "rawExponent": -6,
-          "returnDecode": 0.03125,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
           "rawBytes": 285432,
           "returnBytes": 260856,
           "bytes": 546288,
@@ -2523,39 +2509,39 @@
         "rawEnabled": true,
         "returnEnabled": true,
         "siteAllocated": true,
-        "siteVersion": 1,
+        "siteVersion": 2,
         "site": {
           "count": 65536,
-          "nonzero": 8973,
-          "peak": 4380,
-          "sum": 1162948.9748382568
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
         },
         "raw": {
-          "decode": 64,
+          "decode": 32,
           "count": 635904,
-          "nonzero": 81,
-          "peak": 467712,
-          "sum": 25611264
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
         },
         "ret": {
-          "decode": 0.03125,
+          "decode": 0.0625,
           "count": 635904,
-          "nonzero": 42021,
-          "peak": 216,
-          "sum": 681141.6636638939
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
         },
-        "surfaceVersion": 12
+        "surfaceVersion": 13
       },
       "g3": {
-        "requested": 1,
-        "published": 1,
-        "finals": 1,
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
         "shown": false,
         "shownEpoch": null,
         "epoch": null
       },
       "lastPass": {
-        "at": 127136.70000004768,
+        "at": 307083.89999985695,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2565,9 +2551,9 @@
         "passCount": null
       },
       "coordinator": {
-        "requested": 12,
-        "started": 463,
-        "completed": 463
+        "requested": 15,
+        "started": 466,
+        "completed": 465
       },
       "optical": {
         "transfers": {
@@ -2575,7 +2561,7 @@
             "requests": 4
           },
           "g3-trace": {
-            "requests": 1
+            "requests": 3
           },
           "g4-caustic": {
             "requests": 2
@@ -2584,7 +2570,7 @@
             "requests": 1
           },
           "g4-caustic-navigation": {
-            "requests": 1
+            "requests": 2
           }
         }
       }
@@ -2604,7 +2590,7 @@
         "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2637,13 +2623,13 @@
       "navigation": {
         "state": "installed",
         "reason": null,
-        "requests": 1,
-        "installs": 1,
+        "requests": 2,
+        "installs": 2,
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2657,17 +2643,17 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 467953.3634888421,
-          "returnPeak": 216.07374338883847,
-          "rawExponent": -6,
-          "returnDecode": 0.03125,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
           "rawBytes": 285432,
           "returnBytes": 260856,
           "bytes": 546288,
@@ -2678,39 +2664,39 @@
         "rawEnabled": true,
         "returnEnabled": true,
         "siteAllocated": true,
-        "siteVersion": 1,
+        "siteVersion": 2,
         "site": {
           "count": 65536,
-          "nonzero": 8973,
-          "peak": 4380,
-          "sum": 1162948.9748382568
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
         },
         "raw": {
-          "decode": 64,
+          "decode": 32,
           "count": 635904,
-          "nonzero": 81,
-          "peak": 467712,
-          "sum": 25611264
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
         },
         "ret": {
-          "decode": 0.03125,
+          "decode": 0.0625,
           "count": 635904,
-          "nonzero": 42021,
-          "peak": 216,
-          "sum": 681141.6636638939
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
         },
-        "surfaceVersion": 12
+        "surfaceVersion": 13
       },
       "g3": {
-        "requested": 1,
-        "published": 1,
-        "finals": 1,
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
         "shown": false,
         "shownEpoch": null,
         "epoch": null
       },
       "lastPass": {
-        "at": 127136.70000004768,
+        "at": 307083.89999985695,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2720,9 +2706,9 @@
         "passCount": null
       },
       "coordinator": {
-        "requested": 12,
-        "started": 463,
-        "completed": 463
+        "requested": 15,
+        "started": 466,
+        "completed": 465
       },
       "optical": {
         "transfers": {
@@ -2730,7 +2716,7 @@
             "requests": 4
           },
           "g3-trace": {
-            "requests": 1
+            "requests": 3
           },
           "g4-caustic": {
             "requests": 2
@@ -2739,7 +2725,7 @@
             "requests": 1
           },
           "g4-caustic-navigation": {
-            "requests": 1
+            "requests": 2
           }
         }
       }
@@ -2759,7 +2745,7 @@
         "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2792,13 +2778,13 @@
       "navigation": {
         "state": "installed",
         "reason": null,
-        "requests": 1,
-        "installs": 1,
+        "requests": 2,
+        "installs": 2,
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
-        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
+        "installedKey": "g4g/7f0a0ba9/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2812,17 +2798,17 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+          "generationId": "g4g/7f0a0ba9/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 467953.3634888421,
-          "returnPeak": 216.07374338883847,
-          "rawExponent": -6,
-          "returnDecode": 0.03125,
+          "rawPeak": 228513.19245970203,
+          "returnPeak": 481.3116748382691,
+          "rawExponent": -5,
+          "returnDecode": 0.0625,
           "rawBytes": 285432,
           "returnBytes": 260856,
           "bytes": 546288,
@@ -2833,39 +2819,39 @@
         "rawEnabled": true,
         "returnEnabled": true,
         "siteAllocated": true,
-        "siteVersion": 1,
+        "siteVersion": 2,
         "site": {
           "count": 65536,
-          "nonzero": 8973,
-          "peak": 4380,
-          "sum": 1162948.9748382568
+          "nonzero": 8976,
+          "peak": 4244,
+          "sum": 897655.5788955688
         },
         "raw": {
-          "decode": 64,
+          "decode": 32,
           "count": 635904,
-          "nonzero": 81,
-          "peak": 467712,
-          "sum": 25611264
+          "nonzero": 162,
+          "peak": 228480,
+          "sum": 21314304
         },
         "ret": {
-          "decode": 0.03125,
+          "decode": 0.0625,
           "count": 635904,
-          "nonzero": 42021,
-          "peak": 216,
-          "sum": 681141.6636638939
+          "nonzero": 44172,
+          "peak": 481.25,
+          "sum": 785184.764831543
         },
-        "surfaceVersion": 12
+        "surfaceVersion": 13
       },
       "g3": {
-        "requested": 1,
-        "published": 1,
-        "finals": 1,
+        "requested": 3,
+        "published": 2,
+        "finals": 2,
         "shown": false,
         "shownEpoch": null,
         "epoch": null
       },
       "lastPass": {
-        "at": 127136.70000004768,
+        "at": 307083.89999985695,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2875,9 +2861,9 @@
         "passCount": null
       },
       "coordinator": {
-        "requested": 12,
-        "started": 463,
-        "completed": 463
+        "requested": 15,
+        "started": 466,
+        "completed": 465
       },
       "optical": {
         "transfers": {
@@ -2885,7 +2871,7 @@
             "requests": 4
           },
           "g3-trace": {
-            "requests": 1
+            "requests": 3
           },
           "g4-caustic": {
             "requests": 2
@@ -2894,7 +2880,7 @@
             "requests": 1
           },
           "g4-caustic-navigation": {
-            "requests": 1
+            "requests": 2
           }
         }
       }
@@ -2906,12 +2892,12 @@
       "backend": "webgpu",
       "finite": true,
       "nonFiniteValues": 0,
-      "minLuminance": 577.3101862060546,
-      "maxLuminance": 11285.869920410156,
-      "meanLuminance": 5546.438258684521,
-      "p95Luminance": 9287.7578125,
+      "minLuminance": 578.0136121826172,
+      "maxLuminance": 34408.106719140626,
+      "meanLuminance": 5576.646195839455,
+      "p95Luminance": 9280.2646484375,
       "nonZeroPixels": 576000,
-      "previewGain": 0.00010766861283292102,
+      "previewGain": 0.00010775554770071864,
       "camera": {
         "position": [
           2.5499989999999997,
@@ -2936,9 +2922,9 @@
           ],
           "inside": true,
           "value": [
-            10925.8349609375,
-            7468.72607421875,
-            4088.334228515625,
+            10842.333984375,
+            7408.3583984375,
+            4052.291015625,
             1
           ]
         },
@@ -2953,9 +2939,9 @@
           ],
           "inside": true,
           "value": [
-            11856.6806640625,
-            8094.2431640625,
-            4734.06689453125,
+            11857.072265625,
+            8094.5029296875,
+            4734.201171875,
             1
           ]
         },
@@ -2970,9 +2956,9 @@
           ],
           "inside": true,
           "value": [
-            10420.34375,
-            6962.95703125,
-            3817.453857421875,
+            10544.083984375,
+            7051.9951171875,
+            3870.050537109375,
             1
           ]
         },
@@ -2987,9 +2973,9 @@
           ],
           "inside": true,
           "value": [
-            2971.272216796875,
-            2664.181884765625,
-            2482.33935546875,
+            2978.6826171875,
+            2668.9248046875,
+            2484.60986328125,
             1
           ]
         },
@@ -3004,14 +2990,14 @@
           ],
           "inside": true,
           "value": [
-            9801.1572265625,
-            7511.25634765625,
-            5294.10302734375,
+            9806.3427734375,
+            7514.5986328125,
+            5295.7431640625,
             1
           ]
         }
       ],
-      "dataUrlBytes": 733858
+      "dataUrlBytes": 735918
     },
     "captureOff": {
       "ok": true,
@@ -3022,7 +3008,7 @@
       "nonFiniteValues": 0,
       "minLuminance": 577.0995184326172,
       "maxLuminance": 11243.53933769531,
-      "meanLuminance": 5526.350786060656,
+      "meanLuminance": 5526.365856238673,
       "p95Luminance": 9245.2177734375,
       "nonZeroPixels": 576000,
       "previewGain": 0.0001081640286368491,
@@ -3125,7 +3111,7 @@
           ]
         }
       ],
-      "dataUrlBytes": 729610
+      "dataUrlBytes": 729586
     },
     "samples": [
       {
@@ -3136,9 +3122,9 @@
           413
         ],
         "captureOn": [
-          10925.8,
-          7468.73,
-          4088.33,
+          10842.3,
+          7408.36,
+          4052.29,
           1
         ],
         "captureOff": [
@@ -3148,13 +3134,13 @@
           1
         ],
         "navDelta": [
-          92.5791,
-          67.0493,
-          40.3911,
+          9.07813,
+          6.68164,
+          4.3479,
           0
         ],
-        "navDeltaMax": 92.5791,
-        "poseDeltaMax": 6855.67,
+        "navDeltaMax": 9.07813,
+        "poseDeltaMax": 6891.71,
         "positive": true
       },
       {
@@ -3165,9 +3151,9 @@
           532
         ],
         "captureOn": [
-          11856.7,
-          8094.24,
-          4734.07,
+          11857.1,
+          8094.5,
+          4734.2,
           1
         ],
         "captureOff": [
@@ -3177,13 +3163,13 @@
           1
         ],
         "navDelta": [
-          0.0078125,
-          0.0722656,
-          0.219238,
+          0.399414,
+          0.332031,
+          0.353516,
           0
         ],
-        "navDeltaMax": 0.219238,
-        "poseDeltaMax": 9468.68,
+        "navDeltaMax": 0.399414,
+        "poseDeltaMax": 9469.07,
         "positive": true
       },
       {
@@ -3194,9 +3180,9 @@
           368
         ],
         "captureOn": [
-          10420.3,
-          6962.96,
-          3817.45,
+          10544.1,
+          7052,
+          3870.05,
           1
         ],
         "captureOff": [
@@ -3206,13 +3192,13 @@
           1
         ],
         "navDelta": [
-          0.0224609,
-          0.189453,
-          0.572754,
+          123.763,
+          89.2275,
+          53.1694,
           0
         ],
-        "navDeltaMax": 0.572754,
-        "poseDeltaMax": 8526.55,
+        "navDeltaMax": 123.763,
+        "poseDeltaMax": 8473.95,
         "positive": true
       },
       {
@@ -3223,9 +3209,9 @@
           144
         ],
         "captureOn": [
-          2971.27,
-          2664.18,
-          2482.34,
+          2978.68,
+          2668.92,
+          2484.61,
           1
         ],
         "captureOff": [
@@ -3235,13 +3221,13 @@
           1
         ],
         "navDelta": [
-          2.50537,
-          1.69897,
-          0.963135,
+          9.91577,
+          6.44189,
+          3.23364,
           0
         ],
-        "navDeltaMax": 2.50537,
-        "poseDeltaMax": 2656.73,
+        "navDeltaMax": 9.91577,
+        "poseDeltaMax": 2649.32,
         "positive": true
       },
       {
@@ -3252,9 +3238,9 @@
           273
         ],
         "captureOn": [
-          9801.16,
-          7511.26,
-          5294.1,
+          9806.34,
+          7514.6,
+          5295.74,
           1
         ],
         "captureOff": [
@@ -3264,19 +3250,19 @@
           1
         ],
         "navDelta": [
-          72.7764,
-          47.9448,
-          24.1123,
+          77.9619,
+          51.2871,
+          25.7524,
           0
         ],
-        "navDeltaMax": 72.7764,
-        "poseDeltaMax": 3838.84,
+        "navDeltaMax": 77.9619,
+        "poseDeltaMax": 3833.66,
         "positive": true
       }
     ],
     "positiveSamples": 5,
-    "maxDelta": 92.5791,
-    "maxPoseDelta": 9468.68,
+    "maxDelta": 123.763,
+    "maxPoseDelta": 9469.07,
     "deltas": {
       "capturePair": {
         "navigationRequests": 0,
@@ -3321,7 +3307,7 @@
     {
       "name": "production-nonzero-source-banks",
       "ok": true,
-      "detail": "{\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/7cfc4878/world:1:11:0:11/2\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":467953.3634888421,\"returnPeak\":216.07374338883847,\"rawExponent\":-6,\"returnDecode\":0.03125,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":1,\"site\":{\"count\":65536,\"nonzero\":8973,\"peak\":4380,\"sum\":1162948.9748382568},\"raw\":{\"decode\":64,\"count\":635904,\"nonzero\":81,\"peak\":467712,\"sum\":25611264},\"ret\":{\"decode\":0.03125,\"count\":635904,\"nonzero\":42021,\"peak\":216,\"sum\":681141.6636638939},\"surfaceVersion\":12}}"
+      "detail": "{\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/7f0a0ba9/world:1:11:0:11/2\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":228513.19245970203,\"returnPeak\":481.3116748382691,\"rawExponent\":-5,\"returnDecode\":0.0625,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":2,\"site\":{\"count\":65536,\"nonzero\":8976,\"peak\":4244,\"sum\":897655.5788955688},\"raw\":{\"decode\":32,\"count\":635904,\"nonzero\":162,\"peak\":228480,\"sum\":21314304},\"ret\":{\"decode\":0.0625,\"count\":635904,\"nonzero\":44172,\"peak\":481.25,\"sum\":785184.764831543},\"surfaceVersion\":13}}"
     },
     {
       "name": "no-page-errors",
@@ -3331,7 +3317,7 @@
     {
       "name": "settled-ready-before-captures",
       "ok": true,
-      "detail": "{\"g3\":{\"requested\":1,\"published\":1,\"finals\":1,\"shown\":true,\"shownEpoch\":\"world:1:11:0:11\",\"epoch\":null},\"lastPass\":{\"at\":127136.70000004768,\"final\":true,\"epoch\":\"world:1:11:0:11\",\"epochCurrent\":true,\"width\":480,\"height\":300,\"samples\":null,\"passCount\":null},\"readback\":{\"available\":true,\"final\":true,\"epochCurrent\":true,\"shown\":true,\"width\":480,\"height\":300}}"
+      "detail": "{\"g3\":{\"requested\":3,\"published\":2,\"finals\":2,\"shown\":true,\"shownEpoch\":\"world:1:11:0:11\",\"epoch\":null},\"lastPass\":{\"at\":307083.89999985695,\"final\":true,\"epoch\":\"world:1:11:0:11\",\"epochCurrent\":true,\"width\":480,\"height\":300,\"samples\":null,\"passCount\":null},\"readback\":{\"available\":true,\"final\":true,\"epochCurrent\":true,\"shown\":true,\"width\":480,\"height\":300}}"
     },
     {
       "name": "g3-overlay-visible-on-settled-samples",
@@ -3341,7 +3327,7 @@
     {
       "name": "settled-g3-premultiplied-no-double-count",
       "ok": true,
-      "detail": "{\"g4\":{\"publicationVersion\":\"3c71ae27c10b8083\",\"qualified\":false,\"diagnostic\":false,\"labels\":[\"diffuse-continuation\",\"explicit-u-store-absent\",\"missing-response:u-response-unavailable\",\"no-scattering-lobe\",\"refused-path\",\"roulette-tail\",\"specular-continuation\",\"u-unavailable:u-store-absent\"],\"additiveTolerance\":1e-12,\"maxAdditiveError\":0,\"recomputedMaxAdditiveError\":0,\"additiveOk\":true,\"ownedPixels\":118227,\"qualifiedPixels\":14,\"provisionalPixels\":0,\"refusedPixels\":118213,\"dispersivePixels\":0,\"coverage\":{\"noD1\":false,\"closureMiss\":false,\"g3OnlyFallback\":false,\"noG4\":false,\"refusedPath\":true,\"provisionalQDiagnostic\":false,\"dispersiveRgbBoundary\":false,\"qualified\":false},\"fractional\":{\"boundaryPixels\":0,\"fractionalOwnedPixels\":0,\"rasterRetainedPixels\":0,\"replacedSuffixPixels\":118227,\"retainedSuffixPixels\":0,\"foregroundExcluded\":0,\"surfaceBoundaryExcluded\":0,\"zeroCoverageExcluded\":0,\"labels\":[]},\"channels\":{\"ordinary\":{\"sum\":2321414072.3064137,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0},\"retainedQ\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"explicitU\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"combined\":{\"sum\":2321414072.3064137,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0}}},\"ownedCount\":5,\"maxAbsResidual\":9.80627,\"maxRelResidual\":0.000767636,\"maxNavDelta\":0,\"maxAbsDoubleCountError\":18643.6,\"maxOwnedMagnitude\":18640}"
+      "detail": "{\"g4\":{\"publicationVersion\":\"ddf7d4a2a8329f4e\",\"qualified\":false,\"diagnostic\":false,\"labels\":[\"diffuse-continuation\",\"explicit-u-store-absent\",\"missing-response:u-response-unavailable\",\"no-scattering-lobe\",\"refused-path\",\"roulette-tail\",\"specular-continuation\",\"u-unavailable:u-store-absent\"],\"additiveTolerance\":1e-12,\"maxAdditiveError\":0,\"recomputedMaxAdditiveError\":0,\"additiveOk\":true,\"ownedPixels\":118227,\"qualifiedPixels\":14,\"provisionalPixels\":0,\"refusedPixels\":118213,\"dispersivePixels\":0,\"coverage\":{\"noD1\":false,\"closureMiss\":false,\"g3OnlyFallback\":false,\"noG4\":false,\"refusedPath\":true,\"provisionalQDiagnostic\":false,\"dispersiveRgbBoundary\":false,\"qualified\":false},\"fractional\":{\"boundaryPixels\":0,\"fractionalOwnedPixels\":0,\"rasterRetainedPixels\":0,\"replacedSuffixPixels\":118227,\"retainedSuffixPixels\":0,\"foregroundExcluded\":0,\"surfaceBoundaryExcluded\":0,\"zeroCoverageExcluded\":0,\"labels\":[]},\"channels\":{\"ordinary\":{\"sum\":2321423819.7282853,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0},\"retainedQ\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"explicitU\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"combined\":{\"sum\":2321423819.7282853,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0}}},\"ownedCount\":5,\"maxAbsResidual\":9.81799,\"maxRelResidual\":0.000795994,\"maxNavDelta\":0,\"maxAbsDoubleCountError\":18643.6,\"maxOwnedMagnitude\":18640}"
     },
     {
       "name": "settled-pair-no-requests",
@@ -3356,12 +3342,12 @@
     {
       "name": "moved-overlay-hidden-before-and-after-pair",
       "ok": true,
-      "detail": "{\"guard\":2,\"postMoveShown\":false,\"before\":false,\"after\":false,\"g3Finals\":{\"settled\":1,\"before\":1,\"after\":1}}"
+      "detail": "{\"guard\":2,\"postMoveShown\":false,\"before\":false,\"after\":false,\"g3Finals\":{\"settled\":2,\"before\":2,\"after\":2}}"
     },
     {
       "name": "moved-raster-nonzero-caustic-contribution",
       "ok": true,
-      "detail": "{\"positive\":5,\"required\":5,\"maxDelta\":92.5791,\"maxPoseDelta\":9468.68,\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/7cfc4878/world:1:11:0:11/2\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":467953.3634888421,\"returnPeak\":216.07374338883847,\"rawExponent\":-6,\"returnDecode\":0.03125,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":1,\"site\":{\"count\":65536,\"nonzero\":8973,\"peak\":4380,\"sum\":1162948.9748382568},\"raw\":{\"decode\":64,\"count\":635904,\"nonzero\":81,\"peak\":467712,\"sum\":25611264},\"ret\":{\"decode\":0.03125,\"count\":635904,\"nonzero\":42021,\"peak\":216,\"sum\":681141.6636638939},\"surfaceVersion\":12}}"
+      "detail": "{\"positive\":5,\"required\":5,\"maxDelta\":123.763,\"maxPoseDelta\":9469.07,\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/7f0a0ba9/world:1:11:0:11/2\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":228513.19245970203,\"returnPeak\":481.3116748382691,\"rawExponent\":-5,\"returnDecode\":0.0625,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":2,\"site\":{\"count\":65536,\"nonzero\":8976,\"peak\":4244,\"sum\":897655.5788955688},\"raw\":{\"decode\":32,\"count\":635904,\"nonzero\":162,\"peak\":228480,\"sum\":21314304},\"ret\":{\"decode\":0.0625,\"count\":635904,\"nonzero\":44172,\"peak\":481.25,\"sum\":785184.764831543},\"surfaceVersion\":13}}"
     },
     {
       "name": "moved-pair-no-requests",
@@ -3371,12 +3357,12 @@
     {
       "name": "active-motion-zero-new-requests",
       "ok": true,
-      "detail": "{\"motionDelta\":{\"navigationRequests\":0,\"navigationInstalls\":0,\"causticStarts\":0,\"causticPublished\":0,\"causticWithheld\":0,\"g3Requested\":0,\"g3Published\":0,\"g3Finals\":0,\"coordinatorRequested\":0,\"coordinatorStarted\":0,\"coordinatorCompleted\":0,\"transfers\":{},\"transferTotal\":0,\"total\":0},\"navBefore\":\"installed\",\"navAfter\":\"installed\",\"g3ShownAfter\":false,\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":1,\"site\":{\"count\":65536,\"nonzero\":8973,\"peak\":4380,\"sum\":1162948.9748382568},\"raw\":{\"decode\":64,\"count\":635904,\"nonzero\":81,\"peak\":467712,\"sum\":25611264},\"ret\":{\"decode\":0.03125,\"count\":635904,\"nonzero\":42021,\"peak\":216,\"sum\":681141.6636638939},\"surfaceVersion\":12}}"
+      "detail": "{\"motionDelta\":{\"navigationRequests\":0,\"navigationInstalls\":0,\"causticStarts\":0,\"causticPublished\":0,\"causticWithheld\":0,\"g3Requested\":0,\"g3Published\":0,\"g3Finals\":0,\"coordinatorRequested\":0,\"coordinatorStarted\":0,\"coordinatorCompleted\":0,\"transfers\":{},\"transferTotal\":0,\"total\":0},\"navBefore\":\"installed\",\"navAfter\":\"installed\",\"g3ShownAfter\":false,\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":2,\"site\":{\"count\":65536,\"nonzero\":8976,\"peak\":4244,\"sum\":897655.5788955688},\"raw\":{\"decode\":32,\"count\":635904,\"nonzero\":162,\"peak\":228480,\"sum\":21314304},\"ret\":{\"decode\":0.0625,\"count\":635904,\"nonzero\":44172,\"peak\":481.25,\"sum\":785184.764831543},\"surfaceVersion\":13}}"
     },
     {
       "name": "active-motion-view-changed",
       "ok": true,
-      "detail": "{\"frameCount\":45,\"motionElapsedMs\":705.6,\"viewSweepMax\":0.168322,\"viewStart\":[2.5500009999999995,1.7199999999999995,5.5],\"viewEnd\":[2.5499999999999994,1.72,5.5]}"
+      "detail": "{\"frameCount\":45,\"motionElapsedMs\":716.3,\"viewSweepMax\":0.168322,\"viewStart\":[2.5500009999999995,1.7199999999999995,5.5],\"viewEnd\":[2.5499999999999994,1.72,5.5]}"
     }
   ],
   "failures": [],

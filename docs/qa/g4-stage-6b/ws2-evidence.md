@@ -21,8 +21,8 @@ during camera motion, replaced by owned G3 pixels, and withdrawn on the first af
 | Mounted boundary | Real production `StageCanvas` + optical/G4/renderer chain on the compact `ws2` exhibition World (Stage surface only, `preview: false`); linear float captures of five floor/wall/bench receiver points, G3 pass readback and pixel-neighbour readback, raster navigation A/B toggles, G3-hidden moved pose and 45-frame orbit burst. |
 | Mounted backend | `webgpu` observed `webgpu`, `WebGPURenderer`, `rendererBackendFlag: true`, `navigatorGpu: true`; headless Chromium 153.0.0.0 on darwin arm64, Node v26.7.0, Chromium args `--enable-unsafe-webgpu --enable-features=Metal --use-angle=metal`, viewport 1920×600. |
 | Hardware qualification | **M2 not run.** WS6-measure holds exclusive M2 access; no frame-time, device-memory or M2 adoption claim is made. |
-| Worker record | `docs/qa/g4-stage-6b/evidence/ws2-navigation-illumination.json` (generated `2026-12-21T01:10:27.831Z` from clean commit `c3dbb25539da3e15e0178b8c515948675ac14128`, branch `feat/g4-stage-6b-ws2-navigation-illumination`). |
-| Mounted records | `docs/qa/g4-stage-6b/evidence/ws2-mounted-webgpu.json` (generated `2026-12-21T01:34:37.457Z` from the same clean commit, `sourceClean: true`), plus `ws2-live-pixel-settled-on.png` and `ws2-live-pixel-moved-on.png`. |
+| Worker record | `docs/qa/g4-stage-6b/evidence/ws2-navigation-illumination.json` (generated `2026-12-21T02:22:44.239Z` from clean commit `a6ca7f9b51e39023a43d7385db6e8824f5f55275`, branch `feat/g4-stage-6b-ws2-navigation-illumination`). |
+| Mounted records | `docs/qa/g4-stage-6b/evidence/ws2-mounted-webgpu.json` (generated `2026-12-21T02:28:50.656Z` from the same clean commit, `sourceClean: true`), plus `ws2-live-pixel-settled-on.png` and `ws2-live-pixel-moved-on.png`. |
 | Focused tests | `apps/editor/tests/lib/render/g4/stage-6b-ws2-production.test.ts` (4 tests), `apps/editor/tests/lib/render/g4/stage-6b-ws2-review.test.ts` (6 tests) and `apps/editor/tests/lib/render/g4/stage-3b-q-receiver.test.ts` (8 tests). |
 
 The worker fixture is a diagnostic worker-path scene, not the exhibition World. Its synthetic
@@ -129,22 +129,29 @@ Applied here:
   - `world-skylight.svelte.ts` types the navigation client seam without casts, and the World
     qualification snapshot exposes `causticNavigation` status and caustic controller event
     telemetry.
-- **Mounted DEV scheduling controls (Class P runner only).** `world-skylight.svelte.ts` exposes a
-  DEV-only `globalThis.__biskiqHoldG3` hold that makes the G3 stage's `settled()` return `null`
-  while D1/caustic still advance. The mounted runner releases it once fine D1 is converged and
-  qualified and a published caustic generation has been stable for two polls. This matters
-  because the first coarse-D1 caustic attempt can legitimately answer `absent`
-  (`zero-caustic-rhs`); the fine-D1 attempt then publishes generation `/1` (or `/2` when the
-  coarse attempt published). Without the hold, the G3 trace could finish before the fine
-  caustic/D1 state and leave a stale epoch or trigger a second stale-field replan. A 1e-6 m rAF
+- **Mounted DEV scheduling controls (Class P runner only).** `world-skylight.svelte.ts` exposes
+  DEV-only controls: `globalThis.__biskiqHoldG3` makes the G3 stage's `settled()` return `null`
+  while D1/caustic still advance; `globalThis.__biskiqCausticBudget` sets a bounded qualification
+  caustic budget; and `globalThis.__biskiqCausticProgressive = false` runs one settled caustic
+  pass instead of merged WS5 progressive first-valid stages. The mounted runner uses budget
+  `{ replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.25 }` and `causticProgressive = false`.
+  Progressive stages re-key the bounded run, and the merged sampler rejects a 128-root pass as
+  `zero-caustic-rhs`; 256 roots publishes nonzero raw and return banks in one pass. The runner
+  releases the G3 hold once fine D1 is converged and qualified and a published caustic generation
+  has been stable for two polls. This matters because a caustic pass can legitimately answer
+  `absent` (`zero-caustic-rhs`) or supersede a published generation; without the hold the G3
+  trace could finish before the fine caustic/D1 state and leave a stale epoch or trigger a stale
+  pass. In the recorded run the hold was released at 10.15 s; a later caustic pass superseded
+  generation `/1` with `/2`, the navigation bank replanned to `/2`, and G3 traced again before
+  the final pass was shown at 307.1 s (G3 requested 3, published 2, finals 2). A 1e-6 m rAF
   camera jitter keeps the G3 rest timer from firing across the ~455 ms capture pair, preserving
-  the hidden overlay and `G3 finals = 1`; it is a qualification control, not production behavior.
-  The runner also sets `__biskiqG3Passes = [1]`, retunes the qualification caster to IOR 6.5, uses the small
-  caustic budget, enables pass capture, uses `__biskiqCanvasCapture('stage', { mode: 'linear' })`
-  and `g3Readback` raw pass pixels, and moves the evaluated lens through
-  `g4Exhibition.setPose` (the production `StageCamera` re-realizes the evaluated lens each frame,
-  so the raw capture lens setter alone does not hold a pose). These are qualification controls,
-  not production defaults.
+  the hidden overlay and unchanged G3 finals across the settled and moved A/B pairs; it is a
+  qualification control, not production behavior. The runner also sets `__biskiqG3Passes = [1]`,
+  retunes the qualification caster to IOR 6.5, enables pass capture, uses
+  `__biskiqCanvasCapture('stage', { mode: 'linear' })` and `g3Readback` raw pass pixels, and moves
+  the evaluated lens through `g4Exhibition.setPose` (the production `StageCamera` re-realizes the
+  evaluated lens each frame, so the raw capture lens setter alone does not hold a pose). These are
+  qualification controls, not production defaults.
 
 ## Measured results
 
@@ -152,12 +159,12 @@ Applied here:
 
 | Measurement | Value |
 | --- | --- |
-| Installation | 1 navigation request, 1 install, state `installed`, generation `g4g/b154872f/world:1:0:0:0/1`, epoch `world:1:0:0:0`, layout `coarse\|1`. |
+| Installation | 1 navigation request, 1 install, state `installed`, generation `g4g/7e2d0d2c/world:1:0:0:0/1`, epoch `world:1:0:0:0`, layout `coarse\|1`. |
 | Bank coverage | 3 active sites (1 null), 1,152 site rays, 506 hitting rays; 24 chart samples (16 floor + 8 wall), 24 mapped, 0 unmapped. |
 | Bank values | `rawPeak = 17.7068`, `returnPeak = 0.0307665`, `rawExponent = 8`, `returnDecode = 3.8147e-6`, `zero = false`; labels `already-reflected-return`, `caustic-navigation-raster`, `g4-caustic-navigation`, `qualified`, `raw-local-irradiance`. |
 | Bank bytes | 11,648 bytes: site irradiance 8,192 + chart raw 1,728 + chart return 1,728. |
 | Transfer (`g4-caustic-navigation`) | 1 request: 8 binary + 956 DEV schema = 964 bytes. 1 response page: 11,648 binary + 1,337 DEV schema = 12,985 bytes. |
-| Resident generation | `g4g/b154872f/world:1:0:0:0/1`, resident estimate 3,326,480 bytes; 1 worker generation installed, 1 runtime build. |
+| Resident generation | `g4g/7e2d0d2c/world:1:0:0:0/1`, resident estimate 1,619,181 bytes; 1 worker generation installed, 1 runtime build. |
 | Chart parity vs decoded generation payload | 648 raw texels and 648 return texels checked (24 samples × 9 normals × 3 channels). Raw max abs error 0.003676, max relative 2.08e-4; return max abs error 1.09e-5, max relative 7.27e-4. Production return is nonzero: 72 positive channel values (48 on the floor chart, 24 on the wall chart), and 72 channel values distinguish the single material multiply from a double multiply. |
 | Composition parity | Production `raster = raw·ρ/π + return` matches `(ρ·raw + bounce)/π` over all 24 mapped samples (max abs error 5.85e-4, max relative 7.27e-4). |
 | Site lattice check | 576 values (3 sites × 64 directions × 3 channels) finite and nonnegative, peak decoded 0.76416. |
@@ -171,7 +178,7 @@ Applied here:
 | Layout mismatch (`fine\|3`, no retained fine display rays) | Withdrawn synchronously; worker-level withheld `stale-layout`, 0 bytes installed, install count unchanged. |
 | Worker-boundary identity checks | Unknown generation → withheld `generation-not-resident`; stale epoch → withheld `obsolete-generation-epoch`; matching request for retained coarse layout → published `coarse\|3`. |
 | Non-caster edit (`mirror roughness = 0.6`) | Term withdrawn on the first affected frame (receiver clears +1, status `absent`, binding `absent`); controller became `absent`; 1 release request, 1 logical release, 1 acknowledged release, 0 pending; worker generation released (`resident = 0`, `residentBytes = 0`); late request for the old generation withheld `generation-not-resident`. |
-| Restore caster | New publication and generation `g4g/b154872f/world:1:0:0:0/2` installed; still 1 runtime build. |
+| Restore caster | New publication and generation `g4g/7e2d0d2c/world:1:0:0:0/2` installed; still 1 runtime build. |
 | Worker realm loss | On the crash frame: term withdrawn (receiver clears +1, status `absent`, controller `generationId = null`). |
 | Stale/wrong-identity controller checks (focused test) | Layout A reply resolving after layout B observed is discarded and never installed; wrong-identity published reply (mismatched generation) is rejected `stale-layout`; withheld `q-readback-unqualified` clears and stays withheld for that key; transient `superseded` clears and schedules retry; receiver-side invalidation clears stale installed identity and re-requests; unqualified/provisional/blocked-domain requests produce no navigation source; `observe(null)` withdraws at once. |
 | Receiver bank acceptance (focused test) | A worker-shaped 8,192-byte active-grid site prefix installs live in the fixed 65,536-half atlas with a zero tail; chart raw/return banks, decodes and flags match; public clear disables both caustic reads and resets their decodes silently without zeroing or uploading either bank (`surfaceVersion` unchanged); oversize site payload fails closed; internal display retirement clears and notifies; a dense-fog synthetic evaluation matches `exp(-0.7)` site attenuation. |
@@ -180,25 +187,28 @@ Applied here:
 
 Setup on the mounted `ws2` exhibition World:
 
-- D1 converged, qualified, level `fine`; G3 stage requested 1, published 1, final 1, shown true for
-  epoch `world:1:11:0:11`; navigation state `installed`, layout `fine|4`, generation
-  `g4g/7cfc4878/world:1:11:0:11/2`, 1 request, 1 install, 546,288 bank bytes, withheld 0,
-  superseded 0, rejected 0.
+- D1 converged, qualified, level `fine`; G3 stage requested 3, published 2, final 2, shown true for
+  epoch `world:1:11:0:11`; final pass at 307,083.9 ms. Navigation state `installed`, layout `fine|4`,
+  generation `g4g/7f0a0ba9/world:1:11:0:11/2`, 2 requests, 2 installs, 546,288 bank bytes,
+  withheld 0, superseded 0, rejected 0.
 - Navigation bank stats: `fine|4`, 48 sites, 73,728 site rays, 19,646 hit rays, 2,332 chart
-  samples, 2,332 mapped, 0 unmapped; `rawPeak = 467,953.4`, `returnPeak = 216.074`,
-  `rawExponent = -6`, `returnDecode = 0.03125`, `zero = false`.
+  samples, 2,332 mapped, 0 unmapped; `rawPeak = 228,513.2`, `returnPeak = 481.312`,
+  `rawExponent = -5`, `returnDecode = 0.0625`, `zero = false`.
 - Receiver inspection: `rawEnabled: true`, `returnEnabled: true`, `siteAllocated: true`,
-  site nonzero 8,973 (peak 4,380), raw bank nonzero 81 (peak 467,712), return bank nonzero 42,021
-  (peak 216), `surfaceVersion: 12`.
-- Caustic event timeline for the held G3 release: `start` → `published` → `released`
-  (`superseded`) → `start` → `published` (fine generation `/2`). Hold released after the published
-  generation stayed stable for two polls; G3 then ran once and the navigation bank installed.
+  site nonzero 8,976 (peak 4,244), raw bank nonzero 162 (peak 228,480), return bank nonzero 44,172
+  (peak 481.25), `surfaceVersion: 13`.
+- Caustic event timeline: `start` → `published` (generation `/1`) → `released` (`superseded`) →
+  `start` → `published` (generation `/2`). The G3 hold was released at 10.15 s after fine D1 was
+  qualified and published generation `/1` stayed stable for two polls; a later caustic pass
+  superseded `/1` with `/2` and the navigation bank replanned to `/2` (2 requests, 2 installs).
+  G3 traced twice (requested 3, published 2, finals 2); the final pass was shown at 307.1 s after
+  the earlier `/1` pass was superseded.
 
 | Proof | Measured result |
 | --- | --- |
-| (a) Nonzero raster caustic contribution during navigation, G3 overlay hidden | Moved pose eye `[2.55, 1.72, 5.5]` toward the hero target; overlay hidden within 2 guard frames (`postMoveShown: false`), G3 finals unchanged at 1 before, during and after. With navigation enabled vs disabled (`setCausticNavigationPresentation`), all five receiver points show positive raster caustic contribution: floor below mirror 92.5791, floor in front of mirror 0.219238, floor near bench 0.572754, north diffuse wall 2.50537, diffuse bench top 72.7764. Pose change against the settled capture is 2,657–9,469 per channel, confirming the moved frame is the new view. Navigation stayed `installed` with the same generation `g4g/7cfc4878/world:1:11:0:11/2` and layout `fine\|4`; receiver inspection remained enabled and nonzero. |
-| (b) Clean premultiplied G3 replacement, no double count on settled owned pixels | Settled frame: all five receiver points have interpolated G3 alpha 1.0 and are owned; G3 pass reports `additiveOk: true`, `recomputedMaxAdditiveError: 0`, `ownedPixels = 118,227` (118,213 refused-path pixels, 14 qualified pixels; the pass labels include `qualified-false` and refusal paths, so this proves ownership/replacement rather than qualified G4 closure). Linear ON capture equals the bilinear premultiplied G3 pass plus hidden-overlay underlay `(1 − alpha)`: max absolute residual 9.806 on 18,640 peak magnitude, max relative residual 7.68e-4, all within half-float / filter rounding. Raster navigation A/B delta is 0 at every owned sample. Adding the underlay again would err by 5,621–18,644 per sample (`maxAbsDoubleCountError = 18,643.6`), so the owned G3 value replaces rather than adds to raster illumination. No requests occurred across the capture pair, pass readback or neighbour readback (deltas all 0). |
-| (c) Zero new world/transport/navigation requests during active camera motion | 45-frame orbit burst over 705.6 ms, view sweep max 0.168322 m from the moved pose; G3 stayed hidden, navigation stayed `installed` at the same generation and layout, and receiver inspection stayed nonzero. Motion deltas: navigation requests/installs 0, caustic starts/published/withheld 0, G3 requested/published/finals 0, coordinator requested/started/completed 0, all worker transfer counters 0 (total 0). Moved capture-pair deltas were also all 0. |
+| (a) Nonzero raster caustic contribution during navigation, G3 overlay hidden | Moved pose eye `[2.55, 1.72, 5.5]` toward the hero target; overlay hidden within 2 guard frames (`postMoveShown: false`), G3 finals unchanged at 2 before, during and after. With navigation enabled vs disabled (`setCausticNavigationPresentation`), all five receiver points show positive raster caustic contribution: floor below mirror 9.07813, floor in front of mirror 0.399414, floor near bench 123.763, north diffuse wall 9.91577, diffuse bench top 77.9619. Pose change against the settled capture is 2,649–9,469 per channel, confirming the moved frame is the new view. Navigation stayed `installed` with the same generation `g4g/7f0a0ba9/world:1:11:0:11/2` and layout `fine\|4`; receiver inspection remained enabled and nonzero. |
+| (b) Clean premultiplied G3 replacement, no double count on settled owned pixels | Settled frame: all five receiver points have interpolated G3 alpha 1.0 and are owned and ownership-counted; G3 pass reports `additiveOk: true`, `recomputedMaxAdditiveError: 0`, `ownedPixels = 118,227` (118,213 refused-path pixels, 14 qualified pixels; the pass labels include `qualified-false` and refusal paths, so this proves ownership/replacement rather than qualified G4 closure). Linear ON capture equals the bilinear premultiplied G3 pass plus hidden-overlay underlay `(1 − alpha)`: max absolute residual 9.818 on 18,640 peak magnitude, max relative residual 7.96e-4, all within half-float / filter rounding. Raster navigation A/B delta is 0 at every owned sample. Adding the underlay again would err by 5,621–18,644 per sample (`maxAbsDoubleCountError = 18,643.6`), so the owned G3 value replaces rather than adds to raster illumination. No requests occurred across the capture pair, pass readback or neighbour readback (deltas all 0). |
+| (c) Zero new world/transport/navigation requests during active camera motion | 45-frame orbit burst over 716.3 ms, view sweep max 0.168322 m from the moved pose; G3 stayed hidden, navigation stayed `installed` at the same generation and layout, and receiver inspection stayed nonzero (raw nonzero 162 before and after). Motion deltas: navigation requests/installs 0, caustic starts/published/withheld 0, G3 requested/published/finals 0, coordinator requested/started/completed 0, all worker transfer counters 0 (total 0). Moved capture-pair deltas were also all 0. |
 | Acceptance | `nonZeroRasterCausticContributionDuringNavigation: true`, `cleanG3ReplacementNoDoubleCountOnSettledOwnedPixels: true`, `zeroNewRequestsDuringActiveCameraMotion: true`, `allGatesPass: true`; 13/13 gates pass, `failures: []`. |
 
 The mounted PNGs are the linear-pixel page captures for the settled (overlay shown) and moved
@@ -273,7 +283,8 @@ node apps/editor/tests/e2e/g4-stage-6b/ws2-mounted-webgpu.mjs
 - **Mounted Class P scope:** the mounted run covers the production Stage surface of the compact
   exhibition World on one headless Chromium/Metal WebGPU machine. It uses DEV scheduling controls
   (G3 hold until fine caustic publication, single G3 pass capture, qualification caster IOR 6.5,
-  small caustic budget). The settled G3 pass is owned and additive-clean but carries
+  bounded single-pass caustic budget of 2 replicates × 256 roots with
+  `__biskiqCausticProgressive = false`). The settled G3 pass is owned and additive-clean but carries
   `qualified-false` refusal-path labels, so the proof covers premultiplied replacement/no double
   count, not qualified G4 closure. Full editor shell, Preview surface, WS1/WS7 visual acceptance and
   cross-device behavior are not covered.
