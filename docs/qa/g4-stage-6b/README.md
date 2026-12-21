@@ -34,7 +34,7 @@ convergence or claim Stage 6b closure.
 
 WS4b relightable retention and source recombination evidence is recorded in
 [`ws4b-evidence.md`](ws4b-evidence.md) and `evidence/ws4b/ws4b-qualification.json` (source commit
-`ecdd350e9`, on `2a13dbac3`). It retains per-source unprojected linear top-K channels plus one
+`85eab241b`, on `2a13dbac3`). It retains per-source unprojected linear top-K channels plus one
 residual bucket and moment summaries, recombines gain-only edits with zero forwarded roots,
 recomputes intervals, integrates shared WS5 capacity, eviction/refusal/fallback and WS3
 resident-generation lifecycle, and adds measured source-count, top-K, capacity-ladder and

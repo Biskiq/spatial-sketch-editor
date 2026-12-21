@@ -1,7 +1,7 @@
 # G4 Stage 6b · WS4b relightable retention and source recombination
 
 **Status: WS4b implemented on branch `feat/g4-stage-6b-ws4b-relightable-retention` (evidence
-source commit `ecdd350e9`, on top of `origin/main` `2a13dbac3`). It is not merged and does not
+source commit `85eab241b`, on top of `origin/main` `2a13dbac3`). It is not merged and does not
 claim Stage 6b closure. WS6-correct adaptive refinement and WS1/WS2 concurrent work are not
 implemented here.**
 
@@ -17,13 +17,13 @@ production qualification evidence. It follows C16, R6 and ADR §7 (gain-only row
 | Item | Value |
 | --- | --- |
 | Production worker path | `apps/editor/tests/e2e/g4-stage-6b/ws4b-run.ts` → `apps/editor/tests/lib/render/g4/stage-6b-ws4b-qualification.ts`. Real optical client, scene host, caustic controller, publication binding and producer in the in-process production worker harness. Record: `evidence/ws4b/ws4b-qualification.json`. Not a booted-browser WebGPU run. |
-| Production producer path | Real V1 mirror fixtures (`stage-6a-fixtures.ts`) through `produceCaustic` on both `studio-no-d1` and `d1-coupled` routes, with real D1 settle for the coupled journey. |
-| Focused regression coverage | `stage-6b-ws4b-relightable.test.ts` (9 tests), `stage-6b-ws4b-production.test.ts` (12 tests): 21 tests pass. Existing WS4a/WS3/WS5/6a checks rerun on the same tree: 47 passed. |
-| Static and architecture checks | `npm run check` passes (0 errors). Architecture suite: 281 tests passed across 10 files; the runner logged one Vitest worker `onTaskUpdate` RPC timeout after all tests passed (no test failure). |
+| Production producer path | Real V1 mirror fixtures (`stage-6a-fixtures.ts`) through `produceCaustic` on both `studio-no-d1` and `d1-coupled` routes, with real D1 settle for the coupled journey. Real transport fixtures use distant sources; point/rect/profile/cone/cloud/stored-gain invalidation is qualified at the descriptor/classification unit boundary. |
+| Focused regression coverage | `stage-6b-ws4b-relightable.test.ts` (10 tests), `stage-6b-ws4b-production.test.ts` (12 tests): 22 tests pass. Existing WS4a/WS3/WS5/6a checks rerun on the same tree: 47 passed. |
+| Static and architecture checks | `npm run check` passes (0 errors, 17 existing warnings). `npm run check:docs` passes. Architecture suite: 281 tests passed across 10 files with exit 0. |
 | Measured | All qualification rows, byte counts, phase timings and worker wall times in this record. |
-| Analytical | Recombination linearity and gain-scaled moment identities (exact references). |
+| Analytical | Recombination linearity, gain-scaled moment identities and derived avoided-forward-ms-per-MiB ratios. |
 | Provisional | Top-K default `4`; retention-store capacity ladder with simulated pressure (C33); ledger bytes, not physical M2 device footprint. |
-| Unexecuted | Booted-browser WebGPU publication, physical `footprint`/`vmmap`, GC pauses and paired quiet-session latency (WS5/WS7). No physical capacity ceiling calibration is claimed. |
+| Unexecuted | Booted-browser WebGPU publication, physical `footprint`/`vmmap`, GC pauses and paired quiet-session latency (WS5/WS7). No physical capacity ceiling calibration is claimed. Production point/rect light traces are not in the WS4b runner. |
 
 ## Delivered architecture
 
@@ -36,7 +36,9 @@ production qualification evidence. It follows C16, R6 and ADR §7 (gain-only row
   `ReconstructedCellSource` entries (`valuesBase`, `densityBase`, provenance fields). Base
   arrays are **not copied**; only residual sums, index wrappers and moment summaries allocate.
 - Sources beyond top-K fold into one residual sum-values bucket per cell. A residual source has
-  no retained channel; any gain edit to it (including zero) replays transport.
+  no retained channel; any gain edit outside tolerance (including zero) replays transport. A
+  within-tolerance residual radiometry perturbation is normalised to exact gain 1 so
+  classification and recombination cannot disagree.
 - Per-source domain-integral moment summaries keep integrated base flux, the full symmetric
   3×3 covariance matrix, the covariance estimator and sampling law. `integratedFluxBase` is
   summed across domains over the same sample space as the accepted report.
@@ -60,7 +62,7 @@ signature, stored gain). Radiometry is deliberately excluded and classified afte
 | Zero radiometry | Gain 0; hide channel (or all-zero field); statistics become 0. |
 | Chromaticity change | Replay transport with `chromaticity-changed`. |
 | Source set, kind, position/direction/geometry, shadow, cone/profile, cloud, stored gain | Transport key miss → replay. |
-| Residual-bucket source gain edit | Replay with `residual-source-gain-edit`; retained channels still serve later gain edits after the new trace retains. |
+| Residual-bucket source gain edit beyond tolerance | Replay with `residual-source-gain-edit`; retained channels still serve later gain edits after the new trace retains. |
 | Epoch/snapshot, shading, fog or weather invalidation | Transport key miss → replay; unpinned old entry released eagerly. |
 | Higher `rootsPerReplicate` request than retained entry | Replay with `insufficient-retained-roots`. |
 | Lower/equal `rootsPerReplicate` request (WS5 progressive first-valid stage) | Reuse the settled retained entry; statistics report its true retained roots. |
@@ -68,7 +70,9 @@ signature, stored gain). Radiometry is deliberately excluded and classified afte
 Gain values in reports are **relative multipliers** against the retained capture
 (base radiometry → 1). They scale retained moments directly by `g` (variance by `g²`, standard
 error by `g` for positive `g`); `baseGain` is preserved as metadata and is never divided twice.
-A regression test covers non-unit `baseGain`.
+Recombined `totalFluxReconstructed = totalFluxBase × capturedGainFactor × g`, preserving the
+receiver-field scaling invariant when the captured gain factor is not 1. A regression test
+covers non-unit `baseGain` and asserts the recomputed summary flux.
 
 ### Store, WS5 capacity, WS3 generations and fallback
 
@@ -76,15 +80,19 @@ A regression test covers non-unit `baseGain`.
   `admitTimeline` phase named `retention` in residency class `reproducible-cache`, owner
   `g4-relightable-retention`, with `registerCache` (recompute cost measured from
   forward+reconstruction). No parallel pool, scheduler or lifecycle exists.
-- `acquire` pins an entry for the producer pass; `releaseHandle` unpins. `attachGeneration`
-  pins a retained entry while its generation lives; the scene host attaches after
-  `installAtomic`, detaches on generation `released`, and calls `releaseAll` on snapshot
-  install, host dispose and `serveSceneHost.dispose`. Cancellation, supersession, worker
-  disposal and failed delivery release pins and job scratch once.
+- `acquire` pins an entry for the producer pass; `releaseHandle` unpins. The scene host pins a
+  retained entry before `installAtomic`, attaches the live generation after install, and
+  unpins the handoff pin. If the entry was already evicted, the candidate is stripped of
+  `retentionId`/`retainedFieldBytes` and the generation charges the full field; if attachment
+  unexpectedly fails, publication is withheld with `relight-retention-attachment-lost`. The
+  scene host detaches on generation `released` and calls `releaseAll` on snapshot install,
+  host dispose and `serveSceneHost.dispose`. Cancellation, supersession, worker disposal and
+  failed delivery release pins and job scratch once.
 - Shared per-source base arrays are charged by the retention entry; `computeOutcomeBytes` in
   `resident-generation.ts` deducts the clamped `candidate.retainedFieldBytes` from generation
   residency only when `retentionId` is present. A dedicated test checks exact subtraction,
-  unreferenced no-deduction and clamp.
+  unreferenced no-deduction and clamp; a unit test checks pin/unpin across a snapshot-style
+  release-all.
 - Admission is fail-closed and non-destructive: idle old entries can be evicted by the shared
   ledger to pay for a new entry, but an admission refusal does not destroy an existing cached
   entry. Refused production traces still publish and report `outcome: retention-refused` with
@@ -107,27 +115,35 @@ forward-skipped flag and recombined cell count. Candidates carry optional `reten
 ## Numerical and statistical qualification
 
 Source fixture: two realistic distant sources on the mirror (sun 10 and moon 2.5 scaled ×2),
-4 replicates × 512 roots, studio route. Evidence: `journeys.equivalence`.
+8 replicates × 256 roots (2,048 roots per source), studio route. This satisfies the §5.5
+minimum of eight end-to-end randomisations. Evidence: `journeys.equivalence`.
 
 | Check | Result |
 | --- | --- |
 | Per-cell combined field vs independent arithmetic (`base sun + 2 × base moon`) | max abs error 0; max relative error 0 |
-| Gain-scaled statistics vs retained base report | max relative error `1.17e–16` (per-source flux, standard error, mean flux, relative SE) |
-| Recombined phase timings | forward 0 ms, reconstruction 0 ms, relight 0.847 ms, readback 0.190 ms, producer total 3.38 ms (base trace total 940.2 ms; forward 823.1 ms, reconstruction 64.3 ms) |
-| Retained footprint | entry 82,403 B; shared field bytes 75,827 B; moments 1,448 B; base field accounting 31,680 B |
-| Cold full trace (fresh seeds, source key changed) | total 960 ms; 4,096 roots; mean flux 11.0768 ± SE 1.5009 vs recombined 8.2335 ± SE 1.5009 |
-| Statistical agreement | mean-flux z = 1.894; sun z = 1.490; moon z = 1.576; field luminance-flux difference 2.843 ≤ 4 combined SE; all pass. Incident patch luminance relative difference 0.294 is z = 1.894 against the same relative 4-SE envelope (correlated functional, not an independent patch interval). |
+| Gain-scaled statistics vs retained base report | max relative error 0 (exact) |
+| Recombined phase timings | forward 0 ms, reconstruction 0 ms, relight 1.145 ms, readback 0.279 ms, producer total 4.64 ms (base trace total 1,301 ms; forward 1,156 ms, reconstruction 87.9 ms) |
+| Retained footprint | entry 82,211 B; shared field bytes 75,635 B; moments 1,448 B; base field accounting 31,680 B |
+| Cold reference: 8 independent full traces with fresh seeds | 4,096 roots per run; mean wall 1,388 ms; mean flux 10.4031, sample SD 0.8078, mean SE 0.2856; per-source means sun 6.96054, moon 3.44254 |
+| Recombined result | mean flux 9.95132 ± SE 0.93066 (relative SE 0.0935) |
+| Two-sided 95% Welch Student-t (`|mean − ref| ≤ t·√(SE_prod² + SE_ref²)`) | difference 0.4518, combined SE 0.9735, t = 0.4641, df = 8.31, t₀.₉₇₅ = 2.306 → **within 95% CI (pass)**. Unmeasured reference systematics: identity reconstruction is the same frozen operator on both traces, so no additional model systematic is claimed; the cell-average estimator target matches capture. |
+| Per-source Student-t | sun: 6.16082 ± 0.69374 vs 6.96054 ± 0.29343, t = 1.062, df 9.43, crit 2.262; moon: 3.79050 ± 0.62037 vs 3.44254 ± 0.19238, t = 0.5357, df 8.33, crit 2.306 → both pass. |
+| Field luminance flux | relit 9.95132 vs cold mean 10.4031, difference 0.4518; within the same 95% t half-width. |
+| Incident patch luminance | relit 39.8053 vs cold mean 41.6123, relative difference 0.04439, relative t = 0.4641 ≤ 2.306 → within relative 95% t half-width. This is a correlated functional of the same samples, not an independent patch interval. |
 
-The cold retrace uses fresh sampling seeds, so it is compared statistically, not bit-wise.
-Per-cell samples are correlated and are not treated as independent; only integrated flux and
-field luminance flux use the absolute 4 × √(SE_relit² + SE_cold²) bound. Retained moments
-reproduce the accepted report's within-source covariance and independent-source SE combination;
-cross-domain covariance stays `omitted` as accepted by WS6-measure.
+The cold reference uses fresh sampling seeds and independent full production traces. Per-cell
+samples are correlated and are not treated as independent; only the aggregate flux and
+per-source flux use the Student-t interval. Retained moments reproduce the accepted report's
+within-source covariance and independent-source SE combination; cross-domain covariance stays
+`omitted` as accepted by WS6-measure. The eight-run reference takes about 11 s of the runner's
+28 s wall time.
 
 Additional nonzero production checks: repeated gain edits, zero-gain hide, all-zero field and
 reactivation reuse one entry; residual replay; chromaticity, shading, source-set and snapshot
 invalidation; eviction and capacity refusal; cancellation with one pin release and zero job
-scratch; progressive stages; atomic replacement with zero ghost frames.
+scratch; progressive stages; atomic replacement with zero ghost frames. Descriptor/classification
+unit tests cover point position/shadow/cone/profile/decay/range/stored gain, rect
+center/shadow/stored gain, cloud weather and proportional/zero radiometry per kind.
 
 ## Latency and measured value curves
 
@@ -142,11 +158,11 @@ Gain edit multiplies moon and recombines the retained entry.
 
 | Pair | Full recompute wall (producer total) | Forward | Gain relight wall (producer total) | Relight phase | Forwarded roots | Speedup |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 1084 ms (1081) | 1030 ms | 6.70 ms (2.98) | 0.894 ms | 0 / full 4,096 | 161.6× |
-| 1 | 1096 ms (1092) | 1035 ms | 6.53 ms (2.20) | 0.385 ms | 0 / full 4,096 | 167.9× |
-| 2 | 791.1 ms (788.3) | 744.0 ms | 4.75 ms (1.99) | 0.320 ms | 0 / full 4,096 | 166.5× |
+| 0 | 1002 ms (996.2) | 931.3 ms | 5.705 ms (2.984) | 0.433 ms | 0 / full 4,096 | 175.6× |
+| 1 | 1041 ms (1037) | 971.0 ms | 4.541 ms (2.351) | 0.397 ms | 0 / full 4,096 | 229.2× |
+| 2 | 1054 ms (1050) | 986.7 ms | 7.701 ms (3.754) | 0.428 ms | 0 / full 4,096 | 136.9× |
 
-Median: full recompute 1084 ms, gain relight 6.529 ms, 166.0× wall speedup. Every gain row
+Median: full recompute 1,041 ms, gain relight 5.705 ms, 182.5× wall speedup. Every gain row
 had `mode: recombined`, `forwardSkipped: true`, `rootsForwarded: 0`; the worker held one
 retained entry, three retained lookup hits, and zero ghost frames. Worker wall includes
 cooperative slicing and publication polling; producer total and phases show the computation.
@@ -158,7 +174,7 @@ reported as 1024, variability roots 1024, 2 hits, 1 entry, no `refining` label. 
 `insufficient-retained-roots` rule is exercised by the base refinement stage (128-root entry
 cannot satisfy a 1024-root request).
 
-D1-coupled journey: base 235.9 ms, gain relight 59.8 ms (coupled D1 solve still runs), mode
+D1-coupled journey: base 284.2 ms, gain relight 69.9 ms (coupled D1 solve still runs), mode
 `recombined`, 0 forwarded roots, arithmetic error 0. Full recompute includes the coupled solve
 and is not directly comparable to studio rows.
 
@@ -169,15 +185,18 @@ route. Base trace, then one retained-source ×2 gain edit.
 
 | Sources | Retained / residual | Entry bytes | Shared field bytes | Moment bytes | Base total (forward + reconstruction) | Gain relight | Retained phase | Readback |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 1 / 0 | 43,319 | 37,681 | 782 | 84.6 ms (47.5 + 17.4) | 1.97 ms | 0.248 ms | 0.182 ms |
-| 2 | 2 / 0 | 82,115 | 75,539 | 1,448 | 136.7 ms (95.0 + 22.3) | 1.93 ms | 0.303 ms | 0.160 ms |
-| 4 | 4 / 0 | 159,147 | 150,687 | 2,788 | 251.9 ms (186.1 + 39.2) | 4.11 ms | 0.469 ms | 0.111 ms |
-| 8 | 4 / 4 | 174,403 | 151,171 | 5,468 | 481.4 ms (391.5 + 72.3) | 2.55 ms | 0.570 ms | 0.241 ms |
-| 16 | 4 / 12 | 181,971 | 150,783 | 10,828 | 1000 ms (816.5 + 160.3) | 2.94 ms | 0.751 ms | 0.128 ms |
+| 1 | 1 / 0 | 43,319 | 37,681 | 782 | 104.7 ms (56.9 + 25.6) | 2.49 ms | 0.329 ms | 0.249 ms |
+| 2 | 2 / 0 | 82,115 | 75,539 | 1,448 | 166.0 ms (113.7 + 29.2) | 2.30 ms | 0.379 ms | 0.107 ms |
+| 4 | 4 / 0 | 159,147 | 150,687 | 2,788 | 309.5 ms (235.2 + 53.0) | 2.93 ms | 0.662 ms | 0.165 ms |
+| 8 | 4 / 4 | 174,403 | 151,171 | 5,468 | 699.6 ms (571.1 + 99.8) | 3.75 ms | 0.833 ms | 0.160 ms |
+| 16 | 4 / 12 | 181,971 | 150,783 | 10,828 | 1,016 ms (839.3 + 151.2) | 4.40 ms | 1.254 ms | 0.228 ms |
 
 Retained entry memory grows with top-K channels (1→4), then is nearly flat while residual
 sources add only sum buffers and moment summaries; avoided forward time grows with source
-count. Gain rows all forwarded 0 roots and had 0 forward/reconstruction phases.
+count. Gain rows all forwarded 0 roots and had 0 forward/reconstruction phases. Derived
+avoided-forward time per MiB of retained entry (measured forward ms ÷ entry MiB): 1.38, 1.45,
+1.55, 3.43 and 4.84 s/MiB for 1, 2, 4, 8 and 16 sources. These ratios are analytical
+quotients of single-run measurements, not independent throughput claims.
 
 ### Top-K value curve
 
@@ -186,10 +205,10 @@ residual-source ×2 edit.
 
 | Top-K | Retained / residual | Entry bytes | Shared field bytes | Base total | Retained gain edit | Residual-source edit |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 1 / 7 | 61,171 | 37,777 | 497.9 ms | 3.31 ms (recombined) | 459.4 ms (traced, `residual-source-gain-edit`) |
-| 2 | 2 / 6 | 98,723 | 75,351 | 456.8 ms | 3.23 ms (recombined) | 401.4 ms (traced, replay) |
-| 4 | 4 / 4 | 173,923 | 150,783 | 432.7 ms | 2.23 ms (recombined) | 559.4 ms (traced, replay) |
-| 8 | 8 / 0 | 313,787 | 301,559 | 468.2 ms | 2.01 ms (recombined) | no residual source |
+| 1 | 1 / 7 | 61,171 | 37,777 | 563.0 ms | 4.21 ms (recombined) | 567.4 ms (traced, `residual-source-gain-edit`) |
+| 2 | 2 / 6 | 98,723 | 75,351 | 531.1 ms | 2.67 ms (recombined) | 538.7 ms (traced, replay) |
+| 4 | 4 / 4 | 173,923 | 150,783 | 524.0 ms | 3.30 ms (recombined) | 497.4 ms (traced, replay) |
+| 8 | 8 / 0 | 313,787 | 301,559 | 547.5 ms | 3.91 ms (recombined) | no residual source |
 
 Retaining each extra channel costs about 35–47 KB (shared base entries plus residual fold).
 Residual edits regain full-trace latency and must replay; after replay the new trace retains
@@ -199,9 +218,9 @@ again and serves later retained-channel edits.
 
 Pilot production trace (2 sources, 2 × 128): retained entry 80,894 B in the ladder store
 (81,827 B reported by the producer with full covariance moments), shared field 75,251 B,
-geometry cache 331,937 B; base trace 126.4 ms. The ladder runs the production `retain`/`acquire`/eviction path over
-this real field, with store CPU capacity as a fraction of the measured entry size (simulated
-pressure, C33).
+geometry cache 331,937 B; base trace 319.6 ms. The ladder runs the production
+`retain`/`acquire`/eviction path over this real field, with store CPU capacity as a fraction
+of the measured entry size (simulated pressure, C33).
 
 | Entry capacity | Retention outcome | Owner bytes | Retained gain edit | After pressure eviction |
 | --- | --- | --- | --- | --- |
@@ -215,18 +234,20 @@ Production refusal and recovery (`journeys.capacityLadder.productionRefusal`): w
 structural hold at reconstruction, the real producer publishes with
 `outcome: retention-refused`, label `relight-retention-capacity-admission-refused`, no entry;
 after hold release the next gain edit misses (`transport-key-miss`), traces 512 roots and
-re-retains (132.1 ms refused trace, 132.3 ms recovery trace).
+re-retains (425.9 ms refused trace, 155.8 ms recovery trace).
 
-Fallback replay rows (`journeys.fallbackScenarios`): chromaticity change 106.1 ms (512 roots,
-`chromaticity-changed`); source-set addition 155.7 ms (768 roots); shading change 154.4 ms
+Fallback replay rows (`journeys.fallbackScenarios`): chromaticity change 135.9 ms (512 roots,
+`chromaticity-changed`); source-set addition 198.4 ms (768 roots); shading change 202.1 ms
 (768 roots, receiver geometry reused). All are `mode: traced`, `forwardSkipped: false`.
 
 ## Verification and production reachability
 
-- `stage-6b-ws4b-relightable.test.ts` (9 tests): transport key construction and invariants;
-  gain classification; non-unit `baseGain` scaling; residual fold and replay; store capacity
-  admission/refusal, pinning by generations, eviction, invalidation and release; shared byte
-  charging; recombination exactness and cancellation; statistics recomputation.
+- `stage-6b-ws4b-relightable.test.ts` (10 tests): transport key construction and invariants;
+  gain classification and tiny-residual normalisation; non-unit `baseGain` moment and summary
+  flux scaling; point/rect/profile/cone/shadow/cloud/stored-gain invalidation; residual fold
+  and replay; store capacity admission/refusal, pinning by producer pin and generations,
+  eviction, invalidation and release; shared byte charging; recombination exactness and
+  cancellation; statistics recomputation.
 - `stage-6b-ws4b-production.test.ts` (12 tests): direct producer gain edit against independent
   arithmetic and cold full trace, repeated edits/zero/reactivation, top-K residual replay,
   invalidation boundaries, eviction/refusal fallback, cancellation ledger; production worker
@@ -242,13 +263,13 @@ Fallback replay rows (`journeys.fallbackScenarios`): chromaticity change 106.1 m
 | Accepted WS4b requirement | Disposition |
 | --- | --- |
 | Per-source unprojected linear field under frozen reconstruction, top-K plus residual bucket, per-source statistics (C16/R6) | Implemented; exact arithmetic and moment scaling measured; residual gain replays. |
-| Gain edit recombines, projects, restricts and solves; no duplicate material response or normalization | Implemented; studio readback and D1-coupled RHS/solve run after recombination; signed linear values preserved; material response applied once. |
-| Statistics recomputed for every reported interval; no correlated-sample overclaim | Implemented from retained flux/covariance/estimator/sampling law; measured flux z within 4 combined SE; patch luminance reported as correlated relative diagnostic. |
-| Precision invalidation boundaries and bucketed replay | Implemented and covered for chroma, source set, shading, source signature, epoch/snapshot, fog/weather and residual gain; roots-sufficiency rule documented and tested. |
-| WS3 resident generations, WS4a proofs, WS5 capacity/admission/scheduling/cancellation | Implemented through the shared pool and existing generation/controller paths; progressive reuse and shared-byte deduction verified. |
+| Gain edit recombines, projects, restricts and solves; no duplicate material response or normalization | Implemented; studio readback and D1-coupled RHS/solve run after recombination; signed linear values preserved; material response applied once; reconstructed summary flux preserves captured gain factor. |
+| Statistics recomputed for every reported interval; no correlated-sample overclaim | Implemented from retained flux/covariance/estimator/sampling law; 8-replicate recombined trace passes two-sided 95% Welch Student-t against 8 independent cold full traces; patch luminance reported as correlated relative diagnostic. |
+| Precision invalidation boundaries and bucketed replay | Implemented and covered for chroma, source set, shading, source signature, epoch/snapshot, fog/weather, stored gain, profile/cone/shadow/cloud and residual gain; roots-sufficiency rule documented and tested. |
+| WS3 resident generations, WS4a proofs, WS5 capacity/admission/scheduling/cancellation | Implemented through the shared pool and existing generation/controller paths; producer pin and generation attachment handoff fail closed; progressive reuse and shared-byte deduction verified. |
 | Atomic publication, replacement, zero stale illumination or wrong-epoch presentation | Existing atomic scene-host/binding path preserved; production journeys report zero ghost frames and released old generations on invalidation/supersession. |
 | Explicit unavailable/refused/evicted/insufficient behaviour | `retention-unavailable`, `retention-refused`, eviction miss, higher-root miss and replay exits covered with labels and reports. |
-| Measured value curves and latency/memory vs recomputation | Source-count, top-K, capacity ladder, progressive and paired latency rows recorded in `ws4b-qualification.json`. |
+| Measured value curves and latency/memory vs recomputation | Source-count, top-K, capacity ladder, progressive and paired latency rows recorded in `ws4b-qualification.json`, with derived avoided-forward time per MiB. |
 | Presentation, responsiveness and lifecycle invariants | Focused production tests and worker journeys cover publication, cancellation, refusal and capacity cleanup. Booted-canvas presentation remains WS1/WS7. |
 
 ## Limitations and deferred obligations
@@ -259,6 +280,12 @@ Fallback replay rows (`journeys.fallbackScenarios`): chromaticity change 106.1 m
 - The capacity ladder uses ledger bytes and simulated pressure, not physical M2 ceilings.
   Final capacity calibration, eviction half-life and top-K selection remain WS5/programme work;
   top-K default 4 is provisional.
+- Real production fixtures in the WS4b runner use distant sources. Point, rect, profile, cone,
+  shadow, cloud and stored-gain transport descriptors are covered by unit classification and
+  key tests, not by a separate WS4b production trace with those emitters.
+- The cold statistical reference has 8 end-to-end randomisations × 2,048 roots; the retained
+  trace has 8 replicates × 256 roots. It tests the accepted estimator on one scene, not the
+  M = 200 production calibration required for adaptive/receiver changes by WS6/WS7.
 - The retained representation assumes the frozen reconstruction operator is linear in the
   raw per-source field (current identity/Neumann reconstruction). A future nonlinear or
   spatially adaptive operator cannot reuse these values without a new retained form.
@@ -285,8 +312,9 @@ WS6-correct can begin production integration on these contracts:
 - Keep source identity and top-K/residual membership in retained moments; WS6 interval work
   that needs cross-domain covariance or additional moments must extend `RetainedSourceMoment`
   and its documented variance rules instead of reusing per-patch diagnostics as independent.
-- Preserve the single shared WS5 capacity entry per retained field and the WS3
-  `retentionId`/`retainedFieldBytes` shared-byte deduction when adding refinement payloads.
+- Preserve the single shared WS5 capacity entry per retained field, the producer
+  `pinEntry`/`attachGeneration`/`unpinEntry` handoff and the WS3 `retentionId`/
+  `retainedFieldBytes` shared-byte deduction when adding refinement payloads.
 
 ## Reproduction
 

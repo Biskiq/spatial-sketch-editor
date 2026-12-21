@@ -215,7 +215,7 @@ integration record and limitations.
 ## WS4b relightable retention checks
 
 The WS4b evidence record is produced by the production worker-path qualification runner (no
-browser launch, about 14 s). Write to a scratch directory to keep the committed record:
+browser launch, about 28 s including eight cold reference traces). Write to a scratch directory to keep the committed record:
 
 ```sh
 npx vite-node --config apps/editor/vitest.config.ts \
@@ -225,7 +225,8 @@ npx vitest run --mode fast \
   apps/editor/tests/lib/render/g4/stage-6b-ws4b-production.test.ts
 ```
 
-The runner covers exact and statistical equivalence against an independent cold full trace,
+The runner covers exact arithmetic equivalence and a two-sided 95% Welch Student-t comparison
+against eight independent cold full traces,
 source-count and top-K retention value curves, the capacity ladder with simulated pressure and
 production refusal/recovery, a WS5 progressive stage journey, a D1-coupled journey, paired
 worker full-recompute vs gain-relight latency, and chromaticity/source-set/shading replay
