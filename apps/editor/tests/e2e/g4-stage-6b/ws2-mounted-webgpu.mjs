@@ -183,6 +183,9 @@ try {
 	await page.addInitScript(() => {
 		globalThis.__BISKIQ_PERF__ = { enabled: true };
 		globalThis.__biskiqCausticBudget = { replicates: 2, rootsPerReplicate: 128, cellSizeM: 0.25 };
+		// Qualification budget runs one settled pass; WS5 progressive stages are
+		// exercised by their own lane and would re-key the bounded WS2 run.
+		globalThis.__biskiqCausticProgressive = false;
 		globalThis.__biskiqG3Passes = [1];
 		globalThis.__biskiqHoldG3 = true;
 		const pickPass = (pass) =>
@@ -360,6 +363,9 @@ try {
 						: null,
 					g3: state.g3,
 					pass: state.lastPass,
+					causticEvents: state.causticEvents,
+					coordinator: state.coordinator,
+					optical: state.optical,
 				}),
 			);
 		}

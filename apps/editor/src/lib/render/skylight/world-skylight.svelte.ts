@@ -103,6 +103,11 @@ export function provideSpatialSkylight(
 	const qualificationBudget = import.meta.env.DEV
 		? (globalThis as { __biskiqCausticBudget?: Record<string, number> }).__biskiqCausticBudget
 		: undefined;
+	// DEV-only mounted qualification override: bounded qualification budgets may
+	// opt out of progressive first-valid stages and run the settled budget once.
+	const qualificationProgressive = import.meta.env.DEV
+		? (globalThis as { __biskiqCausticProgressive?: boolean }).__biskiqCausticProgressive
+		: undefined;
 	const settledDiffuse = producer.settledDiffuse;
 	const shadingMemo = createTransportShadingMemo();
 	const causticController =
@@ -117,7 +122,7 @@ export function provideSpatialSkylight(
 					roots,
 					invalidate,
 					shadingMemo,
-					progressive: true,
+					progressive: qualificationProgressive ?? true,
 					sustainedLatencyBreach: () => owner.opticalCoordinator?.sustainedLatencyBreach() ?? false,
 					backend: () => owner.backend,
 					...(qualificationBudget ? { budget: qualificationBudget } : {}),
