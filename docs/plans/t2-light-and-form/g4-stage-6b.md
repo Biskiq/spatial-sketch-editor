@@ -343,6 +343,11 @@ transitions, withholding integrity and recovery, never for physical ceilings.
 
 ## 6. Workstreams
 
+The [WS6-correct implementation plan](./ws6-correct.md) specifies the proposed numerical
+pipeline, its ownership boundaries and [qualification matrix](../../qa/g4-stage-6b/ws6-correct/README.md).
+Its isolated experiments support design selection only. Production qualification and the
+joint §5.4 budget lock remain open.
+
 | WS | Content | Class | Depends on | Effort | Agent tier |
 | --- | --- | --- | --- | --- | --- |
 | WS0 | **Qualification runner, telemetry and exhibition World.** Boot Stage and detached Preview on production bindings, on verified WebGPU. Wrong-epoch frame probe; per-term linear readback; ledger phase timelines and device indicators; scheduling event log; M2 runbook. Author the exhibition World in ordinary F2 source: reflective and refractive objects, glazing, multiple rooms. Register reconciliation. | Mandatory (enabling) | — | M–L | Strong implementer |

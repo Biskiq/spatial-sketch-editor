@@ -1,0 +1,184 @@
+# WS6-correct · Evidence and implementation acceptance
+
+The [design](../../../plans/t2-light-and-form/ws6-correct.md) starts at b081f59ea.
+These are isolated numerical selection experiments, not production measurements.
+No browser, M2 qualification slot, external renderer, new dependency or gate change.
+Use [WS6-measure](../ws6-measure/README.md) for the original ladders, controls, references
+and the correction to the radius-less operator. Preserve its evidence rather than rerun it.
+
+## Reproduce the design evidence
+
+From repository root on Node 26.7.0, run in order. The scripts consume the checked-in
+reference modules and JSON. No installation or network needed. Preserve full precision
+and seed order. Byte comparison assumes the same JS math library and architecture.
+
+```sh
+set -eo pipefail
+cd docs/qa/g4-stage-6b/ws6-correct
+for study in spatial arenas guiding reconstruction statistics
+do
+  node "$study.mjs" | cmp - "$study.json"
+done
+```
+
+| Instrument | Selection result and limit |
+| --- | --- |
+| [spatial.mjs](./spatial.mjs) · [96 trials](./spatial.json) | Blind box discovery, real independent sphere-ray landings, matched leaf controls, graph, restriction, linear gain and coupled checks below. Planar SI model. |
+| [arenas.mjs](./arenas.mjs) · [six timelines](./arenas.json) | Actual allocated numeric payload sizes and logical live overlap only. No process-memory, throughput or JS object claim. |
+| [guiding.mjs](./guiding.mjs) · [launch arms](./guiding.json) | [Five controls and estimator](../../../plans/t2-light-and-form/ws6-guiding.md#isolated-evidence). Mean useful lens roots 32.9 → 16,979 → 19,597 per 32,768. Missing overlapping density doubles mask power. A stale table is inconclusive. |
+| [reconstruction.mjs](./reconstruction.mjs) · [48 comparisons](./reconstruction.json) | [Bias, variance, risk and bandwidth](../../../plans/t2-light-and-form/ws6-reconstruction.md#discriminator-and-decision). At 2²¹ Gaussian draws fitted risk estimate is negative despite 2.7× the actual risk of the selected rule. Early variance benefit does not resolve step edges. |
+| [statistics.mjs](./statistics.mjs) · [coverage and counterexamples](./statistics.json) | [Inference](../../../plans/t2-light-and-form/ws6-statistics.md). Reusing seven looks for acceptance produced 11.931% boundary passes versus 2.527% with an independent frozen-budget draw. A 0.5% hidden branch defeats the small-run t gate. |
+
+The launch derivation uses the one-sample mixture principle of
+[Veach and Guibas](https://graphics.stanford.edu/papers/combine/) and the
+[importance sampling and MIS derivation in PBRT §2.2](https://www.pbr-book.org/4ed/Monte_Carlo_Integration/Improving_Efficiency).
+The proposal constants, box rule, resource layouts and experiments are specific to this design.
+
+### Spatial discriminator
+
+One 4 m square, base 32², 125 mm cells, five probe levels, two independent 32,768-root
+streams per case. The selector sees only weighted points. One placement is centred on
+a grid corner, eleven have independent uniform coordinates in [0.5,3.5) m. For zero-based
+trial t in file order, WS6-measure Xoshiro seeds are 0x61c00 + 3t plus offsets 0,1,2
+for placement, A and B. Retry uses base + 4000 + 2×phase and the next seed. Production
+surrogate uses base + 3000 + phase. `p` thins proposals before scoring, independently
+of location. Lens uses `traceIndependentBallLensRay` on the 100.1 mm aperture with
+Fresnel weights and a random receiver translation. Its 0.55 launch probability models
+concentrated sampling. The guide experiment separately measures real mixture yield.
+
+| Target | Adaptive leaves, 8,192 cap | Side at true centre (scored afterwards) | Worst projection L1 |
+| --- | ---: | ---: | ---: |
+| Uniform | 1,024 in all 12 | 125 mm | Exact constant |
+| σ 20 mm | 5,410–6,004 | 3.906 mm | 3.894% |
+| σ 40 mm | 5,092–5,821 | 7.813 mm | 3.758% |
+| σ 7 mm | 4,642–5,332 | 0.977–1.953 mm | 4.534% |
+| Sphere, p=.55 | 5,566–6,388 | 0.977–1.953 mm | Discovery only |
+| σ 20 mm, p=.55 | 4,735–5,236 | 3.906 mm | 4.161% |
+| σ 20 mm, p=.00111 or zero | 1,024 | 125 mm | 166.12% |
+
+The sparse and blind probes failed in every trial. Independent p=.55 retries after the
+zero-hit wave found 3.906 mm support in 12/12, worst projection L1 below 4%.
+Conditional defensive support and a fresh search matter more than reading a coarse gradient.
+No finite probe guarantees finding an arbitrary event. Thresholds were selected on these
+controls. The 12 placements are development data only. The model uses max-priority
+ancestor propagation and equal cost per requested subtile, exact 2:1 closure and no
+multi-source quota, hysteresis or real clipping costs.
+
+**Matched resources.** At 4,096 leaves, 20 mm adaptive continuous projection L1 was
+3.91–4.45% versus uniform 67.56–109.80%. This is a saturated ablation with 381–540
+rejected requests, ineligible for a pass. At the common 8% target the uncapped demand
+above and 1,048,576 uniform leaves (5.95%) both cross the projection threshold.
+The next uniform rung, 4,194,304, gives 2.97%. Uniform evaluation integrates only
+the relevant support and counts the entire grid. This compares leaf budgets, not
+wall time or equal bytes. Gaussian quadrature uses ≥12² midpoints per cell and ≥16
+samples per σ on large cells, skipping beyond 8σ. The mass residual is a diagnostic,
+not a bound on L1 integration error.
+
+**Coupling and gains.** With a fresh 2²¹ unit-power Gaussian draw on each selected
+20 mm mesh, solve four implicit steps by 16 Jacobi iterations per step on the actual
+subfaces (772–864 hanging). The scalar field's continuous L1 was 4.26–4.58% and
+absolute peak error <1.98%. Constants were exact and relative mass drift <4e−15.
+Combining flat + 100×focus after reconstruction matched solving the combined RHS
+within 8e−16 of peak. Restrict via an offset vertical cut and two albedos. Relative
+incident mass error <4e−15. Two reciprocal patches with off-diagonal coefficients
+0.3/area matched the exact inverse within 9e−16 absolute after 30 sweeps. These
+checks isolate finite-volume laws and arithmetic. Production PCG, actual patch
+bindings, spectral gains and nonlinear responses still need their own tests.
+
+**Scaling.** Packed graph arrays in that solve used 261,744–290,624 bytes plus
+129,840–144,096 bytes of Jacobi workspace. The separate arena experiment allocates
+and touches the proposed main FP64 and index blocks, using one domain, H=A=L, V=0,
+64 statistics, eight boxes and a 32,768-bin pilot example. At 6,004 leaves and
+four RGB sources logical peak was 20,245,928 bytes including prior result. R16
+raised it to 34,181,288, six lanes to 50,610,536 and twice the leaves/edges to
+40,289,864. At one RGB source the 9,734,004-byte pilot phase dominated. H=L and
+other illustrative counts are not bounds. Add clipping, keys, rights, block
+metadata, traversal, rejected work, D1, navigation, transfer, GC and all other
+[execution charges](../../../plans/t2-light-and-form/ws6-execution.md) before admission.
+
+## Acceptance matrix for implementation
+
+These rows are **pending**. Apply the [programme gates](../../../plans/t2-light-and-form/g4-programme.md#qualification-contract),
+[Stage 6b §5](../../../plans/t2-light-and-form/g4-stage-6b.md#5-qualification-methodology)
+and [WS1 witnesses](../../../plans/t2-light-and-form/g4-stage-6b-adjudication.md#witnesses-for-ws1)
+cumulatively. Preserve stricter owning thresholds. Each reported scientific endpoint
+uses the [statistical annex](../../../plans/t2-light-and-form/ws6-statistics.md).
+No inference from the design JSON alone. Store the scripts under the existing
+`apps/editor/tests/lib/render/g4/` and `tests/e2e/g4-stage-6b*/` harnesses on
+implementation. Add no required expensive CI lane.
+
+| Row | Inputs, action and observable stop |
+| --- | --- |
+| K1 · store, H1/H2/H6 | 8×512 then 8×4096, two sources, mixed signs, misses, split histories, repeated observation, cancellation, duplicate and changed duplicate, shuffled micro-batches, stream exhaustion, replay. Compare full-precision counts, sums, packed outer products, scale and covariance to synchronous and explicit root reductions. Zero wrong rights or partial updates. |
+| K2 · geometry and proposals, W1/W2/W5 | Use analytic area partitions, half-open ties, seams, curved and mirrored triangles, holes, cutouts, slivers, thin walls, barriers, zero/one hit. Exercise all local and distant launch laws, overlap, sky, off-axis and remote casters. Require exact owner and no forbidden crossing, normalized probability and PDF round trip per guiding annex. Mutation removing any overlap must fail. |
+| K3 · reconstruction and transfer, U2 | Uniform, impulses, signed lanes, hanging edges, sharp radius changes, singular input, split/merge and replay. Verify FP64 model constant and relative flux <1e−9, production <1e−5, exact dark zero inputs, no nonfinite or negative physical totals, no leak. Include unequal-area product RHS, PCG failure, decoder, interpolation and contraction. Reject collapsed-mass history. |
+| K4 · WS4a/b, W8 | Repeat merged WS4a/b tests, K=1 and 4, 6-source spill, independent and correlated examples, gain 0/1/100, residual tolerance neighbours, changed shape, readmission, new operator, aperture opening, remote blocker and all dependency rows. Frozen fast swap has zero traces or reconstructions and identical grouped arithmetic. New design gets new IDs. |
+| K5 · WS3/5 | Cancel and supersede at every cursor and latch, inactive or malformed proofs, device epoch loss, ABA, oversized counts and admission denial before every allocation. Compare manifest vs independently walked live union. Zero uncharged allocated blocks, leaked leases, stale installs or wrong-epoch first frames. Verify first valid, successive prefixes and no double trace, plus explicit no-D1. |
+| S1 · B1–B7/B9 | Cabinet, Hall per room, 20/40 mm Gaussian, 7 mm stress, offset slat, 30 mm spot on gradient, clipped focus, rotated 4:1 ridge, hard edge, thin wall, rough spread to 1 m. Use both ladders and phase rule below. Demonstrate discovery without reference inputs. Saturation, missing required feature or envelope violation is inconclusive. |
+| S2 · W1/W5, P1 | Scene, geometry and receiver arms, matched launches and separately matched cost. Mirror, actual lens, slab, prism, nested and mixed, two arches, masked/remote and newly lit paths. Both ledgers, exhaustive tagged paths and analytic flux. Exclusive residual interval plus systematics within ±1% launch, analytic integrated transport within 1%. Zero wrong events. |
+| S3 · H3/H4, P3 | Worst-phase settled continuous field and fixed footprint. Flux within 10%, centroid within one converged footprint, Gaussian and lens peak ≤5%, FWHM and normalized area L1 ≤8%. Report widths, clipping and settling times. Compare fixed uniform, one pilot and retry at matched resources. Require stability at next finer rung. |
+| S4 · H1–H8 | R8 and R16 development comparator. Final R8 complete pipelines, M=200 and fresh 32/phase, including coarsened Hall, adaptive, dielectric, broad and spectral-first separately. Use full pooled outputs and independent reference precision <tol/3. B18 never passes. Record early milestones without repeated testing. |
+| S5 · W3/W4/W6, P4 | Frosted solid sun/overcast, rough sheet 0.2, dispersive prism, neutral slab, wet/Charlie/coat, actual 4c families, W3 path switch-offs, W6 dogleg and near wall. Broad relative SE ≤3% at lit display footprints and ≤1% patches. Per-class linear NRMS ≤5%, p95 ≤10%, positive sentinels within 10%, neutral error <0.5%, correct prism order. Check physical and projected totals, dark maxima and 0.5 nm then 0.25 nm reference. |
+| S6 · D1/D2 | WS1 W1–W7 including W5a 10:1 room (<1% flux error), W5b sealed prism, plus no-glass parity. Compare 0.5 m, adaptive, 0.125 and 0.0625 m independent exchange references. Area-weighted NRMS ≤5%, p95 ≤10%, remote within 10%, LF5 median and p95 ≤1% exposed. Preserve P7 and Artwork. |
+| P · W7/W8, F12, I2/I4 | Boot actual WebGPU Stage and detached Preview. Cabinet, Hall, Studio, exhibition, mixed two-source edits. Native 2×2, capped 5/5, fractional filtering, off/on and per-term linear/graded, ownership masks and actual first draw. WS2 Q × response once, replaced by owned G3. Check D1 matched swap, G3 tile identity, motion, resize, hide, Escape, Save, Undo/Redo, scrub, weather, IOR/absorption, lens removal and cold replay. No stale or missing navigation light, partial publication or idle loop. |
+| D-sim · U9 | Reduced CPU/GPU/joint caps around every phase peak ±1 byte, pinned cache, concurrent swap, loss and crash. Require predictable admission, named deficit, ordered rollback, recovery and zero leaks. No envelope claim. |
+| D · U9/U11/D10/H5, P2/P5 | Exclusive base M2 16 GB, verified WebGPU, [runbook](../runbook.md) and [selection procedure](../../../plans/t2-light-and-form/ws6-execution.md#6--marginal-value-and-device-lock). ≥8 balanced AB/BA pairs per edit, ≥30 confirmed cancels. Frame p95 upper paired 95% increase ≤10% vs off, cancel request through scratch release p95 ≤50 ms, longest unit ≤16 ms, zero breaches including 32,768-root raw read. List each traced GC overlap. Zero motion sampling, navigation dropout or stale presentation. Measure first-light, full settle, G3 delay, queue, transfers and ≥10-edit memory trend. Unexplained growth blocks. |
+| WS7 · integrated exit | Repeat affected production rows with final combined policy, live exhibition and Grand Hall mirror plus lens. H8 independent derivation and audit, I6 promotion, mode/register reconciliation, owner review of graded convergence and unresolved-pixel readback. Reject severe speckle or clipping. No substitution of CPU, simulated pressure or old orbit-only evidence. Hall withholding remains an unresolved limit. |
+
+### Measurement fixtures and reuse
+
+- Reuse the reviewed `ws6-measure/{metrics,references,stats,experiments}.ts` instruments
+  and baseline JSON at their recorded calibration. Run scene pitches 250/125/62.5/31.25 mm
+  and lens ROI 125/31.25/7.8125/3.90625/1.953125 mm plus selected finer rungs.
+  Preserve `SUBCELL_PHASES` (ten shifts) at each nominal pitch and eight step offsets
+  j/16 for j=0..7 plus half-cell. For adaptive runs shift at base and target scales
+  separately, freezing positions before any pilot. Include the exact centre and corner,
+  0° and 45° ridge orientations, seam, dark side and one remote second focus. Use
+  the archived Cabinet and Hall geometry, 0.1 m ideal sphere at y=.165, n=1.5,
+  2.5° sun E=10 and separately a matched V1 lens. No ideal-to-tessellated substitution.
+- Fixed footprints use the existing fixture apertures, plus σ=25 mm normalized Gaussian
+  display integration at the truth centre, ±1σ along both axes and a dark probe 6σ away.
+  For synthetic controls without a declared centroid footprint use a fixed 25 mm
+  displacement limit. Preserve any tighter owning footprint. For spatial comparisons
+  integrate absolute difference on the true physical support divided by reference flux.
+  Use exact cut overlap on steps. On smooth controls start at 32² midpoint samples
+  per intersecting leaf, double through 256², split at discontinuities. Require a
+  bounded remainder <tol/10 from analytic gradient bounds or accepted Tier 3 GCI.
+  Otherwise inconclusive. Zero truth uses absolute error against the matched exposed
+  control, never a relative division by zero.
+- Preserve WS6-measure's centroid-interpolated half-height convention. At hanging
+  faces intersect the line through the peak with each actual segment, use segment
+  midpoints, interpolate the first bracketing crossings outward on each side. Use
+  the mean of both axis widths for isotropic controls, both prescribed principal
+  axes separately for ridges. Break equal maxima by canonical cell ID and report
+  tied spread. Missing or ambiguous crossing and width below two local pitches
+  cannot pass. For isotropic Gaussian require h/σ≤0.25 at peak, additionally
+  gate actual integrated error. Determine other envelopes by zero-noise projection
+  and the actual operator on every registered phase, accepting only the contiguous
+  finer passing rungs. No transfer of the Gaussian ratio to lens or ridge.
+- Apply B1 on paired inputs at the actual cumulative count. Telescope production
+  minus exact discrete solve on samples, exact solve on samples minus exact solve
+  on noiseless input, that solve minus raw averages, raw averages minus exact
+  covered averages, exact averages minus continuous truth. Lift to common physical
+  support. Keep signs and telescoping residual, report separate norms and reference
+  uncertainty. Do not sum norms as measured error. Require both selected and next
+  finer results inside tolerance with paired change bounded inside the same
+  tolerance. Any remaining reference systematic is charged once.
+- Development launches follow the plan, from 4,096 first through 32,768 × powers
+  of two. Also compare 10⁵ and 10⁶ broad roots and the existing 32,768/150k/500k
+  aperture ladder as diagnostics. Use ≥8 independent runs per development point,
+  predeclare all arms, count setup, pilots and abandoned work. Adoption needs
+  positive paired 95% savings at equal quality with no unhandled worst regression.
+- Cache raw independent references by immutable scene, physical model, path tags,
+  units/calibration, support/coverage, metric/sensor, phase, discretization,
+  integrator revision, seed table and precision proof. Validate content and schema
+  before use. Keep proposal, mesh, estimator and hardware in separate result keys.
+  Reintegrate saved raw samples when new supports permit exact rebinning, otherwise
+  regenerate only mismatched references. Archive per-stage manifests, counts, arrays,
+  captures and hashes outside CI with a small checked-in index. Independent reviewer
+  controls unseen seeds. After a localized change rerun the affected dependency
+  closure and its paired controls. A pure reader parity fix reruns K and relevant
+  latency, a guide change reopens S2–S5 and downstream affected P/D, display-only
+  changes reopen P/D, and changed physics reopens corresponding references too.
+  Reuse only with proven unchanged dependencies, never relabel an older capture as
+  a new run. WS7 still verifies the final integrated head.

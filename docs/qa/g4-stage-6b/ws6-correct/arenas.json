@@ -1,0 +1,572 @@
+[
+  {
+    "L": 1024,
+    "F": 1984,
+    "H": 1024,
+    "A": 1024,
+    "V": 0,
+    "S": 1,
+    "R": 8,
+    "D": 3,
+    "K": 4,
+    "P": 64,
+    "Q": 32768,
+    "T": 8,
+    "peak": 8231364,
+    "timeline": [
+      {
+        "name": "resident",
+        "live": 317124,
+        "bytes": {
+          "oldMesh": 230916,
+          "oldResult": 86208
+        }
+      },
+      {
+        "name": "one pilot scale",
+        "live": 8231364,
+        "bytes": {
+          "oldMesh": 230916,
+          "oldResult": 86208,
+          "pilotBins": 3670016,
+          "sort": 4194304,
+          "guide": 24960,
+          "guideScratch": 24960
+        }
+      },
+      {
+        "name": "topology",
+        "live": 851528,
+        "bytes": {
+          "oldMesh": 230916,
+          "oldResult": 86208,
+          "guide": 24960,
+          "mesh": 230916,
+          "build": 278528
+        }
+      },
+      {
+        "name": "measure",
+        "live": 1179784,
+        "bytes": {
+          "oldMesh": 230916,
+          "oldResult": 86208,
+          "guide": 24960,
+          "mesh": 230916,
+          "raw": 590400,
+          "range": 16384
+        }
+      },
+      {
+        "name": "reconstruct",
+        "live": 1396040,
+        "bytes": {
+          "oldMesh": 230916,
+          "oldResult": 86208,
+          "guide": 24960,
+          "mesh": 230916,
+          "raw": 590400,
+          "result": 86208,
+          "pcg": 90112,
+          "graph": 48128,
+          "radius": 8192
+        }
+      },
+      {
+        "name": "swap",
+        "live": 1249608,
+        "bytes": {
+          "oldMesh": 230916,
+          "oldResult": 86208,
+          "guide": 24960,
+          "mesh": 230916,
+          "raw": 590400,
+          "result": 86208
+        }
+      },
+      {
+        "name": "settled",
+        "live": 317124,
+        "bytes": {
+          "mesh": 230916,
+          "result": 86208
+        }
+      }
+    ]
+  },
+  {
+    "L": 6004,
+    "F": 12160,
+    "H": 6004,
+    "A": 6004,
+    "V": 0,
+    "S": 1,
+    "R": 8,
+    "D": 3,
+    "K": 4,
+    "P": 64,
+    "Q": 32768,
+    "T": 8,
+    "peak": 9734004,
+    "timeline": [
+      {
+        "name": "resident",
+        "live": 1819764,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 444768
+        }
+      },
+      {
+        "name": "one pilot scale",
+        "live": 9734004,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 444768,
+          "pilotBins": 3670016,
+          "sort": 4194304,
+          "guide": 24960,
+          "guideScratch": 24960
+        }
+      },
+      {
+        "name": "topology",
+        "live": 4852808,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 444768,
+          "guide": 24960,
+          "mesh": 1374996,
+          "build": 1633088
+        }
+      },
+      {
+        "name": "measure",
+        "live": 6694984,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 444768,
+          "guide": 24960,
+          "mesh": 1374996,
+          "raw": 3458880,
+          "range": 16384
+        }
+      },
+      {
+        "name": "reconstruct",
+        "live": 7990376,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 444768,
+          "guide": 24960,
+          "mesh": 1374996,
+          "raw": 3458880,
+          "result": 444768,
+          "pcg": 528352,
+          "graph": 290624,
+          "radius": 48032
+        }
+      },
+      {
+        "name": "swap",
+        "live": 7123368,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 444768,
+          "guide": 24960,
+          "mesh": 1374996,
+          "raw": 3458880,
+          "result": 444768
+        }
+      },
+      {
+        "name": "settled",
+        "live": 1819764,
+        "bytes": {
+          "mesh": 1374996,
+          "result": 444768
+        }
+      }
+    ]
+  },
+  {
+    "L": 6004,
+    "F": 12160,
+    "H": 6004,
+    "A": 6004,
+    "V": 0,
+    "S": 4,
+    "R": 8,
+    "D": 3,
+    "K": 4,
+    "P": 64,
+    "Q": 32768,
+    "T": 8,
+    "peak": 20245928,
+    "timeline": [
+      {
+        "name": "resident",
+        "live": 2721780,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1346784
+        }
+      },
+      {
+        "name": "one pilot scale",
+        "live": 10710900,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1346784,
+          "pilotBins": 3670016,
+          "sort": 4194304,
+          "guide": 99840,
+          "guideScratch": 24960
+        }
+      },
+      {
+        "name": "topology",
+        "live": 5829704,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1346784,
+          "guide": 99840,
+          "mesh": 1374996,
+          "build": 1633088
+        }
+      },
+      {
+        "name": "measure",
+        "live": 18048520,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1346784,
+          "guide": 99840,
+          "mesh": 1374996,
+          "raw": 13835520,
+          "range": 16384
+        }
+      },
+      {
+        "name": "reconstruct",
+        "live": 20245928,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1346784,
+          "guide": 99840,
+          "mesh": 1374996,
+          "raw": 13835520,
+          "result": 1346784,
+          "pcg": 528352,
+          "graph": 290624,
+          "radius": 48032
+        }
+      },
+      {
+        "name": "swap",
+        "live": 19378920,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1346784,
+          "guide": 99840,
+          "mesh": 1374996,
+          "raw": 13835520,
+          "result": 1346784
+        }
+      },
+      {
+        "name": "settled",
+        "live": 2721780,
+        "bytes": {
+          "mesh": 1374996,
+          "result": 1346784
+        }
+      }
+    ]
+  },
+  {
+    "L": 6004,
+    "F": 12160,
+    "H": 6004,
+    "A": 6004,
+    "V": 0,
+    "S": 4,
+    "R": 16,
+    "D": 3,
+    "K": 4,
+    "P": 64,
+    "Q": 32768,
+    "T": 8,
+    "peak": 34181288,
+    "timeline": [
+      {
+        "name": "resident",
+        "live": 2771700,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1396704
+        }
+      },
+      {
+        "name": "one pilot scale",
+        "live": 10760820,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1396704,
+          "pilotBins": 3670016,
+          "sort": 4194304,
+          "guide": 99840,
+          "guideScratch": 24960
+        }
+      },
+      {
+        "name": "topology",
+        "live": 5879624,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1396704,
+          "guide": 99840,
+          "mesh": 1374996,
+          "build": 1633088
+        }
+      },
+      {
+        "name": "measure",
+        "live": 31933960,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1396704,
+          "guide": 99840,
+          "mesh": 1374996,
+          "raw": 27671040,
+          "range": 16384
+        }
+      },
+      {
+        "name": "reconstruct",
+        "live": 34181288,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1396704,
+          "guide": 99840,
+          "mesh": 1374996,
+          "raw": 27671040,
+          "result": 1396704,
+          "pcg": 528352,
+          "graph": 290624,
+          "radius": 48032
+        }
+      },
+      {
+        "name": "swap",
+        "live": 33314280,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 1396704,
+          "guide": 99840,
+          "mesh": 1374996,
+          "raw": 27671040,
+          "result": 1396704
+        }
+      },
+      {
+        "name": "settled",
+        "live": 2771700,
+        "bytes": {
+          "mesh": 1374996,
+          "result": 1396704
+        }
+      }
+    ]
+  },
+  {
+    "L": 6004,
+    "F": 12160,
+    "H": 6004,
+    "A": 6004,
+    "V": 0,
+    "S": 4,
+    "R": 8,
+    "D": 6,
+    "K": 4,
+    "P": 64,
+    "Q": 32768,
+    "T": 8,
+    "peak": 50610536,
+    "timeline": [
+      {
+        "name": "resident",
+        "live": 4068564,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 2693568
+        }
+      },
+      {
+        "name": "one pilot scale",
+        "live": 12057684,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 2693568,
+          "pilotBins": 3670016,
+          "sort": 4194304,
+          "guide": 99840,
+          "guideScratch": 24960
+        }
+      },
+      {
+        "name": "topology",
+        "live": 7176488,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 2693568,
+          "guide": 99840,
+          "mesh": 1374996,
+          "build": 1633088
+        }
+      },
+      {
+        "name": "measure",
+        "live": 47066344,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 2693568,
+          "guide": 99840,
+          "mesh": 1374996,
+          "raw": 41506560,
+          "range": 16384
+        }
+      },
+      {
+        "name": "reconstruct",
+        "live": 50610536,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 2693568,
+          "guide": 99840,
+          "mesh": 1374996,
+          "raw": 41506560,
+          "result": 2693568,
+          "pcg": 528352,
+          "graph": 290624,
+          "radius": 48032
+        }
+      },
+      {
+        "name": "swap",
+        "live": 49743528,
+        "bytes": {
+          "oldMesh": 1374996,
+          "oldResult": 2693568,
+          "guide": 99840,
+          "mesh": 1374996,
+          "raw": 41506560,
+          "result": 2693568
+        }
+      },
+      {
+        "name": "settled",
+        "live": 4068564,
+        "bytes": {
+          "mesh": 1374996,
+          "result": 2693568
+        }
+      }
+    ]
+  },
+  {
+    "L": 12008,
+    "F": 24320,
+    "H": 12008,
+    "A": 12008,
+    "V": 0,
+    "S": 4,
+    "R": 8,
+    "D": 3,
+    "K": 4,
+    "P": 64,
+    "Q": 32768,
+    "T": 8,
+    "peak": 40289864,
+    "timeline": [
+      {
+        "name": "resident",
+        "live": 5393636,
+        "bytes": {
+          "oldMesh": 2749988,
+          "oldResult": 2643648
+        }
+      },
+      {
+        "name": "one pilot scale",
+        "live": 13382756,
+        "bytes": {
+          "oldMesh": 2749988,
+          "oldResult": 2643648,
+          "pilotBins": 3670016,
+          "sort": 4194304,
+          "guide": 99840,
+          "guideScratch": 24960
+        }
+      },
+      {
+        "name": "topology",
+        "live": 11509640,
+        "bytes": {
+          "oldMesh": 2749988,
+          "oldResult": 2643648,
+          "guide": 99840,
+          "mesh": 2749988,
+          "build": 3266176
+        }
+      },
+      {
+        "name": "measure",
+        "live": 35928584,
+        "bytes": {
+          "oldMesh": 2749988,
+          "oldResult": 2643648,
+          "guide": 99840,
+          "mesh": 2749988,
+          "raw": 27668736,
+          "range": 16384
+        }
+      },
+      {
+        "name": "reconstruct",
+        "live": 40289864,
+        "bytes": {
+          "oldMesh": 2749988,
+          "oldResult": 2643648,
+          "guide": 99840,
+          "mesh": 2749988,
+          "raw": 27668736,
+          "result": 2643648,
+          "pcg": 1056704,
+          "graph": 581248,
+          "radius": 96064
+        }
+      },
+      {
+        "name": "swap",
+        "live": 38555848,
+        "bytes": {
+          "oldMesh": 2749988,
+          "oldResult": 2643648,
+          "guide": 99840,
+          "mesh": 2749988,
+          "raw": 27668736,
+          "result": 2643648
+        }
+      },
+      {
+        "name": "settled",
+        "live": 5393636,
+        "bytes": {
+          "mesh": 2749988,
+          "result": 2643648
+        }
+      }
+    ]
+  }
+]
