@@ -32,6 +32,8 @@ export type DiffuseCausticRequest = {
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 	/** Caller-owned resident bytes already charged to OpticalCapacity (not a D1 ledger charge). */
 	readonly bytes?: number;
+	/** WS8: signed linear spectral lanes; D1 transport is linear in signed RHS/incident. */
+	readonly signedSpectral?: boolean;
 };
 
 export type DiffuseCausticReadback = {

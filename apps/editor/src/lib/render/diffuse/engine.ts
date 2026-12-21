@@ -193,12 +193,14 @@ function resolveCausticRequest(
 			return withheldCaustic(request, 'withheld', 'patch-key-mismatch');
 	if (!request.rhs || request.rhs.length !== 3 * n)
 		return withheldCaustic(request, 'withheld', 'caustic-rhs-dimension-mismatch');
+	const signedSpectral = request.signedSpectral === true;
 	let nonzero = false;
 	for (let i = 0; i < request.rhs.length; i++) {
 		const value = request.rhs[i]!;
 		if (!Number.isFinite(value))
 			return withheldCaustic(request, 'withheld', 'non-finite-caustic-rhs');
-		if (value < 0) return withheldCaustic(request, 'withheld', 'negative-caustic-rhs');
+		if (value < 0 && !signedSpectral)
+			return withheldCaustic(request, 'withheld', 'negative-caustic-rhs');
 		if (value !== 0) nonzero = true;
 	}
 	if (request.incident) {
@@ -206,7 +208,7 @@ function resolveCausticRequest(
 			return withheldCaustic(request, 'withheld', 'invalid-caustic-incident');
 		for (let i = 0; i < request.incident.length; i++) {
 			const value = request.incident[i]!;
-			if (!Number.isFinite(value) || value < 0)
+			if (!Number.isFinite(value) || (value < 0 && !signedSpectral))
 				return withheldCaustic(request, 'withheld', 'invalid-caustic-incident');
 		}
 	}

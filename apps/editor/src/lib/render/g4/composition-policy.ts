@@ -301,10 +301,18 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 	}
 	if (provisional) labels.add('provisional-q-diagnostic');
 
+	const terminalFallback = eye.fallback.terminal || eye.termination.terminalApproximation;
+	// WS8: spectral-first production keeps the accepted Stage 4c terminal
+	// approximation as an explicitly labelled, unqualified contribution instead
+	// of discarding it. The legacy Stage 3c path remains fail-closed.
+	const terminalAccepted = input.spectralFirst === true && terminalFallback;
+	if (terminalAccepted) {
+		labels.add('terminal-fallback');
+		labels.add('terminal-approximation-composed');
+	}
 	const fatalEyeFailure =
 		eye.omissions.length > 0 ||
-		eye.fallback.terminal ||
-		eye.termination.terminalApproximation ||
+		(terminalFallback && !terminalAccepted) ||
 		eye.stats.shadingLeak > 0 ||
 		eye.stats.stackMismatch > 0 ||
 		eye.stats.stackOverflow > 0 ||
@@ -318,7 +326,9 @@ function composeCausticSampleBase(input: CausticCompositionInput): CausticCompos
 	const diagnosticOnly =
 		(dispersive || (provisional && input.diagnosticOptIn === true)) && !fatalEyeFailure;
 	const refused =
-		input.refusedPath === true || fatalEyeFailure || (!eye.qualified && !diagnosticOnly);
+		input.refusedPath === true ||
+		fatalEyeFailure ||
+		(!eye.qualified && !diagnosticOnly && !terminalAccepted);
 	if (refused) labels.add('refused-path');
 
 	if (refused) {

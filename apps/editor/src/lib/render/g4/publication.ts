@@ -19,6 +19,7 @@ import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { Rgb } from '../diffuse/types';
 import type { OpticalCapacity } from '../optics/capacity';
 import type { Epoch } from '../optics/types';
+import type { EyeDispersiveReplayInput } from './eye-transport';
 import type { CausticWorldLabReadback, CausticReadbackProvenance } from './caustic-readback';
 import {
 	projectDisplayNonNegative,
@@ -97,6 +98,8 @@ export type CausticPublicationCandidate = {
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 	/** Stage 4c: keep signed linear spectral-projected channels and label them. */
 	readonly spectralFirst?: boolean;
+	/** WS8/WS1 hook: accepted dispersive suffix replay data when admitted transport provides it. */
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 /** Small summary kept on the main side; the full payload stays in the worker. */
@@ -124,6 +127,8 @@ export type CausticGenerationDescriptor = {
 		{ readonly rho: Rgb; readonly labels?: readonly string[] },
 	])[];
 	readonly providerAvailable: boolean;
+	/** WS8: generation carries signed linear spectral-first lanes. */
+	readonly spectralFirst?: boolean;
 };
 
 /** Per-tile trace input by reference: no field, mesh or binding bytes cross. */
@@ -145,6 +150,8 @@ export type CausticTraceReference = {
 	readonly uStore: UReceiverStore | null;
 	readonly uExpectedIdentity: UReceiverStoreIdentity | null;
 	readonly spectralFirst?: boolean;
+	/** WS8/WS1 hook: optional dispersive replay payload for eye suffix execution. */
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 export type CausticTraceServerInput = CausticTraceInput | CausticTraceReference;
@@ -154,6 +161,7 @@ export type CausticResidentPublicationCandidate = {
 	readonly uStore?: UReceiverStore | null;
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 	readonly spectralFirst?: boolean;
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 export type CausticPublicationCandidateInput =
@@ -193,6 +201,7 @@ export type CausticTraceInput = {
 	readonly uStore: UReceiverStore | null;
 	readonly uExpectedIdentity: UReceiverStoreIdentity | null;
 	readonly spectralFirst?: boolean;
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 type CausticPublicationBase = {
@@ -571,6 +580,7 @@ function buildResidentPublication(
 		uStore,
 		uExpectedIdentity: expectedU,
 		...(spectralFirst ? { spectralFirst: true } : {}),
+		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	};
 	const estimatedBytes = Math.max(0, Math.floor(generation.residentBytes));
 	const publication: CausticResidentPublication = {
@@ -815,6 +825,7 @@ export function buildCausticPublication(
 		responseByCell,
 		diagnosticOptIn: allowProvisional,
 		...(spectralFirst ? { spectralFirst: true } : {}),
+		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	});
 	const version = hashString(keyInput);
 	const trace: CausticTraceInput = {
@@ -834,6 +845,7 @@ export function buildCausticPublication(
 		uStore,
 		uExpectedIdentity: expectedU,
 		...(spectralFirst ? { spectralFirst: true } : {}),
+		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	};
 	const estimatedBytes = estimateCausticPublicationBytes({
 		readback,
@@ -909,6 +921,7 @@ export function buildCausticTraceRuntime(
 	readonly provider: CausticQProvider;
 	readonly uStore: UReceiverStore | null;
 	readonly uPointResolver: UReceiverHitResolver | null;
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 } {
 	const reflectance = new Map<string, { rho: Rgb; labels?: readonly string[] }>();
 	for (const [id, entry] of trace.reflectance) {
@@ -936,6 +949,7 @@ export function buildCausticTraceRuntime(
 		uPointResolver: uStore
 			? createV1UReceiverHitResolver({ mesh: trace.mesh, bindings: trace.bindings })
 			: null,
+		...(trace.dispersiveReplay ? { dispersiveReplay: trace.dispersiveReplay } : {}),
 	};
 }
 

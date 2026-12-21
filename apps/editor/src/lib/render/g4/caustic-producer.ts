@@ -98,6 +98,17 @@ import { createSamplingPlan, type SamplingPlan } from './sampling-plan';
 import { acceptedSnapshotKey, createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
 import { basisLayoutKey, createBasisLayout, type FieldUnits, type SourceUnits } from './units';
+import { projection } from '../transport/spectrum';
+import {
+	DEFAULT_SPECTRAL_BASIS,
+	DEFAULT_SPECTRAL_SAMPLING,
+	SPECTRAL_MEASURE_TAG,
+	spectralStorageSizing,
+} from './spectral-contract';
+import {
+	reportProductionReceiverFamilies,
+	type ProductionReceiverFamilyReport,
+} from './receiver-families';
 
 export const CAUSTIC_PRODUCER_VERSION = 'g4-caustic-producer/1' as const;
 
@@ -129,9 +140,16 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	relightTopK: DEFAULT_RELIGHT_TOP_K,
 });
 
+export type CausticSpectralMode = 'spectral-first' | 'rgb-control';
+
 export type CausticJob = {
 	/** Accepted revision of the epoch (snapshot identity). */
 	readonly revision: string;
+	/**
+	 * Spectral representation policy. Production default is spectral-first;
+	 * `rgb-control` is the explicitly labelled comparison control only.
+	 */
+	readonly spectral?: CausticSpectralMode;
 	/** Explicit physical execution route; absent defaults to the D1-coupled route. */
 	readonly route?: CausticRoute;
 	/** Exactly the settled D1 job's sources, reflectance and options. */
@@ -271,9 +289,21 @@ export type CausticLifecycleReport = {
 	readonly relight: CausticLifecycleRelightReport;
 };
 
+export type CausticSpectralReport = {
+	readonly mode: CausticSpectralMode;
+	readonly basisId: string;
+	readonly basisKey: string;
+	readonly dimension: number;
+	readonly measureTag: string | null;
+	readonly samplingKey: string | null;
+	readonly responsePolicy: 'spectral-first-display-projection' | 'rgb-comparison-control';
+};
+
 export type CausticReport = {
 	readonly version: typeof CAUSTIC_PRODUCER_VERSION;
 	readonly route: CausticRoute;
+	readonly spectral: CausticSpectralReport;
+	readonly receiverFamilies: readonly ProductionReceiverFamilyReport[];
 	readonly lifecycle: CausticLifecycleReport;
 	readonly modes: CausticModeSelection;
 	readonly casters: readonly string[];
@@ -315,6 +345,8 @@ export type CausticOutcome =
 			readonly casterKey: string;
 			readonly maxCasterRoughness: number;
 			readonly report: CausticReport;
+			/** WS8: true when the published generation carries signed linear spectral lanes. */
+			readonly spectralFirst?: boolean;
 	  }
 	| {
 			readonly status: 'absent' | 'withheld';
@@ -431,7 +463,7 @@ function fieldUnits(source: SourceUnits): FieldUnits {
 	return { unitsVersion: G4_UNITS_VERSION, measure: 'incident-density', unit: 'W/m2', source };
 }
 
-const BASIS = createBasisLayout({
+export const CAUSTIC_RGB_BASIS = createBasisLayout({
 	layoutVersion: 1,
 	dimension: 3,
 	channels: [
@@ -623,7 +655,12 @@ export function mergeRects(rects: readonly Rect[]): Rect[] {
 	return merged.sort((a, b) => a[2] - b[2] || a[0] - b[0]);
 }
 
-function buildSnapshot(scene: OpticalScene, epoch: Epoch, revision: string): AcceptedSnapshot {
+function buildSnapshot(
+	scene: OpticalScene,
+	epoch: Epoch,
+	revision: string,
+	sourceUnits: SourceUnits,
+): AcceptedSnapshot {
 	const key = epochKey(epoch);
 	const participants = [...scene.occurrences.entries()]
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -642,7 +679,7 @@ function buildSnapshot(scene: OpticalScene, epoch: Epoch, revision: string): Acc
 		session: { id: 'optical-scene-worker', epoch: epoch.acceptance },
 		pins: [{ key: 'v1-scene', expectedDigest: `v1:${key}`, actualDigest: `v1:${key}` }],
 		contentDigests: [{ key: 'v1-scene', digest: `v1:${key}` }],
-		units: fieldUnits(rgbUnits()),
+		units: fieldUnits(sourceUnits),
 		participants,
 		coverage: {
 			revision: `v1-cov:${key}`,
@@ -659,6 +696,7 @@ function planFor(
 	recipe: ReturnType<typeof deriveForwardProducerRecipe>,
 	budget: CausticBudget,
 	designEpoch: string,
+	spectral: CausticSpectralMode,
 ): SamplingPlan {
 	const replicates = Array.from({ length: budget.replicates }, (_, i) => ({
 		replicateId: `r${i}`,
@@ -672,10 +710,20 @@ function planFor(
 		snapshotKey,
 		measurementEpoch: `measure:${designEpoch}`,
 		sourceId: source.sourceId,
-		units: rgbUnits(),
+		units: spectral === 'spectral-first' ? DEFAULT_SPECTRAL_BASIS.units : rgbUnits(),
+		...(spectral === 'spectral-first'
+			? {
+					spectralSampling: {
+						kind: 'full-domain-sampling' as const,
+						minNm: 380,
+						maxNm: 780,
+						expectedLane: 0,
+					},
+				}
+			: {}),
 		baseGain: source.storedGain,
 		shapeKey: `${source.kind}:${source.sourceId}`,
-		spectrumKey: 'rgb-linear-rec709',
+		spectrumKey: spectral === 'spectral-first' ? 'spectral-dual-rec709' : 'rgb-linear-rec709',
 		mediumKey: 'air',
 		physicalRecipeKey: recipe.physicalRecipeKey,
 		samplingRecipeKey: recipe.samplingRecipeKey,
@@ -778,9 +826,35 @@ export async function produceCaustic(
 ): Promise<CausticOutcome> {
 	const budget: CausticBudget = { ...DEFAULT_CAUSTIC_BUDGET, ...(job.budget ?? {}) };
 	const route: CausticRoute = job.route ?? 'd1-coupled';
+	const spectralMode: CausticSpectralMode =
+		job.spectral === 'rgb-control' ? 'rgb-control' : 'spectral-first';
+	const spectralFirst = spectralMode === 'spectral-first';
+	const basis = spectralFirst ? DEFAULT_SPECTRAL_BASIS.layout : CAUSTIC_RGB_BASIS;
+	const spectralSampling = spectralFirst ? DEFAULT_SPECTRAL_SAMPLING : null;
+	const sourceUnits = spectralFirst ? DEFAULT_SPECTRAL_BASIS.units : rgbUnits();
+	const spectralConfig = spectralFirst
+		? ({
+				mode: 'full-domain-sampling',
+				spectralBasisId: DEFAULT_SPECTRAL_BASIS.basisId,
+				measureTag: SPECTRAL_MEASURE_TAG,
+			} as const)
+		: ({ mode: 'rgb-control' } as const);
+	const receiverFamilies = reportProductionReceiverFamilies(job.shading, spectralMode);
 	const modes = selectCausticModes();
 	const timings: Record<string, number> = {};
 	const labels = new Set<string>();
+	for (const family of receiverFamilies) {
+		for (const label of family.labels) labels.add(label);
+		if (!family.qualified) labels.add(`receiver-family-withheld:${family.materialId}`);
+	}
+	if (spectralFirst) {
+		labels.add('spectral-first');
+		labels.add('linear-spectral-first');
+		labels.add('display-projection-e2');
+	} else {
+		labels.add('rgb-control');
+		labels.add('linear-rgb-comparison-control');
+	}
 	if (route === 'studio-no-d1') {
 		labels.add('studio-no-d1');
 		labels.add('explicit-diffuse-route');
@@ -857,6 +931,18 @@ export async function produceCaustic(
 	): CausticReport => ({
 		version: CAUSTIC_PRODUCER_VERSION,
 		route,
+		receiverFamilies,
+		spectral: {
+			mode: spectralMode,
+			basisId: spectralFirst ? DEFAULT_SPECTRAL_BASIS.basisId : 'linear-rgb-control',
+			basisKey: basisLayoutKey(basis),
+			dimension: basis.dimension,
+			measureTag: spectralFirst ? SPECTRAL_MEASURE_TAG : null,
+			samplingKey: spectralSampling?.key ?? null,
+			responsePolicy: spectralFirst
+				? 'spectral-first-display-projection'
+				: 'rgb-comparison-control',
+		},
 		lifecycle: {
 			route,
 			receiverGeometryKey: geometryKey,
@@ -896,7 +982,7 @@ export async function produceCaustic(
 	geometryCache.invalidateStaleEpoch(key);
 	const shading = new Map(job.shading);
 	const patchSizeM = job.options.patch ?? 0.5;
-	const snapshot = buildSnapshot(scene, epoch, job.revision);
+	const snapshot = buildSnapshot(scene, epoch, job.revision, sourceUnits);
 	const snapshotKey = acceptedSnapshotKey(snapshot);
 	const sceneDigest = receiverGeometrySceneDigest(scene);
 	// The dependency key is the requested build budget (minimum cell size), not
@@ -921,6 +1007,7 @@ export async function produceCaustic(
 	if (scan.kind === 'dielectric') {
 		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:dielectric`);
 		labels.add('dielectric-caster-conditional');
+		labels.add('dispersive-caster-ws1-admission-unavailable');
 		return refuse('withheld', 'ordinary-partition-unqualified');
 	}
 	casters = scan.casters;
@@ -937,6 +1024,7 @@ export async function produceCaustic(
 			epochKey: key,
 			geometryKey: requestedGeometryKey,
 			route,
+			spectralKey: spectralFirst ? 'spectral-dual-rec709' : 'rgb-linear-rec709',
 			shading,
 			fog: job.sources.fog,
 			sky: job.sources.sky,
@@ -1026,9 +1114,17 @@ export async function produceCaustic(
 				: preflightLeaves * 768;
 			const preflightStoreBytes = relightMode
 				? 0
-				: preflightLeaves * budget.replicates * admitted.length * 2 * 3 * 8;
+				: spectralFirst
+					? spectralStorageSizing({
+							dimension: basis.dimension,
+							leaves: preflightLeaves,
+							domains: scene.occurrences.size,
+							sources: admitted.length,
+							replicates: budget.replicates,
+						}).rawMomentBytes
+					: preflightLeaves * budget.replicates * admitted.length * 2 * 3 * 8;
 			const preflightCgScratch = 11 * preflightLeaves * 8;
-			const preflightFieldBytes = preflightLeaves * 3 * 8 * 2;
+			const preflightFieldBytes = preflightLeaves * basis.dimension * 8 * 2;
 			const preflightAuxiliary = preflightReceiverBytes + preflightFieldBytes;
 			const timelinePhases: CapacityTimelinePhase[] = relightMode
 				? [
@@ -1166,9 +1262,17 @@ export async function produceCaustic(
 			);
 			const exactStoreBytes = relightMode
 				? 0
-				: leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+				: spectralFirst
+					? spectralStorageSizing({
+							dimension: basis.dimension,
+							leaves: leaves.length,
+							domains: scene.occurrences.size,
+							sources: admitted.length,
+							replicates: budget.replicates,
+						}).rawMomentBytes
+					: leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
 			const exactCgScratch = relightMode ? 0 : 11 * leaves.length * 8;
-			const exactFieldBytes = leaves.length * 3 * 8 * 2;
+			const exactFieldBytes = leaves.length * basis.dimension * 8 * 2;
 			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
 			const exactPeak = relightMode
 				? exactAuxiliary
@@ -1302,17 +1406,18 @@ export async function produceCaustic(
 					resolveSurfaceAddress,
 					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 					...(rectEmitters.length ? { rectEmitters } : {}),
-					spectral: { mode: 'rgb-control' },
+					spectral: spectralConfig,
 					limits,
 				});
-				const plan = planFor(snapshotKey, source, recipe, budget, designEpoch);
+				const plan = planFor(snapshotKey, source, recipe, budget, designEpoch, spectralMode);
 				return { source, plan };
 			});
 			store = createRawMeasureStore({
 				domain,
 				ownership,
-				basisLayout: BASIS,
+				basisLayout: basis,
 				plans: contexts.map((c) => c.plan),
+				...(spectralFirst ? { spectralDualMap: projection } : {}),
 			});
 			storeOwned = store;
 			for (const { source, plan } of contexts) {
@@ -1328,7 +1433,7 @@ export async function produceCaustic(
 					coverageRevision: snapshot.coverage.revision,
 					expectedPartitionGeneration: mesh.partitionGeneration,
 					resolveSurfaceAddress,
-					spectral: { mode: 'rgb-control' },
+					spectral: spectralConfig,
 					limits,
 				};
 				for (let r = 0; r < budget.replicates; r++) {
@@ -1418,6 +1523,7 @@ export async function produceCaustic(
 					functional: { kind: 'basis-channels' },
 					sourceFilter: null,
 					gains,
+					channelSignedness: basis.channels.map((channel) => channel.signed === true),
 					expectedPartitionGeneration: mesh.partitionGeneration,
 				},
 				sliceClock,
@@ -1550,7 +1656,15 @@ export async function produceCaustic(
 			stagedVariability = variability;
 			retainedStatistics = retainedMoments;
 			ledger = ownership.getStatus();
-			storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			storeMomentBytes = spectralFirst
+				? spectralStorageSizing({
+						dimension: basis.dimension,
+						leaves: leaves.length,
+						domains: domain.listDomainKeys().length,
+						sources: admitted.length,
+						replicates: budget.replicates,
+					}).rawMomentBytes
+				: leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
 			releaseStore();
 			timelineLease?.advancePhase('rhs');
 			phase('reconstruction');
@@ -1572,7 +1686,7 @@ export async function produceCaustic(
 			partitionGeneration: mesh.partitionGeneration,
 			coverageRevision: mesh.coverageRevision,
 			contactRevision: mesh.contactRevision,
-			basisKey: basisLayoutKey(BASIS),
+			basisKey: basisLayoutKey(basis),
 		};
 		let readback: CausticWorldLabReadback;
 		let combined: DiffuseResult | null = null;
@@ -1623,10 +1737,11 @@ export async function produceCaustic(
 					reflectance: reflectance as ReflectanceTable,
 					identity,
 					expected: identity,
-					expectedChannelUnits: ['rgb', 'rgb', 'rgb'],
+					expectedChannelUnits: basis.channels.map((channel) => channel.unit),
 					sourceUnits: snapshot.units.source,
 					expectedSourceUnits: snapshot.units.source,
 					isLive: () => ({ live: !halted(), reason: 'superseded' }),
+					...((spectralFirst ? { spectralFirst: true } : {}) as { spectralFirst?: boolean }),
 				},
 				sliceClock,
 				halted,
@@ -1653,6 +1768,7 @@ export async function produceCaustic(
 				const request = causticRhsToDiffuseRequest(rhs, {
 					bytes: resident.resident.reservedBytes,
 					isLive: () => resident.resident.isLive(),
+					...(spectralFirst ? { signedSpectral: true } : {}),
 				});
 				combinedOutcome = await d1.run(id, epoch, {
 					options: job.options,
@@ -1839,6 +1955,7 @@ export async function produceCaustic(
 			sourcesKey,
 			candidate,
 			identity,
+			...(spectralFirst ? { spectralFirst: true } : { spectralFirst: false }),
 			reflectance: [...reflectance],
 			casterKey: casters.join('|'),
 			maxCasterRoughness: scan.maxRoughness,

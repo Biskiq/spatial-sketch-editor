@@ -543,6 +543,9 @@ export function createTraceHost(
 										...(job.caustic.uExpectedIdentity
 											? { uExpectedIdentity: job.caustic.uExpectedIdentity }
 											: {}),
+										...(g4Runtime.dispersiveReplay
+											? { dispersiveReplay: g4Runtime.dispersiveReplay }
+											: {}),
 									});
 								}
 								const composed = composeCausticSample({

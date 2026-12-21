@@ -61,6 +61,7 @@ export type RelightTransportContext = {
 	readonly epochKey: string;
 	readonly geometryKey: string;
 	readonly route: CausticRoute;
+	readonly spectralKey: string;
 	readonly shadingDigest: string;
 	readonly fogDigest: string;
 	readonly skyWeatherDigest: string;
@@ -342,6 +343,7 @@ export function buildRelightTransportContext(input: {
 	readonly epochKey: string;
 	readonly geometryKey: string;
 	readonly route: CausticRoute;
+	readonly spectralKey?: string;
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
 	readonly fog?: unknown;
 	readonly sky?: DiffuseSources['sky'];
@@ -375,11 +377,13 @@ export function buildRelightTransportContext(input: {
 	// in `acquire` (`entry.rootsPerReplicate >= request`), so progressive stages
 	// reuse a settled retained entry instead of retracing. A request above the
 	// retained roots misses with `insufficient-retained-roots` and replays.
+	const spectralKey = input.spectralKey ?? 'rgb-linear-rec709';
 	const transportKey = JSON.stringify([
-		'g4-relightable-transport/v2',
+		'g4-relightable-transport/v3',
 		input.epochKey,
 		input.geometryKey,
 		input.route,
+		spectralKey,
 		shadingDigest,
 		fogDigest,
 		skyWeatherDigest,
@@ -394,6 +398,7 @@ export function buildRelightTransportContext(input: {
 		epochKey: input.epochKey,
 		geometryKey: input.geometryKey,
 		route: input.route,
+		spectralKey,
 		shadingDigest,
 		fogDigest,
 		skyWeatherDigest,

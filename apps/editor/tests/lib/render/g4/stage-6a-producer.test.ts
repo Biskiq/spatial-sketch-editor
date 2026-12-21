@@ -35,6 +35,8 @@ async function run(
 		stopped?: () => boolean;
 		onPhase?: (phase: string) => void;
 		epoch?: ReturnType<Fixture['epoch']>;
+		/** Explicit labelled RGB comparison control; production default is spectral-first. */
+		spectral?: 'spectral-first' | 'rgb-control';
 	} = {},
 ) {
 	const released: CausticReleaseState[] = [];
@@ -44,7 +46,10 @@ async function run(
 		fixture.host,
 		2,
 		extra.epoch ?? fixture.epoch(),
-		fixture.causticJob(budget),
+		{
+			...fixture.causticJob(budget),
+			...(extra.spectral ? { spectral: extra.spectral } : {}),
+		},
 		extra.stopped ?? (() => false),
 		{
 			onPhase: (phase) => {
@@ -81,7 +86,14 @@ function floorFlux(outcome: Published) {
 	for (const id of field.cellIds) {
 		if (pathOf.get(id) !== floorPath) continue;
 		const cell = field.cells[id]!;
-		flux += cell.coveredAreaM2 * cell.combinedValues[1]!;
+		// Variance report flux is display-luminance weighted; in linear RGB the
+		// three lanes are equal, in spectral-first the signed dual lanes project
+		// to display luminance with the same rec709 row.
+		flux +=
+			cell.coveredAreaM2 *
+			(0.2126 * cell.combinedValues[0]! +
+				0.7152 * cell.combinedValues[1]! +
+				0.0722 * cell.combinedValues[2]!);
 	}
 	return flux;
 }
@@ -109,11 +121,18 @@ describe('Stage 6a caustic mode registry', () => {
 describe('Stage 6a production caustic producer (real V1)', () => {
 	it('publishes the analytic mirror flux at fine cells with Neumann selected and accounted memory', async () => {
 		const fixture = await settled();
-		const { outcome, released } = await run(fixture, {
-			replicates: 8,
-			rootsPerReplicate: 512,
-			cellSizeM: 0.125,
-		});
+		// The Stage 6a analytic flux oracle is retained on the labelled RGB
+		// comparison control; the spectral-first estimator is verified separately
+		// with its signed-dual sampling variance.
+		const { outcome, released } = await run(
+			fixture,
+			{
+				replicates: 8,
+				rootsPerReplicate: 512,
+				cellSizeM: 0.125,
+			},
+			{ spectral: 'rgb-control' },
+		);
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 		const variability = outcome.report.variability!;
 		const se = variability.meanFlux * variability.meanFluxRelativeSe;

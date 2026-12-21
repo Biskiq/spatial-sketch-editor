@@ -173,7 +173,7 @@ export function spectralSourceUnits(args: {
 			basisVersion: 1,
 			minNm: LAMBDA_MIN_NM,
 			maxNm: LAMBDA_MAX_NM,
-			quadrature: args.quadrature ?? 'shared-nodes',
+			quadrature: args.quadrature ?? 'coupled-lanes',
 			modelVersion: G4_SPECTRAL_VERSION,
 		},
 	};
@@ -544,6 +544,15 @@ export function createSpectralSamplingContract(
 
 export const DEFAULT_SPECTRAL_SAMPLING: SpectralSamplingContract = createSpectralSamplingContract();
 
+export const DEFAULT_SPECTRAL_PRODUCTION_CONTRACT = freezeContract({
+	basisId: SPECTRAL_BASIS_ID,
+	basisKey: DEFAULT_SPECTRAL_BASIS.key,
+	layoutKey: DEFAULT_SPECTRAL_BASIS.layoutKey,
+	samplingKey: DEFAULT_SPECTRAL_SAMPLING.key,
+	dimension: DEFAULT_SPECTRAL_BASIS.dimension,
+	measureTag: SPECTRAL_MEASURE_TAG,
+} as const);
+
 export function validateSpectralSamplingContract(
 	value: unknown,
 	path = '$',
@@ -737,11 +746,12 @@ export function validateSpectralResponseContract(
 		issues.push(issue(`${path}.kind`, 'invalid-response-kind', 'Expected receiver-response contract.'));
 	const descriptorIssues = validateResponseDescriptor(value.descriptor, `${path}.descriptor`);
 	issues.push(...descriptorIssues);
-	if (isPlainObject(value.descriptor) && value.descriptor.query) {
-		const row = RESPONSE_SPAN_MATRIX.find((entry) => entry.query === value.descriptor.query);
+	const descriptorValue = isPlainObject(value.descriptor) ? value.descriptor : null;
+	if (descriptorValue && typeof descriptorValue.query === 'string') {
+		const row = RESPONSE_SPAN_MATRIX.find((entry) => entry.query === descriptorValue.query);
 		if (!row)
 			issues.push(issue(`${path}.descriptor.query`, 'unknown-response-span', 'Unknown response span query.'));
-		else if (value.spanKey !== spectralResponseSpanKey(row.query, value.descriptor as unknown as ResponseDescriptor))
+		else if (value.spanKey !== spectralResponseSpanKey(row.query, descriptorValue as unknown as ResponseDescriptor))
 			issues.push(issue(`${path}.spanKey`, 'response-span-key-mismatch', 'Response span key disagrees with descriptor.'));
 	}
 	if (value.frameValid !== true)
@@ -1176,7 +1186,10 @@ export function createSpectralProductionContract(args: {
 	readonly basis?: SpectralBasisContract;
 	readonly sampling?: SpectralSamplingContract;
 	readonly responseDescriptor?: ResponseDescriptor;
-	readonly replay?: Parameters<typeof createSpectralReplayIdentity>[0];
+	readonly replay?: Omit<
+		Parameters<typeof createSpectralReplayIdentity>[0],
+		'basis' | 'sampling' | 'responseSpanKey'
+	>;
 } = {}): SpectralProductionContract {
 	const basis = args.basis ?? DEFAULT_SPECTRAL_BASIS;
 	const sampling = args.sampling ?? DEFAULT_SPECTRAL_SAMPLING;

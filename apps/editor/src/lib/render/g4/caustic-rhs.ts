@@ -125,6 +125,12 @@ export type CausticRhsInput = {
 	readonly maxAreaUncertaintyM2?: number;
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 	readonly fieldKey?: string;
+	/**
+	 * WS8: spectral-first signed linear lanes. Enables signed channel values when
+	 * the field declares signed channels; nonnegative RGB and signed response
+	 * cells (narrowband RHS) remain fail-closed.
+	 */
+	readonly spectralFirst?: boolean;
 };
 
 export type CausticPatchTargets = {
@@ -549,14 +555,17 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 				'unsupported-field-dimension',
 				`Caustic cell ${cellId} does not have 3 channels.`,
 			);
-		for (const value of cell.combinedValues) {
+		for (let channel = 0; channel < cell.combinedValues.length; channel++) {
+			const value = cell.combinedValues[channel]!;
 			if (!Number.isFinite(value))
 				return failure(
 					input,
 					'non-finite-caustic-field',
 					`Caustic cell ${cellId} contains a non-finite value.`,
 				);
-			if (value < 0)
+			const signedLane =
+				input.spectralFirst === true && input.field.channelSignedness[channel] === true;
+			if (value < 0 && !signedLane)
 				return failure(
 					input,
 					'negative-caustic-irradiance',
@@ -638,7 +647,9 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 				'non-finite-caustic-rhs',
 				'Integrated caustic RHS contains a non-finite value.',
 			);
-		if (rhs[i]! < 0 || incident[i]! < 0)
+		const signedLane =
+			input.spectralFirst === true && input.field.channelSignedness[i % 3] === true;
+		if ((rhs[i]! < 0 || incident[i]! < 0) && !signedLane)
 			return failure(
 				input,
 				'negative-caustic-rhs',
@@ -650,6 +661,10 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 	if (input.field.collapsedHistoryFraction > 0) labels.push('collapsed-history-bounded');
 	if (input.field.diagnostics.maxInheritedCountFraction > 0)
 		labels.push('inherited-history-bounded');
+	if (input.spectralFirst === true) {
+		labels.push('spectral-first-rhs');
+		if (input.field.channelSignedness.some(Boolean)) labels.push('signed-spectral-lanes-preserved');
+	}
 	const status: 'qualified' | 'provisional' =
 		input.field.status === 'provisional' ? 'provisional' : 'qualified';
 	if (status === 'provisional') labels.push('provisional-diagnostic');
@@ -709,6 +724,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 	readonly method?: ReconstructionMethod;
 	readonly basisKey?: string;
 	readonly channelUnits?: readonly string[];
+	readonly spectralFirst?: boolean;
 }): CausticQOnlyRhsResult {
 	const decoded = decodeReceiverPageBuffers(input.pages);
 	const fallbackField: ReconstructedReceiverField = {
@@ -813,7 +829,9 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 					'non-finite-caustic-field',
 					`Decoded cell ${cellId} contains a non-finite value.`,
 				);
-			if (value < 0)
+			const signedLane =
+				input.spectralFirst === true && decoded.channelSignedness[channel] === true;
+			if (value < 0 && !signedLane)
 				return failure(
 					failureInput,
 					'negative-caustic-irradiance',
@@ -876,6 +894,7 @@ export function buildCausticQOnlyRhsFromPackedPages(input: {
 		...(input.allowProvisional !== undefined ? { allowProvisional: input.allowProvisional } : {}),
 		...(input.diagnosticOptIn !== undefined ? { diagnosticOptIn: input.diagnosticOptIn } : {}),
 		...(input.certifiedBounds ? { certifiedBounds: input.certifiedBounds } : {}),
+		...(input.spectralFirst !== undefined ? { spectralFirst: input.spectralFirst } : {}),
 		...(input.maxAreaUncertaintyM2 !== undefined
 			? { maxAreaUncertaintyM2: input.maxAreaUncertaintyM2 }
 			: {}),
@@ -1008,6 +1027,8 @@ export function causticRhsToDiffuseRequest(
 	options: {
 		readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 		readonly bytes?: number;
+		/** WS8: signed linear spectral lanes; lets signed RHS/incident reach D1. */
+		readonly signedSpectral?: boolean;
 	} = {},
 ): DiffuseCausticRequest {
 	if (!result.ok)
@@ -1034,6 +1055,7 @@ export function causticRhsToDiffuseRequest(
 		allowProvisional: result.status === 'provisional',
 		...(options.isLive ? { isLive: options.isLive } : {}),
 		...(options.bytes !== undefined ? { bytes: options.bytes } : {}),
+		...(options.signedSpectral === true ? { signedSpectral: true } : {}),
 	};
 }
 
@@ -1352,14 +1374,17 @@ export async function buildCausticQOnlyRhsCooperative(
 				'unsupported-field-dimension',
 				`Caustic cell ${cellId} does not have 3 channels.`,
 			);
-		for (const value of cell.combinedValues) {
+		for (let channel = 0; channel < cell.combinedValues.length; channel++) {
+			const value = cell.combinedValues[channel]!;
 			if (!Number.isFinite(value))
 				return failure(
 					input,
 					'non-finite-caustic-field',
 					`Caustic cell ${cellId} contains a non-finite value.`,
 				);
-			if (value < 0)
+			const signedLane =
+				input.spectralFirst === true && input.field.channelSignedness[channel] === true;
+			if (value < 0 && !signedLane)
 				return failure(
 					input,
 					'negative-caustic-irradiance',
@@ -1458,7 +1483,9 @@ export async function buildCausticQOnlyRhsCooperative(
 				'non-finite-caustic-rhs',
 				'Integrated caustic RHS contains a non-finite value.',
 			);
-		if (rhs[i]! < 0 || incident[i]! < 0)
+		const signedLane =
+			input.spectralFirst === true && input.field.channelSignedness[i % 3] === true;
+		if ((rhs[i]! < 0 || incident[i]! < 0) && !signedLane)
 			return failure(
 				input,
 				'negative-caustic-rhs',
@@ -1470,6 +1497,10 @@ export async function buildCausticQOnlyRhsCooperative(
 	if (input.field.collapsedHistoryFraction > 0) labels.push('collapsed-history-bounded');
 	if (input.field.diagnostics.maxInheritedCountFraction > 0)
 		labels.push('inherited-history-bounded');
+	if (input.spectralFirst === true) {
+		labels.push('spectral-first-rhs');
+		if (input.field.channelSignedness.some(Boolean)) labels.push('signed-spectral-lanes-preserved');
+	}
 	const status: 'qualified' | 'provisional' =
 		input.field.status === 'provisional' ? 'provisional' : 'qualified';
 	if (status === 'provisional') labels.push('provisional-diagnostic');

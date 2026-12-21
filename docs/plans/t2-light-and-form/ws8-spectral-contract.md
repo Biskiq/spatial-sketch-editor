@@ -18,7 +18,8 @@ accepted Stage 4b/4c primitives (`basis-layout`, `units`, `spectral-sampling`,
     `{ kind: 'signed-dual', signed: true, unit: 'W', absoluteBound }`.
   - `layout` / `layoutKey`: the versioned `BasisLayout` with three `signed-dual`
     channels; `dimension: 3`; `units` (`radiometric`, `W`, `coupled-spectral`,
-    observer `cie-1931-2deg`, basis version 1, 380–780 nm, quadrature `shared-nodes`);
+    observer `cie-1931-2deg`, basis version 1, 380–780 nm, quadrature `coupled-lanes`
+    for full-domain wavelength sampling);
     `fieldUnits` (`incident-density`, `W/m2`).
   - `normalization.jointPdf = LAMBDA_PDF = 1/400`; extensive weight law is
     `conditionalIntegrand / pdf`; linear lanes are never clamped.

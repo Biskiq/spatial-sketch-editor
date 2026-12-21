@@ -140,6 +140,7 @@ function uStoreDigest(value: unknown): string {
 type RuntimeOptions = {
 	readonly allowProvisional: boolean;
 	readonly spectralFirst: boolean;
+	readonly dispersiveReplay?: import('./eye-transport').EyeDispersiveReplayInput;
 	readonly responseByCell: Readonly<Record<string, readonly number[]>> | null;
 	readonly uStore: CausticTraceReference['uStore'];
 	readonly uExpectedIdentity: CausticTraceReference['uExpectedIdentity'];
@@ -149,6 +150,7 @@ function runtimeOptionsKey(options: RuntimeOptions): string {
 	return [
 		options.allowProvisional ? 1 : 0,
 		options.spectralFirst ? 1 : 0,
+		options.dispersiveReplay ? hashString(JSON.stringify(options.dispersiveReplay)) : '',
 		uStoreDigest(options.uStore),
 		options.responseByCell ? hashString(JSON.stringify(options.responseByCell)) : '',
 		options.uExpectedIdentity ? hashString(JSON.stringify(options.uExpectedIdentity)) : '',
@@ -243,6 +245,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			uStore: options.uStore,
 			uExpectedIdentity: options.uExpectedIdentity,
 			...(options.spectralFirst ? { spectralFirst: true } : {}),
+			...(options.dispersiveReplay ? { dispersiveReplay: options.dispersiveReplay } : {}),
 		} as Parameters<typeof buildCausticTraceRuntime>[0];
 		try {
 			return buildCausticTraceRuntime(trace, {
@@ -339,6 +342,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		const epochKey = epochKeyOf(epoch);
 		const provisional =
 			readback.causticStatus === 'provisional' || readback.fieldStatus === 'provisional';
+		const spectralFirst = outcome.spectralFirst === true;
 		const descriptorBase: CausticGenerationDescriptor = {
 			contract: CAUSTIC_GENERATION_CONTRACT,
 			generationId,
@@ -348,6 +352,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			readback,
 			reflectance,
 			providerAvailable: false,
+			...(spectralFirst ? { spectralFirst: true } : {}),
 		};
 		const entry: Entry = {
 			generationId,
@@ -366,7 +371,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		entries.set(generationId, entry);
 		const initialOptions: RuntimeOptions = {
 			allowProvisional: provisional,
-			spectralFirst: false,
+			spectralFirst,
 			responseByCell: null,
 			uStore: null,
 			uExpectedIdentity: null,
@@ -501,6 +506,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		const options: RuntimeOptions = {
 			allowProvisional: reference.allowProvisional === true,
 			spectralFirst: reference.spectralFirst === true,
+			...(reference.dispersiveReplay ? { dispersiveReplay: reference.dispersiveReplay } : {}),
 			responseByCell: reference.responseByCell,
 			uStore: reference.uStore,
 			uExpectedIdentity: reference.uExpectedIdentity,

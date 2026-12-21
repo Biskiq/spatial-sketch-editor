@@ -193,6 +193,8 @@ export function createCausticController(options: {
 	readonly sustainedLatencyBreach?: () => boolean;
 	/** Observed renderer backend; G4 refuses to run unless this is `webgpu`. */
 	readonly backend?: () => string | null;
+	/** WS8 spectral policy; production default is spectral-first, RGB is the labelled control. */
+	readonly spectral?: CausticJob['spectral'];
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
@@ -365,8 +367,12 @@ export function createCausticController(options: {
 	} {
 		const reflectance =
 			'generation' in outcome ? outcome.generation.reflectance : outcome.reflectance;
+			const outcomeSpectralFirst =
+			outcome.spectralFirst === true ||
+			('generation' in outcome && outcome.generation.spectralFirst === true);
 		const identity: CausticStageRequest['identity'] = {
 			sceneRevision,
+			...(outcomeSpectralFirst ? { spectralFirst: true } : {}),
 			dependencies: {
 				lensPresent: true,
 				roughness: outcome.maxCasterRoughness,
@@ -823,6 +829,7 @@ export function createCausticController(options: {
 						reflectance: reflectance as CausticJob['reflectance'],
 						options: PRODUCTION_DIFFUSE_OPTIONS,
 						shading: shading.table,
+						...(options.spectral ? { spectral: options.spectral } : {}),
 						...(options.budget ? { budget: options.budget } : {}),
 					},
 					serial,
