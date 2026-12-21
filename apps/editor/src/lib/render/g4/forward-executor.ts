@@ -19,9 +19,15 @@ import { evaluateExclusiveLedger, type ExclusiveLedgerReport } from './incident-
 import {
 	getRegisteredStoreBasisLayout,
 	getRegisteredStoreMemoryCounts,
+	isRegisteredOrderedPrefixStore,
 	type RangeCommitResult,
 	type RawMeasureStore,
 } from './measure-store';
+import {
+	ORDERED_PREFIX_BLOCK_METADATA_BYTES,
+	ORDERED_PREFIX_BLOCK_SIZE,
+	ORDERED_PREFIX_REPLICATE_METADATA_BYTES,
+} from './ordered-prefix';
 import type { OwnershipLedger, OwnershipLedgerStatus } from './ownership';
 import type { AcceptedSnapshot } from './snapshot';
 
@@ -93,6 +99,52 @@ export function computeConservativeForwardRangeBytes(
 }
 
 /**
+ * Compact retained bound for the registered ordered-prefix store path. The
+ * per-prior-root 544-byte term and per-root digest/launch-key retention are
+ * removed because the ordered store keeps only accumulated moments and O(1)
+ * per-block metadata. Staging uses the same conservative bound as the general
+ * store. Never use this unless `isRegisteredOrderedPrefixStore(store)` is true.
+ */
+export function computeConservativeOrderedPrefixRangeBytes(
+	input: ForwardRangeMemoryEstimateInput & { readonly priorOrderedBlocks?: number },
+): ConservativeRangeMemoryBounds {
+	const count = Math.max(0, Math.floor(input.count));
+	const maxBounces = Math.max(0, Math.floor(input.maxBounces));
+	const nodes = maxBounces + 1;
+	const d = Math.max(1, Math.floor(input.basisDimension));
+	const leaves = Math.max(1, Math.floor(input.leafCount));
+	const domains = Math.max(1, Math.floor(input.domainCount ?? 1));
+	const priorRepRoots = Math.max(0, Math.floor(input.priorReplicateRoots ?? 0));
+	const priorRepIntervals = Math.max(0, Math.floor(input.priorReplicateIntervals ?? 0));
+	const priorRepCount = Math.max(0, Math.floor(input.priorReplicateCount ?? 0));
+	const isNewRep = input.isNewReplicate ?? priorRepRoots === 0;
+
+	// Identical staging bound to the general path (prepared roots, histories,
+	// closed records and the touched-accumulator delta clone).
+	const momentAccumBytes = (d + (d * (d + 1)) / 2) * 8 + 160;
+	const perRootHistoryBytes = 384 + nodes * 704 + 4 * maxBounces * nodes;
+	const perRootClosedBytes = 640 + nodes * 448;
+	const perRootPreparedBytes =
+		perRootClosedBytes +
+		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
+		256;
+	const stagedRepCloneBytes =
+		(leaves + domains) * momentAccumBytes + priorRepIntervals * 160 + priorRepRoots * 384 + 512;
+	const minStagingCpuBytes =
+		count * (perRootHistoryBytes + perRootClosedBytes + perRootPreparedBytes) + stagedRepCloneBytes;
+
+	const totalReplicates = Math.max(1, priorRepCount + (isNewRep ? 1 : 0));
+	const retainedReplicatesBytes = totalReplicates * ((leaves + domains) * momentAccumBytes + 512);
+	const priorBlocks = Math.max(0, Math.floor(input.priorOrderedBlocks ?? 0));
+	const newBlocks = Math.ceil(count / ORDERED_PREFIX_BLOCK_SIZE);
+	const retainedOrderedMetadataBytes =
+		(priorBlocks + newBlocks) * ORDERED_PREFIX_BLOCK_METADATA_BYTES +
+		totalReplicates * ORDERED_PREFIX_REPLICATE_METADATA_BYTES;
+	const minRetainedCpuBytes = retainedReplicatesBytes + retainedOrderedMetadataBytes + 1024;
+	return freezeContract({ minStagingCpuBytes, minRetainedCpuBytes });
+}
+
+/**
  * Compute conservative staging and retained CPU bounds from a registered
  * `RawMeasureStore` (deriving basis dimension directly from its registered
  * `BasisLayout`, never from caller-provided numbers).
@@ -116,7 +168,7 @@ export function computeForwardRangeMemoryBoundsForStore(input: {
 			'unregistered-measure-store: Cannot derive authoritative basis layout from an unregistered RawMeasureStore.',
 		);
 	}
-	return computeConservativeForwardRangeBytes({
+	const common = {
 		count: input.count,
 		maxBounces: input.transport.limits?.maxBounces ?? DEFAULT_FORWARD_LIMITS.maxBounces,
 		basisDimension: layout.dimension,
@@ -127,7 +179,13 @@ export function computeForwardRangeMemoryBoundsForStore(input: {
 		priorTotalStoreRoots: memCounts.priorTotalStoreRoots,
 		priorReplicateCount: memCounts.priorReplicateCount,
 		isNewReplicate: memCounts.isNewReplicate,
-	});
+	};
+	if (isRegisteredOrderedPrefixStore(input.store))
+		return computeConservativeOrderedPrefixRangeBytes({
+			...common,
+			priorOrderedBlocks: memCounts.priorOrderedBlocks,
+		});
+	return computeConservativeForwardRangeBytes(common);
 }
 
 export type ExecuteForwardRangeRequest = {

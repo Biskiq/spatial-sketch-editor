@@ -18,6 +18,14 @@ import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import { dot3, freezeContract } from './contract';
 import { sampleApertureLaunch, type SceneAperture } from './forward-aperture';
 import type { AdmittedForwardSource, ForwardSkyField } from './forward-source-admission';
+import {
+	guidedScoreScale,
+	isRegisteredLaunchGuide,
+	sampleGuidedLaunch,
+	type GuidedLaunchUniforms,
+	type LaunchGuide,
+	type LaunchTrace,
+} from './launch-guide';
 
 type PointProposalTable = {
 	readonly cosMin: number;
@@ -172,6 +180,18 @@ export type ForwardEmissionSample = {
 	readonly cloud: boolean;
 	readonly isDistant: boolean;
 	readonly pointDistanceFalloffLight: Extract<DiffuseLight, { kind: 'point' }> | null;
+	/** Conditional base/mixture launch PDFs when a launch guide was bound. */
+	readonly launchTrace?: LaunchTrace;
+};
+
+export type GuidedForwardEmissionUniforms = {
+	readonly pos1: number;
+	readonly pos2: number;
+	readonly dir1: number;
+	readonly dir2: number;
+	readonly choice: number;
+	/** Independent `launch-fallback` slot, never `proposal-choice`. */
+	readonly fallback: number;
 };
 
 function evaluatePointProposalPdf(table: PointProposalTable, direction: Vec3): number {
@@ -465,6 +485,122 @@ export function sampleForwardEmission(
 		cloud: false,
 		isDistant: false,
 		pointDistanceFalloffLight: null,
+	});
+}
+
+/**
+ * Sample one forward launch through a registered defensive launch guide.
+ * The returned score rescales the physical numerator by `p(v|u)/q(v|u)` and
+ * carries the immutable conditional PDFs in `launchTrace` for pilots/audits.
+ * Refuses unsupported delta measures or numerically invalid mixtures instead
+ * of dropping the root.
+ */
+export function sampleForwardEmissionWithGuide(
+	source: AdmittedForwardSource,
+	aperture: SceneAperture,
+	uniforms: GuidedForwardEmissionUniforms,
+	guide: LaunchGuide,
+): ForwardEmissionSample {
+	if (!isRegisteredLaunchGuide(guide))
+		throw new Error('unregistered-launch-guide: Guided emission requires a registered guide.');
+	const baseSampleFor = (u: GuidedLaunchUniforms) => {
+		const sample = sampleForwardEmission(
+			source,
+			aperture,
+			u.pos1,
+			u.pos2,
+			u.dir1,
+			u.dir2,
+			u.choice,
+		);
+		return {
+			origin: sample.origin,
+			direction: sample.direction,
+			pdfPosition: sample.pdfPosition,
+			pdfDirection: sample.pdfDirection,
+			deltaPosition: sample.deltaPosition,
+			deltaDirection: sample.deltaDirection,
+		};
+	};
+	let guidedBase: Parameters<typeof sampleGuidedLaunch>[0]['base'];
+	if (source.kind === 'distant' || source.kind === 'sky') {
+		const center = aperture.center;
+		const radius = aperture.radius;
+		const launchDistance = aperture.launchDistance;
+		const planePdf = 1 / (Math.PI * radius * radius);
+		guidedBase = {
+			kind: 'distant',
+			aperture: { center, radius, launchDistance },
+			sampleBase: baseSampleFor,
+			evaluatePositionPdf(omega, origin) {
+				const dx = origin[0] - center[0];
+				const dy = origin[1] - center[1];
+				const dz = origin[2] - center[2];
+				const along = dx * omega[0] + dy * omega[1] + dz * omega[2];
+				if (Math.abs(along - launchDistance) > 1e-7 * Math.max(1, launchDistance)) return 0;
+				const px = dx - along * omega[0];
+				const py = dy - along * omega[1];
+				const pz = dz - along * omega[2];
+				const radial = Math.hypot(px, py, pz);
+				return radial <= radius + 1e-9 * Math.max(1, radius) ? planePdf : 0;
+			},
+		};
+	} else if (source.kind === 'point') {
+		const pointSource = source;
+		guidedBase = {
+			kind: 'local',
+			sampleBase: baseSampleFor,
+			evaluateDirectionPdf(_origin, direction) {
+				return evaluateForwardDirectionPdf(pointSource, direction);
+			},
+		};
+	} else {
+		throw new Error(
+			'unsupported-launch-guide-source: Launch guides are defined for point, distant and sky sources.',
+		);
+	}
+	const base = sampleForwardEmission(
+		source,
+		aperture,
+		uniforms.pos1,
+		uniforms.pos2,
+		uniforms.dir1,
+		uniforms.dir2,
+		uniforms.choice,
+	);
+	const guided = sampleGuidedLaunch({
+		guide,
+		uniforms: {
+			pos1: uniforms.pos1,
+			pos2: uniforms.pos2,
+			dir1: uniforms.dir1,
+			dir2: uniforms.dir2,
+			choice: uniforms.choice,
+			fallback: uniforms.fallback,
+		},
+		base: guidedBase,
+	});
+	if (!guided.ok)
+		throw new Error(`guided-launch-refused (${guided.reason}): ${guided.message}`);
+	const scale = guidedScoreScale(guided.trace);
+	return freezeContract({
+		origin: [guided.origin[0], guided.origin[1], guided.origin[2]],
+		direction: [guided.direction[0], guided.direction[1], guided.direction[2]],
+		scoreRgb: [
+			base.scoreRgb[0] * scale,
+			base.scoreRgb[1] * scale,
+			base.scoreRgb[2] * scale,
+		],
+		scorePower: base.scorePower !== null ? base.scorePower * scale : null,
+		pdfPosition: guided.pdfPosition,
+		pdfDirection: guided.pdfDirection,
+		deltaPosition: guided.deltaPosition,
+		deltaDirection: guided.deltaDirection,
+		shadow: base.shadow,
+		cloud: base.cloud,
+		isDistant: base.isDistant,
+		pointDistanceFalloffLight: base.pointDistanceFalloffLight,
+		launchTrace: guided.trace,
 	});
 }
 

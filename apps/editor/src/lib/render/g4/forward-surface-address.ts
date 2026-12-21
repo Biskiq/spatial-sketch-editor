@@ -23,6 +23,12 @@ export {
 } from './forward-receiver-resolver';
 import type { SceneAperture } from './forward-aperture';
 import type { ForwardEmissionSample } from './forward-emission';
+import {
+	LAUNCH_GUIDE_PDF_FAMILY,
+	isRegisteredLaunchGuide,
+	type LaunchGuide,
+	type LaunchTrace,
+} from './launch-guide';
 import type { RootRandomStream } from './forward-rng';
 import type { ForwardMediumEntry, OpaqueProposalMode } from './forward-scattering';
 import {
@@ -90,6 +96,8 @@ export type ForwardTransportContext = {
 	readonly spectral: ForwardSpectralConfig;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly proposalId?: string;
+	/** Optional registered WS6 launch guide; its key enters the proposal identity. */
+	readonly launchGuide?: LaunchGuide;
 	readonly limits?: Partial<ForwardTransportLimits>;
 	readonly unitConversion?: QualifiedUnitConversion;
 };
@@ -121,6 +129,8 @@ export type ForwardRootStats = {
 
 export type ForwardRootTraceResult = {
 	readonly rawHistory: RootHistoryInput;
+	/** Conditional base/mixture PDFs for guided launches (pilots/audits only). */
+	readonly launchTrace?: LaunchTrace;
 	readonly closedRoot: ClosedRootRecord | null;
 	readonly admissionIssues: readonly { readonly code: string; readonly message: string }[];
 	readonly sensorPower: number;
@@ -298,8 +308,29 @@ export function deriveForwardProducerRecipe(input: {
 	readonly rectEmitters?: readonly RectEmitter[];
 	readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
+	readonly launchGuide?: LaunchGuide;
 	readonly limits?: Partial<ForwardTransportLimits>;
 }): ForwardProducerRecipe {
+	if (input.launchGuide !== undefined) {
+		if (!isRegisteredLaunchGuide(input.launchGuide)) {
+			throw new Error(
+				'unregistered-launch-guide: Derive requires a guide created by the launch-guide builder.',
+			);
+		}
+		if (
+			input.source.kind !== 'point' &&
+			input.source.kind !== 'distant' &&
+			input.source.kind !== 'sky'
+		) {
+			throw new Error(
+				'unsupported-launch-guide-source: Launch guides are defined for point, distant and sky sources.',
+			);
+		}
+	}
+	const launchGuideTerm =
+		input.launchGuide === undefined
+			? null
+			: [input.launchGuide.key, input.launchGuide.pdfFamily, input.launchGuide.mode];
 	if (input.source.kind === 'sky' && !input.source.field) {
 		throw new Error(
 			'unverifiable-sky-identity: Cannot derive physicalRecipeKey from an opaque sky closure without complete field data.',
@@ -334,6 +365,7 @@ export function deriveForwardProducerRecipe(input: {
 		sourceProposalFamily(input.source),
 		opaqueMode,
 		input.spectral.mode,
+		launchGuideTerm,
 	]);
 	const apertureTerm =
 		input.source.kind === 'distant' || input.source.kind === 'sky'
@@ -352,6 +384,7 @@ export function deriveForwardProducerRecipe(input: {
 		'g4-forward-sampling/v1',
 		FORWARD_PDF_FAMILY,
 		proposalKey,
+		launchGuideTerm === null ? null : [LAUNCH_GUIDE_PDF_FAMILY, launchGuideTerm],
 		spectralTerm,
 		apertureTerm,
 		limits.maxBounces,

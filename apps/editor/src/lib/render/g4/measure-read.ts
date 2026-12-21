@@ -23,6 +23,8 @@ import {
 	validateSourceFilterAndGains,
 	type CommittedCountsSnapshot,
 	type DomainIntegralRequest,
+	type OrderedBlockSummary,
+	type OrderedPrefixSummary,
 	type RawMeasureReader,
 	type RawReadRequest,
 	type ReplicateState,
@@ -34,6 +36,11 @@ import {
 	type StoreSnapshotData,
 } from './measure-types';
 import { evaluateDesignCovariance, findMissingDesignReplicates } from './measure-uncertainty';
+import {
+	buildOrderedPrefixSummary,
+	iterateReplicateOrderedBlocks,
+	orderedReservationKey,
+} from './ordered-prefix';
 
 type ReaderContext = {
 	readonly data: StoreSnapshotData;
@@ -47,6 +54,12 @@ type ReaderContext = {
 	readonly residentHoldingId: string | null;
 	readonly isReleased: () => boolean;
 	readonly release: () => ReleaseResult;
+	readonly orderedPrefix: boolean;
+};
+
+type CommittedCountsCache = {
+	generation: number;
+	snapshot: CommittedCountsSnapshot | null;
 };
 
 function collectSourceReplicates(data: StoreSnapshotData, sourceId: string): ReplicateState[] {
@@ -570,6 +583,10 @@ export function createMeasureReader(
 		readonly isReleased: () => boolean;
 		readonly release: () => ReleaseResult;
 	},
+	options: {
+		readonly orderedPrefix?: boolean;
+		readonly countsCache?: CommittedCountsCache;
+	} = {},
 ): RawMeasureReader {
 	const ctx: ReaderContext = {
 		data,
@@ -583,16 +600,60 @@ export function createMeasureReader(
 		residentHoldingId: lifecycle.residentHoldingId,
 		isReleased: lifecycle.isReleased,
 		release: lifecycle.release,
+		orderedPrefix: options.orderedPrefix === true,
+	};
+	const countsCache: CommittedCountsCache = options.countsCache ?? {
+		generation: Number.NaN,
+		snapshot: null,
+	};
+	const getCommittedCounts = (): CommittedCountsSnapshot => {
+		if (ctx.isReleased()) return buildCommittedCounts(ctx.data);
+		if (countsCache.generation === ctx.data.generation && countsCache.snapshot !== null)
+			return countsCache.snapshot;
+		const built = buildCommittedCounts(ctx.data);
+		countsCache.generation = ctx.data.generation;
+		countsCache.snapshot = built;
+		return built;
+	};
+	const getOrderedPrefixSummary = (
+		sourceId: string,
+		replicateId: string,
+	): OrderedPrefixSummary | null => {
+		if (!ctx.orderedPrefix) return null;
+		const spec = ctx.planSpecsBySource.get(sourceId);
+		const rep = ctx.data.replicates.get(orderedReservationKey(sourceId, replicateId));
+		return buildOrderedPrefixSummary({
+			orderedPrefix: true,
+			spec,
+			rep,
+			isProvisional: ctx.data.isProvisional,
+			sourceId,
+			replicateId,
+		});
+	};
+	const iterateOrderedBlocks = (
+		sourceId: string,
+		replicateId: string,
+	): Iterable<OrderedBlockSummary> => {
+		if (!ctx.orderedPrefix) return [][Symbol.iterator]();
+		const rep = ctx.data.replicates.get(orderedReservationKey(sourceId, replicateId));
+		return iterateReplicateOrderedBlocks(rep);
 	};
 	return Object.freeze({
 		generation: data.generation,
 		residentHoldingId: lifecycle.residentHoldingId,
 		isReleased: lifecycle.isReleased,
 		release: lifecycle.release,
-		getCommittedCounts: () => buildCommittedCounts(ctx.data),
+		getCommittedCounts,
 		deriveReplayMetadata: (sourceId: string) => deriveReplayFromContext(ctx, sourceId),
 		readRawMeasure: (request: RawReadRequest) => readRawMeasureFromContext(ctx, request),
 		readDomainIntegral: (request: DomainIntegralRequest) =>
 			readDomainIntegralFromContext(ctx, request),
+		...(ctx.orderedPrefix
+			? {
+					getOrderedPrefixSummary,
+					iterateOrderedBlocks,
+				}
+			: {}),
 	});
 }

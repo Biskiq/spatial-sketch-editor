@@ -1,0 +1,624 @@
+/**
+ * G4 Stage 6b WS6-correct · Slice 5 progressive delivery transaction.
+ *
+ * One live continuation owns the mutable accumulation prefix under the scene
+ * host token. Each milestone is a separate bounded request on the same
+ * capability; only a fully verified reply may prepare and install a candidate
+ * atomically. Cancelled or superseded mutable prefixes are dropped, stale
+ * replies never install, and the progress label (`first`/`refining`/`settled`/
+ * `limited`) is derived only from whatever the transaction actually accepted.
+ */
+import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import {
+	evaluateWs6Progress,
+	type Ws6MilestonePlan,
+	type Ws6MilestoneRange,
+	type Ws6ProductionPlan,
+	type Ws6Progress,
+	type Ws6ProgressInput,
+	type Ws6ProgressState,
+} from './ws6-allocation';
+
+export const WS6_MILESTONE_REQUEST_CONTRACT = 'g4-ws6-milestone-request/v1' as const;
+export const WS6_MILESTONE_REPLY_CONTRACT = 'g4-ws6-milestone-reply/v1' as const;
+export const WS6_CONTINUATION_CONTRACT = 'g4-ws6-continuation/v1' as const;
+
+export type Ws6MilestoneRequest = {
+	readonly contract: typeof WS6_MILESTONE_REQUEST_CONTRACT;
+	readonly continuationId: string;
+	readonly tokenId: number;
+	readonly physicalKey: string;
+	readonly realizationKey: string;
+	readonly planKey: string;
+	readonly epochKey: string;
+	readonly step: number;
+	readonly ranges: readonly Ws6MilestoneRange[];
+	/** Absent on the first milestone; equals `continuationId` afterwards. */
+	readonly expectedContinuationId?: string;
+	readonly finalSeal: boolean;
+};
+
+export type Ws6MilestoneReplyFlags = {
+	readonly unresolvedDiscovery?: boolean;
+	readonly unsupportedUncertainty?: boolean;
+	readonly unqualifiedCoverage?: boolean;
+	readonly missingSampledStrata?: boolean;
+	readonly unboundedTails?: boolean;
+	readonly failedPhysicalLaw?: boolean;
+	readonly invalidSolver?: boolean;
+	readonly inadmissibleGeneration?: boolean;
+	readonly pilotRootsBySource?: Readonly<Record<string, number>>;
+	readonly droppedCandidates?: number;
+	readonly unresolvedStrata?: number;
+	readonly coverageKey?: string;
+	readonly terminalLinearSeChecks?: Ws6ProgressInput['terminalLinearSeChecks'];
+};
+
+export type Ws6MilestoneReply<TCandidate> = {
+	readonly contract: typeof WS6_MILESTONE_REPLY_CONTRACT;
+	readonly continuationId: string;
+	readonly tokenId: number;
+	readonly physicalKey: string;
+	readonly realizationKey: string;
+	readonly planKey: string;
+	readonly epochKey: string;
+	readonly captureKey: string;
+	readonly step: number;
+	readonly finalSeal: boolean;
+	/** Ranges sealed by the worker up to and including this step. */
+	readonly sealedRanges: readonly Ws6MilestoneRange[];
+	/** Committed roots per source, indexed by replicate, after sealing. */
+	readonly sealedBySource: Readonly<Record<string, readonly number[]>>;
+	readonly outcome: 'publication' | 'progress' | 'withheld';
+	readonly flags?: Ws6MilestoneReplyFlags;
+	readonly reason?: string;
+	readonly detail?: string;
+	/**
+	 * Publication candidate transfer. Present exactly for `publication`; its
+	 * leases are transferred on successful atomic install and released by
+	 * `releaseCandidate` on every other path.
+	 */
+	readonly candidate?: TCandidate;
+};
+
+export type Ws6DeliveryAdmission =
+	| { readonly ok: true }
+	| { readonly ok: false; readonly reason: string };
+
+export type Ws6DeliveryInstallReceipt =
+	| { readonly ok: true }
+	| { readonly ok: false; readonly reason: string };
+
+export type Ws6MilestoneOutcomeMeta = {
+	readonly continuationId: string;
+	readonly step: number;
+	readonly final: boolean;
+	readonly progress: Ws6Progress;
+	readonly sealedBySource: Readonly<Record<string, readonly number[]>>;
+};
+
+export type Ws6DeliveryHooks<TCandidate> = {
+	readonly now: () => number;
+	/** Capacity admission immediately before dispatching the milestone. */
+	readonly admit: (input: {
+		readonly step: number;
+		readonly ranges: readonly Ws6MilestoneRange[];
+		readonly estimateBytes: number;
+	}) => Ws6DeliveryAdmission;
+	/** Accounted transient + persistent bytes for this milestone. */
+	readonly estimateBytes: (input: {
+		readonly step: number;
+		readonly ranges: readonly Ws6MilestoneRange[];
+	}) => number;
+	/** Send one milestone request on the single live continuation. */
+	readonly dispatch: (request: Ws6MilestoneRequest) => Promise<Ws6MilestoneReply<TCandidate> | null>;
+	/** Install a verified candidate atomically; must not partially mutate state. */
+	readonly installAtomic: (
+		candidate: TCandidate,
+		meta: Ws6MilestoneOutcomeMeta & {
+			readonly captureKey: string;
+			readonly epochKey: string;
+		},
+	) => Ws6DeliveryInstallReceipt;
+	/** Release an uninstalled candidate transfer (rejected, stale, cancelled, withheld). */
+	readonly releaseCandidate: (candidate: TCandidate, reason: string) => void;
+	/** Release the worker continuation and discard its unsealed mutable prefix. */
+	readonly releaseContinuation: (continuationId: string, reason: string) => void;
+	readonly onMilestone?: (meta: Ws6MilestoneOutcomeMeta & { readonly durationMs: number }) => void;
+	readonly onWithheld?: (input: {
+		readonly step: number;
+		readonly reasons: readonly string[];
+	}) => void;
+};
+
+export type Ws6DeliveryConfig = {
+	readonly plan: Ws6ProductionPlan;
+	readonly tokenId: number;
+	readonly physicalKey: string;
+	readonly realizationKey: string;
+	readonly epochKey: string;
+	readonly captureKey: string;
+	readonly continuationNonce?: string;
+	readonly flags?: Ws6MilestoneReplyFlags;
+};
+
+export type Ws6MilestoneRecord = {
+	readonly step: number;
+	readonly ranges: readonly Ws6MilestoneRange[];
+	readonly durationMs: number;
+	readonly progress: Ws6Progress;
+};
+
+export type Ws6DeliveryResult = {
+	readonly status:
+		| 'settled'
+		| 'limited'
+		| 'withheld'
+		| 'cancelled'
+		| 'capacity-limited'
+		| 'install-rejected'
+		| 'stale-discarded'
+		| 'protocol-violation'
+		| 'failed';
+	readonly reason: string | null;
+	readonly reasons: readonly string[];
+	readonly continuationId: string;
+	readonly lastProgress: Ws6Progress | null;
+	/** Progress transitions accepted by atomic installation, in order. */
+	readonly labels: readonly Ws6ProgressState[];
+	readonly milestones: readonly Ws6MilestoneRecord[];
+	readonly publications: number;
+	/** Time from transaction start to the first accepted publication that had positive roots. */
+	readonly firstLightMs: number | null;
+	/** Whether a previously installed publication remains in force. */
+	readonly incumbentRetained: boolean;
+};
+
+function rangesKey(ranges: readonly Ws6MilestoneRange[]): string {
+	return encodeCanonicalTuple(
+		[...ranges]
+			.map((r) => [r.sourceId, r.replicateIndex, r.firstOrdinal, r.count] as const)
+			.sort((a, b) => {
+				const x = compareCodeUnits(a[0], b[0]);
+				if (x !== 0) return x;
+				if (a[1] !== b[1]) return a[1] - b[1];
+				return a[2] - b[2];
+			}),
+	);
+}
+
+function expectedSealedBySource(
+	plan: Ws6ProductionPlan,
+	milestone: Ws6MilestonePlan,
+): Record<string, number[]> {
+	const result: Record<string, number[]> = {};
+	for (const source of plan.sources) {
+		const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+		const perReplicate = entry?.cumulativePerReplicate ?? 0;
+		result[source.sourceId] = new Array<number>(plan.replicateCount).fill(perReplicate);
+	}
+	return result;
+}
+
+function sameSealedTotals(
+	actual: Readonly<Record<string, readonly number[]>>,
+	expected: Readonly<Record<string, readonly number[]>>,
+): boolean {
+	const actualKeys = Object.keys(actual).sort(compareCodeUnits);
+	const expectedKeys = Object.keys(expected).sort(compareCodeUnits);
+	if (actualKeys.length !== expectedKeys.length) return false;
+	for (let i = 0; i < expectedKeys.length; i++) {
+		const key = expectedKeys[i]!;
+		if (actualKeys[i] !== key) return false;
+		const a = actual[key];
+		const e = expected[key]!;
+		if (!a || a.length !== e.length) return false;
+		for (let j = 0; j < e.length; j++) if (a[j] !== e[j]) return false;
+	}
+	return true;
+}
+
+function positiveRoots(progress: Ws6Progress): boolean {
+	return progress.completeRoots.some((count) => count > 0);
+}
+
+export type Ws6DeliveryTransaction = {
+	readonly continuationId: string;
+	start(): Promise<Ws6DeliveryResult>;
+	cancel(reason: string): void;
+	getStatus(): {
+		readonly cancelled: boolean;
+		readonly step: number;
+		readonly lastProgress: Ws6Progress | null;
+	};
+};
+
+/**
+ * Create a single-live-continuation milestone transaction. `start()` runs one
+ * milestone at a time; call `cancel()` from navigation, epoch changes or
+ * disposal. A cancelled transaction never installs a later candidate.
+ */
+export function createWs6DeliveryTransaction<TCandidate>(
+	config: Ws6DeliveryConfig,
+	hooks: Ws6DeliveryHooks<TCandidate>,
+): Ws6DeliveryTransaction {
+	const plan = config.plan;
+	const continuationId = encodeCanonicalTuple([
+		WS6_CONTINUATION_CONTRACT,
+		config.tokenId,
+		config.physicalKey,
+		config.realizationKey,
+		config.epochKey,
+		config.captureKey,
+		plan.planKey,
+		config.continuationNonce ?? null,
+	]);
+	let cancelled = false;
+	let cancelReason = 'cancelled';
+	let running = false;
+	let generation = 0;
+	let stepDone = 0;
+	let lastProgress: Ws6Progress | null = null;
+	let released = false;
+
+	function releaseContinuationOnce(reason: string): void {
+		if (released) return;
+		released = true;
+		hooks.releaseContinuation(continuationId, reason);
+	}
+
+	function finish(input: {
+		readonly status: Ws6DeliveryResult['status'];
+		readonly reason?: string | null;
+		readonly reasons?: readonly string[];
+		readonly labels?: readonly Ws6ProgressState[];
+		readonly milestones?: readonly Ws6MilestoneRecord[];
+		readonly publications?: number;
+		readonly firstLightMs?: number | null;
+	}): Ws6DeliveryResult {
+		return freezeContract({
+			status: input.status,
+			reason: input.reason ?? null,
+			reasons: freezeContract([...(input.reasons ?? [])]),
+			continuationId,
+			lastProgress,
+			labels: freezeContract([...(input.labels ?? [])]),
+			milestones: freezeContract([...(input.milestones ?? [])]),
+			publications: input.publications ?? 0,
+			firstLightMs: input.firstLightMs ?? null,
+			incumbentRetained: lastProgress !== null,
+		});
+	}
+
+	async function start(): Promise<Ws6DeliveryResult> {
+		if (running) return finish({ status: 'protocol-violation', reason: 'already-started' });
+		running = true;
+		const startedAtMs = hooks.now();
+		const labels: Ws6ProgressState[] = [];
+		const milestones: Ws6MilestoneRecord[] = [];
+		let publications = 0;
+		let firstLightMs: number | null = null;
+		const totalSteps = plan.milestones.length;
+		for (let step = 0; step < totalSteps; step++) {
+			if (cancelled) {
+				releaseContinuationOnce(cancelReason);
+				return finish({
+					status: 'cancelled',
+					reason: cancelReason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			const milestone = plan.milestones[step]!;
+			const finalSeal = step === totalSteps - 1;
+			const estimateBytes = hooks.estimateBytes({ step, ranges: milestone.ranges });
+			const admission = hooks.admit({ step, ranges: milestone.ranges, estimateBytes });
+			if (!admission.ok) {
+				releaseContinuationOnce('capacity-denied');
+				return finish({
+					status: 'capacity-limited',
+					reason: admission.reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			const request: Ws6MilestoneRequest = freezeContract({
+				contract: WS6_MILESTONE_REQUEST_CONTRACT,
+				continuationId,
+				tokenId: config.tokenId,
+				physicalKey: config.physicalKey,
+				realizationKey: config.realizationKey,
+				planKey: plan.planKey,
+				epochKey: config.epochKey,
+				step,
+				ranges: freezeContract(milestone.ranges.map((r) => ({ ...r }))),
+				...(step > 0 ? { expectedContinuationId: continuationId } : {}),
+				finalSeal,
+			});
+			const dispatchGeneration = generation;
+			const dispatchStartedAtMs = hooks.now();
+			const reply = await hooks.dispatch(request);
+			const durationMs = hooks.now() - dispatchStartedAtMs;
+			const staleByCancel = cancelled || generation !== dispatchGeneration;
+			if (staleByCancel) {
+				if (reply?.candidate !== undefined)
+					hooks.releaseCandidate(reply.candidate, 'cancelled');
+				releaseContinuationOnce(cancelReason);
+				return finish({
+					status: 'cancelled',
+					reason: cancelReason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			if (reply === null) {
+				releaseContinuationOnce('no-reply');
+				return finish({
+					status: 'cancelled',
+					reason: 'no-reply',
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			const discard = (reason: string) => {
+				if (reply.candidate !== undefined) hooks.releaseCandidate(reply.candidate, reason);
+				releaseContinuationOnce(reason);
+			};
+			// Identity validation: stale or cross-talk replies are discarded before touching state.
+			if (
+				reply.contract !== WS6_MILESTONE_REPLY_CONTRACT ||
+				reply.continuationId !== continuationId ||
+				reply.tokenId !== config.tokenId ||
+				reply.physicalKey !== config.physicalKey ||
+				reply.realizationKey !== config.realizationKey ||
+				reply.planKey !== plan.planKey ||
+				reply.epochKey !== config.epochKey ||
+				reply.captureKey !== config.captureKey ||
+				reply.step !== step ||
+				reply.finalSeal !== finalSeal
+			) {
+				const reason = 'stale-reply';
+				discard(reason);
+				return finish({
+					status: 'stale-discarded',
+					reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			if (
+				rangesKey(reply.sealedRanges) !== rangesKey(milestone.ranges) ||
+				!sameSealedTotals(
+					reply.sealedBySource,
+					expectedSealedBySource(plan, milestone),
+				)
+			) {
+				const reason = 'sealed-prefix-mismatch';
+				discard(reason);
+				return finish({
+					status: 'protocol-violation',
+					reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			const { outcome, candidate } = reply;
+			if ((outcome === 'publication') !== (candidate !== undefined)) {
+				const reason = 'candidate-transfer-mismatch';
+				discard(reason);
+				return finish({
+					status: 'protocol-violation',
+					reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			const mergedFlags: Ws6MilestoneReplyFlags = {
+				...(config.flags ?? {}),
+				...(reply.flags ?? {}),
+			};
+			const evaluated = evaluateWs6Progress({
+				plan,
+				committedBySource: reply.sealedBySource,
+				realizationKey: config.realizationKey,
+				continuationId,
+				...(mergedFlags.pilotRootsBySource
+					? { pilotRootsBySource: mergedFlags.pilotRootsBySource }
+					: {}),
+				...(mergedFlags.droppedCandidates !== undefined
+					? { droppedCandidates: mergedFlags.droppedCandidates }
+					: {}),
+				...(mergedFlags.unresolvedStrata !== undefined
+					? { unresolvedStrata: mergedFlags.unresolvedStrata }
+					: {}),
+				...(mergedFlags.coverageKey ? { coverageKey: mergedFlags.coverageKey } : {}),
+				...(mergedFlags.unresolvedDiscovery !== undefined
+					? { unresolvedDiscovery: mergedFlags.unresolvedDiscovery }
+					: {}),
+				...(mergedFlags.unsupportedUncertainty !== undefined
+					? { unsupportedUncertainty: mergedFlags.unsupportedUncertainty }
+					: {}),
+				...(mergedFlags.unqualifiedCoverage !== undefined
+					? { unqualifiedCoverage: mergedFlags.unqualifiedCoverage }
+					: {}),
+				...(mergedFlags.missingSampledStrata !== undefined
+					? { missingSampledStrata: mergedFlags.missingSampledStrata }
+					: {}),
+				...(mergedFlags.unboundedTails !== undefined
+					? { unboundedTails: mergedFlags.unboundedTails }
+					: {}),
+				...(mergedFlags.failedPhysicalLaw !== undefined
+					? { failedPhysicalLaw: mergedFlags.failedPhysicalLaw }
+					: {}),
+				...(mergedFlags.invalidSolver !== undefined
+					? { invalidSolver: mergedFlags.invalidSolver }
+					: {}),
+				...(mergedFlags.inadmissibleGeneration !== undefined
+					? { inadmissibleGeneration: mergedFlags.inadmissibleGeneration }
+					: {}),
+				...(mergedFlags.terminalLinearSeChecks
+					? { terminalLinearSeChecks: mergedFlags.terminalLinearSeChecks }
+					: {}),
+			});
+			if (!evaluated.ok) {
+				discard(evaluated.reason);
+				return finish({
+					status: 'protocol-violation',
+					reason: evaluated.reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			if (evaluated.disposition === 'withheld') {
+				if (candidate !== undefined) hooks.releaseCandidate(candidate, 'withheld');
+				releaseContinuationOnce('withheld');
+				hooks.onWithheld?.({ step, reasons: evaluated.reasons });
+				return finish({
+					status: 'withheld',
+					reason: reply.reason ?? evaluated.reasons[0] ?? 'withheld',
+					reasons: evaluated.reasons,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			if (outcome === 'withheld') {
+				if (candidate !== undefined) hooks.releaseCandidate(candidate, 'withheld');
+				releaseContinuationOnce('withheld');
+				const reasons = reply.reason ? [reply.reason] : ['withheld'];
+				hooks.onWithheld?.({ step, reasons });
+				return finish({
+					status: 'withheld',
+					reason: reply.reason ?? 'withheld',
+					reasons,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			const progress = evaluated.progress;
+			if (
+				(progress.state === 'settled' || progress.state === 'limited') &&
+				!finalSeal
+			) {
+				const reason = 'terminal-barrier-before-final-seal';
+				discard(reason);
+				return finish({
+					status: 'protocol-violation',
+					reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			if (finalSeal && progress.state !== 'settled' && progress.state !== 'limited') {
+				const reason = 'terminal-barrier-missing';
+				discard(reason);
+				return finish({
+					status: 'protocol-violation',
+					reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+			if (outcome === 'publication') {
+				const installed = hooks.installAtomic(candidate as TCandidate, {
+					continuationId,
+					step,
+					final: finalSeal,
+					progress,
+					sealedBySource: reply.sealedBySource,
+					captureKey: reply.captureKey,
+					epochKey: reply.epochKey,
+				});
+				if (!installed.ok) {
+					hooks.releaseCandidate(candidate as TCandidate, 'install-rejected');
+					releaseContinuationOnce('install-rejected');
+					return finish({
+						status: 'install-rejected',
+						reason: installed.reason,
+						labels,
+						milestones,
+						publications,
+						firstLightMs,
+					});
+				}
+				publications += 1;
+				if (firstLightMs === null && positiveRoots(progress))
+					firstLightMs = hooks.now() - startedAtMs;
+			} else if (candidate !== undefined) {
+				hooks.releaseCandidate(candidate, 'progress-only');
+			}
+			lastProgress = progress;
+			stepDone = step + 1;
+			if (labels.length === 0 || labels[labels.length - 1] !== progress.state)
+				labels.push(progress.state);
+			const record: Ws6MilestoneRecord = freezeContract({
+				step,
+				ranges: freezeContract(milestone.ranges.map((r) => ({ ...r }))),
+				durationMs,
+				progress,
+			});
+			milestones.push(record);
+			hooks.onMilestone?.({ ...record, continuationId, final: finalSeal, sealedBySource: reply.sealedBySource });
+			if (finalSeal) {
+				releaseContinuationOnce('sealed');
+				return finish({
+					status: progress.state === 'limited' ? 'limited' : 'settled',
+					reason: progress.state === 'limited' ? progress.reason[0] ?? 'limited' : null,
+					reasons: progress.reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
+		}
+		// A plan with zero milestones never reaches the terminal barrier.
+		releaseContinuationOnce('empty-plan');
+		return finish({
+			status: 'protocol-violation',
+			reason: 'empty-plan',
+			labels,
+			milestones,
+			publications,
+			firstLightMs,
+		});
+	}
+
+	return {
+		continuationId,
+		start,
+		cancel(reason: string) {
+			if (cancelled) return;
+			cancelled = true;
+			cancelReason = reason;
+			generation += 1;
+			releaseContinuationOnce(reason);
+		},
+		getStatus() {
+			return freezeContract({ cancelled, step: stepDone, lastProgress });
+		},
+	};
+}

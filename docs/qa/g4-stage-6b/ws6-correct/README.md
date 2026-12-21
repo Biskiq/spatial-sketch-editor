@@ -6,6 +6,32 @@ No browser, M2 qualification slot, external renderer, new dependency or gate cha
 Use [WS6-measure](../ws6-measure/README.md) for the original ladders, controls, references
 and the correction to the radius-less operator. Preserve its evidence rather than rerun it.
 
+## Implementation status on `codex/ws6-correct-pipeline`
+
+This branch implements the approved six-slice architecture incrementally. The
+design experiments below are reproduced byte-identically on Node 26.7.0 (all
+five `*.mjs | cmp - *.json` checks pass). Production integration is partial; this
+section is not an acceptance claim.
+
+| Slice | Production code | Isolated / integration evidence | Wiring status |
+| --- | --- | --- | --- |
+| 1 · Bounded accumulation | `ordered-prefix.ts`; opt-in ordered-prefix mode via `RawMeasureStoreConfig.orderedPrefix`; `measure-store.ts`, `measure-stage.ts`, `measure-types.ts`, `measure-read.ts`, `forward-executor.ts` | `ws6-correct/ordered-prefix.test.ts` (9 tests, K1 parity: 8×512 → 8×4096, two sources, mixed signs, misses, split histories, cancellation, duplicate/changed duplicate, shuffled micro-batches, exhaustion, replay) | Store supports ordered-prefix mode; cooperative raw-reader slicing and removal of legacy retained growth in the default producer path are not complete. |
+| 2 · Adaptive spatial support | `receiver-support-forest.ts`, `support-index.ts` (dyadic 2:1 forest, clipping, adjacency, CSR D1 restriction, registered support index, blind discovery selector) | `ws6-correct/spatial-support.test.ts` (26 tests, K2 geometry/owner/closure/coupling subset) | Modules are standalone; `domain.ts`, `receiver-coverage.ts`, `receiver-v1-geometry.ts` still use the pre-WS6 mesh and discovery. |
+| 3 · Guided emission | `launch-guide.ts` (8×8 tables, defensive mixtures, provenance, discovery cursors); production seam in `forward-emission.ts`, `forward-surface-address.ts`, `forward-transport.ts` (`sampleForwardEmissionWithGuide`, recipe keys include guide term) | `launch-guide.test.ts` (27 tests) and `guided-forward-integration.test.ts` (4 tests: point/distant/sky/delta-sun PDF law, p/q ≤ 4, key binding, provenance refusal) | Transport accepts an admitted guide through `ForwardTransportContext`; producer-side guide construction and discovery scheduling are not yet called by `caustic-producer.ts`. |
+| 4 · Adaptive field | `ws6-reconstruction.ts` (`ws6-neumann-1`, 4-step Neumann, component Jacobi PCG, checks), `ws6-allocation.ts` (objectives, targets, plans, progress), additive `receiver-bandwidth.ts` helpers | `reconstruction-allocation.test.ts` (21 tests, K3 operator/transfer/allocation subset) | Modules are standalone; the producer still runs the dual Neumann/identity solve with `patchRelativeL1`. |
+| 5 · Progressive delivery | `ws6-delivery.ts` (one-continuation milestone transaction, capacity admission, atomic install, stale/withheld/install-refusal handling); `receiver-progressive.ts` optional WS6 plan binding with 256-root prefix enforcement and progress labels | `delivery.test.ts` (9 tests, K5 lifecycle subset); added WS6 binding case in `stage-2c-bridge-progressive.test.ts` | Single-continuation transaction and progressive plan binding exist; `caustic-controller.ts` still schedules its two-stage passes and `scene-host.ts` has no continuation codec yet. |
+| 6 · Qualification and capacity | Design evidence reproduced; G4 fast regression suite | `apps/editor/tests/lib/render/g4/ws6-correct/`: 96 tests across 6 files; full `tests/lib/render/g4/` fast run: 581/582 tests across 64/65 files passed, the one failure was a parallel-load timeout in `launch-guide.test.ts` (passes in isolation with the added 20 s timeout) | K1–K3 isolated checks and K5 lifecycle subset exist. K4/K5 full production matrix, S1–S6, P, D-sim, physical M2 calibration and WS7 integrated exit are pending. |
+
+Material deviations / remaining obligations:
+
+- No hardware M2 evidence, watchdog measurement, marginal resource-value
+  curve or integrated browser/WS7 acceptance was produced in this environment.
+- Slice 4 and Slice 2 are not yet wired into `caustic-producer.ts` publication
+  and `domain.ts` mesh creation; Slice 5 is not yet wired into the worker
+  controller continuation protocol.
+- The design-level claim that the corrected pipeline resolves the 16 ms
+  watchdog is therefore unverified in production.
+
 ## Reproduce the design evidence
 
 From repository root on Node 26.7.0, run in order. The scripts consume the checked-in

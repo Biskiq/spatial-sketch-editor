@@ -24,11 +24,92 @@ import type {
 	CommittedIntervalSummary,
 	SamplingLaw,
 	SamplingPlan,
+	SamplingPlanSpec,
 	SerializedReplayMetadata,
 } from './sampling-plan';
 import type { BasisLayout, QualifiedUnitConversion } from './units';
 
 export type SpectralDualMapper = (wavelengthNm: number) => readonly number[];
+
+export type OrderedBlockSummary = {
+	readonly sequenceId: string;
+	readonly firstOrdinal: number;
+	readonly count: number;
+	readonly digestChain: string;
+	readonly missCount: number;
+	readonly provisionalCount: number;
+	readonly omittedMassBound: number;
+};
+
+export type OrderedBlockRecordSummary = {
+	readonly digestChain: string;
+	readonly missCount: number;
+	readonly provisionalCount: number;
+	readonly omittedMassBound: number;
+};
+
+export type OrderedPrefixSummary = {
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly measurementEpoch: string;
+	readonly sequenceId: string;
+	readonly terminalCount: number;
+	readonly committedRoots: number;
+	readonly committedMisses: number;
+	readonly committedBlocks: number;
+	readonly nextOrdinal: number;
+	readonly complete: boolean;
+	readonly isProvisional: boolean;
+};
+
+export type OrderedReplayBlockInput = {
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly sequenceId: string;
+	readonly measurementEpoch: string;
+	readonly planKey: string;
+	readonly firstOrdinal: number;
+	readonly count: number;
+	readonly plan: SamplingPlan;
+	readonly planSpec: SamplingPlanSpec;
+};
+
+export type OrderedRangeDisposition =
+	| { readonly kind: 'new' }
+	| { readonly kind: 'duplicate'; readonly interval: CommittedIntervalRecord }
+	| { readonly kind: 'reject'; readonly reason: string; readonly message: string };
+
+export type OrderedRangeAppendResult =
+	| {
+			readonly ok: true;
+			readonly appended: number;
+			readonly received: number;
+			readonly count: number;
+	  }
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly message: string;
+			readonly issues?: readonly ValidationIssue[];
+	  };
+
+export type OrderedRangeWriter = {
+	readonly reservation: RangeReservationHandle;
+	readonly count: number;
+	readonly receivedCount: number;
+	append(rawRoots: readonly unknown[]): OrderedRangeAppendResult;
+	commit(options?: { readonly shouldCancel?: () => boolean }): RangeCommitResult;
+	cancel(): ReleaseResult;
+};
+
+export type OrderedRangeBeginResult =
+	| { readonly ok: true; readonly writer: OrderedRangeWriter }
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly message: string;
+			readonly issues?: readonly ValidationIssue[];
+	  };
 
 export type RawMeasureStoreConfig = {
 	readonly domain: AcceptedDomain;
@@ -38,6 +119,14 @@ export type RawMeasureStoreConfig = {
 	readonly allowBoundedTruncation?: boolean;
 	readonly spectralDualMap?: SpectralDualMapper;
 	readonly unitConversion?: QualifiedUnitConversion;
+	/** WS6-correct Slice 1: compact ordered-prefix accumulation mode. */
+	readonly orderedPrefix?: boolean;
+	/**
+	 * Deterministic replay of one already-committed ordered block from the
+	 * frozen, live plan. Required to accept a duplicate ordered block delivery;
+	 * returns the <= reservation.count closed roots in ordinal order.
+	 */
+	readonly replayOrderedBlock?: (input: OrderedReplayBlockInput) => readonly unknown[];
 };
 
 export type RangeCommitResult =
@@ -251,6 +340,9 @@ export type RawMeasureReader = {
 	deriveReplayMetadata(sourceId: string): ValidationResult<SerializedReplayMetadata>;
 	readRawMeasure(request: RawReadRequest): ScopedRawReadResult;
 	readDomainIntegral(request: DomainIntegralRequest): ScopedDomainIntegralResult;
+	/** Ordered-prefix summaries are additive; arbitrary-order readers omit them. */
+	getOrderedPrefixSummary?(sourceId: string, replicateId: string): OrderedPrefixSummary | null;
+	iterateOrderedBlocks?(sourceId: string, replicateId: string): Iterable<OrderedBlockSummary>;
 };
 
 export type RawMeasureStore = {
@@ -266,6 +358,11 @@ export type RawMeasureStore = {
 	readDomainIntegral(request: DomainIntegralRequest): ScopedDomainIntegralResult;
 	tryCreateReadSnapshot(allocationPlan?: AllocationPlan): ReadSnapshotResult;
 	createReadSnapshot(allocationPlan?: AllocationPlan): RawMeasureReader;
+	/** WS6-correct Slice 1 ordered-prefix extensions (additive). */
+	isOrderedPrefix?(): boolean;
+	beginOrderedRange?(reservation: RangeReservationHandle): OrderedRangeBeginResult;
+	getOrderedPrefixSummary?(sourceId: string, replicateId: string): OrderedPrefixSummary | null;
+	iterateOrderedBlocks?(sourceId: string, replicateId: string): Iterable<OrderedBlockSummary>;
 };
 
 export type MomentAccum = {
@@ -279,6 +376,8 @@ export type CommittedIntervalRecord = {
 	readonly count: number;
 	readonly samplingLaw: SamplingLaw;
 	readonly rootDigests: readonly string[];
+	/** O(1) per-block ordered summary; absent in arbitrary-order mode. */
+	readonly orderedSummary?: OrderedBlockRecordSummary;
 };
 
 export type ReplicateState = {
@@ -290,6 +389,14 @@ export type ReplicateState = {
 	readonly byLeaf: Map<string, MomentAccum>;
 	readonly bySequence: Map<string, { roots: number; misses: number }>;
 	readonly intervals: CommittedIntervalRecord[];
+	/** Ordered-prefix frontier metadata; absent in arbitrary-order mode. */
+	ordered?: {
+		readonly measurementEpoch: string;
+		readonly sequenceId: string;
+		readonly terminalCount: number;
+		nextOrdinal: number;
+		blockCount: number;
+	};
 };
 
 export type StoreSnapshotData = {
@@ -344,6 +451,7 @@ export function cloneReplicateState(rep: ReplicateState): ReplicateState {
 		byLeaf,
 		bySequence,
 		intervals: rep.intervals.map((iv) => ({ ...iv, rootDigests: [...iv.rootDigests] })),
+		...(rep.ordered ? { ordered: { ...rep.ordered } } : {}),
 	};
 }
 

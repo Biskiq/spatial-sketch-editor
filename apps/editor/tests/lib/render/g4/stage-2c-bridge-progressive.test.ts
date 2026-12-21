@@ -23,6 +23,7 @@ import {
 	createProgressiveReceiverSession,
 	estimateProgressiveSessionBytes,
 } from '$lib/render/g4/receiver-progressive';
+import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import {
 	evaluateFinalBandwidthKde,
 	runProgressiveKde,
@@ -741,5 +742,61 @@ describe('Stage 2c bridge, C3/C9 milestones and progressive lifecycle', () => {
 		if (certifiedField.ok) {
 			expect(certifiedField.field.diagnostics.maxInheritedCountFraction).toBeGreaterThan(0);
 		}
+	});
+
+	it('binds a WS6 production plan: rejects target mismatch, requires canonical 256-root prefixes and keeps labels on milestones', () => {
+		const fixture = makeFixture(4);
+		const planResult = createWs6ProductionPlan({
+			sources: [{ sourceId: 'A', targetRoots: 32768, exponent: 0 }],
+			replicateCount: 1,
+		});
+		expect(planResult.ok).toBe(true);
+		if (!planResult.ok) return;
+		const plan = planResult.plan;
+		const mismatch = createProgressiveReceiverSession(
+			sessionOptions(fixture, {
+				sources: [{ sourceId: 'A', baseGain: 3, roots: 4 }],
+				ws6: { plan, realizationKey: 'rk-1' },
+			}),
+		);
+		expect(mismatch.ok).toBe(false);
+		if (!mismatch.ok) expect(mismatch.reason).toBe('ws6-plan-mismatch');
+		const created = createProgressiveReceiverSession(
+			sessionOptions(fixture, {
+				sources: [{ sourceId: 'A', baseGain: 3, roots: 32768 }],
+				ws6: { plan, realizationKey: 'rk-1', continuationId: 'cont-1' },
+				maxEventCount: 16,
+				maxRootScoreEntries: 64,
+			}),
+		);
+		expect(created.ok).toBe(true);
+		if (!created.ok) return;
+		const session = created.session;
+		const unaligned = session.beginChunk({
+			sourceId: 'A',
+			replicateId: 'rep-0',
+			firstOrdinal: 0,
+			count: 2,
+		});
+		expect(unaligned.ok).toBe(false);
+		if (!unaligned.ok) expect(unaligned.reason).toBe('ws6-block-unaligned');
+		const aligned = session.beginChunk({
+			sourceId: 'A',
+			replicateId: 'rep-0',
+			firstOrdinal: 0,
+			count: 256,
+		});
+		expect(aligned.ok).toBe(true);
+		session.cancelChunk();
+		expect(session.settleChunk().ok).toBe(true);
+		const afterCancel = session.beginChunk({
+			sourceId: 'A',
+			replicateId: 'rep-0',
+			firstOrdinal: 256,
+			count: 256,
+		});
+		expect(afterCancel.ok).toBe(false);
+		if (!afterCancel.ok) expect(afterCancel.reason).toBe('ws6-prefix-gap');
+		session.release();
 	});
 });

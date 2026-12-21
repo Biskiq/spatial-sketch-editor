@@ -5,11 +5,13 @@
 import {
 	encodeCanonicalElement,
 	encodeCanonicalStringElement,
+	encodeCanonicalTuple,
 	freezeContract,
 	issue,
 	isFiniteNumber,
 	type ValidationResult,
 } from './contract';
+import { launchIdentityKey } from './random-coordinates';
 import {
 	admitClosedRootHistory,
 	type BoundIncidentDeposit,
@@ -255,6 +257,179 @@ export function projectDepositToBasis(
 	return { ok: true, value: out };
 }
 
+export function admitRootForReservation(input: {
+	readonly rawRoot: unknown;
+	readonly index: number;
+	readonly reservation: RangeReservationHandle;
+	readonly plan: SamplingPlan;
+	readonly planSpec: SamplingPlanSpec;
+	readonly config: RawMeasureStoreConfig;
+	readonly requireOrderedLaunchIdentity?: boolean;
+}):
+	| { readonly ok: true; readonly root: ClosedRootRecord }
+	| { readonly ok: false; readonly failure: RangeCommitResult } {
+	const { rawRoot, index, reservation, plan, planSpec, config } = input;
+	const rangeStart = reservation.firstOrdinal;
+	const rangeEnd = reservation.firstOrdinal + reservation.count;
+	let res: ReturnType<typeof admitClosedRootHistory>;
+	try {
+		res = admitClosedRootHistory(rawRoot, plan, config.domain, {
+			allowBoundedTruncation: config.allowBoundedTruncation,
+			unitConversion: config.unitConversion,
+		});
+	} catch (err) {
+		return {
+			ok: false,
+			failure: freezeContract({
+				ok: false,
+				reason: 'invalid-root-history',
+				message: `Root at index ${index} threw: ${err instanceof Error ? err.message : String(err)}`,
+			}),
+		};
+	}
+	if (!res.ok)
+		return {
+			ok: false,
+			failure: freezeContract({
+				ok: false,
+				reason: 'invalid-root-history',
+				message: `Root at index ${index} failed closure validation (${res.issues[0]?.code ?? 'unknown'} at ${res.issues[0]?.path ?? '$'}: ${res.issues[0]?.message ?? ''}).`,
+				issues: res.issues,
+			}),
+		};
+	const root = res.value;
+	if (
+		root.draw.sourceId !== reservation.sourceId ||
+		root.draw.replicateId !== reservation.replicateId ||
+		root.draw.sequenceId !== reservation.sequenceId
+	)
+		return {
+			ok: false,
+			failure: freezeContract({
+				ok: false,
+				reason: 'root-reservation-mismatch',
+				message: 'Root draw disagrees with reserved source/replicate/sequence.',
+			}),
+		};
+	if (root.draw.ordinal < rangeStart || root.draw.ordinal >= rangeEnd)
+		return {
+			ok: false,
+			failure: freezeContract({
+				ok: false,
+				reason: 'root-outside-reserved-range',
+				message: `Root ordinal ${root.draw.ordinal} lies outside [${rangeStart}, ${rangeEnd}).`,
+			}),
+		};
+	if (input.requireOrderedLaunchIdentity) {
+		const expectedKey = launchIdentityKey({
+			measurementEpoch: planSpec.measurementEpoch,
+			sourceId: reservation.sourceId,
+			replicateId: reservation.replicateId,
+			ordinal: root.draw.ordinal,
+		});
+		if (
+			root.launchKey !== expectedKey ||
+			root.draw.launchKey !== expectedKey ||
+			root.draw.identity.measurementEpoch !== planSpec.measurementEpoch ||
+			root.draw.identity.sourceId !== reservation.sourceId ||
+			root.draw.identity.replicateId !== reservation.replicateId ||
+			root.draw.identity.ordinal !== root.draw.ordinal ||
+			root.planKey !== plan.planKey ||
+			root.draw.snapshotKey !== planSpec.snapshotKey
+		)
+			return {
+				ok: false,
+				failure: freezeContract({
+					ok: false,
+					reason: 'launch-identity-mismatch',
+					message: `Root at index ${index} does not satisfy exact launchIdentityKey equality for (measurementEpoch, source, replicate, ordinal).`,
+				}),
+			};
+	}
+	return { ok: true, root };
+}
+
+export function projectRootToPreparedItem(
+	root: ClosedRootRecord,
+	planSpec: SamplingPlanSpec,
+	layout: BasisLayout,
+	targetSourceUnits: SourceUnits,
+	config: RawMeasureStoreConfig,
+):
+	| { readonly ok: true; readonly item: PreparedRootItem }
+	| { readonly ok: false; readonly failure: RangeCommitResult } {
+	const d = layout.dimension;
+	const leafSums = new Map<string, number[]>();
+	const domainSums = new Map<string, number[]>();
+	for (const dep of root.deposits) {
+		const proj = projectDepositToBasis(dep, layout, targetSourceUnits, {
+			spectralDualMap: config.spectralDualMap,
+			unitConversion: config.unitConversion,
+			expectedSpectrumKey: planSpec.spectrumKey,
+		});
+		if (!proj.ok)
+			return {
+				ok: false,
+				failure: freezeContract({
+					ok: false,
+					reason: proj.issues[0]!.code,
+					message: proj.issues[0]!.message,
+					issues: proj.issues,
+				}),
+			};
+		const vec = leafSums.get(dep.leafId) ?? new Array<number>(d).fill(0);
+		const domVec = domainSums.get(dep.domainKey) ?? new Array<number>(d).fill(0);
+		for (let c = 0; c < d; c++) {
+			const nextLeaf = vec[c]! + proj.value[c]!;
+			const nextDom = domVec[c]! + proj.value[c]!;
+			if (!Number.isFinite(nextLeaf) || !Number.isFinite(nextDom))
+				return {
+					ok: false,
+					failure: freezeContract({
+						ok: false,
+						reason: 'numerical-overflow',
+						message: `Deposit accumulation overflowed finite range on root ordinal ${root.draw.ordinal}.`,
+					}),
+				};
+			vec[c] = nextLeaf;
+			domVec[c] = nextDom;
+		}
+		leafSums.set(dep.leafId, vec);
+		domainSums.set(dep.domainKey, domVec);
+	}
+	const leafOuters = new Map<string, readonly number[]>();
+	for (const [leafId, vec] of leafSums.entries()) {
+		const outer = checkedOuterProductUpperTriangle(vec);
+		if (!outer.ok)
+			return {
+				ok: false,
+				failure: freezeContract({
+					ok: false,
+					reason: 'numerical-overflow',
+					message: outer.issues[0]!.message,
+					issues: outer.issues,
+				}),
+			};
+		leafOuters.set(leafId, outer.value);
+	}
+	const domainOuters = new Map<string, readonly number[]>();
+	for (const [domKey, domVec] of domainSums.entries()) {
+		const outer = checkedOuterProductUpperTriangle(domVec);
+		if (!outer.ok)
+			return {
+				ok: false,
+				failure: freezeContract({
+					ok: false,
+					reason: 'numerical-overflow',
+					message: outer.issues[0]!.message,
+					issues: outer.issues,
+				}),
+			};
+		domainOuters.set(domKey, outer.value);
+	}
+	return { ok: true, item: { root, leafSums, leafOuters, domainSums, domainOuters } };
+}
+
 export function prepareAndValidateBatch(
 	reservation: RangeReservationHandle,
 	rawRoots: readonly unknown[],
@@ -289,20 +464,14 @@ export function prepareAndValidateBatch(
 				message: `Expected ${reservation.count} closed roots for reserved range, got ${Array.isArray(rawRoots) ? rawRoots.length : 0}.`,
 			}),
 		};
-	const d = layout.dimension;
-	const rangeStart = reservation.firstOrdinal;
-	const rangeEnd = reservation.firstOrdinal + reservation.count;
 	const seenOrdinals = new Set<number>();
 	const seenLaunchKeys = new Set<string>();
 	const items: PreparedRootItem[] = [];
 
 	for (let i = 0; i < rawRoots.length; i++) {
-		let res: ReturnType<typeof admitClosedRootHistory>;
+		let rawRoot: unknown;
 		try {
-			res = admitClosedRootHistory(rawRoots[i], plan, config.domain, {
-				allowBoundedTruncation: config.allowBoundedTruncation,
-				unitConversion: config.unitConversion,
-			});
+			rawRoot = rawRoots[i];
 		} catch (err) {
 			return {
 				ok: false,
@@ -313,39 +482,16 @@ export function prepareAndValidateBatch(
 				}),
 			};
 		}
-		if (!res.ok)
-			return {
-				ok: false,
-				failure: freezeContract({
-					ok: false,
-					reason: 'invalid-root-history',
-					message: `Root at index ${i} failed closure validation (${res.issues[0]?.code ?? 'unknown'} at ${res.issues[0]?.path ?? '$'}: ${res.issues[0]?.message ?? ''}).`,
-					issues: res.issues,
-				}),
-			};
-		const root = res.value;
-		if (
-			root.draw.sourceId !== reservation.sourceId ||
-			root.draw.replicateId !== reservation.replicateId ||
-			root.draw.sequenceId !== reservation.sequenceId
-		)
-			return {
-				ok: false,
-				failure: freezeContract({
-					ok: false,
-					reason: 'root-reservation-mismatch',
-					message: 'Root draw disagrees with reserved source/replicate/sequence.',
-				}),
-			};
-		if (root.draw.ordinal < rangeStart || root.draw.ordinal >= rangeEnd)
-			return {
-				ok: false,
-				failure: freezeContract({
-					ok: false,
-					reason: 'root-outside-reserved-range',
-					message: `Root ordinal ${root.draw.ordinal} lies outside [${rangeStart}, ${rangeEnd}).`,
-				}),
-			};
+		const admitted = admitRootForReservation({
+			rawRoot,
+			index: i,
+			reservation,
+			plan,
+			planSpec,
+			config,
+		});
+		if (!admitted.ok) return { ok: false, failure: admitted.failure };
+		const root = admitted.root;
 		if (seenLaunchKeys.has(root.launchKey) || seenOrdinals.has(root.draw.ordinal))
 			return {
 				ok: false,
@@ -357,75 +503,9 @@ export function prepareAndValidateBatch(
 			};
 		seenLaunchKeys.add(root.launchKey);
 		seenOrdinals.add(root.draw.ordinal);
-		const leafSums = new Map<string, number[]>();
-		const domainSums = new Map<string, number[]>();
-		for (const dep of root.deposits) {
-			const proj = projectDepositToBasis(dep, layout, targetSourceUnits, {
-				spectralDualMap: config.spectralDualMap,
-				unitConversion: config.unitConversion,
-				expectedSpectrumKey: planSpec.spectrumKey,
-			});
-			if (!proj.ok)
-				return {
-					ok: false,
-					failure: freezeContract({
-						ok: false,
-						reason: proj.issues[0]!.code,
-						message: proj.issues[0]!.message,
-						issues: proj.issues,
-					}),
-				};
-			const vec = leafSums.get(dep.leafId) ?? new Array<number>(d).fill(0);
-			const domVec = domainSums.get(dep.domainKey) ?? new Array<number>(d).fill(0);
-			for (let c = 0; c < d; c++) {
-				const nextLeaf = vec[c]! + proj.value[c]!;
-				const nextDom = domVec[c]! + proj.value[c]!;
-				if (!Number.isFinite(nextLeaf) || !Number.isFinite(nextDom))
-					return {
-						ok: false,
-						failure: freezeContract({
-							ok: false,
-							reason: 'numerical-overflow',
-							message: `Deposit accumulation overflowed finite range on root ordinal ${root.draw.ordinal}.`,
-						}),
-					};
-				vec[c] = nextLeaf;
-				domVec[c] = nextDom;
-			}
-			leafSums.set(dep.leafId, vec);
-			domainSums.set(dep.domainKey, domVec);
-		}
-		const leafOuters = new Map<string, readonly number[]>();
-		for (const [leafId, vec] of leafSums.entries()) {
-			const outer = checkedOuterProductUpperTriangle(vec);
-			if (!outer.ok)
-				return {
-					ok: false,
-					failure: freezeContract({
-						ok: false,
-						reason: 'numerical-overflow',
-						message: outer.issues[0]!.message,
-						issues: outer.issues,
-					}),
-				};
-			leafOuters.set(leafId, outer.value);
-		}
-		const domainOuters = new Map<string, readonly number[]>();
-		for (const [domKey, domVec] of domainSums.entries()) {
-			const outer = checkedOuterProductUpperTriangle(domVec);
-			if (!outer.ok)
-				return {
-					ok: false,
-					failure: freezeContract({
-						ok: false,
-						reason: 'numerical-overflow',
-						message: outer.issues[0]!.message,
-						issues: outer.issues,
-					}),
-				};
-			domainOuters.set(domKey, outer.value);
-		}
-		items.push({ root, leafSums, leafOuters, domainSums, domainOuters });
+		const projected = projectRootToPreparedItem(root, planSpec, layout, targetSourceUnits, config);
+		if (!projected.ok) return { ok: false, failure: projected.failure };
+		items.push(projected.item);
 	}
 	if (seenOrdinals.size !== reservation.count)
 		return {
@@ -446,6 +526,66 @@ export function prepareAndValidateBatch(
 			samplingLaw: planned.value.samplingLaw,
 		},
 	};
+}
+
+/** Initial 128-bit chain state for one ordered 256-root block. */
+export function createOrderedDigestChain(
+	sequenceId: string,
+	firstOrdinal: number,
+	count: number,
+): string {
+	return hashString128(
+		encodeCanonicalTuple(['g4-ordered-block/v1', sequenceId, firstOrdinal, count]),
+	);
+}
+
+export function extendOrderedDigestChain(chain: string, digest: string): string {
+	return hashString128(`${chain}|${digest}`);
+}
+
+/**
+ * O(1)-per-block summary from ordered prepared roots: chained root digest,
+ * miss/provisional counts and omitted-mass bound. Roots must already be sorted
+ * by ordinal; the chain preserves that exact order.
+ */
+export function summarizeOrderedPreparedBlock(
+	items: readonly PreparedRootItem[],
+	digests: readonly string[],
+	sequenceId: string,
+	firstOrdinal: number,
+	count: number,
+): {
+	readonly digestChain: string;
+	readonly missCount: number;
+	readonly provisionalCount: number;
+	readonly omittedMassBound: number;
+} {
+	let chain = createOrderedDigestChain(sequenceId, firstOrdinal, count);
+	let missCount = 0;
+	let provisionalCount = 0;
+	let omittedMassBound = 0;
+	for (let i = 0; i < items.length; i++) {
+		const root = items[i]!.root;
+		chain = extendOrderedDigestChain(chain, digests[i]!);
+		if (root.isAllMiss) missCount += 1;
+		if (root.quality === 'provisional-truncated') {
+			provisionalCount += 1;
+			omittedMassBound += root.omittedMassBound;
+		}
+	}
+	return freezeContract({ digestChain: chain, missCount, provisionalCount, omittedMassBound });
+}
+
+/** Verify ordered batch roots are strictly consecutive from the reserved range start. */
+export function orderedItemsCoverReservation(
+	items: readonly PreparedRootItem[],
+	reservation: RangeReservationHandle,
+): boolean {
+	if (items.length !== reservation.count) return false;
+	for (let i = 0; i < items.length; i++) {
+		if (items[i]!.root.draw.ordinal !== reservation.firstOrdinal + i) return false;
+	}
+	return true;
 }
 
 /**
