@@ -1,16 +1,36 @@
 
  RUN  v3.2.7 /Users/tony/Documents/Biskiq/worktrees/g4-stage-6b-ws1
 
-···················stdout | tests/lib/render/g4/stage-6b-ws1.test.ts > Stage 6b WS1b · W5 production/D1 solves with glass > W5b sealed chamber: 45°–90°–45° TIR prism leakage stays ≤ 1% in the production D1 solve
+stdout | tests/lib/render/g4/stage-6b-ws1.test.ts > Stage 6b WS1b · W5 production/D1 solves with glass > W5b sealed chamber: 45°–90°–45° TIR prism leakage stays ≤ 1% in the production D1 solve
 W5B {"openRatio":1.0119109221421005,"sealedRatio":0}
 
-····························stdout | tests/lib/render/g4/stage-6b-ws1.test.ts > Stage 6b WS1b · W5 production/D1 solves with glass > W5a production/D1 solve: F/1.0 lens over a table in a 10:1 diffuse room stays qualified and flux-consistent
+ ✓ |@portfolio/editor| tests/e2e/g4-stage-6b/exhibition.test.ts (4 tests) 457ms
+ ✓ |@portfolio/editor| tests/lib/render/g4/stage-6a-producer.test.ts (14 tests) 5409ms
+   ✓ Stage 6a production caustic producer (real V1) > publishes the analytic mirror flux at fine cells with Neumann selected and accounted memory  1887ms
+   ✓ Stage 6a production caustic producer (real V1) > falls back to identity where Neumann-vs-identity patch disagreement exceeds bound, conserving flux  451ms
+   ✓ Stage 6a production caustic producer (real V1) > admits a refractive caster per caster and transports it under the WS1 partition  315ms
+   ✓ Stage 6a production caustic producer (real V1) > replays an unchanged scene bit-identically and reseeds on a new epoch  611ms
+   ✓ Stage 6a production caustic producer (real V1) > cancels at every phase boundary and releases store, ledger and resident on each exit  716ms
+   ✓ Stage 6a production caustic producer (real V1) > restores the settled D1 solve when the coupled D1 job itself is cancelled  383ms
+   ✓ Stage 6a production caustic producer (real V1) > transports each distant source under its own plan and reports per-source variability  405ms
+ ✓ |@portfolio/editor| tests/lib/render/g4/stage-3a-d1-coupling.test.ts (14 tests) 8044ms
+   ✓ G4 Stage 3a single D1 solve coupling > withholds caustic readback when residency is released during an async update pause  365ms
+   ✓ G4 Stage 3a single D1 solve coupling > matches the closed-form sealed-room feedback series for ρ = 0.5 and 0.85  2832ms
+   ✓ G4 Stage 3a single D1 solve coupling > has zero caustic-driven bounce on a black patch while keeping first response exact  690ms
+   ✓ G4 Stage 3a single D1 solve coupling > withholds a sealed lossless (ρ = 1) room instead of fabricating qualification  734ms
+   ✓ G4 Stage 3a single D1 solve coupling > withholds provisional/stale/released requests and keeps the ordinary field qualified  423ms
+   ✓ G4 Stage 3a single D1 solve coupling > meets diffuse-field accuracy gates against the analytic sealed-room reference  1192ms
+   ✓ G4 Stage 3a single D1 solve coupling > removes or doubles only the caustic term for owner-off and doubled-owner controls  358ms
+stdout | tests/lib/render/g4/stage-6b-ws1.test.ts > Stage 6b WS1b · W5 production/D1 solves with glass > W5a production/D1 solve: F/1.0 lens over a table in a 10:1 diffuse room stays qualified and flux-consistent
 W5A {"production":[2.99337,3.408379,2.998805,3.404116,1.151997,3.452558,2.982297,3.407362,2.98444],"reference":[2.961675,3.401798,2.95845,3.39821,1.141221,3.396238,2.960818,3.395914,2.9537],"nrms":0.009682955308194985,"p95":0.016583108355252608,"fluxRel":0.00810379320788492}
 
-········
+ ✓ |@portfolio/editor| tests/lib/render/g4/stage-6b-ws1.test.ts (25 tests) 10861ms
+   ✓ Stage 6b WS1b · D1 production pipeline with glass and medium-edit invalidation > scores sky rays escaping through a solid as zero while open rays keep the sky  320ms
+   ✓ Stage 6b WS1b · W5 production/D1 solves with glass > W5a production/D1 solve: F/1.0 lens over a table in a 10:1 diffuse room stays qualified and flux-consistent  9393ms
+   ✓ Stage 6b WS1d · sky source and per-caster admission > publishes a sky source through dielectric and specular casters without an untransported-sky label  418ms
 
  Test Files  4 passed (4)
-      Tests  55 passed (55)
-   Start at  14:43:29
-   Duration  11.64s (transform 4.05s, setup 64ms, collect 10.35s, tests 21.74s, environment 0ms, prepare 247ms)
+      Tests  57 passed (57)
+   Start at  11:12:28
+   Duration  13.53s (transform 4.42s, setup 49ms, collect 11.08s, tests 24.77s, environment 0ms, prepare 235ms)
 
