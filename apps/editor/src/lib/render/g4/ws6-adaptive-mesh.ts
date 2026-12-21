@@ -60,6 +60,8 @@ export type Ws6DiscoveryStream = {
 		readonly a: Readonly<Record<string, Ws6CasterEvidence>>;
 		readonly b: Readonly<Record<string, Ws6CasterEvidence>>;
 	};
+	/** Requested source gain relative to its reference gain for cross-source priority. */
+	readonly relativeGain?: number;
 };
 
 export type Ws6AdaptivePartitionResult =
@@ -208,6 +210,189 @@ function observationMeanScale(observations: readonly DiscoveryObservation[], roo
 
 type MergedVote = DiscoveryVote & { readonly chartKey: string; readonly chartSideM: number };
 
+export type Ws6CostRankedCandidate = {
+	readonly cellId: string;
+	readonly priority: number;
+	readonly deltaWork: number;
+	readonly deltaBytes: number;
+	readonly depth: number;
+	readonly chartKey: string;
+	readonly row: number;
+	readonly column: number;
+};
+
+export type Ws6ReservationAnchor = {
+	readonly groupKey: string;
+	readonly cellId: string;
+};
+
+export type Ws6CostRankedOrder = {
+	readonly orderedCellIds: readonly string[];
+	readonly reservedCellIds: readonly string[];
+};
+
+function costRankedCandidateScore(
+	candidate: Ws6CostRankedCandidate,
+	workFree: number,
+	bytesFree: number,
+): number {
+	const benefit = Math.max(0, candidate.priority);
+	if (!(benefit > 0)) return 0;
+	const workTerm = Number.isFinite(workFree)
+		? Math.max(1, candidate.deltaWork) / Math.max(1e-300, workFree)
+		: 0;
+	const byteTerm =
+		Number.isFinite(bytesFree) && bytesFree > 0
+			? Math.max(1, candidate.deltaBytes) / bytesFree
+			: 0;
+	const cost = Math.max(1e-300, byteTerm + workTerm);
+	return benefit / cost;
+}
+
+/**
+ * Rank indivisible single splits by normalized benefit divided by weighted
+ * work/byte cost, after reserving 1/8 of the round quota for the first
+ * feasible strong vote per source/caster/remote-component group in code-unit
+ * order. Unspent reservation quota is released back to the general ranking.
+ */
+export function orderWs6CostRankedSplits(input: {
+	readonly candidates: readonly Ws6CostRankedCandidate[];
+	readonly anchors: readonly Ws6ReservationAnchor[];
+	readonly workFree: number;
+	readonly bytesFree: number;
+	readonly workBudget: number;
+	readonly bytesBudget: number | null;
+}): Ws6CostRankedOrder {
+	const workFree =
+		Number.isFinite(input.workFree) && input.workFree > 0
+			? input.workFree
+			: Number.POSITIVE_INFINITY;
+	const bytesFree =
+		Number.isFinite(input.bytesFree) && input.bytesFree > 0
+			? input.bytesFree
+			: Number.POSITIVE_INFINITY;
+	const byId = new Map(
+		input.candidates.map((candidate) => [candidate.cellId, candidate] as const),
+	);
+	const sorted = [...input.candidates].sort((a, b) => {
+		const scoreA = costRankedCandidateScore(a, workFree, bytesFree);
+		const scoreB = costRankedCandidateScore(b, workFree, bytesFree);
+		if (scoreB !== scoreA) return scoreB - scoreA;
+		if (b.priority !== a.priority) return b.priority - a.priority;
+		if (a.depth !== b.depth) return a.depth - b.depth;
+		const chart = compareCodeUnits(a.chartKey, b.chartKey);
+		if (chart !== 0) return chart;
+		if (a.row !== b.row) return a.row - b.row;
+		if (a.column !== b.column) return a.column - b.column;
+		return compareCodeUnits(a.cellId, b.cellId);
+	});
+	const reserved: string[] = [];
+	const reservedSet = new Set<string>();
+	const workQuota =
+		Math.max(0, Number.isFinite(input.workBudget) ? input.workBudget : 0) / 8;
+	const bytesQuota =
+		input.bytesBudget !== null && Number.isFinite(input.bytesBudget)
+			? Math.max(0, input.bytesBudget) / 8
+			: Number.POSITIVE_INFINITY;
+	let reservedWork = 0;
+	let reservedBytes = 0;
+	const anchors = [...input.anchors].sort((a, b) => compareCodeUnits(a.groupKey, b.groupKey));
+	for (const anchor of anchors) {
+		const candidate = byId.get(anchor.cellId);
+		if (!candidate || reservedSet.has(candidate.cellId)) continue;
+		const costWork = Math.max(1, candidate.deltaWork);
+		const costBytes = Math.max(1, candidate.deltaBytes);
+		if (
+			reservedWork + costWork <= workQuota + 1e-9 &&
+			reservedBytes + costBytes <= bytesQuota + 1e-9
+		) {
+			reservedSet.add(candidate.cellId);
+			reserved.push(candidate.cellId);
+			reservedWork += costWork;
+			reservedBytes += costBytes;
+		}
+	}
+	const ordered = [
+		...reserved,
+		...sorted
+			.filter((candidate) => !reservedSet.has(candidate.cellId))
+			.map((candidate) => candidate.cellId),
+	];
+	return Object.freeze({
+		orderedCellIds: Object.freeze(ordered),
+		reservedCellIds: Object.freeze(reserved),
+	});
+}
+
+function compareGroupVotes(a: MergedVote, b: MergedVote): number {
+	if (b.priority !== a.priority) return b.priority - a.priority;
+	const chart = compareCodeUnits(a.chartKey, b.chartKey);
+	if (chart !== 0) return chart;
+	if (a.level !== b.level) return a.level - b.level;
+	if (a.j !== b.j) return a.j - b.j;
+	if (a.i !== b.i) return a.i - b.i;
+	return 0;
+}
+
+function dominantVoteGroup(input: {
+	readonly stream: Ws6DiscoveryStream;
+	readonly vote: DiscoveryVote;
+	readonly layout: ChartLayout;
+	readonly leafById: ReadonlyMap<string, ReceiverCell>;
+}): { readonly casterId: string; readonly component: string } {
+	const { stream, vote, layout, leafById } = input;
+	const pitch = layout.sideM / vote.level;
+	const uMin = layout.minU + vote.i * pitch;
+	const vMin = layout.minV + vote.j * pitch;
+	const uMax = uMin + pitch;
+	const vMax = vMin + pitch;
+	const casterTotals = new Map<string, number>();
+	const componentTotals = new Map<string, number>();
+	for (const half of [stream.a, stream.b]) {
+		for (const observation of half) {
+			if (!observation || typeof observation.cellId !== 'string') continue;
+			const cell = leafById.get(observation.cellId);
+			if (!cell) continue;
+			const point = observation.pointChart;
+			if (
+				!Array.isArray(point) ||
+				!Number.isFinite(point[0]) ||
+				!Number.isFinite(point[1]) ||
+				!Number.isFinite(observation.weight) ||
+				!(observation.weight > 0)
+			)
+				continue;
+			if (point[0] < uMin || point[0] >= uMax || point[1] < vMin || point[1] >= vMax) continue;
+			const weight = observation.weight;
+			const caster =
+				typeof observation.casterId === 'string' && observation.casterId.length > 0
+					? observation.casterId
+					: 'unknown';
+			casterTotals.set(caster, (casterTotals.get(caster) ?? 0) + weight);
+			const component = cell.connectedComponentId || layout.chartKey;
+			componentTotals.set(component, (componentTotals.get(component) ?? 0) + weight);
+		}
+	}
+	const choose = (totals: ReadonlyMap<string, number>, fallback: string): string => {
+		let best = fallback;
+		let bestWeight = -1;
+		for (const [key, weight] of totals) {
+			if (
+				weight > bestWeight + 1e-15 ||
+				(Math.abs(weight - bestWeight) <= 1e-15 && compareCodeUnits(key, best) < 0)
+			) {
+				best = key;
+				bestWeight = weight;
+			}
+		}
+		return best;
+	};
+	return {
+		casterId: choose(casterTotals, 'unknown'),
+		component: choose(componentTotals, layout.chartKey),
+	};
+}
+
 function mergeVotes(
 	target: Map<string, MergedVote>,
 	chartKey: string,
@@ -232,15 +417,31 @@ export function selectWs6AdaptivePartition(input: {
 	readonly floorM?: number;
 	readonly maxLiveCells?: number;
 	readonly maxWork?: number;
+	readonly maxBytes?: number;
+	readonly workFree?: number;
 }): Ws6AdaptivePartitionResult {
 	const { mesh } = input;
 	const floorM = input.floorM ?? WS6_ADAPTIVE_FLOOR_M;
 	if (!(Number.isFinite(floorM) && floorM > 0))
 		return { ok: false, reason: 'invalid-floor', message: 'WS6 adaptive discovery floor must be positive.' };
+	if (
+		input.maxBytes !== undefined &&
+		input.maxBytes !== null &&
+		!(Number.isFinite(input.maxBytes) && input.maxBytes >= 0)
+	)
+		return { ok: false, reason: 'invalid-max-bytes', message: 'WS6 adaptive byte budget must be nonnegative.' };
 	const layouts = chartLayouts(mesh);
 	const layoutByKey = new Map(layouts.map((layout) => [layout.chartKey, layout] as const));
 	const votesByKey = new Map<string, MergedVote>();
 	const levelsByChart = new Map<string, readonly number[]>();
+	type VoteGroupCandidate = {
+		readonly groupKey: string;
+		readonly sourceId: string;
+		readonly casterId: string;
+		readonly component: string;
+		readonly vote: MergedVote;
+	};
+	const groupCandidates = new Map<string, VoteGroupCandidate>();
 	for (const layout of layouts) {
 		const levels = probeLevels(layout, floorM);
 		levelsByChart.set(layout.chartKey, levels);
@@ -269,6 +470,19 @@ export function selectWs6AdaptivePartition(input: {
 			]);
 			return fractionByBounds.get(key) ?? null;
 		};
+		const childFractions = (box: { readonly level: number; readonly i: number; readonly j: number }) => {
+			const pitch = layout.sideM / box.level;
+			const uMin = layout.minU + box.i * pitch;
+			const vMin = layout.minV + box.j * pitch;
+			const fractions = cellFractionsAt(uMin, uMin + pitch, vMin, vMin + pitch);
+			return fractions ?? [0.25, 0.25, 0.25, 0.25];
+		};
+		const prepared: {
+			readonly stream: Ws6DiscoveryStream;
+			readonly streamA: readonly DiscoveryObservation[];
+			readonly streamB: readonly DiscoveryObservation[];
+			readonly z: number;
+		}[] = [];
 		for (const stream of input.streams) {
 			if (!stream || typeof stream.sourceId !== 'string' || !(stream.roots > 0)) continue;
 			const streamA = localObservations(stream.a, layout, leafIdSet);
@@ -277,13 +491,15 @@ export function selectWs6AdaptivePartition(input: {
 			const zA = observationMeanScale(streamA, stream.roots);
 			const zB = observationMeanScale(streamB, stream.roots);
 			const z = Math.max(1e-300, (zA + zB) / 2);
-			const childFractions = (box: { readonly level: number; readonly i: number; readonly j: number }) => {
-				const pitch = layout.sideM / box.level;
-				const uMin = layout.minU + box.i * pitch;
-				const vMin = layout.minV + box.j * pitch;
-				const fractions = cellFractionsAt(uMin, uMin + pitch, vMin, vMin + pitch);
-				return fractions ?? [0.25, 0.25, 0.25, 0.25];
-			};
+			prepared.push({ stream, streamA, streamB, z });
+		}
+		const Z = Math.max(
+			1e-300,
+			prepared.reduce((sum, entry) => sum + entry.z, 0),
+		);
+		const leafById = new Map(layout.leaves.map((cell) => [cell.cellId, cell] as const));
+		for (const entry of prepared) {
+			const { stream, streamA, streamB } = entry;
 			const votes = selectDiscoveryVotes({
 				sideM: layout.sideM,
 				baseResolution: layout.baseResolution,
@@ -294,12 +510,40 @@ export function selectWs6AdaptivePartition(input: {
 				rootsB: stream.roots,
 				childFractions,
 			});
+			const relativeGain =
+				typeof stream.relativeGain === 'number' &&
+				Number.isFinite(stream.relativeGain) &&
+				stream.relativeGain >= 0
+					? stream.relativeGain
+					: 1;
 			const normalized = votes.map((vote) =>
 				Object.freeze({
 					...vote,
-					priority: vote.G / (z * z),
+					priority: (Math.max(0, vote.G) * relativeGain * relativeGain) / (Z * Z),
 				}),
 			);
+			for (const vote of normalized) {
+				const dominant = dominantVoteGroup({ stream, vote, layout, leafById });
+				const groupKey = encodeCanonicalTuple([
+					stream.sourceId,
+					dominant.casterId,
+					dominant.component,
+				]);
+				const merged: MergedVote = {
+					...vote,
+					chartKey: layout.chartKey,
+					chartSideM: layout.sideM,
+				};
+				const existing = groupCandidates.get(groupKey);
+				if (!existing || compareGroupVotes(merged, existing.vote) < 0)
+					groupCandidates.set(groupKey, {
+						groupKey,
+						sourceId: stream.sourceId,
+						casterId: dominant.casterId,
+						component: dominant.component,
+						vote: merged,
+					});
+			}
 			mergeVotes(votesByKey, layout.chartKey, layout.sideM, normalized);
 		}
 	}
@@ -318,7 +562,17 @@ export function selectWs6AdaptivePartition(input: {
 	);
 	labels.add(votes.length > 0 ? 'ws6-discovery-vote' : 'ws6-discovery-no-vote');
 	const maxLiveCells = input.maxLiveCells ?? Math.max(mesh.leafCount * 4, 4096);
-	let remainingWork = input.maxWork ?? Math.max(64_000, mesh.leafCount * 4);
+	const initialWork = input.maxWork ?? Math.max(64_000, mesh.leafCount * 4);
+	let remainingWork = initialWork;
+	const workFree =
+		input.workFree !== undefined && Number.isFinite(input.workFree) && input.workFree > 0
+			? input.workFree
+			: Math.max(1, 2 * initialWork);
+	const bytesBudget =
+		input.maxBytes !== undefined && input.maxBytes !== null ? input.maxBytes : null;
+	const bytesFree = bytesBudget === null ? Number.POSITIVE_INFINITY : Math.max(0, bytesBudget);
+	let remainingBytes = bytesBudget === null ? Number.POSITIVE_INFINITY : bytesBudget;
+	let reservedUsed = false;
 	let limited = false;
 
 	const votesByChart = new Map<string, DiscoveryVote[]>();
@@ -378,7 +632,19 @@ export function selectWs6AdaptivePartition(input: {
 	const baseMaxDepth = mesh.maxDepth;
 	let roundsRun = 0;
 	while (requests.length > 0 && roundsRun < MAX_ADAPTIVE_DEPTH + 2) {
+		if (
+			remainingWork <= 0 ||
+			(bytesBudget !== null && remainingBytes <= 0) ||
+			currentMesh.leafCount >= maxLiveCells
+		) {
+			limited = true;
+			break;
+		}
 		const leaves = currentMesh.cells.filter((cell) => cell.isLeaf);
+		const leafById = new Map(leaves.map((cell) => [cell.cellId, cell] as const));
+		const neighborMap = new Map<string, readonly string[]>();
+		for (const [cellId, list] of Object.entries(currentMesh.neighbors))
+			neighborMap.set(cellId, list);
 		const leavesByChart = new Map<string, ReceiverCell[]>();
 		for (const leaf of leaves) {
 			const list = leavesByChart.get(leaf.chartKey) ?? [];
@@ -386,6 +652,7 @@ export function selectWs6AdaptivePartition(input: {
 			leavesByChart.set(leaf.chartKey, list);
 		}
 		const toSplit = new Set<string>();
+		const cellPriority = new Map<string, number>();
 		let stillNeeded = false;
 		for (const request of requests) {
 			const layout = layoutByKey.get(request.chartKey);
@@ -409,8 +676,13 @@ export function selectWs6AdaptivePartition(input: {
 				);
 				if (cellPitch > pitch * (1 + 1e-9)) {
 					anyNeedsSplit = true;
-					if (cell.depth - baseMaxDepth < MAX_ADAPTIVE_DEPTH) toSplit.add(cell.cellId);
-					else limited = true;
+					if (cell.depth - baseMaxDepth < MAX_ADAPTIVE_DEPTH) {
+						toSplit.add(cell.cellId);
+						cellPriority.set(
+							cell.cellId,
+							Math.max(cellPriority.get(cell.cellId) ?? 0, request.priority),
+						);
+					} else limited = true;
 				}
 			}
 			if (anyNeedsSplit) stillNeeded = true;
@@ -419,10 +691,100 @@ export function selectWs6AdaptivePartition(input: {
 			if (stillNeeded) limited = true;
 			break;
 		}
-		const sortedIds = [...toSplit].sort(compareCodeUnits);
+		const avgBytesPerLeaf = Math.max(1, currentMesh.estimatedBytes) / Math.max(1, leaves.length);
+		const candidates: Ws6CostRankedCandidate[] = [];
+		for (const cellId of [...toSplit].sort(compareCodeUnits)) {
+			const cell = leafById.get(cellId);
+			if (!cell) continue;
+			// Mirror refineReceiverMesh's coarser-neighbour 2:1 closure law.
+			const closure = new Set<string>([cellId]);
+			const queue: string[] = [cellId];
+			while (queue.length > 0) {
+				const currentId = queue.shift()!;
+				const current = leafById.get(currentId);
+				if (!current) continue;
+				for (const neighborId of neighborMap.get(currentId) ?? []) {
+					const neighbor = leafById.get(neighborId);
+					if (!neighbor || closure.has(neighborId)) continue;
+					if (neighbor.depth >= current.depth) continue;
+					closure.add(neighborId);
+					queue.push(neighborId);
+				}
+			}
+			const deltaWork = closure.size * 4;
+			const deltaBytes = Math.max(1, Math.ceil(avgBytesPerLeaf * deltaWork));
+			candidates.push({
+				cellId,
+				priority: cellPriority.get(cellId) ?? 0,
+				deltaWork,
+				deltaBytes,
+				depth: cell.depth,
+				chartKey: cell.chartKey,
+				row: cell.bounds.vMin,
+				column: cell.bounds.uMin,
+			});
+		}
+		const anchors: Ws6ReservationAnchor[] = [];
+		for (const group of groupCandidates.values()) {
+			const vote = group.vote;
+			const layout = layoutByKey.get(vote.chartKey);
+			if (!layout) continue;
+			const pitch = layout.sideM / vote.level;
+			const uMin = layout.minU + vote.i * pitch;
+			const vMin = layout.minV + vote.j * pitch;
+			const uMax = uMin + pitch;
+			const vMax = vMin + pitch;
+			let bestCellId: string | null = null;
+			let bestOverlap = -1;
+			let bestDepth = Number.POSITIVE_INFINITY;
+			for (const cell of leavesByChart.get(vote.chartKey) ?? []) {
+				if (!toSplit.has(cell.cellId)) continue;
+				const cellPitch = Math.max(
+					cell.bounds.uMax - cell.bounds.uMin,
+					cell.bounds.vMax - cell.bounds.vMin,
+				);
+				if (!(cellPitch > pitch * (1 + 1e-9))) continue;
+				const overlapU = Math.min(cell.bounds.uMax, uMax) - Math.max(cell.bounds.uMin, uMin);
+				const overlapV = Math.min(cell.bounds.vMax, vMax) - Math.max(cell.bounds.vMin, vMin);
+				if (!(overlapU > 0 && overlapV > 0)) continue;
+				const overlapArea = overlapU * overlapV;
+				if (
+					overlapArea > bestOverlap + 1e-15 ||
+					(Math.abs(overlapArea - bestOverlap) <= 1e-15 && cell.depth < bestDepth)
+				) {
+					bestCellId = cell.cellId;
+					bestOverlap = overlapArea;
+					bestDepth = cell.depth;
+				}
+			}
+			if (bestCellId !== null) anchors.push({ groupKey: group.groupKey, cellId: bestCellId });
+		}
+		const ordered = orderWs6CostRankedSplits({
+			candidates,
+			anchors,
+			workFree,
+			bytesFree,
+			workBudget: remainingWork,
+			bytesBudget: bytesBudget === null ? null : remainingBytes,
+		});
+		const candidateById = new Map(candidates.map((c) => [c.cellId, c] as const));
+		let orderedIds = ordered.orderedCellIds;
+		if (bytesBudget !== null) {
+			let estimatedBytes = 0;
+			orderedIds = orderedIds.filter((cellId) => {
+				const cost = Math.max(1, candidateById.get(cellId)?.deltaBytes ?? 1);
+				if (estimatedBytes + cost > remainingBytes + 1e-9) return false;
+				estimatedBytes += cost;
+				return true;
+			});
+		}
+		if (orderedIds.length === 0) {
+			limited = true;
+			break;
+		}
 		const refined = refineReceiverMesh(
 			currentMesh,
-			sortedIds.map((cellId) => ({ cellId, mode: 'quad' as const })),
+			orderedIds.map((cellId) => ({ cellId, mode: 'quad' as const })),
 			{
 				maxDepth: baseMaxDepth + MAX_ADAPTIVE_DEPTH,
 				maxLiveCells,
@@ -430,22 +792,35 @@ export function selectWs6AdaptivePartition(input: {
 			},
 		);
 		if (!refined.ok) {
-			rejectedRequests.push(...sortedIds.map((cellId) => ({ cellId, reason: refined.reason })));
+			rejectedRequests.push(...orderedIds.map((cellId) => ({ cellId, reason: refined.reason })));
+			limited = true;
+			break;
+		}
+		const actualDeltaBytes = Math.max(0, refined.mesh.estimatedBytes - currentMesh.estimatedBytes);
+		if (bytesBudget !== null && actualDeltaBytes > remainingBytes + 1e-9) {
+			rejectedRequests.push(
+				...orderedIds.map((cellId) => ({ cellId, reason: 'max-bytes' })),
+			);
 			limited = true;
 			break;
 		}
 		rejectedRequests.push(...refined.rejected);
 		if (refined.rejected.length > 0) limited = true;
 		remainingWork = Math.max(0, remainingWork - refined.work);
+		if (bytesBudget !== null) remainingBytes = Math.max(0, remainingBytes - actualDeltaBytes);
 		if (refined.splitCellIds.length === 0) {
 			limited = true;
 			break;
 		}
+		if (ordered.reservedCellIds.some((cellId) => refined.splitCellIds.includes(cellId)))
+			reservedUsed = true;
 		rounds.push(Object.freeze([...refined.splitCellIds]));
 		currentMesh = refined.mesh;
 		roundsRun += 1;
 	}
 	if (rounds.length > 0) labels.add('ws6-adaptive-refined');
+	if (rounds.length > 0) labels.add('ws6-adaptive-cost-ranked');
+	if (reservedUsed) labels.add('ws6-adaptive-reserved');
 	if (limited) labels.add('ws6-adaptive-limited');
 	if (rejectedRequests.length > 0) labels.add('ws6-adaptive-rejected');
 	return {

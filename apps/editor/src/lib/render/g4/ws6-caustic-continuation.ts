@@ -1625,6 +1625,17 @@ async function runProductionSession(
 				const baseGeometryKeyForAdaptive = geometryKey;
 				const baseAnalyticGuide = activeAnalyticGuide;
 				const baseReceiverAccountedBytes = built.accountedBytes;
+				const adaptiveFreeBytes = sharedCapacity
+					? (() => {
+							const stats = sharedCapacity.stats();
+							const cpuFree = stats.limits.cpu - stats.used.cpu;
+							const unifiedFree =
+								stats.limits.unified !== undefined
+									? stats.limits.unified - (stats.used.gpu + stats.used.cpu)
+									: Number.POSITIVE_INFINITY;
+							return Math.max(0, Math.min(cpuFree, unifiedFree));
+						})()
+					: null;
 				let finalSelection: ReturnType<typeof selectWs6AdaptivePartition> | null = null;
 				let finalAttempt = 0;
 				for (let attempt = 0; attempt <= 1; attempt++) {
@@ -1762,6 +1773,7 @@ async function runProductionSession(
 						mesh: activeMesh,
 						streams,
 						maxLiveCells: budget.maxLeaves,
+						...(adaptiveFreeBytes !== null ? { maxBytes: adaptiveFreeBytes } : {}),
 					});
 					if (!selection.ok)
 						return failOpen(refuse('withheld', 'ws6-adaptive-selection-failed', selection.message));

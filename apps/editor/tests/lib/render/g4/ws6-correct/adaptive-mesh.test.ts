@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import {
 	evaluateWs6ValidationBlock,
+	orderWs6CostRankedSplits,
 	replayWs6PartitionRefinement,
 	selectWs6AdaptivePartition,
 	summarizeWs6ValidationBlockVariance,
@@ -116,6 +117,90 @@ describe('WS6 adaptive transport mesh selection', () => {
 			randomizationIds: [first.epoch.seedTuples![0]!.randomizationId],
 		};
 		expect(registry.validate(first.epoch, shared).ok).toBe(false);
+	});
+
+	it('ranks cost-weighted splits and reserves one eighth per source/caster/component group', () => {
+		const candidates = [
+			{
+				cellId: 'a-cell',
+				priority: 1,
+				deltaWork: 4,
+				deltaBytes: 100,
+				depth: 1,
+				chartKey: 'chart-a',
+				row: 0,
+				column: 0,
+			},
+			{
+				cellId: 'b-cell',
+				priority: 1,
+				deltaWork: 4,
+				deltaBytes: 100,
+				depth: 1,
+				chartKey: 'chart-a',
+				row: 0,
+				column: 1,
+			},
+			{
+				cellId: 'cheap',
+				priority: 32,
+				deltaWork: 4,
+				deltaBytes: 100,
+				depth: 1,
+				chartKey: 'chart-a',
+				row: 1,
+				column: 0,
+			},
+			{
+				cellId: 'expensive',
+				priority: 64,
+				deltaWork: 8,
+				deltaBytes: 800,
+				depth: 1,
+				chartKey: 'chart-a',
+				row: 1,
+				column: 1,
+			},
+		];
+		const anchors = [
+			{ groupKey: 'sun\u0000caster-b\u0000comp-1', cellId: 'b-cell' },
+			{ groupKey: 'sun\u0000caster-a\u0000comp-1', cellId: 'a-cell' },
+		];
+		const ranked = orderWs6CostRankedSplits({
+			candidates,
+			anchors,
+			workFree: 1000,
+			bytesFree: 10_000,
+			workBudget: 64,
+			bytesBudget: 10_000,
+		});
+		expect(ranked.reservedCellIds).toEqual(['a-cell', 'b-cell']);
+		expect(ranked.orderedCellIds.slice(0, 2)).toEqual(['a-cell', 'b-cell']);
+		expect(ranked.orderedCellIds.indexOf('cheap')).toBeLessThan(
+			ranked.orderedCellIds.indexOf('expensive'),
+		);
+		const quotaLimited = orderWs6CostRankedSplits({
+			candidates,
+			anchors,
+			workFree: 1000,
+			bytesFree: 10_000,
+			workBudget: 32,
+			bytesBudget: 10_000,
+		});
+		expect(quotaLimited.reservedCellIds).toEqual(['a-cell']);
+		expect(quotaLimited.orderedCellIds[0]).toBe('a-cell');
+		expect(quotaLimited.orderedCellIds.indexOf('cheap')).toBeLessThan(
+			quotaLimited.orderedCellIds.indexOf('b-cell'),
+		);
+		const byteLimited = orderWs6CostRankedSplits({
+			candidates,
+			anchors,
+			workFree: 1000,
+			bytesFree: 10_000,
+			workBudget: 64,
+			bytesBudget: 400,
+		});
+		expect(byteLimited.reservedCellIds).toEqual([]);
 	});
 
 	it('selects no split on uniform or empty A/B observations', () => {

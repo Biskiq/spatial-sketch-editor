@@ -2942,6 +2942,10 @@ export function buildRefinementRequestSet(
 	for (const vote of votes) {
 		const n = vote.level;
 		const childPitch = 4 * n; // 4x4 subtiles per strong box.
+		const benefit =
+			Number.isFinite(vote.priority) && vote.priority >= 0
+				? vote.priority
+				: Math.max(0, vote.G);
 		if (n * 4 > options.maxLevel) continue;
 		// Strong box itself requests its subtiles.
 		for (let j = -2; j < 6; j++) {
@@ -2954,10 +2958,10 @@ export function buildRefinementRequestSet(
 				if (targetI < 0 || targetI >= childPitch || targetJ < 0 || targetJ >= childPitch) continue;
 				const childKey = `${childPitch}:${targetI}:${targetJ}`;
 				if (reachable && !reachable.has(childKey)) continue;
-				// Give the parent box a request flag; per-subtile request priority is benefit/64.
-				propagate(childPitch, targetI, targetJ, vote.G / 64);
-				// Also propagate the strong parent box itself so its four children can be split.
-				propagate(n, vote.i, vote.j, vote.G);
+				// Per-subtile and ancestor requests carry the same benefit/64 priority.
+				propagate(childPitch, targetI, targetJ, benefit / 64);
+				// Also propagate the strong box itself so its children can be split.
+				propagate(n, vote.i, vote.j, benefit / 64);
 			}
 		}
 	}
