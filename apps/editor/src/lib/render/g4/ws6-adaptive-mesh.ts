@@ -1,0 +1,503 @@
+/**
+ * G4 Stage 6b WS6-correct · production adaptive transport mesh selection.
+ *
+ * Runs the blind independent A/B discovery contrast selector on per-root
+ * receiver observations, turns strong votes into haloed refinement requests
+ * with `buildRefinementRequestSet`, and applies the accepted quad splits
+ * through `refineReceiverMesh`. The returned ordered split rounds are an
+ * immutable replay descriptor: a continuation rebuilds the same base mesh
+ * and applies the same rounds to obtain the identical adaptive partition.
+ */
+import { encodeCanonicalTuple } from './contract';
+import {
+	clipPolygonToRect,
+	polygonArea,
+	type Point2,
+} from './chart-geometry';
+import {
+	refineReceiverMesh,
+	type ReceiverCell,
+	type ReceiverMesh,
+} from './receiver-coverage';
+import {
+	buildRefinementRequestSet,
+	selectDiscoveryVotes,
+	WS6_MAX_SUPPORT_DEPTH,
+	type DiscoveryObservation,
+	type DiscoveryVote,
+} from './receiver-support-forest';
+
+export const WS6_ADAPTIVE_FLOOR_M = 0.0009765625;
+const MAX_ADAPTIVE_DEPTH = WS6_MAX_SUPPORT_DEPTH;
+
+export type Ws6ReceiverObservation = {
+	readonly cellId: string;
+	readonly pointChart: Point2;
+	/** Nonnegative ranking scalar for this root's deposit in this cell. */
+	readonly weight: number;
+	readonly rootId: string;
+};
+
+export type Ws6DiscoveryStream = {
+	readonly sourceId: string;
+	readonly roots: number;
+	readonly a: readonly Ws6ReceiverObservation[];
+	readonly b: readonly Ws6ReceiverObservation[];
+};
+
+export type Ws6AdaptivePartitionResult =
+	| {
+			readonly ok: true;
+			readonly refined: boolean;
+			readonly mesh: ReceiverMesh;
+			readonly splitRounds: readonly (readonly string[])[];
+			readonly votes: readonly DiscoveryVote[];
+			readonly rejectedRequests: readonly { readonly cellId: string; readonly reason: string }[];
+			readonly labels: readonly string[];
+	  }
+	| { readonly ok: false; readonly reason: string; readonly message: string };
+
+function compareCodeUnits(a: string, b: string): number {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
+type ChartLayout = {
+	readonly chartKey: string;
+	readonly minU: number;
+	readonly minV: number;
+	readonly extentU: number;
+	readonly extentV: number;
+	readonly basePitchM: number;
+	readonly sideM: number;
+	readonly baseResolution: number;
+	readonly leaves: readonly ReceiverCell[];
+};
+
+function geometryBasePitch(cells: readonly ReceiverCell[]): number {
+	const pitches = cells
+		.map((cell) => Math.max(cell.bounds.uMax - cell.bounds.uMin, cell.bounds.vMax - cell.bounds.vMin))
+		.filter((value) => Number.isFinite(value) && value > 0)
+		.sort((a, b) => a - b);
+	if (pitches.length === 0) return 0;
+	return pitches[Math.floor(pitches.length / 2)]!;
+}
+
+function chartLayouts(mesh: ReceiverMesh): readonly ChartLayout[] {
+	const byChart = new Map<string, ReceiverCell[]>();
+	for (const cell of mesh.cells) {
+		if (!cell.isLeaf) continue;
+		const list = byChart.get(cell.chartKey) ?? [];
+		list.push(cell);
+		byChart.set(cell.chartKey, list);
+	}
+	const layouts: ChartLayout[] = [];
+	for (const chartKey of [...byChart.keys()].sort(compareCodeUnits)) {
+		const leaves = byChart.get(chartKey)!.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+		let minU = Number.POSITIVE_INFINITY;
+		let minV = Number.POSITIVE_INFINITY;
+		let maxU = Number.NEGATIVE_INFINITY;
+		let maxV = Number.NEGATIVE_INFINITY;
+		for (const cell of leaves) {
+			minU = Math.min(minU, cell.bounds.uMin);
+			minV = Math.min(minV, cell.bounds.vMin);
+			maxU = Math.max(maxU, cell.bounds.uMax);
+			maxV = Math.max(maxV, cell.bounds.vMax);
+		}
+		const extentU = maxU - minU;
+		const extentV = maxV - minV;
+		const basePitchM = geometryBasePitch(leaves);
+		if (!(extentU > 0) || !(extentV > 0) || !(basePitchM > 0)) continue;
+		const sideExtent = Math.max(extentU, extentV);
+		const baseResolution = Math.max(1, Math.ceil(sideExtent / basePitchM - 1e-9));
+		layouts.push({
+			chartKey,
+			minU,
+			minV,
+			extentU,
+			extentV,
+			basePitchM,
+			sideM: baseResolution * basePitchM,
+			baseResolution,
+			leaves,
+		});
+	}
+	return layouts;
+}
+
+function probeLevels(layout: ChartLayout, floorM: number): readonly number[] {
+	const maxLevel = Math.min(
+		layout.baseResolution * 2 ** MAX_ADAPTIVE_DEPTH,
+		Math.max(
+			layout.baseResolution,
+			Math.floor(layout.sideM / (8 * Math.max(floorM, 1e-9))),
+		),
+	);
+	const levels: number[] = [];
+	for (let level = layout.baseResolution; level <= maxLevel; level *= 2) {
+		levels.push(level);
+		if (level > maxLevel / 2) break;
+	}
+	return levels;
+}
+
+function cellChildFractions(cell: ReceiverCell): readonly number[] {
+	const bounds = cell.bounds;
+	const uMid = (bounds.uMin + bounds.uMax) / 2;
+	const vMid = (bounds.vMin + bounds.vMax) / 2;
+	const quadrants = [
+		{ uMin: bounds.uMin, uMax: uMid, vMin: bounds.vMin, vMax: vMid },
+		{ uMin: uMid, uMax: bounds.uMax, vMin: bounds.vMin, vMax: vMid },
+		{ uMin: bounds.uMin, uMax: uMid, vMin: vMid, vMax: bounds.vMax },
+		{ uMin: uMid, uMax: bounds.uMax, vMin: vMid, vMax: bounds.vMax },
+	];
+	const areas = quadrants.map((rect) => {
+		const clipped = clipPolygonToRect(cell.polygon, rect);
+		return clipped.length >= 3 ? Math.max(0, polygonArea(clipped)) : 0;
+	});
+	const total = areas.reduce((sum, value) => sum + value, 0);
+	if (!(total > 0)) return [0.25, 0.25, 0.25, 0.25];
+	return areas.map((value) => value / total);
+}
+
+function localObservations(
+	observations: readonly Ws6ReceiverObservation[],
+	layout: ChartLayout,
+	leafIds: ReadonlySet<string>,
+): readonly DiscoveryObservation[] {
+	const out: DiscoveryObservation[] = [];
+	for (const observation of observations) {
+		if (!leafIds.has(observation.cellId)) continue;
+		if (
+			!Number.isFinite(observation.pointChart[0]) ||
+			!Number.isFinite(observation.pointChart[1]) ||
+			!Number.isFinite(observation.weight) ||
+			!(observation.weight > 0)
+		)
+			continue;
+		const u = observation.pointChart[0] - layout.minU;
+		const v = observation.pointChart[1] - layout.minV;
+		if (u < 0 || u >= layout.sideM || v < 0 || v >= layout.sideM) continue;
+		out.push({ u, v, weight: observation.weight, rootId: observation.rootId });
+	}
+	return out;
+}
+
+function observationMeanScale(observations: readonly DiscoveryObservation[], roots: number): number {
+	if (!(roots > 0) || observations.length === 0) return 0;
+	let sum = 0;
+	for (const observation of observations) sum += Math.abs(observation.weight);
+	return sum / roots;
+}
+
+type MergedVote = DiscoveryVote & { readonly chartKey: string; readonly chartSideM: number };
+
+function mergeVotes(
+	target: Map<string, MergedVote>,
+	chartKey: string,
+	chartSideM: number,
+	votes: readonly DiscoveryVote[],
+): void {
+	for (const vote of votes) {
+		const key = encodeCanonicalTuple([chartKey, vote.level, vote.i, vote.j]);
+		const existing = target.get(key);
+		if (existing && existing.priority >= vote.priority) continue;
+		target.set(key, { ...vote, chartKey, chartSideM });
+	}
+}
+
+/**
+ * Select and apply the adaptive partition. The blind A/B streams are already
+ * independent of production measurement; no production estimate enters.
+ */
+export function selectWs6AdaptivePartition(input: {
+	readonly mesh: ReceiverMesh;
+	readonly streams: readonly Ws6DiscoveryStream[];
+	readonly floorM?: number;
+	readonly maxLiveCells?: number;
+	readonly maxWork?: number;
+}): Ws6AdaptivePartitionResult {
+	const { mesh } = input;
+	const floorM = input.floorM ?? WS6_ADAPTIVE_FLOOR_M;
+	if (!(Number.isFinite(floorM) && floorM > 0))
+		return { ok: false, reason: 'invalid-floor', message: 'WS6 adaptive discovery floor must be positive.' };
+	const layouts = chartLayouts(mesh);
+	const layoutByKey = new Map(layouts.map((layout) => [layout.chartKey, layout] as const));
+	const votesByKey = new Map<string, MergedVote>();
+	const levelsByChart = new Map<string, readonly number[]>();
+	for (const layout of layouts) {
+		const levels = probeLevels(layout, floorM);
+		levelsByChart.set(layout.chartKey, levels);
+		const leafIdSet = new Set(layout.leaves.map((cell) => cell.cellId));
+		const fractionByBounds = new Map<string, readonly number[]>();
+		for (const cell of layout.leaves) {
+			const boundsKey = encodeCanonicalTuple([
+				cell.bounds.uMin.toPrecision(15),
+				cell.bounds.uMax.toPrecision(15),
+				cell.bounds.vMin.toPrecision(15),
+				cell.bounds.vMax.toPrecision(15),
+			]);
+			fractionByBounds.set(boundsKey, cellChildFractions(cell));
+		}
+		const cellFractionsAt = (
+			uMin: number,
+			uMax: number,
+			vMin: number,
+			vMax: number,
+		): readonly number[] | null => {
+			const key = encodeCanonicalTuple([
+				uMin.toPrecision(15),
+				uMax.toPrecision(15),
+				vMin.toPrecision(15),
+				vMax.toPrecision(15),
+			]);
+			return fractionByBounds.get(key) ?? null;
+		};
+		for (const stream of input.streams) {
+			if (!stream || typeof stream.sourceId !== 'string' || !(stream.roots > 0)) continue;
+			const streamA = localObservations(stream.a, layout, leafIdSet);
+			const streamB = localObservations(stream.b, layout, leafIdSet);
+			if (streamA.length === 0 || streamB.length === 0) continue;
+			const zA = observationMeanScale(streamA, stream.roots);
+			const zB = observationMeanScale(streamB, stream.roots);
+			const z = Math.max(1e-300, (zA + zB) / 2);
+			const childFractions = (box: { readonly level: number; readonly i: number; readonly j: number }) => {
+				const pitch = layout.sideM / box.level;
+				const uMin = layout.minU + box.i * pitch;
+				const vMin = layout.minV + box.j * pitch;
+				const fractions = cellFractionsAt(uMin, uMin + pitch, vMin, vMin + pitch);
+				return fractions ?? [0.25, 0.25, 0.25, 0.25];
+			};
+			const votes = selectDiscoveryVotes({
+				sideM: layout.sideM,
+				baseResolution: layout.baseResolution,
+				probeLevels: levels,
+				streamsA: streamA,
+				streamsB: streamB,
+				rootsA: stream.roots,
+				rootsB: stream.roots,
+				childFractions,
+			});
+			const normalized = votes.map((vote) =>
+				Object.freeze({
+					...vote,
+					priority: vote.G / (z * z),
+				}),
+			);
+			mergeVotes(votesByKey, layout.chartKey, layout.sideM, normalized);
+		}
+	}
+
+	let currentMesh = mesh;
+	const rounds: (readonly string[])[] = [];
+	const rejectedRequests: { readonly cellId: string; readonly reason: string }[] = [];
+	const labels = new Set<string>(['ws6-discovery-ab']);
+	const votes = [...votesByKey.values()].sort(
+		(a, b) =>
+			b.priority - a.priority ||
+			compareCodeUnits(a.chartKey, b.chartKey) ||
+			a.level - b.level ||
+			a.i - b.i ||
+			a.j - b.j,
+	);
+	labels.add(votes.length > 0 ? 'ws6-discovery-vote' : 'ws6-discovery-no-vote');
+	const maxLiveCells = input.maxLiveCells ?? Math.max(mesh.leafCount * 4, 4096);
+	let remainingWork = input.maxWork ?? Math.max(64_000, mesh.leafCount * 4);
+	let limited = false;
+
+	const votesByChart = new Map<string, DiscoveryVote[]>();
+	for (const vote of votes) {
+		const list = votesByChart.get(vote.chartKey) ?? [];
+		list.push({
+			level: vote.level,
+			i: vote.i,
+			j: vote.j,
+			areaM2: vote.areaM2,
+			e: vote.e,
+			J: vote.J,
+			G: vote.G,
+			priority: vote.priority,
+		});
+		votesByChart.set(vote.chartKey, list);
+	}
+	type Request = {
+		readonly chartKey: string;
+		readonly level: number;
+		readonly i: number;
+		readonly j: number;
+		readonly priority: number;
+	};
+	const requests: Request[] = [];
+	for (const chartKey of [...votesByChart.keys()].sort(compareCodeUnits)) {
+		const layout = layoutByKey.get(chartKey)!;
+		const chartVotes = votesByChart.get(chartKey)!;
+		const levels = levelsByChart.get(chartKey) ?? [layout.baseResolution];
+		const maxLevel = Math.max(levels[levels.length - 1] ?? layout.baseResolution, ...chartVotes.map((v) => v.level * 4));
+		const built = buildRefinementRequestSet(chartVotes, {
+			baseResolution: layout.baseResolution,
+			maxLevel,
+		});
+		for (const request of built)
+			requests.push({
+				chartKey,
+				level: request.level,
+				i: request.i,
+				j: request.j,
+				priority: request.priority,
+			});
+	}
+	requests.sort(
+		(a, b) =>
+			b.priority - a.priority ||
+			compareCodeUnits(a.chartKey, b.chartKey) ||
+			a.level - b.level ||
+			a.j - b.j ||
+			a.i - b.i,
+	);
+	if (requests.length > 2048) {
+		requests.length = 2048;
+		limited = true;
+	}
+
+	const baseMaxDepth = mesh.maxDepth;
+	let roundsRun = 0;
+	while (requests.length > 0 && roundsRun < MAX_ADAPTIVE_DEPTH + 2) {
+		const leaves = currentMesh.cells.filter((cell) => cell.isLeaf);
+		const leavesByChart = new Map<string, ReceiverCell[]>();
+		for (const leaf of leaves) {
+			const list = leavesByChart.get(leaf.chartKey) ?? [];
+			list.push(leaf);
+			leavesByChart.set(leaf.chartKey, list);
+		}
+		const toSplit = new Set<string>();
+		let stillNeeded = false;
+		for (const request of requests) {
+			const layout = layoutByKey.get(request.chartKey);
+			if (!layout) continue;
+			const pitch = layout.sideM / request.level;
+			const uMin = layout.minU + request.i * pitch;
+			const vMin = layout.minV + request.j * pitch;
+			const uMax = uMin + pitch;
+			const vMax = vMin + pitch;
+			let anyNeedsSplit = false;
+			for (const cell of leavesByChart.get(request.chartKey) ?? []) {
+				const overlap =
+					cell.bounds.uMax > uMin &&
+					cell.bounds.uMin < uMax &&
+					cell.bounds.vMax > vMin &&
+					cell.bounds.vMin < vMax;
+				if (!overlap) continue;
+				const cellPitch = Math.max(
+					cell.bounds.uMax - cell.bounds.uMin,
+					cell.bounds.vMax - cell.bounds.vMin,
+				);
+				if (cellPitch > pitch * (1 + 1e-9)) {
+					anyNeedsSplit = true;
+					if (cell.depth - baseMaxDepth < MAX_ADAPTIVE_DEPTH) toSplit.add(cell.cellId);
+					else limited = true;
+				}
+			}
+			if (anyNeedsSplit) stillNeeded = true;
+		}
+		if (toSplit.size === 0) {
+			if (stillNeeded) limited = true;
+			break;
+		}
+		const sortedIds = [...toSplit].sort(compareCodeUnits);
+		const refined = refineReceiverMesh(
+			currentMesh,
+			sortedIds.map((cellId) => ({ cellId, mode: 'quad' as const })),
+			{
+				maxDepth: baseMaxDepth + MAX_ADAPTIVE_DEPTH,
+				maxLiveCells,
+				maxWork: remainingWork,
+			},
+		);
+		if (!refined.ok) {
+			rejectedRequests.push(...sortedIds.map((cellId) => ({ cellId, reason: refined.reason })));
+			limited = true;
+			break;
+		}
+		rejectedRequests.push(...refined.rejected);
+		if (refined.rejected.length > 0) limited = true;
+		remainingWork = Math.max(0, remainingWork - refined.work);
+		if (refined.splitCellIds.length === 0) {
+			limited = true;
+			break;
+		}
+		rounds.push(Object.freeze([...refined.splitCellIds]));
+		currentMesh = refined.mesh;
+		roundsRun += 1;
+	}
+	if (rounds.length > 0) labels.add('ws6-adaptive-refined');
+	if (limited) labels.add('ws6-adaptive-limited');
+	if (rejectedRequests.length > 0) labels.add('ws6-adaptive-rejected');
+	return {
+		ok: true,
+		refined: rounds.length > 0,
+		mesh: currentMesh,
+		splitRounds: Object.freeze(rounds.map((round) => Object.freeze([...round]))),
+		votes: Object.freeze(votes.map((vote) => Object.freeze({ ...vote }))),
+		rejectedRequests: Object.freeze(rejectedRequests.map((entry) => Object.freeze({ ...entry }))),
+		labels: Object.freeze([...labels].sort(compareCodeUnits)),
+	};
+}
+
+/**
+ * Replay an ordered split-round descriptor onto a freshly built base mesh.
+ * Every requested cell must still be a leaf in the expected round.
+ */
+export function replayWs6PartitionRefinement(
+	baseMesh: ReceiverMesh,
+	splitRounds: readonly (readonly string[])[],
+	options: { readonly maxLiveCells?: number; readonly maxWork?: number } = {},
+): Ws6AdaptivePartitionResult {
+	let currentMesh = baseMesh;
+	const rounds: (readonly string[])[] = [];
+	let remainingWork = options.maxWork ?? Number.MAX_SAFE_INTEGER;
+	for (const round of splitRounds) {
+		if (round.length === 0)
+			return { ok: false, reason: 'empty-split-round', message: 'Partition replay round is empty.' };
+		const leafIds = new Set(currentMesh.cells.filter((cell) => cell.isLeaf).map((cell) => cell.cellId));
+		for (const cellId of round) {
+			if (!leafIds.has(cellId))
+				return {
+					ok: false,
+					reason: 'split-cell-not-leaf',
+					message: `Partition replay expects leaf ${cellId} but it is not a current leaf.`,
+				};
+		}
+		const refined = refineReceiverMesh(
+			currentMesh,
+			round.map((cellId) => ({ cellId, mode: 'quad' as const })),
+			{
+				maxDepth: baseMesh.maxDepth + MAX_ADAPTIVE_DEPTH,
+				maxLiveCells: options.maxLiveCells ?? Math.max(currentMesh.leafCount * 4, 4096),
+				maxWork: remainingWork,
+			},
+		);
+		if (!refined.ok)
+			return { ok: false, reason: refined.reason, message: refined.message };
+		if (refined.rejected.length > 0 || refined.splitCellIds.length === 0)
+			return {
+				ok: false,
+				reason: 'split-round-rejected',
+				message: `Partition replay round was rejected: ${refined.rejected.map((r) => `${r.cellId}:${r.reason}`).join(',')}`,
+			};
+		remainingWork = Math.max(0, remainingWork - refined.work);
+		rounds.push(Object.freeze([...refined.splitCellIds]));
+		currentMesh = refined.mesh;
+	}
+	return {
+		ok: true,
+		refined: rounds.length > 0,
+		mesh: currentMesh,
+		splitRounds: Object.freeze(rounds),
+		votes: Object.freeze([]),
+		rejectedRequests: Object.freeze([]),
+		labels: Object.freeze(
+			rounds.length > 0
+				? ['ws6-adaptive-replayed', 'ws6-adaptive-replay']
+				: ['ws6-discovery-no-vote'],
+		),
+	};
+}

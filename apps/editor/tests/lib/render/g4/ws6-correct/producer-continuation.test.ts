@@ -355,7 +355,26 @@ describe('WS6 producer single continuation', () => {
 	it('retains a continuation final seal for gain-only relight reuse', async () => {
 		const fixture = await settled();
 		const budget = { replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.5, maxLeaves: 2048 } as const;
-		const plan = tinyPlan(2, 256, 1);
+		const plan = {
+			...tinyPlan(2, 256, 1),
+			partitionRefinement: {
+				baseCellSizeM: 0.5,
+				splitRounds: [
+					[
+						'v1-cell-26', 'v1-cell-27', 'v1-cell-30', 'v1-cell-44', 'v1-cell-45', 'v1-cell-48',
+						'v1-cell-49', 'v1-cell-50', 'v1-cell-53', 'v1-cell-54', 'v1-cell-55', 'v1-cell-56',
+					],
+					[
+						'v1-cell-26:q0', 'v1-cell-26:q1', 'v1-cell-27:q0', 'v1-cell-30:q0', 'v1-cell-30:q2',
+						'v1-cell-44:q1', 'v1-cell-45:q0', 'v1-cell-45:q1', 'v1-cell-48:q1', 'v1-cell-48:q3',
+						'v1-cell-49:q0', 'v1-cell-49:q1', 'v1-cell-49:q2', 'v1-cell-49:q3', 'v1-cell-50:q0',
+						'v1-cell-50:q1', 'v1-cell-50:q2', 'v1-cell-50:q3', 'v1-cell-53:q3', 'v1-cell-54:q2',
+						'v1-cell-54:q3', 'v1-cell-55:q2', 'v1-cell-55:q3', 'v1-cell-56:q2',
+					],
+				],
+				partitionGeneration: 'g4-receiver-partition/v1:36878e2410341738',
+			},
+		} as Ws6ProductionPlan;
 		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });
 		const store = createCausticRelightableStore(capacity);
 		try {
@@ -382,6 +401,8 @@ describe('WS6 producer single continuation', () => {
 			});
 			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 			expect(outcome.report.labels).toContain('relight-retained');
+			expect(outcome.report.labels).toContain('ws6-adaptive-replayed');
+			expect(outcome.report.lifecycle.receiverGeometryKey).toContain('g4-ws6-adaptive-geometry/v1');
 			expect(outcome.report.lifecycle.relight.outcome).toBe('retained');
 			expect(store.stats()).toMatchObject({ entries: 1, stores: 1, hits: 0 });
 
@@ -406,6 +427,8 @@ describe('WS6 producer single continuation', () => {
 			);
 			if (relit.status !== 'published') throw new Error(JSON.stringify(relit));
 			expect(relit.report.labels).toContain('relight-reused');
+			expect(relit.report.labels).toContain('ws6-adaptive-replayed');
+			expect(relit.report.lifecycle.receiverGeometryKey).toContain('g4-ws6-adaptive-geometry/v1');
 			expect(relit.report.roots).toBe(0);
 			expect(relit.report.lifecycle.relight.mode).toBe('recombined');
 			expect(relit.report.lifecycle.relight.gains).toEqual({ sun: 2 });

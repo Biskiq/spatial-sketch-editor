@@ -2282,6 +2282,25 @@ function splitCell(
 	return { children, areaReconciliationErrorM2 };
 }
 
+function refinedPartitionGeneration(parent: string, splitIds: readonly string[]): string {
+	let ha = 0x811c9dc5;
+	let hb = 0x9e3779b9;
+	const feed = (value: string): void => {
+		for (let i = 0; i < value.length; i++) {
+			const code = value.charCodeAt(i);
+			ha = Math.imul(ha ^ code, 0x01000193) >>> 0;
+			hb = Math.imul(hb ^ code, 0x85ebca6b) >>> 0;
+		}
+	};
+	feed(parent);
+	feed('\u0000');
+	for (const id of splitIds) {
+		feed(id);
+		feed('\u0000');
+	}
+	return `g4-receiver-partition/v1:${ha.toString(16).padStart(8, '0')}${hb.toString(16).padStart(8, '0')}`;
+}
+
 export function refineReceiverMesh(
 	mesh: ReceiverMesh,
 	requests: readonly ReceiverRefineRequest[],
@@ -2407,10 +2426,11 @@ export function refineReceiverMesh(
 	const allCells = [...cellsById.values()];
 	// Deterministic cell order: insertion order by cellId.
 	allCells.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
+	const nextPartitionGeneration = refinedPartitionGeneration(mesh.partitionGeneration, splitIds);
 	const newMesh = buildMeshFromCells(
 		allCells,
 		{
-			partitionGeneration: mesh.partitionGeneration,
+			partitionGeneration: nextPartitionGeneration,
 			coverageRevision: mesh.coverageRevision,
 			contactRevision: mesh.contactRevision,
 			excludedLeafIds: mesh.excludedLeafIds,

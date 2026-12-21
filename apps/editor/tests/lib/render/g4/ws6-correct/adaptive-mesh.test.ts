@@ -1,0 +1,276 @@
+/** WS6-correct production adaptive transport mesh selection and replay. */
+import { describe, expect, it } from 'vitest';
+import { createReceiverMesh } from '$lib/render/g4/receiver-coverage';
+import {
+	replayWs6PartitionRefinement,
+	selectWs6AdaptivePartition,
+	type Ws6ReceiverObservation,
+} from '$lib/render/g4/ws6-adaptive-mesh';
+import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import {
+	allocateCausticProductionPlan,
+	openCausticContinuation,
+} from '$lib/render/g4/ws6-caustic-continuation';
+import { mirrorScene } from '../stage-6a-fixtures';
+
+function squareMesh() {
+	const cell = {
+		leaf: {
+			leafId: 'base',
+			domainKey: 'v1-domain:test',
+			occurrencePath: 'occ/a',
+			meshRevision: '1',
+			side: 'front' as const,
+			component: 'v1-comp:occ/a:front:p1',
+			chart: { kind: 's1-chart' as const, chartId: 'chart-a' },
+			bounds: { uMin: 0, uMax: 1, vMin: 0, vMax: 1 },
+			geometricAreaM2: 1,
+			coveredAreaM2: 1,
+			supportErrorM2: 0,
+			coverageStatus: 'supported' as const,
+		},
+		barrierGroup: 'barrier-a',
+	};
+	const built = createReceiverMesh({
+		partitionGeneration: 'test-part/v1',
+		coverageRevision: 'cov-1',
+		contactRevision: 'contact-1',
+		cells: [cell],
+	});
+	if (!built.ok) throw new Error(built.message);
+	return built.mesh;
+}
+
+function stream(cellId: string, point: [number, number], roots: number): Ws6ReceiverObservation[] {
+	const observations: Ws6ReceiverObservation[] = [];
+	for (let i = 0; i < roots; i++)
+		observations.push({
+			cellId,
+			pointChart: point,
+			weight: 1,
+			rootId: `root-${i}`,
+		});
+	return observations;
+}
+
+describe('WS6 adaptive transport mesh selection', () => {
+	it('selects no split on uniform or empty A/B observations', () => {
+		const mesh = squareMesh();
+		const empty = selectWs6AdaptivePartition({
+			mesh,
+			streams: [{ sourceId: 'sun', roots: 256, a: [], b: [] }],
+		});
+		expect(empty.ok).toBe(true);
+		if (!empty.ok) return;
+		expect(empty.refined).toBe(false);
+		expect(empty.mesh).toBe(mesh);
+		expect(empty.labels).toContain('ws6-discovery-ab');
+		expect(empty.labels).toContain('ws6-discovery-no-vote');
+
+		const uniformObservations = (prefix: string): Ws6ReceiverObservation[] => {
+			const observations: Ws6ReceiverObservation[] = [];
+			for (let row = 0; row < 8; row++)
+				for (let column = 0; column < 16; column++)
+					observations.push({
+						cellId: 'base',
+						pointChart: [(column + 0.5) / 16, (row + 0.5) / 8],
+						weight: 1,
+						rootId: `${prefix}-${row}-${column}`,
+					});
+			return observations;
+		};
+		// Uniform 128-root coverage gives J = 0 at base and ESS < 64 finer.
+		const symmetric = selectWs6AdaptivePartition({
+			mesh,
+			streams: [
+				{
+					sourceId: 'sun',
+					roots: 128,
+					a: uniformObservations('a'),
+					b: uniformObservations('b'),
+				},
+			],
+		});
+		expect(symmetric.ok).toBe(true);
+		if (!symmetric.ok) return;
+		expect(symmetric.refined).toBe(false);
+	});
+
+	it('refines a strong independent A/B quadrant vote, replays identically and binds plan identity', () => {
+		const mesh = squareMesh();
+		const a = stream('base', [0.25, 0.25], 96);
+		const b = stream('base', [0.25, 0.25], 96);
+		const selected = selectWs6AdaptivePartition({
+			mesh,
+			streams: [{ sourceId: 'sun', roots: 128, a, b }],
+			floorM: 0.0009765625,
+			maxLiveCells: 64,
+			maxWork: 1000,
+		});
+		expect(selected.ok).toBe(true);
+		if (!selected.ok) return;
+		expect(selected.refined).toBe(true);
+		expect(selected.votes.length).toBeGreaterThan(0);
+		expect(selected.splitRounds.length).toBeGreaterThan(0);
+		expect(selected.mesh.partitionGeneration).not.toBe(mesh.partitionGeneration);
+		expect(selected.labels).toContain('ws6-discovery-vote');
+		expect(selected.labels).toContain('ws6-adaptive-refined');
+		const leafIds = selected.mesh.cells.filter((cell) => cell.isLeaf).map((cell) => cell.cellId);
+		expect(leafIds.some((id) => id.includes(':q0'))).toBe(true);
+		expect(leafIds.length).toBeGreaterThan(mesh.leafCount);
+
+		const replayed = replayWs6PartitionRefinement(mesh, selected.splitRounds, { maxLiveCells: 64 });
+		expect(replayed.ok).toBe(true);
+		if (!replayed.ok) return;
+		expect(replayed.mesh.partitionGeneration).toBe(selected.mesh.partitionGeneration);
+		expect(replayed.mesh.leafIds).toEqual(selected.mesh.leafIds);
+		expect(replayed.mesh.areaErrorM2).toBe(selected.mesh.areaErrorM2);
+
+		const plan = createWs6ProductionPlan({
+			sources: [{ sourceId: 'sun', targetRoots: 32768, exponent: 0 }],
+			partitionRefinement: {
+				baseCellSizeM: 1,
+				splitRounds: selected.splitRounds,
+				partitionGeneration: selected.mesh.partitionGeneration,
+			},
+		});
+		expect(plan.ok).toBe(true);
+		if (!plan.ok) return;
+		expect(plan.plan.partitionRefinement).toMatchObject({
+			baseCellSizeM: 1,
+			partitionGeneration: selected.mesh.partitionGeneration,
+		});
+		const basePlan = createWs6ProductionPlan({
+			sources: [{ sourceId: 'sun', targetRoots: 32768, exponent: 0 }],
+		});
+		expect(basePlan.ok).toBe(true);
+		if (basePlan.ok) expect(plan.plan.planKey).not.toBe(basePlan.plan.planKey);
+	});
+
+	it('respects the live-cell cap and reports a limited adaptive decision', () => {
+		const mesh = squareMesh();
+		const selected = selectWs6AdaptivePartition({
+			mesh,
+			streams: [{ sourceId: 'sun', roots: 128, a: stream('base', [0.25, 0.25], 96), b: stream('base', [0.25, 0.25], 96) }],
+			maxLiveCells: 1,
+		});
+		expect(selected.ok).toBe(true);
+		if (!selected.ok) return;
+		expect(selected.refined).toBe(false);
+		expect(selected.labels).toContain('ws6-adaptive-limited');
+		expect(selected.labels).toContain('ws6-adaptive-rejected');
+	});
+
+	it('schedules blind A/B refinement in canonical allocation and replays it into a continuation', async () => {
+		const fixture = await mirrorScene();
+		const d1 = await fixture.host.run(1, fixture.epoch(), fixture.d1Job());
+		expect(d1.status).toBe('published');
+		const allocation = await allocateCausticProductionPlan({
+			scene: fixture.world.scene,
+			d1: fixture.host,
+			id: 2,
+			epoch: fixture.epoch(),
+			job: fixture.causticJob({
+				replicates: 8,
+				rootsPerReplicate: 4096,
+				cellSizeM: 0.5,
+				maxLeaves: 2048,
+			}),
+			stopped: () => false,
+			observers: {},
+		});
+		expect(allocation.ok, allocation.ok ? '' : allocation.outcome.reason).toBe(true);
+		if (!allocation.ok) return;
+		expect(allocation.labels).toContain('ws6-discovery-ab');
+		expect(allocation.labels).toContain('ws6-adaptive-refined');
+		const refinement = allocation.plan.partitionRefinement;
+		expect(refinement).toBeDefined();
+		if (!refinement) return;
+		expect(refinement.splitRounds.length).toBeGreaterThan(0);
+		const plan = {
+			contract: 'g4-ws6-production-plan/v1',
+			planKey: 'adaptive-replay-plan',
+			replicateCount: 2,
+			sources: [
+				{
+					sourceId: 'sun',
+					targetRoots: 512,
+					targetPerReplicate: 256,
+					exponent: 0,
+					sparse: false,
+					unresolvedFlags: [],
+					planReasons: [],
+					milestones: [
+						{
+							sourceId: 'sun',
+							step: 0,
+							cumulativeRootsTotal: 512,
+							cumulativePerReplicate: 256,
+							appendTotal: 512,
+							appendPerReplicate: 256,
+						},
+					],
+				},
+			],
+			milestones: [
+				{
+					step: 0,
+					sources: [
+						{
+							sourceId: 'sun',
+							step: 0,
+							cumulativeRootsTotal: 512,
+							cumulativePerReplicate: 256,
+							appendTotal: 512,
+							appendPerReplicate: 256,
+						},
+					],
+					ranges: [0, 1].map((replicateIndex) => ({
+						sourceId: 'sun',
+						replicateIndex,
+						firstOrdinal: 0,
+						count: 256,
+					})),
+				},
+			],
+			unresolvedFlags: [],
+			planReasons: [],
+			deterministicZeroSources: [],
+			partitionRefinement: refinement,
+		} as unknown as Ws6ProductionPlan;
+		const opened = await openCausticContinuation({
+			scene: fixture.world.scene,
+			d1: fixture.host,
+			id: 3,
+			epoch: fixture.epoch(),
+			job: fixture.causticJob({
+				replicates: 2,
+				rootsPerReplicate: 256,
+				cellSizeM: 0.5,
+				maxLeaves: 2048,
+			}),
+			stopped: () => false,
+			continuationId: 'cont-adaptive-replay',
+			plan,
+			physicalKey: 'p-adaptive-replay',
+			realizationKey: 'r-adaptive-replay',
+			epochKey: `${fixture.epoch().project}:${fixture.epoch().source}:${fixture.epoch().assets}:${fixture.epoch().acceptance}`,
+			captureKey: 'c-adaptive-replay',
+		});
+		if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
+		try {
+			const outcome = await opened.continuation.runStep({
+				step: 0,
+				ranges: plan.milestones[0]!.ranges,
+				finalSeal: true,
+			});
+			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+			expect(outcome.report.labels).toContain('ws6-adaptive-replayed');
+			expect(outcome.report.lifecycle.receiverGeometryKey).toContain(
+				'g4-ws6-adaptive-geometry/v1',
+			);
+		} finally {
+			opened.continuation.release('done');
+		}
+	}, 120_000);
+});

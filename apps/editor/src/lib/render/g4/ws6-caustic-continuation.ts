@@ -66,7 +66,7 @@ import {
 	deriveForwardProducerRecipe,
 	type ForwardTransportContext,
 } from './forward-surface-address';
-import { traceForwardRoot } from './forward-transport';
+import { traceForwardRoot, validateForwardProducerBinding } from './forward-transport';
 import { createRawMeasureStore } from './measure-store';
 import type {
 	OrderedReplayBlockInput,
@@ -90,6 +90,12 @@ import {
 	type V1ReceiverGeometryResult,
 } from './receiver-v1-geometry';
 import type { SamplingPlan } from './sampling-plan';
+import { encodeCanonicalTuple } from './contract';
+import {
+	replayWs6PartitionRefinement,
+	selectWs6AdaptivePartition,
+	type Ws6ReceiverObservation,
+} from './ws6-adaptive-mesh';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
 import { basisLayoutKey } from './units';
 import {
@@ -115,6 +121,7 @@ import {
 	WS6_REPLICATE_COUNT,
 	WS6_TARGET_CAP_ROOTS,
 	type Ws6MilestoneRange,
+	type Ws6PartitionRefinement,
 	type Ws6ProductionPlan,
 } from './ws6-allocation';
 import {
@@ -585,6 +592,8 @@ async function runProductionSession(
 	if (!scene.current(epoch)) return { ok: false, outcome: cancelled() };
 	if (halted()) return { ok: false, outcome: cancelled() };
 	geometryCache.invalidateStaleEpoch(key);
+	let plannedPartition =
+		kind === 'continuation' ? plan?.partitionRefinement : undefined;
 	const shading = new Map(job.shading);
 	const patchSizeM = job.options.patch ?? 0.5;
 	const snapshot: AcceptedSnapshot = buildProducerSnapshot(scene, epoch, job.revision);
@@ -594,10 +603,11 @@ async function runProductionSession(
 		epoch: key,
 		sceneDigest,
 		patchSizeM,
-		cellSizeM: budget.cellSizeM,
+		cellSizeM: plannedPartition?.baseCellSizeM ?? budget.cellSizeM,
 		maxLeaves: budget.maxLeaves,
 	};
-	const requestedGeometryKey = receiverGeometryKey(geometryDependencies);
+	const baseGeometryKey = receiverGeometryKey(geometryDependencies);
+	const requestedGeometryKey = baseGeometryKey;
 
 	// 1 · Admission.
 	const scan = scanCausticCasters(scene, shading);
@@ -623,6 +633,7 @@ async function runProductionSession(
 		relightContext = buildRelightTransportContext({
 			epochKey: key,
 			geometryKey: requestedGeometryKey,
+			...(plannedPartition ? { partitionRefinement: plannedPartition } : {}),
 			route,
 			shading,
 			fog: job.sources.fog,
@@ -726,6 +737,8 @@ async function runProductionSession(
 				relightEntry = lookup.entry;
 				relightGains = { ...lookup.gains };
 				relightPinned = true;
+				if (!plannedPartition && relightEntry.partitionRefinement)
+					plannedPartition = relightEntry.partitionRefinement;
 				sourceIds = [...relightEntry.orderedSourceIds];
 				labels.add('relight-reused');
 				if (relightEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
@@ -774,6 +787,9 @@ async function runProductionSession(
 					})),
 					replicateCount: WS6_REPLICATE_COUNT,
 					unresolvedFlags: [],
+					...(entry.partitionRefinement
+						? { partitionRefinement: entry.partitionRefinement }
+						: {}),
 				});
 				if (created.ok) {
 					const capped = targetRoots < retainedTotalRoots;
@@ -939,7 +955,8 @@ async function runProductionSession(
 			cellSizeM = cached.resolvedCellSizeM;
 			if (cached.coarsened) labels.add('receiver-coarsened');
 		} else {
-			for (let size = budget.cellSizeM; size <= patchSizeM * (1 + 1e-9); size *= 2) {
+			const startCellSize = plannedPartition?.baseCellSizeM ?? budget.cellSizeM;
+			for (let size = startCellSize; size <= patchSizeM * (1 + 1e-9); size *= 2) {
 				sliceClock.beginUnit('receiver-geometry');
 				const attempt = await buildV1ReceiverGeometryCooperative(
 					{
@@ -975,12 +992,50 @@ async function runProductionSession(
 		if (!built) return failOpen(refuse('withheld', 'receiver-leaf-budget-exceeded'));
 		await yieldTask();
 		if (halted()) return failOpen(cancelled());
-		const { mesh, patchBindings, leafPatchKeys } = built;
+		let activeMesh: ReceiverMesh = built.mesh;
+		let activePatchBindings: readonly V1PatchChartBinding[] = built.patchBindings;
+		let activeLeafPatchKeys: Readonly<Record<string, string>> = built.leafPatchKeys;
+		let adaptiveRefinement: Ws6PartitionRefinement | undefined;
+		if (plannedPartition) {
+			const replayed = replayWs6PartitionRefinement(
+				activeMesh,
+				plannedPartition.splitRounds,
+				{ maxLiveCells: budget.maxLeaves },
+			);
+			if (!replayed.ok || !replayed.refined)
+				return failOpen(
+					refuse(
+						'withheld',
+						'ws6-continuation-partition-mismatch',
+						!replayed.ok ? replayed.message : 'replay produced no refinement',
+					),
+				);
+			if (replayed.mesh.partitionGeneration !== plannedPartition.partitionGeneration)
+				return failOpen(
+					refuse(
+						'withheld',
+						'ws6-continuation-partition-mismatch',
+						`partition generation ${replayed.mesh.partitionGeneration} != planned ${plannedPartition.partitionGeneration}`,
+					),
+				);
+			activeMesh = replayed.mesh;
+			for (const label of replayed.labels) labels.add(label);
+			adaptiveRefinement = plannedPartition;
+			geometryKey = encodeCanonicalTuple([
+				'g4-ws6-adaptive-geometry/v1',
+				baseGeometryKey,
+				plannedPartition.splitRounds,
+				plannedPartition.partitionGeneration,
+			]);
+			labels.add('ws6-adaptive-replay');
+		}
 		geometryCache.pin(true);
-		const receiverMeshBytes = mesh.estimatedBytes;
+		const receiverMeshBytes = activeMesh.estimatedBytes;
 		const receiverWrapperBytes = built.wrapperAccountedBytes;
-		const receiverAccountedBytes = built.accountedBytes;
-		const leaves = mesh.cells.filter((cell) => cell.isLeaf);
+		let receiverAccountedBytes = built.accountedBytes;
+		if (adaptiveRefinement)
+			receiverAccountedBytes += Math.max(0, activeMesh.estimatedBytes - built.mesh.estimatedBytes);
+		const leaves = activeMesh.cells.filter((cell) => cell.isLeaf);
 		if (timelineLease && sharedCapacity) {
 			const incrementalReceiverBytes = Math.max(
 				0,
@@ -1036,43 +1091,48 @@ async function runProductionSession(
 			}
 			timelineLease.advancePhase(relightMode ? 'relight' : 'forward');
 		}
-		const supportRegistration = getRegisteredReceiverMeshSupport(mesh);
-		if (supportRegistration && supportRegistration.indexes.length > 0)
-			labels.add('ws6-support-index');
-		for (const diagnostic of supportRegistration?.diagnostics ?? [])
-			labels.add(`ws6-support-${diagnostic.reason}`);
-		const domain = createAcceptedDomain(
-			snapshot,
-			{
-				identityVersion: 1,
-				partitionGeneration: mesh.partitionGeneration,
-				snapshotKey,
+		const buildDomainResolverFor = (targetMesh: ReceiverMesh) => {
+			const targetLeaves = targetMesh.cells.filter((cell) => cell.isLeaf);
+			const supportRegistration = getRegisteredReceiverMeshSupport(targetMesh);
+			if (supportRegistration && supportRegistration.indexes.length > 0)
+				labels.add('ws6-support-index');
+			for (const diagnostic of supportRegistration?.diagnostics ?? [])
+				labels.add(`ws6-support-${diagnostic.reason}`);
+			const builtDomain = createAcceptedDomain(
+				snapshot,
+				{
+					identityVersion: 1,
+					partitionGeneration: targetMesh.partitionGeneration,
+					snapshotKey,
+					coverageRevision: snapshot.coverage.revision,
+					contactRevision: snapshot.coverage.contactRevision,
+					leaves: targetLeaves.map((cell) => ({
+						leafId: cell.cellId,
+						domainKey: cell.domainKey,
+						occurrencePath: cell.occurrencePath,
+						meshRevision: cell.meshRevision,
+						side: cell.side,
+						component: cell.component,
+						chart: cell.chart,
+						bounds: cell.bounds,
+						geometricAreaM2: cell.geometricAreaM2,
+						coveredAreaM2: cell.coveredAreaM2,
+						supportErrorM2: cell.supportErrorM2,
+						coverageStatus: cell.coverageStatus,
+					})),
+				},
+				supportRegistration && supportRegistration.indexes.length > 0
+					? { supportIndexes: supportRegistration.indexes }
+					: undefined,
+			);
+			const resolver = admitForwardSurfaceResolver({
 				coverageRevision: snapshot.coverage.revision,
-				contactRevision: snapshot.coverage.contactRevision,
-				leaves: leaves.map((cell) => ({
-					leafId: cell.cellId,
-					domainKey: cell.domainKey,
-					occurrencePath: cell.occurrencePath,
-					meshRevision: cell.meshRevision,
-					side: cell.side,
-					component: cell.component,
-					chart: cell.chart,
-					bounds: cell.bounds,
-					geometricAreaM2: cell.geometricAreaM2,
-					coveredAreaM2: cell.coveredAreaM2,
-					supportErrorM2: cell.supportErrorM2,
-					coverageStatus: cell.coverageStatus,
-				})),
-			},
-			supportRegistration && supportRegistration.indexes.length > 0
-				? { supportIndexes: supportRegistration.indexes }
-				: undefined,
-		);
-		const resolveSurfaceAddress = admitForwardSurfaceResolver({
-			coverageRevision: snapshot.coverage.revision,
-			default: { kind: 'excluded', reason: 'non-receiver-surface' },
-			rules: planarResolverRulesLocal(mesh, patchBindings),
-		});
+				default: { kind: 'excluded', reason: 'non-receiver-surface' },
+				rules: planarResolverRulesLocal(targetMesh, activePatchBindings),
+			});
+			return { domain: builtDomain, resolveSurfaceAddress: resolver };
+		};
+		let { domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh);
 		phase('receivers');
 		if (halted()) return failOpen(cancelled());
 		await yieldTask();
@@ -1109,11 +1169,13 @@ async function runProductionSession(
 				l.kind === 'rect' ? [l.emitter] : [],
 			);
 			const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
-			const analyticGuide = createProducerLaunchGuide({
-				scene,
-				casters,
-				supportKey: mesh.partitionGeneration,
-			});
+			const makeAnalyticGuide = (targetMesh: ReceiverMesh): LaunchGuide | null =>
+				createProducerLaunchGuide({
+					scene,
+					casters,
+					supportKey: targetMesh.partitionGeneration,
+				});
+			let activeAnalyticGuide = makeAnalyticGuide(activeMesh);
 			makeTransport = (
 				source: ForwardTransportContext['source'],
 				planInput: SamplingPlan,
@@ -1129,7 +1191,7 @@ async function runProductionSession(
 				...(rectEmitters.length ? { rectEmitters } : {}),
 				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 				coverageRevision: snapshot.coverage.revision,
-				expectedPartitionGeneration: mesh.partitionGeneration,
+				expectedPartitionGeneration: activeMesh.partitionGeneration,
 				resolveSurfaceAddress,
 				spectral: { mode: 'rgb-control' },
 				limits,
@@ -1138,104 +1200,314 @@ async function runProductionSession(
 			// blind wave, collect receiver feedback, then freeze a receiver-fitted
 			// launch guide. Geometry remains the defensive base component; tables
 			// fall back to uniform wherever the pilot evidence is weak.
-			let guide: LaunchGuide | null = analyticGuide;
-			let receiverGuideFrozen = false;
-			let discoveryGuideFrozen = false;
-			if (analyticGuide && analyticGuide.boxes.length > 0) {
-				const discoveryBoxes: LaunchBoxGeometry[] = analyticGuide.boxes.map((box) => ({
-					targetId: box.targetId,
-					occurrencePath: box.occurrencePath,
-					min: box.min,
-					max: box.max,
-				}));
-				const collectorResult = createDiscoveryEvidenceCollector({ boxes: discoveryBoxes });
-				if (collectorResult.ok) {
-					const collector = collectorResult.value;
-					const randomizationIds: string[] = [];
-					// A small defensive discovery wave; the face tables fall back to
-					// uniform when ESS is below the fitted threshold.
-					const discoveryRoots = 16;
-					let discoveryFailed = false;
-					for (let sourceIndex = 0; sourceIndex < admitted.length; sourceIndex++) {
-						const source = admitted[sourceIndex]!;
-						const baseRecipe = deriveForwardProducerRecipe({
+			const freezeDiscoveryGuide = async (
+				targetMesh: ReceiverMesh,
+				analyticGuide: LaunchGuide | null,
+			): Promise<{
+				readonly guide: LaunchGuide | null;
+				readonly receiverGuideFrozen: boolean;
+				readonly discoveryGuideFrozen: boolean;
+				readonly cancelled: boolean;
+			}> => {
+				let frozenGuide: LaunchGuide | null = analyticGuide;
+				let receiverGuideFrozen = false;
+				let discoveryGuideFrozen = false;
+				if (analyticGuide && analyticGuide.boxes.length > 0) {
+					const discoveryBoxes: LaunchBoxGeometry[] = analyticGuide.boxes.map((box) => ({
+						targetId: box.targetId,
+						occurrencePath: box.occurrencePath,
+						min: box.min,
+						max: box.max,
+					}));
+					const collectorResult = createDiscoveryEvidenceCollector({ boxes: discoveryBoxes });
+					if (collectorResult.ok) {
+						const collector = collectorResult.value;
+						const randomizationIds: string[] = [];
+						const productionScale = kind === 'allocate' || kind === 'continuation';
+						const budgetTotal = budget.replicates * budget.rootsPerReplicate;
+						const baseDiscoveryRoots = productionScale
+							? Math.min(8192, Math.max(1, budgetTotal))
+							: 16;
+						const maxDiscoveryRoots = productionScale
+							? Math.min(65536, Math.max(baseDiscoveryRoots, budgetTotal))
+							: baseDiscoveryRoots;
+						let waveSerial = 0;
+						let discoveryFailed = false;
+						for (let sourceIndex = 0; sourceIndex < admitted.length; sourceIndex++) {
+							const source = admitted[sourceIndex]!;
+							const baseRecipe = deriveForwardProducerRecipe({
+								source,
+								aperture,
+								scene,
+								shading,
+								resolveSurfaceAddress,
+								...(analyticGuide ? { launchGuide: analyticGuide } : {}),
+								...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+								...(rectEmitters.length ? { rectEmitters } : {}),
+								spectral: { mode: 'rgb-control' },
+								limits,
+							});
+							let cumulative = 0;
+							let waveRoots = baseDiscoveryRoots;
+							let scoredRoots = 0;
+							while (waveRoots > 0) {
+								const wave = waveSerial++;
+								const discoveryPlan = planForSource(
+									snapshotKey,
+									source,
+									baseRecipe,
+									{ replicates: 1, rootsPerReplicate: waveRoots },
+									`${designEpoch}:discovery:${wave}`,
+									analyticGuide ?? undefined,
+								);
+								randomizationIds.push(discoveryPlan.planKey);
+								const transport = makeTransport!(source, discoveryPlan, analyticGuide ?? undefined);
+								const discoveryBinding = validateForwardProducerBinding(transport, 'r0', 0, waveRoots);
+								if (!discoveryBinding.ok)
+									throw new Error(
+										`Producer binding refused (${discoveryBinding.reason}): ${discoveryBinding.message}`,
+									);
+								const records: DiscoveryRootRecord[] = [];
+								for (let ordinal = 0; ordinal < waveRoots; ordinal++) {
+									if (halted())
+										return { guide: null, receiverGuideFrozen: false, discoveryGuideFrozen: false, cancelled: true };
+									const traced = traceForwardRoot(transport, 'r0', ordinal, discoveryBinding);
+									const launch = traced.launchTrace;
+									const hit = launch !== undefined && launch.target >= 0;
+									if (hit && (traced.closedRoot?.deposits.length ?? 0) > 0) scoredRoots += 1;
+									records.push({
+										wave,
+										ordinal,
+										rootId: `ws6-discovery:${source.sourceId}:${wave}:${ordinal}`,
+										observations: hit
+											? [{ quadrantId: `${launch.target}:${launch.face}:${launch.bin}`, rankingScalar: 1 }]
+											: [],
+										targetBranch: hit,
+										target: hit ? launch.target : 0,
+										face: hit ? launch.face : 0,
+										bin: hit ? launch.bin : 0,
+										mixtureWeight: hit ? 1 : 0,
+									});
+									if ((ordinal + 1) % 512 === 0) await yieldTask();
+								}
+								const added = collector.addWave(records);
+								if (!added.ok) {
+									discoveryFailed = true;
+									break;
+								}
+								cumulative += waveRoots;
+								if (!productionScale || scoredRoots >= 64 || cumulative >= maxDiscoveryRoots) break;
+								const remaining = maxDiscoveryRoots - cumulative;
+								waveRoots = Math.min(cumulative, remaining);
+							}
+							if (discoveryFailed) break;
+						}
+						const sealed = discoveryFailed ? null : collector.seal();
+						if (sealed?.ok) {
+							const provenance = frozenPilotProvenance({
+								pilotKind: 'ws6-receiver-discovery',
+								pilotMeasurementEpoch: `${snapshotKey}:discovery`,
+								pilotDesignEpoch: `${designEpoch}:discovery`,
+								pilotRandomizationIds: randomizationIds,
+								discoveryWaveIntervals: discoveryWaveIntervalsFromDiagnostics(
+									sealed.value.diagnostics,
+								),
+							});
+							const frozen = createReceiverLaunchGuide({
+								supportKey: targetMesh.partitionGeneration,
+								pilotKey: `${targetMesh.partitionGeneration}:${hashKey(randomizationIds.join('|'))}`,
+								boxes: discoveryBoxes,
+								evidence: sealed.value.evidence,
+								provenance,
+							});
+							if (frozen.ok) {
+								discoveryGuideFrozen = true;
+								if (
+									frozen.value.mode === 'receiver' &&
+									frozen.value.boxes.every((box) =>
+										box.tables.every((table) => table.mode === 'fitted'),
+									)
+								) {
+									frozenGuide = frozen.value;
+									receiverGuideFrozen = true;
+								}
+							}
+						}
+					}
+				}
+				return { guide: frozenGuide, receiverGuideFrozen, discoveryGuideFrozen, cancelled: false };
+			};
+			let discoveryState = await freezeDiscoveryGuide(activeMesh, activeAnalyticGuide);
+			if (discoveryState.cancelled) return failOpen(cancelled());
+			let guide: LaunchGuide | null = discoveryState.guide;
+			let receiverGuideFrozen = discoveryState.receiverGuideFrozen;
+			let discoveryGuideFrozen = discoveryState.discoveryGuideFrozen;
+
+			// Production blind A/B discovery and adaptive receiver partition.
+			// Only the allocation preflight changes mesh topology before a plan is
+			// frozen; continuation replays that exact ordered split descriptor.
+			if (kind === 'allocate' && !plannedPartition) {
+				const abRoots = WS6_BASE_ROOTS;
+				const activeGuide = guide ?? activeAnalyticGuide;
+				const streams: {
+					sourceId: string;
+					roots: number;
+					a: Ws6ReceiverObservation[];
+					b: Ws6ReceiverObservation[];
+				}[] = [];
+				for (const source of admitted) {
+					const streamA: Ws6ReceiverObservation[] = [];
+					const streamB: Ws6ReceiverObservation[] = [];
+					for (const side of ['a', 'b'] as const) {
+						const abRecipe = deriveForwardProducerRecipe({
 							source,
 							aperture,
 							scene,
 							shading,
 							resolveSurfaceAddress,
-							...(analyticGuide ? { launchGuide: analyticGuide } : {}),
+							...(activeGuide ? { launchGuide: activeGuide } : {}),
 							...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 							...(rectEmitters.length ? { rectEmitters } : {}),
 							spectral: { mode: 'rgb-control' },
 							limits,
 						});
-						const discoveryPlan = planForSource(
+						const abPlan = planForSource(
 							snapshotKey,
 							source,
-							baseRecipe,
-							{ replicates: 1, rootsPerReplicate: discoveryRoots },
-							`${designEpoch}:discovery`,
-							analyticGuide ?? undefined,
+							abRecipe,
+							{ replicates: 1, rootsPerReplicate: abRoots },
+							`${designEpoch}:discovery-ab:${side.toUpperCase()}`,
+							activeGuide ?? undefined,
 						);
-						randomizationIds.push(discoveryPlan.planKey);
-						const transport = makeTransport(source, discoveryPlan, analyticGuide ?? undefined);
-						const records: DiscoveryRootRecord[] = [];
-						for (let ordinal = 0; ordinal < discoveryRoots; ordinal++) {
+						const transport = makeTransport(source, abPlan, activeGuide ?? undefined);
+						const abBinding = validateForwardProducerBinding(transport, 'r0', 0, abRoots);
+						if (!abBinding.ok)
+							throw new Error(
+								`Producer binding refused (${abBinding.reason}): ${abBinding.message}`,
+							);
+						const target = side === 'a' ? streamA : streamB;
+						for (let ordinal = 0; ordinal < abRoots; ordinal++) {
 							if (halted()) return failOpen(cancelled());
-							const traced = traceForwardRoot(transport, 'r0', ordinal);
-							const launch = traced.launchTrace;
-							const hit = launch !== undefined && launch.target >= 0;
-							records.push({
-								wave: sourceIndex,
-								ordinal,
-								rootId: `ws6-discovery:${source.sourceId}:${ordinal}`,
-								observations: hit
-									? [{ quadrantId: `${launch.target}:${launch.face}:${launch.bin}`, rankingScalar: 1 }]
-									: [],
-								targetBranch: hit,
-								target: hit ? launch.target : 0,
-								face: hit ? launch.face : 0,
-								bin: hit ? launch.bin : 0,
-								mixtureWeight: hit ? 1 : 0,
-							});
+							const traced = traceForwardRoot(transport, 'r0', ordinal, abBinding);
+							const closed = traced.closedRoot;
+							if (closed) {
+								const rootId = `${source.sourceId}:${side}:${ordinal}`;
+								for (const deposit of closed.deposits) {
+									if (deposit.address.chart.kind !== 's1-chart') continue;
+									let scalar = 0;
+									if (deposit.payload.kind === 'rgb-control') {
+										scalar =
+											Math.abs(deposit.payload.linearRgb[0]) +
+											Math.abs(deposit.payload.linearRgb[1]) +
+											Math.abs(deposit.payload.linearRgb[2]);
+									} else {
+										for (const lane of deposit.payload.lanes)
+											scalar += Math.abs(lane.extensiveWeight);
+									}
+									if (!(Number.isFinite(scalar) && scalar > 0)) continue;
+									target.push({
+										cellId: deposit.leafId,
+										pointChart: [deposit.address.chart.u, deposit.address.chart.v],
+										weight: scalar,
+										rootId,
+									});
+								}
+							}
 							if ((ordinal + 1) % 64 === 0) await yieldTask();
 						}
-						const added = collector.addWave(records);
-						if (!added.ok) {
-							discoveryFailed = true;
-							break;
-						}
 					}
-					const sealed = discoveryFailed ? null : collector.seal();
-					if (sealed?.ok) {
-						const provenance = frozenPilotProvenance({
-							pilotKind: 'ws6-receiver-discovery',
-							pilotMeasurementEpoch: `${snapshotKey}:discovery`,
-							pilotDesignEpoch: `${designEpoch}:discovery`,
-							pilotRandomizationIds: randomizationIds,
-							discoveryWaveIntervals: discoveryWaveIntervalsFromDiagnostics(
-								sealed.value.diagnostics,
-							),
+					streams.push({ sourceId: source.sourceId, roots: abRoots, a: streamA, b: streamB });
+				}
+				const adaptive = selectWs6AdaptivePartition({
+					mesh: activeMesh,
+					streams,
+					maxLiveCells: budget.maxLeaves,
+				});
+				if (!adaptive.ok)
+					return failOpen(refuse('withheld', 'ws6-adaptive-selection-failed', adaptive.message));
+				for (const label of adaptive.labels) labels.add(label);
+				if (adaptive.refined) {
+					const previousMesh = activeMesh;
+					activeMesh = adaptive.mesh;
+					adaptiveRefinement = {
+						baseCellSizeM: cellSizeM ?? budget.cellSizeM,
+						splitRounds: adaptive.splitRounds,
+						partitionGeneration: activeMesh.partitionGeneration,
+					};
+					geometryKey = encodeCanonicalTuple([
+						'g4-ws6-adaptive-geometry/v1',
+						baseGeometryKey,
+						adaptiveRefinement.splitRounds,
+						adaptiveRefinement.partitionGeneration,
+					]);
+					receiverAccountedBytes += Math.max(
+						0,
+						activeMesh.estimatedBytes - previousMesh.estimatedBytes,
+					);
+					({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
+					activeAnalyticGuide = makeAnalyticGuide(activeMesh);
+					discoveryState = await freezeDiscoveryGuide(activeMesh, activeAnalyticGuide);
+					if (discoveryState.cancelled) return failOpen(cancelled());
+					if (relightStore) {
+						relightContext = buildRelightTransportContext({
+							epochKey: key,
+							geometryKey: requestedGeometryKey,
+							partitionRefinement: adaptiveRefinement,
+							route,
+							shading,
+							fog: job.sources.fog,
+							sky: job.sources.sky,
+							replicates: budget.replicates,
+							rootsPerReplicate: budget.rootsPerReplicate,
+							maxBounces: budget.maxBounces,
+							topK: relightTopK,
+							sources: job.sources,
+							admittedSources: admitted,
 						});
-						const frozen = createReceiverLaunchGuide({
-							supportKey: mesh.partitionGeneration,
-							pilotKey: `${mesh.partitionGeneration}:${hashKey(randomizationIds.join('|'))}`,
-							boxes: discoveryBoxes,
-							evidence: sealed.value.evidence,
-							provenance,
-						});
-						if (frozen.ok) {
-							discoveryGuideFrozen = true;
-							if (
-								frozen.value.mode === 'receiver' &&
-								frozen.value.boxes.some((box) =>
-									box.tables.some((table) => table.mode === 'fitted'),
-								)
-							) {
-								guide = frozen.value;
-								receiverGuideFrozen = true;
-							}
+					}
+					guide = discoveryState.guide;
+					receiverGuideFrozen = discoveryState.receiverGuideFrozen;
+					discoveryGuideFrozen = discoveryState.discoveryGuideFrozen;
+					if (timelineLease && sharedCapacity) {
+						const refinedLeaves = activeMesh.cells.filter((cell) => cell.isLeaf);
+						const incremental = Math.max(0, receiverAccountedBytes - geometryCache.chargedBytes());
+						const refinedDomainCount = new Set(refinedLeaves.map((cell) => cell.domainKey)).size;
+						const refinedStore = relightMode
+							? 0
+							: rawStoreMomentBytes(
+									refinedLeaves.length,
+									refinedDomainCount,
+									kind === 'allocate' ? 1 : budget.replicates,
+									admitted.length,
+								);
+						const refinedCg =
+							relightMode || kind === 'allocate' ? 0 : 11 * refinedLeaves.length * 8;
+						const refinedField =
+							relightMode || kind === 'allocate' ? 0 : refinedLeaves.length * 3 * 8 * 2;
+						const refinedPeak = relightMode
+							? incremental + refinedField
+							: kind === 'allocate'
+								? incremental + refinedStore
+								: incremental + refinedStore + refinedCg + refinedField;
+						const refinedPhases: CapacityTimelinePhase[] = relightMode
+							? [
+									{ name: 'relight', bytes: { gpu: 0, cpu: incremental + refinedField } },
+									{ name: 'rhs', bytes: { gpu: 0, cpu: incremental + refinedField } },
+									{ name: 'coupled-d1', bytes: { gpu: 0, cpu: incremental + refinedField } },
+									{ name: 'atomic-swap', bytes: { gpu: 0, cpu: (incremental + refinedField) * 2 } },
+								]
+							: kind === 'allocate'
+								? [{ name: 'forward', bytes: { gpu: 0, cpu: incremental + refinedStore } }]
+								: [
+										{ name: 'forward', bytes: { gpu: 0, cpu: incremental + refinedStore } },
+										{ name: 'reconstruction', bytes: { gpu: 0, cpu: refinedPeak } },
+										{ name: 'rhs', bytes: { gpu: 0, cpu: incremental + refinedField } },
+										{ name: 'coupled-d1', bytes: { gpu: 0, cpu: incremental + refinedField } },
+										{ name: 'atomic-swap', bytes: { gpu: 0, cpu: (incremental + refinedField) * 2 } },
+									];
+						if (!timelineLease.trueUp({ gpu: 0, cpu: refinedPeak }, { phaseTable: refinedPhases })) {
+							labels.add('capacity-admission-refused');
+							return failOpen(refuse('withheld', 'capacity-admission-refused'));
 						}
 					}
 				}
@@ -1290,12 +1562,23 @@ async function runProductionSession(
 				if (!context || context.plan.planKey !== replayInput.planKey)
 					throw new Error('ws6-ordered-replay-plan-mismatch');
 				const transport = makeTransport!(context.source, replayInput.plan, context.launchGuide);
+				const replayBinding = validateForwardProducerBinding(
+					transport,
+					replayInput.replicateId,
+					replayInput.firstOrdinal,
+					replayInput.count,
+				);
+				if (!replayBinding.ok)
+					throw new Error(
+						`Producer binding refused (${replayBinding.reason}): ${replayBinding.message}`,
+					);
 				const roots: unknown[] = new Array(replayInput.count);
 				for (let i = 0; i < replayInput.count; i += 1)
 					roots[i] = traceForwardRoot(
 						transport,
 						replayInput.replicateId,
 						replayInput.firstOrdinal + i,
+						replayBinding,
 					).rawHistory;
 				return roots;
 			};
@@ -1312,7 +1595,7 @@ async function runProductionSession(
 				let pilotReport: CausticAllocationReport | null = null;
 				let pilotStore: RawMeasureStore | null = null;
 				try {
-					if (pilotRoots < 2) allocationFailureReason = 'pilot-too-few-roots';
+				if (pilotRoots < 2) allocationFailureReason = 'pilot-too-few-roots';
 					else {
 						const pilotBudget = { replicates: pilotReplicates, rootsPerReplicate: pilotRoots };
 						const pilotEpoch = `${designEpoch}:pilot`;
@@ -1400,7 +1683,7 @@ async function runProductionSession(
 							for (const domainKey of domain.listDomainKeys()) {
 								const integral = pilotStore.readDomainIntegral({
 									domainKey,
-									expectedPartitionGeneration: mesh.partitionGeneration,
+									expectedPartitionGeneration: activeMesh.partitionGeneration,
 									functional: { kind: 'basis-channels' },
 									sourceFilter: null,
 									gains,
@@ -1508,7 +1791,7 @@ async function runProductionSession(
 									const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
 									const fluxObjective = createWs6FluxObjective({
 										objectiveId: 'ws6-chart-flux',
-										regionId: mesh.partitionGeneration,
+										regionId: activeMesh.partitionGeneration,
 										regionKind: 'chart-component',
 										pilotRootValuesBySource,
 										gainsBySource: gains,
@@ -1517,7 +1800,7 @@ async function runProductionSession(
 									});
 									const shapeObjective = createWs6IntegratedShapeObjective({
 										objectiveId: 'ws6-chart-integrated-shape',
-										regionId: mesh.partitionGeneration,
+										regionId: activeMesh.partitionGeneration,
 										regionKind: 'chart-component',
 										leafFluxVariancesBySource,
 										pilotFluxBySource,
@@ -1528,7 +1811,7 @@ async function runProductionSession(
 									});
 									const peakObjective = createWs6PeakObjective({
 										objectiveId: 'ws6-chart-peak',
-										regionId: mesh.partitionGeneration,
+										regionId: activeMesh.partitionGeneration,
 										regionKind: 'chart-component',
 										peakLeafRootDensitiesBySource,
 										gainsBySource: gains,
@@ -1724,6 +2007,7 @@ async function runProductionSession(
 					sources: planSources,
 					replicateCount: WS6_REPLICATE_COUNT,
 					unresolvedFlags: pilotReport.unresolvedFlags,
+					...(adaptiveRefinement ? { partitionRefinement: adaptiveRefinement } : {}),
 				});
 				if (!created.ok)
 					return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
@@ -1948,14 +2232,25 @@ async function runProductionSession(
 				readDomainIntegral: (request) => live.readDomainIntegral(request),
 			};
 			sliceClock.beginUnit('raw-field');
+			const rawReadMesh = adaptiveRefinement
+				? ({
+						...activeMesh,
+						cells: activeMesh.cells.map((cell) =>
+							cell.isLeaf &&
+							(cell.measureLeafId !== cell.cellId || cell.baseCellId !== cell.cellId)
+								? { ...cell, measureLeafId: cell.cellId, baseCellId: cell.cellId }
+								: cell,
+						),
+					} as ReceiverMesh)
+				: activeMesh;
 			const raw = await resolveRawReceiverFieldFromReaderCooperative(
 				{
 					reader,
-					mesh,
+					mesh: rawReadMesh,
 					functional: { kind: 'basis-channels' },
 					sourceFilter: null,
 					gains,
-					expectedPartitionGeneration: mesh.partitionGeneration,
+					expectedPartitionGeneration: activeMesh.partitionGeneration,
 				},
 				sliceClock,
 				halted,
@@ -1973,7 +2268,7 @@ async function runProductionSession(
 			}
 			sliceClock.beginUnit('ws6-reconstruction');
 			const reconstructed = buildWs6ReconstructedField({
-				mesh,
+				mesh: activeMesh,
 				raw: raw.field,
 				committedBySource,
 				sourceIds: admitted.map((source) => source.sourceId),
@@ -2009,7 +2304,7 @@ async function runProductionSession(
 				for (const domainKey of domain.listDomainKeys()) {
 					const integral = live.readDomainIntegral({
 						domainKey,
-						expectedPartitionGeneration: mesh.partitionGeneration,
+						expectedPartitionGeneration: activeMesh.partitionGeneration,
 						functional: { kind: 'basis-channels' },
 						sourceFilter: [source.sourceId],
 						gains: { [source.sourceId]: 1 },
@@ -2089,9 +2384,9 @@ async function runProductionSession(
 				}
 			const identity: DiffuseCausticIdentity = {
 				snapshotKey,
-				partitionGeneration: mesh.partitionGeneration,
-				coverageRevision: mesh.coverageRevision,
-				contactRevision: mesh.contactRevision,
+				partitionGeneration: activeMesh.partitionGeneration,
+				coverageRevision: activeMesh.coverageRevision,
+				contactRevision: activeMesh.contactRevision,
 				basisKey: basisLayoutKey(CAUSTIC_BASIS),
 			};
 			let readback: CausticWorldLabReadback;
@@ -2101,9 +2396,9 @@ async function runProductionSession(
 			if (route === 'studio-no-d1') {
 				const studioReadback = buildStudioWorldReadback({
 					field,
-					mesh,
-					bindings: patchBindings,
-					leafPatchKeys,
+					mesh: activeMesh,
+					bindings: activePatchBindings,
+					leafPatchKeys: activeLeafPatchKeys,
 					reflectance,
 					identity,
 					labels: [...labels],
@@ -2132,10 +2427,10 @@ async function runProductionSession(
 				sliceClock.beginUnit('rhs');
 				const rhs = await buildCausticQOnlyRhsCooperative(
 					{
-						mesh,
+						mesh: activeMesh,
 						field,
 						set,
-						bindings: patchBindings,
+						bindings: activePatchBindings,
 						reflectance: reflectance as ReflectanceTable,
 						identity,
 						expected: identity,
@@ -2334,8 +2629,8 @@ async function runProductionSession(
 			const candidate: CausticCandidatePayload = {
 				readback,
 				field,
-				mesh,
-				bindings: patchBindings,
+				mesh: activeMesh,
+				bindings: activePatchBindings,
 				...(retainedEntry
 					? {
 							retentionId: retainedEntry.id,
@@ -2348,11 +2643,11 @@ async function runProductionSession(
 				ledgerPeakReservedCpuBytes: ledger.peakReservedBytes.cpu,
 				storeMomentBytes,
 				receiverLeaves: leaves.length,
-				receiverFaceLinks: mesh.faceLinks.length,
+				receiverFaceLinks: activeMesh.faceLinks.length,
 				receiverMeshBytes,
 				receiverWrapperBytes,
 				receiverAccountedBytes,
-				graphAdjacencyBytes: 48 * mesh.faceLinks.length,
+				graphAdjacencyBytes: 48 * activeMesh.faceLinks.length,
 				cgTemporaryBytes: 11 * leaves.length * 8,
 				fieldBytes: fieldBytes(field) * 2,
 				rhsResidentBytes,

@@ -216,6 +216,9 @@ export function setup(
 							})),
 							replicateCount: real.plan.replicateCount,
 							unresolvedFlags: real.plan.unresolvedFlags,
+							...(real.plan.partitionRefinement
+								? { partitionRefinement: real.plan.partitionRefinement }
+								: {}),
 						});
 						if (!created.ok) return real;
 						const bySource = new Map(

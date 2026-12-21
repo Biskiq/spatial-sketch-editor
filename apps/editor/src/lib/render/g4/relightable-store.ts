@@ -60,6 +60,8 @@ export type RelightTransportContext = {
 	readonly fingerprint: string;
 	readonly epochKey: string;
 	readonly geometryKey: string;
+	/** Adaptive partition bound to the retained field topology, if any. */
+	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
 	readonly route: CausticRoute;
 	readonly shadingDigest: string;
 	readonly fogDigest: string;
@@ -96,6 +98,8 @@ export type RetainedRelightEntry = {
 	readonly fingerprint: string;
 	readonly epochKey: string;
 	readonly geometryKey: string;
+	/** Adaptive partition bound to the retained field topology, if any. */
+	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
 	readonly topK: number;
 	readonly retainedChannels: readonly string[];
 	readonly residualSources: readonly string[];
@@ -341,6 +345,7 @@ export function relightFogDigest(fog: unknown): string {
 export function buildRelightTransportContext(input: {
 	readonly epochKey: string;
 	readonly geometryKey: string;
+	readonly partitionRefinement?: import('./ws6-allocation').Ws6PartitionRefinement;
 	readonly route: CausticRoute;
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
 	readonly fog?: unknown;
@@ -393,6 +398,9 @@ export function buildRelightTransportContext(input: {
 		fingerprint: digestString(transportKey),
 		epochKey: input.epochKey,
 		geometryKey: input.geometryKey,
+		...(input.partitionRefinement
+			? { partitionRefinement: input.partitionRefinement }
+			: {}),
 		route: input.route,
 		shadingDigest,
 		fogDigest,
@@ -875,6 +883,9 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				fingerprint: context.fingerprint,
 				epochKey: context.epochKey,
 				geometryKey: context.geometryKey,
+				...(context.partitionRefinement
+					? { partitionRefinement: context.partitionRefinement }
+					: {}),
 				topK: context.topK,
 				retainedChannels,
 				residualSources,

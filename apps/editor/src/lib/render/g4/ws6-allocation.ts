@@ -653,6 +653,15 @@ export type Ws6MilestonePlan = {
 	readonly ranges: readonly Ws6MilestoneRange[];
 };
 
+export type Ws6PartitionRefinement = {
+	/** Resolved base receiver cell edge before adaptive quad splits. */
+	readonly baseCellSizeM: number;
+	/** Accepted quad split batches, replayable in order on the base mesh. */
+	readonly splitRounds: readonly (readonly string[])[];
+	/** Partition generation of the resulting adaptive receiver mesh. */
+	readonly partitionGeneration: string;
+};
+
 export type Ws6ProductionPlan = {
 	readonly contract: 'g4-ws6-production-plan/v1';
 	readonly planKey: string;
@@ -662,6 +671,7 @@ export type Ws6ProductionPlan = {
 	readonly unresolvedFlags: readonly string[];
 	readonly planReasons: readonly string[];
 	readonly deterministicZeroSources: readonly string[];
+	readonly partitionRefinement?: Ws6PartitionRefinement;
 };
 
 export type Ws6QuotaFallback = {
@@ -707,6 +717,7 @@ export function createWs6ProductionPlan(input: {
 	readonly unresolvedFlags?: readonly string[];
 	readonly planReasons?: readonly string[];
 	readonly deterministicZeroSources?: readonly string[];
+	readonly partitionRefinement?: Ws6PartitionRefinement;
 }): { readonly ok: true; readonly plan: Ws6ProductionPlan } | { readonly ok: false; readonly reason: string; readonly message: string } {
 	const replicateCount = input.replicateCount ?? WS6_REPLICATE_COUNT;
 	if (!Number.isSafeInteger(replicateCount) || replicateCount < 1)
@@ -863,7 +874,47 @@ export function createWs6ProductionPlan(input: {
 			...planSources.flatMap((source) => [...source.planReasons]),
 		]),
 	].sort(compareCodeUnits);
-	const planKey = encodeCanonicalTuple([
+	let partitionRefinement: Ws6PartitionRefinement | undefined;
+	if (input.partitionRefinement !== undefined) {
+		const candidate = input.partitionRefinement;
+		if (
+			!candidate ||
+			!(Number.isFinite(candidate.baseCellSizeM) && candidate.baseCellSizeM > 0) ||
+			typeof candidate.partitionGeneration !== 'string' ||
+			candidate.partitionGeneration.length === 0 ||
+			!Array.isArray(candidate.splitRounds) ||
+			candidate.splitRounds.length === 0 ||
+			candidate.splitRounds.some(
+				(round) =>
+					!Array.isArray(round) ||
+					round.length === 0 ||
+					round.some((cellId) => typeof cellId !== 'string' || cellId.length === 0),
+			)
+		)
+			return freezeContract({
+				ok: false as const,
+				reason: 'invalid-partition-refinement',
+				message:
+					'WS6 partition refinement requires a positive base cell edge, ordered split rounds and a partition generation.',
+			});
+		const seenIds = new Set<string>();
+		for (const round of candidate.splitRounds)
+			for (const cellId of round) {
+				if (seenIds.has(cellId))
+					return freezeContract({
+						ok: false as const,
+						reason: 'duplicate-partition-split',
+						message: `WS6 partition refinement repeats split cell ${cellId}.`,
+					});
+				seenIds.add(cellId);
+			}
+		partitionRefinement = freezeContract({
+			baseCellSizeM: candidate.baseCellSizeM,
+			splitRounds: freezeContract(candidate.splitRounds.map((round) => freezeContract([...round]))),
+			partitionGeneration: candidate.partitionGeneration,
+		});
+	}
+	const planKeyParts: unknown[] = [
 		'g4-ws6-production-plan/v1',
 		replicateCount,
 		planSources.map((source) => [
@@ -874,7 +925,15 @@ export function createWs6ProductionPlan(input: {
 			source.unresolvedFlags,
 			source.planReasons,
 		]),
-	]);
+	];
+	if (partitionRefinement)
+		planKeyParts.push([
+			'g4-ws6-partition/v1',
+			partitionRefinement.baseCellSizeM,
+			partitionRefinement.splitRounds,
+			partitionRefinement.partitionGeneration,
+		]);
+	const planKey = encodeCanonicalTuple(planKeyParts);
 	return freezeContract({
 		ok: true as const,
 		plan: freezeContract({
@@ -888,6 +947,7 @@ export function createWs6ProductionPlan(input: {
 			deterministicZeroSources: freezeContract(
 				[...(input.deterministicZeroSources ?? [])].sort(compareCodeUnits),
 			),
+			...(partitionRefinement ? { partitionRefinement } : {}),
 		}),
 	});
 }
@@ -1559,6 +1619,31 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 		}
 		if (expectedCumulative !== source.targetPerReplicate)
 			issues.push(`milestone-target-mismatch:${source.sourceId}`);
+	}
+	if (plan.partitionRefinement !== undefined) {
+		const refinement = plan.partitionRefinement;
+		if (!(Number.isFinite(refinement.baseCellSizeM) && refinement.baseCellSizeM > 0))
+			issues.push('invalid-partition-base-cell-size');
+		if (!Array.isArray(refinement.splitRounds) || refinement.splitRounds.length === 0)
+			issues.push('invalid-partition-split-rounds');
+		else {
+			const seen = new Set<string>();
+			for (const round of refinement.splitRounds) {
+				if (!Array.isArray(round) || round.length === 0)
+					issues.push('invalid-partition-split-round');
+				else
+					for (const cellId of round) {
+						if (typeof cellId !== 'string' || cellId.length === 0 || seen.has(cellId))
+							issues.push(`invalid-partition-split-cell:${String(cellId)}`);
+						seen.add(cellId);
+					}
+			}
+		}
+		if (
+			typeof refinement.partitionGeneration !== 'string' ||
+			refinement.partitionGeneration.length === 0
+		)
+			issues.push('invalid-partition-generation');
 	}
 	return { ok: issues.length === 0, issues };
 }
