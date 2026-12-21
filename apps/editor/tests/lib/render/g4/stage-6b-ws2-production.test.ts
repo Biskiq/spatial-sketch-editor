@@ -816,6 +816,9 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 		expect(navigation.status().state).toBe('absent');
 		expect(navigation.status().reason).toBe('receiver-cleared');
 		expect(navigation.status().installedKey).toBeNull();
+		expect(navigation.status().generationId).toBeNull();
+		expect(navigation.status().layoutKey).toBeNull();
+		expect(navigation.status().level).toBeNull();
 		navigation.observe(request('g1'));
 		const rebuilt = pending.shift()!;
 		rebuilt.resolve({

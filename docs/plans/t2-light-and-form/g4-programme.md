@@ -2385,8 +2385,8 @@ WebGL2 obligations explicitly (not failed, deferred or passed).
 - **Receiver/material binding:** five stacked surface chart banks (direct, display, correction,
   caustic raw, caustic return), caustic site texture and decode/enable uniforms;
   `install`/`installDisplay`/`detach`/`forget`/`dispose` clear the term; `displayBytes()` accounts
-  the new site texture and four extra chart banks. Capture/hit twins and exterior ground pass
-  null caustic nodes; reflection/mirror environment overrides do not read the skylight receiver,
+  the new site texture and the five-bank chart values stack (three existing plus two extra banks).
+  Capture/hit twins and exterior ground pass null caustic nodes; reflection/mirror environment overrides do not read the skylight receiver,
   keeping the term out of G2 secondary draws.
 - **Evidence (production worker boundary, in-process harness):** generation
   `g4g/a8ebf434/world:1:0:0:0/1` at `coarse|1`, 10,496-byte bank (3 sites, 16/16 mapped chart

@@ -677,14 +677,15 @@ export function createSkylightReceiver() {
 				surfaces: surfaces.inspectCausticNavigation(),
 			};
 		},
-		/** GPU bytes of the LF6 display banks (sparse tiles plus chart values). */
+		/** GPU bytes of the LF6 display state (sparse tiles, site field and all five
+		 * stacked chart banks: direct, display, correction, caustic raw/return). */
 		displayBytes: () =>
 			storage === null
 				? 0
 				: (storage.display.image.data as Uint16Array).byteLength +
 					(storage.correction.image.data as Uint16Array).byteLength +
 					((storage.causticField?.image.data as Uint16Array | undefined)?.byteLength ?? 0) +
-					4 * surfaces.bankBytes(),
+					surfaces.banksBytes(),
 		detach() {
 			enabled.value = 0;
 			correctionEnabled.value = 0;

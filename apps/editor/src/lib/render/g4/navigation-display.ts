@@ -180,7 +180,7 @@ function chartCandidates(
 	return out.sort((a, b) => (a.patchKey < b.patchKey ? -1 : a.patchKey > b.patchKey ? 1 : 0));
 }
 
-function validatePayload(
+export function validateCausticNavigationPayload(
 	payload: CausticCandidatePayload,
 	request: CausticNavigationRequest,
 	epoch: Epoch,
@@ -292,8 +292,6 @@ async function validateDisplayLayout(
 	return { status: 'ok' };
 }
 
-const STOP_SLICE = Symbol('stop-slice');
-
 /**
  * Evaluate the navigation bank for one installed display layout from the
  * retained D1 display state and one qualified resident caustic generation.
@@ -322,7 +320,7 @@ export async function evaluateCausticNavigation(
 
 	const earlyLive = isLive();
 	if (!earlyLive.live) return withheld(epoch, earlyLive.reason ?? 'generation-released');
-	const invalid = validatePayload(payload, request, epoch);
+	const invalid = validateCausticNavigationPayload(payload, request, epoch);
 	if (invalid !== null) return withheld(epoch, invalid);
 	const layoutCheck = await validateDisplayLayout(request, display, expired, yieldSlice);
 	if (layoutCheck.status === 'stale-layout') return withheld(epoch, 'stale-layout');
@@ -490,10 +488,6 @@ export async function evaluateCausticNavigation(
 
 	// Sites integrate `patchTotal/π` (already reflected); charts carry local raw
 	// `E_c⁺` plus already-reflected `patchReturn/π`.
-	for (const values of siteValues) {
-		if (!values) continue;
-		for (let i = 0; i < values.length; i++) rawPeak = Math.max(rawPeak, values[i]!);
-	}
 	const rawExponent = radianceExponent(rawPeak);
 	let halted: CausticNavigationOutcome | null = null;
 	const packCheckpoint: PackCheckpoint = () => {

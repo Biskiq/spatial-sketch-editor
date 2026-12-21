@@ -403,8 +403,10 @@ export function createSurfaceReceiver() {
 				version: storage.values.version,
 			};
 		},
-		/** Bytes of one allocated bank (direct, display, correction or caustic). */
+		/** Bytes of one allocated bank (one of the five stacked chart banks). */
 		bankBytes: () => (storage === null ? 0 : storage.direct.byteLength),
+		/** Bytes of the whole five-bank chart values stack. */
+		banksBytes: () => (storage === null ? 0 : BANKS.length * storage.direct.byteLength),
 		dispose() {
 			objectRanges.clear();
 			storage?.meta.dispose();

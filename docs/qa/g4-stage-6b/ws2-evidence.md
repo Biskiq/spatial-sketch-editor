@@ -82,7 +82,8 @@ Applied here:
   display, correction, caustic raw, caustic return) in the one values texture;
   `receiver.ts` adds the caustic site field texture, decode/enable uniforms, `causticRaw` and
   `causticReturn` reads, and `installCausticNavigation`/`clearCausticNavigation`; `displayBytes()`
-  accounts the new site texture and four extra chart banks. `install`, `installDisplay`, `detach`,
+  accounts the new site texture and the whole five-bank chart values stack (three existing banks
+  plus two extra chart banks). `install`, `installDisplay`, `detach`,
   `forget` and `dispose` clear the term. `environment-binding.ts` passes the caustic nodes only on
   the main material binding; capture and hit twins and the exterior ground pass `null`.
   Reflection-material and mirror-radiance environment overrides do not read the spatial skylight,
@@ -112,7 +113,8 @@ Applied here:
     exponent; a real `createSkylightReceiver` test checks flags, decodes, prefix/tail values, clear
     zeroing, oversize rejection and internal-retire notifications.
   - Receiver-side invalidation (new display/sky, detach, forget, dispose) notifies the navigation
-    controller, which drops its stale installed identity and re-requests on the next observe.
+    controller, which drops its stale installed identity and status identity fields and re-requests
+    on the next observe. The navigation client seam now requires `residencyKey()`.
   - A transiently unavailable D1 display now answers `superseded` (bounded retry) instead of a
     permanent withheld state; deterministic worker errors stay withheld.
   - Site integration applies the same fog transmittance (`exp(-fogDepth(...))`) as the D1 display
@@ -127,8 +129,10 @@ Applied here:
   because the first coarse-D1 caustic attempt can legitimately answer `absent`
   (`zero-caustic-rhs`); the fine-D1 attempt then publishes generation `/1` (or `/2` when the
   coarse attempt published). Without the hold, the G3 trace could finish before the fine
-  caustic/D1 state and leave a stale epoch or trigger a second stale-field replan. The runner also
-  sets `__biskiqG3Passes = [1]`, retunes the qualification caster to IOR 6.5, uses the small
+  caustic/D1 state and leave a stale epoch or trigger a second stale-field replan. A 1e-6 m rAF
+  camera jitter keeps the G3 rest timer from firing across the ~455 ms capture pair, preserving
+  the hidden overlay and `G3 finals = 1`; it is a qualification control, not production behavior.
+  The runner also sets `__biskiqG3Passes = [1]`, retunes the qualification caster to IOR 6.5, uses the small
   caustic budget, enables pass capture, uses `__biskiqCanvasCapture('stage', { mode: 'linear' })`
   and `g3Readback` raw pass pixels, and moves the evaluated lens through
   `g4Exhibition.setPose` (the production `StageCamera` re-realizes the evaluated lens each frame,
@@ -163,7 +167,7 @@ Applied here:
 | Restore caster | New publication and generation `g4g/13500bb4/world:1:0:0:0/2` installed; still 1 runtime build. |
 | Worker realm loss | On the crash frame: term withdrawn (receiver clears +1, status `absent`, controller `generationId = null`). |
 | Stale/wrong-identity controller checks (focused test) | Layout A reply resolving after layout B observed is discarded and never installed; wrong-identity published reply (mismatched generation) is rejected `stale-layout`; withheld `q-readback-unqualified` clears and stays withheld for that key; transient `superseded` clears and schedules retry; receiver-side invalidation clears stale installed identity and re-requests; unqualified/provisional/blocked-domain requests produce no navigation source; `observe(null)` withdraws at once. |
-| Receiver bank acceptance (focused test) | A worker-shaped 8,192-byte active-grid site prefix installs live in the fixed 65,536-half atlas with a zero tail; chart raw/return banks, decodes and flags match; public clear zeroes every bank silently; oversize site payload fails closed; internal display retirement clears and notifies; a dense-fog synthetic evaluation matches `exp(-0.7)` site attenuation. |
+| Receiver bank acceptance (focused test) | A worker-shaped 8,192-byte active-grid site prefix installs live in the fixed 65,536-half atlas with a zero tail; chart raw/return banks, decodes and flags match; public clear disables both caustic reads and resets their decodes silently without zeroing or uploading either bank (`surfaceVersion` unchanged); oversize site payload fails closed; internal display retirement clears and notifies; a dense-fog synthetic evaluation matches `exp(-0.7)` site attenuation. |
 
 ### Mounted WebGPU Class P live-pixel proof
 

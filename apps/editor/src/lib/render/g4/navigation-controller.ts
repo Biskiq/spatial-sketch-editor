@@ -26,7 +26,7 @@ export type CausticNavigationClient = {
 		signal?: AbortSignal,
 	): Promise<CausticNavigationOutcome>;
 	/** Worker realm/snapshot residency identity; null when residency is lost. */
-	residencyKey?(): string | null;
+	residencyKey(): string | null;
 };
 
 export type CausticNavigationReceiver = {
@@ -147,11 +147,16 @@ export function createCausticNavigationStage(options: {
 			// A receiver-side clear (new display/sky, detach, forget, dispose) retires
 			// the installed bank; the next observe starts a fresh request if current.
 			installedKey = null;
+			desiredKey = null;
+			withheldKey = null;
 			cancelPending();
 			cancelRetry();
 			installFailures = 0;
 			state = 'absent';
 			reason = 'receiver-cleared';
+			generationId = null;
+			layoutKey = null;
+			level = null;
 			labels = [];
 			bytes = 0;
 			lastStats = null;

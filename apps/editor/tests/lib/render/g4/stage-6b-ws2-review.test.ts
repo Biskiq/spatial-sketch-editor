@@ -7,7 +7,7 @@
  * invalidation live in `stage-6b-ws2-production.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
-import { DataUtils } from 'three';
+import { BoxGeometry, DataUtils, Group, Mesh, MeshBasicMaterial } from 'three';
 import { CAUSTIC_GENERATION_CONTRACT } from '$lib/render/g4/publication';
 import type { CausticStageRequest } from '$lib/render/g4/publication-binding';
 import {
@@ -16,6 +16,7 @@ import {
 } from '$lib/render/g4/navigation-controller';
 import {
 	evaluateCausticNavigation,
+	validateCausticNavigationPayload,
 	type CausticNavigationBank,
 	type CausticNavigationEvaluation,
 	type CausticNavigationOutcome,
@@ -25,6 +26,7 @@ import {
 	findCausticQBindingForPoint,
 	findReceiverCellForPoint,
 } from '$lib/render/g4/q-receiver';
+import { participants } from '$lib/render/skylight/participants';
 import { displayPointKey } from '$lib/render/diffuse/display';
 import {
 	chartPosition,
@@ -535,4 +537,102 @@ describe('Stage 6b WS2 · review regressions', () => {
 			state.dispose();
 		}
 	}, 60_000);
+	it('keeps the renderer-owned G3 overlay out of capture participants', () => {
+		const root = new Group();
+		const body = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
+		const overlay = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
+		overlay.userData.g3Overlay = true;
+		root.add(body, overlay);
+		const entries = participants([root]);
+		expect(entries).toHaveLength(1);
+		expect(entries[0]!.mesh).toBe(body);
+	});
+
+	it('scales readback negation tolerance and enforces the certified D1 bound', () => {
+		const empty = [0, 0, 0] as const;
+		const fixture = (options: {
+			readonly exitance?: number;
+			readonly total?: readonly number[];
+			readonly bounce?: readonly number[];
+			readonly firstResponse?: readonly number[];
+			readonly bound?: number;
+			readonly certificate?: unknown;
+		} = {}) => {
+			const channels = 3;
+			const ordinary = new Float64Array(channels).fill(options.exitance ?? 1);
+			const combined = new Float64Array(channels).fill(options.exitance ?? 1);
+			const total = new Float64Array(options.total ?? empty);
+			const bounce = new Float64Array(options.bounce ?? empty);
+			const firstResponse = new Float64Array(options.firstResponse ?? empty);
+			const certificate =
+				options.certificate === undefined
+					? {
+							kind: 'd1-physical',
+							residual: 0,
+							bound: options.bound ?? 0,
+							contraction: 0.5,
+							status: 'converged',
+							quality: 'qualified',
+						}
+					: options.certificate;
+			const payload = {
+				readback: {
+					domain: 'world',
+					causticStatus: 'qualified',
+					qualified: true,
+					provenance: {
+						basisKey: 'basis',
+						fieldStatus: 'measured',
+						...(certificate === null ? {} : { d1Certificate: certificate }),
+					},
+					ordinary: { patches: { keys: ['p'], exitance: ordinary } },
+					combined: { patches: { exitance: combined } },
+					caustic: { patches: { firstResponse, total, bounce } },
+				},
+				field: { status: 'measured', basisKey: 'basis', dimension: 3 },
+				mesh: { cells: [] },
+				bindings: [{}],
+			};
+			return validateCausticNavigationPayload(
+				payload as never,
+				{ layoutKey: 'coarse|1', level: 'coarse', sites: [] } as never,
+				{ project: 'ws2', source: 1, assets: 0, acceptance: 0 } as never,
+			);
+		};
+
+		// Cancellation error scales with the ordinary/combined exitance magnitude.
+		expect(fixture({ exitance: 1e12, total: [-500, 0, 0] })).toBeNull();
+		expect(fixture({ exitance: 1e12, total: [0, -2000, 0] })).toBe(
+			'invalid-caustic-navigation-total',
+		);
+		expect(fixture({ exitance: 1e12, bounce: [-500, 0, 0] })).toBeNull();
+		expect(fixture({ exitance: 1e12, bounce: [0, 0, -2000] })).toBe(
+			'invalid-caustic-navigation-bounce',
+		);
+
+		// The certified D1 bound is doubled to cover both the ordinary baseline
+		// and the combined solve; -0.015 passes only with the factor of two.
+		expect(fixture({ bound: 0.01, bounce: [-0.015, 0, 0] })).toBeNull();
+		expect(fixture({ bound: 0.01, bounce: [-0.025, 0, 0] })).toBe(
+			'invalid-caustic-navigation-bounce',
+		);
+		expect(fixture({ bound: 0.01, total: [-0.015, 0, 0] })).toBeNull();
+
+		// Missing, non-physical or non-finite certificates do not widen tolerance.
+		for (const bound of [-1, 0, Number.NaN, Number.POSITIVE_INFINITY]) {
+			expect(fixture({ bound, bounce: [-0.015, 0, 0] })).toBe(
+				'invalid-caustic-navigation-bounce',
+			);
+		}
+		expect(fixture({ certificate: null, bounce: [-0.015, 0, 0] })).toBe(
+			'invalid-caustic-navigation-bounce',
+		);
+		expect(
+			fixture({
+				certificate: { kind: 'explicit-no-d1', route: 'studio-no-d1', fieldStatus: 'measured' },
+				bounce: [-0.015, 0, 0],
+			}),
+		).toBe('invalid-caustic-navigation-bounce');
+		expect(fixture({ total: [Number.NaN, 0, 0] })).toBe('invalid-caustic-navigation-total');
+	});
 });
