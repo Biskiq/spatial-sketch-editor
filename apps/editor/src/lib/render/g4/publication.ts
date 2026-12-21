@@ -94,6 +94,7 @@ export type CausticPublicationCandidate = {
 	readonly mesh: ReceiverMesh;
 	readonly bindings: readonly V1PatchChartBinding[];
 	readonly uStore?: UReceiverStore | null;
+	readonly uExpectedIdentity?: UReceiverStoreIdentity | null;
 	/** Required resident liveness; absent means no resident lease to check. */
 	readonly isLive?: () => { readonly live: boolean; readonly reason?: string };
 	/** Stage 4c: keep signed linear spectral-projected channels and label them. */
@@ -129,6 +130,8 @@ export type CausticGenerationDescriptor = {
 	readonly providerAvailable: boolean;
 	/** WS8: generation carries signed linear spectral-first lanes. */
 	readonly spectralFirst?: boolean;
+	/** WS8: resident explicit-U store identity (store payload stays worker-resident). */
+	readonly uExpectedIdentity?: UReceiverStoreIdentity | null;
 };
 
 /** Per-tile trace input by reference: no field, mesh or binding bytes cross. */
@@ -362,6 +365,114 @@ export function estimateCausticPublicationBytes(value: unknown): number {
 	return bytes;
 }
 
+const U_STORE_IDENTITY_FIELDS = [
+	'snapshotKey',
+	'partitionGeneration',
+	'fieldGeneration',
+	'responseGeneration',
+	'materialGeneration',
+	'frameGeneration',
+] as const;
+
+function sameUStoreIdentity(
+	a: UReceiverStoreIdentity | null,
+	b: UReceiverStoreIdentity | null,
+): boolean {
+	if (a === null || b === null) return a === b;
+	return U_STORE_IDENTITY_FIELDS.every((field) => a[field] === b[field]);
+}
+
+type PublicationUStoreBinding =
+	| {
+			readonly ok: true;
+			readonly uStore: UReceiverStore | null;
+			readonly expectedU: UReceiverStoreIdentity | null;
+	  }
+	| {
+			readonly ok: false;
+			readonly status: CausticPublicationFailureStatus;
+			readonly reason: string;
+			readonly labels: readonly string[];
+	  };
+
+/**
+ * One publication U-store rule for inline and resident paths: resolve the
+ * authoritative expected identity, reject conflicting declarations, validate
+ * the optional store payload, and require the identity/store pairing.
+ */
+function resolvePublicationUStore(input: {
+	readonly store: unknown;
+	readonly authoritative: UReceiverStoreIdentity | null;
+	readonly declared?: UReceiverStoreIdentity | null;
+	readonly requireStore: boolean;
+	readonly readbackQualified: boolean;
+}): PublicationUStoreBinding {
+	if (input.declared !== undefined && !sameUStoreIdentity(input.declared, input.authoritative))
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'u-store-identity-mismatch',
+			labels: ['stale-u-identity'],
+		};
+	let uStore: UReceiverStore | null = null;
+	if (input.store) {
+		const issues = validateUReceiverStore(input.store);
+		if (issues.length > 0)
+			return {
+				ok: false,
+				status: 'invalid',
+				reason: 'invalid-u-store',
+				labels: ['u-store-invalid'],
+			};
+		uStore = input.store as UReceiverStore;
+		if (!isRegisteredUReceiverStore(uStore)) {
+			try {
+				uStore = createUReceiverStore(uStore);
+			} catch {
+				return {
+					ok: false,
+					status: 'invalid',
+					reason: 'invalid-u-store',
+					labels: ['u-store-invalid'],
+				};
+			}
+		}
+	}
+	if (uStore) {
+		if (!input.authoritative)
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'u-store-identity-absent',
+				labels: ['u-identity-absent'],
+			};
+		if (!sameUStoreIdentity(uStore.identity, input.authoritative))
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'u-store-identity-mismatch',
+				labels: ['stale-u-identity'],
+			};
+	}
+	if (input.authoritative && !uStore) {
+		if (input.requireStore)
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'u-store-missing',
+				labels: ['u-store-required'],
+			};
+		if (!input.readbackQualified)
+			return {
+				ok: false,
+				status: 'withheld',
+				reason: 'u-store-released',
+				labels: ['resident-released'],
+			};
+	}
+	return { ok: true, uStore, expectedU: input.authoritative };
+}
+
 function buildResidentPublication(
 	candidate: CausticResidentPublicationCandidate,
 	identity: CausticPresentationIdentity,
@@ -435,36 +546,15 @@ function buildResidentPublication(
 		)
 			return fail('withheld', 'reflectance-mismatch', ['stale-identity']);
 	}
-	let uStore: UReceiverStore | null = null;
-	if (candidate.uStore) {
-		const issues = validateUReceiverStore(candidate.uStore);
-		if (issues.length > 0) return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
-		uStore = candidate.uStore;
-		if (!isRegisteredUReceiverStore(uStore)) {
-			try {
-				uStore = createUReceiverStore(uStore);
-			} catch {
-				return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
-			}
-		}
-	}
-	const expectedU = identity.uExpectedIdentity ?? null;
-	if (expectedU && uStore) {
-		const fields = [
-			'snapshotKey',
-			'partitionGeneration',
-			'fieldGeneration',
-			'responseGeneration',
-			'materialGeneration',
-			'frameGeneration',
-		] as const;
-		for (const key of fields) {
-			if (uStore.identity[key] !== expectedU[key])
-				return fail('withheld', 'u-store-identity-mismatch', ['stale-u-identity']);
-		}
-	}
-	if (expectedU && !uStore && readback.causticStatus !== 'qualified')
-		return fail('withheld', 'u-store-released', ['resident-released']);
+	const uBinding = resolvePublicationUStore({
+		store: candidate.uStore,
+		authoritative: generation.uExpectedIdentity ?? null,
+		declared: identity.uExpectedIdentity,
+		requireStore: false,
+		readbackQualified: readback.causticStatus === 'qualified',
+	});
+	if (!uBinding.ok) return fail(uBinding.status, uBinding.reason, uBinding.labels);
+	const { uStore, expectedU } = uBinding;
 
 	const spectralFirst = candidate.spectralFirst === true || identity.spectralFirst === true;
 	if (
@@ -483,7 +573,7 @@ function buildResidentPublication(
 	}
 	if (readback.causticStatus === 'qualified') labels.add('qualified');
 	else if (readback.causticStatus === 'provisional') labels.add('qualified-false');
-	if (uStore) labels.add('u-store-bound');
+	if (uStore || expectedU) labels.add('u-store-bound');
 	if (spectralFirst) {
 		labels.add('linear-spectral-first');
 		const signedResponse = identity.responseByCell
@@ -692,36 +782,17 @@ export function buildCausticPublication(
 		if (!nonEmpty(id) || !isFiniteRgb(entry.rho))
 			return fail('invalid', 'invalid-reflectance-table', [`invalid-reflectance:${id}`]);
 	}
-	let uStore: UReceiverStore | null = null;
-	if (candidate.uStore) {
-		const issues = validateUReceiverStore(candidate.uStore);
-		if (issues.length > 0) return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
-		uStore = candidate.uStore;
-		if (!isRegisteredUReceiverStore(uStore)) {
-			try {
-				uStore = createUReceiverStore(uStore);
-			} catch {
-				return fail('invalid', 'invalid-u-store', ['u-store-invalid']);
-			}
-		}
-	}
-	const expectedU = identity.uExpectedIdentity ?? null;
-	if (expectedU && uStore) {
-		const fields = [
-			'snapshotKey',
-			'partitionGeneration',
-			'fieldGeneration',
-			'responseGeneration',
-			'materialGeneration',
-			'frameGeneration',
-		] as const;
-		for (const key of fields) {
-			if (uStore.identity[key] !== expectedU[key])
-				return fail('withheld', 'u-store-identity-mismatch', ['stale-u-identity']);
-		}
-	}
-	if (expectedU && !uStore && readback.causticStatus !== 'qualified')
-		return fail('withheld', 'u-store-released', ['resident-released']);
+	const uBinding = resolvePublicationUStore({
+		store: candidate.uStore,
+		authoritative: identity.uExpectedIdentity ?? candidate.uExpectedIdentity ?? null,
+		...(identity.uExpectedIdentity && candidate.uExpectedIdentity
+			? { declared: candidate.uExpectedIdentity }
+			: {}),
+		requireStore: true,
+		readbackQualified: readback.causticStatus === 'qualified',
+	});
+	if (!uBinding.ok) return fail(uBinding.status, uBinding.reason, uBinding.labels);
+	const { uStore, expectedU } = uBinding;
 
 	const spectralFirst = candidate.spectralFirst === true || identity.spectralFirst === true;
 	if (
@@ -751,7 +822,7 @@ export function buildCausticPublication(
 	}
 	if (readback.causticStatus === 'qualified') labels.add('qualified');
 	else if (readback.causticStatus === 'provisional') labels.add('qualified-false');
-	if (uStore) labels.add('u-store-bound');
+	if (uStore || expectedU) labels.add('u-store-bound');
 	if (spectralFirst) {
 		labels.add('linear-spectral-first');
 		const signedResponse = identity.responseByCell
@@ -855,6 +926,7 @@ export function buildCausticPublication(
 		bindings,
 		reflectance: reflectanceEntries,
 		responseByCell,
+		uStore,
 	});
 	const publication: CausticPublication = {
 		contract: CAUSTIC_PUBLICATION_CONTRACT,

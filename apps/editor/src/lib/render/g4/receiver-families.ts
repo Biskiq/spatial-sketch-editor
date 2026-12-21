@@ -17,10 +17,7 @@
  * with an explicit `receiver-family-withheld` label instead of inventing a new
  * family or schema.
  */
-import {
-	G4_IDENTITY_VERSION,
-	G4_RECIPE_VERSION,
-} from './contract';
+import { G4_IDENTITY_VERSION, G4_RECIPE_VERSION } from './contract';
 import type { SurfaceShading } from '../optics/types';
 import {
 	createResponseDescriptor,
@@ -53,8 +50,8 @@ export type ProductionReceiverFamilyReport = {
 	/** True only when the Stage 4a/4c descriptor validates AND production applies that response. */
 	readonly qualified: boolean;
 	readonly descriptorValid: boolean;
-	/** Production response actually applied: Lambert Q albedo, or not wired for U families. */
-	readonly transport: 'lambert-q-rho' | 'not-wired';
+	/** Production response actually applied: Lambert Q albedo, or exact U events. */
+	readonly transport: 'lambert-q-rho' | 'exact-u-events' | 'not-wired';
 	readonly reason: string | null;
 	readonly labels: readonly string[];
 };
@@ -67,14 +64,33 @@ function hasSheen(shading: SurfaceShading): boolean {
 }
 
 function hasCoupledLobe(shading: SurfaceShading): boolean {
-	const f0Max = Math.max(shading.f0[0], shading.f0[1], shading.f0[2]);
+	// Plain production materials get the default dielectric f0 = 0.04 from
+	// surfaceShading(); that default is a Lambert diffuse receiver, not an
+	// authored coupled-dielectric lobe. A non-default f0, or any explicit
+	// coupled dielectric feature, selects the Stage 4c coupled U family.
+	const authoredF0 = shading.f0.some((value) => value > 0 && Math.abs(value - 0.04) > 1e-6);
 	return (
-		f0Max > 0 ||
+		authoredF0 ||
 		(shading.ior !== undefined && shading.ior > 1) ||
 		(shading.clearcoat !== undefined && shading.clearcoat !== 0) ||
 		shading.wetFilm !== undefined ||
 		(shading.anisotropy !== undefined && shading.anisotropy !== 0)
 	);
+}
+
+/**
+ * Explicit eligibility for production response transport. Accepted U
+ * descriptors are still withheld when the production transport does not
+ * implement that material configuration (metallic shadings are handled by the
+ * ordinary specular caster path, not a diffuse U receiver response).
+ */
+export function productionReceiverTransportEligibility(
+	shading: SurfaceShading,
+	classified: ProductionReceiverFamilyClassification,
+): string | null {
+	if (classified.class === 'U' && shading.metalness > 0)
+		return 'metallic-u-receiver-response-unsupported';
+	return null;
 }
 
 /** Classify one production shading into an accepted Stage 4c receiver family. */
@@ -161,18 +177,18 @@ export function productionReceiverDescriptor(input: {
 	readonly spectral?: 'spectral-first' | 'rgb-control';
 	readonly materialGeneration?: string;
 	readonly frameGeneration?: string;
+	readonly side?: 'front' | 'back';
 	readonly angularBasis?: ResponseDescriptor['angularBasis'];
 }): ResponseDescriptor {
 	const classified = classifyProductionReceiverFamily(input.shading);
 	const frameGeneration = input.frameGeneration ?? 'production-frame-v1';
 	const spectral = input.spectral === 'rgb-control' ? RGB_MODEL : SPECTRAL_MODEL;
 	const requiredMoments = [...classified.requiredMoments];
-	const angularBasis =
-		input.angularBasis ?? {
-			kind: 'directional-events' as const,
-			frameGeneration,
-			eventKey: `production-${input.id}`,
-		};
+	const angularBasis = input.angularBasis ?? {
+		kind: 'directional-events' as const,
+		frameGeneration,
+		eventKey: `production-${input.id}`,
+	};
 	if (angularBasis.kind === 'low-rank-joint' && !requiredMoments.includes('directional-samples'))
 		requiredMoments.push('directional-samples');
 	if (angularBasis.kind === 'directional-bins' && !requiredMoments.includes('angular-bins'))
@@ -181,7 +197,7 @@ export function productionReceiverDescriptor(input: {
 		recipeVersion: G4_RECIPE_VERSION,
 		identityVersion: G4_IDENTITY_VERSION,
 		materialGeneration: input.materialGeneration ?? `production-${input.id}`,
-		side: 'front',
+		side: input.side ?? 'front',
 		frame: {
 			frameGeneration,
 			normalModel: 'matched-shading-geometric',
@@ -229,24 +245,41 @@ export function reportProductionReceiverFamilies(
 						'receiver-family-transport:lambert-q-rho',
 					],
 				};
-			// Accepted Stage 4c U families validate against their descriptors, but
-			// production RHS/Q transport still applies only the Lambert diffuse
-			// response; report them fail-closed until the explicit U response path
-			// is wired through production.
+			const eligibility = productionReceiverTransportEligibility(surface, classified);
+			if (eligibility)
+				return {
+					materialId,
+					family: classified.family,
+					class: classified.class,
+					query: classified.query,
+					qualified: false,
+					descriptorValid: true,
+					transport: 'not-wired',
+					reason: eligibility,
+					labels: [
+						`receiver-family:${classified.family}`,
+						`receiver-family-query:${classified.query}`,
+						'receiver-family-descriptor-valid',
+						'receiver-family-withheld',
+					],
+				};
+			// Accepted Stage 4c U families are transported through the explicit-U
+			// event store; eye transport resolves the retained exact response and
+			// applies it once via the single terminal display projection.
 			return {
 				materialId,
 				family: classified.family,
 				class: classified.class,
 				query: classified.query,
-				qualified: false,
+				qualified: true,
 				descriptorValid: true,
-				transport: 'not-wired',
-				reason: 'u-receiver-response-not-wired-in-production',
+				transport: 'exact-u-events',
+				reason: null,
 				labels: [
 					`receiver-family:${classified.family}`,
 					`receiver-family-query:${classified.query}`,
 					'receiver-family-descriptor-valid',
-					'receiver-family-transport-not-wired',
+					'receiver-family-transport:exact-u-events',
 				],
 			};
 		} catch (error) {

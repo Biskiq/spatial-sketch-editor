@@ -7,6 +7,8 @@
  * spectral versus RGB resource/performance measurement on the mirror fixture.
  */
 import { describe, expect, it } from 'vitest';
+import { PerspectiveCamera } from 'three';
+import { createTraceHost } from '$lib/render/transport/host';
 import {
 	produceCaustic,
 	type CausticOutcome,
@@ -23,17 +25,36 @@ import {
 	composeCausticSample,
 	type CausticLinearChannels,
 } from '$lib/render/g4/composition-policy';
-import type { EyePathSample } from '$lib/render/g4/eye-transport';
-import type { EyeDispersiveReplayInput } from '$lib/render/g4/eye-transport';
 import {
+	traceEyePathSample,
+	type EyePathSample,
+	type EyeTransportContext,
+} from '$lib/render/g4/eye-transport';
+import type { EyeDispersiveReplayInput } from '$lib/render/g4/eye-transport';
+import { evaluateExactResponse, resolveDiffuseKernel } from '$lib/render/g4/response-eval';
+import { createUReceiverStore, queryUReceiver } from '$lib/render/g4/u-receiver';
+import { projection } from '$lib/render/transport/spectrum';
+import { polygonCentroid } from '$lib/render/g4/chart-geometry';
+import { queryOpticalScene } from '$lib/render/optics/query';
+import { tangentFrame } from '$lib/render/emitters/sampling';
+import { neg, toLocal } from '$lib/render/transport/context';
+import type { Vec3 } from '$lib/render/atmosphere/types';
+import {
+	CAUSTIC_TRACE_REFERENCE_CONTRACT,
 	buildCausticPublication,
 	buildCausticTraceRuntime,
 	type CausticPublicationCandidate,
 	type CausticPresentationIdentity,
 } from '$lib/render/g4/publication';
+import { createCausticGenerationStore } from '$lib/render/g4/resident-generation';
 import type { SurfaceShading } from '$lib/render/optics/types';
 import { mirrorScene, type MirrorSceneOptions } from './stage-6a-fixtures';
-import { makeFabricatedHit, makeQProviderFixture } from './stage-3b-fixtures';
+import {
+	CHARLIE_SHADING,
+	COUPLED_SHADING,
+	makeFabricatedHit,
+	makeQProviderFixture,
+} from './stage-3b-fixtures';
 import { createCausticQProvider } from '$lib/render/g4/q-receiver';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
@@ -432,21 +453,652 @@ describe('WS8 accepted Stage 4c receiver families', () => {
 			'charlie-sheen-layered',
 		]);
 		expect(report.every((entry) => entry.descriptorValid)).toBe(true);
-		// Only the Lambert Q response is wired into production transport today;
-		// accepted Stage 4c U families stay descriptor-valid but fail closed.
+		// Lambert Q stays on its radiative-transfer path; accepted Stage 4c U
+		// families are wired through the explicit-U event transport.
 		expect(report[0]).toMatchObject({ qualified: true, transport: 'lambert-q-rho' });
 		expect(report[1]).toMatchObject({
-			qualified: false,
-			transport: 'not-wired',
-			reason: 'u-receiver-response-not-wired-in-production',
+			qualified: true,
+			transport: 'exact-u-events',
+			reason: null,
 		});
 		expect(report[2]).toMatchObject({
-			qualified: false,
-			transport: 'not-wired',
-			reason: 'u-receiver-response-not-wired-in-production',
+			qualified: true,
+			transport: 'exact-u-events',
+			reason: null,
 		});
 		expect(report[1]!.labels).toContain('receiver-family-descriptor-valid');
-		expect(report[1]!.labels).toContain('receiver-family-transport-not-wired');
+		expect(report[1]!.labels).toContain('receiver-family-transport:exact-u-events');
+		// Unsupported configurations (a metallic specular caster) stay withheld.
+		const metallic = reportProductionReceiverFamilies([
+			['metal', { ...coupled, metalness: 1 }],
+		]);
+		expect(metallic[0]).toMatchObject({
+			qualified: false,
+			descriptorValid: false,
+			transport: 'not-wired',
+		});
+		expect(metallic[0]!.reason).toContain('metalness');
+		expect(metallic[0]!.labels).toContain('receiver-family-withheld');
+	});
+});
+
+
+type UProductionCase = {
+	readonly name: string;
+	readonly family: 'coupled-dielectric-diffuse' | 'charlie-sheen-layered';
+	readonly shading: SurfaceShading;
+};
+
+const U_PRODUCTION_CASES: readonly UProductionCase[] = [
+	{
+		name: 'coupled-dielectric-diffuse',
+		family: 'coupled-dielectric-diffuse',
+		shading: { ...COUPLED_SHADING, rho: [0.55, 0.42, 0.3] } as SurfaceShading,
+	},
+	{
+		name: 'charlie-sheen-layered',
+		family: 'charlie-sheen-layered',
+		shading: { ...CHARLIE_SHADING, rho: [0.35, 0.3, 0.25] } as SurfaceShading,
+	},
+];
+
+async function produceUProduction(
+	fixture: Fixture,
+	shading: SurfaceShading,
+	spectral: 'spectral-first' | 'rgb-control',
+): Promise<{
+	readonly published: Published;
+	readonly floorId: string;
+	readonly store: NonNullable<Published['candidate']['uStore']>;
+	readonly runtime: ReturnType<typeof buildCausticTraceRuntime>;
+	readonly publication: Extract<ReturnType<typeof buildCausticPublication>, { ok: true }>['publication'];
+}> {
+	const job = fixture.causticJob(SMALL);
+	const floorId = fixture.shading[0]![0];
+	const shaded = job.shading.map(([id, surface]) =>
+		id === floorId ? ([id, shading] as [string, SurfaceShading]) : ([id, surface] as [string, SurfaceShading]),
+	);
+	const outcome = await produceCaustic(
+		fixture.world.scene,
+		fixture.host,
+		3,
+		fixture.epoch(),
+		{ ...job, shading: shaded, spectral },
+		() => false,
+		{},
+	);
+	const published = requirePublished(outcome);
+	const store = published.candidate.uStore;
+	if (!store) throw new Error(`production U store missing: ${JSON.stringify(published.report.labels)}`);
+	const reflectance = new Map<string, { readonly rho: [number, number, number] }>();
+	for (const [id, entry] of published.reflectance) {
+		reflectance.set(id, { rho: [entry.rho[0], entry.rho[1], entry.rho[2]] });
+	}
+	const identity: CausticPresentationIdentity = {
+		surface: 'stage',
+		viewKey: `ws8-prod-u-${spectral}`,
+		width: 64,
+		height: 48,
+		sceneRevision: 'ws8-prod-u-revision',
+		dependencies: {
+			lensPresent: true,
+			roughness: published.maxCasterRoughness,
+			sizeM: published.report.cellSizeM ?? 0.25,
+			spectrumKey: published.sourcesKey,
+			...(published.casterKey ? { casterKey: published.casterKey } : {}),
+		},
+		expected: published.identity,
+		reflectance,
+		...(published.candidate.uExpectedIdentity
+			? { uExpectedIdentity: published.candidate.uExpectedIdentity }
+			: {}),
+		...(published.spectralFirst === true ? { spectralFirst: true } : {}),
+	};
+	const built = buildCausticPublication(
+		{
+			readback: published.candidate.readback,
+			field: published.candidate.field,
+			mesh: published.candidate.mesh,
+			bindings: published.candidate.bindings,
+			uStore: store,
+			...(published.spectralFirst === true ? { spectralFirst: true } : {}),
+		},
+		identity,
+	);
+	if (!built.ok) throw new Error(`publication withheld: ${built.reason}`);
+	const runtime = buildCausticTraceRuntime(structuredClone(built.publication.trace));
+	if (!runtime.uStore || !runtime.uPointResolver)
+		throw new Error('production trace runtime has no wired U resolver');
+	return { published, floorId, store, runtime, publication: built.publication };
+}
+
+function productionUProbe(
+	fixture: Fixture,
+	published: Published,
+	store: NonNullable<Published['candidate']['uStore']>,
+	runtime: ReturnType<typeof buildCausticTraceRuntime>,
+): {
+	readonly entry: NonNullable<Published['candidate']['uStore']>['entries'][number];
+	readonly origin: [number, number, number];
+	readonly direction: [number, number, number];
+	readonly hit: Extract<Awaited<ReturnType<typeof queryOpticalScene>>, { status: 'hit' }>['hit'];
+	readonly woL: Vec3;
+} {
+	const mesh = published.candidate.mesh;
+	const resolvePoint = runtime.uPointResolver!.resolve;
+	for (const entry of store.entries) {
+		if (entry.coverage !== 'supported' || entry.support.kind !== 's1-chart') continue;
+		const cell = mesh.cells.find((candidate) => candidate.cellId === entry.leafId);
+		if (!cell) continue;
+		const chartId = entry.support.chartId;
+		if (!chartId) continue;
+		const binding = published.candidate.bindings.find(
+			(candidate) =>
+				candidate.chartId === chartId && candidate.path === cell.occurrencePath,
+		);
+		if (!binding) continue;
+		const centroid = polygonCentroid(entry.support.polygon);
+		const frame = binding.frame;
+		const world: [number, number, number] = [
+			frame.origin[0] + frame.uAxis[0] * centroid[0] + frame.vAxis[0] * centroid[1],
+			frame.origin[1] + frame.uAxis[1] * centroid[0] + frame.vAxis[1] * centroid[1],
+			frame.origin[2] + frame.uAxis[2] * centroid[0] + frame.vAxis[2] * centroid[1],
+		];
+		const origin: [number, number, number] = [world[0], world[1] + 1.5, world[2]];
+		const direction: [number, number, number] = [0, -1, 0];
+		const queried = queryOpticalScene(fixture.world.scene, {
+			kind: 'nearest',
+			ray: { origin, direction, mip: 0 },
+		});
+		if (queried.status !== 'hit') continue;
+		const hit = queried.hit;
+		const point = resolvePoint(hit);
+		if (!point || point.leafId !== entry.leafId || point.side !== entry.side) continue;
+		const ns: Vec3 = [hit.shading.normal[0], hit.shading.normal[1], hit.shading.normal[2]];
+		const [tx, bx] = tangentFrame(ns);
+		const woL = toLocal(neg(direction), tx, bx, ns);
+		if (!(woL[2] > 0)) continue;
+		return { entry, origin, direction, hit, woL };
+	}
+	throw new Error('no positive production U leaf reachable by an optical eye ray');
+}
+
+function constantEyeSampler(value = 0.99) {
+	return {
+		next() {
+			return value;
+		},
+		get dimension() {
+			return 0;
+		},
+	};
+}
+
+describe('WS8 production explicit-U receiver responses', () => {
+	for (const receiverCase of U_PRODUCTION_CASES) {
+		it(`transports ${receiverCase.name} spectral-first events through eye transport and publication`, async () => {
+			const fixture = await settled();
+			const { published, floorId, store, runtime, publication } = await produceUProduction(
+				fixture,
+				receiverCase.shading,
+				'spectral-first',
+			);
+			expect(published.report.labels).toContain('u-store-built');
+			expect(published.report.labels).toContain('u-receiver-transport:exact-u-events');
+			expect(published.report.labels).toEqual(
+				expect.arrayContaining([
+					`receiver-family:${receiverCase.family}`,
+					'receiver-family-transport:exact-u-events',
+				]),
+			);
+			const family = published.report.receiverFamilies.find(
+				(candidate) => candidate.materialId === floorId,
+			);
+			expect(family).toMatchObject({
+				family: receiverCase.family,
+				class: 'U',
+				qualified: true,
+				descriptorValid: true,
+				transport: 'exact-u-events',
+				reason: null,
+			});
+			expect(published.candidate.uExpectedIdentity).toEqual(store.identity);
+			expect(published.report.memory!.uStoreBytes).toBeGreaterThan(0);
+			expect(published.report.memory!.uStoreEvents).toBeGreaterThan(0);
+			expect(published.report.memory!.uStoreWithheldReason).toBeNull();
+			expect(published.report.variability).not.toBeNull();
+			expect(Number.isFinite(published.report.variability!.meanFluxRelativeSe)).toBe(true);
+			expect(store.identity.snapshotKey).toBe(published.identity.snapshotKey);
+			expect(store.identity.partitionGeneration).toBe(published.identity.partitionGeneration);
+			expect(publication.labels).toEqual(
+				expect.arrayContaining(['u-store-bound', 'linear-spectral-first']),
+			);
+			expect(runtime.uStore!.identity).toEqual(store.identity);
+			const probe = productionUProbe(fixture, published, store, runtime);
+			const ctx: EyeTransportContext = {
+				scene: fixture.world.scene,
+				shading: new Map<string, SurfaceShading>(fixture.shading).set(floorId, receiverCase.shading),
+				fog: [],
+				medium: null,
+			};
+			const sample = traceEyePathSample({
+				ctx,
+				origin: probe.origin,
+				direction: probe.direction,
+				sampler: constantEyeSampler(0.99),
+				pixelOwner: `ws8-prod-${receiverCase.name}`,
+				qProvider: runtime.provider,
+				uStore: runtime.uStore!,
+				uPointResolver: runtime.uPointResolver!.resolve,
+				uExpectedIdentity: runtime.uStore!.identity,
+			});
+			expect(sample.ok).toBe(true);
+			expect(sample.qualified).toBe(true);
+			const contribution = sample.contributions.find(
+				(candidate) => candidate.tag.owner === 'explicit-U' && candidate.tag.term === 'U',
+			);
+			expect(contribution).toBeDefined();
+			if (!contribution) throw new Error('missing explicit-U contribution');
+			expect(contribution.tag.authority).toBe('g4-explicit-u');
+			expect(contribution.tag.responseClass).toBe('U');
+			expect(contribution.tag.side).toBe(probe.entry.side);
+			expect(contribution.tag.eventIds.length).toBeGreaterThan(0);
+			const eventIds = new Set(contribution.tag.eventIds);
+			const events = probe.entry.events.filter(
+				(event) =>
+					event.sourceId === contribution.tag.sourceId && eventIds.has(event.eventId),
+			);
+			expect(events.length).toBe(contribution.tag.eventIds.length);
+			const exact = evaluateExactResponse(probe.entry.response, events, probe.woL);
+			// Independent direct evaluation of the accepted exact kernel: sum each
+			// spectral event's kernel scalar times the dual projection times measure.
+			const kernel = resolveDiffuseKernel(probe.entry.response);
+			const kernelReference: [number, number, number] = [0, 0, 0];
+			for (const event of events) {
+				if (event.kind !== 'spectral') continue;
+				const scalar = kernel.exactSpectralScalar(
+					event.direction,
+					probe.woL,
+					event.wavelengthNm,
+				);
+				const dual = projection(event.wavelengthNm);
+				for (let channel = 0; channel < 3; channel += 1)
+					kernelReference[channel] += scalar * dual[channel]! * event.measure;
+			}
+			for (let channel = 0; channel < 3; channel += 1) {
+				expect(contribution.tag.response[channel]).toBeCloseTo(exact.rgb[channel]!, 12);
+				expect(contribution.tag.response[channel]).toBeCloseTo(kernelReference[channel], 12);
+				expect(contribution.tag.rgb[channel]).toBeCloseTo(exact.rgb[channel]!, 12);
+			}
+			expect(sample.ownership.explicitU).toEqual(contribution.tag.rgb);
+			expect(sample.ownership.retainedQ).toEqual([0, 0, 0]);
+
+			// Signed spectral lanes are preserved by the production U response:
+			// a monochromatic event at a wavelength with a negative dual channel
+			// must come back signed (never clamped) and equal the exact kernel.
+			const signedWavelength = [450, 480, 520, 560, 600, 620].find((lambda) =>
+				projection(lambda).some((value) => value < 0),
+			);
+			expect(signedWavelength).toBeDefined();
+			if (signedWavelength !== undefined && probe.entry.support.kind === 's1-chart') {
+				const direction: Vec3 = [0, 0, 1];
+				const signedStore = createUReceiverStore({
+					contract: 'g4-u-receiver-store/v1',
+					identity: store.identity,
+					entries: [
+						{
+							...probe.entry,
+							coverage: 'supported',
+							events: [
+								{
+									eventId: 'signed-event',
+									sourceId: 'signed-source',
+									family: probe.entry.response.family,
+									side: probe.entry.side,
+									direction,
+									power: 1,
+									kind: 'spectral',
+									wavelengthNm: signedWavelength,
+									measure: 1,
+								},
+							],
+						},
+					],
+				});
+				const centroid = polygonCentroid(probe.entry.support.polygon);
+				const signedResult = queryUReceiver(signedStore, {
+					contract: 'g4-u-receiver-query/v1',
+					point: {
+						kind: 's1-chart',
+						chartKey: probe.entry.support.chartKey,
+						...(probe.entry.support.chartId !== undefined
+							? { chartId: probe.entry.support.chartId }
+							: {}),
+						point: centroid,
+						side: probe.entry.side,
+						leafId: probe.entry.leafId,
+					},
+					expected: { ...store.identity, leafId: probe.entry.leafId },
+					family: probe.entry.response.family,
+					sourceIds: ['signed-source'],
+					outgoingDirection: direction,
+				});
+				expect(signedResult.ok).toBe(true);
+				if (signedResult.ok) {
+					const kernel = resolveDiffuseKernel(probe.entry.response);
+					const scalar = kernel.exactSpectralScalar(direction, direction, signedWavelength);
+					const dual = projection(signedWavelength);
+					for (let channel = 0; channel < 3; channel += 1) {
+						expect(signedResult.rgb[channel]).toBeCloseTo(
+							scalar * dual[channel]!,
+							12,
+						);
+					}
+					if (scalar > 0) expect(signedResult.rgb.some((value) => value < 0)).toBe(true);
+				}
+			}
+		});
+	}
+
+	it('withholds RGB-control U events when the independent incident-power moment is absent', async () => {
+		const fixture = await settled();
+		const receiverCase = U_PRODUCTION_CASES[0]!;
+		const job = fixture.causticJob(SMALL);
+		const floorId = fixture.shading[0]![0];
+		const shaded = job.shading.map(([id, surface]) =>
+			id === floorId
+				? ([id, receiverCase.shading] as [string, SurfaceShading])
+				: ([id, surface] as [string, SurfaceShading]),
+		);
+		const outcome = await produceCaustic(
+			fixture.world.scene,
+			fixture.host,
+			3,
+			fixture.epoch(),
+			{ ...job, shading: shaded, spectral: 'rgb-control' },
+			() => false,
+			{},
+		);
+		const published = requirePublished(outcome);
+		expect(published.spectralFirst).toBe(false);
+		expect(published.candidate.uStore).toBeUndefined();
+		expect(published.report.memory!.uStoreBytes).toBe(0);
+		expect(published.report.memory!.uStoreWithheldReason).toBe(
+			'u-store-independent-power-unavailable',
+		);
+		expect(published.report.labels).toContain('u-store-withheld');
+		expect(published.report.labels).toContain(
+			'u-store-withheld:u-store-independent-power-unavailable',
+		);
+	});
+
+	it('consumes the published production U store through the trace host G4 channel', async () => {
+		const fixture = await settled();
+		const receiverCase = U_PRODUCTION_CASES[0]!;
+		const { published, floorId, store, runtime, publication } = await produceUProduction(
+			fixture,
+			receiverCase.shading,
+			'spectral-first',
+		);
+		const probe = productionUProbe(fixture, published, store, runtime);
+		const worldPoint: [number, number, number] = [
+			probe.origin[0],
+			probe.origin[1] - 1.5,
+			probe.origin[2],
+		];
+		const camera = new PerspectiveCamera(45, 1, 0.01, 10);
+		camera.position.set(worldPoint[0], worldPoint[1] + 0.35, worldPoint[2]);
+		camera.lookAt(worldPoint[0], worldPoint[1], worldPoint[2]);
+		camera.updateMatrixWorld(true);
+		camera.updateProjectionMatrix();
+		const job = fixture.causticJob(SMALL);
+		const shaded = job.shading.map(([id, surface]) =>
+			id === floorId
+				? ([id, receiverCase.shading] as [string, SurfaceShading])
+				: ([id, surface] as [string, SurfaceShading]),
+		);
+		const reflectanceJson = JSON.stringify(
+			shaded.map(([id, surface]) => [id, { rho: [...surface.rho] }]),
+		);
+		const host = createTraceHost(fixture.world.scene, () => ({
+			closure: { patches: shaded.length, radiance: () => [0, 0, 0] },
+			reflectance: reflectanceJson,
+		}));
+		const outcome = await host.run(
+			7,
+			fixture.epoch(),
+			{
+				view: {
+					key: 'ws8-prod-u-host',
+					width: 9,
+					height: 9,
+					inverseProjection: camera.projectionMatrixInverse.elements.slice(),
+					world: camera.matrixWorld.elements.slice(),
+				},
+				sources: fixture.sources,
+				shading: shaded,
+				passes: [1],
+				caustic: structuredClone(publication.trace),
+			},
+			() => {},
+		);
+		expect(outcome.status).toBe('pass');
+		if (outcome.status !== 'pass' || !outcome.pass.g4) return;
+		expect(outcome.pass.g4.ownedPixels).toBeGreaterThan(0);
+		expect(outcome.pass.g4.refusedPixels).toBe(0);
+		expect(outcome.pass.g4.coverage.refusedPath).toBe(false);
+		expect(outcome.pass.g4.labels).not.toContain('refused-path');
+		expect(outcome.pass.g4.labels).not.toContain('missing-response:u-response-unavailable');
+		expect(outcome.pass.g4.labels).toEqual(
+			expect.arrayContaining(['exact-u-events', 'linear-spectral-first']),
+		);
+		const explicitU = outcome.pass.g4.channels.explicitU;
+		let magnitude = 0;
+		for (let i = 0; i < explicitU.length; i += 3) {
+			magnitude +=
+				Math.abs(explicitU[i]!) + Math.abs(explicitU[i + 1]!) + Math.abs(explicitU[i + 2]!);
+		}
+		expect(magnitude).toBeGreaterThan(0);
+	});
+
+	it('rejects stale U identity and replays forward on U gain edits instead of dropping the U store', async () => {
+		const fixture = await settled();
+		const receiverCase = U_PRODUCTION_CASES[0]!;
+		const { published, floorId, store } = await produceUProduction(
+			fixture,
+			receiverCase.shading,
+			'spectral-first',
+		);
+		const reflectance = new Map(
+			published.reflectance.map(([id, entry]) => [id, { rho: [...entry.rho] as [number, number, number] }]),
+		);
+		const identity: CausticPresentationIdentity = {
+			surface: 'stage',
+			viewKey: 'ws8-prod-u-stale',
+			width: 64,
+			height: 48,
+			sceneRevision: 'ws8-prod-u-revision',
+			dependencies: {
+				lensPresent: true,
+				roughness: published.maxCasterRoughness,
+				sizeM: published.report.cellSizeM ?? 0.25,
+				spectrumKey: published.sourcesKey,
+				...(published.casterKey ? { casterKey: published.casterKey } : {}),
+			},
+			expected: published.identity,
+			reflectance,
+			uExpectedIdentity: {
+				...store.identity,
+				materialGeneration: 'stale-material-generation',
+			},
+			spectralFirst: true,
+		};
+		const stale = buildCausticPublication(
+			{
+				readback: published.candidate.readback,
+				field: published.candidate.field,
+				mesh: published.candidate.mesh,
+				bindings: published.candidate.bindings,
+				uStore: store,
+				spectralFirst: true,
+			},
+			identity,
+		);
+		expect(stale.ok).toBe(false);
+		if (!stale.ok) {
+			expect(stale.reason).toBe('u-store-identity-mismatch');
+			expect(stale.labels).toContain('stale-u-identity');
+		}
+		// The mirror scene can retain/relight; a U scene must never reuse a stale
+		// U store after the retained field is recombined from gain edits.
+		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });
+		const relightStore = createCausticRelightableStore(capacity);
+		const job = fixture.causticJob({ ...SMALL, maxLeaves: 512, relightTopK: 4 });
+		const shaded = job.shading.map(([id, surface]) =>
+			id === floorId
+				? ([id, receiverCase.shading] as [string, SurfaceShading])
+				: ([id, surface] as [string, SurfaceShading]),
+		);
+		const first = requirePublished(
+			await produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				4,
+				fixture.epoch(),
+				{ ...job, shading: shaded, spectral: 'spectral-first' },
+				() => false,
+				{ capacity, relightable: relightStore },
+			),
+		);
+		expect(first.report.lifecycle.relight.outcome).toBe('retained');
+		const light = fixture.sources.lights.find((candidate) => candidate.kind === 'distant');
+		if (!light || light.kind !== 'distant') throw new Error('missing distant source');
+		(light as unknown as { irradiance: [number, number, number] }).irradiance = [
+			light.irradiance[0] * 2,
+			light.irradiance[1] * 2,
+			light.irradiance[2] * 2,
+		];
+		(fixture.sources as unknown as { key: string }).key = 'ws8-u-edited-gain';
+		expect((await fixture.host.run(5, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+		const again = requirePublished(
+			await produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				6,
+				fixture.epoch(),
+				{ ...job, shading: shaded, spectral: 'spectral-first' },
+				() => false,
+				{ capacity, relightable: relightStore },
+			),
+		);
+		expect(again.report.lifecycle.relight.mode).toBe('traced');
+		expect(again.report.lifecycle.relight.forwardSkipped).toBe(false);
+		expect(again.report.labels).toContain('relight-replay-u-receiver-store-required');
+		expect(again.report.labels).not.toContain('relight-reused');
+		const againStore = again.candidate.uStore;
+		expect(againStore).toBeDefined();
+		if (!againStore) return;
+		expect(again.report.memory!.uStoreBytes).toBeGreaterThan(0);
+		const eventMeasure = (candidate: NonNullable<Published['candidate']['uStore']>) => {
+			let sum = 0;
+			for (const entry of candidate.entries) {
+				for (const event of entry.events) {
+					if (event.kind === 'spectral') sum += event.measure;
+				}
+			}
+			return sum;
+		};
+		expect(eventMeasure(store)).toBeGreaterThan(0);
+		expect(eventMeasure(againStore)).toBeGreaterThan(0);
+	});
+
+	it('resolves a worker-resident U store and expected identity through the generation store', async () => {
+		const fixture = await settled();
+		const receiverCase = U_PRODUCTION_CASES[0]!;
+		const { published, floorId, store, runtime, publication } = await produceUProduction(
+			fixture,
+			receiverCase.shading,
+			'spectral-first',
+		);
+		expect(publication.trace.uExpectedIdentity).toEqual(store.identity);
+		const generationStore = createCausticGenerationStore();
+		try {
+			const descriptor = generationStore.install(published, fixture.epoch());
+			expect(descriptor.uExpectedIdentity).toEqual(store.identity);
+			expect(descriptor.residentBytes).toBeGreaterThan(published.report.memory!.uStoreBytes);
+			const reflectance = new Map(
+				published.reflectance.map(([id, entry]) => [
+					id,
+					{ rho: [entry.rho[0], entry.rho[1], entry.rho[2]] as [number, number, number] },
+				]),
+			);
+			const identity: CausticPresentationIdentity = {
+				surface: 'stage',
+				viewKey: 'ws8-resident-u',
+				width: 64,
+				height: 48,
+				sceneRevision: 'ws8-resident-u-revision',
+				dependencies: {
+					lensPresent: true,
+					roughness: published.maxCasterRoughness,
+					sizeM: published.report.cellSizeM ?? 0.25,
+					spectrumKey: published.sourcesKey,
+					...(published.casterKey ? { casterKey: published.casterKey } : {}),
+				},
+				expected: published.identity,
+				reflectance,
+				spectralFirst: true,
+			};
+			const resident = buildCausticPublication({ generation: descriptor }, identity);
+			expect(resident.ok).toBe(true);
+			if (!resident.ok) return;
+			expect(resident.publication.trace.contract).toBe(CAUSTIC_TRACE_REFERENCE_CONTRACT);
+			expect(resident.publication.labels).toEqual(
+				expect.arrayContaining(['u-store-bound', 'linear-spectral-first']),
+			);
+			const reference = resident.publication.trace;
+			if (reference.contract !== CAUSTIC_TRACE_REFERENCE_CONTRACT) return;
+			expect(reference.uExpectedIdentity).toEqual(store.identity);
+			const resolved = generationStore.resolve(reference, fixture.epoch());
+			expect(resolved.ok).toBe(true);
+			if (!resolved.ok) return;
+			expect(resolved.runtime.uStore).not.toBeNull();
+			const probe = productionUProbe(fixture, published, store, runtime);
+			const ctx: EyeTransportContext = {
+				scene: fixture.world.scene,
+				shading: new Map<string, SurfaceShading>(fixture.shading).set(
+					floorId,
+					receiverCase.shading,
+				),
+				fog: [],
+				medium: null,
+			};
+			const sample = traceEyePathSample({
+				ctx,
+				origin: probe.origin,
+				direction: probe.direction,
+				sampler: constantEyeSampler(0.99),
+				pixelOwner: 'ws8-resident-u',
+				qProvider: resolved.runtime.provider,
+				uStore: resolved.runtime.uStore!,
+				uPointResolver: resolved.runtime.uPointResolver!.resolve,
+				uExpectedIdentity: reference.uExpectedIdentity!,
+			});
+			expect(sample.ok).toBe(true);
+			const contribution = sample.contributions.find(
+				(candidate) => candidate.tag.owner === 'explicit-U',
+			);
+			expect(contribution).toBeDefined();
+			if (contribution) {
+				const eventIds = new Set(contribution.tag.eventIds);
+				const events = probe.entry.events.filter((event) => eventIds.has(event.eventId));
+				const exact = evaluateExactResponse(probe.entry.response, events, probe.woL);
+				for (let channel = 0; channel < 3; channel += 1)
+					expect(contribution.tag.response[channel]).toBeCloseTo(exact.rgb[channel]!, 12);
+			}
+		} finally {
+			generationStore.dispose();
+		}
 	});
 });
 

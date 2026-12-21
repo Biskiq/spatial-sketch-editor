@@ -110,6 +110,13 @@ import {
 	reportProductionReceiverFamilies,
 	type ProductionReceiverFamilyReport,
 } from './receiver-families';
+import {
+	createProductionUCollector,
+	productionUStoreAccountedBytes,
+	type ProductionUCollector,
+	type ProductionUStoreOutcome,
+} from './production-u-store';
+import type { UReceiverStore, UReceiverStoreIdentity } from './u-receiver';
 
 export const CAUSTIC_PRODUCER_VERSION = 'g4-caustic-producer/1' as const;
 
@@ -184,6 +191,12 @@ export type CausticMemoryReport = {
 	readonly receiverFaceLinks: number;
 	/** Accounted receiver mesh structural bytes (`mesh.estimatedBytes`; excludes WeakMap/GC headroom). */
 	readonly receiverMeshBytes: number;
+	/** WS8: explicit-U event store retained in the candidate (accounted plain data). */
+	readonly uStoreEntries: number;
+	readonly uStoreEvents: number;
+	readonly uStoreBytes: number;
+	readonly uStoreWithheldReason: string | null;
+	readonly uStoreWithheldLeaves: number;
 	/** Accounted receiver wrapper bytes (patch bindings, leaf patch keys, summaries, solids; incremental to mesh). */
 	readonly receiverWrapperBytes: number;
 	/** Accounted total receiver footprint (mesh + wrapper, shared strings counted once). */
@@ -334,6 +347,9 @@ export type CausticCandidatePayload = {
 	readonly retentionId?: string;
 	/** WS4b: shared field bytes already charged by the retained entry. */
 	readonly retainedFieldBytes?: number;
+	/** WS8: explicit-U response store for accepted coupled/sheen receivers. */
+	readonly uStore?: UReceiverStore | null;
+	readonly uExpectedIdentity?: UReceiverStoreIdentity | null;
 };
 
 export type CausticOutcome =
@@ -807,6 +823,7 @@ function modeledTransferBytes(payload: CausticCandidatePayload): number {
 		payload.mesh.estimatedBytes +
 		fieldBytes(payload.field) * 2 +
 		payload.bindings.length * 512 +
+		productionUStoreAccountedBytes(payload.uStore ?? null) +
 		patchArrayBytes +
 		payload.readback.combined.patches.exitance.byteLength +
 		payload.readback.combined.patches.bounce.byteLength
@@ -887,6 +904,7 @@ export async function produceCaustic(
 	let relightPinned = false;
 	let relightMissReason: string | null = null;
 	let relightReport: CausticLifecycleRelightReport | null = null;
+	let timelineExactPhases: CapacityTimelinePhase[] | null = null;
 	const started = performance.now();
 	let phaseStart = started;
 	const phase = (name: string) => {
@@ -912,6 +930,8 @@ export async function produceCaustic(
 	let stagedReconstruction: CausticReconstructionReport | null = null;
 	let stagedVariability: CausticVariabilityReport | null = null;
 	let retainedStatistics: readonly RetainedSourceMoment[] = [];
+	let uCollector: ProductionUCollector | null = null;
+	let uStoreOutcome: ProductionUStoreOutcome | null = null;
 	const lifecycleRelight = (): CausticLifecycleRelightReport =>
 		relightReport ?? {
 			mode: 'traced',
@@ -939,9 +959,7 @@ export async function produceCaustic(
 		receiverFamilies,
 		spectral: {
 			mode: spectralMode,
-			basisId: spectralFirst
-				? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.basisId
-				: 'linear-rgb-control',
+			basisId: spectralFirst ? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.basisId : 'linear-rgb-control',
 			basisKey: spectralFirst
 				? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.layoutKey
 				: basisLayoutKey(basis),
@@ -990,6 +1008,13 @@ export async function produceCaustic(
 	// geometry from another epoch before an early admission exit can return.
 	geometryCache.invalidateStaleEpoch(key);
 	const shading = new Map(job.shading);
+	const shadingByMaterialId = new Map<string, SurfaceShading>();
+	for (const occurrence of scene.occurrences.values())
+		for (const material of occurrence.materials) {
+			if (!material?.drawableId) continue;
+			const surface = shading.get(material.drawableId);
+			if (surface) shadingByMaterialId.set(material.id, surface);
+		}
 	const patchSizeM = job.options.patch ?? 0.5;
 	const snapshot = buildSnapshot(scene, epoch, job.revision, sourceUnits);
 	const snapshotKey = acceptedSnapshotKey(snapshot);
@@ -1093,20 +1118,29 @@ export async function produceCaustic(
 	};
 	try {
 		if (relightStore && relightContext) {
-			const lookup = relightStore.acquire(relightContext);
-			if (lookup.hit) {
-				relightEntry = lookup.entry;
-				relightGains = { ...lookup.gains };
-				relightPinned = true;
-				sourceIds = [...relightEntry.orderedSourceIds];
-				labels.add('relight-reused');
-				if (relightEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
-				if (Object.values(relightGains).some((gain) => gain === 0))
-					labels.add('relight-hidden-source');
-			} else {
-				relightMissReason = lookup.reason;
+			if (receiverFamilies.some((entry) => entry.transport === 'exact-u-events')) {
+				// A retained spectral field carries no exact incident U events. Replay
+				// forward transport so gain edits rebuild and scale the U store instead
+				// of dropping the accepted explicit-U response.
+				relightMissReason = 'u-receiver-store-required';
 				labels.add('relight-replay');
-				if (lookup.reason !== 'transport-key-miss') labels.add(`relight-replay-${lookup.reason}`);
+				labels.add('relight-replay-u-receiver-store-required');
+			} else {
+				const lookup = relightStore.acquire(relightContext);
+				if (lookup.hit) {
+					relightEntry = lookup.entry;
+					relightGains = { ...lookup.gains };
+					relightPinned = true;
+					sourceIds = [...relightEntry.orderedSourceIds];
+					labels.add('relight-reused');
+					if (relightEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
+					if (Object.values(relightGains).some((gain) => gain === 0))
+						labels.add('relight-hidden-source');
+				} else {
+					relightMissReason = lookup.reason;
+					labels.add('relight-replay');
+					if (lookup.reason !== 'transport-key-miss') labels.add(`relight-replay-${lookup.reason}`);
+				}
 			}
 		}
 		const relightMode = relightEntry !== null;
@@ -1314,6 +1348,7 @@ export async function produceCaustic(
 						: `phase=true-up domain=cpu required=${exactPeak}B`,
 				);
 			}
+			timelineExactPhases = exactPhaseTable;
 			timelineLease.advancePhase(relightMode ? 'relight' : 'forward');
 		}
 		const domain = createAcceptedDomain(snapshot, {
@@ -1348,6 +1383,20 @@ export async function produceCaustic(
 		if (halted()) return cancelled();
 
 		// 3 · Forward transport, sliced and ledger-reserved.
+		// WS8: an active explicit-U collector has zero overhead for Lambert-only scenes.
+		uCollector = createProductionUCollector({
+			mesh,
+			bindings: patchBindings,
+			leafPatchKeys,
+			shadingByMaterialId,
+			spectralMode,
+			basisKey: basisLayoutKey(basis),
+			snapshotKey,
+			partitionGeneration: mesh.partitionGeneration,
+			sourcesKey,
+			maxEvents: Math.min(8192, Math.max(1024, Math.floor(budget.cpuBytes / 4096))),
+		});
+		if (uCollector.active) labels.add('u-receiver-transport:exact-u-events');
 		const ceilings = {
 			cpu: sharedCapacity
 				? Math.min(sharedCapacity.limits().cpu, budget.cpuBytes)
@@ -1393,6 +1442,7 @@ export async function produceCaustic(
 			stagedVariability = variability;
 			retainedStatistics = retained.statistics;
 			storeMomentBytes = 0;
+			if (uCollector?.active) return refuse('withheld', 'relight-u-receiver-store-required');
 			ledger = ownership.getStatus();
 			timelineLease?.advancePhase('rhs');
 			phase('relight');
@@ -1477,6 +1527,7 @@ export async function produceCaustic(
 								sharedHeadroomOwner: 'g4-ledger',
 							},
 							shouldCancel: () => halted(),
+							...(uCollector?.active ? { onClosedRoot: (root) => uCollector!.collect(root) } : {}),
 						});
 						const sliceElapsed = performance.now() - sliceStarted;
 						sliceClock.endUnit();
@@ -1500,6 +1551,33 @@ export async function produceCaustic(
 						observers.onSlice?.(source.sourceId, r, count);
 						await yieldTask();
 					}
+				}
+			}
+			if (uCollector?.active) {
+				const totalRootsBySource: Record<string, number> = {};
+				for (const source of admitted)
+					totalRootsBySource[source.sourceId] = budget.replicates * budget.rootsPerReplicate;
+				uStoreOutcome = uCollector.build({ totalRootsBySource });
+				if (uStoreOutcome.store) labels.add('u-store-built');
+				else if (uStoreOutcome.withheldReason) {
+					labels.add('u-store-withheld');
+					labels.add(`u-store-withheld:${uStoreOutcome.withheldReason}`);
+				}
+				if (uStoreOutcome.bytes > 0 && timelineLease && sharedCapacity && timelineExactPhases) {
+					const withUStore = timelineExactPhases.map((row) => ({
+						...row,
+						bytes: { gpu: 0, cpu: row.bytes.cpu + uStoreOutcome!.bytes },
+					}));
+					const measuredCpu = timelineLease.bytes().cpu + uStoreOutcome.bytes;
+					if (!timelineLease.trueUp({ gpu: 0, cpu: measuredCpu }, { phaseTable: withUStore })) {
+						labels.add('capacity-admission-refused');
+						return refuse(
+							'withheld',
+							'capacity-admission-refused',
+							`phase=u-store domain=cpu required=${measuredCpu}B`,
+						);
+					}
+					timelineExactPhases = withUStore;
 				}
 			}
 			timelineLease?.advancePhase('reconstruction');
@@ -1919,11 +1997,18 @@ export async function produceCaustic(
 		if (sharedCapacity)
 			capacityPeakCpuBytes = Math.max(capacityPeakCpuBytes, sharedCapacity.stats().peak.cpu);
 
+		const uStore = uStoreOutcome?.store ?? null;
+		const uStoreBytes = uStore ? productionUStoreAccountedBytes(uStore) : 0;
+		const uStoreEvents = uStore ? (uStoreOutcome?.events ?? 0) : 0;
+		const uStoreEntries = uStore ? (uStoreOutcome?.entries ?? 0) : 0;
+		const uStoreWithheldReason = uStoreOutcome?.withheldReason ?? null;
+		const uStoreWithheldLeaves = uCollector?.withheldLeafCount ?? 0;
 		const candidate: CausticCandidatePayload = {
 			readback,
 			field,
 			mesh,
 			bindings: patchBindings,
+			...(uStore ? { uStore, uExpectedIdentity: uStore.identity } : {}),
 			...(retainedEntry
 				? {
 						retentionId: retainedEntry.id,
@@ -1935,6 +2020,11 @@ export async function produceCaustic(
 			ledgerPeakLiveCpuBytes: ledger.peakLiveBytes.cpu,
 			ledgerPeakReservedCpuBytes: ledger.peakReservedBytes.cpu,
 			storeMomentBytes,
+			uStoreEntries,
+			uStoreEvents,
+			uStoreBytes,
+			uStoreWithheldReason,
+			uStoreWithheldLeaves,
 			receiverLeaves: leaves.length,
 			receiverFaceLinks: mesh.faceLinks.length,
 			receiverMeshBytes,

@@ -17,7 +17,7 @@
  */
 import type { OpticalScene } from '../optics/scene';
 import { queryOpticalScene } from '../optics/query';
-import type { Epoch, SurfaceShading } from '../optics/types';
+import type { Epoch, OpticalHit, SurfaceShading } from '../optics/types';
 import type { DiffuseSources, Rgb } from '../diffuse/types';
 import type { DiffuseClosure } from '../diffuse/engine';
 import type { Vec3 } from '../atmosphere/types';
@@ -205,6 +205,26 @@ type BoundaryPixelMeta = {
 	readonly minOwnedDistance: number;
 };
 
+function uReceiverTransportAvailable(
+	runtime: ReturnType<typeof buildCausticTraceRuntime>,
+	hit: OpticalHit,
+): boolean {
+	const store = runtime.uStore;
+	const resolver = runtime.uPointResolver;
+	if (!store || !resolver) return false;
+	const point = resolver.resolve(hit);
+	if (!point || point.side !== hit.side) return false;
+	const entry = store.entries.find((candidate) => candidate.leafId === point.leafId);
+	if (!entry || entry.side !== point.side || entry.coverage === 'unavailable') return false;
+	if (!entry.response.incidentEligible || entry.response.class !== 'U') return false;
+	// Empty source evidence (for example an unsampled producer leaf) cannot
+	// answer an exact U query. Keep it with the raster path instead of letting
+	// G4 own and refuse the pixel.
+	return entry.events.some(
+		(event) => event.family === entry.response.family && event.side === point.side,
+	);
+}
+
 async function findOwnedPixels(
 	scene: OpticalScene,
 	view: TraceView,
@@ -276,7 +296,7 @@ async function findOwnedPixels(
 				const sh = shading.get(r.hit.materialId);
 				const g4Receiver =
 					g4Runtime !== null &&
-					(g4Runtime.provider.query(r.hit).ok || g4Runtime.uPointResolver?.resolve(r.hit) != null);
+					(g4Runtime.provider.query(r.hit).ok || uReceiverTransportAvailable(g4Runtime, r.hit));
 				const isOwned = face.kind !== 'opaque' || (sh && specularOwned(sh)) || g4Receiver;
 				const surfaceId = `${r.hit.instancePath}|${r.hit.materialId}`;
 				results.push(isOwned ? 'owned' : 'raster');

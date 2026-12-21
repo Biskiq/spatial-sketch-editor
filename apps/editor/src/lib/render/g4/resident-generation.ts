@@ -301,13 +301,15 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		const reflectanceBytes = plainDataAccountedBytes(reflectance);
 		const receiverBytes = payload.mesh.estimatedBytes;
 		const wrapperBytes = plainDataAccountedBytes(payload.bindings);
+		const uStoreBytes = plainDataAccountedBytes(payload.uStore ?? null);
 		return {
 			bytes:
 				receiverBytes +
 				wrapperBytes +
 				Math.max(0, fieldBytes - sharedRetainedBytes) +
 				readbackBytes +
-				reflectanceBytes,
+				reflectanceBytes +
+				uStoreBytes,
 			reflectance,
 		};
 	}
@@ -343,6 +345,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		const provisional =
 			readback.causticStatus === 'provisional' || readback.fieldStatus === 'provisional';
 		const spectralFirst = outcome.spectralFirst === true;
+		const uExpectedIdentity = payload.uExpectedIdentity ?? payload.uStore?.identity ?? null;
 		const descriptorBase: CausticGenerationDescriptor = {
 			contract: CAUSTIC_GENERATION_CONTRACT,
 			generationId,
@@ -353,6 +356,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			reflectance,
 			providerAvailable: false,
 			...(spectralFirst ? { spectralFirst: true } : {}),
+			...(uExpectedIdentity ? { uExpectedIdentity } : {}),
 		};
 		const entry: Entry = {
 			generationId,
@@ -373,8 +377,8 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			allowProvisional: provisional,
 			spectralFirst,
 			responseByCell: null,
-			uStore: null,
-			uExpectedIdentity: null,
+			uStore: payload.uStore ?? null,
+			uExpectedIdentity,
 		};
 		const initial = buildRuntime(entry, initialOptions);
 		if (initial) runtimeBuilds++;
@@ -503,15 +507,23 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			)
 				return reject('generation-reflectance-mismatch');
 		}
+		const residentUStore = entry.payload?.uStore ?? null;
+		const residentExpectedU = entry.payload?.uExpectedIdentity ?? residentUStore?.identity ?? null;
 		const options: RuntimeOptions = {
 			allowProvisional: reference.allowProvisional === true,
 			spectralFirst: reference.spectralFirst === true,
 			...(reference.dispersiveReplay ? { dispersiveReplay: reference.dispersiveReplay } : {}),
 			responseByCell: reference.responseByCell,
+			uStore: reference.uStore ?? residentUStore,
+			uExpectedIdentity: reference.uExpectedIdentity ?? residentExpectedU,
+		};
+		// Resident store payloads are keyed by the reference payload only: a null
+		// reference store resolves the worker-held store without hashing it per tile.
+		const key = runtimeOptionsKey({
+			...options,
 			uStore: reference.uStore,
 			uExpectedIdentity: reference.uExpectedIdentity,
-		};
-		const key = runtimeOptionsKey(options);
+		});
 		const isLive = () => entry.live && entries.get(entry.generationId) === entry;
 		const cached = entry.runtimes.get(key);
 		if (cached) {

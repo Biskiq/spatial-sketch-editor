@@ -142,6 +142,11 @@ export type ExecuteForwardRangeRequest = {
 	readonly memory: ForwardRangeMemoryBudget;
 	/** Optional cancellation probe checked before each root; returns true to abort cleanly. */
 	readonly shouldCancel?: (completedInBatch: number) => boolean;
+	/**
+	 * Optional observer of each successfully traced closed root. WS8 uses it to
+	 * retain exact U-receiver incident deposits without changing store commits.
+	 */
+	readonly onClosedRoot?: (root: ForwardRootTraceResult) => void;
 };
 
 export type ForwardRangeAggregateStats = {
@@ -430,7 +435,9 @@ export function executeForwardRange(
 					labels: agg.labels,
 				});
 			}
-			traced.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
+			const tracedRoot = traceForwardRoot(transport, replicateId, firstOrdinal + i, binding);
+			traced.push(tracedRoot);
+			if (tracedRoot.closedRoot) request.onClosedRoot?.(tracedRoot);
 		}
 
 		const agg = aggregateRoots(traced);

@@ -367,12 +367,17 @@ export function createCausticController(options: {
 	} {
 		const reflectance =
 			'generation' in outcome ? outcome.generation.reflectance : outcome.reflectance;
-			const outcomeSpectralFirst =
+		const outcomeSpectralFirst =
 			outcome.spectralFirst === true ||
 			('generation' in outcome && outcome.generation.spectralFirst === true);
+		const expectedU =
+			'generation' in outcome
+				? (outcome.generation.uExpectedIdentity ?? null)
+				: (outcome.candidate.uExpectedIdentity ?? outcome.candidate.uStore?.identity ?? null);
 		const identity: CausticStageRequest['identity'] = {
 			sceneRevision,
 			...(outcomeSpectralFirst ? { spectralFirst: true } : {}),
+			...(expectedU ? { uExpectedIdentity: expectedU } : {}),
 			dependencies: {
 				lensPresent: true,
 				roughness: outcome.maxCasterRoughness,
@@ -418,6 +423,8 @@ export function createCausticController(options: {
 					field: outcome.candidate.field,
 					mesh: outcome.candidate.mesh,
 					bindings: outcome.candidate.bindings,
+					...(outcome.candidate.uStore ? { uStore: outcome.candidate.uStore } : {}),
+					...(outcomeSpectralFirst ? { spectralFirst: true } : {}),
 				},
 				identity,
 			},
