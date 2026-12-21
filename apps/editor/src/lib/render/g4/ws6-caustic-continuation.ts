@@ -97,6 +97,7 @@ import { createPilotEpochRegistry } from './receiver-epochs';
 import {
 	evaluateWs6ValidationBlock,
 	replayWs6PartitionRefinement,
+	summarizeWs6ValidationBlockVariance,
 	selectWs6AdaptivePartition,
 	type Ws6CasterEvidence,
 	type Ws6ReceiverObservation,
@@ -1103,6 +1104,7 @@ async function runProductionSession(
 		let activePatchBindings: readonly V1PatchChartBinding[] = built.patchBindings;
 		let activeLeafPatchKeys: Readonly<Record<string, string>> = built.leafPatchKeys;
 		let adaptiveRefinement: Ws6PartitionRefinement | undefined;
+		let validationChartVarianceBySource: Readonly<Record<string, number>> = {};
 		if (plannedPartition) {
 			const replayed = replayWs6PartitionRefinement(
 				activeMesh,
@@ -1858,20 +1860,28 @@ async function runProductionSession(
 									for (const deposit of closed.deposits) {
 										if (deposit.address.chart.kind !== 's1-chart') continue;
 										let scalar = 0;
+										let lumaWeight = 0;
 										if (deposit.payload.kind === 'rgb-control') {
-											scalar =
-												Math.abs(deposit.payload.linearRgb[0]) +
-												Math.abs(deposit.payload.linearRgb[1]) +
-												Math.abs(deposit.payload.linearRgb[2]);
+											const a0 = Math.abs(deposit.payload.linearRgb[0]);
+											const a1 = Math.abs(deposit.payload.linearRgb[1]);
+											const a2 = Math.abs(deposit.payload.linearRgb[2]);
+											scalar = a0 + a1 + a2;
+											lumaWeight = LUMA[0] * a0 + LUMA[1] * a1 + LUMA[2] * a2;
 										} else {
-											for (const lane of deposit.payload.lanes)
-												scalar += Math.abs(lane.extensiveWeight);
+											for (const lane of deposit.payload.lanes) {
+												const weight = Math.abs(lane.extensiveWeight);
+												scalar += weight;
+												lumaWeight += weight;
+											}
 										}
 										if (!(Number.isFinite(scalar) && scalar > 0)) continue;
 										target.push({
 											cellId: deposit.leafId,
 											pointChart: [deposit.address.chart.u, deposit.address.chart.v],
 											weight: scalar,
+											...(Number.isFinite(lumaWeight) && lumaWeight > 0
+												? { lumaWeight }
+												: {}),
 											rootId,
 											casterId,
 										});
@@ -1901,6 +1911,14 @@ async function runProductionSession(
 					if (validation.requiresRetry && attempt === 0) {
 						labels.add('ws6-adaptive-retry');
 						continue;
+					}
+					const validationVariance = summarizeWs6ValidationBlockVariance(validationStreams);
+					if (validationVariance.ok) {
+						const bySource: Record<string, number> = {};
+						for (const [sourceId, summary] of Object.entries(validationVariance.bySource)) {
+							if (summary.observedRoots > 0) bySource[sourceId] = summary.variance;
+						}
+						validationChartVarianceBySource = bySource;
 					}
 					for (const label of validation.labels) labels.add(label);
 					if (!validation.requiresRetry) labels.add('ws6-adaptive-validated');
@@ -2189,6 +2207,7 @@ async function runProductionSession(
 							}
 							const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
 							let covarianceOk = true;
+							let validationVarianceUsed = false;
 							for (const domainKey of domain.listDomainKeys()) {
 								const integral = pilotStore.readDomainIntegral({
 									domainKey,
@@ -2254,8 +2273,15 @@ async function runProductionSession(
 										allocationFailureReason = 'pilot-variance-invalid';
 										break;
 									}
+									const validationVariance =
+										validationChartVarianceBySource[source.sourceId];
+									if (validationVariance !== undefined) {
+										variance = validationVariance;
+										validationVarianceUsed = true;
+									}
 									vBySource[source.sourceId] = variance;
 								}
+								if (validationVarianceUsed) labels.add('ws6-validation-variance');
 								if (!allocationFailureReason) {
 									const proxyFor = (mean: number, variance: number): readonly number[] => {
 										const values = new Array<number>(pilotRoots).fill(mean);

@@ -9,6 +9,7 @@
  * and applies the same rounds to obtain the identical adaptive partition.
  */
 import { encodeCanonicalTuple } from './contract';
+import { summarizeWs6PilotVariance } from './ws6-allocation';
 import {
 	clipPolygonToRect,
 	polygonArea,
@@ -35,6 +36,8 @@ export type Ws6ReceiverObservation = {
 	readonly pointChart: Point2;
 	/** Nonnegative ranking scalar for this root's deposit in this cell. */
 	readonly weight: number;
+	/** Optional luminance-weighted score used for validation variance proxies. */
+	readonly lumaWeight?: number;
 	readonly rootId: string;
 	/** Optional first-caster attribution used by validation diagnostics. */
 	readonly casterId?: string;
@@ -585,6 +588,88 @@ export function evaluateWs6ValidationBlock(input: {
 		votes: selection.votes,
 		deficiencies: Object.freeze(deficiencies),
 	};
+}
+
+export type Ws6ValidationVarianceSummary = {
+	readonly roots: number;
+	readonly observedRoots: number;
+	readonly mean: number;
+	readonly variance: number;
+	readonly allZero: boolean;
+};
+
+export type Ws6ValidationVarianceResult =
+	| {
+			readonly ok: true;
+			readonly bySource: Readonly<Record<string, Ws6ValidationVarianceSummary>>;
+	  }
+	| { readonly ok: false; readonly reason: string; readonly message: string };
+
+/**
+ * Summarize per-root validation scores including unobserved zero roots. All
+ * scores for one root across cells and halves are grouped before squaring.
+ */
+export function summarizeWs6ValidationBlockVariance(
+	streams: readonly Ws6DiscoveryStream[],
+): Ws6ValidationVarianceResult {
+	if (!Array.isArray(streams))
+		return { ok: false, reason: 'invalid-streams', message: 'Validation streams must be a list.' };
+	const bySource: Record<string, Ws6ValidationVarianceSummary> = {};
+	const seenSources = new Set<string>();
+	for (const stream of streams) {
+		if (!stream || typeof stream.sourceId !== 'string' || stream.sourceId.length === 0)
+			return {
+				ok: false,
+				reason: 'invalid-source',
+				message: 'Validation variance requires a nonempty source id.',
+			};
+		if (seenSources.has(stream.sourceId))
+			return {
+				ok: false,
+				reason: 'duplicate-source',
+				message: `Validation variance received duplicate source ${stream.sourceId}.`,
+			};
+		seenSources.add(stream.sourceId);
+		if (!Number.isSafeInteger(stream.roots) || stream.roots < 1)
+			return {
+				ok: false,
+				reason: 'invalid-roots',
+				message: 'Validation variance requires positive integer root counts per half.',
+			};
+		const totalRoots = stream.roots * 2;
+		const rootTotals = new Map<string, number>();
+		for (const half of [stream.a, stream.b]) {
+			for (const observation of half) {
+				if (
+					!observation ||
+					typeof observation.rootId !== 'string' ||
+					observation.rootId.length === 0
+				)
+					continue;
+				const raw = observation.lumaWeight ?? observation.weight;
+				if (!Number.isFinite(raw) || raw < 0) continue;
+				if (raw === 0) continue;
+				rootTotals.set(observation.rootId, (rootTotals.get(observation.rootId) ?? 0) + raw);
+			}
+		}
+		const positiveRoots = [...rootTotals.entries()].filter(
+			([, value]) => Number.isFinite(value) && value > 0,
+		);
+		const values = new Array<number>(Math.max(totalRoots, positiveRoots.length)).fill(0);
+		for (let index = 0; index < positiveRoots.length; index++)
+			values[index] = positiveRoots[index]![1];
+		const summary = summarizeWs6PilotVariance(values, 1);
+		if (!summary.ok)
+			return { ok: false, reason: summary.reason, message: summary.message };
+		bySource[stream.sourceId] = Object.freeze({
+			roots: summary.summary.roots,
+			observedRoots: positiveRoots.length,
+			mean: summary.summary.mean,
+			variance: summary.summary.variance,
+			allZero: summary.summary.allZero,
+		});
+	}
+	return { ok: true, bySource: Object.freeze(bySource) };
 }
 
 /**

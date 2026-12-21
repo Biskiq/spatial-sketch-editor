@@ -5,6 +5,7 @@ import {
 	evaluateWs6ValidationBlock,
 	replayWs6PartitionRefinement,
 	selectWs6AdaptivePartition,
+	summarizeWs6ValidationBlockVariance,
 	type Ws6ReceiverObservation,
 } from '$lib/render/g4/ws6-adaptive-mesh';
 import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
@@ -339,6 +340,35 @@ describe('WS6 adaptive transport mesh selection', () => {
 			expect(unprovedCaster.deficiencies).toContain('unproved-caster:sun:a:mirror');
 			expect(unprovedCaster.deficiencies).not.toContain('unproved-caster:sun:b:mirror');
 		}
+		const validationVariance = summarizeWs6ValidationBlockVariance([
+			{
+				sourceId: 'sun',
+				roots: 4,
+				a: [
+					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 1, rootId: 'r1' },
+					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 1, rootId: 'r1' },
+					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 2, rootId: 'r2' },
+				],
+				b: [
+					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 2, rootId: 'r3' },
+					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 2, rootId: 'r4' },
+				],
+			},
+		]);
+		expect(validationVariance.ok).toBe(true);
+		if (validationVariance.ok) {
+			const summary = validationVariance.bySource.sun!;
+			expect(summary.roots).toBe(8);
+			expect(summary.observedRoots).toBe(4);
+			expect(summary.mean).toBeCloseTo(1, 12);
+			expect(summary.variance).toBeCloseTo(8 / 7, 12);
+			expect(summary.allZero).toBe(false);
+		}
+		expect(
+			summarizeWs6ValidationBlockVariance([
+				{ sourceId: 'sun', roots: 0, a: [], b: [] },
+			]).ok,
+		).toBe(false);
 		const limited = evaluateWs6ValidationBlock({
 			mesh,
 			streams: validationStreams,
