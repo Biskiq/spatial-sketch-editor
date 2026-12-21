@@ -21,7 +21,7 @@ during camera motion, replaced by owned G3 pixels, and withdrawn on the first af
 | Mounted boundary | Real production `StageCanvas` + optical/G4/renderer chain on the compact `ws2` exhibition World (Stage surface only, `preview: false`); linear float captures of five floor/wall/bench receiver points, G3 pass readback and pixel-neighbour readback, raster navigation A/B toggles, G3-hidden moved pose and 45-frame orbit burst. |
 | Mounted backend | `webgpu` observed `webgpu`, `WebGPURenderer`, `rendererBackendFlag: true`, `navigatorGpu: true`; headless Chromium 153.0.0.0 on darwin arm64, Node v26.7.0, Chromium args `--enable-unsafe-webgpu --enable-features=Metal --use-angle=metal`, viewport 1920×600. |
 | Hardware qualification | **M2 not run.** WS6-measure holds exclusive M2 access; no frame-time, device-memory or M2 adoption claim is made. |
-| Worker record | `docs/qa/g4-stage-6b/evidence/ws2-navigation-illumination.json` (generated `2026-12-21T02:22:44.239Z` from clean commit `a6ca7f9b51e39023a43d7385db6e8824f5f55275`, branch `feat/g4-stage-6b-ws2-navigation-illumination`). |
+| Worker record | `docs/qa/g4-stage-6b/evidence/ws2-navigation-illumination.json` (generated `2026-12-21T02:22:44.239Z` from clean commit `a6ca7f9b51e39023a43d7385db6e8824f5f55275`, branch `feat/g4-stage-6b-ws2-navigation-illumination`; the worker generator requires a clean worktree before writing, but the record stores `sourceCommit` and `sourceBranch` rather than a `sourceClean` field). |
 | Mounted records | `docs/qa/g4-stage-6b/evidence/ws2-mounted-webgpu.json` (generated `2026-12-21T02:28:50.656Z` from the same clean commit, `sourceClean: true`), plus `ws2-live-pixel-settled-on.png` and `ws2-live-pixel-moved-on.png`. |
 | Focused tests | `apps/editor/tests/lib/render/g4/stage-6b-ws2-production.test.ts` (4 tests), `apps/editor/tests/lib/render/g4/stage-6b-ws2-review.test.ts` (6 tests) and `apps/editor/tests/lib/render/g4/stage-3b-q-receiver.test.ts` (8 tests). |
 
@@ -135,15 +135,17 @@ Applied here:
   caustic budget; and `globalThis.__biskiqCausticProgressive = false` runs one settled caustic
   pass instead of merged WS5 progressive first-valid stages. The mounted runner uses budget
   `{ replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.25 }` and `causticProgressive = false`.
-  Progressive stages re-key the bounded run, and the merged sampler rejects a 128-root pass as
-  `zero-caustic-rhs`; 256 roots publishes nonzero raw and return banks in one pass. The runner
-  releases the G3 hold once fine D1 is converged and qualified and a published caustic generation
-  has been stable for two polls. This matters because a caustic pass can legitimately answer
-  `absent` (`zero-caustic-rhs`) or supersede a published generation; without the hold the G3
-  trace could finish before the fine caustic/D1 state and leave a stale epoch or trigger a stale
-  pass. In the recorded run the hold was released at 10.15 s; a later caustic pass superseded
-  generation `/1` with `/2`, the navigation bank replanned to `/2`, and G3 traced again before
-  the final pass was shown at 307.1 s (G3 requested 3, published 2, finals 2). A 1e-6 m rAF
+  Progressive stages re-key the bounded run. In local qualification logs the merged sampler
+  rejected a 128-root pass as `zero-caustic-rhs`; the recorded 256-root run publishes nonzero raw
+  and return banks in one pass (the 128-root rejection is not serialized in the evidence record).
+  The runner releases the G3 hold once fine D1 is converged and qualified and a published caustic
+  generation has been stable for two polls. This matters because a caustic pass can legitimately
+  answer `absent` (`zero-caustic-rhs`) or supersede a published generation; without the hold the
+  G3 trace could finish before the fine caustic/D1 state and leave a stale epoch or trigger a
+  stale pass. The local run log records hold release at 10.15 s (the evidence record serializes
+  the release state, not its timestamp); a later caustic pass superseded generation `/1` with
+  `/2`, the navigation bank replanned to `/2`, and G3 traced again before the final pass was
+  shown at 307.1 s (G3 requested 3, published 2, finals 2). A 1e-6 m rAF
   camera jitter keeps the G3 rest timer from firing across the ~455 ms capture pair, preserving
   the hidden overlay and unchanged G3 finals across the settled and moved A/B pairs; it is a
   qualification control, not production behavior. The runner also sets `__biskiqG3Passes = [1]`,
@@ -178,7 +180,7 @@ Applied here:
 | Layout mismatch (`fine\|3`, no retained fine display rays) | Withdrawn synchronously; worker-level withheld `stale-layout`, 0 bytes installed, install count unchanged. |
 | Worker-boundary identity checks | Unknown generation → withheld `generation-not-resident`; stale epoch → withheld `obsolete-generation-epoch`; matching request for retained coarse layout → published `coarse\|3`. |
 | Non-caster edit (`mirror roughness = 0.6`) | Term withdrawn on the first affected frame (receiver clears +1, status `absent`, binding `absent`); controller became `absent`; 1 release request, 1 logical release, 1 acknowledged release, 0 pending; worker generation released (`resident = 0`, `residentBytes = 0`); late request for the old generation withheld `generation-not-resident`. |
-| Restore caster | New publication and generation `g4g/7e2d0d2c/world:1:0:0:0/2` installed; still 1 runtime build. |
+| Restore caster | New publication and generation `g4g/7e2d0d2c/world:1:0:0:0/2` installed; the worker record stores the second generation ID, but post-restore runtime-build totals are not serialized. |
 | Worker realm loss | On the crash frame: term withdrawn (receiver clears +1, status `absent`, controller `generationId = null`). |
 | Stale/wrong-identity controller checks (focused test) | Layout A reply resolving after layout B observed is discarded and never installed; wrong-identity published reply (mismatched generation) is rejected `stale-layout`; withheld `q-readback-unqualified` clears and stays withheld for that key; transient `superseded` clears and schedules retry; receiver-side invalidation clears stale installed identity and re-requests; unqualified/provisional/blocked-domain requests produce no navigation source; `observe(null)` withdraws at once. |
 | Receiver bank acceptance (focused test) | A worker-shaped 8,192-byte active-grid site prefix installs live in the fixed 65,536-half atlas with a zero tail; chart raw/return banks, decodes and flags match; public clear disables both caustic reads and resets their decodes silently without zeroing or uploading either bank (`surfaceVersion` unchanged); oversize site payload fails closed; internal display retirement clears and notifies; a dense-fog synthetic evaluation matches `exp(-0.7)` site attenuation. |
