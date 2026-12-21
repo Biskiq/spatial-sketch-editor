@@ -26,7 +26,7 @@ the [Observatory design](./design-system/observatory/README.md) is accepted for 
 | Retained design donors and technical research | [prototypes/README.md](../prototypes/README.md) |
 | T1/T2/T4/T5 remaining work | [plans/README.md](./plans/README.md) |
 | Tests, lanes and browser QA | [apps/editor/tests/README.md](../apps/editor/tests/README.md) |
-| CI and merge gate | [.github/workflows/ci.yml](../.github/workflows/ci.yml) |
+| CI and merge gate | [.github/workflows/ci.yml](../.github/workflows/ci.yml) · [merge-queue reliability record](./qa/ci-merge-queue-reliability/README.md) |
 | Long-term research and historical spikes | [broad-research/README.md](../broad-research/README.md) |
 
 Read only the owning section needed for the task. Routine implementation does not require a

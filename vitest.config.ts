@@ -3,6 +3,8 @@ import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
 
+import { LANE_TEST_TIMEOUT_MS } from './tools/ci/test-budgets.mjs';
+
 const root = fileURLToPath(new URL('.', import.meta.url));
 const packageDirectories = readdirSync(resolve(root, 'packages'))
 	.map((name) => resolve(root, 'packages', name))
@@ -24,7 +26,8 @@ export default defineConfig(({ mode }) => {
 						include: [lane === 'arch' || lane === 'heavy' ? `tests/**/*.${lane}.test.ts` : 'tests/**/*.test.ts'],
 						exclude: lane === 'fast'
 							? [...configDefaults.exclude, '**/*.arch.test.ts', '**/*.heavy.test.ts']
-							: configDefaults.exclude
+							: configDefaults.exclude,
+						testTimeout: LANE_TEST_TIMEOUT_MS
 					}
 				}))
 			]
