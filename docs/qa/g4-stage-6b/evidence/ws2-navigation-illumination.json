@@ -1,7 +1,7 @@
 {
   "workStream": "G4 Stage 6b WS2 · Navigation Illumination",
-  "generatedAtUtc": "2026-12-20T20:10:29.022Z",
-  "sourceCommit": "546d3dbcf2d12680dc130f7cab6d3ba38ec0ac99",
+  "generatedAtUtc": "2026-12-21T00:30:15.544Z",
+  "sourceCommit": "1a854d20bb6a78a337df41a50960ce4e859abfbc",
   "sourceBranch": "feat/g4-stage-6b-ws2-navigation-illumination",
   "backendScope": {
     "directive": "Owner directive (2026-12-20): WebGPU is the sole supported backend for G4 development, optimization and qualification.",
@@ -19,40 +19,40 @@
     "reason": "M2 hardware qualification was not run: WS6-measure holds exclusive M2 access to avoid concurrent hardware-sensitive measurement. This record is production-path worker-boundary evidence, not class D physical M2 evidence."
   },
   "evidenceClass": {
-    "class": "Production-path worker-boundary evidence (K/production path); not class D and not a booted-browser class P run.",
-    "fixture": "stage-6a two-surface scene with a synthetic 4×4 LF floor chart centered on the mirror axis, 3 active sites and 1 null site; small budget 2 replicates × 128 roots, 0.25 m cells.",
+    "class": "Production-path worker-boundary evidence (K/production path); not class D. Mounted WebGPU class P live-pixel verification is recorded separately.",
+    "fixture": "stage-6a deterministic-materials scene with floor, mirror and a diffuse wall; 3 active sites and 1 null site; synthetic two-chart LF layout (4×4 floor chart centered on the mirror axis and 4×2 wall chart, 24 samples); small budget 2 replicates × 128 roots, 0.25 m cells.",
     "budget": {
       "replicates": 2,
       "rootsPerReplicate": 128,
       "cellSizeM": 0.25
     },
     "driver": "apps/editor/tests/e2e/g4-stage-6b/ws2-evidence.ts via apps/editor/tests/lib/render/g4/stage-6b-ws2-evidence.ts",
-    "focusedTests": "apps/editor/tests/lib/render/g4/stage-6b-ws2-production.test.ts (4 tests)"
+    "focusedTests": "apps/editor/tests/lib/render/g4/stage-6b-ws2-production.test.ts and apps/editor/tests/lib/render/g4/stage-6b-ws2-review.test.ts"
   },
   "production": {
     "publication": {
       "boundary": "production G3 stage frame hook → caustic controller request → production navigation controller → in-process worker boundary",
-      "generationId": "g4g/a8ebf434/world:1:0:0:0/1",
+      "generationId": "g4g/13500bb4/world:1:0:0:0/1",
       "epochKey": "world:1:0:0:0",
       "level": "coarse",
       "layoutKey": "coarse|1",
       "stats": {
         "level": "coarse",
         "layoutKey": "coarse|1",
-        "generationId": "g4g/a8ebf434/world:1:0:0:0/1",
+        "generationId": "g4g/13500bb4/world:1:0:0:0/1",
         "siteCount": 3,
         "siteRays": 1152,
-        "hitRays": 411,
-        "chartSamples": 16,
-        "mappedChartSamples": 16,
+        "hitRays": 506,
+        "chartSamples": 24,
+        "mappedChartSamples": 24,
         "unmappedChartSamples": 0,
-        "rawPeak": 0.7399802849895523,
-        "returnPeak": 0,
-        "rawExponent": 13,
-        "returnDecode": 1,
-        "rawBytes": 9344,
-        "returnBytes": 1152,
-        "bytes": 10496,
+        "rawPeak": 17.706801006404824,
+        "returnPeak": 0.030766504684984892,
+        "rawExponent": 8,
+        "returnDecode": 0.000003814697265625,
+        "rawBytes": 9920,
+        "returnBytes": 1728,
+        "bytes": 11648,
         "zero": false
       },
       "labels": [
@@ -64,23 +64,23 @@
       ],
       "bankBytes": {
         "siteIrradiance": 8192,
-        "chartRaw": 1152,
-        "chartReturn": 1152
+        "chartRaw": 1728,
+        "chartReturn": 1728
       },
       "navigationController": {
         "state": "installed",
         "reason": null,
-        "generationId": "g4g/a8ebf434/world:1:0:0:0/1",
+        "generationId": "g4g/13500bb4/world:1:0:0:0/1",
         "layoutKey": "coarse|1",
         "level": "coarse",
-        "installedKey": "g4g/a8ebf434/world:1:0:0:0/1|coarse|1",
+        "installedKey": "g4g/13500bb4/world:1:0:0:0/1\u0000world:1:0:0:0\u0000coarse\u0000coarse|1\u00001:1:1:world:1/0:0:0",
         "requests": 1,
         "installs": 1,
         "clears": 0,
         "superseded": 0,
         "rejected": 0,
         "withheld": 0,
-        "bytes": 10496,
+        "bytes": 11648,
         "labels": [
           "already-reflected-return",
           "caustic-navigation-raster",
@@ -91,32 +91,32 @@
         "lastStats": {
           "level": "coarse",
           "layoutKey": "coarse|1",
-          "generationId": "g4g/a8ebf434/world:1:0:0:0/1",
+          "generationId": "g4g/13500bb4/world:1:0:0:0/1",
           "siteCount": 3,
           "siteRays": 1152,
-          "hitRays": 411,
-          "chartSamples": 16,
-          "mappedChartSamples": 16,
+          "hitRays": 506,
+          "chartSamples": 24,
+          "mappedChartSamples": 24,
           "unmappedChartSamples": 0,
-          "rawPeak": 0.7399802849895523,
-          "returnPeak": 0,
-          "rawExponent": 13,
-          "returnDecode": 1,
-          "rawBytes": 9344,
-          "returnBytes": 1152,
-          "bytes": 10496,
+          "rawPeak": 17.706801006404824,
+          "returnPeak": 0.030766504684984892,
+          "rawExponent": 8,
+          "returnDecode": 0.000003814697265625,
+          "rawBytes": 9920,
+          "returnBytes": 1728,
+          "bytes": 11648,
           "zero": false
         }
       },
       "transfer": {
         "requests": 1,
         "requestBytes": 8,
-        "responseBytes": 10496,
+        "responseBytes": 11648,
         "pages": 1,
-        "requestSchemaBytes": 749,
-        "responseSchemaBytes": 1287,
-        "requestTotalBytes": 757,
-        "responseTotalBytes": 11783
+        "requestSchemaBytes": 956,
+        "responseSchemaBytes": 1337,
+        "requestTotalBytes": 964,
+        "responseTotalBytes": 12985
       },
       "otherTransfers": {
         "g4Caustic": {
@@ -124,32 +124,32 @@
           "requestBytes": 0,
           "responseBytes": 0,
           "pages": 1,
-          "requestSchemaBytes": 961,
-          "responseSchemaBytes": 10922,
-          "requestTotalBytes": 961,
-          "responseTotalBytes": 10922
+          "requestSchemaBytes": 1084,
+          "responseSchemaBytes": 12134,
+          "requestTotalBytes": 1084,
+          "responseTotalBytes": 12134
         },
         "d1Diffuse": {
           "requests": 1,
           "requestBytes": 8,
-          "responseBytes": 9344,
+          "responseBytes": 9920,
           "pages": 1,
-          "requestSchemaBytes": 1081,
-          "responseSchemaBytes": 3233,
-          "requestTotalBytes": 1089,
-          "responseTotalBytes": 12577
+          "requestSchemaBytes": 1315,
+          "responseSchemaBytes": 3278,
+          "requestTotalBytes": 1323,
+          "responseTotalBytes": 13198
         }
       },
       "workerGenerationEvents": [
         {
           "event": "installed",
-          "generationId": "g4g/a8ebf434/world:1:0:0:0/1",
+          "generationId": "g4g/13500bb4/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/a8ebf434/world:1:0:0:0/1",
+            "generationId": "g4g/13500bb4/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
-            "residentBytes": 2690876,
+            "residentBytes": 3326480,
             "installed": 1,
             "released": 0,
             "resolverCalls": 0,
@@ -161,45 +161,52 @@
         }
       ],
       "parity": {
-        "chartSamples": 16,
-        "mappedChartSamples": 16,
+        "chartSamples": 24,
+        "mappedChartSamples": 24,
+        "perChart": [
+          {
+            "index": 0,
+            "offset": 0,
+            "width": 4,
+            "height": 4,
+            "mapped": 16,
+            "nonzeroRawValues": 3,
+            "positiveReturnValues": 48,
+            "rawPeak": 17.7068,
+            "returnPeak": 0.00587411
+          },
+          {
+            "index": 1,
+            "offset": 16,
+            "width": 4,
+            "height": 2,
+            "mapped": 8,
+            "nonzeroRawValues": 0,
+            "positiveReturnValues": 24,
+            "rawPeak": 0,
+            "returnPeak": 0.0307665
+          }
+        ],
         "unmappedChartSamples": 0,
-        "nonzeroChartSamples": 0,
-        "rawTexelsChecked": 432,
-        "returnTexelsChecked": 432,
-        "rawMaxAbsError": 0,
-        "rawMaxRelativeError": 0,
-        "returnMaxAbsError": 1.41358e-16,
-        "returnMaxRelativeError": 0,
-        "compositionMaxAbsError": 1.41358e-16,
-        "compositionMaxRelativeError": 0,
-        "productionReturnPositiveValues": 0,
-        "doubleMultiplyDistinguished": 0,
+        "nonzeroChartSamples": 3,
+        "rawTexelsChecked": 648,
+        "returnTexelsChecked": 648,
+        "rawMaxAbsError": 0.00367601,
+        "rawMaxRelativeError": 0.000207604,
+        "returnMaxAbsError": 0.0000109299,
+        "returnMaxRelativeError": 0.000727315,
+        "compositionMaxAbsError": 0.000585458,
+        "compositionMaxRelativeError": 0.000727315,
+        "productionReturnPositiveValues": 72,
+        "doubleMultiplyDistinguished": 72,
         "formula": "raster = rawLocalIrradiance * rho / pi + returnRadiance; Q_receiver = (rho * rawLocalIrradiance + bounce) / pi",
         "siteLattice": {
           "activeSites": 3,
           "valuesChecked": 576,
           "finiteNonNegative": true,
-          "peakDecoded": 0.739746,
+          "peakDecoded": 0.76416,
           "note": "Site tiles carry raw local incident Q irradiance (already-reflected return integrated through the site directions); the return chart bank has no site texture."
         }
-      },
-      "syntheticReturn": {
-        "note": "The fixture has no reflected return (production bounce = 0 up to roundoff). To exercise the nonzero return channel, the qualified production payload is reused with positive patch bounce and evaluated through the same production evaluator.",
-        "returnPeak": 0.127324,
-        "rawExponent": 22,
-        "returnDecode": 0.000030517578125,
-        "chartSamples": 16,
-        "maxReturnDecodeError": 0.000122053,
-        "maxCompositionAbsError": 0.000122053,
-        "doubleMultiplyDistinguished": 48,
-        "labels": [
-          "already-reflected-return",
-          "caustic-navigation-raster",
-          "g4-caustic-navigation",
-          "qualified",
-          "raw-local-irradiance"
-        ]
       }
     },
     "cameraMotion": {
@@ -247,7 +254,7 @@
     },
     "invalidation": {
       "edit": "mirror material roughness 0.6 (non-caster; caustic superset becomes absent)",
-      "oldGenerationId": "g4g/a8ebf434/world:1:0:0:0/1",
+      "oldGenerationId": "g4g/13500bb4/world:1:0:0:0/1",
       "termWithdrawnOnFirstAffectedFrame": true,
       "receiverClearsDelta": 1,
       "navigationStatusAfterFrame": "absent",
@@ -260,13 +267,13 @@
       "workerGenerationEvents": [
         {
           "event": "installed",
-          "generationId": "g4g/a8ebf434/world:1:0:0:0/1",
+          "generationId": "g4g/13500bb4/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/a8ebf434/world:1:0:0:0/1",
+            "generationId": "g4g/13500bb4/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
-            "residentBytes": 2690876,
+            "residentBytes": 3326480,
             "installed": 1,
             "released": 0,
             "resolverCalls": 0,
@@ -278,7 +285,7 @@
         },
         {
           "event": "released",
-          "generationId": "g4g/a8ebf434/world:1:0:0:0/1",
+          "generationId": "g4g/13500bb4/world:1:0:0:0/1",
           "reason": "controller-release",
           "stats": {
             "resident": 0,
@@ -301,8 +308,8 @@
       }
     },
     "workerLoss": {
-      "firstGenerationId": "g4g/a8ebf434/world:1:0:0:0/1",
-      "secondGenerationId": "g4g/a8ebf434/world:1:0:0:0/2",
+      "firstGenerationId": "g4g/13500bb4/world:1:0:0:0/1",
+      "secondGenerationId": "g4g/13500bb4/world:1:0:0:0/2",
       "newGenerationAfterRestore": true,
       "termWithdrawnOnCrashFrame": true,
       "receiverClearsDelta": 1,
