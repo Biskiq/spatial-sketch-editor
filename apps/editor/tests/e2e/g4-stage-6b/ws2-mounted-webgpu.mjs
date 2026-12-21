@@ -182,7 +182,7 @@ try {
 	});
 	await page.addInitScript(() => {
 		globalThis.__BISKIQ_PERF__ = { enabled: true };
-		globalThis.__biskiqCausticBudget = { replicates: 2, rootsPerReplicate: 128, cellSizeM: 0.25 };
+		globalThis.__biskiqCausticBudget = { replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.25 };
 		// Qualification budget runs one settled pass; WS5 progressive stages are
 		// exercised by their own lane and would re-key the bounded WS2 run.
 		globalThis.__biskiqCausticProgressive = false;
