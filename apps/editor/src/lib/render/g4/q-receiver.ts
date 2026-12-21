@@ -77,6 +77,10 @@ export type CausticQProvider = {
 
 const PI = Math.PI;
 const DEFAULT_PLANE_TOLERANCE = 1e-4;
+/** Absorbs zero-mean subtraction roundoff in qualified readback (for example
+ * `total − firstResponse` for a patch with no return); the tolerance scales
+ * with the cancelling magnitude and the certified D1 solve bound. */
+const READBACK_ROUNDOFF = 1e-9;
 
 function fail(
 	status: 'invalid' | 'unavailable' | 'withheld',
@@ -228,6 +232,47 @@ export function findCausticQBindingForHit(
 	return candidates[0]!;
 }
 
+/** Find the V1 patch binding that covers a world-space point on any receiver chart. */
+export function findCausticQBindingForPoint(
+	bindings: readonly V1PatchChartBinding[],
+	position: Vec3,
+): CausticQBindingMatch | null {
+	const scan = (strictHalfOpen: boolean): CausticQBindingMatch | null => {
+		const candidates: CausticQBindingMatch[] = [];
+		for (const binding of bindings) {
+			const projected = projectPointToChart(binding, position);
+			const scale = Math.max(1, Math.sqrt(binding.area));
+			if (projected.planeDistance > DEFAULT_PLANE_TOLERANCE * scale) continue;
+			if (!bindingContainsPoint(binding, projected.point, strictHalfOpen)) continue;
+			candidates.push({ binding, point: projected.point });
+		}
+		if (candidates.length === 0) return null;
+		candidates.sort((a, b) => compareCodeUnits(a.binding.patchKey, b.binding.patchKey));
+		return candidates[0]!;
+	};
+	return scan(true) ?? scan(false);
+}
+
+/** Allocation-free cell selection inside one binding's leaf-cell list. */
+function findCellInList(list: readonly ReceiverCell[], point: Point2): ReceiverCell | null {
+	const [px, py] = point;
+	for (let pass = 0; pass < 2; pass++) {
+		const strict = pass === 0;
+		let best: ReceiverCell | null = null;
+		for (const cell of list) {
+			const b = cell.bounds;
+			if (px < b.uMin - 1e-9 || px > b.uMax + 1e-9 || py < b.vMin - 1e-9 || py > b.vMax + 1e-9)
+				continue;
+			const inside = strict
+				? polygonContainsPointHalfOpen(cell.polygon, point)
+				: polygonContainsPointInclusive(cell.polygon, point);
+			if (inside && (best === null || compareCodeUnits(cell.cellId, best.cellId) < 0)) best = cell;
+		}
+		if (best !== null) return best;
+	}
+	return null;
+}
+
 export function findReceiverCellForPoint(
 	mesh: ReceiverMesh,
 	binding: V1PatchChartBinding,
@@ -243,12 +288,130 @@ export function findReceiverCellForPoint(
 			cell.component === binding.component &&
 			cell.barrierGroup === binding.barrierGroup,
 	);
-	let candidates = matching.filter((cell) => polygonContainsPointHalfOpen(cell.polygon, point));
-	if (candidates.length === 0)
-		candidates = matching.filter((cell) => polygonContainsPointInclusive(cell.polygon, point));
-	if (candidates.length === 0) return null;
-	candidates.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
-	return candidates[0]!;
+	return findCellInList(matching, point);
+}
+
+export type CausticReceiverCellLookup = {
+	find(binding: V1PatchChartBinding, point: Point2): ReceiverCell | null;
+};
+
+/**
+ * Pre-index leaf receiver cells by their binding group (chart, path, side,
+ * component, barrier group) once per build so per-texel lookups scan only that
+ * binding's cells and allocate no arrays. `find()` returns the same canonical
+ * cell as {@link findReceiverCellForPoint}.
+ */
+export function createCausticReceiverCellLookup(mesh: ReceiverMesh): CausticReceiverCellLookup {
+	const groups = new Map<string, ReceiverCell[]>();
+	for (const cell of mesh.cells) {
+		if (!cell.isLeaf) continue;
+		const key = cellGroupKey(
+			cell.chartKey,
+			cell.occurrencePath,
+			cell.side,
+			cell.component,
+			cell.barrierGroup,
+		);
+		const list = groups.get(key);
+		if (list) list.push(cell);
+		else groups.set(key, [cell]);
+	}
+	return {
+		find(binding, point) {
+			const side = binding.side === 0 ? 'front' : 'back';
+			const list = groups.get(
+				cellGroupKey(binding.chartKey, binding.path, side, binding.component, binding.barrierGroup),
+			);
+			if (!list || list.length === 0) return null;
+			return findCellInList(list, point);
+		},
+	};
+}
+
+type PreparedBindingTriangle = {
+	readonly points: readonly [Point2, Point2, Point2];
+	readonly minU: number;
+	readonly maxU: number;
+	readonly minV: number;
+	readonly maxV: number;
+};
+
+function prepareBindingTriangles(binding: V1PatchChartBinding): PreparedBindingTriangle[] {
+	const count = Math.floor(binding.triangles.length / 9);
+	const out: PreparedBindingTriangle[] = [];
+	for (let index = 0; index < count; index++) {
+		const triangle = projectedTriangle(binding, index);
+		if (!triangle) continue;
+		const points = [triangle[0]!, triangle[1]!, triangle[2]!] as const;
+		let minU = Number.POSITIVE_INFINITY;
+		let maxU = Number.NEGATIVE_INFINITY;
+		let minV = Number.POSITIVE_INFINITY;
+		let maxV = Number.NEGATIVE_INFINITY;
+		for (const [u, v] of points) {
+			if (u < minU) minU = u;
+			if (u > maxU) maxU = u;
+			if (v < minV) minV = v;
+			if (v > maxV) maxV = v;
+		}
+		out.push({ points, minU, maxU, minV, maxV });
+	}
+	return out;
+}
+
+function preparedContains(
+	triangles: readonly PreparedBindingTriangle[],
+	point: Point2,
+	strict: boolean,
+): boolean {
+	const [u, v] = point;
+	for (const triangle of triangles) {
+		if (
+			u < triangle.minU - 1e-9 ||
+			u > triangle.maxU + 1e-9 ||
+			v < triangle.minV - 1e-9 ||
+			v > triangle.maxV + 1e-9
+		)
+			continue;
+		if (
+			strict
+				? polygonContainsPointHalfOpen(triangle.points, point, 1e-10)
+				: pointInTriangleInclusive(point, triangle.points)
+		)
+			return true;
+	}
+	return false;
+}
+
+export type CausticBindingPointLookup = {
+	find(position: Vec3): CausticQBindingMatch | null;
+};
+
+/**
+ * Prepare a chart point binding lookup once per build: candidate bindings are
+ * sorted by patch key and their projected triangles and bounds are computed
+ * once, so per-texel chart mapping does no array allocation or reprojection.
+ */
+export function createCausticBindingPointLookup(
+	bindings: readonly V1PatchChartBinding[],
+): CausticBindingPointLookup {
+	const prepared = bindings
+		.map((binding) => ({ binding, triangles: prepareBindingTriangles(binding) }))
+		.sort((a, b) => compareCodeUnits(a.binding.patchKey, b.binding.patchKey));
+	return {
+		find(position) {
+			for (let pass = 0; pass < 2; pass++) {
+				const strict = pass === 0;
+				for (const item of prepared) {
+					const projected = projectPointToChart(item.binding, position);
+					const scale = Math.max(1, Math.sqrt(item.binding.area));
+					if (projected.planeDistance > DEFAULT_PLANE_TOLERANCE * scale) continue;
+					if (!preparedContains(item.triangles, projected.point, strict)) continue;
+					return { binding: item.binding, point: projected.point };
+				}
+			}
+			return null;
+		},
+	};
 }
 
 function identityMismatch(
@@ -538,25 +701,7 @@ function findIndexedCellForPoint(
 		cellGroupKey(binding.chartKey, binding.path, side, binding.component, binding.barrierGroup),
 	);
 	if (!list || list.length === 0) return null;
-	const [px, py] = point;
-	let candidates: ReceiverCell[] = [];
-	for (const cell of list) {
-		const b = cell.bounds;
-		if (px < b.uMin - 1e-9 || px > b.uMax + 1e-9 || py < b.vMin - 1e-9 || py > b.vMax + 1e-9)
-			continue;
-		if (polygonContainsPointHalfOpen(cell.polygon, point)) candidates.push(cell);
-	}
-	if (candidates.length === 0) {
-		for (const cell of list) {
-			const b = cell.bounds;
-			if (px < b.uMin - 1e-9 || px > b.uMax + 1e-9 || py < b.vMin - 1e-9 || py > b.vMax + 1e-9)
-				continue;
-			if (polygonContainsPointInclusive(cell.polygon, point)) candidates.push(cell);
-		}
-	}
-	if (candidates.length === 0) return null;
-	candidates.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
-	return candidates[0]!;
+	return findCellInList(list, point);
 }
 
 function queryCausticQAtHitWithIndex(
@@ -609,14 +754,40 @@ function queryCausticQAtHitWithIndex(
 			'q-patch-missing',
 			'Caustic readback has no entry for the hitting patch.',
 		);
+	const channels = causticPatches.bounce.length;
+	const ordinaryExitance = readback.ordinary?.patches?.exitance;
+	const combinedExitance = readback.combined?.patches?.exitance;
+	const hasExitanceScale =
+		ordinaryExitance?.length === channels && combinedExitance?.length === channels;
+	const firstResponse = causticPatches.firstResponse;
+	const hasFirstResponse = firstResponse?.length === channels;
+	const certificate = readback.provenance?.d1Certificate;
+	const solverBound =
+		certificate?.kind === 'd1-physical' &&
+		Number.isFinite(certificate.bound) &&
+		certificate.bound > 0
+			? certificate.bound
+			: 0;
+	const bounceExitance: [number, number, number] = [0, 0, 0];
 	for (let offset = 0; offset < 3; offset++) {
-		const value = causticPatches.bounce[patchIndex * 3 + offset]!;
-		if (!Number.isFinite(value) || value < 0)
+		const channel = patchIndex * 3 + offset;
+		const value = causticPatches.bounce[channel]!;
+		const exitanceScale = hasExitanceScale
+			? Math.max(Math.abs(ordinaryExitance[channel]!), Math.abs(combinedExitance[channel]!))
+			: 0;
+		const bounceScale = Math.max(
+			exitanceScale,
+			Math.abs(causticPatches.total?.[channel] ?? 0),
+			hasFirstResponse ? Math.abs(firstResponse[channel]!) : 0,
+		);
+		const tolerance = READBACK_ROUNDOFF * Math.max(1, bounceScale) + 2 * solverBound;
+		if (!Number.isFinite(value) || value < -tolerance)
 			return fail(
 				'withheld',
 				'invalid-caustic-bounce',
 				'Caustic patch bounce readback is negative or non-finite.',
 			);
+		bounceExitance[offset] = Math.max(0, value);
 	}
 	const fieldCell = field.cells[cell.cellId];
 	if (!fieldCell || !hasValidRgb(fieldCell.combinedValues))
@@ -665,11 +836,6 @@ function queryCausticQAtHitWithIndex(
 		rho[0] * fieldCell.combinedValues[0],
 		rho[1] * fieldCell.combinedValues[1],
 		rho[2] * fieldCell.combinedValues[2],
-	];
-	const bounceExitance: [number, number, number] = [
-		causticPatches.bounce[patchIndex * 3]!,
-		causticPatches.bounce[patchIndex * 3 + 1]!,
-		causticPatches.bounce[patchIndex * 3 + 2]!,
 	];
 	const totalExitance: [number, number, number] = [
 		localExitance[0] + bounceExitance[0],

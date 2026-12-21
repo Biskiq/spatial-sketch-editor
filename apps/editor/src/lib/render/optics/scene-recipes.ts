@@ -6,6 +6,7 @@
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { CausticJob } from '../g4/caustic-producer';
 import type { CausticResidentOutcome } from '../g4/resident-generation';
+import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import type { SolidExitTable } from './solid-exit-table';
 import type { Epoch, Install, MeshBytes, Query, QueryResult, SolidMedium, Update } from './types';
@@ -20,6 +21,7 @@ export const SCENE_RECIPES = {
 	trace: { name: 'g3-trace', version: '1' },
 	caustic: { name: 'g4-caustic', version: '1' },
 	causticGeneration: { name: 'g4-caustic-generation', version: '1' },
+	causticNavigation: { name: 'g4-caustic-navigation', version: '1' },
 	causticStatus: { name: 'g4-caustic-status', version: '1' },
 } as const;
 
@@ -76,6 +78,12 @@ export type CausticGenerationOutput = {
 	readonly released: boolean;
 	readonly generationId: string;
 };
+
+export type CausticNavigationInput = {
+	readonly epoch: Epoch;
+	readonly job: CausticNavigationRequest;
+};
+export type CausticNavigationOutput = { readonly outcome: CausticNavigationOutcome };
 
 /** Worker-clock instant as epoch milliseconds (`timeOrigin + now`), comparable across threads. */
 export type WorkerEpochMs = number;

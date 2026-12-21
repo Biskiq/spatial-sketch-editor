@@ -7,7 +7,7 @@
  */
 import { useTask, useThrelte } from '@threlte/core';
 import { getContext, onDestroy, setContext, untrack } from 'svelte';
-import type { Object3D, Scene } from 'three';
+import { DataUtils, type Object3D, type Scene } from 'three';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
@@ -40,6 +40,7 @@ import type { TracePass } from './transport/host';
 import type { CausticControllerEvent } from './g4/caustic-controller';
 import type { provideG3Stage } from './transport/world-g3.svelte';
 import type { createCausticController } from './g4/caustic-controller';
+import type { createCausticNavigationStage } from './g4/navigation-controller';
 import { waitForGpuSubmission } from './optics/gpu-completion';
 import {
 	createSolidNavigationStage,
@@ -179,10 +180,12 @@ export function provideWorldReflections(
 		return weathered && anchor !== null ? receivers.bindingAt(anchor) : handles.exterior.binding;
 	}
 	const roots = () => registrations.map(({ object }) => object);
-	const casters = tryUseRenderResources()?.casters;
+	const renderResources = tryUseRenderResources();
+	const casters = renderResources?.casters;
 	let opticalQueriesRef: ReturnType<typeof createWorldOpticalQueries> | null = null;
 	let g3Stage: ReturnType<typeof provideG3Stage> | null = null;
 	let causticController: ReturnType<typeof createCausticController> | null = null;
+	let causticNavigation: ReturnType<typeof createCausticNavigationStage> | null = null;
 	let capturePasses = false;
 	let causticQualificationEnabled = true;
 	let lastG3Pass: {
@@ -304,6 +307,7 @@ export function provideWorldReflections(
 					onControls(controls) {
 						g3Stage = controls.g3;
 						causticController = controls.caustic;
+						causticNavigation = controls.causticNavigation ?? null;
 						reattachCausticTelemetry?.();
 					},
 					causticGate: () => causticQualificationEnabled,
@@ -894,6 +898,7 @@ export function provideWorldReflections(
 		opticalEpoch: () => opticalQueries.epoch(),
 		g3Stats: () => g3Stage?.stats() ?? null,
 		causticStats: () => causticController?.stats() ?? null,
+		causticNavigationStats: () => causticNavigation?.status() ?? null,
 		get revision() {
 			return revision;
 		},
@@ -1207,7 +1212,10 @@ export function provideWorldReflections(
 			return Math.round(encoded * 255);
 		};
 
-		function g3Readback(samples: readonly G3ReadbackSample[] = []): unknown {
+		function g3Readback(
+			samples: readonly G3ReadbackSample[] = [],
+			pixels: readonly (readonly [number, number])[] = [],
+		): unknown {
 			if (lastG3Pass === null)
 				return {
 					available: false,
@@ -1374,6 +1382,15 @@ export function provideWorldReflections(
 						: null,
 				};
 			});
+			const rawPixels = pixels.map(([x, y]) => {
+				const px = Math.min(width - 1, Math.max(0, Math.floor(x)));
+				const py = Math.min(height - 1, Math.max(0, Math.floor(y)));
+				const i = (py * width + px) * 4;
+				return {
+					pixel: [px, py] as [number, number],
+					radiance: [radiance[i]!, radiance[i + 1]!, radiance[i + 2]!, radiance[i + 3]!],
+				};
+			});
 			return {
 				available: true,
 				epoch: epochKey(passEpoch),
@@ -1404,6 +1421,7 @@ export function provideWorldReflections(
 				},
 				g4: g4Summary,
 				samples: projectedSamples,
+				pixels: rawPixels,
 				images,
 			};
 		}
@@ -1425,6 +1443,7 @@ export function provideWorldReflections(
 					skylight: skylight?.stats() ?? null,
 					g3: g3Stage?.stats() ?? null,
 					caustic: causticController?.stats() ?? null,
+					causticNavigation: causticNavigation?.status() ?? null,
 					capacity: rendererState?.opticalCapacity.stats() ?? null,
 					coordinator: opticalCoordinator.stats(),
 					optical: opticalQueries.stats(),
@@ -1493,6 +1512,95 @@ export function provideWorldReflections(
 			stopTelemetry,
 			telemetry: telemetrySnapshot,
 			g3Readback,
+			/** DEV-only fixture setup: retunes the craft ceramic caster for a high-index interface. */
+			retuneQualificationCaster(patch: {
+				readonly ior?: number;
+				readonly metalness?: number;
+				readonly specularIntensity?: number;
+			}): unknown {
+				let updated = 0;
+				const materials: Record<string, unknown>[] = [];
+				scene.traverse((object) => {
+					const mesh = object as Object3D & { isMesh?: boolean; material?: unknown };
+					if (!mesh.isMesh || !mesh.material) return;
+					const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+					for (const value of list) {
+						const material = value as {
+							userData?: { craftSubstrate?: unknown };
+							ior?: number;
+							metalness?: number;
+							specularIntensity?: number;
+							roughness?: number;
+							name?: string;
+							type?: string;
+							needsUpdate?: boolean;
+						};
+						if (material.userData?.craftSubstrate !== 'ceramic') continue;
+						if (patch.ior !== undefined) material.ior = patch.ior;
+						if (patch.metalness !== undefined) material.metalness = patch.metalness;
+						if (patch.specularIntensity !== undefined)
+							material.specularIntensity = patch.specularIntensity;
+						material.needsUpdate = true;
+						updated += 1;
+						materials.push({
+							name: material.name ?? null,
+							type: material.type ?? null,
+							ior: material.ior ?? null,
+							metalness: material.metalness ?? null,
+							roughness: material.roughness ?? null,
+						});
+					}
+				});
+				invalidate();
+				opticalQueries.invalidate();
+				return { updated, materials };
+			},
+			/** DEV-only live-pixel A/B gate for the raster navigation term. */
+			setCausticNavigationPresentation(enabled: boolean): unknown {
+				const changed =
+					renderResources?.skylight?.setCausticNavigationPresentation?.(enabled) ?? null;
+				invalidate();
+				return { enabled: changed, inspect: this.causticNavigationInspection?.() ?? null };
+			},
+			/** DEV-only read-only summary of the receiver's caustic navigation banks. */
+			causticNavigationInspection(): unknown {
+				const inspect = renderResources?.skylight?.inspectCausticNavigation?.() ?? null;
+				if (inspect === null) return null;
+				const summarize = (values: Uint16Array, decode: number) => {
+					let nonzero = 0;
+					let peak = 0;
+					let sum = 0;
+					for (const half of values) {
+						const value = DataUtils.fromHalfFloat(half) * decode;
+						if (!(value > 0)) continue;
+						nonzero += 1;
+						sum += value;
+						if (value > peak) peak = value;
+					}
+					return { count: values.length, nonzero, peak, sum };
+				};
+				const surfaces = inspect.surfaces;
+				return {
+					rawEnabled: inspect.rawEnabled,
+					returnEnabled: inspect.returnEnabled,
+					siteAllocated: inspect.siteAllocated,
+					siteVersion: inspect.siteVersion,
+					site: summarize(inspect.site, inspect.siteDecode),
+					raw: surfaces
+						? {
+								decode: surfaces.raw.decode,
+								...summarize(surfaces.raw.values, surfaces.raw.decode),
+							}
+						: null,
+					ret: surfaces
+						? {
+								decode: surfaces.ret.decode,
+								...summarize(surfaces.ret.values, surfaces.ret.decode),
+							}
+						: null,
+					surfaceVersion: surfaces?.version ?? null,
+				};
+			},
 		};
 		const registry = ((
 			window as { __biskiqWorldQualification?: Record<string, unknown> }

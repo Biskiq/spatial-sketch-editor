@@ -34,6 +34,9 @@ export function participants(roots: readonly Object3D[]) {
 		root.traverse((object) => {
 			const mesh = object as Mesh;
 			if (!mesh.isMesh || visited.has(mesh) || !opticalVisibility(mesh)) return;
+			// A G3 tile overlay is a renderer-owned full-view pass, not World
+			// geometry: it must never enter a capture, visibility scene or shading table.
+			if (mesh.userData.g3Overlay === true) return;
 			// A G1 Area's luminous face is the emitter itself, not a surface: its
 			// light is sampled from the source, and its panel never occludes it.
 			if (mesh.userData.emitterPanel === true) return;

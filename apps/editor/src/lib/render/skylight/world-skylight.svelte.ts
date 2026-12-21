@@ -20,6 +20,11 @@ import { createTransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
 import type { CausticStageSource } from '../g4/publication-binding';
 import { createCausticController, type CausticControllerClient } from '../g4/caustic-controller';
+import {
+	createCausticNavigationStage,
+	type CausticNavigationClient,
+	type CausticNavigationStage,
+} from '../g4/navigation-controller';
 import { nonGeoRouteAvailable, resolveNonGeoLighting } from '../transport/non-geo-lighting';
 import {
 	attachSkylight,
@@ -38,7 +43,10 @@ export function provideSpatialSkylight(
 	invalidate: () => void,
 	notifyOpticalChange: () => void,
 	given?: SkylightPublication,
-	optical?: DiffuseClient & TraceClient & Partial<CausticControllerClient>,
+	optical?: DiffuseClient &
+		TraceClient &
+		Partial<CausticControllerClient> &
+		Partial<CausticNavigationClient>,
 	onIllumination?: (field: IlluminationField | null) => void,
 	caustic?: CausticStageSource,
 	telemetry?: {
@@ -46,6 +54,7 @@ export function provideSpatialSkylight(
 		readonly onControls?: (controls: {
 			readonly g3: ReturnType<typeof provideG3Stage> | null;
 			readonly caustic: ReturnType<typeof createCausticController> | null;
+			readonly causticNavigation?: CausticNavigationStage | null;
 		}) => void;
 		/** Optional qualification gate; absent means the production caustic product is always read. */
 		readonly causticGate?: () => boolean;
@@ -89,6 +98,16 @@ export function provideSpatialSkylight(
 	if (producer === null) return null;
 	// G4 Stage 6a: the production caustic product rides the same optical client
 	// and D1 settlement; an explicit source (a qualification harness) replaces it.
+	// DEV-only mounted qualification override: tests may cap the caustic budget
+	// (e.g. for a bounded browser class P run) without changing production defaults.
+	const qualificationBudget = import.meta.env.DEV
+		? (globalThis as { __biskiqCausticBudget?: Record<string, number> }).__biskiqCausticBudget
+		: undefined;
+	// DEV-only mounted qualification override: bounded qualification budgets may
+	// opt out of progressive first-valid stages and run the settled budget once.
+	const qualificationProgressive = import.meta.env.DEV
+		? (globalThis as { __biskiqCausticProgressive?: boolean }).__biskiqCausticProgressive
+		: undefined;
 	const settledDiffuse = producer.settledDiffuse;
 	const shadingMemo = createTransportShadingMemo();
 	const causticController =
@@ -103,9 +122,25 @@ export function provideSpatialSkylight(
 					roots,
 					invalidate,
 					shadingMemo,
-					progressive: true,
+					progressive: qualificationProgressive ?? true,
 					sustainedLatencyBreach: () => owner.opticalCoordinator?.sustainedLatencyBreach() ?? false,
 					backend: () => owner.backend,
+					...(qualificationBudget ? { budget: qualificationBudget } : {}),
+				})
+			: null;
+	// WS2 · the raster navigation term reads the verified generation over the
+	// installed D1 display layout; it never schedules on camera motion.
+	const navigationRequest = optical?.causticNavigation;
+	const causticNavigation =
+		causticController && optical && navigationRequest
+			? createCausticNavigationStage({
+					client: {
+						causticNavigation: (request, signal) => navigationRequest(request, signal),
+						residencyKey: () => optical.residencyKey?.() ?? null,
+					},
+					receiver: resources.skylight,
+					display: () => producer!.displayLayout(),
+					invalidate,
 				})
 			: null;
 	// G3 composes exclusively with D1's settled level, or punctual non-geo sources.
@@ -119,7 +154,14 @@ export function provideSpatialSkylight(
 	const g3 = optical
 		? provideG3Stage(
 				optical,
-				settledDiffuse,
+				() => {
+					// DEV-only mounted qualification control: hold G3 tracing while the
+					// initial LF6 fine-page replan settles, then release without a reload.
+					const hold = import.meta.env.DEV
+						? (globalThis as { __biskiqHoldG3?: boolean }).__biskiqHoldG3 === true
+						: false;
+					return hold ? null : settledDiffuse();
+				},
 				roots,
 				readPaused,
 				invalidate,
@@ -127,9 +169,11 @@ export function provideSpatialSkylight(
 				causticSource,
 				telemetry?.onG3Pass,
 				shadingMemo,
+				causticNavigation ? (request) => causticNavigation.observe(request) : undefined,
 			)
 		: null;
-	telemetry?.onControls?.({ g3, caustic: causticController });
+	if (g3 === null) causticNavigation?.dispose();
+	telemetry?.onControls?.({ g3, caustic: causticController, causticNavigation });
 	const casters = resources.casters;
 	const release = casters.subscribe(() => {
 		producer.setAnimating(casters.playing() > 0);
@@ -188,6 +232,7 @@ export function provideSpatialSkylight(
 	onDestroy(() => {
 		if (settle !== null) clearTimeout(settle);
 		release();
+		causticNavigation?.dispose();
 		causticController?.dispose();
 		void producer.dispose();
 	});

@@ -103,14 +103,24 @@ function readTile(
 	);
 }
 
+const [SITE_ATLAS_WIDTH, SITE_ATLAS_HEIGHT] = atlasDimensions(MAX_SITES, IRRADIANCE_SIZE + 2);
+const SITE_ATLAS_VALUES = 4 * SITE_ATLAS_WIDTH * SITE_ATLAS_HEIGHT;
+
 /** One fixed-size texture set per receiver. The renderer queues its texture
  * updates before the first draw that reads the new epoch. Texture bindings
- * therefore stay stable across both backends' bind-group caches. */
+ * therefore stay stable across both backends' bind-group caches. The WS2
+ * caustic site atlas is allocated lazily on its first navigation install so a
+ * G4-off scene carries none of its capacity. */
 function makeTextures() {
-	const [iw, ih] = atlasDimensions(MAX_SITES, IRRADIANCE_SIZE + 2);
 	const [mw, mh] = atlasDimensions(MAX_SITES, MOMENT_SIZE + 2);
 	const tile = () =>
-		new DataTexture(new Uint16Array(4 * iw * ih), iw, ih, RGBAFormat, HalfFloatType);
+		new DataTexture(
+			new Uint16Array(SITE_ATLAS_VALUES),
+			SITE_ATLAS_WIDTH,
+			SITE_ATLAS_HEIGHT,
+			RGBAFormat,
+			HalfFloatType,
+		);
 	// LF5 direct sky is read only by LF6 captures; display carries LF6 once ready.
 	// `correction` is the signed G1 settled direct term, shaded as direct light.
 	const irradiance = tile();
@@ -143,6 +153,7 @@ function receiverUniforms(zeroHalf: DataTexture, zeroFloat: DataTexture) {
 		field: uniformTexture(zeroHalf),
 		displayField: uniformTexture(zeroHalf),
 		correctionField: uniformTexture(zeroHalf),
+		causticField: uniformTexture(zeroHalf),
 		moments: uniformTexture(zeroHalf),
 		depth: uniformTexture(zeroFloat),
 		meta: uniformTexture(zeroFloat),
@@ -155,6 +166,9 @@ function receiverUniforms(zeroHalf: DataTexture, zeroFloat: DataTexture) {
 		displayDecode: uniform(1),
 		correctionDecode: uniform(1),
 		correctionEnabled: uniform(0),
+		causticDecode: uniform(1),
+		causticEnabled: uniform(0),
+		causticReturnEnabled: uniform(0),
 		enabled: uniform(0),
 		geographic: uniform(0),
 		/** A lattice has been installed at least once; its extent stays known after a detach. */
@@ -217,6 +231,7 @@ function lightingRead(
 		field,
 		displayField,
 		correctionField,
+		causticField,
 		moments,
 		depth,
 		meta,
@@ -226,10 +241,43 @@ function lightingRead(
 		rows,
 		far,
 	} = uniforms;
-	const { decode, displayDecode, correctionDecode, correctionEnabled, enabled } = uniforms;
+	const {
+		decode,
+		displayDecode,
+		correctionDecode,
+		correctionEnabled,
+		causticDecode,
+		causticEnabled,
+		causticReturnEnabled,
+		enabled,
+	} = uniforms;
 	const irradiance =
-		bank === 'direct' ? field : bank === 'display' ? displayField : correctionField;
-	const scale = bank === 'direct' ? decode : bank === 'display' ? displayDecode : correctionDecode;
+		bank === 'direct'
+			? field
+			: bank === 'display'
+				? displayField
+				: bank === 'correction'
+					? correctionField
+					: causticField;
+	const scale =
+		bank === 'direct'
+			? decode
+			: bank === 'display'
+				? displayDecode
+				: bank === 'correction'
+					? correctionDecode
+					: bank === 'causticRaw'
+						? causticDecode
+						: decode;
+	const gate =
+		bank === 'correction'
+			? correctionEnabled
+			: bank === 'causticRaw'
+				? causticEnabled
+				: bank === 'causticReturn'
+					? causticReturnEnabled
+					: null;
+	const latticeEnabled = bank === 'causticReturn' ? enabled.mul(0) : enabled;
 	return Fn((_inputs: unknown[], builder: Parameters<LightingNode['setup']>[0]) => {
 		// Derivatives alone cannot establish the visible side on both framebuffer
 		// conventions. View direction orients the actual triangle even when an
@@ -254,7 +302,7 @@ function lightingRead(
 			cached.assign(surfaces.read[bank](positionWorld, geometric, shading));
 		});
 		If(
-			enabled
+			latticeEnabled
 				.greaterThan(0)
 				.and(cached.a.equal(0))
 				.and(surfaces.needsLocal(geometric, builder).not()),
@@ -327,10 +375,10 @@ function lightingRead(
 			cached.rgb,
 			summed.mul(scale).div(total.max(1e-20)),
 		);
-		// The correction is the one bank that can be retired without detaching the
-		// receiver: LF5's fallback keeps the display read live while the correction
-		// must not add stale direct light.
-		return bank === 'correction' ? value.mul(correctionEnabled) : value;
+		// The correction and caustic banks can be retired without detaching the
+		// receiver: LF5's fallback keeps the display read live while these terms
+		// must not add stale light.
+		return gate === null ? value : value.mul(gate);
 	});
 }
 
@@ -344,6 +392,7 @@ export function createSkylightReceiver() {
 		field,
 		displayField,
 		correctionField,
+		causticField,
 		moments,
 		depth,
 		meta,
@@ -357,6 +406,9 @@ export function createSkylightReceiver() {
 		displayDecode,
 		correctionDecode,
 		correctionEnabled,
+		causticDecode,
+		causticEnabled,
+		causticReturnEnabled,
 		enabled,
 		geographic,
 		latticeKnown,
@@ -368,6 +420,8 @@ export function createSkylightReceiver() {
 		direct: lightingRead(uniforms, surfaces, 'direct'),
 		display: lightingRead(uniforms, surfaces, 'display'),
 		correction: lightingRead(uniforms, surfaces, 'correction'),
+		causticRaw: lightingRead(uniforms, surfaces, 'causticRaw'),
+		causticReturn: lightingRead(uniforms, surfaces, 'causticReturn'),
 	};
 	const exteriorGround = exteriorGroundRead(uniforms, () => read.display());
 	const binding = createMaterialBinding({
@@ -376,10 +430,44 @@ export function createSkylightReceiver() {
 		display: read.display,
 		direct: read.direct,
 		correction: read.correction,
+		caustic: read.causticRaw,
+		causticReturn: read.causticReturn,
 		ground: exteriorGround,
 	});
 
-	let storage: ReturnType<typeof makeTextures> | null = null;
+	let storage: (ReturnType<typeof makeTextures> & { causticField?: DataTexture }) | null = null;
+	const causticInvalidationListeners = new Set<() => void>();
+	let causticSiteInstalled = false;
+	let causticChartInstalled = false;
+	let causticPresentationEnabled = true;
+
+	/** Apply the presentation gate without changing the installed bank or uniforms. */
+	function applyCausticPresentation(): void {
+		causticEnabled.value = causticPresentationEnabled && causticSiteInstalled ? 1 : 0;
+		causticReturnEnabled.value = causticPresentationEnabled && causticChartInstalled ? 1 : 0;
+	}
+
+	function clearCausticNavigationBanks(): void {
+		// Withdrawal disables both reads and resets decodes; it never zero-fills or
+		// uploads either caustic texture. Bytes transfer only when a new bank installs.
+		causticSiteInstalled = false;
+		causticChartInstalled = false;
+		causticEnabled.value = 0;
+		causticReturnEnabled.value = 0;
+		causticDecode.value = 1;
+		surfaces.installCausticNavigation(null);
+	}
+
+	/** Withdraw the raster navigation term synchronously on the next draw. */
+	function clearCausticNavigation(): void {
+		clearCausticNavigationBanks();
+	}
+
+	/** Internal retirement (new sky/display, detach, forget, dispose): also notify the controller. */
+	function retireCausticNavigation(): void {
+		clearCausticNavigationBanks();
+		for (const listener of [...causticInvalidationListeners]) listener();
+	}
 
 	return {
 		/** Keep a stable node across publication and source edits. `content` is
@@ -449,6 +537,7 @@ export function createSkylightReceiver() {
 			storage.correction.needsUpdate = true;
 			correctionDecode.value = 1;
 			correctionEnabled.value = 0;
+			retireCausticNavigation();
 			origin.value.set(...grid.origin);
 			dimensions.value.set(...grid.dimensions);
 			spacing.value = grid.spacing;
@@ -473,6 +562,8 @@ export function createSkylightReceiver() {
 			} | null,
 		) {
 			if (storage === null) return;
+			// A new display layout retires the navigation bank built for the old one.
+			retireCausticNavigation();
 			const source = bounce?.irradiance ?? (storage.irradiance.image.data as Uint16Array);
 			(storage.display.image.data as Uint16Array).set(source);
 			storage.display.needsUpdate = true;
@@ -490,26 +581,128 @@ export function createSkylightReceiver() {
 				surfaces.installDisplayCorrection(null);
 			}
 		},
-		/** GPU bytes of the LF6 display banks (sparse tiles plus chart values). */
+		/**
+		 * G4 Stage 6b WS2 · publish the raster navigation bank for the current
+		 * display layout. `null` withdraws the term at once. Returns false when the
+		 * storage is absent or any bank scale/length is invalid; validation happens
+		 * before mutation so both channels fail closed together and no bytes upload.
+		 */
+		installCausticNavigation(
+			bank: {
+				readonly irradiance: Uint16Array;
+				readonly exponent: number;
+				readonly surface?: SurfaceLight | null;
+				readonly returnSurface?: SurfaceLight | null;
+			} | null,
+		): boolean {
+			if (storage === null) return false;
+			if (bank === null) {
+				clearCausticNavigation();
+				return true;
+			}
+			const raw = bank.surface ?? null;
+			const ret = bank.returnSurface ?? null;
+			const exponentOk = typeof bank.exponent === 'number' && Number.isFinite(bank.exponent);
+			const scale = exponentOk ? 2 ** -bank.exponent : Number.NaN;
+			const validSite =
+				bank.irradiance instanceof Uint16Array &&
+				bank.irradiance.length <= SITE_ATLAS_VALUES &&
+				exponentOk &&
+				Number.isFinite(scale) &&
+				scale > 0;
+			if (!validSite || !surfaces.validateCausticNavigation({ raw, ret })) {
+				clearCausticNavigationBanks();
+				return false;
+			}
+			if (storage.causticField === undefined) {
+				const texture = new DataTexture(
+					new Uint16Array(SITE_ATLAS_VALUES),
+					SITE_ATLAS_WIDTH,
+					SITE_ATLAS_HEIGHT,
+					RGBAFormat,
+					HalfFloatType,
+				);
+				texture.minFilter = texture.magFilter = LinearFilter;
+				storage.causticField = texture;
+				causticField.value = texture;
+			}
+			const site = storage.causticField.image.data as Uint16Array;
+			// The worker packs site tiles for the active LF grid rows only. The
+			// receiver texture is the fixed full atlas, so the packed rows are a
+			// contiguous prefix; copy into a zeroed atlas and keep the channel live.
+			const siteEnabled = bank.irradiance.length > 0 || raw !== null;
+			if (siteEnabled) {
+				site.fill(0);
+				if (bank.irradiance.length > 0) site.set(bank.irradiance);
+				storage.causticField.needsUpdate = true;
+			}
+			if (!surfaces.installCausticNavigation({ raw, ret })) {
+				clearCausticNavigationBanks();
+				return false;
+			}
+			causticDecode.value = scale;
+			causticSiteInstalled = siteEnabled;
+			causticChartInstalled = ret !== null;
+			applyCausticPresentation();
+			return true;
+		},
+		clearCausticNavigation,
+		/**
+		 * Qualification/tests: suppress only the raster navigation presentation for
+		 * a live-pixel A/B comparison. The installed bank, controller and request
+		 * state stay unchanged; enabling restores the same cells without upload.
+		 */
+		setCausticNavigationPresentation(enabled: boolean): boolean {
+			causticPresentationEnabled = enabled;
+			applyCausticPresentation();
+			return causticPresentationEnabled;
+		},
+		/** Subscribe to receiver-side navigation invalidation (display/sky/detach/forget/dispose). */
+		subscribeCausticNavigationInvalidated(listener: () => void): () => void {
+			causticInvalidationListeners.add(listener);
+			return () => causticInvalidationListeners.delete(listener);
+		},
+		/** Read-only inspection snapshot for tests and qualification evidence. */
+		inspectCausticNavigation() {
+			if (storage === null) return null;
+			return {
+				rawEnabled: causticEnabled.value === 1,
+				returnEnabled: causticReturnEnabled.value === 1,
+				siteDecode: causticDecode.value,
+				siteAllocated: storage.causticField !== undefined,
+				siteVersion: storage.causticField?.version ?? 0,
+				site: storage.causticField
+					? (storage.causticField.image.data as Uint16Array).slice()
+					: new Uint16Array(0),
+				surfaces: surfaces.inspectCausticNavigation(),
+			};
+		},
+		/** GPU bytes of the LF6 display state (sparse tiles, site field and all five
+		 * stacked chart banks: direct, display, correction, caustic raw/return). */
 		displayBytes: () =>
 			storage === null
 				? 0
 				: (storage.display.image.data as Uint16Array).byteLength +
 					(storage.correction.image.data as Uint16Array).byteLength +
-					2 * surfaces.bankBytes(),
+					((storage.causticField?.image.data as Uint16Array | undefined)?.byteLength ?? 0) +
+					surfaces.banksBytes(),
 		detach() {
 			enabled.value = 0;
 			correctionEnabled.value = 0;
+			retireCausticNavigation();
 		},
 		/** A confirmed empty World: no lattice, and no obsolete extent left to shadow the ground. */
 		forget() {
 			enabled.value = 0;
 			correctionEnabled.value = 0;
+			retireCausticNavigation();
 			latticeKnown.value = 0;
 		},
 		dispose() {
 			surfaces.dispose();
 			enabled.value = 0;
+			retireCausticNavigation();
+			causticInvalidationListeners.clear();
 			if (storage !== null) {
 				for (const item of Object.values(storage)) item.dispose();
 				storage = null;

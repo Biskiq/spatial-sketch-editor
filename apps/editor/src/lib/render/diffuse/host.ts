@@ -13,7 +13,19 @@ import {
 	type DiffuseResult,
 } from './engine';
 import { sameEpoch } from '../optics/types';
+import {
+	evaluateCausticNavigation,
+	type CausticNavigationOutcome,
+	type CausticNavigationRequest,
+} from '../g4/navigation-display';
+import type { CausticOutcome } from '../g4/caustic-producer';
 import type { DisplayRequest } from './display';
+
+/** A resolved resident caustic generation for the WS2 navigation term. */
+export type CausticNavigationGeneration = {
+	readonly payload: Extract<CausticOutcome, { status: 'published' }>['candidate'];
+	readonly isLive: () => boolean;
+};
 import type { DiffuseOptions, DiffuseSources, Receiver, ReflectanceTable } from './types';
 
 export type DiffuseJob = {
@@ -204,6 +216,37 @@ export function createDiffuseHost(scene: OpticalScene) {
 				return null;
 			if (!sameEpoch(solved.epoch, epoch) || solved.sources !== sources) return null;
 			return engine.patchSet();
+		},
+		/**
+		 * WS2 · evaluate the raster navigation term for one installed display
+		 * layout from the retained display state and one resident generation. It
+		 * never traces or solves; a released generation fails closed.
+		 */
+		async causticNavigation(
+			epoch: Epoch,
+			request: CausticNavigationRequest,
+			generation: CausticNavigationGeneration,
+			shouldStop: () => boolean,
+		): Promise<CausticNavigationOutcome> {
+			if (!scene.current(epoch))
+				return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
+			if (!engine || !solved || !sameEpoch(solved.epoch, epoch) || (running && !running.restorable))
+				return {
+					status: 'superseded',
+					epoch,
+					reason: 'caustic-navigation-display-pending',
+				};
+			const kept = engine.displayRetained(request.level);
+			return evaluateCausticNavigation({
+				request,
+				payload: generation.payload,
+				display: kept ? { state: kept.state, set: kept.set } : null,
+				epoch,
+				isLive: () =>
+					generation.isLive() ? { live: true } : { live: false, reason: 'generation-released' },
+				shouldStop,
+				pause: yieldTask,
+			});
 		},
 		/** Whether a D1 job is running (the caustic producer awaits `waitUntilIdle`). */
 		busy: () => running !== null,

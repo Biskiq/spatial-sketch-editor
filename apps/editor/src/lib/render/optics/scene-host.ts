@@ -11,6 +11,7 @@
  */
 import { createDiffuseHost } from '../diffuse/host';
 import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
+import type { CausticNavigationOutcome } from '../g4/navigation-display';
 import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
 import {
 	createCausticGenerationStore,
@@ -48,6 +49,7 @@ import {
 	SCENE_RECIPES,
 	type CausticGenerationInput,
 	type CausticInput,
+	type CausticNavigationInput,
 	type CausticStatusInput,
 	type CausticWorkerExit,
 	type CausticWorkerStatus,
@@ -515,6 +517,69 @@ export function createSceneHost(
 		);
 	}
 
+	/**
+	 * WS2 · raster navigation term. It resolves the resident generation and
+	 * evaluates the navigation bank from retained D1 display rays; no solve, no
+	 * tracing, no world sampling. Any unqualified or released generation fails
+	 * closed.
+	 */
+	async function causticNavigationProduct(context: BoundedProductContext): Promise<void> {
+		const { epoch, job } = input<CausticNavigationInput>(context);
+		if (
+			!job ||
+			typeof job !== 'object' ||
+			typeof job.generationId !== 'string' ||
+			typeof job.epochKey !== 'string' ||
+			!Array.isArray(job.sites)
+		)
+			throw new Error('invalid-caustic-navigation-request');
+		await yieldTask();
+		if (context.signal.aborted) return;
+		const resolved = generations.resolveNavigation(job.generationId, job.epochKey, epoch);
+		if (!resolved.ok) {
+			emit(
+				context,
+				{
+					outcome: {
+						status: 'withheld',
+						epoch,
+						reason: resolved.reason,
+						labels: [resolved.reason, 'g4-caustic-navigation'].sort(),
+					} satisfies CausticNavigationOutcome,
+				},
+				true,
+			);
+			return;
+		}
+		let outcome: CausticNavigationOutcome;
+		try {
+			outcome = await diffuse.causticNavigation(
+				epoch,
+				job,
+				{ payload: resolved.payload, isLive: resolved.isLive },
+				() => context.signal.aborted || !scene.current(epoch),
+			);
+		} catch {
+			outcome = {
+				status: 'withheld',
+				epoch,
+				reason: 'caustic-navigation-worker-error',
+				labels: ['caustic-navigation-worker-error', 'g4-caustic-navigation'],
+			};
+		}
+		if (context.signal.aborted) return;
+		if (outcome.status === 'published' && !resolved.isLive())
+			outcome = {
+				status: 'withheld',
+				epoch,
+				reason: 'generation-released',
+				labels: ['generation-released', 'g4-caustic-navigation'],
+			};
+		if (!scene.current(epoch))
+			outcome = { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
+		emit(context, { outcome }, true);
+	}
+
 	/** Lightweight worker-side caustic lifecycle/scratch status (no solver work). */
 	async function causticStatusProduct(context: BoundedProductContext): Promise<void> {
 		input<CausticStatusInput>(context);
@@ -528,6 +593,7 @@ export function createSceneHost(
 		[SCENE_RECIPES.trace.name]: traceProduct,
 		[SCENE_RECIPES.caustic.name]: causticProduct,
 		[SCENE_RECIPES.causticGeneration.name]: causticGenerationProduct,
+		[SCENE_RECIPES.causticNavigation.name]: causticNavigationProduct,
 		[SCENE_RECIPES.causticStatus.name]: causticStatusProduct,
 	};
 

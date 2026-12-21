@@ -104,6 +104,8 @@ export type G3StageOptions = {
 	};
 	/** Shared with the caustic controller so one shading table serves both. */
 	readonly shadingMemo?: TransportShadingMemo;
+	/** WS2 · caustic request observed for this frame (once per frame, before draw). */
+	readonly onCaustic?: (request: CausticStageRequest | null) => void;
 };
 
 export type G3StageStats = {
@@ -229,6 +231,18 @@ function buildTraceJob(
 	shading: TransportShading,
 	caustic?: CausticAnyPublication['trace'],
 ): TraceJob {
+	// DEV-only mounted qualification override: tests may cap the cumulative G3
+	// pass schedule (for a bounded browser Class P run) without changing
+	// production defaults or the ownership/composition path.
+	const qualificationPasses = import.meta.env.DEV
+		? (globalThis as { __biskiqG3Passes?: unknown }).__biskiqG3Passes
+		: undefined;
+	const passes =
+		Array.isArray(qualificationPasses) &&
+		qualificationPasses.length > 0 &&
+		qualificationPasses.every((value) => Number.isInteger(value) && Number(value) > 0)
+			? (qualificationPasses as number[])
+			: null;
 	return {
 		view: {
 			key,
@@ -240,6 +254,7 @@ function buildTraceJob(
 		sources: settled.sources,
 		shading: shading.table,
 		closure: settled.closure !== false,
+		...(passes ? { passes } : {}),
 		...(caustic ? { caustic } : {}),
 	};
 }
@@ -528,88 +543,94 @@ export function createG3Stage(options: G3StageOptions) {
 		},
 		frameBody() {
 			if (disposed) return;
-			if (options.renderer) {
-				const currentRenderer = options.renderer();
-				if (currentRenderer !== lastRenderer) {
-					lastRenderer = currentRenderer;
+			let navigation: CausticStageRequest | null = null;
+			try {
+				if (options.renderer) {
+					const currentRenderer = options.renderer();
+					if (currentRenderer !== lastRenderer) {
+						lastRenderer = currentRenderer;
+						hide();
+						abort();
+						tile.resetTexture();
+						stats.textureBytes = 0;
+						caustic?.reportOverlayBytes(0);
+						endedFor = '';
+					}
+				}
+				const scene = options.scene();
+				const camera = options.camera();
+				const size = options.size();
+				stats.withheldReason = options.withheld?.() ?? null;
+				const settled = stats.withheldReason ? null : options.settled();
+				if (!scene || !camera || !size) {
 					hide();
 					abort();
-					tile.resetTexture();
-					stats.textureBytes = 0;
-					caustic?.reportOverlayBytes(0);
+					// Clear `endedFor` so resuming with unchanged inputs recovers the settled tile.
+					endedFor = '';
+					return;
+				}
+				attach(scene);
+				const entries = participants(options.roots());
+				stats.refusedSolids = refusedSolids.sync(options.client.stats?.().install, entries);
+				camera.updateMatrixWorld();
+				const key = viewKey(camera, size);
+				const epoch = options.client.epoch();
+				if (key !== lastKey) {
+					lastKey = key;
+					lastChange = performance.now();
+					// A view change invalidates the scheduling record: returning to an earlier
+					// view (for example after an interaction burst) must schedule a new pass.
 					endedFor = '';
 				}
+				if (caustic) {
+					caustic.setView({ key, width: size[0], height: size[1] });
+					// Let the controller observe a D1 transition (it stops obsolete in-flight
+					// work and retains a verified product) while presentation fails closed.
+					const observed = stats.withheldReason ? null : (options.caustic?.read() ?? null);
+					caustic.publish(settled ? observed : null);
+					caustic.observeFrame();
+					navigation = settled ? observed : null;
+				}
+				const causticVersion = activeCaustic?.version ?? '';
+				const shading = settled ? shadingMemo(entries, settled) : null;
+				const shadingKey = shading?.key ?? '';
+				const sourcesKey = settled?.sources.key ?? '';
+				const valid = (k: {
+					key: string;
+					serial: number;
+					shading: string;
+					sourcesKey: string;
+					caustic: string;
+				}) =>
+					settled !== null &&
+					k.key === key &&
+					k.serial === settled.serial &&
+					k.shading === shadingKey &&
+					k.sourcesKey === sourcesKey &&
+					k.caustic === causticVersion;
+				if (shown && !(valid(shown) && sameEpoch(shown.epoch, epoch))) {
+					hide();
+					endedFor = '';
+				}
+				if (job && !valid(job)) abort();
+				if (!settled || !shading || job || (shown && valid(shown))) return;
+				const inputs =
+					`${key}#${settled.serial}#${sourcesKey}#${shadingKey}#${JSON.stringify(epoch)}` +
+					(causticVersion ? `#caustic=${causticVersion}` : '');
+				if (inputs === endedFor) return;
+				const wait = REST_MS - (performance.now() - lastChange);
+				if (wait > 0) {
+					if (restTimer === null)
+						restTimer = setTimeout(() => {
+							restTimer = null;
+							options.invalidate();
+						}, wait);
+					return;
+				}
+				start(key, settled, camera, size, inputs, shading, activeCaustic?.trace);
+			} finally {
+				options.onCaustic?.(navigation);
 			}
-			const scene = options.scene();
-			const camera = options.camera();
-			const size = options.size();
-			stats.withheldReason = options.withheld?.() ?? null;
-			const settled = stats.withheldReason ? null : options.settled();
-			if (!scene || !camera || !size) {
-				hide();
-				abort();
-				// Clear `endedFor` so resuming with unchanged inputs recovers the settled tile.
-				endedFor = '';
-				return;
-			}
-			attach(scene);
-			const entries = participants(options.roots());
-			stats.refusedSolids = refusedSolids.sync(options.client.stats?.().install, entries);
-			camera.updateMatrixWorld();
-			const key = viewKey(camera, size);
-			const epoch = options.client.epoch();
-			if (key !== lastKey) {
-				lastKey = key;
-				lastChange = performance.now();
-				// A view change invalidates the scheduling record: returning to an earlier
-				// view (for example after an interaction burst) must schedule a new pass.
-				endedFor = '';
-			}
-			if (caustic) {
-				caustic.setView({ key, width: size[0], height: size[1] });
-				// Let the controller observe a D1 transition (it stops obsolete in-flight
-				// work and retains a verified product) while presentation fails closed.
-				const observed = stats.withheldReason ? null : (options.caustic?.read() ?? null);
-				caustic.publish(settled ? observed : null);
-				caustic.observeFrame();
-			}
-			const causticVersion = activeCaustic?.version ?? '';
-			const shading = settled ? shadingMemo(entries, settled) : null;
-			const shadingKey = shading?.key ?? '';
-			const sourcesKey = settled?.sources.key ?? '';
-			const valid = (k: {
-				key: string;
-				serial: number;
-				shading: string;
-				sourcesKey: string;
-				caustic: string;
-			}) =>
-				settled !== null &&
-				k.key === key &&
-				k.serial === settled.serial &&
-				k.shading === shadingKey &&
-				k.sourcesKey === sourcesKey &&
-				k.caustic === causticVersion;
-			if (shown && !(valid(shown) && sameEpoch(shown.epoch, epoch))) {
-				hide();
-				endedFor = '';
-			}
-			if (job && !valid(job)) abort();
-			if (!settled || !shading || job || (shown && valid(shown))) return;
-			const inputs =
-				`${key}#${settled.serial}#${sourcesKey}#${shadingKey}#${JSON.stringify(epoch)}` +
-				(causticVersion ? `#caustic=${causticVersion}` : '');
-			if (inputs === endedFor) return;
-			const wait = REST_MS - (performance.now() - lastChange);
-			if (wait > 0) {
-				if (restTimer === null)
-					restTimer = setTimeout(() => {
-						restTimer = null;
-						options.invalidate();
-					}, wait);
-				return;
-			}
-			start(key, settled, camera, size, inputs, shading, activeCaustic?.trace);
 		},
 		stats: (): G3StageStats => {
 			const base = {

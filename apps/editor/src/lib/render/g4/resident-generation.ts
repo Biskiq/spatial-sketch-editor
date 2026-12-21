@@ -76,6 +76,16 @@ export type CausticGenerationEvent = {
 
 export type CausticGenerationObserver = (event: CausticGenerationEvent) => void;
 
+/** WS2 · resolved navigation payload; qualification is gated before any field access. */
+export type CausticNavigationResolution =
+	| {
+			readonly ok: true;
+			readonly payload: PublishedInline['candidate'];
+			readonly descriptor: CausticGenerationDescriptor;
+			readonly isLive: () => boolean;
+	  }
+	| { readonly ok: false; readonly reason: string };
+
 type Entry = {
 	readonly generationId: string;
 	readonly epochKey: string;
@@ -503,12 +513,51 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		return { ok: true, runtime, isLive };
 	}
 
+	/**
+	 * WS2 · resolve a resident generation for the raster navigation term. Only a
+	 * live, epoch-matching, qualified generation without provisional labels is
+	 * eligible; everything else fails closed before any field value is read.
+	 */
+	function resolveNavigation(
+		generationId: string,
+		epochKey: string,
+		epoch: Epoch,
+	): CausticNavigationResolution {
+		if (typeof generationId !== 'string' || generationId.length === 0)
+			return { ok: false, reason: 'generation-not-resident' };
+		const entry = entries.get(generationId);
+		if (!entry) return { ok: false, reason: 'generation-not-resident' };
+		if (!entry.live || !entry.payload) return { ok: false, reason: 'generation-released' };
+		if (epochKey !== entry.epochKey || epochKeyOf(epoch) !== entry.epochKey)
+			return { ok: false, reason: 'obsolete-generation-epoch' };
+		const readback = entry.readback;
+		if (readback.domain !== 'world') return { ok: false, reason: 'q-readback-domain-mismatch' };
+		if (readback.causticStatus === 'off') return { ok: false, reason: 'no-g4' };
+		if (readback.causticStatus === 'withheld') return { ok: false, reason: 'd1-withheld' };
+		if (
+			readback.causticStatus !== 'qualified' ||
+			!readback.qualified ||
+			readback.fieldStatus !== 'measured' ||
+			entry.provisional
+		)
+			return { ok: false, reason: 'q-readback-unqualified' };
+		if (!readback.patchReturnAvailable) return { ok: false, reason: 'q-patch-return-unavailable' };
+		const payload = entry.payload;
+		return {
+			ok: true,
+			payload,
+			descriptor: entry.descriptor,
+			isLive: () => entry.live && entries.get(entry.generationId) === entry,
+		};
+	}
+
 	return {
 		install,
 		installAtomic,
 		release,
 		releaseAll,
 		resolve,
+		resolveNavigation,
 		stats,
 		/** Test/evidence inspection: descriptors currently resident by ID. */
 		generationIds(): string[] {
