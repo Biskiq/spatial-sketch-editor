@@ -1,6 +1,8 @@
 # WS8 canonical spectral basis and response contract (handoff to WS6)
 
 **Status:** committed contract, authoritative for WS6-correct and the production G4 pipeline.
+Current WS6 seam ports and dependency status are recorded in
+`docs/qa/g4-stage-6b/ws8-evidence.md` ("WS6 seam coordination").
 **Module:** `apps/editor/src/lib/render/g4/spectral-contract.ts`
 **Tests:** `apps/editor/tests/lib/render/g4/spectral-contract.test.ts`
 **Contract version:** `g4-spectral-contract/v1` (`SPECTRAL_CONTRACT_VERSION`)
@@ -113,11 +115,12 @@ fallback architecture.
 
 - Production receiver families live in `receiver-families.ts`
   (`lambert-uncoupled` Q, `coupled-dielectric-diffuse` U, `charlie-sheen-layered` U).
-  Descriptors validate for all three; only the Lambert Q response is wired into
-  production RHS/Q transport today, so the two U families are reported descriptor-valid
-  with `qualified:false`, `transport:'not-wired'` and
-  `u-receiver-response-not-wired-in-production`. Non-conforming shadings (for example
-  metalness ≠ 0) stay explicitly `receiver-family-withheld`.
+  Descriptors validate for all three. Production transport wires Lambert Q and both
+  accepted U families: closed-root forward deposits build a validated U event store
+  (`production-u-store.ts`), which flows through publication, resident generation/runtime
+  and eye transport using the accepted Stage 4c exact response evaluator. Metallic U stays
+  withheld (`metallic-u-receiver-response-unsupported`); other non-conforming shadings stay
+  explicitly `receiver-family-withheld`.
 - WS2 navigation consumes signed spectral-first field/readback values by projecting each
   triple once to nonnegative E2 display RGB with labels
   `linear-spectral-first` / `display-projection-e2`; RGB control keeps the existing

@@ -1,11 +1,14 @@
 # G4 Stage 6b · WS8 spectral-first production integration
 
-**Status: implementation and verification on branch `feat/g4-stage-6b-ws8-spectral`
-(PR #638, open from base `origin/main` `a7c1a6ee1`; latest base commit before this body
-of work `f66bcd4b2`). Do not merge; independent acceptance remains required. WS1 dielectric
-transport/admission is not merged (draft PR #632) and WS6-correct design is not merged
-(draft PR #637). Mounted WebGPU-exclusive qualification is not run and no final integrated
-qualification is claimed.**
+**Status: parked checkpoint after implementation and verification on branch
+`feat/g4-stage-6b-ws8-spectral` (PR #638, open from base `origin/main` `a7c1a6ee1`; latest
+base commit before this body of work `f66bcd4b2`). Do not merge; independent acceptance
+remains required. WS1 dielectric admission/transport is not merged (draft PR #632, head
+`c83041bd5`) and WS6-correct is not merged (draft PR #637, head `3f3c59b`). QEI is clean
+at head `b50543b4a`; it tracks `ws8.spectral` as an outstanding obligation and has no WS8
+witness yet. Mounted WebGPU-exclusive qualification is not run and no final integrated
+qualification is claimed. Exact resume conditions are in "Integration dependency status"
+below.**
 
 This record covers the WS8 scope: the canonical spectral contract handoff to WS6, production
 spectral-first transport/composition/display projection with labelled RGB control, signed
@@ -178,21 +181,241 @@ not measured here.
   no competing schema. Shared producer/storage/realization/retention seams remain on one
   production architecture; contract corrections, if any, are coordinated directly with WS6.
 
-## Remaining obligations
+## Integration dependency status (parked checkpoint)
 
-1. **WS1-dependent dispersive integration (blocked on merged WS1):** PR #632 is still draft
-   and unmerged with no chord dispersion. When it lands, consume its actual admission and
-   transport interfaces, wire admitted dielectric caster transport into spectral production,
-   complete wavelength-dependent replay and invalidation checks, and prove production
-   reference agreement against WS1. No competing dielectric transport path will be added;
-   until then dielectric scenes remain fail-closed with documented labels and unblocked
-   dispersive hook work is complete.
-2. **WS6 shared-seam coordination:** consume canonical contract PR #637 handoff; reconcile
-   shared producer/storage/realization/retention seams on one architecture and coordinate any
-   contract corrections directly with WS6.
-3. **Mounted qualification:** mounted WebGPU-exclusive G4 qualification and exclusive M2/
-   quiet-session measurements were not run. Coordinate integrated qualification across WS1,
-   WS8 and WS6 so the same expensive mounted evidence is generated once and reused; no final
-   integrated qualification is claimed from isolated fast tests.
-4. **Independent acceptance:** PR #638 stays open; do not merge. Independent acceptance
-   remains required.
+Coordination check on 2026-12-21 against:
+
+- WS1 draft PR #632, head `c83041bd5` (not merged; no chord dispersion).
+- WS6 draft PR #637, head `3f3c59b` (not merged).
+- QEI worktree read-only, clean head `b50543b4a` (`ws8.spectral` remains in `OBLIGATIONS`;
+  no WS8 witness yet).
+- WS8 implementation `575280a16`; this checkpoint adds the dependency record and removes one
+  redundant delivered-outcome field in `optics/scene-host.ts`.
+
+### WS6 seam coordination and actionable resolution
+
+WS8 `scene-host.ts` no longer writes top-level `spectralFirst` on the delivered resident
+outcome. `CausticGenerationDescriptor.spectralFirst` is authoritative; `caustic-controller.ts`
+reads the outcome field or the descriptor. This resolves the `scene-host.ts` merge conflict
+with WS6.
+
+`git merge-tree` against WS6 `3f3c59b` now reports conflicts only in:
+
+- `apps/editor/src/lib/render/g4/caustic-controller.ts`: both-keep option declarations
+  (`spectral?: CausticJob['spectral']` from WS8 and `capacity?: OpticalCapacity` from WS6).
+  WS8 outcome/identity/U threading auto-merges.
+- `apps/editor/tests/lib/render/g4/stage-6a-worker-harness.ts`: both-keep test options
+  (`spectral?` from WS8 and `allocationPlanExponent?` from WS6).
+- `apps/editor/src/lib/render/g4/caustic-producer.ts`: WS6 replaces the producer body with
+  wrapper calls into `ws6-caustic-continuation.ts`; WS8 spectral/U changes live in the
+  replaced body. This is a real kernel port, not a mechanical conflict: the WS6
+  `ws6-caustic-continuation.ts` kernel is RGB-only.
+
+Required WS6 kernel ports (exact seams):
+
+1. **Canonical spectral contract and plans:** `ws6-caustic-continuation.ts` imports
+   `CAUSTIC_BASIS` at lines 124, 260, 1325 and 1815, and calls `planForSource` (RGB
+   `rgbUnits()`, `spectrumKey: 'rgb-linear-rec709'` in `caustic-producer.ts:652-700`). It
+   hardcodes `spectral: { mode: 'rgb-control' }` at lines 1134, 1170 and 1276,
+   `basisKey: basisLayoutKey(CAUSTIC_BASIS)` at 2095,
+   `expectedChannelUnits: ['rgb', 'rgb', 'rgb']` at 2142; `buildProducerSnapshot` also uses
+   RGB `fieldUnits` (`caustic-producer.ts:608-637`). Consume `DEFAULT_SPECTRAL_BASIS`,
+   `DEFAULT_SPECTRAL_SAMPLING`, `DEFAULT_SPECTRAL_PRODUCTION_CONTRACT` /
+   `createSpectralProductionContract`, `spectralSourceUnits()` and the canonical sampling
+   plan (`units: DEFAULT_SPECTRAL_BASIS.units`, full-domain sampling 380-780 nm with
+   `expectedLane: 0`, `spectrumKey: 'spectral-dual-rec709'`; transport/recipe spectral
+   `{ mode: 'full-domain-sampling', spectralBasisId: 'g3-dual-rec709-v1', measureTag:
+   'radiometric-extensive' }`) for the default mode. Keep `rgb-control` only as an
+   explicitly labelled comparison control.
+2. **Raw store, covariance and reconstruction:** `storeMomentBytes = rawStoreMomentBytes(...)`
+   at `ws6-caustic-continuation.ts:2068` already matches the packed covariance formula
+   (`8(L+domains)(D+D(D+1)/2)` per source/replicate, lines 254-263) and must use the active
+   signed D=3 basis dimension, not RGB `CAUSTIC_BASIS`. Pass `DEFAULT_SPECTRAL_BASIS.layout`
+   to both pilot and production `createRawMeasureStore` (lines 1325, 1815), pass
+   `spectralDualMap: projection` (as WS8 producer `caustic-producer.ts:1474-1480`) and
+   `channelSignedness: basis.channels.map((channel) => channel.signed === true)` to
+   `resolveRawReceiverFieldFromReaderCooperative` (WS6 ~line 1961; currently omits both).
+   `ws6-reconstruction.ts` / `buildWs6ReconstructedField` already supports signed lanes via
+   `nonnegative: raw.channelSignedness[channel] !== true`
+   (`caustic-producer.ts:853-857`); preserve that path. Replace hardcoded `3 * 8 * 2` field
+   sizing at `ws6-caustic-continuation.ts:265-273,840,1000` with basis dimension/units; pass
+   `spectralFirst: true` to the RHS request so WS8 signed-lane support in `caustic-rhs.ts`
+   activates. The report must include `spectral`, `receiverFamilies`, `casterAdmission` and
+   `transmissionFallback`, as the WS8 producer does.
+3. **U event storage, collector and relight:** add `createProductionUCollector`
+   (`production-u-store.ts`) from `mesh`, `bindings`, `leafPatchKeys`,
+   `shadingByMaterialId`, `spectralMode`, `basisKey`, `snapshotKey`, `partitionGeneration`,
+   `sourcesKey`, `maxEvents`; invoke the `onClosedRoot` callback on every forward path and
+   ordered-prefix replay path. The WS6 kernel uses `executeForwardRange` at lines 1343 and
+   1861 and direct `traceForwardRoot` at lines 1186 and 1295; all four need the collector
+   callback or equivalent replay handling. Build once after forward with `totalRootsBySource`;
+   attach `uStore` and `uExpectedIdentity` to the candidate; add labels `u-store-built` or
+   `u-store-withheld:<reason>`; report `uStoreEntries/Events/Bytes/WithheldReason/WithheldLeaves`.
+   On a U-active gain edit, skip retained-field acquisition (`relight-replay`,
+   `relight-replay-u-receiver-store-required`, `missReason:'u-receiver-store-required'`),
+   replay forward and rebuild or scale U; refuse `relight-u-receiver-store-required` on the
+   recombined branch. Extend relight transport key v3 with spectral identity (WS8 does).
+   Charge actual U store bytes through `timelineLease.trueUp` across remaining phases and
+   atomic swap (WS8 producer `caustic-producer.ts:1560-1580`); resident generation bytes
+   include `payload.uStore` (`resident-generation.ts:304`). Preserve `spectralFirst`,
+   `uExpectedIdentity`/`uStore` and `dispersiveReplay` through WS6 delivery and
+   `installPublishedOutcome`; flow controller option `spectral` to `CausticJob.spectral`.
+4. **Merge order decision:** WS8 does not duplicate WS6's ordered-prefix/adaptive kernel.
+   Either WS6 consumes the WS8 producer helper seams above into `ws6-caustic-continuation.ts`
+   before merging, or WS6 merges first and WS8 ports its spectral/U changes onto the WS6
+   kernel. Resume WS8 only after that kernel seam is agreed or WS6 has landed.
+
+### WS1 admission and transport interfaces required
+
+Checked WS1 PR #632 head `c83041bd5` (draft; no chord dispersion):
+
+- **Admission already present:** `scanCausticCasters(scene, shading)` returns `CasterScan`
+  `{ kind: 'casters' | 'none', casters, maxRoughness, dielectric, admission:
+  CausticCasterAdmission[] }`; each record is `{ caster, kind: 'specular' | 'dielectric',
+  occurrencePath, revision, materials, admitted, reason }`. A dielectric occurrence is
+  admitted only when `occurrence.solid.status === 'qualified'`; refused casters keep their
+  own reason and do not withhold other casters. Report carries `casterAdmission` and
+  `transmissionFallback: 'preview-approx-transmission' | null`; labels include
+  `dielectric-caster-active`, `caster-refused:<reason>` and `preview-approx-transmission`.
+- **Query and transport already present:** `optics/types.ts` has `DielectricPolicy =
+  'refuse' | 'g4-owned-zero' | 'chord'`, `Query.incident/segment.dielectrics?`, nearest
+  `ignoreRefusedDielectrics?` and `QueryResult.dielectric?: DielectricQueryInfo { policy,
+  crossings, media, g4Owned, caster, tir }`; `optics/query.ts` exports
+  `dielectricSceneSignature(scene)` and `casterRevision(hit)`; `forward-scattering.ts`
+  `initForwardMediumStack` uses `ignoreRefusedDielectrics: true` and
+  `scatterForwardDielectric` accepts `lambdaNm` and returns `bsdfWeight`;
+  `forward-walk-handlers.ts` consumes dielectric boundaries; `forward-aperture.ts` exports
+  `createSkyCasterGuide` / `SkyCasterGuide` consumed by `forward-emission.ts`.
+- **Required for WS8 to replace fail-closed dielectric admission** (`ordinary-partition-unqualified`,
+  `dispersive-caster-ws1-admission-unavailable`): WS1 must land and WS8 must adopt WS1's
+  `scanCausticCasters` admission semantics (qualified dielectric casters admitted;
+  per-caster `revision`/`materials` in the caster and invalidation key) instead of WS8's
+  current `kind: 'dielectric'` fail-closed scan. WS1 chord currently uses sodium-D IOR and
+  RGB-like transmittance; D1 exchange uses RGB mean chord transmission; rough-sheet routing
+  to G4 is incomplete. WS8 needs a wavelength-parameterized chord/D1 path (or an explicit
+  replay interface) that returns selected wavelength, spectral weights and
+  `DielectricQueryInfo`, plus production reference agreement for spectral chord/prism
+  ordering. Until then WS8 keeps dielectric scenes fail-closed and never wires
+  `preview-approx-transmission` as physical input. Consume
+  `dielectricSceneSignature(scene)` and caster revision/material changes in the WS8 relight
+  transport key/replay identity (current WS8 key v3 has spectral identity only); drive
+  `EyeDispersiveReplayInput { quadrature: DispersiveEyeQuadrature; incoming:
+  CommonNodeSpectralField; suffix: CommonNodeSuffixResponse }` from validated replay data
+  through candidate/publication/trace/runtime/eye; add wavelength-dependent invalidation
+  tests and production reference agreement against WS1. No competing dielectric transport
+  path or speculative interface is added.
+
+### WS8-specific QEI witnesses and prerequisites
+
+QEI worktree (read-only, clean head `b50543b4a`) has phases, `CAPABILITIES` (only
+`ws6-correct`, `landed: false`), witnesses for WS1/WS6/WS0/WS4/WS5 and lanes
+`ws1-preview | ws1 | integrated`. Its `OBLIGATIONS` keeps `ws7.final-tree-integrated-journeys`,
+`ws7.m2-capacity-responsiveness-watchdog` and `ws8.spectral` outstanding. The QEI README in
+the QEI worktree gives the WS8 adoption path: add a witness to `witnesses.mjs` and a `capabilities.json`
+entry, regenerate `inventory.json`, and remove `ws8.spectral` from `OBLIGATIONS`. Proposed
+WS8-specific mounted witnesses (owner WS8, new `ws8` lane; apply these adoption steps when
+the QEI owner is ready):
+
+1. `ws8.spectral-first-publication` (context independent; phases `caustic-terminal-stage` /
+   `collect-full` and preview equivalent; capability `ws8-spectral` [owner WS8, source PR
+   #638, `landed: false` until merge]): report.spectral
+   `{ mode: 'spectral-first', basisId: 'g3-dual-rec709-v1', dimension: 3, measureTag:
+   'radiometric-extensive', samplingKey non-empty, responsePolicy:
+   'spectral-first-display-projection' }`; labels `spectral-first`, `linear-spectral-first`,
+   `display-projection-e2` and no `rgb-control`; generation/publication carries
+   `spectralFirst: true` (descriptor); signed storage accounting present; single E2 display
+   projection; existing `g4.*` finite/additive channel gates reused. Prerequisite: QEI
+   already captures `casterAdmission` in `control.ts` `waitSettled` and `mounted.mjs`
+   `readLifecycleState`/`baselineCaustic`; the report/lifecycle capture must additionally
+   expose `spectral`, `receiverFamilies`, U memory/identity and generation
+   descriptor/publication fields (`causticLifecycleSummary.lastReport` lacks them today).
+   Mounted `noDielectric` is the valid scene while glass scenes are WS1-blocked.
+2. `ws8.explicit-u-publication` (context independent; requires a mounted scene with an
+   accepted non-metallic U receiver family, coupled-dielectric-diffuse or
+   charlie-sheen-layered; capability `ws8-spectral`): receiver family report has
+   `qualified: true`, `transport: 'exact-u-events'`; no metallic misclassification; labels
+   `u-store-built`; memory `uStoreEntries > 0`, `uStoreEvents > 0`, `uStoreBytes > 0`,
+   `uStoreWithheldReason === null`; generation descriptor `uExpectedIdentity` matches the
+   store; publication label `u-store-bound`; G4 channels finite/additive with
+   `explicitU.nonzero > 0` and `explicitU.sum > 0`, no refused U pixels. Prerequisite: QEI
+   mounted fixture must add an accepted U receiver scene and expose U memory, identity,
+   publication labels and channels; existing exhibition U materials are metallic
+   mirror/brass (withheld), so the existing fast-test overlay is not mounted.
+3. `ws8.u-gain-replay` (context canonical; phases `journey-skyGain`/`journey-skyEdit` or a
+   dedicated WS8 gain journey; capability `ws8-spectral`): U-active gain edit reports
+   `relight-replay`, `relight-replay-u-receiver-store-required`,
+   `missReason: 'u-receiver-store-required'`, `forwardSkipped: false`, rebuilt U store
+   entries/bytes > 0, explicitU nonzero, no stale U identity; non-U spectral gain edit
+   retains (`relight-retained` / forward skipped) only when spectral keys match; spectral
+   mode or replay change invalidates and replays. Prerequisite: a mounted journey must edit
+   a scripted diffuse source gain on a U-active scene (existing `journey-skyGain` varies
+   sky; confirm or add journey) and capture relight report/replay labels/U memory.
+4. `ws8.dispersive-admission-replay` (context independent; blocked; capabilities
+   `ws8-spectral`, `ws1-dielectric` [owner WS1, source PR #632, `landed: false`] and
+   `ws6-correct` if run on the WS6 kernel): full dielectric scene admits qualified
+   dielectric casters (`casterAdmission` admitted records, `dielectric-caster-active`, no
+   `dispersive-caster-ws1-admission-unavailable` / `ordinary-partition-unqualified`),
+   `transmissionFallback: null` when G4 qualified; publication carries validated
+   `dispersiveReplay` and the replay key includes dielectric signature and caster revision;
+   wavelength/medium edit invalidates and replays; production reference agrees with WS1.
+   While unavailable, QEI records `outstanding` through pending capabilities, not fail or
+   waiver. Prerequisite: WS1 wavelength-dependent chord/transport interface and WS8
+   admission wiring merged; QEI harness must expose `dispersiveReplay`/invariant labels and
+   a dielectric medium-edit journey.
+
+**Distinction from final WS7 integrated obligations:** these four witnesses are WS8-owned
+slices (spectral-first publication, explicit U, U replay/invalidation, dispersive
+admission/replay). They do not replace WS7's two QEI `OBLIGATIONS`:
+`ws7.final-tree-integrated-journeys` (integrated lane at acceptance tier on the final
+merged tree with WS1, WS4, WS5, WS6-correct and WS8 landed) and
+`ws7.m2-capacity-responsiveness-watchdog` (physical floor-M2 capacity, responsiveness and
+watchdog qualification outside the mounted runner). They also do not replace the full
+mounted WebGPU-exclusive campaign, exclusive M2 qualification slot, paired quiet-session
+latency and physical footprint/vmmap measurements, or independent acceptance of PR #638.
+QEI `integrated` lane/WS7 sign-off remains outstanding; WS8 witnesses are inputs, not final
+acceptance.
+
+### Preserved references and artifacts
+
+- Existing independent references stay authoritative and are not rerun or duplicated for
+  this checkpoint: accepted Stage 4c E14 independent dispersive reference and
+  E9/E11/E12/F3/F4/F8/F13/H2/U1/U3/U4 (prism ordering, suffix/replay, exact response and
+  covariance parity) in `stage-4c-qualification.test.ts`; `stage-3b-eye-transport.test.ts`;
+  `stage-6b-ws8-spectral.test.ts` (16); `spectral-contract.test.ts` (7);
+  `u-receiver.test.ts` (9).
+- Clean G4 fast-suite evidence at `575280a16`: 61/61 files, 508/508 tests passed, 148.33 s
+  (`--maxWorkers=2`). This checkpoint changes docs and removes one redundant
+  delivered-outcome field; it does not repeat the fast suite. Focused checkpoint checks:
+  33/33 tests (`stage-6b-ws8-spectral`, `stage-6b-ws3-resident-generation`,
+  `stage-6b-ws3-production`) and `npm run check` 0 errors / 17 pre-existing warnings.
+- QEI mounted harness and evidence conventions are preserved; the QEI worktree is read-only
+  at clean head `b50543b4a`, so no QEI files were changed. Existing WS1/WS6/WS0/WS4/WS5
+  witnesses and `ws1-preview`/`ws1`/`integrated` lanes stay intact; `ws8.spectral` remains
+  in `OBLIGATIONS`; WS8 additions above are proposals for the QEI owner.
+
+## Resume conditions (exact)
+
+Resume WS8 only when all applicable conditions are met; otherwise keep PR #638 open and
+parked:
+
+1. **WS1 ready:** PR #632 is merged or its exact admission/transport interfaces above are
+   available on the integration base, including wavelength-dependent chord/D1 transport,
+   `dielectricSceneSignature`/caster revision invalidation inputs and a production spectral
+   reference; WS8 can replace fail-closed dielectric withholding with WS1 admission and
+   prove wavelength replay, invalidation and reference agreement.
+2. **WS6 ready:** the shared kernel seam is settled (WS6 ports the canonical spectral/U/
+   capacity/relight seams into `ws6-caustic-continuation.ts`, or WS6 lands and WS8 rebases
+   onto it); remaining mechanical conflicts (controller `capacity` + `spectral` options,
+   worker-harness `allocationPlanExponent` + `spectral` options) are resolved by keeping
+   both; no RGB-only default or RGB expected units remain on the production spectral path.
+3. **QEI ready:** follow the QEI README adoption path: declare the WS8 witness(es) in
+   `witnesses.mjs`, add `ws8-spectral` and `ws1-dielectric` capability entries to
+   `capabilities.json`, regenerate `inventory.json`, and remove `ws8.spectral` from
+   `OBLIGATIONS` when the WS8 witnesses are declared/qualified. QEI must expose mounted
+   observations (`report.spectral`, `receiverFamilies`, U memory/identity, relight replay,
+   generation descriptor/publication labels, with `casterAdmission` already captured) and
+   add a U receiver mounted fixture (plus dielectric medium-edit journey when WS1 is ready).
+   Only then run mounted WS8 witnesses; do not run a full mounted campaign or exclusive M2
+   qualification before these prerequisites and WS7 scheduling.
+4. **Acceptance:** independent acceptance and WS7 final integrated obligations remain
+   outstanding; PR #638 stays open and unmerged until then.

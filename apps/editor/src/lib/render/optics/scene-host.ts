@@ -502,7 +502,6 @@ export function createSceneHost(
 					casterKey: produced.casterKey,
 					maxCasterRoughness: produced.maxCasterRoughness,
 					report: produced.report,
-					...(produced.spectralFirst ? { spectralFirst: true } : {}),
 				};
 				let delivered = false;
 				try {
