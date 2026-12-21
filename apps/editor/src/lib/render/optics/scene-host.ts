@@ -438,8 +438,7 @@ export function createSceneHost(
 				// If it is no longer live, the candidate must charge the full field
 				// (clear the shared-byte deduction) instead of borrowing a dead lease.
 				const retentionId = produced.candidate.retentionId;
-				const retentionPinned =
-					retentionId !== undefined && relightStore.pinEntry(retentionId);
+				const retentionPinned = retentionId !== undefined && relightStore.pinEntry(retentionId);
 				if (retentionId !== undefined && !retentionPinned) {
 					const {
 						retentionId: _detachedRetentionId,
@@ -480,10 +479,7 @@ export function createSceneHost(
 							reason: 'retention-attachment-lost',
 							report: {
 								...produced.report,
-								labels: [
-									...produced.report.labels,
-									'relight-retention-attachment-lost',
-								].sort(),
+								labels: [...produced.report.labels, 'relight-retention-attachment-lost'].sort(),
 								detail: 'retained entry was not live at generation attachment',
 							},
 						};

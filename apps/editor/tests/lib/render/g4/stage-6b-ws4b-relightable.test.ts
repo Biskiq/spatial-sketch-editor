@@ -22,10 +22,14 @@ import {
 	classifyRetainedGains,
 	createCausticRelightableStore,
 	recombineRetainedField,
+	relightSourceDescriptors,
+	relightSourceDescriptorsFromAdmitted,
 	variabilityFromRetainedStatistics,
 	type RelightTransportContext,
 	type RetainedSourceMoment,
 } from '$lib/render/g4/relightable-store';
+import { admitForwardSources, type ForwardSourceCandidate } from '$lib/render/g4/forward-source-admission';
+import { plainDataAccountedBytes } from '$lib/render/g4/receiver-coverage';
 import type { CausticReconstructionReport } from '$lib/render/g4/caustic-producer';
 
 const MiB = 1024 * 1024;
@@ -928,5 +932,194 @@ describe('Stage 6b WS4b relightable retention store', () => {
 			expect(hidden.field.cells.c1!.perSource.sun!.gainFactor).toBe(0);
 		}
 		store.releaseAll();
+	});
+
+	it('handles zero-at-capture radiometry, rect shadow defaults and admitted-source descriptors', () => {
+		const capacity = createOpticalCapacity({ gpu: 8 * MiB, cpu: 8 * MiB });
+		const store = createCausticRelightableStore(capacity);
+
+		// Rect light with shadow omitted defaults to shadow=true (matching admitAreaSource).
+		const rectDefault = {
+			sky: null,
+			key: 'rect-default',
+			lights: [
+				{
+					kind: 'rect',
+					key: 'panel',
+					radiance: [3, 3, 3],
+					emitter: { kind: 'rect', center: [0, 2, 0], u: [1, 0, 0], v: [0, 0, 1] },
+				},
+			],
+		} as unknown as DiffuseSources;
+		const rectExplicitTrue: DiffuseSources = {
+			sky: null,
+			key: 'rect-true',
+			lights: [
+				{
+					kind: 'rect',
+					key: 'panel',
+					radiance: [3, 3, 3],
+					shadow: true,
+					emitter: { kind: 'rect', center: [0, 2, 0], u: [1, 0, 0], v: [0, 0, 1] },
+				},
+			],
+		};
+		const rectExplicitFalse: DiffuseSources = {
+			sky: null,
+			key: 'rect-false',
+			lights: [
+				{
+					kind: 'rect',
+					key: 'panel',
+					radiance: [3, 3, 3],
+					shadow: false,
+					emitter: { kind: 'rect', center: [0, 2, 0], u: [1, 0, 0], v: [0, 0, 1] },
+				},
+			],
+		};
+		expect(relightSourceDescriptors(rectDefault)[0]!.transportSignature).toBe(
+			relightSourceDescriptors(rectExplicitTrue)[0]!.transportSignature,
+		);
+		expect(relightSourceDescriptors(rectDefault)[0]!.transportSignature).not.toBe(
+			relightSourceDescriptors(rectExplicitFalse)[0]!.transportSignature,
+		);
+
+		// Admitted-source descriptors exclude withheld emitters and reflect duplicate-id winner order.
+		const dupA: ForwardSourceCandidate = {
+			kind: 'distant',
+			sourceId: 'dup',
+			cone: { kind: 'cone', direction: [1, 0, 0], angularRadius: 0.00465 },
+			irradiance: [4, 4, 4],
+			cloud: false,
+		};
+		const dupB: ForwardSourceCandidate = {
+			kind: 'distant',
+			sourceId: 'dup',
+			cone: { kind: 'cone', direction: [0, 1, 0], angularRadius: 0.00465 },
+			irradiance: [4, 4, 4],
+			cloud: false,
+		};
+		const invalidRect: ForwardSourceCandidate = {
+			kind: 'rect',
+			sourceId: 'broken',
+			radiance: [2, 2, 2],
+			emitter: { kind: 'rect', center: [0, 0, 0], u: [0, 0, 0], v: [0, 0, 0] },
+		};
+		const admAB = admitForwardSources([dupA, dupB, invalidRect]);
+		const admBA = admitForwardSources([dupB, dupA, invalidRect]);
+		expect(admAB.admitted.map((s) => s.sourceId)).toEqual(['dup']);
+		expect(admBA.admitted.map((s) => s.sourceId)).toEqual(['dup']);
+		const descAB = relightSourceDescriptorsFromAdmitted(admAB.admitted);
+		const descBA = relightSourceDescriptorsFromAdmitted(admBA.admitted);
+		expect(descAB).toHaveLength(1);
+		expect(descAB[0]!.transportSignature).not.toBe(descBA[0]!.transportSignature);
+
+		// Zero-at-capture source: unchanged zero reuses (retained→gain 0, residual→gain 1),
+		// while reactivating a zero-at-capture source fails closed with zero-base-reactivated.
+		const zeroCaptured = sourcesOf({
+			sun: [10, 10, 10],
+			darkA: [0, 0, 0],
+			darkB: [0, 0, 0],
+		});
+		const context = contextOf(zeroCaptured, { topK: 2 });
+		const built = makeField(
+			{ sun: [10, 10, 10], darkA: [0, 0, 0], darkB: [0, 0, 0] },
+			{ c1: { sun: [4, 4, 4], darkA: [0, 0, 0], darkB: [0, 0, 0] } },
+		);
+		const retained = store.retain({
+			context,
+			field: built.field,
+			sourcesInOrder: ['sun', 'darkA', 'darkB'],
+			statistics: built.statistics,
+			reconstruction: built.reconstruction,
+			recomputeCostMs: 1,
+		});
+		if (!retained.ok) throw new Error(retained.reason);
+		expect(retained.entry.retainedChannels).toEqual(['sun', 'darkA']);
+		expect(retained.entry.residualSources).toEqual(['darkB']);
+
+		// Editing active source while zero-at-capture sources stay zero reuses cleanly.
+		const editSun = contextOf(
+			sourcesOf({ sun: [20, 20, 20], darkA: [0, 0, 0], darkB: [0, 0, 0] }),
+			{ topK: 2 },
+		).sources;
+		expect(classifyRetainedGains(retained.entry, editSun)).toEqual({
+			ok: true,
+			gains: { sun: 2, darkA: 0, darkB: 1 },
+		});
+
+		// Reactivating either zero-at-capture source fails closed with zero-base-reactivated.
+		const reactivateRetained = contextOf(
+			sourcesOf({ sun: [10, 10, 10], darkA: [1, 1, 1], darkB: [0, 0, 0] }),
+			{ topK: 2 },
+		).sources;
+		expect(classifyRetainedGains(retained.entry, reactivateRetained)).toEqual({
+			ok: false,
+			reason: 'zero-base-reactivated',
+		});
+		const reactivateResidual = contextOf(
+			sourcesOf({ sun: [10, 10, 10], darkA: [0, 0, 0], darkB: [1, 1, 1] }),
+			{ topK: 2 },
+		).sources;
+		expect(classifyRetainedGains(retained.entry, reactivateResidual)).toEqual({
+			ok: false,
+			reason: 'zero-base-reactivated',
+		});
+		store.releaseAll();
+	});
+
+	it('computes exact sharedFieldBytes via inclusion-exclusion across top-K, residual, recombination and eviction', async () => {
+		const capacity = createOpticalCapacity({ gpu: 8 * MiB, cpu: 8 * MiB });
+		const store = createCausticRelightableStore(capacity);
+		const sources = sourcesOf({ sun: [10, 10, 10], moon: [3, 3, 3], lamp: [1, 1, 1] });
+		const context = contextOf(sources, { topK: 1 });
+		const built = makeField(
+			{ sun: [10, 10, 10], moon: [3, 3, 3], lamp: [1, 1, 1] },
+			{
+				c1: { sun: [4, 4, 4], moon: [1, 2, 3], lamp: [0.5, 0.25, 0.125] },
+				c2: { sun: [2, 1, 0.5], moon: [0.5, 0.5, 0.5], lamp: [0.25, 0.25, 0.25] },
+			},
+		);
+		const retained = store.retain({
+			context,
+			field: built.field,
+			sourcesInOrder: ['sun', 'moon', 'lamp'],
+			statistics: built.statistics,
+			reconstruction: built.reconstruction,
+			recomputeCostMs: 5,
+		});
+		if (!retained.ok) throw new Error(retained.reason);
+		const entry = retained.entry;
+
+		const baseFieldBytes = plainDataAccountedBytes(built.field);
+		const baseShared = store.sharedFieldBytes(entry.id, built.field);
+		expect(baseShared).toBe(entry.retainedFieldBytes);
+		expect(baseShared).toBeGreaterThan(0);
+		expect(baseShared).toBeLessThan(baseFieldBytes);
+
+		// Recombination at gain 1 reuses cell wrappers by identity; gain != 1 allocates
+		// new per-cell ReconstructedCellSource wrappers that are not in retainedGraph,
+		// so sharedFieldBytes strictly decreases and the generation pays 100% of them.
+		const recombSame = await recombineRetainedField(entry, { sun: 1, moon: 1, lamp: 1 });
+		const recombScaled = await recombineRetainedField(entry, { sun: 2.5, moon: 1, lamp: 1 });
+		if (!recombSame.ok || !recombScaled.ok) throw new Error('recombine failed');
+		const sharedSame = store.sharedFieldBytes(entry.id, recombSame.field);
+		const sharedScaled = store.sharedFieldBytes(entry.id, recombScaled.field);
+		expect(sharedSame).toBeGreaterThan(0);
+		expect(sharedSame).toBeLessThanOrEqual(plainDataAccountedBytes(recombSame.field));
+		expect(sharedScaled).toBeGreaterThan(0);
+		expect(sharedScaled).toBeLessThan(sharedSame);
+		expect(sharedScaled).toBeLessThanOrEqual(plainDataAccountedBytes(recombScaled.field));
+
+		// After eviction, sharedFieldBytes returns 0 so no unowned bytes can be deducted.
+		const pressure = capacity.admitTimeline('test-evict-shared', [
+			{ name: 'scratch', bytes: { gpu: 0, cpu: 8 * MiB }, residencyClass: 'job-scratch' },
+		]);
+		expect(pressure.ok).toBe(true);
+		if (pressure.ok) pressure.lease.release();
+		expect(store.stats().entries).toBe(0);
+		expect(store.sharedFieldBytes(entry.id, built.field)).toBe(0);
+		expect(store.sharedFieldBytes(entry.id, recombScaled.field)).toBe(0);
+		expect(capacity.stats().leases).toBe(0);
 	});
 });

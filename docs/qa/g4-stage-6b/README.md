@@ -33,13 +33,15 @@ superseded). It does not resolve G3 withholding/visual
 convergence or claim Stage 6b closure.
 
 WS4b relightable retention and source recombination evidence is recorded in
-[`ws4b-evidence.md`](ws4b-evidence.md) and `evidence/ws4b/ws4b-qualification.json` (source commit
-`85eab241b`, on `2a13dbac3`). It retains per-source unprojected linear top-K channels plus one
-residual bucket and moment summaries, recombines gain-only edits with zero forwarded roots,
-recomputes intervals, integrates shared WS5 capacity, eviction/refusal/fallback and WS3
-resident-generation lifecycle, and adds measured source-count, top-K, capacity-ladder and
-paired worker latency curves. It does not measure booted-canvas WebGPU publication, physical
-M2 footprint or claim Stage 6b closure.
+[`ws4b-evidence.md`](ws4b-evidence.md) and `evidence/ws4b/ws4b-qualification.json` (on top of
+`2a13dbac3`). It retains per-source unprojected linear top-K channels plus one residual bucket
+and moment summaries keyed from `admitForwardSources` output, recombines gain-only edits with
+zero forwarded roots, verifies exact frozen-field arithmetic and statistical compatibility
+against independent cold traces, integrates exact inclusion-exclusion shared-byte accounting
+with WS5 capacity, eviction/refusal/fallback and WS3 resident-generation lifecycle, and adds
+measured source-count, top-K, capacity-ladder and paired worker latency curves. It does not
+measure booted-canvas WebGPU publication, physical M2 footprint, WS6 spatial accuracy or claim
+Stage 6b closure.
 
 WS0 builds the production qualification route that later Stage 6b workstreams use. It mounts the
 real Stage and detached Preview canvases on an ordinary F2 exhibition World, on observed WebGPU.

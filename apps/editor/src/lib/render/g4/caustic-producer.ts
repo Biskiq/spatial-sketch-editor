@@ -911,6 +911,27 @@ export async function produceCaustic(
 		maxLeaves: budget.maxLeaves,
 	};
 	const requestedGeometryKey = receiverGeometryKey(geometryDependencies);
+
+	// 1 · Admission.
+	const scan = scanCausticCasters(scene, shading);
+	if (scan.kind === 'none') {
+		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:none`);
+		return refuse('absent', 'no-caustic-caster');
+	}
+	if (scan.kind === 'dielectric') {
+		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:dielectric`);
+		labels.add('dielectric-caster-conditional');
+		return refuse('withheld', 'ordinary-partition-unqualified');
+	}
+	casters = scan.casters;
+	const { candidates, untransported: skipped } = causticSourceCandidates(job.sources);
+	untransported = skipped;
+	for (const id of skipped) labels.add(`untransported-${id}`);
+	const admission = admitForwardSources(candidates);
+	for (const withheld of admission.withheldSources)
+		labels.add(`source-withheld:${withheld.reason}`);
+	const admitted = admission.admitted.filter((s) => s.storedGain > 0);
+	sourceIds = admitted.map((s) => s.sourceId);
 	if (relightStore) {
 		relightContext = buildRelightTransportContext({
 			epochKey: key,
@@ -924,27 +945,11 @@ export async function produceCaustic(
 			maxBounces: budget.maxBounces,
 			topK: relightTopK,
 			sources: job.sources,
+			admittedSources: admitted,
 		});
-		// Release an unpinned entry from another transport before any early exit.
+		// Release any unpinned entry from another admitted transport before early exits.
 		relightStore.invalidateStale(relightContext.transportKey);
 	}
-
-	// 1 · Admission.
-	const scan = scanCausticCasters(scene, shading);
-	if (scan.kind === 'none') return refuse('absent', 'no-caustic-caster');
-	if (scan.kind === 'dielectric') {
-		labels.add('dielectric-caster-conditional');
-		return refuse('withheld', 'ordinary-partition-unqualified');
-	}
-	casters = scan.casters;
-	const { candidates, untransported: skipped } = causticSourceCandidates(job.sources);
-	untransported = skipped;
-	for (const id of skipped) labels.add(`untransported-${id}`);
-	const admission = admitForwardSources(candidates);
-	for (const withheld of admission.withheldSources)
-		labels.add(`source-withheld:${withheld.reason}`);
-	const admitted = admission.admitted.filter((s) => s.storedGain > 0);
-	sourceIds = admitted.map((s) => s.sourceId);
 	if (admitted.length === 0) return refuse('absent', 'no-transported-source');
 	phase('admission');
 	if (halted()) return cancelled();
@@ -1004,8 +1009,7 @@ export async function produceCaustic(
 			} else {
 				relightMissReason = lookup.reason;
 				labels.add('relight-replay');
-				if (lookup.reason !== 'transport-key-miss')
-					labels.add(`relight-replay-${lookup.reason}`);
+				if (lookup.reason !== 'transport-key-miss') labels.add(`relight-replay-${lookup.reason}`);
 			}
 		}
 		const relightMode = relightEntry !== null;
@@ -1186,12 +1190,7 @@ export async function produceCaustic(
 						{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
 						{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
 					];
-			if (
-				!timelineLease.trueUp(
-					{ gpu: 0, cpu: exactPeak },
-					{ phaseTable: exactPhaseTable },
-				)
-			) {
+			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak }, { phaseTable: exactPhaseTable })) {
 				labels.add('capacity-admission-refused');
 				const refusal = sharedCapacity.stats().lastRefusal;
 				return refuse(
@@ -1288,274 +1287,276 @@ export async function produceCaustic(
 			await yieldTask();
 			if (halted()) return cancelled();
 		} else {
-		const aperture = computeOpticalSceneAperture(scene);
-		const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
-		const rectEmitters = job.sources.lights.flatMap((l) => (l.kind === 'rect' ? [l.emitter] : []));
-		const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}`;
-		const contexts = admitted.map((source) => {
-			const recipe = deriveForwardProducerRecipe({
-				source,
-				aperture,
-				scene,
-				shading,
-				resolveSurfaceAddress,
-				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-				...(rectEmitters.length ? { rectEmitters } : {}),
-				spectral: { mode: 'rgb-control' },
-				limits,
-			});
-			const plan = planFor(snapshotKey, source, recipe, budget, designEpoch);
-			return { source, plan };
-		});
-		store = createRawMeasureStore({
-			domain,
-			ownership,
-			basisLayout: BASIS,
-			plans: contexts.map((c) => c.plan),
-		});
-		storeOwned = store;
-		for (const { source, plan } of contexts) {
-			const transport: ForwardTransportContext = {
-				scene,
-				domain,
-				plan,
-				source,
-				aperture,
-				shading,
-				...(rectEmitters.length ? { rectEmitters } : {}),
-				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-				coverageRevision: snapshot.coverage.revision,
-				expectedPartitionGeneration: mesh.partitionGeneration,
-				resolveSurfaceAddress,
-				spectral: { mode: 'rgb-control' },
-				limits,
-			};
-			for (let r = 0; r < budget.replicates; r++) {
-				const replicateId = `r${r}`;
-				// C18: start at 16 roots and adapt smoothly between 8 and 64 roots targeting <= 5 ms.
-				let adaptiveSlice = Math.min(16, Math.max(1, budget.sliceRoots));
-				for (let first = 0; first < budget.rootsPerReplicate; ) {
-					if (halted()) return cancelled();
-					const count = Math.min(adaptiveSlice, budget.rootsPerReplicate - first);
-					const sliceStarted = performance.now();
-					sliceClock.beginUnit('forward-transport');
-					const bounds = computeForwardRangeMemoryBoundsForStore({
-						store: store!,
-						transport,
-						replicateId,
-						count,
-					});
-					const exec = executeForwardRange({
-						transport,
-						ownership,
-						store: store!,
-						snapshot,
-						replicateId,
-						firstOrdinal: first,
-						count,
-						attemptId: `${id}:${source.sourceId}:${replicateId}:${first}`,
-						memory: {
-							stagingCpuBytes: bounds.minStagingCpuBytes,
-							retainedCpuBytes: bounds.minRetainedCpuBytes,
-							ceilings,
-							headroomBytes: 0,
-							sharedHeadroomOwner: 'g4-ledger',
-						},
-						shouldCancel: () => halted(),
-					});
-					const sliceElapsed = performance.now() - sliceStarted;
-					sliceClock.endUnit();
-					// C18: keep forward slices comfortably under 4 ms soft / 16 ms watchdog.
-					const maxAdaptiveSlice = Math.min(16, Math.max(4, budget.sliceRoots));
-					if (sliceElapsed > 4 && adaptiveSlice > 4) {
-						adaptiveSlice = Math.max(4, Math.floor(adaptiveSlice / 2));
-					} else if (sliceElapsed < 2 && adaptiveSlice < maxAdaptiveSlice) {
-						adaptiveSlice = Math.min(maxAdaptiveSlice, adaptiveSlice * 2);
-					}
-					if (exec.status === 'cancelled') return cancelled();
-					if (exec.status !== 'committed') {
-						labels.add(`forward-${exec.status}`);
-						for (const label of exec.labels) labels.add(label);
-						return refuse('withheld', `forward-${exec.status}`, exec.reason);
-					}
-					for (const label of exec.labels) labels.add(label);
-					first += count;
-					roots += count;
-					slices += 1;
-					observers.onSlice?.(source.sourceId, r, count);
-					await yieldTask();
-				}
-			}
-		}
-		timelineLease?.advancePhase('reconstruction');
-		phase('forward');
-		if (halted()) return cancelled();
-		await yieldTask();
-		if (halted()) return cancelled();
-
-		// 4 · Reconstruction: Neumann, or identity when patch-level Neumann-vs-identity disagreement exceeds bound.
-		const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
-		// Note 1: read the live store in place. The worker serialises every commit
-		// and read of this store, so a retained snapshot (a full second copy of its
-		// moments under the same ledger) buys no isolation here.
-		const live = store!;
-		const reader: RawMeasureReader = {
-			generation: live.getGeneration(),
-			residentHoldingId: null,
-			isReleased: () => live.isReleased(),
-			release: () => live.release(),
-			getCommittedCounts: () => live.getCommittedCounts(),
-			deriveReplayMetadata: (sourceId) => live.deriveReplayMetadata(sourceId),
-			readRawMeasure: (request) => live.readRawMeasure(request),
-			readDomainIntegral: (request) => live.readDomainIntegral(request),
-		};
-		sliceClock.beginUnit('raw-field');
-		const raw = await resolveRawReceiverFieldFromReaderCooperative(
-			{
-				reader,
-				mesh,
-				functional: { kind: 'basis-channels' },
-				sourceFilter: null,
-				gains,
-				expectedPartitionGeneration: mesh.partitionGeneration,
-			},
-			sliceClock,
-			halted,
-		);
-		sliceClock.endUnit();
-		if (!raw.ok && raw.reason === 'cancelled') return cancelled();
-		if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
-		sliceClock.beginUnit('bandwidth-plan');
-		const sharedBandwidthPlan = await createDefaultBandwidthPlanCooperative(
-			mesh,
-			{},
-			sliceClock,
-			halted,
-		);
-		sliceClock.endUnit();
-		if (!sharedBandwidthPlan) return cancelled();
-		sliceClock.beginUnit('identity-reconstruction');
-		const identityField = await reconstructReceiverFieldFromRawCooperative(
-			{
-				mesh,
-				rawField: raw.field,
-				gains,
-				method: 'identity',
-				bandwidthPlan: sharedBandwidthPlan,
-			},
-			sliceClock,
-			halted,
-		);
-		sliceClock.endUnit();
-		if (!identityField.ok && identityField.reason === 'cancelled') return cancelled();
-		if (!identityField.ok) return refuse('withheld', `identity-${identityField.reason}`);
-		await yieldTask();
-		if (halted()) return cancelled();
-		sliceClock.beginUnit('neumann-reconstruction');
-		const neumann = await reconstructReceiverFieldFromRawCooperative(
-			{
-				mesh,
-				rawField: raw.field,
-				gains,
-				method: 'neumann-diffusion',
-				bandwidthPlan: sharedBandwidthPlan,
-			},
-			sliceClock,
-			halted,
-		);
-		sliceClock.endUnit();
-		if (!neumann.ok && neumann.reason === 'cancelled') return cancelled();
-		if (!neumann.ok) {
-			field = identityField.field;
-			reconstruction = {
-				selected: 'identity',
-				reason: `neumann-${neumann.reason}`,
-				patchRelativeL1: null,
-				bound: U2_L1_BOUND,
-			};
-		} else {
-			const l1 = patchRelativeL1(neumann.field, identityField.field, leafPatchKeys);
-			const excessive = !(l1 <= U2_L1_BOUND);
-			field = excessive ? identityField.field : neumann.field;
-			reconstruction = {
-				selected: excessive ? 'identity' : 'neumann-diffusion',
-				reason: excessive
-					? 'neumann-identity-disagreement-exceeds-bound'
-					: 'neumann-identity-disagreement-within-bound',
-				patchRelativeL1: l1,
-				bound: U2_L1_BOUND,
-			};
-		}
-		stagedReconstruction = reconstruction;
-		if (reconstruction.selected === 'identity') labels.add('reconstruction-identity-fallback');
-		await yieldTask();
-		if (halted()) return cancelled();
-		// Retain per-source domain-integral moments (flux vector + covariance full
-		// matrix) so gain-scaled statistics recompute exactly without retracing.
-		const retainedMoments: RetainedSourceMoment[] = [];
-		for (const source of admitted) {
-			const fluxVec: [number, number, number] = [0, 0, 0];
-			const covarianceSum = [
-				[0, 0, 0],
-				[0, 0, 0],
-				[0, 0, 0],
-			];
-			let covarianceOkAny = false;
-			let estimator: string | null = null;
-			let samplingLaw: string | null = null;
-			let rootsStat = 0;
-			let baseGain = 1;
-			for (const domainKey of domain.listDomainKeys()) {
-				const integral = live.readDomainIntegral({
-					domainKey,
-					expectedPartitionGeneration: mesh.partitionGeneration,
-					functional: { kind: 'basis-channels' },
-					sourceFilter: [source.sourceId],
-					gains: { [source.sourceId]: 1 },
+			const aperture = computeOpticalSceneAperture(scene);
+			const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
+			const rectEmitters = job.sources.lights.flatMap((l) =>
+				l.kind === 'rect' ? [l.emitter] : [],
+			);
+			const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}`;
+			const contexts = admitted.map((source) => {
+				const recipe = deriveForwardProducerRecipe({
+					source,
+					aperture,
+					scene,
+					shading,
+					resolveSurfaceAddress,
+					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+					...(rectEmitters.length ? { rectEmitters } : {}),
+					spectral: { mode: 'rgb-control' },
+					limits,
 				});
-				if (integral.status !== 'measured' && integral.status !== 'provisional') continue;
-				const contribution = integral.sourceContributions[0];
-				if (!contribution) continue;
-				rootsStat = Math.max(rootsStat, contribution.roots);
-				baseGain = contribution.baseGain;
-				for (let c = 0; c < 3; c++)
-					fluxVec[c] = fluxVec[c]! + (contribution.integratedFluxBase[c] ?? 0);
-				const covariance = contribution.integratedCovarianceBase;
-				if (covariance.ok) {
-					covarianceOkAny = true;
-					estimator = covariance.estimator;
-					samplingLaw = covariance.samplingLawKind;
-					for (let i = 0; i < 3; i++)
-						for (let j = 0; j < 3; j++)
-							covarianceSum[i]![j] = covarianceSum[i]![j]! + covariance.fullMatrix[i]![j]!;
+				const plan = planFor(snapshotKey, source, recipe, budget, designEpoch);
+				return { source, plan };
+			});
+			store = createRawMeasureStore({
+				domain,
+				ownership,
+				basisLayout: BASIS,
+				plans: contexts.map((c) => c.plan),
+			});
+			storeOwned = store;
+			for (const { source, plan } of contexts) {
+				const transport: ForwardTransportContext = {
+					scene,
+					domain,
+					plan,
+					source,
+					aperture,
+					shading,
+					...(rectEmitters.length ? { rectEmitters } : {}),
+					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+					coverageRevision: snapshot.coverage.revision,
+					expectedPartitionGeneration: mesh.partitionGeneration,
+					resolveSurfaceAddress,
+					spectral: { mode: 'rgb-control' },
+					limits,
+				};
+				for (let r = 0; r < budget.replicates; r++) {
+					const replicateId = `r${r}`;
+					// C18: start at 16 roots and adapt smoothly between 8 and 64 roots targeting <= 5 ms.
+					let adaptiveSlice = Math.min(16, Math.max(1, budget.sliceRoots));
+					for (let first = 0; first < budget.rootsPerReplicate; ) {
+						if (halted()) return cancelled();
+						const count = Math.min(adaptiveSlice, budget.rootsPerReplicate - first);
+						const sliceStarted = performance.now();
+						sliceClock.beginUnit('forward-transport');
+						const bounds = computeForwardRangeMemoryBoundsForStore({
+							store: store!,
+							transport,
+							replicateId,
+							count,
+						});
+						const exec = executeForwardRange({
+							transport,
+							ownership,
+							store: store!,
+							snapshot,
+							replicateId,
+							firstOrdinal: first,
+							count,
+							attemptId: `${id}:${source.sourceId}:${replicateId}:${first}`,
+							memory: {
+								stagingCpuBytes: bounds.minStagingCpuBytes,
+								retainedCpuBytes: bounds.minRetainedCpuBytes,
+								ceilings,
+								headroomBytes: 0,
+								sharedHeadroomOwner: 'g4-ledger',
+							},
+							shouldCancel: () => halted(),
+						});
+						const sliceElapsed = performance.now() - sliceStarted;
+						sliceClock.endUnit();
+						// C18: keep forward slices comfortably under 4 ms soft / 16 ms watchdog.
+						const maxAdaptiveSlice = Math.min(16, Math.max(4, budget.sliceRoots));
+						if (sliceElapsed > 4 && adaptiveSlice > 4) {
+							adaptiveSlice = Math.max(4, Math.floor(adaptiveSlice / 2));
+						} else if (sliceElapsed < 2 && adaptiveSlice < maxAdaptiveSlice) {
+							adaptiveSlice = Math.min(maxAdaptiveSlice, adaptiveSlice * 2);
+						}
+						if (exec.status === 'cancelled') return cancelled();
+						if (exec.status !== 'committed') {
+							labels.add(`forward-${exec.status}`);
+							for (const label of exec.labels) labels.add(label);
+							return refuse('withheld', `forward-${exec.status}`, exec.reason);
+						}
+						for (const label of exec.labels) labels.add(label);
+						first += count;
+						roots += count;
+						slices += 1;
+						observers.onSlice?.(source.sourceId, r, count);
+						await yieldTask();
+					}
 				}
 			}
-			retainedMoments.push({
-				sourceId: source.sourceId,
-				roots: rootsStat,
-				baseGain,
-				integratedFluxBase: fluxVec,
-				integratedCovarianceBase: covarianceOkAny ? covarianceSum : null,
-				covarianceEstimator: estimator,
-				covarianceSamplingLaw: samplingLaw,
+			timelineLease?.advancePhase('reconstruction');
+			phase('forward');
+			if (halted()) return cancelled();
+			await yieldTask();
+			if (halted()) return cancelled();
+
+			// 4 · Reconstruction: Neumann, or identity when patch-level Neumann-vs-identity disagreement exceeds bound.
+			const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
+			// Note 1: read the live store in place. The worker serialises every commit
+			// and read of this store, so a retained snapshot (a full second copy of its
+			// moments under the same ledger) buys no isolation here.
+			const live = store!;
+			const reader: RawMeasureReader = {
+				generation: live.getGeneration(),
+				residentHoldingId: null,
+				isReleased: () => live.isReleased(),
+				release: () => live.release(),
+				getCommittedCounts: () => live.getCommittedCounts(),
+				deriveReplayMetadata: (sourceId) => live.deriveReplayMetadata(sourceId),
+				readRawMeasure: (request) => live.readRawMeasure(request),
+				readDomainIntegral: (request) => live.readDomainIntegral(request),
+			};
+			sliceClock.beginUnit('raw-field');
+			const raw = await resolveRawReceiverFieldFromReaderCooperative(
+				{
+					reader,
+					mesh,
+					functional: { kind: 'basis-channels' },
+					sourceFilter: null,
+					gains,
+					expectedPartitionGeneration: mesh.partitionGeneration,
+				},
+				sliceClock,
+				halted,
+			);
+			sliceClock.endUnit();
+			if (!raw.ok && raw.reason === 'cancelled') return cancelled();
+			if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
+			sliceClock.beginUnit('bandwidth-plan');
+			const sharedBandwidthPlan = await createDefaultBandwidthPlanCooperative(
+				mesh,
+				{},
+				sliceClock,
+				halted,
+			);
+			sliceClock.endUnit();
+			if (!sharedBandwidthPlan) return cancelled();
+			sliceClock.beginUnit('identity-reconstruction');
+			const identityField = await reconstructReceiverFieldFromRawCooperative(
+				{
+					mesh,
+					rawField: raw.field,
+					gains,
+					method: 'identity',
+					bandwidthPlan: sharedBandwidthPlan,
+				},
+				sliceClock,
+				halted,
+			);
+			sliceClock.endUnit();
+			if (!identityField.ok && identityField.reason === 'cancelled') return cancelled();
+			if (!identityField.ok) return refuse('withheld', `identity-${identityField.reason}`);
+			await yieldTask();
+			if (halted()) return cancelled();
+			sliceClock.beginUnit('neumann-reconstruction');
+			const neumann = await reconstructReceiverFieldFromRawCooperative(
+				{
+					mesh,
+					rawField: raw.field,
+					gains,
+					method: 'neumann-diffusion',
+					bandwidthPlan: sharedBandwidthPlan,
+				},
+				sliceClock,
+				halted,
+			);
+			sliceClock.endUnit();
+			if (!neumann.ok && neumann.reason === 'cancelled') return cancelled();
+			if (!neumann.ok) {
+				field = identityField.field;
+				reconstruction = {
+					selected: 'identity',
+					reason: `neumann-${neumann.reason}`,
+					patchRelativeL1: null,
+					bound: U2_L1_BOUND,
+				};
+			} else {
+				const l1 = patchRelativeL1(neumann.field, identityField.field, leafPatchKeys);
+				const excessive = !(l1 <= U2_L1_BOUND);
+				field = excessive ? identityField.field : neumann.field;
+				reconstruction = {
+					selected: excessive ? 'identity' : 'neumann-diffusion',
+					reason: excessive
+						? 'neumann-identity-disagreement-exceeds-bound'
+						: 'neumann-identity-disagreement-within-bound',
+					patchRelativeL1: l1,
+					bound: U2_L1_BOUND,
+				};
+			}
+			stagedReconstruction = reconstruction;
+			if (reconstruction.selected === 'identity') labels.add('reconstruction-identity-fallback');
+			await yieldTask();
+			if (halted()) return cancelled();
+			// Retain per-source domain-integral moments (flux vector + covariance full
+			// matrix) so gain-scaled statistics recompute exactly without retracing.
+			const retainedMoments: RetainedSourceMoment[] = [];
+			for (const source of admitted) {
+				const fluxVec: [number, number, number] = [0, 0, 0];
+				const covarianceSum = [
+					[0, 0, 0],
+					[0, 0, 0],
+					[0, 0, 0],
+				];
+				let covarianceOkAny = false;
+				let estimator: string | null = null;
+				let samplingLaw: string | null = null;
+				let rootsStat = 0;
+				let baseGain = 1;
+				for (const domainKey of domain.listDomainKeys()) {
+					const integral = live.readDomainIntegral({
+						domainKey,
+						expectedPartitionGeneration: mesh.partitionGeneration,
+						functional: { kind: 'basis-channels' },
+						sourceFilter: [source.sourceId],
+						gains: { [source.sourceId]: 1 },
+					});
+					if (integral.status !== 'measured' && integral.status !== 'provisional') continue;
+					const contribution = integral.sourceContributions[0];
+					if (!contribution) continue;
+					rootsStat = Math.max(rootsStat, contribution.roots);
+					baseGain = contribution.baseGain;
+					for (let c = 0; c < 3; c++)
+						fluxVec[c] = fluxVec[c]! + (contribution.integratedFluxBase[c] ?? 0);
+					const covariance = contribution.integratedCovarianceBase;
+					if (covariance.ok) {
+						covarianceOkAny = true;
+						estimator = covariance.estimator;
+						samplingLaw = covariance.samplingLawKind;
+						for (let i = 0; i < 3; i++)
+							for (let j = 0; j < 3; j++)
+								covarianceSum[i]![j] = covarianceSum[i]![j]! + covariance.fullMatrix[i]![j]!;
+					}
+				}
+				retainedMoments.push({
+					sourceId: source.sourceId,
+					roots: rootsStat,
+					baseGain,
+					integratedFluxBase: fluxVec,
+					integratedCovarianceBase: covarianceOkAny ? covarianceSum : null,
+					covarianceEstimator: estimator,
+					covarianceSamplingLaw: samplingLaw,
+				});
+			}
+			const recomputedVariability = variabilityFromRetainedStatistics(retainedMoments, {
+				replicates: budget.replicates,
+				rootsPerReplicate: budget.rootsPerReplicate,
 			});
-		}
-		const recomputedVariability = variabilityFromRetainedStatistics(retainedMoments, {
-			replicates: budget.replicates,
-			rootsPerReplicate: budget.rootsPerReplicate,
-		});
-		if (!recomputedVariability) return refuse('withheld', 'variability-invalid-gains');
-		variability = recomputedVariability;
-		stagedVariability = variability;
-		retainedStatistics = retainedMoments;
-		ledger = ownership.getStatus();
-		storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
-		releaseStore();
-		timelineLease?.advancePhase('rhs');
-		phase('reconstruction');
-		if (halted()) return cancelled();
-		await yieldTask();
-		if (halted()) return cancelled();
+			if (!recomputedVariability) return refuse('withheld', 'variability-invalid-gains');
+			variability = recomputedVariability;
+			stagedVariability = variability;
+			retainedStatistics = retainedMoments;
+			ledger = ownership.getStatus();
+			storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			releaseStore();
+			timelineLease?.advancePhase('rhs');
+			phase('reconstruction');
+			if (halted()) return cancelled();
+			await yieldTask();
+			if (halted()) return cancelled();
 		}
 
 		// 5 · Coupling (D1-coupled) or explicit studio/no-D1 readback.
@@ -1710,8 +1711,12 @@ export async function produceCaustic(
 		// field after releasing job scratch; the relight path already holds the
 		// active entry and reports the gains/statistics it recombined.
 		let retainedEntry: RetainedRelightEntry | null = relightEntry;
+		let retainedFieldSharedBytes = 0;
 		if (relightEntry && relightGains) {
 			const fingerprint = relightContext?.fingerprint ?? relightEntry.fingerprint;
+			retainedFieldSharedBytes = relightStore
+				? relightStore.sharedFieldBytes(relightEntry.id, field)
+				: 0;
 			relightReport = {
 				mode: 'recombined',
 				outcome: 'recombined',
@@ -1720,7 +1725,7 @@ export async function produceCaustic(
 				retainedChannels: relightEntry.retainedChannels,
 				residualSources: relightEntry.residualSources,
 				retainedBytes: relightEntry.retainedBytes,
-				retainedFieldBytes: relightEntry.retainedFieldBytes,
+				retainedFieldBytes: retainedFieldSharedBytes,
 				retainedEntryId: relightEntry.id,
 				retainedRootsPerReplicate: relightEntry.rootsPerReplicate,
 				gains: { ...relightGains },
@@ -1742,6 +1747,7 @@ export async function produceCaustic(
 			});
 			if (retention.ok) {
 				retainedEntry = retention.entry;
+				retainedFieldSharedBytes = retention.entry.retainedFieldBytes;
 				labels.add('relight-retained');
 				if (retainedEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
 			} else {
@@ -1755,7 +1761,7 @@ export async function produceCaustic(
 				retainedChannels: retainedEntry?.retainedChannels ?? [],
 				residualSources: retainedEntry?.residualSources ?? [],
 				retainedBytes: retainedEntry?.retainedBytes ?? 0,
-				retainedFieldBytes: retainedEntry?.retainedFieldBytes ?? 0,
+				retainedFieldBytes: retainedFieldSharedBytes,
 				retainedEntryId: retainedEntry?.id ?? null,
 				retainedRootsPerReplicate: retainedEntry?.rootsPerReplicate ?? null,
 				gains: Object.fromEntries(sourceIds.map((sourceId) => [sourceId, 1])),
@@ -1796,7 +1802,7 @@ export async function produceCaustic(
 			...(retainedEntry
 				? {
 						retentionId: retainedEntry.id,
-						retainedFieldBytes: retainedEntry.retainedFieldBytes,
+						retainedFieldBytes: retainedFieldSharedBytes,
 					}
 				: {}),
 		};
@@ -1818,7 +1824,7 @@ export async function produceCaustic(
 			transferBytesModeled: modeledTransferBytes(candidate),
 			retainedChannels: retainedEntry?.retainedChannels.length ?? 0,
 			retainedEntryBytes: retainedEntry?.retainedBytes ?? 0,
-			retainedFieldSharedBytes: retainedEntry?.retainedFieldBytes ?? 0,
+			retainedFieldSharedBytes,
 			retainedResidualSources: retainedEntry?.residualSources.length ?? 0,
 			relightForwardSkipped: relightEntry !== null,
 			relightRecombinedCells: relightEntry ? field.cellIds.length : 0,

@@ -225,14 +225,15 @@ npx vitest run --mode fast \
   apps/editor/tests/lib/render/g4/stage-6b-ws4b-production.test.ts
 ```
 
-The runner covers exact arithmetic equivalence and a two-sided 95% Welch Student-t comparison
-against eight independent cold full traces,
-source-count and top-K retention value curves, the capacity ladder with simulated pressure and
-production refusal/recovery, a WS5 progressive stage journey, a D1-coupled journey, paired
-worker full-recompute vs gain-relight latency, and chromaticity/source-set/shading replay
-fallbacks. It writes `ws4b-qualification.json` with production report rows, byte accounting,
-phase timings and worker statistics. Booted-canvas WebGPU presentation and physical M2 footprint
-remain unexecuted obligations. See [`ws4b-evidence.md`](ws4b-evidence.md).
+The runner covers exact frozen-field arithmetic verification and a two-sided 95% Welch
+Student-t statistical compatibility check (not a proven equivalence bound) against eight
+independent cold full traces, source-count and top-K retention value curves, the capacity
+ladder with simulated pressure and production refusal/recovery, a WS5 progressive stage
+journey, a D1-coupled journey, paired worker full-recompute vs gain-relight latency, and
+chromaticity/source-set/shading replay fallbacks. It writes `ws4b-qualification.json` with
+production report rows, byte accounting, phase timings and worker statistics. Booted-canvas
+WebGPU presentation, WS6 spatial accuracy and physical M2 footprint remain unexecuted
+obligations. See [`ws4b-evidence.md`](ws4b-evidence.md).
 
 ## Known baseline conditions (WS0)
 

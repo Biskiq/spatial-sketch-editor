@@ -5,8 +5,10 @@
  * D1-coupled routes) and the production worker host (createSceneHost + optical
  * client + caustic controller + publication binding). Produces empirical value
  * curves (source count, top-K retention, capacity admission/eviction ladder),
- * exact/statistical equivalence against independent arithmetic and a cold full
- * trace, and paired full-recompute vs gain-only relight latency. No test-only
+ * exact frozen-field arithmetic verification against independent algebra,
+ * statistical compatibility against an 8-run independent cold full trace
+ * (failure to reject at 95% two-sided Welch Student-t, not a proven equivalence
+ * bound), and paired full-recompute vs gain-only relight latency. No test-only
  * lighting, retention or scheduling path is used.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -1159,7 +1161,8 @@ async function equivalence() {
 			combinedSe: round(combinedSe, 6),
 			studentT: {
 				method:
-					'Two-sided 95% Welch Student-t; retained trace variance from n=8 replicates, cold reference from n=8 independent end-to-end randomisations',
+					'Statistical compatibility check (two-sided 95% Welch Student-t; retained trace SE from n=8 replicates, cold reference SE from n=8 independent end-to-end randomisations). Failure to reject indicates compatibility within sampling SE, not a proven equivalence bound (e.g. TOST).',
+				claimType: 'statistical-compatibility-not-equivalence-bound',
 				df: fluxT.df,
 				tCritical95: fluxT.tCritical95,
 				meanFluxDifference: round(meanFluxDifference, 6),
@@ -1182,7 +1185,7 @@ async function equivalence() {
 				within95Ci: incidentWithin95,
 			},
 			statisticalMethod:
-				'Eight independent cold full traces use fresh source-key seeds; mean flux and per-source flux are tested with a two-sided 95% Welch Student-t interval using the retained-trace SE (8 replicates) and the cold-ensemble mean SE (8 independent runs). Per-cell differences are not treated as independent or exact. Patch-projected incident luminance is a correlated functional of the same samples; it is compared with the relative 95% t half-width of the integrated flux and is not an independent per-patch interval.',
+				'Exact frozen-field arithmetic is verified separately (max abs/rel error 0 against independent linear recombination and moment scaling). For the independent cold-trace comparison, eight cold full traces use fresh source-key seeds; mean flux and per-source flux are checked for statistical compatibility with a two-sided 95% Welch Student-t interval using the retained-trace SE (8 replicates) and the cold-ensemble mean SE (8 independent runs). Passing this check demonstrates statistical compatibility within sampling noise, not a proven equivalence bound (such as TOST). Per-cell differences are not treated as independent or exact. Patch-projected incident luminance is a correlated functional of the same samples; it is compared with the relative 95% t half-width of the integrated flux and is not an independent per-patch interval.',
 		};
 	} finally {
 		releaseFixture(fixture, store);
@@ -1379,14 +1382,15 @@ export async function runStage6bWs4bQualification(outDir?: string) {
 				'top-K per-source unprojected linear valuesBase entries referenced from the captured field plus one folded residual sum bucket; per-source domain-integral flux and full covariance moment summaries; frozen reconstruction report',
 			transportKeyVersion: 'g4-relightable-transport/v2',
 			transportKey:
-				'epoch, receiver geometry key, route, shading digest, fog digest, sky weather digest, replicates, max bounces, top-K, sorted source kind/signature descriptors (radiometry excluded)',
+				'epoch, receiver geometry key, route, shading digest, fog digest, sky weather digest, replicates, max bounces, top-K, sorted admitted source kind/signature descriptors from admitForwardSources (radiometry excluded)',
 			rootsRule:
 				'rootsPerReplicate is a minimum-quality request: a retained entry with roots >= request is reused; a higher request misses with insufficient-retained-roots',
 			defaultTopK: 4,
 			chromaRelativeTolerance: 1e-6,
 			owner: 'g4-relightable-retention',
 			residencyClass: 'reproducible-cache',
-			zeroRadiometryRule: 'gain 0 hides a retained channel; zero-to-positive re-enables it from the same retained entry',
+			zeroRadiometryRule:
+				'gain 0 hides a retained channel captured at positive radiometry and positive reactivation reuses it; a source captured at zero radiometry stays gain 0 while zero and replays with zero-base-reactivated if activated to positive radiometry',
 			residualRule: 'a residual-bucket source has no retained channel and any gain edit (including zero) replays transport',
 		},
 		summary: {

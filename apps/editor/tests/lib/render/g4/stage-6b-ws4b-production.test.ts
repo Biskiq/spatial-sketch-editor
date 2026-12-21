@@ -889,6 +889,346 @@ describe('Stage 6b WS4b direct producer retention and recombination (real V1)', 
 		unreferencedStore.releaseAll('test-cleanup');
 		clampedStore.releaseAll('test-cleanup');
 	});
+
+	it('enforces source-admission invariants under withheld emitters, reordering, duplicate IDs and zero-at-capture reactivation', async () => {
+		const fixture = await mirrorScene({ twoSources: true });
+		pointBothSourcesAtMirror(fixture);
+		const capacity = createOpticalCapacity({ gpu: 16 * MiB, cpu: 16 * MiB });
+		const store = createCausticRelightableStore(capacity);
+		const budget = { ...SMALL_TRACE, replicates: 2, rootsPerReplicate: 128 };
+		try {
+			// 1. Withheld emitter (degenerate rect) alongside valid lights: retained entry
+			//    tracks only admitted sources so gain edits on valid lights still reuse.
+			const degenerateRect = {
+				kind: 'rect' as const,
+				key: 'panel',
+				radiance: [2, 2, 2] as [number, number, number],
+				emitter: {
+					kind: 'rect' as const,
+					center: [0, 2, 0] as [number, number, number],
+					u: [0, 0, 0] as [number, number, number],
+					v: [0, 0, 0] as [number, number, number],
+				},
+			};
+			(fixture.sources.lights as unknown[]).push(degenerateRect);
+			(fixture.sources as { key: string }).key = 'sun+moon+degenerate-panel';
+			const baseRun = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 1,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (baseRun.outcome.status !== 'published') throw new Error(JSON.stringify(baseRun.outcome));
+			const baseEntryId = baseRun.outcome.report.lifecycle.relight.retainedEntryId!;
+			expect(baseRun.outcome.report.sources).toEqual(['sun', 'moon']);
+			expect(baseRun.outcome.report.lifecycle.relight.outcome).toBe('retained');
+
+			setDistantRadiometry(fixture.sources, 'moon', [5, 5, 5], 'sun+moon@2+degenerate-panel');
+			const reuseWithWithheld = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 2,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (reuseWithWithheld.outcome.status !== 'published')
+				throw new Error(JSON.stringify(reuseWithWithheld.outcome));
+			expect(reuseWithWithheld.outcome.report.lifecycle.relight.mode).toBe('recombined');
+			expect(reuseWithWithheld.outcome.report.lifecycle.relight.retainedEntryId).toBe(baseEntryId);
+			expect(reuseWithWithheld.outcome.report.lifecycle.relight.gains).toEqual({ sun: 1, moon: 2 });
+
+			// Making the withheld emitter valid changes the admitted set and replays.
+			degenerateRect.emitter.u = [0.5, 0, 0];
+			degenerateRect.emitter.v = [0, 0, 0.5];
+			(fixture.sources as { key: string }).key = 'sun+moon@2+valid-panel';
+			const eligibleNow = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 3,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (eligibleNow.outcome.status !== 'published')
+				throw new Error(JSON.stringify(eligibleNow.outcome));
+			expect(eligibleNow.outcome.report.lifecycle.relight.mode).toBe('traced');
+			expect(eligibleNow.outcome.report.lifecycle.relight.missReason).toBe('transport-key-miss');
+			expect(eligibleNow.outcome.report.sources).toEqual(['sun', 'moon', 'panel']);
+
+			// Removing the rect back to [sun, moon] replays, then reordering [moon, sun] reuses.
+			(fixture.sources.lights as unknown[]).pop();
+			(fixture.sources as { key: string }).key = 'sun+moon-ordered';
+			const orderedRun = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 4,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (orderedRun.outcome.status !== 'published')
+				throw new Error(JSON.stringify(orderedRun.outcome));
+			const orderedEntryId = orderedRun.outcome.report.lifecycle.relight.retainedEntryId!;
+
+			(fixture.sources.lights as unknown[]).reverse();
+			(fixture.sources as { key: string }).key = 'moon+sun-reordered';
+			const reorderedRun = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 5,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (reorderedRun.outcome.status !== 'published')
+				throw new Error(JSON.stringify(reorderedRun.outcome));
+			expect(reorderedRun.outcome.report.lifecycle.relight.mode).toBe('recombined');
+			expect(reorderedRun.outcome.report.lifecycle.relight.retainedEntryId).toBe(orderedEntryId);
+			expect(reorderedRun.outcome.report.lifecycle.relight.gains).toEqual({ sun: 1, moon: 1 });
+			expect(
+				maxAbsFieldDiff(orderedRun.outcome.candidate.field, reorderedRun.outcome.candidate.field)
+					.max,
+			).toBe(0);
+
+			// 2. Duplicate sourceId candidates: swapping order changes which candidate is
+			//    admitted and must invalidate rather than falsely reusing the first.
+			const sunLight = fixture.sources.lights.find((l) => l.key === 'sun')!;
+			const moonA = {
+				kind: 'distant' as const,
+				key: 'moon',
+				direction: [0.8, 0.6, 0] as [number, number, number],
+				irradiance: [2.5, 2.5, 2.5] as [number, number, number],
+			};
+			const moonB = {
+				kind: 'distant' as const,
+				key: 'moon',
+				direction: [0.96, 0.28, 0] as [number, number, number],
+				irradiance: [2.5, 2.5, 2.5] as [number, number, number],
+			};
+			(fixture.sources as unknown as { lights: unknown[] }).lights = [sunLight, moonA, moonB];
+			(fixture.sources as { key: string }).key = 'dup-moon-AB';
+			const dupAB = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 6,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (dupAB.outcome.status !== 'published') throw new Error(JSON.stringify(dupAB.outcome));
+			const dupEntryId = dupAB.outcome.report.lifecycle.relight.retainedEntryId!;
+
+			(fixture.sources as unknown as { lights: unknown[] }).lights = [sunLight, moonB, moonA];
+			(fixture.sources as { key: string }).key = 'dup-moon-BA';
+			const dupBA = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 7,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (dupBA.outcome.status !== 'published') throw new Error(JSON.stringify(dupBA.outcome));
+			expect(dupBA.outcome.report.lifecycle.relight.mode).toBe('traced');
+			expect(dupBA.outcome.report.lifecycle.relight.missReason).toBe('transport-key-miss');
+			expect(dupBA.outcome.report.lifecycle.relight.retainedEntryId).not.toBe(dupEntryId);
+
+			// 3. Zero-at-capture source alongside an active source: editing the active
+			//    source reuses while the zero source stays 0; reactivating the zero-at-capture
+			//    source to positive radiometry fails closed with zero-base-reactivated.
+			const zeroMoon = {
+				kind: 'distant' as const,
+				key: 'moon',
+				direction: [0.8, 0.6, 0] as [number, number, number],
+				irradiance: [0, 0, 0] as [number, number, number],
+			};
+			(fixture.sources as unknown as { lights: unknown[] }).lights = [
+				{
+					kind: 'distant' as const,
+					key: 'sun',
+					direction: [0.6, 0.8, 0] as [number, number, number],
+					irradiance: [10, 10, 10] as [number, number, number],
+				},
+				zeroMoon,
+			];
+			(fixture.sources as { key: string }).key = 'sun+zero-moon';
+			const zeroBase = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 8,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (zeroBase.outcome.status !== 'published')
+				throw new Error(JSON.stringify(zeroBase.outcome));
+			const zeroBaseEntryId = zeroBase.outcome.report.lifecycle.relight.retainedEntryId!;
+
+			setDistantRadiometry(fixture.sources, 'sun', [20, 20, 20], 'sun@2+zero-moon');
+			const zeroReuse = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 9,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (zeroReuse.outcome.status !== 'published')
+				throw new Error(JSON.stringify(zeroReuse.outcome));
+			expect(zeroReuse.outcome.report.lifecycle.relight.mode).toBe('recombined');
+			expect(zeroReuse.outcome.report.lifecycle.relight.retainedEntryId).toBe(zeroBaseEntryId);
+			expect(zeroReuse.outcome.report.lifecycle.relight.gains).toEqual({ sun: 2, moon: 0 });
+
+			setDistantRadiometry(fixture.sources, 'moon', [2.5, 2.5, 2.5], 'sun@2+reactivated-moon');
+			const zeroReactivated = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 10,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (zeroReactivated.outcome.status !== 'published')
+				throw new Error(JSON.stringify(zeroReactivated.outcome));
+			expect(zeroReactivated.outcome.report.lifecycle.relight.mode).toBe('traced');
+			expect(zeroReactivated.outcome.report.lifecycle.relight.missReason).toBe(
+				'zero-base-reactivated',
+			);
+			expect(zeroReactivated.outcome.report.lifecycle.relight.retainedEntryId).not.toBe(
+				zeroBaseEntryId,
+			);
+		} finally {
+			store.releaseAll();
+			releaseFixtureGeometry(fixture);
+		}
+		expect(capacity.stats().leases).toBe(0);
+	}, 120_000);
+
+	it('maintains exact shared-byte ownership across top-K, residual, recombination, replacement, eviction and detachment', async () => {
+		const fixture = await mirrorScene({ twoSources: true });
+		pointBothSourcesAtMirror(fixture);
+		(fixture.sources.lights as unknown[]).push({
+			kind: 'distant',
+			key: 'lamp',
+			direction: [0.96, 0.28, 0],
+			irradiance: [1.5, 1.5, 1.5],
+		});
+		(fixture.sources as { key: string }).key = 'shared-ownership-3src';
+		const capacity = createOpticalCapacity({ gpu: 16 * MiB, cpu: 16 * MiB });
+		const store = createCausticRelightableStore(capacity);
+		const genStore = createCausticGenerationStore((event) => {
+			if (event.event === 'released') store.detachGeneration(event.generationId);
+		});
+		const budget = { ...SMALL_TRACE, replicates: 2, rootsPerReplicate: 128, relightTopK: 1 };
+		try {
+			// Base trace with top-K=1 and 2 residual sources.
+			const baseRun = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 1,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (baseRun.outcome.status !== 'published') throw new Error(JSON.stringify(baseRun.outcome));
+			const base = baseRun.outcome;
+			const entryId = base.candidate.retentionId!;
+			const baseShared = base.candidate.retainedFieldBytes!;
+			const baseFieldBytes = plainDataAccountedBytes(base.candidate.field);
+			expect(baseShared).toBeGreaterThan(0);
+			expect(baseShared).toBeLessThan(baseFieldBytes);
+			expect(baseShared).toBe(store.sharedFieldBytes(entryId, base.candidate.field));
+
+			// Install base generation with pin handoff.
+			expect(store.pinEntry(entryId)).toBe(true);
+			const genBase = genStore.installAtomic(base, fixture.epoch(), { capacity });
+			if (!genBase.ok) throw new Error('base atomic install failed');
+			expect(store.attachGeneration(entryId, genBase.descriptor.generationId)).toBe(true);
+			store.unpinEntry(entryId);
+
+			// Gain edit on top-K channel allocates new cell wrappers (factor != 1),
+			// so its exact shared-byte deduction is strictly smaller than the base capture's.
+			const topSource = base.report.lifecycle.relight.retainedChannels[0]!;
+			const baseIrr = topSource === 'sun' ? 10 : topSource === 'moon' ? 2.5 : 1.5;
+			setDistantRadiometry(
+				fixture.sources,
+				topSource,
+				[baseIrr * 2, baseIrr * 2, baseIrr * 2],
+				'shared-ownership-3src@gain2',
+			);
+			const relitRun = await runProducer({
+				fixture,
+				capacity,
+				store,
+				id: 2,
+				budget,
+				route: 'studio-no-d1',
+			});
+			if (relitRun.outcome.status !== 'published')
+				throw new Error(JSON.stringify(relitRun.outcome));
+			const relit = relitRun.outcome;
+			expect(relit.report.lifecycle.relight.mode).toBe('recombined');
+			const relitShared = relit.candidate.retainedFieldBytes!;
+			const relitFieldBytes = plainDataAccountedBytes(relit.candidate.field);
+			expect(relitShared).toBeGreaterThan(0);
+			expect(relitShared).toBeLessThan(baseShared);
+			expect(relitShared).toBeLessThan(relitFieldBytes);
+			expect(relitShared).toBe(store.sharedFieldBytes(entryId, relit.candidate.field));
+
+			// Dual-slot atomic replacement: attach new generation before releasing old.
+			expect(store.pinEntry(entryId)).toBe(true);
+			const genRelit = genStore.installAtomic(relit, fixture.epoch(), { capacity });
+			if (!genRelit.ok) throw new Error('relit atomic install failed');
+			expect(store.attachGeneration(entryId, genRelit.descriptor.generationId)).toBe(true);
+			store.unpinEntry(entryId);
+			expect(store.stats().entries).toBe(1);
+			expect(capacity.stats().owners['g4-relightable-retention']?.cpu).toBe(
+				base.report.lifecycle.relight.retainedBytes,
+			);
+			// Generation residency reflects the smaller shared deduction on the recombined field.
+			const unsharedStore = createCausticGenerationStore();
+			const unsharedDesc = unsharedStore.install(
+				{
+					...relit,
+					candidate: { ...relit.candidate, retentionId: undefined, retainedFieldBytes: undefined },
+				},
+				fixture.epoch(),
+			);
+			expect(unsharedDesc.residentBytes - genRelit.descriptor.residentBytes).toBe(relitShared);
+			unsharedStore.releaseAll('test-cleanup');
+
+			// Detach all generations, evict entry under pressure, and verify stripped install
+			// charges the full field with zero shared deduction.
+			genStore.releaseAll('test-evict-prep');
+			const pressure = capacity.admitTimeline('test-evict-ownership', [
+				{ name: 'scratch', bytes: { gpu: 0, cpu: 16 * MiB }, residencyClass: 'job-scratch' },
+			]);
+			expect(pressure.ok).toBe(true);
+			if (pressure.ok) pressure.lease.release();
+			expect(store.stats().entries).toBe(0);
+			expect(store.pinEntry(entryId)).toBe(false);
+			const strippedGen = genStore.installAtomic(
+				{
+					...relit,
+					candidate: { ...relit.candidate, retentionId: undefined, retainedFieldBytes: undefined },
+				},
+				fixture.epoch(),
+				{ capacity },
+			);
+			if (!strippedGen.ok) throw new Error('stripped atomic install failed');
+			expect(strippedGen.descriptor.residentBytes).toBe(unsharedDesc.residentBytes);
+			genStore.releaseAll('test-cleanup');
+		} finally {
+			genStore.releaseAll('test-cleanup');
+			store.releaseAll();
+			releaseFixtureGeometry(fixture);
+		}
+		expect(store.stats().entries).toBe(0);
+		expect(capacity.stats().leases).toBe(0);
+	}, 120_000);
 });
 
 // ---------------------------------------------------------------------------

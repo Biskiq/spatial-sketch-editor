@@ -18,13 +18,13 @@
   "contract": {
     "retentionForm": "top-K per-source unprojected linear valuesBase entries referenced from the captured field plus one folded residual sum bucket; per-source domain-integral flux and full covariance moment summaries; frozen reconstruction report",
     "transportKeyVersion": "g4-relightable-transport/v2",
-    "transportKey": "epoch, receiver geometry key, route, shading digest, fog digest, sky weather digest, replicates, max bounces, top-K, sorted source kind/signature descriptors (radiometry excluded)",
+    "transportKey": "epoch, receiver geometry key, route, shading digest, fog digest, sky weather digest, replicates, max bounces, top-K, sorted admitted source kind/signature descriptors from admitForwardSources (radiometry excluded)",
     "rootsRule": "rootsPerReplicate is a minimum-quality request: a retained entry with roots >= request is reused; a higher request misses with insufficient-retained-roots",
     "defaultTopK": 4,
     "chromaRelativeTolerance": 0.000001,
     "owner": "g4-relightable-retention",
     "residencyClass": "reproducible-cache",
-    "zeroRadiometryRule": "gain 0 hides a retained channel; zero-to-positive re-enables it from the same retained entry",
+    "zeroRadiometryRule": "gain 0 hides a retained channel captured at positive radiometry and positive reactivation reuses it; a source captured at zero radiometry stays gain 0 while zero and replays with zero-base-reactivated if activated to positive radiometry",
     "residualRule": "a residual-bucket source has no retained channel and any gain edit (including zero) replays transport"
   },
   "summary": {
@@ -41,8 +41,8 @@
       181971
     ],
     "sourceCountGainLatencyRangeMs": [
-      2.297,
-      4.404
+      2.484,
+      2.905
     ],
     "topKRows": 4,
     "topKRetainedBytesByK": {
@@ -105,18 +105,18 @@
         "relight-retention-capacity-admission-refused",
         "studio-no-d1"
       ],
-      "baseTraceMs": 425.9,
+      "baseTraceMs": 78.34,
       "capacityRefusals": 1,
       "postReleaseMode": "traced",
       "postReleaseMissReason": "transport-key-miss",
       "postReleaseOutcome": "retained",
       "postReleaseRootsForwarded": 512,
-      "postReleaseTraceMs": 155.8
+      "postReleaseTraceMs": 68.92
     },
     "latencyPairs": 3,
-    "fullRecomputeMedianMs": 1041,
-    "gainRelightMedianMs": 5.705,
-    "medianSpeedup": 182.5,
+    "fullRecomputeMedianMs": 478.9,
+    "gainRelightMedianMs": 3.07,
+    "medianSpeedup": 156,
     "workerRetainedEntriesAfterEdits": 1,
     "workerRetainedHits": 3,
     "ghostFrames": 0,
@@ -168,21 +168,21 @@
         "residualSources": [],
         "retainedRootsPerReplicate": 256,
         "retainedBytes": 82211,
-        "retainedFieldBytes": 75635,
+        "retainedFieldBytes": 73949,
         "retainedMomentBytes": 1448,
-        "recomputeCostMs": 1244,
+        "recomputeCostMs": 624,
         "rootsForwarded": 4096,
         "phasesMs": {
-          "total": 1301,
-          "forward": 1156,
-          "reconstruction": 87.89,
+          "total": 686,
+          "forward": 569.3,
+          "reconstruction": 54.77,
           "relight": 0,
-          "readback": 0.9039
+          "readback": 0.4082
         },
         "memory": {
           "retainedChannels": 2,
           "retainedEntryBytes": 82211,
-          "retainedFieldSharedBytes": 75635,
+          "retainedFieldSharedBytes": 73949,
           "retainedResidualSources": 0,
           "relightForwardSkipped": false,
           "relightRecombinedCells": 0,
@@ -211,21 +211,21 @@
         "residualSources": [],
         "retainedRootsPerReplicate": 256,
         "retainedBytes": 82211,
-        "retainedFieldBytes": 75635,
+        "retainedFieldBytes": 57093,
         "retainedMomentBytes": 1448,
-        "recomputeCostMs": 1244,
+        "recomputeCostMs": 624,
         "rootsForwarded": 0,
         "phasesMs": {
-          "total": 4.638,
+          "total": 3.413,
           "forward": 0,
           "reconstruction": 0,
-          "relight": 1.145,
-          "readback": 0.2789
+          "relight": 0.5993,
+          "readback": 0.1331
         },
         "memory": {
           "retainedChannels": 2,
           "retainedEntryBytes": 82211,
-          "retainedFieldSharedBytes": 75635,
+          "retainedFieldSharedBytes": 57093,
           "retainedResidualSources": 0,
           "relightForwardSkipped": true,
           "relightRecombinedCells": 132,
@@ -247,7 +247,7 @@
       "coldRetrace": {
         "runs": 8,
         "rootsForwardedPerRun": 4096,
-        "meanWallMs": 1388,
+        "meanWallMs": 536.1,
         "meanFlux": 10.4031,
         "meanFluxSampleSd": 0.807841,
         "meanFluxStandardError": 0.285615,
@@ -264,7 +264,8 @@
       },
       "combinedSe": 0.973499,
       "studentT": {
-        "method": "Two-sided 95% Welch Student-t; retained trace variance from n=8 replicates, cold reference from n=8 independent end-to-end randomisations",
+        "method": "Statistical compatibility check (two-sided 95% Welch Student-t; retained trace SE from n=8 replicates, cold reference SE from n=8 independent end-to-end randomisations). Failure to reject indicates compatibility within sampling SE, not a proven equivalence bound (e.g. TOST).",
+        "claimType": "statistical-compatibility-not-equivalence-bound",
         "df": 8.31,
         "tCritical95": 2.306,
         "meanFluxDifference": 0.451763,
@@ -311,7 +312,7 @@
         "relativeTStatistic": 0.4641,
         "within95Ci": true
       },
-      "statisticalMethod": "Eight independent cold full traces use fresh source-key seeds; mean flux and per-source flux are tested with a two-sided 95% Welch Student-t interval using the retained-trace SE (8 replicates) and the cold-ensemble mean SE (8 independent runs). Per-cell differences are not treated as independent or exact. Patch-projected incident luminance is a correlated functional of the same samples; it is compared with the relative 95% t half-width of the integrated flux and is not an independent per-patch interval."
+      "statisticalMethod": "Exact frozen-field arithmetic is verified separately (max abs/rel error 0 against independent linear recombination and moment scaling). For the independent cold-trace comparison, eight cold full traces use fresh source-key seeds; mean flux and per-source flux are checked for statistical compatibility with a two-sided 95% Welch Student-t interval using the retained-trace SE (8 replicates) and the cold-ensemble mean SE (8 independent runs). Passing this check demonstrates statistical compatibility within sampling noise, not a proven equivalence bound (such as TOST). Per-cell differences are not treated as independent or exact. Patch-projected incident luminance is a correlated functional of the same samples; it is compared with the relative 95% t half-width of the integrated flux and is not an independent per-patch interval."
     },
     "coupledJourney": {
       "base": {
@@ -327,21 +328,21 @@
         "residualSources": [],
         "retainedRootsPerReplicate": 128,
         "retainedBytes": 82211,
-        "retainedFieldBytes": 75635,
+        "retainedFieldBytes": 73949,
         "retainedMomentBytes": 1448,
-        "recomputeCostMs": 150.9,
+        "recomputeCostMs": 75.73,
         "rootsForwarded": 512,
         "phasesMs": {
-          "total": 284.1,
-          "forward": 119.5,
-          "reconstruction": 31.39,
+          "total": 133.1,
+          "forward": 58.7,
+          "reconstruction": 17.02,
           "relight": 0,
-          "readback": 15.79
+          "readback": 6.783
         },
         "memory": {
           "retainedChannels": 2,
           "retainedEntryBytes": 82211,
-          "retainedFieldSharedBytes": 75635,
+          "retainedFieldSharedBytes": 73949,
           "retainedResidualSources": 0,
           "relightForwardSkipped": false,
           "relightRecombinedCells": 0,
@@ -368,21 +369,21 @@
         "residualSources": [],
         "retainedRootsPerReplicate": 128,
         "retainedBytes": 82211,
-        "retainedFieldBytes": 75635,
+        "retainedFieldBytes": 57093,
         "retainedMomentBytes": 1448,
-        "recomputeCostMs": 150.9,
+        "recomputeCostMs": 75.73,
         "rootsForwarded": 0,
         "phasesMs": {
-          "total": 69.78,
+          "total": 37.7,
           "forward": 0,
           "reconstruction": 0,
-          "relight": 0.4783,
-          "readback": 6.942
+          "relight": 0.3255,
+          "readback": 4.103
         },
         "memory": {
           "retainedChannels": 2,
           "retainedEntryBytes": 82211,
-          "retainedFieldSharedBytes": 75635,
+          "retainedFieldSharedBytes": 57093,
           "retainedResidualSources": 0,
           "relightForwardSkipped": true,
           "relightRecombinedCells": 132,
@@ -393,8 +394,8 @@
           "relight-reused"
         ]
       },
-      "baseMs": 284.2,
-      "gainMs": 69.85,
+      "baseMs": 133.2,
+      "gainMs": 37.74,
       "arithmeticMaxRelativeError": 0,
       "d1Certificate": {
         "kind": "d1-physical",
@@ -435,15 +436,15 @@
         "sources": 1,
         "retainedChannels": 1,
         "residualSources": 0,
-        "baseTraceMs": 104.7,
-        "baseForwardMs": 56.85,
-        "baseReconstructionMs": 25.63,
-        "gainRelightMs": 2.486,
-        "gainRelightPhaseMs": 0.3293,
-        "gainReadbackMs": 0.2486,
-        "avoidedForwardMs": 56.85,
+        "baseTraceMs": 53.78,
+        "baseForwardMs": 29.57,
+        "baseReconstructionMs": 12.71,
+        "gainRelightMs": 2.861,
+        "gainRelightPhaseMs": 0.1953,
+        "gainReadbackMs": 0.1522,
+        "avoidedForwardMs": 29.57,
         "retainedBytes": 43319,
-        "retainedFieldSharedBytes": 37681,
+        "retainedFieldSharedBytes": 20291,
         "retainedMomentBytes": 782,
         "capacityOwnerBytes": 43319,
         "capacityReproducibleBytes": 375256,
@@ -465,15 +466,15 @@
         "sources": 2,
         "retainedChannels": 2,
         "residualSources": 0,
-        "baseTraceMs": 166,
-        "baseForwardMs": 113.7,
-        "baseReconstructionMs": 29.18,
-        "gainRelightMs": 2.297,
-        "gainRelightPhaseMs": 0.3788,
-        "gainReadbackMs": 0.1073,
-        "avoidedForwardMs": 113.7,
+        "baseTraceMs": 129.5,
+        "baseForwardMs": 91.3,
+        "baseReconstructionMs": 17.5,
+        "gainRelightMs": 2.484,
+        "gainRelightPhaseMs": 0.2167,
+        "gainReadbackMs": 0.08004,
+        "avoidedForwardMs": 91.3,
         "retainedBytes": 82115,
-        "retainedFieldSharedBytes": 75539,
+        "retainedFieldSharedBytes": 56997,
         "retainedMomentBytes": 1448,
         "capacityOwnerBytes": 82115,
         "capacityReproducibleBytes": 414052,
@@ -495,15 +496,15 @@
         "sources": 4,
         "retainedChannels": 4,
         "residualSources": 0,
-        "baseTraceMs": 309.5,
-        "baseForwardMs": 235.2,
-        "baseReconstructionMs": 53.01,
-        "gainRelightMs": 2.925,
-        "gainRelightPhaseMs": 0.6624,
-        "gainReadbackMs": 0.1651,
-        "avoidedForwardMs": 235.2,
+        "baseTraceMs": 150.7,
+        "baseForwardMs": 113.1,
+        "baseReconstructionMs": 25.17,
+        "gainRelightMs": 2.707,
+        "gainRelightPhaseMs": 0.3299,
+        "gainReadbackMs": 0.08512,
+        "avoidedForwardMs": 113.1,
         "retainedBytes": 159147,
-        "retainedFieldSharedBytes": 150687,
+        "retainedFieldSharedBytes": 129841,
         "retainedMomentBytes": 2788,
         "capacityOwnerBytes": 159147,
         "capacityReproducibleBytes": 491084,
@@ -525,15 +526,15 @@
         "sources": 8,
         "retainedChannels": 4,
         "residualSources": 4,
-        "baseTraceMs": 699.6,
-        "baseForwardMs": 571.1,
-        "baseReconstructionMs": 99.83,
-        "gainRelightMs": 3.753,
-        "gainRelightPhaseMs": 0.8328,
-        "gainReadbackMs": 0.1603,
-        "avoidedForwardMs": 571.1,
+        "baseTraceMs": 267.8,
+        "baseForwardMs": 216.5,
+        "baseReconstructionMs": 38.11,
+        "gainRelightMs": 2.905,
+        "gainRelightPhaseMs": 0.3323,
+        "gainReadbackMs": 0.08908,
+        "avoidedForwardMs": 216.5,
         "retainedBytes": 174403,
-        "retainedFieldSharedBytes": 151171,
+        "retainedFieldSharedBytes": 130325,
         "retainedMomentBytes": 5468,
         "capacityOwnerBytes": 174403,
         "capacityReproducibleBytes": 506340,
@@ -556,15 +557,15 @@
         "sources": 16,
         "retainedChannels": 4,
         "residualSources": 12,
-        "baseTraceMs": 1016,
-        "baseForwardMs": 839.3,
-        "baseReconstructionMs": 151.2,
-        "gainRelightMs": 4.404,
-        "gainRelightPhaseMs": 1.254,
-        "gainReadbackMs": 0.2275,
-        "avoidedForwardMs": 839.3,
+        "baseTraceMs": 550.8,
+        "baseForwardMs": 433.4,
+        "baseReconstructionMs": 104.3,
+        "gainRelightMs": 2.609,
+        "gainRelightPhaseMs": 0.3842,
+        "gainReadbackMs": 0.1361,
+        "avoidedForwardMs": 433.4,
         "retainedBytes": 181971,
-        "retainedFieldSharedBytes": 150783,
+        "retainedFieldSharedBytes": 129937,
         "retainedMomentBytes": 10828,
         "capacityOwnerBytes": 181971,
         "capacityReproducibleBytes": 513908,
@@ -591,10 +592,10 @@
         "retainedChannels": 1,
         "residualSources": 7,
         "retainedBytes": 61171,
-        "retainedFieldSharedBytes": 37777,
+        "retainedFieldSharedBytes": 37457,
         "retainedMomentBytes": 5468,
-        "baseTraceMs": 563,
-        "gainRelightMs": 4.212,
+        "baseTraceMs": 271.4,
+        "gainRelightMs": 2.204,
         "forwardSkipped": true,
         "rootsForwarded": 0,
         "arithmeticMaxRelativeError": 1.1379728738406939e-16,
@@ -605,7 +606,7 @@
           "missReason": "residual-source-gain-edit",
           "forwardSkipped": false,
           "rootsForwarded": 2048,
-          "replayMs": 567.4,
+          "replayMs": 248.2,
           "labels": [
             "explicit-diffuse-route",
             "receiver-coarsened",
@@ -673,10 +674,10 @@
         "retainedChannels": 2,
         "residualSources": 6,
         "retainedBytes": 98723,
-        "retainedFieldSharedBytes": 75351,
+        "retainedFieldSharedBytes": 73841,
         "retainedMomentBytes": 5468,
-        "baseTraceMs": 531.1,
-        "gainRelightMs": 2.669,
+        "baseTraceMs": 269.2,
+        "gainRelightMs": 1.853,
         "forwardSkipped": true,
         "rootsForwarded": 0,
         "arithmeticMaxRelativeError": 9.395603139814972e-17,
@@ -687,7 +688,7 @@
           "missReason": "residual-source-gain-edit",
           "forwardSkipped": false,
           "rootsForwarded": 2048,
-          "replayMs": 538.7,
+          "replayMs": 278.5,
           "labels": [
             "explicit-diffuse-route",
             "receiver-coarsened",
@@ -755,10 +756,10 @@
         "retainedChannels": 4,
         "residualSources": 4,
         "retainedBytes": 173923,
-        "retainedFieldSharedBytes": 150783,
+        "retainedFieldSharedBytes": 146897,
         "retainedMomentBytes": 5468,
-        "baseTraceMs": 524,
-        "gainRelightMs": 3.3,
+        "baseTraceMs": 262.5,
+        "gainRelightMs": 2.421,
         "forwardSkipped": true,
         "rootsForwarded": 0,
         "arithmeticMaxRelativeError": 1.8199441661690702e-16,
@@ -769,7 +770,7 @@
           "missReason": "residual-source-gain-edit",
           "forwardSkipped": false,
           "rootsForwarded": 2048,
-          "replayMs": 497.4,
+          "replayMs": 252.3,
           "labels": [
             "explicit-diffuse-route",
             "receiver-coarsened",
@@ -837,10 +838,10 @@
         "retainedChannels": 8,
         "residualSources": 0,
         "retainedBytes": 313787,
-        "retainedFieldSharedBytes": 301559,
+        "retainedFieldSharedBytes": 292913,
         "retainedMomentBytes": 5468,
-        "baseTraceMs": 547.5,
-        "gainRelightMs": 3.91,
+        "baseTraceMs": 262.1,
+        "gainRelightMs": 2.816,
         "forwardSkipped": true,
         "rootsForwarded": 0,
         "arithmeticMaxRelativeError": 0,
@@ -899,9 +900,9 @@
       "pilot": {
         "entryBytes": 80894,
         "productionReportedEntryBytes": 81827,
-        "fieldSharedBytes": 75251,
+        "fieldSharedBytes": 73565,
         "geometryBytes": 331937,
-        "baseTraceMs": 319.6,
+        "baseTraceMs": 79.73,
         "topSource": "sun"
       },
       "rows": [
@@ -1045,13 +1046,13 @@
           "relight-retention-capacity-admission-refused",
           "studio-no-d1"
         ],
-        "baseTraceMs": 425.9,
+        "baseTraceMs": 78.34,
         "capacityRefusals": 1,
         "postReleaseMode": "traced",
         "postReleaseMissReason": "transport-key-miss",
         "postReleaseOutcome": "retained",
         "postReleaseRootsForwarded": 512,
-        "postReleaseTraceMs": 155.8
+        "postReleaseTraceMs": 68.92
       },
       "note": "Retention-store capacity ladder over production retain/acquire/eviction with a real production field and simulated pressure (C33); not a physical ceiling calibration."
     },
@@ -1092,9 +1093,9 @@
       },
       "workerRelightStats": {
         "entries": 1,
-        "currentKeyFingerprint": "643293e07dc5bfbc",
+        "currentKeyFingerprint": "eab3800f95b3c4c3",
         "activeEntryId": "relight:2",
-        "retainedBytes": 82787,
+        "retainedBytes": 82595,
         "hits": 2,
         "misses": 2,
         "stores": 2,
@@ -1122,8 +1123,8 @@
         "rootsPerReplicate": 512,
         "cellSizeM": 0.25
       },
-      "baseMs": 1496,
-      "baseReportMs": 1490,
+      "baseMs": 495.6,
+      "baseReportMs": 494,
       "rows": [
         {
           "pair": 0,
@@ -1132,12 +1133,12 @@
             "mode": "traced",
             "missReason": "transport-key-miss",
             "forwardSkipped": false,
-            "wallMs": 1002,
-            "reportTotalMs": 996.2,
-            "forwardMs": 931.3,
-            "reconstructionMs": 59.62,
+            "wallMs": 506.1,
+            "reportTotalMs": 503.4,
+            "forwardMs": 470.6,
+            "reconstructionMs": 29.87,
             "rootsForwarded": 4096,
-            "retainedBytes": 82595
+            "retainedBytes": 82307
           },
           "gainRelight": {
             "edit": "moon-gain@1.6",
@@ -1145,19 +1146,19 @@
             "outcome": "recombined",
             "missReason": null,
             "forwardSkipped": true,
-            "wallMs": 5.705,
-            "reportTotalMs": 2.984,
-            "relightPhaseMs": 0.433,
-            "readbackMs": 0.1244,
+            "wallMs": 4.042,
+            "reportTotalMs": 2.474,
+            "relightPhaseMs": 0.2333,
+            "readbackMs": 0.07929,
             "rootsForwarded": 0,
             "retainedEntryId": "relight:2",
-            "retainedBytes": 82595,
+            "retainedBytes": 82307,
             "gains": {
               "sun": 1,
               "moon": 0.64
             }
           },
-          "speedupWall": 175.6
+          "speedupWall": 125.2
         },
         {
           "pair": 1,
@@ -1166,12 +1167,12 @@
             "mode": "traced",
             "missReason": "transport-key-miss",
             "forwardSkipped": false,
-            "wallMs": 1041,
-            "reportTotalMs": 1037,
-            "forwardMs": 971,
-            "reconstructionMs": 62.75,
+            "wallMs": 478.9,
+            "reportTotalMs": 477.5,
+            "forwardMs": 447.1,
+            "reconstructionMs": 28.31,
             "rootsForwarded": 4096,
-            "retainedBytes": 82643
+            "retainedBytes": 82355
           },
           "gainRelight": {
             "edit": "moon-gain@2.2",
@@ -1179,19 +1180,19 @@
             "outcome": "recombined",
             "missReason": null,
             "forwardSkipped": true,
-            "wallMs": 4.541,
-            "reportTotalMs": 2.351,
-            "relightPhaseMs": 0.3972,
-            "readbackMs": 0.1134,
+            "wallMs": 3.07,
+            "reportTotalMs": 1.917,
+            "relightPhaseMs": 0.2607,
+            "readbackMs": 0.07237,
             "rootsForwarded": 0,
             "retainedEntryId": "relight:3",
-            "retainedBytes": 82643,
+            "retainedBytes": 82355,
             "gains": {
               "sun": 1,
               "moon": 1.375
             }
           },
-          "speedupWall": 229.2
+          "speedupWall": 156
         },
         {
           "pair": 2,
@@ -1200,12 +1201,12 @@
             "mode": "traced",
             "missReason": "transport-key-miss",
             "forwardSkipped": false,
-            "wallMs": 1054,
-            "reportTotalMs": 1050,
-            "forwardMs": 986.7,
-            "reconstructionMs": 59.24,
+            "wallMs": 476,
+            "reportTotalMs": 474.6,
+            "forwardMs": 445.4,
+            "reconstructionMs": 27.29,
             "rootsForwarded": 4096,
-            "retainedBytes": 83171
+            "retainedBytes": 83267
           },
           "gainRelight": {
             "edit": "moon-gain@1.25",
@@ -1213,26 +1214,26 @@
             "outcome": "recombined",
             "missReason": null,
             "forwardSkipped": true,
-            "wallMs": 7.701,
-            "reportTotalMs": 3.754,
-            "relightPhaseMs": 0.4282,
-            "readbackMs": 0.1242,
+            "wallMs": 2.826,
+            "reportTotalMs": 1.767,
+            "relightPhaseMs": 0.217,
+            "readbackMs": 0.06629,
             "rootsForwarded": 0,
             "retainedEntryId": "relight:4",
-            "retainedBytes": 83171,
+            "retainedBytes": 83267,
             "gains": {
               "sun": 1,
               "moon": 0.5681818181818182
             }
           },
-          "speedupWall": 136.9
+          "speedupWall": 168.4
         }
       ],
       "workerRelightStats": {
         "entries": 1,
-        "currentKeyFingerprint": "3503af6a077a4216",
+        "currentKeyFingerprint": "218ae729b7715e95",
         "activeEntryId": "relight:4",
-        "retainedBytes": 83171,
+        "retainedBytes": 83267,
         "hits": 3,
         "misses": 4,
         "stores": 4,
@@ -1252,8 +1253,8 @@
           ]
         ]
       },
-      "capacityReproducibleBytes": 411980,
-      "capacityOwnerBytes": 83171,
+      "capacityReproducibleBytes": 412076,
+      "capacityOwnerBytes": 83267,
       "ghostFrames": 0,
       "note": "In-process production worker host (same production scene-host/client/controller/binding/producer); wall time includes cooperative slices and presentation, not browser worker IPC or GPU upload."
     },
@@ -1273,21 +1274,21 @@
           "residualSources": [],
           "retainedRootsPerReplicate": 128,
           "retainedBytes": 81875,
-          "retainedFieldBytes": 75347,
+          "retainedFieldBytes": 73661,
           "retainedMomentBytes": 1448,
-          "recomputeCostMs": 133.3,
+          "recomputeCostMs": 66.74,
           "rootsForwarded": 512,
           "phasesMs": {
-            "total": 135.9,
-            "forward": 105.9,
-            "reconstruction": 27.49,
+            "total": 68.63,
+            "forward": 53.1,
+            "reconstruction": 13.65,
             "relight": 0,
-            "readback": 0.1352
+            "readback": 0.08125
           },
           "memory": {
             "retainedChannels": 2,
             "retainedEntryBytes": 81875,
-            "retainedFieldSharedBytes": 75347,
+            "retainedFieldSharedBytes": 73661,
             "retainedResidualSources": 0,
             "relightForwardSkipped": false,
             "relightRecombinedCells": 0,
@@ -1303,7 +1304,7 @@
             "relight-retained",
             "studio-no-d1"
           ],
-          "wallMs": 135.9
+          "wallMs": 68.66
         },
         {
           "scenario": "source-set-addition",
@@ -1320,21 +1321,21 @@
           "residualSources": [],
           "retainedRootsPerReplicate": 128,
           "retainedBytes": 120287,
-          "retainedFieldBytes": 112821,
+          "retainedFieldBytes": 109975,
           "retainedMomentBytes": 2114,
-          "recomputeCostMs": 194.6,
+          "recomputeCostMs": 95.77,
           "rootsForwarded": 768,
           "phasesMs": {
-            "total": 198.4,
-            "forward": 152.3,
-            "reconstruction": 42.26,
+            "total": 97.74,
+            "forward": 78.09,
+            "reconstruction": 17.68,
             "relight": 0,
-            "readback": 0.3068
+            "readback": 0.07879
           },
           "memory": {
             "retainedChannels": 3,
             "retainedEntryBytes": 120287,
-            "retainedFieldSharedBytes": 112821,
+            "retainedFieldSharedBytes": 109975,
             "retainedResidualSources": 0,
             "relightForwardSkipped": false,
             "relightRecombinedCells": 0,
@@ -1349,7 +1350,7 @@
             "relight-retained",
             "studio-no-d1"
           ],
-          "wallMs": 198.4
+          "wallMs": 97.76
         },
         {
           "scenario": "shading-change",
@@ -1366,21 +1367,21 @@
           "residualSources": [],
           "retainedRootsPerReplicate": 128,
           "retainedBytes": 120383,
-          "retainedFieldBytes": 112917,
+          "retainedFieldBytes": 110071,
           "retainedMomentBytes": 2114,
-          "recomputeCostMs": 199,
+          "recomputeCostMs": 115.2,
           "rootsForwarded": 768,
           "phasesMs": {
-            "total": 202.1,
-            "forward": 164.2,
-            "reconstruction": 34.83,
+            "total": 118.1,
+            "forward": 96.54,
+            "reconstruction": 18.64,
             "relight": 0,
-            "readback": 0.1525
+            "readback": 0.1121
           },
           "memory": {
             "retainedChannels": 3,
             "retainedEntryBytes": 120383,
-            "retainedFieldSharedBytes": 112917,
+            "retainedFieldSharedBytes": 110071,
             "retainedResidualSources": 0,
             "relightForwardSkipped": false,
             "relightRecombinedCells": 0,
@@ -1396,7 +1397,7 @@
             "studio-no-d1"
           ],
           "receiverGeometryReused": true,
-          "wallMs": 202.1
+          "wallMs": 118.1
         }
       ],
       "storeStats": {
@@ -1429,5 +1430,5 @@
       }
     }
   },
-  "runtimeMs": 27880
+  "runtimeMs": 12010
 }
