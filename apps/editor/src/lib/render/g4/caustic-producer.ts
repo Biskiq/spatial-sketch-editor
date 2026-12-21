@@ -39,6 +39,7 @@ import {
 	type CapacityLease,
 	type CapacityRefusal,
 	type CapacityTimelineLease,
+	type CapacityTimelinePhase,
 	type OpticalCapacity,
 } from '../optics/capacity';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
@@ -53,7 +54,17 @@ import {
 	receiverGeometrySceneDigest,
 	type ReceiverGeometryCacheStats,
 } from './receiver-geometry-cache';
-import type { CausticRoute } from './lifecycle-dependencies';
+import { receiverGeometryKey, type CausticRoute } from './lifecycle-dependencies';
+import {
+	DEFAULT_RELIGHT_TOP_K,
+	buildRelightTransportContext,
+	recombineRetainedField,
+	variabilityFromRetainedStatistics,
+	type CausticRelightableStore,
+	type RelightTransportContext,
+	type RetainedRelightEntry,
+	type RetainedSourceMoment,
+} from './relightable-store';
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
 import { createAcceptedDomain } from './domain';
 import { computeOpticalSceneAperture } from './forward-aperture';
@@ -76,7 +87,7 @@ import {
 	resolveRawReceiverFieldFromReaderCooperative,
 	reconstructReceiverFieldFromRawCooperative,
 } from './receiver-bridge';
-import type { ReceiverMesh } from './receiver-coverage';
+import { plainDataAccountedBytes, type ReceiverMesh } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import {
 	buildV1ReceiverGeometryCooperative,
@@ -103,6 +114,8 @@ export type CausticBudget = {
 	/** G4's worker CPU residency ceiling (ADR §7: 128 MiB). */
 	readonly cpuBytes: number;
 	readonly maxBounces: number;
+	/** WS4b: retained per-source channels kept for gain-only relighting (provisional default 4). */
+	readonly relightTopK: number;
 };
 
 export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
@@ -113,6 +126,7 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	maxLeaves: 8192,
 	cpuBytes: OPTICAL_FLOOR_POLICY.limits.cpu,
 	maxBounces: 16,
+	relightTopK: DEFAULT_RELIGHT_TOP_K,
 });
 
 export type CausticJob = {
@@ -174,6 +188,18 @@ export type CausticMemoryReport = {
 	readonly d1PeakBytes: number;
 	/** Modeled payload to the main thread: typed arrays + JSON text (modeled). */
 	readonly transferBytesModeled: number;
+	/** WS4b: retained relightable channels held for this result (count, not bytes). */
+	readonly retainedChannels: number;
+	/** WS4b: capacity lease bytes of the retained relight entry (accounted). */
+	readonly retainedEntryBytes: number;
+	/** WS4b: shared field bytes charged by the retained entry, not the generation. */
+	readonly retainedFieldSharedBytes: number;
+	/** WS4b: sources folded into the residual bucket (gain edits to them replay). */
+	readonly retainedResidualSources: number;
+	/** WS4b: true when forward transport was skipped by relight recombination. */
+	readonly relightForwardSkipped: boolean;
+	/** WS4b: receiver cells recombined from the retained field. */
+	readonly relightRecombinedCells: number;
 	/** Worker G4 capacity peak and ceiling (accounted). */
 	readonly capacityPeakCpuBytes: number;
 	readonly capacityCeilingCpuBytes: number;
@@ -212,11 +238,37 @@ export type CausticReconstructionReport = {
 	readonly bound: number;
 };
 
+export type CausticLifecycleRelightReport = {
+	/** Whether this update traced transport or recombined retained transport. */
+	readonly mode: 'traced' | 'recombined';
+	readonly outcome:
+		| 'traced'
+		| 'retained'
+		| 'retention-refused'
+		| 'retention-unavailable'
+		| 'recombined';
+	readonly transportFingerprint: string | null;
+	readonly topK: number;
+	readonly retainedChannels: readonly string[];
+	readonly residualSources: readonly string[];
+	readonly retainedBytes: number;
+	readonly retainedFieldBytes: number;
+	readonly retainedEntryId: string | null;
+	readonly retainedRootsPerReplicate: number | null;
+	readonly gains: Readonly<Record<string, number>>;
+	readonly statisticsRecomputed: boolean;
+	readonly forwardSkipped: boolean;
+	readonly missReason: string | null;
+	readonly retainedMomentBytes: number;
+	readonly recomputeCostMs: number;
+};
+
 export type CausticLifecycleReport = {
 	readonly route: CausticRoute;
 	readonly receiverGeometryKey: string | null;
 	readonly receiverGeometryReused: boolean;
 	readonly receiverGeometryCache: ReceiverGeometryCacheStats;
+	readonly relight: CausticLifecycleRelightReport;
 };
 
 export type CausticReport = {
@@ -245,6 +297,10 @@ export type CausticCandidatePayload = {
 	readonly field: ReconstructedReceiverField;
 	readonly mesh: ReceiverMesh;
 	readonly bindings: readonly V1PatchChartBinding[];
+	/** WS4b: retained entry id charged for shared field arrays (if retained). */
+	readonly retentionId?: string;
+	/** WS4b: shared field bytes already charged by the retained entry. */
+	readonly retainedFieldBytes?: number;
 };
 
 export type CausticOutcome =
@@ -301,6 +357,8 @@ export type CausticProducerObservers = {
 	 * ledger bounded by `budget.cpuBytes` is created for this call only.
 	 */
 	readonly capacity?: OpticalCapacity;
+	/** WS4b worker-owned relightable retention store integrated with `capacity`. */
+	readonly relightable?: CausticRelightableStore;
 };
 
 /**
@@ -735,10 +793,21 @@ export async function produceCaustic(
 	// Start inactive so only bracketed work units (never idle await gaps) are charged.
 	sliceClock.endUnit();
 	const sharedCapacity = observers.capacity ?? null;
+	const relightStore = observers.relightable ?? null;
+	const relightTopK =
+		Number.isFinite(budget.relightTopK) && budget.relightTopK >= 1
+			? Math.floor(budget.relightTopK)
+			: DEFAULT_RELIGHT_TOP_K;
 	const geometryCache = receiverGeometryCache(scene, sharedCapacity ?? undefined);
 	const key = epochKey(epoch);
 	let geometryKey: string | null = null;
 	let geometryReused = false;
+	let relightContext: RelightTransportContext | null = null;
+	let relightEntry: RetainedRelightEntry | null = null;
+	let relightGains: Record<string, number> | null = null;
+	let relightPinned = false;
+	let relightMissReason: string | null = null;
+	let relightReport: CausticLifecycleRelightReport | null = null;
 	const started = performance.now();
 	let phaseStart = started;
 	const phase = (name: string) => {
@@ -763,6 +832,26 @@ export async function produceCaustic(
 	let detail: string | null = null;
 	let stagedReconstruction: CausticReconstructionReport | null = null;
 	let stagedVariability: CausticVariabilityReport | null = null;
+	let retainedStatistics: readonly RetainedSourceMoment[] = [];
+	const lifecycleRelight = (): CausticLifecycleRelightReport =>
+		relightReport ?? {
+			mode: 'traced',
+			outcome: 'retention-unavailable',
+			transportFingerprint: relightContext?.fingerprint ?? null,
+			topK: relightTopK,
+			retainedChannels: [],
+			residualSources: [],
+			retainedBytes: 0,
+			retainedFieldBytes: 0,
+			retainedEntryId: null,
+			retainedRootsPerReplicate: null,
+			gains: {},
+			statisticsRecomputed: false,
+			forwardSkipped: false,
+			missReason: relightStore ? relightMissReason : 'no-relight-store',
+			retainedMomentBytes: 0,
+			recomputeCostMs: 0,
+		};
 	const report = (
 		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> = {},
 	): CausticReport => ({
@@ -773,6 +862,7 @@ export async function produceCaustic(
 			receiverGeometryKey: geometryKey,
 			receiverGeometryReused: geometryReused,
 			receiverGeometryCache: geometryCache.stats(),
+			relight: lifecycleRelight(),
 		},
 		modes,
 		casters,
@@ -805,6 +895,39 @@ export async function produceCaustic(
 	// geometry from another epoch before an early admission exit can return.
 	geometryCache.invalidateStaleEpoch(key);
 	const shading = new Map(job.shading);
+	const patchSizeM = job.options.patch ?? 0.5;
+	const snapshot = buildSnapshot(scene, epoch, job.revision);
+	const snapshotKey = acceptedSnapshotKey(snapshot);
+	const sceneDigest = receiverGeometrySceneDigest(scene);
+	// The dependency key is the requested build budget (minimum cell size), not
+	// the coarsened size resolved inside the budget. The resolved size and the
+	// `receiver-coarsened` state stay on the cached entry, so a coarsened build
+	// reuses across shading/source edits instead of evicting itself at lookup.
+	const geometryDependencies = {
+		epoch: key,
+		sceneDigest,
+		patchSizeM,
+		cellSizeM: budget.cellSizeM,
+		maxLeaves: budget.maxLeaves,
+	};
+	const requestedGeometryKey = receiverGeometryKey(geometryDependencies);
+	if (relightStore) {
+		relightContext = buildRelightTransportContext({
+			epochKey: key,
+			geometryKey: requestedGeometryKey,
+			route,
+			shading,
+			fog: job.sources.fog,
+			sky: job.sources.sky,
+			replicates: budget.replicates,
+			rootsPerReplicate: budget.rootsPerReplicate,
+			maxBounces: budget.maxBounces,
+			topK: relightTopK,
+			sources: job.sources,
+		});
+		// Release an unpinned entry from another transport before any early exit.
+		relightStore.invalidateStale(relightContext.transportKey);
+	}
 
 	// 1 · Admission.
 	const scan = scanCausticCasters(scene, shading);
@@ -829,21 +952,6 @@ export async function produceCaustic(
 	if (halted()) return cancelled();
 
 	// 2 · Receivers on real V1 charts, coarsened under the leaf budget.
-	const patchSizeM = job.options.patch ?? 0.5;
-	const snapshot = buildSnapshot(scene, epoch, job.revision);
-	const snapshotKey = acceptedSnapshotKey(snapshot);
-	const sceneDigest = receiverGeometrySceneDigest(scene);
-	// The dependency key is the requested build budget (minimum cell size), not
-	// the coarsened size resolved inside the budget. The resolved size and the
-	// `receiver-coarsened` state stay on the cached entry, so a coarsened build
-	// reuses across shading/source edits instead of evicting itself at lookup.
-	const geometryDependencies = {
-		epoch: key,
-		sceneDigest,
-		patchSizeM,
-		cellSizeM: budget.cellSizeM,
-		maxLeaves: budget.maxLeaves,
-	};
 	let built: Extract<V1ReceiverGeometryResult, { ok: true }> | null = null;
 	let store: RawMeasureStore | null = null;
 	let storeOwned: RawMeasureStore | null = null;
@@ -854,11 +962,18 @@ export async function produceCaustic(
 		if (store && !store.isReleased()) store.release();
 		store = null;
 	};
+	const releaseRelightPin = () => {
+		if (relightEntry && relightPinned) {
+			relightStore?.releaseHandle(relightEntry.id);
+			relightPinned = false;
+		}
+	};
 	const release = () => {
 		// Exits before anything was reserved (no timeline lease, ledger or store)
 		// have nothing to release and report nothing.
 		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
 		releaseStore();
+		releaseRelightPin();
 		geometryCache.pin(false);
 		if (timelineLease && !timelineLease.released()) timelineLease.release();
 		timelineLease = null;
@@ -875,6 +990,25 @@ export async function produceCaustic(
 		});
 	};
 	try {
+		if (relightStore && relightContext) {
+			const lookup = relightStore.acquire(relightContext);
+			if (lookup.hit) {
+				relightEntry = lookup.entry;
+				relightGains = { ...lookup.gains };
+				relightPinned = true;
+				sourceIds = [...relightEntry.orderedSourceIds];
+				labels.add('relight-reused');
+				if (relightEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
+				if (Object.values(relightGains).some((gain) => gain === 0))
+					labels.add('relight-hidden-source');
+			} else {
+				relightMissReason = lookup.reason;
+				labels.add('relight-replay');
+				if (lookup.reason !== 'transport-key-miss')
+					labels.add(`relight-replay-${lookup.reason}`);
+			}
+		}
+		const relightMode = relightEntry !== null;
 		const cached = geometryCache.lookup(geometryDependencies);
 		// WS5/C10/C12: reserve a whole-job phase timeline through the shared ledger
 		// BEFORE receiver geometry construction and RawMeasureStore allocation, using
@@ -886,48 +1020,80 @@ export async function produceCaustic(
 			const preflightReceiverBytes = cached
 				? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
 				: preflightLeaves * 768;
-			const preflightStoreBytes = preflightLeaves * budget.replicates * admitted.length * 2 * 3 * 8;
+			const preflightStoreBytes = relightMode
+				? 0
+				: preflightLeaves * budget.replicates * admitted.length * 2 * 3 * 8;
 			const preflightCgScratch = 11 * preflightLeaves * 8;
 			const preflightFieldBytes = preflightLeaves * 3 * 8 * 2;
-			const timelineAdmission = sharedCapacity.admitTimeline('g4-caustic-producer', [
-				{
-					name: 'receivers',
-					bytes: { gpu: 0, cpu: preflightReceiverBytes },
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'forward',
-					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'reconstruction',
-					bytes: {
-						gpu: 0,
-						cpu:
-							preflightReceiverBytes +
-							preflightStoreBytes +
-							preflightCgScratch +
-							preflightFieldBytes,
-					},
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'rhs',
-					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'coupled-d1',
-					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'atomic-swap',
-					bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
-					residencyClass: 'committed-optical',
-				},
-			]);
+			const preflightAuxiliary = preflightReceiverBytes + preflightFieldBytes;
+			const timelinePhases: CapacityTimelinePhase[] = relightMode
+				? [
+						{
+							name: 'receivers',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'relight',
+							bytes: { gpu: 0, cpu: preflightAuxiliary },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'rhs',
+							bytes: { gpu: 0, cpu: preflightAuxiliary },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'coupled-d1',
+							bytes: { gpu: 0, cpu: preflightAuxiliary },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'atomic-swap',
+							bytes: { gpu: 0, cpu: preflightAuxiliary * 2 },
+							residencyClass: 'committed-optical',
+						},
+					]
+				: [
+						{
+							name: 'receivers',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'forward',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'reconstruction',
+							bytes: {
+								gpu: 0,
+								cpu:
+									preflightReceiverBytes +
+									preflightStoreBytes +
+									preflightCgScratch +
+									preflightFieldBytes,
+							},
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'rhs',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'coupled-d1',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'atomic-swap',
+							bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
+							residencyClass: 'committed-optical',
+						},
+					];
+			const timelineAdmission = sharedCapacity.admitTimeline('g4-caustic-producer', timelinePhases);
 			if (!timelineAdmission.ok) {
 				labels.add('capacity-admission-refused');
 				return refuse(
@@ -994,27 +1160,36 @@ export async function produceCaustic(
 				0,
 				receiverAccountedBytes - geometryCache.chargedBytes(),
 			);
-			const exactStoreBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
-			const exactCgScratch = 11 * leaves.length * 8;
+			const exactStoreBytes = relightMode
+				? 0
+				: leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			const exactCgScratch = relightMode ? 0 : 11 * leaves.length * 8;
 			const exactFieldBytes = leaves.length * 3 * 8 * 2;
-			const exactPeak =
-				incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
+			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
+			const exactPeak = relightMode
+				? exactAuxiliary
+				: incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
 			// Carry the measured receiver/store/scratch sizes into every later phase so
 			// `advancePhase` charges exact budgets, never the stale preflight estimate.
 			const exactForward = incrementalReceiverBytes + exactStoreBytes;
-			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
+			const exactPhaseTable = relightMode
+				? [
+						{ name: 'relight', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
+					]
+				: [
+						{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } },
+						{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak } },
+						{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
+					];
 			if (
 				!timelineLease.trueUp(
 					{ gpu: 0, cpu: exactPeak },
-					{
-						phaseTable: [
-							{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } },
-							{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak } },
-							{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
-							{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
-							{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
-						],
-					},
+					{ phaseTable: exactPhaseTable },
 				)
 			) {
 				labels.add('capacity-admission-refused');
@@ -1027,7 +1202,7 @@ export async function produceCaustic(
 						: `phase=true-up domain=cpu required=${exactPeak}B`,
 				);
 			}
-			timelineLease.advancePhase('forward');
+			timelineLease.advancePhase(relightMode ? 'relight' : 'forward');
 		}
 		const domain = createAcceptedDomain(snapshot, {
 			identityVersion: 1,
@@ -1068,6 +1243,51 @@ export async function produceCaustic(
 			gpu: 0,
 		};
 		ownership = createOwnershipLedger(snapshot, ceilings);
+		let field: ReconstructedReceiverField;
+		let reconstruction: CausticReconstructionReport;
+		let variability: CausticVariabilityReport;
+		let ledger: ReturnType<ReturnType<typeof createOwnershipLedger>['getStatus']>;
+		let storeMomentBytes = 0;
+		if (relightMode) {
+			// WS4b gain-only recombination: retained transport replaces forward
+			// transport and reconstruction; geometry, RHS, coupling and atomic
+			// publication still run in full.
+			const retained = relightEntry!;
+			const gainsForRelight = relightGains!;
+			sliceClock.beginUnit('relight-recombination');
+			const recombined = await recombineRetainedField(retained, gainsForRelight, {
+				shouldStop: halted,
+				yieldQuantum: yieldTask,
+				yieldEvery: 512,
+			});
+			sliceClock.endUnit();
+			if (!recombined.ok && recombined.reason === 'cancelled') return cancelled();
+			if (!recombined.ok) return refuse('withheld', `relight-${recombined.reason}`);
+			field = recombined.field;
+			reconstruction = retained.reconstruction;
+			stagedReconstruction = reconstruction;
+			// A retained entry may have been sampled at more roots than this
+			// progressive stage requested; report the retained design truthfully.
+			const recomputed = variabilityFromRetainedStatistics(
+				retained.statistics,
+				{
+					replicates: retained.replicates,
+					rootsPerReplicate: retained.rootsPerReplicate,
+				},
+				gainsForRelight,
+			);
+			if (!recomputed) return refuse('withheld', 'relight-invalid-gains');
+			variability = recomputed;
+			stagedVariability = variability;
+			retainedStatistics = retained.statistics;
+			storeMomentBytes = 0;
+			ledger = ownership.getStatus();
+			timelineLease?.advancePhase('rhs');
+			phase('relight');
+			if (halted()) return cancelled();
+			await yieldTask();
+			if (halted()) return cancelled();
+		} else {
 		const aperture = computeOpticalSceneAperture(scene);
 		const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
 		const rectEmitters = job.sources.lights.flatMap((l) => (l.kind === 'rect' ? [l.emitter] : []));
@@ -1245,8 +1465,6 @@ export async function produceCaustic(
 		);
 		sliceClock.endUnit();
 		if (!neumann.ok && neumann.reason === 'cancelled') return cancelled();
-		let field: ReconstructedReceiverField;
-		let reconstruction: CausticReconstructionReport;
 		if (!neumann.ok) {
 			field = identityField.field;
 			reconstruction = {
@@ -1272,10 +1490,21 @@ export async function produceCaustic(
 		if (reconstruction.selected === 'identity') labels.add('reconstruction-identity-fallback');
 		await yieldTask();
 		if (halted()) return cancelled();
-		const perSource: Record<string, { flux: number; standardError: number }> = {};
+		// Retain per-source domain-integral moments (flux vector + covariance full
+		// matrix) so gain-scaled statistics recompute exactly without retracing.
+		const retainedMoments: RetainedSourceMoment[] = [];
 		for (const source of admitted) {
-			let flux = 0;
-			let variance = 0;
+			const fluxVec: [number, number, number] = [0, 0, 0];
+			const covarianceSum = [
+				[0, 0, 0],
+				[0, 0, 0],
+				[0, 0, 0],
+			];
+			let covarianceOkAny = false;
+			let estimator: string | null = null;
+			let samplingLaw: string | null = null;
+			let rootsStat = 0;
+			let baseGain = 1;
 			for (const domainKey of domain.listDomainKeys()) {
 				const integral = live.readDomainIntegral({
 					domainKey,
@@ -1287,38 +1516,47 @@ export async function produceCaustic(
 				if (integral.status !== 'measured' && integral.status !== 'provisional') continue;
 				const contribution = integral.sourceContributions[0];
 				if (!contribution) continue;
-				flux += luminance(contribution.integratedFluxBase);
+				rootsStat = Math.max(rootsStat, contribution.roots);
+				baseGain = contribution.baseGain;
+				for (let c = 0; c < 3; c++)
+					fluxVec[c] = fluxVec[c]! + (contribution.integratedFluxBase[c] ?? 0);
 				const covariance = contribution.integratedCovarianceBase;
-				if (covariance.ok)
+				if (covariance.ok) {
+					covarianceOkAny = true;
+					estimator = covariance.estimator;
+					samplingLaw = covariance.samplingLawKind;
 					for (let i = 0; i < 3; i++)
 						for (let j = 0; j < 3; j++)
-							variance += LUMA[i]! * LUMA[j]! * covariance.fullMatrix[i]![j]!;
+							covarianceSum[i]![j] = covarianceSum[i]![j]! + covariance.fullMatrix[i]![j]!;
+				}
 			}
-			perSource[source.sourceId] = { flux, standardError: Math.sqrt(Math.max(0, variance)) };
+			retainedMoments.push({
+				sourceId: source.sourceId,
+				roots: rootsStat,
+				baseGain,
+				integratedFluxBase: fluxVec,
+				integratedCovarianceBase: covarianceOkAny ? covarianceSum : null,
+				covarianceEstimator: estimator,
+				covarianceSamplingLaw: samplingLaw,
+			});
 		}
-		const meanFlux = Object.values(perSource).reduce((sum, entry) => sum + entry.flux, 0);
-		const se = Math.sqrt(
-			Object.values(perSource).reduce((sum, entry) => sum + entry.standardError ** 2, 0),
-		);
-		const relativeSe = meanFlux > 0 ? se / meanFlux : 0;
-		const variability: CausticVariabilityReport = {
+		const recomputedVariability = variabilityFromRetainedStatistics(retainedMoments, {
 			replicates: budget.replicates,
 			rootsPerReplicate: budget.rootsPerReplicate,
-			perSource,
-			meanFlux,
-			meanFluxRelativeSe: relativeSe,
-			singleReplicateRelativeSd: relativeSe * Math.sqrt(budget.replicates),
-			crossDomainCovariance: 'omitted',
-		};
+		});
+		if (!recomputedVariability) return refuse('withheld', 'variability-invalid-gains');
+		variability = recomputedVariability;
 		stagedVariability = variability;
-		const ledger = ownership.getStatus();
-		const storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+		retainedStatistics = retainedMoments;
+		ledger = ownership.getStatus();
+		storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
 		releaseStore();
 		timelineLease?.advancePhase('rhs');
 		phase('reconstruction');
 		if (halted()) return cancelled();
 		await yieldTask();
 		if (halted()) return cancelled();
+		}
 
 		// 5 · Coupling (D1-coupled) or explicit studio/no-D1 readback.
 		const reflectanceByDrawable = new Map(job.reflectance);
@@ -1461,13 +1699,106 @@ export async function produceCaustic(
 				{ gpu: 0, cpu: receiverAccountedBytes + fieldBytes(field) * 2 },
 				'committed-optical',
 			);
+			// Release the producer phase lease before retaining the reproducible
+			// cache entry, so retention admission is not charged for double-holding
+			// the same field bytes while still accounting for live old generations.
+			timelineLease.release();
+			timelineLease = null;
 		}
+
+		// 6 · WS4b retention (gain-only reuse). The full path retains the traced
+		// field after releasing job scratch; the relight path already holds the
+		// active entry and reports the gains/statistics it recombined.
+		let retainedEntry: RetainedRelightEntry | null = relightEntry;
+		if (relightEntry && relightGains) {
+			const fingerprint = relightContext?.fingerprint ?? relightEntry.fingerprint;
+			relightReport = {
+				mode: 'recombined',
+				outcome: 'recombined',
+				transportFingerprint: fingerprint,
+				topK: relightEntry.topK,
+				retainedChannels: relightEntry.retainedChannels,
+				residualSources: relightEntry.residualSources,
+				retainedBytes: relightEntry.retainedBytes,
+				retainedFieldBytes: relightEntry.retainedFieldBytes,
+				retainedEntryId: relightEntry.id,
+				retainedRootsPerReplicate: relightEntry.rootsPerReplicate,
+				gains: { ...relightGains },
+				statisticsRecomputed: true,
+				forwardSkipped: true,
+				missReason: null,
+				retainedMomentBytes: plainDataAccountedBytes(relightEntry.statistics),
+				recomputeCostMs: relightEntry.recomputeCostMs,
+			};
+		} else if (relightStore && relightContext) {
+			const measuredRecomputeCostMs = (timings.forward ?? 0) + (timings.reconstruction ?? 0);
+			const retention = relightStore.retain({
+				context: relightContext,
+				field,
+				sourcesInOrder: sourceIds,
+				statistics: retainedStatistics,
+				reconstruction,
+				recomputeCostMs: measuredRecomputeCostMs,
+			});
+			if (retention.ok) {
+				retainedEntry = retention.entry;
+				labels.add('relight-retained');
+				if (retainedEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
+			} else {
+				labels.add(`relight-retention-${retention.reason}`);
+			}
+			relightReport = {
+				mode: 'traced',
+				outcome: retention.ok ? 'retained' : 'retention-refused',
+				transportFingerprint: relightContext.fingerprint,
+				topK: retention.ok ? retainedEntry!.topK : relightTopK,
+				retainedChannels: retainedEntry?.retainedChannels ?? [],
+				residualSources: retainedEntry?.residualSources ?? [],
+				retainedBytes: retainedEntry?.retainedBytes ?? 0,
+				retainedFieldBytes: retainedEntry?.retainedFieldBytes ?? 0,
+				retainedEntryId: retainedEntry?.id ?? null,
+				retainedRootsPerReplicate: retainedEntry?.rootsPerReplicate ?? null,
+				gains: Object.fromEntries(sourceIds.map((sourceId) => [sourceId, 1])),
+				statisticsRecomputed: false,
+				forwardSkipped: false,
+				missReason: relightMissReason,
+				retainedMomentBytes: plainDataAccountedBytes(retainedStatistics),
+				recomputeCostMs: retainedEntry?.recomputeCostMs ?? 0,
+			};
+		} else {
+			relightReport = {
+				mode: 'traced',
+				outcome: 'retention-unavailable',
+				transportFingerprint: null,
+				topK: relightTopK,
+				retainedChannels: [],
+				residualSources: [],
+				retainedBytes: 0,
+				retainedFieldBytes: 0,
+				retainedEntryId: null,
+				retainedRootsPerReplicate: null,
+				gains: Object.fromEntries(sourceIds.map((sourceId) => [sourceId, 1])),
+				statisticsRecomputed: false,
+				forwardSkipped: false,
+				missReason: 'no-relight-store',
+				retainedMomentBytes: plainDataAccountedBytes(retainedStatistics),
+				recomputeCostMs: 0,
+			};
+		}
+		if (sharedCapacity)
+			capacityPeakCpuBytes = Math.max(capacityPeakCpuBytes, sharedCapacity.stats().peak.cpu);
 
 		const candidate: CausticCandidatePayload = {
 			readback,
 			field,
 			mesh,
 			bindings: patchBindings,
+			...(retainedEntry
+				? {
+						retentionId: retainedEntry.id,
+						retainedFieldBytes: retainedEntry.retainedFieldBytes,
+					}
+				: {}),
 		};
 		const memory: CausticMemoryReport = {
 			ledgerPeakLiveCpuBytes: ledger.peakLiveBytes.cpu,
@@ -1485,6 +1816,12 @@ export async function produceCaustic(
 			d1RetainedBytes: combined?.work.memory?.retained ?? 0,
 			d1PeakBytes: combined?.work.memory?.peak ?? 0,
 			transferBytesModeled: modeledTransferBytes(candidate),
+			retainedChannels: retainedEntry?.retainedChannels.length ?? 0,
+			retainedEntryBytes: retainedEntry?.retainedBytes ?? 0,
+			retainedFieldSharedBytes: retainedEntry?.retainedFieldBytes ?? 0,
+			retainedResidualSources: retainedEntry?.residualSources.length ?? 0,
+			relightForwardSkipped: relightEntry !== null,
+			relightRecombinedCells: relightEntry ? field.cellIds.length : 0,
 			capacityPeakCpuBytes,
 			capacityCeilingCpuBytes: budget.cpuBytes,
 			denseQualificationMatrixBytes: 0,

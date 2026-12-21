@@ -48,6 +48,17 @@ export class SceneWorker {
 		return this.sceneHost.generations.inspect(generationId);
 	}
 
+	/** WS4b inspection: retained relightable cache and shared capacity stats. */
+	relightStats() {
+		return this.sceneHost.relightStore.stats();
+	}
+	capacityStats() {
+		return this.sceneHost.capacity.stats();
+	}
+	releaseRelight() {
+		return this.sceneHost.relightStore.releaseAll();
+	}
+
 	postMessage(message: BoundedWorkerRequest): void {
 		if (message.family === 'request-product' && message.token.producer === 'g4-caustic')
 			this.causticRequests++;
@@ -187,6 +198,8 @@ export function setup(
 		generationEvents: () => SceneWorker.generationEvents,
 		worker: () => workers.at(-1)!,
 		workers,
+		relightStats: () => workers.at(-1)?.relightStats() ?? null,
+		capacityStats: () => workers.at(-1)?.capacityStats() ?? null,
 		invalidations: () => invalidations,
 		dispose() {
 			controller.dispose();

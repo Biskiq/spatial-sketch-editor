@@ -279,11 +279,22 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		);
 		const readbackBytes = plainDataAccountedBytes(payload.readback);
 		const fieldBytes = plainDataAccountedBytes(payload.field);
+		// WS4b: per-source base arrays shared with a pinned relight entry are
+		// charged by that entry's capacity lease, so the generation charge excludes
+		// them (clamped to the field footprint, and only when retained).
+		const sharedRetainedBytes = payload.retentionId
+			? Math.min(fieldBytes, Math.max(0, Math.floor(payload.retainedFieldBytes ?? 0)))
+			: 0;
 		const reflectanceBytes = plainDataAccountedBytes(reflectance);
 		const receiverBytes = payload.mesh.estimatedBytes;
 		const wrapperBytes = plainDataAccountedBytes(payload.bindings);
 		return {
-			bytes: receiverBytes + wrapperBytes + fieldBytes + readbackBytes + reflectanceBytes,
+			bytes:
+				receiverBytes +
+				wrapperBytes +
+				Math.max(0, fieldBytes - sharedRetainedBytes) +
+				readbackBytes +
+				reflectanceBytes,
 			reflectance,
 		};
 	}

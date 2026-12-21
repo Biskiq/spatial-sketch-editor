@@ -12,6 +12,7 @@
 import { createDiffuseHost } from '../diffuse/host';
 import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
 import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
+import { createCausticRelightableStore } from '../g4/relightable-store';
 import {
 	createCausticGenerationStore,
 	type CausticGenerationEvent,
@@ -130,6 +131,8 @@ export function createSceneHost(
 		}
 	};
 	const diffuse = createDiffuseHost(scene);
+	/** WS4b: worker-owned relightable retention integrated with `capacity`. */
+	const relightStore = createCausticRelightableStore(capacity);
 	/** Last caustic generation delivered by token id, for cancelled-delivery cleanup. */
 	const deliveredGenerations = new Map<number, string>();
 	const generations = createCausticGenerationStore((event) => {
@@ -137,6 +140,8 @@ export function createSceneHost(
 			for (const [tokenId, generationId] of deliveredGenerations) {
 				if (generationId === event.generationId) deliveredGenerations.delete(tokenId);
 			}
+			// WS4b: release an old retained entry once its last generation goes.
+			relightStore.detachGeneration(event.generationId);
 		}
 		observers.onCausticGeneration?.(event);
 	});
@@ -235,6 +240,8 @@ export function createSceneHost(
 		// every earlier resident generation is invalidated immediately.
 		releaseReceiverGeometry(scene);
 		generations.releaseAll('snapshot-installed');
+		// Every retained relight entry belongs to the previous snapshot epoch.
+		relightStore.releaseAll();
 		diffuse.installed(result.bounds);
 		return { detail: result };
 	}
@@ -370,7 +377,7 @@ export function createSceneHost(
 					epoch,
 					job,
 					() => token.stopped || context.signal.aborted,
-					{ capacity },
+					{ capacity, relightable: relightStore },
 				);
 			} catch (error) {
 				// A producer fault is reported as failed, never light: the controller
@@ -444,6 +451,11 @@ export function createSceneHost(
 					return;
 				}
 				const descriptor = installed.descriptor;
+				// Attach the live generation to the retained entry (shares the charged
+				// per-source arrays; the entry cannot be evicted until it releases).
+				const retentionId = produced.candidate.retentionId;
+				if (retentionId !== undefined)
+					relightStore.attachGeneration(retentionId, descriptor.generationId);
 				if (context.signal.aborted || token.stopped || !scene.current(epoch)) {
 					generations.release(descriptor.generationId, 'delivery-obsolete');
 					return;
@@ -557,6 +569,7 @@ export function createSceneHost(
 				dispose() {
 					releaseReceiverGeometry(scene);
 					generations.dispose();
+					relightStore.releaseAll();
 					externalCanvasLease?.release();
 					externalCanvasLease = null;
 					host.dispose();
@@ -566,6 +579,7 @@ export function createSceneHost(
 		scene,
 		generations,
 		capacity,
+		relightStore,
 		/** In-process read of the same status the `g4-caustic-status` recipe serves. */
 		causticStatus,
 	} as const;
@@ -580,6 +594,7 @@ export function serveSceneHost(port: BoundedWorkerHostPort, observers: SceneHost
 		dispose() {
 			releaseReceiverGeometry(sceneHost.scene);
 			sceneHost.generations.dispose();
+			sceneHost.relightStore.releaseAll();
 			served.dispose();
 		},
 	};
