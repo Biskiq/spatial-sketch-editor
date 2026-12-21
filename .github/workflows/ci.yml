@@ -104,7 +104,7 @@ jobs:
         run: npm run lint:ci
       - name: Documentation references
         run: npm run check:docs
-      - name: Harness classifier tests
+      - name: Harness tests
         run: npm run test:harness
       - name: Typechecks
         run: |
@@ -192,7 +192,7 @@ jobs:
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - name: Require the Linux x64 lane
         run: |
-          node -e "if(process.platform!=='linux'||process.arch!=='x64')process.exit(1);console.log('runner',process.platform,process.arch,process.version)"
+          node -e "if(process.platform!=='linux'||process.arch!=='x64')process.exit(1);console.log('runner',process.platform,process.arch,process.version,'cpus',require('node:os').availableParallelism(),'cpu',require('node:os').cpus()[0].model,'memGiB',Math.round(require('node:os').totalmem()/2**30))"
       - run: npm run test:fast -- --shard=${{ matrix.shard }}/2
 
   heavy:

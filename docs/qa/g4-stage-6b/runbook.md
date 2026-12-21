@@ -58,6 +58,11 @@ and 24/32/64 GiB hosts. The manual `mounted.mjs` runner also refuses non-floor h
 `G4_6B_ALLOW_ABOVE_FLOOR=1` is set. That override is for a diagnostic run only: its report is
 tagged `above-floor-or-unsupported` and cannot pass the floor hardware-tier gate.
 
+## Focused runs
+
+To run one witness or a workstream lane, or to reuse unchanged evidence, see
+[qualification execution](../qei/README.md). The one-command run below is the full journey.
+
 ## One-command run
 
 From the repo root:
