@@ -1,0 +1,1411 @@
+{
+  "stage": "6b",
+  "workstream": "WS4b",
+  "date": "2026-12-21",
+  "route": "production producer on real V1 mirror fixtures (studio-no-d1 and d1-coupled) and production worker host (createSceneHost, optical client, caustic controller, publication binding)",
+  "evidenceClass": {
+    "measured": "All rows are runtime measurements from this in-process Node run.",
+    "analytical": "Arithmetic recombination and gain-scaled moment equations are exact identities.",
+    "provisional": "Capacity thresholds use the modeled ledger bytes and synthetic pressure; no physical M2 hardware-ceiling calibration is claimed.",
+    "unexecuted": "Booted-browser WebGPU publication, physical footprint/vmmap, GC pauses and paired quiet-session latency are not measured here (WS5/WS7)."
+  },
+  "environment": {
+    "node": "v26.7.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "totalMemoryBytes": 17179869184
+  },
+  "contract": {
+    "retentionForm": "top-K per-source unprojected linear valuesBase entries referenced from the captured field plus one folded residual sum bucket; per-source domain-integral flux and full covariance moment summaries; frozen reconstruction report",
+    "transportKeyVersion": "g4-relightable-transport/v2",
+    "transportKey": "epoch, receiver geometry key, route, shading digest, fog digest, sky weather digest, replicates, max bounces, top-K, sorted source kind/signature descriptors (radiometry excluded)",
+    "rootsRule": "rootsPerReplicate is a minimum-quality request: a retained entry with roots >= request is reused; a higher request misses with insufficient-retained-roots",
+    "defaultTopK": 4,
+    "chromaRelativeTolerance": 0.000001,
+    "owner": "g4-relightable-retention",
+    "residencyClass": "reproducible-cache",
+    "zeroRadiometryRule": "gain 0 hides a retained channel; zero-to-positive re-enables it from the same retained entry",
+    "residualRule": "a residual-bucket source has no retained channel and any gain edit (including zero) replays transport"
+  },
+  "summary": {
+    "equivalenceExactMaxRelativeError": 0,
+    "equivalenceVariabilityMaxRelativeError": 1.172119325557045e-16,
+    "equivalenceMeanFluxZ": 1.894,
+    "equivalenceFieldFluxWithinFourSe": true,
+    "equivalenceIncidentFluxWithinFourSe": true,
+    "sourceCountRows": 5,
+    "sourceCountRetainedBytesRange": [
+      43319,
+      181971
+    ],
+    "sourceCountGainLatencyRangeMs": [
+      1.931,
+      4.107
+    ],
+    "topKRows": 4,
+    "topKRetainedBytesByK": {
+      "1": 61171,
+      "2": 98723,
+      "4": 173923,
+      "8": 313787
+    },
+    "capacityLadderOutcomes": [
+      {
+        "fraction": 0.75,
+        "retentionOutcome": "retention-refused",
+        "gainMode": "traced",
+        "gainMissReason": "transport-key-miss",
+        "evicted": false,
+        "postEvictionMissReason": null
+      },
+      {
+        "fraction": 0.95,
+        "retentionOutcome": "retention-refused",
+        "gainMode": "traced",
+        "gainMissReason": "transport-key-miss",
+        "evicted": false,
+        "postEvictionMissReason": null
+      },
+      {
+        "fraction": 1,
+        "retentionOutcome": "retained",
+        "gainMode": "recombined",
+        "gainMissReason": null,
+        "evicted": true,
+        "postEvictionMissReason": "transport-key-miss"
+      },
+      {
+        "fraction": 1.02,
+        "retentionOutcome": "retained",
+        "gainMode": "recombined",
+        "gainMissReason": null,
+        "evicted": true,
+        "postEvictionMissReason": "transport-key-miss"
+      },
+      {
+        "fraction": 1.5,
+        "retentionOutcome": "retained",
+        "gainMode": "recombined",
+        "gainMissReason": null,
+        "evicted": true,
+        "postEvictionMissReason": "transport-key-miss"
+      }
+    ],
+    "capacityLadderProductionRefusal": {
+      "baseOutcome": "retention-refused",
+      "baseMode": "traced",
+      "baseLabels": [
+        "explicit-diffuse-route",
+        "receiver-coarsened",
+        "reconstruction-identity-fallback",
+        "relative-rgb-ledger",
+        "relight-replay",
+        "relight-retention-capacity-admission-refused",
+        "studio-no-d1"
+      ],
+      "baseTraceMs": 132.1,
+      "capacityRefusals": 1,
+      "postReleaseMode": "traced",
+      "postReleaseMissReason": "transport-key-miss",
+      "postReleaseOutcome": "retained",
+      "postReleaseRootsForwarded": 512,
+      "postReleaseTraceMs": 132.3
+    },
+    "latencyPairs": 3,
+    "fullRecomputeMedianMs": 1084,
+    "gainRelightMedianMs": 6.529,
+    "medianSpeedup": 166,
+    "workerRetainedEntriesAfterEdits": 1,
+    "workerRetainedHits": 3,
+    "ghostFrames": 0,
+    "progressiveGainMode": "recombined",
+    "progressiveGainZeroTraces": true,
+    "progressiveGainRetainedHits": 2,
+    "coupledGainMode": "recombined",
+    "coupledGainForwardSkipped": true,
+    "fallbackScenarios": [
+      {
+        "scenario": "chromaticity-change",
+        "mode": "traced",
+        "missReason": "chromaticity-changed",
+        "forwardSkipped": false
+      },
+      {
+        "scenario": "source-set-addition",
+        "mode": "traced",
+        "missReason": "transport-key-miss",
+        "forwardSkipped": false
+      },
+      {
+        "scenario": "shading-change",
+        "mode": "traced",
+        "missReason": "transport-key-miss",
+        "forwardSkipped": false
+      }
+    ]
+  },
+  "journeys": {
+    "equivalence": {
+      "budget": {
+        "replicates": 4,
+        "rootsPerReplicate": 512,
+        "cellSizeM": 0.25,
+        "maxLeaves": 512,
+        "relightTopK": 4
+      },
+      "baseRetention": {
+        "mode": "traced",
+        "outcome": "retained",
+        "forwardSkipped": false,
+        "missReason": "transport-key-miss",
+        "topK": 4,
+        "retainedChannels": [
+          "sun",
+          "moon"
+        ],
+        "residualSources": [],
+        "retainedRootsPerReplicate": 512,
+        "retainedBytes": 82403,
+        "retainedFieldBytes": 75827,
+        "retainedMomentBytes": 1448,
+        "recomputeCostMs": 887.4,
+        "rootsForwarded": 4096,
+        "phasesMs": {
+          "total": 940.2,
+          "forward": 823.1,
+          "reconstruction": 64.32,
+          "relight": 0,
+          "readback": 0.5087
+        },
+        "memory": {
+          "retainedChannels": 2,
+          "retainedEntryBytes": 82403,
+          "retainedFieldSharedBytes": 75827,
+          "retainedResidualSources": 0,
+          "relightForwardSkipped": false,
+          "relightRecombinedCells": 0,
+          "fieldBytes": 31680
+        },
+        "labels": [
+          "explicit-diffuse-route",
+          "receiver-coarsened",
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "relight-replay",
+          "relight-retained",
+          "studio-no-d1"
+        ]
+      },
+      "gainRelight": {
+        "mode": "recombined",
+        "outcome": "recombined",
+        "forwardSkipped": true,
+        "missReason": null,
+        "topK": 4,
+        "retainedChannels": [
+          "sun",
+          "moon"
+        ],
+        "residualSources": [],
+        "retainedRootsPerReplicate": 512,
+        "retainedBytes": 82403,
+        "retainedFieldBytes": 75827,
+        "retainedMomentBytes": 1448,
+        "recomputeCostMs": 887.4,
+        "rootsForwarded": 0,
+        "phasesMs": {
+          "total": 3.375,
+          "forward": 0,
+          "reconstruction": 0,
+          "relight": 0.8473,
+          "readback": 0.19
+        },
+        "memory": {
+          "retainedChannels": 2,
+          "retainedEntryBytes": 82403,
+          "retainedFieldSharedBytes": 75827,
+          "retainedResidualSources": 0,
+          "relightForwardSkipped": true,
+          "relightRecombinedCells": 132,
+          "fieldBytes": 31680
+        },
+        "labels": [
+          "explicit-diffuse-route",
+          "receiver-coarsened",
+          "relight-reused",
+          "studio-no-d1"
+        ]
+      },
+      "exactArithmetic": {
+        "maxAbsError": 0,
+        "maxRelativeError": 0,
+        "variabilityMaxRelativeError": 1.172119325557045e-16
+      },
+      "statisticsRecomputed": true,
+      "coldRetrace": {
+        "wallMs": 959.7,
+        "rootsForwarded": 4096,
+        "forwardMs": 875.4,
+        "reconstructionMs": 60.87,
+        "meanFlux": 11.0768,
+        "meanFluxRelativeSe": 0.105114
+      },
+      "relit": {
+        "meanFlux": 8.23347,
+        "meanFluxRelativeSe": 0.115042
+      },
+      "combinedSe": 1.50094,
+      "meanFluxZ": 1.894,
+      "meanFluxWithinFourSe": true,
+      "perSource": [
+        {
+          "sourceId": "sun",
+          "relitFlux": 4.85756,
+          "coldFlux": 6.99015,
+          "relitStandardError": 0.935392,
+          "coldStandardError": 1.0837,
+          "z": 1.49
+        },
+        {
+          "sourceId": "moon",
+          "relitFlux": 3.37591,
+          "coldFlux": 4.08663,
+          "relitStandardError": 0.14905,
+          "coldStandardError": 0.425717,
+          "z": 1.576
+        }
+      ],
+      "fieldLuminanceFlux": {
+        "relit": 8.23347,
+        "cold": 11.0768,
+        "difference": 2.8433,
+        "withinFourSe": true
+      },
+      "incidentPatchLuminance": {
+        "relit": 32.9339,
+        "cold": 44.3071,
+        "difference": 11.3732,
+        "relativeDifference": 0.294486,
+        "relativeZ": 1.894,
+        "withinFourSe": true
+      },
+      "statisticalMethod": "Independent full traces use fresh source-key seeds; integrated flux and field luminance flux are bounded absolutely by 4 × sqrt(SE_relit² + SE_cold²). Per-cell differences are not treated as independent or exact. Patch-projected incident luminance is a correlated functional of the same samples; it is compared with the same relative 4-SE envelope and is not an independent interval."
+    },
+    "coupledJourney": {
+      "base": {
+        "mode": "traced",
+        "outcome": "retained",
+        "forwardSkipped": false,
+        "missReason": "transport-key-miss",
+        "topK": 4,
+        "retainedChannels": [
+          "sun",
+          "moon"
+        ],
+        "residualSources": [],
+        "retainedRootsPerReplicate": 128,
+        "retainedBytes": 82211,
+        "retainedFieldBytes": 75635,
+        "retainedMomentBytes": 1448,
+        "recomputeCostMs": 125.7,
+        "rootsForwarded": 512,
+        "phasesMs": {
+          "total": 235.8,
+          "forward": 101.5,
+          "reconstruction": 24.14,
+          "relight": 0,
+          "readback": 13.96
+        },
+        "memory": {
+          "retainedChannels": 2,
+          "retainedEntryBytes": 82211,
+          "retainedFieldSharedBytes": 75635,
+          "retainedResidualSources": 0,
+          "relightForwardSkipped": false,
+          "relightRecombinedCells": 0,
+          "fieldBytes": 31680
+        },
+        "labels": [
+          "receiver-coarsened",
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "relight-replay",
+          "relight-retained"
+        ]
+      },
+      "gain": {
+        "mode": "recombined",
+        "outcome": "recombined",
+        "forwardSkipped": true,
+        "missReason": null,
+        "topK": 4,
+        "retainedChannels": [
+          "sun",
+          "moon"
+        ],
+        "residualSources": [],
+        "retainedRootsPerReplicate": 128,
+        "retainedBytes": 82211,
+        "retainedFieldBytes": 75635,
+        "retainedMomentBytes": 1448,
+        "recomputeCostMs": 125.7,
+        "rootsForwarded": 0,
+        "phasesMs": {
+          "total": 59.69,
+          "forward": 0,
+          "reconstruction": 0,
+          "relight": 0.3609,
+          "readback": 5.244
+        },
+        "memory": {
+          "retainedChannels": 2,
+          "retainedEntryBytes": 82211,
+          "retainedFieldSharedBytes": 75635,
+          "retainedResidualSources": 0,
+          "relightForwardSkipped": true,
+          "relightRecombinedCells": 132,
+          "fieldBytes": 31680
+        },
+        "labels": [
+          "receiver-coarsened",
+          "relight-reused"
+        ]
+      },
+      "baseMs": 235.9,
+      "gainMs": 59.76,
+      "arithmeticMaxRelativeError": 0,
+      "d1Certificate": {
+        "kind": "d1-physical",
+        "residual": 0,
+        "bound": 0,
+        "contraction": 0.04097116843702575,
+        "status": "converged",
+        "quality": "qualified"
+      },
+      "causticStatus": "qualified",
+      "storeStats": {
+        "entries": 1,
+        "currentKeyFingerprint": "0377635ac432088e",
+        "activeEntryId": "relight:1",
+        "retainedBytes": 82211,
+        "hits": 1,
+        "misses": 1,
+        "stores": 1,
+        "evictions": 0,
+        "capacityRefusals": 0,
+        "invalidations": 0,
+        "releases": 0,
+        "lastMissReason": "transport-key-miss",
+        "lastGainClassification": [
+          [
+            "sun",
+            1.5
+          ],
+          [
+            "moon",
+            1
+          ]
+        ]
+      }
+    },
+    "sourceCountCurve": [
+      {
+        "sources": 1,
+        "retainedChannels": 1,
+        "residualSources": 0,
+        "baseTraceMs": 84.6,
+        "baseForwardMs": 47.51,
+        "baseReconstructionMs": 17.37,
+        "gainRelightMs": 1.97,
+        "gainRelightPhaseMs": 0.2475,
+        "gainReadbackMs": 0.1816,
+        "avoidedForwardMs": 47.51,
+        "retainedBytes": 43319,
+        "retainedFieldSharedBytes": 37681,
+        "retainedMomentBytes": 782,
+        "capacityOwnerBytes": 43319,
+        "capacityReproducibleBytes": 375256,
+        "capacityPeakCpuBytes": 726201,
+        "rootsForwardedOnGain": 0,
+        "forwardSkippedOnGain": true,
+        "arithmeticMaxRelativeError": 0,
+        "hits": 1,
+        "stores": 1,
+        "entries": 1,
+        "labels": [
+          "explicit-diffuse-route",
+          "receiver-coarsened",
+          "relight-reused",
+          "studio-no-d1"
+        ]
+      },
+      {
+        "sources": 2,
+        "retainedChannels": 2,
+        "residualSources": 0,
+        "baseTraceMs": 136.7,
+        "baseForwardMs": 94.96,
+        "baseReconstructionMs": 22.34,
+        "gainRelightMs": 1.931,
+        "gainRelightPhaseMs": 0.3032,
+        "gainReadbackMs": 0.1597,
+        "avoidedForwardMs": 94.96,
+        "retainedBytes": 82115,
+        "retainedFieldSharedBytes": 75539,
+        "retainedMomentBytes": 1448,
+        "capacityOwnerBytes": 82115,
+        "capacityReproducibleBytes": 414052,
+        "capacityPeakCpuBytes": 777669,
+        "rootsForwardedOnGain": 0,
+        "forwardSkippedOnGain": true,
+        "arithmeticMaxRelativeError": 0,
+        "hits": 1,
+        "stores": 1,
+        "entries": 1,
+        "labels": [
+          "explicit-diffuse-route",
+          "receiver-coarsened",
+          "relight-reused",
+          "studio-no-d1"
+        ]
+      },
+      {
+        "sources": 4,
+        "retainedChannels": 4,
+        "residualSources": 0,
+        "baseTraceMs": 251.9,
+        "baseForwardMs": 186.1,
+        "baseReconstructionMs": 39.2,
+        "gainRelightMs": 4.107,
+        "gainRelightPhaseMs": 0.4692,
+        "gainReadbackMs": 0.1111,
+        "avoidedForwardMs": 186.1,
+        "retainedBytes": 159147,
+        "retainedFieldSharedBytes": 150687,
+        "retainedMomentBytes": 2788,
+        "capacityOwnerBytes": 159147,
+        "capacityReproducibleBytes": 491084,
+        "capacityPeakCpuBytes": 880045,
+        "rootsForwardedOnGain": 0,
+        "forwardSkippedOnGain": true,
+        "arithmeticMaxRelativeError": 0,
+        "hits": 1,
+        "stores": 1,
+        "entries": 1,
+        "labels": [
+          "explicit-diffuse-route",
+          "receiver-coarsened",
+          "relight-reused",
+          "studio-no-d1"
+        ]
+      },
+      {
+        "sources": 8,
+        "retainedChannels": 4,
+        "residualSources": 4,
+        "baseTraceMs": 481.4,
+        "baseForwardMs": 391.5,
+        "baseReconstructionMs": 72.32,
+        "gainRelightMs": 2.554,
+        "gainRelightPhaseMs": 0.5701,
+        "gainReadbackMs": 0.2408,
+        "avoidedForwardMs": 391.5,
+        "retainedBytes": 174403,
+        "retainedFieldSharedBytes": 151171,
+        "retainedMomentBytes": 5468,
+        "capacityOwnerBytes": 174403,
+        "capacityReproducibleBytes": 506340,
+        "capacityPeakCpuBytes": 895301,
+        "rootsForwardedOnGain": 0,
+        "forwardSkippedOnGain": true,
+        "arithmeticMaxRelativeError": 3.971502472280251e-16,
+        "hits": 1,
+        "stores": 1,
+        "entries": 1,
+        "labels": [
+          "explicit-diffuse-route",
+          "receiver-coarsened",
+          "relight-residual-bucket",
+          "relight-reused",
+          "studio-no-d1"
+        ]
+      },
+      {
+        "sources": 16,
+        "retainedChannels": 4,
+        "residualSources": 12,
+        "baseTraceMs": 1000,
+        "baseForwardMs": 816.5,
+        "baseReconstructionMs": 160.3,
+        "gainRelightMs": 2.935,
+        "gainRelightPhaseMs": 0.7509,
+        "gainReadbackMs": 0.1275,
+        "avoidedForwardMs": 816.5,
+        "retainedBytes": 181971,
+        "retainedFieldSharedBytes": 150783,
+        "retainedMomentBytes": 10828,
+        "capacityOwnerBytes": 181971,
+        "capacityReproducibleBytes": 513908,
+        "capacityPeakCpuBytes": 902869,
+        "rootsForwardedOnGain": 0,
+        "forwardSkippedOnGain": true,
+        "arithmeticMaxRelativeError": 1.8726933452183293e-16,
+        "hits": 1,
+        "stores": 1,
+        "entries": 1,
+        "labels": [
+          "explicit-diffuse-route",
+          "receiver-coarsened",
+          "relight-residual-bucket",
+          "relight-reused",
+          "studio-no-d1"
+        ]
+      }
+    ],
+    "topKCurve": [
+      {
+        "topK": 1,
+        "sources": 8,
+        "retainedChannels": 1,
+        "residualSources": 7,
+        "retainedBytes": 61171,
+        "retainedFieldSharedBytes": 37777,
+        "retainedMomentBytes": 5468,
+        "baseTraceMs": 497.9,
+        "gainRelightMs": 3.311,
+        "forwardSkipped": true,
+        "rootsForwarded": 0,
+        "arithmeticMaxRelativeError": 1.1379728738406939e-16,
+        "residualGainReplay": {
+          "source": "moon",
+          "mode": "traced",
+          "outcome": "retained",
+          "missReason": "residual-source-gain-edit",
+          "forwardSkipped": false,
+          "rootsForwarded": 2048,
+          "replayMs": 459.4,
+          "labels": [
+            "explicit-diffuse-route",
+            "receiver-coarsened",
+            "reconstruction-identity-fallback",
+            "relative-rgb-ledger",
+            "relight-replay",
+            "relight-replay-residual-source-gain-edit",
+            "relight-residual-bucket",
+            "relight-retained",
+            "studio-no-d1"
+          ]
+        },
+        "storeStats": {
+          "entries": 1,
+          "currentKeyFingerprint": "de0ef57cb74cbed0",
+          "activeEntryId": "relight:2",
+          "retainedBytes": 61027,
+          "hits": 1,
+          "misses": 2,
+          "stores": 2,
+          "evictions": 0,
+          "capacityRefusals": 0,
+          "invalidations": 0,
+          "releases": 1,
+          "lastMissReason": "residual-source-gain-edit",
+          "lastGainClassification": [
+            [
+              "sun",
+              1
+            ],
+            [
+              "moon",
+              1
+            ],
+            [
+              "extra-01",
+              1
+            ],
+            [
+              "extra-02",
+              1
+            ],
+            [
+              "extra-03",
+              1
+            ],
+            [
+              "extra-04",
+              1
+            ],
+            [
+              "extra-05",
+              1
+            ],
+            [
+              "extra-06",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "topK": 2,
+        "sources": 8,
+        "retainedChannels": 2,
+        "residualSources": 6,
+        "retainedBytes": 98723,
+        "retainedFieldSharedBytes": 75351,
+        "retainedMomentBytes": 5468,
+        "baseTraceMs": 456.8,
+        "gainRelightMs": 3.227,
+        "forwardSkipped": true,
+        "rootsForwarded": 0,
+        "arithmeticMaxRelativeError": 9.395603139814972e-17,
+        "residualGainReplay": {
+          "source": "extra-02",
+          "mode": "traced",
+          "outcome": "retained",
+          "missReason": "residual-source-gain-edit",
+          "forwardSkipped": false,
+          "rootsForwarded": 2048,
+          "replayMs": 401.4,
+          "labels": [
+            "explicit-diffuse-route",
+            "receiver-coarsened",
+            "reconstruction-identity-fallback",
+            "relative-rgb-ledger",
+            "relight-replay",
+            "relight-replay-residual-source-gain-edit",
+            "relight-residual-bucket",
+            "relight-retained",
+            "studio-no-d1"
+          ]
+        },
+        "storeStats": {
+          "entries": 1,
+          "currentKeyFingerprint": "da89e39785597fcb",
+          "activeEntryId": "relight:2",
+          "retainedBytes": 98675,
+          "hits": 1,
+          "misses": 2,
+          "stores": 2,
+          "evictions": 0,
+          "capacityRefusals": 0,
+          "invalidations": 0,
+          "releases": 1,
+          "lastMissReason": "residual-source-gain-edit",
+          "lastGainClassification": [
+            [
+              "sun",
+              1
+            ],
+            [
+              "moon",
+              1
+            ],
+            [
+              "extra-01",
+              1
+            ],
+            [
+              "extra-02",
+              1
+            ],
+            [
+              "extra-03",
+              1
+            ],
+            [
+              "extra-04",
+              1
+            ],
+            [
+              "extra-05",
+              1
+            ],
+            [
+              "extra-06",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "topK": 4,
+        "sources": 8,
+        "retainedChannels": 4,
+        "residualSources": 4,
+        "retainedBytes": 173923,
+        "retainedFieldSharedBytes": 150783,
+        "retainedMomentBytes": 5468,
+        "baseTraceMs": 432.7,
+        "gainRelightMs": 2.228,
+        "forwardSkipped": true,
+        "rootsForwarded": 0,
+        "arithmeticMaxRelativeError": 1.8199441661690702e-16,
+        "residualGainReplay": {
+          "source": "extra-06",
+          "mode": "traced",
+          "outcome": "retained",
+          "missReason": "residual-source-gain-edit",
+          "forwardSkipped": false,
+          "rootsForwarded": 2048,
+          "replayMs": 559.4,
+          "labels": [
+            "explicit-diffuse-route",
+            "receiver-coarsened",
+            "reconstruction-identity-fallback",
+            "relative-rgb-ledger",
+            "relight-replay",
+            "relight-replay-residual-source-gain-edit",
+            "relight-residual-bucket",
+            "relight-retained",
+            "studio-no-d1"
+          ]
+        },
+        "storeStats": {
+          "entries": 1,
+          "currentKeyFingerprint": "64beee21cb6ffdbd",
+          "activeEntryId": "relight:2",
+          "retainedBytes": 174355,
+          "hits": 1,
+          "misses": 2,
+          "stores": 2,
+          "evictions": 0,
+          "capacityRefusals": 0,
+          "invalidations": 0,
+          "releases": 1,
+          "lastMissReason": "residual-source-gain-edit",
+          "lastGainClassification": [
+            [
+              "sun",
+              1
+            ],
+            [
+              "moon",
+              1
+            ],
+            [
+              "extra-01",
+              1
+            ],
+            [
+              "extra-02",
+              1
+            ],
+            [
+              "extra-03",
+              1
+            ],
+            [
+              "extra-04",
+              1
+            ],
+            [
+              "extra-05",
+              1
+            ],
+            [
+              "extra-06",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "topK": 8,
+        "sources": 8,
+        "retainedChannels": 8,
+        "residualSources": 0,
+        "retainedBytes": 313787,
+        "retainedFieldSharedBytes": 301559,
+        "retainedMomentBytes": 5468,
+        "baseTraceMs": 468.2,
+        "gainRelightMs": 2.012,
+        "forwardSkipped": true,
+        "rootsForwarded": 0,
+        "arithmeticMaxRelativeError": 0,
+        "residualGainReplay": null,
+        "storeStats": {
+          "entries": 1,
+          "currentKeyFingerprint": "e4543e8d03c825f1",
+          "activeEntryId": "relight:1",
+          "retainedBytes": 313787,
+          "hits": 1,
+          "misses": 1,
+          "stores": 1,
+          "evictions": 0,
+          "capacityRefusals": 0,
+          "invalidations": 0,
+          "releases": 0,
+          "lastMissReason": "transport-key-miss",
+          "lastGainClassification": [
+            [
+              "sun",
+              1.5
+            ],
+            [
+              "moon",
+              1
+            ],
+            [
+              "extra-01",
+              1
+            ],
+            [
+              "extra-02",
+              1
+            ],
+            [
+              "extra-03",
+              1
+            ],
+            [
+              "extra-04",
+              1
+            ],
+            [
+              "extra-05",
+              1
+            ],
+            [
+              "extra-06",
+              1
+            ]
+          ]
+        }
+      }
+    ],
+    "capacityLadder": {
+      "pilot": {
+        "entryBytes": 80894,
+        "productionReportedEntryBytes": 81827,
+        "fieldSharedBytes": 75251,
+        "geometryBytes": 331937,
+        "baseTraceMs": 126.4,
+        "topSource": "sun"
+      },
+      "rows": [
+        {
+          "fractionOfEntryCapacity": 0.75,
+          "entryBytes": 80894,
+          "capacityCpuBytes": 60671,
+          "baseRetentionOutcome": "retention-refused",
+          "baseMissReason": "capacity-admission-refused",
+          "baseRetainedBytes": 0,
+          "baseCapacityRefusals": 1,
+          "gainMode": "traced",
+          "gainOutcome": "retained",
+          "gainMissReason": "transport-key-miss",
+          "gainForwardSkipped": false,
+          "gainRootsForwarded": null,
+          "capacityOwnerBytes": 0,
+          "hit": null,
+          "evictionAndFallback": null
+        },
+        {
+          "fractionOfEntryCapacity": 0.95,
+          "entryBytes": 80894,
+          "capacityCpuBytes": 76850,
+          "baseRetentionOutcome": "retention-refused",
+          "baseMissReason": "capacity-admission-refused",
+          "baseRetainedBytes": 0,
+          "baseCapacityRefusals": 1,
+          "gainMode": "traced",
+          "gainOutcome": "retained",
+          "gainMissReason": "transport-key-miss",
+          "gainForwardSkipped": false,
+          "gainRootsForwarded": null,
+          "capacityOwnerBytes": 0,
+          "hit": null,
+          "evictionAndFallback": null
+        },
+        {
+          "fractionOfEntryCapacity": 1,
+          "entryBytes": 80894,
+          "capacityCpuBytes": 80894,
+          "baseRetentionOutcome": "retained",
+          "baseMissReason": null,
+          "baseRetainedBytes": 80894,
+          "baseCapacityRefusals": 0,
+          "gainMode": "recombined",
+          "gainOutcome": "recombined",
+          "gainMissReason": null,
+          "gainForwardSkipped": true,
+          "gainRootsForwarded": 0,
+          "capacityOwnerBytes": 80894,
+          "hit": {
+            "entryId": "relight:1",
+            "gains": {
+              "sun": 1.5,
+              "moon": 1
+            },
+            "ownerBytesAfterAdmission": 80894
+          },
+          "evictionAndFallback": {
+            "pressureEvictedCount": 1,
+            "pressureEvicted": [
+              "g4-relightable-retention:relight:1"
+            ],
+            "entriesAfterPressure": 0,
+            "postEvictionMissReason": "transport-key-miss"
+          }
+        },
+        {
+          "fractionOfEntryCapacity": 1.02,
+          "entryBytes": 80894,
+          "capacityCpuBytes": 82512,
+          "baseRetentionOutcome": "retained",
+          "baseMissReason": null,
+          "baseRetainedBytes": 80894,
+          "baseCapacityRefusals": 0,
+          "gainMode": "recombined",
+          "gainOutcome": "recombined",
+          "gainMissReason": null,
+          "gainForwardSkipped": true,
+          "gainRootsForwarded": 0,
+          "capacityOwnerBytes": 80894,
+          "hit": {
+            "entryId": "relight:1",
+            "gains": {
+              "sun": 1.5,
+              "moon": 1
+            },
+            "ownerBytesAfterAdmission": 80894
+          },
+          "evictionAndFallback": {
+            "pressureEvictedCount": 1,
+            "pressureEvicted": [
+              "g4-relightable-retention:relight:1"
+            ],
+            "entriesAfterPressure": 0,
+            "postEvictionMissReason": "transport-key-miss"
+          }
+        },
+        {
+          "fractionOfEntryCapacity": 1.5,
+          "entryBytes": 80894,
+          "capacityCpuBytes": 121341,
+          "baseRetentionOutcome": "retained",
+          "baseMissReason": null,
+          "baseRetainedBytes": 80894,
+          "baseCapacityRefusals": 0,
+          "gainMode": "recombined",
+          "gainOutcome": "recombined",
+          "gainMissReason": null,
+          "gainForwardSkipped": true,
+          "gainRootsForwarded": 0,
+          "capacityOwnerBytes": 80894,
+          "hit": {
+            "entryId": "relight:1",
+            "gains": {
+              "sun": 1.5,
+              "moon": 1
+            },
+            "ownerBytesAfterAdmission": 80894
+          },
+          "evictionAndFallback": {
+            "pressureEvictedCount": 1,
+            "pressureEvicted": [
+              "g4-relightable-retention:relight:1"
+            ],
+            "entriesAfterPressure": 0,
+            "postEvictionMissReason": "transport-key-miss"
+          }
+        }
+      ],
+      "productionRefusal": {
+        "baseOutcome": "retention-refused",
+        "baseMode": "traced",
+        "baseLabels": [
+          "explicit-diffuse-route",
+          "receiver-coarsened",
+          "reconstruction-identity-fallback",
+          "relative-rgb-ledger",
+          "relight-replay",
+          "relight-retention-capacity-admission-refused",
+          "studio-no-d1"
+        ],
+        "baseTraceMs": 132.1,
+        "capacityRefusals": 1,
+        "postReleaseMode": "traced",
+        "postReleaseMissReason": "transport-key-miss",
+        "postReleaseOutcome": "retained",
+        "postReleaseRootsForwarded": 512,
+        "postReleaseTraceMs": 132.3
+      },
+      "note": "Retention-store capacity ladder over production retain/acquire/eviction with a real production field and simulated pressure (C33); not a physical ceiling calibration."
+    },
+    "progressiveJourney": {
+      "budget": {
+        "replicates": 4,
+        "rootsPerReplicate": 1024,
+        "cellSizeM": 0.25
+      },
+      "stages": [
+        128,
+        1024
+      ],
+      "base": {
+        "rootsForwarded": 8192,
+        "retainedEntryId": "relight:2",
+        "retainedRootsPerReplicate": 1024,
+        "stores": 2
+      },
+      "gain": {
+        "mode": "recombined",
+        "outcome": "recombined",
+        "forwardSkipped": true,
+        "rootsForwarded": 0,
+        "retainedEntryId": "relight:2",
+        "retainedRootsPerReplicate": 1024,
+        "variabilityRootsPerReplicate": 1024,
+        "gains": {
+          "sun": 1,
+          "moon": 2
+        },
+        "labels": [
+          "explicit-diffuse-route",
+          "receiver-coarsened",
+          "relight-reused",
+          "studio-no-d1"
+        ]
+      },
+      "workerRelightStats": {
+        "entries": 1,
+        "currentKeyFingerprint": "76f418bac3519f16",
+        "activeEntryId": "relight:2",
+        "retainedBytes": 82787,
+        "hits": 2,
+        "misses": 2,
+        "stores": 2,
+        "evictions": 0,
+        "capacityRefusals": 0,
+        "invalidations": 0,
+        "releases": 1,
+        "lastMissReason": "insufficient-retained-roots",
+        "lastGainClassification": [
+          [
+            "sun",
+            1
+          ],
+          [
+            "moon",
+            2
+          ]
+        ]
+      },
+      "note": "A progressive stage requesting fewer roots than the settled entry reuses it (roots are a minimum-quality request); both gain-edit stages hit the same retained entry without retracing."
+    },
+    "latencyCompare": {
+      "budget": {
+        "replicates": 4,
+        "rootsPerReplicate": 512,
+        "cellSizeM": 0.25
+      },
+      "baseMs": 1128,
+      "baseReportMs": 1125,
+      "rows": [
+        {
+          "pair": 0,
+          "fullRecompute": {
+            "edit": "shading-roughness@0.04",
+            "mode": "traced",
+            "missReason": "transport-key-miss",
+            "forwardSkipped": false,
+            "wallMs": 1084,
+            "reportTotalMs": 1081,
+            "forwardMs": 1030,
+            "reconstructionMs": 48.23,
+            "rootsForwarded": 4096,
+            "retainedBytes": 82691
+          },
+          "gainRelight": {
+            "edit": "moon-gain@1.6",
+            "mode": "recombined",
+            "outcome": "recombined",
+            "missReason": null,
+            "forwardSkipped": true,
+            "wallMs": 6.704,
+            "reportTotalMs": 2.981,
+            "relightPhaseMs": 0.8941,
+            "readbackMs": 0.6471,
+            "rootsForwarded": 0,
+            "retainedEntryId": "relight:2",
+            "retainedBytes": 82691,
+            "gains": {
+              "sun": 1,
+              "moon": 0.64
+            }
+          },
+          "speedupWall": 161.6
+        },
+        {
+          "pair": 1,
+          "fullRecompute": {
+            "edit": "shading-roughness@0.08",
+            "mode": "traced",
+            "missReason": "transport-key-miss",
+            "forwardSkipped": false,
+            "wallMs": 1096,
+            "reportTotalMs": 1092,
+            "forwardMs": 1035,
+            "reconstructionMs": 54.48,
+            "rootsForwarded": 4096,
+            "retainedBytes": 83123
+          },
+          "gainRelight": {
+            "edit": "moon-gain@2.2",
+            "mode": "recombined",
+            "outcome": "recombined",
+            "missReason": null,
+            "forwardSkipped": true,
+            "wallMs": 6.529,
+            "reportTotalMs": 2.196,
+            "relightPhaseMs": 0.3846,
+            "readbackMs": 0.1059,
+            "rootsForwarded": 0,
+            "retainedEntryId": "relight:3",
+            "retainedBytes": 83123,
+            "gains": {
+              "sun": 1,
+              "moon": 1.375
+            }
+          },
+          "speedupWall": 167.9
+        },
+        {
+          "pair": 2,
+          "fullRecompute": {
+            "edit": "shading-roughness@0.12",
+            "mode": "traced",
+            "missReason": "transport-key-miss",
+            "forwardSkipped": false,
+            "wallMs": 791.1,
+            "reportTotalMs": 788.3,
+            "forwardMs": 744,
+            "reconstructionMs": 41.6,
+            "rootsForwarded": 4096,
+            "retainedBytes": 82883
+          },
+          "gainRelight": {
+            "edit": "moon-gain@1.25",
+            "mode": "recombined",
+            "outcome": "recombined",
+            "missReason": null,
+            "forwardSkipped": true,
+            "wallMs": 4.75,
+            "reportTotalMs": 1.994,
+            "relightPhaseMs": 0.3197,
+            "readbackMs": 0.1061,
+            "rootsForwarded": 0,
+            "retainedEntryId": "relight:4",
+            "retainedBytes": 82883,
+            "gains": {
+              "sun": 1,
+              "moon": 0.5681818181818182
+            }
+          },
+          "speedupWall": 166.5
+        }
+      ],
+      "workerRelightStats": {
+        "entries": 1,
+        "currentKeyFingerprint": "0f91c5bc44e9cc58",
+        "activeEntryId": "relight:4",
+        "retainedBytes": 82883,
+        "hits": 3,
+        "misses": 4,
+        "stores": 4,
+        "evictions": 0,
+        "capacityRefusals": 0,
+        "invalidations": 3,
+        "releases": 3,
+        "lastMissReason": "transport-key-miss",
+        "lastGainClassification": [
+          [
+            "sun",
+            1
+          ],
+          [
+            "moon",
+            0.5681818181818182
+          ]
+        ]
+      },
+      "capacityReproducibleBytes": 411692,
+      "capacityOwnerBytes": 82883,
+      "ghostFrames": 0,
+      "note": "In-process production worker host (same production scene-host/client/controller/binding/producer); wall time includes cooperative slices and presentation, not browser worker IPC or GPU upload."
+    },
+    "fallbackScenarios": {
+      "rows": [
+        {
+          "scenario": "chromaticity-change",
+          "mode": "traced",
+          "outcome": "retained",
+          "forwardSkipped": false,
+          "missReason": "chromaticity-changed",
+          "topK": 4,
+          "retainedChannels": [
+            "sun",
+            "moon"
+          ],
+          "residualSources": [],
+          "retainedRootsPerReplicate": 128,
+          "retainedBytes": 81875,
+          "retainedFieldBytes": 75347,
+          "retainedMomentBytes": 1448,
+          "recomputeCostMs": 101.8,
+          "rootsForwarded": 512,
+          "phasesMs": {
+            "total": 106,
+            "forward": 78.33,
+            "reconstruction": 23.45,
+            "relight": 0,
+            "readback": 0.142
+          },
+          "memory": {
+            "retainedChannels": 2,
+            "retainedEntryBytes": 81875,
+            "retainedFieldSharedBytes": 75347,
+            "retainedResidualSources": 0,
+            "relightForwardSkipped": false,
+            "relightRecombinedCells": 0,
+            "fieldBytes": 31680
+          },
+          "labels": [
+            "explicit-diffuse-route",
+            "receiver-coarsened",
+            "reconstruction-identity-fallback",
+            "relative-rgb-ledger",
+            "relight-replay",
+            "relight-replay-chromaticity-changed",
+            "relight-retained",
+            "studio-no-d1"
+          ],
+          "wallMs": 106.1
+        },
+        {
+          "scenario": "source-set-addition",
+          "mode": "traced",
+          "outcome": "retained",
+          "forwardSkipped": false,
+          "missReason": "transport-key-miss",
+          "topK": 4,
+          "retainedChannels": [
+            "sun",
+            "moon",
+            "lamp"
+          ],
+          "residualSources": [],
+          "retainedRootsPerReplicate": 128,
+          "retainedBytes": 120287,
+          "retainedFieldBytes": 112821,
+          "retainedMomentBytes": 2114,
+          "recomputeCostMs": 152.7,
+          "rootsForwarded": 768,
+          "phasesMs": {
+            "total": 155.7,
+            "forward": 123.3,
+            "reconstruction": 29.38,
+            "relight": 0,
+            "readback": 0.1226
+          },
+          "memory": {
+            "retainedChannels": 3,
+            "retainedEntryBytes": 120287,
+            "retainedFieldSharedBytes": 112821,
+            "retainedResidualSources": 0,
+            "relightForwardSkipped": false,
+            "relightRecombinedCells": 0,
+            "fieldBytes": 44352
+          },
+          "labels": [
+            "explicit-diffuse-route",
+            "receiver-coarsened",
+            "reconstruction-identity-fallback",
+            "relative-rgb-ledger",
+            "relight-replay",
+            "relight-retained",
+            "studio-no-d1"
+          ],
+          "wallMs": 155.7
+        },
+        {
+          "scenario": "shading-change",
+          "mode": "traced",
+          "outcome": "retained",
+          "forwardSkipped": false,
+          "missReason": "transport-key-miss",
+          "topK": 4,
+          "retainedChannels": [
+            "sun",
+            "moon",
+            "lamp"
+          ],
+          "residualSources": [],
+          "retainedRootsPerReplicate": 128,
+          "retainedBytes": 120383,
+          "retainedFieldBytes": 112917,
+          "retainedMomentBytes": 2114,
+          "recomputeCostMs": 152.2,
+          "rootsForwarded": 768,
+          "phasesMs": {
+            "total": 154.3,
+            "forward": 124.7,
+            "reconstruction": 27.48,
+            "relight": 0,
+            "readback": 0.1191
+          },
+          "memory": {
+            "retainedChannels": 3,
+            "retainedEntryBytes": 120383,
+            "retainedFieldSharedBytes": 112917,
+            "retainedResidualSources": 0,
+            "relightForwardSkipped": false,
+            "relightRecombinedCells": 0,
+            "fieldBytes": 44352
+          },
+          "labels": [
+            "explicit-diffuse-route",
+            "receiver-coarsened",
+            "reconstruction-identity-fallback",
+            "relative-rgb-ledger",
+            "relight-replay",
+            "relight-retained",
+            "studio-no-d1"
+          ],
+          "receiverGeometryReused": true,
+          "wallMs": 154.4
+        }
+      ],
+      "storeStats": {
+        "entries": 1,
+        "currentKeyFingerprint": "8df381c0138ab8ac",
+        "activeEntryId": "relight:4",
+        "retainedBytes": 120383,
+        "hits": 0,
+        "misses": 4,
+        "stores": 4,
+        "evictions": 0,
+        "capacityRefusals": 0,
+        "invalidations": 2,
+        "releases": 3,
+        "lastMissReason": "transport-key-miss",
+        "lastGainClassification": [
+          [
+            "sun",
+            1
+          ],
+          [
+            "moon",
+            1
+          ],
+          [
+            "lamp",
+            1
+          ]
+        ]
+      }
+    }
+  },
+  "runtimeMs": 15010
+}
