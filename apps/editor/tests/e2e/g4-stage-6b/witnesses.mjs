@@ -116,9 +116,11 @@ const previewInitialPublication = {
 			const s = state();
 			return Array.isArray(s.labels) ? s.labels : [];
 		};
-		// The next gates assert that a refusal did not happen. Only a published job
-		// proves that: one that withheld earlier never reached the checked step.
+		// The refusal gates assert that something did not happen. Only a finished,
+		// published job proves that: one that withheld earlier never reached the
+		// step, and one still refining can be refused at its final commit.
 		const absent = (s, refused) => {
+			if (!refused && s.running !== false) need(null, 'Preview job had not finished');
 			if (!refused && s.lastStatus !== 'published') {
 				need(null, `Preview job withheld before this step (reason=${s.lastReason})`);
 			}
@@ -135,7 +137,7 @@ const previewInitialPublication = {
 			const s = state();
 			return [
 				s.lastStatus === 'published' && s.running === false && (s.published ?? 0) >= 1,
-				`Preview initial G4 job publishes (status=${s.lastStatus}, reason=${s.lastReason}, published=${s.published})`,
+				`Preview initial G4 job publishes (status=${s.lastStatus}, reason=${s.lastReason}, published=${s.published}, running=${s.running})`,
 			];
 		});
 		gate('preview.initial-g4.root-history-valid', () => {

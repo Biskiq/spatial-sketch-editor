@@ -111,7 +111,7 @@ test('with nothing observed every mounted gate stays visible and no witness pass
 	}
 });
 
-test('a Preview job that withholds early does not pass the refusal gates', () => {
+test('an unfinished or early-withheld Preview job does not pass the refusal gates', () => {
 	const w = mounted.WITNESSES.find((item) => item.id === 'ws1.preview-initial-publication');
 	const ids = ['root-history-valid', 'forward-commit-accepted', 'no-transmission-fallback'].map(
 		(id) => `preview.initial-g4.${id}`,
@@ -120,7 +120,7 @@ test('a Preview job that withholds early does not pass the refusal gates', () =>
 		const { gates } = evaluateWitness(w, {
 			row: {
 				initialPreviewCausticOutcome: {
-					state: { transmissionFallback: null, labels: [], ...state },
+					state: { running: false, transmissionFallback: null, labels: [], ...state },
 				},
 			},
 		});
@@ -142,6 +142,11 @@ test('a Preview job that withholds early does not pass the refusal gates', () =>
 		'pass',
 		'pass',
 		'pass',
+	]);
+	assert.deepEqual(dispositions({ lastStatus: 'published', running: true }), [
+		'not-observed',
+		'not-observed',
+		'not-observed',
 	]);
 });
 

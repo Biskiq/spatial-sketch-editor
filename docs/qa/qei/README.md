@@ -7,7 +7,9 @@ floor-M2 requirement are those of the mounted runner.
 
 ## Use it
 
-Run from the repository root, on the floor M2, with sources committed:
+Run from the repository root, on the floor M2, with sources committed. Use Node 26 throughout: the
+Node version is part of the evidence identity. A fresh worktree needs `npm ci` and
+`npm exec -w @portfolio/editor -- svelte-kit sync`.
 
 ```sh
 node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs --lane=ws1-preview
@@ -71,16 +73,41 @@ in `need()`.
 
 ## Turnaround
 
-From the retained WS1 run at `c83041bd5` (9,316 s, 155 min):
+All times are from the floor M2.
 
-| Selection | Time | Basis |
-| --- | --- | --- |
-| Full journey | 155 min | measured |
-| `ws1` | about 34 min | projected from that run's phase times |
-| `ws1-preview` | at most about 21.5 min | projected upper bound; Preview's own terminal time was not recorded |
+| Selection | Production code | Time | Basis |
+| --- | --- | --- | --- |
+| Full journey | WS1 `c83041bd5` | 155 min | measured, retained WS1 run |
+| `ws1` | WS1 `c83041bd5` | about 34 min | projected from that run's phase times; not measured |
+| `ws1-preview` | WS1 `c83041bd5` | 20 min 16 s, **not finished** | measured, busy host; see below |
+| `ws1-preview` | `main` | 2 min 35 s | measured, busy host |
+| `--witness=ws0.identity` | `main` | about 15 s | measured, busy host |
+
+In the WS1 `ws1-preview` run, Preview published a provisional product but was still refining when the
+20-minute wait limit ended the phase. It is therefore a failing run, not a time to completion, and
+the time WS1 will see on a quiet host is not yet known.
+
+On `main`, G4 withholds early (`ordinary-partition-unqualified`) because WS1's dielectric partition
+has not merged, so its times are not a like-for-like comparison with the WS1 baseline.
+
+## Verification and status
+
+- Every phase of the full plan ran on `main` production code with settle limits cut to 30 s: 16 of 16
+  phases completed in 7.3 min and all 260 gates were reported. This checks the runner; it is not
+  qualification evidence.
+- Replaying the retained WS1 run through these gates matches 246 of the 248 original gates with no
+  verdict difference. Of the other two, one was reworded and one was not recorded in that run.
+- The WS1 `c83041bd5` Preview run did not reproduce the `invalid-root-history` refusal recorded in the
+  retained run. Its final commit was never reached, so this does not show the regression is fixed.
+- No acceptance-tier run exists yet: the host was in use by other work.
+- WS1 has integration instructions on #632. WS6-correct and WS8 have adoption notes on #637 and #638
+  and need no change until this is on `main`.
 
 ## Limits
 
 - One browser session per run. Resume restarts at the witness, not in the middle of a phase.
-- `clean-source` and `floor-tier` are re-checked from what the run recorded.
+- Any production or harness change invalidates every mounted witness. This is deliberate, and
+  narrower dependency groups would need proof that they are safe.
+- `cachedReference()` is tested but no producer uses it yet.
+- Evidence is local to one clone and has no automatic cleanup.
 - Capacity, responsiveness and watchdog qualification on the physical M2 are outside this runner.
