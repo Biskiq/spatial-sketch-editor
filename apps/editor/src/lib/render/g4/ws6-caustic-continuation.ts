@@ -1625,6 +1625,7 @@ async function runProductionSession(
 				const baseGeometryKeyForAdaptive = geometryKey;
 				const baseAnalyticGuide = activeAnalyticGuide;
 				const baseReceiverAccountedBytes = built.accountedBytes;
+				const priorAdaptiveHistory = geometryCache.getAdaptiveHistory();
 				const adaptiveFreeBytes = sharedCapacity
 					? (() => {
 							const stats = sharedCapacity.stats();
@@ -1774,6 +1775,7 @@ async function runProductionSession(
 						streams,
 						maxLiveCells: budget.maxLeaves,
 						...(adaptiveFreeBytes !== null ? { maxBytes: adaptiveFreeBytes } : {}),
+						...(priorAdaptiveHistory ? { priorRefinement: priorAdaptiveHistory } : {}),
 					});
 					if (!selection.ok)
 						return failOpen(refuse('withheld', 'ws6-adaptive-selection-failed', selection.message));
@@ -1948,6 +1950,10 @@ async function runProductionSession(
 				}
 				if (!finalSelection)
 					return failOpen(refuse('withheld', 'ws6-adaptive-validation-failed', 'no selection'));
+				geometryCache.setAdaptiveHistory({
+					splitRounds: finalSelection.splitRounds,
+					weakBits: finalSelection.weakBits,
+				});
 				for (const label of finalSelection.labels) labels.add(label);
 				if (finalSelection.refined) {
 					const previousMesh = baseMeshForAdaptive;

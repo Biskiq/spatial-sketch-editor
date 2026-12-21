@@ -203,6 +203,163 @@ describe('WS6 adaptive transport mesh selection', () => {
 		expect(byteLimited.reservedCellIds).toEqual([]);
 	});
 
+	it('retains weak bits across designs and coarsens balanced siblings after two weak votes', () => {
+		const mesh = squareMesh();
+		const distributed = (prefix: string, counts: readonly number[]) => {
+			const centers: readonly [number, number][] = [
+				[0.25, 0.25],
+				[0.75, 0.25],
+				[0.25, 0.75],
+				[0.75, 0.75],
+			];
+			const observations: Ws6ReceiverObservation[] = [];
+			let root = 0;
+			for (let quadrant = 0; quadrant < 4; quadrant++)
+				for (let i = 0; i < (counts[quadrant] ?? 0); i++)
+					observations.push({
+						cellId: 'base',
+						pointChart: centers[quadrant]!,
+						weight: 1,
+						rootId: `${prefix}-${root++}`,
+					});
+			return observations;
+		};
+		const strong = selectWs6AdaptivePartition({
+			mesh,
+			streams: [
+				{
+					sourceId: 'sun',
+					roots: 128,
+					a: stream('base', [0.25, 0.25], 96),
+					b: stream('base', [0.25, 0.25], 96),
+				},
+			],
+			floorM: 0.5,
+			maxLiveCells: 64,
+			maxWork: 1000,
+		});
+		expect(strong.ok).toBe(true);
+		if (!strong.ok) return;
+		expect(strong.refined).toBe(true);
+		expect(Object.keys(strong.weakBits).sort()).toEqual([
+			'base',
+			'base:q0',
+			'base:q1',
+			'base:q2',
+			'base:q3',
+		]);
+		expect(Object.values(strong.weakBits).every((value) => value === 0)).toBe(true);
+		// Each base quadrant and the base box have 96 observations with J=0:
+		// e>=64 but below the lower retain threshold (J>=0.0425, eJ>=10).
+		const uniformGrid = (prefix: string) => {
+			const observations: Ws6ReceiverObservation[] = [];
+			let root = 0;
+			for (let row = 0; row < 4; row++)
+				for (let column = 0; column < 4; column++)
+					for (let i = 0; i < 24; i++)
+						observations.push({
+							cellId: 'base',
+							pointChart: [(column + 0.5) / 4, (row + 0.5) / 4],
+							weight: 1,
+							rootId: `${prefix}-${root++}`,
+						});
+			return observations;
+		};
+		const firstWeak = selectWs6AdaptivePartition({
+			mesh,
+			streams: [
+				{
+					sourceId: 'sun',
+					roots: 512,
+					a: uniformGrid('a'),
+					b: uniformGrid('b'),
+				},
+			],
+			floorM: 0.5,
+			maxLiveCells: 64,
+			maxWork: 1000,
+			priorRefinement: { splitRounds: strong.splitRounds, weakBits: strong.weakBits },
+		});
+		expect(firstWeak.ok).toBe(true);
+		if (!firstWeak.ok) return;
+		expect(firstWeak.refined).toBe(true);
+		expect(firstWeak.coarsenedCellIds).toEqual([]);
+		expect(Object.keys(firstWeak.weakBits).sort()).toEqual([
+			'base',
+			'base:q0',
+			'base:q1',
+			'base:q2',
+			'base:q3',
+		]);
+		expect(Object.values(firstWeak.weakBits).every((value) => value === 1)).toBe(true);
+		expect(firstWeak.labels).toContain('ws6-adaptive-retained');
+		expect(firstWeak.labels).toContain('ws6-adaptive-weak-bit');
+		const unknown = selectWs6AdaptivePartition({
+			mesh,
+			streams: [{ sourceId: 'sun', roots: 128, a: [], b: [] }],
+			floorM: 0.5,
+			maxLiveCells: 64,
+			maxWork: 1000,
+			priorRefinement: { splitRounds: firstWeak.splitRounds, weakBits: firstWeak.weakBits },
+		});
+		expect(unknown.ok).toBe(true);
+		if (!unknown.ok) return;
+		expect(unknown.refined).toBe(true);
+		expect(unknown.coarsenedCellIds).toEqual([]);
+		expect(unknown.weakBits).toEqual(firstWeak.weakBits);
+		expect(unknown.labels).toContain('ws6-adaptive-weak-bit');
+		const retained = selectWs6AdaptivePartition({
+			mesh,
+			streams: [
+				{
+					sourceId: 'sun',
+					roots: 128,
+					a: distributed('a', [38, 20, 19, 19]),
+					b: distributed('b', [38, 20, 19, 19]),
+				},
+			],
+			floorM: 0.5,
+			maxLiveCells: 64,
+			maxWork: 1000,
+			priorRefinement: { splitRounds: [['base']], weakBits: { base: 0 } },
+		});
+		expect(retained.ok).toBe(true);
+		if (!retained.ok) return;
+		expect(retained.refined).toBe(true);
+		expect(retained.weakBits).toEqual({ base: 0 });
+		expect(retained.labels).toContain('ws6-adaptive-retained');
+		expect(retained.labels).not.toContain('ws6-adaptive-weak-bit');
+		const secondWeak = selectWs6AdaptivePartition({
+			mesh,
+			streams: [
+				{
+					sourceId: 'sun',
+					roots: 512,
+					a: uniformGrid('a'),
+					b: uniformGrid('b'),
+				},
+			],
+			floorM: 0.5,
+			maxLiveCells: 64,
+			maxWork: 1000,
+			priorRefinement: { splitRounds: firstWeak.splitRounds, weakBits: firstWeak.weakBits },
+		});
+		expect(secondWeak.ok).toBe(true);
+		if (!secondWeak.ok) return;
+		expect(secondWeak.refined).toBe(false);
+		expect(secondWeak.mesh.leafIds).toEqual(mesh.leafIds);
+		expect(secondWeak.splitRounds).toEqual([]);
+		expect(secondWeak.coarsenedCellIds).toEqual([
+			'base',
+			'base:q0',
+			'base:q1',
+			'base:q2',
+			'base:q3',
+		]);
+		expect(secondWeak.weakBits).toEqual({});
+		expect(secondWeak.labels).toContain('ws6-adaptive-coarsened');
+	});
+
 	it('selects no split on uniform or empty A/B observations', () => {
 		const mesh = squareMesh();
 		const empty = selectWs6AdaptivePartition({

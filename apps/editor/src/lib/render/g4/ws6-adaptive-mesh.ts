@@ -22,6 +22,7 @@ import {
 } from './receiver-coverage';
 import {
 	buildRefinementRequestSet,
+	evaluateBoxContrast,
 	selectDiscoveryVotes,
 	WS6_MAX_SUPPORT_DEPTH,
 	type DiscoveryObservation,
@@ -64,6 +65,13 @@ export type Ws6DiscoveryStream = {
 	readonly relativeGain?: number;
 };
 
+export type Ws6WeakBitMap = Readonly<Record<string, number>>;
+
+export type Ws6AdaptivePrior = {
+	readonly splitRounds: readonly (readonly string[])[];
+	readonly weakBits: Ws6WeakBitMap;
+};
+
 export type Ws6AdaptivePartitionResult =
 	| {
 			readonly ok: true;
@@ -73,6 +81,9 @@ export type Ws6AdaptivePartitionResult =
 			readonly votes: readonly DiscoveryVote[];
 			readonly rejectedRequests: readonly { readonly cellId: string; readonly reason: string }[];
 			readonly labels: readonly string[];
+			readonly weakBits: Ws6WeakBitMap;
+			readonly coarsenedCellIds: readonly string[];
+			readonly retainedPriorCellIds: readonly string[];
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
@@ -407,6 +418,146 @@ function mergeVotes(
 	}
 }
 
+const WS6_RETAIN_J_MIN = 0.0425;
+const WS6_RETAIN_EJ_MIN = 10;
+
+function evaluatePriorNodeEvidence(
+	node: ReceiverCell,
+	layout: ChartLayout,
+	prepared: readonly {
+		readonly stream: Ws6DiscoveryStream;
+		readonly streamA: readonly DiscoveryObservation[];
+		readonly streamB: readonly DiscoveryObservation[];
+		readonly z: number;
+	}[],
+): 'retained' | 'weak' | 'unknown' {
+	const localUMin = node.bounds.uMin - layout.minU;
+	const localVMin = node.bounds.vMin - layout.minV;
+	const pitchU = node.bounds.uMax - node.bounds.uMin;
+	const pitchV = node.bounds.vMax - node.bounds.vMin;
+	if (!(pitchU > 0) || !(pitchV > 0)) return 'unknown';
+	const baseDepth = layout.leaves[0]?.depth ?? 0;
+	const fractions =
+		node.depth === baseDepth
+			? cellChildFractions(node)
+			: ([0.25, 0.25, 0.25, 0.25] as const);
+	const areaM2 = pitchU * pitchV;
+	const accumulate = (observations: readonly DiscoveryObservation[]) => {
+		const childSums = [0, 0, 0, 0];
+		const rootTotals = new Map<string, number>();
+		for (const observation of observations) {
+			const u = observation.u - localUMin;
+			const v = observation.v - localVMin;
+			if (u < 0 || u >= pitchU || v < 0 || v >= pitchV) continue;
+			const qx = Math.min(1, Math.max(0, Math.floor((u / pitchU) * 2)));
+			const qy = Math.min(1, Math.max(0, Math.floor((v / pitchV) * 2)));
+			const digit = qx + 2 * qy;
+			childSums[digit] = childSums[digit]! + observation.weight;
+			rootTotals.set(
+				observation.rootId,
+				(rootTotals.get(observation.rootId) ?? 0) + observation.weight,
+			);
+		}
+		let rootSquares = 0;
+		for (const value of rootTotals.values()) rootSquares += value * value;
+		return { childSums, rootSquares };
+	};
+	let sawRetained = false;
+	let sawWeak = false;
+	for (const entry of prepared) {
+		const a = accumulate(entry.streamA);
+		const b = accumulate(entry.streamB);
+		const evaluation = evaluateBoxContrast({
+			areaM2,
+			childFractions: fractions,
+			rootsA: entry.stream.roots,
+			rootsB: entry.stream.roots,
+			childSumsA: a.childSums,
+			childSumsB: b.childSums,
+			rootSquaresA: a.rootSquares,
+			rootSquaresB: b.rootSquares,
+		});
+		if (evaluation.status === 'insufficient') continue;
+		if (
+			evaluation.e >= 64 &&
+			evaluation.J >= WS6_RETAIN_J_MIN &&
+			evaluation.e * evaluation.J >= WS6_RETAIN_EJ_MIN
+		) {
+			sawRetained = true;
+			break;
+		}
+		if (evaluation.e >= 64) sawWeak = true;
+	}
+	if (sawRetained) return 'retained';
+	if (sawWeak) return 'weak';
+	return 'unknown';
+}
+
+function applyTargetedSplitSet(
+	baseMesh: ReceiverMesh,
+	targetIds: ReadonlySet<string>,
+	options: {
+		readonly maxLiveCells: number;
+		readonly maxWork: number;
+		readonly maxBytes: number | null;
+		readonly maxDepth: number;
+	},
+): {
+	readonly mesh: ReceiverMesh;
+	readonly rounds: readonly (readonly string[])[];
+	readonly limited: boolean;
+	readonly rejected: readonly { readonly cellId: string; readonly reason: string }[];
+} {
+	let currentMesh = baseMesh;
+	const rounds: (readonly string[])[] = [];
+	const rejected: { cellId: string; reason: string }[] = [];
+	let limited = false;
+	let remainingWork = options.maxWork;
+	let remainingBytes = options.maxBytes === null ? Number.POSITIVE_INFINITY : options.maxBytes;
+	const remainingTarget = new Set(targetIds);
+	for (let step = 0; step < MAX_ADAPTIVE_DEPTH + 3; step++) {
+		const leaves = currentMesh.cells
+			.filter((cell) => cell.isLeaf && remainingTarget.has(cell.cellId))
+			.sort((a, b) => a.depth - b.depth || compareCodeUnits(a.cellId, b.cellId));
+		if (leaves.length === 0) break;
+		const refined = refineReceiverMesh(
+			currentMesh,
+			leaves.map((cell) => ({ cellId: cell.cellId, mode: 'quad' as const })),
+			{
+				maxDepth: options.maxDepth,
+				maxLiveCells: options.maxLiveCells,
+				maxWork: remainingWork,
+			},
+		);
+		if (!refined.ok) {
+			limited = true;
+			rejected.push(...leaves.map((cell) => ({ cellId: cell.cellId, reason: refined.reason })));
+			break;
+		}
+		if (refined.rejected.length > 0) {
+			limited = true;
+			rejected.push(...refined.rejected);
+			for (const rejection of refined.rejected) {
+				remainingTarget.delete(rejection.cellId);
+				for (const cellId of [...remainingTarget])
+					if (cellId.startsWith(`${rejection.cellId}:`)) remainingTarget.delete(cellId);
+			}
+		}
+		if (refined.splitCellIds.length === 0) break;
+		const deltaBytes = Math.max(0, refined.mesh.estimatedBytes - currentMesh.estimatedBytes);
+		if (options.maxBytes !== null && deltaBytes > remainingBytes + 1e-9) {
+			limited = true;
+			rejected.push(...leaves.map((cell) => ({ cellId: cell.cellId, reason: 'max-bytes' })));
+			break;
+		}
+		if (options.maxBytes !== null) remainingBytes = Math.max(0, remainingBytes - deltaBytes);
+		remainingWork = Math.max(0, remainingWork - refined.work);
+		rounds.push(Object.freeze([...refined.splitCellIds]));
+		currentMesh = refined.mesh;
+	}
+	return { mesh: currentMesh, rounds, limited, rejected };
+}
+
 /**
  * Select and apply the adaptive partition. The blind A/B streams are already
  * independent of production measurement; no production estimate enters.
@@ -419,6 +570,7 @@ export function selectWs6AdaptivePartition(input: {
 	readonly maxWork?: number;
 	readonly maxBytes?: number;
 	readonly workFree?: number;
+	readonly priorRefinement?: Ws6AdaptivePrior;
 }): Ws6AdaptivePartitionResult {
 	const { mesh } = input;
 	const floorM = input.floorM ?? WS6_ADAPTIVE_FLOOR_M;
@@ -442,6 +594,18 @@ export function selectWs6AdaptivePartition(input: {
 		readonly vote: MergedVote;
 	};
 	const groupCandidates = new Map<string, VoteGroupCandidate>();
+	const preparedByChart = new Map<
+		string,
+		{
+			readonly layout: ChartLayout;
+			readonly prepared: readonly {
+				readonly stream: Ws6DiscoveryStream;
+				readonly streamA: readonly DiscoveryObservation[];
+				readonly streamB: readonly DiscoveryObservation[];
+				readonly z: number;
+			}[];
+		}
+	>();
 	for (const layout of layouts) {
 		const levels = probeLevels(layout, floorM);
 		levelsByChart.set(layout.chartKey, levels);
@@ -498,6 +662,7 @@ export function selectWs6AdaptivePartition(input: {
 			prepared.reduce((sum, entry) => sum + entry.z, 0),
 		);
 		const leafById = new Map(layout.leaves.map((cell) => [cell.cellId, cell] as const));
+		preparedByChart.set(layout.chartKey, { layout, prepared });
 		for (const entry of prepared) {
 			const { stream, streamA, streamB } = entry;
 			const votes = selectDiscoveryVotes({
@@ -818,19 +983,147 @@ export function selectWs6AdaptivePartition(input: {
 		currentMesh = refined.mesh;
 		roundsRun += 1;
 	}
-	if (rounds.length > 0) labels.add('ws6-adaptive-refined');
-	if (rounds.length > 0) labels.add('ws6-adaptive-cost-ranked');
+	let finalMesh = currentMesh;
+	let finalRounds: readonly (readonly string[])[] = rounds;
+	const newSplitIds = new Set<string>();
+	for (const round of rounds) for (const cellId of round) newSplitIds.add(cellId);
+	let weakBits: Record<string, number> = {};
+	let coarsenedCellIds: string[] = [];
+	let retainedPriorCellIds: string[] = [];
+	const prior = input.priorRefinement;
+	let priorHandled = false;
+	if (prior && prior.splitRounds.length > 0) {
+		const priorReplay = replayWs6PartitionRefinement(mesh, prior.splitRounds, {
+			maxLiveCells,
+		});
+		if (!priorReplay.ok || !priorReplay.refined) {
+			labels.add('ws6-adaptive-history-discarded');
+		} else {
+			priorHandled = true;
+			const priorMesh = priorReplay.mesh;
+			const priorCellById = new Map(
+				priorMesh.cells.map((cell) => [cell.cellId, cell] as const),
+			);
+			const internalNodes = priorMesh.cells
+				.filter((cell) => !cell.isLeaf && cell.childCellIds.length > 0)
+				.sort((a, b) => b.depth - a.depth || compareCodeUnits(a.cellId, b.cellId));
+			const collapsed = new Set<string>();
+			const retainedPrior = new Set<string>();
+			const nextBits = new Map<string, number>();
+			let sawWeakBit = false;
+			for (const node of internalNodes) {
+				if ([...collapsed].some((collapsedId) => node.cellId.startsWith(`${collapsedId}:`)))
+					continue;
+				const layout = layoutByKey.get(node.chartKey);
+				const prepared = preparedByChart.get(node.chartKey)?.prepared ?? [];
+				const requiredByNew = [...newSplitIds].some(
+					(cellId) => cellId === node.cellId || cellId.startsWith(`${node.cellId}:`),
+				);
+				const evidence =
+					layout && prepared.length > 0
+						? evaluatePriorNodeEvidence(node, layout, prepared)
+						: 'unknown';
+				if (requiredByNew) {
+					nextBits.set(node.cellId, 0);
+					retainedPrior.add(node.cellId);
+					continue;
+				}
+				if (evidence === 'retained') {
+					nextBits.set(node.cellId, 0);
+					retainedPrior.add(node.cellId);
+					continue;
+				}
+				if (evidence === 'weak') {
+					const previous = Math.max(
+						0,
+						Math.min(1, Math.floor(Number(prior.weakBits[node.cellId] ?? 0))),
+					);
+					if (previous >= 1) {
+						const children = node.childCellIds;
+						const balanced =
+							children.length === 4 &&
+							children.every((childId) => {
+								if (collapsed.has(childId)) return true;
+								const child = priorCellById.get(childId);
+								return !!child && child.isLeaf;
+							});
+						if (balanced) {
+							collapsed.add(node.cellId);
+							continue;
+						}
+					}
+					nextBits.set(node.cellId, 1);
+					retainedPrior.add(node.cellId);
+					sawWeakBit = true;
+					continue;
+				}
+				// Missing evidence is unknown: preserve the previous weak count.
+				const previous = Math.max(
+					0,
+					Math.min(1, Math.floor(Number(prior.weakBits[node.cellId] ?? 0))),
+				);
+				nextBits.set(node.cellId, previous);
+				retainedPrior.add(node.cellId);
+				if (previous > 0) sawWeakBit = true;
+			}
+			for (const cellId of [...retainedPrior]) {
+				if ([...collapsed].some((collapsedId) => cellId.startsWith(`${collapsedId}:`)))
+					retainedPrior.delete(cellId);
+			}
+			const target = new Set<string>([...newSplitIds, ...retainedPrior]);
+			const merged = applyTargetedSplitSet(mesh, target, {
+				maxLiveCells,
+				maxWork: initialWork,
+				maxBytes: bytesBudget,
+				maxDepth: baseMaxDepth + MAX_ADAPTIVE_DEPTH,
+			});
+			if (merged.limited) {
+				limited = true;
+				rejectedRequests.push(...merged.rejected);
+			}
+			finalMesh = merged.mesh;
+			finalRounds = merged.rounds;
+			coarsenedCellIds = [...collapsed].sort(compareCodeUnits);
+			const finalInternal = new Set(
+				finalMesh.cells
+					.filter((cell) => !cell.isLeaf && cell.childCellIds.length > 0)
+					.map((cell) => cell.cellId),
+			);
+			retainedPriorCellIds = [...retainedPrior]
+				.filter((cellId) => finalInternal.has(cellId))
+				.sort(compareCodeUnits);
+			for (const cellId of finalInternal) {
+				const retained = retainedPrior.has(cellId) && finalInternal.has(cellId);
+				weakBits[cellId] = retained
+					? Math.max(0, Math.min(1, nextBits.get(cellId) ?? 0))
+					: 0;
+			}
+			if (retainedPriorCellIds.length > 0) labels.add('ws6-adaptive-retained');
+			if (coarsenedCellIds.length > 0) labels.add('ws6-adaptive-coarsened');
+			if (sawWeakBit || Object.values(weakBits).some((value) => value > 0))
+				labels.add('ws6-adaptive-weak-bit');
+		}
+	}
+	if (!priorHandled) {
+		for (const cell of finalMesh.cells)
+			if (!cell.isLeaf && cell.childCellIds.length > 0) weakBits[cell.cellId] = 0;
+	}
+	if (finalRounds.length > 0) labels.add('ws6-adaptive-refined');
+	if (finalRounds.length > 0) labels.add('ws6-adaptive-cost-ranked');
 	if (reservedUsed) labels.add('ws6-adaptive-reserved');
 	if (limited) labels.add('ws6-adaptive-limited');
 	if (rejectedRequests.length > 0) labels.add('ws6-adaptive-rejected');
 	return {
 		ok: true,
-		refined: rounds.length > 0,
-		mesh: currentMesh,
-		splitRounds: Object.freeze(rounds.map((round) => Object.freeze([...round]))),
+		refined: finalRounds.length > 0,
+		mesh: finalMesh,
+		splitRounds: Object.freeze(finalRounds.map((round) => Object.freeze([...round]))),
 		votes: Object.freeze(votes.map((vote) => Object.freeze({ ...vote }))),
 		rejectedRequests: Object.freeze(rejectedRequests.map((entry) => Object.freeze({ ...entry }))),
 		labels: Object.freeze([...labels].sort(compareCodeUnits)),
+		weakBits: Object.freeze(weakBits),
+		coarsenedCellIds: Object.freeze(coarsenedCellIds),
+		retainedPriorCellIds: Object.freeze(retainedPriorCellIds),
 	};
 }
 
@@ -1104,5 +1397,8 @@ export function replayWs6PartitionRefinement(
 				? ['ws6-adaptive-replayed', 'ws6-adaptive-replay']
 				: ['ws6-discovery-no-vote'],
 		),
+		weakBits: Object.freeze({}),
+		coarsenedCellIds: Object.freeze([]),
+		retainedPriorCellIds: Object.freeze([]),
 	};
 }

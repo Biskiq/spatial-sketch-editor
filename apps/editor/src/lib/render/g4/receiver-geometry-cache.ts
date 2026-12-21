@@ -44,6 +44,12 @@ export type ReceiverGeometryAcquireResult = {
 	readonly proof: DependencyProof;
 };
 
+/** Weak-bit and retained-split history for one unchanged receiver geometry. */
+export type ReceiverAdaptiveHistory = {
+	readonly splitRounds: readonly (readonly string[])[];
+	readonly weakBits: Readonly<Record<string, number>>;
+};
+
 type CacheEntry = {
 	readonly key: string;
 	readonly dependencies: ReceiverGeometryDependencies;
@@ -55,6 +61,7 @@ type CacheEntry = {
 	lease: CapacityLease | null;
 	readonly cacheId: string;
 	pinned: boolean;
+	adaptiveHistory: ReceiverAdaptiveHistory | null;
 };
 
 type CacheState = {
@@ -218,6 +225,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				lease,
 				cacheId,
 				pinned: false,
+				adaptiveHistory: null,
 			};
 			state.entry = entry;
 			if (capacity) {
@@ -245,6 +253,24 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 		chargedBytes(): number {
 			const lease = state.entry?.lease;
 			return lease && !lease.released() ? lease.bytes().cpu : 0;
+		},
+		/** Retained adaptive topology and weak-bit map for this unchanged geometry entry. */
+		getAdaptiveHistory(): ReceiverAdaptiveHistory | null {
+			const history = state.entry?.adaptiveHistory;
+			if (!history) return null;
+			return {
+				splitRounds: history.splitRounds.map((round) => Object.freeze([...round])),
+				weakBits: { ...history.weakBits },
+			};
+		},
+		/** Replace adaptive history; history is discarded with the geometry entry. */
+		setAdaptiveHistory(history: ReceiverAdaptiveHistory): void {
+			const entry = state.entry;
+			if (!entry) return;
+			entry.adaptiveHistory = {
+				splitRounds: history.splitRounds.map((round) => Object.freeze([...round])),
+				weakBits: { ...history.weakBits },
+			};
 		},
 		/** Pin the currently retained entry while a producer holds a reference. */
 		pin(pinned: boolean): void {
