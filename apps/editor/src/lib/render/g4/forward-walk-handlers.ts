@@ -86,7 +86,17 @@ export function computeOpaqueDirectionalAlbedo(
 		diff = Math.max(0, channelScalar(cappedRho, lambdaNm) * (1 - eo.e));
 		spec = Math.max(0, eo.e);
 	} else if (!lobe.craft) {
-		diff = Math.max(0, channelScalar(shading.rho, lambdaNm));
+		// Partially metallic surfaces still have a dielectric interface that
+		// attenuates the diffuse lobe as the viewing angle grazes. Apply that
+		// coupling to the diffuse closure while keeping the coloured Schlick
+		// specular lobe below; a genuinely non-passive rho + F0 still exceeds 1.
+		const coupled = (() => {
+			if (lobe.couplingEta === null) return 1;
+			const eo = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, woL);
+			const denom = Math.max(1e-6, 1 - eo.average);
+			return Math.max(0, 1 - eo.e) / denom;
+		})();
+		diff = Math.max(0, channelScalar(shading.rho, lambdaNm) * coupled);
 		const alpha = ggxAlpha(shading.roughness, 0);
 		const n = 32;
 		for (let i = 0; i < n; i += 1) {
@@ -295,6 +305,22 @@ function resolveOpaqueReceiverDeposit(
 	return 'deposited';
 }
 
+/** Unbiased continuation roulette shared by specular, dielectric and sheet paths. */
+function applyContinuationRoulette(ws: ForwardWalkState, step: number): boolean {
+	if (step + 1 < ws.limits.rouletteStartBounce) return true;
+	const pNow = curWalkPower(ws);
+	const q = Math.min(0.95, Math.max(0.05, pNow / Math.max(1e-12, ws.launchPower)));
+	if (ws.rng.bounce(step, 'roulette') >= q) {
+		ws.rouletteKills += 1;
+		ws.rouletteResidual += pNow;
+		terminateNoDepositWalk(ws, 'absorbed', 'roulette-kill');
+		return false;
+	}
+	scaleThroughputAndPower(ws, [1 / q, 1 / q, 1 / q], 1 / q);
+	ws.rouletteResidual += pNow - curWalkPower(ws);
+	return true;
+}
+
 export function handleOpaqueWalkHit(ws: ForwardWalkState, hit: OpticalHit, step: number): boolean {
 	const shading = ws.ctx.shading.get(hit.materialId);
 	if (!shading) {
@@ -381,20 +407,7 @@ export function handleOpaqueWalkHit(ws: ForwardWalkState, hit: OpticalHit, step:
 			ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
 			ws.lastPath = hit.instancePath;
 			pushChildWalkNode(ws, 'specular', 'density');
-
-			if (step + 1 >= ws.limits.rouletteStartBounce) {
-				const pNow = curWalkPower(ws);
-				const q = Math.min(0.95, Math.max(0.05, pNow / Math.max(1e-12, ws.launchPower)));
-				if (ws.rng.bounce(step, 'roulette') >= q) {
-					ws.rouletteKills += 1;
-					ws.rouletteResidual += pNow;
-					terminateNoDepositWalk(ws, 'absorbed', 'roulette-kill');
-					return false;
-				}
-				scaleThroughputAndPower(ws, [1 / q, 1 / q, 1 / q], 1 / q);
-				ws.rouletteResidual += pNow - curWalkPower(ws);
-			}
-			return true;
+			return applyContinuationRoulette(ws, step);
 		}
 	}
 
@@ -433,7 +446,14 @@ export function handleNonOpaqueWalkHit(
 			terminateNoDepositWalk(ws, 'unresolved', 'non-passive-sheet', pBefore);
 			return false;
 		}
-		const res = scatterForwardSheet(hit, ws.direction, ws.lambdaNm, ws.rng.bounce(step, 'fresnel'));
+		let sheetLane = 0;
+		const res = scatterForwardSheet(
+			hit,
+			ws.direction,
+			ws.lambdaNm,
+			ws.rng.bounce(step, 'fresnel'),
+			() => ws.rng.bounce(step, 'spare', { lane: sheetLane++ }),
+		);
 		if (res.outcome === 'absorbed') {
 			ws.absorbedPower += pBefore * sheetAlb.absorbed;
 			ws.rouletteResidual += pBefore * (sheetAlb.reflected + sheetAlb.transmitted);
@@ -455,11 +475,37 @@ export function handleNonOpaqueWalkHit(
 			'mass',
 			res.outcome === 'transmit' ? res.breaksExchange : undefined,
 		);
-		return true;
+		return applyContinuationRoulette(ws, step);
 	}
 
 	if (face.kind === 'dielectric') {
 		const pBefore = curWalkPower(ws);
+		// WS1c per-caster admission: an occurrence whose solid V1 refused has no
+		// G4 medium (overlap, containment, non-qualified surface). It is not an
+		// unresolved path and does not withhold admitted casters: the ray is
+		// absorbed at the refused boundary; raster-only preview fallback labels
+		// the presentation approximation.
+		const solid = ws.ctx.scene.occurrences.get(hit.instancePath)?.solid;
+		if (solid?.status !== 'qualified') {
+			ws.absorbedPower += pBefore;
+			ws.labels.add('caster-refused-occurrence');
+			terminateNoDepositWalk(ws, 'absorbed', 'refused-dielectric-caster');
+			return false;
+		}
+		// WS1a/A1(1): G4 transports no refracted history from a shadow-off source.
+		// D1 and the raster leave the straight-through term open (T = 1, no query),
+		// so continuing a refracted walk here would count that light twice.
+		// Deliberate front-face Fresnel reflection suppression: the open raster/D1
+		// direct term carries no specular reflection either, so preserving the
+		// reflected lobe here would add an unpaired term at this interface. The
+		// whole path is booked absorbed (labelled below) until a paired shadow-off
+		// reflection owner exists.
+		if (!ws.emission.shadow) {
+			ws.absorbedPower += pBefore;
+			ws.labels.add('shadow-disabled-refraction-suppressed');
+			terminateNoDepositWalk(ws, 'absorbed', 'shadow-disabled-dielectric');
+			return false;
+		}
 		const res = scatterForwardDielectric(
 			hit,
 			face.medium,
@@ -484,7 +530,7 @@ export function handleNonOpaqueWalkHit(
 		}
 		scaleThroughputAndPower(ws, [res.weight, res.weight, res.weight], res.weight);
 		const pAfter = curWalkPower(ws);
-		if (res.weight > 1 + 1e-6) {
+		if (res.bsdfWeight > 1 + 1e-6) {
 			ws.nonPassiveEvents += 1;
 			ws.passivityExcess += pAfter - pBefore;
 			ws.labels.add('non-passive-surface');
@@ -505,7 +551,7 @@ export function handleNonOpaqueWalkHit(
 			res.event === 'transmission' ? 'transmission' : 'specular',
 			res.delta ? 'mass' : 'density',
 		);
-		return true;
+		return applyContinuationRoulette(ws, step);
 	}
 
 	return handleOpaqueWalkHit(ws, hit, step);

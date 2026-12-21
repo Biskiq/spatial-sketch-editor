@@ -41,6 +41,37 @@ export type ApertureLaunchSample = {
 	readonly area: number;
 };
 
+/** Defensive share of the unguided sky aperture proposal (A7 / ADR §6: ≥ 1/4). */
+export const SKY_CASTER_GUIDE_BASE_SHARE = 0.25;
+
+/** Projected caster bounds targeted by a defensive sky-emission mixture. */
+export type SkyCasterGuide = {
+	readonly baseShare: number;
+	readonly boxes: readonly SceneBox[];
+};
+
+/** Build a validated caster-bounds sky guide; null when no usable bounds exist. */
+export function createSkyCasterGuide(
+	bounds: readonly SceneBox[],
+	baseShare = SKY_CASTER_GUIDE_BASE_SHARE,
+): SkyCasterGuide | null {
+	if (!Number.isFinite(baseShare) || baseShare < SKY_CASTER_GUIDE_BASE_SHARE || baseShare > 1)
+		throw new Error('Sky caster-guide baseShare must lie in [1/4, 1].');
+	const boxes: SceneBox[] = [];
+	for (const box of bounds) {
+		let usable = true;
+		for (let k = 0; k < 3; k += 1) {
+			if (!Number.isFinite(box.min[k]!) || !Number.isFinite(box.max[k]!) || !(box.max[k]! > box.min[k]!)) {
+				usable = false;
+				break;
+			}
+		}
+		if (usable)
+			boxes.push({ min: [box.min[0], box.min[1], box.min[2]], max: [box.max[0], box.max[1], box.max[2]] });
+	}
+	return boxes.length ? freezeContract({ baseShare, boxes }) : null;
+}
+
 function expandBox(
 	acc: { min: [number, number, number]; max: [number, number, number] },
 	box: SceneBox,

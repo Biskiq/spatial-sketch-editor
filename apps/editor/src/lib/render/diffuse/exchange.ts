@@ -33,7 +33,15 @@ import {
 import { basis, cosineDirection, streamForKey, vec3 } from './random';
 import type { PortalGuide } from './portal';
 import { changedBoxes, type Box } from './retention';
-import { BURIED, ESCAPE, NON_RECEIVING, OCCLUDED, REMOVED, UNCERTAIN } from './types';
+import {
+	BURIED,
+	ESCAPE,
+	G4_OWNED_SKY,
+	NON_RECEIVING,
+	OCCLUDED,
+	REMOVED,
+	UNCERTAIN,
+} from './types';
 
 /** Target code of a coverage-rejected sample: it casts nothing and counts in `cast` only. */
 export const REJECTED = OCCLUDED - 100;
@@ -223,6 +231,13 @@ export type RayRow = {
 	direction: Float32Array;
 	transmission: Float32Array;
 	/**
+	 * 1 where the ray crossed an admitted solid under the guarded straight chord
+	 * (policy `chord`). The row weight is then scaled by the RGB mean of
+	 * `transmission` (the D1 exchange/gather operator is scalar); non-chord rows
+	 * read 1, so glass-free arithmetic is unchanged.
+	 */
+	chord: Uint8Array;
+	/**
 	 * cosθ/(π·pdf): 1 for an unmixed cosine sample. The proposal's density and
 	 * opening index are not retained: nothing reads them once the weight is formed.
 	 */
@@ -244,13 +259,14 @@ export function emptyRow(key: string): RayRow {
 		origin: new Float32Array(0),
 		direction: new Float32Array(0),
 		transmission: new Float32Array(0),
+		chord: new Uint8Array(0),
 		weight: new Float32Array(0),
 		proposal: '',
 		streamDomain: '',
 	};
 }
 
-export function grow<T extends Int32Array | Float32Array>(array: T, length: number): T {
+export function grow<T extends Int32Array | Float32Array | Uint8Array>(array: T, length: number): T {
 	if (array.length >= length) return array;
 	const next = new (array.constructor as new (n: number) => T)(length);
 	next.set(array);
@@ -259,12 +275,37 @@ export function grow<T extends Int32Array | Float32Array>(array: T, length: numb
 
 /** `buried` and `removed` count hits on a closed solid's inside or on cut-away area: both
  * mean an unresolved contact and are absorbed (never rejected). */
+/** Scalar (RGB mean) chord transmission of one retained ray (1 without a chord). */
+export const chordWeight = (row: RayRow, k: number) =>
+	row.chord[k]
+		? (row.transmission[k * 3]! + row.transmission[k * 3 + 1]! + row.transmission[k * 3 + 2]!) / 3
+		: 1;
+
+/** Per-channel chord transmission of one retained ray (1 without a chord). */
+export const chordChannelWeight = (row: RayRow, k: number, channel: 0 | 1 | 2) =>
+	row.chord[k] ? row.transmission[k * 3 + channel]! : 1;
+
+/** True when any retained chord in `rows` has channel-dependent transmission. */
+export function hasChromaticChords(rows: readonly RayRow[]): boolean {
+	for (const row of rows)
+		for (let k = 0; k < row.cast; k++) {
+			if (!row.chord[k]) continue;
+			const r = row.transmission[k * 3]!;
+			const g = row.transmission[k * 3 + 1]!;
+			const b = row.transmission[k * 3 + 2]!;
+			if (r !== g || g !== b) return true;
+		}
+	return false;
+}
+
 export type CastWork = {
 	rays: number;
 	triangles: number;
 	uncertain: number;
 	buried?: number;
 	removed?: number;
+	/** Chord surface hits declined by the scalar chromatic gate (also counted uncertain). */
+	chromaticChordGated?: number;
 };
 
 export function countHit(work: CastWork, target: number) {
@@ -272,20 +313,69 @@ export function countHit(work: CastWork, target: number) {
 	else if (target === REMOVED) work.removed = (work.removed ?? 0) + 1;
 }
 
+/**
+ * D1 exchange and receiver gather keep each chord's per-channel transmission
+ * (the operator and gather rows carry RGB weights when a chord is chromatic).
+ * The old scalar gate is kept only as a compatibility field type: no chord is
+ * declined as uncertain.
+ */
+export type Classification = {
+	target: number;
+	distance: number;
+	transmission: Vec3;
+	chord: boolean;
+	/** Retained for callers of the former scalar gate; never set now. */
+	chromaticChordGated?: boolean;
+};
+
 /** Classify one V1 incident result for exchange or gather. */
 export function classify(
 	set: PatchSet,
 	result: QueryResult,
-): { target: number; distance: number; transmission: Vec3 } {
+	_mode: 'scalar' | 'rgb' = 'scalar',
+): Classification {
 	if (result.status === 'uncertain')
-		return { target: UNCERTAIN, distance: 0, transmission: [0, 0, 0] };
+		return { target: UNCERTAIN, distance: 0, transmission: [0, 0, 0], chord: false };
 	if (result.status !== 'incident' && result.status !== 'segment')
-		return { target: OCCLUDED, distance: 0, transmission: [0, 0, 0] };
+		return { target: OCCLUDED, distance: 0, transmission: [0, 0, 0], chord: false };
+	const chord = result.dielectric?.policy === 'chord' && result.dielectric.crossings > 0;
+	if (chord) {
+		// A ray that escapes through a solid scores zero in D1: G4 owns sky through
+		// a dielectric (`L_sky S⁺ Q`). It remains counted in the denominator.
+		if (result.termination !== 'surface' || !result.hit)
+			return { target: G4_OWNED_SKY, distance: Infinity, transmission: [0, 0, 0], chord: true };
+		const { hit } = result;
+		if (result.dielectric?.g4Owned && hit.mediumInterface.kind === 'thin-sheet')
+			return { target: OCCLUDED, distance: hit.distance, transmission: [0, 0, 0], chord: false };
+		const entry = set.occurrences.get(hit.instancePath);
+		if (!hit.receives)
+			return {
+				target: entry?.local.closed ? BURIED : NON_RECEIVING,
+				distance: hit.distance,
+				transmission: [0, 0, 0],
+				chord: true,
+			};
+		const local = patchOfHit(entry?.local, hit);
+		if (local < 0)
+			return {
+				target: local,
+				distance: hit.distance,
+				transmission: [0, 0, 0],
+				chord: true,
+			};
+		const target = globalPatch(entry!, local, hit.position);
+		// A chord ending on area clipped under a dielectric contact has no D1 patch:
+		// the dielectric contact owns that domain, so D1 scores zero (not lost).
+		if (target === REMOVED)
+			return { target: OCCLUDED, distance: hit.distance, transmission: [0, 0, 0], chord: true };
+		return { target, distance: hit.distance, transmission: result.transmission, chord: true };
+	}
 	if (result.termination !== 'surface' || !result.hit)
 		return {
 			target: ESCAPE,
 			distance: Infinity,
 			transmission: result.transmission,
+			chord: false,
 		};
 	const { hit } = result;
 	if (result.transmission.some((t) => t !== 1))
@@ -293,6 +383,7 @@ export function classify(
 			target: OCCLUDED,
 			distance: hit.distance,
 			transmission: [0, 0, 0],
+			chord: false,
 		};
 	const entry = set.occurrences.get(hit.instancePath);
 	// Origins lie on exposed area only, so a closed solid's inside face is never seen
@@ -302,12 +393,14 @@ export function classify(
 			target: entry?.local.closed ? BURIED : NON_RECEIVING,
 			distance: hit.distance,
 			transmission: [0, 0, 0],
+			chord: false,
 		};
 	const local = patchOfHit(entry?.local, hit);
 	return {
 		target: local < 0 ? local : globalPatch(entry!, local, hit.position),
 		distance: hit.distance,
 		transmission: [0, 0, 0],
+		chord: false,
 	};
 }
 
@@ -316,6 +409,7 @@ export function castRay(scene: OpticalScene, origin: Vec3, direction: Vec3, work
 	const result = queryOpticalScene(scene, {
 		kind: 'incident',
 		ray: { origin, direction, mip: 0, blockBackfaces: true },
+		dielectrics: 'chord',
 	});
 	work.rays++;
 	work.triangles += result.work.triangles;
@@ -359,6 +453,7 @@ export function extendRow(
 		row.origin = grow(row.origin, count * 3);
 		row.direction = grow(row.direction, count * 3);
 		row.transmission = grow(row.transmission, count * 3);
+		row.chord = grow(row.chord, count);
 		row.weight = grow(row.weight, count);
 		for (let k = row.stored; k < count; k++) {
 			if (cast) cast({ scene, set, patch, occurrence, sample, row, k, offset, work, guide });
@@ -404,10 +499,12 @@ export function castInto(
 		cosineDirection(point.normal, basis(point.normal), sample(k, 3), sample(k, 4));
 	const hit = classify(set, castRay(scene, origin, d, work));
 	countHit(work, hit.target);
+	if (hit.chromaticChordGated) work.chromaticChordGated = (work.chromaticChordGated ?? 0) + 1;
 	row.target[k] = hit.target;
 	row.distance[k] = hit.distance;
 	row.origin.set(origin, k * 3);
 	row.direction.set(d, k * 3);
 	row.transmission.set(hit.transmission, k * 3);
+	row.chord[k] = hit.chord ? 1 : 0;
 	row.weight[k] = proposal?.weight ?? 1;
 }

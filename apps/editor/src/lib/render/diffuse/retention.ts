@@ -139,6 +139,7 @@ export function cloneRow(row: RayRow): RayRow {
 		origin: row.origin.slice(),
 		direction: row.direction.slice(),
 		transmission: row.transmission.slice(),
+		chord: row.chord.slice(),
 		weight: row.weight.slice(),
 	};
 }
@@ -151,6 +152,8 @@ export function cloneShadow(row: ShadowRow): ShadowRow {
 		value: row.value.slice(),
 		rgb: row.rgb,
 		uncertain: row.uncertain.slice(),
+		...(row.g4Owned ? { g4Owned: row.g4Owned.slice() } : {}),
+		...(row.caster ? { caster: row.caster.slice() } : {}),
 	};
 }
 
@@ -229,9 +232,12 @@ export const rowBytes = (row: RayRow) =>
 	row.origin.byteLength +
 	row.direction.byteLength +
 	row.transmission.byteLength +
+	row.chord.byteLength +
 	row.weight.byteLength;
 export const shadowBytes = (row: ShadowRow) =>
 	row.start.byteLength +
 	(row.end?.byteLength ?? 0) +
 	row.value.byteLength +
-	row.uncertain.byteLength;
+	row.uncertain.byteLength +
+	(row.g4Owned?.byteLength ?? 0) +
+	(row.caster?.reduce((n, tag) => n + 2 * tag.length + 2, 0) ?? 0);

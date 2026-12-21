@@ -30,16 +30,12 @@
 		EXHIBITION_POSES,
 		exhibitionEnvelope,
 		exhibitionEvaluation,
-		type ExhibitionVariant,
+		type ExhibitionWorldOptions,
 	} from './exhibition';
 
 	const PANE = { width: 960, height: 600 } as const;
 
-	type LoadOptions = {
-		readonly variant?: ExhibitionVariant;
-		readonly localHour?: number;
-		readonly revisionId?: string;
-	};
+	type LoadOptions = ExhibitionWorldOptions;
 	type PoseSpec = { readonly eye: readonly [number, number, number]; readonly target: readonly [number, number, number]; readonly fov: number };
 	type Source = {
 		readonly envelope: ProjectEnvelope;
@@ -72,8 +68,7 @@
 		try {
 			loadCount += 1;
 			const envelope = await exhibitionEnvelope({
-				variant: options.variant,
-				localHour: options.localHour,
+				...options,
 				revisionId: options.revisionId ?? `g4-stage-6b-mount-${loadCount}`,
 			});
 			const admitted = await admitSource(envelope, {

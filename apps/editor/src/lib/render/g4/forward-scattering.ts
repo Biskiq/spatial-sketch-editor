@@ -18,7 +18,7 @@ import {
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { tangentFrame } from '../emitters/sampling';
-import { sheetReflectance, sheetTransmissionLinear } from '../optical/sheet-optics';
+import { SHEET_IOR, sheetReflectance, sheetTransmissionLinear } from '../optical/sheet-optics';
 import { queryOpticalScene } from '../optics/query';
 import type { OpticalScene } from '../optics/scene';
 import type { OpticalHit, SolidMedium, SurfaceShading } from '../optics/types';
@@ -52,6 +52,8 @@ export type DielectricScatterResult =
 			readonly outcome: 'scatter';
 			readonly outgoingDirection: Vec3;
 			readonly weight: number;
+			/** BSDF-frame importance weight before the shading/geometric adjoint cosine ratio. */
+			readonly bsdfWeight: number;
 			readonly delta: boolean;
 			readonly event: 'reflection' | 'transmission';
 			readonly etap: number;
@@ -76,7 +78,7 @@ export type SheetScatterResult =
 			readonly breaksExchange: boolean;
 			readonly fallbackConstant: boolean;
 	  }
-	| { readonly outcome: 'absorbed'; readonly reason: 'zero-sheet-transfer' };
+	| { readonly outcome: 'absorbed'; readonly reason: 'zero-sheet-transfer' | 'sheet-bounce-limit' };
 
 export type OpaqueProposalMode = 'label-after-direction' | 'full-mixture' | 's-only-proposal';
 
@@ -151,6 +153,7 @@ export function initForwardMediumStack(
 			: undefined;
 		const r = queryOpticalScene(scene, {
 			kind: 'nearest',
+			ignoreRefusedDielectrics: true,
 			ray: {
 				origin: o,
 				direction: PROBE_DIR,
@@ -281,7 +284,8 @@ export function scatterForwardDielectric(
 	if (adjointCos === null) return { outcome: 'absorbed', reason: 'shading-leak' };
 
 	const weight = (sample.f * adjointCos) / sample.pdf;
-	if (!Number.isFinite(weight) || weight < 0) {
+	const bsdfWeight = (sample.f * Math.abs(sample.wi[2])) / sample.pdf;
+	if (!Number.isFinite(weight) || weight < 0 || !Number.isFinite(bsdfWeight)) {
 		return { outcome: 'absorbed', reason: 'zero-sample' };
 	}
 
@@ -300,6 +304,7 @@ export function scatterForwardDielectric(
 		outcome: 'scatter',
 		outgoingDirection: wi,
 		weight,
+		bsdfWeight,
 		delta: sample.delta,
 		event: sample.event,
 		etap: sample.etap,
@@ -307,20 +312,149 @@ export function scatterForwardDielectric(
 	});
 }
 
+const MAX_ROUGH_SHEET_BOUNCES = 128;
+
+function fallbackSheetRandom(seed: number): () => number {
+	let state = (Math.floor(seed * 0xffffffff) ^ 0x9e3779b9) >>> 0;
+	return () => {
+		state = (state + 0x6d2b79f5) >>> 0;
+		let t = state;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
 /**
- * Qualified thin-sheet scattering (`A4`): single draw between incoherent
- * Fresnel reflection (`S`, delta) and straight-through transmission (`T`).
+ * Rough thin-sheet scattering (A8): a zero-thickness sheet is two rough
+ * dielectric interfaces with incoherent internal reflections. Each interface
+ * uses the shared GGX VNDF + height-correlated Smith G2 + exact Fresnel
+ * importance BSDF (`sampleDielectric`), so every path weight is the product of
+ * per-interface `f |cos| / pdf` and total transferred energy is conserved
+ * without any count renormalisation. Internal reflections continue until the
+ * ray exits either face; the sheet colour filters transmitted light once.
+ */
+function scatterRoughForwardSheet(
+	hit: OpticalHit,
+	face: Extract<OpticalHit['mediumInterface'], { kind: 'thin-sheet' }>,
+	rayDirection: Vec3,
+	lambdaNm: number | null,
+	uChoice: number,
+	random: () => number,
+): SheetScatterResult {
+	const roughness = face.roughness;
+	const ng = hit.normal as Vec3;
+	const entrySide = dot(rayDirection, ng) >= 0 ? 1 : -1;
+	const woEntry = neg(rayDirection);
+	let normal: Vec3 = dot(woEntry, ng) >= 0 ? ng : neg(ng);
+	let [tx, bx] = tangentFrame(normal);
+	let woL = toLocal(woEntry, tx, bx, normal) as Dir;
+	if (!(woL[2] > 0)) return { outcome: 'absorbed', reason: 'zero-sheet-transfer' };
+	let direction = rayDirection;
+	let eta = SHEET_IOR;
+	let inside = false;
+	let weight = 1;
+	let uc = uChoice;
+	for (let bounce = 0; bounce < MAX_ROUGH_SHEET_BOUNCES; bounce += 1) {
+		const sample = sampleDielectric(
+			{ eta, roughness },
+			woL,
+			uc,
+			random(),
+			random(),
+			'importance',
+		);
+		if (!sample || !(sample.pdf > 0)) return { outcome: 'absorbed', reason: 'zero-sheet-transfer' };
+		const wiLocal = sample.wi as Dir;
+		const eventWeight = (sample.f * Math.abs(wiLocal[2])) / sample.pdf;
+		if (!Number.isFinite(eventWeight) || eventWeight < 0)
+			return { outcome: 'absorbed', reason: 'zero-sheet-transfer' };
+		weight *= eventWeight;
+		if (!(weight > 0)) return { outcome: 'absorbed', reason: 'zero-sheet-transfer' };
+		const outgoingDirection = toWorld(wiLocal as Vec3, tx, bx, normal);
+		if (sample.event === 'reflection') {
+			if (!inside) {
+				return freezeContract({
+					outcome: 'reflect',
+					outgoingDirection,
+					weight: [weight, weight, weight],
+					probability: 1,
+					fallbackConstant: !face.sheetColour,
+				});
+			}
+			// Internal reflection: stay in the sheet and approach the opposite
+			// face, whose incident-glass normal is reversed.
+			direction = outgoingDirection;
+			normal = neg(normal);
+			[tx, bx] = tangentFrame(normal);
+			woL = toLocal(neg(direction), tx, bx, normal) as Dir;
+			if (!(woL[2] > 0)) return { outcome: 'absorbed', reason: 'zero-sheet-transfer' };
+			uc = random();
+			continue;
+		}
+		if (!inside) {
+			// Entered the glass: the exit face transmits into air, so the
+			// relative index is the reciprocal and the incident frame is the same.
+			inside = true;
+			direction = outgoingDirection;
+			eta = 1 / SHEET_IOR;
+			woL = toLocal(neg(direction), tx, bx, normal) as Dir;
+			if (!(woL[2] > 0)) return { outcome: 'absorbed', reason: 'zero-sheet-transfer' };
+			uc = random();
+			continue;
+		}
+		const outSide = dot(outgoingDirection, ng) >= 0 ? 1 : -1;
+		if (outSide !== entrySide) {
+			// Exited back through the incident face: this is sheet reflection
+			// after one or more internal bounces, not transmission.
+			return freezeContract({
+				outcome: 'reflect',
+				outgoingDirection,
+				weight: [weight, weight, weight],
+				probability: 1,
+				fallbackConstant: !face.sheetColour,
+			});
+		}
+		const filter = tintSpectralRgb(face.sheetColour ?? [1, 1, 1], lambdaNm);
+		return freezeContract({
+			outcome: 'transmit',
+			outgoingDirection,
+			weight: [weight * filter[0], weight * filter[1], weight * filter[2]],
+			probability: 1,
+			breaksExchange: true,
+			fallbackConstant: !face.sheetColour,
+		});
+	}
+	return { outcome: 'absorbed', reason: 'sheet-bounce-limit' };
+}
+
+/**
+ * Qualified thin-sheet scattering (`A4`): smooth sheets use a single draw
+ * between incoherent Fresnel reflection (`S`, delta) and straight-through
+ * transmission (`T`); sheets with roughness > 0 use the A8 rough dielectric
+ * sheet BSDF above.
  */
 export function scatterForwardSheet(
 	hit: OpticalHit,
 	rayDirection: Vec3,
 	lambdaNm: number | null,
 	uChoice: number,
+	random?: () => number,
 ): SheetScatterResult {
 	const face = hit.mediumInterface as Extract<
 		OpticalHit['mediumInterface'],
 		{ kind: 'thin-sheet' }
 	>;
+	if ((face.roughness ?? 0) > 0) {
+		return scatterRoughForwardSheet(
+			hit,
+			face,
+			rayDirection,
+			lambdaNm,
+			uChoice,
+			random ?? fallbackSheetRandom(uChoice),
+		);
+	}
 	const ng = hit.normal as Vec3;
 	const cos = Math.min(1, Math.abs(dot(rayDirection, ng)));
 	const r = face.sheetColour ? sheetReflectance(cos) : 0;

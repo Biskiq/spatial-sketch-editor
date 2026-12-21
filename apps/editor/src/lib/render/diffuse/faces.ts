@@ -94,7 +94,12 @@ export function closedSolid(occurrence: BuiltOccurrence): {
 	const sides = new Set<number>();
 	for (const { range } of occurrence.mesh.ranges) {
 		const material = occurrence.materials[range.materialIndex];
-		if (!material || material.surface.kind !== 'opaque' || material.side === 2) return no;
+		// Qualified dielectric solids are closed contact occluders too: a diffuse
+		// receiver under a glass block must not keep a patch inside its medium.
+		const dielectric =
+			material?.surface.kind === 'dielectric' && occurrence.solid?.status === 'qualified';
+		const contactSolid = material?.surface.kind === 'opaque' || dielectric;
+		if (!material || !contactSolid || (!dielectric && material.side === 2)) return no;
 		sides.add(material.side);
 	}
 	if (sides.size !== 1) return no;
@@ -138,7 +143,12 @@ export async function closedSolidCooperative(
 	const sides = new Set<number>();
 	for (const { range } of occurrence.mesh.ranges) {
 		const material = occurrence.materials[range.materialIndex];
-		if (!material || material.surface.kind !== 'opaque' || material.side === 2) return no;
+		// Qualified dielectric solids are closed contact occluders too: a diffuse
+		// receiver under a glass block must not keep a patch inside its medium.
+		const dielectric =
+			material?.surface.kind === 'dielectric' && occurrence.solid?.status === 'qualified';
+		const contactSolid = material?.surface.kind === 'opaque' || dielectric;
+		if (!material || !contactSolid || (!dielectric && material.side === 2)) return no;
 		sides.add(material.side);
 	}
 	if (sides.size !== 1) return no;

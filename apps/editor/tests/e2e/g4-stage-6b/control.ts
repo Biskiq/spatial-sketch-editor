@@ -258,6 +258,7 @@ export type WaitSettledResult = {
 	stageSettledAtMs: number | null;
 	previewSettledAtMs: number | null;
 	transitions: { wallMs: number; label: string }[];
+	causticSnapshots: Record<string, unknown>[];
 };
 
 /** Wait until Stage shows a current-epoch final G3 pass (Preview is checked separately). */
@@ -304,8 +305,60 @@ export async function waitSettled(options: {
 	const transitions: { wallMs: number; label: string }[] = [];
 	let lastLabel = '';
 	let state = readState();
+	const causticSnapshots: Record<string, unknown>[] = [];
+	let lastCausticKey = '';
+	let lastCausticAt = -Infinity;
+	const sampleCaustic = () => {
+		const caustic = state.stage?.caustic as Record<string, any> | null | undefined;
+		if (!caustic) return;
+		const elapsed = performance.now() - started;
+		const key = JSON.stringify([
+			caustic.starts,
+			caustic.published,
+			caustic.withheld,
+			caustic.absent,
+			caustic.running,
+			caustic.lastStatus,
+			caustic.lastReason,
+			caustic.transmissionFallback,
+			caustic.generationId,
+			caustic.retainedKey,
+			caustic.lastReport?.roots ?? null,
+			caustic.lastReport?.slices ?? null,
+		]);
+		if (key === lastCausticKey && elapsed - lastCausticAt < 2000) return;
+		lastCausticKey = key;
+		lastCausticAt = elapsed;
+		causticSnapshots.push({
+			atMs: Math.round(elapsed),
+			starts: caustic.starts ?? null,
+			published: caustic.published ?? null,
+			withheld: caustic.withheld ?? null,
+			absent: caustic.absent ?? null,
+			running: caustic.running ?? null,
+			lastStatus: caustic.lastStatus ?? null,
+			lastReason: caustic.lastReason ?? null,
+			transmissionFallback: caustic.transmissionFallback ?? null,
+			route: caustic.route ?? null,
+			generationId: caustic.generationId ?? null,
+			residentBytes: caustic.residentBytes ?? null,
+			retainedOutcome: caustic.retainedOutcome ?? null,
+			retainedKey: caustic.retainedKey ?? null,
+			report: caustic.lastReport
+				? {
+						roots: caustic.lastReport.roots ?? null,
+						slices: caustic.lastReport.slices ?? null,
+						timingsMs: caustic.lastReport.timingsMs ?? null,
+						memory: caustic.lastReport.memory ?? null,
+						labels: caustic.lastReport.labels ?? null,
+						casterAdmission: caustic.lastReport.casterAdmission ?? null,
+					}
+				: null,
+		});
+	};
 	while (performance.now() - started < options.timeoutMs) {
 		state = readState();
+		sampleCaustic();
 		const stageNow = settledOf(state.stage, options);
 		const previewNow = settledOf(state.preview, options);
 		if (!stageNow || !previewNow) {
@@ -336,6 +389,7 @@ export async function waitSettled(options: {
 				stageSettledAtMs: stageAt === null ? null : Math.round(stageAt),
 				previewSettledAtMs: previewAt === null ? null : Math.round(previewAt),
 				transitions,
+				causticSnapshots,
 			};
 		}
 		await sleep(250);
@@ -349,6 +403,7 @@ export async function waitSettled(options: {
 		stageSettledAtMs: stageAt === null ? null : Math.round(stageAt),
 		previewSettledAtMs: previewAt === null ? null : Math.round(previewAt),
 		transitions,
+		causticSnapshots,
 	};
 }
 

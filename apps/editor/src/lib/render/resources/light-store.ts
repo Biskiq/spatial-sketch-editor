@@ -198,6 +198,11 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 		case 'sun':
 		case 'moon': {
 			const sun = light as DirectionalLight;
+			// Stable per-body identity for D1/G4 source admission. Both sky bodies
+			// realize as DirectionalLight; without this they share the fallback
+			// source key and the second body is refused as a duplicate source.
+			sun.userData.sourceId = descriptor.kind;
+			sun.name = descriptor.kind === 'sun' ? 'Sun' : 'Moon';
 			sun.intensity = descriptor.intensity;
 			const { shadow } = descriptor;
 			sun.position.set(...descriptor.position);

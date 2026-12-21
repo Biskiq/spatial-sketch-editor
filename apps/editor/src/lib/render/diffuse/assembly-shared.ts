@@ -290,6 +290,7 @@ type CastWorkLike = {
 	uncertain: number;
 	recast?: number;
 	retained?: number;
+	chromaticChordGated?: number;
 };
 
 function castShared(
@@ -333,6 +334,7 @@ function castShared(
 		stats.externalQueries++;
 		const hit = classify(set, result);
 		countHit(work, hit.target);
+		if (hit.chromaticChordGated) work.chromaticChordGated = (work.chromaticChordGated ?? 0) + 1;
 		row.target[k] = hit.target;
 		row.distance[k] = hit.distance;
 		row.origin.set(origin, base);

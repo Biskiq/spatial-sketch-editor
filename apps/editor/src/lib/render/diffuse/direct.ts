@@ -163,6 +163,10 @@ export type DirectRow = {
 	readonly data: Float32Array;
 	/** V1 returned uncertainty: the sample contributes no correction and is recast. */
 	readonly uncertain: Uint8Array;
+	/** 1 where the sample is a definite G4-owned dielectric block (WS1a). */
+	readonly g4Owned?: Uint8Array;
+	/** Caster revision per blocked sample (`''` otherwise). */
+	readonly caster?: string[];
 	/**
 	 * Fog only: an independent pilot chose `plain` or `control` for this row.
 	 * Clear air keeps the accepted control estimator.
@@ -186,11 +190,17 @@ export function cloneDirectRow(row: DirectRow): DirectRow {
 		count: row.count,
 		data: row.data.slice(),
 		uncertain: row.uncertain.slice(),
+		...(row.g4Owned ? { g4Owned: row.g4Owned.slice() } : {}),
+		...(row.caster ? { caster: row.caster.slice() } : {}),
 		branch: row.branch,
 	};
 }
 
-export const directBytes = (row: DirectRow) => row.data.byteLength + row.uncertain.byteLength;
+export const directBytes = (row: DirectRow) =>
+	row.data.byteLength +
+	row.uncertain.byteLength +
+	(row.g4Owned?.byteLength ?? 0) +
+	(row.caster?.reduce((n, tag) => n + 2 * tag.length + 2, 0) ?? 0);
 
 /**
  * Draw and trace one uniform-area sample of `source` from `start` (the display
@@ -209,6 +219,20 @@ export function castDirectSample(
 ): void {
 	const at = k * DIRECT_STRIDE;
 	const data = row.data;
+	const clearTag = () => {
+		if (!row.g4Owned) return;
+		row.g4Owned[k] = 0;
+		row.caster![k] = '';
+	};
+	const tagZero = (caster: string) => {
+		if (!row.g4Owned) {
+			(row as { g4Owned?: Uint8Array }).g4Owned = new Uint8Array(row.count);
+			(row as { caster?: string[] }).caster = Array.from({ length: row.count }, () => '');
+		}
+		row.g4Owned![k] = 1;
+		row.caster![k] = caster;
+	};
+	clearTag();
 	const hit = sampleEmitter(source.emitter, start, uv(k, 0), uv(k, 1));
 	if (hit === null) {
 		// Behind or on the emitting face: no light and nothing a blocker can change.
@@ -240,6 +264,7 @@ export function castDirectSample(
 		end,
 		mip: 0,
 		blockBackfaces: true,
+		dielectrics: 'g4-owned-zero',
 	});
 	work.rays++;
 	work.triangles += result.work.triangles;
@@ -252,6 +277,11 @@ export function castDirectSample(
 		return;
 	}
 	row.uncertain[k] = 0;
+	// A qualified dielectric block is a definite G4-owned zero: T = 0 (not the
+	// preview's open T = 1), so the control correction `g(T − 1)` closes the
+	// raster's open Area term with no uncertainty. This is the WS1a G1 fix.
+	if (result.status === 'segment' && result.dielectric?.g4Owned)
+		tagZero(result.dielectric.caster ?? '');
 	const open = result.status === 'segment' && result.termination === 'endpoint';
 	const t = open ? result.transmission : [0, 0, 0];
 	data.set(t, at + 5);

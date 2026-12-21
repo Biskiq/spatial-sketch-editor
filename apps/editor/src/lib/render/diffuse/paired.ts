@@ -32,6 +32,8 @@ export type PairedRow = {
 	origin: Float32Array;
 	direction: Float32Array;
 	transmission: Float32Array;
+	/** Present on retained rows: 1 where the ray crossed an admitted chord. */
+	chord?: Uint8Array;
 	weight: Float32Array;
 };
 
@@ -108,7 +110,10 @@ function contribution(
 		row.direction[k * 3 + 1]!,
 		row.direction[k * 3 + 2]!,
 	];
-	const w = row.weight[k]!;
+	const chord = row.chord?.[k]
+		? (row.transmission[k * 3]! + row.transmission[k * 3 + 1]! + row.transmission[k * 3 + 2]!) / 3
+		: 1;
+	const w = row.weight[k]! * chord;
 	if (target === ESCAPE) {
 		const L = radiance(direction, origin);
 		return {
@@ -217,7 +222,13 @@ export function stageBaselines(
 		const remaining = new Float32Array(n * CHANNELS);
 		for (let k = 0; k < n; k++) {
 			const value = contribution(row, k, first, rest, radiance, fog);
-			weight[k] = row.weight[k]!;
+			const chord = row.chord?.[k]
+				? (row.transmission[k * 3]! +
+						row.transmission[k * 3 + 1]! +
+						row.transmission[k * 3 + 2]!) /
+					3
+				: 1;
+			weight[k] = row.weight[k]! * chord;
 			for (let c = 0; c < 3; c++) {
 				directions[k * 3 + c] = row.direction[k * 3 + c]!;
 				sky[k * 3 + c] = value.sky[c]!;

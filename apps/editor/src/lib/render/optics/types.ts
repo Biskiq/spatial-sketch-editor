@@ -36,6 +36,8 @@ export type Interface =
 			 * consumer that ignores incidence cannot read a brighter sheet.
 			 */
 			sheetColour?: Vec3;
+			/** Pane roughness from the qualified recipe; 0 is the D1 straight-T sheet. */
+			roughness: number;
 	  }
 	| {
 			/**
@@ -230,9 +232,42 @@ export type OpticalHit = {
 	mediumInterface: Exclude<Interface, { kind: 'unsupported' }>;
 };
 
+/**
+ * G4 Stage 6b WS1 dielectric policy for a straight incident or segment query.
+ *
+ * - `refuse` (the default) keeps G3's contract: a dielectric boundary makes a
+ *   straight path uncertain with `refracted-path-required`.
+ * - `g4-owned-zero` returns a qualified zero at the first dielectric boundary,
+ *   tagged with the caster revision, so G1/H0/raster own a definite zero.
+ * - `chord` traverses qualified dielectric boundaries with a guarded straight
+ *   chord (entry/exit Fresnel, Beer–Lambert, exit-face TIR, opaque-core
+ *   termination). The result carries `dielectric` so D1 can score a chord
+ *   surface hit only on a diffuse patch and treat an escape as G4-owned.
+ */
+export type DielectricPolicy = 'refuse' | 'g4-owned-zero' | 'chord';
+
+/** Metadata carried by a qualified incident/segment result that crossed a solid. */
+export type DielectricQueryInfo = {
+	readonly policy: Exclude<DielectricPolicy, 'refuse'>;
+	readonly crossings: number;
+	/** Media in entry order, keyed by occurrence path and medium identity (duplicates when re-entered). */
+	readonly media: readonly string[];
+	/** True when the policy stopped at the first boundary without traversal. */
+	readonly g4Owned: boolean;
+	/** Caster revision of the blocking boundary (`g4-owned-zero` only). */
+	readonly caster: string | null;
+	/** Exit-face total internal reflection occurred somewhere along the chord. */
+	readonly tir: boolean;
+};
+
 export type Query =
-	| { kind: 'nearest'; ray: RayInput }
-	| { kind: 'incident'; ray: RayInput; extinction?: Vec3 }
+	| {
+			kind: 'nearest';
+			ray: RayInput;
+			/** WS1c: G4 forward transport skips occurrences whose dielectric solid V1 refused. */
+			ignoreRefusedDielectrics?: boolean;
+	  }
+	| { kind: 'incident'; ray: RayInput; extinction?: Vec3; dielectrics?: DielectricPolicy }
 	| {
 			kind: 'segment';
 			start: Vec3;
@@ -243,6 +278,7 @@ export type Query =
 			maxTriangleTests?: number;
 			/** LF shadow recipes include the back of a one-sided drawable as a blocker. */
 			blockBackfaces?: boolean;
+			dielectrics?: DielectricPolicy;
 	  };
 
 export type QueryWork = {
@@ -261,6 +297,8 @@ export type QueryResult =
 			termination: 'surface' | 'endpoint' | 'environment';
 			hit: OpticalHit | null;
 			transmission: Vec3;
+			/** Present only when a dielectric policy traversed or blocked a solid. */
+			dielectric?: DielectricQueryInfo;
 			work: QueryWork;
 	  };
 

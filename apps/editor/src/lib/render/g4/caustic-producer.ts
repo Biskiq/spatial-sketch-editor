@@ -30,6 +30,7 @@ import type { DiffuseJob } from '../diffuse/host';
 import { ordinaryBaselineResult } from '../diffuse/host';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
 import type { DiffuseResult } from '../diffuse/engine';
+import type { MemoryLedger } from '../diffuse/memory';
 import type { DiffuseOptions, DiffuseSources, ReflectanceTable, Rgb } from '../diffuse/types';
 import { DISTANT_ANGULAR_RADIUS } from '../transport/lights';
 import type { OpticalScene } from '../optics/scene';
@@ -56,14 +57,21 @@ import {
 import type { CausticRoute } from './lifecycle-dependencies';
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
 import { createAcceptedDomain } from './domain';
-import { computeOpticalSceneAperture } from './forward-aperture';
+import { computeOpticalSceneAperture, createSkyCasterGuide } from './forward-aperture';
 import { computeForwardRangeMemoryBoundsForStore, executeForwardRange } from './forward-executor';
 import {
 	admitForwardSurfaceResolver,
 	type ForwardPlanarChart,
 	type ForwardSurfaceResolverRule,
 } from './forward-receiver-resolver';
-import { admitForwardSources, type ForwardSourceCandidate } from './forward-source-admission';
+import {
+	admitForwardSources,
+	type ForwardSkyField,
+	type ForwardSourceCandidate,
+} from './forward-source-admission';
+import { rehydrateSkyRadianceMap } from '../atmosphere/spectral/field';
+import type { SkyInput } from '../skylight/atlas';
+import type { Vec3 } from '../atmosphere/types';
 import {
 	deriveForwardProducerRecipe,
 	type ForwardTransportContext,
@@ -172,6 +180,8 @@ export type CausticMemoryReport = {
 	/** D1 coupled solve's reported retained and peak bytes (accounted by D1). */
 	readonly d1RetainedBytes: number;
 	readonly d1PeakBytes: number;
+	/** D1 memory-category breakdown behind retained/peak (accepted 5c evidence). */
+	readonly d1Memory: MemoryLedger | null;
 	/** Modeled payload to the main thread: typed arrays + JSON text (modeled). */
 	readonly transferBytesModeled: number;
 	/** Worker G4 capacity peak and ceiling (accounted). */
@@ -219,12 +229,32 @@ export type CausticLifecycleReport = {
 	readonly receiverGeometryCache: ReceiverGeometryCacheStats;
 };
 
+/** Per-caster admission record (WS1c): admitted and refused casters are separate. */
+export type CausticCasterAdmission = {
+	readonly caster: string;
+	readonly kind: 'specular' | 'dielectric';
+	readonly occurrencePath: string | null;
+	readonly revision: string;
+	/** Every dielectric/rough-sheet material on the occurrence, sorted; empty for specular. */
+	readonly materials: readonly string[];
+	readonly admitted: boolean;
+	readonly reason: string | null;
+};
+
 export type CausticReport = {
 	readonly version: typeof CAUSTIC_PRODUCER_VERSION;
 	readonly route: CausticRoute;
 	readonly lifecycle: CausticLifecycleReport;
 	readonly modes: CausticModeSelection;
 	readonly casters: readonly string[];
+	/** WS1c per-caster admission: each caster is admitted or refused with its own reason. */
+	readonly casterAdmission: readonly CausticCasterAdmission[];
+	/**
+	 * Labelled presentation-only raster transmission fallback (WS1c). It is never
+	 * a D1 input and stands in only for casters G4 has not settled or refused;
+	 * null when G4 holds the result for every dielectric caster.
+	 */
+	readonly transmissionFallback: 'preview-approx-transmission' | null;
 	readonly sources: readonly string[];
 	readonly untransported: readonly string[];
 	readonly cellSizeM: number | null;
@@ -383,41 +413,150 @@ const BASIS = createBasisLayout({
 	],
 });
 
-type Scan =
-	| { readonly kind: 'casters'; readonly casters: string[]; readonly maxRoughness: number }
-	| { readonly kind: 'none' }
-	| { readonly kind: 'dielectric'; readonly paths: string[] };
+export type CasterScan = {
+	readonly kind: 'casters' | 'none';
+	readonly casters: string[];
+	readonly maxRoughness: number;
+	readonly dielectric: string[];
+	readonly admission: CausticCasterAdmission[];
+};
 
-/** Find casters and refractive solids among the participating occurrences. */
+/**
+ * Find casters and refractive solids among the participating occurrences, with
+ * per-caster admission (WS1c). A dielectric occurrence is admitted when V1
+ * admitted its solid volume (`solid.status === 'qualified'`); a refused or
+ * unadmitted solid is refused with its own reason and never withholds the
+ * scene's other casters. Specular casters keep the qualified smooth-metal test.
+ */
 export function scanCausticCasters(
 	scene: OpticalScene,
 	shading: ReadonlyMap<string, SurfaceShading>,
-): Scan {
+): CasterScan {
 	const casters = new Set<string>();
 	const dielectric = new Set<string>();
+	const admission: CausticCasterAdmission[] = [];
+	const specular = new Set<string>();
 	let maxRoughness = 0;
 	for (const [path, occurrence] of scene.occurrences) {
+		const dielectricMaterials: string[] = [];
+		const dielectricKeys: string[] = [];
+		const roughSheetMaterials: string[] = [];
+		const roughSheetKeys: string[] = [];
 		for (const material of occurrence.materials) {
 			if (!material) continue;
 			if (material.surface.kind === 'dielectric') {
-				dielectric.add(path);
+				dielectricMaterials.push(`${material.id}:${material.surface.medium.key}`);
+				dielectricKeys.push(material.surface.medium.key);
+				continue;
+			}
+			if (material.surface.kind === 'thin-sheet' && (material.surface.roughness ?? 0) > 0) {
+				const face = material.surface;
+				const colour = (face.sheetColour ?? face.transmission).join(',');
+				roughSheetMaterials.push(`${material.id}:rough-sheet:${face.roughness}`);
+				roughSheetKeys.push(`rough-sheet:${face.roughness}:${colour}`);
+				maxRoughness = Math.max(maxRoughness, face.roughness);
 				continue;
 			}
 			if (material.surface.kind !== 'opaque' || !material.drawableId) continue;
 			const s = shading.get(material.drawableId);
 			if (!s || !(s.roughness <= CASTER_MAX_ROUGHNESS)) continue;
 			if (s.metalness >= 0.5 || luminance(s.f0) >= CASTER_MIN_F0) {
-				casters.add(material.drawableId);
+				specular.add(material.drawableId);
 				maxRoughness = Math.max(maxRoughness, s.roughness);
 			}
 		}
+		if (dielectricMaterials.length === 0 && roughSheetMaterials.length === 0) continue;
+		const materials = [...new Set([...dielectricMaterials, ...roughSheetMaterials])].sort();
+		const media = [...new Set([...dielectricKeys, ...roughSheetKeys])].sort();
+		const solid = occurrence.solid;
+		const admitted =
+			dielectricMaterials.length === 0
+				? true
+				: solid?.status === 'qualified';
+		const identity =
+			admitted && dielectricMaterials.length === 1 && solid?.status === 'qualified'
+				? solid.medium.key
+				: materials.join(',');
+		const caster = `${path}|${hashKey(identity)}`;
+		const revision = `${path}|${media.join(',')}`;
+		if (admitted) {
+			dielectric.add(path);
+			casters.add(caster);
+			admission.push({
+				caster,
+				kind: 'dielectric',
+				occurrencePath: path,
+				revision,
+				materials,
+				admitted: true,
+				reason: null,
+			});
+		} else {
+			admission.push({
+				caster,
+				kind: 'dielectric',
+				occurrencePath: path,
+				revision,
+				materials,
+				admitted: false,
+				reason: solid?.status === 'refused' ? solid.reason : 'solid-unadmitted',
+			});
+		}
 	}
-	if (dielectric.size > 0) return { kind: 'dielectric', paths: [...dielectric].sort() };
-	if (casters.size === 0) return { kind: 'none' };
-	return { kind: 'casters', casters: [...casters].sort(), maxRoughness };
+	for (const drawable of [...specular].sort()) {
+		casters.add(drawable);
+		admission.push({
+			caster: drawable,
+			kind: 'specular',
+			occurrencePath: null,
+			revision: drawable,
+			materials: [],
+			admitted: true,
+			reason: null,
+		});
+	}
+	const sorted = [...casters].sort();
+	return {
+		kind: sorted.length ? 'casters' : 'none',
+		casters: sorted,
+		maxRoughness,
+		dielectric: [...dielectric].sort(),
+		admission,
+	};
 }
 
-/** Forward candidates for the sources G4 transports; the sky field is not (labelled). */
+/** Lat-long threshold of the G4 sky-field encoding (24 azimuth × 12 elevation cells). */
+export const SKY_FIELD_COLUMNS = 24;
+export const SKY_FIELD_ROWS = 12;
+
+/**
+ * Encode the frozen D1 sky radiance map into the complete G4 `ForwardSkyField`
+ * contract. Cell centres follow `evaluateForwardSkyField` / `skySamplerFor`:
+ * theta = acos(d.y) from +Y, phi = atan2(d.z, d.x). Returns null if any sample
+ * is non-finite or negative, so an unencodable sky is never fabricated.
+ */
+export function forwardSkyFieldFromInput(sky: SkyInput): ForwardSkyField | null {
+	const field = rehydrateSkyRadianceMap(sky.field);
+	const rgb = new Array<number>(SKY_FIELD_COLUMNS * SKY_FIELD_ROWS * 3);
+	for (let j = 0; j < SKY_FIELD_ROWS; j++) {
+		const theta = ((j + 0.5) / SKY_FIELD_ROWS) * Math.PI;
+		const sinT = Math.sin(theta);
+		const cosT = Math.cos(theta);
+		for (let i = 0; i < SKY_FIELD_COLUMNS; i++) {
+			const phi = ((i + 0.5) / SKY_FIELD_COLUMNS) * 2 * Math.PI;
+			const direction: Vec3 = [sinT * Math.cos(phi), cosT, sinT * Math.sin(phi)];
+			const sample = field.sample(direction) as readonly number[];
+			for (let c = 0; c < 3; c++) {
+				const value = sample[c] ?? 0;
+				if (!Number.isFinite(value) || value < 0) return null;
+				rgb[(j * SKY_FIELD_COLUMNS + i) * 3 + c] = value;
+			}
+		}
+	}
+	return { kind: 'lat-long-grid', columns: SKY_FIELD_COLUMNS, rows: SKY_FIELD_ROWS, rgb };
+}
+
+/** Forward candidates for every D1 source family, now including the sky field. */
 export function causticSourceCandidates(sources: DiffuseSources): {
 	readonly candidates: ForwardSourceCandidate[];
 	readonly untransported: string[];
@@ -451,7 +590,11 @@ export function causticSourceCandidates(sources: DiffuseSources): {
 				shadow: light.shadow,
 			});
 	}
-	if (sources.sky) untransported.push('sky');
+	if (sources.sky) {
+		const field = forwardSkyFieldFromInput(sources.sky);
+		if (field) candidates.push({ kind: 'sky', sourceId: 'sky', field });
+		else untransported.push('sky');
+	}
 	return { candidates, untransported };
 }
 
@@ -755,6 +898,7 @@ export async function produceCaustic(
 	});
 	const halted = () => stopped() || !scene.current(epoch);
 	let casters: readonly string[] = [];
+	let casterAdmission: CausticCasterAdmission[] = [];
 	let sourceIds: string[] = [];
 	let untransported: string[] = [];
 	let cellSizeM: number | null = null;
@@ -776,6 +920,10 @@ export async function produceCaustic(
 		},
 		modes,
 		casters,
+		casterAdmission,
+		transmissionFallback: labels.has('preview-approx-transmission')
+			? 'preview-approx-transmission'
+			: null,
 		sources: sourceIds,
 		untransported,
 		cellSizeM,
@@ -795,6 +943,10 @@ export async function produceCaustic(
 		message?: string,
 	): CausticOutcome => {
 		labels.add(reason);
+		// A1/A11: while G4 holds no current result for a dielectric caster, the
+		// labelled raster transmission stands in. Presentation only; never D1 input.
+		if (casterAdmission.some((entry) => entry.kind === 'dielectric'))
+			labels.add('preview-approx-transmission');
 		if (message) detail = message;
 		return { status, epoch, sourcesKey, reason, report: report() };
 	};
@@ -806,17 +958,29 @@ export async function produceCaustic(
 	geometryCache.invalidateStaleEpoch(key);
 	const shading = new Map(job.shading);
 
-	// 1 · Admission.
+	// 1 · Admission (WS1c per-caster).
 	const scan = scanCausticCasters(scene, shading);
-	if (scan.kind === 'none') return refuse('absent', 'no-caustic-caster');
-	if (scan.kind === 'dielectric') {
-		labels.add('dielectric-caster-conditional');
-		return refuse('withheld', 'ordinary-partition-unqualified');
+	casterAdmission = scan.admission;
+	for (const entry of casterAdmission) {
+		if (entry.admitted) continue;
+		labels.add(`caster-refused:${entry.reason}`);
+		if (entry.kind === 'dielectric') labels.add('preview-approx-transmission');
+	}
+	if (scan.admission.some((entry) => entry.kind === 'dielectric' && entry.admitted)) {
+		labels.add('dielectric-caster-active');
+	}
+	if (scan.kind === 'none') {
+		if (casterAdmission.length > 0) return refuse('withheld', 'caustic-caster-refused');
+		return refuse('absent', 'no-caustic-caster');
 	}
 	casters = scan.casters;
 	const { candidates, untransported: skipped } = causticSourceCandidates(job.sources);
 	untransported = skipped;
 	for (const id of skipped) labels.add(`untransported-${id}`);
+	// Weather and fog are spatially varying; the lat-long field encodes the
+	// frozen sky map at cell centres and does not evaluate cloud/fog at origin.
+	if (job.sources.sky && (job.sources.sky.field.weather || job.sources.fog?.length))
+		labels.add('sky-field-origin-independent');
 	const admission = admitForwardSources(candidates);
 	for (const withheld of admission.withheldSources)
 		labels.add(`source-withheld:${withheld.reason}`);
@@ -1071,11 +1235,41 @@ export async function produceCaustic(
 		const aperture = computeOpticalSceneAperture(scene);
 		const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
 		const rectEmitters = job.sources.lights.flatMap((l) => (l.kind === 'rect' ? [l.emitter] : []));
+		// Caster-guided sky emission (WS1d/A7): target admitted caster bounds with a
+		// defensive mixture whose base share keeps full sky-aperture support.
+		const admittedDielectricPaths = new Set(
+			scan.admission
+				.filter((entry) => entry.kind === 'dielectric' && entry.admitted && entry.occurrencePath)
+				.map((entry) => entry.occurrencePath!),
+		);
+		const admittedSpecularIds = new Set(
+			scan.admission
+				.filter((entry) => entry.kind === 'specular' && entry.admitted)
+				.map((entry) => entry.caster),
+		);
+		const casterBounds: { min: Vec3; max: Vec3 }[] = [];
+		for (const [path, occurrence] of scene.occurrences) {
+			const bounds = occurrence.bounds;
+			if (!bounds || bounds.isEmpty()) continue;
+			const isCaster =
+				admittedDielectricPaths.has(path) ||
+				occurrence.materials.some(
+					(material) => material?.drawableId && admittedSpecularIds.has(material.drawableId),
+				);
+			if (!isCaster) continue;
+			casterBounds.push({
+				min: [bounds.min.x, bounds.min.y, bounds.min.z],
+				max: [bounds.max.x, bounds.max.y, bounds.max.z],
+			});
+		}
+		const skyCasterGuide = createSkyCasterGuide(casterBounds);
+		if (skyCasterGuide && sourceIds.includes('sky')) labels.add('sky-caster-guided');
 		const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}`;
 		const contexts = admitted.map((source) => {
 			const recipe = deriveForwardProducerRecipe({
 				source,
 				aperture,
+				...(source.kind === 'sky' && skyCasterGuide ? { skyCasterGuide } : {}),
 				scene,
 				shading,
 				resolveSurfaceAddress,
@@ -1101,6 +1295,7 @@ export async function produceCaustic(
 				plan,
 				source,
 				aperture,
+				...(source.kind === 'sky' && skyCasterGuide ? { skyCasterGuide } : {}),
 				shading,
 				...(rectEmitters.length ? { rectEmitters } : {}),
 				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
@@ -1484,6 +1679,7 @@ export async function produceCaustic(
 			rhsResidentBytes,
 			d1RetainedBytes: combined?.work.memory?.retained ?? 0,
 			d1PeakBytes: combined?.work.memory?.peak ?? 0,
+			d1Memory: combined?.work.memory ?? null,
 			transferBytesModeled: modeledTransferBytes(candidate),
 			capacityPeakCpuBytes,
 			capacityCeilingCpuBytes: budget.cpuBytes,

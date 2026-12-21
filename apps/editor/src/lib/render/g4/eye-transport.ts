@@ -758,7 +758,13 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		step += 1;
 		const face = hit.mediumInterface;
 		if (face.kind === 'thin-sheet') {
-			const scatter = scatterForwardSheet(hit, state.direction, band.lambda, sampler.next());
+			const scatter = scatterForwardSheet(
+				hit,
+				state.direction,
+				band.lambda,
+				sampler.next(),
+				() => sampler.next(),
+			);
 			if (scatter.outcome === 'absorbed') {
 				termination = {
 					reason: scatter.reason,
@@ -770,7 +776,8 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				break;
 			}
 			if (scatter.fallbackConstant) labels.add('sheet-constant-fallback');
-			labels.add('pane-delta-roughness');
+			if ((face.roughness ?? 0) > 0) labels.add('pane-rough-sheet');
+			else labels.add('pane-delta-roughness');
 			for (let c = 0; c < 3; c++) state.beta[c] = state.beta[c]! * scatter.weight[c]!;
 			if (scatter.outcome === 'reflect') {
 				const walkStep = stepEyeWalk(

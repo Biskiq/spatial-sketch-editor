@@ -118,17 +118,18 @@ export const CAUSTIC_MODES = freezeContract({
 	},
 	dielectricCasters: {
 		id: 'dielectric-casters',
-		disposition: 'conditional',
-		condition:
-			'Needs a qualified D1 ordinary/specular partition: D1 counts a straight segment through a refracting solid as uncertain-but-open (`refracted-path-required`), so combining it with a G4 refraction caustic would double count and leaves the ordinary readback provisional.',
-		correctness: 'G4 forward refraction qualified (Stage 2a slab/sphere witnesses).',
-		samplingEfficiency: 'Not applicable until the partition exists.',
-		computationalEfficiency: 'Not applicable until the partition exists.',
+		disposition: 'active',
+		condition: null,
+		correctness:
+			'WS1 partition (provisional): D1 owns straight paths as definite G4-owned zeros and guarded chord exchange/display gather; G4 owns reflected/refracted transport and sky through casters (V1 admission). Chord is provisional on W5a/W5b, which are not yet executed; rough-sheet A8 routing and mounted G4-on validation remain open.',
+		samplingEfficiency:
+			'Unchanged IID forward transport; per-caster admission does not change root accounting.',
+		computationalEfficiency: 'Absorbed in the existing G4 worker capacity; WS5 owns cost policy.',
 		productionReadiness:
-			'Withheld with reason `ordinary-partition-unqualified`; the ordinary D1/G3 path stays unchanged.',
+			'Draft WS1: per-caster admission with labelled preview-approx-transmission fallback for pending/refused casters; D1 never switches owners on runtime job state. Mounted G4-on execution crashes after the controller starts, so this entry is not accepted for production.',
 		evidence: [
-			'optics/query.ts refracted-path-required',
-			'docs/qa/g4-stage-3c-recovery deviation 1',
+			'docs/qa/g4-stage-6b/ws1-evidence.md',
+			'docs/plans/t2-light-and-form/g4-stage-6b-adjudication.md A1–A8',
 		],
 	},
 	assembliesD4: {
@@ -152,7 +153,7 @@ export type CausticModeSelection = {
 	readonly splittingFactor: 1;
 	readonly adaptiveExchange: false;
 	readonly guides: false;
-	readonly dielectricCasters: false;
+	readonly dielectricCasters: true;
 	readonly key: string;
 };
 
@@ -170,7 +171,7 @@ export function selectCausticModes(): CausticModeSelection {
 		splittingFactor: 1,
 		adaptiveExchange: false,
 		guides: false,
-		dielectricCasters: false,
+		dielectricCasters: true,
 	} as const;
 	return freezeContract({ ...selection, key: JSON.stringify(selection) });
 }

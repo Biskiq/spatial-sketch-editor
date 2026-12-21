@@ -384,15 +384,18 @@ export async function gatherDisplay(
 				: 1;
 			if (t === UNCERTAIN) stats.uncertain++;
 			else if (t === BURIED || t === REMOVED) stats.lost++;
+			const trans = rays.transmission.get(k);
 			for (let c = 0; c < 3; c++) {
 				let s = 0;
 				let f = 0;
 				let r = 0;
 				if (t >= 0) {
-					f = solved.first[t * 3 + c]! / Math.PI;
-					r = (solved.x[t * 3 + c]! - solved.first[t * 3 + c]!) / Math.PI;
+					// A chord through an admitted solid scales the patch radiance it reaches.
+					const scale = trans?.[c] ?? 1;
+					f = (solved.first[t * 3 + c]! / Math.PI) * scale;
+					r = ((solved.x[t * 3 + c]! - solved.first[t * 3 + c]!) / Math.PI) * scale;
 				} else if (t === ESCAPE)
-					s = (local ?? sky[rays.indices[k]!]!)[c]! * (rays.transmission.get(k)?.[c] ?? 1);
+					s = (local ?? sky[rays.indices[k]!]!)[c]! * (trans?.[c] ?? 1);
 				s *= beer;
 				f *= beer;
 				r *= beer;

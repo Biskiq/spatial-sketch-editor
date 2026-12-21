@@ -12,6 +12,7 @@
  * followed by a whole-domain residual check.
  */
 import type { OpticalScene } from '../optics/scene';
+import { dielectricSceneSignature } from '../optics/query';
 import { buildPatchSet, globalPatch, type PatchSet } from './exchange';
 import { patchOfHit } from './patches';
 import { applyGather, compressGather } from './gather';
@@ -327,6 +328,8 @@ export class DiffuseEngine {
 			s.operator.rowSum.buffer,
 			s.operator.observed.buffer,
 		]);
+		for (const a of [s.operator.valueRgb, s.operator.rowSumRgb, s.operator.observedRgb])
+			if (a) out.add(a.buffer);
 		for (const row of s.rows)
 			for (const a of [
 				row.target,
@@ -334,6 +337,7 @@ export class DiffuseEngine {
 				row.origin,
 				row.direction,
 				row.transmission,
+				row.chord,
 				row.weight,
 			])
 				out.add(a.buffer);
@@ -482,7 +486,13 @@ export class DiffuseEngine {
 			o.assemblyCageMargin,
 			o.assemblyMemoryBytes,
 		]);
+		// WS1b conservative dielectric invalidation: any solid medium, IOR,
+		// absorption, roughness or admission edit changes this key and drops all
+		// retained chord-weighted rows (and shadow/direct/display rows). A glass-free
+		// scene has the constant empty key, so glass-free retention is unchanged.
+		const dielectricKey = dielectricSceneSignature(scene);
 		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
+		if (previous && previous.dielectricKey !== dielectricKey) previous = null;
 		const fog = request.sources.fog;
 		const radiance = skyRadiance(request.sources.sky, fog);
 		if (request.sources.sky && o.skyShare > 0 && this.#samplerKey !== request.sources.key) {
@@ -598,7 +608,7 @@ export class DiffuseEngine {
 		let accelerator: Accelerator | null = null;
 		let hierarchy: Hierarchy | null = null;
 		let hierarchyKey = '';
-		if (o.multigrid !== 'off' && set.patches.length > o.mgTarget) {
+		if (o.multigrid !== 'off' && set.patches.length > o.mgTarget && !operator.valueRgb) {
 			const graph = buildFineGraph(set, operator, scene);
 			hierarchyKey = `${o.multigrid}|${o.mgTarget}|${operator.generation}|${operator.n}`;
 			const retained = previous?.hierarchyKey === hierarchyKey ? previous.hierarchy : null;
@@ -918,6 +928,7 @@ export class DiffuseEngine {
 
 		this.#state = {
 			mediumKey,
+			dielectricKey,
 			optionsKey,
 			set,
 			rows,

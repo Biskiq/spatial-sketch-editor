@@ -12,7 +12,7 @@
  * channel (ρ = 1 and every ray landed on a patch) has no bounded solution with a
  * source in it: those entries are withheld and labelled, never solved by changing ρ.
  */
-import type { Operator } from './operator';
+import { operatorObserved, operatorRowSum, operatorValue, type Operator } from './operator';
 import { cloneHierarchy, splitDipoles } from './dipole';
 import { type Accelerator, Multigrid, type MultigridStats } from './multigrid';
 
@@ -48,11 +48,11 @@ export function exchangeMultiply(op: Operator, x: Float64Array, out: Float64Arra
 	out.fill(0);
 	for (let i = 0; i < op.n; i++)
 		for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
-			const j = op.col[e]!;
-			const f = op.value[e]!;
-			out[i * 3] += f * x[j * 3]!;
-			out[i * 3 + 1] += f * x[j * 3 + 1]!;
-			out[i * 3 + 2] += f * x[j * 3 + 2]!;
+			const j = op.col[e]! * 3;
+			const o = i * 3;
+			out[o] += operatorValue(op, e, 0) * x[j]!;
+			out[o + 1] += operatorValue(op, e, 1) * x[j + 1]!;
+			out[o + 2] += operatorValue(op, e, 2) * x[j + 2]!;
 		}
 }
 
@@ -78,10 +78,9 @@ export function sweep(
 		let s2 = 0;
 		for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
 			const j = op.col[e]! * 3;
-			const f = op.value[e]!;
-			s0 += f * x[j]!;
-			s1 += f * x[j + 1]!;
-			s2 += f * x[j + 2]!;
+			s0 += operatorValue(op, e, 0) * x[j]!;
+			s1 += operatorValue(op, e, 1) * x[j + 1]!;
+			s2 += operatorValue(op, e, 2) * x[j + 2]!;
 		}
 		x[i * 3] = b[i * 3]! + rho[i * 3]! * s0;
 		x[i * 3 + 1] = b[i * 3 + 1]! + rho[i * 3 + 1]! * s1;
@@ -142,7 +141,7 @@ function losslessWithheld(op: Operator, rho: Float64Array, b: Float64Array) {
 		const source = new Uint8Array(count);
 		for (let i = 0; i < op.n; i++) {
 			const k = label[i]!;
-			if (rho[i * 3 + c]! < LOSSLESS || op.observed[i]! < LOSSLESS) lossless[k] = 0;
+			if (rho[i * 3 + c]! < LOSSLESS || operatorObserved(op, i, c) < LOSSLESS) lossless[k] = 0;
 			if (b[i * 3 + c]! > 0) source[k] = 1;
 		}
 		for (let i = 0; i < op.n; i++) if (lossless[label[i]!] && source[label[i]!]) withheld[i] = 1;
@@ -154,7 +153,7 @@ export function contraction(op: Operator, rho: Float64Array, withheld: Uint8Arra
 	let q = 0;
 	for (let i = 0; i < op.n; i++) {
 		if (withheld[i]) continue;
-		for (let c = 0; c < 3; c++) q = Math.max(q, rho[i * 3 + c]! * op.rowSum[i]!);
+		for (let c = 0; c < 3; c++) q = Math.max(q, rho[i * 3 + c]! * operatorRowSum(op, i, c));
 	}
 	return q;
 }
@@ -240,7 +239,7 @@ export function solve(
 		splitDipoles(accelerator.graph, hierarchy, r);
 		active = { ...accelerator, hierarchy };
 	}
-	const mg = solver === 'sweep' && active ? new Multigrid(op, rho, b, withheld, active) : null;
+	const mg = solver === 'sweep' && active && !op.valueRgb ? new Multigrid(op, rho, b, withheld, active) : null;
 	let fresh = false;
 	while (bound() > target() && sweeps < maxSweeps) {
 		if (mg?.enabled && sweeps + 2 <= maxSweeps) {
@@ -262,6 +261,7 @@ export function solve(
 		allFinite(b) &&
 		(!causticRhs || allFinite(causticRhs)) &&
 		allFinite(op.value) &&
+		(!op.valueRgb || allFinite(op.valueRgb)) &&
 		allFinite(op.area) &&
 		Number.isFinite(norm);
 	return {
@@ -341,7 +341,9 @@ export async function solveCooperative(
 		active = { ...accelerator, hierarchy };
 	}
 	const mg =
-		options.solver === 'sweep' && active ? new Multigrid(op, rho, b, withheld, active) : null;
+		options.solver === 'sweep' && active && !op.valueRgb
+			? new Multigrid(op, rho, b, withheld, active)
+			: null;
 	let fresh = false;
 	while (bound() > target() && sweeps < options.maxSweeps) {
 		if (mg?.enabled && sweeps + 2 <= options.maxSweeps) {
@@ -364,6 +366,7 @@ export async function solveCooperative(
 		allFinite(b) &&
 		(!causticRhs || allFinite(causticRhs)) &&
 		allFinite(op.value) &&
+		(!op.valueRgb || allFinite(op.valueRgb)) &&
 		allFinite(op.area) &&
 		Number.isFinite(norm);
 	return {
@@ -416,7 +419,7 @@ function conjugate(
 				}
 				let s = 0;
 				for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++)
-					if (free[op.col[e]!]) s += op.value[e]! * p[op.col[e]!]!;
+					if (free[op.col[e]!]) s += operatorValue(op, e, c) * p[op.col[e]!]!;
 				out[i] = diag[i]! * p[i]! - op.area[i]! * s;
 			}
 		};

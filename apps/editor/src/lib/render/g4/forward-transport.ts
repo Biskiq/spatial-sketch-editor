@@ -305,6 +305,7 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 	const remainingTriangles = Math.max(1, ws.limits.maxTrianglesPerRoot - ws.triangles);
 	const qRes = queryOpticalScene(ws.ctx.scene, {
 		kind: 'nearest',
+		ignoreRefusedDielectrics: true,
 		ray: {
 			origin: ws.origin,
 			direction: ws.direction,
@@ -480,6 +481,8 @@ export function traceForwardRoot(
 		rng.launch('source-direction-u'),
 		rng.launch('source-direction-v'),
 		rng.launch('proposal-choice'),
+		execCtx.skyCasterGuide ?? null,
+		rng.launch('launch-fallback'),
 	);
 
 	let throughput: Rgb;
