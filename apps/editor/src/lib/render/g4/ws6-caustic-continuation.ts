@@ -90,8 +90,11 @@ import {
 	type V1ReceiverGeometryResult,
 } from './receiver-v1-geometry';
 import type { SamplingPlan } from './sampling-plan';
-import { encodeCanonicalTuple } from './contract';
+import { encodeCanonicalTuple, type ValidationIssue } from './contract';
+import { validateProposalOrigin } from './random-coordinates';
+import { validatePilotIndependence, type PilotIdentity } from './receiver-pilots';
 import {
+	evaluateWs6ValidationBlock,
 	replayWs6PartitionRefinement,
 	selectWs6AdaptivePartition,
 	type Ws6ReceiverObservation,
@@ -135,6 +138,7 @@ import {
 	hashKey,
 	mergeRects,
 	planForSource,
+	planPilotForSource,
 	scanCausticCasters,
 	type CausticAllocationReport,
 	type CausticAllocationSourceReport,
@@ -150,6 +154,7 @@ import {
 	type CausticReport,
 	type CausticVariabilityReport,
 	type ProducerGuideRecipe,
+	type Ws6PilotRole,
 } from './caustic-producer';
 
 export type CausticContinuationStepInput = {
@@ -406,6 +411,81 @@ async function runProductionSession(
 	const modes: CausticModeSelection = selectCausticModes();
 	const timings: Record<string, number> = {};
 	const labels = new Set<string>();
+	const pilotIdentities: PilotIdentity[] = [];
+	const seenPilotRandomizations = new Set<string>();
+	const seenPilotMeasurementEpochs = new Set<string>();
+	const pilotBoundaryIssues: string[] = [];
+	const recordPilotPlan = (plan: SamplingPlan, role: Ws6PilotRole): void => {
+		const spec = plan.getSpec();
+		if (seenPilotMeasurementEpochs.has(plan.measurementEpoch))
+			pilotBoundaryIssues.push(`duplicate-pilot-measurement-epoch:${plan.measurementEpoch}`);
+		seenPilotMeasurementEpochs.add(plan.measurementEpoch);
+		const randomizationIds = new Set<string>();
+		for (const replicate of spec.replicates) {
+			if (seenPilotRandomizations.has(replicate.randomizationId))
+				pilotBoundaryIssues.push(`duplicate-pilot-randomization:${replicate.randomizationId}`);
+			seenPilotRandomizations.add(replicate.randomizationId);
+			randomizationIds.add(replicate.randomizationId);
+			pilotIdentities.push({
+				purpose: role,
+				sourceId: plan.sourceId,
+				measurementEpoch: plan.measurementEpoch,
+				designEpoch: spec.designEpoch,
+				randomizationId: replicate.randomizationId,
+			});
+		}
+		const originIssues: ValidationIssue[] = [];
+		validateProposalOrigin(
+			spec.proposalOrigin,
+			{
+				purpose: spec.purpose,
+				measurementEpoch: spec.measurementEpoch,
+				proposalEpoch: spec.proposalEpoch,
+				designEpoch: spec.designEpoch,
+				randomizationIds,
+			},
+			'$.proposalOrigin',
+			originIssues,
+		);
+		for (const issue of originIssues)
+			pilotBoundaryIssues.push(`pilot-proposal:${issue.code}:${issue.path}`);
+	};
+	const validatePilotBoundary = (
+		estimations: ReadonlyMap<
+			string,
+			{
+				readonly measurementEpoch: string;
+				readonly designEpoch: string;
+				readonly randomizationIds: readonly string[];
+			}
+		>,
+	): string | null => {
+		if (pilotBoundaryIssues.length > 0) return pilotBoundaryIssues[0]!;
+		for (const [sourceId, estimation] of estimations) {
+			const sourcePilots = pilotIdentities.filter((pilot) => pilot.sourceId === sourceId);
+			const independence = validatePilotIndependence(sourcePilots, estimation);
+			if (!independence.ok)
+				return `${sourceId}:${independence.issues[0]?.code ?? 'pilot-independence'}`;
+			const estimationIds = new Set(estimation.randomizationIds);
+			for (const pilot of sourcePilots)
+				if (estimationIds.has(pilot.randomizationId))
+					return `${sourceId}:shared-estimation-randomization`;
+		}
+		if (pilotIdentities.length > 0) labels.add('ws6-pilot-independent');
+		return null;
+	};
+	const productionEstimationIdentity = (
+		baseDesignEpoch: string,
+		sourceId: string,
+		replicates: number,
+	) => ({
+		measurementEpoch: `measure:${baseDesignEpoch}`,
+		designEpoch: baseDesignEpoch,
+		randomizationIds: Array.from(
+			{ length: replicates },
+			(_, index) => `${baseDesignEpoch}:${sourceId}:r${index}`,
+		),
+	});
 	if (route === 'studio-no-d1') {
 		labels.add('studio-no-d1');
 		labels.add('explicit-diffuse-route');
@@ -1203,6 +1283,8 @@ async function runProductionSession(
 			const freezeDiscoveryGuide = async (
 				targetMesh: ReceiverMesh,
 				analyticGuide: LaunchGuide | null,
+				attemptEpoch: string,
+				phase: 'discovery-base' | 'discovery-refined',
 			): Promise<{
 				readonly guide: LaunchGuide | null;
 				readonly receiverGuideFrozen: boolean;
@@ -1252,14 +1334,16 @@ async function runProductionSession(
 							let scoredRoots = 0;
 							while (waveRoots > 0) {
 								const wave = waveSerial++;
-								const discoveryPlan = planForSource(
+								const discoveryPlan = planPilotForSource(
 									snapshotKey,
 									source,
 									baseRecipe,
 									{ replicates: 1, rootsPerReplicate: waveRoots },
-									`${designEpoch}:discovery:${wave}`,
+									`${attemptEpoch}:${phase}:${wave}`,
+									'discovery',
 									analyticGuide ?? undefined,
 								);
+								recordPilotPlan(discoveryPlan, 'discovery');
 								randomizationIds.push(discoveryPlan.planKey);
 								const transport = makeTransport!(source, discoveryPlan, analyticGuide ?? undefined);
 								const discoveryBinding = validateForwardProducerBinding(transport, 'r0', 0, waveRoots);
@@ -1278,7 +1362,7 @@ async function runProductionSession(
 									records.push({
 										wave,
 										ordinal,
-										rootId: `ws6-discovery:${source.sourceId}:${wave}:${ordinal}`,
+										rootId: `ws6-discovery:${attemptEpoch}:${phase}:${source.sourceId}:${wave}:${ordinal}`,
 										observations: hit
 											? [{ quadrantId: `${launch.target}:${launch.face}:${launch.bin}`, rankingScalar: 1 }]
 											: [],
@@ -1306,8 +1390,8 @@ async function runProductionSession(
 						if (sealed?.ok) {
 							const provenance = frozenPilotProvenance({
 								pilotKind: 'ws6-receiver-discovery',
-								pilotMeasurementEpoch: `${snapshotKey}:discovery`,
-								pilotDesignEpoch: `${designEpoch}:discovery`,
+								pilotMeasurementEpoch: `${snapshotKey}:${attemptEpoch}:${phase}`,
+								pilotDesignEpoch: `${attemptEpoch}:${phase}`,
 								pilotRandomizationIds: randomizationIds,
 								discoveryWaveIntervals: discoveryWaveIntervalsFromDiagnostics(
 									sealed.value.diagnostics,
@@ -1337,7 +1421,13 @@ async function runProductionSession(
 				}
 				return { guide: frozenGuide, receiverGuideFrozen, discoveryGuideFrozen, cancelled: false };
 			};
-			let discoveryState = await freezeDiscoveryGuide(activeMesh, activeAnalyticGuide);
+			const plannedAttempt = plannedPartition?.discoveryAttempt ?? 0;
+			let discoveryState = await freezeDiscoveryGuide(
+				activeMesh,
+				activeAnalyticGuide,
+				`${designEpoch}:a${plannedAttempt}`,
+				plannedPartition ? 'discovery-refined' : 'discovery-base',
+			);
 			if (discoveryState.cancelled) return failOpen(cancelled());
 			let guide: LaunchGuide | null = discoveryState.guide;
 			let receiverGuideFrozen = discoveryState.receiverGuideFrozen;
@@ -1346,93 +1436,257 @@ async function runProductionSession(
 			// Production blind A/B discovery and adaptive receiver partition.
 			// Only the allocation preflight changes mesh topology before a plan is
 			// frozen; continuation replays that exact ordered split descriptor.
+			// A fresh independent validation block can trigger one fresh-design
+			// retry with doubled discovery/A/B/validation budgets.
 			if (kind === 'allocate' && !plannedPartition) {
-				const abRoots = WS6_BASE_ROOTS;
-				const activeGuide = guide ?? activeAnalyticGuide;
-				const streams: {
-					sourceId: string;
-					roots: number;
-					a: Ws6ReceiverObservation[];
-					b: Ws6ReceiverObservation[];
-				}[] = [];
-				for (const source of admitted) {
-					const streamA: Ws6ReceiverObservation[] = [];
-					const streamB: Ws6ReceiverObservation[] = [];
-					for (const side of ['a', 'b'] as const) {
-						const abRecipe = deriveForwardProducerRecipe({
+				const baseMeshForAdaptive = activeMesh;
+				const baseGeometryKeyForAdaptive = geometryKey;
+				const baseAnalyticGuide = activeAnalyticGuide;
+				const baseReceiverAccountedBytes = built.accountedBytes;
+				let finalSelection: ReturnType<typeof selectWs6AdaptivePartition> | null = null;
+				let finalAttempt = 0;
+				for (let attempt = 0; attempt <= 1; attempt++) {
+					const attemptEpoch = `${designEpoch}:a${attempt}`;
+					if (attempt > 0) {
+						activeMesh = baseMeshForAdaptive;
+						geometryKey = baseGeometryKeyForAdaptive;
+						receiverAccountedBytes = baseReceiverAccountedBytes;
+						({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
+						activeAnalyticGuide = makeAnalyticGuide(activeMesh);
+						discoveryState = await freezeDiscoveryGuide(
+							activeMesh,
+							activeAnalyticGuide,
+							attemptEpoch,
+							'discovery-base',
+						);
+						if (discoveryState.cancelled) return failOpen(cancelled());
+					}
+					const attemptDiscovery = discoveryState;
+					const activeGuide = attemptDiscovery.guide ?? activeAnalyticGuide;
+					const abRoots = WS6_BASE_ROOTS * (attempt === 0 ? 1 : 2);
+					const streams: {
+						sourceId: string;
+						roots: number;
+						a: Ws6ReceiverObservation[];
+						b: Ws6ReceiverObservation[];
+					}[] = [];
+					for (const source of admitted) {
+						const streamA: Ws6ReceiverObservation[] = [];
+						const streamB: Ws6ReceiverObservation[] = [];
+						for (const side of ['a', 'b'] as const) {
+							const abRecipe = deriveForwardProducerRecipe({
+								source,
+								aperture,
+								scene,
+								shading,
+								resolveSurfaceAddress,
+								...(activeGuide ? { launchGuide: activeGuide } : {}),
+								...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+								...(rectEmitters.length ? { rectEmitters } : {}),
+								spectral: { mode: 'rgb-control' },
+								limits,
+							});
+							const abRole = side === 'a' ? 'split-a' : 'split-b';
+							const abPlan = planPilotForSource(
+								snapshotKey,
+								source,
+								abRecipe,
+								{ replicates: 1, rootsPerReplicate: abRoots },
+								`${attemptEpoch}:discovery-ab:${side.toUpperCase()}`,
+								abRole,
+								activeGuide ?? undefined,
+							);
+							recordPilotPlan(abPlan, abRole);
+							const transport = makeTransport(source, abPlan, activeGuide ?? undefined);
+							const abBinding = validateForwardProducerBinding(transport, 'r0', 0, abRoots);
+							if (!abBinding.ok)
+								throw new Error(
+									`Producer binding refused (${abBinding.reason}): ${abBinding.message}`,
+								);
+							const target = side === 'a' ? streamA : streamB;
+							for (let ordinal = 0; ordinal < abRoots; ordinal++) {
+								if (halted()) return failOpen(cancelled());
+								const traced = traceForwardRoot(transport, 'r0', ordinal, abBinding);
+								const closed = traced.closedRoot;
+								if (closed) {
+									const rootId = `${source.sourceId}:a${attempt}:${side}:${ordinal}`;
+									for (const deposit of closed.deposits) {
+										if (deposit.address.chart.kind !== 's1-chart') continue;
+										let scalar = 0;
+										if (deposit.payload.kind === 'rgb-control') {
+											scalar =
+												Math.abs(deposit.payload.linearRgb[0]) +
+												Math.abs(deposit.payload.linearRgb[1]) +
+												Math.abs(deposit.payload.linearRgb[2]);
+										} else {
+											for (const lane of deposit.payload.lanes)
+												scalar += Math.abs(lane.extensiveWeight);
+										}
+										if (!(Number.isFinite(scalar) && scalar > 0)) continue;
+										target.push({
+											cellId: deposit.leafId,
+											pointChart: [deposit.address.chart.u, deposit.address.chart.v],
+											weight: scalar,
+											rootId,
+										});
+									}
+								}
+								if ((ordinal + 1) % 512 === 0) await yieldTask();
+							}
+						}
+						streams.push({ sourceId: source.sourceId, roots: abRoots, a: streamA, b: streamB });
+					}
+					const selection = selectWs6AdaptivePartition({
+						mesh: activeMesh,
+						streams,
+						maxLiveCells: budget.maxLeaves,
+					});
+					if (!selection.ok)
+						return failOpen(refuse('withheld', 'ws6-adaptive-selection-failed', selection.message));
+					if (selection.refined) {
+						activeMesh = selection.mesh;
+						({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
+						activeAnalyticGuide = makeAnalyticGuide(activeMesh);
+						discoveryState = await freezeDiscoveryGuide(
+							activeMesh,
+							activeAnalyticGuide,
+							attemptEpoch,
+							'discovery-refined',
+						);
+						if (discoveryState.cancelled) return failOpen(cancelled());
+					} else {
+						activeMesh = baseMeshForAdaptive;
+						({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
+						activeAnalyticGuide = baseAnalyticGuide;
+						discoveryState = attemptDiscovery;
+					}
+					// Fresh independent validation block (R8). Its two independent
+					// replicate halves probe the selected mesh for unresolved strong
+					// votes without ever entering the production estimate.
+					const validationRoots = WS6_BASE_ROOTS * (attempt === 0 ? 1 : 2);
+					const validationReplicates = WS6_REPLICATE_COUNT;
+					const validationPerReplicate = validationRoots / validationReplicates;
+					const candidateGuide = discoveryState.guide ?? activeAnalyticGuide;
+					const validationStreams: {
+						sourceId: string;
+						roots: number;
+						a: Ws6ReceiverObservation[];
+						b: Ws6ReceiverObservation[];
+					}[] = [];
+					for (const source of admitted) {
+						const halfA: Ws6ReceiverObservation[] = [];
+						const halfB: Ws6ReceiverObservation[] = [];
+						const validationRecipe = deriveForwardProducerRecipe({
 							source,
 							aperture,
 							scene,
 							shading,
 							resolveSurfaceAddress,
-							...(activeGuide ? { launchGuide: activeGuide } : {}),
+							...(candidateGuide ? { launchGuide: candidateGuide } : {}),
 							...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 							...(rectEmitters.length ? { rectEmitters } : {}),
 							spectral: { mode: 'rgb-control' },
 							limits,
 						});
-						const abPlan = planForSource(
+						const validationPlan = planPilotForSource(
 							snapshotKey,
 							source,
-							abRecipe,
-							{ replicates: 1, rootsPerReplicate: abRoots },
-							`${designEpoch}:discovery-ab:${side.toUpperCase()}`,
-							activeGuide ?? undefined,
+							validationRecipe,
+							{ replicates: validationReplicates, rootsPerReplicate: validationPerReplicate },
+							`${attemptEpoch}:validation`,
+							'validation',
+							candidateGuide ?? undefined,
 						);
-						const transport = makeTransport(source, abPlan, activeGuide ?? undefined);
-						const abBinding = validateForwardProducerBinding(transport, 'r0', 0, abRoots);
-						if (!abBinding.ok)
-							throw new Error(
-								`Producer binding refused (${abBinding.reason}): ${abBinding.message}`,
+						recordPilotPlan(validationPlan, 'validation');
+						const transport = makeTransport(source, validationPlan, candidateGuide ?? undefined);
+						for (let replicate = 0; replicate < validationReplicates; replicate++) {
+							const replicateId = `r${replicate}`;
+							const binding = validateForwardProducerBinding(
+								transport,
+								replicateId,
+								0,
+								validationPerReplicate,
 							);
-						const target = side === 'a' ? streamA : streamB;
-						for (let ordinal = 0; ordinal < abRoots; ordinal++) {
-							if (halted()) return failOpen(cancelled());
-							const traced = traceForwardRoot(transport, 'r0', ordinal, abBinding);
-							const closed = traced.closedRoot;
-							if (closed) {
-								const rootId = `${source.sourceId}:${side}:${ordinal}`;
-								for (const deposit of closed.deposits) {
-									if (deposit.address.chart.kind !== 's1-chart') continue;
-									let scalar = 0;
-									if (deposit.payload.kind === 'rgb-control') {
-										scalar =
-											Math.abs(deposit.payload.linearRgb[0]) +
-											Math.abs(deposit.payload.linearRgb[1]) +
-											Math.abs(deposit.payload.linearRgb[2]);
-									} else {
-										for (const lane of deposit.payload.lanes)
-											scalar += Math.abs(lane.extensiveWeight);
+							if (!binding.ok)
+								throw new Error(
+									`Producer binding refused (${binding.reason}): ${binding.message}`,
+								);
+							const target = replicate % 2 === 0 ? halfA : halfB;
+							for (let ordinal = 0; ordinal < validationPerReplicate; ordinal++) {
+								if (halted()) return failOpen(cancelled());
+								const traced = traceForwardRoot(transport, replicateId, ordinal, binding);
+								const closed = traced.closedRoot;
+								if (closed) {
+									const rootId = `${source.sourceId}:a${attempt}:v:${replicate}:${ordinal}`;
+									for (const deposit of closed.deposits) {
+										if (deposit.address.chart.kind !== 's1-chart') continue;
+										let scalar = 0;
+										if (deposit.payload.kind === 'rgb-control') {
+											scalar =
+												Math.abs(deposit.payload.linearRgb[0]) +
+												Math.abs(deposit.payload.linearRgb[1]) +
+												Math.abs(deposit.payload.linearRgb[2]);
+										} else {
+											for (const lane of deposit.payload.lanes)
+												scalar += Math.abs(lane.extensiveWeight);
+										}
+										if (!(Number.isFinite(scalar) && scalar > 0)) continue;
+										target.push({
+											cellId: deposit.leafId,
+											pointChart: [deposit.address.chart.u, deposit.address.chart.v],
+											weight: scalar,
+											rootId,
+										});
 									}
-									if (!(Number.isFinite(scalar) && scalar > 0)) continue;
-									target.push({
-										cellId: deposit.leafId,
-										pointChart: [deposit.address.chart.u, deposit.address.chart.v],
-										weight: scalar,
-										rootId,
-									});
 								}
+								if ((ordinal + 1) % 512 === 0) await yieldTask();
 							}
-							if ((ordinal + 1) % 64 === 0) await yieldTask();
 						}
+						validationStreams.push({
+							sourceId: source.sourceId,
+							roots: validationRoots / 2,
+							a: halfA,
+							b: halfB,
+						});
 					}
-					streams.push({ sourceId: source.sourceId, roots: abRoots, a: streamA, b: streamB });
+					const validation = evaluateWs6ValidationBlock({
+						mesh: activeMesh,
+						streams: validationStreams,
+						maxLiveCells: budget.maxLeaves,
+					});
+					if (!validation.ok)
+						return failOpen(
+							refuse('withheld', 'ws6-adaptive-validation-failed', validation.message),
+						);
+					if (validation.requiresRetry && attempt === 0) {
+						labels.add('ws6-adaptive-retry');
+						continue;
+					}
+					for (const label of validation.labels) labels.add(label);
+					if (!validation.requiresRetry) labels.add('ws6-adaptive-validated');
+					if (validation.requiresRetry) {
+						labels.add('ws6-adaptive-limited');
+						labels.add('ws6-adaptive-retry-exhausted');
+					}
+					if (attempt > 0) labels.add('ws6-adaptive-retried');
+					finalSelection = selection;
+					finalAttempt = attempt;
+					guide = discoveryState.guide;
+					receiverGuideFrozen = discoveryState.receiverGuideFrozen;
+					discoveryGuideFrozen = discoveryState.discoveryGuideFrozen;
+					break;
 				}
-				const adaptive = selectWs6AdaptivePartition({
-					mesh: activeMesh,
-					streams,
-					maxLiveCells: budget.maxLeaves,
-				});
-				if (!adaptive.ok)
-					return failOpen(refuse('withheld', 'ws6-adaptive-selection-failed', adaptive.message));
-				for (const label of adaptive.labels) labels.add(label);
-				if (adaptive.refined) {
-					const previousMesh = activeMesh;
-					activeMesh = adaptive.mesh;
+				if (!finalSelection)
+					return failOpen(refuse('withheld', 'ws6-adaptive-validation-failed', 'no selection'));
+				for (const label of finalSelection.labels) labels.add(label);
+				if (finalSelection.refined) {
+					const previousMesh = baseMeshForAdaptive;
+					activeMesh = finalSelection.mesh;
 					adaptiveRefinement = {
 						baseCellSizeM: cellSizeM ?? budget.cellSizeM,
-						splitRounds: adaptive.splitRounds,
+						splitRounds: finalSelection.splitRounds,
 						partitionGeneration: activeMesh.partitionGeneration,
+						...(finalAttempt > 0 ? { discoveryAttempt: finalAttempt } : {}),
 					};
 					geometryKey = encodeCanonicalTuple([
 						'g4-ws6-adaptive-geometry/v1',
@@ -1440,14 +1694,11 @@ async function runProductionSession(
 						adaptiveRefinement.splitRounds,
 						adaptiveRefinement.partitionGeneration,
 					]);
-					receiverAccountedBytes += Math.max(
-						0,
-						activeMesh.estimatedBytes - previousMesh.estimatedBytes,
-					);
+					receiverAccountedBytes =
+						baseReceiverAccountedBytes +
+						Math.max(0, activeMesh.estimatedBytes - previousMesh.estimatedBytes);
 					({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
 					activeAnalyticGuide = makeAnalyticGuide(activeMesh);
-					discoveryState = await freezeDiscoveryGuide(activeMesh, activeAnalyticGuide);
-					if (discoveryState.cancelled) return failOpen(cancelled());
 					if (relightStore) {
 						relightContext = buildRelightTransportContext({
 							epochKey: key,
@@ -1465,9 +1716,6 @@ async function runProductionSession(
 							admittedSources: admitted,
 						});
 					}
-					guide = discoveryState.guide;
-					receiverGuideFrozen = discoveryState.receiverGuideFrozen;
-					discoveryGuideFrozen = discoveryState.discoveryGuideFrozen;
 					if (timelineLease && sharedCapacity) {
 						const refinedLeaves = activeMesh.cells.filter((cell) => cell.isLeaf);
 						const incremental = Math.max(0, receiverAccountedBytes - geometryCache.chargedBytes());
@@ -1599,9 +1847,18 @@ async function runProductionSession(
 					else {
 						const pilotBudget = { replicates: pilotReplicates, rootsPerReplicate: pilotRoots };
 						const pilotEpoch = `${designEpoch}:pilot`;
-						const pilotPlans = recipes.map(({ source, recipe, launchGuide }) =>
-							planForSource(snapshotKey, source, recipe, pilotBudget, pilotEpoch, launchGuide),
-						);
+						const pilotPlans = recipes.map(({ source, recipe, launchGuide }) => {
+							const pilotPlan = planForSource(
+								snapshotKey,
+								source,
+								recipe,
+								pilotBudget,
+								pilotEpoch,
+								launchGuide,
+							);
+							recordPilotPlan(pilotPlan, 'validation');
+							return pilotPlan;
+						});
 						pilotStore = createRawMeasureStore({
 							domain,
 							ownership: ownership!,
@@ -2033,6 +2290,15 @@ async function runProductionSession(
 					sources: sourceReports,
 					budgetCapped: cappedAny,
 				};
+				const estimationBySource = new Map(
+					admitted.map((source) => [
+						source.sourceId,
+						productionEstimationIdentity(designEpoch, source.sourceId, WS6_REPLICATE_COUNT),
+					]),
+				);
+				const pilotBoundaryFailure = validatePilotBoundary(estimationBySource);
+				if (pilotBoundaryFailure)
+					return failOpen(refuse('withheld', 'ws6-pilot-independence', pilotBoundaryFailure));
 				labels.add('ws6-allocation');
 				if (cappedAny) labels.add('ws6-allocation-capped');
 				release();
@@ -2093,6 +2359,22 @@ async function runProductionSession(
 				);
 				return { source, plan: samplingPlan, launchGuide };
 			});
+			const estimationBySource = new Map(
+				contexts.map((context) => {
+					const spec = context.plan.getSpec();
+					return [
+						context.source.sourceId,
+						{
+							measurementEpoch: context.plan.measurementEpoch,
+							designEpoch: spec.designEpoch,
+							randomizationIds: spec.replicates.map((rep) => rep.randomizationId),
+						},
+					] as const;
+				}),
+			);
+			const pilotBoundaryFailure = validatePilotBoundary(estimationBySource);
+			if (pilotBoundaryFailure)
+				return failOpen(refuse('withheld', 'ws6-pilot-independence', pilotBoundaryFailure));
 			store = createRawMeasureStore({
 				domain,
 				ownership,

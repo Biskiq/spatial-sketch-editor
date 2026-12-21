@@ -72,7 +72,7 @@ function drawUniforms(rng: () => number): GuidedLaunchUniforms {
 	};
 }
 
-function uniformsWith(partial: Partial<GuidedLaunchUniforms>): GuidedLaunchUniforms {
+function uniformsWith(partial: Partial<GuidedLaunchUniforms> = {}): GuidedLaunchUniforms {
 	return {
 		pos1: 0.37,
 		pos2: 0.61,
@@ -1473,8 +1473,12 @@ describe('WS6-correct launch guide · receiver-fitted tables and frozen provenan
 			{ targetId: 'hidden', occurrencePath: 'occ/b', min: [0, 0, -1], max: [1, 1, 0] },
 		]);
 		const moved = JSON.parse(JSON.stringify(occluded)) as LaunchGuide;
-		moved.boxes[1]!.min[0] = 5;
-		moved.boxes[1]!.max[0] = 6;
+		const movedBoxes = moved.boxes as unknown as {
+			min: [number, number, number];
+			max: [number, number, number];
+		}[];
+		movedBoxes[1]!.min[0] = 5;
+		movedBoxes[1]!.max[0] = 6;
 		expect(
 			validateLaunchGuide(moved).some((entry) => entry.code === 'forged-guide-faces'),
 		).toBe(true);

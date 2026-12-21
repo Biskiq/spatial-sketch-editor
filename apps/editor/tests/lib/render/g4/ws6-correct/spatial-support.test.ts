@@ -241,7 +241,7 @@ describe('WS6 base support clipping and conservation', () => {
 			expect(leaf.centroidChart[1]).toBeCloseTo(1 / 3, 10);
 		}
 		// Convex curved approximation clipped across tiles preserves area.
-		const curved: Polygon2 = [];
+		const curved: [number, number][] = [];
 		for (let k = 0; k < 24; k++) {
 			const angle = (2 * Math.PI * k) / 24;
 			curved.push([1 + 0.8 * Math.cos(angle), 1 + 0.8 * Math.sin(angle)]);

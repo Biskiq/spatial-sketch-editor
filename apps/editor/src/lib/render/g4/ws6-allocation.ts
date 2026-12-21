@@ -660,6 +660,11 @@ export type Ws6PartitionRefinement = {
 	readonly splitRounds: readonly (readonly string[])[];
 	/** Partition generation of the resulting adaptive receiver mesh. */
 	readonly partitionGeneration: string;
+	/**
+	 * Fresh design attempt (0 default, 1 after one validation retry). Binds the
+	 * attempt-scoped discovery and blind A/B epochs replayed by continuation.
+	 */
+	readonly discoveryAttempt?: number;
 };
 
 export type Ws6ProductionPlan = {
@@ -897,6 +902,17 @@ export function createWs6ProductionPlan(input: {
 				message:
 					'WS6 partition refinement requires a positive base cell edge, ordered split rounds and a partition generation.',
 			});
+		if (
+			candidate.discoveryAttempt !== undefined &&
+			(!Number.isSafeInteger(candidate.discoveryAttempt) ||
+				candidate.discoveryAttempt < 0 ||
+				candidate.discoveryAttempt > 1)
+		)
+			return freezeContract({
+				ok: false as const,
+				reason: 'invalid-partition-discovery-attempt',
+				message: 'WS6 partition discovery attempt must be 0 or 1.',
+			});
 		const seenIds = new Set<string>();
 		for (const round of candidate.splitRounds)
 			for (const cellId of round) {
@@ -912,6 +928,9 @@ export function createWs6ProductionPlan(input: {
 			baseCellSizeM: candidate.baseCellSizeM,
 			splitRounds: freezeContract(candidate.splitRounds.map((round) => freezeContract([...round]))),
 			partitionGeneration: candidate.partitionGeneration,
+			...(candidate.discoveryAttempt !== undefined
+				? { discoveryAttempt: candidate.discoveryAttempt }
+				: {}),
 		});
 	}
 	const planKeyParts: unknown[] = [
@@ -932,6 +951,9 @@ export function createWs6ProductionPlan(input: {
 			partitionRefinement.baseCellSizeM,
 			partitionRefinement.splitRounds,
 			partitionRefinement.partitionGeneration,
+			...(partitionRefinement.discoveryAttempt !== undefined
+				? [partitionRefinement.discoveryAttempt]
+				: []),
 		]);
 	const planKey = encodeCanonicalTuple(planKeyParts);
 	return freezeContract({
@@ -1644,6 +1666,13 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 			refinement.partitionGeneration.length === 0
 		)
 			issues.push('invalid-partition-generation');
+		if (
+			refinement.discoveryAttempt !== undefined &&
+			(!Number.isSafeInteger(refinement.discoveryAttempt) ||
+				refinement.discoveryAttempt < 0 ||
+				refinement.discoveryAttempt > 1)
+		)
+			issues.push('invalid-partition-discovery-attempt');
 	}
 	return { ok: issues.length === 0, issues };
 }

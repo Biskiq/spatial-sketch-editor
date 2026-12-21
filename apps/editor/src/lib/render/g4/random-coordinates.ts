@@ -20,12 +20,13 @@ export const SAMPLING_PURPOSES = [
 	'split-a',
 	'split-b',
 	'training',
+	'validation',
 	'estimation',
 	'external-audit',
 ] as const;
 
 export type SamplingPurpose = (typeof SAMPLING_PURPOSES)[number];
-export type PilotSamplingPurpose = 'discovery' | 'split-a' | 'split-b' | 'training';
+export type PilotSamplingPurpose = 'discovery' | 'split-a' | 'split-b' | 'training' | 'validation';
 
 export type ProposalOrigin =
 	| { readonly kind: 'analytic-fixed' }
@@ -100,13 +101,13 @@ export function validateProposalOrigin(
 		return;
 	}
 	if (origin.kind === 'frozen-pilot') {
-		const validPilots: readonly string[] = ['discovery', 'split-a', 'split-b', 'training'];
+		const validPilots: readonly string[] = ['discovery', 'split-a', 'split-b', 'training', 'validation'];
 		if (!isNonEmptyString(origin.pilotPurpose) || !validPilots.includes(origin.pilotPurpose))
 			issues.push(
 				issue(
 					`${path}.pilotPurpose`,
 					'invalid-pilot-purpose',
-					'pilotPurpose must be discovery, split-a, split-b or training.',
+					'pilotPurpose must be discovery, split-a, split-b, training or validation.',
 				),
 			);
 		if (!isNonEmptyString(origin.pilotMeasurementEpoch))

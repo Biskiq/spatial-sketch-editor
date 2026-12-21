@@ -22,7 +22,7 @@ import {
 import { polygonContainsPointHalfOpen, type Point2, type Polygon2 } from './chart-geometry';
 import type { ReceiverCell } from './receiver-coverage';
 
-export type PilotPurpose = 'discovery' | 'split-a' | 'split-b' | 'training';
+export type PilotPurpose = 'discovery' | 'split-a' | 'split-b' | 'training' | 'validation';
 
 export type PilotIdentity = {
 	readonly purpose: PilotPurpose;
@@ -52,7 +52,7 @@ export function validatePilotIndependence(
 	const estimationRandomizations = new Set(estimation.randomizationIds);
 	pilots.forEach((pilot, index) => {
 		const base = `$.pilots[${index}]`;
-		const validPurposes: readonly PilotPurpose[] = ['discovery', 'split-a', 'split-b', 'training'];
+		const validPurposes: readonly PilotPurpose[] = ['discovery', 'split-a', 'split-b', 'training', 'validation'];
 		if (!validPurposes.includes(pilot.purpose))
 			issues.push(
 				issue(`${base}.purpose`, 'non-pilot-purpose', 'Pilot purpose must be a pilot role.'),

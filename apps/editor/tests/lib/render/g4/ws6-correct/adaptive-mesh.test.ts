@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import {
+	evaluateWs6ValidationBlock,
 	replayWs6PartitionRefinement,
 	selectWs6AdaptivePartition,
 	type Ws6ReceiverObservation,
@@ -145,6 +146,86 @@ describe('WS6 adaptive transport mesh selection', () => {
 		});
 		expect(basePlan.ok).toBe(true);
 		if (basePlan.ok) expect(plan.plan.planKey).not.toBe(basePlan.plan.planKey);
+		const retriedPlan = createWs6ProductionPlan({
+			sources: [{ sourceId: 'sun', targetRoots: 32768, exponent: 0 }],
+			partitionRefinement: {
+				baseCellSizeM: 1,
+				splitRounds: selected.splitRounds,
+				partitionGeneration: selected.mesh.partitionGeneration,
+				discoveryAttempt: 1,
+			},
+		});
+		expect(retriedPlan.ok).toBe(true);
+		if (retriedPlan.ok) {
+			expect(retriedPlan.plan.planKey).not.toBe(plan.plan.planKey);
+			expect(retriedPlan.plan.partitionRefinement?.discoveryAttempt).toBe(1);
+		}
+		const invalidAttempt = createWs6ProductionPlan({
+			sources: [{ sourceId: 'sun', targetRoots: 32768, exponent: 0 }],
+			partitionRefinement: {
+				baseCellSizeM: 1,
+				splitRounds: selected.splitRounds,
+				partitionGeneration: selected.mesh.partitionGeneration,
+				discoveryAttempt: 2,
+			},
+		});
+		expect(invalidAttempt.ok).toBe(false);
+		if (!invalidAttempt.ok) expect(invalidAttempt.reason).toBe('invalid-partition-discovery-attempt');
+	});
+
+	it('evaluates an independent validation block for retry, clear and limited outcomes', () => {
+		const mesh = squareMesh();
+		const strong = () =>
+			selectWs6AdaptivePartition({
+				mesh,
+				streams: [
+					{
+						sourceId: 'sun',
+						roots: 128,
+						a: stream('base', [0.25, 0.25], 96),
+						b: stream('base', [0.25, 0.25], 96),
+					},
+				],
+				maxWork: 1000,
+			});
+		expect(strong().ok).toBe(true);
+		const validationStreams = [
+			{
+				sourceId: 'sun',
+				roots: 128,
+				a: stream('base', [0.25, 0.25], 96),
+				b: stream('base', [0.25, 0.25], 96),
+			},
+		];
+		const unresolved = evaluateWs6ValidationBlock({
+			mesh,
+			streams: validationStreams,
+			maxWork: 1000,
+		});
+		expect(unresolved.ok).toBe(true);
+		if (unresolved.ok) {
+			expect(unresolved.requiresRetry).toBe(true);
+			expect(unresolved.labels).toContain('ws6-adaptive-validation-unresolved');
+		}
+		const clear = evaluateWs6ValidationBlock({
+			mesh,
+			streams: [{ sourceId: 'sun', roots: 128, a: [], b: [] }],
+		});
+		expect(clear.ok).toBe(true);
+		if (clear.ok) {
+			expect(clear.requiresRetry).toBe(false);
+			expect(clear.labels).toContain('ws6-adaptive-validation-clear');
+		}
+		const limited = evaluateWs6ValidationBlock({
+			mesh,
+			streams: validationStreams,
+			maxLiveCells: 1,
+		});
+		expect(limited.ok).toBe(true);
+		if (limited.ok) {
+			expect(limited.limited).toBe(true);
+			expect(limited.labels).toContain('ws6-adaptive-validation-limited');
+		}
 	});
 
 	it('respects the live-cell cap and reports a limited adaptive decision', () => {
@@ -183,6 +264,12 @@ describe('WS6 adaptive transport mesh selection', () => {
 		if (!allocation.ok) return;
 		expect(allocation.labels).toContain('ws6-discovery-ab');
 		expect(allocation.labels).toContain('ws6-adaptive-refined');
+		expect(allocation.labels).toContain('ws6-adaptive-validation');
+		expect(allocation.labels).toContain('ws6-pilot-independent');
+		expect(
+			allocation.labels.includes('ws6-adaptive-validated') ||
+				allocation.labels.includes('ws6-adaptive-validation-limited'),
+		).toBe(true);
 		const refinement = allocation.plan.partitionRefinement;
 		expect(refinement).toBeDefined();
 		if (!refinement) return;
@@ -266,11 +353,50 @@ describe('WS6 adaptive transport mesh selection', () => {
 			});
 			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 			expect(outcome.report.labels).toContain('ws6-adaptive-replayed');
+			expect(outcome.report.labels).toContain('ws6-pilot-independent');
 			expect(outcome.report.lifecycle.receiverGeometryKey).toContain(
 				'g4-ws6-adaptive-geometry/v1',
 			);
 		} finally {
 			opened.continuation.release('done');
+		}
+		// Retried designs bind discoveryAttempt=1 in the plan and replay the
+		// attempt-scoped discovery guide with the exact split rounds.
+		const retriedPlan = {
+			...plan,
+			planKey: 'adaptive-replay-plan-a1',
+			partitionRefinement: { ...refinement, discoveryAttempt: 1 },
+		} as Ws6ProductionPlan;
+		const reopened = await openCausticContinuation({
+			scene: fixture.world.scene,
+			d1: fixture.host,
+			id: 4,
+			epoch: fixture.epoch(),
+			job: fixture.causticJob({
+				replicates: 2,
+				rootsPerReplicate: 256,
+				cellSizeM: 0.5,
+				maxLeaves: 2048,
+			}),
+			stopped: () => false,
+			continuationId: 'cont-adaptive-replay-a1',
+			plan: retriedPlan,
+			physicalKey: 'p-adaptive-replay-a1',
+			realizationKey: 'r-adaptive-replay-a1',
+			epochKey: `${fixture.epoch().project}:${fixture.epoch().source}:${fixture.epoch().assets}:${fixture.epoch().acceptance}`,
+			captureKey: 'c-adaptive-replay-a1',
+		});
+		if (!reopened.ok) throw new Error(JSON.stringify(reopened.outcome));
+		try {
+			const outcome = await reopened.continuation.runStep({
+				step: 0,
+				ranges: retriedPlan.milestones[0]!.ranges,
+				finalSeal: true,
+			});
+			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+			expect(outcome.report.labels).toContain('ws6-adaptive-replayed');
+		} finally {
+			reopened.continuation.release('done');
 		}
 	}, 120_000);
 });

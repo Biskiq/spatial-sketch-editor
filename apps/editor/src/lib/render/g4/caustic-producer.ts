@@ -650,6 +650,62 @@ export function planForSource(
 	return planFor(snapshotKey, source, recipe, design, designEpoch, launchGuide);
 }
 
+export type Ws6PilotRole = 'discovery' | 'split-a' | 'split-b' | 'training' | 'validation';
+
+/**
+ * Independent pilot sampling plan. Pilot roles, epochs and randomization ids
+ * are disjoint from production estimation plans and are never committed to
+ * the production raw-measure store.
+ */
+export function planPilotForSource(
+	snapshotKey: string,
+	source: ForwardTransportContext['source'],
+	recipe: ReturnType<typeof deriveForwardProducerRecipe>,
+	design: { readonly replicates: number; readonly rootsPerReplicate: number },
+	designEpoch: string,
+	role: Ws6PilotRole,
+	launchGuide?: LaunchGuide,
+): SamplingPlan {
+	const pilotEpoch = `${designEpoch}:pilot:${role}:${source.sourceId}`;
+	const replicates = Array.from({ length: design.replicates }, (_, i) => ({
+		replicateId: `r${i}`,
+		randomizationId: `${pilotEpoch}:${source.sourceId}:r${i}`,
+	}));
+	return createSamplingPlan({
+		identityVersion: 1,
+		recipeVersion: 1,
+		dimensionMapVersion: 1,
+		branchMapVersion: 1,
+		snapshotKey,
+		measurementEpoch: `pilot-measure:${pilotEpoch}`,
+		sourceId: source.sourceId,
+		units: rgbUnits(),
+		baseGain: source.storedGain,
+		shapeKey: `${source.kind}:${source.sourceId}`,
+		spectrumKey: 'rgb-linear-rec709',
+		mediumKey: 'air',
+		physicalRecipeKey: recipe.physicalRecipeKey,
+		samplingRecipeKey: recipe.samplingRecipeKey,
+		pdfFamily: recipe.pdfFamily,
+		proposalEpoch: `pilot-proposal:${pilotEpoch}`,
+		proposalKeys: [recipe.proposalKey],
+		proposalOrigin: launchGuide
+			? proposalOriginFromLaunchGuide(launchGuide)
+			: { kind: 'analytic-fixed' },
+		designKind: 'per-source-complete',
+		purpose: role,
+		designEpoch: pilotEpoch,
+		replicates,
+		plannedIntervals: replicates.map((r) => ({
+			replicateId: r.replicateId,
+			sequenceId: `seq-${r.replicateId}`,
+			firstOrdinal: 0,
+			count: design.rootsPerReplicate,
+			samplingLaw: { kind: 'iid', lawKey: 'iid-v1' },
+		})),
+	});
+}
+
 function planFor(
 	snapshotKey: string,
 	source: ForwardTransportContext['source'],

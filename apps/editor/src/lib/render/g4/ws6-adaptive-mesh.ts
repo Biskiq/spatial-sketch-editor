@@ -442,6 +442,57 @@ export function selectWs6AdaptivePartition(input: {
 	};
 }
 
+export type Ws6ValidationEvaluation =
+	| {
+			readonly ok: true;
+			/** A strong independent-half validation vote requests an unresolved split. */
+			readonly requiresRetry: boolean;
+			readonly limited: boolean;
+			readonly labels: readonly string[];
+			readonly votes: readonly DiscoveryVote[];
+	  }
+	| { readonly ok: false; readonly reason: string; readonly message: string };
+
+/**
+ * Evaluate an independent validation block on the selected mesh. The block
+ * uses the same strong-vote rule as discovery; a strong vote that would still
+ * refine the selected mesh means the topology is unresolved and needs the one
+ * allowed fresh design retry.
+ */
+export function evaluateWs6ValidationBlock(input: {
+	readonly mesh: ReceiverMesh;
+	readonly streams: readonly Ws6DiscoveryStream[];
+	readonly floorM?: number;
+	readonly maxLiveCells?: number;
+	readonly maxWork?: number;
+}): Ws6ValidationEvaluation {
+	const selection = selectWs6AdaptivePartition({
+		mesh: input.mesh,
+		streams: input.streams,
+		...(input.floorM !== undefined ? { floorM: input.floorM } : {}),
+		...(input.maxLiveCells !== undefined ? { maxLiveCells: input.maxLiveCells } : {}),
+		...(input.maxWork !== undefined ? { maxWork: input.maxWork } : {}),
+	});
+	if (!selection.ok)
+		return { ok: false, reason: selection.reason, message: selection.message };
+	const requiresRetry = selection.refined;
+	const limited = selection.labels.includes('ws6-adaptive-limited');
+	const labels = ['ws6-adaptive-validation'];
+	labels.push(
+		requiresRetry
+			? 'ws6-adaptive-validation-unresolved'
+			: 'ws6-adaptive-validation-clear',
+	);
+	if (limited) labels.push('ws6-adaptive-validation-limited');
+	return {
+		ok: true,
+		requiresRetry,
+		limited,
+		labels: Object.freeze(labels),
+		votes: selection.votes,
+	};
+}
+
 /**
  * Replay an ordered split-round descriptor onto a freshly built base mesh.
  * Every requested cell must still be a leaf in the expected round.
