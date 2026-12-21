@@ -16,11 +16,7 @@ import {
 } from '../emitters/sampling';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import { dot3, freezeContract } from './contract';
-import {
-	sampleApertureLaunch,
-	type SceneAperture,
-	type SkyCasterGuide,
-} from './forward-aperture';
+import { sampleApertureLaunch, type SceneAperture, type SkyCasterGuide } from './forward-aperture';
 import type { AdmittedForwardSource, ForwardSkyField } from './forward-source-admission';
 
 type PointProposalTable = {
@@ -269,10 +265,6 @@ function sampleCosineHemisphere(
 	};
 }
 
-/**
- * Sample one forward photon launch from an admitted source.
- * Returns the conditional power score `scoreRgb` (before wavelength normalization).
- */
 type SkyTargetFace = {
 	readonly center: Vec3;
 	readonly u: Vec3;
@@ -318,7 +310,10 @@ function skyGuideFaces(guide: SkyCasterGuide): readonly SkyTargetFace[] {
 			u[uA] = 0.5 * (max[uA]! - min[uA]!);
 			v[vA] = 0.5 * (max[vA]! - min[vA]!);
 			normal[a] = spec.sign;
-			faces.push({ center: c, u, v, normal, area: 4 * u[uA]! * v[vA]! });
+			// A flat box's edge faces have no area: they are never chosen, so they
+			// must not count towards the density of a crossing line either.
+			const area = 4 * u[uA]! * v[vA]!;
+			if (area > 0) faces.push({ center: c, u, v, normal, area });
 		}
 	}
 	return faces;
@@ -360,12 +355,11 @@ function buildSkyGuideGeometry(guide: SkyCasterGuide) {
 			for (const face of faces) {
 				const cos = dot3(face.normal, lightDirection);
 				if (!(cos > 1e-12)) continue;
-				const numerator =
-					dot3(face.normal, [
-						origin[0] - face.center[0],
-						origin[1] - face.center[1],
-						origin[2] - face.center[2],
-					]) ;
+				const numerator = dot3(face.normal, [
+					origin[0] - face.center[0],
+					origin[1] - face.center[1],
+					origin[2] - face.center[2],
+				]);
 				const t = numerator / cos;
 				if (!(t > 0)) continue;
 				const p: Vec3 = [
@@ -374,11 +368,11 @@ function buildSkyGuideGeometry(guide: SkyCasterGuide) {
 					origin[2] - t * lightDirection[2],
 				];
 				const du = dot3(
-					[ p[0] - face.center[0], p[1] - face.center[1], p[2] - face.center[2] ],
+					[p[0] - face.center[0], p[1] - face.center[1], p[2] - face.center[2]],
 					face.u,
 				);
 				const dv = dot3(
-					[ p[0] - face.center[0], p[1] - face.center[1], p[2] - face.center[2] ],
+					[p[0] - face.center[0], p[1] - face.center[1], p[2] - face.center[2]],
 					face.v,
 				);
 				if (
@@ -392,6 +386,10 @@ function buildSkyGuideGeometry(guide: SkyCasterGuide) {
 	};
 }
 
+/**
+ * Sample one forward photon launch from an admitted source.
+ * Returns the conditional power score `scoreRgb` (before wavelength normalization).
+ */
 export function sampleForwardEmission(
 	source: AdmittedForwardSource,
 	aperture: SceneAperture,
@@ -562,9 +560,9 @@ export function sampleForwardEmission(
 			const launch = sampleApertureLaunch(aperture, s.direction, uPos1, uPos2);
 			const count = guide.countFaces(launch.origin, s.direction);
 			const targetDensity = projectedTotal > 0 ? count / projectedTotal : 0;
-			const conditionalPositionPdf =
-				baseShare * (1 / aperture.area) + targetShare * targetDensity;
-			const invPdf = conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
+			const conditionalPositionPdf = baseShare * (1 / aperture.area) + targetShare * targetDensity;
+			const invPdf =
+				conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
 			return freezeContract({
 				origin: launch.origin,
 				direction: launch.direction,
@@ -620,9 +618,9 @@ export function sampleForwardEmission(
 		];
 		const count = guide.countFaces(origin, s.direction);
 		const targetDensity = projectedTotal > 0 ? count / projectedTotal : 0;
-		const conditionalPositionPdf =
-			baseShare * (1 / aperture.area) + targetShare * targetDensity;
-		const invPdf = conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
+		const conditionalPositionPdf = baseShare * (1 / aperture.area) + targetShare * targetDensity;
+		const invPdf =
+			conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
 		return freezeContract({
 			origin,
 			direction: [-s.direction[0], -s.direction[1], -s.direction[2]],

@@ -527,10 +527,7 @@ export function scanCausticCasters(
 		const materials = [...new Set([...dielectricMaterials, ...roughSheetMaterials])].sort();
 		const media = [...new Set([...dielectricKeys, ...roughSheetKeys])].sort();
 		const solid = occurrence.solid;
-		const admitted =
-			dielectricMaterials.length === 0
-				? true
-				: solid?.status === 'qualified';
+		const admitted = dielectricMaterials.length === 0 ? true : solid?.status === 'qualified';
 		const identity =
 			admitted && dielectricMaterials.length === 1 && solid?.status === 'qualified'
 				? solid.medium.key

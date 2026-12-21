@@ -313,10 +313,18 @@ describe('G4 Stage 2a · A1 source emission measures, A2 enclosing aperture & A7
 					{ min: [-0.3, -0.8, -0.6], max: [1.0, 0.7, 0.5] },
 				],
 			},
+			{
+				name: 'flat pane beside a solid',
+				bounds: [
+					{ min: [-1.2, -1.0, 0.3], max: [1.1, 0.9, 0.3] },
+					{ min: [-0.7, -0.9, -1.2], max: [0.6, -0.1, -0.4] },
+				],
+			},
 		];
 		for (const config of configs) {
 			const guide = createSkyCasterGuide(config.bounds);
 			expect(guide, config.name).not.toBeNull();
+			expect(guide!.boxes, config.name).toHaveLength(config.bounds.length);
 			// Fixed direction draws; average the guided mixture over independent
 			// guide-choice and position grids. Baseline score is exact for each
 			// fixed direction, so any density-normalization error shows directly.

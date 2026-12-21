@@ -505,7 +505,10 @@ export function createD1Stage(options: D1StageOptions) {
 				options.publish();
 				// A coordinator cancellation for an accepted epoch change is not a
 				// terminal refusal: resolve again against the latest accepted epoch.
-				if (!signal.aborted && (solved.reason.includes('obsolete') || solved.reason === 'superseded'))
+				if (
+					!signal.aborted &&
+					(solved.reason.includes('obsolete') || solved.reason === 'superseded')
+				)
 					options.request();
 				return;
 			}

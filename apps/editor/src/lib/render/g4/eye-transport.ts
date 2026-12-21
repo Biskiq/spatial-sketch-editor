@@ -768,12 +768,8 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		step += 1;
 		const face = hit.mediumInterface;
 		if (face.kind === 'thin-sheet') {
-			const scatter = scatterForwardSheet(
-				hit,
-				state.direction,
-				band.lambda,
+			const scatter = scatterForwardSheet(hit, state.direction, band.lambda, sampler.next(), () =>
 				sampler.next(),
-				() => sampler.next(),
 			);
 			if (scatter.outcome === 'absorbed') {
 				termination = {
@@ -789,7 +785,8 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			if ((face.roughness ?? 0) > 0) labels.add('pane-rough-sheet');
 			else labels.add('pane-delta-roughness');
 			for (let c = 0; c < 3; c++) state.beta[c] = state.beta[c]! * scatter.weight[c]!;
-			if (scatter.outcome === 'reflect') {
+			// A8: rough-sheet transmission scatters, so it is S like the reflection.
+			if (scatter.outcome === 'reflect' || (face.roughness ?? 0) > 0) {
 				const walkStep = stepEyeWalk(
 					{ allowQ: state.allowQ, gap: state.gap },
 					{ kind: 'surface', hasQ: false, hasU: false, continuation: 'S' },
@@ -805,7 +802,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					positionError: hit.positionError,
 				};
 				state.lastPath = hit.instancePath;
-				labels.add('sheet-reflection');
+				labels.add(scatter.outcome === 'reflect' ? 'sheet-reflection' : 'sheet-rough-transmission');
 			} else {
 				const physicalBreak = scatter.breaksExchange;
 				const gapBreak = sheetTransmissionSetsExchangeGap(exchangePolicy, physicalBreak);

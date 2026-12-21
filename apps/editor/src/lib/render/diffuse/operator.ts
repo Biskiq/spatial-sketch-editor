@@ -133,7 +133,9 @@ function buildChromaticOperator(
 				pairSet.add(key);
 				pairs.push([a, b]);
 			}
-	const neighbours = [0, 1, 2].map(() => Array.from({ length: n }, () => new Map<number, number>()));
+	const neighbours = [0, 1, 2].map(() =>
+		Array.from({ length: n }, () => new Map<number, number>()),
+	);
 	for (const [a, b] of pairs)
 		for (let c = 0; c < 3; c++) {
 			const s = 0.5 * (area[a]! * raw(c, a, b) + area[b]! * raw(c, b, a));
@@ -173,8 +175,7 @@ function buildChromaticOperator(
 	}
 	const directed = Array.from({ length: n }, () => new Set<number>());
 	for (let c = 0; c < 3; c++)
-		for (let i = 0; i < n; i++)
-			for (const j of neighbours[c]![i]!.keys()) directed[i]!.add(j);
+		for (let i = 0; i < n; i++) for (const j of neighbours[c]![i]!.keys()) directed[i]!.add(j);
 	const rowPtr = new Int32Array(n + 1);
 	const sorted = directed.map((set) => [...set].sort((a, b) => a - b));
 	for (let i = 0; i < n; i++) rowPtr[i + 1] = rowPtr[i]! + sorted[i]!.length;
@@ -192,7 +193,10 @@ function buildChromaticOperator(
 			for (let c = 0; c < 3; c++) {
 				const adj = neighbours[c]![i]!;
 				const s = adj.get(j) ?? 0;
-				const scaled = s > 0 ? s * scales[c]![i]! * scales[c]![j]! * Math.min(1, clamps[c]![i]!, clamps[c]![j]!) : 0;
+				const scaled =
+					s > 0
+						? s * scales[c]![i]! * scales[c]![j]! * Math.min(1, clamps[c]![i]!, clamps[c]![j]!)
+						: 0;
 				const f = area[i]! > 0 ? scaled / area[i]! : 0;
 				valueRgb[e * 3 + c] = f;
 				rowSumRgb[i * 3 + c] += f;
@@ -205,8 +209,9 @@ function buildChromaticOperator(
 			col[e++] = j;
 		}
 	}
-	const observed = Float64Array.from({ length: n }, (_, i) =>
-		(observedRgb[i * 3]! + observedRgb[i * 3 + 1]! + observedRgb[i * 3 + 2]!) / 3,
+	const observed = Float64Array.from(
+		{ length: n },
+		(_, i) => (observedRgb[i * 3]! + observedRgb[i * 3 + 1]! + observedRgb[i * 3 + 2]!) / 3,
 	);
 	return {
 		generation,

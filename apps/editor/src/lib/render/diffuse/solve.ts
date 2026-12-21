@@ -239,7 +239,10 @@ export function solve(
 		splitDipoles(accelerator.graph, hierarchy, r);
 		active = { ...accelerator, hierarchy };
 	}
-	const mg = solver === 'sweep' && active && !op.valueRgb ? new Multigrid(op, rho, b, withheld, active) : null;
+	const mg =
+		solver === 'sweep' && active && !op.valueRgb
+			? new Multigrid(op, rho, b, withheld, active)
+			: null;
 	let fresh = false;
 	while (bound() > target() && sweeps < maxSweeps) {
 		if (mg?.enabled && sweeps + 2 <= maxSweeps) {

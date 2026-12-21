@@ -571,10 +571,12 @@ export function classifyRetainedGains(
 				for (let i = 0; i < baseValues.length; i++) {
 					const expected = gain * baseValues[i]!;
 					const magnitude = Math.max(1, Math.abs(nextValues[i]!), Math.abs(expected));
-					const tolerance =
-						CHROMA_ABSOLUTE_TOLERANCE + CHROMA_RELATIVE_TOLERANCE * magnitude;
+					const tolerance = CHROMA_ABSOLUTE_TOLERANCE + CHROMA_RELATIVE_TOLERANCE * magnitude;
 					if (!Number.isFinite(nextValues[i]) || Math.abs(nextValues[i]! - expected) > tolerance)
-						return { ok: false, reason: name === 'rgb' ? 'chromaticity-changed' : 'source-transport-changed' };
+						return {
+							ok: false,
+							reason: name === 'rgb' ? 'chromaticity-changed' : 'source-transport-changed',
+						};
 				}
 			}
 		}

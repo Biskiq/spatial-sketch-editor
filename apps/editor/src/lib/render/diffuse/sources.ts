@@ -290,10 +290,7 @@ export function castShadow(
 	row.uncertain[k] = result.status === 'uncertain' ? 1 : 0;
 	// A qualified boundary stop is a definite G4-owned zero, not uncertainty:
 	// its value stays 0 and it is counted in the estimator denominator.
-	if (
-		(result.status === 'incident' || result.status === 'segment') &&
-		result.dielectric?.g4Owned
-	)
+	if ((result.status === 'incident' || result.status === 'segment') && result.dielectric?.g4Owned)
 		tagZero(result.dielectric.caster ?? '');
 	if (
 		(result.status === 'incident' || result.status === 'segment') &&

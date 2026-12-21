@@ -59,15 +59,20 @@ export function createSkyCasterGuide(
 		throw new Error('Sky caster-guide baseShare must lie in [1/4, 1].');
 	const boxes: SceneBox[] = [];
 	for (const box of bounds) {
+		// A flat caster (a pane or mirror sheet) has one zero extent and still
+		// presents a full face; two zero extents present no area at all.
+		let flatAxes = 0;
 		let usable = true;
 		for (let k = 0; k < 3; k += 1) {
-			if (!Number.isFinite(box.min[k]!) || !Number.isFinite(box.max[k]!) || !(box.max[k]! > box.min[k]!)) {
-				usable = false;
-				break;
-			}
+			const extent = box.max[k]! - box.min[k]!;
+			if (!Number.isFinite(extent) || extent < 0) usable = false;
+			else if (extent === 0) flatAxes += 1;
 		}
-		if (usable)
-			boxes.push({ min: [box.min[0], box.min[1], box.min[2]], max: [box.max[0], box.max[1], box.max[2]] });
+		if (usable && flatAxes <= 1)
+			boxes.push({
+				min: [box.min[0], box.min[1], box.min[2]],
+				max: [box.max[0], box.max[1], box.max[2]],
+			});
 	}
 	return boxes.length ? freezeContract({ baseShare, boxes }) : null;
 }

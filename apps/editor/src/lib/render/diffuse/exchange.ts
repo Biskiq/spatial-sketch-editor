@@ -33,15 +33,7 @@ import {
 import { basis, cosineDirection, streamForKey, vec3 } from './random';
 import type { PortalGuide } from './portal';
 import { changedBoxes, type Box } from './retention';
-import {
-	BURIED,
-	ESCAPE,
-	G4_OWNED_SKY,
-	NON_RECEIVING,
-	OCCLUDED,
-	REMOVED,
-	UNCERTAIN,
-} from './types';
+import { BURIED, ESCAPE, G4_OWNED_SKY, NON_RECEIVING, OCCLUDED, REMOVED, UNCERTAIN } from './types';
 
 /** Target code of a coverage-rejected sample: it casts nothing and counts in `cast` only. */
 export const REJECTED = OCCLUDED - 100;
@@ -266,7 +258,10 @@ export function emptyRow(key: string): RayRow {
 	};
 }
 
-export function grow<T extends Int32Array | Float32Array | Uint8Array>(array: T, length: number): T {
+export function grow<T extends Int32Array | Float32Array | Uint8Array>(
+	array: T,
+	length: number,
+): T {
 	if (array.length >= length) return array;
 	const next = new (array.constructor as new (n: number) => T)(length);
 	next.set(array);

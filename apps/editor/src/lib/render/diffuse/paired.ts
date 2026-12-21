@@ -223,9 +223,7 @@ export function stageBaselines(
 		for (let k = 0; k < n; k++) {
 			const value = contribution(row, k, first, rest, radiance, fog);
 			const chord = row.chord?.[k]
-				? (row.transmission[k * 3]! +
-						row.transmission[k * 3 + 1]! +
-						row.transmission[k * 3 + 2]!) /
+				? (row.transmission[k * 3]! + row.transmission[k * 3 + 1]! + row.transmission[k * 3 + 2]!) /
 					3
 				: 1;
 			weight[k] = row.weight[k]! * chord;

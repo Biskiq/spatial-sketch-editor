@@ -117,7 +117,7 @@ export type CausticReadbackProvenance = {
 };
 
 export type CausticWorldLabReadback = {
-		readonly domain: CausticReadbackDomain;
+	readonly domain: CausticReadbackDomain;
 	/** True when the combined D1 field is qualified/valid for diffuse transport. */
 	readonly qualified: boolean;
 	readonly causticStatus: DiffuseCausticStatus;

@@ -264,7 +264,6 @@ function absorbMedium(
 	}
 }
 
-
 type ChordFrame = {
 	path: string;
 	medium: SolidMedium;
@@ -421,19 +420,24 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 			if (policy === 'chord') {
 				const top = stack[stack.length - 1];
 				if (top) {
-					const length = refractedSegmentLength(top.position, top.direction, first.position, first.normal);
+					const length = refractedSegmentLength(
+						top.position,
+						top.direction,
+						first.position,
+						first.normal,
+					);
 					absorbMedium(
 						transmission,
 						top.medium,
-						Number.isFinite(length) ? Math.max(0, length) : Math.max(0, first.distance - lastDistance),
+						Number.isFinite(length)
+							? Math.max(0, length)
+							: Math.max(0, first.distance - lastDistance),
 					);
 				}
 			}
 			break;
 		}
-		const dielectricHits = coincident.filter(
-			(hit) => hit.mediumInterface.kind === 'dielectric',
-		);
+		const dielectricHits = coincident.filter((hit) => hit.mediumInterface.kind === 'dielectric');
 		if (dielectricHits.length) {
 			if (policy === 'refuse') return uncertainty('refracted-path-required', work);
 			if (policy === 'g4-owned-zero') {
@@ -612,9 +616,7 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 			if (!Number.isFinite(far)) return uncertainty('chord-unclosed-medium', work);
 			const top = stack[stack.length - 1]!;
 			const end = new Vector3().fromArray(input.origin).addScaledVector(ray.direction, far);
-			const projected = Math.abs(
-				end.clone().sub(top.position).dot(top.direction),
-			);
+			const projected = Math.abs(end.clone().sub(top.position).dot(top.direction));
 			absorbMedium(
 				transmission,
 				top.medium,
@@ -643,15 +645,6 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 	};
 }
 
-/**
- * G4 Stage 6b WS1 · scene-wide dielectric revision key.
- *
- * Conservative dependency key for D1 chord rows and G4 caster admission: every
- * admitted or refused optical-solid occurrence contributes its path, material,
- * medium key and admission state. A medium, IOR, absorption, roughness or solid
- * admission edit changes the key, so retained chord-weighted rows cannot outlive
- * the caster that produced them. A glass-free scene has the constant empty key.
- */
 /**
  * Deterministic order for dielectric boundaries that coincide at one distance:
  * exits (`back`) before entries (`front`), innermost exits first, then path and
@@ -683,6 +676,15 @@ export function orderCoincidentDielectricHits<T extends OpticalHit>(
 	});
 }
 
+/**
+ * G4 Stage 6b WS1 · scene-wide dielectric revision key.
+ *
+ * Conservative dependency key for D1 chord rows and G4 caster admission: every
+ * admitted or refused optical-solid occurrence contributes its path, material,
+ * medium key and admission state. A medium, IOR, absorption, roughness or solid
+ * admission edit changes the key, so retained chord-weighted rows cannot outlive
+ * the caster that produced them. A glass-free scene has the constant empty key.
+ */
 export function dielectricSceneSignature(scene: OpticalScene): string {
 	const parts: string[] = [];
 	for (const [path, occurrence] of scene.occurrences) {

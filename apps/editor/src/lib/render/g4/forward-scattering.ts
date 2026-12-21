@@ -356,14 +356,7 @@ function scatterRoughForwardSheet(
 	let weight = 1;
 	let uc = uChoice;
 	for (let bounce = 0; bounce < MAX_ROUGH_SHEET_BOUNCES; bounce += 1) {
-		const sample = sampleDielectric(
-			{ eta, roughness },
-			woL,
-			uc,
-			random(),
-			random(),
-			'importance',
-		);
+		const sample = sampleDielectric({ eta, roughness }, woL, uc, random(), random(), 'importance');
 		if (!sample || !(sample.pdf > 0)) return { outcome: 'absorbed', reason: 'zero-sheet-transfer' };
 		const wiLocal = sample.wi as Dir;
 		const eventWeight = (sample.f * Math.abs(wiLocal[2])) / sample.pdf;

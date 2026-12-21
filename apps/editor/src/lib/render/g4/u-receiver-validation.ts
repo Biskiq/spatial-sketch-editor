@@ -44,7 +44,10 @@ const REGISTERED_STORES = new WeakSet<object>();
 // O(1) leaf lookup for admitted U stores. Eye-path diffuse vertices query the
 // same leaf many times per trace; scanning all store entries per lookup made
 // G3-with-G4 eye transport scale with the full receiver mesh.
-const STORE_ENTRY_INDEX = new WeakMap<object, ReadonlyMap<string, UReceiverStore['entries'][number]>>();
+const STORE_ENTRY_INDEX = new WeakMap<
+	object,
+	ReadonlyMap<string, UReceiverStore['entries'][number]>
+>();
 
 export function validateUReceiverIdentity(
 	value: unknown,

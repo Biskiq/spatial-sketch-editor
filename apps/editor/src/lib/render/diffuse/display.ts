@@ -401,8 +401,7 @@ export async function gatherDisplay(
 					const scale = trans?.[c] ?? 1;
 					f = (solved.first[t * 3 + c]! / Math.PI) * scale;
 					r = ((solved.x[t * 3 + c]! - solved.first[t * 3 + c]!) / Math.PI) * scale;
-				} else if (t === ESCAPE)
-					s = (local ?? sky[rays.indices[k]!]!)[c]! * (trans?.[c] ?? 1);
+				} else if (t === ESCAPE) s = (local ?? sky[rays.indices[k]!]!)[c]! * (trans?.[c] ?? 1);
 				s *= beer;
 				f *= beer;
 				r *= beer;

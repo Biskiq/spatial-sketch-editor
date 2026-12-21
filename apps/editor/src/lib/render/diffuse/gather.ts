@@ -111,8 +111,7 @@ export function compressGather(rows: readonly RayRow[], fog?: Fog): GatherRows {
 				if (t < 0) continue;
 				const base = row.weight[k]! * rayBeer(fog, row, k);
 				const entry = counts.get(t) ?? [0, 0, 0];
-				for (let c = 0; c < 3; c++)
-					entry[c]! += base * chordChannelWeight(row, k, c as 0 | 1 | 2);
+				for (let c = 0; c < 3; c++) entry[c]! += base * chordChannelWeight(row, k, c as 0 | 1 | 2);
 				counts.set(t, entry);
 			}
 			return counts;
@@ -148,7 +147,11 @@ export function compressGather(rows: readonly RayRow[], fog?: Fog): GatherRows {
 			weight: weightLocal,
 			weightRgb: rgbLocal,
 			uncertain: uncertainLocal,
-			bytes: rowPtrLocal.byteLength + colsLocal.byteLength + weightLocal.byteLength + rgbLocal.byteLength,
+			bytes:
+				rowPtrLocal.byteLength +
+				colsLocal.byteLength +
+				weightLocal.byteLength +
+				rgbLocal.byteLength,
 		};
 	}
 	const maps = rows.map((row) => {

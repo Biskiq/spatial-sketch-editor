@@ -476,6 +476,16 @@ export function handleNonOpaqueWalkHit(
 			terminateNoDepositWalk(ws, 'absorbed', res.reason);
 			return false;
 		}
+		const rough = (face.roughness ?? 0) > 0;
+		// WS1a/A1(1) for A8 sheets: D1 and the raster leave a shadow-off source open
+		// (T = 1) through every sheet, so its scattered transmission is not G4's.
+		// Sheet reflection has no open counterpart and stays, as on a smooth sheet.
+		if (rough && res.outcome === 'transmit' && !ws.emission.shadow) {
+			ws.absorbedPower += pBefore;
+			ws.labels.add('shadow-disabled-refraction-suppressed');
+			terminateNoDepositWalk(ws, 'absorbed', 'shadow-disabled-rough-sheet');
+			return false;
+		}
 		if (res.fallbackConstant) ws.labels.add('sheet-constant-fallback');
 		const pFactor = ws.lambdaNm === null ? luminance(res.weight) : res.weight[0];
 		scaleThroughputAndPower(ws, res.weight, pFactor);
@@ -485,12 +495,12 @@ export function handleNonOpaqueWalkHit(
 		ws.direction = res.outgoingDirection;
 		ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
 		ws.lastPath = hit.instancePath;
-		pushChildWalkNode(
-			ws,
-			res.outcome === 'reflect' ? 'sheet-reflection' : 'sheet-transmission',
-			'mass',
-			res.outcome === 'transmit' ? res.breaksExchange : undefined,
-		);
+		// A8: a rough sheet scatters, so its transmission is S and may deposit.
+		// D1 holds a definite G4-owned zero there. Only a smooth sheet is T.
+		if (res.outcome === 'reflect')
+			pushChildWalkNode(ws, 'sheet-reflection', rough ? 'density' : 'mass');
+		else if (rough) pushChildWalkNode(ws, 'transmission', 'density');
+		else pushChildWalkNode(ws, 'sheet-transmission', 'mass', res.breaksExchange);
 		return applyContinuationRoulette(ws, step, lane, physicalDepth);
 	}
 
@@ -588,11 +598,7 @@ export function handleNonOpaqueWalkHit(
 			ws.currentNode.outcome = 'absorbed';
 			ws.currentNode.expectedChildCount = 0;
 		} else {
-			pushChildWalkNode(
-				ws,
-				res.event === 'transmission' ? 'transmission' : 'specular',
-				measure,
-			);
+			pushChildWalkNode(ws, res.event === 'transmission' ? 'transmission' : 'specular', measure);
 		}
 		ws.foldSameStep = internalReflection;
 		return applyContinuationRoulette(ws, step, lane, physicalDepth);

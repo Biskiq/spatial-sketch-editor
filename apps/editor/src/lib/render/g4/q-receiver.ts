@@ -197,16 +197,12 @@ function bindingContainsPoint(
 		const o3 = (au - cu) * (pv - cv) - (av - cv) * (pu - cu);
 		if (!strictHalfOpen) {
 			const eps = 1e-12;
-			if (
-				(o1 >= -eps && o2 >= -eps && o3 >= -eps) ||
-				(o1 <= eps && o2 <= eps && o3 <= eps)
-			)
+			if ((o1 >= -eps && o2 >= -eps && o3 >= -eps) || (o1 <= eps && o2 <= eps && o3 <= eps))
 				return true;
 			continue;
 		}
 		const eps = 1e-10;
-		if ((o1 > eps && o2 > eps && o3 > eps) || (o1 < -eps && o2 < -eps && o3 < -eps))
-			return true;
+		if ((o1 > eps && o2 > eps && o3 > eps) || (o1 < -eps && o2 < -eps && o3 < -eps)) return true;
 		if (!((o1 >= -eps && o2 >= -eps && o3 >= -eps) || (o1 <= eps && o2 <= eps && o3 <= eps)))
 			continue;
 		const triangle = projectedTriangle(binding, index);
@@ -792,12 +788,7 @@ function cellGroupKey(
 }
 
 function frameSignature(frame: V1PatchChartBinding['frame']): string {
-	return [
-		...frame.origin,
-		...frame.uAxis,
-		...frame.vAxis,
-		...frame.normal,
-	].join(',');
+	return [...frame.origin, ...frame.uAxis, ...frame.vAxis, ...frame.normal].join(',');
 }
 
 function bindingChartBounds(binding: V1PatchChartBinding): {
@@ -837,15 +828,12 @@ function buildBindingGroupIndex(
 	let maxU = Number.NEGATIVE_INFINITY;
 	let minV = Number.POSITIVE_INFINITY;
 	let maxV = Number.NEGATIVE_INFINITY;
-	const bounds: (
-		| {
-				readonly minU: number;
-				readonly maxU: number;
-				readonly minV: number;
-				readonly maxV: number;
-		  }
-		| null
-	)[] = [];
+	const bounds: ({
+		readonly minU: number;
+		readonly maxU: number;
+		readonly minV: number;
+		readonly maxV: number;
+	} | null)[] = [];
 	for (const binding of bindings) {
 		const b = bindingChartBounds(binding);
 		bounds.push(b);
@@ -855,11 +843,7 @@ function buildBindingGroupIndex(
 		minV = Math.min(minV, b.minV);
 		maxV = Math.max(maxV, b.maxV);
 	}
-	if (
-		bindings.length <= 8 ||
-		!(maxU >= minU) ||
-		!(maxV >= minV)
-	)
+	if (bindings.length <= 8 || !(maxU >= minU) || !(maxV >= minV))
 		return {
 			bindings,
 			frame,
@@ -876,10 +860,7 @@ function buildBindingGroupIndex(
 	const target = Math.min(64, Math.max(1, Math.ceil(Math.sqrt(bindings.length))));
 	const binCountU = width > 0 ? target : 1;
 	const binCountV = height > 0 ? target : 1;
-	const bins: V1PatchChartBinding[][] = Array.from(
-		{ length: binCountU * binCountV },
-		() => [],
-	);
+	const bins: V1PatchChartBinding[][] = Array.from({ length: binCountU * binCountV }, () => []);
 	for (let i = 0; i < bindings.length; i++) {
 		const b = bounds[i]!;
 		if (!b) continue;
@@ -890,9 +871,7 @@ function buildBindingGroupIndex(
 						binCountU - 1,
 						Math.max(
 							0,
-							Math.floor(
-								(b.minU - BINDING_BOUND_TOLERANCE - minU) / (width / binCountU),
-							),
+							Math.floor((b.minU - BINDING_BOUND_TOLERANCE - minU) / (width / binCountU)),
 						),
 					)
 				: 0;
@@ -902,9 +881,7 @@ function buildBindingGroupIndex(
 						binCountU - 1,
 						Math.max(
 							0,
-							Math.floor(
-								(b.maxU + BINDING_BOUND_TOLERANCE - minU) / (width / binCountU),
-							),
+							Math.floor((b.maxU + BINDING_BOUND_TOLERANCE - minU) / (width / binCountU)),
 						),
 					)
 				: 0;
@@ -914,9 +891,7 @@ function buildBindingGroupIndex(
 						binCountV - 1,
 						Math.max(
 							0,
-							Math.floor(
-								(b.minV - BINDING_BOUND_TOLERANCE - minV) / (height / binCountV),
-							),
+							Math.floor((b.minV - BINDING_BOUND_TOLERANCE - minV) / (height / binCountV)),
 						),
 					)
 				: 0;
@@ -926,9 +901,7 @@ function buildBindingGroupIndex(
 						binCountV - 1,
 						Math.max(
 							0,
-							Math.floor(
-								(b.maxV + BINDING_BOUND_TOLERANCE - minV) / (height / binCountV),
-							),
+							Math.floor((b.maxV + BINDING_BOUND_TOLERANCE - minV) / (height / binCountV)),
 						),
 					)
 				: 0;
@@ -970,8 +943,7 @@ function buildBindingLookup(bindings: readonly V1PatchChartBinding[]): {
 	const bindingGroupsByPathSide = new Map<string, BindingGroupIndex[]>();
 	for (const [key, byFrame] of grouped) {
 		const groups: BindingGroupIndex[] = [];
-		for (const list of byFrame.values())
-			groups.push(buildBindingGroupIndex(list, list[0]!.frame));
+		for (const list of byFrame.values()) groups.push(buildBindingGroupIndex(list, list[0]!.frame));
 		bindingGroupsByPathSide.set(key, groups);
 	}
 	return { bindingGroupsByPathSide, drawableIdByBinding };

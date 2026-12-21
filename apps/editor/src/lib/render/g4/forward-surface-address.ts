@@ -144,7 +144,12 @@ export type ForwardProducerRecipe = {
 function describeInterface(surface: Interface): unknown {
 	if (surface.kind === 'opaque') return ['opaque'];
 	if (surface.kind === 'thin-sheet') {
-		return ['thin-sheet', surface.transmission, surface.sheetColour ?? null, surface.roughness ?? 0];
+		return [
+			'thin-sheet',
+			surface.transmission,
+			surface.sheetColour ?? null,
+			surface.roughness ?? 0,
+		];
 	}
 	if (surface.kind === 'dielectric') return ['dielectric', surface.medium.key];
 	return ['unsupported', surface.reason];
@@ -352,10 +357,7 @@ export function deriveForwardProducerRecipe(input: {
 			? ['rgb-control', input.spectral.powerBasis ?? null]
 			: ['full-domain-sampling', input.spectral.spectralBasisId, input.spectral.measureTag];
 	const skyGuideTerm = input.skyCasterGuide
-		? [
-				input.skyCasterGuide.baseShare,
-				input.skyCasterGuide.boxes.map((box) => [box.min, box.max]),
-			]
+		? [input.skyCasterGuide.baseShare, input.skyCasterGuide.boxes.map((box) => [box.min, box.max])]
 		: null;
 	const samplingRecipeKey = encodeCanonicalTuple([
 		'g4-forward-sampling/v1',
