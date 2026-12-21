@@ -3,7 +3,7 @@
   "title": "G4 Stage 6b WS2 mounted WebGPU Class P live-pixel evidence",
   "qualificationClass": "P",
   "classification": "Class P live-pixel proof on a mounted production WebGPU canvas; not a Class D physical M2 timing or memory measurement (stays WS6-measure).",
-  "generatedAt": "2026-12-21T00:32:14.029Z",
+  "generatedAt": "2026-12-21T01:34:37.457Z",
   "run": {
     "command": "node apps/editor/tests/e2e/g4-stage-6b/ws2-mounted-webgpu.mjs <outDir>",
     "url": "tests/e2e/g4-stage-6b/mounted.html?backend=webgpu",
@@ -114,7 +114,7 @@
     }
   },
   "provenance": {
-    "sourceCommit": "1a854d20bb6a78a337df41a50960ce4e859abfbc",
+    "sourceCommit": "c3dbb25539da3e15e0178b8c515948675ac14128",
     "sourceBranch": "feat/g4-stage-6b-ws2-navigation-illumination",
     "sourceClean": true,
     "sourceDirtyPaths": []
@@ -188,12 +188,12 @@
     },
     "caustic": {
       "starts": 2,
-      "published": 1,
+      "published": 2,
       "withheld": 0,
-      "absent": 1,
+      "absent": 0,
       "lastStatus": "published",
       "lastReason": null,
-      "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+      "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
       "lastReportLabels": [
         "reconstruction-identity-fallback",
         "relative-rgb-ledger",
@@ -207,8 +207,12 @@
         "reason": null
       },
       {
-        "event": "absent",
-        "reason": "zero-caustic-rhs"
+        "event": "published",
+        "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+      },
+      {
+        "event": "released",
+        "reason": "superseded"
       },
       {
         "event": "start",
@@ -283,6 +287,9 @@
         },
         "g4-caustic": {
           "requests": 2
+        },
+        "g4-caustic-generation": {
+          "requests": 1
         }
       }
     }
@@ -297,12 +304,12 @@
     },
     "caustic": {
       "starts": 2,
-      "published": 1,
+      "published": 2,
       "withheld": 0,
-      "absent": 1,
+      "absent": 0,
       "lastStatus": "published",
       "lastReason": null,
-      "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+      "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
       "lastReportLabels": [
         "reconstruction-identity-fallback",
         "relative-rgb-ledger",
@@ -316,8 +323,12 @@
         "reason": null
       },
       {
-        "event": "absent",
-        "reason": "zero-caustic-rhs"
+        "event": "published",
+        "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+      },
+      {
+        "event": "released",
+        "reason": "superseded"
       },
       {
         "event": "start",
@@ -336,8 +347,8 @@
       "bytes": 546288,
       "layoutKey": "fine|4",
       "level": "fine",
-      "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-      "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+      "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+      "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
       "withheld": 0,
       "superseded": 0,
       "rejected": 0,
@@ -351,15 +362,15 @@
       "stats": {
         "level": "fine",
         "layoutKey": "fine|4",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "siteCount": 48,
         "siteRays": 73728,
         "hitRays": 19646,
         "chartSamples": 2332,
         "mappedChartSamples": 2332,
         "unmappedChartSamples": 0,
-        "rawPeak": 275661.4000400405,
-        "returnPeak": 148.55420507349535,
+        "rawPeak": 467953.3634888421,
+        "returnPeak": 216.07374338883847,
         "rawExponent": -6,
         "returnDecode": 0.03125,
         "rawBytes": 285432,
@@ -375,23 +386,23 @@
       "siteVersion": 1,
       "site": {
         "count": 65536,
-        "nonzero": 8967,
-        "peak": 3960,
-        "sum": 870436.0995140076
+        "nonzero": 8973,
+        "peak": 4380,
+        "sum": 1162948.9748382568
       },
       "raw": {
         "decode": 64,
         "count": 635904,
-        "nonzero": 54,
-        "peak": 275456,
-        "sum": 11653632
+        "nonzero": 81,
+        "peak": 467712,
+        "sum": 25611264
       },
       "ret": {
         "decode": 0.03125,
         "count": 635904,
-        "nonzero": 44172,
-        "peak": 148.5,
-        "sum": 337596.7536048889
+        "nonzero": 42021,
+        "peak": 216,
+        "sum": 681141.6636638939
       },
       "surfaceVersion": 12
     },
@@ -404,7 +415,7 @@
       "epoch": null
     },
     "lastPass": {
-      "at": 107956.80000019073,
+      "at": 127136.70000004768,
       "final": true,
       "epoch": "world:1:11:0:11",
       "epochCurrent": true,
@@ -429,6 +440,9 @@
         "g4-caustic": {
           "requests": 2
         },
+        "g4-caustic-generation": {
+          "requests": 1
+        },
         "g4-caustic-navigation": {
           "requests": 1
         }
@@ -437,9 +451,9 @@
   },
   "settled": {
     "elapsed": {
-      "onMs": 435.10000014305115,
-      "offMs": 254.39999985694885,
-      "totalMs": 836.5
+      "onMs": 495.2999999523163,
+      "offMs": 255.90000009536743,
+      "totalMs": 905.7999999523163
     },
     "viewBefore": {
       "position": [
@@ -529,12 +543,12 @@
       },
       "caustic": {
         "starts": 2,
-        "published": 1,
+        "published": 2,
         "withheld": 0,
-        "absent": 1,
+        "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -548,8 +562,12 @@
           "reason": null
         },
         {
-          "event": "absent",
-          "reason": "zero-caustic-rhs"
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
         },
         {
           "event": "start",
@@ -568,8 +586,8 @@
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-        "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -583,15 +601,15 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 275661.4000400405,
-          "returnPeak": 148.55420507349535,
+          "rawPeak": 467953.3634888421,
+          "returnPeak": 216.07374338883847,
           "rawExponent": -6,
           "returnDecode": 0.03125,
           "rawBytes": 285432,
@@ -607,23 +625,23 @@
         "siteVersion": 1,
         "site": {
           "count": 65536,
-          "nonzero": 8967,
-          "peak": 3960,
-          "sum": 870436.0995140076
+          "nonzero": 8973,
+          "peak": 4380,
+          "sum": 1162948.9748382568
         },
         "raw": {
           "decode": 64,
           "count": 635904,
-          "nonzero": 54,
-          "peak": 275456,
-          "sum": 11653632
+          "nonzero": 81,
+          "peak": 467712,
+          "sum": 25611264
         },
         "ret": {
           "decode": 0.03125,
           "count": 635904,
-          "nonzero": 44172,
-          "peak": 148.5,
-          "sum": 337596.7536048889
+          "nonzero": 42021,
+          "peak": 216,
+          "sum": 681141.6636638939
         },
         "surfaceVersion": 12
       },
@@ -636,7 +654,7 @@
         "epoch": null
       },
       "lastPass": {
-        "at": 107956.80000019073,
+        "at": 127136.70000004768,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -660,6 +678,9 @@
           },
           "g4-caustic": {
             "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
           },
           "g4-caustic-navigation": {
             "requests": 1
@@ -677,12 +698,12 @@
       },
       "caustic": {
         "starts": 2,
-        "published": 1,
+        "published": 2,
         "withheld": 0,
-        "absent": 1,
+        "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -696,8 +717,12 @@
           "reason": null
         },
         {
-          "event": "absent",
-          "reason": "zero-caustic-rhs"
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
         },
         {
           "event": "start",
@@ -716,8 +741,8 @@
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-        "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -731,15 +756,15 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 275661.4000400405,
-          "returnPeak": 148.55420507349535,
+          "rawPeak": 467953.3634888421,
+          "returnPeak": 216.07374338883847,
           "rawExponent": -6,
           "returnDecode": 0.03125,
           "rawBytes": 285432,
@@ -755,23 +780,23 @@
         "siteVersion": 1,
         "site": {
           "count": 65536,
-          "nonzero": 8967,
-          "peak": 3960,
-          "sum": 870436.0995140076
+          "nonzero": 8973,
+          "peak": 4380,
+          "sum": 1162948.9748382568
         },
         "raw": {
           "decode": 64,
           "count": 635904,
-          "nonzero": 54,
-          "peak": 275456,
-          "sum": 11653632
+          "nonzero": 81,
+          "peak": 467712,
+          "sum": 25611264
         },
         "ret": {
           "decode": 0.03125,
           "count": 635904,
-          "nonzero": 44172,
-          "peak": 148.5,
-          "sum": 337596.7536048889
+          "nonzero": 42021,
+          "peak": 216,
+          "sum": 681141.6636638939
         },
         "surfaceVersion": 12
       },
@@ -784,7 +809,7 @@
         "epoch": null
       },
       "lastPass": {
-        "at": 107956.80000019073,
+        "at": 127136.70000004768,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -808,6 +833,9 @@
           },
           "g4-caustic": {
             "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
           },
           "g4-caustic-navigation": {
             "requests": 1
@@ -825,12 +853,12 @@
       },
       "caustic": {
         "starts": 2,
-        "published": 1,
+        "published": 2,
         "withheld": 0,
-        "absent": 1,
+        "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -844,8 +872,12 @@
           "reason": null
         },
         {
-          "event": "absent",
-          "reason": "zero-caustic-rhs"
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
         },
         {
           "event": "start",
@@ -864,8 +896,8 @@
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-        "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -879,15 +911,15 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 275661.4000400405,
-          "returnPeak": 148.55420507349535,
+          "rawPeak": 467953.3634888421,
+          "returnPeak": 216.07374338883847,
           "rawExponent": -6,
           "returnDecode": 0.03125,
           "rawBytes": 285432,
@@ -903,23 +935,23 @@
         "siteVersion": 1,
         "site": {
           "count": 65536,
-          "nonzero": 8967,
-          "peak": 3960,
-          "sum": 870436.0995140076
+          "nonzero": 8973,
+          "peak": 4380,
+          "sum": 1162948.9748382568
         },
         "raw": {
           "decode": 64,
           "count": 635904,
-          "nonzero": 54,
-          "peak": 275456,
-          "sum": 11653632
+          "nonzero": 81,
+          "peak": 467712,
+          "sum": 25611264
         },
         "ret": {
           "decode": 0.03125,
           "count": 635904,
-          "nonzero": 44172,
-          "peak": 148.5,
-          "sum": 337596.7536048889
+          "nonzero": 42021,
+          "peak": 216,
+          "sum": 681141.6636638939
         },
         "surfaceVersion": 12
       },
@@ -932,7 +964,7 @@
         "epoch": null
       },
       "lastPass": {
-        "at": 107956.80000019073,
+        "at": 127136.70000004768,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -956,6 +988,9 @@
           },
           "g4-caustic": {
             "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
           },
           "g4-caustic-navigation": {
             "requests": 1
@@ -973,12 +1008,12 @@
       },
       "caustic": {
         "starts": 2,
-        "published": 1,
+        "published": 2,
         "withheld": 0,
-        "absent": 1,
+        "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -992,8 +1027,12 @@
           "reason": null
         },
         {
-          "event": "absent",
-          "reason": "zero-caustic-rhs"
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
         },
         {
           "event": "start",
@@ -1012,8 +1051,8 @@
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-        "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -1027,15 +1066,15 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 275661.4000400405,
-          "returnPeak": 148.55420507349535,
+          "rawPeak": 467953.3634888421,
+          "returnPeak": 216.07374338883847,
           "rawExponent": -6,
           "returnDecode": 0.03125,
           "rawBytes": 285432,
@@ -1051,23 +1090,23 @@
         "siteVersion": 1,
         "site": {
           "count": 65536,
-          "nonzero": 8967,
-          "peak": 3960,
-          "sum": 870436.0995140076
+          "nonzero": 8973,
+          "peak": 4380,
+          "sum": 1162948.9748382568
         },
         "raw": {
           "decode": 64,
           "count": 635904,
-          "nonzero": 54,
-          "peak": 275456,
-          "sum": 11653632
+          "nonzero": 81,
+          "peak": 467712,
+          "sum": 25611264
         },
         "ret": {
           "decode": 0.03125,
           "count": 635904,
-          "nonzero": 44172,
-          "peak": 148.5,
-          "sum": 337596.7536048889
+          "nonzero": 42021,
+          "peak": 216,
+          "sum": 681141.6636638939
         },
         "surfaceVersion": 12
       },
@@ -1080,7 +1119,7 @@
         "epoch": null
       },
       "lastPass": {
-        "at": 107956.80000019073,
+        "at": 127136.70000004768,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -1105,6 +1144,9 @@
           "g4-caustic": {
             "requests": 2
           },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
           "g4-caustic-navigation": {
             "requests": 1
           }
@@ -1120,7 +1162,7 @@
       "nonFiniteValues": 0,
       "minLuminance": 30.646021874999995,
       "maxLuminance": 23224.646399999998,
-      "meanLuminance": 6081.854602097798,
+      "meanLuminance": 6081.850448365196,
       "p95Luminance": 19010.86328125,
       "nonZeroPixels": 576000,
       "previewGain": 0.000052601503950968826,
@@ -1223,7 +1265,7 @@
           ]
         }
       ],
-      "dataUrlBytes": 1828574
+      "dataUrlBytes": 1828570
     },
     "captureOff": {
       "ok": true,
@@ -1234,7 +1276,7 @@
       "nonFiniteValues": 0,
       "minLuminance": 30.646021874999995,
       "maxLuminance": 23224.646399999998,
-      "meanLuminance": 6081.831728048868,
+      "meanLuminance": 6081.836879580085,
       "p95Luminance": 19010.86328125,
       "nonZeroPixels": 576000,
       "previewGain": 0.000052601503950968826,
@@ -1337,15 +1379,15 @@
           ]
         }
       ],
-      "dataUrlBytes": 1828618
+      "dataUrlBytes": 1828586
     },
     "readback": {
       "available": true,
       "epoch": "world:1:11:0:11",
       "currentEpoch": "world:1:11:0:11",
       "epochCurrent": true,
-      "at": 107956.80000019073,
-      "ageMs": 2763.899999856949,
+      "at": 127136.70000004768,
+      "ageMs": 2603.5,
       "shown": true,
       "width": 480,
       "height": 300,
@@ -1372,7 +1414,7 @@
         "tile-resolution-capped",
         "u-unavailable:u-store-absent"
       ],
-      "milliseconds": 92236.70000004768,
+      "milliseconds": 110034.40000009537,
       "bytes": 34897152,
       "stats": {
         "paths": 118227,
@@ -1400,12 +1442,12 @@
       "radianceStats": {
         "minLuminance": 0,
         "maxLuminance": 24923.615306640626,
-        "meanLuminance": 5386.035490039284,
-        "p95Luminance": 20222.7252984375,
-        "previewGain": 0.000049449319280288325
+        "meanLuminance": 5386.040507765709,
+        "p95Luminance": 20222.735541992184,
+        "previewGain": 0.00004944929423240076
       },
       "g4": {
-        "publicationVersion": "f2ad67e5654fee69",
+        "publicationVersion": "3c71ae27c10b8083",
         "qualified": false,
         "diagnostic": false,
         "labels": [
@@ -1450,7 +1492,7 @@
         },
         "channels": {
           "ordinary": {
-            "sum": 2321412041.3895974,
+            "sum": 2321414072.3064137,
             "max": 28636.634804104724,
             "nonzero": 349041,
             "nonFinite": 0
@@ -1468,7 +1510,7 @@
             "nonFinite": 0
           },
           "combined": {
-            "sum": 2321412041.3895974,
+            "sum": 2321414072.3064137,
             "max": 28636.634804104724,
             "nonzero": 349041,
             "nonFinite": 0
@@ -1488,16 +1530,16 @@
           ],
           "inside": true,
           "radiance": [
-            23426.6484375,
-            18870.15234375,
-            13941.16015625,
+            23426.654296875,
+            18870.154296875,
+            13941.1611328125,
             1
           ],
           "channels": {
             "ordinary": [
-              23426.649195858132,
-              18870.15213931891,
-              13941.16004080283
+              23426.654209982713,
+              18870.1551771328,
+              13941.161431894372
             ],
             "retainedQ": [
               0,
@@ -1510,9 +1552,9 @@
               0
             ],
             "combined": [
-              23426.649195858132,
-              18870.15213931891,
-              13941.16004080283
+              23426.654209982713,
+              18870.1551771328,
+              13941.161431894372
             ]
           }
         },
@@ -1608,16 +1650,16 @@
           ],
           "inside": true,
           "radiance": [
-            7291.58447265625,
-            5516.4296875,
-            3742.739990234375,
+            7291.6923828125,
+            5516.52099609375,
+            3742.8466796875,
             1
           ],
           "channels": {
             "ordinary": [
-              7291.584627860292,
-              5516.42989079106,
-              3742.739965710819
+              7291.692147319115,
+              5516.521216356304,
+              3742.8466364005685
             ],
             "retainedQ": [
               0,
@@ -1630,9 +1672,9 @@
               0
             ],
             "combined": [
-              7291.584627860292,
-              5516.42989079106,
-              3742.739965710819
+              7291.692147319115,
+              5516.521216356304,
+              3742.8466364005685
             ]
           }
         },
@@ -1696,7 +1738,7 @@
         "nav": null,
         "passAlphaInterpolated": 1,
         "passRadianceStraight": [
-          23426.6,
+          23426.7,
           18870.2,
           13941.2,
           1
@@ -1725,12 +1767,12 @@
           10946.9
         ],
         "residual": [
-          -0.15947,
-          -1.61566,
-          -2.92444
+          -0.164505,
+          -1.61781,
+          -2.92545
         ],
-        "residualAbsMax": 2.92444,
-        "residualRelToPredicted": 0.000184342,
+        "residualAbsMax": 2.92545,
+        "residualRelToPredicted": 0.000184406,
         "doubleCountErrorAbsMax": 15864.2,
         "owned": true,
         "ownedCounted": true
@@ -1818,18 +1860,18 @@
           0
         ],
         "predicted": [
-          18643.5,
+          18643.6,
           15369.8,
           12350.6
         ],
         "residual": [
-          -3.54956,
-          -9.80444,
-          -6.55144
+          -3.55213,
+          -9.80627,
+          -6.55217
         ],
-        "residualAbsMax": 9.80444,
-        "residualRelToPredicted": 0.000525889,
-        "doubleCountErrorAbsMax": 18643.5,
+        "residualAbsMax": 9.80627,
+        "residualRelToPredicted": 0.000525987,
+        "doubleCountErrorAbsMax": 18643.6,
         "owned": true,
         "ownedCounted": true
       },
@@ -1843,9 +1885,9 @@
         "nav": null,
         "passAlphaInterpolated": 1,
         "passRadianceStraight": [
-          7291.58,
-          5516.43,
-          3742.74,
+          7291.69,
+          5516.52,
+          3742.85,
           1
         ],
         "captureOn": [
@@ -1867,18 +1909,18 @@
           0
         ],
         "predicted": [
-          5632.26,
-          4465.15,
-          3345.08
+          5632.32,
+          4465.21,
+          3345.14
         ],
         "residual": [
-          -4.26242,
-          -1.15361,
-          -1.08478
+          -4.32357,
+          -1.20524,
+          -1.14484
         ],
-        "residualAbsMax": 4.26242,
-        "residualRelToPredicted": 0.000756786,
-        "doubleCountErrorAbsMax": 5632.26,
+        "residualAbsMax": 4.32357,
+        "residualRelToPredicted": 0.000767636,
+        "doubleCountErrorAbsMax": 5632.32,
         "owned": true,
         "ownedCounted": true
       },
@@ -1935,10 +1977,10 @@
     "aggregate": {
       "ownedCount": 5,
       "requiredOwned": 3,
-      "maxAbsResidual": 9.80444,
-      "maxRelResidual": 0.000756786,
+      "maxAbsResidual": 9.80627,
+      "maxRelResidual": 0.000767636,
       "maxNavDelta": 0,
-      "maxAbsDoubleCountError": 18643.5,
+      "maxAbsDoubleCountError": 18643.6,
       "maxOwnedMagnitude": 18640,
       "bilinearMapping": "tx=((cx+0.5)/captureWidth)*passWidth-0.5; premultiplied rgb*a weighted sum plus captureOff*(1-alphaSum)"
     },
@@ -1995,12 +2037,12 @@
   },
   "moved": {
     "elapsed": {
-      "onMs": 177.90000009536743,
-      "offMs": 190.59999990463257,
-      "pairMs": 368.5
+      "onMs": 192.40000009536743,
+      "offMs": 207.19999980926514,
+      "pairMs": 399.59999990463257
     },
     "frameCount": 45,
-    "motionElapsedMs": 703.9,
+    "motionElapsedMs": 705.6,
     "viewSweepMax": 0.168322,
     "guard": 2,
     "postMoveShown": false,
@@ -2092,12 +2134,12 @@
       },
       "caustic": {
         "starts": 2,
-        "published": 1,
+        "published": 2,
         "withheld": 0,
-        "absent": 1,
+        "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2111,8 +2153,12 @@
           "reason": null
         },
         {
-          "event": "absent",
-          "reason": "zero-caustic-rhs"
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
         },
         {
           "event": "start",
@@ -2131,8 +2177,8 @@
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-        "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2146,15 +2192,15 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 275661.4000400405,
-          "returnPeak": 148.55420507349535,
+          "rawPeak": 467953.3634888421,
+          "returnPeak": 216.07374338883847,
           "rawExponent": -6,
           "returnDecode": 0.03125,
           "rawBytes": 285432,
@@ -2170,23 +2216,23 @@
         "siteVersion": 1,
         "site": {
           "count": 65536,
-          "nonzero": 8967,
-          "peak": 3960,
-          "sum": 870436.0995140076
+          "nonzero": 8973,
+          "peak": 4380,
+          "sum": 1162948.9748382568
         },
         "raw": {
           "decode": 64,
           "count": 635904,
-          "nonzero": 54,
-          "peak": 275456,
-          "sum": 11653632
+          "nonzero": 81,
+          "peak": 467712,
+          "sum": 25611264
         },
         "ret": {
           "decode": 0.03125,
           "count": 635904,
-          "nonzero": 44172,
-          "peak": 148.5,
-          "sum": 337596.7536048889
+          "nonzero": 42021,
+          "peak": 216,
+          "sum": 681141.6636638939
         },
         "surfaceVersion": 12
       },
@@ -2199,7 +2245,7 @@
         "epoch": null
       },
       "lastPass": {
-        "at": 107956.80000019073,
+        "at": 127136.70000004768,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2223,6 +2269,9 @@
           },
           "g4-caustic": {
             "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
           },
           "g4-caustic-navigation": {
             "requests": 1
@@ -2240,12 +2289,12 @@
       },
       "caustic": {
         "starts": 2,
-        "published": 1,
+        "published": 2,
         "withheld": 0,
-        "absent": 1,
+        "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2259,8 +2308,12 @@
           "reason": null
         },
         {
-          "event": "absent",
-          "reason": "zero-caustic-rhs"
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
         },
         {
           "event": "start",
@@ -2279,8 +2332,8 @@
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-        "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2294,15 +2347,15 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 275661.4000400405,
-          "returnPeak": 148.55420507349535,
+          "rawPeak": 467953.3634888421,
+          "returnPeak": 216.07374338883847,
           "rawExponent": -6,
           "returnDecode": 0.03125,
           "rawBytes": 285432,
@@ -2318,23 +2371,23 @@
         "siteVersion": 1,
         "site": {
           "count": 65536,
-          "nonzero": 8967,
-          "peak": 3960,
-          "sum": 870436.0995140076
+          "nonzero": 8973,
+          "peak": 4380,
+          "sum": 1162948.9748382568
         },
         "raw": {
           "decode": 64,
           "count": 635904,
-          "nonzero": 54,
-          "peak": 275456,
-          "sum": 11653632
+          "nonzero": 81,
+          "peak": 467712,
+          "sum": 25611264
         },
         "ret": {
           "decode": 0.03125,
           "count": 635904,
-          "nonzero": 44172,
-          "peak": 148.5,
-          "sum": 337596.7536048889
+          "nonzero": 42021,
+          "peak": 216,
+          "sum": 681141.6636638939
         },
         "surfaceVersion": 12
       },
@@ -2347,7 +2400,7 @@
         "epoch": null
       },
       "lastPass": {
-        "at": 107956.80000019073,
+        "at": 127136.70000004768,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2371,6 +2424,9 @@
           },
           "g4-caustic": {
             "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
           },
           "g4-caustic-navigation": {
             "requests": 1
@@ -2388,12 +2444,12 @@
       },
       "caustic": {
         "starts": 2,
-        "published": 1,
+        "published": 2,
         "withheld": 0,
-        "absent": 1,
+        "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2407,8 +2463,12 @@
           "reason": null
         },
         {
-          "event": "absent",
-          "reason": "zero-caustic-rhs"
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
         },
         {
           "event": "start",
@@ -2427,8 +2487,8 @@
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-        "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2442,15 +2502,15 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 275661.4000400405,
-          "returnPeak": 148.55420507349535,
+          "rawPeak": 467953.3634888421,
+          "returnPeak": 216.07374338883847,
           "rawExponent": -6,
           "returnDecode": 0.03125,
           "rawBytes": 285432,
@@ -2466,23 +2526,23 @@
         "siteVersion": 1,
         "site": {
           "count": 65536,
-          "nonzero": 8967,
-          "peak": 3960,
-          "sum": 870436.0995140076
+          "nonzero": 8973,
+          "peak": 4380,
+          "sum": 1162948.9748382568
         },
         "raw": {
           "decode": 64,
           "count": 635904,
-          "nonzero": 54,
-          "peak": 275456,
-          "sum": 11653632
+          "nonzero": 81,
+          "peak": 467712,
+          "sum": 25611264
         },
         "ret": {
           "decode": 0.03125,
           "count": 635904,
-          "nonzero": 44172,
-          "peak": 148.5,
-          "sum": 337596.7536048889
+          "nonzero": 42021,
+          "peak": 216,
+          "sum": 681141.6636638939
         },
         "surfaceVersion": 12
       },
@@ -2495,7 +2555,7 @@
         "epoch": null
       },
       "lastPass": {
-        "at": 107956.80000019073,
+        "at": 127136.70000004768,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2519,6 +2579,9 @@
           },
           "g4-caustic": {
             "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
           },
           "g4-caustic-navigation": {
             "requests": 1
@@ -2536,12 +2599,12 @@
       },
       "caustic": {
         "starts": 2,
-        "published": 1,
+        "published": 2,
         "withheld": 0,
-        "absent": 1,
+        "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2555,8 +2618,12 @@
           "reason": null
         },
         {
-          "event": "absent",
-          "reason": "zero-caustic-rhs"
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
         },
         {
           "event": "start",
@@ -2575,8 +2642,8 @@
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-        "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2590,15 +2657,15 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 275661.4000400405,
-          "returnPeak": 148.55420507349535,
+          "rawPeak": 467953.3634888421,
+          "returnPeak": 216.07374338883847,
           "rawExponent": -6,
           "returnDecode": 0.03125,
           "rawBytes": 285432,
@@ -2614,23 +2681,23 @@
         "siteVersion": 1,
         "site": {
           "count": 65536,
-          "nonzero": 8967,
-          "peak": 3960,
-          "sum": 870436.0995140076
+          "nonzero": 8973,
+          "peak": 4380,
+          "sum": 1162948.9748382568
         },
         "raw": {
           "decode": 64,
           "count": 635904,
-          "nonzero": 54,
-          "peak": 275456,
-          "sum": 11653632
+          "nonzero": 81,
+          "peak": 467712,
+          "sum": 25611264
         },
         "ret": {
           "decode": 0.03125,
           "count": 635904,
-          "nonzero": 44172,
-          "peak": 148.5,
-          "sum": 337596.7536048889
+          "nonzero": 42021,
+          "peak": 216,
+          "sum": 681141.6636638939
         },
         "surfaceVersion": 12
       },
@@ -2643,7 +2710,7 @@
         "epoch": null
       },
       "lastPass": {
-        "at": 107956.80000019073,
+        "at": 127136.70000004768,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2667,6 +2734,9 @@
           },
           "g4-caustic": {
             "requests": 2
+          },
+          "g4-caustic-generation": {
+            "requests": 1
           },
           "g4-caustic-navigation": {
             "requests": 1
@@ -2684,12 +2754,12 @@
       },
       "caustic": {
         "starts": 2,
-        "published": 1,
+        "published": 2,
         "withheld": 0,
-        "absent": 1,
+        "absent": 0,
         "lastStatus": "published",
         "lastReason": null,
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
         "lastReportLabels": [
           "reconstruction-identity-fallback",
           "relative-rgb-ledger",
@@ -2703,8 +2773,12 @@
           "reason": null
         },
         {
-          "event": "absent",
-          "reason": "zero-caustic-rhs"
+          "event": "published",
+          "reason": "reconstruction-identity-fallback,relative-rgb-ledger,source-withheld:duplicate-source-id,untransported-sky"
+        },
+        {
+          "event": "released",
+          "reason": "superseded"
         },
         {
           "event": "start",
@@ -2723,8 +2797,8 @@
         "bytes": 546288,
         "layoutKey": "fine|4",
         "level": "fine",
-        "generationId": "g4g/b7922dee/world:1:11:0:11/1",
-        "installedKey": "g4g/b7922dee/world:1:11:0:11/1\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
+        "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
+        "installedKey": "g4g/7cfc4878/world:1:11:0:11/2\u0000world:1:11:0:11\u0000fine\u0000fine|4\u00001:1:1:world:1/11:0:11",
         "withheld": 0,
         "superseded": 0,
         "rejected": 0,
@@ -2738,15 +2812,15 @@
         "stats": {
           "level": "fine",
           "layoutKey": "fine|4",
-          "generationId": "g4g/b7922dee/world:1:11:0:11/1",
+          "generationId": "g4g/7cfc4878/world:1:11:0:11/2",
           "siteCount": 48,
           "siteRays": 73728,
           "hitRays": 19646,
           "chartSamples": 2332,
           "mappedChartSamples": 2332,
           "unmappedChartSamples": 0,
-          "rawPeak": 275661.4000400405,
-          "returnPeak": 148.55420507349535,
+          "rawPeak": 467953.3634888421,
+          "returnPeak": 216.07374338883847,
           "rawExponent": -6,
           "returnDecode": 0.03125,
           "rawBytes": 285432,
@@ -2762,23 +2836,23 @@
         "siteVersion": 1,
         "site": {
           "count": 65536,
-          "nonzero": 8967,
-          "peak": 3960,
-          "sum": 870436.0995140076
+          "nonzero": 8973,
+          "peak": 4380,
+          "sum": 1162948.9748382568
         },
         "raw": {
           "decode": 64,
           "count": 635904,
-          "nonzero": 54,
-          "peak": 275456,
-          "sum": 11653632
+          "nonzero": 81,
+          "peak": 467712,
+          "sum": 25611264
         },
         "ret": {
           "decode": 0.03125,
           "count": 635904,
-          "nonzero": 44172,
-          "peak": 148.5,
-          "sum": 337596.7536048889
+          "nonzero": 42021,
+          "peak": 216,
+          "sum": 681141.6636638939
         },
         "surfaceVersion": 12
       },
@@ -2791,7 +2865,7 @@
         "epoch": null
       },
       "lastPass": {
-        "at": 107956.80000019073,
+        "at": 127136.70000004768,
         "final": true,
         "epoch": "world:1:11:0:11",
         "epochCurrent": true,
@@ -2816,6 +2890,9 @@
           "g4-caustic": {
             "requests": 2
           },
+          "g4-caustic-generation": {
+            "requests": 1
+          },
           "g4-caustic-navigation": {
             "requests": 1
           }
@@ -2829,12 +2906,12 @@
       "backend": "webgpu",
       "finite": true,
       "nonFiniteValues": 0,
-      "minLuminance": 577.3300428710937,
-      "maxLuminance": 11244.40510048828,
-      "meanLuminance": 5533.625078726675,
-      "p95Luminance": 9245.31640625,
+      "minLuminance": 577.3101862060546,
+      "maxLuminance": 11285.869920410156,
+      "meanLuminance": 5546.438258684521,
+      "p95Luminance": 9287.7578125,
       "nonZeroPixels": 576000,
-      "previewGain": 0.0001081628746988023,
+      "previewGain": 0.00010766861283292102,
       "camera": {
         "position": [
           2.5499989999999997,
@@ -2859,9 +2936,9 @@
           ],
           "inside": true,
           "value": [
-            10833.34375,
-            7401.90771484375,
-            4048.528076171875,
+            10925.8349609375,
+            7468.72607421875,
+            4088.334228515625,
             1
           ]
         },
@@ -2876,9 +2953,9 @@
           ],
           "inside": true,
           "value": [
-            11856.71484375,
-            8094.26611328125,
-            4734.07861328125,
+            11856.6806640625,
+            8094.2431640625,
+            4734.06689453125,
             1
           ]
         },
@@ -2893,9 +2970,9 @@
           ],
           "inside": true,
           "value": [
-            10420.4140625,
-            6963.00244140625,
-            3817.476806640625,
+            10420.34375,
+            6962.95703125,
+            3817.453857421875,
             1
           ]
         },
@@ -2910,9 +2987,9 @@
           ],
           "inside": true,
           "value": [
-            2968.79345703125,
-            2662.548095703125,
-            2481.517822265625,
+            2971.272216796875,
+            2664.181884765625,
+            2482.33935546875,
             1
           ]
         },
@@ -2927,14 +3004,14 @@
           ],
           "inside": true,
           "value": [
-            9734.8349609375,
-            7467.57080078125,
-            5272.14306640625,
+            9801.1572265625,
+            7511.25634765625,
+            5294.10302734375,
             1
           ]
         }
       ],
-      "dataUrlBytes": 735386
+      "dataUrlBytes": 733858
     },
     "captureOff": {
       "ok": true,
@@ -2945,7 +3022,7 @@
       "nonFiniteValues": 0,
       "minLuminance": 577.0995184326172,
       "maxLuminance": 11243.53933769531,
-      "meanLuminance": 5526.342060297382,
+      "meanLuminance": 5526.350786060656,
       "p95Luminance": 9245.2177734375,
       "nonZeroPixels": 576000,
       "previewGain": 0.0001081640286368491,
@@ -3048,7 +3125,7 @@
           ]
         }
       ],
-      "dataUrlBytes": 729706
+      "dataUrlBytes": 729610
     },
     "samples": [
       {
@@ -3059,9 +3136,9 @@
           413
         ],
         "captureOn": [
-          10833.3,
-          7401.91,
-          4048.53,
+          10925.8,
+          7468.73,
+          4088.33,
           1
         ],
         "captureOff": [
@@ -3071,13 +3148,13 @@
           1
         ],
         "navDelta": [
-          0.0878906,
-          0.230957,
-          0.584961,
+          92.5791,
+          67.0493,
+          40.3911,
           0
         ],
-        "navDeltaMax": 0.584961,
-        "poseDeltaMax": 6895.47,
+        "navDeltaMax": 92.5791,
+        "poseDeltaMax": 6855.67,
         "positive": true
       },
       {
@@ -3089,8 +3166,8 @@
         ],
         "captureOn": [
           11856.7,
-          8094.27,
-          4734.08,
+          8094.24,
+          4734.07,
           1
         ],
         "captureOff": [
@@ -3100,13 +3177,13 @@
           1
         ],
         "navDelta": [
-          0.0419922,
-          0.0952148,
-          0.230957,
+          0.0078125,
+          0.0722656,
+          0.219238,
           0
         ],
-        "navDeltaMax": 0.230957,
-        "poseDeltaMax": 9468.71,
+        "navDeltaMax": 0.219238,
+        "poseDeltaMax": 9468.68,
         "positive": true
       },
       {
@@ -3117,9 +3194,9 @@
           368
         ],
         "captureOn": [
-          10420.4,
-          6963,
-          3817.48,
+          10420.3,
+          6962.96,
+          3817.45,
           1
         ],
         "captureOff": [
@@ -3129,13 +3206,13 @@
           1
         ],
         "navDelta": [
-          0.0927734,
-          0.234863,
-          0.595703,
+          0.0224609,
+          0.189453,
+          0.572754,
           0
         ],
-        "navDeltaMax": 0.595703,
-        "poseDeltaMax": 8526.52,
+        "navDeltaMax": 0.572754,
+        "poseDeltaMax": 8526.55,
         "positive": true
       },
       {
@@ -3146,9 +3223,9 @@
           144
         ],
         "captureOn": [
-          2968.79,
-          2662.55,
-          2481.52,
+          2971.27,
+          2664.18,
+          2482.34,
           1
         ],
         "captureOff": [
@@ -3158,13 +3235,13 @@
           1
         ],
         "navDelta": [
-          0.0266113,
-          0.0651855,
-          0.141602,
+          2.50537,
+          1.69897,
+          0.963135,
           0
         ],
-        "navDeltaMax": 0.141602,
-        "poseDeltaMax": 2659.21,
+        "navDeltaMax": 2.50537,
+        "poseDeltaMax": 2656.73,
         "positive": true
       },
       {
@@ -3175,9 +3252,9 @@
           273
         ],
         "captureOn": [
-          9734.83,
-          7467.57,
-          5272.14,
+          9801.16,
+          7511.26,
+          5294.1,
           1
         ],
         "captureOff": [
@@ -3187,19 +3264,19 @@
           1
         ],
         "navDelta": [
-          6.4541,
-          4.25928,
-          2.15234,
+          72.7764,
+          47.9448,
+          24.1123,
           0
         ],
-        "navDeltaMax": 6.4541,
-        "poseDeltaMax": 3905.17,
+        "navDeltaMax": 72.7764,
+        "poseDeltaMax": 3838.84,
         "positive": true
       }
     ],
     "positiveSamples": 5,
-    "maxDelta": 6.4541,
-    "maxPoseDelta": 9468.71,
+    "maxDelta": 92.5791,
+    "maxPoseDelta": 9468.68,
     "deltas": {
       "capturePair": {
         "navigationRequests": 0,
@@ -3244,7 +3321,7 @@
     {
       "name": "production-nonzero-source-banks",
       "ok": true,
-      "detail": "{\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/b7922dee/world:1:11:0:11/1\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":275661.4000400405,\"returnPeak\":148.55420507349535,\"rawExponent\":-6,\"returnDecode\":0.03125,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":1,\"site\":{\"count\":65536,\"nonzero\":8967,\"peak\":3960,\"sum\":870436.0995140076},\"raw\":{\"decode\":64,\"count\":635904,\"nonzero\":54,\"peak\":275456,\"sum\":11653632},\"ret\":{\"decode\":0.03125,\"count\":635904,\"nonzero\":44172,\"peak\":148.5,\"sum\":337596.7536048889},\"surfaceVersion\":12}}"
+      "detail": "{\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/7cfc4878/world:1:11:0:11/2\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":467953.3634888421,\"returnPeak\":216.07374338883847,\"rawExponent\":-6,\"returnDecode\":0.03125,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":1,\"site\":{\"count\":65536,\"nonzero\":8973,\"peak\":4380,\"sum\":1162948.9748382568},\"raw\":{\"decode\":64,\"count\":635904,\"nonzero\":81,\"peak\":467712,\"sum\":25611264},\"ret\":{\"decode\":0.03125,\"count\":635904,\"nonzero\":42021,\"peak\":216,\"sum\":681141.6636638939},\"surfaceVersion\":12}}"
     },
     {
       "name": "no-page-errors",
@@ -3254,7 +3331,7 @@
     {
       "name": "settled-ready-before-captures",
       "ok": true,
-      "detail": "{\"g3\":{\"requested\":1,\"published\":1,\"finals\":1,\"shown\":true,\"shownEpoch\":\"world:1:11:0:11\",\"epoch\":null},\"lastPass\":{\"at\":107956.80000019073,\"final\":true,\"epoch\":\"world:1:11:0:11\",\"epochCurrent\":true,\"width\":480,\"height\":300,\"samples\":null,\"passCount\":null},\"readback\":{\"available\":true,\"final\":true,\"epochCurrent\":true,\"shown\":true,\"width\":480,\"height\":300}}"
+      "detail": "{\"g3\":{\"requested\":1,\"published\":1,\"finals\":1,\"shown\":true,\"shownEpoch\":\"world:1:11:0:11\",\"epoch\":null},\"lastPass\":{\"at\":127136.70000004768,\"final\":true,\"epoch\":\"world:1:11:0:11\",\"epochCurrent\":true,\"width\":480,\"height\":300,\"samples\":null,\"passCount\":null},\"readback\":{\"available\":true,\"final\":true,\"epochCurrent\":true,\"shown\":true,\"width\":480,\"height\":300}}"
     },
     {
       "name": "g3-overlay-visible-on-settled-samples",
@@ -3264,7 +3341,7 @@
     {
       "name": "settled-g3-premultiplied-no-double-count",
       "ok": true,
-      "detail": "{\"g4\":{\"publicationVersion\":\"f2ad67e5654fee69\",\"qualified\":false,\"diagnostic\":false,\"labels\":[\"diffuse-continuation\",\"explicit-u-store-absent\",\"missing-response:u-response-unavailable\",\"no-scattering-lobe\",\"refused-path\",\"roulette-tail\",\"specular-continuation\",\"u-unavailable:u-store-absent\"],\"additiveTolerance\":1e-12,\"maxAdditiveError\":0,\"recomputedMaxAdditiveError\":0,\"additiveOk\":true,\"ownedPixels\":118227,\"qualifiedPixels\":14,\"provisionalPixels\":0,\"refusedPixels\":118213,\"dispersivePixels\":0,\"coverage\":{\"noD1\":false,\"closureMiss\":false,\"g3OnlyFallback\":false,\"noG4\":false,\"refusedPath\":true,\"provisionalQDiagnostic\":false,\"dispersiveRgbBoundary\":false,\"qualified\":false},\"fractional\":{\"boundaryPixels\":0,\"fractionalOwnedPixels\":0,\"rasterRetainedPixels\":0,\"replacedSuffixPixels\":118227,\"retainedSuffixPixels\":0,\"foregroundExcluded\":0,\"surfaceBoundaryExcluded\":0,\"zeroCoverageExcluded\":0,\"labels\":[]},\"channels\":{\"ordinary\":{\"sum\":2321412041.3895974,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0},\"retainedQ\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"explicitU\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"combined\":{\"sum\":2321412041.3895974,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0}}},\"ownedCount\":5,\"maxAbsResidual\":9.80444,\"maxRelResidual\":0.000756786,\"maxNavDelta\":0,\"maxAbsDoubleCountError\":18643.5,\"maxOwnedMagnitude\":18640}"
+      "detail": "{\"g4\":{\"publicationVersion\":\"3c71ae27c10b8083\",\"qualified\":false,\"diagnostic\":false,\"labels\":[\"diffuse-continuation\",\"explicit-u-store-absent\",\"missing-response:u-response-unavailable\",\"no-scattering-lobe\",\"refused-path\",\"roulette-tail\",\"specular-continuation\",\"u-unavailable:u-store-absent\"],\"additiveTolerance\":1e-12,\"maxAdditiveError\":0,\"recomputedMaxAdditiveError\":0,\"additiveOk\":true,\"ownedPixels\":118227,\"qualifiedPixels\":14,\"provisionalPixels\":0,\"refusedPixels\":118213,\"dispersivePixels\":0,\"coverage\":{\"noD1\":false,\"closureMiss\":false,\"g3OnlyFallback\":false,\"noG4\":false,\"refusedPath\":true,\"provisionalQDiagnostic\":false,\"dispersiveRgbBoundary\":false,\"qualified\":false},\"fractional\":{\"boundaryPixels\":0,\"fractionalOwnedPixels\":0,\"rasterRetainedPixels\":0,\"replacedSuffixPixels\":118227,\"retainedSuffixPixels\":0,\"foregroundExcluded\":0,\"surfaceBoundaryExcluded\":0,\"zeroCoverageExcluded\":0,\"labels\":[]},\"channels\":{\"ordinary\":{\"sum\":2321414072.3064137,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0},\"retainedQ\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"explicitU\":{\"sum\":0,\"max\":0,\"nonzero\":0,\"nonFinite\":0},\"combined\":{\"sum\":2321414072.3064137,\"max\":28636.634804104724,\"nonzero\":349041,\"nonFinite\":0}}},\"ownedCount\":5,\"maxAbsResidual\":9.80627,\"maxRelResidual\":0.000767636,\"maxNavDelta\":0,\"maxAbsDoubleCountError\":18643.6,\"maxOwnedMagnitude\":18640}"
     },
     {
       "name": "settled-pair-no-requests",
@@ -3284,7 +3361,7 @@
     {
       "name": "moved-raster-nonzero-caustic-contribution",
       "ok": true,
-      "detail": "{\"positive\":5,\"required\":5,\"maxDelta\":6.4541,\"maxPoseDelta\":9468.71,\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/b7922dee/world:1:11:0:11/1\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":275661.4000400405,\"returnPeak\":148.55420507349535,\"rawExponent\":-6,\"returnDecode\":0.03125,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":1,\"site\":{\"count\":65536,\"nonzero\":8967,\"peak\":3960,\"sum\":870436.0995140076},\"raw\":{\"decode\":64,\"count\":635904,\"nonzero\":54,\"peak\":275456,\"sum\":11653632},\"ret\":{\"decode\":0.03125,\"count\":635904,\"nonzero\":44172,\"peak\":148.5,\"sum\":337596.7536048889},\"surfaceVersion\":12}}"
+      "detail": "{\"positive\":5,\"required\":5,\"maxDelta\":92.5791,\"maxPoseDelta\":9468.68,\"stats\":{\"level\":\"fine\",\"layoutKey\":\"fine|4\",\"generationId\":\"g4g/7cfc4878/world:1:11:0:11/2\",\"siteCount\":48,\"siteRays\":73728,\"hitRays\":19646,\"chartSamples\":2332,\"mappedChartSamples\":2332,\"unmappedChartSamples\":0,\"rawPeak\":467953.3634888421,\"returnPeak\":216.07374338883847,\"rawExponent\":-6,\"returnDecode\":0.03125,\"rawBytes\":285432,\"returnBytes\":260856,\"bytes\":546288,\"zero\":false},\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":1,\"site\":{\"count\":65536,\"nonzero\":8973,\"peak\":4380,\"sum\":1162948.9748382568},\"raw\":{\"decode\":64,\"count\":635904,\"nonzero\":81,\"peak\":467712,\"sum\":25611264},\"ret\":{\"decode\":0.03125,\"count\":635904,\"nonzero\":42021,\"peak\":216,\"sum\":681141.6636638939},\"surfaceVersion\":12}}"
     },
     {
       "name": "moved-pair-no-requests",
@@ -3294,12 +3371,12 @@
     {
       "name": "active-motion-zero-new-requests",
       "ok": true,
-      "detail": "{\"motionDelta\":{\"navigationRequests\":0,\"navigationInstalls\":0,\"causticStarts\":0,\"causticPublished\":0,\"causticWithheld\":0,\"g3Requested\":0,\"g3Published\":0,\"g3Finals\":0,\"coordinatorRequested\":0,\"coordinatorStarted\":0,\"coordinatorCompleted\":0,\"transfers\":{},\"transferTotal\":0,\"total\":0},\"navBefore\":\"installed\",\"navAfter\":\"installed\",\"g3ShownAfter\":false,\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":1,\"site\":{\"count\":65536,\"nonzero\":8967,\"peak\":3960,\"sum\":870436.0995140076},\"raw\":{\"decode\":64,\"count\":635904,\"nonzero\":54,\"peak\":275456,\"sum\":11653632},\"ret\":{\"decode\":0.03125,\"count\":635904,\"nonzero\":44172,\"peak\":148.5,\"sum\":337596.7536048889},\"surfaceVersion\":12}}"
+      "detail": "{\"motionDelta\":{\"navigationRequests\":0,\"navigationInstalls\":0,\"causticStarts\":0,\"causticPublished\":0,\"causticWithheld\":0,\"g3Requested\":0,\"g3Published\":0,\"g3Finals\":0,\"coordinatorRequested\":0,\"coordinatorStarted\":0,\"coordinatorCompleted\":0,\"transfers\":{},\"transferTotal\":0,\"total\":0},\"navBefore\":\"installed\",\"navAfter\":\"installed\",\"g3ShownAfter\":false,\"inspection\":{\"rawEnabled\":true,\"returnEnabled\":true,\"siteAllocated\":true,\"siteVersion\":1,\"site\":{\"count\":65536,\"nonzero\":8973,\"peak\":4380,\"sum\":1162948.9748382568},\"raw\":{\"decode\":64,\"count\":635904,\"nonzero\":81,\"peak\":467712,\"sum\":25611264},\"ret\":{\"decode\":0.03125,\"count\":635904,\"nonzero\":42021,\"peak\":216,\"sum\":681141.6636638939},\"surfaceVersion\":12}}"
     },
     {
       "name": "active-motion-view-changed",
       "ok": true,
-      "detail": "{\"frameCount\":45,\"motionElapsedMs\":703.9,\"viewSweepMax\":0.168322,\"viewStart\":[2.5500009999999995,1.7199999999999995,5.5],\"viewEnd\":[2.5499999999999994,1.72,5.5]}"
+      "detail": "{\"frameCount\":45,\"motionElapsedMs\":705.6,\"viewSweepMax\":0.168322,\"viewStart\":[2.5500009999999995,1.7199999999999995,5.5],\"viewEnd\":[2.5499999999999994,1.72,5.5]}"
     }
   ],
   "failures": [],

@@ -1,7 +1,7 @@
 {
   "workStream": "G4 Stage 6b WS2 · Navigation Illumination",
-  "generatedAtUtc": "2026-12-21T00:30:15.544Z",
-  "sourceCommit": "1a854d20bb6a78a337df41a50960ce4e859abfbc",
+  "generatedAtUtc": "2026-12-21T01:10:27.831Z",
+  "sourceCommit": "c3dbb25539da3e15e0178b8c515948675ac14128",
   "sourceBranch": "feat/g4-stage-6b-ws2-navigation-illumination",
   "backendScope": {
     "directive": "Owner directive (2026-12-20): WebGPU is the sole supported backend for G4 development, optimization and qualification.",
@@ -32,14 +32,14 @@
   "production": {
     "publication": {
       "boundary": "production G3 stage frame hook → caustic controller request → production navigation controller → in-process worker boundary",
-      "generationId": "g4g/13500bb4/world:1:0:0:0/1",
+      "generationId": "g4g/b154872f/world:1:0:0:0/1",
       "epochKey": "world:1:0:0:0",
       "level": "coarse",
       "layoutKey": "coarse|1",
       "stats": {
         "level": "coarse",
         "layoutKey": "coarse|1",
-        "generationId": "g4g/13500bb4/world:1:0:0:0/1",
+        "generationId": "g4g/b154872f/world:1:0:0:0/1",
         "siteCount": 3,
         "siteRays": 1152,
         "hitRays": 506,
@@ -70,10 +70,10 @@
       "navigationController": {
         "state": "installed",
         "reason": null,
-        "generationId": "g4g/13500bb4/world:1:0:0:0/1",
+        "generationId": "g4g/b154872f/world:1:0:0:0/1",
         "layoutKey": "coarse|1",
         "level": "coarse",
-        "installedKey": "g4g/13500bb4/world:1:0:0:0/1\u0000world:1:0:0:0\u0000coarse\u0000coarse|1\u00001:1:1:world:1/0:0:0",
+        "installedKey": "g4g/b154872f/world:1:0:0:0/1\u0000world:1:0:0:0\u0000coarse\u0000coarse|1\u00001:1:1:world:1/0:0:0",
         "requests": 1,
         "installs": 1,
         "clears": 0,
@@ -91,7 +91,7 @@
         "lastStats": {
           "level": "coarse",
           "layoutKey": "coarse|1",
-          "generationId": "g4g/13500bb4/world:1:0:0:0/1",
+          "generationId": "g4g/b154872f/world:1:0:0:0/1",
           "siteCount": 3,
           "siteRays": 1152,
           "hitRays": 506,
@@ -125,9 +125,9 @@
           "responseBytes": 0,
           "pages": 1,
           "requestSchemaBytes": 1084,
-          "responseSchemaBytes": 12134,
+          "responseSchemaBytes": 12144,
           "requestTotalBytes": 1084,
-          "responseTotalBytes": 12134
+          "responseTotalBytes": 12144
         },
         "d1Diffuse": {
           "requests": 1,
@@ -143,11 +143,11 @@
       "workerGenerationEvents": [
         {
           "event": "installed",
-          "generationId": "g4g/13500bb4/world:1:0:0:0/1",
+          "generationId": "g4g/b154872f/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/13500bb4/world:1:0:0:0/1",
+            "generationId": "g4g/b154872f/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
             "residentBytes": 3326480,
             "installed": 1,
@@ -254,7 +254,7 @@
     },
     "invalidation": {
       "edit": "mirror material roughness 0.6 (non-caster; caustic superset becomes absent)",
-      "oldGenerationId": "g4g/13500bb4/world:1:0:0:0/1",
+      "oldGenerationId": "g4g/b154872f/world:1:0:0:0/1",
       "termWithdrawnOnFirstAffectedFrame": true,
       "receiverClearsDelta": 1,
       "navigationStatusAfterFrame": "absent",
@@ -267,11 +267,11 @@
       "workerGenerationEvents": [
         {
           "event": "installed",
-          "generationId": "g4g/13500bb4/world:1:0:0:0/1",
+          "generationId": "g4g/b154872f/world:1:0:0:0/1",
           "reason": null,
           "stats": {
             "resident": 1,
-            "generationId": "g4g/13500bb4/world:1:0:0:0/1",
+            "generationId": "g4g/b154872f/world:1:0:0:0/1",
             "epochKey": "world:1:0:0:0",
             "residentBytes": 3326480,
             "installed": 1,
@@ -285,7 +285,7 @@
         },
         {
           "event": "released",
-          "generationId": "g4g/13500bb4/world:1:0:0:0/1",
+          "generationId": "g4g/b154872f/world:1:0:0:0/1",
           "reason": "controller-release",
           "stats": {
             "resident": 0,
@@ -308,8 +308,8 @@
       }
     },
     "workerLoss": {
-      "firstGenerationId": "g4g/13500bb4/world:1:0:0:0/1",
-      "secondGenerationId": "g4g/13500bb4/world:1:0:0:0/2",
+      "firstGenerationId": "g4g/b154872f/world:1:0:0:0/1",
+      "secondGenerationId": "g4g/b154872f/world:1:0:0:0/2",
       "newGenerationAfterRestore": true,
       "termWithdrawnOnCrashFrame": true,
       "receiverClearsDelta": 1,
