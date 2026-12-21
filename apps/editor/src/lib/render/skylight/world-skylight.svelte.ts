@@ -117,6 +117,8 @@ export function provideSpatialSkylight(
 					roots,
 					invalidate,
 					shadingMemo,
+					progressive: true,
+					sustainedLatencyBreach: () => owner.opticalCoordinator?.sustainedLatencyBreach() ?? false,
 					backend: () => owner.backend,
 					...(qualificationBudget ? { budget: qualificationBudget } : {}),
 				})

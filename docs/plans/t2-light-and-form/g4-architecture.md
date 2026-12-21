@@ -856,3 +856,43 @@ Keep at most one prior snapshot. A prepared-reader experiment passes only immuta
 pages with source, model, unit/exponent, build, basis, coverage, count, error, bounds, byte
 order and integrity checks before allocation. Refuse stale or oversized derivatives. Exercise
 I2 eviction, reload and identical pinned live/prepared readings without adding a release reader.
+
+### Shared capacity, cooperative scheduling and floor policy (Stage 6b WS5)
+
+The single per-Canvas `OpticalCapacity` pool enforces four residency classes (`pinned-structural`,
+`committed-optical`, `reproducible-cache`, `job-scratch`) under CPU, GPU and unified UMA caps
+(`used.gpu + used.cpu <= unified`), synchronized into the scene worker via `CausticCapacitySync`
+and mirrored on main. Phase-timeline admission (`admitTimeline`) reserves before dispatch, dry-runs
+cost-aware GreedyDual-Size cache eviction before mutating state and emits structured
+`CapacityRefusal` records on shortfall. `OPTICAL_FLOOR_POLICY` (`status: 'provisional-pre-measurement'`,
+Path B) is verified on the base Apple M2 MacBook (`Mac14,2`, 16 GiB, WebGPU-exclusive per owner
+directive; full §5.4 64 MiB knee sweep awaits WS1 dielectric admission and WS6-correct adaptive
+focus leaves — see [`docs/qa/g4-stage-6b/ws5/README.md`](../../qa/g4-stage-6b/ws5/README.md)):
+
+- Verified provisional floor operating point: **320 MiB CPU / 96 MiB GPU / 384 MiB unified**
+  (`B_min = 306.8 MiB`, `B_max = 1,200 MiB` at whole-tree `α = 7.04`, `m = 0.25`; historical
+  128/64 MiB falls below `B_min`).
+- Sub-floor downward-only guard (`navigator.deviceMemory < 8`): 128 MiB CPU / 64 MiB GPU / 160 MiB
+  unified. Higher tiers remain `unqualified`.
+- Cooperative slicing: reusable unref'd `MessageChannel` yield (`yieldCooperative`, in-worker
+  p50 = `0.0 ms` vs `setTimeout(0)` `5.0 ms`) with `SliceClock` (`8 ms` default / `3 ms` producer
+  soft, `16 ms` watchdog) across receiver geometry, mesh construction, finite-volume graph
+  construction, adaptive bandwidth planning, raw receiver reads, preallocated `Float64Array`
+  Neumann PCG, RHS product integration, O(touched) delta staging with cached `compactRootDigest`,
+  and D1 sweeps.
+- Cancellation mechanism: `message-channel-abort` (worker-reported WebGPU request-to-exit cancel
+  p95 = `15.4 ms ≤ 50 ms` over 30 trials, main-thread poll upper bound `72.5 ms`; the earlier
+  `5.4 ms` main-thread figure is withdrawn; no `SharedArrayBuffer` or COOP/COEP headers required).
+- 16 ms watchdog: **not met** on settled 32,768-root refinement (`longestUnitLe16Ms` and
+  `zeroWatchdogBreaches` false); most breaches are coarse `raw-field` units, not GC.
+- Coordinator scheduling: rank 5 split into 5a (`refined`, `first-valid`) and 5b (`settled`,
+  `refinement`); same-epoch `trace-g3` `settled` deferral behind `caustic-g4` `first-valid`; 2:1
+  weighted round-robin (`G3 : G4`) including equal-rank resume fairness; resumable rank-5 quanta
+  (max 1 `suspendedHeavy`, O(1) cancel with slot-count underflow guard and wakeup timers);
+  floored ageing (`4.5` / `5.75`); 150 ms single-shot navigation cooldown; sustained presentation
+  latency watchdog wired to controller withholding; worker-crash degradation step-down (L0–L6);
+  4 MiB upload batch pacing (`POLICY_OPTICAL_UPLOAD_BYTES`).
+- Progressive & atomic delivery: 2-stage progressive delivery (`12.5%` first-valid → `100%` settled
+  refinement, `refining` label) and dual-slot `installAtomic()` declaring old + new live on
+  same-epoch swaps while detaching the old generation immediately before install on optical-epoch
+  changes, keeping committed residency charged in `committed-optical` after scratch releases.

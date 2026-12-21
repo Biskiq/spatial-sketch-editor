@@ -13,8 +13,10 @@
  */
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import type { Point2 } from './chart-geometry';
+import type { SliceClock } from '../optics/cooperative';
 import {
 	createDefaultBandwidthPlan,
+	createDefaultBandwidthPlanCooperative,
 	evaluateBandwidthSchedule,
 	type BandwidthPlan,
 } from './receiver-bandwidth';
@@ -276,10 +278,14 @@ export function createFiniteVolumeGraph(
 		components.push({ componentId, cellIds: Object.freeze(ids) });
 	}
 	components.sort((a, b) => compareCodeUnits(a.componentId, b.componentId));
-	const finalCells: FiniteVolumeGraphCell[] = cells.map((cell, index) => ({
-		...cell,
-		connectedComponentId: componentIdByIndex.get(index)!,
-	}));
+	const finalCells: FiniteVolumeGraphCell[] = cells.map((cell, index) =>
+		Object.freeze({
+			...cell,
+			connectedComponentId: componentIdByIndex.get(index)!,
+		}),
+	);
+	const frozenFaces = faces.map((f) => Object.freeze(f));
+	const frozenComponents = components.map((c) => Object.freeze(c));
 	const neighbors: GraphFaceInternal[][] = finalCells.map(() => []);
 	for (const face of faceIndices) {
 		neighbors[face.i]!.push(face);
@@ -289,11 +295,11 @@ export function createFiniteVolumeGraph(
 	for (const component of components) {
 		componentIndices.push(component.cellIds.map((id) => cellIndexById.get(id)!));
 	}
-	const graph = freezeContract({
+	const graph: FiniteVolumeGraph = Object.freeze({
 		contract: 'g4-finite-volume-graph/v1' as const,
-		cells: finalCells,
-		faces,
-		components,
+		cells: Object.freeze(finalCells),
+		faces: Object.freeze(frozenFaces),
+		components: Object.freeze(frozenComponents),
 	});
 	GRAPH_RUNTIME.set(graph, {
 		cellIndexById,
@@ -340,10 +346,338 @@ export function finiteVolumeGraphFromReceiverMesh(
 	return createFiniteVolumeGraph(cellInputs, faceInputs);
 }
 
+/**
+ * WS5/C20 cooperative finite-volume graph construction. Slices cell/face/link
+ * conversion across `clock` checkpoints while returning an identical graph.
+ */
+export async function finiteVolumeGraphFromReceiverMeshCooperative(
+	mesh: ReceiverMesh,
+	options: {
+		readonly diffusivityByCell?: Readonly<Record<string, number>>;
+		readonly bandwidthRadiusByCell?: Readonly<Record<string, number>>;
+	},
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<FiniteVolumeGraph | null> {
+	if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return null;
+	const leaves = mesh.cells
+		.filter((cell) => cell.isLeaf)
+		.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	const leafById = new Map<string, ReceiverMesh['cells'][number]>();
+	const cellInputs: FiniteVolumeCellInput[] = new Array(leaves.length);
+	for (let i = 0; i < leaves.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const cell = leaves[i]!;
+		leafById.set(cell.cellId, cell);
+		cellInputs[i] = {
+			cellId: cell.cellId,
+			areaM2: cell.coveredAreaM2,
+			centroidChart: cell.centroidChart,
+			chartAreaScaleM2: cell.chartAreaScaleM2,
+		};
+	}
+	const faceInputs: FiniteVolumeFaceInput[] = new Array(mesh.faceLinks.length);
+	for (let i = 0; i < mesh.faceLinks.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const link = mesh.faceLinks[i]!;
+		faceInputs[i] = {
+			cellA: link.cellA,
+			cellB: link.cellB,
+			sharedEdgeLengthM: link.sharedEdgeLengthM,
+			centerToFaceA: link.centerToFaceA,
+			centerToFaceB: link.centerToFaceB,
+			diffusivityA: options.diffusivityByCell?.[link.cellA] ?? 1,
+			diffusivityB: options.diffusivityByCell?.[link.cellB] ?? 1,
+			bandwidthRadiusA:
+				options.bandwidthRadiusByCell?.[link.cellA] ??
+				Math.sqrt(leafById.get(link.cellA)?.coveredAreaM2 ?? 1),
+			bandwidthRadiusB:
+				options.bandwidthRadiusByCell?.[link.cellB] ??
+				Math.sqrt(leafById.get(link.cellB)?.coveredAreaM2 ?? 1),
+			centroidDistanceM: link.centroidDistanceM,
+		};
+	}
+	if (!(await clock.checkpoint(shouldStop))) return null;
+	const graph = await createFiniteVolumeGraphCooperative(cellInputs, faceInputs, clock, shouldStop);
+	if (!graph) return null;
+	if (!(await clock.checkpoint(shouldStop))) return null;
+	return graph;
+}
+
+async function createFiniteVolumeGraphCooperative(
+	cellsInput: readonly FiniteVolumeCellInput[],
+	facesInput: readonly FiniteVolumeFaceInput[],
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<FiniteVolumeGraph | null> {
+	const sorted = [...cellsInput].sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	const cellIndexById = new Map<string, number>();
+	const cells: FiniteVolumeGraphCell[] = new Array(sorted.length);
+	for (let index = 0; index < sorted.length; index++) {
+		if (
+			index > 0 &&
+			index % 256 === 0 &&
+			clock.shouldYield() &&
+			!(await clock.checkpoint(shouldStop))
+		)
+			return null;
+		const cell = sorted[index]!;
+		if (cellIndexById.has(cell.cellId))
+			throw new Error(`Duplicate finite-volume cell ${cell.cellId}.`);
+		cellIndexById.set(cell.cellId, index);
+		const areaM2 = validatePositiveFinite(cell.areaM2, `Area for ${cell.cellId}`);
+		const chartScale =
+			cell.chartAreaScaleM2 === undefined
+				? 1
+				: validatePositiveFinite(cell.chartAreaScaleM2, `Chart scale for ${cell.cellId}`);
+		const centroidChart = cell.centroidChart ?? [0, 0];
+		if (!Number.isFinite(centroidChart[0]) || !Number.isFinite(centroidChart[1]))
+			throw new Error(`Centroid for ${cell.cellId} must be finite.`);
+		cells[index] = {
+			cellId: cell.cellId,
+			areaM2,
+			connectedComponentId: '',
+			centroidChart: [centroidChart[0], centroidChart[1]],
+			chartAreaScaleM2: chartScale,
+		};
+	}
+	const areaByIndex = cells.map((cell) => cell.areaM2);
+	const faceAggregate = new Map<
+		string,
+		{
+			a: number;
+			b: number;
+			conductance: number;
+			sharedEdgeLengthM: number;
+			centerToFaceA: number;
+			centerToFaceB: number;
+			centroidDistanceM: number;
+			weightedDistance: number;
+			count: number;
+		}
+	>();
+	for (let fi = 0; fi < facesInput.length; fi++) {
+		if (fi > 0 && fi % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const face = facesInput[fi]!;
+		const ia = cellIndexById.get(face.cellA);
+		const ib = cellIndexById.get(face.cellB);
+		if (ia === undefined || ib === undefined)
+			throw new Error(`Face references unknown cell ${face.cellA}/${face.cellB}.`);
+		if (ia === ib) continue;
+		const swapped = ia > ib;
+		const [a, b] = swapped ? [ib, ia] : [ia, ib];
+		const key = encodeCanonicalTuple([a, b]);
+		const cellA = cells[a]!;
+		const cellB = cells[b]!;
+		const edgeLength = face.sharedEdgeLengthM ?? 0;
+		const dA = (swapped ? face.centerToFaceB : face.centerToFaceA) ?? 0;
+		const dB = (swapped ? face.centerToFaceA : face.centerToFaceB) ?? 0;
+		const kA = (swapped ? face.diffusivityB : face.diffusivityA) ?? 1;
+		const kB = (swapped ? face.diffusivityA : face.diffusivityB) ?? 1;
+		if (!(kA > 0) || !(kB > 0) || !Number.isFinite(kA) || !Number.isFinite(kB))
+			throw new Error('Diffusivities must be positive and finite.');
+		const rawRadiusA = swapped ? face.bandwidthRadiusB : face.bandwidthRadiusA;
+		const rawRadiusB = swapped ? face.bandwidthRadiusA : face.bandwidthRadiusB;
+		const radiusA =
+			rawRadiusA === undefined
+				? Math.sqrt(areaByIndex[a]!)
+				: validatePositiveFinite(rawRadiusA, `Radius for ${cellA.cellId}`);
+		const radiusB =
+			rawRadiusB === undefined
+				? Math.sqrt(areaByIndex[b]!)
+				: validatePositiveFinite(rawRadiusB, `Radius for ${cellB.cellId}`);
+		const tau = (radiusA * radiusA + radiusB * radiusB) / 16;
+		let conductance: number;
+		if (face.conductance !== undefined) {
+			if (!(face.conductance >= 0) || !Number.isFinite(face.conductance))
+				throw new Error('Explicit face conductance must be finite and nonnegative.');
+			conductance = face.conductance;
+		} else {
+			const denom = dA / kA + dB / kB;
+			conductance = edgeLength > 0 && denom > 0 ? (tau * edgeLength) / denom : 0;
+		}
+		if (!(conductance > 0)) continue;
+		const scaleA = Math.sqrt(cellA.chartAreaScaleM2);
+		const scaleB = Math.sqrt(cellB.chartAreaScaleM2);
+		const geometricDistance =
+			Math.hypot(
+				cellA.centroidChart[0] - cellB.centroidChart[0],
+				cellA.centroidChart[1] - cellB.centroidChart[1],
+			) *
+			((scaleA + scaleB) / 2);
+		const centroidDistanceM =
+			face.centroidDistanceM !== undefined && face.centroidDistanceM > 0
+				? face.centroidDistanceM
+				: geometricDistance > 0
+					? geometricDistance
+					: dA + dB > 0
+						? dA + dB
+						: 1;
+		const existing = faceAggregate.get(key);
+		if (existing) {
+			existing.conductance += conductance;
+			existing.sharedEdgeLengthM += edgeLength;
+			existing.centerToFaceA = Math.max(existing.centerToFaceA, dA);
+			existing.centerToFaceB = Math.max(existing.centerToFaceB, dB);
+			existing.weightedDistance += centroidDistanceM;
+			existing.count += 1;
+			existing.centroidDistanceM = existing.weightedDistance / existing.count;
+		} else {
+			faceAggregate.set(key, {
+				a,
+				b,
+				conductance,
+				sharedEdgeLengthM: edgeLength,
+				centerToFaceA: dA,
+				centerToFaceB: dB,
+				centroidDistanceM,
+				weightedDistance: centroidDistanceM,
+				count: 1,
+			});
+		}
+	}
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	const faces: FiniteVolumeGraphFace[] = [];
+	let aggIdx = 0;
+	for (const entry of faceAggregate.values()) {
+		if (
+			aggIdx > 0 &&
+			aggIdx % 512 === 0 &&
+			clock.shouldYield() &&
+			!(await clock.checkpoint(shouldStop))
+		)
+			return null;
+		aggIdx++;
+		faces.push({
+			cellA: cells[entry.a]!.cellId,
+			cellB: cells[entry.b]!.cellId,
+			conductance: entry.conductance,
+			sharedEdgeLengthM: entry.sharedEdgeLengthM,
+			centerToFaceA: entry.centerToFaceA,
+			centerToFaceB: entry.centerToFaceB,
+			centroidDistanceM: entry.centroidDistanceM,
+		});
+	}
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	faces.sort((a, b) => compareCodeUnits(a.cellA, b.cellA) || compareCodeUnits(a.cellB, b.cellB));
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	const parent = cells.map((_, index) => index);
+	const find = (x: number): number => {
+		let root = x;
+		while (parent[root] !== root) root = parent[root]!;
+		let cur = x;
+		while (parent[cur] !== root) {
+			const next = parent[cur]!;
+			parent[cur] = root;
+			cur = next;
+		}
+		return root;
+	};
+	const faceIndices: GraphFaceInternal[] = new Array(faces.length);
+	for (let fi = 0; fi < faces.length; fi++) {
+		if (fi > 0 && fi % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const face = faces[fi]!;
+		const i = cellIndexById.get(face.cellA)!;
+		const j = cellIndexById.get(face.cellB)!;
+		faceIndices[fi] = {
+			i,
+			j,
+			conductance: face.conductance,
+			centroidDistanceM: face.centroidDistanceM,
+		};
+		const ra = find(i);
+		const rb = find(j);
+		if (ra !== rb) {
+			const chosen = ra < rb ? ra : rb;
+			parent[ra] = chosen;
+			parent[rb] = chosen;
+		}
+	}
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	const componentGroups = new Map<number, number[]>();
+	for (let index = 0; index < cells.length; index++) {
+		if (
+			index > 0 &&
+			index % 512 === 0 &&
+			clock.shouldYield() &&
+			!(await clock.checkpoint(shouldStop))
+		)
+			return null;
+		const root = find(index);
+		const list = componentGroups.get(root) ?? [];
+		list.push(index);
+		componentGroups.set(root, list);
+	}
+	const componentIdByIndex = new Map<number, string>();
+	const components: { componentId: string; cellIds: readonly string[] }[] = [];
+	for (const list of componentGroups.values()) {
+		const sortedIndices = [...list].sort((a, b) => a - b);
+		const ids = sortedIndices.map((index) => cells[index]!.cellId);
+		const componentId = encodeCanonicalTuple(['g4-fv-component/v1', ids[0]!]);
+		for (const index of sortedIndices) componentIdByIndex.set(index, componentId);
+		components.push({ componentId, cellIds: Object.freeze(ids) });
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	}
+	components.sort((a, b) => compareCodeUnits(a.componentId, b.componentId));
+	const finalCells: FiniteVolumeGraphCell[] = new Array(cells.length);
+	for (let index = 0; index < cells.length; index++) {
+		if (
+			index > 0 &&
+			index % 256 === 0 &&
+			clock.shouldYield() &&
+			!(await clock.checkpoint(shouldStop))
+		)
+			return null;
+		finalCells[index] = Object.freeze({
+			...cells[index]!,
+			connectedComponentId: componentIdByIndex.get(index)!,
+		});
+	}
+	const frozenFaces: FiniteVolumeGraphFace[] = new Array(faces.length);
+	for (let fi = 0; fi < faces.length; fi++) {
+		if (fi > 0 && fi % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		frozenFaces[fi] = Object.freeze(faces[fi]!);
+	}
+	const frozenComponents = components.map((c) => Object.freeze(c));
+	const neighbors: GraphFaceInternal[][] = finalCells.map(() => []);
+	for (let fi = 0; fi < faceIndices.length; fi++) {
+		const face = faceIndices[fi]!;
+		neighbors[face.i]!.push(face);
+		neighbors[face.j]!.push(face);
+	}
+	for (let ni = 0; ni < neighbors.length; ni++) {
+		if (ni > 0 && ni % 512 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		neighbors[ni]!.sort((a, b) => a.j - b.j || a.i - b.i);
+	}
+	const componentIndices: number[][] = [];
+	for (const component of components) {
+		componentIndices.push(component.cellIds.map((id) => cellIndexById.get(id)!));
+	}
+	const graph: FiniteVolumeGraph = Object.freeze({
+		contract: 'g4-finite-volume-graph/v1' as const,
+		cells: Object.freeze(finalCells),
+		faces: Object.freeze(frozenFaces),
+		components: Object.freeze(frozenComponents),
+	});
+	GRAPH_RUNTIME.set(graph, {
+		cellIndexById,
+		faces: faceIndices,
+		neighbors,
+		componentIndices,
+	});
+	return graph;
+}
+
 function lazyLaplacian(runtime: GraphRuntime, n: number) {
-	const action = (values: readonly number[]): number[] => {
-		const output = new Array<number>(n).fill(0);
-		for (const face of runtime.faces) {
+	const actionInto = (values: ArrayLike<number>, output: Float64Array): Float64Array => {
+		output.fill(0);
+		const faces = runtime.faces;
+		for (let f = 0; f < faces.length; f++) {
+			const face = faces[f]!;
 			const diff = values[face.i]! - values[face.j]!;
 			const flux = face.conductance * diff;
 			output[face.i] = output[face.i]! + flux;
@@ -351,15 +685,21 @@ function lazyLaplacian(runtime: GraphRuntime, n: number) {
 		}
 		return output;
 	};
-	const diagonal = (): number[] => {
-		const diag = new Array<number>(n).fill(0);
-		for (const face of runtime.faces) {
+	const action = (values: readonly number[]): number[] => {
+		const buf = actionInto(values, new Float64Array(n));
+		return Array.from(buf);
+	};
+	const diagonal = (): Float64Array => {
+		const diag = new Float64Array(n);
+		const faces = runtime.faces;
+		for (let f = 0; f < faces.length; f++) {
+			const face = faces[f]!;
 			diag[face.i] = diag[face.i]! + face.conductance;
 			diag[face.j] = diag[face.j]! + face.conductance;
 		}
 		return diag;
 	};
-	return { action, diagonal };
+	return { action, actionInto, diagonal };
 }
 
 export type OperatorApplyResult = {
@@ -392,6 +732,12 @@ export type ReconstructionOperator = {
 	readonly cellIds: readonly string[];
 	readonly metadata: ReconstructionOperatorMetadata;
 	apply(values: readonly number[]): OperatorApplyResult;
+	/** Optional WS5 cooperative sliced apply yielding via `SliceClock` (C20). */
+	applyCooperative?(
+		values: readonly number[],
+		clock: SliceClock,
+		shouldStop?: () => boolean,
+	): Promise<OperatorApplyResult>;
 };
 
 function weightedMass(graph: FiniteVolumeGraph, values: readonly number[]): number {
@@ -443,9 +789,9 @@ function finalizeOperatorResult(
 	if (Number.isFinite(massRelativeError) && massRelativeError > massTol)
 		reason = reason ?? 'mass-conservation-violation';
 	const ok = reason === undefined;
-	return freezeContract({
+	return Object.freeze({
 		ok,
-		values: ok ? values : new Array<number>(values.length).fill(0),
+		values: Object.freeze(ok ? [...values] : new Array<number>(values.length).fill(0)),
 		iterations: options.iterations,
 		residualInf: options.residualInf,
 		massBefore,
@@ -463,40 +809,73 @@ type PcgOptions = {
 	readonly residualGuard?: number;
 };
 
+type PcgWorkspace = {
+	readonly x: Float64Array;
+	readonly r: Float64Array;
+	readonly z: Float64Array;
+	readonly p: Float64Array;
+	readonly ap: Float64Array;
+	readonly lap: Float64Array;
+};
+
+function createPcgWorkspace(n: number): PcgWorkspace {
+	return {
+		x: new Float64Array(n),
+		r: new Float64Array(n),
+		z: new Float64Array(n),
+		p: new Float64Array(n),
+		ap: new Float64Array(n),
+		lap: new Float64Array(n),
+	};
+}
+
 function solveSymmetricSPD(
 	n: number,
-	matvec: (values: readonly number[]) => number[],
-	diagonal: readonly number[],
-	rhs: readonly number[],
-	initialGuess: readonly number[] | null,
+	matvecInto: (values: Float64Array, out: Float64Array) => void,
+	diagonal: Float64Array,
+	rhs: Float64Array,
+	initialGuess: Float64Array | null,
 	options: PcgOptions,
+	ws: PcgWorkspace = createPcgWorkspace(n),
 ): {
 	readonly ok: boolean;
-	readonly values: number[];
+	readonly values: Float64Array;
 	readonly iterations: number;
 	readonly residualInf: number;
 	readonly converged: boolean;
 	readonly reason?: string;
 } {
-	const rhsMax = rhs.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-	if (rhsMax === 0)
+	let rhsMax = 0;
+	for (let i = 0; i < n; i++) {
+		const abs = Math.abs(rhs[i]!);
+		if (abs > rhsMax) rhsMax = abs;
+	}
+	const { x, r, z, p, ap } = ws;
+	if (rhsMax === 0) {
+		x.fill(0);
 		return {
 			ok: true,
-			values: new Array<number>(n).fill(0),
+			values: x,
 			iterations: 0,
 			residualInf: 0,
 			converged: true,
 		};
+	}
 	const relTol = options.relativeTolerance ?? 1e-12;
 	const absTol = options.absoluteTolerance ?? 1e-15;
 	const target = Math.max(absTol, relTol * rhsMax);
 	const guard = options.residualGuard ?? 1e-8 * rhsMax;
 	const maxIterations = options.maxIterations ?? Math.max(100, Math.min(2000, n * 4));
-	const x = initialGuess ? [...initialGuess] : new Array<number>(n).fill(0);
-	const r = new Array<number>(n).fill(0);
-	let ax = matvec(x);
-	for (let i = 0; i < n; i++) r[i] = rhs[i]! - ax[i]!;
-	let residualInf = r.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+	if (initialGuess) x.set(initialGuess);
+	else x.fill(0);
+	matvecInto(x, ap);
+	let residualInf = 0;
+	for (let i = 0; i < n; i++) {
+		const ri = rhs[i]! - ap[i]!;
+		r[i] = ri;
+		const abs = Math.abs(ri);
+		if (abs > residualInf) residualInf = abs;
+	}
 	if (residualInf <= target)
 		return {
 			ok: residualInf <= guard,
@@ -506,58 +885,192 @@ function solveSymmetricSPD(
 			converged: true,
 			...(residualInf <= guard ? {} : { reason: 'residual-guard' }),
 		};
-	const z = new Array<number>(n).fill(0);
-	const p = new Array<number>(n).fill(0);
 	let rz = 0;
 	for (let i = 0; i < n; i++) {
-		z[i] = r[i]! / diagonal[i]!;
-		p[i] = z[i]!;
-		rz += r[i]! * z[i]!;
+		const zi = r[i]! / diagonal[i]!;
+		z[i] = zi;
+		p[i] = zi;
+		rz += r[i]! * zi;
 	}
 	let iterations = 0;
 	let converged = false;
 	while (iterations < maxIterations) {
 		iterations++;
-		const Ap = matvec(p);
+		matvecInto(p, ap);
 		let pAp = 0;
-		for (let i = 0; i < n; i++) pAp += p[i]! * Ap[i]!;
-		if (!(pAp > 0) || !Number.isFinite(pAp))
+		for (let i = 0; i < n; i++) pAp += p[i]! * ap[i]!;
+		if (!(pAp > 0) || !Number.isFinite(pAp)) {
+			x.fill(0);
 			return {
 				ok: false,
-				values: new Array<number>(n).fill(0),
+				values: x,
 				iterations,
 				residualInf,
 				converged: false,
 				reason: 'non-spd-iteration',
 			};
+		}
 		const alpha = rz / pAp;
+		residualInf = 0;
 		for (let i = 0; i < n; i++) {
 			x[i] = x[i]! + alpha * p[i]!;
-			r[i] = r[i]! - alpha * Ap[i]!;
+			const ri = r[i]! - alpha * ap[i]!;
+			r[i] = ri;
+			const abs = Math.abs(ri);
+			if (abs > residualInf) residualInf = abs;
 		}
-		residualInf = r.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
 		if (residualInf <= target) {
 			converged = true;
 			break;
 		}
 		let rzNext = 0;
 		for (let i = 0; i < n; i++) {
-			z[i] = r[i]! / diagonal[i]!;
-			rzNext += r[i]! * z[i]!;
+			const zi = r[i]! / diagonal[i]!;
+			z[i] = zi;
+			rzNext += r[i]! * zi;
 		}
 		const beta = rzNext / rz;
 		for (let i = 0; i < n; i++) p[i] = z[i]! + beta * p[i]!;
 		rz = rzNext;
 	}
-	if (!converged || residualInf > guard)
+	if (!converged || residualInf > guard) {
+		x.fill(0);
 		return {
 			ok: false,
-			values: new Array<number>(n).fill(0),
+			values: x,
 			iterations,
 			residualInf,
 			converged,
 			reason: residualInf > guard ? 'residual-guard' : 'max-iterations',
 		};
+	}
+	return { ok: true, values: x, iterations, residualInf, converged };
+}
+
+async function solveSymmetricSPDCooperative(
+	n: number,
+	matvecInto: (values: Float64Array, out: Float64Array) => void,
+	diagonal: Float64Array,
+	rhs: Float64Array,
+	initialGuess: Float64Array | null,
+	options: PcgOptions,
+	ws: PcgWorkspace,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<{
+	readonly ok: boolean;
+	readonly cancelled?: boolean;
+	readonly values: Float64Array;
+	readonly iterations: number;
+	readonly residualInf: number;
+	readonly converged: boolean;
+	readonly reason?: string;
+}> {
+	let rhsMax = 0;
+	for (let i = 0; i < n; i++) {
+		const abs = Math.abs(rhs[i]!);
+		if (abs > rhsMax) rhsMax = abs;
+	}
+	const { x, r, z, p, ap } = ws;
+	if (rhsMax === 0) {
+		x.fill(0);
+		return { ok: true, values: x, iterations: 0, residualInf: 0, converged: true };
+	}
+	const relTol = options.relativeTolerance ?? 1e-12;
+	const absTol = options.absoluteTolerance ?? 1e-15;
+	const target = Math.max(absTol, relTol * rhsMax);
+	const guard = options.residualGuard ?? 1e-8 * rhsMax;
+	const maxIterations = options.maxIterations ?? Math.max(100, Math.min(2000, n * 4));
+	if (initialGuess) x.set(initialGuess);
+	else x.fill(0);
+	matvecInto(x, ap);
+	let residualInf = 0;
+	for (let i = 0; i < n; i++) {
+		const ri = rhs[i]! - ap[i]!;
+		r[i] = ri;
+		const abs = Math.abs(ri);
+		if (abs > residualInf) residualInf = abs;
+	}
+	if (residualInf <= target)
+		return {
+			ok: residualInf <= guard,
+			values: x,
+			iterations: 0,
+			residualInf,
+			converged: true,
+			...(residualInf <= guard ? {} : { reason: 'residual-guard' }),
+		};
+	let rz = 0;
+	for (let i = 0; i < n; i++) {
+		const zi = r[i]! / diagonal[i]!;
+		z[i] = zi;
+		p[i] = zi;
+		rz += r[i]! * zi;
+	}
+	let iterations = 0;
+	let converged = false;
+	while (iterations < maxIterations) {
+		if (!(await clock.checkpoint(shouldStop))) {
+			x.fill(0);
+			return {
+				ok: false,
+				cancelled: true,
+				values: x,
+				iterations,
+				residualInf,
+				converged: false,
+				reason: 'cancelled',
+			};
+		}
+		iterations++;
+		matvecInto(p, ap);
+		let pAp = 0;
+		for (let i = 0; i < n; i++) pAp += p[i]! * ap[i]!;
+		if (!(pAp > 0) || !Number.isFinite(pAp)) {
+			x.fill(0);
+			return {
+				ok: false,
+				values: x,
+				iterations,
+				residualInf,
+				converged: false,
+				reason: 'non-spd-iteration',
+			};
+		}
+		const alpha = rz / pAp;
+		residualInf = 0;
+		for (let i = 0; i < n; i++) {
+			x[i] = x[i]! + alpha * p[i]!;
+			const ri = r[i]! - alpha * ap[i]!;
+			r[i] = ri;
+			const abs = Math.abs(ri);
+			if (abs > residualInf) residualInf = abs;
+		}
+		if (residualInf <= target) {
+			converged = true;
+			break;
+		}
+		let rzNext = 0;
+		for (let i = 0; i < n; i++) {
+			const zi = r[i]! / diagonal[i]!;
+			z[i] = zi;
+			rzNext += r[i]! * zi;
+		}
+		const beta = rzNext / rz;
+		for (let i = 0; i < n; i++) p[i] = z[i]! + beta * p[i]!;
+		rz = rzNext;
+	}
+	if (!converged || residualInf > guard) {
+		x.fill(0);
+		return {
+			ok: false,
+			values: x,
+			iterations,
+			residualInf,
+			converged,
+			reason: residualInf > guard ? 'residual-guard' : 'max-iterations',
+		};
+	}
 	return { ok: true, values: x, iterations, residualInf, converged };
 }
 
@@ -583,10 +1096,19 @@ export function createNeumannOperator(
 	const runtime = GRAPH_RUNTIME.get(graphInput)!;
 	const graph = graphInput;
 	const n = graph.cells.length;
-	const areas = graph.cells.map((cell) => cell.areaM2);
+	const areas = Float64Array.from(graph.cells, (cell) => cell.areaM2);
 	const laplacian = lazyLaplacian(runtime, n);
 	const laplacianDiagonal = laplacian.diagonal();
 	const invSteps = 1 / steps;
+	const diag = new Float64Array(n);
+	for (let i = 0; i < n; i++) diag[i] = areas[i]! + invSteps * laplacianDiagonal[i]!;
+	const ws = createPcgWorkspace(n);
+	const rhs = new Float64Array(n);
+	const current = new Float64Array(n);
+	const matvecInto = (values: Float64Array, out: Float64Array): void => {
+		laplacian.actionInto(values, ws.lap);
+		for (let i = 0; i < n; i++) out[i] = areas[i]! * values[i]! + invSteps * ws.lap[i]!;
+	};
 	const apply = (input: readonly number[]): OperatorApplyResult => {
 		if (input.length !== n)
 			return freezeContract({
@@ -601,35 +1123,38 @@ export function createNeumannOperator(
 				reason: 'dimension-mismatch',
 			});
 		const requestedNonnegative = input.every((value) => value >= 0);
-		const diag = areas.map((area, index) => area + invSteps * laplacianDiagonal[index]!);
-		const matvec = (values: readonly number[]): number[] => {
-			const l = laplacian.action(values);
-			return l.map((value, index) => areas[index]! * values[index]! + invSteps * value);
-		};
-		let current = [...input];
+		for (let i = 0; i < n; i++) current[i] = input[i]!;
 		let iterations = 0;
 		let maxResidual = 0;
 		for (let step = 0; step < steps; step++) {
-			const rhs = current.map((value, index) => areas[index]! * value);
-			const rhsMax = rhs.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-			const solved =
-				rhsMax === 0
-					? {
-							ok: true,
-							values: new Array<number>(n).fill(0),
-							iterations: 0,
-							residualInf: 0,
-							converged: true,
-						}
-					: solveSymmetricSPD(n, matvec, diag, rhs, current, {
-							relativeTolerance: options.relativeTolerance,
-							absoluteTolerance: options.absoluteTolerance,
-							maxIterations: options.maxIterations,
-							residualGuard: options.residualGuard,
-						});
+			let rhsMax = 0;
+			for (let i = 0; i < n; i++) {
+				const v = areas[i]! * current[i]!;
+				rhs[i] = v;
+				const abs = Math.abs(v);
+				if (abs > rhsMax) rhsMax = abs;
+			}
+			if (rhsMax === 0) {
+				current.fill(0);
+				continue;
+			}
+			const solved = solveSymmetricSPD(
+				n,
+				matvecInto,
+				diag,
+				rhs,
+				current,
+				{
+					relativeTolerance: options.relativeTolerance,
+					absoluteTolerance: options.absoluteTolerance,
+					maxIterations: options.maxIterations,
+					residualGuard: options.residualGuard,
+				},
+				ws,
+			);
 			iterations += solved.iterations;
 			if (!solved.ok)
-				return finalizeOperatorResult(graph, input, solved.values, {
+				return finalizeOperatorResult(graph, input, Array.from(solved.values), {
 					iterations,
 					residualInf: solved.residualInf,
 					requestedNonnegative,
@@ -638,9 +1163,68 @@ export function createNeumannOperator(
 					reason: solved.reason ?? 'solve-failed',
 				});
 			maxResidual = Math.max(maxResidual, solved.residualInf);
-			current = solved.values;
+			current.set(solved.values);
 		}
-		return finalizeOperatorResult(graph, input, current, {
+		return finalizeOperatorResult(graph, input, Array.from(current), {
+			iterations,
+			residualInf: maxResidual,
+			requestedNonnegative,
+			maxMassRelativeError: options.maxMassRelativeError,
+			positivityTolerance: options.positivityTolerance,
+		});
+	};
+	const applyCooperative = async (
+		input: readonly number[],
+		clock: SliceClock,
+		shouldStop?: () => boolean,
+	): Promise<OperatorApplyResult> => {
+		if (input.length !== n) return apply(input);
+		const requestedNonnegative = input.every((value) => value >= 0);
+		for (let i = 0; i < n; i++) current[i] = input[i]!;
+		let iterations = 0;
+		let maxResidual = 0;
+		for (let step = 0; step < steps; step++) {
+			let rhsMax = 0;
+			for (let i = 0; i < n; i++) {
+				const v = areas[i]! * current[i]!;
+				rhs[i] = v;
+				const abs = Math.abs(v);
+				if (abs > rhsMax) rhsMax = abs;
+			}
+			if (rhsMax === 0) {
+				current.fill(0);
+				continue;
+			}
+			const solved = await solveSymmetricSPDCooperative(
+				n,
+				matvecInto,
+				diag,
+				rhs,
+				current,
+				{
+					relativeTolerance: options.relativeTolerance,
+					absoluteTolerance: options.absoluteTolerance,
+					maxIterations: options.maxIterations,
+					residualGuard: options.residualGuard,
+				},
+				ws,
+				clock,
+				shouldStop,
+			);
+			iterations += solved.iterations;
+			if (!solved.ok)
+				return finalizeOperatorResult(graph, input, Array.from(solved.values), {
+					iterations,
+					residualInf: solved.residualInf,
+					requestedNonnegative,
+					maxMassRelativeError: options.maxMassRelativeError,
+					positivityTolerance: options.positivityTolerance,
+					reason: solved.reason ?? 'solve-failed',
+				});
+			maxResidual = Math.max(maxResidual, solved.residualInf);
+			current.set(solved.values);
+		}
+		return finalizeOperatorResult(graph, input, Array.from(current), {
 			iterations,
 			residualInf: maxResidual,
 			requestedNonnegative,
@@ -658,6 +1242,7 @@ export function createNeumannOperator(
 			steps,
 		}),
 		apply,
+		applyCooperative,
 	});
 }
 
@@ -1400,6 +1985,221 @@ export function readRawReceiverField(input: {
 }
 
 /**
+ * WS5/C20 cooperative raw receiver field reader. Identical validation and
+ * output to `readRawReceiverField`, slicing leaf reads, per-cell assembly,
+ * and freezing across `clock` checkpoints so no worker unit exceeds 16 ms.
+ */
+export async function readRawReceiverFieldCooperative(
+	input: Parameters<typeof readRawReceiverField>[0],
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<
+	| RawReceiverFieldReadResult
+	| {
+			readonly ok: false;
+			readonly status: 'cancelled';
+			readonly reason: 'cancelled';
+			readonly message: string;
+	  }
+> {
+	if (shouldStop?.() || (clock.shouldYield() && !(await clock.checkpoint(shouldStop))))
+		return {
+			ok: false,
+			status: 'cancelled',
+			reason: 'cancelled',
+			message: 'Cooperative raw receiver field read cancelled.',
+		};
+	const { reader, mesh } = input;
+	const leafCells = mesh.cells.filter((cell) => cell.isLeaf);
+	if (leafCells.length === 0)
+		return {
+			ok: false,
+			status: 'unavailable',
+			reason: 'empty-mesh',
+			message: 'Cannot read a raw receiver field for an empty mesh.',
+		};
+	const baseCellsById = new Map<string, ReceiverCell>();
+	for (const cell of mesh.cells)
+		if (cell.cellId === cell.baseCellId) baseCellsById.set(cell.cellId, cell);
+	const uniqueMeasureLeafIds = [...new Set(leafCells.map((cell) => cell.measureLeafId))].sort();
+	let dimension = 0;
+	let channelUnits: readonly string[] = [];
+	let basisKey = '';
+	let generation = 0;
+	let status: 'measured' | 'provisional' = 'measured';
+	let omittedMassBound = 0;
+	const sourceSummaries = new Map<string, RawReceiverFieldSource>();
+	const leafReads = new Map<
+		string,
+		ScopedRawReadResult & { readonly status: 'measured' | 'provisional' }
+	>();
+	for (let li = 0; li < uniqueMeasureLeafIds.length; li++) {
+		if (li > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return {
+				ok: false,
+				status: 'cancelled',
+				reason: 'cancelled',
+				message: 'Cooperative raw receiver field read cancelled.',
+			};
+		const leafId = uniqueMeasureLeafIds[li]!;
+		const read = reader.readRawMeasure({
+			support: {
+				kind: 'leaf',
+				leafId,
+				...(input.expectedPartitionGeneration
+					? { expectedPartitionGeneration: input.expectedPartitionGeneration }
+					: {}),
+			},
+			functional: input.functional,
+			sourceFilter: input.sourceFilter,
+			gains: input.gains,
+			...(input.allowProvisional !== undefined ? { allowProvisional: input.allowProvisional } : {}),
+		});
+		if (read.status === 'pending')
+			return {
+				ok: false,
+				status: 'pending',
+				reason: 'measure-pending',
+				message: read.reason,
+				pendingSourceIds: read.pendingSourceIds,
+				missingReplicates: read.missingReplicates,
+			};
+		if (read.status === 'unavailable')
+			return {
+				ok: false,
+				status: 'unavailable',
+				reason: read.reason,
+				message: read.message,
+			};
+		if (leafReads.size === 0) {
+			basisKey = read.basisKey;
+			channelUnits = read.channelUnits;
+			dimension = read.combinedDensity.length;
+			generation = read.generation;
+		} else if (
+			read.basisKey !== basisKey ||
+			read.channelUnits.length !== channelUnits.length ||
+			read.combinedDensity.length !== dimension
+		)
+			return {
+				ok: false,
+				status: 'unsupported',
+				reason: 'inconsistent-leaf-basis',
+				message: 'Leaf raw reads disagree on basis key, units or dimension.',
+			};
+		if (read.status === 'provisional') status = 'provisional';
+		omittedMassBound = Math.max(omittedMassBound, read.omittedMassBound);
+		leafReads.set(leafId, read);
+		for (const contribution of read.sourceContributions) {
+			const existing = sourceSummaries.get(contribution.sourceId);
+			if (existing) {
+				if (
+					existing.baseGain !== contribution.baseGain ||
+					existing.roots !== contribution.roots ||
+					existing.misses !== contribution.misses
+				)
+					return {
+						ok: false,
+						status: 'unsupported',
+						reason: 'inconsistent-source-counts',
+						message: `Leaf raw reads disagree on source ${contribution.sourceId} counts or gain.`,
+					};
+			} else {
+				sourceSummaries.set(contribution.sourceId, {
+					sourceId: contribution.sourceId,
+					baseGain: contribution.baseGain,
+					roots: contribution.roots,
+					misses: contribution.misses,
+				});
+			}
+		}
+	}
+	const signedness =
+		input.channelSignedness !== undefined
+			? [...input.channelSignedness]
+			: new Array<boolean>(dimension).fill(false);
+	if (signedness.length !== dimension || !signedness.every((value) => typeof value === 'boolean'))
+		return {
+			ok: false,
+			status: 'unsupported',
+			reason: 'invalid-channel-signedness',
+			message: 'channelSignedness must match the raw field dimension.',
+		};
+	const cells: Record<string, RawReceiverFieldCell> = {};
+	for (let ci = 0; ci < leafCells.length; ci++) {
+		if (ci > 0 && ci % 32 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return {
+				ok: false,
+				status: 'cancelled',
+				reason: 'cancelled',
+				message: 'Cooperative raw receiver field read cancelled.',
+			};
+		const cell = leafCells[ci]!;
+		const read = leafReads.get(cell.measureLeafId)!;
+		const baseCell = baseCellsById.get(cell.baseCellId);
+		if (!baseCell)
+			return {
+				ok: false,
+				status: 'unsupported',
+				reason: 'missing-base-cell',
+				message: `Mesh cell ${cell.cellId} has no base measurement cell ${cell.baseCellId}.`,
+			};
+		const areaTolerance = Math.max(1e-9, 1e-8 * Math.max(1, read.support.coveredAreaM2));
+		if (Math.abs(baseCell.coveredAreaM2 - read.support.coveredAreaM2) > areaTolerance)
+			return {
+				ok: false,
+				status: 'unsupported',
+				reason: 'coverage-area-mismatch',
+				message: `Receiver coverage area for ${baseCell.cellId} disagrees with accepted measure support.`,
+			};
+		const ratio =
+			cell.cellId === baseCell.cellId
+				? 1
+				: cell.coveredAreaM2 / Math.max(baseCell.coveredAreaM2, 1e-30);
+		const perSource: Record<string, RawReceiverCellSource> = {};
+		for (const contribution of read.sourceContributions) {
+			const roots = contribution.roots;
+			const fluxBase = Object.freeze(
+				contribution.integratedFluxBase.map((value) => value * roots * ratio),
+			);
+			const densityBase = Object.freeze([...contribution.rawDensityBase]);
+			const absFluxBase = Object.freeze(fluxBase.map((value) => Math.abs(value)));
+			perSource[contribution.sourceId] = Object.freeze({
+				sourceId: contribution.sourceId,
+				roots,
+				fluxBase,
+				densityBase,
+				absFluxBase,
+				inheritedCount: ratio < 1 ? roots : 0,
+				collapsedFraction: ratio < 1 ? 1 : 0,
+			});
+		}
+		cells[cell.cellId] = Object.freeze({
+			cellId: cell.cellId,
+			supportLeafId: cell.measureLeafId,
+			coveredAreaM2: cell.coveredAreaM2,
+			perSource: Object.freeze(perSource),
+		});
+	}
+	const sources: Record<string, RawReceiverFieldSource> = {};
+	for (const sourceId of [...sourceSummaries.keys()].sort(compareCodeUnits))
+		sources[sourceId] = Object.freeze(sourceSummaries.get(sourceId)!);
+	const field: RawReceiverField = Object.freeze({
+		contract: 'g4-raw-receiver-field/v1' as const,
+		generation,
+		status,
+		basisKey,
+		dimension,
+		channelSignedness: Object.freeze(signedness),
+		channelUnits: Object.freeze([...channelUnits]),
+		sources: Object.freeze(sources),
+		cells: Object.freeze(cells),
+		omittedMassBound,
+	});
+	return { ok: true, field };
+}
+
+/**
  * `identity` is Stage 6a's reasoned fallback: the raw per-cell density
  * itself, unbiased and unsmoothed, published where diffusion bias is excessive.
  */
@@ -1923,6 +2723,361 @@ export function buildDeferredReconstructionField(input: {
 			hasNegativePublishedTotal,
 			maxInheritedCountFraction,
 		},
+	});
+	return { ok: true, field };
+}
+
+/**
+ * WS5/C20 cooperative deferred reconstruction. Identical validation, operator
+ * math and scaling to `buildDeferredReconstructionField`, yielding through
+ * `clock` during Neumann CG iterations and between sources/channels so no
+ * worker slice exceeds `softBudgetMs`.
+ */
+export async function buildDeferredReconstructionFieldCooperative(
+	input: Parameters<typeof buildDeferredReconstructionField>[0],
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<DeferredReconstructionResult> {
+	const cancelledReconstruction = (): DeferredReconstructionResult => ({
+		ok: false,
+		status: 'withheld',
+		reason: 'cancelled',
+		message: 'Cooperative reconstruction cancelled.',
+	});
+	if (shouldStop?.()) {
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'cancelled',
+			message: 'Cooperative reconstruction cancelled before start.',
+		};
+	}
+	if (!(await clock.checkpoint(shouldStop))) {
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'cancelled',
+			message: 'Cooperative reconstruction cancelled.',
+		};
+	}
+	const { mesh, rawField } = input;
+	if (input.method !== 'neumann-diffusion' && input.method !== 'identity') {
+		return buildDeferredReconstructionField(input);
+	}
+	if (rawField.status === 'provisional' && input.allowProvisional !== true)
+		return {
+			ok: false,
+			status: 'unavailable',
+			reason: 'provisional-not-permitted',
+			message: 'Raw receiver field is provisional; allowProvisional is required.',
+		};
+	const leaves = mesh.cells
+		.filter((cell) => cell.isLeaf)
+		.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	if (leaves.length === 0)
+		return {
+			ok: false,
+			status: 'unavailable',
+			reason: 'empty-mesh',
+			message: 'Deferred reconstruction requires receiver cells.',
+		};
+	const registeredSources = Object.keys(rawField.sources).sort(compareCodeUnits);
+	let selectedSources: string[];
+	if (input.sourceFilter === undefined || input.sourceFilter === null) {
+		selectedSources = registeredSources;
+	} else {
+		if (!Array.isArray(input.sourceFilter) || input.sourceFilter.length === 0)
+			return {
+				ok: false,
+				status: 'unavailable',
+				reason: 'empty-source-filter',
+				message: 'Explicit sourceFilter must be nonempty (use null for all).',
+			};
+		const seen = new Set<string>();
+		for (const sourceId of input.sourceFilter) {
+			if (seen.has(sourceId) || !rawField.sources[sourceId])
+				return {
+					ok: false,
+					status: 'unavailable',
+					reason: 'invalid-source-filter',
+					message: `Unknown or duplicate source filter id "${sourceId}".`,
+				};
+			seen.add(sourceId);
+		}
+		selectedSources = [...input.sourceFilter].sort(compareCodeUnits);
+	}
+	if (selectedSources.length === 0)
+		return {
+			ok: false,
+			status: 'unavailable',
+			reason: 'no-sources',
+			message: 'Raw receiver field has no registered sources.',
+		};
+	for (const sourceId of selectedSources) {
+		const gain = input.gains[sourceId];
+		if (!(gain !== undefined && Number.isFinite(gain) && gain >= 0))
+			return {
+				ok: false,
+				status: 'unavailable',
+				reason: 'invalid-gain',
+				message: `Gain for "${sourceId}" must be finite and nonnegative.`,
+			};
+	}
+	const bandwidthPlan =
+		input.bandwidthPlan ??
+		(await createDefaultBandwidthPlanCooperative(mesh, {}, clock, shouldStop));
+	if (!bandwidthPlan) return cancelledReconstruction();
+	const dimension = rawField.dimension;
+	const cellIds = leaves.map((cell) => cell.cellId);
+	const sourceResults: Record<
+		string,
+		{
+			baseGain: number;
+			roots: number;
+			gainFactor: number;
+			totalFluxBase: number[];
+			totalFluxReconstructed: number[];
+			conservationRelativeError: number[];
+			bandwidthRadiusMByCell: Record<string, number>;
+		}
+	> = {};
+	const perCellSourceValues = new Map<string, Map<string, ReconstructedCellSource>>();
+	for (const cell of leaves) perCellSourceValues.set(cell.cellId, new Map());
+	const effectiveMethodBySource: Record<
+		string,
+		'neumann-diffusion' | 'symmetric-sinkhorn' | 'identity'
+	> = {};
+	let maxResidual = 0;
+
+	for (const sourceId of selectedSources) {
+		const sourceInfo = rawField.sources[sourceId];
+		if (!sourceInfo || !rawField.cells[leaves[0]!.cellId]?.perSource[sourceId]) {
+			return buildDeferredReconstructionField(input);
+		}
+		const gainRes = resolveGain(input.gains[sourceId]!, sourceInfo.baseGain);
+		if (!gainRes.ok) return buildDeferredReconstructionField(input);
+		const gainFactor = gainRes.value.factor;
+		const roots = sourceInfo.roots;
+		const bandwidthByCell: Record<string, number> = {};
+		const supportAreaByCell: Record<string, number> = {};
+		for (let li = 0; li < leaves.length; li++) {
+			if (li > 0 && li % 128 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return cancelledReconstruction();
+			const cell = leaves[li]!;
+			const schedule = evaluateBandwidthSchedule(bandwidthPlan, cell.cellId, roots);
+			bandwidthByCell[cell.cellId] = schedule.radiusM;
+			supportAreaByCell[cell.cellId] = schedule.supportAreaM2;
+		}
+		const densities: number[][] = new Array(leaves.length);
+		for (let li = 0; li < leaves.length; li++) {
+			if (li > 0 && li % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return cancelledReconstruction();
+			densities[li] = [...rawField.cells[leaves[li]!.cellId]!.perSource[sourceId]!.densityBase];
+		}
+		let reconstructed: number[][];
+		if (input.method === 'identity') {
+			effectiveMethodBySource[sourceId] = 'identity';
+			reconstructed = new Array(leaves.length);
+			for (let li = 0; li < leaves.length; li++) {
+				if (
+					li > 0 &&
+					li % 256 === 0 &&
+					clock.shouldYield() &&
+					!(await clock.checkpoint(shouldStop))
+				)
+					return cancelledReconstruction();
+				const row = densities[li]!;
+				for (let channel = 0; channel < dimension; channel++) {
+					if (!Number.isFinite(row[channel]!)) {
+						return {
+							ok: false,
+							status: 'withheld',
+							reason: 'operator-failure:non-finite-input',
+							message: `Reconstruction operator failed for source ${sourceId}, channel ${channel}: non-finite-input.`,
+						};
+					}
+				}
+				reconstructed[li] = [...row];
+			}
+		} else {
+			if (!(await clock.checkpoint(shouldStop))) {
+				return cancelledReconstruction();
+			}
+			const graph = await finiteVolumeGraphFromReceiverMeshCooperative(
+				mesh,
+				{
+					bandwidthRadiusByCell: bandwidthByCell,
+					...(input.diffusivityByCell ? { diffusivityByCell: input.diffusivityByCell } : {}),
+				},
+				clock,
+				shouldStop,
+			);
+			if (!graph) {
+				return cancelledReconstruction();
+			}
+			const operator = createNeumannOperator(graph, input.neumann ?? {});
+			effectiveMethodBySource[sourceId] = operator.method;
+			reconstructed = Array.from({ length: leaves.length }, () => zeroVector(dimension));
+			for (let channel = 0; channel < dimension; channel++) {
+				const inputChannel = leaves.map((_, index) => densities[index]![channel]!);
+				const result = operator.applyCooperative
+					? await operator.applyCooperative(inputChannel, clock, shouldStop)
+					: operator.apply(inputChannel);
+				maxResidual = Math.max(maxResidual, result.residualInf);
+				if (!result.ok) {
+					return {
+						ok: false,
+						status: 'withheld',
+						reason:
+							result.reason === 'cancelled'
+								? 'cancelled'
+								: `operator-failure:${result.reason ?? 'unknown'}`,
+						message: `Reconstruction operator failed for source ${sourceId}, channel ${channel}: ${result.reason ?? 'unknown'}.`,
+					};
+				}
+				for (let index = 0; index < leaves.length; index++) {
+					reconstructed[index]![channel] = result.values[index]!;
+				}
+			}
+		}
+		const totalFluxBase = zeroVector(dimension);
+		const totalFluxReconstructed = zeroVector(dimension);
+		const totalFluxAbsBase = zeroVector(dimension);
+		for (let index = 0; index < leaves.length; index++) {
+			if (
+				index > 0 &&
+				index % 128 === 0 &&
+				clock.shouldYield() &&
+				!(await clock.checkpoint(shouldStop))
+			)
+				return cancelledReconstruction();
+			const cell = leaves[index]!;
+			const rawEntry = rawField.cells[cell.cellId]?.perSource[sourceId];
+			const collapsedFraction = rawEntry?.collapsedFraction ?? 0;
+			const inheritedCountFraction =
+				rawEntry && rawEntry.roots > 0 ? (rawEntry.inheritedCount ?? 0) / rawEntry.roots : 0;
+			const values = reconstructed[index]!;
+			for (let channel = 0; channel < dimension; channel++) {
+				totalFluxBase[channel] =
+					totalFluxBase[channel]! + cell.coveredAreaM2 * densities[index]![channel]!;
+				totalFluxReconstructed[channel] =
+					totalFluxReconstructed[channel]! + cell.coveredAreaM2 * values[channel]!;
+				totalFluxAbsBase[channel] =
+					totalFluxAbsBase[channel]! + cell.coveredAreaM2 * Math.abs(densities[index]![channel]!);
+			}
+			perCellSourceValues.get(cell.cellId)!.set(sourceId, {
+				sourceId,
+				valuesBase: Object.freeze([...values]),
+				densityBase: Object.freeze([...densities[index]!]),
+				roots,
+				gainFactor,
+				bandwidthRadiusM: bandwidthByCell[cell.cellId]!,
+				supportAreaM2: supportAreaByCell[cell.cellId]!,
+				collapsedFraction,
+				inheritedCountFraction,
+			});
+		}
+		const conservationRelativeError = totalFluxBase.map((value, channel) => {
+			const reconstructedValue = totalFluxReconstructed[channel]!;
+			const scale = Math.max(1e-30, Math.abs(value), totalFluxAbsBase[channel]!);
+			return Math.abs(reconstructedValue - value) / scale;
+		});
+		sourceResults[sourceId] = {
+			baseGain: sourceInfo.baseGain,
+			roots,
+			gainFactor,
+			totalFluxBase,
+			totalFluxReconstructed,
+			conservationRelativeError,
+			bandwidthRadiusMByCell: bandwidthByCell,
+		};
+	}
+	const cells: Record<string, ReconstructedReceiverCell> = {};
+	let maxChannelAbs = 0;
+	for (let li = 0; li < leaves.length; li++) {
+		if (li > 0 && li % 128 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return cancelledReconstruction();
+		const cell = leaves[li]!;
+		const perSource: Record<string, ReconstructedCellSource> = {};
+		const combined = zeroVector(dimension);
+		for (const sourceId of selectedSources) {
+			const entry = perCellSourceValues.get(cell.cellId)!.get(sourceId)!;
+			perSource[sourceId] = Object.freeze(entry);
+			for (let channel = 0; channel < dimension; channel++) {
+				combined[channel] = combined[channel]! + entry.gainFactor * entry.valuesBase[channel]!;
+				maxChannelAbs = Math.max(maxChannelAbs, Math.abs(combined[channel]!));
+			}
+		}
+		cells[cell.cellId] = Object.freeze({
+			cellId: cell.cellId,
+			coveredAreaM2: cell.coveredAreaM2,
+			combinedValues: Object.freeze(combined),
+			perSource: Object.freeze(perSource),
+		});
+	}
+	const negativeThreshold = 1e-9 * Math.max(1, maxChannelAbs);
+	let minPhysicalValue = Number.POSITIVE_INFINITY;
+	let hasNegativePublishedTotal = false;
+	let maxCollapsedFraction = 0;
+	let maxInheritedCountFraction = 0;
+	for (let ci = 0; ci < cellIds.length; ci++) {
+		if (ci > 0 && ci % 256 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return cancelledReconstruction();
+		const cellId = cellIds[ci]!;
+		const cellField = cells[cellId]!;
+		for (let channel = 0; channel < dimension; channel++) {
+			if (rawField.channelSignedness[channel] === true) continue;
+			const value = cellField.combinedValues[channel]!;
+			minPhysicalValue = Math.min(minPhysicalValue, value);
+			if (value < -negativeThreshold) hasNegativePublishedTotal = true;
+		}
+		for (const sourceId of selectedSources) {
+			const entry = cellField.perSource[sourceId]!;
+			maxCollapsedFraction = Math.max(maxCollapsedFraction, entry.collapsedFraction);
+			maxInheritedCountFraction = Math.max(maxInheritedCountFraction, entry.inheritedCountFraction);
+		}
+	}
+	if (hasNegativePublishedTotal)
+		return {
+			ok: false,
+			status: 'withheld',
+			reason: 'negative-physical-value',
+			message:
+				'Reconstructed nonnegative physical channel contains a negative value beyond numerical tolerance.',
+		};
+	// Freeze remaining top-level containers cooperatively (cells are already frozen above).
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+		return cancelledReconstruction();
+	for (const sourceId of selectedSources) {
+		const s = sourceResults[sourceId]!;
+		Object.freeze(s.totalFluxBase);
+		Object.freeze(s.totalFluxReconstructed);
+		Object.freeze(s.conservationRelativeError);
+		Object.freeze(s.bandwidthRadiusMByCell);
+		Object.freeze(s);
+	}
+	const field: ReconstructedReceiverField = Object.freeze({
+		contract: 'g4-reconstructed-receiver-field/v1' as const,
+		status: rawField.status,
+		method: input.method,
+		effectiveMethodBySource: Object.freeze({ ...effectiveMethodBySource }),
+		basisKey: rawField.basisKey,
+		dimension,
+		channelSignedness: Object.freeze([...rawField.channelSignedness]),
+		channelUnits: Object.freeze([...rawField.channelUnits]),
+		cellIds: Object.freeze([...cellIds]),
+		cells: Object.freeze(cells),
+		sources: Object.freeze(sourceResults),
+		collapsedHistoryFraction: maxCollapsedFraction,
+		omittedMassBound: rawField.omittedMassBound,
+		diagnostics: Object.freeze({
+			operatorFallbackSources: Object.freeze([]),
+			maxResidual,
+			minPhysicalValue: Number.isFinite(minPhysicalValue) ? minPhysicalValue : 0,
+			negativePhysicalThreshold: negativeThreshold,
+			hasNegativePublishedTotal,
+			maxInheritedCountFraction,
+		}),
 	});
 	return { ok: true, field };
 }

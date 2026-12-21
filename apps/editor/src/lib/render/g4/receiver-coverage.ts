@@ -41,6 +41,7 @@ import {
 	type LeafChartDomain,
 } from './domain';
 import { chartKeyOfLeaf } from './domain-validation';
+import type { SliceClock } from '../optics/cooperative';
 import type { SurfaceSide } from './surface-address';
 
 export type ReceiverBounds = ChartRect2;
@@ -357,6 +358,56 @@ export function plainDataAccountedBytes(value: unknown): number {
 	return bytes;
 }
 
+/** Cooperative variant of `plainDataAccountedBytes` that yields on `clock` budgets. */
+export async function plainDataAccountedBytesCooperative(
+	value: unknown,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<number | null> {
+	const seenObjects = new WeakSet<object>();
+	const seenStrings = new Set<string>();
+	const stack: unknown[] = [value];
+	let bytes = 0;
+	let ops = 0;
+	while (stack.length > 0) {
+		ops += 1;
+		if (ops % 64 === 0 && clock.shouldYield()) {
+			if (!(await clock.checkpoint(shouldStop))) return null;
+		}
+		const item = stack.pop();
+		if (item === null || item === undefined) continue;
+		const kind = typeof item;
+		if (kind === 'string') {
+			const text = item as string;
+			if (seenStrings.has(text)) continue;
+			seenStrings.add(text);
+			bytes += meshStringBytes(text);
+			continue;
+		}
+		if (kind === 'number') {
+			if (!isSmiNumber(item as number)) bytes += ACCOUNT_HEAP_NUMBER_BYTES;
+			continue;
+		}
+		if (kind !== 'object') continue;
+		const object = item as object;
+		if (seenObjects.has(object)) continue;
+		seenObjects.add(object);
+		if (Array.isArray(object)) {
+			bytes += ACCOUNT_ARRAY_BASE_BYTES + object.length * ACCOUNT_SLOT_BYTES;
+			for (let i = object.length - 1; i >= 0; i--) stack.push(object[i]);
+			continue;
+		}
+		const record = object as Record<string, unknown>;
+		const keys = Object.keys(record);
+		bytes +=
+			ACCOUNT_OBJECT_BASE_BYTES +
+			keys.length * ACCOUNT_SLOT_BYTES +
+			(keys.length > 1024 ? keys.length * ACCOUNT_DICTIONARY_PROPERTY_BYTES : 0);
+		for (let i = keys.length - 1; i >= 0; i--) stack.push(record[keys[i]!]);
+	}
+	return bytes;
+}
+
 /** Accounted structural bytes of one receiver mesh (retained V8 object graph). */
 export function receiverMeshAccountedBytes(mesh: ReceiverMesh): number {
 	return plainDataAccountedBytes(mesh);
@@ -653,6 +704,106 @@ function prepareCoverageSource(
 			};
 	}
 	return { ok: true, source, polygon, boundsArea };
+}
+
+async function prepareCoverageSourceCooperative(
+	spec: ReceiverLeafSpec,
+	leaf: DomainLeaf,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<ReturnType<typeof prepareCoverageSource> | null> {
+	if (!spec.coveragePolygons || spec.coveragePolygons.length <= 16) {
+		return prepareCoverageSource(spec, leaf);
+	}
+	const bounds = leaf.bounds;
+	const boundsArea = rectArea(bounds);
+	if (!(boundsArea > 0))
+		return {
+			ok: false,
+			reason: 'invalid-leaf-bounds',
+			message: `Leaf ${leaf.leafId} has empty bounds.`,
+		};
+	const chartAreaScaleM2 = spec.chartAreaScaleM2 ?? leaf.geometricAreaM2 / boundsArea;
+	if (!(isFiniteNumber(chartAreaScaleM2) && chartAreaScaleM2 > 0))
+		return {
+			ok: false,
+			reason: 'invalid-chart-area-scale',
+			message: `Leaf ${leaf.leafId} needs a positive finite chart area scale.`,
+		};
+	if (spec.polygon !== undefined && !isSimplePolygon(spec.polygon))
+		return {
+			ok: false,
+			reason: 'invalid-cell-polygon',
+			message: `Leaf ${leaf.leafId} cell footprint polygon must be simple.`,
+		};
+	for (let i = 0; i < spec.coveragePolygons.length; i++) {
+		if (i > 0 && i % 32 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		if (!isSimplePolygon(spec.coveragePolygons[i]!))
+			return {
+				ok: false,
+				reason: 'invalid-coverage-polygon',
+				message: `Leaf ${leaf.leafId} coverage polygon must be simple.`,
+			};
+	}
+	const polygons: Polygon2[] = [];
+	for (let i = 0; i < spec.coveragePolygons.length; i++) {
+		if (i > 0 && i % 32 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const poly = freezePolygon(clipPolygonToRect(spec.coveragePolygons[i]!, bounds));
+		if (polygonArea(poly) > 0) polygons.push(poly);
+	}
+	if (polygons.length === 0)
+		return {
+			ok: false,
+			reason: 'empty-coverage-polygons',
+			message: `Leaf ${leaf.leafId} coveragePolygons contain no positive area inside bounds.`,
+		};
+	let pairOps = 0;
+	for (let i = 0; i < polygons.length; i++) {
+		for (let j = i + 1; j < polygons.length; j++) {
+			pairOps += 1;
+			if (pairOps % 128 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const overlap = intersectPolygonsArea(polygons[i]!, polygons[j]!);
+			if (overlap > areaTolerance(Math.min(polygonArea(polygons[i]!), polygonArea(polygons[j]!))))
+				return {
+					ok: false,
+					reason: 'overlapping-coverage-polygons',
+					message: `Leaf ${leaf.leafId} coveragePolygons must be disjoint.`,
+				};
+		}
+	}
+	const source: CoverageSource = { kind: 'polygons', chartAreaScaleM2, polygons };
+	const clippedPolygon =
+		spec.polygon === undefined ? chartRectPolygon(bounds) : clipPolygonToRect(spec.polygon, bounds);
+	if (spec.polygon !== undefined && polygonArea(clippedPolygon) <= 0)
+		return {
+			ok: false,
+			reason: 'empty-cell-footprint',
+			message: `Leaf ${leaf.leafId} cell footprint has no positive area inside bounds.`,
+		};
+	const area = measureCellArea(clippedPolygon, bounds, source);
+	const tolerance = Math.max(areaTolerance(leaf.coveredAreaM2), area.coverageErrorM2);
+	if (
+		leaf.coveredAreaM2 < area.lowerAreaM2 - tolerance ||
+		leaf.coveredAreaM2 > area.upperAreaM2 + tolerance
+	)
+		return {
+			ok: false,
+			reason: 'coverage-area-disagreement',
+			message: `Leaf ${leaf.leafId} accepted covered area ${leaf.coveredAreaM2} disagrees with measured covered area ${area.coveredAreaM2} (interval ${area.lowerAreaM2}..${area.upperAreaM2}, error bound ${area.coverageErrorM2}).`,
+		};
+	if (area.method === 'exact-clip') {
+		const exactTolerance = areaTolerance(leaf.coveredAreaM2);
+		if (Math.abs(area.coveredAreaM2 - leaf.coveredAreaM2) > exactTolerance)
+			return {
+				ok: false,
+				reason: 'coverage-area-disagreement',
+				message: `Leaf ${leaf.leafId} accepted covered area ${leaf.coveredAreaM2} disagrees with clipped footprint area ${area.coveredAreaM2}.`,
+			};
+	}
+	return { ok: true, source, polygon: clippedPolygon, boundsArea };
 }
 
 function buildMeshFromCells(
@@ -1117,6 +1268,519 @@ export function createReceiverMesh(input: ReceiverMeshBuildInput): ReceiverMeshB
 		},
 		0,
 	);
+	return { ok: true, mesh, warnings: Object.freeze(warnings) };
+}
+
+function cancelledMeshBuild(): ReceiverMeshBuildResult {
+	return {
+		ok: false,
+		reason: 'cancelled',
+		message: 'Cooperative receiver mesh build cancelled.',
+	};
+}
+
+async function buildMeshFromCellsCooperative(
+	baseCells: readonly ReceiverCell[],
+	meta: {
+		readonly partitionGeneration: string;
+		readonly coverageRevision: string;
+		readonly contactRevision: string;
+		readonly excludedLeafIds: readonly string[];
+		readonly provedSeamMap: ReadonlyMap<string, ReceiverSeamProof>;
+		readonly sourceByBaseCellId: ReadonlyMap<string, CoverageSource>;
+	},
+	areaErrorBase: number,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<ReceiverMesh | null> {
+	const points = new PointPool();
+	for (let i = 0; i < baseCells.length; i++) {
+		if (i > 0 && i % 256 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const cell = baseCells[i]!;
+		const polygon = cell.polygon;
+		if (Object.isFrozen(polygon)) {
+			for (const point of polygon) points.register(point);
+		} else {
+			const mutablePolygon = polygon as Point2[];
+			for (let index = 0; index < mutablePolygon.length; index++) {
+				const point = mutablePolygon[index]!;
+				mutablePolygon[index] = points.intern(point[0], point[1]);
+			}
+		}
+	}
+	if (!(await clock.checkpoint(shouldStop))) return null;
+	const cellsById = new Map<string, ReceiverCell>();
+	for (let i = 0; i < baseCells.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const cell = baseCells[i]!;
+		cellsById.set(cell.cellId, cell);
+	}
+	const leafCells = baseCells
+		.filter((cell) => cell.isLeaf)
+		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
+	const byChart = new Map<string, ReceiverCell[]>();
+	for (let i = 0; i < leafCells.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const cell = leafCells[i]!;
+		const group = byChart.get(cell.chartKey) ?? [];
+		group.push(cell);
+		byChart.set(cell.chartKey, group);
+	}
+	interface RawLink {
+		readonly a: ReceiverCell;
+		readonly b: ReceiverCell;
+		readonly fragments: BoundaryFragment[];
+		readonly acrossProvedSeam: boolean;
+	}
+	const rawLinks = new Map<string, RawLink>();
+	const pairKey = (a: string, b: string): string =>
+		a <= b ? encodeCanonicalTuple(['g4-face', a, b]) : encodeCanonicalTuple(['g4-face', b, a]);
+	const addLinkIfShared = (a: ReceiverCell, b: ReceiverCell, acrossProvedSeam: boolean): void => {
+		if (a.cellId === b.cellId) return;
+		const key = pairKey(a.cellId, b.cellId);
+		if (rawLinks.has(key)) return;
+		if (acrossProvedSeam) {
+			const scaleTolerance = 1e-9 * Math.max(1, a.chartAreaScaleM2, b.chartAreaScaleM2);
+			if (Math.abs(a.chartAreaScaleM2 - b.chartAreaScaleM2) > scaleTolerance) return;
+			if (
+				intersectPolygonsArea(a.polygon, b.polygon) *
+					Math.max(a.chartAreaScaleM2, b.chartAreaScaleM2) >
+				1e-10
+			)
+				return;
+		}
+		const fragments = sharedBoundaryFragments(a.polygon, b.polygon);
+		if (fragments.length === 0) return;
+		const totalChart = fragments.reduce((sum, fragment) => sum + fragment.lengthChart, 0);
+		if (!(totalChart > 1e-10)) return;
+		rawLinks.set(key, { a, b, fragments, acrossProvedSeam });
+	};
+	let outerPairs = 0;
+	for (const [, group] of byChart) {
+		const sorted = [...group].sort(
+			(a, b) => a.bounds.uMin - b.bounds.uMin || (a.cellId < b.cellId ? -1 : 1),
+		);
+		for (let i = 0; i < sorted.length; i++) {
+			outerPairs += 1;
+			if ((outerPairs % 16 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const a = sorted[i]!;
+			for (let j = i + 1; j < sorted.length; j++) {
+				if (j - i > 0 && (j - i) % 512 === 0 && clock.shouldYield()) {
+					if (!(await clock.checkpoint(shouldStop))) return null;
+				}
+				const b = sorted[j]!;
+				if (b.bounds.uMin > a.bounds.uMax + 1e-9) break;
+				if (a.barrierGroup !== b.barrierGroup) continue;
+				if (a.occurrencePath !== b.occurrencePath) continue;
+				if (a.side !== b.side || a.component !== b.component) continue;
+				if (a.domainKey !== b.domainKey) continue;
+				const vOverlap =
+					Math.min(a.bounds.vMax, b.bounds.vMax) - Math.max(a.bounds.vMin, b.bounds.vMin);
+				const vGap =
+					Math.max(a.bounds.vMin, b.bounds.vMin) - Math.min(a.bounds.vMax, b.bounds.vMax);
+				if (vOverlap <= 1e-10 && vGap > 1e-9) continue;
+				addLinkIfShared(a, b, false);
+			}
+		}
+	}
+	for (const proof of meta.provedSeamMap.values()) {
+		const groupA = byChart.get(proof.chartKeyA) ?? [];
+		const groupB = byChart.get(proof.chartKeyB) ?? [];
+		for (let i = 0; i < groupA.length; i++) {
+			if (i > 0 && (i % 64 === 0 || clock.shouldYield()) && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const a = groupA[i]!;
+			for (const b of groupB) {
+				if (a.domainKey !== b.domainKey) continue;
+				if (a.occurrencePath !== b.occurrencePath) continue;
+				if (a.side !== b.side || a.component !== b.component) continue;
+				if (a.barrierGroup !== b.barrierGroup) continue;
+				addLinkIfShared(a, b, true);
+			}
+		}
+	}
+	const faceLinks: ReceiverFaceLink[] = new Array(rawLinks.size);
+	let faceLinkIndex = 0;
+	const adjacency = new Map<string, Set<string>>();
+	const sharedChartLengthByCell = new Map<string, number>();
+	for (const link of rawLinks.values()) {
+		if (
+			faceLinkIndex > 0 &&
+			(faceLinkIndex % 64 === 0 || clock.shouldYield()) &&
+			!(await clock.checkpoint(shouldStop))
+		)
+			return null;
+		const [a, b] = link.a.cellId <= link.b.cellId ? [link.a, link.b] : [link.b, link.a];
+		const scaleA = Math.sqrt(a.chartAreaScaleM2);
+		const scaleB = Math.sqrt(b.chartAreaScaleM2);
+		const averageScale = (scaleA + scaleB) / 2;
+		const builtFragments: ReceiverFaceFragment[] = [];
+		let sharedEdgeLengthM = 0;
+		let centerToFaceA = Number.POSITIVE_INFINITY;
+		let centerToFaceB = Number.POSITIVE_INFINITY;
+		for (const fragment of link.fragments) {
+			const lengthM = fragment.lengthChart * averageScale;
+			sharedEdgeLengthM += lengthM;
+			centerToFaceA = Math.min(
+				centerToFaceA,
+				distancePointToSegment(a.centroidChart, fragment.startChart, fragment.endChart) * scaleA,
+			);
+			centerToFaceB = Math.min(
+				centerToFaceB,
+				distancePointToSegment(b.centroidChart, fragment.startChart, fragment.endChart) * scaleB,
+			);
+			builtFragments.push({
+				lengthM,
+				startChart: points.intern(fragment.startChart[0], fragment.startChart[1]),
+				endChart: points.intern(fragment.endChart[0], fragment.endChart[1]),
+				midpointChart: points.intern(fragment.midpointChart[0], fragment.midpointChart[1]),
+			});
+		}
+		const fragments: readonly ReceiverFaceFragment[] =
+			builtFragments.length === 1 ? [builtFragments[0]!] : builtFragments;
+		if (!Number.isFinite(centerToFaceA)) centerToFaceA = 0;
+		if (!Number.isFinite(centerToFaceB)) centerToFaceB = 0;
+		const centroidDistanceChart = Math.hypot(
+			a.centroidChart[0] - b.centroidChart[0],
+			a.centroidChart[1] - b.centroidChart[1],
+		);
+		const centroidDistanceM = centroidDistanceChart * averageScale;
+		const linkId = encodeCanonicalTuple(['g4-face-link/v1', a.cellId, b.cellId]);
+		faceLinks[faceLinkIndex++] = {
+			linkId,
+			cellA: a.cellId,
+			cellB: b.cellId,
+			sharedEdgeLengthM,
+			centerToFaceA,
+			centerToFaceB,
+			centroidDistanceM,
+			fragments,
+			acrossProvedSeam: link.acrossProvedSeam,
+		};
+		const setA = adjacency.get(a.cellId) ?? new Set<string>();
+		setA.add(b.cellId);
+		adjacency.set(a.cellId, setA);
+		const setB = adjacency.get(b.cellId) ?? new Set<string>();
+		setB.add(a.cellId);
+		adjacency.set(b.cellId, setB);
+		const fragLength = link.fragments.reduce((sum, fragment) => sum + fragment.lengthChart, 0);
+		sharedChartLengthByCell.set(
+			a.cellId,
+			(sharedChartLengthByCell.get(a.cellId) ?? 0) + fragLength,
+		);
+		sharedChartLengthByCell.set(
+			b.cellId,
+			(sharedChartLengthByCell.get(b.cellId) ?? 0) + fragLength,
+		);
+	}
+	if (!(await clock.checkpoint(shouldStop))) return null;
+	faceLinks.sort((a, b) => (a.linkId < b.linkId ? -1 : a.linkId > b.linkId ? 1 : 0));
+	if (!(await clock.checkpoint(shouldStop))) return null;
+	const unionFind = new Map<string, string>();
+	const find = (id: string): string => {
+		let root = id;
+		while (unionFind.get(root) !== root) root = unionFind.get(root)!;
+		let current = id;
+		while (unionFind.get(current) !== root) {
+			const next = unionFind.get(current)!;
+			unionFind.set(current, root);
+			current = next;
+		}
+		return root;
+	};
+	for (let i = 0; i < leafCells.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		unionFind.set(leafCells[i]!.cellId, leafCells[i]!.cellId);
+	}
+	for (let i = 0; i < faceLinks.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const link = faceLinks[i]!;
+		const ra = find(link.cellA);
+		const rb = find(link.cellB);
+		if (ra !== rb) {
+			const chosen = ra <= rb ? ra : rb;
+			unionFind.set(ra, chosen);
+			unionFind.set(rb, chosen);
+		}
+	}
+	const componentCells = new Map<string, ReceiverCell[]>();
+	for (let i = 0; i < leafCells.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const cell = leafCells[i]!;
+		const root = find(cell.cellId);
+		const list = componentCells.get(root) ?? [];
+		list.push(cell);
+		componentCells.set(root, list);
+	}
+	const componentIdByCell = new Map<string, string>();
+	const components: ReceiverComponent[] = [];
+	let compIdx = 0;
+	for (const [, list] of componentCells) {
+		if (compIdx > 0 && compIdx % 256 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		compIdx += 1;
+		const ids = list.map((cell) => cell.cellId).sort();
+		const componentId = encodeCanonicalTuple(['g4-receiver-component/v1', ids[0]!]);
+		const chartKeys = [...new Set(list.map((cell) => cell.chartKey))].sort();
+		const totalCoveredAreaM2 = list.reduce((sum, cell) => sum + cell.coveredAreaM2, 0);
+		for (const cell of list) componentIdByCell.set(cell.cellId, componentId);
+		components.push({
+			componentId,
+			cellIds: Object.freeze(ids),
+			chartKeys: Object.freeze(chartKeys),
+			totalCoveredAreaM2,
+		});
+	}
+	components.sort((a, b) => (a.componentId < b.componentId ? -1 : 1));
+	const boundaryByCell = new Map<string, boolean>();
+	for (let i = 0; i < leafCells.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const cell = leafCells[i]!;
+		const perimeter = polygonPerimeter(cell.polygon);
+		const shared = sharedChartLengthByCell.get(cell.cellId) ?? 0;
+		boundaryByCell.set(cell.cellId, shared < perimeter - 1e-8);
+	}
+	const cells: ReceiverCell[] = new Array(baseCells.length);
+	for (let i = 0; i < baseCells.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const cell = baseCells[i]!;
+		if (!cell.isLeaf) {
+			cells[i] = cell;
+			continue;
+		}
+		const connectedComponentId = componentIdByCell.get(cell.cellId)!;
+		const boundary = boundaryByCell.get(cell.cellId) ?? true;
+		if (Object.isFrozen(cell)) {
+			cells[i] =
+				cell.connectedComponentId === connectedComponentId && cell.boundary === boundary
+					? cell
+					: { ...cell, connectedComponentId, boundary };
+		} else {
+			const mutable = cell as { connectedComponentId: string; boundary: boolean };
+			mutable.connectedComponentId = connectedComponentId;
+			mutable.boundary = boundary;
+			cells[i] = cell;
+		}
+	}
+	const neighborsRecord: Record<string, readonly string[]> = {};
+	for (let i = 0; i < leafCells.length; i++) {
+		if (i > 0 && i % 512 === 0 && !(await clock.checkpoint(shouldStop))) return null;
+		const cell = leafCells[i]!;
+		const set = adjacency.get(cell.cellId) ?? new Set<string>();
+		neighborsRecord[cell.cellId] = [...set].sort();
+	}
+	const leaves = cells.filter((cell) => cell.isLeaf);
+	const areaErrorM2 = areaErrorBase + leaves.reduce((sum, cell) => sum + cell.coverageErrorM2, 0);
+	const maxDepth = leaves.reduce((max, cell) => Math.max(max, cell.depth), 0);
+	const draft = {
+		contract: 'g4-receiver-mesh/v1' as const,
+		partitionGeneration: meta.partitionGeneration,
+		coverageRevision: meta.coverageRevision,
+		contactRevision: meta.contactRevision,
+		cells,
+		leafIds: leafCells.map((cell) => cell.cellId),
+		faceLinks,
+		components,
+		neighbors: neighborsRecord,
+		areaErrorM2,
+		excludedLeafIds: meta.excludedLeafIds,
+		maxDepth,
+		leafCount: leafCells.length,
+		estimatedBytes: 0,
+	};
+	if (!(await clock.checkpoint(shouldStop))) return null;
+	const estimatedBytes = await plainDataAccountedBytesCooperative(draft, clock, shouldStop);
+	if (estimatedBytes === null) return null;
+	draft.estimatedBytes = estimatedBytes;
+	if (!(await clock.checkpoint(shouldStop))) return null;
+	// Freeze all nested structures cooperatively so 8,192+ leaf meshes never stall >16 ms.
+	for (let i = 0; i < draft.cells.length; i++) {
+		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		if (!Object.isFrozen(draft.cells[i])) freezeOwned(draft.cells[i]);
+	}
+	Object.freeze(draft.cells);
+	Object.freeze(draft.leafIds);
+	for (let i = 0; i < draft.faceLinks.length; i++) {
+		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		if (!Object.isFrozen(draft.faceLinks[i])) freezeOwned(draft.faceLinks[i]);
+	}
+	Object.freeze(draft.faceLinks);
+	for (let i = 0; i < draft.components.length; i++) {
+		if (i > 0 && i % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		if (!Object.isFrozen(draft.components[i])) freezeOwned(draft.components[i]);
+	}
+	Object.freeze(draft.components);
+	const neighborKeys = Object.keys(draft.neighbors);
+	for (let i = 0; i < neighborKeys.length; i++) {
+		if (i > 0 && i % 128 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		Object.freeze(draft.neighbors[neighborKeys[i]!]);
+	}
+	Object.freeze(draft.neighbors);
+	Object.freeze(draft.excludedLeafIds);
+	const mesh = Object.freeze(draft) as unknown as ReceiverMesh;
+	if (!(await clock.checkpoint(shouldStop))) return null;
+	const retainedSources = new Map(meta.sourceByBaseCellId);
+	REGISTERED_MESHES.set(mesh, {
+		cells: mesh.cells,
+		cellById: null,
+		sourceByBaseCellId: retainedSources,
+		provedSeams: meta.provedSeamMap,
+	});
+	return mesh;
+}
+
+/**
+ * WS5/C20 cooperative receiver mesh build. Slices base-cell preparation,
+ * chart-sweep face-link construction, union-find component grouping and
+ * finalization across `clock` checkpoints while returning a byte-identical
+ * `ReceiverMesh` to `createReceiverMesh`.
+ */
+export async function createReceiverMeshCooperative(
+	input: ReceiverMeshBuildInput,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<ReceiverMeshBuildResult> {
+	if (shouldStop?.() || !(await clock.checkpoint(shouldStop))) return cancelledMeshBuild();
+	if (!input || !Array.isArray(input.cells) || input.cells.length === 0)
+		return {
+			ok: false,
+			reason: 'empty-input',
+			message: 'Receiver mesh build requires at least one coverage cell spec.',
+		};
+	const seamCheck = validateSeamProofs(input.provedSeams ?? []);
+	if (!seamCheck.ok)
+		return {
+			ok: false,
+			reason: 'invalid-proved-seams',
+			message: 'Receiver mesh proved seams are invalid.',
+			issues: seamCheck.issues,
+		};
+	const baseCells: ReceiverCell[] = new Array(input.cells.length);
+	let baseCellCount = 0;
+	const sourceByBaseCellId = new Map<string, CoverageSource>();
+	const chartClones = new WeakMap<object, LeafChartDomain>();
+	const excludedLeafIds: string[] = [];
+	const warnings: string[] = [];
+	const seenLeafIds = new Set<string>();
+	const chartKeySignatures = new Map<
+		string,
+		{
+			readonly domainKey: string;
+			readonly occurrencePath: string;
+			readonly side: DomainLeaf['side'];
+			readonly component: string;
+			readonly chart: LeafChartDomain;
+		}
+	>();
+	const sameChartKeyInputs = (
+		cached: {
+			readonly domainKey: string;
+			readonly occurrencePath: string;
+			readonly side: DomainLeaf['side'];
+			readonly component: string;
+			readonly chart: LeafChartDomain;
+		},
+		leaf: DomainLeaf,
+	): boolean => {
+		if (
+			cached.domainKey !== leaf.domainKey ||
+			cached.occurrencePath !== leaf.occurrencePath ||
+			cached.side !== leaf.side ||
+			cached.component !== leaf.component ||
+			cached.chart.kind !== leaf.chart.kind
+		)
+			return false;
+		if (cached.chart.kind === 's1-chart' && leaf.chart.kind === 's1-chart')
+			return cached.chart.chartId === leaf.chart.chartId;
+		if (cached.chart.kind === 'triangle-barycentric' && leaf.chart.kind === 'triangle-barycentric')
+			return (
+				cached.chart.activeRange === leaf.chart.activeRange &&
+				cached.chart.group === leaf.chart.group &&
+				cached.chart.triangle === leaf.chart.triangle
+			);
+		return false;
+	};
+	for (let i = 0; i < input.cells.length; i++) {
+		if (i > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return cancelledMeshBuild();
+		const spec = input.cells[i]!;
+		const leaf = spec.leaf;
+		if (seenLeafIds.has(leaf.leafId))
+			return {
+				ok: false,
+				reason: 'duplicate-leaf-id',
+				message: `Duplicate receiver leaf id ${leaf.leafId}.`,
+			};
+		seenLeafIds.add(leaf.leafId);
+		if (spec.chartKey !== undefined) {
+			const cached = chartKeySignatures.get(spec.chartKey);
+			if (cached) {
+				if (!sameChartKeyInputs(cached, leaf))
+					return {
+						ok: false,
+						reason: 'chart-key-mismatch',
+						message: `Leaf ${leaf.leafId} chartKey does not match its chart identity.`,
+					};
+			} else if (spec.chartKey !== chartKeyOfLeaf(leaf)) {
+				return {
+					ok: false,
+					reason: 'chart-key-mismatch',
+					message: `Leaf ${leaf.leafId} chartKey does not match its chart identity.`,
+				};
+			} else {
+				chartKeySignatures.set(spec.chartKey, {
+					domainKey: leaf.domainKey,
+					occurrencePath: leaf.occurrencePath,
+					side: leaf.side,
+					component: leaf.component,
+					chart: leaf.chart,
+				});
+			}
+		}
+		if (!isSupportedLeaf(leaf)) {
+			excludedLeafIds.push(leaf.leafId);
+			continue;
+		}
+		const prepared = await prepareCoverageSourceCooperative(spec, leaf, clock, shouldStop);
+		if (prepared === null) return cancelledMeshBuild();
+		if (!prepared.ok) return { ok: false, reason: prepared.reason, message: prepared.message };
+		const cachedChart = chartClones.get(leaf.chart);
+		const chart = cachedChart ?? freezeContract(leaf.chart);
+		if (cachedChart === undefined) chartClones.set(leaf.chart, chart);
+		const cell = makeBaseCell(spec, leaf, prepared.source, prepared.polygon, chart);
+		if (!cell) {
+			excludedLeafIds.push(leaf.leafId);
+			continue;
+		}
+		baseCells[baseCellCount++] = cell;
+		if (prepared.source.kind !== 'full-cell') sourceByBaseCellId.set(leaf.leafId, prepared.source);
+	}
+	baseCells.length = baseCellCount;
+	if (baseCells.length === 0)
+		return {
+			ok: false,
+			reason: 'empty-mesh',
+			message: 'No supported positive-area receiver cells remain after coverage reconciliation.',
+		};
+	const mesh = await buildMeshFromCellsCooperative(
+		baseCells,
+		{
+			partitionGeneration: input.partitionGeneration,
+			coverageRevision: input.coverageRevision,
+			contactRevision: input.contactRevision,
+			excludedLeafIds: Object.freeze(excludedLeafIds.sort()),
+			provedSeamMap: seamCheck.map,
+			sourceByBaseCellId,
+		},
+		0,
+		clock,
+		shouldStop,
+	);
+	if (!mesh) return cancelledMeshBuild();
 	return { ok: true, mesh, warnings: Object.freeze(warnings) };
 }
 

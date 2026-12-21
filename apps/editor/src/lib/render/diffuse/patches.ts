@@ -16,10 +16,12 @@
  */
 import type { Vec3 } from '../atmosphere/types';
 import type { BuiltOccurrence } from '../optics/scene';
+import type { SliceClock } from '../optics/cooperative';
 import type { OpticalHit } from '../optics/types';
 import { vec3 } from './random';
 import {
 	closedSolid,
+	closedSolidCooperative,
 	cross,
 	dot,
 	type Face,
@@ -406,6 +408,137 @@ export function occurrencePatches(
 	};
 }
 
+/**
+ * Cooperative variant of `occurrencePatches` (WS5/C18/C20) that yields across
+ * `clock` budgets inside chart patching and patch geometry construction so
+ * large occurrences never stall >16 ms in one synchronous unit.
+ */
+export async function occurrencePatchesCooperative(
+	occurrence: BuiltOccurrence,
+	h: number,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+	localFrame = false,
+): Promise<OccurrencePatches | null> {
+	const path = occurrence.record.path;
+	const lookup = new Map<number, number | FaceCells>();
+	const patches: PatchGeometry[] = [];
+	const ranges = occurrence.mesh.ranges.map(({ range }) => ({
+		start: range.start,
+		groupIndex: range.groupIndex,
+	}));
+	for (let rangeIndex = 0; rangeIndex < occurrence.mesh.ranges.length; rangeIndex++) {
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+		const { range } = occurrence.mesh.ranges[rangeIndex]!;
+		const material = occurrence.materials[range.materialIndex];
+		if (!material || material.surface.kind !== 'opaque') continue;
+		const sides = ([0, 1] as const).filter((side) =>
+			side === 0 ? material.side !== 1 : material.side !== 0,
+		);
+		if (!sides.length) continue;
+		const faces = worldFaces(occurrence, rangeIndex, new Map(), localFrame);
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+		const charts = planarCharts(faces);
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+		const frames: ReturnType<typeof chartFrame>[] = new Array(charts.length);
+		for (let c = 0; c < charts.length; c++) {
+			if (c > 0 && c % 16 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			frames[c] = chartFrame(faces, charts[c]!, h);
+		}
+		let provisional: Provisional[] = [];
+		for (let c = 0; c < charts.length; c++) {
+			if (c > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+			const built = chartPatches(faces, charts[c]!, frames[c]!.frame, frames[c]!.normal, c);
+			for (let k = 0; k < built.length; k++) provisional.push(built[k]!);
+		}
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+		provisional = mergeSlivers(
+			provisional,
+			frames.map((f) => f.frame),
+			h,
+		);
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+		const clustered = await clusterSmallChartsCooperative(provisional, faces, h, clock, shouldStop);
+		if (clustered === null) return null;
+		provisional = clustered;
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+		const seeds = charts.map((chart) => chart.reduce((a, b) => Math.min(a, b)));
+		const chartOf = new Int32Array(faces.length).fill(-1);
+		charts.forEach((chart, c) => {
+			for (const f of chart) chartOf[f] = c;
+		});
+		for (const side of sides) {
+			const sign = side === 0 ? 1 : -1;
+			const base = patches.length;
+			const faceCells = new Map<number, number[]>();
+			for (let p = 0; p < provisional.length; p++) {
+				if (p > 0 && p % 16 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+					return null;
+				const patch = provisional[p]!;
+				const localGeometry = patchGeometry(faces, patch, frames, sign);
+				const geometry = localFrame ? worldGeometry(occurrence, localGeometry) : localGeometry;
+				const cellKeys = [
+					...new Set(
+						(patch.pieces as ClusterPiece[]).map(
+							(piece) => `${seeds[piece.chart ?? patch.chart]}:${piece.cell}`,
+						),
+					),
+				];
+				const key = `${path}|${rangeIndex}|${side}|${seeds[patch.chart]}|${cellKeys.sort().join('+')}`;
+				const repeat = occurrence.record.repeat;
+				patches.push({
+					key,
+					...(localFrame && repeat
+						? {
+								samplingKey: `${repeat.definitionKey}|${repeat.repeatId ?? 'literal'}|${repeat.memberId}|${key.slice(path.length + 1)}`,
+							}
+						: {}),
+					domain: '',
+					path,
+					range: rangeIndex,
+					side,
+					material: material.id,
+					covered: material.coverage !== null,
+					...geometry,
+				});
+				for (const piece of patch.pieces) {
+					const list = faceCells.get(piece.face) ?? [];
+					const frame = frames[(piece as ClusterPiece).chart ?? patch.chart]!.frame;
+					list.push(Math.floor(piece.cell / frame.nv), piece.cell % frame.nv, base + p);
+					faceCells.set(piece.face, list);
+				}
+			}
+			for (const [face, list] of faceCells) {
+				const ids = new Set(list.filter((_, i) => i % 3 === 2));
+				const chart = chartOf[face]!;
+				lookup.set(
+					faceKey(face, rangeIndex, side),
+					ids.size === 1
+						? [...ids][0]!
+						: {
+								frame: localFrame
+									? worldFrame(occurrence, frames[chart]!.frame)
+									: frames[chart]!.frame,
+								cells: Int32Array.from(list),
+							},
+				);
+			}
+		}
+	}
+	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	const solidInfo = await closedSolidCooperative(occurrence, clock, shouldStop);
+	if (solidInfo === null) return null;
+	return {
+		path,
+		signature: occurrenceSignature(occurrence, h, localFrame),
+		patches,
+		ranges,
+		lookup,
+		...solidInfo,
+	};
+}
+
 type ClusterPiece = Piece & { chart?: number; pieces?: undefined };
 
 /** Fold components smaller than SLIVER·h² into the largest edge-adjacent cell sharing a face. */
@@ -465,6 +598,89 @@ function clusterSmallCharts(
 		const queue = [seed];
 		while (queue.length && merged.area < (h * h) / 2) {
 			const current = queue.shift()!;
+			for (const piece of patches[current]!.pieces)
+				for (const id of faces[piece.face]!.ids)
+					for (const j of byVertex.get(id) ?? []) {
+						if (used.has(j) || merged.area >= (h * h) / 2) continue;
+						if (dot(patches[j]!.n, cluster.n) < CLUSTER_COS) continue;
+						used.add(j);
+						queue.push(j);
+						merged.pieces.push(
+							...patches[j]!.pieces.map(
+								(p) => ({ ...p, chart: patches[j]!.chart }) as ClusterPiece,
+							),
+						);
+						merged.area += patches[j]!.area;
+					}
+		}
+		out.push(merged);
+	}
+	return out;
+}
+
+async function clusterSmallChartsCooperative(
+	patches: Provisional[],
+	faces: readonly (Face | null)[],
+	h: number,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<Provisional[] | null> {
+	// Must select exactly the set `clusterSmallCharts` selects: patch keys are
+	// shared with D1's synchronous `occurrencePatches`, so any divergence leaves
+	// receiver patches without a V1 chart binding.
+	const perChart = new Map<number, number[]>();
+	for (let i = 0; i < patches.length; i++) {
+		const list = perChart.get(patches[i]!.chart);
+		if (list) list.push(i);
+		else perChart.set(patches[i]!.chart, [i]);
+	}
+	const small = new Set<number>();
+	for (const [, list] of perChart)
+		if (list.length === 1 && patches[list[0]!]!.area < (h * h) / 4) small.add(list[0]!);
+	if (small.size < 2) return patches;
+	const byVertex = new Map<number, number[]>();
+	let vops = 0;
+	for (const i of small) {
+		vops += 1;
+		if (vops % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		for (const piece of patches[i]!.pieces) {
+			for (const id of faces[piece.face]!.ids) {
+				let list = byVertex.get(id);
+				if (!list) {
+					list = [];
+					byVertex.set(id, list);
+				}
+				list.push(i);
+			}
+		}
+	}
+	const used = new Set<number>();
+	const out: Provisional[] = patches.filter((_, i) => !small.has(i));
+	const sortedSmall = [...small].sort((a, b) => a - b);
+	for (let si = 0; si < sortedSmall.length; si++) {
+		if (si > 0 && si % 32 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+			return null;
+		const seed = sortedSmall[si]!;
+		if (used.has(seed)) continue;
+		used.add(seed);
+		const cluster = patches[seed]!;
+		const merged: Provisional = {
+			...cluster,
+			pieces: cluster.pieces.map((p) => ({ ...p, chart: cluster.chart }) as ClusterPiece),
+			area: cluster.area,
+		};
+		const queue = [seed];
+		let qhead = 0;
+		while (qhead < queue.length && merged.area < (h * h) / 2) {
+			if (
+				qhead > 0 &&
+				qhead % 32 === 0 &&
+				clock.shouldYield() &&
+				!(await clock.checkpoint(shouldStop))
+			)
+				return null;
+			const current = queue[qhead++]!;
 			for (const piece of patches[current]!.pieces)
 				for (const id of faces[piece.face]!.ids)
 					for (const j of byVertex.get(id) ?? []) {

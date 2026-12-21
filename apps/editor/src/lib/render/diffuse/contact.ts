@@ -20,6 +20,7 @@
  * measure. A decision depends only on solids meeting the patch bounds.
  */
 import type { Vec3 } from '../atmosphere/types';
+import type { SliceClock } from '../optics/cooperative';
 import type { PatchGeometry, SolidFaces } from './patches';
 import { vec3 } from './random';
 import type { Box } from './retention';
@@ -107,6 +108,79 @@ export function solidOf(path: string, faces: SolidFaces): Solid {
 						tolerance
 					)
 						convex = false;
+		cached = {
+			min: min as unknown as Vec3,
+			max: max as unknown as Vec3,
+			faces,
+			planes: convex ? Float64Array.from(planes) : null,
+			tolerance,
+		};
+		solids.set(faces, cached);
+	}
+	return { path, ...cached };
+}
+
+/**
+ * Cooperative variant of `solidOf` (WS5/C18) that eliminates inner `.slice()`/
+ * `.subarray()` allocations and yields across `clock` budgets so high-poly
+ * solids never stall >16 ms in one synchronous unit.
+ */
+export async function solidOfCooperative(
+	path: string,
+	faces: SolidFaces,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<Solid | null> {
+	let cached = solids.get(faces);
+	if (!cached) {
+		const min = [Infinity, Infinity, Infinity];
+		const max = [-Infinity, -Infinity, -Infinity];
+		for (let f = 0; f < faces.length; f += 12) {
+			if (f > 0 && f % 6144 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			for (let v = 0; v < 9; v += 3)
+				for (let k = 0; k < 3; k++) {
+					min[k] = Math.min(min[k]!, faces[f + v + k]!);
+					max[k] = Math.max(max[k]!, faces[f + v + k]!);
+				}
+		}
+		const extent = Math.max(1, ...min.map(Math.abs), ...max.map(Math.abs));
+		const tolerance = 1e-6 * extent;
+		const planes: number[] = [];
+		for (let f = 0; f < faces.length; f += 12) {
+			if (f > 0 && f % 384 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const nx = faces[f + 9]!;
+			const ny = faces[f + 10]!;
+			const nz = faces[f + 11]!;
+			const d = nx * faces[f]! + ny * faces[f + 1]! + nz * faces[f + 2]!;
+			let known = false;
+			for (let p = 0; p < planes.length && !known; p += 4) {
+				const dn = planes[p]! * nx + planes[p + 1]! * ny + planes[p + 2]! * nz;
+				known = dn > 1 - 1e-9 && Math.abs(planes[p + 3]! - d) <= tolerance;
+			}
+			if (!known) planes.push(nx, ny, nz, d);
+		}
+		let convex = true;
+		for (let p = 0; p < planes.length && convex; p += 4) {
+			if (p > 0 && p % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
+				return null;
+			const px = planes[p]!;
+			const py = planes[p + 1]!;
+			const pz = planes[p + 2]!;
+			const pd = planes[p + 3]!;
+			for (let f = 0; f < faces.length && convex; f += 12) {
+				for (let v = 0; v < 9; v += 3) {
+					if (
+						px * faces[f + v]! + py * faces[f + v + 1]! + pz * faces[f + v + 2]! - pd >
+						tolerance
+					) {
+						convex = false;
+						break;
+					}
+				}
+			}
+		}
 		cached = {
 			min: min as unknown as Vec3,
 			max: max as unknown as Vec3,

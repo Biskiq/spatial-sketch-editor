@@ -7,9 +7,15 @@ import type {
 } from '$lib/render/optics/bounded-protocol';
 import { decodePayload, encodePackedPayload, encodeReferencePayload } from '$lib/render/optics/payload';
 import { createSceneHost } from '$lib/render/optics/scene-host';
-import { SCENE_MANIFEST_VERSION, SCENE_PAGE_RANGE, SCENE_RECIPES } from '$lib/render/optics/scene-recipes';
+import {
+	type CausticWorkerStatus,
+	SCENE_MANIFEST_VERSION,
+	SCENE_PAGE_RANGE,
+	SCENE_RECIPES,
+} from '$lib/render/optics/scene-recipes';
 import type { Epoch, MeshBytes, Update } from '$lib/render/optics/types';
 import { MAX_OPTICAL_UPLOAD_MESHES } from '$lib/render/optics/upload-batches';
+import { yieldCooperative } from '$lib/render/optics/yield';
 
 const REALM = 1;
 const DEVICE = 1;
@@ -175,6 +181,31 @@ describe('production scene host over the bounded families', () => {
 		expect(decoded.results).toHaveLength(1);
 	});
 
+	it('answers the caustic status recipe with an idle worker status', async () => {
+		const created = createSceneHost();
+		const host = created.host();
+		const responses: BoundedWorkerResponse[] = [];
+		await host.receive(install(1, epochOf(1), [mesh('a')]), (r) => responses.push(r));
+		await host.receive(
+			product(9, epochOf(1), SCENE_RECIPES.causticStatus.name, { epoch: epochOf(1) }),
+			(r) => responses.push(r),
+		);
+		const pages = responses.filter((r): r is ProductResponse => r.family === 'product');
+		const final = pages.at(-1)!.page!;
+		expect(final.final).toBe(true);
+		const { status } = decodePayload<{ status: CausticWorkerStatus }>(
+			final.payload!,
+			pages.map((r) => r.page!.bytes),
+		);
+		expect(status.active).toBeNull();
+		expect(status.jobScratch).toEqual({ gpu: 0, cpu: 0 });
+		expect(status.lastExit).toBeNull();
+		expect(status.recentExits).toEqual([]);
+		expect(status.exits).toBe(0);
+		expect(status.sampledAtMs).toBeGreaterThan(performance.timeOrigin);
+		expect(created.causticStatus()).toMatchObject({ active: null, exits: 0 });
+	});
+
 	it('fails a live product whose payload cannot be emitted, freeing its slot', async () => {
 		const state = harness();
 		await state.receive(install(1, epochOf(1), [mesh('a')]));
@@ -202,7 +233,8 @@ describe('production scene host over the bounded families', () => {
 			ray: { origin: [0.2, 0.2, 5], direction: [0, 0, -1], mip: 0 },
 		}));
 		const running = state.receive(product(8, epochOf(1), SCENE_RECIPES.query.name, { epoch: epochOf(1), queries }));
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		// Interleave on the same MessageChannel turn as cooperative batches (mirrors worker postMessage).
+		await yieldCooperative();
 		await state.receive({ family: 'cancel', realm: REALM, tokenId: 8 });
 		const cancelledReply = () =>
 			state.responses.some((r) => r.family === 'product' && r.tokenId === 8 && r.cancelled === true);

@@ -15,7 +15,7 @@ import { participants as readParticipants } from './participants';
 import type { createSkylightReceiver } from './receiver';
 import { participantReflectance, punctualSources } from '../diffuse/binding';
 import type { DisplayLevel, DisplayProduct } from '../diffuse/display';
-import type { MemoryLedger } from '../diffuse/memory';
+import { preflightDiffuseEnvelope, type MemoryLedger } from '../diffuse/memory';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { DiffuseOptions } from '../diffuse/types';
@@ -163,6 +163,11 @@ export async function solveLevel(
 	signal: AbortSignal,
 	meter?: TransportMeter,
 ): Promise<D1Level> {
+	// C10/R9: reserve a preflight envelope before dispatching D1 work.
+	const preflight = meter?.reserveBeforeDispatch?.({
+		level,
+		displayPoints: inputs.sites.filter(Boolean).length + (inputs.grid?.count ?? 0),
+	});
 	const outcome = await client.diffuse(
 		{
 			// D3: aperture-guided exchange sampling is the qualified production
@@ -186,7 +191,8 @@ export async function solveLevel(
 	);
 	if (outcome.status !== 'published') return { status: 'refused', reason: outcome.reason };
 	const { result } = outcome;
-	const labels = [...new Set([...result.labels, ...inputs.punctual.labels])].sort();
+	const extraLabels = preflight?.clamped ? ['display-pages-capped'] : [];
+	const labels = [...new Set([...result.labels, ...inputs.punctual.labels, ...extraLabels])].sort();
 	const stats: D1Stats = {
 		level,
 		quality:
@@ -283,25 +289,88 @@ export function transportMeter(options: {
 	readonly capacity: () => OpticalCapacity;
 	/** A measured overrun: the owner sheds optional display detail (true when it did). */
 	readonly onPressure?: () => boolean;
+	/** Optional preflight amplification multiplier (C10/R9). */
+	readonly preflightMultiplier?: number;
 }) {
 	let lease: CapacityLease | null = null;
 	let shed = false;
+	let lastRetained = 0;
+	let lastPeak = 0;
 	return {
+		/**
+		 * Reserve a preflight envelope before dispatching D1 work (C10/R9).
+		 * If the envelope overflows, reports `clamped: true` so the caller can
+		 * label the output `display-pages-capped` and apply pressure.
+		 */
+		reserveBeforeDispatch(input: {
+			readonly level?: DisplayLevel;
+			readonly displayPoints?: number;
+			readonly estimatedPatches?: number;
+		}): { readonly reservedBytes: number; readonly clamped: boolean } {
+			const envelope = preflightDiffuseEnvelope({
+				...(lastPeak > 0
+					? { previousPeakBytes: lastPeak, previousRetainedBytes: lastRetained }
+					: {}),
+				...(input.estimatedPatches !== undefined
+					? { estimatedPatches: input.estimatedPatches }
+					: {}),
+				...(input.displayPoints !== undefined ? { displayPoints: input.displayPoints } : {}),
+				...(input.level !== undefined ? { level: input.level } : {}),
+				...(options.preflightMultiplier !== undefined
+					? { amplification: options.preflightMultiplier }
+					: {}),
+			});
+			const capacity = options.capacity();
+			let clamped = false;
+			if (!lease || lease.released()) {
+				const reserved = capacity.reserve(
+					'd1-transport',
+					{ gpu: 0, cpu: envelope.peakBytes },
+					'pinned-structural',
+				);
+				if (reserved) {
+					lease = reserved;
+				} else {
+					clamped = true;
+					lease = capacity.require(
+						'd1-transport',
+						{ gpu: 0, cpu: envelope.retainedBytes },
+						'pinned-structural',
+					);
+				}
+			} else if (!lease.resize({ gpu: 0, cpu: envelope.peakBytes })) {
+				clamped = true;
+			}
+			return { reservedBytes: lease.bytes().cpu, clamped };
+		},
 		record(memory: MemoryLedger | null) {
 			shed = false;
 			if (!memory) return;
+			lastRetained = memory.retained;
+			lastPeak = memory.peak;
+			// Apply the same calibrated multiplier as preflight (when configured) so
+			// retained D1 accounting stays consistent with preflight and α calibration.
+			const amp = Math.max(1, options.preflightMultiplier ?? 1);
+			const peakBytes = Math.round(memory.peak * amp);
+			const retainedBytes = Math.round(memory.retained * amp);
 			// The physical transport problem is required state, charged even over the limit.
-			lease ??= options.capacity().require('d1-transport', { gpu: 0, cpu: 0 });
-			lease.commit({ gpu: 0, cpu: memory.peak });
-			lease.commit({ gpu: 0, cpu: memory.retained });
+			if (!lease || lease.released()) {
+				lease = options.capacity().require('d1-transport', { gpu: 0, cpu: 0 }, 'pinned-structural');
+			}
+			lease.commit({ gpu: 0, cpu: peakBytes });
+			lease.commit({ gpu: 0, cpu: retainedBytes });
 			const { used, limits } = options.capacity().stats();
-			shed = used.cpu > limits.cpu && options.onPressure?.() === true;
+			const overCpu = used.cpu > limits.cpu;
+			const overUnified = limits.unified !== undefined && used.gpu + used.cpu > limits.unified;
+			shed = (overCpu || overUnified) && options.onPressure?.() === true;
 		},
 		/** The last solve shed detail: the layout it served is already replaced. */
 		shed: () => shed,
 		release() {
 			lease?.release();
 			lease = null;
+			lastRetained = 0;
+			lastPeak = 0;
 		},
 	};
 }

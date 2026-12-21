@@ -9,6 +9,7 @@
  * entry is never a second solver, scheduler or capacity authority.
  */
 import type { OpticalScene } from '../optics/scene';
+import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { DependencyProof, ReceiverGeometryDependencies } from './lifecycle-dependencies';
 import {
 	bindReceiverGeometryDependencies,
@@ -50,6 +51,10 @@ type CacheEntry = {
 	readonly resolvedCellSizeM: number;
 	readonly coarsened: boolean;
 	readonly modeledBytes: number;
+	readonly capacity?: OpticalCapacity;
+	lease: CapacityLease | null;
+	readonly cacheId: string;
+	pinned: boolean;
 };
 
 type CacheState = {
@@ -62,6 +67,7 @@ type CacheState = {
 };
 
 const caches = new WeakMap<OpticalScene, CacheState>();
+let cacheSerial = 0;
 
 function mix(hash: number, value: string): number {
 	let h = hash >>> 0;
@@ -99,14 +105,9 @@ export function receiverGeometrySceneDigest(scene: OpticalScene): string {
 		.padStart(8, '0')}`;
 }
 
-/** Modeled payload bytes of one cached receiver geometry, from array counts. */
+/** Accounted payload bytes of one cached receiver geometry (calibrated mesh + wrapper). */
 export function estimateReceiverGeometryBytes(built: BuiltReceiverGeometry): number {
-	const cells = built.mesh.cells.length;
-	const links = built.mesh.faceLinks.length;
-	const bindings = built.patchBindings.length;
-	const leafKeys = Object.keys(built.leafPatchKeys).length;
-	const occ = built.occurrences ? Object.keys(built.occurrences).length : 0;
-	return cells * 320 + links * 32 + bindings * 512 + leafKeys * 48 + occ * 64;
+	return built.accountedBytes;
 }
 
 function stateOf(scene: OpticalScene): CacheState {
@@ -125,7 +126,16 @@ function stateOf(scene: OpticalScene): CacheState {
 	return state;
 }
 
-export function receiverGeometryCache(scene: OpticalScene) {
+function unregisterEntry(entry: CacheEntry | null): void {
+	if (!entry) return;
+	entry.capacity?.unregisterCache(entry.cacheId);
+	if (entry.lease && !entry.lease.released()) {
+		entry.lease.release();
+	}
+	entry.lease = null;
+}
+
+export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCapacity) {
 	const state = stateOf(scene);
 	return {
 		/**
@@ -139,6 +149,7 @@ export function receiverGeometryCache(scene: OpticalScene) {
 			if (!entry) return null;
 			const proof = proveReceiverGeometryReuse(entry, dependencies);
 			if (entry.key !== key || proof.outcome !== 'reusable') {
+				unregisterEntry(entry);
 				state.entry = null;
 				state.invalidations += 1;
 				state.releases += 1;
@@ -147,6 +158,7 @@ export function receiverGeometryCache(scene: OpticalScene) {
 			}
 			state.reuses += 1;
 			state.lastProof = proof.proof;
+			(capacity ?? entry.capacity)?.touchCache(entry.cacheId);
 			return {
 				key,
 				dependencies,
@@ -166,32 +178,84 @@ export function receiverGeometryCache(scene: OpticalScene) {
 			dependencies: ReceiverGeometryDependencies,
 			built: BuiltReceiverGeometry,
 			resolvedCellSizeM = dependencies.cellSizeM,
+			options: { readonly buildCostMs?: number } = {},
 		): ReceiverGeometryAcquireResult {
 			const key = receiverGeometryKey(dependencies);
 			if (state.entry && state.entry.key !== key) {
+				unregisterEntry(state.entry);
 				state.invalidations += 1;
 				state.releases += 1;
+			} else if (state.entry) {
+				unregisterEntry(state.entry);
 			}
 			const coarsened = resolvedCellSizeM > dependencies.cellSizeM * (1 + 1e-9);
 			state.builds += 1;
+			const modeledBytes = estimateReceiverGeometryBytes(built);
+			const proof = bindReceiverGeometryDependencies(dependencies);
+			state.lastProof = proof;
+			let lease: CapacityLease | null = null;
+			if (capacity) {
+				lease = capacity.reserve(
+					'g4-receiver-geometry-cache',
+					{ gpu: 0, cpu: modeledBytes },
+					'reproducible-cache',
+				);
+				// Never retain an uncharged cache entry when the shared pool is full.
+				if (!lease) {
+					state.entry = null;
+					return { key, dependencies, built, resolvedCellSizeM, coarsened, reused: false, proof };
+				}
+			}
+			const cacheId = `receiver-geometry:${++cacheSerial}`;
 			const entry: CacheEntry = {
 				key,
 				dependencies,
 				built,
 				resolvedCellSizeM,
 				coarsened,
-				modeledBytes: estimateReceiverGeometryBytes(built),
+				modeledBytes,
+				...(capacity ? { capacity } : {}),
+				lease,
+				cacheId,
+				pinned: false,
 			};
 			state.entry = entry;
-			const proof = bindReceiverGeometryDependencies(dependencies);
-			state.lastProof = proof;
+			if (capacity) {
+				capacity.registerCache({
+					id: cacheId,
+					owner: 'g4-receiver-geometry-cache',
+					bytes: { gpu: 0, cpu: modeledBytes },
+					recomputeCostMs: options.buildCostMs ?? 100,
+					isPinned: () => entry.pinned,
+					evict: () => {
+						if (entry.lease && !entry.lease.released()) {
+							entry.lease.release();
+						}
+						entry.lease = null;
+						if (state.entry === entry) {
+							state.entry = null;
+							state.releases += 1;
+						}
+					},
+				});
+			}
 			return { key, dependencies, built, resolvedCellSizeM, coarsened, reused: false, proof };
+		},
+		/** Bytes currently charged to the shared ledger by this cached entry (0 if uncached/evicted). */
+		chargedBytes(): number {
+			const lease = state.entry?.lease;
+			return lease && !lease.released() ? lease.bytes().cpu : 0;
+		},
+		/** Pin the currently retained entry while a producer holds a reference. */
+		pin(pinned: boolean): void {
+			if (state.entry) state.entry.pinned = pinned;
 		},
 		/** Release a stale-epoch entry before early admission exits. */
 		invalidateStaleEpoch(epoch: string): void {
 			const entry = state.entry;
 			if (!entry || entry.dependencies.epoch === epoch) return;
 			const proof = proveReceiverGeometryReuse(entry, { ...entry.dependencies, epoch });
+			unregisterEntry(entry);
 			state.entry = null;
 			state.invalidations += 1;
 			state.releases += 1;
@@ -199,6 +263,7 @@ export function receiverGeometryCache(scene: OpticalScene) {
 		},
 		release(): void {
 			if (!state.entry) return;
+			unregisterEntry(state.entry);
 			state.entry = null;
 			state.releases += 1;
 		},
@@ -226,6 +291,7 @@ export type ReceiverGeometryCache = ReturnType<typeof receiverGeometryCache>;
 export function releaseReceiverGeometry(scene: OpticalScene): void {
 	const state = caches.get(scene);
 	if (!state?.entry) return;
+	unregisterEntry(state.entry);
 	state.entry = null;
 	state.invalidations += 1;
 	state.releases += 1;

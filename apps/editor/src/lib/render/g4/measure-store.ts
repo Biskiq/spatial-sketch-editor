@@ -222,7 +222,7 @@ function commitRangeOnRuntime(
 			...(committedRight.refusal ? { refusal: committedRight.refusal } : {}),
 		});
 
-	rt.replicates.set(repKey, staged.stagedRep);
+	staged.apply(rt.replicates, repKey);
 	for (const entry of ordered) rt.committedLaunchKeys.add(entry.root.launchKey);
 	// Drop any same-store holding atomically replaced by this commit before recording the new handle.
 	for (let i = rt.residentHandles.length - 1; i >= 0; i--) {
@@ -377,6 +377,33 @@ const REGISTERED_STORES = new WeakMap<RawMeasureStore, StoreRuntime>();
 
 export function getRegisteredStoreBasisLayout(store: RawMeasureStore): BasisLayout | null {
 	return REGISTERED_STORES.get(store)?.layout ?? null;
+}
+
+/** O(replicates) memory-bound counters avoiding O(intervals) snapshot copies per slice. */
+export function getRegisteredStoreMemoryCounts(
+	store: RawMeasureStore,
+	sourceId: string,
+	replicateId: string,
+): {
+	readonly priorReplicateRoots: number;
+	readonly priorReplicateIntervals: number;
+	readonly priorTotalStoreRoots: number;
+	readonly priorReplicateCount: number;
+	readonly isNewReplicate: boolean;
+} | null {
+	const rt = REGISTERED_STORES.get(store);
+	if (!rt) return null;
+	const repKey = encodeCanonicalTuple([sourceId, replicateId]);
+	const existingRep = rt.replicates.get(repKey);
+	let priorTotalStoreRoots = 0;
+	for (const rep of rt.replicates.values()) priorTotalStoreRoots += rep.roots;
+	return {
+		priorReplicateRoots: existingRep?.roots ?? 0,
+		priorReplicateIntervals: existingRep?.intervals.length ?? 0,
+		priorTotalStoreRoots,
+		priorReplicateCount: rt.replicates.size,
+		isNewReplicate: existingRep === undefined,
+	};
 }
 
 export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasureStore {

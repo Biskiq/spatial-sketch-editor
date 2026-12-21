@@ -1,0 +1,4055 @@
+{
+  "contract": "g4-stage-6b-ws5-m2-responsiveness-abba/v3",
+  "measuredBackends": [
+    "webgpu"
+  ],
+  "preservedBackends": [],
+  "frameDeltaScope": "settled-presentation orbit responsiveness (G4 published and held; no active edit burst). Active edit-burst frame delta and G3 tile delay are deferred to the post-WS1/WS6 combined gate.",
+  "hardware": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "osRelease": "24.6.0",
+    "model": "Mac14,2",
+    "chip": "Apple M2",
+    "memBytes": 17179869184,
+    "tier": "floor-m2-16gb",
+    "floorBlockers": []
+  },
+  "provenance": {
+    "capturedAt": "2026-12-20T20:51:03.517Z",
+    "gitCommit": "1ffd3f572abec0ecbb1d51692c702efed644bb71",
+    "gitBranch": "shared_capacity_scheduling_ws5",
+    "worktreeDirty": false,
+    "trackedSourceDirty": false,
+    "trackedSourceDirtyPaths": []
+  },
+  "scene": "ws5-metalCaustic (Exhibition gallery layout + polished mirror/brass casters, geographic sun, no artificial range=10 reach-cutoff)",
+  "pairs": 8,
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "ok": true,
+      "pairs": 8,
+      "g4OnFrameP95MeanMs": 17.3,
+      "g4OffFrameP95MeanMs": 17.162,
+      "frameP95DeltaMsCI95": {
+        "n": 8,
+        "mean": 0.13750000000000018,
+        "ci95Low": -0.012499999999999734,
+        "ci95High": 0.27500000000000036
+      },
+      "frameP95RelDeltaCI95": {
+        "n": 8,
+        "mean": 0.00810534558415069,
+        "ci95Low": -0.0006851704205700214,
+        "ci95High": 0.016185775880280622
+      },
+      "cancelLatencyP95Ms": 4.6,
+      "cancellation": {
+        "scope": "worker-exit-sample",
+        "gateMetric": "workerReportedMs p95 (owner-approved, PR #631)",
+        "gateP95Ms": 4.6,
+        "pollObservedP95Ms": 29.4,
+        "pollObservedRole": "conservative upper bound (includes post-release status-poll observation delay)",
+        "observationGapMs": {
+          "min": 14.6,
+          "p50": 16.5,
+          "max": 27.5
+        },
+        "definition": "Poll-observed main-thread time from superseding request to the worker reporting the armed token exited aborted with job-scratch cpu == 0 (conservative); workerReportedMs is producerExitedAtMs minus request epoch.",
+        "trials": 10,
+        "armed": 10,
+        "confirmed": 10,
+        "samplesMs": [
+          25.1,
+          18,
+          19.9,
+          17.8,
+          26.6,
+          20.5,
+          27.6,
+          29.4,
+          18.5,
+          22.6
+        ],
+        "workerReportedMs": [
+          3.4,
+          3.4,
+          4.6,
+          3.2,
+          3.3,
+          4,
+          3.5,
+          1.9,
+          3.5,
+          3.3
+        ],
+        "workerReportedP95Ms": 4.6,
+        "armedScratchCpuBytes": [
+          688128,
+          688128,
+          688128,
+          688128,
+          688128,
+          688128,
+          688128,
+          688128,
+          688128,
+          688128
+        ],
+        "abortedTokenIds": [
+          669,
+          1243,
+          1853,
+          2494,
+          3114,
+          3735,
+          4355,
+          4971,
+          5588,
+          6214
+        ],
+        "unconfirmed": []
+      },
+      "cancelTrials": [
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 669,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 25.100000143051147,
+          "workerReportedMs": 3.39990234375,
+          "stopObservedMs": 3.2998046875,
+          "exitSerial": 3
+        },
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 1243,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 18,
+          "workerReportedMs": 3.39990234375,
+          "stopObservedMs": 3.39990234375,
+          "exitSerial": 4
+        },
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 1853,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 19.899999856948853,
+          "workerReportedMs": 4.599853515625,
+          "stopObservedMs": 4.599853515625,
+          "exitSerial": 5
+        },
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 2494,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 17.799999952316284,
+          "workerReportedMs": 3.19970703125,
+          "stopObservedMs": 3.19970703125,
+          "exitSerial": 6
+        },
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 3114,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 26.600000143051147,
+          "workerReportedMs": 3.2998046875,
+          "stopObservedMs": 3.099853515625,
+          "exitSerial": 7
+        },
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 3735,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 20.5,
+          "workerReportedMs": 4,
+          "stopObservedMs": 4,
+          "exitSerial": 8
+        },
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 4355,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 27.600000143051147,
+          "workerReportedMs": 3.5,
+          "stopObservedMs": 3.39990234375,
+          "exitSerial": 9
+        },
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 4971,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 29.399999856948853,
+          "workerReportedMs": 1.89990234375,
+          "stopObservedMs": 1.7998046875,
+          "exitSerial": 10
+        },
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 5588,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 18.5,
+          "workerReportedMs": 3.499755859375,
+          "stopObservedMs": 3.499755859375,
+          "exitSerial": 11
+        },
+        {
+          "armed": true,
+          "confirmed": true,
+          "tokenId": 6214,
+          "armedScratch": {
+            "gpu": 0,
+            "cpu": 688128
+          },
+          "latencyMs": 22.59999990463257,
+          "workerReportedMs": 3.300048828125,
+          "stopObservedMs": 3.300048828125,
+          "exitSerial": 12
+        }
+      ],
+      "longestUnitMs": 35.5,
+      "watchdogBreaches": 20,
+      "hasSliceTelemetry": true,
+      "publishedCount": 1,
+      "wrongEpochDraws": 0,
+      "cameraMotionWorldSamples": 0,
+      "navigationCausticDisappearances": 0,
+      "auxiliaryMetrics": {
+        "firstValidEditToLightMs": 15587,
+        "settledRefinementMs": 69220,
+        "initialStageCaustic": {
+          "starts": 1,
+          "published": 1,
+          "withheld": 0,
+          "lastStatus": "published",
+          "lastReason": null,
+          "timingsMs": {
+            "admission": 0,
+            "receivers": 52.39999985694885,
+            "forward": 23031.10000014305,
+            "reconstruction": 31377.299999952316,
+            "studio-readback": 3.5999999046325684,
+            "total": 54465.89999985695
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          }
+        },
+        "settleBreachAttribution": {
+          "traced": true,
+          "traceCategories": [
+            "v8",
+            "devtools.timeline",
+            "disabled-by-default-v8.gc",
+            "blink.user_timing",
+            "__metadata"
+          ],
+          "traceEvents": 696028,
+          "note": "Settle was traced; tracing overhead may perturb slice timings. Raw longestUnitMs/watchdogBreaches are reported unmodified.",
+          "records": [
+            {
+              "serial": 1,
+              "phase": "forward-transport",
+              "elapsedMs": 21.8,
+              "heapDeltaBytes": null,
+              "gcEvents": [
+                "MinorGC",
+                "V8.GCScavenger"
+              ],
+              "gcOverlapMs": 1.241,
+              "attribution": "gc-overlap"
+            },
+            {
+              "serial": 2,
+              "phase": "forward-transport",
+              "elapsedMs": 22.3,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 3,
+              "phase": "forward-transport",
+              "elapsedMs": 25.4,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 4,
+              "phase": "forward-transport",
+              "elapsedMs": 18.4,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 5,
+              "phase": "forward-transport",
+              "elapsedMs": 22.5,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 6,
+              "phase": "forward-transport",
+              "elapsedMs": 28.5,
+              "heapDeltaBytes": null,
+              "gcEvents": [
+                "V8.GCIncrementalMarking",
+                "MajorGC",
+                "V8.GCFinalizeMC"
+              ],
+              "gcOverlapMs": 6.175,
+              "attribution": "gc-overlap"
+            },
+            {
+              "serial": 7,
+              "phase": "raw-field",
+              "elapsedMs": 19.7,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 8,
+              "phase": "raw-field",
+              "elapsedMs": 17.6,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 9,
+              "phase": "raw-field",
+              "elapsedMs": 16.8,
+              "heapDeltaBytes": null,
+              "gcEvents": [
+                "MinorGC",
+                "V8.GCScavenger"
+              ],
+              "gcOverlapMs": 1.065,
+              "attribution": "gc-overlap"
+            },
+            {
+              "serial": 10,
+              "phase": "raw-field",
+              "elapsedMs": 22.2,
+              "heapDeltaBytes": null,
+              "gcEvents": [
+                "MinorGC",
+                "V8.GCScavenger"
+              ],
+              "gcOverlapMs": 0.765,
+              "attribution": "gc-overlap"
+            },
+            {
+              "serial": 11,
+              "phase": "raw-field",
+              "elapsedMs": 24.7,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 12,
+              "phase": "raw-field",
+              "elapsedMs": 22.2,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 13,
+              "phase": "raw-field",
+              "elapsedMs": 22.2,
+              "heapDeltaBytes": null,
+              "gcEvents": [
+                "MinorGC",
+                "V8.GCScavenger"
+              ],
+              "gcOverlapMs": 0.127,
+              "attribution": "gc-overlap"
+            },
+            {
+              "serial": 14,
+              "phase": "raw-field",
+              "elapsedMs": 23.2,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 15,
+              "phase": "raw-field",
+              "elapsedMs": 20.3,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 16,
+              "phase": "raw-field",
+              "elapsedMs": 35.5,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 17,
+              "phase": "raw-field",
+              "elapsedMs": 34.6,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            },
+            {
+              "serial": 18,
+              "phase": "raw-field",
+              "elapsedMs": 18.8,
+              "heapDeltaBytes": null,
+              "gcEvents": [
+                "MinorGC",
+                "V8.GCScavenger"
+              ],
+              "gcOverlapMs": 0.178,
+              "attribution": "gc-overlap"
+            },
+            {
+              "serial": 19,
+              "phase": "raw-field",
+              "elapsedMs": 22,
+              "heapDeltaBytes": null,
+              "gcEvents": [
+                "MinorGC",
+                "V8.GCScavenger"
+              ],
+              "gcOverlapMs": 4.903,
+              "attribution": "gc-overlap"
+            },
+            {
+              "serial": 20,
+              "phase": "raw-field",
+              "elapsedMs": 17.6,
+              "heapDeltaBytes": null,
+              "gcEvents": [],
+              "gcOverlapMs": 0,
+              "attribution": "unattributed"
+            }
+          ],
+          "counts": {
+            "gc-overlap": 7,
+            "heap-drop": 0,
+            "unattributed": 13
+          },
+          "byPhase": {
+            "forward-transport": {
+              "gc-overlap": 2,
+              "heap-drop": 0,
+              "unattributed": 4
+            },
+            "raw-field": {
+              "gc-overlap": 5,
+              "heap-drop": 0,
+              "unattributed": 9
+            }
+          },
+          "workerGcPausesTraced": 27329,
+          "anchorFound": true,
+          "heapObservable": false,
+          "heapNote": "performance.memory is not exposed in DedicatedWorker scope, so worker heap deltas are null and heap-drop cannot be observed; attribution relies on traced worker-thread GC pauses only."
+        }
+      },
+      "workerYieldMicrobench": {
+        "scope": "web-worker-thread",
+        "messageChannelP50Ms": 0,
+        "messageChannelP95Ms": 0,
+        "setTimeoutZeroP50Ms": 5,
+        "setTimeoutZeroP95Ms": 5.1
+      },
+      "trials": [
+        {
+          "pair": 1,
+          "g4Enabled": true,
+          "frameP95Ms": 17.1,
+          "frameMeanMs": 16.317,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 1,
+          "g4Enabled": false,
+          "frameP95Ms": 17.4,
+          "frameMeanMs": 16.275,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 2,
+          "g4Enabled": false,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.412,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 2,
+          "g4Enabled": true,
+          "frameP95Ms": 17.5,
+          "frameMeanMs": 16.5,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 3,
+          "g4Enabled": true,
+          "frameP95Ms": 17.4,
+          "frameMeanMs": 16.354,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 3,
+          "g4Enabled": false,
+          "frameP95Ms": 17,
+          "frameMeanMs": 16.2,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 4,
+          "g4Enabled": false,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.467,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 4,
+          "g4Enabled": true,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.567,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 5,
+          "g4Enabled": true,
+          "frameP95Ms": 17.5,
+          "frameMeanMs": 16.446,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 5,
+          "g4Enabled": false,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.354,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 6,
+          "g4Enabled": false,
+          "frameP95Ms": 16.9,
+          "frameMeanMs": 16.425,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 6,
+          "g4Enabled": true,
+          "frameP95Ms": 17.3,
+          "frameMeanMs": 16.604,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 7,
+          "g4Enabled": true,
+          "frameP95Ms": 17.2,
+          "frameMeanMs": 16.396,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 7,
+          "g4Enabled": false,
+          "frameP95Ms": 17,
+          "frameMeanMs": 16.471,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 8,
+          "g4Enabled": false,
+          "frameP95Ms": 17.1,
+          "frameMeanMs": 16.454,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        },
+        {
+          "pair": 8,
+          "g4Enabled": true,
+          "frameP95Ms": 17.1,
+          "frameMeanMs": 16.458,
+          "stageCaustic": {
+            "starts": 1,
+            "published": 1,
+            "withheld": 0,
+            "generationId": "g4g/3bec1621/world:1:10:0:10/2",
+            "lastStatus": "published",
+            "lastReason": null
+          },
+          "sliceTelemetry": {
+            "longestUnitMs": 35.5,
+            "sliceCount": 13288,
+            "yieldCount": 5889,
+            "watchdogBreaches": 20,
+            "totalWorkMs": 51923.800005197525,
+            "breaches": [
+              {
+                "serial": 1,
+                "phase": "forward-transport",
+                "elapsedMs": 21.799999952316284,
+                "startedAtMs": 1797799889202.7,
+                "endedAtMs": 1797799889224.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 2,
+                "phase": "forward-transport",
+                "elapsedMs": 22.299999952316284,
+                "startedAtMs": 1797799893264.9,
+                "endedAtMs": 1797799893287.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 3,
+                "phase": "forward-transport",
+                "elapsedMs": 25.40000009536743,
+                "startedAtMs": 1797799896635.5,
+                "endedAtMs": 1797799896660.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 4,
+                "phase": "forward-transport",
+                "elapsedMs": 18.399999856948853,
+                "startedAtMs": 1797799900134.0999,
+                "endedAtMs": 1797799900152.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 5,
+                "phase": "forward-transport",
+                "elapsedMs": 22.5,
+                "startedAtMs": 1797799903649.3,
+                "endedAtMs": 1797799903671.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 6,
+                "phase": "forward-transport",
+                "elapsedMs": 28.5,
+                "startedAtMs": 1797799907401.3,
+                "endedAtMs": 1797799907429.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 7,
+                "phase": "raw-field",
+                "elapsedMs": 19.699999809265137,
+                "startedAtMs": 1797799909728.5999,
+                "endedAtMs": 1797799909748.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 8,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799909748.4,
+                "endedAtMs": 1797799909766,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 9,
+                "phase": "raw-field",
+                "elapsedMs": 16.799999952316284,
+                "startedAtMs": 1797799910557.5,
+                "endedAtMs": 1797799910574.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 10,
+                "phase": "raw-field",
+                "elapsedMs": 22.199999809265137,
+                "startedAtMs": 1797799911629.5999,
+                "endedAtMs": 1797799911651.8,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 11,
+                "phase": "raw-field",
+                "elapsedMs": 24.700000047683716,
+                "startedAtMs": 1797799916174.4,
+                "endedAtMs": 1797799916199.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 12,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916350.9,
+                "endedAtMs": 1797799916373.0999,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 13,
+                "phase": "raw-field",
+                "elapsedMs": 22.200000047683716,
+                "startedAtMs": 1797799916388.3,
+                "endedAtMs": 1797799916410.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 14,
+                "phase": "raw-field",
+                "elapsedMs": 23.200000047683716,
+                "startedAtMs": 1797799920676.5,
+                "endedAtMs": 1797799920699.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 15,
+                "phase": "raw-field",
+                "elapsedMs": 20.299999952316284,
+                "startedAtMs": 1797799923798,
+                "endedAtMs": 1797799923818.2,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 16,
+                "phase": "raw-field",
+                "elapsedMs": 35.5,
+                "startedAtMs": 1797799926510.9,
+                "endedAtMs": 1797799926546.4,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 17,
+                "phase": "raw-field",
+                "elapsedMs": 34.59999990463257,
+                "startedAtMs": 1797799929716.0999,
+                "endedAtMs": 1797799929750.7,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 18,
+                "phase": "raw-field",
+                "elapsedMs": 18.799999952316284,
+                "startedAtMs": 1797799932774.0999,
+                "endedAtMs": 1797799932792.9,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 19,
+                "phase": "raw-field",
+                "elapsedMs": 22,
+                "startedAtMs": 1797799935979.3,
+                "endedAtMs": 1797799936001.3,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              },
+              {
+                "serial": 20,
+                "phase": "raw-field",
+                "elapsedMs": 17.59999990463257,
+                "startedAtMs": 1797799939191.9,
+                "endedAtMs": 1797799939209.5,
+                "heapUsedBeforeBytes": null,
+                "heapUsedAfterBytes": null
+              }
+            ]
+          },
+          "cameraMotionWorldSamples": 0,
+          "wrongEpochDraws": 0,
+          "causticHeldDuringOrbit": true,
+          "g3PassMs": null
+        }
+      ],
+      "targets": {
+        "g4ActivePublished": true,
+        "frameP95RelCIUpperLe10Pct": true,
+        "cancelP95Le50Ms": true,
+        "cancelArmedTrialsAllConfirmed": true,
+        "sliceTelemetryPresent": true,
+        "longestUnitLe16Ms": false,
+        "zeroWatchdogBreaches": false,
+        "zeroWrongEpochDraws": true,
+        "zeroCameraMotionWorldSamples": true,
+        "zeroNavigationCausticDisappearances": true
+      }
+    }
+  },
+  "sabDisposition": {
+    "cancellationMechanism": "message-channel-abort",
+    "maxCancelP95Ms": 4.6,
+    "targetMs": 50,
+    "coopCoepRequired": false,
+    "rationale": "Worker-reported request-to-scratch-release cancellation p95 is under the 50 ms target on physical M2; SharedArrayBuffer and COOP/COEP headers are not required. Main-thread poll-observed p95 is reported per backend as a conservative upper bound."
+  },
+  "parameterSelections": {
+    "navigationCooldownCandidatesMs": [
+      100,
+      150,
+      200
+    ],
+    "selectedNavigationCooldownMs": 150,
+    "uploadBatchCandidatesMiB": [
+      2,
+      4,
+      8
+    ],
+    "selectedUploadBatchMiB": 4
+  },
+  "allPassed": false
+}

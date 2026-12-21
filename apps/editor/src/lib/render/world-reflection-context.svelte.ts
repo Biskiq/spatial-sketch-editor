@@ -223,6 +223,8 @@ export function provideWorldReflections(
 			registrations.map(({ incompleteGeometry }) => incompleteGeometry?.()).find(Boolean) ??
 			(registrations.length === 0 ? 'roots-not-registered' : null),
 		opticalCoordinator,
+		undefined,
+		rendererState?.opticalCapacity,
 	);
 	opticalQueriesRef = opticalQueries;
 	let skylightIllumination = $state.raw<IlluminationField | null>(null);
@@ -1479,6 +1481,8 @@ export function provideWorldReflections(
 				if (!enabled) lastG3Pass = null;
 				return { capturePasses };
 			},
+			/** Worker-side `produceCaustic` lifecycle and `job-scratch` residency (WS5 qualification). */
+			causticWorkerStatus: () => opticalQueries.causticWorkerStatus(),
 			setCausticEnabled(enabled: boolean): unknown {
 				causticQualificationEnabled = enabled;
 				invalidate();
