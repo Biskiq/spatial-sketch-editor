@@ -24,7 +24,9 @@ step is never excused by default.
 The `api` and `nightly` jobs pull Postgres from
 `ghcr.io/biskiq/spatial-sketch-editor/postgres` by digest, signed in with the job's own
 `GITHUB_TOKEN` (`packages: read`). The upstream registry is contacted only when a new digest is
-mirrored.
+mirrored. Before this, an anonymous ECR Public pull was rate-limited and failed PR #639's merge group
+([run 50894661000](https://github.com/Biskiq/spatial-sketch-editor/actions/runs/50894661000)) before
+any test ran.
 
 [`image-mirrors.json`](../tools/ci/image-mirrors.json) declares the digest and its upstreams.
 [`mirror-images.mjs`](../tools/ci/mirror-images.mjs) copies the whole upstream index with digests
@@ -54,6 +56,17 @@ preserved, then reads it back and checks its hash.
 Postgres does not update itself: review the digest when a 16.x minor or security release ships.
 Keep old package versions while any open branch still names their digest.
 
+### Owner settings
+
+No owner action is required: the workflow token created the package and can read it. The package is
+private, which has two consequences an organization owner can change in the package settings:
+
+- Pulling it outside Actions needs a token with `read:packages`.
+- A pull request from a fork has not been tested against it. If one cannot pull, make the package
+  public; its content is the public upstream image.
+
+The repository must keep write access under **Manage Actions access**, or mirroring fails at the push.
+
 To repair a deleted or damaged mirror, run **Mirror CI images** from the Actions tab.
 
 ## Remaining external dependencies
@@ -69,13 +82,14 @@ To repair a deleted or damaged mirror, run **Mirror CI images** from the Actions
 
 Limits that follow from GitHub's design:
 
-- Merge-group and pull-request runs can read only their own caches and those of `main`. `nightly` is
-  the only job that fills `main`'s caches, so runs that change the lockfile download packages until
-  the next nightly passes.
+- Merge-group and pull-request runs can read only their own caches and those of `main`. Only
+  runs on `main` fill those (`nightly`, or a manual dispatch), so after a lockfile change merge groups
+  download packages until the next nightly passes.
 - Node is `22`, resolved from the runner image without a download. An exact version would add a
   network dependency whenever the runner image moved past it.
 - Actions are pinned to commits, so they no longer update by themselves. To update one, change the
-  commit and its version comment together.
+  commit and its version comment together. The pinned v4 actions target Node 20, which GitHub reports
+  as deprecated and already runs on Node 24.
 - Hosted runner speed varies; see the
   [merge-queue reliability record](./qa/ci-merge-queue-reliability/README.md).
 
