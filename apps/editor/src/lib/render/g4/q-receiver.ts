@@ -77,6 +77,10 @@ export type CausticQProvider = {
 
 const PI = Math.PI;
 const DEFAULT_PLANE_TOLERANCE = 1e-4;
+/** Absorbs zero-mean subtraction roundoff in qualified readback (for example
+ * `total − firstResponse` for a patch with no return); the tolerance scales
+ * with the cancelling magnitude and the certified D1 solve bound. */
+const READBACK_ROUNDOFF = 1e-9;
 
 function fail(
 	status: 'invalid' | 'unavailable' | 'withheld',
@@ -750,14 +754,40 @@ function queryCausticQAtHitWithIndex(
 			'q-patch-missing',
 			'Caustic readback has no entry for the hitting patch.',
 		);
+	const channels = causticPatches.bounce.length;
+	const ordinaryExitance = readback.ordinary?.patches?.exitance;
+	const combinedExitance = readback.combined?.patches?.exitance;
+	const hasExitanceScale =
+		ordinaryExitance?.length === channels && combinedExitance?.length === channels;
+	const firstResponse = causticPatches.firstResponse;
+	const hasFirstResponse = firstResponse?.length === channels;
+	const certificate = readback.provenance?.d1Certificate;
+	const solverBound =
+		certificate?.kind === 'd1-physical' &&
+		Number.isFinite(certificate.bound) &&
+		certificate.bound > 0
+			? certificate.bound
+			: 0;
+	const bounceExitance: [number, number, number] = [0, 0, 0];
 	for (let offset = 0; offset < 3; offset++) {
-		const value = causticPatches.bounce[patchIndex * 3 + offset]!;
-		if (!Number.isFinite(value) || value < 0)
+		const channel = patchIndex * 3 + offset;
+		const value = causticPatches.bounce[channel]!;
+		const exitanceScale = hasExitanceScale
+			? Math.max(Math.abs(ordinaryExitance[channel]!), Math.abs(combinedExitance[channel]!))
+			: 0;
+		const bounceScale = Math.max(
+			exitanceScale,
+			Math.abs(causticPatches.total?.[channel] ?? 0),
+			hasFirstResponse ? Math.abs(firstResponse[channel]!) : 0,
+		);
+		const tolerance = READBACK_ROUNDOFF * Math.max(1, bounceScale) + 2 * solverBound;
+		if (!Number.isFinite(value) || value < -tolerance)
 			return fail(
 				'withheld',
 				'invalid-caustic-bounce',
 				'Caustic patch bounce readback is negative or non-finite.',
 			);
+		bounceExitance[offset] = Math.max(0, value);
 	}
 	const fieldCell = field.cells[cell.cellId];
 	if (!fieldCell || !hasValidRgb(fieldCell.combinedValues))
@@ -806,11 +836,6 @@ function queryCausticQAtHitWithIndex(
 		rho[0] * fieldCell.combinedValues[0],
 		rho[1] * fieldCell.combinedValues[1],
 		rho[2] * fieldCell.combinedValues[2],
-	];
-	const bounceExitance: [number, number, number] = [
-		causticPatches.bounce[patchIndex * 3]!,
-		causticPatches.bounce[patchIndex * 3 + 1]!,
-		causticPatches.bounce[patchIndex * 3 + 2]!,
 	];
 	const totalExitance: [number, number, number] = [
 		localExitance[0] + bounceExitance[0],

@@ -100,8 +100,11 @@ Applied here:
   exitance/total/firstResponse for `bounce`, and the certified bound comes from a `d1-physical`
   certificate. A fixed `1e-9` absolute tolerance rejected the mounted qualified fine readback,
   whose cancellation left small negative channels (worst `-0.40339` at exitance scale ~53,000,
-  D1 residual 37.2, bound 72.5, contraction 0.354). Packed values are clamped to zero; a
-  genuinely negative term beyond the scaled bound is still rejected.
+  D1 residual 37.2, bound 72.5, contraction 0.354). The Q provider that decides G3 receiver
+  ownership uses the same scaled-bound tolerance for qualified patch bounce and clamps an
+  admitted negative to zero, so cancellation noise does not drop a floor patch from G3
+  ownership; a genuinely negative term beyond the scaled bound is still rejected. Packed
+  navigation values are also clamped to zero after validation.
 - **Post-audit and post-review corrections.**
   - `skylight/participants.ts` skips `mesh.userData.g3Overlay === true`. The renderer-owned G3
     overlay is not scene radiance: admitting it changed capture/shading visibility and coverage
@@ -114,7 +117,11 @@ Applied here:
     zeroing, oversize rejection and internal-retire notifications.
   - Receiver-side invalidation (new display/sky, detach, forget, dispose) notifies the navigation
     controller, which drops its stale installed identity and status identity fields and re-requests
-    on the next observe. The navigation client seam now requires `residencyKey()`.
+    on the next observe. The navigation client seam now requires `residencyKey()`. Focused tests
+    cover G3 overlay exclusion and scaled/bounded readback tolerance.
+  - `q-receiver.ts` applies the same scaled cancellation tolerance and certified D1 bound to the
+    patch bounce it returns for G3 ownership, clamping admissible negatives to zero; a focused
+    Stage 3b test covers bounded acceptance and rejection beyond the scaled bound.
   - A transiently unavailable D1 display now answers `superseded` (bounded retry) instead of a
     permanent withheld state; deterministic worker errors stay withheld.
   - Site integration applies the same fog transmittance (`exp(-fogDepth(...))`) as the D1 display
