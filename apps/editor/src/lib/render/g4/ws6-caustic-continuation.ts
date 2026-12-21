@@ -1332,6 +1332,8 @@ async function runProductionSession(
 							let cumulative = 0;
 							let waveRoots = baseDiscoveryRoots;
 							let scoredRoots = 0;
+							let weightSum = 0;
+							let weightSquares = 0;
 							while (waveRoots > 0) {
 								const wave = waveSerial++;
 								const discoveryPlan = planPilotForSource(
@@ -1358,7 +1360,26 @@ async function runProductionSession(
 									const traced = traceForwardRoot(transport, 'r0', ordinal, discoveryBinding);
 									const launch = traced.launchTrace;
 									const hit = launch !== undefined && launch.target >= 0;
-									if (hit && (traced.closedRoot?.deposits.length ?? 0) > 0) scoredRoots += 1;
+									const closed = traced.closedRoot;
+									let rootWeight = 0;
+									if (hit && closed) {
+										for (const deposit of closed.deposits) {
+											if (deposit.payload.kind === 'rgb-control') {
+												rootWeight +=
+													Math.abs(deposit.payload.linearRgb[0]) +
+													Math.abs(deposit.payload.linearRgb[1]) +
+													Math.abs(deposit.payload.linearRgb[2]);
+											} else {
+												for (const lane of deposit.payload.lanes)
+													rootWeight += Math.abs(lane.extensiveWeight);
+											}
+										}
+										if (Number.isFinite(rootWeight) && rootWeight > 0) {
+											scoredRoots += 1;
+											weightSum += rootWeight;
+											weightSquares += rootWeight * rootWeight;
+										} else rootWeight = 0;
+									}
 									records.push({
 										wave,
 										ordinal,
@@ -1380,7 +1401,14 @@ async function runProductionSession(
 									break;
 								}
 								cumulative += waveRoots;
-								if (!productionScale || scoredRoots >= 64 || cumulative >= maxDiscoveryRoots) break;
+								const rootEss =
+									weightSquares > 0 ? (weightSum * weightSum) / weightSquares : 0;
+								if (!productionScale || (scoredRoots >= 64 && rootEss >= 64) || cumulative >= maxDiscoveryRoots) {
+									if (productionScale && (scoredRoots < 64 || rootEss < 64)) {
+										labels.add('ws6-discovery-low-evidence');
+									}
+									break;
+								}
 								const remaining = maxDiscoveryRoots - cumulative;
 								waveRoots = Math.min(cumulative, remaining);
 							}

@@ -24,6 +24,7 @@ import {
 	type Ws6AllocationReply,
 	type Ws6MilestoneReply,
 	type Ws6MilestoneRequest,
+	ws6PublishedReplyFlags,
 } from '../g4/ws6-delivery';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
 import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
@@ -999,6 +1000,7 @@ export function createSceneHost(
 							reply = withheldMilestoneReply(request, plan, installed.outcome.reason, detail);
 						} else {
 							const published = installed.published;
+							const progressFlags = ws6PublishedReplyFlags(outcome.report);
 							reply = {
 								contract: WS6_MILESTONE_REPLY_CONTRACT,
 								continuationId: request.continuationId,
@@ -1013,6 +1015,7 @@ export function createSceneHost(
 								sealedRanges,
 								sealedBySource,
 								outcome: 'publication',
+								...(progressFlags ? { flags: progressFlags } : {}),
 								candidate: published,
 							};
 							deliveredGenerationId = published.generation.generationId;

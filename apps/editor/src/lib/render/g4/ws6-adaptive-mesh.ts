@@ -36,6 +36,8 @@ export type Ws6ReceiverObservation = {
 	/** Nonnegative ranking scalar for this root's deposit in this cell. */
 	readonly weight: number;
 	readonly rootId: string;
+	/** Optional first-caster attribution used by validation diagnostics. */
+	readonly casterId?: string;
 };
 
 export type Ws6DiscoveryStream = {
@@ -43,6 +45,8 @@ export type Ws6DiscoveryStream = {
 	readonly roots: number;
 	readonly a: readonly Ws6ReceiverObservation[];
 	readonly b: readonly Ws6ReceiverObservation[];
+	/** Casters proved during discovery; a validation caster outside this set is newly found. */
+	readonly knownCasters?: readonly string[];
 };
 
 export type Ws6AdaptivePartitionResult =
@@ -445,13 +449,51 @@ export function selectWs6AdaptivePartition(input: {
 export type Ws6ValidationEvaluation =
 	| {
 			readonly ok: true;
-			/** A strong independent-half validation vote requests an unresolved split. */
+			/** A strong vote, low evidence or new caster on validation requests one fresh design. */
 			readonly requiresRetry: boolean;
 			readonly limited: boolean;
 			readonly labels: readonly string[];
 			readonly votes: readonly DiscoveryVote[];
+			readonly deficiencies: readonly string[];
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
+
+const VALIDATION_MINIMUM_EVIDENCE = 64;
+
+function validationHalfEvidence(observations: readonly Ws6ReceiverObservation[]): {
+	readonly distinctRoots: number;
+	readonly ess: number;
+	readonly casters: readonly string[];
+} {
+	const roots = new Set<string>();
+	const casters = new Set<string>();
+	let sum = 0;
+	let sumSquares = 0;
+	for (const observation of observations) {
+		if (
+			!observation ||
+			!Number.isFinite(observation.weight) ||
+			!(observation.weight > 0) ||
+			typeof observation.rootId !== 'string' ||
+			observation.rootId.length === 0
+		)
+			continue;
+		roots.add(observation.rootId);
+		sum += observation.weight;
+		sumSquares += observation.weight * observation.weight;
+		if (typeof observation.casterId === 'string' && observation.casterId.length > 0)
+			casters.add(observation.casterId);
+	}
+	return {
+		distinctRoots: roots.size,
+		ess: sumSquares > 0 ? (sum * sum) / sumSquares : 0,
+		casters: [...casters].sort(compareCodeUnits),
+	};
+}
+
+function streamEvidenceActive(stream: Ws6DiscoveryStream): boolean {
+	return stream.a.length + stream.b.length > 0;
+}
 
 /**
  * Evaluate an independent validation block on the selected mesh. The block
@@ -475,7 +517,27 @@ export function evaluateWs6ValidationBlock(input: {
 	});
 	if (!selection.ok)
 		return { ok: false, reason: selection.reason, message: selection.message };
-	const requiresRetry = selection.refined;
+	const deficiencies: string[] = [];
+	if (selection.refined) deficiencies.push('unresolved-split');
+	for (const stream of input.streams) {
+		if (!stream || typeof stream.sourceId !== 'string') continue;
+		const known = new Set(stream.knownCasters ?? []);
+		for (const half of ['a', 'b'] as const) {
+			const evidence = validationHalfEvidence(stream[half]);
+			if (
+				streamEvidenceActive(stream) &&
+				(evidence.distinctRoots < VALIDATION_MINIMUM_EVIDENCE ||
+					evidence.ess < VALIDATION_MINIMUM_EVIDENCE - 1e-9)
+			)
+				deficiencies.push(`low-evidence:${stream.sourceId}:${half}`);
+			for (const caster of evidence.casters) {
+				if (stream.knownCasters !== undefined && !known.has(caster))
+					deficiencies.push(`new-caster:${stream.sourceId}:${caster}`);
+			}
+		}
+	}
+	deficiencies.sort(compareCodeUnits);
+	const requiresRetry = deficiencies.length > 0;
 	const limited = selection.labels.includes('ws6-adaptive-limited');
 	const labels = ['ws6-adaptive-validation'];
 	labels.push(
@@ -483,6 +545,10 @@ export function evaluateWs6ValidationBlock(input: {
 			? 'ws6-adaptive-validation-unresolved'
 			: 'ws6-adaptive-validation-clear',
 	);
+	if (deficiencies.some((entry) => entry.startsWith('low-evidence:')))
+		labels.push('ws6-adaptive-validation-low-evidence');
+	if (deficiencies.some((entry) => entry.startsWith('new-caster:')))
+		labels.push('ws6-adaptive-validation-new-caster');
 	if (limited) labels.push('ws6-adaptive-validation-limited');
 	return {
 		ok: true,
@@ -490,6 +556,7 @@ export function evaluateWs6ValidationBlock(input: {
 		limited,
 		labels: Object.freeze(labels),
 		votes: selection.votes,
+		deficiencies: Object.freeze(deficiencies),
 	};
 }
 

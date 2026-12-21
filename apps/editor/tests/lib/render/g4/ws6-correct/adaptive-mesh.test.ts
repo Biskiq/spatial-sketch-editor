@@ -8,6 +8,7 @@ import {
 	type Ws6ReceiverObservation,
 } from '$lib/render/g4/ws6-adaptive-mesh';
 import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import { ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
 import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
@@ -216,6 +217,38 @@ describe('WS6 adaptive transport mesh selection', () => {
 			expect(clear.requiresRetry).toBe(false);
 			expect(clear.labels).toContain('ws6-adaptive-validation-clear');
 		}
+		const lowEvidence = evaluateWs6ValidationBlock({
+			mesh,
+			streams: [
+				{ sourceId: 'sun', roots: 128, a: stream('base', [0.25, 0.25], 8), b: [] },
+			],
+		});
+		expect(lowEvidence.ok).toBe(true);
+		if (lowEvidence.ok) {
+			expect(lowEvidence.requiresRetry).toBe(true);
+			expect(lowEvidence.labels).toContain('ws6-adaptive-validation-low-evidence');
+			expect(lowEvidence.deficiencies).toContain('low-evidence:sun:a');
+		}
+		const newCaster = evaluateWs6ValidationBlock({
+			mesh,
+			streams: [
+				{
+					sourceId: 'sun',
+					roots: 128,
+					a: stream('base', [0.25, 0.25], 96).map((entry) => ({
+						...entry,
+						casterId: 'new-mirror',
+					})),
+					b: stream('base', [0.25, 0.25], 96),
+					knownCasters: ['known-mirror'],
+				},
+			],
+		});
+		expect(newCaster.ok).toBe(true);
+		if (newCaster.ok) {
+			expect(newCaster.requiresRetry).toBe(true);
+			expect(newCaster.labels).toContain('ws6-adaptive-validation-new-caster');
+		}
 		const limited = evaluateWs6ValidationBlock({
 			mesh,
 			streams: validationStreams,
@@ -226,7 +259,40 @@ describe('WS6 adaptive transport mesh selection', () => {
 			expect(limited.limited).toBe(true);
 			expect(limited.labels).toContain('ws6-adaptive-validation-limited');
 		}
-	});
+		const progressFlags = ws6PublishedReplyFlags({
+			labels: [
+				'ws6-adaptive-validation-limited',
+				'ws6-support-split-closure-at-depth-limit',
+				'ws6-sparse-pilot-view',
+			],
+			variability: {
+				perSource: { sun: { flux: 100, standardError: 4 } },
+			} as never,
+			allocation: {
+				sources: [
+					{
+						sourceId: 'sun',
+						sparse: false,
+						unresolvedFlags: ['sparse-objective:shape'],
+					},
+				],
+			} as never,
+		});
+		expect(progressFlags).toMatchObject({
+			unresolvedDiscovery: true,
+			unqualifiedCoverage: true,
+			unboundedTails: true,
+			missingSampledStrata: true,
+		});
+		expect(progressFlags?.terminalLinearSeChecks).toEqual([
+			{
+				objectiveId: 'terminal-chart-flux',
+				sourceId: 'sun',
+				se: 4,
+				target: 3,
+			},
+		]);
+	}, 20_000);
 
 	it('respects the live-cell cap and reports a limited adaptive decision', () => {
 		const mesh = squareMesh();

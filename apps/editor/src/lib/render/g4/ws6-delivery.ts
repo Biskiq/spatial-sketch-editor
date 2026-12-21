@@ -8,7 +8,7 @@
  * replies never install, and the progress label (`first`/`refining`/`settled`/
  * `limited`) is derived only from whatever the transaction actually accepted.
  */
-import type { CausticAllocationReport, CausticOutcome } from './caustic-producer';
+import type { CausticAllocationReport, CausticOutcome, CausticReport } from './caustic-producer';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import {
 	evaluateWs6Progress,
@@ -18,6 +18,7 @@ import {
 	type Ws6Progress,
 	type Ws6ProgressInput,
 	type Ws6ProgressState,
+	type Ws6TerminalLinearSeCheck,
 } from './ws6-allocation';
 
 export const WS6_MILESTONE_REQUEST_CONTRACT = 'g4-ws6-milestone-request/v1' as const;
@@ -260,6 +261,77 @@ function positiveRoots(progress: Ws6Progress): boolean {
  * accepted by `evaluateWs6Progress`. Shared by the delivery transaction and
  * the progressive receiver session.
  */
+/**
+ * Derive terminal progress flags from a published production report. These
+ * flags only classify the final barrier; they never add samples or change the
+ * frozen work target.
+ */
+export function ws6PublishedReplyFlags(
+	report: Pick<CausticReport, 'labels' | 'variability' | 'allocation'>,
+): Ws6MilestoneReplyFlags | undefined {
+	const labels = new Set(report.labels);
+	const supportDiagnostics = report.labels.filter(
+		(label) => label.startsWith('ws6-support-') && label !== 'ws6-support-index',
+	);
+	const unresolvedDiscovery =
+		labels.has('ws6-discovery-low-evidence') ||
+		labels.has('ws6-adaptive-limited') ||
+		labels.has('ws6-adaptive-validation-limited') ||
+		labels.has('ws6-adaptive-retry-exhausted');
+	const unqualifiedCoverage = supportDiagnostics.length > 0;
+	const unboundedTails = supportDiagnostics.some(
+		(label) =>
+			label.includes('depth-limit') ||
+			label.includes('nonterminating') ||
+			label.includes('restriction'),
+	);
+	const allocationSources = report.allocation?.sources ?? [];
+	const missingSampledStrata =
+		labels.has('ws6-sparse-pilot-view') ||
+		allocationSources.some(
+			(source) =>
+				source.sparse ||
+				source.unresolvedFlags.some(
+					(flag) =>
+						flag === 'sparse-caster-support' ||
+						flag === 'wholly-unobserved-active-support' ||
+						flag.startsWith('sparse-objective:') ||
+						flag.startsWith('zero-denominator:'),
+				),
+		);
+	const terminalLinearSeChecks: Ws6TerminalLinearSeCheck[] = [];
+	const variability = report.variability;
+	if (variability) {
+		const entries = Object.entries(variability.perSource).sort(([a], [b]) =>
+			compareCodeUnits(a, b),
+		);
+		for (const [sourceId, entry] of entries) {
+			if (
+				!entry ||
+				!Number.isFinite(entry.flux) ||
+				entry.flux === 0 ||
+				!Number.isFinite(entry.standardError) ||
+				entry.standardError < 0
+			)
+				continue;
+			terminalLinearSeChecks.push({
+				objectiveId: 'terminal-chart-flux',
+				sourceId,
+				se: entry.standardError,
+				target: 0.03 * Math.abs(entry.flux),
+			});
+		}
+	}
+	const flags: Ws6MilestoneReplyFlags = {
+		...(unresolvedDiscovery ? { unresolvedDiscovery: true } : {}),
+		...(unqualifiedCoverage ? { unqualifiedCoverage: true } : {}),
+		...(missingSampledStrata ? { missingSampledStrata: true } : {}),
+		...(unboundedTails ? { unboundedTails: true } : {}),
+		...(terminalLinearSeChecks.length > 0 ? { terminalLinearSeChecks } : {}),
+	};
+	return Object.keys(flags).length > 0 ? flags : undefined;
+}
+
 export function ws6ProgressFlagFields(flags: Ws6MilestoneReplyFlags): Partial<Ws6ProgressInput> {
 	return {
 		...(flags.pilotRootsBySource ? { pilotRootsBySource: flags.pilotRootsBySource } : {}),
