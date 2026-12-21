@@ -125,6 +125,105 @@ Material deviations / remaining obligations:
 - The design-level claim that the corrected pipeline resolves the 16 ms
   watchdog is unverified in production.
 
+## Integration-readiness record
+
+Checkpoint `453bd98d8` on `codex/ws6-correct-pipeline` (draft PR #637; do not
+merge or enqueue). Independent WS6 implementation is complete through the
+contracts below; further work requires WS1 and/or WS8 reconciliation.
+
+**Completed and verified contracts.**
+- Slice 1 ordered-prefix accumulation is the production default with canonical
+  256-root commit blocks, deterministic `replayOrderedBlock`, and conservative
+  ordered-prefix byte sizing; `ordered-prefix.test.ts` (9 tests).
+- Slice 2 spatial support, blind A/B discovery, canonical pilot seed registry,
+  validation-block per-root variance, cost-ranked split priorities with 1/8
+  source/caster/remote-component reservation and byte/work budgets, persistent
+  weak-bit retention/coarsening across unchanged-support geometry-cache reuse,
+  and region-level validation variance objectives (chart components, base
+  tiles, D1 patches, voted interiors, optional display footprints; local 1%
+  chart scale floor; voted-interior shape leaf variances and peak objective);
+  `spatial-support.test.ts` (28 tests), `production-support.test.ts` (7),
+  `adaptive-mesh.test.ts` (8 tests; validation case includes region assertions).
+- Slice 3 production guiding/discovery: analytic caster guide, scheduled blind
+  discovery waves, receiver guide freezing, first-caster occurrence attribution,
+  per-caster ESS evidence and new/unproved-caster validation deficiencies;
+  `launch-guide.test.ts` (27), `guided-forward-integration.test.ts` (5), plus
+  focused transport/guide diagnostics.
+- Slice 4/5 production kernel: validation pilot allocation across flux, shape,
+  peak and region objectives, sparse screen, canonical plan freezing, independent
+  validation block with one fresh-design retry, direct/allocate/continuation
+  sessions, ordered-prefix store, cumulative sealed ranges, WS4b relight
+  retention and gain-only reuse, and controller/scene-host lifecycle/capacity
+  accounting; `reconstruction-allocation.test.ts` (21),
+  `producer-ws6.test.ts` (6), `producer-continuation.test.ts` (7),
+  `delivery.test.ts` (15), `continuation-delivery.test.ts` (14; real two-
+  milestone 65,536-root integration passed in 59.99 s after region wiring).
+- Focused verification also passed filtered TypeScript checks with zero
+  diagnostics in touched WS6 files, `stage-2c-replay-statistics.test.ts` (6
+  tests in 22 ms), `forward-transport-physics.test.ts -t 'A9 & C11'` (1 test in
+  0.13 s), and `producer-continuation.test.ts -t 'retains a continuation final
+  seal'` (1 test in 1.6 s). The earlier full sequential run (136 tests across 10
+  files) predates later adaptive changes and is preserved as historical
+  evidence, not regenerated.
+
+**Remaining WS1 dependencies (draft PR #632 not accepted/merged).**
+- Do not bind `ws6-caustic-continuation.ts` or receiver guiding to changing WS1
+  production transport. Defer final receiver-guiding integration,
+  transport-dependent cost calibration, adaptive convergence measurements,
+  transport-dependent reference evidence and mounted production qualification
+  against superseded transport.
+- After #632 merges, reconcile explicitly with corrected rough-glass energy
+  deposits, shadow-off double-count ownership, view-ray scattering, flat-caster
+  sky guiding and shared assembly attenuation. Invalidate affected pilot/guide/
+  realization/calibration records and rerun affected verification through QEI.
+- Diagnostic transport-dependent tests already run are not final qualification.
+
+**Remaining WS8 dependencies (parked checkpoint `c23c99a86`, branch
+`feat/g4-stage-6b-ws8-spectral`).**
+- WS8 canonical spectral contract, `production-u-store.ts`,
+  `receiver-families.ts` and explicit-U production transport are not present on
+  this WS6 branch; the WS6 kernel remains RGB-control (`CAUSTIC_BASIS`) and its
+  report/controller options do not yet thread spectral/U fields.
+- Reconcile one shared producer/storage/realization/retention seam: canonical
+  spectral basis/sampling/contract plans, D=3 signed store/covariance/field
+  sizing, `spectralDualMap`/`channelSignedness`, `spectralFirst` RHS, U collector
+  on all forward and ordered-prefix replay paths, U store identity/bytes/store
+  labels, U-active gain relight refusal/rebuild, relight key spectral identity,
+  and `spectral` controller option into `CausticJob`.
+- `scene-host.ts` WS8 dropped its redundant top-level `spectralFirst` write, so
+  the remaining merge conflicts are option declarations in
+  `caustic-controller.ts`, test options in `stage-6a-worker-harness.ts`, and the
+  real kernel port into `ws6-caustic-continuation.ts`. Do not duplicate a
+  competing WS8 kernel; follow the agreed merge order (WS6 consumes WS8 seam
+  helpers or WS8 ports onto the landed WS6 kernel). Dielectric dispersive
+  production remains blocked on WS1 chord semantics; no speculative dielectric
+  path is added here.
+
+**Evidence requiring invalidation or regeneration after reconciliation.**
+- All transport-dependent discovery/guide/A/B/validation pilot evidence,
+  adaptive mesh calibration, realization/covariance records, capacity/timing
+  measurements and qualification evidence must be invalidated and regenerated
+  wherever WS1 sampling distributions or WS8 spectral/U kernels change the
+  production sampling law. Preserve independent numerical/statistical contract
+  tests and the isolated design experiments reproduced above; do not relabel
+  older captures as current qualification.
+- Region objective wiring currently leaves fixed display-footprint inputs
+  unset because the continuation job has no view-independent world footprint
+  input, and voted-interior peak variance uses pilot domain density fallback;
+  supply those inputs/validation peak variances before claiming full region
+  objective closure.
+
+**Remaining qualification obligations.**
+- Shared QEI infrastructure owns qualification; coordinate exclusive M2 access
+  and do not create a competing runner. Final combined programme qualification
+  remains WS7.
+- Still pending: mounted WebGPU-exclusive spatial accuracy (S3-S5 controls),
+  statistical confidence/conditional-se and terminal linear-SE checks, capacity,
+  cancellation, responsiveness and 16 ms watchdog requirements, development
+  resource-value curve, independent acceptance, and final integrated WS7 rows.
+  No M2, hardware, browser, timing, capacity-calibration or integrated
+  acceptance is claimed from CPU/focused checks.
+
 ## Reproduce the design evidence
 
 From repository root on Node 26.7.0, run in order. The scripts consume the checked-in
