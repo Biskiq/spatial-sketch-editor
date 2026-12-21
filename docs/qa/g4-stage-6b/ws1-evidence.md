@@ -1,16 +1,19 @@
 # G4 Stage 6b · WS1 dielectric partition evidence
 
 **Status: the WS1 implementation is integrated through commits `b619952b5`, `d5a287dcb` and
-`03fb21623` on draft PR #632. The clean mounted WebGPU qualification at `03fb21623` passes
-222 of 249 gates and fails 27 gates. WS1 is not qualified and does not claim Stage 6b
-closure. Every failed gate is recorded below; no gate, resolution or witness threshold was
-weakened.**
+`03fb21623`, with evidence/closeout commit `1f401bf25`, on draft PR #632. The clean mounted
+WebGPU qualification at `03fb21623` passes 222 of 249 gates and fails 27 gates. WS1 is not
+qualified and does not claim Stage 6b closure. Every failed gate is recorded below; no gate,
+resolution or witness threshold was weakened.**
 
-Branch: `feat/g4-stage-6b-ws1-dielectric-partition`, HEAD `03fb216234694f0b8eab896b9919017003d2eb71`.
-At run time `origin/main` had advanced externally to `b081f59ea` (WS2 #634 and WS4b #635);
-the branch is ahead 3 and behind 30 commits. It was not rebased or merged. All new
-qualification evidence is WebGPU only; earlier WebGL2 measurements in the repository are
-historical and superseded.
+Branch: `feat/g4-stage-6b-ws1-dielectric-partition`. The qualification source commit is
+`03fb21623` (`03fb216234694f0b8eab896b9919017003d2eb71`). The evidence/closeout commit
+`1f401bf25` changes docs and evidence only, not product source; later docs-only correction
+commits do not change the qualification source. `origin/main` is `b081f59ea` (WS2 #634 and
+WS4b #635 advanced it externally); the branch was 3 ahead / 30 behind at run start and 4
+ahead / 30 behind at `1f401bf25`. It was not rebased or merged. All new qualification
+evidence is WebGPU only; earlier WebGL2 measurements in the repository are historical and
+superseded.
 
 ## Commits
 
@@ -18,7 +21,8 @@ historical and superseded.
 | --- | --- |
 | `b619952b5` | Integrate WS1 dielectric transport with the merged WS5 capacity and scheduling mechanisms. |
 | `d5a287dcb` | Reduce mounted G3 settle cost with indexed receiver/eye queries, frozen result data, a replicate cache and caustic sub-timings. |
-| `03fb21623` | Update WS1 dielectric caster readiness and W5/W6a status in `g4/caustic-modes.ts`. |
+| `03fb21623` | Update WS1 dielectric caster readiness and W5/W6a status in `g4/caustic-modes.ts`; qualification source commit. |
+| `1f401bf25` | Record the clean mounted WebGPU evidence, gate results, and Stage 6b docs/register updates. |
 
 ## WS1 scope and disposition
 
@@ -37,7 +41,7 @@ These logs are in `docs/qa/g4-stage-6b/evidence/ws1/`:
 
 | Evidence | Result |
 | --- | --- |
-| `focused-contract-tests.log` | 4 test files, 55/55 tests pass. |
+| `focused-contract-tests.log` | 4 test files, 55/55 tests pass in the committed log (`stage-6b-ws1.test.ts`, `stage-6a-producer.test.ts`, `exhibition.test.ts`, `stage-3a-d1-coupling.test.ts`). The same 4-file command rechecked at closeout passes 56/56 (one test was added by a later implementation commit). |
 | `w5-production-d1.log` | **W5a**: production/D1 F/1.0 lens in a 10:1 diffuse room, 9 receiver values; NRMS 0.968% (0.009683), p95 1.658% (0.01658), flux relative error 0.810% (0.008104). Gates: NRMS ≤5%, p95 ≤10%, flux <1%. **W5b**: 45°–90°–45° TIR prism, open ratio 1.0119, sealed chamber ratio 0 ≤1% gate. |
 | `w6a-closed-box-measurement.log` | Independent closed-box reference: smooth baseline NRMS 1.936%, p95 4.842%, flux 0.011%, total flux 0.011%. Rough sheet at roughness 0.2: production NRMS 2.5007%, p95 5.715%, flux 0.0436%, total flux 0.397%; the reference itself fails the D1 shape gates (NRMS 29.19%, p95 70.51%) and is used through G4. Frosted solid slab at roughness 0.2: NRMS 2.4937%, p95 5.2049%, flux 0.0283%, production total flux 0.405%. Gates: production NRMS ≤3%, p95 ≤10%, flux/total flux ≤1%. |
 | `w6a-sheet-measurement.log` | Historical straight-sheet comparator: rough-sheet NRMS 29.80%, p95 67.52%, flux 0.342%. This record supports routing rough-sheet transmission to G4; it is not the production result. |
@@ -230,9 +234,16 @@ Reproduce from clean tracked source (the runner gates on clean tracked source):
 
 ```sh
 node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs docs/qa/g4-stage-6b/evidence/ws1 webgpu
-cd apps/editor && npx vitest run --mode fast \
+# Focused contract set (4 files, 55 tests; recorded in focused-contract-tests.log)
+./node_modules/.bin/vitest run --config vitest.config.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws1.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6a-producer.test.ts \
+  apps/editor/tests/e2e/g4-stage-6b/exhibition.test.ts \
+  apps/editor/tests/lib/render/g4/stage-3a-d1-coupling.test.ts
+# WS1/W6a witness set (2 files, 26 tests)
+(cd apps/editor && npx vitest run --mode fast \
   tests/lib/render/g4/stage-6b-ws1.test.ts \
-  tests/lib/render/g4/stage-6b-ws1-w6a.test.ts
+  tests/lib/render/g4/stage-6b-ws1-w6a.test.ts)
 npm run check
 npm run check:docs
 npx vitest run --mode arch apps/editor/tests/arch

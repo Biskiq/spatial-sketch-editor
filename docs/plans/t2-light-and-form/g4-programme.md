@@ -2363,8 +2363,11 @@ NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps
 ## Stage 6b WS1 checkpoint record (2026-12-21)
 
 **Implementation.** Stage 6b WS1 (dielectric partition) is integrated on draft PR #632, branch
-`feat/g4-stage-6b-ws1-dielectric-partition`, through commits `b619952b5`, `d5a287dcb` and
-`03fb21623` on `origin/main` `2a13dbac3`. It covers (a) definite retained G4-owned zeros in D1
+`feat/g4-stage-6b-ws1-dielectric-partition`, through implementation commits `b619952b5`,
+`d5a287dcb` and `03fb21623`, plus evidence/closeout commit `1f401bf25` (docs and evidence
+only, no product source; later docs-only corrections do not change the qualification source).
+The qualification source commit is `03fb21623`. It covers
+(a) definite retained G4-owned zeros in D1
 estimators, (b) V1 straight-chord transmission for D1 exchange/display gather, (c) per-caster
 admission, (d) G4 sky emission through casters and change classes, (e) W6a rough-sheet
 measurement and A8 disposition, and (f) G3 withholding/visual work. It reuses the canonical
@@ -2372,9 +2375,14 @@ WS5 capacity and scheduling mechanisms and leaves `OPTICAL_FLOOR_POLICY` unchang
 `provisional-pre-measurement` (`320 MiB CPU / 96 MiB GPU / 384 MiB unified`); the 16 ms
 raw-field watchdog exception remains owned by WS6-correct with integrated verification in WS7.
 `origin/main` advanced externally to `b081f59ea` (WS2 #634, WS4b #635); this branch was not
-rebased or merged and is ahead 3 / behind 30 commits.
+rebased or merged. It was 3 ahead / 30 behind at run start and 4 ahead / 30 behind at the
+evidence commit `1f401bf25`.
 
-- **Independent references and focused tests:** 55/55 test-suite tests pass (4 files). W5a
+- **Independent references and focused tests:** committed focused log records 55/55 contract
+  tests passing (4 files: `stage-6b-ws1`, `stage-6a-producer`, `exhibition`,
+  `stage-3a-d1-coupling`); the same 4-file command rechecked at closeout passes 56/56 (one test
+  added later). The 2-file WS1/W5/W6a witness set passes 26/26 (rechecked after the evidence
+  commit). W5a
   production/D1 F/1.0 lens in a 10:1 diffuse room: NRMS 0.968% (0.009683), p95 1.658%
   (0.01658), flux relative 0.810% (0.008104), under NRMS ≤5%, p95 ≤10%, flux <1%. W5b sealed
   45°–90°–45° TIR chamber ratio 0 ≤1% gate (open ratio 1.0119). W6a closed-box reference:
@@ -2422,8 +2430,15 @@ rebased or merged and is ahead 3 / behind 30 commits.
 
 ```sh
 node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs docs/qa/g4-stage-6b/evidence/ws1 webgpu
+./node_modules/.bin/vitest run --config vitest.config.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws1.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6a-producer.test.ts \
+  apps/editor/tests/e2e/g4-stage-6b/exhibition.test.ts \
+  apps/editor/tests/lib/render/g4/stage-3a-d1-coupling.test.ts
+(cd apps/editor && npx vitest run --mode fast \
+  tests/lib/render/g4/stage-6b-ws1.test.ts \
+  tests/lib/render/g4/stage-6b-ws1-w6a.test.ts)
 npm run check
 npm run check:docs
 npx vitest run --mode arch apps/editor/tests/arch
-cd apps/editor && npx vitest run --mode fast tests/lib/render/g4/stage-6b-ws1.test.ts tests/lib/render/g4/stage-6b-ws1-w6a.test.ts
 ```

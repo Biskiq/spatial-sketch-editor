@@ -866,8 +866,8 @@ and mirrored on main. Phase-timeline admission (`admitTimeline`) reserves before
 cost-aware GreedyDual-Size cache eviction before mutating state and emits structured
 `CapacityRefusal` records on shortfall. `OPTICAL_FLOOR_POLICY` (`status: 'provisional-pre-measurement'`,
 Path B) is verified on the base Apple M2 MacBook (`Mac14,2`, 16 GiB, WebGPU-exclusive per owner
-directive; full §5.4 64 MiB knee sweep awaits WS1 dielectric admission and WS6-correct adaptive
-focus leaves — see [`docs/qa/g4-stage-6b/ws5/README.md`](../../qa/g4-stage-6b/ws5/README.md)):
+directive; full §5.4 64 MiB knee sweep awaits WS1 dielectric qualification closeout and
+WS6-correct adaptive focus leaves — see [`docs/qa/g4-stage-6b/ws5/README.md`](../../qa/g4-stage-6b/ws5/README.md)):
 
 - Verified provisional floor operating point: **320 MiB CPU / 96 MiB GPU / 384 MiB unified**
   (`B_min = 306.8 MiB`, `B_max = 1,200 MiB` at whole-tree `α = 7.04`, `m = 0.25`; historical
