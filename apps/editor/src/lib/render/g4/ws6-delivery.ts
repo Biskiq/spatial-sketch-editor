@@ -8,6 +8,7 @@
  * replies never install, and the progress label (`first`/`refining`/`settled`/
  * `limited`) is derived only from whatever the transaction actually accepted.
  */
+import type { CausticAllocationReport, CausticOutcome } from './caustic-producer';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import {
 	evaluateWs6Progress,
@@ -22,6 +23,23 @@ import {
 export const WS6_MILESTONE_REQUEST_CONTRACT = 'g4-ws6-milestone-request/v1' as const;
 export const WS6_MILESTONE_REPLY_CONTRACT = 'g4-ws6-milestone-reply/v1' as const;
 export const WS6_CONTINUATION_CONTRACT = 'g4-ws6-continuation/v1' as const;
+export const WS6_ALLOCATION_REPLY_CONTRACT = 'g4-ws6-allocation-reply/v1' as const;
+
+/** Reply of the validation-pilot allocation preflight recipe. */
+export type Ws6AllocationReply =
+	| {
+			readonly contract: typeof WS6_ALLOCATION_REPLY_CONTRACT;
+			readonly ok: true;
+			readonly plan: Ws6ProductionPlan;
+			readonly allocation: CausticAllocationReport;
+			readonly guideKey: string | null;
+			readonly labels: readonly string[];
+	  }
+	| {
+			readonly contract: typeof WS6_ALLOCATION_REPLY_CONTRACT;
+			readonly ok: false;
+			readonly outcome: CausticOutcome;
+	  };
 
 export type Ws6MilestoneRequest = {
 	readonly contract: typeof WS6_MILESTONE_REQUEST_CONTRACT;

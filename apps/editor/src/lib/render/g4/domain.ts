@@ -123,7 +123,11 @@ export type SupportResolutionResult =
 				| 'ambiguous-domain'
 				| 'outside-domain-support'
 				| 'unknown-leaf'
-				| 'ineligible-support';
+				| 'ineligible-support'
+				| 'context-mismatch'
+				| 'owner-mismatch'
+				| 'invalid-query'
+				| 'invalid-surface-address';
 			readonly message: string;
 			readonly leafId?: string;
 			readonly coverageStatus?: SupportCoverageStatus;
@@ -164,8 +168,20 @@ export type DomainSupportDiagnostic = {
 
 export type DomainSupportRegistration = {
 	readonly indexes: readonly SupportIndex[];
+	readonly indexByContext: ReadonlyMap<string, readonly SupportIndex[]>;
 	readonly diagnostics: readonly DomainSupportDiagnostic[];
 };
+
+function supportContextKey(
+	domainKey: string,
+	occurrencePath: string,
+	meshRevision: string,
+	side: string,
+	component: string,
+	chartId: string,
+): string {
+	return encodeCanonicalTuple([domainKey, occurrencePath, meshRevision, side, component, chartId]);
+}
 
 export type DomainSupportResolution =
 	| SupportIndexResolution
@@ -371,9 +387,72 @@ export function createAcceptedDomain(
 					message: `Domain ${resolvedDomain} does not exist in partition.`,
 				});
 			}
-			const candidates = leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? [];
 			const u = address.chart.kind === 's1-chart' ? address.chart.u : address.chart.barycentric[0];
 			const v = address.chart.kind === 's1-chart' ? address.chart.v : address.chart.barycentric[1];
+			// WS6 support consumer: when the domain has a support index bound to
+			// this address's chart/occurrence context, resolution is authoritative
+			// from the index. The rectangle scan is only the legacy fallback for
+			// domains without a matching attached index; an index refusal (for
+			// example a point inside the leaf box but outside certified support)
+			// is never widened back to the rectangle.
+			const addressChart = address.chart;
+			if (addressChart.kind === 's1-chart') {
+				const matching =
+					REGISTERED_DOMAIN_SUPPORT.get(handle)?.indexByContext.get(
+						supportContextKey(
+							resolvedDomain,
+							address.occurrencePath,
+							address.meshRevision,
+							address.side,
+							address.component,
+							addressChart.chartId,
+						),
+					) ?? [];
+				if (matching.length > 0) {
+					let lastFailure: SupportResolutionResult | null = null;
+					for (const index of matching) {
+						const resolved = index.resolvePoint({
+							pointChart: [u, v],
+							expectedPartitionGeneration: index.partitionGeneration,
+							domainKey: resolvedDomain,
+							occurrencePath: address.occurrencePath,
+							meshRevision: address.meshRevision,
+							side: address.side,
+							component: address.component,
+						});
+						if (resolved.ok) {
+							const pieceId = resolved.leaf.pieces.find((piece) =>
+								record.leavesById.has(piece.pieceId),
+							)?.pieceId;
+							const leaf =
+								(pieceId ? record.leavesById.get(pieceId) : undefined) ??
+								record.leavesById.get(resolved.leaf.cellId);
+							if (leaf) return buildResolvedLeafResult(leaf, record);
+							lastFailure = freezeContract({
+								ok: false,
+								reason: 'unknown-leaf' as const,
+								leafId: resolved.cellId,
+								message: `Support index resolved a leaf that is not present in partition ${record.partition.partitionGeneration}.`,
+							});
+							continue;
+						}
+						lastFailure = freezeContract({
+							ok: false,
+							reason: resolved.reason,
+							message: resolved.message,
+							...(resolved.issues ? { issues: resolved.issues } : {}),
+						});
+					}
+					return freezeContract(
+						lastFailure ?? {
+							ok: false,
+							reason: 'outside-domain-support',
+							message: 'Point lies outside certified support coverage.',
+						},
+					);
+				}
+			}
+			const candidates = leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? [];
 			const matched = candidates.find(
 				(leaf) =>
 					u >= leaf.bounds.uMin &&
@@ -430,8 +509,30 @@ export function attachDomainSupportIndexes(
 		}
 		if (!attached.includes(index)) attached.push(index);
 	}
+	const indexByContext = new Map<string, SupportIndex[]>();
+	for (const index of attached) {
+		for (const leaf of index.listLeaves()) {
+			const key = supportContextKey(
+				leaf.domainKey,
+				leaf.occurrencePath,
+				leaf.meshRevision,
+				leaf.side,
+				leaf.component,
+				leaf.chartId,
+			);
+			let list = indexByContext.get(key);
+			if (!list) {
+				list = [];
+				indexByContext.set(key, list);
+			}
+			if (!list.includes(index)) list.push(index);
+		}
+	}
+	const frozenIndexByContext = new Map<string, readonly SupportIndex[]>();
+	for (const [key, list] of indexByContext) frozenIndexByContext.set(key, Object.freeze(list));
 	const registration: DomainSupportRegistration = Object.freeze({
 		indexes: Object.freeze(attached),
+		indexByContext: frozenIndexByContext,
 		diagnostics: Object.freeze(diagnostics),
 	});
 	REGISTERED_DOMAIN_SUPPORT.set(domain, registration);

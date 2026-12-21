@@ -12,13 +12,16 @@
 import { createDiffuseHost } from '../diffuse/host';
 import { produceCaustic, type CausticOutcome } from '../g4/caustic-producer';
 import {
+	allocateCausticProductionPlan,
 	openCausticContinuation,
 	type CausticContinuation,
 } from '../g4/ws6-caustic-continuation';
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import {
+	WS6_ALLOCATION_REPLY_CONTRACT,
 	WS6_MILESTONE_REPLY_CONTRACT,
 	WS6_MILESTONE_REQUEST_CONTRACT,
+	type Ws6AllocationReply,
 	type Ws6MilestoneReply,
 	type Ws6MilestoneRequest,
 } from '../g4/ws6-delivery';
@@ -60,6 +63,8 @@ import { OpticalScene } from './scene';
 import {
 	SCENE_MANIFEST_VERSION,
 	SCENE_RECIPES,
+	type CausticAllocateInput,
+	type CausticAllocateOutput,
 	type CausticGenerationInput,
 	type CausticInput,
 	type CausticMilestoneCandidate,
@@ -659,6 +664,104 @@ export function createSceneHost(
 	}
 
 	/**
+	 * WS6-correct · validation-pilot allocation preflight. Runs the shared
+	 * production kernel in allocation mode and returns the canonical plan; no
+	 * generation is installed and no continuation is opened.
+	 */
+	async function causticAllocateProduct(context: BoundedProductContext): Promise<void> {
+		const { epoch, job, capacitySync } = input<CausticAllocateInput>(context);
+		syncExternalCapacity(capacitySync);
+		releaseAllContinuations('superseded');
+		const id = context.token.id;
+		const previous = causticRunning;
+		if (previous) {
+			stopCausticToken(previous);
+			diffuse.cancel(previous.id);
+		}
+		let settle!: () => void;
+		const token: CausticToken = {
+			id,
+			stopped: false,
+			stopObservedAtMs: null,
+			settled: new Promise<void>((resolve) => (settle = resolve)),
+		};
+		causticRunning = token;
+		let resident = false;
+		let reply: Ws6AllocationReply | null = null;
+		const stop = () => {
+			stopCausticToken(token);
+			diffuse.cancel(token.id);
+		};
+		context.signal.addEventListener('abort', stop, { once: true });
+		try {
+			if (previous) await previous.settled;
+			if (!token.stopped && !context.signal.aborted && scene.current(epoch)) {
+				causticResident += 1;
+				resident = true;
+				observers.onCausticResidency?.(causticResident);
+				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
+				try {
+					const result = await allocateCausticProductionPlan({
+						scene,
+						d1: diffuse,
+						id,
+						epoch,
+						job,
+						stopped: () => token.stopped || context.signal.aborted,
+						observers: { capacity },
+					});
+					if (
+						!token.stopped &&
+						!context.signal.aborted &&
+						scene.current(epoch) &&
+						sameEpoch(result.ok ? epoch : result.outcome.epoch, epoch)
+					) {
+						if (result.ok) {
+							reply = {
+								contract: WS6_ALLOCATION_REPLY_CONTRACT,
+								ok: true,
+								plan: result.plan,
+								allocation: result.allocation,
+								guideKey: result.guideKey,
+								labels: result.labels,
+							};
+						} else {
+							reply = {
+								contract: WS6_ALLOCATION_REPLY_CONTRACT,
+								ok: false,
+								outcome: result.outcome,
+							};
+						}
+					}
+				} catch (error) {
+					if (!token.stopped && !context.signal.aborted)
+						reply = {
+							contract: WS6_ALLOCATION_REPLY_CONTRACT,
+							ok: false,
+							outcome: {
+								status: 'failed',
+								epoch,
+								reason: 'worker-caustic-error',
+								detail: `caustic allocation: ${error instanceof Error ? error.message : String(error)}`,
+							},
+						};
+				} finally {
+					causticActive = null;
+				}
+			}
+		} finally {
+			if (resident) {
+				causticResident -= 1;
+				observers.onCausticResidency?.(causticResident);
+			}
+			if (causticRunning === token) causticRunning = null;
+			context.signal.removeEventListener('abort', stop);
+			settle();
+		}
+		if (!context.signal.aborted) emit(context, { reply } satisfies CausticAllocateOutput, true);
+	}
+
+	/**
 	 * WS6-correct · one bounded milestone on the single live continuation. The
 	 * worker owns the persistent accumulation prefix between requests; only a
 	 * fully verified step installs a resident generation atomically.
@@ -1075,6 +1178,7 @@ export function createSceneHost(
 		[SCENE_RECIPES.diffuse.name]: diffuseProduct,
 		[SCENE_RECIPES.trace.name]: traceProduct,
 		[SCENE_RECIPES.caustic.name]: causticProduct,
+		[SCENE_RECIPES.causticAllocate.name]: causticAllocateProduct,
 		[SCENE_RECIPES.causticMilestone.name]: causticMilestoneProduct,
 		[SCENE_RECIPES.causticGeneration.name]: causticGenerationProduct,
 		[SCENE_RECIPES.causticNavigation.name]: causticNavigationProduct,

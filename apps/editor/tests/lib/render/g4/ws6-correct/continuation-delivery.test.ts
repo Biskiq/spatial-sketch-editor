@@ -31,6 +31,7 @@ import {
 	type CausticControllerEvent,
 } from '$lib/render/g4/caustic-controller';
 import type {
+	CausticAllocationReport,
 	CausticJob,
 	CausticOutcome,
 	CausticReport,
@@ -42,8 +43,10 @@ import {
 	type Ws6ProductionPlan,
 } from '$lib/render/g4/ws6-allocation';
 import {
+	WS6_ALLOCATION_REPLY_CONTRACT,
 	WS6_MILESTONE_REPLY_CONTRACT,
 	WS6_MILESTONE_REQUEST_CONTRACT,
+	type Ws6AllocationReply,
 	type Ws6MilestoneReply,
 	type Ws6MilestoneRequest,
 } from '$lib/render/g4/ws6-delivery';
@@ -108,6 +111,26 @@ function tinyPlan(steps = 2, replicateCount = 2, sourceIds = ['sun']): Ws6Produc
 	} as unknown as Ws6ProductionPlan;
 }
 
+function allocationFor(plan: Ws6ProductionPlan): CausticAllocationReport {
+	return {
+		status: 'allocated',
+		reason: null,
+		planKey: plan.planKey,
+		pilotReplicates: 1,
+		pilotRootsPerReplicate: 32,
+		sources: plan.sources.map((source) => ({
+			sourceId: source.sourceId,
+			allocatedRoots: source.targetRoots,
+			actualRootsPerReplicate: source.targetPerReplicate,
+			budgetCapped: false,
+			sparse: source.sparse,
+			unresolvedFlags: [...source.unresolvedFlags],
+		})),
+		unresolvedFlags: [],
+		budgetCapped: false,
+	};
+}
+
 function fakeReport(labels: string[]): CausticReport {
 	return {
 		version: 'g4-caustic-producer/1',
@@ -166,6 +189,8 @@ function residentPublished(
 
 function controllerHarness(options: {
 	readonly canonical?: boolean;
+	readonly withAllocate?: boolean;
+	readonly allocationReply?: () => Ws6AllocationReply | null;
 	readonly onMilestone?: (
 		request: Ws6MilestoneRequest,
 		plan: Ws6ProductionPlan,
@@ -193,6 +218,7 @@ function controllerHarness(options: {
 		labels: [],
 	};
 	const causticCalls: { readonly job: CausticJob; readonly purpose?: string }[] = [];
+	const allocateCalls: { readonly job: CausticJob }[] = [];
 	const milestoneCalls: {
 		readonly job: CausticJob;
 		readonly request: Ws6MilestoneRequest;
@@ -209,6 +235,23 @@ function controllerHarness(options: {
 			causticCalls.push({ job, purpose: callOptions?.purpose });
 			return residentPublished(EPOCH, ['ws6-launch-guide']);
 		},
+		...(options.withAllocate === false
+			? {}
+			: {
+					causticAllocate: async (job: CausticJob) => {
+						allocateCalls.push({ job });
+						if (options.allocationReply) return options.allocationReply();
+						const plan = canonicalPlan(1, ['sun']);
+						return {
+							contract: WS6_ALLOCATION_REPLY_CONTRACT,
+							ok: true,
+							plan,
+							allocation: allocationFor(plan),
+							guideKey: 'guide',
+							labels: ['ws6-allocation'],
+						};
+					},
+				}),
 		causticMilestone: async (job, request, plan, _dependency, _signal, callOptions) => {
 			milestoneCalls.push({ job, request, plan, purpose: callOptions?.purpose });
 			if (options.onMilestone) return options.onMilestone(request, plan, { epoch: EPOCH });
@@ -261,6 +304,7 @@ function controllerHarness(options: {
 		controller,
 		events,
 		causticCalls,
+		allocateCalls,
 		milestoneCalls,
 		releasedContinuations,
 		releasedGenerations,
@@ -288,6 +332,11 @@ describe('WS6 controller single-continuation protocol', () => {
 			expect(firstLight.purpose).toBe('first-valid');
 			expect(firstLight.job.designEpochTag).toBe('first-light');
 			expect(firstLight.job.budget).toMatchObject({ replicates: 8, rootsPerReplicate: 512 });
+			expect(harness.allocateCalls).toHaveLength(1);
+			expect(harness.allocateCalls[0]!.job.budget).toMatchObject({
+				replicates: 8,
+				rootsPerReplicate: 8192,
+			});
 			expect(harness.milestoneCalls.map((call) => call.request.step)).toEqual([0, 1]);
 			expect(harness.milestoneCalls.map((call) => call.purpose)).toEqual([
 				'first-valid',
@@ -299,8 +348,11 @@ describe('WS6 controller single-continuation protocol', () => {
 				expect(call.request.expectedContinuationId).toBe(
 					call.request.step === 0 ? undefined : call.request.continuationId,
 				);
-				expect(call.request.finalSeal).toBe(call.request.step === 1);
+									expect(call.request.finalSeal).toBe(call.request.step === 1);
 				expect(call.plan.planKey).toBe(canonicalPlan(1).planKey);
+				expect(call.job.ws6Allocation?.status).toBe('allocated');
+				expect(call.job.ws6Allocation?.planKey).toBe(call.plan.planKey);
+				expect(call.job.ws6Allocation?.pilotReplicates).toBe(1);
 			}
 			const publishedReasons = harness.events
 				.filter((event) => event.event === 'published')
@@ -421,12 +473,69 @@ describe('WS6 controller single-continuation protocol', () => {
 		}
 	});
 
+	it('keeps the legacy path for a canonical client without causticAllocate', async () => {
+		const harness = controllerHarness({ canonical: true, withAllocate: false });
+		try {
+			harness.controller.read();
+			await until(
+				() => harness.causticCalls.length === 2 && !harness.controller.stats().running,
+			);
+			expect(harness.allocateCalls).toHaveLength(0);
+			expect(harness.milestoneCalls).toHaveLength(0);
+			expect(harness.controller.stats().ws6Milestones).toBe(0);
+			expect(harness.controller.stats().lastStatus).toBe('published');
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('fails closed on a malformed allocation reply without starting a continuation', async () => {
+		const harness = controllerHarness({
+			canonical: true,
+			allocationReply: () =>
+				({
+					contract: WS6_ALLOCATION_REPLY_CONTRACT,
+					ok: true,
+					plan: canonicalPlan(1, ['sun']),
+					guideKey: null,
+					labels: [],
+				}) as unknown as Ws6AllocationReply,
+		});
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().failed === 1);
+			const stats = harness.controller.stats();
+			expect(stats.running).toBe(false);
+			expect(stats.lastReason).toBe('ws6-allocation-shape');
+			expect(harness.milestoneCalls).toHaveLength(0);
+			expect(harness.causticCalls).toHaveLength(1);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('cancels without a uniform-plan fallback when allocation returns null', async () => {
+		const harness = controllerHarness({ canonical: true, allocationReply: () => null });
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().cancelled === 1);
+			const stats = harness.controller.stats();
+			expect(stats.running).toBe(false);
+			expect(stats.lastReason).toBe('allocation-cancelled');
+			expect(harness.milestoneCalls).toHaveLength(0);
+			expect(harness.causticCalls).toHaveLength(1);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
 	it('falls back to the legacy path when the client lacks milestone support or the budget is non-canonical', async () => {
 		const noMilestoneHarness = controllerHarness({ canonical: false });
 		try {
 			noMilestoneHarness.controller.read();
 			await until(() => noMilestoneHarness.controller.stats().published === 1);
-			expect(noMilestoneHarness.milestoneCalls).toHaveLength(0);
+							expect(noMilestoneHarness.milestoneCalls).toHaveLength(0);
+			expect(noMilestoneHarness.allocateCalls).toHaveLength(0);
 			expect(noMilestoneHarness.causticCalls).toHaveLength(1);
 			expect(noMilestoneHarness.causticCalls[0]!.job.designEpochTag).toBeUndefined();
 			expect(noMilestoneHarness.controller.stats().ws6Milestones).toBe(0);
@@ -549,13 +658,57 @@ describe('WS6 scene-host continuation recipe (real producer)', () => {
 				{ epoch, job: fixture.d1Job() },
 			);
 			expect(d1.outcome.status).toBe('published');
+			const allocationJob = fixture.causticJob({
+				replicates: 8,
+				rootsPerReplicate: 4096,
+				cellSizeM: 0.5,
+				maxLeaves: 2048,
+			});
+			const allocated = await product<{ reply: Ws6AllocationReply | null }>(
+				12,
+				SCENE_RECIPES.causticAllocate.name,
+				{ epoch, job: allocationJob },
+			);
+			expect(allocated.reply?.ok).toBe(true);
+			if (allocated.reply?.ok) {
+				expect(allocated.reply.contract).toBe(WS6_ALLOCATION_REPLY_CONTRACT);
+				expect(allocated.reply.plan.replicateCount).toBe(8);
+				expect(allocated.reply.allocation.status).toBe('allocated');
+				expect(allocated.reply.allocation.pilotReplicates).toBe(1);
+				expect(allocated.reply.allocation.planKey).toBe(allocated.reply.plan.planKey);
+				expect(allocated.reply.labels).toContain('ws6-allocation');
+			}
+			expect(created.causticContinuationCount()).toBe(0);
+			expect(created.generations.stats().resident).toBe(0);
 			const plan = tinyPlan(2, 2, ['sun']);
-			const job = fixture.causticJob({
+			const baseJob = fixture.causticJob({
 				replicates: 2,
 				rootsPerReplicate: 512,
 				cellSizeM: 0.5,
 				maxLeaves: 2048,
 			});
+			const job: CausticJob = {
+				...baseJob,
+				ws6Allocation: {
+					status: 'allocated',
+					reason: null,
+					planKey: plan.planKey,
+					pilotReplicates: 1,
+					pilotRootsPerReplicate: 32,
+					sources: [
+						{
+							sourceId: 'sun',
+							allocatedRoots: 999,
+							actualRootsPerReplicate: 999,
+							budgetCapped: false,
+							sparse: false,
+							unresolvedFlags: [],
+						},
+					],
+					unresolvedFlags: [],
+					budgetCapped: false,
+				},
+			};
 			const baseRequest = {
 				contract: WS6_MILESTONE_REQUEST_CONTRACT,
 				continuationId: 'cont-tiny',
@@ -584,6 +737,9 @@ describe('WS6 scene-host continuation recipe (real producer)', () => {
 			expect(step0.reply.sealedBySource.sun).toEqual([256, 256]);
 			expect(step0.reply.sealedRanges).toHaveLength(2);
 			expect(step0.reply.contract).toBe(WS6_MILESTONE_REPLY_CONTRACT);
+			expect(step0.reply.candidate!.report.labels).toContain('ws6-allocation-untrusted');
+			expect(step0.reply.candidate!.report.labels).toContain('ws6-allocation-frozen');
+			expect(step0.reply.candidate!.report.allocation?.pilotReplicates).toBe(0);
 			const firstGeneration = step0.reply.candidate!.generation.generationId;
 			expect(created.generations.inspect(firstGeneration)).not.toBeNull();
 			expect(created.causticContinuationCount()).toBe(1);

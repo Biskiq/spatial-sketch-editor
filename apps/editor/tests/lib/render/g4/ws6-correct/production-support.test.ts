@@ -19,6 +19,8 @@ import {
 	resolveDomainSupportPoint,
 	type DomainPartition,
 } from '$lib/render/g4/domain';
+import { createSupportForest } from '$lib/render/g4/receiver-support-forest';
+import { bindSupportIndexPartition, createSupportIndex } from '$lib/render/g4/support-index';
 import {
 	createReceiverMesh,
 	createReceiverMeshFromDomain,
@@ -33,7 +35,7 @@ import {
 	getV1ReceiverGeometrySupport,
 	receiverMeshCoveredArea,
 } from '$lib/render/g4/receiver-v1-geometry';
-import { makeSnapshot, makeWorkedExampleDomain } from '../g4-fixtures';
+import { makeSnapshot, makeSurfaceAddress, makeWorkedExampleDomain } from '../g4-fixtures';
 import { makeGridMesh, makeReceiverLeaf } from '../receiver-test-helpers';
 
 async function captureScene(roots: readonly Mesh[]): Promise<OpticalScene> {
@@ -207,6 +209,144 @@ describe('WS6 support index in accepted domain creation', () => {
 				expectedPartitionGeneration: 'wrong-generation',
 			}),
 		).toMatchObject({ ok: false, reason: 'stale-partition-generation' });
+	});
+
+	it('makes the attached support index authoritative for AcceptedDomain.resolvePoint', () => {
+		const snapshot = makeSnapshot();
+		const partition: DomainPartition = {
+			identityVersion: 1,
+			partitionGeneration: 'part-gen-1',
+			snapshotKey: makeWorkedExampleDomain(snapshot).snapshotKey,
+			coverageRevision: snapshot.coverage.revision,
+			contactRevision: snapshot.coverage.contactRevision,
+			leaves: [
+				{
+					leafId: 'leaf-1',
+					domainKey: 'dom-a',
+					occurrencePath: '/floor',
+					meshRevision: 'mesh-v1',
+					side: 'front',
+					component: 'comp-main',
+					chart: { kind: 's1-chart', chartId: 'chart-0' },
+					bounds: { uMin: 0, uMax: 1, vMin: 0, vMax: 1 },
+					geometricAreaM2: 1,
+					coveredAreaM2: 1,
+					supportErrorM2: 0,
+					coverageStatus: 'supported',
+				},
+				{
+					leafId: 'leaf-2',
+					domainKey: 'dom-a',
+					occurrencePath: '/floor',
+					meshRevision: 'mesh-v1',
+					side: 'front',
+					component: 'comp-main',
+					chart: { kind: 's1-chart', chartId: 'chart-1' },
+					bounds: { uMin: 0, uMax: 1, vMin: 0, vMax: 1 },
+					geometricAreaM2: 1,
+					coveredAreaM2: 1,
+					supportErrorM2: 0,
+					coverageStatus: 'supported',
+				},
+			],
+		};
+		// Support covers only the lower-left triangle of the leaf box.
+		const forest = createSupportForest(
+			{
+				geometryKey: 'geo-domain-consumer',
+				supportRevision: 'sup-domain-consumer',
+				domainKey: 'dom-a',
+				occurrencePath: '/floor',
+				meshRevision: 'mesh-v1',
+				side: 'front',
+				component: 'comp-main',
+				chartId: 'chart-0',
+				barrierGroup: 'barrier-1',
+				basePitchM: 1,
+				gridMode: 'v1-dyadic',
+				maxDepth: 8,
+				frame: { lengthScaleM: 1, worldAreaJacobian: 1 },
+			},
+			[
+				{
+					pieceId: 'leaf-1',
+					triangleIndex: 0,
+					pieceIndex: 0,
+					polygon: [
+						[0, 0],
+						[1, 0],
+						[0, 1],
+					],
+				},
+			],
+		);
+		expect(forest.ok, forest.ok ? '' : forest.message).toBe(true);
+		if (!forest.ok) return;
+		const builtIndex = createSupportIndex(forest.forest);
+		expect(builtIndex.ok, builtIndex.ok ? '' : builtIndex.message).toBe(true);
+		if (!builtIndex.ok) return;
+		expect(bindSupportIndexPartition(builtIndex.index, partition.partitionGeneration)).toBe(true);
+		// A second index in the same occurrence context, with a different chart,
+		// must only serve that chart through the precomputed context map.
+		const forestOther = createSupportForest(
+			{
+				geometryKey: 'geo-domain-consumer',
+				supportRevision: 'sup-domain-consumer',
+				domainKey: 'dom-a',
+				occurrencePath: '/floor',
+				meshRevision: 'mesh-v1',
+				side: 'front',
+				component: 'comp-main',
+				chartId: 'chart-1',
+				barrierGroup: 'barrier-1',
+				basePitchM: 1,
+				gridMode: 'v1-dyadic',
+				maxDepth: 8,
+				frame: { lengthScaleM: 1, worldAreaJacobian: 1 },
+			},
+			[
+				{
+					pieceId: 'leaf-2',
+					triangleIndex: 0,
+					pieceIndex: 0,
+					polygon: [
+						[0, 0],
+						[1, 0],
+						[1, 1],
+						[0, 1],
+					],
+				},
+			],
+		);
+		expect(forestOther.ok, forestOther.ok ? '' : forestOther.message).toBe(true);
+		if (!forestOther.ok) return;
+		const builtOther = createSupportIndex(forestOther.forest);
+		expect(builtOther.ok, builtOther.ok ? '' : builtOther.message).toBe(true);
+		if (!builtOther.ok) return;
+		expect(bindSupportIndexPartition(builtOther.index, partition.partitionGeneration)).toBe(true);
+		const domain = createAcceptedDomain(snapshot, partition, {
+			supportIndexes: [builtIndex.index, builtOther.index],
+		});
+		// Inside certified support: resolved through the index to the domain leaf.
+		const inside = domain.resolvePoint(
+			makeSurfaceAddress({ chart: { kind: 's1-chart', chartId: 'chart-0', u: 0.25, v: 0.25 } }),
+			'dom-a',
+		);
+		expect(inside.ok, JSON.stringify(inside)).toBe(true);
+		if (inside.ok) expect(inside.support.leafId).toBe('leaf-1');
+		// Inside the leaf rectangle but outside certified support: the attached
+		// index refuses; the old rectangle scan would have accepted this point.
+		const outside = domain.resolvePoint(
+			makeSurfaceAddress({ chart: { kind: 's1-chart', chartId: 'chart-0', u: 0.85, v: 0.85 } }),
+			'dom-a',
+		);
+		expect(outside).toMatchObject({ ok: false, reason: 'outside-domain-support' });
+		const otherChart = domain.resolvePoint(
+			makeSurfaceAddress({ chart: { kind: 's1-chart', chartId: 'chart-1', u: 0.85, v: 0.85 } }),
+			'dom-a',
+		);
+		expect(otherChart.ok, JSON.stringify(otherChart)).toBe(true);
+		if (otherChart.ok) expect(otherChart.support.leafId).toBe('leaf-2');
 	});
 
 	it('refuses stale or unregistered indexes as diagnostics without attaching them', () => {

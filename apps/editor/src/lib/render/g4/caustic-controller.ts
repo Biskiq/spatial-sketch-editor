@@ -28,23 +28,24 @@ import { createTransportShadingMemo, type TransportShadingMemo } from '../transp
 import type { Epoch } from '../optics/types';
 import type { DiffuseSources } from '../diffuse/types';
 import {
-	causticSourceCandidates,
 	DEFAULT_CAUSTIC_BUDGET,
 	progressiveRootStages,
+	type CausticAllocationReport,
 	type CausticBudget,
 	type CausticJob,
 	type CausticOutcome,
 	type CausticReport,
 } from './caustic-producer';
-import { admitForwardSources } from './forward-source-admission';
 import {
-	createWs6ProductionPlan,
+	verifyWs6ProductionPlan,
 	WS6_REPLICATE_COUNT,
 	type Ws6ProductionPlan,
 	type Ws6Progress,
 } from './ws6-allocation';
 import {
 	createWs6DeliveryTransaction,
+	WS6_ALLOCATION_REPLY_CONTRACT,
+	type Ws6AllocationReply,
 	type Ws6DeliveryTransaction,
 	type Ws6MilestoneReply,
 	type Ws6MilestoneRequest,
@@ -80,6 +81,12 @@ export type CausticControllerClient = {
 		signal?: AbortSignal,
 		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
 	): Promise<CausticOutcome | CausticResidentOutcome>;
+	/** WS6 validation-pilot allocation preflight (absent in legacy mocks). */
+	causticAllocate?(
+		job: CausticJob,
+		dependency: string,
+		signal?: AbortSignal,
+	): Promise<Ws6AllocationReply | null>;
 	/** WS6 single-continuation milestone dispatch (absent in legacy mocks). */
 	causticMilestone?(
 		job: CausticJob,
@@ -490,37 +497,87 @@ export function createCausticController(options: {
 		};
 	}
 
-	function buildWs6PlanFor(
-		job: CausticJob,
-		budget: Partial<CausticBudget>,
-	): Ws6ProductionPlan | null {
+	function isCanonicalWs6Budget(budget: Partial<CausticBudget>): boolean {
 		const replicates = budget.replicates ?? DEFAULT_CAUSTIC_BUDGET.replicates;
-		if (replicates !== WS6_REPLICATE_COUNT) return null;
+		if (replicates !== WS6_REPLICATE_COUNT) return false;
 		const rootsPerReplicate = budget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
 		const targetRoots = replicates * rootsPerReplicate;
-		if (!Number.isSafeInteger(targetRoots) || targetRoots < 32768) return null;
-		const ratio = targetRoots / 32768;
-		const exponent = Math.round(Math.log2(ratio));
 		if (
-			!Number.isInteger(exponent) ||
-			exponent < 0 ||
-			exponent > 9 ||
-			32768 * 2 ** exponent !== targetRoots
+			!Number.isSafeInteger(targetRoots) ||
+			targetRoots < 32768 ||
+			targetRoots > 2 ** 24
 		)
-			return null;
-		if ((targetRoots / replicates) % 256 !== 0) return null;
-		const { candidates } = causticSourceCandidates(job.sources);
-		const admission = admitForwardSources(candidates);
-		const sourceIds = admission.admitted
-			.filter((source) => source.storedGain > 0)
-			.map((source) => source.sourceId)
-			.sort();
-		if (sourceIds.length === 0) return null;
-		const created = createWs6ProductionPlan({
-			sources: sourceIds.map((sourceId) => ({ sourceId, targetRoots, exponent })),
-			replicateCount: replicates,
-		});
-		return created.ok ? created.plan : null;
+			return false;
+		return rootsPerReplicate % 256 === 0;
+	}
+
+	function isCanonicalWs6TargetRoots(targetRoots: number): boolean {
+		if (!Number.isSafeInteger(targetRoots) || targetRoots < 32768 || targetRoots > 2 ** 24)
+			return false;
+		const exponent = Math.round(Math.log2(targetRoots / 32768));
+		return (
+			Number.isInteger(exponent) &&
+			exponent >= 0 &&
+			exponent <= 9 &&
+			32768 * 2 ** exponent === targetRoots
+		);
+	}
+
+	function validateWs6AllocationReply(
+		reply: Extract<Ws6AllocationReply, { ok: true }>,
+		budget: Partial<CausticBudget>,
+	): string | null {
+		if (!reply || typeof reply !== 'object' || reply.contract !== WS6_ALLOCATION_REPLY_CONTRACT)
+			return 'ws6-allocation-contract';
+		const plan = reply.plan as Ws6ProductionPlan | undefined;
+		const allocation = reply.allocation as CausticAllocationReport | undefined;
+		if (
+			!plan ||
+			typeof plan !== 'object' ||
+			typeof plan.planKey !== 'string' ||
+			!Array.isArray(plan.sources) ||
+			!allocation ||
+			typeof allocation !== 'object' ||
+			typeof allocation.planKey !== 'string' ||
+			!Array.isArray(allocation.sources) ||
+			!Array.isArray(allocation.unresolvedFlags) ||
+			typeof allocation.budgetCapped !== 'boolean' ||
+			typeof allocation.status !== 'string'
+		)
+			return 'ws6-allocation-shape';
+		const verified = verifyWs6ProductionPlan(plan);
+		if (!verified.ok)
+			return `ws6-allocation-plan-invalid:${verified.issues[0] ?? 'unknown'}`;
+		if (plan.planKey !== allocation.planKey) return 'ws6-allocation-plan-key-mismatch';
+		if (plan.replicateCount !== WS6_REPLICATE_COUNT) return 'ws6-allocation-replicates';
+		if (allocation.status !== 'allocated') return `ws6-allocation-${allocation.status}`;
+		if (
+			!Number.isSafeInteger(allocation.pilotReplicates) ||
+			allocation.pilotReplicates < 1 ||
+			!Number.isSafeInteger(allocation.pilotRootsPerReplicate) ||
+			allocation.pilotRootsPerReplicate < 2
+		)
+			return 'ws6-allocation-pilot-missing';
+		const replicates = budget.replicates ?? DEFAULT_CAUSTIC_BUDGET.replicates;
+		const rootsPerReplicate = budget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
+		const cap = replicates * rootsPerReplicate;
+		if (plan.sources.length === 0) return 'ws6-allocation-empty-plan';
+		for (const source of plan.sources) {
+			if (typeof source.sourceId !== 'string' || !isCanonicalWs6TargetRoots(source.targetRoots))
+				return `ws6-allocation-target:${source.sourceId}`;
+			if (source.targetRoots > cap) return `ws6-allocation-cap:${source.sourceId}`;
+			if (source.targetRoots % replicates !== 0)
+				return `ws6-allocation-target:${source.sourceId}`;
+			const allocated = allocation.sources.find((entry) => entry.sourceId === source.sourceId);
+			if (!allocated) return `ws6-allocation-source-missing:${source.sourceId}`;
+			if (allocated.actualRootsPerReplicate !== source.targetPerReplicate)
+				return `ws6-allocation-target-mismatch:${source.sourceId}`;
+		}
+		for (const allocated of allocation.sources) {
+			if (!plan.sources.some((source) => source.sourceId === allocated.sourceId))
+				return `ws6-allocation-source-extra:${allocated.sourceId}`;
+		}
+		return null;
 	}
 
 	function startWs6Transaction(
@@ -531,24 +588,26 @@ export function createCausticController(options: {
 		dependencies: CausticTransportDependencies,
 		sceneRevision: string,
 		degradedBudget: Partial<CausticBudget>,
-		plan: Ws6ProductionPlan,
 	): void {
 		const controller = new AbortController();
 		running = controller;
 		ws6Progress = null;
 		ws6FirstLightMs = null;
 		const tokenId = ++ws6TokenSerial;
-		const targetPerReplicate = plan.sources[0]!.targetPerReplicate;
 		const firstLightJob: CausticJob = {
 			...job,
 			designEpochTag: 'first-light',
-			budget: { ...degradedBudget, replicates: plan.replicateCount, rootsPerReplicate: 512 },
+			budget: { ...degradedBudget, replicates: WS6_REPLICATE_COUNT, rootsPerReplicate: 512 },
 		};
-		const beginTransaction = (): void => {
+		const beginTransaction = (plan: Ws6ProductionPlan, allocation: CausticAllocationReport): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
 			const transactionStartedAtMs = performance.now();
+			const targetPerReplicate = Math.max(
+				...plan.sources.map((source) => source.targetPerReplicate),
+			);
 			const stageJob: CausticJob = {
 				...job,
+				ws6Allocation: allocation,
 				budget: {
 					...degradedBudget,
 					replicates: plan.replicateCount,
@@ -695,8 +754,127 @@ export function createCausticController(options: {
 				}
 			});
 		};
+		const requestAllocation = (): void => {
+			const allocate = options.client.causticAllocate;
+			if (!allocate) {
+				if (running === controller) running = null;
+				stepDownDegradationInternal();
+				failed++;
+				lastStatus = 'failed';
+				lastReason = 'ws6-allocation-unavailable';
+				emit('failed', nextKey, lastReason);
+				retryAfter = { serial, key: nextKey };
+				key = null;
+				return;
+			}
+			void allocate({ ...job, budget: degradedBudget }, nextKey, controller.signal).then(
+				(reply) => {
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						if (running === controller) running = null;
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'stale');
+						return;
+					}
+					if (!reply) {
+						if (running === controller) running = null;
+						cancelled++;
+						lastStatus = 'cancelled';
+						lastReason = 'allocation-cancelled';
+						emit('cancelled', nextKey, lastReason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+						return;
+					}
+					if (!reply.ok) {
+						if (running === controller) running = null;
+						const outcome = reply.outcome;
+						const reason = 'reason' in outcome ? outcome.reason : null;
+						lastStatus = outcome.status;
+						lastReason = reason;
+						if (outcome.status === 'absent') {
+							absent++;
+							outcomeKey = nextKey;
+							outcomeStatus = 'absent';
+							outcomeDependencies = dependencies;
+							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+							emit('absent', nextKey, reason ?? 'ws6-allocation-absent');
+						} else if (outcome.status === 'withheld') {
+							withheld++;
+							outcomeKey = nextKey;
+							outcomeStatus = 'withheld';
+							outcomeDependencies = dependencies;
+							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+							emit('withheld', nextKey, reason ?? 'ws6-allocation-withheld');
+						} else if (outcome.status === 'cancelled') {
+							cancelled++;
+							emit('cancelled', nextKey, reason ?? 'ws6-allocation-cancelled');
+							retryAfter = { serial, key: nextKey };
+							key = null;
+						} else if (outcome.status === 'superseded') {
+							superseded++;
+							emit('superseded', nextKey, reason ?? 'ws6-allocation-superseded');
+							retryAfter = { serial, key: nextKey };
+							key = null;
+						} else {
+							stepDownDegradationInternal();
+							failed++;
+							emit('failed', nextKey, reason ?? 'ws6-allocation-failed');
+							retryAfter = { serial, key: nextKey };
+							key = null;
+						}
+						return;
+					}
+					let invalid: string | null;
+					try {
+						invalid = validateWs6AllocationReply(reply, degradedBudget);
+					} catch (error) {
+						invalid = `ws6-allocation-invalid-reply:${error instanceof Error ? error.message : String(error)}`;
+					}
+					if (invalid) {
+						if (running === controller) running = null;
+						stepDownDegradationInternal();
+						failed++;
+						lastStatus = 'failed';
+						lastReason = invalid;
+						emit('failed', nextKey, invalid);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+						return;
+					}
+					try {
+						beginTransaction(reply.plan, reply.allocation);
+					} catch (error) {
+						if (running === controller) running = null;
+						stepDownDegradationInternal();
+						failed++;
+						const reason = `ws6-allocation-start-failed:${error instanceof Error ? error.message : String(error)}`;
+						lastStatus = 'failed';
+						lastReason = reason;
+						emit('failed', nextKey, reason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					}
+				},
+				() => {
+					if (running === controller) running = null;
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'rejected');
+						return;
+					}
+					stepDownDegradationInternal();
+					cancelled++;
+					lastStatus = 'cancelled';
+					lastReason = 'transport-rejected';
+					emit('cancelled', nextKey, lastReason);
+					retryAfter = { serial, key: nextKey };
+					key = null;
+				},
+			);
+		};
 		// First-light publication is deliberately separate from the production
 		// estimator: an independent design epoch at 8 × 512 roots per source.
+		// The validation-pilot allocator then derives the canonical plan.
 		void options.client.caustic(firstLightJob, nextKey, controller.signal, { purpose: 'first-valid' }).then(
 			(outcome) => {
 				if (disposed || controller.signal.aborted || key !== nextKey) {
@@ -744,7 +922,7 @@ export function createCausticController(options: {
 							: undefined,
 					);
 					options.invalidate();
-					beginTransaction();
+					requestAllocation();
 					return;
 				}
 				if (running === controller) running = null;
@@ -814,10 +992,11 @@ export function createCausticController(options: {
 		// revision rather than as a dependency edit under the old one (fail-closed).
 		const sceneRevision = nextKey;
 		const degradedBudget = applyDegradationBudget(job.budget);
-		const ws6Plan = options.client.causticMilestone
-			? buildWs6PlanFor(job, degradedBudget)
-			: null;
-		if (ws6Plan) {
+		if (
+			options.client.causticMilestone &&
+			options.client.causticAllocate &&
+			isCanonicalWs6Budget(degradedBudget)
+		) {
 			running = null;
 			startWs6Transaction(
 				nextKey,
@@ -827,7 +1006,6 @@ export function createCausticController(options: {
 				dependencies,
 				sceneRevision,
 				degradedBudget,
-				ws6Plan,
 			);
 			return;
 		}

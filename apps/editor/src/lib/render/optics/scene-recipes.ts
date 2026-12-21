@@ -6,7 +6,11 @@
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { CausticJob } from '../g4/caustic-producer';
 import type { CausticResidentOutcome, CausticResidentPublished } from '../g4/resident-generation';
-import type { Ws6MilestoneReply, Ws6MilestoneRequest } from '../g4/ws6-delivery';
+import type {
+	Ws6AllocationReply,
+	Ws6MilestoneReply,
+	Ws6MilestoneRequest,
+} from '../g4/ws6-delivery';
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
@@ -22,6 +26,7 @@ export const SCENE_RECIPES = {
 	diffuse: { name: 'd1-diffuse', version: '1' },
 	trace: { name: 'g3-trace', version: '1' },
 	caustic: { name: 'g4-caustic', version: '1' },
+	causticAllocate: { name: 'g4-caustic-allocate', version: '1' },
 	causticMilestone: { name: 'g4-caustic-milestone', version: '1' },
 	causticGeneration: { name: 'g4-caustic-generation', version: '1' },
 	causticNavigation: { name: 'g4-caustic-navigation', version: '1' },
@@ -71,6 +76,17 @@ export type CausticInput = {
 	readonly capacitySync?: CausticCapacitySync;
 };
 export type CausticOutput = { readonly outcome: CausticResidentOutcome };
+
+/** WS6 validation-pilot allocation preflight on the accepted World. */
+export type CausticAllocateInput = {
+	readonly epoch: Epoch;
+	readonly job: CausticJob;
+	/** Synchronized per-Canvas capacity, as for `CausticInput`. */
+	readonly capacitySync?: CausticCapacitySync;
+};
+export type CausticAllocateOutput = {
+	readonly reply: Ws6AllocationReply | null;
+};
 
 /** One WS6 single-continuation milestone request on the accepted World. */
 export type CausticMilestoneInput = {

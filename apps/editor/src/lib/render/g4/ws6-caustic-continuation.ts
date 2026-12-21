@@ -1,13 +1,15 @@
 /**
- * G4 Stage 6b WS6-correct · single live producer continuation.
+ * G4 Stage 6b WS6-correct · one production kernel for direct, allocation
+ * preflight and single-continuation milestone execution.
  *
- * One continuation owns the accepted snapshot, receiver geometry/domain,
+ * All three entry points share one admission, receiver geometry/domain,
+ * transport, validation-pilot allocation, WS6 reconstruction, coupling and
+ * WS4b relight implementation (`runProductionSession`). A direct update runs
+ * the allocation pilot and traces its whole plan once; a controller allocation
+ * preflight runs the same pilot to derive the canonical production plan; a
+ * continuation owns the accepted snapshot, receiver geometry/domain,
  * persistent `RawMeasureStore`, ownership ledger and capacity timeline across
- * milestone requests. Each `runStep` traces ONLY the newly declared ranges
- * (contiguous per-replicate prefixes of the frozen WS6 production plan),
- * reconstructs the cumulative field with `ws6-neumann-1`, couples to D1 and
- * returns one self-contained publication outcome. Committed roots are never
- * retraced; final seal or `release()` releases the store, ledger and lease.
+ * milestone requests and traces only newly declared contiguous prefixes.
  */
 import { ordinaryBaselineResult } from '../diffuse/host';
 import type { DiffuseResult } from '../diffuse/engine';
@@ -39,7 +41,12 @@ import {
 } from './lifecycle-dependencies';
 import {
 	DEFAULT_RELIGHT_TOP_K,
+	buildRelightTransportContext,
+	recombineRetainedField,
 	variabilityFromRetainedStatistics,
+	type CausticRelightableStore,
+	type RelightTransportContext,
+	type RetainedRelightEntry,
 	type RetainedSourceMoment,
 } from './relightable-store';
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
@@ -84,7 +91,14 @@ import {
 	type LaunchGuide,
 } from './launch-guide';
 import {
+	allocateWs6Targets,
+	createWs6Objective,
+	createWs6ProductionPlan,
 	verifyWs6ProductionPlan,
+	WS6_BASE_ROOTS,
+	WS6_CANONICAL_COMMIT_ROOTS,
+	WS6_REPLICATE_COUNT,
+	WS6_TARGET_CAP_ROOTS,
 	type Ws6MilestoneRange,
 	type Ws6ProductionPlan,
 } from './ws6-allocation';
@@ -162,6 +176,45 @@ export type OpenCausticContinuationResult =
 	| { readonly ok: true; readonly continuation: CausticContinuation }
 	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
 
+export type DirectCausticProductionInput = {
+	readonly scene: OpticalScene;
+	readonly d1: CausticD1Host;
+	readonly id: number;
+	readonly epoch: Epoch;
+	readonly job: CausticJob;
+	readonly stopped: () => boolean;
+	readonly observers?: CausticProducerObservers;
+};
+
+export type AllocateCausticProductionPlanInput = DirectCausticProductionInput;
+
+export type AllocateCausticProductionPlanResult =
+	| {
+			readonly ok: true;
+			readonly plan: Ws6ProductionPlan;
+			readonly allocation: CausticAllocationReport;
+			readonly guideKey: string | null;
+			readonly labels: readonly string[];
+	  }
+	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
+
+type ProductionSessionInput =
+	| (DirectCausticProductionInput & { readonly kind: 'direct' })
+	| (AllocateCausticProductionPlanInput & { readonly kind: 'allocate' })
+	| (OpenCausticContinuationInput & { readonly kind: 'continuation' });
+
+type ProductionSessionResult =
+	| { readonly ok: true; readonly continuation: CausticContinuation }
+	| {
+			readonly ok: true;
+			readonly plan: Ws6ProductionPlan;
+			readonly allocation: CausticAllocationReport;
+			readonly guideKey: string | null;
+			readonly labels: readonly string[];
+	  }
+	| { readonly ok: true; readonly outcome: CausticOutcome }
+	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
+
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
 const yieldTask = yieldCooperative;
 
@@ -208,15 +261,109 @@ function modeledTransferBytes(payload: CausticCandidatePayload): number {
 	);
 }
 
-/**
- * Open one production continuation. Admission, receiver geometry/domain and
- * the persistent store are created once; no production root is traced until a
- * milestone `runStep` is accepted.
- */
+/** Open one production continuation over the shared production kernel. */
 export async function openCausticContinuation(
 	input: OpenCausticContinuationInput,
 ): Promise<OpenCausticContinuationResult> {
+	const result = await runProductionSession({ ...input, kind: 'continuation' });
+	if (result.ok && 'continuation' in result)
+		return { ok: true, continuation: result.continuation };
+	if (!result.ok) return { ok: false, outcome: result.outcome };
+	throw new Error('unexpected-continuation-result');
+}
+
+/** Run one direct production caustic update through the shared kernel. */
+export async function runDirectCausticProduction(
+	input: DirectCausticProductionInput,
+): Promise<CausticOutcome> {
+	const result = await runProductionSession({ ...input, kind: 'direct' });
+	if (!result.ok) return result.outcome;
+	if ('outcome' in result) return result.outcome;
+	throw new Error('unexpected-direct-result');
+}
+
+/** Run only the validation-pilot allocation preflight and derive a canonical plan. */
+export async function allocateCausticProductionPlan(
+	input: AllocateCausticProductionPlanInput,
+): Promise<AllocateCausticProductionPlanResult> {
+	const result = await runProductionSession({ ...input, kind: 'allocate' });
+	if (result.ok && 'plan' in result)
+		return {
+			ok: true,
+			plan: result.plan,
+			allocation: result.allocation,
+			guideKey: result.guideKey,
+			labels: result.labels,
+		};
+	if (!result.ok) return { ok: false, outcome: result.outcome };
+	if ('outcome' in result)
+		return { ok: false, outcome: result.outcome as CausticContinuationRefusal };
+	throw new Error('unexpected-allocation-result');
+}
+
+/**
+ * Validate a controller-supplied allocation report against the frozen plan.
+ * Only a report whose source targets and pilot metadata agree with the plan
+ * is trusted; malformed or forged metadata falls back to the frozen report.
+ */
+function trustedWs6AllocationReport(
+	supplied: CausticAllocationReport | undefined,
+	plan: Ws6ProductionPlan,
+): CausticAllocationReport | null {
+	if (!supplied || typeof supplied !== 'object') return null;
+	if (supplied.status !== 'allocated' || supplied.planKey !== plan.planKey) return null;
+	if (
+		!Number.isSafeInteger(supplied.pilotReplicates) ||
+		supplied.pilotReplicates < 1 ||
+		!Number.isSafeInteger(supplied.pilotRootsPerReplicate) ||
+		supplied.pilotRootsPerReplicate < 2 ||
+		typeof supplied.budgetCapped !== 'boolean' ||
+		!Array.isArray(supplied.unresolvedFlags) ||
+		!Array.isArray(supplied.sources)
+	)
+		return null;
+	if (supplied.sources.length !== plan.sources.length) return null;
+	const bySource = new Map<string, CausticAllocationSourceReport>();
+	for (const source of supplied.sources) {
+		if (
+			!source ||
+			typeof source !== 'object' ||
+			typeof source.sourceId !== 'string' ||
+			bySource.has(source.sourceId) ||
+			!Number.isSafeInteger(source.allocatedRoots) ||
+			!Number.isSafeInteger(source.actualRootsPerReplicate) ||
+			typeof source.budgetCapped !== 'boolean' ||
+			typeof source.sparse !== 'boolean' ||
+			!Array.isArray(source.unresolvedFlags)
+		)
+			return null;
+		bySource.set(source.sourceId, source);
+	}
+	for (const planSource of plan.sources) {
+		const source = bySource.get(planSource.sourceId);
+		if (!source) return null;
+		if (source.actualRootsPerReplicate !== planSource.targetPerReplicate) return null;
+		if (source.allocatedRoots < planSource.targetRoots) return null;
+	}
+	return {
+		status: 'allocated',
+		reason: supplied.reason,
+		planKey: plan.planKey,
+		pilotReplicates: supplied.pilotReplicates,
+		pilotRootsPerReplicate: supplied.pilotRootsPerReplicate,
+		sources: [...supplied.sources]
+			.map((source) => ({ ...source, unresolvedFlags: [...source.unresolvedFlags] }))
+			.sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0)),
+		unresolvedFlags: [...supplied.unresolvedFlags],
+		budgetCapped: supplied.budgetCapped,
+	};
+}
+
+async function runProductionSession(
+	input: ProductionSessionInput,
+): Promise<ProductionSessionResult> {
 	const { scene, d1, epoch, job, observers = {} } = input;
+	const kind = input.kind;
 	const budget: CausticBudget = { ...DEFAULT_CAUSTIC_BUDGET, ...(job.budget ?? {}) };
 	const route: CausticRoute = job.route ?? 'd1-coupled';
 	const modes: CausticModeSelection = selectCausticModes();
@@ -233,6 +380,8 @@ export async function openCausticContinuation(
 	});
 	sliceClock.endUnit();
 	const sharedCapacity = observers.capacity ?? null;
+	const relightStore: CausticRelightableStore | null =
+		kind === 'direct' ? observers.relightable ?? null : null;
 	const relightTopK =
 		Number.isFinite(budget.relightTopK) && budget.relightTopK >= 1
 			? Math.floor(budget.relightTopK)
@@ -240,6 +389,14 @@ export async function openCausticContinuation(
 	const geometryCache = receiverGeometryCache(scene, sharedCapacity ?? undefined);
 	const key = epochKeyOf(epoch);
 	const sourcesKey = job.sources.key;
+	let geometryKey: string | null = null;
+	let relightContext: RelightTransportContext | null = null;
+	let relightEntry: RetainedRelightEntry | null = null;
+	let relightGains: Record<string, number> | null = null;
+	let relightPinned = false;
+	let relightMissReason: string | null = null;
+	let relightReport: CausticLifecycleRelightReport | null = null;
+	let relightMode = false;
 	const started = performance.now();
 	let phaseStart = started;
 	const phase = (name: string) => {
@@ -252,7 +409,6 @@ export async function openCausticContinuation(
 	let stopped = input.stopped;
 	let released = false;
 	let continuationStopped = false;
-	let geometryKey: string | null = null;
 	let geometryReused = false;
 	let casters: readonly string[] = [];
 	let sourceIds: string[] = [];
@@ -267,24 +423,25 @@ export async function openCausticContinuation(
 	let guideKey: string | null = null;
 	let retainedStatistics: readonly RetainedSourceMoment[] = [];
 
-	const lifecycleRelight = (): CausticLifecycleRelightReport => ({
-		mode: 'traced',
-		outcome: 'retention-unavailable',
-		transportFingerprint: null,
-		topK: relightTopK,
-		retainedChannels: [],
-		residualSources: [],
-		retainedBytes: 0,
-		retainedFieldBytes: 0,
-		retainedEntryId: null,
-		retainedRootsPerReplicate: null,
-		gains: {},
-		statisticsRecomputed: false,
-		forwardSkipped: false,
-		missReason: 'no-relight-store',
-		retainedMomentBytes: plainDataAccountedBytes(retainedStatistics),
-		recomputeCostMs: 0,
-	});
+	const lifecycleRelight = (): CausticLifecycleRelightReport =>
+		relightReport ?? {
+			mode: 'traced',
+			outcome: 'retention-unavailable',
+			transportFingerprint: relightContext?.fingerprint ?? null,
+			topK: relightTopK,
+			retainedChannels: [],
+			residualSources: [],
+			retainedBytes: 0,
+			retainedFieldBytes: 0,
+			retainedEntryId: null,
+			retainedRootsPerReplicate: null,
+			gains: {},
+			statisticsRecomputed: false,
+			forwardSkipped: false,
+			missReason: relightStore ? relightMissReason : 'no-relight-store',
+			retainedMomentBytes: plainDataAccountedBytes(retainedStatistics),
+			recomputeCostMs: 0,
+		};
 	const report = (
 		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> = {},
 	): CausticReport => ({
@@ -329,46 +486,71 @@ export async function openCausticContinuation(
 		reason: scene.current(epoch) ? 'cancelled' : 'obsolete-acceptance',
 	});
 
-	const planCheck = verifyWs6ProductionPlan(input.plan);
-	if (!planCheck.ok)
-		return {
-			ok: false,
-			outcome: refuse('withheld', 'ws6-continuation-invalid-plan', planCheck.issues.join(',')),
-		};
-	const plan = input.plan;
-	if (
-		!input.continuationId ||
-		!input.physicalKey ||
-		!input.realizationKey ||
-		!input.epochKey ||
-		!input.captureKey
-	)
-		return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-identity') };
-	if (input.epochKey !== epochKeyOf(epoch))
-		return { ok: false, outcome: refuse('withheld', 'ws6-continuation-epoch-mismatch') };
-	if (plan.replicateCount !== budget.replicates)
-		return {
-			ok: false,
-			outcome: refuse(
-				'withheld',
-				'ws6-continuation-replicate-mismatch',
-				`plan replicates ${plan.replicateCount} != budget replicates ${budget.replicates}`,
-			),
-		};
-	const maxBudgetRootsPerSource = budget.replicates * budget.rootsPerReplicate;
-	if (
-		!Number.isSafeInteger(maxBudgetRootsPerSource) ||
-		maxBudgetRootsPerSource <= 0 ||
-		plan.sources.some((source) => source.targetRoots > maxBudgetRootsPerSource)
-	)
-		return {
-			ok: false,
-			outcome: refuse(
-				'withheld',
-				'ws6-continuation-plan-exceeds-budget',
-				`plan target exceeds budget cap ${maxBudgetRootsPerSource} roots per source`,
-			),
-		};
+	let plan: Ws6ProductionPlan | null = null;
+	if (kind === 'continuation') {
+		const cont = input as OpenCausticContinuationInput & { readonly kind: 'continuation' };
+		const planCheck = verifyWs6ProductionPlan(cont.plan);
+		if (!planCheck.ok)
+			return {
+				ok: false,
+				outcome: refuse(
+					'withheld',
+					'ws6-continuation-invalid-plan',
+					planCheck.issues.join(','),
+				),
+			};
+		plan = cont.plan;
+		if (
+			!cont.continuationId ||
+			!cont.physicalKey ||
+			!cont.realizationKey ||
+			!cont.epochKey ||
+			!cont.captureKey
+		)
+			return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-identity') };
+		if (cont.epochKey !== epochKeyOf(epoch))
+			return { ok: false, outcome: refuse('withheld', 'ws6-continuation-epoch-mismatch') };
+		if (plan.replicateCount !== budget.replicates)
+			return {
+				ok: false,
+				outcome: refuse(
+					'withheld',
+					'ws6-continuation-replicate-mismatch',
+					`plan replicates ${plan.replicateCount} != budget replicates ${budget.replicates}`,
+				),
+			};
+		const maxBudgetRootsPerSource = budget.replicates * budget.rootsPerReplicate;
+		if (
+			!Number.isSafeInteger(maxBudgetRootsPerSource) ||
+			maxBudgetRootsPerSource <= 0 ||
+			plan.sources.some((source) => source.targetRoots > maxBudgetRootsPerSource)
+		)
+			return {
+				ok: false,
+				outcome: refuse(
+					'withheld',
+					'ws6-continuation-plan-exceeds-budget',
+					`plan target exceeds budget cap ${maxBudgetRootsPerSource} roots per source`,
+				),
+			};
+	}
+	if (kind === 'allocate') {
+		const budgetCap = budget.replicates * budget.rootsPerReplicate;
+		if (
+			budget.replicates !== WS6_REPLICATE_COUNT ||
+			!Number.isSafeInteger(budgetCap) ||
+			budgetCap < WS6_BASE_ROOTS ||
+			budget.rootsPerReplicate % WS6_CANONICAL_COMMIT_ROOTS !== 0
+		)
+			return {
+				ok: false,
+				outcome: refuse(
+					'withheld',
+					'ws6-allocation-noncanonical-budget',
+					`canonical allocation requires ${WS6_REPLICATE_COUNT} replicates, a ${WS6_CANONICAL_COMMIT_ROOTS}-aligned rootsPerReplicate and a cap >= ${WS6_BASE_ROOTS}`,
+				),
+			};
+	}
 	if (!scene.current(epoch)) return { ok: false, outcome: cancelled() };
 	if (halted()) return { ok: false, outcome: cancelled() };
 	geometryCache.invalidateStaleEpoch(key);
@@ -388,8 +570,12 @@ export async function openCausticContinuation(
 
 	// 1 · Admission.
 	const scan = scanCausticCasters(scene, shading);
-	if (scan.kind === 'none') return { ok: false, outcome: refuse('absent', 'no-caustic-caster') };
+	if (scan.kind === 'none') {
+		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:none`);
+		return { ok: false, outcome: refuse('absent', 'no-caustic-caster') };
+	}
 	if (scan.kind === 'dielectric') {
+		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:dielectric`);
 		labels.add('dielectric-caster-conditional');
 		return { ok: false, outcome: refuse('withheld', 'ordinary-partition-unqualified') };
 	}
@@ -402,24 +588,49 @@ export async function openCausticContinuation(
 		labels.add(`source-withheld:${withheld.reason}`);
 	const admitted = admission.admitted.filter((s) => s.storedGain > 0);
 	sourceIds = admitted.map((s) => s.sourceId);
+	if (relightStore) {
+		relightContext = buildRelightTransportContext({
+			epochKey: key,
+			geometryKey: requestedGeometryKey,
+			route,
+			shading,
+			fog: job.sources.fog,
+			sky: job.sources.sky,
+			replicates: budget.replicates,
+			rootsPerReplicate: budget.rootsPerReplicate,
+			maxBounces: budget.maxBounces,
+			topK: relightTopK,
+			sources: job.sources,
+			admittedSources: admitted,
+		});
+		relightStore.invalidateStale(relightContext.transportKey);
+	}
 	if (admitted.length === 0) {
 		return { ok: false, outcome: refuse('absent', 'no-transported-source') };
 	}
-	const admittedSet = new Set(sourceIds);
-	if (
-		plan.sources.length !== sourceIds.length ||
-		plan.sources.some((source) => !admittedSet.has(source.sourceId))
-	)
-		return {
-			ok: false,
-			outcome: refuse(
-				'withheld',
-				'ws6-continuation-plan-source-mismatch',
-				`plan sources ${plan.sources.map((s) => s.sourceId).join(',')} != admitted ${sourceIds.join(',')}`,
-			),
-		};
-	if (admitted.some((source) => !(plan.sources.find((s) => s.sourceId === source.sourceId)!.targetPerReplicate > 0)))
-		return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-plan') };
+	if (kind === 'continuation') {
+		const frozenPlan = plan!;
+		const admittedSet = new Set(sourceIds);
+		if (
+			frozenPlan.sources.length !== sourceIds.length ||
+			frozenPlan.sources.some((source) => !admittedSet.has(source.sourceId))
+		)
+			return {
+				ok: false,
+				outcome: refuse(
+					'withheld',
+					'ws6-continuation-plan-source-mismatch',
+					`plan sources ${frozenPlan.sources.map((s) => s.sourceId).join(',')} != admitted ${sourceIds.join(',')}`,
+				),
+			};
+		if (
+			admitted.some(
+				(source) =>
+					!(frozenPlan.sources.find((s) => s.sourceId === source.sourceId)!.targetPerReplicate > 0),
+			)
+		)
+			return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-plan') };
+	}
 	phase('admission');
 	if (halted()) return { ok: false, outcome: cancelled() };
 	await yieldTask();
@@ -436,12 +647,19 @@ export async function openCausticContinuation(
 		if (store && !store.isReleased()) store.release();
 		store = null;
 	};
+	const releaseRelightPin = () => {
+		if (relightEntry && relightPinned) {
+			relightStore?.releaseHandle(relightEntry.id);
+			relightPinned = false;
+		}
+	};
 	const release = () => {
 		if (released) return;
 		released = true;
 		continuationStopped = true;
 		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
 		releaseStore();
+		releaseRelightPin();
 		geometryCache.pin(false);
 		if (timelineLease && !timelineLease.released()) timelineLease.release();
 		timelineLease = null;
@@ -457,11 +675,29 @@ export async function openCausticContinuation(
 			capacityLeases: held?.leases ?? 0,
 		});
 	};
-	const failOpen = (outcome: CausticContinuationRefusal): OpenCausticContinuationResult => {
+	const failOpen = (outcome: CausticContinuationRefusal): ProductionSessionResult => {
 		release();
 		return { ok: false, outcome };
 	};
 	try {
+		if (relightStore && relightContext) {
+			const lookup = relightStore.acquire(relightContext);
+			if (lookup.hit) {
+				relightEntry = lookup.entry;
+				relightGains = { ...lookup.gains };
+				relightPinned = true;
+				sourceIds = [...relightEntry.orderedSourceIds];
+				labels.add('relight-reused');
+				if (relightEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
+				if (Object.values(relightGains).some((gain) => gain === 0))
+					labels.add('relight-hidden-source');
+			} else {
+				relightMissReason = lookup.reason;
+				labels.add('relight-replay');
+				if (lookup.reason !== 'transport-key-miss') labels.add(`relight-replay-${lookup.reason}`);
+			}
+		}
+		relightMode = relightEntry !== null;
 		const cached = geometryCache.lookup(geometryDependencies);
 		if (sharedCapacity) {
 			const preflightLeaves = cached
@@ -470,45 +706,79 @@ export async function openCausticContinuation(
 			const preflightReceiverBytes = cached
 				? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
 				: preflightLeaves * 768;
-			const preflightStoreBytes = preflightLeaves * budget.replicates * admitted.length * 2 * 3 * 8;
-			const preflightCgScratch = 11 * preflightLeaves * 8;
+			const preflightStoreBytes = relightMode
+				? 0
+				: preflightLeaves * budget.replicates * admitted.length * 2 * 3 * 8;
+			const preflightCgScratch = relightMode ? 0 : 11 * preflightLeaves * 8;
 			const preflightFieldBytes = preflightLeaves * 3 * 8 * 2;
-			const timelinePhases: CapacityTimelinePhase[] = [
-				{
-					name: 'receivers',
-					bytes: { gpu: 0, cpu: preflightReceiverBytes },
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'forward',
-					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'reconstruction',
-					bytes: {
-						gpu: 0,
-						cpu:
-							preflightReceiverBytes + preflightStoreBytes + preflightCgScratch + preflightFieldBytes,
-					},
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'rhs',
-					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'coupled-d1',
-					bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
-					residencyClass: 'job-scratch',
-				},
-				{
-					name: 'atomic-swap',
-					bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
-					residencyClass: 'committed-optical',
-				},
-			];
+			const preflightAuxiliary = preflightReceiverBytes + preflightFieldBytes;
+			const timelinePhases: CapacityTimelinePhase[] = relightMode
+				? [
+						{
+							name: 'receivers',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'relight',
+							bytes: { gpu: 0, cpu: preflightAuxiliary },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'rhs',
+							bytes: { gpu: 0, cpu: preflightAuxiliary },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'coupled-d1',
+							bytes: { gpu: 0, cpu: preflightAuxiliary },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'atomic-swap',
+							bytes: { gpu: 0, cpu: preflightAuxiliary * 2 },
+							residencyClass: 'committed-optical',
+						},
+					]
+				: [
+						{
+							name: 'receivers',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'forward',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'reconstruction',
+							bytes: {
+								gpu: 0,
+								cpu:
+									preflightReceiverBytes +
+									preflightStoreBytes +
+									preflightCgScratch +
+									preflightFieldBytes,
+							},
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'rhs',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'coupled-d1',
+							bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+							residencyClass: 'job-scratch',
+						},
+						{
+							name: 'atomic-swap',
+							bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
+							residencyClass: 'committed-optical',
+						},
+					];
 			const timelineAdmission = sharedCapacity.admitTimeline('g4-caustic-producer', timelinePhases);
 			if (!timelineAdmission.ok) {
 				labels.add('capacity-admission-refused');
@@ -576,20 +846,30 @@ export async function openCausticContinuation(
 				0,
 				receiverAccountedBytes - geometryCache.chargedBytes(),
 			);
-			const exactStoreBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
-			const exactCgScratch = 11 * leaves.length * 8;
+			const exactStoreBytes = relightMode
+				? 0
+				: leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			const exactCgScratch = relightMode ? 0 : 11 * leaves.length * 8;
 			const exactFieldBytes = leaves.length * 3 * 8 * 2;
 			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
-			const exactPeak =
-				incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
+			const exactPeak = relightMode
+				? exactAuxiliary
+				: incrementalReceiverBytes + exactStoreBytes + exactCgScratch + exactFieldBytes;
 			const exactForward = incrementalReceiverBytes + exactStoreBytes;
-			const exactPhaseTable = [
-				{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } },
-				{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak } },
-				{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
-				{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
-				{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
-			];
+			const exactPhaseTable = relightMode
+				? [
+						{ name: 'relight', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
+					]
+				: [
+						{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } },
+						{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak } },
+						{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
+						{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
+					];
 			if (!timelineLease.trueUp({ gpu: 0, cpu: exactPeak }, { phaseTable: exactPhaseTable })) {
 				labels.add('capacity-admission-refused');
 				const refusal = sharedCapacity.stats().lastRefusal;
@@ -603,7 +883,7 @@ export async function openCausticContinuation(
 					),
 				);
 			}
-			timelineLease.advancePhase('forward');
+			timelineLease.advancePhase(relightMode ? 'relight' : 'forward');
 		}
 		const supportRegistration = getRegisteredReceiverMeshSupport(mesh);
 		if (supportRegistration && supportRegistration.indexes.length > 0)
@@ -647,7 +927,8 @@ export async function openCausticContinuation(
 		await yieldTask();
 		if (halted()) return failOpen(cancelled());
 
-		// 3 · Freeze plans from the WS6 production plan and allocate the store.
+		// 3 · Plans: validation-pilot allocation (direct/preflight) or the frozen
+		// continuation plan; then shared transport contexts and store.
 		const ceilings = {
 			cpu: sharedCapacity
 				? Math.min(sharedCapacity.limits().cpu, budget.cpuBytes)
@@ -655,127 +936,508 @@ export async function openCausticContinuation(
 			gpu: 0,
 		};
 		ownership = createOwnershipLedger(snapshot, ceilings);
-		const aperture = computeOpticalSceneAperture(scene);
-		const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
-		const rectEmitters = job.sources.lights.flatMap((l) =>
-			l.kind === 'rect' ? [l.emitter] : [],
+		let contexts: {
+			readonly source: ForwardTransportContext['source'];
+			readonly plan: SamplingPlan;
+			readonly launchGuide: LaunchGuide | undefined;
+		}[] = [];
+		let makeTransport:
+			| ((
+					source: ForwardTransportContext['source'],
+					planInput: SamplingPlan,
+					launchGuide: LaunchGuide | undefined,
+			  ) => ForwardTransportContext)
+			| null = null;
+		const plannedPerReplicate: Record<string, number> = Object.fromEntries(
+			admitted.map((source) => [source.sourceId, budget.rootsPerReplicate]),
 		);
-		const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
-		const guide = createProducerLaunchGuide({
-			scene,
-			casters,
-			supportKey: mesh.partitionGeneration,
-		});
-		let guideApplied = false;
-		const guideForSource = (source: ForwardTransportContext['source']): LaunchGuide | undefined => {
-			if (!guide) return undefined;
-			if (source.kind === 'point') {
-				guideApplied = true;
-				return guide;
-			}
-			if (source.kind === 'distant' || source.kind === 'sky') {
-				const issues = validateLaunchGuideForAperture(guide, {
-					center: aperture.center,
-					radius: aperture.radius,
-					launchDistance: aperture.launchDistance,
-				});
-				if (issues.length === 0) {
+		if (!relightMode) {
+			const aperture = computeOpticalSceneAperture(scene);
+			const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
+			const rectEmitters = job.sources.lights.flatMap((l) =>
+				l.kind === 'rect' ? [l.emitter] : [],
+			);
+			const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
+			const guide = createProducerLaunchGuide({
+				scene,
+				casters,
+				supportKey: mesh.partitionGeneration,
+			});
+			let guideApplied = false;
+			const guideForSource = (
+				source: ForwardTransportContext['source'],
+			): LaunchGuide | undefined => {
+				if (!guide) return undefined;
+				if (source.kind === 'point') {
 					guideApplied = true;
 					return guide;
 				}
-			}
-			return undefined;
-		};
-		const recipes: ProducerGuideRecipe[] = admitted.map((source) => {
-			const launchGuide = guideForSource(source);
-			const recipe = deriveForwardProducerRecipe({
+				if (source.kind === 'distant' || source.kind === 'sky') {
+					const issues = validateLaunchGuideForAperture(guide, {
+						center: aperture.center,
+						radius: aperture.radius,
+						launchDistance: aperture.launchDistance,
+					});
+					if (issues.length === 0) {
+						guideApplied = true;
+						return guide;
+					}
+				}
+				return undefined;
+			};
+			const recipes: ProducerGuideRecipe[] = admitted.map((source) => {
+				const launchGuide = guideForSource(source);
+				const recipe = deriveForwardProducerRecipe({
+					source,
+					aperture,
+					scene,
+					shading,
+					resolveSurfaceAddress,
+					...(launchGuide ? { launchGuide } : {}),
+					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+					...(rectEmitters.length ? { rectEmitters } : {}),
+					spectral: { mode: 'rgb-control' },
+					limits,
+				});
+				return { source, recipe, launchGuide };
+			});
+			if (guide && guideApplied) {
+				guideKey = guide.key;
+				labels.add('ws6-launch-guide');
+			} else labels.add('ws6-launch-guide-unavailable');
+			makeTransport = (
+				source: ForwardTransportContext['source'],
+				planInput: SamplingPlan,
+				launchGuide: LaunchGuide | undefined,
+			): ForwardTransportContext => ({
+				scene,
+				domain,
+				plan: planInput,
 				source,
 				aperture,
-				scene,
 				shading,
-				resolveSurfaceAddress,
 				...(launchGuide ? { launchGuide } : {}),
-				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 				...(rectEmitters.length ? { rectEmitters } : {}),
+				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+				coverageRevision: snapshot.coverage.revision,
+				expectedPartitionGeneration: mesh.partitionGeneration,
+				resolveSurfaceAddress,
 				spectral: { mode: 'rgb-control' },
 				limits,
 			});
-			return { source, recipe, launchGuide };
-		});
-		if (guide && guideApplied) {
-			guideKey = guide.key;
-			labels.add('ws6-launch-guide');
-		} else labels.add('ws6-launch-guide-unavailable');
-		const makeTransport = (
-			source: ForwardTransportContext['source'],
-			planInput: SamplingPlan,
-			launchGuide: LaunchGuide | undefined,
-		): ForwardTransportContext => ({
-			scene,
-			domain,
-			plan: planInput,
-			source,
-			aperture,
-			shading,
-			...(launchGuide ? { launchGuide } : {}),
-			...(rectEmitters.length ? { rectEmitters } : {}),
-			...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-			coverageRevision: snapshot.coverage.revision,
-			expectedPartitionGeneration: mesh.partitionGeneration,
-			resolveSurfaceAddress,
-			spectral: { mode: 'rgb-control' },
-			limits,
-		});
-		const plannedPerReplicate: Record<string, number> = {};
-		const contexts = recipes.map(({ source, recipe, launchGuide }) => {
-			const planSource = plan.sources.find((s) => s.sourceId === source.sourceId)!;
-			plannedPerReplicate[source.sourceId] = planSource.targetPerReplicate;
-			const samplingPlan = planForSource(
-				snapshotKey,
-				source,
-				recipe,
-				{ replicates: plan.replicateCount, rootsPerReplicate: planSource.targetPerReplicate },
-				designEpoch,
-			);
-			return { source, plan: samplingPlan, launchGuide };
-		});
-		const allocationSources: CausticAllocationSourceReport[] = plan.sources.map((ps) => ({
-			sourceId: ps.sourceId,
-			allocatedRoots: ps.targetRoots,
-			actualRootsPerReplicate: ps.targetPerReplicate,
-			budgetCapped: false,
-			sparse: ps.sparse,
-			unresolvedFlags: ps.unresolvedFlags,
-		}));
-		allocationReport = {
-			status: 'allocated',
-			reason: 'frozen-production-plan',
-			planKey: plan.planKey,
-			pilotReplicates: 0,
-			pilotRootsPerReplicate: 0,
-			sources: allocationSources.sort((a, b) =>
-				a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
-			),
-			unresolvedFlags: [...plan.unresolvedFlags],
-			budgetCapped: false,
-		};
-		labels.add('ws6-allocation-frozen');
-		labels.add('ws6-milestone-continuation');
-		store = createRawMeasureStore({
-			domain,
-			ownership,
-			basisLayout: CAUSTIC_BASIS,
-			plans: contexts.map((c) => c.plan),
-		});
-		storeOwned = store;
-
-		phase('forward');
-		if (halted()) return failOpen(cancelled());
+			const budgetRootsPerSource = budget.replicates * budget.rootsPerReplicate;
+			const runValidationPilot = async (): Promise<
+				| { readonly report: CausticAllocationReport }
+				| { readonly outcome: CausticContinuationRefusal }
+			> => {
+				const pilotRoots = Math.min(budget.rootsPerReplicate, 32);
+				const pilotReplicates = 1;
+				let allocationFailureReason: string | null = null;
+				let pilotReport: CausticAllocationReport | null = null;
+				let pilotStore: RawMeasureStore | null = null;
+				try {
+					if (pilotRoots < 2) allocationFailureReason = 'pilot-too-few-roots';
+					else {
+						const pilotBudget = { replicates: pilotReplicates, rootsPerReplicate: pilotRoots };
+						const pilotEpoch = `${designEpoch}:pilot`;
+						const pilotPlans = recipes.map(({ source, recipe }) =>
+							planForSource(snapshotKey, source, recipe, pilotBudget, pilotEpoch),
+						);
+						pilotStore = createRawMeasureStore({
+							domain,
+							ownership: ownership!,
+							basisLayout: CAUSTIC_BASIS,
+							plans: pilotPlans,
+						});
+						for (let ci = 0; ci < recipes.length && !allocationFailureReason; ci++) {
+							const { source, launchGuide } = recipes[ci]!;
+							const transport = makeTransport!(source, pilotPlans[ci]!, launchGuide);
+							let adaptiveSlice = Math.min(16, Math.max(1, budget.sliceRoots));
+							for (let first = 0; first < pilotRoots; ) {
+								if (halted()) return { outcome: cancelled() };
+								const count = Math.min(adaptiveSlice, pilotRoots - first);
+								const startedAt = performance.now();
+								sliceClock.beginUnit('forward-pilot');
+								const bounds = computeForwardRangeMemoryBoundsForStore({
+									store: pilotStore,
+									transport,
+									replicateId: 'r0',
+									count,
+								});
+								const exec = executeForwardRange({
+									transport,
+									ownership: ownership!,
+									store: pilotStore,
+									snapshot,
+									replicateId: 'r0',
+									firstOrdinal: first,
+									count,
+									attemptId: `${input.id}:pilot:${source.sourceId}:${first}`,
+									memory: {
+										stagingCpuBytes: bounds.minStagingCpuBytes,
+										retainedCpuBytes: bounds.minRetainedCpuBytes,
+										ceilings,
+										headroomBytes: 0,
+										sharedHeadroomOwner: 'g4-ledger',
+									},
+									shouldCancel: () => halted(),
+								});
+								const elapsed = performance.now() - startedAt;
+								sliceClock.endUnit();
+								if (exec.status === 'cancelled') return { outcome: cancelled() };
+								if (exec.status !== 'committed') {
+									allocationFailureReason = `pilot-${exec.status}`;
+									break;
+								}
+								if (elapsed > 4 && adaptiveSlice > 4)
+									adaptiveSlice = Math.max(4, Math.floor(adaptiveSlice / 2));
+								first += count;
+								await yieldTask();
+							}
+						}
+						if (!allocationFailureReason && pilotStore) {
+							const means: Record<string, number[]> = {};
+							const covariances: Record<string, number[][]> = {};
+							for (const source of admitted) {
+								means[source.sourceId] = [0, 0, 0];
+								covariances[source.sourceId] = [
+									[0, 0, 0],
+									[0, 0, 0],
+									[0, 0, 0],
+								];
+							}
+							const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
+							let covarianceOk = true;
+							for (const domainKey of domain.listDomainKeys()) {
+								const integral = pilotStore.readDomainIntegral({
+									domainKey,
+									expectedPartitionGeneration: mesh.partitionGeneration,
+									functional: { kind: 'basis-channels' },
+									sourceFilter: null,
+									gains,
+								});
+								if (integral.status !== 'measured' && integral.status !== 'provisional') {
+									allocationFailureReason = `pilot-integral-${integral.status}`;
+									break;
+								}
+								for (const contribution of integral.sourceContributions) {
+									const mean = means[contribution.sourceId];
+									if (!mean) continue;
+									for (let c = 0; c < 3; c++)
+										mean[c] = mean[c]! + (contribution.integratedFluxBase[c] ?? 0);
+									if (contribution.integratedCovarianceBase.ok) {
+										const matrix = contribution.integratedCovarianceBase.fullMatrix;
+										const sum = covariances[contribution.sourceId]!;
+										for (let i = 0; i < 3; i++)
+											for (let j = 0; j < 3; j++)
+												sum[i]![j] = sum[i]![j]! + (matrix[i]?.[j] ?? 0);
+									} else covarianceOk = false;
+								}
+							}
+							if (!allocationFailureReason && covarianceOk) {
+								const vBySource: Record<string, number> = {};
+								let pilotAbsolute = 0;
+								for (const source of admitted) {
+									const mean = means[source.sourceId]!;
+									const meanLuma = LUMA[0] * mean[0]! + LUMA[1] * mean[1]! + LUMA[2] * mean[2]!;
+									pilotAbsolute += Math.abs(meanLuma);
+									const matrix = covariances[source.sourceId]!;
+									let variance = 0;
+									for (let i = 0; i < 3; i++)
+										for (let j = 0; j < 3; j++)
+											variance += LUMA[i]! * LUMA[j]! * (matrix[i]?.[j] ?? 0);
+									variance *= pilotRoots;
+									if (!(Number.isFinite(variance) && variance >= 0)) {
+										allocationFailureReason = 'pilot-variance-invalid';
+										break;
+									}
+									vBySource[source.sourceId] = variance;
+								}
+								if (!allocationFailureReason) {
+									const objective = createWs6Objective({
+										objectiveId: 'ws6-chart-flux',
+										kind: 'flux',
+										regionId: mesh.partitionGeneration,
+										regionKind: 'chart-component',
+										target: 0.03 * pilotAbsolute,
+										targetFraction: 0.03,
+										pilotScale: pilotAbsolute,
+										vBySource,
+										sparseSources: [],
+										deterministicZeroSources: [],
+									});
+									if (!objective.ok) allocationFailureReason = `objective-${objective.reason}`;
+									else {
+										const allocated = allocateWs6Targets({
+											sources: admitted.map((source) => ({
+												sourceId: source.sourceId,
+												validationWork: 1,
+											})),
+											objectives: [objective.objective],
+											replicateCount: budget.replicates,
+										});
+										if (!allocated.ok) allocationFailureReason = `allocation-${allocated.reason}`;
+										else {
+											const nextPlanned: Record<string, number> = {};
+											const perSource: CausticAllocationSourceReport[] = [];
+											const flags = new Set<string>();
+											let cappedAny = false;
+											let budgetMisaligned = false;
+											for (const allocationSource of allocated.sources) {
+												const allocatedRoots = allocationSource.targetRoots;
+												let plannedTotal = allocatedRoots;
+												let budgetCapped = false;
+												if (plannedTotal > budgetRootsPerSource) {
+													plannedTotal = budgetRootsPerSource;
+													budgetCapped = true;
+												}
+												const perReplicate = plannedTotal / budget.replicates;
+												if (
+													!Number.isSafeInteger(perReplicate) ||
+													perReplicate <= 0 ||
+													perReplicate > budget.rootsPerReplicate
+												) {
+													budgetMisaligned = true;
+													break;
+												}
+												if (budgetCapped) cappedAny = true;
+												nextPlanned[allocationSource.sourceId] = perReplicate;
+												for (const flag of allocationSource.unresolvedFlags) flags.add(flag);
+												perSource.push({
+													sourceId: allocationSource.sourceId,
+													allocatedRoots,
+													actualRootsPerReplicate: perReplicate,
+													budgetCapped,
+													sparse:
+														allocationSource.sparseFloorApplied ||
+														allocationSource.stopLimitedAtSparseFloor ||
+														allocationSource.unresolvedFlags.includes('sparse-caster-support') ||
+														allocationSource.unresolvedFlags.includes(
+															'wholly-unobserved-active-support',
+														),
+													unresolvedFlags: allocationSource.unresolvedFlags,
+												});
+											}
+											if (budgetMisaligned) allocationFailureReason = 'allocation-budget-misaligned';
+											else {
+												for (const sourceId of Object.keys(nextPlanned))
+													plannedPerReplicate[sourceId] = nextPlanned[sourceId]!;
+												pilotReport = {
+													status: 'allocated',
+													reason: null,
+													planKey: allocated.productionPlan.planKey,
+													pilotReplicates,
+													pilotRootsPerReplicate: pilotRoots,
+													sources: perSource.sort((a, b) =>
+														a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
+													),
+													unresolvedFlags: [...flags].sort(),
+													budgetCapped: cappedAny,
+												};
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				} finally {
+					if (pilotStore && !pilotStore.isReleased()) pilotStore.release();
+				}
+				if (!pilotReport) {
+					pilotReport = {
+						status: 'refused',
+						reason: allocationFailureReason ?? 'allocation-unavailable',
+						planKey: null,
+						pilotReplicates,
+						pilotRootsPerReplicate: pilotRoots,
+						sources: admitted
+							.map((source) => ({
+								sourceId: source.sourceId,
+								allocatedRoots: budgetRootsPerSource,
+								actualRootsPerReplicate: budget.rootsPerReplicate,
+								budgetCapped: false,
+								sparse: false,
+								unresolvedFlags: [],
+							}))
+							.sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0)),
+						unresolvedFlags: [],
+						budgetCapped: false,
+					};
+				}
+				return { report: pilotReport };
+			};
+			if (kind === 'direct') {
+				const pilot = await runValidationPilot();
+				if ('outcome' in pilot) return failOpen(pilot.outcome);
+				allocationReport = pilot.report;
+				if (pilot.report.status === 'allocated') {
+					labels.add('ws6-allocation');
+					if (pilot.report.budgetCapped) labels.add('ws6-allocation-capped');
+				} else labels.add('ws6-allocation-refused');
+			} else if (kind === 'allocate') {
+				const pilot = await runValidationPilot();
+				if ('outcome' in pilot) return failOpen(pilot.outcome);
+				const pilotReport = pilot.report;
+				if (pilotReport.status !== 'allocated')
+					return failOpen(
+						refuse(
+							'withheld',
+							'ws6-allocation-refused',
+							pilotReport.reason ?? 'allocation-unavailable',
+						),
+					);
+				const budgetCap = budget.replicates * budget.rootsPerReplicate;
+				const planSources: {
+					readonly sourceId: string;
+					readonly targetRoots: number;
+					readonly exponent: number;
+					readonly sparse: boolean;
+					readonly unresolvedFlags: readonly string[];
+				}[] = [];
+				let cappedAny = pilotReport.budgetCapped;
+				for (const source of pilotReport.sources) {
+					let target = 0;
+					let exponent = -1;
+					for (let e = 0; e <= 9; e++) {
+						const candidate = WS6_BASE_ROOTS * 2 ** e;
+						if (
+							candidate <= source.allocatedRoots &&
+							candidate <= budgetCap &&
+							candidate <= WS6_TARGET_CAP_ROOTS
+						) {
+							target = candidate;
+							exponent = e;
+						}
+					}
+					if (exponent < 0)
+						return failOpen(
+							refuse(
+								'withheld',
+								'ws6-allocation-below-canonical-base',
+								`source ${source.sourceId} allocated ${source.allocatedRoots} roots; canonical base requires ${WS6_BASE_ROOTS}`,
+							),
+						);
+					if (target < source.allocatedRoots) cappedAny = true;
+					planSources.push({
+						sourceId: source.sourceId,
+						targetRoots: target,
+						exponent,
+						sparse: source.sparse,
+						unresolvedFlags: source.unresolvedFlags,
+					});
+				}
+				const created = createWs6ProductionPlan({
+					sources: planSources,
+					replicateCount: WS6_REPLICATE_COUNT,
+					unresolvedFlags: pilotReport.unresolvedFlags,
+				});
+				if (!created.ok)
+					return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
+				const allocatedPlan = created.plan;
+				const planSourceById = new Map(
+					allocatedPlan.sources.map((source) => [source.sourceId, source] as const),
+				);
+				const sourceReports: CausticAllocationSourceReport[] = pilotReport.sources
+					.map((source) => {
+						const planned = planSourceById.get(source.sourceId)!;
+						const budgetCapped = planned.targetRoots < source.allocatedRoots || source.budgetCapped;
+						if (budgetCapped) cappedAny = true;
+						return {
+							...source,
+							actualRootsPerReplicate: planned.targetPerReplicate,
+							budgetCapped,
+						};
+					})
+					.sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0));
+				allocationReport = {
+					...pilotReport,
+					planKey: allocatedPlan.planKey,
+					sources: sourceReports,
+					budgetCapped: cappedAny,
+				};
+				labels.add('ws6-allocation');
+				if (cappedAny) labels.add('ws6-allocation-capped');
+				release();
+				return {
+					ok: true,
+					plan: allocatedPlan,
+					allocation: allocationReport,
+					guideKey,
+					labels: Object.freeze([...labels].sort()),
+				};
+			} else {
+				const frozenPlan = plan!;
+				const supplied = job.ws6Allocation;
+				const trusted = trustedWs6AllocationReport(supplied, frozenPlan);
+				if (trusted) {
+					allocationReport = trusted;
+					labels.add('ws6-allocation');
+					if (trusted.budgetCapped) labels.add('ws6-allocation-capped');
+				} else {
+					if (supplied) labels.add('ws6-allocation-untrusted');
+					const allocationSources: CausticAllocationSourceReport[] = frozenPlan.sources.map(
+						(ps) => ({
+							sourceId: ps.sourceId,
+							allocatedRoots: ps.targetRoots,
+							actualRootsPerReplicate: ps.targetPerReplicate,
+							budgetCapped: false,
+							sparse: ps.sparse,
+							unresolvedFlags: ps.unresolvedFlags,
+						}),
+					);
+					allocationReport = {
+						status: 'allocated',
+						reason: 'frozen-production-plan',
+						planKey: frozenPlan.planKey,
+						pilotReplicates: 0,
+						pilotRootsPerReplicate: 0,
+						sources: allocationSources.sort((a, b) =>
+							a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
+						),
+						unresolvedFlags: [...frozenPlan.unresolvedFlags],
+						budgetCapped: false,
+					};
+					labels.add('ws6-allocation-frozen');
+				}
+				labels.add('ws6-milestone-continuation');
+				for (const planSource of frozenPlan.sources)
+					plannedPerReplicate[planSource.sourceId] = planSource.targetPerReplicate;
+			}
+			const replicateCount = kind === 'continuation' ? plan!.replicateCount : budget.replicates;
+			contexts = recipes.map(({ source, recipe, launchGuide }) => {
+				const samplingPlan = planForSource(
+					snapshotKey,
+					source,
+					recipe,
+					{ replicates: replicateCount, rootsPerReplicate: plannedPerReplicate[source.sourceId]! },
+					designEpoch,
+				);
+				return { source, plan: samplingPlan, launchGuide };
+			});
+			store = createRawMeasureStore({
+				domain,
+				ownership,
+				basisLayout: CAUSTIC_BASIS,
+				plans: contexts.map((c) => c.plan),
+			});
+			storeOwned = store;
+		}
+		if (kind === 'continuation') {
+			phase('forward');
+			if (halted()) return failOpen(cancelled());
+		}
 
 		// Mutable continuation state.
-		const sealedBySourceMutable: Record<string, number[]> = Object.fromEntries(
-			plan.sources.map((s) => [s.sourceId, new Array<number>(plan.replicateCount).fill(0)]),
-		);
+		const sealedBySourceMutable: Record<string, number[]> =
+			kind === 'continuation'
+				? Object.fromEntries(
+						plan!.sources.map((source) => [
+							source.sourceId,
+							new Array<number>(plan!.replicateCount).fill(0),
+						]),
+					)
+				: {};
 		const sealedRangesMutable: Ws6MilestoneRange[] = [];
 		let stepDone = 0;
 		let terminal = false;
@@ -788,7 +1450,7 @@ export async function openCausticContinuation(
 			count: number,
 		): Promise<{ status: 'ok' } | { status: 'outcome'; outcome: CausticOutcome }> => {
 			const context = contexts[contextIndex]!;
-			const transport = makeTransport(context.source, context.plan, context.launchGuide);
+			const transport = makeTransport!(context.source, context.plan, context.launchGuide);
 			let adaptiveSlice = Math.min(16, Math.max(1, budget.sliceRoots));
 			for (let offset = 0; offset < count; ) {
 				if (halted()) return { status: 'outcome', outcome: cancelled() };
@@ -847,9 +1509,46 @@ export async function openCausticContinuation(
 		};
 
 		const executeStep = async (holdScratch: boolean): Promise<CausticOutcome> => {
-			timelineLease?.advancePhase('reconstruction');
-			const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
-			const live = store!;
+			let field: ReconstructedReceiverField;
+			let reconstruction: CausticReconstructionReport;
+			let variability: CausticVariabilityReport;
+			let ledger: ReturnType<ReturnType<typeof createOwnershipLedger>['getStatus']>;
+			let storeMomentBytes = 0;
+			if (relightEntry && relightGains) {
+				const retained = relightEntry;
+				const gainsForRelight = relightGains;
+				sliceClock.beginUnit('relight-recombination');
+				const recombined = await recombineRetainedField(retained, gainsForRelight, {
+					shouldStop: halted,
+					yieldQuantum: yieldTask,
+					yieldEvery: 512,
+				});
+				sliceClock.endUnit();
+				if (!recombined.ok && recombined.reason === 'cancelled') return cancelled();
+				if (!recombined.ok) return refuse('withheld', `relight-${recombined.reason}`);
+				field = recombined.field;
+				reconstruction = retained.reconstruction;
+				stagedReconstruction = reconstruction;
+				const recomputed = variabilityFromRetainedStatistics(
+					retained.statistics,
+					{ replicates: retained.replicates, rootsPerReplicate: retained.rootsPerReplicate },
+					gainsForRelight,
+				);
+				if (!recomputed) return refuse('withheld', 'relight-invalid-gains');
+				variability = recomputed;
+				stagedVariability = variability;
+				retainedStatistics = retained.statistics;
+				storeMomentBytes = 0;
+				ledger = ownership!.getStatus();
+				timelineLease?.advancePhase('rhs');
+				phase('relight');
+				if (halted()) return cancelled();
+				await yieldTask();
+				if (halted()) return cancelled();
+			} else {
+				timelineLease?.advancePhase('reconstruction');
+				const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
+				const live = store!;
 			const reader: RawMeasureReader = {
 				generation: live.getGeneration(),
 				residentHoldingId: null,
@@ -901,8 +1600,8 @@ export async function openCausticContinuation(
 					reconstructed.message,
 				);
 			}
-			const field = reconstructed.field;
-			const reconstruction = reconstructed.report;
+			field = reconstructed.field;
+			reconstruction = reconstructed.report;
 			stagedReconstruction = reconstruction;
 			await yieldTask();
 			if (halted()) return cancelled();
@@ -965,16 +1664,18 @@ export async function openCausticContinuation(
 						: budget.rootsPerReplicate,
 			});
 			if (!recomputedVariability) return refuse('withheld', 'variability-invalid-gains');
-			const variability = recomputedVariability;
+			variability = recomputedVariability;
 			stagedVariability = variability;
 			retainedStatistics = retainedMoments;
-			const ledger = ownership!.getStatus();
-			const storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			ledger = ownership!.getStatus();
+			storeMomentBytes = leaves.length * budget.replicates * admitted.length * 2 * 3 * 8;
+			if (kind === 'direct') releaseStore();
 			timelineLease?.advancePhase('rhs');
 			phase('reconstruction');
 			if (halted()) return cancelled();
 			await yieldTask();
 			if (halted()) return cancelled();
+			}
 
 			// 5 · Coupling (D1-coupled) or explicit studio/no-D1 readback.
 			const reflectanceByDrawable = new Map(job.reflectance);
@@ -1116,6 +1817,92 @@ export async function openCausticContinuation(
 					timelineLease = null;
 				}
 			}
+			// 6 · WS4b retention (gain-only reuse), direct path only. Continuation
+			// snapshots keep `retention-unavailable` and do not retain fields.
+			let retainedEntry: RetainedRelightEntry | null = relightEntry;
+			let retainedFieldSharedBytes = 0;
+			if (kind === 'direct') {
+				if (relightEntry && relightGains) {
+					const fingerprint = relightContext?.fingerprint ?? relightEntry.fingerprint;
+					retainedFieldSharedBytes = relightStore
+						? relightStore.sharedFieldBytes(relightEntry.id, field)
+						: 0;
+					relightReport = {
+						mode: 'recombined',
+						outcome: 'recombined',
+						transportFingerprint: fingerprint,
+						topK: relightEntry.topK,
+						retainedChannels: relightEntry.retainedChannels,
+						residualSources: relightEntry.residualSources,
+						retainedBytes: relightEntry.retainedBytes,
+						retainedFieldBytes: retainedFieldSharedBytes,
+						retainedEntryId: relightEntry.id,
+						retainedRootsPerReplicate: relightEntry.rootsPerReplicate,
+						gains: { ...relightGains },
+						statisticsRecomputed: true,
+						forwardSkipped: true,
+						missReason: null,
+						retainedMomentBytes: plainDataAccountedBytes(relightEntry.statistics),
+						recomputeCostMs: relightEntry.recomputeCostMs,
+					};
+				} else if (relightStore && relightContext) {
+					const measuredRecomputeCostMs = (timings.forward ?? 0) + (timings.reconstruction ?? 0);
+					const retention = relightStore.retain({
+						context: relightContext,
+						field,
+						sourcesInOrder: sourceIds,
+						statistics: retainedStatistics,
+						reconstruction,
+						recomputeCostMs: measuredRecomputeCostMs,
+					});
+					if (retention.ok) {
+						retainedEntry = retention.entry;
+						retainedFieldSharedBytes = retention.entry.retainedFieldBytes;
+						labels.add('relight-retained');
+						if (retainedEntry.residualSources.length > 0)
+							labels.add('relight-residual-bucket');
+					} else {
+						labels.add(`relight-retention-${retention.reason}`);
+					}
+					relightReport = {
+						mode: 'traced',
+						outcome: retention.ok ? 'retained' : 'retention-refused',
+						transportFingerprint: relightContext.fingerprint,
+						topK: retention.ok ? retainedEntry!.topK : relightTopK,
+						retainedChannels: retainedEntry?.retainedChannels ?? [],
+						residualSources: retainedEntry?.residualSources ?? [],
+						retainedBytes: retainedEntry?.retainedBytes ?? 0,
+						retainedFieldBytes: retainedFieldSharedBytes,
+						retainedEntryId: retainedEntry?.id ?? null,
+						retainedRootsPerReplicate: retainedEntry?.rootsPerReplicate ?? null,
+						gains: Object.fromEntries(sourceIds.map((sourceId) => [sourceId, 1])),
+						statisticsRecomputed: false,
+						forwardSkipped: false,
+						missReason: relightMissReason,
+						retainedMomentBytes: plainDataAccountedBytes(retainedStatistics),
+						recomputeCostMs: retainedEntry?.recomputeCostMs ?? 0,
+					};
+				} else {
+					relightReport = {
+						mode: 'traced',
+						outcome: 'retention-unavailable',
+						transportFingerprint: null,
+						topK: relightTopK,
+						retainedChannels: [],
+						residualSources: [],
+						retainedBytes: 0,
+						retainedFieldBytes: 0,
+						retainedEntryId: null,
+						retainedRootsPerReplicate: null,
+						gains: Object.fromEntries(admitted.map((source) => [source.sourceId, 1])),
+						statisticsRecomputed: false,
+						forwardSkipped: false,
+						missReason: 'no-relight-store',
+						retainedMomentBytes: plainDataAccountedBytes(retainedStatistics),
+						recomputeCostMs: 0,
+					};
+				}
+			}
 			if (sharedCapacity)
 				capacityPeakCpuBytes = Math.max(capacityPeakCpuBytes, sharedCapacity.stats().peak.cpu);
 			const candidate: CausticCandidatePayload = {
@@ -1123,6 +1910,12 @@ export async function openCausticContinuation(
 				field,
 				mesh,
 				bindings: patchBindings,
+				...(retainedEntry
+					? {
+							retentionId: retainedEntry.id,
+							retainedFieldBytes: retainedFieldSharedBytes,
+						}
+					: {}),
 			};
 			const memory: CausticMemoryReport = {
 				ledgerPeakLiveCpuBytes: ledger.peakLiveBytes.cpu,
@@ -1140,12 +1933,12 @@ export async function openCausticContinuation(
 				d1RetainedBytes: combined?.work.memory?.retained ?? 0,
 				d1PeakBytes: combined?.work.memory?.peak ?? 0,
 				transferBytesModeled: modeledTransferBytes(candidate),
-				retainedChannels: 0,
-				retainedEntryBytes: 0,
-				retainedFieldSharedBytes: 0,
-				retainedResidualSources: 0,
-				relightForwardSkipped: false,
-				relightRecombinedCells: 0,
+				retainedChannels: retainedEntry?.retainedChannels.length ?? 0,
+				retainedEntryBytes: retainedEntry?.retainedBytes ?? 0,
+				retainedFieldSharedBytes,
+				retainedResidualSources: retainedEntry?.residualSources.length ?? 0,
+				relightForwardSkipped: relightEntry !== null,
+				relightRecombinedCells: relightEntry ? field.cellIds.length : 0,
 				capacityPeakCpuBytes,
 				capacityCeilingCpuBytes: budget.cpuBytes,
 				denseQualificationMatrixBytes: 0,
@@ -1164,8 +1957,11 @@ export async function openCausticContinuation(
 			};
 		};
 
-		const continuation: CausticContinuation = {
-			continuationId: input.continuationId,
+		const sessionPlan = plan;
+		if (kind === 'continuation') {
+			const plan = sessionPlan!;
+			const continuation: CausticContinuation = {
+				continuationId: input.continuationId,
 			planKey: plan.planKey,
 			physicalKey: input.physicalKey,
 			realizationKey: input.realizationKey,
@@ -1300,7 +2096,29 @@ export async function openCausticContinuation(
 				release();
 			},
 		};
-		return { ok: true, continuation };
+			return { ok: true, continuation };
+		}
+
+		// Direct production run: trace the whole allocated plan once, then
+		// reconstruct, couple and (on the direct path) retain in one step.
+		if (!relightMode) {
+			for (let contextIndex = 0; contextIndex < contexts.length; contextIndex++) {
+				const context = contexts[contextIndex]!;
+				const rootsPerReplicate = plannedPerReplicate[context.source.sourceId]!;
+				for (let r = 0; r < budget.replicates; r++) {
+					const traced = await traceRange(contextIndex, `r${r}`, 0, rootsPerReplicate);
+					if (traced.status === 'outcome')
+						return failOpen(traced.outcome as CausticContinuationRefusal);
+				}
+			}
+			phase('forward');
+			if (halted()) return failOpen(cancelled());
+			await yieldTask();
+			if (halted()) return failOpen(cancelled());
+		}
+		const outcome = await executeStep(false);
+		release();
+		return { ok: true, outcome };
 	} catch (error) {
 		release();
 		throw error;

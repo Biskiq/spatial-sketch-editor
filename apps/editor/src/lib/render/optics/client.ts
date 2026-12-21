@@ -7,7 +7,11 @@ import type {
 	CausticResidentOutcome,
 	CausticResidentPublished,
 } from '../g4/resident-generation';
-import type { Ws6MilestoneReply, Ws6MilestoneRequest } from '../g4/ws6-delivery';
+import type {
+	Ws6AllocationReply,
+	Ws6MilestoneReply,
+	Ws6MilestoneRequest,
+} from '../g4/ws6-delivery';
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
@@ -25,6 +29,7 @@ import {
 	SCENE_MANIFEST_VERSION,
 	SCENE_PAGE_RANGE,
 	SCENE_RECIPES,
+	type CausticAllocateOutput,
 	type CausticCapacitySync,
 	type CausticGenerationInput,
 	type CausticGenerationOutput,
@@ -688,6 +693,60 @@ export function createWorldOpticalQueries(
 	};
 
 	/**
+	 * WS6-correct · validation-pilot allocation preflight. Returns the canonical
+	 * production plan and allocation summary, or null when cancelled/stale.
+	 */
+	const causticAllocate = async (
+		job: CausticJob,
+		dependency: string,
+		signal?: AbortSignal,
+	): Promise<Ws6AllocationReply | null> => {
+		const envelope = await coordinated<{
+			status: string;
+			epoch: Epoch;
+			reply: Ws6AllocationReply | null;
+		}>(
+			descriptorOf('caustic-g4', 'g4/1', 'first-valid', dependency, {
+				coverage: `sources:${job.sources.key}`,
+				resolution: 0,
+			}),
+			signal,
+			async (combined, yieldQuantum) => {
+				if (combined.aborted) return { status: 'cancelled', epoch, reply: null };
+				const expected = epoch;
+				const install = await accept();
+				if (stale(expected, combined) || install.status !== 'installed')
+					return { status: 'cancelled', epoch, reply: null };
+				const capacitySync = buildCausticCapacitySync();
+				try {
+					const { reply } = await product<CausticAllocateOutput>(
+						SCENE_RECIPES.causticAllocate,
+						expected,
+						{
+							epoch: expected,
+							job,
+							...(capacitySync ? { capacitySync } : {}),
+						},
+						combined,
+						'first-valid',
+					);
+					if (stale(expected, combined) || incompleteGeometry() !== null)
+						return { status: 'cancelled', epoch, reply: null };
+					return { status: 'published', epoch, reply };
+				} catch {
+					rejectedJobs++;
+					return { status: 'cancelled', epoch, reply: null };
+				}
+			},
+			{
+				coalesceKey: `caustic-allocate|${dependency}`,
+				fallbackEpoch: epoch,
+			},
+		);
+		return 'reply' in envelope ? envelope.reply : null;
+	};
+
+	/**
 	 * WS6-correct · one milestone on the single live producer continuation.
 	 * Returns null on cancellation, supersession or transport error so the
 	 * delivery transaction drops the continuation without installing.
@@ -1008,6 +1067,7 @@ export function createWorldOpticalQueries(
 		diffuse,
 		trace,
 		caustic,
+		causticAllocate,
 		causticMilestone,
 		releaseCausticContinuation,
 		causticNavigation,
