@@ -222,6 +222,29 @@ function positiveRoots(progress: Ws6Progress): boolean {
 	return progress.completeRoots.some((count) => count > 0);
 }
 
+/**
+ * Convert optional milestone/progress flags into the exact optional fields
+ * accepted by `evaluateWs6Progress`. Shared by the delivery transaction and
+ * the progressive receiver session.
+ */
+export function ws6ProgressFlagFields(flags: Ws6MilestoneReplyFlags): Partial<Ws6ProgressInput> {
+	return {
+		...(flags.pilotRootsBySource ? { pilotRootsBySource: flags.pilotRootsBySource } : {}),
+		...(flags.droppedCandidates !== undefined ? { droppedCandidates: flags.droppedCandidates } : {}),
+		...(flags.unresolvedStrata !== undefined ? { unresolvedStrata: flags.unresolvedStrata } : {}),
+		...(flags.coverageKey ? { coverageKey: flags.coverageKey } : {}),
+		...(flags.unresolvedDiscovery !== undefined ? { unresolvedDiscovery: flags.unresolvedDiscovery } : {}),
+		...(flags.unsupportedUncertainty !== undefined ? { unsupportedUncertainty: flags.unsupportedUncertainty } : {}),
+		...(flags.unqualifiedCoverage !== undefined ? { unqualifiedCoverage: flags.unqualifiedCoverage } : {}),
+		...(flags.missingSampledStrata !== undefined ? { missingSampledStrata: flags.missingSampledStrata } : {}),
+		...(flags.unboundedTails !== undefined ? { unboundedTails: flags.unboundedTails } : {}),
+		...(flags.failedPhysicalLaw !== undefined ? { failedPhysicalLaw: flags.failedPhysicalLaw } : {}),
+		...(flags.invalidSolver !== undefined ? { invalidSolver: flags.invalidSolver } : {}),
+		...(flags.inadmissibleGeneration !== undefined ? { inadmissibleGeneration: flags.inadmissibleGeneration } : {}),
+		...(flags.terminalLinearSeChecks ? { terminalLinearSeChecks: flags.terminalLinearSeChecks } : {}),
+	};
+}
+
 export type Ws6DeliveryTransaction = {
 	readonly continuationId: string;
 	start(): Promise<Ws6DeliveryResult>;
@@ -286,7 +309,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			milestones: freezeContract([...(input.milestones ?? [])]),
 			publications: input.publications ?? 0,
 			firstLightMs: input.firstLightMs ?? null,
-			incumbentRetained: lastProgress !== null,
+			incumbentRetained: (input.publications ?? 0) > 0 && lastProgress !== null,
 		});
 	}
 
@@ -341,7 +364,20 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			});
 			const dispatchGeneration = generation;
 			const dispatchStartedAtMs = hooks.now();
-			const reply = await hooks.dispatch(request);
+			let reply: Ws6MilestoneReply<TCandidate> | null;
+			try {
+				reply = await hooks.dispatch(request);
+			} catch (error) {
+				releaseContinuationOnce('dispatch-error');
+				return finish({
+					status: 'failed',
+					reason: `dispatch-error: ${error instanceof Error ? error.message : String(error)}`,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
 			const durationMs = hooks.now() - dispatchStartedAtMs;
 			const staleByCancel = cancelled || generation !== dispatchGeneration;
 			if (staleByCancel) {
@@ -415,6 +451,18 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				});
 			}
 			const { outcome, candidate } = reply;
+			if (outcome === 'progress') {
+				const reason = 'progress-without-publication';
+				discard(reason);
+				return finish({
+					status: 'protocol-violation',
+					reason,
+					labels,
+					milestones,
+					publications,
+					firstLightMs,
+				});
+			}
 			if ((outcome === 'publication') !== (candidate !== undefined)) {
 				const reason = 'candidate-transfer-mismatch';
 				discard(reason);
@@ -436,43 +484,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				committedBySource: reply.sealedBySource,
 				realizationKey: config.realizationKey,
 				continuationId,
-				...(mergedFlags.pilotRootsBySource
-					? { pilotRootsBySource: mergedFlags.pilotRootsBySource }
-					: {}),
-				...(mergedFlags.droppedCandidates !== undefined
-					? { droppedCandidates: mergedFlags.droppedCandidates }
-					: {}),
-				...(mergedFlags.unresolvedStrata !== undefined
-					? { unresolvedStrata: mergedFlags.unresolvedStrata }
-					: {}),
-				...(mergedFlags.coverageKey ? { coverageKey: mergedFlags.coverageKey } : {}),
-				...(mergedFlags.unresolvedDiscovery !== undefined
-					? { unresolvedDiscovery: mergedFlags.unresolvedDiscovery }
-					: {}),
-				...(mergedFlags.unsupportedUncertainty !== undefined
-					? { unsupportedUncertainty: mergedFlags.unsupportedUncertainty }
-					: {}),
-				...(mergedFlags.unqualifiedCoverage !== undefined
-					? { unqualifiedCoverage: mergedFlags.unqualifiedCoverage }
-					: {}),
-				...(mergedFlags.missingSampledStrata !== undefined
-					? { missingSampledStrata: mergedFlags.missingSampledStrata }
-					: {}),
-				...(mergedFlags.unboundedTails !== undefined
-					? { unboundedTails: mergedFlags.unboundedTails }
-					: {}),
-				...(mergedFlags.failedPhysicalLaw !== undefined
-					? { failedPhysicalLaw: mergedFlags.failedPhysicalLaw }
-					: {}),
-				...(mergedFlags.invalidSolver !== undefined
-					? { invalidSolver: mergedFlags.invalidSolver }
-					: {}),
-				...(mergedFlags.inadmissibleGeneration !== undefined
-					? { inadmissibleGeneration: mergedFlags.inadmissibleGeneration }
-					: {}),
-				...(mergedFlags.terminalLinearSeChecks
-					? { terminalLinearSeChecks: mergedFlags.terminalLinearSeChecks }
-					: {}),
+				...ws6ProgressFlagFields(mergedFlags),
 			});
 			if (!evaluated.ok) {
 				discard(evaluated.reason);
@@ -543,15 +555,23 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				});
 			}
 			if (outcome === 'publication') {
-				const installed = hooks.installAtomic(candidate as TCandidate, {
-					continuationId,
-					step,
-					final: finalSeal,
-					progress,
-					sealedBySource: reply.sealedBySource,
-					captureKey: reply.captureKey,
-					epochKey: reply.epochKey,
-				});
+				let installed: Ws6DeliveryInstallReceipt;
+				try {
+					installed = hooks.installAtomic(candidate as TCandidate, {
+						continuationId,
+						step,
+						final: finalSeal,
+						progress,
+						sealedBySource: reply.sealedBySource,
+						captureKey: reply.captureKey,
+						epochKey: reply.epochKey,
+					});
+				} catch (error) {
+					installed = {
+						ok: false,
+						reason: `install-exception: ${error instanceof Error ? error.message : String(error)}`,
+					};
+				}
 				if (!installed.ok) {
 					hooks.releaseCandidate(candidate as TCandidate, 'install-rejected');
 					releaseContinuationOnce('install-rejected');

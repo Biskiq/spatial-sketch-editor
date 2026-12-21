@@ -328,4 +328,56 @@ describe('WS6-correct unified milestone delivery', () => {
 			reason: 'terminal-barrier-before-final-seal',
 		});
 	});
+
+	it('releases the continuation on a dispatch exception and never advances state', async () => {
+		const config = configFor(1);
+		const hooks = baseHooks(config.plan, () => null, {
+			dispatch: async () => {
+				throw new Error('worker lost');
+			},
+		});
+		const result = await createWs6DeliveryTransaction(config, hooks).start();
+		expect(result.status).toBe('failed');
+		expect(result.reason).toContain('worker lost');
+		expect(result.publications).toBe(0);
+		expect(result.incumbentRetained).toBe(false);
+		expect(hooks.releasedContinuations[0]?.reason).toBe('dispatch-error');
+	});
+
+	it('releases the candidate when installAtomic throws and keeps the prior publication', async () => {
+		const config = configFor(1);
+		const hooks = baseHooks(
+			config.plan,
+			(request) => replyFor(request, config.plan),
+			{
+				installAtomic: (candidate, meta) => {
+					if (meta.step === 1) throw new Error('swap failed');
+					hooks.installed.push({ id: candidate.id, step: meta.step, state: meta.progress.state });
+					return { ok: true };
+				},
+			},
+		);
+		const result = await createWs6DeliveryTransaction(config, hooks).start();
+		expect(result.status).toBe('install-rejected');
+		expect(result.reason).toContain('swap failed');
+		expect(result.publications).toBe(1);
+		expect(result.lastProgress?.state).toBe('refining');
+		expect(result.incumbentRetained).toBe(true);
+		expect(hooks.releasedCandidates).toContainEqual({ id: 'candidate-1', reason: 'install-rejected' });
+		expect(hooks.releasedContinuations[0]?.reason).toBe('install-rejected');
+	});
+
+	it('rejects a progress-only reply and never reports retention without a publication', async () => {
+		const config = configFor(1);
+		const hooks = baseHooks(config.plan, (request) =>
+			replyFor(request, config.plan, { outcome: 'progress', candidate: undefined }),
+		);
+		const result = await createWs6DeliveryTransaction(config, hooks).start();
+		expect(result.status).toBe('protocol-violation');
+		expect(result.reason).toBe('progress-without-publication');
+		expect(result.publications).toBe(0);
+		expect(result.lastProgress).toBeNull();
+		expect(result.incumbentRetained).toBe(false);
+		expect(result.labels).toEqual([]);
+	});
 });

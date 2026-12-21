@@ -44,7 +44,7 @@ import {
 	scalarPowerBasis,
 } from './g4-fixtures';
 
-function makeFixture(rootCount = 4) {
+function makeFixture(rootCount = 4, planRootsPerReplicate = 16) {
 	const snapshot = makeSnapshot();
 	const domain = makeWorkedExampleDomain(snapshot);
 	const meshResult = createReceiverMeshFromDomain(domain);
@@ -54,7 +54,23 @@ function makeFixture(rootCount = 4) {
 	const ownership = createOwnershipLedger(snapshot, HALL_TRIAL_CEILINGS);
 	const capacity = createOpticalCapacity();
 	const layout = scalarPowerBasis();
-	const plan = makeSamplingPlan(snapshot, { sourceId: 'A', baseGain: 3 });
+	const plan = makeSamplingPlan(snapshot, {
+		sourceId: 'A',
+		baseGain: 3,
+		...(planRootsPerReplicate !== 16
+			? {
+					plannedIntervals: [
+						{
+							replicateId: 'rep-0',
+							sequenceId: 'seq-0',
+							firstOrdinal: 0,
+							count: planRootsPerReplicate,
+							samplingLaw: { kind: 'iid' as const, lawKey: 'iid-v1' },
+						},
+					],
+				}
+			: {}),
+	});
 	const closedRoots = [];
 	for (let ordinal = 0; ordinal < rootCount; ordinal++) {
 		const raw = makeClosedRoot({
@@ -797,6 +813,39 @@ describe('Stage 2c bridge, C3/C9 milestones and progressive lifecycle', () => {
 		});
 		expect(afterCancel.ok).toBe(false);
 		if (!afterCancel.ok) expect(afterCancel.reason).toBe('ws6-prefix-gap');
+		session.release();
+	});
+
+	it('refuses a WS6 milestone publication before the declared plan milestone is reached', () => {
+		const fixture = makeFixture(256, 256);
+		const planResult = createWs6ProductionPlan({
+			sources: [{ sourceId: 'A', targetRoots: 32768, exponent: 0 }],
+			replicateCount: 1,
+		});
+		expect(planResult.ok).toBe(true);
+		if (!planResult.ok) return;
+		const created = createProgressiveReceiverSession(
+			sessionOptions(fixture, {
+				sources: [{ sourceId: 'A', baseGain: 3, roots: 32768 }],
+				ws6: { plan: planResult.plan, realizationKey: 'rk-milestone' },
+				maxEventCount: 16384,
+				maxRootScoreEntries: 16384,
+			}),
+		);
+		expect(created.ok).toBe(true);
+		if (!created.ok) return;
+		const session = created.session;
+		expect(
+			session.beginChunk({ sourceId: 'A', replicateId: 'rep-0', firstOrdinal: 0, count: 256 }).ok,
+		).toBe(true);
+		for (const root of fixture.closedRoots) expect(session.addRoot(root).ok).toBe(true);
+		expect(session.settleChunk().ok).toBe(true);
+		const published = session.publishMilestone();
+		expect(published.ok).toBe(false);
+		if (!published.ok) {
+			expect(published.status).toBe('unavailable');
+			expect(published.reason).toBe('ws6-milestone-incomplete');
+		}
 		session.release();
 	});
 });

@@ -582,16 +582,38 @@ export function sampleForwardEmissionWithGuide(
 	});
 	if (!guided.ok)
 		throw new Error(`guided-launch-refused (${guided.reason}): ${guided.message}`);
-	const scale = guidedScoreScale(guided.trace);
-	return freezeContract({
-		origin: [guided.origin[0], guided.origin[1], guided.origin[2]],
-		direction: [guided.direction[0], guided.direction[1], guided.direction[2]],
-		scoreRgb: [
+	const guidedDirection: Vec3 = [guided.direction[0], guided.direction[1], guided.direction[2]];
+	let scoreRgb: [number, number, number];
+	let scorePower: number | null;
+	if (source.kind === 'point') {
+		// A local target launch changes the direction, so the directional profile
+		// or cone factor must be evaluated at the returned direction, not at the
+		// base draw's direction.
+		const { light } = source;
+		const dirFactor = pointDirectionalFactor(light, guidedDirection);
+		const factor = guided.pdfDirection > 0 ? dirFactor / guided.pdfDirection : 0;
+		scoreRgb = [
+			light.intensity[0] * factor,
+			light.intensity[1] * factor,
+			light.intensity[2] * factor,
+		];
+		scorePower = source.intensityPower !== null ? source.intensityPower * factor : null;
+	} else {
+		// Distant and sky target launches keep the base direction and radiance;
+		// only the aperture position density changes.
+		const scale = guidedScoreScale(guided.trace);
+		scoreRgb = [
 			base.scoreRgb[0] * scale,
 			base.scoreRgb[1] * scale,
 			base.scoreRgb[2] * scale,
-		],
-		scorePower: base.scorePower !== null ? base.scorePower * scale : null,
+		];
+		scorePower = base.scorePower !== null ? base.scorePower * scale : null;
+	}
+	return freezeContract({
+		origin: [guided.origin[0], guided.origin[1], guided.origin[2]],
+		direction: guidedDirection,
+		scoreRgb,
+		scorePower,
 		pdfPosition: guided.pdfPosition,
 		pdfDirection: guided.pdfDirection,
 		deltaPosition: guided.deltaPosition,

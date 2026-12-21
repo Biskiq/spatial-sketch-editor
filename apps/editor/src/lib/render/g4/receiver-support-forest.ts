@@ -974,7 +974,7 @@ export function createSupportForest(
 				reason: 'triangulation-area-mismatch',
 				message: 'Triangulation does not reconcile with the support polygon area.',
 			};
-		const points = face.polygon.every((p) => isFinitePoint(p)) ? face.polygon : [];
+		const points = face.polygon.every((p: Point2) => isFinitePoint(p)) ? face.polygon : [];
 		let minU = Number.POSITIVE_INFINITY;
 		let maxU = Number.NEGATIVE_INFINITY;
 		let minV = Number.POSITIVE_INFINITY;
@@ -1725,28 +1725,8 @@ export function coarsenWholeSiblings(
 	readonly mergedParentIds: readonly string[];
 } {
 	const required = new Set(options.requiredLeafIds ?? []);
-	const leaves = forest.fragments.filter((fragment) => fragment.isLeaf);
-	const byParent = new Map<string, SupportFragment[]>();
-	for (const leaf of leaves) {
-		if (!leaf.parentFragmentId) continue;
-		if (required.has(leaf.fragmentId)) continue;
-		const list = byParent.get(leaf.parentFragmentId) ?? [];
-		list.push(leaf);
-		byParent.set(leaf.parentFragmentId, list);
-	}
 	const mergedParentIds: string[] = [];
 	const removedChildIds = new Set<string>();
-	const byId = new Map(forest.fragments.map((fragment) => [fragment.fragmentId, fragment]));
-	let changed = true;
-	const candidateParents = [...byParent.entries()]
-		.map(([parentId, children]) => ({ parentId, children }))
-		.sort((a, b) => {
-			const pa = byId.get(a.parentId);
-			const pb = byId.get(b.parentId);
-			return (pb?.level ?? 0) - (pa?.level ?? 0) || compareCodeUnits(a.parentId, b.parentId);
-		});
-	void changed;
-	void candidateParents;
 	// Iterative bottom-up: find parents whose four children are all live leaves.
 	let workingFragments = forest.fragments.map((fragment) => ({ ...fragment }));
 	let progress = true;
@@ -1772,9 +1752,6 @@ export function coarsenWholeSiblings(
 		for (const [parentId, children] of parents) {
 			if (children.length !== 4) continue;
 			const sorted = [...children].sort((a, b) => compareCodeUnits(a.fragmentId, b.fragmentId));
-			for (const child of sorted) {
-				if (child.parentFragmentId !== parentId) continue;
-			}
 			const parent = workingById.get(parentId);
 			if (!parent || parent.isLeaf) continue;
 			// Coarsening is allowed only if no required descendant exists (already checked direct leaf ids).

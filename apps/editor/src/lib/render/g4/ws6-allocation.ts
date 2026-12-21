@@ -104,7 +104,6 @@ export function createWs6Objective(input: {
 	)
 		return objectiveFailure('invalid-target-fraction', 'WS6 objective targetFraction must be finite and nonnegative.');
 	const vBySource: Record<string, number> = {};
-	let anyPositiveVariance = false;
 	for (const sourceId of Object.keys(input.vBySource).sort(compareCodeUnits)) {
 		const v = input.vBySource[sourceId]!;
 		if (!(Number.isFinite(v) && v >= 0))
@@ -113,10 +112,10 @@ export function createWs6Objective(input: {
 				`WS6 objective ${input.objectiveId} variance for source ${sourceId} must be finite and nonnegative.`,
 			);
 		vBySource[sourceId] = v;
-		if (v > 0) anyPositiveVariance = true;
 	}
 	if (Object.keys(vBySource).length === 0)
 		return objectiveFailure('empty-objective-sources', 'WS6 objective requires at least one source variance.');
+	const sparseRequired = input.sparseRequired === true;
 	const deterministicZeroSources: string[] = [];
 	for (const sourceId of [...(input.deterministicZeroSources ?? [])].sort(compareCodeUnits)) {
 		if (!(sourceId in vBySource))
@@ -130,11 +129,6 @@ export function createWs6Objective(input: {
 				`WS6 source ${sourceId} cannot be a deterministic zero while its variance is positive.`,
 			);
 		deterministicZeroSources.push(sourceId);
-	}
-	const sparseRequired = input.sparseRequired === true;
-	if (sparseRequired && input.target > 0 && !anyPositiveVariance) {
-		// Potentially lit zero-scale support has no positive pilot variance yet:
-		// keep sparse handling flagged rather than treating it as proven dark.
 	}
 	const sparseSources = [...new Set(input.sparseSources ?? Object.keys(vBySource))].sort(
 		compareCodeUnits,
@@ -1009,7 +1003,6 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 						.get(source.sourceId)!
 						.add(`zero-denominator:${objective.objectiveId}`);
 				}
-				perSourceDesired.set(source.sourceId, perSourceDesired.get(source.sourceId)!);
 				perSourceDetails.get(source.sourceId)!.push(
 					freezeContract({
 						objectiveId: objective.objectiveId,
@@ -1023,7 +1016,6 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 				);
 				if (v > 0) perSourceZeroOnly.set(source.sourceId, false);
 			}
-			if (anyPositive) continue;
 			continue;
 		}
 		// Freeze costs from validation mean work, independent of machine time.

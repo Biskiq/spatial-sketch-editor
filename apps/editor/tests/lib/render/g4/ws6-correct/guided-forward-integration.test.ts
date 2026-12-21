@@ -10,6 +10,7 @@ import type { OpticalScene } from '$lib/render/optics/scene';
 import { createSceneApertureFromBounds } from '$lib/render/g4/forward-aperture';
 import {
 	evaluateForwardDirectionPdf,
+	pointDirectionalFactor,
 	sampleForwardEmission,
 	sampleForwardEmissionWithGuide,
 } from '$lib/render/g4/forward-emission';
@@ -193,6 +194,59 @@ describe('WS6-correct guided forward emission integration', () => {
 			}
 			expect(targeted).toBeGreaterThan(40);
 		}
+	});
+
+
+	it('recomputes the point directional profile or cone factor at the guided direction', () => {
+		const cone = { axis: [1, 0, 0] as [number, number, number], cosInner: 0.9, cosOuter: 0.5 };
+		const source = admittedOne({
+			kind: 'point',
+			sourceId: 'point-cone-guided',
+			light: {
+				kind: 'point',
+				key: 'point-cone-guided',
+				position: [0, 1, 0],
+				intensity: [100, 100, 100],
+				cone,
+			},
+			intensityPower: 100,
+		});
+		expect(source.kind).toBe('point');
+		if (source.kind !== 'point') return;
+		const guide = guideFrom([POINT_BOX]);
+		const random = rng(0x51ce0003);
+		let targeted = 0;
+		let wouldDiffer = 0;
+		for (let i = 0; i < 700; i++) {
+			const uniforms = uniformsFrom(random);
+			const result = sampleForwardEmissionWithGuide(source, APERTURE, uniforms, guide);
+			const trace = result.launchTrace!;
+			const dirFactor = pointDirectionalFactor(source.light, result.direction);
+			expect(dirFactor).toBeGreaterThan(0);
+			const expected = 100 * dirFactor / result.pdfDirection;
+			expect(result.scoreRgb[0]).toBeCloseTo(expected, 8);
+			expect(result.scoreRgb[1]).toBeCloseTo(expected, 8);
+			expect(result.scoreRgb[2]).toBeCloseTo(expected, 8);
+			expect(result.scorePower).toBeCloseTo(expected, 8);
+			if (trace.target >= 0) {
+				targeted += 1;
+				const plain = sampleForwardEmission(
+					source,
+					APERTURE,
+					uniforms.pos1,
+					uniforms.pos2,
+					uniforms.dir1,
+					uniforms.dir2,
+					uniforms.choice,
+				);
+				const oldFormula = plain.scoreRgb[0] * guidedScoreScale(trace);
+				const baseFactor = pointDirectionalFactor(source.light, plain.direction);
+				if (Math.abs(baseFactor - dirFactor) > 1e-6 && Math.abs(oldFormula - expected) > 1e-3)
+					wouldDiffer += 1;
+			}
+		}
+		expect(targeted).toBeGreaterThan(100);
+		expect(wouldDiffer).toBeGreaterThan(0);
 	});
 
 	it('derives guide-bound proposal and sampling keys without changing the physical key', () => {

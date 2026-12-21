@@ -53,7 +53,7 @@ import {
 	type Ws6ProductionPlan,
 	type Ws6Progress,
 } from './ws6-allocation';
-import type { Ws6MilestoneReplyFlags } from './ws6-delivery';
+import { ws6ProgressFlagFields, type Ws6MilestoneReplyFlags } from './ws6-delivery';
 
 export const PROGRESSIVE_EVENT_METADATA_BYTES = 128;
 export const PROGRESSIVE_ROOT_SCORE_METADATA_BYTES = 96;
@@ -591,6 +591,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 		options.maxRootScoreEntries ?? plannedRootsTotal * Math.min(leaves.length, 4),
 	);
 	let rootScoreEntryCount = 0;
+	let ws6NextMilestone = 0;
 
 	const ws6ReplicateIndex = (sourceId: string, replicateId: string): number | null => {
 		if (!ws6 || !ws6CommittedBySource) return null;
@@ -612,19 +613,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 			committedBySource: ws6CommittedBySource,
 			realizationKey: ws6.realizationKey,
 			...(ws6.continuationId !== undefined ? { continuationId: ws6.continuationId } : {}),
-			...(flags.pilotRootsBySource ? { pilotRootsBySource: flags.pilotRootsBySource } : {}),
-			...(flags.droppedCandidates !== undefined ? { droppedCandidates: flags.droppedCandidates } : {}),
-			...(flags.unresolvedStrata !== undefined ? { unresolvedStrata: flags.unresolvedStrata } : {}),
-			...(flags.coverageKey ? { coverageKey: flags.coverageKey } : {}),
-			...(flags.unresolvedDiscovery !== undefined ? { unresolvedDiscovery: flags.unresolvedDiscovery } : {}),
-			...(flags.unsupportedUncertainty !== undefined ? { unsupportedUncertainty: flags.unsupportedUncertainty } : {}),
-			...(flags.unqualifiedCoverage !== undefined ? { unqualifiedCoverage: flags.unqualifiedCoverage } : {}),
-			...(flags.missingSampledStrata !== undefined ? { missingSampledStrata: flags.missingSampledStrata } : {}),
-			...(flags.unboundedTails !== undefined ? { unboundedTails: flags.unboundedTails } : {}),
-			...(flags.failedPhysicalLaw !== undefined ? { failedPhysicalLaw: flags.failedPhysicalLaw } : {}),
-			...(flags.invalidSolver !== undefined ? { invalidSolver: flags.invalidSolver } : {}),
-			...(flags.inadmissibleGeneration !== undefined ? { inadmissibleGeneration: flags.inadmissibleGeneration } : {}),
-			...(flags.terminalLinearSeChecks ? { terminalLinearSeChecks: flags.terminalLinearSeChecks } : {}),
+			...ws6ProgressFlagFields(flags),
 		});
 		if (!evaluated.ok)
 			return { ok: false, reason: evaluated.reason, message: evaluated.message };
@@ -635,6 +624,25 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 				message: `WS6 progress withheld: ${evaluated.reasons.join(', ')}.`,
 			};
 		return { ok: true, progress: evaluated.progress };
+	};
+
+	const ws6MilestoneReady = (): number => {
+		if (!ws6 || !ws6CommittedBySource) return ws6NextMilestone;
+		for (let k = ws6NextMilestone; k < ws6.plan.milestones.length; k++) {
+			const milestone = ws6.plan.milestones[k]!;
+			let reached = true;
+			for (const source of ws6.plan.sources) {
+				const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+				const required = entry?.cumulativePerReplicate ?? 0;
+				const committed = ws6CommittedBySource[source.sourceId]!;
+				if (committed.some((count) => count < required)) {
+					reached = false;
+					break;
+				}
+			}
+			if (reached) return k;
+		}
+		return -1;
 	};
 
 	const releaseChunkResources = (chunk: ActiveChunk) => {
@@ -1254,7 +1262,16 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 					message: 'Cannot publish a milestone before any roots are committed.',
 				};
 			let ws6Progress: Ws6Progress | undefined;
+			let ws6MilestonePublished = -1;
 			if (ws6) {
+				ws6MilestonePublished = ws6MilestoneReady();
+				if (ws6MilestonePublished < 0)
+					return {
+						ok: false,
+						status: 'unavailable',
+						reason: 'ws6-milestone-incomplete',
+						message: 'Committed roots do not yet reach the next declared WS6 production-plan milestone.',
+					};
 				const evaluated = evaluateWs6AtMilestone();
 				if (!evaluated.ok)
 					return {
@@ -1433,6 +1450,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 			genRecord = published;
 			currentGeneration = published;
 			milestoneSequence += 1;
+			if (ws6MilestonePublished >= 0) ws6NextMilestone = ws6MilestonePublished + 1;
 			if (oldGeneration) releaseGenerationResources(oldGeneration);
 			ownership.releaseResident(scratchAdmission.handle);
 			return {
