@@ -1,0 +1,13 @@
+QEI g4-stage-6b-mounted · lane ws1 · store /Users/tony/Documents/Biskiq/spatial-sketch-editor/.git/qei/g4-stage-6b-mounted
+host: ready; lock: free
+
+ACCEPTED ws1.preview-initial-publication      pass          acceptance 20261221T214834Z-f25c53  pass 10
+ACCEPTED ws1.full-scene-readback              pass          acceptance 20261221T221600Z-1adbd4  pass 41
+ACCEPTED ws1.full-scene-g4-publication        pass          acceptance 20261221T221600Z-1adbd4  pass 24
+ACCEPTED ws0.identity                         pass          acceptance 20261221T221600Z-1adbd4  pass 30
+
+OUTSTANDING ws7.final-tree-integrated-journeys (WS7): integrated lane at acceptance tier on the final merged tree (WS1, WS4, WS5, WS6-correct and WS8 landed)
+OUTSTANDING ws7.m2-capacity-responsiveness-watchdog (WS7): physical floor-M2 capacity, responsiveness and watchdog qualification (not produced by the mounted runner)
+OUTSTANDING ws8.spectral (WS8): WS8 spectral witnesses (PR #638) are not yet declared here; WS8 adds them through the adoption path
+
+lane ws1: accepted

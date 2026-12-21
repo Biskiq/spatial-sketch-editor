@@ -4,33 +4,39 @@
 stdout | tests/lib/render/g4/stage-6b-ws1.test.ts > Stage 6b WS1b · W5 production/D1 solves with glass > W5b sealed chamber: 45°–90°–45° TIR prism leakage stays ≤ 1% in the production D1 solve
 W5B {"openRatio":1.0119109221421005,"sealedRatio":0}
 
- ✓ |@portfolio/editor| tests/e2e/g4-stage-6b/exhibition.test.ts (4 tests) 457ms
- ✓ |@portfolio/editor| tests/lib/render/g4/stage-6a-producer.test.ts (14 tests) 5409ms
-   ✓ Stage 6a production caustic producer (real V1) > publishes the analytic mirror flux at fine cells with Neumann selected and accounted memory  1887ms
-   ✓ Stage 6a production caustic producer (real V1) > falls back to identity where Neumann-vs-identity patch disagreement exceeds bound, conserving flux  451ms
-   ✓ Stage 6a production caustic producer (real V1) > admits a refractive caster per caster and transports it under the WS1 partition  315ms
-   ✓ Stage 6a production caustic producer (real V1) > replays an unchanged scene bit-identically and reseeds on a new epoch  611ms
-   ✓ Stage 6a production caustic producer (real V1) > cancels at every phase boundary and releases store, ledger and resident on each exit  716ms
-   ✓ Stage 6a production caustic producer (real V1) > restores the settled D1 solve when the coupled D1 job itself is cancelled  383ms
-   ✓ Stage 6a production caustic producer (real V1) > transports each distant source under its own plan and reports per-source variability  405ms
- ✓ |@portfolio/editor| tests/lib/render/g4/stage-3a-d1-coupling.test.ts (14 tests) 8044ms
-   ✓ G4 Stage 3a single D1 solve coupling > withholds caustic readback when residency is released during an async update pause  365ms
-   ✓ G4 Stage 3a single D1 solve coupling > matches the closed-form sealed-room feedback series for ρ = 0.5 and 0.85  2832ms
-   ✓ G4 Stage 3a single D1 solve coupling > has zero caustic-driven bounce on a black patch while keeping first response exact  690ms
-   ✓ G4 Stage 3a single D1 solve coupling > withholds a sealed lossless (ρ = 1) room instead of fabricating qualification  734ms
-   ✓ G4 Stage 3a single D1 solve coupling > withholds provisional/stale/released requests and keeps the ordinary field qualified  423ms
-   ✓ G4 Stage 3a single D1 solve coupling > meets diffuse-field accuracy gates against the analytic sealed-room reference  1192ms
-   ✓ G4 Stage 3a single D1 solve coupling > removes or doubles only the caustic term for owner-off and doubled-owner controls  358ms
+ ✓ |@portfolio/editor| tests/e2e/g4-stage-6b/exhibition.test.ts (4 tests) 502ms
+ ✓ |@portfolio/editor| tests/lib/render/g4/forward-transport-physics.test.ts (8 tests) 5694ms
+   ✓ G4 Stage 2a · Physical forward transport on V1 > A10 & A4: smooth glass slab entry+exit matches 12/13 in importance mode  1528ms
+   ✓ G4 Stage 2a · Physical forward transport on V1 > A10: intermediate η=1.5 interior sensor matches 0.96 (kills 1/η² radiance bug)  1319ms
+   ✓ G4 Stage 2a · Physical forward transport on V1 > A4: verifies Beer-Lambert absorption, matched-index delta, thin-sheet R/T prefix gating and E2 fog  1463ms
+   ✓ G4 Stage 2a · Physical forward transport on V1 > A3 & I1: chunk invariance, exact gain recombination, global-mixture parity, clean cancellation & memory refusal  950ms
+ ✓ |@portfolio/editor| tests/lib/render/g4/stage-6a-producer.test.ts (14 tests) 6064ms
+   ✓ Stage 6a production caustic producer (real V1) > publishes the analytic mirror flux at fine cells with Neumann selected and accounted memory  2217ms
+   ✓ Stage 6a production caustic producer (real V1) > falls back to identity where Neumann-vs-identity patch disagreement exceeds bound, conserving flux  533ms
+   ✓ Stage 6a production caustic producer (real V1) > admits a refractive caster per caster and transports it under the WS1 partition  384ms
+   ✓ Stage 6a production caustic producer (real V1) > replays an unchanged scene bit-identically and reseeds on a new epoch  684ms
+   ✓ Stage 6a production caustic producer (real V1) > cancels at every phase boundary and releases store, ledger and resident on each exit  700ms
+   ✓ Stage 6a production caustic producer (real V1) > restores the settled D1 solve when the coupled D1 job itself is cancelled  395ms
+   ✓ Stage 6a production caustic producer (real V1) > transports each distant source under its own plan and reports per-source variability  390ms
+ ✓ |@portfolio/editor| tests/lib/render/g4/stage-3a-d1-coupling.test.ts (14 tests) 8227ms
+   ✓ G4 Stage 3a single D1 solve coupling > withholds caustic readback when residency is released during an async update pause  351ms
+   ✓ G4 Stage 3a single D1 solve coupling > keeps D1 caustic buffers separate from caller residency in the memory ledger  374ms
+   ✓ G4 Stage 3a single D1 solve coupling > matches the closed-form sealed-room feedback series for ρ = 0.5 and 0.85  3184ms
+   ✓ G4 Stage 3a single D1 solve coupling > has zero caustic-driven bounce on a black patch while keeping first response exact  678ms
+   ✓ G4 Stage 3a single D1 solve coupling > withholds a sealed lossless (ρ = 1) room instead of fabricating qualification  676ms
+   ✓ G4 Stage 3a single D1 solve coupling > withholds provisional/stale/released requests and keeps the ordinary field qualified  391ms
+   ✓ G4 Stage 3a single D1 solve coupling > meets diffuse-field accuracy gates against the analytic sealed-room reference  1181ms
+   ✓ G4 Stage 3a single D1 solve coupling > removes or doubles only the caustic term for owner-off and doubled-owner controls  304ms
 stdout | tests/lib/render/g4/stage-6b-ws1.test.ts > Stage 6b WS1b · W5 production/D1 solves with glass > W5a production/D1 solve: F/1.0 lens over a table in a 10:1 diffuse room stays qualified and flux-consistent
 W5A {"production":[2.99337,3.408379,2.998805,3.404116,1.151997,3.452558,2.982297,3.407362,2.98444],"reference":[2.961675,3.401798,2.95845,3.39821,1.141221,3.396238,2.960818,3.395914,2.9537],"nrms":0.009682955308194985,"p95":0.016583108355252608,"fluxRel":0.00810379320788492}
 
- ✓ |@portfolio/editor| tests/lib/render/g4/stage-6b-ws1.test.ts (25 tests) 10861ms
-   ✓ Stage 6b WS1b · D1 production pipeline with glass and medium-edit invalidation > scores sky rays escaping through a solid as zero while open rays keep the sky  320ms
-   ✓ Stage 6b WS1b · W5 production/D1 solves with glass > W5a production/D1 solve: F/1.0 lens over a table in a 10:1 diffuse room stays qualified and flux-consistent  9393ms
-   ✓ Stage 6b WS1d · sky source and per-caster admission > publishes a sky source through dielectric and specular casters without an untransported-sky label  418ms
+ ✓ |@portfolio/editor| tests/lib/render/g4/stage-6b-ws1.test.ts (25 tests) 11217ms
+   ✓ Stage 6b WS1b · D1 production pipeline with glass and medium-edit invalidation > scores sky rays escaping through a solid as zero while open rays keep the sky  394ms
+   ✓ Stage 6b WS1b · W5 production/D1 solves with glass > W5a production/D1 solve: F/1.0 lens over a table in a 10:1 diffuse room stays qualified and flux-consistent  9638ms
+   ✓ Stage 6b WS1d · sky source and per-caster admission > publishes a sky source through dielectric and specular casters without an untransported-sky label  405ms
 
- Test Files  4 passed (4)
-      Tests  57 passed (57)
-   Start at  11:12:28
-   Duration  13.53s (transform 4.42s, setup 49ms, collect 11.08s, tests 24.77s, environment 0ms, prepare 235ms)
+ Test Files  5 passed (5)
+      Tests  65 passed (65)
+   Start at  17:43:41
+   Duration  14.04s (transform 5.77s, setup 58ms, collect 14.89s, tests 31.70s, environment 0ms, prepare 250ms)
 

@@ -1,0 +1,19 @@
+
+ RUN  v3.2.7 /Users/tony/Documents/Biskiq/worktrees/g4-stage-6b-ws1
+
+stdout | tests/lib/render/g4/stage-6b-ws1-w6a.test.ts > Stage 6b WS1e · W6a rough-sheet measurement (independent reference) > validates the smooth closed-box reference and records the roughness 0.2 gate result
+SMOOTH {"roughness":0,"alpha":0,"nrms":0.019359199611872168,"p95":0.048418730684462445,"active":509,"fluxRel":0.00010686181984829709,"sunLostFraction":0,"skyLostFraction":0,"fluxStraight":8.60799319860194,"fluxRough":8.607073431071528,"totalTransmitFlux":12.504950481522938,"totalReflectFlux":1.8215387574167168,"totalOutgoingFlux":14.326489238939654,"totalIncomingFlux":14.32804746800636,"totalFluxRel":0.00010875376217071076,"transmitFluxRel":0.00012993777804648374,"analyticTotalFlux":12.506575558161936,"production":null}
+ROUGH {"roughness":0.2,"alpha":0.04000000000000001,"nrms":0.29191339634835783,"p95":0.7050946884532081,"active":557,"fluxRel":0.025651221299279884,"sunLostFraction":0.0034735833333333333,"skyLostFraction":0.003987375,"fluxStraight":8.60799319860194,"fluxRough":8.39270993866459,"totalTransmitFlux":12.28981610024252,"totalReflectFlux":1.8985587954766128,"totalOutgoingFlux":14.188374895719132,"totalIncomingFlux":14.32804746800636,"totalFluxRel":0.009748193017862934,"transmitFluxRel":0.017331639417310852,"analyticTotalFlux":12.506575558161936,"production":{"nrms":0.025006598826062505,"p95":0.05714980981335557,"fluxRel":0.00043568625040795307,"totalFluxRel":0.003971290271868787}}
+
+stdout | tests/lib/render/g4/stage-6b-ws1-w6a.test.ts > Stage 6b WS1e · W6a rough-sheet measurement (independent reference) > validates the frosted solid slab at roughness 0.2 against the closed-box reference
+SOLID {"roughness":0.2,"active":561,"nrms":0.0249374227054918,"p95":0.05204855166436336,"fluxRel":0.0002830426718410524,"totalFluxRel":0.004065150673701314,"productionTotalFluxRel":0.004053561648318538}
+
+ ✓ |@portfolio/editor| tests/lib/render/g4/stage-6b-ws1-w6a.test.ts (2 tests) 102217ms
+   ✓ Stage 6b WS1e · W6a rough-sheet measurement (independent reference) > validates the smooth closed-box reference and records the roughness 0.2 gate result  29332ms
+   ✓ Stage 6b WS1e · W6a rough-sheet measurement (independent reference) > validates the frosted solid slab at roughness 0.2 against the closed-box reference  72884ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  17:43:59
+   Duration  103.93s (transform 1.07s, setup 10ms, collect 1.50s, tests 102.22s, environment 0ms, prepare 40ms)
+

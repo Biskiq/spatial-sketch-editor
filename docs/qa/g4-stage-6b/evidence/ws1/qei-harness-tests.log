@@ -1,0 +1,35 @@
+✔ the shared lane budget keeps CI margin above the 5 s Vitest default (0.454875ms)
+✔ every Vitest project applies the shared lane test budget (3.45025ms)
+✔ non-runtime allowlist includes docs, prototypes, agents and config-only files (1.841875ms)
+✔ isolated prototype changes route to the documentation check (0.099375ms)
+✔ editor heavy owners run editor and heavy but not API (0.123ms)
+✔ package heavy owners and fail-closed paths run every lane (0.11125ms)
+✔ confined authoring, routes, experience, platform and visitor paths skip heavy (0.072125ms)
+✔ confined non-heavy unit tests skip heavy (0.060916ms)
+✔ heavy tests under confined prefixes still run heavy (0.064292ms)
+✔ API paths route only the API lane and skip heavy (0.048958ms)
+✔ packages route both editor and API lanes (0.073875ms)
+✔ mixed documentation and code is not docs-only (0.097334ms)
+✔ an empty delta fails closed (0.055042ms)
+✔ mounted inventory matches the reviewed snapshot (3.14775ms)
+✔ with nothing observed every mounted gate stays visible and no witness passes (5.30525ms)
+✔ an unfinished or early-withheld Preview job does not pass the refusal gates (0.616834ms)
+✔ conditionally emitted and undeclared gates fail (0.112708ms)
+✔ the Preview witness runs without Stage convergence or journeys (0.258833ms)
+✔ the WS1 lane has no witness waiting on WS6 or WS8 (0.118ms)
+✔ unlanded capability is outstanding, not pass (0.107667ms)
+✔ unrelated changes keep evidence; relevant, transitive and unknown inputs do not (337.77725ms)
+✔ an unresolvable dependency group is reported unknown (29.836417ms)
+✔ a source change during a run invalidates its evidence (207.349875ms)
+✔ a failed prerequisite blocks its witness; voiding needs a reason (166.093583ms)
+✔ a rerun never hides an earlier compatible failure (1453.681958ms)
+✔ references are reused only for identical provenance and intact content (2.358792ms)
+✔ the host lock is exclusive and released (0.768541ms)
+ℹ tests 27
+ℹ suites 0
+ℹ pass 27
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2326.6405
