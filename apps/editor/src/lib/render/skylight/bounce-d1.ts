@@ -31,6 +31,8 @@ import type { IlluminationField } from '../illumination/field';
 
 export type DiffuseClient = {
 	diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome>;
+	/** Accepted World epoch, when the client exposes one; D1 settles bind to it. */
+	epoch?(): unknown;
 };
 
 /** The display layout currently installed in the D1 raster bank (WS2 navigation key). */
@@ -268,14 +270,21 @@ export type D1Settled = {
 	readonly sources: ReturnType<typeof d1Inputs>['sources'];
 	readonly reflectance: ReturnType<typeof d1Inputs>['reflectance'];
 	readonly labels: readonly string[];
+	/** Accepted World epoch this fine level solved under (absent in tests without a client epoch). */
+	readonly epochKey?: string | null;
 };
 
 let settledSerial = 0;
-const settledOf = (inputs: ReturnType<typeof d1Inputs>, stats: D1Stats): D1Settled => ({
+const settledOf = (
+	inputs: ReturnType<typeof d1Inputs>,
+	stats: D1Stats,
+	epochKey?: string | null,
+): D1Settled => ({
 	serial: ++settledSerial,
 	sources: inputs.sources,
 	reflectance: inputs.reflectance,
 	labels: stats.labels,
+	...(epochKey !== undefined ? { epochKey } : {}),
 });
 
 /**
@@ -481,6 +490,7 @@ export function createD1Stage(options: D1StageOptions) {
 		signal: AbortSignal,
 	) {
 		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct, grid);
+		const epochKey = options.optical.epoch ? JSON.stringify(options.optical.epoch()) : null;
 		let coarseCertified = false; // The coarse product on screen in this run converged.
 		for (const level of ['coarse', 'fine'] as const) {
 			if (level === 'fine' && options.meter?.shed()) return options.publish(); // Layout replaced.
@@ -492,7 +502,12 @@ export function createD1Stage(options: D1StageOptions) {
 				stats.superseded += 1;
 				failed = solved.reason;
 				if (!provisional) show(null);
-				return options.publish();
+				options.publish();
+				// A coordinator cancellation for an accepted epoch change is not a
+				// terminal refusal: resolve again against the latest accepted epoch.
+				if (!signal.aborted && (solved.reason.includes('obsolete') || solved.reason === 'superseded'))
+					options.request();
+				return;
 			}
 			if (radianceKey() !== radiance || !options.current(direct)) {
 				// An edit accepted during the work supersedes it; the next job recomputes.
@@ -546,7 +561,7 @@ export function createD1Stage(options: D1StageOptions) {
 				}),
 				{ level, sites: inputs.sites, charts: inputs.charts },
 			);
-			settled = level === 'fine' ? settledOf(inputs, solved.stats) : null;
+			settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
 			stats[level] += 1;
 			provisional = level === 'coarse';
 			if (level === 'coarse') coarseCertified = solved.certified;

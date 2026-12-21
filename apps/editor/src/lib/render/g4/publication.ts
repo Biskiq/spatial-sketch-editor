@@ -1031,6 +1031,7 @@ export function admitCausticPublicationResidency(input: {
 				if (released || lease.released()) return false;
 				const next = Math.floor(bytes);
 				if (!Number.isFinite(next) || next < 0) return false;
+				if (next === overlayBytes) return true;
 				if (!lease.resize({ cpu: input.publication.estimatedBytes, gpu: next })) return false;
 				overlayBytes = next;
 				return true;

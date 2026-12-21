@@ -758,13 +758,13 @@ function summarizePhases(timeline) {
  * can take several minutes; toggling or turning the gate off while it is still
  * running would cancel the job before it can publish.
  */
-async function waitCausticOutcome(page, timeoutMs, minStarts = 1) {
+async function waitCausticOutcome(page, timeoutMs, minStarts = 1, surface = 'stage') {
 	const started = Date.now();
 	let timedOut = false;
 	try {
 		await page.waitForFunction(
-			({ minStarts: required }) => {
-				const c = window.g4Control?.readState?.().stage?.caustic;
+			({ minStarts: required, surface: which }) => {
+				const c = window.g4Control?.readState?.()[which]?.caustic;
 				return Boolean(
 					c &&
 						(c.starts ?? 0) >= required &&
@@ -773,14 +773,14 @@ async function waitCausticOutcome(page, timeoutMs, minStarts = 1) {
 						c.lastStatus.length > 0,
 				);
 			},
-			{ minStarts },
+			{ minStarts, surface },
 			{ timeout: timeoutMs, polling: 1000 },
 		);
 	} catch {
 		timedOut = true;
 	}
-	const state = await page.evaluate(() => {
-		const c = window.g4Control.readState().stage?.caustic ?? null;
+	const state = await page.evaluate((which) => {
+		const c = window.g4Control.readState()[which]?.caustic ?? null;
 		if (!c) return null;
 		return {
 			starts: c.starts ?? null,
@@ -802,13 +802,41 @@ async function waitCausticOutcome(page, timeoutMs, minStarts = 1) {
 			sources: c.lastReport?.sources ?? null,
 			memory: c.lastReport?.memory ?? null,
 		};
-	});
+	}, surface);
 	return {
 		timedOut,
 		elapsedMs: Date.now() - started,
 		minStarts,
+		surface,
 		settled: !timedOut && state !== null && state.running === false && state.lastStatus !== null,
 		state,
+	};
+}
+
+/**
+ * Wait for both surfaces' G4 jobs to reach a terminal outcome, then for the
+ * post-G4 Stage G3 pass to settle and Preview to show a current-epoch final
+ * overlay. A G4 publication hides and reschedules the Stage overlay; Preview
+ * is not given a minimum pass time because a withheld Preview G4 leaves its
+ * existing pass valid.
+ */
+async function waitPostG4Settle(page, timeoutMs) {
+	const stageMinPassAt = await page.evaluate(() => performance.now());
+	return page.evaluate(
+		({ timeoutMs: limit, stageMinPassAt: minAt }) =>
+			window.g4Control.waitPostG4Settled({ timeoutMs: limit, stageMinPassAt: minAt }),
+		{ timeoutMs, stageMinPassAt },
+	);
+}
+
+function summarizeSettle(result) {
+	return {
+		settled: result.settled,
+		timedOut: result.timedOut,
+		elapsedMs: result.elapsedMs,
+		stageSettledAtMs: result.stageSettledAtMs,
+		previewSettledAtMs: result.previewSettledAtMs,
+		transitions: result.transitions,
 	};
 }
 
@@ -1047,6 +1075,9 @@ try {
 			// capturing the baseline full scene or toggling the gate off.
 			await setPhase('wait-caustic-full');
 			row.initialCausticOutcome = await waitCausticOutcome(page, SETTLE_MS, 1);
+			row.initialPreviewCausticOutcome = await waitCausticOutcome(page, SETTLE_MS, 1, 'preview');
+			await setPhase('settle-post-g4-full');
+			row.initialPostG4Settle = summarizeSettle(await waitPostG4Settle(page, SETTLE_MS));
 
 			await setPhase('collect-full');
 			const full = await collect(page, backend, 'full');
@@ -1257,6 +1288,9 @@ try {
 			const noDielectricStartsBefore = await page.evaluate(
 				() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
 			);
+			const noDielectricPreviewStartsBefore = await page.evaluate(
+				() => window.g4Control.readState().preview?.caustic?.starts ?? 0,
+			);
 			row.noDielectricJourney = await page.evaluate(
 				({ timeoutMs }) =>
 					window.g4Control.replaceAndMonitor(
@@ -1275,6 +1309,17 @@ try {
 			};
 			await setPhase('wait-caustic-noDielectric');
 			row.noDielectricJourney.causticOutcome = await waitCausticStart(page, noDielectricStartsBefore);
+			row.noDielectricJourney.terminal = {
+				stage: await waitCausticOutcome(page, SETTLE_MS, noDielectricStartsBefore + 1, 'stage'),
+				preview: await waitCausticOutcome(
+					page,
+					SETTLE_MS,
+					noDielectricPreviewStartsBefore + 1,
+					'preview',
+				),
+			};
+			await setPhase('settle-post-g4-noDielectric');
+			row.noDielectricJourney.postG4Settle = summarizeSettle(await waitPostG4Settle(page, SETTLE_MS));
 
 			await setPhase('collect-noDielectric');
 			const noDielectric = await collect(page, backend, 'noDielectric');
@@ -1415,6 +1460,9 @@ try {
 			const weatherFogStartsBefore = await page.evaluate(
 				() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
 			);
+			const weatherFogPreviewStartsBefore = await page.evaluate(
+				() => window.g4Control.readState().preview?.caustic?.starts ?? 0,
+			);
 			row.weatherFogJourney = await page.evaluate(
 				({ timeoutMs }) =>
 					window.g4Control.replaceAndMonitor(
@@ -1459,6 +1507,15 @@ try {
 			await setPhase('wait-caustic-weatherFog');
 			row.weatherFogJourney.causticOutcome = await waitCausticStart(page, weatherFogStartsBefore);
 			row.lifecycleObservations.weatherFog = lifecycleFromRead(await readLifecycleState(page));
+			row.weatherFogJourney.terminal = {
+				stage: await waitCausticOutcome(page, SETTLE_MS, weatherFogStartsBefore + 1, 'stage'),
+				preview: await waitCausticOutcome(
+					page,
+					SETTLE_MS,
+					weatherFogPreviewStartsBefore + 1,
+					'preview',
+				),
+			};
 
 			// Preserve the full baseline telemetry window (mount through skyEdit)
 			// before the burst A/B telemetry resets.

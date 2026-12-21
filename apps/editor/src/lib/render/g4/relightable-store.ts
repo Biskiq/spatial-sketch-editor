@@ -45,7 +45,7 @@ const CHROMA_ABSOLUTE_TOLERANCE = 1e-12;
 
 export type RelightableSourceDescriptor = {
 	readonly sourceId: string;
-	readonly kind: 'distant' | 'point' | 'rect';
+	readonly kind: 'distant' | 'point' | 'rect' | 'sky';
 	/** Linear radiometry: irradiance / intensity / radiance, excluded from the transport key. */
 	readonly radiometry: readonly [number, number, number];
 	/**
@@ -53,6 +53,15 @@ export type RelightableSourceDescriptor = {
 	 * cloud participation, stored gain). Radiometry is intentionally absent.
 	 */
 	readonly transportSignature: string;
+	/**
+	 * Sky field values checked for uniform proportional gain scaling in addition
+	 * to `radiometry`. Uniform fields scale by radiance; grids also carry every
+	 * cell's RGB (and optional power) so a non-proportional edit replays transport.
+	 */
+	readonly sky?: {
+		readonly rgb?: readonly number[];
+		readonly power?: readonly number[];
+	};
 };
 
 export type RelightTransportContext = {
@@ -316,6 +325,32 @@ export function relightSourceDescriptorsFromAdmitted(
 				radiometry: [source.radiance[0], source.radiance[1], source.radiance[2]],
 				transportSignature: `rect|${source.sourceId}|center:${vec(e.center)}|u:${vec(e.u)}|v:${vec(e.v)}|shadow:${source.shadow ? 1 : 0}|g:${num(source.storedGain)}`,
 			});
+		} else if (source.kind === 'sky') {
+			const field = source.field;
+			if (field.kind === 'uniform') {
+				descriptors.push({
+					sourceId: source.sourceId,
+					kind: 'sky',
+					radiometry: [field.radiance[0], field.radiance[1], field.radiance[2]],
+					transportSignature: `sky|${source.sourceId}|uniform|power:${field.radiancePower === undefined ? 0 : 1}|g:${num(source.storedGain)}`,
+					...(field.radiancePower === undefined ? {} : { sky: { power: [field.radiancePower] } }),
+				});
+			} else {
+				const rgb = [...field.rgb];
+				const radiometry: [number, number, number] = [0, 0, 0];
+				for (let i = 0; i < rgb.length; i += 3)
+					for (let c = 0; c < 3; c++) radiometry[c] = Math.max(radiometry[c], rgb[i + c]!);
+				descriptors.push({
+					sourceId: source.sourceId,
+					kind: 'sky',
+					radiometry,
+					transportSignature: `sky|${source.sourceId}|grid:${field.columns}x${field.rows}|power:${field.power === undefined ? 0 : 1}|g:${num(source.storedGain)}`,
+					sky: {
+						rgb,
+						...(field.power === undefined ? {} : { power: [...field.power] }),
+					},
+				});
+			}
 		}
 	}
 	return descriptors;
@@ -517,6 +552,30 @@ export function classifyRetainedGains(
 					CHROMA_RELATIVE_TOLERANCE * Math.max(magnitude, Math.abs(expected));
 				if (Math.abs(nextRgb[c]! - expected) > tolerance)
 					return { ok: false, reason: 'chromaticity-changed' };
+			}
+		}
+		if (base.kind === 'sky' || candidate.kind === 'sky') {
+			const baseRgb = base.sky?.rgb;
+			const nextRgb = candidate.sky?.rgb;
+			const basePower = base.sky?.power;
+			const nextPower = candidate.sky?.power;
+			for (const [baseValues, nextValues, name] of [
+				[baseRgb, nextRgb, 'rgb'],
+				[basePower, nextPower, 'power'],
+			] as const) {
+				if ((baseValues === undefined) !== (nextValues === undefined))
+					return { ok: false, reason: 'source-transport-changed' };
+				if (!baseValues || !nextValues) continue;
+				if (baseValues.length !== nextValues.length)
+					return { ok: false, reason: 'source-transport-changed' };
+				for (let i = 0; i < baseValues.length; i++) {
+					const expected = gain * baseValues[i]!;
+					const magnitude = Math.max(1, Math.abs(nextValues[i]!), Math.abs(expected));
+					const tolerance =
+						CHROMA_ABSOLUTE_TOLERANCE + CHROMA_RELATIVE_TOLERANCE * magnitude;
+					if (!Number.isFinite(nextValues[i]) || Math.abs(nextValues[i]! - expected) > tolerance)
+						return { ok: false, reason: name === 'rgb' ? 'chromaticity-changed' : 'source-transport-changed' };
+				}
 			}
 		}
 		if (residual.has(sourceId)) {

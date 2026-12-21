@@ -407,6 +407,72 @@ export async function waitSettled(options: {
 	};
 }
 
+export type PostG4SettleResult = {
+	settled: boolean;
+	timedOut: boolean;
+	elapsedMs: number;
+	stageSettledAtMs: number | null;
+	previewSettledAtMs: number | null;
+	transitions: { wallMs: number; label: string }[];
+	state: { stage: SlimState | null; preview: SlimState | null };
+};
+
+/**
+ * Wait after a terminal G4 job for the Stage G3 pass published after the G4
+ * terminal (a G4 publication hides and reschedules the Stage overlay) and for
+ * Preview to be settled on a current-epoch final overlay. Preview is not given
+ * a minimum pass time because a withheld Preview G4 leaves its existing pass
+ * valid.
+ */
+export async function waitPostG4Settled(options: {
+	timeoutMs: number;
+	stageMinPassAt: number;
+}): Promise<PostG4SettleResult> {
+	const started = performance.now();
+	// Let any G4 publication reach the mounted consumers before sampling.
+	await sleep(250);
+	let stageAt: number | null = null;
+	let previewAt: number | null = null;
+	const transitions: { wallMs: number; label: string }[] = [];
+	let lastLabel = '';
+	while (performance.now() - started < options.timeoutMs) {
+		const state = readState();
+		const stageNow = settledOf(state.stage, { minPassAt: options.stageMinPassAt });
+		const previewNow = settledOf(state.preview);
+		if (stageNow && stageAt === null) stageAt = performance.now() - started;
+		if (previewNow && previewAt === null) previewAt = performance.now() - started;
+		const label = [
+			`S:${state.stage?.g3?.shown ? 1 : 0}:${state.stage?.g3?.finals ?? 0}:${state.stage?.lastPass?.at ?? 0}`,
+			`P:${state.preview?.g3?.shown ? 1 : 0}:${state.preview?.g3?.finals ?? 0}:${state.preview?.lastPass?.at ?? 0}`,
+		].join('|');
+		if (label !== lastLabel) {
+			lastLabel = label;
+			transitions.push({ wallMs: Math.round(performance.now() - started), label });
+		}
+		if (stageNow && previewNow) {
+			return {
+				settled: true,
+				timedOut: false,
+				elapsedMs: Math.round(performance.now() - started),
+				stageSettledAtMs: stageAt === null ? null : Math.round(stageAt),
+				previewSettledAtMs: previewAt === null ? null : Math.round(previewAt),
+				transitions,
+				state,
+			};
+		}
+		await sleep(250);
+	}
+	return {
+		settled: false,
+		timedOut: true,
+		elapsedMs: Math.round(performance.now() - started),
+		stageSettledAtMs: stageAt === null ? null : Math.round(stageAt),
+		previewSettledAtMs: previewAt === null ? null : Math.round(previewAt),
+		transitions,
+		state: readState(),
+	};
+}
+
 export type EpochJourney = {
 	settled: boolean;
 	timedOut: boolean;
@@ -749,6 +815,7 @@ export async function toggleCausticAndObserve(
 		unchanged:
 			requestedDelta === 0 &&
 			publishedDelta === 0 &&
+			previewAfter.g3Shown === previewBefore.g3Shown &&
 			previewAfter.lastPassAt === previewBefore.lastPassAt &&
 			previewAfter.causticStatus === previewBefore.causticStatus &&
 			previewAfter.causticReason === previewBefore.causticReason,
