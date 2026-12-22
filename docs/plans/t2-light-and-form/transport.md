@@ -33,6 +33,47 @@ coverage reader against actual product raster with these probes and repeat the a
 qualification when making that change. V1 retains the existing LF convention.
 [V1 Laboratory replay and evidence](https://github.com/Biskiq/spatial-sketch-editor/blob/7bba1102050df22c45d6035c0a43648a0ca6efe2/apps/editor/tests/e2e/v1-qualification/README.md).
 
+### Analytic spheres
+
+The [analytic-surface rule](./rendering.md#what-a-capture-sees) admits one primitive here. An
+authored Scene sphere is the exact sphere `|p − c| = r` in every consumer when all of these hold:
+
+- the backend is WebGPU;
+- its world transform is a similarity within 10⁻⁶ and does not mirror;
+- its tessellation is closed and inscribed in the sphere;
+- its resolved material is a qualified optical solid, or a uniform metal with exactly zero diffuse
+  share and no coat, sheen, texture or procedural node, with certain coverage;
+- every other participating surface is at least 3 mm away. That exceeds D1's contact pad and the
+  skylight's 2 mm tap offset. Contact clipping exists only for triangles.
+
+Any other sphere is triangles in every consumer. WebGL2 always uses triangles. Imported and Layout
+spheres, diffuse or coated spheres, ellipsoids and other primitives are not admitted.
+
+**One decision.** Admission runs before each frame's captures and binds the exact raster to the
+drawn material. That binding is the only record. V1 capture, the skylight snapshots, D1, shadows and
+the raster read it, so a generation never mixes representations. It reads the live World, so moving
+any object, editing a material or changing backend re-decides it. A change republishes the caster.
+The representation is part of the V1 mesh key, the skylight coverage key and the material-store key,
+so cached geometry, visibility and D1 results cannot cross it.
+
+**Hits.** One occurrence contributes two ordered roots of the ray equation. Distance, side and
+normal come from the sphere, and the shading normal equals the geometric normal. Bounds, enclosed
+volume and exit tables are closed-form. The sphere carries no D1 patches (it has no diffuse share)
+but still blocks. The skylight tree holds it as one primitive with exact distance, facing and
+identity, and a hit on it is black as before.
+
+**Raster.** The proxy is the tessellation enlarged by the reciprocal of its own inradius, plus the
+rasterizer's 1/256 px vertex grid. The ray is interpolated per sample. The fragment stage resolves
+coverage, depth, position and normal against the sphere, including near-plane cuts and a camera
+inside. Shadow passes draw the two roots by side. A Stage slice through a two-sided sphere shows no
+far wall where the slice removes the near root. This affects the view only.
+
+[Contact and admission](../../../apps/editor/src/lib/render/optics/exact-sphere-admission.ts) ·
+[intersection](../../../apps/editor/src/lib/render/optics/exact-sphere.ts) ·
+[raster](../../../apps/editor/src/lib/render/resources/exact-sphere-surface.ts) ·
+[tests](../../../apps/editor/tests/lib/render/exact-sphere) ·
+[GPU probe](../../../apps/editor/tests/e2e/exact-sphere)
+
 ## D1 · A retained diffuse solve on actual receivers
 
 Use a bounded set of oriented, finite-area diffuse patches on static surfaces. Allocate at two resolutions independently: solver patches for coupling (start with 0.5 m, refine by contrast/normal/cut), smaller chart footprints for visible final gather (nominally 0.1 m on architecture). Clip partial cells to the real surface and carry covered area. Sample proportionally across clipped triangles. Never average opposite sides, disconnected slivers or across a sharp crease. Imports without charts use per-connected-triangle area subdivision. Large movable/deforming receivers sample LF's visibility-aware spatial representation of the **new** field; a sparse point can gather the solved surfaces but its irradiance never becomes another diffuse emitter. Keep LF for the Study. Switch a receiver's entire indirect binding to D1 only on a complete epoch.

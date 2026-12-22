@@ -1,4 +1,4 @@
-import { Matrix3, Triangle, Vector3 } from 'three';
+import { Matrix3, Triangle, Vector3, type Ray } from 'three';
 import type { Vec3 } from '../atmosphere/types';
 import { readCoverage } from '../skylight/surface-coverage';
 import { normalized } from './bounds';
@@ -156,6 +156,58 @@ export function evaluateHit(
 		shading: { normal: shading.toArray(), basis },
 		uv,
 		coverage: { opacity, mip: 0 },
+		mediumInterface: material.surface,
+	};
+}
+
+/**
+ * A hit on an occurrence's exact sphere. The position is re-projected onto the sphere,
+ * so its error does not grow with the ray's length or grazing angle. The surface has one
+ * face and no vertices: the triangle address is the constant 0.
+ */
+export function evaluateSphereHit(
+	occurrence: BuiltOccurrence,
+	material: OpticalMaterial,
+	ray: Ray,
+	distance: number,
+	front: boolean,
+	receives: boolean,
+): OpticalHit | string {
+	if (material.surface.kind === 'unsupported') return material.surface.reason;
+	if (material.surface.kind === 'dielectric' && occurrence.solid?.status !== 'qualified')
+		return occurrence.solid?.status === 'refused' ? occurrence.solid.reason : 'solid-unadmitted';
+	const { centre, radius } = occurrence.sphere!;
+	const middle = new Vector3().fromArray(centre);
+	const normal = ray.at(distance, new Vector3()).sub(middle);
+	if (!normalized(normal)) return 'unqualified-normal';
+	const position = middle.addScaledVector(normal, radius).toArray();
+	const shading = front ? normal.clone() : normal.clone().negate();
+	const seed = Math.abs(normal.x) < 0.8 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+	const axis = seed.addScaledVector(normal, -seed.dot(normal)).normalize();
+	const { record, mesh } = occurrence;
+	const { groupIndex, materialIndex } = mesh.ranges[0]!.range;
+	return {
+		distance,
+		position,
+		positionError:
+			16 * Number.EPSILON * Math.max(1, ...centre.map((c) => Math.abs(c) + 2 * radius)),
+		instancePath: record.path,
+		identity: record.identity,
+		meshRevision: record.mesh,
+		sourceTriangle: 0,
+		groupIndex,
+		materialIndex,
+		materialId: material.drawableId ?? material.id,
+		localRole: record.localRoles?.[0] ?? null,
+		vertices: [0, 0, 0],
+		barycentric: [1, 0, 0],
+		side: front ? 'front' : 'back',
+		receives,
+		normal: normal.toArray(),
+		windingParity: occurrence.parity,
+		shading: { normal: shading.toArray(), basis: { kind: 'sampling', axis: axis.toArray() } },
+		uv: {},
+		coverage: { opacity: 1, mip: 0 },
 		mediumInterface: material.surface,
 	};
 }

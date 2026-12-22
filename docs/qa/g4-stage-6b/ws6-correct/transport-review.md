@@ -8,7 +8,7 @@ reason. **Deferred** items name the open question and its owner. No threshold ch
 | Recommendation | Outcome | Reason or owner |
 | --- | --- | --- |
 | Attribute the refused pixels | Adopted | [Refusals](#refused-pixels-on-curved-casters): every one lies on a tessellated sphere |
-| Exact ray intersection for authored spheres | Awaiting owner decision | Removes every refusal and the flux error; departs from the accepted geometry contract |
+| Exact ray intersection for authored spheres | Adopted · owner approved 2026-12-22 | [Exact spheres](#exact-spheres): one surface for rays, raster, shadows and skylight; removes every refusal |
 | Geometric normals on the mesh | Rejected | Removes refusals but loses 2.6% of the lens flux and three quarters of its peak |
 | Finer tessellation | Rejected | Refusals fall but never reach zero |
 | Sobol sequences with eight independent scrambles | Deferred · G4 sampling follow-up | [Sampling](#sobol-against-independent-random-paths): a real gain, but planning and calibration assume independent paths |
@@ -52,6 +52,25 @@ Exact spheres match the closed-form solution within 0.1% for glass (absorption i
 metal (0.14682 against 0.14688). Forward and backward transport agree within one standard error
 (9.668e-3 and 9.688e-3). A rough glass sphere behaves the same way. In that probe a path took
 7.3 µs against 20.1 µs.
+
+## Exact spheres
+
+The [contract](../../../plans/t2-light-and-form/transport.md#analytic-spheres) sets eligibility, identity
+and consumers. The refusal rule is unchanged: spheres that stay triangles still refuse. Evidence:
+
+| Check | Result |
+| --- | --- |
+| Resolved WebGPU coverage, 60 camera poses, 4 samples | 1,670,923 covered samples, none wrong, 198 on the rasterizer's 1/256 px grid boundary |
+| 1 and 4 samples; close, grazing, small, near-plane, inside, parallel; depth texture; shadows | 49 of 49 checks pass |
+| Per-sample ray | Generated WGSL has `@interpolate(perspective, sample)` |
+| M2 cost at 1920 × 1200, 4 samples | Exhibition-size sphere about 0.3 → 0.34–0.48 ms; view-filling 0.8 → 1.9 ms |
+| Clear glass flux · absorbing glass | Conserved to 10⁻⁶ · within 0.3% of closed form |
+| Ball-lens landing and reversal · mirror angle | 10⁻¹⁰ · 10⁻¹² |
+| View paths over both spheres | 0 refused (triangles refuse more than 10 in the same test) |
+| Skylight distance, facing, identity, escape | Exact; representation changes invalidate the coverage key |
+| Contact in the running app | 9 mm move into contact → triangles; back → exact |
+
+Court and exhibition both admit their two spheres on WebGPU. WebGL2 admits none.
 
 ## Sobol against independent random paths
 

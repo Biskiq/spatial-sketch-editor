@@ -42,6 +42,7 @@ import type { provideG3Stage } from './transport/world-g3.svelte';
 import type { createCausticController } from './g4/caustic-controller';
 import type { createCausticNavigationStage } from './g4/navigation-controller';
 import { waitForGpuSubmission } from './optics/gpu-completion';
+import { createExactSphereAdmission } from './optics/exact-sphere-admission';
 import {
 	createSolidNavigationStage,
 	type SolidReflectionScope,
@@ -259,7 +260,17 @@ export function provideWorldReflections(
 		layout: () => geometry,
 		invalidate,
 	});
-	useTask(() => solidNavigation.frame(), { autoInvalidate: false });
+	// V1's admission of exact spheres runs before anything reads a surface this frame. A
+	// change rebinds the material and reports an edit, which supersedes every product and
+	// capture of the prior representation. G4's WebGPU path is the only one qualified.
+	const exactSpheres = createExactSphereAdmission(() => rendererState?.backend === 'webgpu');
+	useTask(
+		() => {
+			exactSpheres.sync(roots());
+			solidNavigation.frame();
+		},
+		{ autoInvalidate: false },
+	);
 
 	const skylight = provideSpatialSkylight(
 		() => (void geographicProductRevision, acceptedSky),
@@ -927,6 +938,7 @@ export function provideWorldReflections(
 	if (import.meta.env.DEV) {
 		Object.assign(window, {
 			__biskiqSolidNavigation: solidNavigation.stats,
+			__biskiqExactSpheres: exactSpheres.stats,
 			__biskiqLocalReflectionControl: {
 				setEnabled(enabled: boolean) {
 					localEnabled = enabled;

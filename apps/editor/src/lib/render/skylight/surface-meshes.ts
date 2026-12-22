@@ -9,6 +9,8 @@ import {
 	type Object3D,
 } from 'three';
 import type { Vec3 } from '../atmosphere/types';
+import { worldSphere, type WorldSphere } from '../optics/exact-sphere';
+import { isExactSphere } from '../optics/exact-sphere-admission';
 import { participants, type SourceMaterial } from './participants';
 import { createCoverageReader, type Coverage } from './surface-coverage';
 
@@ -25,6 +27,11 @@ export type SurfaceTriangle = {
 	mapUv?: Samples<UV>;
 	alphaUv?: Samples<UV>;
 	vertexAlpha?: Samples<number>;
+	/**
+	 * V1's accepted exact sphere in place of a triangle; `a`, `b` and `c` are then its
+	 * box corners and centre, which bound and key it like any other primitive.
+	 */
+	sphere?: WorldSphere;
 };
 export type ChartTriangle = {
 	triangle: number;
@@ -116,6 +123,17 @@ export async function snapshotSurfaces(
 			mark(from, HIT_BLACK);
 			provisional++;
 			if (triangles.length > MAX_SURFACE_TRIANGLES) return null;
+			continue;
+		}
+		const sphere = isExactSphere(source) ? worldSphere(mesh.matrixWorld.elements) : null;
+		if (sphere) {
+			// It blocks exactly. Its diffuse reflectance is exactly zero, so it receives no
+			// chart and each hit on it is black.
+			const { centre, radius } = sphere;
+			const at = (k: number) => centre.map((c) => c + k * radius) as unknown as Vec3;
+			const from = triangles.length;
+			triangles.push({ a: at(-1), b: at(1), c: centre, coverage: null, sphere });
+			mark(from, HIT_BLACK);
 			continue;
 		}
 		const range = geometry.drawRange;

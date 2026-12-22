@@ -33,6 +33,7 @@ import {
 	createPresentationEpochProbe,
 	type PresentationEpochWrongRecord,
 } from '../qualification/presentation-epoch';
+import { exactSphereScale } from '../resources/exact-sphere-surface';
 import { createRefusedSolidFallback } from '../resources/optical-solid-material';
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
@@ -180,14 +181,18 @@ function createRefusedSolidTracker() {
 					activeRefused.add(m);
 					const existing = bindings.get(m);
 					if (existing) {
-						if (m.material !== existing.fallback) {
-							existing.original = m.material as Material;
+						if (m.material === existing.fallback) continue;
+						existing.original = m.material as Material;
+						if (exactSphereScale(existing.original) === exactSphereScale(existing.fallback)) {
 							m.material = existing.fallback;
+							continue;
 						}
-						continue;
+						// The surface itself changed form; its fallback must draw the same one.
+						existing.fallback.dispose();
+						bindings.delete(m);
 					}
 					const original = m.material as Material;
-					const fallback = createRefusedSolidFallback(medium);
+					const fallback = createRefusedSolidFallback(medium, exactSphereScale(original));
 					m.material = fallback;
 					bindings.set(m, { original, fallback });
 				}

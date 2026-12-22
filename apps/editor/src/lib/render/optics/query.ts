@@ -2,7 +2,8 @@ import { BackSide, Box3, FrontSide, Matrix3, Ray, Vector3 } from 'three';
 import type { Vec3 } from '../atmosphere/types';
 import { opticalTriangleCast } from '../bvh-adapter';
 import { boxEntry, normalized } from './bounds';
-import { evaluateHit } from './hit';
+import { intersectSphere } from './exact-sphere';
+import { evaluateHit, evaluateSphereHit } from './hit';
 import type { OpticalScene } from './scene';
 import { dielectricFresnel, sheetTransmissionLinear } from '../optical/sheet-optics';
 import { mediumIndex, type SolidMedium } from '../optical/solid-medium';
@@ -87,6 +88,36 @@ function collect(
 	work.tlasNodes = scene.index.cast(ray, near, bound, (path) => {
 		work.occurrences++;
 		const occurrence = scene.occurrences.get(path)!;
+		if (occurrence.sphere) {
+			const material = occurrence.materials[occurrence.mesh.ranges[0]!.range.materialIndex];
+			if (!material) return false;
+			if (work.triangles >= limit) {
+				exhausted = true;
+				return true;
+			}
+			work.triangles++;
+			const roots = intersectSphere(
+				ray.origin.toArray(),
+				ray.direction.toArray(),
+				occurrence.sphere,
+			);
+			for (const [root, distance] of (roots ?? []).entries()) {
+				const front = root === 0;
+				const receives = front ? material.side !== BackSide : material.side !== FrontSide;
+				if (!receives && !material.blockBothSides && !blockBackfaces) continue;
+				if (distance < near || distance >= far || distance > bound()) continue;
+				if (
+					ignoreRefusedDielectrics &&
+					material.surface.kind === 'dielectric' &&
+					occurrence.solid?.status !== 'qualified'
+				)
+					continue;
+				const hit = evaluateSphereHit(occurrence, material, ray, distance, front, receives);
+				add(typeof hit === 'string' ? { distance, reason: hit } : hit);
+				if (exhausted) return true;
+			}
+			return false;
+		}
 		const direction = ray.direction
 			.clone()
 			.applyMatrix3(new Matrix3().setFromMatrix4(occurrence.inverse));
