@@ -586,10 +586,15 @@ const matteReceiverQualification = {
 			];
 		});
 		gate('stage.cell-size', () => {
-			const report = need(matte().snapshot?.caustic?.lastReport, 'matte Stage caustic report absent');
+			const caustic = need(matte().snapshot?.caustic, 'matte Stage caustic state absent');
+			const report = need(caustic.lastReport, 'matte Stage caustic report absent');
+			// A coarser base is resolved only if refinement ran and got every cell it asked for.
+			const refined =
+				(report.labels ?? []).includes('ws6-adaptive-replayed') &&
+				!need(caustic.ws6Progress?.reason, 'matte progress reasons absent').includes('partition-cell-limit');
 			return [
-				report.cellSizeM === 0.125,
-				`matte-view G4 report keeps the 0.125 m receiver cell size (${report.cellSizeM})`,
+				report.cellSizeM === 0.125 || refined,
+				`matte-view G4 cells are 0.125 m, or refined from ${report.cellSizeM} m without reaching the cell limit (refined=${refined})`,
 			];
 		});
 		gate('stage.g3.final-current-finite', () => [

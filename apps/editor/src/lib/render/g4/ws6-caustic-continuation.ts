@@ -361,8 +361,14 @@ export async function allocateCausticProductionPlan(
  * Only a report whose source targets and pilot metadata agree with the plan
  * is trusted; malformed or forged metadata falls back to the frozen report.
  */
-/** Design-session labels that leave a frozen plan's discovery unresolved. */
-const UNRESOLVED_DESIGN_LABELS = ['ws6-discovery-low-evidence', 'ws6-adaptive-limited'] as const;
+/** Design-session deficits a frozen plan carries, by the label that recorded each. */
+const DESIGN_DEFICITS = [
+	['ws6-discovery-low-evidence', 'unresolved-discovery'],
+	['ws6-adaptive-limited', 'partition-cell-limit'],
+] as const;
+
+/** Most of the cell limit the uniform base may take; the rest is for refinement. */
+const BASE_LEAF_SHARE = 0.5;
 
 function trustedWs6AllocationReport(
 	supplied: CausticAllocationReport | undefined,
@@ -1104,7 +1110,7 @@ async function runProductionSession(
 						contactRevision: snapshot.coverage.contactRevision,
 						patchSizeM,
 						cellSizeM: size,
-						maxLeaves: budget.maxLeaves,
+						maxLeaves: Math.floor(budget.maxLeaves * BASE_LEAF_SHARE),
 					},
 					sliceClock,
 					halted,
@@ -1792,9 +1798,9 @@ async function runProductionSession(
 					unresolvedFlags,
 					// The continuation runs in its own session, so design deficits travel
 					// with the plan rather than with this session's labels.
-					planReasons: UNRESOLVED_DESIGN_LABELS.some((label) => labels.has(label))
-						? ['unresolved-discovery']
-						: [],
+					planReasons: DESIGN_DEFICITS.flatMap(([label, reason]) =>
+						labels.has(label) ? [reason] : [],
+					),
 					...(design!.allocation.terminalTargets
 						? { terminalTargets: design!.allocation.terminalTargets }
 						: {}),

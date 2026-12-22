@@ -111,7 +111,7 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	rootsPerReplicate: 16_384,
 	sliceRoots: 256,
 	cellSizeM: 0.125,
-	maxLeaves: 8192,
+	maxLeaves: 16_384,
 	cpuBytes: OPTICAL_FLOOR_POLICY.limits.cpu,
 	maxBounces: 16,
 	relightTopK: DEFAULT_RELIGHT_TOP_K,
