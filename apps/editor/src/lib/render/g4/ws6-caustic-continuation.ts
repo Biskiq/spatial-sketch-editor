@@ -90,7 +90,10 @@ import { relocateWs6PilotStreamSteps, runWs6DesignPilot, ws6RootScore } from './
 import {
 	evaluateWs6TerminalChecks,
 	ws6TerminalVarianceSteps,
+	openWs6TerminalTargetsSteps,
 	scaleWs6TerminalTargets,
+	type Ws6SealedTerminalTargets,
+	type Ws6TerminalTargets,
 	ws6GainsBreakTargets,
 	Ws6CasterScreenTally,
 	type Ws6TerminalEvidence,
@@ -532,6 +535,12 @@ async function runProductionSession(
 		await yieldTask();
 		sliceClock.beginUnit();
 	};
+	/** Terminal targets travel sealed; `null` means the session was cancelled. */
+	const openTargets = async (
+		sealed: Ws6SealedTerminalTargets,
+	): Promise<Ws6TerminalTargets | null> =>
+		(await runCooperativeSteps(openWs6TerminalTargetsSteps(sealed), sliceClock, halted))?.value ??
+		null;
 	const sliceTelemetry = (): SliceClockStats => {
 		const stats = sliceClock.finish();
 		sliceClock.beginUnit();
@@ -913,13 +922,17 @@ async function runProductionSession(
 			const retainedRoots = admittedIds.map(
 				(sourceId) => WS6_REPLICATE_COUNT * (designBySource.get(sourceId)?.rootsPerReplicate ?? 0),
 			);
+			const retainedTargets = design?.terminalTargets
+				? await openTargets(design.terminalTargets)
+				: null;
+			if (design?.terminalTargets && !retainedTargets) return failOpen(cancelled());
 			// Missing diagnostics cannot show that the new gains still meet their
 			// targets. Without room for more roots a new design could not help.
 			const redesign =
-				!design?.terminalTargets ||
-				!design.terminalEvidence ||
+				!retainedTargets ||
+				!design?.terminalEvidence ||
 				(retainedRoots.some((count) => count < budgetCap) &&
-					ws6GainsBreakTargets(design.terminalTargets, design.terminalEvidence, relightGains!));
+					ws6GainsBreakTargets(retainedTargets, design.terminalEvidence, relightGains!));
 			const reusable =
 				!redesign &&
 				entry.replicates === WS6_REPLICATE_COUNT &&
@@ -945,8 +958,8 @@ async function runProductionSession(
 					})),
 					replicateCount: WS6_REPLICATE_COUNT,
 					planReasons: design?.planReasons ?? [],
-					...(design?.terminalTargets
-						? { terminalTargets: scaleWs6TerminalTargets(design.terminalTargets, relightGains!) }
+					...(retainedTargets
+						? { terminalTargets: scaleWs6TerminalTargets(retainedTargets, relightGains!) }
 						: {}),
 					...(entry.partitionRefinement ? { partitionRefinement: entry.partitionRefinement } : {}),
 				});
@@ -1945,7 +1958,9 @@ async function runProductionSession(
 					plannedPerReplicate[planSource.sourceId] = planSource.targetPerReplicate;
 			}
 			const replicateCount = kind === 'continuation' ? plan!.replicateCount : budget.replicates;
-			contexts = recipes.map(({ source, recipe, launchGuide }) => {
+			contexts = [];
+			for (const { source, recipe, launchGuide } of recipes) {
+				if (!(await sliceClock.checkpoint(halted))) return failOpen(cancelled());
 				const samplingPlan = planForSource(
 					lanes,
 					snapshotKey,
@@ -1955,8 +1970,8 @@ async function runProductionSession(
 					designEpoch,
 					launchGuide,
 				);
-				return { source, plan: samplingPlan, launchGuide };
-			});
+				contexts.push({ source, plan: samplingPlan, launchGuide });
+			}
 			const estimationBySource = new Map(
 				contexts.map((context) => {
 					const spec = context.plan.getSpec();
@@ -1982,6 +1997,8 @@ async function runProductionSession(
 				replayOrderedBlock,
 			});
 			storeOwned = store;
+			await pause();
+			if (halted()) return failOpen(cancelled());
 		}
 		if (kind === 'continuation') {
 			phase('forward');
@@ -2010,13 +2027,10 @@ async function runProductionSession(
 		);
 		let terminalEvidence: Ws6TerminalEvidence | null = null;
 		/** Project the sealed production replicates onto the frozen pilot objectives. */
-		const measureTerminalSteps = function* (): Generator<
-			undefined,
-			Ws6TerminalEvidence | null,
-			undefined
-		> {
-			const targets = plan?.terminalTargets;
-			if (!targets || !store) return null;
+		const measureTerminalSteps = function* (
+			targets: Ws6TerminalTargets,
+		): Generator<undefined, Ws6TerminalEvidence | null, undefined> {
+			if (!store) return null;
 			const leafIds = activeMesh.cells
 				.filter((cell) => cell.isLeaf)
 				.map((cell) => cell.cellId)
@@ -2142,12 +2156,11 @@ async function runProductionSession(
 				variability = recomputed;
 				stagedVariability = variability;
 				const retainedEvidence = retained.ws6Design?.terminalEvidence;
-				if (!holdScratch && plan?.terminalTargets && retainedEvidence)
-					terminalReport = evaluateWs6TerminalChecks(
-						plan.terminalTargets,
-						retainedEvidence,
-						gainsForRelight,
-					);
+				if (!holdScratch && plan?.terminalTargets && retainedEvidence) {
+					const targets = await openTargets(plan.terminalTargets);
+					if (!targets) return cancelled();
+					terminalReport = evaluateWs6TerminalChecks(targets, retainedEvidence, gainsForRelight);
+				}
 				retainedStatistics = retained.statistics;
 				storeMomentBytes = 0;
 				ledger = ownership!.getStatus();
@@ -2251,6 +2264,7 @@ async function runProductionSession(
 					let rootsStat = 0;
 					let baseGain = 1;
 					for (const domainKey of domain.listDomainKeys()) {
+						if (!(await sliceClock.checkpoint(halted))) return cancelled();
 						const integral = live.readDomainIntegral({
 							domainKey,
 							expectedPartitionGeneration: activeMesh.partitionGeneration,
@@ -2316,11 +2330,13 @@ async function runProductionSession(
 				);
 				if (kind === 'continuation' && !holdScratch && plan?.terminalTargets) {
 					sliceClock.beginUnit('ws6-terminal-checks');
-					const measured = await runWs6MeshSteps(measureTerminalSteps(), sliceClock, halted);
+					const targets = await openTargets(plan.terminalTargets);
+					if (!targets) return cancelled();
+					const measured = await runWs6MeshSteps(measureTerminalSteps(targets), sliceClock, halted);
 					if (!measured) return cancelled();
 					terminalEvidence = measured.value;
 					if (terminalEvidence)
-						terminalReport = evaluateWs6TerminalChecks(plan.terminalTargets, terminalEvidence);
+						terminalReport = evaluateWs6TerminalChecks(targets, terminalEvidence);
 					sliceClock.beginUnit(SESSION_PHASE);
 				}
 				if (kind === 'direct') releaseStore();

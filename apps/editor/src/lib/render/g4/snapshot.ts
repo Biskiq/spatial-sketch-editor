@@ -393,7 +393,7 @@ export function sameSnapshotCurrency(a: AcceptedSnapshot, b: AcceptedSnapshot): 
 }
 
 export function sameAcceptedSnapshot(a: AcceptedSnapshot, b: AcceptedSnapshot): boolean {
-	return acceptedSnapshotKey(a) === acceptedSnapshotKey(b);
+	return a === b || acceptedSnapshotKey(a) === acceptedSnapshotKey(b);
 }
 
 /** Content-digest equality may allow rebinding, never install currency after ABA/Undo. */

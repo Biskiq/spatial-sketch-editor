@@ -27,6 +27,8 @@ import type { CausticGenerationEvent } from '$lib/render/g4/resident-generation'
 import { createCausticPublicationBinding } from '$lib/render/g4/publication-binding';
 import type { OpticalCapacity } from '$lib/render/optics/capacity';
 import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import { openWs6TerminalTargetsSteps } from '$lib/render/g4/ws6-terminal-checks';
+import { drainSteps } from '$lib/render/optics/cooperative';
 import { lambert } from '../diffuse/fixtures';
 
 const COS45 = Math.SQRT1_2;
@@ -222,7 +224,13 @@ export function setup(
 							replicateCount: real.plan.replicateCount,
 							unresolvedFlags: real.plan.unresolvedFlags,
 							planReasons: real.plan.planReasons,
-							...(real.plan.terminalTargets ? { terminalTargets: real.plan.terminalTargets } : {}),
+							...(real.plan.terminalTargets
+								? {
+										terminalTargets: drainSteps(
+											openWs6TerminalTargetsSteps(real.plan.terminalTargets),
+										),
+									}
+								: {}),
 							...(real.plan.partitionRefinement
 								? { partitionRefinement: real.plan.partitionRefinement }
 								: {}),

@@ -8,6 +8,7 @@
  * screen on its production root sums. Both change the published label only.
  */
 import { freezeContract } from './contract';
+import { digest128Steps } from './measure-stage';
 import type { Ws6RegionKind } from './ws6-allocation';
 
 export const WS6_SPARSE_POSITIVE_ROOT_MINIMUM = 32;
@@ -109,51 +110,98 @@ function slotCount(objective: Ws6TerminalObjective): number {
 	return objective.kind === 'peak' ? objective.leaves.length : 1;
 }
 
-/** Canonical content of the frozen targets, for the production plan key. */
-export function ws6TerminalTargetsContent(targets: Ws6TerminalTargets): string {
-	return JSON.stringify([
-		targets.contract,
-		targets.sourceIds,
-		targets.leafCount,
-		targets.requiredCasters,
-		targets.objectives.map((o) => [
-			o.objectiveId,
-			o.kind,
-			o.regionKind,
-			o.channel,
-			o.leaves,
-			o.areasM2,
-			o.fraction,
-			o.scaleBySource,
-			o.floorFraction,
-			o.floorBySource,
-		]),
-	]);
+/**
+ * Terminal targets as they travel in a plan. A demanding scene freezes thousands of objectives
+ * with a leaf list each, and the plan crosses the worker boundary at every milestone: nested
+ * arrays cost tens of milliseconds to copy each time, a few strings cost almost nothing.
+ */
+export type Ws6SealedTerminalTargets = {
+	readonly contract: 'g4-ws6-sealed-terminal-targets/v1';
+	/** Digest of every chunk in order; binds the targets to the plan key. */
+	readonly digest: string;
+	/** JSON of the shared header, then of each group of objectives. Numbers round-trip exactly. */
+	readonly chunks: readonly string[];
+};
+
+/** Objectives in one chunk, sealed or opened between two pauses. */
+const SEAL_STEP_OBJECTIVES = 32;
+
+type TargetsHeader = Omit<Ws6TerminalTargets, 'objectives'>;
+
+function validHeader(header: TargetsHeader): boolean {
+	const sources = header?.sourceIds?.length ?? 0;
+	return (
+		header?.contract === 'g4-ws6-terminal-targets/v1' &&
+		sources > 0 &&
+		header.requiredCasters.length === sources
+	);
 }
 
-export function validWs6TerminalTargets(targets: Ws6TerminalTargets): boolean {
+function validObjective(o: Ws6TerminalObjective, header: TargetsHeader): boolean {
 	const nonnegative = (value: number) => Number.isFinite(value) && value >= 0;
-	const sources = targets?.sourceIds?.length ?? 0;
+	const sources = header.sourceIds.length;
 	return (
-		targets?.contract === 'g4-ws6-terminal-targets/v1' &&
-		sources > 0 &&
-		targets.requiredCasters.length === sources &&
-		targets.objectives.every(
-			(o) =>
-				o.leaves.length > 0 &&
-				o.leaves.every((leaf) => Number.isInteger(leaf) && leaf >= 0 && leaf < targets.leafCount) &&
-				Number.isInteger(o.channel) &&
-				o.channel >= 0 &&
-				nonnegative(o.fraction) &&
-				nonnegative(o.floorFraction) &&
-				o.scaleBySource.length === sources &&
-				o.scaleBySource.every(nonnegative) &&
-				o.floorBySource.length === sources &&
-				o.floorBySource.every(nonnegative) &&
-				(o.kind === 'peak'
-					? o.areasM2?.length === o.leaves.length && o.areasM2.every((area) => area > 0)
-					: o.areasM2 === null),
-		)
+		o.leaves.length > 0 &&
+		o.leaves.every((leaf) => Number.isInteger(leaf) && leaf >= 0 && leaf < header.leafCount) &&
+		Number.isInteger(o.channel) &&
+		o.channel >= 0 &&
+		nonnegative(o.fraction) &&
+		nonnegative(o.floorFraction) &&
+		o.scaleBySource.length === sources &&
+		o.scaleBySource.every(nonnegative) &&
+		o.floorBySource.length === sources &&
+		o.floorBySource.every(nonnegative) &&
+		(o.kind === 'peak'
+			? o.areasM2?.length === o.leaves.length && o.areasM2.every((area) => area > 0)
+			: o.areasM2 === null)
+	);
+}
+
+/** Seal targets for a plan in small steps; `null` when any scale, area or leaf is invalid. */
+export function* sealWs6TerminalTargetsSteps(
+	targets: Ws6TerminalTargets,
+): Generator<void, Ws6SealedTerminalTargets | null, void> {
+	const { objectives, ...header } = targets;
+	if (!validHeader(header)) return null;
+	const chunks = [JSON.stringify(header)];
+	for (let at = 0; at < objectives.length; at += SEAL_STEP_OBJECTIVES) {
+		yield;
+		const group = objectives.slice(at, at + SEAL_STEP_OBJECTIVES);
+		if (!group.every((objective) => validObjective(objective, header))) return null;
+		chunks.push(JSON.stringify(group));
+	}
+	const digests: string[] = [];
+	for (const chunk of chunks) digests.push(yield* digest128Steps(chunk));
+	return Object.freeze({
+		contract: 'g4-ws6-sealed-terminal-targets/v1' as const,
+		digest: yield* digest128Steps(digests.join()),
+		chunks: Object.freeze(chunks),
+	});
+}
+
+/** Read sealed targets back in small steps. */
+export function* openWs6TerminalTargetsSteps(
+	sealed: Ws6SealedTerminalTargets,
+): Generator<void, Ws6TerminalTargets, void> {
+	const [head, ...groups] = sealed.chunks;
+	const header = JSON.parse(head!) as TargetsHeader;
+	const objectives: Ws6TerminalObjective[] = [];
+	for (const group of groups) {
+		yield;
+		objectives.push(...(JSON.parse(group) as Ws6TerminalObjective[]));
+	}
+	return { ...header, objectives };
+}
+
+/** Whether a value received with a plan is a sealed target set. */
+export function validWs6SealedTerminalTargets(sealed: Ws6SealedTerminalTargets): boolean {
+	return (
+		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v1' &&
+		typeof sealed.digest === 'string' &&
+		sealed.digest.length > 0 &&
+		Array.isArray(sealed.chunks) &&
+		sealed.chunks.length > 0 &&
+		sealed.chunks.every((chunk) => typeof chunk === 'string')
 	);
 }
 
@@ -165,14 +213,14 @@ export function scaleWs6TerminalTargets(
 	const factors = targets.sourceIds.map((id) => gains[id] ?? 1);
 	if (factors.every((factor) => factor === 1)) return targets;
 	const scale = (values: readonly number[]) => values.map((value, i) => value * factors[i]!);
-	return freezeContract({
+	return {
 		...targets,
 		objectives: targets.objectives.map((o) => ({
 			...o,
 			scaleBySource: scale(o.scaleBySource),
 			floorBySource: scale(o.floorBySource),
 		})),
-	});
+	};
 }
 
 /** Leaf reads between two pause points of the variance pass. */

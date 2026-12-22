@@ -689,6 +689,19 @@ export class String128Hasher {
 	}
 }
 
+/** Characters hashed between two pauses. */
+const DIGEST_STEP = 32_768;
+
+/** The 128-bit digest of a long text, in small steps. */
+export function* digest128Steps(text: string): Generator<void, string, void> {
+	const hasher = new String128Hasher();
+	for (let at = 0; at < text.length; at += DIGEST_STEP) {
+		yield;
+		hasher.update(text.slice(at, at + DIGEST_STEP));
+	}
+	return hasher.digest();
+}
+
 /** Plan-key encoding and fingerprint, computed once per distinct plan key. */
 export type PlanKeyDigestContext = {
 	readonly planKey: string;

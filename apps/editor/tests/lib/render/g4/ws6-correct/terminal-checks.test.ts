@@ -1,3 +1,4 @@
+import { drainSteps } from '$lib/render/optics/cooperative';
 import { describe, expect, it } from 'vitest';
 import {
 	createWs6ProductionPlan,
@@ -7,7 +8,9 @@ import {
 import {
 	evaluateWs6TerminalChecks,
 	measureWs6TerminalVariance,
+	openWs6TerminalTargetsSteps,
 	scaleWs6TerminalTargets,
+	sealWs6TerminalTargetsSteps,
 	ws6GainsBreakTargets,
 	Ws6CasterScreenTally,
 	type Ws6TerminalTargets,
@@ -130,6 +133,29 @@ describe('WS6 terminal checks', () => {
 		expect(tally.screen('a', ['lens'])[0]!.sparse).toBe(false);
 		tally.add('lens', 0, 50);
 		expect(tally.screen('a', ['lens'])[0]!.reasons).toEqual(['replicate-0:root-exceeds-1-percent']);
+	});
+
+	it('seals targets as text that reads back exactly and pauses with their size', () => {
+		const irrational = (i: number) => Math.sqrt(i + 2) * 1e-7;
+		const many: Ws6TerminalTargets = {
+			...targets,
+			objectives: Array.from({ length: 200 }, (_, i) => ({
+				...targets.objectives[i % 2]!,
+				objectiveId: `o${i}`,
+				scaleBySource: [irrational(i), irrational(i) / 3],
+			})),
+		};
+		const steps = sealWs6TerminalTargetsSteps(many);
+		let pauses = 0;
+		let step = steps.next();
+		for (; !step.done; step = steps.next()) pauses += 1;
+		const sealed = step.value!;
+		expect(pauses).toBeGreaterThan(200 / 32);
+		expect(sealed.chunks.every((chunk) => typeof chunk === 'string')).toBe(true);
+		expect(drainSteps(openWs6TerminalTargetsSteps(sealed))).toEqual(many);
+		expect(drainSteps(sealWs6TerminalTargetsSteps(many))!.digest).toBe(sealed.digest);
+		const moved = { ...many, objectives: [...many.objectives].reverse() };
+		expect(drainSteps(sealWs6TerminalTargetsSteps(moved))!.digest).not.toBe(sealed.digest);
 	});
 
 	it('binds targets and design deficits to the plan and limits the final label', () => {

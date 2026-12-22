@@ -86,6 +86,7 @@ function bilinear(chart: SurfaceChart, own: readonly Recorded[], p: Vec3): Recor
 export async function chartSamples(
 	layout: SurfaceLayout,
 	record: (chart: SurfaceChart, x: number, y: number) => Promise<Recorded>,
+	checkpoint: () => Promise<void> = async () => {},
 ): Promise<Recorded[]> {
 	const parents = pageParents(layout);
 	const recorded = new Map<number, Recorded[]>();
@@ -106,11 +107,13 @@ export async function chartSamples(
 		}
 		const of = layout.charts[parent]!;
 		const own = recorded.get(parent)!;
-		for (let y = 0; y < chart.height; y++)
+		for (let y = 0; y < chart.height; y++) {
+			await checkpoint();
 			for (let x = 0; x < chart.width; x++)
 				out.push(
 					of.width > 1 && of.height > 1 ? bilinear(of, own, chartPosition(chart, x, y)) : own[0]!,
 				);
+		}
 	}
 	return out;
 }

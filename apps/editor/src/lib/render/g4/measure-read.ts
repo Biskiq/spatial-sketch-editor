@@ -423,6 +423,30 @@ function readRawMeasureFromContext(
 	});
 }
 
+type DomainSupportTotals = { readonly leafIds: readonly string[]; readonly coveredAreaM2: number };
+
+/** Supported leaves of every domain key, read in one pass: an accepted partition never changes. */
+const DOMAIN_SUPPORT = new WeakMap<AcceptedDomain, ReadonlyMap<string, DomainSupportTotals>>();
+
+function supportOfDomain(domain: AcceptedDomain, domainKey: string): DomainSupportTotals {
+	let byKey = DOMAIN_SUPPORT.get(domain);
+	if (!byKey) {
+		const building = new Map<string, { leafIds: string[]; coveredAreaM2: number }>();
+		for (const leafId of domain.listLeafIds()) {
+			const resolved = domain.resolveLeaf(leafId);
+			if (!resolved.ok) continue;
+			const { domainKey: key, coveredAreaM2 } = resolved.support;
+			let totals = building.get(key);
+			if (!totals) building.set(key, (totals = { leafIds: [], coveredAreaM2: 0 }));
+			totals.leafIds.push(resolved.support.leafId);
+			totals.coveredAreaM2 += coveredAreaM2;
+		}
+		byKey = building;
+		DOMAIN_SUPPORT.set(domain, byKey);
+	}
+	return byKey.get(domainKey) ?? { leafIds: [], coveredAreaM2: 0 };
+}
+
 function readDomainIntegralFromContext(
 	ctx: ReaderContext,
 	request: DomainIntegralRequest,
@@ -440,19 +464,20 @@ function readDomainIntegralFromContext(
 			allowedFallback: 'specify-domain-key',
 			message: 'Target domain key is missing or ambiguous.',
 		});
-	const supportedLeaves: ResolvedSupport[] = [];
-	for (const leafId of ctx.domain.listLeafIds()) {
-		const res = ctx.domain.resolveLeaf(leafId, request.expectedPartitionGeneration);
-		if (!res.ok && res.reason === 'stale-partition-generation')
-			return freezeContract({
-				status: 'unavailable',
-				generation: ctx.data.generation,
-				reason: res.reason,
-				allowedFallback: 'rebind-to-current-snapshot',
-				message: res.message,
-			});
-		if (res.ok && res.support.domainKey === targetDomain) supportedLeaves.push(res.support);
-	}
+	const anyLeaf = ctx.domain.listLeafIds()[0];
+	const current =
+		anyLeaf === undefined
+			? null
+			: ctx.domain.resolveLeaf(anyLeaf, request.expectedPartitionGeneration);
+	if (current && !current.ok && current.reason === 'stale-partition-generation')
+		return freezeContract({
+			status: 'unavailable',
+			generation: ctx.data.generation,
+			reason: current.reason,
+			allowedFallback: 'rebind-to-current-snapshot',
+			message: current.message,
+		});
+	const support = supportOfDomain(ctx.domain, targetDomain);
 	const { pendingSourceIds, missingReplicates } = findMissingDesignReplicates(
 		ctx.data,
 		ctx.planSpecsBySource,
@@ -556,8 +581,8 @@ function readDomainIntegralFromContext(
 		generation: ctx.data.generation,
 		basisKey: ctx.layoutKey,
 		domainKey: targetDomain!,
-		leafIds: supportedLeaves.map((s) => s.leafId),
-		totalCoveredAreaM2: supportedLeaves.reduce((acc, s) => acc + s.coveredAreaM2, 0),
+		leafIds: support.leafIds,
+		totalCoveredAreaM2: support.coveredAreaM2,
 		selectedSourceIds: selectedIds,
 		channelUnits,
 		sourceContributions,

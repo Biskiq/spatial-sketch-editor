@@ -113,7 +113,7 @@ export type Ws6RetainedDesign = {
 		readonly sparse: boolean;
 		readonly unresolvedFlags: readonly string[];
 	}[];
-	readonly terminalTargets: import('./ws6-terminal-checks').Ws6TerminalTargets | null;
+	readonly terminalTargets: import('./ws6-terminal-checks').Ws6SealedTerminalTargets | null;
 	readonly terminalEvidence: import('./ws6-terminal-checks').Ws6TerminalEvidence | null;
 };
 

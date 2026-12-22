@@ -242,11 +242,18 @@ function rolePrefix(
 	const key = `${sourceId}\u0000${purpose}\u0000${role}`;
 	let state = byRole.get(key);
 	if (!state) {
-		state = feedKeyHash(
-			initialKeyHash(),
-			`["arr",[${str('g4-random-coord/v1')},${num(G4_IDENTITY_VERSION)},${str(plan.planKey)},` +
-				`${str(sourceId)},${str(purpose)},${str(role)},`,
-		);
+		// The plan key can be tens of thousands of characters; hash it once for every role.
+		const sharedKey = `${sourceId}\u0000${purpose}`;
+		let shared = byRole.get(sharedKey);
+		if (!shared) {
+			shared = feedKeyHash(
+				initialKeyHash(),
+				`["arr",[${str('g4-random-coord/v1')},${num(G4_IDENTITY_VERSION)},${str(plan.planKey)},` +
+					`${str(sourceId)},${str(purpose)},`,
+			);
+			byRole.set(sharedKey, shared);
+		}
+		state = feedKeyHash(shared, `${str(role)},`);
 		byRole.set(key, state);
 	}
 	return state;

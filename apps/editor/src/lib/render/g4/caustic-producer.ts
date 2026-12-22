@@ -56,7 +56,8 @@ import {
 	deriveForwardProducerRecipe,
 	type ForwardTransportContext,
 } from './forward-surface-address';
-import { verifyReconstructedFieldScaling } from './receiver-bridge';
+import { verifyReconstructedFieldScalingSteps } from './receiver-bridge';
+import { digest128Steps } from './measure-stage';
 import type { ReceiverMesh } from './receiver-coverage';
 import type {
 	ReconstructedCellSource,
@@ -1230,6 +1231,7 @@ export function* ws6ReconstructedFieldSteps(
 			perSource: Object.freeze(perSource),
 		};
 	}
+	yield;
 	const negativeThreshold = 1e-9 * Math.max(1, negativeThresholdScale.max);
 	let minPhysicalValue = Number.POSITIVE_INFINITY;
 	let hasNegativePublishedTotal = false;
@@ -1248,6 +1250,7 @@ export function* ws6ReconstructedFieldSteps(
 			'WS6 reconstructed field has a negative nonnegative physical channel.',
 			'failed-physical-law',
 		);
+	yield;
 	const field: ReconstructedReceiverField = Object.freeze({
 		contract: 'g4-reconstructed-receiver-field/v1' as const,
 		status: raw.status,
@@ -1272,13 +1275,14 @@ export function* ws6ReconstructedFieldSteps(
 		}),
 	});
 	yield;
-	const scaling = verifyReconstructedFieldScaling(raw, field);
+	const scaling = yield* verifyReconstructedFieldScalingSteps(raw, field);
 	if (!scaling.ok)
 		return fail(
 			'raw-field-scaling-mismatch',
 			`WS6 reconstructed field violates scaling: ${scaling.issues[0] ?? 'unknown'}.`,
 			'failed-physical-law',
 		);
+	const bandwidthKey = `ws6-bandwidth:${yield* digest128Steps(operator.bandwidthKey)}`;
 	return {
 		ok: true,
 		field,
@@ -1287,7 +1291,7 @@ export function* ws6ReconstructedFieldSteps(
 			recipe: 'ws6-neumann-1',
 			reason: 'ws6-neumann-1',
 			operatorKey: operator.operatorKey,
-			bandwidthKey: operator.bandwidthKey,
+			bandwidthKey,
 			steps: 4,
 			minimumCumulativeRoots: minRoots.minimumCumulativeRoots,
 			laneCount,

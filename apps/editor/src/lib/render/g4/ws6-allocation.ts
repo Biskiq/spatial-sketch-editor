@@ -12,11 +12,11 @@
  */
 import { drainSteps } from '../optics/cooperative';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
-import { String128Hasher } from './measure-stage';
 import {
-	validWs6TerminalTargets,
+	sealWs6TerminalTargetsSteps,
+	validWs6SealedTerminalTargets,
 	ws6SparseReplicateVerdict,
-	ws6TerminalTargetsContent,
+	type Ws6SealedTerminalTargets,
 	type Ws6TerminalTargets,
 } from './ws6-terminal-checks';
 
@@ -757,7 +757,7 @@ export type Ws6ProductionPlan = {
 	readonly deterministicZeroSources: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
 	/** Linear objective scales frozen by the validation pilot for the terminal checks. */
-	readonly terminalTargets?: Ws6TerminalTargets;
+	readonly terminalTargets?: Ws6SealedTerminalTargets;
 };
 
 export type Ws6QuotaFallback = {
@@ -815,13 +815,9 @@ export function createWs6ProductionPlan(input: Ws6ProductionPlanInput): Ws6Produ
 	return drainSteps(ws6ProductionPlanSteps(input));
 }
 
-/** Characters hashed, or objectives frozen, between two pauses. */
-const PLAN_HASH_STEP = 32_768;
-const PLAN_FREEZE_STEP = 32;
-
 /**
- * `createWs6ProductionPlan`, pausing while it copies and hashes the targets and splits, whose
- * size follows the scene.
+ * `createWs6ProductionPlan`, pausing while it seals the terminal targets, whose size
+ * follows the scene.
  */
 export function* ws6ProductionPlanSteps(
 	input: Ws6ProductionPlanInput,
@@ -1019,30 +1015,16 @@ export function* ws6ProductionPlanSteps(
 		});
 	}
 	yield;
-	const givenTargets = input.terminalTargets;
-	if (givenTargets !== undefined && !validWs6TerminalTargets(givenTargets))
-		return freezeContract({
-			ok: false as const,
-			reason: 'invalid-terminal-targets',
-			message: 'WS6 terminal targets need finite nonnegative scales on known leaves.',
-		});
-	let terminalTargets: Ws6TerminalTargets | undefined;
-	let targetsHash = '';
-	if (givenTargets) {
-		const objectives: Ws6TerminalTargets['objectives'][number][] = [];
-		for (const objective of givenTargets.objectives) {
-			objectives.push(freezeContract(objective));
-			if (objectives.length % PLAN_FREEZE_STEP === 0) yield;
-		}
-		terminalTargets = freezeContract({ ...givenTargets, objectives });
-		yield;
-		const content = ws6TerminalTargetsContent(terminalTargets);
-		const hasher = new String128Hasher();
-		for (let at = 0; at < content.length; at += PLAN_HASH_STEP) {
-			yield;
-			hasher.update(content.slice(at, at + PLAN_HASH_STEP));
-		}
-		targetsHash = hasher.digest();
+	let terminalTargets: Ws6SealedTerminalTargets | undefined;
+	if (input.terminalTargets) {
+		const sealed = yield* sealWs6TerminalTargetsSteps(input.terminalTargets);
+		if (!sealed)
+			return freezeContract({
+				ok: false as const,
+				reason: 'invalid-terminal-targets',
+				message: 'WS6 terminal targets need finite nonnegative scales on known leaves.',
+			});
+		terminalTargets = sealed;
 	}
 	const planKeyParts: unknown[] = [
 		'g4-ws6-production-plan/v1',
@@ -1063,7 +1045,7 @@ export function* ws6ProductionPlanSteps(
 			partitionRefinement.splitRounds,
 			partitionRefinement.partitionGeneration,
 		]);
-	if (terminalTargets) planKeyParts.push(['g4-ws6-terminal-targets/v1', targetsHash]);
+	if (terminalTargets) planKeyParts.push(['g4-ws6-terminal-targets/v1', terminalTargets.digest]);
 	if (input.planReasons?.length) planKeyParts.push(['g4-ws6-plan-reasons/v1', planReasons]);
 	yield;
 	const planKey = encodeCanonicalTuple(planKeyParts);
@@ -1211,7 +1193,7 @@ export function* allocateWs6TargetsSteps(
 					perSourceReasons.get(source.sourceId)!.add(`zero-denominator:${objective.objectiveId}`);
 				}
 				perSourceDetails.get(source.sourceId)!.push(
-					freezeContract({
+					Object.freeze({
 						objectiveId: objective.objectiveId,
 						target: 0,
 						work: source.validationWork,
@@ -1255,7 +1237,7 @@ export function* allocateWs6TargetsSteps(
 				perSourceZeroOnly.set(source.sourceId, false);
 			}
 			perSourceDetails.get(source.sourceId)!.push(
-				freezeContract({
+				Object.freeze({
 					objectiveId: objective.objectiveId,
 					target: T,
 					work: c,
@@ -1318,8 +1300,9 @@ export function* allocateWs6TargetsSteps(
 		}
 		const exponentFromTarget = Math.max(0, Math.round(Math.log2(targetRoots / WS6_BASE_ROOTS)));
 		const targetPerReplicate = targetRoots / replicateCount;
+		// Thousands of details, owned and frozen above: `freezeContract` would copy them all again.
 		sourceAllocations.push(
-			freezeContract({
+			Object.freeze({
 				sourceId: source.sourceId,
 				targetRoots,
 				targetPerReplicate,
@@ -1336,7 +1319,7 @@ export function* allocateWs6TargetsSteps(
 					[...perSourceReasons.get(source.sourceId)!].sort(compareCodeUnits),
 				),
 				deterministicZeroOnly: perSourceZeroOnly.get(source.sourceId) === true,
-				perObjective: freezeContract(perSourceDetails.get(source.sourceId)!),
+				perObjective: Object.freeze(perSourceDetails.get(source.sourceId)!),
 				predictedShortfall,
 			}),
 		);
@@ -1372,11 +1355,11 @@ export function* allocateWs6TargetsSteps(
 	const unresolvedFlags = [
 		...new Set(sourceAllocations.flatMap((a) => [...a.unresolvedFlags])),
 	].sort(compareCodeUnits);
-	return freezeContract({
+	return Object.freeze({
 		ok: true as const,
 		contract: 'g4-ws6-allocation/v1' as const,
 		replicateCount,
-		sources: freezeContract(sourceAllocations),
+		sources: Object.freeze(sourceAllocations),
 		productionPlan: planRes.plan,
 		unresolvedFlags: freezeContract(unresolvedFlags),
 		quotaPolicy: freezeContract({
@@ -1782,7 +1765,7 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 		)
 			issues.push('invalid-partition-generation');
 	}
-	if (plan.terminalTargets !== undefined && !validWs6TerminalTargets(plan.terminalTargets))
+	if (plan.terminalTargets !== undefined && !validWs6SealedTerminalTargets(plan.terminalTargets))
 		issues.push('invalid-terminal-targets');
 	return { ok: issues.length === 0, issues };
 }

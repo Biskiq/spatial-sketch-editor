@@ -15,6 +15,7 @@
  * operator and one PCG workspace, streamed one scope at a time.
  */
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { digest128Steps } from './measure-stage';
 import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 
 import {
@@ -1056,7 +1057,7 @@ export function* ws6NeumannOperatorSteps(
 	const laneOrdering = input.laneOrdering ? [...input.laneOrdering] : [];
 	const arithmeticVersion = input.arithmeticVersion ?? WS6_OPERATOR_ARITHMETIC;
 	yield;
-	const operatorKey = encodeCanonicalTuple([
+	const operatorContent = encodeCanonicalTuple([
 		WS6_OPERATOR_CONTRACT,
 		WS6_NEUMANN_RECIPE,
 		input.topologyRevision ?? 'ws6-topology/default',
@@ -1085,6 +1086,8 @@ export function* ws6NeumannOperatorSteps(
 		sorted.map((cell, i) => [cell.cellId, cell.areaM2, cell.nominalSideM, radii[i]]),
 		faces.map((face) => [face.cellA, face.cellB, face.conductanceM2]),
 	]);
+	// The content lists every cell and face: megabytes in a large scene, so only its digest travels.
+	const operatorKey = `ws6-operator:${yield* digest128Steps(operatorContent)}`;
 	yield;
 	const metadata: Ws6OperatorMetadata = freezeContract({
 		recipe: WS6_NEUMANN_RECIPE,

@@ -900,6 +900,34 @@ export class DiffuseEngine {
 			work.paired.milliseconds = now() - baselineStart;
 		}
 		await checkpoint();
+		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
+		const retained = retainedDiagnostics(rows, shadows, gathered);
+		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
+		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
+		await checkpoint();
+		const next: State = {
+			mediumKey,
+			dielectricKey,
+			optionsKey,
+			set,
+			rows,
+			shadows,
+			receivers: receiverStates,
+			operator,
+			x: solution.x,
+			display,
+			hierarchy,
+			hierarchyKey,
+			portal,
+			portalEpoch: committedPortalEpoch(previous?.portal ?? null, portalEpoch, portal),
+			paired: stagedPaired,
+		};
+		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
+		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
+		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
+		const before = prior && { extras: this.#extras, state: held(prior) };
+		work.memory = memoryLedger(held(next), W.bytes, before, product, multigridBytes, causticBytes);
+		await checkpoint();
 		const publishLiveFailure = causticResolution?.inject
 			? causticLiveFailure(request.caustic)
 			: null;
@@ -907,10 +935,6 @@ export class DiffuseEngine {
 		if (causticFinal?.injected && causticFinal.readback.status === 'provisional')
 			labels.add('caustic-provisional-diagnostic');
 
-		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
-		const retained = retainedDiagnostics(rows, shadows, gathered);
-		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
-		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
 		if (work.retainedUncertain) labels.add('uncertain-rays');
 		if (work.retainedLost) labels.add('unresolved-contact');
 		// Publication safety: a non-finite value anywhere downstream of the solve
@@ -934,35 +958,7 @@ export class DiffuseEngine {
 			labels.add('non-finite');
 		}
 
-		this.#state = {
-			mediumKey,
-			dielectricKey,
-			optionsKey,
-			set,
-			rows,
-			shadows,
-			receivers: receiverStates,
-			operator,
-			x: solution.x,
-			display,
-			hierarchy,
-			hierarchyKey,
-			portal,
-			portalEpoch: committedPortalEpoch(previous?.portal ?? null, portalEpoch, portal),
-			paired: stagedPaired,
-		};
-		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
-		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
-		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
-		const before = prior && { extras: this.#extras, state: held(prior) };
-		work.memory = memoryLedger(
-			held(this.#state),
-			W.bytes,
-			before,
-			product,
-			multigridBytes,
-			causticBytes,
-		);
+		this.#state = next;
 		const cacheStats = this.#assemblyCache.stats();
 		const assemblyBytes = cacheStats.retainedBytes;
 		const assemblyPeakExtra = Math.max(0, cacheStats.peakBytes - assemblyBytes);
