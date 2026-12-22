@@ -31,6 +31,7 @@ import {
 	MeshBasicNodeMaterial,
 	MeshStandardNodeMaterial,
 	type ColorRepresentation,
+	type Material,
 	type Texture,
 } from 'three/webgpu';
 import {
@@ -61,6 +62,15 @@ import { applyCraftSurfaceChannelNodes, createCraftSurfaceMaterial } from './cra
 
 /** The views a plan's entries name, by view key. */
 export type FinishTextureViews = Readonly<Record<string, Texture>>;
+
+/** The plan and views a sampled material was built from; its stock map inputs are empty. */
+type FinishSource = { readonly plan: StandardFinishPlan; readonly views: FinishTextureViews };
+const FINISH_SOURCES = new WeakMap<Material, FinishSource>();
+
+/** What a sampled Finish draws, for consumers that read a surface's images on the CPU. */
+export function finishSourceOf(material: Material): FinishSource | undefined {
+	return FINISH_SOURCES.get(material);
+}
 
 // TSL's fluent node type is intentionally broad; the graph is composed at runtime
 // and the descriptor/vendor types are checked at the boundary above it.
@@ -395,6 +405,7 @@ export function createFinishMaterial(
 		return material;
 	}
 	if (plan === undefined || views === undefined) return material;
+	FINISH_SOURCES.set(material, { plan, views });
 
 	const samples: SampleCache = new Map();
 	const colorEntry = entryFor(plan, 'color');

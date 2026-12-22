@@ -11,7 +11,7 @@
  * raster color node already applies the Type C factor before the shadow map,
  * so its raster direct is the physical term.
  */
-import type { Light, Material, Mesh, Object3D, Scene } from 'three';
+import type { BufferGeometry, Light, Material, Mesh, Object3D, Scene } from 'three';
 import { Vector3 } from 'three';
 import type { PhotometricTable } from '@portfolio/project-model/photometry';
 import { duplicatedProxies } from '../emitters/energy';
@@ -19,6 +19,7 @@ import { rectFromFrame, type Vec3 as EmitterVec3 } from '../emitters/sampling';
 import { punctualLights } from '../skylight/bounce-key';
 import { diffuseQualified, proceduralReflectance } from '../skylight/bounce-material';
 import type { participants } from '../skylight/participants';
+import { meanVertexColor } from './mean-appearance';
 import { reflectanceOf, wettableReflectance, type Reflectance } from './reflectance';
 import type { DiffuseLight, Rgb } from './types';
 
@@ -84,11 +85,14 @@ function withAlphaChannel(entry: Reflectance, material: Material): Reflectance {
  * C2 timber and woven cloth are withheld the same way; C2 ceramic and metal
  * are uniform physical materials read through the ordinary contract.
  */
-export function admittedReflectance(material: Material): Reflectance {
+export function admittedReflectance(
+	material: Material,
+	vertexColor: readonly [number, number, number] | null = null,
+): Reflectance {
 	// A G3 optical solid has no Lambert lobe: V1 reports a dielectric boundary,
 	// D1 builds no patch on it, and G3 alone transports light across it.
 	if (material.userData.biskiqOpticalSolid) return { rho: [0, 0, 0], labels: [] };
-	const entry = withAlphaChannel(reflectanceOf(material), material);
+	const entry = withAlphaChannel(reflectanceOf(material, undefined, vertexColor), material);
 	if (diffuseQualified(material)) {
 		const wet = material.userData.wettable;
 		return wet ? { ...entry, wet, ...wettableReflectance(material, wet) } : entry;
@@ -104,11 +108,24 @@ export function participantReflectance(entries: Entries): {
 } {
 	const table = new Map<string, Reflectance>();
 	const parts: string[] = [];
+	// The table is per material, so a vertex-coloured material needs one owner.
+	const vertexOwner = new Map<string, BufferGeometry | null>();
+	for (const { mesh, source } of entries)
+		for (const { uuid, vertexColors } of source)
+			if (vertexColors)
+				vertexOwner.set(
+					uuid,
+					!vertexOwner.has(uuid) || vertexOwner.get(uuid) === mesh.geometry ? mesh.geometry : null,
+				);
+	const vertexMean = (uuid: string) => {
+		const geometry = vertexOwner.get(uuid);
+		return geometry ? meanVertexColor(geometry) : null;
+	};
 	for (const { mesh, source, uncertain } of entries) {
 		const slots = source.map((material) => {
 			const entry = uncertain
 				? { rho: [0, 0, 0] as Rgb, labels: ['uncertain-participant'] }
-				: admittedReflectance(material);
+				: admittedReflectance(material, vertexMean(material.uuid));
 			table.set(material.uuid, entry);
 			return `${JSON.stringify('wet' in entry ? [entry.wet, entry.wetRho?.map(round)] : null)}:${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
 		});

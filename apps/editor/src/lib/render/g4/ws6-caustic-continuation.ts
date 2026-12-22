@@ -2575,7 +2575,10 @@ async function runProductionSession(
 				capacityCeilingCpuBytes: budget.cpuBytes,
 				denseQualificationMatrixBytes: 0,
 			};
-			if (combined && combined.quality !== 'qualified') labels.add(`d1-${combined.quality}`);
+			if (combined && combined.quality !== 'qualified') {
+				labels.add(`d1-${combined.quality}`);
+				for (const label of combined.labels) labels.add(`d1-${label}`);
+			}
 			return {
 				status: 'published',
 				epoch,

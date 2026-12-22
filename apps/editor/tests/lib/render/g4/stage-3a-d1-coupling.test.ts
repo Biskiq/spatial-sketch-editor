@@ -56,12 +56,14 @@ async function run(
 }
 
 describe('G4 Stage 3a · D1 readback qualification labels', () => {
-	it('ignores only neutral metallic/emissive material labels and keeps transport labels blocked', () => {
+	it('ignores only metallic, emissive and measured-mean material labels and keeps transport labels blocked', () => {
 		const provisional = (labels: string[], status: DiffuseResult['status'] = 'converged') =>
 			({ quality: 'provisional', status, labels }) as unknown as DiffuseResult;
 		expect(readbackQualified(provisional(['metallic']))).toBe(true);
 		expect(readbackQualified(provisional(['emissive', 'metallic']))).toBe(true);
-		expect(readbackQualified(provisional(['metallic', 'textured-reflectance']))).toBe(false);
+		expect(readbackQualified(provisional(['mean-reflectance', 'metallic']))).toBe(true);
+		for (const label of ['textured-reflectance', 'vertex-colour', 'procedural-reflectance', 'unlit'])
+			expect(readbackQualified(provisional(['mean-reflectance', label]))).toBe(false);
 		expect(readbackQualified(provisional(['metallic', 'unqualified-lobe']))).toBe(false);
 		expect(readbackQualified(provisional(['metallic'], 'unsupported-lossless'))).toBe(false);
 	});

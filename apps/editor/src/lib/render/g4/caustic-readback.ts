@@ -20,18 +20,27 @@ const WITHHELD_REL_TOL = 1e-9;
 const WITHHELD_ABS_TOL = 1e-12;
 
 /**
- * Material labels that leave every D1 diffuse coefficient exact. `metallic`
- * marks a partially metallic diffuse reflectance (reflectance.ts derives it
- * exactly); `emissive` marks emission, which belongs to G1 and is not a D1
- * source. Both stay in D1 quality and readback provenance labels, but neither
- * is D1 transport uncertainty, so they do not fail the G4 diffuse readback.
+ * Material labels that do not fail the G4 diffuse readback. All stay in D1
+ * quality and the readback provenance.
+ *
+ * Exact: `metallic` is a partially metallic diffuse reflectance that
+ * reflectance.ts derives exactly; `emissive` is emission, which belongs to G1
+ * and is not a D1 source.
+ *
+ * Declared approximation: `mean-reflectance` reflects with the surface's
+ * measured area-mean albedo, so its total flux is right under even light and its
+ * pattern is averaged.
+ *
+ * A surface D1 has no reflectance for (`textured-reflectance`,
+ * `procedural-reflectance`, `unqualified-lobe`, `unlit`) still withholds: its
+ * bounce is missing, not averaged.
  */
-const DIFFUSE_TRANSPORT_NEUTRAL_LABELS = new Set(['metallic', 'emissive']);
+const DIFFUSE_TRANSPORT_NEUTRAL_LABELS = new Set(['metallic', 'emissive', 'mean-reflectance']);
 
 /**
  * True when the combined D1 field is qualified/valid for diffuse transport:
- * converged, with no D1 transport or material-approximation label other than
- * the neutral metallic/emissive non-diffuse labels above.
+ * converged, with no D1 transport or material label other than the
+ * admitted ones above.
  */
 export function readbackQualified(result: DiffuseResult): boolean {
 	if (result.quality === 'qualified') return true;
