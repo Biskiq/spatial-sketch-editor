@@ -102,6 +102,8 @@ export type Ws6RetainedDesign = {
 	readonly planReasons: readonly string[];
 	readonly sources: readonly {
 		readonly sourceId: string;
+		/** Sealed roots per replicate; sources of one design may differ. */
+		readonly rootsPerReplicate: number;
 		readonly sparse: boolean;
 		readonly unresolvedFlags: readonly string[];
 	}[];

@@ -8,6 +8,7 @@ import {
 	evaluateWs6TerminalChecks,
 	measureWs6TerminalVariance,
 	scaleWs6TerminalTargets,
+	ws6GainsBreakTargets,
 	Ws6CasterScreenTally,
 	type Ws6TerminalTargets,
 } from '$lib/render/g4/ws6-terminal-checks';
@@ -93,6 +94,16 @@ describe('WS6 terminal checks', () => {
 		expect(flux.worstTarget).toBeCloseTo(0.6, 12);
 		expect(flux.worstSe).toBeCloseTo(0.2, 12);
 		expect(flux.missed).toBe(0);
+	});
+
+	it('asks for a new design only when a gain edit breaks a target that was met', () => {
+		// Source a is quiet and bright, source b is noisy: dimming a exposes b.
+		const evidence = { varianceBySource: [[0, 0], [1, 0]], casters: [] };
+		expect(ws6GainsBreakTargets(targets, evidence, { a: 1, b: 1 })).toBe(false);
+		expect(ws6GainsBreakTargets(targets, evidence, { a: 3, b: 3 })).toBe(false);
+		expect(ws6GainsBreakTargets(targets, evidence, { a: 0.01, b: 1 })).toBe(true);
+		const missed = { varianceBySource: [[100, 0], [100, 0]], casters: [] };
+		expect(ws6GainsBreakTargets(targets, missed, { a: 0.01, b: 1 })).toBe(false);
 	});
 
 	it('marks spread without any pilot scale as unsupported rather than passed', () => {

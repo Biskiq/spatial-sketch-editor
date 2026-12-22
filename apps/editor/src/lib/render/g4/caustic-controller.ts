@@ -170,7 +170,7 @@ export type CausticControllerStats = {
 	readonly degradationLevel: DegradationLevel;
 	/** WS6 production progress descriptor from the latest accepted milestone. */
 	readonly ws6Progress: Ws6Progress | null;
-	/** WS6 time from transaction start to the first accepted positive-root publication. */
+	/** WS6 time from the request to the first light installed for it. */
 	readonly ws6FirstLightMs: number | null;
 	/** WS6 milestones accepted by this controller. */
 	readonly ws6Milestones: number;
@@ -251,6 +251,10 @@ function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
 	}
 	return false;
 }
+
+/** Refusals about room, never about physics, solver validity or identity. */
+const CAPACITY_REFUSAL =
+	/^(capacity-|budget-|receiver-leaf-budget-exceeded|forward-reservation-refused)/;
 
 export function createCausticController(options: {
 	readonly client: CausticControllerClient;
@@ -421,6 +425,26 @@ export function createCausticController(options: {
 
 	function markProvisionalFor(targetKey: string): void {
 		if (current?.key === targetKey) current.provisional = true;
+	}
+
+	/**
+	 * A capacity refusal ends refinement, not the light already on screen: the
+	 * published generation is still valid for this key, so it stays as the
+	 * explicitly limited result. Returns false when there is nothing to keep.
+	 */
+	function keepAsCapacityLimited(targetKey: string, reason: string): boolean {
+		if (current?.key !== targetKey || !CAPACITY_REFUSAL.test(reason)) return false;
+		current.provisional = false;
+		withheld++;
+		lastStatus = 'published';
+		lastReason = reason;
+		if (lastReport)
+			lastReport = {
+				...lastReport,
+				labels: [...new Set([...lastReport.labels, 'capacity-limited'])].sort(),
+			};
+		emit('withheld', targetKey, reason);
+		return true;
 	}
 
 	function releaseUninstalled(outcome: Published, reason: string): void {
@@ -632,6 +656,7 @@ export function createCausticController(options: {
 		running = controller;
 		ws6Progress = null;
 		ws6FirstLightMs = null;
+		const requestedAtMs = performance.now();
 		const tokenId = ++ws6TokenSerial;
 		const firstLightJob: CausticJob = {
 			...job,
@@ -643,7 +668,6 @@ export function createCausticController(options: {
 			allocation: CausticAllocationReport,
 		): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
-			const transactionStartedAtMs = performance.now();
 			const basisDimension = CAUSTIC_BASIS.dimension;
 			const maxLeaves = Math.max(
 				1,
@@ -777,8 +801,6 @@ export function createCausticController(options: {
 						lastStatus = 'published';
 						lastReason = null;
 						lastReport = labeled.report;
-						if (ws6FirstLightMs === null && meta.progress.completeRoots.some((count) => count > 0))
-							ws6FirstLightMs = performance.now() - transactionStartedAtMs;
 						ws6Progress = meta.progress;
 						ws6Milestones += 1;
 						emit(
@@ -819,11 +841,15 @@ export function createCausticController(options: {
 				}
 				if (running === controller) running = null;
 				ws6Progress = result.lastProgress ?? ws6Progress;
-				if (result.firstLightMs !== null) ws6FirstLightMs = result.firstLightMs;
 				if (result.status === 'settled' || result.status === 'limited') {
 					if (current?.key === nextKey) current.provisional = false;
 					lastStatus = 'published';
 					lastReason = result.status === 'limited' ? result.reason : null;
+				} else if (
+					(result.status === 'withheld' || result.status === 'capacity-limited') &&
+					keepAsCapacityLimited(nextKey, result.reason ?? '')
+				) {
+					// The installed milestone stays; nothing else to settle.
 				} else if (result.status === 'withheld' || result.status === 'capacity-limited') {
 					withheld++;
 					releaseProvisionalFor(nextKey, result.reason ?? 'withheld');
@@ -905,6 +931,11 @@ export function createCausticController(options: {
 							outcomeDependencies = dependencies;
 							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
 							emit('absent', nextKey, reason ?? 'ws6-allocation-absent');
+						} else if (
+							outcome.status === 'withheld' &&
+							keepAsCapacityLimited(nextKey, reason ?? '')
+						) {
+							// First light stays; the design it lacked room for is not retried.
 						} else if (outcome.status === 'withheld') {
 							withheld++;
 							releaseProvisionalFor(nextKey, reason ?? 'ws6-allocation-withheld');
@@ -1012,6 +1043,7 @@ export function createCausticController(options: {
 							report: { ...outcome.report, labels },
 						} as Published;
 						lastReport = labeledOutcome.report;
+						ws6FirstLightMs = performance.now() - requestedAtMs;
 						published++;
 						const residency = options.client.residencyKey?.();
 						const built = requestOf(labeledOutcome, sceneRevision, residency);

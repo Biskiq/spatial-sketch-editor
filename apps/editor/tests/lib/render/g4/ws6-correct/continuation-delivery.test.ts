@@ -503,6 +503,42 @@ describe('WS6 controller single-continuation protocol', () => {
 		}
 	});
 
+	it('keeps first light as a limited result when allocation is refused for capacity', async () => {
+		const harness = controllerHarness({
+			canonical: true,
+			allocationReply: () =>
+				({
+					contract: WS6_ALLOCATION_REPLY_CONTRACT,
+					ok: false,
+					outcome: {
+						status: 'withheld',
+						epoch: EPOCH,
+						reason: 'capacity-admission-refused',
+						report: fakeReport(['capacity-admission-refused']),
+					},
+				}) as unknown as Ws6AllocationReply,
+		});
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().withheld === 1);
+			for (let i = 0; i < 5; i++) {
+				expect(harness.controller.read()).not.toBeNull();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+			const stats = harness.controller.stats();
+			expect(stats.starts).toBe(1);
+			expect(stats.running).toBe(false);
+			expect(stats.generationId).not.toBeNull();
+			expect(stats.lastReason).toBe('capacity-admission-refused');
+			expect(stats.ws6FirstLightMs).not.toBeNull();
+			expect(harness.allocateCalls).toHaveLength(1);
+			expect(harness.milestoneCalls).toHaveLength(0);
+			expect(harness.releasedGenerations).toHaveLength(0);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
 	it('retries a cancelled transaction after D1 resettles instead of reusing provisional first light', async () => {
 		let milestoneAttempts = 0;
 		const harness = controllerHarness({

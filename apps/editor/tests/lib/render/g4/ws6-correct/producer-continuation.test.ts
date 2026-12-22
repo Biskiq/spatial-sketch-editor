@@ -16,6 +16,7 @@ import {
 } from '$lib/render/g4/ws6-caustic-continuation';
 import {
 	produceCaustic,
+	type CausticAllocationReport,
 	type CausticOutcome,
 	type CausticReleaseState,
 } from '$lib/render/g4/caustic-producer';
@@ -439,65 +440,90 @@ describe('WS6 producer single continuation', () => {
 		}
 	}, 60_000);
 
-	it('keeps the retained design limits when a gain edit reuses its evidence', async () => {
-		const fixture = await settled();
-		const created = createWs6ProductionPlan({
-			sources: [{ sourceId: 'sun', targetRoots: 32768, exponent: 0, sparse: true }],
-			replicateCount: 8,
-			planReasons: ['unresolved-discovery'],
-		});
-		if (!created.ok) throw new Error(created.message);
-		const plan = created.plan;
-		const capacity = createOpticalCapacity({ gpu: 64 * 1024 * 1024, cpu: 64 * 1024 * 1024 });
-		const store = createCausticRelightableStore(capacity);
-		const epochKey = () => {
-			const epoch = fixture.epoch();
-			return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
-		};
-		try {
-			const opened = await openCausticContinuation({
-				scene: fixture.world.scene,
-				d1: fixture.host,
-				id: 21,
-				epoch: fixture.epoch(),
-				job: fixture.causticJob(COARSE),
-				stopped: () => false,
-				observers: { relightable: store },
-				continuationId: 'cont-limits',
-				plan,
-				physicalKey: 'p-limits',
-				realizationKey: 'r-limits',
-				epochKey: epochKey(),
-				captureKey: 'c-limits',
-			});
-			if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
-			const outcome = await opened.continuation.runStep({
-				step: 0,
-				ranges: plan.milestones[0]!.ranges,
-				finalSeal: true,
-			});
-			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
-			const sun = fixture.sources.lights.find(
-				(light) => light.kind === 'distant' && light.key === 'sun',
-			) as unknown as { irradiance: [number, number, number] };
-			sun.irradiance = sun.irradiance.map((value) => value * 2) as [number, number, number];
-			(fixture.sources as { key: string }).key = 'sun@limits';
-			await fixture.host.run(22, fixture.epoch(), fixture.d1Job());
-			const allocation = await allocateCausticProductionPlan({
-				scene: fixture.world.scene,
-				d1: fixture.host,
-				id: 23,
-				epoch: fixture.epoch(),
-				job: fixture.causticJob(COARSE),
-				stopped: () => false,
-				observers: { relightable: store },
-			});
-			if (!allocation.ok) throw new Error(JSON.stringify(allocation.outcome));
-			expect(allocation.allocation.reason).toBe('relight-reused');
-			expect(allocation.plan.planReasons).toContain('unresolved-discovery');
-			expect(allocation.plan.sources[0]).toMatchObject({ sourceId: 'sun', sparse: true });
-		} finally {
-			store.releaseAll();
+	it('reuses a retained design whose targets still hold and redesigns one without evidence', async () => {
+		for (const withTargets of [true, false]) {
+			const fixture = await settled();
+			const store = createCausticRelightableStore(
+				createOpticalCapacity({ gpu: 64 * 1024 * 1024, cpu: 256 * 1024 * 1024 }),
+			);
+			const observers = { relightable: store };
+			const allocate = async (id: number) => {
+				const reply = await allocateCausticProductionPlan({
+					scene: fixture.world.scene,
+					d1: fixture.host,
+					id,
+					epoch: fixture.epoch(),
+					job: fixture.causticJob(COARSE),
+					stopped: () => false,
+					observers,
+				});
+				if (!reply.ok) throw new Error(JSON.stringify(reply.outcome));
+				return reply;
+			};
+			const trace = async (id: number, plan: Ws6ProductionPlan, allocation?: CausticAllocationReport) => {
+				const epoch = fixture.epoch();
+				const opened = await openCausticContinuation({
+					scene: fixture.world.scene,
+					d1: fixture.host,
+					id,
+					epoch,
+					job: {
+						...fixture.causticJob(COARSE),
+						...(allocation ? { ws6Allocation: allocation } : {}),
+					},
+					stopped: () => false,
+					observers,
+					continuationId: `cont-${id}`,
+					plan,
+					physicalKey: 'p',
+					realizationKey: 'r',
+					epochKey: `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`,
+					captureKey: 'c',
+				});
+				if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
+				const outcome = await opened.continuation.runStep({
+					step: 0,
+					ranges: plan.milestones[0]!.ranges,
+					finalSeal: true,
+				});
+				if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+				return outcome;
+			};
+			try {
+				const first = withTargets ? await allocate(20) : null;
+				const plan = first?.plan ?? planFor(8, 0);
+				expect(plan.milestones).toHaveLength(1);
+				await trace(21, plan, first?.allocation);
+				const sun = fixture.sources.lights.find(
+					(light) => light.kind === 'distant' && light.key === 'sun',
+				) as unknown as { irradiance: [number, number, number] };
+				sun.irradiance = sun.irradiance.map((value) => value * 2) as [number, number, number];
+				(fixture.sources as { key: string }).key = 'sun@edit';
+				await fixture.host.run(22, fixture.epoch(), fixture.d1Job());
+				const edited = await allocate(23);
+				const answered = await trace(24, edited.plan, edited.allocation);
+				if (withTargets) {
+					expect(plan.terminalTargets).toBeTruthy();
+					expect(edited.allocation.reason).toBe('relight-reused');
+					expect(edited.plan.planReasons).toEqual(plan.planReasons);
+					expect(edited.plan.sources).toMatchObject(
+						plan.sources.map(({ sourceId, targetRoots, sparse }) => ({
+							sourceId,
+							targetRoots,
+							sparse,
+						})),
+					);
+					expect(answered.report.labels).toContain('relight-reused');
+				} else {
+					expect(edited.allocation.reason).not.toBe('relight-reused');
+					expect(edited.plan.terminalTargets).toBeTruthy();
+					expect(answered.report.labels).not.toContain('relight-reused');
+					// The new design replaces the old evidence, so it is not repeated.
+					expect((await allocate(25)).allocation.reason).toBe('relight-reused');
+				}
+			} finally {
+				store.releaseAll();
+			}
 		}
-	}, 120_000);
+	}, 240_000);
 });

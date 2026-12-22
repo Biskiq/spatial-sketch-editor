@@ -94,6 +94,7 @@ import {
 	evaluateWs6TerminalChecks,
 	measureWs6TerminalVariance,
 	scaleWs6TerminalTargets,
+	ws6GainsBreakTargets,
 	Ws6CasterScreenTally,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalReport,
@@ -768,7 +769,9 @@ async function runProductionSession(
 			fog: job.sources.fog,
 			sky: job.sources.sky,
 			replicates: budget.replicates,
-			rootsPerReplicate: budget.rootsPerReplicate,
+			// Allocation asks which retained design exists, not for the budget cap.
+			rootsPerReplicate:
+				kind === 'allocate' ? WS6_BASE_ROOTS / WS6_REPLICATE_COUNT : budget.rootsPerReplicate,
 			maxBounces: budget.maxBounces,
 			topK: relightTopK,
 			sources: job.sources,
@@ -860,7 +863,14 @@ async function runProductionSession(
 		return { ok: false, outcome };
 	};
 	try {
-		if (relightStore && relightContext) {
+		// A freshly designed plan must be traced: only a plan that was itself derived
+		// from the retained field may be answered by that field.
+		const tracesFreshPlan =
+			kind === 'continuation' &&
+			job.ws6Allocation !== undefined &&
+			job.ws6Allocation.reason !== 'relight-reused';
+		if (tracesFreshPlan) relightMissReason = 'fresh-design';
+		if (relightStore && relightContext && !tracesFreshPlan) {
 			const lookup = relightStore.acquire(relightContext);
 			if (lookup.hit) {
 				relightEntry = lookup.entry;
@@ -882,41 +892,42 @@ async function runProductionSession(
 		relightMode = relightEntry !== null;
 		if (kind === 'allocate' && relightEntry) {
 			const entry = relightEntry;
-			const retainedTotalRoots = entry.replicates * entry.rootsPerReplicate;
 			const budgetCap = budget.replicates * budget.rootsPerReplicate;
 			const admittedIds = admitted.map((source) => source.sourceId).sort();
-			const entryIds = [...entry.orderedSourceIds].sort();
-			const sameSourceSet =
+			const design = entry.ws6Design;
+			const designBySource = new Map(
+				(design?.sources ?? []).map((source) => [source.sourceId, source]),
+			);
+			const retainedRoots = admittedIds.map(
+				(sourceId) => WS6_REPLICATE_COUNT * (designBySource.get(sourceId)?.rootsPerReplicate ?? 0),
+			);
+			// Missing diagnostics cannot show that the new gains still meet their
+			// targets. Without room for more roots a new design could not help.
+			const redesign =
+				!design?.terminalTargets ||
+				!design.terminalEvidence ||
+				(retainedRoots.some((count) => count < budgetCap) &&
+					ws6GainsBreakTargets(design.terminalTargets, design.terminalEvidence, relightGains!));
+			const reusable =
+				!redesign &&
 				entry.replicates === WS6_REPLICATE_COUNT &&
-				entryIds.length === admittedIds.length &&
-				entryIds.every((id, index) => id === admittedIds[index]);
-			let targetRoots = 0;
-			let exponent = -1;
-			if (sameSourceSet) {
-				for (let e = 0; e <= 9; e++) {
-					const candidate = WS6_BASE_ROOTS * 2 ** e;
-					if (
-						candidate <= budgetCap &&
-						candidate <= WS6_TARGET_CAP_ROOTS &&
-						candidate <= retainedTotalRoots
-					) {
-						targetRoots = candidate;
-						exponent = e;
-					}
-				}
-			}
-			if (sameSourceSet && exponent >= 0) {
+				design.sources.length === admittedIds.length &&
+				retainedRoots.every(
+					(count) =>
+						count <= budgetCap &&
+						count <= WS6_TARGET_CAP_ROOTS &&
+						count >= WS6_BASE_ROOTS &&
+						Number.isInteger(Math.log2(count / WS6_BASE_ROOTS)),
+				);
+			if (redesign) labels.add('relight-redesign');
+			if (reusable) {
 				// Gains rescale transport but never add evidence: the retained
 				// design's limitations and frozen targets carry over.
-				const design = entry.ws6Design;
-				const designBySource = new Map(
-					(design?.sources ?? []).map((source) => [source.sourceId, source]),
-				);
 				const created = createWs6ProductionPlan({
-					sources: admittedIds.map((sourceId) => ({
+					sources: admittedIds.map((sourceId, index) => ({
 						sourceId,
-						targetRoots,
-						exponent,
+						targetRoots: retainedRoots[index]!,
+						exponent: Math.log2(retainedRoots[index]! / WS6_BASE_ROOTS),
 						sparse: designBySource.get(sourceId)?.sparse ?? false,
 						unresolvedFlags: designBySource.get(sourceId)?.unresolvedFlags ?? [],
 					})),
@@ -929,7 +940,6 @@ async function runProductionSession(
 					...(entry.partitionRefinement ? { partitionRefinement: entry.partitionRefinement } : {}),
 				});
 				if (created.ok) {
-					const capped = targetRoots < retainedTotalRoots;
 					const allocation: CausticAllocationReport = {
 						status: 'allocated',
 						reason: 'relight-reused',
@@ -938,18 +948,17 @@ async function runProductionSession(
 						pilotRootsPerReplicate: 0,
 						sources: created.plan.sources.map((source) => ({
 							sourceId: source.sourceId,
-							allocatedRoots: targetRoots,
+							allocatedRoots: source.targetRoots,
 							actualRootsPerReplicate: source.targetPerReplicate,
-							budgetCapped: capped,
+							budgetCapped: false,
 							sparse: source.sparse,
 							unresolvedFlags: source.unresolvedFlags,
 						})),
 						unresolvedFlags: created.plan.unresolvedFlags,
-						budgetCapped: capped,
+						budgetCapped: false,
 					};
 					allocationReport = allocation;
 					labels.add('ws6-allocation');
-					if (capped) labels.add('ws6-allocation-capped');
 					release();
 					return {
 						ok: true,
@@ -2689,6 +2698,7 @@ async function runProductionSession(
 										planReasons: plan.planReasons,
 										sources: plan.sources.map((source) => ({
 											sourceId: source.sourceId,
+											rootsPerReplicate: source.targetPerReplicate,
 											sparse: source.sparse,
 											unresolvedFlags: source.unresolvedFlags,
 										})),

@@ -285,6 +285,27 @@ export function evaluateWs6TerminalChecks(
 	});
 }
 
+/**
+ * Whether a gain edit breaks an accuracy target that the captured radiometry met.
+ * Misses that already existed are known refusals, not a reason to sample again.
+ */
+export function ws6GainsBreakTargets(
+	captured: Ws6TerminalTargets,
+	evidence: Ws6TerminalEvidence,
+	gains: Readonly<Record<string, number>>,
+): boolean {
+	const before = evaluateWs6TerminalChecks(captured, evidence);
+	const after = evaluateWs6TerminalChecks(
+		scaleWs6TerminalTargets(captured, gains),
+		evidence,
+		gains,
+	);
+	return after.groups.some((group, index) => {
+		const prior = before.groups[index]!;
+		return group.missed + group.unsupported > prior.missed + prior.unsupported;
+	});
+}
+
 /** Streaming sparse-screen tallies of one source's casters over production roots. */
 export class Ws6CasterScreenTally {
 	private readonly byCaster = new Map<string, Ws6SparseReplicateSums[]>();
