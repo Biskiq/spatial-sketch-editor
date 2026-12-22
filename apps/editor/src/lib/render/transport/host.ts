@@ -469,7 +469,7 @@ export function createTraceHost(
 				const sum = new Float64Array(width * height * 3);
 				const validCount = new Uint32Array(width * height);
 				const invalidCount = new Uint32Array(width * height);
-				const g4Sum = g4Enabled ? new Float64Array(width * height * 12) : null;
+				const g4Sum = g4Enabled ? new Float64Array(width * height * 9) : null;
 				const g4Flags = g4Enabled ? new Uint8Array(width * height) : null;
 				const g4Unqualified = g4Enabled ? new Uint8Array(width * height) : null;
 				const g4Labels = new Set<string>();
@@ -559,11 +559,10 @@ export function createTraceHost(
 									g4MaxSampleAdditiveError,
 									composed.additive.maxError,
 								);
-								const base = pixel * 12;
+								const base = pixel * 9;
 								const o = composed.channels.ordinary;
 								const rq = composed.channels.retainedQ;
 								const eu = composed.channels.explicitU;
-								const cb = composed.channels.combined;
 								g4Sum[base] += o[0];
 								g4Sum[base + 1] += o[1];
 								g4Sum[base + 2] += o[2];
@@ -573,9 +572,6 @@ export function createTraceHost(
 								g4Sum[base + 6] += eu[0];
 								g4Sum[base + 7] += eu[1];
 								g4Sum[base + 8] += eu[2];
-								g4Sum[base + 9] += cb[0];
-								g4Sum[base + 10] += cb[1];
-								g4Sum[base + 11] += cb[2];
 								let flags = 0;
 								if (composed.coverage.provisionalQDiagnostic) flags |= G4_PROVISIONAL;
 								if (composed.coverage.refusedPath) flags |= G4_REFUSED;
@@ -654,7 +650,7 @@ export function createTraceHost(
 						let combinedAvg: readonly [number, number, number] = ordinaryAvg;
 						let pixelAlpha = 1;
 						if (g4Channels && g4Sum && g4Flags && g4Unqualified && job.caustic) {
-							const base = pixel * 12;
+							const base = pixel * 9;
 							let o: Rgb = [
 								g4Sum[base]! / count,
 								g4Sum[base + 1]! / count,
@@ -670,11 +666,9 @@ export function createTraceHost(
 								g4Sum[base + 7]! / count,
 								g4Sum[base + 8]! / count,
 							];
-							let cb: Rgb = [
-								g4Sum[base + 9]! / count,
-								g4Sum[base + 10]! / count,
-								g4Sum[base + 11]! / count,
-							];
+							// Each sample proved its own sum; averaging the total separately would only
+							// add rounding, which a mirrored sun lifts above the additive tolerance.
+							let cb: Rgb = [o[0] + rq[0] + eu[0], o[1] + rq[1] + eu[1], o[2] + rq[2] + eu[2]];
 							const boundary = boundaries.get(pixel);
 							if (boundary) {
 								g4BoundaryPixels++;
