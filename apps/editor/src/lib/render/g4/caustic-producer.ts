@@ -67,7 +67,14 @@ import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { createSamplingPlan, type SamplingPlan } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
-import { createBasisLayout, resolveGain, type FieldUnits, type SourceUnits } from './units';
+import type { SpectralDualMapper } from './measure-types';
+import {
+	type BasisLayout,
+	createBasisLayout,
+	resolveGain,
+	type FieldUnits,
+	type SourceUnits,
+} from './units';
 import {
 	createGeometryLaunchGuide,
 	proposalOriginFromLaunchGuide,
@@ -495,6 +502,27 @@ export const CAUSTIC_BASIS = createBasisLayout({
 	],
 });
 
+/**
+ * The lanes one production run transports: every basis, unit and forward
+ * sampling choice the kernel makes comes from here, so the kernel itself never
+ * assumes RGB.
+ */
+export type CausticLanes = {
+	readonly basis: BasisLayout;
+	readonly units: SourceUnits;
+	readonly forward: ForwardTransportContext['spectral'];
+	readonly spectrumKey: string;
+	/** Projects extensive spectral samples onto the basis; absent when lanes are direct. */
+	readonly spectralDualMap?: SpectralDualMapper;
+};
+
+export const RGB_CONTROL_LANES: CausticLanes = Object.freeze<CausticLanes>({
+	basis: CAUSTIC_BASIS,
+	units: rgbUnits(),
+	forward: { mode: 'rgb-control' },
+	spectrumKey: 'rgb-linear-rec709',
+});
+
 export type CasterScan = {
 	readonly kind: 'casters' | 'none';
 	readonly casters: string[];
@@ -737,11 +765,8 @@ export function buildProducerSnapshot(
 	scene: OpticalScene,
 	epoch: Epoch,
 	revision: string,
+	lanes: CausticLanes,
 ): AcceptedSnapshot {
-	return buildSnapshot(scene, epoch, revision);
-}
-
-function buildSnapshot(scene: OpticalScene, epoch: Epoch, revision: string): AcceptedSnapshot {
 	const key = epochKey(epoch);
 	const participants = [...scene.occurrences.entries()]
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -760,7 +785,7 @@ function buildSnapshot(scene: OpticalScene, epoch: Epoch, revision: string): Acc
 		session: { id: 'optical-scene-worker', epoch: epoch.acceptance },
 		pins: [{ key: 'v1-scene', expectedDigest: `v1:${key}`, actualDigest: `v1:${key}` }],
 		contentDigests: [{ key: 'v1-scene', digest: `v1:${key}` }],
-		units: fieldUnits(rgbUnits()),
+		units: fieldUnits(lanes.units),
 		participants,
 		coverage: {
 			revision: `v1-cov:${key}`,
@@ -779,6 +804,7 @@ export type PilotPlanIdentity = {
 };
 
 export function planForSource(
+	lanes: CausticLanes,
 	snapshotKey: string,
 	source: ForwardTransportContext['source'],
 	recipe: ReturnType<typeof deriveForwardProducerRecipe>,
@@ -787,7 +813,7 @@ export function planForSource(
 	launchGuide?: LaunchGuide,
 	identity?: PilotPlanIdentity,
 ): SamplingPlan {
-	return planFor(snapshotKey, source, recipe, design, designEpoch, launchGuide, identity);
+	return planFor(lanes, snapshotKey, source, recipe, design, designEpoch, launchGuide, identity);
 }
 
 export type Ws6PilotRole = 'discovery' | 'split-a' | 'split-b' | 'training' | 'validation';
@@ -798,6 +824,7 @@ export type Ws6PilotRole = 'discovery' | 'split-a' | 'split-b' | 'training' | 'v
  * the production raw-measure store.
  */
 export function planPilotForSource(
+	lanes: CausticLanes,
 	snapshotKey: string,
 	source: ForwardTransportContext['source'],
 	recipe: ReturnType<typeof deriveForwardProducerRecipe>,
@@ -824,10 +851,10 @@ export function planPilotForSource(
 		snapshotKey,
 		measurementEpoch: identity?.measurementEpoch ?? `pilot-measure:${pilotEpoch}`,
 		sourceId: source.sourceId,
-		units: rgbUnits(),
+		units: lanes.units,
 		baseGain: source.storedGain,
 		shapeKey: `${source.kind}:${source.sourceId}`,
-		spectrumKey: 'rgb-linear-rec709',
+		spectrumKey: lanes.spectrumKey,
 		mediumKey: 'air',
 		physicalRecipeKey: recipe.physicalRecipeKey,
 		samplingRecipeKey: recipe.samplingRecipeKey,
@@ -852,6 +879,7 @@ export function planPilotForSource(
 }
 
 function planFor(
+	lanes: CausticLanes,
 	snapshotKey: string,
 	source: ForwardTransportContext['source'],
 	recipe: ReturnType<typeof deriveForwardProducerRecipe>,
@@ -877,10 +905,10 @@ function planFor(
 		snapshotKey,
 		measurementEpoch: identity?.measurementEpoch ?? `measure:${effectiveDesignEpoch}`,
 		sourceId: source.sourceId,
-		units: rgbUnits(),
+		units: lanes.units,
 		baseGain: source.storedGain,
 		shapeKey: `${source.kind}:${source.sourceId}`,
-		spectrumKey: 'rgb-linear-rec709',
+		spectrumKey: lanes.spectrumKey,
 		mediumKey: 'air',
 		physicalRecipeKey: recipe.physicalRecipeKey,
 		samplingRecipeKey: recipe.samplingRecipeKey,

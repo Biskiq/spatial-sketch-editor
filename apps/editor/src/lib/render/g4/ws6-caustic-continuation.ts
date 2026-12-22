@@ -142,7 +142,7 @@ import {
 	buildProducerSnapshot,
 	ws6ReconstructedFieldSteps,
 	causticSourceCandidates,
-	CAUSTIC_BASIS,
+	RGB_CONTROL_LANES,
 	CAUSTIC_PRODUCER_VERSION,
 	createProducerLaunchGuide,
 	DEFAULT_CAUSTIC_BUDGET,
@@ -288,8 +288,9 @@ function rawStoreMomentBytes(
 	domains: number,
 	replicates: number,
 	sources: number,
+	dimension: number,
 ): number {
-	const d = Math.max(1, Math.floor(CAUSTIC_BASIS.dimension));
+	const d = Math.max(1, Math.floor(dimension));
 	const perSourceReplicate =
 		8 * (Math.max(1, leaves) + Math.max(1, domains)) * (d + (d * (d + 1)) / 2);
 	return (
@@ -713,7 +714,9 @@ async function runProductionSession(
 	let plannedPartition = kind === 'continuation' ? plan?.partitionRefinement : undefined;
 	const shading = new Map(job.shading);
 	const patchSizeM = job.options.patch ?? 0.5;
-	const snapshot: AcceptedSnapshot = buildProducerSnapshot(scene, epoch, job.revision);
+	const lanes = RGB_CONTROL_LANES;
+	const laneCount = lanes.basis.dimension;
+	const snapshot: AcceptedSnapshot = buildProducerSnapshot(scene, epoch, job.revision, lanes);
 	const snapshotKey = acceptedSnapshotKey(snapshot);
 	const sceneDigest = receiverGeometrySceneDigest(scene);
 	const geometryDependencies = {
@@ -1000,10 +1003,11 @@ async function runProductionSession(
 							preflightLeaves,
 							budget.replicates,
 							admitted.length,
+							laneCount,
 						);
 			const preflightCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * preflightLeaves * 8;
 			const preflightFieldBytes =
-				relightMode || kind === 'allocate' ? 0 : preflightLeaves * 3 * 8 * 2;
+				relightMode || kind === 'allocate' ? 0 : preflightLeaves * laneCount * 8 * 2;
 			const preflightAuxiliary = preflightReceiverBytes + preflightFieldBytes;
 			const timelinePhases: CapacityTimelinePhase[] = relightMode
 				? [
@@ -1207,9 +1211,11 @@ async function runProductionSession(
 							exactDomainCount,
 							budget.replicates,
 							admitted.length,
+							laneCount,
 						);
 			const exactCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * leaves.length * 8;
-			const exactFieldBytes = relightMode || kind === 'allocate' ? 0 : leaves.length * 3 * 8 * 2;
+			const exactFieldBytes =
+				relightMode || kind === 'allocate' ? 0 : leaves.length * laneCount * 8 * 2;
 			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
 			const exactPeak = relightMode
 				? exactAuxiliary
@@ -1440,7 +1446,7 @@ async function runProductionSession(
 				coverageRevision: snapshot.coverage.revision,
 				expectedPartitionGeneration: support.mesh.partitionGeneration,
 				resolveSurfaceAddress: support.resolveSurfaceAddress,
-				spectral: { mode: 'rgb-control' },
+				spectral: lanes.forward,
 				limits,
 			});
 			const recipeFor = (
@@ -1457,7 +1463,7 @@ async function runProductionSession(
 					...(launchGuide ? { launchGuide } : {}),
 					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 					...(rectEmitters.length ? { rectEmitters } : {}),
-					spectral: { mode: 'rgb-control' },
+					spectral: lanes.forward,
 					limits,
 				});
 			const openPilot = (pilot: {
@@ -1474,6 +1480,7 @@ async function runProductionSession(
 				const support = pilot.support ?? activeSupport();
 				const recipe = recipeFor(pilot.source, pilot.launchGuide, support);
 				const pilotPlan = planPilotForSource(
+					lanes,
 					snapshotKey,
 					pilot.source,
 					recipe,
@@ -2139,6 +2146,7 @@ async function runProductionSession(
 			const replicateCount = kind === 'continuation' ? plan!.replicateCount : budget.replicates;
 			contexts = recipes.map(({ source, recipe, launchGuide }) => {
 				const samplingPlan = planForSource(
+					lanes,
 					snapshotKey,
 					source,
 					recipe,
@@ -2167,7 +2175,7 @@ async function runProductionSession(
 			store = createRawMeasureStore({
 				domain,
 				ownership,
-				basisLayout: CAUSTIC_BASIS,
+				basisLayout: lanes.basis,
 				plans: contexts.map((c) => c.plan),
 				orderedPrefix: true,
 				replayOrderedBlock,
@@ -2371,6 +2379,8 @@ async function runProductionSession(
 						reader,
 						mesh: rawReadMesh,
 						functional: { kind: 'basis-channels' },
+						channelSignedness: lanes.basis.channels.map((channel) => channel.signed),
+						...(lanes.spectralDualMap ? { spectralDualMap: lanes.spectralDualMap } : {}),
 						sourceFilter: null,
 						gains,
 						expectedPartitionGeneration: activeMesh.partitionGeneration,
@@ -2494,6 +2504,7 @@ async function runProductionSession(
 					domain.listDomainKeys().length,
 					budget.replicates,
 					admitted.length,
+					laneCount,
 				);
 				if (kind === 'continuation' && !holdScratch && plan?.terminalTargets) {
 					sliceClock.beginUnit('ws6-terminal-checks');
@@ -2525,7 +2536,7 @@ async function runProductionSession(
 				partitionGeneration: activeMesh.partitionGeneration,
 				coverageRevision: activeMesh.coverageRevision,
 				contactRevision: activeMesh.contactRevision,
-				basisKey: basisLayoutKey(CAUSTIC_BASIS),
+				basisKey: basisLayoutKey(lanes.basis),
 			};
 			let readback: CausticWorldLabReadback;
 			let combined: DiffuseResult | null = null;
@@ -2572,7 +2583,7 @@ async function runProductionSession(
 						reflectance: reflectance as ReflectanceTable,
 						identity,
 						expected: identity,
-						expectedChannelUnits: ['rgb', 'rgb', 'rgb'],
+						expectedChannelUnits: lanes.basis.channels.map((channel) => channel.unit),
 						sourceUnits: snapshot.units.source,
 						expectedSourceUnits: snapshot.units.source,
 						isLive: () => ({ live: !halted(), reason: 'superseded' }),

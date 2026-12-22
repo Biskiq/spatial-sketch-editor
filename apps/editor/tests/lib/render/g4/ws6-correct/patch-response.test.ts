@@ -43,7 +43,7 @@ async function splitFloor() {
 }
 
 describe('WS6 restriction response', () => {
-	it('never applies a neighbouring material to a patch that shares its receiver cell', async () => {
+	it('keeps receiver cells inside one material and restricts each patch with its own response', async () => {
 		const built = await splitFloor();
 		const front = built.patchBindings;
 		const materials = [...new Set(front.map((binding) => binding.material))];
@@ -55,6 +55,9 @@ describe('WS6 restriction response', () => {
 			built.mesh,
 			Object.fromEntries(leaves.map((leaf, i) => [leaf.cellId, [1 + i, 2 + i, 3 + i]])),
 		);
+		// Cells are cut per D1 patch, so no cell reaches across the material seam at x = 0.3.
+		const patchByKey = new Map(front.map((binding) => [binding.patchKey, binding]));
+		for (const leaf of leaves) expect(patchByKey.has(built.leafPatchKeys[leaf.cellId]!)).toBe(true);
 		const input = {
 			mesh: built.mesh,
 			field,
