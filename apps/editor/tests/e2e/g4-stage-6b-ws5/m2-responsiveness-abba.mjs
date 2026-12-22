@@ -12,7 +12,8 @@
  * sample), traces the initial settle to attribute slice watchdog breaches
  * (worker GC overlap / heap drop / unattributed), real in-Worker `MessageChannel` vs `setTimeout(0)`
  * yield latency (C19), real `cameraMotionWorldSamples`, real non-null
- * `sliceTelemetry` (`sliceCount > 0`, `longestUnitMs <= 16`, `watchdogBreaches === 0`),
+ * `sliceTelemetry` (`sliceCount > 0`, hard gate `longestUnitMs <= 32`; breaches of the
+ * 16 ms soft watchdog are diagnostics), M2 floor frame p95 (30 FPS gate, 60 FPS aspiration),
  * navigation caustic persistence, and §5.5 95% CI upper-bound pass criteria.
  *
  * Usage (repo root):
@@ -38,6 +39,14 @@ const args = process.argv.slice(2);
 const outArg = args.find((a) => !a.startsWith('--'));
 const pairsArg = args.find((a) => a.startsWith('--pairs='));
 const PAIRS = Math.max(2, Number(pairsArg?.split('=')[1] ?? 8));
+/** Stage 6b §5.3 responsiveness policy (owner decision, 2026-12-22). Worker limits only. */
+const RESPONSIVENESS_POLICY = {
+	preferredSliceMs: 8,
+	softWatchdogMs: 16,
+	hardWatchdogMs: 32,
+	acceptableFrameP95Ms: 1000 / 30,
+	aspirationalFrameP95Ms: 1000 / 60,
+};
 const outPath = resolve(outArg ?? 'docs/qa/g4-stage-6b/ws5/m2-responsiveness-abba.json');
 const backendsArg = args.find((a) => a.startsWith('--backends='));
 const BACKENDS = (backendsArg?.split('=')[1] ?? 'webgpu').split(',').filter(Boolean);
@@ -403,6 +412,7 @@ async function runBackend(baseUrl, backend) {
 
 		const diffs = onP95.map((on, i) => on - offP95[i]);
 		const relDiffs = onP95.map((on, i) => (on - offP95[i]) / Math.max(1e-6, offP95[i]));
+		const g4OnFrameP95MeanMs = onP95.reduce((a, b) => a + b, 0) / onP95.length;
 		const absCI = pairedBootstrapCI(diffs);
 		const relCI = pairedBootstrapCI(relDiffs);
 		// Owner-approved gate (PR #631): worker-reported request-to-exit p95. The
@@ -435,7 +445,7 @@ async function runBackend(baseUrl, backend) {
 			backend,
 			ok: true,
 			pairs: PAIRS,
-			g4OnFrameP95MeanMs: Number((onP95.reduce((a, b) => a + b, 0) / onP95.length).toFixed(3)),
+			g4OnFrameP95MeanMs: Number(g4OnFrameP95MeanMs.toFixed(3)),
 			g4OffFrameP95MeanMs: Number((offP95.reduce((a, b) => a + b, 0) / offP95.length).toFixed(3)),
 			frameP95DeltaMsCI95: absCI,
 			frameP95RelDeltaCI95: relCI,
@@ -505,11 +515,21 @@ async function runBackend(baseUrl, backend) {
 				cancelArmedTrialsAllConfirmed:
 					armedCancels.length >= 3 && confirmedCancels.length === armedCancels.length,
 				sliceTelemetryPresent: hasSliceTelemetry,
-				longestUnitLe16Ms: maxLongestUnitMs !== null && maxLongestUnitMs <= 16,
-				zeroWatchdogBreaches: totalWatchdogBreaches === 0,
+				// The longest unit bounds every unit, so this is also "zero hard-watchdog breaches".
+				longestUnitLe32Ms:
+					maxLongestUnitMs !== null && maxLongestUnitMs <= RESPONSIVENESS_POLICY.hardWatchdogMs,
+				frameP95Le30FpsFloor: g4OnFrameP95MeanMs <= RESPONSIVENESS_POLICY.acceptableFrameP95Ms,
 				zeroWrongEpochDraws: totalWrongEpochDraws === 0,
 				zeroCameraMotionWorldSamples: totalMotionWorldSamples === 0,
 				zeroNavigationCausticDisappearances: navigationDisappearances === 0,
+			},
+			// Reported only; these never affect `allPassed`.
+			diagnostics: {
+				softWatchdogBreaches: totalWatchdogBreaches,
+				longestUnitLe16Ms:
+					maxLongestUnitMs !== null && maxLongestUnitMs <= RESPONSIVENESS_POLICY.softWatchdogMs,
+				frameP95Le60FpsAspiration:
+					g4OnFrameP95MeanMs <= RESPONSIVENESS_POLICY.aspirationalFrameP95Ms,
 			},
 		};
 	} finally {
@@ -585,7 +605,8 @@ async function main() {
 		);
 		const sabNeeded = cancelMaxP95 > 50;
 		const report = {
-			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v3',
+			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v4',
+			responsivenessPolicy: RESPONSIVENESS_POLICY,
 			measuredBackends: Object.keys(measuredBackends),
 			preservedBackends: Object.keys(preserved),
 			frameDeltaScope:

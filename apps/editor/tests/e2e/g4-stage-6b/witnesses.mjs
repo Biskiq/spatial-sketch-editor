@@ -1176,7 +1176,7 @@ export const OBLIGATIONS = [
 		id: 'ws7.m2-capacity-responsiveness-watchdog',
 		owner: 'WS7',
 		status: 'outstanding',
-		note: 'physical floor-M2 capacity, responsiveness and watchdog qualification (not produced by the mounted runner)',
+		note: 'physical floor-M2 capacity and responsiveness on the integrated tree: zero worker units over 32 ms (16 ms is diagnostic), frame p95 <=33.3 ms and <=10% over G4 off, cancellation p95 <=50 ms (not produced by the mounted runner)',
 	},
 	{
 		id: 'ws8.spectral',
