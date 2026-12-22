@@ -1357,6 +1357,13 @@ export async function prepareReceiverMeshSupportCooperative(
 	return clock.checkpoint(shouldStop);
 }
 
+/**
+ * Lookup-tile width in median cells. Cells are cut at tile edges, so tiles one
+ * cell wide split most cells into four or more fragments. The width changes how
+ * a point is found, never which cell owns it.
+ */
+const SUPPORT_TILE_CELLS = 4;
+
 function* receiverMeshSupportSteps(
 	mesh: ReceiverMesh,
 	sourceByBaseCellId: ReadonlyMap<string, CoverageSource>,
@@ -1432,7 +1439,10 @@ function* receiverMeshSupportSteps(
 			if (Number.isFinite(extent) && extent > maxExtent) maxExtent = extent;
 		}
 		const medianPitch = pitches[Math.floor(pitches.length / 2)]!;
-		const basePitchM = Math.max(medianPitch, maxExtent > 0 ? maxExtent / 64 : 0);
+		const basePitchM = Math.max(
+			SUPPORT_TILE_CELLS * medianPitch,
+			maxExtent > 0 ? maxExtent / 64 : 0,
+		);
 		if (!(basePitchM > 0) || !Number.isFinite(basePitchM)) {
 			diagnostic('invalid-support-pitch', `Chart ${first.chartKey} support pitch is invalid.`);
 			continue;

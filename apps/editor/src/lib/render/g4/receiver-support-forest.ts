@@ -688,13 +688,11 @@ function buildFragmentFromDraft(
 	const localOrigin: Point2 = [draft.rect.uMin - origin[0], draft.rect.vMin - origin[1]];
 	const derived = deriveChildPath({ level: draft.level, i: draft.i, j: draft.j });
 	const vertexSequence = fragmentCanonicalVertexSequence(draft.triangles);
-	const fragmentId = encodeCanonicalTuple([
-		'g4-ws6-fragment/v1',
-		tileKey,
-		draft.barrierGroup,
-		ordinal,
-		vertexSequence,
-	]);
+	// Hashed: the spelled-out tuple repeats the chart identity and every vertex,
+	// about 2 KB for each of tens of thousands of fragments.
+	const hasher = new String128Hasher();
+	hasher.update(encodeCanonicalTuple([tileKey, draft.barrierGroup, ordinal, vertexSequence]));
+	const fragmentId = `g4-ws6-fragment/v2:${hasher.digest()}`;
 	return freezeContract({
 		fragmentId,
 		tileKey,
