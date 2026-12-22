@@ -382,7 +382,7 @@ Wave 3                         WS7
   WS8 share the publication and Stage files. WS1 owns the `diffuse/` estimators and caster
   admission.
 
-### 6.2 WS6 before WS8, and the two transferred gates
+### 6.2 WS6 before WS8, and the transferred gates
 
 Owner decision, 2026-12-21. WS6 and WS8 each needed the other to pass the full-scene gates. WS6
 lands first, WS8 ports onto its production kernel, and WS8 then carries the joint evidence.
@@ -391,18 +391,24 @@ lands first, WS8 ports onto its production kernel, and WS8 then carries the join
 | --- | --- | --- |
 | `ws6.full-scene-g4-qualification` | 14 | WS8, PR #638 |
 | `ws6.matched-g4-on-qualification` | 15 | WS8, PR #638 |
+| `ws6.exhibition-artwork-qualification` | 17 | WS8, PR #638 |
 
 - **Unchanged.** The ids, every gate and every threshold are those WS6 owned. The gate ids are listed
   in [`inventory.json`](../../../apps/editor/tests/e2e/g4-stage-6b/inventory.json).
 - **Prerequisites.** `ws6-correct` and `ws8-explicit-u` in `capabilities.json` must both be landed.
-  Until then both witnesses report `outstanding`, which is neither a pass nor a failure.
+  Until then all three witnesses report `outstanding`, which is neither a pass nor a failure.
 - **Evidence.** Acceptance-tier mounted WebGPU runs on the 16 GB floor M2, on the WS8 head, with the
   full exhibition. The matched witness keeps its canonical journey history.
 - **Effect.** They block WS8 from being merge-ready. WS6 may merge before they run, and is **not
   fully qualified** until they pass. WS7 keeps the final integrated qualification.
-- **What WS6 proves alone.** `ws6.matte-receiver-qualification` applies the same per-pixel gates to a
-  view that holds only the exhibition's matte Artwork. It covers the adaptive retained-Q field and
-  says nothing about light on glossy receivers. A matte pass never offsets a glossy failure.
+- **Why the Artwork view moved.** The Artwork is matte, but light reaches it after bouncing off
+  the exhibition's dielectric walls and floor. That light needs explicit U, so before WS8 every
+  such pixel is refused, which is correct. WS6 added this witness on 2026-12-22 so that the view
+  stays required, and blocking, on the WS8 head.
+- **What WS6 proves alone.** `ws6.matte-receiver-qualification` applies the per-pixel gates to a
+  matte court: the exhibition's casters and matte Artwork without dielectric receivers. It
+  covers the adaptive retained-Q field and says nothing about light on glossy receivers. A matte
+  pass never offsets a glossy failure.
 - **One production path.** WS8 supplies spectral lanes, explicit-U transport, its covariance,
   capacity, publication and relight through the WS6 kernel. No second kernel, and no WS8 event store
   in WS6.

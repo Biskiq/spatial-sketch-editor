@@ -81,7 +81,7 @@ on accepted physical request, after WS4a proof and admission:
     try matching frozen WS4b field before scheduling any roots
     otherwise build/reuse support and publish first via WS3 at 8 × 512 per active source
         (base tiles, geometry guide, independent first epoch, full solver tolerance)
-    at idle run discovery → freeze guide → A/B → balanced mesh → allocation pilot
+    at idle run one design pilot → partition → 2:1 mesh → root targets
     freeze production plan for all sources, reserve ranges and declare milestones
     for each milestone:
         append only missing complete ranges, including misses
@@ -193,212 +193,113 @@ needed. Parent-to-child constant prolongation `q_child=q_parent` conserves mass 
 serves only as a solver initial guess or a labelled coarse display. Never add it to
 fine observations. [Replay rules](./ws6-execution.md) apply in both directions.
 
-## 2–4 · Discovery, refinement and cost
+## 2–4 · Pilot, partition and cost
 
-Use per-source independent IID plans, R=8 throughout. Count all budgets below as total
-**launched roots per source**, misses included. Use the pilot registry in
-`receiver-epochs.ts`, extending allocation with a canonical run namespace (its default
-epoch index plus source alone can repeat across runs). Include recipe, physical revision,
-design attempt, role, wave, source and replicate, with reserved validation role. Use
-`validatePilotIndependence`, proposal origin and duplicate-ID checks across **all**
-roles. Record full seed tuples. Restart with identical tuples only for exact replay.
-No view key, timing, queue order or measured value in a randomization ID.
+Revised 2026-12-22 under the owner's expanded WS6 authority. This section and the next replace
+the A/B box vote, halo, hysteresis, fitted receiver guide and fresh validation block. The
+[evidence record](../../qa/g4-stage-6b/ws6-correct/README.md) holds the measured reasons.
 
-1. Geometry-guided discovery starts at 8,192. Use the [face table procedure](./ws6-guiding.md)
-   and `receiver-pilots.ts` summaries at base quadrants with 4×4 occupancy inside each tile,
-   chart first/second moments, root squares, incidence class and caster attribution. For
-   each source × admitted first caster with no analytic exclusion, double cumulative
-   discovery to 16,384, 32,768 then 65,536 while fewer than 64 distinct roots score
-   downstream through it or root ESS <64. Include distant charts and all source strata.
-   Record the actual first caster independently of chosen target. Freeze tables even on
-   sparse exit, using geometry for unfitted faces. No declarations of darkness from counts.
-2. Before looking at A/B, declare **every** occupied tile and its virtual descendants
-   through box width 8 times the target floor as candidate windows. Global floor starts at
-   0.9765625 mm (0.125/128 m). For each chart choose the first depth with nominal side
-   ≤ floor, subject to depth 12. At least probe base and its children. Include no histogram
-   entry for exact zero sums. Sort touched addresses by prefix and process one depth,
-   source and component at a time. This avoids allocating a finest grid. A and B each
-   trace 32,768 fresh roots under the same frozen guide. Neither depends on where
-   discovery hit. Use real fractional support in each quadrant, even below the base mesh.
-3. Use the guide's nonnegative ranking scalar per observation. Also run contrasts
-   separately on each nonnegative response family (split signed lanes into positive
-   and negative parts for priority only). Group all scores for one root in one box
-   before squaring. For area A, child fractions aⱼ, pilot root counts nₖ and raw child
-   sums Xₖⱼ, k in {A,B}, define
+1. **One pilot per source.** R = 8, 16,384 launched roots, misses included, traced under the
+   [geometry guide](./ws6-guiding.md). A required caster with fewer than 64 scored roots or
+   ESS below 64 buys one extension of 16,384 roots, appended without retracing. A caster that
+   is still short adds `ws6-discovery-low-evidence`. Replicate parity divides the pilot into
+   two independent halves, A and B. Every pilot has its own registered seed identity.
+2. **Pilot roots never enter the estimate.** One block may therefore choose the cells, set the
+   root counts and supply terminal targets without biasing the published linear field. The
+   pilot is read again on the chosen mesh, not traced again.
+3. **Partition by expected squared error.** For parent area A, child areas aⱼA, half means
+   mₐ, m_b per launched root and per-root variance s², splitting one cell changes the
+   integrated squared error by
 
 ```text
-M_k = sum_j X_kj                      H_k = sum_root (sum_j X_root,j)^2
-e = min_k M_k²/H_k
-J = sum_j (X_Aj/M_A - a_j)(X_Bj/M_B - a_j)/a_j
-G = J (M_A/n_A)(M_B/n_B)/A
-vote iff e >= 64 and J >= 0.085 and e J >= 20
+removed = Σ_j m_aj m_bj/(a_j A) − m_a m_b/A          (unbiased: halves are independent)
+added   = [Σ_j s²_j/(a_j A) − s²/A] / N_production
+split subtree iff Σ(removed − added − 3·price) > 0     (pruned bottom-up)
 ```
 
-   Skip proved-empty children. Positive scores on empty support invalidate it. If any
-   aⱼ is positive but <1/64, pool that quadrant into the nearest positive sibling of
-   fraction ≥1/64 by centroid distance and q-order, summing area and both scores.
-   If no contrast remains keep the parent score and flag any concentrated sliver for
-   validation. Zero denominator means insufficient evidence. G before clipping is the
-   area-weighted product of child-minus-parent density contrasts in squared score units
-   per m². Independence cancels additive noise in expectation, including child-parent
-   covariance. J, the occupancy threshold and clipping are **selection heuristics**.
-   The two thresholds reject weak broad-field fluctuations. The halo below repairs a
-   symmetric central box with zero contrast. See the [discriminator](../../qa/g4-stage-6b/ws6-correct/README.md).
-4. For each strong box request splits on its 4×4 subtiles and a two-subtile halo on
-   each side, i.e. indices −2..5 on each axis. This leaves an 8×8 interior and a
-   half-box halo at side box/8. Clip to reachable component and depth. Propagate each
-   request to ancestors by maximum, never sum overlapping windows. For cross-source
-   priority use `max(G × relativeGain² / Z²)` over source and lane, where Z is the
-   sum over sources of mean absolute whole-chart score in that lane at requested gains
-   (mean of A and B). Omit zero lanes. This makes priorities comparable per chart.
-   For equal costs divide by 64 as in the experiment. For varying costs rank indivisible
-   single splits with their ancestor prerequisites and 2:1 closure by that benefit /64
-   divided by `Δbytes/Bfree + Δwork/Wfree`, floors one byte and one operation. Use
-   initial admitted free amounts. Work counts clipped pieces, addressed histogram
-   entries, new faces, overlaps and new leaf × source × replicate × lane operations,
-   one unit each. Set Wfree to twice the tally of one complete build at the admitted
-   maxima for those counts. Stop on exhausted work, live cells, depth or bytes, or
-   empty queue. Include construction overlap in Δbytes. Use the actual counted
-   prefix plan, never a fixed 1,850 B/leaf.
-5. Reserve 1/8 of optional split work and bytes for the first feasible strong vote per
-   distinct source, caster and remote component in round-robin code-unit order, then
-   release unspent quota. Attribute by largest contributing actual caster in discovery
-   for the base tile, using an unknown group for new hits. Remaining ties by descending
-   priority, shallower depth, chart key, row then column. Retain evaluated candidates
-   in a heap per round. Compute costs against the round-start tree, recheck actual
-   closure and fit immediately before each change, rebuild priorities after each
-   level round. No full candidate sort per split as in `allocateBoundedRefinement`.
-   Use its closure law with quad splits only.
+   The price is zero unless the optimum exceeds the cell budget. It then rises until the plan
+   fits, so capacity buys the largest reductions first and `partition-cell-limit` is reported.
+   A split needs four deposits in each half of some source. The floor is 0.9765625 mm and the
+   depth limit 12. 2:1 closure is applied to the chosen cells, and the ordered split rounds are
+   the replay descriptor. There is no threshold on contrast, no halo and no split history.
+4. **Base cells.** The base starts at 0.125 m and doubles to 0.25 and 0.5 m until it uses at
+   most half of `maxLeaves` (16,384). The other half stays free for refinement. A large scene
+   therefore keeps local detail where light focuses instead of spending every cell evenly.
+5. **Local receiver data.** Contact between solids is cut exactly from the receiver polygon.
+   A cell smaller than a square millimetre binds to its patch with a tolerance of half its own
+   area. A textured reflectance uses its mean over the patch when only the diffuse solve reads
+   it (`mean-reflectance`). Procedural wood, timber and cloth have no such mean and still
+   withhold G4 light for the scene.
+6. **Bounded bookkeeping.** Per-root identity checks use two-generation bounded memos. One
+   weak table fed per root regrows in a single step of up to 350 ms and is not admissible.
 
-```text
-for level round from base through last splittable level:
-    pop requests for live leaves of this level (also ancestors of deeper requests)
-    enqueue leaf in a temporary closure
-    while queue nonempty:
-        for each covered edge of next tile:
-            enqueue each coarser neighbour once
-    dry count all children, clipped fragments and incident edge deltas
-    if entire closure fits: commit splits coarse first, then update index and costs
-    else: keep the old subtree, record rejected request and dependent descendants
-verify all positive faces have |level difference| <= 1 before freeze
-```
-
-   On a new independent design on unchanged physical support, retain prior split if
-   `e≥64, J≥0.0425, eJ≥10`. Coarsen below that lower threshold after two consecutive
-   independent weak votes, one per design. Persist one weak bit per internal node.
-   Missing evidence is unknown, not a weak vote. Coarsen whole siblings bottom-up
-   only if balanced and no required descendant. Discard history when support changes.
-   Pressure may force earlier removal with explicit cap label, undoing lowest priority
-   closures or rebuilding at the preceding admitted prefix. No topology mutation
-   inside a measurement. No EMA of reported estimates.
-6. Validate the proposed topology on a fresh 32,768-root block per source (R8). Probe
-   virtual quadrants again using independent halves. A strong validation vote whose
-   requested interior is unresolved, a newly found caster, or an unproved active caster
-   still below 64 scored roots/ESS in either split pilot requests **one** fresh design.
-   Double A/B to 65,536 each and validation to 65,536, repeat discovery from scratch.
-   After that, mark unresolved regions `limited` and report deficient evidence. A
-   material split refused by capacity or floor also marks limited. Never turn absence
-   of a vote into a physical bound. Where the pilot has no information about an
-   unknown path, the only general assurance is the defensive proposal's miss bound.
-   Record rare strata and require independent path auditing. A hidden path may still
-   be missed by every finite design.
+| Alternative | Why it is not the design |
+| --- | --- |
+| Uniform cells | No discovery cost, and competitive on small diffuse scenes. Cannot resolve a focus without cells everywhere; see the evidence for each scene. |
+| Box vote, halo and validation (previous design) | Separate discovery, A, B and validation blocks (at least 106,496 launched roots per source by its own plan) and tuned thresholds before any production root. |
+| Fitted receiver guide | Charging its discovery roots erased its small variance advantage over geometry on the lens control. |
+| Smaller uniform base with no reserve | A large room consumed the budget before any refinement. |
 
 ## 4–5 · Production allocation and stopping
 
-The validation block supplies per-root sample variances. Never use it in the estimate.
-Use each chart/component, voted interior and each base tile as a region. Include every
-nonempty D1 patch and the fixed display footprints from the current world support
-independent of view. No camera-selected ROI. For each region and each physical positive
-power or linear observer channel, compute extensive regional sums per root and sample
-variance v on all pilot roots including zeros. For signed channels use the absolute
-integral scale. Include current gains once in means and squared in v. Add two objectives
-per voted interior, evaluated on raw leaves before smoothing.
-
-- For integrated shape use `v_i=(Σ_c sqrt(v_ic))²` from each source's leaf **flux**
-  variances. This is a conservative per-source L1 noise scale by the triangle inequality.
-  For S independent sources use `S v_i` in the combined proxy by Cauchy–Schwarz.
-  Normalize to the pilot absolute flux of the region and target 3% RMS. It bounds
-  sampling noise with true variances, supplies no certified bound with pilot estimates.
-- For peak use the highest pilot-density leaf and all ties, v in density units, target
-  1% of the pilot peak. These locate work, never the qualification peak. For flux use
-  2% at footprints and 0.75% at patches. For other regions use 3%. Include a scale
-  floor of 1% of chart absolute flux (or chart peak for densities) on local objectives
-  to avoid chasing isolated noise. For each chart retain the whole-chart objective
-  without that floor. Zero chart scale on potentially lit support invokes sparse
-  handling. Never apply this floor to acceptance or omit registered positive sentinels.
-
-For each objective o, let T be its absolute target and cᵢ the validation mean work
-`1 + traversed interactions + evaluated guide boxes` per root. Freeze costs, independent
-of machine time. For independent source streams solve the continuous cost relaxation
-`min Σ c_i N_i` subject to `Σ v_i/N_i ≤ T²`. Lagrange multipliers give
+Each source takes the larger of a field count and a regional count, up to the budget ceiling.
+The field count keeps predicted raw noise, integrated over the receivers, at or below 0.15 of
+the field (`WS6_FIELD_NOISE_TARGET`). Reconstruction removes about two thirds of it on
+the control scenes. Every source starts at 32,768 roots. The source that removes the most
+squared error per unit of traced work doubles until the target or the ceiling is met.
 
 ```text
-n_io = sqrt(v_io / c_i) * sum_j sqrt(v_jo c_j) / T_o²
-desired_i = max(32768, max_o n_io)
-target_i = 32768 * 2^clamp(ceil(log2(desired_i / 32768)), 0, 9)
+noise = Σ_i rootNoise_i / N_i ≤ 0.15² · signal
+N_i ∈ 32768 · 2^e, N_i ≤ budget ceiling (131,072 in the default budget)
 ```
 
-Taking maxima over objectives is feasible for the plug-in constraints before clipping,
-though not generally cost optimal. Evaluate deterministic zero contributions separately.
-On sparse **caster** support, use at least 2²¹ roots for that source and keep the
-unresolved flag. With wholly unobserved active support and no proven exclusion, stop
-at that count limited. Do not spend indefinitely. If desired exceeds 2²⁴, cap and
-report the predicted shortfall. These are engineering starts. In development compare
-fixed and variance allocation at identical launched work, double the 2²⁴ ceiling at most
-twice if sampling alone fails and the previous doubling reduces that error by ≥20%.
-Freeze the smallest cap satisfying all development rows before independent audit.
-No change to R8 without the specified recalibration.
+If the ceiling stops this, the plan asks for the count it needed, up to 2²⁴, and reports
+`predicted-target-shortfall`. It never calls the capped count enough. A required caster with
+sparse support keeps the 2²¹ floor and its unresolved flag. These counts are engineering starts;
+an independent audit decides accuracy.
 
-Use one immutable production plan per source covering [0,targetᵢ/8) per replicate.
-At milestone k append through `min(target_i,32768 × 2^k)/8` per replicate, k from zero
-until all targets met. Finish source/replicate ranges in canonical order. Each prefix
-is a complete estimator with its own frozen operator. Reconstruct from scratch on
-**all** raw scores of that prefix. If `X` sums all contributions of a closed root to
-a cell, `q_i=Σ X/(N_i A)`, Kᵢ=R qᵢ at base radiometry, then sum `gainFactor_i K_i`
-before nonlinear operations. Calibrated power gives W/m², other channels retain
-declared units. Never multiply by reciprocal source selection, divide by hits or
-average milestones. Use joint replicate projections for uncertainty as in the
-[statistical protocol](./ws6-statistics.md).
+**Regional count and terminal targets.** The pilot also freezes flux and peak scales for charts, refined base cells,
+D1 patches and fixed 0.25 m display footprints: 2% flux at footprints, 0.75% at patches, 3% for
+other regions, 1% at peaks, with a floor of 1% of the chart. For objective o with absolute target T, variance
+v and work c per root, `n_i = sqrt(v_i/c_i)·Σ_j sqrt(v_j c_j)/T²`, and the largest over the
+objectives is the regional count. These targets are strict: the matte exhibition court reaches
+the ceiling for all three sources. Milestones publish the 32,768-root field first, so the
+extra roots refine an image that is already shown. Terminal linear standard errors are
+compared with these scales. A miss changes the label to `limited`; it never adds or selects
+samples. 
+Use one immutable plan per source. At milestone k append through
+`min(target_i, 32768 × 2^k)/8` per replicate, in canonical order, k from zero until all targets
+are met. Each prefix is a complete estimator with its own frozen operator. Reconstruct from
+**all** raw scores of that prefix. If `X` sums all contributions of a closed root to a cell,
+`q_i=Σ X/(N_i A)`, `K_i=R q_i` at base radiometry, then sum `gainFactor_i K_i` before nonlinear
+operations. Never multiply by reciprocal source selection, divide by hits or average milestones.
+Uncertainty follows the [statistical protocol](./ws6-statistics.md).
 
-**Online decision.** Compute to those counts only. A milestone can neither stop early
-for a small SE nor add samples for an observed peak. Report descriptive SE, occupancy,
-max root fraction and ESS, pilot mesh/clamp diagnostics and achieved widths. At the
-final barrier, unmet predicted targets, unresolved discovery, unsupported uncertainty,
-unqualified coverage, missing sampled strata, unbounded tails, or a missed required
-target from terminal linear SE diagnostics yield `limited` with reasons. Use the
-same T above for terminal linear SE comparisons, frozen from the pilot. For a required
-caster apply the statistical sparse screen to its integrated downstream root sums.
-These checks change the label only, never select among draws. All eligible terminal
-realizations including limited ones count in audit. Conditional t intervals apply
-only where calibrated. No online total-error claim, no online L1 oracle, no extra
-draws until a changed dependency or explicit retry. A broken physical law, invalid
-solver or inadmissible generation is withheld under C15, never rescued by widening T.
+A broken physical law, an invalid solver, an unresolved root or an inadmissible generation is
+withheld and is never rescued by widening a target. All eligible terminal realizations,
+`limited` ones included, count in an audit.
 
-**Calibration procedure.** Development compares no adaptation, one design, and
-the stated one-retry policy on identical fixtures with separately charged pilots.
-Sweep floors 3.90625, 1.953125, 0.9765625 and 0.48828125 mm, then 0.244140625 mm
-only on an unresolved trend, with the same box rule. Sweep total live leaf limits
-from the first multiple of 2,048 covering the mandatory base through successive
-doublings until no request is refused or WS5 admission fails. Stop at depth 12.
-Use coarsest floor then smallest live limit satisfying all development rows and
-remaining stable at the next finer admitted level. If still failing, use the
-five-term attribution to correct coverage, pilot misses, projection, kernel or
-sampling individually. No claim based on a shrinking reference footprint. Freeze
-one common floor policy, respecting the [physical procedure](./ws6-execution.md).
-The controls set the initial parameters. Changing a classifier, floor or budget
-changes policy identity and reopens its affected checks.
+**Scheduling while light arrives.** During a caustic update the ordinary world light traces a
+short schedule of 1 then 4 passes and is marked not final. The full schedule of 1, 4, 16 and 64
+runs once when the update ends. Before this change the full schedule ran between caustic slices
+and most of it was discarded.
+
+**Published total.** The combined light is the sum of the published ordinary, retained and
+explicit-U parts, computed after averaging. It is not accumulated on its own, because large
+mirrored values lose about 1e-8 to rounding. The eye walk stops at 256 events, which real scenes
+do not reach.
 
 ## Review boundaries
 
 Preserve measure ownership, 2:1, complete prefix law, pilot independence, uncertainty
 semantics, shared admission and atomic publication. Layout of typed arrays, internal
 names, sort implementation and cursor batch sizes are engineering choices subject
-to parity, byte and latency checks. Reject uniform global refinement (memory and
-projection controls), contrast on reported cells (bias), mass-only inheritance
-(unknown child distribution), and independent per-source smoothers chosen by current
-gain (invalidates frozen reuse). Revisit the box rule if discovery or W2 shape fails
-at measured support, the guide if time-adjusted variance regresses, and retention
-if measured benefit does not justify residency. Do not weaken a threshold. Escalate
+to parity, byte and latency checks. Reject uniform global refinement as
+the only mode, selection on reported cells (bias), mass-only inheritance (unknown child
+distribution) and per-source smoothers chosen by current gain (invalidates frozen reuse).
+Revisit the partition rule if a focus stays unresolved below the cell budget, the guide if
+time-adjusted variance regresses, and retention if measured benefit does not justify
+residency. Do not weaken a threshold. Escalate
 only the [§8.5 conflicts](./g4-stage-6b.md#85-owner-escalation) or a necessary change
 to ratified policy after isolating the failure. There is no such established conflict
 in the design experiments.

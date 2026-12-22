@@ -4,17 +4,37 @@
  * Workers expose no heap reading, so a long slice cannot tell its own GC pause from long work.
  * The trace runs on the browser clock; one `performance.mark` on the page ties it to wall time.
  */
-export const GC_TRACE_CATEGORIES = [
-	'v8',
-	'devtools.timeline',
-	'disabled-by-default-v8.gc',
-	'blink.user_timing',
-	'__metadata',
-];
+export const GC_TRACE_CATEGORIES = ['v8', 'blink.user_timing', '__metadata'];
 export const GC_TRACE_ANCHOR = 'qei-gc-clock';
 
 /** Top-level pauses only; the per-step events nested inside them would count time twice. */
 const PAUSES = new Set(['MajorGC', 'MinorGC']);
+
+/**
+ * The events this module reads, taken from the raw trace bytes. A minutes-long trace exceeds the
+ * longest string V8 allows, so events are cut out one at a time instead of parsing the whole file.
+ */
+export function gcTraceEvents(trace) {
+	const wanted = [...PAUSES, 'thread_name', GC_TRACE_ANCHOR].map((name) => `"name":"${name}"`);
+	const events = [];
+	let from = 0;
+	let depth = 0;
+	let quoted = false;
+	for (let at = 0; at < trace.length; at++) {
+		const byte = trace[at];
+		if (quoted) {
+			if (byte === 0x5c) at++;
+			else if (byte === 0x22) quoted = false;
+		} else if (byte === 0x22) quoted = true;
+		else if (byte === 0x7b) {
+			if (++depth === 2) from = at;
+		} else if (byte === 0x7d && depth-- === 2) {
+			const text = trace.toString('utf8', from, at + 1);
+			if (wanted.some((name) => text.includes(name))) events.push(JSON.parse(text));
+		}
+	}
+	return events;
+}
 
 export function gcPauses(events, anchorWallMs) {
 	const anchor = events.find((event) => event.name === GC_TRACE_ANCHOR);

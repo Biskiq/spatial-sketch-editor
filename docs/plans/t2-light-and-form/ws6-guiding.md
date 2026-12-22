@@ -155,55 +155,22 @@ previously unseen set of complete histories of base probability p*, the conditio
 miss probability at N independent launches is at most `exp(−N p*/4)` with unchanged
 continuation. No finite miss count establishes p*=0.
 
-## Receiver feedback without path replay
+## No receiver feedback
 
-Use geometry only (`m=1`) for first valid light and all discovery waves. For each source,
-use the first half by planned ordinal order of each discovery wave to flag covered base tile quadrants taking ≥1/64
-of its positive extensive score total (use the ranking scalar below). An empty total flags none. Use the same stable
-chart quadrant IDs and covered pilot sums as the spatial planner. In the second half,
-for each complete **target-branch** root accumulate a single weight into the selected
-box/face/bin, whether or not that box was the actual caster. Use a nonnegative scalar
-per eligible receiver observation (sum of absolute linear RGB channel scores, or sum
-of absolute WS8 linear observer contributions across normalized lanes, used only for
-ranking). Multiply by four in flagged quadrants and one elsewhere, then sum within root.
-Include the actual mixture weight once. Do not estimate power from RGB. Retain bin sums
-and one sum of squared root weights per face across waves. These are proposal heuristics,
-including the deliberately conditional branch selection. They never enter measurements.
-
-Partition each face into 8×8 equal-area bins. With masses W_j, total S and sum of root
-squares H, use uniform if S or H is zero, `e=S²/H < 32` or
-`e(64 Σ(W_j/S)² − 1) ≤ 126`. The last criterion is twice the 63-degree uniform
-multinomial noise scale, a regularizer with no significance claim under uneven weights.
-Otherwise use `p_j = 1/128 + W_j/(2S)`. Freeze the 65-entry prefix CDF starting at zero
-and ending at one. Use its actual differences for sampling and `m=64 ΔCDF_j`.
-With the first uniform coordinate select the bin by upper bound and use the conditional
-residual for its first within-bin coordinate, the second for the other. Uniform fallback
-uses the pair directly. The floor keeps at least half of geometry exploration inside
-every face. No application-level learning or dependence on prior illumination is needed.
-
-Freeze before independent A/B and production. Record `proposalOrigin='frozen-pilot'`
-(kind, discovery purpose, common discovery measurement/design epochs and all discovery
-randomization IDs), disjoint from every estimation identity. Bind wave intervals and
-the exact fitted CDFs too. Analytic-only plans use `analytic-fixed`. For a new adaptive
-decision run fresh discovery. Never adapt a table on its own reported estimates.
-Keep frozen tables through pure gain recombination, camera and display changes. On
-caster, shape, profile, spectrum, receiver support, material, sky shape, weather, fog or
-time edits invalidate affected proposals per WS4a, broadly absent proof. Topology-only
-rebin may replay original PDFs on unchanged support. A new proposal cannot reinterpret
-old draws. Do not reuse a stale table even though the defensive floor preserves support.
+Removed 2026-12-22. The guide uses caster geometry only (`m=1`) for first light, the design
+pilot and production, with `proposalOrigin='analytic-fixed'`. The fitted 8×8 face tables
+needed their own discovery roots, and charging those roots erased their small advantage over
+geometry on the lens control below. A caster or source edit rebuilds the guide from geometry.
+Gain, camera and display edits keep it.
 
 ## Bounded work and acceptance
 
 Use WS5 timeline reservations before constructing arrays. Shared bounds require
-`52C` bytes (six doubles plus occurrence index per box). Per fitted source reserve
-`6C × 65 × 8 = 3120C` bytes for CDFs, plus the same transient for sums and H, plus
-8 bytes per base quadrant per active training source unless already counted. Use
-uniform CDFs for skipped faces. Charge descriptors, keys, containers, source samplers,
+`52C` bytes (six doubles plus occurrence index per box). Charge descriptors, keys, containers, source samplers,
 pilot state, scratch and any old/new overlap separately under WS5. Do not hide a
-WeakMap cache. On refusal drop fitting for the whole new plan, then base-only if
+WeakMap cache. On refusal use the base proposal only if
 necessary with an explicit degraded label and renewed admission. Preserve WS1's
 mandatory sky geometry guidance or withhold that result. No numerical waiver.
-Serialize fitting across sources so transient table storage is charged once.
 Use an O(C) stable scan per root with O(1) face scratch. Pause at least every 32 boxes
 and between 64-bin rows under the WS5 deadline, carrying the selected component,
 RNG identity and partial PDF sum. Do not commit a partial root. Rerun permutation,

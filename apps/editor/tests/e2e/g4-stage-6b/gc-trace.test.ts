@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { breachGcOverlap, gcPauses } from './gc-trace.mjs';
+import { breachGcOverlap, gcPauses, gcTraceEvents } from './gc-trace.mjs';
 
 const events = [
 	{ name: 'thread_name', ph: 'M', pid: 1, tid: 7, args: { name: 'DedicatedWorker thread' } },
@@ -22,6 +22,14 @@ describe('GC trace', () => {
 		);
 		expect(hit).toMatchObject({ gcMs: 20, workMs: 10, kinds: ['MajorGC'] });
 		expect(miss).toMatchObject({ gcMs: 0, workMs: 20, kinds: [] });
+	});
+
+	it('cuts its own events out of the raw trace bytes', () => {
+		const noise = { name: 'Other } "{ event', ph: 'X', args: { nested: { deep: '\\"}' } } };
+		const trace = Buffer.from(
+			JSON.stringify({ traceEvents: [noise, ...events, noise], metadata: { a: {} } }),
+		);
+		expect(gcTraceEvents(trace)).toEqual(events);
 	});
 
 	it('reports nothing when the clock anchor is missing', () => {

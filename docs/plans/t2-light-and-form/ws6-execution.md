@@ -154,7 +154,7 @@ commit as advance permission.
 
 | Phase | Simultaneous owners beyond existing structural scene and current D1/G3 reservations |
 | --- | --- |
-| Base / discovery | Old compatible committed generation, pinned structural geometry or cache build, pilot summaries, launch scratch, guide, bounds and pilot sort space |
+| Base / design pilot | Old compatible committed generation, pinned structural geometry or cache build, pilot summaries, launch scratch, guide, bounds and pilot sort space |
 | Split / construction | Old generation, pilot buffers, proposals, hierarchy, accepted and proposed fragment and face records, polygon clip, index sort, overlap CSR and closure scratch |
 | Trace / suspend | Frozen geometry/topology, guide, raw prefix, replay metadata, reserved staging and delta, paused cursor including any live worker queues |
 | Read / solve | Raw prefix, graph, one PCG workspace, one source/replicate scratch, new linear result, statistical summaries, overlaps, D1 RHS resident and coupled solve with prior compatible generation |
@@ -191,14 +191,10 @@ indices or a wider layout add their actual bytes.
   all S inputs until attribution and residual aggregation finish, streaming
   sequentially where possible. Graph arrays 16(L+F), solver 11×8L, radii 8L,
   Dijkstra heap 8L. Include bridge/permutation scratch and graph construction.
-- Use the [guide cost](./ws6-guiding.md#bounded-work-and-acceptance). For each active
-  pilot lane/scale reserve 112 bytes per occupied A/B bin (12 doubles plus key
-  and flags), two 32-byte sort arrays per event and role. Bound records by launched
-  roots × eligible events per closed root. For memory pressure stream predeclared
-  address-prefix partitions, rerunning the **same** pilots for each partition,
-  with no added N. No sampling-based pruning. Count those replays in work and
-  stop limited if planning cannot fit. Charge separate first/second moments and
-  immutable vote records. Reserve edge sort buffers at 2×32 bytes per input edge
+- Use the [guide cost](./ws6-guiding.md#bounded-work-and-acceptance). The design pilot keeps
+  one observation per scored cell and root and frees them after allocation. Charge them as
+  they grow, with their identities and per-channel scores. If the pilot cannot fit, refuse
+  the design and keep first light with its label. Reserve edge sort buffers at 2×32 bytes per input edge
   plus clipped segment count, heap and temporary geometry via count then fill.
   No assumption that V, A or F is constant per tile. Cap each paged allocation by
   the admitted phase remainder. Reserve the next page before growth or stop.
@@ -229,7 +225,8 @@ With U input edges including cuts, I intersection pieces and Q pilot records, st
 sweep sorting costs O((U+I) log(U+I)) including output sorting. Use integer edge buckets
 and same-chart interval sweeps, BVH/triangle point location plus O(depth) descent.
 Report candidate pairs actually visited, including possible quadratic geometric output.
-Per pilot depth O(Q log Q) with sorted root groups. Closure work is bounded by admitted
+Partition choice visits each pilot record once per split depth, O(Q × depth), and prunes the
+tree at most 41 times. Closure work is bounded by admitted
 queue operations and touched edges, heap O(log candidates) per change. Reconstruction
 O(SD(R+1) × iterations × (L+F)) per milestone, plus O(A) per scalar restriction
 and existing D1 solve. No dense smoothing matrix. Retained growth for a fixed
@@ -249,7 +246,7 @@ Release that metadata with the active store.
   same kernel. Accept only the next step of the same live capability. Release on
   cancel/dispose/abandon, explicit final seal or supersession. A cancelled mutable
   prefix is discarded, never partially consumed.
-- WS5 rank 5a for first valid and gain swap, 5b for all pilots/refinement after
+- WS5 rank 5a for first valid and gain swap, 5b for the pilot and refinement after
   it, same 2:1 G3:G4 quanta, ageing floors 4.5/5.75 at 500 ms, one suspended
   heavy job. Give a waiting G3 tile its scheduled interval between promotions.
   Pause launches during navigation and the 150 ms cooldown. Continue to display

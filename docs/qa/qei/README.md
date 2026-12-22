@@ -53,9 +53,10 @@ Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never
   fixing the Preview regression, then `ws1` once for requalification.
 - **WS6-correct:** set `ws6-correct.landed` to `true` in `capabilities.json` when it lands.
 - **WS8:** owns `ws6.full-scene-g4-qualification` (14 gates) and `ws6.matched-g4-on-qualification`
-  (15 gates), transferred from WS6 on 2026-12-21 with ids, gates and thresholds unchanged. Both also
-  need `ws8-explicit-u`, because the exhibition's glossy dielectrics can only be qualified by the
-  explicit-U path. They block WS8: #638 is not merge-ready until both pass at acceptance tier on its
+  (15 gates), transferred from WS6 on 2026-12-21 with ids, gates and thresholds unchanged. It also owns
+  `ws6.exhibition-artwork-qualification` (17 gates), added on 2026-12-22 when WS6's matte witness
+  moved to a matte court. All three need `ws8-explicit-u`, because the exhibition's glossy dielectrics can only be qualified by the
+  explicit-U path. They block WS8: #638 is not merge-ready until all three pass at acceptance tier on its
   head with `ws8-explicit-u.landed` set to `true`. WS8 also adds its own witnesses, regenerates
   `inventory.json`, and removes `ws8.spectral` from `OBLIGATIONS`.
 - **Offline references:** `cachedReference()` in `qei.mjs` keys an artifact by problem, algorithm,
@@ -63,6 +64,10 @@ Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never
 
 A new witness calls `gate(id, check)` unconditionally and wraps observations that may be absent
 in `need()`.
+
+`--trace-gc` records Chrome garbage collection beside the run and lists each slice over 16 ms
+with the collection time inside it (`row.gcTrace`). Tracing has a cost, so these runs are always
+`diagnostic`.
 
 ## Decisions
 

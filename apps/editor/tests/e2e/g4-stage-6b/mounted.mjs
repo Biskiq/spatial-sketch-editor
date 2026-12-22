@@ -62,7 +62,7 @@ import {
 	storeRoot,
 	witnessFingerprint,
 } from '../../../../../tools/qualification/qei.mjs';
-import { breachGcOverlap, GC_TRACE_ANCHOR, GC_TRACE_CATEGORIES, gcPauses } from './gc-trace.mjs';
+import { breachGcOverlap, GC_TRACE_ANCHOR, GC_TRACE_CATEGORIES, gcPauses, gcTraceEvents } from './gc-trace.mjs';
 import { CAPABILITIES, FINGERPRINT_GROUPS, LANES, PHASES, PROGRAMME, runConfig, WITNESSES } from './witnesses.mjs';
 
 const editorDir = resolve(import.meta.dirname, '../../..');
@@ -1996,7 +1996,7 @@ try {
 				const trace = await browser.stopTracing().catch(() => null);
 				const pauses =
 					trace && anchorWallMs !== null
-						? gcPauses(JSON.parse(trace.toString('utf8')).traceEvents, anchorWallMs)
+						? gcPauses(gcTraceEvents(trace), anchorWallMs)
 						: null;
 				const telemetry = {};
 				for (const view of ['matteCourt', 'matteReceiver', 'full']) {

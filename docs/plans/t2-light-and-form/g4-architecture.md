@@ -885,6 +885,10 @@ WS6-correct adaptive focus leaves — see [`docs/qa/g4-stage-6b/ws5/README.md`](
   `5.4 ms` main-thread figure is withdrawn; no `SharedArrayBuffer` or COOP/COEP headers required).
 - 16 ms watchdog: **not met** on settled 32,768-root refinement (`longestUnitLe16Ms` and
   `zeroWatchdogBreaches` false); most breaches are coarse `raw-field` units, not GC.
+- World light during a caustic update (WS6-correct, 2026-12-22): ordinary G3 traces `[1, 4]`
+  passes, marked not final, and runs the full `[1, 4, 16, 64]` schedule once when the update
+  ends. A trace job does not yield the worker inside its schedule, so the full one delayed every
+  caustic slice and was then discarded.
 - Coordinator scheduling: rank 5 split into 5a (`refined`, `first-valid`) and 5b (`settled`,
   `refinement`); same-epoch `trace-g3` `settled` deferral behind `caustic-g4` `first-valid`; 2:1
   weighted round-robin (`G3 : G4`) including equal-rank resume fairness; resumable rank-5 quanta
