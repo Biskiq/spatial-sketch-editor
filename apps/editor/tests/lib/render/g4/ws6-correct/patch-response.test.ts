@@ -95,4 +95,64 @@ describe('WS6 restriction response', () => {
 				expect(error).toBeLessThan(1e-9);
 		}
 	});
+
+	it('binds clipped corner cells smaller than a square millimetre', async () => {
+		// A 1 m square with one corner cut 0.5 mm beyond a 0.25 m grid corner leaves a tiny triangle.
+		const geometry = new BufferGeometry();
+		const outline = [[0, 0], [1, 0], [1, 0.5005], [0.5005, 1], [0, 1]] as const;
+		const positions = [1, 2, 3].flatMap((i) =>
+			[outline[0], outline[i]!, outline[i + 1]!].flatMap(([x, z]) => [x, 0, -z]),
+		);
+		geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+		geometry.setAttribute(
+			'normal',
+			new BufferAttribute(new Float32Array(positions.map((_, i) => (i % 3 === 1 ? 1 : 0))), 3),
+		);
+		const world = opticalWorld([new Mesh(geometry, new MeshLambertMaterial({ color: 0xffffff }))]);
+		await world.install();
+		world.take();
+		const built = buildV1ReceiverGeometry({
+			scene: world.scene,
+			partitionGeneration: 'corner-1',
+			coverageRevision: 'coverage',
+			contactRevision: 'contact',
+			patchSizeM: 2,
+			cellSizeM: 0.25,
+		});
+		if (!built.ok) throw new Error(`${built.reason}: ${built.message}`);
+		const leaves = built.mesh.cells.filter((cell) => cell.isLeaf);
+		expect(Math.min(...leaves.map((leaf) => leaf.coveredAreaM2))).toBeLessThan(1e-6);
+		const input = {
+			mesh: built.mesh,
+			field: makeRgbField(
+				built.mesh,
+				Object.fromEntries(leaves.map((leaf) => [leaf.cellId, [1, 1, 1]])),
+			),
+			set: {
+				patches: built.patchBindings.map((binding) => ({
+					key: binding.patchKey,
+					path: binding.path,
+					range: binding.range,
+					side: binding.side,
+					area: binding.area * binding.chartAreaScaleM2,
+				})),
+			} as never,
+			bindings: built.patchBindings,
+			reflectance: new Map(
+				built.patchBindings.map((binding) => [binding.material, { rho: [0.5, 0.5, 0.5] }]),
+			) as never,
+			identity: IDENTITY,
+			expected: IDENTITY,
+		};
+		for (const result of [
+			buildCausticQOnlyRhs(input),
+			await buildCausticQOnlyRhsCooperative(
+				input,
+				createSliceClock({ yieldTask: async () => {} } as never),
+			),
+		]) {
+			if (!result.ok) throw new Error(`${result.reason}: ${result.message}`);
+			for (const value of result.rhs) expect(value).toBeCloseTo(0.5, 9);
+		}
+	});
 });

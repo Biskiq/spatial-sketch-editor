@@ -59,6 +59,14 @@ function areaTolerance(area: number): number {
 	return Math.max(AREA_ABS_TOL, AREA_REL_TOL * Math.max(1, area));
 }
 
+/**
+ * Overlap below which a patch is only a neighbour of the cell. Clipping can leave cells smaller
+ * than the area tolerance itself, and those still belong to the patch that covers most of them.
+ */
+function bindingTolerance(coveredAreaM2: number): number {
+	return Math.min(areaTolerance(coveredAreaM2), coveredAreaM2 / 2);
+}
+
 export type CausticRhsCertifiedBounds = {
 	readonly maxCollapsedFraction?: number;
 	readonly maxInheritedCountFraction?: number;
@@ -681,7 +689,7 @@ function resolveCellResponse(input: {
 			if (binding.component !== cell.component) continue;
 			if (binding.barrierGroup !== cell.barrierGroup) continue;
 			const overlap = bindingOverlap(projected, cell);
-			if (overlap <= areaTolerance(cell.coveredAreaM2)) continue;
+			if (overlap <= bindingTolerance(cell.coveredAreaM2)) continue;
 			if (!best || overlap > best.overlap) best = { binding, overlap };
 		}
 		if (!best)
@@ -1515,7 +1523,7 @@ async function resolveCellResponseCooperative(
 			if (binding.component !== cell.component) continue;
 			if (binding.barrierGroup !== cell.barrierGroup) continue;
 			const overlap = bindingOverlap(projected, cell);
-			if (overlap <= areaTolerance(cell.coveredAreaM2)) continue;
+			if (overlap <= bindingTolerance(cell.coveredAreaM2)) continue;
 			if (!best || overlap > best.overlap) best = { binding, overlap };
 		}
 		if (!best)
