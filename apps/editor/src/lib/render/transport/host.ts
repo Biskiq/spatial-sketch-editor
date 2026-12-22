@@ -58,6 +58,8 @@ export const DEFAULT_PASSES = [1, 4, 16, 64] as const;
 const MIN_CHUNK_PATHS = 32;
 const MAX_CHUNK_PATHS = 256;
 const CHUNK_BUDGET_MS = 4;
+/** Pixels whose ownership is settled between two looks at the clock. */
+const OWNERSHIP_SLICE_PIXELS = 8;
 /** The sampler stream of a pixel's wavelength rotation (no sample index reaches it). */
 const WAVELENGTH_STREAM = 0x7fffffff;
 
@@ -224,19 +226,17 @@ async function findOwnedPixels(
 	const boundaries = new Map<number, BoundaryPixelMeta>();
 	let unresolved = 0;
 	let deferredPartial = 0;
-	let rowsSinceYield = 0;
 	let sliceStarted = performance.now();
 	const mode = capped ? ('capped-5x5' as const) : ('native-2x2' as const);
 	const probes = OWNERSHIP_PROBES[mode];
 	for (let y = 0; y < height; y++) {
-		if (rowsSinceYield >= 16 || (rowsSinceYield > 0 && performance.now() - sliceStarted >= 4)) {
-			await yieldTask();
-			if (stopped()) return null;
-			rowsSinceYield = 0;
-			sliceStarted = performance.now();
-		}
-		rowsSinceYield += 1;
 		for (let x = 0; x < width; x++) {
+			// One row of a scene with caustic light can cost several slices.
+			if (x % OWNERSHIP_SLICE_PIXELS === 0 && performance.now() - sliceStarted >= 4) {
+				await yieldTask();
+				if (stopped()) return null;
+				sliceStarted = performance.now();
+			}
 			const results: OwnershipProbeResult[] = [];
 			const hits: PixelProbeHit[] = [];
 			let ownedHits = 0;

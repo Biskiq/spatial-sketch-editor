@@ -70,11 +70,11 @@ export async function traceWs6PilotRange(input: {
 		throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
 	clock.beginUnit(input.phase);
 	for (let ordinal = 0; ordinal < count; ordinal++) {
-		if (ordinal % WS6_PILOT_MICRO_BATCH_ROOTS === 0 && !(await clock.checkpoint(shouldStop)))
-			return false;
+		// The first root of a session runs cold and can cost most of a slice alone.
+		const paused = ordinal <= 1 || ordinal % WS6_PILOT_MICRO_BATCH_ROOTS === 0;
+		if (paused && !(await clock.checkpoint(shouldStop))) return false;
 		input.onRoot(traceForwardRoot(transport, replicateId, ordinal, binding), ordinal);
 	}
-	clock.endUnit();
 	return !shouldStop();
 }
 

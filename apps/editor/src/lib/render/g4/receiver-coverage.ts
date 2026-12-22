@@ -38,7 +38,6 @@ import {
 } from './chart-geometry';
 import {
 	createSupportForestSteps,
-	drainSteps,
 	WS6_MAX_SUPPORT_DEPTH,
 	type SupportFaceInput,
 	type SupportForest,
@@ -56,7 +55,7 @@ import {
 	type LeafChartDomain,
 } from './domain';
 import { chartKeyOfLeaf } from './domain-validation';
-import { runCooperativeSteps, type SliceClock } from '../optics/cooperative';
+import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import type { SurfaceSide } from './surface-address';
 
 export type ReceiverBounds = ChartRect2;
@@ -359,42 +358,71 @@ function isSmiNumber(value: number): boolean {
  * observed physical amplification separately.
  */
 export function plainDataAccountedBytes(value: unknown): number {
-	const seenObjects = new WeakSet<object>();
-	const seenStrings = new Set<string>();
+	const known = isObject(value) ? ACCOUNTED_GRAPHS.get(value) : undefined;
+	return known ?? drainSteps(plainDataAccountedSteps(value));
+}
+
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+
+/** Bytes of finished graphs counted ahead of the synchronous step that charges them. */
+const ACCOUNTED_GRAPHS = new WeakMap<object, number>();
+
+/** Count finished graphs in small steps, so that charging them later costs nothing. */
+export function* accountFinishedGraphsSteps(
+	...graphs: readonly object[]
+): Generator<void, void, void> {
+	for (const graph of graphs)
+		if (!ACCOUNTED_GRAPHS.has(graph))
+			ACCOUNTED_GRAPHS.set(graph, yield* plainDataAccountedSteps(graph));
+}
+
+/** Objects and strings already counted by an earlier walk. */
+export type AccountedSeen = {
+	readonly objects: WeakSet<object>;
+	readonly strings: Set<string>;
+};
+
+/** Items counted between two pauses. */
+const ACCOUNT_STEP_ITEMS = 256;
+
+/** `plainDataAccountedBytes` in steps. Anything already in `seen` adds no bytes. */
+export function* plainDataAccountedSteps(
+	value: unknown,
+	seen: AccountedSeen = { objects: new WeakSet(), strings: new Set() },
+): Generator<void, number, void> {
+	const stack: unknown[] = [value];
 	let bytes = 0;
-	const visit = (item: unknown): void => {
-		const value = item;
-		if (value === null || value === undefined) return;
-		const kind = typeof value;
-		if (kind === 'string') {
-			const text = value as string;
-			if (seenStrings.has(text)) return;
-			seenStrings.add(text);
-			bytes += meshStringBytes(text);
-			return;
+	let items = 0;
+	while (stack.length > 0) {
+		if (++items % ACCOUNT_STEP_ITEMS === 0) yield;
+		const item = stack.pop();
+		if (item === null || item === undefined) continue;
+		if (typeof item === 'string') {
+			if (seen.strings.has(item)) continue;
+			seen.strings.add(item);
+			bytes += meshStringBytes(item);
+			continue;
 		}
-		if (kind === 'number') {
-			if (!isSmiNumber(value as number)) bytes += ACCOUNT_HEAP_NUMBER_BYTES;
-			return;
+		if (typeof item === 'number') {
+			if (!isSmiNumber(item)) bytes += ACCOUNT_HEAP_NUMBER_BYTES;
+			continue;
 		}
-		if (kind !== 'object') return;
-		const object = value as object;
-		if (seenObjects.has(object)) return;
-		seenObjects.add(object);
-		if (Array.isArray(object)) {
-			bytes += ACCOUNT_ARRAY_BASE_BYTES + object.length * ACCOUNT_SLOT_BYTES;
-			for (const entry of object) visit(entry);
-			return;
+		if (typeof item !== 'object') continue;
+		if (seen.objects.has(item)) continue;
+		seen.objects.add(item);
+		if (Array.isArray(item)) {
+			bytes += ACCOUNT_ARRAY_BASE_BYTES + item.length * ACCOUNT_SLOT_BYTES;
+			for (let i = item.length - 1; i >= 0; i--) stack.push(item[i]);
+			continue;
 		}
-		const record = object as Record<string, unknown>;
+		const record = item as Record<string, unknown>;
 		const keys = Object.keys(record);
 		bytes +=
 			ACCOUNT_OBJECT_BASE_BYTES +
 			keys.length * ACCOUNT_SLOT_BYTES +
 			(keys.length > 1024 ? keys.length * ACCOUNT_DICTIONARY_PROPERTY_BYTES : 0);
-		for (const key of keys) visit(record[key]);
-	};
-	visit(value);
+		for (let i = keys.length - 1; i >= 0; i--) stack.push(record[keys[i]!]);
+	}
 	return bytes;
 }
 
@@ -404,48 +432,8 @@ export async function plainDataAccountedBytesCooperative(
 	clock: SliceClock,
 	shouldStop?: () => boolean,
 ): Promise<number | null> {
-	const seenObjects = new WeakSet<object>();
-	const seenStrings = new Set<string>();
-	const stack: unknown[] = [value];
-	let bytes = 0;
-	let ops = 0;
-	while (stack.length > 0) {
-		ops += 1;
-		if (ops % 64 === 0 && clock.shouldYield()) {
-			if (!(await clock.checkpoint(shouldStop))) return null;
-		}
-		const item = stack.pop();
-		if (item === null || item === undefined) continue;
-		const kind = typeof item;
-		if (kind === 'string') {
-			const text = item as string;
-			if (seenStrings.has(text)) continue;
-			seenStrings.add(text);
-			bytes += meshStringBytes(text);
-			continue;
-		}
-		if (kind === 'number') {
-			if (!isSmiNumber(item as number)) bytes += ACCOUNT_HEAP_NUMBER_BYTES;
-			continue;
-		}
-		if (kind !== 'object') continue;
-		const object = item as object;
-		if (seenObjects.has(object)) continue;
-		seenObjects.add(object);
-		if (Array.isArray(object)) {
-			bytes += ACCOUNT_ARRAY_BASE_BYTES + object.length * ACCOUNT_SLOT_BYTES;
-			for (let i = object.length - 1; i >= 0; i--) stack.push(object[i]);
-			continue;
-		}
-		const record = object as Record<string, unknown>;
-		const keys = Object.keys(record);
-		bytes +=
-			ACCOUNT_OBJECT_BASE_BYTES +
-			keys.length * ACCOUNT_SLOT_BYTES +
-			(keys.length > 1024 ? keys.length * ACCOUNT_DICTIONARY_PROPERTY_BYTES : 0);
-		for (let i = keys.length - 1; i >= 0; i--) stack.push(record[keys[i]!]);
-	}
-	return bytes;
+	const counted = await runCooperativeSteps(plainDataAccountedSteps(value), clock, shouldStop);
+	return counted ? counted.value : null;
 }
 
 /** Accounted structural bytes of one receiver mesh (retained V8 object graph). */
@@ -1374,7 +1362,9 @@ function* receiverMeshSupportSteps(
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
 	const groups = new Map<string, ReceiverCell[]>();
+	let grouped = 0;
 	for (const cell of leaves) {
+		if (++grouped % 64 === 0) yield;
 		const key = encodeCanonicalTuple([
 			'g4-support-group/v1',
 			cell.chartKey,

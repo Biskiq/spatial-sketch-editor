@@ -57,7 +57,7 @@ import {
 	type ValidationResult,
 } from './contract';
 import type { PilotSamplingPurpose, ProposalOrigin } from './random-coordinates';
-import { drainSteps } from './receiver-support-forest';
+import { drainSteps } from '../optics/cooperative';
 
 /** Pausable guide work yields at least this often. */
 const GUIDE_BOXES_PER_PAUSE = 32;

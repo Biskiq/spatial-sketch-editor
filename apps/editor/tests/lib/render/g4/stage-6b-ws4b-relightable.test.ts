@@ -1101,6 +1101,13 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		const baseFieldBytes = plainDataAccountedBytes(built.field);
 		const baseShared = store.sharedFieldBytes(entry.id, built.field);
 		expect(baseShared).toBe(entry.retainedFieldBytes);
+		const { retainedGraph } = entry as unknown as { readonly retainedGraph: object };
+		const pair = plainDataAccountedBytes([null, null]);
+		expect(baseShared).toBe(
+			baseFieldBytes +
+				plainDataAccountedBytes(retainedGraph) -
+				(plainDataAccountedBytes([built.field, retainedGraph]) - pair),
+		);
 		expect(baseShared).toBeGreaterThan(0);
 		expect(baseShared).toBeLessThan(baseFieldBytes);
 

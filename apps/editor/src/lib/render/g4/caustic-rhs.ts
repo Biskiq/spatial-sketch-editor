@@ -15,7 +15,7 @@ import type { DiffuseCausticIdentity, DiffuseCausticRequest } from '../diffuse/e
 import type { PatchSet } from '../diffuse/exchange';
 import type { ReflectanceTable } from '../diffuse/types';
 import { compareCodeUnits, freezeContract } from './contract';
-import { runCooperativeSteps, type SliceClock } from '../optics/cooperative';
+import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import {
 	intersectPolygonsArea,
 	polygonArea,
@@ -30,7 +30,6 @@ import {
 	type ReceiverMesh,
 } from './receiver-coverage';
 import {
-	drainSteps,
 	restrictionOverlapSteps,
 	restrictionRhsSteps,
 	type SupportPatchInput,

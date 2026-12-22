@@ -160,8 +160,15 @@ export function contraction(op: Operator, rho: Float64Array, withheld: Uint8Arra
 
 const WEIGHT_TERMS = 64;
 
-/** Per-channel weight w = Σ_{k<N} K^k 1 and its contraction q_w (Infinity-safe). */
-export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
+/**
+ * Per-channel weight w = Σ_{k<N} K^k 1 and its contraction q_w (Infinity-safe). It costs
+ * `WEIGHT_TERMS` operator products, so it pauses after each one.
+ */
+function* weightSteps(
+	op: Operator,
+	rho: Float64Array,
+	withheld: Uint8Array,
+): Generator<void, { w: Float64Array; q: number }, void> {
 	const n = op.n;
 	const w = new Float64Array(3 * n).fill(1);
 	let term = new Float64Array(3 * n).fill(1);
@@ -171,6 +178,7 @@ export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
 		for (let i = 0; i < 3 * n; i++) next[i] = withheld[(i / 3) | 0] ? 0 : rho[i]! * next[i]!;
 		term = Float64Array.from(next);
 		for (let i = 0; i < 3 * n; i++) w[i] += term[i]!;
+		yield;
 	}
 	// (K w)_i = w_i + (K^N 1)_i − 1.
 	exchangeMultiply(op, term, next);
@@ -180,6 +188,13 @@ export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
 		q = Math.max(q, 1 - (1 - tail) / w[i]!);
 	}
 	return { w, q };
+}
+
+export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
+	const steps = weightSteps(op, rho, withheld);
+	let step = steps.next();
+	while (!step.done) step = steps.next();
+	return step.value;
 }
 
 export function solve(
@@ -290,7 +305,7 @@ export function solve(
 
 /**
  * WS5/C20 cooperative D1 solve: identical math, residual, bound, sweeps and
- * status to `solve()`, yielding between sweeps via `checkpoint` so large
+ * status to `solve()`, yielding between weight terms and sweeps via `checkpoint` so large
  * solves stay inside the cooperative slice budget.
  */
 export async function solveCooperative(
@@ -310,7 +325,13 @@ export async function solveCooperative(
 	if (causticRhs) for (let k = 0; k < b.length; k++) b[k] = b[k]! + causticRhs[k]!;
 	const withheld = losslessWithheld(op, rho, b);
 	for (let i = 0; i < n; i++) if (withheld[i]) b[i * 3] = b[i * 3 + 1] = b[i * 3 + 2] = 0;
-	const { w, q } = weights(op, rho, withheld);
+	const weighing = weightSteps(op, rho, withheld);
+	let weighed = weighing.next();
+	while (!weighed.done) {
+		await checkpoint();
+		weighed = weighing.next();
+	}
+	const { w, q } = weighed.value;
 	await checkpoint();
 	let peakWeight = 0;
 	for (const v of w) peakWeight = Math.max(peakWeight, v);

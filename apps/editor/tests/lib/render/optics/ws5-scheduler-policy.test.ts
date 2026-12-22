@@ -9,6 +9,7 @@ import { createOpticalCoordinator, opticalRequest } from '$lib/render/optics/coo
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createCausticGenerationStore } from '$lib/render/g4/resident-generation';
 import {
+	DEFAULT_CAUSTIC_BUDGET,
 	produceCaustic,
 	produceCausticProgressive,
 	progressiveRootStages,
@@ -499,11 +500,11 @@ describe('WS5 coordinator scheduling policy', () => {
 			progressive: true,
 			sustainedLatencyBreach: () => breach,
 		});
-		// First read starts stage 0 with purpose 'first-valid' at 12.5% of 4096 = 512 roots.
+		// First read starts stage 0 with purpose 'first-valid' at 12.5% of the default budget.
 		controller.read();
 		await new Promise((r) => setTimeout(r, 0));
 		expect(purposes[0]).toBe('first-valid');
-		expect(rootCounts[0]).toBe(512);
+		expect(rootCounts[0]).toBe(DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate / 8);
 
 		// C15: after L5 + sustainedLatencyBreach, read() withholds with g4-withheld-latency.
 		for (let i = 0; i < 5; i++) controller.stepDownDegradation();

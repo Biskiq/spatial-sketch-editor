@@ -10,7 +10,13 @@ import {
 	resultOf,
 	type ValidationIssue,
 } from './contract';
-import { chartKeyOfLeaf, validateDomainPartition } from './domain-validation';
+import { drainSteps } from '../optics/cooperative';
+import {
+	chartKeyOfLeaf,
+	DOMAIN_STEP_LEAVES,
+	validateDomainPartition,
+	validateDomainPartitionSteps,
+} from './domain-validation';
 import { createRecentWeakMap } from './recent-weak-map';
 import {
 	acceptedSnapshotKey,
@@ -265,26 +271,48 @@ function describeResolvedLeaf(leaf: DomainLeaf, record: DomainRecord): SupportRe
 	});
 }
 
+type AcceptedDomainOptions = { readonly supportIndexes?: readonly SupportIndex[] };
+
 export function createAcceptedDomain(
 	snapshotInput: AcceptedSnapshot,
 	partitionInput: DomainPartition,
-	options?: {
-		readonly supportIndexes?: readonly SupportIndex[];
-	},
+	options?: AcceptedDomainOptions,
 ): AcceptedDomain {
+	return drainSteps(acceptedDomainSteps(snapshotInput, partitionInput, options));
+}
+
+/**
+ * `createAcceptedDomain`, pausing every few leaves: a few thousand leaves take tens of
+ * milliseconds. The caller must not change the partition until the last step.
+ */
+export function* acceptedDomainSteps(
+	snapshotInput: AcceptedSnapshot,
+	partitionInput: DomainPartition,
+	options?: AcceptedDomainOptions,
+): Generator<void, AcceptedDomain, void> {
 	const snapshot = freezeContract(
 		assertValid('AcceptedSnapshot', readAcceptedSnapshot(snapshotInput)),
 	);
-	const partitionIssues = validateDomainPartition(partitionInput, snapshot);
-	const partition = freezeContract(
-		assertValid('DomainPartition', resultOf<DomainPartition>(partitionIssues, partitionInput)),
+	const partitionIssues = yield* validateDomainPartitionSteps(partitionInput, snapshot);
+	const validated = assertValid(
+		'DomainPartition',
+		resultOf<DomainPartition>(partitionIssues, partitionInput),
 	);
+	const leaves: DomainLeaf[] = [];
+	for (const leaf of validated.leaves) {
+		leaves.push(freezeContract(leaf));
+		if (leaves.length % DOMAIN_STEP_LEAVES === 0) yield;
+	}
+	const partition = freezeContract({ ...validated, leaves });
+	yield;
 	const snapshotKey = acceptedSnapshotKey(snapshot);
 	const participantsByPath = new Map(snapshot.participants.map((p) => [p.path, p]));
 	const leavesById = new Map(partition.leaves.map((leaf) => [leaf.leafId, leaf]));
 	const leavesByChart = new Map<string, DomainLeaf[]>();
 	const domainKeySet = new Set<string>();
+	let charted = 0;
 	for (const leaf of partition.leaves) {
+		if (++charted % DOMAIN_STEP_LEAVES === 0) yield;
 		domainKeySet.add(leaf.domainKey);
 		const key = chartKeyOfLeaf(leaf);
 		const list = leavesByChart.get(key) ?? [];
@@ -522,7 +550,7 @@ export function createAcceptedDomain(
 	});
 	REGISTERED_DOMAINS.set(handle, record);
 	if (options?.supportIndexes && options.supportIndexes.length > 0)
-		attachDomainSupportIndexes(handle, options.supportIndexes);
+		yield* domainSupportSteps(handle, options.supportIndexes);
 	return handle;
 }
 
@@ -534,6 +562,13 @@ export function attachDomainSupportIndexes(
 	domain: AcceptedDomain,
 	indexes: readonly SupportIndex[],
 ): DomainSupportRegistration | null {
+	return drainSteps(domainSupportSteps(domain, indexes));
+}
+
+function* domainSupportSteps(
+	domain: AcceptedDomain,
+	indexes: readonly SupportIndex[],
+): Generator<void, DomainSupportRegistration | null, void> {
 	if (!isRegisteredAcceptedDomain(domain)) return null;
 	const existing = REGISTERED_DOMAIN_SUPPORT.get(domain);
 	const attached = [...(existing?.indexes ?? [])];
@@ -561,8 +596,10 @@ export function attachDomainSupportIndexes(
 		if (!attached.includes(index)) attached.push(index);
 	}
 	const indexByContext = new Map<string, SupportIndex[]>();
+	let keyed = 0;
 	for (const index of attached) {
 		for (const leaf of index.listLeaves()) {
+			if (++keyed % DOMAIN_STEP_LEAVES === 0) yield;
 			const key = supportContextKey(
 				leaf.domainKey,
 				leaf.occurrencePath,

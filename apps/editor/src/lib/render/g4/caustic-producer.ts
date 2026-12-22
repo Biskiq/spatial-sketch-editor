@@ -41,10 +41,10 @@ import type { OpticalScene } from '../optics/scene';
 import type { Epoch, SurfaceShading } from '../optics/types';
 import type { CapacityLease, CapacityRefusal, OpticalCapacity } from '../optics/capacity';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
-import type { SliceClockStats } from '../optics/cooperative';
+import { drainSteps, type SliceClockStats } from '../optics/cooperative';
 import type { CausticWorldLabReadback } from './caustic-readback';
 import type { ReceiverGeometryCacheStats } from './receiver-geometry-cache';
-import { drainSteps } from './receiver-support-forest';
+
 import type { CausticRoute } from './lifecycle-dependencies';
 import { DEFAULT_RELIGHT_TOP_K, type CausticRelightableStore } from './relightable-store';
 import type { CausticModeSelection } from './caustic-modes';
@@ -273,6 +273,8 @@ export type CausticAllocationReport = {
 	readonly sources: readonly CausticAllocationSourceReport[];
 	readonly unresolvedFlags: readonly string[];
 	readonly budgetCapped: boolean;
+	/** Slices of the design stage; the production run that follows adds its own to them. */
+	readonly sliceTelemetry?: SliceClockStats;
 };
 
 export type CausticLifecycleRelightReport = {

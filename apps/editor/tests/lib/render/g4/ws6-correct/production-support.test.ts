@@ -13,6 +13,7 @@ import { OpticalScene } from '$lib/render/optics/scene';
 import { createSliceClock } from '$lib/render/optics/cooperative';
 import {
 	attachDomainSupportIndexes,
+	acceptedDomainSteps,
 	createAcceptedDomain,
 	getRegisteredDomainSupportDiagnostics,
 	getRegisteredDomainSupportIndexes,
@@ -290,6 +291,42 @@ describe('WS6 support index in accepted domain creation', () => {
 				expectedPartitionGeneration: 'wrong-generation',
 			}),
 		).toMatchObject({ ok: false, reason: 'stale-partition-generation' });
+	});
+
+	it('builds the same domain in steps, pausing every few leaves', () => {
+		const snapshot = makeSnapshot();
+		const example = makeWorkedExampleDomain(snapshot);
+		const first = example.listLeaves()[0]!;
+		const leaves = Array.from({ length: 512 }, (_, i) => ({
+			...first,
+			leafId: `leaf-${String(i).padStart(3, '0')}`,
+			bounds: { uMin: i, uMax: i + 1, vMin: 0, vMax: 1 },
+		}));
+		const partition: DomainPartition = {
+			identityVersion: 1,
+			partitionGeneration: example.partitionGeneration,
+			snapshotKey: example.snapshotKey,
+			coverageRevision: snapshot.coverage.revision,
+			contactRevision: snapshot.coverage.contactRevision,
+			leaves,
+		};
+		const steps = acceptedDomainSteps(snapshot, partition);
+		let pauses = 0;
+		let step = steps.next();
+		while (!step.done) {
+			pauses += 1;
+			step = steps.next();
+		}
+		// Validation, freezing and grouping each walk every leaf.
+		expect(pauses).toBeGreaterThanOrEqual(3 * Math.floor(leaves.length / 64));
+		expect(step.value.listLeaves()).toEqual(createAcceptedDomain(snapshot, partition).listLeaves());
+		// An overlap is still refused.
+		expect(() =>
+			createAcceptedDomain(snapshot, {
+				...partition,
+				leaves: [...leaves, { ...leaves[300]!, leafId: 'overlap' }],
+			}),
+		).toThrow();
 	});
 
 	it('makes the attached support index authoritative for AcceptedDomain.resolvePoint', () => {

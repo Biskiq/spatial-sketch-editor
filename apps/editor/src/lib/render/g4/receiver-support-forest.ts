@@ -12,6 +12,7 @@
  * All functions are deterministic and pure, return frozen data or explicit
  * refusal results, and never create global mutable state.
  */
+import { drainSteps } from '../optics/cooperative';
 import {
 	clipPolygonToRect,
 	polygonArea,
@@ -868,14 +869,6 @@ function computePartitionGeneration(
 	leafFragmentIds: readonly string[],
 ): string {
 	return drainSteps(partitionGenerationSteps(manifestKey, splitSequence, leafFragmentIds));
-}
-
-/** Run a paused build to completion without pausing. */
-export function drainSteps<T>(steps: Generator<void, T, void>): T {
-	for (;;) {
-		const step = steps.next();
-		if (step.done) return step.value;
-	}
 }
 
 function freezeForest(

@@ -24,7 +24,8 @@ import {
 	type OpticalCapacity,
 } from '../optics/capacity';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
-import { createSliceClock, runCooperativeSteps } from '../optics/cooperative';
+import { prepareReceiverLookupSteps } from './q-receiver';
+import { createSliceClock, runCooperativeSteps, type SliceClockStats } from '../optics/cooperative';
 import { yieldCooperative } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
@@ -47,7 +48,7 @@ import {
 	type RetainedSourceMoment,
 } from './relightable-store';
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
-import { createAcceptedDomain } from './domain';
+import { acceptedDomainSteps, type AcceptedDomain } from './domain';
 import { computeOpticalSceneAperture } from './forward-aperture';
 import {
 	computeForwardRangeMemoryBoundsForStore,
@@ -73,6 +74,7 @@ import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge'
 import {
 	getRegisteredReceiverMeshSupport,
 	prepareReceiverMeshSupportCooperative,
+	accountFinishedGraphsSteps,
 	plainDataAccountedBytes,
 	type ReceiverMesh,
 } from './receiver-coverage';
@@ -254,6 +256,8 @@ type ProductionSessionResult =
 	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
 
 const yieldTask = yieldCooperative;
+/** Slice label for session work outside a named phase. */
+const SESSION_PHASE = 'session';
 
 function epochKeyOf(epoch: Epoch): string {
 	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
@@ -517,8 +521,21 @@ async function runProductionSession(
 		softBudgetMs: Math.min(3, OPTICAL_FLOOR_POLICY.sliceSoftBudgetMs),
 		watchdogMs: OPTICAL_FLOOR_POLICY.sliceWatchdogMs,
 		yieldTask,
+		...(job.ws6Allocation?.sliceTelemetry ? { resume: job.ws6Allocation.sliceTelemetry } : {}),
 	});
-	sliceClock.endUnit();
+	// The clock runs from here to the end of the session, so no work goes unmeasured. It
+	// stops only while the task is yielded or another host (D1) owns it.
+	sliceClock.beginUnit(SESSION_PHASE);
+	const pause = async (): Promise<void> => {
+		sliceClock.endUnit();
+		await yieldTask();
+		sliceClock.beginUnit();
+	};
+	const sliceTelemetry = (): SliceClockStats => {
+		const stats = sliceClock.finish();
+		sliceClock.beginUnit();
+		return stats;
+	};
 	const sharedCapacity = observers.capacity ?? null;
 	const relightStore: CausticRelightableStore | null = observers.relightable ?? null;
 	const relightTopK =
@@ -615,7 +632,7 @@ async function runProductionSession(
 		allocation: allocationReport,
 		terminal: terminalReport,
 		guideKey,
-		sliceTelemetry: sliceClock.finish(),
+		sliceTelemetry: sliceTelemetry(),
 		labels: [...labels].sort(),
 		detail,
 	});
@@ -801,7 +818,7 @@ async function runProductionSession(
 	}
 	phase('admission');
 	if (halted()) return { ok: false, outcome: cancelled() };
-	await yieldTask();
+	await pause();
 	if (halted()) return { ok: false, outcome: cancelled() };
 
 	// 2 · Receivers on real V1 charts, coarsened under the leaf budget.
@@ -1115,7 +1132,7 @@ async function runProductionSession(
 					sliceClock,
 					halted,
 				);
-				sliceClock.endUnit();
+				sliceClock.beginUnit(SESSION_PHASE);
 				if (!attempt.ok && attempt.reason === 'cancelled') return failOpen(cancelled());
 				if (attempt.ok) {
 					const stored = geometryCache.store(geometryDependencies, attempt, size);
@@ -1129,12 +1146,12 @@ async function runProductionSession(
 				if (attempt.reason !== 'receiver-leaf-budget-exceeded')
 					return failOpen(refuse('withheld', `receiver-${attempt.reason}`));
 				labels.add('receiver-coarsened');
-				await yieldTask();
+				await pause();
 				if (halted()) return failOpen(cancelled());
 			}
 		}
 		if (!built) return failOpen(refuse('withheld', 'receiver-leaf-budget-exceeded'));
-		await yieldTask();
+		await pause();
 		if (halted()) return failOpen(cancelled());
 		let activeMesh: ReceiverMesh = built.mesh;
 		let activePatchBindings: readonly V1PatchChartBinding[] = built.patchBindings;
@@ -1149,7 +1166,7 @@ async function runProductionSession(
 				sliceClock,
 				halted,
 			);
-			sliceClock.endUnit();
+			sliceClock.beginUnit(SESSION_PHASE);
 			if (!replay) return failOpen(cancelled());
 			const replayed = replay.value;
 			if (!replayed.ok || !replayed.refined)
@@ -1250,17 +1267,18 @@ async function runProductionSession(
 		): Promise<boolean> => {
 			sliceClock.beginUnit('receiver-support');
 			const ready = await prepareReceiverMeshSupportCooperative(targetMesh, sliceClock, stop);
-			sliceClock.endUnit();
+			sliceClock.beginUnit(SESSION_PHASE);
 			return ready;
 		};
-		const buildDomainResolverFor = (targetMesh: ReceiverMesh) => {
+		const buildDomainResolverFor = async (targetMesh: ReceiverMesh, stop: () => boolean) => {
+			sliceClock.beginUnit('receiver-domain');
 			const targetLeaves = targetMesh.cells.filter((cell) => cell.isLeaf);
 			const supportRegistration = getRegisteredReceiverMeshSupport(targetMesh);
 			if (supportRegistration && supportRegistration.indexes.length > 0)
 				labels.add('ws6-support-index');
 			for (const diagnostic of supportRegistration?.diagnostics ?? [])
 				labels.add(`ws6-support-${diagnostic.reason}`);
-			const builtDomain = createAcceptedDomain(
+			const steps = acceptedDomainSteps(
 				snapshot,
 				{
 					identityVersion: 1,
@@ -1287,18 +1305,23 @@ async function runProductionSession(
 					? { supportIndexes: supportRegistration.indexes }
 					: undefined,
 			);
+			const builtDomain = await runCooperativeSteps(steps, sliceClock, stop);
+			if (!builtDomain) return null;
 			const resolver = admitForwardSurfaceResolver({
 				coverageRevision: snapshot.coverage.revision,
 				default: { kind: 'excluded', reason: 'non-receiver-surface' },
 				rules: planarResolverRulesLocal(targetMesh, activePatchBindings),
 			});
-			return { domain: builtDomain, resolveSurfaceAddress: resolver };
+			sliceClock.beginUnit(SESSION_PHASE);
+			return { domain: builtDomain.value, resolveSurfaceAddress: resolver };
 		};
 		if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
-		let { domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh);
+		const receiverDomain = await buildDomainResolverFor(activeMesh, halted);
+		if (!receiverDomain) return failOpen(cancelled());
+		let { domain, resolveSurfaceAddress } = receiverDomain;
 		phase('receivers');
 		if (halted()) return failOpen(cancelled());
-		await yieldTask();
+		await pause();
 		if (halted()) return failOpen(cancelled());
 
 		// 3 · Plans: validation-pilot allocation (direct/preflight) or the frozen
@@ -1322,7 +1345,7 @@ async function runProductionSession(
 					launchGuide: LaunchGuide | undefined,
 					support?: {
 						readonly mesh: ReceiverMesh;
-						readonly domain: ReturnType<typeof createAcceptedDomain>;
+						readonly domain: AcceptedDomain;
 						readonly resolveSurfaceAddress: ReturnType<typeof admitForwardSurfaceResolver>;
 					},
 			  ) => ForwardTransportContext)
@@ -1609,16 +1632,18 @@ async function runProductionSession(
 					sliceClock,
 					designStopped,
 				);
-				sliceClock.endUnit();
+				sliceClock.beginUnit(SESSION_PHASE);
 				if (!selectionRun) return failOpen(stoppedOutcome());
 				const selection = selectionRun.value;
 				if (!selection.ok)
 					return failOpen(refuse('withheld', 'ws6-adaptive-selection-failed', selection.message));
-				await yieldTask();
+				await pause();
 				if (selection.refined) {
 					activeMesh = selection.mesh;
 					if (!(await prepareSupport(activeMesh, designStopped))) return failOpen(stoppedOutcome());
-					({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
+					const refinedDomain = await buildDomainResolverFor(activeMesh, designStopped);
+					if (!refinedDomain) return failOpen(stoppedOutcome());
+					({ domain, resolveSurfaceAddress } = refinedDomain);
 					receiverAccountedBytes =
 						baseReceiverAccountedBytes +
 						Math.max(0, activeMesh.estimatedBytes - baseSupport.mesh.estimatedBytes);
@@ -1633,7 +1658,9 @@ async function runProductionSession(
 				const pilotStreams = selection.refined
 					? streams.map((stream) => relocateWs6PilotStream(stream, activeMesh))
 					: streams;
-				await yieldTask();
+				await pause();
+				const displayFootprints = fixedWs6DisplayFootprints(activeMesh, WS6_DISPLAY_FOOTPRINT_M);
+				await pause();
 				sliceClock.beginUnit('ws6-validation-variance');
 				const varianceRun = await runWs6MeshSteps(
 					ws6ValidationRegionVarianceSteps({
@@ -1641,17 +1668,17 @@ async function runProductionSession(
 						streams: pilotStreams,
 						votes: selection.splitRegions,
 						leafPatchKeys: activeLeafPatchKeys,
-						displayFootprints: fixedWs6DisplayFootprints(activeMesh, WS6_DISPLAY_FOOTPRINT_M),
+						displayFootprints,
 					}),
 					sliceClock,
 					designStopped,
 				);
-				sliceClock.endUnit();
+				sliceClock.beginUnit(SESSION_PHASE);
 				if (!varianceRun) return failOpen(stoppedOutcome());
 				const variance = varianceRun.value;
 				if (!variance.ok)
 					return failOpen(refuse('withheld', 'ws6-allocation-refused', variance.message));
-				await yieldTask();
+				await pause();
 				sliceClock.beginUnit('ws6-allocation');
 				const allocationRun = await runCooperativeSteps(
 					ws6ValidationAllocationSteps({
@@ -1667,7 +1694,7 @@ async function runProductionSession(
 					sliceClock,
 					designStopped,
 				);
-				sliceClock.endUnit();
+				sliceClock.beginUnit(SESSION_PHASE);
 				if (!allocationRun) return failOpen(stoppedOutcome());
 				const allocation = allocationRun.value;
 				for (const label of [...selection.labels, ...allocation.labels]) labels.add(label);
@@ -1780,6 +1807,8 @@ async function runProductionSession(
 				const unresolvedFlags = [
 					...new Set(allocated.sources.flatMap((source) => source.unresolvedFlags)),
 				].sort();
+				await pause();
+				if (halted()) return failOpen(cancelled());
 				const created = createWs6ProductionPlan({
 					sources: planned.map((entry) => ({
 						sourceId: entry.source.sourceId,
@@ -1809,6 +1838,9 @@ async function runProductionSession(
 				if (!created.ok)
 					return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
 				const allocatedPlan = created.plan;
+				// Sending the plan to the page is work of its own.
+				await pause();
+				if (halted()) return failOpen(cancelled());
 				const sourceReports: CausticAllocationSourceReport[] = planned
 					.map((entry) => ({
 						sourceId: entry.source.sourceId,
@@ -1841,6 +1873,7 @@ async function runProductionSession(
 					return failOpen(refuse('withheld', 'ws6-pilot-independence', pilotBoundaryFailure));
 				labels.add('ws6-allocation');
 				if (cappedAny) labels.add('ws6-allocation-capped');
+				allocationReport = { ...allocationReport, sliceTelemetry: sliceTelemetry() };
 				release();
 				return {
 					ok: true,
@@ -2035,7 +2068,7 @@ async function runProductionSession(
 					},
 					() => sliceClock.checkpoint(halted),
 				);
-				sliceClock.endUnit();
+				sliceClock.beginUnit(SESSION_PHASE);
 				if (exec.status === 'cancelled') return { status: 'outcome', outcome: cancelled() };
 				if (exec.status !== 'committed') {
 					labels.add(`forward-${exec.status}`);
@@ -2050,7 +2083,7 @@ async function runProductionSession(
 				roots += sliceCount;
 				slices += 1;
 				observers.onSlice?.(context.source.sourceId, Number(replicateId.slice(1)), sliceCount);
-				await yieldTask();
+				await pause();
 			}
 			return { status: 'ok' };
 		};
@@ -2067,10 +2100,10 @@ async function runProductionSession(
 				sliceClock.beginUnit('relight-recombination');
 				const recombined = await recombineRetainedField(retained, gainsForRelight, {
 					shouldStop: halted,
-					yieldQuantum: yieldTask,
+					yieldQuantum: pause,
 					yieldEvery: 512,
 				});
-				sliceClock.endUnit();
+				sliceClock.beginUnit(SESSION_PHASE);
 				if (!recombined.ok && recombined.reason === 'cancelled') return cancelled();
 				if (!recombined.ok) return refuse('withheld', `relight-${recombined.reason}`);
 				field = recombined.field;
@@ -2097,7 +2130,7 @@ async function runProductionSession(
 				timelineLease?.advancePhase('rhs');
 				phase('relight');
 				if (halted()) return cancelled();
-				await yieldTask();
+				await pause();
 				if (halted()) return cancelled();
 			} else {
 				timelineLease?.advancePhase('reconstruction');
@@ -2139,7 +2172,7 @@ async function runProductionSession(
 					sliceClock,
 					halted,
 				);
-				sliceClock.endUnit();
+				sliceClock.beginUnit(SESSION_PHASE);
 				if (!raw.ok && raw.reason === 'cancelled') return cancelled();
 				if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
 				const committed = live.getCommittedCounts();
@@ -2163,7 +2196,7 @@ async function runProductionSession(
 					sliceClock,
 					halted,
 				);
-				sliceClock.endUnit();
+				sliceClock.beginUnit(SESSION_PHASE);
 				if (!solved) return cancelled();
 				const reconstructed = solved.value;
 				if (!reconstructed.ok) {
@@ -2178,7 +2211,7 @@ async function runProductionSession(
 				field = reconstructed.field;
 				reconstruction = reconstructed.report;
 				stagedReconstruction = reconstruction;
-				await yieldTask();
+				await pause();
 				if (halted()) return cancelled();
 				const retainedMoments: RetainedSourceMoment[] = [];
 				for (const source of admitted) {
@@ -2264,13 +2297,13 @@ async function runProductionSession(
 					terminalEvidence = measured.value;
 					if (terminalEvidence)
 						terminalReport = evaluateWs6TerminalChecks(plan.terminalTargets, terminalEvidence);
-					sliceClock.endUnit();
+					sliceClock.beginUnit(SESSION_PHASE);
 				}
 				if (kind === 'direct') releaseStore();
 				timelineLease?.advancePhase('rhs');
 				phase('reconstruction');
 				if (halted()) return cancelled();
-				await yieldTask();
+				await pause();
 				if (halted()) return cancelled();
 			}
 
@@ -2312,12 +2345,14 @@ async function runProductionSession(
 				if (halted()) return cancelled();
 			} else {
 				if (d1.waitUntilIdle) {
+					sliceClock.endUnit();
 					const ready = await d1.waitUntilIdle(halted);
+					sliceClock.beginUnit(SESSION_PHASE);
 					if (!ready || halted()) return cancelled();
 				} else {
 					while (d1.busy()) {
 						if (halted()) return cancelled();
-						await yieldTask();
+						await pause();
 					}
 				}
 				if (!d1.closure(epoch, sourcesKey)) {
@@ -2344,10 +2379,10 @@ async function runProductionSession(
 					sliceClock,
 					halted,
 				);
-				sliceClock.endUnit();
+				sliceClock.beginUnit(SESSION_PHASE);
 				if (!rhs.ok && rhs.reason === 'cancelled') return cancelled();
 				if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
-				await yieldTask();
+				await pause();
 				if (halted()) return cancelled();
 				if (!capacity) capacity = createOpticalCapacity({ cpu: budget.cpuBytes, gpu: 0 });
 				const resident = createCausticRhsResident({
@@ -2367,6 +2402,7 @@ async function runProductionSession(
 						bytes: resident.resident.reservedBytes,
 						isLive: () => resident.resident.isLive(),
 					});
+					sliceClock.endUnit();
 					combinedOutcome = await d1.run(currentD1Id, epoch, {
 						options: job.options,
 						reflectance: job.reflectance,
@@ -2377,6 +2413,7 @@ async function runProductionSession(
 						caustic: request,
 					});
 				} finally {
+					sliceClock.beginUnit(SESSION_PHASE);
 					resident.resident.release();
 				}
 				if (combinedOutcome.status !== 'published') {
@@ -2423,12 +2460,33 @@ async function runProductionSession(
 			let retainedEntry: RetainedRelightEntry | null = relightEntry;
 			let retainedFieldSharedBytes = 0;
 			const continuationNonFinal = kind === 'continuation' && holdScratch;
+			// The install that follows is one synchronous swap, so its counting and lookups
+			// are done here, where they can pause.
+			sliceClock.beginUnit('publication-prepare');
+			const accounted = await runCooperativeSteps(
+				accountFinishedGraphsSteps(field, readback, activePatchBindings),
+				sliceClock,
+				halted,
+			);
+			if (!accounted) return cancelled();
+			const lookups = await runCooperativeSteps(
+				prepareReceiverLookupSteps(activeMesh, activePatchBindings),
+				sliceClock,
+				halted,
+			);
+			if (!lookups) return cancelled();
 			if (kind !== 'allocate') {
 				if (relightEntry && relightGains) {
 					const fingerprint = relightContext?.fingerprint ?? relightEntry.fingerprint;
-					retainedFieldSharedBytes = relightStore
-						? relightStore.sharedFieldBytes(relightEntry.id, field)
-						: 0;
+					if (relightStore) {
+						const shared = await runCooperativeSteps(
+							relightStore.sharedFieldBytesSteps(relightEntry.id, field),
+							sliceClock,
+							halted,
+						);
+						if (!shared) return cancelled();
+						retainedFieldSharedBytes = shared.value;
+					}
 					relightReport = {
 						mode: 'recombined',
 						outcome: 'recombined',
@@ -2449,7 +2507,7 @@ async function runProductionSession(
 					};
 				} else if (!continuationNonFinal && relightStore && relightContext) {
 					const measuredRecomputeCostMs = (timings.forward ?? 0) + (timings.reconstruction ?? 0);
-					const retention = relightStore.retain({
+					const retaining = relightStore.retainSteps({
 						context: relightContext,
 						field,
 						sourcesInOrder: sourceIds,
@@ -2473,6 +2531,9 @@ async function runProductionSession(
 							: {}),
 						preserveHigherRetained: job.designEpochTag === 'first-light',
 					});
+					const retained = await runCooperativeSteps(retaining, sliceClock, halted);
+					if (!retained) return cancelled();
+					const retention = retained.value;
 					if (retention.ok) {
 						retainedEntry = retention.entry;
 						retainedFieldSharedBytes = retention.entry.retainedFieldBytes;
@@ -2710,6 +2771,7 @@ async function runProductionSession(
 									`Milestone ${stepInput.step} cumulative roots for ${planSource.sourceId} disagree with the plan.`,
 								);
 						}
+						sliceClock.beginUnit(SESSION_PHASE);
 						stopped = () =>
 							continuationStopped || input.stopped() || stepInput.stopped?.() === true;
 						currentD1Id = stepInput.d1Id ?? input.id;
@@ -2746,6 +2808,7 @@ async function runProductionSession(
 						}
 						return outcome;
 					} finally {
+						sliceClock.endUnit();
 						stepInFlight = false;
 						if (releasePending) {
 							releasePending = false;
@@ -2775,7 +2838,7 @@ async function runProductionSession(
 			}
 			phase('forward');
 			if (halted()) return failOpen(cancelled());
-			await yieldTask();
+			await pause();
 			if (halted()) return failOpen(cancelled());
 		}
 		const outcome = await executeStep(false);
@@ -2784,6 +2847,8 @@ async function runProductionSession(
 	} catch (error) {
 		release();
 		throw error;
+	} finally {
+		sliceClock.endUnit();
 	}
 }
 

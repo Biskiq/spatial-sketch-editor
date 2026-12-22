@@ -15,8 +15,8 @@
  * operator and one PCG workspace, streamed one scope at a time.
  */
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
-import { runCooperativeSteps, type SliceClock } from '../optics/cooperative';
-import { drainSteps } from './receiver-support-forest';
+import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
+
 import {
 	WS6_NEUMANN_RECIPE,
 	ws6BandwidthRadiiSteps,

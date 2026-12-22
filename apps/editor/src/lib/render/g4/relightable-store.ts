@@ -27,7 +27,13 @@ import type { DiffuseSources } from '../diffuse/types';
 import type { SurfaceShading } from '../optics/types';
 import type { CapacityTimelineLease, OpticalCapacity } from '../optics/capacity';
 import type { AdmittedForwardSource } from './forward-source-admission';
-import { plainDataAccountedBytes } from './receiver-coverage';
+import { drainSteps } from '../optics/cooperative';
+import {
+	accountFinishedGraphsSteps,
+	plainDataAccountedBytes,
+	plainDataAccountedSteps,
+	type AccountedSeen,
+} from './receiver-coverage';
 import type {
 	ReconstructedCellSource,
 	ReconstructedReceiverCell,
@@ -201,7 +207,6 @@ type InternalEntry = Omit<RetainedRelightEntry, 'recomputeCostMs'> & {
 	lease: CapacityTimelineLease | null;
 	readonly cacheId: string;
 	readonly retainedGraph: object;
-	readonly retainedGraphBytes: number;
 };
 
 type StoreState = {
@@ -648,24 +653,37 @@ function releaseUnpinned(
 	return count;
 }
 
-const PAIR_WRAPPER_BYTES = plainDataAccountedBytes([null, null]);
-
 /**
- * Exact shared-byte overlap between a candidate `field` and a retained entry's
- * accounted `retainedGraph`, via inclusion-exclusion on `plainDataAccountedBytes`.
- * Guarantees `(fieldBytes - shared) + entry.retainedBytes === unionBytes + 256`:
- * only objects, arrays and strings genuinely shared by identity/value with the
- * pinned retained entry are deducted from the generation's residency charge.
+ * Exact bytes of `field` that a retained graph already accounts for. `seen` holds what the walk
+ * of that graph counted. Guarantees `(fieldBytes - shared) + entry.retainedBytes === unionBytes +
+ * 256`: only objects, arrays and strings genuinely shared by identity/value with the pinned
+ * retained entry are deducted from the generation's residency charge.
  */
-function exactSharedFieldBytes(
+function* sharedFieldBytesSteps(
 	field: ReconstructedReceiverField,
-	retainedGraph: object,
-	retainedGraphBytes: number,
-): number {
-	const fieldBytes = plainDataAccountedBytes(field);
-	const unionBytes = plainDataAccountedBytes([field, retainedGraph]) - PAIR_WRAPPER_BYTES;
-	return Math.max(0, Math.min(fieldBytes, fieldBytes + retainedGraphBytes - unionBytes));
+	seen: AccountedSeen,
+): Generator<void, number, void> {
+	yield* accountFinishedGraphsSteps(field);
+	return plainDataAccountedBytes(field) - (yield* plainDataAccountedSteps(field, seen));
 }
+
+const nothingSeen = (): AccountedSeen => ({ objects: new WeakSet(), strings: new Set() });
+
+type RetainInput = {
+	readonly context: RelightTransportContext;
+	readonly field: ReconstructedReceiverField;
+	readonly sourcesInOrder: readonly string[];
+	readonly statistics: readonly RetainedSourceMoment[];
+	readonly reconstruction: CausticReconstructionReport;
+	readonly recomputeCostMs: number;
+	readonly ws6Design?: Ws6RetainedDesign;
+	/** Skip a lower-root first-light retention when a richer entry already exists. */
+	readonly preserveHigherRetained?: boolean;
+};
+
+type RetainResult =
+	| { readonly ok: true; readonly entry: RetainedRelightEntry }
+	| { readonly ok: false; readonly reason: string };
 
 export type CausticRelightableStore = ReturnType<typeof createCausticRelightableStore>;
 
@@ -786,19 +804,11 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		 * summaries allocate new retained data. Capacity admission runs through
 		 * the shared WS5 timeline and registers the entry as an evictable cache.
 		 */
-		retain(input: {
-			readonly context: RelightTransportContext;
-			readonly field: ReconstructedReceiverField;
-			readonly sourcesInOrder: readonly string[];
-			readonly statistics: readonly RetainedSourceMoment[];
-			readonly reconstruction: CausticReconstructionReport;
-			readonly recomputeCostMs: number;
-			readonly ws6Design?: Ws6RetainedDesign;
-			/** Skip a lower-root first-light retention when a richer entry already exists. */
-			readonly preserveHigherRetained?: boolean;
-		}):
-			| { readonly ok: true; readonly entry: RetainedRelightEntry }
-			| { readonly ok: false; readonly reason: string } {
+		retain(input: RetainInput): RetainResult {
+			return drainSteps(this.retainSteps(input));
+		},
+		/** `retain`, pausing while it counts bytes. The store changes only after the last pause. */
+		*retainSteps(input: RetainInput): Generator<void, RetainResult, void> {
 			const { context, field, sourcesInOrder, statistics, reconstruction } = input;
 			const density = field.dimension;
 			if (!Number.isInteger(density) || density <= 0)
@@ -932,10 +942,11 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				baseSources,
 				ws6Design: input.ws6Design,
 			};
-			const retainedGraphBytes = plainDataAccountedBytes(retainedGraph);
+			const seen = nothingSeen();
+			const retainedGraphBytes = yield* plainDataAccountedSteps(retainedGraph, seen);
 			const chargedBytes = retainedGraphBytes + 256;
 			// Exact shared bytes between the captured `field` and `retainedGraph`.
-			const retainedFieldBytes = exactSharedFieldBytes(field, retainedGraph, retainedGraphBytes);
+			const retainedFieldBytes = yield* sharedFieldBytesSteps(field, seen);
 
 			// Admission dry-runs eviction through the shared WS5 capacity, so idle
 			// entries can pay for the new one without destroying an existing cache
@@ -989,7 +1000,6 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				lease: admission.lease,
 				cacheId,
 				retainedGraph,
-				retainedGraphBytes,
 			};
 			state.entries.set(id, entry);
 			state.currentKey = context.transportKey;
@@ -1024,9 +1034,17 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 		 * when the entry is no longer live or leased.
 		 */
 		sharedFieldBytes(entryId: string, field: ReconstructedReceiverField): number {
+			return drainSteps(this.sharedFieldBytesSteps(entryId, field));
+		},
+		*sharedFieldBytesSteps(
+			entryId: string,
+			field: ReconstructedReceiverField,
+		): Generator<void, number, void> {
 			const entry = state.entries.get(entryId);
 			if (!entry || !entry.live || !entry.lease || entry.lease.released()) return 0;
-			return exactSharedFieldBytes(field, entry.retainedGraph, entry.retainedGraphBytes);
+			const seen = nothingSeen();
+			yield* plainDataAccountedSteps(entry.retainedGraph, seen);
+			return yield* sharedFieldBytesSteps(field, seen);
 		},
 		/**
 		 * Pin a live retained entry across the producer→install handoff so the

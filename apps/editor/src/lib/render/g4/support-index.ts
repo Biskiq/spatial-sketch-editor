@@ -18,9 +18,9 @@ import {
 	type Triangle2,
 } from './chart-geometry';
 import { encodeCanonicalTuple, freezeContract, type ValidationIssue } from './contract';
+import { drainSteps } from '../optics/cooperative';
 import {
 	WS6_SUPPORT_FOREST_VERSION,
-	drainSteps,
 	mapIntrinsicBarycentricToChart,
 	type SupportFaceInput,
 	type SupportForest,

@@ -5,7 +5,8 @@
  * block, zeros included. The block never enters the estimate.
  */
 import type { ReceiverMesh } from './receiver-coverage';
-import { drainSteps } from './receiver-support-forest';
+import { drainSteps } from '../optics/cooperative';
+
 import type { Ws6ValidationRegionSummary, Ws6ValidationVarianceSummary } from './ws6-adaptive-mesh';
 import type { Ws6TerminalObjective, Ws6TerminalTargets } from './ws6-terminal-checks';
 import {

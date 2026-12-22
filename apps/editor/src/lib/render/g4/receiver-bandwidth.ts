@@ -10,8 +10,8 @@
  * moment is calibrated as h²/4 for a uniform 2D interior disk.
  */
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
-import { drainSteps } from './receiver-support-forest';
-import type { SliceClock } from '../optics/cooperative';
+
+import { drainSteps, type SliceClock } from '../optics/cooperative';
 import type { ReceiverMesh } from './receiver-coverage';
 
 export type BandwidthMode = 'fixed' | 'feature-half' | 'feature' | 'amse';
