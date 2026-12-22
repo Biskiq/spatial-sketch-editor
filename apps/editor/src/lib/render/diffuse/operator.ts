@@ -14,7 +14,13 @@
  * The mass moved by projection is recorded. Empty rows stay empty (ai = 0 ⇒ si = 0).
  * F = S / A is frozen for one solve; new rays make a new generation.
  */
-import type { PatchSet, RayRow } from './exchange';
+import {
+	chordChannelWeight,
+	chordWeight,
+	hasChromaticChords,
+	type PatchSet,
+	type RayRow,
+} from './exchange';
 
 export type Operator = {
 	generation: number;
@@ -23,11 +29,15 @@ export type Operator = {
 	area: Float64Array;
 	rowPtr: Int32Array;
 	col: Int32Array;
-	/** F values (row-normalized reciprocal exchange areas). */
+	/** F values (row-normalized reciprocal exchange areas), RGB mean when chromatic. */
 	value: Float64Array;
+	/** Per-entry F for each channel when a chromatic chord is present. */
+	valueRgb?: Float64Array;
 	/** Σj Fij after projection, and the raw hit fraction Σj F̂ij. */
 	rowSum: Float64Array;
+	rowSumRgb?: Float64Array;
 	observed: Float64Array;
+	observedRgb?: Float64Array;
 	/** Σ |A F − A F̂| over all entries, and Σ A F̂. */
 	projectionMass: number;
 	rawMass: number;
@@ -36,6 +46,14 @@ export type Operator = {
 	bytes: number;
 };
 
+/** Per-channel F for one operator entry (falls back to the neutral scalar). */
+export const operatorValue = (op: Operator, e: number, channel: number) =>
+	op.valueRgb ? op.valueRgb[e * 3 + channel]! : op.value[e]!;
+export const operatorRowSum = (op: Operator, i: number, channel: number) =>
+	op.rowSumRgb ? op.rowSumRgb[i * 3 + channel]! : op.rowSum[i]!;
+export const operatorObserved = (op: Operator, i: number, channel: number) =>
+	op.observedRgb ? op.observedRgb[i * 3 + channel]! : op.observed[i]!;
+
 /** Hit counts per (i → j) from retained rows. */
 import { rayBeer, type Fog } from '../weather/bounds';
 export function countRows(rows: readonly RayRow[], fog?: Fog) {
@@ -43,7 +61,11 @@ export function countRows(rows: readonly RayRow[], fog?: Fog) {
 		const counts = new Map<number, number>();
 		for (let k = 0; k < row.cast; k++) {
 			const t = row.target[k]!;
-			if (t >= 0) counts.set(t, (counts.get(t) ?? 0) + row.weight[k]! * rayBeer(fog, row, k));
+			if (t >= 0)
+				counts.set(
+					t,
+					(counts.get(t) ?? 0) + row.weight[k]! * chordWeight(row, k) * rayBeer(fog, row, k),
+				);
 		}
 		return counts;
 	});
@@ -58,6 +80,166 @@ export function coveredArea(set: PatchSet, rows: readonly RayRow[]) {
 
 export type Projection = 'clamp' | 'balance';
 
+function buildChromaticOperator(
+	set: PatchSet,
+	rows: readonly RayRow[],
+	generation: number,
+	projection: Projection,
+	fog?: Fog,
+): Operator {
+	const n = set.patches.length;
+	const area = coveredArea(set, rows);
+	const counts = rows.map((row) => {
+		const maps: [Map<number, number>, Map<number, number>, Map<number, number>] = [
+			new Map(),
+			new Map(),
+			new Map(),
+		];
+		for (let k = 0; k < row.cast; k++) {
+			const t = row.target[k]!;
+			if (t < 0) continue;
+			const base = row.weight[k]! * rayBeer(fog, row, k);
+			for (let c = 0; c < 3; c++) {
+				const value = base * chordChannelWeight(row, k, c as 0 | 1 | 2);
+				if (!(value > 0)) continue;
+				const map = maps[c]!;
+				map.set(t, (map.get(t) ?? 0) + value);
+			}
+		}
+		return maps;
+	});
+	const raw = (channel: number, i: number, j: number) => {
+		const row = rows[i]!;
+		return row.accepted ? (counts[i]![channel]!.get(j) ?? 0) / row.accepted : 0;
+	};
+	const observedRgb = new Float64Array(3 * n);
+	for (let i = 0; i < n; i++) {
+		const accepted = rows[i]!.accepted;
+		for (let c = 0; c < 3; c++) {
+			let hits = 0;
+			for (const value of counts[i]![c]!.values()) hits += value;
+			observedRgb[i * 3 + c] = accepted ? hits / accepted : 0;
+		}
+	}
+	const pairSet = new Set<string>();
+	const pairs: [number, number][] = [];
+	for (let i = 0; i < n; i++)
+		for (let c = 0; c < 3; c++)
+			for (const j of counts[i]![c]!.keys()) {
+				const a = Math.min(i, j);
+				const b = Math.max(i, j);
+				const key = `${a}:${b}`;
+				if (pairSet.has(key)) continue;
+				pairSet.add(key);
+				pairs.push([a, b]);
+			}
+	const neighbours = [0, 1, 2].map(() =>
+		Array.from({ length: n }, () => new Map<number, number>()),
+	);
+	for (const [a, b] of pairs)
+		for (let c = 0; c < 3; c++) {
+			const s = 0.5 * (area[a]! * raw(c, a, b) + area[b]! * raw(c, b, a));
+			if (!(s > 0)) continue;
+			neighbours[c]![a]!.set(b, s);
+			neighbours[c]![b]!.set(a, s);
+		}
+	const scales = [0, 1, 2].map(() => new Float64Array(n).fill(1));
+	const clamps = [0, 1, 2].map(() => new Float64Array(n).fill(1));
+	let balanceSweeps = 0;
+	for (let c = 0; c < 3; c++) {
+		const scale = scales[c]!;
+		const adj = neighbours[c]!;
+		const available = Float64Array.from(area, (a, i) => a * observedRgb[i * 3 + c]!);
+		if (projection === 'balance') {
+			let sweeps = 0;
+			for (; sweeps < 500; sweeps++) {
+				let deviation = 0;
+				for (let i = 0; i < n; i++) {
+					let sum = 0;
+					for (const [j, s] of adj[i]!) sum += s * scale[j]!;
+					if (!(sum > 0)) continue;
+					const factor = available[i]! > 0 ? Math.sqrt(available[i]! / (scale[i]! * sum)) : 0;
+					deviation = Math.max(deviation, Math.abs(factor - 1));
+					scale[i] *= factor;
+				}
+				if (deviation < 1e-12) break;
+			}
+			balanceSweeps = Math.max(balanceSweeps, sweeps);
+		}
+		const clamp = clamps[c]!;
+		for (let i = 0; i < n; i++) {
+			let sum = 0;
+			for (const [j, s] of adj[i]!) sum += s * scale[i]! * scale[j]!;
+			clamp[i] = sum > 0 ? available[i]! / sum : 1;
+		}
+	}
+	const directed = Array.from({ length: n }, () => new Set<number>());
+	for (let c = 0; c < 3; c++)
+		for (let i = 0; i < n; i++) for (const j of neighbours[c]![i]!.keys()) directed[i]!.add(j);
+	const rowPtr = new Int32Array(n + 1);
+	const sorted = directed.map((set) => [...set].sort((a, b) => a - b));
+	for (let i = 0; i < n; i++) rowPtr[i + 1] = rowPtr[i]! + sorted[i]!.length;
+	const col = new Int32Array(rowPtr[n]!);
+	const value = new Float64Array(col.length);
+	const valueRgb = new Float64Array(col.length * 3);
+	const rowSum = new Float64Array(n);
+	const rowSumRgb = new Float64Array(n * 3);
+	let projectionMass = 0;
+	let rawMass = 0;
+	for (let i = 0; i < n; i++) {
+		let e = rowPtr[i]!;
+		for (const j of sorted[i]!) {
+			let mean = 0;
+			for (let c = 0; c < 3; c++) {
+				const adj = neighbours[c]![i]!;
+				const s = adj.get(j) ?? 0;
+				const scaled =
+					s > 0
+						? s * scales[c]![i]! * scales[c]![j]! * Math.min(1, clamps[c]![i]!, clamps[c]![j]!)
+						: 0;
+				const f = area[i]! > 0 ? scaled / area[i]! : 0;
+				valueRgb[e * 3 + c] = f;
+				rowSumRgb[i * 3 + c] += f;
+				mean += f;
+				projectionMass += Math.abs(scaled - area[i]! * raw(c, i, j));
+				rawMass += area[i]! * raw(c, i, j);
+			}
+			value[e] = mean / 3;
+			rowSum[i] = rowSum[i]! + mean / 3;
+			col[e++] = j;
+		}
+	}
+	const observed = Float64Array.from(
+		{ length: n },
+		(_, i) => (observedRgb[i * 3]! + observedRgb[i * 3 + 1]! + observedRgb[i * 3 + 2]!) / 3,
+	);
+	return {
+		generation,
+		n,
+		area,
+		rowPtr,
+		col,
+		value,
+		valueRgb,
+		rowSum,
+		rowSumRgb,
+		observed,
+		observedRgb,
+		projectionMass,
+		rawMass,
+		projection,
+		balanceSweeps,
+		bytes:
+			rowPtr.byteLength +
+			col.byteLength +
+			value.byteLength +
+			valueRgb.byteLength +
+			3 * n * 8 +
+			rowSumRgb.byteLength +
+			observedRgb.byteLength,
+	};
+}
+
 export function buildOperator(
 	set: PatchSet,
 	rows: readonly RayRow[],
@@ -65,6 +247,8 @@ export function buildOperator(
 	projection: Projection = 'balance',
 	fog?: Fog,
 ): Operator {
+	if (hasChromaticChords(rows))
+		return buildChromaticOperator(set, rows, generation, projection, fog);
 	const n = set.patches.length;
 	const area = coveredArea(set, rows);
 	const counts = countRows(rows, fog);

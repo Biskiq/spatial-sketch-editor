@@ -258,6 +258,7 @@ export type WaitSettledResult = {
 	stageSettledAtMs: number | null;
 	previewSettledAtMs: number | null;
 	transitions: { wallMs: number; label: string }[];
+	causticSnapshots: Record<string, unknown>[];
 };
 
 /** Wait until Stage shows a current-epoch final G3 pass (Preview is checked separately). */
@@ -291,6 +292,46 @@ export async function waitStageSettled(options: {
 	};
 }
 
+/**
+ * Wait until one surface shows a current-epoch final G3 pass; with
+ * `requireG4`, one whose pass carries G4 labels (the pass that consumed a
+ * published G4 product). A focused witness uses it to wait only on the surface
+ * it observes; the other surface keeps running.
+ */
+export async function waitSurfaceSettled(options: {
+	surface: 'stage' | 'preview';
+	timeoutMs: number;
+	requireG4?: boolean;
+}): Promise<{
+	settled: boolean;
+	elapsedMs: number;
+	timedOut: boolean;
+	state: SlimState | null;
+}> {
+	const started = performance.now();
+	// Let a just-finished G4 publication reach the mounted consumer first.
+	await sleep(250);
+	while (performance.now() - started < options.timeoutMs) {
+		const state = readState()[options.surface];
+		const carriesG4 = Array.isArray((state?.lastPass as { g4Labels?: unknown } | null)?.g4Labels);
+		if (settledOf(state) && (!options.requireG4 || carriesG4)) {
+			return {
+				settled: true,
+				elapsedMs: Math.round(performance.now() - started),
+				timedOut: false,
+				state,
+			};
+		}
+		await sleep(250);
+	}
+	return {
+		settled: false,
+		elapsedMs: Math.round(performance.now() - started),
+		timedOut: true,
+		state: readState()[options.surface],
+	};
+}
+
 /** Wait until both surfaces show a current-epoch final G3 pass. */
 export async function waitSettled(options: {
 	timeoutMs: number;
@@ -304,8 +345,60 @@ export async function waitSettled(options: {
 	const transitions: { wallMs: number; label: string }[] = [];
 	let lastLabel = '';
 	let state = readState();
+	const causticSnapshots: Record<string, unknown>[] = [];
+	let lastCausticKey = '';
+	let lastCausticAt = -Infinity;
+	const sampleCaustic = () => {
+		const caustic = state.stage?.caustic as Record<string, any> | null | undefined;
+		if (!caustic) return;
+		const elapsed = performance.now() - started;
+		const key = JSON.stringify([
+			caustic.starts,
+			caustic.published,
+			caustic.withheld,
+			caustic.absent,
+			caustic.running,
+			caustic.lastStatus,
+			caustic.lastReason,
+			caustic.transmissionFallback,
+			caustic.generationId,
+			caustic.retainedKey,
+			caustic.lastReport?.roots ?? null,
+			caustic.lastReport?.slices ?? null,
+		]);
+		if (key === lastCausticKey && elapsed - lastCausticAt < 2000) return;
+		lastCausticKey = key;
+		lastCausticAt = elapsed;
+		causticSnapshots.push({
+			atMs: Math.round(elapsed),
+			starts: caustic.starts ?? null,
+			published: caustic.published ?? null,
+			withheld: caustic.withheld ?? null,
+			absent: caustic.absent ?? null,
+			running: caustic.running ?? null,
+			lastStatus: caustic.lastStatus ?? null,
+			lastReason: caustic.lastReason ?? null,
+			transmissionFallback: caustic.transmissionFallback ?? null,
+			route: caustic.route ?? null,
+			generationId: caustic.generationId ?? null,
+			residentBytes: caustic.residentBytes ?? null,
+			retainedOutcome: caustic.retainedOutcome ?? null,
+			retainedKey: caustic.retainedKey ?? null,
+			report: caustic.lastReport
+				? {
+						roots: caustic.lastReport.roots ?? null,
+						slices: caustic.lastReport.slices ?? null,
+						timingsMs: caustic.lastReport.timingsMs ?? null,
+						memory: caustic.lastReport.memory ?? null,
+						labels: caustic.lastReport.labels ?? null,
+						casterAdmission: caustic.lastReport.casterAdmission ?? null,
+					}
+				: null,
+		});
+	};
 	while (performance.now() - started < options.timeoutMs) {
 		state = readState();
+		sampleCaustic();
 		const stageNow = settledOf(state.stage, options);
 		const previewNow = settledOf(state.preview, options);
 		if (!stageNow || !previewNow) {
@@ -336,6 +429,7 @@ export async function waitSettled(options: {
 				stageSettledAtMs: stageAt === null ? null : Math.round(stageAt),
 				previewSettledAtMs: previewAt === null ? null : Math.round(previewAt),
 				transitions,
+				causticSnapshots,
 			};
 		}
 		await sleep(250);
@@ -349,6 +443,73 @@ export async function waitSettled(options: {
 		stageSettledAtMs: stageAt === null ? null : Math.round(stageAt),
 		previewSettledAtMs: previewAt === null ? null : Math.round(previewAt),
 		transitions,
+		causticSnapshots,
+	};
+}
+
+export type PostG4SettleResult = {
+	settled: boolean;
+	timedOut: boolean;
+	elapsedMs: number;
+	stageSettledAtMs: number | null;
+	previewSettledAtMs: number | null;
+	transitions: { wallMs: number; label: string }[];
+	state: { stage: SlimState | null; preview: SlimState | null };
+};
+
+/**
+ * Wait after a terminal G4 job for the Stage G3 pass published after the G4
+ * terminal (a G4 publication hides and reschedules the Stage overlay) and for
+ * Preview to be settled on a current-epoch final overlay. Preview is not given
+ * a minimum pass time because a withheld Preview G4 leaves its existing pass
+ * valid.
+ */
+export async function waitPostG4Settled(options: {
+	timeoutMs: number;
+	stageMinPassAt: number;
+}): Promise<PostG4SettleResult> {
+	const started = performance.now();
+	// Let any G4 publication reach the mounted consumers before sampling.
+	await sleep(250);
+	let stageAt: number | null = null;
+	let previewAt: number | null = null;
+	const transitions: { wallMs: number; label: string }[] = [];
+	let lastLabel = '';
+	while (performance.now() - started < options.timeoutMs) {
+		const state = readState();
+		const stageNow = settledOf(state.stage, { minPassAt: options.stageMinPassAt });
+		const previewNow = settledOf(state.preview);
+		if (stageNow && stageAt === null) stageAt = performance.now() - started;
+		if (previewNow && previewAt === null) previewAt = performance.now() - started;
+		const label = [
+			`S:${state.stage?.g3?.shown ? 1 : 0}:${state.stage?.g3?.finals ?? 0}:${state.stage?.lastPass?.at ?? 0}`,
+			`P:${state.preview?.g3?.shown ? 1 : 0}:${state.preview?.g3?.finals ?? 0}:${state.preview?.lastPass?.at ?? 0}`,
+		].join('|');
+		if (label !== lastLabel) {
+			lastLabel = label;
+			transitions.push({ wallMs: Math.round(performance.now() - started), label });
+		}
+		if (stageNow && previewNow) {
+			return {
+				settled: true,
+				timedOut: false,
+				elapsedMs: Math.round(performance.now() - started),
+				stageSettledAtMs: stageAt === null ? null : Math.round(stageAt),
+				previewSettledAtMs: previewAt === null ? null : Math.round(previewAt),
+				transitions,
+				state,
+			};
+		}
+		await sleep(250);
+	}
+	return {
+		settled: false,
+		timedOut: true,
+		elapsedMs: Math.round(performance.now() - started),
+		stageSettledAtMs: stageAt === null ? null : Math.round(stageAt),
+		previewSettledAtMs: previewAt === null ? null : Math.round(previewAt),
+		transitions,
+		state: readState(),
 	};
 }
 
@@ -694,6 +855,7 @@ export async function toggleCausticAndObserve(
 		unchanged:
 			requestedDelta === 0 &&
 			publishedDelta === 0 &&
+			previewAfter.g3Shown === previewBefore.g3Shown &&
 			previewAfter.lastPassAt === previewBefore.lastPassAt &&
 			previewAfter.causticStatus === previewBefore.causticStatus &&
 			previewAfter.causticReason === previewBefore.causticReason,

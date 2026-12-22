@@ -244,9 +244,15 @@ function sameTriangle(a: Polygon2, b: Polygon2): boolean {
 function projectedTriangles(
 	piece: PatchGeometry,
 	frame: ChartFrame,
-): { readonly polygons: Polygon2[]; readonly area: number; readonly bounds: ReceiverBounds } {
+): {
+	readonly polygons: Polygon2[];
+	readonly area: number;
+	readonly surfaceArea: number;
+	readonly bounds: ReceiverBounds;
+} {
 	const polygons: Polygon2[] = [];
 	let area = 0;
+	let surfaceArea = 0;
 	let uMin = Number.POSITIVE_INFINITY;
 	let uMax = Number.NEGATIVE_INFINITY;
 	let vMin = Number.POSITIVE_INFINITY;
@@ -254,6 +260,7 @@ function projectedTriangles(
 	const triangleCount = Math.floor(piece.triangles.length / 9);
 	for (let t = 0; t < triangleCount; t++) {
 		const points: Point2[] = [];
+		const worldPoints: Vec3[] = [];
 		for (let corner = 0; corner < 3; corner++) {
 			const offset = t * 9 + corner * 3;
 			const world: Vec3 = [
@@ -261,6 +268,7 @@ function projectedTriangles(
 				piece.triangles[offset + 1]!,
 				piece.triangles[offset + 2]!,
 			];
+			worldPoints.push(world);
 			const p = projectPoint(frame, world);
 			points.push(p);
 			uMin = Math.min(uMin, p[0]);
@@ -274,12 +282,17 @@ function projectedTriangles(
 		// Exact duplicate coplanar triangles (for example a doubled face) cover
 		// one surface; count that surface once.
 		if (polygons.some((existing) => sameTriangle(existing, polygon))) continue;
+		const edgeA = sub(worldPoints[1]!, worldPoints[0]!);
+		const edgeB = sub(worldPoints[2]!, worldPoints[0]!);
+		const triangleNormal = cross(edgeA, edgeB);
 		polygons.push(polygon);
 		area += triangleArea;
+		surfaceArea += Math.hypot(triangleNormal[0], triangleNormal[1], triangleNormal[2]) / 2;
 	}
 	return {
 		polygons,
 		area,
+		surfaceArea,
 		bounds: { uMin, uMax, vMin, vMax },
 	};
 }
@@ -722,6 +735,14 @@ export function buildV1ReceiverGeometry(
 				const bounds = projected.bounds;
 				const boundsArea = (bounds.uMax - bounds.uMin) * (bounds.vMax - bounds.vMin);
 				if (!(boundsArea > 0)) continue;
+				const areaScaleTolerance = Math.max(
+					1e-9,
+					1e-6 * Math.max(1, projected.surfaceArea, projected.area),
+				);
+				const chartAreaScaleM2 =
+					Math.abs(projected.surfaceArea - projected.area) > areaScaleTolerance
+						? projected.surfaceArea / projected.area
+						: 1;
 				const chartId = planeGroup.chartId;
 				const component = `v1-comp:${path}:${sideName}:p${parity}`;
 				const barrierGroup = encodeCanonicalTuple([
@@ -781,13 +802,13 @@ export function buildV1ReceiverGeometry(
 							component,
 							chart,
 							bounds,
-							geometricAreaM2: boundsArea,
-							coveredAreaM2: coveredArea,
-							supportErrorM2: supportError,
+							geometricAreaM2: boundsArea * chartAreaScaleM2,
+							coveredAreaM2: coveredArea * chartAreaScaleM2,
+							supportErrorM2: supportError * chartAreaScaleM2,
 							coverageStatus: 'supported',
 						},
 						chartKey,
-						chartAreaScaleM2: 1,
+						chartAreaScaleM2,
 						boundedQuadrature: { classify, maxDepth },
 						barrierGroup,
 					};
@@ -821,13 +842,13 @@ export function buildV1ReceiverGeometry(
 								component,
 								chart,
 								bounds: child.bounds,
-								geometricAreaM2: child.boundsArea,
-								coveredAreaM2: child.area,
+								geometricAreaM2: child.boundsArea * chartAreaScaleM2,
+								coveredAreaM2: child.area * chartAreaScaleM2,
 								supportErrorM2: 0,
 								coverageStatus: 'supported',
 							},
 							chartKey,
-							chartAreaScaleM2: 1,
+							chartAreaScaleM2,
 							...(child.polygons !== undefined && !fullChild
 								? { coveragePolygons: child.polygons }
 								: {}),
@@ -854,13 +875,13 @@ export function buildV1ReceiverGeometry(
 							component,
 							chart,
 							bounds,
-							geometricAreaM2: boundsArea,
-							coveredAreaM2: coveredArea,
+							geometricAreaM2: boundsArea * chartAreaScaleM2,
+							coveredAreaM2: coveredArea * chartAreaScaleM2,
 							supportErrorM2: 0,
 							coverageStatus: 'supported',
 						},
 						chartKey,
-						chartAreaScaleM2: 1,
+						chartAreaScaleM2,
 						...(fullRectBounds ? {} : { coveragePolygons: projected.polygons }),
 						barrierGroup,
 					};
@@ -887,7 +908,7 @@ export function buildV1ReceiverGeometry(
 					chartKey,
 					component,
 					barrierGroup,
-					chartAreaScaleM2: 1,
+					chartAreaScaleM2,
 					area: projected.area,
 					triangles: Array.from(piece.triangles),
 					frame: {
@@ -898,7 +919,7 @@ export function buildV1ReceiverGeometry(
 						parity: frame.parity,
 					},
 				});
-				coveredAreaM2 += coveredArea;
+				coveredAreaM2 += coveredArea * chartAreaScaleM2;
 			}
 		}
 		summaries.push(
@@ -1073,6 +1094,14 @@ export async function buildV1ReceiverGeometryCooperative(
 				const bounds = projected.bounds;
 				const boundsArea = (bounds.uMax - bounds.uMin) * (bounds.vMax - bounds.vMin);
 				if (!(boundsArea > 0)) continue;
+				const areaScaleTolerance = Math.max(
+					1e-9,
+					1e-6 * Math.max(1, projected.surfaceArea, projected.area),
+				);
+				const chartAreaScaleM2 =
+					Math.abs(projected.surfaceArea - projected.area) > areaScaleTolerance
+						? projected.surfaceArea / projected.area
+						: 1;
 				const chartId = planeGroup.chartId;
 				const component = `v1-comp:${path}:${sideName}:p${parity}`;
 				const barrierGroup = encodeCanonicalTuple([
@@ -1132,13 +1161,13 @@ export async function buildV1ReceiverGeometryCooperative(
 							component,
 							chart,
 							bounds,
-							geometricAreaM2: boundsArea,
-							coveredAreaM2: coveredArea,
-							supportErrorM2: supportError,
+							geometricAreaM2: boundsArea * chartAreaScaleM2,
+							coveredAreaM2: coveredArea * chartAreaScaleM2,
+							supportErrorM2: supportError * chartAreaScaleM2,
 							coverageStatus: 'supported',
 						},
 						chartKey,
-						chartAreaScaleM2: 1,
+						chartAreaScaleM2,
 						boundedQuadrature: { classify, maxDepth },
 						barrierGroup,
 					};
@@ -1176,13 +1205,13 @@ export async function buildV1ReceiverGeometryCooperative(
 								component,
 								chart,
 								bounds: child.bounds,
-								geometricAreaM2: child.boundsArea,
-								coveredAreaM2: child.area,
+								geometricAreaM2: child.boundsArea * chartAreaScaleM2,
+								coveredAreaM2: child.area * chartAreaScaleM2,
 								supportErrorM2: 0,
 								coverageStatus: 'supported',
 							},
 							chartKey,
-							chartAreaScaleM2: 1,
+							chartAreaScaleM2,
 							...(child.polygons !== undefined && !fullChild
 								? { coveragePolygons: child.polygons }
 								: {}),
@@ -1209,13 +1238,13 @@ export async function buildV1ReceiverGeometryCooperative(
 							component,
 							chart,
 							bounds,
-							geometricAreaM2: boundsArea,
-							coveredAreaM2: coveredArea,
+							geometricAreaM2: boundsArea * chartAreaScaleM2,
+							coveredAreaM2: coveredArea * chartAreaScaleM2,
 							supportErrorM2: 0,
 							coverageStatus: 'supported',
 						},
 						chartKey,
-						chartAreaScaleM2: 1,
+						chartAreaScaleM2,
 						...(fullRectBounds ? {} : { coveragePolygons: projected.polygons }),
 						barrierGroup,
 					};
@@ -1241,7 +1270,7 @@ export async function buildV1ReceiverGeometryCooperative(
 					chartKey,
 					component,
 					barrierGroup,
-					chartAreaScaleM2: 1,
+					chartAreaScaleM2,
 					area: projected.area,
 					triangles: Array.from(piece.triangles),
 					frame: {
@@ -1252,7 +1281,7 @@ export async function buildV1ReceiverGeometryCooperative(
 						parity: frame.parity,
 					},
 				});
-				coveredAreaM2 += coveredArea;
+				coveredAreaM2 += coveredArea * chartAreaScaleM2;
 			}
 		}
 		summaries.push(

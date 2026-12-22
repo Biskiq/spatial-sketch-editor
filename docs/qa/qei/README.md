@@ -1,0 +1,113 @@
+# Qualification execution (QEI)
+
+QEI runs G4 qualification witnesses independently, keeps their evidence while its inputs are
+unchanged, and shows every declared gate even when the product it checks is withheld. It changes
+how witnesses are executed, not what they accept: sample budgets, thresholds, fixtures and the
+floor-M2 requirement are those of the mounted runner.
+
+## Use it
+
+Run from the repository root, on the floor M2, with sources committed. Use Node 26 throughout: the
+Node version is part of the evidence identity. A fresh worktree needs `npm ci` and
+`npm exec -w @portfolio/editor -- svelte-kit sync`.
+
+```sh
+node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs --lane=ws1-preview
+node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs --lane=ws1 --missing
+node tools/qualification/report.mjs apps/editor/tests/e2e/g4-stage-6b/witnesses.mjs --lane=ws1 --gates
+```
+
+| Lane | Runs | Waits on WS6/WS8 |
+| --- | --- | --- |
+| `ws1-preview` | Preview initial publication and root history only | no |
+| `ws1` | WS1 full-scene readback, G4 publication, Preview, WS0 identity | no |
+| `integrated` (default) | every mounted witness, full journey | yes |
+
+`--witness=<id,...>` selects single witnesses; `--list` prints the plan and runs nothing;
+`--missing` skips witnesses with compatible acceptance evidence, which is also how an interrupted
+run is resumed. The runner refuses a busy host and a second concurrent qualification.
+`--allow-contended` runs anyway and records diagnostic evidence.
+
+Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never committed.
+
+## Guarantees
+
+- **Gates cannot disappear.** A witness's gate ids are declared in `inventory.json`, checked by
+  `npm run test:harness`. Withheld output gives `not-observed`; a missing or undeclared gate fails.
+- **Dispositions.** `pass` and documented `not-applicable` satisfy a gate. `fail`, `not-observed`,
+  `blocked` (prerequisite failed) and `outstanding` (downstream capability not landed) do not.
+- **Reuse fails closed.** Evidence is reused only when the production, harness and toolchain
+  files, the host and the run configuration all match. Unknown inputs are incompatible, and the
+  report names what changed. A source change during a run invalidates that run.
+- **No favorable-run selection.** A compatible failure is retained. A later pass on the same
+  inputs reads `unstable`. An environmental interruption is excluded only by
+  `report.mjs <module> --void=<runId> --reason="..."`, which is recorded.
+- **Gate code is not an input.** Observations are checkpointed and re-evaluated with the current
+  gates, so changing a gate or landing a capability needs no rerun.
+- **Tiers.** `acceptance` needs the floor M2, a ready host, committed sources and a completed run.
+  Anything else is `diagnostic`. Programme acceptance also needs every entry in `OBLIGATIONS`.
+
+## Adoption
+
+- **WS1:** take this branch's harness files (they extend `c83041bd5`), run `ws1-preview` while
+  fixing the Preview regression, then `ws1` once for requalification.
+- **WS6-correct:** set `ws6-correct.landed` to `true` in `capabilities.json` when it lands. Its two
+  witnesses then count.
+- **WS8:** add a witness to `witnesses.mjs` and a `capabilities.json` entry, regenerate
+  `inventory.json`, and remove `ws8.spectral` from `OBLIGATIONS`.
+- **Offline references:** `cachedReference()` in `qei.mjs` keys an artifact by problem, algorithm,
+  precision, sampling and generator digest. No producer uses it yet.
+
+A new witness calls `gate(id, check)` unconditionally and wraps observations that may be absent
+in `need()`.
+
+## Decisions
+
+| Decision | Reason |
+| --- | --- |
+| Extend `mounted.mjs`; files, no service or database | The smallest design that meets the obligation |
+| One coarse dependency group set for all mounted witnesses | They observe the same product; finer groups risk stale evidence |
+| Preview waits for its own terminal and a current final pass carrying G4 | The Stage convergence waits do not affect what this witness checks |
+| Canonical witnesses keep every earlier action | Their acceptance depends on journey history |
+| Cell size, qualified-pixel and matched-ON gates belong to WS6-correct | They need WS6 output. **Provisional: WS1 and the programme owner should confirm** |
+
+## Turnaround
+
+All times are from the floor M2.
+
+| Selection | Production code | Time | Basis |
+| --- | --- | --- | --- |
+| Full journey | WS1 `c83041bd5` | 155 min | measured, retained WS1 run |
+| `ws1` | WS1 `c83041bd5` | about 34 min | projected from that run's phase times; not measured |
+| `ws1-preview` | WS1 `c83041bd5` | 20 min 16 s, **not finished** | measured, busy host; see below |
+| `ws1-preview` | `main` | 2 min 35 s | measured, busy host |
+| `--witness=ws0.identity` | `main` | about 15 s | measured, busy host |
+
+In the WS1 `ws1-preview` run, Preview published a provisional product but was still refining when the
+20-minute wait limit ended the phase. It is therefore a failing run, not a time to completion, and
+the time WS1 will see on a quiet host is not yet known.
+
+On `main`, G4 withholds early (`ordinary-partition-unqualified`) because WS1's dielectric partition
+has not merged, so its times are not a like-for-like comparison with the WS1 baseline.
+
+## Verification and status
+
+- Every phase of the full plan ran on `main` production code with settle limits cut to 30 s: 16 of 16
+  phases completed in 7.3 min and all 260 gates were reported. This checks the runner; it is not
+  qualification evidence.
+- Replaying the retained WS1 run through these gates matches 246 of the 248 original gates with no
+  verdict difference. Of the other two, one was reworded and one was not recorded in that run.
+- The WS1 `c83041bd5` Preview run did not reproduce the `invalid-root-history` refusal recorded in the
+  retained run. Its final commit was never reached, so this does not show the regression is fixed.
+- No acceptance-tier run exists yet: the host was in use by other work.
+- WS1 has integration instructions on #632. WS6-correct and WS8 have adoption notes on #637 and #638
+  and need no change until this is on `main`.
+
+## Limits
+
+- One browser session per run. Resume restarts at the witness, not in the middle of a phase.
+- Any production or harness change invalidates every mounted witness. This is deliberate, and
+  narrower dependency groups would need proof that they are safe.
+- `cachedReference()` is tested but no producer uses it yet.
+- Evidence is local to one clone and has no automatic cleanup.
+- Capacity, responsiveness and watchdog qualification on the physical M2 are outside this runner.

@@ -638,6 +638,89 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		}
 	}, 15_000);
 
+	it('A8 & A1(1): rough-sheet transmission deposits as S, and a shadow-off source transports none', async () => {
+		const count = 4000;
+		const E = 100;
+		async function throughPane(roughness: number, shadow: boolean) {
+			const paneMat = stableMaterial(
+				createThinPaneMaterial({ colour: '#ffffff', roughness }).material,
+				'pane-a8',
+			);
+			const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-a8');
+			const { scene } = await buildV1Scene([
+				{ geometry: new PlaneGeometry(4, 4), material: paneMat, at: [0, 0, 0], uuid: 'pane-a8' },
+				{ geometry: new PlaneGeometry(40, 40), material: sensorMat, at: [0, 0, -1], uuid: 'behind-a8' },
+			]);
+			const dom = buildDomainForSensors(scene, [
+				{ occurrencePath: 'behind-a8', leafId: 'leaf-a8', areaM2: 1600 },
+			]);
+			const shading = new Map([[sensorMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5] })]]);
+			const source = admitForwardSources([
+				{
+					kind: 'rect',
+					sourceId: 'lamp',
+					emitter: { kind: 'rect', center: [0, 0, 1], u: [0.05, 0, 0], v: [0, -0.05, 0] },
+					radiance: [E, E, E],
+					radiancePower: E,
+					shadow,
+				},
+			]).admitted[0]!;
+			const aperture = computeOpticalSceneAperture(scene);
+			const plan = buildPlan(
+				dom.snapshotKey,
+				source,
+				scene,
+				shading,
+				aperture,
+				[{ replicateId: 'r0', randomizationId: 'rand-a8', count }],
+				{ resolveSurfaceAddress: dom.resolveSurfaceAddress },
+			);
+			const transport: ForwardTransportContext = {
+				scene,
+				domain: dom.domain,
+				plan,
+				source,
+				aperture,
+				shading,
+				coverageRevision: 'cov-1',
+				resolveSurfaceAddress: dom.resolveSurfaceAddress,
+				spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			};
+			let launched = 0;
+			let sensed = 0;
+			let deposits = 0;
+			let transmitted = 0;
+			const labels = new Set<string>();
+			for (let ordinal = 0; ordinal < count; ordinal++) {
+				const root = traceForwardRoot(transport, 'r0', ordinal);
+				expect(root.admissionIssues).toEqual([]);
+				launched += root.exclusiveBreakdown.launchPower;
+				sensed += root.sensorPower;
+				deposits += root.stats.deposits;
+				for (const label of root.labels) labels.add(label);
+				if (root.rawHistory.descendants.some((node) => node.event.endsWith('transmission')))
+					transmitted += 1;
+			}
+			return { launched, sensed, deposits, transmitted, labels };
+		}
+		// Most of the lamp crosses the rough pane; D1 holds a G4-owned zero there,
+		// so G4 must deposit it. Before the fix every such root was dropped.
+		const rough = await throughPane(0.2, true);
+		expect(rough.transmitted).toBeGreaterThan(count / 2);
+		expect(rough.deposits).toBeGreaterThan(count / 2);
+		expect(rough.sensed / rough.launched).toBeGreaterThan(0.6);
+		expect(rough.sensed / rough.launched).toBeLessThan(12 / 13);
+
+		// D1 keeps the shadow-off lamp open (T = 1) through the same pane.
+		const open = await throughPane(0.2, false);
+		expect(open.transmitted).toBe(0);
+		expect(open.deposits).toBe(0);
+		expect(open.labels.has('shadow-disabled-refraction-suppressed')).toBe(true);
+
+		// A smooth sheet stays T on both settings: D1 owns it.
+		expect((await throughPane(0, true)).deposits).toBe(0);
+	}, 30_000);
+
 	it('A10: shading-normal adjoint satisfies exact Veach reciprocity and rejects grazing leaks', () => {
 		const ng: readonly [number, number, number] = [0, 0, 1];
 		const thetaN = 0.25;
@@ -1290,5 +1373,90 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		expect(truncExec.status).toBe('commit-refused');
 		expect(truncExec.stats.truncatedRoots).toBeGreaterThan(0);
 		expect(truncExec.stats.exclusiveLedger.omittedMassBound).toBeGreaterThan(0);
+	});
+
+	it('A4: folds grazing internal dielectric reflections into one outer bounce step without truncating closed histories', async () => {
+		const glassMat = stableMaterial(
+			createOpticalSolidMaterial(
+				glassRecipe({ transmittance: [1, 1, 1], roughness: 0, refraction: { kind: 'constant', ior: 1.5 } }),
+			),
+			'glass-rod',
+		);
+		const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-rod');
+		const { scene } = await buildV1Scene([
+			{ geometry: new BoxGeometry(0.04, 0.04, 1), material: glassMat, at: [0, 0, 0.5], uuid: 'rod' },
+			{
+				geometry: new PlaneGeometry(2, 2),
+				material: sensorMat,
+				at: [0, 0, 1.2],
+				rotation: [0, Math.PI, 0],
+				uuid: 'sensor-rod-plane',
+			},
+		]);
+		const { snapshot, snapshotKey, domain, resolveSurfaceAddress } = buildDomainForSensors(scene, [
+			{ occurrencePath: 'sensor-rod-plane', leafId: 'leaf-rod', areaM2: 4 },
+		]);
+		const aperture = computeOpticalSceneAperture(scene);
+		const emitted = admitForwardSources([
+			{
+				kind: 'rect',
+				sourceId: 'rod-lamp',
+				emitter: { kind: 'rect', center: [0, 0, -0.001], u: [0.02, 0, 0], v: [0, 0.02, 0] },
+				radiance: [1, 1, 1],
+				radiancePower: 1,
+				shadow: true,
+			},
+		]).admitted[0]!;
+		const shading = new Map<string, SurfaceShading>([
+			[sensorMat.uuid, opaqueShading({ rho: [0, 0, 0], f0: [0, 0, 0] })],
+		]);
+		const limits: Partial<ForwardTransportLimits> = { maxBounces: 16, rouletteStartBounce: 4 };
+		const plan = buildPlan(
+			snapshotKey,
+			emitted,
+			scene,
+			shading,
+			aperture,
+			[{ replicateId: 'r0', randomizationId: 'rand-rod', count: 256 }],
+			{ limits, resolveSurfaceAddress },
+		);
+		const ownership = createOwnershipLedger(snapshot, CEILINGS);
+		const store = createRawMeasureStore({
+			domain,
+			ownership,
+			basisLayout: POWER_LAYOUT,
+			plans: [plan],
+		});
+		const transport: ForwardTransportContext = {
+			scene,
+			domain,
+			plan,
+			source: emitted,
+			aperture,
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+			limits,
+		};
+		const exec = executeForwardRange({
+			transport,
+			ownership,
+			store,
+			snapshot,
+			replicateId: 'r0',
+			firstOrdinal: 0,
+			count: 256,
+			attemptId: 'rod-fold',
+			memory: budgetFor(256, 16, 1, 4),
+		});
+		expect(exec.status).toBe('committed');
+		expect(exec.stats.truncatedRoots).toBe(0);
+		expect(exec.stats.rootsAdmitted).toBe(256);
+		expect(exec.stats.deposits).toBeGreaterThan(0);
+		expect(
+			Math.abs(exec.stats.exclusiveLedger.balanceDifference) /
+				Math.max(1, exec.stats.exclusiveLedger.launchPower),
+		).toBeLessThan(1e-12);
 	});
 });

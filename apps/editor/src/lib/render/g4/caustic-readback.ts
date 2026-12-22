@@ -19,6 +19,26 @@ const MATCH_ABS_TOL = 1e-12;
 const WITHHELD_REL_TOL = 1e-9;
 const WITHHELD_ABS_TOL = 1e-12;
 
+/**
+ * Material labels that leave every D1 diffuse coefficient exact. `metallic`
+ * marks a partially metallic diffuse reflectance (reflectance.ts derives it
+ * exactly); `emissive` marks emission, which belongs to G1 and is not a D1
+ * source. Both stay in D1 quality and readback provenance labels, but neither
+ * is D1 transport uncertainty, so they do not fail the G4 diffuse readback.
+ */
+const DIFFUSE_TRANSPORT_NEUTRAL_LABELS = new Set(['metallic', 'emissive']);
+
+/**
+ * True when the combined D1 field is qualified/valid for diffuse transport:
+ * converged, with no D1 transport or material-approximation label other than
+ * the neutral metallic/emissive non-diffuse labels above.
+ */
+export function readbackQualified(result: DiffuseResult): boolean {
+	if (result.quality === 'qualified') return true;
+	if (result.quality !== 'provisional' || result.status !== 'converged') return false;
+	return result.labels.every((label) => DIFFUSE_TRANSPORT_NEUTRAL_LABELS.has(label));
+}
+
 export type CausticReadbackDomain = 'world' | 'lab';
 
 export type D1PhysicalCertificateReadback = {
@@ -98,7 +118,7 @@ export type CausticReadbackProvenance = {
 
 export type CausticWorldLabReadback = {
 	readonly domain: CausticReadbackDomain;
-	/** True only when the combined D1 field itself is qualified/valid. */
+	/** True when the combined D1 field is qualified/valid for diffuse transport. */
 	readonly qualified: boolean;
 	readonly causticStatus: DiffuseCausticStatus;
 	readonly withholdReason: string | null;
@@ -286,7 +306,7 @@ function emptyCausticReadback(
 		ok: true,
 		readback: {
 			domain,
-			qualified: combined.quality === 'qualified',
+			qualified: readbackQualified(combined),
 			causticStatus,
 			withholdReason,
 			provenance,
@@ -440,7 +460,7 @@ export function buildCausticReadback(options: {
 		ok: true,
 		readback: {
 			domain: options.domain,
-			qualified: combined.quality === 'qualified',
+			qualified: readbackQualified(combined),
 			causticStatus: status,
 			withholdReason: null,
 			provenance,

@@ -359,6 +359,7 @@ function createMaterialResolver(
 									// the actual incidence through the same sheet model.
 									transmission: sheetTransmission(1, pane.colour),
 									sheetColour: srgbToLinear(pane.colour),
+									roughness: pane.roughness,
 								}
 						: solid !== null
 							? { kind: 'dielectric', medium: solid }

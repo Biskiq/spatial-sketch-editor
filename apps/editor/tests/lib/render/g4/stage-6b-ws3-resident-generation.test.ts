@@ -202,6 +202,12 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		expect(beforeRadiance.length).toBe(obsolete.pass.radiance.length);
 	}, 60_000);
 
+	it('counts primitive array elements once in the publication estimate', () => {
+		// Base 256 + one 8-byte slot per element; the numbers inside the slots are
+		// already paid for and must not be charged a second time.
+		expect(estimateCausticPublicationBytes([1, 2, 3])).toBe(280);
+	});
+
 	it('rejects a stale reference from a previous worker store attempt on the same epoch', async () => {
 		const witness = await loadStage3cWitness();
 		const first = createCausticGenerationStore();

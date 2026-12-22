@@ -1,0 +1,25 @@
+canvases ready
+wait 22 undefined false heapMB 150
+wait 1580 undefined false heapMB 150
+wait 10196 undefined false heapMB 150
+wait 11700 undefined false heapMB 150
+wait 20767 undefined false heapMB 150
+wait 31280 undefined false heapMB 150
+wait 40294 undefined false heapMB 150
+wait 41796 undefined false heapMB 150
+wait 50809 undefined false heapMB 150
+wait 61326 undefined false heapMB 150
+wait 70341 undefined false heapMB 150
+wait 71844 undefined false heapMB 150
+wait 80856 undefined false heapMB 150
+wait 91382 4 true heapMB 150
+wait 100395 16 true heapMB 150
+wait 101897 16 true heapMB 150
+wait 110912 16 true heapMB 150
+PROBE {
+  "caustic-omitted",
+  "causticOmitted": 3520,
+ "caustic": null,
+ "causticLast": null,
+   "caustic-omitted",
+   "causticOmitted": 3520,

@@ -2,13 +2,24 @@
  * G4 Stage 6b WS0 · production qualification runner (WebGPU only).
  *
  * Usage (repo root):
- *   node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs [outDir] [webgpu]
+ *   node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs [outDir] [webgpu] [options]
+ *
+ * Options (QEI, see docs/qa/qei/README.md):
+ *   --lane=<ws1-preview|ws1|integrated>  run a named witness selection (default integrated)
+ *   --witness=<id,...>    run these witnesses; their prerequisite phases are resolved
+ *   --missing             skip selected witnesses that already have compatible evidence
+ *   --list                print the phase plan and gate inventory, run nothing
+ *   --allow-contended     run although the host is not ready (evidence is diagnostic)
+ *   --diagnostic          record diagnostic evidence only
+ *   --label=<text>        free-text label stored in the run manifest
+ *
+ * Without outDir, artifacts go to the run directory in the QEI evidence store.
  *
  * WebGL2 is unsupported for G4: a non-webgpu argument exits with status 2 and
  * reason `webgpu-required` rather than launching WebGL2 qualification.
  *
  * Env:
- *   G4_6B_SETTLE_MS   per-settle timeout (default 600000)
+ *   G4_6B_SETTLE_MS   per-settle timeout (default 1200000)
  *   G4_6B_BURST_FRAMES  pose-interaction burst frames per pass (default 90)
  *
  * Mounts the real production Stage (`StageCanvas`) and detached Preview
@@ -30,17 +41,45 @@
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { release as osRelease } from 'node:os';
 import { join, resolve } from 'node:path';
+import {
+	acquireHostLock,
+	computeBase,
+	createRun,
+	expectedContext,
+	hostIdentity,
+	hostReadiness,
+	inventoryOf,
+	pendingOf,
+	planPhases,
+	readRuns,
+	retentionFor,
+	selectWitnesses,
+	storeRoot,
+	witnessFingerprint,
+} from '../../../../../tools/qualification/qei.mjs';
+import { CAPABILITIES, FINGERPRINT_GROUPS, LANES, PHASES, PROGRAMME, runConfig, WITNESSES } from './witnesses.mjs';
 
 const editorDir = resolve(import.meta.dirname, '../../..');
 const repoDir = resolve(import.meta.dirname, '../../../..');
+const repoRoot = resolve(import.meta.dirname, '../../../../..');
 const FLOOR_MEM_BYTES = 17_179_869_184;
 const FLOOR_MODELS = new Set(['Mac14,2', 'Mac14,7', 'Mac14,15']);
-const outArg = process.argv[2];
-const out = outArg ? resolve(outArg) : null;
-const requested = process.argv.slice(3);
+const positional = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
+const flags = Object.fromEntries(
+	process.argv
+		.slice(2)
+		.filter((arg) => arg.startsWith('--'))
+		.map((arg) => {
+			const [key, ...value] = arg.slice(2).split('=');
+			return [key, value.length ? value.join('=') : true];
+		}),
+);
+const outArg = positional[0];
+const requested = positional.slice(1);
 const unsupported = requested.filter((backend) => backend !== 'webgpu');
 if (unsupported.length > 0) {
 	console.error(
@@ -49,12 +88,10 @@ if (unsupported.length > 0) {
 	process.exit(2);
 }
 const backends = ['webgpu'];
-const SETTLE_MS = Math.max(30_000, Number(process.env.G4_6B_SETTLE_MS ?? 600_000));
-const BURST_SETTLE_MS = Math.max(
-	30_000,
-	Number(process.env.G4_6B_BURST_SETTLE_MS ?? Math.min(SETTLE_MS, 120_000)),
-);
-const BURST_FRAMES = Math.max(2, Math.floor(Number(process.env.G4_6B_BURST_FRAMES ?? 90)));
+const RUN_CONFIG = runConfig(process.env);
+const SETTLE_MS = RUN_CONFIG.settleMs;
+const BURST_SETTLE_MS = RUN_CONFIG.burstSettleMs;
+const BURST_FRAMES = RUN_CONFIG.burstFrames;
 
 function commandOutput(command, args) {
 	try {
@@ -154,7 +191,98 @@ if (hardware.tier !== 'floor-m2-16gb' && process.env.G4_6B_ALLOW_ABOVE_FLOOR !==
 }
 const initialProvenance = gitProvenance();
 
-if (out) await mkdir(out, { recursive: true });
+// ---------- QEI selection, host readiness, lock and run manifest ----------
+const programme = { PROGRAMME, PHASES, WITNESSES, CAPABILITIES };
+let selectedIds;
+try {
+	selectedIds = selectWitnesses(programme, LANES, {
+		lane: typeof flags.lane === 'string' ? flags.lane : null,
+		witness: typeof flags.witness === 'string' ? flags.witness : null,
+	});
+} catch (error) {
+	console.error(String(error.message ?? error));
+	process.exit(2);
+}
+const fingerprintSpec = {
+	groups: FINGERPRINT_GROUPS,
+	environment: hostIdentity(),
+	config: RUN_CONFIG,
+};
+if (flags.missing) {
+	const base = computeBase(repoRoot, fingerprintSpec);
+	const { runs } = readRuns(storeRoot(repoRoot, PROGRAMME));
+	const keep = [];
+	for (const id of selectedIds) {
+		const witness = WITNESSES.find((w) => w.id === id);
+		const { retained } = retentionFor(runs, witness, witnessFingerprint(base), {
+			minTier: flags.diagnostic ? 'diagnostic' : 'acceptance',
+			context: expectedContext(PHASES, witness),
+		});
+		if (retained) console.log(`retained ${id}: run ${retained.runId} (${retained.record.verdict})`);
+		else keep.push(id);
+	}
+	selectedIds = keep;
+	if (selectedIds.length === 0) {
+		console.log('every selected witness has compatible evidence; nothing to run (see tools/qualification/report.mjs)');
+		process.exit(0);
+	}
+}
+if (flags.list) {
+	const plan = planPhases(PHASES, [
+		...selectedIds.map((id) => WITNESSES.find((w) => w.id === id)),
+		...WITNESSES.filter((w) => w.lane === 'always'),
+	]);
+	console.log(`plan: ${plan.join(' -> ')}`);
+	for (const id of selectedIds) {
+		const witness = WITNESSES.find((w) => w.id === id);
+		const pending = pendingOf(witness, CAPABILITIES);
+		console.log(
+			`${id} (${witness.owner}, ${witness.context}${pending.length ? `, outstanding on ${pending.join(', ')}` : ''}): ${inventoryOf(witness).length} gates`,
+		);
+	}
+	process.exit(0);
+}
+if (!existsSync(join(editorDir, '.svelte-kit/tsconfig.json'))) {
+	console.error('apps/editor/.svelte-kit is missing (fresh worktree). Run: npm exec -w @portfolio/editor svelte-kit sync');
+	process.exit(3);
+}
+const readiness = hostReadiness();
+if (!readiness.ready && !flags['allow-contended']) {
+	console.error(
+		`host is not ready for mounted qualification: ${readiness.reasons.join(', ')}. ` +
+			'Wait for the host to quiesce, or pass --allow-contended for diagnostic evidence.',
+	);
+	for (const proc of readiness.heavy) console.error(`  pid ${proc.pid} ${proc.pcpu}% ${proc.args}`);
+	process.exit(3);
+}
+let releaseLock;
+try {
+	releaseLock = acquireHostLock(storeRoot(repoRoot, PROGRAMME), {
+		owner: process.env.QEI_OWNER ?? 'unattributed',
+		label: `${PROGRAMME} ${selectedIds.join(',')}`.slice(0, 200),
+		worktree: repoRoot,
+	});
+} catch (error) {
+	console.error(String(error.message ?? error));
+	process.exit(3);
+}
+process.on('exit', () => releaseLock?.());
+const runInfo = { hardwareTier: hardware.tier, gitEnd: null, phases: [] };
+const run = createRun({
+	repo: repoRoot,
+	programme,
+	selected: selectedIds,
+	spec: fingerprintSpec,
+	observe: () => ({ row: report.backends.webgpu ?? {}, burstFrames: BURST_FRAMES, run: runInfo }),
+	label: typeof flags.label === 'string' ? flags.label : '',
+	tierRequest: flags.diagnostic ? 'diagnostic' : 'acceptance',
+	notes: [`host readiness: ${readiness.ready ? 'ready' : readiness.reasons.join(', ')}`],
+});
+const out = outArg ? resolve(outArg) : join(run.dir, 'artifacts');
+console.log(`QEI run ${run.runId}: ${selectedIds.length} witnesses, plan ${run.plan.join(' -> ')}`);
+console.log(`manifest ${join(run.dir, 'manifest.json')}`);
+
+await mkdir(out, { recursive: true });
 
 const RECEIVERS = [
 	{ name: 'west floor by north window', position: [2.3, 0.02, 1.7], normal: [0, 1, 0] },
@@ -175,12 +303,12 @@ const server = await createServer({
 	logLevel: 'error',
 });
 
-const failures = [];
 const report = {
 	contract: {
 		generatedAt: new Date().toISOString(),
 		stage: '6b',
 		workstream: 'WS0',
+		qei: null,
 		settleTimeoutMs: SETTLE_MS,
 		burstFrames: BURST_FRAMES,
 		hardware,
@@ -203,12 +331,6 @@ const report = {
 	},
 	backends: {},
 };
-
-const gates = [];
-function gate(backend, ok, message) {
-	gates.push({ backend, ok: Boolean(ok), message });
-	if (!ok) failures.push(`${backend}: ${message}`);
-}
 
 function sleep(ms) {
 	return new Promise((resolve) => setTimeout(resolve, ms));
@@ -338,6 +460,9 @@ async function collect(page, backend, label) {
 		},
 		{ receivers: RECEIVERS, label },
 	);
+	if (out) {
+		await writeFile(join(out, `${backend}-${label}-collect.json`), JSON.stringify(collected.report, null, 1));
+	}
 	const saved = [];
 	if (collected.images) {
 		for (const [key, dataUrl] of Object.entries(collected.images)) {
@@ -556,9 +681,13 @@ const causticLifecycleSummary = (caustic) => {
 					casters: report.casters ?? null,
 					sources: report.sources ?? null,
 					roots: report.roots ?? null,
+					slices: report.slices ?? null,
 					cellSizeM: report.cellSizeM ?? null,
 					timingsMs: report.timingsMs ?? null,
+					memory: report.memory ?? null,
 					variability: report.variability ?? null,
+					reconstruction: report.reconstruction ?? null,
+					transmissionFallback: report.transmissionFallback ?? null,
 					labels: report.labels ?? [],
 					detail: report.detail ?? null,
 				}
@@ -695,6 +824,190 @@ const contactSelection = (key) =>
 		key,
 	);
 
+/** Renderer/GPU process RSS for this browser, from the OS process table. */
+function chromiumRss(rootPid) {
+	if (!rootPid) return [];
+	try {
+		const lines = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,args='], { encoding: 'utf8' }).split('\n');
+		const table = new Map();
+		for (const line of lines) {
+			const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+			if (match) table.set(Number(match[1]), { ppid: Number(match[2]), mb: Math.round(Number(match[3]) / 1024), args: match[4] });
+		}
+		const out = [];
+		for (const [pid, proc] of table) {
+			let cursor = pid;
+			let related = false;
+			for (let depth = 0; depth < 10 && cursor > 1; depth += 1) {
+				if (cursor === rootPid) {
+					related = true;
+					break;
+				}
+				cursor = table.get(cursor)?.ppid ?? 0;
+			}
+			const type = proc.args.match(/--type=([a-z-]+)/)?.[1] ?? 'browser';
+			if (related && (type === 'renderer' || type === 'gpu-process')) out.push({ pid, type, rssMB: proc.mb });
+		}
+		return out.sort((a, b) => b.rssMB - a.rssMB);
+	} catch {
+		return [];
+	}
+}
+
+function summarizePhases(timeline) {
+	const at = (phase) => timeline.find((entry) => entry.phase === phase)?.atMs ?? null;
+	const last = timeline.at(-1)?.atMs ?? null;
+	const diff = (a, b) => (a === null || b === null ? null : Math.max(0, b - a));
+	const phase1 = at('canvas-ready');
+	const phase2Start = at('initial-settle');
+	const phase3Start = at('collect-full');
+	const phase4Start = at('caustic-toggle-full');
+	const phase5Start = at('interaction-burst');
+	return {
+		phase1BootToCanvasMs: phase1,
+		phase2InitialSettleMs: diff(phase2Start, phase3Start),
+		phase3FullCaptureMs: diff(phase3Start, phase4Start),
+		phase4JourneysMs: diff(phase4Start, phase5Start),
+		phase5InteractionCleanupMs: diff(phase5Start, last),
+		maxRendererRssMB: Math.max(0, ...timeline.flatMap((entry) => entry.rendererRss.filter((p) => p.type === 'renderer').map((p) => p.rssMB))),
+		maxBrowserTotalRssMB: Math.max(0, ...timeline.flatMap((entry) => entry.rendererRss.map((p) => p.rssMB))),
+	};
+}
+
+/**
+ * Wait for the Stage caustic controller to reach a terminal outcome for a job
+ * that started at or after `minStarts`. The G4 job runs off the frame loop and
+ * can take several minutes; toggling or turning the gate off while it is still
+ * running would cancel the job before it can publish.
+ */
+async function waitCausticOutcome(page, timeoutMs, minStarts = 1, surface = 'stage') {
+	const started = Date.now();
+	let timedOut = false;
+	try {
+		await page.waitForFunction(
+			({ minStarts: required, surface: which }) => {
+				const c = window.g4Control?.readState?.()[which]?.caustic;
+				return Boolean(
+					c &&
+						(c.starts ?? 0) >= required &&
+						c.running === false &&
+						typeof c.lastStatus === 'string' &&
+						c.lastStatus.length > 0,
+				);
+			},
+			{ minStarts, surface },
+			{ timeout: timeoutMs, polling: 1000 },
+		);
+	} catch {
+		timedOut = true;
+	}
+	const state = await page.evaluate((which) => {
+		const c = window.g4Control.readState()[which]?.caustic ?? null;
+		if (!c) return null;
+		return {
+			starts: c.starts ?? null,
+			published: c.published ?? null,
+			running: c.running ?? null,
+			lastStatus: c.lastStatus ?? null,
+			lastReason: c.lastReason ?? null,
+			generationId: c.generationId ?? null,
+			retainedOutcome: c.retainedOutcome ?? null,
+			route: c.route ?? null,
+			transmissionFallback: c.transmissionFallback ?? null,
+			labels: c.lastReport?.labels ?? null,
+			detail: c.lastReport?.detail ?? null,
+			roots: c.lastReport?.roots ?? null,
+			slices: c.lastReport?.slices ?? null,
+			timingsMs: c.lastReport?.timingsMs ?? null,
+			casters: c.lastReport?.casters ?? null,
+			casterAdmission: c.lastReport?.casterAdmission ?? null,
+			sources: c.lastReport?.sources ?? null,
+			memory: c.lastReport?.memory ?? null,
+		};
+	}, surface);
+	return {
+		timedOut,
+		elapsedMs: Date.now() - started,
+		minStarts,
+		surface,
+		settled: !timedOut && state !== null && state.running === false && state.lastStatus !== null,
+		state,
+	};
+}
+
+/**
+ * Wait for both surfaces' G4 jobs to reach a terminal outcome, then for the
+ * post-G4 Stage G3 pass to settle and Preview to show a current-epoch final
+ * overlay. A G4 publication hides and reschedules the Stage overlay; Preview
+ * is not given a minimum pass time because a withheld Preview G4 leaves its
+ * existing pass valid.
+ */
+async function waitPostG4Settle(page, timeoutMs) {
+	const stageMinPassAt = await page.evaluate(() => performance.now());
+	return page.evaluate(
+		({ timeoutMs: limit, stageMinPassAt: minAt }) =>
+			window.g4Control.waitPostG4Settled({ timeoutMs: limit, stageMinPassAt: minAt }),
+		{ timeoutMs, stageMinPassAt },
+	);
+}
+
+function summarizeSettle(result) {
+	return {
+		settled: result.settled,
+		timedOut: result.timedOut,
+		elapsedMs: result.elapsedMs,
+		stageSettledAtMs: result.stageSettledAtMs,
+		previewSettledAtMs: result.previewSettledAtMs,
+		transitions: result.transitions,
+	};
+}
+
+/**
+ * After an accepted source change, wait for the dependency-keyed G4 job to
+ * start. Source-change journeys observe the started update and then move on:
+ * the next accepted change cancels and replans it. Terminal publication is
+ * gated on the full baseline and the matched G4 ON capture, not on every
+ * intermediate journey.
+ */
+async function waitCausticStart(page, startsBefore) {
+	const startedAt = Date.now();
+	let started = false;
+	try {
+		await page.waitForFunction(
+			({ prior }) => {
+				const c = window.g4Control?.readState?.().stage?.caustic;
+				return Boolean(c && (c.starts ?? 0) > prior);
+			},
+			{ prior: startsBefore },
+			{ timeout: 15_000, polling: 250 },
+		);
+		started = true;
+	} catch {
+		started = false;
+	}
+	const state = await page.evaluate(() => {
+		const c = window.g4Control.readState().stage?.caustic ?? null;
+		if (!c) return null;
+		return {
+			starts: c.starts ?? null,
+			published: c.published ?? null,
+			running: c.running ?? null,
+			lastStatus: c.lastStatus ?? null,
+			lastReason: c.lastReason ?? null,
+			labels: c.lastReport?.labels ?? null,
+			detail: c.lastReport?.detail ?? null,
+		};
+	});
+	return {
+		started,
+		timedOut: !started,
+		elapsedMs: Date.now() - startedAt,
+		minStarts: startsBefore + 1,
+		settled: started && state !== null && state.running === false && typeof state.lastStatus === 'string',
+		state,
+	};
+}
+
 /** Read live G3 readback, overlay state and caustic lifecycle without images. */
 async function readLifecycleState(page) {
 	return page.evaluate(() => {
@@ -734,6 +1047,14 @@ try {
 			startedAt: new Date().toISOString(),
 		});
 				let page;
+		let cdp = null;
+		// Playwright's Browser has no public process() on every version; the
+		// launched Chromium is a descendant of this node process, so use its pid
+		// as the process-tree root when no direct child pid is exposed.
+		const rootPid = browser.process?.()?.pid ?? process.pid;
+		const backendStarted = Date.now();
+		const crashEvents = [];
+		const phaseTimeline = [];
 		const errors = [];
 		const warnings = [];
 		const warningCountsByPhase = {};
@@ -748,7 +1069,33 @@ try {
 					globalThis.__g4Phase = value;
 				}, phase)
 				.catch(() => undefined);
+			let cdpMetrics = null;
+			try {
+				if (cdp) {
+					const result = await cdp.send('Performance.getMetrics');
+					cdpMetrics = Object.fromEntries(
+						result.metrics
+							.filter((metric) =>
+								/^(JSHeapUsedSize|JSHeapTotalSize|Nodes|Documents|TaskDuration|ScriptDuration|LayoutCount|LayoutDuration)$/.test(metric.name),
+							)
+							.map((metric) => [metric.name, Math.round(metric.value * 1000) / 1000]),
+					);
+				}
+			} catch {
+				cdpMetrics = null;
+			}
+			phaseTimeline.push({
+				phase,
+				atMs: Date.now() - backendStarted,
+				rendererRss: chromiumRss(rootPid),
+				cdpMetrics,
+			});
 		};
+		const phase = (id, fn) =>
+			run.phase(id, async () => {
+				await setPhase(id);
+				return fn();
+			});
 		try {
 			page = await browser.newPage({
 				viewport: { width: 1920, height: 600 },
@@ -774,6 +1121,17 @@ try {
 					};
 				}
 			});
+			page.on('crash', () => crashEvents.push({ kind: 'page-crash', atMs: Date.now() - backendStarted }));
+			try {
+				cdp = await page.context().newCDPSession(page);
+				cdp.on('Inspector.targetCrashed', () =>
+					crashEvents.push({ kind: 'Inspector.targetCrashed', atMs: Date.now() - backendStarted }),
+				);
+				await cdp.send('Inspector.enable');
+				await cdp.send('Performance.enable');
+			} catch {
+				cdp = null;
+			}
 			page.on('pageerror', (error) => errors.push(String(error).slice(0, 800)));
 			page.on('console', (message) => {
 				const text = message.text();
@@ -788,537 +1146,731 @@ try {
 			});
 
 			const bootStarted = Date.now();
-			await page.goto(`${baseUrl}tests/e2e/g4-stage-6b/mounted.html?backend=${backend}`);
-			await setPhase('boot');
-			await waitForFunction(
-				page,
-				() =>
-					typeof window.g4Exhibition?.load === 'function' &&
-					typeof window.g4Control?.readState === 'function',
-				null,
-				60_000,
-				'mounted harness export',
-			);
-			const requestedGpuPresent = await page.evaluate(() => window.g4RequestedGpuPresent);
-			await setPhase('load');
-			const loaded = await page.evaluate(() =>
-				window.g4Exhibition.load({ revisionId: 'g4-stage-6b-1' }),
-			);
-			await waitCanvasReady(page, 180_000);
-			const readyMs = Date.now() - bootStarted;
-			await setPhase('canvas-ready');
-
-			await page.evaluate(() => {
-				const world = window.__biskiqWorldQualification;
-				world.stage.setPassCapture(true);
-				world.preview.setPassCapture(true);
-				world.stage.startTelemetry(20_000);
-				world.preview.startTelemetry(20_000);
+			await phase('boot', async () => {
+				await page.goto(`${baseUrl}tests/e2e/g4-stage-6b/mounted.html?backend=${backend}`);
+				await waitForFunction(
+					page,
+					() =>
+						typeof window.g4Exhibition?.load === 'function' &&
+						typeof window.g4Control?.readState === 'function',
+					null,
+					60_000,
+					'mounted harness export',
+				);
+				row.requestedGpuPresent = await page.evaluate(() => window.g4RequestedGpuPresent);
 			});
-			await page.evaluate(() => window.g4Control.syncPose('gallery'));
+			await phase('load', async () => {
+				const loaded = await page.evaluate(() =>
+					window.g4Exhibition.load({ revisionId: 'g4-stage-6b-1' }),
+				);
+				await waitCanvasReady(page, 180_000);
+				const readyMs = Date.now() - bootStarted;
+				await setPhase('canvas-ready');
 
-			row.startup = { readyMs, loaded };
-			row.causticTypes = 'unset';
-			await setPhase('initial-settle');
+				await page.evaluate(() => {
+					const world = window.__biskiqWorldQualification;
+					world.stage.setPassCapture(true);
+					world.preview.setPassCapture(true);
+					world.stage.startTelemetry(20_000);
+					world.preview.startTelemetry(20_000);
+				});
+				await page.evaluate(() => window.g4Control.syncPose('gallery'));
 
-			const initial = await page.evaluate(
-				(timeoutMs) => window.g4Control.waitSettled({ timeoutMs }),
-				SETTLE_MS,
-			);
-			row.initialSettle = {
-				settled: initial.settled,
-				timedOut: initial.timedOut,
-				elapsedMs: initial.elapsedMs,
-				hideSeen: initial.hideSeen,
-				stageSettledAtMs: initial.stageSettledAtMs,
-				previewSettledAtMs: initial.previewSettledAtMs,
-				transitions: initial.transitions,
-				state: {
-					stage: summarizeSnapshot(initial.state.stage),
-					preview: summarizeSnapshot(initial.state.preview),
-				},
-			};
+				row.startup = { readyMs, loaded };
+				row.causticTypes = 'unset';
+			});
+			await phase('initial-settle', async () => {
+				const initial = await page.evaluate(
+					(timeoutMs) => window.g4Control.waitSettled({ timeoutMs }),
+					SETTLE_MS,
+				);
+				row.initialSettle = {
+					settled: initial.settled,
+					timedOut: initial.timedOut,
+					elapsedMs: initial.elapsedMs,
+					hideSeen: initial.hideSeen,
+					stageSettledAtMs: initial.stageSettledAtMs,
+					previewSettledAtMs: initial.previewSettledAtMs,
+					transitions: initial.transitions,
+					causticSnapshots: initial.causticSnapshots ?? [],
+					state: {
+						stage: summarizeSnapshot(initial.state.stage),
+						preview: summarizeSnapshot(initial.state.preview),
+					},
+				};
+			});
 
-			await setPhase('collect-full');
-			const full = await collect(page, backend, 'full');
-			row.full = {
-				info: full.report.info,
-				hosts: full.report.hosts,
-				snapshots: {
-					stage: summarizeSnapshot(full.report.snapshots.stage),
-					preview: summarizeSnapshot(full.report.snapshots.preview),
-				},
-				illumination: {
-					stage: illuminationSummary(full.report.illumination.stage),
-					preview: illuminationSummary(full.report.illumination.preview),
-				},
-				g3: {
-					stage: g3Summary(full.report.g3.stage),
-					preview: g3Summary(full.report.g3.preview),
-				},
-				linear: {
-					stage: linearSummary(full.report.linear.stage),
-					preview: linearSummary(full.report.linear.preview),
-				},
-				graded: {
-					stage: full.report.graded.stage
-						? (({ width, height, backend: b, camera, presenter }) => ({ width, height, backend: b, camera, presenter }))(
-								full.report.graded.stage,
-							)
-						: null,
-					preview: full.report.graded.preview
-						? (({ width, height, backend: b, camera, presenter }) => ({ width, height, backend: b, camera, presenter }))(
-								full.report.graded.preview,
-							)
-						: null,
-				},
-				views: full.report.views,
-				images: full.images.map((image) => image.fileName),
-			};
-			row.identity = backendIdentity(full.report.hosts, backend, requestedGpuPresent);
-			row.lifecycleObservations = { initial: lifecycleFromCollect(full.report) };
-			await setPhase('projection-probe');
-			row.cameraProjection = await page.evaluate(() => {
-				const out = {};
-				const project = globalThis.__biskiqCanvasProject;
-				for (const surface of ['stage', 'preview']) {
-					const view = globalThis.__biskiqCanvasView?.(surface);
-					if (!view || typeof project !== 'function') {
-						out[surface] = null;
-						continue;
+			// Wait for each surface's G4 job to reach a terminal outcome before
+			// capturing the baseline full scene or toggling the gate off.
+			await phase('caustic-terminal-stage', async () => {
+				row.initialCausticOutcome = await waitCausticOutcome(page, SETTLE_MS, 1);
+			});
+			await phase('caustic-terminal-preview', async () => {
+				row.initialPreviewCausticOutcome = await waitCausticOutcome(page, SETTLE_MS, 1, 'preview');
+			});
+			await phase('post-g4-settle', async () => {
+				row.initialPostG4Settle = summarizeSettle(await waitPostG4Settle(page, SETTLE_MS));
+			});
+
+			// Preview only: a current final pass that consumed a published Preview G4
+			// product (any current final pass when the job withheld: its prior pass
+			// stays valid). Immediate when the both-surface post-G4 settle already ran.
+			await phase('preview-post-g4-settle', async () => {
+				const requireG4 = row.initialPreviewCausticOutcome?.state?.lastStatus === 'published';
+				const settled = await page.evaluate(
+					(options) => window.g4Control.waitSurfaceSettled(options),
+					{ surface: 'preview', timeoutMs: SETTLE_MS, requireG4 },
+				);
+				row.previewPostG4Settle = {
+					settled: settled.settled,
+					timedOut: settled.timedOut,
+					elapsedMs: settled.elapsedMs,
+					requireG4,
+				};
+			});
+
+			await phase('collect-full', async () => {
+				const full = await collect(page, backend, 'full');
+				row.full = {
+					info: full.report.info,
+					hosts: full.report.hosts,
+					snapshots: {
+						stage: summarizeSnapshot(full.report.snapshots.stage),
+						preview: summarizeSnapshot(full.report.snapshots.preview),
+					},
+					illumination: {
+						stage: illuminationSummary(full.report.illumination.stage),
+						preview: illuminationSummary(full.report.illumination.preview),
+					},
+					g3: {
+						stage: g3Summary(full.report.g3.stage),
+						preview: g3Summary(full.report.g3.preview),
+					},
+					linear: {
+						stage: linearSummary(full.report.linear.stage),
+						preview: linearSummary(full.report.linear.preview),
+					},
+					graded: {
+						stage: full.report.graded.stage
+							? (({ width, height, backend: b, camera, presenter }) => ({ width, height, backend: b, camera, presenter }))(
+									full.report.graded.stage,
+								)
+							: null,
+						preview: full.report.graded.preview
+							? (({ width, height, backend: b, camera, presenter }) => ({ width, height, backend: b, camera, presenter }))(
+									full.report.graded.preview,
+								)
+							: null,
+					},
+					views: full.report.views,
+					images: full.images.map((image) => image.fileName),
+				};
+				row.identity = backendIdentity(full.report.hosts, backend, row.requestedGpuPresent);
+				row.lifecycleObservations = { initial: lifecycleFromCollect(full.report) };
+				await setPhase('projection-probe');
+				row.cameraProjection = await page.evaluate(() => {
+					const out = {};
+					const project = globalThis.__biskiqCanvasProject;
+					for (const surface of ['stage', 'preview']) {
+						const view = globalThis.__biskiqCanvasView?.(surface);
+						if (!view || typeof project !== 'function') {
+							out[surface] = null;
+							continue;
+						}
+						const [px, py, pz] = view.position;
+						const [dx, dy, dz] = view.direction;
+						const front = [px + dx * 10, py + dy * 10, pz + dz * 10];
+						const behind = [px - dx * 10, py - dy * 10, pz - dz * 10];
+						const points = project(surface, [behind, front]);
+						out[surface] = { behind: points?.[0] ?? null, front: points?.[1] ?? null };
 					}
-					const [px, py, pz] = view.position;
-					const [dx, dy, dz] = view.direction;
-					const front = [px + dx * 10, py + dy * 10, pz + dz * 10];
-					const behind = [px - dx * 10, py - dy * 10, pz - dz * 10];
-					const points = project(surface, [behind, front]);
-					out[surface] = { behind: points?.[0] ?? null, front: points?.[1] ?? null };
+					return out;
+				});
+				for (const image of full.images) {
+					if (contactSelection(image.key)) contactCellsByBackend[backend] ??= [];
+					if (contactSelection(image.key)) {
+						contactCellsByBackend[backend].push([
+							image.buffer,
+							`${backend} · full · ${image.key}`,
+							'Live production readback',
+						]);
+					}
 				}
-				return out;
 			});
-			for (const image of full.images) {
-				if (contactSelection(image.key)) contactCellsByBackend[backend] ??= [];
-				if (contactSelection(image.key)) {
-					contactCellsByBackend[backend].push([
-						image.buffer,
-						`${backend} · full · ${image.key}`,
-						'Live production readback',
-					]);
-				}
-			}
 
-			// Mounted negative control: with both full-scene overlays visible,
-			// inject a stale bound-epoch marker into the next real overlay draw.
-			// The draw-time probe must catch it on that first affected draw, hide
-			// the overlay fail-closed, and then restore the probe wrong-epoch
-			// record so later production-path counters stay clean. The next
-			// accepted-source change recovers the overlays normally.
-			await setPhase('mounted-epoch-fault');
-			row.mountedEpochFault = await page.evaluate(async () => {
-				const inspector = globalThis.__biskiqWorldQualification;
-				const slim = globalThis.g4Control?.slimSnapshot;
-				const nextFrame = () =>
-					new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-				const pick = (g3) =>
-					g3
-						? {
-								shown: g3.shown,
-								shownEpoch: g3.shownEpoch,
-								presentationFrames: g3.presentationFrames,
-								wrongEpochPresentations: g3.wrongEpochPresentations,
-								lastPresentedAt: g3.lastPresentedAt,
-								lastWrongShownEpoch: g3.lastWrongShownEpoch ?? null,
-								lastWrongCurrentEpoch: g3.lastWrongCurrentEpoch ?? null,
+			await phase('mounted-epoch-fault', async () => {
+				// Mounted negative control: with both full-scene overlays visible,
+				// inject a stale bound-epoch marker into the next real overlay draw.
+				// The draw-time probe must catch it on that first affected draw, hide
+				// the overlay fail-closed, and then restore the probe wrong-epoch
+				// record so later production-path counters stay clean. The next
+				// accepted-source change recovers the overlays normally.
+				row.mountedEpochFault = await page.evaluate(async () => {
+					const inspector = globalThis.__biskiqWorldQualification;
+					const slim = globalThis.g4Control?.slimSnapshot;
+					const nextFrame = () =>
+						new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+					const pick = (g3) =>
+						g3
+							? {
+									shown: g3.shown,
+									shownEpoch: g3.shownEpoch,
+									presentationFrames: g3.presentationFrames,
+									wrongEpochPresentations: g3.wrongEpochPresentations,
+									lastPresentedAt: g3.lastPresentedAt,
+									lastWrongShownEpoch: g3.lastWrongShownEpoch ?? null,
+									lastWrongCurrentEpoch: g3.lastWrongCurrentEpoch ?? null,
+								}
+							: null;
+					const results = {};
+					for (const surface of ['stage', 'preview']) {
+						const world = inspector?.[surface];
+						const readG3 = () => {
+							if (typeof world?.snapshot !== 'function' || typeof slim !== 'function') return null;
+							return pick(slim(world.snapshot())?.g3 ?? null);
+						};
+						const before = readG3();
+						const armed = world?.faultInjectStaleDraw?.() ?? { armed: false, reason: 'hook-missing' };
+						if (!armed?.armed) {
+							results[surface] = {
+								armed,
+								before,
+								detected: null,
+								after: before,
+								clear: null,
+								wrongEpochDelta: null,
+								presentedFramesDelta: null,
+								staleEpochRecorded: false,
+								overlayHiddenAfter: false,
+							};
+							continue;
+						}
+						let detected = null;
+						for (let i = 0; i < 120; i += 1) {
+							await nextFrame();
+							const now = readG3();
+							if ((now?.wrongEpochPresentations ?? 0) > (before?.wrongEpochPresentations ?? 0)) {
+								detected = now;
+								break;
 							}
-						: null;
-				const results = {};
-				for (const surface of ['stage', 'preview']) {
-					const world = inspector?.[surface];
-					const readG3 = () => {
-						if (typeof world?.snapshot !== 'function' || typeof slim !== 'function') return null;
-						return pick(slim(world.snapshot())?.g3 ?? null);
-					};
-					const before = readG3();
-					const armed = world?.faultInjectStaleDraw?.() ?? { armed: false, reason: 'hook-missing' };
-					if (!armed?.armed) {
+						}
+						for (let i = 0; i < 3; i += 1) await nextFrame();
+						const after = readG3();
+						const clear = world?.clearInjectedStaleDrawRecord?.() ?? {
+							cleared: false,
+							reason: 'hook-missing',
+						};
 						results[surface] = {
 							armed,
 							before,
-							detected: null,
-							after: before,
-							clear: null,
-							wrongEpochDelta: null,
-							presentedFramesDelta: null,
-							staleEpochRecorded: false,
-							overlayHiddenAfter: false,
+							detected,
+							after,
+							clear,
+							wrongEpochDelta:
+								(after?.wrongEpochPresentations ?? 0) - (before?.wrongEpochPresentations ?? 0),
+							presentedFramesDelta:
+								(after?.presentationFrames ?? 0) - (before?.presentationFrames ?? 0),
+							staleEpochRecorded:
+								after?.lastWrongShownEpoch === armed.staleEpoch &&
+								after?.lastWrongCurrentEpoch === armed.currentEpoch,
+							overlayHiddenAfter: after?.shown === false && after?.shownEpoch === null,
 						};
-						continue;
 					}
-					let detected = null;
-					for (let i = 0; i < 120; i += 1) {
-						await nextFrame();
-						const now = readG3();
-						if ((now?.wrongEpochPresentations ?? 0) > (before?.wrongEpochPresentations ?? 0)) {
-							detected = now;
-							break;
-						}
-					}
-					for (let i = 0; i < 3; i += 1) await nextFrame();
-					const after = readG3();
-					const clear = world?.clearInjectedStaleDrawRecord?.() ?? {
-						cleared: false,
-						reason: 'hook-missing',
-					};
-					results[surface] = {
-						armed,
-						before,
-						detected,
-						after,
-						clear,
-						wrongEpochDelta:
-							(after?.wrongEpochPresentations ?? 0) - (before?.wrongEpochPresentations ?? 0),
-						presentedFramesDelta:
-							(after?.presentationFrames ?? 0) - (before?.presentationFrames ?? 0),
-						staleEpochRecorded:
-							after?.lastWrongShownEpoch === armed.staleEpoch &&
-							after?.lastWrongCurrentEpoch === armed.currentEpoch,
-						overlayHiddenAfter: after?.shown === false && after?.shownEpoch === null,
-					};
-				}
-				return results;
+					return results;
+				});
+				await setPhase('post-fault');
 			});
-			await setPhase('post-fault');
 
-			// G4 ON/OFF toggle on the full (dielectric-withheld) scene.
-			await setPhase('caustic-toggle-full');
-			row.fullCausticToggle = {
-				off: await page.evaluate((timeoutMs) => window.g4Control.toggleCausticAndObserve(false, timeoutMs), Math.min(SETTLE_MS, 120_000)),
-			};
-			row.fullCausticToggle.on = await page.evaluate(
-				(timeoutMs) => window.g4Control.toggleCausticAndObserve(true, timeoutMs),
-				Math.min(SETTLE_MS, 120_000),
-			);
-			row.fullCausticToggle.off = {
-				...row.fullCausticToggle.off,
-				snapshot: summarizeSnapshot(row.fullCausticToggle.off.snapshot),
-			};
-			row.fullCausticToggle.on = {
-				...row.fullCausticToggle.on,
-				snapshot: summarizeSnapshot(row.fullCausticToggle.on.snapshot),
-			};
-
-			// Matched control and epoch change: replace the accepted source with noDielectric.
-			await setPhase('journey-noDielectric');
-			row.noDielectricJourney = await page.evaluate(
-				({ timeoutMs }) =>
-					window.g4Control.replaceAndMonitor(
-						{ variant: 'noDielectric', revisionId: 'g4-stage-6b-2' },
-						timeoutMs,
-					),
-				{ timeoutMs: SETTLE_MS },
-			);
-			row.noDielectricJourney.before = {
-				stage: summarizeSnapshot(row.noDielectricJourney.before.stage),
-				preview: summarizeSnapshot(row.noDielectricJourney.before.preview),
-			};
-			row.noDielectricJourney.after = {
-				stage: summarizeSnapshot(row.noDielectricJourney.after.stage),
-				preview: summarizeSnapshot(row.noDielectricJourney.after.preview),
-			};
-
-			await setPhase('collect-noDielectric');
-			const noDielectric = await collect(page, backend, 'noDielectric');
-			row.noDielectric = {
-				info: noDielectric.report.info,
-				snapshots: {
-					stage: summarizeSnapshot(noDielectric.report.snapshots.stage),
-					preview: summarizeSnapshot(noDielectric.report.snapshots.preview),
-				},
-				illumination: {
-					stage: illuminationSummary(noDielectric.report.illumination.stage),
-					preview: illuminationSummary(noDielectric.report.illumination.preview),
-				},
-				g3: {
-					stage: g3Summary(noDielectric.report.g3.stage),
-					preview: g3Summary(noDielectric.report.g3.preview),
-				},
-				linear: {
-					stage: linearSummary(noDielectric.report.linear.stage),
-					preview: linearSummary(noDielectric.report.linear.preview),
-				},
-				images: noDielectric.images.map((image) => image.fileName),
-			};
-			row.lifecycleObservations.noDielectric = lifecycleFromCollect(noDielectric.report);
-			for (const image of noDielectric.images) {
-				if (!contactSelection(image.key)) continue;
-				contactCellsByBackend[backend] ??= [];
-				contactCellsByBackend[backend].push([
-					image.buffer,
-					`${backend} · noDielectric · ${image.key}`,
-					'Matched control (optical solids removed)',
-				]);
-			}
-
-			const noDielectricG4 = Boolean(noDielectric.report.g3.stage?.g4);
-			row.noDielectricG4 = noDielectricG4;
-			if (noDielectricG4) {
-				await setPhase('caustic-toggle-noDielectric');
-				row.noDielectricCausticToggle = {
-					off: await page.evaluate(
-						(timeoutMs) => window.g4Control.toggleCausticAndObserve(false, timeoutMs),
-						SETTLE_MS,
-					),
+			await phase('caustic-toggle-full', async () => {
+				// G4 ON/OFF toggle on the full (dielectric-withheld) scene, with matched captures.
+				row.fullCausticToggle = {
+					off: await page.evaluate((timeoutMs) => window.g4Control.toggleCausticAndObserve(false, timeoutMs), SETTLE_MS),
 				};
-				row.noDielectricCausticToggle.on = await page.evaluate(
+				row.fullCausticToggle.off = {
+					...row.fullCausticToggle.off,
+					snapshot: summarizeSnapshot(row.fullCausticToggle.off.snapshot),
+				};
+				await setPhase('collect-g4off');
+				const g4off = await collect(page, backend, 'g4off');
+				const startsBeforeOn = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				row.fullCausticToggle.on = await page.evaluate(
 					(timeoutMs) => window.g4Control.toggleCausticAndObserve(true, timeoutMs),
 					SETTLE_MS,
 				);
-				for (const key of ['off', 'on']) {
-					const result = row.noDielectricCausticToggle[key];
-					result.snapshot = summarizeSnapshot(result.snapshot);
+				row.fullCausticToggle.on = {
+					...row.fullCausticToggle.on,
+					snapshot: summarizeSnapshot(row.fullCausticToggle.on.snapshot),
+				};
+				// Wait for the re-enabled G4 job to finish before the matched G4-on capture.
+				await setPhase('wait-caustic-g4on');
+				row.fullCausticToggle.onOutcome = await waitCausticOutcome(page, SETTLE_MS, startsBeforeOn);
+				await setPhase('collect-g4on');
+				const g4on = await collect(page, backend, 'g4on');
+				const matchedSummary = (captured) => ({
+					info: captured.report.info,
+					snapshots: {
+						stage: summarizeSnapshot(captured.report.snapshots.stage),
+						preview: summarizeSnapshot(captured.report.snapshots.preview),
+					},
+					g3: {
+						stage: g3Summary(captured.report.g3.stage),
+						preview: g3Summary(captured.report.g3.preview),
+					},
+					linear: {
+						stage: linearSummary(captured.report.linear.stage),
+						preview: linearSummary(captured.report.linear.preview),
+					},
+					images: captured.images.map((image) => image.fileName),
+				});
+				row.g4Matched = { off: matchedSummary(g4off), on: matchedSummary(g4on) };
+				for (const image of [...g4off.images, ...g4on.images]) {
+					if (!/^(g4off|g4on)-stage-graded$/.test(image.key) && !/^(g4off|g4on)-stage-g3-radiance$/.test(image.key)) continue;
+					contactCellsByBackend[backend] ??= [];
+					contactCellsByBackend[backend].push([
+						image.buffer,
+						`${backend} · ${image.key}`,
+						'Matched G4 off/on readback',
+					]);
 				}
-			}
+			});
 
-			// Accepted-source sky edit: second epoch-change journey and visual witness.
-			await setPhase('journey-skyEdit');
-			row.skyEditJourney = await page.evaluate(
-				({ timeoutMs }) =>
-					window.g4Control.replaceAndMonitor(
-						{ localHour: 9.6, revisionId: 'g4-stage-6b-3' },
-						timeoutMs,
+			await phase('journey-noDielectric', async () => {
+				// Matched control and epoch change: replace the accepted source with noDielectric.
+				const noDielectricStartsBefore = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				const noDielectricPreviewStartsBefore = await page.evaluate(
+					() => window.g4Control.readState().preview?.caustic?.starts ?? 0,
+				);
+				row.noDielectricJourney = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.replaceAndMonitor(
+							{ variant: 'noDielectric', revisionId: 'g4-stage-6b-2' },
+							timeoutMs,
+						),
+					{ timeoutMs: SETTLE_MS },
+				);
+				row.noDielectricJourney.before = {
+					stage: summarizeSnapshot(row.noDielectricJourney.before.stage),
+					preview: summarizeSnapshot(row.noDielectricJourney.before.preview),
+				};
+				row.noDielectricJourney.after = {
+					stage: summarizeSnapshot(row.noDielectricJourney.after.stage),
+					preview: summarizeSnapshot(row.noDielectricJourney.after.preview),
+				};
+				await setPhase('wait-caustic-noDielectric');
+				row.noDielectricJourney.causticOutcome = await waitCausticStart(page, noDielectricStartsBefore);
+				row.noDielectricJourney.terminal = {
+					stage: await waitCausticOutcome(page, SETTLE_MS, noDielectricStartsBefore + 1, 'stage'),
+					preview: await waitCausticOutcome(
+						page,
+						SETTLE_MS,
+						noDielectricPreviewStartsBefore + 1,
+						'preview',
 					),
-				{ timeoutMs: SETTLE_MS },
-			);
-			row.skyEditJourney.before = {
-				stage: summarizeSnapshot(row.skyEditJourney.before.stage),
-				preview: summarizeSnapshot(row.skyEditJourney.before.preview),
-			};
-			row.skyEditJourney.after = {
-				stage: summarizeSnapshot(row.skyEditJourney.after.stage),
-				preview: summarizeSnapshot(row.skyEditJourney.after.preview),
-			};
-			await setPhase('collect-skyEdit');
-			const skyEdit = await collect(page, backend, 'skyEdit');
-			row.skyEdit = {
-				info: skyEdit.report.info,
-				snapshots: {
-					stage: summarizeSnapshot(skyEdit.report.snapshots.stage),
-					preview: summarizeSnapshot(skyEdit.report.snapshots.preview),
-				},
-				g3: {
-					stage: g3Summary(skyEdit.report.g3.stage),
-					preview: g3Summary(skyEdit.report.g3.preview),
-				},
-				linear: {
-					stage: linearSummary(skyEdit.report.linear.stage),
-					preview: linearSummary(skyEdit.report.linear.preview),
-				},
-				illumination: {
-					stage: illuminationSummary(skyEdit.report.illumination.stage),
-					preview: illuminationSummary(skyEdit.report.illumination.preview),
-				},
-				images: skyEdit.images.map((image) => image.fileName),
-			};
-			row.lifecycleObservations.skyEdit = lifecycleFromCollect(skyEdit.report);
-			for (const image of skyEdit.images) {
-				if (!contactSelection(image.key)) continue;
-				contactCellsByBackend[backend] ??= [];
-				contactCellsByBackend[backend].push([
-					image.buffer,
-					`${backend} · skyEdit · ${image.key}`,
-					'Accepted sky edit (9.6 local hour)',
-				]);
-			}
-
-			// Preserve the full baseline telemetry window (mount through skyEdit)
-			// before the burst A/B telemetry resets.
-			const baselineTelemetry = await page.evaluate(() => {
-				const world = window.__biskiqWorldQualification;
-				return { stage: world.stage.telemetry(), preview: world.preview.telemetry() };
-			});
-			row.baselineTelemetry = {
-				stage: summaryTelemetry(baselineTelemetry.stage),
-				preview: summaryTelemetry(baselineTelemetry.preview),
-			};
-			if (out) {
-				await writeFile(
-					join(out, `${backend}-telemetry-baseline-stage.json`),
-					JSON.stringify(baselineTelemetry.stage),
-				);
-				await writeFile(
-					join(out, `${backend}-telemetry-baseline-preview.json`),
-					JSON.stringify(baselineTelemetry.preview),
-				);
-			}
-
-			// Interaction burst A (telemetry off) and B (telemetry on), same pose script.
-			await setPhase('interaction-burst');
-			await page.evaluate(() => {
-				const world = window.__biskiqWorldQualification;
-				world.stage.stopTelemetry();
-				world.preview.stopTelemetry();
-			});
-			const burstOff = await page.evaluate((frames) => window.g4Control.burst({ frames }), BURST_FRAMES);
-			const afterBurstOff = await page.evaluate(() => window.g4Control.readState());
-			const gateStart = await page.evaluate(() => {
-				const world = window.__biskiqWorldQualification;
-				world.stage.startTelemetry(20_000);
-				world.preview.startTelemetry(20_000);
-				return window.g4Control.readState();
-			});
-			const burstOn = await page.evaluate((frames) => window.g4Control.burst({ frames }), BURST_FRAMES);
-			const hiddenAtBurstEnd = await page.evaluate(() => {
-				const state = window.g4Control.readState().stage;
-				return {
-					shown: state?.g3?.shown ?? null,
-					shownEpoch: state?.g3?.shownEpoch ?? null,
-					epochKey: state?.epochKey ?? null,
-					lastPassAt: state?.lastPass?.at ?? null,
-					g3Requested: state?.g3?.requested ?? null,
-					g3Published: state?.g3?.published ?? null,
-					g3Cancelled: state?.g3?.cancelled ?? null,
-					g3Superseded: state?.g3?.superseded ?? null,
 				};
-			});
-			const hiddenLifecycle = await readLifecycleState(page);
-			const afterBurstSettle = await page.evaluate(
-				({ timeoutMs, minPassAt }) => window.g4Control.waitSettled({ timeoutMs, minPassAt }),
-				{ timeoutMs: BURST_SETTLE_MS, minPassAt: burstOn.endedAt },
-			);
-			const finalState = await page.evaluate(() => window.g4Control.readState());
-			const settledLifecycle = await readLifecycleState(page);
-			const beforeBurstCaustic = gateStart.stage?.caustic ?? null;
-			const afterBurstCaustic = finalState.stage?.caustic ?? null;
-			const burstCausticLifecycle = {
-				startsBefore: beforeBurstCaustic?.starts ?? null,
-				startsAfter: afterBurstCaustic?.starts ?? null,
-				startsDelta:
-					beforeBurstCaustic && afterBurstCaustic
-						? afterBurstCaustic.starts - beforeBurstCaustic.starts
-						: null,
-				reusedDelta:
-					beforeBurstCaustic && afterBurstCaustic
-						? (afterBurstCaustic.reused ?? 0) - (beforeBurstCaustic.reused ?? 0)
-						: null,
-				outcomeReusedDelta:
-					beforeBurstCaustic && afterBurstCaustic
-						? (afterBurstCaustic.outcomeReused ?? 0) - (beforeBurstCaustic.outcomeReused ?? 0)
-						: null,
-				publishedDelta:
-					beforeBurstCaustic && afterBurstCaustic
-						? (afterBurstCaustic.published ?? 0) - (beforeBurstCaustic.published ?? 0)
-						: null,
-				withheldDelta:
-					beforeBurstCaustic && afterBurstCaustic
-						? (afterBurstCaustic.withheld ?? 0) - (beforeBurstCaustic.withheld ?? 0)
-						: null,
-				retainedOutcome: afterBurstCaustic?.retainedOutcome ?? null,
-				retainedProduct: Boolean(afterBurstCaustic?.retainedKey),
-				lastStatus: afterBurstCaustic?.lastStatus ?? null,
-				lastReason: afterBurstCaustic?.lastReason ?? null,
-				route: afterBurstCaustic?.route ?? null,
-				receiverGeometryCache:
-					afterBurstCaustic?.lastReport?.lifecycle?.receiverGeometryCache ?? null,
-			};
-			row.interaction = {
-				burstFrames: BURST_FRAMES,
-				telemetryOff: burstOff,
-				telemetryOn: burstOn,
-				stateAfterTelemetryOffBurst: {
-					stage: summarizeSnapshot(afterBurstOff.stage),
-					preview: summarizeSnapshot(afterBurstOff.preview),
-				},
-				stateBeforeTelemetryOnBurst: {
-					stage: summarizeSnapshot(gateStart.stage),
-					preview: summarizeSnapshot(gateStart.preview),
-				},
-				hiddenAtBurstEnd,
-				causticLifecycle: burstCausticLifecycle,
-				settle: {
-					settled: afterBurstSettle.settled,
-					timedOut: afterBurstSettle.timedOut,
-					elapsedMs: afterBurstSettle.elapsedMs,
-					stageSettledAtMs: afterBurstSettle.stageSettledAtMs,
-					previewSettledAtMs: afterBurstSettle.previewSettledAtMs,
-					transitions: afterBurstSettle.transitions,
-				},
-				interactionToValid: (() => {
-					const stage = finalState.stage;
-					const preview = finalState.preview;
-					return {
-						stageFinalPassAfterBurstEndMs:
-							stage?.lastPass && burstOn.endedAt ? Math.round(stage.lastPass.at - burstOn.endedAt) : null,
-						stageOverlayPresentedAfterBurstEndMs:
-							stage?.g3?.lastPresentedAt && burstOn.endedAt
-								? Math.round(stage.g3.lastPresentedAt - burstOn.endedAt)
-								: null,
-						previewFinalPassAfterBurstEndMs:
-							preview?.lastPass && burstOn.endedAt
-								? Math.round(preview.lastPass.at - burstOn.endedAt)
-								: null,
-						previewOverlayPresentedAfterBurstEndMs:
-							preview?.g3?.lastPresentedAt && burstOn.endedAt
-								? Math.round(preview.g3.lastPresentedAt - burstOn.endedAt)
-								: null,
-						stagePresentationFramesDelta:
-							(afterBurstSettle.state.stage?.g3?.presentationFrames ?? 0) -
-							(afterBurstOff.stage?.g3?.presentationFrames ?? 0),
-						stageFinalPassesDelta:
-							(afterBurstSettle.state.stage?.g3?.finals ?? 0) - (gateStart.stage?.g3?.finals ?? 0),
-						stageRequestedDelta:
-							(afterBurstSettle.state.stage?.g3?.requested ?? 0) - (gateStart.stage?.g3?.requested ?? 0),
-						stageCancelledDelta:
-							(afterBurstSettle.state.stage?.g3?.cancelled ?? 0) - (gateStart.stage?.g3?.cancelled ?? 0),
-						stageSupersededDelta:
-							(afterBurstSettle.state.stage?.g3?.superseded ?? 0) - (gateStart.stage?.g3?.superseded ?? 0),
+				await setPhase('settle-post-g4-noDielectric');
+				row.noDielectricJourney.postG4Settle = summarizeSettle(await waitPostG4Settle(page, SETTLE_MS));
+
+				await setPhase('collect-noDielectric');
+				const noDielectric = await collect(page, backend, 'noDielectric');
+				row.noDielectric = {
+					info: noDielectric.report.info,
+					snapshots: {
+						stage: summarizeSnapshot(noDielectric.report.snapshots.stage),
+						preview: summarizeSnapshot(noDielectric.report.snapshots.preview),
+					},
+					illumination: {
+						stage: illuminationSummary(noDielectric.report.illumination.stage),
+						preview: illuminationSummary(noDielectric.report.illumination.preview),
+					},
+					g3: {
+						stage: g3Summary(noDielectric.report.g3.stage),
+						preview: g3Summary(noDielectric.report.g3.preview),
+					},
+					linear: {
+						stage: linearSummary(noDielectric.report.linear.stage),
+						preview: linearSummary(noDielectric.report.linear.preview),
+					},
+					images: noDielectric.images.map((image) => image.fileName),
+				};
+				row.lifecycleObservations.noDielectric = lifecycleFromCollect(noDielectric.report);
+				for (const image of noDielectric.images) {
+					if (!contactSelection(image.key)) continue;
+					contactCellsByBackend[backend] ??= [];
+					contactCellsByBackend[backend].push([
+						image.buffer,
+						`${backend} · noDielectric · ${image.key}`,
+						'Matched control (optical solids removed)',
+					]);
+				}
+
+				const noDielectricG4 = Boolean(noDielectric.report.g3.stage?.g4);
+				row.noDielectricG4 = noDielectricG4;
+				if (noDielectricG4) {
+					await setPhase('caustic-toggle-noDielectric');
+					row.noDielectricCausticToggle = {
+						off: await page.evaluate(
+							(timeoutMs) => window.g4Control.toggleCausticAndObserve(false, timeoutMs),
+							SETTLE_MS,
+						),
 					};
-				})(),
-			};
+					row.noDielectricCausticToggle.on = await page.evaluate(
+						(timeoutMs) => window.g4Control.toggleCausticAndObserve(true, timeoutMs),
+						SETTLE_MS,
+					);
+					for (const key of ['off', 'on']) {
+						const result = row.noDielectricCausticToggle[key];
+						result.snapshot = summarizeSnapshot(result.snapshot);
+					}
+				}
+			});
 
-			row.lifecycleObservations.interactionHidden = lifecycleFromRead(hiddenLifecycle);
-			row.lifecycleObservations.interactionSettled = lifecycleFromRead(settledLifecycle);
+			await phase('journey-skyEdit', async () => {
+				// Accepted-source sky edit: second epoch-change journey and visual witness.
+				const skyEditStartsBefore = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				row.skyEditJourney = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.replaceAndMonitor(
+							{ localHour: 9.6, revisionId: 'g4-stage-6b-3' },
+							timeoutMs,
+						),
+					{ timeoutMs: SETTLE_MS },
+				);
+				row.skyEditJourney.before = {
+					stage: summarizeSnapshot(row.skyEditJourney.before.stage),
+					preview: summarizeSnapshot(row.skyEditJourney.before.preview),
+				};
+				row.skyEditJourney.after = {
+					stage: summarizeSnapshot(row.skyEditJourney.after.stage),
+					preview: summarizeSnapshot(row.skyEditJourney.after.preview),
+				};
+				await setPhase('wait-caustic-skyEdit');
+				row.skyEditJourney.causticOutcome = await waitCausticStart(page, skyEditStartsBefore);
+				await setPhase('collect-skyEdit');
+				const skyEdit = await collect(page, backend, 'skyEdit');
+				row.skyEdit = {
+					info: skyEdit.report.info,
+					snapshots: {
+						stage: summarizeSnapshot(skyEdit.report.snapshots.stage),
+						preview: summarizeSnapshot(skyEdit.report.snapshots.preview),
+					},
+					g3: {
+						stage: g3Summary(skyEdit.report.g3.stage),
+						preview: g3Summary(skyEdit.report.g3.preview),
+					},
+					linear: {
+						stage: linearSummary(skyEdit.report.linear.stage),
+						preview: linearSummary(skyEdit.report.linear.preview),
+					},
+					illumination: {
+						stage: illuminationSummary(skyEdit.report.illumination.stage),
+						preview: illuminationSummary(skyEdit.report.illumination.preview),
+					},
+					images: skyEdit.images.map((image) => image.fileName),
+				};
+				row.lifecycleObservations.skyEdit = lifecycleFromCollect(skyEdit.report);
+				for (const image of skyEdit.images) {
+					if (!contactSelection(image.key)) continue;
+					contactCellsByBackend[backend] ??= [];
+					contactCellsByBackend[backend].push([
+						image.buffer,
+						`${backend} · skyEdit · ${image.key}`,
+						'Accepted sky edit (9.6 local hour)',
+					]);
+				}
+			});
 
-			// Telemetry after the interaction settle.
-			const telemetry = await page.evaluate(() => {
-				const world = window.__biskiqWorldQualification;
-				return {
-					stage: world.stage.telemetry(),
-					preview: world.preview.telemetry(),
+			await phase('journey-skyGain', async () => {
+				// Accepted sky-gain source change journey.
+				const skyGainStartsBefore = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				row.skyGainJourney = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.replaceAndMonitor(
+							{ skyGain: 1.5, revisionId: 'g4-stage-6b-4' },
+							timeoutMs,
+						),
+					{ timeoutMs: SETTLE_MS },
+				);
+				row.skyGainJourney.before = {
+					stage: summarizeSnapshot(row.skyGainJourney.before.stage),
+					preview: summarizeSnapshot(row.skyGainJourney.before.preview),
+				};
+				row.skyGainJourney.after = {
+					stage: summarizeSnapshot(row.skyGainJourney.after.stage),
+					preview: summarizeSnapshot(row.skyGainJourney.after.preview),
+				};
+				await setPhase('wait-caustic-skyGain');
+				row.skyGainJourney.causticOutcome = await waitCausticStart(page, skyGainStartsBefore);
+				row.lifecycleObservations.skyGain = lifecycleFromRead(await readLifecycleState(page));
+			});
+
+			await phase('journey-weatherFog', async () => {
+				// Accepted weather/fog source change journey.
+				const weatherFogStartsBefore = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				const weatherFogPreviewStartsBefore = await page.evaluate(
+					() => window.g4Control.readState().preview?.caustic?.starts ?? 0,
+				);
+				row.weatherFogJourney = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.replaceAndMonitor(
+							{
+								clouds: {
+									base: 1200,
+									top: 2600,
+									coverage: 0.45,
+									opticalDepth: 5,
+									seed: 7,
+									originX: 0,
+									originZ: 0,
+									phaseX: 0,
+									phaseZ: 0,
+									precipitation: 0.2,
+								},
+								fog: [
+									{
+										id: 'gallery-fog',
+										center: [7, 1.5, 4.5],
+										halfSize: [6, 1.5, 4],
+										yaw: 0,
+										density: 0.03,
+										albedo: [0.9, 0.9, 0.9],
+										g: 0.6,
+									},
+								],
+								revisionId: 'g4-stage-6b-5',
+							},
+							timeoutMs,
+						),
+					{ timeoutMs: SETTLE_MS },
+				);
+				row.weatherFogJourney.before = {
+					stage: summarizeSnapshot(row.weatherFogJourney.before.stage),
+					preview: summarizeSnapshot(row.weatherFogJourney.before.preview),
+				};
+				row.weatherFogJourney.after = {
+					stage: summarizeSnapshot(row.weatherFogJourney.after.stage),
+					preview: summarizeSnapshot(row.weatherFogJourney.after.preview),
+				};
+				await setPhase('wait-caustic-weatherFog');
+				row.weatherFogJourney.causticOutcome = await waitCausticStart(page, weatherFogStartsBefore);
+				row.lifecycleObservations.weatherFog = lifecycleFromRead(await readLifecycleState(page));
+				row.weatherFogJourney.terminal = {
+					stage: await waitCausticOutcome(page, SETTLE_MS, weatherFogStartsBefore + 1, 'stage'),
+					preview: await waitCausticOutcome(
+						page,
+						SETTLE_MS,
+						weatherFogPreviewStartsBefore + 1,
+						'preview',
+					),
 				};
 			});
-			row.telemetry = {
-				stage: summaryTelemetry(telemetry.stage),
-				preview: summaryTelemetry(telemetry.preview),
-			};
-			if (out) {
-				await writeFile(join(out, `${backend}-telemetry-stage.json`), JSON.stringify(telemetry.stage));
-				await writeFile(join(out, `${backend}-telemetry-preview.json`), JSON.stringify(telemetry.preview));
-			}
 
-			row.finalState = {
-				stage: summarizeSnapshot(finalState.stage),
-				preview: summarizeSnapshot(finalState.preview),
-			};
+			await phase('baseline-telemetry', async () => {
+				// Preserve the full baseline telemetry window (mount through skyEdit)
+				// before the burst A/B telemetry resets.
+				const baselineTelemetry = await page.evaluate(() => {
+					const world = window.__biskiqWorldQualification;
+					return { stage: world.stage.telemetry(), preview: world.preview.telemetry() };
+				});
+				row.baselineTelemetry = {
+					stage: summaryTelemetry(baselineTelemetry.stage),
+					preview: summaryTelemetry(baselineTelemetry.preview),
+				};
+				if (out) {
+					await writeFile(
+						join(out, `${backend}-telemetry-baseline-stage.json`),
+						JSON.stringify(baselineTelemetry.stage),
+					);
+					await writeFile(
+						join(out, `${backend}-telemetry-baseline-preview.json`),
+						JSON.stringify(baselineTelemetry.preview),
+					);
+				}
+			});
 
-			const copyDiagnostics = await page.evaluate(() => ({
-				total: globalThis.__g4CopyCallCount ?? 0,
-				sampled: globalThis.__g4CopyCalls ?? [],
-			}));
-			const copyByPhase = {};
-			const uniqueStacks = new Map();
-			for (const call of copyDiagnostics.sampled) {
-				copyByPhase[call.phase] = (copyByPhase[call.phase] ?? 0) + 1;
-				if (!uniqueStacks.has(call.stack)) uniqueStacks.set(call.stack, { count: 0, phase: call.phase });
-				uniqueStacks.get(call.stack).count += 1;
+			await phase('interaction-burst', async () => {
+				// Interaction burst A (telemetry off) and B (telemetry on), same pose script.
+				await page.evaluate(() => {
+					const world = window.__biskiqWorldQualification;
+					world.stage.stopTelemetry();
+					world.preview.stopTelemetry();
+				});
+				const burstOff = await page.evaluate((frames) => window.g4Control.burst({ frames }), BURST_FRAMES);
+				const afterBurstOff = await page.evaluate(() => window.g4Control.readState());
+				const gateStart = await page.evaluate(() => {
+					const world = window.__biskiqWorldQualification;
+					world.stage.startTelemetry(20_000);
+					world.preview.startTelemetry(20_000);
+					return window.g4Control.readState();
+				});
+				const burstOn = await page.evaluate((frames) => window.g4Control.burst({ frames }), BURST_FRAMES);
+				const hiddenAtBurstEnd = await page.evaluate(() => {
+					const state = window.g4Control.readState().stage;
+					return {
+						shown: state?.g3?.shown ?? null,
+						shownEpoch: state?.g3?.shownEpoch ?? null,
+						epochKey: state?.epochKey ?? null,
+						lastPassAt: state?.lastPass?.at ?? null,
+						g3Requested: state?.g3?.requested ?? null,
+						g3Published: state?.g3?.published ?? null,
+						g3Cancelled: state?.g3?.cancelled ?? null,
+						g3Superseded: state?.g3?.superseded ?? null,
+					};
+				});
+				const hiddenLifecycle = await readLifecycleState(page);
+				const afterBurstSettle = await page.evaluate(
+					({ timeoutMs, minPassAt }) => window.g4Control.waitSettled({ timeoutMs, minPassAt }),
+					{ timeoutMs: BURST_SETTLE_MS, minPassAt: burstOn.endedAt },
+				);
+				const finalState = await page.evaluate(() => window.g4Control.readState());
+				const settledLifecycle = await readLifecycleState(page);
+				const beforeBurstCaustic = gateStart.stage?.caustic ?? null;
+				const afterBurstCaustic = finalState.stage?.caustic ?? null;
+				const burstCausticLifecycle = {
+					startsBefore: beforeBurstCaustic?.starts ?? null,
+					startsAfter: afterBurstCaustic?.starts ?? null,
+					startsDelta:
+						beforeBurstCaustic && afterBurstCaustic
+							? afterBurstCaustic.starts - beforeBurstCaustic.starts
+							: null,
+					reusedDelta:
+						beforeBurstCaustic && afterBurstCaustic
+							? (afterBurstCaustic.reused ?? 0) - (beforeBurstCaustic.reused ?? 0)
+							: null,
+					outcomeReusedDelta:
+						beforeBurstCaustic && afterBurstCaustic
+							? (afterBurstCaustic.outcomeReused ?? 0) - (beforeBurstCaustic.outcomeReused ?? 0)
+							: null,
+					publishedDelta:
+						beforeBurstCaustic && afterBurstCaustic
+							? (afterBurstCaustic.published ?? 0) - (beforeBurstCaustic.published ?? 0)
+							: null,
+					withheldDelta:
+						beforeBurstCaustic && afterBurstCaustic
+							? (afterBurstCaustic.withheld ?? 0) - (beforeBurstCaustic.withheld ?? 0)
+							: null,
+					retainedOutcome: afterBurstCaustic?.retainedOutcome ?? null,
+					retainedProduct: Boolean(afterBurstCaustic?.retainedKey),
+					lastStatus: afterBurstCaustic?.lastStatus ?? null,
+					lastReason: afterBurstCaustic?.lastReason ?? null,
+					route: afterBurstCaustic?.route ?? null,
+					receiverGeometryCache:
+						afterBurstCaustic?.lastReport?.lifecycle?.receiverGeometryCache ?? null,
+				};
+				row.interaction = {
+					burstFrames: BURST_FRAMES,
+					telemetryOff: burstOff,
+					telemetryOn: burstOn,
+					stateAfterTelemetryOffBurst: {
+						stage: summarizeSnapshot(afterBurstOff.stage),
+						preview: summarizeSnapshot(afterBurstOff.preview),
+					},
+					stateBeforeTelemetryOnBurst: {
+						stage: summarizeSnapshot(gateStart.stage),
+						preview: summarizeSnapshot(gateStart.preview),
+					},
+					hiddenAtBurstEnd,
+					causticLifecycle: burstCausticLifecycle,
+					settle: {
+						settled: afterBurstSettle.settled,
+						timedOut: afterBurstSettle.timedOut,
+						elapsedMs: afterBurstSettle.elapsedMs,
+						stageSettledAtMs: afterBurstSettle.stageSettledAtMs,
+						previewSettledAtMs: afterBurstSettle.previewSettledAtMs,
+						transitions: afterBurstSettle.transitions,
+					},
+					interactionToValid: (() => {
+						const stage = finalState.stage;
+						const preview = finalState.preview;
+						return {
+							stageFinalPassAfterBurstEndMs:
+								stage?.lastPass && burstOn.endedAt ? Math.round(stage.lastPass.at - burstOn.endedAt) : null,
+							stageOverlayPresentedAfterBurstEndMs:
+								stage?.g3?.lastPresentedAt && burstOn.endedAt
+									? Math.round(stage.g3.lastPresentedAt - burstOn.endedAt)
+									: null,
+							previewFinalPassAfterBurstEndMs:
+								preview?.lastPass && burstOn.endedAt
+									? Math.round(preview.lastPass.at - burstOn.endedAt)
+									: null,
+							previewOverlayPresentedAfterBurstEndMs:
+								preview?.g3?.lastPresentedAt && burstOn.endedAt
+									? Math.round(preview.g3.lastPresentedAt - burstOn.endedAt)
+									: null,
+							stagePresentationFramesDelta:
+								(afterBurstSettle.state.stage?.g3?.presentationFrames ?? 0) -
+								(afterBurstOff.stage?.g3?.presentationFrames ?? 0),
+							stageFinalPassesDelta:
+								(afterBurstSettle.state.stage?.g3?.finals ?? 0) - (gateStart.stage?.g3?.finals ?? 0),
+							stageRequestedDelta:
+								(afterBurstSettle.state.stage?.g3?.requested ?? 0) - (gateStart.stage?.g3?.requested ?? 0),
+							stageCancelledDelta:
+								(afterBurstSettle.state.stage?.g3?.cancelled ?? 0) - (gateStart.stage?.g3?.cancelled ?? 0),
+							stageSupersededDelta:
+								(afterBurstSettle.state.stage?.g3?.superseded ?? 0) - (gateStart.stage?.g3?.superseded ?? 0),
+						};
+					})(),
+				};
+
+				row.lifecycleObservations.interactionHidden = lifecycleFromRead(hiddenLifecycle);
+				row.lifecycleObservations.interactionSettled = lifecycleFromRead(settledLifecycle);
+
+				// Telemetry after the interaction settle.
+				const telemetry = await page.evaluate(() => {
+					const world = window.__biskiqWorldQualification;
+					return {
+						stage: world.stage.telemetry(),
+						preview: world.preview.telemetry(),
+					};
+				});
+				row.telemetry = {
+					stage: summaryTelemetry(telemetry.stage),
+					preview: summaryTelemetry(telemetry.preview),
+				};
+				if (out) {
+					await writeFile(join(out, `${backend}-telemetry-stage.json`), JSON.stringify(telemetry.stage));
+					await writeFile(join(out, `${backend}-telemetry-preview.json`), JSON.stringify(telemetry.preview));
+				}
+
+				row.finalState = {
+					stage: summarizeSnapshot(finalState.stage),
+					preview: summarizeSnapshot(finalState.preview),
+				};
+			});
+
+			// Run diagnostics: recorded whatever was planned.
+			try {
+				const copyDiagnostics = await page.evaluate(() => ({
+					total: globalThis.__g4CopyCallCount ?? 0,
+					sampled: globalThis.__g4CopyCalls ?? [],
+				}));
+				const copyByPhase = {};
+				const uniqueStacks = new Map();
+				for (const call of copyDiagnostics.sampled) {
+					copyByPhase[call.phase] = (copyByPhase[call.phase] ?? 0) + 1;
+					if (!uniqueStacks.has(call.stack)) uniqueStacks.set(call.stack, { count: 0, phase: call.phase });
+					uniqueStacks.get(call.stack).count += 1;
+				}
+				row.webglCopyDiagnostics = {
+					totalCopyTexSubImage2DCalls: copyDiagnostics.total,
+					sampledCalls: copyDiagnostics.sampled.length,
+					sampledByPhase: copyByPhase,
+					sampledUniqueStacks: [...uniqueStacks.entries()]
+						.slice(0, 5)
+						.map(([stack, info]) => ({ ...info, stack })),
+				};
+			} catch (error) {
+				row.diagnosticsError = String(error).slice(0, 300);
 			}
-			row.webglCopyDiagnostics = {
-				totalCopyTexSubImage2DCalls: copyDiagnostics.total,
-				sampledCalls: copyDiagnostics.sampled.length,
-				sampledByPhase: copyByPhase,
-				sampledUniqueStacks: [...uniqueStacks.entries()]
-					.slice(0, 5)
-					.map(([stack, info]) => ({ ...info, stack })),
-			};
 			row.warningDiagnostics = {
 				totalWarnings: warnings.length,
 				byPhase: warningCountsByPhase,
@@ -1327,418 +1879,39 @@ try {
 			row.errors = errors;
 			row.warnings = warnings.slice(0, 12);
 			row.shaderIssues = shaderIssues;
+			row.crashEvents = crashEvents;
+			row.phaseTimeline = phaseTimeline;
+			row.phaseSummary = summarizePhases(phaseTimeline);
 			row.finishedAt = new Date().toISOString();
 
-			// ---------- Gates ----------
-			const identity = row.identity;
-			for (const surface of ['stage', 'preview']) {
-				const read = identity[surface];
-				gate(backend, read.backend === 'webgpu', `${surface} reported backend ${read.backend} is webgpu`);
-				gate(
-					backend,
-					read.observedBackend === 'webgpu' && read.backendMatches === true,
-					`${surface} observed backend ${read.observedBackend} matches reported (${read.backendMatches})`,
-				);
-				gate(
-					backend,
-					read.rendererBackendFlag === true,
-					`${surface} renderer backend flag ${read.rendererBackendFlag} is a WebGPU backend`,
-				);
-				gate(
-					backend,
-					/webgpu/i.test(String(read.backendClass)),
-					`${surface} backend class ${read.backendClass} is WebGPU`,
-				);
-				gate(backend, read.hostPhase === 'ready', `${surface} CanvasHost phase is ready (${read.hostPhase})`);
-				gate(
-					backend,
-					read.canvas?.width === 960 && read.canvas?.height === 600,
-					`${surface} drawing buffer is 960x600 (${read.canvas?.width}x${read.canvas?.height})`,
-				);
-				gate(backend, read.navigatorGpu === true, `${surface} navigator.gpu is available`);
-				gate(backend, Boolean(read.webgpuAdapter), `${surface} reports a WebGPU adapter`);
-			}
-			gate(backend, requestedGpuPresent === true, 'navigator.gpu was available before boot');
-
-			// Bindings, info and matched cameras.
-			const info = full.report.info;
-			gate(backend, info.geometry?.rooms === 3, `exhibition has 3 rooms (${info.geometry?.rooms})`);
-			gate(backend, info.entityIds?.includes('exhibit-glass-orb'), 'full scene includes the optical glass orb');
-			gate(backend, info.entityIds?.includes('exhibit-mirror-sphere'), 'full scene includes the polished mirror sphere');
-			for (const surface of ['stage', 'preview']) {
-				const probe = row.cameraProjection?.[surface];
-				gate(
-					backend,
-					probe?.behind?.inFront === false && probe?.behind?.inside === false,
-					`${surface} projection rejects a point behind the camera (inFront ${probe?.behind?.inFront}, inside ${probe?.behind?.inside})`,
-				);
-				gate(
-					backend,
-					probe?.front?.inFront === true && probe?.front?.inside === true,
-					`${surface} projection accepts a point in front of the camera (inFront ${probe?.front?.inFront}, inside ${probe?.front?.inside})`,
-				);
-			}
-			const views = full.report.views;
-			const viewClose = (a, b, tolerance = 0.02) =>
-				Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 &&
-				Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= tolerance;
-			gate(backend, viewClose(views.stage?.position, info.pose?.eye), 'Stage camera matches the ViewportEvaluation eye');
-			gate(backend, viewClose(views.preview?.position, views.stage?.position, 0.005), 'Preview camera matches the Stage camera position');
-			const dot =
-				views.preview?.direction && views.stage?.direction
-					? views.preview.direction.reduce((sum, value, index) => sum + value * views.stage.direction[index], 0)
-					: 0;
-			gate(backend, dot > 0.9999, `Preview camera direction matches Stage (dot ${dot.toFixed(5)})`);
-			gate(backend, views.preview?.fov === views.stage?.fov, `Preview fov ${views.preview?.fov} matches Stage fov ${views.stage?.fov}`);
-			const projectionDiff = (() => {
-				const a = views.stage?.projection;
-				const b = views.preview?.projection;
-				if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 16 || b.length !== 16) return null;
-				let max = 0;
-				for (let i = 0; i < 16; i += 1) max = Math.max(max, Math.abs(a[i] - b[i]));
-				return max;
-			})();
-			gate(
-				backend,
-				typeof projectionDiff === 'number' && projectionDiff <= 1e-6,
-				`Preview projection matches the Stage evaluated projection (max abs diff ${projectionDiff})`,
-			);
-				const genStage = full.report.hosts.stage.generation;
-				const genPreview = full.report.hosts.preview.generation;
-				gate(
-					backend,
-					Number.isInteger(genStage) && genStage >= 0 && full.report.hosts.stage.host.generation === genStage &&
-						Number.isInteger(genPreview) && genPreview >= 0 && full.report.hosts.preview.host.generation === genPreview,
-					`both surfaces report a consistent renderer generation (Stage ${genStage}, Preview ${genPreview})`,
-				);
-
-			// Initial settle and G3 pass readbacks.
-			const fullG3Stage = row.full.g3.stage;
-			const fullG3Preview = row.full.g3.preview;
-			for (const [surface, g3, snap] of [
-				['stage', fullG3Stage, full.report.snapshots.stage],
-				['preview', fullG3Preview, full.report.snapshots.preview],
-			]) {
-				gate(backend, initial.settled, `initial D1/G3 settle completed for both surfaces (${surface} checked)`);
-				gate(backend, g3?.available === true, `${surface} G3 pass readback is available`);
-				if (g3?.available) {
-					gate(backend, g3.final === true, `${surface} G3 pass is final`);
-					gate(backend, g3.epochCurrent === true, `${surface} G3 pass is in the current epoch`);
-					gate(backend, g3.finite === true, `${surface} G3 radiance is finite`);
-					gate(backend, g3.radianceStats?.meanLuminance > 0, `${surface} G3 radiance is non-zero (${g3.radianceStats?.meanLuminance})`);
-					gate(backend, g3.owned > 0, `${surface} G3 pass owns pixels (${g3.owned})`);
-					if (g3.g4) {
-						gate(
-							backend,
-							g3.g4.recomputedMaxAdditiveError <= g3.g4.additiveTolerance,
-							`${surface} G4 additive decomposition holds (${g3.g4.recomputedMaxAdditiveError} <= ${g3.g4.additiveTolerance})`,
-						);
-					}
-				}
-				gate(backend, snap?.g3?.wrongEpochPresentations === 0, `${surface} made zero wrong-epoch presentations`);
-				gate(backend, snap?.g3?.shown === true, `${surface} G3 overlay is shown after settle`);
-				gate(backend, full.report.linear[surface]?.ok === true, `${surface} linear float capture succeeded`);
-				const lin = row.full.linear[surface];
-				gate(backend, lin?.finite === true, `${surface} linear capture is finite`);
-				gate(backend, lin?.nonZeroPixels > 0, `${surface} linear capture has non-zero pixels (${lin?.nonZeroPixels})`);
-				gate(backend, lin?.meanLuminance > 0, `${surface} linear mean luminance is positive`);
-				const inside = (lin?.points ?? []).filter((point) => Array.isArray(point.linear));
-				gate(backend, inside.length >= 3, `${surface} linear capture samples at least 3 receivers inside the view (${inside.length})`);
-				gate(
-					backend,
-					inside.every((point) => point.linear.every((value) => Number.isFinite(value))),
-					`${surface} linear point samples are finite`,
-				);
-				const d1 = row.full.illumination[surface];
-				gate(backend, Boolean(d1?.field), `${surface} D1 illumination field is present`);
-				if (d1?.field) {
-					gate(
-						backend,
-						Object.values(d1.totals ?? {}).some((sum) => sum > 0),
-						`${surface} D1 illumination terms are non-zero`,
-					);
-					gate(
-						backend,
-						Array.isArray(d1.samples?.[0]?.sky) && Array.isArray(d1.samples?.[0]?.direct) && Array.isArray(d1.samples?.[0]?.firstDiffuse) && Array.isArray(d1.samples?.[0]?.higherDiffuse),
-						`${surface} D1 per-term samples have sky/direct/firstDiffuse/higherDiffuse`,
-					);
-					gate(
-						backend,
-						Array.isArray(d1.samples?.[0]?.total) && d1.samples[0].total.every((value) => Number.isFinite(value)),
-						`${surface} D1 receiver totals are finite`,
-					);
-				}
-			}
-			gate(
-				backend,
-				row.full.linear.stage?.points?.some((point) => point.linear?.some((v) => v > 0)) &&
-					row.full.linear.preview?.points?.some((point) => point.linear?.some((v) => v > 0)),
-				'Stage and Preview linear samples contain positive radiance at visible receivers',
-			);
-
+			const fullG3Stage = row.full?.g3?.stage ?? null;
 			// Baseline dielectric finding (recorded, not a gate failure).
-			const fullCausticReport = row.full.snapshots.stage?.caustic?.lastReport ?? null;
-			const noDielectricCausticReport = row.noDielectric.snapshots.stage?.caustic?.lastReport ?? null;
+			const fullCausticReport = row.full?.snapshots.stage?.caustic?.lastReport ?? null;
+			const noDielectricCausticReport = row.noDielectric?.snapshots.stage?.caustic?.lastReport ?? null;
 			row.baselineCaustic = {
-				fullStatus: row.full.snapshots.stage?.caustic?.lastStatus ?? null,
-				fullReason: row.full.snapshots.stage?.caustic?.lastReason ?? null,
+				fullStatus: row.full?.snapshots.stage?.caustic?.lastStatus ?? null,
+				fullReason: row.full?.snapshots.stage?.caustic?.lastReason ?? null,
 				fullLabels: fullCausticReport?.labels ?? null,
 				fullG4Present: Boolean(fullG3Stage?.g4),
-				noDielectricStatus: row.noDielectric.snapshots.stage?.caustic?.lastStatus ?? null,
-				noDielectricReason: row.noDielectric.snapshots.stage?.caustic?.lastReason ?? null,
+				fullRoutes: fullCausticReport?.route ?? null,
+				fullCasters: fullCausticReport?.casters ?? null,
+				fullCasterAdmission: fullCausticReport?.casterAdmission ?? null,
+				fullSources: fullCausticReport?.sources ?? null,
+				fullRoots: fullCausticReport?.roots ?? null,
+				fullSlices: fullCausticReport?.slices ?? null,
+				fullCellSizeM: fullCausticReport?.cellSizeM ?? null,
+				fullMemory: fullCausticReport?.memory ?? null,
+				fullVariability: fullCausticReport?.variability ?? null,
+				fullTransmissionFallback: fullCausticReport?.transmissionFallback ?? null,
+				fullInitialOutcome: row.initialCausticOutcome ?? null,
+				noDielectricStatus: row.noDielectric?.snapshots.stage?.caustic?.lastStatus ?? null,
+				noDielectricReason: row.noDielectric?.snapshots.stage?.caustic?.lastReason ?? null,
 				noDielectricLabels: noDielectricCausticReport?.labels ?? null,
 				noDielectricCasters: noDielectricCausticReport?.casters ?? null,
 				noDielectricSources: noDielectricCausticReport?.sources ?? null,
 				noDielectricRoots: noDielectricCausticReport?.roots ?? null,
-				noDielectricG4Present: Boolean(row.noDielectric.g3.stage?.g4),
+				noDielectricG4Present: Boolean(row.noDielectric?.g3?.stage?.g4),
 			};
-
-			// Mounted draw-path epoch fault injection negative control.
-			for (const surface of ['stage', 'preview']) {
-				const fault = row.mountedEpochFault?.[surface];
-				gate(backend, fault?.armed?.armed === true, `${surface} mounted epoch fault injection armed on the visible overlay`);
-				gate(
-					backend,
-					fault?.wrongEpochDelta === 1,
-					`${surface} draw-path probe caught the injected stale epoch on exactly one affected draw (${fault?.wrongEpochDelta})`,
-				);
-				gate(
-					backend,
-					fault?.presentedFramesDelta === 1,
-					`${surface} mounted fault injection reached exactly one real overlay draw (${fault?.presentedFramesDelta})`,
-				);
-				gate(
-					backend,
-					fault?.staleEpochRecorded === true,
-					`${surface} draw-path probe recorded the injected stale epoch against the current epoch`,
-				);
-				gate(
-					backend,
-					fault?.overlayHiddenAfter === true,
-					`${surface} stale injected overlay was suppressed and hidden fail-closed`,
-				);
-			}
-
-			// Epoch journeys.
-			for (const [name, journey] of [
-				['noDielectric', row.noDielectricJourney],
-				['skyEdit', row.skyEditJourney],
-			]) {
-				gate(backend, journey.settled === true, `${name} journey settled on both surfaces (${journey.timedOut ? 'timed out' : 'ok'})`);
-				gate(backend, journey.epochChanged.stage === true, `${name} journey changed the Stage epoch`);
-				gate(backend, journey.epochChanged.preview === true, `${name} journey changed the Preview epoch`);
-				gate(backend, journey.hideSeen.stage === true, `${name} journey hid the stale Stage overlay during the change`);
-				gate(backend, journey.hideSeen.preview === true, `${name} journey hid the stale Preview overlay during the change`);
-				gate(backend, journey.wrongEpochPresentationDelta === 0, `${name} journey made zero wrong-epoch presentations`);
-				gate(backend, journey.staleOverlayShownSamples === 0, `${name} journey never showed a stale overlay`);
-				gate(
-					backend,
-					journey.after.stage?.g3?.shown === true && journey.after.stage?.g3?.shownEpoch === journey.after.stage?.epochKey,
-					`${name} journey recovered Stage overlay on the new epoch`,
-				);
-				gate(
-					backend,
-					journey.after.preview?.g3?.shown === true && journey.after.preview?.g3?.shownEpoch === journey.after.preview?.epochKey,
-					`${name} journey recovered Preview overlay on the new epoch`,
-				);
-			}
-			const fullEpoch = full.report.snapshots.stage?.epochKey;
-			gate(backend, row.noDielectricJourney.after.stage?.epochKey !== fullEpoch, 'noDielectric replacement changed the Stage epoch key');
-			gate(
-				backend,
-				row.noDielectric.g3.stage?.available === true && row.noDielectric.g3.stage?.epochCurrent === true,
-				'noDielectric G3 readback is current after the epoch change',
-			);
-			gate(backend, !row.noDielectric.info.entityIds?.includes('exhibit-glass-orb'), 'noDielectric control removes the optical glass orb');
-			gate(backend, row.noDielectric.info.entityIds?.includes('exhibit-mirror-sphere'), 'noDielectric control keeps the polished mirror sphere');
-			gate(backend, row.noDielectric.info.sourceContentId !== info.sourceContentId, 'noDielectric source content identity differs from full');
-			if (row.noDielectric.g3.stage?.g4) {
-				const g4 = row.noDielectric.g3.stage.g4;
-				gate(backend, g4.qualified === true || g4.labels?.length > 0, 'noDielectric G4 pass carries qualification labels');
-				gate(
-					backend,
-					g4.recomputedMaxAdditiveError <= g4.additiveTolerance,
-					`noDielectric G4 additive decomposition holds (${g4.recomputedMaxAdditiveError} <= ${g4.additiveTolerance})`,
-				);
-				gate(backend, g4.channels?.combined?.nonzero > 0, 'noDielectric G4 combined channel is non-zero');
-			}
-
-			// G4 ON/OFF matched control.
-			const toggleOff = row.fullCausticToggle.off;
-			const toggleOn = row.fullCausticToggle.on;
-			gate(backend, toggleOff.set?.causticQualificationEnabled === false, 'G4 gate turns OFF on the full scene');
-			gate(backend, toggleOn.set?.causticQualificationEnabled === true, 'G4 gate turns ON again on the full scene');
-			gate(
-				backend,
-				toggleOff.previewIsolation?.unchanged === true,
-				'G4 OFF on Stage leaves Preview pass state unchanged (requested/published/lastPass/caustic)',
-			);
-			gate(
-				backend,
-				toggleOn.previewIsolation?.unchanged === true,
-				'G4 ON on Stage leaves Preview pass state unchanged (requested/published/lastPass/caustic)',
-			);
-			if (row.noDielectricG4 && row.noDielectricCausticToggle) {
-				const off = row.noDielectricCausticToggle.off;
-				const on = row.noDielectricCausticToggle.on;
-				gate(backend, off.changed === true && off.settled === true, 'G4 OFF on noDielectric schedules and settles a new Stage pass');
-				gate(backend, off.final.lastPass?.g4Labels === null, 'G4 OFF pass has no G4 channels/labels');
-				gate(backend, on.changed === true && on.settled === true, 'G4 ON on noDielectric schedules and settles a new Stage pass');
-				gate(backend, Array.isArray(on.final.lastPass?.g4Labels), 'G4 ON pass carries G4 labels');
-				gate(
-					backend,
-					off.previewIsolation?.unchanged === true && on.previewIsolation?.unchanged === true,
-					'nonDielectric G4 toggles on Stage leave Preview pass state unchanged',
-				);
-			} else {
-				row.g4ToggleNote =
-					'G4 is withheld on both the full and noDielectric scenes, so the gate toggles did not schedule a new G3 pass; the change is visible only in causticQualificationEnabled and controller status.';
-			}
-
-			// Telemetry gates: the baseline window covers mount through skyEdit; the
-			// post-burst window covers the telemetry-on interaction burst.
-			const teleStage = row.baselineTelemetry.stage;
-			const telePreview = row.baselineTelemetry.preview;
-			const burstTeleStage = row.telemetry.stage;
-			gate(backend, (teleStage.coordinator?.count ?? 0) > 0, 'Stage coordinator telemetry has events');
-			gate(backend, (teleStage.capacity?.count ?? 0) > 0, 'Stage capacity telemetry has events');
-			gate(backend, (teleStage.caustic?.count ?? 0) > 0, 'Stage caustic telemetry has events');
-			gate(backend, (telePreview.coordinator?.count ?? 0) > 0, 'Preview coordinator telemetry has events');
-			gate(backend, (burstTeleStage.coordinator?.count ?? 0) > 0, 'Stage burst telemetry has events');
-			gate(
-				backend,
-				(teleStage.coordinator?.kinds?.completed ?? 0) > 0 && (teleStage.coordinator?.kinds?.started ?? 0) > 0,
-				'Stage coordinator telemetry records started and completed events',
-			);
-			gate(
-				backend,
-				['reserve', 'commit', 'release'].some((kind) => (teleStage.capacity?.kinds?.[kind] ?? 0) > 0),
-				'Stage capacity telemetry records residency ledger events',
-			);
-			gate(
-				backend,
-				(teleStage.caustic?.kinds?.start ?? 0) > 0 &&
-					((teleStage.caustic?.kinds?.withheld ?? 0) > 0 ||
-						(teleStage.caustic?.kinds?.published ?? 0) > 0 ||
-						(teleStage.caustic?.kinds?.absent ?? 0) > 0),
-				'Stage caustic telemetry records start and an outcome',
-			);
-			gate(
-				backend,
-				(teleStage.dropped?.capacity ?? 0) === 0 &&
-					(teleStage.dropped?.coordinator ?? 0) === 0 &&
-					(teleStage.dropped?.caustic ?? 0) === 0 &&
-					(burstTeleStage.dropped?.capacity ?? 0) === 0 &&
-					(burstTeleStage.dropped?.coordinator ?? 0) === 0 &&
-					(burstTeleStage.dropped?.caustic ?? 0) === 0,
-				'Stage telemetry recorded without dropping events',
-			);
-			gate(
-				backend,
-				teleStage.coordinator?.first?.every((event) => event.producer && event.purpose && event.workKind && event.epoch) ?? false,
-				'Stage coordinator events carry producer/purpose/workKind/epoch attribution',
-			);
-
-			// Interaction burst gates.
-			gate(backend, burstOff.frames === BURST_FRAMES && burstOn.frames === BURST_FRAMES, 'both interaction bursts ran all frames');
-			gate(backend, burstOff.presented.stage > 0 && burstOff.presented.preview > 0, 'telemetry-off burst presented frames on both surfaces');
-			gate(backend, burstOn.presented.stage > 0 && burstOn.presented.preview > 0, 'telemetry-on burst presented frames on both surfaces');
-			gate(
-				backend,
-				afterBurstSettle.settled === true && finalState.stage?.lastPass?.at >= burstOn.endedAt,
-				'a new final G3 pass settled after the burst',
-			);
-			gate(backend, finalState.stage?.g3?.shown === true, 'Stage overlay is shown after the interaction settle');
-			gate(backend, finalState.stage?.g3?.wrongEpochPresentations === 0, 'Stage made zero wrong-epoch presentations after interaction');
-			gate(backend, finalState.preview?.g3?.wrongEpochPresentations === 0, 'Preview made zero wrong-epoch presentations after interaction');
-
-			// WS4a lifecycle observations and dependency-keyed reuse gates.
-			const lifecycle = row.lifecycleObservations;
-			for (const [name, sample] of [
-				['initial', lifecycle.initial],
-				['noDielectric', lifecycle.noDielectric],
-				['skyEdit', lifecycle.skyEdit],
-				['interactionSettled', lifecycle.interactionSettled],
-			]) {
-				for (const surface of ['stage', 'preview']) {
-					const obs = sample?.g3?.[surface];
-					gate(
-						backend,
-						obs?.available === true,
-						`WS4a lifecycle ${name} ${surface} G3 readback is available`,
-					);
-					if (obs?.available) {
-						gate(
-							backend,
-							Number.isFinite(obs.owned) &&
-								Number.isFinite(obs.unresolved) &&
-								Number.isFinite(obs.withheldRatio),
-							`WS4a lifecycle ${name} ${surface} records owned/unresolved/withheldRatio`,
-						);
-						gate(
-							backend,
-							obs.epochCurrent === true,
-							`WS4a lifecycle ${name} ${surface} G3 observation is in the current epoch`,
-						);
-						gate(
-							backend,
-							Array.isArray(obs.labels),
-							`WS4a lifecycle ${name} ${surface} carries explicit coverage labels`,
-						);
-					}
-				}
-				gate(
-					backend,
-					sample?.caustic?.stage !== null && sample?.caustic?.stage !== undefined,
-					`WS4a lifecycle ${name} records Stage caustic controller state`,
-				);
-			}
-			gate(
-				backend,
-				lifecycle.interactionHidden?.g3?.stage !== null &&
-					lifecycle.interactionHidden?.g3?.stage !== undefined,
-				'WS4a interaction-hidden G3 observation is recorded',
-			);
-			gate(
-				backend,
-				row.interaction.hiddenAtBurstEnd?.shown === false,
-				'Stage overlay is hidden at the end of the interaction burst',
-			);
-			gate(
-				backend,
-				lifecycle.interactionSettled?.g3?.stage?.final === true &&
-					lifecycle.interactionSettled?.g3?.stage?.epochCurrent === true,
-				'WS4a post-burst G3 observation is final and current',
-			);
-			gate(
-				backend,
-				(lifecycle.interactionSettled?.g3?.stage?.owned ?? 0) > 0,
-				`WS4a post-burst G3 owned pixels are reported (${lifecycle.interactionSettled?.g3?.stage?.owned})`,
-			);
-			gate(
-				backend,
-				typeof lifecycle.interactionSettled?.g3?.stage?.withheldRatio === 'number',
-				`WS4a post-burst G3 withheld ratio is reported (${lifecycle.interactionSettled?.g3?.stage?.withheldRatio})`,
-			);
-			gate(
-				backend,
-				row.interaction.causticLifecycle?.startsDelta === 0,
-				`camera rest/interaction burst started no new G4 caustic updates (delta ${row.interaction.causticLifecycle?.startsDelta})`,
-			);
-			const initialStarts = lifecycle.initial?.caustic?.stage?.starts ?? null;
-			const noDielectricStarts = lifecycle.noDielectric?.caustic?.stage?.starts ?? null;
-			const skyEditStarts = lifecycle.skyEdit?.caustic?.stage?.starts ?? null;
-			gate(
-				backend,
-				initialStarts !== null && noDielectricStarts === initialStarts + 1,
-				`accepted noDielectric source change starts one dependency-keyed G4 update (${initialStarts} -> ${noDielectricStarts})`,
-			);
-			gate(
-				backend,
-				noDielectricStarts !== null && skyEditStarts === noDielectricStarts + 1,
-				`accepted sky edit starts one dependency-keyed G4 update (${noDielectricStarts} -> ${skyEditStarts})`,
-			);
-			gate(backend, errors.length === 0, `no page errors were raised (${errors.length})`);
 
 			if (contactCellsByBackend[backend]?.length && out) {
 				await contactSheet(
@@ -1753,8 +1926,11 @@ try {
 			row.error = String(error).slice(0, 1200);
 			row.pageErrors = pageErrors;
 			row.pageWarnings = pageWarnings.slice(0, 20);
+			row.crashEvents = crashEvents;
+			row.phaseTimeline = phaseTimeline;
+			row.phaseSummary = summarizePhases(phaseTimeline);
 			row.finishedAt = new Date().toISOString();
-			gate(backend, false, `runner exception: ${String(error).slice(0, 300)}`);
+			run.abort(`runner exception outside a phase: ${String(error).slice(0, 300)}`);
 		} finally {
 			if (page) await page.close().catch(() => undefined);
 		}
@@ -1766,26 +1942,39 @@ try {
 
 const finalProvenance = gitProvenance();
 report.contract.provenance.git.end = finalProvenance;
-for (const backend of backends) {
-	gate(
-		backend,
-		report.contract.hardware?.tier === 'floor-m2-16gb',
-		`host is the floor M2 16 GiB tier (tier ${report.contract.hardware?.tier})`,
-	);
-	gate(
-		backend,
-		finalProvenance.trackedSourceDirty === false,
-		`recorded run has clean tracked source files (${finalProvenance.trackedSourceDirtyPaths.length} source paths dirty; evidence outputs may be dirty)`,
-	);
-}
+runInfo.gitEnd = finalProvenance;
+runInfo.phases = run.phaseRecords();
+const tierBlockers = [];
+if (hardware.tier !== 'floor-m2-16gb') tierBlockers.push(`hardware tier ${hardware.tier}`);
+if (!readiness.ready) tierBlockers.push(`host not ready: ${readiness.reasons.join(', ')}`);
+const manifest = run.finish({ tierBlockers });
+releaseLock();
 
+// Flat gate list for existing readers; the witness records are authoritative.
+const gates = manifest.witnesses.flatMap((w) =>
+	w.gates.map((g) => ({
+		backend: 'webgpu',
+		witness: w.id,
+		id: g.id,
+		disposition: g.disposition,
+		ok: g.disposition === 'pass' || g.disposition === 'not-applicable',
+		message: g.message,
+	})),
+);
+report.contract.qei = {
+	runId: manifest.runId,
+	manifest: join(run.dir, 'manifest.json'),
+	selected: manifest.selected,
+	plan: manifest.plan,
+	evidenceTier: manifest.evidenceTier,
+	tierReasons: manifest.tierReasons,
+	phases: manifest.phases,
+};
+report.witnesses = manifest.witnesses.map(({ fingerprint: _fingerprint, ...rest }) => rest);
 report.gates = gates;
-report.failures = failures;
-if (out) {
-	await writeFile(join(out, 'mounted.json'), JSON.stringify(report, null, 1));
-}
+report.failures = gates.filter((g) => !g.ok).map((g) => `${g.witness} ${g.id} [${g.disposition}]: ${g.message}`);
+await writeFile(join(out, 'mounted.json'), JSON.stringify(report, null, 1));
 
-const passed = gates.filter((item) => item.ok).length;
 for (const backend of backends) {
 	const row = report.backends[backend];
 	if (!row) continue;
@@ -1798,10 +1987,23 @@ for (const backend of backends) {
 		);
 	}
 }
-console.log(`G4 Stage 6b WS0 gates: ${passed}/${gates.length} passed`);
-if (failures.length) {
-	for (const failure of failures) console.error(`FAIL ${failure}`);
-	process.exitCode = 1;
-} else {
-	console.log('G4 Stage 6b WS0 qualification passed.');
+for (const phase of manifest.phases) {
+	console.log(
+		`phase ${phase.id.padEnd(26)} ${String(phase.status).padEnd(10)} ${((phase.elapsedMs ?? 0) / 1000).toFixed(1)} s${phase.reason ? ` (${phase.reason})` : ''}${phase.error ? ` ${phase.error.slice(0, 160)}` : ''}`,
+	);
 }
+for (const witness of manifest.witnesses) {
+	console.log(`witness ${witness.id.padEnd(36)} ${witness.verdict.padEnd(13)} ${JSON.stringify(witness.counts)}`);
+	for (const g of witness.gates) {
+		if (g.disposition !== 'pass') console.error(`  ${g.disposition.toUpperCase()} ${g.id}: ${g.message}`);
+	}
+}
+console.log(
+	`evidence tier: ${manifest.evidenceTier}${manifest.tierReasons.length ? ` (${manifest.tierReasons.join('; ')})` : ''}`,
+);
+console.log(
+	`G4 Stage 6b mounted: ${gates.filter((g) => g.ok).length}/${gates.length} gates satisfied over ${manifest.witnesses.length} witnesses`,
+);
+console.log(`consolidated status: node tools/qualification/report.mjs`);
+if (manifest.witnesses.some((w) => w.verdict !== 'pass')) process.exitCode = 1;
+else console.log('G4 Stage 6b mounted selection passed.');

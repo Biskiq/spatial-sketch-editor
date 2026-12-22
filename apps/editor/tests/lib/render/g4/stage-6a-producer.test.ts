@@ -108,7 +108,7 @@ describe('Stage 6a caustic mode registry', () => {
 			splittingFactor: 1,
 			adaptiveExchange: false,
 			guides: false,
-			dielectricCasters: false,
+			dielectricCasters: true,
 		});
 		for (const [name, mode] of Object.entries(CAUSTIC_MODES)) {
 			expect(['active', 'conditional', 'experimental', 'rejected']).toContain(mode.disposition);
@@ -197,13 +197,18 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		}
 	});
 
-	it('withholds a refractive caster: the D1 ordinary/specular partition is unqualified', async () => {
+	it('admits a refractive caster per caster and transports it under the WS1 partition', async () => {
 		const fixture = await settled({ dielectric: true });
 		const { outcome } = await run(fixture);
-		expect(outcome).toMatchObject({
-			status: 'withheld',
-			reason: 'ordinary-partition-unqualified',
-		});
+		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+		expect(outcome.report.labels).toContain('dielectric-caster-active');
+		const dielectric = outcome.report.casterAdmission.find((c) => c.kind === 'dielectric');
+		expect(dielectric?.admitted).toBe(true);
+		expect(dielectric?.occurrencePath).not.toBeNull();
+		expect(outcome.casterKey).toContain(dielectric!.caster);
+		expect(outcome.report.transmissionFallback).toBeNull();
+		// Mixing dielectric and specular casters admits both in one scene.
+		expect(outcome.report.casters).toContain('mirror-material');
 	});
 
 	it('withholds with a reason under a constrained memory budget and releases everything', async () => {

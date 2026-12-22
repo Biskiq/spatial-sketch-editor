@@ -102,6 +102,12 @@ export type CausticControllerStats = {
 	readonly lastStatus: string | null;
 	readonly lastReason: string | null;
 	readonly lastReport: CausticReport | null;
+	/**
+	 * WS1c/A11 labelled raster-only transmission fallback: presentation only,
+	 * never a D1 input. Present while G4 has no current published result for a
+	 * dielectric caster (pending or withheld) or a dielectric caster was refused.
+	 */
+	readonly transmissionFallback: 'preview-approx-transmission' | null;
 	readonly lastDependencyProof: DependencyProof | null;
 	/** Logically current resident generation token on main; null after release even before worker ack. */
 	readonly generationId: string | null;
@@ -177,6 +183,24 @@ type RetainedProduct = {
 
 const epochKey = (epoch: Epoch) =>
 	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+
+/** True when any root mesh carries a dielectric optical-solid material. */
+function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
+	const stack: Object3D[] = [...roots];
+	while (stack.length) {
+		const node = stack.pop()!;
+		const material = (node as unknown as { material?: unknown }).material;
+		const materials = Array.isArray(material) ? material : [material];
+		for (const item of materials) {
+			if (!item || typeof item !== 'object') continue;
+			const userData = (item as { userData?: Record<string, unknown> }).userData;
+			if (userData && userData.biskiqOpticalSolid) return true;
+		}
+		const children = (node as unknown as { children?: readonly Object3D[] }).children;
+		if (children) for (const child of children) stack.push(child);
+	}
+	return false;
+}
 
 export function createCausticController(options: {
 	readonly client: CausticControllerClient;
@@ -849,6 +873,21 @@ export function createCausticController(options: {
 			return null;
 		},
 		stats(): CausticControllerStats {
+			// A11 cold start: before the first report arrives, a scene that actually
+			// holds a dielectric caster is pending, so the labelled raster-only
+			// transmission preview stands in rather than a dark hole.
+			const hasDielectric =
+				lastReport?.casterAdmission?.some((entry) => entry.kind === 'dielectric') ??
+				rootsHaveDielectricCaster(options.roots());
+			const fallback: 'preview-approx-transmission' | null =
+				current !== null
+					? (lastReport?.transmissionFallback ?? null)
+					: lastReport === null
+						? hasDielectric
+							? 'preview-approx-transmission'
+							: null
+						: (lastReport.transmissionFallback ??
+							(hasDielectric ? 'preview-approx-transmission' : null));
 			return {
 				starts,
 				published,
@@ -868,6 +907,7 @@ export function createCausticController(options: {
 				lastStatus,
 				lastReason,
 				lastReport,
+				transmissionFallback: fallback,
 				lastDependencyProof,
 				generationId: current?.token?.id ?? null,
 				residentBytes: current?.token?.bytes ?? 0,

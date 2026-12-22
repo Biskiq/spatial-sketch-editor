@@ -39,6 +39,11 @@ M2 run passes 340/340 gates on both backends (historical dual-backend run; WebGL
 superseded). It does not resolve G3 withholding/visual
 convergence or claim Stage 6b closure.
 
+WS1 dielectric partition evidence is recorded in [`ws1-evidence.md`](ws1-evidence.md) and
+`evidence/ws1/`. The implementation is on PR #632 and its focused QEI lanes are accepted (99/99) at
+`a06a81c3c`. The earlier full run at `03fb21623` passed 222/249 gates; its remaining gates belong
+to WS4-WS8, and WS1 does not claim Stage 6b closure. Focused W5a, W5b and W6a independent-reference witnesses pass.
+
 WS4b relightable retention and source recombination evidence is recorded in
 [`ws4b-evidence.md`](ws4b-evidence.md) and `evidence/ws4b/ws4b-qualification.json` (on top of
 `2a13dbac3`). It retains per-source unprojected linear top-K channels plus one residual bucket
@@ -89,13 +94,14 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
 
 ## How WS1–WS8 consume it
 
-- **WS1 (dielectric partition):** Run the same runner once the production caustic product is
-  published. The conditional gates for `noDielectric` G4 labels, G4 ON/OFF scheduling and
-  additive channels activate automatically when `g3Readback().g4` is present. Use
-  `baselineCaustic` and `g3Readback()` to show each caster label and refusal. Also root-cause
-  and reduce the 85.8%–86.0% G3 primary-pixel withholding (`uncertain-paths`,
-  `shading-normal-leak`, 64 spp full-pixel rejection) that produces coarse speckle on the full
-  graded scene, with the pixel-withholding/visual-convergence gate added to WS1/WS4/WS7.
+- **WS1 (dielectric partition):** Implemented and integrated on PR #632; see
+  [`ws1-evidence.md`](ws1-evidence.md). The G4 product now publishes on the full scene with
+  per-caster admission (7 dielectric + 2 specular casters), 6 sources including sky and
+  196,608 roots, and the conditional `noDielectric` G4, G4 ON/OFF and additive-channel gates are
+  active. The clean mounted WebGPU run passes 222/249 gates; WS8 production receiver
+  families/U-store, the 0.125 m cell gate (0.5 m coarsened), G4 presentation/lifecycle and
+  post-burst gates remain failed. Do not fake Q/U or claim WS1 closure until those gates pass;
+  graded-frame visual convergence remains open for WS4c/WS7.
 - **WS2 (navigation illumination):** Implemented in the worker navigation recipe and diffuse
   host, the main navigation controller wired through the G3 stage frame hook, the five-bank
   surface receiver and the skylight material binding; see [`ws2-evidence.md`](ws2-evidence.md).
@@ -383,6 +389,11 @@ gate to WS1/WS4 and graded-frame visual acceptance to WS7.
 
 ## Recorded baseline deficiencies and limits
 
+**Historical WS0 note.** These are WS0 baseline conditions. WS1 now publishes the full G4
+product and admitted casters (see [`ws1-evidence.md`](ws1-evidence.md)); items 1, 2 and 5 below
+are retained as the WS0 baseline record. Strict WS1 mounted gates still fail for the WS8
+receiver-family/U-store gap, receiver resolution and lifecycle/presentation defects.
+
 1. **Dielectric scene withholds all G4.** The full exhibition reports caustic `withheld` with
    reason `ordinary-partition-unqualified` and labels `dielectric-caster-conditional`,
    `ordinary-partition-unqualified`. No G4 pass is published. This is the Stage 6a policy and a
@@ -568,10 +579,39 @@ dependency model, decisions, WS3 integration record and limitations are in
   builds, 8 reuses); total shading latency 2,474 ms → 1,869 ms (−24.45%). Single-session
   diagnostic, not a paired WS5/WS7 responsiveness claim.
 
+## WS1 dielectric partition evidence (2026-12-21)
+
+WS1 ran on the floor M2 host at clean source commit `03fb21623` on branch
+`feat/g4-stage-6b-ws1-dielectric-partition`. The bundle is in `evidence/ws1/`; the full
+record, gate list, reference numbers and remaining limitations are in
+[`ws1-evidence.md`](ws1-evidence.md). Key results:
+
+- **Gates:** 222/249 pass, 27 fail, exit 1. No gate was weakened.
+- **Full scene:** G4 status `published` (route `d1-coupled`, 9 admitted casters, 6 sources,
+  196,608 roots, 48,960 slices, 0.5 m coarsened receiver cells, total 530,485.8 ms, ledger
+  peak CPU 181.1 MB under the 320 MiB ceiling). G3 Stage 621,241.8 ms / Preview 629,972.4 ms,
+  143,988 owned / 0 unresolved at 64 spp.
+- **G4 qualification:** Stage 744 qualified / 143,244 refused; Preview 780 qualified /
+  143,208 refused; `retainedQ` and `explicitU` both zero; additive error 0. Labels include
+  `explicit-u-store-absent`, `missing-response:u-response-unavailable` and
+  `missing-response:unsupported-response-family`.
+- **Controls and journeys:** G4 OFF/ON both schedule and settle, but matched G4 ON Stage linear
+  mean luminance is 157.89 vs 4,428.21 OFF, so the positive-radiance gate fails. Sky edit
+  publishes a first-valid 24,576-root update; sky-gain starts two updates and is superseded;
+  weather/fog starts none and times out. The interaction burst leaves the overlay hidden with
+  no new final pass and empty post-burst telemetry.
+- **Independent references:** W5a NRMS 0.968%, p95 1.658%, flux 0.810%; W5b sealed ratio 0
+  (≤1%); W6a production rough-sheet NRMS 2.50%, p95 5.72%, flux 0.04%, total flux 0.40%; solid
+  slab NRMS 2.49%, p95 5.20%, flux 0.03%. The historical straight comparator fails at NRMS
+  29.80%, p95 67.52%.
+- **WS5 policy unchanged:** `OPTICAL_FLOOR_POLICY` remains `provisional-pre-measurement`; the
+  16 ms raw-field watchdog exception remains owned by WS6-correct with integrated verification
+  in WS7.
+
 ## Evidence bundle
 
 `docs/qa/g4-stage-6b/evidence/` contains the recorded WS0 baseline M2 run (the WS4a bundle is in
-`evidence/ws4a/`):
+`evidence/ws4a/` and the WS1 bundle is in `evidence/ws1/`):
 
 - `run-environment.txt` — host model, chip, physical memory, `hardware_tier`,
   `floor_memory_requirement_bytes`, OS, kernel, Node version, git commit and branch,
@@ -599,9 +639,10 @@ The committed `evidence/` directory is the historical WS0 bundle. Pass a new out
 
 ## Reproduction
 
-Run the full floor-tier evidence pass from the repo root (10–30 minutes). Commit source
-changes first: the runner gates on clean tracked source, so only evidence outputs may be dirty
-at the end of the run.
+Run the full floor-tier evidence pass from the repo root (about 10–30 minutes while G4 is
+withheld; the WS1 G4 composition run took about 2 h 05 min with the default 20-minute settle
+timeout). Commit source changes first: the runner gates on clean tracked source, so only
+evidence outputs may be dirty at the end of the run.
 
 ```sh
 docs/qa/g4-stage-6b/run-m2.sh
@@ -611,7 +652,7 @@ Run WebGPU into a scratch directory:
 
 ```sh
 node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs /tmp/g4-6b-webgpu webgpu
-G4_6B_SETTLE_MS=600000 G4_6B_BURST_FRAMES=90 \
+G4_6B_SETTLE_MS=1200000 G4_6B_BURST_FRAMES=90 \
   node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs /tmp/g4-6b-webgpu webgpu
 ```
 
