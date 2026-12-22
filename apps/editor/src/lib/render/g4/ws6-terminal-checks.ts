@@ -175,11 +175,27 @@ export function scaleWs6TerminalTargets(
 	});
 }
 
+/** Leaf reads between two pause points of the variance pass. */
+const TERMINAL_VARIANCE_STEP_READS = 16_384;
+
 /** Per-source variance of the production mean on every objective slot. */
 export function measureWs6TerminalVariance(
 	targets: Ws6TerminalTargets,
 	source: Ws6ReplicateLeafSums,
 ): readonly number[] | null {
+	const steps = ws6TerminalVarianceSteps(targets, source);
+	for (;;) {
+		const step = steps.next();
+		if (step.done) return step.value;
+	}
+}
+
+/** `measureWs6TerminalVariance` with pause points; pausing never changes the result. */
+export function* ws6TerminalVarianceSteps(
+	targets: Ws6TerminalTargets,
+	source: Ws6ReplicateLeafSums,
+): Generator<undefined, readonly number[] | null, undefined> {
+	let reads = 0;
 	const replicates = source.roots.length;
 	const { sums, dimension } = source;
 	if (replicates < 2 || sums.length !== replicates * targets.leafCount * dimension) return null;
@@ -198,6 +214,11 @@ export function measureWs6TerminalVariance(
 		if (objective.channel >= dimension) return null;
 		const slots = slotCount(objective);
 		for (let slot = 0; slot < slots; slot++) {
+			reads += replicates * (objective.kind === 'peak' ? 1 : objective.leaves.length);
+			if (reads >= TERMINAL_VARIANCE_STEP_READS) {
+				reads = 0;
+				yield undefined;
+			}
 			const scale = objective.areasM2 ? 1 / objective.areasM2[slot]! : 1;
 			for (let r = 0; r < replicates; r++) {
 				let sum = 0;

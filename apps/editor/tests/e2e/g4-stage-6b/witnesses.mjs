@@ -41,6 +41,7 @@ export const PHASES = [
 	{ id: 'journey-weatherFog', effect: 'action', requires: ['load'] },
 	{ id: 'baseline-telemetry', effect: 'read', requires: ['load'] },
 	{ id: 'interaction-burst', effect: 'action', requires: ['load'] },
+	{ id: 'matte-receiver', effect: 'action', requires: ['load'] },
 ];
 
 /**
@@ -535,14 +536,16 @@ function g4ProductGates(gate, prefix, label, product, requireQualified) {
 /**
  * Full-scene qualified G4 product: receiver cell size and per-pixel
  * qualification. Its acceptance depends on WS6-correct's adaptive leaves and
- * reconstruction; WS1 does not rerun it while WS6-correct is outstanding.
+ * reconstruction and on WS8's explicit-U receivers: the exhibition's glossy
+ * dielectrics own pixels that only the U path can qualify. WS8 owns it as a
+ * merge-blocking obligation; the id, gates and thresholds are WS6's, unchanged.
  */
 const fullSceneG4Qualification = {
 	id: 'ws6.full-scene-g4-qualification',
-	owner: 'WS6',
+	owner: 'WS8',
 	lane: 'integrated',
 	context: 'independent',
-	capabilities: ['ws6-correct'],
+	capabilities: ['ws6-correct', 'ws8-explicit-u'],
 	phases: ['caustic-terminal-stage', 'post-g4-settle', 'collect-full'],
 	evaluate(o, gate) {
 		gate('stage.cell-size', () => {
@@ -556,6 +559,55 @@ const fullSceneG4Qualification = {
 			const g3 = need(o.row?.full?.g3?.stage, 'full Stage G3 readback was not collected');
 			return g3.g4 ?? null;
 		}, true);
+	},
+};
+
+/**
+ * WS6 · standalone qualification of the adaptive retained-Q field on the
+ * production WebGPU path. The view holds only the exhibition's matte Artwork,
+ * whose Lambert materials the Q path owns, so it needs nothing from WS8. It
+ * does not stand in for the two transferred full-scene witnesses: it says
+ * nothing about light on glossy receivers.
+ */
+const matteReceiverQualification = {
+	id: 'ws6.matte-receiver-qualification',
+	owner: 'WS6',
+	lane: 'ws6',
+	context: 'independent',
+	phases: ['matte-receiver'],
+	evaluate(o, gate) {
+		const matte = () => need(o.row?.matteReceiver, 'matte receiver phase did not run');
+		const g3 = () => need(matte().g3, 'matte Stage G3 readback was not collected');
+		gate('stage.published', () => {
+			const outcome = matte().outcome;
+			return [
+				outcome.settled === true && outcome.state?.lastStatus === 'published',
+				`matte-view G4 job settles published (settled=${outcome.settled}, status=${outcome.state?.lastStatus}, reason=${outcome.state?.lastReason})`,
+			];
+		});
+		gate('stage.cell-size', () => {
+			const report = need(matte().snapshot?.caustic?.lastReport, 'matte Stage caustic report absent');
+			return [
+				report.cellSizeM === 0.125,
+				`matte-view G4 report keeps the 0.125 m receiver cell size (${report.cellSizeM})`,
+			];
+		});
+		gate('stage.g3.final-current-finite', () => [
+			g3().final === true && g3().epochCurrent === true && g3().finite === true,
+			`matte Stage G3 pass is final, current and finite (final=${g3().final}, epochCurrent=${g3().epochCurrent}, finite=${g3().finite})`,
+		]);
+		gate('stage.g3.zero-unresolved', () => [
+			g3().unresolved === 0,
+			`matte Stage G3 pass leaves zero unresolved pixels (${g3().unresolved})`,
+		]);
+		g4ProductGates(gate, 'stage.g4', 'matte-view', () => g3().g4 ?? null, true);
+		gate('stage.g4.explicitU-zero', () => {
+			const channel = need(g3().g4?.channels?.explicitU, 'matte-view explicit-U channel absent');
+			return [
+				channel.nonzero === 0,
+				`matte-view light comes only from the retained-Q field (explicitU non-zero pixels ${channel.nonzero})`,
+			];
+		});
 	},
 };
 
@@ -781,13 +833,16 @@ const fullToggle = {
 	},
 };
 
-/** WS6 · matched G4 ON qualified product and positive radiance over G4 OFF. */
+/**
+ * Matched G4 ON qualified product and positive radiance over G4 OFF. Owned by
+ * WS8 as a merge-blocking obligation on the same terms as the full-scene witness.
+ */
 const matchedOnQualification = {
 	id: 'ws6.matched-g4-on-qualification',
-	owner: 'WS6',
+	owner: 'WS8',
 	lane: 'integrated',
 	context: 'canonical',
-	capabilities: ['ws6-correct'],
+	capabilities: ['ws6-correct', 'ws8-explicit-u'],
 	phases: ['caustic-toggle-full'],
 	evaluate(o, gate) {
 		const matched = () => need(o.row?.g4Matched, 'matched captures were not collected');
@@ -1155,6 +1210,7 @@ export const WITNESSES = [
 	epochJourneys,
 	telemetry,
 	interaction,
+	matteReceiverQualification,
 	lifecycle,
 	runHealth,
 ];
@@ -1194,5 +1250,6 @@ export const OBLIGATIONS = [
 export const LANES = {
 	'ws1-preview': ['ws1.preview-initial-publication'],
 	ws1: WITNESSES.filter((w) => w.lane === 'ws1').map((w) => w.id),
+	ws6: WITNESSES.filter((w) => w.lane === 'ws6').map((w) => w.id),
 	integrated: WITNESSES.filter((w) => w.lane !== 'always').map((w) => w.id),
 };

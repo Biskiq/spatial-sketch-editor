@@ -385,9 +385,10 @@ export function executeForwardRange(
 export const FORWARD_RANGE_MICRO_BATCH_ROOTS = 8;
 
 /**
- * `executeForwardRange` with a pause point every `FORWARD_RANGE_MICRO_BATCH_ROOTS`
- * roots and before the commit. A checkpoint resolving false cancels the range;
- * nothing is committed and the reservation is retired.
+ * `executeForwardRange` with a pause point before and after the first root,
+ * every `FORWARD_RANGE_MICRO_BATCH_ROOTS` roots and before the commit. A checkpoint
+ * resolving false cancels the range; nothing is committed and the reservation
+ * is retired.
  */
 export async function executeForwardRangeCooperative(
 	request: ExecuteForwardRangeRequest,
@@ -515,8 +516,23 @@ function* forwardRangeSteps(
 	let settled = false;
 	try {
 		const traced: ForwardRootTraceResult[] = [];
+		// Ordered stores admit roots as they are traced, so the final commit only
+		// publishes prepared moments. A replayed range has no writer and is
+		// verified whole by `commitRange`.
+		const begun = isRegisteredOrderedPrefixStore(store)
+			? store.beginOrderedRange?.(reservation.handle)
+			: undefined;
+		const writer = begun?.ok ? begun.writer : null;
+		let appended = 0;
+		let appendFailure: Extract<RangeCommitResult, { ok: false }> | null = null;
 		for (let i = 0; i <= count; i += 1) {
-			const paused = i === count || (i > 0 && i % FORWARD_RANGE_MICRO_BATCH_ROOTS === 0);
+			// The first root of a session runs cold and can cost most of a slice alone.
+			const paused = i <= 1 || i === count || i % FORWARD_RANGE_MICRO_BATCH_ROOTS === 0;
+			if (paused && writer && !appendFailure && traced.length > appended) {
+				const append = writer.append(traced.slice(appended).map((r) => r.rawHistory));
+				if (append.ok) appended = traced.length;
+				else appendFailure = append;
+			}
 			const proceed = paused ? yield : true;
 			if (!proceed || (i < count && request.shouldCancel?.(i))) {
 				ownership.cancelReservation(reservation.handle);
@@ -547,8 +563,14 @@ function* forwardRangeSteps(
 				labels: agg.labels,
 			});
 		}
-		const rawHistories = traced.map((r) => r.rawHistory);
-		const commit = store.commitRange(reservation.handle, rawHistories);
+		const commit: RangeCommitResult =
+			appendFailure ??
+			(writer
+				? writer.commit()
+				: store.commitRange(
+						reservation.handle,
+						traced.map((r) => r.rawHistory),
+					));
 		if (!commit.ok) {
 			ownership.releaseReservation(reservation.handle);
 			settled = true;

@@ -177,7 +177,13 @@ test('the Preview witness runs without Stage convergence or journeys', () => {
 		'preview-post-g4-settle',
 		'collect-full',
 	]);
-	const actions = mounted.PHASES.filter((p) => p.effect === 'action').map((p) => p.id);
+	// A canonical witness runs every action up to its own last phase.
+	const order = mounted.PHASES.map((p) => p.id);
+	const last = Math.max(...pick('ws4.lifecycle').phases.map((id) => order.indexOf(id)));
+	assert.equal(order[last], 'interaction-burst');
+	const actions = mounted.PHASES.slice(0, last + 1)
+		.filter((p) => p.effect === 'action')
+		.map((p) => p.id);
 	const lifecycle = planPhases(mounted.PHASES, [pick('ws4.lifecycle')]);
 	for (const id of actions) assert.ok(lifecycle.includes(id), id);
 });

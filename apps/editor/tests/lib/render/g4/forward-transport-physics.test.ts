@@ -25,6 +25,7 @@ import {
 	computeConservativeForwardRangeBytes,
 	computeForwardRangeMemoryBoundsForStore,
 	executeForwardRange,
+	executeForwardRangeCooperative,
 	runGlobalMixtureControl,
 	type ForwardRangeMemoryBudget,
 } from '$lib/render/g4/forward-executor';
@@ -1092,6 +1093,147 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		});
 		expect(refused.status).toBe('reservation-refused');
 		expect(refused.stats.rootsTraced).toBe(0);
+	}, 15_000);
+
+	it('streams ordered ranges into the store with whole-commit parity, clean cancellation and verified replay', async () => {
+		const sensorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'sensor-ordered');
+		const mirrorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'mirror-ordered');
+		const { scene } = await buildV1Scene([
+			{
+				geometry: new PlaneGeometry(3, 3),
+				material: mirrorMat,
+				at: [0, 0, -1],
+				rotation: [0, Math.PI / 4, 0], // turns the -z beam to +x
+				uuid: 'mirror-ordered',
+			},
+			{
+				geometry: new PlaneGeometry(6, 6),
+				material: sensorMat,
+				at: [2.5, 0, -1],
+				rotation: [0, -Math.PI / 2, 0], // faces the mirror
+				uuid: 'sensor-ordered',
+			},
+		]);
+		const dom = buildDomainForSensors(scene, [
+			{ occurrencePath: 'sensor-ordered', leafId: 'leaf-ordered', areaM2: 36 },
+		]);
+		const aperture = computeOpticalSceneAperture(scene);
+		const source = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [100, 100, 100],
+				irradiancePower: 100,
+			},
+		]).admitted[0]!;
+		const shading = new Map<string, SurfaceShading>([
+			[sensorMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5], f0: [0, 0, 0] })],
+			[
+				mirrorMat.uuid,
+				opaqueShading({ rho: [0, 0, 0], f0: [0.9, 0.9, 0.9], roughness: 0, metalness: 1 }),
+			],
+		]);
+		const { resolveSurfaceAddress } = dom;
+		const plan = buildPlan(
+			dom.snapshotKey,
+			source,
+			scene,
+			shading,
+			aperture,
+			[{ replicateId: 'r0', randomizationId: 'rand-0', count: 512 }],
+			{ resolveSurfaceAddress },
+		);
+		const transport: ForwardTransportContext = {
+			scene,
+			domain: dom.domain,
+			plan,
+			source,
+			aperture,
+			shading,
+			coverageRevision: 'cov-1',
+			resolveSurfaceAddress,
+			spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+		};
+		const open = (orderedPrefix: boolean) => {
+			const ownership = createOwnershipLedger(dom.snapshot, CEILINGS);
+			const store = createRawMeasureStore({
+				domain: dom.domain,
+				ownership,
+				basisLayout: POWER_LAYOUT,
+				plans: [plan],
+				orderedPrefix,
+				...(orderedPrefix
+					? {
+							replayOrderedBlock: (block: {
+								readonly replicateId: string;
+								readonly firstOrdinal: number;
+								readonly count: number;
+							}) =>
+								Array.from(
+									{ length: block.count },
+									(_, i) =>
+										traceForwardRoot(transport, block.replicateId, block.firstOrdinal + i).rawHistory,
+								),
+						}
+					: {}),
+			});
+			const request = (firstOrdinal: number, attemptId: string) => ({
+				transport,
+				ownership,
+				store,
+				snapshot: dom.snapshot,
+				replicateId: 'r0',
+				firstOrdinal,
+				count: 256,
+				attemptId,
+				memory: budgetForStore(store, transport, 'r0', 256),
+			});
+			const read = () => {
+				const result = store.readRawMeasure({
+					functional: { kind: 'power' },
+					support: { kind: 'leaf', leafId: 'leaf-ordered' },
+					sourceFilter: null,
+					gains: { sun: 1 },
+				});
+				if (result.status !== 'measured') throw new Error(result.status);
+				return result.combinedDensity[0]!;
+			};
+			return { ownership, store, request, read };
+		};
+		const whole = open(false);
+		const ordered = open(true);
+		for (const first of [0, 256]) {
+			expect(executeForwardRange(whole.request(first, `w${first}`)).status).toBe('committed');
+
+			// Stopping at the last checkpoint, when every root is already admitted, commits nothing.
+			const generation = ordered.store.getGeneration();
+			let checkpoints = 0;
+			const cancelled = await executeForwardRangeCooperative(
+				ordered.request(first, `c${first}`),
+				async () => ++checkpoints < 34,
+			);
+			expect(cancelled.status).toBe('cancelled');
+			expect(cancelled.stats.rootsTraced).toBe(256);
+			expect(ordered.store.getGeneration()).toBe(generation);
+			expect(ordered.ownership.getStatus().activeReservationCount).toBe(0);
+
+			const committed = await executeForwardRangeCooperative(
+				ordered.request(first, `o${first}`),
+				async () => true,
+			);
+			expect(committed.status).toBe('committed');
+		}
+		expect(whole.read()).toBeGreaterThan(0);
+		expect(ordered.read()).toBe(whole.read());
+
+		const replayed = executeForwardRange(ordered.request(0, 'again'));
+		expect(replayed.status === 'committed' && replayed.commit).toMatchObject({
+			ok: true,
+			idempotentDuplicate: true,
+			committedCount: 0,
+		});
+		expect(ordered.read()).toBe(whole.read());
 	}, 15_000);
 
 	it('A4 & Stage 1 contract controls: calibrated full-domain spectral transport, unshaded refusal and bounded truncation provisionality', async () => {

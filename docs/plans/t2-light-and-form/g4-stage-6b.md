@@ -382,6 +382,37 @@ Wave 3                         WS7
   WS8 share the publication and Stage files. WS1 owns the `diffuse/` estimators and caster
   admission.
 
+### 6.2 WS6 before WS8, and the two transferred gates
+
+Owner decision, 2026-12-21. WS6 and WS8 each needed the other to pass the full-scene gates. WS6
+lands first, WS8 ports onto its production kernel, and WS8 then carries the joint evidence.
+
+| Transferred witness | Gates | Receiving owner |
+| --- | --- | --- |
+| `ws6.full-scene-g4-qualification` | 14 | WS8, PR #638 |
+| `ws6.matched-g4-on-qualification` | 15 | WS8, PR #638 |
+
+- **Unchanged.** The ids, every gate and every threshold are those WS6 owned. The gate ids are listed
+  in [`inventory.json`](../../../apps/editor/tests/e2e/g4-stage-6b/inventory.json).
+- **Prerequisites.** `ws6-correct` and `ws8-explicit-u` in `capabilities.json` must both be landed.
+  Until then both witnesses report `outstanding`, which is neither a pass nor a failure.
+- **Evidence.** Acceptance-tier mounted WebGPU runs on the 16 GB floor M2, on the WS8 head, with the
+  full exhibition. The matched witness keeps its canonical journey history.
+- **Effect.** They block WS8 from being merge-ready. WS6 may merge before they run, and is **not
+  fully qualified** until they pass. WS7 keeps the final integrated qualification.
+- **What WS6 proves alone.** `ws6.matte-receiver-qualification` applies the same per-pixel gates to a
+  view that holds only the exhibition's matte Artwork. It covers the adaptive retained-Q field and
+  says nothing about light on glossy receivers. A matte pass never offsets a glossy failure.
+- **One production path.** WS8 supplies spectral lanes, explicit-U transport, its covariance,
+  capacity, publication and relight through the WS6 kernel. No second kernel, and no WS8 event store
+  in WS6.
+- **One receiver rule.** Transport and display classify receivers with the accepted Stage 4a contract
+  (`responseFamilyCompatibilityIssues`). An ordinary dielectric reflectance selects explicit U; it
+  never drops the receiver's events.
+- **Partly metallic receivers** may use the diffuse family scaled by (1 − metalness). D1 reflectance
+  already contains that factor, so WS8 must show that it is applied exactly once, preserve Fresnel
+  and the energy balance, and cover matte, dielectric, intermediate and fully metallic cases.
+
 ## 7. Infrastructure, risks and alternatives
 
 ### 7.1 Infrastructure worth building

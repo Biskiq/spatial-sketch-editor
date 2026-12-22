@@ -92,7 +92,7 @@ import {
 } from './ws6-pilots';
 import {
 	evaluateWs6TerminalChecks,
-	measureWs6TerminalVariance,
+	ws6TerminalVarianceSteps,
 	scaleWs6TerminalTargets,
 	ws6GainsBreakTargets,
 	Ws6CasterScreenTally,
@@ -2209,7 +2209,11 @@ async function runProductionSession(
 		);
 		let terminalEvidence: Ws6TerminalEvidence | null = null;
 		/** Project the sealed production replicates onto the frozen pilot objectives. */
-		const measureTerminal = (): Ws6TerminalEvidence | null => {
+		const measureTerminalSteps = function* (): Generator<
+			undefined,
+			Ws6TerminalEvidence | null,
+			undefined
+		> {
 			const targets = plan?.terminalTargets;
 			if (!targets || !store) return null;
 			const leafIds = activeMesh.cells
@@ -2219,11 +2223,14 @@ async function runProductionSession(
 			if (leafIds.length !== targets.leafCount) return null;
 			const varianceBySource: (readonly number[])[] = [];
 			for (const sourceId of targets.sourceIds) {
+				yield undefined;
 				const sums = store.readReplicateLeafSums(sourceId, leafIds);
-				const variance = sums ? measureWs6TerminalVariance(targets, sums) : null;
+				yield undefined;
+				const variance = sums ? yield* ws6TerminalVarianceSteps(targets, sums) : null;
 				if (!variance) return null;
 				varianceBySource.push(variance);
 			}
+			yield undefined;
 			return {
 				varianceBySource,
 				casters: targets.sourceIds.flatMap(
@@ -2508,7 +2515,9 @@ async function runProductionSession(
 				);
 				if (kind === 'continuation' && !holdScratch && plan?.terminalTargets) {
 					sliceClock.beginUnit('ws6-terminal-checks');
-					terminalEvidence = measureTerminal();
+					const measured = await runWs6MeshSteps(measureTerminalSteps(), sliceClock, halted);
+					if (!measured) return cancelled();
+					terminalEvidence = measured.value;
 					if (terminalEvidence)
 						terminalReport = evaluateWs6TerminalChecks(plan.terminalTargets, terminalEvidence);
 					sliceClock.endUnit();

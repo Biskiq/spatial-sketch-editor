@@ -84,9 +84,11 @@ export class SceneWorker {
 	}
 }
 
-function world(deterministicMaterials = false, diffuseWall = false) {
+function world(deterministicMaterials = false, diffuseWall = false, glossyFloor = false) {
 	const root = new Group();
-	const floorMaterial = lambert(0.5, DoubleSide);
+	const floorMaterial = glossyFloor
+		? new MeshStandardMaterial({ roughness: 1, side: DoubleSide })
+		: lambert(0.5, DoubleSide);
 	if (deterministicMaterials) {
 		(floorMaterial as unknown as { uuid: string }).uuid = 'floor-material-fixed';
 	}
@@ -150,6 +152,8 @@ export type WorkerHarnessOptions = {
 	readonly deterministicMaterials?: boolean;
 	/** Adds a diffuse wall behind the mirror/floor scene for nonzero patch return. */
 	readonly diffuseWall?: boolean;
+	/** Rough dielectric floor whose interface lobe can bounce sun roots into the mirror. */
+	readonly glossyFloor?: boolean;
 	/** Optional optical capacity shared with the publication binding. */
 	readonly capacity?: OpticalCapacity;
 	/** Test-only canonical production-plan exponent override after real allocation. */
@@ -160,7 +164,7 @@ export function setup(
 	budget: Partial<CausticBudget> = SMALL_BUDGET,
 	options: WorkerHarnessOptions = {},
 ) {
-	const scene = world(options.deterministicMaterials === true, options.diffuseWall === true);
+	const scene = world(options.deterministicMaterials === true, options.diffuseWall === true, options.glossyFloor === true);
 	const workers: SceneWorker[] = [];
 	class StubWorker extends SceneWorker {
 		constructor() {

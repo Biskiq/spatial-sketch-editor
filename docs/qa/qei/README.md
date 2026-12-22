@@ -51,10 +51,13 @@ Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never
 
 - **WS1:** take this branch's harness files (they extend `c83041bd5`), run `ws1-preview` while
   fixing the Preview regression, then `ws1` once for requalification.
-- **WS6-correct:** set `ws6-correct.landed` to `true` in `capabilities.json` when it lands. Its two
-  witnesses then count.
-- **WS8:** add a witness to `witnesses.mjs` and a `capabilities.json` entry, regenerate
-  `inventory.json`, and remove `ws8.spectral` from `OBLIGATIONS`.
+- **WS6-correct:** set `ws6-correct.landed` to `true` in `capabilities.json` when it lands.
+- **WS8:** owns `ws6.full-scene-g4-qualification` (14 gates) and `ws6.matched-g4-on-qualification`
+  (15 gates), transferred from WS6 on 2026-12-21 with ids, gates and thresholds unchanged. Both also
+  need `ws8-explicit-u`, because the exhibition's glossy dielectrics can only be qualified by the
+  explicit-U path. They block WS8: #638 is not merge-ready until both pass at acceptance tier on its
+  head with `ws8-explicit-u.landed` set to `true`. WS8 also adds its own witnesses, regenerates
+  `inventory.json`, and removes `ws8.spectral` from `OBLIGATIONS`.
 - **Offline references:** `cachedReference()` in `qei.mjs` keys an artifact by problem, algorithm,
   precision, sampling and generator digest. No producer uses it yet.
 
@@ -69,7 +72,7 @@ in `need()`.
 | One coarse dependency group set for all mounted witnesses | They observe the same product; finer groups risk stale evidence |
 | Preview waits for its own terminal and a current final pass carrying G4 | The Stage convergence waits do not affect what this witness checks |
 | Canonical witnesses keep every earlier action | Their acceptance depends on journey history |
-| Cell size, qualified-pixel and matched-ON gates belong to WS6-correct | They need WS6 output. **Provisional: WS1 and the programme owner should confirm** |
+| Cell size, qualified-pixel and matched-ON gates belong to WS8 | They need both WS6 output and WS8's explicit-U receivers. Transferred by the programme owner on 2026-12-21; WS6 lands first and is not fully qualified until they pass |
 
 ## Turnaround
 

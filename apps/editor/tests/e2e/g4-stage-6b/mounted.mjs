@@ -1847,6 +1847,45 @@ try {
 				};
 			});
 
+			await phase('matte-receiver', async () => {
+				// Loads its own full-scene source and view, so it does not depend on
+				// which journeys ran before it.
+				const startsBefore = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				const viewChangedAt = await page.evaluate(async () => {
+					const at = performance.now();
+					window.g4Exhibition.setNamedPose('matte');
+					await window.g4Exhibition.load({ revisionId: 'g4-stage-6b-matte' });
+					await window.g4Control.syncPose('matte');
+					return at;
+				});
+				// An unchanged transport key reuses the current product without a new start.
+				const start = await waitCausticStart(page, startsBefore);
+				const minStarts = start.started ? startsBefore + 1 : Math.max(1, startsBefore);
+				const outcome = await waitCausticOutcome(page, SETTLE_MS, minStarts, 'stage');
+				// The final pass must postdate the view change, then carry the G4 product.
+				await page.evaluate((options) => window.g4Control.waitStageSettled(options), {
+					timeoutMs: SETTLE_MS,
+					minPassAt: viewChangedAt,
+				});
+				const settled = await page.evaluate((options) => window.g4Control.waitSurfaceSettled(options), {
+					surface: 'stage',
+					timeoutMs: SETTLE_MS,
+					requireG4: outcome.state?.lastStatus === 'published',
+				});
+				const matte = await collect(page, backend, 'matte');
+				row.matteReceiver = {
+					start,
+					outcome,
+					settle: { settled: settled.settled, timedOut: settled.timedOut, elapsedMs: settled.elapsedMs },
+					snapshot: summarizeSnapshot(matte.report.snapshots.stage),
+					g3: g3Summary(matte.report.g3.stage),
+					linear: linearSummary(matte.report.linear.stage),
+					images: matte.images.map((image) => image.fileName),
+				};
+			});
+
 			// Run diagnostics: recorded whatever was planned.
 			try {
 				const copyDiagnostics = await page.evaluate(() => ({

@@ -924,7 +924,7 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 	it('drives two real milestones to 65,536 roots through the production controller and scene host', async () => {
 		const state = setup(
 			{ replicates: 8, rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 2048 },
-			{ allocationPlanExponent: 1 },
+			{ allocationPlanExponent: 1, glossyFloor: true },
 		);
 		try {
 			await state.settle();
@@ -937,7 +937,7 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 			const stats = state.controller.stats();
 			expect(stats.lastStatus).toBe('published');
 			expect(stats.ws6Milestones).toBe(2);
-			// Unguided sun roots can bounce off the rough floor into the mirror. One such
+			// Unguided sun roots can bounce off the rough dielectric floor into the mirror. One such
 			// root exceeds 1% of a replicate, so the mirror is sparse and needs 2^21 roots.
 			// The harness caps the plan at 65,536, so it must finish limited, not settled.
 			expect(stats.ws6Progress?.state).toBe('limited');

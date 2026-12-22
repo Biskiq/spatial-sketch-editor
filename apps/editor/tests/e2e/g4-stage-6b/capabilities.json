@@ -4,5 +4,11 @@
 		"owner": "WS6",
 		"source": "PR #637 (WS6-correct pipeline)",
 		"note": "Adaptive leaves, receiver cell size and per-pixel qualification of the full-scene G4 product. Flip to true in the PR that lands WS6-correct on main."
+	},
+	"ws8-explicit-u": {
+		"landed": false,
+		"owner": "WS8",
+		"source": "PR #638 (WS8 spectral transport and explicit-U receivers)",
+		"note": "Explicit-U transport and display for coupled-dielectric receivers on the WS6 production kernel. Flip to true in the PR that lands WS8 on main; the two transferred ws6.* witnesses must pass there before WS8 is merge-ready."
 	}
 }

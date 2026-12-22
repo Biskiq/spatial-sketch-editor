@@ -68,6 +68,7 @@ describe('G4 Stage 6b WS0 exhibition World (ordinary F2 source)', () => {
 		expect(ids).toContain(EXHIBITION_IDS.entities.glassOrb);
 		expect(ids).toContain(EXHIBITION_IDS.entities.glassBlock);
 		expect(ids).toContain(EXHIBITION_IDS.entities.mirrorSphere);
+		expect(ids).toContain(EXHIBITION_IDS.entities.matteArtwork);
 		for (const pane of EXHIBITION_IDS.entities.panes) expect(ids).toContain(pane);
 		const sky = scene.environment?.sky;
 		expect(sky && typeof sky === 'object' && 'site' in sky).toBe(true);
