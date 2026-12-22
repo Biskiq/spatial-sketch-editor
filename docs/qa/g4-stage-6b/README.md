@@ -142,13 +142,16 @@ behind `import.meta.env.DEV`; the one refusal detail change only adds diagnostic
   `__biskiqCanvasCapture` linear mode for float radiance and receiver samples, and
   `g3Readback()` for pass radiance and ownership. Add spatially resolved receivers to the same
   exhibition World.
-- **WS7 (final qualification):** Reuse the runner, gates and evidence layout. Add the Hall and
+- **WS8 (accepted 4c policies):** Follow the [WS8 integration checklist](../../plans/t2-light-and-form/g4-transport-handoff.md#ws8-integration)
+  after WS6 lands. Use `g3Readback()` channels (`retainedQ`, `explicitU`, `combined`), labels,
+  linear captures and graded captures. Verify the production toggles return the expected pass
+  and channel changes once G4 publishes. Keep the joint exhibition witnesses distinct from
+  the spectral witnesses and link both sets of evidence for WS7.
+- **WS7 (final qualification):** Follow the [integrated audit](../../plans/t2-light-and-form/g4-transport-handoff.md#ws7-integrated-audit).
+  Reuse the runner, gates and evidence layout. Add the Hall and
   Grand Hall witnesses as separate scenes. Keep every baseline deficiency visible until its
   workstream removes it. Add graded-frame visual-convergence acceptance and G3 pixel-withholding
   gates; do not accept computationally settled frames with severe speckle or highlight clipping.
-- **WS8 (accepted 4c policies):** Use `g3Readback()` channels (`retainedQ`, `explicitU`,
-  `combined`), labels, linear captures and graded captures. Verify the production toggles return
-  the expected pass and channel changes once G4 publishes.
 
 Do not weaken a gate to make a baseline green. A gate may change only with a recorded reason and
 new matched evidence.

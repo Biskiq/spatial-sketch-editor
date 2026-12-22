@@ -46,6 +46,9 @@ interactive HTML exports were removed from this tree; the Markdown reports are c
 
 ## Constructive optics
 
+- [G4 transport advisory](./constructive-optics/g4-transport-advisory.md) records the WS6
+  sampling, geometry, statistics and material-response experiments. The
+  [transport handoff](../docs/plans/t2-light-and-form/g4-transport-handoff.md) assigns follow-up.
 - [Specialist entry point](./constructive-optics/README.md) connects the selected creative direction,
   cross-domain synthesis, technical transport corrections, experiments and existing T2 Visual Depth
   companions. It separates research from the proposed LF engineering programme and product contracts.
