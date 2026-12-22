@@ -7,6 +7,7 @@
  * unsupported versions.
  */
 import type { Rgb } from '../atmosphere/types';
+import { createRecentWeakMap } from './recent-weak-map';
 
 export const G4_CONTRACT_VERSION = 1 as const;
 export const G4_RECIPE_VERSION = 1 as const;
@@ -220,8 +221,11 @@ function assertPlainRecord(
 		throw new Error(`${kind} rejects non-plain object instance at ${path}.`);
 }
 
-/** Trees `freezeContract` returned: deeply frozen, with no mutable alias. */
-const FROZEN_CONTRACTS = new WeakSet<object>();
+/**
+ * Trees `freezeContract` returned: deeply frozen, with no mutable alias. Forgetting one
+ * only means it is cloned or validated again.
+ */
+const FROZEN_CONTRACTS = createRecentWeakMap<object, true>();
 
 const REFUSED = Symbol('refused');
 
@@ -236,7 +240,7 @@ function cloneFrozen(item: unknown, active: object[]): unknown {
 	if (kind === 'number' || kind === 'string' || kind === 'boolean') return item;
 	if (kind !== 'object') return REFUSED;
 	const object = item as object;
-	if (FROZEN_CONTRACTS.has(object)) return object;
+	if (FROZEN_CONTRACTS.get(object)) return object;
 	if (active.includes(object)) return REFUSED;
 	if (Array.isArray(object)) {
 		if (Object.getPrototypeOf(object) !== Array.prototype) return REFUSED;
@@ -285,13 +289,13 @@ function cloneFrozen(item: unknown, active: object[]): unknown {
 export function freezeContract<T>(value: T): T {
 	let frozen = cloneFrozen(value, []);
 	if (frozen === REFUSED) frozen = cloneFrozenWithDiagnostics(value);
-	if (typeof frozen === 'object' && frozen !== null) FROZEN_CONTRACTS.add(frozen);
+	if (typeof frozen === 'object' && frozen !== null) FROZEN_CONTRACTS.set(frozen, true);
 	return frozen as T;
 }
 
-/** Whether `freezeContract` returned this exact object, so its content can never change. */
+/** Whether `freezeContract` is known to have returned this exact object, so it can never change. */
 export function isFrozenContract(value: unknown): value is object {
-	return typeof value === 'object' && value !== null && FROZEN_CONTRACTS.has(value);
+	return typeof value === 'object' && value !== null && FROZEN_CONTRACTS.get(value) === true;
 }
 
 /** Admits exactly what the contract allows, and names the path of any fault. */

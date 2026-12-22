@@ -52,6 +52,7 @@ import {
 	type SamplingPlan,
 	type SamplingPlanSpec,
 } from './sampling-plan';
+import { createRecentWeakMap } from './recent-weak-map';
 import type { QualifiedUnitConversion } from './units';
 
 export type { DescendantOutcome, DescendantStatus, HistoryNode, MediumStackEntry };
@@ -163,13 +164,24 @@ function compactRootTupleDigest(
 		.join('')}`;
 }
 
-const REGISTERED_CLOSED_ROOTS = new WeakMap<ClosedRootRecord, ClosedRootRecord>();
+/**
+ * Every admitted root, split by its digest: one table for all of them would regrow in a
+ * single step long enough to stall the worker.
+ */
+const REGISTERED_CLOSED_ROOTS = Array.from({ length: 256 }, () => new WeakSet<ClosedRootRecord>());
+
+function closedRootTable(record: ClosedRootRecord): WeakSet<ClosedRootRecord> | undefined {
+	const digest: unknown = record.canonicalDigest;
+	return typeof digest === 'string'
+		? REGISTERED_CLOSED_ROOTS[Number.parseInt(digest.slice(-2), 16)]
+		: undefined;
+}
 
 export function isRegisteredClosedRoot(value: unknown): value is ClosedRootRecord {
 	return (
 		typeof value === 'object' &&
 		value !== null &&
-		REGISTERED_CLOSED_ROOTS.has(value as ClosedRootRecord)
+		closedRootTable(value as ClosedRootRecord)?.has(value as ClosedRootRecord) === true
 	);
 }
 
@@ -456,7 +468,7 @@ type AdmissionOptions = {
  * and the store admits the same object again; the history, plan and domain are
  * immutable, so the first record stands. Refusals are never remembered.
  */
-const ADMITTED_HISTORIES = new WeakMap<
+const ADMITTED_HISTORIES = createRecentWeakMap<
 	object,
 	{
 		readonly plan: SamplingPlan;
@@ -682,7 +694,7 @@ function validateClosedRootHistory(
 		descendantCount: nodes.length,
 		canonicalDigest,
 	});
-	REGISTERED_CLOSED_ROOTS.set(record, record);
+	closedRootTable(record)!.add(record);
 	return { ok: true, value: record };
 }
 

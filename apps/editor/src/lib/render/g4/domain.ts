@@ -11,6 +11,7 @@ import {
 	type ValidationIssue,
 } from './contract';
 import { chartKeyOfLeaf, validateDomainPartition } from './domain-validation';
+import { createRecentWeakMap } from './recent-weak-map';
 import {
 	acceptedSnapshotKey,
 	readAcceptedSnapshot,
@@ -305,7 +306,7 @@ export function createAcceptedDomain(
 	const frozenDomainKeys = freezeContract([...domainKeys]);
 	// The walk, its admission and the store each resolve the same deposit. A frozen
 	// address resolves to the same leaf until another support index is attached.
-	const resolvedAddresses = new WeakMap<
+	const resolvedAddresses = createRecentWeakMap<
 		object,
 		{
 			readonly domainKey: string | undefined;
