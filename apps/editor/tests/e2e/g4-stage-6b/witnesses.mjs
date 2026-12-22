@@ -41,6 +41,12 @@ export const PHASES = [
 	{ id: 'journey-weatherFog', effect: 'action', requires: ['load'] },
 	{ id: 'baseline-telemetry', effect: 'read', requires: ['load'] },
 	{ id: 'interaction-burst', effect: 'action', requires: ['load'] },
+	// WS8-specific mounted journeys appended after the canonical lifecycle history
+	// through `interaction-burst`, so canonical observations keep their meaning.
+	{ id: 'journey-ws8-u', effect: 'action', requires: ['load'] },
+	{ id: 'journey-ws8-u-gain', effect: 'action', requires: ['journey-ws8-u'] },
+	{ id: 'journey-ws8-dielectric', effect: 'action', requires: ['load'] },
+	{ id: 'journey-ws8-medium-edit', effect: 'action', requires: ['journey-ws8-dielectric'] },
 ];
 
 /**
@@ -1108,6 +1114,647 @@ const lifecycle = {
 	},
 };
 
+// ---------------------------------------------------------------- WS8
+
+const ws8Observation = (o, key) => o.row?.[key] ?? null;
+const ws8Report = (obs) =>
+	need(
+		need(obs?.caustic?.stage, 'WS8 caustic state was not recorded').lastReport,
+		'WS8 caustic report is absent',
+	);
+const ws8Binding = (obs) =>
+	need(obs?.binding?.stage, 'WS8 Stage publication binding was not recorded');
+const ws8G4 = (obs) =>
+	need(
+		need(obs?.g3?.stage, 'WS8 Stage G3 readback was not recorded').g4,
+		'WS8 Stage G4 product is absent',
+	);
+const ws8ChannelSum = (channels, name) => {
+	const sum = channels?.[name]?.sum;
+	return typeof sum === 'number' && Number.isFinite(sum) ? sum : Number.NaN;
+};
+
+/** WS8 · spectral-first canonical contract and explicit dispersive boundary. */
+const ws8SpectralFirstPublication = {
+	id: 'ws8.spectral-first-publication',
+	owner: 'WS8',
+	lane: 'ws8',
+	context: 'independent',
+	phases: ['caustic-terminal-stage', 'post-g4-settle', 'collect-full'],
+	capabilities: ['ws8-spectral'],
+	evaluate(o, gate) {
+		const outcome = o.row?.initialCausticOutcome;
+		const postG4 = o.row?.postG4Settle;
+		const stageCaustic = () =>
+			need(o.row?.full?.snapshots?.stage?.caustic, 'full Stage caustic state was not collected');
+		const report = () =>
+			need(stageCaustic().lastReport, 'full Stage caustic report is absent');
+		const generation = () =>
+			need(stageCaustic().lastGeneration, 'full Stage caustic generation summary is absent');
+		const labels = () => (Array.isArray(report().labels) ? report().labels : []);
+		const binding = () =>
+			need(o.row?.full?.snapshots?.stage?.g3?.caustic, 'full Stage publication binding was not collected');
+		const g4 = () =>
+			need(need(o.row?.full?.g3?.stage, 'full Stage G3 readback was not collected').g4, 'full Stage G4 product is absent');
+		gate('ws8.spectral.g4.terminal', () => {
+			const r = need(outcome, 'Stage terminal wait did not run');
+			const s = need(outcome?.state, 'Stage caustic state was not recorded');
+			return [
+				r.settled === true && r.timedOut === false && s.lastStatus === 'published' && s.running === false,
+				`full-scene G4 reaches a published terminal outcome (settled=${r.settled}, status=${s.lastStatus}, reason=${s.lastReason})`,
+			];
+		});
+		gate('ws8.spectral.g3.current-after-g4', () => {
+			const settled = need(postG4, 'post-G4 settle did not run');
+			return [
+				settled.settled === true && settled.timedOut === false,
+				`Stage shows a current final G3 pass after G4 (settled=${settled.settled}, elapsed=${settled.elapsedMs} ms)`,
+			];
+		});
+		gate('ws8.spectral.report.contract', () => {
+			const spectral = report().spectral ?? null;
+			return [
+				spectral?.mode === 'spectral-first' &&
+					spectral.basisId === 'g3-dual-rec709-v1' &&
+					typeof spectral.basisKey === 'string' &&
+					spectral.basisKey.length > 0 &&
+					spectral.dimension === 3 &&
+					spectral.measureTag === 'radiometric-extensive' &&
+					typeof spectral.samplingKey === 'string' &&
+					spectral.samplingKey.length > 0 &&
+					spectral.responsePolicy === 'spectral-first-display-projection',
+				`G4 report publishes the canonical spectral-first contract (${JSON.stringify(spectral)})`,
+			];
+		});
+		gate('ws8.spectral.report.labels', () => [
+			labels().includes('spectral-first') &&
+				labels().includes('linear-spectral-first') &&
+				labels().includes('display-projection-e2') &&
+				!labels().includes('rgb-control') &&
+				!labels().includes('linear-rgb-comparison-control'),
+			`G4 report labels spectral-first linear publication without rgb-control (${labels().join(', ')})`,
+		]);
+		gate('ws8.spectral.generation', () => {
+			const g = generation();
+			return [
+				g.spectralFirst === true && g.hasDispersiveReplay === false && g.replayDigest === null,
+				`full-scene generation is spectral-first without an admitted replay (spectralFirst=${g.spectralFirst}, hasDispersiveReplay=${g.hasDispersiveReplay})`,
+			];
+		});
+		gate('ws8.spectral.report.replay-required', () => {
+			const replay = report().dispersiveReplay ?? null;
+			return [
+				replay?.required === true &&
+					replay.admitted === false &&
+					replay.reason === 'dispersive-eye-suffix-replay-required' &&
+					replay.quadratureId === null &&
+					replay.replayManifestKey === null &&
+					replay.nodeCount === null &&
+					replay.identityKey === null &&
+					typeof replay.dielectricKey === 'string' &&
+					replay.dielectricKey.length > 0 &&
+					typeof replay.casterKey === 'string' &&
+					replay.casterKey.length > 0,
+				`dispersive production caster with no replay reports the explicit replay-required boundary (${JSON.stringify(replay)})`,
+			];
+		});
+		gate('ws8.spectral.report.no-invalid-replay', () => [
+			!labels().includes('dispersive-replay-invalid') &&
+				!labels().includes('dispersive-replay-without-dispersive-caster') &&
+				!labels().some((label) => /^refus|invalid-root|unresolved/.test(label)),
+			`G4 report carries no invalid replay or refused root label (${labels().join(', ')})`,
+		]);
+		gate('ws8.spectral.binding.valid', () => {
+			const b = binding();
+			return [
+				b.state === 'valid' &&
+					typeof b.version === 'string' &&
+					b.version.length > 0 &&
+					Array.isArray(b.labels) &&
+					b.labels.includes('linear-spectral-first'),
+				`Stage publication binding is valid and linear-spectral-first (state=${b.state}, version=${b.version}, labels=${(b.labels ?? []).join(', ')})`,
+			];
+		});
+		gate('ws8.spectral.g4.dispersive-boundary', () => {
+			const product = g4();
+			const g4Labels = Array.isArray(product.labels) ? product.labels : [];
+			return [
+				product.dispersivePixels > 0 &&
+					product.qualified === false &&
+					product.diagnostic === false &&
+					product.refusedPixels === 0 &&
+					product.provisionalPixels === 0 &&
+					product.ownedPixels > 0 &&
+					product.qualifiedPixels === 0 &&
+					g4Labels.includes('dispersive-eye-suffix-replay-required') &&
+					g4Labels.includes('spectral-eye-suffix-rgb-boundary') &&
+					g4Labels.includes('dispersive-rgb-boundary-unqualified') &&
+					!g4Labels.includes('dispersive-eye-suffix-replayed') &&
+					!g4Labels.includes('single-dual-projection') &&
+					!g4Labels.includes('refused-path'),
+				`G4 carries dispersive boundary pixels as labelled diagnostic composition, not qualified transport (dispersivePixels=${product.dispersivePixels}, qualified=${product.qualified}, refused=${product.refusedPixels})`,
+			];
+		});
+		g4ProductGates(gate, 'ws8.spectral.g4', 'WS8 spectral-first', g4, false);
+		gate('ws8.spectral.g4.boundary-labels', () => {
+			const g4Labels = Array.isArray(g4().labels) ? g4().labels : [];
+			return [
+				g4Labels.includes('linear-spectral-first') &&
+					g4Labels.includes('display-projection-e2') &&
+					g4Labels.includes('dispersive-eye-suffix-replay-required') &&
+					g4Labels.includes('spectral-eye-suffix-rgb-boundary'),
+				`G4 labels carry spectral-first display labels and the replay-required boundary (${g4Labels.join(', ')})`,
+			];
+		});
+	},
+};
+
+/** WS8 · explicit-U publication through the accepted U receiver fixture. */
+const ws8ExplicitUPublication = {
+	id: 'ws8.explicit-u-publication',
+	owner: 'WS8',
+	lane: 'ws8',
+	context: 'independent',
+	phases: ['journey-ws8-u'],
+	capabilities: ['ws8-spectral'],
+	evaluate(o, gate) {
+		const obs = ws8Observation(o, 'ws8U');
+		const journey = () => need(o.row?.ws8UJourney, 'WS8 U journey did not run');
+		const report = () => ws8Report(obs);
+		const labels = () => (Array.isArray(report().labels) ? report().labels : []);
+		const memory = () => report().memory ?? {};
+		const generation = () =>
+			need(need(obs.caustic?.stage, 'WS8 U caustic state was not recorded').lastGeneration, 'WS8 U generation summary is absent');
+		const binding = () => ws8Binding(obs);
+		const g4 = () => ws8G4(obs);
+		gate('ws8.u.terminal', () => {
+			const j = journey();
+			const outcome = need(j.causticOutcome, 'WS8 U caustic outcome was not recorded');
+			const terminal = need(j.terminal, 'WS8 U terminal wait did not run');
+			const s = need(terminal.state, 'WS8 U terminal state was not recorded');
+			return [
+				outcome.started === true &&
+					outcome.timedOut === false &&
+					terminal.settled === true &&
+					terminal.timedOut === false &&
+					s.lastStatus === 'published' &&
+					s.running === false &&
+					j.settle?.settled === true,
+				`WS8 U scene reaches a published terminal G4 job and current final G3 pass (starts=${s.starts}, status=${s.lastStatus})`,
+			];
+		});
+		gate('ws8.u.report.spectral', () => {
+			const spectral = report().spectral ?? null;
+			return [
+				spectral?.mode === 'spectral-first' &&
+					spectral.basisId === 'g3-dual-rec709-v1' &&
+					spectral.measureTag === 'radiometric-extensive' &&
+					spectral.responsePolicy === 'spectral-first-display-projection',
+				`WS8 U scene publishes spectral-first transport (${JSON.stringify(spectral)})`,
+			];
+		});
+		gate('ws8.u.receiver-family', () => {
+			const families = Array.isArray(report().receiverFamilies) ? report().receiverFamilies : [];
+			const entry = families.find((item) => item.materialId === 'finish-ws8-u-receiver');
+			return [
+				entry?.family === 'coupled-dielectric-diffuse' &&
+					entry.class === 'U' &&
+					entry.query === 'coupled-dielectric-diffuse' &&
+					entry.qualified === true &&
+					entry.descriptorValid === true &&
+					entry.transport === 'exact-u-events' &&
+					entry.reason === null &&
+					!labels().includes('receiver-family-withheld:finish-ws8-u-receiver'),
+				`accepted ceramic receiver classifies as a qualified coupled-dielectric-diffuse exact-U family (${JSON.stringify(entry)})`,
+			];
+		});
+		gate('ws8.u.store-built', () => {
+			const m = memory();
+			return [
+				labels().includes('u-store-built') &&
+					m.uStoreEntries > 0 &&
+					m.uStoreEvents > 0 &&
+					m.uStoreBytes > 0 &&
+					m.uStoreWithheldReason === null &&
+					m.uStoreWithheldLeaves === 0,
+				`forward transport builds the exact U event store with no withheld leaves (entries=${m.uStoreEntries}, events=${m.uStoreEvents}, bytes=${m.uStoreBytes})`,
+			];
+		});
+		gate('ws8.u.generation-identity', () => {
+			const g = generation();
+			return [
+				g.spectralFirst === true &&
+					g.hasDispersiveReplay === false &&
+					g.replayDigest === null &&
+					g.uExpectedIdentity !== null &&
+					typeof g.uExpectedIdentity === 'object',
+				'WS8 U generation carries a non-null expected U store identity',
+			];
+		});
+		gate('ws8.u.binding', () => {
+			const b = binding();
+			return [
+				b.state === 'valid' &&
+					Array.isArray(b.labels) &&
+					b.labels.includes('u-store-bound') &&
+					b.labels.includes('linear-spectral-first'),
+				`Stage publication binds the U store and linear spectral-first labels (state=${b.state}, labels=${(b.labels ?? []).join(', ')})`,
+			];
+		});
+		gate('ws8.u.g4-receivers', () => {
+			const product = g4();
+			return [
+				product.qualified === true &&
+					product.diagnostic === false &&
+					product.additiveOk === true &&
+					product.ownedPixels > 0 &&
+					product.qualifiedPixels === product.ownedPixels &&
+					product.provisionalPixels === 0 &&
+					product.refusedPixels === 0,
+				`WS8 U G4 product is qualified with no provisional/refused pixels (owned=${product.ownedPixels}, qualified=${product.qualifiedPixels})`,
+			];
+		});
+		gate('ws8.u.g4.explicit-u-numeric', () => {
+			const product = g4();
+			const channels = product.channels ?? null;
+			const parts =
+				ws8ChannelSum(channels, 'ordinary') +
+				ws8ChannelSum(channels, 'retainedQ') +
+				ws8ChannelSum(channels, 'explicitU');
+			const combined = ws8ChannelSum(channels, 'combined');
+			return [
+				(channels?.explicitU?.nonzero ?? 0) > 0 &&
+					ws8ChannelSum(channels, 'explicitU') > 0 &&
+					ws8ChannelSum(channels, 'combined') > 0 &&
+					Number.isFinite(Math.abs(combined - parts)) &&
+					Math.abs(combined - parts) <= Math.max(1e-6, product.additiveTolerance * Math.max(1, Math.abs(combined))) &&
+					channels &&
+					CHANNELS.every((name) => channels[name] && channels[name].nonFinite === 0),
+				`explicit-U applies positive finite receiver radiance and channels add (explicitU=${ws8ChannelSum(channels, 'explicitU')}, combined=${combined})`,
+			];
+		});
+		gate('ws8.u.g4.labels', () => {
+			const g4Labels = Array.isArray(g4().labels) ? g4().labels : [];
+			return [
+				g4Labels.includes('linear-spectral-first') &&
+					g4Labels.includes('display-projection-e2') &&
+					!g4Labels.includes('dispersive-eye-suffix-replay-required') &&
+					!g4Labels.includes('spectral-eye-suffix-rgb-boundary') &&
+					!g4Labels.includes('refused-path'),
+				`WS8 U G4 labels linear spectral-first without a dispersive boundary (${g4Labels.join(', ')})`,
+			];
+		});
+	},
+};
+
+/** WS8 · U-active sky-gain edit forces forward replay and rebuilds explicit U. */
+const ws8UGainReplay = {
+	id: 'ws8.u-gain-replay',
+	owner: 'WS8',
+	lane: 'ws8',
+	context: 'independent',
+	phases: ['journey-ws8-u', 'journey-ws8-u-gain'],
+	capabilities: ['ws8-spectral'],
+	evaluate(o, gate) {
+		const before = ws8Observation(o, 'ws8U');
+		const after = ws8Observation(o, 'ws8UGain');
+		const gainJourney = () => need(o.row?.ws8UGainJourney, 'WS8 U gain journey did not run');
+		const beforeReport = () => ws8Report(before);
+		const afterReport = () => ws8Report(after);
+		const afterLabels = () => (Array.isArray(afterReport().labels) ? afterReport().labels : []);
+		const beforeG4 = () => ws8G4(before);
+		const afterG4 = () => ws8G4(after);
+		const beforeGen = () =>
+			need(need(before?.caustic?.stage, 'WS8 U caustic state was missing').lastGeneration, 'WS8 U generation summary was absent');
+		const afterGen = () =>
+			need(need(after?.caustic?.stage, 'WS8 U gain caustic state was missing').lastGeneration, 'WS8 U gain generation summary was absent');
+		gate('ws8.gain.epoch-changed', () => {
+			const j = gainJourney();
+			return [
+				j.epochChanged === true &&
+					typeof j.info?.revisionId === 'string' &&
+					j.info.revisionId !== before?.info?.revisionId &&
+					after?.epochKey !== before?.epochKey,
+				`U gain edit accepts a new scene revision and epoch (${before?.info?.revisionId} -> ${j.info?.revisionId})`,
+			];
+		});
+		gate('ws8.gain.terminal', () => {
+			const j = gainJourney();
+			const outcome = need(j.causticOutcome, 'WS8 U gain caustic outcome was not recorded');
+			const terminal = need(j.terminal, 'WS8 U gain terminal wait did not run');
+			const s = need(terminal.state, 'WS8 U gain terminal state was not recorded');
+			return [
+				outcome.started === true &&
+					outcome.timedOut === false &&
+					terminal.settled === true &&
+					terminal.timedOut === false &&
+					s.lastStatus === 'published' &&
+					s.running === false &&
+					j.settle?.settled === true &&
+					after?.caustic?.stage?.starts > before?.caustic?.stage?.starts,
+				`U gain edit starts and publishes a new G4 job (${before?.caustic?.stage?.starts} -> ${after?.caustic?.stage?.starts}, status=${s.lastStatus})`,
+			];
+		});
+		gate('ws8.gain.relight-report', () => {
+			const relight = afterReport().lifecycle?.relight ?? null;
+			return [
+				relight?.mode === 'traced' &&
+					relight.forwardSkipped === false &&
+					relight.missReason === 'u-receiver-store-required' &&
+					relight.outcome !== 'recombined' &&
+					afterLabels().includes('relight-replay') &&
+					afterLabels().includes('relight-replay-u-receiver-store-required'),
+				`U-active gain edit traces forward transport because retained fields carry no exact U events (${JSON.stringify(relight)})`,
+			];
+		});
+		gate('ws8.gain.store-rebuilt', () => {
+			const m = afterReport().memory ?? {};
+			return [
+				afterLabels().includes('u-store-built') &&
+					m.uStoreEntries > 0 &&
+					m.uStoreEvents > 0 &&
+					m.uStoreBytes > 0 &&
+					m.uStoreWithheldReason === null &&
+					m.uStoreWithheldLeaves === 0,
+				`replay rebuilds the exact U store (entries=${m.uStoreEntries}, events=${m.uStoreEvents}, bytes=${m.uStoreBytes})`,
+			];
+		});
+		gate('ws8.gain.identity-authority', () => {
+			const g0 = beforeGen();
+			const g1 = afterGen();
+			const b0 = ws8Binding(before);
+			const b1 = ws8Binding(after);
+			return [
+				g0.uExpectedIdentity !== null &&
+					g1.uExpectedIdentity !== null &&
+					JSON.stringify(g0.uExpectedIdentity) !== JSON.stringify(g1.uExpectedIdentity) &&
+					b0.state === 'valid' &&
+					b1.state === 'valid' &&
+					typeof b0.version === 'string' &&
+					typeof b1.version === 'string' &&
+					b0.version !== b1.version &&
+					Array.isArray(b1.labels) &&
+					b1.labels.includes('u-store-bound'),
+				`rebuilt U identity replaces the stale store and issues a new valid publication binding (${b0.version} -> ${b1.version})`,
+			];
+		});
+		gate('ws8.gain.explicit-u-scales', () => {
+			const c0 = beforeG4().channels ?? null;
+			const c1 = afterG4().channels ?? null;
+			const u0 = ws8ChannelSum(c0, 'explicitU');
+			const u1 = ws8ChannelSum(c1, 'explicitU');
+			const combined0 = ws8ChannelSum(c0, 'combined');
+			const combined1 = ws8ChannelSum(c1, 'combined');
+			return [
+				u0 > 0 &&
+					Number.isFinite(u1) &&
+					u1 > u0 &&
+					(c1?.explicitU?.nonzero ?? 0) > 0 &&
+					Number.isFinite(combined0) &&
+					combined1 > combined0 &&
+					Math.abs(combined1 - combined0) > Math.max(1e-9, combined0 * 1e-6),
+				`sky gain 1.5 increases the explicit-U contribution and the combined radiance (explicitU ${u0} -> ${u1}, combined ${combined0} -> ${combined1})`,
+			];
+		});
+		gate('ws8.gain.g4-current-additive', () => {
+			const product = afterG4();
+			const channels = product.channels ?? null;
+			const parts =
+				ws8ChannelSum(channels, 'ordinary') +
+				ws8ChannelSum(channels, 'retainedQ') +
+				ws8ChannelSum(channels, 'explicitU');
+			const combined = ws8ChannelSum(channels, 'combined');
+			return [
+				product.qualified === true &&
+					product.diagnostic === false &&
+					product.additiveOk === true &&
+					product.ownedPixels > 0 &&
+					product.qualifiedPixels === product.ownedPixels &&
+					product.refusedPixels === 0 &&
+					product.provisionalPixels === 0 &&
+					channels &&
+					CHANNELS.every((name) => channels[name] && channels[name].nonFinite === 0) &&
+					Number.isFinite(Math.abs(combined - parts)) &&
+					Math.abs(combined - parts) <= Math.max(1e-6, product.additiveTolerance * Math.max(1, Math.abs(combined))),
+				`post-gain G4 product stays qualified, finite and additive (owned=${product.ownedPixels}, qualified=${product.qualifiedPixels})`,
+			];
+		});
+	},
+};
+
+/** WS8 · dielectric admission with explicit dispersive replay and medium-edit republish. */
+const ws8DispersiveAdmissionReplay = {
+	id: 'ws8.dispersive-admission-replay',
+	owner: 'WS8',
+	lane: 'ws8',
+	context: 'independent',
+	phases: ['journey-ws8-dielectric', 'journey-ws8-medium-edit'],
+	capabilities: ['ws8-spectral', 'ws1-dielectric'],
+	evaluate(o, gate) {
+		const before = ws8Observation(o, 'ws8Dielectric');
+		const after = ws8Observation(o, 'ws8MediumEdit');
+		const beforeJourney = () => need(o.row?.ws8DielectricJourney, 'WS8 dielectric journey did not run');
+		const editJourney = () => need(o.row?.ws8MediumEditJourney, 'WS8 medium-edit journey did not run');
+		const beforeReport = () => ws8Report(before);
+		const afterReport = () => ws8Report(after);
+		const beforeLabels = () => (Array.isArray(beforeReport().labels) ? beforeReport().labels : []);
+		const afterLabels = () => (Array.isArray(afterReport().labels) ? afterReport().labels : []);
+		const beforeG4 = () => ws8G4(before);
+		const afterG4 = () => ws8G4(after);
+		const beforeGen = () =>
+			need(need(before?.caustic?.stage, 'WS8 dielectric caustic state was missing').lastGeneration, 'WS8 dielectric generation summary was absent');
+		const afterGen = () =>
+			need(need(after?.caustic?.stage, 'WS8 medium-edit caustic state was missing').lastGeneration, 'WS8 medium-edit generation summary was absent');
+		const admitted = (report, labels) => {
+			const replay = report.dispersiveReplay ?? null;
+			const admission = Array.isArray(report.casterAdmission) ? report.casterAdmission : [];
+			return (
+				replay?.required === true &&
+				replay.admitted === true &&
+				replay.reason === null &&
+				replay.quadratureId === 'ws8-mounted-quadrature' &&
+				replay.replayManifestKey === 'replay-ws8-mounted-quadrature' &&
+				replay.nodeCount === 32 &&
+				typeof replay.identityKey === 'string' &&
+				replay.identityKey.length > 0 &&
+				typeof replay.dielectricKey === 'string' &&
+				replay.dielectricKey.length > 0 &&
+				labels.includes('dispersive-replay-admitted') &&
+				!labels.includes('dispersive-replay-invalid') &&
+				!labels.includes('dispersive-eye-suffix-replay-required') &&
+				!labels.includes('dispersive-replay-without-dispersive-caster') &&
+				!labels.includes('dispersive-caster-ws1-admission-unavailable') &&
+				!labels.includes('ordinary-partition-unqualified') &&
+				admission.length > 0 &&
+				admission.some((entry) => entry.kind === 'dielectric' && entry.admitted === true) &&
+				admission.every((entry) => entry.admitted === true) &&
+				report.transmissionFallback === null
+			);
+		};
+		gate('ws8.replay.armed', () => {
+			const armed = need(o.row?.ws8ReplayArmed, 'WS8 replay payload was not armed');
+			const editReplay = editJourney().replay;
+			return [
+				armed.armed === true &&
+					armed.quadratureId === 'ws8-mounted-quadrature' &&
+					armed.replayManifestKey === 'replay-ws8-mounted-quadrature' &&
+					armed.nodeCount === 32 &&
+					editReplay?.armed === true &&
+					editReplay.quadratureId === 'ws8-mounted-quadrature' &&
+					editReplay.replayManifestKey === 'replay-ws8-mounted-quadrature',
+				`explicit 32-node replay remains armed across the medium edit (${JSON.stringify(armed)})`,
+			];
+		});
+		gate('ws8.replay.before.terminal', () => {
+			const j = beforeJourney();
+			const outcome = need(j.causticOutcome, 'WS8 dielectric caustic outcome was not recorded');
+			const terminal = need(j.terminal, 'WS8 dielectric terminal wait did not run');
+			const s = need(terminal.state, 'WS8 dielectric terminal state was not recorded');
+			return [
+				outcome.started === true &&
+					outcome.timedOut === false &&
+					terminal.settled === true &&
+					terminal.timedOut === false &&
+					s.lastStatus === 'published' &&
+					s.running === false &&
+					j.settle?.settled === true &&
+					before?.caustic?.stage?.lastStatus === 'published',
+				`dielectric scene publishes its terminal G4 job with replay (starts=${s.starts}, status=${s.lastStatus})`,
+			];
+		});
+		gate('ws8.replay.before.admission', () => {
+			const report = beforeReport();
+			const labels = beforeLabels();
+			return [
+				admitted(report, labels) &&
+					labels.includes('dielectric-caster-active') &&
+					labels.includes('spectral-first') &&
+					labels.includes('linear-spectral-first'),
+				`dielectric Cauchy caster is admitted and the validated replay is admitted (${labels.join(', ')})`,
+			];
+		});
+		gate('ws8.replay.before.identity', () => {
+			const g = beforeGen();
+			const relight = beforeG4();
+			return [
+				g.hasDispersiveReplay === true &&
+					g.spectralFirst === true &&
+					typeof g.replayDigest === 'string' &&
+					g.replayDigest.length > 0 &&
+					relight.qualified === true,
+				`dielectric generation carries a non-empty admitted replay digest (${g.replayDigest}) and qualifies`,
+			];
+		});
+		gate('ws8.replay.before.g4', () => {
+			const product = beforeG4();
+			const g4Labels = Array.isArray(product.labels) ? product.labels : [];
+			const channels = product.channels ?? null;
+			return [
+				product.qualified === true &&
+					product.diagnostic === false &&
+					product.additiveOk === true &&
+					product.ownedPixels > 0 &&
+					product.qualifiedPixels === product.ownedPixels &&
+					product.provisionalPixels === 0 &&
+					product.refusedPixels === 0 &&
+					product.dispersivePixels === 0 &&
+					(channels?.retainedQ?.nonzero ?? 0) > 0 &&
+					ws8ChannelSum(channels, 'retainedQ') > 0 &&
+					ws8ChannelSum(channels, 'combined') > 0 &&
+					g4Labels.includes('dispersive-eye-suffix-replayed') &&
+					g4Labels.includes('single-dual-projection') &&
+					g4Labels.includes('linear-spectral-first') &&
+					g4Labels.includes('display-projection-e2') &&
+					!g4Labels.includes('spectral-eye-suffix-rgb-boundary') &&
+					!g4Labels.includes('dispersive-eye-suffix-replay-required') &&
+					!g4Labels.includes('dispersive-eye-suffix-replay-invalid') &&
+					!g4Labels.includes('refused-path'),
+				`replayed eye transport removes boundary pixels and composes a qualified additive G4 product (dispersivePixels=${product.dispersivePixels}, retainedQ=${ws8ChannelSum(channels, 'retainedQ')})`,
+			];
+		});
+		gate('ws8.replay.medium-edit.invalidates', () => {
+			const j = editJourney();
+			const outcome = need(j.causticOutcome, 'WS8 medium-edit caustic outcome was not recorded');
+			const terminal = need(j.terminal, 'WS8 medium-edit terminal wait did not run');
+			const s = need(terminal.state, 'WS8 medium-edit terminal state was not recorded');
+			const r0 = beforeReport().dispersiveReplay ?? null;
+			const r1 = afterReport().dispersiveReplay ?? null;
+			const g0 = beforeGen();
+			const g1 = afterGen();
+			return [
+				j.epochChanged === true &&
+					j.replay?.armed === true &&
+					outcome.started === true &&
+					outcome.timedOut === false &&
+					terminal.settled === true &&
+					terminal.timedOut === false &&
+					s.lastStatus === 'published' &&
+					s.running === false &&
+					j.settle?.settled === true &&
+					after?.epochKey !== before?.epochKey &&
+					after?.caustic?.stage?.starts > before?.caustic?.stage?.starts &&
+					admitted(afterReport(), afterLabels()) &&
+					r0?.dielectricKey !== r1?.dielectricKey &&
+					r0?.identityKey !== r1?.identityKey &&
+					r0?.replayManifestKey === r1?.replayManifestKey &&
+					g1.replayDigest !== g0.replayDigest &&
+					g1.hasDispersiveReplay === true,
+				`medium edit invalidates the dielectric/replay identity and republishes with the same quadrature manifest (dielectric ${r0?.dielectricKey} -> ${r1?.dielectricKey}, digest ${g0.replayDigest} -> ${g1.replayDigest})`,
+			];
+		});
+		gate('ws8.replay.after.binding', () => {
+			const b0 = ws8Binding(before);
+			const b1 = ws8Binding(after);
+			return [
+				b0.state === 'valid' &&
+					b1.state === 'valid' &&
+					typeof b0.version === 'string' &&
+					typeof b1.version === 'string' &&
+					b0.version !== b1.version &&
+					Array.isArray(b1.labels) &&
+					b1.labels.includes('linear-spectral-first'),
+				`medium edit issues a new valid publication binding version (${b0.version} -> ${b1.version})`,
+			];
+		});
+		gate('ws8.replay.after.g4', () => {
+			const product = afterG4();
+			const previous = beforeG4();
+			const g4Labels = Array.isArray(product.labels) ? product.labels : [];
+			const channels = product.channels ?? null;
+			const previousChannels = previous.channels ?? null;
+			const afterRetained = ws8ChannelSum(channels, 'retainedQ');
+			const beforeRetained = ws8ChannelSum(previousChannels, 'retainedQ');
+			const afterCombined = ws8ChannelSum(channels, 'combined');
+			const beforeCombined = ws8ChannelSum(previousChannels, 'combined');
+			return [
+				product.qualified === true &&
+					product.diagnostic === false &&
+					product.additiveOk === true &&
+					product.ownedPixels > 0 &&
+					product.qualifiedPixels === product.ownedPixels &&
+					product.provisionalPixels === 0 &&
+					product.refusedPixels === 0 &&
+					product.dispersivePixels === 0 &&
+					channels &&
+					CHANNELS.every((name) => channels[name] && channels[name].nonFinite === 0) &&
+					(channels?.retainedQ?.nonzero ?? 0) > 0 &&
+					afterRetained > 0 &&
+					beforeRetained > 0 &&
+					Math.abs(afterRetained - beforeRetained) > Math.max(1e-9, beforeRetained * 1e-4) &&
+					Number.isFinite(afterCombined) &&
+					Math.abs(afterCombined - beforeCombined) > Math.max(1e-9, Math.abs(beforeCombined) * 1e-5) &&
+					g4Labels.includes('dispersive-eye-suffix-replayed') &&
+					g4Labels.includes('single-dual-projection') &&
+					!g4Labels.includes('spectral-eye-suffix-rgb-boundary') &&
+					!g4Labels.includes('dispersive-eye-suffix-replay-required') &&
+					!g4Labels.includes('dispersive-eye-suffix-replay-invalid') &&
+					!g4Labels.includes('refused-path'),
+				`medium edit changes the replayed G4 radiance while keeping it qualified and boundary-free (retainedQ ${beforeRetained} -> ${afterRetained}, combined ${beforeCombined} -> ${afterCombined})`,
+			];
+		});
+	},
+};
+
 // ---------------------------------------------------------------- run
 
 /** WS0 · run-level gates, evaluated on every run whatever was selected. */
@@ -1156,6 +1803,10 @@ export const WITNESSES = [
 	telemetry,
 	interaction,
 	lifecycle,
+	ws8SpectralFirstPublication,
+	ws8ExplicitUPublication,
+	ws8UGainReplay,
+	ws8DispersiveAdmissionReplay,
 	runHealth,
 ];
 
@@ -1178,12 +1829,6 @@ export const OBLIGATIONS = [
 		status: 'outstanding',
 		note: 'physical floor-M2 capacity, responsiveness and watchdog qualification (not produced by the mounted runner)',
 	},
-	{
-		id: 'ws8.spectral',
-		owner: 'WS8',
-		status: 'outstanding',
-		note: 'WS8 spectral witnesses (PR #638) are not yet declared here; WS8 adds them through the adoption path',
-	},
 ];
 
 /**
@@ -1194,5 +1839,6 @@ export const OBLIGATIONS = [
 export const LANES = {
 	'ws1-preview': ['ws1.preview-initial-publication'],
 	ws1: WITNESSES.filter((w) => w.lane === 'ws1').map((w) => w.id),
+	ws8: WITNESSES.filter((w) => w.lane === 'ws8').map((w) => w.id),
 	integrated: WITNESSES.filter((w) => w.lane !== 'always').map((w) => w.id),
 };

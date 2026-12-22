@@ -647,6 +647,11 @@ const g3LifecycleSummary = (readback, state = null) => {
 					additiveTolerance: readback.g4.additiveTolerance,
 					channels: readback.g4.channels,
 					coverage: readback.g4.coverage,
+					dispersivePixels: readback.g4.dispersivePixels,
+					ownedPixels: readback.g4.ownedPixels,
+					qualifiedPixels: readback.g4.qualifiedPixels,
+					provisionalPixels: readback.g4.provisionalPixels,
+					refusedPixels: readback.g4.refusedPixels,
 				}
 			: null,
 	};
@@ -674,11 +679,17 @@ const causticLifecycleSummary = (caustic) => {
 		route: caustic.route ?? null,
 		lastStatus: caustic.lastStatus ?? null,
 		lastReason: caustic.lastReason ?? null,
+		lastGeneration: caustic.lastGeneration ?? null,
 		lastReport: report
 			? {
 					route: report.route ?? null,
+					spectral: report.spectral ?? null,
+					dispersiveReplay: report.dispersiveReplay ?? null,
+					receiverFamilies: report.receiverFamilies ?? [],
 					lifecycle: report.lifecycle ?? null,
+					modes: report.modes ?? null,
 					casters: report.casters ?? null,
+					casterAdmission: report.casterAdmission ?? [],
 					sources: report.sources ?? null,
 					roots: report.roots ?? null,
 					slices: report.slices ?? null,
@@ -923,6 +934,10 @@ async function waitCausticOutcome(page, timeoutMs, minStarts = 1, surface = 'sta
 			casterAdmission: c.lastReport?.casterAdmission ?? null,
 			sources: c.lastReport?.sources ?? null,
 			memory: c.lastReport?.memory ?? null,
+			spectral: c.lastReport?.spectral ?? null,
+			dispersiveReplay: c.lastReport?.dispersiveReplay ?? null,
+			receiverFamilies: c.lastReport?.receiverFamilies ?? null,
+			lastGeneration: c.lastGeneration ?? null,
 		};
 	}, surface);
 	return {
@@ -996,6 +1011,8 @@ async function waitCausticStart(page, startsBefore) {
 			lastReason: c.lastReason ?? null,
 			labels: c.lastReport?.labels ?? null,
 			detail: c.lastReport?.detail ?? null,
+			generationId: c.generationId ?? null,
+			lastGeneration: c.lastGeneration ?? null,
 		};
 	});
 	return {
@@ -1027,8 +1044,32 @@ async function readLifecycleState(page) {
 			g3Readback,
 			g3: { stage: state.stage?.g3 ?? null, preview: state.preview?.g3 ?? null },
 			caustic: { stage: state.stage?.caustic ?? null, preview: state.preview?.caustic ?? null },
+			binding: {
+				stage: state.stage?.g3?.caustic ?? null,
+				preview: state.preview?.g3?.caustic ?? null,
+			},
+			info: window.g4Exhibition?.info?.() ?? null,
+			epochKey: state.stage?.epochKey ?? null,
+			dependencyKey: state.stage?.dependencyKey ?? null,
 		};
 	});
+}
+
+/** WS8 observation: compact physical report, publication binding, G4 channels and U/replay fields. */
+async function ws8Observation(page) {
+	const read = await readLifecycleState(page);
+	const lifecycle = lifecycleFromRead(read);
+	return {
+		epochKey: read.epochKey ?? null,
+		dependencyKey: read.dependencyKey ?? null,
+		info: read.info ?? null,
+		binding: read.binding ?? null,
+		caustic: lifecycle.caustic,
+		g3: {
+			stage: g3Summary(read.g3Readback?.stage ?? null),
+			preview: g3Summary(read.g3Readback?.preview ?? null),
+		},
+	};
 }
 
 let browser;
@@ -1845,6 +1886,185 @@ try {
 					stage: summarizeSnapshot(finalState.stage),
 					preview: summarizeSnapshot(finalState.preview),
 				};
+			});
+
+			await phase('journey-ws8-u', async () => {
+				const startsBefore = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				const cleared = await page.evaluate(() => window.g4Control.setDispersiveReplay(null));
+				row.ws8UJourney = { startsBefore, cleared };
+				const journey = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.replaceAndMonitor(
+							{ variant: 'ws8U', revisionId: 'g4-stage-6b-ws8-u-1' },
+							timeoutMs,
+						),
+					{ timeoutMs: SETTLE_MS },
+				);
+				Object.assign(row.ws8UJourney, {
+					settled: journey.settled,
+					timedOut: journey.timedOut,
+					elapsedMs: journey.elapsedMs,
+					epochChanged: journey.epochChanged,
+					hideSeen: journey.hideSeen,
+					staleOverlayShownSamples: journey.staleOverlayShownSamples,
+					wrongEpochPresentationDelta: journey.wrongEpochPresentationDelta,
+					info: journey.info,
+				});
+				await setPhase('wait-caustic-ws8-u');
+				const started = await waitCausticStart(page, startsBefore);
+				const minStarts = Math.max(startsBefore + 1, started.state?.starts ?? startsBefore + 1);
+				row.ws8UJourney.causticOutcome = started;
+				row.ws8UJourney.terminal = await waitCausticOutcome(page, SETTLE_MS, minStarts, 'stage');
+				const settled = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.waitSurfaceSettled({ surface: 'stage', timeoutMs, requireG4: true }),
+					{ timeoutMs: SETTLE_MS },
+				);
+				row.ws8UJourney.settle = {
+					settled: settled.settled,
+					timedOut: settled.timedOut,
+					elapsedMs: settled.elapsedMs,
+				};
+				row.ws8U = await ws8Observation(page);
+			});
+
+			await phase('journey-ws8-u-gain', async () => {
+				const startsBefore = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				row.ws8UGainJourney = { startsBefore };
+				const journey = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.replaceAndMonitor(
+							{ variant: 'ws8U', skyGain: 1.5, revisionId: 'g4-stage-6b-ws8-u-2' },
+							timeoutMs,
+						),
+					{ timeoutMs: SETTLE_MS },
+				);
+				Object.assign(row.ws8UGainJourney, {
+					settled: journey.settled,
+					timedOut: journey.timedOut,
+					elapsedMs: journey.elapsedMs,
+					epochChanged: journey.epochChanged,
+					hideSeen: journey.hideSeen,
+					staleOverlayShownSamples: journey.staleOverlayShownSamples,
+					wrongEpochPresentationDelta: journey.wrongEpochPresentationDelta,
+					info: journey.info,
+				});
+				await setPhase('wait-caustic-ws8-u-gain');
+				const started = await waitCausticStart(page, startsBefore);
+				const minStarts = Math.max(startsBefore + 1, started.state?.starts ?? startsBefore + 1);
+				row.ws8UGainJourney.causticOutcome = started;
+				row.ws8UGainJourney.terminal = await waitCausticOutcome(page, SETTLE_MS, minStarts, 'stage');
+				const settled = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.waitSurfaceSettled({ surface: 'stage', timeoutMs, requireG4: true }),
+					{ timeoutMs: SETTLE_MS },
+				);
+				row.ws8UGainJourney.settle = {
+					settled: settled.settled,
+					timedOut: settled.timedOut,
+					elapsedMs: settled.elapsedMs,
+				};
+				row.ws8UGain = await ws8Observation(page);
+			});
+
+			await phase('journey-ws8-dielectric', async () => {
+				row.ws8ReplayArmed = await page.evaluate(() =>
+					window.g4Control.armWs8DispersiveReplay(),
+				);
+				const startsBefore = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				row.ws8DielectricJourney = { startsBefore, armed: row.ws8ReplayArmed };
+				const journey = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.replaceAndMonitor(
+							{ variant: 'ws8Dielectric', revisionId: 'g4-stage-6b-ws8-dielectric-1' },
+							timeoutMs,
+						),
+					{ timeoutMs: SETTLE_MS },
+				);
+				Object.assign(row.ws8DielectricJourney, {
+					settled: journey.settled,
+					timedOut: journey.timedOut,
+					elapsedMs: journey.elapsedMs,
+					epochChanged: journey.epochChanged,
+					hideSeen: journey.hideSeen,
+					staleOverlayShownSamples: journey.staleOverlayShownSamples,
+					wrongEpochPresentationDelta: journey.wrongEpochPresentationDelta,
+					info: journey.info,
+				});
+				await setPhase('wait-caustic-ws8-dielectric');
+				const started = await waitCausticStart(page, startsBefore);
+				const minStarts = Math.max(startsBefore + 1, started.state?.starts ?? startsBefore + 1);
+				row.ws8DielectricJourney.causticOutcome = started;
+				row.ws8DielectricJourney.terminal = await waitCausticOutcome(page, SETTLE_MS, minStarts, 'stage');
+				const settled = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.waitSurfaceSettled({ surface: 'stage', timeoutMs, requireG4: true }),
+					{ timeoutMs: SETTLE_MS },
+				);
+				row.ws8DielectricJourney.settle = {
+					settled: settled.settled,
+					timedOut: settled.timedOut,
+					elapsedMs: settled.elapsedMs,
+				};
+				row.ws8Dielectric = await ws8Observation(page);
+			});
+
+			await phase('journey-ws8-medium-edit', async () => {
+				const replay = await page.evaluate(() => ({
+					armed: Boolean(globalThis.__biskiqCausticDispersiveReplay),
+					quadratureId:
+						globalThis.__biskiqCausticDispersiveReplay?.quadrature?.quadratureId ?? null,
+					replayManifestKey:
+						globalThis.__biskiqCausticDispersiveReplay?.quadrature?.replayManifestKey ?? null,
+				}));
+				const startsBefore = await page.evaluate(
+					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
+				);
+				row.ws8MediumEditJourney = { startsBefore, replay };
+				const journey = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.replaceAndMonitor(
+							{
+								variant: 'ws8Dielectric',
+								mediumEdit: true,
+								revisionId: 'g4-stage-6b-ws8-dielectric-2',
+							},
+							timeoutMs,
+						),
+					{ timeoutMs: SETTLE_MS },
+				);
+				Object.assign(row.ws8MediumEditJourney, {
+					settled: journey.settled,
+					timedOut: journey.timedOut,
+					elapsedMs: journey.elapsedMs,
+					epochChanged: journey.epochChanged,
+					hideSeen: journey.hideSeen,
+					staleOverlayShownSamples: journey.staleOverlayShownSamples,
+					wrongEpochPresentationDelta: journey.wrongEpochPresentationDelta,
+					info: journey.info,
+				});
+				await setPhase('wait-caustic-ws8-medium-edit');
+				const started = await waitCausticStart(page, startsBefore);
+				const minStarts = Math.max(startsBefore + 1, started.state?.starts ?? startsBefore + 1);
+				row.ws8MediumEditJourney.causticOutcome = started;
+				row.ws8MediumEditJourney.terminal = await waitCausticOutcome(page, SETTLE_MS, minStarts, 'stage');
+				const settled = await page.evaluate(
+					({ timeoutMs }) =>
+						window.g4Control.waitSurfaceSettled({ surface: 'stage', timeoutMs, requireG4: true }),
+					{ timeoutMs: SETTLE_MS },
+				);
+				row.ws8MediumEditJourney.settle = {
+					settled: settled.settled,
+					timedOut: settled.timedOut,
+					elapsedMs: settled.elapsedMs,
+				};
+				row.ws8MediumEdit = await ws8Observation(page);
 			});
 
 			// Run diagnostics: recorded whatever was planned.

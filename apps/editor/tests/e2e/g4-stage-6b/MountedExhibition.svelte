@@ -71,7 +71,11 @@
 			const envelope = await exhibitionEnvelope({
 				...options,
 				revisionId: options.revisionId ?? `g4-stage-6b-mount-${loadCount}`,
-				compact: options.compact ?? options.variant === 'ws2',
+				compact:
+					options.compact ??
+					(options.variant === 'ws2' ||
+						options.variant === 'ws8U' ||
+						options.variant === 'ws8Dielectric'),
 			});
 			const admitted = await admitSource(envelope, {
 				sessionEpoch: 'g4-stage-6b',
@@ -98,6 +102,8 @@
 				sky,
 			};
 			if (options.variant === 'ws2') pose = EXHIBITION_POSES.ws2;
+			else if (options.variant === 'ws8U') pose = EXHIBITION_POSES.ws8U;
+			else if (options.variant === 'ws8Dielectric') pose = EXHIBITION_POSES.ws8Dielectric;
 			evaluationGeneration += 1;
 			evaluation = exhibitionEvaluation(pose, PANE, evaluationGeneration);
 			lastError = null;

@@ -7,7 +7,7 @@
  * spectral versus RGB resource/performance measurement on the mirror fixture.
  */
 import { describe, expect, it } from 'vitest';
-import { BoxGeometry, Mesh, PerspectiveCamera } from 'three';
+import { BoxGeometry, Mesh, PerspectiveCamera, type Object3D } from 'three';
 import { createTraceHost } from '$lib/render/transport/host';
 import {
 	produceCaustic,
@@ -78,6 +78,8 @@ import {
 import { createCausticQProvider } from '$lib/render/g4/q-receiver';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
+import { createCausticController } from '$lib/render/g4/caustic-controller';
+import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 
 type Fixture = Awaited<ReturnType<typeof mirrorScene>>;
 type Published = Extract<CausticOutcome, { status: 'published' }>;
@@ -1384,6 +1386,77 @@ describe('WS8 dispersive admission, replay identity and medium invalidation', ()
 			expect(built.publication.trace.dispersiveReplay).toEqual(replay);
 			const runtime = buildCausticTraceRuntime(structuredClone(built.publication.trace));
 			expect(runtime.dispersiveReplay).toEqual(replay);
+		}
+		// Controller: the admitted replay reaches the job and publication candidate,
+		// and a replay change invalidates the retained product with a new digest.
+		const jobReplays: (EyeDispersiveReplayInput | undefined)[] = [];
+		let providerReplay: EyeDispersiveReplayInput | null = replay;
+		const controller = createCausticController({
+			client: {
+				epoch: () => fixture.epoch(),
+				dependencyKey: () => 'dep-ws8-replay',
+				caustic: async (job) => {
+					jobReplays.push(job.dispersiveReplay);
+					return first;
+				},
+			},
+			settled: () =>
+				({
+					serial: 1,
+					sources: {
+						sky: fixture.sources.sky,
+						lights: [...fixture.sources.lights],
+						key: first.sourcesKey,
+						skyIrradiance: [0, 0, 0],
+						fog: undefined,
+					},
+					reflectance: [] as unknown as D1Settled['reflectance'],
+					labels: [],
+				}) satisfies D1Settled,
+			roots: () => [fixture.mirror, fixture.glassBlock] as Object3D[],
+			invalidate: () => {},
+			budget: { ...budget, rootsPerReplicate: 64 },
+			dispersiveReplay: () => providerReplay,
+		});
+		try {
+			controller.read();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			const request1 = controller.read();
+			expect(request1?.candidate.dispersiveReplay).toEqual(replay);
+			expect(jobReplays.at(-1)).toEqual(replay);
+			const digest1 = controller.stats().lastGeneration?.replayDigest;
+			expect(controller.stats().lastGeneration?.hasDispersiveReplay).toBe(true);
+			expect(digest1).toBeTruthy();
+			const starts1 = controller.stats().starts;
+			const replay2 = {
+				...replay,
+				quadrature: {
+					...quadrature,
+					quadratureId: 'ws8-production-replay-v2',
+					replayManifestKey: 'replay-ws8-production-replay-v2',
+				},
+			} as EyeDispersiveReplayInput;
+			providerReplay = replay2;
+			controller.read();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			const request2 = controller.read();
+			expect(controller.stats().starts).toBe(starts1 + 1);
+			expect(jobReplays.at(-1)).toEqual(replay2);
+			expect(request2?.candidate.dispersiveReplay).toEqual(replay2);
+			const digest2 = controller.stats().lastGeneration?.replayDigest;
+			expect(digest2).toBeTruthy();
+			expect(digest2).not.toBe(digest1);
+			providerReplay = null;
+			controller.read();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			const request3 = controller.read();
+			expect(controller.stats().starts).toBe(starts1 + 2);
+			expect(jobReplays.at(-1)).toBeUndefined();
+			expect(request3?.candidate.dispersiveReplay).toBeUndefined();
+			expect(controller.stats().lastGeneration?.hasDispersiveReplay).toBe(false);
+			expect(controller.stats().lastGeneration?.replayDigest).toBeNull();
+		} finally {
+			controller.dispose();
 		}
 		// Gain edit: same dielectric/caster/replay identity reuses retained transport.
 		const light = fixture.sources.lights.find((candidate) => candidate.kind === 'distant');

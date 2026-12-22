@@ -79,6 +79,7 @@ type SlimState = {
 };
 
 type QualWindow = Window & {
+	__biskiqCausticDispersiveReplay?: Record<string, unknown> | null;
 	__biskiqWorldQualification?: Record<string, WorldQualification>;
 	__biskiqCanvasQualification?: Record<string, CanvasQualification>;
 	__biskiqCanvasView?: (surface: string, next?: { position: Vec3; target: Vec3; fov?: number; projection?: readonly number[] }) => unknown;
@@ -873,4 +874,92 @@ export async function toggleCausticAndObserve(
 		settled,
 		snapshot: slimSnapshot(snapshot),
 	};
+}
+
+
+/**
+ * Deterministic 32-node uniform dispersive eye-suffix replay for mounted WS8
+ * qualification (380–780 nm, common-node incident measure and linear suffix
+ * response). Passed through the DEV-only `__biskiqCausticDispersiveReplay`
+ * provider; production never sets it, so production scenes keep the labelled
+ * replay-required boundary.
+ */
+export function buildWs8DispersiveReplay(
+	quadratureId = 'ws8-mounted-quadrature',
+	nodeCount = 32,
+): Record<string, unknown> {
+	const minNm = 380;
+	const maxNm = 780;
+	const width = (maxNm - minNm) / nodeCount;
+	const nodes = Array.from({ length: nodeCount }, (_, index) => {
+		const wavelengthNm = minNm + (index + 0.5) * width;
+		const u = (wavelengthNm - minNm) / (maxNm - minNm);
+		return {
+			nodeKey: `eye-node-${String(index).padStart(4, '0')}`,
+			wavelengthNm,
+			integrationWeightNm: width,
+			selectionProbability: 1 / nodeCount,
+			measure: 1,
+			response: 0.8 + 0.1 * u,
+		};
+	});
+	const quadrature = {
+		kind: 'dispersive-eye-suffix-quadrature',
+		quadratureId,
+		replayManifestKey: `replay-${quadratureId}`,
+		domain: { minNm, maxNm },
+		nodes: nodes.map(({ nodeKey, wavelengthNm, integrationWeightNm, selectionProbability }) => ({
+			nodeKey,
+			wavelengthNm,
+			integrationWeightNm,
+			selectionProbability,
+		})),
+	};
+	const domain = { minNm, maxNm };
+	return {
+		quadrature,
+		incoming: {
+			kind: 'common-node-spectral-field',
+			domain,
+			nodes: nodes.map(({ nodeKey, wavelengthNm, measure }) => ({
+				nodeKey,
+				wavelengthNm,
+				measure,
+			})),
+		},
+		suffix: {
+			kind: 'common-node-suffix-response',
+			domain,
+			nodes: nodes.map(({ nodeKey, wavelengthNm, response }) => ({
+				nodeKey,
+				wavelengthNm,
+				response,
+			})),
+		},
+	};
+}
+
+/** DEV qualification control: install or clear the explicit dispersive replay payload. */
+export function setDispersiveReplay(replay: Record<string, unknown> | null): Record<string, unknown> {
+	if (replay === null) delete w().__biskiqCausticDispersiveReplay;
+	else w().__biskiqCausticDispersiveReplay = replay;
+	return {
+		armed: replay !== null,
+		quadratureId: (replay?.quadrature as { quadratureId?: string } | undefined)?.quadratureId ?? null,
+		replayManifestKey:
+			(replay?.quadrature as { replayManifestKey?: string } | undefined)?.replayManifestKey ?? null,
+		nodeCount: Array.isArray((replay?.quadrature as { nodes?: unknown[] } | undefined)?.nodes)
+			? ((replay?.quadrature as { nodes?: unknown[] }).nodes ?? []).length
+			: null,
+	};
+}
+
+/** DEV qualification control: arm the deterministic WS8 explicit replay payload. */
+export function armWs8DispersiveReplay(): Record<string, unknown> {
+	return setDispersiveReplay(buildWs8DispersiveReplay());
+}
+
+/** DEV qualification control: clear the explicit replay payload. */
+export function clearWs8DispersiveReplay(): Record<string, unknown> {
+	return setDispersiveReplay(null);
 }

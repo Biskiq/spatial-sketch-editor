@@ -44,6 +44,7 @@ import {
 	type DegradationLevel,
 } from '../optics/resource-policy';
 import type { CausticStageRequest } from './publication-binding';
+import type { EyeDispersiveReplayInput } from './eye-transport';
 import {
 	bindCausticOutcomeDependencies,
 	bindCausticProductDependencies,
@@ -80,6 +81,14 @@ export type StudioCausticLighting = {
 	readonly labels?: readonly string[];
 };
 
+export type CausticGenerationSummary = {
+	readonly generationId: string | null;
+	readonly spectralFirst: boolean;
+	readonly uExpectedIdentity: CausticStageRequest['identity']['uExpectedIdentity'] | null;
+	readonly hasDispersiveReplay: boolean;
+	readonly replayDigest: string | null;
+};
+
 export type CausticControllerStats = {
 	readonly starts: number;
 	readonly published: number;
@@ -102,6 +111,8 @@ export type CausticControllerStats = {
 	readonly lastStatus: string | null;
 	readonly lastReason: string | null;
 	readonly lastReport: CausticReport | null;
+	/** WS8 summary of the retained published generation and its admitted replay. */
+	readonly lastGeneration: CausticGenerationSummary | null;
 	/**
 	 * WS1c/A11 labelled raster-only transmission fallback: presentation only,
 	 * never a D1 input. Present while G4 has no current published result for a
@@ -172,6 +183,9 @@ type PendingRelease = {
 type RetainedProduct = {
 	readonly key: string;
 	readonly request: CausticStageRequest;
+	readonly generation: CausticGenerationSummary;
+	/** Digest of the explicit replay carried into this publication (empty when none). */
+	readonly replayDigest: string;
 	readonly token: ResidentToken | null;
 	/** Residency identity observed when this outcome published (optional in mocks). */
 	readonly residency: string | null | undefined;
@@ -183,6 +197,25 @@ type RetainedProduct = {
 
 const epochKey = (epoch: Epoch) =>
 	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+
+/** Stable digest for an explicit dispersive replay payload (controller scheduling only). */
+function replayDigestOf(replay: EyeDispersiveReplayInput | null | undefined): string {
+	if (!replay) return '';
+	let a = 0x811c9dc5;
+	let b = 0x9e3779b9;
+	let text: string;
+	try {
+		text = JSON.stringify(replay);
+	} catch {
+		text = String(replay);
+	}
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i);
+		a = Math.imul(a ^ code, 0x01000193);
+		b = Math.imul(b ^ code, 0x85ebca6b);
+	}
+	return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+}
 
 /** True when any root mesh carries a dielectric optical-solid material. */
 function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
@@ -219,6 +252,8 @@ export function createCausticController(options: {
 	readonly backend?: () => string | null;
 	/** WS8 spectral policy; production default is spectral-first, RGB is the labelled control. */
 	readonly spectral?: CausticJob['spectral'];
+	/** WS8 explicit dispersive eye-suffix replay provider; omitted keeps the labelled required boundary. */
+	readonly dispersiveReplay?: () => EyeDispersiveReplayInput | null | undefined;
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
@@ -385,9 +420,12 @@ export function createCausticController(options: {
 		outcome: Published,
 		sceneRevision: string,
 		residency: string | null | undefined,
+		replay: EyeDispersiveReplayInput | null | undefined,
+		replayDigest: string,
 	): {
 		request: CausticStageRequest;
 		token: ResidentToken | null;
+		generation: CausticGenerationSummary;
 	} {
 		const reflectance =
 			'generation' in outcome ? outcome.generation.reflectance : outcome.reflectance;
@@ -398,6 +436,11 @@ export function createCausticController(options: {
 			'generation' in outcome
 				? (outcome.generation.uExpectedIdentity ?? null)
 				: (outcome.candidate.uExpectedIdentity ?? outcome.candidate.uStore?.identity ?? null);
+		// Only the replay payload the producer admitted enters the published trace;
+		// an omitted or withheld replay keeps the labelled replay-required boundary.
+		const admittedReplay =
+			replay && outcome.report.dispersiveReplay?.admitted === true ? replay : undefined;
+		const admittedDigest = admittedReplay ? replayDigest : '';
 		const identity: CausticStageRequest['identity'] = {
 			sceneRevision,
 			...(outcomeSpectralFirst ? { spectralFirst: true } : {}),
@@ -425,6 +468,7 @@ export function createCausticController(options: {
 				request: {
 					candidate: {
 						generation: outcome.generation,
+						...(admittedReplay ? { dispersiveReplay: admittedReplay } : {}),
 						isLive: () => {
 							if (!token.live) return { live: false, reason: token.reason ?? 'resident-released' };
 							if (
@@ -438,6 +482,13 @@ export function createCausticController(options: {
 					identity,
 				},
 				token,
+				generation: {
+					generationId: outcome.generation.generationId,
+					spectralFirst: outcomeSpectralFirst,
+					uExpectedIdentity: expectedU,
+					hasDispersiveReplay: Boolean(admittedReplay),
+					replayDigest: admittedDigest || null,
+				},
 			};
 		}
 		return {
@@ -449,10 +500,18 @@ export function createCausticController(options: {
 					bindings: outcome.candidate.bindings,
 					...(outcome.candidate.uStore ? { uStore: outcome.candidate.uStore } : {}),
 					...(outcomeSpectralFirst ? { spectralFirst: true } : {}),
+					...(admittedReplay ? { dispersiveReplay: admittedReplay } : {}),
 				},
 				identity,
 			},
 			token: null,
+			generation: {
+				generationId: null,
+				spectralFirst: outcomeSpectralFirst,
+				uExpectedIdentity: expectedU,
+				hasDispersiveReplay: Boolean(admittedReplay),
+				replayDigest: admittedDigest || null,
+			},
 		};
 	}
 
@@ -485,6 +544,7 @@ export function createCausticController(options: {
 		serial: number,
 		route: CausticRoute,
 		dependencies: CausticTransportDependencies,
+		replayDigest: string,
 	): void {
 		stop();
 		clearOutcome();
@@ -542,7 +602,7 @@ export function createCausticController(options: {
 					if (outcome.status === 'published') {
 						if (stageIndex === 0) published++;
 						const residency = options.client.residencyKey?.();
-						const built = requestOf(outcome, sceneRevision, residency);
+						const built = requestOf(outcome, sceneRevision, residency, job.dispersiveReplay, replayDigest);
 						// Same-epoch refinement swaps atomically: release prior main token
 						// without sending a duplicate worker release (worker already swapped via installAtomic).
 						if (current?.token) {
@@ -553,6 +613,8 @@ export function createCausticController(options: {
 							key: nextKey,
 							residency,
 							request: built.request,
+							generation: built.generation,
+							replayDigest: built.generation.replayDigest ?? '',
 							token: built.token,
 							dependencies,
 							route,
@@ -779,7 +841,10 @@ export function createCausticController(options: {
 				sources: sources.key,
 				shading: shading.key,
 			};
-			const nextKey = causticTransportKey(dependencies);
+			const dependencyKey = causticTransportKey(dependencies);
+			const replay = options.dispersiveReplay?.() ?? null;
+			const replayDigest = replayDigestOf(replay);
+			const nextKey = replayDigest ? `${dependencyKey}|ws8-replay:${replayDigest}` : dependencyKey;
 			if (retryAfter !== null) {
 				const blocked =
 					route === 'd1-coupled'
@@ -797,7 +862,10 @@ export function createCausticController(options: {
 					lastDependencyProof = proveCausticProductReuse(null, dependencies).proof;
 				} else {
 					const proof = proveCausticProductReuse(
-						{ key: outcomeKey, dependencies: outcomeDependencies },
+						{
+							key: causticTransportKey(outcomeDependencies),
+							dependencies: outcomeDependencies,
+						},
 						dependencies,
 					);
 					lastDependencyProof = proof.proof;
@@ -814,9 +882,17 @@ export function createCausticController(options: {
 					key = null;
 				}
 			}
+			if (current && current.replayDigest !== replayDigest) {
+				// WS8 replay identity is part of the physical product: a different or
+				// removed replay invalidates the retained publication before proving reuse.
+				releaseCurrent('superseded');
+				current = null;
+				key = null;
+				sawUnsettled = false;
+			}
 			if (current) {
 				const proof = proveCausticProductReuse(
-					{ key: current.key, dependencies: current.dependencies },
+					{ key: causticTransportKey(current.dependencies), dependencies: current.dependencies },
 					dependencies,
 				);
 				lastDependencyProof = proof.proof;
@@ -861,11 +937,13 @@ export function createCausticController(options: {
 						options: PRODUCTION_DIFFUSE_OPTIONS,
 						shading: shading.table,
 						...(options.spectral ? { spectral: options.spectral } : {}),
+						...(replay ? { dispersiveReplay: replay } : {}),
 						...(options.budget ? { budget: options.budget } : {}),
 					},
 					serial,
 					route,
 					dependencies,
+					replayDigest,
 				);
 			}
 			// A new update is in flight (or an earlier attempt is waiting on a key change):
@@ -907,6 +985,7 @@ export function createCausticController(options: {
 				lastStatus,
 				lastReason,
 				lastReport,
+				lastGeneration: current?.generation ?? null,
 				transmissionFallback: fallback,
 				lastDependencyProof,
 				generationId: current?.token?.id ?? null,

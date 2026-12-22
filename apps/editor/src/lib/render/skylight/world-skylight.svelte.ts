@@ -108,6 +108,17 @@ export function provideSpatialSkylight(
 	const qualificationProgressive = import.meta.env.DEV
 		? (globalThis as { __biskiqCausticProgressive?: boolean }).__biskiqCausticProgressive
 		: undefined;
+	// DEV-only mounted qualification override: explicit WS8 dispersive eye-suffix
+	// replay payload. Read per controller read so setting or clearing it starts a
+	// new dependency-keyed update; production leaves it absent (replay-required).
+	const qualificationDispersiveReplay = import.meta.env.DEV
+		? () =>
+				(
+					globalThis as {
+						__biskiqCausticDispersiveReplay?: import('../g4/eye-transport').EyeDispersiveReplayInput | null;
+					}
+				).__biskiqCausticDispersiveReplay ?? null
+		: undefined;
 	const settledDiffuse = producer.settledDiffuse;
 	const shadingMemo = createTransportShadingMemo();
 	const causticController =
@@ -126,6 +137,9 @@ export function provideSpatialSkylight(
 					sustainedLatencyBreach: () => owner.opticalCoordinator?.sustainedLatencyBreach() ?? false,
 					backend: () => owner.backend,
 					...(qualificationBudget ? { budget: qualificationBudget } : {}),
+					...(qualificationDispersiveReplay
+						? { dispersiveReplay: qualificationDispersiveReplay }
+						: {}),
 				})
 			: null;
 	// WS2 · the raster navigation term reads the verified generation over the
