@@ -48,6 +48,7 @@ import {
 	type RetainedSourceMoment,
 } from './relightable-store';
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
+import { prepareSurfaceAlbedoSteps } from '../transport/surface';
 import { acceptedDomainSteps, type AcceptedDomain } from './domain';
 import { computeOpticalSceneAperture } from './forward-aperture';
 import {
@@ -1326,6 +1327,14 @@ async function runProductionSession(
 		if (halted()) return failOpen(cancelled());
 		await pause();
 		if (halted()) return failOpen(cancelled());
+
+		if (!relightMode) {
+			sliceClock.beginUnit('surface-tables');
+			for (const surface of shading.values())
+				if (!(await runCooperativeSteps(prepareSurfaceAlbedoSteps(surface), sliceClock, halted)))
+					return failOpen(cancelled());
+			sliceClock.beginUnit(SESSION_PHASE);
+		}
 
 		// 3 · Plans: validation-pilot allocation (direct/preflight) or the frozen
 		// continuation plan; then shared transport contexts and store.

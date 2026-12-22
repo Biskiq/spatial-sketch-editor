@@ -12,7 +12,7 @@ import type { Ws6TerminalObjective, Ws6TerminalTargets } from './ws6-terminal-ch
 import {
 	WS6_BASE_ROOTS,
 	WS6_TARGET_CAP_ROOTS,
-	allocateWs6Targets,
+	allocateWs6TargetsSteps,
 	applyWs6SparseScreen,
 	createWs6FluxObjective,
 	createWs6IntegratedShapeObjective,
@@ -318,7 +318,7 @@ export function* ws6ValidationAllocationSteps(
 		};
 
 	yield;
-	const result = allocateWs6Targets({
+	const result = yield* allocateWs6TargetsSteps({
 		sources: input.sources.map((source) => {
 			const observed = new Set(source.observedCasters);
 			const flags: string[] = [];

@@ -1093,6 +1093,15 @@ export function* ws6ProductionPlanSteps(
  * canonical production plan.
  */
 export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResult {
+	return drainSteps(allocateWs6TargetsSteps(input));
+}
+
+/** Objectives handled between two pauses. */
+const ALLOCATION_STEP = 32;
+
+export function* allocateWs6TargetsSteps(
+	input: Ws6AllocationInput,
+): Generator<void, Ws6AllocationResult, void> {
 	const replicateCount = input.replicateCount ?? WS6_REPLICATE_COUNT;
 	if (!Number.isSafeInteger(replicateCount) || replicateCount < 1)
 		return allocationFailure(
@@ -1123,6 +1132,7 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 	const seenObjective = new Set<string>();
 	const objectiveIds = new Set<string>();
 	for (const objective of input.objectives) {
+		if (seenObjective.size % ALLOCATION_STEP === ALLOCATION_STEP - 1) yield;
 		if (seenObjective.has(objective.objectiveId))
 			return allocationFailure(
 				'duplicate-objective',
@@ -1173,7 +1183,9 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 		perSourceReasons.set(source.sourceId, new Set(source.planReasons ?? []));
 		perSourceZeroOnly.set(source.sourceId, true);
 	}
+	let costed = 0;
 	for (const objective of input.objectives) {
+		if (++costed % ALLOCATION_STEP === 0) yield;
 		const T = objective.target;
 		const zeroDenominator = T === 0;
 		if (objective.sparseRequired) {
@@ -1257,6 +1269,7 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 	}
 	const sourceAllocations: Ws6SourceAllocation[] = [];
 	for (const source of sortedSources) {
+		yield;
 		const desiredRaw = perSourceDesired.get(source.sourceId)!;
 		const desiredRoots = desiredRaw < WS6_BASE_ROOTS ? WS6_BASE_ROOTS : desiredRaw;
 		const exponentRaw =

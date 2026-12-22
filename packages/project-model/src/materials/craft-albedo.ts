@@ -144,11 +144,14 @@ function finish(values: Float64Array, axis: TableAxis): AlbedoTable {
 	return { values, average: (4 / Math.PI) * sum, axis };
 }
 
+/** A table build that pauses after each row of `μ`: a whole table takes many milliseconds. */
+type AlbedoSteps = Generator<void, AlbedoTable, void>;
+
 /** Albedo of a GGX reflection lobe with a per-half-vector Fresnel weight. */
-function integrateGgx(
+function* ggxTableSteps(
 	alpha: { x: number; y: number },
 	fresnel: (cosVH: number) => number,
-): AlbedoTable {
+): AlbedoSteps {
 	const values = new Float64Array(MU_CELLS * PHI_CELLS);
 	const axis = axisOf(alpha);
 	for (let i = 0; i < MU_CELLS; i += 1) {
@@ -166,6 +169,7 @@ function integrateGgx(
 			}
 			values[i * PHI_CELLS + j] = sum / SAMPLES;
 		}
+		yield;
 	}
 	return finish(values, axis);
 }
@@ -175,14 +179,23 @@ function integrateGgx(
 export const CRAFT_TABLE_LIMIT = 1024;
 const cache = new Map<string, AlbedoTable>();
 
-function cached(key: string, build: () => AlbedoTable): AlbedoTable {
-	let table = cache.get(key);
-	if (table === undefined) {
-		if (cache.size >= CRAFT_TABLE_LIMIT) cache.delete(cache.keys().next().value!);
-		table = build();
-		cache.set(key, table);
-	}
+function* cachedSteps(key: string, build: () => AlbedoSteps): AlbedoSteps {
+	const known = cache.get(key);
+	if (known !== undefined) return known;
+	const table = yield* build();
+	if (cache.size >= CRAFT_TABLE_LIMIT) cache.delete(cache.keys().next().value!);
+	cache.set(key, table);
 	return table;
+}
+
+function cached(key: string, build: () => AlbedoSteps): AlbedoTable {
+	const known = cache.get(key);
+	if (known !== undefined) return known;
+	const steps = cachedSteps(key, build);
+	for (;;) {
+		const step = steps.next();
+		if (step.done) return step.value;
+	}
 }
 
 /** Roughness lattice node `ri`: `r = F + (1 − F)(ri/R)²` from the floor `F`. */
@@ -212,12 +225,17 @@ function anisotropyAt(alpha: number, t: number): number {
 }
 
 /** `eta === null` integrates the Fresnel-free (white) lobe used by Kulla–Conty. */
+const latticeKey = (ri: number, aj: number, eta: number | null): string =>
+	`ggx|${ri}|${aj}|${eta ?? 'white'}`;
+
+function latticeSteps(ri: number, aj: number, eta: number | null): AlbedoSteps {
+	const r = roughnessAt(ri);
+	const alpha = ggxAlpha(r, anisotropyAt(r * r, aj / A_STEPS));
+	return ggxTableSteps(alpha, eta === null ? () => 1 : (cosVH) => fresnelDielectric(cosVH, eta));
+}
+
 function latticeTable(ri: number, aj: number, eta: number | null): AlbedoTable {
-	return cached(`ggx|${ri}|${aj}|${eta ?? 'white'}`, () => {
-		const r = roughnessAt(ri);
-		const alpha = ggxAlpha(r, anisotropyAt(r * r, aj / A_STEPS));
-		return integrateGgx(alpha, eta === null ? () => 1 : (cosVH) => fresnelDielectric(cosVH, eta));
-	});
+	return cached(latticeKey(ri, aj, eta), () => latticeSteps(ri, aj, eta));
 }
 
 /**
@@ -231,13 +249,37 @@ export function ggxLobeAlbedo(
 	eta: number | null,
 	wo: Dir,
 ): { readonly e: number; readonly average: number } {
+	let e = 0;
+	let average = 0;
+	for (const { ri, aj, w } of latticeNodes(roughness, anisotropy)) {
+		const table = latticeTable(ri, aj, eta);
+		e += w * albedoAt(table, wo);
+		average += w * table.average;
+	}
+	return { e, average };
+}
+
+/** Build every table `ggxLobeAlbedo` reads for this lobe, in small steps. */
+export function* prepareGgxLobeAlbedoSteps(
+	roughness: number,
+	anisotropy: number,
+	eta: number | null,
+): Generator<void, void, void> {
+	for (const { ri, aj } of latticeNodes(roughness, anisotropy))
+		yield* cachedSteps(latticeKey(ri, aj, eta), () => latticeSteps(ri, aj, eta));
+}
+
+/** The lattice cells a lobe interpolates between, with their nonzero weights. */
+function latticeNodes(
+	roughness: number,
+	anisotropy: number,
+): { readonly ri: number; readonly aj: number; readonly w: number }[] {
+	const nodes: { ri: number; aj: number; w: number }[] = [];
 	const r = Math.min(1, Math.max(CRAFT_ROUGHNESS_FLOOR, roughness));
 	const fr = Math.sqrt((r - CRAFT_ROUGHNESS_FLOOR) / (1 - CRAFT_ROUGHNESS_FLOOR)) * R_STEPS;
 	const a = Math.min(1, Math.max(0, anisotropy));
 	const r0 = Math.min(R_STEPS - 1, Math.floor(fr));
 	const tr = fr - r0;
-	let e = 0;
-	let average = 0;
 	for (const [ri, wr] of [
 		[r0, 1 - tr],
 		[r0 + 1, tr],
@@ -253,47 +295,54 @@ export function ggxLobeAlbedo(
 		] as const) {
 			const w = wr * wa;
 			if (w === 0) continue;
-			const table = latticeTable(ri, aj, eta);
-			e += w * albedoAt(table, wo);
-			average += w * table.average;
+			nodes.push({ ri, aj, w });
 		}
 	}
-	return { e, average };
+	return nodes;
 }
 
 /** Albedo of the physical Charlie sheen lobe (white), isotropic in azimuth. */
 export function sheenAlbedo(sheenRoughness: number, wo: Dir): number {
 	const r = Math.min(1, Math.max(0, sheenRoughness));
-	const table = cached(`sheen|${r}`, () => {
-		const values = new Float64Array(MU_CELLS * PHI_CELLS);
-		const n = 128;
-		for (let i = 0; i < MU_CELLS; i += 1) {
-			const wo2 = directionOf(muAt(i), 0);
-			// Midpoint quadrature in θi clustered toward the horizon, where the
-			// Charlie lobe concentrates at grazing (θ = (π/2)(1 − (1 − u)²)), and
-			// uniform in φi.
-			let sum = 0;
-			for (let a = 0; a < n; a += 1) {
-				const u = (a + 0.5) / n;
-				const theta = (Math.PI / 2) * (1 - (1 - u) * (1 - u));
-				const dTheta = Math.PI * (1 - u);
-				const sinT = Math.sin(theta);
-				const cosT = Math.cos(theta);
-				for (let b = 0; b < n; b += 1) {
-					const phi = ((b + 0.5) / n) * 2 * Math.PI;
-					const hx = sinT * Math.cos(phi) + wo2[0];
-					const hy = sinT * Math.sin(phi) + wo2[1];
-					const hz = cosT + wo2[2];
-					const cosH = hz / Math.hypot(hx, hy, hz);
-					sum += charlieSheen(cosT, wo2[2], cosH, r) * cosT * sinT * dTheta;
-				}
-			}
-			const e = (sum * 2 * Math.PI) / (n * n);
-			for (let j = 0; j < PHI_CELLS; j += 1) values[i * PHI_CELLS + j] = e;
-		}
-		return finish(values, null);
-	});
+	const table = cached(`sheen|${r}`, () => sheenTableSteps(r));
 	return albedoAt(table, wo);
+}
+
+function* sheenTableSteps(r: number): AlbedoSteps {
+	const values = new Float64Array(MU_CELLS * PHI_CELLS);
+	const n = 128;
+	for (let i = 0; i < MU_CELLS; i += 1) {
+		const wo2 = directionOf(muAt(i), 0);
+		// Midpoint quadrature in θi clustered toward the horizon, where the
+		// Charlie lobe concentrates at grazing (θ = (π/2)(1 − (1 − u)²)), and
+		// uniform in φi.
+		let sum = 0;
+		for (let a = 0; a < n; a += 1) {
+			const u = (a + 0.5) / n;
+			const theta = (Math.PI / 2) * (1 - (1 - u) * (1 - u));
+			const dTheta = Math.PI * (1 - u);
+			const sinT = Math.sin(theta);
+			const cosT = Math.cos(theta);
+			for (let b = 0; b < n; b += 1) {
+				const phi = ((b + 0.5) / n) * 2 * Math.PI;
+				const hx = sinT * Math.cos(phi) + wo2[0];
+				const hy = sinT * Math.sin(phi) + wo2[1];
+				const hz = cosT + wo2[2];
+				const cosH = hz / Math.hypot(hx, hy, hz);
+				sum += charlieSheen(cosT, wo2[2], cosH, r) * cosT * sinT * dTheta;
+			}
+		}
+		const e = (sum * 2 * Math.PI) / (n * n);
+		for (let j = 0; j < PHI_CELLS; j += 1) values[i * PHI_CELLS + j] = e;
+		yield;
+	}
+	return finish(values, null);
+}
+
+/** Build the table `sheenAlbedo` reads at this roughness, in small steps. */
+export function* prepareSheenAlbedoSteps(sheenRoughness: number): Generator<void, void, void> {
+	const r = Math.min(1, Math.max(0, sheenRoughness));
+	yield* cachedSteps(`sheen|${r}`, () => sheenTableSteps(r));
 }
 
 /** Drop every lazily built table (tests measure cold build cost with this). */
