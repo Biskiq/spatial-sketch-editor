@@ -16,9 +16,10 @@
  */
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import type { SliceClock } from '../optics/cooperative';
+import { drainSteps } from './receiver-support-forest';
 import {
 	WS6_NEUMANN_RECIPE,
-	computeWs6BandwidthRadii,
+	ws6BandwidthRadiiSteps,
 	type Ws6BandwidthCellInput,
 	type Ws6BandwidthResult,
 } from './receiver-bandwidth';
@@ -1108,6 +1109,13 @@ function validateAndNormalizeSubfaces(
 }
 
 export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6NeumannOperatorResult {
+	return drainSteps(ws6NeumannOperatorSteps(input));
+}
+
+/** The same operator build, paused between its assembly stages. */
+export function* ws6NeumannOperatorSteps(
+	input: Ws6NeumannOperatorInput,
+): Generator<void, Ws6NeumannOperatorResult, void> {
 	if (!Array.isArray(input.cells) || input.cells.length === 0)
 		return failureResult('empty-topology', 'WS6 operator requires at least one measured leaf.');
 	if (!Array.isArray(input.subfaces))
@@ -1132,9 +1140,11 @@ export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6Neu
 			);
 		indexById.set(cell.cellId, i);
 	}
+	yield;
 	const validated = validateAndNormalizeSubfaces(input.subfaces, indexById);
 	if (validated.ok === false) return failureResult(validated.reason, validated.message);
 	const subfaces = validated.subfaces;
+	yield;
 	// Unique permeable face pairs for the bandwidth topology.
 	const pairTopology = new Map<string, { cellA: string; cellB: string }>();
 	for (const face of subfaces) {
@@ -1165,8 +1175,10 @@ export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6Neu
 		...(input.metricRevision !== undefined ? { metricRevision: input.metricRevision } : {}),
 		...(input.barrierRevision !== undefined ? { barrierRevision: input.barrierRevision } : {}),
 	};
-	const bandwidth: Ws6BandwidthResult = computeWs6BandwidthRadii(bandwidthInput);
+	yield;
+	const bandwidth: Ws6BandwidthResult = yield* ws6BandwidthRadiiSteps(bandwidthInput);
 	if (bandwidth.ok === false) return failureResult(bandwidth.reason, bandwidth.message);
+	yield;
 	const radii = new Float64Array(sorted.length);
 	for (let i = 0; i < sorted.length; i++) {
 		const radius = bandwidth.radiiByCell[sorted[i]!.cellId]!;
@@ -1202,6 +1214,7 @@ export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6Neu
 			pairMap.set(key, { ia: lo, ib: hi, conductance, subfaceCount: 1 });
 		}
 	}
+	yield;
 	const pairList = [...pairMap.values()].sort((a, b) => a.ia - b.ia || a.ib - b.ib);
 	const faces: Ws6OperatorFace[] = pairList.map((pair) =>
 		freezeContract({
@@ -1211,6 +1224,7 @@ export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6Neu
 			subfaceCount: pair.subfaceCount,
 		}),
 	);
+	yield;
 	// Connected components over positive conductance faces.
 	const parent = sorted.map((_, i) => i);
 	const find = (x: number): number => {
@@ -1244,6 +1258,7 @@ export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6Neu
 	const componentByIndex = new Int32Array(sorted.length);
 	const components: OperatorComponent[] = [];
 	for (let ci = 0; ci < groupKeys.length; ci++) {
+		yield;
 		const globalIndices = [...groups.get(groupKeys[ci]!)!].sort((a, b) => a - b);
 		for (const gi of globalIndices) componentByIndex[gi] = ci;
 		const local = new Map<number, number>();
@@ -1278,6 +1293,7 @@ export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6Neu
 	const maxComponentSize = components.reduce((max, c) => Math.max(max, c.pcg.n), 0);
 	const laneOrdering = input.laneOrdering ? [...input.laneOrdering] : [];
 	const arithmeticVersion = input.arithmeticVersion ?? WS6_OPERATOR_ARITHMETIC;
+	yield;
 	const operatorKey = encodeCanonicalTuple([
 		WS6_OPERATOR_CONTRACT,
 		WS6_NEUMANN_RECIPE,
@@ -1307,6 +1323,7 @@ export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6Neu
 		sorted.map((cell, i) => [cell.cellId, cell.areaM2, cell.nominalSideM, radii[i]]),
 		faces.map((face) => [face.cellA, face.cellB, face.conductanceM2]),
 	]);
+	yield;
 	const metadata: Ws6OperatorMetadata = freezeContract({
 		recipe: WS6_NEUMANN_RECIPE,
 		steps: WS6_NEUMANN_STEPS,
@@ -1330,6 +1347,7 @@ export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6Neu
 		skewFaceCount: 0,
 	});
 	const sortedCells = freezeContract(sorted.map((cell) => ({ ...cell })));
+	yield;
 	const workspace = createPcgWorkspace(Math.max(1, maxComponentSize));
 	const cellIds = freezeContract(sorted.map((cell) => cell.cellId));
 	const areasPublic = freezeContract(sorted.map((cell) => cell.areaM2));
@@ -2014,6 +2032,13 @@ export type Ws6MeshOperatorInput = {
 export function createWs6NeumannOperatorFromMesh(
 	input: Ws6MeshOperatorInput,
 ): Ws6NeumannOperatorResult {
+	return drainSteps(ws6NeumannOperatorFromMeshSteps(input));
+}
+
+/** The same operator build, paused between its assembly stages. */
+export function* ws6NeumannOperatorFromMeshSteps(
+	input: Ws6MeshOperatorInput,
+): Generator<void, Ws6NeumannOperatorResult, void> {
 	if (!isRegisteredReceiverMesh(input.mesh))
 		return failureResult(
 			'unregistered-receiver-mesh',
@@ -2037,7 +2062,9 @@ export function createWs6NeumannOperatorFromMesh(
 	}
 	const subfaces: Ws6NeumannSubface[] = [];
 	let skewFaceCount = 0;
+	let linked = 0;
 	for (const link of input.mesh.faceLinks) {
+		if (++linked % 256 === 0) yield;
 		const cellA = leafById.get(link.cellA);
 		const cellB = leafById.get(link.cellB);
 		if (!cellA || !cellB)
@@ -2075,7 +2102,8 @@ export function createWs6NeumannOperatorFromMesh(
 			});
 		}
 	}
-	const result = createWs6NeumannOperator({
+	yield;
+	const result = yield* ws6NeumannOperatorSteps({
 		cells,
 		subfaces,
 		minimumCumulativeRoots: input.minimumCumulativeRoots,

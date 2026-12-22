@@ -396,4 +396,63 @@ describe('WS6-correct guided forward emission integration', () => {
 			}),
 		).toEqual([]);
 	});
+
+	it('estimates the same flux from guided and unguided area emitters', () => {
+		// Two overlapping boxes, so every target term of the mixture matters.
+		const boxes: LaunchBoxGeometry[] = [
+			{ targetId: 'a', occurrencePath: 'scene/a', min: [-1, -0.4, -1], max: [0.3, -0.2, 1] },
+			{ targetId: 'b', occurrencePath: 'scene/b', min: [-0.3, -0.4, -1], max: [1, -0.2, 1] },
+		];
+		const guide = guideFrom(boxes);
+		const crosses = (origin: readonly number[], direction: readonly number[], box: (typeof boxes)[0]) => {
+			let near = 0;
+			let far = Infinity;
+			for (let axis = 0; axis < 3; axis++) {
+				const a = (box.min[axis]! - origin[axis]!) / direction[axis]!;
+				const b = (box.max[axis]! - origin[axis]!) / direction[axis]!;
+				near = Math.max(near, Math.min(a, b));
+				far = Math.min(far, Math.max(a, b));
+			}
+			return near <= far;
+		};
+		for (const emitter of [
+			{ kind: 'rect', center: [0, 1, 0], u: [0.5, 0, 0], v: [0, 0, 0.5] },
+			{ kind: 'disc', center: [0, 1, 0], normal: [0, -1, 0], radius: 0.5 },
+		] as const) {
+			const source = admittedOne({
+				kind: emitter.kind,
+				sourceId: `${emitter.kind}-guided`,
+				emitter,
+				radiance: [1, 1, 1],
+			} as unknown as ForwardSourceCandidate);
+			const random = rng(0x51ce0009);
+			const sums = { plain: [0, 0], guided: [0, 0], dropped: [0, 0] };
+			const add = (sum: number[], value: number) => {
+				sum[0]! += value;
+				sum[1]! += value * value;
+			};
+			const n = 60_000;
+			for (let i = 0; i < n; i++) {
+				const u = uniformsFrom(random);
+				const plain = sampleForwardEmission(source, APERTURE, u.pos1, u.pos2, u.dir1, u.dir2, u.choice);
+				const hits = (sample: { origin: readonly number[]; direction: readonly number[] }) =>
+					boxes.some((box) => crosses(sample.origin, sample.direction, box));
+				add(sums.plain, hits(plain) ? plain.scoreRgb[0] : 0);
+				const guided = sampleForwardEmissionWithGuide(source, APERTURE, u, guide);
+				const trace = guided.launchTrace!;
+				const score = hits(guided) ? guided.scoreRgb[0] : 0;
+				add(sums.guided, score);
+				// Mutation: forget the base term of the denominator.
+				const targetOnly = trace.mixturePdf - trace.basePdf / 4;
+				add(sums.dropped, score > 0 && targetOnly > 0 ? (score * trace.mixturePdf) / targetOnly : 0);
+			}
+			const mean = (sum: number[]) => sum[0]! / n;
+			const error = (sum: number[]) => Math.sqrt((sum[1]! / n - mean(sum) ** 2) / n);
+			const gap = (sum: number[]) =>
+				Math.abs(mean(sum) - mean(sums.plain)) / Math.hypot(error(sum), error(sums.plain));
+			expect(gap(sums.guided)).toBeLessThan(4);
+			expect(gap(sums.dropped)).toBeGreaterThan(4);
+			expect(error(sums.guided)).toBeLessThan(error(sums.plain));
+		}
+	});
 });

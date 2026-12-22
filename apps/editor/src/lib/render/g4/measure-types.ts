@@ -345,6 +345,13 @@ export type RawMeasureReader = {
 	iterateOrderedBlocks?(sourceId: string, replicateId: string): Iterable<OrderedBlockSummary>;
 };
 
+/** Base-gain sums over all launched roots, laid out `[replicate][leaf][channel]`. */
+export type ReplicateLeafSums = {
+	readonly roots: readonly number[];
+	readonly dimension: number;
+	readonly sums: Float64Array;
+};
+
 export type RawMeasureStore = {
 	readonly contract: 'g4-raw-measure-store/v1';
 	getGeneration(): number;
@@ -356,6 +363,8 @@ export type RawMeasureStore = {
 	deriveReplayMetadata(sourceId: string): ValidationResult<SerializedReplayMetadata>;
 	readRawMeasure(request: RawReadRequest): ScopedRawReadResult;
 	readDomainIntegral(request: DomainIntegralRequest): ScopedDomainIntegralResult;
+	/** Raw replicate sums on the named leaves; null for a retired store or unknown source. */
+	readReplicateLeafSums(sourceId: string, leafIds: readonly string[]): ReplicateLeafSums | null;
 	tryCreateReadSnapshot(allocationPlan?: AllocationPlan): ReadSnapshotResult;
 	createReadSnapshot(allocationPlan?: AllocationPlan): RawMeasureReader;
 	/** WS6-correct Slice 1 ordered-prefix extensions (additive). */

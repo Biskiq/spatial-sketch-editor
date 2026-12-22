@@ -56,7 +56,7 @@ import {
 	type LeafChartDomain,
 } from './domain';
 import { chartKeyOfLeaf } from './domain-validation';
-import type { SliceClock } from '../optics/cooperative';
+import { runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import type { SurfaceSide } from './surface-address';
 
 export type ReceiverBounds = ChartRect2;
@@ -2333,11 +2333,53 @@ function refinedPartitionGeneration(parent: string, splitIds: readonly string[])
 	return `g4-receiver-partition/v1:${ha.toString(16).padStart(8, '0')}${hb.toString(16).padStart(8, '0')}`;
 }
 
+type RefinedMeshBuild = {
+	readonly cells: readonly ReceiverCell[];
+	readonly meta: Parameters<typeof buildMeshFromCells>[1];
+	readonly areaErrorM2: number;
+	readonly finish: (mesh: ReceiverMesh) => ReceiverRefineResult;
+};
+
 export function refineReceiverMesh(
 	mesh: ReceiverMesh,
 	requests: readonly ReceiverRefineRequest[],
 	options: ReceiverRefineOptions = {},
 ): ReceiverRefineResult {
+	const planned = drainSteps(refineReceiverMeshSteps(mesh, requests, options));
+	if ('ok' in planned) return planned;
+	return planned.finish(buildMeshFromCells(planned.cells, planned.meta, planned.areaErrorM2));
+}
+
+/** The same refinement on the slice clock; `null` when cancelled. */
+export async function refineReceiverMeshCooperative(
+	mesh: ReceiverMesh,
+	requests: readonly ReceiverRefineRequest[],
+	options: ReceiverRefineOptions,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<ReceiverRefineResult | null> {
+	const planned = await runCooperativeSteps(
+		refineReceiverMeshSteps(mesh, requests, options),
+		clock,
+		shouldStop,
+	);
+	if (!planned) return null;
+	if ('ok' in planned.value) return planned.value;
+	const built = await buildMeshFromCellsCooperative(
+		planned.value.cells,
+		planned.value.meta,
+		planned.value.areaErrorM2,
+		clock,
+		shouldStop,
+	);
+	return built ? planned.value.finish(built) : null;
+}
+
+function* refineReceiverMeshSteps(
+	mesh: ReceiverMesh,
+	requests: readonly ReceiverRefineRequest[],
+	options: ReceiverRefineOptions,
+): Generator<void, ReceiverRefineResult | RefinedMeshBuild, void> {
 	const runtime = REGISTERED_MESHES.get(mesh);
 	if (!runtime)
 		return {
@@ -2357,7 +2399,9 @@ export function refineReceiverMesh(
 	let plannedWork = 0;
 	const childCountForMode = (mode: 'quad' | 'binary-u' | 'binary-v'): number =>
 		mode === 'quad' ? 4 : 2;
+	yield;
 	for (const request of requests) {
+		yield;
 		const cell = leaves.get(request.cellId);
 		if (!cell) {
 			rejected.push({ cellId: request.cellId, reason: 'not-a-leaf' });
@@ -2437,7 +2481,9 @@ export function refineReceiverMesh(
 	const created: ReceiverCell[] = [];
 	let areaReconciliationErrorM2 = 0;
 	const splitIds = [...splitModeByCell.keys()].sort();
+	yield;
 	for (const cellId of splitIds) {
+		yield;
 		const parent = leaves.get(cellId);
 		if (!parent) continue;
 		const mode = splitModeByCell.get(cellId)!;
@@ -2459,9 +2505,10 @@ export function refineReceiverMesh(
 	// Deterministic cell order: insertion order by cellId.
 	allCells.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
 	const nextPartitionGeneration = refinedPartitionGeneration(mesh.partitionGeneration, splitIds);
-	const newMesh = buildMeshFromCells(
-		allCells,
-		{
+	const closureCellIds = splitIds.filter((id) => !originalSplit.has(id));
+	return {
+		cells: allCells,
+		meta: {
 			partitionGeneration: nextPartitionGeneration,
 			coverageRevision: mesh.coverageRevision,
 			contactRevision: mesh.contactRevision,
@@ -2469,17 +2516,16 @@ export function refineReceiverMesh(
 			provedSeamMap: runtime.provedSeams,
 			sourceByBaseCellId: runtime.sourceByBaseCellId,
 		},
-		areaReconciliationErrorM2,
-	);
-	const closureCellIds = splitIds.filter((id) => !originalSplit.has(id));
-	return {
-		ok: true,
-		mesh: newMesh,
-		splitCellIds: Object.freeze(splitIds),
-		closureCellIds: Object.freeze(closureCellIds),
-		rejected: Object.freeze(rejected),
-		work: plannedWork,
-		createdCells: created.length,
+		areaErrorM2: areaReconciliationErrorM2,
+		finish: (refined) => ({
+			ok: true,
+			mesh: refined,
+			splitCellIds: Object.freeze(splitIds),
+			closureCellIds: Object.freeze(closureCellIds),
+			rejected: Object.freeze(rejected),
+			work: plannedWork,
+			createdCells: created.length,
+		}),
 	};
 }
 

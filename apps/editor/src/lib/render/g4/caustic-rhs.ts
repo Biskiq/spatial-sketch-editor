@@ -15,7 +15,7 @@ import type { DiffuseCausticIdentity, DiffuseCausticRequest } from '../diffuse/e
 import type { PatchSet } from '../diffuse/exchange';
 import type { ReflectanceTable } from '../diffuse/types';
 import { compareCodeUnits, freezeContract } from './contract';
-import type { SliceClock } from '../optics/cooperative';
+import { runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import {
 	intersectPolygonsArea,
 	polygonArea,
@@ -30,8 +30,9 @@ import {
 	type ReceiverMesh,
 } from './receiver-coverage';
 import {
-	buildRestrictionOverlap,
-	integrateRestrictionRhs,
+	drainSteps,
+	restrictionOverlapSteps,
+	restrictionRhsSteps,
 	type SupportPatchInput,
 } from './receiver-support-forest';
 import {
@@ -407,14 +408,22 @@ type CsrRhsIntegrationResult =
  * formed; when registered support is unavailable the legacy uniform integration
  * path remains in use (no adaptive label is emitted).
  */
-function integrateViaRestrictionCsr(input: {
+function integrateViaRestrictionCsr(input: RestrictionCsrInput): CsrRhsIntegrationResult {
+	return drainSteps(restrictionCsrSteps(input));
+}
+
+type RestrictionCsrInput = {
 	readonly mesh: ReceiverMesh;
 	readonly field: ReconstructedReceiverField;
 	readonly set: PatchSet;
 	readonly targets: CausticPatchTargets;
 	readonly responseByCell: Readonly<Record<string, readonly number[]>>;
 	readonly allowUncoveredPatches: boolean;
-}): CsrRhsIntegrationResult {
+};
+
+function* restrictionCsrSteps(
+	input: RestrictionCsrInput,
+): Generator<void, CsrRhsIntegrationResult, void> {
 	const support = getRegisteredReceiverMeshSupport(input.mesh);
 	if (!support || support.entries.length === 0 || support.diagnostics.length > 0)
 		return { kind: 'unavailable' };
@@ -452,6 +461,7 @@ function integrateViaRestrictionCsr(input: {
 		totalFragments += fragmentCell.size;
 		const supportPatches: SupportPatchInput[] = [];
 		const parentBySubpatch = new Map<string, string>();
+		yield;
 		for (const [patchKey, projected] of input.targets.projectedByPatchKey) {
 			const binding = projected.binding;
 			if (
@@ -476,7 +486,7 @@ function integrateViaRestrictionCsr(input: {
 			}
 		}
 		if (supportPatches.length === 0) continue;
-		const overlap = buildRestrictionOverlap({
+		const overlap = yield* restrictionOverlapSteps({
 			forest: entry.forest,
 			patches: supportPatches,
 			...(input.allowUncoveredPatches ? { allowUncoveredPatches: true } : {}),
@@ -516,7 +526,7 @@ function integrateViaRestrictionCsr(input: {
 				const cellId = fragmentCell.get(fragmentId)!;
 				sourceIncident[fragmentId] = input.field.cells[cellId]!.combinedValues[channel] ?? 0;
 			}
-			const rhs = integrateRestrictionRhs({
+			const rhs = yield* restrictionRhsSteps({
 				forest: entry.forest,
 				patches: supportPatches,
 				overlap,
@@ -535,6 +545,7 @@ function integrateViaRestrictionCsr(input: {
 					reason: `rhs-integration-restriction-${rhs.reason}`,
 					message: rhs.message,
 				};
+			yield;
 			for (const sub of rhs.patches) {
 				const parent = parentBySubpatch.get(sub.patchId);
 				if (!parent) return { kind: 'unavailable' };
@@ -552,6 +563,7 @@ function integrateViaRestrictionCsr(input: {
 				acc.incidentM2[channel] += sub.coveredAreaM2 * sub.incidentChannel;
 				acc.exitanceM2[channel] += sub.coveredAreaM2 * sub.exitanceChannel;
 			}
+			yield;
 			for (const entryOverlap of overlap.entries) {
 				const parent = parentBySubpatch.get(entryOverlap.patchId);
 				if (!parent) return { kind: 'unavailable' };
@@ -1698,14 +1710,20 @@ export async function buildCausticQOnlyRhsCooperative(
 	const hasBoundedQuadrature = response.leaves.some(
 		(cell) => cell.coverageMethod === 'bounded-quadrature',
 	);
-	const csr = integrateViaRestrictionCsr({
-		mesh: input.mesh,
-		field: input.field,
-		set: input.set,
-		targets,
-		responseByCell: response.responseByCell,
-		allowUncoveredPatches: hasBoundedQuadrature,
-	});
+	const integration = await runCooperativeSteps(
+		restrictionCsrSteps({
+			mesh: input.mesh,
+			field: input.field,
+			set: input.set,
+			targets,
+			responseByCell: response.responseByCell,
+			allowUncoveredPatches: hasBoundedQuadrature,
+		}),
+		clock,
+		shouldStop,
+	);
+	if (!integration) return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');
+	const csr = integration.value;
 	if (csr.kind === 'failure') return failure(input, csr.reason, csr.message);
 	if (shouldStop?.() || !(await clock.checkpoint(shouldStop)))
 		return failure(input, 'cancelled', 'Cooperative RHS build cancelled.');

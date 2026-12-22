@@ -905,7 +905,18 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 			// root exceeds 1% of a replicate, so the mirror is sparse and needs 2^21 roots.
 			// The harness caps the plan at 65,536, so it must finish limited, not settled.
 			expect(stats.ws6Progress?.state).toBe('limited');
-			expect(stats.ws6Progress?.reason).toEqual(['missing-sampled-strata']);
+			expect(stats.ws6Progress?.reason).toEqual(
+				expect.arrayContaining([
+					'missing-sampled-strata',
+					'predicted-target-shortfall:sun',
+					'terminal-linear-se-missed:flux:chart-component:combined',
+				]),
+			);
+			// The bounced contribution lands on the mirror chart, far above its frozen target.
+			const charts = stats.lastReport?.terminal?.groups.find(
+				(group) => group.group === 'flux:chart-component',
+			);
+			expect(charts!.worstSe).toBeGreaterThan(charts!.worstTarget);
 			expect(stats.lastReport?.allocation?.sources[0]?.unresolvedFlags).toContain(
 				'sparse-caster-support',
 			);

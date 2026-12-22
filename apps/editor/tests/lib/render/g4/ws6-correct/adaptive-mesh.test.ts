@@ -664,9 +664,21 @@ describe('WS6 adaptive transport mesh selection', () => {
 				'ws6-support-split-closure-at-depth-limit',
 				'ws6-sparse-pilot-view',
 			],
-			variability: {
-				perSource: { sun: { flux: 100, standardError: 4 } },
-			} as never,
+			terminal: {
+				contract: 'g4-ws6-terminal-report/v1',
+				groups: [
+					{
+						group: 'flux:chart-component',
+						objectives: 3,
+						missed: 1,
+						unsupported: 0,
+						worstObjectiveId: 'flux:chart:c0',
+						worstSe: 4,
+						worstTarget: 3,
+					},
+				],
+				casters: [],
+			},
 			allocation: {
 				sources: [
 					{
@@ -685,12 +697,17 @@ describe('WS6 adaptive transport mesh selection', () => {
 		});
 		expect(progressFlags?.terminalLinearSeChecks).toEqual([
 			{
-				objectiveId: 'terminal-chart-flux',
-				sourceId: 'sun',
+				objectiveId: 'flux:chart-component',
+				sourceId: 'combined',
 				se: 4,
 				target: 3,
 			},
 		]);
+		expect(progressFlags?.unsupportedUncertainty).toBeUndefined();
+		// A sealed report without frozen targets cannot claim settled accuracy.
+		expect(ws6PublishedReplyFlags({ labels: [], allocation: null })).toEqual({
+			unsupportedUncertainty: true,
+		});
 	}, 20_000);
 
 	it('respects the live-cell cap and reports a limited adaptive decision', () => {

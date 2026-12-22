@@ -172,6 +172,22 @@ export function createSliceClock(
 	};
 }
 
+/**
+ * Drive a paused build to completion, yielding whenever the slice budget is
+ * spent. Returns `null` when cancelled.
+ */
+export async function runCooperativeSteps<T>(
+	steps: Generator<void, T, void>,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<{ readonly value: T } | null> {
+	for (;;) {
+		const step = steps.next();
+		if (step.done) return { value: step.value };
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+	}
+}
+
 /** Adaptive batch size: 32–256 operations or one elapsed-time ceiling. */
 export type CooperativeBatchOptions = {
 	readonly min?: number;

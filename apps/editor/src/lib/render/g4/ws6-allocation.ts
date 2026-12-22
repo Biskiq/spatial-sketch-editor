@@ -11,14 +11,24 @@
  * machine. Withheld dispositions are never overwritten by a progress label.
  */
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { hashString128 } from './measure-stage';
+import {
+	validWs6TerminalTargets,
+	ws6SparseReplicateVerdict,
+	ws6TerminalTargetsContent,
+	type Ws6TerminalTargets,
+} from './ws6-terminal-checks';
+
+export {
+	WS6_SPARSE_MAX_ROOT_FRACTION,
+	WS6_SPARSE_POSITIVE_ROOT_MINIMUM,
+} from './ws6-terminal-checks';
 
 export const WS6_REPLICATE_COUNT = 8 as const;
 export const WS6_BASE_ROOTS = 32768 as const;
 export const WS6_SPARSE_CASTER_FLOOR_ROOTS = 2 ** 21;
 export const WS6_TARGET_CAP_ROOTS = 2 ** 24;
 export const WS6_CANONICAL_COMMIT_ROOTS = 256;
-export const WS6_SPARSE_POSITIVE_ROOT_MINIMUM = 32;
-export const WS6_SPARSE_MAX_ROOT_FRACTION = 0.01;
 
 export type Ws6ObjectiveKind = 'integrated-shape' | 'peak' | 'flux' | 'other';
 export type Ws6RegionKind =
@@ -755,6 +765,8 @@ export type Ws6ProductionPlan = {
 	readonly deterministicZeroSources: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
 	readonly launchProposal?: Ws6LaunchProposal;
+	/** Linear objective scales frozen by the validation pilot for the terminal checks. */
+	readonly terminalTargets?: Ws6TerminalTargets;
 };
 
 export type Ws6QuotaFallback = {
@@ -809,6 +821,7 @@ export function createWs6ProductionPlan(input: {
 	readonly deterministicZeroSources?: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
 	readonly launchProposal?: Ws6LaunchProposal;
+	readonly terminalTargets?: Ws6TerminalTargets;
 }):
 	| { readonly ok: true; readonly plan: Ws6ProductionPlan }
 	| { readonly ok: false; readonly reason: string; readonly message: string } {
@@ -1011,6 +1024,13 @@ export function createWs6ProductionPlan(input: {
 			reason: 'invalid-launch-proposal',
 			message: 'WS6 launch proposal must be geometry, or fitted with discovery attempt 0 or 1.',
 		});
+	const terminalTargets = input.terminalTargets;
+	if (terminalTargets !== undefined && !validWs6TerminalTargets(terminalTargets))
+		return freezeContract({
+			ok: false as const,
+			reason: 'invalid-terminal-targets',
+			message: 'WS6 terminal targets need finite nonnegative scales on known leaves.',
+		});
 	const planKeyParts: unknown[] = [
 		'g4-ws6-production-plan/v1',
 		replicateCount,
@@ -1036,6 +1056,12 @@ export function createWs6ProductionPlan(input: {
 			launchProposal.mode,
 			...(launchProposal.mode === 'fitted' ? [launchProposal.discoveryAttempt] : []),
 		]);
+	if (terminalTargets)
+		planKeyParts.push([
+			'g4-ws6-terminal-targets/v1',
+			hashString128(ws6TerminalTargetsContent(terminalTargets)),
+		]);
+	if (input.planReasons?.length) planKeyParts.push(['g4-ws6-plan-reasons/v1', planReasons]);
 	const planKey = encodeCanonicalTuple(planKeyParts);
 	return freezeContract({
 		ok: true as const,
@@ -1052,6 +1078,7 @@ export function createWs6ProductionPlan(input: {
 			),
 			...(partitionRefinement ? { partitionRefinement } : {}),
 			...(launchProposal ? { launchProposal: freezeContract({ ...launchProposal }) } : {}),
+			...(terminalTargets ? { terminalTargets } : {}),
 		}),
 	});
 }
@@ -1528,9 +1555,8 @@ export function evaluateWs6Progress(input: Ws6ProgressInput): Ws6ProgressResult 
 		if (input.unqualifiedCoverage === true) reasons.push('unqualified-coverage');
 		if (input.missingSampledStrata === true) reasons.push('missing-sampled-strata');
 		if (input.unboundedTails === true) reasons.push('unbounded-tails');
-		for (const source of plan.sources) {
-			for (const reason of source.planReasons) reasons.push(reason);
-		}
+		// Plan reasons already include every source's own.
+		reasons.push(...plan.planReasons);
 		for (const check of input.terminalLinearSeChecks ?? []) {
 			if (typeof check.objectiveId !== 'string' || typeof check.sourceId !== 'string') {
 				reasons.push('terminal-linear-se-invalid');
@@ -1650,19 +1676,14 @@ export function applyWs6SparseScreen(
 			absTotal += abs;
 			if (abs > maxAbs) maxAbs = abs;
 		}
-		const maxFraction = absTotal > 0 ? maxAbs / absTotal : 1;
-		const sparse =
-			positiveRoots < WS6_SPARSE_POSITIVE_ROOT_MINIMUM ||
-			absTotal === 0 ||
-			maxFraction > WS6_SPARSE_MAX_ROOT_FRACTION;
-		if (sparse) {
-			anySparse = true;
-			if (absTotal === 0) reasons.push(`replicate-${r}:zero-absolute-total`);
-			if (positiveRoots < WS6_SPARSE_POSITIVE_ROOT_MINIMUM)
-				reasons.push(`replicate-${r}:fewer-than-32-positive-roots`);
-			if (absTotal > 0 && maxFraction > WS6_SPARSE_MAX_ROOT_FRACTION)
-				reasons.push(`replicate-${r}:root-exceeds-1-percent`);
-		}
+		const verdict = ws6SparseReplicateVerdict(
+			{ positiveRoots, absoluteTotal: absTotal, maxAbsolute: maxAbs },
+			r,
+		);
+		const { maxFraction } = verdict;
+		const sparse = verdict.reasons.length > 0;
+		if (sparse) anySparse = true;
+		reasons.push(...verdict.reasons);
 		replicates.push(
 			freezeContract({
 				replicateIndex: r,
@@ -1748,5 +1769,7 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 	}
 	if (plan.launchProposal !== undefined && !validLaunchProposal(plan.launchProposal))
 		issues.push('invalid-launch-proposal');
+	if (plan.terminalTargets !== undefined && !validWs6TerminalTargets(plan.terminalTargets))
+		issues.push('invalid-terminal-targets');
 	return { ok: issues.length === 0, issues };
 }

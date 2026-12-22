@@ -5,11 +5,11 @@
  * ranked in the planner's base quadrants, and each complete target-branch root
  * feeds its launch bin. Base-branch roots count as evidence but never fit.
  */
-import type { SliceClock } from '../optics/cooperative';
+import { runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import type { ForwardTransportContext } from './forward-surface-address';
 import {
 	createDiscoveryEvidenceCollector,
-	createReceiverLaunchGuide,
+	receiverLaunchGuideSteps,
 	type DiscoveryRootRecord,
 	discoveryWaveIntervalsFromDiagnostics,
 	frozenPilotProvenance,
@@ -127,8 +127,14 @@ export async function runWs6SourceDiscovery(input: {
 		if (!completed) return null;
 		if (collector?.ok) {
 			input.clock.beginUnit('ws6-guide-fit');
-			const added = collector.value.addWave(records);
+			const wrote = await runCooperativeSteps(
+				collector.value.addWaveSteps(records),
+				input.clock,
+				input.shouldStop,
+			);
 			input.clock.endUnit();
+			if (!wrote) return null;
+			const added = wrote.value;
 			if (!added.ok) throw new Error(`WS6 discovery wave refused: ${added.message}`);
 		}
 		cumulative += count;
@@ -145,7 +151,7 @@ export async function runWs6SourceDiscovery(input: {
 	const sealed = collector.value.seal();
 	if (!sealed.ok) throw new Error('WS6 discovery evidence could not be sealed.');
 	input.clock.beginUnit('ws6-guide-fit');
-	const frozen = createReceiverLaunchGuide({
+	const fit = receiverLaunchGuideSteps({
 		supportKey: geometryGuide.supportKey,
 		pilotKey: input.pilotEpoch,
 		boxes,
@@ -167,7 +173,10 @@ export async function runWs6SourceDiscovery(input: {
 				}
 			: {}),
 	});
+	const settled = await runCooperativeSteps(fit, input.clock, input.shouldStop);
 	input.clock.endUnit();
+	if (!settled) return null;
+	const frozen = settled.value;
 	if (!frozen.ok) {
 		if (frozen.issues.some((entry) => entry.code === 'insufficient-guide-capacity'))
 			return { ...base, fittedGuide: null, fittingRefused: true };

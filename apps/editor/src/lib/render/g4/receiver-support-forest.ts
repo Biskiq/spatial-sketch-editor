@@ -2204,9 +2204,11 @@ export type RestrictionOverlapResult =
 			readonly issues: readonly ValidationIssue[];
 	  };
 
-function intersectConvexPolygons(a: readonly Triangle2[], b: Polygon2): Polygon2[] {
+function intersectConvexPolygons(
+	a: readonly Triangle2[],
+	clipTriangles: readonly Triangle2[],
+): Polygon2[] {
 	const out: Polygon2[] = [];
-	const clipTriangles = triangulateSupportPolygon(b);
 	for (const ta of a) {
 		const polyA: Polygon2 = [ta[0], ta[1], ta[2]];
 		for (const tb of clipTriangles) {
@@ -2276,18 +2278,51 @@ function clipPolygonByRectLike(subject: Polygon2, clip: Polygon2): Point2[] {
 	return output.length >= 3 ? output : [];
 }
 
+type ChartBox = {
+	readonly uMin: number;
+	readonly uMax: number;
+	readonly vMin: number;
+	readonly vMax: number;
+};
+
+/** Clearance beyond the clipper's edge tolerance at which a pair cannot overlap. */
+const OVERLAP_BOX_SLACK = 1e-9;
+
+function chartBox(points: Iterable<Point2>): ChartBox {
+	let uMin = Number.POSITIVE_INFINITY;
+	let uMax = Number.NEGATIVE_INFINITY;
+	let vMin = Number.POSITIVE_INFINITY;
+	let vMax = Number.NEGATIVE_INFINITY;
+	for (const [u, v] of points) {
+		uMin = Math.min(uMin, u);
+		uMax = Math.max(uMax, u);
+		vMin = Math.min(vMin, v);
+		vMax = Math.max(vMax, v);
+	}
+	return { uMin, uMax, vMin, vMax };
+}
+
 /**
  * Build sparse CSR overlaps using the same clipped intersection stream as the
  * tree, and verify both area margins before any RHS is formed.
  */
-export function buildRestrictionOverlap(input: {
+export type RestrictionOverlapInput = {
 	readonly forest: SupportForest;
 	readonly patches: readonly SupportPatchInput[];
 	readonly excludedFragmentIds?: readonly string[];
 	readonly excludedPatchIds?: readonly string[];
 	readonly areaTolerance?: number;
 	readonly allowUncoveredPatches?: boolean;
-}): RestrictionOverlapResult {
+};
+
+export function buildRestrictionOverlap(input: RestrictionOverlapInput): RestrictionOverlapResult {
+	return drainSteps(restrictionOverlapSteps(input));
+}
+
+/** The same build, paused after every fragment and patch row. */
+export function* restrictionOverlapSteps(
+	input: RestrictionOverlapInput,
+): Generator<void, RestrictionOverlapResult, void> {
 	const { forest, patches } = input;
 	const frame = forest.context.frame;
 	const excludedFragments = new Set(input.excludedFragmentIds ?? []);
@@ -2352,9 +2387,24 @@ export function buildRestrictionOverlap(input: {
 	for (const fragment of includedFragments) {
 		columnAreaByFragment.set(fragment.fragmentId, 0);
 	}
+	const clips = includedPatches.map((patch) => ({
+		patch,
+		box: chartBox(patch.polygon),
+		triangles: triangulateSupportPolygon(patch.polygon),
+	}));
+	yield;
 	for (const fragment of includedFragments) {
-		for (const patch of includedPatches) {
-			const polygons = intersectConvexPolygons(fragment.triangles, patch.polygon);
+		yield;
+		const box = chartBox(fragment.triangles.flat());
+		for (const { patch, box: patchBox, triangles } of clips) {
+			if (
+				patchBox.uMin > box.uMax + OVERLAP_BOX_SLACK ||
+				patchBox.uMax < box.uMin - OVERLAP_BOX_SLACK ||
+				patchBox.vMin > box.vMax + OVERLAP_BOX_SLACK ||
+				patchBox.vMax < box.vMin - OVERLAP_BOX_SLACK
+			)
+				continue;
+			const polygons = intersectConvexPolygons(fragment.triangles, triangles);
 			if (polygons.length === 0) continue;
 			const areaChart = polygons.reduce((sum, polygon) => sum + polygonArea(polygon), 0);
 			const areaM2 = areaChart * frame.worldAreaJacobian;
@@ -2424,10 +2474,12 @@ export function buildRestrictionOverlap(input: {
 			issues: Object.freeze(issues),
 		};
 	}
+	yield;
 	entries.sort(
 		(a, b) =>
 			compareCodeUnits(a.patchId, b.patchId) || compareCodeUnits(a.fragmentId, b.fragmentId),
 	);
+	yield;
 	const rowOffsets: number[] = [0];
 	const columnIndices: number[] = [];
 	const areasM2: number[] = [];
@@ -2448,6 +2500,7 @@ export function buildRestrictionOverlap(input: {
 			areasM2.push(entry.areaM2);
 		}
 		rowOffsets.push(columnIndices.length);
+		yield;
 	}
 	return freezeContract({
 		ok: true,
@@ -2503,13 +2556,22 @@ export type RestrictionRhsResult =
  * is evaluated once per destination patch with its frame/span; the incident
  * channel stays separate. Rectances are integrated over exact intersections.
  */
-export function integrateRestrictionRhs(input: {
+export function integrateRestrictionRhs(input: RestrictionRhsInput): RestrictionRhsResult {
+	return drainSteps(restrictionRhsSteps(input));
+}
+
+export type RestrictionRhsInput = {
 	readonly forest: SupportForest;
 	readonly patches: readonly SupportPatchInput[];
 	readonly overlap: Extract<RestrictionOverlapResult, { ok: true }>;
 	readonly sourceIncident: Readonly<Record<string, number>>;
 	readonly response: (patchId: string, pointChart: Point2, fragmentId?: string) => number;
-}): RestrictionRhsResult {
+};
+
+/** The same integration, paused after every destination patch. */
+export function* restrictionRhsSteps(
+	input: RestrictionRhsInput,
+): Generator<void, RestrictionRhsResult, void> {
 	const { overlap } = input;
 	const frame = input.forest.context.frame;
 	const issues: ValidationIssue[] = [];
@@ -2545,7 +2607,9 @@ export function integrateRestrictionRhs(input: {
 		readonly exitanceChannel: number;
 	}[] = [];
 	const jac = frame.worldAreaJacobian;
+	yield;
 	for (const patchId of overlap.csr.patchIds) {
+		yield;
 		const patch = patchById.get(patchId);
 		if (!patch) {
 			return {
@@ -2855,7 +2919,11 @@ function quantizedPointKey(point: Point2): string {
  * The selector uses only weighted points and unknown-probe boxes; no reference,
  * centre, width or source argument enters it.
  */
-export function selectDiscoveryVotes(input: {
+export function selectDiscoveryVotes(input: DiscoveryVoteInput): readonly DiscoveryVote[] {
+	return drainSteps(discoveryVoteSteps(input));
+}
+
+export type DiscoveryVoteInput = {
 	readonly sideM: number;
 	readonly baseResolution: number;
 	readonly probeLevels: readonly number[];
@@ -2864,24 +2932,30 @@ export function selectDiscoveryVotes(input: {
 	readonly rootsA: number;
 	readonly rootsB: number;
 	readonly childFractions?: (box: DiscoveryBox) => readonly number[];
-}): readonly DiscoveryVote[] {
+};
+
+/** The same selection, paused inside every observation and box scan. */
+export function* discoveryVoteSteps(
+	input: DiscoveryVoteInput,
+): Generator<void, readonly DiscoveryVote[], void> {
 	const { sideM, baseResolution } = input;
 	const votes: DiscoveryVote[] = [];
 	const levels = [...new Set(input.probeLevels)].sort((a, b) => a - b);
 	for (const n of levels) {
 		if (!Number.isInteger(n) || n < baseResolution || sideM <= 0) continue;
 		// Map box -> child quadrant index (2x2 in q0..q3 order: u + 2v).
-		const perStream = [input.streamsA, input.streamsB].map((stream) => {
-			const boxes = new Map<
-				string,
-				{
-					box: DiscoveryBox;
-					childSums: number[];
-					rootTotals: Map<string, number>;
-				}
-			>();
+		type BoxEntry = {
+			box: DiscoveryBox;
+			childSums: number[];
+			rootTotals: Map<string, number>;
+		};
+		const perStream: Map<string, BoxEntry>[] = [];
+		for (const stream of [input.streamsA, input.streamsB]) {
+			const boxes = new Map<string, BoxEntry>();
 			const pitch = sideM / n;
+			let scanned = 0;
 			for (const observation of stream) {
+				if (++scanned % 512 === 0) yield;
 				const { u, v, weight, rootId } = observation;
 				if (!Number.isFinite(u) || !Number.isFinite(v) || !Number.isFinite(weight)) continue;
 				if (!(weight > 0)) continue;
@@ -2907,10 +2981,12 @@ export function selectDiscoveryVotes(input: {
 				entry.childSums[digit] = entry.childSums[digit]! + weight;
 				entry.rootTotals.set(rootId, (entry.rootTotals.get(rootId) ?? 0) + weight);
 			}
-			return boxes;
-		});
+			perStream.push(boxes);
+		}
 		const allKeys = new Set<string>([...perStream[0]!.keys(), ...perStream[1]!.keys()]);
+		let boxed = 0;
 		for (const key of [...allKeys].sort(compareCodeUnits)) {
+			if (++boxed % 32 === 0) yield;
 			const a = perStream[0]!.get(key);
 			const b = perStream[1]!.get(key);
 			if (!a || !b) continue;

@@ -24,7 +24,7 @@ import {
 	type OpticalCapacity,
 } from '../optics/capacity';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
-import { createSliceClock } from '../optics/cooperative';
+import { createSliceClock, runCooperativeSteps } from '../optics/cooperative';
 import { yieldCooperative } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
@@ -62,6 +62,7 @@ import { admitForwardSources } from './forward-source-admission';
 import {
 	deriveForwardProducerRecipe,
 	type ForwardTransportContext,
+	type ForwardRootTraceResult,
 } from './forward-surface-address';
 import { traceForwardRoot, validateForwardProducerBinding } from './forward-transport';
 import { createRawMeasureStore } from './measure-store';
@@ -87,9 +88,19 @@ import {
 	traceWs6PilotRange,
 	Ws6CasterTally,
 	Ws6PilotWork,
+	ws6RootScore,
 } from './ws6-pilots';
 import {
-	allocateWs6FromValidation,
+	evaluateWs6TerminalChecks,
+	measureWs6TerminalVariance,
+	scaleWs6TerminalTargets,
+	Ws6CasterScreenTally,
+	type Ws6TerminalEvidence,
+	type Ws6TerminalReport,
+} from './ws6-terminal-checks';
+import {
+	ws6ValidationAllocationSteps,
+	type Ws6ValidationAllocation,
 	type Ws6ValidationAllocationSource,
 } from './ws6-validation-allocation';
 import { encodeCanonicalTuple, type ValidationIssue } from './contract';
@@ -97,10 +108,11 @@ import { validateProposalOrigin } from './random-coordinates';
 import { validatePilotIndependence, type PilotIdentity } from './receiver-pilots';
 import { createPilotEpochRegistry } from './receiver-epochs';
 import {
-	evaluateWs6ValidationBlock,
-	replayWs6PartitionRefinement,
-	summarizeWs6ValidationRegionVariance,
-	selectWs6AdaptivePartition,
+	runWs6MeshSteps,
+	ws6AdaptivePartitionSteps,
+	ws6PartitionReplaySteps,
+	ws6ValidationBlockSteps,
+	ws6ValidationRegionVarianceSteps,
 	type Ws6CasterEvidence,
 	type Ws6ReceiverObservation,
 	createWs6BaseQuadrantLocator,
@@ -127,7 +139,7 @@ import {
 } from './ws6-allocation';
 import {
 	buildProducerSnapshot,
-	buildWs6ReconstructedField,
+	ws6ReconstructedFieldSteps,
 	causticSourceCandidates,
 	CAUSTIC_BASIS,
 	CAUSTIC_PRODUCER_VERSION,
@@ -159,6 +171,8 @@ import {
 
 /** Modeled heap bytes of one retained pilot observation with its root id and scores. */
 const PILOT_OBSERVATION_BYTES = 192;
+/** Pilot observations are charged in chunks of this many, before they grow. */
+const PILOT_OBSERVATION_CHUNK = 8192;
 
 /** Edge of the fixed world-aligned display footprints used by allocation. */
 export const WS6_DISPLAY_FOOTPRINT_M = 0.25;
@@ -355,6 +369,14 @@ export async function allocateCausticProductionPlan(
  * Only a report whose source targets and pilot metadata agree with the plan
  * is trusted; malformed or forged metadata falls back to the frozen report.
  */
+/** Design-session labels that leave a frozen plan's discovery unresolved. */
+const UNRESOLVED_DESIGN_LABELS = [
+	'ws6-discovery-low-evidence',
+	'ws6-adaptive-limited',
+	'ws6-adaptive-validation-limited',
+	'ws6-adaptive-retry-exhausted',
+] as const;
+
 function trustedWs6AllocationReport(
 	supplied: CausticAllocationReport | undefined,
 	plan: Ws6ProductionPlan,
@@ -569,6 +591,7 @@ async function runProductionSession(
 			retainedMomentBytes: plainDataAccountedBytes(retainedStatistics),
 			recomputeCostMs: 0,
 		};
+	let terminalReport: Ws6TerminalReport | null = null;
 	const report = (
 		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> = {},
 	): CausticReport => ({
@@ -597,6 +620,7 @@ async function runProductionSession(
 		variability: extra.variability ?? stagedVariability,
 		reconstruction: extra.reconstruction ?? stagedReconstruction,
 		allocation: allocationReport,
+		terminal: terminalReport,
 		guideKey,
 		sliceTelemetry: sliceClock.finish(),
 		labels: [...labels].sort(),
@@ -882,16 +906,26 @@ async function runProductionSession(
 				}
 			}
 			if (sameSourceSet && exponent >= 0) {
+				// Gains rescale transport but never add evidence: the retained
+				// design's limitations and frozen targets carry over.
+				const design = entry.ws6Design;
+				const designBySource = new Map(
+					(design?.sources ?? []).map((source) => [source.sourceId, source]),
+				);
 				const created = createWs6ProductionPlan({
 					sources: admittedIds.map((sourceId) => ({
 						sourceId,
 						targetRoots,
 						exponent,
-						sparse: false,
-						unresolvedFlags: [],
+						sparse: designBySource.get(sourceId)?.sparse ?? false,
+						unresolvedFlags: designBySource.get(sourceId)?.unresolvedFlags ?? [],
 					})),
 					replicateCount: WS6_REPLICATE_COUNT,
-					unresolvedFlags: [],
+					planReasons: design?.planReasons ?? [],
+					...(design?.launchProposal ? { launchProposal: design.launchProposal } : {}),
+					...(design?.terminalTargets
+						? { terminalTargets: scaleWs6TerminalTargets(design.terminalTargets, relightGains!) }
+						: {}),
 					...(entry.partitionRefinement ? { partitionRefinement: entry.partitionRefinement } : {}),
 				});
 				if (created.ok) {
@@ -907,10 +941,10 @@ async function runProductionSession(
 							allocatedRoots: targetRoots,
 							actualRootsPerReplicate: source.targetPerReplicate,
 							budgetCapped: capped,
-							sparse: false,
-							unresolvedFlags: [],
+							sparse: source.sparse,
+							unresolvedFlags: source.unresolvedFlags,
 						})),
-						unresolvedFlags: [],
+						unresolvedFlags: created.plan.unresolvedFlags,
 						budgetCapped: capped,
 					};
 					allocationReport = allocation;
@@ -947,10 +981,17 @@ async function runProductionSession(
 			const preflightReceiverBytes = cached
 				? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
 				: preflightLeaves * 768;
-			const storeReplicates = kind === 'allocate' ? 1 : budget.replicates;
+			// Allocation keeps no measure store; its first growth step is a pilot chunk.
 			const preflightStoreBytes = relightMode
 				? 0
-				: rawStoreMomentBytes(preflightLeaves, preflightLeaves, storeReplicates, admitted.length);
+				: kind === 'allocate'
+					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
+					: rawStoreMomentBytes(
+							preflightLeaves,
+							preflightLeaves,
+							budget.replicates,
+							admitted.length,
+						);
 			const preflightCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * preflightLeaves * 8;
 			const preflightFieldBytes =
 				relightMode || kind === 'allocate' ? 0 : preflightLeaves * 3 * 8 * 2;
@@ -1097,9 +1138,17 @@ async function runProductionSession(
 		let activeLeafPatchKeys: Readonly<Record<string, string>> = built.leafPatchKeys;
 		let adaptiveRefinement: Ws6PartitionRefinement | undefined;
 		if (plannedPartition) {
-			const replayed = replayWs6PartitionRefinement(activeMesh, plannedPartition.splitRounds, {
-				maxLiveCells: budget.maxLeaves,
-			});
+			sliceClock.beginUnit('ws6-partition-replay');
+			const replay = await runWs6MeshSteps(
+				ws6PartitionReplaySteps(activeMesh, plannedPartition.splitRounds, {
+					maxLiveCells: budget.maxLeaves,
+				}),
+				sliceClock,
+				halted,
+			);
+			sliceClock.endUnit();
+			if (!replay) return failOpen(cancelled());
+			const replayed = replay.value;
 			if (!replayed.ok || !replayed.refined)
 				return failOpen(
 					refuse(
@@ -1140,15 +1189,16 @@ async function runProductionSession(
 				receiverAccountedBytes - geometryCache.chargedBytes(),
 			);
 			const exactDomainCount = new Set(leaves.map((cell) => cell.domainKey)).size;
-			const exactStoreReplicates = kind === 'allocate' ? 1 : budget.replicates;
 			const exactStoreBytes = relightMode
 				? 0
-				: rawStoreMomentBytes(
-						leaves.length,
-						exactDomainCount,
-						exactStoreReplicates,
-						admitted.length,
-					);
+				: kind === 'allocate'
+					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
+					: rawStoreMomentBytes(
+							leaves.length,
+							exactDomainCount,
+							budget.replicates,
+							admitted.length,
+						);
 			const exactCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * leaves.length * 8;
 			const exactFieldBytes = relightMode || kind === 'allocate' ? 0 : leaves.length * 3 * 8 * 2;
 			const exactAuxiliary = incrementalReceiverBytes + exactFieldBytes;
@@ -1550,7 +1600,7 @@ async function runProductionSession(
 			// continuation replays the exact ordered splits and launch proposal.
 			let design: {
 				readonly attempt: 0 | 1;
-				readonly allocation: ReturnType<typeof allocateWs6FromValidation>;
+				readonly allocation: Ws6ValidationAllocation;
 				readonly validationPerReplicate: number;
 			} | null = null;
 			if (kind === 'allocate') {
@@ -1586,7 +1636,7 @@ async function runProductionSession(
 				const observe = (added: number): void => {
 					observationCount += added;
 					while (!designRefused && observationCount > chargedObservations) {
-						chargedObservations += 8192;
+						chargedObservations += PILOT_OBSERVATION_CHUNK;
 						if (!chargeDesign()) designRefused = true;
 					}
 				};
@@ -1697,14 +1747,20 @@ async function runProductionSession(
 						markLit(stream.b);
 					}
 					sliceClock.beginUnit('ws6-partition-select');
-					const selection = selectWs6AdaptivePartition({
-						mesh: activeMesh,
-						streams,
-						maxLiveCells: budget.maxLeaves,
-						...(adaptiveFreeBytes !== null ? { maxBytes: adaptiveFreeBytes } : {}),
-						...(priorAdaptiveHistory ? { priorRefinement: priorAdaptiveHistory } : {}),
-					});
+					const selectionRun = await runWs6MeshSteps(
+						ws6AdaptivePartitionSteps({
+							mesh: activeMesh,
+							streams,
+							maxLiveCells: budget.maxLeaves,
+							...(adaptiveFreeBytes !== null ? { maxBytes: adaptiveFreeBytes } : {}),
+							...(priorAdaptiveHistory ? { priorRefinement: priorAdaptiveHistory } : {}),
+						}),
+						sliceClock,
+						designStopped,
+					);
 					sliceClock.endUnit();
+					if (!selectionRun) return failOpen(stoppedOutcome());
+					const selection = selectionRun.value;
 					if (!selection.ok)
 						return failOpen(refuse('withheld', 'ws6-adaptive-selection-failed', selection.message));
 					await yieldTask();
@@ -1789,12 +1845,18 @@ async function runProductionSession(
 						});
 					}
 					sliceClock.beginUnit('ws6-validation-check');
-					const validation = evaluateWs6ValidationBlock({
-						mesh: activeMesh,
-						streams: validationStreams,
-						maxLiveCells: budget.maxLeaves,
-					});
+					const validationRun = await runWs6MeshSteps(
+						ws6ValidationBlockSteps({
+							mesh: activeMesh,
+							streams: validationStreams,
+							maxLiveCells: budget.maxLeaves,
+						}),
+						sliceClock,
+						designStopped,
+					);
 					sliceClock.endUnit();
+					if (!validationRun) return failOpen(stoppedOutcome());
+					const validation = validationRun.value;
 					if (!validation.ok)
 						return failOpen(
 							refuse('withheld', 'ws6-adaptive-validation-failed', validation.message),
@@ -1805,28 +1867,40 @@ async function runProductionSession(
 					}
 					await yieldTask();
 					sliceClock.beginUnit('ws6-validation-variance');
-					const variance = summarizeWs6ValidationRegionVariance({
-						mesh: activeMesh,
-						streams: validationStreams,
-						votes: selection.votes,
-						leafPatchKeys: activeLeafPatchKeys,
-						displayFootprints: fixedWs6DisplayFootprints(activeMesh, WS6_DISPLAY_FOOTPRINT_M),
-					});
+					const varianceRun = await runWs6MeshSteps(
+						ws6ValidationRegionVarianceSteps({
+							mesh: activeMesh,
+							streams: validationStreams,
+							votes: selection.votes,
+							leafPatchKeys: activeLeafPatchKeys,
+							displayFootprints: fixedWs6DisplayFootprints(activeMesh, WS6_DISPLAY_FOOTPRINT_M),
+						}),
+						sliceClock,
+						designStopped,
+					);
 					sliceClock.endUnit();
+					if (!varianceRun) return failOpen(stoppedOutcome());
+					const variance = varianceRun.value;
 					if (!variance.ok)
 						return failOpen(refuse('withheld', 'ws6-allocation-refused', variance.message));
 					await yieldTask();
 					sliceClock.beginUnit('ws6-allocation');
-					const allocation = allocateWs6FromValidation({
-						mesh: activeMesh,
-						regions: variance.regions,
-						leafChannelsBySource: variance.leafChannelsBySource,
-						channelCount: variance.channelCount,
-						sources: allocationSources,
-						litChartKeys,
-						replicateCount: WS6_REPLICATE_COUNT,
-					});
+					const allocationRun = await runCooperativeSteps(
+						ws6ValidationAllocationSteps({
+							mesh: activeMesh,
+							regions: variance.regions,
+							leafChannelsBySource: variance.leafChannelsBySource,
+							channelCount: variance.channelCount,
+							sources: allocationSources,
+							litChartKeys,
+							replicateCount: WS6_REPLICATE_COUNT,
+						}),
+						sliceClock,
+						designStopped,
+					);
 					sliceClock.endUnit();
+					if (!allocationRun) return failOpen(stoppedOutcome());
+					const allocation = allocationRun.value;
 					for (const label of [...validation.labels, ...selection.labels, ...allocation.labels])
 						labels.add(label);
 					if (!validation.requiresRetry) labels.add('ws6-adaptive-validated');
@@ -1950,9 +2024,23 @@ async function runProductionSession(
 						exponent: entry.exponent,
 						sparse: entry.sparse,
 						unresolvedFlags: entry.source.unresolvedFlags,
+						planReasons: [
+							...entry.source.planReasons,
+							...(entry.targetRoots < entry.source.targetRoots
+								? [`predicted-target-shortfall:${entry.source.sourceId}`]
+								: []),
+						],
 					})),
 					replicateCount: WS6_REPLICATE_COUNT,
 					unresolvedFlags,
+					// The continuation runs in its own session, so design deficits travel
+					// with the plan rather than with this session's labels.
+					planReasons: UNRESOLVED_DESIGN_LABELS.some((label) => labels.has(label))
+						? ['unresolved-discovery']
+						: [],
+					...(design!.allocation.terminalTargets
+						? { terminalTargets: design!.allocation.terminalTargets }
+						: {}),
 					...(adaptiveRefinement ? { partitionRefinement: adaptiveRefinement } : {}),
 					launchProposal: fittedGuides
 						? { mode: 'fitted', discoveryAttempt: design!.attempt }
@@ -2096,6 +2184,37 @@ async function runProductionSession(
 		let stepDone = 0;
 		let terminal = false;
 		let currentD1Id = input.id;
+		const casterScreens = new Map(
+			admitted.map((source) => [
+				source.sourceId,
+				new Ws6CasterScreenTally(plan?.replicateCount ?? budget.replicates),
+			]),
+		);
+		let terminalEvidence: Ws6TerminalEvidence | null = null;
+		/** Project the sealed production replicates onto the frozen pilot objectives. */
+		const measureTerminal = (): Ws6TerminalEvidence | null => {
+			const targets = plan?.terminalTargets;
+			if (!targets || !store) return null;
+			const leafIds = activeMesh.cells
+				.filter((cell) => cell.isLeaf)
+				.map((cell) => cell.cellId)
+				.sort();
+			if (leafIds.length !== targets.leafCount) return null;
+			const varianceBySource: (readonly number[])[] = [];
+			for (const sourceId of targets.sourceIds) {
+				const sums = store.readReplicateLeafSums(sourceId, leafIds);
+				const variance = sums ? measureWs6TerminalVariance(targets, sums) : null;
+				if (!variance) return null;
+				varianceBySource.push(variance);
+			}
+			return {
+				varianceBySource,
+				casters: targets.sourceIds.flatMap(
+					(sourceId, index) =>
+						casterScreens.get(sourceId)?.screen(sourceId, targets.requiredCasters[index]!) ?? [],
+				),
+			};
+		};
 
 		const traceRange = async (
 			contextIndex: number,
@@ -2134,6 +2253,17 @@ async function runProductionSession(
 							sharedHeadroomOwner: 'g4-ledger',
 						},
 						shouldCancel: () => halted(),
+						...(kind === 'continuation'
+							? {
+									onCommitted: (traced: readonly ForwardRootTraceResult[]) => {
+										const tally = casterScreens.get(context.source.sourceId)!;
+										const replicate = Number(replicateId.slice(1));
+										for (const trace of traced)
+											if (trace.firstCasterOccurrencePath !== undefined)
+												tally.add(trace.firstCasterOccurrencePath, replicate, ws6RootScore(trace));
+									},
+								}
+							: {}),
 					},
 					() => sliceClock.checkpoint(halted),
 				);
@@ -2186,6 +2316,13 @@ async function runProductionSession(
 				if (!recomputed) return refuse('withheld', 'relight-invalid-gains');
 				variability = recomputed;
 				stagedVariability = variability;
+				const retainedEvidence = retained.ws6Design?.terminalEvidence;
+				if (!holdScratch && plan?.terminalTargets && retainedEvidence)
+					terminalReport = evaluateWs6TerminalChecks(
+						plan.terminalTargets,
+						retainedEvidence,
+						gainsForRelight,
+					);
 				retainedStatistics = retained.statistics;
 				storeMomentBytes = 0;
 				ledger = ownership!.getStatus();
@@ -2246,13 +2383,19 @@ async function runProductionSession(
 						.map((entry) => entry.roots);
 				}
 				sliceClock.beginUnit('ws6-reconstruction');
-				const reconstructed = buildWs6ReconstructedField({
-					mesh: activeMesh,
-					raw: raw.field,
-					committedBySource,
-					sourceIds: admitted.map((source) => source.sourceId),
-				});
+				const solved = await runCooperativeSteps(
+					ws6ReconstructedFieldSteps({
+						mesh: activeMesh,
+						raw: raw.field,
+						committedBySource,
+						sourceIds: admitted.map((source) => source.sourceId),
+					}),
+					sliceClock,
+					halted,
+				);
 				sliceClock.endUnit();
+				if (!solved) return cancelled();
+				const reconstructed = solved.value;
 				if (!reconstructed.ok) {
 					labels.add(reconstructed.label);
 					labels.add('ws6-reconstruction-failed');
@@ -2343,6 +2486,13 @@ async function runProductionSession(
 					budget.replicates,
 					admitted.length,
 				);
+				if (kind === 'continuation' && !holdScratch && plan?.terminalTargets) {
+					sliceClock.beginUnit('ws6-terminal-checks');
+					terminalEvidence = measureTerminal();
+					if (terminalEvidence)
+						terminalReport = evaluateWs6TerminalChecks(plan.terminalTargets, terminalEvidence);
+					sliceClock.endUnit();
+				}
 				if (kind === 'direct') releaseStore();
 				timelineLease?.advancePhase('rhs');
 				phase('reconstruction');
@@ -2533,6 +2683,21 @@ async function runProductionSession(
 						statistics: retainedStatistics,
 						reconstruction,
 						recomputeCostMs: measuredRecomputeCostMs,
+						...(plan
+							? {
+									ws6Design: {
+										planReasons: plan.planReasons,
+										sources: plan.sources.map((source) => ({
+											sourceId: source.sourceId,
+											sparse: source.sparse,
+											unresolvedFlags: source.unresolvedFlags,
+										})),
+										launchProposal: plan.launchProposal ?? null,
+										terminalTargets: plan.terminalTargets ?? null,
+										terminalEvidence,
+									},
+								}
+							: {}),
 						preserveHigherRetained: job.designEpochTag === 'first-light',
 					});
 					if (retention.ok) {

@@ -1420,6 +1420,23 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 		readRawMeasure: (request: RawReadRequest) => liveReader().readRawMeasure(request),
 		readDomainIntegral: (request: DomainIntegralRequest) =>
 			liveReader().readDomainIntegral(request),
+		readReplicateLeafSums: (sourceId: string, leafIds: readonly string[]) => {
+			if (isStoreRetired()) return null;
+			const replicates = [...rt.replicates.values()]
+				.filter((rep) => rep.sourceId === sourceId)
+				.sort((a, b) => compareCodeUnits(a.replicateId, b.replicateId));
+			if (replicates.length === 0) return null;
+			const { dimension } = rt.layout;
+			const sums = new Float64Array(replicates.length * leafIds.length * dimension);
+			let offset = 0;
+			for (const rep of replicates)
+				for (const leafId of leafIds) {
+					const accum = rep.byLeaf.get(leafId);
+					if (accum) sums.set(accum.sumX, offset);
+					offset += dimension;
+				}
+			return { roots: replicates.map((rep) => rep.roots), dimension, sums };
+		},
 		tryCreateReadSnapshot: (allocationPlan?: AllocationPlan) =>
 			tryCreateReadSnapshotOnRuntime(rt, allocationPlan),
 		createReadSnapshot(allocationPlan?: AllocationPlan): RawMeasureReader {

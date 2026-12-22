@@ -10,6 +10,7 @@
  * moment is calibrated as h²/4 for a uniform 2D interior disk.
  */
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { drainSteps } from './receiver-support-forest';
 import type { SliceClock } from '../optics/cooperative';
 import type { ReceiverMesh } from './receiver-coverage';
 
@@ -729,6 +730,13 @@ export function ws6BandwidthDecayFactor(minimumCumulativeRoots: number): number 
 }
 
 export function computeWs6BandwidthRadii(input: Ws6BandwidthInput): Ws6BandwidthResult {
+	return drainSteps(ws6BandwidthRadiiSteps(input));
+}
+
+/** The same computation, paused between its stages. */
+export function* ws6BandwidthRadiiSteps(
+	input: Ws6BandwidthInput,
+): Generator<void, Ws6BandwidthResult, void> {
 	if (!Array.isArray(input.cells) || input.cells.length === 0)
 		return ws6BandwidthFailure(
 			'empty-topology',
@@ -762,6 +770,7 @@ export function computeWs6BandwidthRadii(input: Ws6BandwidthInput): Ws6Bandwidth
 		indexById.set(cell.cellId, i);
 		sByIndex[i] = Math.min(cell.nominalSideM, Math.sqrt(cell.areaM2));
 	}
+	yield;
 	const adjacencySets = sorted.map(() => new Set<number>());
 	for (const face of input.faces) {
 		const ia = indexById.get(face.cellA);
@@ -776,15 +785,18 @@ export function computeWs6BandwidthRadii(input: Ws6BandwidthInput): Ws6Bandwidth
 		adjacencySets[ib]!.add(ia);
 	}
 	const adjacency = adjacencySets.map((set) => [...set].sort((a, b) => a - b));
+	yield;
 	const b = projectWs6TwoOneRadii(
 		sorted.map((cell) => cell.cellId),
 		sByIndex,
 		adjacency,
 	);
+	yield;
 	const decayFactor = ws6BandwidthDecayFactor(N);
 	const cells: Ws6BandwidthCell[] = [];
 	const radiiByCell: Record<string, number> = {};
 	for (let i = 0; i < sorted.length; i++) {
+		if (i % 512 === 0) yield;
 		const cell = sorted[i]!;
 		const bi = b[i]!;
 		if (!(Number.isFinite(bi) && bi > 0))
@@ -816,6 +828,7 @@ export function computeWs6BandwidthRadii(input: Ws6BandwidthInput): Ws6Bandwidth
 	const topologyRevision = input.topologyRevision ?? 'ws6-topology/default';
 	const metricRevision = input.metricRevision ?? 'ws6-metric/default';
 	const barrierRevision = input.barrierRevision ?? 'ws6-barrier/default';
+	yield;
 	const bandwidthKey = encodeCanonicalTuple([
 		'g4-ws6-bandwidth/v1',
 		WS6_NEUMANN_RECIPE,
@@ -825,6 +838,7 @@ export function computeWs6BandwidthRadii(input: Ws6BandwidthInput): Ws6Bandwidth
 		barrierRevision,
 		cells.map((cell) => [cell.cellId, cell.areaM2, cell.nominalSideM, cell.radiusM]),
 	]);
+	yield;
 	return freezeContract({
 		ok: true as const,
 		contract: 'g4-ws6-bandwidth/v1' as const,

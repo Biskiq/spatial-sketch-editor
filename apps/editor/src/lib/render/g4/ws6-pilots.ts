@@ -133,6 +133,17 @@ export class Ws6CasterTally {
 	}
 }
 
+/** Total chart-resident ranking score of one root. */
+export function ws6RootScore(trace: ForwardRootTraceResult): number {
+	let total = 0;
+	for (const deposit of trace.closedRoot?.deposits ?? []) {
+		if (deposit.address.chart.kind !== 's1-chart') continue;
+		const { ranking } = ws6PilotDepositScores(deposit.payload);
+		if (Number.isFinite(ranking) && ranking > 0) total += ranking;
+	}
+	return total;
+}
+
 /** Fold one root into receiver observations; returns its total ranking score. */
 export function collectWs6PilotObservations(
 	trace: ForwardRootTraceResult,

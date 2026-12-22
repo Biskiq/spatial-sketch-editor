@@ -30,6 +30,7 @@
  * The result is plain data for the main-thread publication binding. Nothing
  * here owns a second solver, scheduler or worker.
  */
+import type { Ws6TerminalReport } from './ws6-terminal-checks';
 import { runDirectCausticProduction } from './ws6-caustic-continuation';
 import type { DiffuseJob } from '../diffuse/host';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
@@ -43,6 +44,7 @@ import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
 import type { SliceClockStats } from '../optics/cooperative';
 import type { CausticWorldLabReadback } from './caustic-readback';
 import type { ReceiverGeometryCacheStats } from './receiver-geometry-cache';
+import { drainSteps } from './receiver-support-forest';
 import type { CausticRoute } from './lifecycle-dependencies';
 import { DEFAULT_RELIGHT_TOP_K, type CausticRelightableStore } from './relightable-store';
 import type { CausticModeSelection } from './caustic-modes';
@@ -73,7 +75,7 @@ import {
 	type LaunchGuide,
 } from './launch-guide';
 import {
-	createWs6NeumannOperatorFromMesh,
+	ws6NeumannOperatorFromMeshSteps,
 	resolveWs6MinimumCumulativeRoots,
 	type Ws6NeumannOperator,
 } from './ws6-reconstruction';
@@ -336,6 +338,8 @@ export type CausticReport = {
 	readonly reconstruction: CausticReconstructionReport | null;
 	/** WS6 validation-pilot allocation result for this update (null when not run). */
 	readonly allocation?: CausticAllocationReport | null;
+	/** Terminal accuracy checks of a sealed production plan; null before the final seal. */
+	readonly terminal?: Ws6TerminalReport | null;
 	/** Geometry launch-guide key bound into guided transport, when applied. */
 	readonly guideKey?: string | null;
 	readonly sliceTelemetry?: SliceClockStats;
@@ -976,12 +980,14 @@ export function ws6LaneFailureLabel(reason: string): string {
  * One pooled immutable operator serves every source/channel lane; solver,
  * positivity and mass failures refuse instead of falling back to identity.
  */
-export function buildWs6ReconstructedField(input: {
+export type Ws6FieldInput = {
 	readonly mesh: ReceiverMesh;
 	readonly raw: import('./receiver-reconstruction').RawReceiverField;
 	readonly committedBySource: Readonly<Record<string, readonly number[]>>;
 	readonly sourceIds: readonly string[];
-}):
+};
+
+export type Ws6FieldResult =
 	| {
 			readonly ok: true;
 			readonly field: ReconstructedReceiverField;
@@ -992,7 +998,16 @@ export function buildWs6ReconstructedField(input: {
 			readonly reason: string;
 			readonly message: string;
 			readonly label: string;
-	  } {
+	  };
+
+export function buildWs6ReconstructedField(input: Ws6FieldInput): Ws6FieldResult {
+	return drainSteps(ws6ReconstructedFieldSteps(input));
+}
+
+/** The same reconstruction, paused around the operator build and every lane. */
+export function* ws6ReconstructedFieldSteps(
+	input: Ws6FieldInput,
+): Generator<void, Ws6FieldResult, void> {
 	const fail = (reason: string, message: string, label = ws6LaneFailureLabel(reason)) => ({
 		ok: false as const,
 		reason,
@@ -1009,7 +1024,7 @@ export function buildWs6ReconstructedField(input: {
 	}));
 	const minRoots = resolveWs6MinimumCumulativeRoots(strata);
 	if (!minRoots.ok) return fail(minRoots.reason, minRoots.message, 'failed-physical-law');
-	const created = createWs6NeumannOperatorFromMesh({
+	const created = yield* ws6NeumannOperatorFromMeshSteps({
 		mesh: input.mesh,
 		minimumCumulativeRoots: minRoots.minimumCumulativeRoots,
 		topologyRevision: input.mesh.partitionGeneration,
@@ -1017,6 +1032,7 @@ export function buildWs6ReconstructedField(input: {
 	});
 	if (!created.ok) return fail(created.reason, created.message, 'failed-physical-law');
 	const operator: Ws6NeumannOperator = created.operator;
+	yield;
 	const raw = input.raw;
 	const dimension = raw.dimension;
 	const leafById = new Map(
@@ -1063,6 +1079,7 @@ export function buildWs6ReconstructedField(input: {
 			new Array<number>(dimension).fill(0),
 		);
 		for (let channel = 0; channel < dimension; channel++) {
+			yield;
 			const extensiveSums = new Array<number>(cellCount);
 			for (let i = 0; i < cellCount; i++) {
 				const entry = raw.cells[cellIds[i]!]?.perSource[sourceId];
@@ -1100,6 +1117,7 @@ export function buildWs6ReconstructedField(input: {
 		const totalFluxAbsBase = new Array<number>(dimension).fill(0);
 		const bandwidthRadiusMByCell: Record<string, number> = {};
 		for (let i = 0; i < cellCount; i++) {
+			if (i % 256 === 0) yield;
 			const cellId = cellIds[i]!;
 			const leaf = leafById.get(cellId)!;
 			const rawEntry = raw.cells[cellId]!.perSource[sourceId]!;
@@ -1159,6 +1177,7 @@ export function buildWs6ReconstructedField(input: {
 	const negativeThresholdScale = { max: 0 };
 	for (const sourceId of sourceIds) effectiveMethodBySource[sourceId] = 'ws6-neumann-1';
 	for (let i = 0; i < cellCount; i++) {
+		if (i % 256 === 0) yield;
 		const cellId = cellIds[i]!;
 		const leaf = leafById.get(cellId)!;
 		const perSource: Record<string, ReconstructedCellSource> = {};
@@ -1222,6 +1241,7 @@ export function buildWs6ReconstructedField(input: {
 			maxInheritedCountFraction,
 		}),
 	});
+	yield;
 	const scaling = verifyReconstructedFieldScaling(raw, field);
 	if (!scaling.ok)
 		return fail(

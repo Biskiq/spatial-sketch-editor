@@ -269,7 +269,7 @@ function positiveRoots(progress: Ws6Progress): boolean {
  * frozen work target.
  */
 export function ws6PublishedReplyFlags(
-	report: Pick<CausticReport, 'labels' | 'variability' | 'allocation'>,
+	report: Pick<CausticReport, 'labels' | 'terminal' | 'allocation'>,
 ): Ws6MilestoneReplyFlags | undefined {
 	const labels = new Set(report.labels);
 	const supportDiagnostics = report.labels.filter(
@@ -290,6 +290,7 @@ export function ws6PublishedReplyFlags(
 	const allocationSources = report.allocation?.sources ?? [];
 	const missingSampledStrata =
 		labels.has('ws6-sparse-pilot-view') ||
+		(report.terminal?.casters ?? []).some((caster) => caster.sparse) ||
 		allocationSources.some(
 			(source) =>
 				source.sparse ||
@@ -301,31 +302,21 @@ export function ws6PublishedReplyFlags(
 						flag.startsWith('zero-denominator:'),
 				),
 		);
+	const terminal = report.terminal;
 	const terminalLinearSeChecks: Ws6TerminalLinearSeCheck[] = [];
-	const variability = report.variability;
-	if (variability) {
-		const entries = Object.entries(variability.perSource).sort(([a], [b]) =>
-			compareCodeUnits(a, b),
-		);
-		for (const [sourceId, entry] of entries) {
-			if (
-				!entry ||
-				!Number.isFinite(entry.flux) ||
-				entry.flux === 0 ||
-				!Number.isFinite(entry.standardError) ||
-				entry.standardError < 0
-			)
-				continue;
+	// One check per objective family; the report names its worst objective.
+	for (const group of terminal?.groups ?? [])
+		if (group.worstObjectiveId !== '')
 			terminalLinearSeChecks.push({
-				objectiveId: 'terminal-chart-flux',
-				sourceId,
-				se: entry.standardError,
-				target: 0.03 * Math.abs(entry.flux),
+				objectiveId: group.group,
+				sourceId: 'combined',
+				se: group.worstSe,
+				target: group.worstTarget,
 			});
-		}
-	}
 	const flags: Ws6MilestoneReplyFlags = {
 		...(unresolvedDiscovery ? { unresolvedDiscovery: true } : {}),
+		// Without frozen targets the final accuracy cannot be judged at all.
+		...(terminal ? {} : { unsupportedUncertainty: true }),
 		...(unqualifiedCoverage ? { unqualifiedCoverage: true } : {}),
 		...(missingSampledStrata ? { missingSampledStrata: true } : {}),
 		...(unboundedTails ? { unboundedTails: true } : {}),

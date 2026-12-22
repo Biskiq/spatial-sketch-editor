@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
 import {
+	allocateCausticProductionPlan,
 	openCausticContinuation,
 	type CausticContinuation,
 } from '$lib/render/g4/ws6-caustic-continuation';
@@ -437,4 +438,66 @@ describe('WS6 producer single continuation', () => {
 			store.releaseAll();
 		}
 	}, 60_000);
+
+	it('keeps the retained design limits when a gain edit reuses its evidence', async () => {
+		const fixture = await settled();
+		const created = createWs6ProductionPlan({
+			sources: [{ sourceId: 'sun', targetRoots: 32768, exponent: 0, sparse: true }],
+			replicateCount: 8,
+			planReasons: ['unresolved-discovery'],
+		});
+		if (!created.ok) throw new Error(created.message);
+		const plan = created.plan;
+		const capacity = createOpticalCapacity({ gpu: 64 * 1024 * 1024, cpu: 64 * 1024 * 1024 });
+		const store = createCausticRelightableStore(capacity);
+		const epochKey = () => {
+			const epoch = fixture.epoch();
+			return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+		};
+		try {
+			const opened = await openCausticContinuation({
+				scene: fixture.world.scene,
+				d1: fixture.host,
+				id: 21,
+				epoch: fixture.epoch(),
+				job: fixture.causticJob(COARSE),
+				stopped: () => false,
+				observers: { relightable: store },
+				continuationId: 'cont-limits',
+				plan,
+				physicalKey: 'p-limits',
+				realizationKey: 'r-limits',
+				epochKey: epochKey(),
+				captureKey: 'c-limits',
+			});
+			if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
+			const outcome = await opened.continuation.runStep({
+				step: 0,
+				ranges: plan.milestones[0]!.ranges,
+				finalSeal: true,
+			});
+			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+			const sun = fixture.sources.lights.find(
+				(light) => light.kind === 'distant' && light.key === 'sun',
+			) as unknown as { irradiance: [number, number, number] };
+			sun.irradiance = sun.irradiance.map((value) => value * 2) as [number, number, number];
+			(fixture.sources as { key: string }).key = 'sun@limits';
+			await fixture.host.run(22, fixture.epoch(), fixture.d1Job());
+			const allocation = await allocateCausticProductionPlan({
+				scene: fixture.world.scene,
+				d1: fixture.host,
+				id: 23,
+				epoch: fixture.epoch(),
+				job: fixture.causticJob(COARSE),
+				stopped: () => false,
+				observers: { relightable: store },
+			});
+			if (!allocation.ok) throw new Error(JSON.stringify(allocation.outcome));
+			expect(allocation.allocation.reason).toBe('relight-reused');
+			expect(allocation.plan.planReasons).toContain('unresolved-discovery');
+			expect(allocation.plan.sources[0]).toMatchObject({ sourceId: 'sun', sparse: true });
+		} finally {
+			store.releaseAll();
+		}
+	}, 120_000);
 });

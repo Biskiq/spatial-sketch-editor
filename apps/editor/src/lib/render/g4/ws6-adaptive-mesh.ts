@@ -10,11 +10,20 @@
  */
 import { encodeCanonicalTuple } from './contract';
 import { clipPolygonToRect, polygonArea, type Point2 } from './chart-geometry';
-import { refineReceiverMesh, type ReceiverCell, type ReceiverMesh } from './receiver-coverage';
+import type { SliceClock } from '../optics/cooperative';
+import {
+	refineReceiverMesh,
+	refineReceiverMeshCooperative,
+	type ReceiverCell,
+	type ReceiverMesh,
+	type ReceiverRefineOptions,
+	type ReceiverRefineRequest,
+	type ReceiverRefineResult,
+} from './receiver-coverage';
 import {
 	buildRefinementRequestSet,
 	evaluateBoxContrast,
-	selectDiscoveryVotes,
+	discoveryVoteSteps,
 	WS6_MAX_SUPPORT_DEPTH,
 	type DiscoveryObservation,
 	type DiscoveryVote,
@@ -22,6 +31,76 @@ import {
 
 export const WS6_ADAPTIVE_FLOOR_M = 0.0009765625;
 const MAX_ADAPTIVE_DEPTH = WS6_MAX_SUPPORT_DEPTH;
+
+/** A mesh refinement the running design needs; every other yield is a pause. */
+type RefineCall = {
+	readonly mesh: ReceiverMesh;
+	readonly requests: readonly ReceiverRefineRequest[];
+	readonly options: ReceiverRefineOptions;
+};
+
+/**
+ * One design algorithm with two drivers. It yields `undefined` where it may
+ * pause and a `RefineCall` where it needs a refined mesh, so the direct and the
+ * cooperative entry points cannot diverge.
+ */
+export type Ws6MeshSteps<T> = Generator<
+	RefineCall | undefined,
+	T,
+	ReceiverRefineResult | undefined
+>;
+
+function* refineMesh(
+	mesh: ReceiverMesh,
+	requests: readonly ReceiverRefineRequest[],
+	options: ReceiverRefineOptions,
+): Ws6MeshSteps<ReceiverRefineResult> {
+	return (yield { mesh, requests, options })!;
+}
+
+function* paused<T>(steps: Generator<void, T, void>): Ws6MeshSteps<T> {
+	for (;;) {
+		const step = steps.next();
+		if (step.done) return step.value;
+		yield undefined;
+	}
+}
+
+function drainMeshSteps<T>(steps: Ws6MeshSteps<T>): T {
+	let step = steps.next();
+	while (!step.done) {
+		const call = step.value;
+		step = steps.next(call && refineReceiverMesh(call.mesh, call.requests, call.options));
+	}
+	return step.value;
+}
+
+/** Run a design algorithm on the slice clock; `null` when cancelled. */
+export async function runWs6MeshSteps<T>(
+	steps: Ws6MeshSteps<T>,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<{ readonly value: T } | null> {
+	let step = steps.next();
+	while (!step.done) {
+		const call = step.value;
+		if (call) {
+			const refined = await refineReceiverMeshCooperative(
+				call.mesh,
+				call.requests,
+				call.options,
+				clock,
+				shouldStop,
+			);
+			if (!refined) return null;
+			step = steps.next(refined);
+		} else {
+			if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
+			step = steps.next();
+		}
+	}
+	return { value: step.value };
+}
 
 export type Ws6ReceiverObservation = {
 	readonly cellId: string;
@@ -509,7 +588,7 @@ function evaluatePriorNodeEvidence(
 	return 'unknown';
 }
 
-function applyTargetedSplitSet(
+function* applyTargetedSplitSet(
 	baseMesh: ReceiverMesh,
 	targetIds: ReadonlySet<string>,
 	options: {
@@ -518,12 +597,12 @@ function applyTargetedSplitSet(
 		readonly maxBytes: number | null;
 		readonly maxDepth: number;
 	},
-): {
+): Ws6MeshSteps<{
 	readonly mesh: ReceiverMesh;
 	readonly rounds: readonly (readonly string[])[];
 	readonly limited: boolean;
 	readonly rejected: readonly { readonly cellId: string; readonly reason: string }[];
-} {
+}> {
 	let currentMesh = baseMesh;
 	const rounds: (readonly string[])[] = [];
 	const rejected: { cellId: string; reason: string }[] = [];
@@ -536,7 +615,7 @@ function applyTargetedSplitSet(
 			.filter((cell) => cell.isLeaf && remainingTarget.has(cell.cellId))
 			.sort((a, b) => a.depth - b.depth || compareCodeUnits(a.cellId, b.cellId));
 		if (leaves.length === 0) break;
-		const refined = refineReceiverMesh(
+		const refined = yield* refineMesh(
 			currentMesh,
 			leaves.map((cell) => ({ cellId: cell.cellId, mode: 'quad' as const })),
 			{
@@ -578,7 +657,13 @@ function applyTargetedSplitSet(
  * Select and apply the adaptive partition. The blind A/B streams are already
  * independent of production measurement; no production estimate enters.
  */
-export function selectWs6AdaptivePartition(input: {
+export function selectWs6AdaptivePartition(
+	input: Ws6AdaptivePartitionInput,
+): Ws6AdaptivePartitionResult {
+	return drainMeshSteps(ws6AdaptivePartitionSteps(input));
+}
+
+export type Ws6AdaptivePartitionInput = {
 	readonly mesh: ReceiverMesh;
 	readonly streams: readonly Ws6DiscoveryStream[];
 	readonly floorM?: number;
@@ -587,7 +672,12 @@ export function selectWs6AdaptivePartition(input: {
 	readonly maxBytes?: number;
 	readonly workFree?: number;
 	readonly priorRefinement?: Ws6AdaptivePrior;
-}): Ws6AdaptivePartitionResult {
+};
+
+/** The same selection as pausable steps. */
+export function* ws6AdaptivePartitionSteps(
+	input: Ws6AdaptivePartitionInput,
+): Ws6MeshSteps<Ws6AdaptivePartitionResult> {
 	const { mesh } = input;
 	const floorM = input.floorM ?? WS6_ADAPTIVE_FLOOR_M;
 	if (!(Number.isFinite(floorM) && floorM > 0))
@@ -636,6 +726,7 @@ export function selectWs6AdaptivePartition(input: {
 		const leafIdSet = new Set(layout.leaves.map((cell) => cell.cellId));
 		const fractionByBounds = new Map<string, readonly number[]>();
 		for (const cell of layout.leaves) {
+			yield;
 			const boundsKey = encodeCanonicalTuple([
 				cell.bounds.uMin.toPrecision(15),
 				cell.bounds.uMax.toPrecision(15),
@@ -677,7 +768,9 @@ export function selectWs6AdaptivePartition(input: {
 		}[] = [];
 		for (const stream of input.streams) {
 			if (!stream || typeof stream.sourceId !== 'string' || !(stream.roots > 0)) continue;
+			yield;
 			const streamA = localObservations(stream.a, layout, leafIdSet);
+			yield;
 			const streamB = localObservations(stream.b, layout, leafIdSet);
 			if (streamA.length === 0 || streamB.length === 0) continue;
 			const zA = observationMeanScale(streamA, stream.roots);
@@ -693,16 +786,18 @@ export function selectWs6AdaptivePartition(input: {
 		preparedByChart.set(layout.chartKey, { layout, prepared });
 		for (const entry of prepared) {
 			const { stream, streamA, streamB } = entry;
-			const votes = selectDiscoveryVotes({
-				sideM: layout.sideM,
-				baseResolution: layout.baseResolution,
-				probeLevels: levels,
-				streamsA: streamA,
-				streamsB: streamB,
-				rootsA: stream.roots,
-				rootsB: stream.roots,
-				childFractions,
-			});
+			const votes = yield* paused(
+				discoveryVoteSteps({
+					sideM: layout.sideM,
+					baseResolution: layout.baseResolution,
+					probeLevels: levels,
+					streamsA: streamA,
+					streamsB: streamB,
+					rootsA: stream.roots,
+					rootsB: stream.roots,
+					childFractions,
+				}),
+			);
 			const relativeGain =
 				typeof stream.relativeGain === 'number' &&
 				Number.isFinite(stream.relativeGain) &&
@@ -716,6 +811,7 @@ export function selectWs6AdaptivePartition(input: {
 				}),
 			);
 			for (const vote of normalized) {
+				yield;
 				const dominant = dominantVoteGroup({ stream, vote, layout, leafById });
 				const groupKey = encodeCanonicalTuple([
 					stream.sourceId,
@@ -842,7 +938,9 @@ export function selectWs6AdaptivePartition(input: {
 		const toSplit = new Set<string>();
 		const cellPriority = new Map<string, number>();
 		let stillNeeded = false;
+		yield;
 		for (const request of requests) {
+			yield;
 			const layout = layoutByKey.get(request.chartKey);
 			if (!layout) continue;
 			const pitch = layout.sideM / request.level;
@@ -896,6 +994,7 @@ export function selectWs6AdaptivePartition(input: {
 		const avgBytesPerLeaf = Math.max(1, currentMesh.estimatedBytes) / Math.max(1, leaves.length);
 		const candidates: Ws6CostRankedCandidate[] = [];
 		for (const cellId of [...toSplit].sort(compareCodeUnits)) {
+			yield;
 			const cell = leafById.get(cellId);
 			if (!cell) continue;
 			// Mirror refineReceiverMesh's coarser-neighbour 2:1 closure law.
@@ -928,6 +1027,7 @@ export function selectWs6AdaptivePartition(input: {
 		}
 		const anchors: Ws6ReservationAnchor[] = [];
 		for (const group of groupCandidates.values()) {
+			yield;
 			const vote = group.vote;
 			const layout = layoutByKey.get(vote.chartKey);
 			if (!layout) continue;
@@ -984,7 +1084,7 @@ export function selectWs6AdaptivePartition(input: {
 			limited = true;
 			break;
 		}
-		const refined = refineReceiverMesh(
+		const refined = yield* refineMesh(
 			currentMesh,
 			orderedIds.map((cellId) => ({ cellId, mode: 'quad' as const })),
 			{
@@ -1028,7 +1128,7 @@ export function selectWs6AdaptivePartition(input: {
 	const prior = input.priorRefinement;
 	let priorHandled = false;
 	if (prior && prior.splitRounds.length > 0) {
-		const priorReplay = replayWs6PartitionRefinement(mesh, prior.splitRounds, {
+		const priorReplay = yield* ws6PartitionReplaySteps(mesh, prior.splitRounds, {
 			maxLiveCells,
 		});
 		if (!priorReplay.ok || !priorReplay.refined) {
@@ -1045,6 +1145,7 @@ export function selectWs6AdaptivePartition(input: {
 			const nextBits = new Map<string, number>();
 			let sawWeakBit = false;
 			for (const node of internalNodes) {
+				yield;
 				if ([...collapsed].some((collapsedId) => node.cellId.startsWith(`${collapsedId}:`)))
 					continue;
 				const layout = layoutByKey.get(node.chartKey);
@@ -1104,7 +1205,7 @@ export function selectWs6AdaptivePartition(input: {
 					retainedPrior.delete(cellId);
 			}
 			const target = new Set<string>([...newSplitIds, ...retainedPrior]);
-			const merged = applyTargetedSplitSet(mesh, target, {
+			const merged = yield* applyTargetedSplitSet(mesh, target, {
 				maxLiveCells,
 				maxWork: initialWork,
 				maxBytes: bytesBudget,
@@ -1213,14 +1314,25 @@ function streamEvidenceActive(stream: Ws6DiscoveryStream): boolean {
  * refine the selected mesh means the topology is unresolved and needs the one
  * allowed fresh design retry.
  */
-export function evaluateWs6ValidationBlock(input: {
+export function evaluateWs6ValidationBlock(
+	input: Ws6ValidationBlockInput,
+): Ws6ValidationEvaluation {
+	return drainMeshSteps(ws6ValidationBlockSteps(input));
+}
+
+export type Ws6ValidationBlockInput = {
 	readonly mesh: ReceiverMesh;
 	readonly streams: readonly Ws6DiscoveryStream[];
 	readonly floorM?: number;
 	readonly maxLiveCells?: number;
 	readonly maxWork?: number;
-}): Ws6ValidationEvaluation {
-	const selection = selectWs6AdaptivePartition({
+};
+
+/** The same evaluation as pausable steps. */
+export function* ws6ValidationBlockSteps(
+	input: Ws6ValidationBlockInput,
+): Ws6MeshSteps<Ws6ValidationEvaluation> {
+	const selection = yield* ws6AdaptivePartitionSteps({
 		mesh: input.mesh,
 		streams: input.streams,
 		...(input.floorM !== undefined ? { floorM: input.floorM } : {}),
@@ -1234,6 +1346,7 @@ export function evaluateWs6ValidationBlock(input: {
 		if (!stream || typeof stream.sourceId !== 'string') continue;
 		const known = new Set(stream.knownCasters ?? []);
 		for (const half of ['a', 'b'] as const) {
+			yield;
 			const evidence = validationHalfEvidence(stream[half]);
 			if (
 				streamEvidenceActive(stream) &&
@@ -1438,13 +1551,24 @@ function regionBounds(points: readonly Point2[]) {
  * interior box and any supplied fixed display footprints. The validation block
  * supplies both means and variances and never enters the estimate.
  */
-export function summarizeWs6ValidationRegionVariance(input: {
+export function summarizeWs6ValidationRegionVariance(
+	input: Ws6ValidationRegionVarianceInput,
+): Ws6ValidationRegionVarianceResult {
+	return drainMeshSteps(ws6ValidationRegionVarianceSteps(input));
+}
+
+export type Ws6ValidationRegionVarianceInput = {
 	readonly mesh: ReceiverMesh;
 	readonly streams: readonly Ws6DiscoveryStream[];
 	readonly votes?: readonly Ws6ValidationRegionVote[];
 	readonly leafPatchKeys?: Readonly<Record<string, string>>;
 	readonly displayFootprints?: readonly Ws6DisplayFootprint[];
-}): Ws6ValidationRegionVarianceResult {
+};
+
+/** The same summary as pausable steps. */
+export function* ws6ValidationRegionVarianceSteps(
+	input: Ws6ValidationRegionVarianceInput,
+): Ws6MeshSteps<Ws6ValidationRegionVarianceResult> {
 	if (!Array.isArray(input.streams))
 		return { ok: false, reason: 'invalid-streams', message: 'Validation streams must be a list.' };
 	const seenSources = new Set<string>();
@@ -1541,6 +1665,7 @@ export function summarizeWs6ValidationRegionVariance(input: {
 		});
 	}
 	const unassignedByComponent = new Map<string, string[]>();
+	yield;
 	for (const leaf of leaves) {
 		if (componentIdsByLeaf.has(leaf.cellId)) continue;
 		const key = leaf.connectedComponentId || leaf.chartKey;
@@ -1565,6 +1690,7 @@ export function summarizeWs6ValidationRegionVariance(input: {
 		byBaseTile.set(leaf.baseCellId, list);
 	}
 	for (const baseId of [...byBaseTile.keys()].sort(compareCodeUnits)) {
+		yield;
 		const leafIds = byBaseTile.get(baseId)!.sort(compareCodeUnits);
 		addRegion({
 			regionId: `base-tile:${baseId}`,
@@ -1624,6 +1750,7 @@ export function summarizeWs6ValidationRegionVariance(input: {
 		}
 	};
 	for (const vote of input.votes ?? []) {
+		yield;
 		if (typeof vote.chartKey !== 'string' || !vote.chartKey) continue;
 		const layout = chartLayoutsMap.get(vote.chartKey);
 		if (!layout) continue;
@@ -1650,6 +1777,7 @@ export function summarizeWs6ValidationRegionVariance(input: {
 		});
 	}
 	for (const footprint of input.displayFootprints ?? []) {
+		yield;
 		if (typeof footprint.footprintId !== 'string' || footprint.footprintId.length === 0) continue;
 		if (
 			!Number.isFinite(footprint.minU) ||
@@ -1748,7 +1876,9 @@ export function summarizeWs6ValidationRegionVariance(input: {
 		const regionTotals = new Map<string, RootTotals>();
 		const leafTotals = new Map<string, RootTotals>();
 		for (const half of [stream.a, stream.b]) {
+			let scanned = 0;
 			for (const observation of half) {
+				if (++scanned % 64 === 0) yield;
 				if (
 					!observation ||
 					typeof observation.rootId !== 'string' ||
@@ -1779,6 +1909,7 @@ export function summarizeWs6ValidationRegionVariance(input: {
 		);
 	const summaries: Ws6ValidationRegionSummary[] = [];
 	for (const region of regions) {
+		yield;
 		const bySource: Record<string, Ws6ValidationVarianceSummary> = {};
 		const channelsBySource: Record<string, readonly Ws6ValidationVarianceSummary[]> = {};
 		for (const stream of input.streams) {
@@ -1805,8 +1936,10 @@ export function summarizeWs6ValidationRegionVariance(input: {
 	for (const stream of input.streams) {
 		const out: Record<string, readonly Ws6ValidationVarianceSummary[]> = {};
 		const leafTotals = leafTotalsBySource.get(stream.sourceId);
-		for (const leafId of [...(leafTotals?.keys() ?? [])].sort(compareCodeUnits))
+		for (const leafId of [...(leafTotals?.keys() ?? [])].sort(compareCodeUnits)) {
+			yield;
 			out[leafId] = channelSummaries(leafTotals!.get(leafId), stream.roots * 2);
+		}
 		leafChannelsBySource[stream.sourceId] = Object.freeze(out);
 	}
 	return {
@@ -1826,6 +1959,15 @@ export function replayWs6PartitionRefinement(
 	splitRounds: readonly (readonly string[])[],
 	options: { readonly maxLiveCells?: number; readonly maxWork?: number } = {},
 ): Ws6AdaptivePartitionResult {
+	return drainMeshSteps(ws6PartitionReplaySteps(baseMesh, splitRounds, options));
+}
+
+/** The same replay as pausable steps. */
+export function* ws6PartitionReplaySteps(
+	baseMesh: ReceiverMesh,
+	splitRounds: readonly (readonly string[])[],
+	options: { readonly maxLiveCells?: number; readonly maxWork?: number } = {},
+): Ws6MeshSteps<Ws6AdaptivePartitionResult> {
 	let currentMesh = baseMesh;
 	const rounds: (readonly string[])[] = [];
 	let remainingWork = options.maxWork ?? Number.MAX_SAFE_INTEGER;
@@ -1847,7 +1989,7 @@ export function replayWs6PartitionRefinement(
 					message: `Partition replay expects leaf ${cellId} but it is not a current leaf.`,
 				};
 		}
-		const refined = refineReceiverMesh(
+		const refined = yield* refineMesh(
 			currentMesh,
 			round.map((cellId) => ({ cellId, mode: 'quad' as const })),
 			{

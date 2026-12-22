@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import {
+	createWs6ProductionPlan,
+	evaluateWs6Progress,
+	WS6_BASE_ROOTS,
+} from '$lib/render/g4/ws6-allocation';
+import {
+	evaluateWs6TerminalChecks,
+	measureWs6TerminalVariance,
+	scaleWs6TerminalTargets,
+	Ws6CasterScreenTally,
+	type Ws6TerminalTargets,
+} from '$lib/render/g4/ws6-terminal-checks';
+
+const targets: Ws6TerminalTargets = {
+	contract: 'g4-ws6-terminal-targets/v1',
+	sourceIds: ['a', 'b'],
+	leafCount: 2,
+	objectives: [
+		{
+			objectiveId: 'flux:chart',
+			kind: 'flux',
+			regionKind: 'chart-component',
+			channel: 0,
+			leaves: [0, 1],
+			areasM2: null,
+			fraction: 0.03,
+			scaleBySource: [10, 30],
+			floorFraction: 0,
+			floorBySource: [10, 30],
+		},
+		{
+			objectiveId: 'peak:box',
+			kind: 'peak',
+			regionKind: 'voted-interior',
+			channel: 0,
+			leaves: [1],
+			areasM2: [0.5],
+			fraction: 0.01,
+			scaleBySource: [1, 1],
+			floorFraction: 0.01,
+			floorBySource: [40, 60],
+		},
+	],
+	requiredCasters: [['lens'], []],
+};
+
+/** Two anticorrelated leaves: their sum is exact, each alone is noisy. */
+const sums = (first: number[], second: number[]) => ({
+	roots: first.map(() => 4),
+	dimension: 1,
+	sums: Float64Array.from(first.flatMap((value, r) => [value, second[r]!])),
+});
+
+describe('WS6 terminal checks', () => {
+	it('projects replicates jointly, so leaf covariance enters the region error', () => {
+		const variance = measureWs6TerminalVariance(targets, sums([4, 8], [8, 4]))!;
+		expect(variance[0]).toBe(0);
+		// Peak density: means per root 2 and 1 over 0.5 m², i.e. 4 and 2; var/R = 1.
+		expect(variance[1]).toBeCloseTo(1, 12);
+	});
+
+	it('withholds unequal replicates and mismatched leaf layouts', () => {
+		expect(measureWs6TerminalVariance(targets, { ...sums([1, 2], [1, 2]), roots: [4, 8] })).toBeNull();
+		expect(
+			measureWs6TerminalVariance({ ...targets, leafCount: 3 }, sums([1, 2], [1, 2])),
+		).toBeNull();
+	});
+
+	it('compares combined source error with the frozen pilot scale, not the draw', () => {
+		const evidence = { varianceBySource: [[0.72, 0], [0.72, 0]], casters: [] };
+		const report = evaluateWs6TerminalChecks(targets, evidence);
+		const flux = report.groups.find((group) => group.group === 'flux:chart-component')!;
+		// Each source alone is within 1.2; together sqrt(1.44) meets it exactly.
+		expect(flux.worstTarget).toBeCloseTo(1.2, 12);
+		expect(flux.worstSe).toBeCloseTo(1.2, 12);
+		const noisier = evaluateWs6TerminalChecks(targets, {
+			...evidence,
+			varianceBySource: [[1, 0], [1, 0]],
+		});
+		expect(noisier.groups[0]!.missed).toBe(1);
+	});
+
+	it('rescales targets and errors consistently under a gain-only relight', () => {
+		const gains = { a: 2, b: 0 };
+		const scaled = scaleWs6TerminalTargets(targets, gains);
+		const report = evaluateWs6TerminalChecks(
+			scaled,
+			{ varianceBySource: [[0.01, 0], [100, 0]], casters: [] },
+			gains,
+		);
+		const flux = report.groups.find((group) => group.group === 'flux:chart-component')!;
+		expect(flux.worstTarget).toBeCloseTo(0.6, 12);
+		expect(flux.worstSe).toBeCloseTo(0.2, 12);
+		expect(flux.missed).toBe(0);
+	});
+
+	it('marks spread without any pilot scale as unsupported rather than passed', () => {
+		const dark = {
+			...targets,
+			objectives: [{ ...targets.objectives[0]!, scaleBySource: [0, 0], floorBySource: [0, 0] }],
+		};
+		const quiet = evaluateWs6TerminalChecks(dark, { varianceBySource: [[0], [0]], casters: [] });
+		expect(quiet.groups[0]).toMatchObject({ unsupported: 0, worstObjectiveId: '' });
+		const lit = evaluateWs6TerminalChecks(dark, { varianceBySource: [[1], [0]], casters: [] });
+		expect(lit.groups[0]).toMatchObject({ unsupported: 1, worstObjectiveId: 'flux:chart' });
+	});
+
+	it('screens each required caster over every production replicate', () => {
+		const tally = new Ws6CasterScreenTally(2);
+		for (let i = 0; i < 200; i++) tally.add('lens', 0, 1);
+		for (let i = 0; i < 31; i++) tally.add('lens', 1, 1);
+		const [lens, prism] = tally.screen('a', ['lens', 'prism']);
+		expect(lens!.sparse).toBe(true);
+		expect(lens!.reasons).toContain('replicate-1:fewer-than-32-positive-roots');
+		expect(lens!.reasons.some((reason) => reason.startsWith('replicate-0'))).toBe(false);
+		expect(prism!.reasons).toEqual(['unobserved-caster']);
+		for (let i = 0; i < 169; i++) tally.add('lens', 1, 1);
+		expect(tally.screen('a', ['lens'])[0]!.sparse).toBe(false);
+		tally.add('lens', 0, 50);
+		expect(tally.screen('a', ['lens'])[0]!.reasons).toEqual(['replicate-0:root-exceeds-1-percent']);
+	});
+
+	it('binds targets and design deficits to the plan and limits the final label', () => {
+		const make = (extra: object) => {
+			const created = createWs6ProductionPlan({
+				sources: ['a', 'b'].map((sourceId) => ({
+					sourceId,
+					targetRoots: WS6_BASE_ROOTS,
+					exponent: 0,
+				})),
+				...extra,
+			});
+			if (!created.ok) throw new Error(created.message);
+			return created.plan;
+		};
+		const plain = make({ terminalTargets: targets });
+		const moved = make({
+			terminalTargets: {
+				...targets,
+				objectives: [{ ...targets.objectives[0]!, scaleBySource: [10, 31] }, targets.objectives[1]!],
+			},
+		});
+		const unresolved = make({ terminalTargets: targets, planReasons: ['unresolved-discovery'] });
+		expect(new Set([plain.planKey, moved.planKey, unresolved.planKey]).size).toBe(3);
+		const seal = (plan: typeof plain) => {
+			const committed = new Array<number>(8).fill(WS6_BASE_ROOTS / 8);
+			const result = evaluateWs6Progress({
+				plan,
+				committedBySource: { a: committed, b: committed },
+				realizationKey: 'r',
+			});
+			if (!result.ok || result.disposition !== 'publication') throw new Error('unexpected');
+			return result.progress;
+		};
+		expect(seal(plain).state).toBe('settled');
+		expect(seal(unresolved)).toMatchObject({
+			state: 'limited',
+			reason: ['unresolved-discovery'],
+		});
+		expect(
+			createWs6ProductionPlan({
+				sources: [{ sourceId: 'a', targetRoots: WS6_BASE_ROOTS, exponent: 0 }],
+				terminalTargets: { ...targets, leafCount: 1 },
+			}),
+		).toMatchObject({ ok: false, reason: 'invalid-terminal-targets' });
+	});
+});

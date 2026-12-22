@@ -97,6 +97,19 @@ export type RetainedSourceMoment = {
 	readonly covarianceSamplingLaw: string | null;
 };
 
+/** What a gain-only relight needs to keep a planned production's limitations. */
+export type Ws6RetainedDesign = {
+	readonly planReasons: readonly string[];
+	readonly sources: readonly {
+		readonly sourceId: string;
+		readonly sparse: boolean;
+		readonly unresolvedFlags: readonly string[];
+	}[];
+	readonly launchProposal: import('./ws6-allocation').Ws6LaunchProposal | null;
+	readonly terminalTargets: import('./ws6-terminal-checks').Ws6TerminalTargets | null;
+	readonly terminalEvidence: import('./ws6-terminal-checks').Ws6TerminalEvidence | null;
+};
+
 /**
  * Public immutable view of one retained relight entry. All per-source entries
  * and shared arrays are references into the captured field, not copies.
@@ -151,6 +164,8 @@ export type RetainedRelightEntry = {
 	>;
 	readonly statistics: readonly RetainedSourceMoment[];
 	readonly reconstruction: CausticReconstructionReport;
+	/** Pilot design and terminal evidence of the retained production, when planned. */
+	readonly ws6Design?: Ws6RetainedDesign;
 };
 
 export type RelightLookupResult =
@@ -777,6 +792,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 			readonly statistics: readonly RetainedSourceMoment[];
 			readonly reconstruction: CausticReconstructionReport;
 			readonly recomputeCostMs: number;
+			readonly ws6Design?: Ws6RetainedDesign;
 			/** Skip a lower-root first-light retention when a richer entry already exists. */
 			readonly preserveHigherRetained?: boolean;
 		}):
@@ -913,6 +929,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				statistics: statsNow,
 				reconstruction,
 				baseSources,
+				ws6Design: input.ws6Design,
 			};
 			const retainedGraphBytes = plainDataAccountedBytes(retainedGraph);
 			const chargedBytes = retainedGraphBytes + 256;
@@ -964,6 +981,7 @@ export function createCausticRelightableStore(capacity: OpticalCapacity) {
 				baseSourceSummaries,
 				statistics: statsNow,
 				reconstruction,
+				...(input.ws6Design ? { ws6Design: input.ws6Design } : {}),
 				live: true,
 				pinCount: 0,
 				generationIds: new Set(),

@@ -5,7 +5,9 @@
  * validation block, zeros included. The block never enters the estimate.
  */
 import type { ReceiverMesh } from './receiver-coverage';
+import { drainSteps } from './receiver-support-forest';
 import type { Ws6ValidationRegionSummary, Ws6ValidationVarianceSummary } from './ws6-adaptive-mesh';
+import type { Ws6TerminalObjective, Ws6TerminalTargets } from './ws6-terminal-checks';
 import {
 	allocateWs6Targets,
 	applyWs6SparseScreen,
@@ -41,7 +43,7 @@ const ZERO: Ws6ValidationVarianceSummary = {
 /** Relative slack that still counts as a tie with the highest pilot density. */
 const PEAK_TIE_SLACK = 1e-12;
 
-export function allocateWs6FromValidation(input: {
+export type Ws6ValidationAllocationInput = {
 	readonly mesh: ReceiverMesh;
 	readonly regions: readonly Ws6ValidationRegionSummary[];
 	readonly leafChannelsBySource: Readonly<
@@ -52,7 +54,24 @@ export function allocateWs6FromValidation(input: {
 	/** Charts scored by any pilot of this design, including discovery and A/B. */
 	readonly litChartKeys: ReadonlySet<string>;
 	readonly replicateCount: number;
-}): { readonly result: Ws6AllocationResult; readonly labels: readonly string[] } {
+};
+
+export type Ws6ValidationAllocation = {
+	readonly result: Ws6AllocationResult;
+	readonly labels: readonly string[];
+	readonly terminalTargets: Ws6TerminalTargets | null;
+};
+
+export function allocateWs6FromValidation(
+	input: Ws6ValidationAllocationInput,
+): Ws6ValidationAllocation {
+	return drainSteps(ws6ValidationAllocationSteps(input));
+}
+
+/** The same allocation, paused after every region. */
+export function* ws6ValidationAllocationSteps(
+	input: Ws6ValidationAllocationInput,
+): Generator<void, Ws6ValidationAllocation, void> {
 	const sourceIds = input.sources.map((source) => source.sourceId);
 	const gainsBySource = Object.fromEntries(sourceIds.map((id) => [id, 1]));
 	const labels = new Set<string>();
@@ -81,12 +100,44 @@ export function allocateWs6FromValidation(input: {
 	for (const chart of charts) for (const leafId of chart.leafIds) chartByLeaf.set(leafId, chart);
 
 	const objectives: Ws6AllocationObjective[] = [];
+	const leafIndex = new Map([...areaByLeaf.keys()].sort().map((id, index) => [id, index] as const));
+	const terminal: Ws6TerminalObjective[] = [];
+	const fluxBySource = (region: Ws6ValidationRegionSummary, channel: number) =>
+		sourceIds.map((id) => Math.abs(region.channelsBySource[id]?.[channel]?.mean ?? 0));
+	const densityBySource = (leafId: string, channel: number) =>
+		sourceIds.map(
+			(id) => Math.abs(leafSummary(id, leafId, channel).mean) / areaByLeaf.get(leafId)!,
+		);
+	/** Freeze the scale of a linear objective the allocator just accepted. */
+	const freezeLinear = (
+		leafIds: readonly string[],
+		channel: number,
+		scaleBySource: readonly number[],
+		floorBySource: readonly number[],
+	): void => {
+		const objective = objectives.at(-1);
+		if (failure || !objective || (objective.kind !== 'flux' && objective.kind !== 'peak')) return;
+		terminal.push({
+			objectiveId: objective.objectiveId,
+			kind: objective.kind,
+			regionKind: objective.regionKind,
+			channel,
+			leaves: leafIds.map((id) => leafIndex.get(id)!),
+			areasM2: objective.kind === 'peak' ? leafIds.map((id) => areaByLeaf.get(id)!) : null,
+			fraction: objective.targetFraction ?? 0,
+			scaleBySource,
+			floorFraction: objective.regionKind === 'chart-component' ? 0 : 0.01,
+			floorBySource,
+		});
+	};
 	let failure: { readonly reason: string; readonly message: string } | null = null;
 	const push = (created: Ws6ObjectiveCreateResult): void => {
 		if (created.ok) objectives.push(created.objective);
 		else failure ??= { reason: `objective-${created.reason}`, message: created.message };
 	};
+	yield;
 	for (const region of input.regions) {
+		yield;
 		const isChart = region.regionKind === 'chart-component';
 		const observed = sourceIds.some((id) => (region.bySource[id]?.observedRoots ?? 0) > 0);
 		const litElsewhere =
@@ -114,6 +165,12 @@ export function allocateWs6FromValidation(input: {
 					potentiallyLit: isChart && !observed && litElsewhere,
 				}),
 			);
+			freezeLinear(
+				region.leafIds,
+				channel,
+				fluxBySource(region, channel),
+				fluxBySource(chart, channel),
+			);
 			if (region.regionKind !== 'voted-interior') continue;
 			const leafFluxVariancesBySource: Record<string, Record<string, number>> = {};
 			const pilotFluxBySource: Record<string, number> = {};
@@ -140,6 +197,7 @@ export function allocateWs6FromValidation(input: {
 				}),
 			);
 			const pilotPeakDensity = peakOf(region.leafIds, channel);
+			const chartPeakDensity = peakOf(chart.leafIds, channel);
 			const peakLeaves = region.leafIds.filter(
 				(leafId) => density(leafId, channel) >= pilotPeakDensity * (1 - PEAK_TIE_SLACK),
 			);
@@ -168,8 +226,17 @@ export function allocateWs6FromValidation(input: {
 					peakLeafRootDensitiesBySource,
 					gainsBySource,
 					pilotPeakDensity,
-					chartPeakDensity: peakOf(chart.leafIds, channel),
+					chartPeakDensity,
 				}),
+			);
+			const chartPeakLeaf = chart.leafIds.find(
+				(leafId) => density(leafId, channel) === chartPeakDensity,
+			);
+			freezeLinear(
+				peakLeaves,
+				channel,
+				densityBySource(peakLeaves[0]!, channel),
+				chartPeakLeaf ? densityBySource(chartPeakLeaf, channel) : sourceIds.map(() => 0),
 			);
 		}
 	}
@@ -177,8 +244,10 @@ export function allocateWs6FromValidation(input: {
 		return {
 			result: { ok: false, ...(failure as { reason: string; message: string }) },
 			labels: [],
+			terminalTargets: null,
 		};
 
+	yield;
 	const result = allocateWs6Targets({
 		sources: input.sources.map((source) => {
 			const observed = new Set(source.observedCasters);
@@ -207,5 +276,15 @@ export function allocateWs6FromValidation(input: {
 		objectives,
 		replicateCount: input.replicateCount,
 	});
-	return { result, labels: [...labels].sort() };
+	return {
+		result,
+		labels: [...labels].sort(),
+		terminalTargets: {
+			contract: 'g4-ws6-terminal-targets/v1',
+			sourceIds,
+			leafCount: leafIndex.size,
+			objectives: terminal,
+			requiredCasters: input.sources.map((source) => [...source.requiredCasters]),
+		},
+	};
 }

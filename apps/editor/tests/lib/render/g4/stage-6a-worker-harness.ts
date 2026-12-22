@@ -213,9 +213,12 @@ export function setup(
 								exponent,
 								sparse: source.sparse,
 								unresolvedFlags: source.unresolvedFlags,
+								planReasons: source.planReasons,
 							})),
 							replicateCount: real.plan.replicateCount,
 							unresolvedFlags: real.plan.unresolvedFlags,
+							planReasons: real.plan.planReasons,
+							...(real.plan.terminalTargets ? { terminalTargets: real.plan.terminalTargets } : {}),
 							...(real.plan.partitionRefinement
 								? { partitionRefinement: real.plan.partitionRefinement }
 								: {}),

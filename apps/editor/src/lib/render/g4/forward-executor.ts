@@ -201,6 +201,8 @@ export type ExecuteForwardRangeRequest = {
 	readonly memory: ForwardRangeMemoryBudget;
 	/** Optional cancellation probe checked before each root; returns true to abort cleanly. */
 	readonly shouldCancel?: (completedInBatch: number) => boolean;
+	/** Optional observer of the traced roots, called only after they are committed. */
+	readonly onCommitted?: (roots: readonly ForwardRootTraceResult[]) => void;
 };
 
 export type ForwardRangeAggregateStats = {
@@ -560,6 +562,7 @@ function* forwardRangeSteps(
 		}
 
 		settled = true;
+		request.onCommitted?.(traced);
 		return freezeContract({
 			status: 'committed',
 			commit,

@@ -1,0 +1,320 @@
+/**
+ * G4 Stage 6b WS6-correct · terminal accuracy checks.
+ *
+ * The validation pilot freezes every linear objective's scale before any
+ * production root is drawn. At the final seal the production replicates are
+ * projected jointly onto the same regions and their linear standard error is
+ * compared with that frozen target; each required caster repeats the sparse
+ * screen on its production root sums. Both change the published label only.
+ */
+import { freezeContract } from './contract';
+import type { Ws6RegionKind } from './ws6-allocation';
+
+export const WS6_SPARSE_POSITIVE_ROOT_MINIMUM = 32;
+export const WS6_SPARSE_MAX_ROOT_FRACTION = 0.01;
+
+export type Ws6SparseReplicateSums = {
+	positiveRoots: number;
+	absoluteTotal: number;
+	maxAbsolute: number;
+};
+
+/** The sparse screen of one replicate's caster root sums. */
+export function ws6SparseReplicateVerdict(
+	sums: Readonly<Ws6SparseReplicateSums>,
+	replicate: number,
+): { readonly maxFraction: number; readonly reasons: readonly string[] } {
+	const { positiveRoots, absoluteTotal, maxAbsolute } = sums;
+	const maxFraction = absoluteTotal > 0 ? maxAbsolute / absoluteTotal : 1;
+	const reasons: string[] = [];
+	if (absoluteTotal === 0) reasons.push(`replicate-${replicate}:zero-absolute-total`);
+	if (positiveRoots < WS6_SPARSE_POSITIVE_ROOT_MINIMUM)
+		reasons.push(`replicate-${replicate}:fewer-than-32-positive-roots`);
+	if (absoluteTotal > 0 && maxFraction > WS6_SPARSE_MAX_ROOT_FRACTION)
+		reasons.push(`replicate-${replicate}:root-exceeds-1-percent`);
+	return { maxFraction, reasons };
+}
+
+/** One frozen linear objective: a region's flux, or the density of its peak leaves. */
+export type Ws6TerminalObjective = {
+	readonly objectiveId: string;
+	readonly kind: 'flux' | 'peak';
+	readonly regionKind: Ws6RegionKind;
+	readonly channel: number;
+	/** Indices into the production mesh's leaves sorted by cell id. */
+	readonly leaves: readonly number[];
+	/** Covered area per leaf for peak densities; null for extensive flux. */
+	readonly areasM2: readonly number[] | null;
+	readonly fraction: number;
+	/** Pilot absolute scale per source, in `sourceIds` order, at plan radiometry. */
+	readonly scaleBySource: readonly number[];
+	readonly floorFraction: number;
+	/** Chart scale per source for the local floor; zero for whole charts. */
+	readonly floorBySource: readonly number[];
+};
+
+export type Ws6TerminalTargets = {
+	readonly contract: 'g4-ws6-terminal-targets/v1';
+	readonly sourceIds: readonly string[];
+	readonly leafCount: number;
+	readonly objectives: readonly Ws6TerminalObjective[];
+	/** Casters without an analytic exclusion, per source in `sourceIds` order. */
+	readonly requiredCasters: readonly (readonly string[])[];
+};
+
+/** Replicate sums of one source over every leaf, `[replicate][leaf][channel]`. */
+export type Ws6ReplicateLeafSums = {
+	readonly roots: readonly number[];
+	readonly dimension: number;
+	readonly sums: Float64Array;
+};
+
+export type Ws6CasterScreen = {
+	readonly sourceId: string;
+	readonly casterId: string;
+	readonly sparse: boolean;
+	readonly reasons: readonly string[];
+};
+
+/**
+ * Production evidence at plan radiometry. Per source it holds one variance of
+ * the mean per objective leaf slot, so a gain-only relight can re-evaluate the
+ * checks without retaining the raw store.
+ */
+export type Ws6TerminalEvidence = {
+	readonly varianceBySource: readonly (readonly number[])[];
+	readonly casters: readonly Ws6CasterScreen[];
+};
+
+export type Ws6TerminalGroup = {
+	/** `<kind>:<region kind>`. */
+	readonly group: string;
+	readonly objectives: number;
+	readonly missed: number;
+	/** Objectives with sampled spread but no positive frozen target. */
+	readonly unsupported: number;
+	readonly worstObjectiveId: string;
+	readonly worstSe: number;
+	readonly worstTarget: number;
+};
+
+export type Ws6TerminalReport = {
+	readonly contract: 'g4-ws6-terminal-report/v1';
+	readonly groups: readonly Ws6TerminalGroup[];
+	readonly casters: readonly Ws6CasterScreen[];
+};
+
+/** Leaf slots of an objective: one region sum, or one density per peak leaf. */
+function slotCount(objective: Ws6TerminalObjective): number {
+	return objective.kind === 'peak' ? objective.leaves.length : 1;
+}
+
+/** Canonical content of the frozen targets, for the production plan key. */
+export function ws6TerminalTargetsContent(targets: Ws6TerminalTargets): string {
+	return JSON.stringify([
+		targets.contract,
+		targets.sourceIds,
+		targets.leafCount,
+		targets.requiredCasters,
+		targets.objectives.map((o) => [
+			o.objectiveId,
+			o.kind,
+			o.regionKind,
+			o.channel,
+			o.leaves,
+			o.areasM2,
+			o.fraction,
+			o.scaleBySource,
+			o.floorFraction,
+			o.floorBySource,
+		]),
+	]);
+}
+
+export function validWs6TerminalTargets(targets: Ws6TerminalTargets): boolean {
+	const nonnegative = (value: number) => Number.isFinite(value) && value >= 0;
+	const sources = targets?.sourceIds?.length ?? 0;
+	return (
+		targets?.contract === 'g4-ws6-terminal-targets/v1' &&
+		sources > 0 &&
+		targets.requiredCasters.length === sources &&
+		targets.objectives.every(
+			(o) =>
+				o.leaves.length > 0 &&
+				o.leaves.every((leaf) => Number.isInteger(leaf) && leaf >= 0 && leaf < targets.leafCount) &&
+				Number.isInteger(o.channel) &&
+				o.channel >= 0 &&
+				nonnegative(o.fraction) &&
+				nonnegative(o.floorFraction) &&
+				o.scaleBySource.length === sources &&
+				o.scaleBySource.every(nonnegative) &&
+				o.floorBySource.length === sources &&
+				o.floorBySource.every(nonnegative) &&
+				(o.kind === 'peak'
+					? o.areasM2?.length === o.leaves.length && o.areasM2.every((area) => area > 0)
+					: o.areasM2 === null),
+		)
+	);
+}
+
+/** Rescale the frozen pilot scales for a gain-only change of radiometry. */
+export function scaleWs6TerminalTargets(
+	targets: Ws6TerminalTargets,
+	gains: Readonly<Record<string, number>>,
+): Ws6TerminalTargets {
+	const factors = targets.sourceIds.map((id) => gains[id] ?? 1);
+	if (factors.every((factor) => factor === 1)) return targets;
+	const scale = (values: readonly number[]) => values.map((value, i) => value * factors[i]!);
+	return freezeContract({
+		...targets,
+		objectives: targets.objectives.map((o) => ({
+			...o,
+			scaleBySource: scale(o.scaleBySource),
+			floorBySource: scale(o.floorBySource),
+		})),
+	});
+}
+
+/** Per-source variance of the production mean on every objective slot. */
+export function measureWs6TerminalVariance(
+	targets: Ws6TerminalTargets,
+	source: Ws6ReplicateLeafSums,
+): readonly number[] | null {
+	const replicates = source.roots.length;
+	const { sums, dimension } = source;
+	if (replicates < 2 || sums.length !== replicates * targets.leafCount * dimension) return null;
+	if (source.roots.some((roots) => roots !== source.roots[0] || !(roots > 0))) return null;
+	const stride = targets.leafCount * dimension;
+	const means = new Float64Array(replicates);
+	const out: number[] = [];
+	const spread = (): number => {
+		let mean = 0;
+		for (const value of means) mean += value / replicates;
+		let squares = 0;
+		for (const value of means) squares += (value - mean) ** 2;
+		return squares / (replicates * (replicates - 1));
+	};
+	for (const objective of targets.objectives) {
+		if (objective.channel >= dimension) return null;
+		const slots = slotCount(objective);
+		for (let slot = 0; slot < slots; slot++) {
+			const scale = objective.areasM2 ? 1 / objective.areasM2[slot]! : 1;
+			for (let r = 0; r < replicates; r++) {
+				let sum = 0;
+				if (objective.kind === 'peak')
+					sum = sums[r * stride + objective.leaves[slot]! * dimension + objective.channel]!;
+				else
+					for (const leaf of objective.leaves)
+						sum += sums[r * stride + leaf * dimension + objective.channel]!;
+				means[r] = (sum * scale) / source.roots[r]!;
+			}
+			const variance = spread();
+			if (!Number.isFinite(variance)) return null;
+			out.push(variance);
+		}
+	}
+	return out;
+}
+
+/**
+ * Compare the combined linear standard error of every frozen objective with
+ * its target. Sources are independent, so gain-squared variances add.
+ */
+export function evaluateWs6TerminalChecks(
+	targets: Ws6TerminalTargets,
+	evidence: Ws6TerminalEvidence,
+	/** Current gains relative to the radiometry of `evidence`; `targets` are already current. */
+	gains: Readonly<Record<string, number>> = {},
+): Ws6TerminalReport {
+	const squared = targets.sourceIds.map((id) => (gains[id] ?? 1) ** 2);
+	const groups = new Map<
+		string,
+		{ -readonly [K in keyof Ws6TerminalGroup]: Ws6TerminalGroup[K] } & { worstRatio: number }
+	>();
+	let slotBase = 0;
+	for (const objective of targets.objectives) {
+		const slots = slotCount(objective);
+		let variance = 0;
+		for (let slot = 0; slot < slots; slot++) {
+			let combined = 0;
+			for (let s = 0; s < squared.length; s++)
+				combined += squared[s]! * evidence.varianceBySource[s]![slotBase + slot]!;
+			variance = Math.max(variance, combined);
+		}
+		slotBase += slots;
+		const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
+		const target = Math.max(
+			objective.fraction * total(objective.scaleBySource),
+			objective.floorFraction * total(objective.floorBySource),
+		);
+		const se = Math.sqrt(variance);
+		const name = `${objective.kind}:${objective.regionKind}`;
+		let group = groups.get(name);
+		if (!group) {
+			group = {
+				group: name,
+				objectives: 0,
+				missed: 0,
+				unsupported: 0,
+				worstObjectiveId: '',
+				worstSe: 0,
+				worstTarget: 0,
+				worstRatio: -1,
+			};
+			groups.set(name, group);
+		}
+		group.objectives += 1;
+		// Nothing landed here in the pilot or in production.
+		if (target === 0 && se === 0) continue;
+		if (target === 0) group.unsupported += 1;
+		else if (se > target) group.missed += 1;
+		const ratio = target === 0 ? Number.POSITIVE_INFINITY : se / target;
+		if (ratio > group.worstRatio) {
+			group.worstRatio = ratio;
+			group.worstObjectiveId = objective.objectiveId;
+			group.worstSe = se;
+			group.worstTarget = target;
+		}
+	}
+	return freezeContract({
+		contract: 'g4-ws6-terminal-report/v1' as const,
+		groups: [...groups.values()]
+			.sort((a, b) => (a.group < b.group ? -1 : 1))
+			.map(({ worstRatio: _worstRatio, ...group }) => group),
+		casters: evidence.casters,
+	});
+}
+
+/** Streaming sparse-screen tallies of one source's casters over production roots. */
+export class Ws6CasterScreenTally {
+	private readonly byCaster = new Map<string, Ws6SparseReplicateSums[]>();
+
+	constructor(private readonly replicates: number) {}
+
+	add(casterId: string, replicate: number, rootSum: number): void {
+		if (!(rootSum > 0)) return;
+		let entries = this.byCaster.get(casterId);
+		if (!entries) {
+			entries = Array.from({ length: this.replicates }, () => ({
+				positiveRoots: 0,
+				absoluteTotal: 0,
+				maxAbsolute: 0,
+			}));
+			this.byCaster.set(casterId, entries);
+		}
+		const entry = entries[replicate]!;
+		entry.positiveRoots += 1;
+		entry.absoluteTotal += rootSum;
+		entry.maxAbsolute = Math.max(entry.maxAbsolute, rootSum);
+	}
+
+	screen(sourceId: string, requiredCasters: readonly string[]): Ws6CasterScreen[] {
+		return requiredCasters.map((casterId) => {
+			const entries = this.byCaster.get(casterId);
+			const reasons = entries
+				? entries.flatMap((entry, r) => ws6SparseReplicateVerdict(entry, r).reasons)
+				: ['unobserved-caster'];
+			return { sourceId, casterId, sparse: reasons.length > 0, reasons };
+		});
+	}
+}

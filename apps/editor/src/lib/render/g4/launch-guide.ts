@@ -57,6 +57,11 @@ import {
 	type ValidationResult,
 } from './contract';
 import type { PilotSamplingPurpose, ProposalOrigin } from './random-coordinates';
+import { drainSteps } from './receiver-support-forest';
+
+/** Pausable guide work yields at least this often. */
+const GUIDE_BOXES_PER_PAUSE = 32;
+const GUIDE_ROOTS_PER_PAUSE = 1024;
 
 export const LAUNCH_GUIDE_CONTRACT = 'g4-launch-guide/v1' as const;
 export const LAUNCH_GUIDE_PDF_FAMILY = 'g4-launch-guide-mixture/v1' as const;
@@ -411,6 +416,8 @@ export type DiscoveryEvidenceCollector = {
 	readonly targets: number;
 	readonly faceCounts: readonly number[];
 	addWave(roots: readonly DiscoveryRootRecord[]): DiscoveryWaveResult;
+	/** The same wave, paused between root batches; nothing is stored until it completes. */
+	addWaveSteps(roots: readonly DiscoveryRootRecord[]): Generator<void, DiscoveryWaveResult, void>;
 	getEvidence(): readonly (readonly FaceBinDiscoveryEvidence[])[];
 	getDiagnostics(): readonly DiscoveryWaveDiagnostic[];
 	isSealed(): boolean;
@@ -1347,6 +1354,12 @@ function facesMatchDerived(
 }
 
 export function validateLaunchGuide(value: unknown): readonly ValidationIssue[] {
+	return drainSteps(launchGuideValidationSteps(value));
+}
+
+function* launchGuideValidationSteps(
+	value: unknown,
+): Generator<void, readonly ValidationIssue[], void> {
 	const issues: ValidationIssue[] = [];
 	if (!isPlainObject(value)) {
 		return [issue('$', 'invalid-launch-guide', 'Launch guide must be a plain object.')];
@@ -1419,6 +1432,7 @@ export function validateLaunchGuide(value: unknown): readonly ValidationIssue[] 
 	let previousOccurrence: string | null = null;
 	let boxesValid = true;
 	for (let index = 0; index < boxesInput.length; index++) {
+		if (index % GUIDE_BOXES_PER_PAUSE === 0) yield;
 		const boxPath = `$.boxes[${index}]`;
 		const box = boxesInput[index];
 		if (!isPlainObject(box)) {
@@ -1513,6 +1527,7 @@ export function validateLaunchGuide(value: unknown): readonly ValidationIssue[] 
 		typeof value.supportKey === 'string' &&
 		typeof value.key === 'string'
 	) {
+		yield;
 		const expectedKey = computeLaunchGuideKey({
 			supportKey: value.supportKey,
 			mode: guideMode,
@@ -1876,16 +1891,17 @@ function reservationIssue(
 	return null;
 }
 
-function finalizeGuide(input: {
+function* finalizeGuideSteps(input: {
 	readonly supportKey: string;
 	readonly mode: 'geometry' | 'receiver';
 	readonly boxes: readonly LaunchBoxGeometry[];
 	readonly tablesByBox: readonly (readonly LaunchFaceTable[])[];
 	readonly provenance: LaunchGuideProvenance;
 	readonly pilotKey?: string;
-}): ValidationResult<LaunchGuide> {
+}): Generator<void, ValidationResult<LaunchGuide>, void> {
 	const guideBoxes: LaunchGuideBox[] = [];
 	for (let index = 0; index < input.boxes.length; index++) {
+		if (index % GUIDE_BOXES_PER_PAUSE === 0) yield;
 		const geometry = input.boxes[index]!;
 		const derived = deriveLaunchBoxFaces(geometry);
 		if (!derived.ok) return { ok: false, issues: derived.issues };
@@ -1906,6 +1922,7 @@ function finalizeGuide(input: {
 			tables: tables.map((table) => (table.mode === 'uniform' ? UNIFORM_FACE_TABLE : table)),
 		});
 	}
+	yield;
 	const key = computeLaunchGuideKey({
 		supportKey: input.supportKey,
 		mode: input.mode,
@@ -1914,6 +1931,7 @@ function finalizeGuide(input: {
 		boxes: guideBoxes,
 		provenance: input.provenance,
 	});
+	yield;
 	const guide: LaunchGuide = freezeContract({
 		contract: LAUNCH_GUIDE_CONTRACT,
 		key,
@@ -1927,8 +1945,9 @@ function finalizeGuide(input: {
 		boxes: guideBoxes,
 		provenance: input.provenance,
 	});
-	const issues = validateLaunchGuide(guide);
+	const issues = yield* launchGuideValidationSteps(guide);
 	if (issues.length > 0) return { ok: false, issues };
+	yield;
 	registerRuntime(guide);
 	return { ok: true, value: guide };
 }
@@ -1965,19 +1984,28 @@ export function createGeometryLaunchGuide(
 		if (!derived.ok) return { ok: false, issues: derived.issues };
 		tablesByBox.push(derived.value.map(() => UNIFORM_FACE_TABLE));
 	}
-	return finalizeGuide({
-		supportKey: input.supportKey,
-		mode: 'geometry',
-		boxes,
-		tablesByBox,
-		provenance: freezeContract(provenance),
-		...(input.pilotKey !== undefined ? { pilotKey: input.pilotKey } : {}),
-	});
+	return drainSteps(
+		finalizeGuideSteps({
+			supportKey: input.supportKey,
+			mode: 'geometry',
+			boxes,
+			tablesByBox,
+			provenance: freezeContract(provenance),
+			...(input.pilotKey !== undefined ? { pilotKey: input.pilotKey } : {}),
+		}),
+	);
 }
 
 export function createReceiverLaunchGuide(
 	input: ReceiverLaunchGuideInput,
 ): ValidationResult<LaunchGuide> {
+	return drainSteps(receiverLaunchGuideSteps(input));
+}
+
+/** The same fit, paused between boxes. */
+export function* receiverLaunchGuideSteps(
+	input: ReceiverLaunchGuideInput,
+): Generator<void, ValidationResult<LaunchGuide>, void> {
 	const issues: ValidationIssue[] = [];
 	if (!isPlainObject(input))
 		return {
@@ -2029,6 +2057,7 @@ export function createReceiverLaunchGuide(
 		return { ok: false, issues };
 	}
 	for (let boxIndex = 0; boxIndex < boxes.length; boxIndex++) {
+		if (boxIndex % GUIDE_BOXES_PER_PAUSE === 0) yield;
 		const perBox = evidence[boxIndex];
 		if (!Array.isArray(perBox) || perBox.length !== faceCounts[boxIndex]) {
 			issues.push(
@@ -2075,6 +2104,7 @@ export function createReceiverLaunchGuide(
 	if (reservation) return { ok: false, issues: [reservation] };
 	const tablesByBox: LaunchFaceTable[][] = [];
 	for (let boxIndex = 0; boxIndex < boxes.length; boxIndex++) {
+		if (boxIndex % GUIDE_BOXES_PER_PAUSE === 0) yield;
 		const perBox = evidence[boxIndex]!;
 		const tables: LaunchFaceTable[] = [];
 		for (let faceIndex = 0; faceIndex < perBox.length; faceIndex++) {
@@ -2094,7 +2124,7 @@ export function createReceiverLaunchGuide(
 		tablesByBox.push(tables);
 	}
 	if (issues.length > 0) return { ok: false, issues };
-	return finalizeGuide({
+	return yield* finalizeGuideSteps({
 		supportKey: input.supportKey,
 		mode: 'receiver',
 		boxes,
@@ -3308,6 +3338,9 @@ export function createDiscoveryEvidenceCollector(input: {
 		targets: boxes.length,
 		faceCounts: Object.freeze([...faceCounts]),
 		addWave(rootsInput) {
+			return drainSteps(collector.addWaveSteps(rootsInput));
+		},
+		*addWaveSteps(rootsInput) {
 			if (sealed)
 				return { ok: false, reason: 'collector-sealed', message: 'Discovery collector is sealed.' };
 			if (!Array.isArray(rootsInput) || rootsInput.length === 0)
@@ -3332,6 +3365,7 @@ export function createDiscoveryEvidenceCollector(input: {
 			const parsed: ParsedRoot[] = [];
 			let wave = -1;
 			for (let index = 0; index < rootsInput.length; index++) {
+				if (index % GUIDE_ROOTS_PER_PAUSE === 0) yield;
 				const raw = rootsInput[index];
 				const base = `$.roots[${index}]`;
 				if (!isPlainObject(raw))
@@ -3488,6 +3522,7 @@ export function createDiscoveryEvidenceCollector(input: {
 			const quadrantTotals = new Map<string, number>();
 			let waveTotal = 0;
 			for (let index = 0; index < firstHalfCount; index++) {
+				if (index % GUIDE_ROOTS_PER_PAUSE === 0) yield;
 				const root = parsed[index]!;
 				for (const obs of root.observations) {
 					if (!(obs.rankingScalar > 0)) continue;
@@ -3516,6 +3551,7 @@ export function createDiscoveryEvidenceCollector(input: {
 			let accumulatedRoots = 0;
 			let accumulatedWeightSum = 0;
 			for (let index = firstHalfCount; index < count; index++) {
+				if (index % GUIDE_ROOTS_PER_PAUSE === 0) yield;
 				const root = parsed[index]!;
 				if (!root.targetBranch) continue;
 				let scalarSum = 0;
@@ -3561,6 +3597,12 @@ export function createDiscoveryEvidenceCollector(input: {
 						message: 'Accumulated wave feedback weight overflowed.',
 					};
 			}
+			if (sealed || seenWaves.has(wave) || wave <= previousWave)
+				return {
+					ok: false,
+					reason: 'out-of-order-discovery-wave',
+					message: 'The collector changed while this wave was paused.',
+				};
 			for (const [binKey, delta] of weightDeltas) {
 				const bin = binKey % LAUNCH_GUIDE_BIN_COUNT;
 				const faceCombined = Math.floor(binKey / LAUNCH_GUIDE_BIN_COUNT);
