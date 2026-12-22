@@ -7,14 +7,17 @@
  * spectral versus RGB resource/performance measurement on the mirror fixture.
  */
 import { describe, expect, it } from 'vitest';
-import { PerspectiveCamera } from 'three';
+import { BoxGeometry, Mesh, PerspectiveCamera } from 'three';
 import { createTraceHost } from '$lib/render/transport/host';
 import {
 	produceCaustic,
 	type CausticOutcome,
 } from '$lib/render/g4/caustic-producer';
 import {
+	DEFAULT_SPECTRAL_BASIS,
 	DEFAULT_SPECTRAL_PRODUCTION_CONTRACT,
+	DEFAULT_SPECTRAL_SAMPLING,
+	createSpectralReplayIdentity,
 } from '$lib/render/g4/spectral-contract';
 import {
 	classifyProductionReceiverFamily,
@@ -33,7 +36,24 @@ import {
 import type { EyeDispersiveReplayInput } from '$lib/render/g4/eye-transport';
 import { evaluateExactResponse, resolveDiffuseKernel } from '$lib/render/g4/response-eval';
 import { createUReceiverStore, queryUReceiver } from '$lib/render/g4/u-receiver';
-import { projection } from '$lib/render/transport/spectrum';
+import { basis, projection, upsample } from '$lib/render/transport/spectrum';
+import {
+	cauchyRefractiveIndex,
+	compositeGaussLegendre,
+	independentSpectralReference,
+} from '$lib/render/g4/spectral-references';
+import {
+	buildCommonNodeWitness,
+	createUniformEyeQuadrature,
+	validateDispersiveEyeReplayInput,
+} from '$lib/render/g4/spectral-eye-suffix';
+import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
+import type { OpticalSolidDescriptor } from '$lib/render/resources/material-descriptor';
+import { solidMedium } from '$lib/render/optical/solid-medium';
+import { opticalWorld } from '../diffuse/world';
+import { classify, emptyRow, chordChannelWeight, chordSpectralWeight } from '$lib/render/diffuse/exchange';
+import { buildOperator } from '$lib/render/diffuse/operator';
+import { compressGather } from '$lib/render/diffuse/gather';
 import { polygonCentroid } from '$lib/render/g4/chart-geometry';
 import { queryOpticalScene } from '$lib/render/optics/query';
 import { tangentFrame } from '$lib/render/emitters/sampling';
@@ -1100,6 +1120,316 @@ describe('WS8 production explicit-U receiver responses', () => {
 			generationStore.dispose();
 		}
 	});
+});
+
+const CAUCHY_RECIPE: OpticalSolidDescriptor = {
+	transmittance: [0.9, 0.8, 0.7],
+	distance: 1,
+	refraction: { kind: 'cauchy', a: 1.49, b: 0.008 },
+	roughness: 0,
+};
+
+/** Independent unpolarized Fresnel reflectance. */
+function ws8Fresnel(cosI: number, n1: number, n2: number): number {
+	const sinT2 = (n1 / n2) ** 2 * (1 - cosI * cosI);
+	if (sinT2 >= 1) return 1;
+	const cosT = Math.sqrt(1 - sinT2);
+	const rs = (n1 * cosI - n2 * cosT) / (n1 * cosI + n2 * cosT);
+	const rp = (n2 * cosI - n1 * cosT) / (n2 * cosI + n1 * cosT);
+	return (rs * rs + rp * rp) / 2;
+}
+
+/** Independent normal-incidence Cauchy slab transmittance at one wavelength. */
+function cauchySlabTransmission(wavelengthNm: number, thicknessM = 0.4): number {
+	const n = cauchyRefractiveIndex(wavelengthNm, { A: 1.49, B: 8000 });
+	const fresnel = ws8Fresnel(1, 1, n);
+	const filter = upsample(CAUCHY_RECIPE.transmittance, wavelengthNm);
+	return (1 - fresnel) ** 2 * filter ** (thicknessM / CAUCHY_RECIPE.distance);
+}
+
+describe('WS8 wavelength-dependent chord and D1 transport', () => {
+	it('matches an independent Cauchy/Fresnel/Beer reference at monochromatic and dual-lane wavelengths', async () => {
+		const glass = createOpticalSolidMaterial(CAUCHY_RECIPE);
+		(glass as { uuid: string }).uuid = 'ws8-cauchy-glass';
+		const slab = new Mesh(new BoxGeometry(0.4, 2, 2), glass);
+		slab.uuid = 'ws8-cauchy-slab';
+		const world = opticalWorld([slab]);
+		await world.install();
+		const query = {
+			kind: 'incident' as const,
+			ray: {
+				origin: [-2, 0.73, 0.41] as [number, number, number],
+				direction: [1, 0, 0] as [number, number, number],
+				mip: 0 as const,
+				blockBackfaces: true,
+			},
+			dielectrics: 'chord' as const,
+		};
+		const rgb = queryOpticalScene(world.scene, query);
+		if (rgb.status !== 'incident') throw new Error('expected RGB chord incident');
+		expect(rgb.dielectric?.spectral).toBeUndefined();
+		for (const wavelengthNm of [430, 550, 680]) {
+			const mono = queryOpticalScene(world.scene, {
+				...query,
+				spectral: { kind: 'monochromatic', wavelengthNm },
+			});
+			if (mono.status !== 'incident') throw new Error('expected monochromatic chord incident');
+			const expected = cauchySlabTransmission(wavelengthNm);
+			expect(mono.transmission[0]).toBeCloseTo(expected, 7);
+			expect(mono.transmission[1]).toBeCloseTo(expected, 7);
+			expect(mono.transmission[2]).toBeCloseTo(expected, 7);
+			expect(mono.dielectric?.spectral).toMatchObject({
+				kind: 'monochromatic',
+				wavelengthNm,
+			});
+			if (mono.dielectric?.spectral?.kind === 'monochromatic') {
+				expect(mono.dielectric.spectral.transmission).toBeCloseTo(expected, 7);
+			}
+		}
+		const dual = queryOpticalScene(world.scene, {
+			...query,
+			spectral: { kind: 'dual-lane' },
+		});
+		if (dual.status !== 'incident') throw new Error('expected dual-lane chord incident');
+		const info = dual.dielectric?.spectral;
+		if (!info || info.kind !== 'dual-lane') throw new Error('expected dual-lane spectral info');
+		expect(info.quadrature).toBe('composite-gauss-legendre-8x5');
+		expect(info.nodeCount).toBe(40);
+		expect(info.nodeWavelengthsNm).toHaveLength(40);
+		for (let i = 0; i < info.nodeCount; i++) {
+			const wavelengthNm = info.nodeWavelengthsNm[i]!;
+			expect(info.nodeTransmissions[i]!).toBeCloseTo(cauchySlabTransmission(wavelengthNm), 6);
+		}
+		// Independent composite Gauss–Legendre diagonal dual-lane reference.
+		for (let k = 0; k < 3; k++) {
+			const numerator = compositeGaussLegendre(
+				(wavelengthNm) =>
+					basis(wavelengthNm)[k]! * projection(wavelengthNm)[k]! * cauchySlabTransmission(wavelengthNm),
+				{ maxPanelNm: 0.25 },
+			);
+			const norm = compositeGaussLegendre(
+				(wavelengthNm) => basis(wavelengthNm)[k]! * projection(wavelengthNm)[k]!,
+				{ maxPanelNm: 0.25 },
+			);
+			const expectedLane = numerator / norm;
+			expect(Math.abs(info.laneWeights[k]! / expectedLane - 1)).toBeLessThan(1e-5);
+			expect(info.laneWeights[k]!).toBeGreaterThan(0);
+		}
+		const power = independentSpectralReference(cauchySlabTransmission, { maxPanelNm: 0.25 });
+		expect(info.scalarTransmission).toBeCloseTo(power.radiometricPower / 400, 5);
+		// Normal dispersion orders transmission: shorter wavelength has higher
+		// refractive index and Fresnel loss (and more blue absorption).
+		expect(cauchySlabTransmission(430)).toBeLessThan(cauchySlabTransmission(680));
+		expect(info.nodeTransmissions[0]!).toBeLessThan(info.nodeTransmissions[info.nodeCount - 1]!);
+	});
+
+	it('retains dual-lane chord weights and builds spectral operator and gather weights', async () => {
+		const glass = createOpticalSolidMaterial(CAUCHY_RECIPE);
+		(glass as { uuid: string }).uuid = 'ws8-d1-cauchy-glass';
+		const slab = new Mesh(new BoxGeometry(0.4, 2, 2), glass);
+		slab.uuid = 'ws8-d1-cauchy-slab';
+		const world = opticalWorld([slab]);
+		await world.install();
+		const result = queryOpticalScene(world.scene, {
+			kind: 'incident',
+			ray: {
+				origin: [-2, 0.73, 0.41],
+				direction: [1, 0, 0],
+				mip: 0,
+				blockBackfaces: true,
+			},
+			dielectrics: 'chord',
+			spectral: { kind: 'dual-lane' },
+		});
+		if (result.status !== 'incident') throw new Error('expected dual-lane chord incident');
+		const classified = classify(
+			{
+				patches: [],
+				occurrences: new Map(),
+				index: new Map(),
+				contacts: new Map(),
+				h: 0.5,
+			} as unknown as Parameters<typeof classify>[0],
+			result,
+		);
+		expect(classified.chord).toBe(true);
+		expect(classified.target).toBeLessThan(0);
+		expect(classified.spectral).toEqual([0, 0, 0]);
+		const spectral = result.dielectric?.spectral;
+		if (!spectral || spectral.kind !== 'dual-lane') throw new Error('expected dual-lane spectral info');
+		const row = emptyRow('ws8-row');
+		row.cast = 1;
+		row.stored = 1;
+		row.accepted = 1;
+		row.target = Int32Array.from([0]);
+		row.distance = Float32Array.from([2.4]);
+		row.origin = Float32Array.from([-2, 0.73, 0.41]);
+		row.direction = Float32Array.from([1, 0, 0]);
+		row.transmission = Float32Array.from(result.transmission);
+		row.chord = Uint8Array.from([1]);
+		row.chordSpectral = Float32Array.from(spectral.laneWeights);
+		row.spectralChord = Uint8Array.from([1]);
+		row.weight = Float32Array.from([1]);
+		const set = { patches: [{ area: 1, key: 'p' }], occurrences: new Map(), index: new Map(), contacts: new Map(), h: 0.5 } as unknown as Parameters<typeof buildOperator>[0];
+		const rgbOperator = buildOperator(set, [row], 1, 'clamp');
+		const spectralOperator = buildOperator(set, [row], 2, 'clamp', undefined, 'spectral');
+		expect(rgbOperator.valueRgb).toBeDefined();
+		expect(spectralOperator.valueRgb).toBeDefined();
+		for (let c = 0; c < 3; c++) {
+			expect(chordSpectralWeight(row, 0, c as 0 | 1 | 2)).toBeCloseTo(spectral.laneWeights[c]!, 6);
+			expect(chordChannelWeight(row, 0, c as 0 | 1 | 2)).toBeCloseTo(result.transmission[c]!, 6);
+			expect(spectralOperator.valueRgb![c]!).toBeCloseTo(spectral.laneWeights[c]!, 6);
+			expect(rgbOperator.valueRgb![c]!).toBeCloseTo(result.transmission[c]!, 6);
+			expect(spectralOperator.rowSumRgb![c]!).toBeGreaterThan(0);
+		}
+		const rgbGather = compressGather([row]);
+		const spectralGather = compressGather([row], undefined, 'spectral');
+		for (let c = 0; c < 3; c++) {
+			expect(spectralGather.weightRgb![c]!).toBeCloseTo(spectral.laneWeights[c]!, 6);
+			expect(rgbGather.weightRgb![c]!).toBeCloseTo(result.transmission[c]!, 6);
+		}
+	});
+});
+
+describe('WS8 dispersive admission, replay identity and medium invalidation', () => {
+	it('admits a qualified Cauchy caster, validates explicit replay, and replays/invalidates on gain and medium edits', async () => {
+		const fixture = await settled({ dielectric: true, dielectricRecipe: CAUCHY_RECIPE });
+		const quadrature = createUniformEyeQuadrature(32, 'ws8-production-replay');
+		const witness = buildCommonNodeWitness(
+			quadrature,
+			() => 1,
+			(wavelengthNm) => upsample([0.8, 0.85, 0.9], wavelengthNm),
+		);
+		const replay = {
+			quadrature,
+			incoming: witness.incoming,
+			suffix: witness.suffix,
+		};
+		expect(validateDispersiveEyeReplayInput(replay)).toEqual([]);
+		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });
+		const store = createCausticRelightableStore(capacity);
+		const budget = { ...SMALL, maxLeaves: 512, relightTopK: 4 };
+		const run = async (id: number, replayInput = replay) =>
+			produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				id,
+				fixture.epoch(),
+				{ ...fixture.causticJob(budget), spectral: 'spectral-first', dispersiveReplay: replayInput },
+				() => false,
+				{ capacity, relightable: store },
+			);
+		const first = requirePublished(await run(2));
+		const admission = first.report.casterAdmission.find((entry) => entry.kind === 'dielectric');
+		expect(admission).toMatchObject({ admitted: true, kind: 'dielectric' });
+		expect(first.report.labels).toEqual(
+			expect.arrayContaining(['dielectric-caster-active', 'dispersive-replay-admitted']),
+		);
+		expect(first.report.labels).not.toContain('dispersive-caster-ws1-admission-unavailable');
+		expect(first.report.labels).not.toContain('dispersive-replay-invalid');
+		expect(first.report.dispersiveReplay).toMatchObject({
+			required: true,
+			admitted: true,
+			reason: null,
+			quadratureId: quadrature.quadratureId,
+			replayManifestKey: quadrature.replayManifestKey,
+			nodeCount: 32,
+		});
+		expect(first.report.dispersiveReplay.identityKey).toBeTruthy();
+		expect(first.report.dispersiveReplay.dielectricKey).toBeTruthy();
+		expect(first.report.dispersiveReplay.casterKey).toBeTruthy();
+		expect(first.candidate.dispersiveReplay).toEqual(replay);
+		const expectedIdentity = createSpectralReplayIdentity({
+			basis: DEFAULT_SPECTRAL_BASIS,
+			sampling: DEFAULT_SPECTRAL_SAMPLING,
+			quadratureId: quadrature.quadratureId,
+			replayManifestKey: quadrature.replayManifestKey,
+			nodeCount: quadrature.nodes.length,
+			materialGeneration: `${first.report.dispersiveReplay.dielectricKey}|${first.report.dispersiveReplay.casterKey}`,
+			geometryKey: first.report.lifecycle.receiverGeometryKey ?? undefined,
+		});
+		expect(first.report.dispersiveReplay.identityKey).toBe(expectedIdentity.key);
+		const reflectance = new Map(
+			first.reflectance.map(([id, entry]) => [id, { rho: [entry.rho[0], entry.rho[1], entry.rho[2]] as [number, number, number] }]),
+		);
+		const built = buildCausticPublication(
+			{
+				readback: first.candidate.readback,
+				field: first.candidate.field,
+				mesh: first.candidate.mesh,
+				bindings: first.candidate.bindings,
+				dispersiveReplay: replay,
+				spectralFirst: true,
+			},
+			{
+				surface: 'stage',
+				viewKey: 'ws8-dispersive',
+				width: 64,
+				height: 48,
+				sceneRevision: 'ws8-dispersive-rev',
+				dependencies: {
+					lensPresent: true,
+					roughness: first.maxCasterRoughness,
+					sizeM: first.report.cellSizeM ?? 0.25,
+					spectrumKey: first.sourcesKey,
+					...(first.casterKey ? { casterKey: first.casterKey } : {}),
+				},
+				expected: first.identity,
+				reflectance,
+				spectralFirst: true,
+			},
+		);
+		expect(built.ok).toBe(true);
+		if (built.ok) {
+			expect(built.publication.trace.dispersiveReplay).toEqual(replay);
+			const runtime = buildCausticTraceRuntime(structuredClone(built.publication.trace));
+			expect(runtime.dispersiveReplay).toEqual(replay);
+		}
+		// Gain edit: same dielectric/caster/replay identity reuses retained transport.
+		const light = fixture.sources.lights.find((candidate) => candidate.kind === 'distant');
+		if (!light || light.kind !== 'distant') throw new Error('missing distant source');
+		(light as unknown as { irradiance: [number, number, number] }).irradiance = [
+			light.irradiance[0] * 2,
+			light.irradiance[1] * 2,
+			light.irradiance[2] * 2,
+		];
+		(fixture.sources as unknown as { key: string }).key = 'edited-gain-cauchy';
+		expect((await fixture.host.run(3, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+		const second = requirePublished(await run(4));
+		expect(second.report.lifecycle.relight.mode).toBe('recombined');
+		expect(second.report.lifecycle.relight.forwardSkipped).toBe(true);
+		expect(second.report.labels).toContain('relight-reused');
+		expect(second.report.dispersiveReplay.identityKey).toBe(first.report.dispersiveReplay.identityKey);
+		// Medium edit: dielectric and caster keys change, retained transport replays.
+		const glassBlock = fixture.glassBlock;
+		if (!glassBlock) throw new Error('missing dielectric block');
+		const changedRecipe: OpticalSolidDescriptor = {
+			...CAUCHY_RECIPE,
+			refraction: { kind: 'cauchy', a: 1.56, b: 0.012 },
+		};
+		(glassBlock.material as { userData: Record<string, unknown> }).userData.biskiqOpticalSolid =
+			solidMedium(changedRecipe);
+		await fixture.world.install();
+		fixture.host.installed(fixture.world.take());
+		expect((await fixture.host.run(5, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+		const third = requirePublished(await run(6));
+		expect(third.report.lifecycle.relight.mode).toBe('traced');
+		expect(third.report.lifecycle.relight.forwardSkipped).toBe(false);
+		expect(third.report.labels).toContain('relight-replay');
+		expect(third.report.dispersiveReplay.identityKey).not.toBe(first.report.dispersiveReplay.identityKey);
+		expect(third.report.dispersiveReplay.dielectricKey).not.toBe(first.report.dispersiveReplay.dielectricKey);
+		expect(third.report.dispersiveReplay.casterKey).not.toBe(first.report.dispersiveReplay.casterKey);
+		// Explicit invalid replay fails closed without publishing.
+		const invalid = await run(7, {
+			...replay,
+			incoming: { ...witness.incoming, nodes: witness.incoming.nodes.slice(0, 4) },
+		} as unknown as EyeDispersiveReplayInput);
+		expect(invalid.status).toBe('withheld');
+		if (invalid.status === 'withheld') {
+			expect(invalid.reason).toBe('dispersive-replay-invalid');
+			expect(invalid.report.labels).toContain('dispersive-replay-invalid');
+		}
+	}, 180000);
 });
 
 describe('WS8 dispersive replay publication hook', () => {

@@ -127,6 +127,8 @@ export type State = {
 	shadows: Map<string, ShadowRow[]>;
 	receivers: Map<string, ReceiverState>;
 	operator: Operator;
+	/** WS8 chord reduction the retained operator was built with. */
+	operatorChordMode?: 'rgb' | 'spectral';
 	mediumKey?: string;
 	/** WS1b dielectric medium/caster revision key this state was built for. */
 	dielectricKey?: string;

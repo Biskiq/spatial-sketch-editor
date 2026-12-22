@@ -315,6 +315,7 @@ function castShared(
 		row.distance[k] = 0;
 		row.weight[k] = 0;
 		row.chord[k] = 0;
+		row.spectralChord[k] = 0;
 		return;
 	}
 	const frameWorld = frameOf(scene.occurrences.get(framePath)!);
@@ -342,6 +343,15 @@ function castShared(
 		row.direction.set(direction, base);
 		row.transmission.set(hit.transmission, base);
 		row.chord[k] = hit.chord ? 1 : 0;
+		if (hit.chord && hit.spectral) {
+			row.chordSpectral.set(hit.spectral, base);
+			row.spectralChord[k] = 1;
+		} else {
+			row.chordSpectral[base] = 0;
+			row.chordSpectral[base + 1] = 0;
+			row.chordSpectral[base + 2] = 0;
+			row.spectralChord[k] = 0;
+		}
 		row.weight[k] = 1;
 		return;
 	}
@@ -353,6 +363,10 @@ function castShared(
 	row.transmission[base + 1] = 0;
 	row.transmission[base + 2] = 0;
 	row.chord[k] = 0;
+	row.chordSpectral[base] = 0;
+	row.chordSpectral[base + 1] = 0;
+	row.chordSpectral[base + 2] = 0;
+	row.spectralChord[k] = 0;
 	row.weight[k] = 1;
 	countHit(work, targetLocal);
 	stats.skippedInternal++;

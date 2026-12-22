@@ -341,6 +341,8 @@ export class DiffuseEngine {
 				row.direction,
 				row.transmission,
 				row.chord,
+				row.chordSpectral,
+				row.spectralChord,
 				row.weight,
 			])
 				out.add(a.buffer);
@@ -609,10 +611,14 @@ export class DiffuseEngine {
 		await lap('refine');
 
 		const mediumKey = JSON.stringify(fog ?? []);
+		const chordMode = request.caustic?.signedSpectral === true ? 'spectral' : 'rgb';
 		const operator =
-			!exchangeChanged && previous && previous.mediumKey === mediumKey
+			!exchangeChanged &&
+			previous &&
+			previous.mediumKey === mediumKey &&
+			(previous.operatorChordMode ?? 'rgb') === chordMode
 				? previous.operator
-				: buildOperator(set, rows, ++this.#generation, o.projection, fog);
+				: buildOperator(set, rows, ++this.#generation, o.projection, fog, chordMode);
 		work.operatorRebuilt = operator !== previous?.operator;
 		// D2: the hierarchy is a function of the frozen operator's measured links.
 		// A new operator generation invalidates it; a repaint does not.
@@ -778,6 +784,7 @@ export class DiffuseEngine {
 		const W = compressGather(
 			gathered.map((g) => g.row),
 			fog,
+			chordMode,
 		);
 		const gatherLiveFailure = causticResolution?.inject
 			? causticLiveFailure(request.caustic)
@@ -946,6 +953,7 @@ export class DiffuseEngine {
 			shadows,
 			receivers: receiverStates,
 			operator,
+			operatorChordMode: chordMode,
 			x: solution.x,
 			display,
 			hierarchy,

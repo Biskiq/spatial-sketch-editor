@@ -74,6 +74,12 @@ export type RelightTransportContext = {
 	readonly shadingDigest: string;
 	readonly fogDigest: string;
 	readonly skyWeatherDigest: string;
+	/** WS8: digest of the scene dielectric signature (medium/IOR/absorption/roughness/admission). */
+	readonly dielectricDigest: string;
+	/** WS8: digest of per-caster admission records (caster revision, materials, admission). */
+	readonly casterDigest: string;
+	/** WS8: digest of the spectral replay identity, when an explicit replay payload is admitted. */
+	readonly replayDigest: string;
 	readonly replicates: number;
 	readonly rootsPerReplicate: number;
 	readonly maxBounces: number;
@@ -379,6 +385,11 @@ export function buildRelightTransportContext(input: {
 	readonly geometryKey: string;
 	readonly route: CausticRoute;
 	readonly spectralKey?: string;
+	/** WS8 dielectric and caster invalidation keys from the admitted scene. */
+	readonly dielectricKey?: string;
+	readonly casterKey?: string;
+	/** WS8 spectral replay identity key, when an explicit replay payload is admitted. */
+	readonly replayKey?: string;
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
 	readonly fog?: unknown;
 	readonly sky?: DiffuseSources['sky'];
@@ -413,8 +424,14 @@ export function buildRelightTransportContext(input: {
 	// reuse a settled retained entry instead of retracing. A request above the
 	// retained roots misses with `insufficient-retained-roots` and replays.
 	const spectralKey = input.spectralKey ?? 'rgb-linear-rec709';
+	const dielectricDigest = digestString(input.dielectricKey ?? '');
+	const casterDigest = digestString(input.casterKey ?? '');
+	const replayDigest = digestString(input.replayKey ?? '');
+	// v4 adds WS8 medium/caster/replay identity: a dielectric medium edit or a
+	// caster revision/material change invalidates retained forward fields and
+	// forces a traced replay instead of recombining stale moments.
 	const transportKey = JSON.stringify([
-		'g4-relightable-transport/v3',
+		'g4-relightable-transport/v4',
 		input.epochKey,
 		input.geometryKey,
 		input.route,
@@ -422,6 +439,9 @@ export function buildRelightTransportContext(input: {
 		shadingDigest,
 		fogDigest,
 		skyWeatherDigest,
+		dielectricDigest,
+		casterDigest,
+		replayDigest,
 		input.replicates,
 		input.maxBounces,
 		input.topK,
@@ -437,6 +457,9 @@ export function buildRelightTransportContext(input: {
 		shadingDigest,
 		fogDigest,
 		skyWeatherDigest,
+		dielectricDigest,
+		casterDigest,
+		replayDigest,
 		replicates: input.replicates,
 		rootsPerReplicate: input.rootsPerReplicate,
 		maxBounces: input.maxBounces,

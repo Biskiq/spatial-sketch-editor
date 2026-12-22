@@ -7,6 +7,13 @@ import type { OpticalScene } from './scene';
 import { dielectricFresnel, sheetTransmissionLinear } from '../optical/sheet-optics';
 import { mediumIndex, type SolidMedium } from '../optical/solid-medium';
 import {
+	LAMBDA_MAX_NM,
+	LAMBDA_MIN_NM,
+	basis,
+	projection,
+	upsample,
+} from '../transport/spectrum';
+import {
 	uncertainty,
 	type DielectricPolicy,
 	type DielectricQueryInfo,
@@ -264,6 +271,94 @@ function absorbMedium(
 	}
 }
 
+/** Composite 8-point Gauss–Legendre nodes over the pinned basis knots. */
+const CHORD_SPECTRAL_PANELS = [380, 480, 510, 570, 600, 780] as const;
+const GL8_NODES = [
+	-0.9602898564975363, -0.7966664774136267, -0.525532409916329, -0.1834346424956498,
+	0.1834346424956498, 0.525532409916329, 0.7966664774136267, 0.9602898564975363,
+] as const;
+const GL8_WEIGHTS = [
+	0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362,
+	0.362683783378362, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763,
+] as const;
+const CHORD_SPECTRAL_NODES: readonly { wavelengthNm: number; weightNm: number }[] = (() => {
+	const out: { wavelengthNm: number; weightNm: number }[] = [];
+	for (let i = 0; i < CHORD_SPECTRAL_PANELS.length - 1; i++) {
+		const left = CHORD_SPECTRAL_PANELS[i]!;
+		const right = CHORD_SPECTRAL_PANELS[i + 1]!;
+		const center = 0.5 * (left + right);
+		const half = 0.5 * (right - left);
+		for (let j = 0; j < GL8_NODES.length; j++) {
+			out.push({
+				wavelengthNm: center + half * GL8_NODES[j]!,
+				weightNm: half * GL8_WEIGHTS[j]!,
+			});
+		}
+	}
+	return out;
+})();
+const CHORD_SPECTRAL_NORM: Vec3 = (() => {
+	const norm: [number, number, number] = [0, 0, 0];
+	for (const node of CHORD_SPECTRAL_NODES) {
+		const b = basis(node.wavelengthNm);
+		const w = projection(node.wavelengthNm);
+		for (let k = 0; k < 3; k++) norm[k]! += node.weightNm * b[k]! * w[k]!;
+	}
+	return norm;
+})();
+
+type ChordModel = {
+	readonly index: (medium: SolidMedium) => number;
+	readonly absorb: (
+		transmission: [number, number, number],
+		medium: SolidMedium | undefined,
+		length: number,
+	) => void;
+	readonly sheet: (
+		hit: OpticalHit,
+		direction: Vector3,
+	) => readonly [number, number, number];
+	readonly extinction: (
+		transmission: [number, number, number],
+		extinction: Vec3,
+		distance: number,
+	) => [number, number, number];
+};
+
+const RGB_CHORD_MODEL: ChordModel = {
+	index: (medium) => mediumIndex(medium),
+	absorb: absorbMedium,
+	sheet: sheetAttenuation,
+	extinction: (transmission, extinction, distance) =>
+		transmission.map(
+			(value, k) => value * (extinction[k] === 0 ? 1 : Math.exp(-extinction[k]! * distance)),
+		) as [number, number, number],
+};
+
+function spectralChordModel(wavelengthNm: number): ChordModel {
+	const lambdaUm = wavelengthNm / 1000;
+	return {
+		index: (medium) => mediumIndex(medium, lambdaUm),
+		absorb: (transmission, medium, length) => {
+			if (!medium || !(length > 0)) return;
+			const t = upsample(medium.transmittance, wavelengthNm);
+			const factor = t >= 1 ? 1 : t <= 0 ? 0 : Math.pow(t, length / medium.distance);
+			transmission[0] *= factor;
+			transmission[1] *= factor;
+			transmission[2] *= factor;
+		},
+		sheet: (hit, direction) => {
+			const value = upsample(sheetAttenuation(hit, direction), wavelengthNm);
+			return [value, value, value];
+		},
+		extinction: (transmission, extinction, distance) => {
+			const sigma = upsample(extinction, wavelengthNm);
+			const factor = sigma === 0 ? 1 : Math.exp(-sigma * distance);
+			return [transmission[0] * factor, transmission[1] * factor, transmission[2] * factor];
+		},
+	};
+}
+
 type ChordFrame = {
 	path: string;
 	medium: SolidMedium;
@@ -323,6 +418,325 @@ function refractedSegmentLength(
 	return Math.abs(delta.dot(n)) / cos;
 }
 
+type PreparedRay = { readonly ray: Ray; readonly near: number; readonly far: number };
+
+function traceChordModel(
+	query: Extract<Query, { kind: 'incident' | 'segment' }>,
+	prepared: PreparedRay,
+	candidates: readonly Candidate[],
+	work: QueryWork,
+	model: ChordModel,
+): Extract<QueryResult, { status: 'incident' | 'segment' }> | { status: 'uncertain'; reason: string; work: QueryWork } {
+	const { ray, near, far } = prepared;
+	const extinction = query.extinction ?? ZERO;
+	const transmission: [number, number, number] = [1, 1, 1];
+	let terminal: OpticalHit | null = null;
+	let cursor = 0;
+	const stack: ChordFrame[] = [];
+	let directionInMedium = ray.direction.clone();
+	let lastDistance = near;
+	let crossings = 0;
+	const media: string[] = [];
+	let tir = false;
+	let g4Owned = false;
+	let g4Caster: string | null = null;
+	const info = (): DielectricQueryInfo | undefined =>
+		crossings === 0 && !g4Owned
+			? undefined
+			: {
+					policy: 'chord',
+					crossings,
+					media,
+					g4Owned,
+					caster: g4Caster,
+					tir,
+				};
+	const fail = (reason: string) => ({ status: 'uncertain' as const, reason, work });
+	while (cursor < candidates.length) {
+		const distance = candidates[cursor]!.distance;
+		const coincident: OpticalHit[] = [];
+		while (
+			cursor < candidates.length &&
+			candidates[cursor]!.distance <= distance + tolerance(distance)
+		) {
+			const candidate = candidates[cursor++]!;
+			if ('reason' in candidate) return fail(candidate.reason);
+			coincident.push(candidate);
+		}
+		coincident.sort(order);
+		const first = coincident[0]!;
+		if (first.mediumInterface.kind === 'opaque') {
+			terminal = first;
+			const top = stack[stack.length - 1];
+			if (top) {
+				const length = refractedSegmentLength(
+					top.position,
+					top.direction,
+					first.position,
+					first.normal,
+				);
+				model.absorb(
+					transmission,
+					top.medium,
+					Number.isFinite(length) ? Math.max(0, length) : Math.max(0, first.distance - lastDistance),
+				);
+			}
+			break;
+		}
+		const dielectricHits = coincident.filter((hit) => hit.mediumInterface.kind === 'dielectric');
+		if (dielectricHits.length) {
+			if (coincident.some((hit) => hit.mediumInterface.kind === 'thin-sheet'))
+				return fail('ambiguous-coincident-dielectric');
+			const faces = new Map<string, OpticalHit>();
+			for (const hit of dielectricHits) {
+				const prior = faces.get(hit.instancePath);
+				if (prior) {
+					if (!sameSheetFace(prior, hit)) return fail('ambiguous-coincident-dielectric');
+					continue;
+				}
+				faces.set(hit.instancePath, hit);
+			}
+			const ordered = orderCoincidentDielectricHits(
+				[...faces.values()],
+				stack.map((frame) => frame.path),
+			);
+			for (const hit of ordered) {
+				const medium = dielectricMedium(hit)!;
+				if (!validMedium(medium)) return fail('chord-invalid-medium');
+				if (hit.side === 'front') {
+					const currentTop = stack[stack.length - 1];
+					if (currentTop) {
+						const length = refractedSegmentLength(
+							currentTop.position,
+							currentTop.direction,
+							hit.position,
+							hit.normal,
+						);
+						model.absorb(
+							transmission,
+							currentTop.medium,
+							Number.isFinite(length) ? Math.max(0, length) : Math.max(0, distance - lastDistance),
+						);
+					}
+					const n1 = currentTop ? model.index(currentTop.medium) : 1;
+					const n2 = model.index(medium);
+					const nNorm = incidentNormal(directionInMedium, hit.normal);
+					const cosine = Math.min(1, Math.max(0, -directionInMedium.dot(nNorm)));
+					const reflectance = dielectricFresnel(cosine, n1, n2);
+					if (!Number.isFinite(reflectance)) return fail('chord-invalid-fresnel');
+					const factor = 1 - reflectance;
+					if (factor <= 0) tir = true;
+					for (let k = 0; k < 3; k++) transmission[k]! *= Math.max(0, factor);
+					const incoming = stack.length ? currentTop!.direction : directionInMedium;
+					const refracted = refractDirection(incoming, nNorm, n1, n2);
+					const insideDirection = refracted ?? incoming.clone();
+					stack.push({
+						path: hit.instancePath,
+						medium,
+						direction: insideDirection,
+						position: new Vector3().fromArray(hit.position),
+					});
+					directionInMedium = insideDirection;
+					crossings++;
+					media.push(`${hit.instancePath}#${medium.key}`);
+				} else {
+					const top = stack[stack.length - 1];
+					if (!top || top.path !== hit.instancePath) return fail('chord-stack-mismatch');
+					const length = refractedSegmentLength(
+						top.position,
+						top.direction,
+						hit.position,
+						hit.normal,
+					);
+					model.absorb(
+						transmission,
+						top.medium,
+						Number.isFinite(length) ? Math.max(0, length) : Math.max(0, distance - lastDistance),
+					);
+					const outer = stack[stack.length - 2]?.medium;
+					const n1 = model.index(top.medium);
+					const n2 = outer ? model.index(outer) : 1;
+					const nNorm = incidentNormal(top.direction, hit.normal);
+					const cosine = Math.min(1, Math.max(0, -top.direction.dot(nNorm)));
+					const reflectance = dielectricFresnel(cosine, n1, n2);
+					if (!Number.isFinite(reflectance)) return fail('chord-invalid-fresnel');
+					const factor = 1 - reflectance;
+					if (factor <= 0) tir = true;
+					for (let k = 0; k < 3; k++) transmission[k]! *= Math.max(0, factor);
+					const refractedOut = refractDirection(top.direction, nNorm, n1, n2);
+					stack.pop();
+					const outerFrame = stack[stack.length - 1];
+					const outgoing = refractedOut ?? top.direction.clone();
+					if (outerFrame) {
+						outerFrame.position.copy(new Vector3().fromArray(hit.position));
+						outerFrame.direction.copy(outgoing);
+					}
+					directionInMedium = outgoing;
+					crossings++;
+				}
+			}
+			lastDistance = distance;
+			continue;
+		}
+		const seen = new Map<string, OpticalHit>();
+		for (const hit of coincident) {
+			if (hit.mediumInterface.kind !== 'thin-sheet') continue;
+			const key = JSON.stringify([hit.instancePath, hit.materialId]);
+			const previous = seen.get(key);
+			if (previous) {
+				if (!sameSheetFace(previous, hit)) return fail('ambiguous-coincident-sheet');
+				continue;
+			}
+			seen.set(key, hit);
+			if ((hit.mediumInterface.roughness ?? 0) > 0) {
+				return {
+					status: query.kind,
+					confidence: 'qualified',
+					termination: 'surface',
+					hit,
+					transmission: ZERO,
+					dielectric: {
+						policy: 'chord',
+						crossings: 1,
+						media: [`${hit.instancePath}#rough-sheet:${hit.mediumInterface.roughness}`],
+						g4Owned: true,
+						caster: casterRevision(hit),
+						tir: false,
+					},
+					work,
+				};
+			}
+			const attenuation = model.sheet(hit, ray.direction);
+			for (let k = 0; k < 3; k++) transmission[k]! *= attenuation[k]!;
+		}
+	}
+	const distance = terminal ? terminal.distance : far;
+	if (terminal) {
+		// Absorption was already applied when the opaque terminal was reached.
+	} else if (stack.length) {
+		if (!Number.isFinite(far)) return fail('chord-unclosed-medium');
+		const top = stack[stack.length - 1]!;
+		const end = prepared.ray.origin.clone().addScaledVector(ray.direction, far);
+		const projected = Math.abs(end.clone().sub(top.position).dot(top.direction));
+		model.absorb(
+			transmission,
+			top.medium,
+			Number.isFinite(projected) ? Math.max(0, projected) : Math.max(0, far - lastDistance),
+		);
+	}
+	if (!Number.isFinite(distance) && extinction.some((value) => value > 0))
+		return fail('unbounded-homogeneous-medium');
+	const attenuated = model.extinction(transmission, extinction, Math.max(0, distance - near));
+	const finalTransmission = terminal && query.kind === 'segment' ? ZERO : attenuated;
+	const dielectric = info();
+	return {
+		status: query.kind,
+		confidence: 'qualified',
+		termination: terminal
+			? 'surface'
+			: query.kind === 'segment' || Number.isFinite(far)
+				? 'endpoint'
+				: 'environment',
+		hit: terminal,
+		transmission: finalTransmission,
+		...(dielectric ? { dielectric } : {}),
+		work,
+	};
+}
+
+function resolveSpectralChord(
+	query: Extract<Query, { kind: 'incident' | 'segment' }>,
+	prepared: PreparedRay,
+	candidates: readonly Candidate[],
+	work: QueryWork,
+): QueryResult | null {
+	const requested = query.spectral;
+	if (!requested || query.dielectrics !== 'chord') return null;
+	if (requested.kind === 'monochromatic') {
+		if (
+			!Number.isFinite(requested.wavelengthNm) ||
+			requested.wavelengthNm < LAMBDA_MIN_NM ||
+			requested.wavelengthNm > LAMBDA_MAX_NM
+		)
+			return uncertainty('invalid-spectral-wavelength', work);
+		const traced = traceChordModel(
+			query,
+			prepared,
+			candidates,
+			work,
+			spectralChordModel(requested.wavelengthNm),
+		);
+		if (traced.status === 'uncertain') return traced;
+		const value = traced.transmission[0]!;
+		return {
+			...traced,
+			transmission: [value, value, value],
+			...(traced.dielectric
+				? {
+						dielectric: {
+							...traced.dielectric,
+							spectral: {
+								kind: 'monochromatic' as const,
+								wavelengthNm: requested.wavelengthNm,
+								transmission: value,
+							},
+						},
+					}
+				: {}),
+		};
+	}
+	const ordinary = traceChordModel(query, prepared, candidates, work, RGB_CHORD_MODEL);
+	if (ordinary.status === 'uncertain') return ordinary;
+	const ordinaryInfo = ordinary.dielectric;
+	if (!ordinaryInfo || ordinaryInfo.policy !== 'chord') return ordinary;
+	let nodeTransmissions: number[];
+	if (ordinaryInfo.g4Owned) {
+		nodeTransmissions = CHORD_SPECTRAL_NODES.map(() => 0);
+	} else {
+		nodeTransmissions = [];
+		for (const node of CHORD_SPECTRAL_NODES) {
+			const traced = traceChordModel(
+				query,
+				prepared,
+				candidates,
+				work,
+				spectralChordModel(node.wavelengthNm),
+			);
+			if (traced.status === 'uncertain') return traced;
+			nodeTransmissions.push(traced.transmission[0]!);
+		}
+	}
+	const laneWeights: [number, number, number] = [0, 0, 0];
+	let scalar = 0;
+	for (let i = 0; i < CHORD_SPECTRAL_NODES.length; i++) {
+		const node = CHORD_SPECTRAL_NODES[i]!;
+		const t = nodeTransmissions[i]!;
+		const b = basis(node.wavelengthNm);
+		const w = projection(node.wavelengthNm);
+		scalar += node.weightNm * t;
+		for (let k = 0; k < 3; k++) laneWeights[k]! += node.weightNm * b[k]! * w[k]! * t;
+	}
+	for (let k = 0; k < 3; k++) {
+		const norm = CHORD_SPECTRAL_NORM[k]!;
+		laneWeights[k] = norm > 0 ? laneWeights[k]! / norm : 0;
+	}
+	return {
+		...ordinary,
+		dielectric: {
+			...ordinaryInfo,
+			spectral: {
+				kind: 'dual-lane',
+				quadrature: 'composite-gauss-legendre-8x5',
+				nodeCount: CHORD_SPECTRAL_NODES.length,
+				nodeWavelengthsNm: CHORD_SPECTRAL_NODES.map((node) => node.wavelengthNm),
+				nodeTransmissions,
+				laneWeights,
+				scalarTransmission: scalar / (LAMBDA_MAX_NM - LAMBDA_MIN_NM),
+			},
+		},
+	};
+}
+
 export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResult {
 	const work: QueryWork = { tlasNodes: 0, occurrences: 0, blasNodes: 0, triangles: 0 };
 	const nearest = query.kind === 'nearest';
@@ -374,6 +788,14 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 		nearest && query.kind === 'nearest' && query.ignoreRefusedDielectrics === true,
 	);
 	if (!candidates) return uncertainty('traversal-exhausted', work);
+	if (
+		(query.kind === 'incident' || query.kind === 'segment') &&
+		query.spectral &&
+		query.dielectrics === 'chord'
+	) {
+		const spectral = resolveSpectralChord(query, prepared, candidates, work);
+		if (spectral) return spectral;
+	}
 	const transmission: [number, number, number] = [1, 1, 1];
 	let terminal: OpticalHit | null = null;
 	let cursor = 0;

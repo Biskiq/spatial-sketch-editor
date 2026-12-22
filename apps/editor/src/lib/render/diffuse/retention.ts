@@ -140,6 +140,8 @@ export function cloneRow(row: RayRow): RayRow {
 		direction: row.direction.slice(),
 		transmission: row.transmission.slice(),
 		chord: row.chord.slice(),
+		chordSpectral: row.chordSpectral.slice(),
+		spectralChord: row.spectralChord.slice(),
 		weight: row.weight.slice(),
 	};
 }
@@ -233,6 +235,8 @@ export const rowBytes = (row: RayRow) =>
 	row.direction.byteLength +
 	row.transmission.byteLength +
 	row.chord.byteLength +
+	row.chordSpectral.byteLength +
+	row.spectralChord.byteLength +
 	row.weight.byteLength;
 export const shadowBytes = (row: ShadowRow) =>
 	row.start.byteLength +

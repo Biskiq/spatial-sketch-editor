@@ -15,9 +15,10 @@
  * F = S / A is frozen for one solve; new rays make a new generation.
  */
 import {
-	chordChannelWeight,
-	chordWeight,
+	chordModeScalar,
+	chordModeWeight,
 	hasChromaticChords,
+	type ChordMode,
 	type PatchSet,
 	type RayRow,
 } from './exchange';
@@ -56,7 +57,11 @@ export const operatorObserved = (op: Operator, i: number, channel: number) =>
 
 /** Hit counts per (i → j) from retained rows. */
 import { rayBeer, type Fog } from '../weather/bounds';
-export function countRows(rows: readonly RayRow[], fog?: Fog) {
+export function countRows(
+	rows: readonly RayRow[],
+	fog?: Fog,
+	chordMode: ChordMode = 'rgb',
+) {
 	return rows.map((row) => {
 		const counts = new Map<number, number>();
 		for (let k = 0; k < row.cast; k++) {
@@ -64,7 +69,8 @@ export function countRows(rows: readonly RayRow[], fog?: Fog) {
 			if (t >= 0)
 				counts.set(
 					t,
-					(counts.get(t) ?? 0) + row.weight[k]! * chordWeight(row, k) * rayBeer(fog, row, k),
+					(counts.get(t) ?? 0) +
+						row.weight[k]! * chordModeScalar(row, k, chordMode) * rayBeer(fog, row, k),
 				);
 		}
 		return counts;
@@ -85,7 +91,8 @@ function buildChromaticOperator(
 	rows: readonly RayRow[],
 	generation: number,
 	projection: Projection,
-	fog?: Fog,
+	fog: Fog | undefined,
+	chordMode: ChordMode,
 ): Operator {
 	const n = set.patches.length;
 	const area = coveredArea(set, rows);
@@ -100,7 +107,7 @@ function buildChromaticOperator(
 			if (t < 0) continue;
 			const base = row.weight[k]! * rayBeer(fog, row, k);
 			for (let c = 0; c < 3; c++) {
-				const value = base * chordChannelWeight(row, k, c as 0 | 1 | 2);
+				const value = base * chordModeWeight(row, k, c as 0 | 1 | 2, chordMode);
 				if (!(value > 0)) continue;
 				const map = maps[c]!;
 				map.set(t, (map.get(t) ?? 0) + value);
@@ -246,12 +253,13 @@ export function buildOperator(
 	generation: number,
 	projection: Projection = 'balance',
 	fog?: Fog,
+	chordMode: ChordMode = 'rgb',
 ): Operator {
-	if (hasChromaticChords(rows))
-		return buildChromaticOperator(set, rows, generation, projection, fog);
+	if (hasChromaticChords(rows, chordMode))
+		return buildChromaticOperator(set, rows, generation, projection, fog, chordMode);
 	const n = set.patches.length;
 	const area = coveredArea(set, rows);
-	const counts = countRows(rows, fog);
+	const counts = countRows(rows, fog, chordMode);
 	const raw = (i: number, j: number) => {
 		const row = rows[i]!;
 		return row.accepted ? (counts[i]!.get(j) ?? 0) / row.accepted : 0;

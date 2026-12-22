@@ -34,6 +34,7 @@ import type { MemoryLedger } from '../diffuse/memory';
 import type { DiffuseOptions, DiffuseSources, ReflectanceTable, Rgb } from '../diffuse/types';
 import { DISTANT_ANGULAR_RADIUS } from '../transport/lights';
 import type { OpticalScene } from '../optics/scene';
+import { dielectricSceneSignature } from '../optics/query';
 import type { Epoch, SurfaceShading } from '../optics/types';
 import {
 	createOpticalCapacity,
@@ -112,8 +113,12 @@ import {
 	DEFAULT_SPECTRAL_PRODUCTION_CONTRACT,
 	DEFAULT_SPECTRAL_SAMPLING,
 	SPECTRAL_MEASURE_TAG,
+	createSpectralReplayIdentity,
 	spectralStorageSizing,
+	type SpectralReplayIdentity,
 } from './spectral-contract';
+import type { EyeDispersiveReplayInput } from './eye-transport';
+import { validateDispersiveEyeReplayInput } from './spectral-eye-suffix';
 import {
 	reportProductionReceiverFamilies,
 	type ProductionReceiverFamilyReport,
@@ -175,6 +180,12 @@ export type CausticJob = {
 	/** Surface response by drawable, as G3's trace job carries it. */
 	readonly shading: [string, SurfaceShading][];
 	readonly budget?: Partial<CausticBudget>;
+	/**
+	 * WS8 explicit dispersive eye-suffix replay data. It is validated against the
+	 * common-node quadrature contract at admission and carried through publication
+	 * only when a qualified dispersive dielectric caster is admitted.
+	 */
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 /**
@@ -337,10 +348,27 @@ export type CausticCasterAdmission = {
 	readonly reason: string | null;
 };
 
+/** WS8 dispersive replay admission and identity summary. */
+export type CausticDispersiveReplayReport = {
+	/** True when an admitted dispersive dielectric caster needs explicit eye replay. */
+	readonly required: boolean;
+	/** True when a validated explicit replay payload was carried to publication. */
+	readonly admitted: boolean;
+	readonly reason: string | null;
+	readonly quadratureId: string | null;
+	readonly replayManifestKey: string | null;
+	readonly nodeCount: number | null;
+	/** Canonical spectral replay identity key (material and geometry bound). */
+	readonly identityKey: string | null;
+	readonly dielectricKey: string;
+	readonly casterKey: string;
+};
+
 export type CausticReport = {
 	readonly version: typeof CAUSTIC_PRODUCER_VERSION;
 	readonly route: CausticRoute;
 	readonly spectral: CausticSpectralReport;
+	readonly dispersiveReplay: CausticDispersiveReplayReport;
 	readonly receiverFamilies: readonly ProductionReceiverFamilyReport[];
 	readonly lifecycle: CausticLifecycleReport;
 	readonly modes: CausticModeSelection;
@@ -380,6 +408,8 @@ export type CausticCandidatePayload = {
 	/** WS8: explicit-U response store for accepted coupled/sheen receivers. */
 	readonly uStore?: UReceiverStore | null;
 	readonly uExpectedIdentity?: UReceiverStoreIdentity | null;
+	/** WS8: validated explicit dispersive eye-suffix replay payload. */
+	readonly dispersiveReplay?: EyeDispersiveReplayInput;
 };
 
 export type CausticOutcome =
@@ -1073,6 +1103,21 @@ export async function produceCaustic(
 	let retainedStatistics: readonly RetainedSourceMoment[] = [];
 	let uCollector: ProductionUCollector | null = null;
 	let uStoreOutcome: ProductionUStoreOutcome | null = null;
+	let admittedDispersiveReplay: EyeDispersiveReplayInput | null = null;
+	let replayIdentity: SpectralReplayIdentity | null = null;
+	let dielectricKey = '';
+	let casterRevisionKey = '';
+	let dispersiveReplayReport: CausticDispersiveReplayReport = {
+		required: false,
+		admitted: false,
+		reason: null,
+		quadratureId: null,
+		replayManifestKey: null,
+		nodeCount: null,
+		identityKey: null,
+		dielectricKey: '',
+		casterKey: '',
+	};
 	const lifecycleRelight = (): CausticLifecycleRelightReport =>
 		relightReport ?? {
 			mode: 'traced',
@@ -1098,6 +1143,7 @@ export async function produceCaustic(
 		version: CAUSTIC_PRODUCER_VERSION,
 		route,
 		receiverFamilies,
+		dispersiveReplay: dispersiveReplayReport,
 		spectral: {
 			mode: spectralMode,
 			basisId: spectralFirst ? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.basisId : 'linear-rgb-control',
@@ -1184,6 +1230,30 @@ export async function produceCaustic(
 
 	const scan = scanCausticCasters(scene, shading);
 	casterAdmission = scan.admission;
+	dielectricKey = dielectricSceneSignature(scene);
+	casterRevisionKey = scan.admission
+		.map((entry) =>
+			[
+				entry.kind,
+				entry.caster,
+				entry.occurrencePath ?? '',
+				entry.revision,
+				entry.materials.join(','),
+				entry.admitted ? 'admitted' : `refused:${entry.reason ?? ''}`,
+			].join('|'),
+		)
+		.sort()
+		.join('\n');
+	const admittedDispersive =
+		scan.admission.some((entry) => {
+			if (entry.kind !== 'dielectric' || !entry.admitted || !entry.occurrencePath) return false;
+			const solid = scene.occurrences.get(entry.occurrencePath)?.solid;
+			return (
+				solid?.status === 'qualified' &&
+				solid.medium.refraction.kind === 'cauchy' &&
+				solid.medium.refraction.b > 0
+			);
+		});
 	for (const entry of casterAdmission) {
 		if (entry.admitted) continue;
 		labels.add(`caster-refused:${entry.reason}`);
@@ -1191,6 +1261,90 @@ export async function produceCaustic(
 	}
 	if (scan.admission.some((entry) => entry.kind === 'dielectric' && entry.admitted)) {
 		labels.add('dielectric-caster-active');
+	}
+	if (job.dispersiveReplay) {
+		const issues = validateDispersiveEyeReplayInput(job.dispersiveReplay);
+		if (issues.length) {
+			labels.add('dispersive-replay-invalid');
+			dispersiveReplayReport = {
+				required: admittedDispersive,
+				admitted: false,
+				reason: 'dispersive-replay-invalid',
+				quadratureId: null,
+				replayManifestKey: null,
+				nodeCount: null,
+				identityKey: null,
+				dielectricKey,
+				casterKey: casterRevisionKey,
+			};
+			return refuse(
+				'withheld',
+				'dispersive-replay-invalid',
+				issues.map((entry) => `${entry.path}:${entry.code}`).join('; '),
+			);
+		}
+		if (!admittedDispersive) {
+			labels.add('dispersive-replay-without-dispersive-caster');
+			dispersiveReplayReport = {
+				required: false,
+				admitted: false,
+				reason: 'dispersive-replay-without-dispersive-caster',
+				quadratureId: null,
+				replayManifestKey: null,
+				nodeCount: null,
+				identityKey: null,
+				dielectricKey,
+				casterKey: casterRevisionKey,
+			};
+			return refuse('withheld', 'dispersive-replay-without-dispersive-caster');
+		}
+		admittedDispersiveReplay = job.dispersiveReplay;
+		replayIdentity = createSpectralReplayIdentity({
+			basis: DEFAULT_SPECTRAL_BASIS,
+			sampling: DEFAULT_SPECTRAL_SAMPLING,
+			quadratureId: admittedDispersiveReplay.quadrature.quadratureId,
+			replayManifestKey: admittedDispersiveReplay.quadrature.replayManifestKey,
+			nodeCount: admittedDispersiveReplay.quadrature.nodes.length,
+			materialGeneration: `${dielectricKey}|${casterRevisionKey}`,
+			geometryKey: requestedGeometryKey,
+		});
+		labels.add('dispersive-replay-admitted');
+		dispersiveReplayReport = {
+			required: true,
+			admitted: true,
+			reason: null,
+			quadratureId: admittedDispersiveReplay.quadrature.quadratureId,
+			replayManifestKey: admittedDispersiveReplay.quadrature.replayManifestKey,
+			nodeCount: admittedDispersiveReplay.quadrature.nodes.length,
+			identityKey: replayIdentity.key,
+			dielectricKey,
+			casterKey: casterRevisionKey,
+		};
+	} else if (admittedDispersive) {
+		labels.add('dispersive-eye-suffix-replay-required');
+		dispersiveReplayReport = {
+			required: true,
+			admitted: false,
+			reason: 'dispersive-eye-suffix-replay-required',
+			quadratureId: null,
+			replayManifestKey: null,
+			nodeCount: null,
+			identityKey: null,
+			dielectricKey,
+			casterKey: casterRevisionKey,
+		};
+	} else {
+		dispersiveReplayReport = {
+			required: false,
+			admitted: false,
+			reason: null,
+			quadratureId: null,
+			replayManifestKey: null,
+			nodeCount: null,
+			identityKey: null,
+			dielectricKey,
+			casterKey: casterRevisionKey,
+		};
 	}
 	if (scan.kind === 'none') {
 		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:none`);
@@ -1216,6 +1370,9 @@ export async function produceCaustic(
 			geometryKey: requestedGeometryKey,
 			route,
 			spectralKey: spectralFirst ? 'spectral-dual-rec709' : 'rgb-linear-rec709',
+			dielectricKey,
+			casterKey: `${casters.join('|')}\n${casterRevisionKey}`,
+			replayKey: replayIdentity?.key ?? '',
 			shading,
 			fog: job.sources.fog,
 			sky: job.sources.sky,
@@ -2207,6 +2364,7 @@ export async function produceCaustic(
 			mesh,
 			bindings: patchBindings,
 			...(uStore ? { uStore, uExpectedIdentity: uStore.identity } : {}),
+			...(admittedDispersiveReplay ? { dispersiveReplay: admittedDispersiveReplay } : {}),
 			...(retainedEntry
 				? {
 						retentionId: retainedEntry.id,

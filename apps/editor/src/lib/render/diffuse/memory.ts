@@ -140,10 +140,18 @@ function visitHeld(
 	visit: (key: object, bytes: number, category: Category | DisplayLevel) => void,
 ) {
 	const ray = (row: RayRow, category: Category) => {
-		for (const a of [row.target, row.distance, row.origin, row.direction, row.transmission])
+		for (const a of [
+			row.target,
+			row.distance,
+			row.origin,
+			row.direction,
+			row.transmission,
+			row.chord,
+			row.chordSpectral,
+			row.spectralChord,
+			row.weight,
+		])
 			visit(a, a.byteLength, category);
-		visit(row.chord, row.chord.byteLength, category);
-		visit(row.weight, row.weight.byteLength, category);
 	};
 	const shadow = (row: ShadowRow, category: Category) => {
 		for (const a of [row.start, row.end, row.value, row.uncertain])
