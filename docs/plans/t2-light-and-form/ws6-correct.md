@@ -27,7 +27,7 @@ until the common cutover in 5. Do not ship a second numerical mode or host.
 | --- | --- | --- |
 | 1 · Bounded accumulation | Add the contiguous store path, manifests and cooperative reader in [execution](./ws6-execution.md). Compare to the synchronous store, random partitions and rejection faults. Instrument every segment. | First. No changed raw value, duplicate acceptance, missing lease or per-root retained growth. Keep existing general store for arbitrary-order clients. |
 | 2 · Spatial support | Implement the forest, compact graph, clipping, address and D1 product restriction below. First run on injected extensive inputs and actual V1 without transport. Then add the pilot selector. | Geometry and pilot kernels can start alongside 1. Require K1–K3 and S1 below before production dispatch. A collapsed parent cannot supply child measurements. |
-| 3 · Guided emission | Generalize WS1 launch sampling and validated bindings, add discovery and frozen tables per [proposal contract](./ws6-guiding.md). Demonstrate normalized PDFs and immutable pilot provenance on real roots. | Develop the pure PDF evaluator in parallel with 2. Integrate after WS1 caster/sky merge, then K2/S2. Missing eligibility, PDF or support blocks dispatch. |
+| 3 · Guided emission | Generalize WS1 launch sampling and validated bindings, add the geometry guide per [proposal contract](./ws6-guiding.md). Demonstrate normalized PDFs on real roots. | Develop the pure PDF evaluator in parallel with 2. Integrate after WS1 caster/sky merge, then K2/S2. Missing eligibility, PDF or support blocks dispatch. |
 | 4 · Adaptive field | Combine 1–3 with the allocator below, four-step Neumann and WS4b retention. Verify count, gain, replay, sparse solve and pressure results through the existing worker producer entry in tests. | Requires WS8's agreed basis/response descriptor for non-RGB runs. S3–S5, K3–K4. No promotion with failed scaling, covariance, law or memory checks. |
 | 5 · Progressive delivery | Replace the two independent controller passes with the transaction below. Connect WS5 admission, rank and cancellation, WS3 generation, WS2 navigation, D1 and G3 together. Remove the dual solve and guard. | Serialize worker and controller edits after 4. K4–K5 and P. Any partial install, camera trace, stale draw or refusal loop blocks rollout. |
 | 6 · Selection and lock | Freeze development choice, qualify once on independent streams, produce marginal curves and run the reserved device campaign. Update G4 register, modes, runbook and ADR with actual results. | Needs merged WS1 and WS8 defaults. S1–S6, P, D-sim, D. Stop at any mandatory failure or inconclusive row. WS7 owns final integrated review and H8. |
@@ -214,8 +214,13 @@ the A/B box vote, halo, hysteresis, fitted receiver guide and fresh validation b
 ```text
 removed = Σ_j m_aj m_bj/(a_j A) − m_a m_b/A          (unbiased: halves are independent)
 added   = [Σ_j s²_j/(a_j A) − s²/A] / N_production
-split subtree iff Σ(removed − added − 3·price) > 0     (pruned bottom-up)
+doubt   = sqrt(Σ_j [s²_j/(N_half a_j A)]²)            (one standard error of removed)
+split subtree iff Σ(removed − doubt − added − 3·price) > 0     (pruned bottom-up)
 ```
+
+   `removed` is unbiased for one split, but the search keeps the best of many. Without `doubt`
+   an evenly lit cell with a noisy pilot split into about 34 cells on average; with it, fewer
+   than 6. The strength is one standard error, chosen from 0, 0.5, 1, 1.5 and 2.
 
    The price is zero unless the optimum exceeds the cell budget. It then rises until the plan
    fits, so capacity buys the largest reductions first and `partition-cell-limit` is reported.
@@ -235,7 +240,8 @@ split subtree iff Σ(removed − added − 3·price) > 0     (pruned bottom-up)
 
 | Alternative | Why it is not the design |
 | --- | --- |
-| Uniform cells | No discovery cost, and competitive on small diffuse scenes. Cannot resolve a focus without cells everywhere; see the evidence for each scene. |
+| Uniform cells | No discovery cost, and enough where every light edge happens to lie on the grid. Off-grid edges and focused light need cells everywhere; see the evidence for each scene. |
+| Finer uniform base (6 or 3 cm) before refining | Same error, about twice the time and 2.5 to 10 times the cells. |
 | Box vote, halo and validation (previous design) | Separate discovery, A, B and validation blocks (at least 106,496 launched roots per source by its own plan) and tuned thresholds before any production root. |
 | Fitted receiver guide | Charging its discovery roots erased its small variance advantage over geometry on the lens control. |
 | Smaller uniform base with no reserve | A large room consumed the budget before any refinement. |

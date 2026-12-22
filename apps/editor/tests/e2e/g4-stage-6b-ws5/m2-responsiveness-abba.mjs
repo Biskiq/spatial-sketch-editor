@@ -34,6 +34,7 @@ import {
 	sleep,
 	verifyFloorHost,
 } from './m2-common.mjs';
+import { GC_TRACE_ANCHOR, GC_TRACE_CATEGORIES, gcTraceEvents } from '../g4-stage-6b/gc-trace.mjs';
 
 const args = process.argv.slice(2);
 const outArg = args.find((a) => !a.startsWith('--'));
@@ -53,13 +54,6 @@ const BACKENDS = (backendsArg?.split('=')[1] ?? 'webgpu').split(',').filter(Bool
 const cancelTrialsArg = args.find((a) => a.startsWith('--cancel-trials='));
 const CANCEL_TRIALS = Math.max(3, Number(cancelTrialsArg?.split('=')[1] ?? 10));
 const TRACE_SETTLE = !args.includes('--no-trace');
-const TRACE_CATEGORIES = [
-	'v8',
-	'devtools.timeline',
-	'disabled-by-default-v8.gc',
-	'blink.user_timing',
-	'__metadata',
-];
 const SETTLE_MS = Math.max(30_000, Number(process.env.G4_6B_SETTLE_MS ?? 180_000));
 
 const hardware = verifyFloorHost();
@@ -114,8 +108,7 @@ async function measureRealCancellation(page, sampleIdx) {
 
 /** Worker-thread GC intervals (trace µs) from a Chrome trace, plus the user-timing anchor. */
 function parseTrace(traceBuffer, anchorName) {
-	const trace = JSON.parse(traceBuffer.toString('utf8'));
-	const events = Array.isArray(trace) ? trace : (trace.traceEvents ?? []);
+	const events = gcTraceEvents(traceBuffer);
 	const threadNames = new Map();
 	for (const e of events) {
 		if (e.ph === 'M' && e.name === 'thread_name') threadNames.set(`${e.pid}:${e.tid}`, e.args?.name ?? '');
@@ -316,12 +309,12 @@ async function runBackend(baseUrl, backend) {
 		// overhead may perturb the settle itself, which is noted in the report.
 		let traceAnchorEpochMs = null;
 		if (TRACE_SETTLE) {
-			await browser.startTracing(page, { categories: TRACE_CATEGORIES });
-			traceAnchorEpochMs = await page.evaluate(() => {
+			await browser.startTracing(page, { categories: GC_TRACE_CATEGORIES });
+			traceAnchorEpochMs = await page.evaluate((anchor) => {
 				const epoch = performance.timeOrigin + performance.now();
-				performance.mark('ws5-trace-anchor');
+				performance.mark(anchor);
 				return epoch;
-			});
+			}, GC_TRACE_ANCHOR);
 		}
 		console.log(`  [${backend}] settling initial metalCaustic scene (waiting for G4 publish)...`);
 		const settleStart = performance.now();
@@ -347,10 +340,10 @@ async function runBackend(baseUrl, backend) {
 		if (TRACE_SETTLE) {
 			const traceBuffer = await browser.stopTracing();
 			try {
-				const parsed = parseTrace(traceBuffer, 'ws5-trace-anchor');
+				const parsed = parseTrace(traceBuffer, GC_TRACE_ANCHOR);
 				breachAttribution = {
 					traced: true,
-					traceCategories: TRACE_CATEGORIES,
+					traceCategories: GC_TRACE_CATEGORIES,
 					traceEvents: parsed.eventCount,
 					note: 'Settle was traced; tracing overhead may perturb slice timings. Raw longestUnitMs/watchdogBreaches are reported unmodified.',
 					...attributeBreaches(settleBreaches, parsed, traceAnchorEpochMs),

@@ -8,7 +8,7 @@ export const GC_TRACE_CATEGORIES = ['v8', 'blink.user_timing', '__metadata'];
 export const GC_TRACE_ANCHOR = 'qei-gc-clock';
 
 /**
- * @typedef {{ name: string, ph?: string, ts: number, dur?: number, pid?: number, tid?: number,
+ * @typedef {{ name: string, ph?: string, ts?: number, dur?: number, pid?: number, tid?: number,
  *   args?: { name?: string } }} TraceEvent
  * @typedef {{ kind: string, thread: string, startedAtMs: number, durationMs: number }} GcPause
  * @typedef {{ phase: string, elapsedMs: number, startedAtMs: number, endedAtMs: number }} Breach
@@ -63,7 +63,7 @@ export function gcPauses(events, anchorWallMs) {
 	return events
 		.filter((event) => PAUSES.has(event.name) && event.ph === 'X')
 		.map((event) => {
-			const startedAtMs = anchorWallMs + (event.ts - anchor.ts) / 1000;
+			const startedAtMs = anchorWallMs + ((event.ts ?? 0) - (anchor.ts ?? 0)) / 1000;
 			return {
 				kind: event.name,
 				thread: threads.get(`${event.pid}:${event.tid}`) ?? '',

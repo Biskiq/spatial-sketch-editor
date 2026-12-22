@@ -1,60 +1,54 @@
 # WS6-correct · Evidence and implementation acceptance
 
 The [design](../../../plans/t2-light-and-form/ws6-correct.md) starts at b081f59ea.
-These are isolated numerical selection experiments, not production measurements.
-No browser, M2 qualification slot, external renderer, new dependency or gate change.
+The design experiments are isolated numerical studies. Production measurements are listed separately.
 Use [WS6-measure](../ws6-measure/README.md) for the original ladders, controls, references
 and the correction to the radius-less operator. Preserve its evidence rather than rerun it.
 
 ## Implementation status on `codex/ws6-correct-pipeline`
 
-The six slices run in production through one kernel, `ws6-caustic-continuation.ts`,
-which serves direct, allocation and continuation sessions. `produceCaustic` is a thin
-wrapper over it. The branch contains accepted WS1 (PR #632). The design experiments
-below are unchanged. **Not qualified:** the rows of the acceptance matrix stay pending
-until their own evidence exists.
+Everything runs in production through one kernel, `ws6-caustic-continuation.ts`, which serves
+direct, allocation and continuation sessions. `produceCaustic` is a thin wrapper over it.
+**Not fully qualified:** three witnesses transfer to WS8
+([Stage 6b §6.2](../../../plans/t2-light-and-form/g4-stage-6b.md)).
 
-| Slice | Production owner | What it does | Tests under `ws6-correct/` |
-| --- | --- | --- | --- |
-| 1 · Accumulation | `ordered-prefix.ts`, `measure-store.ts`, `forward-executor.ts` | Bounded moments with 256-root blocks, sealed contiguous ranges and exact block replay. Storage no longer grows with prior roots. | `ordered-prefix` |
-| 2 · Spatial support | `receiver-support-forest.ts`, `support-index.ts`, `ws6-adaptive-mesh.ts` | Balanced dyadic forest per chart, exact clipping, blind A/B votes, cost-ranked splits with the 1/8 reservation, weak-bit coarsening after two weak designs, exact replay from the plan. | `spatial-support`, `production-support`, `adaptive-mesh` |
-| 3 · Guiding | `launch-guide.ts` | Geometry guide over admitted casters, then a fitted receiver guide for local point and area, distant and sky launches. Emissive meshes stay unguided. A quarter of the original proposal is always kept. | `launch-guide`, `guided-forward-integration`, `fitted-guide-replay` |
-| 4 · Field and allocation | `ws6-reconstruction.ts`, `ws6-allocation.ts` | `ws6-neumann-1` with refusal instead of an identity fallback. A fresh validation block alone supplies means and variances for flux, shape, peak and region targets. | `reconstruction-allocation`, `producer-ws6`, `patch-response` |
-| 5 · Delivery | `ws6-delivery.ts`, `caustic-controller.ts`, `scene-host.ts` | First light at 8×512, idle design, then one continuation through frozen milestones. | `delivery`, `continuation-delivery`, `producer-continuation` |
-| 6 · Terminal state | `ws6-caustic-continuation.ts` | Compares terminal linear standard errors with the frozen targets. A miss changes the label to `limited`, never the sampling. | `terminal-checks` |
+| Slice | Production owner | What it does |
+| --- | --- | --- |
+| 1 · Accumulation | `ordered-prefix.ts`, `measure-store.ts`, `forward-executor.ts` | Bounded moments in 256-root blocks, sealed contiguous ranges, exact block replay. Storage does not grow with prior roots. |
+| 2 · Spatial support | `receiver-support-forest.ts`, `support-index.ts`, `ws6-partition-choice.ts`, `ws6-adaptive-mesh.ts` | Balanced dyadic forest per chart with exact clipping. One pilot per source picks the partition with the least expected squared error. |
+| 3 · Guiding | `launch-guide.ts` | Geometry guide over admitted casters for local, distant and sky launches. A quarter of the original proposal is always kept. |
+| 4 · Field and allocation | `ws6-reconstruction.ts`, `ws6-allocation.ts` | `ws6-neumann-1`, refusing rather than falling back. Root counts are the larger of the field and regional needs, under the budget cap. |
+| 5 · Delivery | `ws6-delivery.ts`, `caustic-controller.ts`, `scene-host.ts` | First light at 8×512, one design pilot, then one continuation through frozen milestones. |
+| 6 · Terminal state | `ws6-caustic-continuation.ts` | Compares terminal standard errors with the frozen targets. A miss labels the result `limited`; it never changes the sampling. |
 
 ### Decisions made during implementation
 
-- **Pilots are independent.** Discovery, A, B, validation and production roots each have
-  their own seed identity. Discovery runs per source from 8,192 to 65,536 roots, A and B
-  use 32,768 each, and validation uses a fresh 8×4,096. One retry repeats discovery and
-  doubles A, B and validation.
-- **Display footprints** use fixed 0.25 m world-aligned tiles (`WS6_DISPLAY_FOOTPRINT_M`).
-  The design requires fixed footprints but does not set their edge; this value is a WS6
-  choice.
-- **Capacity refusal keeps first light.** A verified compatible result stays on screen,
-  labelled, when the larger design is not admitted. Other terminal refusals withdraw it.
-- **A gain edit that breaks the frozen targets** relights at once and then runs one
-  separate redesign.
-- **One algorithm behind sync and cooperative callers.** Pausable steps are written once
-  as generators, so the paused path cannot drift from the direct path.
-- **Lanes are supplied, not assumed.** `CausticLanes` carries the basis, units, forward
-  spectral mode and dual map. Only `RGB_CONTROL_LANES` exists here; WS8 supplies the
-  canonical spectral value. WS6 defines no spectral representation.
+- **One pilot, not four.** The separate discovery, A, B and validation runs and the fitted receiver
+  guide were removed. They cost more than production tracing and did not lower the error.
+- **Pilots never enter the estimate.** Each has its own seed identity and is discarded.
+- **Capacity refusal keeps first light.** A compatible earlier result stays on screen, labelled.
+- **A gain edit that breaks the frozen targets** relights at once, then runs one redesign.
+- **Paused and direct callers share one algorithm**, written once as generators.
+- **Lanes are supplied, not assumed.** `CausticLanes` carries basis, units and dual map. WS8 supplies
+  the spectral value; WS6 defines none.
 
 ### Known limitations
 
-- **Default budget.** `DEFAULT_CAUSTIC_BUDGET` allows 8×4,096 roots, which is the smallest
-  WS6 target. Every plan is therefore capped at that target, and scenes that need more
-  report `predicted-target-shortfall` and end as `limited`.
-- **Eight replicates give a noisy standard error** (7 degrees of freedom). Checking many
-  objectives against it leans toward `limited`.
+- **Root cap.** Three sources in the matte court need more than the 131,072 roots per source that the
+  budget allows, so they end `limited` with `predicted-target-shortfall`.
+- **Eight replicates give a noisy standard error** (7 degrees of freedom), which leans toward
+  `limited`.
+- **Silhouettes of curved, tessellated casters** refuse about 2% of the court's matte pixels
+  (`shading-leak`, the accepted Stage 3c fail-closed rule).
+- **Procedural wood, timber and cloth** withhold G4 light for the scene.
+- **Glossy receivers** need WS8's U store. Until then they fall back to ordinary light.
+- **The full-scene cell-size gate** cannot pass with a coarse adaptive base. It is unchanged.
 - **Gain-only relight keeps the frozen peak leaves,** although the peak could move.
-- **The two-stage controller path remains** for clients without the allocation and
-  milestone recipes and for non-canonical budgets.
-- **No finite discovery proves absence.** Unobserved supports are labelled; they are not
-  reported as dark.
+- **The two-stage controller path** serves only the degradation ladder's non-canonical budgets, on
+  the same kernel.
+- **No finite pilot proves absence.** Unobserved supports are labelled, not reported as dark.
 
+<!-- MEASURED -->
 ### Dependency on WS8
 
 Ordinary production materials have a dielectric `f0` of 0.04. Under the accepted Stage 4a
@@ -187,7 +181,7 @@ implementation. Add no required expensive CI lane.
 | S6 · D1/D2 | WS1 W1–W7 including W5a 10:1 room (<1% flux error), W5b sealed prism, plus no-glass parity. Compare 0.5 m, adaptive, 0.125 and 0.0625 m independent exchange references. Area-weighted NRMS ≤5%, p95 ≤10%, remote within 10%, LF5 median and p95 ≤1% exposed. Preserve P7 and Artwork. |
 | P · W7/W8, F12, I2/I4 | Boot actual WebGPU Stage and detached Preview. Cabinet, Hall, Studio, exhibition, mixed two-source edits. Native 2×2, capped 5/5, fractional filtering, off/on and per-term linear/graded, ownership masks and actual first draw. WS2 Q × response once, replaced by owned G3. Check D1 matched swap, G3 tile identity, motion, resize, hide, Escape, Save, Undo/Redo, scrub, weather, IOR/absorption, lens removal and cold replay. No stale or missing navigation light, partial publication or idle loop. |
 | D-sim · U9 | Reduced CPU/GPU/joint caps around every phase peak ±1 byte, pinned cache, concurrent swap, loss and crash. Require predictable admission, named deficit, ordered rollback, recovery and zero leaks. No envelope claim. |
-| D · U9/U11/D10/H5, P2/P5 | Exclusive base M2 16 GB, verified WebGPU, [runbook](../runbook.md) and [selection procedure](../../../plans/t2-light-and-form/ws6-execution.md#5--marginal-value-and-device-lock). ≥8 balanced AB/BA pairs per edit, ≥30 confirmed cancels. Frame p95 upper paired 95% increase ≤10% vs off, cancel request through scratch release p95 ≤50 ms, longest unit ≤16 ms, zero breaches including 32,768-root raw read. List each traced GC overlap. Zero motion sampling, navigation dropout or stale presentation. Measure first-light, full settle, G3 delay, queue, transfers and ≥10-edit memory trend. Unexplained growth blocks. |
+| D · U9/U11/D10/H5, P2/P5 | Exclusive base M2 16 GB, verified WebGPU, [runbook](../runbook.md) and [selection procedure](../../../plans/t2-light-and-form/ws6-execution.md#5--marginal-value-and-device-lock). ≥8 balanced AB/BA pairs per edit, ≥30 confirmed cancels. Frame p95 upper paired 95% increase ≤10% vs off, cancel request through scratch release p95 ≤50 ms, worker units ≤32 ms with zero breaches, GC included, and 32,768-root raw read covered; 16 ms breaches are listed as diagnostics (Stage 6b §5.3, 2026-12-22). G4-on frame p95 ≤33.3 ms. Zero motion sampling, navigation dropout or stale presentation. Measure first-light, full settle, G3 delay, queue, transfers and ≥10-edit memory trend. Unexplained growth blocks. |
 | WS7 · integrated exit | Repeat affected production rows with final combined policy, live exhibition and Grand Hall mirror plus lens. H8 independent derivation and audit, I6 promotion, mode/register reconciliation, owner review of graded convergence and unresolved-pixel readback. Reject severe speckle or clipping. No substitution of CPU, simulated pressure or old orbit-only evidence. Hall withholding remains an unresolved limit. |
 
 ### Measurement fixtures and reuse

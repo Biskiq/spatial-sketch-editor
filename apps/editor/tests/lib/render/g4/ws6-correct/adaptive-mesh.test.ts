@@ -147,6 +147,36 @@ describe('WS6 adaptive transport mesh selection', () => {
 		}
 	});
 
+	it('leaves most evenly lit cells whole although their pilot is noisy', () => {
+		let state = 7;
+		const next = () => {
+			state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+			return state / 2 ** 32;
+		};
+		const even = (prefix: string) =>
+			Array.from(
+				{ length: 128 },
+				(_, index): Ws6ReceiverObservation => ({
+					cellId: 'base',
+					pointChart: [next(), next()],
+					weight: 1,
+					rootId: `${prefix}-${index}`,
+				}),
+			);
+		let leaves = 0;
+		for (let trial = 0; trial < 100; trial++) {
+			const selected = selectWs6AdaptivePartition({
+				mesh: squareMesh(),
+				streams: [{ sourceId: 'sun', roots: 8192, a: even('a'), b: even('b') }],
+				productionRoots: 131_072,
+				maxLiveCells: 4096,
+			});
+			if (!selected.ok) throw new Error(selected.message);
+			leaves += selected.mesh.leafCount;
+		}
+		expect(leaves / 100).toBeLessThan(6);
+	});
+
 	it('does not split on light only one half saw', () => {
 		const selected = selectWs6AdaptivePartition({
 			mesh: squareMesh(),

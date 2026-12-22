@@ -251,7 +251,7 @@ Release that metadata with the active store.
   heavy job. Give a waiting G3 tile its scheduled interval between promotions.
   Pause launches during navigation and the 150 ms cooldown. Continue to display
   valid world light. No camera-triggered resampling. Use `SliceClock` at 3 ms
-  producer soft (8 ms outer), watchdog 16 ms and MessageChannel. Check deadline
+  producer soft (8 ms outer), 16 ms soft and 32 ms hard watchdog ([§5.3](./g4-stage-6b.md#53-responsiveness-and-continuity-targets)) and MessageChannel. Check deadline
   and abort every micro-batch. Start at one root, double up to 16 below 1 ms,
   halve above 2 ms. Within a root check each bounce, every 32 boxes and every
   64 traversal/clip items. Expose cursors for long traversal, sorting, plan

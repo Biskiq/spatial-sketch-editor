@@ -5,9 +5,12 @@
  * sampling noise, because each child receives fewer production roots. The pilot
  * halves are independent, so the product of their child means estimates the
  * removed squared error without bias, and the pilot variances predict the added
- * noise at the planned root count. The partition is the pruned quadtree that
- * minimises their sum. When it does not fit the cell budget, one price per cell
- * is raised until it does, so capacity always buys the largest error reduction.
+ * noise at the planned root count. One standard error of the removed term is
+ * charged as well: the choice searches many candidate splits, and without the
+ * charge it keeps those whose pilot noise happened to look like structure. The
+ * partition is the pruned quadtree that minimises the total. When it does not
+ * fit the cell budget, one price per cell is raised until it does, so capacity
+ * always buys the largest error reduction.
  */
 import { clipPolygonToRect, polygonArea } from './chart-geometry';
 import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
@@ -32,7 +35,7 @@ export type Ws6PartitionObservation = {
 
 type SplitNode = {
 	readonly cellId: string;
-	/** Estimated squared error a split removes. */
+	/** Estimated squared error a split removes, less one standard error of that estimate. */
 	readonly gain: number;
 	/** Added variance of one production root. */
 	readonly rootVariance: number;
@@ -141,6 +144,8 @@ export function* chooseWs6PartitionSteps(input: {
 		const v = (bounds.vMin + bounds.vMax) / 2;
 		const mean = [new Float64Array(5), new Float64Array(5)] as const;
 		const variance = new Float64Array(5);
+		/** Variance of one half's mean, summed over the independent sources. */
+		const halfVariance = new Float64Array(5);
 		const childSamples: Sample[][] = [[], [], [], []];
 		for (const { roots, halves } of samples) {
 			const split = [0, 1, 2, 3].map(
@@ -165,6 +170,7 @@ export function* chooseWs6PartitionSteps(input: {
 				const second = (moments[0]!.squares[k]! + moments[1]!.squares[k]!) / (2 * roots);
 				const perRoot = Math.max(0, second - ((a + b) / 2) ** 2);
 				variance[k] = variance[k]! + perRoot;
+				halfVariance[k] = halfVariance[k]! + perRoot / roots;
 			}
 			for (let k = 0; k < 4; k++)
 				if (split[k]![0].length + split[k]![1].length > 0)
@@ -172,12 +178,14 @@ export function* chooseWs6PartitionSteps(input: {
 		}
 		let removed = -(mean[0][4]! * mean[1][4]!) / areaM2;
 		let added = -variance[4]! / areaM2;
+		let uncertainty = 0;
 		const children: SplitNode[] = [];
 		for (let k = 0; k < 4; k++) {
 			// A sliver child cannot turn a stray deposit into a large density.
 			const childArea = areaM2 * Math.max(1e-3, fractions[k]!);
 			removed += (mean[0][k]! * mean[1][k]!) / childArea;
 			added += variance[k]! / childArea;
+			uncertainty += (halfVariance[k]! / childArea) ** 2;
 			const child = grow(
 				`${cellId}:q${k}`,
 				{
@@ -195,7 +203,7 @@ export function* chooseWs6PartitionSteps(input: {
 		}
 		return {
 			cellId,
-			gain: removed,
+			gain: removed - Math.sqrt(uncertainty),
 			rootVariance: added,
 			children,
 		};
