@@ -10,16 +10,8 @@
  */
 import { encodeCanonicalTuple } from './contract';
 import { summarizeWs6PilotVariance } from './ws6-allocation';
-import {
-	clipPolygonToRect,
-	polygonArea,
-	type Point2,
-} from './chart-geometry';
-import {
-	refineReceiverMesh,
-	type ReceiverCell,
-	type ReceiverMesh,
-} from './receiver-coverage';
+import { clipPolygonToRect, polygonArea, type Point2 } from './chart-geometry';
+import { refineReceiverMesh, type ReceiverCell, type ReceiverMesh } from './receiver-coverage';
 import {
 	buildRefinementRequestSet,
 	evaluateBoxContrast,
@@ -105,7 +97,9 @@ type ChartLayout = {
 
 function geometryBasePitch(cells: readonly ReceiverCell[]): number {
 	const pitches = cells
-		.map((cell) => Math.max(cell.bounds.uMax - cell.bounds.uMin, cell.bounds.vMax - cell.bounds.vMin))
+		.map((cell) =>
+			Math.max(cell.bounds.uMax - cell.bounds.uMin, cell.bounds.vMax - cell.bounds.vMin),
+		)
 		.filter((value) => Number.isFinite(value) && value > 0)
 		.sort((a, b) => a - b);
 	if (pitches.length === 0) return 0;
@@ -157,10 +151,7 @@ function chartLayouts(mesh: ReceiverMesh): readonly ChartLayout[] {
 function probeLevels(layout: ChartLayout, floorM: number): readonly number[] {
 	const maxLevel = Math.min(
 		layout.baseResolution * 2 ** MAX_ADAPTIVE_DEPTH,
-		Math.max(
-			layout.baseResolution,
-			Math.floor(layout.sideM / (8 * Math.max(floorM, 1e-9))),
-		),
+		Math.max(layout.baseResolution, Math.floor(layout.sideM / (8 * Math.max(floorM, 1e-9)))),
 	);
 	const levels: number[] = [];
 	for (let level = layout.baseResolution; level <= maxLevel; level *= 2) {
@@ -212,7 +203,10 @@ function localObservations(
 	return out;
 }
 
-function observationMeanScale(observations: readonly DiscoveryObservation[], roots: number): number {
+function observationMeanScale(
+	observations: readonly DiscoveryObservation[],
+	roots: number,
+): number {
 	if (!(roots > 0) || observations.length === 0) return 0;
 	let sum = 0;
 	for (const observation of observations) sum += Math.abs(observation.weight);
@@ -253,9 +247,7 @@ function costRankedCandidateScore(
 		? Math.max(1, candidate.deltaWork) / Math.max(1e-300, workFree)
 		: 0;
 	const byteTerm =
-		Number.isFinite(bytesFree) && bytesFree > 0
-			? Math.max(1, candidate.deltaBytes) / bytesFree
-			: 0;
+		Number.isFinite(bytesFree) && bytesFree > 0 ? Math.max(1, candidate.deltaBytes) / bytesFree : 0;
 	const cost = Math.max(1e-300, byteTerm + workTerm);
 	return benefit / cost;
 }
@@ -282,9 +274,7 @@ export function orderWs6CostRankedSplits(input: {
 		Number.isFinite(input.bytesFree) && input.bytesFree > 0
 			? input.bytesFree
 			: Number.POSITIVE_INFINITY;
-	const byId = new Map(
-		input.candidates.map((candidate) => [candidate.cellId, candidate] as const),
-	);
+	const byId = new Map(input.candidates.map((candidate) => [candidate.cellId, candidate] as const));
 	const sorted = [...input.candidates].sort((a, b) => {
 		const scoreA = costRankedCandidateScore(a, workFree, bytesFree);
 		const scoreB = costRankedCandidateScore(b, workFree, bytesFree);
@@ -299,8 +289,7 @@ export function orderWs6CostRankedSplits(input: {
 	});
 	const reserved: string[] = [];
 	const reservedSet = new Set<string>();
-	const workQuota =
-		Math.max(0, Number.isFinite(input.workBudget) ? input.workBudget : 0) / 8;
+	const workQuota = Math.max(0, Number.isFinite(input.workBudget) ? input.workBudget : 0) / 8;
 	const bytesQuota =
 		input.bytesBudget !== null && Number.isFinite(input.bytesBudget)
 			? Math.max(0, input.bytesBudget) / 8
@@ -438,9 +427,7 @@ function evaluatePriorNodeEvidence(
 	if (!(pitchU > 0) || !(pitchV > 0)) return 'unknown';
 	const baseDepth = layout.leaves[0]?.depth ?? 0;
 	const fractions =
-		node.depth === baseDepth
-			? cellChildFractions(node)
-			: ([0.25, 0.25, 0.25, 0.25] as const);
+		node.depth === baseDepth ? cellChildFractions(node) : ([0.25, 0.25, 0.25, 0.25] as const);
 	const areaM2 = pitchU * pitchV;
 	const accumulate = (observations: readonly DiscoveryObservation[]) => {
 		const childSums = [0, 0, 0, 0];
@@ -575,13 +562,21 @@ export function selectWs6AdaptivePartition(input: {
 	const { mesh } = input;
 	const floorM = input.floorM ?? WS6_ADAPTIVE_FLOOR_M;
 	if (!(Number.isFinite(floorM) && floorM > 0))
-		return { ok: false, reason: 'invalid-floor', message: 'WS6 adaptive discovery floor must be positive.' };
+		return {
+			ok: false,
+			reason: 'invalid-floor',
+			message: 'WS6 adaptive discovery floor must be positive.',
+		};
 	if (
 		input.maxBytes !== undefined &&
 		input.maxBytes !== null &&
 		!(Number.isFinite(input.maxBytes) && input.maxBytes >= 0)
 	)
-		return { ok: false, reason: 'invalid-max-bytes', message: 'WS6 adaptive byte budget must be nonnegative.' };
+		return {
+			ok: false,
+			reason: 'invalid-max-bytes',
+			message: 'WS6 adaptive byte budget must be nonnegative.',
+		};
 	const layouts = chartLayouts(mesh);
 	const layoutByKey = new Map(layouts.map((layout) => [layout.chartKey, layout] as const));
 	const votesByKey = new Map<string, MergedVote>();
@@ -634,7 +629,11 @@ export function selectWs6AdaptivePartition(input: {
 			]);
 			return fractionByBounds.get(key) ?? null;
 		};
-		const childFractions = (box: { readonly level: number; readonly i: number; readonly j: number }) => {
+		const childFractions = (box: {
+			readonly level: number;
+			readonly i: number;
+			readonly j: number;
+		}) => {
 			const pitch = layout.sideM / box.level;
 			const uMin = layout.minU + box.i * pitch;
 			const vMin = layout.minV + box.j * pitch;
@@ -767,7 +766,10 @@ export function selectWs6AdaptivePartition(input: {
 		const layout = layoutByKey.get(chartKey)!;
 		const chartVotes = votesByChart.get(chartKey)!;
 		const levels = levelsByChart.get(chartKey) ?? [layout.baseResolution];
-		const maxLevel = Math.max(levels[levels.length - 1] ?? layout.baseResolution, ...chartVotes.map((v) => v.level * 4));
+		const maxLevel = Math.max(
+			levels[levels.length - 1] ?? layout.baseResolution,
+			...chartVotes.map((v) => v.level * 4),
+		);
 		const built = buildRefinementRequestSet(chartVotes, {
 			baseResolution: layout.baseResolution,
 			maxLevel,
@@ -963,9 +965,7 @@ export function selectWs6AdaptivePartition(input: {
 		}
 		const actualDeltaBytes = Math.max(0, refined.mesh.estimatedBytes - currentMesh.estimatedBytes);
 		if (bytesBudget !== null && actualDeltaBytes > remainingBytes + 1e-9) {
-			rejectedRequests.push(
-				...orderedIds.map((cellId) => ({ cellId, reason: 'max-bytes' })),
-			);
+			rejectedRequests.push(...orderedIds.map((cellId) => ({ cellId, reason: 'max-bytes' })));
 			limited = true;
 			break;
 		}
@@ -1001,9 +1001,7 @@ export function selectWs6AdaptivePartition(input: {
 		} else {
 			priorHandled = true;
 			const priorMesh = priorReplay.mesh;
-			const priorCellById = new Map(
-				priorMesh.cells.map((cell) => [cell.cellId, cell] as const),
-			);
+			const priorCellById = new Map(priorMesh.cells.map((cell) => [cell.cellId, cell] as const));
 			const internalNodes = priorMesh.cells
 				.filter((cell) => !cell.isLeaf && cell.childCellIds.length > 0)
 				.sort((a, b) => b.depth - a.depth || compareCodeUnits(a.cellId, b.cellId));
@@ -1094,9 +1092,7 @@ export function selectWs6AdaptivePartition(input: {
 				.sort(compareCodeUnits);
 			for (const cellId of finalInternal) {
 				const retained = retainedPrior.has(cellId) && finalInternal.has(cellId);
-				weakBits[cellId] = retained
-					? Math.max(0, Math.min(1, nextBits.get(cellId) ?? 0))
-					: 0;
+				weakBits[cellId] = retained ? Math.max(0, Math.min(1, nextBits.get(cellId) ?? 0)) : 0;
 			}
 			if (retainedPriorCellIds.length > 0) labels.add('ws6-adaptive-retained');
 			if (coarsenedCellIds.length > 0) labels.add('ws6-adaptive-coarsened');
@@ -1196,8 +1192,7 @@ export function evaluateWs6ValidationBlock(input: {
 		...(input.maxLiveCells !== undefined ? { maxLiveCells: input.maxLiveCells } : {}),
 		...(input.maxWork !== undefined ? { maxWork: input.maxWork } : {}),
 	});
-	if (!selection.ok)
-		return { ok: false, reason: selection.reason, message: selection.message };
+	if (!selection.ok) return { ok: false, reason: selection.reason, message: selection.message };
 	const deficiencies: string[] = [];
 	if (selection.refined) deficiencies.push('unresolved-split');
 	for (const stream of input.streams) {
@@ -1225,9 +1220,7 @@ export function evaluateWs6ValidationBlock(input: {
 						evidence.scoredRoots < VALIDATION_MINIMUM_EVIDENCE ||
 						evidence.ess < VALIDATION_MINIMUM_EVIDENCE - 1e-9
 					)
-						deficiencies.push(
-							`unproved-caster:${stream.sourceId}:${side}:${caster}`,
-						);
+						deficiencies.push(`unproved-caster:${stream.sourceId}:${side}:${caster}`);
 				}
 			}
 		}
@@ -1237,9 +1230,7 @@ export function evaluateWs6ValidationBlock(input: {
 	const limited = selection.labels.includes('ws6-adaptive-limited');
 	const labels = ['ws6-adaptive-validation'];
 	labels.push(
-		requiresRetry
-			? 'ws6-adaptive-validation-unresolved'
-			: 'ws6-adaptive-validation-clear',
+		requiresRetry ? 'ws6-adaptive-validation-unresolved' : 'ws6-adaptive-validation-clear',
 	);
 	if (deficiencies.some((entry) => entry.startsWith('low-evidence:')))
 		labels.push('ws6-adaptive-validation-low-evidence');
@@ -1327,8 +1318,7 @@ export function summarizeWs6ValidationBlockVariance(
 		for (let index = 0; index < positiveRoots.length; index++)
 			values[index] = positiveRoots[index]![1];
 		const summary = summarizeWs6PilotVariance(values, 1);
-		if (!summary.ok)
-			return { ok: false, reason: summary.reason, message: summary.message };
+		if (!summary.ok) return { ok: false, reason: summary.reason, message: summary.message };
 		bySource[stream.sourceId] = Object.freeze({
 			roots: summary.summary.roots,
 			observedRoots: positiveRoots.length,
@@ -1381,9 +1371,7 @@ export type Ws6ValidationRegionVarianceResult =
 	| {
 			readonly ok: true;
 			readonly regions: readonly Ws6ValidationRegionSummary[];
-			readonly leafVariancesBySource: Readonly<
-				Record<string, Readonly<Record<string, number>>>
-			>;
+			readonly leafVariancesBySource: Readonly<Record<string, Readonly<Record<string, number>>>>;
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
@@ -1555,7 +1543,8 @@ export function summarizeWs6ValidationRegionVariance(input: {
 	if (input.leafPatchKeys) {
 		for (const leaf of leaves) {
 			const patchKey = input.leafPatchKeys[leaf.cellId] ?? input.leafPatchKeys[leaf.baseCellId];
-			if (typeof patchKey === 'string' && patchKey.length > 0) patchByLeaf.set(leaf.cellId, patchKey);
+			if (typeof patchKey === 'string' && patchKey.length > 0)
+				patchByLeaf.set(leaf.cellId, patchKey);
 		}
 		const byPatch = new Map<string, string[]>();
 		for (const [leafId, patchKey] of patchByLeaf) {
@@ -1577,7 +1566,12 @@ export function summarizeWs6ValidationRegionVariance(input: {
 	const spatialRegionsByChart = new Map<string, RegionDef[]>();
 	const spatialRegionsAllCharts: RegionDef[] = [];
 	const inside = (
-		bounds: { readonly uMin: number; readonly uMax: number; readonly vMin: number; readonly vMax: number },
+		bounds: {
+			readonly uMin: number;
+			readonly uMax: number;
+			readonly vMin: number;
+			readonly vMax: number;
+		},
 		point: Point2,
 	): boolean =>
 		point[0] >= bounds.uMin &&
@@ -1669,10 +1663,7 @@ export function summarizeWs6ValidationRegionVariance(input: {
 	}
 	const regionTotalsBySource = new Map<string, Map<string, Map<string, number>>>();
 	const leafTotalsBySource = new Map<string, Map<string, Map<string, number>>>();
-	const observationRegions = (
-		leaf: ReceiverCell,
-		point: Point2 | null,
-	): readonly string[] => {
+	const observationRegions = (leaf: ReceiverCell, point: Point2 | null): readonly string[] => {
 		const ids = new Set<string>();
 		const componentId = componentRegionByLeaf.get(leaf.cellId);
 		if (componentId) ids.add(componentId);
@@ -1707,8 +1698,7 @@ export function summarizeWs6ValidationRegionVariance(input: {
 				const raw = observation.lumaWeight ?? observation.weight;
 				if (!Number.isFinite(raw) || raw <= 0) continue;
 				const point: Point2 | null =
-					Number.isFinite(observation.pointChart[0]) &&
-					Number.isFinite(observation.pointChart[1])
+					Number.isFinite(observation.pointChart[0]) && Number.isFinite(observation.pointChart[1])
 						? observation.pointChart
 						: null;
 				for (const regionId of observationRegions(leaf, point)) {
@@ -1746,8 +1736,7 @@ export function summarizeWs6ValidationRegionVariance(input: {
 			const regionTotals = regionTotalsBySource.get(stream.sourceId)?.get(region.regionId);
 			const { positive, values } = summarizeTotals(regionTotals, totalRoots);
 			const summary = summarizeWs6PilotVariance(values, 1);
-			if (!summary.ok)
-				return { ok: false, reason: summary.reason, message: summary.message };
+			if (!summary.ok) return { ok: false, reason: summary.reason, message: summary.message };
 			bySource[stream.sourceId] = Object.freeze({
 				roots: summary.summary.roots,
 				observedRoots: positive.length,
@@ -1775,8 +1764,7 @@ export function summarizeWs6ValidationRegionVariance(input: {
 			for (const leafId of [...leafTotals.keys()].sort(compareCodeUnits)) {
 				const { values } = summarizeTotals(leafTotals.get(leafId), stream.roots * 2);
 				const summary = summarizeWs6PilotVariance(values, 1);
-				if (!summary.ok)
-					return { ok: false, reason: summary.reason, message: summary.message };
+				if (!summary.ok) return { ok: false, reason: summary.reason, message: summary.message };
 				out[leafId] = summary.summary.variance;
 			}
 		}
@@ -1803,8 +1791,14 @@ export function replayWs6PartitionRefinement(
 	let remainingWork = options.maxWork ?? Number.MAX_SAFE_INTEGER;
 	for (const round of splitRounds) {
 		if (round.length === 0)
-			return { ok: false, reason: 'empty-split-round', message: 'Partition replay round is empty.' };
-		const leafIds = new Set(currentMesh.cells.filter((cell) => cell.isLeaf).map((cell) => cell.cellId));
+			return {
+				ok: false,
+				reason: 'empty-split-round',
+				message: 'Partition replay round is empty.',
+			};
+		const leafIds = new Set(
+			currentMesh.cells.filter((cell) => cell.isLeaf).map((cell) => cell.cellId),
+		);
 		for (const cellId of round) {
 			if (!leafIds.has(cellId))
 				return {
@@ -1822,8 +1816,7 @@ export function replayWs6PartitionRefinement(
 				maxWork: remainingWork,
 			},
 		);
-		if (!refined.ok)
-			return { ok: false, reason: refined.reason, message: refined.message };
+		if (!refined.ok) return { ok: false, reason: refined.reason, message: refined.message };
 		if (refined.rejected.length > 0 || refined.splitCellIds.length === 0)
 			return {
 				ok: false,

@@ -60,7 +60,7 @@ Keep arbitrary-order mode and its refusal suite unchanged.
   oracle on complete fixtures, including refusal, counts, signs, ordering and invalid
   inputs. Compare raw values separately from new partition IDs on changed meshes.
 
-## 4 · Reuse and relighting
+## 2 · Reuse and relighting
 
 Keep `g4/lifecycle-dependencies.ts` verification, including refusal proofs, explicit
 route, capture loss and ABA. Add D1 **physical** operator and patch-set revisions
@@ -139,7 +139,7 @@ replicate statistics. Replaying to a different domain must use the **original**
 coordinate key and a separate destination partition proof. If the producer cannot
 separate these, use the selected fresh-epoch path. No transfer of N on interpolation.
 
-## 1–5 · Phase admission
+## 3 · Phase admission
 
 One per-Canvas `optics/capacity.ts` authority, `CausticCapacitySync` mirroring and
 `admitTimeline` before dispatch. Preflight the worst concurrent live set per phase.
@@ -236,7 +236,7 @@ and existing D1 solve. No dense smoothing matrix. Retained growth for a fixed
 domain is bounded by arena capacities and O(Σ Nᵢ/256) block metadata through settle.
 Release that metadata with the active store.
 
-## 5 · One worker, one commit
+## 4 · One worker, one commit
 
 - Replace `caustic-controller.ts:start`'s two full requests with the same
   `client.caustic` request per milestone carrying expected continuation ID,
@@ -297,7 +297,7 @@ Release that metadata with the active store.
   Preserve WS4a studio refusal and capture handling. Verify recovery from fresh
   accepted state, including all counters and late handles.
 
-## 6 · Marginal value and device lock
+## 5 · Marginal value and device lock
 
 Extend `apps/editor/tests/e2e/g4-stage-6b-ws5/value-curves.ts` and its mounted harness.
 Do not treat the old 306.8 MiB minimum (including a projected two-focus reserve),

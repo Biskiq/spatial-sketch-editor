@@ -131,7 +131,9 @@ export type Ws6DeliveryHooks<TCandidate> = {
 		readonly ranges: readonly Ws6MilestoneRange[];
 	}) => number;
 	/** Send one milestone request on the single live continuation. */
-	readonly dispatch: (request: Ws6MilestoneRequest) => Promise<Ws6MilestoneReply<TCandidate> | null>;
+	readonly dispatch: (
+		request: Ws6MilestoneRequest,
+	) => Promise<Ws6MilestoneReply<TCandidate> | null>;
 	/** Install a verified candidate atomically; must not partially mutate state. */
 	readonly installAtomic: (
 		candidate: TCandidate,
@@ -335,18 +337,34 @@ export function ws6PublishedReplyFlags(
 export function ws6ProgressFlagFields(flags: Ws6MilestoneReplyFlags): Partial<Ws6ProgressInput> {
 	return {
 		...(flags.pilotRootsBySource ? { pilotRootsBySource: flags.pilotRootsBySource } : {}),
-		...(flags.droppedCandidates !== undefined ? { droppedCandidates: flags.droppedCandidates } : {}),
+		...(flags.droppedCandidates !== undefined
+			? { droppedCandidates: flags.droppedCandidates }
+			: {}),
 		...(flags.unresolvedStrata !== undefined ? { unresolvedStrata: flags.unresolvedStrata } : {}),
 		...(flags.coverageKey ? { coverageKey: flags.coverageKey } : {}),
-		...(flags.unresolvedDiscovery !== undefined ? { unresolvedDiscovery: flags.unresolvedDiscovery } : {}),
-		...(flags.unsupportedUncertainty !== undefined ? { unsupportedUncertainty: flags.unsupportedUncertainty } : {}),
-		...(flags.unqualifiedCoverage !== undefined ? { unqualifiedCoverage: flags.unqualifiedCoverage } : {}),
-		...(flags.missingSampledStrata !== undefined ? { missingSampledStrata: flags.missingSampledStrata } : {}),
+		...(flags.unresolvedDiscovery !== undefined
+			? { unresolvedDiscovery: flags.unresolvedDiscovery }
+			: {}),
+		...(flags.unsupportedUncertainty !== undefined
+			? { unsupportedUncertainty: flags.unsupportedUncertainty }
+			: {}),
+		...(flags.unqualifiedCoverage !== undefined
+			? { unqualifiedCoverage: flags.unqualifiedCoverage }
+			: {}),
+		...(flags.missingSampledStrata !== undefined
+			? { missingSampledStrata: flags.missingSampledStrata }
+			: {}),
 		...(flags.unboundedTails !== undefined ? { unboundedTails: flags.unboundedTails } : {}),
-		...(flags.failedPhysicalLaw !== undefined ? { failedPhysicalLaw: flags.failedPhysicalLaw } : {}),
+		...(flags.failedPhysicalLaw !== undefined
+			? { failedPhysicalLaw: flags.failedPhysicalLaw }
+			: {}),
 		...(flags.invalidSolver !== undefined ? { invalidSolver: flags.invalidSolver } : {}),
-		...(flags.inadmissibleGeneration !== undefined ? { inadmissibleGeneration: flags.inadmissibleGeneration } : {}),
-		...(flags.terminalLinearSeChecks ? { terminalLinearSeChecks: flags.terminalLinearSeChecks } : {}),
+		...(flags.inadmissibleGeneration !== undefined
+			? { inadmissibleGeneration: flags.inadmissibleGeneration }
+			: {}),
+		...(flags.terminalLinearSeChecks
+			? { terminalLinearSeChecks: flags.terminalLinearSeChecks }
+			: {}),
 	};
 }
 
@@ -491,8 +509,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			const durationMs = hooks.now() - dispatchStartedAtMs;
 			const staleByCancel = cancelled || generation !== dispatchGeneration;
 			if (staleByCancel) {
-				if (reply?.candidate !== undefined)
-					hooks.releaseCandidate(reply.candidate, 'cancelled');
+				if (reply?.candidate !== undefined) hooks.releaseCandidate(reply.candidate, 'cancelled');
 				return finishCancelled(cancelReason);
 			}
 			if (reply === null) return finishCancelled('no-reply');
@@ -568,10 +585,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			}
 			if (
 				rangesKey(reply.sealedRanges) !== rangesKey(expectedSealedRanges(plan, milestone)) ||
-				!sameSealedTotals(
-					reply.sealedBySource,
-					expectedSealedBySource(plan, milestone),
-				)
+				!sameSealedTotals(reply.sealedBySource, expectedSealedBySource(plan, milestone))
 			) {
 				const reason = 'sealed-prefix-mismatch';
 				discard(reason);
@@ -621,10 +635,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				});
 			}
 			const progress = evaluated.progress;
-			if (
-				(progress.state === 'settled' || progress.state === 'limited') &&
-				!finalSeal
-			) {
+			if ((progress.state === 'settled' || progress.state === 'limited') && !finalSeal) {
 				const reason = 'terminal-barrier-before-final-seal';
 				discard(reason);
 				return finish({
@@ -695,12 +706,17 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				progress,
 			});
 			milestones.push(record);
-			hooks.onMilestone?.({ ...record, continuationId, final: finalSeal, sealedBySource: reply.sealedBySource });
+			hooks.onMilestone?.({
+				...record,
+				continuationId,
+				final: finalSeal,
+				sealedBySource: reply.sealedBySource,
+			});
 			if (finalSeal) {
 				releaseContinuationOnce('sealed');
 				return finish({
 					status: progress.state === 'limited' ? 'limited' : 'settled',
-					reason: progress.state === 'limited' ? progress.reason[0] ?? 'limited' : null,
+					reason: progress.state === 'limited' ? (progress.reason[0] ?? 'limited') : null,
 					reasons: progress.reason,
 					labels,
 					milestones,

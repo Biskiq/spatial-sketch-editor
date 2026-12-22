@@ -41,6 +41,13 @@ const IDENTITY_FIELDS = [
 ] as const;
 
 const REGISTERED_STORES = new WeakSet<object>();
+// O(1) leaf lookup for admitted U stores. Eye-path diffuse vertices query the
+// same leaf many times per trace; scanning all store entries per lookup made
+// G3-with-G4 eye transport scale with the full receiver mesh.
+const STORE_ENTRY_INDEX = new WeakMap<
+	object,
+	ReadonlyMap<string, UReceiverStore['entries'][number]>
+>();
 
 export function validateUReceiverIdentity(
 	value: unknown,
@@ -240,11 +247,30 @@ export function createUReceiverStore(input: UReceiverStore): UReceiverStore {
 	const checked = assertValid('UReceiverStore', readUReceiverStore(input));
 	const frozen = freezeContract(checked);
 	REGISTERED_STORES.add(frozen);
+	const index = new Map<string, UReceiverStore['entries'][number]>();
+	for (const entry of frozen.entries) index.set(entry.leafId, entry);
+	STORE_ENTRY_INDEX.set(frozen, index);
 	return frozen;
 }
 
 export function isRegisteredUReceiverStore(value: unknown): value is UReceiverStore {
 	return typeof value === 'object' && value !== null && REGISTERED_STORES.has(value as object);
+}
+
+/** O(1) admitted-store entry lookup by leaf id; `null` when absent. */
+export function findUReceiverStoreEntry(
+	store: UReceiverStore,
+	leafId: string,
+): UReceiverStore['entries'][number] | null {
+	if (!isRegisteredUReceiverStore(store)) return null;
+	let index = STORE_ENTRY_INDEX.get(store);
+	if (!index) {
+		const built = new Map<string, UReceiverStore['entries'][number]>();
+		for (const entry of store.entries) built.set(entry.leafId, entry);
+		index = built;
+		STORE_ENTRY_INDEX.set(store, index);
+	}
+	return index.get(leafId) ?? null;
 }
 
 export function validateUReceiverQuery(value: unknown, path = '$'): ValidationIssue[] {

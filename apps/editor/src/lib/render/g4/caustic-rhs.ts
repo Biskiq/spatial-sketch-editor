@@ -24,7 +24,11 @@ import {
 	type Point2,
 	type Polygon2,
 } from './chart-geometry';
-import { getRegisteredReceiverMeshSupport, type ReceiverCell, type ReceiverMesh } from './receiver-coverage';
+import {
+	getRegisteredReceiverMeshSupport,
+	type ReceiverCell,
+	type ReceiverMesh,
+} from './receiver-coverage';
 import {
 	buildRestrictionOverlap,
 	integrateRestrictionRhs,
@@ -309,11 +313,15 @@ export function buildCausticD1PatchTargets(input: {
 				reason: 'patch-binding-mismatch',
 				message: `D1 patch ${patch.key} ownership disagrees with its V1 chart binding.`,
 			};
-		if (Math.abs(patch.area - binding.area) > areaTolerance(Math.max(patch.area, binding.area)))
+		const bindingPhysicalArea = binding.area * binding.chartAreaScaleM2;
+		if (
+			Math.abs(patch.area - bindingPhysicalArea) >
+			areaTolerance(Math.max(patch.area, bindingPhysicalArea))
+		)
 			return {
 				ok: false,
 				reason: 'patch-area-mismatch',
-				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding area ${binding.area}.`,
+				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding physical area ${bindingPhysicalArea}.`,
 			};
 		const pieces: FootprintPiece[] = [];
 		const polygons: Polygon2[] = [];
@@ -506,8 +514,7 @@ function integrateViaRestrictionCsr(input: {
 			const sourceIncident: Record<string, number> = {};
 			for (const fragmentId of overlap.csr.fragmentIds) {
 				const cellId = fragmentCell.get(fragmentId)!;
-				sourceIncident[fragmentId] =
-					input.field.cells[cellId]!.combinedValues[channel] ?? 0;
+				sourceIncident[fragmentId] = input.field.cells[cellId]!.combinedValues[channel] ?? 0;
 			}
 			const rhs = integrateRestrictionRhs({
 				forest: entry.forest,
@@ -593,7 +600,8 @@ function integrateViaRestrictionCsr(input: {
 		const values = input.field.cells[cell.cellId]!.combinedValues;
 		const response = input.responseByCell[cell.cellId]!;
 		for (let channel = 0; channel < 3; channel++)
-			directTotals[channel]! += cell.coveredAreaM2 * (values[channel] ?? 0) * (response[channel] ?? 0);
+			directTotals[channel]! +=
+				cell.coveredAreaM2 * (values[channel] ?? 0) * (response[channel] ?? 0);
 	}
 	const relative = [0, 0, 0];
 	for (let channel = 0; channel < 3; channel++) {
@@ -952,9 +960,7 @@ export function buildCausticQOnlyRhs(input: CausticRhsInput): CausticQOnlyRhsRes
 		productFluxRelativeError,
 		totalFluxRelativeError,
 		labels: Object.freeze(labels),
-		...(csr.kind === 'ok'
-			? { restrictionCsr: Object.freeze(csr.provenance) }
-			: {}),
+		...(csr.kind === 'ok' ? { restrictionCsr: Object.freeze(csr.provenance) } : {}),
 		...(input.fieldKey !== undefined ? { fieldKey: input.fieldKey } : {}),
 	});
 	return {
@@ -1382,11 +1388,15 @@ async function buildCausticD1PatchTargetsCooperative(
 				reason: 'patch-binding-mismatch',
 				message: `D1 patch ${patch.key} ownership disagrees with its V1 chart binding.`,
 			};
-		if (Math.abs(patch.area - binding.area) > areaTolerance(Math.max(patch.area, binding.area)))
+		const bindingPhysicalArea = binding.area * binding.chartAreaScaleM2;
+		if (
+			Math.abs(patch.area - bindingPhysicalArea) >
+			areaTolerance(Math.max(patch.area, bindingPhysicalArea))
+		)
 			return {
 				ok: false,
 				reason: 'patch-area-mismatch',
-				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding area ${binding.area}.`,
+				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding physical area ${bindingPhysicalArea}.`,
 			};
 		const pieces: FootprintPiece[] = [];
 		const polygons: Polygon2[] = [];
@@ -1810,9 +1820,7 @@ export async function buildCausticQOnlyRhsCooperative(
 		productFluxRelativeError,
 		totalFluxRelativeError,
 		labels: Object.freeze(labels),
-		...(csr.kind === 'ok'
-			? { restrictionCsr: Object.freeze(csr.provenance) }
-			: {}),
+		...(csr.kind === 'ok' ? { restrictionCsr: Object.freeze(csr.provenance) } : {}),
 		...(input.fieldKey !== undefined ? { fieldKey: input.fieldKey } : {}),
 	});
 	return {

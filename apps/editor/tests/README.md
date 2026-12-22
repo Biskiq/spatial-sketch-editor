@@ -34,6 +34,9 @@ heavy-lane ownership rules.
   suites. A pure helper test cannot prove that production invokes it correctly.
 - Use representative equivalence classes. Where density proves continuity, conservatism or
   geometric correctness, preserve the sweep and give it explicit timeout headroom.
+- Wall-clock timeouts are hang detectors, not performance contracts. Every Vitest project
+  inherits the shared 30 s CI budget from `tools/ci/test-budgets.mjs`; a CPU-bound test that
+  needs longer declares its own timeout instead of inheriting the 5 s Vitest default.
 - Keep fixture inputs readable and expectations in the test. Use current version constants and
   maintain one dedicated version-refusal check per format family in the codec suites.
 - A new file needs a distinct contract or isolation requirement. A milestone, a changed private

@@ -327,9 +327,20 @@ export function estimateCausticPublicationBytes(value: unknown): number {
 			return;
 		}
 		if (Array.isArray(entry)) {
+			// One 8-byte slot per element. Primitive numbers/booleans already sit in
+			// that slot; visiting them again would double-count every array value.
 			bytes += entry.length * 8;
 			if (depth > 32) return;
-			for (const item of entry) visit(item, depth + 1);
+			for (const item of entry) {
+				if (
+					typeof item === 'number' ||
+					typeof item === 'boolean' ||
+					item === null ||
+					item === undefined
+				)
+					continue;
+				visit(item, depth + 1);
+			}
 			return;
 		}
 		if (entry instanceof Map) {
@@ -344,6 +355,18 @@ export function estimateCausticPublicationBytes(value: unknown): number {
 			return;
 		}
 		const record = entry as Record<string, unknown>;
+		// A receiver mesh carries its own accounted V8 object-graph footprint
+		// (`mesh.estimatedBytes`, shared strings counted once). Re-traversing its
+		// cells and links here would charge the same strings and slots twice.
+		if (
+			record.contract === 'g4-receiver-mesh/v1' &&
+			typeof record.estimatedBytes === 'number' &&
+			Number.isFinite(record.estimatedBytes) &&
+			record.estimatedBytes >= 0
+		) {
+			bytes += record.estimatedBytes;
+			return;
+		}
 		for (const key of Object.keys(record)) {
 			bytes += key.length * 2 + 8;
 			visit(record[key], depth + 1);
@@ -1008,6 +1031,7 @@ export function admitCausticPublicationResidency(input: {
 				if (released || lease.released()) return false;
 				const next = Math.floor(bytes);
 				if (!Number.isFinite(next) || next < 0) return false;
+				if (next === overlayBytes) return true;
 				if (!lease.resize({ cpu: input.publication.estimatedBytes, gpu: next })) return false;
 				overlayBytes = next;
 				return true;

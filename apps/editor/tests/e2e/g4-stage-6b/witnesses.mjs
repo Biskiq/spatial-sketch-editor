@@ -1,0 +1,1198 @@
+/**
+ * G4 Stage 6b · mounted qualification phases and witnesses (QEI).
+ *
+ * Orchestration (phase order, prerequisites, selection, retention) belongs to
+ * QEI. Gate semantics belong to the owning workstream named on each witness;
+ * a change to a witness's gates is that owner's change.
+ *
+ * Phases run in the canonical order below. `effect` says whether a phase
+ * changes the mounted World ('action'), only waits on a predicate ('wait') or
+ * only reads ('read'). A witness's `phases` are the phases whose observations
+ * its gates consume; prerequisites are resolved by `planPhases`.
+ *
+ * `context: 'independent'` means the witness's observations depend only on its
+ * phases and their prerequisites, so a focused run is equivalent to the full
+ * journey for that witness. `context: 'canonical'` means its acceptance meaning
+ * depends on the full journey's action history up to its last phase, so every
+ * earlier action phase runs too.
+ *
+ * Every gate is declared unconditionally with a stable id. A missing
+ * observation is `not-observed` (`need`), never a missing gate. `notApplicable`
+ * is used only where the original runner documented the exemption.
+ */
+import { need, notApplicable } from '../../../../../tools/qualification/qei.mjs';
+
+export const PROGRAMME = 'g4-stage-6b-mounted';
+
+export const PHASES = [
+	{ id: 'boot', effect: 'action', requires: [] },
+	{ id: 'load', effect: 'action', requires: ['boot'] },
+	{ id: 'initial-settle', effect: 'wait', requires: ['load'] },
+	{ id: 'caustic-terminal-stage', effect: 'wait', requires: ['load'] },
+	{ id: 'caustic-terminal-preview', effect: 'wait', requires: ['load'] },
+	{ id: 'post-g4-settle', effect: 'wait', requires: ['caustic-terminal-stage', 'caustic-terminal-preview'] },
+	{ id: 'preview-post-g4-settle', effect: 'wait', requires: ['caustic-terminal-preview'] },
+	{ id: 'collect-full', effect: 'read', requires: ['load'] },
+	{ id: 'mounted-epoch-fault', effect: 'action', requires: ['collect-full'] },
+	{ id: 'caustic-toggle-full', effect: 'action', requires: ['load'] },
+	{ id: 'journey-noDielectric', effect: 'action', requires: ['load'] },
+	{ id: 'journey-skyEdit', effect: 'action', requires: ['load'] },
+	{ id: 'journey-skyGain', effect: 'action', requires: ['load'] },
+	{ id: 'journey-weatherFog', effect: 'action', requires: ['load'] },
+	{ id: 'baseline-telemetry', effect: 'read', requires: ['load'] },
+	{ id: 'interaction-burst', effect: 'action', requires: ['load'] },
+];
+
+/**
+ * Downstream capabilities a witness's acceptance depends on. A capability
+ * that has not landed on this tree makes the witness `outstanding`: its gates
+ * still run and are recorded, but its result is neither the selecting
+ * workstream's pass nor its failure. The owning PR flips `landed` when it
+ * merges; retained observations are then re-evaluated without a rerun.
+ */
+export { default as CAPABILITIES } from './capabilities.json' with { type: 'json' };
+
+/**
+ * Dependency groups of every mounted witness (git pathspecs from the repository
+ * root). Deliberately coarse: any change in a group invalidates the evidence of
+ * every witness, because every witness observes the same mounted product. Gate
+ * code (this file) and capability state are not inputs: retained observations
+ * are re-evaluated with the current gates.
+ */
+/**
+ * Run configuration (a fingerprint component). Settle and burst limits are
+ * timeouts, not sample budgets, but a timeout can change an outcome, so a
+ * different value is different evidence.
+ */
+export function runConfig(env = {}) {
+	const settleMs = Math.max(30_000, Number(env.G4_6B_SETTLE_MS ?? 1_200_000));
+	return {
+		backends: ['webgpu'],
+		settleMs,
+		burstSettleMs: Math.max(30_000, Number(env.G4_6B_BURST_SETTLE_MS ?? settleMs)),
+		burstFrames: Math.max(2, Math.floor(Number(env.G4_6B_BURST_FRAMES ?? 90))),
+	};
+}
+
+export const FINGERPRINT_GROUPS = {
+	production: [
+		'apps/editor/src',
+		'apps/editor/static',
+		'packages',
+		'apps/editor/package.json',
+		'apps/editor/svelte.config.js',
+		'apps/editor/vite.config.ts',
+		'apps/editor/tsconfig.json',
+		'apps/editor/vite',
+	],
+	harness: [
+		'apps/editor/tests/e2e/g4-stage-6b',
+		':(exclude)apps/editor/tests/e2e/g4-stage-6b/witnesses.mjs',
+		':(exclude)apps/editor/tests/e2e/g4-stage-6b/capabilities.json',
+		':(exclude)apps/editor/tests/e2e/g4-stage-6b/inventory.json',
+		':(exclude)apps/editor/tests/e2e/g4-stage-6b/*.md',
+		'tools/qualification/qei.mjs',
+	],
+	toolchain: ['package-lock.json', 'package.json'],
+};
+
+const SURFACES = ['stage', 'preview'];
+const CHANNELS = ['ordinary', 'retainedQ', 'explicitU', 'combined'];
+
+// ---------------------------------------------------------------- WS1
+
+/** WS1 · Preview initial publication and root history (the Preview regression). */
+const previewInitialPublication = {
+	id: 'ws1.preview-initial-publication',
+	owner: 'WS1',
+	lane: 'ws1',
+	context: 'independent',
+	phases: ['caustic-terminal-preview', 'preview-post-g4-settle', 'collect-full'],
+	evaluate(o, gate) {
+		const outcome = o.row?.initialPreviewCausticOutcome;
+		const state = () => need(outcome?.state, 'Preview caustic controller state was not recorded');
+		const g3 = o.row?.full?.g3?.preview;
+		const labels = () => {
+			const s = state();
+			return Array.isArray(s.labels) ? s.labels : [];
+		};
+		// The refusal gates assert that something did not happen. Only a finished,
+		// published job proves that: one that withheld earlier never reached the
+		// step, and one still refining can be refused at its final commit.
+		const absent = (s, refused) => {
+			if (!refused && s.running !== false) need(null, 'Preview job had not finished');
+			if (!refused && s.lastStatus !== 'published') {
+				need(null, `Preview job withheld before this step (reason=${s.lastReason})`);
+			}
+			return !refused;
+		};
+		gate('preview.initial-g4.terminal', () => {
+			const r = need(outcome, 'Preview terminal wait did not run');
+			return [
+				r.settled === true && r.timedOut === false,
+				`Preview initial G4 job reaches a terminal outcome (settled=${r.settled}, timedOut=${r.timedOut}, elapsed=${r.elapsedMs} ms)`,
+			];
+		});
+		gate('preview.initial-g4.published', () => {
+			const s = state();
+			return [
+				s.lastStatus === 'published' && s.running === false && (s.published ?? 0) >= 1,
+				`Preview initial G4 job publishes (status=${s.lastStatus}, reason=${s.lastReason}, published=${s.published}, running=${s.running})`,
+			];
+		});
+		gate('preview.initial-g4.root-history-valid', () => {
+			const s = state();
+			const text = `${s.lastReason ?? ''} ${JSON.stringify(s.detail ?? '')}`;
+			return [
+				absent(s, /invalid-root-history|failed closure validation/.test(text)),
+				`Preview root history validates (reason=${s.lastReason}, detail=${String(JSON.stringify(s.detail ?? null)).slice(0, 240)})`,
+			];
+		});
+		gate('preview.initial-g4.forward-commit-accepted', () => {
+			const s = state();
+			return [
+				absent(s, s.lastReason === 'forward-commit-refused'),
+				`Preview forward commit is not refused (reason=${s.lastReason})`,
+			];
+		});
+		gate('preview.initial-g4.no-transmission-fallback', () => {
+			const s = state();
+			return [
+				absent(s, s.transmissionFallback !== null || labels().includes('preview-approx-transmission')),
+				`Preview settles dielectric casters without preview-approx-transmission fallback (state=${s.transmissionFallback}, labels=${labels().join(', ')})`,
+			];
+		});
+		gate('preview.initial-g4.settled-after-publication', () => {
+			const r = need(o.row?.previewPostG4Settle, 'Preview post-G4 settle did not run');
+			return [
+				r.settled === true,
+				`Preview shows a current final G3 pass after the G4 terminal (settled=${r.settled}, elapsed=${r.elapsedMs} ms, requireG4=${r.requireG4})`,
+			];
+		});
+		gate('preview.g3.carries-g4-product', () => {
+			const read = need(g3, 'Preview G3 readback was not collected');
+			return [
+				Boolean(read.g4),
+				`Preview G3 pass carries the G4 product (labels=${(read.labels ?? []).join(', ')})`,
+			];
+		});
+		gate('preview.g3.g4-additive', () => {
+			const g4 = need(need(g3, 'Preview G3 readback was not collected').g4, 'Preview G4 product withheld');
+			return [
+				g4.recomputedMaxAdditiveError <= g4.additiveTolerance,
+				`Preview G4 additive decomposition holds (${g4.recomputedMaxAdditiveError} <= ${g4.additiveTolerance})`,
+			];
+		});
+		gate('preview.g3.final-current-finite', () => {
+			const read = need(g3, 'Preview G3 readback was not collected');
+			return [
+				read.final === true && read.epochCurrent === true && read.finite === true,
+				`Preview G3 pass is final, current and finite (final=${read.final}, epochCurrent=${read.epochCurrent}, finite=${read.finite})`,
+			];
+		});
+		gate('preview.g3.zero-wrong-epoch', () => {
+			const snap = need(o.row?.full?.snapshots?.preview, 'Preview snapshot was not collected');
+			return [
+				snap.g3?.wrongEpochPresentations === 0,
+				`Preview made zero wrong-epoch presentations (${snap.g3?.wrongEpochPresentations})`,
+			];
+		});
+	},
+};
+
+/** WS1 · full-scene settle and G3/linear/D1 readback on both surfaces. */
+const fullSceneReadback = {
+	id: 'ws1.full-scene-readback',
+	owner: 'WS1',
+	lane: 'ws1',
+	context: 'independent',
+	phases: ['initial-settle', 'post-g4-settle', 'collect-full'],
+	evaluate(o, gate) {
+		const full = o.row?.full;
+		for (const surface of SURFACES) {
+			const g3 = full?.g3?.[surface];
+			const available = () => {
+				const read = need(g3, `${surface} G3 readback was not collected`);
+				if (read.available !== true) need(null, `${surface} G3 readback unavailable`);
+				return read;
+			};
+			gate(`${surface}.initial-settle`, () => {
+				const settle = need(o.row?.initialSettle, 'initial settle did not run');
+				return [settle.settled, `initial D1/G3 settle completed for both surfaces (${surface} checked)`];
+			});
+			gate(`${surface}.g3.available`, () => [
+				need(g3, `${surface} G3 readback was not collected`).available === true,
+				`${surface} G3 pass readback is available`,
+			]);
+			gate(`${surface}.g3.final`, () => [available().final === true, `${surface} G3 pass is final`]);
+			gate(`${surface}.g3.epoch-current`, () => [
+				available().epochCurrent === true,
+				`${surface} G3 pass is in the current epoch`,
+			]);
+			gate(`${surface}.g3.finite`, () => [available().finite === true, `${surface} G3 radiance is finite`]);
+			gate(`${surface}.g3.non-zero`, () => {
+				const read = available();
+				return [
+					read.radianceStats?.meanLuminance > 0,
+					`${surface} G3 radiance is non-zero (${read.radianceStats?.meanLuminance})`,
+				];
+			});
+			gate(`${surface}.g3.owns-pixels`, () => {
+				const read = available();
+				return [read.owned > 0, `${surface} G3 pass owns pixels (${read.owned})`];
+			});
+			gate(`${surface}.g3.g4-additive`, () => {
+				const g4 = need(available().g4, `${surface} G4 product withheld`);
+				return [
+					g4.recomputedMaxAdditiveError <= g4.additiveTolerance,
+					`${surface} G4 additive decomposition holds (${g4.recomputedMaxAdditiveError} <= ${g4.additiveTolerance})`,
+				];
+			});
+			gate(`${surface}.g3.zero-wrong-epoch`, () => {
+				const snap = need(full?.snapshots?.[surface], `${surface} snapshot was not collected`);
+				return [
+					snap.g3?.wrongEpochPresentations === 0,
+					`${surface} made zero wrong-epoch presentations`,
+				];
+			});
+			gate(`${surface}.g3.overlay-shown`, () => {
+				const snap = need(full?.snapshots?.[surface], `${surface} snapshot was not collected`);
+				return [snap.g3?.shown === true, `${surface} G3 overlay is shown after settle`];
+			});
+			const lin = full?.linear?.[surface];
+			const linear = () => need(lin, `${surface} linear capture was not collected`);
+			gate(`${surface}.linear.ok`, () => [linear().ok === true, `${surface} linear float capture succeeded`]);
+			gate(`${surface}.linear.finite`, () => [linear().finite === true, `${surface} linear capture is finite`]);
+			gate(`${surface}.linear.non-zero`, () => [
+				linear().nonZeroPixels > 0,
+				`${surface} linear capture has non-zero pixels (${linear().nonZeroPixels})`,
+			]);
+			gate(`${surface}.linear.mean-positive`, () => [
+				linear().meanLuminance > 0,
+				`${surface} linear mean luminance is positive`,
+			]);
+			const inside = () => (linear().points ?? []).filter((point) => Array.isArray(point.linear));
+			gate(`${surface}.linear.receivers-inside`, () => [
+				inside().length >= 3,
+				`${surface} linear capture samples at least 3 receivers inside the view (${inside().length})`,
+			]);
+			gate(`${surface}.linear.points-finite`, () => [
+				inside().every((point) => point.linear.every((value) => Number.isFinite(value))),
+				`${surface} linear point samples are finite`,
+			]);
+			const d1 = full?.illumination?.[surface];
+			const field = () => {
+				const read = need(d1, `${surface} D1 illumination was not collected`);
+				return need(read.field ? read : null, `${surface} D1 illumination field absent`);
+			};
+			gate(`${surface}.d1.field`, () => [
+				Boolean(need(d1, `${surface} D1 illumination was not collected`).field),
+				`${surface} D1 illumination field is present`,
+			]);
+			gate(`${surface}.d1.terms-non-zero`, () => [
+				Object.values(field().totals ?? {}).some((sum) => sum > 0),
+				`${surface} D1 illumination terms are non-zero`,
+			]);
+			gate(`${surface}.d1.per-term-samples`, () => {
+				const sample = field().samples?.[0];
+				return [
+					Array.isArray(sample?.sky) &&
+						Array.isArray(sample?.direct) &&
+						Array.isArray(sample?.firstDiffuse) &&
+						Array.isArray(sample?.higherDiffuse),
+					`${surface} D1 per-term samples have sky/direct/firstDiffuse/higherDiffuse`,
+				];
+			});
+			gate(`${surface}.d1.totals-finite`, () => {
+				const sample = field().samples?.[0];
+				return [
+					Array.isArray(sample?.total) && sample.total.every((value) => Number.isFinite(value)),
+					`${surface} D1 receiver totals are finite`,
+				];
+			});
+		}
+		gate('linear.positive-at-receivers', () => {
+			const lin = need(full?.linear, 'linear captures were not collected');
+			return [
+				Boolean(
+					lin.stage?.points?.some((point) => point.linear?.some((v) => v > 0)) &&
+						lin.preview?.points?.some((point) => point.linear?.some((v) => v > 0)),
+				),
+				'Stage and Preview linear samples contain positive radiance at visible receivers',
+			];
+		});
+	},
+};
+
+/** WS1 · full-scene Stage G4 publication, dielectric admission and budget shape. */
+const fullSceneG4Publication = {
+	id: 'ws1.full-scene-g4-publication',
+	owner: 'WS1',
+	lane: 'ws1',
+	context: 'independent',
+	phases: ['caustic-terminal-stage', 'post-g4-settle', 'collect-full'],
+	evaluate(o, gate) {
+		const outcome = o.row?.initialCausticOutcome;
+		const caustic = o.row?.full?.snapshots?.stage?.caustic;
+		const stageCaustic = () => need(caustic, 'full Stage caustic state was not collected');
+		const report = () => need(stageCaustic().lastReport, 'full Stage caustic report absent');
+		const labels = () => (Array.isArray(report().labels) ? report().labels : []);
+		const admission = () => (Array.isArray(report().casterAdmission) ? report().casterAdmission : []);
+		const sources = () => (Array.isArray(report().sources) ? report().sources : []);
+		const variability = () => report().variability ?? null;
+		const memory = () => report().memory ?? null;
+		const g3 = o.row?.full?.g3?.stage;
+		gate('stage.initial-g4.terminal', () => {
+			const r = need(outcome, 'Stage terminal wait did not run');
+			return [
+				r.settled === true && r.timedOut === false,
+				`full-scene initial G4 job reaches a terminal outcome (settled=${r.settled}, timedOut=${r.timedOut}, elapsed=${r.elapsedMs} ms)`,
+			];
+		});
+		gate('stage.initial-g4.published', () => {
+			const s = need(outcome?.state, 'Stage caustic state was not recorded');
+			return [
+				s.lastStatus === 'published' && s.running === false,
+				`full-scene initial G4 job publishes (status=${s.lastStatus}, reason=${s.lastReason})`,
+			];
+		});
+		gate('stage.caustic.published', () => {
+			const c = stageCaustic();
+			return [
+				c.lastStatus === 'published' && c.running === false,
+				`full-scene Stage caustic status is published (status=${c.lastStatus}, reason=${c.lastReason})`,
+			];
+		});
+		gate('stage.caustic.no-transmission-fallback', () => {
+			const c = stageCaustic();
+			return [
+				c.transmissionFallback === null && report().transmissionFallback === null,
+				`full-scene G4 settles every admitted dielectric caster without preview fallback (state=${c.transmissionFallback}, report=${report().transmissionFallback})`,
+			];
+		});
+		gate('stage.labels.dielectric-caster-active', () => [
+			labels().includes('dielectric-caster-active'),
+			`full-scene G4 report carries dielectric-caster-active (${labels().join(', ')})`,
+		]);
+		gate('stage.labels.sky-caster-guided', () => [
+			labels().includes('sky-caster-guided'),
+			`full-scene G4 report carries sky-caster-guided (${labels().join(', ')})`,
+		]);
+		gate('stage.admission.mixed-casters', () => {
+			const dielectric = admission().filter((entry) => entry.kind === 'dielectric' && entry.admitted);
+			const specular = admission().filter((entry) => entry.kind === 'specular' && entry.admitted);
+			return [
+				dielectric.length >= 2 && specular.length >= 1,
+				`full-scene G4 mixes admitted dielectric (${dielectric.length}) and specular (${specular.length}) casters`,
+			];
+		});
+		gate('stage.admission.no-refusal', () => [
+			Array.isArray(report().casterAdmission) && admission().every((entry) => entry.admitted === true),
+			`full-scene G4 admits every participant caster without refusal (${admission().length} entries)`,
+		]);
+		gate('stage.labels.no-preview-fallback', () => [
+			!labels().includes('preview-approx-transmission'),
+			'full-scene G4 report carries no preview-approx-transmission fallback label',
+		]);
+		gate('stage.labels.no-refusal', () => [
+			!labels().some((label) => /refus|non-passive|allocation|invalid-root|unresolved/.test(label)),
+			`full-scene G4 report carries no refusal or failure label (${labels().join(', ')})`,
+		]);
+		gate('stage.sources.six', () => [
+			sources().length === 6,
+			`full-scene G4 report covers all six D1 sources (${sources().length})`,
+		]);
+		gate('stage.sources.sky', () => [
+			sources().includes('sky'),
+			`full-scene G4 report transports the sky source through casters (${sources().join(', ')})`,
+		]);
+		gate('stage.variability.replicates', () => [
+			variability()?.replicates === 8,
+			`full-scene G4 report uses 8 IID replicates per source (${variability()?.replicates})`,
+		]);
+		gate('stage.variability.roots-per-replicate', () => [
+			variability()?.rootsPerReplicate === 4096,
+			`full-scene G4 report uses 4096 roots per replicate (${variability()?.rootsPerReplicate})`,
+		]);
+		gate('stage.roots.complete', () => {
+			const expected =
+				sources().length * (variability()?.replicates ?? 0) * (variability()?.rootsPerReplicate ?? 0);
+			return [
+				expected === 6 * 8 * 4096 && report().roots === expected,
+				`full-scene G4 report completes every queued root (${report().roots}/${expected})`,
+			];
+		});
+		gate('stage.variability.per-source', () => {
+			const keys = Object.keys(variability()?.perSource ?? {}).sort();
+			return [
+				JSON.stringify(keys) === JSON.stringify([...sources()].sort()),
+				`full-scene G4 variability reports every source (${keys.length}/${sources().length})`,
+			];
+		});
+		gate('stage.slices', () => [
+			(report().slices ?? 0) > 0,
+			`full-scene G4 report commits slices (${report().slices})`,
+		]);
+		gate('stage.memory.ledger-peak-recorded', () => [
+			Number.isFinite(memory()?.ledgerPeakLiveCpuBytes) && memory().ledgerPeakLiveCpuBytes > 0,
+			`full-scene G4 report records ledger peak live CPU bytes (${memory()?.ledgerPeakLiveCpuBytes})`,
+		]);
+		gate('stage.memory.ledger-within-ceiling', () => [
+			memory()?.ledgerPeakLiveCpuBytes <= memory()?.capacityCeilingCpuBytes,
+			`full-scene G4 ledger peak live CPU stays within the ceiling (${memory()?.ledgerPeakLiveCpuBytes} <= ${memory()?.capacityCeilingCpuBytes})`,
+		]);
+		gate('stage.memory.capacity-within-ceiling', () => [
+			memory()?.capacityPeakCpuBytes <= memory()?.capacityCeilingCpuBytes,
+			`full-scene G4 worker capacity peak stays within the ceiling (${memory()?.capacityPeakCpuBytes} <= ${memory()?.capacityCeilingCpuBytes})`,
+		]);
+		gate('stage.memory.no-dense-matrix', () => [
+			memory()?.denseQualificationMatrixBytes === 0,
+			'full-scene G4 report forms no dense qualification matrix',
+		]);
+		gate('stage.g3.final-current-finite', () => {
+			const read = need(g3, 'full Stage G3 readback was not collected');
+			return [
+				read.final === true && read.epochCurrent === true && read.finite === true,
+				`full Stage G3 pass is final, current and finite with G4 on (final=${read.final}, epochCurrent=${read.epochCurrent}, finite=${read.finite})`,
+			];
+		});
+		gate('stage.g3.zero-unresolved', () => {
+			const read = need(g3, 'full Stage G3 readback was not collected');
+			return [
+				read.unresolved === 0,
+				`full Stage G3 visual convergence leaves zero unresolved pixels with G4 on (${read.unresolved})`,
+			];
+		});
+		gate('stage.g3.zero-withheld', () => {
+			const read = need(g3, 'full Stage G3 readback was not collected');
+			return [
+				read.withheldRatio === 0,
+				`full Stage G3 withheld ratio is zero with G4 on (${read.withheldRatio})`,
+			];
+		});
+	},
+};
+
+/**
+ * The qualified G4 product checks shared by the full-scene and matched G4 ON
+ * witnesses. `requireQualified` adds the per-pixel qualification gates.
+ */
+function g4ProductGates(gate, prefix, label, product, requireQualified) {
+	const g4 = () => need(product(), `${label} G4 product absent`);
+	gate(`${prefix}.present`, () => [Boolean(product()), `${label} G4 product is present`]);
+	if (requireQualified) {
+		gate(`${prefix}.qualified`, () => [
+			g4().qualified === true,
+			`${label} G4 product is qualified (qualified=${g4().qualified}, diagnostic=${g4().diagnostic})`,
+		]);
+	}
+	gate(`${prefix}.not-diagnostic`, () => [g4().diagnostic === false, `${label} G4 product is not diagnostic`]);
+	gate(`${prefix}.additive`, () => [
+		g4().additiveOk === true && g4().recomputedMaxAdditiveError <= g4().additiveTolerance,
+		`${label} G4 additive decomposition holds (ok=${g4().additiveOk}, error=${g4().recomputedMaxAdditiveError} <= ${g4().additiveTolerance})`,
+	]);
+	gate(`${prefix}.channels-finite`, () => {
+		const channels = g4().channels ?? null;
+		return [
+			CHANNELS.every((name) => channels?.[name] && channels[name].nonFinite === 0),
+			`${label} G4 channels are finite (${CHANNELS.map((name) => `${name}=${channels?.[name]?.nonFinite}`).join(', ')})`,
+		];
+	});
+	for (const name of ['ordinary', 'retainedQ', 'combined']) {
+		gate(`${prefix}.${name}-non-zero`, () => [
+			(g4().channels?.[name]?.nonzero ?? 0) > 0,
+			`${label} G4 ${name} channel is non-zero (${g4().channels?.[name]?.nonzero})`,
+		]);
+	}
+	gate(`${prefix}.channel-sums-additive`, () => {
+		const channels = g4().channels ?? null;
+		const parts =
+			(channels?.ordinary?.sum ?? Number.NaN) +
+			(channels?.retainedQ?.sum ?? Number.NaN) +
+			(channels?.explicitU?.sum ?? Number.NaN);
+		const combined = channels?.combined?.sum ?? Number.NaN;
+		const error = Math.abs(combined - parts);
+		const scale = Math.max(1, Math.abs(combined));
+		return [
+			Number.isFinite(error) && error <= Math.max(1e-6, g4().additiveTolerance * scale),
+			`${label} G4 channel sums are additive (combined=${combined}, parts=${parts}, error=${error})`,
+		];
+	});
+	if (requireQualified) {
+		gate(`${prefix}.owns-pixels`, () => [g4().ownedPixels > 0, `${label} G4 owns receiver pixels (${g4().ownedPixels})`]);
+		gate(`${prefix}.qualifies-owned`, () => [
+			g4().qualifiedPixels === g4().ownedPixels,
+			`${label} G4 qualifies every owned pixel (${g4().qualifiedPixels}/${g4().ownedPixels})`,
+		]);
+		gate(`${prefix}.no-provisional-or-refused`, () => [
+			g4().provisionalPixels === 0 && g4().refusedPixels === 0,
+			`${label} G4 has no provisional or refused pixels (provisional=${g4().provisionalPixels}, refused=${g4().refusedPixels})`,
+		]);
+		gate(`${prefix}.coverage`, () => [Boolean(g4().coverage), `${label} G4 coverage report is present`]);
+	}
+}
+
+/**
+ * Full-scene qualified G4 product: receiver cell size and per-pixel
+ * qualification. Its acceptance depends on WS6-correct's adaptive leaves and
+ * reconstruction; WS1 does not rerun it while WS6-correct is outstanding.
+ */
+const fullSceneG4Qualification = {
+	id: 'ws6.full-scene-g4-qualification',
+	owner: 'WS6',
+	lane: 'integrated',
+	context: 'independent',
+	capabilities: ['ws6-correct'],
+	phases: ['caustic-terminal-stage', 'post-g4-settle', 'collect-full'],
+	evaluate(o, gate) {
+		gate('stage.cell-size', () => {
+			const report = need(o.row?.full?.snapshots?.stage?.caustic?.lastReport, 'full Stage caustic report absent');
+			return [
+				report.cellSizeM === 0.125,
+				`full-scene G4 report keeps the 0.125 m receiver cell size (${report.cellSizeM})`,
+			];
+		});
+		g4ProductGates(gate, 'stage.g4', 'full-scene', () => {
+			const g3 = need(o.row?.full?.g3?.stage, 'full Stage G3 readback was not collected');
+			return g3.g4 ?? null;
+		}, true);
+	},
+};
+
+// ---------------------------------------------------------------- WS0 / integrated
+
+/** WS0 · backend and device identity, bindings and matched cameras. */
+const identity = {
+	id: 'ws0.identity',
+	owner: 'WS0',
+	lane: 'ws1',
+	context: 'independent',
+	phases: ['collect-full'],
+	evaluate(o, gate) {
+		for (const surface of SURFACES) {
+			const read = () => need(o.row?.identity?.[surface], `${surface} identity was not collected`);
+			gate(`${surface}.backend`, () => [read().backend === 'webgpu', `${surface} reported backend ${read().backend} is webgpu`]);
+			gate(`${surface}.observed-backend`, () => [
+				read().observedBackend === 'webgpu' && read().backendMatches === true,
+				`${surface} observed backend ${read().observedBackend} matches reported (${read().backendMatches})`,
+			]);
+			gate(`${surface}.renderer-backend-flag`, () => [
+				read().rendererBackendFlag === true,
+				`${surface} renderer backend flag ${read().rendererBackendFlag} is a WebGPU backend`,
+			]);
+			gate(`${surface}.backend-class`, () => [
+				/webgpu/i.test(String(read().backendClass)),
+				`${surface} backend class ${read().backendClass} is WebGPU`,
+			]);
+			gate(`${surface}.host-ready`, () => [read().hostPhase === 'ready', `${surface} CanvasHost phase is ready (${read().hostPhase})`]);
+			gate(`${surface}.drawing-buffer`, () => [
+				read().canvas?.width === 960 && read().canvas?.height === 600,
+				`${surface} drawing buffer is 960x600 (${read().canvas?.width}x${read().canvas?.height})`,
+			]);
+			gate(`${surface}.navigator-gpu`, () => [read().navigatorGpu === true, `${surface} navigator.gpu is available`]);
+			gate(`${surface}.adapter`, () => [Boolean(read().webgpuAdapter), `${surface} reports a WebGPU adapter`]);
+		}
+		gate('navigator-gpu-before-boot', () => [
+			need(o.row?.requestedGpuPresent, 'boot did not record navigator.gpu') === true,
+			'navigator.gpu was available before boot',
+		]);
+		const info = () => need(o.row?.full?.info, 'exhibition info was not collected');
+		gate('exhibition.rooms', () => [info().geometry?.rooms === 3, `exhibition has 3 rooms (${info().geometry?.rooms})`]);
+		gate('exhibition.glass-orb', () => [
+			Boolean(info().entityIds?.includes('exhibit-glass-orb')),
+			'full scene includes the optical glass orb',
+		]);
+		gate('exhibition.mirror-sphere', () => [
+			Boolean(info().entityIds?.includes('exhibit-mirror-sphere')),
+			'full scene includes the polished mirror sphere',
+		]);
+		for (const surface of SURFACES) {
+			const probe = () => need(o.row?.cameraProjection?.[surface], `${surface} projection probe was not recorded`);
+			gate(`${surface}.projection.rejects-behind`, () => [
+				probe().behind?.inFront === false && probe().behind?.inside === false,
+				`${surface} projection rejects a point behind the camera (inFront ${probe().behind?.inFront}, inside ${probe().behind?.inside})`,
+			]);
+			gate(`${surface}.projection.accepts-front`, () => [
+				probe().front?.inFront === true && probe().front?.inside === true,
+				`${surface} projection accepts a point in front of the camera (inFront ${probe().front?.inFront}, inside ${probe().front?.inside})`,
+			]);
+		}
+		const views = () => need(o.row?.full?.views, 'camera views were not collected');
+		const close = (a, b, tolerance = 0.02) =>
+			Array.isArray(a) &&
+			Array.isArray(b) &&
+			a.length === 3 &&
+			b.length === 3 &&
+			Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= tolerance;
+		gate('camera.stage-matches-evaluation', () => [
+			close(views().stage?.position, info().pose?.eye),
+			'Stage camera matches the ViewportEvaluation eye',
+		]);
+		gate('camera.preview-position', () => [
+			close(views().preview?.position, views().stage?.position, 0.005),
+			'Preview camera matches the Stage camera position',
+		]);
+		gate('camera.preview-direction', () => {
+			const v = views();
+			const dot =
+				v.preview?.direction && v.stage?.direction
+					? v.preview.direction.reduce((sum, value, index) => sum + value * v.stage.direction[index], 0)
+					: 0;
+			return [dot > 0.9999, `Preview camera direction matches Stage (dot ${dot.toFixed(5)})`];
+		});
+		gate('camera.preview-fov', () => [
+			views().preview?.fov === views().stage?.fov,
+			`Preview fov ${views().preview?.fov} matches Stage fov ${views().stage?.fov}`,
+		]);
+		gate('camera.preview-projection', () => {
+			const a = views().stage?.projection;
+			const b = views().preview?.projection;
+			let diff = null;
+			if (Array.isArray(a) && Array.isArray(b) && a.length === 16 && b.length === 16) {
+				diff = 0;
+				for (let i = 0; i < 16; i += 1) diff = Math.max(diff, Math.abs(a[i] - b[i]));
+			}
+			return [
+				typeof diff === 'number' && diff <= 1e-6,
+				`Preview projection matches the Stage evaluated projection (max abs diff ${diff})`,
+			];
+		});
+		gate('renderer-generation', () => {
+			const hosts = need(o.row?.full?.hosts, 'host records were not collected');
+			const s = hosts.stage?.generation;
+			const p = hosts.preview?.generation;
+			return [
+				Number.isInteger(s) &&
+					s >= 0 &&
+					hosts.stage?.host?.generation === s &&
+					Number.isInteger(p) &&
+					p >= 0 &&
+					hosts.preview?.host?.generation === p,
+				`both surfaces report a consistent renderer generation (Stage ${s}, Preview ${p})`,
+			];
+		});
+	},
+};
+
+/** WS0 · mounted draw-path epoch fault injection (negative control). */
+const epochFault = {
+	id: 'ws0.epoch-fault',
+	owner: 'WS0',
+	lane: 'integrated',
+	context: 'canonical',
+	phases: ['mounted-epoch-fault'],
+	evaluate(o, gate) {
+		for (const surface of SURFACES) {
+			const fault = () => need(o.row?.mountedEpochFault?.[surface], `${surface} fault injection was not recorded`);
+			gate(`${surface}.armed`, () => [
+				fault().armed?.armed === true,
+				`${surface} mounted epoch fault injection armed on the visible overlay`,
+			]);
+			gate(`${surface}.caught-once`, () => [
+				fault().wrongEpochDelta === 1,
+				`${surface} draw-path probe caught the injected stale epoch on exactly one affected draw (${fault().wrongEpochDelta})`,
+			]);
+			gate(`${surface}.one-draw`, () => [
+				fault().presentedFramesDelta === 1,
+				`${surface} mounted fault injection reached exactly one real overlay draw (${fault().presentedFramesDelta})`,
+			]);
+			gate(`${surface}.stale-recorded`, () => [
+				fault().staleEpochRecorded === true,
+				`${surface} draw-path probe recorded the injected stale epoch against the current epoch`,
+			]);
+			gate(`${surface}.hidden`, () => [
+				fault().overlayHiddenAfter === true,
+				`${surface} stale injected overlay was suppressed and hidden fail-closed`,
+			]);
+		}
+	},
+};
+
+/** WS0/WS4 · full-scene G4 ON/OFF toggle mechanics and Preview isolation. */
+const fullToggle = {
+	id: 'ws0.full-g4-toggle',
+	owner: 'WS0',
+	lane: 'integrated',
+	context: 'canonical',
+	phases: ['caustic-toggle-full'],
+	evaluate(o, gate) {
+		const toggle = () => need(o.row?.fullCausticToggle, 'full-scene toggle did not run');
+		const off = () => need(toggle().off, 'G4 OFF toggle was not recorded');
+		const on = () => need(toggle().on, 'G4 ON toggle was not recorded');
+		const matched = () => need(o.row?.g4Matched, 'matched captures were not collected');
+		gate('matched.off-disabled', () => [
+			matched().off?.snapshots?.stage?.causticQualificationEnabled === false,
+			`matched G4 OFF capture records qualification disabled (${matched().off?.snapshots?.stage?.causticQualificationEnabled})`,
+		]);
+		gate('matched.on-enabled', () => [
+			matched().on?.snapshots?.stage?.causticQualificationEnabled === true,
+			`matched G4 ON capture records qualification enabled (${matched().on?.snapshots?.stage?.causticQualificationEnabled})`,
+		]);
+		gate('matched.off-no-channels', () => [
+			need(matched().off?.g3?.stage, 'matched OFF Stage G3 absent').g4 === null ||
+				matched().off.g3.stage.g4 === undefined,
+			'matched G4 OFF Stage pass carries no G4 channels',
+		]);
+		gate('matched.on-channels', () => [
+			Boolean(need(matched().on?.g3?.stage, 'matched ON Stage G3 absent').g4),
+			'matched G4 ON Stage pass carries G4 channels',
+		]);
+		gate('toggle.off-set', () => [off().set?.causticQualificationEnabled === false, 'G4 gate turns OFF on the full scene']);
+		gate('toggle.on-set', () => [on().set?.causticQualificationEnabled === true, 'G4 gate turns ON again on the full scene']);
+		gate('toggle.off-preview-isolated', () => [
+			off().previewIsolation?.unchanged === true,
+			'G4 OFF on Stage leaves Preview pass state unchanged (requested/published/lastPass/caustic)',
+		]);
+		gate('toggle.on-preview-isolated', () => [
+			on().previewIsolation?.unchanged === true,
+			'G4 ON on Stage leaves Preview pass state unchanged (requested/published/lastPass/caustic)',
+		]);
+		gate('toggle.off-schedules', () => [
+			off().changed === true && off().settled === true,
+			'G4 OFF on the full scene schedules and settles a new Stage pass',
+		]);
+		gate('toggle.on-schedules', () => [
+			on().changed === true && on().settled === true,
+			'G4 ON on the full scene schedules and settles a new Stage pass',
+		]);
+		gate('toggle.off-no-labels', () => [
+			off().final?.lastPass?.g4Labels === null,
+			'G4 OFF full-scene pass has no G4 channels/labels',
+		]);
+		gate('toggle.on-labels', () => [
+			Array.isArray(on().final?.lastPass?.g4Labels),
+			'G4 ON full-scene pass carries G4 labels',
+		]);
+		gate('toggle.reenabled-published', () => {
+			const r = need(toggle().onOutcome, 're-enabled G4 terminal wait did not run');
+			return [
+				r.settled === true && r.state?.lastStatus === 'published' && r.state?.running === false,
+				`re-enabled full-scene G4 job settles published (settled=${r.settled}, status=${r.state?.lastStatus}, running=${r.state?.running}, reason=${r.state?.lastReason})`,
+			];
+		});
+		gate('toggle.reenabled-labels', () => {
+			const r = need(toggle().onOutcome, 're-enabled G4 terminal wait did not run');
+			const labels = r.state?.labels ?? [];
+			return [
+				labels.includes('dielectric-caster-active') && labels.includes('sky-caster-guided'),
+				`re-enabled full-scene G4 report keeps dielectric and sky caster labels (${labels.join(', ')})`,
+			];
+		});
+	},
+};
+
+/** WS6 · matched G4 ON qualified product and positive radiance over G4 OFF. */
+const matchedOnQualification = {
+	id: 'ws6.matched-g4-on-qualification',
+	owner: 'WS6',
+	lane: 'integrated',
+	context: 'canonical',
+	capabilities: ['ws6-correct'],
+	phases: ['caustic-toggle-full'],
+	evaluate(o, gate) {
+		const matched = () => need(o.row?.g4Matched, 'matched captures were not collected');
+		g4ProductGates(gate, 'matched-on.g4', 'matched G4 ON Stage', () => matched().on?.g3?.stage?.g4 ?? null, true);
+		gate('matched-on.linear-adds-radiance', () => {
+			const off = matched().off?.linear?.stage?.meanLuminance ?? Number.NaN;
+			const on = matched().on?.linear?.stage?.meanLuminance ?? Number.NaN;
+			return [
+				Number.isFinite(off) && Number.isFinite(on) && on > off,
+				`matched G4 ON Stage linear capture adds positive radiance over G4 OFF (${off} -> ${on})`,
+			];
+		});
+		gate('matched-on.linear-finite-non-zero', () => {
+			const lin = need(matched().on?.linear?.stage, 'matched ON linear capture absent');
+			return [
+				lin.finite === true && lin.nonZeroPixels > 0,
+				`matched G4 ON Stage linear capture is finite and non-zero (${lin.nonZeroPixels})`,
+			];
+		});
+	},
+};
+
+const JOURNEY_GATES = (gate, name, journey) => {
+	const j = () => need(journey(), `${name} journey did not run`);
+	gate(`${name}.settled`, () => [j().settled === true, `${name} journey settled on both surfaces (${j().timedOut ? 'timed out' : 'ok'})`]);
+	gate(`${name}.stage-epoch-changed`, () => [j().epochChanged?.stage === true, `${name} journey changed the Stage epoch`]);
+	gate(`${name}.preview-epoch-changed`, () => [j().epochChanged?.preview === true, `${name} journey changed the Preview epoch`]);
+	gate(`${name}.stage-hidden`, () => [j().hideSeen?.stage === true, `${name} journey hid the stale Stage overlay during the change`]);
+	gate(`${name}.preview-hidden`, () => [j().hideSeen?.preview === true, `${name} journey hid the stale Preview overlay during the change`]);
+	gate(`${name}.zero-wrong-epoch`, () => [j().wrongEpochPresentationDelta === 0, `${name} journey made zero wrong-epoch presentations`]);
+	gate(`${name}.no-stale-overlay`, () => [j().staleOverlayShownSamples === 0, `${name} journey never showed a stale overlay`]);
+	gate(`${name}.stage-recovered`, () => [
+		j().after?.stage?.g3?.shown === true && j().after?.stage?.g3?.shownEpoch === j().after?.stage?.epochKey,
+		`${name} journey recovered Stage overlay on the new epoch`,
+	]);
+	gate(`${name}.preview-recovered`, () => [
+		j().after?.preview?.g3?.shown === true && j().after?.preview?.g3?.shownEpoch === j().after?.preview?.epochKey,
+		`${name} journey recovered Preview overlay on the new epoch`,
+	]);
+};
+
+/** WS4a · accepted-source epoch journeys and the noDielectric matched control. */
+const epochJourneys = {
+	id: 'ws4.epoch-journeys',
+	owner: 'WS4',
+	lane: 'integrated',
+	context: 'canonical',
+	phases: ['collect-full', 'journey-noDielectric', 'journey-skyEdit'],
+	evaluate(o, gate) {
+		const row = o.row;
+		JOURNEY_GATES(gate, 'noDielectric', () => row?.noDielectricJourney);
+		JOURNEY_GATES(gate, 'skyEdit', () => row?.skyEditJourney);
+		const control = () => need(row?.noDielectric, 'noDielectric capture was not collected');
+		gate('noDielectric.epoch-key-changed', () => [
+			need(row?.noDielectricJourney?.after?.stage, 'noDielectric journey did not run').epochKey !==
+				need(row?.full?.snapshots?.stage, 'full Stage snapshot absent').epochKey,
+			'noDielectric replacement changed the Stage epoch key',
+		]);
+		gate('noDielectric.g3-current', () => [
+			control().g3?.stage?.available === true && control().g3?.stage?.epochCurrent === true,
+			'noDielectric G3 readback is current after the epoch change',
+		]);
+		gate('noDielectric.removes-glass-orb', () => [
+			!control().info?.entityIds?.includes('exhibit-glass-orb'),
+			'noDielectric control removes the optical glass orb',
+		]);
+		gate('noDielectric.keeps-mirror', () => [
+			Boolean(control().info?.entityIds?.includes('exhibit-mirror-sphere')),
+			'noDielectric control keeps the polished mirror sphere',
+		]);
+		gate('noDielectric.source-identity', () => [
+			control().info?.sourceContentId !== need(row?.full?.info, 'full info absent').sourceContentId,
+			'noDielectric source content identity differs from full',
+		]);
+		// The original runner gated the noDielectric G4 product only when the
+		// capture carried one: a dependency-keyed update still running at
+		// capture is the documented exemption; a withheld product is not.
+		const g4 = () => {
+			const product = control().g3?.stage?.g4;
+			if (product) return product;
+			const caustic = control().snapshots?.stage?.caustic;
+			if (caustic?.running === true) {
+				notApplicable('noDielectric was captured while its dependency-keyed G4 update was running');
+			}
+			return need(null, `noDielectric G4 product absent (status=${caustic?.lastStatus}, reason=${caustic?.lastReason})`);
+		};
+		gate('noDielectric.g4.labels', () => [
+			g4().qualified === true || g4().labels?.length > 0,
+			'noDielectric G4 pass carries qualification labels',
+		]);
+		gate('noDielectric.g4.additive', () => [
+			g4().recomputedMaxAdditiveError <= g4().additiveTolerance,
+			`noDielectric G4 additive decomposition holds (${g4().recomputedMaxAdditiveError} <= ${g4().additiveTolerance})`,
+		]);
+		gate('noDielectric.g4.combined-non-zero', () => [
+			g4().channels?.combined?.nonzero > 0,
+			'noDielectric G4 combined channel is non-zero',
+		]);
+		// noDielectric toggle: the original runner documents that when the
+		// noDielectric capture carries no G4 product (its update was running),
+		// the full-scene toggle gates cover ON/OFF.
+		const toggle = () => {
+			if (row?.noDielectricG4 === false && control().snapshots?.stage?.caustic?.running === true) {
+				notApplicable(
+					'noDielectric was captured while its dependency-keyed G4 update was running; the full-scene G4 toggle covers ON/OFF',
+				);
+			}
+			return need(row?.noDielectricCausticToggle, 'noDielectric toggle was not run (no noDielectric G4 product)');
+		};
+		gate('noDielectric.toggle.off-schedules', () => [
+			toggle().off?.changed === true && toggle().off?.settled === true,
+			'G4 OFF on noDielectric schedules and settles a new Stage pass',
+		]);
+		gate('noDielectric.toggle.off-no-labels', () => [
+			toggle().off?.final?.lastPass?.g4Labels === null,
+			'G4 OFF pass has no G4 channels/labels',
+		]);
+		gate('noDielectric.toggle.on-schedules', () => [
+			toggle().on?.changed === true && toggle().on?.settled === true,
+			'G4 ON on noDielectric schedules and settles a new Stage pass',
+		]);
+		gate('noDielectric.toggle.on-labels', () => [
+			Array.isArray(toggle().on?.final?.lastPass?.g4Labels),
+			'G4 ON pass carries G4 labels',
+		]);
+		gate('noDielectric.toggle.preview-isolated', () => [
+			toggle().off?.previewIsolation?.unchanged === true && toggle().on?.previewIsolation?.unchanged === true,
+			'nonDielectric G4 toggles on Stage leave Preview pass state unchanged',
+		]);
+	},
+};
+
+/** WS5 · coordinator, capacity and caustic telemetry over the baseline and burst windows. */
+const telemetry = {
+	id: 'ws5.telemetry',
+	owner: 'WS5',
+	lane: 'integrated',
+	context: 'canonical',
+	phases: ['baseline-telemetry', 'interaction-burst'],
+	evaluate(o, gate) {
+		const base = () => need(o.row?.baselineTelemetry, 'baseline telemetry was not read');
+		const stage = () => need(base().stage, 'Stage baseline telemetry absent');
+		const preview = () => need(base().preview, 'Preview baseline telemetry absent');
+		const burst = () => need(o.row?.telemetry?.stage, 'burst telemetry was not read');
+		gate('stage.coordinator-events', () => [(stage().coordinator?.count ?? 0) > 0, 'Stage coordinator telemetry has events']);
+		gate('stage.capacity-events', () => [(stage().capacity?.count ?? 0) > 0, 'Stage capacity telemetry has events']);
+		gate('stage.caustic-events', () => [(stage().caustic?.count ?? 0) > 0, 'Stage caustic telemetry has events']);
+		gate('preview.coordinator-events', () => [(preview().coordinator?.count ?? 0) > 0, 'Preview coordinator telemetry has events']);
+		gate('burst.coordinator-events', () => [(burst().coordinator?.count ?? 0) > 0, 'Stage burst telemetry has events']);
+		gate('stage.coordinator-started-completed', () => [
+			(stage().coordinator?.kinds?.completed ?? 0) > 0 && (stage().coordinator?.kinds?.started ?? 0) > 0,
+			'Stage coordinator telemetry records started and completed events',
+		]);
+		gate('stage.capacity-ledger', () => [
+			['reserve', 'commit', 'release'].some((kind) => (stage().capacity?.kinds?.[kind] ?? 0) > 0),
+			'Stage capacity telemetry records residency ledger events',
+		]);
+		gate('stage.caustic-start-and-outcome', () => {
+			const kinds = stage().caustic?.kinds ?? {};
+			return [
+				(kinds.start ?? 0) > 0 && ((kinds.withheld ?? 0) > 0 || (kinds.published ?? 0) > 0 || (kinds.absent ?? 0) > 0),
+				'Stage caustic telemetry records start and an outcome',
+			];
+		});
+		gate('stage.no-dropped-events', () => {
+			const dropped = (t) =>
+				(t.dropped?.capacity ?? 0) === 0 && (t.dropped?.coordinator ?? 0) === 0 && (t.dropped?.caustic ?? 0) === 0;
+			return [dropped(stage()) && dropped(burst()), 'Stage telemetry recorded without dropping events'];
+		});
+		gate('stage.coordinator-attribution', () => [
+			stage().coordinator?.first?.every((event) => event.producer && event.purpose && event.workKind && event.epoch) ?? false,
+			'Stage coordinator events carry producer/purpose/workKind/epoch attribution',
+		]);
+	},
+};
+
+/** WS5/WS4 · interaction bursts, recovery and camera-rest G4 reuse. */
+const interaction = {
+	id: 'ws5.interaction-burst',
+	owner: 'WS5',
+	lane: 'integrated',
+	context: 'canonical',
+	phases: ['interaction-burst'],
+	evaluate(o, gate) {
+		const i = () => need(o.row?.interaction, 'interaction burst did not run');
+		const off = () => need(i().telemetryOff, 'telemetry-off burst absent');
+		const on = () => need(i().telemetryOn, 'telemetry-on burst absent');
+		const final = () => need(o.row?.finalState, 'final state was not read');
+		gate('bursts.all-frames', () => [
+			off().frames === o.burstFrames && on().frames === o.burstFrames,
+			'both interaction bursts ran all frames',
+		]);
+		gate('burst-off.presented', () => [
+			off().presented?.stage > 0 && off().presented?.preview > 0,
+			'telemetry-off burst presented frames on both surfaces',
+		]);
+		gate('burst-on.presented', () => [
+			on().presented?.stage > 0 && on().presented?.preview > 0,
+			'telemetry-on burst presented frames on both surfaces',
+		]);
+		gate('settled-after-burst', () => [
+			i().settle?.settled === true && final().stage?.lastPass?.at >= on().endedAt,
+			'a new final G3 pass settled after the burst',
+		]);
+		gate('stage.overlay-shown', () => [final().stage?.g3?.shown === true, 'Stage overlay is shown after the interaction settle']);
+		gate('stage.zero-wrong-epoch', () => [
+			final().stage?.g3?.wrongEpochPresentations === 0,
+			'Stage made zero wrong-epoch presentations after interaction',
+		]);
+		gate('preview.zero-wrong-epoch', () => [
+			final().preview?.g3?.wrongEpochPresentations === 0,
+			'Preview made zero wrong-epoch presentations after interaction',
+		]);
+		gate('stage.hidden-at-burst-end', () => [
+			i().hiddenAtBurstEnd?.shown === false,
+			'Stage overlay is hidden at the end of the interaction burst',
+		]);
+		gate('camera-rest.no-g4-start', () => [
+			i().causticLifecycle?.startsDelta === 0,
+			`camera rest/interaction burst started no new G4 caustic updates (delta ${i().causticLifecycle?.startsDelta})`,
+		]);
+	},
+};
+
+/** WS4a · lifecycle observations and dependency-keyed G4 update counts. */
+const lifecycle = {
+	id: 'ws4.lifecycle',
+	owner: 'WS4',
+	lane: 'integrated',
+	context: 'canonical',
+	phases: ['collect-full', 'journey-noDielectric', 'journey-skyEdit', 'journey-skyGain', 'journey-weatherFog', 'interaction-burst'],
+	evaluate(o, gate) {
+		const obs = o.row?.lifecycleObservations;
+		for (const name of ['initial', 'noDielectric', 'skyEdit', 'interactionSettled']) {
+			for (const surface of SURFACES) {
+				const g3 = () => need(obs?.[name], `lifecycle ${name} was not observed`).g3?.[surface];
+				const available = () => {
+					const read = g3();
+					if (read?.available !== true) need(null, `lifecycle ${name} ${surface} G3 readback unavailable`);
+					return read;
+				};
+				gate(`${name}.${surface}.available`, () => [
+					g3()?.available === true,
+					`WS4a lifecycle ${name} ${surface} G3 readback is available`,
+				]);
+				gate(`${name}.${surface}.records-coverage`, () => [
+					Number.isFinite(available().owned) && Number.isFinite(available().unresolved) && Number.isFinite(available().withheldRatio),
+					`WS4a lifecycle ${name} ${surface} records owned/unresolved/withheldRatio`,
+				]);
+				gate(`${name}.${surface}.epoch-current`, () => [
+					available().epochCurrent === true,
+					`WS4a lifecycle ${name} ${surface} G3 observation is in the current epoch`,
+				]);
+				gate(`${name}.${surface}.labels`, () => [
+					Array.isArray(available().labels),
+					`WS4a lifecycle ${name} ${surface} carries explicit coverage labels`,
+				]);
+			}
+			gate(`${name}.stage-caustic`, () => {
+				const sample = need(obs?.[name], `lifecycle ${name} was not observed`);
+				return [
+					sample.caustic?.stage !== null && sample.caustic?.stage !== undefined,
+					`WS4a lifecycle ${name} records Stage caustic controller state`,
+				];
+			});
+		}
+		gate('interaction-hidden.recorded', () => {
+			const sample = need(obs?.interactionHidden, 'lifecycle interactionHidden was not observed');
+			return [
+				sample.g3?.stage !== null && sample.g3?.stage !== undefined,
+				'WS4a interaction-hidden G3 observation is recorded',
+			];
+		});
+		const settled = () => need(obs?.interactionSettled, 'lifecycle interactionSettled was not observed').g3?.stage;
+		gate('post-burst.final-current', () => [
+			settled()?.final === true && settled()?.epochCurrent === true,
+			'WS4a post-burst G3 observation is final and current',
+		]);
+		gate('post-burst.owned', () => [
+			(settled()?.owned ?? 0) > 0,
+			`WS4a post-burst G3 owned pixels are reported (${settled()?.owned})`,
+		]);
+		gate('post-burst.withheld-ratio', () => [
+			typeof settled()?.withheldRatio === 'number',
+			`WS4a post-burst G3 withheld ratio is reported (${settled()?.withheldRatio})`,
+		]);
+		const starts = (name) => obs?.[name]?.caustic?.stage?.starts ?? null;
+		const chain = [
+			['noDielectric', 'initial', 'accepted noDielectric source change'],
+			['skyEdit', 'noDielectric', 'accepted sky edit'],
+			['skyGain', 'skyEdit', 'accepted sky-gain edit'],
+			['weatherFog', 'skyGain', 'accepted weather/fog edit'],
+		];
+		for (const [name, before, text] of chain) {
+			gate(`${name}.one-g4-update`, () => {
+				need(obs?.[before], `lifecycle ${before} was not observed`);
+				need(obs?.[name], `lifecycle ${name} was not observed`);
+				return [
+					starts(before) !== null && starts(name) === starts(before) + 1,
+					`${text} starts one dependency-keyed G4 update (${starts(before)} -> ${starts(name)})`,
+				];
+			});
+		}
+		for (const [name, key] of [
+			['noDielectric', 'noDielectricJourney'],
+			['skyEdit', 'skyEditJourney'],
+			['skyGain', 'skyGainJourney'],
+			['weatherFog', 'weatherFogJourney'],
+		]) {
+			gate(`${name}.g4-update-started`, () => {
+				const outcome = need(o.row?.[key], `${name} journey did not run`).causticOutcome;
+				return [
+					outcome?.started === true && outcome?.timedOut === false,
+					`${name} accepted source change starts its dependency-keyed G4 update (started=${outcome?.started})`,
+				];
+			});
+		}
+	},
+};
+
+// ---------------------------------------------------------------- run
+
+/** WS0 · run-level gates, evaluated on every run whatever was selected. */
+const runHealth = {
+	id: 'run.health',
+	owner: 'WS0',
+	lane: 'always',
+	context: 'independent',
+	phases: [],
+	evaluate(o, gate) {
+		gate('page-errors', () => {
+			const errors = need(o.row?.errors, 'page error log was not recorded');
+			return [errors.length === 0, `no page errors were raised (${errors.length})`];
+		});
+		gate('floor-tier', () => [
+			o.run?.hardwareTier === 'floor-m2-16gb',
+			`host is the floor M2 16 GiB tier (tier ${o.run?.hardwareTier})`,
+		]);
+		gate('clean-source', () => {
+			const git = need(o.run?.gitEnd, 'end provenance was not recorded');
+			return [
+				git.trackedSourceDirty === false,
+				`recorded run has clean tracked source files (${git.trackedSourceDirtyPaths?.length} source paths dirty; evidence outputs may be dirty)`,
+			];
+		});
+		gate('no-phase-exception', () => {
+			const failed = (o.run?.phases ?? []).filter((phase) => phase.status === 'failed');
+			return [
+				failed.length === 0,
+				failed.length === 0 ? 'no phase raised an exception' : `phase exception: ${failed.map((p) => `${p.id}: ${p.error}`).join('; ').slice(0, 400)}`,
+			];
+		});
+	},
+};
+
+export const WITNESSES = [
+	previewInitialPublication,
+	fullSceneReadback,
+	fullSceneG4Publication,
+	identity,
+	fullSceneG4Qualification,
+	epochFault,
+	fullToggle,
+	matchedOnQualification,
+	epochJourneys,
+	telemetry,
+	interaction,
+	lifecycle,
+	runHealth,
+];
+
+/**
+ * Programme obligations this runner does not produce. They stay outstanding,
+ * so programme acceptance cannot be reported from mounted evidence alone, until
+ * the owner records the evidence that satisfies them (`status: 'satisfied'`
+ * with an `evidence` reference) in the PR that delivers it.
+ */
+export const OBLIGATIONS = [
+	{
+		id: 'ws7.final-tree-integrated-journeys',
+		owner: 'WS7',
+		status: 'outstanding',
+		note: 'integrated lane at acceptance tier on the final merged tree (WS1, WS4, WS5, WS6-correct and WS8 landed)',
+	},
+	{
+		id: 'ws7.m2-capacity-responsiveness-watchdog',
+		owner: 'WS7',
+		status: 'outstanding',
+		note: 'physical floor-M2 capacity, responsiveness and watchdog qualification (not produced by the mounted runner)',
+	},
+	{
+		id: 'ws8.spectral',
+		owner: 'WS8',
+		status: 'outstanding',
+		note: 'WS8 spectral witnesses (PR #638) are not yet declared here; WS8 adds them through the adoption path',
+	},
+];
+
+/**
+ * Named selections. `ws1` is WS1's focused requalification: its own witnesses
+ * plus the WS0 identity checks they rely on, nothing that waits on WS6/WS8.
+ * `integrated` is the full journey (every witness), the default.
+ */
+export const LANES = {
+	'ws1-preview': ['ws1.preview-initial-publication'],
+	ws1: WITNESSES.filter((w) => w.lane === 'ws1').map((w) => w.id),
+	integrated: WITNESSES.filter((w) => w.lane !== 'always').map((w) => w.id),
+};

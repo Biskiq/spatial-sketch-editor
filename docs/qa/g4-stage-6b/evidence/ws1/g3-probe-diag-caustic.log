@@ -1,0 +1,19 @@
+canvases ready
+caustic 6 {"lastStatus":null,"lastReason":null,"running":false,"published":0,"withheld":0,"absent":0,"generationId":null,"transmissionFallback":null}
+wait 7 undefined false heapMB 159
+wait 1807 undefined false heapMB 159
+wait 10898 undefined false heapMB 159
+wait 21424 undefined false heapMB 159
+wait 30440 undefined false heapMB 159
+wait 31945 undefined false heapMB 159
+wait 40971 undefined false heapMB 159
+wait 50001 undefined false heapMB 159
+wait 51505 undefined false heapMB 159
+wait 60525 undefined false heapMB 159
+wait 62030 undefined false heapMB 159
+wait 71046 undefined false heapMB 159
+wait 80071 undefined false heapMB 159
+wait 81574 undefined false heapMB 159
+caustic 83078 {"lastStatus":null,"lastReason":null,"running":true,"published":0,"withheld":0,"absent":0,"generationId":null,"transmissionFallback":null}
+PAGE CRASH
+  name: 'Error'

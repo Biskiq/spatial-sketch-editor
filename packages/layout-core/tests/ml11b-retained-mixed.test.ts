@@ -104,6 +104,9 @@ function geometryFacts(geometry: CompiledLayoutGeometry) {
 }
 
 describe('ML11b — retained delta falls back for raised Walls', () => {
+	// The cost probe builds two 30-Wall documents and runs a median of nine full
+	// compiles; measured 3.4–5.2 s on CI runners, so this declares the fast-lane
+	// budget explicitly instead of inheriting Vitest's 5 s default.
 	it('matches fresh geometry and measures the mixed-base edit cost', () => {
 		const mixed = build(true);
 		const flat = build(false);
@@ -154,5 +157,5 @@ describe('ML11b — retained delta falls back for raised Walls', () => {
 		// product assertion: the fallback must not be slower than a cold fresh pass
 		// by an order of magnitude on this representative document.
 		expect(mixedMs).toBeLessThan(freshMs * 10 + 50);
-	});
+	}, 30_000);
 });

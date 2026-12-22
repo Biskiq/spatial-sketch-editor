@@ -91,9 +91,7 @@ export type ProgressiveWs6PlanBinding = {
 	readonly realizationKey: string;
 	readonly continuationId?: string;
 	/** sourceId → replicateId → plan replicate index. Required when R > 1. */
-	readonly replicateIndexBySource?: Readonly<
-		Record<string, Readonly<Record<string, number>>>
-	>;
+	readonly replicateIndexBySource?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 	readonly flags?: Ws6MilestoneReplyFlags;
 };
 
@@ -444,10 +442,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 			};
 		const planIds = ws6.plan.sources.map((source) => source.sourceId).sort(compareCodeUnits);
 		const configIds = [...sourceIds].sort(compareCodeUnits);
-		if (
-			planIds.length !== configIds.length ||
-			planIds.some((id, i) => id !== configIds[i])
-		)
+		if (planIds.length !== configIds.length || planIds.some((id, i) => id !== configIds[i]))
 			return {
 				ok: false,
 				reason: 'ws6-source-mismatch',
@@ -597,8 +592,10 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 		if (!ws6 || !ws6CommittedBySource) return null;
 		if (ws6.plan.replicateCount === 1) return 0;
 		const mapped = ws6.replicateIndexBySource?.[sourceId]?.[replicateId];
-		return mapped !== undefined && Number.isInteger(mapped) &&
-			mapped >= 0 && mapped < ws6.plan.replicateCount
+		return mapped !== undefined &&
+			Number.isInteger(mapped) &&
+			mapped >= 0 &&
+			mapped < ws6.plan.replicateCount
 			? mapped
 			: null;
 	};
@@ -615,8 +612,7 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 			...(ws6.continuationId !== undefined ? { continuationId: ws6.continuationId } : {}),
 			...ws6ProgressFlagFields(flags),
 		});
-		if (!evaluated.ok)
-			return { ok: false, reason: evaluated.reason, message: evaluated.message };
+		if (!evaluated.ok) return { ok: false, reason: evaluated.reason, message: evaluated.message };
 		if (evaluated.disposition === 'withheld')
 			return {
 				ok: false,
@@ -1270,7 +1266,8 @@ export function createProgressiveReceiverSession(options: ProgressiveSessionOpti
 						ok: false,
 						status: 'unavailable',
 						reason: 'ws6-milestone-incomplete',
-						message: 'Committed roots do not yet reach the next declared WS6 production-plan milestone.',
+						message:
+							'Committed roots do not yet reach the next declared WS6 production-plan milestone.',
 					};
 				const evaluated = evaluateWs6AtMilestone();
 				if (!evaluated.ok)

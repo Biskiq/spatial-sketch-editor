@@ -35,10 +35,7 @@ import {
 	receiverGeometrySceneDigest,
 	type ReceiverGeometryCacheStats,
 } from './receiver-geometry-cache';
-import {
-	receiverGeometryKey,
-	type CausticRoute,
-} from './lifecycle-dependencies';
+import { receiverGeometryKey, type CausticRoute } from './lifecycle-dependencies';
 import {
 	DEFAULT_RELIGHT_TOP_K,
 	buildRelightTransportContext,
@@ -52,10 +49,7 @@ import {
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
 import { createAcceptedDomain } from './domain';
 import { computeOpticalSceneAperture } from './forward-aperture';
-import {
-	computeForwardRangeMemoryBoundsForStore,
-	executeForwardRange,
-} from './forward-executor';
+import { computeForwardRangeMemoryBoundsForStore, executeForwardRange } from './forward-executor';
 import {
 	admitForwardSurfaceResolver,
 	type ForwardPlanarChart,
@@ -68,11 +62,7 @@ import {
 } from './forward-surface-address';
 import { traceForwardRoot, validateForwardProducerBinding } from './forward-transport';
 import { createRawMeasureStore } from './measure-store';
-import type {
-	OrderedReplayBlockInput,
-	RawMeasureReader,
-	RawMeasureStore,
-} from './measure-types';
+import type { OrderedReplayBlockInput, RawMeasureReader, RawMeasureStore } from './measure-types';
 import { ORDERED_PREFIX_BLOCK_SIZE } from './ordered-prefix';
 import { createOwnershipLedger } from './ownership';
 import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge';
@@ -82,9 +72,7 @@ import {
 	type ReceiverCell,
 	type ReceiverMesh,
 } from './receiver-coverage';
-import type {
-	ReconstructedReceiverField,
-} from './receiver-reconstruction';
+import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import {
 	buildV1ReceiverGeometryCooperative,
 	type V1PatchChartBinding,
@@ -159,6 +147,7 @@ import {
 	type CausticProducerObservers,
 	type CausticReconstructionReport,
 	type CausticReport,
+	type CausticCasterAdmission,
 	type CausticVariabilityReport,
 	type PilotPlanIdentity,
 	type ProducerGuideRecipe,
@@ -180,10 +169,7 @@ function finalizeWs6CasterEvidence(
 	))
 		out[casterId] = {
 			scoredRoots: group.scoredRoots,
-			ess:
-				group.weightSquares > 0
-					? (group.weightSum * group.weightSum) / group.weightSquares
-					: 0,
+			ess: group.weightSquares > 0 ? (group.weightSum * group.weightSum) / group.weightSquares : 0,
 		};
 	return out;
 }
@@ -301,8 +287,11 @@ function rawStoreMomentBytes(
 	sources: number,
 ): number {
 	const d = Math.max(1, Math.floor(CAUSTIC_BASIS.dimension));
-	const perSourceReplicate = 8 * (Math.max(1, leaves) + Math.max(1, domains)) * (d + (d * (d + 1)) / 2);
-	return perSourceReplicate * Math.max(0, Math.floor(replicates)) * Math.max(0, Math.floor(sources));
+	const perSourceReplicate =
+		8 * (Math.max(1, leaves) + Math.max(1, domains)) * (d + (d * (d + 1)) / 2);
+	return (
+		perSourceReplicate * Math.max(0, Math.floor(replicates)) * Math.max(0, Math.floor(sources))
+	);
 }
 
 function fieldBytes(field: ReconstructedReceiverField): number {
@@ -339,8 +328,7 @@ export async function openCausticContinuation(
 	input: OpenCausticContinuationInput,
 ): Promise<OpenCausticContinuationResult> {
 	const result = await runProductionSession({ ...input, kind: 'continuation' });
-	if (result.ok && 'continuation' in result)
-		return { ok: true, continuation: result.continuation };
+	if (result.ok && 'continuation' in result) return { ok: true, continuation: result.continuation };
 	if (!result.ok) return { ok: false, outcome: result.outcome };
 	throw new Error('unexpected-continuation-result');
 }
@@ -555,12 +543,13 @@ async function runProductionSession(
 	};
 	const halted = () => stopped() || !scene.current(epoch);
 	let stopped = input.stopped;
-			let released = false;
-		let continuationStopped = false;
-		let stepInFlight = false;
-		let releasePending = false;
+	let released = false;
+	let continuationStopped = false;
+	let stepInFlight = false;
+	let releasePending = false;
 	let geometryReused = false;
 	let casters: readonly string[] = [];
+	let casterAdmission: readonly CausticCasterAdmission[] = [];
 	let sourceIds: string[] = [];
 	let untransported: string[] = [];
 	let cellSizeM: number | null = null;
@@ -606,6 +595,10 @@ async function runProductionSession(
 		},
 		modes,
 		casters,
+		casterAdmission,
+		transmissionFallback: labels.has('preview-approx-transmission')
+			? 'preview-approx-transmission'
+			: null,
 		sources: sourceIds,
 		untransported,
 		cellSizeM,
@@ -627,6 +620,10 @@ async function runProductionSession(
 		message?: string,
 	): CausticContinuationRefusal => {
 		labels.add(reason);
+		// WS1 A1/A11: without a current G4 result the labelled raster transmission
+		// stands in for dielectric casters. Presentation only, never D1 input.
+		if (casterAdmission.some((entry) => entry.kind === 'dielectric'))
+			labels.add('preview-approx-transmission');
 		if (message) detail = message;
 		return { status, epoch, sourcesKey, reason, report: report() };
 	};
@@ -643,11 +640,7 @@ async function runProductionSession(
 		if (!planCheck.ok)
 			return {
 				ok: false,
-				outcome: refuse(
-					'withheld',
-					'ws6-continuation-invalid-plan',
-					planCheck.issues.join(','),
-				),
+				outcome: refuse('withheld', 'ws6-continuation-invalid-plan', planCheck.issues.join(',')),
 			};
 		plan = cont.plan;
 		if (
@@ -704,8 +697,7 @@ async function runProductionSession(
 	if (!scene.current(epoch)) return { ok: false, outcome: cancelled() };
 	if (halted()) return { ok: false, outcome: cancelled() };
 	geometryCache.invalidateStaleEpoch(key);
-	let plannedPartition =
-		kind === 'continuation' ? plan?.partitionRefinement : undefined;
+	let plannedPartition = kind === 'continuation' ? plan?.partitionRefinement : undefined;
 	const shading = new Map(job.shading);
 	const patchSizeM = job.options.patch ?? 0.5;
 	const snapshot: AcceptedSnapshot = buildProducerSnapshot(scene, epoch, job.revision);
@@ -723,19 +715,32 @@ async function runProductionSession(
 
 	// 1 · Admission.
 	const scan = scanCausticCasters(scene, shading);
+	casterAdmission = scan.admission;
+	for (const entry of casterAdmission) {
+		if (entry.admitted) continue;
+		labels.add(`caster-refused:${entry.reason}`);
+		if (entry.kind === 'dielectric') labels.add('preview-approx-transmission');
+	}
+	if (casterAdmission.some((entry) => entry.kind === 'dielectric' && entry.admitted))
+		labels.add('dielectric-caster-active');
 	if (scan.kind === 'none') {
 		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:none`);
-		return { ok: false, outcome: refuse('absent', 'no-caustic-caster') };
-	}
-	if (scan.kind === 'dielectric') {
-		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:dielectric`);
-		labels.add('dielectric-caster-conditional');
-		return { ok: false, outcome: refuse('withheld', 'ordinary-partition-unqualified') };
+		return {
+			ok: false,
+			outcome:
+				casterAdmission.length > 0
+					? refuse('withheld', 'caustic-caster-refused')
+					: refuse('absent', 'no-caustic-caster'),
+		};
 	}
 	casters = scan.casters;
 	const { candidates, untransported: skipped } = causticSourceCandidates(job.sources);
 	untransported = skipped;
 	for (const id of skipped) labels.add(`untransported-${id}`);
+	// The lat-long field encodes the frozen sky map at cell centres; spatially
+	// varying cloud and fog are not evaluated at the launch origin.
+	if (job.sources.sky && (job.sources.sky.field.weather || job.sources.fog?.length))
+		labels.add('sky-field-origin-independent');
 	const admission = admitForwardSources(candidates);
 	for (const withheld of admission.withheldSources)
 		labels.add(`source-withheld:${withheld.reason}`);
@@ -899,9 +904,7 @@ async function runProductionSession(
 					})),
 					replicateCount: WS6_REPLICATE_COUNT,
 					unresolvedFlags: [],
-					...(entry.partitionRefinement
-						? { partitionRefinement: entry.partitionRefinement }
-						: {}),
+					...(entry.partitionRefinement ? { partitionRefinement: entry.partitionRefinement } : {}),
 				});
 				if (created.ok) {
 					const capped = targetRoots < retainedTotalRoots;
@@ -958,14 +961,10 @@ async function runProductionSession(
 			const storeReplicates = kind === 'allocate' ? 1 : budget.replicates;
 			const preflightStoreBytes = relightMode
 				? 0
-				: rawStoreMomentBytes(
-						preflightLeaves,
-						preflightLeaves,
-						storeReplicates,
-						admitted.length,
-					);
+				: rawStoreMomentBytes(preflightLeaves, preflightLeaves, storeReplicates, admitted.length);
 			const preflightCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * preflightLeaves * 8;
-			const preflightFieldBytes = relightMode || kind === 'allocate' ? 0 : preflightLeaves * 3 * 8 * 2;
+			const preflightFieldBytes =
+				relightMode || kind === 'allocate' ? 0 : preflightLeaves * 3 * 8 * 2;
 			const preflightAuxiliary = preflightReceiverBytes + preflightFieldBytes;
 			const timelinePhases: CapacityTimelinePhase[] = relightMode
 				? [
@@ -1009,44 +1008,44 @@ async function runProductionSession(
 							},
 						]
 					: [
-						{
-							name: 'receivers',
-							bytes: { gpu: 0, cpu: preflightReceiverBytes },
-							residencyClass: 'job-scratch',
-						},
-						{
-							name: 'forward',
-							bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
-							residencyClass: 'job-scratch',
-						},
-						{
-							name: 'reconstruction',
-							bytes: {
-								gpu: 0,
-								cpu:
-									preflightReceiverBytes +
-									preflightStoreBytes +
-									preflightCgScratch +
-									preflightFieldBytes,
+							{
+								name: 'receivers',
+								bytes: { gpu: 0, cpu: preflightReceiverBytes },
+								residencyClass: 'job-scratch',
 							},
-							residencyClass: 'job-scratch',
-						},
-						{
-							name: 'rhs',
-							bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
-							residencyClass: 'job-scratch',
-						},
-						{
-							name: 'coupled-d1',
-							bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
-							residencyClass: 'job-scratch',
-						},
-						{
-							name: 'atomic-swap',
-							bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
-							residencyClass: 'committed-optical',
-						},
-					];
+							{
+								name: 'forward',
+								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
+								residencyClass: 'job-scratch',
+							},
+							{
+								name: 'reconstruction',
+								bytes: {
+									gpu: 0,
+									cpu:
+										preflightReceiverBytes +
+										preflightStoreBytes +
+										preflightCgScratch +
+										preflightFieldBytes,
+								},
+								residencyClass: 'job-scratch',
+							},
+							{
+								name: 'rhs',
+								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+								residencyClass: 'job-scratch',
+							},
+							{
+								name: 'coupled-d1',
+								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+								residencyClass: 'job-scratch',
+							},
+							{
+								name: 'atomic-swap',
+								bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
+								residencyClass: 'committed-optical',
+							},
+						];
 			const timelineAdmission = sharedCapacity.admitTimeline('g4-caustic-producer', timelinePhases);
 			if (!timelineAdmission.ok) {
 				labels.add('capacity-admission-refused');
@@ -1114,11 +1113,9 @@ async function runProductionSession(
 			Record<string, Readonly<Record<string, number>>>
 		> = {};
 		if (plannedPartition) {
-			const replayed = replayWs6PartitionRefinement(
-				activeMesh,
-				plannedPartition.splitRounds,
-				{ maxLiveCells: budget.maxLeaves },
-			);
+			const replayed = replayWs6PartitionRefinement(activeMesh, plannedPartition.splitRounds, {
+				maxLiveCells: budget.maxLeaves,
+			});
 			if (!replayed.ok || !replayed.refined)
 				return failOpen(
 					refuse(
@@ -1340,7 +1337,7 @@ async function runProductionSession(
 			const makeAnalyticGuide = (targetMesh: ReceiverMesh): LaunchGuide | null =>
 				createProducerLaunchGuide({
 					scene,
-					casters,
+					admission: casterAdmission,
 					supportKey: targetMesh.partitionGeneration,
 				});
 			let activeAnalyticGuide = makeAnalyticGuide(activeMesh);
@@ -1352,19 +1349,17 @@ async function runProductionSession(
 				scene,
 				domain,
 				plan: planInput,
-									source,
-					aperture,
-					shading,
-					...((activeAnalyticGuide?.boxes.length ?? 0) > 0
-						? {
-								casterOccurrencePaths: [
-									...new Set(
-										activeAnalyticGuide!.boxes.map((box) => box.occurrencePath),
-									),
-								].sort(),
-							}
-						: {}),
-					...(launchGuide ? { launchGuide } : {}),
+				source,
+				aperture,
+				shading,
+				...((activeAnalyticGuide?.boxes.length ?? 0) > 0
+					? {
+							casterOccurrencePaths: [
+								...new Set(activeAnalyticGuide!.boxes.map((box) => box.occurrencePath)),
+							].sort(),
+						}
+					: {}),
+				...(launchGuide ? { launchGuide } : {}),
 				...(rectEmitters.length ? { rectEmitters } : {}),
 				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 				coverageRevision: snapshot.coverage.revision,
@@ -1468,7 +1463,12 @@ async function runProductionSession(
 								recordPilotPlan(discoveryPlan, 'discovery');
 								randomizationIds.push(discoveryPlan.planKey);
 								const transport = makeTransport!(source, discoveryPlan, analyticGuide ?? undefined);
-								const discoveryBinding = validateForwardProducerBinding(transport, 'r0', 0, waveRoots);
+								const discoveryBinding = validateForwardProducerBinding(
+									transport,
+									'r0',
+									0,
+									waveRoots,
+								);
 								if (!discoveryBinding.ok)
 									throw new Error(
 										`Producer binding refused (${discoveryBinding.reason}): ${discoveryBinding.message}`,
@@ -1504,8 +1504,7 @@ async function runProductionSession(
 											scoredRoots += 1;
 											weightSum += rootWeight;
 											weightSquares += rootWeight * rootWeight;
-											const casterId =
-												traced.firstCasterOccurrencePath;
+											const casterId = traced.firstCasterOccurrencePath;
 											if (casterId !== undefined) {
 												observedCasters.add(casterId);
 												const group = casterEvidence.get(casterId) ?? {
@@ -1525,7 +1524,12 @@ async function runProductionSession(
 										ordinal,
 										rootId: `ws6-discovery:${attemptEpoch}:${phase}:${source.sourceId}:${wave}:${ordinal}`,
 										observations: hit
-											? [{ quadrantId: `${launch.target}:${launch.face}:${launch.bin}`, rankingScalar: 1 }]
+											? [
+													{
+														quadrantId: `${launch.target}:${launch.face}:${launch.bin}`,
+														rankingScalar: 1,
+													},
+												]
 											: [],
 										targetBranch: hit,
 										target: hit ? launch.target : 0,
@@ -1541,22 +1545,18 @@ async function runProductionSession(
 									break;
 								}
 								cumulative += waveRoots;
-								const rootEss =
-									weightSquares > 0 ? (weightSum * weightSum) / weightSquares : 0;
+								const rootEss = weightSquares > 0 ? (weightSum * weightSum) / weightSquares : 0;
 								const casterGroupsSatisfied =
 									casterEvidence.size > 0 &&
 									[...casterEvidence.values()].every((group) => {
 										const ess =
 											group.weightSquares > 0
-												? (group.weightSum * group.weightSum) /
-													group.weightSquares
+												? (group.weightSum * group.weightSum) / group.weightSquares
 												: 0;
 										return group.scoredRoots >= 64 && ess >= 64 - 1e-9;
 									});
 								const evidenceSatisfied =
-									scoredRoots >= 64 &&
-									rootEss >= 64 - 1e-9 &&
-									casterGroupsSatisfied;
+									scoredRoots >= 64 && rootEss >= 64 - 1e-9 && casterGroupsSatisfied;
 								if (!productionScale || evidenceSatisfied || cumulative >= maxDiscoveryRoots) {
 									if (productionScale && !evidenceSatisfied) {
 										labels.add('ws6-discovery-low-evidence');
@@ -1792,12 +1792,12 @@ async function runProductionSession(
 						({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
 						activeAnalyticGuide = makeAnalyticGuide(activeMesh);
 						discoveryState = await freezeDiscoveryGuide(
-								activeMesh,
-								activeAnalyticGuide,
-								attemptEpoch,
-								'discovery-refined',
-								attempt,
-							);
+							activeMesh,
+							activeAnalyticGuide,
+							attemptEpoch,
+							'discovery-refined',
+							attempt,
+						);
 						if (discoveryState.cancelled) return failOpen(cancelled());
 					} else {
 						activeMesh = baseMeshForAdaptive;
@@ -1868,9 +1868,7 @@ async function runProductionSession(
 								validationPerReplicate,
 							);
 							if (!binding.ok)
-								throw new Error(
-									`Producer binding refused (${binding.reason}): ${binding.message}`,
-								);
+								throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
 							const target = replicate % 2 === 0 ? halfA : halfB;
 							for (let ordinal = 0; ordinal < validationPerReplicate; ordinal++) {
 								if (halted()) return failOpen(cancelled());
@@ -1901,9 +1899,7 @@ async function runProductionSession(
 											cellId: deposit.leafId,
 											pointChart: [deposit.address.chart.u, deposit.address.chart.v],
 											weight: scalar,
-											...(Number.isFinite(lumaWeight) && lumaWeight > 0
-												? { lumaWeight }
-												: {}),
+											...(Number.isFinite(lumaWeight) && lumaWeight > 0 ? { lumaWeight } : {}),
 											rootId,
 											casterId,
 										});
@@ -2045,9 +2041,14 @@ async function runProductionSession(
 										{ name: 'reconstruction', bytes: { gpu: 0, cpu: refinedPeak } },
 										{ name: 'rhs', bytes: { gpu: 0, cpu: incremental + refinedField } },
 										{ name: 'coupled-d1', bytes: { gpu: 0, cpu: incremental + refinedField } },
-										{ name: 'atomic-swap', bytes: { gpu: 0, cpu: (incremental + refinedField) * 2 } },
+										{
+											name: 'atomic-swap',
+											bytes: { gpu: 0, cpu: (incremental + refinedField) * 2 },
+										},
 									];
-						if (!timelineLease.trueUp({ gpu: 0, cpu: refinedPeak }, { phaseTable: refinedPhases })) {
+						if (
+							!timelineLease.trueUp({ gpu: 0, cpu: refinedPeak }, { phaseTable: refinedPhases })
+						) {
 							labels.add('capacity-admission-refused');
 							return failOpen(refuse('withheld', 'capacity-admission-refused'));
 						}
@@ -2137,7 +2138,7 @@ async function runProductionSession(
 				let pilotReport: CausticAllocationReport | null = null;
 				let pilotStore: RawMeasureStore | null = null;
 				try {
-				if (pilotRoots < 2) allocationFailureReason = 'pilot-too-few-roots';
+					if (pilotRoots < 2) allocationFailureReason = 'pilot-too-few-roots';
 					else {
 						const pilotBudget = { replicates: pilotReplicates, rootsPerReplicate: pilotRoots };
 						const pilotEpoch = `${designEpoch}:pilot`;
@@ -2269,7 +2270,10 @@ async function runProductionSession(
 									cellsByDomain.set(cell.domainKey, list);
 								}
 								for (const [domainKey, cells] of cellsByDomain) {
-									const totalArea = cells.reduce((sum, cell) => sum + Math.max(0, cell.coveredAreaM2), 0);
+									const totalArea = cells.reduce(
+										(sum, cell) => sum + Math.max(0, cell.coveredAreaM2),
+										0,
+									);
 									if (!(totalArea > 0)) continue;
 									const areaByRegion = new Map<string, number>();
 									for (const cell of cells) {
@@ -2330,8 +2334,7 @@ async function runProductionSession(
 										const matrix = contribution.integratedCovarianceBase.fullMatrix;
 										const sum = covariances[contribution.sourceId]!;
 										for (let i = 0; i < 3; i++)
-											for (let j = 0; j < 3; j++)
-												sum[i]![j] = sum[i]![j]! + (matrix[i]?.[j] ?? 0);
+											for (let j = 0; j < 3; j++) sum[i]![j] = sum[i]![j]! + (matrix[i]?.[j] ?? 0);
 										for (const sample of domainRegions) {
 											let bySource = regionPilotCovariances.get(sample.regionId);
 											if (!bySource) {
@@ -2350,17 +2353,14 @@ async function runProductionSession(
 											const weight = sample.fraction * sample.fraction;
 											for (let i = 0; i < 3; i++)
 												for (let j = 0; j < 3; j++)
-													regionCov[i]![j] =
-														regionCov[i]![j]! + weight * (matrix[i]?.[j] ?? 0);
+													regionCov[i]![j] = regionCov[i]![j]! + weight * (matrix[i]?.[j] ?? 0);
 										}
 										let domainVariance = 0;
 										for (let i = 0; i < 3; i++)
 											for (let j = 0; j < 3; j++)
-												domainVariance +=
-													LUMA[i]! * LUMA[j]! * (matrix[i]?.[j] ?? 0);
+												domainVariance += LUMA[i]! * LUMA[j]! * (matrix[i]?.[j] ?? 0);
 										domainVariance = Math.max(0, domainVariance * pilotRoots);
-										leafFluxVariancesBySource[contribution.sourceId]![domainKey] =
-											domainVariance;
+										leafFluxVariancesBySource[contribution.sourceId]![domainKey] = domainVariance;
 										const area = Math.max(1e-12, integral.totalCoveredAreaM2);
 										const densityMean = Math.abs(domainMeanLuma) / area;
 										const densityVar = domainVariance / (area * area);
@@ -2405,8 +2405,7 @@ async function runProductionSession(
 										allocationFailureReason = 'pilot-variance-invalid';
 										break;
 									}
-									const validationVariance =
-										validationChartVarianceBySource[source.sourceId];
+									const validationVariance = validationChartVarianceBySource[source.sourceId];
 									if (validationVariance !== undefined) {
 										variance = validationVariance;
 										validationVarianceUsed = true;
@@ -2426,15 +2425,11 @@ async function runProductionSession(
 									};
 									const pilotRootValuesBySource: Record<string, readonly number[]> = {};
 									const pilotFluxBySource: Record<string, number> = {};
-									const peakLeafRootDensitiesBySource: Record<
-										string,
-										readonly number[]
-									> = {};
+									const peakLeafRootDensitiesBySource: Record<string, readonly number[]> = {};
 									let pilotPeakDensity = 0;
 									for (const source of admitted) {
 										const mean = means[source.sourceId]!;
-										const lumaMean =
-											LUMA[0] * mean[0]! + LUMA[1] * mean[1]! + LUMA[2] * mean[2]!;
+										const lumaMean = LUMA[0] * mean[0]! + LUMA[1] * mean[1]! + LUMA[2] * mean[2]!;
 										const variance = vBySource[source.sourceId]!;
 										pilotRootValuesBySource[source.sourceId] = proxyFor(
 											Math.abs(lumaMean),
@@ -2449,12 +2444,9 @@ async function runProductionSession(
 										);
 									}
 									const sparseScreen = applyWs6SparseScreen(
-										admitted.map((source) => [
-											...pilotRootValuesBySource[source.sourceId]!,
-										]),
+										admitted.map((source) => [...pilotRootValuesBySource[source.sourceId]!]),
 									);
-									if (sparseScreen.ok && sparseScreen.sparse)
-										labels.add('ws6-sparse-pilot-view');
+									if (sparseScreen.ok && sparseScreen.sparse) labels.add('ws6-sparse-pilot-view');
 									const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
 									const fluxObjective = createWs6FluxObjective({
 										objectiveId: 'ws6-chart-flux',
@@ -2493,11 +2485,11 @@ async function runProductionSession(
 										const regionLeafVariances: Record<string, Record<string, number>> = {};
 										for (const source of admitted) {
 											const sourceId = source.sourceId;
-											const meanVec = regionPilotMeans.get(region.regionId)?.get(sourceId) ?? [0, 0, 0];
+											const meanVec = regionPilotMeans.get(region.regionId)?.get(sourceId) ?? [
+												0, 0, 0,
+											];
 											const lumaMean =
-												LUMA[0] * meanVec[0]! +
-												LUMA[1] * meanVec[1]! +
-												LUMA[2] * meanVec[2]!;
+												LUMA[0] * meanVec[0]! + LUMA[1] * meanVec[1]! + LUMA[2] * meanVec[2]!;
 											const meanAbs = Math.abs(lumaMean);
 											let variance = 0;
 											const validationSummary = region.bySource[sourceId];
@@ -2510,16 +2502,14 @@ async function runProductionSession(
 													let pilotVariance = 0;
 													for (let i = 0; i < 3; i++)
 														for (let j = 0; j < 3; j++)
-															pilotVariance +=
-																LUMA[i]! * LUMA[j]! * (cov[i]?.[j] ?? 0);
+															pilotVariance += LUMA[i]! * LUMA[j]! * (cov[i]?.[j] ?? 0);
 													variance = Math.max(0, pilotVariance * pilotRoots);
 												}
 											}
 											regionFluxBySource[sourceId] = meanAbs;
 											regionRootValuesBySource[sourceId] = proxyFor(meanAbs, variance);
 											const leafMap: Record<string, number> = {};
-											const sourceLeafVariances =
-												validationLeafVariancesBySource[sourceId] ?? {};
+											const sourceLeafVariances = validationLeafVariancesBySource[sourceId] ?? {};
 											for (const leafId of region.leafIds)
 												leafMap[leafId] = Math.max(0, sourceLeafVariances[leafId] ?? 0);
 											regionLeafVariances[sourceId] = leafMap;
@@ -2662,7 +2652,8 @@ async function runProductionSession(
 													unresolvedFlags: allocationSource.unresolvedFlags,
 												});
 											}
-											if (budgetMisaligned) allocationFailureReason = 'allocation-budget-misaligned';
+											if (budgetMisaligned)
+												allocationFailureReason = 'allocation-budget-misaligned';
 											else {
 												for (const sourceId of Object.keys(nextPlanned))
 													plannedPerReplicate[sourceId] = nextPlanned[sourceId]!;
@@ -3026,157 +3017,157 @@ async function runProductionSession(
 				timelineLease?.advancePhase('reconstruction');
 				const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
 				const live = store!;
-			const reader: RawMeasureReader = {
-				generation: live.getGeneration(),
-				residentHoldingId: null,
-				isReleased: () => live.isReleased(),
-				release: () => live.release(),
-				getCommittedCounts: () => live.getCommittedCounts(),
-				deriveReplayMetadata: (sourceId) => live.deriveReplayMetadata(sourceId),
-				readRawMeasure: (request) => live.readRawMeasure(request),
-				readDomainIntegral: (request) => live.readDomainIntegral(request),
-			};
-			sliceClock.beginUnit('raw-field');
-			const rawReadMesh = adaptiveRefinement
-				? ({
-						...activeMesh,
-						cells: activeMesh.cells.map((cell) =>
-							cell.isLeaf &&
-							(cell.measureLeafId !== cell.cellId || cell.baseCellId !== cell.cellId)
-								? { ...cell, measureLeafId: cell.cellId, baseCellId: cell.cellId }
-								: cell,
-						),
-					} as ReceiverMesh)
-				: activeMesh;
-			const raw = await resolveRawReceiverFieldFromReaderCooperative(
-				{
-					reader,
-					mesh: rawReadMesh,
-					functional: { kind: 'basis-channels' },
-					sourceFilter: null,
-					gains,
-					expectedPartitionGeneration: activeMesh.partitionGeneration,
-				},
-				sliceClock,
-				halted,
-			);
-			sliceClock.endUnit();
-			if (!raw.ok && raw.reason === 'cancelled') return cancelled();
-			if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
-			const committed = live.getCommittedCounts();
-			const committedBySource: Record<string, number[]> = {};
-			for (const source of admitted) {
-				committedBySource[source.sourceId] = committed.bySourceReplicate
-					.filter((entry) => entry.sourceId === source.sourceId)
-					.sort((a, b) => (a.replicateId < b.replicateId ? -1 : a.replicateId > b.replicateId ? 1 : 0))
-					.map((entry) => entry.roots);
-			}
-			sliceClock.beginUnit('ws6-reconstruction');
-			const reconstructed = buildWs6ReconstructedField({
-				mesh: activeMesh,
-				raw: raw.field,
-				committedBySource,
-				sourceIds: admitted.map((source) => source.sourceId),
-			});
-			sliceClock.endUnit();
-			if (!reconstructed.ok) {
-				labels.add(reconstructed.label);
-				labels.add('ws6-reconstruction-failed');
-				return refuse(
-					'withheld',
-					`ws6-reconstruction-${reconstructed.reason}`,
-					reconstructed.message,
-				);
-			}
-			field = reconstructed.field;
-			reconstruction = reconstructed.report;
-			stagedReconstruction = reconstruction;
-			await yieldTask();
-			if (halted()) return cancelled();
-			const retainedMoments: RetainedSourceMoment[] = [];
-			for (const source of admitted) {
-				const fluxVec: [number, number, number] = [0, 0, 0];
-				const covarianceSum = [
-					[0, 0, 0],
-					[0, 0, 0],
-					[0, 0, 0],
-				];
-				let covarianceOkAny = false;
-				let estimator: string | null = null;
-				let samplingLaw: string | null = null;
-				let rootsStat = 0;
-				let baseGain = 1;
-				for (const domainKey of domain.listDomainKeys()) {
-					const integral = live.readDomainIntegral({
-						domainKey,
-						expectedPartitionGeneration: activeMesh.partitionGeneration,
-						functional: { kind: 'basis-channels' },
-						sourceFilter: [source.sourceId],
-						gains: { [source.sourceId]: 1 },
-					});
-					if (integral.status !== 'measured' && integral.status !== 'provisional') continue;
-					const contribution = integral.sourceContributions[0];
-					if (!contribution) continue;
-					rootsStat = Math.max(rootsStat, contribution.roots);
-					baseGain = contribution.baseGain;
-					for (let c = 0; c < 3; c++)
-						fluxVec[c] = fluxVec[c]! + (contribution.integratedFluxBase[c] ?? 0);
-					const covariance = contribution.integratedCovarianceBase;
-					if (covariance.ok) {
-						covarianceOkAny = true;
-						estimator = covariance.estimator;
-						samplingLaw = covariance.samplingLawKind;
-						for (let i = 0; i < 3; i++)
-							for (let j = 0; j < 3; j++)
-								covarianceSum[i]![j] = covarianceSum[i]![j]! + covariance.fullMatrix[i]![j]!;
-					}
-				}
-				retainedMoments.push({
-					sourceId: source.sourceId,
-					roots: rootsStat,
-					baseGain,
-					integratedFluxBase: fluxVec,
-					integratedCovarianceBase: covarianceOkAny ? covarianceSum : null,
-					covarianceEstimator: estimator,
-					covarianceSamplingLaw: samplingLaw,
-				});
-			}
-			const tracedRootsPerReplicate =
-				kind === 'continuation'
-					? [
-							...new Set(
-								admitted.flatMap((source) => [
-									...(sealedBySourceMutable[source.sourceId] ?? []),
-								]),
+				const reader: RawMeasureReader = {
+					generation: live.getGeneration(),
+					residentHoldingId: null,
+					isReleased: () => live.isReleased(),
+					release: () => live.release(),
+					getCommittedCounts: () => live.getCommittedCounts(),
+					deriveReplayMetadata: (sourceId) => live.deriveReplayMetadata(sourceId),
+					readRawMeasure: (request) => live.readRawMeasure(request),
+					readDomainIntegral: (request) => live.readDomainIntegral(request),
+				};
+				sliceClock.beginUnit('raw-field');
+				const rawReadMesh = adaptiveRefinement
+					? ({
+							...activeMesh,
+							cells: activeMesh.cells.map((cell) =>
+								cell.isLeaf &&
+								(cell.measureLeafId !== cell.cellId || cell.baseCellId !== cell.cellId)
+									? { ...cell, measureLeafId: cell.cellId, baseCellId: cell.cellId }
+									: cell,
 							),
-						]
-					: [...new Set(admitted.map((source) => plannedPerReplicate[source.sourceId]!))];
-			const recomputedVariability = variabilityFromRetainedStatistics(retainedMoments, {
-				replicates: budget.replicates,
-				rootsPerReplicate:
-					tracedRootsPerReplicate.length === 1
-						? tracedRootsPerReplicate[0]!
-						: tracedRootsPerReplicate.length > 0
-							? Math.min(...tracedRootsPerReplicate)
-							: budget.rootsPerReplicate,
-			});
-			if (!recomputedVariability) return refuse('withheld', 'variability-invalid-gains');
-			variability = recomputedVariability;
-			stagedVariability = variability;
-			retainedStatistics = retainedMoments;
-			ledger = ownership!.getStatus();
-			storeMomentBytes = rawStoreMomentBytes(
-				leaves.length,
-				domain.listDomainKeys().length,
-				budget.replicates,
-				admitted.length,
-			);
-			if (kind === 'direct') releaseStore();
-			timelineLease?.advancePhase('rhs');
-			phase('reconstruction');
-			if (halted()) return cancelled();
-			await yieldTask();
-			if (halted()) return cancelled();
+						} as ReceiverMesh)
+					: activeMesh;
+				const raw = await resolveRawReceiverFieldFromReaderCooperative(
+					{
+						reader,
+						mesh: rawReadMesh,
+						functional: { kind: 'basis-channels' },
+						sourceFilter: null,
+						gains,
+						expectedPartitionGeneration: activeMesh.partitionGeneration,
+					},
+					sliceClock,
+					halted,
+				);
+				sliceClock.endUnit();
+				if (!raw.ok && raw.reason === 'cancelled') return cancelled();
+				if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
+				const committed = live.getCommittedCounts();
+				const committedBySource: Record<string, number[]> = {};
+				for (const source of admitted) {
+					committedBySource[source.sourceId] = committed.bySourceReplicate
+						.filter((entry) => entry.sourceId === source.sourceId)
+						.sort((a, b) =>
+							a.replicateId < b.replicateId ? -1 : a.replicateId > b.replicateId ? 1 : 0,
+						)
+						.map((entry) => entry.roots);
+				}
+				sliceClock.beginUnit('ws6-reconstruction');
+				const reconstructed = buildWs6ReconstructedField({
+					mesh: activeMesh,
+					raw: raw.field,
+					committedBySource,
+					sourceIds: admitted.map((source) => source.sourceId),
+				});
+				sliceClock.endUnit();
+				if (!reconstructed.ok) {
+					labels.add(reconstructed.label);
+					labels.add('ws6-reconstruction-failed');
+					return refuse(
+						'withheld',
+						`ws6-reconstruction-${reconstructed.reason}`,
+						reconstructed.message,
+					);
+				}
+				field = reconstructed.field;
+				reconstruction = reconstructed.report;
+				stagedReconstruction = reconstruction;
+				await yieldTask();
+				if (halted()) return cancelled();
+				const retainedMoments: RetainedSourceMoment[] = [];
+				for (const source of admitted) {
+					const fluxVec: [number, number, number] = [0, 0, 0];
+					const covarianceSum = [
+						[0, 0, 0],
+						[0, 0, 0],
+						[0, 0, 0],
+					];
+					let covarianceOkAny = false;
+					let estimator: string | null = null;
+					let samplingLaw: string | null = null;
+					let rootsStat = 0;
+					let baseGain = 1;
+					for (const domainKey of domain.listDomainKeys()) {
+						const integral = live.readDomainIntegral({
+							domainKey,
+							expectedPartitionGeneration: activeMesh.partitionGeneration,
+							functional: { kind: 'basis-channels' },
+							sourceFilter: [source.sourceId],
+							gains: { [source.sourceId]: 1 },
+						});
+						if (integral.status !== 'measured' && integral.status !== 'provisional') continue;
+						const contribution = integral.sourceContributions[0];
+						if (!contribution) continue;
+						rootsStat = Math.max(rootsStat, contribution.roots);
+						baseGain = contribution.baseGain;
+						for (let c = 0; c < 3; c++)
+							fluxVec[c] = fluxVec[c]! + (contribution.integratedFluxBase[c] ?? 0);
+						const covariance = contribution.integratedCovarianceBase;
+						if (covariance.ok) {
+							covarianceOkAny = true;
+							estimator = covariance.estimator;
+							samplingLaw = covariance.samplingLawKind;
+							for (let i = 0; i < 3; i++)
+								for (let j = 0; j < 3; j++)
+									covarianceSum[i]![j] = covarianceSum[i]![j]! + covariance.fullMatrix[i]![j]!;
+						}
+					}
+					retainedMoments.push({
+						sourceId: source.sourceId,
+						roots: rootsStat,
+						baseGain,
+						integratedFluxBase: fluxVec,
+						integratedCovarianceBase: covarianceOkAny ? covarianceSum : null,
+						covarianceEstimator: estimator,
+						covarianceSamplingLaw: samplingLaw,
+					});
+				}
+				const tracedRootsPerReplicate =
+					kind === 'continuation'
+						? [
+								...new Set(
+									admitted.flatMap((source) => [...(sealedBySourceMutable[source.sourceId] ?? [])]),
+								),
+							]
+						: [...new Set(admitted.map((source) => plannedPerReplicate[source.sourceId]!))];
+				const recomputedVariability = variabilityFromRetainedStatistics(retainedMoments, {
+					replicates: budget.replicates,
+					rootsPerReplicate:
+						tracedRootsPerReplicate.length === 1
+							? tracedRootsPerReplicate[0]!
+							: tracedRootsPerReplicate.length > 0
+								? Math.min(...tracedRootsPerReplicate)
+								: budget.rootsPerReplicate,
+				});
+				if (!recomputedVariability) return refuse('withheld', 'variability-invalid-gains');
+				variability = recomputedVariability;
+				stagedVariability = variability;
+				retainedStatistics = retainedMoments;
+				ledger = ownership!.getStatus();
+				storeMomentBytes = rawStoreMomentBytes(
+					leaves.length,
+					domain.listDomainKeys().length,
+					budget.replicates,
+					admitted.length,
+				);
+				if (kind === 'direct') releaseStore();
+				timelineLease?.advancePhase('rhs');
+				phase('reconstruction');
+				if (halted()) return cancelled();
+				await yieldTask();
+				if (halted()) return cancelled();
 			}
 
 			// 5 · Coupling (D1-coupled) or explicit studio/no-D1 readback.
@@ -3184,7 +3175,9 @@ async function runProductionSession(
 			const reflectance = new Map<string, { rho: Rgb }>();
 			for (const occurrence of scene.occurrences.values())
 				for (const material of occurrence.materials) {
-					const entry = material?.drawableId ? reflectanceByDrawable.get(material.drawableId) : null;
+					const entry = material?.drawableId
+						? reflectanceByDrawable.get(material.drawableId)
+						: null;
 					if (material && entry) reflectance.set(material.id, { rho: [...entry.rho] as Rgb });
 				}
 			const identity: DiffuseCausticIdentity = {
@@ -3365,8 +3358,7 @@ async function runProductionSession(
 						retainedEntry = retention.entry;
 						retainedFieldSharedBytes = retention.entry.retainedFieldBytes;
 						labels.add('relight-retained');
-						if (retainedEntry.residualSources.length > 0)
-							labels.add('relight-residual-bucket');
+						if (retainedEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
 					} else {
 						labels.add(`relight-retention-${retention.reason}`);
 					}
@@ -3458,6 +3450,7 @@ async function runProductionSession(
 				rhsResidentBytes,
 				d1RetainedBytes: combined?.work.memory?.retained ?? 0,
 				d1PeakBytes: combined?.work.memory?.peak ?? 0,
+				d1Memory: combined?.work.memory ?? null,
 				transferBytesModeled: modeledTransferBytes(candidate),
 				retainedChannels: retainedEntry?.retainedChannels.length ?? 0,
 				retainedEntryBytes: retainedEntry?.retainedBytes ?? 0,
@@ -3488,158 +3481,161 @@ async function runProductionSession(
 			const plan = sessionPlan!;
 			const continuation: CausticContinuation = {
 				continuationId: input.continuationId,
-			planKey: plan.planKey,
-			physicalKey: input.physicalKey,
-			realizationKey: input.realizationKey,
-			epochKey: input.epochKey,
-			captureKey: input.captureKey,
-			get sealedRanges() {
-				return Object.freeze(sealedRangesMutable.map((r) => ({ ...r })));
-			},
-			get sealedBySource() {
-				return Object.freeze(
-					Object.fromEntries(
-						Object.entries(sealedBySourceMutable).map(([id, counts]) => [
-							id,
-							Object.freeze([...counts]),
-						]),
-					),
-				);
-			},
-			get released() {
-				return released;
-			},
-			async runStep(stepInput: CausticContinuationStepInput): Promise<CausticOutcome> {
-				if (stepInFlight)
-					return refuse(
-						'withheld',
-						'ws6-continuation-busy',
-						'A milestone step is already in progress.',
+				planKey: plan.planKey,
+				physicalKey: input.physicalKey,
+				realizationKey: input.realizationKey,
+				epochKey: input.epochKey,
+				captureKey: input.captureKey,
+				get sealedRanges() {
+					return Object.freeze(sealedRangesMutable.map((r) => ({ ...r })));
+				},
+				get sealedBySource() {
+					return Object.freeze(
+						Object.fromEntries(
+							Object.entries(sealedBySourceMutable).map(([id, counts]) => [
+								id,
+								Object.freeze([...counts]),
+							]),
+						),
 					);
-				stepInFlight = true;
-				try {
-				const protocolFail = (reason: string, message: string): CausticOutcome => {
-					const outcome = refuse('withheld', `ws6-continuation-${reason}`, message);
-					release();
-					return outcome;
-				};
-				if (released)
-					return refuse(
-						'withheld',
-						'ws6-continuation-released',
-						'Continuation was released before this step.',
-					);
-				if (terminal)
-					return protocolFail('protocol-terminal-step', 'Continuation is already sealed.');
-				const milestone = plan.milestones[stepInput.step];
-				if (!milestone)
-					return protocolFail('protocol-step', `Unknown milestone step ${stepInput.step}.`);
-				if (stepInput.step !== stepDone)
-					return protocolFail(
-						'protocol-step',
-						`Expected step ${stepDone}, received ${stepInput.step}.`,
-					);
-				const lastStep = plan.milestones.length - 1;
-				if (stepInput.finalSeal !== (stepInput.step === lastStep))
-					return protocolFail('protocol-final-seal', 'finalSeal disagrees with the frozen plan.');
-				if (rangesKey(stepInput.ranges) !== rangesKey(milestone.ranges))
-					return protocolFail('protocol-ranges', 'Ranges do not match the declared milestone.');
-				// Validate exact contiguous prefixes and resulting cumulative totals.
-				const pendingBySource: Record<string, number[]> = {};
-				const seen = new Set<string>();
-				for (const range of stepInput.ranges) {
-					const context = contexts.find((c) => c.source.sourceId === range.sourceId);
-					if (!context && !relightMode)
-						return protocolFail('protocol-source', `Unknown plan source ${range.sourceId}.`);
-					const planSource = plan.sources.find((s) => s.sourceId === range.sourceId)!;
-					if (
-						!Number.isInteger(range.replicateIndex) ||
-						range.replicateIndex < 0 ||
-						range.replicateIndex >= plan.replicateCount
-					)
-						return protocolFail('protocol-replicate', 'Invalid replicate index.');
-					if (!Number.isSafeInteger(range.firstOrdinal) || range.firstOrdinal < 0)
-						return protocolFail('protocol-range', 'Invalid range first ordinal.');
-					if (!Number.isSafeInteger(range.count) || range.count <= 0)
-						return protocolFail('protocol-range', 'Range count must be a positive integer.');
-					const key = `${range.sourceId}:${range.replicateIndex}`;
-					if (seen.has(key)) return protocolFail('protocol-range', `Duplicate range ${key}.`);
-					seen.add(key);
-					const currentSealed = sealedBySourceMutable[range.sourceId]![range.replicateIndex]!;
-					if (range.firstOrdinal !== currentSealed)
-						return protocolFail(
-							'protocol-prefix',
-							`Range ${key} starts at ${range.firstOrdinal}, expected ${currentSealed}.`,
+				},
+				get released() {
+					return released;
+				},
+				async runStep(stepInput: CausticContinuationStepInput): Promise<CausticOutcome> {
+					if (stepInFlight)
+						return refuse(
+							'withheld',
+							'ws6-continuation-busy',
+							'A milestone step is already in progress.',
 						);
-					const nextTotal = currentSealed + range.count;
-					if (nextTotal > planSource.targetPerReplicate)
-						return protocolFail('protocol-target', `Range ${key} exceeds the frozen target.`);
-					if (!pendingBySource[range.sourceId])
-						pendingBySource[range.sourceId] = [
-							...sealedBySourceMutable[range.sourceId]!,
-						];
-					pendingBySource[range.sourceId]![range.replicateIndex] = nextTotal;
-				}
-				for (const planSource of plan.sources) {
-					const expected = stepInput.step >= planSource.milestones.length
-						? planSource.targetPerReplicate
-						: planSource.milestones[stepInput.step]!.cumulativePerReplicate;
-					const pending = pendingBySource[planSource.sourceId] ?? [
-						...sealedBySourceMutable[planSource.sourceId]!,
-					];
-					if (pending.some((count) => count !== expected))
-						return protocolFail(
-							'protocol-cumulative',
-							`Milestone ${stepInput.step} cumulative roots for ${planSource.sourceId} disagree with the plan.`,
-						);
-				}
-				stopped = () => continuationStopped || input.stopped() || stepInput.stopped?.() === true;
-				currentD1Id = stepInput.d1Id ?? input.id;
-				if (!relightMode) {
-					for (const range of stepInput.ranges) {
-						const contextIndex = contexts.findIndex(
-							(c) => c.source.sourceId === range.sourceId,
-						);
-						const traced = await traceRange(
-							contextIndex,
-							`r${range.replicateIndex}`,
-							range.firstOrdinal,
-							range.count,
-						);
-						if (traced.status === 'outcome') {
+					stepInFlight = true;
+					try {
+						const protocolFail = (reason: string, message: string): CausticOutcome => {
+							const outcome = refuse('withheld', `ws6-continuation-${reason}`, message);
 							release();
-							return traced.outcome;
+							return outcome;
+						};
+						if (released)
+							return refuse(
+								'withheld',
+								'ws6-continuation-released',
+								'Continuation was released before this step.',
+							);
+						if (terminal)
+							return protocolFail('protocol-terminal-step', 'Continuation is already sealed.');
+						const milestone = plan.milestones[stepInput.step];
+						if (!milestone)
+							return protocolFail('protocol-step', `Unknown milestone step ${stepInput.step}.`);
+						if (stepInput.step !== stepDone)
+							return protocolFail(
+								'protocol-step',
+								`Expected step ${stepDone}, received ${stepInput.step}.`,
+							);
+						const lastStep = plan.milestones.length - 1;
+						if (stepInput.finalSeal !== (stepInput.step === lastStep))
+							return protocolFail(
+								'protocol-final-seal',
+								'finalSeal disagrees with the frozen plan.',
+							);
+						if (rangesKey(stepInput.ranges) !== rangesKey(milestone.ranges))
+							return protocolFail('protocol-ranges', 'Ranges do not match the declared milestone.');
+						// Validate exact contiguous prefixes and resulting cumulative totals.
+						const pendingBySource: Record<string, number[]> = {};
+						const seen = new Set<string>();
+						for (const range of stepInput.ranges) {
+							const context = contexts.find((c) => c.source.sourceId === range.sourceId);
+							if (!context && !relightMode)
+								return protocolFail('protocol-source', `Unknown plan source ${range.sourceId}.`);
+							const planSource = plan.sources.find((s) => s.sourceId === range.sourceId)!;
+							if (
+								!Number.isInteger(range.replicateIndex) ||
+								range.replicateIndex < 0 ||
+								range.replicateIndex >= plan.replicateCount
+							)
+								return protocolFail('protocol-replicate', 'Invalid replicate index.');
+							if (!Number.isSafeInteger(range.firstOrdinal) || range.firstOrdinal < 0)
+								return protocolFail('protocol-range', 'Invalid range first ordinal.');
+							if (!Number.isSafeInteger(range.count) || range.count <= 0)
+								return protocolFail('protocol-range', 'Range count must be a positive integer.');
+							const key = `${range.sourceId}:${range.replicateIndex}`;
+							if (seen.has(key)) return protocolFail('protocol-range', `Duplicate range ${key}.`);
+							seen.add(key);
+							const currentSealed = sealedBySourceMutable[range.sourceId]![range.replicateIndex]!;
+							if (range.firstOrdinal !== currentSealed)
+								return protocolFail(
+									'protocol-prefix',
+									`Range ${key} starts at ${range.firstOrdinal}, expected ${currentSealed}.`,
+								);
+							const nextTotal = currentSealed + range.count;
+							if (nextTotal > planSource.targetPerReplicate)
+								return protocolFail('protocol-target', `Range ${key} exceeds the frozen target.`);
+							if (!pendingBySource[range.sourceId])
+								pendingBySource[range.sourceId] = [...sealedBySourceMutable[range.sourceId]!];
+							pendingBySource[range.sourceId]![range.replicateIndex] = nextTotal;
+						}
+						for (const planSource of plan.sources) {
+							const expected =
+								stepInput.step >= planSource.milestones.length
+									? planSource.targetPerReplicate
+									: planSource.milestones[stepInput.step]!.cumulativePerReplicate;
+							const pending = pendingBySource[planSource.sourceId] ?? [
+								...sealedBySourceMutable[planSource.sourceId]!,
+							];
+							if (pending.some((count) => count !== expected))
+								return protocolFail(
+									'protocol-cumulative',
+									`Milestone ${stepInput.step} cumulative roots for ${planSource.sourceId} disagree with the plan.`,
+								);
+						}
+						stopped = () =>
+							continuationStopped || input.stopped() || stepInput.stopped?.() === true;
+						currentD1Id = stepInput.d1Id ?? input.id;
+						if (!relightMode) {
+							for (const range of stepInput.ranges) {
+								const contextIndex = contexts.findIndex(
+									(c) => c.source.sourceId === range.sourceId,
+								);
+								const traced = await traceRange(
+									contextIndex,
+									`r${range.replicateIndex}`,
+									range.firstOrdinal,
+									range.count,
+								);
+								if (traced.status === 'outcome') {
+									release();
+									return traced.outcome;
+								}
+							}
+						}
+						// The whole step traced (or was recombined from the retained field):
+						// commit the sealed prefix bookkeeping.
+						for (const range of stepInput.ranges) {
+							sealedRangesMutable.push({ ...range });
+							sealedBySourceMutable[range.sourceId]![range.replicateIndex] =
+								range.firstOrdinal + range.count;
+						}
+						stepDone += 1;
+						phase('forward');
+						const outcome = await executeStep(!stepInput.finalSeal);
+						if (outcome.status !== 'published' || stepInput.finalSeal) {
+							if (stepInput.finalSeal && outcome.status === 'published') terminal = true;
+							release();
+						}
+						return outcome;
+					} finally {
+						stepInFlight = false;
+						if (releasePending) {
+							releasePending = false;
+							performRelease();
 						}
 					}
-				}
-				// The whole step traced (or was recombined from the retained field):
-				// commit the sealed prefix bookkeeping.
-				for (const range of stepInput.ranges) {
-					sealedRangesMutable.push({ ...range });
-					sealedBySourceMutable[range.sourceId]![range.replicateIndex] =
-						range.firstOrdinal + range.count;
-				}
-				stepDone += 1;
-				phase('forward');
-				const outcome = await executeStep(!stepInput.finalSeal);
-				if (outcome.status !== 'published' || stepInput.finalSeal) {
-					if (stepInput.finalSeal && outcome.status === 'published') terminal = true;
+				},
+				release(reason: string) {
+					void reason;
 					release();
-				}
-				return outcome;
-				} finally {
-					stepInFlight = false;
-					if (releasePending) {
-						releasePending = false;
-						performRelease();
-					}
-				}
-			},
-			release(reason: string) {
-				void reason;
-				release();
-			},
-		};
+				},
+			};
 			return { ok: true, continuation };
 		}
 
@@ -3667,7 +3663,6 @@ async function runProductionSession(
 		release();
 		throw error;
 	}
-
 }
 
 type ChartRects = ForwardPlanarChart & { rects: [number, number, number, number][] };

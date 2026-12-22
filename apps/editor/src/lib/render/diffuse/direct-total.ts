@@ -53,6 +53,7 @@ function trace(
 			? queryOpticalScene(scene, {
 					kind: 'incident',
 					ray: { origin: start, direction, mip: 0, blockBackfaces },
+					dielectrics: 'g4-owned-zero',
 				})
 			: queryOpticalScene(scene, {
 					kind: 'segment',
@@ -60,6 +61,7 @@ function trace(
 					end,
 					mip: 0,
 					blockBackfaces,
+					dielectrics: 'g4-owned-zero',
 				});
 	if (work) {
 		work.triangles += result.work.triangles;

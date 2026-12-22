@@ -419,8 +419,8 @@ export function createSceneHost(
 	function installPublishedOutcome(produced: Extract<CausticOutcome, { status: 'published' }>):
 		| { readonly ok: true; readonly published: CausticResidentPublished }
 		| {
-			readonly ok: false;
-			readonly outcome: Exclude<CausticResidentOutcome, { status: 'published' }>;
+				readonly ok: false;
+				readonly outcome: Exclude<CausticResidentOutcome, { status: 'published' }>;
 		  } {
 		let effective = produced;
 		const retentionId = effective.candidate.retentionId;
@@ -797,7 +797,8 @@ export function createSceneHost(
 			typeof request !== 'object' ||
 			plan.planKey !== request.planKey
 		) {
-			if (!context.signal.aborted) emit(context, { reply: null } satisfies CausticMilestoneOutput, true);
+			if (!context.signal.aborted)
+				emit(context, { reply: null } satisfies CausticMilestoneOutput, true);
 			return;
 		}
 		const protocolFailure = (reason: string, detail?: string) => {
@@ -828,7 +829,8 @@ export function createSceneHost(
 				if (existing.busy) requestStopContinuation(existing, 'obsolete-acceptance');
 				else releaseEntry(existing, 'obsolete-acceptance');
 			}
-			if (!context.signal.aborted) emit(context, { reply: null } satisfies CausticMilestoneOutput, true);
+			if (!context.signal.aborted)
+				emit(context, { reply: null } satisfies CausticMilestoneOutput, true);
 			return;
 		}
 		const nextEpochKey = milestoneEpochKey(epoch);
@@ -851,19 +853,22 @@ export function createSceneHost(
 				if (entry.busy) requestStopContinuation(entry, 'protocol-mismatch');
 				else releaseEntry(entry, 'protocol-mismatch');
 				protocolFailure('continuation-mismatch');
-				if (!context.signal.aborted) emit(context, { reply } satisfies CausticMilestoneOutput, true);
+				if (!context.signal.aborted)
+					emit(context, { reply } satisfies CausticMilestoneOutput, true);
 				return;
 			}
 			if (entry.busy) {
 				requestStopContinuation(entry, 'continuation-busy');
 				protocolFailure('continuation-busy');
-				if (!context.signal.aborted) emit(context, { reply } satisfies CausticMilestoneOutput, true);
+				if (!context.signal.aborted)
+					emit(context, { reply } satisfies CausticMilestoneOutput, true);
 				return;
 			}
 		} else {
 			if (request.step !== 0 || request.expectedContinuationId !== undefined) {
 				protocolFailure('missing-continuation');
-				if (!context.signal.aborted) emit(context, { reply } satisfies CausticMilestoneOutput, true);
+				if (!context.signal.aborted)
+					emit(context, { reply } satisfies CausticMilestoneOutput, true);
 				return;
 			}
 			// One live continuation per producer: a new continuation supersedes
@@ -910,8 +915,7 @@ export function createSceneHost(
 						id,
 						epoch,
 						job,
-						stopped: () =>
-							token.stopped || context.signal.aborted || entryRef?.stopped === true,
+						stopped: () => token.stopped || context.signal.aborted || entryRef?.stopped === true,
 						observers: { capacity, relightable: relightStore },
 						continuationId: request.continuationId,
 						plan,
@@ -1030,11 +1034,16 @@ export function createSceneHost(
 								? outcome.report.labels
 								: [];
 						reply = withheldMilestoneReply(request, plan, outcome.reason, detail);
-						if (reportLabels.includes('failed-physical-law') || reportLabels.includes('invalid-solver')) {
+						if (
+							reportLabels.includes('failed-physical-law') ||
+							reportLabels.includes('invalid-solver')
+						) {
 							reply = {
 								...reply,
 								flags: {
-									...(reportLabels.includes('failed-physical-law') ? { failedPhysicalLaw: true } : {}),
+									...(reportLabels.includes('failed-physical-law')
+										? { failedPhysicalLaw: true }
+										: {}),
 									...(reportLabels.includes('invalid-solver') ? { invalidSolver: true } : {}),
 								},
 							};

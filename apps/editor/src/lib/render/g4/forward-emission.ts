@@ -16,7 +16,7 @@ import {
 } from '../emitters/sampling';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import { dot3, freezeContract } from './contract';
-import { sampleApertureLaunch, type SceneAperture } from './forward-aperture';
+import { sampleApertureLaunch, type SceneAperture, type SkyCasterGuide } from './forward-aperture';
 import type { AdmittedForwardSource, ForwardSkyField } from './forward-source-admission';
 import {
 	guidedScoreScale,
@@ -285,6 +285,127 @@ function sampleCosineHemisphere(
 	};
 }
 
+type SkyTargetFace = {
+	readonly center: Vec3;
+	readonly u: Vec3;
+	readonly v: Vec3;
+	readonly normal: Vec3;
+	readonly area: number;
+};
+
+const BOX_FACE_AXES: readonly {
+	readonly name: string;
+	readonly axis: 0 | 1 | 2;
+	readonly sign: 1 | -1;
+	readonly uAxis: 0 | 1 | 2;
+	readonly vAxis: 0 | 1 | 2;
+}[] = [
+	{ name: 'px', axis: 0, sign: 1, uAxis: 1, vAxis: 2 },
+	{ name: 'nx', axis: 0, sign: -1, uAxis: 1, vAxis: 2 },
+	{ name: 'py', axis: 1, sign: 1, uAxis: 0, vAxis: 2 },
+	{ name: 'ny', axis: 1, sign: -1, uAxis: 0, vAxis: 2 },
+	{ name: 'pz', axis: 2, sign: 1, uAxis: 0, vAxis: 1 },
+	{ name: 'nz', axis: 2, sign: -1, uAxis: 0, vAxis: 1 },
+];
+
+function skyGuideFaces(guide: SkyCasterGuide): readonly SkyTargetFace[] {
+	const faces: SkyTargetFace[] = [];
+	for (const box of guide.boxes) {
+		const min = box.min;
+		const max = box.max;
+		for (const spec of BOX_FACE_AXES) {
+			const a = spec.axis;
+			const uA = spec.uAxis;
+			const vA = spec.vAxis;
+			const center: Vec3 = [
+				0.5 * (min[0] + max[0]),
+				0.5 * (min[1] + max[1]),
+				0.5 * (min[2] + max[2]),
+			];
+			const c: [number, number, number] = [center[0], center[1], center[2]];
+			c[a] = spec.sign > 0 ? max[a]! : min[a]!;
+			const u: [number, number, number] = [0, 0, 0];
+			const v: [number, number, number] = [0, 0, 0];
+			const normal: [number, number, number] = [0, 0, 0];
+			u[uA] = 0.5 * (max[uA]! - min[uA]!);
+			v[vA] = 0.5 * (max[vA]! - min[vA]!);
+			normal[a] = spec.sign;
+			// A flat box's edge faces have no area: they are never chosen, so they
+			// must not count towards the density of a crossing line either.
+			const area = 4 * u[uA]! * v[vA]!;
+			if (area > 0) faces.push({ center: c, u, v, normal, area });
+		}
+	}
+	return faces;
+}
+
+const SKY_GUIDE_GEOMETRY = new WeakMap<SkyCasterGuide, ReturnType<typeof buildSkyGuideGeometry>>();
+
+function skyGuideGeometry(guide: SkyCasterGuide) {
+	const cached = SKY_GUIDE_GEOMETRY.get(guide);
+	if (cached) return cached;
+	const built = buildSkyGuideGeometry(guide);
+	SKY_GUIDE_GEOMETRY.set(guide, built);
+	return built;
+}
+
+function buildSkyGuideGeometry(guide: SkyCasterGuide) {
+	const faces = skyGuideFaces(guide).map((face) => ({
+		...face,
+		uLengthSq: dot3(face.u, face.u),
+		vLengthSq: dot3(face.v, face.v),
+	}));
+	const projectedWeights = new Float64Array(faces.length);
+	return {
+		faces,
+		projectedWeights,
+		projectedTotal(lightDirection: Vec3): number {
+			let total = 0;
+			for (let i = 0; i < faces.length; i += 1) {
+				const face = faces[i]!;
+				const weight = face.area * Math.max(0, dot3(face.normal, lightDirection));
+				projectedWeights[i] = weight;
+				total += weight;
+			}
+			return total;
+		},
+		/** Number of sky-side entry faces whose plane the ray line crosses inside the face. */
+		countFaces(origin: Vec3, lightDirection: Vec3): number {
+			let count = 0;
+			for (const face of faces) {
+				const cos = dot3(face.normal, lightDirection);
+				if (!(cos > 1e-12)) continue;
+				const numerator = dot3(face.normal, [
+					origin[0] - face.center[0],
+					origin[1] - face.center[1],
+					origin[2] - face.center[2],
+				]);
+				const t = numerator / cos;
+				if (!(t > 0)) continue;
+				const p: Vec3 = [
+					origin[0] - t * lightDirection[0],
+					origin[1] - t * lightDirection[1],
+					origin[2] - t * lightDirection[2],
+				];
+				const du = dot3(
+					[p[0] - face.center[0], p[1] - face.center[1], p[2] - face.center[2]],
+					face.u,
+				);
+				const dv = dot3(
+					[p[0] - face.center[0], p[1] - face.center[1], p[2] - face.center[2]],
+					face.v,
+				);
+				if (
+					Math.abs(du) <= face.uLengthSq * (1 + 1e-9) &&
+					Math.abs(dv) <= face.vLengthSq * (1 + 1e-9)
+				)
+					count += 1;
+			}
+			return count;
+		},
+	};
+}
+
 /**
  * Sample one forward photon launch from an admitted source.
  * Returns the conditional power score `scoreRgb` (before wavelength normalization).
@@ -297,6 +418,8 @@ export function sampleForwardEmission(
 	uDir1: number,
 	uDir2: number,
 	uChoice: number,
+	skyGuide: SkyCasterGuide | null = null,
+	guideChoice?: number,
 ): ForwardEmissionSample {
 	if (source.kind === 'rect' || source.kind === 'disc') {
 		const normal = emitterNormal(source.emitter);
@@ -425,14 +548,105 @@ export function sampleForwardEmission(
 	if (source.kind === 'sky') {
 		const s = skySamplerFor(source).sample(uChoice, uDir1, uDir2);
 		const rad = evaluateForwardSkyField(source.field, s.direction);
-		const launch = sampleApertureLaunch(aperture, s.direction, uPos1, uPos2);
-		const invPdf = s.pdf > 0 ? launch.area / s.pdf : 0;
+		if (!skyGuide || skyGuide.boxes.length === 0) {
+			const launch = sampleApertureLaunch(aperture, s.direction, uPos1, uPos2);
+			const invPdf = s.pdf > 0 ? launch.area / s.pdf : 0;
+			return freezeContract({
+				origin: launch.origin,
+				direction: launch.direction,
+				scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
+				scorePower: rad.radiancePower !== null ? Math.max(0, rad.radiancePower) * invPdf : null,
+				pdfPosition: launch.pdfPerp,
+				pdfDirection: s.pdf,
+				deltaPosition: false,
+				deltaDirection: false,
+				shadow: true,
+				cloud: false,
+				isDistant: true,
+				pointDistanceFalloffLight: null,
+			});
+		}
+		// Defensive caster-guided aperture mixture (A7, ADR §6): a base share of
+		// the unguided sky-aperture proposal plus a target component sampling a
+		// point on a sky-side caster-bounds face. Both draw the sky direction from
+		// the same sampler; the mixture density is exact in
+		// (perpendicular aperture area, solid angle), so the weight is unbiased.
+		const guide = skyGuideGeometry(skyGuide);
+		const baseShare = skyGuide.baseShare;
+		const targetShare = 1 - baseShare;
+		const choice = guideChoice ?? 0.5;
+		const projectedTotal = guide.projectedTotal(s.direction);
+		if (choice < baseShare || projectedTotal <= 0) {
+			const launch = sampleApertureLaunch(aperture, s.direction, uPos1, uPos2);
+			const count = guide.countFaces(launch.origin, s.direction);
+			const targetDensity = projectedTotal > 0 ? count / projectedTotal : 0;
+			const conditionalPositionPdf = baseShare * (1 / aperture.area) + targetShare * targetDensity;
+			const invPdf =
+				conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
+			return freezeContract({
+				origin: launch.origin,
+				direction: launch.direction,
+				scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
+				scorePower: rad.radiancePower !== null ? Math.max(0, rad.radiancePower) * invPdf : null,
+				pdfPosition: conditionalPositionPdf,
+				pdfDirection: s.pdf,
+				deltaPosition: false,
+				deltaDirection: false,
+				shadow: true,
+				cloud: false,
+				isDistant: true,
+				pointDistanceFalloffLight: null,
+			});
+		}
+		// Conditional residual picks the sky-side face with projected-area weight:
+		// P(face j | d) = A_j max(0, n_j·d) / Z(d). Sampling a point uniformly on
+		// that face gives density count(u,d) / Z(d) in the aperture plane (one
+		// preimage per crossed caster box face, summed for overlaps).
+		const faceBudget = (choice - baseShare) / targetShare;
+		let chosen = -1;
+		let remaining = faceBudget * projectedTotal;
+		for (let i = 0; i < guide.faces.length; i += 1) {
+			const weight = guide.projectedWeights[i]!;
+			if (weight <= 0) continue;
+			if (remaining < weight) {
+				chosen = i;
+				break;
+			}
+			remaining -= weight;
+		}
+		if (chosen < 0) {
+			for (let i = guide.faces.length - 1; i >= 0; i -= 1) {
+				if (guide.projectedWeights[i]! > 0) {
+					chosen = i;
+					break;
+				}
+			}
+		}
+		const face = guide.faces[chosen]!;
+		const q: Vec3 = [
+			face.center[0] + (2 * uPos1 - 1) * face.u[0] + (2 * uPos2 - 1) * face.v[0],
+			face.center[1] + (2 * uPos1 - 1) * face.u[1] + (2 * uPos2 - 1) * face.v[1],
+			face.center[2] + (2 * uPos1 - 1) * face.u[2] + (2 * uPos2 - 1) * face.v[2],
+		];
+		// Launch far enough along +d that the origin lies outside the enclosing
+		// sphere for every caster bounds point, preserving the exact ray line.
+		const launchDistance = aperture.launchDistance + aperture.halfDiagonal;
+		const origin: Vec3 = [
+			q[0] + s.direction[0] * launchDistance,
+			q[1] + s.direction[1] * launchDistance,
+			q[2] + s.direction[2] * launchDistance,
+		];
+		const count = guide.countFaces(origin, s.direction);
+		const targetDensity = projectedTotal > 0 ? count / projectedTotal : 0;
+		const conditionalPositionPdf = baseShare * (1 / aperture.area) + targetShare * targetDensity;
+		const invPdf =
+			conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
 		return freezeContract({
-			origin: launch.origin,
-			direction: launch.direction,
+			origin,
+			direction: [-s.direction[0], -s.direction[1], -s.direction[2]],
 			scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
 			scorePower: rad.radiancePower !== null ? Math.max(0, rad.radiancePower) * invPdf : null,
-			pdfPosition: launch.pdfPerp,
+			pdfPosition: conditionalPositionPdf,
 			pdfDirection: s.pdf,
 			deltaPosition: false,
 			deltaDirection: false,
@@ -580,8 +794,7 @@ export function sampleForwardEmissionWithGuide(
 		},
 		base: guidedBase,
 	});
-	if (!guided.ok)
-		throw new Error(`guided-launch-refused (${guided.reason}): ${guided.message}`);
+	if (!guided.ok) throw new Error(`guided-launch-refused (${guided.reason}): ${guided.message}`);
 	const guidedDirection: Vec3 = [guided.direction[0], guided.direction[1], guided.direction[2]];
 	let scoreRgb: [number, number, number];
 	let scorePower: number | null;
@@ -602,11 +815,7 @@ export function sampleForwardEmissionWithGuide(
 		// Distant and sky target launches keep the base direction and radiance;
 		// only the aperture position density changes.
 		const scale = guidedScoreScale(guided.trace);
-		scoreRgb = [
-			base.scoreRgb[0] * scale,
-			base.scoreRgb[1] * scale,
-			base.scoreRgb[2] * scale,
-		];
+		scoreRgb = [base.scoreRgb[0] * scale, base.scoreRgb[1] * scale, base.scoreRgb[2] * scale];
 		scorePower = base.scorePower !== null ? base.scorePower * scale : null;
 	}
 	return freezeContract({

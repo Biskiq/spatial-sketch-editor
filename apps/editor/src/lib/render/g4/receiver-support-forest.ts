@@ -420,8 +420,7 @@ function triangulateSupportPolygon(polygon: Polygon2): Triangle2[] {
 	if (ccw.length < 3) return [];
 	try {
 		const triangles = triangulatePolygon(ccw);
-		if (triangles.length > 0)
-			return triangles.map((tri) => [tri[0], tri[1], tri[2]]);
+		if (triangles.length > 0) return triangles.map((tri) => [tri[0], tri[1], tri[2]]);
 	} catch {
 		// Tiny positive convex polygons can fall below chart-geometry's ear
 		// threshold; use an exact fan fallback below.
@@ -446,8 +445,7 @@ function triangulateSupportPolygon(polygon: Polygon2): Triangle2[] {
 		coordinateScale += Math.abs(a[0] * b[1]) + Math.abs(b[0] * a[1]);
 	}
 	const tolerance =
-		1e-9 * Math.max(area, 1e-30) +
-		64 * Number.EPSILON * Math.max(1, coordinateScale);
+		1e-9 * Math.max(area, 1e-30) + 64 * Number.EPSILON * Math.max(1, coordinateScale);
 	if (!(area > 0) || !(fanArea > 0) || Math.abs(fanArea - area) > tolerance) return [];
 	return fan;
 }
@@ -759,10 +757,7 @@ function draftFromClipped(
 			if (!ref) continue;
 			refsByKey.set(encodeCanonicalTuple([ref.pieceId, ref.pieceIndex, ref.triangleIndex]), ref);
 		}
-		const pieces = mergeSupportPieceRefs(
-			[...refsByKey.values()],
-			inheritedPieces,
-		);
+		const pieces = mergeSupportPieceRefs([...refsByKey.values()], inheritedPieces);
 		const groupArea = triangles.reduce((sum, tri) => {
 			return (
 				sum +
@@ -2348,9 +2343,7 @@ export function buildRestrictionOverlap(input: {
 		const total = rowAreaByPatch.get(patch.patchId) ?? 0;
 		const expected = patchAreas.get(patch.patchId)!;
 		const tol =
-			tolerance * Math.max(1, expected) +
-			(patchUncertaintyM2.get(patch.patchId) ?? 0) +
-			1e-15;
+			tolerance * Math.max(1, expected) + (patchUncertaintyM2.get(patch.patchId) ?? 0) + 1e-15;
 		const error = Math.abs(total - expected);
 		patchErrors[patch.patchId] = error;
 		const uncoveredAllowed = input.allowUncoveredPatches === true && total <= expected;
@@ -2943,9 +2936,7 @@ export function buildRefinementRequestSet(
 		const n = vote.level;
 		const childPitch = 4 * n; // 4x4 subtiles per strong box.
 		const benefit =
-			Number.isFinite(vote.priority) && vote.priority >= 0
-				? vote.priority
-				: Math.max(0, vote.G);
+			Number.isFinite(vote.priority) && vote.priority >= 0 ? vote.priority : Math.max(0, vote.G);
 		if (n * 4 > options.maxLevel) continue;
 		// Strong box itself requests its subtiles.
 		for (let j = -2; j < 6; j++) {

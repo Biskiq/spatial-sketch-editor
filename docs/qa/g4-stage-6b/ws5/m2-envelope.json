@@ -1,7 +1,7 @@
 {
   "contract": "g4-stage-6b-ws5-m2-envelope/v2",
   "policyStatus": "provisional-pre-measurement",
-  "policyScopeNote": "Verified provisional floor operating point (320 CPU / 96 GPU / 384 unified MiB). Full 64 MiB physical knee sweep and evidence-selected lock await WS1 dielectric admission and WS6-correct adaptive focus refinement.",
+  "policyScopeNote": "Verified provisional floor operating point (320 CPU / 96 GPU / 384 unified MiB). Full 64 MiB physical knee sweep and evidence-selected lock await WS1 dielectric qualification closeout and WS6-correct adaptive focus refinement.",
   "mode": "full-sweep",
   "hardware": {
     "platform": "darwin",

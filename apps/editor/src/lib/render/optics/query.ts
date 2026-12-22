@@ -4,9 +4,12 @@ import { opticalTriangleCast } from '../bvh-adapter';
 import { boxEntry, normalized } from './bounds';
 import { evaluateHit } from './hit';
 import type { OpticalScene } from './scene';
-import { sheetTransmissionLinear } from '../optical/sheet-optics';
+import { dielectricFresnel, sheetTransmissionLinear } from '../optical/sheet-optics';
+import { mediumIndex, type SolidMedium } from '../optical/solid-medium';
 import {
 	uncertainty,
+	type DielectricPolicy,
+	type DielectricQueryInfo,
 	type OpticalHit,
 	type Query,
 	type QueryResult,
@@ -66,6 +69,7 @@ function collect(
 	blockBackfaces: boolean,
 	limit: number,
 	work: QueryWork,
+	ignoreRefusedDielectrics = false,
 ) {
 	let stop = far;
 	let exhausted = false;
@@ -144,6 +148,12 @@ function collect(
 						return exhausted;
 					}
 					if (distance < near || distance >= far || distance > bound()) return false;
+					if (
+						ignoreRefusedDielectrics &&
+						material.surface.kind === 'dielectric' &&
+						occurrence.solid?.status !== 'qualified'
+					)
+						return exhausted;
 					const hit = evaluateHit(
 						occurrence,
 						material,
@@ -203,6 +213,116 @@ function sameSheetFace(a: OpticalHit, b: OpticalHit) {
 	);
 }
 
+/** The dielectric medium of a boundary hit, or null for any other interface. */
+function dielectricMedium(hit: OpticalHit): SolidMedium | null {
+	const face = hit.mediumInterface;
+	return face.kind === 'dielectric' ? face.medium : null;
+}
+
+/**
+ * Stable revision tag of one blocking caster: occurrence, material and medium.
+ * Any edit to the caster's medium changes the tag and the scene dielectric key,
+ * so a retained G4-owned zero can never outlive the caster that produced it.
+ */
+export function casterRevision(hit: OpticalHit): string {
+	const medium = dielectricMedium(hit);
+	if (hit.mediumInterface.kind === 'thin-sheet') {
+		const face = hit.mediumInterface;
+		return `${hit.instancePath}|${hit.materialId}|rough-sheet:${face.roughness ?? 0}`;
+	}
+	return `${hit.instancePath}|${hit.materialId}|${medium?.key ?? ''}`;
+}
+
+/** A qualified chord medium has positive reference distance and valid values. */
+function validMedium(medium: SolidMedium): boolean {
+	return (
+		Number.isFinite(medium.distance) &&
+		medium.distance > 0 &&
+		medium.transmittance.every((t) => Number.isFinite(t) && t >= 0 && t <= 1) &&
+		Number.isFinite(mediumIndex(medium)) &&
+		mediumIndex(medium) > 0 &&
+		Number.isFinite(medium.roughness) &&
+		medium.roughness >= 0
+	);
+}
+
+/** Beer–Lambert absorption of the active medium over one straight length. */
+function absorbMedium(
+	transmission: [number, number, number],
+	medium: SolidMedium | undefined,
+	length: number,
+) {
+	if (!medium || !(length > 0)) return;
+	for (let k = 0; k < 3; k++) {
+		const t = medium.transmittance[k]!;
+		if (t >= 1) continue;
+		if (t <= 0) {
+			transmission[k] = 0;
+			continue;
+		}
+		transmission[k]! *= Math.pow(t, length / medium.distance);
+	}
+}
+
+type ChordFrame = {
+	path: string;
+	medium: SolidMedium;
+	/** Unit propagation direction inside this medium (Snell-refracted at entry). */
+	direction: Vector3;
+	/** Point where the current segment inside this medium began. */
+	position: Vector3;
+};
+
+/** Normal-facing-incident-side helper for Snell refraction and incidence cosine. */
+function incidentNormal(direction: Vector3, normal: readonly number[], target = new Vector3()) {
+	target.set(normal[0]!, normal[1]!, normal[2]!);
+	if (target.dot(direction) > 0) target.negate();
+	return target;
+}
+
+/**
+ * Refract `direction` through an interface whose normal faces the incoming side.
+ * Returns null on total internal reflection. The returned vector is unit length
+ * inside the next medium and preserves the incident tangential component scaled
+ * by n1/n2.
+ */
+function refractDirection(
+	direction: Vector3,
+	normal: Vector3,
+	n1: number,
+	n2: number,
+): Vector3 | null {
+	const cosIncident = Math.max(0, -direction.dot(normal));
+	const eta = n1 / n2;
+	const sin2Transmitted = eta * eta * Math.max(0, 1 - cosIncident * cosIncident);
+	if (!(sin2Transmitted < 1)) return null;
+	const cosTransmitted = Math.sqrt(1 - sin2Transmitted);
+	const out = direction
+		.clone()
+		.multiplyScalar(eta)
+		.addScaledVector(normal, eta * cosIncident - cosTransmitted);
+	if (!(out.lengthSq() > 0) || !finite(out.toArray())) return null;
+	return out.normalize();
+}
+
+/**
+ * Length along unit `direction` inside a medium from `from` to the plane through
+ * `point` with normal `normal`. This is the Snell-refracted segment length
+ * `d / cosθ_t` for a planar interface pair.
+ */
+function refractedSegmentLength(
+	from: Vector3,
+	direction: Vector3,
+	point: readonly number[],
+	normal: readonly number[],
+): number {
+	const n = incidentNormal(direction, normal);
+	const cos = Math.abs(direction.dot(n));
+	if (!(cos > 1e-12)) return Number.NaN;
+	const delta = new Vector3(point[0]! - from.x, point[1]! - from.y, point[2]! - from.z);
+	return Math.abs(delta.dot(n)) / cos;
+}
+
 export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResult {
 	const work: QueryWork = { tlasNodes: 0, occurrences: 0, blasNodes: 0, triangles: 0 };
 	const nearest = query.kind === 'nearest';
@@ -251,11 +371,36 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 		input.blockBackfaces === true,
 		Math.min(limit, MAX_TESTS),
 		work,
+		nearest && query.kind === 'nearest' && query.ignoreRefusedDielectrics === true,
 	);
 	if (!candidates) return uncertainty('traversal-exhausted', work);
 	const transmission: [number, number, number] = [1, 1, 1];
 	let terminal: OpticalHit | null = null;
 	let cursor = 0;
+	const policy: DielectricPolicy = nearest ? 'refuse' : (query.dielectrics ?? 'refuse');
+	// Guarded straight-chord state (policy `chord`), occurrence-keyed by instancePath.
+	// Each frame carries the Snell-refracted direction and segment start inside
+	// its medium, so exit Fresnel uses the internal cosine and Beer uses the
+	// refracted path length rather than the unrefracted external ray.
+	const stack: ChordFrame[] = [];
+	let directionInMedium = ray.direction.clone();
+	let lastDistance = near;
+	let crossings = 0;
+	const media: string[] = [];
+	let tir = false;
+	let g4Owned = false;
+	let g4Caster: string | null = null;
+	const dielectricInfo = (): DielectricQueryInfo | undefined =>
+		policy === 'refuse' || (crossings === 0 && !g4Owned)
+			? undefined
+			: {
+					policy,
+					crossings,
+					media,
+					g4Owned,
+					caster: g4Caster,
+					tir,
+				};
 	while (cursor < candidates.length) {
 		const distance = candidates[cursor]!.distance;
 		const coincident: OpticalHit[] = [];
@@ -272,12 +417,158 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 		if (nearest) return { status: 'hit', confidence: 'qualified', hit: first, work };
 		if (first.mediumInterface.kind === 'opaque') {
 			terminal = first;
+			if (policy === 'chord') {
+				const top = stack[stack.length - 1];
+				if (top) {
+					const length = refractedSegmentLength(
+						top.position,
+						top.direction,
+						first.position,
+						first.normal,
+					);
+					absorbMedium(
+						transmission,
+						top.medium,
+						Number.isFinite(length)
+							? Math.max(0, length)
+							: Math.max(0, first.distance - lastDistance),
+					);
+				}
+			}
 			break;
 		}
-		// A straight segment cannot cross a refracting boundary: the path that
-		// reaches the far side bends, and only G3's refracted path carries it.
-		if (coincident.some((hit) => hit.mediumInterface.kind === 'dielectric'))
-			return uncertainty('refracted-path-required', work);
+		const dielectricHits = coincident.filter((hit) => hit.mediumInterface.kind === 'dielectric');
+		if (dielectricHits.length) {
+			if (policy === 'refuse') return uncertainty('refracted-path-required', work);
+			if (policy === 'g4-owned-zero') {
+				// A definite retained G4-owned zero: the straight path stops at the
+				// first dielectric boundary and is tagged with that caster's revision.
+				const block = dielectricHits[0]!;
+				const medium = dielectricMedium(block)!;
+				return {
+					status: query.kind,
+					confidence: 'qualified',
+					termination: 'surface',
+					hit: block,
+					transmission: ZERO,
+					dielectric: {
+						policy,
+						crossings: 1,
+						media: [medium.key],
+						g4Owned: true,
+						caster: casterRevision(block),
+						tir: false,
+					},
+					work,
+				};
+			}
+			// `chord`: a paid straight chord through qualified solids. Coincident
+			// solid/sheet crossings are ambiguous. Duplicate boundary triangles on the
+			// same occurrence (a shared tessellation edge/vertex) are one face; two
+			// different faces of one occurrence at one distance are ambiguous.
+			if (coincident.some((hit) => hit.mediumInterface.kind === 'thin-sheet'))
+				return uncertainty('ambiguous-coincident-dielectric', work);
+			const faces = new Map<string, OpticalHit>();
+			for (const hit of dielectricHits) {
+				const prior = faces.get(hit.instancePath);
+				if (prior) {
+					if (!sameSheetFace(prior, hit))
+						return uncertainty('ambiguous-coincident-dielectric', work);
+					continue;
+				}
+				faces.set(hit.instancePath, hit);
+			}
+			// Coincident multi-occurrence boundaries: process exits before entries
+			// (and innermost exits first) so touching solids never depend on BVH
+			// hit order or spuriously report a stack mismatch. Within one side,
+			// order by occurrence path and face address deterministically.
+			const ordered = orderCoincidentDielectricHits(
+				[...faces.values()],
+				stack.map((frame) => frame.path),
+			);
+			for (const hit of ordered) {
+				const medium = dielectricMedium(hit)!;
+				if (!validMedium(medium)) return uncertainty('chord-invalid-medium', work);
+				if (hit.side === 'front') {
+					// Entry: absorb in the enclosing medium up to this boundary, then
+					// refract from the current direction into the new medium.
+					const currentTop = stack[stack.length - 1];
+					if (currentTop) {
+						const length = refractedSegmentLength(
+							currentTop.position,
+							currentTop.direction,
+							hit.position,
+							hit.normal,
+						);
+						absorbMedium(
+							transmission,
+							currentTop.medium,
+							Number.isFinite(length) ? Math.max(0, length) : Math.max(0, distance - lastDistance),
+						);
+					}
+					const n1 = currentTop ? mediumIndex(currentTop.medium) : 1;
+					const n2 = mediumIndex(medium);
+					const nNorm = incidentNormal(directionInMedium, hit.normal);
+					const cosine = Math.min(1, Math.max(0, -directionInMedium.dot(nNorm)));
+					const reflectance = dielectricFresnel(cosine, n1, n2);
+					if (!Number.isFinite(reflectance)) return uncertainty('chord-invalid-fresnel', work);
+					const factor = 1 - reflectance;
+					if (factor <= 0) tir = true;
+					for (let k = 0; k < 3; k++) transmission[k]! *= Math.max(0, factor);
+					const incoming = stack.length ? currentTop!.direction : directionInMedium;
+					const refracted = refractDirection(incoming, nNorm, n1, n2);
+					const insideDirection = refracted ?? incoming.clone();
+					stack.push({
+						path: hit.instancePath,
+						medium,
+						direction: insideDirection,
+						position: new Vector3().fromArray(hit.position),
+					});
+					directionInMedium = insideDirection;
+					crossings++;
+					media.push(`${hit.instancePath}#${medium.key}`);
+				} else {
+					// Exit must match the innermost active occurrence (occurrence-keyed,
+					// so nested identical occurrences stay distinct).
+					const top = stack[stack.length - 1];
+					if (!top || top.path !== hit.instancePath)
+						return uncertainty('chord-stack-mismatch', work);
+					const length = refractedSegmentLength(
+						top.position,
+						top.direction,
+						hit.position,
+						hit.normal,
+					);
+					absorbMedium(
+						transmission,
+						top.medium,
+						Number.isFinite(length) ? Math.max(0, length) : Math.max(0, distance - lastDistance),
+					);
+					const outer = stack[stack.length - 2]?.medium;
+					const n1 = mediumIndex(top.medium);
+					const n2 = outer ? mediumIndex(outer) : 1;
+					const nNorm = incidentNormal(top.direction, hit.normal);
+					const cosine = Math.min(1, Math.max(0, -top.direction.dot(nNorm)));
+					const reflectance = dielectricFresnel(cosine, n1, n2);
+					if (!Number.isFinite(reflectance)) return uncertainty('chord-invalid-fresnel', work);
+					const factor = 1 - reflectance;
+					if (factor <= 0) tir = true;
+					for (let k = 0; k < 3; k++) transmission[k]! *= Math.max(0, factor);
+					const refractedOut = refractDirection(top.direction, nNorm, n1, n2);
+					stack.pop();
+					const outerFrame = stack[stack.length - 1];
+					const outgoing = refractedOut ?? top.direction.clone();
+					if (outerFrame) {
+						outerFrame.position.copy(new Vector3().fromArray(hit.position));
+						outerFrame.direction.copy(outgoing);
+					}
+					directionInMedium = outgoing;
+					crossings++;
+				}
+			}
+			lastDistance = distance;
+			continue;
+		}
 		const seen = new Map<string, OpticalHit>();
 		for (const hit of coincident) {
 			if (hit.mediumInterface.kind !== 'thin-sheet') continue;
@@ -288,6 +579,28 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 				continue;
 			}
 			seen.set(key, hit);
+			if ((hit.mediumInterface.roughness ?? 0) > 0 && policy !== 'refuse') {
+				// A8 routing: rough-sheet transmission belongs to G4, not D1's
+				// straight-T path. D1's g4-owned-zero and chord policies stop at a
+				// qualified G4-owned zero; nearest queries and other callers keep
+				// their pre-existing straight-sheet visibility behavior.
+				return {
+					status: query.kind,
+					confidence: 'qualified',
+					termination: 'surface',
+					hit,
+					transmission: ZERO,
+					dielectric: {
+						policy,
+						crossings: 1,
+						media: [`${hit.instancePath}#rough-sheet:${hit.mediumInterface.roughness}`],
+						g4Owned: true,
+						caster: casterRevision(hit),
+						tir: false,
+					},
+					work,
+				};
+			}
 			const attenuation = sheetAttenuation(hit, ray.direction);
 			attenuation.forEach((value, k) => {
 				transmission[k]! *= value;
@@ -296,11 +609,27 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 	}
 	if (nearest) return { status: 'clear', confidence: 'qualified', work };
 	const distance = terminal ? terminal.distance : far;
+	if (policy === 'chord') {
+		if (terminal) {
+			// Absorption was already applied when the opaque terminal was reached.
+		} else if (stack.length) {
+			if (!Number.isFinite(far)) return uncertainty('chord-unclosed-medium', work);
+			const top = stack[stack.length - 1]!;
+			const end = new Vector3().fromArray(input.origin).addScaledVector(ray.direction, far);
+			const projected = Math.abs(end.clone().sub(top.position).dot(top.direction));
+			absorbMedium(
+				transmission,
+				top.medium,
+				Number.isFinite(projected) ? Math.max(0, projected) : Math.max(0, far - lastDistance),
+			);
+		}
+	}
 	if (!Number.isFinite(distance) && extinction.some((value) => value > 0))
 		return uncertainty('unbounded-homogeneous-medium', work);
 	const attenuated = transmission.map(
 		(value, k) => value * (extinction[k] === 0 ? 1 : Math.exp(-extinction[k]! * (distance - near))),
 	) as [number, number, number];
+	const info = dielectricInfo();
 	return {
 		status: query.kind,
 		confidence: 'qualified',
@@ -311,6 +640,76 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 				? 'endpoint'
 				: 'environment',
 		transmission: terminal && query.kind === 'segment' ? ZERO : attenuated,
+		...(info ? { dielectric: info } : {}),
 		work,
 	};
+}
+
+/**
+ * Deterministic order for dielectric boundaries that coincide at one distance:
+ * exits (`back`) before entries (`front`), innermost exits first, then path and
+ * face address. Touching mA -> mB stacks therefore never depend on BVH order.
+ */
+export function orderCoincidentDielectricHits<T extends OpticalHit>(
+	hits: readonly T[],
+	stackPaths: readonly string[],
+): T[] {
+	return [...hits].sort((a, b) => {
+		const side = (hit: OpticalHit) => (hit.side === 'back' ? 0 : 1);
+		const bySide = side(a) - side(b);
+		if (bySide !== 0) return bySide;
+		if (a.side === 'back') {
+			let depthA = -1;
+			let depthB = -1;
+			for (let i = stackPaths.length - 1; i >= 0; i -= 1) {
+				if (depthA < 0 && stackPaths[i] === a.instancePath) depthA = i;
+				if (depthB < 0 && stackPaths[i] === b.instancePath) depthB = i;
+			}
+			if (depthA !== depthB) return depthB - depthA;
+		}
+		return (
+			comparePath(a.instancePath, b.instancePath) ||
+			a.groupIndex - b.groupIndex ||
+			a.materialIndex - b.materialIndex ||
+			a.sourceTriangle - b.sourceTriangle
+		);
+	});
+}
+
+/**
+ * G4 Stage 6b WS1 · scene-wide dielectric revision key.
+ *
+ * Conservative dependency key for D1 chord rows and G4 caster admission: every
+ * admitted or refused optical-solid occurrence contributes its path, material,
+ * medium key and admission state. A medium, IOR, absorption, roughness or solid
+ * admission edit changes the key, so retained chord-weighted rows cannot outlive
+ * the caster that produced them. A glass-free scene has the constant empty key.
+ */
+export function dielectricSceneSignature(scene: OpticalScene): string {
+	const parts: string[] = [];
+	for (const [path, occurrence] of scene.occurrences) {
+		const seen = new Set<object>();
+		for (const material of occurrence.materials) {
+			if (!material || seen.has(material)) continue;
+			seen.add(material);
+			if (material.surface.kind === 'thin-sheet') {
+				const face = material.surface;
+				if ((face.roughness ?? 0) > 0)
+					parts.push(
+						`${path}|${material.id}|rough-sheet:${face.roughness}|${(face.sheetColour ?? face.transmission).join(',')}`,
+					);
+				continue;
+			}
+			if (material.surface.kind !== 'dielectric') continue;
+			const solid = occurrence.solid;
+			const state =
+				solid?.status === 'qualified'
+					? `qualified:${solid.medium.key}`
+					: solid?.status === 'refused'
+						? `refused:${solid.reason}`
+						: 'unadmitted';
+			parts.push(`${path}|${material.id}|${material.surface.medium.key}|${state}`);
+		}
+	}
+	return parts.sort().join('\n');
 }

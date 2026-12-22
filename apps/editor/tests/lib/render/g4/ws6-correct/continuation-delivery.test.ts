@@ -175,6 +175,8 @@ function fakeReport(labels: string[]): CausticReport {
 		lifecycle: {} as never,
 		modes: {} as never,
 		casters: ['mirror-material'],
+		casterAdmission: [],
+		transmissionFallback: null,
 		sources: ['sun'],
 		untransported: [],
 		cellSizeM: 0.5,

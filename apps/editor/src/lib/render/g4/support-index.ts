@@ -592,7 +592,10 @@ export function createSupportIndex(forest: SupportForest): SupportIndexBuildResu
 					message: 'Surface address must be an object.',
 				};
 			const addr = address as Partial<SurfaceAddress>;
-			if (!addr.chart || (addr.chart.kind !== 's1-chart' && addr.chart.kind !== 'triangle-barycentric'))
+			if (
+				!addr.chart ||
+				(addr.chart.kind !== 's1-chart' && addr.chart.kind !== 'triangle-barycentric')
+			)
 				return {
 					ok: false,
 					reason: 'invalid-surface-address',
@@ -613,7 +616,8 @@ export function createSupportIndex(forest: SupportForest): SupportIndexBuildResu
 					return {
 						ok: false,
 						reason: 'invalid-surface-address',
-						message: 'Triangle-barycentric address requires finite nonnegative barycentrics summing to one.',
+						message:
+							'Triangle-barycentric address requires finite nonnegative barycentrics summing to one.',
 					};
 				const activeRange = addr.activeRange;
 				const group = addr.group;
@@ -626,7 +630,8 @@ export function createSupportIndex(forest: SupportForest): SupportIndexBuildResu
 					return {
 						ok: false,
 						reason: 'invalid-surface-address',
-						message: 'Triangle-barycentric address requires integer activeRange, group and triangle.',
+						message:
+							'Triangle-barycentric address requires integer activeRange, group and triangle.',
 					};
 				const expectedChartId = `triangle-barycentric:${activeRange}:${group}:${triangle}`;
 				if (runtime.forest.context.chartId !== expectedChartId)
@@ -643,7 +648,10 @@ export function createSupportIndex(forest: SupportForest): SupportIndexBuildResu
 						leaf.intrinsicFrame.triangleIndex === triangle,
 				)?.intrinsicFrame;
 				if (frame) {
-					const mapped = mapIntrinsicBarycentricToChart(frame, barycentric as [number, number, number]);
+					const mapped = mapIntrinsicBarycentricToChart(
+						frame,
+						barycentric as [number, number, number],
+					);
 					if (!mapped.ok)
 						return {
 							ok: false,
@@ -1118,7 +1126,10 @@ export function getRegisteredSupportIndexRuntime(index: SupportIndex): {
  * creation binds the mesh's accepted partition generation so domain attachment
  * can verify the real partition identity.
  */
-export function bindSupportIndexPartition(index: SupportIndex, partitionGeneration: string): boolean {
+export function bindSupportIndexPartition(
+	index: SupportIndex,
+	partitionGeneration: string,
+): boolean {
 	if (!isRegisteredSupportIndex(index)) return false;
 	if (typeof partitionGeneration !== 'string' || partitionGeneration.length === 0) return false;
 	const existing = BOUND_INDEX_PARTITIONS.get(index);

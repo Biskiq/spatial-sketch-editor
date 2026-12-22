@@ -158,7 +158,11 @@ export function lobes(shading: SurfaceShading, wo: Dir, diffuseClosed = false): 
 	const total = spec + diff;
 	// A lobe with no albedo gets no samples; two live lobes keep a 5 % floor each.
 	const specular = diff <= 0 ? 1 : spec <= 0 ? 0 : Math.min(0.95, Math.max(0.05, spec / total));
-	const couplingEta = shading.metalness === 0 && spec > 0 ? effectiveEta(shading) : null;
+	// Couple the diffuse lobe to the interface Fresnel for every partially
+	// dielectric surface (metalness < 1), not only exactly zero metalness.
+	// Otherwise a small metallic tint plus Schlick grazing reflection can make
+	// diffuse + specular exceed unit albedo and trip the passivity guard.
+	const couplingEta = shading.metalness < 1 && spec > 0 ? effectiveEta(shading) : null;
 	return { shading, specular, diffuseClosed, couplingEta, craft: null };
 }
 
@@ -186,7 +190,7 @@ export function evaluateSurfaceSplit(
 	const diffuse: Rgb = [0, 0, 0];
 	const specular: Rgb = [0, 0, 0];
 	if (!lobe.diffuseClosed && (shading.rho[0] > 0 || shading.rho[1] > 0 || shading.rho[2] > 0)) {
-		if (lobe.couplingEta !== null) {
+		if (lobe.couplingEta !== null && shading.metalness === 0) {
 			const ei = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, wi);
 			const eo = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, wo);
 			const denom = Math.max(1e-6, 1 - eo.average);
@@ -195,6 +199,14 @@ export function evaluateSurfaceSplit(
 				const albedo = Math.min(1, shading.rho[c]! / denom);
 				diffuse[c] = albedo * coupling;
 			}
+		} else if (lobe.couplingEta !== null) {
+			// Partial-metal surfaces: attenuate the diffuse closure by the
+			// outgoing interface transmission, matching computeOpaqueDirectionalAlbedo
+			// while the coloured Schlick specular lobe stays unattenuated.
+			const eo = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, wo);
+			const denom = Math.max(1e-6, 1 - eo.average);
+			const coupling = Math.max(0, 1 - eo.e) / (Math.PI * denom);
+			for (let c = 0; c < 3; c++) diffuse[c] = shading.rho[c]! * coupling;
 		} else {
 			diffuse[0] = shading.rho[0] / Math.PI;
 			diffuse[1] = shading.rho[1] / Math.PI;

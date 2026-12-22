@@ -42,11 +42,7 @@ import {
 	type SupportFaceInput,
 	type SupportForest,
 } from './receiver-support-forest';
-import {
-	bindSupportIndexPartition,
-	createSupportIndex,
-	type SupportIndex,
-} from './support-index';
+import { bindSupportIndexPartition, createSupportIndex, type SupportIndex } from './support-index';
 import {
 	getRegisteredDomainSnapshot,
 	isRegisteredAcceptedDomain,
@@ -1179,9 +1175,7 @@ function supportFacesForCell(
 		const maxDepth = Math.max(0, Math.min(16, source.maxDepth));
 		const insideRects: { uMin: number; uMax: number; vMin: number; vMax: number }[] = [];
 		const uncertainRects: { uMin: number; uMax: number; vMin: number; vMax: number }[] = [];
-		const stack: { rect: ReceiverBounds; depth: number }[] = [
-			{ rect: cell.bounds, depth: 0 },
-		];
+		const stack: { rect: ReceiverBounds; depth: number }[] = [{ rect: cell.bounds, depth: 0 }];
 		let visited = 0;
 		while (stack.length > 0 && visited < 100_000) {
 			const entry = stack.pop()!;
@@ -1200,10 +1194,22 @@ function supportFacesForCell(
 			const uMid = (entry.rect.uMin + entry.rect.uMax) / 2;
 			const vMid = (entry.rect.vMin + entry.rect.vMax) / 2;
 			stack.push(
-				{ rect: { uMin: entry.rect.uMin, uMax: uMid, vMin: entry.rect.vMin, vMax: vMid }, depth: entry.depth + 1 },
-				{ rect: { uMin: uMid, uMax: entry.rect.uMax, vMin: entry.rect.vMin, vMax: vMid }, depth: entry.depth + 1 },
-				{ rect: { uMin: entry.rect.uMin, uMax: uMid, vMin: vMid, vMax: entry.rect.vMax }, depth: entry.depth + 1 },
-				{ rect: { uMin: uMid, uMax: entry.rect.uMax, vMin: vMid, vMax: entry.rect.vMax }, depth: entry.depth + 1 },
+				{
+					rect: { uMin: entry.rect.uMin, uMax: uMid, vMin: entry.rect.vMin, vMax: vMid },
+					depth: entry.depth + 1,
+				},
+				{
+					rect: { uMin: uMid, uMax: entry.rect.uMax, vMin: entry.rect.vMin, vMax: vMid },
+					depth: entry.depth + 1,
+				},
+				{
+					rect: { uMin: entry.rect.uMin, uMax: uMid, vMin: vMid, vMax: entry.rect.vMax },
+					depth: entry.depth + 1,
+				},
+				{
+					rect: { uMin: uMid, uMax: entry.rect.uMax, vMin: vMid, vMax: entry.rect.vMax },
+					depth: entry.depth + 1,
+				},
 			);
 		}
 		const faces: SupportFaceInput[] = [];
@@ -1332,9 +1338,7 @@ function registerReceiverMeshSupport(
 		group.push(cell);
 		groups.set(key, group);
 	}
-	for (const [, cells] of [...groups.entries()].sort(([a], [b]) =>
-		a < b ? -1 : a > b ? 1 : 0,
-	)) {
+	for (const [, cells] of [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
 		if (cells.length === 0) continue;
 		const first = cells[0]!;
 		const diagnostic = (reason: string, message: string): void => {

@@ -130,8 +130,7 @@ export function computeConservativeOrderedPrefixRangeBytes(
 		perRootClosedBytes +
 		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
 		256;
-	const stagedRepCloneBytes =
-		(leaves + domains) * momentAccumBytes + priorRepIntervals * 160 + 512;
+	const stagedRepCloneBytes = (leaves + domains) * momentAccumBytes + priorRepIntervals * 160 + 512;
 	const minStagingCpuBytes =
 		count * (perRootHistoryBytes + perRootClosedBytes + perRootPreparedBytes) + stagedRepCloneBytes;
 

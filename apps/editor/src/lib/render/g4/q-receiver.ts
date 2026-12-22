@@ -87,14 +87,21 @@ function fail(
 	reason: string,
 	message: string,
 ): CausticQResult {
-	return freezeContract({ ok: false as const, status, reason, message });
+	return Object.freeze({ ok: false as const, status, reason, message });
 }
 
 export function projectPointToChart(
 	binding: V1PatchChartBinding,
 	position: Vec3,
 ): { readonly point: Point2; readonly planeDistance: number } {
-	const { origin, uAxis, vAxis, normal } = binding.frame;
+	return projectFrameToChart(binding.frame, position);
+}
+
+function projectFrameToChart(
+	frame: V1PatchChartBinding['frame'],
+	position: Vec3,
+): { readonly point: Point2; readonly planeDistance: number } {
+	const { origin, uAxis, vAxis, normal } = frame;
 	const dx = position[0] - origin[0];
 	const dy = position[1] - origin[1];
 	const dz = position[2] - origin[2];
@@ -163,15 +170,43 @@ function bindingContainsPoint(
 	strictHalfOpen: boolean,
 ): boolean {
 	const count = Math.floor(binding.triangles.length / 9);
+	const triangles = binding.triangles;
+	const { origin, uAxis, vAxis } = binding.frame;
+	const pu = point[0];
+	const pv = point[1];
 	for (let index = 0; index < count; index++) {
+		const offset = index * 9;
+		if (offset + 8 >= triangles.length) continue;
+		const ax = triangles[offset]! - origin[0];
+		const ay = triangles[offset + 1]! - origin[1];
+		const az = triangles[offset + 2]! - origin[2];
+		const bx = triangles[offset + 3]! - origin[0];
+		const by = triangles[offset + 4]! - origin[1];
+		const bz = triangles[offset + 5]! - origin[2];
+		const cx = triangles[offset + 6]! - origin[0];
+		const cy = triangles[offset + 7]! - origin[1];
+		const cz = triangles[offset + 8]! - origin[2];
+		const au = ax * uAxis[0] + ay * uAxis[1] + az * uAxis[2];
+		const av = ax * vAxis[0] + ay * vAxis[1] + az * vAxis[2];
+		const bu = bx * uAxis[0] + by * uAxis[1] + bz * uAxis[2];
+		const bv = bx * vAxis[0] + by * vAxis[1] + bz * vAxis[2];
+		const cu = cx * uAxis[0] + cy * uAxis[1] + cz * uAxis[2];
+		const cv = cx * vAxis[0] + cy * vAxis[1] + cz * vAxis[2];
+		const o1 = (bu - au) * (pv - av) - (bv - av) * (pu - au);
+		const o2 = (cu - bu) * (pv - bv) - (cv - bv) * (pu - bu);
+		const o3 = (au - cu) * (pv - cv) - (av - cv) * (pu - cu);
+		if (!strictHalfOpen) {
+			const eps = 1e-12;
+			if ((o1 >= -eps && o2 >= -eps && o3 >= -eps) || (o1 <= eps && o2 <= eps && o3 <= eps))
+				return true;
+			continue;
+		}
+		const eps = 1e-10;
+		if ((o1 > eps && o2 > eps && o3 > eps) || (o1 < -eps && o2 < -eps && o3 < -eps)) return true;
+		if (!((o1 >= -eps && o2 >= -eps && o3 >= -eps) || (o1 <= eps && o2 <= eps && o3 <= eps)))
+			continue;
 		const triangle = projectedTriangle(binding, index);
-		if (!triangle) continue;
-		if (
-			strictHalfOpen
-				? polygonContainsPointHalfOpen(triangle, point, 1e-10)
-				: pointInTriangleInclusive(point, triangle)
-		)
-			return true;
+		if (triangle && polygonContainsPointHalfOpen(triangle, point, 1e-10)) return true;
 	}
 	return false;
 }
@@ -472,12 +507,23 @@ function hasValidRgb(values: unknown): values is readonly [number, number, numbe
 	return (
 		Array.isArray(values) &&
 		values.length === 3 &&
-		values.every((value) => Number.isFinite(value) && value >= 0)
+		Number.isFinite(values[0]) &&
+		Number.isFinite(values[1]) &&
+		Number.isFinite(values[2]) &&
+		(values[0] as number) >= 0 &&
+		(values[1] as number) >= 0 &&
+		(values[2] as number) >= 0
 	);
 }
 
 function hasValidSignedRgb(values: unknown): values is readonly [number, number, number] {
-	return Array.isArray(values) && values.length === 3 && values.every(Number.isFinite);
+	return (
+		Array.isArray(values) &&
+		values.length === 3 &&
+		Number.isFinite(values[0]) &&
+		Number.isFinite(values[1]) &&
+		Number.isFinite(values[2])
+	);
 }
 
 type QHeaderValidation =
@@ -615,12 +661,121 @@ function bindingDrawableId(binding: V1PatchChartBinding): string | null {
 	}
 }
 
+type CellGroupIndex = {
+	readonly cells: readonly ReceiverCell[];
+	readonly bins: readonly (readonly ReceiverCell[])[] | null;
+	readonly binCountU: number;
+	readonly binCountV: number;
+	readonly minU: number;
+	readonly maxU: number;
+	readonly minV: number;
+	readonly maxV: number;
+};
+
+type BindingGroupIndex = {
+	readonly bindings: readonly V1PatchChartBinding[];
+	readonly frame: V1PatchChartBinding['frame'];
+	readonly bins: readonly (readonly V1PatchChartBinding[])[] | null;
+	readonly binCountU: number;
+	readonly binCountV: number;
+	readonly minU: number;
+	readonly maxU: number;
+	readonly minV: number;
+	readonly maxV: number;
+};
+
 type QProviderIndex = {
 	readonly patchIndexByKey: ReadonlyMap<string, number>;
-	readonly bindingsByPathSide: ReadonlyMap<string, readonly V1PatchChartBinding[]>;
+	readonly bindingGroupsByPathSide: ReadonlyMap<string, readonly BindingGroupIndex[]>;
 	readonly drawableIdByBinding: ReadonlyMap<V1PatchChartBinding, string | null>;
-	readonly cellsByKey: ReadonlyMap<string, readonly ReceiverCell[]>;
+	readonly cellsByKey: ReadonlyMap<string, CellGroupIndex>;
 };
+
+const CELL_BOUND_TOLERANCE = 1e-9;
+const BINDING_BOUND_TOLERANCE = 1e-8;
+
+/**
+ * Uniform grid over one chart/occurrence/side/component/barrier cell group.
+ * The cells are regular chart subdivisions, but a large floor or ceiling can
+ * hold thousands of leaves; every eye/Q lookup must not scan all of them.
+ * Every cell is registered in each bin its bounds overlap (expanded by the
+ * query tolerance), so the indexed lookup sees exactly the candidate set of
+ * the linear scan (same bounds test, same polygon test, same tie-break).
+ */
+function buildCellGroupIndex(cells: readonly ReceiverCell[]): CellGroupIndex {
+	let minU = Number.POSITIVE_INFINITY;
+	let maxU = Number.NEGATIVE_INFINITY;
+	let minV = Number.POSITIVE_INFINITY;
+	let maxV = Number.NEGATIVE_INFINITY;
+	for (const cell of cells) {
+		const b = cell.bounds;
+		minU = Math.min(minU, b.uMin);
+		maxU = Math.max(maxU, b.uMax);
+		minV = Math.min(minV, b.vMin);
+		maxV = Math.max(maxV, b.vMax);
+	}
+	if (cells.length <= 8 || !(maxU >= minU) || !(maxV >= minV)) {
+		return {
+			cells,
+			bins: null,
+			binCountU: 1,
+			binCountV: 1,
+			minU,
+			maxU,
+			minV,
+			maxV,
+		};
+	}
+	const width = maxU - minU;
+	const height = maxV - minV;
+	const target = Math.min(32, Math.max(1, Math.ceil(Math.sqrt(cells.length))));
+	const binCountU = width > 0 ? target : 1;
+	const binCountV = height > 0 ? target : 1;
+	const bins: ReceiverCell[][] = Array.from({ length: binCountU * binCountV }, () => []);
+	for (const cell of cells) {
+		const b = cell.bounds;
+		const iu0 =
+			width > 0
+				? Math.min(
+						binCountU - 1,
+						Math.max(0, Math.floor((b.uMin - CELL_BOUND_TOLERANCE - minU) / (width / binCountU))),
+					)
+				: 0;
+		const iu1 =
+			width > 0
+				? Math.min(
+						binCountU - 1,
+						Math.max(0, Math.floor((b.uMax + CELL_BOUND_TOLERANCE - minU) / (width / binCountU))),
+					)
+				: 0;
+		const iv0 =
+			height > 0
+				? Math.min(
+						binCountV - 1,
+						Math.max(0, Math.floor((b.vMin - CELL_BOUND_TOLERANCE - minV) / (height / binCountV))),
+					)
+				: 0;
+		const iv1 =
+			height > 0
+				? Math.min(
+						binCountV - 1,
+						Math.max(0, Math.floor((b.vMax + CELL_BOUND_TOLERANCE - minV) / (height / binCountV))),
+					)
+				: 0;
+		for (let iv = iv0; iv <= iv1; iv++)
+			for (let iu = iu0; iu <= iu1; iu++) bins[iv * binCountU + iu]!.push(cell);
+	}
+	return {
+		cells,
+		bins,
+		binCountU,
+		binCountV,
+		minU,
+		maxU,
+		minV,
+		maxV,
+	};
+}
 
 function cellGroupKey(
 	chartKey: string,
@@ -632,22 +787,172 @@ function cellGroupKey(
 	return `${chartKey}\0${occurrencePath}\0${side}\0${component}\0${barrierGroup}`;
 }
 
-function buildQProviderIndex(config: CausticQProviderConfig): QProviderIndex {
-	const patchIndexByKey = indexPatchKeys(config);
-	const bindingsByPathSide = new Map<string, V1PatchChartBinding[]>();
-	const drawableIdByBinding = new Map<V1PatchChartBinding, string | null>();
-	if (Array.isArray(config.bindings)) {
-		for (const binding of config.bindings) {
-			const key = `${binding.path}\0${binding.side}`;
-			const list = bindingsByPathSide.get(key);
-			if (list) list.push(binding);
-			else bindingsByPathSide.set(key, [binding]);
-			drawableIdByBinding.set(binding, bindingDrawableId(binding));
+function frameSignature(frame: V1PatchChartBinding['frame']): string {
+	return [...frame.origin, ...frame.uAxis, ...frame.vAxis, ...frame.normal].join(',');
+}
+
+function bindingChartBounds(binding: V1PatchChartBinding): {
+	readonly minU: number;
+	readonly maxU: number;
+	readonly minV: number;
+	readonly maxV: number;
+} | null {
+	let minU = Number.POSITIVE_INFINITY;
+	let maxU = Number.NEGATIVE_INFINITY;
+	let minV = Number.POSITIVE_INFINITY;
+	let maxV = Number.NEGATIVE_INFINITY;
+	const count = Math.floor(binding.triangles.length / 9);
+	for (let triangle = 0; triangle < count; triangle++) {
+		const offset = triangle * 9;
+		for (let corner = 0; corner < 3; corner++) {
+			const base = offset + corner * 3;
+			const point = projectFrameToChart(binding.frame, [
+				binding.triangles[base]!,
+				binding.triangles[base + 1]!,
+				binding.triangles[base + 2]!,
+			]).point;
+			minU = Math.min(minU, point[0]);
+			maxU = Math.max(maxU, point[0]);
+			minV = Math.min(minV, point[1]);
+			maxV = Math.max(maxV, point[1]);
 		}
 	}
-	const cellsByKey = new Map<string, ReceiverCell[]>();
-	if (Array.isArray(config.mesh?.cells)) {
-		for (const cell of config.mesh.cells) {
+	return maxU >= minU && maxV >= minV ? { minU, maxU, minV, maxV } : null;
+}
+
+function buildBindingGroupIndex(
+	bindings: readonly V1PatchChartBinding[],
+	frame: V1PatchChartBinding['frame'],
+): BindingGroupIndex {
+	let minU = Number.POSITIVE_INFINITY;
+	let maxU = Number.NEGATIVE_INFINITY;
+	let minV = Number.POSITIVE_INFINITY;
+	let maxV = Number.NEGATIVE_INFINITY;
+	const bounds: ({
+		readonly minU: number;
+		readonly maxU: number;
+		readonly minV: number;
+		readonly maxV: number;
+	} | null)[] = [];
+	for (const binding of bindings) {
+		const b = bindingChartBounds(binding);
+		bounds.push(b);
+		if (!b) continue;
+		minU = Math.min(minU, b.minU);
+		maxU = Math.max(maxU, b.maxU);
+		minV = Math.min(minV, b.minV);
+		maxV = Math.max(maxV, b.maxV);
+	}
+	if (bindings.length <= 8 || !(maxU >= minU) || !(maxV >= minV))
+		return {
+			bindings,
+			frame,
+			bins: null,
+			binCountU: 1,
+			binCountV: 1,
+			minU,
+			maxU,
+			minV,
+			maxV,
+		};
+	const width = maxU - minU;
+	const height = maxV - minV;
+	const target = Math.min(64, Math.max(1, Math.ceil(Math.sqrt(bindings.length))));
+	const binCountU = width > 0 ? target : 1;
+	const binCountV = height > 0 ? target : 1;
+	const bins: V1PatchChartBinding[][] = Array.from({ length: binCountU * binCountV }, () => []);
+	for (let i = 0; i < bindings.length; i++) {
+		const b = bounds[i]!;
+		if (!b) continue;
+		const binding = bindings[i]!;
+		const iu0 =
+			width > 0
+				? Math.min(
+						binCountU - 1,
+						Math.max(
+							0,
+							Math.floor((b.minU - BINDING_BOUND_TOLERANCE - minU) / (width / binCountU)),
+						),
+					)
+				: 0;
+		const iu1 =
+			width > 0
+				? Math.min(
+						binCountU - 1,
+						Math.max(
+							0,
+							Math.floor((b.maxU + BINDING_BOUND_TOLERANCE - minU) / (width / binCountU)),
+						),
+					)
+				: 0;
+		const iv0 =
+			height > 0
+				? Math.min(
+						binCountV - 1,
+						Math.max(
+							0,
+							Math.floor((b.minV - BINDING_BOUND_TOLERANCE - minV) / (height / binCountV)),
+						),
+					)
+				: 0;
+		const iv1 =
+			height > 0
+				? Math.min(
+						binCountV - 1,
+						Math.max(
+							0,
+							Math.floor((b.maxV + BINDING_BOUND_TOLERANCE - minV) / (height / binCountV)),
+						),
+					)
+				: 0;
+		for (let iv = iv0; iv <= iv1; iv++)
+			for (let iu = iu0; iu <= iu1; iu++) bins[iv * binCountU + iu]!.push(binding);
+	}
+	return {
+		bindings,
+		frame,
+		bins,
+		binCountU,
+		binCountV,
+		minU,
+		maxU,
+		minV,
+		maxV,
+	};
+}
+
+function buildBindingLookup(bindings: readonly V1PatchChartBinding[]): {
+	readonly bindingGroupsByPathSide: ReadonlyMap<string, readonly BindingGroupIndex[]>;
+	readonly drawableIdByBinding: ReadonlyMap<V1PatchChartBinding, string | null>;
+} {
+	const grouped = new Map<string, Map<string, V1PatchChartBinding[]>>();
+	const drawableIdByBinding = new Map<V1PatchChartBinding, string | null>();
+	for (const binding of bindings) {
+		const key = `${binding.path}\0${binding.side}`;
+		const sig = frameSignature(binding.frame);
+		let byFrame = grouped.get(key);
+		if (!byFrame) {
+			byFrame = new Map();
+			grouped.set(key, byFrame);
+		}
+		const list = byFrame.get(sig);
+		if (list) list.push(binding);
+		else byFrame.set(sig, [binding]);
+		drawableIdByBinding.set(binding, bindingDrawableId(binding));
+	}
+	const bindingGroupsByPathSide = new Map<string, BindingGroupIndex[]>();
+	for (const [key, byFrame] of grouped) {
+		const groups: BindingGroupIndex[] = [];
+		for (const list of byFrame.values()) groups.push(buildBindingGroupIndex(list, list[0]!.frame));
+		bindingGroupsByPathSide.set(key, groups);
+	}
+	return { bindingGroupsByPathSide, drawableIdByBinding };
+}
+
+function buildCellLookup(mesh: ReceiverMesh | undefined): Map<string, CellGroupIndex> {
+	const grouped = new Map<string, ReceiverCell[]>();
+	if (Array.isArray(mesh?.cells)) {
+		for (const cell of mesh.cells) {
 			if (!cell.isLeaf) continue;
 			const key = cellGroupKey(
 				cell.chartKey,
@@ -656,12 +961,23 @@ function buildQProviderIndex(config: CausticQProviderConfig): QProviderIndex {
 				cell.component,
 				cell.barrierGroup,
 			);
-			const list = cellsByKey.get(key);
+			const list = grouped.get(key);
 			if (list) list.push(cell);
-			else cellsByKey.set(key, [cell]);
+			else grouped.set(key, [cell]);
 		}
 	}
-	return { patchIndexByKey, bindingsByPathSide, drawableIdByBinding, cellsByKey };
+	const cellsByKey = new Map<string, CellGroupIndex>();
+	for (const [key, cells] of grouped) cellsByKey.set(key, buildCellGroupIndex(cells));
+	return cellsByKey;
+}
+
+function buildQProviderIndex(config: CausticQProviderConfig): QProviderIndex {
+	const patchIndexByKey = indexPatchKeys(config);
+	const { bindingGroupsByPathSide, drawableIdByBinding } = buildBindingLookup(
+		Array.isArray(config.bindings) ? config.bindings : [],
+	);
+	const cellsByKey = buildCellLookup(config.mesh);
+	return { patchIndexByKey, bindingGroupsByPathSide, drawableIdByBinding, cellsByKey };
 }
 
 function findIndexedBindingForHit(
@@ -669,24 +985,59 @@ function findIndexedBindingForHit(
 	hit: OpticalHit,
 ): CausticQBindingMatch | null {
 	const side = hit.side === 'front' ? 0 : 1;
-	const list = index.bindingsByPathSide.get(`${hit.instancePath}\0${side}`);
-	if (!list || list.length === 0) return null;
-	const matchMaterial = (binding: V1PatchChartBinding) =>
-		binding.material === hit.materialId ||
-		index.drawableIdByBinding.get(binding) === hit.materialId;
+	const groups = index.bindingGroupsByPathSide.get(`${hit.instancePath}\0${side}`);
+	if (!groups || groups.length === 0) return null;
 	const scan = (strictHalfOpen: boolean): CausticQBindingMatch | null => {
-		const candidates: CausticQBindingMatch[] = [];
-		for (const binding of list) {
-			if (!matchMaterial(binding)) continue;
-			const projected = projectPointToChart(binding, hit.position);
-			const scale = Math.max(1, Math.sqrt(binding.area));
-			if (projected.planeDistance > DEFAULT_PLANE_TOLERANCE * scale) continue;
-			if (!bindingContainsPoint(binding, projected.point, strictHalfOpen)) continue;
-			candidates.push({ binding, point: projected.point });
+		let best: CausticQBindingMatch | null = null;
+		for (const group of groups) {
+			const projected = projectFrameToChart(group.frame, hit.position);
+			const [px, py] = projected.point;
+			let candidates: readonly V1PatchChartBinding[];
+			if (group.bins === null) {
+				candidates = group.bindings;
+			} else {
+				if (
+					px < group.minU - BINDING_BOUND_TOLERANCE ||
+					px > group.maxU + BINDING_BOUND_TOLERANCE ||
+					py < group.minV - BINDING_BOUND_TOLERANCE ||
+					py > group.maxV + BINDING_BOUND_TOLERANCE
+				)
+					continue;
+				const width = group.maxU - group.minU;
+				const height = group.maxV - group.minV;
+				const iu =
+					width > 0
+						? Math.min(
+								group.binCountU - 1,
+								Math.max(0, Math.floor((px - group.minU) / (width / group.binCountU))),
+							)
+						: 0;
+				const iv =
+					height > 0
+						? Math.min(
+								group.binCountV - 1,
+								Math.max(0, Math.floor((py - group.minV) / (height / group.binCountV))),
+							)
+						: 0;
+				candidates = group.bins[iv * group.binCountU + iu]!;
+			}
+			for (const binding of candidates) {
+				if (
+					binding.material !== hit.materialId &&
+					index.drawableIdByBinding.get(binding) !== hit.materialId
+				)
+					continue;
+				const scale = Math.max(1, Math.sqrt(binding.area));
+				if (projected.planeDistance > DEFAULT_PLANE_TOLERANCE * scale) continue;
+				if (!bindingContainsPoint(binding, projected.point, strictHalfOpen)) continue;
+				if (best === null || compareCodeUnits(binding.patchKey, best.binding.patchKey) < 0)
+					best = {
+						binding,
+						point: [projected.point[0], projected.point[1]],
+					};
+			}
 		}
-		if (candidates.length === 0) return null;
-		candidates.sort((a, b) => compareCodeUnits(a.binding.patchKey, b.binding.patchKey));
-		return candidates[0]!;
+		return best;
 	};
 	return scan(true) ?? scan(false);
 }
@@ -697,11 +1048,96 @@ function findIndexedCellForPoint(
 	point: Point2,
 ): ReceiverCell | null {
 	const side = binding.side === 0 ? 'front' : 'back';
-	const list = index.cellsByKey.get(
+	const group = index.cellsByKey.get(
 		cellGroupKey(binding.chartKey, binding.path, side, binding.component, binding.barrierGroup),
 	);
-	if (!list || list.length === 0) return null;
-	return findCellInList(list, point);
+	if (!group || group.cells.length === 0) return null;
+	const [px, py] = point;
+	let candidates: ReceiverCell[] = [];
+	const considerHalfOpen = (cell: ReceiverCell): void => {
+		const b = cell.bounds;
+		if (
+			px < b.uMin - CELL_BOUND_TOLERANCE ||
+			px > b.uMax + CELL_BOUND_TOLERANCE ||
+			py < b.vMin - CELL_BOUND_TOLERANCE ||
+			py > b.vMax + CELL_BOUND_TOLERANCE
+		)
+			return;
+		if (polygonContainsPointHalfOpen(cell.polygon, point)) candidates.push(cell);
+	};
+	const considerInclusive = (cell: ReceiverCell): void => {
+		const b = cell.bounds;
+		if (
+			px < b.uMin - CELL_BOUND_TOLERANCE ||
+			px > b.uMax + CELL_BOUND_TOLERANCE ||
+			py < b.vMin - CELL_BOUND_TOLERANCE ||
+			py > b.vMax + CELL_BOUND_TOLERANCE
+		)
+			return;
+		if (polygonContainsPointInclusive(cell.polygon, point)) candidates.push(cell);
+	};
+	const scan = (visit: (cell: ReceiverCell) => void): void => {
+		if (group.bins === null) {
+			for (const cell of group.cells) visit(cell);
+			return;
+		}
+		if (
+			px < group.minU - CELL_BOUND_TOLERANCE ||
+			px > group.maxU + CELL_BOUND_TOLERANCE ||
+			py < group.minV - CELL_BOUND_TOLERANCE ||
+			py > group.maxV + CELL_BOUND_TOLERANCE
+		)
+			return;
+		const width = group.maxU - group.minU;
+		const height = group.maxV - group.minV;
+		const cellWidth = width > 0 ? width / group.binCountU : 0;
+		const cellHeight = height > 0 ? height / group.binCountV : 0;
+		const iu0 =
+			width > 0
+				? Math.min(
+						group.binCountU - 1,
+						Math.max(0, Math.floor((px - CELL_BOUND_TOLERANCE - group.minU) / cellWidth)),
+					)
+				: 0;
+		const iu1 =
+			width > 0
+				? Math.min(
+						group.binCountU - 1,
+						Math.max(0, Math.floor((px + CELL_BOUND_TOLERANCE - group.minU) / cellWidth)),
+					)
+				: 0;
+		const iv0 =
+			height > 0
+				? Math.min(
+						group.binCountV - 1,
+						Math.max(0, Math.floor((py - CELL_BOUND_TOLERANCE - group.minV) / cellHeight)),
+					)
+				: 0;
+		const iv1 =
+			height > 0
+				? Math.min(
+						group.binCountV - 1,
+						Math.max(0, Math.floor((py + CELL_BOUND_TOLERANCE - group.minV) / cellHeight)),
+					)
+				: 0;
+		if (iu0 === iu1 && iv0 === iv1) {
+			for (const cell of group.bins[iv0 * group.binCountU + iu0]!) visit(cell);
+			return;
+		}
+		const seen = new Set<ReceiverCell>();
+		for (let iv = iv0; iv <= iv1; iv++)
+			for (let iu = iu0; iu <= iu1; iu++)
+				for (const cell of group.bins[iv * group.binCountU + iu]!) {
+					if (seen.has(cell)) continue;
+					seen.add(cell);
+					visit(cell);
+				}
+	};
+	scan(considerHalfOpen);
+	if (candidates.length === 0) scan(considerInclusive);
+	if (candidates.length === 0) return null;
+	candidates.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	return candidates[0]!;
 }
 
 function queryCausticQAtHitWithIndex(
@@ -843,9 +1279,15 @@ function queryCausticQAtHitWithIndex(
 		localExitance[2] + bounceExitance[2],
 	];
 	if (
-		!totalExitance.every(Number.isFinite) ||
-		!localExitance.every(Number.isFinite) ||
-		!bounceExitance.every(Number.isFinite)
+		!Number.isFinite(totalExitance[0]) ||
+		!Number.isFinite(totalExitance[1]) ||
+		!Number.isFinite(totalExitance[2]) ||
+		!Number.isFinite(localExitance[0]) ||
+		!Number.isFinite(localExitance[1]) ||
+		!Number.isFinite(localExitance[2]) ||
+		!Number.isFinite(bounceExitance[0]) ||
+		!Number.isFinite(bounceExitance[1]) ||
+		!Number.isFinite(bounceExitance[2])
 	)
 		return fail('withheld', 'non-finite-q-radiance', 'Q radiance is non-finite.');
 	const radiance: [number, number, number] = [
@@ -863,18 +1305,18 @@ function queryCausticQAtHitWithIndex(
 	if (hasValidRgb(bounceExitance) && bounceExitance.some((value) => value > 0))
 		labels.push('stage-3a-caustic-bounce');
 	if (radiance.some((value) => value < 0)) labels.push('signed-negative-lobe-preserved');
-	return freezeContract({
+	return Object.freeze({
 		ok: true as const,
-		radiance,
-		localExitance,
-		bounceExitance,
-		totalExitance,
+		radiance: Object.freeze(radiance),
+		localExitance: Object.freeze(localExitance),
+		bounceExitance: Object.freeze(bounceExitance),
+		totalExitance: Object.freeze(totalExitance),
 		patchKey: match.binding.patchKey,
 		patchIndex,
 		cellId: cell.cellId,
 		chartKey: match.binding.chartKey,
-		chartPoint: match.point,
-		labels,
+		chartPoint: Object.freeze(match.point),
+		labels: Object.freeze(labels),
 		qualified: !diagnostic,
 	});
 }
@@ -934,12 +1376,24 @@ export function createV1UReceiverHitResolver(input: {
 	readonly mesh: ReceiverMesh;
 	readonly bindings: readonly V1PatchChartBinding[];
 }): UReceiverHitResolver {
+	// Build the same path/side binding lookup and cell grid the Q provider
+	// uses once, instead of scanning every binding and mesh cell per eye hit.
+	const { bindingGroupsByPathSide, drawableIdByBinding } = buildBindingLookup(input.bindings);
+	const cellsByKey = buildCellLookup(input.mesh);
+	const index: QProviderIndex = {
+		patchIndexByKey: new Map(),
+		bindingGroupsByPathSide,
+		drawableIdByBinding,
+		cellsByKey,
+	};
+	const indexedBinding = (hit: OpticalHit): CausticQBindingMatch | null =>
+		findIndexedBindingForHit(index, hit);
 	return {
 		contract: U_RECEIVER_HIT_RESOLVER_CONTRACT,
 		resolve(hit) {
-			const match = findCausticQBindingForHit(input.bindings, hit);
+			const match = indexedBinding(hit);
 			if (!match) return null;
-			const cell = findReceiverCellForPoint(input.mesh, match.binding, match.point);
+			const cell = findIndexedCellForPoint(index, match.binding, match.point);
 			if (!cell || cell.chart.kind !== 's1-chart') return null;
 			const side = hit.side;
 			return {
@@ -952,7 +1406,7 @@ export function createV1UReceiverHitResolver(input: {
 			};
 		},
 		patchKeyFor(hit) {
-			return findCausticQBindingForHit(input.bindings, hit)?.binding.patchKey ?? null;
+			return indexedBinding(hit)?.binding.patchKey ?? null;
 		},
 	};
 }

@@ -101,7 +101,13 @@ export function validateProposalOrigin(
 		return;
 	}
 	if (origin.kind === 'frozen-pilot') {
-		const validPilots: readonly string[] = ['discovery', 'split-a', 'split-b', 'training', 'validation'];
+		const validPilots: readonly string[] = [
+			'discovery',
+			'split-a',
+			'split-b',
+			'training',
+			'validation',
+		];
 		if (!isNonEmptyString(origin.pilotPurpose) || !validPilots.includes(origin.pilotPurpose))
 			issues.push(
 				issue(

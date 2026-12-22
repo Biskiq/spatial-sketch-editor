@@ -730,7 +730,10 @@ export function ws6BandwidthDecayFactor(minimumCumulativeRoots: number): number 
 
 export function computeWs6BandwidthRadii(input: Ws6BandwidthInput): Ws6BandwidthResult {
 	if (!Array.isArray(input.cells) || input.cells.length === 0)
-		return ws6BandwidthFailure('empty-topology', 'WS6 bandwidth requires at least one measured leaf.');
+		return ws6BandwidthFailure(
+			'empty-topology',
+			'WS6 bandwidth requires at least one measured leaf.',
+		);
 	const N = input.minimumCumulativeRoots;
 	if (!Number.isSafeInteger(N) || N <= 0)
 		return ws6BandwidthFailure(

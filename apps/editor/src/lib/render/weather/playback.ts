@@ -87,17 +87,28 @@ function volume(data: Float32Array, n: number, layers: number) {
 export function fogView({
 	refine = 'auto',
 	steps = FOG_CHORD_STEPS,
+	retire,
 }: {
 	readonly refine?: 'auto' | 'always';
 	readonly steps?: readonly [number, number];
+	/** Queue-ordered disposal for a replaced grid; absent, two prepared frames later. */
+	readonly retire?: (release: () => void) => void;
 } = {}) {
 	// Render objects built before the first publication keep binding the
 	// placeholder (observed on WebGPU), so it lives as long as the view.
 	const placeholder = volume(new Float32Array(24), 1, 1);
 	const grid = texture3D(placeholder);
-	// Replaced grids, destroyed only once two later frames have been prepared.
+	// Replaced grids, destroyed only once two later frames have been prepared
+	// when the caller gives no queue-ordered GPU retirement.
 	const retired: { texture: { dispose(): void }; at: number }[] = [];
 	let prepared = 0;
+	// The bank the current grid was built from: an unchanged bank (the same fog
+	// re-published with a D1 level) reuses the texture instead of replacing it.
+	let lastFog: {
+		readonly n: number;
+		readonly volumes: string;
+		readonly data: Float32Array;
+	} | null = null;
 	const rows = Array.from({ length: 96 }, () => new Vector4());
 	const boxes = uniformArray(rows, 'vec4' as const);
 	const count = uniform(0, 'int'),
@@ -223,12 +234,26 @@ export function fogView({
 					{ resolutionScale: 0.5, depthBuffer: false, autoUpdate: false },
 				);
 
+	function release(texture: { dispose(): void }): void {
+		if (retire !== undefined) retire(() => texture.dispose());
+		else retired.push({ texture, at: prepared });
+	}
+	function sameFog(fog: NonNullable<WeatherBank['fog']>): boolean {
+		if (lastFog === null || lastFog.n !== fog.n) return false;
+		if (lastFog.volumes !== JSON.stringify(fog.volumes)) return false;
+		const data = fog.data;
+		if (lastFog.data.length !== data.length) return false;
+		for (let i = 0; i < data.length; i += 1) if (lastFog.data[i] !== data[i]) return false;
+		return true;
+	}
+
 	return {
 		updateCamera(camera: Camera) {
 			camera.updateWorldMatrix(true, false);
 			eye.value.setFromMatrixPosition(camera.matrixWorld);
 			inverse.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
 			prepared++;
+			if (retire !== undefined) return;
 			while (retired.length && retired[0]!.at <= prepared - 2) retired.shift()!.texture.dispose();
 		},
 		set(fog: WeatherBank['fog']) {
@@ -236,6 +261,8 @@ export function fogView({
 			// No local media, no half-resolution pass.
 			if (broad) broad.autoUpdate = count.value > 0;
 			if (!fog) return;
+			layers.value = fog.volumes.length;
+			cells.value = fog.n;
 			fog.volumes.forEach((v, i) => {
 				rows[3 * i]!.set(...v.center, v.density);
 				rows[3 * i + 1]!.set(...v.halfSize, Math.cos(v.yaw));
@@ -243,18 +270,26 @@ export function fogView({
 			});
 			// Built nodes copy the rows each render; an unbuilt node reads them at setup.
 			if ((boxes as unknown as { value: unknown }).value) boxes.updateBuffer();
-			layers.value = fog.volumes.length;
-			cells.value = fog.n;
-			// A cached binding may still name the replaced grid in the next frame:
-			// it is destroyed from `updateCamera`, never in the tick that swaps it.
-			if (grid.value !== placeholder) retired.push({ texture: grid.value, at: prepared });
+			if (sameFog(fog)) return;
+			lastFog = { n: fog.n, volumes: JSON.stringify(fog.volumes), data: fog.data };
+			// A cached binding may still name the replaced grid in the next submit:
+			// it is released after the queue's submitted work, never in the tick that swaps it.
+			if (grid.value !== placeholder) release(grid.value);
 			grid.value = volume(fog.data, fog.n, fog.volumes.length);
 		},
 		dispose() {
 			broad?.renderTarget?.dispose();
-			for (const r of retired.splice(0)) r.texture.dispose();
-			grid.value.dispose();
-			placeholder.dispose();
+			const pending = retired.splice(0);
+			const gridTexture = grid.value;
+			if (retire === undefined) {
+				for (const r of pending) r.texture.dispose();
+				if (gridTexture !== placeholder) gridTexture.dispose();
+				placeholder.dispose();
+				return;
+			}
+			for (const r of pending) release(r.texture);
+			if (gridTexture !== placeholder) release(gridTexture);
+			release(placeholder);
 		},
 		/**
 		 * Insert the local media into E1's composite L = T(far)·L_surface + S(far).

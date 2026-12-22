@@ -114,6 +114,24 @@ export type ClosedRootRecord = {
 	readonly canonicalDigest: string;
 };
 
+/** Compact 128-bit digest of the canonical root tuple; retained per committed root. */
+function compactCanonicalDigest(canonical: string): string {
+	let a = 0x811c9dc5;
+	let b = 0x9e3779b9;
+	let c = 0x85ebca6b;
+	let d = 0xc2b2ae35;
+	for (let i = 0; i < canonical.length; i++) {
+		const code = canonical.charCodeAt(i);
+		a = Math.imul(a ^ code, 0x01000193);
+		b = Math.imul(b ^ code, 0x85ebca6b);
+		c = Math.imul(c ^ code, 0xc2b2ae35) ^ (a >>> 13);
+		d = Math.imul(d ^ code, 0x27d4eb2f) ^ (b >>> 15);
+	}
+	return `g4-closed-root-digest/v1:${[a, b, c, d]
+		.map((value) => (value >>> 0).toString(16).padStart(8, '0'))
+		.join('')}`;
+}
+
 const REGISTERED_CLOSED_ROOTS = new WeakMap<ClosedRootRecord, ClosedRootRecord>();
 
 export function isRegisteredClosedRoot(value: unknown): value is ClosedRootRecord {
@@ -554,9 +572,10 @@ export function admitClosedRootHistory(
 	const isAllMiss =
 		rawSinks.length > 0 &&
 		rawSinks.every((sink) => sink.payload.kind === 'no-deposit' && sink.payload.outcome === 'miss');
-	// Byte-identical to encodeCanonicalTuple over the same elements; the plan key
-	// (which embeds the scene recipe) is the same for every root and encoded once.
-	const canonicalDigest = joinCanonicalTuple([
+	// Canonical tuple is hashed to a compact 128-bit digest: intervals retain one
+	// digest per committed root, so storing the full tuple would grow retained
+	// memory with every root's complete event payload (~16-100 KiB per root).
+	const canonicalTuple = joinCanonicalTuple([
 		encodeCanonicalElement('g4-closed-root-digest/v1'),
 		encodeCanonicalElement(resolvedDraw.launchKey),
 		encodeCanonicalStringElement(plan.planKey),
@@ -573,6 +592,7 @@ export function admitClosedRootHistory(
 		),
 		encodeCanonicalElement(rawSinks.map((s) => [s.eventId, s.historyId, s.payload])),
 	]);
+	const canonicalDigest = compactCanonicalDigest(canonicalTuple);
 	const record = freezeContract<ClosedRootRecord>({
 		contract: 'g4-closed-root/v1',
 		launchKey: resolvedDraw.launchKey,

@@ -56,12 +56,7 @@ function objectiveFailure(reason: string, message: string): Ws6ObjectiveCreateRe
 	return freezeContract({ ok: false as const, reason, message });
 }
 
-const OBJECTIVE_KINDS: readonly Ws6ObjectiveKind[] = [
-	'integrated-shape',
-	'peak',
-	'flux',
-	'other',
-];
+const OBJECTIVE_KINDS: readonly Ws6ObjectiveKind[] = ['integrated-shape', 'peak', 'flux', 'other'];
 const REGION_KINDS: readonly Ws6RegionKind[] = [
 	'chart-component',
 	'voted-interior',
@@ -92,17 +87,29 @@ export function createWs6Objective(input: {
 	if (typeof input.regionId !== 'string' || input.regionId.length === 0)
 		return objectiveFailure('invalid-region-id', 'WS6 regionId must be nonempty.');
 	if (!OBJECTIVE_KINDS.includes(input.kind))
-		return objectiveFailure('invalid-objective-kind', `Unknown WS6 objective kind ${String(input.kind)}.`);
+		return objectiveFailure(
+			'invalid-objective-kind',
+			`Unknown WS6 objective kind ${String(input.kind)}.`,
+		);
 	if (!REGION_KINDS.includes(input.regionKind))
-		return objectiveFailure('invalid-region-kind', `Unknown WS6 region kind ${String(input.regionKind)}.`);
+		return objectiveFailure(
+			'invalid-region-kind',
+			`Unknown WS6 region kind ${String(input.regionKind)}.`,
+		);
 	if (!(Number.isFinite(input.target) && input.target >= 0))
-		return objectiveFailure('invalid-target', 'WS6 objective target must be finite and nonnegative.');
+		return objectiveFailure(
+			'invalid-target',
+			'WS6 objective target must be finite and nonnegative.',
+		);
 	if (
 		input.targetFraction !== undefined &&
 		input.targetFraction !== null &&
 		!(Number.isFinite(input.targetFraction) && input.targetFraction >= 0)
 	)
-		return objectiveFailure('invalid-target-fraction', 'WS6 objective targetFraction must be finite and nonnegative.');
+		return objectiveFailure(
+			'invalid-target-fraction',
+			'WS6 objective targetFraction must be finite and nonnegative.',
+		);
 	const vBySource: Record<string, number> = {};
 	for (const sourceId of Object.keys(input.vBySource).sort(compareCodeUnits)) {
 		const v = input.vBySource[sourceId]!;
@@ -114,7 +121,10 @@ export function createWs6Objective(input: {
 		vBySource[sourceId] = v;
 	}
 	if (Object.keys(vBySource).length === 0)
-		return objectiveFailure('empty-objective-sources', 'WS6 objective requires at least one source variance.');
+		return objectiveFailure(
+			'empty-objective-sources',
+			'WS6 objective requires at least one source variance.',
+		);
 	const sparseRequired = input.sparseRequired === true;
 	const deterministicZeroSources: string[] = [];
 	for (const sourceId of [...(input.deterministicZeroSources ?? [])].sort(compareCodeUnits)) {
@@ -265,7 +275,6 @@ export function summarizeWs6PilotVariance(
 	});
 }
 
-
 export type Ws6FluxObjectiveInput = {
 	readonly objectiveId: string;
 	readonly regionId: string;
@@ -298,7 +307,10 @@ export function createWs6FluxObjective(input: Ws6FluxObjectiveInput): Ws6Objecti
 		);
 	const sourceIds = Object.keys(input.pilotRootValuesBySource).sort(compareCodeUnits);
 	if (sourceIds.length === 0)
-		return objectiveFailure('empty-objective-sources', 'WS6 flux objective requires at least one source.');
+		return objectiveFailure(
+			'empty-objective-sources',
+			'WS6 flux objective requires at least one source.',
+		);
 	const vBySource: Record<string, number> = {};
 	const deterministicZeroSources: string[] = [];
 	let pilotAbsolute = 0;
@@ -316,8 +328,7 @@ export function createWs6FluxObjective(input: Ws6FluxObjectiveInput): Ws6Objecti
 		vBySource[sourceId] = summary.variance;
 		if (summary.allZero || (summary.variance === 0 && summary.mean === 0))
 			deterministicZeroSources.push(sourceId);
-		pilotAbsolute +=
-			(signed ? summary.absoluteIntegralScale : Math.abs(summary.mean));
+		pilotAbsolute += signed ? summary.absoluteIntegralScale : Math.abs(summary.mean);
 	}
 	const fraction = fluxTargetFraction(input.regionKind);
 	let target = fraction * pilotAbsolute;
@@ -499,12 +510,21 @@ export type Ws6PeakObjectiveInput = {
 /** Peak objective in density units, target 1% of the pilot peak. */
 export function createWs6PeakObjective(input: Ws6PeakObjectiveInput): Ws6ObjectiveCreateResult {
 	if (!(Number.isFinite(input.pilotPeakDensity) && input.pilotPeakDensity >= 0))
-		return objectiveFailure('invalid-pilot-peak', 'WS6 peak objective requires finite nonnegative pilotPeakDensity.');
+		return objectiveFailure(
+			'invalid-pilot-peak',
+			'WS6 peak objective requires finite nonnegative pilotPeakDensity.',
+		);
 	if (!(Number.isFinite(input.chartPeakDensity) && input.chartPeakDensity >= 0))
-		return objectiveFailure('invalid-chart-peak', 'WS6 peak objective requires finite nonnegative chartPeakDensity.');
+		return objectiveFailure(
+			'invalid-chart-peak',
+			'WS6 peak objective requires finite nonnegative chartPeakDensity.',
+		);
 	const sourceIds = Object.keys(input.peakLeafRootDensitiesBySource).sort(compareCodeUnits);
 	if (sourceIds.length === 0)
-		return objectiveFailure('empty-objective-sources', 'WS6 peak objective requires at least one source.');
+		return objectiveFailure(
+			'empty-objective-sources',
+			'WS6 peak objective requires at least one source.',
+		);
 	const vBySource: Record<string, number> = {};
 	const deterministicZeroSources: string[] = [];
 	for (const sourceId of sourceIds) {
@@ -727,7 +747,9 @@ export function createWs6ProductionPlan(input: {
 	readonly planReasons?: readonly string[];
 	readonly deterministicZeroSources?: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
-}): { readonly ok: true; readonly plan: Ws6ProductionPlan } | { readonly ok: false; readonly reason: string; readonly message: string } {
+}):
+	| { readonly ok: true; readonly plan: Ws6ProductionPlan }
+	| { readonly ok: false; readonly reason: string; readonly message: string } {
 	const replicateCount = input.replicateCount ?? WS6_REPLICATE_COUNT;
 	if (!Number.isSafeInteger(replicateCount) || replicateCount < 1)
 		return freezeContract({
@@ -788,10 +810,7 @@ export function createWs6ProductionPlan(input: {
 		const milestones: Ws6MilestoneSourceEntry[] = [];
 		let previousTotal = 0;
 		for (let step = 0; step <= source.exponent; step++) {
-			const cumulativeRootsTotal = Math.min(
-				source.targetRoots,
-				WS6_BASE_ROOTS * 2 ** step,
-			);
+			const cumulativeRootsTotal = Math.min(source.targetRoots, WS6_BASE_ROOTS * 2 ** step);
 			const cumulativePerReplicate = cumulativeRootsTotal / replicateCount;
 			if (
 				!Number.isSafeInteger(cumulativePerReplicate) ||
@@ -986,18 +1005,22 @@ export function createWs6ProductionPlan(input: {
 export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResult {
 	const replicateCount = input.replicateCount ?? WS6_REPLICATE_COUNT;
 	if (!Number.isSafeInteger(replicateCount) || replicateCount < 1)
-		return allocationFailure('invalid-replicate-count', 'WS6 allocation requires a positive replicate count.');
+		return allocationFailure(
+			'invalid-replicate-count',
+			'WS6 allocation requires a positive replicate count.',
+		);
 	if (!Array.isArray(input.sources) || input.sources.length === 0)
 		return allocationFailure('empty-sources', 'WS6 allocation requires at least one source.');
-	const sortedSources = [...input.sources].sort((a, b) =>
-		compareCodeUnits(a.sourceId, b.sourceId),
-	);
+	const sortedSources = [...input.sources].sort((a, b) => compareCodeUnits(a.sourceId, b.sourceId));
 	const sourceById = new Map<string, Ws6AllocationSourceInput>();
 	for (const source of sortedSources) {
 		if (typeof source.sourceId !== 'string' || source.sourceId.length === 0)
 			return allocationFailure('invalid-source', 'WS6 allocation sourceId must be nonempty.');
 		if (sourceById.has(source.sourceId))
-			return allocationFailure('duplicate-source', `Duplicate WS6 allocation source ${source.sourceId}.`);
+			return allocationFailure(
+				'duplicate-source',
+				`Duplicate WS6 allocation source ${source.sourceId}.`,
+			);
 		if (!(Number.isFinite(source.validationWork) && source.validationWork > 0))
 			return allocationFailure(
 				'invalid-validation-work',
@@ -1085,9 +1108,7 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 					perSourceUnresolved
 						.get(source.sourceId)!
 						.add(`zero-denominator:${objective.objectiveId}`);
-					perSourceReasons
-						.get(source.sourceId)!
-						.add(`zero-denominator:${objective.objectiveId}`);
+					perSourceReasons.get(source.sourceId)!.add(`zero-denominator:${objective.objectiveId}`);
 				}
 				perSourceDetails.get(source.sourceId)!.push(
 					freezeContract({
@@ -1121,7 +1142,7 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 			const zeroContribution = v === 0;
 			let n = 0;
 			if (!zeroContribution) {
-				const raw = Math.sqrt(v / c) * K / (T * T);
+				const raw = (Math.sqrt(v / c) * K) / (T * T);
 				n = raw;
 				if (Number.isNaN(raw))
 					return allocationFailure(
@@ -1130,8 +1151,7 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 					);
 				if (Number.isFinite(n) && n > perSourceDesired.get(source.sourceId)!)
 					perSourceDesired.set(source.sourceId, n);
-				else if (!Number.isFinite(n))
-					perSourceDesired.set(source.sourceId, n);
+				else if (!Number.isFinite(n)) perSourceDesired.set(source.sourceId, n);
 				perSourceZeroOnly.set(source.sourceId, false);
 			}
 			perSourceDetails.get(source.sourceId)!.push(
@@ -1152,9 +1172,7 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 		const desiredRaw = perSourceDesired.get(source.sourceId)!;
 		const desiredRoots = desiredRaw < WS6_BASE_ROOTS ? WS6_BASE_ROOTS : desiredRaw;
 		const exponentRaw =
-			desiredRoots <= WS6_BASE_ROOTS
-				? 0
-				: Math.ceil(Math.log2(desiredRoots / WS6_BASE_ROOTS));
+			desiredRoots <= WS6_BASE_ROOTS ? 0 : Math.ceil(Math.log2(desiredRoots / WS6_BASE_ROOTS));
 		const exponent = Math.max(0, Math.min(9, exponentRaw));
 		let targetRoots = WS6_BASE_ROOTS * 2 ** exponent;
 		let cappedAt2Pow24 = false;
@@ -1172,16 +1190,13 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 				predictedSeRatio: Number.isFinite(factor) ? Math.sqrt(factor) : Number.POSITIVE_INFINITY,
 			});
 			perSourceUnresolved.get(source.sourceId)!.add('predicted-target-shortfall');
-			perSourceReasons.get(source.sourceId)!.add(
-				`predicted-target-shortfall:${source.sourceId}`,
-			);
+			perSourceReasons.get(source.sourceId)!.add(`predicted-target-shortfall:${source.sourceId}`);
 		}
 		let sparseFloorApplied = false;
 		const sparse = perSourceSparse.get(source.sourceId) === true;
 		let stopLimitedAtSparseFloor = false;
 		let sparseShortfall: number | null = null;
-		const whollyUnobserved =
-			source.whollyUnobservedActiveSupportNoExclusion === true;
+		const whollyUnobserved = source.whollyUnobservedActiveSupportNoExclusion === true;
 		if (sparse) {
 			if (whollyUnobserved) {
 				if (targetRoots > WS6_SPARSE_CASTER_FLOOR_ROOTS) {
@@ -1200,10 +1215,7 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 			}
 			perSourceUnresolved.get(source.sourceId)!.add('sparse-caster-support');
 		}
-		const exponentFromTarget = Math.max(
-			0,
-			Math.round(Math.log2(targetRoots / WS6_BASE_ROOTS)),
-		);
+		const exponentFromTarget = Math.max(0, Math.round(Math.log2(targetRoots / WS6_BASE_ROOTS)));
 		const targetPerReplicate = targetRoots / replicateCount;
 		sourceAllocations.push(
 			freezeContract({
@@ -1216,8 +1228,12 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 				sparseFloorApplied,
 				stopLimitedAtSparseFloor,
 				sparseShortfall,
-				unresolvedFlags: freezeContract([...perSourceUnresolved.get(source.sourceId)!].sort(compareCodeUnits)),
-				planReasons: freezeContract([...perSourceReasons.get(source.sourceId)!].sort(compareCodeUnits)),
+				unresolvedFlags: freezeContract(
+					[...perSourceUnresolved.get(source.sourceId)!].sort(compareCodeUnits),
+				),
+				planReasons: freezeContract(
+					[...perSourceReasons.get(source.sourceId)!].sort(compareCodeUnits),
+				),
 				deterministicZeroOnly: perSourceZeroOnly.get(source.sourceId) === true,
 				perObjective: freezeContract(perSourceDetails.get(source.sourceId)!),
 				predictedShortfall,
@@ -1229,7 +1245,10 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 			sourceId: allocation.sourceId,
 			targetRoots: allocation.targetRoots,
 			exponent: allocation.exponent,
-			sparse: allocation.sparseFloorApplied || allocation.stopLimitedAtSparseFloor || allocation.unresolvedFlags.includes('sparse-caster-support'),
+			sparse:
+				allocation.sparseFloorApplied ||
+				allocation.stopLimitedAtSparseFloor ||
+				allocation.unresolvedFlags.includes('sparse-caster-support'),
 			unresolvedFlags: allocation.unresolvedFlags,
 			planReasons: allocation.planReasons,
 		})),
@@ -1244,11 +1263,14 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 	// Verify every source has an explicit objective accounting entry.
 	for (const source of sortedSources) {
 		if ((perSourceDetails.get(source.sourceId)?.length ?? 0) !== objectiveIds.size)
-			return allocationFailure('objective-accounting-mismatch', 'WS6 allocation objective accounting is incomplete.');
+			return allocationFailure(
+				'objective-accounting-mismatch',
+				'WS6 allocation objective accounting is incomplete.',
+			);
 	}
-	const unresolvedFlags = [...new Set(sourceAllocations.flatMap((a) => [...a.unresolvedFlags]))].sort(
-		compareCodeUnits,
-	);
+	const unresolvedFlags = [
+		...new Set(sourceAllocations.flatMap((a) => [...a.unresolvedFlags])),
+	].sort(compareCodeUnits);
 	return freezeContract({
 		ok: true as const,
 		contract: 'g4-ws6-allocation/v1' as const,
@@ -1425,8 +1447,7 @@ export function evaluateWs6Progress(input: Ws6ProgressInput): Ws6ProgressResult 
 		for (const source of plan.sources) {
 			const committed = input.committedBySource[source.sourceId]!;
 			const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
-			const requiredPerReplicate =
-				entry?.cumulativePerReplicate ?? source.targetPerReplicate;
+			const requiredPerReplicate = entry?.cumulativePerReplicate ?? source.targetPerReplicate;
 			if (committed.some((count) => count < requiredPerReplicate)) {
 				completed = false;
 				break;
@@ -1493,9 +1514,7 @@ export function evaluateWs6Progress(input: Ws6ProgressInput): Ws6ProgressResult 
 			state,
 			reason: freezeContract(reasons),
 			step,
-			...(input.continuationId !== undefined
-				? { continuationId: input.continuationId }
-				: {}),
+			...(input.continuationId !== undefined ? { continuationId: input.continuationId } : {}),
 			realizationKey: input.realizationKey,
 			completeRoots: freezeContract(completeRoots),
 			pilotRoots: freezeContract(pilotRoots),
@@ -1636,10 +1655,7 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 		for (const milestone of source.milestones) {
 			if (milestone.cumulativePerReplicate % WS6_CANONICAL_COMMIT_ROOTS !== 0)
 				issues.push(`milestone-block-misaligned:${source.sourceId}:${milestone.step}`);
-			if (
-				milestone.cumulativePerReplicate !==
-				expectedCumulative + milestone.appendPerReplicate
-			)
+			if (milestone.cumulativePerReplicate !== expectedCumulative + milestone.appendPerReplicate)
 				issues.push(`milestone-append-mismatch:${source.sourceId}:${milestone.step}`);
 			expectedCumulative = milestone.cumulativePerReplicate;
 		}

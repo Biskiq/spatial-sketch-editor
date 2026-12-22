@@ -52,7 +52,13 @@ export function validatePilotIndependence(
 	const estimationRandomizations = new Set(estimation.randomizationIds);
 	pilots.forEach((pilot, index) => {
 		const base = `$.pilots[${index}]`;
-		const validPurposes: readonly PilotPurpose[] = ['discovery', 'split-a', 'split-b', 'training', 'validation'];
+		const validPurposes: readonly PilotPurpose[] = [
+			'discovery',
+			'split-a',
+			'split-b',
+			'training',
+			'validation',
+		];
 		if (!validPurposes.includes(pilot.purpose))
 			issues.push(
 				issue(`${base}.purpose`, 'non-pilot-purpose', 'Pilot purpose must be a pilot role.'),

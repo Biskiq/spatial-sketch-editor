@@ -4,6 +4,10 @@
 # build, sharded fast and API when routed). merge_group is the authoritative
 # landing gate and adds the heavy lane when its owners change. Docs-only
 # changes run the documentation check without Vitest or Postgres.
+#
+# Steps named `infra: ...` only prepare a job. The merge gate uses that prefix to
+# report infrastructure failures apart from verification failures. External
+# dependencies and image updates: docs/ci-infrastructure.md.
 name: CI
 on:
   pull_request:
@@ -20,6 +24,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CI: '1'
+  # npm's own bounded retry for registry requests (default 2).
+  npm_config_fetch_retries: '4'
 jobs:
   classify:
     name: classify
@@ -32,16 +38,18 @@ jobs:
       run_api: ${{ steps.classify.outputs.run_api }}
       run_heavy: ${{ steps.classify.outputs.run_heavy }}
     steps:
-      - uses: actions/checkout@v4
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch comparison base
+      - name: 'infra: fetch comparison base'
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
           BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
-        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
-      - uses: actions/setup-node@v4
+        run: tools/ci/retry.sh git fetch --no-tags --depth=1 origin "$BASE_SHA"
+      - name: 'infra: set up Node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Classify changed paths
@@ -63,16 +71,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch comparison base
+      - name: 'infra: fetch comparison base'
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
           BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
-        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
-      - uses: actions/setup-node@v4
+        run: tools/ci/retry.sh git fetch --no-tags --depth=1 origin "$BASE_SHA"
+      - name: 'infra: set up Node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Check whitespace and documentation references
@@ -89,22 +99,25 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - name: 'infra: set up Node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: 'infra: install npm dependencies'
+        run: npm ci --prefer-offline --no-audit --no-fund
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - name: Formatting and lint
         run: npm run lint:ci
       - name: Documentation references
         run: npm run check:docs
-      - name: Harness classifier tests
+      - name: Harness tests
         run: npm run test:harness
       - name: Typechecks
         run: |
@@ -125,15 +138,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - name: 'infra: set up Node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: 'infra: install npm dependencies'
+        run: npm ci --prefer-offline --no-audit --no-fund
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - run: npm run test:arch
@@ -148,15 +164,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - name: 'infra: set up Node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: 'infra: install npm dependencies'
+        run: npm ci --prefer-offline --no-audit --no-fund
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - run: npm run build
@@ -175,24 +194,37 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch main baseline
-        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
-      - uses: actions/setup-node@v4
+      - name: 'infra: fetch main baseline'
+        run: tools/ci/retry.sh git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - name: 'infra: set up Node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --prefer-offline --no-audit --no-fund
-      - name: Install Playwright Chromium headless shell
-        run: npx playwright install --with-deps --only-shell chromium
+      - name: 'infra: install npm dependencies'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: 'infra: restore Playwright browsers'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
+      # No --with-deps: the runner image already carries every shared library the
+      # headless shell loads. The launch proves it, because the one suite that
+      # uses the browser records a missing one instead of failing.
+      - name: 'infra: install and launch Chromium headless shell'
+        run: |
+          npx playwright install --only-shell chromium
+          node -e "require('playwright').chromium.launch().then(async (browser) => { console.log('chromium', browser.version()); await browser.close(); })"
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - name: Require the Linux x64 lane
         run: |
-          node -e "if(process.platform!=='linux'||process.arch!=='x64')process.exit(1);console.log('runner',process.platform,process.arch,process.version)"
+          node -e "if(process.platform!=='linux'||process.arch!=='x64')process.exit(1);console.log('runner',process.platform,process.arch,process.version,'cpus',require('node:os').availableParallelism(),'cpu',require('node:os').cpus()[0].model,'memGiB',Math.round(require('node:os').totalmem()/2**30))"
       - run: npm run test:fast -- --shard=${{ matrix.shard }}/2
 
   heavy:
@@ -205,15 +237,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - name: 'infra: set up Node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: 'infra: install npm dependencies'
+        run: npm ci --prefer-offline --no-audit --no-fund
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - name: Run the surviving heavy suites
@@ -226,11 +261,18 @@ jobs:
       needs.classify.outputs.docs_only == 'false' &&
       needs.classify.outputs.run_api == 'true' &&
       (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16
+        # postgres:16.16, mirrored from upstream by mirror-ci-images.yml.
+        image: ghcr.io/biskiq/spatial-sketch-editor/postgres@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
         env:
           POSTGRES_USER: biskiq
           POSTGRES_PASSWORD: biskiq
@@ -245,16 +287,30 @@ jobs:
     env:
       DATABASE_URL: postgresql://biskiq:biskiq@localhost:5432/biskiq
     steps:
-      - uses: actions/checkout@v4
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - name: 'infra: set up Node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-          cache: npm
-      - name: Install the API workspace
+      # Restore only. This job installs one workspace, so saving under the key the
+      # full installs share would leave them a partial cache.
+      - name: 'infra: restore the shared npm cache'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: /home/runner/.npm
+          key: node-cache-Linux-x64-npm-${{ hashFiles('package-lock.json') }}
+      - name: 'infra: install the API workspace'
         run: npm ci -w @biskiq/api --prefer-offline --no-audit --no-fund
+      - name: 'infra: confirm the database service'
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker inspect --format '{{.Config.Image}}' "$POSTGRES_CONTAINER"
+          docker exec "$POSTGRES_CONTAINER" psql -U biskiq -d biskiq -Atc 'select version()'
       - name: Prove the shard inventory
         run: node tools/harness/api-shards.mjs
       - name: Run the DB shards
@@ -263,11 +319,18 @@ jobs:
   nightly:
     name: nightly
     if: github.event_name == 'schedule'
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16
+        # postgres:16.16, mirrored from upstream by mirror-ci-images.yml.
+        image: ghcr.io/biskiq/spatial-sketch-editor/postgres@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
         env:
           POSTGRES_USER: biskiq
           POSTGRES_PASSWORD: biskiq
@@ -282,15 +345,36 @@ jobs:
     env:
       DATABASE_URL: postgresql://biskiq:biskiq@localhost:5432/biskiq
     steps:
-      - uses: actions/checkout@v4
+      - name: 'infra: check out'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - name: 'infra: set up Node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: 'infra: install npm dependencies'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: 'infra: restore Playwright browsers'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
+      # No --with-deps: the runner image already carries every shared library the
+      # headless shell loads. The launch proves it, because the one suite that
+      # uses the browser records a missing one instead of failing.
+      - name: 'infra: install and launch Chromium headless shell'
+        run: |
+          npx playwright install --only-shell chromium
+          node -e "require('playwright').chromium.launch().then(async (browser) => { console.log('chromium', browser.version()); await browser.close(); })"
+      - name: 'infra: confirm the database service'
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker inspect --format '{{.Config.Image}}' "$POSTGRES_CONTAINER"
+          docker exec "$POSTGRES_CONTAINER" psql -U biskiq -d biskiq -Atc 'select version()'
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - run: npm run build
@@ -304,6 +388,9 @@ jobs:
     name: merge gate
     if: always() && github.event_name != 'schedule'
     needs: [classify, docs, static, arch, build, fast, heavy, api]
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -377,3 +464,16 @@ jobs:
             check api "$API_RESULT" skipped
           fi
           echo "merge gate passed"
+      # Report only: these run after the gate has failed and cannot change it.
+      - name: 'infra: check out the failure report'
+        if: failure()
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: tools/ci
+      - name: Explain failed jobs
+        if: failure()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/ci/explain-failures.mjs

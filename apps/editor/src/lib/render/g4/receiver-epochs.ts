@@ -210,11 +210,7 @@ function validateEpochAgainstEstimation(
 				] as const) {
 					if (!isNonEmptyString(tuple[field]))
 						issues.push(
-							issue(
-								`${base}.${field}`,
-								'invalid-seed-tuple',
-								'Seed tuple field is required.',
-							),
+							issue(`${base}.${field}`, 'invalid-seed-tuple', 'Seed tuple field is required.'),
 						);
 				}
 				if (!isNonNegativeInteger(tuple.designAttempt))
@@ -399,11 +395,7 @@ export function createPilotEpochRegistry(): PilotEpochRegistry {
 						wave,
 						sourceId: input.sourceId,
 						replicateId,
-						randomizationId: encodeCanonicalTuple([
-							'g4-pilot-rand/v1',
-							...base,
-							replicateId,
-						]),
+						randomizationId: encodeCanonicalTuple(['g4-pilot-rand/v1', ...base, replicateId]),
 					}),
 				);
 				for (const tuple of seedTuples) {

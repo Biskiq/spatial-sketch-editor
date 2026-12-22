@@ -144,6 +144,12 @@ export type CausticControllerStats = {
 	readonly lastStatus: string | null;
 	readonly lastReason: string | null;
 	readonly lastReport: CausticReport | null;
+	/**
+	 * WS1c/A11 labelled raster-only transmission fallback: presentation only,
+	 * never a D1 input. Present while G4 has no current published result for a
+	 * dielectric caster (pending or withheld) or a dielectric caster was refused.
+	 */
+	readonly transmissionFallback: 'preview-approx-transmission' | null;
 	readonly lastDependencyProof: DependencyProof | null;
 	/** Logically current resident generation token on main; null after release even before worker ack. */
 	readonly generationId: string | null;
@@ -228,6 +234,24 @@ type RetainedProduct = {
 const epochKey = (epoch: Epoch) =>
 	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
 
+/** True when any root mesh carries a dielectric optical-solid material. */
+function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
+	const stack: Object3D[] = [...roots];
+	while (stack.length) {
+		const node = stack.pop()!;
+		const material = (node as unknown as { material?: unknown }).material;
+		const materials = Array.isArray(material) ? material : [material];
+		for (const item of materials) {
+			if (!item || typeof item !== 'object') continue;
+			const userData = (item as { userData?: Record<string, unknown> }).userData;
+			if (userData && userData.biskiqOpticalSolid) return true;
+		}
+		const children = (node as unknown as { children?: readonly Object3D[] }).children;
+		if (children) for (const child of children) stack.push(child);
+	}
+	return false;
+}
+
 export function createCausticController(options: {
 	readonly client: CausticControllerClient;
 	readonly settled: () => D1Settled | null;
@@ -286,7 +310,8 @@ export function createCausticController(options: {
 	let ws6FirstLightMs: number | null = null;
 	let ws6Milestones = 0;
 	let ws6TokenSerial = 0;
-	let activeTransaction: { readonly tx: Ws6DeliveryTransaction; readonly key: string } | null = null;
+	let activeTransaction: { readonly tx: Ws6DeliveryTransaction; readonly key: string } | null =
+		null;
 	const pendingReleases = new Map<string, PendingRelease>();
 	let lastResidency: string | null | undefined = undefined;
 	const observers = new Set<(event: CausticControllerEvent) => void>();
@@ -517,11 +542,7 @@ export function createCausticController(options: {
 		if (replicates !== WS6_REPLICATE_COUNT) return false;
 		const rootsPerReplicate = budget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
 		const targetRoots = replicates * rootsPerReplicate;
-		if (
-			!Number.isSafeInteger(targetRoots) ||
-			targetRoots < 32768 ||
-			targetRoots > 2 ** 24
-		)
+		if (!Number.isSafeInteger(targetRoots) || targetRoots < 32768 || targetRoots > 2 ** 24)
 			return false;
 		return rootsPerReplicate % 256 === 0;
 	}
@@ -561,15 +582,16 @@ export function createCausticController(options: {
 		)
 			return 'ws6-allocation-shape';
 		const verified = verifyWs6ProductionPlan(plan);
-		if (!verified.ok)
-			return `ws6-allocation-plan-invalid:${verified.issues[0] ?? 'unknown'}`;
+		if (!verified.ok) return `ws6-allocation-plan-invalid:${verified.issues[0] ?? 'unknown'}`;
 		if (plan.planKey !== allocation.planKey) return 'ws6-allocation-plan-key-mismatch';
 		if (plan.replicateCount !== WS6_REPLICATE_COUNT) return 'ws6-allocation-replicates';
 		if (allocation.status !== 'allocated') return `ws6-allocation-${allocation.status}`;
 		const pilotBypassedByRelight = allocation.reason === 'relight-reused';
 		if (
 			!Number.isSafeInteger(allocation.pilotReplicates) ||
-			(pilotBypassedByRelight ? allocation.pilotReplicates !== 0 : allocation.pilotReplicates < 1) ||
+			(pilotBypassedByRelight
+				? allocation.pilotReplicates !== 0
+				: allocation.pilotReplicates < 1) ||
 			!Number.isSafeInteger(allocation.pilotRootsPerReplicate) ||
 			(pilotBypassedByRelight
 				? allocation.pilotRootsPerReplicate !== 0
@@ -584,8 +606,7 @@ export function createCausticController(options: {
 			if (typeof source.sourceId !== 'string' || !isCanonicalWs6TargetRoots(source.targetRoots))
 				return `ws6-allocation-target:${source.sourceId}`;
 			if (source.targetRoots > cap) return `ws6-allocation-cap:${source.sourceId}`;
-			if (source.targetRoots % replicates !== 0)
-				return `ws6-allocation-target:${source.sourceId}`;
+			if (source.targetRoots % replicates !== 0) return `ws6-allocation-target:${source.sourceId}`;
 			const allocated = allocation.sources.find((entry) => entry.sourceId === source.sourceId);
 			if (!allocated) return `ws6-allocation-source-missing:${source.sourceId}`;
 			if (allocated.actualRootsPerReplicate !== source.targetPerReplicate)
@@ -617,7 +638,10 @@ export function createCausticController(options: {
 			designEpochTag: 'first-light',
 			budget: { ...degradedBudget, replicates: WS6_REPLICATE_COUNT, rootsPerReplicate: 512 },
 		};
-		const beginTransaction = (plan: Ws6ProductionPlan, allocation: CausticAllocationReport): void => {
+		const beginTransaction = (
+			plan: Ws6ProductionPlan,
+			allocation: CausticAllocationReport,
+		): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
 			const transactionStartedAtMs = performance.now();
 			const basisDimension = CAUSTIC_BASIS.dimension;
@@ -631,13 +655,7 @@ export function createCausticController(options: {
 			);
 			const nodes = maxBounces + 1;
 			const perRootBytes =
-				384 +
-				nodes * 704 +
-				4 * maxBounces * nodes +
-				640 +
-				nodes * 448 +
-				384 +
-				256;
+				384 + nodes * 704 + 4 * maxBounces * nodes + 640 + nodes * 448 + 384 + 256;
 			// Real WS6 raw-store bound: 8(L + domains)(D + D(D+1)/2) per
 			// source/replicate, with domains bounded by leaves until the worker
 			// measures the exact count. Add receiver, field and slice staging.
@@ -650,12 +668,12 @@ export function createCausticController(options: {
 			const receiverBytes = maxLeaves * 768;
 			const fieldBytes =
 				8 * maxLeaves * basisDimension * (2 * (Math.min(4, plan.sources.length) + 1) + 1);
-			const sliceRoots = Math.min(
-				256,
-				Math.max(1, Math.floor(degradedBudget.sliceRoots ?? 256)),
-			);
+			const sliceRoots = Math.min(256, Math.max(1, Math.floor(degradedBudget.sliceRoots ?? 256)));
 			const estimateMilestoneBytes = (ranges: readonly Ws6MilestoneRange[]): number =>
-				receiverBytes + storeBytes + fieldBytes + (ranges.length > 0 ? sliceRoots * perRootBytes : 0);
+				receiverBytes +
+				storeBytes +
+				fieldBytes +
+				(ranges.length > 0 ? sliceRoots * perRootBytes : 0);
 			const targetPerReplicate = Math.max(
 				...plan.sources.map((source) => source.targetPerReplicate),
 			);
@@ -732,9 +750,7 @@ export function createCausticController(options: {
 					installAtomic: (candidate, meta) => {
 						if (disposed || controller.signal.aborted || key !== nextKey)
 							return { ok: false, reason: 'stale' };
-						const labels = [
-							...new Set([...candidate.report.labels, meta.progress.state]),
-						].sort();
+						const labels = [...new Set([...candidate.report.labels, meta.progress.state])].sort();
 						const labeled: CausticResidentPublished = {
 							...candidate,
 							report: { ...candidate.report, labels },
@@ -761,10 +777,7 @@ export function createCausticController(options: {
 						lastStatus = 'published';
 						lastReason = null;
 						lastReport = labeled.report;
-						if (
-							ws6FirstLightMs === null &&
-							meta.progress.completeRoots.some((count) => count > 0)
-						)
+						if (ws6FirstLightMs === null && meta.progress.completeRoots.some((count) => count > 0))
 							ws6FirstLightMs = performance.now() - transactionStartedAtMs;
 						ws6Progress = meta.progress;
 						ws6Milestones += 1;
@@ -976,104 +989,108 @@ export function createCausticController(options: {
 		// First-light publication is deliberately separate from the production
 		// estimator: an independent design epoch at 8 × 512 roots per source.
 		// The validation-pilot allocator then derives the canonical plan.
-		void options.client.caustic(firstLightJob, nextKey, controller.signal, { purpose: 'first-valid' }).then(
-			(outcome) => {
-				if (disposed || controller.signal.aborted || key !== nextKey) {
-					if (running === controller) running = null;
-					staleRejected++;
-					emit('stale-rejected', nextKey, 'stale');
-					if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
-					return;
-				}
-				lastStatus = outcome.status;
-				lastReason = 'reason' in outcome ? outcome.reason : null;
-				if (outcome.status === 'published') {
-					const existingLabels = Array.isArray(outcome.report.labels) ? outcome.report.labels : [];
-					const labels = [...new Set([...existingLabels, 'first'])].sort();
-					const labeledOutcome = {
-						...outcome,
-						report: { ...outcome.report, labels },
-					} as Published;
-					lastReport = labeledOutcome.report;
-					published++;
-					const residency = options.client.residencyKey?.();
-					const built = requestOf(labeledOutcome, sceneRevision, residency);
-					if (current?.token) {
-						current.token.live = false;
-						current.token.reason = 'superseded';
+		void options.client
+			.caustic(firstLightJob, nextKey, controller.signal, { purpose: 'first-valid' })
+			.then(
+				(outcome) => {
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						if (running === controller) running = null;
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'stale');
+						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
+						return;
 					}
-					current = {
-						key: nextKey,
-						residency,
-						request: built.request,
-						token: built.token,
-						dependencies,
-						route,
-						serial,
-						provisional: true,
-					};
-					lastDependencyProof = bindCausticProductDependencies(dependencies);
-					sawUnsettled = false;
-					clearOutcome();
-					emit(
-						'published',
-						nextKey,
-						labels.join(','),
-						built.token
-							? { generationId: built.token.id, residentBytes: built.token.bytes }
-							: undefined,
-					);
-					options.invalidate();
-					requestAllocation();
-					return;
-				}
-				if (running === controller) running = null;
-				if (outcome.status === 'absent') {
-					absent++;
-					outcomeKey = nextKey;
-					outcomeStatus = 'absent';
-					outcomeDependencies = dependencies;
-					lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
-					emit('absent', nextKey, lastReason);
-				} else if (outcome.status === 'withheld') {
-					withheld++;
-					outcomeKey = nextKey;
-					outcomeStatus = 'withheld';
-					outcomeDependencies = dependencies;
-					lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
-					emit('withheld', nextKey, lastReason);
-				} else if (outcome.status === 'cancelled') {
-					cancelled++;
-					emit('cancelled', nextKey, lastReason);
-					retryAfter = { serial, key: nextKey };
-					key = null;
-				} else if (outcome.status === 'failed') {
+					lastStatus = outcome.status;
+					lastReason = 'reason' in outcome ? outcome.reason : null;
+					if (outcome.status === 'published') {
+						const existingLabels = Array.isArray(outcome.report.labels)
+							? outcome.report.labels
+							: [];
+						const labels = [...new Set([...existingLabels, 'first'])].sort();
+						const labeledOutcome = {
+							...outcome,
+							report: { ...outcome.report, labels },
+						} as Published;
+						lastReport = labeledOutcome.report;
+						published++;
+						const residency = options.client.residencyKey?.();
+						const built = requestOf(labeledOutcome, sceneRevision, residency);
+						if (current?.token) {
+							current.token.live = false;
+							current.token.reason = 'superseded';
+						}
+						current = {
+							key: nextKey,
+							residency,
+							request: built.request,
+							token: built.token,
+							dependencies,
+							route,
+							serial,
+							provisional: true,
+						};
+						lastDependencyProof = bindCausticProductDependencies(dependencies);
+						sawUnsettled = false;
+						clearOutcome();
+						emit(
+							'published',
+							nextKey,
+							labels.join(','),
+							built.token
+								? { generationId: built.token.id, residentBytes: built.token.bytes }
+								: undefined,
+						);
+						options.invalidate();
+						requestAllocation();
+						return;
+					}
+					if (running === controller) running = null;
+					if (outcome.status === 'absent') {
+						absent++;
+						outcomeKey = nextKey;
+						outcomeStatus = 'absent';
+						outcomeDependencies = dependencies;
+						lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+						emit('absent', nextKey, lastReason);
+					} else if (outcome.status === 'withheld') {
+						withheld++;
+						outcomeKey = nextKey;
+						outcomeStatus = 'withheld';
+						outcomeDependencies = dependencies;
+						lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+						emit('withheld', nextKey, lastReason);
+					} else if (outcome.status === 'cancelled') {
+						cancelled++;
+						emit('cancelled', nextKey, lastReason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					} else if (outcome.status === 'failed') {
+						stepDownDegradationInternal();
+						failed++;
+						emit('failed', nextKey, lastReason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					} else {
+						superseded++;
+						emit('superseded', nextKey, lastReason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					}
+				},
+				() => {
+					if (running === controller) running = null;
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'rejected');
+						return;
+					}
 					stepDownDegradationInternal();
-					failed++;
-					emit('failed', nextKey, lastReason);
+					cancelled++;
+					emit('cancelled', nextKey, 'transport-rejected');
 					retryAfter = { serial, key: nextKey };
 					key = null;
-				} else {
-					superseded++;
-					emit('superseded', nextKey, lastReason);
-					retryAfter = { serial, key: nextKey };
-					key = null;
-				}
-			},
-			() => {
-				if (running === controller) running = null;
-				if (disposed || controller.signal.aborted || key !== nextKey) {
-					staleRejected++;
-					emit('stale-rejected', nextKey, 'rejected');
-					return;
-				}
-				stepDownDegradationInternal();
-				cancelled++;
-				emit('cancelled', nextKey, 'transport-rejected');
-				retryAfter = { serial, key: nextKey };
-				key = null;
-			},
-		);
+				},
+			);
 	}
 
 	function start(
@@ -1100,15 +1117,7 @@ export function createCausticController(options: {
 			isCanonicalWs6Budget(degradedBudget)
 		) {
 			running = null;
-			startWs6Transaction(
-				nextKey,
-				job,
-				serial,
-				route,
-				dependencies,
-				sceneRevision,
-				degradedBudget,
-			);
+			startWs6Transaction(nextKey, job, serial, route, dependencies, sceneRevision, degradedBudget);
 			return;
 		}
 		const targetRoots =
@@ -1497,6 +1506,21 @@ export function createCausticController(options: {
 			return null;
 		},
 		stats(): CausticControllerStats {
+			// A11 cold start: before the first report arrives, a scene that actually
+			// holds a dielectric caster is pending, so the labelled raster-only
+			// transmission preview stands in rather than a dark hole.
+			const hasDielectric =
+				lastReport?.casterAdmission?.some((entry) => entry.kind === 'dielectric') ??
+				rootsHaveDielectricCaster(options.roots());
+			const fallback: 'preview-approx-transmission' | null =
+				current !== null
+					? (lastReport?.transmissionFallback ?? null)
+					: lastReport === null
+						? hasDielectric
+							? 'preview-approx-transmission'
+							: null
+						: (lastReport.transmissionFallback ??
+							(hasDielectric ? 'preview-approx-transmission' : null));
 			return {
 				starts,
 				published,
@@ -1516,6 +1540,7 @@ export function createCausticController(options: {
 				lastStatus,
 				lastReason,
 				lastReport,
+				transmissionFallback: fallback,
 				lastDependencyProof,
 				generationId: current?.token?.id ?? null,
 				residentBytes: current?.token?.bytes ?? 0,

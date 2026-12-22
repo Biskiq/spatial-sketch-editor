@@ -33,26 +33,23 @@
 import { runDirectCausticProduction } from './ws6-caustic-continuation';
 import type { DiffuseJob } from '../diffuse/host';
 import type { DiffuseCausticIdentity } from '../diffuse/engine-types';
+import type { MemoryLedger } from '../diffuse/memory';
 import type { DiffuseOptions, DiffuseSources, Rgb } from '../diffuse/types';
 import { DISTANT_ANGULAR_RADIUS } from '../transport/lights';
 import type { OpticalScene } from '../optics/scene';
 import type { Epoch, SurfaceShading } from '../optics/types';
-import type {
-	CapacityLease,
-	CapacityRefusal,
-	OpticalCapacity,
-} from '../optics/capacity';
+import type { CapacityLease, CapacityRefusal, OpticalCapacity } from '../optics/capacity';
 import { OPTICAL_FLOOR_POLICY } from '../optics/resource-policy';
 import type { SliceClockStats } from '../optics/cooperative';
 import type { CausticWorldLabReadback } from './caustic-readback';
 import type { ReceiverGeometryCacheStats } from './receiver-geometry-cache';
 import type { CausticRoute } from './lifecycle-dependencies';
-import {
-	DEFAULT_RELIGHT_TOP_K,
-	type CausticRelightableStore,
-} from './relightable-store';
+import { DEFAULT_RELIGHT_TOP_K, type CausticRelightableStore } from './relightable-store';
 import type { CausticModeSelection } from './caustic-modes';
-import type { ForwardSourceCandidate } from './forward-source-admission';
+import type { ForwardSkyField, ForwardSourceCandidate } from './forward-source-admission';
+import { rehydrateSkyRadianceMap } from '../atmosphere/spectral/field';
+import type { SkyInput } from '../skylight/atlas';
+import type { Vec3 } from '../atmosphere/types';
 import {
 	deriveForwardProducerRecipe,
 	type ForwardTransportContext,
@@ -68,12 +65,7 @@ import type { V1PatchChartBinding } from './receiver-v1-geometry';
 import { createSamplingPlan, type SamplingPlan } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
-import {
-	createBasisLayout,
-	resolveGain,
-	type FieldUnits,
-	type SourceUnits,
-} from './units';
+import { createBasisLayout, resolveGain, type FieldUnits, type SourceUnits } from './units';
 import {
 	createGeometryLaunchGuide,
 	proposalOriginFromLaunchGuide,
@@ -185,6 +177,8 @@ export type CausticMemoryReport = {
 	/** D1 coupled solve's reported retained and peak bytes (accounted by D1). */
 	readonly d1RetainedBytes: number;
 	readonly d1PeakBytes: number;
+	/** D1 memory-category breakdown behind retained/peak (accepted 5c evidence). */
+	readonly d1Memory: MemoryLedger | null;
 	/** Modeled payload to the main thread: typed arrays + JSON text (modeled). */
 	readonly transferBytesModeled: number;
 	/** WS4b: retained relightable channels held for this result (count, not bytes). */
@@ -305,12 +299,32 @@ export type CausticLifecycleReport = {
 	readonly relight: CausticLifecycleRelightReport;
 };
 
+/** Per-caster admission record (WS1c): admitted and refused casters are separate. */
+export type CausticCasterAdmission = {
+	readonly caster: string;
+	readonly kind: 'specular' | 'dielectric';
+	readonly occurrencePath: string | null;
+	readonly revision: string;
+	/** Every dielectric/rough-sheet material on the occurrence, sorted; empty for specular. */
+	readonly materials: readonly string[];
+	readonly admitted: boolean;
+	readonly reason: string | null;
+};
+
 export type CausticReport = {
 	readonly version: typeof CAUSTIC_PRODUCER_VERSION;
 	readonly route: CausticRoute;
 	readonly lifecycle: CausticLifecycleReport;
 	readonly modes: CausticModeSelection;
 	readonly casters: readonly string[];
+	/** WS1c per-caster admission: each caster is admitted or refused with its own reason. */
+	readonly casterAdmission: readonly CausticCasterAdmission[];
+	/**
+	 * Labelled presentation-only raster transmission fallback (WS1c). It is never
+	 * a D1 input and stands in only for casters G4 has not settled or refused;
+	 * null when G4 holds the result for every dielectric caster.
+	 */
+	readonly transmissionFallback: 'preview-approx-transmission' | null;
 	readonly sources: readonly string[];
 	readonly untransported: readonly string[];
 	readonly cellSizeM: number | null;
@@ -477,41 +491,147 @@ export const CAUSTIC_BASIS = createBasisLayout({
 	],
 });
 
-type Scan =
-	| { readonly kind: 'casters'; readonly casters: string[]; readonly maxRoughness: number }
-	| { readonly kind: 'none' }
-	| { readonly kind: 'dielectric'; readonly paths: string[] };
+export type CasterScan = {
+	readonly kind: 'casters' | 'none';
+	readonly casters: string[];
+	readonly maxRoughness: number;
+	readonly dielectric: string[];
+	readonly admission: CausticCasterAdmission[];
+};
 
-/** Find casters and refractive solids among the participating occurrences. */
+/**
+ * Find casters and refractive solids among the participating occurrences, with
+ * per-caster admission (WS1c). A dielectric occurrence is admitted when V1
+ * admitted its solid volume (`solid.status === 'qualified'`); a refused or
+ * unadmitted solid is refused with its own reason and never withholds the
+ * scene's other casters. Specular casters keep the qualified smooth-metal test.
+ */
 export function scanCausticCasters(
 	scene: OpticalScene,
 	shading: ReadonlyMap<string, SurfaceShading>,
-): Scan {
+): CasterScan {
 	const casters = new Set<string>();
 	const dielectric = new Set<string>();
+	const admission: CausticCasterAdmission[] = [];
+	const specular = new Set<string>();
 	let maxRoughness = 0;
 	for (const [path, occurrence] of scene.occurrences) {
+		const dielectricMaterials: string[] = [];
+		const dielectricKeys: string[] = [];
+		const roughSheetMaterials: string[] = [];
+		const roughSheetKeys: string[] = [];
 		for (const material of occurrence.materials) {
 			if (!material) continue;
 			if (material.surface.kind === 'dielectric') {
-				dielectric.add(path);
+				dielectricMaterials.push(`${material.id}:${material.surface.medium.key}`);
+				dielectricKeys.push(material.surface.medium.key);
+				continue;
+			}
+			if (material.surface.kind === 'thin-sheet' && (material.surface.roughness ?? 0) > 0) {
+				const face = material.surface;
+				const colour = (face.sheetColour ?? face.transmission).join(',');
+				roughSheetMaterials.push(`${material.id}:rough-sheet:${face.roughness}`);
+				roughSheetKeys.push(`rough-sheet:${face.roughness}:${colour}`);
+				maxRoughness = Math.max(maxRoughness, face.roughness);
 				continue;
 			}
 			if (material.surface.kind !== 'opaque' || !material.drawableId) continue;
 			const s = shading.get(material.drawableId);
 			if (!s || !(s.roughness <= CASTER_MAX_ROUGHNESS)) continue;
 			if (s.metalness >= 0.5 || luminance(s.f0) >= CASTER_MIN_F0) {
-				casters.add(material.drawableId);
+				specular.add(material.drawableId);
 				maxRoughness = Math.max(maxRoughness, s.roughness);
 			}
 		}
+		if (dielectricMaterials.length === 0 && roughSheetMaterials.length === 0) continue;
+		const materials = [...new Set([...dielectricMaterials, ...roughSheetMaterials])].sort();
+		const media = [...new Set([...dielectricKeys, ...roughSheetKeys])].sort();
+		const solid = occurrence.solid;
+		const admitted = dielectricMaterials.length === 0 ? true : solid?.status === 'qualified';
+		const identity =
+			admitted && dielectricMaterials.length === 1 && solid?.status === 'qualified'
+				? solid.medium.key
+				: materials.join(',');
+		const caster = `${path}|${hashKey(identity)}`;
+		const revision = `${path}|${media.join(',')}`;
+		if (admitted) {
+			dielectric.add(path);
+			casters.add(caster);
+			admission.push({
+				caster,
+				kind: 'dielectric',
+				occurrencePath: path,
+				revision,
+				materials,
+				admitted: true,
+				reason: null,
+			});
+		} else {
+			admission.push({
+				caster,
+				kind: 'dielectric',
+				occurrencePath: path,
+				revision,
+				materials,
+				admitted: false,
+				reason: solid?.status === 'refused' ? solid.reason : 'solid-unadmitted',
+			});
+		}
 	}
-	if (dielectric.size > 0) return { kind: 'dielectric', paths: [...dielectric].sort() };
-	if (casters.size === 0) return { kind: 'none' };
-	return { kind: 'casters', casters: [...casters].sort(), maxRoughness };
+	for (const drawable of [...specular].sort()) {
+		casters.add(drawable);
+		admission.push({
+			caster: drawable,
+			kind: 'specular',
+			occurrencePath: null,
+			revision: drawable,
+			materials: [],
+			admitted: true,
+			reason: null,
+		});
+	}
+	const sorted = [...casters].sort();
+	return {
+		kind: sorted.length ? 'casters' : 'none',
+		casters: sorted,
+		maxRoughness,
+		dielectric: [...dielectric].sort(),
+		admission,
+	};
 }
 
-/** Forward candidates for the sources G4 transports; the sky field is not (labelled). */
+/** Lat-long threshold of the G4 sky-field encoding (24 azimuth × 12 elevation cells). */
+export const SKY_FIELD_COLUMNS = 24;
+export const SKY_FIELD_ROWS = 12;
+
+/**
+ * Encode the frozen D1 sky radiance map into the complete G4 `ForwardSkyField`
+ * contract. Cell centres follow `evaluateForwardSkyField` / `skySamplerFor`:
+ * theta = acos(d.y) from +Y, phi = atan2(d.z, d.x). Returns null if any sample
+ * is non-finite or negative, so an unencodable sky is never fabricated.
+ */
+export function forwardSkyFieldFromInput(sky: SkyInput): ForwardSkyField | null {
+	const field = rehydrateSkyRadianceMap(sky.field);
+	const rgb = new Array<number>(SKY_FIELD_COLUMNS * SKY_FIELD_ROWS * 3);
+	for (let j = 0; j < SKY_FIELD_ROWS; j++) {
+		const theta = ((j + 0.5) / SKY_FIELD_ROWS) * Math.PI;
+		const sinT = Math.sin(theta);
+		const cosT = Math.cos(theta);
+		for (let i = 0; i < SKY_FIELD_COLUMNS; i++) {
+			const phi = ((i + 0.5) / SKY_FIELD_COLUMNS) * 2 * Math.PI;
+			const direction: Vec3 = [sinT * Math.cos(phi), cosT, sinT * Math.sin(phi)];
+			const sample = field.sample(direction) as readonly number[];
+			for (let c = 0; c < 3; c++) {
+				const value = sample[c] ?? 0;
+				if (!Number.isFinite(value) || value < 0) return null;
+				rgb[(j * SKY_FIELD_COLUMNS + i) * 3 + c] = value;
+			}
+		}
+	}
+	return { kind: 'lat-long-grid', columns: SKY_FIELD_COLUMNS, rows: SKY_FIELD_ROWS, rgb };
+}
+
+/** Forward candidates for every D1 source family, now including the sky field. */
 export function causticSourceCandidates(sources: DiffuseSources): {
 	readonly candidates: ForwardSourceCandidate[];
 	readonly untransported: string[];
@@ -545,7 +665,11 @@ export function causticSourceCandidates(sources: DiffuseSources): {
 				shadow: light.shadow,
 			});
 	}
-	if (sources.sky) untransported.push('sky');
+	if (sources.sky) {
+		const field = forwardSkyFieldFromInput(sources.sky);
+		if (field) candidates.push({ kind: 'sky', sourceId: 'sky', field });
+		else untransported.push('sky');
+	}
 	return { candidates, untransported };
 }
 
@@ -605,7 +729,11 @@ export function mergeRects(rects: readonly Rect[]): Rect[] {
 	return merged.sort((a, b) => a[2] - b[2] || a[0] - b[0]);
 }
 
-export function buildProducerSnapshot(scene: OpticalScene, epoch: Epoch, revision: string): AcceptedSnapshot {
+export function buildProducerSnapshot(
+	scene: OpticalScene,
+	epoch: Epoch,
+	revision: string,
+): AcceptedSnapshot {
 	return buildSnapshot(scene, epoch, revision);
 }
 
@@ -785,47 +913,44 @@ export type ProducerGuideRecipe = {
 	readonly launchGuide: LaunchGuide | undefined;
 };
 
-/** Build an analytic geometry launch guide from the actual caster world bounds. */
+/**
+ * Analytic geometry launch guide over the WS1-admitted casters: one box per
+ * eligible occurrence path (dielectric by path, specular by drawable). Refused
+ * casters are never proposal targets. Flat casters keep one positive-area face pair.
+ */
 export function createProducerLaunchGuide(input: {
 	readonly scene: OpticalScene;
-	readonly casters: readonly string[];
+	readonly admission: readonly CausticCasterAdmission[];
 	readonly supportKey: string;
 }): LaunchGuide | null {
-	const casterSet = new Set(input.casters);
-	if (casterSet.size === 0) return null;
+	const dielectricByPath = new Map<string, string>();
+	const specular = new Set<string>();
+	for (const entry of input.admission) {
+		if (!entry.admitted) continue;
+		if (entry.kind === 'specular') specular.add(entry.caster);
+		else if (entry.occurrencePath) dielectricByPath.set(entry.occurrencePath, entry.caster);
+	}
 	const boxes: LaunchBoxGeometry[] = [];
 	const entries = [...input.scene.occurrences.entries()].sort(([a], [b]) =>
 		a < b ? -1 : a > b ? 1 : 0,
 	);
 	for (const [path, occurrence] of entries) {
-		const casterMaterial = occurrence.materials.find(
+		const drawable = occurrence.materials.find(
 			(material) =>
-				material !== null &&
-				material.surface.kind === 'opaque' &&
+				material?.surface.kind === 'opaque' &&
 				material.drawableId !== undefined &&
-				casterSet.has(material.drawableId),
-		);
-		if (!casterMaterial) continue;
-		const min: [number, number, number] = [
-			occurrence.bounds.min.x,
-			occurrence.bounds.min.y,
-			occurrence.bounds.min.z,
-		];
-		const max: [number, number, number] = [
-			occurrence.bounds.max.x,
-			occurrence.bounds.max.y,
-			occurrence.bounds.max.z,
-		];
+				specular.has(material.drawableId),
+		)?.drawableId;
+		const caster = dielectricByPath.get(path) ?? drawable;
+		const bounds = occurrence.bounds;
+		if (caster === undefined || !bounds || bounds.isEmpty()) continue;
+		const min: [number, number, number] = [bounds.min.x, bounds.min.y, bounds.min.z];
+		const max: [number, number, number] = [bounds.max.x, bounds.max.y, bounds.max.z];
 		if (![...min, ...max].every(Number.isFinite)) continue;
 		let positiveAxes = 0;
 		for (let axis = 0; axis < 3; axis++) if (max[axis]! - min[axis]! > 0) positiveAxes += 1;
 		if (positiveAxes < 2) continue;
-		boxes.push({
-			targetId: `${casterMaterial.drawableId ?? casterMaterial.id}:${path}`,
-			occurrencePath: path,
-			min,
-			max,
-		});
+		boxes.push({ targetId: `${caster}:${path}`, occurrencePath: path, min, max });
 	}
 	if (boxes.length === 0) return null;
 	const guide = createGeometryLaunchGuide({ supportKey: input.supportKey, boxes });
@@ -857,8 +982,17 @@ export function buildWs6ReconstructedField(input: {
 	readonly committedBySource: Readonly<Record<string, readonly number[]>>;
 	readonly sourceIds: readonly string[];
 }):
-	| { readonly ok: true; readonly field: ReconstructedReceiverField; readonly report: CausticReconstructionReport }
-	| { readonly ok: false; readonly reason: string; readonly message: string; readonly label: string } {
+	| {
+			readonly ok: true;
+			readonly field: ReconstructedReceiverField;
+			readonly report: CausticReconstructionReport;
+	  }
+	| {
+			readonly ok: false;
+			readonly reason: string;
+			readonly message: string;
+			readonly label: string;
+	  } {
 	const fail = (reason: string, message: string, label = ws6LaneFailureLabel(reason)) => ({
 		ok: false as const,
 		reason,
@@ -866,7 +1000,8 @@ export function buildWs6ReconstructedField(input: {
 		label,
 	});
 	const sourceIds = [...input.sourceIds].sort();
-	if (sourceIds.length === 0) return fail('no-sources', 'WS6 reconstruction requires at least one source.');
+	if (sourceIds.length === 0)
+		return fail('no-sources', 'WS6 reconstruction requires at least one source.');
 	const strata = sourceIds.map((sourceId) => ({
 		stratumId: sourceId,
 		replicateRoots: input.committedBySource[sourceId] ?? [],
@@ -892,7 +1027,11 @@ export function buildWs6ReconstructedField(input: {
 	for (let i = 0; i < cellCount; i++) {
 		const cellId = cellIds[i]!;
 		if (!leafById.has(cellId) || !raw.cells[cellId])
-			return fail('raw-field-missing-cell', `WS6 reconstruction is missing receiver cell ${cellId}.`, 'failed-physical-law');
+			return fail(
+				'raw-field-missing-cell',
+				`WS6 reconstruction is missing receiver cell ${cellId}.`,
+				'failed-physical-law',
+			);
 	}
 	let laneCount = 0;
 	let iterations = 0;
@@ -906,13 +1045,23 @@ export function buildWs6ReconstructedField(input: {
 	for (const sourceId of sourceIds) {
 		const rawSource = raw.sources[sourceId];
 		if (!rawSource)
-			return fail('raw-field-missing-source', `WS6 reconstruction is missing source ${sourceId}.`, 'failed-physical-law');
+			return fail(
+				'raw-field-missing-source',
+				`WS6 reconstruction is missing source ${sourceId}.`,
+				'failed-physical-law',
+			);
 		const committedRoots = rawSource.roots;
 		const gainRes = resolveGain(1, rawSource.baseGain);
 		if (!gainRes.ok)
-			return fail('invalid-gain', `WS6 reconstruction has no valid gain for ${sourceId}.`, 'failed-physical-law');
+			return fail(
+				'invalid-gain',
+				`WS6 reconstruction has no valid gain for ${sourceId}.`,
+				'failed-physical-law',
+			);
 		const gainFactor = gainRes.value.factor;
-		const values: number[][] = Array.from({ length: cellCount }, () => new Array<number>(dimension).fill(0));
+		const values: number[][] = Array.from({ length: cellCount }, () =>
+			new Array<number>(dimension).fill(0),
+		);
 		for (let channel = 0; channel < dimension; channel++) {
 			const extensiveSums = new Array<number>(cellCount);
 			for (let i = 0; i < cellCount; i++) {
@@ -939,7 +1088,8 @@ export function buildWs6ReconstructedField(input: {
 				);
 			iterations += lane.iterations;
 			maxRelativeResidualInf = Math.max(maxRelativeResidualInf, lane.maxRelativeResidualInf);
-			const relativeDrift = Math.abs(lane.massAfter - lane.massBefore) / Math.max(1e-30, Math.abs(lane.massBefore));
+			const relativeDrift =
+				Math.abs(lane.massAfter - lane.massBefore) / Math.max(1e-30, Math.abs(lane.massBefore));
 			if (!Number.isFinite(relativeDrift))
 				return fail('nonfinite-mass-drift', `WS6 mass drift is non-finite for ${sourceId}.`);
 			massDrift = Math.max(massDrift, relativeDrift);
@@ -955,7 +1105,11 @@ export function buildWs6ReconstructedField(input: {
 			const rawEntry = raw.cells[cellId]!.perSource[sourceId]!;
 			const solved = values[i]!;
 			if (!solved.every(Number.isFinite))
-				return fail('nonfinite-iterate', `WS6 reconstruction produced a non-finite value for ${cellId}.`, 'invalid-solver');
+				return fail(
+					'nonfinite-iterate',
+					`WS6 reconstruction produced a non-finite value for ${cellId}.`,
+					'invalid-solver',
+				);
 			const radius = operator.radiiM[i]!;
 			bandwidthRadiusMByCell[cellId] = radius;
 			const collapsedFraction = rawEntry.collapsedFraction ?? 0;
@@ -964,11 +1118,13 @@ export function buildWs6ReconstructedField(input: {
 			maxCollapsedFraction = Math.max(maxCollapsedFraction, collapsedFraction);
 			maxInheritedCountFraction = Math.max(maxInheritedCountFraction, inheritedCountFraction);
 			for (let channel = 0; channel < dimension; channel++) {
-				totalFluxBase[channel] = totalFluxBase[channel]! + leaf.coveredAreaM2 * rawEntry.densityBase[channel]!;
+				totalFluxBase[channel] =
+					totalFluxBase[channel]! + leaf.coveredAreaM2 * rawEntry.densityBase[channel]!;
 				totalFluxReconstructed[channel] =
 					totalFluxReconstructed[channel]! + leaf.coveredAreaM2 * solved[channel]!;
 				totalFluxAbsBase[channel] =
-					totalFluxAbsBase[channel]! + leaf.coveredAreaM2 * Math.abs(rawEntry.densityBase[channel]!);
+					totalFluxAbsBase[channel]! +
+					leaf.coveredAreaM2 * Math.abs(rawEntry.densityBase[channel]!);
 			}
 			perCellBySource.get(cellId)!.set(sourceId, {
 				sourceId,
@@ -1012,7 +1168,10 @@ export function buildWs6ReconstructedField(input: {
 			perSource[sourceId] = entry;
 			for (let channel = 0; channel < dimension; channel++) {
 				combined[channel] = combined[channel]! + entry.gainFactor * entry.valuesBase[channel]!;
-				negativeThresholdScale.max = Math.max(negativeThresholdScale.max, Math.abs(combined[channel]!));
+				negativeThresholdScale.max = Math.max(
+					negativeThresholdScale.max,
+					Math.abs(combined[channel]!),
+				);
 			}
 		}
 		cells[cellId] = {

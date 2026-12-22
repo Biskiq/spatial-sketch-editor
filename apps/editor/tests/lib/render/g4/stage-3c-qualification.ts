@@ -1430,7 +1430,10 @@ function findFailedGates(report: QualificationReport): string[] {
 	const straight = report.cases.straightPanePrimary;
 	require(
 		'straightPanePrimary:causticQ',
-		straight.retainedQSum > 0 && straight.g4Labels.includes('sheet-exchange-break-physical'),
+		// The pane has roughness 0.04, so its transmission is S (Stage 6b A8), not a straight T.
+		straight.retainedQSum > 0 &&
+			straight.g4Labels.includes('sheet-rough-transmission') &&
+			!straight.g4Labels.includes('sheet-exchange-break-physical'),
 	);
 	require(
 		'straightPanePrimary:qualified',

@@ -210,8 +210,7 @@ function solveComponentPcgInternal(
 	const relTol = options.relativeTolerance ?? WS6_PCG_RELATIVE_TOLERANCE;
 	const absTol = options.absoluteTolerance ?? WS6_PCG_ABSOLUTE_TOLERANCE;
 	const guard = options.residualGuard ?? WS6_PCG_RESIDUAL_GUARD;
-	const maxIterations =
-		options.maxIterations ?? Math.max(100, Math.min(2000, 4 * Math.max(1, n)));
+	const maxIterations = options.maxIterations ?? Math.max(100, Math.min(2000, 4 * Math.max(1, n)));
 	const zero = new Float64Array(n);
 	if (!Number.isInteger(n) || n < 1)
 		return {
@@ -223,7 +222,13 @@ function solveComponentPcgInternal(
 			rhsScale: 0,
 			reason: 'invalid-component',
 		};
-	if (!(relTol > 0) || !(absTol > 0) || !(guard > 0) || !Number.isInteger(maxIterations) || maxIterations < 1)
+	if (
+		!(relTol > 0) ||
+		!(absTol > 0) ||
+		!(guard > 0) ||
+		!Number.isInteger(maxIterations) ||
+		maxIterations < 1
+	)
 		return {
 			ok: false,
 			values: zero,
@@ -546,8 +551,7 @@ async function solveComponentPcgCooperativeInternal(
 	const relTol = options.relativeTolerance ?? WS6_PCG_RELATIVE_TOLERANCE;
 	const absTol = options.absoluteTolerance ?? WS6_PCG_ABSOLUTE_TOLERANCE;
 	const guard = options.residualGuard ?? WS6_PCG_RESIDUAL_GUARD;
-	const maxIterations =
-		options.maxIterations ?? Math.max(100, Math.min(2000, 4 * Math.max(1, n)));
+	const maxIterations = options.maxIterations ?? Math.max(100, Math.min(2000, 4 * Math.max(1, n)));
 	const zero = new Float64Array(n);
 	const fail = (reason: string, iterations = 0): Ws6PcgResult => ({
 		ok: false,
@@ -559,7 +563,13 @@ async function solveComponentPcgCooperativeInternal(
 		reason,
 	});
 	if (!Number.isInteger(n) || n < 1) return fail('invalid-component');
-	if (!(relTol > 0) || !(absTol > 0) || !(guard > 0) || !Number.isInteger(maxIterations) || maxIterations < 1)
+	if (
+		!(relTol > 0) ||
+		!(absTol > 0) ||
+		!(guard > 0) ||
+		!Number.isInteger(maxIterations) ||
+		maxIterations < 1
+	)
 		return fail('invalid-solver-options');
 	for (let i = 0; i < n; i++) {
 		if (!(Number.isFinite(area[i]!) && area[i]! > 0)) return fail('invalid-component-area');
@@ -594,7 +604,14 @@ async function solveComponentPcgCooperativeInternal(
 			}
 		}
 		ws.x.fill(0);
-		return { ok: true, values: zero, iterations: 0, residualInf: 0, relativeResidualInf: 0, rhsScale: 0 };
+		return {
+			ok: true,
+			values: zero,
+			iterations: 0,
+			residualInf: 0,
+			relativeResidualInf: 0,
+			rhsScale: 0,
+		};
 	}
 	for (let i = 0; i < n; i++) ws.b[i] = ws.b[i]! / rhsMax;
 	const target = Math.max(absTol, relTol);
@@ -755,8 +772,7 @@ async function solveComponentPcgCooperativeInternal(
 			residualInf: explicit * rhsMax,
 			relativeResidualInf: explicit,
 			rhsScale: rhsMax,
-			reason:
-				breakdownReason ?? (iterations >= maxIterations ? 'iteration-cap' : 'not-converged'),
+			reason: breakdownReason ?? (iterations >= maxIterations ? 'iteration-cap' : 'not-converged'),
 		};
 	}
 	return finish(iterations);
@@ -961,10 +977,7 @@ export type Ws6NeumannOperator = {
 		input: Ws6LaneExtensiveInput,
 		options?: Ws6ApplyOptions,
 	): Ws6LaneReconstructionResult;
-	solveScopes(
-		input: Ws6ScopeSolveInput,
-		options?: Ws6ApplyOptions,
-	): Ws6ScopeSolveResult;
+	solveScopes(input: Ws6ScopeSolveInput, options?: Ws6ApplyOptions): Ws6ScopeSolveResult;
 };
 
 export type Ws6LaneExtensiveInput = {
@@ -1048,7 +1061,9 @@ type ValidatedSubface = {
 function validateAndNormalizeSubfaces(
 	subfaces: readonly Ws6NeumannSubface[],
 	indexById: ReadonlyMap<string, number>,
-): { ok: true; subfaces: readonly ValidatedSubface[] } | { ok: false; reason: string; message: string } {
+):
+	| { ok: true; subfaces: readonly ValidatedSubface[] }
+	| { ok: false; reason: string; message: string } {
 	const out: ValidatedSubface[] = [];
 	for (const face of subfaces) {
 		const ia = indexById.get(face.cellA);
@@ -1092,9 +1107,7 @@ function validateAndNormalizeSubfaces(
 	return { ok: true, subfaces: out };
 }
 
-export function createWs6NeumannOperator(
-	input: Ws6NeumannOperatorInput,
-): Ws6NeumannOperatorResult {
+export function createWs6NeumannOperator(input: Ws6NeumannOperatorInput): Ws6NeumannOperatorResult {
 	if (!Array.isArray(input.cells) || input.cells.length === 0)
 		return failureResult('empty-topology', 'WS6 operator requires at least one measured leaf.');
 	if (!Array.isArray(input.subfaces))
@@ -1108,7 +1121,10 @@ export function createWs6NeumannOperator(
 		if (indexById.has(cell.cellId))
 			return failureResult('duplicate-cell', `Duplicate WS6 cell ${cell.cellId}.`);
 		if (!(Number.isFinite(cell.areaM2) && cell.areaM2 > 0))
-			return failureResult('invalid-area', `WS6 cell ${cell.cellId} area must be finite and positive.`);
+			return failureResult(
+				'invalid-area',
+				`WS6 cell ${cell.cellId} area must be finite and positive.`,
+			);
 		if (!(Number.isFinite(cell.nominalSideM) && cell.nominalSideM > 0))
 			return failureResult(
 				'invalid-nominal-side',
@@ -1150,8 +1166,7 @@ export function createWs6NeumannOperator(
 		...(input.barrierRevision !== undefined ? { barrierRevision: input.barrierRevision } : {}),
 	};
 	const bandwidth: Ws6BandwidthResult = computeWs6BandwidthRadii(bandwidthInput);
-	if (bandwidth.ok === false)
-		return failureResult(bandwidth.reason, bandwidth.message);
+	if (bandwidth.ok === false) return failureResult(bandwidth.reason, bandwidth.message);
 	const radii = new Float64Array(sorted.length);
 	for (let i = 0; i < sorted.length; i++) {
 		const radius = bandwidth.radiiByCell[sorted[i]!.cellId]!;
@@ -1170,8 +1185,7 @@ export function createWs6NeumannOperator(
 		const key = `${lo}:${hi}`;
 		const rA = radii[lo]!;
 		const rB = radii[hi]!;
-		const conductance =
-			((rA * rA + rB * rB) / 16) * (face.lengthM / (face.dA + face.dB));
+		const conductance = ((rA * rA + rB * rB) / 16) * (face.lengthM / (face.dA + face.dB));
 		if (!(Number.isFinite(conductance) && conductance > 0))
 			return failureResult(
 				'nonpositive-permeable-weight',
@@ -1226,9 +1240,7 @@ export function createWs6NeumannOperator(
 		list.push(i);
 		groups.set(root, list);
 	}
-	const groupKeys = [...groups.keys()].sort(
-		(a, b) => groups.get(a)![0]! - groups.get(b)![0]!,
-	);
+	const groupKeys = [...groups.keys()].sort((a, b) => groups.get(a)![0]! - groups.get(b)![0]!);
 	const componentByIndex = new Int32Array(sorted.length);
 	const components: OperatorComponent[] = [];
 	for (let ci = 0; ci < groupKeys.length; ci++) {
@@ -1253,7 +1265,12 @@ export function createWs6NeumannOperator(
 			diag[edge.a] = diag[edge.a]! + half;
 			diag[edge.b] = diag[edge.b]! + half;
 		}
-		const pcg: Ws6PcgComponent = Object.freeze({ n, area, diagonal: diag, edges: Object.freeze(edges) });
+		const pcg: Ws6PcgComponent = Object.freeze({
+			n,
+			area,
+			diagonal: diag,
+			edges: Object.freeze(edges),
+		});
 		components.push({ globalIndices, pcg });
 	}
 	const areas = new Float64Array(sorted.length);
@@ -1355,8 +1372,7 @@ export function createWs6NeumannOperator(
 				componentMinValues: freezeContract(new Array<number>(components.length).fill(0)),
 				componentMassDrifts: freezeContract(new Array<number>(components.length).fill(0)),
 			});
-		if (!Array.isArray(vector) && !ArrayBuffer.isView(vector))
-			return fail('invalid-input');
+		if (!Array.isArray(vector) && !ArrayBuffer.isView(vector)) return fail('invalid-input');
 		if (vector.length !== n) return fail('dimension-mismatch');
 		for (let i = 0; i < n; i++) {
 			if (!Number.isFinite(vector[i]!)) return fail('nonfinite-input');
@@ -1431,9 +1447,7 @@ export function createWs6NeumannOperator(
 					guess,
 					{
 						maxIterations,
-						...(tighten
-							? { relativeTolerance: 1e-14, absoluteTolerance: 1e-16 }
-							: {}),
+						...(tighten ? { relativeTolerance: 1e-14, absoluteTolerance: 1e-16 } : {}),
 					},
 					runtime.workspace,
 				);
@@ -1567,10 +1581,7 @@ export function createWs6NeumannOperator(
 						values: zeroValues,
 						reason: 'negative-physical-total',
 						iterations: iterations + retry.iterations,
-						maxRelativeResidualInf: Math.max(
-							maxRelativeResidualInf,
-							retry.maxRelativeResidualInf,
-						),
+						maxRelativeResidualInf: Math.max(maxRelativeResidualInf, retry.maxRelativeResidualInf),
 						massBefore,
 						massAfter,
 						massDrift,
@@ -1632,7 +1643,8 @@ export function createWs6NeumannOperator(
 		const n = sorted.length;
 		if ((!Array.isArray(vector) && !ArrayBuffer.isView(vector)) || vector.length !== n)
 			return applyCore(vector as readonly number[], nonnegativeOption);
-		for (let i = 0; i < n; i++) if (!Number.isFinite(vector[i]!)) return applyCore(vector, nonnegativeOption);
+		for (let i = 0; i < n; i++)
+			if (!Number.isFinite(vector[i]!)) return applyCore(vector, nonnegativeOption);
 		const inferredNonnegative = vector.every((value) => value >= 0);
 		const nonnegativeInput = nonnegativeOption ?? inferredNonnegative;
 		if (nonnegativeInput && !inferredNonnegative) return applyCore(vector, nonnegativeOption);
@@ -1835,11 +1847,13 @@ export function createWs6NeumannOperator(
 				nonnegativeInput: lane.nonnegative ?? true,
 				nonnegativeReSolved: false,
 			});
-		if (typeof lane.laneId !== 'string' || lane.laneId.length === 0)
-			return fail('invalid-lane');
+		if (typeof lane.laneId !== 'string' || lane.laneId.length === 0) return fail('invalid-lane');
 		if (!Number.isSafeInteger(lane.committedRoots) || lane.committedRoots <= 0)
 			return fail('missing-required-stratum-roots');
-		if ((!Array.isArray(lane.extensiveSums) && !ArrayBuffer.isView(lane.extensiveSums)) || lane.extensiveSums.length !== n)
+		if (
+			(!Array.isArray(lane.extensiveSums) && !ArrayBuffer.isView(lane.extensiveSums)) ||
+			lane.extensiveSums.length !== n
+		)
 			return fail('dimension-mismatch');
 		for (let i = 0; i < n; i++) {
 			if (!Number.isFinite(lane.extensiveSums[i]!)) return fail('nonfinite-extensive-sum');
@@ -1894,8 +1908,7 @@ export function createWs6NeumannOperator(
 		let failure: string | undefined;
 		for (const scope of [...input.scopes].sort(
 			(a, b) =>
-				compareCodeUnits(a.sourceId, b.sourceId) ||
-				compareCodeUnits(a.replicateId, b.replicateId),
+				compareCodeUnits(a.sourceId, b.sourceId) || compareCodeUnits(a.replicateId, b.replicateId),
 		)) {
 			const scopeKey = `${scope.sourceId}\u0000${scope.replicateId}`;
 			if (seenScopes.has(scopeKey)) {
@@ -1956,7 +1969,9 @@ export function createWs6NeumannOperator(
 }
 
 export function isRegisteredWs6NeumannOperator(value: unknown): value is Ws6NeumannOperator {
-	return typeof value === 'object' && value !== null && WS6_OPERATORS.has(value as Ws6NeumannOperator);
+	return (
+		typeof value === 'object' && value !== null && WS6_OPERATORS.has(value as Ws6NeumannOperator)
+	);
 }
 
 function fragmentCentroidDistance(
@@ -1971,8 +1986,7 @@ function fragmentCentroidDistance(
 	const dy = y2 - y1;
 	const len2 = dx * dx + dy * dy;
 	const len = Math.sqrt(len2);
-	if (!(Number.isFinite(len) && len > 0))
-		return { distanceM: Number.NaN, skew: true };
+	if (!(Number.isFinite(len) && len > 0)) return { distanceM: Number.NaN, skew: true };
 	const t = ((u - x1) * dx + (v - y1) * dy) / len2;
 	let distanceChart: number;
 	let skew = false;
@@ -2001,12 +2015,18 @@ export function createWs6NeumannOperatorFromMesh(
 	input: Ws6MeshOperatorInput,
 ): Ws6NeumannOperatorResult {
 	if (!isRegisteredReceiverMesh(input.mesh))
-		return failureResult('unregistered-receiver-mesh', 'WS6 operator requires a registered ReceiverMesh.');
+		return failureResult(
+			'unregistered-receiver-mesh',
+			'WS6 operator requires a registered ReceiverMesh.',
+		);
 	const leaves = input.mesh.cells
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
 	if (leaves.length === 0)
-		return failureResult('empty-mesh', 'WS6 operator requires at least one supported receiver leaf.');
+		return failureResult(
+			'empty-mesh',
+			'WS6 operator requires at least one supported receiver leaf.',
+		);
 	const leafById = new Map(leaves.map((cell) => [cell.cellId, cell]));
 	const cells: Ws6NeumannCell[] = [];
 	for (const cell of leaves) {
@@ -2063,7 +2083,9 @@ export function createWs6NeumannOperatorFromMesh(
 		...(input.metricRevision !== undefined ? { metricRevision: input.metricRevision } : {}),
 		...(input.barrierRevision !== undefined ? { barrierRevision: input.barrierRevision } : {}),
 		...(input.laneOrdering !== undefined ? { laneOrdering: input.laneOrdering } : {}),
-		...(input.arithmeticVersion !== undefined ? { arithmeticVersion: input.arithmeticVersion } : {}),
+		...(input.arithmeticVersion !== undefined
+			? { arithmeticVersion: input.arithmeticVersion }
+			: {}),
 	});
 	if (!result.ok) return result;
 	if (skewFaceCount > 0) {
@@ -2100,7 +2122,9 @@ export function buildWs6FiniteVolumeTopologyGraph(
 }
 
 /** Face summary list for qualification serialization (not an operator input). */
-export function summarizeWs6OperatorFaces(operator: Ws6NeumannOperator): readonly Ws6OperatorFace[] {
+export function summarizeWs6OperatorFaces(
+	operator: Ws6NeumannOperator,
+): readonly Ws6OperatorFace[] {
 	return operator.faces;
 }
 
@@ -2182,7 +2206,9 @@ export function summarizeWs6ReplicateFunctionals(
 	for (let r = 0; r < R; r++)
 		for (let j = 0; j < p; j++) mean[j] = mean[j]! + input.replicateValues[r]![j]!;
 	for (let j = 0; j < p; j++) mean[j] = (mean[j]! / R) * gain;
-	const sampleCovariance: number[][] = Array.from({ length: p }, () => new Array<number>(p).fill(0));
+	const sampleCovariance: number[][] = Array.from({ length: p }, () =>
+		new Array<number>(p).fill(0),
+	);
 	// Compute centered values in base units before applying gain once.
 	const baseMean = new Array<number>(p).fill(0);
 	for (let r = 0; r < R; r++)
@@ -2200,8 +2226,7 @@ export function summarizeWs6ReplicateFunctionals(
 	}
 	for (let j = 0; j < p; j++) {
 		for (let k = 0; k < p; k++) {
-			sampleCovariance[j]![k] =
-				(sampleCovariance[j]![k]! / (R - 1)) * gain * gain;
+			sampleCovariance[j]![k] = (sampleCovariance[j]![k]! / (R - 1)) * gain * gain;
 			if (!Number.isFinite(sampleCovariance[j]![k]!))
 				return freezeContract({
 					ok: false as const,
@@ -2412,7 +2437,9 @@ export type Ws6FunctionalProjection = {
 export function projectWs6RetainedField(input: {
 	readonly valuesByCell: Readonly<Record<string, number>>;
 	readonly functionals: readonly Ws6FunctionalProjection[];
-}): { readonly ok: true; readonly values: Readonly<Record<string, number>> } | { readonly ok: false; readonly reason: string; readonly message: string } {
+}):
+	| { readonly ok: true; readonly values: Readonly<Record<string, number>> }
+	| { readonly ok: false; readonly reason: string; readonly message: string } {
 	const values: Record<string, number> = {};
 	for (const functional of input.functionals) {
 		if (typeof functional.functionalId !== 'string' || functional.functionalId.length === 0)
