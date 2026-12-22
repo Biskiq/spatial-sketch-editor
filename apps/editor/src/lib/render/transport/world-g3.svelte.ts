@@ -104,6 +104,7 @@ export function provideG3Stage(
 						surface: caustic.surface ?? 'stage',
 						...(rendererState?.opticalCapacity ? { capacity: rendererState.opticalCapacity } : {}),
 						read: caustic.read,
+						...(caustic.updating ? { updating: caustic.updating } : {}),
 					},
 				}
 			: {}),

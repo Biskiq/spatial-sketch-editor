@@ -41,6 +41,7 @@ export const PHASES = [
 	{ id: 'journey-weatherFog', effect: 'action', requires: ['load'] },
 	{ id: 'baseline-telemetry', effect: 'read', requires: ['load'] },
 	{ id: 'interaction-burst', effect: 'action', requires: ['load'] },
+	{ id: 'matte-court', effect: 'action', requires: ['load'] },
 	{ id: 'matte-receiver', effect: 'action', requires: ['load'] },
 ];
 
@@ -562,50 +563,57 @@ const fullSceneG4Qualification = {
 	},
 };
 
+/** The per-pixel gates of a view that holds only matte receivers. */
+function matteViewGates(gate, view) {
+	const matte = () => need(view(), 'matte view phase did not run');
+	const g3 = () => need(matte().g3, 'matte Stage G3 readback was not collected');
+	gate('stage.published', () => {
+		const outcome = matte().outcome;
+		return [
+			outcome.settled === true && outcome.state?.lastStatus === 'published',
+			`matte-view G4 job settles published (settled=${outcome.settled}, status=${outcome.state?.lastStatus}, reason=${outcome.state?.lastReason})`,
+		];
+	});
+	gate('stage.cell-size', () => {
+		const caustic = need(matte().snapshot?.caustic, 'matte Stage caustic state absent');
+		const report = need(caustic.lastReport, 'matte Stage caustic report absent');
+		// A coarser base is resolved only if refinement ran and got every cell it asked for.
+		const refined =
+			(report.labels ?? []).includes('ws6-adaptive-replayed') &&
+			!need(caustic.ws6Progress?.reason, 'matte progress reasons absent').includes('partition-cell-limit');
+		return [
+			report.cellSizeM === 0.125 || refined,
+			`matte-view G4 cells are 0.125 m, or refined from ${report.cellSizeM} m without reaching the cell limit (refined=${refined})`,
+		];
+	});
+	gate('stage.g3.final-current-finite', () => [
+		g3().final === true && g3().epochCurrent === true && g3().finite === true,
+		`matte Stage G3 pass is final, current and finite (final=${g3().final}, epochCurrent=${g3().epochCurrent}, finite=${g3().finite})`,
+	]);
+	gate('stage.g3.zero-unresolved', () => [
+		g3().unresolved === 0,
+		`matte Stage G3 pass leaves zero unresolved pixels (${g3().unresolved})`,
+	]);
+	g4ProductGates(gate, 'stage.g4', 'matte-view', () => g3().g4 ?? null, true);
+}
+
 /**
  * WS6 · standalone qualification of the adaptive retained-Q field on the
- * production WebGPU path. The view holds only the exhibition's matte Artwork,
- * whose Lambert materials the Q path owns, so it needs nothing from WS8. It
- * does not stand in for the two transferred full-scene witnesses: it says
- * nothing about light on glossy receivers.
+ * production WebGPU path. In the matte court every diffuse surface is Lambert,
+ * so every path from the view stays with the Q field and needs nothing from
+ * WS8. It does not stand in for the transferred exhibition witnesses: it says
+ * nothing about light on, or arriving by way of, glossy receivers.
  */
 const matteReceiverQualification = {
 	id: 'ws6.matte-receiver-qualification',
 	owner: 'WS6',
 	lane: 'ws6',
 	context: 'independent',
-	phases: ['matte-receiver'],
+	phases: ['matte-court'],
 	evaluate(o, gate) {
-		const matte = () => need(o.row?.matteReceiver, 'matte receiver phase did not run');
-		const g3 = () => need(matte().g3, 'matte Stage G3 readback was not collected');
-		gate('stage.published', () => {
-			const outcome = matte().outcome;
-			return [
-				outcome.settled === true && outcome.state?.lastStatus === 'published',
-				`matte-view G4 job settles published (settled=${outcome.settled}, status=${outcome.state?.lastStatus}, reason=${outcome.state?.lastReason})`,
-			];
-		});
-		gate('stage.cell-size', () => {
-			const caustic = need(matte().snapshot?.caustic, 'matte Stage caustic state absent');
-			const report = need(caustic.lastReport, 'matte Stage caustic report absent');
-			// A coarser base is resolved only if refinement ran and got every cell it asked for.
-			const refined =
-				(report.labels ?? []).includes('ws6-adaptive-replayed') &&
-				!need(caustic.ws6Progress?.reason, 'matte progress reasons absent').includes('partition-cell-limit');
-			return [
-				report.cellSizeM === 0.125 || refined,
-				`matte-view G4 cells are 0.125 m, or refined from ${report.cellSizeM} m without reaching the cell limit (refined=${refined})`,
-			];
-		});
-		gate('stage.g3.final-current-finite', () => [
-			g3().final === true && g3().epochCurrent === true && g3().finite === true,
-			`matte Stage G3 pass is final, current and finite (final=${g3().final}, epochCurrent=${g3().epochCurrent}, finite=${g3().finite})`,
-		]);
-		gate('stage.g3.zero-unresolved', () => [
-			g3().unresolved === 0,
-			`matte Stage G3 pass leaves zero unresolved pixels (${g3().unresolved})`,
-		]);
-		g4ProductGates(gate, 'stage.g4', 'matte-view', () => g3().g4 ?? null, true);
+		const court = () => o.row?.matteCourt;
+		const g3 = () => need(court()?.g3, 'matte Stage G3 readback was not collected');
+		matteViewGates(gate, court);
 		gate('stage.g4.explicitU-zero', () => {
 			const channel = need(g3().g4?.channels?.explicitU, 'matte-view explicit-U channel absent');
 			return [
@@ -613,6 +621,24 @@ const matteReceiverQualification = {
 				`matte-view light comes only from the retained-Q field (explicitU non-zero pixels ${channel.nonzero})`,
 			];
 		});
+	},
+};
+
+/**
+ * The same gates on the exhibition's own matte Artwork. Its light also arrives
+ * from glossy walls and floors, whose caustic reflection only the explicit-U
+ * store holds, so without WS8 the walk truthfully refuses these pixels. WS8 owns
+ * it as a merge-blocking obligation with the full-scene witnesses.
+ */
+const exhibitionArtworkQualification = {
+	id: 'ws6.exhibition-artwork-qualification',
+	owner: 'WS8',
+	lane: 'integrated',
+	context: 'independent',
+	capabilities: ['ws6-correct', 'ws8-explicit-u'],
+	phases: ['matte-receiver'],
+	evaluate(o, gate) {
+		matteViewGates(gate, () => o.row?.matteReceiver);
 	},
 };
 
@@ -1216,6 +1242,7 @@ export const WITNESSES = [
 	telemetry,
 	interaction,
 	matteReceiverQualification,
+	exhibitionArtworkQualification,
 	lifecycle,
 	runHealth,
 ];

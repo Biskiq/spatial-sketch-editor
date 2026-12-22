@@ -21,6 +21,12 @@
  * caustic admission path can be exercised against the dielectric-withheld
  * baseline. `localHour` produces a second accepted source for the real
  * epoch-change journey.
+ *
+ * The `matteCourt` variant is an open court whose every diffuse surface is
+ * Lambert: one floor-covering Artwork under two polished metals and a clear
+ * glass orb. No path from its view reaches a surface that needs the explicit-U
+ * store, so the retained-Q field can be qualified there on its own. In the full
+ * exhibition light also reaches the Artwork by way of glossy walls and floors.
  */
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
@@ -501,7 +507,7 @@ function exhibitionFloorFinishes(layout: LayoutDocument) {
 	return surfaces;
 }
 
-export type ExhibitionVariant = 'full' | 'noDielectric' | 'ws2';
+export type ExhibitionVariant = 'full' | 'noDielectric' | 'ws2' | 'matteCourt';
 
 /** The exhibition Scene for the admitted materials and selected variant. */
 export function exhibitionScene(
@@ -732,8 +738,61 @@ export function exhibitionScene(
 			: variant === 'noDielectric'
 				? dielectricIds
 				: new Set<string>();
+	const court = variant === 'matteCourt';
 	const visible = entities.filter((entity) => !hidden.has(entity.id) && !(ws2 && entity.kind === 'light'));
-	const ws2Entities = ws2
+	const courtEntities = [
+		{
+			kind: 'artwork' as const,
+			id: ids.matteArtwork,
+			name: 'Court · matte floor study',
+			source: EXHIBITION_ARTWORK.source,
+			// 9 m x 6.75 m: hides the whole 6 m x 6 m slab, whose finish is glossy.
+			widthMeters: 9,
+			frame: { style: 'thin', mat: true, color: 'ivory' } as const,
+			position: [3, 0.04, 3] as Vec3,
+			rotation: [-Math.PI / 2, 0, 0] as Vec3,
+		},
+		{
+			kind: 'primitive' as const,
+			primitive: 'sphere' as const,
+			id: ids.mirrorSphere,
+			name: 'Court · polished mirror sphere',
+			dimensions: { radius: 0.38 },
+			position: [3.4, 0.5, 2.4] as Vec3,
+			rotation: rotate(0),
+			materialId: 'metal-stainless-satin' as const,
+			materialInstanceId: EXHIBITION_IDS.materials.mirror,
+			castShadow: true,
+			receiveShadow: true,
+		},
+		{
+			kind: 'primitive' as const,
+			primitive: 'box' as const,
+			id: ids.mirrorPanel,
+			name: 'Court · polished standing mirror',
+			dimensions: { width: 0.05, height: 1.5, depth: 1.0 },
+			position: [1.6, 0.85, 3.2] as Vec3,
+			rotation: rotate(0),
+			materialId: 'metal-stainless-satin' as const,
+			materialInstanceId: EXHIBITION_IDS.materials.mirror,
+			castShadow: true,
+			receiveShadow: true,
+		},
+		{
+			kind: 'primitive' as const,
+			primitive: 'sphere' as const,
+			id: ids.glassOrb,
+			name: 'Court · clear optical glass orb',
+			dimensions: { radius: 0.34 },
+			position: [3.2, 0.46, 3.7] as Vec3,
+			rotation: rotate(0),
+			materialId: 'marble-light' as const,
+			materialInstanceId: EXHIBITION_IDS.materials.opticalClear,
+			castShadow: true,
+			receiveShadow: true,
+		},
+	];
+	const ws2Entities = court ? courtEntities : ws2
 		? [
 				{
 					kind: 'primitive' as const,
@@ -895,6 +954,8 @@ export const EXHIBITION_POSES = {
 	west: { eye: [3.9, 1.55, 7.3] as Vec3, target: [1.7, 1.05, 3.1] as Vec3, fov: 58 },
 	/** The matte Artwork fills the view, so every visible receiver is Lambert. */
 	matte: { eye: [7.5, 0.75, 3.75] as Vec3, target: [7.5, 0.04, 3.35] as Vec3, fov: 32 },
+	/** The matte court: the Artwork, its casters and the light they throw on it. */
+	matteCourt: { eye: [3.6, 2.6, 6.0] as Vec3, target: [2.8, 0.1, 3.1] as Vec3, fov: 40 },
 	/** Compact WS2 room: floor, diffuse walls, bench and polished mirror caster. */
 	ws2: { eye: [3.0, 1.6, 5.35] as Vec3, target: [2.6, 0.75, 2.6] as Vec3, fov: 58 },
 } as const;

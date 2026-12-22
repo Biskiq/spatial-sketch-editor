@@ -643,6 +643,13 @@ export function createCausticController(options: {
 		return null;
 	}
 
+	/** The stage traces its full budget only once no update runs, so it must see this. */
+	function finishRunning(controller: AbortController): void {
+		if (running !== controller) return;
+		running = null;
+		options.invalidate();
+	}
+
 	function startWs6Transaction(
 		nextKey: string,
 		job: CausticJob,
@@ -839,7 +846,7 @@ export function createCausticController(options: {
 					emit('stale-rejected', nextKey, result.status);
 					return;
 				}
-				if (running === controller) running = null;
+				finishRunning(controller);
 				ws6Progress = result.lastProgress ?? ws6Progress;
 				if (result.status === 'settled' || result.status === 'limited') {
 					if (current?.key === nextKey) current.provisional = false;
@@ -887,7 +894,7 @@ export function createCausticController(options: {
 		const requestAllocation = (): void => {
 			const allocate = options.client.causticAllocate;
 			if (!allocate) {
-				if (running === controller) running = null;
+				finishRunning(controller);
 				markProvisionalFor(nextKey);
 				stepDownDegradationInternal();
 				failed++;
@@ -901,13 +908,13 @@ export function createCausticController(options: {
 			void allocate({ ...job, budget: degradedBudget }, nextKey, controller.signal).then(
 				(reply) => {
 					if (disposed || controller.signal.aborted || key !== nextKey) {
-						if (running === controller) running = null;
+						finishRunning(controller);
 						staleRejected++;
 						emit('stale-rejected', nextKey, 'stale');
 						return;
 					}
 					if (!reply) {
-						if (running === controller) running = null;
+						finishRunning(controller);
 						markProvisionalFor(nextKey);
 						cancelled++;
 						lastStatus = 'cancelled';
@@ -918,7 +925,7 @@ export function createCausticController(options: {
 						return;
 					}
 					if (!reply.ok) {
-						if (running === controller) running = null;
+						finishRunning(controller);
 						const outcome = reply.outcome;
 						const reason = 'reason' in outcome ? outcome.reason : null;
 						lastStatus = outcome.status;
@@ -973,7 +980,7 @@ export function createCausticController(options: {
 						invalid = `ws6-allocation-invalid-reply:${error instanceof Error ? error.message : String(error)}`;
 					}
 					if (invalid) {
-						if (running === controller) running = null;
+						finishRunning(controller);
 						markProvisionalFor(nextKey);
 						stepDownDegradationInternal();
 						failed++;
@@ -987,7 +994,7 @@ export function createCausticController(options: {
 					try {
 						beginTransaction(reply.plan, reply.allocation);
 					} catch (error) {
-						if (running === controller) running = null;
+						finishRunning(controller);
 						markProvisionalFor(nextKey);
 						stepDownDegradationInternal();
 						failed++;
@@ -1000,7 +1007,7 @@ export function createCausticController(options: {
 					}
 				},
 				() => {
-					if (running === controller) running = null;
+					finishRunning(controller);
 					if (disposed || controller.signal.aborted || key !== nextKey) {
 						staleRejected++;
 						emit('stale-rejected', nextKey, 'rejected');
@@ -1025,7 +1032,7 @@ export function createCausticController(options: {
 			.then(
 				(outcome) => {
 					if (disposed || controller.signal.aborted || key !== nextKey) {
-						if (running === controller) running = null;
+						finishRunning(controller);
 						staleRejected++;
 						emit('stale-rejected', nextKey, 'stale');
 						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
@@ -1078,7 +1085,7 @@ export function createCausticController(options: {
 						requestAllocation();
 						return;
 					}
-					if (running === controller) running = null;
+					finishRunning(controller);
 					if (outcome.status === 'absent') {
 						absent++;
 						outcomeKey = nextKey;
@@ -1112,7 +1119,7 @@ export function createCausticController(options: {
 					}
 				},
 				() => {
-					if (running === controller) running = null;
+					finishRunning(controller);
 					if (disposed || controller.signal.aborted || key !== nextKey) {
 						staleRejected++;
 						emit('stale-rejected', nextKey, 'rejected');
@@ -1176,7 +1183,7 @@ export function createCausticController(options: {
 			void options.client.caustic(stageJob, nextKey, controller.signal, { purpose }).then(
 				(outcome) => {
 					if (disposed || controller.signal.aborted || key !== nextKey) {
-						if (running === controller) running = null;
+						finishRunning(controller);
 						staleRejected++;
 						emit('stale-rejected', nextKey, 'stale');
 						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
@@ -1239,7 +1246,7 @@ export function createCausticController(options: {
 						}
 						return;
 					}
-					if (running === controller) running = null;
+					finishRunning(controller);
 					if (outcome.status === 'absent') {
 						absent++;
 						outcomeKey = nextKey;
@@ -1274,7 +1281,7 @@ export function createCausticController(options: {
 					}
 				},
 				() => {
-					if (running === controller) running = null;
+					finishRunning(controller);
 					if (disposed || controller.signal.aborted || key !== nextKey) {
 						staleRejected++;
 						emit('stale-rejected', nextKey, 'rejected');
@@ -1539,6 +1546,8 @@ export function createCausticController(options: {
 			// no verified product is available for this key yet, so presentation fails closed.
 			return null;
 		},
+		/** True while an update is in flight: the current product will be replaced. */
+		updating: (): boolean => running !== null,
 		stats(): CausticControllerStats {
 			// A11 cold start: before the first report arrives, a scene that actually
 			// holds a dielectric caster is pending, so the labelled raster-only

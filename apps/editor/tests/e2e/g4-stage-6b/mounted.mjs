@@ -1847,19 +1847,19 @@ try {
 				};
 			});
 
-			await phase('matte-receiver', async () => {
-				// Loads its own full-scene source and view, so it does not depend on
-				// which journeys ran before it.
+			// Each matte view loads its own source, so it does not depend on which
+			// journeys ran before it.
+			const collectMatteView = async (pose, loadOptions) => {
 				const startsBefore = await page.evaluate(
 					() => window.g4Control.readState().stage?.caustic?.starts ?? 0,
 				);
-				const viewChangedAt = await page.evaluate(async () => {
+				const viewChangedAt = await page.evaluate(async ({ pose, loadOptions }) => {
 					const at = performance.now();
-					window.g4Exhibition.setNamedPose('matte');
-					await window.g4Exhibition.load({ revisionId: 'g4-stage-6b-matte' });
-					await window.g4Control.syncPose('matte');
+					window.g4Exhibition.setNamedPose(pose);
+					await window.g4Exhibition.load(loadOptions);
+					await window.g4Control.syncPose(pose);
 					return at;
-				});
+				}, { pose, loadOptions });
 				// An unchanged transport key reuses the current product without a new start.
 				const start = await waitCausticStart(page, startsBefore);
 				const minStarts = start.started ? startsBefore + 1 : Math.max(1, startsBefore);
@@ -1874,8 +1874,8 @@ try {
 					timeoutMs: SETTLE_MS,
 					requireG4: outcome.state?.lastStatus === 'published',
 				});
-				const matte = await collect(page, backend, 'matte');
-				row.matteReceiver = {
+				const matte = await collect(page, backend, pose);
+				return {
 					start,
 					outcome,
 					settle: { settled: settled.settled, timedOut: settled.timedOut, elapsedMs: settled.elapsedMs },
@@ -1884,6 +1884,15 @@ try {
 					linear: linearSummary(matte.report.linear.stage),
 					images: matte.images.map((image) => image.fileName),
 				};
+			};
+			await phase('matte-court', async () => {
+				row.matteCourt = await collectMatteView('matteCourt', {
+					variant: 'matteCourt',
+					revisionId: 'g4-stage-6b-matte-court',
+				});
+			});
+			await phase('matte-receiver', async () => {
+				row.matteReceiver = await collectMatteView('matte', { revisionId: 'g4-stage-6b-matte' });
 			});
 
 			// Run diagnostics: recorded whatever was planned.
