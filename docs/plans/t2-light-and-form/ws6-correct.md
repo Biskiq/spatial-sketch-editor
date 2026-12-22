@@ -285,10 +285,12 @@ A broken physical law, an invalid solver, an unresolved root or an inadmissible 
 withheld and is never rescued by widening a target. All eligible terminal realizations,
 `limited` ones included, count in an audit.
 
-**Scheduling while light arrives.** During a caustic update the ordinary world light traces a
-short schedule of 1 then 4 passes and is marked not final. The full schedule of 1, 4, 16 and 64
-runs once when the update ends. Before this change the full schedule ran between caustic slices
-and most of it was discarded.
+**Scheduling while light arrives.** The ordinary world light is not traced during a caustic update. It
+runs once, on its full schedule of 1, 4, 16 and 64 passes, when the update ends. A trace holds the
+shared worker for whole passes, and each milestone replaces the light its tile composes. A short
+preview of 1 then 4 passes was tried first: it held back the first milestone of the metal
+exhibition by about 41 s. First light and each milestone stay visible through the navigation
+light.
 
 **Published total.** The combined light is the sum of the published ordinary, retained and
 explicit-U parts, computed after averaging. It is not accumulated on its own, because large

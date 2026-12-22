@@ -9,7 +9,7 @@ import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-
 import type { DiffuseSources } from '$lib/render/diffuse/types';
 import type { Epoch } from '$lib/render/optics/types';
 import { createTraceHost, type TraceJob, type TraceOutcome } from '$lib/render/transport/host';
-import { createG3Stage, INTERIM_PASSES, REST_MS, type TraceClient } from '$lib/render/transport/stage';
+import { createG3Stage, REST_MS, type TraceClient } from '$lib/render/transport/stage';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 import { uniformSky } from '../diffuse/fixtures';
 import { glass, world } from './fixtures';
@@ -200,30 +200,22 @@ describe('G3 stage lifetime', () => {
 		expect(h.stage.overlay.parent).toBe(h.world);
 	});
 
-	it('traces a short preview while a caustic update runs, then the full budget once', async () => {
+	it('leaves the worker to a running caustic update, then traces once', async () => {
 		const h = harness();
-		h.setUpdating(true);
 		await h.settle();
 		expect(h.jobs).toHaveLength(1);
-		expect(h.jobs[0]!.job.passes).toEqual(INTERIM_PASSES);
-		h.jobs[0]!.resolve(h.pass(h.jobs[0]!.job));
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(h.stage.stats().shown).toBe(true);
-		expect(h.stage.stats().last?.final).toBe(false);
-		expect(h.stage.stats().finals).toBe(0);
+		h.setUpdating(true);
 		await h.settle();
+		expect(h.jobs[0]!.signal?.aborted).toBe(true);
 		expect(h.jobs).toHaveLength(1);
 
 		h.setUpdating(false);
 		await h.settle();
 		expect(h.jobs).toHaveLength(2);
-		expect(h.jobs[1]!.job.passes).toBeUndefined();
-		// The preview stays up until the full trace replaces it.
-		expect(h.stage.stats().shown).toBe(true);
 		h.jobs[1]!.resolve(h.pass(h.jobs[1]!.job));
 		await Promise.resolve();
 		await Promise.resolve();
+		expect(h.stage.stats().shown).toBe(true);
 		expect(h.stage.stats().last?.final).toBe(true);
 		await h.settle();
 		expect(h.jobs).toHaveLength(2);

@@ -53,6 +53,8 @@ const backendsArg = args.find((a) => a.startsWith('--backends='));
 const BACKENDS = (backendsArg?.split('=')[1] ?? 'webgpu').split(',').filter(Boolean);
 const cancelTrialsArg = args.find((a) => a.startsWith('--cancel-trials='));
 const CANCEL_TRIALS = Math.max(3, Number(cancelTrialsArg?.split('=')[1] ?? 10));
+/** Cancels and active-update orbits are spread over this span, so they reach every stage of a job. */
+const UPDATE_SPAN_MS = Number(process.env.G4_6B_UPDATE_SPAN_MS ?? 28_000);
 const TRACE_SETTLE = !args.includes('--no-trace');
 const SETTLE_MS = Math.max(30_000, Number(process.env.G4_6B_SETTLE_MS ?? 180_000));
 
@@ -95,16 +97,58 @@ async function waitCanvasReady(page, timeoutMs = 120_000) {
  * Main-thread capacity residency is NOT consulted (that was the earlier bug:
  * `job-scratch` lives on the worker's capacity, not the main thread's).
  */
-async function measureRealCancellation(page, sampleIdx) {
-	return page.evaluate(async (idx) => {
-		window.g4Exhibition.swapPrepared((idx * 2) % 3);
-		return window.g4Ws5Cancellation((idx * 2 + 1) % 3, {
-			armTimeoutMs: 15_000,
-			releaseTimeoutMs: 5_000,
-			pollMs: 1,
-		});
-	}, sampleIdx);
+async function measureRealCancellation(page, sampleIdx, delayMs) {
+	return page.evaluate(
+		async ([idx, delay]) => {
+			window.g4Exhibition.swapPrepared((idx * 2) % 3);
+			await new Promise((resolve) => setTimeout(resolve, delay));
+			const caustic = window.g4Control.readState()?.stage?.caustic;
+			const result = await window.g4Ws5Cancellation((idx * 2 + 1) % 3, {
+				armTimeoutMs: 15_000,
+				releaseTimeoutMs: 5_000,
+				pollMs: 1,
+			});
+			return {
+				...result,
+				editToCancelMs: delay,
+				progress: caustic?.ws6Progress ?? null,
+				milestones: caustic?.ws6Milestones ?? null,
+			};
+		},
+		[sampleIdx, delayMs],
+	);
 }
+
+/**
+ * Orbit frame intervals while an edit's lighting update runs. Each trial makes one prepared
+ * edit, waits, then orbits three times; the paired arm makes the same edit with G4 off.
+ */
+async function runActiveTrial(page, g4On, pair, delayMs) {
+	const result = await page.evaluate(
+		async ([on, index, delay]) => {
+			const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+			const running = () => window.g4Control.readState()?.stage?.caustic?.running === true;
+			// The switch stops new updates, not a running one: let the last trial's update end.
+			const deadline = performance.now() + 180_000;
+			while (running() && performance.now() < deadline) await pause(100);
+			window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(on);
+			window.g4Exhibition.swapPrepared(index % 3);
+			await pause(delay);
+			const runningBefore = running();
+			const p95 = [];
+			for (let i = 0; i < 3; i++) {
+				const burst = await window.g4Control.burst({ frames: 120, yaw: 0.35 });
+				p95.push(burst?.intervals?.p95 ?? null);
+				await pause(300);
+			}
+			return { runningBefore, runningAfter: running(), p95 };
+		},
+		[g4On, pair, delayMs],
+	);
+	return { pair: pair + 1, g4On, editToOrbitMs: delayMs, ...result };
+}
+
+const mean = (values) => values.reduce((total, value) => total + value, 0) / values.length;
 
 /** Worker-thread GC intervals (trace µs) from a Chrome trace, plus the user-timing anchor. */
 function parseTrace(traceBuffer, anchorName) {
@@ -390,12 +434,31 @@ async function runBackend(baseUrl, backend) {
 			);
 		}
 
+		await page.evaluate(() => window.g4Exhibition.prepareSwaps([10.5, 11.5, 12.5]));
+		console.log(`  [${backend}] running ${PAIRS} pairs while an update is active...`);
+		const activeTrials = [];
+		for (let pair = 0; pair < PAIRS; pair++) {
+			const delayMs = Math.round(1_000 + (pair * UPDATE_SPAN_MS) / PAIRS);
+			for (const g4On of pair % 2 === 0 ? [true, false] : [false, true])
+				activeTrials.push(await runActiveTrial(page, g4On, pair, delayMs));
+		}
+		await page.evaluate(() =>
+			window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(true),
+		);
+		const activeArm = (g4On) =>
+			activeTrials
+				.filter((trial) => trial.g4On === g4On)
+				.sort((a, b) => a.pair - b.pair)
+				.map((trial) => mean(trial.p95));
+		const activeOn = activeArm(true);
+		const activeOff = activeArm(false);
+		const activeRelCI = pairedBootstrapCI(activeOn.map((on, i) => (on - activeOff[i]) / activeOff[i]));
+
 		// Real WORKER request-to-scratch-release cancellation latency.
 		console.log(`  [${backend}] pre-admitting swap variants and measuring worker cancellation latency...`);
-		await page.evaluate(() => window.g4Exhibition.prepareSwaps([10.5, 11.5, 12.5]));
 		const cancelTrials = [];
 		for (let c = 0; c < CANCEL_TRIALS; c++) {
-			cancelTrials.push(await measureRealCancellation(page, c));
+			cancelTrials.push(await measureRealCancellation(page, c, Math.round((c * UPDATE_SPAN_MS) / CANCEL_TRIALS)));
 			await sleep(150);
 		}
 		const confirmedCancels = cancelTrials.filter((c) => c.confirmed);
@@ -442,6 +505,12 @@ async function runBackend(baseUrl, backend) {
 			g4OffFrameP95MeanMs: Number((offP95.reduce((a, b) => a + b, 0) / offP95.length).toFixed(3)),
 			frameP95DeltaMsCI95: absCI,
 			frameP95RelDeltaCI95: relCI,
+			activeUpdate: {
+				frameP95OnMeanMs: Number(mean(activeOn).toFixed(3)),
+				frameP95OffMeanMs: Number(mean(activeOff).toFixed(3)),
+				frameP95RelDeltaCI95: activeRelCI,
+				trials: activeTrials,
+			},
 			cancelLatencyP95Ms: Number.isFinite(cancelP95Ms) ? Number(cancelP95Ms.toFixed(3)) : null,
 			cancellation: {
 				scope: 'worker-exit-sample',
@@ -504,6 +573,9 @@ async function runBackend(baseUrl, backend) {
 			targets: {
 				g4ActivePublished: totalPublished > 0,
 				frameP95RelCIUpperLe10Pct: relCI.ci95High <= 0.1,
+				activeUpdateFrameP95RelCIUpperLe10Pct: activeRelCI.ci95High <= 0.1,
+				activeUpdateFrameP95Le30FpsFloor:
+					mean(activeOn) <= RESPONSIVENESS_POLICY.acceptableFrameP95Ms,
 				cancelP95Le50Ms: Number.isFinite(cancelP95Ms) && cancelP95Ms <= 50,
 				cancelArmedTrialsAllConfirmed:
 					armedCancels.length >= 3 && confirmedCancels.length === armedCancels.length,
@@ -598,12 +670,12 @@ async function main() {
 		);
 		const sabNeeded = cancelMaxP95 > 50;
 		const report = {
-			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v4',
+			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v5',
 			responsivenessPolicy: RESPONSIVENESS_POLICY,
 			measuredBackends: Object.keys(measuredBackends),
 			preservedBackends: Object.keys(preserved),
 			frameDeltaScope:
-				'settled-presentation orbit responsiveness (G4 published and held; no active edit burst). Active edit-burst frame delta and G3 tile delay are deferred to the post-WS1/WS6 combined gate.',
+				'pairs: orbit with G4 published and held. activeUpdate: orbit while the update from one edit runs. G3 tile delay is not measured here.',
 			hardware,
 			provenance,
 			scene: 'ws5-metalCaustic (Exhibition gallery layout + polished mirror/brass casters, geographic sun, no artificial range=10 reach-cutoff)',

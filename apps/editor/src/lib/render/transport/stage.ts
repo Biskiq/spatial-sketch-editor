@@ -56,12 +56,6 @@ import {
 export { G3_RENDER_ORDER } from './overlay';
 
 export const REST_MS = 250;
-/**
- * Passes while a caustic update runs. Each milestone replaces the light this tile
- * composes, and both producers share one worker: a full trace here would hold the
- * light back for minutes and then be discarded.
- */
-export const INTERIM_PASSES = [1, 4] as const;
 
 export type G3LightInputs = Omit<D1Settled, 'sources'> & {
 	readonly sources: DiffuseSources;
@@ -237,7 +231,6 @@ function buildTraceJob(
 	size: readonly [number, number],
 	shading: TransportShading,
 	caustic?: CausticAnyPublication['trace'],
-	interim = false,
 ): TraceJob {
 	// DEV-only mounted qualification override: tests may cap the cumulative G3
 	// pass schedule (for a bounded browser Class P run) without changing
@@ -250,9 +243,7 @@ function buildTraceJob(
 		qualificationPasses.length > 0 &&
 		qualificationPasses.every((value) => Number.isInteger(value) && Number(value) > 0)
 			? (qualificationPasses as number[])
-			: interim
-				? INTERIM_PASSES
-				: null;
+			: null;
 	return {
 		view: {
 			key,
@@ -278,7 +269,6 @@ export function createG3Stage(options: G3StageOptions) {
 		shading: string;
 		sourcesKey: string;
 		caustic: string;
-		interim: boolean;
 	} | null = null;
 	const tile = createTileOverlay(
 		(camera) => shown !== null && camera === options.camera(),
@@ -294,7 +284,6 @@ export function createG3Stage(options: G3StageOptions) {
 		shading: string;
 		sourcesKey: string;
 		caustic: string;
-		interim: boolean;
 		controller: AbortController;
 		/** False once aborted or superseded: nothing it delivers is shown. */
 		live: boolean;
@@ -465,7 +454,6 @@ export function createG3Stage(options: G3StageOptions) {
 		size: readonly [number, number],
 		inputs: string,
 		shading: TransportShading,
-		interim: boolean,
 		causticTrace?: CausticAnyPublication['trace'],
 	) {
 		const controller = new AbortController();
@@ -475,13 +463,12 @@ export function createG3Stage(options: G3StageOptions) {
 			shading: shading.key,
 			sourcesKey: settled.sources.key,
 			caustic: activeCaustic?.version ?? '',
-			interim,
 			controller,
 			live: true,
 		};
 		const current = job;
 		stats.requested++;
-		const traceJob = buildTraceJob(key, settled, camera, size, shading, causticTrace, interim);
+		const traceJob = buildTraceJob(key, settled, camera, size, shading, causticTrace);
 		const accept = (outcome: TraceOutcome) => {
 			if (disposed || !current.live || !options.scene() || outcome.status !== 'pass') return;
 			if (!sameEpoch(outcome.epoch, options.client.epoch())) return;
@@ -518,19 +505,14 @@ export function createG3Stage(options: G3StageOptions) {
 				shading: current.shading,
 				sourcesKey: current.sourcesKey,
 				caustic: current.caustic,
-				interim: current.interim,
 			};
 			overlay.visible = true;
 			stats.shown = true;
 			stats.shownEpoch = epochKey(outcome.epoch);
 			stats.published++;
 			const { radiance: _r, ...rest } = outcome.pass;
-			// An interim schedule ends early: its last pass is not this view's final one.
-			stats.last = current.interim ? { ...rest, final: false } : rest;
-			options.onPass?.(
-				current.interim ? { ...outcome.pass, final: false } : outcome.pass,
-				outcome.epoch,
-			);
+			stats.last = rest;
+			options.onPass?.(outcome.pass, outcome.epoch);
 			options.invalidate();
 		};
 		void options.client.trace(traceJob, accept, controller.signal).then((outcome) => {
@@ -631,14 +613,14 @@ export function createG3Stage(options: G3StageOptions) {
 					hide();
 					endedFor = '';
 				}
-				if (job && !valid(job)) abort();
-				const interim = options.caustic?.updating?.() ?? false;
-				const done = shown !== null && valid(shown) && (interim || !shown.interim);
-				if (!settled || !shading || job || done) return;
+				// Both producers share one worker, and a trace holds it for whole passes. During a
+				// caustic update a tile would delay every later milestone and then be replaced by it.
+				const updating = options.caustic?.updating?.() ?? false;
+				if (job && (updating || !valid(job))) abort();
+				if (!settled || !shading || job || updating || (shown && valid(shown))) return;
 				const inputs =
 					`${key}#${settled.serial}#${sourcesKey}#${shadingKey}#${JSON.stringify(epoch)}` +
-					(causticVersion ? `#caustic=${causticVersion}` : '') +
-					(interim ? '#interim' : '');
+					(causticVersion ? `#caustic=${causticVersion}` : '');
 				if (inputs === endedFor) return;
 				const wait = REST_MS - (performance.now() - lastChange);
 				if (wait > 0) {
@@ -649,7 +631,7 @@ export function createG3Stage(options: G3StageOptions) {
 						}, wait);
 					return;
 				}
-				start(key, settled, camera, size, inputs, shading, interim, activeCaustic?.trace);
+				start(key, settled, camera, size, inputs, shading, activeCaustic?.trace);
 			} finally {
 				options.onCaustic?.(navigation);
 			}
