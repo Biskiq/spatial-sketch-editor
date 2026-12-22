@@ -15,7 +15,7 @@
  * operator and one PCG workspace, streamed one scope at a time.
  */
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
-import type { SliceClock } from '../optics/cooperative';
+import { runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import { drainSteps } from './receiver-support-forest';
 import {
 	WS6_NEUMANN_RECIPE,
@@ -199,13 +199,14 @@ function explicitResidualInf(
 	return max;
 }
 
-function solveComponentPcgInternal(
+/** Component PCG, paused between iterations so a long solve stays interruptible. */
+function* solveComponentPcgSteps(
 	component: Ws6PcgComponent,
 	rhsInput: ArrayLike<number>,
 	initialGuess: ArrayLike<number> | null,
 	options: Ws6PcgOptions,
 	ws: PcgWorkspace,
-): Ws6PcgResult {
+): Generator<void, Ws6PcgResult, void> {
 	const n = component.n;
 	const { area, diagonal, edges } = component;
 	const relTol = options.relativeTolerance ?? WS6_PCG_RELATIVE_TOLERANCE;
@@ -402,6 +403,7 @@ function solveComponentPcgInternal(
 	let converged = false;
 	let breakdownReason: string | undefined;
 	while (iterations < maxIterations) {
+		yield;
 		iterations += 1;
 		matvecComponent(component, p, ap);
 		let pAp = 0;
@@ -538,247 +540,6 @@ function solveComponentPcgInternal(
 	};
 }
 
-async function solveComponentPcgCooperativeInternal(
-	component: Ws6PcgComponent,
-	rhsInput: ArrayLike<number>,
-	initialGuess: ArrayLike<number> | null,
-	options: Ws6PcgOptions,
-	ws: PcgWorkspace,
-	clock: SliceClock,
-	shouldStop?: () => boolean,
-): Promise<Ws6PcgResult | null> {
-	const n = component.n;
-	const { area, diagonal, edges } = component;
-	const relTol = options.relativeTolerance ?? WS6_PCG_RELATIVE_TOLERANCE;
-	const absTol = options.absoluteTolerance ?? WS6_PCG_ABSOLUTE_TOLERANCE;
-	const guard = options.residualGuard ?? WS6_PCG_RESIDUAL_GUARD;
-	const maxIterations = options.maxIterations ?? Math.max(100, Math.min(2000, 4 * Math.max(1, n)));
-	const zero = new Float64Array(n);
-	const fail = (reason: string, iterations = 0): Ws6PcgResult => ({
-		ok: false,
-		values: zero,
-		iterations,
-		residualInf: Number.POSITIVE_INFINITY,
-		relativeResidualInf: Number.POSITIVE_INFINITY,
-		rhsScale: 0,
-		reason,
-	});
-	if (!Number.isInteger(n) || n < 1) return fail('invalid-component');
-	if (
-		!(relTol > 0) ||
-		!(absTol > 0) ||
-		!(guard > 0) ||
-		!Number.isInteger(maxIterations) ||
-		maxIterations < 1
-	)
-		return fail('invalid-solver-options');
-	for (let i = 0; i < n; i++) {
-		if (!(Number.isFinite(area[i]!) && area[i]! > 0)) return fail('invalid-component-area');
-		if (!(Number.isFinite(diagonal[i]!) && diagonal[i]! > 0))
-			return fail('invalid-component-diagonal');
-		if (!Number.isFinite(rhsInput[i]!)) return fail('nonfinite-rhs');
-		if (initialGuess && !Number.isFinite(initialGuess[i]!)) return fail('nonfinite-initial-guess');
-		ws.b[i] = rhsInput[i]!;
-	}
-	for (const edge of edges) {
-		if (
-			!Number.isInteger(edge.a) ||
-			!Number.isInteger(edge.b) ||
-			edge.a < 0 ||
-			edge.b < 0 ||
-			edge.a >= n ||
-			edge.b >= n ||
-			!(Number.isFinite(edge.conductance) && edge.conductance > 0)
-		)
-			return fail('invalid-component-edge');
-	}
-	if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
-	let rhsMax = 0;
-	for (let i = 0; i < n; i++) {
-		const abs = Math.abs(ws.b[i]!);
-		if (abs > rhsMax) rhsMax = abs;
-	}
-	if (rhsMax === 0) {
-		if (initialGuess) {
-			for (let i = 0; i < n; i++) {
-				if (initialGuess[i]! !== 0) return fail('inconsistent-zero-rhs');
-			}
-		}
-		ws.x.fill(0);
-		return {
-			ok: true,
-			values: zero,
-			iterations: 0,
-			residualInf: 0,
-			relativeResidualInf: 0,
-			rhsScale: 0,
-		};
-	}
-	for (let i = 0; i < n; i++) ws.b[i] = ws.b[i]! / rhsMax;
-	const target = Math.max(absTol, relTol);
-	if (initialGuess) {
-		for (let i = 0; i < n; i++) ws.x[i] = initialGuess[i]! / rhsMax;
-	} else {
-		ws.x.fill(0);
-	}
-	const { x, r, z, p, ap, b } = ws;
-	matvecComponent(component, x, ap);
-	let residualInf = 0;
-	for (let i = 0; i < n; i++) {
-		const value = b[i]! - ap[i]!;
-		r[i] = value;
-		const abs = Math.abs(value);
-		if (abs > residualInf) residualInf = abs;
-	}
-	const finish = (iterations: number): Ws6PcgResult => {
-		const explicit = explicitResidualInf(component, b, x, ap, r);
-		if (!(Number.isFinite(explicit) && explicit <= target && explicit <= guard))
-			return {
-				ok: false,
-				values: zero,
-				iterations,
-				residualInf: Number.isFinite(explicit) ? explicit * rhsMax : Number.POSITIVE_INFINITY,
-				relativeResidualInf: explicit,
-				rhsScale: rhsMax,
-				reason: explicit > guard ? 'residual-guard' : 'not-converged',
-			};
-		for (let i = 0; i < n; i++) {
-			if (!Number.isFinite(x[i]!))
-				return {
-					ok: false,
-					values: zero,
-					iterations,
-					residualInf: explicit * rhsMax,
-					relativeResidualInf: explicit,
-					rhsScale: rhsMax,
-					reason: 'nonfinite-iterate',
-				};
-		}
-		const out = new Float64Array(n);
-		for (let i = 0; i < n; i++) out[i] = x[i]! * rhsMax;
-		return {
-			ok: true,
-			values: out,
-			iterations,
-			residualInf: explicit * rhsMax,
-			relativeResidualInf: explicit,
-			rhsScale: rhsMax,
-		};
-	};
-	if (residualInf <= target) {
-		const explicit = explicitResidualInf(component, b, x, ap, r);
-		residualInf = explicit;
-		if (explicit <= target) return finish(0);
-	}
-	let rz = 0;
-	for (let i = 0; i < n; i++) {
-		const zi = r[i]! / diagonal[i]!;
-		if (!Number.isFinite(zi)) return fail('nonfinite-preconditioner');
-		z[i] = zi;
-		p[i] = zi;
-		rz += r[i]! * zi;
-	}
-	if (!(Number.isFinite(rz) && rz > 0)) return fail('pcg-breakdown');
-	let iterations = 0;
-	let converged = false;
-	let breakdownReason: string | undefined;
-	while (iterations < maxIterations) {
-		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
-		iterations += 1;
-		matvecComponent(component, p, ap);
-		let pAp = 0;
-		for (let i = 0; i < n; i++) pAp += p[i]! * ap[i]!;
-		if (!(Number.isFinite(pAp) && pAp > 0)) {
-			breakdownReason = 'non-spd-iteration';
-			break;
-		}
-		const alpha = rz / pAp;
-		if (!Number.isFinite(alpha)) {
-			breakdownReason = 'nonfinite-steplength';
-			break;
-		}
-		let finiteIterate = true;
-		residualInf = 0;
-		for (let i = 0; i < n; i++) {
-			const nextX = x[i]! + alpha * p[i]!;
-			if (!Number.isFinite(nextX)) finiteIterate = false;
-			x[i] = nextX;
-			const ri = r[i]! - alpha * ap[i]!;
-			r[i] = ri;
-			const abs = Math.abs(ri);
-			if (abs > residualInf) residualInf = abs;
-		}
-		if (!finiteIterate) {
-			breakdownReason = 'nonfinite-iterate';
-			break;
-		}
-		if (residualInf <= target) {
-			const explicit = explicitResidualInf(component, b, x, ap, r);
-			residualInf = explicit;
-			if (explicit <= target) {
-				converged = true;
-				break;
-			}
-			if (explicit > guard) {
-				breakdownReason = 'residual-guard';
-				break;
-			}
-			rz = 0;
-			for (let i = 0; i < n; i++) {
-				const zi = r[i]! / diagonal[i]!;
-				if (!Number.isFinite(zi)) {
-					breakdownReason = 'nonfinite-preconditioner';
-					break;
-				}
-				z[i] = zi;
-				p[i] = zi;
-				rz += r[i]! * zi;
-			}
-			if (breakdownReason) break;
-			if (!(Number.isFinite(rz) && rz > 0)) {
-				breakdownReason = 'pcg-breakdown';
-				break;
-			}
-			continue;
-		}
-		let rzNext = 0;
-		for (let i = 0; i < n; i++) {
-			const zi = r[i]! / diagonal[i]!;
-			if (!Number.isFinite(zi)) {
-				breakdownReason = 'nonfinite-preconditioner';
-				break;
-			}
-			z[i] = zi;
-			rzNext += r[i]! * zi;
-		}
-		if (breakdownReason) break;
-		if (!(Number.isFinite(rzNext) && rzNext > 0)) {
-			breakdownReason = 'pcg-breakdown';
-			break;
-		}
-		const beta = rzNext / rz;
-		if (!Number.isFinite(beta)) {
-			breakdownReason = 'nonfinite-steplength';
-			break;
-		}
-		for (let i = 0; i < n; i++) p[i] = z[i]! + beta * p[i]!;
-		rz = rzNext;
-	}
-	if (!converged) {
-		const explicit = explicitResidualInf(component, b, x, ap, r);
-		return {
-			ok: false,
-			values: zero,
-			iterations,
-			residualInf: explicit * rhsMax,
-			relativeResidualInf: explicit,
-			rhsScale: rhsMax,
-			reason: breakdownReason ?? (iterations >= maxIterations ? 'iteration-cap' : 'not-converged'),
-		};
-	}
-	return finish(iterations);
-}
-
 /**
  * Solve one SPD component `(M + Lg/4) x = rhs` with Jacobi PCG.
  * Exported for direct numerical qualification (breakdown, cap exhaustion).
@@ -809,12 +570,8 @@ export function solveWs6ComponentPcg(
 			rhsScale: 0,
 			reason: 'dimension-mismatch',
 		};
-	return solveComponentPcgInternal(
-		component,
-		rhs,
-		initialGuess,
-		options,
-		createPcgWorkspace(component.n),
+	return drainSteps(
+		solveComponentPcgSteps(component, rhs, initialGuess, options, createPcgWorkspace(component.n)),
 	);
 }
 
@@ -978,6 +735,11 @@ export type Ws6NeumannOperator = {
 		input: Ws6LaneExtensiveInput,
 		options?: Ws6ApplyOptions,
 	): Ws6LaneReconstructionResult;
+	/** The same lane solve, paused between solver iterations. */
+	reconstructLaneSteps(
+		input: Ws6LaneExtensiveInput,
+		options?: Ws6ApplyOptions,
+	): Generator<void, Ws6LaneReconstructionResult, void>;
 	solveScopes(input: Ws6ScopeSolveInput, options?: Ws6ApplyOptions): Ws6ScopeSolveResult;
 };
 
@@ -1364,11 +1126,11 @@ export function* ws6NeumannOperatorSteps(
 		maxComponentSize,
 	};
 	void runtime.maxComponentSize;
-	const applyCore = (
+	const applySteps = function* (
 		vector: readonly number[],
 		nonnegativeOption: boolean | undefined,
 		tighten = false,
-	): Ws6ApplyResult => {
+	): Generator<void, Ws6ApplyResult, void> {
 		const n = sorted.length;
 		const zeroValues = freezeContract(new Array<number>(n).fill(0));
 		const fail = (reason: string): Ws6ApplyResult =>
@@ -1459,7 +1221,7 @@ export function* ws6NeumannOperatorSteps(
 					}
 					continue;
 				}
-				const solved = solveComponentPcgInternal(
+				const solved = yield* solveComponentPcgSteps(
 					component.pcg,
 					rhs,
 					guess,
@@ -1592,7 +1354,7 @@ export function* ws6NeumannOperatorSteps(
 			if (minValue < 0 && !tighten) {
 				// Negative physical total inside the diagnostic band must be re-solved
 				// to nonnegative precision or withheld; never clamp.
-				const retry = applyCore(vector, true, true);
+				const retry = yield* applySteps(vector, true, true);
 				if (!retry.ok || retry.minValue < 0)
 					return freezeContract({
 						ok: false as const,
@@ -1652,199 +1414,10 @@ export function* ws6NeumannOperatorSteps(
 			componentMassDrifts: freezeContract(componentMassDrifts),
 		});
 	};
-	const applyCooperativeCore = async (
-		vector: readonly number[],
-		clock: SliceClock,
-		shouldStop: (() => boolean) | undefined,
-		nonnegativeOption: boolean | undefined,
-	): Promise<Ws6ApplyResult | null> => {
-		const n = sorted.length;
-		if ((!Array.isArray(vector) && !ArrayBuffer.isView(vector)) || vector.length !== n)
-			return applyCore(vector as readonly number[], nonnegativeOption);
-		for (let i = 0; i < n; i++)
-			if (!Number.isFinite(vector[i]!)) return applyCore(vector, nonnegativeOption);
-		const inferredNonnegative = vector.every((value) => value >= 0);
-		const nonnegativeInput = nonnegativeOption ?? inferredNonnegative;
-		if (nonnegativeInput && !inferredNonnegative) return applyCore(vector, nonnegativeOption);
-		if (vector.every((value) => value === 0)) return applyCore(vector, nonnegativeOption);
-		const zeroValues = freezeContract(new Array<number>(n).fill(0));
-		const inputMassTerms = new Float64Array(n);
-		const active = new Float64Array(n);
-		let absMassScale = 0;
-		for (let i = 0; i < n; i++) {
-			active[i] = vector[i]!;
-			inputMassTerms[i] = areas[i]! * vector[i]!;
-			absMassScale += areas[i]! * Math.abs(vector[i]!);
-		}
-		const massBefore = compensatedSumWs6(inputMassTerms);
-		let current = active;
-		let iterations = 0;
-		let maxRelativeResidualInf = 0;
-		let failureReason: string | undefined;
-		const maxIterations = Math.max(100, Math.min(2000, 4 * Math.max(1, n)));
-		for (let step = 0; step < WS6_NEUMANN_STEPS && !failureReason; step++) {
-			if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
-			for (let ci = 0; ci < components.length && !failureReason; ci++) {
-				const component = components[ci]!;
-				const localN = component.pcg.n;
-				const rhs = new Float64Array(localN);
-				const guess = new Float64Array(localN);
-				for (let li = 0; li < localN; li++) {
-					const gi = component.globalIndices[li]!;
-					guess[li] = current[gi]!;
-					rhs[li] = component.pcg.area[li]! * current[gi]!;
-				}
-				const solved = await solveComponentPcgCooperativeInternal(
-					component.pcg,
-					rhs,
-					guess,
-					{ maxIterations },
-					runtime.workspace,
-					clock,
-					shouldStop,
-				);
-				if (!solved) return null;
-				iterations += solved.iterations;
-				if (!solved.ok) {
-					failureReason = solved.reason ?? 'solver-failed';
-					break;
-				}
-				maxRelativeResidualInf = Math.max(maxRelativeResidualInf, solved.relativeResidualInf);
-				for (let li = 0; li < localN; li++) {
-					const gi = component.globalIndices[li]!;
-					const next = solved.values[li]!;
-					if (!Number.isFinite(next)) {
-						failureReason = 'nonfinite-iterate';
-						break;
-					}
-					current[gi] = next;
-				}
-			}
-		}
-		if (failureReason)
-			return freezeContract({
-				ok: false as const,
-				values: zeroValues,
-				reason: failureReason,
-				iterations,
-				maxRelativeResidualInf,
-				massBefore,
-				massAfter: massBefore,
-				massDrift: 0,
-				maxComponentMassDrift: 0,
-				minValue: 0,
-				infinityNorm: 0,
-				nonnegativeInput,
-				nonnegativeReSolved: false,
-				componentCount: components.length,
-				componentMinValues: freezeContract(new Array<number>(components.length).fill(0)),
-				componentMassDrifts: freezeContract(new Array<number>(components.length).fill(0)),
-			});
-		const componentMassDrifts: number[] = [];
-		const componentMinValues: number[] = [];
-		let maxComponentMassDrift = 0;
-		let minValue = Number.POSITIVE_INFINITY;
-		let infinityNorm = 0;
-		for (let ci = 0; ci < components.length; ci++) {
-			const component = components[ci]!;
-			const finalTerms: number[] = [];
-			let initialMass = 0;
-			let absScale = 0;
-			let compMin = Number.POSITIVE_INFINITY;
-			for (let li = 0; li < component.pcg.n; li++) {
-				const gi = component.globalIndices[li]!;
-				const value = current[gi]!;
-				const abs = Math.abs(value);
-				if (abs > infinityNorm) infinityNorm = abs;
-				if (value < compMin) compMin = value;
-				if (value < minValue) minValue = value;
-				const area = areas[gi]!;
-				finalTerms.push(area * value);
-				initialMass += area * vector[gi]!;
-				absScale += area * Math.abs(vector[gi]!);
-			}
-			const finalMass = compensatedSumWs6(finalTerms);
-			const drift = Math.abs(finalMass - initialMass);
-			const relative = drift / Math.max(1e-30, absScale);
-			componentMassDrifts.push(relative);
-			componentMinValues.push(Number.isFinite(compMin) ? compMin : 0);
-			if (drift > WS6_MASS_RELATIVE_TOLERANCE * Math.max(1e-30, absScale))
-				failureReason = 'mass-conservation-violation';
-			if (relative > maxComponentMassDrift) maxComponentMassDrift = relative;
-		}
-		const massAfter = compensatedSumWs6(
-			Float64Array.from(current, (value, i) => areas[i]! * value),
-		);
-		const massDrift = Math.abs(massAfter - massBefore);
-		if (massDrift > WS6_MASS_RELATIVE_TOLERANCE * Math.max(1e-30, absMassScale))
-			failureReason = failureReason ?? 'mass-conservation-violation';
-		if (!Number.isFinite(minValue)) minValue = 0;
-		if (!Number.isFinite(infinityNorm)) infinityNorm = 0;
-		if (failureReason) {
-			return freezeContract({
-				ok: false as const,
-				values: zeroValues,
-				reason: failureReason,
-				iterations,
-				maxRelativeResidualInf,
-				massBefore,
-				massAfter,
-				massDrift,
-				maxComponentMassDrift,
-				minValue,
-				infinityNorm,
-				nonnegativeInput,
-				nonnegativeReSolved: false,
-				componentCount: components.length,
-				componentMinValues: freezeContract(componentMinValues),
-				componentMassDrifts: freezeContract(componentMassDrifts),
-			});
-		}
-		if (nonnegativeInput && minValue < 0) {
-			const retry = applyCore(vector, true);
-			return retry.ok
-				? freezeContract({ ...retry, nonnegativeReSolved: true })
-				: freezeContract({
-						ok: false as const,
-						values: zeroValues,
-						reason: retry.reason ?? 'negative-physical-total',
-						iterations,
-						maxRelativeResidualInf,
-						massBefore,
-						massAfter,
-						massDrift,
-						maxComponentMassDrift,
-						minValue,
-						infinityNorm,
-						nonnegativeInput,
-						nonnegativeReSolved: false,
-						componentCount: components.length,
-						componentMinValues: freezeContract(componentMinValues),
-						componentMassDrifts: freezeContract(componentMassDrifts),
-					});
-		}
-		return freezeContract({
-			ok: true as const,
-			values: freezeContract(Array.from(current)),
-			iterations,
-			maxRelativeResidualInf,
-			massBefore,
-			massAfter,
-			massDrift,
-			maxComponentMassDrift,
-			minValue,
-			infinityNorm,
-			nonnegativeInput,
-			nonnegativeReSolved: false,
-			componentCount: components.length,
-			componentMinValues: freezeContract(componentMinValues),
-			componentMassDrifts: freezeContract(componentMassDrifts),
-		});
-	};
-	const reconstructLane = (
+	const reconstructLaneSteps = function* (
 		lane: Ws6LaneExtensiveInput,
 		options?: Ws6ApplyOptions,
-	): Ws6LaneReconstructionResult => {
+	): Generator<void, Ws6LaneReconstructionResult, void> {
 		const n = sorted.length;
 		const zeroInitial = freezeContract(new Array<number>(n).fill(0));
 		const fail = (reason: string): Ws6LaneReconstructionResult =>
@@ -1888,7 +1461,10 @@ export function* ws6NeumannOperatorSteps(
 			massTerms[i] = areas[i]! * density;
 		}
 		const initialMass = compensatedSumWs6(massTerms);
-		const applied = applyCore(Array.from(initialDensity), options?.nonnegative ?? nonnegativeInput);
+		const applied = yield* applySteps(
+			Array.from(initialDensity),
+			options?.nonnegative ?? nonnegativeInput,
+		);
 		return freezeContract({
 			ok: applied.ok,
 			laneId: lane.laneId,
@@ -1907,6 +1483,8 @@ export function* ws6NeumannOperatorSteps(
 			nonnegativeReSolved: applied.nonnegativeReSolved,
 		});
 	};
+	const reconstructLane = (lane: Ws6LaneExtensiveInput, options?: Ws6ApplyOptions) =>
+		drainSteps(reconstructLaneSteps(lane, options));
 	const solveScopes = (
 		input: Ws6ScopeSolveInput,
 		options?: Ws6ApplyOptions,
@@ -1972,14 +1550,20 @@ export function* ws6NeumannOperatorSteps(
 		faces: freezeContract(faces),
 		metadata,
 		apply: (vector: readonly number[], options?: Ws6ApplyOptions) =>
-			applyCore(vector, options?.nonnegative),
+			drainSteps(applySteps(vector, options?.nonnegative)),
 		applyCooperative: (
 			vector: readonly number[],
 			clock: SliceClock,
 			shouldStop?: () => boolean,
 			options?: Ws6ApplyOptions,
-		) => applyCooperativeCore(vector, clock, shouldStop, options?.nonnegative),
+		) =>
+			runCooperativeSteps(
+				applySteps(vector, options?.nonnegative),
+				clock,
+				shouldStop ?? (() => false),
+			).then((done) => done?.value ?? null),
 		reconstructLane,
+		reconstructLaneSteps,
 		solveScopes,
 	});
 	WS6_OPERATORS.set(handle, runtime);

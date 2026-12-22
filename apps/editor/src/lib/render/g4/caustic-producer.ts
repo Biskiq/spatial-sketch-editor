@@ -1091,7 +1091,7 @@ export function* ws6ReconstructedFieldSteps(
 					);
 				extensiveSums[i] = entry.fluxBase[channel]!;
 			}
-			const lane = operator.reconstructLane({
+			const lane = yield* operator.reconstructLaneSteps({
 				laneId: `${sourceId}:c${channel}`,
 				extensiveSums,
 				committedRoots,
