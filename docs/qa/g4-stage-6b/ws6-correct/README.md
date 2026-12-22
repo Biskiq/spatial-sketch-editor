@@ -48,7 +48,99 @@ direct, allocation and continuation sessions. `produceCaustic` is a thin wrapper
   the same kernel.
 - **No finite pilot proves absence.** Unobserved supports are labelled, not reported as dark.
 
-<!-- MEASURED -->
+## Production measurements (2026-12-22)
+
+Base M2, 16 GB, Node 26.7.0, production kernel at `93b66db47` against `origin/main` `5ff475e0e`.
+Eight seeds per arm, alternating order. Times include discovery, planning, tracing, reconstruction
+and the coupled solve; the first two arms of WS6 (32,768 and 131,072 roots per source) are
+milestones of one run. Per-seed numbers: [`production-comparison.json`](./production-comparison.json).
+
+Error is the squared difference from the reference over the squared reference, on world bins. The
+mirror and hall references are analytic; glass uses two independent 262,144-root runs at 3.1 cm,
+with their own noise removed. Bins take each cell by exact overlap.
+
+| Scene | Arm | Cells | Error, 1.6 cm | Error, 25 cm |
+| --- | --- | ---: | ---: | ---: |
+| Mirror, edges off the grid | `main`, 32k | 2,112 | 0.1742 | 0.0185 |
+| | uniform 12.5 cm, 128k | 2,112 | 0.1198 | 0.0003 |
+| | uniform 6 cm, 128k | 8,448 | 0.0355 | 0.0002 |
+| | **WS6, 32k** | 2,602 | 0.0333 | 0.0005 |
+| | **WS6, 128k** | 2,602 | **0.0268** | **0.0001** |
+| Glass focus | `main`, 32k | 2,048 | 0.1035 | 0.0252 |
+| | uniform 12.5 cm, 128k | 2,048 | 0.0316 | 0.0009 |
+| | uniform 6 cm, 128k | 8,192 | 0.0213 | 0.0003 |
+| | **WS6, 32k** | 2,455 | 0.0199 | 0.0009 |
+| | **WS6, 128k** | 2,455 | **0.0115** | **0.0003** |
+| Hall, edges on the grid | `main`, 32k | 4,224 | 0.1172 | 0.1172 |
+| | uniform 12.5 cm, 128k | 4,224 | **0.0038** | 0.0038 |
+| | **WS6, 32k** | 4,408 | 0.0110 | 0.0064 |
+| | **WS6, 128k** | 4,408 | 0.0051 | **0.0034** |
+
+Paired error ratios with 95% intervals, at 1.6 cm, against WS6 at 131,072 roots:
+
+| | Mirror | Glass | Hall |
+| --- | --- | --- | --- |
+| `main`, its 32k ceiling | 6.5 [6.3, 6.7] | 9.0 [7.5, 10.9] | 22.8 [19.7, 26.4] |
+| Uniform 12.5 cm, same roots | 4.5 [4.4, 4.5] | 2.8 [2.5, 3.1] | 0.74 [0.68, 0.81] |
+| Uniform 6 cm, same roots | 1.3 [1.3, 1.4] | 1.9 [1.7, 2.1] | not run |
+
+- **Where it wins.** Focused light and edges that do not follow the grid, with about 30% of the
+  cells of a 6 cm grid.
+- **Where it does not.** Evenly lit areas whose edges lie exactly on the grid need no refinement.
+  There the pilot and planning are overhead: at equal roots, the uniform grid takes half the time or less.
+  Production cannot know this before the pilot, so it accepts the cost and shows first light first.
+- **Time.** In every scene, reaching a given root count costs WS6 more than a uniform grid, because
+  of the pilot, planning and one reconstruction per milestone. The runs shared the machine with
+  another project's jobs, so only ratios of medians are quoted.
+- **Options tried and rejected.** A 6 or 3 cm start before refining (about twice the time, no less
+  error); charging 0, 0.5, 1.5 or 2 standard errors per split. Halving the smoothing radius lowered
+  25 cm error in glass and the hall but changes the qualified operator, so it is left for later.
+- **Correction.** Earlier scores that filled 6 cm bins from 8×8 samples per cell moved light by
+  about 12% where cell sizes meet. They favoured uniform grids and are withdrawn.
+
+### Cost analysis (2026-12-22)
+
+Costs were derived from the code, then checked with a CPU profile of the production session in
+Node (one run per scene, three scenes in parallel, so compare shares and ratios, not absolute
+times). Published bins, flux, standard errors, cell counts, reconstruction reports and labels are
+bit-identical before and after, in every stage.
+
+Per path: `R` paths, `K` leaf cells in one lookup tile, `F` fragments per tile, `T` triangles per
+fragment, `C` cells, `B` replicates.
+
+| Stage | Before | After | Hall, ms | Glass, ms |
+| --- | --- | --- | ---: | ---: |
+| Cell under a deposit | `R·K` triangle tests, `K` = 30 (hall), 85 (glass) on average | `R·K` box tests, about one triangle test | 4,400 → 971 | 6,926 → 755 |
+| Launch | two base draws, each deep-copied | one draw, no copy | 2,637 → 1,069 | 2,634 → 1,042 |
+| Root record and admission | copy and re-check every field | freeze what the walk just built | 4,206 → 3,153 | 4,332 → 3,135 |
+| Sampling plan per path | deep copy of the whole plan | the frozen plan itself | in tracing | 1,091 → 0 |
+| Random-number prefix | hash the epoch and sequence names per path | once per sequence | in tracing | in tracing |
+| Snapshot check per cell read | encode the whole scene, `C·B` times | once per current snapshot | 1,033 → 0 | small |
+| Overlap check per tile | `F²·T²` polygon clips | clips only where boxes meet | 514 → small | 375 → small |
+| **Tracing** | | | **19,317 → 11,120** | **21,731 → 9,771** |
+| **Whole session** | | | **32,419 → 21,947** | **30,124 → 16,599** |
+
+The exhibition probe stops after the pilots, because Node cannot finish that scene. It covers
+setup and design only: 18,648 → 14,617 ms, with the overlap check 3,840 → 167 ms.
+
+The cell lookup is exact, not approximate. A point outside a cell's padded box fails the
+containment test for every admitted tolerance, and 233,200 adversarial points (edges, corners and
+offsets from 1e-13 to 1e-8) resolve to the same cell, coverage and tie as before.
+
+What remains is dominated by work that scales with the paths themselves: ray queries, record
+validation and digests, and random-number hashing. Two larger savings would change numbers and are
+not taken here: tabulating the directional albedo that partly metallic and craft surfaces integrate
+with 32 or 64 samples per hit (about 8% of the hall), and a counter-based generator in place of
+hashed text coordinates.
+
+<!-- MOUNTED -->
+
+### Transport review
+
+The advisory report on [PR #642](https://github.com/Biskiq/spatial-sketch-editor/pull/642) was
+tested against this kernel. Each recommendation has a recorded outcome and its evidence in the
+[transport review](./transport-review.md).
+
 ### Dependency on WS8
 
 Ordinary production materials have a dielectric `f0` of 0.04. Under the accepted Stage 4a
