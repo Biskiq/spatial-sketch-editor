@@ -392,9 +392,16 @@ export function createAcceptedDomain(
 			// WS6 support consumer: when the domain has a support index bound to
 			// this address's chart/occurrence context, resolution is authoritative
 			// from the index. The rectangle scan is only the legacy fallback for
-			// domains without a matching attached index; an index refusal (for
-			// example a point inside the leaf box but outside certified support)
-			// is never widened back to the rectangle.
+			// domains without a matching attached index.
+			const candidates = leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? [];
+			const leafAtPoint = (): DomainLeaf | undefined =>
+				candidates.find(
+					(leaf) =>
+						u >= leaf.bounds.uMin &&
+						u < leaf.bounds.uMax &&
+						v >= leaf.bounds.vMin &&
+						v < leaf.bounds.vMax,
+				);
 			const addressChart = address.chart;
 			const supportChartId =
 				addressChart.kind === 's1-chart'
@@ -440,6 +447,25 @@ export function createAcceptedDomain(
 						...(resolved.issues ? { issues: resolved.issues } : {}),
 					});
 				}
+				// Inside a known leaf's box but off its certified coverage. With exact
+				// coverage this is surface the receiver partition removed on purpose
+				// (hidden under a resting solid, or past an authored edge), the same
+				// exclusion as a gap between leaves. With bounded coverage (alpha cutout)
+				// the hit itself is the evidence of support, so the leaf keeps it. A point
+				// in no leaf stays failed correspondence.
+				if (lastFailure === null || lastFailure.reason === 'outside-domain-support') {
+					const leaf = leafAtPoint();
+					if (leaf)
+						return leaf.supportErrorM2 > 0
+							? buildResolvedLeafResult(leaf, record)
+							: freezeContract({
+									ok: false,
+									reason: 'ineligible-support',
+									leafId: leaf.leafId,
+									coverageStatus: 'excluded',
+									message: `Point lies in leaf ${leaf.leafId} outside its certified coverage.`,
+								});
+				}
 				return freezeContract(
 					lastFailure ?? {
 						ok: false,
@@ -448,14 +474,7 @@ export function createAcceptedDomain(
 					},
 				);
 			}
-			const candidates = leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? [];
-			const matched = candidates.find(
-				(leaf) =>
-					u >= leaf.bounds.uMin &&
-					u < leaf.bounds.uMax &&
-					v >= leaf.bounds.vMin &&
-					v < leaf.bounds.vMax,
-			);
+			const matched = leafAtPoint();
 			if (!matched)
 				return freezeContract({
 					ok: false,

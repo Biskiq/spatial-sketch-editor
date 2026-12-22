@@ -269,6 +269,12 @@ function buildRangeAllocationPlan(
 	};
 }
 
+/** Names the first root that ended unresolved, which is what a refused commit rejects. */
+function unresolvedNote(roots: readonly ForwardRootTraceResult[]): string {
+	const root = roots.find((entry) => entry.stats.unresolvedReason !== null);
+	return root ? ` First unresolved root: ${root.stats.unresolvedReason}.` : '';
+}
+
 function aggregateRoots(roots: readonly ForwardRootTraceResult[]): {
 	readonly stats: ForwardRangeAggregateStats;
 	readonly labels: readonly string[];
@@ -576,7 +582,7 @@ function* forwardRangeSteps(
 			settled = true;
 			return freezeContract({
 				status: 'commit-refused',
-				reason: `${commit.reason}: ${commit.message}`,
+				reason: `${commit.reason}: ${commit.message}${unresolvedNote(traced)}`,
 				stats: agg.stats,
 				ownershipStatus: ownership.getStatus(),
 				labels: agg.labels,

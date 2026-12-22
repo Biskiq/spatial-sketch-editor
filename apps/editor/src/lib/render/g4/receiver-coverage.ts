@@ -1161,6 +1161,21 @@ function clipCoveragePolygonsToFootprint(
 	return clipped;
 }
 
+/**
+ * True when a clipped piece's area is within the rounding of its own shoelace
+ * sum. Clipping leaves such slivers along shared edges; they carry no measurable
+ * support, and a single one would otherwise cost its chart the support index.
+ */
+function isRoundingSliver(polygon: Polygon2): boolean {
+	let magnitude = 0;
+	for (let i = 0; i < polygon.length; i++) {
+		const a = polygon[i]!;
+		const b = polygon[(i + 1) % polygon.length]!;
+		magnitude += Math.abs(a[0] * b[1]) + Math.abs(b[0] * a[1]);
+	}
+	return polygonArea(polygon) <= 64 * Number.EPSILON * Math.max(1, magnitude);
+}
+
 type SupportFaceBuild =
 	| { readonly ok: true; readonly faces: readonly SupportFaceInput[] }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
@@ -1286,7 +1301,9 @@ function supportFacesForCell(
 	if (source === undefined || source.kind === 'full-cell') {
 		polygons = [cell.polygon.map((point) => [point[0], point[1]] as Point2)];
 	} else if (source.kind === 'polygons') {
-		polygons = clipCoveragePolygonsToFootprint(cell.polygon, source.polygons);
+		polygons = clipCoveragePolygonsToFootprint(cell.polygon, source.polygons).filter(
+			(polygon) => !isRoundingSliver(polygon),
+		);
 		if (polygons.length === 0)
 			return {
 				ok: false,

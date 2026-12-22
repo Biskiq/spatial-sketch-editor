@@ -1033,6 +1033,8 @@ export function createCausticController(options: {
 					}
 					lastStatus = outcome.status;
 					lastReason = 'reason' in outcome ? outcome.reason : null;
+					// A refusal keeps its report, so diagnostics can say why light is withheld.
+					if ('report' in outcome) lastReport = outcome.report;
 					if (outcome.status === 'published') {
 						const existingLabels = Array.isArray(outcome.report.labels)
 							? outcome.report.labels

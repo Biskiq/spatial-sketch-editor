@@ -415,13 +415,24 @@ describe('WS6 support index in accepted domain creation', () => {
 		);
 		expect(inside.ok, JSON.stringify(inside)).toBe(true);
 		if (inside.ok) expect(inside.support.leafId).toBe('leaf-1');
-		// Inside the leaf rectangle but outside certified support: the attached
-		// index refuses; the old rectangle scan would have accepted this point.
+		// Inside the leaf rectangle but outside certified support: a proven
+		// exclusion that names the leaf; the old rectangle scan would have
+		// accepted this point. A point in no leaf stays failed correspondence.
 		const outside = domain.resolvePoint(
 			makeSurfaceAddress({ chart: { kind: 's1-chart', chartId: 'chart-0', u: 0.85, v: 0.85 } }),
 			'dom-a',
 		);
-		expect(outside).toMatchObject({ ok: false, reason: 'outside-domain-support' });
+		expect(outside).toMatchObject({
+			ok: false,
+			reason: 'ineligible-support',
+			coverageStatus: 'excluded',
+			leafId: 'leaf-1',
+		});
+		const nowhere = domain.resolvePoint(
+			makeSurfaceAddress({ chart: { kind: 's1-chart', chartId: 'chart-0', u: 1.5, v: 0.5 } }),
+			'dom-a',
+		);
+		expect(nowhere).toMatchObject({ ok: false, reason: 'outside-domain-support' });
 		const otherChart = domain.resolvePoint(
 			makeSurfaceAddress({ chart: { kind: 's1-chart', chartId: 'chart-1', u: 0.85, v: 0.85 } }),
 			'dom-a',

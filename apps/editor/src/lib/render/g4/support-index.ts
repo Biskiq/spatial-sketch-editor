@@ -227,7 +227,9 @@ function convexClipPolygon(subject: Polygon2, clip: Polygon2): Point2[] {
 function triangleIntersectionArea(a: Triangle2, b: Triangle2): number {
 	const clipped = convexClipPolygon(a, b);
 	if (clipped.length < 3) return 0;
-	return polygonArea(clipped);
+	// The clipper's absolute edge tolerance puts every point inside a hair-thin
+	// triangle, so bound the result by what an intersection can be.
+	return Math.min(polygonArea(clipped), polygonArea(a), polygonArea(b));
 }
 
 function boundaryEdgesOfFragment(
