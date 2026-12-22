@@ -118,4 +118,8 @@ has not merged, so its times are not a like-for-like comparison with the WS1 bas
   narrower dependency groups would need proof that they are safe.
 - `cachedReference()` is tested but no producer uses it yet.
 - Evidence is local to one clone and has no automatic cleanup.
-- Capacity, responsiveness and watchdog qualification on the physical M2 are outside this runner.
+- Capacity, responsiveness and watchdog qualification on the physical M2 are outside this runner. The
+  `ws7.m2-capacity-responsiveness-watchdog` obligation tracks them against
+  [Stage 6b §5.3](../../plans/t2-light-and-form/g4-stage-6b.md#53-responsiveness-and-continuity-targets):
+  zero worker units over 32 ms, frame p95 ≤33.3 ms and ≤10% over G4 off, and cancellation p95 ≤50 ms.
+  Units over 16 ms are diagnostics.
