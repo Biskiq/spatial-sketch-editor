@@ -182,6 +182,10 @@ export type DomainSupportRegistration = {
 	readonly diagnostics: readonly DomainSupportDiagnostic[];
 };
 
+/** Keys of the surfaces hit lately: every deposit asks for one, and a room has few surfaces. */
+const RECENT_CONTEXT_KEYS: { readonly parts: readonly string[]; readonly key: string }[] = [];
+const RECENT_CONTEXT_LIMIT = 8;
+
 function supportContextKey(
 	domainKey: string,
 	occurrencePath: string,
@@ -190,7 +194,15 @@ function supportContextKey(
 	component: string,
 	chartId: string,
 ): string {
-	return encodeCanonicalTuple([domainKey, occurrencePath, meshRevision, side, component, chartId]);
+	const parts = [domainKey, occurrencePath, meshRevision, side, component, chartId];
+	const known = RECENT_CONTEXT_KEYS.find((entry) =>
+		entry.parts.every((part, index) => part === parts[index]),
+	);
+	if (known) return known.key;
+	const key = encodeCanonicalTuple(parts);
+	if (RECENT_CONTEXT_KEYS.length >= RECENT_CONTEXT_LIMIT) RECENT_CONTEXT_KEYS.shift();
+	RECENT_CONTEXT_KEYS.push({ parts, key });
+	return key;
 }
 
 export type DomainSupportResolution =

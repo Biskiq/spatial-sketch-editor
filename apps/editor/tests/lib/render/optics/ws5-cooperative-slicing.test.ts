@@ -25,6 +25,8 @@ import {
 	buildCausticQOnlyRhsCooperative,
 } from '$lib/render/g4/caustic-rhs';
 import { solve as solveDiffuse, solveCooperative } from '$lib/render/diffuse/solve';
+import { buildOperator, operatorSteps } from '$lib/render/diffuse/operator';
+import { emptyRow } from '$lib/render/diffuse/exchange';
 import { createDiffuseHost } from '$lib/render/diffuse/host';
 import { produceCaustic } from '$lib/render/g4/caustic-producer';
 import { mirrorScene } from '../g4/stage-6a-fixtures';
@@ -182,6 +184,62 @@ describe('WS5 cooperative slicing & parity', () => {
 		expect(Array.from(coop.x)).toEqual(Array.from(sync.x));
 		// The weight alone costs many operator products, so it must pause between them too.
 		expect(yields).toBeGreaterThan(32);
+
+		const cg = { ...options, maxSweeps: 60, solver: 'cg' as const };
+		const syncCg = solveDiffuse(op, rho, h0, null, cg);
+		const beforeCg = yields;
+		const coopCg = await solveCooperative(op, rho, h0, null, cg, async () => {
+			yields += 1;
+		});
+		expect(Array.from(coopCg.x)).toEqual(Array.from(syncCg.x));
+		expect(coopCg.sweeps).toBe(syncCg.sweeps);
+		// Every conjugate-gradient iteration offers a pause of its own.
+		expect(yields - beforeCg).toBeGreaterThanOrEqual(32 + syncCg.sweeps);
+	});
+
+	it.each([
+		['one colour', false],
+		['coloured chords', true],
+	])('assembles the exchange operator in short steps (%s)', (_, chromatic) => {
+		const n = 160;
+		const cast = 256;
+		const rows = Array.from({ length: n }, (_row, i) => ({
+			...emptyRow(`p${i}`),
+			cast,
+			accepted: cast,
+			target: Int32Array.from({ length: cast }, (_t, k) =>
+				k % 7 === 0 ? -1 : (i + 1 + ((k * 13) % (n - 1))) % n,
+			),
+			weight: new Float32Array(cast).fill(1),
+			chord: new Uint8Array(cast).fill(chromatic ? 1 : 0),
+			transmission: Float32Array.from({ length: cast * 3 }, (_c, k) => 0.5 + (k % 3) * 0.2),
+		}));
+		const set = {
+			patches: Array.from({ length: n }, (_p, i) => ({ area: 1 + (i % 4) * 0.25 })),
+		} as unknown as Parameters<typeof operatorSteps>[0];
+		const steps = operatorSteps(set, rows, 1);
+		let pauses = 0;
+		let step = steps.next();
+		while (!step.done) {
+			pauses += 1;
+			step = steps.next();
+		}
+		const whole = buildOperator(set, rows, 1);
+		expect(step.value).toEqual(whole);
+		expect(Boolean(whole.valueRgb)).toBe(chromatic);
+		// Counting alone reads n × cast entries, at most 4,096 of them between two pauses.
+		expect(pauses).toBeGreaterThan((n * cast) / 4096);
+		for (let i = 0; i < n; i++)
+			for (let e = whole.rowPtr[i]!; e < whole.rowPtr[i + 1]!; e++) {
+				const j = whole.col[e]!;
+				let back = -1;
+				for (let k = whole.rowPtr[j]!; k < whole.rowPtr[j + 1]!; k++)
+					if (whole.col[k] === i) back = k;
+				expect(whole.area[i]! * whole.value[e]!).toBeCloseTo(
+					whole.area[j]! * whole.value[back]!,
+					10,
+				);
+			}
 	});
 
 	it('cooperative reconstruction & RHS match sync output and abort promptly', async () => {

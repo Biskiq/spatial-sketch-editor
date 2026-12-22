@@ -4,8 +4,11 @@
  * Splitting a cell removes the error of averaging unequal light and adds
  * sampling noise, because each child receives fewer production roots. The pilot
  * halves are independent, so the product of their child means estimates the
- * removed squared error without bias, and the pilot variances predict the added
- * noise at the planned root count. One standard error of the removed term is
+ * removed squared error (without bias for a pilot of fixed size), and the pilot
+ * variances predict the added noise at the planned root count. A source whose
+ * pilot was extended because it found few deposits has a size that depends on what
+ * it saw, so there the estimate is a planning heuristic. The published field never
+ * uses pilot samples, so neither case can bias it. One standard error of the removed term is
  * charged as well: the choice searches many candidate splits, and without the
  * charge it keeps those whose pilot noise happened to look like structure. The
  * partition is the pruned quadtree that minimises the total. When it does not

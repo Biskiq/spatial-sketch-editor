@@ -9,6 +9,6 @@
 		"landed": false,
 		"owner": "WS8",
 		"source": "PR #638 (WS8 spectral transport and explicit-U receivers)",
-		"note": "Explicit-U transport and display for coupled-dielectric receivers on the WS6 production kernel. Flip to true in the PR that lands WS8 on main; the two transferred ws6.* witnesses must pass there before WS8 is merge-ready."
+		"note": "Explicit-U transport and display for coupled-dielectric receivers on the WS6 production kernel. Flip to true in the PR that lands WS8 on main; the three transferred ws6.* witnesses (full-scene, matched-ON and exhibition Artwork) must pass there before WS8 is merge-ready."
 	}
 }

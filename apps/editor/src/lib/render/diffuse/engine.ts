@@ -13,10 +13,10 @@
  */
 import type { OpticalScene } from '../optics/scene';
 import { dielectricSceneSignature } from '../optics/query';
-import { buildPatchSet, globalPatch, type PatchSet } from './exchange';
+import { patchSetSteps, globalPatch, type PatchSet } from './exchange';
 import { patchOfHit } from './patches';
 import { applyGather, compressGather } from './gather';
-import { buildOperator } from './operator';
+import { operatorSteps } from './operator';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
 import { FactorCache } from './coarse';
@@ -36,7 +36,7 @@ import {
 } from './passes';
 import { vec3 } from './random';
 import { changedBoxes, retentionDomain } from './retention';
-import { allFinite, type Solution, solve, solveCooperative } from './solve';
+import { allFinite, runWith, type Solution, solve, solveCooperative } from './solve';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
 import { newPortalStats } from './portal';
@@ -531,12 +531,15 @@ export class DiffuseEngine {
 			hasInternalSource: (box) => hasInternalSource(box, request.sources),
 		});
 		// Patches.
-		const { set, rebuilt, contact } = buildPatchSet(
-			scene,
-			o.patch,
-			previous?.set ?? null,
-			request.changes,
-			assemblyPlan.localFrames,
+		const { set, rebuilt, contact } = await runWith(
+			patchSetSteps(
+				scene,
+				o.patch,
+				previous?.set ?? null,
+				request.changes,
+				assemblyPlan.localFrames,
+			),
+			checkpoint,
 		);
 		const boundAssemblyPlan =
 			o.assemblies === 'off' ? assemblyPlan : bindAssemblyPlan(assemblyPlan, set, scene);
@@ -610,7 +613,10 @@ export class DiffuseEngine {
 		const operator =
 			!exchangeChanged && previous && previous.mediumKey === mediumKey
 				? previous.operator
-				: buildOperator(set, rows, ++this.#generation, o.projection, fog);
+				: await runWith(
+						operatorSteps(set, rows, ++this.#generation, o.projection, fog),
+						checkpoint,
+					);
 		work.operatorRebuilt = operator !== previous?.operator;
 		// D2: the hierarchy is a function of the frozen operator's measured links.
 		// A new operator generation invalidates it; a repaint does not.

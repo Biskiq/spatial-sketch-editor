@@ -14,6 +14,7 @@ import {
 	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
 	freezeContract,
+	joinCanonicalTuple,
 	sealContract,
 	isFrozenContract,
 	issue,
@@ -666,19 +667,27 @@ function validateClosedRootHistory(
 	// Canonical tuple is hashed to a compact 128-bit digest: intervals retain one
 	// digest per committed root, so storing the full tuple would grow retained
 	// memory with every root's complete event payload (~16-100 KiB per root).
+	const element = encodeCanonicalElement;
+	const payloads = new Map(rawSinks.map((sink) => [sink.payload, element(sink.payload)]));
 	const canonicalDigest = compactRootTupleDigest(plan.planKey, raw.proposalId as string, [
-		encodeCanonicalElement(resolvedDraw.launchKey),
-		encodeCanonicalElement(
-			bound.deposits.map((d) => [
-				d.eventId,
-				d.historyId,
-				d.leafId,
-				d.domainKey,
-				d.incomingDirection,
-				d.payload,
-			]),
+		element(resolvedDraw.launchKey),
+		joinCanonicalTuple(
+			bound.deposits.map((d) =>
+				joinCanonicalTuple([
+					element(d.eventId),
+					element(d.historyId),
+					element(d.leafId),
+					encodeCanonicalStringElement(d.domainKey),
+					element(d.incomingDirection),
+					payloads.get(d.payload)!,
+				]),
+			),
 		),
-		encodeCanonicalElement(rawSinks.map((s) => [s.eventId, s.historyId, s.payload])),
+		joinCanonicalTuple(
+			rawSinks.map((s) =>
+				joinCanonicalTuple([element(s.eventId), element(s.historyId), payloads.get(s.payload)!]),
+			),
+		),
 	]);
 	// A frozen history already owns every part of its record.
 	const own = isFrozenContract(raw) ? sealContract : freezeContract;
