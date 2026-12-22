@@ -876,15 +876,21 @@ WS6-correct adaptive focus leaves — see [`docs/qa/g4-stage-6b/ws5/README.md`](
   unified. Higher tiers remain `unqualified`.
 - Cooperative slicing: reusable unref'd `MessageChannel` yield (`yieldCooperative`, in-worker
   p50 = `0.0 ms` vs `setTimeout(0)` `5.0 ms`) with `SliceClock` (`8 ms` default / `3 ms` producer
-  soft, `16 ms` watchdog) across receiver geometry, mesh construction, finite-volume graph
+  preferred slice, `16 ms` soft watchdog) across receiver geometry, mesh construction, finite-volume graph
   construction, adaptive bandwidth planning, raw receiver reads, preallocated `Float64Array`
   Neumann PCG, RHS product integration, O(touched) delta staging with cached `compactRootDigest`,
   and D1 sweeps.
 - Cancellation mechanism: `message-channel-abort` (worker-reported WebGPU request-to-exit cancel
   p95 = `15.4 ms ≤ 50 ms` over 30 trials, main-thread poll upper bound `72.5 ms`; the earlier
   `5.4 ms` main-thread figure is withdrawn; no `SharedArrayBuffer` or COOP/COEP headers required).
-- 16 ms watchdog: **not met** on settled 32,768-root refinement (`longestUnitLe16Ms` and
-  `zeroWatchdogBreaches` false); most breaches are coarse `raw-field` units, not GC.
+- Worker slice policy ([Stage 6b §5.3](./g4-stage-6b.md#53-responsiveness-and-continuity-targets)):
+  8 ms preferred, 16 ms soft watchdog (diagnostic only), 32 ms hard watchdog (zero breaches in
+  qualification). It covers dedicated workers and does not permit equivalent main-thread blocking.
+  The M2 floor accepts 30 FPS and aims for 60 FPS.
+- Watchdog status: **open**. WS5 did not meet its original 16 ms gate on settled 32,768-root
+  refinement, mostly from coarse `raw-field` units, and its longest units (33.5–101.6 ms) also
+  exceed 32 ms. WS5 is accepted under a scoped exception; WS6-correct owns the correction and WS7
+  the integrated verification.
 - Coordinator scheduling: rank 5 split into 5a (`refined`, `first-valid`) and 5b (`settled`,
   `refinement`); same-epoch `trace-g3` `settled` deferral behind `caustic-g4` `first-valid`; 2:1
   weighted round-robin (`G3 : G4`) including equal-rank resume fairness; resumable rank-5 quanta
