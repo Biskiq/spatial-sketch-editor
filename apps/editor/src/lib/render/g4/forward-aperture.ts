@@ -228,10 +228,10 @@ export function sampleApertureLaunch(
 		aperture.center[1] + d * sourceDirection[1] + r * (dx * t[1] + dy * b[1]),
 		aperture.center[2] + d * sourceDirection[2] + r * (dx * t[2] + dy * b[2]),
 	];
-	return freezeContract({
+	return {
 		origin,
 		direction: [-sourceDirection[0], -sourceDirection[1], -sourceDirection[2]],
 		pdfPerp: 1 / aperture.area,
 		area: aperture.area,
-	});
+	};
 }

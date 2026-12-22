@@ -16,7 +16,7 @@ import type { OpticalHit, SurfaceShading } from '../optics/types';
 import { dot, luminance, neg, toLocal } from '../transport/context';
 import { upsample } from '../transport/spectrum';
 import { evaluateSurfaceSplit, hasSpecularLobe, lobes, sampleSurface } from '../transport/surface';
-import { freezeContract } from './contract';
+import { freezeContract, sealContract } from './contract';
 import {
 	scatterForwardDielectric,
 	scatterForwardOpaqueSpecular,
@@ -258,7 +258,7 @@ function resolveOpaqueReceiverDeposit(
 	}
 
 	// Frozen here so the history keeps this exact object and is not located again.
-	const address = freezeContract(rawResolved.address);
+	const address = sealContract(rawResolved.address);
 	const supportCheck = ws.ctx.domain.resolvePoint(
 		address,
 		rawResolved.domainKey,
@@ -615,7 +615,7 @@ export function finalizeForwardRoot(
 	history: RootHistoryInput,
 	extras: Pick<ForwardRootTraceResult, 'launchTrace' | 'firstCasterOccurrencePath'> = {},
 ): ForwardRootTraceResult {
-	const rawHistory = freezeContract(history);
+	const rawHistory = sealContract(history);
 	const admitted = admitClosedRootHistory(rawHistory, ws.ctx.plan, ws.ctx.domain, {
 		allowBoundedTruncation: ws.limits.allowBoundedTruncation,
 		unitConversion: ws.ctx.unitConversion,

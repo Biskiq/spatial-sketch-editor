@@ -14,6 +14,7 @@ import {
 	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
 	freezeContract,
+	sealContract,
 	isFrozenContract,
 	issue,
 	isNonEmptyString,
@@ -679,7 +680,9 @@ function validateClosedRootHistory(
 		),
 		encodeCanonicalElement(rawSinks.map((s) => [s.eventId, s.historyId, s.payload])),
 	]);
-	const record = freezeContract<ClosedRootRecord>({
+	// A frozen history already owns every part of its record.
+	const own = isFrozenContract(raw) ? sealContract : freezeContract;
+	const record = own<ClosedRootRecord>({
 		contract: 'g4-closed-root/v1',
 		launchKey: resolvedDraw.launchKey,
 		planKey: plan.planKey,

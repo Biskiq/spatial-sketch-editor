@@ -324,6 +324,76 @@ describe('WS6 base support clipping and conservation', () => {
 		}
 	});
 
+	it('finds the owning cell of every point in a tile that holds many cells', () => {
+		// 81 slanted cells in one base tile: the lookup must pick each one exactly.
+		const at = (i: number, j: number): Point2 => [
+			(i + 0.2 * Math.sin(3 * j)) / 10 + 0.05,
+			(j + 0.2 * Math.cos(5 * i)) / 10 + 0.05,
+		];
+		const faces: SupportFaceInput[] = [];
+		for (let i = 0; i < 9; i++)
+			for (let j = 0; j < 9; j++)
+				faces.push(
+					face(`c${i}-${j}`, faces.length, [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]),
+				);
+		const built = createSupportForest(context({ basePitchM: 1, gridMode: 'general' }), faces);
+		expect(built.ok).toBe(true);
+		if (!built.ok) return;
+		const indexed = createSupportIndex(built.forest);
+		expect(indexed.ok, indexed.ok ? '' : indexed.message).toBe(true);
+		if (!indexed.ok) return;
+		expect(new Set(built.forest.fragments.map((f) => `${f.level}:${f.i}:${f.j}`)).size).toBe(1);
+		const ownerAt = (point: Point2) => {
+			const hit = indexed.index.resolvePoint({ pointChart: point });
+			return hit.ok ? hit.leaf.pieces[0]?.pieceId : null;
+		};
+		for (const leaf of indexed.index.listLeaves())
+			for (const tri of leaf.triangles) {
+				const mix = ([a, b, c]: readonly [number, number, number]): Point2 => [
+					a * tri[0][0] + b * tri[1][0] + c * tri[2][0],
+					a * tri[0][1] + b * tri[1][1] + c * tri[2][1],
+				];
+				for (const weights of [
+					[1 / 3, 1 / 3, 1 / 3],
+					[0.998, 0.001, 0.001],
+					[0.001, 0.998, 0.001],
+					[0.001, 0.001, 0.998],
+				] as const)
+					expect(ownerAt(mix(weights))).toBe(leaf.pieces[0]?.pieceId);
+				// Every corner and edge has one of the cells that touch it.
+				for (const weights of [
+					[1, 0, 0],
+					[0.5, 0.5, 0],
+				] as const)
+					expect(ownerAt(mix(weights))).not.toBeNull();
+			}
+		expect(ownerAt([0.001, 0.001])).toBeNull();
+	});
+
+	it('refuses cells that overlap and admits cells that only touch', () => {
+		const forestOf = (faces: SupportFaceInput[]) => {
+			const built = createSupportForest(context({ basePitchM: 1, gridMode: 'general' }), faces);
+			if (!built.ok) throw new Error(built.message);
+			return built.forest;
+		};
+		const touching = forestOf([
+			face('a', 0, rectPolygon(0, 0, 0.5, 1)),
+			face('b', 1, rectPolygon(0.5, 0, 1, 1)),
+		]);
+		expect(createSupportIndex(touching).ok).toBe(true);
+		for (const other of [rectPolygon(0.499, 0, 1, 1), rectPolygon(0.1, 0.1, 0.2, 0.2)]) {
+			const single = forestOf([face('a', 0, rectPolygon(0, 0, 0.5, 1))]);
+			const extra = forestOf([face('b', 1, other)]);
+			const refused = createSupportIndex({
+				...single,
+				fragments: [...single.fragments, ...extra.fragments],
+			});
+			expect(refused.ok).toBe(false);
+			if (!refused.ok)
+				expect(refused.issues?.map((entry) => entry.code)).toContain('overlapping-tile-fragments');
+		}
+	});
+
 	it('preserves multi-piece provenance and area accounting across splits', () => {
 		const built = createSupportForest(context({ basePitchM: 1 }), [
 			face('base', 0, rectPolygon(0, 0, 1, 1)),

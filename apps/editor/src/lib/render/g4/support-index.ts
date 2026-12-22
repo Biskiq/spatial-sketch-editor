@@ -140,11 +140,21 @@ type BoundaryEdge = {
 	readonly pieceKey: string;
 };
 
+/** One tile of the lookup tree: the leaves it holds and the children to search below it. */
+type SearchTile = {
+	readonly rect: ChartRect2;
+	readonly leaves: readonly SupportIndexLeaf[];
+	/** `containmentBox` of each leaf, four numbers apiece. */
+	readonly boxes: Float64Array;
+	readonly children: SearchTile[];
+};
+
 type IndexRuntime = {
 	readonly forest: SupportForest;
 	readonly leaves: readonly SupportIndexLeaf[];
 	readonly leafById: ReadonlyMap<string, SupportIndexLeaf>;
-	readonly nodes: ReadonlyMap<string, TileNode>;
+	/** Base tiles by `nodeKey(0, i, j)`. */
+	readonly roots: ReadonlyMap<string, SearchTile>;
 	readonly boundaryEdges: readonly BoundaryEdge[];
 	readonly outerBoundaryByLeaf: ReadonlyMap<string, readonly BoundaryEdge[]>;
 };
@@ -222,6 +232,33 @@ function convexClipPolygon(subject: Polygon2, clip: Polygon2): Point2[] {
 		}
 	}
 	return output.length >= 3 ? output : [];
+}
+
+type Box2 = readonly [uMin: number, uMax: number, vMin: number, vMax: number];
+
+function boxOf([a, b, c]: Triangle2): Box2 {
+	return [
+		Math.min(a[0], b[0], c[0]),
+		Math.max(a[0], b[0], c[0]),
+		Math.min(a[1], b[1], c[1]),
+		Math.max(a[1], b[1], c[1]),
+	];
+}
+
+function unionBox(boxes: readonly Box2[]): Box2 {
+	let [uMin, uMax, vMin, vMax]: Box2 = [Infinity, -Infinity, Infinity, -Infinity];
+	for (const box of boxes) {
+		uMin = Math.min(uMin, box[0]);
+		uMax = Math.max(uMax, box[1]);
+		vMin = Math.min(vMin, box[2]);
+		vMax = Math.max(vMax, box[3]);
+	}
+	return [uMin, uMax, vMin, vMax];
+}
+
+/** Whether two boxes share positive area; triangles in boxes that only touch cannot overlap. */
+function boxesMeet(a: Box2, b: Box2): boolean {
+	return a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
 }
 
 function triangleIntersectionArea(a: Triangle2, b: Triangle2): number {
@@ -386,13 +423,21 @@ function* validateIndexSourceSteps(
 		leavesByTile.set(key, list);
 	}
 	for (const [key, fragments] of leavesByTile) {
+		if (fragments.length < 2) continue;
+		const boxes = fragments.map((fragment) => fragment.triangles.map(boxOf));
+		const extents = boxes.map(unionBox);
+		yield;
 		for (let a = 0; a < fragments.length; a++) {
 			for (let b = a + 1; b < fragments.length; b++) {
+				if (!boxesMeet(extents[a]!, extents[b]!)) continue;
 				const fa = fragments[a]!;
 				const fb = fragments[b]!;
 				let overlap = 0;
-				for (const ta of fa.triangles) {
-					for (const tb of fb.triangles) overlap += triangleIntersectionArea(ta, tb);
+				for (let i = 0; i < fa.triangles.length; i++) {
+					if (!boxesMeet(boxes[a]![i]!, extents[b]!)) continue;
+					for (let j = 0; j < fb.triangles.length; j++)
+						if (boxesMeet(boxes[a]![i]!, boxes[b]![j]!))
+							overlap += triangleIntersectionArea(fa.triangles[i]!, fb.triangles[j]!);
 				}
 				overlap *= context.frame.worldAreaJacobian;
 				const tol =
@@ -590,11 +635,36 @@ export function* createSupportIndexSteps(
 						: 0,
 		),
 	);
+	const tiles = new Map<string, SearchTile>();
+	for (const [key, node] of validation.nodes) {
+		const held = node.leafIds.map((id) => leafById.get(id)!);
+		tiles.set(key, {
+			rect: node.rect,
+			leaves: held,
+			boxes: Float64Array.from(held.flatMap(containmentBox)),
+			children: [],
+		});
+		yield;
+	}
+	const roots = new Map<string, SearchTile>();
+	let linked = 0;
+	for (const [key, node] of validation.nodes) {
+		if (++linked % 256 === 0) yield;
+		const tile = tiles.get(key)!;
+		if (node.level === 0) roots.set(key, tile);
+		if (!node.internal || node.level >= forest.maxDepth) continue;
+		for (const digit of [0, 1, 2, 3]) {
+			const child = tiles.get(
+				nodeKey(node.level + 1, 2 * node.i + (digit & 1), 2 * node.j + ((digit >> 1) & 1)),
+			);
+			if (child) tile.children.push(child);
+		}
+	}
 	const runtime: IndexRuntime = {
 		forest,
 		leaves,
 		leafById,
-		nodes: validation.nodes,
+		roots,
 		boundaryEdges: sortedBoundary,
 		outerBoundaryByLeaf: validation.outerBoundaryByLeaf,
 	};
@@ -733,6 +803,24 @@ function pointOnSegment(point: Point2, a: Point2, b: Point2, tol = EDGE_TOL): bo
 	if (cross / len > tol) return false;
 	const dot = (point[0] - a[0]) * (b[0] - a[0]) + (point[1] - a[1]) * (b[1] - a[1]);
 	return dot >= -tol && dot <= len * len + tol;
+}
+
+/**
+ * The box outside which `leafContainsInteriorOrHalfOpen` cannot accept a point. Its loosest test
+ * admits orientations down to -1e-9, so barycentric weights down to -1e-9 / |2A|, which lie
+ * within 2e-9 / |2A| box extents of the triangle. The margin is twice that.
+ */
+function containmentBox(leaf: SupportIndexLeaf): Box2 {
+	return unionBox(
+		leaf.triangles.map((tri) => {
+			const [uMin, uMax, vMin, vMax] = boxOf(tri);
+			const margin = 4e-9 / Math.abs(orient(tri[0], tri[1], tri[2]));
+			if (!Number.isFinite(margin)) return [-Infinity, Infinity, -Infinity, Infinity];
+			const du = margin * (uMax - uMin) + 1e-12;
+			const dv = margin * (vMax - vMin) + 1e-12;
+			return [uMin - du, uMax + du, vMin - dv, vMax + dv];
+		}),
+	);
 }
 
 function leafContainsInteriorOrHalfOpen(
@@ -913,6 +1001,40 @@ function resolveBoundaryEdgeOwnership(
 	};
 }
 
+/**
+ * Leaves of one base tile whose own tile can hold the point; with `holding`, only those whose
+ * box can. A mixed tile can hold leaf fragments beside an internal fragment tree, so its leaves
+ * count at every level. A point on a tile edge follows every child that touches it.
+ */
+function leavesAround(
+	runtime: IndexRuntime,
+	rootI: number,
+	rootJ: number,
+	point: Point2,
+	holding: boolean,
+): SupportIndexLeaf[] {
+	const root = runtime.roots.get(nodeKey(0, rootI, rootJ));
+	if (!root) return [];
+	const found: SupportIndexLeaf[] = [];
+	const frontier: SearchTile[] = [root];
+	for (let at = 0; at < frontier.length; at++) {
+		const tile = frontier[at]!;
+		const { leaves, boxes } = tile;
+		for (let i = 0, b = 0; i < leaves.length; i++, b += 4)
+			if (
+				!holding ||
+				(point[0] >= boxes[b]! &&
+					point[0] <= boxes[b + 1]! &&
+					point[1] >= boxes[b + 2]! &&
+					point[1] <= boxes[b + 3]!)
+			)
+				found.push(leaves[i]!);
+		for (const child of tile.children)
+			if (rectContainsClosed(child.rect, point, 1e-9)) frontier.push(child);
+	}
+	return found;
+}
+
 function resolvePoint(runtime: IndexRuntime, query: SupportIndexQuery): SupportIndexResolution {
 	if (!query || !Array.isArray(query.pointChart) || query.pointChart.length !== 2)
 		return {
@@ -959,56 +1081,28 @@ function resolvePoint(runtime: IndexRuntime, query: SupportIndexQuery): SupportI
 			reason: 'outside-domain-support',
 			message: 'Point lies outside safe tile indices.',
 		};
-	const maxDepth = runtime.forest.maxDepth;
-	const descendRoot = (startI: number, startJ: number, collect: Set<string>): void => {
-		let frontier: { level: number; i: number; j: number }[] = [{ level: 0, i: startI, j: startJ }];
-		for (let depth = 0; depth <= maxDepth && frontier.length > 0; depth++) {
-			const next: { level: number; i: number; j: number }[] = [];
-			for (const address of frontier) {
-				const node = runtime.nodes.get(nodeKey(address.level, address.i, address.j));
-				if (!node) continue;
-				// A mixed tile can hold an internal fragment tree and unsplit
-				// disconnected leaf fragments; always collect its leaf IDs before
-				// descending into child tiles.
-				for (const id of node.leafIds) collect.add(id);
-				if (!node.internal || node.level >= maxDepth) continue;
-				// Children whose closed rect contains the point (expands only on tile edges).
-				for (const digit of [0, 1, 2, 3]) {
-					const childI = 2 * address.i + (digit & 1);
-					const childJ = 2 * address.j + ((digit >> 1) & 1);
-					const child = runtime.nodes.get(nodeKey(node.level + 1, childI, childJ));
-					if (!child) continue;
-					if (rectContainsClosed(child.rect, point, 1e-9)) next.push(child);
-				}
-			}
-			frontier = next;
-		}
-	};
-	const candidateLeaves = new Set<string>();
-	descendRoot(rootI, rootJ, candidateLeaves);
-	const candidateObjects = [...candidateLeaves]
-		.map((id) => runtime.leafById.get(id)!)
-		.filter((leaf) => leaf && contextMatches(leaf, query));
 	// Prefer strict interior ownership; else half-open polygon ownership.
 	const interior: {
 		readonly leaf: SupportIndexLeaf;
 		readonly kind: 'interior' | 'half-open-edge';
 	}[] = [];
-	for (const leaf of candidateObjects) {
+	for (const leaf of leavesAround(runtime, rootI, rootJ, point, true)) {
+		if (!contextMatches(leaf, query)) continue;
 		const kind = leafContainsInteriorOrHalfOpen(leaf, point);
 		if (kind) interior.push({ leaf, kind });
 	}
 	if (interior.length > 0) {
-		interior.sort((a, b) => {
-			const pieceA = a.leaf.pieces[0]?.pieceId ?? a.leaf.measureLeafId;
-			const pieceB = b.leaf.pieces[0]?.pieceId ?? b.leaf.measureLeafId;
-			if (pieceA !== pieceB) return pieceA < pieceB ? -1 : 1;
-			return a.leaf.measureLeafId < b.leaf.measureLeafId
-				? -1
-				: a.leaf.measureLeafId > b.leaf.measureLeafId
-					? 1
-					: 0;
-		});
+		if (interior.length > 1)
+			interior.sort((a, b) => {
+				const pieceA = a.leaf.pieces[0]?.pieceId ?? a.leaf.measureLeafId;
+				const pieceB = b.leaf.pieces[0]?.pieceId ?? b.leaf.measureLeafId;
+				if (pieceA !== pieceB) return pieceA < pieceB ? -1 : 1;
+				return a.leaf.measureLeafId < b.leaf.measureLeafId
+					? -1
+					: a.leaf.measureLeafId > b.leaf.measureLeafId
+						? 1
+						: 0;
+			});
 		// A genuinely interior point has one owner; a boundary point may match
 		// several half-open polygons, resolved by canonical piece ID.
 		const chosen = interior[0]!;
@@ -1028,10 +1122,10 @@ function resolvePoint(runtime: IndexRuntime, query: SupportIndexQuery): SupportI
 		};
 	}
 	// Boundary fallback: lower-inclusive half-open outer edges. Also consider
-	// leaves in the up to eight adjacent base tiles touching the point.
+	// leaves in this base tile and the eight around it.
 	const expandedCandidates = new Map<string, SupportIndexLeaf>();
-	for (const leaf of candidateObjects) expandedCandidates.set(leaf.measureLeafId, leaf);
 	for (const [di, dj] of [
+		[0, 0],
 		[1, 0],
 		[-1, 0],
 		[0, 1],
@@ -1041,12 +1135,8 @@ function resolvePoint(runtime: IndexRuntime, query: SupportIndexQuery): SupportI
 		[1, -1],
 		[-1, 1],
 	] as const) {
-		const neighbourLeaves = new Set<string>();
-		descendRoot(rootI + di, rootJ + dj, neighbourLeaves);
-		for (const id of neighbourLeaves) {
-			const leaf = runtime.leafById.get(id);
-			if (leaf && contextMatches(leaf, query)) expandedCandidates.set(leaf.measureLeafId, leaf);
-		}
+		for (const leaf of leavesAround(runtime, rootI + di, rootJ + dj, point, false))
+			if (contextMatches(leaf, query)) expandedCandidates.set(leaf.measureLeafId, leaf);
 	}
 	const boundaryCandidates = [...expandedCandidates.values()].filter((leaf) =>
 		pointOnFragmentBoundary(runtime, leaf.measureLeafId, point),

@@ -494,6 +494,9 @@ export function launchFaceTableMultiplier(table: LaunchFaceTable, bin: number): 
 	return multiplier;
 }
 
+/** Frozen tables that passed validation; they can never change, so every later draw skips it. */
+const VALID_FACE_TABLES = new WeakSet<LaunchFaceTable>();
+
 export function drawLaunchFaceCoordinates(
 	table: LaunchFaceTable,
 	u: number,
@@ -509,8 +512,11 @@ export function drawLaunchFaceCoordinates(
 			ok: false,
 			issues: [issue('$.v', 'invalid-face-uniform', 'Uniform must lie in [0, 1].')],
 		};
-	const tableIssues = validateLaunchFaceTable(table, '$.table');
-	if (tableIssues.length > 0) return { ok: false, issues: tableIssues };
+	if (!VALID_FACE_TABLES.has(table)) {
+		const tableIssues = validateLaunchFaceTable(table, '$.table');
+		if (tableIssues.length > 0) return { ok: false, issues: tableIssues };
+		if (Object.isFrozen(table) && Object.isFrozen(table.cdf)) VALID_FACE_TABLES.add(table);
+	}
 	const uu = interiorizeUnit(u);
 	const vv = interiorizeUnit(v);
 	if (table.mode === 'uniform') {

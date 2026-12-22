@@ -270,15 +270,15 @@ function resolveDrawFromRecord(
 				),
 			],
 		};
-	const identity: LaunchIdentity = {
+	const identity: LaunchIdentity = Object.freeze({
 		measurementEpoch: spec.measurementEpoch,
 		sourceId: spec.sourceId,
 		replicateId,
 		ordinal,
-	};
+	});
 	record.lastDraw = Object.freeze({
 		ok: true as const,
-		value: freezeContract({
+		value: Object.freeze({
 			identity,
 			launchKey: launchIdentityKey(identity),
 			snapshotKey: spec.snapshotKey,
@@ -325,7 +325,7 @@ export function createSamplingPlan(specInput: SamplingPlanSpec): SamplingPlan {
 		sourceId: spec.sourceId,
 		snapshotKey: spec.snapshotKey,
 		measurementEpoch: spec.measurementEpoch,
-		getSpec: () => freezeContract(record.spec),
+		getSpec: () => record.spec,
 		resolveDraw: (replicateId: string, ordinal: number) =>
 			resolveDrawFromRecord(record, replicateId, ordinal),
 		isIntervalPlanned(replicateId: string, firstOrdinal: number, count: number) {

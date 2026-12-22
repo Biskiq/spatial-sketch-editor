@@ -14,6 +14,7 @@ import {
 	type BounceDimensionSlot,
 	type LaunchDimensionSlot,
 	type RandomRole,
+	type ResolvedDraw,
 	type SamplingPlan,
 } from './sampling-plan';
 import { createRqmcRootStream } from './sampling-rqmc';
@@ -133,13 +134,7 @@ export function createRootRandomStream(
 	// carried over that prefix once and continued over the per-draw suffix.
 	// `drawChecked` remains the reference this path is differentially tested on.
 	const rootPrefix = (role: RandomRole): KeyHashState => {
-		let state = rolePrefix(plan, draw.sourceId, draw.purpose, role);
-		state = feedKeyHash(
-			state,
-			`${str(draw.designEpoch)},${str(draw.randomizationId)},${str(draw.proposalEpoch)},` +
-				`${str(draw.replicateId)},${str(draw.sequenceId)},${num(draw.ordinal)},`,
-		);
-		return state;
+		return feedKeyHash(sequencePrefix(plan, draw, role), `${num(draw.ordinal)},`);
 	};
 	const prefixes = new Map<RandomRole, KeyHashState>();
 	const fast = (
@@ -255,6 +250,28 @@ function rolePrefix(
 		}
 		state = feedKeyHash(shared, `${str(role)},`);
 		byRole.set(key, state);
+	}
+	return state;
+}
+
+/** `rolePrefix` continued over every field that all ordinals of one sequence share. */
+const SEQUENCE_PREFIXES = new WeakMap<SamplingPlan, Map<string, KeyHashState>>();
+function sequencePrefix(plan: SamplingPlan, draw: ResolvedDraw, role: RandomRole): KeyHashState {
+	let known = SEQUENCE_PREFIXES.get(plan);
+	if (!known) {
+		known = new Map();
+		SEQUENCE_PREFIXES.set(plan, known);
+	}
+	// A plan fixes the source, purpose and epochs, and one replicate has one randomization.
+	const key = `${role}\u0000${draw.replicateId}\u0000${draw.sequenceId}`;
+	let state = known.get(key);
+	if (!state) {
+		state = feedKeyHash(
+			rolePrefix(plan, draw.sourceId, draw.purpose, role),
+			`${str(draw.designEpoch)},${str(draw.randomizationId)},${str(draw.proposalEpoch)},` +
+				`${str(draw.replicateId)},${str(draw.sequenceId)},`,
+		);
+		known.set(key, state);
 	}
 	return state;
 }

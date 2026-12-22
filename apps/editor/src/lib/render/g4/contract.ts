@@ -293,9 +293,47 @@ export function freezeContract<T>(value: T): T {
 	return frozen as T;
 }
 
+function sealTree(object: object): void {
+	if (Object.isFrozen(object)) return;
+	if (Array.isArray(object)) {
+		for (let index = 0; index < object.length; index++) {
+			const entry: unknown = object[index];
+			if (typeof entry === 'object' && entry !== null) sealTree(entry);
+		}
+		Object.freeze(object);
+		return;
+	}
+	for (const key in object) {
+		const value = (object as Record<string, unknown>)[key];
+		if (typeof value === 'object' && value !== null) sealTree(value);
+	}
+	Object.freeze(object);
+}
+
+/**
+ * `freezeContract` without the copy, for a tree the caller has just built from literals and
+ * hands over: every part is either new here or already deeply frozen. Per-root records use it,
+ * where copying and re-checking them costs more than tracing the path. Anything that arrives
+ * from outside goes through `freezeContract`.
+ */
+export function sealContract<T extends object>(value: T): T {
+	sealTree(value);
+	FROZEN_CONTRACTS.set(value, true);
+	return value;
+}
+
 /** Whether `freezeContract` is known to have returned this exact object, so it can never change. */
 export function isFrozenContract(value: unknown): value is object {
 	return typeof value === 'object' && value !== null && FROZEN_CONTRACTS.get(value) === true;
+}
+
+/** Whether plain data can never change again, at any depth. */
+export function isDeeplyFrozen(value: unknown): boolean {
+	return (
+		typeof value !== 'object' ||
+		value === null ||
+		(Object.isFrozen(value) && Object.values(value).every(isDeeplyFrozen))
+	);
 }
 
 /** Admits exactly what the contract allows, and names the path of any fault. */

@@ -15,14 +15,13 @@ import {
 	tangentFrame,
 } from '../emitters/sampling';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
-import { dot3, freezeContract } from './contract';
+import { dot3 } from './contract';
 import { sampleApertureLaunch, type SceneAperture, type SkyCasterGuide } from './forward-aperture';
 import type { AdmittedForwardSource, ForwardSkyField } from './forward-source-admission';
 import {
 	guidedScoreScale,
 	isRegisteredLaunchGuide,
 	sampleGuidedLaunch,
-	type GuidedLaunchUniforms,
 	type LaunchGuide,
 	type LaunchTrace,
 } from './launch-guide';
@@ -427,7 +426,7 @@ export function sampleForwardEmission(
 		const pt = emitterPoint(source.emitter, uPos1, uPos2);
 		const { direction, cos } = sampleCosineHemisphere(normal, uDir1, uDir2);
 		const factor = Math.PI * area;
-		return freezeContract({
+		return {
 			origin: [
 				pt[0] + EMITTER_OFFSET * normal[0],
 				pt[1] + EMITTER_OFFSET * normal[1],
@@ -448,7 +447,7 @@ export function sampleForwardEmission(
 			cloud: false,
 			isDistant: false,
 			pointDistanceFalloffLight: null,
-		});
+		};
 	}
 
 	if (source.kind === 'point') {
@@ -483,7 +482,7 @@ export function sampleForwardEmission(
 		}
 		const dirFactor = pointDirectionalFactor(light, direction);
 		const scale = pdfDirection > 0 ? dirFactor / pdfDirection : 0;
-		return freezeContract({
+		return {
 			origin: [...light.position] as Vec3,
 			direction,
 			scoreRgb: [
@@ -500,13 +499,13 @@ export function sampleForwardEmission(
 			cloud: false,
 			isDistant: false,
 			pointDistanceFalloffLight: light,
-		});
+		};
 	}
 
 	if (source.kind === 'distant') {
 		if (source.cone.angularRadius === 0) {
 			const launch = sampleApertureLaunch(aperture, source.cone.direction, uPos1, uPos2);
-			return freezeContract({
+			return {
 				origin: launch.origin,
 				direction: launch.direction,
 				scoreRgb: [
@@ -523,13 +522,13 @@ export function sampleForwardEmission(
 				cloud: source.cloud,
 				isDistant: true,
 				pointDistanceFalloffLight: null,
-			});
+			};
 		}
 		const { radiance, radiancePower, omega } = distantRadiometry(source);
 		const omegaDir = coneDirection(source.cone, uDir1, uDir2);
 		const launch = sampleApertureLaunch(aperture, omegaDir, uPos1, uPos2);
 		const invPdf = omega * launch.area;
-		return freezeContract({
+		return {
 			origin: launch.origin,
 			direction: launch.direction,
 			scoreRgb: [radiance[0] * invPdf, radiance[1] * invPdf, radiance[2] * invPdf],
@@ -542,7 +541,7 @@ export function sampleForwardEmission(
 			cloud: source.cloud,
 			isDistant: true,
 			pointDistanceFalloffLight: null,
-		});
+		};
 	}
 
 	if (source.kind === 'sky') {
@@ -551,7 +550,7 @@ export function sampleForwardEmission(
 		if (!skyGuide || skyGuide.boxes.length === 0) {
 			const launch = sampleApertureLaunch(aperture, s.direction, uPos1, uPos2);
 			const invPdf = s.pdf > 0 ? launch.area / s.pdf : 0;
-			return freezeContract({
+			return {
 				origin: launch.origin,
 				direction: launch.direction,
 				scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
@@ -564,7 +563,7 @@ export function sampleForwardEmission(
 				cloud: false,
 				isDistant: true,
 				pointDistanceFalloffLight: null,
-			});
+			};
 		}
 		// Defensive caster-guided aperture mixture (A7, ADR §6): a base share of
 		// the unguided sky-aperture proposal plus a target component sampling a
@@ -583,7 +582,7 @@ export function sampleForwardEmission(
 			const conditionalPositionPdf = baseShare * (1 / aperture.area) + targetShare * targetDensity;
 			const invPdf =
 				conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
-			return freezeContract({
+			return {
 				origin: launch.origin,
 				direction: launch.direction,
 				scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
@@ -596,7 +595,7 @@ export function sampleForwardEmission(
 				cloud: false,
 				isDistant: true,
 				pointDistanceFalloffLight: null,
-			});
+			};
 		}
 		// Conditional residual picks the sky-side face with projected-area weight:
 		// P(face j | d) = A_j max(0, n_j·d) / Z(d). Sampling a point uniformly on
@@ -641,7 +640,7 @@ export function sampleForwardEmission(
 		const conditionalPositionPdf = baseShare * (1 / aperture.area) + targetShare * targetDensity;
 		const invPdf =
 			conditionalPositionPdf > 0 && s.pdf > 0 ? 1 / (s.pdf * conditionalPositionPdf) : 0;
-		return freezeContract({
+		return {
 			origin,
 			direction: [-s.direction[0], -s.direction[1], -s.direction[2]],
 			scoreRgb: [rad.radiance[0] * invPdf, rad.radiance[1] * invPdf, rad.radiance[2] * invPdf],
@@ -654,7 +653,7 @@ export function sampleForwardEmission(
 			cloud: false,
 			isDistant: true,
 			pointDistanceFalloffLight: null,
-		});
+		};
 	}
 
 	// Normalized emissive mesh (A7 compare arm)
@@ -679,7 +678,7 @@ export function sampleForwardEmission(
 	];
 	const { direction, cos } = sampleCosineHemisphere(tri.normal, uDir1, uDir2);
 	const factor = (Math.PI * tri.area) / pTri;
-	return freezeContract({
+	return {
 		origin: [
 			pt[0] + EMITTER_OFFSET * tri.normal[0],
 			pt[1] + EMITTER_OFFSET * tri.normal[1],
@@ -699,7 +698,7 @@ export function sampleForwardEmission(
 		cloud: false,
 		isDistant: false,
 		pointDistanceFalloffLight: null,
-	});
+	};
 }
 
 /**
@@ -717,25 +716,15 @@ export function sampleForwardEmissionWithGuide(
 ): ForwardEmissionSample {
 	if (!isRegisteredLaunchGuide(guide))
 		throw new Error('unregistered-launch-guide: Guided emission requires a registered guide.');
-	const baseSampleFor = (u: GuidedLaunchUniforms) => {
-		const sample = sampleForwardEmission(
-			source,
-			aperture,
-			u.pos1,
-			u.pos2,
-			u.dir1,
-			u.dir2,
-			u.choice,
-		);
-		return {
-			origin: sample.origin,
-			direction: sample.direction,
-			pdfPosition: sample.pdfPosition,
-			pdfDirection: sample.pdfDirection,
-			deltaPosition: sample.deltaPosition,
-			deltaDirection: sample.deltaDirection,
-		};
-	};
+	// The guide launches from this same draw, so it is sampled once.
+	const baseSampleFor = () => ({
+		origin: base.origin,
+		direction: base.direction,
+		pdfPosition: base.pdfPosition,
+		pdfDirection: base.pdfDirection,
+		deltaPosition: base.deltaPosition,
+		deltaDirection: base.deltaDirection,
+	});
 	let guidedBase: Parameters<typeof sampleGuidedLaunch>[0]['base'];
 	if (source.kind === 'distant' || source.kind === 'sky') {
 		const center = aperture.center;
@@ -831,7 +820,7 @@ export function sampleForwardEmissionWithGuide(
 		scoreRgb = [base.scoreRgb[0] * scale, base.scoreRgb[1] * scale, base.scoreRgb[2] * scale];
 		scorePower = base.scorePower !== null ? base.scorePower * scale : null;
 	}
-	return freezeContract({
+	return {
 		origin: [guided.origin[0], guided.origin[1], guided.origin[2]],
 		direction: guidedDirection,
 		scoreRgb,
@@ -845,7 +834,7 @@ export function sampleForwardEmissionWithGuide(
 		isDistant: base.isDistant,
 		pointDistanceFalloffLight: base.pointDistanceFalloffLight,
 		launchTrace: guided.trace,
-	});
+	};
 }
 
 /** Evaluable directional PDF `p_ω(direction)` for any admitted source family. */

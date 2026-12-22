@@ -400,9 +400,8 @@ export function* acceptedDomainSteps(
 		// this address's chart/occurrence context, resolution is authoritative
 		// from the index. The rectangle scan is only the legacy fallback for
 		// domains without a matching attached index.
-		const candidates = leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? [];
 		const leafAtPoint = (): DomainLeaf | undefined =>
-			candidates.find(
+			(leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? []).find(
 				(leaf) =>
 					u >= leaf.bounds.uMin &&
 					u < leaf.bounds.uMax &&
@@ -495,7 +494,7 @@ export function* acceptedDomainSteps(
 		contract: 'g4-accepted-domain/v1',
 		snapshotKey,
 		partitionGeneration: partition.partitionGeneration,
-		getSnapshot: () => freezeContract(record.snapshot),
+		getSnapshot: () => record.snapshot,
 		listLeaves: () => frozenLeaves,
 		listLeafIds: () => frozenLeafIds,
 		listDomainKeys: () => frozenDomainKeys,
