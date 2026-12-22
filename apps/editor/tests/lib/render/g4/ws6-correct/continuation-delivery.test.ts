@@ -924,7 +924,7 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 	it('drives two real milestones to 65,536 roots through the production controller and scene host', async () => {
 		const state = setup(
 			{ replicates: 8, rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 2048 },
-			{ allocationPlanExponent: 1, glossyFloor: true },
+			{ allocationPlanExponent: 1, deterministicMaterials: true, glossyFloor: true },
 		);
 		try {
 			await state.settle();

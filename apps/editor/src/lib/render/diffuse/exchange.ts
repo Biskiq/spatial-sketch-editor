@@ -87,7 +87,7 @@ export function buildPatchSet(
 	const occurrences = new Map<string, OccurrenceEntry>();
 	const contacts = new Map<string, ContactSplit>();
 	const patches: PatchGeometry[] = [];
-	const contact = { clipped: 0, removedArea: 0, uncertainArea: 0, adaptive: 0 };
+	const contact = { clipped: 0, removedArea: 0 };
 	for (const [path, occurrence] of sorted) {
 		const { local } = locals.get(path)!;
 		const reused = previous?.occurrences.get(path)?.local === local;
@@ -119,8 +119,6 @@ export function buildPatchSet(
 			}
 			if (split) {
 				contact.removedArea += patch.area * (1 - split.exposed);
-				contact.uncertainArea += split.uncertainArea;
-				if (split.adaptive) contact.adaptive++;
 			}
 			if (!split) {
 				entry.global[p] = patches.length;

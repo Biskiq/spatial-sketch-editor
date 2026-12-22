@@ -913,7 +913,6 @@ export class DiffuseEngine {
 		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
 		if (work.retainedUncertain) labels.add('uncertain-rays');
 		if (work.retainedLost) labels.add('unresolved-contact');
-		if (work.contact.uncertainArea > 0) labels.add('approximate-contact');
 		// Publication safety: a non-finite value anywhere downstream of the solve
 		// invalidates the result (the solve itself checks its operator and solution).
 		let status = solution.status;

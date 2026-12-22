@@ -26,9 +26,8 @@ import { vec3 } from './random';
 import type { Box } from './retention';
 
 const PAD = 1e-4;
-/** Finest adaptive cell edge for non-convex solids, m. */
-const ADAPTIVE_EDGE = 2e-3;
-const ADAPTIVE_LEAVES = 1 << 14;
+/** More outline segments than this in one part are divided before they are cut along. */
+const DENSE_OUTLINE = 16;
 /** Hits farther than this from every exposed piece of a cut patch land on removed area. */
 export const SNAP = 1e-3;
 
@@ -42,10 +41,8 @@ export type Solid = Box & {
 
 export type ContactSplit = {
 	patches: PatchGeometry[];
-	/** Exposed fraction of the parent's clipped area, and area left unresolved (dropped). */
+	/** Exposed fraction of the parent's clipped area. */
 	exposed: number;
-	uncertainArea: number;
-	adaptive: boolean;
 };
 
 const dot = (a: ArrayLike<number>, b: ArrayLike<number>) =>
@@ -90,24 +87,23 @@ export function solidOf(path: string, faces: SolidFaces): Solid {
 		const extent = Math.max(1, ...min.map(Math.abs), ...max.map(Math.abs));
 		const tolerance = 1e-6 * extent;
 		const planes: number[] = [];
-		for (let f = 0; f < faces.length; f += 12) {
+		let convex = true;
+		// Each new plane is tested at once, so a non-convex solid stops at its first proof.
+		for (let f = 0; f < faces.length && convex; f += 12) {
 			const n = faces.subarray(f + 9, f + 12);
 			const d = dot(n, faces.subarray(f, f + 3));
 			let known = false;
 			for (let p = 0; p < planes.length && !known; p += 4)
 				known =
-					dot(planes.slice(p, p + 3), n) > 1 - 1e-9 && Math.abs(planes[p + 3]! - d) <= tolerance;
-			if (!known) planes.push(n[0]!, n[1]!, n[2]!, d);
-		}
-		let convex = true;
-		for (let p = 0; p < planes.length && convex; p += 4)
-			for (let f = 0; f < faces.length && convex; f += 12)
-				for (let v = 0; v < 9; v += 3)
-					if (
-						dot(planes.slice(p, p + 3), faces.subarray(f + v, f + v + 3)) - planes[p + 3]! >
-						tolerance
-					)
+					planes[p]! * n[0]! + planes[p + 1]! * n[1]! + planes[p + 2]! * n[2]! > 1 - 1e-9 &&
+					Math.abs(planes[p + 3]! - d) <= tolerance;
+			if (known) continue;
+			planes.push(n[0]!, n[1]!, n[2]!, d);
+			for (let g = 0; g < faces.length && convex; g += 12)
+				for (let v = g; v < g + 9; v += 3)
+					if (n[0]! * faces[v]! + n[1]! * faces[v + 1]! + n[2]! * faces[v + 2]! - d > tolerance)
 						convex = false;
+		}
 		cached = {
 			min: min as unknown as Vec3,
 			max: max as unknown as Vec3,
@@ -147,9 +143,9 @@ export async function solidOfCooperative(
 		const extent = Math.max(1, ...min.map(Math.abs), ...max.map(Math.abs));
 		const tolerance = 1e-6 * extent;
 		const planes: number[] = [];
-		for (let f = 0; f < faces.length; f += 12) {
-			if (f > 0 && f % 384 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
-				return null;
+		let convex = true;
+		let work = 0;
+		for (let f = 0; f < faces.length && convex; f += 12) {
 			const nx = faces[f + 9]!;
 			const ny = faces[f + 10]!;
 			const nz = faces[f + 11]!;
@@ -159,26 +155,18 @@ export async function solidOfCooperative(
 				const dn = planes[p]! * nx + planes[p + 1]! * ny + planes[p + 2]! * nz;
 				known = dn > 1 - 1e-9 && Math.abs(planes[p + 3]! - d) <= tolerance;
 			}
-			if (!known) planes.push(nx, ny, nz, d);
-		}
-		let convex = true;
-		for (let p = 0; p < planes.length && convex; p += 4) {
-			if (p > 0 && p % 64 === 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
-				return null;
-			const px = planes[p]!;
-			const py = planes[p + 1]!;
-			const pz = planes[p + 2]!;
-			const pd = planes[p + 3]!;
-			for (let f = 0; f < faces.length && convex; f += 12) {
-				for (let v = 0; v < 9; v += 3) {
-					if (
-						px * faces[f + v]! + py * faces[f + v + 1]! + pz * faces[f + v + 2]! - pd >
-						tolerance
-					) {
-						convex = false;
-						break;
-					}
-				}
+			work += planes.length;
+			if (!known) {
+				planes.push(nx, ny, nz, d);
+				for (let g = 0; g < faces.length && convex; g += 12)
+					for (let v = g; v < g + 9; v += 3)
+						if (nx * faces[v]! + ny * faces[v + 1]! + nz * faces[v + 2]! - d > tolerance)
+							convex = false;
+				work += faces.length;
+			}
+			if (work >= 65_536) {
+				work = 0;
+				if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return null;
 			}
 		}
 		cached = {
@@ -264,82 +252,124 @@ function convexExposed(piece: Piece, normal: Vec3, solid: Solid, minArea: number
 	return out;
 }
 
-/** Generalized winding number of a closed oriented surface at `p` (Van Oosterom–Strackee). */
-export function winding(faces: SolidFaces, p: Vec3) {
-	let total = 0;
-	for (let f = 0; f < faces.length; f += 12) {
-		let a = sub(faces.subarray(f, f + 3), p);
-		let b = sub(faces.subarray(f + 3, f + 6), p);
-		const c = sub(faces.subarray(f + 6, f + 9), p);
-		// Orient by the stored outward normal (mirrored instances flip winding, not normals).
-		if (dot(cross(sub(b, a), sub(c, a)), faces.subarray(f + 9, f + 12)) < 0) [a, b] = [b, a];
-		const la = norm(a);
-		const lb = norm(b);
-		const lc = norm(c);
-		const numerator = dot(a, cross(b, c));
-		const denominator = la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb;
-		total += 2 * Math.atan2(numerator, denominator);
-	}
-	return total / (4 * Math.PI);
-}
+type Segment = readonly [Vec3, Vec3];
 
-function boxMeetsFaces(solid: Solid, min: Vec3, max: Vec3) {
+/**
+ * Where a solid's surface crosses the plane `lift` above a piece, dropped back onto
+ * the piece, each segment running with the solid on its left as seen against
+ * `normal`. A vertex on that plane counts as above it, so neighbouring faces agree
+ * and the outline closes.
+ */
+function outlineOn(piece: Piece, normal: Vec3, solid: Solid, lift: number): Segment[] {
 	const { faces } = solid;
+	const level = dot(normal, piece.points[0]!) + lift;
+	const out: Segment[] = [];
 	for (let f = 0; f < faces.length; f += 12) {
-		let hit = true;
-		for (let k = 0; k < 3 && hit; k++) {
-			const lo = Math.min(faces[f + k]!, faces[f + 3 + k]!, faces[f + 6 + k]!);
-			const hi = Math.max(faces[f + k]!, faces[f + 3 + k]!, faces[f + 6 + k]!);
-			if (hi < min[k] || lo > max[k]) hit = false;
+		const height = [0, 3, 6].map((v) => dot(normal, faces.subarray(f + v, f + v + 3)) - level);
+		const ends: Vec3[] = [];
+		for (let i = 0; i < 3; i++) {
+			const j = (i + 1) % 3;
+			if (height[i]! >= 0 === height[j]! >= 0) continue;
+			const t = height[i]! / (height[i]! - height[j]!);
+			ends.push(
+				vec3((k) => {
+					const p = faces[f + i * 3 + k]!;
+					return p + t * (faces[f + j * 3 + k]! - p) - normal[k]! * lift;
+				}),
+			);
 		}
-		if (hit) return true;
+		if (ends.length !== 2) continue;
+		// Oriented by the stored outward normal: mirrored instances flip face order, not normals.
+		const [a, b] = [ends[0]!, ends[1]!];
+		const ordered = dot(cross(sub(b, a), normal), faces.subarray(f + 9, f + 12)) >= 0;
+		out.push(ordered ? [a, b] : [b, a]);
 	}
-	return false;
+	return out;
 }
 
-function adaptiveExposed(
-	piece: Piece,
-	normal: Vec3,
-	solid: Solid,
-	state: { leaves: number; uncertain: number },
-): Piece[] {
-	const lift = 10 * solid.tolerance + 1e-6;
-	const inside = (q: Vec3) =>
-		winding(
-			solid.faces,
-			vec3((k) => q[k]! + normal[k]! * lift),
-		) > 0.5;
-	const out: Piece[] = [];
-	const visit = (t: Vec3[], depth: number) => {
-		const centroid = vec3((k) => (t[0]![k]! + t[1]![k]! + t[2]![k]!) / 3);
-		// Winding is evaluated on the cell lifted off the receiving side, and is constant
-		// there unless a face crosses that lifted cell: a face flush with the patch (a
-		// solid resting on it) stays below it and does not make the cell mixed.
-		const up = t.map((q) => vec3((k) => q[k]! + normal[k]! * lift));
-		const min = vec3((k) => Math.min(up[0]![k]!, up[1]![k]!, up[2]![k]!) - lift / 4);
-		const max = vec3((k) => Math.max(up[0]![k]!, up[1]![k]!, up[2]![k]!) + lift / 4);
-		if (!boxMeetsFaces(solid, min, max)) {
-			if (!inside(centroid)) out.push({ triangle: piece.triangle, points: t });
-			return;
-		}
-		const edge = Math.max(
-			norm(sub(t[1]!, t[0]!)),
-			norm(sub(t[2]!, t[1]!)),
-			norm(sub(t[0]!, t[2]!)),
-		);
-		if (edge <= ADAPTIVE_EDGE || state.leaves >= ADAPTIVE_LEAVES) {
-			state.leaves++;
-			state.uncertain += polygonArea3(t);
-			return;
-		}
-		const m = [0, 1, 2].map((i) => vec3((k) => (t[i]![k]! + t[(i + 1) % 3]![k]!) / 2));
-		visit([t[0]!, m[0]!, m[2]!], depth + 1);
-		visit([m[0]!, t[1]!, m[1]!], depth + 1);
-		visit([m[2]!, m[1]!, t[2]!], depth + 1);
-		visit([m[0]!, m[1]!, m[2]!], depth + 1);
+/** Turns the outline makes around a point of its plane: 1 inside the solid, 0 outside. */
+function turnsAround(outline: readonly Segment[], p: Vec3, normal: Vec3) {
+	let angle = 0;
+	for (const [from, to] of outline) {
+		const a = sub(from, p);
+		const b = sub(to, p);
+		angle += Math.atan2(dot(cross(a, b), normal), dot(a, b));
+	}
+	return angle / (2 * Math.PI);
+}
+
+/** Whether a segment runs through the interior of a convex polygon, beyond `tol` of its edges. */
+function entersPolygon([a, b]: Segment, points: readonly Vec3[], normal: Vec3, tol: number) {
+	let t0 = 0;
+	let t1 = 1;
+	const length = norm(sub(b, a));
+	if (!(length > tol)) return false;
+	const centre = vec3((k) => points.reduce((sum, p) => sum + p[k]!, 0) / points.length);
+	for (let i = 0; i < points.length; i++) {
+		const edge = sub(points[(i + 1) % points.length]!, points[i]!);
+		const size = norm(edge);
+		if (!(size > tol)) continue;
+		let inward = cross(normal, edge).map((v) => v / size) as unknown as Vec3;
+		if (dot(inward, sub(centre, points[i]!)) < 0) inward = vec3((k) => -inward[k]!);
+		const da = dot(inward, sub(a, points[i]!)) - tol;
+		const db = dot(inward, sub(b, points[i]!)) - tol;
+		if (da <= 0 && db <= 0) return false;
+		if (da < 0) t0 = Math.max(t0, da / (da - db));
+		else if (db < 0) t1 = Math.min(t1, da / (da - db));
+	}
+	return (t1 - t0) * length > tol;
+}
+
+/** The plane across a part's longest axis with half of its outline on each side. */
+function halve(points: readonly Vec3[], segments: readonly Segment[]) {
+	const extent = (k: number) => {
+		const values = points.map((p) => p[k]!);
+		return Math.max(...values) - Math.min(...values);
 	};
-	for (let i = 1; i + 1 < piece.points.length; i++)
-		visit([piece.points[0]!, piece.points[i]!, piece.points[i + 1]!], 0);
+	const axis = [0, 1, 2].reduce((best, k) => (extent(k) > extent(best) ? k : best));
+	const middles = segments.map(([a, b]) => (a[axis]! + b[axis]!) / 2).sort((a, b) => a - b);
+	return { n: vec3((k) => (k === axis ? 1 : 0)), d: middles[middles.length >> 1]! };
+}
+
+/**
+ * Cut a flat piece by a faceted non-convex solid: split it along the outline the
+ * solid leaves on it, then keep the parts outside the solid.
+ */
+function outlineExposed(piece: Piece, normal: Vec3, solid: Solid, minArea: number): Piece[] {
+	const lift = 10 * solid.tolerance + 1e-6;
+	const tol = solid.tolerance;
+	const outline = outlineOn(piece, normal, solid, lift);
+	const out: Piece[] = [];
+	const pending: [Vec3[], readonly Segment[]][] = [[piece.points, outline]];
+	for (let next = pending.pop(); next; next = pending.pop()) {
+		const [points, segments] = next;
+		if (points.length < 3 || !(polygonArea3(points) > minArea)) continue;
+		const inside = segments.filter((segment) => entersPolygon(segment, points, normal, tol));
+		// A smooth outline's own segments barely divide it, so halve a dense part first.
+		if (inside.length > DENSE_OUTLINE) {
+			const middle = halve(points, inside);
+			const parts = split(points, middle.n, middle.d).map(
+				(part) =>
+					[part, inside.filter((s) => entersPolygon(s, part, normal, tol))] as [Vec3[], Segment[]],
+			);
+			if (parts.every(([, held]) => held.length <= 0.75 * inside.length)) {
+				pending.push(...parts);
+				continue;
+			}
+		}
+		const cut = inside[0];
+		if (!cut) {
+			const centre = vec3((k) => points.reduce((sum, p) => sum + p[k]!, 0) / points.length);
+			if (turnsAround(outline, centre, normal) <= 0.5)
+				out.push({ triangle: piece.triangle, points });
+			continue;
+		}
+		const across = cross(normal, sub(cut[1], cut[0]));
+		const size = norm(across);
+		const n = vec3((k) => across[k]! / size);
+		const rest = inside.filter((segment) => segment !== cut);
+		for (const part of split(points, n, dot(n, cut[0]))) pending.push([part, rest]);
+	}
 	return out;
 }
 
@@ -473,8 +503,6 @@ export function contactSplit(
 					Array.from(patch.triangles.subarray(t * 9 + c * 3, t * 9 + c * 3 + 3)) as unknown as Vec3,
 			),
 		});
-	const state = { leaves: 0, uncertain: 0 };
-	let adaptive = false;
 	const tol = Math.max(...touching.map((s) => s.tolerance));
 	const minArea = tol * tol;
 	for (const solid of touching) {
@@ -483,18 +511,14 @@ export function contactSplit(
 			const normal = Array.from(
 				patch.normals.subarray(piece.triangle * 3, piece.triangle * 3 + 3),
 			) as unknown as Vec3;
-			if (solid.planes) next.push(...convexExposed(piece, normal, solid, minArea));
-			else {
-				adaptive = true;
-				next.push(...adaptiveExposed(piece, normal, solid, state));
-			}
+			const cut = solid.planes ? convexExposed : outlineExposed;
+			for (const part of cut(piece, normal, solid, minArea)) next.push(part);
 		}
 		pieces = next;
 	}
 	let exposedArea = 0;
 	for (const piece of pieces) exposedArea += polygonArea3(piece.points);
-	if (Math.abs(exposedArea - patch.area) <= 1e-9 * Math.max(1, patch.area) && !state.uncertain)
-		return null;
+	if (Math.abs(exposedArea - patch.area) <= 1e-9 * Math.max(1, patch.area)) return null;
 	// Edge-connected components.
 	const parent = pieces.map((_, i) => i);
 	const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
@@ -524,8 +548,6 @@ export function contactSplit(
 	return {
 		patches,
 		exposed: patch.area > 0 ? exposedArea / patch.area : 0,
-		uncertainArea: state.uncertain,
-		adaptive,
 	};
 }
 
