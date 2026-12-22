@@ -196,7 +196,12 @@ function traceSheet(k: Vec3, roughness: number, rand: () => number): SheetPath {
 	return { outcome: 'lost', weight: 0 };
 }
 
-function straightResidual(roughness: number, sunSamples: number, skySamples: number) {
+// Vitest's worker RPC times out after 60 s without an event-loop turn, which fails
+// the whole run even when every test passes. Long sample loops must yield.
+const YIELD_EVERY = 250_000;
+const yieldLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+async function straightResidual(roughness: number, sunSamples: number, skySamples: number) {
 	// Analytic straight-sheet irradiance, cell-averaged at 0.1 m.
 	const sunT = fresnelSheet(Math.abs(SUN_DIR[2]));
 	const sunCell = new Float64Array(NX * NZ);
@@ -349,6 +354,7 @@ function straightResidual(roughness: number, sunSamples: number, skySamples: num
 		if (path.outcome === 'transmit' && path.weight > 0) sunTransmitFlux += sunSampleFlux * path.weight;
 		else if (path.outcome === 'reflect' && path.weight > 0) sunReflectFlux += sunSampleFlux * path.weight;
 		deposit(path, px, py, sunSampleFlux, sunRefCell);
+		if ((n + 1) % YIELD_EVERY === 0) await yieldLoop();
 	}
 	// Sky: cosine-weighted directions over the outside hemisphere; only
 	// directions above the horizon (source y > 0) carry sky radiance. Flux weight
@@ -378,6 +384,7 @@ function straightResidual(roughness: number, sunSamples: number, skySamples: num
 		if (path.outcome === 'transmit' && path.weight > 0) skyTransmitFlux += skySampleFlux * path.weight;
 		else if (path.outcome === 'reflect' && path.weight > 0) skyReflectFlux += skySampleFlux * path.weight;
 		deposit(path, px, py, skySampleFlux, skyRefCell);
+		if ((n + 1) % YIELD_EVERY === 0) await yieldLoop();
 	}
 	// Closed-box energy reference: total outgoing flux (both reflection and
 	// transmission, over every direction, including upward ceiling paths) must
@@ -634,8 +641,6 @@ function traceSolidProduction(
 }
 
 export async function solidResidual(roughness: number, sunSamples: number, skySamples: number) {
-	const yieldEvery = 250_000;
-	const yieldLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 	const NX = 21, NZ = 31, X0 = -1.05, Z0 = 0.2, DX = 0.1, DZ = 0.1;
 	const cellArea = DX * DZ;
 	const paneArea = 2 * PANE_X * (PANE_Y1 - PANE_Y0);
@@ -696,7 +701,7 @@ export async function solidResidual(roughness: number, sunSamples: number, skySa
 			const prod = traceSolidProduction(kSun, px, py, roughness, prodRand);
 			deposit(prod, sunSampleFlux * PROD_STRIDE, prodCell, 'prod');
 		}
-		if ((n + 1) % yieldEvery === 0) await yieldLoop();
+		if ((n + 1) % YIELD_EVERY === 0) await yieldLoop();
 	}
 	const skySampleFlux = (L_SKY * Math.PI * paneArea) / skySamples;
 	for (let n = 0; n < skySamples; n++) {
@@ -713,7 +718,7 @@ export async function solidResidual(roughness: number, sunSamples: number, skySa
 			const prod = traceSolidProduction(k, px, py, roughness, prodRand);
 			deposit(prod, skySampleFlux * PROD_STRIDE, prodCell, 'prod');
 		}
-		if ((n + 1) % yieldEvery === 0) await yieldLoop();
+		if ((n + 1) % YIELD_EVERY === 0) await yieldLoop();
 	}
 	const maxRef = Math.max(...refCell);
 	let prodSq = 0, prodActive = 0, prodFlux = 0, refFlux = 0;
@@ -744,7 +749,7 @@ export async function solidResidual(roughness: number, sunSamples: number, skySa
 }
 
 describe('Stage 6b WS1e · W6a rough-sheet measurement (independent reference)', () => {
-	it('validates the smooth closed-box reference and records the roughness 0.2 gate result', () => {
+	it('validates the smooth closed-box reference and records the roughness 0.2 gate result', async () => {
 		// Closed room with a 1.6 m x 2.0 m window in the z=0 wall, sun at 45°, overcast
 		// sky L=1.5, floor cells on a 0.1 m grid. The straight comparator is an
 		// independent analytic straight-sheet model (cell-integrated T at local
@@ -754,7 +759,7 @@ describe('Stage 6b WS1e · W6a rough-sheet measurement (independent reference)',
 		// reflections until each ray exits. All physical paths are weighted (no
 		// accepted-count renormalisation) and upward-scattered ceiling paths are
 		// retained as valid flux.
-		const smooth = straightResidual(0, 8_000_000, 6_000_000);
+		const smooth = await straightResidual(0, 8_000_000, 6_000_000);
 		console.log('SMOOTH', JSON.stringify(smooth));
 		// Smooth reference must match the straight-sheet analytic comparator within
 		// the D1 local/flux gates (the comparator is not a D1 solver invocation).
@@ -763,7 +768,7 @@ describe('Stage 6b WS1e · W6a rough-sheet measurement (independent reference)',
 		expect(smooth.fluxRel).toBeLessThan(0.01);
 		expect(smooth.totalFluxRel).toBeLessThan(0.01);
 
-		const rough = straightResidual(0.2, 12_000_000, 8_000_000);
+		const rough = await straightResidual(0.2, 12_000_000, 8_000_000);
 		console.log('ROUGH', JSON.stringify(rough));
 		// Closed-box energy is conserved within the 1% flux gate over all
 		// outgoing directions (reflected + transmitted, including upward-scattered
