@@ -1,0 +1,49 @@
+
+> personal-portfolios@0.1.0 test:harness
+> node --test tools/ci/classify.test.mjs tools/ci/ci-reliability.test.mjs tools/ci/ci-infrastructure.test.mjs tools/qualification/qei.test.mjs
+
+✔ every workflow image is a digest declared in the mirror manifest (1.07675ms)
+✔ every action is pinned to a commit with its release named (1.068875ms)
+✔ preparation steps, and only those, carry the infrastructure prefix (0.694625ms)
+✔ retries wrap only git fetch and no step ignores a failure (0.232ms)
+✔ the bounded retry stops on success and keeps the final exit status (230.680833ms)
+✔ a failed image pull reads as infrastructure and a failed suite as verification (0.212208ms)
+✔ unknown steps are never excused and lost runners or cancellations give no verdict (0.547792ms)
+✔ an image already in the mirror is verified without contacting upstream (0.219625ms)
+✔ a refused upstream falls back to the same digest and a wrong digest is rejected (0.437042ms)
+✔ the manifest refuses tags, short digests and foreign mirrors (0.282208ms)
+✔ the shared lane budget keeps CI margin above the 5 s Vitest default (0.4395ms)
+✔ every Vitest project applies the shared lane test budget (2.685208ms)
+✔ non-runtime allowlist includes docs, prototypes, agents and config-only files (1.879792ms)
+✔ isolated prototype changes route to the documentation check (0.104291ms)
+✔ editor heavy owners run editor and heavy but not API (0.126167ms)
+✔ package heavy owners and fail-closed paths run every lane (0.080084ms)
+✔ confined authoring, routes, experience, platform and visitor paths skip heavy (0.073625ms)
+✔ confined non-heavy unit tests skip heavy (0.060583ms)
+✔ heavy tests under confined prefixes still run heavy (0.063125ms)
+✔ API paths route only the API lane and skip heavy (0.050542ms)
+✔ packages route both editor and API lanes (0.066125ms)
+✔ mixed documentation and code is not docs-only (0.097875ms)
+✔ an empty delta fails closed (0.055417ms)
+✔ mounted inventory matches the reviewed snapshot (3.12825ms)
+✔ with nothing observed every mounted gate stays visible and no witness passes (5.623583ms)
+✔ an unfinished or early-withheld Preview job does not pass the refusal gates (0.715083ms)
+✔ conditionally emitted and undeclared gates fail (0.114333ms)
+✔ the Preview witness runs without Stage convergence or journeys (0.373417ms)
+✔ the WS1 lane has no witness waiting on WS6 or WS8 (0.162125ms)
+✔ unlanded capability is outstanding, not pass (0.132708ms)
+✔ unrelated changes keep evidence; relevant, transitive and unknown inputs do not (291.856875ms)
+✔ an unresolvable dependency group is reported unknown (24.1555ms)
+✔ a source change during a run invalidates its evidence (180.315542ms)
+✔ a failed prerequisite blocks its witness; voiding needs a reason (155.986959ms)
+✔ a rerun never hides an earlier compatible failure (1444.918625ms)
+✔ references are reused only for identical provenance and intact content (2.575083ms)
+✔ the host lock is exclusive and released (0.7965ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2232.895375

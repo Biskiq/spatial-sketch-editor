@@ -76,8 +76,10 @@ The script checks and classifies the exact floor tier, writes
 `hardware_tier`, `floor_memory_requirement_bytes`, git commit/branch, `worktree_dirty` and
 `tracked_source_dirty`), then runs the runner for `webgpu` only. A non-`webgpu` argument is
 refused with reason `webgpu-required` and exit status 2; WebGL2 qualification is no longer
-launched. It takes 10–30 minutes: the first D1/G3 settle is the long wait on the M2, and each
-accepted-source change settles again.
+launched. It takes about 10–30 minutes while G4 is withheld: the first D1/G3 settle is the
+long wait on the M2, and each accepted-source change settles again. With WS1 G4 composition
+published, the clean floor run took about 2 h 05 min using the default 20-minute settle
+timeout (see [`ws1-evidence.md`](ws1-evidence.md)).
 
 To write to a scratch directory instead (for a trial run):
 
@@ -92,7 +94,7 @@ docs/qa/g4-stage-6b/run-m2.sh /tmp/g4-6b-run
 node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs docs/qa/g4-stage-6b/evidence webgpu
 
 # one surface sequence, with explicit timeouts (milliseconds)
-G4_6B_SETTLE_MS=600000 G4_6B_BURST_FRAMES=90 \
+G4_6B_SETTLE_MS=1200000 G4_6B_BURST_FRAMES=90 \
   node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs /tmp/g4-6b-webgpu webgpu
 ```
 
@@ -102,8 +104,8 @@ Environment variables:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `G4_6B_SETTLE_MS` | `600000` | Upper bound for each D1/G3 settle wait and epoch recovery |
-| `G4_6B_BURST_SETTLE_MS` | `min(G4_6B_SETTLE_MS, 120000)` | Upper bound for the settle wait after the interaction burst |
+| `G4_6B_SETTLE_MS` | `1200000` | Upper bound for each D1/G3 settle wait and epoch recovery |
+| `G4_6B_BURST_SETTLE_MS` | `G4_6B_SETTLE_MS` (default `1200000`) | Upper bound for the settle wait after the interaction burst |
 | `G4_6B_BURST_FRAMES` | `90` | Frames in each interaction burst (telemetry off and on) |
 | `G4_6B_ALLOW_ABOVE_FLOOR` | unset | Manual `mounted.mjs` runs only. Set to `1` only for a diagnostic run on a host that is not the exact floor tier; the report is tagged `above-floor-or-unsupported`, floor-tier gates still fail and the run is not floor evidence. `run-m2.sh` always refuses above-floor hosts. |
 
@@ -139,7 +141,11 @@ backend also writes:
 recorded M2 run. It includes the full JSON reports, telemetry logs and selected images; larger
 scratch-run images can be left in the run directory. `docs/qa/g4-stage-6b/evidence/ws4a/` keeps
 the WS4a M2 bundle (same layout), plus `ws4a-qualification.json`, `baseline-comparison.json`,
-the raw probe runs and `mounted-lifecycle-summary.json`.
+the raw probe runs and `mounted-lifecycle-summary.json`. `docs/qa/g4-stage-6b/evidence/ws1/`
+keeps the clean WS1 WebGPU run (`mounted.json`, contact sheet, per-scene collect JSON, graded,
+linear, G3 and G4 channel PNGs, telemetry JSON) plus the focused W5a/W5b/W6a logs and
+historical branch diagnostics; read [`ws1-evidence.md`](ws1-evidence.md) for the gate result
+(222/249 pass, 27 fail) and remaining limits.
 
 ## Reading the result
 
@@ -183,6 +189,9 @@ npm run check
 npm run check:docs
 npx vitest run --mode arch apps/editor/tests/arch
 cd apps/editor && npx vitest run tests/e2e/g4-stage-6b/exhibition.test.ts
+cd apps/editor && npx vitest run --mode fast \
+  tests/lib/render/g4/stage-6b-ws1.test.ts \
+  tests/lib/render/g4/stage-6b-ws1-w6a.test.ts
 ```
 
 ## WS4a lifecycle and reuse checks
@@ -247,8 +256,16 @@ as measured historical evidence. The WebGL2 arm is superseded; new runs use WebG
 
 WS4a fixes the `endedFor` post-burst defect: on the WS4a M2 evidence bundle
 (`evidence/ws4a/mounted.json`) 340/340 gates pass, the post-burst final pass and overlay
-presentation arrive on both backends, and G4 starts stay 0 across the interaction burst. The
-G3 withholding and dielectric/noDielectric refusal conditions below remain open (WS1/WS7).
+presentation arrive on both backends, and G4 starts stay 0 across the interaction burst.
+
+**Current WS1 status (2026-12-21).** WS1 publishes the full G4 product and admitted dielectric
+casters on WebGPU, so the WS0 dielectric/noDielectric withholding conditions below no longer
+describe the current product. The clean WS1 mounted run at `03fb21623` passes 222/249 gates
+and fails 27; the strict full-scene G4 product, receiver resolution, presentation/lifecycle,
+post-burst and telemetry gates remain open. Read [`ws1-evidence.md`](ws1-evidence.md) before
+using the WS0 conditions below. In particular, WS1 now reports 143,988 owned / 0 unresolved
+G3 pixels under G4 composition, but the G4 product is unqualified and refuses 143,244 pixels;
+no qualified visual acceptance is claimed until WS8/WS6-correct/WS7 close their gates.
 
 These are observed production behaviours that WS0 records rather than fixes:
 

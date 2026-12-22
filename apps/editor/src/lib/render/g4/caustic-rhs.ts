@@ -304,11 +304,15 @@ export function buildCausticD1PatchTargets(input: {
 				reason: 'patch-binding-mismatch',
 				message: `D1 patch ${patch.key} ownership disagrees with its V1 chart binding.`,
 			};
-		if (Math.abs(patch.area - binding.area) > areaTolerance(Math.max(patch.area, binding.area)))
+		const bindingPhysicalArea = binding.area * binding.chartAreaScaleM2;
+		if (
+			Math.abs(patch.area - bindingPhysicalArea) >
+			areaTolerance(Math.max(patch.area, bindingPhysicalArea))
+		)
 			return {
 				ok: false,
 				reason: 'patch-area-mismatch',
-				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding area ${binding.area}.`,
+				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding physical area ${bindingPhysicalArea}.`,
 			};
 		const pieces: FootprintPiece[] = [];
 		const polygons: Polygon2[] = [];
@@ -1090,11 +1094,15 @@ async function buildCausticD1PatchTargetsCooperative(
 				reason: 'patch-binding-mismatch',
 				message: `D1 patch ${patch.key} ownership disagrees with its V1 chart binding.`,
 			};
-		if (Math.abs(patch.area - binding.area) > areaTolerance(Math.max(patch.area, binding.area)))
+		const bindingPhysicalArea = binding.area * binding.chartAreaScaleM2;
+		if (
+			Math.abs(patch.area - bindingPhysicalArea) >
+			areaTolerance(Math.max(patch.area, bindingPhysicalArea))
+		)
 			return {
 				ok: false,
 				reason: 'patch-area-mismatch',
-				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding area ${binding.area}.`,
+				message: `D1 patch ${patch.key} area ${patch.area} disagrees with V1 binding physical area ${bindingPhysicalArea}.`,
 			};
 		const pieces: FootprintPiece[] = [];
 		const polygons: Polygon2[] = [];

@@ -142,11 +142,19 @@ function visitHeld(
 	const ray = (row: RayRow, category: Category) => {
 		for (const a of [row.target, row.distance, row.origin, row.direction, row.transmission])
 			visit(a, a.byteLength, category);
+		visit(row.chord, row.chord.byteLength, category);
 		visit(row.weight, row.weight.byteLength, category);
 	};
 	const shadow = (row: ShadowRow, category: Category) => {
 		for (const a of [row.start, row.end, row.value, row.uncertain])
 			if (a) visit(a, a.byteLength, category);
+		if (row.g4Owned) visit(row.g4Owned, row.g4Owned.byteLength, category);
+		if (row.caster)
+			visit(
+				row.caster,
+				row.caster.reduce((n, tag) => n + 2 * tag.length + 2, 0),
+				category,
+			);
 	};
 	for (const row of state.rows) ray(row, 'exchange');
 	for (const list of state.shadows.values()) for (const row of list) shadow(row, 'shadows');

@@ -1,7 +1,7 @@
 /**
  * G4 Stage 3b · explicit U receiver public entry points.
  */
-import { isRegisteredUReceiverStore } from './u-receiver-validation';
+import { findUReceiverStoreEntry, isRegisteredUReceiverStore } from './u-receiver-validation';
 import type { DiffuseResponseFamily } from './response-types';
 import type { UReceiverStore } from './u-receiver-types';
 
@@ -54,7 +54,7 @@ export function listUReceiverSources(
 	family?: DiffuseResponseFamily,
 ): readonly string[] {
 	if (!isRegisteredUReceiverStore(store)) return [];
-	const entry = store.entries.find((candidate) => candidate.leafId === leafId);
+	const entry = findUReceiverStoreEntry(store, leafId);
 	if (!entry) return [];
 	const seen = new Set<string>();
 	for (const event of entry.events) {
@@ -70,5 +70,5 @@ export function uReceiverEntryForLeaf(
 	leafId: string,
 ): UReceiverStore['entries'][number] | null {
 	if (!isRegisteredUReceiverStore(store)) return null;
-	return store.entries.find((candidate) => candidate.leafId === leafId) ?? null;
+	return findUReceiverStoreEntry(store, leafId);
 }

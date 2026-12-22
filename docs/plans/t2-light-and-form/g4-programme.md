@@ -70,7 +70,7 @@ pipeline. No one proof substitutes for the others.
 | W5 · Sampling | IID, source-only, joint RQMC, targeted and learned mixtures, splitting, allocation and their ablations. Frosted pane over 50 m² at 10⁵–10⁶ roots and a rare focused path. Two arches, zero-probability learned bin becoming bright, screened portal, disjoint reflecting route, tails and tiny apertures. Shuffle jobs and dimensions, pause/resume and vary worker chunks with fixed root IDs. |
 | W6 · Secondary field | Near-wall focal spot, hidden dogleg, remote windows, moving aperture, D2 bright-to-dark controls, repeated bays with rotation, colour override and intersected cage. Compare uniform 0.5 m, adaptive and at least 4× finer uniform linear resolution, then refine reference again. Track near-field origin, reciprocity, loss, remote readings, global residual and matrix conditioning. |
 | W7 · Publication | Editable Cabinet with curved glass and mirror over two stepped receivers, thin wall, remove lens, change roughness, size and spectrum. Include sharp mixed metal, straight pane primary, jittered diffuse edge, foreground slat and refused path. Compare native 2×2 and capped 5/5, fractional filtering, valid→invalid pass, no D1, closure miss and no G4. Capture per-term linear and graded controls in Stage and detached Preview on verified WebGPU. Preserve ordinary G1/G2/G3, LF3, Artwork, P7 and marks. |
-| W8 · Recovery and scale | Two-source gain, hidden/reborn and unsampled source, albedo-only versus material changing S, IOR, absorption, fog, weather, remote blocker, alpha asset arrival, Save/Undo/Redo and ABA. Cancel during pilot, split, rebin, solve, transfer and install. Orbit, scrub, Escape, resize, hide, loss, crash, disposal, constrained budget, long settling, eviction and cold replay. Exercise multi-room Hall workload now at supported geometry, reserve the final [Grand Hall](./instrument.md#i2--bounded-residency-prepared-reading-and-grand-hall-acceptance) claim for its T1/I2 prerequisites. Stage 6b WS4a: dependency-keyed reuse across D1 transitions and camera rest, receiver geometry per epoch, studio/no-D1 route, real studio fog-only edit, two-source gain, weather/remote-blocker/alpha arrival, repeated-frame/accepted-state restore/scrub (modeled; no UI Save/Escape/Undo/Redo actions are mounted), constrained-budget refusal reuse with verified proof, geometry eviction and fresh-scope cold replay parity are verified through the production worker host and WS0 runner; relightable retention (WS4b), capacity policy (WS5), corrections (WS6) and dielectric transport (WS1) remain (`docs/qa/g4-stage-6b/ws4a-evidence.md`) |
+| W8 · Recovery and scale | Two-source gain, hidden/reborn and unsampled source, albedo-only versus material changing S, IOR, absorption, fog, weather, remote blocker, alpha asset arrival, Save/Undo/Redo and ABA. Cancel during pilot, split, rebin, solve, transfer and install. Orbit, scrub, Escape, resize, hide, loss, crash, disposal, constrained budget, long settling, eviction and cold replay. Exercise multi-room Hall workload now at supported geometry, reserve the final [Grand Hall](./instrument.md#i2--bounded-residency-prepared-reading-and-grand-hall-acceptance) claim for its T1/I2 prerequisites. Stage 6b WS4a: dependency-keyed reuse across D1 transitions and camera rest, receiver geometry per epoch, studio/no-D1 route, real studio fog-only edit, two-source gain, weather/remote-blocker/alpha arrival, repeated-frame/accepted-state restore/scrub (modeled; no UI Save/Escape/Undo/Redo actions are mounted), constrained-budget refusal reuse with verified proof, geometry eviction and fresh-scope cold replay parity are verified through the production worker host and WS0 runner; relightable retention (WS4b), capacity policy (WS5) and corrections (WS6) remain; dielectric transport (WS1) is implemented on PR #632 and its clean mounted WebGPU qualification passes 222/249 strict gates with 27 failures (WS8 U-store/receiver families, 0.5 m coarsened cells, presentation/lifecycle/post-burst gates), so WS1 is not yet qualified (`docs/qa/g4-stage-6b/ws1-evidence.md`; `docs/qa/g4-stage-6b/ws4a-evidence.md`) |
 
 ### Gates and decision protocol
 
@@ -2358,6 +2358,95 @@ NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/heap-attribution.ts docs/qa/g4-stage-6b/ws5-inventory/heap-attribution-after.json
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts emit /tmp/ws5-field-after.json
 NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps/editor/vitest.config.ts apps/editor/tests/e2e/g4-stage-6b-ws5-inventory/field-parity.ts compare /tmp/ws5-field-before.json /tmp/ws5-field-after.json docs/qa/g4-stage-6b/ws5-inventory/field-parity.json
+```
+
+## Stage 6b WS1 checkpoint record (2026-12-21)
+
+**Final disposition.** WS1 is accepted on PR #632 at production source `a06a81c3c`, through the
+focused QEI lanes (99/99). Final review corrected rough-sheet transmission, which production had
+classed as straight T and so lost between D1 and G4. In the Stage 3c record above, the Cabinet's
+rough straight pane now carries `sheet-rough-transmission`, not `sheet-exchange-break-physical`.
+See [`ws1-evidence.md`](../../qa/g4-stage-6b/ws1-evidence.md). The checkpoint below is historical.
+
+**Implementation.** Stage 6b WS1 (dielectric partition) is integrated on draft PR #632, branch
+`feat/g4-stage-6b-ws1-dielectric-partition`, through implementation commits `b619952b5`,
+`d5a287dcb` and `03fb21623`, plus evidence/closeout commit `1f401bf25` (docs and evidence
+only, no product source; later docs-only corrections do not change the qualification source).
+The qualification source commit is `03fb21623`. It covers
+(a) definite retained G4-owned zeros in D1
+estimators, (b) V1 straight-chord transmission for D1 exchange/display gather, (c) per-caster
+admission, (d) G4 sky emission through casters and change classes, (e) W6a rough-sheet
+measurement and A8 disposition, and (f) G3 withholding/visual work. It reuses the canonical
+WS5 capacity and scheduling mechanisms and leaves `OPTICAL_FLOOR_POLICY` unchanged at
+`provisional-pre-measurement` (`320 MiB CPU / 96 MiB GPU / 384 MiB unified`); the 16 ms
+raw-field watchdog exception remains owned by WS6-correct with integrated verification in WS7.
+`origin/main` advanced externally to `b081f59ea` (WS2 #634, WS4b #635); this branch was not
+rebased or merged. It was 3 ahead / 30 behind at run start and 4 ahead / 30 behind at the
+evidence commit `1f401bf25`.
+
+- **Independent references and focused tests:** committed focused log records 55/55 contract
+  tests passing (4 files: `stage-6b-ws1`, `stage-6a-producer`, `exhibition`,
+  `stage-3a-d1-coupling`); the same 4-file command rechecked at closeout passes 56/56 (one test
+  added later). The 2-file WS1/W5/W6a witness set passes 26/26 (rechecked after the evidence
+  commit). W5a
+  production/D1 F/1.0 lens in a 10:1 diffuse room: NRMS 0.968% (0.009683), p95 1.658%
+  (0.01658), flux relative 0.810% (0.008104), under NRMS ≤5%, p95 ≤10%, flux <1%. W5b sealed
+  45°–90°–45° TIR chamber ratio 0 ≤1% gate (open ratio 1.0119). W6a closed-box reference:
+  smooth NRMS 1.936%, p95 4.842%, flux 0.011%; production rough sheet NRMS 2.5007%, p95
+  5.715%, flux 0.0436%, total flux 0.397%; frosted solid slab NRMS 2.4937%, p95 5.2049%,
+  flux 0.0283%, production total flux 0.405% (gates NRMS ≤3%, p95 ≤10%, flux/total flux ≤1%).
+  The historical straight-sheet comparator fails at NRMS 29.80%, p95 67.52%, which supports
+  the A8 routing of rough-sheet transmission to G4.
+- **Mounted WebGPU qualification (clean commit `03fb21623`, floor M2 16 GiB, 2 h 05 min):**
+  **222/249 gates pass, 27 fail, exit 1.** Both surfaces report observed WebGPU; 0 page
+  errors/crashes/shader issues/WebGL copies; maximum renderer RSS 969 MB. Full G4 product
+  status `published`, route `d1-coupled`, 9 admitted casters (7 dielectric: 2 optical solids +
+  5 panes; 2 specular), 6 sources including sun/moon/sky, 196,608 roots, 48,960 slices,
+  0.5 m coarsened receiver cells, 8 replicates × 4,096 roots; total 530,485.8 ms (forward
+  524,564.4, reconstruction 3,370.0, RHS 2,323.2, coupled D1 158.7, receivers 66.3); ledger
+  peak CPU 181,121,408 B and capacity peak 188,642,145 B under the 335,544,320 B ceiling.
+  G3 Stage 621,241.8 ms / Preview 629,972.4 ms, 143,988 owned / 0 unresolved at 64 spp; Stage
+  9,215,232 paths, 263,605,229 triangles, 1,507 `shadingLeak`, uncertain `{}`.
+- **Strict failures (not weakened):** full-scene and matched G4 ON product gates fail
+  (`qualified=false`; Stage 744 qualified / 143,244 refused, Preview 780 / 143,208 refused;
+  `retainedQ=0`, `explicitU=0`; cell 0.5 m vs 0.125 m; additive error 0). Labels include
+  `explicit-u-store-absent`, `missing-response:u-response-unavailable` and
+  `missing-response:unsupported-response-family`. The WS8 receiver-family/U-store gap is not
+  faked. Stage overlay is hidden at full capture after G4 publication, blocking Stage epoch
+  fault injection; Preview fault control passes. Matched G4 ON Stage linear mean luminance is
+  157.89 vs 4,428.21 OFF, failing the positive-radiance gate. `noDielectric` admits 5 dielectric
+  panes + 2 specular and publishes a 24,576-root first-valid product, but Stage G4 toggles
+  change Preview pass state (isolation gate fails). Sky edit publishes first-valid 24,576 roots
+  (starts 2→3); sky-gain starts two updates (3→5, superseded `d1-unsettled`); weather/fog starts
+  none and times out after 1,200,066 ms. The 90-frame interaction burst (rAF mean off/on
+  52.011 / 24.308 ms) leaves the overlay hidden, no new final G3 pass after a 1,200,056 ms
+  timeout, stale epochs on both surfaces, and empty post-burst telemetry; baseline capacity
+  telemetry dropped 242,590 Stage / 274,219 Preview events at its 20,000 limit.
+- **Limitations and handoff:** WS1 does not claim qualification or Stage 6b closure. WS8 owns
+  production receiver families and the U store; WS6-correct owns adaptive focus leaves
+  (0.125 m receiver resolution) and the 16 ms raw-field watchdog; WS1/WS2/WS4 own the open
+  presentation, source-edit scheduling, Preview-isolation and post-burst defects; WS4c/WS7 own
+  graded-frame visual-convergence acceptance. G3 now reports 0 unresolved under G4
+  composition, but G4 refuses 143,244 pixels, so this is not a qualified visual result. Full
+  record, gate list and evidence inventory:
+  [`docs/qa/g4-stage-6b/ws1-evidence.md`](../../qa/g4-stage-6b/ws1-evidence.md) and
+  `docs/qa/g4-stage-6b/evidence/ws1/`.
+
+**Reproduction commands (repo root unless noted).**
+
+```sh
+node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs docs/qa/g4-stage-6b/evidence/ws1 webgpu
+./node_modules/.bin/vitest run --config vitest.config.ts \
+  apps/editor/tests/lib/render/g4/stage-6b-ws1.test.ts \
+  apps/editor/tests/lib/render/g4/stage-6a-producer.test.ts \
+  apps/editor/tests/e2e/g4-stage-6b/exhibition.test.ts \
+  apps/editor/tests/lib/render/g4/stage-3a-d1-coupling.test.ts
+(cd apps/editor && npx vitest run --mode fast \
+  tests/lib/render/g4/stage-6b-ws1.test.ts \
+  tests/lib/render/g4/stage-6b-ws1-w6a.test.ts)
+npm run check
+npm run check:docs
+npx vitest run --mode arch apps/editor/tests/arch
 ```
 
 ## Stage 6b WS2 checkpoint record (2026-12-20)

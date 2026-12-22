@@ -689,6 +689,71 @@ describe('G4 Stage 3b physical reverse eye estimator', () => {
 		expect(sample.stats.vertices).toBe(2);
 	});
 
+	it('A8: scatters through a rough thin sheet as S instead of continuing straight', async () => {
+		const floor = new Mesh(new PlaneGeometry(4, 1), lambert(0.5));
+		floor.uuid = 'floor-rough-sheet';
+		floor.position.set(2, 0, 0.5);
+		floor.rotation.x = -Math.PI / 2;
+		const pane = new Mesh(
+			new PlaneGeometry(4, 1),
+			createThinPaneMaterial({ colour: '#ffffff', roughness: 0.2 }).material,
+		);
+		pane.uuid = 'pane-rough-sheet';
+		pane.position.set(2, 1, 0.5);
+		pane.rotation.x = -Math.PI / 2;
+		const world = opticalWorld([floor, pane]);
+		await world.install();
+		const floorQuery = queryOpticalScene(world.scene, {
+			kind: 'nearest',
+			ray: { origin: [2, 0.75, 0.5], direction: DIRECTION, mip: 0 },
+		});
+		if (floorQuery.status !== 'hit') throw new Error(`rough floor query: ${floorQuery.status}`);
+		const { mesh, binding } = floorBindingAndMesh(
+			floorQuery.hit.instancePath,
+			floorQuery.hit.materialId,
+		);
+		const qProvider = qProviderForFloor(mesh, binding);
+		const ctx: EyeTransportContext = {
+			scene: world.scene,
+			shading: new Map([[floorQuery.hit.materialId, FLOOR_LAMBERT]]),
+			fog: [],
+			medium: null,
+		};
+		let seed = 0x1234abcd;
+		const sampler: Sampler = {
+			next() {
+				seed ^= seed << 13;
+				seed ^= seed >>> 17;
+				seed ^= seed << 5;
+				return ((seed >>> 0) + 0.5) / 4294967296;
+			},
+			get dimension() {
+				return 0;
+			},
+		};
+		// The straight ray lands just inside cell-b; only a scattered one reaches cell-a.
+		const responses = new Set<string>();
+		let transmitted = 0;
+		for (let i = 0; i < 200; i++) {
+			const sample = traceEyePathSample({
+				ctx,
+				origin: [1.02, 1.5, 0.5],
+				direction: DIRECTION,
+				sampler,
+				pixelOwner: 'pixel-rough-sheet',
+				qProvider,
+			});
+			expect(sample.pathWord).not.toContain('T');
+			const contribution = sample.contributions[0];
+			if (!contribution) continue;
+			transmitted += 1;
+			expect(contribution.tag.pathWord.endsWith('QS')).toBe(true);
+			responses.add(contribution.tag.response.map((v) => v.toFixed(6)).join(','));
+		}
+		expect(transmitted).toBeGreaterThan(120);
+		expect(responses.size).toBe(2);
+	});
+
 	it('reproduces the unbiased roulette continuation weight through a thin-sheet cavity', async () => {
 		const floor = new Mesh(new PlaneGeometry(1, 1), lambert(0.5));
 		floor.uuid = 'roulette-floor';

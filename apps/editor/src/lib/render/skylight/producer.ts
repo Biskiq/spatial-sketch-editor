@@ -427,7 +427,12 @@ export function createSpatialSkylight(
 			// A cancelled or failed build returns its surface reservation and slots.
 			surfaces.abandon();
 			if (stopped && !bounce.takeAborted()) stats.cancellations += 1;
-			if (stopped) return;
+			if (stopped) {
+				// Coordinator cancellation is not an explicit abort: rebuild the
+				// current accepted identity rather than staying unset.
+				if (!aborted && !disposed && building() && input !== null) request();
+				return;
+			}
 			failed = failure(error, illuminationKey(input));
 			if (installed !== null && installed.key !== failed.key) detach();
 			notifyOpticalChange();
@@ -555,7 +560,20 @@ export function createSpatialSkylight(
 			const replan = !disposed && surfaces.setView(view) && building();
 			if (replan && (settledFor(illuminationKey(input)) || jobs.busy())) request();
 		},
-		settledDiffuse: () => (active && !animating ? bounce.settled() : null), // G3's D1 inputs
+		settledDiffuse: () => {
+			// G3's D1 inputs: only the fine solve for the current source product
+			// under the current accepted epoch. A stale solve cannot start G3/G4.
+			if (!active || animating) return null;
+			const key = illuminationKey(input);
+			if (!settledFor(key)) return null;
+			const settled = bounce.settled();
+			if (settled === null) return null;
+			if (settled.epochKey !== undefined) {
+				const current = optical?.epoch ? JSON.stringify(optical.epoch()) : null;
+				if (settled.epochKey !== current) return null;
+			}
+			return settled;
+		},
 		/** WS2 · the display layout currently in the D1 raster bank, or null. */
 		displayLayout: () => ('displayLayout' in bounce ? bounce.displayLayout() : null),
 		setAnimating(playing: boolean) {

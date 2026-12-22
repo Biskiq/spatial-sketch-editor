@@ -15,6 +15,7 @@ import type { DiffuseOptions, DiffuseSources } from '$lib/render/diffuse/types';
 import {
 	buildCausticLabReadback,
 	buildCausticWorldReadback,
+	readbackQualified,
 } from '$lib/render/g4/caustic-readback';
 import { card, group, lambert, sealedRoom, uniformSky } from '../diffuse/fixtures';
 import { opticalWorld } from '../diffuse/world';
@@ -53,6 +54,18 @@ async function run(
 	if (result === 'cancelled') throw new Error('cancelled');
 	return result;
 }
+
+describe('G4 Stage 3a · D1 readback qualification labels', () => {
+	it('ignores only neutral metallic/emissive material labels and keeps transport labels blocked', () => {
+		const provisional = (labels: string[], status: DiffuseResult['status'] = 'converged') =>
+			({ quality: 'provisional', status, labels }) as unknown as DiffuseResult;
+		expect(readbackQualified(provisional(['metallic']))).toBe(true);
+		expect(readbackQualified(provisional(['emissive', 'metallic']))).toBe(true);
+		expect(readbackQualified(provisional(['metallic', 'textured-reflectance']))).toBe(false);
+		expect(readbackQualified(provisional(['metallic', 'unqualified-lobe']))).toBe(false);
+		expect(readbackQualified(provisional(['metallic'], 'unsupported-lossless'))).toBe(false);
+	});
+});
 
 function causticRequest(
 	ordinary: DiffuseResult,

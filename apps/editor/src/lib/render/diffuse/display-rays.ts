@@ -35,12 +35,21 @@ export function castPoint(
 	work: CastWork,
 ) {
 	const d = ds.direction[rays.indices[k]!]!;
-	const hit = classify(set, castRay(scene, rays.origin, d, work));
+	// Display gather is RGB-exact (per-channel transmission scaling), so a
+	// chromatic chord stays valid here while scalar exchange declines it.
+	const hit = classify(set, castRay(scene, rays.origin, d, work), 'rgb');
 	countHit(work, hit.target);
+	if (hit.chromaticChordGated) work.chromaticChordGated = (work.chromaticChordGated ?? 0) + 1;
 	rays.target[k] = hit.target;
 	rays.distance[k] = hit.distance;
-	if (hit.target === ESCAPE && hit.transmission.some((t) => t !== 1))
-		rays.transmission.set(k, hit.transmission);
+	// Radiance scales a diffuse patch only for a straight chord (other opaque
+	// hits carry a dummy zero transmission that is not a weight), and an escape
+	// by its sky transmittance. A zero-scoring target (uncertain, occluded,
+	// G4-owned sky, buried, removed) never reads it, so storing those entries
+	// would retain millions of dead map records for window chords. Unchanged
+	// rays keep no entry (bit-identical glass-free display).
+	const scales = (hit.target >= 0 && hit.chord) || hit.target === ESCAPE;
+	if (scales && hit.transmission.some((t) => t !== 1)) rays.transmission.set(k, hit.transmission);
 	else rays.transmission.delete(k);
 }
 

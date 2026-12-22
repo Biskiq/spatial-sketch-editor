@@ -158,6 +158,15 @@ export type ShadowRow = {
 	rgb: boolean;
 	/** 1 where V1 returned uncertainty for the sample (its value is 0, not occlusion). */
 	uncertain: Uint8Array;
+	/**
+	 * 1 where the sample's zero is a definite G4-owned dielectric block (WS1a):
+	 * the straight path stopped at an admitted caster boundary and the block is
+	 * tagged with its caster revision. Allocated only for rows that see one, so
+	 * glass-free rows keep their previous bytes and behaviour.
+	 */
+	g4Owned?: Uint8Array;
+	/** Caster revision per sample (`''` when the sample is not a G4-owned block). */
+	caster?: string[];
 };
 
 export function emptyShadow(count: number, light: DiffuseLight): ShadowRow {
@@ -188,6 +197,20 @@ export function castShadow(
 	/** The sample's two emitter uniforms (a G1 rectangle only). */
 	uv: readonly [number, number] = [0.5, 0.5],
 ) {
+	/** Allocate/clear the per-sample G4-owned tag before casting sample `k`. */
+	const clearTag = () => {
+		if (!row.g4Owned) return;
+		row.g4Owned[k] = 0;
+		row.caster![k] = '';
+	};
+	/** Retain a definite caster-revision-tagged G4-owned zero for sample `k`. */
+	const tagZero = (caster: string) => {
+		row.g4Owned ??= new Uint8Array(row.count);
+		row.caster ??= Array.from({ length: row.count }, () => '');
+		row.g4Owned[k] = 1;
+		row.caster[k] = caster;
+	};
+	clearTag();
 	let to: Vec3;
 	let weight: number;
 	let end: Vec3;
@@ -248,6 +271,7 @@ export function castShadow(
 			? queryOpticalScene(scene, {
 					kind: 'incident',
 					ray: { origin, direction: to, mip: 0, blockBackfaces: true },
+					dielectrics: 'g4-owned-zero',
 				})
 			: queryOpticalScene(scene, {
 					kind: 'segment',
@@ -255,6 +279,7 @@ export function castShadow(
 					end,
 					mip: 0,
 					blockBackfaces: true,
+					dielectrics: 'g4-owned-zero',
 				});
 	work.rays++;
 	work.triangles += result.work.triangles;
@@ -263,6 +288,10 @@ export function castShadow(
 		(result.status === 'segment' && result.termination === 'endpoint');
 	if (result.status === 'uncertain') work.uncertain++;
 	row.uncertain[k] = result.status === 'uncertain' ? 1 : 0;
+	// A qualified boundary stop is a definite G4-owned zero, not uncertainty:
+	// its value stays 0 and it is counted in the estimator denominator.
+	if ((result.status === 'incident' || result.status === 'segment') && result.dielectric?.g4Owned)
+		tagZero(result.dielectric.caster ?? '');
 	if (
 		(result.status === 'incident' || result.status === 'segment') &&
 		result.hit &&
@@ -316,6 +345,10 @@ export function shadowEnd(row: ShadowRow, light: DiffuseLight, k: number, i: num
 /** Mark sample `k` as rejected by coverage: it casts nothing and is not averaged. */
 export function rejectShadow(row: ShadowRow, k: number) {
 	row.uncertain[k] = 0;
+	if (row.g4Owned) {
+		row.g4Owned[k] = 0;
+		row.caster![k] = '';
+	}
 	row.start.fill(NaN, k * 3, k * 3 + 3);
 	setShadowValue(row, k, 0, 0, 0);
 }

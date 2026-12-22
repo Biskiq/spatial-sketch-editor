@@ -539,6 +539,7 @@ export function createOpticalCapacity(
 			},
 			resize(next) {
 				if (released || !valid(next)) return false;
+				if (next.gpu === entry.gpu && next.cpu === entry.cpu) return true;
 				const deltaGpu = next.gpu - entry.gpu;
 				const deltaCpu = next.cpu - entry.cpu;
 				if (!fits(deltaGpu, deltaCpu)) {

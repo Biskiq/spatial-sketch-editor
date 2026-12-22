@@ -286,7 +286,15 @@ export function validateForwardProducerBinding(
 	return result;
 }
 
-function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
+const MAX_FOLDED_INTERNAL_LANES = 64;
+
+function stepForwardPhoton(
+	ws: ForwardWalkState,
+	step: number,
+	lane = 0,
+	physicalDepth = step,
+): boolean {
+	ws.foldSameStep = false;
 	if (step >= ws.limits.maxBounces) {
 		const p = curWalkPower(ws);
 		ws.omittedMassBound += p;
@@ -305,6 +313,7 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 	const remainingTriangles = Math.max(1, ws.limits.maxTrianglesPerRoot - ws.triangles);
 	const qRes = queryOpticalScene(ws.ctx.scene, {
 		kind: 'nearest',
+		ignoreRefusedDielectrics: true,
 		ray: {
 			origin: ws.origin,
 			direction: ws.direction,
@@ -382,7 +391,7 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 		return false;
 	}
 
-	if (step === 0 && ws.emission.cloud && ws.ctx.weather) {
+	if (step === 0 && lane === 0 && ws.emission.cloud && ws.ctx.weather) {
 		const pBefore = curWalkPower(ws);
 		const tCloud = cloudShadow(ws.ctx.weather.layer, hit.position, neg(ws.direction));
 		scaleThroughputAndPower(ws, [tCloud, tCloud, tCloud], tCloud);
@@ -413,7 +422,7 @@ function stepForwardPhoton(ws: ForwardWalkState, step: number): boolean {
 		return true;
 	}
 
-	return handleNonOpaqueWalkHit(ws, hit, step);
+	return handleNonOpaqueWalkHit(ws, hit, step, lane, physicalDepth);
 }
 
 /** Trace one deterministic forward root `(replicateId, ordinal)`, seal it, and compute both energy ledgers. */
@@ -480,6 +489,8 @@ export function traceForwardRoot(
 		rng.launch('source-direction-u'),
 		rng.launch('source-direction-v'),
 		rng.launch('proposal-choice'),
+		execCtx.skyCasterGuide ?? null,
+		rng.launch('launch-fallback'),
 	);
 
 	let throughput: Rgb;
@@ -537,6 +548,7 @@ export function traceForwardRoot(
 		direction: emission.direction,
 		from: null,
 		lastPath: null,
+		foldSameStep: false,
 		appliedPointFalloff: false,
 		nextEventSeq: 1,
 		queries: initMed.queries,
@@ -572,9 +584,18 @@ export function traceForwardRoot(
 	} else if (!(launchPower > 0)) {
 		terminateNoDepositWalk(ws, 'miss', 'zero-launch-power');
 	} else {
-		for (let step = 0; ; step += 1) {
+		let step = 0;
+		let lane = 0;
+		let physicalDepth = 0;
+		for (;;) {
 			assertSceneGenerationCurrent(generation.scene);
-			if (!stepForwardPhoton(ws, step)) break;
+			if (!stepForwardPhoton(ws, step, lane, physicalDepth)) break;
+			physicalDepth += 1;
+			if (ws.foldSameStep && lane < MAX_FOLDED_INTERNAL_LANES) lane += 1;
+			else {
+				step += 1;
+				lane = 0;
+			}
 		}
 	}
 	assertSceneGenerationCurrent(generation.scene);

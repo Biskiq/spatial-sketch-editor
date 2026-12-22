@@ -1,0 +1,17 @@
+
+ RUN  v3.2.7 /Users/tony/Documents/Biskiq/worktrees/g4-stage-6b-ws1
+
+-----·---------stdout | tests/lib/render/g4/stage-6b-ws1.test.ts > Stage 6b WS1b · W5 production/D1 solves with glass > W5b sealed chamber: 45°–90°–45° TIR prism leakage stays ≤ 1% in the production D1 solve
+W5B {"openRatio":1.0119109221421005,"sealedRatio":0}
+
+·stdout | tests/lib/render/g4/stage-6b-ws1.test.ts > Stage 6b WS1b · W5 production/D1 solves with glass > W5a production/D1 solve: F/1.0 lens over a table in a 10:1 diffuse room stays qualified and flux-consistent
+W5A {"production":[2.99337,3.408379,2.998805,3.404116,1.151997,3.452558,2.982297,3.407362,2.98444],"reference":[2.961675,3.401798,2.95845,3.39821,1.141221,3.396238,2.960818,3.395914,2.9537],"nrms":0.009682955308194985,"p95":0.016583108355252608,"fluxRel":0.00810379320788492}
+
+··------
+
+ Test Files  1 passed (1)
+      Tests  4 passed | 20 skipped (24)
+   Start at  14:13:35
+   Duration  17.57s (transform 3.36s, setup 19ms, collect 5.00s, tests 12.11s, environment 0ms, prepare 112ms)
+
+EXIT:0

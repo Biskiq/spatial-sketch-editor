@@ -21,7 +21,7 @@ export {
 	surfaceAddressFromOpticalHit,
 	type ResolvedReceiverAddress,
 } from './forward-receiver-resolver';
-import type { SceneAperture } from './forward-aperture';
+import type { SceneAperture, SkyCasterGuide } from './forward-aperture';
 import type { ForwardEmissionSample } from './forward-emission';
 import type { RootRandomStream } from './forward-rng';
 import type { ForwardMediumEntry, OpaqueProposalMode } from './forward-scattering';
@@ -80,6 +80,8 @@ export type ForwardTransportContext = {
 	readonly plan: SamplingPlan;
 	readonly source: AdmittedForwardSource;
 	readonly aperture: SceneAperture;
+	/** Defensive caster-bounds sky-emission guide (WS1d/A7); absent on other sources. */
+	readonly skyCasterGuide?: SkyCasterGuide | null;
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
 	readonly rectEmitters?: readonly RectEmitter[];
 	readonly fog?: readonly FogVolume[];
@@ -142,7 +144,12 @@ export type ForwardProducerRecipe = {
 function describeInterface(surface: Interface): unknown {
 	if (surface.kind === 'opaque') return ['opaque'];
 	if (surface.kind === 'thin-sheet') {
-		return ['thin-sheet', surface.transmission, surface.sheetColour ?? null];
+		return [
+			'thin-sheet',
+			surface.transmission,
+			surface.sheetColour ?? null,
+			surface.roughness ?? 0,
+		];
 	}
 	if (surface.kind === 'dielectric') return ['dielectric', surface.medium.key];
 	return ['unsupported', surface.reason];
@@ -290,6 +297,7 @@ function sourceProposalFamily(source: AdmittedForwardSource): string {
 export function deriveForwardProducerRecipe(input: {
 	readonly source: AdmittedForwardSource;
 	readonly aperture: SceneAperture;
+	readonly skyCasterGuide?: SkyCasterGuide | null;
 	readonly spectral: ForwardSpectralConfig;
 	readonly scene: OpticalScene;
 	readonly shading: ReadonlyMap<string, SurfaceShading>;
@@ -348,12 +356,18 @@ export function deriveForwardProducerRecipe(input: {
 		input.spectral.mode === 'rgb-control'
 			? ['rgb-control', input.spectral.powerBasis ?? null]
 			: ['full-domain-sampling', input.spectral.spectralBasisId, input.spectral.measureTag];
+	const skyGuideTerm = input.skyCasterGuide
+		? [input.skyCasterGuide.baseShare, input.skyCasterGuide.boxes.map((box) => [box.min, box.max])]
+		: null;
 	const samplingRecipeKey = encodeCanonicalTuple([
 		'g4-forward-sampling/v1',
 		FORWARD_PDF_FAMILY,
 		proposalKey,
 		spectralTerm,
 		apertureTerm,
+		// Only sources with a guide get a distinct sampling law/key; other
+		// sources keep their canonical key and deterministic stream unchanged.
+		...(skyGuideTerm ? [skyGuideTerm] : []),
 		limits.maxBounces,
 		limits.maxTrianglesPerRoot,
 		limits.rouletteStartBounce,
@@ -536,6 +550,8 @@ export type ForwardWalkState = {
 	direction: Vec3;
 	from: From | null;
 	lastPath: string | null;
+	/** A reflection that stays inside the same dielectric solid can continue on a new RNG lane. */
+	foldSameStep: boolean;
 	appliedPointFalloff: boolean;
 	nextEventSeq: number;
 	queries: number;

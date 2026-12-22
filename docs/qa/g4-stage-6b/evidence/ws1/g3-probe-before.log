@@ -1,0 +1,66 @@
+goto
+load
+canvases ready
+wait 21 undefined false null undefined undefined
+wait 10933 undefined false null undefined undefined
+wait 20301 undefined false null undefined undefined
+wait 30754 undefined false null undefined undefined
+wait 41579 undefined false null undefined undefined
+wait 51801 undefined false null undefined undefined
+wait 61935 undefined false null undefined undefined
+wait 70339 undefined false null undefined undefined
+wait 80618 undefined false null undefined undefined
+wait 90797 undefined false null undefined undefined
+wait 100907 undefined false null undefined undefined
+wait 110955 undefined false null undefined undefined
+wait 120998 undefined false null undefined undefined
+wait 131149 undefined false null undefined undefined
+wait 141667 undefined false null undefined undefined
+wait 151726 16 true null false undefined
+wait 161786 16 true null false undefined
+PROBE {
+ "owned": 1193,
+ "unresolved": 7345,
+ "labels": [
+  "caustic-omitted",
+  "closure-diffuse-only",
+  "closure-directional-coupling",
+  "mixed-resolution-conservative-ownership",
+  "path-truncated",
+  "shading-normal-leak",
+  "tile-resolution-capped",
+  "uncertain-paths"
+ ],
+ "stats": {
+  "paths": 242432,
+  "vertices": 688107,
+  "queries": 940948,
+  "triangles": 12784408,
+  "truncatedDepth": 1,
+  "truncatedWork": 0,
+  "roulette": 129064,
+  "spectral": 69,
+  "closures": 307477,
+  "closureMisses": 0,
+  "tracedIndirect": 0,
+  "causticOmitted": 2443,
+  "stackOverflow": 0,
+  "stackMismatch": 0,
+  "coincident": 0,
+  "shadingLeak": 226,
+  "uncertain": {
+   "pane-nonplanar": 14589
+  },
+  "labels": [
+   "closure-directional-coupling"
+  ]
+ },
+ "refusedSolids": [],
+ "shadingMemo": {
+  "builds": 1,
+  "reuses": 4097,
+  "key": "6e943ada929677ae"
+ },
+ "caustic": null
+}
+EXIT=0

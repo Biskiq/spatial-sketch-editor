@@ -399,6 +399,7 @@ export async function runStage3bQualification() {
 			kind: 'thin-sheet',
 			transmission: [0.8, 0.7, 0.6],
 			sheetColour: [0.5, 0.5, 0.5],
+			roughness: 0,
 		},
 	});
 	// Independent closed form: IOR 1.5 normal-incidence interface F = 1/25,
@@ -429,7 +430,7 @@ export async function runStage3bQualification() {
 	}
 	const unitSheetHit = makeFabricatedHit([0, 0, 0], '/unit-sheet', {
 		normal: [0, 0, 1],
-		mediumInterface: { kind: 'thin-sheet', transmission: [1, 1, 1] },
+		mediumInterface: { kind: 'thin-sheet', transmission: [1, 1, 1], roughness: 0 },
 	});
 	const unitSheet = scatterForwardSheet(unitSheetHit, [0, 0, -1], null, 0.5);
 
