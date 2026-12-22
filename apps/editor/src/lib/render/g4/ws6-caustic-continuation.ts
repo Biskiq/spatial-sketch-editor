@@ -85,7 +85,7 @@ import {
 	type V1ReceiverGeometryResult,
 } from './receiver-v1-geometry';
 import type { SamplingPlan } from './sampling-plan';
-import { relocateWs6PilotStream, runWs6DesignPilot, ws6RootScore } from './ws6-pilots';
+import { relocateWs6PilotStreamSteps, runWs6DesignPilot, ws6RootScore } from './ws6-pilots';
 import {
 	evaluateWs6TerminalChecks,
 	ws6TerminalVarianceSteps,
@@ -120,7 +120,7 @@ import {
 	type LaunchGuide,
 } from './launch-guide';
 import {
-	createWs6ProductionPlan,
+	ws6ProductionPlanSteps,
 	verifyWs6ProductionPlan,
 	WS6_BASE_ROOTS,
 	WS6_CANONICAL_COMMIT_ROOTS,
@@ -934,7 +934,7 @@ async function runProductionSession(
 			if (reusable) {
 				// Gains rescale transport but never add evidence: the retained
 				// design's limitations and frozen targets carry over.
-				const created = createWs6ProductionPlan({
+				const sealing = ws6ProductionPlanSteps({
 					sources: admittedIds.map((sourceId, index) => ({
 						sourceId,
 						targetRoots: retainedRoots[index]!,
@@ -949,6 +949,9 @@ async function runProductionSession(
 						: {}),
 					...(entry.partitionRefinement ? { partitionRefinement: entry.partitionRefinement } : {}),
 				});
+				const sealed = await runCooperativeSteps(sealing, sliceClock, halted);
+				if (!sealed) return failOpen(cancelled());
+				const created = sealed.value;
 				if (created.ok) {
 					const allocation: CausticAllocationReport = {
 						status: 'allocated',
@@ -1655,9 +1658,18 @@ async function runProductionSession(
 				// The same pilot supplies every allocation mean, variance and cost, read on
 				// the selected mesh. It never enters the estimate, so choosing cells and
 				// root counts from one block biases neither.
-				const pilotStreams = selection.refined
-					? streams.map((stream) => relocateWs6PilotStream(stream, activeMesh))
-					: streams;
+				const pilotStreams: Ws6PilotStream[] = [];
+				for (const stream of streams) {
+					const moved = selection.refined
+						? await runCooperativeSteps(
+								relocateWs6PilotStreamSteps(stream, activeMesh),
+								sliceClock,
+								designStopped,
+							)
+						: { value: stream };
+					if (!moved) return failOpen(stoppedOutcome());
+					pilotStreams.push(moved.value);
+				}
 				await pause();
 				const displayFootprints = fixedWs6DisplayFootprints(activeMesh, WS6_DISPLAY_FOOTPRINT_M);
 				await pause();
@@ -1809,7 +1821,7 @@ async function runProductionSession(
 				].sort();
 				await pause();
 				if (halted()) return failOpen(cancelled());
-				const created = createWs6ProductionPlan({
+				const sealing = ws6ProductionPlanSteps({
 					sources: planned.map((entry) => ({
 						sourceId: entry.source.sourceId,
 						targetRoots: entry.targetRoots,
@@ -1835,6 +1847,9 @@ async function runProductionSession(
 						: {}),
 					...(adaptiveRefinement ? { partitionRefinement: adaptiveRefinement } : {}),
 				});
+				const sealed = await runCooperativeSteps(sealing, sliceClock, halted);
+				if (!sealed) return failOpen(cancelled());
+				const created = sealed.value;
 				if (!created.ok)
 					return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
 				const allocatedPlan = created.plan;

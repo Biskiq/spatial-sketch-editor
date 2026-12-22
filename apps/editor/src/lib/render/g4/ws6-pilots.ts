@@ -6,7 +6,7 @@
  * production targets. Pilot roots never enter a production store: each closed
  * root is folded into compact design evidence and dropped.
  */
-import type { SliceClock } from '../optics/cooperative';
+import { drainSteps, type SliceClock } from '../optics/cooperative';
 import type { ForwardTransportContext } from './forward-surface-address';
 import {
 	type ForwardRootTraceResult,
@@ -269,6 +269,16 @@ export async function runWs6DesignPilot(input: {
 
 /** Readdress pilot observations from the traced leaves to their descendants in `mesh`. */
 export function relocateWs6PilotStream(stream: Ws6PilotStream, mesh: ReceiverMesh): Ws6PilotStream {
+	return drainSteps(relocateWs6PilotStreamSteps(stream, mesh));
+}
+
+/** Observations moved between two pauses. */
+const RELOCATE_STEP = 256;
+
+export function* relocateWs6PilotStreamSteps(
+	stream: Ws6PilotStream,
+	mesh: ReceiverMesh,
+): Generator<void, Ws6PilotStream, void> {
 	const cells = new Map(mesh.cells.map((cell) => [cell.cellId, cell] as const));
 	const contains = (cell: ReceiverCell, u: number, v: number) =>
 		u >= cell.bounds.uMin && u < cell.bounds.uMax && v >= cell.bounds.vMin && v < cell.bounds.vMax;
@@ -286,5 +296,13 @@ export function relocateWs6PilotStream(stream: Ws6PilotStream, mesh: ReceiverMes
 		}
 		return { ...observation, cellId: cell.cellId };
 	};
-	return { ...stream, a: stream.a.map(relocate), b: stream.b.map(relocate) };
+	const relocateAll = function* (observations: readonly Ws6ReceiverObservation[]) {
+		const moved: Ws6ReceiverObservation[] = [];
+		for (const observation of observations) {
+			moved.push(relocate(observation));
+			if (moved.length % RELOCATE_STEP === 0) yield;
+		}
+		return moved;
+	};
+	return { ...stream, a: yield* relocateAll(stream.a), b: yield* relocateAll(stream.b) };
 }

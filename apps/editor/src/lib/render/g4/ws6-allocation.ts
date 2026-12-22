@@ -10,8 +10,9 @@
  * ranges and the terminal `first` / `refining` / `settled` / `limited` state
  * machine. Withheld dispositions are never overwritten by a progress label.
  */
+import { drainSteps } from '../optics/cooperative';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
-import { hashString128 } from './measure-stage';
+import { String128Hasher } from './measure-stage';
 import {
 	validWs6TerminalTargets,
 	ws6SparseReplicateVerdict,
@@ -789,7 +790,7 @@ function allocationFailure(reason: string, message: string): Ws6AllocationResult
  * milestones `k = 0..e`, each appending through
  * `min(target, 32768 * 2^k) / R` roots per replicate.
  */
-export function createWs6ProductionPlan(input: {
+type Ws6ProductionPlanInput = {
 	readonly sources: readonly {
 		readonly sourceId: string;
 		readonly targetRoots: number;
@@ -804,9 +805,27 @@ export function createWs6ProductionPlan(input: {
 	readonly deterministicZeroSources?: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
 	readonly terminalTargets?: Ws6TerminalTargets;
-}):
+};
+
+type Ws6ProductionPlanResult =
 	| { readonly ok: true; readonly plan: Ws6ProductionPlan }
-	| { readonly ok: false; readonly reason: string; readonly message: string } {
+	| { readonly ok: false; readonly reason: string; readonly message: string };
+
+export function createWs6ProductionPlan(input: Ws6ProductionPlanInput): Ws6ProductionPlanResult {
+	return drainSteps(ws6ProductionPlanSteps(input));
+}
+
+/** Characters hashed, or objectives frozen, between two pauses. */
+const PLAN_HASH_STEP = 32_768;
+const PLAN_FREEZE_STEP = 32;
+
+/**
+ * `createWs6ProductionPlan`, pausing while it copies and hashes the targets and splits, whose
+ * size follows the scene.
+ */
+export function* ws6ProductionPlanSteps(
+	input: Ws6ProductionPlanInput,
+): Generator<void, Ws6ProductionPlanResult, void> {
 	const replicateCount = input.replicateCount ?? WS6_REPLICATE_COUNT;
 	if (!Number.isSafeInteger(replicateCount) || replicateCount < 1)
 		return freezeContract({
@@ -999,13 +1018,32 @@ export function createWs6ProductionPlan(input: {
 			partitionGeneration: candidate.partitionGeneration,
 		});
 	}
-	const terminalTargets = input.terminalTargets;
-	if (terminalTargets !== undefined && !validWs6TerminalTargets(terminalTargets))
+	yield;
+	const givenTargets = input.terminalTargets;
+	if (givenTargets !== undefined && !validWs6TerminalTargets(givenTargets))
 		return freezeContract({
 			ok: false as const,
 			reason: 'invalid-terminal-targets',
 			message: 'WS6 terminal targets need finite nonnegative scales on known leaves.',
 		});
+	let terminalTargets: Ws6TerminalTargets | undefined;
+	let targetsHash = '';
+	if (givenTargets) {
+		const objectives: Ws6TerminalTargets['objectives'][number][] = [];
+		for (const objective of givenTargets.objectives) {
+			objectives.push(freezeContract(objective));
+			if (objectives.length % PLAN_FREEZE_STEP === 0) yield;
+		}
+		terminalTargets = freezeContract({ ...givenTargets, objectives });
+		yield;
+		const content = ws6TerminalTargetsContent(terminalTargets);
+		const hasher = new String128Hasher();
+		for (let at = 0; at < content.length; at += PLAN_HASH_STEP) {
+			yield;
+			hasher.update(content.slice(at, at + PLAN_HASH_STEP));
+		}
+		targetsHash = hasher.digest();
+	}
 	const planKeyParts: unknown[] = [
 		'g4-ws6-production-plan/v1',
 		replicateCount,
@@ -1025,13 +1063,11 @@ export function createWs6ProductionPlan(input: {
 			partitionRefinement.splitRounds,
 			partitionRefinement.partitionGeneration,
 		]);
-	if (terminalTargets)
-		planKeyParts.push([
-			'g4-ws6-terminal-targets/v1',
-			hashString128(ws6TerminalTargetsContent(terminalTargets)),
-		]);
+	if (terminalTargets) planKeyParts.push(['g4-ws6-terminal-targets/v1', targetsHash]);
 	if (input.planReasons?.length) planKeyParts.push(['g4-ws6-plan-reasons/v1', planReasons]);
+	yield;
 	const planKey = encodeCanonicalTuple(planKeyParts);
+	yield;
 	return freezeContract({
 		ok: true as const,
 		plan: freezeContract({
