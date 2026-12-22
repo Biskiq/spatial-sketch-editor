@@ -1,16 +1,32 @@
 # G4 Stage 6b · WS1 dielectric partition evidence
 
-**Status: final acceptance in progress on PR #632. The independent review found
-that rough thin-sheet transmission was lost between D1 and G4, so the lane results
-recorded at `7fa3ede71` below are superseded. The corrected production source is
-`a06a81c3c`; both WS1 focused lanes must pass again on it before WS1 is accepted.
-WS6, WS7 and WS8 obligations remain outstanding downstream.**
+**Status: WS1 is accepted on PR #632 at production source `a06a81c3c`. Both focused
+lanes pass at QEI tier `acceptance`: `ws1-preview` 10/10 and `ws1` 99/99 over four
+witnesses. WS6 cell-size, qualified-pixel and matched-ON gates, WS7 integrated
+qualification and WS8 spectral work remain outstanding downstream. WS1 acceptance does
+not claim Stage 6b closure.**
+
+## Final review findings
+
+| Finding | Resolution |
+| --- | --- |
+| Rough thin-sheet transmission was classed as straight T, so G4 never deposited it while D1 held a G4-owned zero. The exhibition glazing (roughness 0.04) was affected. | Treated as S on the forward and eye paths. |
+| With that deposit restored, a shadow-off source through a rough sheet would be counted by D1 and G4. | G4 absorbs that history (`shadow-disabled-rough-sheet`). |
+| The eye path ignored the scattered direction on rough transmission. | Direction applied. |
+| The sky guide discarded flat casters (unbiased, inefficient). | Boxes with one zero extent are admitted. |
+| Shared assembly rows lost the chord flag (assemblies are off in production). | Flag set in every branch. |
+| The Stage 3c straight-pane gate required the straight-T label on a rough pane. | Expects `sheet-rough-transmission`; numeric gates unchanged, and values identical. |
+| CI failed on formatting in 20 files. | Repository formatter applied. |
+
+Known limitations: partly metallic surfaces couple non-reciprocally in the forward
+diffuse walk (no bias found, because forward diffuse terminates), and the retired
+`diffuse/paired.ts` diagnostic uses an RGB-mean chord.
 
 Detailed acceptance record: [`evidence/ws1/qei-acceptance.md`](evidence/ws1/qei-acceptance.md).
 Programme QEI guide: [`docs/qa/qei/README.md`](../qei/README.md). Efficiency
 harvest for the earlier full run: [`qualification-efficiency.md`](qualification-efficiency.md).
 
-## Current source and qualification harness
+## Earlier source and qualification harness (`7fa3ede71`, superseded)
 
 - Branch `feat/g4-stage-6b-ws1-dielectric-partition`; PR #632 base `main`.
 - `519150ecf732a3169fd8c9189091ce47784eb428` — fold internal dielectric
@@ -29,7 +45,7 @@ harvest for the earlier full run: [`qualification-efficiency.md`](qualification-
   `qei-ws1-preview-report.txt`. Docs and evidence files are not fingerprint
   inputs.
 
-## QEI acceptance evidence
+## Earlier QEI evidence (`7fa3ede71`, superseded)
 
 | Lane / run | Witnesses and gates | Result |
 | --- | --- | --- |
@@ -77,9 +93,9 @@ Files are in `docs/qa/g4-stage-6b/evidence/ws1/`:
 
 | Evidence | Result |
 | --- | --- |
-| `focused-contract-tests.log` | At `7fa3ede71`: 5 files, 65/65 tests pass in 14.04 s (`forward-transport-physics.test.ts`, `stage-6b-ws1.test.ts`, `stage-6a-producer.test.ts`, `exhibition.test.ts`, `stage-3a-d1-coupling.test.ts`). Includes the A4 folding regression. |
-| `focused-w6a-tests.log` | At `7fa3ede71`: `stage-6b-ws1-w6a.test.ts`, 2/2 tests pass in 103.93 s. |
-| `qei-harness-tests.log` | At `7fa3ede71`: 27/27 tests pass (`classify`, CI reliability, QEI harness). |
+| `focused-contract-tests.log` | At `745dd3530` production source: 5 files, 66/66 tests pass (`forward-transport-physics.test.ts`, `stage-6b-ws1.test.ts`, `stage-6a-producer.test.ts`, `exhibition.test.ts`, `stage-3a-d1-coupling.test.ts`). Includes the A4 folding regression. |
+| `focused-w6a-tests.log` | At the corrected source: `stage-6b-ws1-w6a.test.ts`, 2/2 tests pass. |
+| `qei-harness-tests.log` | At the corrected source, with main merged: 37/37 tests pass (`classify`, CI reliability, CI infrastructure, QEI harness). |
 | `w5-production-d1.log` | **W5a**: F/1.0 lens in 10:1 diffuse room, 9 receiver values; NRMS 0.968%, p95 1.658%, flux relative error 0.810% (gates NRMS ≤5%, p95 ≤10%, flux <1%). **W5b**: 45°–90°–45° TIR prism, open ratio 1.0119, sealed chamber ratio 0 — keeps leakage ≤1%. |
 | `w6a-closed-box-measurement.log` | Independent closed-box reference: smooth baseline NRMS 1.936%, p95 4.842%, flux 0.011%. Rough sheet at roughness 0.2: production NRMS 2.5007%, p95 5.715%, flux 0.0436%, total flux 0.397%; the reference itself fails D1 shape gates (NRMS 29.19%, p95 70.51%) and is used through G4. Frosted solid slab: NRMS 2.4937%, p95 5.2049%, flux 0.0283%, total flux 0.405%. |
 | `w6a-sheet-measurement.log` | Historical straight-sheet comparator: rough-sheet NRMS 29.80%, p95 67.52%, flux 0.342%. Supports routing rough-sheet transmission to G4; not the production result. |
@@ -87,7 +103,7 @@ Files are in `docs/qa/g4-stage-6b/evidence/ws1/`:
 
 ## Downstream obligations and merge readiness
 
-WS1-owned focused qualification is accepted. The PR remains draft and unmerged;
+WS1-owned focused qualification is accepted. The owner queues the merge;
 these obligations are explicitly not claimed as WS1 acceptance:
 
 1. **WS6-owned gates — owner-approved downstream execution.** Cell-size

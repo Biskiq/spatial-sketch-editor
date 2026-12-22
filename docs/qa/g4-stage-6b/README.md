@@ -40,9 +40,9 @@ superseded). It does not resolve G3 withholding/visual
 convergence or claim Stage 6b closure.
 
 WS1 dielectric partition evidence is recorded in [`ws1-evidence.md`](ws1-evidence.md) and
-`evidence/ws1/`. The implementation is integrated on draft PR #632; the clean WebGPU floor
-run at `03fb21623` passes 222/249 gates and fails 27; WS1 is not qualified and does not claim
-Stage 6b closure. Focused W5a, W5b and W6a independent-reference witnesses pass.
+`evidence/ws1/`. The implementation is on PR #632 and its focused QEI lanes are accepted (99/99) at
+`a06a81c3c`. The earlier full run at `03fb21623` passed 222/249 gates; its remaining gates belong
+to WS4-WS8, and WS1 does not claim Stage 6b closure. Focused W5a, W5b and W6a independent-reference witnesses pass.
 
 WS4b relightable retention and source recombination evidence is recorded in
 [`ws4b-evidence.md`](ws4b-evidence.md) and `evidence/ws4b/ws4b-qualification.json` (on top of

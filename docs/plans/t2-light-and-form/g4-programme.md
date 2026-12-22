@@ -2362,6 +2362,12 @@ NODE_OPTIONS="--expose-gc --max-old-space-size=6144" npx vite-node --config apps
 
 ## Stage 6b WS1 checkpoint record (2026-12-21)
 
+**Final disposition.** WS1 is accepted on PR #632 at production source `a06a81c3c`, through the
+focused QEI lanes (99/99). Final review corrected rough-sheet transmission, which production had
+classed as straight T and so lost between D1 and G4. In the Stage 3c record above, the Cabinet's
+rough straight pane now carries `sheet-rough-transmission`, not `sheet-exchange-break-physical`.
+See [`ws1-evidence.md`](../../qa/g4-stage-6b/ws1-evidence.md). The checkpoint below is historical.
+
 **Implementation.** Stage 6b WS1 (dielectric partition) is integrated on draft PR #632, branch
 `feat/g4-stage-6b-ws1-dielectric-partition`, through implementation commits `b619952b5`,
 `d5a287dcb` and `03fb21623`, plus evidence/closeout commit `1f401bf25` (docs and evidence

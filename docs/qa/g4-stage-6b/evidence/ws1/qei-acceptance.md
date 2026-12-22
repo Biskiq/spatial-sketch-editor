@@ -1,5 +1,46 @@
 # QEI acceptance record — WS1 focused lanes
 
+## Final acceptance record (production source `a06a81c3c`)
+
+| Lane | Run | Result |
+| --- | --- | --- |
+| `ws1-preview` | `20261222T011629Z-b2de2f` (also passed: `20261222T000111Z-c0831c`) | `ws1.preview-initial-publication` 10/10; `run.health` 4/4 |
+| `ws1` | `20261222T003249Z-7880b8` | `ws1.full-scene-readback` 41/41; `ws1.full-scene-g4-publication` 24/24; `ws0.identity` 30/30; `run.health` 4/4 |
+
+Both lanes report `accepted`: 99/99 gates over four witnesses. The runs used clean
+commit `4cf2f1caa`; later commits change documentation and evidence only.
+
+- **Publication.** Both surfaces published 196,608 roots and 48,960 slices, with no
+  fallback or refusal. Nine casters admitted, six sources.
+- **G3.** Final full-scene readback: 64 spp, 143,988 owned, 0 unresolved, 0 withheld,
+  additive error 0. G4 pixels: Stage 744 qualified / 143,244 refused; Preview 780 / 143,208.
+- **Memory.** Ledger peak 181,121,408 B; capacity peak 193,867,876 B, under the
+  335,544,320 B ceiling.
+- **Health.** 0 page errors, 4 known warnings, 0 shader issues, 0 crashes.
+
+**What these runs do not show.** `retainedQ` is 0 on screen while receiver
+qualification is outstanding (WS6/WS8), so final G3 luminance matches the runs made
+before the rough-sheet correction. The mounted lane therefore neither detected that
+defect nor demonstrates its fix. The focused regressions do.
+
+**Voided run.** `20261221T231847Z-39ce1a` expired at the 1,200 s Preview limit while
+still refining. The evidence of contention is circumstantial: load was not sampled
+during the run. Another agent's source writes fall inside it, its type check and
+8-worker test run were observed just after it ended, and the 15-minute load average
+was 7.3 against 5.0-5.4 late in the next passing run. The rule was fixed beforehand:
+void only if a further quiet-host run passed. It did, and `void.json` holds the reason.
+
+**Timing limitation.** The Preview refinement limit has little headroom on the floor M2:
+the passing runs took 1,138 s and 1,032 s of 1,200 s (1,014 s before the corrections).
+Terminal forward time varied from 403 s to 544 s at one source revision. An alternating
+old/new comparison on a small synthetic scene put the corrections at about 3%. The
+cause of the remaining variation is not established; responsiveness belongs to WS7.
+
+## Superseded record (source `7fa3ede71`)
+
+Everything below describes the runs made before the final review. Its lane results are
+superseded, because the production source changed; scope and downstream obligations still apply.
+
 **Result:** both WS1 focused QEI lanes pass at evidence tier `acceptance` on source
 commit `7fa3ede71100a2675c43d26d3cbc667fc2fcc270`.
 
