@@ -7,7 +7,8 @@
 | `ws1-preview` | `20261222T011629Z-b2de2f` (also passed: `20261222T000111Z-c0831c`) | `ws1.preview-initial-publication` 10/10; `run.health` 4/4 |
 | `ws1` | `20261222T003249Z-7880b8` | `ws1.full-scene-readback` 41/41; `ws1.full-scene-g4-publication` 24/24; `ws0.identity` 30/30; `run.health` 4/4 |
 
-Both lanes report `accepted`: 99/99 gates over four witnesses. The runs used clean
+Both lanes report `accepted`. The full-scene run passed 99/99 gates (41 + 24 + 30 + 4 health);
+the Preview witness passed 10/10 in its own run. The runs used clean
 commit `4cf2f1caa`; later commits change documentation and evidence only.
 
 - **Publication.** Both surfaces published 196,608 roots and 48,960 slices, with no

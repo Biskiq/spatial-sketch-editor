@@ -1,8 +1,8 @@
 # G4 Stage 6b · WS1 dielectric partition evidence
 
 **Status: WS1 is accepted on PR #632 at production source `a06a81c3c`. Both focused
-lanes pass at QEI tier `acceptance`: `ws1-preview` 10/10 and `ws1` 99/99 over four
-witnesses. WS6 cell-size, qualified-pixel and matched-ON gates, WS7 integrated
+lanes pass at QEI tier `acceptance`: Preview publication 10/10, and the full-scene run
+99/99 including health. WS6 cell-size, qualified-pixel and matched-ON gates, WS7 integrated
 qualification and WS8 spectral work remain outstanding downstream. WS1 acceptance does
 not claim Stage 6b closure.**
 
