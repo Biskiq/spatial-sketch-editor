@@ -27,11 +27,11 @@ function fresnel(cosine: number): number {
 }
 
 /** A glass block standing on a matte floor, footprint centred at (x, z). */
-async function restingBlockFlux(x: number, z: number): Promise<number> {
+async function restingBlockFlux(x: number, z: number, faceDown = false): Promise<number> {
 	const floorMaterial = lambert(0.5, DoubleSide);
 	const floor = new Mesh(new PlaneGeometry(4, 4), floorMaterial);
 	floor.uuid = 'floor';
-	floor.rotation.x = -Math.PI / 2;
+	floor.rotation.x = faceDown ? Math.PI / 2 : -Math.PI / 2;
 	const glass = createOpticalSolidMaterial({
 		transmittance: [1, 1, 1],
 		distance: 1,
@@ -94,6 +94,12 @@ describe('WS6 receivers under a resting solid', () => {
 		expect(offset).toBeGreaterThan(0.9 * mirrored);
 		// The rectangle rule put 1.86 W here: the light under the block.
 		expect(Math.abs(offset - aligned)).toBeLessThan(0.15 * aligned);
+	}, 60_000);
+
+	it('receives the same light on the back of a two-sided surface', async () => {
+		const front = await restingBlockFlux(0.25, 0.25);
+		const back = await restingBlockFlux(0.25, 0.25, true);
+		expect(Math.abs(back - front)).toBeLessThan(0.05 * front);
 	}, 60_000);
 
 	it('indexes every receiver chart of the exhibition, contact cuts included', async () => {

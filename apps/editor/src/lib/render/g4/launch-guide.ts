@@ -82,7 +82,13 @@ export const LAUNCH_GUIDE_FACE_SLOTS_MAX = 6;
 export const PRNG_STEP = 1 / 4294967296;
 export const HALF_PRNG_STEP = PRNG_STEP / 2;
 
-export const DISTANT_MIN_COS = 1e-12;
+/**
+ * Smallest cosine at which a face is a guide target. Projecting a face point onto
+ * the launch and back loses `1/cos` in precision, so a more edge-on face cannot
+ * keep its round trip within tolerance; it receives next to no light and stays
+ * covered by the base share. Sampling and density evaluation share the rule.
+ */
+export const FACE_MIN_COS = 1e-4;
 export const LOCAL_MIN_HEIGHT_M = 1e-9;
 export const UNIT_TOLERANCE = 1e-9;
 export const FACE_BOUND_TOLERANCE = 1e-9;
@@ -2231,6 +2237,12 @@ export function launchFaceCoordinatesIfInside(
 	return faceCoordinatesIfInside(box.min, box.max, face, point);
 }
 
+/** Upper bound on the distance from a face centre to any of its points. */
+function faceSpan(face: Pick<LaunchBoxFace, 'coordAxes' | 'boundsMin' | 'boundsMax'>): number {
+	const [a, b] = face.coordAxes;
+	return 0.5 * (face.boundsMax[a] - face.boundsMin[a] + face.boundsMax[b] - face.boundsMin[b]);
+}
+
 export function distantEligibleLaunchFaces(
 	box: LaunchGuideBox,
 	omega: Vec3,
@@ -2241,7 +2253,7 @@ export function distantEligibleLaunchFaces(
 	for (let slot = 0; slot < box.faces.length; slot++) {
 		const face = box.faces[slot]!;
 		const c = dot(face.normal, omega);
-		if (!(c > DISTANT_MIN_COS)) continue;
+		if (!(c > FACE_MIN_COS)) continue;
 		const weight = face.area * c;
 		if (!Number.isFinite(weight) || !(weight > 0)) return [];
 		total += weight;
@@ -2269,6 +2281,7 @@ export function localEligibleLaunchFaces(
 		if (!(h > LOCAL_MIN_HEIGHT_M)) continue;
 		const distance = Math.hypot(delta[0], delta[1], delta[2]);
 		if (!(distance > 0) || !Number.isFinite(distance)) continue;
+		if (!(h > FACE_MIN_COS * (distance + faceSpan(face)))) continue;
 		const weight = (face.area * h) / (distance * distance * distance);
 		if (!Number.isFinite(weight) || !(weight > 0)) return [];
 		total += weight;
@@ -2327,7 +2340,7 @@ function distantRuntimeCandidates(
 	for (let slot = 0; slot < runtimeBox.faces.length; slot++) {
 		const face = runtimeBox.faces[slot]!;
 		const c = dot(face.normal, omega);
-		if (!(c > DISTANT_MIN_COS)) continue;
+		if (!(c > FACE_MIN_COS)) continue;
 		const weight = face.area * c;
 		if (!Number.isFinite(weight) || !(weight > 0))
 			return { ok: false, reason: 'invalid-face-weight' };
@@ -2353,6 +2366,7 @@ function localRuntimeCandidates(runtimeBox: RuntimeBox, origin: Vec3): InternalF
 		if (!(h > LOCAL_MIN_HEIGHT_M)) continue;
 		const distance = Math.hypot(delta[0], delta[1], delta[2]);
 		if (!(distance > 0) || !Number.isFinite(distance)) continue;
+		if (!(h > FACE_MIN_COS * (distance + faceSpan(face)))) continue;
 		const weight = (face.area * h) / (distance * distance * distance);
 		if (!Number.isFinite(weight) || !(weight > 0))
 			return { ok: false, reason: 'invalid-face-weight' };

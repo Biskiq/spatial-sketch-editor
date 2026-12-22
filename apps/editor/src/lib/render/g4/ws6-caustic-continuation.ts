@@ -72,6 +72,7 @@ import { createOwnershipLedger } from './ownership';
 import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge';
 import {
 	getRegisteredReceiverMeshSupport,
+	prepareReceiverMeshSupportCooperative,
 	plainDataAccountedBytes,
 	type ReceiverMesh,
 } from './receiver-coverage';
@@ -1254,6 +1255,15 @@ async function runProductionSession(
 			}
 			timelineLease.advancePhase(relightMode ? 'relight' : 'forward');
 		}
+		const prepareSupport = async (
+			targetMesh: ReceiverMesh,
+			stop: () => boolean,
+		): Promise<boolean> => {
+			sliceClock.beginUnit('receiver-support');
+			const ready = await prepareReceiverMeshSupportCooperative(targetMesh, sliceClock, stop);
+			sliceClock.endUnit();
+			return ready;
+		};
 		const buildDomainResolverFor = (targetMesh: ReceiverMesh) => {
 			const targetLeaves = targetMesh.cells.filter((cell) => cell.isLeaf);
 			const supportRegistration = getRegisteredReceiverMeshSupport(targetMesh);
@@ -1295,6 +1305,7 @@ async function runProductionSession(
 			});
 			return { domain: builtDomain, resolveSurfaceAddress: resolver };
 		};
+		if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
 		let { domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh);
 		phase('receivers');
 		if (halted()) return failOpen(cancelled());
@@ -1599,6 +1610,7 @@ async function runProductionSession(
 				} else {
 					// Discovery is deterministic, so replaying the attempt restores its guides.
 					labels.add('ws6-launch-guide-replayed');
+					if (!(await prepareSupport(baseMesh, halted))) return failOpen(cancelled());
 					const replayed = await discoverAttempt(
 						attempt,
 						{ mesh: baseMesh, ...buildDomainResolverFor(baseMesh) },
@@ -1782,6 +1794,8 @@ async function runProductionSession(
 					await yieldTask();
 					if (selection.refined) {
 						activeMesh = selection.mesh;
+						if (!(await prepareSupport(activeMesh, designStopped)))
+							return failOpen(stoppedOutcome());
 						({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
 						receiverAccountedBytes =
 							baseReceiverAccountedBytes +

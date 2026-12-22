@@ -93,7 +93,7 @@ weight and a closed launch, including guided directions outside a spot or hemisp
 **Distant and sky.** Draw the direction ω towards the source with the existing cone or
 disc-free sky sampler, including its full-support floor. Travel along −ω. The base is
 `1/(πR²)` on the perpendicular scene disc. For box face f with outward normal n, area A
-and `c=n·ω>10⁻¹²`, choose with `P_f=A c/Σ A c`. Draw its face point y. Translate onto
+and `c=n·ω>10⁻⁴`, choose with `P_f=A c/Σ A c`. Draw its face point y. Translate onto
 the **same** plane as `sampleApertureLaunch`, with aperture centre O and launch distance D,
 using `y + ω(D − (y−O)·ω)`. This preserves line and origin across components, including
 for cloud/fog. A launch-distance-dependent visibility or extinction difference blocks
@@ -107,7 +107,8 @@ zero solid angle. The uniform sky control and finite-sun calibration are distinc
 **Local sources.** Keep the point's position mass or the existing area sample,
 offset and normal (`pdfPosition=p₀`). Let x be the ray origin. Base `p` is the point's
 evaluable profile/cone/sphere PDF or the emitter's cosine PDF. For each face centred
-at y₀ with `h=n·(x−y₀)>10⁻⁹ m`, weight by `A h / |x−y₀|³` and normalize within the
+at y₀ with `h=n·(x−y₀)>10⁻⁹ m` and `h>10⁻⁴(|x−y₀|+e)`, e half the sum of the face's
+edges, weight by `A h / |x−y₀|³` and normalize within the
 box. This centre approximation controls only *face selection*. Draw y, travel along
 `d=(y−x)/|y−x|`. At each positive-distance intersection add
 `P_f m_f |y−x|² / (A |n·d|)` to `g_b` in sr⁻¹, as in `sampling-proposal.ts`.
@@ -137,7 +138,9 @@ Use the existing position pair for the aperture or direction pair locally. Keep
 slots. Use normalized face coordinates along the next two cyclic world axes after the
 normal axis, increasing from min to max. Half-open bins, terminal endpoint in last bin,
 face ties by axis then sign at shared box edges. Use identical face validity in sampling
-and evaluation, no singular-density clamp. Interiorize exact zero jitter coordinates at
+and evaluation, no singular-density clamp. The `10⁻⁴` grazing limit is a precision bound:
+the projection round trip loses `1/c`, and a flat target edge-on to a finite sun has no
+other face to select, so a smaller limit refuses whole jobs. Interiorize exact zero jitter coordinates at
 half a PRNG step, test endpoint rounding and reject a numerically inconsistent target
 round trip. Refuse nonfinite or nonpositive sampled q and unsupported delta measures.
 Never drop and retry a numerically bad root.

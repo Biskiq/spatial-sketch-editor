@@ -10,7 +10,6 @@
 import type { Vec3 } from '../atmosphere/types';
 import {
 	G4_IDENTITY_VERSION,
-	dot3,
 	encodeCanonicalElement,
 	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
@@ -44,6 +43,7 @@ import {
 	type SinkPayload,
 	type SpectralContributionPayload,
 } from './incident-quantity';
+import { sideCosine } from './surface-address';
 import { prefixAllowsIncidentDeposit, type PrefixFlags } from './path';
 import {
 	getRegisteredPlanSpec,
@@ -129,7 +129,11 @@ function feedDigest(state: DigestState, canonical: string): DigestState {
 }
 
 /** Digest states after the plan-constant prefix; one or two proposals per live plan. */
-const DIGEST_PREFIX_STATES = new Map<string, DigestState>();
+const DIGEST_PREFIX_STATES: {
+	readonly planKey: string;
+	readonly proposalId: string;
+	readonly state: DigestState;
+}[] = [];
 const DIGEST_PREFIX_LIMIT = 16;
 
 /**
@@ -142,15 +146,18 @@ function compactRootTupleDigest(
 	proposalId: string,
 	rootElements: readonly string[],
 ): string {
-	const prefix = `["arr",[${encodeCanonicalStringElement('g4-closed-root-digest/v2')},${encodeCanonicalStringElement(planKey)},${encodeCanonicalStringElement(proposalId)}`;
-	let state = DIGEST_PREFIX_STATES.get(prefix);
-	if (!state) {
-		state = feedDigest(DIGEST_SEED, prefix);
-		if (DIGEST_PREFIX_STATES.size >= DIGEST_PREFIX_LIMIT)
-			DIGEST_PREFIX_STATES.delete(DIGEST_PREFIX_STATES.keys().next().value as string);
-		DIGEST_PREFIX_STATES.set(prefix, state);
+	// Compared by value, not joined into a lookup key: every root of a plan passes
+	// the same strings, so the comparison is one pointer check.
+	let entry = DIGEST_PREFIX_STATES.find(
+		(known) => known.planKey === planKey && known.proposalId === proposalId,
+	);
+	if (!entry) {
+		const prefix = `["arr",[${encodeCanonicalStringElement('g4-closed-root-digest/v2')},${encodeCanonicalStringElement(planKey)},${encodeCanonicalStringElement(proposalId)}`;
+		entry = { planKey, proposalId, state: feedDigest(DIGEST_SEED, prefix) };
+		if (DIGEST_PREFIX_STATES.length >= DIGEST_PREFIX_LIMIT) DIGEST_PREFIX_STATES.shift();
+		DIGEST_PREFIX_STATES.push(entry);
 	}
-	return `g4-closed-root-digest/v2:${feedDigest(state, `,${rootElements.join(',')}]]`)
+	return `g4-closed-root-digest/v2:${feedDigest(entry.state, `,${rootElements.join(',')}]]`)
 		.map((value) => (value >>> 0).toString(16).padStart(8, '0'))
 		.join('')}`;
 }
@@ -357,12 +364,12 @@ function bindSinkEvents(
 			return;
 		}
 		const address = sink.address as SurfaceAddress;
-		if (!(dot3(sink.incomingDirection, address.geometricNormal) > 0)) {
+		if (!(sideCosine(address, sink.incomingDirection) > 0)) {
 			issues.push(
 				issue(
 					`${base}.incomingDirection`,
 					'wrong-hemisphere-side',
-					'Incoming direction must lie in the geometric normal hemisphere.',
+					'Incoming direction must lie on the struck side of the surface.',
 				),
 			);
 			return;

@@ -1807,6 +1807,32 @@ describe('WS6-correct launch guide · finite sun cones and sky grids', () => {
 		expect(targets / samples).toBeLessThan(0.85);
 	});
 
+	it('never targets a face too edge-on for its projection to round trip', () => {
+		// A flat sheet facing +z, lit at cosines down to 1e-11 as a finite sun can.
+		const guide = geometryGuide([
+			{ targetId: 'sheet', occurrencePath: 'occ/sheet', min: [0, 0, 1], max: [1, 1, 1] },
+		]);
+		const rng = makeRng(0x92a2);
+		for (let exponent = 1; exponent <= 11; exponent++) {
+			const c = 10 ** -exponent;
+			const omega: Vec3 = [Math.sqrt((1 - c * c) / 2), Math.sqrt((1 - c * c) / 2), c];
+			const base = makeConeDistantBase(omega, 1e-9, APERTURE);
+			for (let index = 0; index < 64; index++) {
+				const result = sampleGuidedLaunch({ guide, uniforms: drawUniforms(rng), base });
+				expect(result.ok, `cosine ${c}`).toBe(true);
+				if (!result.ok) continue;
+				if (exponent >= 5) expect(result.trace.target).toBe(-1);
+				const evaluated = evaluateMixturePdf(guide, {
+					kind: 'distant',
+					origin: result.origin,
+					omega: scale(result.direction, -1),
+					basePositionPdf: result.trace.basePdf,
+				});
+				expect(evaluated.ok && evaluated.mixturePdf).toBe(result.trace.mixturePdf);
+			}
+		}
+	});
+
 	it('samples a lat-long sky grid with a uniform floor and evaluable density', () => {
 		const guide = geometryGuide([UNIT_BOX]);
 		const base = makeSkyGridBase(APERTURE, 0.25);

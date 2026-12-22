@@ -1123,7 +1123,6 @@ function buildMeshFromCells(
 		sourceByBaseCellId: retainedSources,
 		provedSeams: meta.provedSeamMap,
 	});
-	registerReceiverMeshSupport(mesh, retainedSources);
 	return mesh;
 }
 
@@ -1339,21 +1338,19 @@ function supportFacesForCell(
 	};
 }
 
-function registerReceiverMeshSupport(
+/**
+ * Build the mesh's support registration on the slice clock; false when
+ * cancelled. A mesh's support is built on first use, so the intermediate meshes
+ * of a refinement never pay for it; call this before the first synchronous read.
+ */
+export async function prepareReceiverMeshSupportCooperative(
 	mesh: ReceiverMesh,
-	sourceByBaseCellId: ReadonlyMap<string, CoverageSource>,
-): void {
-	drainSteps(receiverMeshSupportSteps(mesh, sourceByBaseCellId));
-}
-
-/** Same registration with the build paused at `clock`; false when cancelled. */
-async function registerReceiverMeshSupportCooperative(
-	mesh: ReceiverMesh,
-	sourceByBaseCellId: ReadonlyMap<string, CoverageSource>,
 	clock: SliceClock,
 	shouldStop?: () => boolean,
 ): Promise<boolean> {
-	const steps = receiverMeshSupportSteps(mesh, sourceByBaseCellId);
+	const runtime = REGISTERED_MESHES.get(mesh);
+	if (!runtime || REGISTERED_MESH_SUPPORT.has(mesh)) return true;
+	const steps = receiverMeshSupportSteps(mesh, runtime.sourceByBaseCellId);
 	while (!steps.next().done) {
 		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return false;
 	}
@@ -1488,14 +1485,17 @@ function* receiverMeshSupportSteps(
 }
 
 /**
- * WS6-correct support registration built during mesh creation, or null for a
+ * WS6-correct support registration, built on first use, or null for a
  * legacy/unregistered mesh. Mesh fields, IDs, areas and byte accounting are
  * unchanged; support lives behind this WeakMap registration.
  */
 export function getRegisteredReceiverMeshSupport(
 	mesh: ReceiverMesh,
 ): ReceiverMeshSupportRegistration | null {
-	if (!isRegisteredReceiverMesh(mesh)) return null;
+	const runtime = REGISTERED_MESHES.get(mesh);
+	if (!runtime) return null;
+	if (!REGISTERED_MESH_SUPPORT.has(mesh))
+		drainSteps(receiverMeshSupportSteps(mesh, runtime.sourceByBaseCellId));
 	return REGISTERED_MESH_SUPPORT.get(mesh) ?? null;
 }
 
@@ -2062,8 +2062,6 @@ async function buildMeshFromCellsCooperative(
 		sourceByBaseCellId: retainedSources,
 		provedSeams: meta.provedSeamMap,
 	});
-	if (!(await registerReceiverMeshSupportCooperative(mesh, retainedSources, clock, shouldStop)))
-		return null;
 	return mesh;
 }
 

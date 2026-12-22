@@ -1440,8 +1440,8 @@ function subdivideRect(bounds: ReceiverBounds, cellSize: number): SubdividedLeaf
 
 /**
  * WS6 support registration for a V1 mesh built by either geometry entry point.
- * Both sync and cooperative builders register their support forest/index during
- * mesh creation; this accessor leaves result fields and accounting unchanged.
+ * The support forest/index is built on first use; result fields and accounting
+ * are unchanged.
  */
 export function getV1ReceiverGeometrySupport(
 	mesh: ReceiverMesh,

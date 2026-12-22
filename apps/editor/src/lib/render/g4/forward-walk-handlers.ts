@@ -16,7 +16,7 @@ import type { OpticalHit, SurfaceShading } from '../optics/types';
 import { dot, luminance, neg, toLocal } from '../transport/context';
 import { upsample } from '../transport/spectrum';
 import { evaluateSurfaceSplit, hasSpecularLobe, lobes, sampleSurface } from '../transport/surface';
-import { dot3, freezeContract } from './contract';
+import { freezeContract } from './contract';
 import {
 	scatterForwardDielectric,
 	scatterForwardOpaqueSpecular,
@@ -32,6 +32,7 @@ import {
 	type ForwardWalkState,
 	type ResolvedReceiverAddress,
 } from './forward-surface-address';
+import { sideCosine } from './surface-address';
 import {
 	admitClosedRootHistory,
 	computeSensorLedgerPower,
@@ -278,7 +279,7 @@ function resolveOpaqueReceiverDeposit(
 		return 'unresolved';
 	}
 
-	if (!(dot3(incomingDir, rawResolved.address.geometricNormal) > 0)) {
+	if (!(sideCosine(rawResolved.address, incomingDir) > 0)) {
 		const reason = 'support:wrong-hemisphere-side';
 		ws.omittedMassBound += pArrive;
 		ws.unresolved = true;
