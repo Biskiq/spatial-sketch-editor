@@ -226,7 +226,6 @@ export function setup(
 							...(real.plan.partitionRefinement
 								? { partitionRefinement: real.plan.partitionRefinement }
 								: {}),
-							...(real.plan.launchProposal ? { launchProposal: real.plan.launchProposal } : {}),
 						});
 						if (!created.ok) return real;
 						const bySource = new Map(

@@ -210,6 +210,8 @@ type PlanRecord = {
 	readonly planKey: string;
 	readonly replicatesById: ReadonlyMap<string, ReplicateRandomization>;
 	readonly intervalsByReplicate: ReadonlyMap<string, readonly CheckedOrdinalInterval[]>;
+	/** The launch, its admission and the store each resolve the same draw in turn. */
+	lastDraw: ValidationResult<ResolvedDraw> | null;
 };
 
 const REGISTERED_PLANS = new WeakMap<SamplingPlan, PlanRecord>();
@@ -231,7 +233,13 @@ function resolveDrawFromRecord(
 	replicateId: string,
 	ordinal: number,
 ): ValidationResult<ResolvedDraw> {
-	const { spec } = record;
+	const { spec, lastDraw } = record;
+	if (
+		lastDraw?.ok &&
+		lastDraw.value.ordinal === ordinal &&
+		lastDraw.value.replicateId === replicateId
+	)
+		return lastDraw;
 	const rep = record.replicatesById.get(replicateId);
 	if (!rep)
 		return {
@@ -268,8 +276,8 @@ function resolveDrawFromRecord(
 		replicateId,
 		ordinal,
 	};
-	return {
-		ok: true,
+	record.lastDraw = Object.freeze({
+		ok: true as const,
 		value: freezeContract({
 			identity,
 			launchKey: launchIdentityKey(identity),
@@ -287,7 +295,8 @@ function resolveDrawFromRecord(
 			physicalRecipeKey: spec.physicalRecipeKey,
 			samplingRecipeKey: spec.samplingRecipeKey,
 		}),
-	};
+	});
+	return record.lastDraw;
 }
 
 export function createSamplingPlan(specInput: SamplingPlanSpec): SamplingPlan {
@@ -302,7 +311,13 @@ export function createSamplingPlan(specInput: SamplingPlanSpec): SamplingPlan {
 	}
 	for (const list of intervalsByReplicate.values())
 		list.sort((a, b) => a.firstOrdinal - b.firstOrdinal);
-	const record: PlanRecord = { spec, planKey, replicatesById, intervalsByReplicate };
+	const record: PlanRecord = {
+		spec,
+		planKey,
+		replicatesById,
+		intervalsByReplicate,
+		lastDraw: null,
+	};
 
 	const handle: SamplingPlan = Object.freeze({
 		contract: 'g4-sampling-plan/v1',

@@ -289,6 +289,11 @@ export function freezeContract<T>(value: T): T {
 	return frozen as T;
 }
 
+/** Whether `freezeContract` returned this exact object, so its content can never change. */
+export function isFrozenContract(value: unknown): value is object {
+	return typeof value === 'object' && value !== null && FROZEN_CONTRACTS.has(value);
+}
+
 /** Admits exactly what the contract allows, and names the path of any fault. */
 function cloneFrozenWithDiagnostics(value: unknown): unknown {
 	const active = new WeakSet<object>();

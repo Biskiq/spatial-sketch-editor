@@ -108,7 +108,7 @@ export type CausticBudget = {
 
 export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	replicates: 8,
-	rootsPerReplicate: 4096,
+	rootsPerReplicate: 16_384,
 	sliceRoots: 256,
 	cellSizeM: 0.125,
 	maxLeaves: 8192,

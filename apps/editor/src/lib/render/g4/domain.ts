@@ -5,6 +5,7 @@ import {
 	assertValid,
 	encodeCanonicalTuple,
 	freezeContract,
+	isFrozenContract,
 	isNonEmptyString,
 	resultOf,
 	type ValidationIssue,
@@ -157,6 +158,8 @@ type DomainRecord = {
 	readonly participantsByPath: ReadonlyMap<string, ParticipantTransform>;
 	readonly leavesById: ReadonlyMap<string, DomainLeaf>;
 	readonly domainKeys: readonly string[];
+	/** One frozen result per leaf; the partition never changes. */
+	readonly resultsByLeaf: Map<DomainLeaf, SupportResolutionResult>;
 };
 
 const REGISTERED_DOMAINS = new WeakMap<AcceptedDomain, DomainRecord>();
@@ -226,6 +229,15 @@ function chartKeyOfAddress(address: SurfaceAddress, domainKey: string): string {
 }
 
 function buildResolvedLeafResult(leaf: DomainLeaf, record: DomainRecord): SupportResolutionResult {
+	let result = record.resultsByLeaf.get(leaf);
+	if (!result) {
+		result = describeResolvedLeaf(leaf, record);
+		record.resultsByLeaf.set(leaf, result);
+	}
+	return result;
+}
+
+function describeResolvedLeaf(leaf: DomainLeaf, record: DomainRecord): SupportResolutionResult {
 	if (leaf.coverageStatus !== 'supported' || !(leaf.coveredAreaM2 > 0)) {
 		return freezeContract({
 			ok: false,
@@ -279,7 +291,6 @@ export function createAcceptedDomain(
 		leavesByChart.set(key, list);
 	}
 	const domainKeys = Object.freeze([...domainKeySet].sort());
-	const leafIds = Object.freeze(partition.leaves.map((leaf) => leaf.leafId));
 	const record: DomainRecord = {
 		snapshot,
 		snapshotKey,
@@ -287,6 +298,168 @@ export function createAcceptedDomain(
 		participantsByPath,
 		leavesById,
 		domainKeys,
+		resultsByLeaf: new Map(),
+	};
+	const frozenLeaves = freezeContract([...partition.leaves]);
+	const frozenLeafIds = freezeContract(partition.leaves.map((leaf) => leaf.leafId));
+	const frozenDomainKeys = freezeContract([...domainKeys]);
+	// The walk, its admission and the store each resolve the same deposit. A frozen
+	// address resolves to the same leaf until another support index is attached.
+	const resolvedAddresses = new WeakMap<
+		object,
+		{
+			readonly domainKey: string | undefined;
+			readonly support: DomainSupportRegistration | undefined;
+			readonly result: SupportResolutionResult;
+		}
+	>();
+
+	const locate = (rawAddress: unknown, domainKey?: string): SupportResolutionResult => {
+		const addrResult = readSurfaceAddress(rawAddress);
+		if (!addrResult.ok)
+			return freezeContract({
+				ok: false,
+				reason: 'invalid-address',
+				message: 'Surface address failed validation.',
+				issues: addrResult.issues,
+			});
+		const address = addrResult.value;
+		const participant = record.participantsByPath.get(address.occurrencePath);
+		if (!participant)
+			return freezeContract({
+				ok: false,
+				reason: 'unknown-participant',
+				message: `Occurrence ${address.occurrencePath} is not in the accepted snapshot.`,
+			});
+		if (address.meshRevision !== participant.meshRevision)
+			return freezeContract({
+				ok: false,
+				reason: 'mesh-revision-mismatch',
+				message: `Mesh revision ${address.meshRevision} disagrees with accepted ${participant.meshRevision}.`,
+			});
+		if (address.parity !== participant.parity)
+			return freezeContract({
+				ok: false,
+				reason: 'parity-mismatch',
+				message: 'Surface address parity disagrees with accepted participant transform parity.',
+			});
+		if (address.coverageRevision !== record.partition.coverageRevision)
+			return freezeContract({
+				ok: false,
+				reason: 'coverage-revision-mismatch',
+				message: `Coverage revision ${address.coverageRevision} disagrees with partition ${record.partition.coverageRevision}.`,
+			});
+		let resolvedDomain = domainKey;
+		if (resolvedDomain === undefined) {
+			if (record.domainKeys.length !== 1)
+				return freezeContract({
+					ok: false,
+					reason: 'ambiguous-domain',
+					message: 'Domain key is required when partition spans multiple domains.',
+				});
+			resolvedDomain = record.domainKeys[0]!;
+		} else if (!record.domainKeys.includes(resolvedDomain)) {
+			return freezeContract({
+				ok: false,
+				reason: 'outside-domain-support',
+				message: `Domain ${resolvedDomain} does not exist in partition.`,
+			});
+		}
+		const u = address.chart.kind === 's1-chart' ? address.chart.u : address.chart.barycentric[0];
+		const v = address.chart.kind === 's1-chart' ? address.chart.v : address.chart.barycentric[1];
+		// WS6 support consumer: when the domain has a support index bound to
+		// this address's chart/occurrence context, resolution is authoritative
+		// from the index. The rectangle scan is only the legacy fallback for
+		// domains without a matching attached index.
+		const candidates = leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? [];
+		const leafAtPoint = (): DomainLeaf | undefined =>
+			candidates.find(
+				(leaf) =>
+					u >= leaf.bounds.uMin &&
+					u < leaf.bounds.uMax &&
+					v >= leaf.bounds.vMin &&
+					v < leaf.bounds.vMax,
+			);
+		const addressChart = address.chart;
+		const supportChartId =
+			addressChart.kind === 's1-chart'
+				? addressChart.chartId
+				: `triangle-barycentric:${address.activeRange}:${address.group}:${address.triangle}`;
+		const matching =
+			REGISTERED_DOMAIN_SUPPORT.get(handle)?.indexByContext.get(
+				supportContextKey(
+					resolvedDomain,
+					address.occurrencePath,
+					address.meshRevision,
+					address.side,
+					address.component,
+					supportChartId,
+				),
+			) ?? [];
+		if (matching.length > 0) {
+			let lastFailure: SupportResolutionResult | null = null;
+			for (const index of matching) {
+				const resolved = index.resolveSurfaceAddress(address, {
+					expectedPartitionGeneration: index.partitionGeneration,
+				});
+				if (resolved.ok) {
+					const pieceId = resolved.leaf.pieces.find((piece) =>
+						record.leavesById.has(piece.pieceId),
+					)?.pieceId;
+					const leaf =
+						(pieceId ? record.leavesById.get(pieceId) : undefined) ??
+						record.leavesById.get(resolved.leaf.cellId);
+					if (leaf) return buildResolvedLeafResult(leaf, record);
+					lastFailure = freezeContract({
+						ok: false,
+						reason: 'unknown-leaf' as const,
+						leafId: resolved.cellId,
+						message: `Support index resolved a leaf that is not present in partition ${record.partition.partitionGeneration}.`,
+					});
+					continue;
+				}
+				lastFailure = freezeContract({
+					ok: false,
+					reason: resolved.reason,
+					message: resolved.message,
+					...(resolved.issues ? { issues: resolved.issues } : {}),
+				});
+			}
+			// Inside a known leaf's box but off its certified coverage. With exact
+			// coverage this is surface the receiver partition removed on purpose
+			// (hidden under a resting solid, or past an authored edge), the same
+			// exclusion as a gap between leaves. With bounded coverage (alpha cutout)
+			// the hit itself is the evidence of support, so the leaf keeps it. A point
+			// in no leaf stays failed correspondence.
+			if (lastFailure === null || lastFailure.reason === 'outside-domain-support') {
+				const leaf = leafAtPoint();
+				if (leaf)
+					return leaf.supportErrorM2 > 0
+						? buildResolvedLeafResult(leaf, record)
+						: freezeContract({
+								ok: false,
+								reason: 'ineligible-support',
+								leafId: leaf.leafId,
+								coverageStatus: 'excluded',
+								message: `Point lies in leaf ${leaf.leafId} outside its certified coverage.`,
+							});
+			}
+			return freezeContract(
+				lastFailure ?? {
+					ok: false,
+					reason: 'outside-domain-support',
+					message: 'Point lies outside certified support coverage.',
+				},
+			);
+		}
+		const matched = leafAtPoint();
+		if (!matched)
+			return freezeContract({
+				ok: false,
+				reason: 'outside-domain-support',
+				message: 'Surface point falls outside every half-open leaf in the target domain.',
+			});
+		return buildResolvedLeafResult(matched, record);
 	};
 
 	const handle: AcceptedDomain = Object.freeze({
@@ -294,9 +467,9 @@ export function createAcceptedDomain(
 		snapshotKey,
 		partitionGeneration: partition.partitionGeneration,
 		getSnapshot: () => freezeContract(record.snapshot),
-		listLeaves: () => freezeContract([...record.partition.leaves]),
-		listLeafIds: () => freezeContract([...leafIds]),
-		listDomainKeys: () => freezeContract([...domainKeys]),
+		listLeaves: () => frozenLeaves,
+		listLeafIds: () => frozenLeafIds,
+		listDomainKeys: () => frozenDomainKeys,
 		resolveLeaf(leafId: string, expectedPartitionGeneration?: string): SupportResolutionResult {
 			if (
 				expectedPartitionGeneration !== undefined &&
@@ -337,151 +510,13 @@ export function createAcceptedDomain(
 					reason: 'stale-partition-generation',
 					message: `Expected partition generation ${expectedPartitionGeneration}, got ${record.partition.partitionGeneration}.`,
 				});
-			const addrResult = readSurfaceAddress(rawAddress);
-			if (!addrResult.ok)
-				return freezeContract({
-					ok: false,
-					reason: 'invalid-address',
-					message: 'Surface address failed validation.',
-					issues: addrResult.issues,
-				});
-			const address = addrResult.value;
-			const participant = record.participantsByPath.get(address.occurrencePath);
-			if (!participant)
-				return freezeContract({
-					ok: false,
-					reason: 'unknown-participant',
-					message: `Occurrence ${address.occurrencePath} is not in the accepted snapshot.`,
-				});
-			if (address.meshRevision !== participant.meshRevision)
-				return freezeContract({
-					ok: false,
-					reason: 'mesh-revision-mismatch',
-					message: `Mesh revision ${address.meshRevision} disagrees with accepted ${participant.meshRevision}.`,
-				});
-			if (address.parity !== participant.parity)
-				return freezeContract({
-					ok: false,
-					reason: 'parity-mismatch',
-					message: 'Surface address parity disagrees with accepted participant transform parity.',
-				});
-			if (address.coverageRevision !== record.partition.coverageRevision)
-				return freezeContract({
-					ok: false,
-					reason: 'coverage-revision-mismatch',
-					message: `Coverage revision ${address.coverageRevision} disagrees with partition ${record.partition.coverageRevision}.`,
-				});
-			let resolvedDomain = domainKey;
-			if (resolvedDomain === undefined) {
-				if (record.domainKeys.length !== 1)
-					return freezeContract({
-						ok: false,
-						reason: 'ambiguous-domain',
-						message: 'Domain key is required when partition spans multiple domains.',
-					});
-				resolvedDomain = record.domainKeys[0]!;
-			} else if (!record.domainKeys.includes(resolvedDomain)) {
-				return freezeContract({
-					ok: false,
-					reason: 'outside-domain-support',
-					message: `Domain ${resolvedDomain} does not exist in partition.`,
-				});
-			}
-			const u = address.chart.kind === 's1-chart' ? address.chart.u : address.chart.barycentric[0];
-			const v = address.chart.kind === 's1-chart' ? address.chart.v : address.chart.barycentric[1];
-			// WS6 support consumer: when the domain has a support index bound to
-			// this address's chart/occurrence context, resolution is authoritative
-			// from the index. The rectangle scan is only the legacy fallback for
-			// domains without a matching attached index.
-			const candidates = leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? [];
-			const leafAtPoint = (): DomainLeaf | undefined =>
-				candidates.find(
-					(leaf) =>
-						u >= leaf.bounds.uMin &&
-						u < leaf.bounds.uMax &&
-						v >= leaf.bounds.vMin &&
-						v < leaf.bounds.vMax,
-				);
-			const addressChart = address.chart;
-			const supportChartId =
-				addressChart.kind === 's1-chart'
-					? addressChart.chartId
-					: `triangle-barycentric:${address.activeRange}:${address.group}:${address.triangle}`;
-			const matching =
-				REGISTERED_DOMAIN_SUPPORT.get(handle)?.indexByContext.get(
-					supportContextKey(
-						resolvedDomain,
-						address.occurrencePath,
-						address.meshRevision,
-						address.side,
-						address.component,
-						supportChartId,
-					),
-				) ?? [];
-			if (matching.length > 0) {
-				let lastFailure: SupportResolutionResult | null = null;
-				for (const index of matching) {
-					const resolved = index.resolveSurfaceAddress(address, {
-						expectedPartitionGeneration: index.partitionGeneration,
-					});
-					if (resolved.ok) {
-						const pieceId = resolved.leaf.pieces.find((piece) =>
-							record.leavesById.has(piece.pieceId),
-						)?.pieceId;
-						const leaf =
-							(pieceId ? record.leavesById.get(pieceId) : undefined) ??
-							record.leavesById.get(resolved.leaf.cellId);
-						if (leaf) return buildResolvedLeafResult(leaf, record);
-						lastFailure = freezeContract({
-							ok: false,
-							reason: 'unknown-leaf' as const,
-							leafId: resolved.cellId,
-							message: `Support index resolved a leaf that is not present in partition ${record.partition.partitionGeneration}.`,
-						});
-						continue;
-					}
-					lastFailure = freezeContract({
-						ok: false,
-						reason: resolved.reason,
-						message: resolved.message,
-						...(resolved.issues ? { issues: resolved.issues } : {}),
-					});
-				}
-				// Inside a known leaf's box but off its certified coverage. With exact
-				// coverage this is surface the receiver partition removed on purpose
-				// (hidden under a resting solid, or past an authored edge), the same
-				// exclusion as a gap between leaves. With bounded coverage (alpha cutout)
-				// the hit itself is the evidence of support, so the leaf keeps it. A point
-				// in no leaf stays failed correspondence.
-				if (lastFailure === null || lastFailure.reason === 'outside-domain-support') {
-					const leaf = leafAtPoint();
-					if (leaf)
-						return leaf.supportErrorM2 > 0
-							? buildResolvedLeafResult(leaf, record)
-							: freezeContract({
-									ok: false,
-									reason: 'ineligible-support',
-									leafId: leaf.leafId,
-									coverageStatus: 'excluded',
-									message: `Point lies in leaf ${leaf.leafId} outside its certified coverage.`,
-								});
-				}
-				return freezeContract(
-					lastFailure ?? {
-						ok: false,
-						reason: 'outside-domain-support',
-						message: 'Point lies outside certified support coverage.',
-					},
-				);
-			}
-			const matched = leafAtPoint();
-			if (!matched)
-				return freezeContract({
-					ok: false,
-					reason: 'outside-domain-support',
-					message: 'Surface point falls outside every half-open leaf in the target domain.',
-				});
-			return buildResolvedLeafResult(matched, record);
+			if (!isFrozenContract(rawAddress)) return locate(rawAddress, domainKey);
+			const support = REGISTERED_DOMAIN_SUPPORT.get(handle);
+			const known = resolvedAddresses.get(rawAddress);
+			if (known && known.domainKey === domainKey && known.support === support) return known.result;
+			const result = locate(rawAddress, domainKey);
+			resolvedAddresses.set(rawAddress, { domainKey, support, result });
+			return result;
 		},
 	});
 	REGISTERED_DOMAINS.set(handle, record);

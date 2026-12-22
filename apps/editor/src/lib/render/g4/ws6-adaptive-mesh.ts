@@ -1,15 +1,14 @@
 /**
- * G4 Stage 6b WS6-correct · production adaptive transport mesh selection.
+ * G4 Stage 6b WS6-correct · applying and summarising the adaptive partition.
  *
- * Runs the blind independent A/B discovery contrast selector on per-root
- * receiver observations, turns strong votes into haloed refinement requests
- * with `buildRefinementRequestSet`, and applies the accepted quad splits
- * through `refineReceiverMesh`. The returned ordered split rounds are an
- * immutable replay descriptor: a continuation rebuilds the same base mesh
- * and applies the same rounds to obtain the identical adaptive partition.
+ * `ws6-partition-choice` decides which cells split. This module applies those
+ * splits with 2:1 closure through `refineReceiverMesh` and summarises pilot
+ * variance on the result. The ordered split rounds are an immutable replay
+ * descriptor: a continuation rebuilds the same base mesh and applies the same
+ * rounds to obtain the identical partition.
  */
 import { encodeCanonicalTuple } from './contract';
-import { clipPolygonToRect, polygonArea, type Point2 } from './chart-geometry';
+import type { Point2 } from './chart-geometry';
 import type { SliceClock } from '../optics/cooperative';
 import {
 	refineReceiverMesh,
@@ -20,14 +19,8 @@ import {
 	type ReceiverRefineRequest,
 	type ReceiverRefineResult,
 } from './receiver-coverage';
-import {
-	buildRefinementRequestSet,
-	evaluateBoxContrast,
-	discoveryVoteSteps,
-	WS6_MAX_SUPPORT_DEPTH,
-	type DiscoveryObservation,
-	type DiscoveryVote,
-} from './receiver-support-forest';
+import { WS6_MAX_SUPPORT_DEPTH } from './receiver-support-forest';
+import { chooseWs6PartitionSteps } from './ws6-partition-choice';
 
 export const WS6_ADAPTIVE_FLOOR_M = 0.0009765625;
 const MAX_ADAPTIVE_DEPTH = WS6_MAX_SUPPORT_DEPTH;
@@ -121,27 +114,13 @@ export type Ws6CasterEvidence = {
 	readonly ess: number;
 };
 
-export type Ws6DiscoveryStream = {
+/** One source's pilot, split by replicate parity into independent halves. */
+export type Ws6PilotStream = {
 	readonly sourceId: string;
+	/** Launched roots in each half, misses included. */
 	readonly roots: number;
 	readonly a: readonly Ws6ReceiverObservation[];
 	readonly b: readonly Ws6ReceiverObservation[];
-	/** Casters proved during discovery; a validation caster outside this set is newly found. */
-	readonly knownCasters?: readonly string[];
-	/** Per-caster scored-root and ESS evidence from the independent A/B split pilots. */
-	readonly splitCasterEvidence?: {
-		readonly a: Readonly<Record<string, Ws6CasterEvidence>>;
-		readonly b: Readonly<Record<string, Ws6CasterEvidence>>;
-	};
-	/** Requested source gain relative to its reference gain for cross-source priority. */
-	readonly relativeGain?: number;
-};
-
-export type Ws6WeakBitMap = Readonly<Record<string, number>>;
-
-export type Ws6AdaptivePrior = {
-	readonly splitRounds: readonly (readonly string[])[];
-	readonly weakBits: Ws6WeakBitMap;
 };
 
 export type Ws6AdaptivePartitionResult =
@@ -150,12 +129,10 @@ export type Ws6AdaptivePartitionResult =
 			readonly refined: boolean;
 			readonly mesh: ReceiverMesh;
 			readonly splitRounds: readonly (readonly string[])[];
-			readonly votes: readonly DiscoveryVote[];
+			/** Base cells that split, addressed on their chart's base grid. */
+			readonly splitRegions: readonly Ws6ValidationRegionVote[];
 			readonly rejectedRequests: readonly { readonly cellId: string; readonly reason: string }[];
 			readonly labels: readonly string[];
-			readonly weakBits: Ws6WeakBitMap;
-			readonly coarsenedCellIds: readonly string[];
-			readonly retainedPriorCellIds: readonly string[];
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
@@ -230,364 +207,6 @@ function chartLayouts(mesh: ReceiverMesh): readonly ChartLayout[] {
 	return layouts;
 }
 
-/**
- * Stable base-quadrant identity (chart, level, i, j) of a receiver point: the
- * same virtual quadrants the spatial planner votes on at its base level. The
- * identity depends only on the base mesh, never on later splits.
- */
-export function createWs6BaseQuadrantLocator(baseMesh: ReceiverMesh): {
-	readonly quadrantCount: number;
-	locate(chartKey: string, point: readonly [number, number]): string | null;
-} {
-	const layouts = new Map(chartLayouts(baseMesh).map((layout) => [layout.chartKey, layout]));
-	return {
-		quadrantCount: 4 * baseMesh.leafCount,
-		locate(chartKey, point) {
-			const layout = layouts.get(chartKey);
-			if (!layout) return null;
-			const level = 2 * layout.baseResolution;
-			const pitch = layout.sideM / level;
-			const i = Math.floor((point[0] - layout.minU) / pitch);
-			const j = Math.floor((point[1] - layout.minV) / pitch);
-			if (!Number.isFinite(i) || !Number.isFinite(j)) return null;
-			const clamp = (index: number) => Math.min(level - 1, Math.max(0, index));
-			return encodeCanonicalTuple([chartKey, level, clamp(i), clamp(j)]);
-		},
-	};
-}
-
-function probeLevels(layout: ChartLayout, floorM: number): readonly number[] {
-	const maxLevel = Math.min(
-		layout.baseResolution * 2 ** MAX_ADAPTIVE_DEPTH,
-		Math.max(layout.baseResolution, Math.floor(layout.sideM / (8 * Math.max(floorM, 1e-9)))),
-	);
-	const levels: number[] = [];
-	for (let level = layout.baseResolution; level <= maxLevel; level *= 2) {
-		levels.push(level);
-		if (level > maxLevel / 2) break;
-	}
-	return levels;
-}
-
-function cellChildFractions(cell: ReceiverCell): readonly number[] {
-	const bounds = cell.bounds;
-	const uMid = (bounds.uMin + bounds.uMax) / 2;
-	const vMid = (bounds.vMin + bounds.vMax) / 2;
-	const quadrants = [
-		{ uMin: bounds.uMin, uMax: uMid, vMin: bounds.vMin, vMax: vMid },
-		{ uMin: uMid, uMax: bounds.uMax, vMin: bounds.vMin, vMax: vMid },
-		{ uMin: bounds.uMin, uMax: uMid, vMin: vMid, vMax: bounds.vMax },
-		{ uMin: uMid, uMax: bounds.uMax, vMin: vMid, vMax: bounds.vMax },
-	];
-	const areas = quadrants.map((rect) => {
-		const clipped = clipPolygonToRect(cell.polygon, rect);
-		return clipped.length >= 3 ? Math.max(0, polygonArea(clipped)) : 0;
-	});
-	const total = areas.reduce((sum, value) => sum + value, 0);
-	if (!(total > 0)) return [0.25, 0.25, 0.25, 0.25];
-	return areas.map((value) => value / total);
-}
-
-function localObservations(
-	observations: readonly Ws6ReceiverObservation[],
-	layout: ChartLayout,
-	leafIds: ReadonlySet<string>,
-): readonly DiscoveryObservation[] {
-	const out: DiscoveryObservation[] = [];
-	for (const observation of observations) {
-		if (!leafIds.has(observation.cellId)) continue;
-		if (
-			!Number.isFinite(observation.pointChart[0]) ||
-			!Number.isFinite(observation.pointChart[1]) ||
-			!Number.isFinite(observation.weight) ||
-			!(observation.weight > 0)
-		)
-			continue;
-		const u = observation.pointChart[0] - layout.minU;
-		const v = observation.pointChart[1] - layout.minV;
-		if (u < 0 || u >= layout.sideM || v < 0 || v >= layout.sideM) continue;
-		out.push({ u, v, weight: observation.weight, rootId: observation.rootId });
-	}
-	return out;
-}
-
-function observationMeanScale(
-	observations: readonly DiscoveryObservation[],
-	roots: number,
-): number {
-	if (!(roots > 0) || observations.length === 0) return 0;
-	let sum = 0;
-	for (const observation of observations) sum += Math.abs(observation.weight);
-	return sum / roots;
-}
-
-type MergedVote = DiscoveryVote & { readonly chartKey: string; readonly chartSideM: number };
-
-export type Ws6CostRankedCandidate = {
-	readonly cellId: string;
-	readonly priority: number;
-	readonly deltaWork: number;
-	readonly deltaBytes: number;
-	readonly depth: number;
-	readonly chartKey: string;
-	readonly row: number;
-	readonly column: number;
-};
-
-export type Ws6ReservationAnchor = {
-	readonly groupKey: string;
-	readonly cellId: string;
-};
-
-export type Ws6CostRankedOrder = {
-	readonly orderedCellIds: readonly string[];
-	readonly reservedCellIds: readonly string[];
-};
-
-function costRankedCandidateScore(
-	candidate: Ws6CostRankedCandidate,
-	workFree: number,
-	bytesFree: number,
-): number {
-	const benefit = Math.max(0, candidate.priority);
-	if (!(benefit > 0)) return 0;
-	const workTerm = Number.isFinite(workFree)
-		? Math.max(1, candidate.deltaWork) / Math.max(1e-300, workFree)
-		: 0;
-	const byteTerm =
-		Number.isFinite(bytesFree) && bytesFree > 0 ? Math.max(1, candidate.deltaBytes) / bytesFree : 0;
-	const cost = Math.max(1e-300, byteTerm + workTerm);
-	return benefit / cost;
-}
-
-/**
- * Rank indivisible single splits by normalized benefit divided by weighted
- * work/byte cost, after reserving 1/8 of the round quota for the first
- * feasible strong vote per source/caster/remote-component group in code-unit
- * order. Unspent reservation quota is released back to the general ranking.
- */
-export function orderWs6CostRankedSplits(input: {
-	readonly candidates: readonly Ws6CostRankedCandidate[];
-	readonly anchors: readonly Ws6ReservationAnchor[];
-	readonly workFree: number;
-	readonly bytesFree: number;
-	readonly workBudget: number;
-	readonly bytesBudget: number | null;
-}): Ws6CostRankedOrder {
-	const workFree =
-		Number.isFinite(input.workFree) && input.workFree > 0
-			? input.workFree
-			: Number.POSITIVE_INFINITY;
-	const bytesFree =
-		Number.isFinite(input.bytesFree) && input.bytesFree > 0
-			? input.bytesFree
-			: Number.POSITIVE_INFINITY;
-	const byId = new Map(input.candidates.map((candidate) => [candidate.cellId, candidate] as const));
-	const sorted = [...input.candidates].sort((a, b) => {
-		const scoreA = costRankedCandidateScore(a, workFree, bytesFree);
-		const scoreB = costRankedCandidateScore(b, workFree, bytesFree);
-		if (scoreB !== scoreA) return scoreB - scoreA;
-		if (b.priority !== a.priority) return b.priority - a.priority;
-		if (a.depth !== b.depth) return a.depth - b.depth;
-		const chart = compareCodeUnits(a.chartKey, b.chartKey);
-		if (chart !== 0) return chart;
-		if (a.row !== b.row) return a.row - b.row;
-		if (a.column !== b.column) return a.column - b.column;
-		return compareCodeUnits(a.cellId, b.cellId);
-	});
-	const reserved: string[] = [];
-	const reservedSet = new Set<string>();
-	const workQuota = Math.max(0, Number.isFinite(input.workBudget) ? input.workBudget : 0) / 8;
-	const bytesQuota =
-		input.bytesBudget !== null && Number.isFinite(input.bytesBudget)
-			? Math.max(0, input.bytesBudget) / 8
-			: Number.POSITIVE_INFINITY;
-	let reservedWork = 0;
-	let reservedBytes = 0;
-	const anchors = [...input.anchors].sort((a, b) => compareCodeUnits(a.groupKey, b.groupKey));
-	for (const anchor of anchors) {
-		const candidate = byId.get(anchor.cellId);
-		if (!candidate || reservedSet.has(candidate.cellId)) continue;
-		const costWork = Math.max(1, candidate.deltaWork);
-		const costBytes = Math.max(1, candidate.deltaBytes);
-		if (
-			reservedWork + costWork <= workQuota + 1e-9 &&
-			reservedBytes + costBytes <= bytesQuota + 1e-9
-		) {
-			reservedSet.add(candidate.cellId);
-			reserved.push(candidate.cellId);
-			reservedWork += costWork;
-			reservedBytes += costBytes;
-		}
-	}
-	const ordered = [
-		...reserved,
-		...sorted
-			.filter((candidate) => !reservedSet.has(candidate.cellId))
-			.map((candidate) => candidate.cellId),
-	];
-	return Object.freeze({
-		orderedCellIds: Object.freeze(ordered),
-		reservedCellIds: Object.freeze(reserved),
-	});
-}
-
-function compareGroupVotes(a: MergedVote, b: MergedVote): number {
-	if (b.priority !== a.priority) return b.priority - a.priority;
-	const chart = compareCodeUnits(a.chartKey, b.chartKey);
-	if (chart !== 0) return chart;
-	if (a.level !== b.level) return a.level - b.level;
-	if (a.j !== b.j) return a.j - b.j;
-	if (a.i !== b.i) return a.i - b.i;
-	return 0;
-}
-
-function dominantVoteGroup(input: {
-	readonly stream: Ws6DiscoveryStream;
-	readonly vote: DiscoveryVote;
-	readonly layout: ChartLayout;
-	readonly leafById: ReadonlyMap<string, ReceiverCell>;
-}): { readonly casterId: string; readonly component: string } {
-	const { stream, vote, layout, leafById } = input;
-	const pitch = layout.sideM / vote.level;
-	const uMin = layout.minU + vote.i * pitch;
-	const vMin = layout.minV + vote.j * pitch;
-	const uMax = uMin + pitch;
-	const vMax = vMin + pitch;
-	const casterTotals = new Map<string, number>();
-	const componentTotals = new Map<string, number>();
-	for (const half of [stream.a, stream.b]) {
-		for (const observation of half) {
-			if (!observation || typeof observation.cellId !== 'string') continue;
-			const cell = leafById.get(observation.cellId);
-			if (!cell) continue;
-			const point = observation.pointChart;
-			if (
-				!Array.isArray(point) ||
-				!Number.isFinite(point[0]) ||
-				!Number.isFinite(point[1]) ||
-				!Number.isFinite(observation.weight) ||
-				!(observation.weight > 0)
-			)
-				continue;
-			if (point[0] < uMin || point[0] >= uMax || point[1] < vMin || point[1] >= vMax) continue;
-			const weight = observation.weight;
-			const caster =
-				typeof observation.casterId === 'string' && observation.casterId.length > 0
-					? observation.casterId
-					: 'unknown';
-			casterTotals.set(caster, (casterTotals.get(caster) ?? 0) + weight);
-			const component = cell.connectedComponentId || layout.chartKey;
-			componentTotals.set(component, (componentTotals.get(component) ?? 0) + weight);
-		}
-	}
-	const choose = (totals: ReadonlyMap<string, number>, fallback: string): string => {
-		let best = fallback;
-		let bestWeight = -1;
-		for (const [key, weight] of totals) {
-			if (
-				weight > bestWeight + 1e-15 ||
-				(Math.abs(weight - bestWeight) <= 1e-15 && compareCodeUnits(key, best) < 0)
-			) {
-				best = key;
-				bestWeight = weight;
-			}
-		}
-		return best;
-	};
-	return {
-		casterId: choose(casterTotals, 'unknown'),
-		component: choose(componentTotals, layout.chartKey),
-	};
-}
-
-function mergeVotes(
-	target: Map<string, MergedVote>,
-	chartKey: string,
-	chartSideM: number,
-	votes: readonly DiscoveryVote[],
-): void {
-	for (const vote of votes) {
-		const key = encodeCanonicalTuple([chartKey, vote.level, vote.i, vote.j]);
-		const existing = target.get(key);
-		if (existing && existing.priority >= vote.priority) continue;
-		target.set(key, { ...vote, chartKey, chartSideM });
-	}
-}
-
-const WS6_RETAIN_J_MIN = 0.0425;
-const WS6_RETAIN_EJ_MIN = 10;
-
-function evaluatePriorNodeEvidence(
-	node: ReceiverCell,
-	layout: ChartLayout,
-	prepared: readonly {
-		readonly stream: Ws6DiscoveryStream;
-		readonly streamA: readonly DiscoveryObservation[];
-		readonly streamB: readonly DiscoveryObservation[];
-		readonly z: number;
-	}[],
-): 'retained' | 'weak' | 'unknown' {
-	const localUMin = node.bounds.uMin - layout.minU;
-	const localVMin = node.bounds.vMin - layout.minV;
-	const pitchU = node.bounds.uMax - node.bounds.uMin;
-	const pitchV = node.bounds.vMax - node.bounds.vMin;
-	if (!(pitchU > 0) || !(pitchV > 0)) return 'unknown';
-	const baseDepth = layout.leaves[0]?.depth ?? 0;
-	const fractions =
-		node.depth === baseDepth ? cellChildFractions(node) : ([0.25, 0.25, 0.25, 0.25] as const);
-	const areaM2 = pitchU * pitchV;
-	const accumulate = (observations: readonly DiscoveryObservation[]) => {
-		const childSums = [0, 0, 0, 0];
-		const rootTotals = new Map<string, number>();
-		for (const observation of observations) {
-			const u = observation.u - localUMin;
-			const v = observation.v - localVMin;
-			if (u < 0 || u >= pitchU || v < 0 || v >= pitchV) continue;
-			const qx = Math.min(1, Math.max(0, Math.floor((u / pitchU) * 2)));
-			const qy = Math.min(1, Math.max(0, Math.floor((v / pitchV) * 2)));
-			const digit = qx + 2 * qy;
-			childSums[digit] = childSums[digit]! + observation.weight;
-			rootTotals.set(
-				observation.rootId,
-				(rootTotals.get(observation.rootId) ?? 0) + observation.weight,
-			);
-		}
-		let rootSquares = 0;
-		for (const value of rootTotals.values()) rootSquares += value * value;
-		return { childSums, rootSquares };
-	};
-	let sawRetained = false;
-	let sawWeak = false;
-	for (const entry of prepared) {
-		const a = accumulate(entry.streamA);
-		const b = accumulate(entry.streamB);
-		const evaluation = evaluateBoxContrast({
-			areaM2,
-			childFractions: fractions,
-			rootsA: entry.stream.roots,
-			rootsB: entry.stream.roots,
-			childSumsA: a.childSums,
-			childSumsB: b.childSums,
-			rootSquaresA: a.rootSquares,
-			rootSquaresB: b.rootSquares,
-		});
-		if (evaluation.status === 'insufficient') continue;
-		if (
-			evaluation.e >= 64 &&
-			evaluation.J >= WS6_RETAIN_J_MIN &&
-			evaluation.e * evaluation.J >= WS6_RETAIN_EJ_MIN
-		) {
-			sawRetained = true;
-			break;
-		}
-		if (evaluation.e >= 64) sawWeak = true;
-	}
-	if (sawRetained) return 'retained';
-	if (sawWeak) return 'weak';
-	return 'unknown';
-}
-
 function* applyTargetedSplitSet(
 	baseMesh: ReceiverMesh,
 	targetIds: ReadonlySet<string>,
@@ -653,26 +272,22 @@ function* applyTargetedSplitSet(
 	return { mesh: currentMesh, rounds, limited, rejected };
 }
 
-/**
- * Select and apply the adaptive partition. The blind A/B streams are already
- * independent of production measurement; no production estimate enters.
- */
+export type Ws6AdaptivePartitionInput = {
+	readonly mesh: ReceiverMesh;
+	readonly streams: readonly Ws6PilotStream[];
+	/** Production roots per source the partition is chosen for. */
+	readonly productionRoots: number;
+	readonly maxLiveCells: number;
+	readonly maxBytes?: number;
+	readonly floorM?: number;
+};
+
+/** Choose and apply the partition; no production estimate enters. */
 export function selectWs6AdaptivePartition(
 	input: Ws6AdaptivePartitionInput,
 ): Ws6AdaptivePartitionResult {
 	return drainMeshSteps(ws6AdaptivePartitionSteps(input));
 }
-
-export type Ws6AdaptivePartitionInput = {
-	readonly mesh: ReceiverMesh;
-	readonly streams: readonly Ws6DiscoveryStream[];
-	readonly floorM?: number;
-	readonly maxLiveCells?: number;
-	readonly maxWork?: number;
-	readonly maxBytes?: number;
-	readonly workFree?: number;
-	readonly priorRefinement?: Ws6AdaptivePrior;
-};
 
 /** The same selection as pausable steps. */
 export function* ws6AdaptivePartitionSteps(
@@ -681,719 +296,53 @@ export function* ws6AdaptivePartitionSteps(
 	const { mesh } = input;
 	const floorM = input.floorM ?? WS6_ADAPTIVE_FLOOR_M;
 	if (!(Number.isFinite(floorM) && floorM > 0))
-		return {
-			ok: false,
-			reason: 'invalid-floor',
-			message: 'WS6 adaptive discovery floor must be positive.',
-		};
-	if (
-		input.maxBytes !== undefined &&
-		input.maxBytes !== null &&
-		!(Number.isFinite(input.maxBytes) && input.maxBytes >= 0)
-	)
+		return { ok: false, reason: 'invalid-floor', message: 'WS6 partition floor must be positive.' };
+	if (input.maxBytes !== undefined && !(input.maxBytes >= 0))
 		return {
 			ok: false,
 			reason: 'invalid-max-bytes',
-			message: 'WS6 adaptive byte budget must be nonnegative.',
+			message: 'WS6 partition byte budget must be nonnegative.',
 		};
-	const layouts = chartLayouts(mesh);
-	const layoutByKey = new Map(layouts.map((layout) => [layout.chartKey, layout] as const));
-	const votesByKey = new Map<string, MergedVote>();
-	const levelsByChart = new Map<string, readonly number[]>();
-	type VoteGroupCandidate = {
-		readonly groupKey: string;
-		readonly sourceId: string;
-		readonly casterId: string;
-		readonly component: string;
-		readonly vote: MergedVote;
-	};
-	const groupCandidates = new Map<string, VoteGroupCandidate>();
-	const preparedByChart = new Map<
-		string,
-		{
-			readonly layout: ChartLayout;
-			readonly prepared: readonly {
-				readonly stream: Ws6DiscoveryStream;
-				readonly streamA: readonly DiscoveryObservation[];
-				readonly streamB: readonly DiscoveryObservation[];
-				readonly z: number;
-			}[];
-		}
-	>();
-	for (const layout of layouts) {
-		const levels = probeLevels(layout, floorM);
-		levelsByChart.set(layout.chartKey, levels);
-		const leafIdSet = new Set(layout.leaves.map((cell) => cell.cellId));
-		const fractionByBounds = new Map<string, readonly number[]>();
-		for (const cell of layout.leaves) {
-			yield;
-			const boundsKey = encodeCanonicalTuple([
-				cell.bounds.uMin.toPrecision(15),
-				cell.bounds.uMax.toPrecision(15),
-				cell.bounds.vMin.toPrecision(15),
-				cell.bounds.vMax.toPrecision(15),
-			]);
-			fractionByBounds.set(boundsKey, cellChildFractions(cell));
-		}
-		const cellFractionsAt = (
-			uMin: number,
-			uMax: number,
-			vMin: number,
-			vMax: number,
-		): readonly number[] | null => {
-			const key = encodeCanonicalTuple([
-				uMin.toPrecision(15),
-				uMax.toPrecision(15),
-				vMin.toPrecision(15),
-				vMax.toPrecision(15),
-			]);
-			return fractionByBounds.get(key) ?? null;
-		};
-		const childFractions = (box: {
-			readonly level: number;
-			readonly i: number;
-			readonly j: number;
-		}) => {
-			const pitch = layout.sideM / box.level;
-			const uMin = layout.minU + box.i * pitch;
-			const vMin = layout.minV + box.j * pitch;
-			const fractions = cellFractionsAt(uMin, uMin + pitch, vMin, vMin + pitch);
-			return fractions ?? [0.25, 0.25, 0.25, 0.25];
-		};
-		const prepared: {
-			readonly stream: Ws6DiscoveryStream;
-			readonly streamA: readonly DiscoveryObservation[];
-			readonly streamB: readonly DiscoveryObservation[];
-			readonly z: number;
-		}[] = [];
-		for (const stream of input.streams) {
-			if (!stream || typeof stream.sourceId !== 'string' || !(stream.roots > 0)) continue;
-			yield;
-			const streamA = localObservations(stream.a, layout, leafIdSet);
-			yield;
-			const streamB = localObservations(stream.b, layout, leafIdSet);
-			if (streamA.length === 0 || streamB.length === 0) continue;
-			const zA = observationMeanScale(streamA, stream.roots);
-			const zB = observationMeanScale(streamB, stream.roots);
-			const z = Math.max(1e-300, (zA + zB) / 2);
-			prepared.push({ stream, streamA, streamB, z });
-		}
-		const Z = Math.max(
-			1e-300,
-			prepared.reduce((sum, entry) => sum + entry.z, 0),
-		);
-		const leafById = new Map(layout.leaves.map((cell) => [cell.cellId, cell] as const));
-		preparedByChart.set(layout.chartKey, { layout, prepared });
-		for (const entry of prepared) {
-			const { stream, streamA, streamB } = entry;
-			const votes = yield* paused(
-				discoveryVoteSteps({
-					sideM: layout.sideM,
-					baseResolution: layout.baseResolution,
-					probeLevels: levels,
-					streamsA: streamA,
-					streamsB: streamB,
-					rootsA: stream.roots,
-					rootsB: stream.roots,
-					childFractions,
-				}),
-			);
-			const relativeGain =
-				typeof stream.relativeGain === 'number' &&
-				Number.isFinite(stream.relativeGain) &&
-				stream.relativeGain >= 0
-					? stream.relativeGain
-					: 1;
-			const normalized = votes.map((vote) =>
-				Object.freeze({
-					...vote,
-					priority: (Math.max(0, vote.G) * relativeGain * relativeGain) / (Z * Z),
-				}),
-			);
-			for (const vote of normalized) {
-				yield;
-				const dominant = dominantVoteGroup({ stream, vote, layout, leafById });
-				const groupKey = encodeCanonicalTuple([
-					stream.sourceId,
-					dominant.casterId,
-					dominant.component,
-				]);
-				const merged: MergedVote = {
-					...vote,
-					chartKey: layout.chartKey,
-					chartSideM: layout.sideM,
-				};
-				const existing = groupCandidates.get(groupKey);
-				if (!existing || compareGroupVotes(merged, existing.vote) < 0)
-					groupCandidates.set(groupKey, {
-						groupKey,
-						sourceId: stream.sourceId,
-						casterId: dominant.casterId,
-						component: dominant.component,
-						vote: merged,
-					});
-			}
-			mergeVotes(votesByKey, layout.chartKey, layout.sideM, normalized);
-		}
-	}
-
-	let currentMesh = mesh;
-	const rounds: (readonly string[])[] = [];
-	const rejectedRequests: { readonly cellId: string; readonly reason: string }[] = [];
-	const labels = new Set<string>(['ws6-discovery-ab']);
-	const votes = [...votesByKey.values()].sort(
-		(a, b) =>
-			b.priority - a.priority ||
-			compareCodeUnits(a.chartKey, b.chartKey) ||
-			a.level - b.level ||
-			a.i - b.i ||
-			a.j - b.j,
+	const choice = yield* paused(
+		chooseWs6PartitionSteps({
+			mesh,
+			streams: input.streams,
+			productionRoots: input.productionRoots,
+			maxLeaves: input.maxLiveCells,
+			floorM,
+		}),
 	);
-	labels.add(votes.length > 0 ? 'ws6-discovery-vote' : 'ws6-discovery-no-vote');
-	const maxLiveCells = input.maxLiveCells ?? Math.max(mesh.leafCount * 4, 4096);
-	const initialWork = input.maxWork ?? Math.max(64_000, mesh.leafCount * 4);
-	let remainingWork = initialWork;
-	const workFree =
-		input.workFree !== undefined && Number.isFinite(input.workFree) && input.workFree > 0
-			? input.workFree
-			: Math.max(1, 2 * initialWork);
-	const bytesBudget =
-		input.maxBytes !== undefined && input.maxBytes !== null ? input.maxBytes : null;
-	const bytesFree = bytesBudget === null ? Number.POSITIVE_INFINITY : Math.max(0, bytesBudget);
-	let remainingBytes = bytesBudget === null ? Number.POSITIVE_INFINITY : bytesBudget;
-	let reservedUsed = false;
-	let limited = false;
-
-	const votesByChart = new Map<string, DiscoveryVote[]>();
-	for (const vote of votes) {
-		const list = votesByChart.get(vote.chartKey) ?? [];
-		list.push({
-			level: vote.level,
-			i: vote.i,
-			j: vote.j,
-			areaM2: vote.areaM2,
-			e: vote.e,
-			J: vote.J,
-			G: vote.G,
-			priority: vote.priority,
-		});
-		votesByChart.set(vote.chartKey, list);
-	}
-	type Request = {
-		readonly chartKey: string;
-		readonly level: number;
-		readonly i: number;
-		readonly j: number;
-		readonly priority: number;
-	};
-	const requests: Request[] = [];
-	for (const chartKey of [...votesByChart.keys()].sort(compareCodeUnits)) {
-		const layout = layoutByKey.get(chartKey)!;
-		const chartVotes = votesByChart.get(chartKey)!;
-		const levels = levelsByChart.get(chartKey) ?? [layout.baseResolution];
-		const maxLevel = Math.max(
-			levels[levels.length - 1] ?? layout.baseResolution,
-			...chartVotes.map((v) => v.level * 4),
-		);
-		const built = buildRefinementRequestSet(chartVotes, {
-			baseResolution: layout.baseResolution,
-			maxLevel,
-		});
-		for (const request of built)
-			requests.push({
-				chartKey,
-				level: request.level,
-				i: request.i,
-				j: request.j,
-				priority: request.priority,
-			});
-	}
-	requests.sort(
-		(a, b) =>
-			b.priority - a.priority ||
-			compareCodeUnits(a.chartKey, b.chartKey) ||
-			a.level - b.level ||
-			a.j - b.j ||
-			a.i - b.i,
-	);
-	if (requests.length > 2048) {
-		requests.length = 2048;
-		limited = true;
-	}
-
-	const baseMaxDepth = mesh.maxDepth;
-	let roundsRun = 0;
-	while (requests.length > 0 && roundsRun < MAX_ADAPTIVE_DEPTH + 2) {
-		const leaves = currentMesh.cells.filter((cell) => cell.isLeaf);
-		const leafById = new Map(leaves.map((cell) => [cell.cellId, cell] as const));
-		const neighborMap = new Map<string, readonly string[]>();
-		for (const [cellId, list] of Object.entries(currentMesh.neighbors))
-			neighborMap.set(cellId, list);
-		const leavesByChart = new Map<string, ReceiverCell[]>();
-		for (const leaf of leaves) {
-			const list = leavesByChart.get(leaf.chartKey) ?? [];
-			list.push(leaf);
-			leavesByChart.set(leaf.chartKey, list);
-		}
-		const toSplit = new Set<string>();
-		const cellPriority = new Map<string, number>();
-		let stillNeeded = false;
-		yield;
-		for (const request of requests) {
-			yield;
-			const layout = layoutByKey.get(request.chartKey);
-			if (!layout) continue;
-			const pitch = layout.sideM / request.level;
-			const uMin = layout.minU + request.i * pitch;
-			const vMin = layout.minV + request.j * pitch;
-			const uMax = uMin + pitch;
-			const vMax = vMin + pitch;
-			let anyNeedsSplit = false;
-			for (const cell of leavesByChart.get(request.chartKey) ?? []) {
-				const overlap =
-					cell.bounds.uMax > uMin &&
-					cell.bounds.uMin < uMax &&
-					cell.bounds.vMax > vMin &&
-					cell.bounds.vMin < vMax;
-				if (!overlap) continue;
-				const cellPitch = Math.max(
-					cell.bounds.uMax - cell.bounds.uMin,
-					cell.bounds.vMax - cell.bounds.vMin,
-				);
-				if (cellPitch > pitch * (1 + 1e-9)) {
-					anyNeedsSplit = true;
-					if (cell.depth - baseMaxDepth < MAX_ADAPTIVE_DEPTH) {
-						toSplit.add(cell.cellId);
-						cellPriority.set(
-							cell.cellId,
-							Math.max(cellPriority.get(cell.cellId) ?? 0, request.priority),
-						);
-					} else limited = true;
-				}
-			}
-			if (anyNeedsSplit) stillNeeded = true;
-		}
-		if (toSplit.size === 0) {
-			if (stillNeeded) limited = true;
-			break;
-		}
-		const exhausted =
-			currentMesh.leafCount >= maxLiveCells
-				? 'live-cell-budget-exhausted'
-				: remainingWork <= 0
-					? 'work-budget-exhausted'
-					: bytesBudget !== null && remainingBytes <= 0
-						? 'max-bytes'
-						: null;
-		if (exhausted) {
-			for (const cellId of [...toSplit].sort(compareCodeUnits))
-				rejectedRequests.push({ cellId, reason: exhausted });
-			limited = true;
-			break;
-		}
-		const avgBytesPerLeaf = Math.max(1, currentMesh.estimatedBytes) / Math.max(1, leaves.length);
-		const candidates: Ws6CostRankedCandidate[] = [];
-		for (const cellId of [...toSplit].sort(compareCodeUnits)) {
-			yield;
-			const cell = leafById.get(cellId);
-			if (!cell) continue;
-			// Mirror refineReceiverMesh's coarser-neighbour 2:1 closure law.
-			const closure = new Set<string>([cellId]);
-			const queue: string[] = [cellId];
-			while (queue.length > 0) {
-				const currentId = queue.shift()!;
-				const current = leafById.get(currentId);
-				if (!current) continue;
-				for (const neighborId of neighborMap.get(currentId) ?? []) {
-					const neighbor = leafById.get(neighborId);
-					if (!neighbor || closure.has(neighborId)) continue;
-					if (neighbor.depth >= current.depth) continue;
-					closure.add(neighborId);
-					queue.push(neighborId);
-				}
-			}
-			const deltaWork = closure.size * 4;
-			const deltaBytes = Math.max(1, Math.ceil(avgBytesPerLeaf * deltaWork));
-			candidates.push({
-				cellId,
-				priority: cellPriority.get(cellId) ?? 0,
-				deltaWork,
-				deltaBytes,
-				depth: cell.depth,
-				chartKey: cell.chartKey,
-				row: cell.bounds.vMin,
-				column: cell.bounds.uMin,
-			});
-		}
-		const anchors: Ws6ReservationAnchor[] = [];
-		for (const group of groupCandidates.values()) {
-			yield;
-			const vote = group.vote;
-			const layout = layoutByKey.get(vote.chartKey);
-			if (!layout) continue;
-			const pitch = layout.sideM / vote.level;
-			const uMin = layout.minU + vote.i * pitch;
-			const vMin = layout.minV + vote.j * pitch;
-			const uMax = uMin + pitch;
-			const vMax = vMin + pitch;
-			let bestCellId: string | null = null;
-			let bestOverlap = -1;
-			let bestDepth = Number.POSITIVE_INFINITY;
-			for (const cell of leavesByChart.get(vote.chartKey) ?? []) {
-				if (!toSplit.has(cell.cellId)) continue;
-				const cellPitch = Math.max(
-					cell.bounds.uMax - cell.bounds.uMin,
-					cell.bounds.vMax - cell.bounds.vMin,
-				);
-				if (!(cellPitch > pitch * (1 + 1e-9))) continue;
-				const overlapU = Math.min(cell.bounds.uMax, uMax) - Math.max(cell.bounds.uMin, uMin);
-				const overlapV = Math.min(cell.bounds.vMax, vMax) - Math.max(cell.bounds.vMin, vMin);
-				if (!(overlapU > 0 && overlapV > 0)) continue;
-				const overlapArea = overlapU * overlapV;
-				if (
-					overlapArea > bestOverlap + 1e-15 ||
-					(Math.abs(overlapArea - bestOverlap) <= 1e-15 && cell.depth < bestDepth)
-				) {
-					bestCellId = cell.cellId;
-					bestOverlap = overlapArea;
-					bestDepth = cell.depth;
-				}
-			}
-			if (bestCellId !== null) anchors.push({ groupKey: group.groupKey, cellId: bestCellId });
-		}
-		const ordered = orderWs6CostRankedSplits({
-			candidates,
-			anchors,
-			workFree,
-			bytesFree,
-			workBudget: remainingWork,
-			bytesBudget: bytesBudget === null ? null : remainingBytes,
-		});
-		const candidateById = new Map(candidates.map((c) => [c.cellId, c] as const));
-		let orderedIds = ordered.orderedCellIds;
-		if (bytesBudget !== null) {
-			let estimatedBytes = 0;
-			orderedIds = orderedIds.filter((cellId) => {
-				const cost = Math.max(1, candidateById.get(cellId)?.deltaBytes ?? 1);
-				if (estimatedBytes + cost > remainingBytes + 1e-9) return false;
-				estimatedBytes += cost;
-				return true;
-			});
-		}
-		if (orderedIds.length === 0) {
-			limited = true;
-			break;
-		}
-		const refined = yield* refineMesh(
-			currentMesh,
-			orderedIds.map((cellId) => ({ cellId, mode: 'quad' as const })),
-			{
-				maxDepth: baseMaxDepth + MAX_ADAPTIVE_DEPTH,
-				maxLiveCells,
-				maxWork: remainingWork,
-			},
-		);
-		if (!refined.ok) {
-			rejectedRequests.push(...orderedIds.map((cellId) => ({ cellId, reason: refined.reason })));
-			limited = true;
-			break;
-		}
-		const actualDeltaBytes = Math.max(0, refined.mesh.estimatedBytes - currentMesh.estimatedBytes);
-		if (bytesBudget !== null && actualDeltaBytes > remainingBytes + 1e-9) {
-			rejectedRequests.push(...orderedIds.map((cellId) => ({ cellId, reason: 'max-bytes' })));
-			limited = true;
-			break;
-		}
-		rejectedRequests.push(...refined.rejected);
-		if (refined.rejected.length > 0) limited = true;
-		remainingWork = Math.max(0, remainingWork - refined.work);
-		if (bytesBudget !== null) remainingBytes = Math.max(0, remainingBytes - actualDeltaBytes);
-		if (refined.splitCellIds.length === 0) {
-			limited = true;
-			break;
-		}
-		if (ordered.reservedCellIds.some((cellId) => refined.splitCellIds.includes(cellId)))
-			reservedUsed = true;
-		rounds.push(Object.freeze([...refined.splitCellIds]));
-		currentMesh = refined.mesh;
-		roundsRun += 1;
-	}
-	let finalMesh = currentMesh;
-	let finalRounds: readonly (readonly string[])[] = rounds;
-	const newSplitIds = new Set<string>();
-	for (const round of rounds) for (const cellId of round) newSplitIds.add(cellId);
-	let weakBits: Record<string, number> = {};
-	let coarsenedCellIds: string[] = [];
-	let retainedPriorCellIds: string[] = [];
-	const prior = input.priorRefinement;
-	let priorHandled = false;
-	if (prior && prior.splitRounds.length > 0) {
-		const priorReplay = yield* ws6PartitionReplaySteps(mesh, prior.splitRounds, {
-			maxLiveCells,
-		});
-		if (!priorReplay.ok || !priorReplay.refined) {
-			labels.add('ws6-adaptive-history-discarded');
-		} else {
-			priorHandled = true;
-			const priorMesh = priorReplay.mesh;
-			const priorCellById = new Map(priorMesh.cells.map((cell) => [cell.cellId, cell] as const));
-			const internalNodes = priorMesh.cells
-				.filter((cell) => !cell.isLeaf && cell.childCellIds.length > 0)
-				.sort((a, b) => b.depth - a.depth || compareCodeUnits(a.cellId, b.cellId));
-			const collapsed = new Set<string>();
-			const retainedPrior = new Set<string>();
-			const nextBits = new Map<string, number>();
-			let sawWeakBit = false;
-			for (const node of internalNodes) {
-				yield;
-				if ([...collapsed].some((collapsedId) => node.cellId.startsWith(`${collapsedId}:`)))
-					continue;
-				const layout = layoutByKey.get(node.chartKey);
-				const prepared = preparedByChart.get(node.chartKey)?.prepared ?? [];
-				const requiredByNew = [...newSplitIds].some(
-					(cellId) => cellId === node.cellId || cellId.startsWith(`${node.cellId}:`),
-				);
-				const evidence =
-					layout && prepared.length > 0
-						? evaluatePriorNodeEvidence(node, layout, prepared)
-						: 'unknown';
-				if (requiredByNew) {
-					nextBits.set(node.cellId, 0);
-					retainedPrior.add(node.cellId);
-					continue;
-				}
-				if (evidence === 'retained') {
-					nextBits.set(node.cellId, 0);
-					retainedPrior.add(node.cellId);
-					continue;
-				}
-				if (evidence === 'weak') {
-					const previous = Math.max(
-						0,
-						Math.min(1, Math.floor(Number(prior.weakBits[node.cellId] ?? 0))),
-					);
-					if (previous >= 1) {
-						const children = node.childCellIds;
-						const balanced =
-							children.length === 4 &&
-							children.every((childId) => {
-								if (collapsed.has(childId)) return true;
-								const child = priorCellById.get(childId);
-								return !!child && child.isLeaf;
-							});
-						if (balanced) {
-							collapsed.add(node.cellId);
-							continue;
-						}
-					}
-					nextBits.set(node.cellId, 1);
-					retainedPrior.add(node.cellId);
-					sawWeakBit = true;
-					continue;
-				}
-				// Missing evidence is unknown: preserve the previous weak count.
-				const previous = Math.max(
-					0,
-					Math.min(1, Math.floor(Number(prior.weakBits[node.cellId] ?? 0))),
-				);
-				nextBits.set(node.cellId, previous);
-				retainedPrior.add(node.cellId);
-				if (previous > 0) sawWeakBit = true;
-			}
-			for (const cellId of [...retainedPrior]) {
-				if ([...collapsed].some((collapsedId) => cellId.startsWith(`${collapsedId}:`)))
-					retainedPrior.delete(cellId);
-			}
-			const target = new Set<string>([...newSplitIds, ...retainedPrior]);
-			const merged = yield* applyTargetedSplitSet(mesh, target, {
-				maxLiveCells,
-				maxWork: initialWork,
-				maxBytes: bytesBudget,
-				maxDepth: baseMaxDepth + MAX_ADAPTIVE_DEPTH,
-			});
-			if (merged.limited) {
-				limited = true;
-				rejectedRequests.push(...merged.rejected);
-			}
-			finalMesh = merged.mesh;
-			finalRounds = merged.rounds;
-			coarsenedCellIds = [...collapsed].sort(compareCodeUnits);
-			const finalInternal = new Set(
-				finalMesh.cells
-					.filter((cell) => !cell.isLeaf && cell.childCellIds.length > 0)
-					.map((cell) => cell.cellId),
-			);
-			retainedPriorCellIds = [...retainedPrior]
-				.filter((cellId) => finalInternal.has(cellId))
-				.sort(compareCodeUnits);
-			for (const cellId of finalInternal) {
-				const retained = retainedPrior.has(cellId) && finalInternal.has(cellId);
-				weakBits[cellId] = retained ? Math.max(0, Math.min(1, nextBits.get(cellId) ?? 0)) : 0;
-			}
-			if (retainedPriorCellIds.length > 0) labels.add('ws6-adaptive-retained');
-			if (coarsenedCellIds.length > 0) labels.add('ws6-adaptive-coarsened');
-			if (sawWeakBit || Object.values(weakBits).some((value) => value > 0))
-				labels.add('ws6-adaptive-weak-bit');
-		}
-	}
-	if (!priorHandled) {
-		for (const cell of finalMesh.cells)
-			if (!cell.isLeaf && cell.childCellIds.length > 0) weakBits[cell.cellId] = 0;
-	}
-	if (finalRounds.length > 0) labels.add('ws6-adaptive-refined');
-	if (finalRounds.length > 0) labels.add('ws6-adaptive-cost-ranked');
-	if (reservedUsed) labels.add('ws6-adaptive-reserved');
-	if (limited) labels.add('ws6-adaptive-limited');
-	if (rejectedRequests.length > 0) labels.add('ws6-adaptive-rejected');
-	return {
-		ok: true,
-		refined: finalRounds.length > 0,
-		mesh: finalMesh,
-		splitRounds: Object.freeze(finalRounds.map((round) => Object.freeze([...round]))),
-		votes: Object.freeze(votes.map((vote) => Object.freeze({ ...vote }))),
-		rejectedRequests: Object.freeze(rejectedRequests.map((entry) => Object.freeze({ ...entry }))),
-		labels: Object.freeze([...labels].sort(compareCodeUnits)),
-		weakBits: Object.freeze(weakBits),
-		coarsenedCellIds: Object.freeze(coarsenedCellIds),
-		retainedPriorCellIds: Object.freeze(retainedPriorCellIds),
-	};
-}
-
-export type Ws6ValidationEvaluation =
-	| {
-			readonly ok: true;
-			/** A strong vote, low evidence or new caster on validation requests one fresh design. */
-			readonly requiresRetry: boolean;
-			readonly limited: boolean;
-			readonly labels: readonly string[];
-			readonly votes: readonly DiscoveryVote[];
-			readonly deficiencies: readonly string[];
-	  }
-	| { readonly ok: false; readonly reason: string; readonly message: string };
-
-const VALIDATION_MINIMUM_EVIDENCE = 64;
-
-function validationHalfEvidence(observations: readonly Ws6ReceiverObservation[]): {
-	readonly distinctRoots: number;
-	readonly ess: number;
-	readonly casters: readonly string[];
-} {
-	const roots = new Set<string>();
-	const casters = new Set<string>();
-	let sum = 0;
-	let sumSquares = 0;
-	for (const observation of observations) {
-		if (
-			!observation ||
-			!Number.isFinite(observation.weight) ||
-			!(observation.weight > 0) ||
-			typeof observation.rootId !== 'string' ||
-			observation.rootId.length === 0
-		)
-			continue;
-		roots.add(observation.rootId);
-		sum += observation.weight;
-		sumSquares += observation.weight * observation.weight;
-		if (typeof observation.casterId === 'string' && observation.casterId.length > 0)
-			casters.add(observation.casterId);
-	}
-	return {
-		distinctRoots: roots.size,
-		ess: sumSquares > 0 ? (sum * sum) / sumSquares : 0,
-		casters: [...casters].sort(compareCodeUnits),
-	};
-}
-
-function streamEvidenceActive(stream: Ws6DiscoveryStream): boolean {
-	return stream.a.length + stream.b.length > 0;
-}
-
-/**
- * Evaluate an independent validation block on the selected mesh. The block
- * uses the same strong-vote rule as discovery; a strong vote that would still
- * refine the selected mesh means the topology is unresolved and needs the one
- * allowed fresh design retry.
- */
-export function evaluateWs6ValidationBlock(
-	input: Ws6ValidationBlockInput,
-): Ws6ValidationEvaluation {
-	return drainMeshSteps(ws6ValidationBlockSteps(input));
-}
-
-export type Ws6ValidationBlockInput = {
-	readonly mesh: ReceiverMesh;
-	readonly streams: readonly Ws6DiscoveryStream[];
-	readonly floorM?: number;
-	readonly maxLiveCells?: number;
-	readonly maxWork?: number;
-};
-
-/** The same evaluation as pausable steps. */
-export function* ws6ValidationBlockSteps(
-	input: Ws6ValidationBlockInput,
-): Ws6MeshSteps<Ws6ValidationEvaluation> {
-	const selection = yield* ws6AdaptivePartitionSteps({
-		mesh: input.mesh,
-		streams: input.streams,
-		...(input.floorM !== undefined ? { floorM: input.floorM } : {}),
-		...(input.maxLiveCells !== undefined ? { maxLiveCells: input.maxLiveCells } : {}),
-		...(input.maxWork !== undefined ? { maxWork: input.maxWork } : {}),
+	const applied = yield* applyTargetedSplitSet(mesh, choice.splitCellIds, {
+		maxLiveCells: input.maxLiveCells,
+		maxWork: Number.MAX_SAFE_INTEGER,
+		maxBytes: input.maxBytes ?? null,
+		maxDepth: mesh.maxDepth + MAX_ADAPTIVE_DEPTH,
 	});
-	if (!selection.ok) return { ok: false, reason: selection.reason, message: selection.message };
-	const deficiencies: string[] = [];
-	if (selection.refined) deficiencies.push('unresolved-split');
-	for (const stream of input.streams) {
-		if (!stream || typeof stream.sourceId !== 'string') continue;
-		const known = new Set(stream.knownCasters ?? []);
-		for (const half of ['a', 'b'] as const) {
-			yield;
-			const evidence = validationHalfEvidence(stream[half]);
-			if (
-				streamEvidenceActive(stream) &&
-				(evidence.distinctRoots < VALIDATION_MINIMUM_EVIDENCE ||
-					evidence.ess < VALIDATION_MINIMUM_EVIDENCE - 1e-9)
-			)
-				deficiencies.push(`low-evidence:${stream.sourceId}:${half}`);
-			for (const caster of evidence.casters) {
-				if (stream.knownCasters !== undefined && !known.has(caster))
-					deficiencies.push(`new-caster:${stream.sourceId}:${caster}`);
-			}
-		}
-		if (stream.splitCasterEvidence && stream.knownCasters !== undefined) {
-			for (const caster of [...stream.knownCasters].sort(compareCodeUnits)) {
-				for (const side of ['a', 'b'] as const) {
-					const evidence = stream.splitCasterEvidence[side]?.[caster];
-					if (
-						!evidence ||
-						evidence.scoredRoots < VALIDATION_MINIMUM_EVIDENCE ||
-						evidence.ess < VALIDATION_MINIMUM_EVIDENCE - 1e-9
-					)
-						deficiencies.push(`unproved-caster:${stream.sourceId}:${side}:${caster}`);
-				}
-			}
-		}
-	}
-	deficiencies.sort(compareCodeUnits);
-	const requiresRetry = deficiencies.length > 0;
-	const limited = selection.labels.includes('ws6-adaptive-limited');
-	const labels = ['ws6-adaptive-validation'];
-	labels.push(
-		requiresRetry ? 'ws6-adaptive-validation-unresolved' : 'ws6-adaptive-validation-clear',
-	);
-	if (deficiencies.some((entry) => entry.startsWith('low-evidence:')))
-		labels.push('ws6-adaptive-validation-low-evidence');
-	if (deficiencies.some((entry) => entry.startsWith('new-caster:')))
-		labels.push('ws6-adaptive-validation-new-caster');
-	if (deficiencies.some((entry) => entry.startsWith('unproved-caster:')))
-		labels.push('ws6-adaptive-validation-unproved-caster');
-	if (limited) labels.push('ws6-adaptive-validation-limited');
+	const layouts = new Map(chartLayouts(mesh).map((layout) => [layout.chartKey, layout] as const));
+	const refined = applied.rounds.length > 0;
+	const labels = [refined ? 'ws6-adaptive-refined' : 'ws6-adaptive-base'];
+	if (choice.capacityLimited || applied.limited) labels.push('ws6-adaptive-limited');
 	return {
 		ok: true,
-		requiresRetry,
-		limited,
+		refined,
+		mesh: applied.mesh,
+		splitRounds: Object.freeze(applied.rounds.map((round) => Object.freeze([...round]))),
+		splitRegions: Object.freeze(
+			choice.splitBaseCells.flatMap((cell) => {
+				const layout = layouts.get(cell.chartKey);
+				if (!layout) return [];
+				return [
+					Object.freeze({
+						chartKey: cell.chartKey,
+						level: layout.baseResolution,
+						i: Math.round((cell.bounds.uMin - layout.minU) / layout.basePitchM),
+						j: Math.round((cell.bounds.vMin - layout.minV) / layout.basePitchM),
+					}),
+				];
+			}),
+		),
+		rejectedRequests: Object.freeze(applied.rejected.map((entry) => Object.freeze({ ...entry }))),
 		labels: Object.freeze(labels),
-		votes: selection.votes,
-		deficiencies: Object.freeze(deficiencies),
 	};
 }
 
@@ -1559,7 +508,7 @@ export function summarizeWs6ValidationRegionVariance(
 
 export type Ws6ValidationRegionVarianceInput = {
 	readonly mesh: ReceiverMesh;
-	readonly streams: readonly Ws6DiscoveryStream[];
+	readonly streams: readonly Ws6PilotStream[];
 	readonly votes?: readonly Ws6ValidationRegionVote[];
 	readonly leafPatchKeys?: Readonly<Record<string, string>>;
 	readonly displayFootprints?: readonly Ws6DisplayFootprint[];
@@ -2014,15 +963,10 @@ export function* ws6PartitionReplaySteps(
 		refined: rounds.length > 0,
 		mesh: currentMesh,
 		splitRounds: Object.freeze(rounds),
-		votes: Object.freeze([]),
+		splitRegions: Object.freeze([]),
 		rejectedRequests: Object.freeze([]),
 		labels: Object.freeze(
-			rounds.length > 0
-				? ['ws6-adaptive-replayed', 'ws6-adaptive-replay']
-				: ['ws6-discovery-no-vote'],
+			rounds.length > 0 ? ['ws6-adaptive-replayed', 'ws6-adaptive-replay'] : ['ws6-adaptive-base'],
 		),
-		weakBits: Object.freeze({}),
-		coarsenedCellIds: Object.freeze([]),
-		retainedPriorCellIds: Object.freeze([]),
 	};
 }

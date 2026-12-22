@@ -257,8 +257,10 @@ function resolveOpaqueReceiverDeposit(
 		return 'unresolved';
 	}
 
+	// Frozen here so the history keeps this exact object and is not located again.
+	const address = freezeContract(rawResolved.address);
 	const supportCheck = ws.ctx.domain.resolvePoint(
-		rawResolved.address,
+		address,
 		rawResolved.domainKey,
 		ws.ctx.expectedPartitionGeneration,
 	);
@@ -279,7 +281,7 @@ function resolveOpaqueReceiverDeposit(
 		return 'unresolved';
 	}
 
-	if (!(sideCosine(rawResolved.address, incomingDir) > 0)) {
+	if (!(sideCosine(address, incomingDir) > 0)) {
 		const reason = 'support:wrong-hemisphere-side';
 		ws.omittedMassBound += pArrive;
 		ws.unresolved = true;
@@ -298,7 +300,7 @@ function resolveOpaqueReceiverDeposit(
 			ws.lambdaNm,
 			ws.currentNode.splitAncestry,
 		),
-		address: rawResolved.address,
+		address,
 		...(rawResolved.domainKey ? { domainKey: rawResolved.domainKey } : {}),
 		incomingDirection: incomingDir,
 	});
@@ -610,9 +612,10 @@ export function handleNonOpaqueWalkHit(
 
 export function finalizeForwardRoot(
 	ws: ForwardWalkState,
-	rawHistory: RootHistoryInput,
+	history: RootHistoryInput,
 	extras: Pick<ForwardRootTraceResult, 'launchTrace' | 'firstCasterOccurrencePath'> = {},
 ): ForwardRootTraceResult {
+	const rawHistory = freezeContract(history);
 	const admitted = admitClosedRootHistory(rawHistory, ws.ctx.plan, ws.ctx.domain, {
 		allowBoundedTruncation: ws.limits.allowBoundedTruncation,
 		unitConversion: ws.ctx.unitConversion,
@@ -638,7 +641,7 @@ export function finalizeForwardRoot(
 	// root would cost more than tracing the path.
 	return Object.freeze({
 		...extras,
-		rawHistory: freezeContract(rawHistory),
+		rawHistory,
 		closedRoot: admitted.ok ? admitted.value : null,
 		admissionIssues: freezeContract(
 			admitted.ok ? [] : admitted.issues.map((i) => ({ code: i.code, message: i.message })),

@@ -276,10 +276,7 @@ export function ws6PublishedReplyFlags(
 		(label) => label.startsWith('ws6-support-') && label !== 'ws6-support-index',
 	);
 	const unresolvedDiscovery =
-		labels.has('ws6-discovery-low-evidence') ||
-		labels.has('ws6-adaptive-limited') ||
-		labels.has('ws6-adaptive-validation-limited') ||
-		labels.has('ws6-adaptive-retry-exhausted');
+		labels.has('ws6-discovery-low-evidence') || labels.has('ws6-adaptive-limited');
 	const unqualifiedCoverage = supportDiagnostics.length > 0;
 	const unboundedTails = supportDiagnostics.some(
 		(label) =>

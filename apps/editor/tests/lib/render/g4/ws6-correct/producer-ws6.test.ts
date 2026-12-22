@@ -78,7 +78,6 @@ describe('WS6-correct production producer wiring', () => {
 		expect(outcome.report.allocation).toBeNull();
 		expect(outcome.report.labels).toContain('ws6-fixed-budget');
 		expect(outcome.report.labels).not.toContain('ws6-allocation');
-		expect(outcome.report.labels).not.toContain('ws6-launch-guide-receiver');
 		expect(outcome.report.roots).toBe(2 * 128);
 		expect(outcome.report.variability!.replicates).toBe(2);
 		expect(outcome.report.variability!.rootsPerReplicate).toBe(128);

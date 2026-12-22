@@ -1,14 +1,16 @@
 /**
- * G4 Stage 6b WS6-correct · production targets from the validation block.
+ * G4 Stage 6b WS6-correct · production targets from the design pilot.
  *
- * Every mean, variance, peak and work figure comes from the same fresh R=8
- * validation block, zeros included. The block never enters the estimate.
+ * Every mean, variance, peak and work figure comes from the same R=8 pilot
+ * block, zeros included. The block never enters the estimate.
  */
 import type { ReceiverMesh } from './receiver-coverage';
 import { drainSteps } from './receiver-support-forest';
 import type { Ws6ValidationRegionSummary, Ws6ValidationVarianceSummary } from './ws6-adaptive-mesh';
 import type { Ws6TerminalObjective, Ws6TerminalTargets } from './ws6-terminal-checks';
 import {
+	WS6_BASE_ROOTS,
+	WS6_TARGET_CAP_ROOTS,
 	allocateWs6Targets,
 	applyWs6SparseScreen,
 	createWs6FluxObjective,
@@ -40,6 +42,68 @@ const ZERO: Ws6ValidationVarianceSummary = {
 	allZero: true,
 };
 
+/**
+ * Relative RMS noise of the raw cell densities at which more roots stop paying.
+ * Reconstruction removes about two thirds of it on the control scenes, so the
+ * published field is then within roughly 5% RMS at 6 cm.
+ */
+export const WS6_FIELD_NOISE_TARGET = 0.15;
+
+type Ws6FieldTargetInput = {
+	readonly sources: readonly {
+		readonly sourceId: string;
+		readonly meanWork: number;
+		/** Squared field error of one root, integrated over the receivers. */
+		readonly rootNoise: number;
+	}[];
+	/** Squared field value integrated over the receivers. */
+	readonly signal: number;
+	readonly maxRootsPerSource: number;
+};
+
+/**
+ * Roots per source that bring the predicted field noise to the target. When the
+ * budget cannot reach it, the result asks for more than the budget admits, so
+ * the plan reports the shortfall instead of calling the capped count enough.
+ */
+export function ws6FieldTargets(input: Ws6FieldTargetInput): Readonly<Record<string, number>> {
+	const within = fieldRoots(input, input.maxRootsPerSource);
+	const wanted = within.met ? within.roots : fieldRoots(input, WS6_TARGET_CAP_ROOTS).roots;
+	return Object.fromEntries(
+		input.sources.map((source, index) => [
+			source.sourceId,
+			Math.max(within.roots[index]!, wanted[index]!),
+		]),
+	);
+}
+
+/** Double the source that removes the most squared error per unit of work, until the target. */
+function fieldRoots(
+	input: Ws6FieldTargetInput,
+	maxRootsPerSource: number,
+): { readonly roots: readonly number[]; readonly met: boolean } {
+	const roots = input.sources.map(() => WS6_BASE_ROOTS as number);
+	const allowed = WS6_FIELD_NOISE_TARGET ** 2 * Math.max(0, input.signal);
+	for (;;) {
+		let noise = 0;
+		let best = -1;
+		let bestRate = 0;
+		input.sources.forEach((source, index) => {
+			const current = source.rootNoise / roots[index]!;
+			noise += current;
+			if (roots[index]! * 2 > maxRootsPerSource) return;
+			const rate = current / (roots[index]! * source.meanWork);
+			if (rate > bestRate) {
+				best = index;
+				bestRate = rate;
+			}
+		});
+		if (noise <= allowed) return { roots, met: true };
+		if (best < 0) return { roots, met: false };
+		roots[best] = roots[best]! * 2;
+	}
+}
+
 /** Relative slack that still counts as a tie with the highest pilot density. */
 const PEAK_TIE_SLACK = 1e-12;
 
@@ -50,6 +114,8 @@ export type Ws6ValidationAllocationInput = {
 		Record<string, Readonly<Record<string, readonly Ws6ValidationVarianceSummary[]>>>
 	>;
 	readonly channelCount: number;
+	/** Budget ceiling per source; field targets stay on the 32,768 × 2^e ladder below it. */
+	readonly maxRootsPerSource: number;
 	readonly sources: readonly Ws6ValidationAllocationSource[];
 	/** Charts scored by any pilot of this design, including discovery and A/B. */
 	readonly litChartKeys: ReadonlySet<string>;
@@ -58,6 +124,8 @@ export type Ws6ValidationAllocationInput = {
 
 export type Ws6ValidationAllocation = {
 	readonly result: Ws6AllocationResult;
+	/** Roots per source at which the predicted field noise meets its target; may exceed the budget. */
+	readonly fieldTargets: Readonly<Record<string, number>>;
 	readonly labels: readonly string[];
 	readonly terminalTargets: Ws6TerminalTargets | null;
 };
@@ -243,6 +311,7 @@ export function* ws6ValidationAllocationSteps(
 	if (failure)
 		return {
 			result: { ok: false, ...(failure as { reason: string; message: string }) },
+			fieldTargets: {},
 			labels: [],
 			terminalTargets: null,
 		};
@@ -276,8 +345,33 @@ export function* ws6ValidationAllocationSteps(
 		objectives,
 		replicateCount: input.replicateCount,
 	});
+	yield;
+	let signal = 0;
+	const rootNoise = new Map<string, number>(sourceIds.map((id) => [id, 0]));
+	for (const [leafId, area] of areaByLeaf)
+		for (let channel = 0; channel < input.channelCount; channel++) {
+			let mean = 0;
+			let pilotNoise = 0;
+			for (const id of sourceIds) {
+				const summary = leafSummary(id, leafId, channel);
+				mean += summary.mean;
+				pilotNoise += summary.variance / summary.roots;
+				rootNoise.set(id, rootNoise.get(id)! + summary.variance / area);
+			}
+			// The square of a noisy mean overstates the signal by its own variance.
+			signal += (mean * mean - pilotNoise) / area;
+		}
 	return {
 		result,
+		fieldTargets: ws6FieldTargets({
+			sources: input.sources.map((source) => ({
+				sourceId: source.sourceId,
+				meanWork: source.meanWork,
+				rootNoise: rootNoise.get(source.sourceId)!,
+			})),
+			signal,
+			maxRootsPerSource: input.maxRootsPerSource,
+		}),
 		labels: [...labels].sort(),
 		terminalTargets: {
 			contract: 'g4-ws6-terminal-targets/v1',

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
 	applySplitClosure,
-	buildRefinementRequestSet,
 	buildRestrictionOverlap,
 	buildSupportAdjacency,
 	childAddress,
@@ -10,20 +9,16 @@ import {
 	coarsenWholeSiblings,
 	createSupportForest,
 	deriveChildPath,
-	evaluateBoxContrast,
 	integrateRestrictionRhs,
 	mapIntrinsicBarycentricToChart,
 	parentAddress,
-	poolSliverQuadrants,
 	quantizeGridLine,
 	reconcileSplitMeasure,
-	selectDiscoveryVotes,
 	symmetricFaceConductance,
 	tileKeyFor,
 	tilePitchAtLevel,
 	tileRectFor,
 	verifySupportBalance,
-	type DiscoveryObservation,
 	type SupportFaceInput,
 	type SupportForest,
 	type SupportForestContext,
@@ -33,6 +28,8 @@ import {
 	createSupportIndex,
 	isRegisteredSupportIndex,
 } from '$lib/render/g4/support-index';
+import { encodeCanonicalTuple } from '$lib/render/g4/contract';
+import { hashString128, String128Hasher } from '$lib/render/g4/measure-stage';
 import type { Point2, Polygon2 } from '$lib/render/g4/chart-geometry';
 
 function context(overrides: Partial<SupportForestContext> = {}): SupportForestContext {
@@ -630,185 +627,6 @@ describe('WS6 adjacency, hanging edges and restriction', () => {
 	});
 });
 
-describe('WS6 blind box discovery contrast selector', () => {
-	function gaussianStream(
-		seed: number,
-		side: number,
-		count: number,
-		sigma: number,
-		probability = 1,
-	): DiscoveryObservation[] {
-		let state = seed >>> 0;
-		const uniform = (): number => {
-			state = (state * 1664525 + 1013904223) >>> 0;
-			return (state + 0.5) / 4294967296;
-		};
-		const normal = (): number =>
-			Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
-		const out: DiscoveryObservation[] = [];
-		for (let i = 0; i < count; i++) {
-			if (uniform() >= probability) continue;
-			const u = 2 + sigma * normal();
-			const v = 2 + sigma * normal();
-			if (u < 0 || u >= side || v < 0 || v >= side) continue;
-			out.push({ u, v, weight: 1, rootId: `r${i}` });
-		}
-		return out;
-	}
-
-	it('votes for concentrated independent A/B streams and not for blind or zero streams', () => {
-		const side = 4;
-		const a = gaussianStream(11, side, 32768, 0.04);
-		const b = gaussianStream(29, side, 32768, 0.04);
-		const votes = selectDiscoveryVotes({
-			sideM: side,
-			baseResolution: 32,
-			probeLevels: [32, 64, 128, 256],
-			streamsA: a,
-			streamsB: b,
-			rootsA: 32768,
-			rootsB: 32768,
-		});
-		expect(votes.length).toBeGreaterThan(0);
-		expect(votes.every((vote) => vote.e > 0 && vote.J > 0 && vote.G > 0)).toBe(true);
-		const blind = selectDiscoveryVotes({
-			sideM: side,
-			baseResolution: 32,
-			probeLevels: [32, 64, 128, 256],
-			streamsA: [],
-			streamsB: [],
-			rootsA: 32768,
-			rootsB: 32768,
-		});
-		expect(blind).toHaveLength(0);
-		// A blind p=0.00111 first wave yields no votes; an independent retry finds support.
-		const sparse = selectDiscoveryVotes({
-			sideM: side,
-			baseResolution: 32,
-			probeLevels: [32, 64, 128, 256],
-			streamsA: gaussianStream(101, side, 32768, 0.04, 0.00111),
-			streamsB: gaussianStream(103, side, 32768, 0.04, 0.00111),
-			rootsA: 32768,
-			rootsB: 32768,
-		});
-		expect(sparse).toHaveLength(0);
-		const retry = selectDiscoveryVotes({
-			sideM: side,
-			baseResolution: 32,
-			probeLevels: [32, 64, 128, 256],
-			streamsA: gaussianStream(201, side, 32768, 0.04, 0.55),
-			streamsB: gaussianStream(203, side, 32768, 0.04, 0.55),
-			rootsA: 32768,
-			rootsB: 32768,
-		});
-		expect(retry.length).toBeGreaterThan(0);
-	});
-
-	it('applies the exact vote rule thresholds and zero-denominator insufficiency', () => {
-		// Strong contrast in child q0 with uniform child fractions and high ESS.
-		const strong = evaluateBoxContrast({
-			areaM2: 1,
-			childFractions: [0.5, 0.5],
-			rootsA: 1000,
-			rootsB: 1000,
-			childSumsA: [80, 20],
-			childSumsB: [80, 20],
-			rootSquaresA: 100,
-			rootSquaresB: 100,
-		});
-		expect(strong.vote).toBe(true);
-		expect(strong.e).toBeCloseTo(100, 12);
-		expect(strong.J).toBeCloseTo(0.36, 12);
-		expect(strong.e * strong.J).toBeGreaterThanOrEqual(20);
-		// Uniform scores: contrast J=0, no vote.
-		const uniform = evaluateBoxContrast({
-			areaM2: 1,
-			childFractions: [0.5, 0.5],
-			rootsA: 1000,
-			rootsB: 1000,
-			childSumsA: [50, 50],
-			childSumsB: [50, 50],
-			rootSquaresA: 100,
-			rootSquaresB: 100,
-		});
-		expect(uniform.vote).toBe(false);
-		expect(uniform.J).toBeCloseTo(0, 12);
-		// Weak ESS below 64 rejects even a strong contrast.
-		const lowEss = evaluateBoxContrast({
-			areaM2: 1,
-			childFractions: [0.5, 0.5],
-			rootsA: 1000,
-			rootsB: 1000,
-			childSumsA: [80, 20],
-			childSumsB: [80, 20],
-			rootSquaresA: 250,
-			rootSquaresB: 250,
-		});
-		expect(lowEss.e).toBeCloseTo(40, 12);
-		expect(lowEss.vote).toBe(false);
-		// Zero denominator is insufficient evidence, not absence.
-		const zero = evaluateBoxContrast({
-			areaM2: 1,
-			childFractions: [0.5, 0.5],
-			rootsA: 1000,
-			rootsB: 1000,
-			childSumsA: [0, 0],
-			childSumsB: [0, 0],
-			rootSquaresA: 0,
-			rootSquaresB: 0,
-		});
-		expect(zero.status).toBe('insufficient');
-		expect(zero.vote).toBe(false);
-	});
-
-	it('pools sub-1/64 child slivers into the nearest positive sibling by q-order', () => {
-		const pooled = poolSliverQuadrants(
-			[0.001, 0.333, 0.333, 0.333],
-			[10, 1, 1, 1],
-			[10, 1, 1, 1],
-		);
-		expect(pooled.pooled).toBe(true);
-		expect(pooled.fractions[0]).toBe(0);
-		expect(pooled.fractions[1]).toBeCloseTo(0.334, 12);
-		expect(pooled.sumsA[1]).toBe(11);
-		expect(pooled.sumsB[1]).toBe(11);
-		// All fractions below 1/64: keep parent score and flag the concentrated sliver.
-		const concentrated = poolSliverQuadrants([0.01, 0.01], [5, 1], [5, 1]);
-		expect(concentrated.pooled).toBe(false);
-		expect(concentrated.sliverConcentrated).toBe(true);
-	});
-
-	it('requests a haloed 4x4 interior clipped to reachable boxes with ancestor max priority', () => {
-		const votes = [
-			{ level: 32, i: 8, j: 8, areaM2: 1, e: 100, J: 0.5, G: 10, priority: 10 },
-		];
-		const requests = buildRefinementRequestSet(votes, {
-			baseResolution: 32,
-			maxLevel: 256,
-		});
-		const childPitch = 128;
-		const strongChildren = requests.filter(
-			(entry) =>
-				entry.level === childPitch &&
-				entry.i >= 4 * 8 - 2 &&
-				entry.i < 4 * 8 + 6 &&
-				entry.j >= 4 * 8 - 2 &&
-				entry.j < 4 * 8 + 6,
-		);
-		// Interior 4x4 plus halo is clipped to 8x8 minus corners? All indices inside 0..127.
-		expect(strongChildren.length).toBe(64);
-		expect(strongChildren.every((entry) => Math.abs(entry.priority - 10 / 64) < 1e-12)).toBe(true);
-		// Reachable clipping removes unreachable child requests.
-		const reachable = buildRefinementRequestSet(votes, {
-			baseResolution: 32,
-			maxLevel: 256,
-			reachableBoxes: [{ level: childPitch, i: 32, j: 32 }],
-		});
-		expect(reachable.some((entry) => entry.level === childPitch && entry.i === 32 && entry.j === 32)).toBe(true);
-		expect(reachable.some((entry) => entry.level === childPitch && entry.i === 33 && entry.j === 32)).toBe(false);
-	});
-});
-
 describe('WS6 support index resolution and tie rules', () => {
 	function resolved(forest: SupportForest, pointChart: Point2, extra = {}) {
 		const index = createSupportIndex(forest);
@@ -1027,5 +845,56 @@ describe('WS6 support index resolution and tie rules', () => {
 			expect(mapped.group).toBe(3);
 			expect(mapped.triangleIndex).toBe(4);
 		}
+	});
+});
+
+describe('WS6 batched partition hash', () => {
+	it('gives one hash for every split of a text', () => {
+		const text = JSON.stringify(Array.from({ length: 200 }, (_, i) => `leaf-é-${i}`));
+		for (const width of [1, 7, 64, text.length]) {
+			const hasher = new String128Hasher();
+			for (let i = 0; i < text.length; i += width) hasher.update(text.slice(i, i + width));
+			expect(hasher.digest()).toBe(hashString128(text));
+		}
+	});
+
+	it('hashes a forest partition as the canonical tuple of all its leaf ids', () => {
+		const built = createSupportForest(
+			{
+				geometryKey: 'g',
+				supportRevision: 's',
+				domainKey: 'd',
+				occurrencePath: 'o',
+				meshRevision: 'm',
+				side: 'front',
+				component: 'c',
+				chartId: 'k',
+				barrierGroup: 'b',
+				basePitchM: 1,
+				gridMode: 'general',
+				frame: { lengthScaleM: 1, worldAreaJacobian: 1 },
+			},
+			[
+				{
+					pieceId: 'p',
+					triangleIndex: 0,
+					pieceIndex: 0,
+					polygon: [
+						[0, 0],
+						[15, 0],
+						[15, 11],
+						[0, 11],
+					],
+				},
+			],
+		);
+		if (!built.ok) throw new Error(built.message);
+		const { manifestKey, splitSequence, leafFragmentIds, partitionGeneration } = built.forest;
+		expect(leafFragmentIds).toHaveLength(165);
+		expect(partitionGeneration).toBe(
+			hashString128(
+				encodeCanonicalTuple(['g4-ws6-partition/v1', manifestKey, splitSequence, leafFragmentIds]),
+			),
+		);
 	});
 });

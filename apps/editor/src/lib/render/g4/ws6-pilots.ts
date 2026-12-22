@@ -1,9 +1,10 @@
 /**
  * G4 Stage 6b WS6-correct · blind pilot tracing.
  *
- * One cooperative tracer serves discovery, the blind A/B split and validation.
- * Pilot roots never enter a production store: callers fold each closed root into
- * compact design evidence and drop it.
+ * One pilot block per source supplies the whole design: caster evidence, the two
+ * independent halves that choose the partition, and the root variances that set
+ * production targets. Pilot roots never enter a production store: each closed
+ * root is folded into compact design evidence and dropped.
  */
 import type { SliceClock } from '../optics/cooperative';
 import type { ForwardTransportContext } from './forward-surface-address';
@@ -12,7 +13,14 @@ import {
 	traceForwardRoot,
 	validateForwardProducerBinding,
 } from './forward-transport';
-import type { Ws6CasterEvidence, Ws6ReceiverObservation } from './ws6-adaptive-mesh';
+import type { ReceiverCell, ReceiverMesh } from './receiver-coverage';
+import type {
+	Ws6CasterEvidence,
+	Ws6PilotStream,
+	Ws6ReceiverObservation,
+} from './ws6-adaptive-mesh';
+import { WS6_BASE_ROOTS, WS6_REPLICATE_COUNT } from './ws6-allocation';
+import type { Ws6ValidationAllocationSource } from './ws6-validation-allocation';
 
 /** Roots traced between deadline and cancellation checks (contract: 1–16). */
 export const WS6_PILOT_MICRO_BATCH_ROOTS = 8;
@@ -168,4 +176,115 @@ export function collectWs6PilotObservations(
 		});
 	}
 	return total;
+}
+
+/** Pilot roots per source before and after the one extension for weak casters. */
+export const WS6_PILOT_WAVE_ROOTS = WS6_BASE_ROOTS / 2;
+const PILOT_WAVES = 2;
+
+export type Ws6DesignPilot = {
+	readonly stream: Ws6PilotStream;
+	readonly allocation: Ws6ValidationAllocationSource;
+	readonly rootsPerReplicate: number;
+	/** Every required caster reached 64 scored roots and ESS 64. */
+	readonly evidenceSatisfied: boolean;
+};
+
+/**
+ * Trace one source's design pilot. A caster still short of evidence buys one
+ * extension; the extension appends, so no root is traced twice. `null` means
+ * cancelled.
+ */
+export async function runWs6DesignPilot(input: {
+	readonly sourceId: string;
+	readonly requiredCasters: readonly string[];
+	readonly guideBoxes: number;
+	readonly openWave: (wave: number, rootsPerReplicate: number) => ForwardTransportContext;
+	readonly onObservations: (added: number) => void;
+	readonly clock: SliceClock;
+	readonly shouldStop: () => boolean;
+}): Promise<Ws6DesignPilot | null> {
+	const perWave = WS6_PILOT_WAVE_ROOTS / WS6_REPLICATE_COUNT;
+	const halves = [[], []] as [Ws6ReceiverObservation[], Ws6ReceiverObservation[]];
+	const tally = new Ws6CasterTally();
+	const work = new Ws6PilotWork(input.guideBoxes);
+	const casterRootSums = new Map<string, number[][]>();
+	let waves = 0;
+	let satisfied = false;
+	while (waves < PILOT_WAVES && !satisfied) {
+		const transport = input.openWave(waves, perWave);
+		for (let replicate = 0; replicate < WS6_REPLICATE_COUNT; replicate++) {
+			const target = halves[replicate % 2]!;
+			const completed = await traceWs6PilotRange({
+				transport,
+				replicateId: `r${replicate}`,
+				count: perWave,
+				clock: input.clock,
+				phase: 'ws6-design-pilot',
+				shouldStop: input.shouldStop,
+				onRoot(trace, ordinal) {
+					work.add(trace);
+					const before = target.length;
+					const score = collectWs6PilotObservations(
+						trace,
+						`${waves}:${replicate}:${ordinal}`,
+						target,
+						{ channels: true },
+					);
+					input.onObservations(target.length - before);
+					const caster = trace.firstCasterOccurrencePath;
+					if (caster === undefined || !(score > 0)) return;
+					tally.add(caster, score);
+					let sums = casterRootSums.get(caster);
+					if (!sums) {
+						sums = Array.from({ length: WS6_REPLICATE_COUNT }, () => []);
+						casterRootSums.set(caster, sums);
+					}
+					sums[replicate]!.push(score);
+				},
+			});
+			if (!completed) return null;
+		}
+		waves += 1;
+		satisfied = tally.proves(input.requiredCasters);
+	}
+	return {
+		stream: {
+			sourceId: input.sourceId,
+			roots: (waves * WS6_PILOT_WAVE_ROOTS) / 2,
+			a: halves[0],
+			b: halves[1],
+		},
+		allocation: {
+			sourceId: input.sourceId,
+			meanWork: work.mean,
+			requiredCasters: input.requiredCasters,
+			casterRootSums,
+			observedCasters: tally.casters(),
+		},
+		rootsPerReplicate: waves * perWave,
+		evidenceSatisfied: satisfied,
+	};
+}
+
+/** Readdress pilot observations from the traced leaves to their descendants in `mesh`. */
+export function relocateWs6PilotStream(stream: Ws6PilotStream, mesh: ReceiverMesh): Ws6PilotStream {
+	const cells = new Map(mesh.cells.map((cell) => [cell.cellId, cell] as const));
+	const contains = (cell: ReceiverCell, u: number, v: number) =>
+		u >= cell.bounds.uMin && u < cell.bounds.uMax && v >= cell.bounds.vMin && v < cell.bounds.vMax;
+	const relocate = (observation: Ws6ReceiverObservation): Ws6ReceiverObservation => {
+		let cell = cells.get(observation.cellId);
+		if (!cell || cell.isLeaf) return observation;
+		const [u, v] = observation.pointChart;
+		while (!cell.isLeaf) {
+			const next: ReceiverCell | undefined = cell.childCellIds
+				.map((id) => cells.get(id))
+				.find((child) => child !== undefined && contains(child, u, v));
+			// A point on an outer edge or an uncovered sliver has no child here.
+			if (!next) return observation;
+			cell = next;
+		}
+		return { ...observation, cellId: cell.cellId };
+	};
+	return { ...stream, a: stream.a.map(relocate), b: stream.b.map(relocate) };
 }

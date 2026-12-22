@@ -2,13 +2,15 @@
 import { describe, expect, it } from 'vitest';
 import { createReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import {
-	evaluateWs6ValidationBlock,
-	orderWs6CostRankedSplits,
 	replayWs6PartitionRefinement,
 	selectWs6AdaptivePartition,
 	summarizeWs6ValidationRegionVariance,
 	type Ws6ReceiverObservation,
 } from '$lib/render/g4/ws6-adaptive-mesh';
+import {
+	WS6_FIELD_NOISE_TARGET,
+	ws6FieldTargets,
+} from '$lib/render/g4/ws6-validation-allocation';
 import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import { createPilotEpochRegistry } from '$lib/render/g4/receiver-epochs';
 import { ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
@@ -119,307 +121,137 @@ describe('WS6 adaptive transport mesh selection', () => {
 		expect(registry.validate(first.epoch, shared).ok).toBe(false);
 	});
 
-	it('ranks cost-weighted splits and reserves one eighth per source/caster/component group', () => {
-		const candidates = [
-			{
-				cellId: 'a-cell',
-				priority: 1,
-				deltaWork: 4,
-				deltaBytes: 100,
-				depth: 1,
-				chartKey: 'chart-a',
-				row: 0,
-				column: 0,
-			},
-			{
-				cellId: 'b-cell',
-				priority: 1,
-				deltaWork: 4,
-				deltaBytes: 100,
-				depth: 1,
-				chartKey: 'chart-a',
-				row: 0,
-				column: 1,
-			},
-			{
-				cellId: 'cheap',
-				priority: 32,
-				deltaWork: 4,
-				deltaBytes: 100,
-				depth: 1,
-				chartKey: 'chart-a',
-				row: 1,
-				column: 0,
-			},
-			{
-				cellId: 'expensive',
-				priority: 64,
-				deltaWork: 8,
-				deltaBytes: 800,
-				depth: 1,
-				chartKey: 'chart-a',
-				row: 1,
-				column: 1,
-			},
-		];
-		const anchors = [
-			{ groupKey: 'sun\u0000caster-b\u0000comp-1', cellId: 'b-cell' },
-			{ groupKey: 'sun\u0000caster-a\u0000comp-1', cellId: 'a-cell' },
-		];
-		const ranked = orderWs6CostRankedSplits({
-			candidates,
-			anchors,
-			workFree: 1000,
-			bytesFree: 10_000,
-			workBudget: 64,
-			bytesBudget: 10_000,
-		});
-		expect(ranked.reservedCellIds).toEqual(['a-cell', 'b-cell']);
-		expect(ranked.orderedCellIds.slice(0, 2)).toEqual(['a-cell', 'b-cell']);
-		expect(ranked.orderedCellIds.indexOf('cheap')).toBeLessThan(
-			ranked.orderedCellIds.indexOf('expensive'),
-		);
-		const quotaLimited = orderWs6CostRankedSplits({
-			candidates,
-			anchors,
-			workFree: 1000,
-			bytesFree: 10_000,
-			workBudget: 32,
-			bytesBudget: 10_000,
-		});
-		expect(quotaLimited.reservedCellIds).toEqual(['a-cell']);
-		expect(quotaLimited.orderedCellIds[0]).toBe('a-cell');
-		expect(quotaLimited.orderedCellIds.indexOf('cheap')).toBeLessThan(
-			quotaLimited.orderedCellIds.indexOf('b-cell'),
-		);
-		const byteLimited = orderWs6CostRankedSplits({
-			candidates,
-			anchors,
-			workFree: 1000,
-			bytesFree: 10_000,
-			workBudget: 64,
-			bytesBudget: 400,
-		});
-		expect(byteLimited.reservedCellIds).toEqual([]);
+	it('selects no split without light or on even light', () => {
+		const mesh = squareMesh();
+		const even = (prefix: string): Ws6ReceiverObservation[] =>
+			Array.from({ length: 128 }, (_, index) => ({
+				cellId: 'base',
+				pointChart: [((index % 16) + 0.5) / 16, (Math.floor(index / 16) + 0.5) / 8],
+				weight: 1,
+				rootId: `${prefix}-${index}`,
+			}));
+		for (const [a, b] of [
+			[[], []],
+			[even('a'), even('b')],
+		] as const) {
+			const selected = selectWs6AdaptivePartition({
+				mesh,
+				streams: [{ sourceId: 'sun', roots: 128, a, b }],
+				productionRoots: 32_768,
+				maxLiveCells: 64,
+			});
+			if (!selected.ok) throw new Error(selected.message);
+			expect(selected.refined).toBe(false);
+			expect(selected.mesh).toBe(mesh);
+			expect(selected.labels).toEqual(['ws6-adaptive-base']);
+		}
 	});
 
-	it('retains weak bits across designs and coarsens balanced siblings after two weak votes', () => {
-		const mesh = squareMesh();
-		const distributed = (prefix: string, counts: readonly number[]) => {
-			const centers: readonly [number, number][] = [
-				[0.25, 0.25],
-				[0.75, 0.25],
-				[0.25, 0.75],
-				[0.75, 0.75],
-			];
-			const observations: Ws6ReceiverObservation[] = [];
-			let root = 0;
-			for (let quadrant = 0; quadrant < 4; quadrant++)
-				for (let i = 0; i < (counts[quadrant] ?? 0); i++)
-					observations.push({
-						cellId: 'base',
-						pointChart: centers[quadrant]!,
-						weight: 1,
-						rootId: `${prefix}-${root++}`,
-					});
-			return observations;
-		};
-		const strong = selectWs6AdaptivePartition({
-			mesh,
+	it('does not split on light only one half saw', () => {
+		const selected = selectWs6AdaptivePartition({
+			mesh: squareMesh(),
 			streams: [
 				{
 					sourceId: 'sun',
 					roots: 128,
 					a: stream('base', [0.25, 0.25], 96),
-					b: stream('base', [0.25, 0.25], 96),
+					b: stream('base', [0.75, 0.75], 96),
 				},
 			],
-			floorM: 0.5,
+			productionRoots: 1_048_576,
 			maxLiveCells: 64,
-			maxWork: 1000,
 		});
-		expect(strong.ok).toBe(true);
-		if (!strong.ok) return;
-		expect(strong.refined).toBe(true);
-		expect(Object.keys(strong.weakBits).sort()).toEqual([
-			'base',
-			'base:q0',
-			'base:q1',
-			'base:q2',
-			'base:q3',
-		]);
-		expect(Object.values(strong.weakBits).every((value) => value === 0)).toBe(true);
-		// Each base quadrant and the base box have 96 observations with J=0:
-		// e>=64 but below the lower retain threshold (J>=0.0425, eJ>=10).
-		const uniformGrid = (prefix: string) => {
-			const observations: Ws6ReceiverObservation[] = [];
-			let root = 0;
-			for (let row = 0; row < 4; row++)
-				for (let column = 0; column < 4; column++)
-					for (let i = 0; i < 24; i++)
-						observations.push({
-							cellId: 'base',
-							pointChart: [(column + 0.5) / 4, (row + 0.5) / 4],
-							weight: 1,
-							rootId: `${prefix}-${root++}`,
-						});
-			return observations;
-		};
-		const firstWeak = selectWs6AdaptivePartition({
-			mesh,
-			streams: [
-				{
-					sourceId: 'sun',
-					roots: 512,
-					a: uniformGrid('a'),
-					b: uniformGrid('b'),
-				},
-			],
-			floorM: 0.5,
-			maxLiveCells: 64,
-			maxWork: 1000,
-			priorRefinement: { splitRounds: strong.splitRounds, weakBits: strong.weakBits },
-		});
-		expect(firstWeak.ok).toBe(true);
-		if (!firstWeak.ok) return;
-		expect(firstWeak.refined).toBe(true);
-		expect(firstWeak.coarsenedCellIds).toEqual([]);
-		expect(Object.keys(firstWeak.weakBits).sort()).toEqual([
-			'base',
-			'base:q0',
-			'base:q1',
-			'base:q2',
-			'base:q3',
-		]);
-		expect(Object.values(firstWeak.weakBits).every((value) => value === 1)).toBe(true);
-		expect(firstWeak.labels).toContain('ws6-adaptive-retained');
-		expect(firstWeak.labels).toContain('ws6-adaptive-weak-bit');
-		const unknown = selectWs6AdaptivePartition({
-			mesh,
-			streams: [{ sourceId: 'sun', roots: 128, a: [], b: [] }],
-			floorM: 0.5,
-			maxLiveCells: 64,
-			maxWork: 1000,
-			priorRefinement: { splitRounds: firstWeak.splitRounds, weakBits: firstWeak.weakBits },
-		});
-		expect(unknown.ok).toBe(true);
-		if (!unknown.ok) return;
-		expect(unknown.refined).toBe(true);
-		expect(unknown.coarsenedCellIds).toEqual([]);
-		expect(unknown.weakBits).toEqual(firstWeak.weakBits);
-		expect(unknown.labels).toContain('ws6-adaptive-weak-bit');
-		const retained = selectWs6AdaptivePartition({
-			mesh,
-			streams: [
-				{
-					sourceId: 'sun',
-					roots: 128,
-					a: distributed('a', [38, 20, 19, 19]),
-					b: distributed('b', [38, 20, 19, 19]),
-				},
-			],
-			floorM: 0.5,
-			maxLiveCells: 64,
-			maxWork: 1000,
-			priorRefinement: { splitRounds: [['base']], weakBits: { base: 0 } },
-		});
-		expect(retained.ok).toBe(true);
-		if (!retained.ok) return;
-		expect(retained.refined).toBe(true);
-		expect(retained.weakBits).toEqual({ base: 0 });
-		expect(retained.labels).toContain('ws6-adaptive-retained');
-		expect(retained.labels).not.toContain('ws6-adaptive-weak-bit');
-		const secondWeak = selectWs6AdaptivePartition({
-			mesh,
-			streams: [
-				{
-					sourceId: 'sun',
-					roots: 512,
-					a: uniformGrid('a'),
-					b: uniformGrid('b'),
-				},
-			],
-			floorM: 0.5,
-			maxLiveCells: 64,
-			maxWork: 1000,
-			priorRefinement: { splitRounds: firstWeak.splitRounds, weakBits: firstWeak.weakBits },
-		});
-		expect(secondWeak.ok).toBe(true);
-		if (!secondWeak.ok) return;
-		expect(secondWeak.refined).toBe(false);
-		expect(secondWeak.mesh.leafIds).toEqual(mesh.leafIds);
-		expect(secondWeak.splitRounds).toEqual([]);
-		expect(secondWeak.coarsenedCellIds).toEqual([
-			'base',
-			'base:q0',
-			'base:q1',
-			'base:q2',
-			'base:q3',
-		]);
-		expect(secondWeak.weakBits).toEqual({});
-		expect(secondWeak.labels).toContain('ws6-adaptive-coarsened');
+		if (!selected.ok) throw new Error(selected.message);
+		expect(selected.refined).toBe(false);
 	});
 
-	it('selects no split on uniform or empty A/B observations', () => {
-		const mesh = squareMesh();
-		const empty = selectWs6AdaptivePartition({
-			mesh,
-			streams: [{ sourceId: 'sun', roots: 256, a: [], b: [] }],
-		});
-		expect(empty.ok).toBe(true);
-		if (!empty.ok) return;
-		expect(empty.refined).toBe(false);
-		expect(empty.mesh).toBe(mesh);
-		expect(empty.labels).toContain('ws6-discovery-ab');
-		expect(empty.labels).toContain('ws6-discovery-no-vote');
-
-		const uniformObservations = (prefix: string): Ws6ReceiverObservation[] => {
-			const observations: Ws6ReceiverObservation[] = [];
-			for (let row = 0; row < 8; row++)
-				for (let column = 0; column < 16; column++)
-					observations.push({
-						cellId: 'base',
-						pointChart: [(column + 0.5) / 16, (row + 0.5) / 8],
-						weight: 1,
-						rootId: `${prefix}-${row}-${column}`,
-					});
-			return observations;
+	it('refines further when more production roots can pay for smaller cells', () => {
+		// A faint gradient over noisy light: worth resolving only with many roots.
+		const gradient = (seed: number) =>
+			Array.from({ length: 2048 }, (_, index): Ws6ReceiverObservation => {
+				const u = ((index * 0.754877666 + seed) % 1) ** 0.8;
+				return {
+					cellId: 'base',
+					pointChart: [u, (index * 0.569840291 + seed) % 1],
+					weight: 1,
+					rootId: `g${seed}-${index}`,
+				};
+			});
+		const cells = (productionRoots: number) => {
+			const selected = selectWs6AdaptivePartition({
+				mesh: squareMesh(),
+				streams: [{ sourceId: 'sun', roots: 65_536, a: gradient(0.1), b: gradient(0.6) }],
+				productionRoots,
+				maxLiveCells: 4096,
+			});
+			if (!selected.ok) throw new Error(selected.message);
+			return selected.mesh.leafCount;
 		};
-		// Uniform 128-root coverage gives J = 0 at base and ESS < 64 finer.
-		const symmetric = selectWs6AdaptivePartition({
-			mesh,
-			streams: [
-				{
-					sourceId: 'sun',
-					roots: 128,
-					a: uniformObservations('a'),
-					b: uniformObservations('b'),
-				},
-			],
-		});
-		expect(symmetric.ok).toBe(true);
-		if (!symmetric.ok) return;
-		expect(symmetric.refined).toBe(false);
+		const counts = [2 ** 8, 2 ** 15, 2 ** 24].map(cells);
+		expect(counts[0]).toBe(1);
+		expect(counts[1]).toBeGreaterThanOrEqual(counts[0]!);
+		expect(counts[2]).toBeGreaterThan(counts[1]!);
 	});
 
-	it('refines a strong independent A/B quadrant vote, replays identically and binds plan identity', () => {
+	it('spends a tight cell budget where splitting removes the most error', () => {
+		const mixed = [
+			...stream('base', [0.1, 0.1], 400),
+			...stream('base', [0.9, 0.9], 40).map((entry) => ({ ...entry, rootId: `${entry.rootId}-dim` })),
+		];
+		const selected = selectWs6AdaptivePartition({
+			mesh: squareMesh(),
+			streams: [{ sourceId: 'sun', roots: 4096, a: mixed, b: mixed }],
+			productionRoots: 131_072,
+			maxLiveCells: 10,
+			floorM: 0.125,
+		});
+		if (!selected.ok) throw new Error(selected.message);
+		expect(selected.mesh.leafCount).toBeLessThanOrEqual(10);
+		expect(selected.labels).toContain('ws6-adaptive-limited');
+		const smallest = selected.mesh.cells
+			.filter((cell) => cell.isLeaf)
+			.reduce((best, cell) => (cell.depth > best.depth ? cell : best));
+		expect(smallest.cellId.startsWith('base:q0')).toBe(true);
+	});
+
+	it('doubles the noisiest source until the field target or the budget', () => {
+		const source = (sourceId: string, rootNoise: number, meanWork = 1) => ({
+			sourceId,
+			rootNoise,
+			meanWork,
+		});
+		const target = (rootNoise: number, maxRootsPerSource = 131_072) =>
+			ws6FieldTargets({ sources: [source('sun', rootNoise)], signal: 1, maxRootsPerSource }).sun;
+		const allowed = WS6_FIELD_NOISE_TARGET ** 2;
+		expect(target(0)).toBe(32_768);
+		expect(target(allowed * 32_768)).toBe(32_768);
+		expect(target(allowed * 32_769)).toBe(65_536);
+		expect(target(allowed * 131_072)).toBe(131_072);
+		// Past the budget the need is reported, not rounded down to the cap.
+		expect(target(allowed * 200_000)).toBe(262_144);
+		const pair = ws6FieldTargets({
+			sources: [source('noisy', allowed * 60_000), source('quiet', allowed * 100)],
+			signal: 1,
+			maxRootsPerSource: 131_072,
+		});
+		expect(pair).toEqual({ noisy: 65_536, quiet: 32_768 });
+	});
+
+	it('refines where both halves agree, replays identically and binds plan identity', () => {
 		const mesh = squareMesh();
 		const a = stream('base', [0.25, 0.25], 96);
 		const b = stream('base', [0.25, 0.25], 96);
 		const selected = selectWs6AdaptivePartition({
 			mesh,
 			streams: [{ sourceId: 'sun', roots: 128, a, b }],
-			floorM: 0.0009765625,
+			productionRoots: 131_072,
 			maxLiveCells: 64,
-			maxWork: 1000,
 		});
 		expect(selected.ok).toBe(true);
 		if (!selected.ok) return;
 		expect(selected.refined).toBe(true);
-		expect(selected.votes.length).toBeGreaterThan(0);
 		expect(selected.splitRounds.length).toBeGreaterThan(0);
 		expect(selected.mesh.partitionGeneration).not.toBe(mesh.partitionGeneration);
-		expect(selected.labels).toContain('ws6-discovery-vote');
 		expect(selected.labels).toContain('ws6-adaptive-refined');
 		const leafIds = selected.mesh.cells.filter((cell) => cell.isLeaf).map((cell) => cell.cellId);
 		expect(leafIds.some((id) => id.includes(':q0'))).toBe(true);
@@ -451,137 +283,10 @@ describe('WS6 adaptive transport mesh selection', () => {
 		});
 		expect(basePlan.ok).toBe(true);
 		if (basePlan.ok) expect(plan.plan.planKey).not.toBe(basePlan.plan.planKey);
-		const retriedPlan = createWs6ProductionPlan({
-			sources: [{ sourceId: 'sun', targetRoots: 32768, exponent: 0 }],
-			partitionRefinement: {
-				baseCellSizeM: 1,
-				splitRounds: selected.splitRounds,
-				partitionGeneration: selected.mesh.partitionGeneration,
-			},
-			launchProposal: { mode: 'fitted', discoveryAttempt: 1 },
-		});
-		expect(retriedPlan.ok).toBe(true);
-		if (retriedPlan.ok) {
-			expect(retriedPlan.plan.planKey).not.toBe(plan.plan.planKey);
-			expect(retriedPlan.plan.launchProposal).toEqual({ mode: 'fitted', discoveryAttempt: 1 });
-		}
-		const invalidAttempt = createWs6ProductionPlan({
-			sources: [{ sourceId: 'sun', targetRoots: 32768, exponent: 0 }],
-			partitionRefinement: {
-				baseCellSizeM: 1,
-				splitRounds: selected.splitRounds,
-				partitionGeneration: selected.mesh.partitionGeneration,
-			},
-			launchProposal: { mode: 'fitted', discoveryAttempt: 2 as 1 },
-		});
-		expect(invalidAttempt.ok).toBe(false);
-		if (!invalidAttempt.ok) expect(invalidAttempt.reason).toBe('invalid-launch-proposal');
 	});
 
-	it('evaluates an independent validation block for retry, clear and limited outcomes', () => {
+	it('summarises pilot variance per region over every launched root', () => {
 		const mesh = squareMesh();
-		const strong = () =>
-			selectWs6AdaptivePartition({
-				mesh,
-				streams: [
-					{
-						sourceId: 'sun',
-						roots: 128,
-						a: stream('base', [0.25, 0.25], 96),
-						b: stream('base', [0.25, 0.25], 96),
-					},
-				],
-				maxWork: 1000,
-			});
-		expect(strong().ok).toBe(true);
-		const validationStreams = [
-			{
-				sourceId: 'sun',
-				roots: 128,
-				a: stream('base', [0.25, 0.25], 96),
-				b: stream('base', [0.25, 0.25], 96),
-			},
-		];
-		const unresolved = evaluateWs6ValidationBlock({
-			mesh,
-			streams: validationStreams,
-			maxWork: 1000,
-		});
-		expect(unresolved.ok).toBe(true);
-		if (unresolved.ok) {
-			expect(unresolved.requiresRetry).toBe(true);
-			expect(unresolved.labels).toContain('ws6-adaptive-validation-unresolved');
-		}
-		const clear = evaluateWs6ValidationBlock({
-			mesh,
-			streams: [{ sourceId: 'sun', roots: 128, a: [], b: [] }],
-		});
-		expect(clear.ok).toBe(true);
-		if (clear.ok) {
-			expect(clear.requiresRetry).toBe(false);
-			expect(clear.labels).toContain('ws6-adaptive-validation-clear');
-		}
-		const lowEvidence = evaluateWs6ValidationBlock({
-			mesh,
-			streams: [
-				{ sourceId: 'sun', roots: 128, a: stream('base', [0.25, 0.25], 8), b: [] },
-			],
-		});
-		expect(lowEvidence.ok).toBe(true);
-		if (lowEvidence.ok) {
-			expect(lowEvidence.requiresRetry).toBe(true);
-			expect(lowEvidence.labels).toContain('ws6-adaptive-validation-low-evidence');
-			expect(lowEvidence.deficiencies).toContain('low-evidence:sun:a');
-		}
-		const newCaster = evaluateWs6ValidationBlock({
-			mesh,
-			streams: [
-				{
-					sourceId: 'sun',
-					roots: 128,
-					a: stream('base', [0.25, 0.25], 96).map((entry) => ({
-						...entry,
-						casterId: 'new-mirror',
-					})),
-					b: stream('base', [0.25, 0.25], 96),
-					knownCasters: ['known-mirror'],
-				},
-			],
-		});
-		expect(newCaster.ok).toBe(true);
-		if (newCaster.ok) {
-			expect(newCaster.requiresRetry).toBe(true);
-			expect(newCaster.labels).toContain('ws6-adaptive-validation-new-caster');
-		}
-		const unprovedCaster = evaluateWs6ValidationBlock({
-			mesh,
-			streams: [
-				{
-					sourceId: 'sun',
-					roots: 128,
-					a: stream('base', [0.25, 0.25], 96).map((entry) => ({
-						...entry,
-						casterId: 'mirror',
-					})),
-					b: stream('base', [0.25, 0.25], 96).map((entry) => ({
-						...entry,
-						casterId: 'mirror',
-					})),
-					knownCasters: ['mirror'],
-					splitCasterEvidence: {
-						a: { mirror: { scoredRoots: 10, ess: 10 } },
-						b: { mirror: { scoredRoots: 96, ess: 96 } },
-					},
-				},
-			],
-		});
-		expect(unprovedCaster.ok).toBe(true);
-		if (unprovedCaster.ok) {
-			expect(unprovedCaster.requiresRetry).toBe(true);
-			expect(unprovedCaster.labels).toContain('ws6-adaptive-validation-unproved-caster');
-			expect(unprovedCaster.deficiencies).toContain('unproved-caster:sun:a:mirror');
-			expect(unprovedCaster.deficiencies).not.toContain('unproved-caster:sun:b:mirror');
-		}
 		const regionStreams = [
 			{
 				sourceId: 'sun',
@@ -648,19 +353,12 @@ describe('WS6 adaptive transport mesh selection', () => {
 				],
 			}).ok,
 		).toBe(false);
-		const limited = evaluateWs6ValidationBlock({
-			mesh,
-			streams: validationStreams,
-			maxLiveCells: 1,
-		});
-		expect(limited.ok).toBe(true);
-		if (limited.ok) {
-			expect(limited.limited).toBe(true);
-			expect(limited.labels).toContain('ws6-adaptive-validation-limited');
-		}
+	});
+
+	it('derives progress flags from the published labels', () => {
 		const progressFlags = ws6PublishedReplyFlags({
 			labels: [
-				'ws6-adaptive-validation-limited',
+				'ws6-adaptive-limited',
 				'ws6-support-split-closure-at-depth-limit',
 				'ws6-sparse-pilot-view',
 			],
@@ -715,16 +413,16 @@ describe('WS6 adaptive transport mesh selection', () => {
 		const selected = selectWs6AdaptivePartition({
 			mesh,
 			streams: [{ sourceId: 'sun', roots: 128, a: stream('base', [0.25, 0.25], 96), b: stream('base', [0.25, 0.25], 96) }],
+			productionRoots: 32_768,
 			maxLiveCells: 1,
 		});
 		expect(selected.ok).toBe(true);
 		if (!selected.ok) return;
 		expect(selected.refined).toBe(false);
 		expect(selected.labels).toContain('ws6-adaptive-limited');
-		expect(selected.labels).toContain('ws6-adaptive-rejected');
 	});
 
-	it('schedules blind A/B refinement in canonical allocation and replays it into a continuation', async () => {
+	it('chooses the partition during allocation and replays it into a continuation', async () => {
 		const fixture = await mirrorScene();
 		const d1 = await fixture.host.run(1, fixture.epoch(), fixture.d1Job());
 		expect(d1.status).toBe('published');
@@ -744,17 +442,9 @@ describe('WS6 adaptive transport mesh selection', () => {
 		});
 		expect(allocation.ok, allocation.ok ? '' : allocation.outcome.reason).toBe(true);
 		if (!allocation.ok) return;
-		expect(allocation.labels).toContain('ws6-discovery-ab');
 		expect(allocation.labels).toContain('ws6-adaptive-refined');
-		expect(allocation.labels).toContain('ws6-adaptive-validation');
 		expect(allocation.labels).toContain('ws6-pilot-independent');
-		expect(allocation.labels).not.toContain('ws6-adaptive-validation-new-caster');
-		expect(allocation.labels).not.toContain('ws6-adaptive-validation-unproved-caster');
 		expect(allocation.labels).not.toContain('ws6-discovery-low-evidence');
-		expect(
-			allocation.labels.includes('ws6-adaptive-validated') ||
-				allocation.labels.includes('ws6-adaptive-validation-limited'),
-		).toBe(true);
 		const refinement = allocation.plan.partitionRefinement;
 		expect(refinement).toBeDefined();
 		if (!refinement) return;
@@ -840,41 +530,11 @@ describe('WS6 adaptive transport mesh selection', () => {
 			expect(outcome.report.labels).toContain('ws6-adaptive-replayed');
 			// A geometry plan replays without tracing any pilot.
 			expect(outcome.report.labels).not.toContain('ws6-pilot-independent');
-			expect(outcome.report.labels).not.toContain('ws6-launch-guide-receiver');
 			expect(outcome.report.lifecycle.receiverGeometryKey).toContain(
 				'g4-ws6-adaptive-geometry/v1',
 			);
 		} finally {
 			opened.continuation.release('done');
 		}
-		// Discovery cannot fit a guide in this scene, so a plan claiming one names
-		// a proposal that would not be the one sampled.
-		const retriedPlan = {
-			...plan,
-			planKey: 'adaptive-replay-plan-a1',
-			launchProposal: { mode: 'fitted', discoveryAttempt: 1 },
-		} as Ws6ProductionPlan;
-		const reopened = await openCausticContinuation({
-			scene: fixture.world.scene,
-			d1: fixture.host,
-			id: 4,
-			epoch: fixture.epoch(),
-			job: fixture.causticJob({
-				replicates: 2,
-				rootsPerReplicate: 256,
-				cellSizeM: 0.5,
-				maxLeaves: 2048,
-			}),
-			stopped: () => false,
-			continuationId: 'cont-adaptive-replay-a1',
-			plan: retriedPlan,
-			physicalKey: 'p-adaptive-replay-a1',
-			realizationKey: 'r-adaptive-replay-a1',
-			epochKey: `${fixture.epoch().project}:${fixture.epoch().source}:${fixture.epoch().assets}:${fixture.epoch().acceptance}`,
-			captureKey: 'c-adaptive-replay-a1',
-		});
-		expect(reopened.ok).toBe(false);
-		if (reopened.ok) return;
-		expect(reopened.outcome).toMatchObject({ reason: 'ws6-continuation-guide-mismatch' });
 	}, 120_000);
 });

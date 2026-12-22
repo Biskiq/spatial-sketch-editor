@@ -14,6 +14,7 @@ import {
 	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
 	freezeContract,
+	isFrozenContract,
 	issue,
 	isNonEmptyString,
 	isNonNegativeInteger,
@@ -445,14 +446,61 @@ function reconcileNodeSinks(
 	});
 }
 
+type AdmissionOptions = {
+	readonly allowBoundedTruncation?: boolean;
+	readonly unitConversion?: QualifiedUnitConversion;
+};
+
+/**
+ * Admissions of frozen histories. The walk admits a root to read its sensor power
+ * and the store admits the same object again; the history, plan and domain are
+ * immutable, so the first record stands. Refusals are never remembered.
+ */
+const ADMITTED_HISTORIES = new WeakMap<
+	object,
+	{
+		readonly plan: SamplingPlan;
+		readonly domain: AcceptedDomain;
+		readonly allowBoundedTruncation: boolean;
+		readonly unitConversion: QualifiedUnitConversion | undefined;
+		readonly record: ClosedRootRecord;
+	}
+>();
+
 export function admitClosedRootHistory(
 	raw: unknown,
 	plan: SamplingPlan,
 	domain: AcceptedDomain,
-	options: {
-		readonly allowBoundedTruncation?: boolean;
-		readonly unitConversion?: QualifiedUnitConversion;
-	} = {},
+	options: AdmissionOptions = {},
+): ValidationResult<ClosedRootRecord> {
+	if (!isFrozenContract(raw)) return validateClosedRootHistory(raw, plan, domain, options);
+	const allowBoundedTruncation = Boolean(options.allowBoundedTruncation);
+	const known = ADMITTED_HISTORIES.get(raw);
+	if (
+		known &&
+		known.plan === plan &&
+		known.domain === domain &&
+		known.allowBoundedTruncation === allowBoundedTruncation &&
+		known.unitConversion === options.unitConversion
+	)
+		return { ok: true, value: known.record };
+	const admitted = validateClosedRootHistory(raw, plan, domain, options);
+	if (admitted.ok)
+		ADMITTED_HISTORIES.set(raw, {
+			plan,
+			domain,
+			allowBoundedTruncation,
+			unitConversion: options.unitConversion,
+			record: admitted.value,
+		});
+	return admitted;
+}
+
+function validateClosedRootHistory(
+	raw: unknown,
+	plan: SamplingPlan,
+	domain: AcceptedDomain,
+	options: AdmissionOptions,
 ): ValidationResult<ClosedRootRecord> {
 	const issues: ValidationIssue[] = [];
 	const spec = getRegisteredPlanSpec(plan);

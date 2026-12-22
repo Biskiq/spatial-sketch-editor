@@ -745,15 +745,6 @@ export type Ws6PartitionRefinement = {
 	readonly partitionGeneration: string;
 };
 
-/**
- * Frozen launch proposal of a production plan. `geometry` uses the analytic
- * caster boxes only; `fitted` replays the receiver-fitted tables of the named
- * discovery attempt. A plan without this field uses geometry.
- */
-export type Ws6LaunchProposal =
-	| { readonly mode: 'geometry' }
-	| { readonly mode: 'fitted'; readonly discoveryAttempt: 0 | 1 };
-
 export type Ws6ProductionPlan = {
 	readonly contract: 'g4-ws6-production-plan/v1';
 	readonly planKey: string;
@@ -764,7 +755,6 @@ export type Ws6ProductionPlan = {
 	readonly planReasons: readonly string[];
 	readonly deterministicZeroSources: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
-	readonly launchProposal?: Ws6LaunchProposal;
 	/** Linear objective scales frozen by the validation pilot for the terminal checks. */
 	readonly terminalTargets?: Ws6TerminalTargets;
 };
@@ -794,13 +784,6 @@ function allocationFailure(reason: string, message: string): Ws6AllocationResult
 	return freezeContract({ ok: false as const, reason, message });
 }
 
-function validLaunchProposal(value: Ws6LaunchProposal): boolean {
-	return (
-		value?.mode === 'geometry' ||
-		(value?.mode === 'fitted' && (value.discoveryAttempt === 0 || value.discoveryAttempt === 1))
-	);
-}
-
 /**
  * Create an immutable production plan with canonical source order and
  * milestones `k = 0..e`, each appending through
@@ -820,7 +803,6 @@ export function createWs6ProductionPlan(input: {
 	readonly planReasons?: readonly string[];
 	readonly deterministicZeroSources?: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
-	readonly launchProposal?: Ws6LaunchProposal;
 	readonly terminalTargets?: Ws6TerminalTargets;
 }):
 	| { readonly ok: true; readonly plan: Ws6ProductionPlan }
@@ -1017,13 +999,6 @@ export function createWs6ProductionPlan(input: {
 			partitionGeneration: candidate.partitionGeneration,
 		});
 	}
-	const launchProposal = input.launchProposal;
-	if (launchProposal !== undefined && !validLaunchProposal(launchProposal))
-		return freezeContract({
-			ok: false as const,
-			reason: 'invalid-launch-proposal',
-			message: 'WS6 launch proposal must be geometry, or fitted with discovery attempt 0 or 1.',
-		});
 	const terminalTargets = input.terminalTargets;
 	if (terminalTargets !== undefined && !validWs6TerminalTargets(terminalTargets))
 		return freezeContract({
@@ -1050,12 +1025,6 @@ export function createWs6ProductionPlan(input: {
 			partitionRefinement.splitRounds,
 			partitionRefinement.partitionGeneration,
 		]);
-	if (launchProposal)
-		planKeyParts.push([
-			'g4-ws6-launch-proposal/v1',
-			launchProposal.mode,
-			...(launchProposal.mode === 'fitted' ? [launchProposal.discoveryAttempt] : []),
-		]);
 	if (terminalTargets)
 		planKeyParts.push([
 			'g4-ws6-terminal-targets/v1',
@@ -1077,7 +1046,6 @@ export function createWs6ProductionPlan(input: {
 				[...(input.deterministicZeroSources ?? [])].sort(compareCodeUnits),
 			),
 			...(partitionRefinement ? { partitionRefinement } : {}),
-			...(launchProposal ? { launchProposal: freezeContract({ ...launchProposal }) } : {}),
 			...(terminalTargets ? { terminalTargets } : {}),
 		}),
 	});
@@ -1185,11 +1153,9 @@ export function allocateWs6Targets(input: Ws6AllocationInput): Ws6AllocationResu
 			}
 		}
 		if (zeroDenominator) {
-			let anyPositive = false;
 			for (const source of sortedSources) {
 				const v = objective.vBySource[source.sourceId]!;
 				if (v > 0) {
-					anyPositive = true;
 					perSourceSparse.set(source.sourceId, true);
 					perSourceUnresolved
 						.get(source.sourceId)!
@@ -1767,8 +1733,6 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 		)
 			issues.push('invalid-partition-generation');
 	}
-	if (plan.launchProposal !== undefined && !validLaunchProposal(plan.launchProposal))
-		issues.push('invalid-launch-proposal');
 	if (plan.terminalTargets !== undefined && !validWs6TerminalTargets(plan.terminalTargets))
 		issues.push('invalid-terminal-targets');
 	return { ok: issues.length === 0, issues };

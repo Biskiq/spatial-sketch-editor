@@ -3,27 +3,19 @@ import type { Vec3 } from '$lib/render/atmosphere/types';
 import { concentricDisc, coneDirection, coneSolidAngle, tangentFrame } from '$lib/render/emitters/sampling';
 import {
 	conditionalProposalRatio,
-	createDiscoveryEvidenceCollector,
-	createFaceTableFreezeCursor,
 	createGeometryLaunchGuide,
 	createGuidedLaunchCursor,
 	createMixtureEvaluationCursor,
-	createReceiverLaunchGuide,
-	discoveryWaveIntervalsFromDiagnostics,
 	distantEligibleLaunchFaces,
 	drawLaunchFaceCoordinates,
 	estimateLaunchGuideReservationBytes,
 	evaluateMixturePdf,
-	freezeFaceBinTable,
-	freezeLaunchGuide,
 	frozenPilotProvenance,
 	guidedScoreScale,
 	HALF_PRNG_STEP,
 	LAUNCH_GUIDE_BASE_SHARE,
-	LAUNCH_GUIDE_BIN_COUNT,
 	LAUNCH_GUIDE_FACE_TABLE_BYTES_PER_TARGET,
 	LAUNCH_GUIDE_SHARED_BOUNDS_BYTES_PER_TARGET,
-	classifyFaceBinTable,
 	launchFaceBin,
 	launchFaceCoordinatesIfInside,
 	launchFacePoint,
@@ -39,9 +31,7 @@ import {
 	validateLaunchGuideAgainstEstimation,
 	validateLaunchGuideForAperture,
 	validateLaunchGuideProvenance,
-	type DiscoveryRootRecord,
 	type DistantGuideBase,
-	type FaceBinDiscoveryEvidence,
 	type GuidedLaunchBase,
 	type GuidedLaunchUniforms,
 	type LaunchBoxGeometry,
@@ -392,123 +382,34 @@ const DISJOINT_ESTIMATION = {
 	proposalEpoch: 'proposal-epoch-1',
 };
 
-function evidenceForFaces(
+/** A geometry guide whose design came from a pilot. */
+function pilotGuide(
 	boxes: readonly LaunchBoxGeometry[],
-	faceEntries: readonly { readonly faceSlot: number; readonly weights: readonly number[]; readonly rootSquaredSum: number }[],
-): readonly (readonly FaceBinDiscoveryEvidence[])[] {
-	const normalized = normalizeLaunchBoxGeometries(boxes);
-	if (!normalized.ok) throw new Error('normalize failed');
-	return normalized.value.map((box) => {
-		const geometry = createGeometryLaunchGuide({ supportKey: 'probe', boxes: [box] });
-		if (!geometry.ok) throw new Error('probe failed');
-		const faces = geometry.value.boxes[0]!.faces.length;
-		const perFace: FaceBinDiscoveryEvidence[] = [];
-		for (let slot = 0; slot < faces; slot++) {
-			const entry = faceEntries.find((candidate) => candidate.faceSlot === slot);
-			if (entry)
-				perFace.push({
-					weights: [...entry.weights],
-					rootSquaredSum: entry.rootSquaredSum,
-				});
-			else
-				perFace.push({
-					weights: new Array<number>(LAUNCH_GUIDE_BIN_COUNT).fill(0),
-					rootSquaredSum: 0,
-				});
-		}
-		return perFace;
-	});
-}
-
-function receiverGuide(
-	boxes: readonly LaunchBoxGeometry[],
-	evidence: readonly (readonly FaceBinDiscoveryEvidence[])[],
-	options: { readonly supportKey?: string; readonly pilotKey?: string } = {},
+	options: { readonly pilotKey?: string } = {},
 ): LaunchGuide {
-	const result = createReceiverLaunchGuide({
-		supportKey: options.supportKey ?? 'support/v1',
+	const result = createGeometryLaunchGuide({
+		supportKey: 'support/v1',
 		pilotKey: options.pilotKey ?? 'pilot-key-1',
 		boxes,
-		evidence,
 		provenance: FROZEN_PROVENANCE,
 	});
-	if (!result.ok) throw new Error(`receiver guide failed: ${result.issues[0]?.code}: ${result.issues[0]?.message}`);
+	if (!result.ok) throw new Error(`pilot guide failed: ${result.issues[0]?.code}`);
 	return result.value;
 }
 
+/** A nonuniform 64-bin table: 1/128 uniform floor plus the normalized weights. */
+function fittedTable(weights: Readonly<Record<number, number>>) {
+	const total = Object.values(weights).reduce((sum, value) => sum + value, 0);
+	const cdf = [0];
+	for (let bin = 0; bin < 64; bin++)
+		cdf.push(cdf[bin]! + 1 / 128 + (0.5 * (weights[bin] ?? 0)) / total);
+	cdf[64] = 1;
+	return { mode: 'fitted' as const, cdf };
+}
+
 describe('WS6-correct launch guide · tables and geometry', () => {
-	it('classifies uniform fallback conditions and fitted tables at the exact thresholds', () => {
-		const empty = classifyFaceBinTable(new Array<number>(64).fill(0), 0);
-		expect(empty.ok).toBe(true);
-		if (empty.ok) expect(empty.value.reason).toBe('empty');
-
-		const zeroRoots = classifyFaceBinTable(new Array<number>(64).fill(1), 0);
-		expect(zeroRoots.ok).toBe(true);
-		if (zeroRoots.ok) {
-			expect(zeroRoots.value.reason).toBe('zero-root-squares');
-			expect(zeroRoots.value.table.mode).toBe('uniform');
-		}
-
-		// Two equal populated bins: S = 2, sumSq = 0.5, varianceTerm = 31.
-		const twoBins = new Array<number>(64).fill(0);
-		twoBins[3] = 1;
-		twoBins[40] = 1;
-		const lowEss = classifyFaceBinTable(twoBins, 4 / 31.9);
-		expect(lowEss.ok).toBe(true);
-		if (lowEss.ok) {
-			expect(lowEss.value.reason).toBe('low-ess');
-			expect(lowEss.value.table.mode).toBe('uniform');
-		}
-		const fitted = classifyFaceBinTable(twoBins, 4 / 32);
-		expect(fitted.ok).toBe(true);
-		if (fitted.ok) {
-			expect(fitted.value.regime).toBe('fitted');
-			expect(fitted.value.ess).toBeCloseTo(32, 12);
-			expect(fitted.value.table.mode).toBe('fitted');
-			const table = fitted.value.table;
-			expect(table.cdf[0]).toBe(0);
-			expect(table.cdf[64]).toBe(1);
-			const expectedBin3 = 1 / 128 + 1 / 4;
-			expect(table.cdf[4]! - table.cdf[3]!).toBeCloseTo(expectedBin3, 14);
-			expect(table.cdf[41]! - table.cdf[40]!).toBeCloseTo(expectedBin3, 14);
-			expect(table.cdf[1]! - table.cdf[0]!).toBeCloseTo(1 / 128, 14);
-			expect(launchFaceTableMultiplier(table, 3)).toBeCloseTo(64 * expectedBin3, 12);
-			expect(launchFaceTableMultiplier(table, 0)).toBeCloseTo(64 / 128, 12);
-		}
-
-		// Near-uniform weights with ess exactly 32 are regularized back to uniform.
-		const nearUniform = new Array<number>(64).fill(1);
-		nearUniform[0] = 8;
-		const S = nearUniform.reduce((sum, value) => sum + value, 0);
-		const regularized = classifyFaceBinTable(nearUniform, (S * S) / 32);
-		expect(regularized.ok).toBe(true);
-		if (regularized.ok) {
-			expect(regularized.value.reason).toBe('regularized');
-			expect(regularized.value.table.mode).toBe('uniform');
-		}
-		const strong = classifyFaceBinTable(nearUniform, (S * S) / 400);
-		expect(strong.ok).toBe(true);
-		if (strong.ok) {
-			expect(strong.value.regime).toBe('fitted');
-			expect(strong.value.table.mode).toBe('fitted');
-		}
-
-		// The classifier rejects nonfinite or negative weights.
-		const negative = classifyFaceBinTable(twoBins.map((value, index) => (index === 0 ? -1 : value)), 1);
-		expect(negative.ok).toBe(false);
-		const nonfinite = classifyFaceBinTable(twoBins.map((value, index) => (index === 0 ? Number.NaN : value)), 1);
-		expect(nonfinite.ok).toBe(false);
-	});
-
-	it('freezes the 65-entry CDF deterministically and validates mutations', () => {
-		const weights = new Array<number>(64).fill(0);
-		weights[0] = 8;
-		weights[9] = 2;
-		const tableResult = freezeFaceBinTable(weights, 100 / 32);
-		expect(tableResult.ok).toBe(true);
-		if (!tableResult.ok) return;
-		const table = tableResult.value;
-		expect(table.mode).toBe('fitted');
+	it('validates the 65-entry CDF and rejects mutations', () => {
+		const table = fittedTable({ 0: 8, 9: 2 });
 		expect(validateLaunchFaceTable(table)).toEqual([]);
 		let sum = 0;
 		for (let bin = 0; bin < 64; bin++) sum += table.cdf[bin + 1]! - table.cdf[bin]!;
@@ -565,15 +466,7 @@ describe('WS6-correct launch guide · tables and geometry', () => {
 		expect(launchFaceBin(1.1, 0)).toBe(-1);
 		expect(launchFaceBin(Number.NaN, 0)).toBe(-1);
 
-		const weights = new Array<number>(64).fill(0);
-		weights[3] = 10;
-		weights[27] = 4;
-		weights[63] = 1;
-		const fitted = freezeFaceBinTable(weights, 1);
-		expect(fitted.ok).toBe(true);
-		if (!fitted.ok) return;
-		const table = fitted.value;
-		expect(table.mode).toBe('fitted');
+		const table = fittedTable({ 3: 10, 27: 4, 63: 1 });
 		let previousEnd = 0;
 		for (let bin = 0; bin < 64; bin++) {
 			const start = table.cdf[bin]!;
@@ -1204,161 +1097,9 @@ describe('WS6-correct launch guide · distant/sky and local mixtures', () => {
 	});
 });
 
-describe('WS6-correct launch guide · receiver-fitted tables and frozen provenance', () => {
-	it('fits a face table from evidence, samples all bins with floor support, and conserves mixture mass', () => {
-		const weights = new Array<number>(64).fill(0);
-		weights[0] = 8;
-		weights[9] = 2;
-		const evidence = evidenceForFaces([UNIT_BOX], [
-			{ faceSlot: 5, weights, rootSquaredSum: 100 / 32 },
-		]);
-		const guide = receiverGuide([UNIT_BOX], evidence);
-		expect(guide.mode).toBe('receiver');
-		expect(guide.provenance.kind).toBe('frozen-pilot');
-		expect(guide.pilotKey).toBe('pilot-key-1');
-		expect(validateLaunchGuide(guide)).toEqual([]);
-		expect(validateLaunchGuideProvenance(guide, DISJOINT_ESTIMATION)).toEqual([]);
-		const tables = guide.boxes[0]!.tables;
-		expect(tables[5]!.mode).toBe('fitted');
-		for (let slot = 0; slot < 5; slot++) expect(tables[slot]!.mode).toBe('uniform');
-		expect(validateLaunchFaceTable(tables[5]!)).toEqual([]);
-		const payload = launchGuidePayloadBytes(guide);
-		expect(payload.cdfBytes).toBe(6 * 65 * 8);
-		expect(payload.sharedBoundsBytes).toBe(52);
-		expect(payload.totalPayloadBytes).toBe(3172);
-		const cdf = tables[5]!.cdf;
-		const binProbability = (bin: number) => cdf[bin + 1]! - cdf[bin]!;
-		expect(binProbability(0)).toBeCloseTo(0.4078125, 14);
-		expect(binProbability(9)).toBeCloseTo(0.1078125, 14);
-		for (let bin = 0; bin < 64; bin++) {
-			if (bin === 0 || bin === 9) continue;
-			expect(binProbability(bin)).toBeCloseTo(1 / 128, 14);
-		}
-
-		const base = makeFixedOmegaDistantBase([0, 0, 1], APERTURE, { deltaDirection: true });
-		const p = 1 / (Math.PI * APERTURE.radius * APERTURE.radius);
-		const rng = makeRng(0x51f7ed);
-		const samples = 30000;
-		const targetBins = new Array<number>(64).fill(0);
-		let targetRoots = 0;
-		let baseRoots = 0;
-		for (let index = 0; index < samples; index++) {
-			const uniforms = drawUniforms(rng);
-			const result = sampleGuidedLaunch({ guide, uniforms, base });
-			expect(result.ok).toBe(true);
-			if (!result.ok) continue;
-			expect(result.trace.mixturePdf).toBeGreaterThan(0);
-			expect(conditionalProposalRatio(result.trace)).toBeLessThanOrEqual(4 + 1e-9);
-			const evaluated = evaluateMixturePdf(guide, {
-				kind: 'distant',
-				origin: result.origin,
-				omega: [0, 0, 1],
-				basePositionPdf: result.trace.basePdf,
-			});
-			expect(evaluated.ok).toBe(true);
-			if (evaluated.ok) {
-				expect(evaluated.mixturePdf).toBe(result.trace.mixturePdf);
-				if (result.trace.target === 0) {
-					targetRoots++;
-					expect(result.trace.face).toBe(5);
-					const expectedDraw = drawLaunchFaceCoordinates(
-						tables[5]!,
-						uniforms.pos1,
-						uniforms.pos2,
-					);
-					expect(expectedDraw.ok).toBe(true);
-					if (expectedDraw.ok) expect(result.trace.bin).toBe(expectedDraw.value.bin);
-					const multiplier = launchFaceTableMultiplier(tables[5]!, result.trace.bin);
-					expect(multiplier).not.toBeNull();
-					expect(result.trace.mixturePdf).toBeCloseTo(p / 4 + 0.75 * (multiplier ?? 0), 10);
-					expect(evaluated.boxDensities[0]).toBeCloseTo(multiplier ?? 0, 10);
-					targetBins[result.trace.bin] = (targetBins[result.trace.bin] ?? 0) + 1;
-					// Project the returned origin back to the face and confirm the bin identity.
-					const tHit = result.origin[2] - 1;
-					const facePointHit: Vec3 = [
-						result.origin[0],
-						result.origin[1],
-						result.origin[2] - tHit,
-					];
-					const coordsBack = launchFaceCoordinatesIfInside(guide.boxes[0]!, guide.boxes[0]!.faces[5]!, facePointHit);
-					expect(coordsBack).not.toBeNull();
-					if (coordsBack) expect(launchFaceBin(coordsBack.s, coordsBack.t)).toBe(result.trace.bin);
-				} else {
-					baseRoots++;
-					expect(result.trace.target).toBe(-1);
-					expect(result.trace.face).toBe(-1);
-					const density = evaluated.boxDensities[0] ?? 0;
-					expect(result.trace.mixturePdf).toBeCloseTo(p / 4 + 0.75 * density, 10);
-				}
-			}
-		}
-		expect(targetRoots / samples).toBeGreaterThan(0.71);
-		expect(targetRoots / samples).toBeLessThan(0.79);
-		expect(baseRoots / samples).toBeGreaterThan(0.21);
-		for (let bin = 0; bin < 64; bin++) {
-			expect(targetBins[bin]).toBeGreaterThan(0);
-			const frequency = (targetBins[bin] ?? 0) / targetRoots;
-			const expected = binProbability(bin);
-			const tolerance = bin === 0 ? 0.02 : bin === 9 ? 0.015 : 0.006;
-			expect(Math.abs(frequency - expected)).toBeLessThan(tolerance);
-		}
-		const frequencies = targetBins.reduce((sum, count) => sum + count, 0);
-		expect(frequencies).toBe(targetRoots);
-
-		// Aperture-plane evaluation respects each fitted bin multiplier.
-		const probe = evaluateMixturePdf(guide, {
-			kind: 'distant',
-			origin: [0.0625, 0.0625, 5.5] as Vec3,
-			omega: [0, 0, 1],
-			basePositionPdf: p,
-		});
-		expect(probe.ok).toBe(true);
-		if (probe.ok) {
-			const multiplier = launchFaceTableMultiplier(tables[5]!, 0);
-			expect(probe.boxDensities[0]).toBeCloseTo(multiplier ?? 0, 10);
-			expect(probe.mixturePdf).toBeCloseTo(p / 4 + 0.75 * (multiplier ?? 0), 10);
-		}
-		const probeBin9 = evaluateMixturePdf(guide, {
-			kind: 'distant',
-			origin: [0.1875, 0.1875, 5.5] as Vec3,
-			omega: [0, 0, 1],
-			basePositionPdf: p,
-		});
-		expect(probeBin9.ok).toBe(true);
-		if (probeBin9.ok) {
-			// Face coordinates s = x, t = y; bin 9 = s index 1, t index 1.
-			const multiplier = launchFaceTableMultiplier(tables[5]!, 9);
-			expect(probeBin9.boxDensities[0]).toBeCloseTo(multiplier ?? 0, 10);
-		}
-		const outside = evaluateMixturePdf(guide, {
-			kind: 'distant',
-			origin: [10, 10, 5.5] as Vec3,
-			omega: [0, 0, 1],
-			basePositionPdf: p,
-		});
-		expect(outside.ok).toBe(true);
-		if (outside.ok) {
-			expect(outside.boxDensities[0]).toBe(0);
-			expect(outside.mixturePdf).toBeCloseTo(p / 4, 12);
-		}
-
-		// Even an unobserved bin keeps the 1/128 floor; all 64 bins are drawable.
-		for (let bin = 0; bin < 64; bin++) {
-			const mid = 0.5 * (cdf[bin]! + cdf[bin + 1]!);
-			const draw = drawLaunchFaceCoordinates(tables[5]!, mid, 0.37);
-			expect(draw.ok).toBe(true);
-			if (draw.ok) expect(draw.value.bin).toBe(bin);
-		}
-	}, 20000);
-
+describe('WS6-correct launch guide · frozen provenance', () => {
 	it('binds pilot provenance, support identity and estimation disjunction', () => {
-		const weights = new Array<number>(64).fill(0);
-		weights[0] = 8;
-		weights[9] = 2;
-		const evidence = evidenceForFaces([UNIT_BOX], [
-			{ faceSlot: 5, weights, rootSquaredSum: 100 / 32 },
-		]);
-		const guide = receiverGuide([UNIT_BOX], evidence);
+		const guide = pilotGuide([UNIT_BOX]);
 		const origin = proposalOriginFromLaunchGuide(guide);
 		expect(origin).toEqual({
 			kind: 'frozen-pilot',
@@ -1392,7 +1133,7 @@ describe('WS6-correct launch guide · receiver-fitted tables and frozen provenan
 				proposalEpoch: 'pilot-design-1',
 			}).some((entry) => entry.code === 'shared-proposal-epoch'),
 		).toBe(true);
-		const collidingPilotKey = receiverGuide([UNIT_BOX], evidence, { pilotKey: 'est-rand-0' });
+		const collidingPilotKey = pilotGuide([UNIT_BOX], { pilotKey: 'est-rand-0' });
 		expect(
 			validateLaunchGuideProvenance(collidingPilotKey, DISJOINT_ESTIMATION).some(
 				(entry) => entry.code === 'shared-pilot-key',
@@ -1420,14 +1161,8 @@ describe('WS6-correct launch guide · receiver-fitted tables and frozen provenan
 		expect(validateLaunchGuideForAperture(geometry, { center: [0, 0, 0], radius: 0 }).length).toBeGreaterThan(0);
 	});
 
-	it('rejects forged, mutated, stale or mis-shaped guides and evidence', () => {
-		const weights = new Array<number>(64).fill(0);
-		weights[0] = 8;
-		weights[9] = 2;
-		const evidence = evidenceForFaces([UNIT_BOX], [
-			{ faceSlot: 5, weights, rootSquaredSum: 100 / 32 },
-		]);
-		const guide = receiverGuide([UNIT_BOX], evidence);
+	it('rejects forged, mutated, stale or mis-shaped guides', () => {
+		const guide = pilotGuide([UNIT_BOX]);
 		const clone = JSON.parse(JSON.stringify(guide)) as LaunchGuide;
 		expect(validateLaunchGuide(clone)).toEqual([]);
 		const candidate = {
@@ -1439,33 +1174,6 @@ describe('WS6-correct launch guide · receiver-fitted tables and frozen provenan
 		const unregistered = evaluateMixturePdf(clone, candidate);
 		expect(unregistered.ok).toBe(false);
 		if (!unregistered.ok) expect(unregistered.reason).toBe('unregistered-guide');
-
-		// A subtle normalized scroll inside a fitted table still breaks the guide key.
-		const adjacentWeights = new Array<number>(64).fill(0);
-		adjacentWeights[0] = 8;
-		adjacentWeights[1] = 2;
-		const mutableGuide = receiverGuide(
-			[UNIT_BOX],
-			evidenceForFaces([UNIT_BOX], [
-				{ faceSlot: 5, weights: adjacentWeights, rootSquaredSum: 100 / 32 },
-			]),
-		);
-		const mutableClone = JSON.parse(JSON.stringify(mutableGuide)) as LaunchGuide;
-		const cdf = [...mutableClone.boxes[0]!.tables[5]!.cdf];
-		cdf[1] = cdf[1]! + 1e-5;
-		(mutableClone.boxes[0]!.tables as unknown as unknown[])[5] = { mode: 'fitted', cdf };
-		expect(validateLaunchFaceTable({ mode: 'fitted', cdf })).toEqual([]);
-		const keyIssues = validateLaunchGuide(mutableClone);
-		expect(keyIssues.some((entry) => entry.code === 'launch-guide-key-mismatch')).toBe(true);
-
-		// Mutating a bin to zero width fails CDF validation even on a fresh object.
-		const zeroDeltaCdf = [...guide.boxes[0]!.tables[5]!.cdf];
-		zeroDeltaCdf[6] = zeroDeltaCdf[5]!;
-		expect(
-			validateLaunchFaceTable({ mode: 'fitted', cdf: zeroDeltaCdf }).some(
-				(entry) => entry.code === 'face-cdf-not-increasing',
-			),
-		).toBe(true);
 
 		// Removing overlap by moving a box or deleting one must fail validation.
 		const occluded = geometryGuide([
@@ -1501,46 +1209,15 @@ describe('WS6-correct launch guide · receiver-fitted tables and frozen provenan
 			(guide.boxes[0]!.min as unknown as number[])[0] = 99;
 		}).toThrow();
 
-		// Nonuniform tables in geometry mode and receiver guides without frozen pilots fail.
+		// Nonuniform tables in geometry mode fail.
 		const geometryClone = JSON.parse(JSON.stringify(geometryGuide([UNIT_BOX]))) as LaunchGuide;
 		(geometryClone.boxes[0]!.tables as unknown as unknown[])[0] = {
 			mode: 'fitted',
-			cdf: guide.boxes[0]!.tables[5]!.cdf,
+			cdf: fittedTable({ 0: 8, 9: 2 }).cdf,
 		};
 		expect(
 			validateLaunchGuide(geometryClone).some((entry) => entry.code === 'geometry-guide-nonuniform-table'),
 		).toBe(true);
-		const analyticReceiver = createReceiverLaunchGuide({
-			supportKey: 'support/v1',
-			pilotKey: 'pilot-key-1',
-			boxes: [UNIT_BOX],
-			evidence,
-			provenance: { kind: 'analytic-fixed' },
-		});
-		expect(analyticReceiver.ok).toBe(false);
-		if (!analyticReceiver.ok)
-			expect(analyticReceiver.issues.some((entry) => entry.code === 'receiver-guide-requires-frozen-pilot')).toBe(true);
-		const emptyReceiver = createReceiverLaunchGuide({
-			supportKey: 'support/v1',
-			pilotKey: 'pilot-key-1',
-			boxes: [],
-			evidence: [],
-			provenance: FROZEN_PROVENANCE,
-		});
-		expect(emptyReceiver.ok).toBe(false);
-		if (!emptyReceiver.ok)
-			expect(emptyReceiver.issues.some((entry) => entry.code === 'empty-receiver-targets')).toBe(true);
-		const wrongEvidence = createReceiverLaunchGuide({
-			supportKey: 'support/v1',
-			pilotKey: 'pilot-key-1',
-			boxes: [UNIT_BOX],
-			evidence: [evidence[0]!.slice(0, 2)],
-			provenance: FROZEN_PROVENANCE,
-		});
-		expect(wrongEvidence.ok).toBe(false);
-		if (!wrongEvidence.ok)
-			expect(wrongEvidence.issues.some((entry) => entry.code === 'invalid-guide-evidence')).toBe(true);
-
 		const badPurpose = createGeometryLaunchGuide({
 			supportKey: 'support/v1',
 			boxes: [UNIT_BOX],
@@ -1866,407 +1543,6 @@ describe('WS6-correct launch guide · finite sun cones and sky grids', () => {
 	});
 });
 
-describe('WS6-correct launch guide · discovery feedback evidence', () => {
-	function discoveryRoot(
-		overrides: Partial<DiscoveryRootRecord> & Pick<DiscoveryRootRecord, 'wave' | 'ordinal'>,
-	): DiscoveryRootRecord {
-		return {
-			rootId: `root-${overrides.wave}-${overrides.ordinal}`,
-			observations: [],
-			targetBranch: false,
-			target: -1,
-			face: -1,
-			bin: -1,
-			mixtureWeight: 1,
-			...overrides,
-		};
-	}
-
-	function makeCollector(boxes: readonly LaunchBoxGeometry[] = [UNIT_BOX]) {
-		const result = createDiscoveryEvidenceCollector({ boxes });
-		if (!result.ok) throw new Error(`collector failed: ${result.issues[0]?.code}`);
-		return result.value;
-	}
-
-	it('flags >=1/64 first-half quadrants, weights roots once by mixture weight, and accumulates across waves', () => {
-		const collector = makeCollector();
-		expect(collector.targets).toBe(1);
-		expect(collector.faceCounts).toEqual([6]);
-		const wave0: DiscoveryRootRecord[] = [
-			discoveryRoot({
-				wave: 0,
-				ordinal: 2,
-				observations: [
-					{ quadrantId: 'qA', rankingScalar: 2 },
-					{ quadrantId: 'qB', rankingScalar: 3 },
-				],
-				targetBranch: true,
-				target: 0,
-				face: 5,
-				bin: 3,
-				mixtureWeight: 0.5,
-			}),
-			discoveryRoot({
-				wave: 0,
-				ordinal: 0,
-				observations: [
-					{ quadrantId: 'qA', rankingScalar: 127 },
-					{ quadrantId: 'qB', rankingScalar: 1 },
-				],
-				mixtureWeight: 99,
-			}),
-			discoveryRoot({ wave: 0, ordinal: 3, mixtureWeight: 50 }),
-			discoveryRoot({ wave: 0, ordinal: 1 }),
-		];
-		const result0 = collector.addWave(wave0);
-		expect(result0.ok).toBe(true);
-		if (!result0.ok) return;
-		expect(result0.diagnostic).toEqual({
-			wave: 0,
-			firstOrdinal: 0,
-			count: 4,
-			firstHalfCount: 2,
-			secondHalfCount: 2,
-			totalPositiveFirstHalf: 128,
-			flaggedQuadrants: ['qA'],
-			accumulatedRoots: 1,
-			accumulatedWeightSum: 5.5,
-		});
-		const evidence0 = collector.getEvidence();
-		expect(evidence0.length).toBe(1);
-		expect(evidence0[0]!.length).toBe(6);
-		expect(evidence0[0]![5]!.weights[3]).toBeCloseTo(5.5, 12);
-		expect(evidence0[0]![5]!.rootSquaredSum).toBeCloseTo(30.25, 12);
-		for (let slot = 0; slot < 6; slot++) {
-			if (slot === 5) continue;
-			expect(evidence0[0]![slot]!.weights.every((value) => value === 0)).toBe(true);
-			expect(evidence0[0]![slot]!.rootSquaredSum).toBe(0);
-		}
-		for (let bin = 0; bin < 64; bin++) {
-			if (bin === 3) continue;
-			expect(evidence0[0]![5]!.weights[bin]).toBe(0);
-		}
-
-		const wave1 = [
-			discoveryRoot({
-				wave: 1,
-				ordinal: 0,
-				observations: [
-					{ quadrantId: 'qA', rankingScalar: 0 },
-					{ quadrantId: 'qB', rankingScalar: 0 },
-				],
-			}),
-			discoveryRoot({
-				wave: 1,
-				ordinal: 1,
-				observations: [
-					{ quadrantId: 'qA', rankingScalar: 1 },
-					{ quadrantId: 'qB', rankingScalar: 1 },
-				],
-				targetBranch: true,
-				target: 0,
-				face: 5,
-				bin: 3,
-				mixtureWeight: 2,
-			}),
-		];
-		const result1 = collector.addWave(wave1);
-		expect(result1.ok).toBe(true);
-		if (result1.ok) {
-			expect(result1.diagnostic.totalPositiveFirstHalf).toBe(0);
-			expect(result1.diagnostic.flaggedQuadrants).toEqual([]);
-			expect(result1.diagnostic.accumulatedRoots).toBe(1);
-			expect(result1.diagnostic.accumulatedWeightSum).toBe(4);
-		}
-		const evidence1 = collector.getEvidence();
-		expect(evidence1[0]![5]!.weights[3]).toBeCloseTo(9.5, 12);
-		expect(evidence1[0]![5]!.rootSquaredSum).toBeCloseTo(46.25, 12);
-		expect(collector.getDiagnostics().length).toBe(2);
-
-		// Classification from this evidence has low ESS 9.5²/46.25 < 32 -> uniform fallback.
-		const classified = classifyFaceBinTable(evidence1[0]![5]!.weights, evidence1[0]![5]!.rootSquaredSum);
-		expect(classified.ok).toBe(true);
-		if (classified.ok) {
-			expect(classified.value.reason).toBe('low-ess');
-			expect(classified.value.table.mode).toBe('uniform');
-		}
-
-		const beforeFailure = JSON.stringify(collector.getEvidence());
-		const failures: [readonly DiscoveryRootRecord[], string][] = [
-			[[], 'empty-discovery-wave'],
-			[
-				[
-					discoveryRoot({ wave: 2, ordinal: 0 }),
-					discoveryRoot({ wave: 3, ordinal: 1 }),
-				],
-				'mixed-discovery-waves',
-			],
-			[[discoveryRoot({ wave: 1, ordinal: 0 })], 'duplicate-discovery-wave'],
-			[[discoveryRoot({ wave: 2, ordinal: 0 }), discoveryRoot({ wave: 2, ordinal: 2 })], 'noncontiguous-wave-ordinals'],
-			[
-				[
-					discoveryRoot({
-						wave: 2,
-						ordinal: 0,
-						observations: [{ quadrantId: 'q', rankingScalar: -1 }],
-					}),
-				],
-				'invalid-ranking-scalar',
-			],
-			[
-				[
-					discoveryRoot({
-						wave: 2,
-						ordinal: 0,
-						targetBranch: true,
-						target: 0,
-						face: 5,
-						bin: 64,
-					}),
-				],
-				'invalid-discovery-root',
-			],
-			[
-				[
-					discoveryRoot({
-						wave: 2,
-						ordinal: 0,
-						targetBranch: true,
-						target: 1,
-						face: 5,
-						bin: 0,
-					}),
-				],
-				'invalid-discovery-root',
-			],
-			[
-				[
-					discoveryRoot({
-						wave: 2,
-						ordinal: 0,
-						targetBranch: true,
-						target: 0,
-						face: 6,
-						bin: 0,
-					}),
-				],
-				'invalid-discovery-root',
-			],
-			[[discoveryRoot({ wave: 2, ordinal: 0, mixtureWeight: -1 })], 'invalid-mixture-weight'],
-			[[discoveryRoot({ wave: 2, ordinal: 0, mixtureWeight: Number.POSITIVE_INFINITY })], 'invalid-mixture-weight'],
-			[
-				[
-					discoveryRoot({
-						wave: 2,
-						ordinal: 0,
-						observations: [{ quadrantId: '', rankingScalar: 1 }],
-					}),
-				],
-				'invalid-discovery-observation',
-			],
-		];
-		for (const [roots, expectedReason] of failures) {
-			const failure = collector.addWave(roots);
-			expect(failure.ok).toBe(false);
-			if (!failure.ok) expect(failure.reason).toBe(expectedReason);
-		}
-		const nullRoot = collector.addWave([null as unknown as DiscoveryRootRecord]);
-		expect(nullRoot.ok).toBe(false);
-		if (!nullRoot.ok) expect(nullRoot.reason).toBe('invalid-discovery-root');
-		expect(JSON.stringify(collector.getEvidence())).toBe(beforeFailure);
-		expect(collector.getDiagnostics().length).toBe(2);
-
-		// Out-of-order waves fail in a fresh collector without mutating later state.
-		const ordered = makeCollector();
-		expect(ordered.addWave([discoveryRoot({ wave: 1, ordinal: 0 })]).ok).toBe(true);
-		const outOfOrder = ordered.addWave([discoveryRoot({ wave: 0, ordinal: 0 })]);
-		expect(outOfOrder.ok).toBe(false);
-		if (!outOfOrder.ok) expect(outOfOrder.reason).toBe('out-of-order-discovery-wave');
-
-		const sealed = collector.seal();
-		expect(sealed.ok).toBe(true);
-		if (!sealed.ok) return;
-		expect(collector.isSealed()).toBe(true);
-		expect(sealed.value.evidence[0]![5]!.weights[3]).toBeCloseTo(9.5, 12);
-		expect(sealed.value.diagnostics.length).toBe(2);
-		expect(Object.isFrozen(sealed.value.evidence)).toBe(true);
-		const afterSeal = collector.addWave([discoveryRoot({ wave: 2, ordinal: 0 })]);
-		expect(afterSeal.ok).toBe(false);
-		if (!afterSeal.ok) expect(afterSeal.reason).toBe('collector-sealed');
-		const intervals = discoveryWaveIntervalsFromDiagnostics(collector.getDiagnostics());
-		expect(intervals).toEqual([
-			{ wave: 0, firstOrdinal: 0, count: 4 },
-			{ wave: 1, firstOrdinal: 0, count: 2 },
-		]);
-		const provenance = frozenPilotProvenance({
-			pilotKind: 'discovery',
-			pilotMeasurementEpoch: 'pm',
-			pilotDesignEpoch: 'pd',
-			pilotRandomizationIds: ['pr'],
-			discoveryWaveIntervals: intervals,
-		});
-		const frozen = createReceiverLaunchGuide({
-			supportKey: 'support/v1',
-			pilotKey: 'pilot-key',
-			boxes: [UNIT_BOX],
-			evidence: sealed.value.evidence,
-			provenance,
-		});
-		expect(frozen.ok).toBe(true);
-		if (frozen.ok) {
-			expect(frozen.value.mode).toBe('receiver');
-			expect(frozen.value.boxes[0]!.tables[5]!.mode).toBe('uniform');
-			expect(validateLaunchGuide(frozen.value)).toEqual([]);
-		}
-	});
-
-	it('freezes fitted tables from structured discovery roots and handles odd wave halves', () => {
-		const collector = makeCollector();
-		const roots: DiscoveryRootRecord[] = [];
-		for (let ordinal = 0; ordinal < 33; ordinal++)
-			roots.push(discoveryRoot({ wave: 0, ordinal }));
-		for (let ordinal = 33; ordinal < 66; ordinal++)
-			roots.push(
-				discoveryRoot({
-					wave: 0,
-					ordinal,
-					observations: [{ quadrantId: 'q', rankingScalar: 1 }],
-					targetBranch: true,
-					target: 0,
-					face: 5,
-					bin: 7,
-					mixtureWeight: 1,
-				}),
-			);
-		const result = collector.addWave(roots);
-		expect(result.ok).toBe(true);
-		if (result.ok) {
-			expect(result.diagnostic.firstHalfCount).toBe(33);
-			expect(result.diagnostic.secondHalfCount).toBe(33);
-			expect(result.diagnostic.totalPositiveFirstHalf).toBe(0);
-			expect(result.diagnostic.flaggedQuadrants).toEqual([]);
-			expect(result.diagnostic.accumulatedRoots).toBe(33);
-			expect(result.diagnostic.accumulatedWeightSum).toBe(33);
-		}
-		const sealed = collector.seal();
-		expect(sealed.ok).toBe(true);
-		if (!sealed.ok) return;
-		const evidence = sealed.value.evidence[0]![5]!;
-		expect(evidence.weights[7]).toBe(33);
-		expect(evidence.rootSquaredSum).toBe(33);
-		const classified = classifyFaceBinTable(evidence.weights, evidence.rootSquaredSum);
-		expect(classified.ok).toBe(true);
-		if (classified.ok) {
-			expect(classified.value.regime).toBe('fitted');
-			expect(classified.value.ess).toBe(33);
-			const table = classified.value.table;
-			expect(table.cdf[8]! - table.cdf[7]!).toBeCloseTo(65 / 128, 14);
-			for (let bin = 0; bin < 64; bin++) {
-				if (bin === 7) continue;
-				expect(table.cdf[bin + 1]! - table.cdf[bin]!).toBeCloseTo(1 / 128, 14);
-			}
-		}
-		const frozen = receiverGuide(
-			[UNIT_BOX],
-			sealed.value.evidence,
-		);
-		expect(frozen.boxes[0]!.tables[5]!.mode).toBe('fitted');
-		expect(validateLaunchGuide(frozen)).toEqual([]);
-
-		const odd = makeCollector();
-		const oddResult = odd.addWave([
-			discoveryRoot({
-				wave: 0,
-				ordinal: 0,
-				observations: [{ quadrantId: 'qA', rankingScalar: 10 }],
-			}),
-			discoveryRoot({
-				wave: 0,
-				ordinal: 1,
-				observations: [{ quadrantId: 'qA', rankingScalar: 1 }],
-				targetBranch: true,
-				target: 0,
-				face: 5,
-				bin: 1,
-				mixtureWeight: 2,
-			}),
-			discoveryRoot({
-				wave: 0,
-				ordinal: 2,
-				observations: [{ quadrantId: 'qA', rankingScalar: 1 }],
-				targetBranch: true,
-				target: 0,
-				face: 5,
-				bin: 1,
-				mixtureWeight: 2,
-			}),
-		]);
-		expect(oddResult.ok).toBe(true);
-		if (oddResult.ok) {
-			expect(oddResult.diagnostic.firstHalfCount).toBe(1);
-			expect(oddResult.diagnostic.secondHalfCount).toBe(2);
-			expect(oddResult.diagnostic.flaggedQuadrants).toEqual(['qA']);
-			expect(oddResult.diagnostic.accumulatedRoots).toBe(2);
-			expect(oddResult.diagnostic.accumulatedWeightSum).toBe(16);
-		}
-		const oddEvidence = odd.getEvidence()[0]![5]!;
-		expect(oddEvidence.weights[1]).toBe(16);
-		expect(oddEvidence.rootSquaredSum).toBe(128);
-	});
-
-	it('orders boxes canonically, aligns evidence with sorted occurrences and rejects invalid inputs', () => {
-		const unsortedBoxes: LaunchBoxGeometry[] = [
-			{ targetId: 'b', occurrencePath: 'occ/b', min: [2, 0, 0], max: [3, 1, 1] },
-			{ targetId: 'a', occurrencePath: 'occ/a', min: [0, 0, 0], max: [1, 1, 1] },
-		];
-		const collector = makeCollector(unsortedBoxes);
-		expect(collector.boxes.map((entry) => entry.occurrencePath)).toEqual(['occ/a', 'occ/b']);
-		expect(collector.faceCounts).toEqual([6, 6]);
-		const roots: DiscoveryRootRecord[] = [];
-		for (let ordinal = 0; ordinal < 33; ordinal++) roots.push(discoveryRoot({ wave: 0, ordinal }));
-		for (let ordinal = 33; ordinal < 66; ordinal++) {
-			roots.push(
-				discoveryRoot({
-					wave: 0,
-					ordinal,
-					observations: [{ quadrantId: 'q', rankingScalar: 1 }],
-					targetBranch: true,
-					target: 1,
-					face: 5,
-					bin: 2,
-					mixtureWeight: 1,
-				}),
-			);
-		}
-		expect(collector.addWave(roots).ok).toBe(true);
-		const sealed = collector.seal();
-		expect(sealed.ok).toBe(true);
-		if (!sealed.ok) return;
-		const guide = receiverGuide(unsortedBoxes, sealed.value.evidence);
-		expect(guide.boxes.map((box) => box.occurrencePath)).toEqual(['occ/a', 'occ/b']);
-		expect(guide.boxes[0]!.tables[5]!.mode).toBe('uniform');
-		expect(guide.boxes[1]!.tables[5]!.mode).toBe('fitted');
-		const cdf = guide.boxes[1]!.tables[5]!.cdf;
-		expect(cdf[3]! - cdf[2]!).toBeCloseTo(65 / 128, 14);
-
-		const empty = createDiscoveryEvidenceCollector({ boxes: [] });
-		expect(empty.ok).toBe(false);
-		if (!empty.ok) expect(empty.issues[0]!.code).toBe('empty-discovery-targets');
-		const duplicate = createDiscoveryEvidenceCollector({
-			boxes: [
-				{ targetId: 'a', occurrencePath: 'occ/a', min: [0, 0, 0], max: [1, 1, 1] },
-				{ targetId: 'b', occurrencePath: 'occ/a', min: [0, 0, 0], max: [1, 1, 1] },
-			],
-		});
-		expect(duplicate.ok).toBe(false);
-		if (!duplicate.ok) expect(duplicate.issues[0]!.code).toBe('duplicate-occurrence-path');
-		const degenerate = createDiscoveryEvidenceCollector({
-			boxes: [{ targetId: 'line', occurrencePath: 'occ/line', min: [0, 0, 0], max: [1, 0, 0] }],
-		});
-		expect(degenerate.ok).toBe(false);
-	});
-});
-
 describe('WS6-correct launch guide · bounded work and cursors', () => {
 	it('accounts exact reservation bytes and refuses construction before allocating tables', () => {
 		expect(estimateLaunchGuideReservationBytes({ targets: 0 })).toEqual({
@@ -2369,70 +1645,6 @@ describe('WS6-correct launch guide · bounded work and cursors', () => {
 			sharedBoundsBytes: 104,
 			totalPayloadBytes: 12 * 65 * 8 + 104,
 		});
-	});
-
-	it('freezes fitted tables in 64-bin row slices and carries the partial CDF sum', () => {
-		const weights = new Array<number>(64).fill(0);
-		weights[0] = 8;
-		weights[9] = 2;
-		const fullResult = freezeFaceBinTable(weights, 100 / 32);
-		expect(fullResult.ok).toBe(true);
-		if (!fullResult.ok) return;
-		const fullTable = fullResult.value;
-		const init = createFaceTableFreezeCursor(weights, 100 / 32);
-		expect(init.ok).toBe(true);
-		if (!init.ok) return;
-		const cursor = init.cursor;
-		expect(cursor.totalBins).toBe(64);
-		expect(cursor.nextBin).toBe(0);
-		expect(cursor.partialSum).toBe(0);
-		const first = cursor.step(10);
-		expect(first.done).toBe(false);
-		if (!first.done) {
-			expect(first.nextBin).toBe(10);
-			expect(first.partialSum).toBe(fullTable.cdf[10]);
-		}
-		let nonDoneSteps = 1;
-		let step = cursor.step(10);
-		while (!step.done) {
-			nonDoneSteps++;
-			expect(step.nextBin).toBeGreaterThan(10);
-			step = cursor.step(10);
-		}
-		expect(nonDoneSteps).toBe(6);
-		expect(step.done).toBe(true);
-		if (step.done) {
-			expect(step.decision.regime).toBe('fitted');
-			expect(step.decision.table.cdf).toEqual(fullTable.cdf);
-			expect(step.decision.ess).toBeCloseTo(32, 12);
-		}
-		const again = cursor.step(10);
-		expect(again.done).toBe(true);
-		if (again.done) expect(again.decision.table.cdf).toEqual(fullTable.cdf);
-
-		const tiny = createFaceTableFreezeCursor(weights, 100 / 32);
-		expect(tiny.ok).toBe(true);
-		if (tiny.ok) {
-			const s1 = tiny.cursor.step(1);
-			expect(s1.done).toBe(false);
-			if (!s1.done) expect(s1.nextBin).toBe(1);
-			const rest = tiny.cursor.step(1000);
-			expect(rest.done).toBe(true);
-			if (rest.done) expect(rest.decision.table.cdf).toEqual(fullTable.cdf);
-		}
-		const uniformInit = createFaceTableFreezeCursor(new Array<number>(64).fill(0), 0);
-		expect(uniformInit.ok).toBe(true);
-		if (uniformInit.ok) {
-			expect(uniformInit.cursor.nextBin).toBe(64);
-			const uniformStep = uniformInit.cursor.step(1);
-			expect(uniformStep.done).toBe(true);
-			if (uniformStep.done) {
-				expect(uniformStep.decision.regime).toBe('uniform');
-				expect(uniformStep.decision.table.cdf).toEqual(uniformFaceBinTable().cdf);
-			}
-		}
-		const invalid = createFaceTableFreezeCursor([1, 2, 3], 1);
-		expect(invalid.ok).toBe(false);
 	});
 
 	it('scans mixture boxes with at most 32 boxes per step and matches one-shot parity', () => {
@@ -2623,55 +1835,8 @@ describe('WS6-correct launch guide · bounded work and cursors', () => {
 	});
 });
 
-describe('WS6-correct launch guide · unified freezer and score scaling', () => {
-	it('freezes geometry and receiver guides through one entry and exposes conditional p/q scaling', () => {
-		const geometry = freezeLaunchGuide({
-			mode: 'geometry',
-			targets: [UNIT_BOX],
-			supportKey: 'support/v1',
-			provenance: { kind: 'analytic-fixed' },
-		});
-		expect(geometry.ok).toBe(true);
-		if (geometry.ok) {
-			expect(geometry.value.mode).toBe('geometry');
-			expect(validateLaunchGuide(geometry.value)).toEqual([]);
-		}
-		const weights = new Array<number>(64).fill(0);
-		weights[0] = 8;
-		weights[9] = 2;
-		const evidence = evidenceForFaces([UNIT_BOX], [
-			{ faceSlot: 5, weights, rootSquaredSum: 100 / 32 },
-		]);
-		const receiver = freezeLaunchGuide({
-			mode: 'receiver',
-			targets: [UNIT_BOX],
-			supportKey: 'support/v1',
-			provenance: FROZEN_PROVENANCE,
-			fittedEvidence: evidence,
-		});
-		expect(receiver.ok).toBe(true);
-		if (receiver.ok) {
-			expect(receiver.value.mode).toBe('receiver');
-			expect(typeof receiver.value.pilotKey).toBe('string');
-			expect((receiver.value.pilotKey ?? '').length).toBeGreaterThan(0);
-			expect(receiver.value.boxes[0]!.tables[5]!.mode).toBe('fitted');
-			expect(validateLaunchGuide(receiver.value)).toEqual([]);
-			expect(validateLaunchGuideProvenance(receiver.value, DISJOINT_ESTIMATION)).toEqual([]);
-		}
-		const badMode = freezeLaunchGuide({
-			mode: 'other' as unknown as 'geometry',
-			targets: [UNIT_BOX],
-			supportKey: 'support/v1',
-			provenance: { kind: 'analytic-fixed' },
-		});
-		expect(badMode.ok).toBe(false);
-		const noEvidence = freezeLaunchGuide({
-			mode: 'receiver',
-			targets: [UNIT_BOX],
-			supportKey: 'support/v1',
-			provenance: FROZEN_PROVENANCE,
-		});
-		expect(noEvidence.ok).toBe(false);
+describe('WS6-correct launch guide · score scaling', () => {
+	it('scales by p/q and never divides by a zero mixture density', () => {
 		expect(guidedScoreScale({ basePdf: 1, mixturePdf: 2 })).toBe(0.5);
 		expect(guidedScoreScale({ basePdf: 0, mixturePdf: 2 })).toBe(0);
 		expect(Number.isNaN(guidedScoreScale({ basePdf: 1, mixturePdf: 0 }))).toBe(true);
