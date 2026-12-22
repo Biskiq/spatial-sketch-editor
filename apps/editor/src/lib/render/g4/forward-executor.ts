@@ -372,6 +372,43 @@ function aggregateRoots(roots: readonly ForwardRootTraceResult[]): {
 export function executeForwardRange(
 	request: ExecuteForwardRangeRequest,
 ): ExecuteForwardRangeResult {
+	const steps = forwardRangeSteps(request);
+	for (;;) {
+		const step = steps.next(true);
+		if (step.done) return step.value;
+	}
+}
+
+/** Roots traced between two cooperative checkpoints. */
+export const FORWARD_RANGE_MICRO_BATCH_ROOTS = 8;
+
+/**
+ * `executeForwardRange` with a pause point every `FORWARD_RANGE_MICRO_BATCH_ROOTS`
+ * roots and before the commit. A checkpoint resolving false cancels the range;
+ * nothing is committed and the reservation is retired.
+ */
+export async function executeForwardRangeCooperative(
+	request: ExecuteForwardRangeRequest,
+	checkpoint: () => Promise<boolean>,
+): Promise<ExecuteForwardRangeResult> {
+	const steps = forwardRangeSteps(request);
+	let proceed = true;
+	try {
+		for (;;) {
+			const step = steps.next(proceed);
+			if (step.done) return step.value;
+			proceed = await checkpoint();
+		}
+	} finally {
+		// A throwing checkpoint still retires the open reservation.
+		steps.return(undefined as never);
+	}
+}
+
+/** One implementation for both drivers; each yield receives whether to proceed. */
+function* forwardRangeSteps(
+	request: ExecuteForwardRangeRequest,
+): Generator<void, ExecuteForwardRangeResult, boolean> {
 	const {
 		transport,
 		ownership,
@@ -476,8 +513,10 @@ export function executeForwardRange(
 	let settled = false;
 	try {
 		const traced: ForwardRootTraceResult[] = [];
-		for (let i = 0; i < count; i += 1) {
-			if (request.shouldCancel?.(i)) {
+		for (let i = 0; i <= count; i += 1) {
+			const paused = i === count || (i > 0 && i % FORWARD_RANGE_MICRO_BATCH_ROOTS === 0);
+			const proceed = paused ? yield : true;
+			if (!proceed || (i < count && request.shouldCancel?.(i))) {
 				ownership.cancelReservation(reservation.handle);
 				settled = true;
 				const agg = aggregateRoots(traced);
@@ -489,7 +528,8 @@ export function executeForwardRange(
 					labels: agg.labels,
 				});
 			}
-			traced.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
+			if (i < count)
+				traced.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
 		}
 
 		const agg = aggregateRoots(traced);

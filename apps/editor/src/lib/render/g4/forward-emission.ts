@@ -759,18 +759,20 @@ export function sampleForwardEmissionWithGuide(
 				return radial <= radius + 1e-9 * Math.max(1, radius) ? planePdf : 0;
 			},
 		};
-	} else if (source.kind === 'point') {
-		const pointSource = source;
+	} else if (source.kind === 'point' || source.kind === 'rect' || source.kind === 'disc') {
+		// Area emitters keep their base surface point; only the direction is guided,
+		// against the emitter's cosine-hemisphere density.
+		const localSource = source;
 		guidedBase = {
 			kind: 'local',
 			sampleBase: baseSampleFor,
 			evaluateDirectionPdf(_origin, direction) {
-				return evaluateForwardDirectionPdf(pointSource, direction);
+				return evaluateForwardDirectionPdf(localSource, direction);
 			},
 		};
 	} else {
 		throw new Error(
-			'unsupported-launch-guide-source: Launch guides are defined for point, distant and sky sources.',
+			'unsupported-launch-guide-source: Launch guides are not defined for emissive mesh sources.',
 		);
 	}
 	const base = sampleForwardEmission(
@@ -811,6 +813,17 @@ export function sampleForwardEmissionWithGuide(
 			light.intensity[2] * factor,
 		];
 		scorePower = source.intensityPower !== null ? source.intensityPower * factor : null;
+	} else if (source.kind === 'rect' || source.kind === 'disc') {
+		// L · cos⁺(ω) / (p₀ · q(ω)): directions behind the emitter close at zero.
+		const cos = Math.max(0, dot3(guidedDirection, emitterNormal(source.emitter)));
+		const density = guided.pdfPosition * guided.pdfDirection;
+		const factor = density > 0 ? cos / density : 0;
+		scoreRgb = [
+			source.radiance[0] * factor,
+			source.radiance[1] * factor,
+			source.radiance[2] * factor,
+		];
+		scorePower = source.radiancePower !== null ? source.radiancePower * factor : null;
 	} else {
 		// Distant and sky target launches keep the base direction and radiance;
 		// only the aperture position density changes.

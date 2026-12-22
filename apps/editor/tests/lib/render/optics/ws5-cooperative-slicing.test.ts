@@ -30,6 +30,21 @@ import { produceCaustic } from '$lib/render/g4/caustic-producer';
 import { mirrorScene } from '../g4/stage-6a-fixtures';
 
 describe('WS5 cooperative slicing & parity', () => {
+	it('yieldCooperative never starves timers across a long chain of slices', async () => {
+		let ticks = 0;
+		const timer = setInterval(() => (ticks += 1), 1);
+		try {
+			for (let i = 0; i < 50; i++) {
+				const until = performance.now() + 1;
+				while (performance.now() < until);
+				await yieldCooperative();
+			}
+		} finally {
+			clearInterval(timer);
+		}
+		expect(ticks).toBeGreaterThan(5);
+	});
+
 	it('yieldCooperative uses MessageChannel fast path and resolves promptly', async () => {
 		expect(typeof MessageChannel).toBe('function');
 		const t0 = performance.now();

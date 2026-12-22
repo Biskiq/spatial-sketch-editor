@@ -25,11 +25,12 @@ import {
 } from './chart-geometry';
 import {
 	compareCodeUnits,
+	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
 	freezeContract,
 	type ValidationIssue,
 } from './contract';
-import { hashString128 } from './measure-stage';
+import { String128Hasher } from './measure-stage';
 import type { SurfaceSide } from './surface-address';
 
 export const WS6_SUPPORT_FOREST_VERSION = 'g4-ws6-support-forest/v1' as const;
@@ -492,6 +493,33 @@ function pointKey(point: Point2): string {
 	return encodeCanonicalTuple([point[0], point[1]]);
 }
 
+type ClippedTriangle = { readonly triangle: Triangle2; readonly sourceIndex: number };
+
+/**
+ * Two triangles that share an edge are clipped along it in opposite directions,
+ * so the cut points can differ in the last bits. Give each cut point one value;
+ * otherwise a connected tile falls apart into separate fragments.
+ */
+function weldClippedVertices(items: readonly ClippedTriangle[]): readonly ClippedTriangle[] {
+	if (items.length < 2) return items;
+	const known: Point2[] = [];
+	const weld = (point: Point2): Point2 => {
+		const tolerance = Math.max(
+			GEOM_EPS,
+			16 * Number.EPSILON * Math.max(Math.abs(point[0]), Math.abs(point[1])),
+		);
+		for (const other of known)
+			if (Math.abs(other[0] - point[0]) <= tolerance && Math.abs(other[1] - point[1]) <= tolerance)
+				return other;
+		known.push(point);
+		return point;
+	};
+	return items.map((item) => ({
+		...item,
+		triangle: [weld(item.triangle[0]), weld(item.triangle[1]), weld(item.triangle[2])],
+	}));
+}
+
 /**
  * Group clipped triangles into connected components by positive-length shared
  * edges. Triangles that only touch at a point stay separate fragments.
@@ -733,7 +761,7 @@ function draftFromClipped(
 	inheritedPieces: readonly SupportPieceRef[] = [],
 ): InternalFragmentDraft[] {
 	if (clipped.length === 0) return [];
-	const groups = groupTrianglesBySharedEdges(clipped);
+	const groups = groupTrianglesBySharedEdges(weldClippedVertices(clipped));
 	const totalArea = clipped.reduce((sum, item) => {
 		const tri = item.triangle;
 		return (
@@ -820,18 +848,49 @@ function contextManifestKey(context: SupportForestContext): string {
 	]);
 }
 
+/** Leaf ids hashed between two pause points; an id is about a kilobyte. */
+const PARTITION_HASH_BATCH = 64;
+
+/**
+ * Hash of the canonical tuple `['g4-ws6-partition/v1', manifestKey,
+ * splitSequence, leafFragmentIds]`, fed in batches: the leaf ids of a full
+ * receiver run to megabytes.
+ */
+function* partitionGenerationSteps(
+	manifestKey: string,
+	splitSequence: readonly SupportSplitRecord[],
+	leafFragmentIds: readonly string[],
+): Generator<void, string, void> {
+	const hasher = new String128Hasher();
+	// An empty id list closes with `]]` for itself and `]]` for the tuple.
+	const shell = encodeCanonicalTuple(['g4-ws6-partition/v1', manifestKey, splitSequence, []]);
+	hasher.update(shell.slice(0, -4));
+	for (let i = 0; i < leafFragmentIds.length; i += PARTITION_HASH_BATCH) {
+		const batch = leafFragmentIds
+			.slice(i, i + PARTITION_HASH_BATCH)
+			.map(encodeCanonicalStringElement)
+			.join(',');
+		hasher.update(i === 0 ? batch : `,${batch}`);
+		yield;
+	}
+	hasher.update(shell.slice(-4));
+	return hasher.digest();
+}
+
 function computePartitionGeneration(
 	manifestKey: string,
 	splitSequence: readonly SupportSplitRecord[],
 	leafFragmentIds: readonly string[],
 ): string {
-	const encoded = encodeCanonicalTuple([
-		'g4-ws6-partition/v1',
-		manifestKey,
-		splitSequence,
-		leafFragmentIds,
-	]);
-	return hashString128(encoded);
+	return drainSteps(partitionGenerationSteps(manifestKey, splitSequence, leafFragmentIds));
+}
+
+/** Run a paused build to completion without pausing. */
+export function drainSteps<T>(steps: Generator<void, T, void>): T {
+	for (;;) {
+		const step = steps.next();
+		if (step.done) return step.value;
+	}
 }
 
 function freezeForest(
@@ -840,6 +899,15 @@ function freezeForest(
 	splitSequence: readonly SupportSplitRecord[],
 	fragmentsInput: readonly SupportFragment[],
 ): SupportForest {
+	return drainSteps(freezeForestSteps(context, manifestKey, splitSequence, fragmentsInput));
+}
+
+function* freezeForestSteps(
+	context: SupportForestContext,
+	manifestKey: string,
+	splitSequence: readonly SupportSplitRecord[],
+	fragmentsInput: readonly SupportFragment[],
+): Generator<void, SupportForest, void> {
 	const fragments = [...fragmentsInput].sort((a, b) =>
 		compareCodeUnits(a.fragmentId, b.fragmentId),
 	);
@@ -849,32 +917,38 @@ function freezeForest(
 			.map((fragment) => fragment.fragmentId)
 			.sort(compareCodeUnits),
 	);
-	const partitionGeneration = computePartitionGeneration(
+	yield;
+	const partitionGeneration = yield* partitionGenerationSteps(
 		manifestKey,
 		splitSequence,
 		leafFragmentIds,
 	);
-	const withGeneration = fragments.map((fragment) =>
-		freezeContract({
+	const withGeneration: SupportFragment[] = [];
+	for (const fragment of fragments) {
+		const stamped = {
 			...fragment,
 			partitionGeneration,
-			childIds: fragment.childIds,
 			isLeaf: fragment.childIds.length === 0,
-		}),
-	);
-	return freezeContract({
+		};
+		// Built fragments are frozen copies already, so their nested geometry is shared.
+		withGeneration.push(
+			Object.isFrozen(fragment) ? Object.freeze(stamped) : freezeContract(stamped),
+		);
+		yield;
+	}
+	return Object.freeze({
 		contract: WS6_SUPPORT_FOREST_VERSION,
-		context: {
+		context: freezeContract({
 			...context,
 			maxDepth: context.maxDepth ?? WS6_MAX_SUPPORT_DEPTH,
 			frame: { ...context.frame, chartOrigin: context.frame.chartOrigin ?? [0, 0] },
-		},
+		}),
 		basePitchM: context.basePitchM,
 		maxDepth: context.maxDepth ?? WS6_MAX_SUPPORT_DEPTH,
 		manifestKey,
 		partitionGeneration,
-		splitSequence,
-		fragments: withGeneration,
+		splitSequence: freezeContract(splitSequence),
+		fragments: Object.freeze(withGeneration),
 		leafFragmentIds,
 	});
 }
@@ -888,6 +962,14 @@ export function createSupportForest(
 	contextInput: SupportForestContext,
 	facesInput: readonly SupportFaceInput[],
 ): SupportForestBuildResult {
+	return drainSteps(createSupportForestSteps(contextInput, facesInput));
+}
+
+/** `createSupportForest` with a pause point after every face, tile and fragment batch. */
+export function* createSupportForestSteps(
+	contextInput: SupportForestContext,
+	facesInput: readonly SupportFaceInput[],
+): Generator<void, SupportForestBuildResult, void> {
 	const context: SupportForestContext = {
 		...contextInput,
 		maxDepth: contextInput.maxDepth ?? WS6_MAX_SUPPORT_DEPTH,
@@ -1092,6 +1174,7 @@ export function createSupportForest(
 				};
 				existing.drafts.push(...drafts);
 				tiles.set(key, existing);
+				yield;
 			}
 		}
 	}
@@ -1106,8 +1189,6 @@ export function createSupportForest(
 		(a, b) => a.address.j - b.address.j || a.address.i - b.address.i,
 	);
 	const fragments: SupportFragment[] = [];
-	const splitSequence: SupportSplitRecord[] = [];
-	let ordinal = 0;
 	for (const tile of orderedAddresses) {
 		const keyResult = tileKeyFor(context, tile.address);
 		if (!keyResult.ok) return keyResult;
@@ -1122,34 +1203,13 @@ export function createSupportForest(
 		});
 		for (let suffix = 0; suffix < drafts.length; suffix++) {
 			const draft = drafts[suffix]!;
-			const fragment = buildFragmentFromDraft(context, '', draft, suffix, keyResult.tileKey);
-			fragments.push(fragment);
-			ordinal += 1;
+			fragments.push(buildFragmentFromDraft(context, '', draft, suffix, keyResult.tileKey));
 		}
-		const leafIds = fragments
-			.filter((fragment) => fragment.i === tile.address.i && fragment.j === tile.address.j)
-			.map((fragment) => fragment.fragmentId);
-		const tileLeafIds = fragments
-			.filter((fragment) => fragment.tileKey === keyResult.tileKey)
-			.map((fragment) => fragment.fragmentId);
-		if (tileLeafIds.length > 0)
-			splitSequence.push({
-				level: 0,
-				i: tile.address.i,
-				j: tile.address.j,
-				fragmentIds: Object.freeze(tileLeafIds.sort(compareCodeUnits)),
-			});
+		yield;
 	}
-	void ordinal;
-	// Rebuild with final partition generation so every fragment carries it.
-	const manifestKey = contextManifestKey(context);
-	const provisional = freezeForest(context, manifestKey, [], fragments);
-	const refreshed = provisional.fragments.map((fragment) =>
-		freezeContract({ ...fragment, partitionGeneration: provisional.partitionGeneration }),
-	);
 	return {
 		ok: true,
-		forest: freezeForest(context, manifestKey, provisional.splitSequence, refreshed),
+		forest: yield* freezeForestSteps(context, contextManifestKey(context), [], fragments),
 	};
 }
 

@@ -16,7 +16,9 @@ import {
 	proveReceiverGeometryReuse,
 	receiverGeometryKey,
 } from './lifecycle-dependencies';
+import type { LaunchGuide } from './launch-guide';
 import type { buildV1ReceiverGeometry } from './receiver-v1-geometry';
+import type { SamplingPlan } from './sampling-plan';
 
 export type BuiltReceiverGeometry = Extract<
 	ReturnType<typeof buildV1ReceiverGeometry>,
@@ -50,6 +52,14 @@ export type ReceiverAdaptiveHistory = {
 	readonly weakBits: Readonly<Record<string, number>>;
 };
 
+/** Frozen receiver-fitted guides of one design attempt with their discovery plans. */
+export type ReceiverFittedGuides = {
+	readonly key: string;
+	readonly guides: ReadonlyMap<string, LaunchGuide>;
+	readonly pilotPlans: readonly SamplingPlan[];
+	readonly bytes: number;
+};
+
 type CacheEntry = {
 	readonly key: string;
 	readonly dependencies: ReceiverGeometryDependencies;
@@ -62,6 +72,8 @@ type CacheEntry = {
 	readonly cacheId: string;
 	pinned: boolean;
 	adaptiveHistory: ReceiverAdaptiveHistory | null;
+	fittedGuides: ReceiverFittedGuides | null;
+	guideLease: CapacityLease | null;
 };
 
 type CacheState = {
@@ -133,8 +145,15 @@ function stateOf(scene: OpticalScene): CacheState {
 	return state;
 }
 
+function dropFittedGuides(entry: CacheEntry): void {
+	if (entry.guideLease && !entry.guideLease.released()) entry.guideLease.release();
+	entry.guideLease = null;
+	entry.fittedGuides = null;
+}
+
 function unregisterEntry(entry: CacheEntry | null): void {
 	if (!entry) return;
+	dropFittedGuides(entry);
 	entry.capacity?.unregisterCache(entry.cacheId);
 	if (entry.lease && !entry.lease.released()) {
 		entry.lease.release();
@@ -226,6 +245,8 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				cacheId,
 				pinned: false,
 				adaptiveHistory: null,
+				fittedGuides: null,
+				guideLease: null,
 			};
 			state.entry = entry;
 			if (capacity) {
@@ -236,6 +257,7 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 					recomputeCostMs: options.buildCostMs ?? 100,
 					isPinned: () => entry.pinned,
 					evict: () => {
+						dropFittedGuides(entry);
 						if (entry.lease && !entry.lease.released()) {
 							entry.lease.release();
 						}
@@ -271,6 +293,26 @@ export function receiverGeometryCache(scene: OpticalScene, capacity?: OpticalCap
 				splitRounds: history.splitRounds.map((round) => Object.freeze([...round])),
 				weakBits: { ...history.weakBits },
 			};
+		},
+		getFittedGuides(key: string): ReceiverFittedGuides | null {
+			const guides = state.entry?.fittedGuides;
+			return guides?.key === key ? guides : null;
+		},
+		/** Retain one attempt's guides; skipped when the shared pool cannot charge them. */
+		setFittedGuides(guides: ReceiverFittedGuides): void {
+			const entry = state.entry;
+			if (!entry) return;
+			dropFittedGuides(entry);
+			const pool = capacity ?? entry.capacity;
+			if (pool) {
+				entry.guideLease = pool.reserve(
+					'g4-launch-guides',
+					{ gpu: 0, cpu: guides.bytes },
+					'reproducible-cache',
+				);
+				if (!entry.guideLease) return;
+			}
+			entry.fittedGuides = guides;
 		},
 		/** Pin the currently retained entry while a producer holds a reference. */
 		pin(pinned: boolean): void {

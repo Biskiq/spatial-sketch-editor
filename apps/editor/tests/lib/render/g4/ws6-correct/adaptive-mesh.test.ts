@@ -6,7 +6,6 @@ import {
 	orderWs6CostRankedSplits,
 	replayWs6PartitionRefinement,
 	selectWs6AdaptivePartition,
-	summarizeWs6ValidationBlockVariance,
 	summarizeWs6ValidationRegionVariance,
 	type Ws6ReceiverObservation,
 } from '$lib/render/g4/ws6-adaptive-mesh';
@@ -458,13 +457,13 @@ describe('WS6 adaptive transport mesh selection', () => {
 				baseCellSizeM: 1,
 				splitRounds: selected.splitRounds,
 				partitionGeneration: selected.mesh.partitionGeneration,
-				discoveryAttempt: 1,
 			},
+			launchProposal: { mode: 'fitted', discoveryAttempt: 1 },
 		});
 		expect(retriedPlan.ok).toBe(true);
 		if (retriedPlan.ok) {
 			expect(retriedPlan.plan.planKey).not.toBe(plan.plan.planKey);
-			expect(retriedPlan.plan.partitionRefinement?.discoveryAttempt).toBe(1);
+			expect(retriedPlan.plan.launchProposal).toEqual({ mode: 'fitted', discoveryAttempt: 1 });
 		}
 		const invalidAttempt = createWs6ProductionPlan({
 			sources: [{ sourceId: 'sun', targetRoots: 32768, exponent: 0 }],
@@ -472,11 +471,11 @@ describe('WS6 adaptive transport mesh selection', () => {
 				baseCellSizeM: 1,
 				splitRounds: selected.splitRounds,
 				partitionGeneration: selected.mesh.partitionGeneration,
-				discoveryAttempt: 2,
 			},
+			launchProposal: { mode: 'fitted', discoveryAttempt: 2 as 1 },
 		});
 		expect(invalidAttempt.ok).toBe(false);
-		if (!invalidAttempt.ok) expect(invalidAttempt.reason).toBe('invalid-partition-discovery-attempt');
+		if (!invalidAttempt.ok) expect(invalidAttempt.reason).toBe('invalid-launch-proposal');
 	});
 
 	it('evaluates an independent validation block for retry, clear and limited outcomes', () => {
@@ -583,35 +582,6 @@ describe('WS6 adaptive transport mesh selection', () => {
 			expect(unprovedCaster.deficiencies).toContain('unproved-caster:sun:a:mirror');
 			expect(unprovedCaster.deficiencies).not.toContain('unproved-caster:sun:b:mirror');
 		}
-		const validationVariance = summarizeWs6ValidationBlockVariance([
-			{
-				sourceId: 'sun',
-				roots: 4,
-				a: [
-					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 1, rootId: 'r1' },
-					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 1, rootId: 'r1' },
-					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 2, rootId: 'r2' },
-				],
-				b: [
-					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 2, rootId: 'r3' },
-					{ cellId: 'base', pointChart: [0.25, 0.25], weight: 2, lumaWeight: 2, rootId: 'r4' },
-				],
-			},
-		]);
-		expect(validationVariance.ok).toBe(true);
-		if (validationVariance.ok) {
-			const summary = validationVariance.bySource.sun!;
-			expect(summary.roots).toBe(8);
-			expect(summary.observedRoots).toBe(4);
-			expect(summary.mean).toBeCloseTo(1, 12);
-			expect(summary.variance).toBeCloseTo(8 / 7, 12);
-			expect(summary.allZero).toBe(false);
-		}
-		expect(
-			summarizeWs6ValidationBlockVariance([
-				{ sourceId: 'sun', roots: 0, a: [], b: [] },
-			]).ok,
-		).toBe(false);
 		const regionStreams = [
 			{
 				sourceId: 'sun',
@@ -660,9 +630,13 @@ describe('WS6 adaptive transport mesh selection', () => {
 				(region) => region.regionId === 'base-tile:base',
 			);
 			expect(baseRegion?.bySource.sun?.observedRoots).toBe(5);
-			expect(regionVariance.leafVariancesBySource.sun?.base).toBeCloseTo(
-				baseRegion?.bySource.sun?.variance ?? -1,
-				12,
+			// Per-root sums 2, 2, 4, 2, 2 over 16 launched roots, zeros included.
+			const summary = baseRegion?.bySource.sun;
+			expect(summary?.roots).toBe(16);
+			expect(summary?.mean).toBeCloseTo(12 / 16, 12);
+			expect(summary?.variance).toBeCloseTo((32 - 144 / 16) / 15, 12);
+			expect(regionVariance.leafChannelsBySource.sun?.base?.[0]).toEqual(
+				baseRegion?.channelsBySource.sun?.[0],
 			);
 		}
 		expect(
@@ -847,19 +821,21 @@ describe('WS6 adaptive transport mesh selection', () => {
 			});
 			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 			expect(outcome.report.labels).toContain('ws6-adaptive-replayed');
-			expect(outcome.report.labels).toContain('ws6-pilot-independent');
+			// A geometry plan replays without tracing any pilot.
+			expect(outcome.report.labels).not.toContain('ws6-pilot-independent');
+			expect(outcome.report.labels).not.toContain('ws6-launch-guide-receiver');
 			expect(outcome.report.lifecycle.receiverGeometryKey).toContain(
 				'g4-ws6-adaptive-geometry/v1',
 			);
 		} finally {
 			opened.continuation.release('done');
 		}
-		// Retried designs bind discoveryAttempt=1 in the plan and replay the
-		// attempt-scoped discovery guide with the exact split rounds.
+		// Discovery cannot fit a guide in this scene, so a plan claiming one names
+		// a proposal that would not be the one sampled.
 		const retriedPlan = {
 			...plan,
 			planKey: 'adaptive-replay-plan-a1',
-			partitionRefinement: { ...refinement, discoveryAttempt: 1 },
+			launchProposal: { mode: 'fitted', discoveryAttempt: 1 },
 		} as Ws6ProductionPlan;
 		const reopened = await openCausticContinuation({
 			scene: fixture.world.scene,
@@ -880,17 +856,8 @@ describe('WS6 adaptive transport mesh selection', () => {
 			epochKey: `${fixture.epoch().project}:${fixture.epoch().source}:${fixture.epoch().assets}:${fixture.epoch().acceptance}`,
 			captureKey: 'c-adaptive-replay-a1',
 		});
-		if (!reopened.ok) throw new Error(JSON.stringify(reopened.outcome));
-		try {
-			const outcome = await reopened.continuation.runStep({
-				step: 0,
-				ranges: retriedPlan.milestones[0]!.ranges,
-				finalSeal: true,
-			});
-			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
-			expect(outcome.report.labels).toContain('ws6-adaptive-replayed');
-		} finally {
-			reopened.continuation.release('done');
-		}
+		expect(reopened.ok).toBe(false);
+		if (reopened.ok) return;
+		expect(reopened.outcome).toMatchObject({ reason: 'ws6-continuation-guide-mismatch' });
 	}, 120_000);
 });

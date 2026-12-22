@@ -140,8 +140,9 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expect(reconstruction.massDrift).toBeLessThanOrEqual(1e-8);
 		expect(reconstruction.maxRelativeResidualInf).toBeLessThanOrEqual(1e-8);
 		expect(reconstruction.patchRelativeL1).toBeUndefined();
-		expect(outcome.report.allocation?.status).toBe('allocated');
-		expect(outcome.report.labels).toContain('ws6-allocation');
+		// 8 × 512 is first light: published before any pilot or allocation.
+		expect(outcome.report.allocation).toBeNull();
+		expect(outcome.report.labels).toContain('ws6-first-light');
 		expect(outcome.report.labels).toContain('ws6-launch-guide');
 		expect(outcome.report.guideKey).toBeTruthy();
 		const memory = outcome.report.memory!;

@@ -14,7 +14,6 @@ import {
 	encodeCanonicalElement,
 	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
-	joinCanonicalTuple,
 	freezeContract,
 	issue,
 	isNonEmptyString,
@@ -114,12 +113,11 @@ export type ClosedRootRecord = {
 	readonly canonicalDigest: string;
 };
 
-/** Compact 128-bit digest of the canonical root tuple; retained per committed root. */
-function compactCanonicalDigest(canonical: string): string {
-	let a = 0x811c9dc5;
-	let b = 0x9e3779b9;
-	let c = 0x85ebca6b;
-	let d = 0xc2b2ae35;
+type DigestState = readonly [number, number, number, number];
+const DIGEST_SEED: DigestState = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+
+function feedDigest(state: DigestState, canonical: string): DigestState {
+	let [a, b, c, d] = state;
 	for (let i = 0; i < canonical.length; i++) {
 		const code = canonical.charCodeAt(i);
 		a = Math.imul(a ^ code, 0x01000193);
@@ -127,7 +125,32 @@ function compactCanonicalDigest(canonical: string): string {
 		c = Math.imul(c ^ code, 0xc2b2ae35) ^ (a >>> 13);
 		d = Math.imul(d ^ code, 0x27d4eb2f) ^ (b >>> 15);
 	}
-	return `g4-closed-root-digest/v1:${[a, b, c, d]
+	return [a, b, c, d];
+}
+
+/** Digest states after the plan-constant prefix; one or two proposals per live plan. */
+const DIGEST_PREFIX_STATES = new Map<string, DigestState>();
+const DIGEST_PREFIX_LIMIT = 16;
+
+/**
+ * Compact 128-bit digest of the canonical root tuple; retained per committed
+ * root. The plan key and proposal embed whole scene recipes (tens of KiB), so
+ * they lead the tuple and their digest state is computed once per plan.
+ */
+function compactRootTupleDigest(
+	planKey: string,
+	proposalId: string,
+	rootElements: readonly string[],
+): string {
+	const prefix = `["arr",[${encodeCanonicalStringElement('g4-closed-root-digest/v2')},${encodeCanonicalStringElement(planKey)},${encodeCanonicalStringElement(proposalId)}`;
+	let state = DIGEST_PREFIX_STATES.get(prefix);
+	if (!state) {
+		state = feedDigest(DIGEST_SEED, prefix);
+		if (DIGEST_PREFIX_STATES.size >= DIGEST_PREFIX_LIMIT)
+			DIGEST_PREFIX_STATES.delete(DIGEST_PREFIX_STATES.keys().next().value as string);
+		DIGEST_PREFIX_STATES.set(prefix, state);
+	}
+	return `g4-closed-root-digest/v2:${feedDigest(state, `,${rootElements.join(',')}]]`)
 		.map((value) => (value >>> 0).toString(16).padStart(8, '0'))
 		.join('')}`;
 }
@@ -575,11 +598,8 @@ export function admitClosedRootHistory(
 	// Canonical tuple is hashed to a compact 128-bit digest: intervals retain one
 	// digest per committed root, so storing the full tuple would grow retained
 	// memory with every root's complete event payload (~16-100 KiB per root).
-	const canonicalTuple = joinCanonicalTuple([
-		encodeCanonicalElement('g4-closed-root-digest/v1'),
+	const canonicalDigest = compactRootTupleDigest(plan.planKey, raw.proposalId as string, [
 		encodeCanonicalElement(resolvedDraw.launchKey),
-		encodeCanonicalStringElement(plan.planKey),
-		encodeCanonicalElement(raw.proposalId),
 		encodeCanonicalElement(
 			bound.deposits.map((d) => [
 				d.eventId,
@@ -592,7 +612,6 @@ export function admitClosedRootHistory(
 		),
 		encodeCanonicalElement(rawSinks.map((s) => [s.eventId, s.historyId, s.payload])),
 	]);
-	const canonicalDigest = compactCanonicalDigest(canonicalTuple);
 	const record = freezeContract<ClosedRootRecord>({
 		contract: 'g4-closed-root/v1',
 		launchKey: resolvedDraw.launchKey,

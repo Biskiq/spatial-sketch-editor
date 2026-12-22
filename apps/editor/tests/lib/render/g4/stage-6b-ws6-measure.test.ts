@@ -353,8 +353,11 @@ describe('WS6-measure end-to-end fast suite parity', () => {
 		const report = await runWs6MeasureSuite({ fast: true });
 		expect(report.contract).toBe('g4-stage-6b-ws6-measure/1');
 		expect(report.calibration.parityWithProduceCausticMaxAbsDiff).toBeLessThan(1e-12);
-		expect(report.calibration.b16CorrelationFactor.footprintTrueToNaiveSeRatio).toBeGreaterThan(1.0);
-		expect(report.calibration.b16CorrelationFactor.footprintTrueToNaiveSeRatio).toBeLessThan(4.0);
+		// The guided launch lands most roots of a fixed-size block in the footprint, so
+		// a root gained by one cell is lost by another: the independent-cell formula
+		// overstates the footprint SE instead of understating it.
+		expect(report.calibration.b16CorrelationFactor.footprintTrueToNaiveSeRatio).toBeGreaterThan(0.3);
+		expect(report.calibration.b16CorrelationFactor.footprintTrueToNaiveSeRatio).toBeLessThan(1.0);
 		// True replicate-level footprint SE must match the store's domain-integral SE closely
 		expect(report.calibration.strata.footprintFluxReplicateFunctional.rmsReportedSe).toBeCloseTo(
 			report.calibration.strata.footprintFluxStoreSe.rmsReportedSe,

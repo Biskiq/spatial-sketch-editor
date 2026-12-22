@@ -329,13 +329,9 @@ export function deriveForwardProducerRecipe(input: {
 				'unregistered-launch-guide: Derive requires a guide created by the launch-guide builder.',
 			);
 		}
-		if (
-			input.source.kind !== 'point' &&
-			input.source.kind !== 'distant' &&
-			input.source.kind !== 'sky'
-		) {
+		if (input.source.kind === 'emissive-mesh') {
 			throw new Error(
-				'unsupported-launch-guide-source: Launch guides are defined for point, distant and sky sources.',
+				'unsupported-launch-guide-source: Launch guides are not defined for emissive mesh sources.',
 			);
 		}
 	}

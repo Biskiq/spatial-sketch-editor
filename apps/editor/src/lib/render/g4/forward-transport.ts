@@ -206,10 +206,10 @@ export function validateForwardProducerBinding(
 			return fail('nested-launch-guides', 'A root has one launch mixture; guides cannot nest.');
 		if (!isRegisteredLaunchGuide(ctx.launchGuide))
 			return fail('unregistered-launch-guide', 'Launch guide is not registered.');
-		if (source.kind !== 'point' && source.kind !== 'distant' && source.kind !== 'sky')
+		if (source.kind === 'emissive-mesh')
 			return fail(
 				'unsupported-launch-guide-source',
-				'Launch guides are defined for point, distant and sky sources.',
+				'Launch guides are not defined for emissive mesh sources.',
 			);
 		const guideIssues = validateLaunchGuideAgainstEstimation(ctx.launchGuide, {
 			measurementEpoch: spec.measurementEpoch,
@@ -703,11 +703,10 @@ export function traceForwardRoot(
 		sink: ws.sinks,
 	};
 
-	const traced = finalizeForwardRoot(ws, rawHistory);
-	const withTrace = emission.launchTrace
-		? freezeContract({ ...traced, launchTrace: emission.launchTrace })
-		: traced;
-	return ws.firstCasterOccurrencePath
-		? freezeContract({ ...withTrace, firstCasterOccurrencePath: ws.firstCasterOccurrencePath })
-		: withTrace;
+	return finalizeForwardRoot(ws, rawHistory, {
+		...(emission.launchTrace ? { launchTrace: freezeContract(emission.launchTrace) } : {}),
+		...(ws.firstCasterOccurrencePath
+			? { firstCasterOccurrencePath: ws.firstCasterOccurrencePath }
+			: {}),
+	});
 }

@@ -901,7 +901,14 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 			const stats = state.controller.stats();
 			expect(stats.lastStatus).toBe('published');
 			expect(stats.ws6Milestones).toBe(2);
-			expect(stats.ws6Progress?.state).toBe('settled');
+			// Unguided sun roots can bounce off the rough floor into the mirror. One such
+			// root exceeds 1% of a replicate, so the mirror is sparse and needs 2^21 roots.
+			// The harness caps the plan at 65,536, so it must finish limited, not settled.
+			expect(stats.ws6Progress?.state).toBe('limited');
+			expect(stats.ws6Progress?.reason).toEqual(['missing-sampled-strata']);
+			expect(stats.lastReport?.allocation?.sources[0]?.unresolvedFlags).toContain(
+				'sparse-caster-support',
+			);
 			expect(stats.lastReport?.roots).toBe(65_536);
 			// Real first light, allocation preflight and both milestones ran on the
 			// resident scene host with one producer resident at a time.
@@ -1001,7 +1008,8 @@ describe('WS6 scene-host continuation recipe (real producer)', () => {
 				expect(allocated.reply.contract).toBe(WS6_ALLOCATION_REPLY_CONTRACT);
 				expect(allocated.reply.plan.replicateCount).toBe(8);
 				expect(allocated.reply.allocation.status).toBe('allocated');
-				expect(allocated.reply.allocation.pilotReplicates).toBe(1);
+				expect(allocated.reply.allocation.pilotReplicates).toBe(8);
+				expect(allocated.reply.allocation.pilotRootsPerReplicate).toBeGreaterThanOrEqual(4096);
 				expect(allocated.reply.allocation.planKey).toBe(allocated.reply.plan.planKey);
 				expect(allocated.reply.labels).toContain('ws6-allocation');
 			}

@@ -626,46 +626,67 @@ function fmix32(h: number): number {
  * resistant against an adversary and must not be used for authentication.
  */
 export function hashString128(text: string): string {
-	let h1 = 0x811c9dc5;
-	let h2 = 0x9e3779b1;
-	let h3 = 0x85ebca77;
-	let h4 = 0xc2b2ae3d;
-	for (let i = 0; i < text.length; i++) {
-		const c = text.charCodeAt(i);
-		h1 ^= Math.imul(ROTL(Math.imul(c, 0x239b961b), 15), 0xab0e9789);
-		h1 = (Math.imul(ROTL(h1, 19), 5) + 0x561ccd1b) | 0;
-		h2 ^= Math.imul(ROTL(Math.imul(c, 0xab0e9789), 16), 0x38b34ae5);
-		h2 = (Math.imul(ROTL(h2, 17), 5) + 0x0bcaa747) | 0;
-		h3 ^= Math.imul(ROTL(Math.imul(c, 0x38b34ae5), 17), 0xa1e38b93);
-		h3 = (Math.imul(ROTL(h3, 15), 5) + 0x96cd1c35) | 0;
-		h4 ^= Math.imul(ROTL(Math.imul(c, 0xa1e38b93), 18), 0x239b961b);
-		h4 = (Math.imul(ROTL(h4, 13), 5) + 0x32ac3b17) | 0;
+	const hasher = new String128Hasher();
+	hasher.update(text);
+	return hasher.digest();
+}
+
+/** Incremental `hashString128`: any split of a text gives that text's hash. */
+export class String128Hasher {
+	private h1 = 0x811c9dc5 | 0;
+	private h2 = 0x9e3779b1 | 0;
+	private h3 = 0x85ebca77 | 0;
+	private h4 = 0xc2b2ae3d | 0;
+	private length = 0;
+
+	update(text: string): void {
+		let { h1, h2, h3, h4 } = this;
+		for (let i = 0; i < text.length; i++) {
+			const c = text.charCodeAt(i);
+			h1 ^= Math.imul(ROTL(Math.imul(c, 0x239b961b), 15), 0xab0e9789);
+			h1 = (Math.imul(ROTL(h1, 19), 5) + 0x561ccd1b) | 0;
+			h2 ^= Math.imul(ROTL(Math.imul(c, 0xab0e9789), 16), 0x38b34ae5);
+			h2 = (Math.imul(ROTL(h2, 17), 5) + 0x0bcaa747) | 0;
+			h3 ^= Math.imul(ROTL(Math.imul(c, 0x38b34ae5), 17), 0xa1e38b93);
+			h3 = (Math.imul(ROTL(h3, 15), 5) + 0x96cd1c35) | 0;
+			h4 ^= Math.imul(ROTL(Math.imul(c, 0xa1e38b93), 18), 0x239b961b);
+			h4 = (Math.imul(ROTL(h4, 13), 5) + 0x32ac3b17) | 0;
+		}
+		this.h1 = h1;
+		this.h2 = h2;
+		this.h3 = h3;
+		this.h4 = h4;
+		this.length += text.length;
 	}
-	const n = text.length | 0;
-	h1 ^= n;
-	h2 ^= n;
-	h3 ^= n;
-	h4 ^= n;
-	h1 = (h1 + h2 + h3 + h4) | 0;
-	h2 = (h2 + h1) | 0;
-	h3 = (h3 + h1) | 0;
-	h4 = (h4 + h1) | 0;
-	h1 = fmix32(h1);
-	h2 = fmix32(h2);
-	h3 = fmix32(h3);
-	h4 = fmix32(h4);
-	h1 = (h1 + h2 + h3 + h4) | 0;
-	h2 = (h2 + h1) | 0;
-	h3 = (h3 + h1) | 0;
-	h4 = (h4 + h1) | 0;
-	return (
-		text.length.toString(36) +
-		':' +
-		(h1 >>> 0).toString(16).padStart(8, '0') +
-		(h2 >>> 0).toString(16).padStart(8, '0') +
-		(h3 >>> 0).toString(16).padStart(8, '0') +
-		(h4 >>> 0).toString(16).padStart(8, '0')
-	);
+
+	digest(): string {
+		let { h1, h2, h3, h4 } = this;
+		const n = this.length | 0;
+		h1 ^= n;
+		h2 ^= n;
+		h3 ^= n;
+		h4 ^= n;
+		h1 = (h1 + h2 + h3 + h4) | 0;
+		h2 = (h2 + h1) | 0;
+		h3 = (h3 + h1) | 0;
+		h4 = (h4 + h1) | 0;
+		h1 = fmix32(h1);
+		h2 = fmix32(h2);
+		h3 = fmix32(h3);
+		h4 = fmix32(h4);
+		h1 = (h1 + h2 + h3 + h4) | 0;
+		h2 = (h2 + h1) | 0;
+		h3 = (h3 + h1) | 0;
+		h4 = (h4 + h1) | 0;
+		return (
+			this.length.toString(36) +
+			':' +
+			(h1 >>> 0).toString(16).padStart(8, '0') +
+			(h2 >>> 0).toString(16).padStart(8, '0') +
+			(h3 >>> 0).toString(16).padStart(8, '0') +
+			(h4 >>> 0).toString(16).padStart(8, '0')
+		);
+	}
 }
 
 /** Plan-key encoding and fingerprint, computed once per distinct plan key. */

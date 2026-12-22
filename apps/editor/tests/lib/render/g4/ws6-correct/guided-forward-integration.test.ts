@@ -249,6 +249,68 @@ describe('WS6-correct guided forward emission integration', () => {
 		expect(wouldDiffer).toBeGreaterThan(0);
 	});
 
+	it.each([
+		{ kind: 'rect', center: [0, 2, 0], u: [0.5, 0, 0], v: [0, 0, 0.5] },
+		{ kind: 'disc', center: [0, 2, 0], normal: [0, -1, 0], radius: 0.4 },
+	] as const)('guides $kind area launches without biasing emitted power', (emitter) => {
+		const source = admittedOne({
+			kind: emitter.kind,
+			sourceId: 'area-guided',
+			emitter,
+			radiance: [10, 10, 10],
+		} as unknown as ForwardSourceCandidate);
+		const box: LaunchBoxGeometry = {
+			targetId: 'caster-area',
+			occurrencePath: 'scene/caster-area',
+			min: [-0.4, -0.5, -0.4],
+			max: [0.4, 0.3, 0.4],
+		};
+		const guide = guideFrom([box]);
+		const crosses = (o: readonly number[], w: readonly number[]) => {
+			let near = 0;
+			let far = Infinity;
+			for (let axis = 0; axis < 3; axis++) {
+				const a = (box.min[axis]! - o[axis]!) / w[axis]!;
+				const b = (box.max[axis]! - o[axis]!) / w[axis]!;
+				near = Math.max(near, Math.min(a, b));
+				far = Math.min(far, Math.max(a, b));
+			}
+			return near <= far;
+		};
+		const moments = (guided: boolean, seed: number) => {
+			const random = rng(seed);
+			const n = 40_000;
+			// Whole emitted power and the power aimed at the caster box.
+			const sum = [0, 0];
+			const squares = [0, 0];
+			for (let i = 0; i < n; i++) {
+				const u = uniformsFrom(random);
+				const launch = guided
+					? sampleForwardEmissionWithGuide(source, APERTURE, u, guide)
+					: sampleForwardEmission(source, APERTURE, u.pos1, u.pos2, u.dir1, u.dir2, u.choice);
+				expect(launch.direction[1]).toBeLessThanOrEqual(0);
+				const score = launch.scoreRgb[0];
+				const values = [score, crosses(launch.origin, launch.direction) ? score : 0];
+				values.forEach((value, k) => {
+					sum[k]! += value;
+					squares[k]! += value * value;
+				});
+			}
+			return sum.map((total, k) => {
+				const mean = total / n;
+				return { mean, variance: (squares[k]! / n - mean * mean) / n };
+			});
+		};
+		const guided = moments(true, 0x51ce0a01);
+		const plain = moments(false, 0x51ce0a02);
+		for (const k of [0, 1])
+			expect(Math.abs(guided[k]!.mean - plain[k]!.mean)).toBeLessThanOrEqual(
+				4 * Math.sqrt(guided[k]!.variance + plain[k]!.variance) + 1e-9 * plain[k]!.mean,
+			);
+		// The caster-bound power is what the guide exists to sharpen.
+		expect(guided[1]!.variance).toBeLessThan(plain[1]!.variance);
+	});
+
 	it('derives guide-bound proposal and sampling keys without changing the physical key', () => {
 		const source = admittedOne({
 			kind: 'distant',
@@ -278,14 +340,9 @@ describe('WS6-correct guided forward emission integration', () => {
 		expect(other.proposalKey).not.toBe(geometry.proposalKey);
 		expect(other.samplingRecipeKey).not.toBe(geometry.samplingRecipeKey);
 
-		const rect = admittedOne({
-			kind: 'rect',
-			sourceId: 'rect-guided',
-			emitter: { kind: 'rect', center: [0, 2, 0], u: [0.5, 0, 0], v: [0, 0, 0.5] },
-			radiance: [10, 10, 10],
-		});
+		const mesh = { ...source, kind: 'emissive-mesh' } as unknown as AdmittedForwardSource;
 		expect(() =>
-			deriveForwardProducerRecipe({ ...baseInput, source: rect, launchGuide: guide }),
+			deriveForwardProducerRecipe({ ...baseInput, source: mesh, launchGuide: guide }),
 		).toThrow(/unsupported-launch-guide-source/);
 	});
 
@@ -295,12 +352,7 @@ describe('WS6-correct guided forward emission integration', () => {
 			sourceId: 'point-forged',
 			light: { kind: 'point', key: 'point-forged', position: [0, 1, 0], intensity: [100, 100, 100] },
 		});
-		const rect = admittedOne({
-			kind: 'rect',
-			sourceId: 'rect-refused',
-			emitter: { kind: 'rect', center: [0, 2, 0], u: [0.5, 0, 0], v: [0, 0, 0.5] },
-			radiance: [10, 10, 10],
-		});
+		const mesh = { ...point, kind: 'emissive-mesh' } as unknown as AdmittedForwardSource;
 		const guide = guideFrom([POINT_BOX]);
 		const forged = { ...guide } as unknown as LaunchGuide;
 		expect(isRegisteredLaunchGuide(forged)).toBe(false);
@@ -308,7 +360,7 @@ describe('WS6-correct guided forward emission integration', () => {
 			sampleForwardEmissionWithGuide(point, APERTURE, uniformsFrom(rng(1)), forged),
 		).toThrow(/unregistered-launch-guide/);
 		expect(() =>
-			sampleForwardEmissionWithGuide(rect, APERTURE, uniformsFrom(rng(2)), guide),
+			sampleForwardEmissionWithGuide(mesh, APERTURE, uniformsFrom(rng(2)), guide),
 		).toThrow(/unsupported-launch-guide-source/);
 
 		const frozen = guideFrom(

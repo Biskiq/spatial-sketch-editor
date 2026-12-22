@@ -37,12 +37,17 @@ import {
 	type Polygon2,
 } from './chart-geometry';
 import {
-	createSupportForest,
+	createSupportForestSteps,
+	drainSteps,
 	WS6_MAX_SUPPORT_DEPTH,
 	type SupportFaceInput,
 	type SupportForest,
 } from './receiver-support-forest';
-import { bindSupportIndexPartition, createSupportIndex, type SupportIndex } from './support-index';
+import {
+	bindSupportIndexPartition,
+	createSupportIndexSteps,
+	type SupportIndex,
+} from './support-index';
 import {
 	getRegisteredDomainSnapshot,
 	isRegisteredAcceptedDomain,
@@ -1321,6 +1326,27 @@ function registerReceiverMeshSupport(
 	mesh: ReceiverMesh,
 	sourceByBaseCellId: ReadonlyMap<string, CoverageSource>,
 ): void {
+	drainSteps(receiverMeshSupportSteps(mesh, sourceByBaseCellId));
+}
+
+/** Same registration with the build paused at `clock`; false when cancelled. */
+async function registerReceiverMeshSupportCooperative(
+	mesh: ReceiverMesh,
+	sourceByBaseCellId: ReadonlyMap<string, CoverageSource>,
+	clock: SliceClock,
+	shouldStop?: () => boolean,
+): Promise<boolean> {
+	const steps = receiverMeshSupportSteps(mesh, sourceByBaseCellId);
+	while (!steps.next().done) {
+		if (clock.shouldYield() && !(await clock.checkpoint(shouldStop))) return false;
+	}
+	return clock.checkpoint(shouldStop);
+}
+
+function* receiverMeshSupportSteps(
+	mesh: ReceiverMesh,
+	sourceByBaseCellId: ReadonlyMap<string, CoverageSource>,
+): Generator<void, void, void> {
 	const diagnostics: ReceiverMeshSupportDiagnostic[] = [];
 	const entries: ReceiverMeshSupportEntry[] = [];
 	const leaves = mesh.cells
@@ -1372,6 +1398,7 @@ function registerReceiverMeshSupport(
 				break;
 			}
 			faces.push(...built.faces);
+			yield;
 		}
 		if (failed || faces.length === 0) continue;
 		const pitches = cells
@@ -1414,12 +1441,12 @@ function registerReceiverMeshSupport(
 				worldAreaJacobian: scale,
 			},
 		};
-		const forestResult = createSupportForest(context, faces);
+		const forestResult = yield* createSupportForestSteps(context, faces);
 		if (!forestResult.ok) {
 			diagnostic(forestResult.reason, forestResult.message);
 			continue;
 		}
-		const indexResult = createSupportIndex(forestResult.forest);
+		const indexResult = yield* createSupportIndexSteps(forestResult.forest);
 		if (!indexResult.ok) {
 			diagnostic(indexResult.reason, indexResult.message);
 			continue;
@@ -2018,7 +2045,8 @@ async function buildMeshFromCellsCooperative(
 		sourceByBaseCellId: retainedSources,
 		provedSeams: meta.provedSeamMap,
 	});
-	registerReceiverMeshSupport(mesh, retainedSources);
+	if (!(await registerReceiverMeshSupportCooperative(mesh, retainedSources, clock, shouldStop)))
+		return null;
 	return mesh;
 }
 

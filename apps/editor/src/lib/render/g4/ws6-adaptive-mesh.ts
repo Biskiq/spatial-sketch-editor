@@ -9,7 +9,6 @@
  * and applies the same rounds to obtain the identical adaptive partition.
  */
 import { encodeCanonicalTuple } from './contract';
-import { summarizeWs6PilotVariance } from './ws6-allocation';
 import { clipPolygonToRect, polygonArea, type Point2 } from './chart-geometry';
 import { refineReceiverMesh, type ReceiverCell, type ReceiverMesh } from './receiver-coverage';
 import {
@@ -31,6 +30,8 @@ export type Ws6ReceiverObservation = {
 	readonly weight: number;
 	/** Optional luminance-weighted score used for validation variance proxies. */
 	readonly lumaWeight?: number;
+	/** Optional per-channel absolute scores (linear RGB or spectral lanes) for allocation. */
+	readonly channelWeights?: readonly number[];
 	readonly rootId: string;
 	/** Optional first-caster attribution used by validation diagnostics. */
 	readonly casterId?: string;
@@ -95,15 +96,17 @@ type ChartLayout = {
 	readonly leaves: readonly ReceiverCell[];
 };
 
+/**
+ * Base tile edge of one chart: the largest leaf edge. Clipped boundary leaves and
+ * already split leaves are smaller, so a median would drift with refinement.
+ */
 function geometryBasePitch(cells: readonly ReceiverCell[]): number {
-	const pitches = cells
-		.map((cell) =>
-			Math.max(cell.bounds.uMax - cell.bounds.uMin, cell.bounds.vMax - cell.bounds.vMin),
-		)
-		.filter((value) => Number.isFinite(value) && value > 0)
-		.sort((a, b) => a - b);
-	if (pitches.length === 0) return 0;
-	return pitches[Math.floor(pitches.length / 2)]!;
+	let pitch = 0;
+	for (const cell of cells) {
+		const edge = Math.max(cell.bounds.uMax - cell.bounds.uMin, cell.bounds.vMax - cell.bounds.vMin);
+		if (Number.isFinite(edge) && edge > pitch) pitch = edge;
+	}
+	return pitch;
 }
 
 function chartLayouts(mesh: ReceiverMesh): readonly ChartLayout[] {
@@ -146,6 +149,32 @@ function chartLayouts(mesh: ReceiverMesh): readonly ChartLayout[] {
 		});
 	}
 	return layouts;
+}
+
+/**
+ * Stable base-quadrant identity (chart, level, i, j) of a receiver point: the
+ * same virtual quadrants the spatial planner votes on at its base level. The
+ * identity depends only on the base mesh, never on later splits.
+ */
+export function createWs6BaseQuadrantLocator(baseMesh: ReceiverMesh): {
+	readonly quadrantCount: number;
+	locate(chartKey: string, point: readonly [number, number]): string | null;
+} {
+	const layouts = new Map(chartLayouts(baseMesh).map((layout) => [layout.chartKey, layout]));
+	return {
+		quadrantCount: 4 * baseMesh.leafCount,
+		locate(chartKey, point) {
+			const layout = layouts.get(chartKey);
+			if (!layout) return null;
+			const level = 2 * layout.baseResolution;
+			const pitch = layout.sideM / level;
+			const i = Math.floor((point[0] - layout.minU) / pitch);
+			const j = Math.floor((point[1] - layout.minV) / pitch);
+			if (!Number.isFinite(i) || !Number.isFinite(j)) return null;
+			const clamp = (index: number) => Math.min(level - 1, Math.max(0, index));
+			return encodeCanonicalTuple([chartKey, level, clamp(i), clamp(j)]);
+		},
+	};
 }
 
 function probeLevels(layout: ChartLayout, floorM: number): readonly number[] {
@@ -799,14 +828,6 @@ export function selectWs6AdaptivePartition(input: {
 	const baseMaxDepth = mesh.maxDepth;
 	let roundsRun = 0;
 	while (requests.length > 0 && roundsRun < MAX_ADAPTIVE_DEPTH + 2) {
-		if (
-			remainingWork <= 0 ||
-			(bytesBudget !== null && remainingBytes <= 0) ||
-			currentMesh.leafCount >= maxLiveCells
-		) {
-			limited = true;
-			break;
-		}
 		const leaves = currentMesh.cells.filter((cell) => cell.isLeaf);
 		const leafById = new Map(leaves.map((cell) => [cell.cellId, cell] as const));
 		const neighborMap = new Map<string, readonly string[]>();
@@ -856,6 +877,20 @@ export function selectWs6AdaptivePartition(input: {
 		}
 		if (toSplit.size === 0) {
 			if (stillNeeded) limited = true;
+			break;
+		}
+		const exhausted =
+			currentMesh.leafCount >= maxLiveCells
+				? 'live-cell-budget-exhausted'
+				: remainingWork <= 0
+					? 'work-budget-exhausted'
+					: bytesBudget !== null && remainingBytes <= 0
+						? 'max-bytes'
+						: null;
+		if (exhausted) {
+			for (const cellId of [...toSplit].sort(compareCodeUnits))
+				rejectedRequests.push({ cellId, reason: exhausted });
+			limited = true;
 			break;
 		}
 		const avgBytesPerLeaf = Math.max(1, currentMesh.estimatedBytes) / Math.max(1, leaves.length);
@@ -1257,77 +1292,34 @@ export type Ws6ValidationVarianceSummary = {
 	readonly allZero: boolean;
 };
 
-export type Ws6ValidationVarianceResult =
-	| {
-			readonly ok: true;
-			readonly bySource: Readonly<Record<string, Ws6ValidationVarianceSummary>>;
-	  }
-	| { readonly ok: false; readonly reason: string; readonly message: string };
-
-/**
- * Summarize per-root validation scores including unobserved zero roots. All
- * scores for one root across cells and halves are grouped before squaring.
- */
-export function summarizeWs6ValidationBlockVariance(
-	streams: readonly Ws6DiscoveryStream[],
-): Ws6ValidationVarianceResult {
-	if (!Array.isArray(streams))
-		return { ok: false, reason: 'invalid-streams', message: 'Validation streams must be a list.' };
-	const bySource: Record<string, Ws6ValidationVarianceSummary> = {};
-	const seenSources = new Set<string>();
-	for (const stream of streams) {
-		if (!stream || typeof stream.sourceId !== 'string' || stream.sourceId.length === 0)
-			return {
-				ok: false,
-				reason: 'invalid-source',
-				message: 'Validation variance requires a nonempty source id.',
-			};
-		if (seenSources.has(stream.sourceId))
-			return {
-				ok: false,
-				reason: 'duplicate-source',
-				message: `Validation variance received duplicate source ${stream.sourceId}.`,
-			};
-		seenSources.add(stream.sourceId);
-		if (!Number.isSafeInteger(stream.roots) || stream.roots < 1)
-			return {
-				ok: false,
-				reason: 'invalid-roots',
-				message: 'Validation variance requires positive integer root counts per half.',
-			};
-		const totalRoots = stream.roots * 2;
-		const rootTotals = new Map<string, number>();
-		for (const half of [stream.a, stream.b]) {
-			for (const observation of half) {
-				if (
-					!observation ||
-					typeof observation.rootId !== 'string' ||
-					observation.rootId.length === 0
-				)
-					continue;
-				const raw = observation.lumaWeight ?? observation.weight;
-				if (!Number.isFinite(raw) || raw < 0) continue;
-				if (raw === 0) continue;
-				rootTotals.set(observation.rootId, (rootTotals.get(observation.rootId) ?? 0) + raw);
-			}
+/** Per-root mean and unbiased variance over all launched roots, zeros included. */
+function summarizeRootTotals(
+	totals: ReadonlyMap<string, Float64Array> | undefined,
+	channel: number,
+	totalRoots: number,
+): Ws6ValidationVarianceSummary {
+	let sum = 0;
+	let observedRoots = 0;
+	for (const values of totals?.values() ?? []) {
+		const value = values[channel]!;
+		if (value > 0) {
+			sum += value;
+			observedRoots += 1;
 		}
-		const positiveRoots = [...rootTotals.entries()].filter(
-			([, value]) => Number.isFinite(value) && value > 0,
-		);
-		const values = new Array<number>(Math.max(totalRoots, positiveRoots.length)).fill(0);
-		for (let index = 0; index < positiveRoots.length; index++)
-			values[index] = positiveRoots[index]![1];
-		const summary = summarizeWs6PilotVariance(values, 1);
-		if (!summary.ok) return { ok: false, reason: summary.reason, message: summary.message };
-		bySource[stream.sourceId] = Object.freeze({
-			roots: summary.summary.roots,
-			observedRoots: positiveRoots.length,
-			mean: summary.summary.mean,
-			variance: summary.summary.variance,
-			allZero: summary.summary.allZero,
-		});
 	}
-	return { ok: true, bySource: Object.freeze(bySource) };
+	const mean = sum / totalRoots;
+	let squares = (totalRoots - observedRoots) * mean * mean;
+	for (const values of totals?.values() ?? []) {
+		const value = values[channel]!;
+		if (value > 0) squares += (value - mean) ** 2;
+	}
+	return Object.freeze({
+		roots: totalRoots,
+		observedRoots,
+		mean,
+		variance: totalRoots > 1 ? squares / (totalRoots - 1) : 0,
+		allZero: observedRoots === 0,
+	});
 }
 
 export type Ws6ValidationRegionKind =
@@ -1345,6 +1337,37 @@ export type Ws6DisplayFootprint = {
 	readonly minV: number;
 	readonly maxV: number;
 };
+
+/**
+ * Fixed display footprints of the current support: world-aligned chart squares of
+ * `edgeM` over every occupied chart. They depend on no camera and no pilot.
+ */
+export function fixedWs6DisplayFootprints(
+	mesh: ReceiverMesh,
+	edgeM: number,
+): readonly Ws6DisplayFootprint[] {
+	if (!(Number.isFinite(edgeM) && edgeM > 0)) return [];
+	const footprints = new Map<string, Ws6DisplayFootprint>();
+	for (const cell of mesh.cells) {
+		if (!cell.isLeaf) continue;
+		const i = Math.floor(cell.centroidChart[0] / edgeM);
+		const j = Math.floor(cell.centroidChart[1] / edgeM);
+		const footprintId = encodeCanonicalTuple([cell.chartKey, edgeM, i, j]);
+		if (footprints.has(footprintId)) continue;
+		footprints.set(
+			footprintId,
+			Object.freeze({
+				footprintId,
+				chartKey: cell.chartKey,
+				minU: i * edgeM,
+				maxU: (i + 1) * edgeM,
+				minV: j * edgeM,
+				maxV: (j + 1) * edgeM,
+			}),
+		);
+	}
+	return Object.freeze([...footprints.values()]);
+}
 
 export type Ws6ValidationRegionVote = {
 	readonly chartKey?: string;
@@ -1364,14 +1387,21 @@ export type Ws6ValidationRegionSummary = {
 		readonly vMax: number;
 	} | null;
 	readonly leafIds: readonly string[];
+	/** Luminance-weighted summary per source. */
 	readonly bySource: Readonly<Record<string, Ws6ValidationVarianceSummary>>;
+	/** One summary per physical power channel per source. */
+	readonly channelsBySource: Readonly<Record<string, readonly Ws6ValidationVarianceSummary[]>>;
 };
 
 export type Ws6ValidationRegionVarianceResult =
 	| {
 			readonly ok: true;
 			readonly regions: readonly Ws6ValidationRegionSummary[];
-			readonly leafVariancesBySource: Readonly<Record<string, Readonly<Record<string, number>>>>;
+			/** Per-source per-leaf channel summaries; unobserved leaves are omitted. */
+			readonly leafChannelsBySource: Readonly<
+				Record<string, Readonly<Record<string, readonly Ws6ValidationVarianceSummary[]>>>
+			>;
+			readonly channelCount: number;
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
@@ -1406,7 +1436,7 @@ function regionBounds(points: readonly Point2[]) {
  * Compute per-region per-root validation sums including unobserved zero roots:
  * each chart/component, each base tile, every nonempty D1 patch, each voted
  * interior box and any supplied fixed display footprints. The validation block
- * supplies variance only; the production kernel keeps pilot means.
+ * supplies both means and variances and never enters the estimate.
  */
 export function summarizeWs6ValidationRegionVariance(input: {
 	readonly mesh: ReceiverMesh;
@@ -1439,6 +1469,11 @@ export function summarizeWs6ValidationRegionVariance(input: {
 				message: 'Validation region variance requires positive integer root counts per half.',
 			};
 	}
+	let channelCount = 1;
+	for (const stream of input.streams)
+		for (const half of [stream.a, stream.b])
+			for (const observation of half)
+				channelCount = Math.max(channelCount, observation?.channelWeights?.length ?? 1);
 	const leaves = input.mesh.cells.filter((cell) => cell.isLeaf);
 	const leafById = new Map(leaves.map((cell) => [cell.cellId, cell] as const));
 	const chartLayoutsMap = new Map<
@@ -1661,8 +1696,35 @@ export function summarizeWs6ValidationRegionVariance(input: {
 			patchRegionByPatchKey.set(region.regionId.slice('d1-patch:'.length), region.regionId);
 		}
 	}
-	const regionTotalsBySource = new Map<string, Map<string, Map<string, number>>>();
-	const leafTotalsBySource = new Map<string, Map<string, Map<string, number>>>();
+	// Slot 0 is the luminance scalar; slots 1..channelCount are physical channels.
+	type RootTotals = Map<string, Float64Array>;
+	const regionTotalsBySource = new Map<string, Map<string, RootTotals>>();
+	const leafTotalsBySource = new Map<string, Map<string, RootTotals>>();
+	const accumulate = (
+		groups: Map<string, RootTotals>,
+		groupId: string,
+		rootId: string,
+		luma: number,
+		channels: readonly number[] | undefined,
+	): void => {
+		let totals = groups.get(groupId);
+		if (!totals) {
+			totals = new Map();
+			groups.set(groupId, totals);
+		}
+		let values = totals.get(rootId);
+		if (!values) {
+			values = new Float64Array(channelCount + 1);
+			totals.set(rootId, values);
+		}
+		values[0] = values[0]! + luma;
+		if (!channels) values[1] = values[1]! + luma;
+		else
+			for (let c = 0; c < channels.length; c++) {
+				const value = channels[c]!;
+				if (Number.isFinite(value) && value > 0) values[c + 1] = values[c + 1]! + value;
+			}
+	};
 	const observationRegions = (leaf: ReceiverCell, point: Point2 | null): readonly string[] => {
 		const ids = new Set<string>();
 		const componentId = componentRegionByLeaf.get(leaf.cellId);
@@ -1683,8 +1745,8 @@ export function summarizeWs6ValidationRegionVariance(input: {
 		return [...ids];
 	};
 	for (const stream of input.streams) {
-		const regionTotals = new Map<string, Map<string, number>>();
-		const leafTotals = new Map<string, Map<string, number>>();
+		const regionTotals = new Map<string, RootTotals>();
+		const leafTotals = new Map<string, RootTotals>();
 		for (const half of [stream.a, stream.b]) {
 			for (const observation of half) {
 				if (
@@ -1701,49 +1763,28 @@ export function summarizeWs6ValidationRegionVariance(input: {
 					Number.isFinite(observation.pointChart[0]) && Number.isFinite(observation.pointChart[1])
 						? observation.pointChart
 						: null;
-				for (const regionId of observationRegions(leaf, point)) {
-					let totals = regionTotals.get(regionId);
-					if (!totals) {
-						totals = new Map();
-						regionTotals.set(regionId, totals);
-					}
-					totals.set(observation.rootId, (totals.get(observation.rootId) ?? 0) + raw);
-				}
-				let leafMap = leafTotals.get(leaf.cellId);
-				if (!leafMap) {
-					leafMap = new Map();
-					leafTotals.set(leaf.cellId, leafMap);
-				}
-				leafMap.set(observation.rootId, (leafMap.get(observation.rootId) ?? 0) + raw);
+				for (const regionId of observationRegions(leaf, point))
+					accumulate(regionTotals, regionId, observation.rootId, raw, observation.channelWeights);
+				accumulate(leafTotals, leaf.cellId, observation.rootId, raw, observation.channelWeights);
 			}
 		}
 		regionTotalsBySource.set(stream.sourceId, regionTotals);
 		leafTotalsBySource.set(stream.sourceId, leafTotals);
 	}
-	const summarizeTotals = (totals: ReadonlyMap<string, number> | undefined, totalRoots: number) => {
-		const positive = totals
-			? [...totals.entries()].filter(([, value]) => Number.isFinite(value) && value > 0)
-			: [];
-		const values = new Array<number>(Math.max(totalRoots, positive.length)).fill(0);
-		for (let index = 0; index < positive.length; index++) values[index] = positive[index]![1];
-		return { positive, values };
-	};
+	const channelSummaries = (totals: RootTotals | undefined, totalRoots: number) =>
+		Object.freeze(
+			Array.from({ length: channelCount }, (_, c) =>
+				summarizeRootTotals(totals, c + 1, totalRoots),
+			),
+		);
 	const summaries: Ws6ValidationRegionSummary[] = [];
 	for (const region of regions) {
 		const bySource: Record<string, Ws6ValidationVarianceSummary> = {};
+		const channelsBySource: Record<string, readonly Ws6ValidationVarianceSummary[]> = {};
 		for (const stream of input.streams) {
-			const totalRoots = stream.roots * 2;
-			const regionTotals = regionTotalsBySource.get(stream.sourceId)?.get(region.regionId);
-			const { positive, values } = summarizeTotals(regionTotals, totalRoots);
-			const summary = summarizeWs6PilotVariance(values, 1);
-			if (!summary.ok) return { ok: false, reason: summary.reason, message: summary.message };
-			bySource[stream.sourceId] = Object.freeze({
-				roots: summary.summary.roots,
-				observedRoots: positive.length,
-				mean: summary.summary.mean,
-				variance: summary.summary.variance,
-				allZero: summary.summary.allZero,
-			});
+			const totals = regionTotalsBySource.get(stream.sourceId)?.get(region.regionId);
+			bySource[stream.sourceId] = summarizeRootTotals(totals, 0, stream.roots * 2);
+			channelsBySource[stream.sourceId] = channelSummaries(totals, stream.roots * 2);
 		}
 		summaries.push(
 			Object.freeze({
@@ -1753,27 +1794,26 @@ export function summarizeWs6ValidationRegionVariance(input: {
 				bounds: region.bounds ? Object.freeze({ ...region.bounds }) : null,
 				leafIds: Object.freeze([...region.leafIds]),
 				bySource: Object.freeze(bySource),
+				channelsBySource: Object.freeze(channelsBySource),
 			}),
 		);
 	}
-	const leafVariancesBySource: Record<string, Record<string, number>> = {};
+	const leafChannelsBySource: Record<
+		string,
+		Readonly<Record<string, readonly Ws6ValidationVarianceSummary[]>>
+	> = {};
 	for (const stream of input.streams) {
-		const out: Record<string, number> = {};
+		const out: Record<string, readonly Ws6ValidationVarianceSummary[]> = {};
 		const leafTotals = leafTotalsBySource.get(stream.sourceId);
-		if (leafTotals) {
-			for (const leafId of [...leafTotals.keys()].sort(compareCodeUnits)) {
-				const { values } = summarizeTotals(leafTotals.get(leafId), stream.roots * 2);
-				const summary = summarizeWs6PilotVariance(values, 1);
-				if (!summary.ok) return { ok: false, reason: summary.reason, message: summary.message };
-				out[leafId] = summary.summary.variance;
-			}
-		}
-		leafVariancesBySource[stream.sourceId] = Object.freeze(out);
+		for (const leafId of [...(leafTotals?.keys() ?? [])].sort(compareCodeUnits))
+			out[leafId] = channelSummaries(leafTotals!.get(leafId), stream.roots * 2);
+		leafChannelsBySource[stream.sourceId] = Object.freeze(out);
 	}
 	return {
 		ok: true,
 		regions: Object.freeze(summaries),
-		leafVariancesBySource: Object.freeze(leafVariancesBySource),
+		leafChannelsBySource: Object.freeze(leafChannelsBySource),
+		channelCount,
 	};
 }
 

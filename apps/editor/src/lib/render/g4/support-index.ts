@@ -20,6 +20,7 @@ import {
 import { encodeCanonicalTuple, freezeContract, type ValidationIssue } from './contract';
 import {
 	WS6_SUPPORT_FOREST_VERSION,
+	drainSteps,
 	mapIntrinsicBarycentricToChart,
 	type SupportFaceInput,
 	type SupportForest,
@@ -264,13 +265,17 @@ function boundaryEdgesOfFragment(
 	return edges;
 }
 
-function validateIndexSource(forest: SupportForest): {
+type IndexSourceValidation = {
 	readonly issues: readonly ValidationIssue[];
 	readonly leaves: readonly SupportIndexLeaf[];
 	readonly nodes: Map<string, TileNode>;
 	readonly boundaryEdges: readonly BoundaryEdge[];
 	readonly outerBoundaryByLeaf: Map<string, readonly BoundaryEdge[]>;
-} {
+};
+
+function* validateIndexSourceSteps(
+	forest: SupportForest,
+): Generator<void, IndexSourceValidation, void> {
 	const issues: ValidationIssue[] = [];
 	const context = forest.context;
 	const leaves: SupportIndexLeaf[] = [];
@@ -339,35 +344,36 @@ function validateIndexSource(forest: SupportForest): {
 					code: 'fragment-rect-mismatch',
 					message: 'Leaf fragment rect disagrees with its tile address.',
 				});
-			leaves.push(
-				freezeContract({
-					measureLeafId: fragment.fragmentId,
-					cellId: fragment.fragmentId,
-					fragmentId: fragment.fragmentId,
-					partitionGeneration: fragment.partitionGeneration,
-					domainKey: context.domainKey,
-					occurrencePath: context.occurrencePath,
-					meshRevision: context.meshRevision,
-					side: context.side,
-					component: context.component,
-					chartId: context.chartId,
-					barrierGroup: fragment.barrierGroup,
-					level: fragment.level,
-					i: fragment.i,
-					j: fragment.j,
-					rootI: fragment.rootI,
-					rootJ: fragment.rootJ,
-					childPath: fragment.childPath,
-					rect: fragment.rect,
-					triangles: fragment.triangles,
-					areaM2: fragment.areaM2,
-					uncertainAreaM2: fragment.uncertainAreaM2,
-					centroidChart: fragment.centroidChart,
-					pieces: fragment.pieces,
-					...(fragment.intrinsicFrame ? { intrinsicFrame: fragment.intrinsicFrame } : {}),
-				}),
-			);
+			const leaf: SupportIndexLeaf = {
+				measureLeafId: fragment.fragmentId,
+				cellId: fragment.fragmentId,
+				fragmentId: fragment.fragmentId,
+				partitionGeneration: fragment.partitionGeneration,
+				domainKey: context.domainKey,
+				occurrencePath: context.occurrencePath,
+				meshRevision: context.meshRevision,
+				side: context.side,
+				component: context.component,
+				chartId: context.chartId,
+				barrierGroup: fragment.barrierGroup,
+				level: fragment.level,
+				i: fragment.i,
+				j: fragment.j,
+				rootI: fragment.rootI,
+				rootJ: fragment.rootJ,
+				childPath: fragment.childPath,
+				rect: fragment.rect,
+				triangles: fragment.triangles,
+				areaM2: fragment.areaM2,
+				uncertainAreaM2: fragment.uncertainAreaM2,
+				centroidChart: fragment.centroidChart,
+				pieces: fragment.pieces,
+				...(fragment.intrinsicFrame ? { intrinsicFrame: fragment.intrinsicFrame } : {}),
+			};
+			// A forest fragment is frozen throughout, so its geometry is shared.
+			leaves.push(Object.isFrozen(fragment) ? Object.freeze(leaf) : freezeContract(leaf));
 		}
+		yield;
 	}
 	// Disjoint positive-area polygons inside a tile (interior overlap forbidden).
 	const leavesByTile = new Map<string, SupportFragment[]>();
@@ -397,6 +403,7 @@ function validateIndexSource(forest: SupportForest): {
 						message: `Leaf fragments ${fa.fragmentId} and ${fb.fragmentId} overlap by ${overlap} m².`,
 					});
 			}
+			yield;
 		}
 	}
 	// Every internal fragment's child-leaf descendant area reconciles with its own area.
@@ -439,6 +446,7 @@ function validateIndexSource(forest: SupportForest): {
 			});
 		const share = root.areaM2 / Math.max(1, uniqueKeys.size);
 		for (const key of uniqueKeys) rootAreaByPiece.set(key, (rootAreaByPiece.get(key) ?? 0) + share);
+		yield;
 	}
 	for (const leaf of leafFragments) {
 		if (leaf.pieces.length === 0)
@@ -450,6 +458,7 @@ function validateIndexSource(forest: SupportForest): {
 		const uniqueKeys = new Set(leaf.pieces.map(pieceKeyOf));
 		const share = leaf.areaM2 / Math.max(1, uniqueKeys.size);
 		for (const key of uniqueKeys) leafAreaByPiece.set(key, (leafAreaByPiece.get(key) ?? 0) + share);
+		yield;
 	}
 	const allPieceKeys = new Set([...rootAreaByPiece.keys(), ...leafAreaByPiece.keys()]);
 	for (const key of allPieceKeys) {
@@ -490,6 +499,7 @@ function validateIndexSource(forest: SupportForest): {
 			i = Math.floor(i / 2);
 			j = Math.floor(j / 2);
 		}
+		yield;
 	}
 	const nodes = new Map<string, TileNode>();
 	for (const [key, node] of nodeMap) {
@@ -509,6 +519,7 @@ function validateIndexSource(forest: SupportForest): {
 			internal: node.internal,
 			leafIds: Object.freeze([...node.leafIds].sort()),
 		});
+		yield;
 	}
 	// Outer boundary edges: expose leaf boundary edges; outer ownership is
 	// decided lazily from boundary edges with half-open intervals.
@@ -528,6 +539,7 @@ function validateIndexSource(forest: SupportForest): {
 			list.push(boundary);
 			outerBoundaryByLeaf.set(leaf.fragmentId, list);
 		}
+		yield;
 	}
 	return { issues, leaves, nodes, boundaryEdges, outerBoundaryByLeaf };
 }
@@ -538,6 +550,13 @@ function validateIndexSource(forest: SupportForest): {
  * positive-area coverage, exact tile partition and original triangle ownership.
  */
 export function createSupportIndex(forest: SupportForest): SupportIndexBuildResult {
+	return drainSteps(createSupportIndexSteps(forest));
+}
+
+/** `createSupportIndex` with a pause point after every fragment and tile. */
+export function* createSupportIndexSteps(
+	forest: SupportForest,
+): Generator<void, SupportIndexBuildResult, void> {
 	if (!forest || forest.contract !== WS6_SUPPORT_FOREST_VERSION)
 		return {
 			ok: false,
@@ -546,7 +565,7 @@ export function createSupportIndex(forest: SupportForest): SupportIndexBuildResu
 		};
 	if (forest.fragments.length === 0)
 		return { ok: false, reason: 'empty-forest', message: 'Support forest has no fragments.' };
-	const validation = validateIndexSource(forest);
+	const validation = yield* validateIndexSourceSteps(forest);
 	if (validation.issues.length > 0)
 		return {
 			ok: false,

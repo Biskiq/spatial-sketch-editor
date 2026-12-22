@@ -610,6 +610,7 @@ export function handleNonOpaqueWalkHit(
 export function finalizeForwardRoot(
 	ws: ForwardWalkState,
 	rawHistory: RootHistoryInput,
+	extras: Pick<ForwardRootTraceResult, 'launchTrace' | 'firstCasterOccurrencePath'> = {},
 ): ForwardRootTraceResult {
 	const admitted = admitClosedRootHistory(rawHistory, ws.ctx.plan, ws.ctx.domain, {
 		allowBoundedTruncation: ws.limits.allowBoundedTruncation,
@@ -632,15 +633,18 @@ export function finalizeForwardRoot(
 	if (!ledgerRes.ok) {
 		throw new Error(`Exclusive ledger failed: ${ledgerRes.issues.map((i) => i.code).join(',')}`);
 	}
-	return freezeContract({
-		rawHistory,
+	// The admitted record is already an owned frozen copy; cloning it again per
+	// root would cost more than tracing the path.
+	return Object.freeze({
+		...extras,
+		rawHistory: freezeContract(rawHistory),
 		closedRoot: admitted.ok ? admitted.value : null,
-		admissionIssues: admitted.ok
-			? []
-			: admitted.issues.map((i) => ({ code: i.code, message: i.message })),
+		admissionIssues: freezeContract(
+			admitted.ok ? [] : admitted.issues.map((i) => ({ code: i.code, message: i.message })),
+		),
 		sensorPower,
 		exclusiveLedger: ledgerRes.value,
-		exclusiveBreakdown: {
+		exclusiveBreakdown: Object.freeze({
 			launchPower: ws.launchPower,
 			diffuseTerminatedPower: ws.diffuseTerminatedPower,
 			absorbedPower: ws.absorbedPower,
@@ -650,8 +654,8 @@ export function finalizeForwardRoot(
 			rouletteResidual: ws.rouletteResidual,
 			passivityExcess: ws.passivityExcess,
 			nonPassiveEvents: ws.nonPassiveEvents,
-		},
-		stats: {
+		}),
+		stats: Object.freeze({
 			queries: ws.queries,
 			triangles: ws.triangles,
 			bounces: Math.max(0, ws.mNodes.length - 1),
@@ -662,7 +666,7 @@ export function finalizeForwardRoot(
 			unresolved: ws.unresolved,
 			unresolvedReason: ws.unresolvedReason,
 			nonPassiveEvents: ws.nonPassiveEvents,
-		},
-		labels: [...ws.labels].sort(),
+		}),
+		labels: Object.freeze([...ws.labels].sort()),
 	});
 }

@@ -18,8 +18,10 @@ import type { Epoch, SurfaceShading } from '$lib/render/optics/types';
 import {
 	DEFAULT_CAUSTIC_BUDGET,
 	U2_L1_BOUND,
+	createProducerLaunchGuide,
 	mergeRects,
 	produceCaustic,
+	scanCausticCasters,
 	type CausticBudget,
 	type CausticOutcome,
 } from '$lib/render/g4/caustic-producer';
@@ -1219,12 +1221,20 @@ async function prepareCabinetAtScale(
 	};
 	const admission = admitForwardSources([candidate]);
 	const source = admission.admitted[0]!;
+	// The production sampler launches through the geometry guide on the base partition.
+	const launchGuide = createProducerLaunchGuide({
+		scene,
+		admission: scanCausticCasters(scene, shading).admission,
+		supportKey: mesh.partitionGeneration,
+	});
+	if (!launchGuide) throw new Error('Cabinet launch guide unavailable');
 	const recipe = deriveForwardProducerRecipe({
 		source,
 		aperture,
 		scene,
 		shading,
 		resolveSurfaceAddress,
+		launchGuide,
 		spectral: { mode: 'rgb-control' },
 		limits,
 	});
@@ -1356,6 +1366,7 @@ async function prepareCabinetAtScale(
 			coverageRevision: snapshot.coverage.revision,
 			expectedPartitionGeneration: mesh.partitionGeneration,
 			resolveSurfaceAddress,
+			launchGuide,
 			spectral: { mode: 'rgb-control' },
 			limits,
 		};

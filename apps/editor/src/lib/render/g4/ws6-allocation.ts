@@ -186,6 +186,55 @@ export type Ws6PilotVarianceResult =
 	| { readonly ok: true; readonly summary: Ws6PilotRootVariance }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
+/** Exact pilot moments over all launched roots, zeros included (base gain). */
+export type Ws6PilotMoments = {
+	readonly roots: number;
+	readonly mean: number;
+	readonly variance: number;
+	/** Mean absolute root score; equals `mean` for nonnegative channels. */
+	readonly absoluteMean?: number;
+	readonly allZero: boolean;
+};
+
+/** Raw per-root values, or moments already summarized from them. */
+export type Ws6PilotEvidence = readonly number[] | Ws6PilotMoments;
+
+function resolvePilotEvidence(evidence: Ws6PilotEvidence, gain: number): Ws6PilotVarianceResult {
+	if (!evidence || Array.isArray(evidence) || ArrayBuffer.isView(evidence))
+		return summarizeWs6PilotVariance(evidence as readonly number[], gain);
+	const moments = evidence as Ws6PilotMoments;
+	const absoluteMean = moments.absoluteMean ?? Math.abs(moments.mean);
+	const mean = moments.mean * gain;
+	const variance = moments.variance * gain * gain;
+	const absoluteIntegralScale = absoluteMean * gain;
+	if (
+		!Number.isSafeInteger(moments.roots) ||
+		moments.roots < 2 ||
+		!(moments.variance >= 0) ||
+		!Number.isFinite(mean) ||
+		!Number.isFinite(variance) ||
+		!(absoluteIntegralScale >= 0 && Number.isFinite(absoluteIntegralScale))
+	)
+		return freezeContract({
+			ok: false as const,
+			reason: 'invalid-pilot-moments',
+			message: 'WS6 pilot moments need at least two roots and finite nonnegative spread.',
+		});
+	return freezeContract({
+		ok: true as const,
+		summary: freezeContract({
+			roots: moments.roots,
+			meanBase: moments.mean,
+			mean,
+			varianceBase: moments.variance,
+			variance,
+			absoluteIntegralScaleBase: absoluteMean,
+			absoluteIntegralScale,
+			allZero: moments.allZero,
+		}),
+	});
+}
+
 function compensatedSum(values: ArrayLike<number>): number {
 	let sum = 0;
 	let correction = 0;
@@ -279,7 +328,7 @@ export type Ws6FluxObjectiveInput = {
 	readonly objectiveId: string;
 	readonly regionId: string;
 	readonly regionKind: Ws6RegionKind;
-	readonly pilotRootValuesBySource: Readonly<Record<string, readonly number[]>>;
+	readonly pilotRootValuesBySource: Readonly<Record<string, Ws6PilotEvidence>>;
 	readonly gainsBySource: Readonly<Record<string, number>>;
 	readonly chartAbsoluteFlux: number;
 	readonly signed?: boolean;
@@ -322,7 +371,7 @@ export function createWs6FluxObjective(input: Ws6FluxObjectiveInput): Ws6Objecti
 				'invalid-gain',
 				`WS6 flux objective source ${sourceId} has no finite nonnegative gain.`,
 			);
-		const summaryRes = summarizeWs6PilotVariance(input.pilotRootValuesBySource[sourceId]!, gain);
+		const summaryRes = resolvePilotEvidence(input.pilotRootValuesBySource[sourceId]!, gain);
 		if (!summaryRes.ok) return objectiveFailure(summaryRes.reason, summaryRes.message);
 		const summary = summaryRes.summary;
 		vBySource[sourceId] = summary.variance;
@@ -498,7 +547,7 @@ export type Ws6PeakObjectiveInput = {
 	readonly regionKind: Ws6RegionKind;
 	/** Per-root density values at the highest pilot-density leaf (and ties). */
 	readonly peakLeafRootDensitiesBySource: Readonly<
-		Record<string, readonly number[] | Readonly<Record<string, readonly number[]>>>
+		Record<string, readonly number[] | Readonly<Record<string, Ws6PilotEvidence>>>
 	>;
 	readonly gainsBySource: Readonly<Record<string, number>>;
 	readonly pilotPeakDensity: number;
@@ -543,7 +592,7 @@ export function createWs6PeakObjective(input: Ws6PeakObjectiveInput): Ws6Objecti
 			variance = summaryRes.summary.variance;
 			allZero = summaryRes.summary.allZero;
 		} else {
-			const sortedLeafIds = Object.keys(values as Record<string, readonly number[]>).sort(
+			const sortedLeafIds = Object.keys(values as Record<string, Ws6PilotEvidence>).sort(
 				compareCodeUnits,
 			);
 			if (sortedLeafIds.length === 0)
@@ -552,8 +601,8 @@ export function createWs6PeakObjective(input: Ws6PeakObjectiveInput): Ws6Objecti
 					`WS6 peak objective source ${sourceId} has no tied peak leaf values.`,
 				);
 			for (const leafId of sortedLeafIds) {
-				const summaryRes = summarizeWs6PilotVariance(
-					(values as Record<string, readonly number[]>)[leafId]!,
+				const summaryRes = resolvePilotEvidence(
+					(values as Record<string, Ws6PilotEvidence>)[leafId]!,
 					gain,
 				);
 				if (!summaryRes.ok) return objectiveFailure(summaryRes.reason, summaryRes.message);
@@ -684,12 +733,16 @@ export type Ws6PartitionRefinement = {
 	readonly splitRounds: readonly (readonly string[])[];
 	/** Partition generation of the resulting adaptive receiver mesh. */
 	readonly partitionGeneration: string;
-	/**
-	 * Fresh design attempt (0 default, 1 after one validation retry). Binds the
-	 * attempt-scoped discovery and blind A/B epochs replayed by continuation.
-	 */
-	readonly discoveryAttempt?: number;
 };
+
+/**
+ * Frozen launch proposal of a production plan. `geometry` uses the analytic
+ * caster boxes only; `fitted` replays the receiver-fitted tables of the named
+ * discovery attempt. A plan without this field uses geometry.
+ */
+export type Ws6LaunchProposal =
+	| { readonly mode: 'geometry' }
+	| { readonly mode: 'fitted'; readonly discoveryAttempt: 0 | 1 };
 
 export type Ws6ProductionPlan = {
 	readonly contract: 'g4-ws6-production-plan/v1';
@@ -701,6 +754,7 @@ export type Ws6ProductionPlan = {
 	readonly planReasons: readonly string[];
 	readonly deterministicZeroSources: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
+	readonly launchProposal?: Ws6LaunchProposal;
 };
 
 export type Ws6QuotaFallback = {
@@ -728,6 +782,13 @@ function allocationFailure(reason: string, message: string): Ws6AllocationResult
 	return freezeContract({ ok: false as const, reason, message });
 }
 
+function validLaunchProposal(value: Ws6LaunchProposal): boolean {
+	return (
+		value?.mode === 'geometry' ||
+		(value?.mode === 'fitted' && (value.discoveryAttempt === 0 || value.discoveryAttempt === 1))
+	);
+}
+
 /**
  * Create an immutable production plan with canonical source order and
  * milestones `k = 0..e`, each appending through
@@ -747,6 +808,7 @@ export function createWs6ProductionPlan(input: {
 	readonly planReasons?: readonly string[];
 	readonly deterministicZeroSources?: readonly string[];
 	readonly partitionRefinement?: Ws6PartitionRefinement;
+	readonly launchProposal?: Ws6LaunchProposal;
 }):
 	| { readonly ok: true; readonly plan: Ws6ProductionPlan }
 	| { readonly ok: false; readonly reason: string; readonly message: string } {
@@ -925,17 +987,6 @@ export function createWs6ProductionPlan(input: {
 				message:
 					'WS6 partition refinement requires a positive base cell edge, ordered split rounds and a partition generation.',
 			});
-		if (
-			candidate.discoveryAttempt !== undefined &&
-			(!Number.isSafeInteger(candidate.discoveryAttempt) ||
-				candidate.discoveryAttempt < 0 ||
-				candidate.discoveryAttempt > 1)
-		)
-			return freezeContract({
-				ok: false as const,
-				reason: 'invalid-partition-discovery-attempt',
-				message: 'WS6 partition discovery attempt must be 0 or 1.',
-			});
 		const seenIds = new Set<string>();
 		for (const round of candidate.splitRounds)
 			for (const cellId of round) {
@@ -951,11 +1002,15 @@ export function createWs6ProductionPlan(input: {
 			baseCellSizeM: candidate.baseCellSizeM,
 			splitRounds: freezeContract(candidate.splitRounds.map((round) => freezeContract([...round]))),
 			partitionGeneration: candidate.partitionGeneration,
-			...(candidate.discoveryAttempt !== undefined
-				? { discoveryAttempt: candidate.discoveryAttempt }
-				: {}),
 		});
 	}
+	const launchProposal = input.launchProposal;
+	if (launchProposal !== undefined && !validLaunchProposal(launchProposal))
+		return freezeContract({
+			ok: false as const,
+			reason: 'invalid-launch-proposal',
+			message: 'WS6 launch proposal must be geometry, or fitted with discovery attempt 0 or 1.',
+		});
 	const planKeyParts: unknown[] = [
 		'g4-ws6-production-plan/v1',
 		replicateCount,
@@ -974,9 +1029,12 @@ export function createWs6ProductionPlan(input: {
 			partitionRefinement.baseCellSizeM,
 			partitionRefinement.splitRounds,
 			partitionRefinement.partitionGeneration,
-			...(partitionRefinement.discoveryAttempt !== undefined
-				? [partitionRefinement.discoveryAttempt]
-				: []),
+		]);
+	if (launchProposal)
+		planKeyParts.push([
+			'g4-ws6-launch-proposal/v1',
+			launchProposal.mode,
+			...(launchProposal.mode === 'fitted' ? [launchProposal.discoveryAttempt] : []),
 		]);
 	const planKey = encodeCanonicalTuple(planKeyParts);
 	return freezeContract({
@@ -993,6 +1051,7 @@ export function createWs6ProductionPlan(input: {
 				[...(input.deterministicZeroSources ?? [])].sort(compareCodeUnits),
 			),
 			...(partitionRefinement ? { partitionRefinement } : {}),
+			...(launchProposal ? { launchProposal: freezeContract({ ...launchProposal }) } : {}),
 		}),
 	});
 }
@@ -1686,13 +1745,8 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 			refinement.partitionGeneration.length === 0
 		)
 			issues.push('invalid-partition-generation');
-		if (
-			refinement.discoveryAttempt !== undefined &&
-			(!Number.isSafeInteger(refinement.discoveryAttempt) ||
-				refinement.discoveryAttempt < 0 ||
-				refinement.discoveryAttempt > 1)
-		)
-			issues.push('invalid-partition-discovery-attempt');
 	}
+	if (plan.launchProposal !== undefined && !validLaunchProposal(plan.launchProposal))
+		issues.push('invalid-launch-proposal');
 	return { ok: issues.length === 0, issues };
 }

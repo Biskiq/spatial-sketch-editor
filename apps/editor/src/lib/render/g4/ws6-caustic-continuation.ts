@@ -49,7 +49,10 @@ import {
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
 import { createAcceptedDomain } from './domain';
 import { computeOpticalSceneAperture } from './forward-aperture';
-import { computeForwardRangeMemoryBoundsForStore, executeForwardRange } from './forward-executor';
+import {
+	computeForwardRangeMemoryBoundsForStore,
+	executeForwardRangeCooperative,
+} from './forward-executor';
 import {
 	admitForwardSurfaceResolver,
 	type ForwardPlanarChart,
@@ -69,7 +72,6 @@ import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge'
 import {
 	getRegisteredReceiverMeshSupport,
 	plainDataAccountedBytes,
-	type ReceiverCell,
 	type ReceiverMesh,
 } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
@@ -79,6 +81,17 @@ import {
 	type V1ReceiverGeometryResult,
 } from './receiver-v1-geometry';
 import type { SamplingPlan } from './sampling-plan';
+import { type Ws6SourceDiscovery, runWs6SourceDiscovery } from './ws6-discovery';
+import {
+	collectWs6PilotObservations,
+	traceWs6PilotRange,
+	Ws6CasterTally,
+	Ws6PilotWork,
+} from './ws6-pilots';
+import {
+	allocateWs6FromValidation,
+	type Ws6ValidationAllocationSource,
+} from './ws6-validation-allocation';
 import { encodeCanonicalTuple, type ValidationIssue } from './contract';
 import { validateProposalOrigin } from './random-coordinates';
 import { validatePilotIndependence, type PilotIdentity } from './receiver-pilots';
@@ -86,33 +99,23 @@ import { createPilotEpochRegistry } from './receiver-epochs';
 import {
 	evaluateWs6ValidationBlock,
 	replayWs6PartitionRefinement,
-	summarizeWs6ValidationBlockVariance,
 	summarizeWs6ValidationRegionVariance,
 	selectWs6AdaptivePartition,
 	type Ws6CasterEvidence,
 	type Ws6ReceiverObservation,
-	type Ws6ValidationRegionSummary,
+	createWs6BaseQuadrantLocator,
+	fixedWs6DisplayFootprints,
+	type Ws6DiscoveryStream,
 } from './ws6-adaptive-mesh';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
 import { basisLayoutKey } from './units';
 import {
-	createDiscoveryEvidenceCollector,
-	createReceiverLaunchGuide,
-	discoveryWaveIntervalsFromDiagnostics,
-	frozenPilotProvenance,
+	estimateLaunchGuideReservationBytes,
 	validateLaunchGuideForAperture,
-	type DiscoveryRootRecord,
-	type LaunchBoxGeometry,
 	type LaunchGuide,
 } from './launch-guide';
 import {
-	allocateWs6Targets,
-	applyWs6SparseScreen,
-	createWs6FluxObjective,
-	createWs6IntegratedShapeObjective,
-	createWs6PeakObjective,
 	createWs6ProductionPlan,
-	type Ws6AllocationObjective,
 	verifyWs6ProductionPlan,
 	WS6_BASE_ROOTS,
 	WS6_CANONICAL_COMMIT_ROOTS,
@@ -154,25 +157,11 @@ import {
 	type Ws6PilotRole,
 } from './caustic-producer';
 
-type Ws6CasterGroupAccumulator = {
-	scoredRoots: number;
-	weightSum: number;
-	weightSquares: number;
-};
+/** Modeled heap bytes of one retained pilot observation with its root id and scores. */
+const PILOT_OBSERVATION_BYTES = 192;
 
-function finalizeWs6CasterEvidence(
-	groups: ReadonlyMap<string, Ws6CasterGroupAccumulator>,
-): Record<string, Ws6CasterEvidence> {
-	const out: Record<string, Ws6CasterEvidence> = {};
-	for (const [casterId, group] of [...groups.entries()].sort(([a], [b]) =>
-		a < b ? -1 : a > b ? 1 : 0,
-	))
-		out[casterId] = {
-			scoredRoots: group.scoredRoots,
-			ess: group.weightSquares > 0 ? (group.weightSum * group.weightSum) / group.weightSquares : 0,
-		};
-	return out;
-}
+/** Edge of the fixed world-aligned display footprints used by allocation. */
+export const WS6_DISPLAY_FOOTPRINT_M = 0.25;
 
 export type CausticContinuationStepInput = {
 	readonly step: number;
@@ -259,7 +248,6 @@ type ProductionSessionResult =
 	| { readonly ok: true; readonly outcome: CausticOutcome }
 	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
 
-const LUMA = [0.2126, 0.7152, 0.0722] as const;
 const yieldTask = yieldCooperative;
 
 function epochKeyOf(epoch: Epoch): string {
@@ -946,6 +934,7 @@ async function runProductionSession(
 			relightMode = false;
 			for (const label of ['relight-reused', 'relight-residual-bucket', 'relight-hidden-source'])
 				labels.delete(label);
+			plannedPartition = undefined;
 			relightMissReason = 'retained-entry-incompatible';
 			labels.add('relight-replay');
 			labels.add('relight-replay-retained-entry-incompatible');
@@ -1107,11 +1096,6 @@ async function runProductionSession(
 		let activePatchBindings: readonly V1PatchChartBinding[] = built.patchBindings;
 		let activeLeafPatchKeys: Readonly<Record<string, string>> = built.leafPatchKeys;
 		let adaptiveRefinement: Ws6PartitionRefinement | undefined;
-		let validationChartVarianceBySource: Readonly<Record<string, number>> = {};
-		let validationRegionSummaries: readonly Ws6ValidationRegionSummary[] = [];
-		let validationLeafVariancesBySource: Readonly<
-			Record<string, Readonly<Record<string, number>>>
-		> = {};
 		if (plannedPartition) {
 			const replayed = replayWs6PartitionRefinement(activeMesh, plannedPartition.splitRounds, {
 				maxLiveCells: budget.maxLeaves,
@@ -1271,6 +1255,11 @@ async function runProductionSession(
 					source: ForwardTransportContext['source'],
 					planInput: SamplingPlan,
 					launchGuide: LaunchGuide | undefined,
+					support?: {
+						readonly mesh: ReceiverMesh;
+						readonly domain: ReturnType<typeof createAcceptedDomain>;
+						readonly resolveSurfaceAddress: ReturnType<typeof admitForwardSurfaceResolver>;
+					},
 			  ) => ForwardTransportContext)
 			| null = null;
 		const plannedPerReplicate: Record<string, number> = Object.fromEntries(
@@ -1334,304 +1323,238 @@ async function runProductionSession(
 					randomizationIds: seedTuples.map((tuple) => tuple.randomizationId),
 				};
 			};
-			const makeAnalyticGuide = (targetMesh: ReceiverMesh): LaunchGuide | null =>
-				createProducerLaunchGuide({
-					scene,
-					admission: casterAdmission,
-					supportKey: targetMesh.partitionGeneration,
+			type Support = {
+				readonly mesh: ReceiverMesh;
+				readonly domain: typeof domain;
+				readonly resolveSurfaceAddress: typeof resolveSurfaceAddress;
+			};
+			const activeSupport = (): Support => ({ mesh: activeMesh, domain, resolveSurfaceAddress });
+			// Launch proposals bind to the base partition: later splits move receiver
+			// leaves, never caster boxes, so one guide serves the whole design attempt.
+			const baseMesh = built.mesh;
+			const analyticGuide = createProducerLaunchGuide({
+				scene,
+				admission: casterAdmission,
+				supportKey: baseMesh.partitionGeneration,
+			});
+			const requiredCasters = [
+				...new Set((analyticGuide?.boxes ?? []).map((box) => box.occurrencePath)),
+			].sort();
+			const guideReservationBytes =
+				estimateLaunchGuideReservationBytes({
+					targets: analyticGuide?.boxes.length ?? 0,
+					baseQuadrants: 4 * baseMesh.leafCount,
+					activeTrainingSources: 1,
+				}).totalPeakBytes * admitted.length;
+			/** The guide as this source may use it, or undefined for base-only launches. */
+			const guideForSource = (
+				source: ForwardTransportContext['source'],
+				candidate: LaunchGuide | null | undefined,
+			): LaunchGuide | undefined => {
+				if (!candidate || candidate.boxes.length === 0) return undefined;
+				if (source.kind === 'point' || source.kind === 'rect' || source.kind === 'disc')
+					return candidate;
+				if (source.kind !== 'distant' && source.kind !== 'sky') return undefined;
+				const issues = validateLaunchGuideForAperture(candidate, {
+					center: aperture.center,
+					radius: aperture.radius,
+					launchDistance: aperture.launchDistance,
 				});
-			let activeAnalyticGuide = makeAnalyticGuide(activeMesh);
+				return issues.length === 0 ? candidate : undefined;
+			};
 			makeTransport = (
 				source: ForwardTransportContext['source'],
 				planInput: SamplingPlan,
 				launchGuide: LaunchGuide | undefined,
+				support: Support = activeSupport(),
 			): ForwardTransportContext => ({
 				scene,
-				domain,
+				domain: support.domain,
 				plan: planInput,
 				source,
 				aperture,
 				shading,
-				...((activeAnalyticGuide?.boxes.length ?? 0) > 0
-					? {
-							casterOccurrencePaths: [
-								...new Set(activeAnalyticGuide!.boxes.map((box) => box.occurrencePath)),
-							].sort(),
-						}
-					: {}),
+				...(requiredCasters.length > 0 ? { casterOccurrencePaths: requiredCasters } : {}),
 				...(launchGuide ? { launchGuide } : {}),
 				...(rectEmitters.length ? { rectEmitters } : {}),
 				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 				coverageRevision: snapshot.coverage.revision,
-				expectedPartitionGeneration: activeMesh.partitionGeneration,
-				resolveSurfaceAddress,
+				expectedPartitionGeneration: support.mesh.partitionGeneration,
+				resolveSurfaceAddress: support.resolveSurfaceAddress,
 				spectral: { mode: 'rgb-control' },
 				limits,
 			});
-			// Guided discovery: probe the actual caster boxes with a deterministic
-			// blind wave, collect receiver feedback, then freeze a receiver-fitted
-			// launch guide. Geometry remains the defensive base component; tables
-			// fall back to uniform wherever the pilot evidence is weak.
-			const freezeDiscoveryGuide = async (
-				targetMesh: ReceiverMesh,
-				analyticGuide: LaunchGuide | null,
-				attemptEpoch: string,
-				phase: 'discovery-base' | 'discovery-refined',
-				designAttempt: number,
-			): Promise<{
-				readonly guide: LaunchGuide | null;
-				readonly receiverGuideFrozen: boolean;
-				readonly discoveryGuideFrozen: boolean;
-				readonly knownCastersBySource: Readonly<Record<string, readonly string[]>>;
-				readonly cancelled: boolean;
-			}> => {
-				let frozenGuide: LaunchGuide | null = analyticGuide;
-				let receiverGuideFrozen = false;
-				let discoveryGuideFrozen = false;
-				const knownCastersBySource: Record<string, readonly string[]> = {};
-				if (analyticGuide && analyticGuide.boxes.length > 0) {
-					const discoveryBoxes: LaunchBoxGeometry[] = analyticGuide.boxes.map((box) => ({
-						targetId: box.targetId,
-						occurrencePath: box.occurrencePath,
-						min: box.min,
-						max: box.max,
-					}));
-					const collectorResult = createDiscoveryEvidenceCollector({ boxes: discoveryBoxes });
-					if (collectorResult.ok) {
-						const collector = collectorResult.value;
-						const randomizationIds: string[] = [];
-						const productionScale = kind === 'allocate' || kind === 'continuation';
-						const budgetTotal = budget.replicates * budget.rootsPerReplicate;
-						const baseDiscoveryRoots = productionScale
-							? Math.min(8192, Math.max(1, budgetTotal))
-							: 16;
-						const maxDiscoveryRoots = productionScale
-							? Math.min(65536, Math.max(baseDiscoveryRoots, budgetTotal))
-							: baseDiscoveryRoots;
-						let waveSerial = 0;
-						let discoveryFailed = false;
-						for (let sourceIndex = 0; sourceIndex < admitted.length; sourceIndex++) {
-							const source = admitted[sourceIndex]!;
-							const baseRecipe = deriveForwardProducerRecipe({
-								source,
-								aperture,
-								scene,
-								shading,
-								resolveSurfaceAddress,
-								...(analyticGuide ? { launchGuide: analyticGuide } : {}),
-								...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-								...(rectEmitters.length ? { rectEmitters } : {}),
-								spectral: { mode: 'rgb-control' },
-								limits,
-							});
-							let cumulative = 0;
-							let waveRoots = baseDiscoveryRoots;
-							let scoredRoots = 0;
-							let weightSum = 0;
-							let weightSquares = 0;
-							const casterEvidence = new Map<string, Ws6CasterGroupAccumulator>();
-							for (const box of analyticGuide?.boxes ?? []) {
-								if (!casterEvidence.has(box.occurrencePath))
-									casterEvidence.set(box.occurrencePath, {
-										scoredRoots: 0,
-										weightSum: 0,
-										weightSquares: 0,
-									});
-							}
-							const observedCasters = new Set<string>();
-							while (waveRoots > 0) {
-								const wave = waveSerial++;
-								const discoveryIdentity = allocatePilotPlanIdentity({
-									source,
-									role: 'discovery',
-									designAttempt,
-									wave,
-									replicates: 1,
-									recipe: baseRecipe,
-									phase,
-								});
-								const discoveryPlan = planPilotForSource(
-									snapshotKey,
-									source,
-									baseRecipe,
-									{ replicates: 1, rootsPerReplicate: waveRoots },
-									`${attemptEpoch}:${phase}:${wave}`,
-									'discovery',
-									analyticGuide ?? undefined,
-									discoveryIdentity,
-								);
-								recordPilotPlan(discoveryPlan, 'discovery');
-								randomizationIds.push(discoveryPlan.planKey);
-								const transport = makeTransport!(source, discoveryPlan, analyticGuide ?? undefined);
-								const discoveryBinding = validateForwardProducerBinding(
-									transport,
-									'r0',
-									0,
-									waveRoots,
-								);
-								if (!discoveryBinding.ok)
-									throw new Error(
-										`Producer binding refused (${discoveryBinding.reason}): ${discoveryBinding.message}`,
-									);
-								const records: DiscoveryRootRecord[] = [];
-								for (let ordinal = 0; ordinal < waveRoots; ordinal++) {
-									if (halted())
-										return {
-											guide: null,
-											receiverGuideFrozen: false,
-											discoveryGuideFrozen: false,
-											knownCastersBySource: {},
-											cancelled: true,
-										};
-									const traced = traceForwardRoot(transport, 'r0', ordinal, discoveryBinding);
-									const launch = traced.launchTrace;
-									const hit = launch !== undefined && launch.target >= 0;
-									const closed = traced.closedRoot;
-									let rootWeight = 0;
-									if (hit && closed) {
-										for (const deposit of closed.deposits) {
-											if (deposit.payload.kind === 'rgb-control') {
-												rootWeight +=
-													Math.abs(deposit.payload.linearRgb[0]) +
-													Math.abs(deposit.payload.linearRgb[1]) +
-													Math.abs(deposit.payload.linearRgb[2]);
-											} else {
-												for (const lane of deposit.payload.lanes)
-													rootWeight += Math.abs(lane.extensiveWeight);
-											}
-										}
-										if (Number.isFinite(rootWeight) && rootWeight > 0) {
-											scoredRoots += 1;
-											weightSum += rootWeight;
-											weightSquares += rootWeight * rootWeight;
-											const casterId = traced.firstCasterOccurrencePath;
-											if (casterId !== undefined) {
-												observedCasters.add(casterId);
-												const group = casterEvidence.get(casterId) ?? {
-													scoredRoots: 0,
-													weightSum: 0,
-													weightSquares: 0,
-												};
-												group.scoredRoots += 1;
-												group.weightSum += rootWeight;
-												group.weightSquares += rootWeight * rootWeight;
-												casterEvidence.set(casterId, group);
-											}
-										} else rootWeight = 0;
-									}
-									records.push({
-										wave,
-										ordinal,
-										rootId: `ws6-discovery:${attemptEpoch}:${phase}:${source.sourceId}:${wave}:${ordinal}`,
-										observations: hit
-											? [
-													{
-														quadrantId: `${launch.target}:${launch.face}:${launch.bin}`,
-														rankingScalar: 1,
-													},
-												]
-											: [],
-										targetBranch: hit,
-										target: hit ? launch.target : 0,
-										face: hit ? launch.face : 0,
-										bin: hit ? launch.bin : 0,
-										mixtureWeight: hit ? 1 : 0,
-									});
-									if ((ordinal + 1) % 512 === 0) await yieldTask();
-								}
-								const added = collector.addWave(records);
-								if (!added.ok) {
-									discoveryFailed = true;
-									break;
-								}
-								cumulative += waveRoots;
-								const rootEss = weightSquares > 0 ? (weightSum * weightSum) / weightSquares : 0;
-								const casterGroupsSatisfied =
-									casterEvidence.size > 0 &&
-									[...casterEvidence.values()].every((group) => {
-										const ess =
-											group.weightSquares > 0
-												? (group.weightSum * group.weightSum) / group.weightSquares
-												: 0;
-										return group.scoredRoots >= 64 && ess >= 64 - 1e-9;
-									});
-								const evidenceSatisfied =
-									scoredRoots >= 64 && rootEss >= 64 - 1e-9 && casterGroupsSatisfied;
-								if (!productionScale || evidenceSatisfied || cumulative >= maxDiscoveryRoots) {
-									if (productionScale && !evidenceSatisfied) {
-										labels.add('ws6-discovery-low-evidence');
-									}
-									break;
-								}
-								const remaining = maxDiscoveryRoots - cumulative;
-								waveRoots = Math.min(cumulative, remaining);
-							}
-							knownCastersBySource[source.sourceId] = [...observedCasters].sort();
-							if (discoveryFailed) break;
-						}
-						const sealed = discoveryFailed ? null : collector.seal();
-						if (sealed?.ok) {
-							const provenance = frozenPilotProvenance({
-								pilotKind: 'ws6-receiver-discovery',
-								pilotMeasurementEpoch: `${snapshotKey}:${attemptEpoch}:${phase}`,
-								pilotDesignEpoch: `${attemptEpoch}:${phase}`,
-								pilotRandomizationIds: randomizationIds,
-								discoveryWaveIntervals: discoveryWaveIntervalsFromDiagnostics(
-									sealed.value.diagnostics,
-								),
-							});
-							const frozen = createReceiverLaunchGuide({
-								supportKey: targetMesh.partitionGeneration,
-								pilotKey: `${targetMesh.partitionGeneration}:${hashKey(randomizationIds.join('|'))}`,
-								boxes: discoveryBoxes,
-								evidence: sealed.value.evidence,
-								provenance,
-							});
-							if (frozen.ok) {
-								discoveryGuideFrozen = true;
-								if (
-									frozen.value.mode === 'receiver' &&
-									frozen.value.boxes.every((box) =>
-										box.tables.every((table) => table.mode === 'fitted'),
-									)
-								) {
-									frozenGuide = frozen.value;
-									receiverGuideFrozen = true;
-								}
-							}
-						}
-					}
-				}
+			const recipeFor = (
+				source: ForwardTransportContext['source'],
+				launchGuide: LaunchGuide | undefined,
+				support: Support = activeSupport(),
+			) =>
+				deriveForwardProducerRecipe({
+					source,
+					aperture,
+					scene,
+					shading,
+					resolveSurfaceAddress: support.resolveSurfaceAddress,
+					...(launchGuide ? { launchGuide } : {}),
+					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+					...(rectEmitters.length ? { rectEmitters } : {}),
+					spectral: { mode: 'rgb-control' },
+					limits,
+				});
+			const openPilot = (pilot: {
+				readonly source: ForwardTransportContext['source'];
+				readonly launchGuide: LaunchGuide | undefined;
+				readonly role: Ws6PilotRole;
+				readonly attempt: number;
+				readonly wave: number;
+				readonly replicates: number;
+				readonly rootsPerReplicate: number;
+				readonly phase: string;
+				readonly support?: Support;
+			}): { readonly transport: ForwardTransportContext; readonly plan: SamplingPlan } => {
+				const support = pilot.support ?? activeSupport();
+				const recipe = recipeFor(pilot.source, pilot.launchGuide, support);
+				const pilotPlan = planPilotForSource(
+					snapshotKey,
+					pilot.source,
+					recipe,
+					{ replicates: pilot.replicates, rootsPerReplicate: pilot.rootsPerReplicate },
+					`${designEpoch}:a${pilot.attempt}:${pilot.phase}`,
+					pilot.role,
+					pilot.launchGuide,
+					allocatePilotPlanIdentity({
+						source: pilot.source,
+						role: pilot.role,
+						designAttempt: pilot.attempt,
+						wave: pilot.wave,
+						replicates: pilot.replicates,
+						recipe,
+						phase: pilot.phase,
+					}),
+				);
+				recordPilotPlan(pilotPlan, pilot.role);
 				return {
-					guide: frozenGuide,
-					receiverGuideFrozen,
-					discoveryGuideFrozen,
-					knownCastersBySource,
-					cancelled: false,
+					transport: makeTransport!(pilot.source, pilotPlan, pilot.launchGuide, support),
+					plan: pilotPlan,
 				};
 			};
-			const plannedAttempt = plannedPartition?.discoveryAttempt ?? 0;
-			let discoveryState = await freezeDiscoveryGuide(
-				activeMesh,
-				activeAnalyticGuide,
-				`${designEpoch}:a${plannedAttempt}`,
-				plannedPartition ? 'discovery-refined' : 'discovery-base',
-				plannedAttempt,
-			);
-			if (discoveryState.cancelled) return failOpen(cancelled());
-			let guide: LaunchGuide | null = discoveryState.guide;
-			let receiverGuideFrozen = discoveryState.receiverGuideFrozen;
-			let discoveryGuideFrozen = discoveryState.discoveryGuideFrozen;
+			const fittedGuidesKey = (attempt: number) =>
+				encodeCanonicalTuple([
+					'g4-ws6-fitted-guides/v1',
+					designEpoch,
+					snapshotKey,
+					sourcesKey,
+					baseMesh.partitionGeneration,
+					attempt,
+				]);
+			type AttemptDiscovery = {
+				/** Null means the whole attempt launches from geometry. */
+				readonly fitted: ReadonlyMap<string, LaunchGuide> | null;
+				readonly bySource: ReadonlyMap<string, Ws6SourceDiscovery>;
+			};
+			/** One discovery per design attempt, traced on the base partition. */
+			const discoverAttempt = async (
+				attempt: number,
+				support: Support,
+				availableBytes: number | null,
+			): Promise<AttemptDiscovery | null> => {
+				const locator = createWs6BaseQuadrantLocator(baseMesh);
+				const bySource = new Map<string, Ws6SourceDiscovery>();
+				const pilotPlans: SamplingPlan[] = [];
+				for (const source of admitted) {
+					const geometryGuide = guideForSource(source, analyticGuide);
+					const discovery = await runWs6SourceDiscovery({
+						sourceId: source.sourceId,
+						geometryGuide,
+						requiredCasters,
+						mesh: support.mesh,
+						locator,
+						openWave: (wave, waveRoots) => {
+							const opened = openPilot({
+								source,
+								launchGuide: geometryGuide,
+								role: 'discovery',
+								attempt,
+								wave,
+								replicates: 1,
+								rootsPerReplicate: waveRoots,
+								phase: 'discovery',
+								support,
+							});
+							pilotPlans.push(opened.plan);
+							return {
+								transport: opened.transport,
+								randomizationIds: opened.plan
+									.getSpec()
+									.replicates.map((replicate) => replicate.randomizationId),
+							};
+						},
+						pilotEpoch: `${designEpoch}:a${attempt}:discovery:${source.sourceId}`,
+						availableBytes,
+						clock: sliceClock,
+						shouldStop: halted,
+					});
+					if (!discovery) return null;
+					bySource.set(source.sourceId, discovery);
+				}
+				const results = [...bySource.values()];
+				if (results.some((entry) => !entry.evidenceSatisfied))
+					labels.add('ws6-discovery-low-evidence');
+				const refused = results.some((entry) => entry.fittingRefused);
+				if (refused) labels.add('ws6-launch-guide-fit-refused');
+				const fitted = new Map<string, LaunchGuide>();
+				if (!refused)
+					for (const [sourceId, entry] of bySource)
+						if (entry.fittedGuide) fitted.set(sourceId, entry.fittedGuide);
+				if (fitted.size === 0) return { fitted: null, bySource };
+				geometryCache.setFittedGuides({
+					key: fittedGuidesKey(attempt),
+					guides: fitted,
+					pilotPlans,
+					bytes: [...fitted.values()].reduce(
+						(sum, entry) =>
+							sum +
+							estimateLaunchGuideReservationBytes({ targets: entry.boxes.length }).persistentBytes,
+						0,
+					),
+				});
+				return { fitted, bySource };
+			};
+			let fittedGuides: ReadonlyMap<string, LaunchGuide> | null = null;
+			const productionGuide = (source: ForwardTransportContext['source']) =>
+				guideForSource(source, fittedGuides?.get(source.sourceId) ?? analyticGuide);
 
-			// Production blind A/B discovery and adaptive receiver partition.
-			// Only the allocation preflight changes mesh topology before a plan is
-			// frozen; continuation replays that exact ordered split descriptor.
-			// A fresh independent validation block can trigger one fresh-design
-			// retry with doubled discovery/A/B/validation budgets.
-			if (kind === 'allocate' && !plannedPartition) {
-				const baseMeshForAdaptive = activeMesh;
-				const baseGeometryKeyForAdaptive = geometryKey;
-				const baseAnalyticGuide = activeAnalyticGuide;
+			if (kind === 'continuation' && plan!.launchProposal?.mode === 'fitted') {
+				const attempt = plan!.launchProposal.discoveryAttempt;
+				const cachedGuides = geometryCache.getFittedGuides(fittedGuidesKey(attempt));
+				if (cachedGuides) {
+					for (const pilotPlan of cachedGuides.pilotPlans) recordPilotPlan(pilotPlan, 'discovery');
+					fittedGuides = cachedGuides.guides;
+				} else {
+					// Discovery is deterministic, so replaying the attempt restores its guides.
+					labels.add('ws6-launch-guide-replayed');
+					const replayed = await discoverAttempt(
+						attempt,
+						{ mesh: baseMesh, ...buildDomainResolverFor(baseMesh) },
+						null,
+					);
+					if (!replayed) return failOpen(cancelled());
+					if (!replayed.fitted)
+						return failOpen(refuse('withheld', 'ws6-continuation-guide-mismatch'));
+					fittedGuides = replayed.fitted;
+				}
+			}
+
+			// Blind design: discovery → A/B → balanced mesh → fresh validation block.
+			// Only this preflight changes topology before a plan is frozen; a
+			// continuation replays the exact ordered splits and launch proposal.
+			let design: {
+				readonly attempt: 0 | 1;
+				readonly allocation: ReturnType<typeof allocateWs6FromValidation>;
+				readonly validationPerReplicate: number;
+			} | null = null;
+			if (kind === 'allocate') {
+				const baseSupport = activeSupport();
 				const baseReceiverAccountedBytes = built.accountedBytes;
 				const priorAdaptiveHistory = geometryCache.getAdaptiveHistory();
 				const adaptiveFreeBytes = sharedCapacity
@@ -1645,34 +1568,64 @@ async function runProductionSession(
 							return Math.max(0, Math.min(cpuFree, unifiedFree));
 						})()
 					: null;
-				let finalSelection: ReturnType<typeof selectWs6AdaptivePartition> | null = null;
-				let finalAttempt = 0;
-				for (let attempt = 0; attempt <= 1; attempt++) {
-					const attemptEpoch = `${designEpoch}:a${attempt}`;
-					if (attempt > 0) {
-						activeMesh = baseMeshForAdaptive;
-						geometryKey = baseGeometryKeyForAdaptive;
-						receiverAccountedBytes = baseReceiverAccountedBytes;
-						({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
-						activeAnalyticGuide = makeAnalyticGuide(activeMesh);
-						discoveryState = await freezeDiscoveryGuide(
-							activeMesh,
-							activeAnalyticGuide,
-							attemptEpoch,
-							'discovery-base',
-							attempt,
-						);
-						if (discoveryState.cancelled) return failOpen(cancelled());
+				let observationCount = 0;
+				let chargedObservations = 0;
+				/** Charge receiver, guide and pilot-observation bytes before they grow. */
+				const chargeDesign = (): boolean => {
+					if (!timelineLease) return true;
+					const bytes = {
+						gpu: 0,
+						cpu:
+							Math.max(0, receiverAccountedBytes - geometryCache.chargedBytes()) +
+							guideReservationBytes +
+							chargedObservations * PILOT_OBSERVATION_BYTES,
+					};
+					return timelineLease.trueUp(bytes, { phaseTable: [{ name: 'forward', bytes }] });
+				};
+				let designRefused = false;
+				const observe = (added: number): void => {
+					observationCount += added;
+					while (!designRefused && observationCount > chargedObservations) {
+						chargedObservations += 8192;
+						if (!chargeDesign()) designRefused = true;
 					}
-					const attemptDiscovery = discoveryState;
-					const activeGuide = attemptDiscovery.guide ?? activeAnalyticGuide;
-					const abRoots = WS6_BASE_ROOTS * (attempt === 0 ? 1 : 2);
-					const splitEvidenceBySource = new Map<
+				};
+				const designStopped = () => halted() || designRefused;
+				const stoppedOutcome = () => {
+					if (!designRefused) return cancelled();
+					labels.add('capacity-admission-refused');
+					return refuse('withheld', 'capacity-admission-refused', 'phase=ws6-pilot-design');
+				};
+				if (!chargeDesign()) {
+					designRefused = true;
+					return failOpen(stoppedOutcome());
+				}
+				for (const attempt of [0, 1] as const) {
+					observationCount = 0;
+					chargedObservations = 0;
+					activeMesh = baseSupport.mesh;
+					({ domain, resolveSurfaceAddress } = baseSupport);
+					receiverAccountedBytes = baseReceiverAccountedBytes;
+					const discovery = await discoverAttempt(
+						attempt,
+						baseSupport,
+						timelineLease ? guideReservationBytes : null,
+					);
+					if (!discovery) return failOpen(cancelled());
+					fittedGuides = discovery.fitted;
+					const observedCasters = new Map(
+						admitted.map((source) => [
+							source.sourceId,
+							new Set(discovery.bySource.get(source.sourceId)!.observedCasters),
+						]),
+					);
+					const litChartKeys = new Set(
+						[...discovery.bySource.values()].flatMap((entry) => entry.litChartKeys),
+					);
+					const pilotRoots = WS6_BASE_ROOTS * (attempt + 1);
+					const splitEvidence = new Map<
 						string,
-						{
-							readonly a: Record<string, Ws6CasterEvidence>;
-							readonly b: Record<string, Ws6CasterEvidence>;
-						}
+						{ a: Record<string, Ws6CasterEvidence>; b: Record<string, Ws6CasterEvidence> }
 					>();
 					const streams: {
 						sourceId: string;
@@ -1681,103 +1634,69 @@ async function runProductionSession(
 						b: Ws6ReceiverObservation[];
 					}[] = [];
 					for (const source of admitted) {
-						const streamA: Ws6ReceiverObservation[] = [];
-						const streamB: Ws6ReceiverObservation[] = [];
-						const sourceSplit: {
-							a: Record<string, Ws6CasterEvidence>;
-							b: Record<string, Ws6CasterEvidence>;
-						} = { a: {}, b: {} };
+						const stream = {
+							sourceId: source.sourceId,
+							roots: pilotRoots,
+							a: [] as Ws6ReceiverObservation[],
+							b: [] as Ws6ReceiverObservation[],
+						};
+						const evidence = {
+							a: {} as Record<string, Ws6CasterEvidence>,
+							b: {} as Record<string, Ws6CasterEvidence>,
+						};
 						for (const side of ['a', 'b'] as const) {
-							const abRecipe = deriveForwardProducerRecipe({
+							const tally = new Ws6CasterTally();
+							const { transport } = openPilot({
 								source,
-								aperture,
-								scene,
-								shading,
-								resolveSurfaceAddress,
-								...(activeGuide ? { launchGuide: activeGuide } : {}),
-								...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-								...(rectEmitters.length ? { rectEmitters } : {}),
-								spectral: { mode: 'rgb-control' },
-								limits,
-							});
-							const abRole = side === 'a' ? 'split-a' : 'split-b';
-							const abIdentity = allocatePilotPlanIdentity({
-								source,
-								role: abRole,
-								designAttempt: attempt,
+								launchGuide: productionGuide(source),
+								role: side === 'a' ? 'split-a' : 'split-b',
+								attempt,
 								wave: side === 'a' ? 0 : 1,
 								replicates: 1,
-								recipe: abRecipe,
+								rootsPerReplicate: pilotRoots,
 								phase: 'discovery-ab',
 							});
-							const abPlan = planPilotForSource(
-								snapshotKey,
-								source,
-								abRecipe,
-								{ replicates: 1, rootsPerReplicate: abRoots },
-								`${attemptEpoch}:discovery-ab:${side.toUpperCase()}`,
-								abRole,
-								activeGuide ?? undefined,
-								abIdentity,
-							);
-							recordPilotPlan(abPlan, abRole);
-							const transport = makeTransport(source, abPlan, activeGuide ?? undefined);
-							const abBinding = validateForwardProducerBinding(transport, 'r0', 0, abRoots);
-							if (!abBinding.ok)
-								throw new Error(
-									`Producer binding refused (${abBinding.reason}): ${abBinding.message}`,
-								);
-							const target = side === 'a' ? streamA : streamB;
-							const splitGroups = new Map<string, Ws6CasterGroupAccumulator>();
-							for (let ordinal = 0; ordinal < abRoots; ordinal++) {
-								if (halted()) return failOpen(cancelled());
-								const traced = traceForwardRoot(transport, 'r0', ordinal, abBinding);
-								const closed = traced.closedRoot;
-								const casterId = traced.firstCasterOccurrencePath ?? 'unknown';
-								let rootTotal = 0;
-								if (closed) {
-									const rootId = `${source.sourceId}:a${attempt}:${side}:${ordinal}`;
-									for (const deposit of closed.deposits) {
-										if (deposit.address.chart.kind !== 's1-chart') continue;
-										let scalar = 0;
-										if (deposit.payload.kind === 'rgb-control') {
-											scalar =
-												Math.abs(deposit.payload.linearRgb[0]) +
-												Math.abs(deposit.payload.linearRgb[1]) +
-												Math.abs(deposit.payload.linearRgb[2]);
-										} else {
-											for (const lane of deposit.payload.lanes)
-												scalar += Math.abs(lane.extensiveWeight);
-										}
-										if (!(Number.isFinite(scalar) && scalar > 0)) continue;
-										rootTotal += scalar;
-										target.push({
-											cellId: deposit.leafId,
-											pointChart: [deposit.address.chart.u, deposit.address.chart.v],
-											weight: scalar,
-											rootId,
-											casterId,
-										});
-									}
-								}
-								if (Number.isFinite(rootTotal) && rootTotal > 0) {
-									const group = splitGroups.get(casterId) ?? {
-										scoredRoots: 0,
-										weightSum: 0,
-										weightSquares: 0,
-									};
-									group.scoredRoots += 1;
-									group.weightSum += rootTotal;
-									group.weightSquares += rootTotal * rootTotal;
-									splitGroups.set(casterId, group);
-								}
-								if ((ordinal + 1) % 512 === 0) await yieldTask();
-							}
-							sourceSplit[side] = finalizeWs6CasterEvidence(splitGroups);
+							const completed = await traceWs6PilotRange({
+								transport,
+								replicateId: 'r0',
+								count: pilotRoots,
+								clock: sliceClock,
+								phase: 'ws6-split-pilot',
+								shouldStop: designStopped,
+								onRoot(trace, ordinal) {
+									const before = stream[side].length;
+									const score = collectWs6PilotObservations(
+										trace,
+										`${side}:${ordinal}`,
+										stream[side],
+										{ channels: false },
+									);
+									tally.add(trace.firstCasterOccurrencePath ?? 'unknown', score);
+									observe(stream[side].length - before);
+								},
+							});
+							if (!completed) return failOpen(stoppedOutcome());
+							evidence[side] = tally.evidence();
+							for (const caster of tally.casters())
+								observedCasters.get(source.sourceId)!.add(caster);
 						}
-						splitEvidenceBySource.set(source.sourceId, sourceSplit);
-						streams.push({ sourceId: source.sourceId, roots: abRoots, a: streamA, b: streamB });
+						splitEvidence.set(source.sourceId, evidence);
+						streams.push(stream);
 					}
+					const chartByLeaf = new Map(
+						activeMesh.cells.map((cell) => [cell.cellId, cell.chartKey] as const),
+					);
+					const markLit = (observations: readonly Ws6ReceiverObservation[]) => {
+						for (const observation of observations) {
+							const chartKey = chartByLeaf.get(observation.cellId);
+							if (chartKey !== undefined) litChartKeys.add(chartKey);
+						}
+					};
+					for (const stream of streams) {
+						markLit(stream.a);
+						markLit(stream.b);
+					}
+					sliceClock.beginUnit('ws6-partition-select');
 					const selection = selectWs6AdaptivePartition({
 						mesh: activeMesh,
 						streams,
@@ -1785,143 +1704,97 @@ async function runProductionSession(
 						...(adaptiveFreeBytes !== null ? { maxBytes: adaptiveFreeBytes } : {}),
 						...(priorAdaptiveHistory ? { priorRefinement: priorAdaptiveHistory } : {}),
 					});
+					sliceClock.endUnit();
 					if (!selection.ok)
 						return failOpen(refuse('withheld', 'ws6-adaptive-selection-failed', selection.message));
+					await yieldTask();
 					if (selection.refined) {
 						activeMesh = selection.mesh;
 						({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
-						activeAnalyticGuide = makeAnalyticGuide(activeMesh);
-						discoveryState = await freezeDiscoveryGuide(
-							activeMesh,
-							activeAnalyticGuide,
-							attemptEpoch,
-							'discovery-refined',
-							attempt,
-						);
-						if (discoveryState.cancelled) return failOpen(cancelled());
-					} else {
-						activeMesh = baseMeshForAdaptive;
-						({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
-						activeAnalyticGuide = baseAnalyticGuide;
-						discoveryState = attemptDiscovery;
+						receiverAccountedBytes =
+							baseReceiverAccountedBytes +
+							Math.max(0, activeMesh.estimatedBytes - baseSupport.mesh.estimatedBytes);
+						if (!chargeDesign()) {
+							designRefused = true;
+							return failOpen(stoppedOutcome());
+						}
 					}
-					// Fresh independent validation block (R8). Its two independent
-					// replicate halves probe the selected mesh for unresolved strong
-					// votes without ever entering the production estimate.
-					const validationRoots = WS6_BASE_ROOTS * (attempt === 0 ? 1 : 2);
-					const validationReplicates = WS6_REPLICATE_COUNT;
-					const validationPerReplicate = validationRoots / validationReplicates;
-					const candidateGuide = discoveryState.guide ?? activeAnalyticGuide;
-					const validationStreams: {
-						sourceId: string;
-						roots: number;
-						a: Ws6ReceiverObservation[];
-						b: Ws6ReceiverObservation[];
-						knownCasters: readonly string[];
-						splitCasterEvidence: {
-							readonly a: Record<string, Ws6CasterEvidence>;
-							readonly b: Record<string, Ws6CasterEvidence>;
-						};
-					}[] = [];
+					// Fresh independent R8 block on the selected mesh: it checks unresolved
+					// strong votes and supplies every allocation mean, variance and cost.
+					const validationPerReplicate = pilotRoots / WS6_REPLICATE_COUNT;
+					const validationStreams: Ws6DiscoveryStream[] = [];
+					const allocationSources: Ws6ValidationAllocationSource[] = [];
 					for (const source of admitted) {
-						const halfA: Ws6ReceiverObservation[] = [];
-						const halfB: Ws6ReceiverObservation[] = [];
-						const validationRecipe = deriveForwardProducerRecipe({
+						const launchGuide = productionGuide(source);
+						const halves = [[], []] as [Ws6ReceiverObservation[], Ws6ReceiverObservation[]];
+						const work = new Ws6PilotWork(launchGuide?.boxes.length ?? 0);
+						const casterRootSums = new Map<string, number[][]>();
+						const { transport } = openPilot({
 							source,
-							aperture,
-							scene,
-							shading,
-							resolveSurfaceAddress,
-							...(candidateGuide ? { launchGuide: candidateGuide } : {}),
-							...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-							...(rectEmitters.length ? { rectEmitters } : {}),
-							spectral: { mode: 'rgb-control' },
-							limits,
-						});
-						const validationIdentity = allocatePilotPlanIdentity({
-							source,
+							launchGuide,
 							role: 'validation',
-							designAttempt: attempt,
+							attempt,
 							wave: 0,
-							replicates: validationReplicates,
-							recipe: validationRecipe,
+							replicates: WS6_REPLICATE_COUNT,
+							rootsPerReplicate: validationPerReplicate,
 							phase: 'validation',
 						});
-						const validationPlan = planPilotForSource(
-							snapshotKey,
-							source,
-							validationRecipe,
-							{ replicates: validationReplicates, rootsPerReplicate: validationPerReplicate },
-							`${attemptEpoch}:validation`,
-							'validation',
-							candidateGuide ?? undefined,
-							validationIdentity,
-						);
-						recordPilotPlan(validationPlan, 'validation');
-						const transport = makeTransport(source, validationPlan, candidateGuide ?? undefined);
-						for (let replicate = 0; replicate < validationReplicates; replicate++) {
-							const replicateId = `r${replicate}`;
-							const binding = validateForwardProducerBinding(
+						for (let replicate = 0; replicate < WS6_REPLICATE_COUNT; replicate++) {
+							const target = halves[replicate % 2]!;
+							const completed = await traceWs6PilotRange({
 								transport,
-								replicateId,
-								0,
-								validationPerReplicate,
-							);
-							if (!binding.ok)
-								throw new Error(`Producer binding refused (${binding.reason}): ${binding.message}`);
-							const target = replicate % 2 === 0 ? halfA : halfB;
-							for (let ordinal = 0; ordinal < validationPerReplicate; ordinal++) {
-								if (halted()) return failOpen(cancelled());
-								const traced = traceForwardRoot(transport, replicateId, ordinal, binding);
-								const closed = traced.closedRoot;
-								const casterId = traced.firstCasterOccurrencePath ?? 'unknown';
-								if (closed) {
-									const rootId = `${source.sourceId}:a${attempt}:v:${replicate}:${ordinal}`;
-									for (const deposit of closed.deposits) {
-										if (deposit.address.chart.kind !== 's1-chart') continue;
-										let scalar = 0;
-										let lumaWeight = 0;
-										if (deposit.payload.kind === 'rgb-control') {
-											const a0 = Math.abs(deposit.payload.linearRgb[0]);
-											const a1 = Math.abs(deposit.payload.linearRgb[1]);
-											const a2 = Math.abs(deposit.payload.linearRgb[2]);
-											scalar = a0 + a1 + a2;
-											lumaWeight = LUMA[0] * a0 + LUMA[1] * a1 + LUMA[2] * a2;
-										} else {
-											for (const lane of deposit.payload.lanes) {
-												const weight = Math.abs(lane.extensiveWeight);
-												scalar += weight;
-												lumaWeight += weight;
-											}
-										}
-										if (!(Number.isFinite(scalar) && scalar > 0)) continue;
-										target.push({
-											cellId: deposit.leafId,
-											pointChart: [deposit.address.chart.u, deposit.address.chart.v],
-											weight: scalar,
-											...(Number.isFinite(lumaWeight) && lumaWeight > 0 ? { lumaWeight } : {}),
-											rootId,
-											casterId,
-										});
+								replicateId: `r${replicate}`,
+								count: validationPerReplicate,
+								clock: sliceClock,
+								phase: 'ws6-validation-pilot',
+								shouldStop: designStopped,
+								onRoot(trace, ordinal) {
+									work.add(trace);
+									const before = target.length;
+									const score = collectWs6PilotObservations(
+										trace,
+										`${replicate}:${ordinal}`,
+										target,
+										{ channels: true },
+									);
+									observe(target.length - before);
+									const caster = trace.firstCasterOccurrencePath;
+									if (caster === undefined || !(score > 0)) return;
+									let sums = casterRootSums.get(caster);
+									if (!sums) {
+										sums = Array.from({ length: WS6_REPLICATE_COUNT }, () => []);
+										casterRootSums.set(caster, sums);
 									}
-								}
-								if ((ordinal + 1) % 512 === 0) await yieldTask();
-							}
+									sums[replicate]!.push(score);
+								},
+							});
+							if (!completed) return failOpen(stoppedOutcome());
 						}
+						const observed = observedCasters.get(source.sourceId)!;
 						validationStreams.push({
 							sourceId: source.sourceId,
-							roots: validationRoots / 2,
-							a: halfA,
-							b: halfB,
-							knownCasters: discoveryState.knownCastersBySource[source.sourceId] ?? [],
-							splitCasterEvidence: splitEvidenceBySource.get(source.sourceId) ?? { a: {}, b: {} },
+							roots: pilotRoots / 2,
+							a: halves[0],
+							b: halves[1],
+							knownCasters: discovery.bySource.get(source.sourceId)!.observedCasters,
+							splitCasterEvidence: splitEvidence.get(source.sourceId)!,
+						});
+						for (const caster of casterRootSums.keys()) observed.add(caster);
+						allocationSources.push({
+							sourceId: source.sourceId,
+							meanWork: work.mean,
+							requiredCasters,
+							casterRootSums,
+							observedCasters: [...observed].sort(),
 						});
 					}
+					sliceClock.beginUnit('ws6-validation-check');
 					const validation = evaluateWs6ValidationBlock({
 						mesh: activeMesh,
 						streams: validationStreams,
 						maxLiveCells: budget.maxLeaves,
 					});
+					sliceClock.endUnit();
 					if (!validation.ok)
 						return failOpen(
 							refuse('withheld', 'ws6-adaptive-validation-failed', validation.message),
@@ -1930,176 +1803,76 @@ async function runProductionSession(
 						labels.add('ws6-adaptive-retry');
 						continue;
 					}
-					const validationVariance = summarizeWs6ValidationBlockVariance(validationStreams);
-					if (validationVariance.ok) {
-						const bySource: Record<string, number> = {};
-						for (const [sourceId, summary] of Object.entries(validationVariance.bySource)) {
-							if (summary.observedRoots > 0) bySource[sourceId] = summary.variance;
-						}
-						validationChartVarianceBySource = bySource;
-					}
-					const regionVariance = summarizeWs6ValidationRegionVariance({
+					await yieldTask();
+					sliceClock.beginUnit('ws6-validation-variance');
+					const variance = summarizeWs6ValidationRegionVariance({
 						mesh: activeMesh,
 						streams: validationStreams,
 						votes: selection.votes,
 						leafPatchKeys: activeLeafPatchKeys,
+						displayFootprints: fixedWs6DisplayFootprints(activeMesh, WS6_DISPLAY_FOOTPRINT_M),
 					});
-					if (regionVariance.ok) {
-						validationRegionSummaries = regionVariance.regions;
-						validationLeafVariancesBySource = regionVariance.leafVariancesBySource;
-					}
-					for (const label of validation.labels) labels.add(label);
+					sliceClock.endUnit();
+					if (!variance.ok)
+						return failOpen(refuse('withheld', 'ws6-allocation-refused', variance.message));
+					await yieldTask();
+					sliceClock.beginUnit('ws6-allocation');
+					const allocation = allocateWs6FromValidation({
+						mesh: activeMesh,
+						regions: variance.regions,
+						leafChannelsBySource: variance.leafChannelsBySource,
+						channelCount: variance.channelCount,
+						sources: allocationSources,
+						litChartKeys,
+						replicateCount: WS6_REPLICATE_COUNT,
+					});
+					sliceClock.endUnit();
+					for (const label of [...validation.labels, ...selection.labels, ...allocation.labels])
+						labels.add(label);
 					if (!validation.requiresRetry) labels.add('ws6-adaptive-validated');
-					if (validation.requiresRetry) {
+					else {
 						labels.add('ws6-adaptive-limited');
 						labels.add('ws6-adaptive-retry-exhausted');
 					}
 					if (attempt > 0) labels.add('ws6-adaptive-retried');
-					finalSelection = selection;
-					finalAttempt = attempt;
-					guide = discoveryState.guide;
-					receiverGuideFrozen = discoveryState.receiverGuideFrozen;
-					discoveryGuideFrozen = discoveryState.discoveryGuideFrozen;
+					geometryCache.setAdaptiveHistory({
+						splitRounds: selection.splitRounds,
+						weakBits: selection.weakBits,
+					});
+					if (selection.refined) {
+						adaptiveRefinement = {
+							baseCellSizeM: cellSizeM ?? budget.cellSizeM,
+							splitRounds: selection.splitRounds,
+							partitionGeneration: activeMesh.partitionGeneration,
+						};
+						geometryKey = encodeCanonicalTuple([
+							'g4-ws6-adaptive-geometry/v1',
+							baseGeometryKey,
+							adaptiveRefinement.splitRounds,
+							adaptiveRefinement.partitionGeneration,
+						]);
+					}
+					design = { attempt, allocation, validationPerReplicate };
 					break;
 				}
-				if (!finalSelection)
-					return failOpen(refuse('withheld', 'ws6-adaptive-validation-failed', 'no selection'));
-				geometryCache.setAdaptiveHistory({
-					splitRounds: finalSelection.splitRounds,
-					weakBits: finalSelection.weakBits,
-				});
-				for (const label of finalSelection.labels) labels.add(label);
-				if (finalSelection.refined) {
-					const previousMesh = baseMeshForAdaptive;
-					activeMesh = finalSelection.mesh;
-					adaptiveRefinement = {
-						baseCellSizeM: cellSizeM ?? budget.cellSizeM,
-						splitRounds: finalSelection.splitRounds,
-						partitionGeneration: activeMesh.partitionGeneration,
-						...(finalAttempt > 0 ? { discoveryAttempt: finalAttempt } : {}),
-					};
-					geometryKey = encodeCanonicalTuple([
-						'g4-ws6-adaptive-geometry/v1',
-						baseGeometryKey,
-						adaptiveRefinement.splitRounds,
-						adaptiveRefinement.partitionGeneration,
-					]);
-					receiverAccountedBytes =
-						baseReceiverAccountedBytes +
-						Math.max(0, activeMesh.estimatedBytes - previousMesh.estimatedBytes);
-					({ domain, resolveSurfaceAddress } = buildDomainResolverFor(activeMesh));
-					activeAnalyticGuide = makeAnalyticGuide(activeMesh);
-					if (relightStore) {
-						relightContext = buildRelightTransportContext({
-							epochKey: key,
-							geometryKey: requestedGeometryKey,
-							partitionRefinement: adaptiveRefinement,
-							route,
-							shading,
-							fog: job.sources.fog,
-							sky: job.sources.sky,
-							replicates: budget.replicates,
-							rootsPerReplicate: budget.rootsPerReplicate,
-							maxBounces: budget.maxBounces,
-							topK: relightTopK,
-							sources: job.sources,
-							admittedSources: admitted,
-						});
-					}
-					if (timelineLease && sharedCapacity) {
-						const refinedLeaves = activeMesh.cells.filter((cell) => cell.isLeaf);
-						const incremental = Math.max(0, receiverAccountedBytes - geometryCache.chargedBytes());
-						const refinedDomainCount = new Set(refinedLeaves.map((cell) => cell.domainKey)).size;
-						const refinedStore = relightMode
-							? 0
-							: rawStoreMomentBytes(
-									refinedLeaves.length,
-									refinedDomainCount,
-									kind === 'allocate' ? 1 : budget.replicates,
-									admitted.length,
-								);
-						const refinedCg =
-							relightMode || kind === 'allocate' ? 0 : 11 * refinedLeaves.length * 8;
-						const refinedField =
-							relightMode || kind === 'allocate' ? 0 : refinedLeaves.length * 3 * 8 * 2;
-						const refinedPeak = relightMode
-							? incremental + refinedField
-							: kind === 'allocate'
-								? incremental + refinedStore
-								: incremental + refinedStore + refinedCg + refinedField;
-						const refinedPhases: CapacityTimelinePhase[] = relightMode
-							? [
-									{ name: 'relight', bytes: { gpu: 0, cpu: incremental + refinedField } },
-									{ name: 'rhs', bytes: { gpu: 0, cpu: incremental + refinedField } },
-									{ name: 'coupled-d1', bytes: { gpu: 0, cpu: incremental + refinedField } },
-									{ name: 'atomic-swap', bytes: { gpu: 0, cpu: (incremental + refinedField) * 2 } },
-								]
-							: kind === 'allocate'
-								? [{ name: 'forward', bytes: { gpu: 0, cpu: incremental + refinedStore } }]
-								: [
-										{ name: 'forward', bytes: { gpu: 0, cpu: incremental + refinedStore } },
-										{ name: 'reconstruction', bytes: { gpu: 0, cpu: refinedPeak } },
-										{ name: 'rhs', bytes: { gpu: 0, cpu: incremental + refinedField } },
-										{ name: 'coupled-d1', bytes: { gpu: 0, cpu: incremental + refinedField } },
-										{
-											name: 'atomic-swap',
-											bytes: { gpu: 0, cpu: (incremental + refinedField) * 2 },
-										},
-									];
-						if (
-							!timelineLease.trueUp({ gpu: 0, cpu: refinedPeak }, { phaseTable: refinedPhases })
-						) {
-							labels.add('capacity-admission-refused');
-							return failOpen(refuse('withheld', 'capacity-admission-refused'));
-						}
-					}
-				}
 			}
-			let guideApplied = false;
-			const guideForSource = (
-				source: ForwardTransportContext['source'],
-			): LaunchGuide | undefined => {
-				if (!guide) return undefined;
-				if (source.kind === 'point') {
-					guideApplied = true;
-					return guide;
-				}
-				if (source.kind === 'distant' || source.kind === 'sky') {
-					const issues = validateLaunchGuideForAperture(guide, {
-						center: aperture.center,
-						radius: aperture.radius,
-						launchDistance: aperture.launchDistance,
-					});
-					if (issues.length === 0) {
-						guideApplied = true;
-						return guide;
-					}
-				}
-				return undefined;
-			};
 			const recipes: ProducerGuideRecipe[] = admitted.map((source) => {
-				const launchGuide = guideForSource(source);
-				const recipe = deriveForwardProducerRecipe({
-					source,
-					aperture,
-					scene,
-					shading,
-					resolveSurfaceAddress,
-					...(launchGuide ? { launchGuide } : {}),
-					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
-					...(rectEmitters.length ? { rectEmitters } : {}),
-					spectral: { mode: 'rgb-control' },
-					limits,
-				});
-				return { source, recipe, launchGuide };
+				const launchGuide = productionGuide(source);
+				return { source, recipe: recipeFor(source, launchGuide), launchGuide };
 			});
-			if (guide && guideApplied) {
-				guideKey = guide.key;
+			const appliedGuides = recipes.flatMap(({ source, launchGuide }) =>
+				launchGuide ? [[source.sourceId, launchGuide.key] as const] : [],
+			);
+			if (appliedGuides.length > 0) {
+				const distinct = new Set(appliedGuides.map(([, guideId]) => guideId));
+				guideKey =
+					distinct.size === 1
+						? appliedGuides[0]![1]
+						: encodeCanonicalTuple(['g4-ws6-source-guides/v1', appliedGuides]);
 				labels.add('ws6-launch-guide');
-				if (discoveryGuideFrozen) labels.add('ws6-launch-guide-discovery');
-				if (receiverGuideFrozen) labels.add('ws6-launch-guide-receiver');
-			} else labels.add('ws6-launch-guide-unavailable');
-			const budgetRootsPerSource = budget.replicates * budget.rootsPerReplicate;
+				if (fittedGuides) labels.add('ws6-launch-guide-receiver');
+			}
+			if (appliedGuides.length < recipes.length) labels.add('ws6-launch-guide-unavailable');
 			const replayOrderedBlock = (replayInput: OrderedReplayBlockInput): readonly unknown[] => {
 				const context = contexts.find((c) => c.source.sourceId === replayInput.sourceId);
 				if (!context || context.plan.planKey !== replayInput.planKey)
@@ -2125,683 +1898,88 @@ async function runProductionSession(
 					).rawHistory;
 				return roots;
 			};
-			const runValidationPilot = async (): Promise<
-				| { readonly report: CausticAllocationReport }
-				| { readonly outcome: CausticContinuationRefusal }
-			> => {
-				const pilotRoots = Math.min(budget.rootsPerReplicate, 32);
-				const pilotReplicates = 1;
-				const validationWork: Record<string, number> = Object.fromEntries(
-					admitted.map((source) => [source.sourceId, 1]),
-				);
-				let allocationFailureReason: string | null = null;
-				let pilotReport: CausticAllocationReport | null = null;
-				let pilotStore: RawMeasureStore | null = null;
-				try {
-					if (pilotRoots < 2) allocationFailureReason = 'pilot-too-few-roots';
-					else {
-						const pilotBudget = { replicates: pilotReplicates, rootsPerReplicate: pilotRoots };
-						const pilotEpoch = `${designEpoch}:pilot`;
-						const allocationAttempt =
-							adaptiveRefinement?.discoveryAttempt ?? plannedPartition?.discoveryAttempt ?? 0;
-						const pilotPlans = recipes.map(({ source, recipe, launchGuide }) => {
-							const pilotIdentity = allocatePilotPlanIdentity({
-								source,
-								role: 'validation',
-								designAttempt: allocationAttempt,
-								wave: 0,
-								replicates: pilotReplicates,
-								recipe,
-								phase: 'allocation-pilot',
-							});
-							const pilotPlan = planForSource(
-								snapshotKey,
-								source,
-								recipe,
-								pilotBudget,
-								pilotEpoch,
-								launchGuide,
-								pilotIdentity,
-							);
-							recordPilotPlan(pilotPlan, 'validation');
-							return pilotPlan;
-						});
-						pilotStore = createRawMeasureStore({
-							domain,
-							ownership: ownership!,
-							basisLayout: CAUSTIC_BASIS,
-							plans: pilotPlans,
-							orderedPrefix: true,
-							replayOrderedBlock,
-						});
-						for (let ci = 0; ci < recipes.length && !allocationFailureReason; ci++) {
-							const { source, launchGuide } = recipes[ci]!;
-							const transport = makeTransport!(source, pilotPlans[ci]!, launchGuide);
-							for (let first = 0; first < pilotRoots; ) {
-								if (halted()) return { outcome: cancelled() };
-								const count = Math.min(ORDERED_PREFIX_BLOCK_SIZE, pilotRoots - first);
-								sliceClock.beginUnit('forward-pilot');
-								const bounds = computeForwardRangeMemoryBoundsForStore({
-									store: pilotStore,
-									transport,
-									replicateId: 'r0',
-									count,
-								});
-								const exec = executeForwardRange({
-									transport,
-									ownership: ownership!,
-									store: pilotStore,
-									snapshot,
-									replicateId: 'r0',
-									firstOrdinal: first,
-									count,
-									attemptId: `${input.id}:pilot:${source.sourceId}:${first}`,
-									memory: {
-										stagingCpuBytes: bounds.minStagingCpuBytes,
-										retainedCpuBytes: bounds.minRetainedCpuBytes,
-										ceilings,
-										headroomBytes: 0,
-										sharedHeadroomOwner: 'g4-ledger',
-									},
-									shouldCancel: () => halted(),
-								});
-								sliceClock.endUnit();
-								if (exec.status === 'cancelled') return { outcome: cancelled() };
-								if (exec.status !== 'committed') {
-									allocationFailureReason = `pilot-${exec.status}`;
-									break;
-								}
-								validationWork[source.sourceId] =
-									validationWork[source.sourceId]! +
-									exec.stats.queries +
-									exec.stats.triangles +
-									(launchGuide?.boxes.length ?? 0) * count;
-								first += count;
-								await yieldTask();
-							}
-						}
-						if (!allocationFailureReason && pilotStore) {
-							const means: Record<string, number[]> = {};
-							const covariances: Record<string, number[][]> = {};
-							const leafFluxVariancesBySource: Record<string, Record<string, number>> = {};
-							const peakLeafBySource: Record<
-								string,
-								{ leafId: string; meanDensity: number; varianceDensity: number }
-							> = {};
-							for (const source of admitted) {
-								means[source.sourceId] = [0, 0, 0];
-								covariances[source.sourceId] = [
-									[0, 0, 0],
-									[0, 0, 0],
-									[0, 0, 0],
-								];
-								leafFluxVariancesBySource[source.sourceId] = {};
-								peakLeafBySource[source.sourceId] = {
-									leafId: 'unobserved',
-									meanDensity: 0,
-									varianceDensity: 0,
-								};
-							}
-							const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
-							let covarianceOk = true;
-							let validationVarianceUsed = false;
-							const regionPilotMeans = new Map<string, Map<string, [number, number, number]>>();
-							const regionPilotCovariances = new Map<string, Map<string, number[][]>>();
-							const regionPilotPeaks = new Map<
-								string,
-								Map<string, { meanDensity: number; varianceDensity: number }>
-							>();
-							const domainRegionWeights = new Map<
-								string,
-								readonly { readonly regionId: string; readonly fraction: number }[]
-							>();
-							if (validationRegionSummaries.length > 0) {
-								const leafRegionIds = new Map<string, string[]>();
-								for (const region of validationRegionSummaries)
-									for (const leafId of region.leafIds) {
-										const list = leafRegionIds.get(leafId) ?? [];
-										list.push(region.regionId);
-										leafRegionIds.set(leafId, list);
-									}
-								const cellsByDomain = new Map<string, ReceiverCell[]>();
-								for (const cell of activeMesh.cells.filter((entry) => entry.isLeaf)) {
-									const list = cellsByDomain.get(cell.domainKey) ?? [];
-									list.push(cell);
-									cellsByDomain.set(cell.domainKey, list);
-								}
-								for (const [domainKey, cells] of cellsByDomain) {
-									const totalArea = cells.reduce(
-										(sum, cell) => sum + Math.max(0, cell.coveredAreaM2),
-										0,
-									);
-									if (!(totalArea > 0)) continue;
-									const areaByRegion = new Map<string, number>();
-									for (const cell of cells) {
-										for (const regionId of leafRegionIds.get(cell.cellId) ?? [])
-											areaByRegion.set(
-												regionId,
-												(areaByRegion.get(regionId) ?? 0) + Math.max(0, cell.coveredAreaM2),
-											);
-									}
-									const entries = [...areaByRegion.entries()]
-										.map(([regionId, area]) => ({ regionId, fraction: area / totalArea }))
-										.filter((entry) => entry.fraction > 0)
-										.sort((a, b) =>
-											a.regionId < b.regionId ? -1 : a.regionId > b.regionId ? 1 : 0,
-										);
-									if (entries.length > 0) domainRegionWeights.set(domainKey, entries);
-								}
-							}
-							for (const domainKey of domain.listDomainKeys()) {
-								const integral = pilotStore.readDomainIntegral({
-									domainKey,
-									expectedPartitionGeneration: activeMesh.partitionGeneration,
-									functional: { kind: 'basis-channels' },
-									sourceFilter: null,
-									gains,
-								});
-								if (integral.status !== 'measured' && integral.status !== 'provisional') {
-									allocationFailureReason = `pilot-integral-${integral.status}`;
-									break;
-								}
-								const domainRegions = domainRegionWeights.get(domainKey) ?? [];
-								for (const contribution of integral.sourceContributions) {
-									const mean = means[contribution.sourceId];
-									if (!mean) continue;
-									for (let c = 0; c < 3; c++)
-										mean[c] = mean[c]! + (contribution.integratedFluxBase[c] ?? 0);
-									for (const sample of domainRegions) {
-										let bySource = regionPilotMeans.get(sample.regionId);
-										if (!bySource) {
-											bySource = new Map();
-											regionPilotMeans.set(sample.regionId, bySource);
-										}
-										let regionMean = bySource.get(contribution.sourceId);
-										if (!regionMean) {
-											regionMean = [0, 0, 0];
-											bySource.set(contribution.sourceId, regionMean);
-										}
-										for (let c = 0; c < 3; c++)
-											regionMean[c] =
-												regionMean[c]! +
-												sample.fraction * (contribution.integratedFluxBase[c] ?? 0);
-									}
-									const domainMeanLuma =
-										LUMA[0] * (contribution.integratedFluxBase[0] ?? 0) +
-										LUMA[1] * (contribution.integratedFluxBase[1] ?? 0) +
-										LUMA[2] * (contribution.integratedFluxBase[2] ?? 0);
-									if (contribution.integratedCovarianceBase.ok) {
-										const matrix = contribution.integratedCovarianceBase.fullMatrix;
-										const sum = covariances[contribution.sourceId]!;
-										for (let i = 0; i < 3; i++)
-											for (let j = 0; j < 3; j++) sum[i]![j] = sum[i]![j]! + (matrix[i]?.[j] ?? 0);
-										for (const sample of domainRegions) {
-											let bySource = regionPilotCovariances.get(sample.regionId);
-											if (!bySource) {
-												bySource = new Map();
-												regionPilotCovariances.set(sample.regionId, bySource);
-											}
-											let regionCov = bySource.get(contribution.sourceId);
-											if (!regionCov) {
-												regionCov = [
-													[0, 0, 0],
-													[0, 0, 0],
-													[0, 0, 0],
-												];
-												bySource.set(contribution.sourceId, regionCov);
-											}
-											const weight = sample.fraction * sample.fraction;
-											for (let i = 0; i < 3; i++)
-												for (let j = 0; j < 3; j++)
-													regionCov[i]![j] = regionCov[i]![j]! + weight * (matrix[i]?.[j] ?? 0);
-										}
-										let domainVariance = 0;
-										for (let i = 0; i < 3; i++)
-											for (let j = 0; j < 3; j++)
-												domainVariance += LUMA[i]! * LUMA[j]! * (matrix[i]?.[j] ?? 0);
-										domainVariance = Math.max(0, domainVariance * pilotRoots);
-										leafFluxVariancesBySource[contribution.sourceId]![domainKey] = domainVariance;
-										const area = Math.max(1e-12, integral.totalCoveredAreaM2);
-										const densityMean = Math.abs(domainMeanLuma) / area;
-										const densityVar = domainVariance / (area * area);
-										const previousPeak = peakLeafBySource[contribution.sourceId]!;
-										if (densityMean > previousPeak.meanDensity)
-											peakLeafBySource[contribution.sourceId] = {
-												leafId: domainKey,
-												meanDensity: densityMean,
-												varianceDensity: densityVar,
-											};
-										for (const sample of domainRegions) {
-											if (sample.fraction < 0.5) continue;
-											let bySource = regionPilotPeaks.get(sample.regionId);
-											if (!bySource) {
-												bySource = new Map();
-												regionPilotPeaks.set(sample.regionId, bySource);
-											}
-											const previous = bySource.get(contribution.sourceId);
-											if (!previous || densityMean > previous.meanDensity)
-												bySource.set(contribution.sourceId, {
-													meanDensity: densityMean,
-													varianceDensity: densityVar,
-												});
-										}
-									} else covarianceOk = false;
-								}
-							}
-							if (!allocationFailureReason && covarianceOk) {
-								const vBySource: Record<string, number> = {};
-								let pilotAbsolute = 0;
-								for (const source of admitted) {
-									const mean = means[source.sourceId]!;
-									const meanLuma = LUMA[0] * mean[0]! + LUMA[1] * mean[1]! + LUMA[2] * mean[2]!;
-									pilotAbsolute += Math.abs(meanLuma);
-									const matrix = covariances[source.sourceId]!;
-									let variance = 0;
-									for (let i = 0; i < 3; i++)
-										for (let j = 0; j < 3; j++)
-											variance += LUMA[i]! * LUMA[j]! * (matrix[i]?.[j] ?? 0);
-									variance *= pilotRoots;
-									if (!(Number.isFinite(variance) && variance >= 0)) {
-										allocationFailureReason = 'pilot-variance-invalid';
-										break;
-									}
-									const validationVariance = validationChartVarianceBySource[source.sourceId];
-									if (validationVariance !== undefined) {
-										variance = validationVariance;
-										validationVarianceUsed = true;
-									}
-									vBySource[source.sourceId] = variance;
-								}
-								if (validationVarianceUsed) labels.add('ws6-validation-variance');
-								if (!allocationFailureReason) {
-									const proxyFor = (mean: number, variance: number): readonly number[] => {
-										const values = new Array<number>(pilotRoots).fill(mean);
-										if (pilotRoots >= 2) {
-											const delta = Math.sqrt((Math.max(0, variance) * (pilotRoots - 1)) / 2);
-											values[0] = mean + delta;
-											values[1] = mean - delta;
-										}
-										return values;
-									};
-									const pilotRootValuesBySource: Record<string, readonly number[]> = {};
-									const pilotFluxBySource: Record<string, number> = {};
-									const peakLeafRootDensitiesBySource: Record<string, readonly number[]> = {};
-									let pilotPeakDensity = 0;
-									for (const source of admitted) {
-										const mean = means[source.sourceId]!;
-										const lumaMean = LUMA[0] * mean[0]! + LUMA[1] * mean[1]! + LUMA[2] * mean[2]!;
-										const variance = vBySource[source.sourceId]!;
-										pilotRootValuesBySource[source.sourceId] = proxyFor(
-											Math.abs(lumaMean),
-											variance,
-										);
-										pilotFluxBySource[source.sourceId] = Math.abs(lumaMean);
-										const peak = peakLeafBySource[source.sourceId]!;
-										pilotPeakDensity += peak.meanDensity;
-										peakLeafRootDensitiesBySource[source.sourceId] = proxyFor(
-											peak.meanDensity,
-											peak.varianceDensity,
-										);
-									}
-									const sparseScreen = applyWs6SparseScreen(
-										admitted.map((source) => [...pilotRootValuesBySource[source.sourceId]!]),
-									);
-									if (sparseScreen.ok && sparseScreen.sparse) labels.add('ws6-sparse-pilot-view');
-									const gains = Object.fromEntries(admitted.map((s) => [s.sourceId, 1]));
-									const fluxObjective = createWs6FluxObjective({
-										objectiveId: 'ws6-chart-flux',
-										regionId: activeMesh.partitionGeneration,
-										regionKind: 'chart-component',
-										pilotRootValuesBySource,
-										gainsBySource: gains,
-										chartAbsoluteFlux: pilotAbsolute,
-										potentiallyLit: true,
-									});
-									const shapeObjective = createWs6IntegratedShapeObjective({
-										objectiveId: 'ws6-chart-integrated-shape',
-										regionId: activeMesh.partitionGeneration,
-										regionKind: 'chart-component',
-										leafFluxVariancesBySource,
-										pilotFluxBySource,
-										pilotAbsoluteFluxBySource: pilotFluxBySource,
-										gainsBySource: gains,
-										chartAbsoluteFlux: pilotAbsolute,
-										potentiallyLit: true,
-									});
-									const peakObjective = createWs6PeakObjective({
-										objectiveId: 'ws6-chart-peak',
-										regionId: activeMesh.partitionGeneration,
-										regionKind: 'chart-component',
-										peakLeafRootDensitiesBySource,
-										gainsBySource: gains,
-										pilotPeakDensity,
-										chartPeakDensity: pilotPeakDensity,
-									});
-									const extraObjectives: Ws6AllocationObjective[] = [];
-									let regionValidationVarianceUsed = false;
-									for (const region of validationRegionSummaries) {
-										const regionRootValuesBySource: Record<string, readonly number[]> = {};
-										const regionFluxBySource: Record<string, number> = {};
-										const regionLeafVariances: Record<string, Record<string, number>> = {};
-										for (const source of admitted) {
-											const sourceId = source.sourceId;
-											const meanVec = regionPilotMeans.get(region.regionId)?.get(sourceId) ?? [
-												0, 0, 0,
-											];
-											const lumaMean =
-												LUMA[0] * meanVec[0]! + LUMA[1] * meanVec[1]! + LUMA[2] * meanVec[2]!;
-											const meanAbs = Math.abs(lumaMean);
-											let variance = 0;
-											const validationSummary = region.bySource[sourceId];
-											if (validationSummary && validationSummary.observedRoots > 0) {
-												variance = validationSummary.variance;
-												regionValidationVarianceUsed = true;
-											} else {
-												const cov = regionPilotCovariances.get(region.regionId)?.get(sourceId);
-												if (cov) {
-													let pilotVariance = 0;
-													for (let i = 0; i < 3; i++)
-														for (let j = 0; j < 3; j++)
-															pilotVariance += LUMA[i]! * LUMA[j]! * (cov[i]?.[j] ?? 0);
-													variance = Math.max(0, pilotVariance * pilotRoots);
-												}
-											}
-											regionFluxBySource[sourceId] = meanAbs;
-											regionRootValuesBySource[sourceId] = proxyFor(meanAbs, variance);
-											const leafMap: Record<string, number> = {};
-											const sourceLeafVariances = validationLeafVariancesBySource[sourceId] ?? {};
-											for (const leafId of region.leafIds)
-												leafMap[leafId] = Math.max(0, sourceLeafVariances[leafId] ?? 0);
-											regionLeafVariances[sourceId] = leafMap;
-										}
-										const regionFlux = createWs6FluxObjective({
-											objectiveId: `ws6-region-flux:${region.regionId}`,
-											regionId: region.regionId,
-											regionKind: region.regionKind,
-											pilotRootValuesBySource: regionRootValuesBySource,
-											gainsBySource: gains,
-											chartAbsoluteFlux: pilotAbsolute,
-											potentiallyLit: true,
-											local: true,
-										});
-										if (!regionFlux.ok) {
-											allocationFailureReason = `objective-region-${regionFlux.reason}`;
-											break;
-										}
-										extraObjectives.push(regionFlux.objective);
-										if (region.regionKind === 'voted-interior') {
-											const regionShape = createWs6IntegratedShapeObjective({
-												objectiveId: `ws6-voted-interior-shape:${region.regionId}`,
-												regionId: region.regionId,
-												regionKind: 'voted-interior',
-												leafFluxVariancesBySource: regionLeafVariances,
-												pilotFluxBySource: regionFluxBySource,
-												pilotAbsoluteFluxBySource: regionFluxBySource,
-												gainsBySource: gains,
-												chartAbsoluteFlux: pilotAbsolute,
-												potentiallyLit: true,
-												local: true,
-											});
-											if (!regionShape.ok) {
-												allocationFailureReason = `objective-region-${regionShape.reason}`;
-												break;
-											}
-											extraObjectives.push(regionShape.objective);
-											const regionPeakBySource: Record<string, readonly number[]> = {};
-											let regionPilotPeakDensity = 0;
-											for (const source of admitted) {
-												const peak = regionPilotPeaks
-													.get(region.regionId)
-													?.get(source.sourceId) ?? {
-													meanDensity: 0,
-													varianceDensity: 0,
-												};
-												regionPilotPeakDensity += peak.meanDensity;
-												regionPeakBySource[source.sourceId] = proxyFor(
-													peak.meanDensity,
-													peak.varianceDensity,
-												);
-											}
-											const regionPeak = createWs6PeakObjective({
-												objectiveId: `ws6-voted-interior-peak:${region.regionId}`,
-												regionId: region.regionId,
-												regionKind: 'voted-interior',
-												peakLeafRootDensitiesBySource: regionPeakBySource,
-												gainsBySource: gains,
-												pilotPeakDensity: regionPilotPeakDensity,
-												chartPeakDensity: pilotPeakDensity,
-												potentiallyLit: true,
-												local: true,
-											});
-											if (!regionPeak.ok) {
-												allocationFailureReason = `objective-region-${regionPeak.reason}`;
-												break;
-											}
-											extraObjectives.push(regionPeak.objective);
-										}
-									}
-									if (regionValidationVarianceUsed) labels.add('ws6-validation-region-variance');
-									const objectiveFailure = allocationFailureReason
-										? null
-										: !fluxObjective.ok
-											? fluxObjective.reason
-											: !shapeObjective.ok
-												? shapeObjective.reason
-												: !peakObjective.ok
-													? peakObjective.reason
-													: null;
-									if (objectiveFailure) allocationFailureReason = `objective-${objectiveFailure}`;
-									else if (
-										!allocationFailureReason &&
-										fluxObjective.ok &&
-										shapeObjective.ok &&
-										peakObjective.ok
-									) {
-										const allocated = allocateWs6Targets({
-											sources: admitted.map((source) => ({
-												sourceId: source.sourceId,
-												validationWork: validationWork[source.sourceId]!,
-											})),
-											objectives: [
-												fluxObjective.objective,
-												shapeObjective.objective,
-												peakObjective.objective,
-												...extraObjectives,
-											],
-											replicateCount: budget.replicates,
-										});
-										if (!allocated.ok) allocationFailureReason = `allocation-${allocated.reason}`;
-										else {
-											const nextPlanned: Record<string, number> = {};
-											const perSource: CausticAllocationSourceReport[] = [];
-											const flags = new Set<string>();
-											let cappedAny = false;
-											let budgetMisaligned = false;
-											for (const allocationSource of allocated.sources) {
-												const allocatedRoots = allocationSource.targetRoots;
-												let plannedTotal = allocatedRoots;
-												let budgetCapped = false;
-												if (plannedTotal > budgetRootsPerSource) {
-													plannedTotal = budgetRootsPerSource;
-													budgetCapped = true;
-												}
-												const perReplicate = plannedTotal / budget.replicates;
-												if (
-													!Number.isSafeInteger(perReplicate) ||
-													perReplicate <= 0 ||
-													perReplicate > budget.rootsPerReplicate
-												) {
-													budgetMisaligned = true;
-													break;
-												}
-												if (budgetCapped) cappedAny = true;
-												nextPlanned[allocationSource.sourceId] = perReplicate;
-												for (const flag of allocationSource.unresolvedFlags) flags.add(flag);
-												perSource.push({
-													sourceId: allocationSource.sourceId,
-													allocatedRoots,
-													actualRootsPerReplicate: perReplicate,
-													budgetCapped,
-													sparse:
-														allocationSource.sparseFloorApplied ||
-														allocationSource.stopLimitedAtSparseFloor ||
-														allocationSource.unresolvedFlags.includes('sparse-caster-support') ||
-														allocationSource.unresolvedFlags.includes(
-															'wholly-unobserved-active-support',
-														),
-													unresolvedFlags: allocationSource.unresolvedFlags,
-												});
-											}
-											if (budgetMisaligned)
-												allocationFailureReason = 'allocation-budget-misaligned';
-											else {
-												for (const sourceId of Object.keys(nextPlanned))
-													plannedPerReplicate[sourceId] = nextPlanned[sourceId]!;
-												pilotReport = {
-													status: 'allocated',
-													reason: null,
-													planKey: allocated.productionPlan.planKey,
-													pilotReplicates,
-													pilotRootsPerReplicate: pilotRoots,
-													sources: perSource.sort((a, b) =>
-														a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
-													),
-													unresolvedFlags: [...flags].sort(),
-													budgetCapped: cappedAny,
-												};
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				} finally {
-					if (pilotStore && !pilotStore.isReleased()) pilotStore.release();
-				}
-				if (!pilotReport) {
-					pilotReport = {
-						status: 'refused',
-						reason: allocationFailureReason ?? 'allocation-unavailable',
-						planKey: null,
-						pilotReplicates,
-						pilotRootsPerReplicate: pilotRoots,
-						sources: admitted
-							.map((source) => ({
-								sourceId: source.sourceId,
-								allocatedRoots: budgetRootsPerSource,
-								actualRootsPerReplicate: budget.rootsPerReplicate,
-								budgetCapped: false,
-								sparse: false,
-								unresolvedFlags: [],
-							}))
-							.sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0)),
-						unresolvedFlags: [],
-						budgetCapped: false,
-					};
-				}
-				return { report: pilotReport };
-			};
 			if (kind === 'direct') {
-				const firstLight512 =
-					budget.replicates === WS6_REPLICATE_COUNT && budget.rootsPerReplicate === 512;
-				if (firstLight512) {
-					labels.add('ws6-first-light');
-				} else {
-					const pilot = await runValidationPilot();
-					if ('outcome' in pilot) return failOpen(pilot.outcome);
-					if (pilot.report.status !== 'allocated')
-						return failOpen(
-							refuse(
-								'withheld',
-								'ws6-allocation-refused',
-								pilot.report.reason ?? 'allocation-unavailable',
-							),
-						);
-					allocationReport = pilot.report;
-					labels.add('ws6-allocation');
-					if (pilot.report.budgetCapped) labels.add('ws6-allocation-capped');
-				}
+				// A direct run spends its configured fixed budget from geometry alone.
+				labels.add(
+					budget.replicates === WS6_REPLICATE_COUNT && budget.rootsPerReplicate === 512
+						? 'ws6-first-light'
+						: 'ws6-fixed-budget',
+				);
 			} else if (kind === 'allocate') {
-				const pilot = await runValidationPilot();
-				if ('outcome' in pilot) return failOpen(pilot.outcome);
-				const pilotReport = pilot.report;
-				if (pilotReport.status !== 'allocated')
+				const allocated = design!.allocation.result;
+				if (!allocated.ok)
 					return failOpen(
 						refuse(
 							'withheld',
 							'ws6-allocation-refused',
-							pilotReport.reason ?? 'allocation-unavailable',
+							`${allocated.reason}: ${allocated.message}`,
 						),
 					);
-				const budgetCap = budget.replicates * budget.rootsPerReplicate;
-				const planSources: {
-					readonly sourceId: string;
-					readonly targetRoots: number;
-					readonly exponent: number;
-					readonly sparse: boolean;
-					readonly unresolvedFlags: readonly string[];
-				}[] = [];
-				let cappedAny = pilotReport.budgetCapped;
-				for (const source of pilotReport.sources) {
-					let target = 0;
-					let exponent = -1;
-					for (let e = 0; e <= 9; e++) {
-						const candidate = WS6_BASE_ROOTS * 2 ** e;
-						if (
-							candidate <= source.allocatedRoots &&
-							candidate <= budgetCap &&
-							candidate <= WS6_TARGET_CAP_ROOTS
-						) {
-							target = candidate;
-							exponent = e;
-						}
-					}
-					if (exponent < 0)
-						return failOpen(
-							refuse(
-								'withheld',
-								'ws6-allocation-below-canonical-base',
-								`source ${source.sourceId} allocated ${source.allocatedRoots} roots; canonical base requires ${WS6_BASE_ROOTS}`,
-							),
-						);
-					if (target < source.allocatedRoots) cappedAny = true;
-					planSources.push({
-						sourceId: source.sourceId,
-						targetRoots: target,
+				const budgetCap = Math.min(
+					budget.replicates * budget.rootsPerReplicate,
+					WS6_TARGET_CAP_ROOTS,
+				);
+				if (budgetCap < WS6_BASE_ROOTS)
+					return failOpen(
+						refuse(
+							'withheld',
+							'ws6-allocation-below-canonical-base',
+							`budget admits ${budgetCap} roots per source; canonical base requires ${WS6_BASE_ROOTS}`,
+						),
+					);
+				const budgetExponent = Math.floor(Math.log2(budgetCap / WS6_BASE_ROOTS));
+				const planned = allocated.sources.map((source) => {
+					const exponent = Math.min(source.exponent, budgetExponent);
+					return {
+						source,
 						exponent,
-						sparse: source.sparse,
-						unresolvedFlags: source.unresolvedFlags,
-					});
-				}
+						targetRoots: WS6_BASE_ROOTS * 2 ** exponent,
+						sparse:
+							source.sparseFloorApplied ||
+							source.stopLimitedAtSparseFloor ||
+							source.unresolvedFlags.includes('sparse-caster-support'),
+					};
+				});
+				const unresolvedFlags = [
+					...new Set(allocated.sources.flatMap((source) => source.unresolvedFlags)),
+				].sort();
 				const created = createWs6ProductionPlan({
-					sources: planSources,
+					sources: planned.map((entry) => ({
+						sourceId: entry.source.sourceId,
+						targetRoots: entry.targetRoots,
+						exponent: entry.exponent,
+						sparse: entry.sparse,
+						unresolvedFlags: entry.source.unresolvedFlags,
+					})),
 					replicateCount: WS6_REPLICATE_COUNT,
-					unresolvedFlags: pilotReport.unresolvedFlags,
+					unresolvedFlags,
 					...(adaptiveRefinement ? { partitionRefinement: adaptiveRefinement } : {}),
+					launchProposal: fittedGuides
+						? { mode: 'fitted', discoveryAttempt: design!.attempt }
+						: { mode: 'geometry' },
 				});
 				if (!created.ok)
 					return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
 				const allocatedPlan = created.plan;
-				const planSourceById = new Map(
-					allocatedPlan.sources.map((source) => [source.sourceId, source] as const),
-				);
-				const sourceReports: CausticAllocationSourceReport[] = pilotReport.sources
-					.map((source) => {
-						const planned = planSourceById.get(source.sourceId)!;
-						const budgetCapped = planned.targetRoots < source.allocatedRoots || source.budgetCapped;
-						if (budgetCapped) cappedAny = true;
-						return {
-							...source,
-							actualRootsPerReplicate: planned.targetPerReplicate,
-							budgetCapped,
-						};
-					})
+				const sourceReports: CausticAllocationSourceReport[] = planned
+					.map((entry) => ({
+						sourceId: entry.source.sourceId,
+						allocatedRoots: entry.source.targetRoots,
+						actualRootsPerReplicate: entry.targetRoots / WS6_REPLICATE_COUNT,
+						budgetCapped: entry.targetRoots < entry.source.targetRoots,
+						sparse: entry.sparse,
+						unresolvedFlags: entry.source.unresolvedFlags,
+					}))
 					.sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0));
+				const cappedAny = sourceReports.some((source) => source.budgetCapped);
 				allocationReport = {
-					...pilotReport,
+					status: 'allocated',
+					reason: null,
 					planKey: allocatedPlan.planKey,
+					pilotReplicates: WS6_REPLICATE_COUNT,
+					pilotRootsPerReplicate: design!.validationPerReplicate,
 					sources: sourceReports,
+					unresolvedFlags,
 					budgetCapped: cappedAny,
 				};
 				const estimationBySource = new Map(
@@ -2938,24 +2116,27 @@ async function runProductionSession(
 					replicateId,
 					count: sliceCount,
 				});
-				const exec = executeForwardRange({
-					transport,
-					ownership: ownership!,
-					store: store!,
-					snapshot,
-					replicateId,
-					firstOrdinal: first,
-					count: sliceCount,
-					attemptId: `${input.id}:${context.source.sourceId}:${replicateId}:${first}`,
-					memory: {
-						stagingCpuBytes: bounds.minStagingCpuBytes,
-						retainedCpuBytes: bounds.minRetainedCpuBytes,
-						ceilings,
-						headroomBytes: 0,
-						sharedHeadroomOwner: 'g4-ledger',
+				const exec = await executeForwardRangeCooperative(
+					{
+						transport,
+						ownership: ownership!,
+						store: store!,
+						snapshot,
+						replicateId,
+						firstOrdinal: first,
+						count: sliceCount,
+						attemptId: `${input.id}:${context.source.sourceId}:${replicateId}:${first}`,
+						memory: {
+							stagingCpuBytes: bounds.minStagingCpuBytes,
+							retainedCpuBytes: bounds.minRetainedCpuBytes,
+							ceilings,
+							headroomBytes: 0,
+							sharedHeadroomOwner: 'g4-ledger',
+						},
+						shouldCancel: () => halted(),
 					},
-					shouldCancel: () => halted(),
-				});
+					() => sliceClock.checkpoint(halted),
+				);
 				sliceClock.endUnit();
 				if (exec.status === 'cancelled') return { status: 'outcome', outcome: cancelled() };
 				if (exec.status !== 'committed') {
