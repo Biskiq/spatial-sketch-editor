@@ -11,6 +11,7 @@
  *   --list                print the phase plan and gate inventory, run nothing
  *   --allow-contended     run although the host is not ready (evidence is diagnostic)
  *   --diagnostic          record diagnostic evidence only
+ *   --trace-gc            trace garbage collection and match it to slice breaches (diagnostic)
  *   --label=<text>        free-text label stored in the run manifest
  *
  * Without outDir, artifacts go to the run directory in the QEI evidence store.
@@ -61,6 +62,7 @@ import {
 	storeRoot,
 	witnessFingerprint,
 } from '../../../../../tools/qualification/qei.mjs';
+import { breachGcOverlap, GC_TRACE_ANCHOR, GC_TRACE_CATEGORIES, gcPauses } from './gc-trace.mjs';
 import { CAPABILITIES, FINGERPRINT_GROUPS, LANES, PHASES, PROGRAMME, runConfig, WITNESSES } from './witnesses.mjs';
 
 const editorDir = resolve(import.meta.dirname, '../../..');
@@ -78,6 +80,8 @@ const flags = Object.fromEntries(
 			return [key, value.length ? value.join('=') : true];
 		}),
 );
+// Tracing itself costs time, so a traced run is never acceptance evidence.
+if (flags['trace-gc']) flags.diagnostic = true;
 const outArg = positional[0];
 const requested = positional.slice(1);
 const unsupported = requested.filter((backend) => backend !== 'webgpu');
@@ -1121,6 +1125,8 @@ try {
 					};
 				}
 			});
+			if (flags['trace-gc'])
+				await browser.startTracing(page, { categories: GC_TRACE_CATEGORIES, screenshots: false });
 			page.on('crash', () => crashEvents.push({ kind: 'page-crash', atMs: Date.now() - backendStarted }));
 			try {
 				cdp = await page.context().newCDPSession(page);
@@ -1980,6 +1986,27 @@ try {
 			row.finishedAt = new Date().toISOString();
 			run.abort(`runner exception outside a phase: ${String(error).slice(0, 300)}`);
 		} finally {
+			if (flags['trace-gc'] && page) {
+				const anchorWallMs = await page
+					.evaluate(
+						(name) => performance.timeOrigin + performance.mark(name).startTime,
+						GC_TRACE_ANCHOR,
+					)
+					.catch(() => null);
+				const trace = await browser.stopTracing().catch(() => null);
+				const pauses =
+					trace && anchorWallMs !== null
+						? gcPauses(JSON.parse(trace.toString('utf8')).traceEvents, anchorWallMs)
+						: null;
+				const telemetry = {};
+				for (const view of ['matteCourt', 'matteReceiver', 'full']) {
+					const snapshot = row[view]?.snapshot ?? row[view]?.snapshots?.stage;
+					const slices = snapshot?.caustic?.lastReport?.sliceTelemetry;
+					if (slices) telemetry[view] = pauses && breachGcOverlap(slices.breaches, pauses);
+				}
+				row.gcTrace = { breaches: telemetry, pauses };
+				console.log(`gc trace ${JSON.stringify(telemetry)}`);
+			}
 			if (page) await page.close().catch(() => undefined);
 		}
 	}
