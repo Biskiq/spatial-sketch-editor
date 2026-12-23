@@ -193,9 +193,13 @@ export function createDisplayDenoiser(options: {
 			upload(guide, texels);
 		});
 		network ??= loadNetwork(current);
-		await (
-			await network
-		).denoiseTextures({ color, albedo: guides[0], normal: guides[1], hdr: true, output: clean });
+		await (await network).denoiseTextures({
+			color,
+			albedo: guides[0],
+			normal: guides[1],
+			hdr: true,
+			output: clean,
+		});
 		// The renderer or this stage may have gone meanwhile, and the textures with it.
 		if (disposed || device !== current || working?.clean !== clean) return skip('released');
 		finish ??= current.createComputePipeline({

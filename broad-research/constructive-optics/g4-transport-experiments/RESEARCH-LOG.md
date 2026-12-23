@@ -193,7 +193,7 @@ against the 32 ms limit. Its two likely causes now carry their own labels, and a
 
 The very dark centre floor is no fault: the walnut's tint times its texture reflects about 8 / 4 / 2 %.
 
-## 9. Wavelengths go on apart from dispersive glass · picture pending
+## 9. Wavelengths go on apart from dispersive glass · `df6f9828e`
 
 A path carries eight wavelengths. At the first dispersive solid it used to keep one and drop seven, so each
 path behind the glass block landed as one saturated colour. Now all eight go on, each with an eighth of the
@@ -215,6 +215,9 @@ output are not comparable, because the first run includes the warm-up.
 booked as omitted. Charging every run for that broke nine tests with tight budgets, so only scenes with
 a dispersive solid pay.
 
+**This limit was a mistake; see entry 13.** One path in about 190,000 did need more, and one cut path refuses
+a whole refinement.
+
 **Test.** A prism: each path's energy balances to rounding, eight wavelengths leave in order, the mean
 agrees with one-wavelength paths, and the squared error is less than half of theirs. Two earlier forms of this test failed through
 their own faults: smoothed normals on a three-sided prism, and an order check along the prism's axis, where
@@ -222,7 +225,8 @@ the direction does not change.
 
 ## 10. Bounces aimed at bright patches, then solved once · `cac474933`, `a9983985c`, `a7519322b`
 
-Pictures pending. Errors below are at 96 × 60 against independent path-traced references.
+The picture for entries 9 to 11 is run `20261223T232313Z-a33d8c` at `aecaeb274`, `pictures/09-11-before-after.png`.
+Errors below are at 96 × 60 against independent path-traced references.
 
 - **Guide.** Half of the broad bounces aim at the bright patches of the solved room. It lowers noise
   per sample, but at equal time it first lost, because preparing the aim cost more than it saved.
@@ -280,7 +284,23 @@ so that their own noise drops out. Relative error over all pixels:
   (west); plain interpolation gives 0.49 in the gallery. Tracing costs by the sample, so fewer
   pixels save nothing by themselves. For a still camera its temporal part averages shifted frames,
   which our samples already do.
-- Using the denoiser in the product adds a dependency, which is the owner's decision.
+- The owner approved it for the product on 2026-12-23.
+
+## 13. A rare path refused whole refinements · `7f7cb00dd`
+
+The capture of entries 9 to 11 passed its usual 24 of 28 gates, but its Preview lost the G4 light after the first
+milestone (`forward-commit-refused`). No gate looks at that.
+
+**Not the cause:** the memory budget, which the first guess blamed. It refused nothing.
+
+**Cause.** Entry 9 let a root hold 49 nodes. A sun path that crosses several panes and the glass block with eight
+wavelengths can need more. It was cut off, and the statistics rightly refuse a cut path. Sun only, new
+random numbers each time (`trunc.test.ts`): 13 such paths in about 4.5 million. A source gets up to 131,072 paths.
+
+**Fix.** When a root runs short of room, one of its waiting wavelengths is drawn in proportion to power and
+carries the power of all. Each wavelength keeps its own power on average, and the total exactly. The limit
+is now 66 nodes at 16 bounces, which guarantees every branch room for a full path; roots up to 34 nodes, the
+largest seen in entry 9, are traced as before. After it: none in 3.1 million sun paths.
 
 ## Tried and rejected
 
