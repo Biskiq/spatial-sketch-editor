@@ -658,6 +658,15 @@ export function projectWs6TwoOneRadii(
 	sByIndex: Float64Array,
 	adjacency: readonly (readonly number[])[],
 ): Float64Array {
+	return drainSteps(projectWs6TwoOneRadiiSteps(cellIds, sByIndex, adjacency));
+}
+
+/** Neighbour order and repeats do not matter: the minorant is unique. */
+function* projectWs6TwoOneRadiiSteps(
+	cellIds: readonly string[],
+	sByIndex: Float64Array,
+	adjacency: readonly (readonly number[])[],
+): Generator<void, Float64Array, void> {
 	const n = cellIds.length;
 	const b = Float64Array.from(sByIndex);
 	// 1-based heap of cell indices; pos[i] is the heap position, or -1 finalized.
@@ -701,9 +710,13 @@ export function projectWs6TwoOneRadii(
 		heap[i + 1] = i;
 		pos[i] = i + 1;
 	}
-	for (let i = n >> 1; i >= 1; i--) siftDown(i, n);
+	for (let i = n >> 1; i >= 1; i--) {
+		if (i % 4096 === 0) yield;
+		siftDown(i, n);
+	}
 	let size = n;
 	while (size > 0) {
+		if (size % 2048 === 0) yield;
 		const i = heap[1]!;
 		const last = heap[size]!;
 		heap[1] = last;
@@ -753,9 +766,11 @@ export function* ws6BandwidthRadiiSteps(
 			'WS6 bandwidth requires a positive safe integer minimum cumulative root count.',
 		);
 	const sorted = [...input.cells].sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	yield;
 	const indexById = new Map<string, number>();
 	const sByIndex = new Float64Array(sorted.length);
 	for (let i = 0; i < sorted.length; i++) {
+		if (i % 8192 === 8191) yield;
 		const cell = sorted[i]!;
 		if (typeof cell.cellId !== 'string' || cell.cellId.length === 0)
 			return ws6BandwidthFailure('invalid-cell', 'WS6 bandwidth cellId must be nonempty.');
@@ -775,7 +790,7 @@ export function* ws6BandwidthRadiiSteps(
 		sByIndex[i] = Math.min(cell.nominalSideM, Math.sqrt(cell.areaM2));
 	}
 	yield;
-	const adjacencySets = sorted.map(() => new Set<number>());
+	const adjacency: number[][] = sorted.map(() => []);
 	let linked = 0;
 	for (const face of input.faces) {
 		if (++linked % 1024 === 0) yield;
@@ -787,13 +802,11 @@ export function* ws6BandwidthRadiiSteps(
 				`WS6 bandwidth face references unknown cell ${face.cellA}/${face.cellB}.`,
 			);
 		if (ia === ib) continue;
-		adjacencySets[ia]!.add(ib);
-		adjacencySets[ib]!.add(ia);
+		adjacency[ia]!.push(ib);
+		adjacency[ib]!.push(ia);
 	}
 	yield;
-	const adjacency = adjacencySets.map((set) => [...set].sort((a, b) => a - b));
-	yield;
-	const b = projectWs6TwoOneRadii(
+	const b = yield* projectWs6TwoOneRadiiSteps(
 		sorted.map((cell) => cell.cellId),
 		sByIndex,
 		adjacency,

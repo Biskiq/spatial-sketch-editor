@@ -1160,9 +1160,11 @@ export function* ws6ReconstructedFieldSteps(
 	const leafById = new Map(
 		input.mesh.cells.filter((cell) => cell.isLeaf).map((cell) => [cell.cellId, cell] as const),
 	);
+	yield;
 	const cellIds = operator.cellIds;
 	const cellCount = cellIds.length;
 	for (let i = 0; i < cellCount; i++) {
+		if (i % 8192 === 8191) yield;
 		const cellId = cellIds[i]!;
 		if (!leafById.has(cellId) || !raw.cells[cellId])
 			return fail(
@@ -1178,6 +1180,7 @@ export function* ws6ReconstructedFieldSteps(
 	const sourceReports: Record<string, ReconstructedReceiverField['sources'][string]> = {};
 	const packedSources: PackedSource[] = [];
 	const radii = Float64Array.from(operator.radiiM);
+	yield;
 	const radiusByCell = packedRadii(cellIds, radii);
 	let maxCollapsedFraction = 0;
 	let maxInheritedCountFraction = 0;
@@ -1263,6 +1266,7 @@ export function* ws6ReconstructedFieldSteps(
 					leaf.coveredAreaM2 * Math.abs(rawEntry.densityBase[channel]!);
 			}
 		}
+		yield;
 		const rawAt = (row: number) => raw.cells[cellIds[row]!]!.perSource[sourceId]!;
 		packedSources.push({
 			sourceId,

@@ -508,6 +508,7 @@ function* restrictionCsrSteps(
 		if (!input.responseByCell[cell.cellId]) return { kind: 'unavailable' };
 		responseCells.add(cell.cellId);
 	}
+	yield;
 	const n = input.set.patches.length;
 	const patchIndexByKey = new Map(input.set.patches.map((patch, index) => [patch.key, index]));
 	const accumulators = new Map<

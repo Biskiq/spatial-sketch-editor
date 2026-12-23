@@ -23,7 +23,6 @@ it('bench', async () => {
 	const session = new Session();
 	session.connect();
 	await session.post('Profiler.enable');
-	const capacity = createOpticalCapacity({ gpu: 64 * 2 ** 20, cpu: 1024 * 2 ** 20 });
 	const job = {
 		sources: fx.d1Job().sources,
 		shading,
@@ -33,6 +32,7 @@ it('bench', async () => {
 		budget: { replicates: Number(E.REPS ?? 4), rootsPerReplicate: Number(E.ROOTS ?? 4096), cellSizeM: Number(E.CELL ?? 0.5), maxLeaves: Number(E.LEAVES ?? 131072), cpuBytes: 1024 * 2 ** 20 },
 	};
 	for (const spectral of (E.MODES ?? 'rgb-control,spectral-first').split(',')) {
+		const capacity = createOpticalCapacity({ gpu: 64 * 2 ** 20, cpu: 1024 * 2 ** 20 });
 		if (E.PROF) await session.post('Profiler.start');
 		if (E.PROF) (function zzMarker() { (globalThis as any).__p0 = performance.timeOrigin + performance.now(); const t = performance.now(); while (performance.now() - t < 40); })();
 		const t = performance.now();
@@ -55,6 +55,6 @@ it('bench', async () => {
 			const f: any = {}; for (const k of Object.keys(c.field)) f[k] = +(pb(c.field[k]) / 2 ** 20).toFixed(2);
 			const id = c.field.cellIds[1000]; const cell = c.field.cells[id]; const nz = Object.values(c.field.cells).filter((x: any) => x.combinedValues.some((v: number) => v !== 0)).length;
 			console.log('BENCH BYTES', JSON.stringify(o), JSON.stringify(f), 'nonzero', nz, JSON.stringify(cell)); console.log('BENCH STAT', capacity.stats().peak.cpu / 2 ** 20); }
-		console.log('BENCH ' + JSON.stringify({ scene: E.SCENE, spectral, d1: d1.status, d1Ms: Math.round(d1Ms), status: out.status, reason: out.reason, ms: Math.round(ms), t: Object.fromEntries(Object.entries(r.timingsMs ?? {}).map(([k, v]) => [k, Math.round(v as number)])), roots: r.roots, cells: r.memory?.receiverLeaves, mem: r.memory && { u: [r.memory.uStoreEntries, r.memory.uStoreEvents, r.memory.uStoreBytes, r.memory.uStoreWithheldReason], store: r.memory.storeMomentBytes, live: r.memory.ledgerPeakLiveCpuBytes, res: r.memory.ledgerPeakReservedCpuBytes }, detail: r.detail }));
+		console.log('BENCH ' + JSON.stringify({ scene: E.SCENE, spectral, d1: d1.status, d1Ms: Math.round(d1Ms), status: out.status, reason: out.reason, ms: Math.round(ms), t: Object.fromEntries(Object.entries(r.timingsMs ?? {}).map(([k, v]) => [k, Math.round(v as number)])), roots: r.roots, cells: r.memory?.receiverLeaves, peakMiB: +(capacity.stats().peak.cpu / 2 ** 20).toFixed(1), mem: r.memory && { u: [r.memory.uStoreEntries, r.memory.uStoreEvents, r.memory.uStoreBytes, r.memory.uStoreWithheldReason], store: r.memory.storeMomentBytes, live: r.memory.ledgerPeakLiveCpuBytes, res: r.memory.ledgerPeakReservedCpuBytes }, detail: r.detail }));
 	}
 }, 600000);

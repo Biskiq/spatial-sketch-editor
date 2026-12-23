@@ -885,8 +885,10 @@ export function* ws6NeumannOperatorSteps(
 	if (!Array.isArray(input.subfaces))
 		return failureResult('invalid-subfaces', 'WS6 operator requires a subface array.');
 	const sorted = [...input.cells].sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	yield;
 	const indexById = new Map<string, number>();
 	for (let i = 0; i < sorted.length; i++) {
+		if (i % 8192 === 8191) yield;
 		const cell = sorted[i]!;
 		if (typeof cell.cellId !== 'string' || cell.cellId.length === 0)
 			return failureResult('invalid-cell', 'WS6 cellId must be nonempty.');
@@ -947,6 +949,7 @@ export function* ws6NeumannOperatorSteps(
 	yield;
 	const radii = new Float64Array(sorted.length);
 	for (let i = 0; i < sorted.length; i++) {
+		if (i % 8192 === 8191) yield;
 		const radius = bandwidth.radiiByCell[sorted[i]!.cellId]!;
 		if (!(Number.isFinite(radius) && radius > 0))
 			return failureResult('invalid-radius', `WS6 radius for ${sorted[i]!.cellId} is invalid.`);
@@ -1015,8 +1018,10 @@ export function* ws6NeumannOperatorSteps(
 			parent[rb] = chosen;
 		}
 	}
+	yield;
 	const groups = new Map<number, number[]>();
 	for (let i = 0; i < sorted.length; i++) {
+		if (i % 8192 === 8191) yield;
 		const root = find(i);
 		const list = groups.get(root) ?? [];
 		list.push(i);
@@ -1026,6 +1031,7 @@ export function* ws6NeumannOperatorSteps(
 	const componentByIndex = new Int32Array(sorted.length);
 	for (let ci = 0; ci < groupKeys.length; ci++)
 		for (const gi of groups.get(groupKeys[ci]!)!) componentByIndex[gi] = ci;
+	yield;
 	// A pair always joins two cells of one component.
 	const pairsByComponent: (typeof pairList)[] = groupKeys.map(() => []);
 	for (const pair of pairList) pairsByComponent[componentByIndex[pair.ia]!]!.push(pair);
@@ -1035,6 +1041,7 @@ export function* ws6NeumannOperatorSteps(
 		const globalIndices = [...groups.get(groupKeys[ci]!)!].sort((a, b) => a - b);
 		const local = new Map<number, number>();
 		for (let li = 0; li < globalIndices.length; li++) local.set(globalIndices[li]!, li);
+		yield;
 		const n = globalIndices.length;
 		const area = new Float64Array(n);
 		for (let li = 0; li < n; li++) area[li] = sorted[globalIndices[li]!]!.areaM2;
@@ -1045,6 +1052,7 @@ export function* ws6NeumannOperatorSteps(
 				b: local.get(pair.ib)!,
 				conductance: pair.conductance,
 			});
+		yield;
 		const diag = new Float64Array(n);
 		for (let li = 0; li < n; li++) diag[li] = area[li]!;
 		for (const edge of edges) {
@@ -1669,7 +1677,9 @@ export function* ws6NeumannOperatorFromMeshSteps(
 			'empty-mesh',
 			'WS6 operator requires at least one supported receiver leaf.',
 		);
+	yield;
 	const leafById = new Map(leaves.map((cell) => [cell.cellId, cell]));
+	yield;
 	const cells: Ws6NeumannCell[] = [];
 	for (const cell of leaves) {
 		const boundsArea =
@@ -1677,6 +1687,7 @@ export function* ws6NeumannOperatorFromMeshSteps(
 		const nominalSideM = Math.sqrt(Math.max(0, boundsArea) * cell.chartAreaScaleM2);
 		cells.push({ cellId: cell.cellId, areaM2: cell.coveredAreaM2, nominalSideM });
 	}
+	yield;
 	const subfaces: Ws6NeumannSubface[] = [];
 	let skewFaceCount = 0;
 	const faces = receiverFaces(input.mesh);

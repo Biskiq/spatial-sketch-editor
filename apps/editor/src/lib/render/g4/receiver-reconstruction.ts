@@ -2008,13 +2008,14 @@ export async function readRawReceiverFieldCooperative(
 			readonly message: string;
 	  }
 > {
-	if (shouldStop?.() || (clock.shouldYield() && !(await clock.checkpoint(shouldStop))))
-		return {
-			ok: false,
-			status: 'cancelled',
-			reason: 'cancelled',
-			message: 'Cooperative raw receiver field read cancelled.',
-		};
+	const cancelled = {
+		ok: false,
+		status: 'cancelled',
+		reason: 'cancelled',
+		message: 'Cooperative raw receiver field read cancelled.',
+	} as const;
+	const stop = async () => clock.shouldYield() && !(await clock.checkpoint(shouldStop));
+	if (shouldStop?.() || (await stop())) return cancelled;
 	const { reader, mesh } = input;
 	const leafCells = mesh.cells.filter((cell) => cell.isLeaf);
 	if (leafCells.length === 0)
@@ -2027,6 +2028,7 @@ export async function readRawReceiverFieldCooperative(
 	const baseCellsById = new Map<string, ReceiverCell>();
 	for (const cell of mesh.cells)
 		if (cell.cellId === cell.baseCellId) baseCellsById.set(cell.cellId, cell);
+	if (await stop()) return cancelled;
 	const uniqueMeasureLeafIds = [...new Set(leafCells.map((cell) => cell.measureLeafId))].sort();
 	let dimension = 0;
 	let channelUnits: readonly string[] = [];
@@ -2042,13 +2044,7 @@ export async function readRawReceiverFieldCooperative(
 	let unlitRead: MeasuredRead | null = null;
 	const unlitAreas = new Map<string, number>();
 	for (let li = 0; li < uniqueMeasureLeafIds.length; li++) {
-		if (li > 0 && clock.shouldYield() && !(await clock.checkpoint(shouldStop)))
-			return {
-				ok: false,
-				status: 'cancelled',
-				reason: 'cancelled',
-				message: 'Cooperative raw receiver field read cancelled.',
-			};
+		if (clock.shouldYield() && (await stop())) return cancelled;
 		const leafId = uniqueMeasureLeafIds[li]!;
 		const unlit = reader.readUnlitSupport?.(leafId, input.expectedPartitionGeneration) ?? null;
 		if (unlit && unlitRead) {
