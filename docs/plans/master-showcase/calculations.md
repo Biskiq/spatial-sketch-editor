@@ -48,6 +48,38 @@ Run `node docs/plans/master-showcase/reciprocal-controls.mjs` from the root. The
 
 The short script checks one case of each identity. The [qualification cases](qualification.md#when-a-transport-shortcut-earns-its-place) deliberately change the assumptions.
 
+## Sweep controls
+
+Run the same [scalar controls](reciprocal-controls.mjs) for the [sweep analysis](radiance.md#what-survives-a-sweep-in-three-dimensions). These isolate three independent errors, without a scene, tone curve or time history.
+
+| Calculation | Result |
+| --- | --- |
+| One unit cell of parallel light, 64 empty planes, transverse slopes (½,¼). Place a cell-sized hole at displacement (32,16), then one cell farther in the first direction. | Straight transport passes 1 then 0. Bilinear propagation passes .011377 then .011032. Total before the mask is still 1 and the centroid is exact. Variances are 16 and 12 cells². No filter or angular quadrature contributes. |
+| Hold space constant. In one cosine-spaced 16-direction sector apply only the article's .07 filter to unit radiance in the narrow first bin. | Angular integral divided by its initial value is 1.01045 at step one and 1.64910 at 64. Using pair conductance c min(wᵢ,wⱼ) holds that ratio at 1. Both pass constants. This is a stencil test, no estimate of error in the demo. |
+| Six 16 × 16 slope faces, exact solid-angle weights and centre samples. Compare unit sky irradiance on an axial surface with π. Then integrate radiance over a uniform .005 radian half-angle cap against 2π(1−cos .005). | Cosine integral error +.1284%. Axial cap entirely missed. Rotate its pole to normalized (1/16,1/16,1) and the estimated cap integral becomes 195.89 times truth. At 4 and 8 per side the cosine errors are +2.14% and +.518%. A smooth-field pass cannot qualify a disc. |
+
+### Measured depth work
+
+Optional CPU comparison on a 16 GB Apple M2, Node v26.7.0, checkout `c67020811`. From the root, with existing development tools, use a disposable directory. The flag loads only the checkout's [bounds functions](../../../apps/editor/src/lib/render/weather/bounds.ts) and their bundled imports. Keep this shared-primitive measurement separate from independent reference evidence.
+
+```sh
+scratch=$(mktemp -d)
+node_modules/.bin/esbuild apps/editor/src/lib/render/weather/bounds.ts --bundle --platform=node --format=esm --outfile="$scratch/bounds.mjs"
+node docs/plans/master-showcase/reciprocal-controls.mjs --depth "$scratch/bounds.mjs"
+```
+
+For both vertical directions at every fine grid centre, time existing `fogDepth`, [shared clipped spans](dynamics.md#shared-depth-on-a-line) and two ordered event scans on the same yawed boxes. Three warm rotations then twelve timed rounds, cycling first method. Median elapsed ms for the complete pair of directions, including interval formation, allocations and sorting inside each method. Centre lists and output allocation outside timing.
+
+| Boxes, centres per axis | Arrangement | Per ray | Clip | Scan |
+| --- | --- | ---: | ---: | ---: |
+| 1, 24 | isolated | 1.62 | .75 | .36 |
+| 8, 12 | clustered | 13.45 | 1.38 | 1.51 |
+| 8, 12 | separated | 12.11 | .79 | .85 |
+| 32, 7 | clustered | 47.76 | 5.92 | 8.94 |
+| 32, 7 | separated | 47.20 | 3.89 | 4.01 |
+
+Maximum absolute depth difference below 9×10⁻¹⁵ across these data. The speed opportunity includes avoiding repeated coordinate transforms and allocations. Sorting loses to direct clipping in the larger fixtures despite the smaller asymptotic accumulation count. These are synthetic kernel observations. No V1, other four directions, local emitters, scattering, cancellation, WebGPU, installed frame or warm interaction is timed. No inference of production savings or permission to weaken [Study 4](qualification.md#4--distance-and-rain).
+
 ## MuTracer controls
 
 From the repository root with Node 26 run `node docs/plans/master-showcase/mutracer-controls.mjs`. The [source](mutracer-controls.mjs) is independent arithmetic with no installed dependencies. For the optional builder comparison only, append `--bvh ../research-libraries/mutracer` pointing to a trusted local checkout at the [reviewed revision](mutracer.md). This checks HEAD and the builder file hash and imports that TypeScript file in place. No network, application launch, asset or GPU required.

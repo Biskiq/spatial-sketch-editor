@@ -222,4 +222,175 @@ for(const n of [256,512,1024]){
   const edge=n/4;
   record('one 3D top plane MiB '+edge,edge**2*(2*edge+1)**2*8/2**20);
 }
+// One pencil through a clear cube. Keep its direction fixed. Scatter the
+// bilinear stencil forward and independently check the analytical moments.
+{
+  let beam = [[1]];
+  const u = .5, v = .25;
+  for (let n = 1; n <= 64; n++) {
+    const next = Array.from({length:n+1}, () => Array(n+1).fill(0));
+    beam.forEach((row,i) => row.forEach((x,j) => {
+      for (const a of [0,1]) for (const b of [0,1])
+        next[i+a][j+b] += x * (a ? u : 1-u) * (b ? v : 1-v);
+    }));
+    beam = next;
+  }
+  const moment = f => sum(beam.map((row,i) => sum(row.map((x,j) => x*f(i-32,j-16)))));
+  check(moment(() => 1),1);
+  check(moment(x => x),0);
+  check(moment((x,y) => y),0);
+  check(moment(x => x*x),16);
+  check(moment((x,y) => y*y),12);
+  check(moment((x,y) => x*y),0);
+  // A straight translation by (32,16) lands wholly inside the centre cell.
+  record('central hole',beam[32][16]);
+  record('adjacent hole',beam[33][16]);
+  assert.ok(beam[32][16] < .02 && beam[33][16] > .01);
+}
+
+// Within a cosine-spaced 2D sector the suggested pairwise filter is
+// symmetric in index space. Test angular mass separately from constants.
+{
+  const k = 16, edge = i => (1-Math.cos(Math.PI*i/k))/2;
+  const w = Array.from({length:k},(_,i) => edge(i+1)-edge(i));
+  const pulse = w.map((_,i) => Number(i===0));
+  function step(x,balanced) {
+    const y = x.slice();
+    for (let i=1;i<k;i++) {
+      const a=w[i-1], b=w[i], c=.07*k*(a+b)/8;
+      const d=c*(x[i]-x[i-1]);
+      y[i-1] += balanced ? d*Math.min(a,b)/a : d;
+      y[i] -= balanced ? d*Math.min(a,b)/b : d;
+    }
+    return y;
+  }
+  for (const balanced of [false,true]) {
+    const ones=w.map(() => 1);
+    check(norm(diff(step(ones,balanced),ones)),0);
+    let x=pulse;
+    for(let n=1;n<=64;n++){
+      x=step(x,balanced);
+      const gain=dot(w,x)/dot(w,pulse);
+      if(balanced) check(gain,1);
+      if(n===1 || n===64) record((balanced?'balanced':'index')+' mass ratio '+n,gain);
+    }
+    if(!balanced) assert.ok(dot(w,x)>dot(w,pulse));
+  }
+}
+
+// Six cube faces. Integrate solid angle exactly per tile, then sample
+// cosine and two orientations of the same narrow circular cap at tile centres.
+for(const n of [4,8,16]) {
+  const corner = (x,y) => Math.atan2(x*y,Math.hypot(1,x,y));
+  const h=2/n, alpha=.005;
+  let area=0, irradiance=0, axial=0, tilted=0;
+  for(let i=0;i<n;i++) for(let j=0;j<n;j++) {
+    const x=i*h-1,y=j*h-1,u=x+h/2,v=y+h/2,r=Math.hypot(1,u,v);
+    const w=corner(x+h,y+h)-corner(x,y+h)-corner(x+h,y)+corner(x,y);
+    area+=6*w;
+    irradiance+=w*(1+Math.abs(u)+Math.abs(v))/r;
+    if(1/r>Math.cos(alpha)) axial+=w;
+    if((1+(u+v)/n)/(r*Math.hypot(1,1/n,1/n))>Math.cos(alpha)) tilted+=w;
+  }
+  check(area,4*Math.PI);
+  check(axial,0);
+  const cap=2*Math.PI*(1-Math.cos(alpha));
+  assert.ok(tilted>100*cap);
+  record('cosine relative error '+n,irradiance/Math.PI-1);
+  record('centred cap ratio '+n,tilted/cap);
+}
 console.table(results);
+
+// Optional timing only. Load the checkout's compiled bounds functions from a
+// temporary file (calculations.md). This comparison shares the slab primitive.
+if (process.argv[2] === '--depth') {
+  const {pathToFileURL} = await import('node:url');
+  const {fogDepth, interval} = await import(pathToFileURL(process.argv[3]));
+  const up=[0,1,0], down=[0,-1,0];
+  for (const B of [1,8,32]) for (const gap of B===1 ? [0] : [0,5]) {
+    const n=Math.max(6,Math.floor(Math.cbrt(24**3/B)));
+    const boxes=Array.from({length:B},(_,i)=>({
+      center:[i*gap+.3*Math.sin(i), .12*i, .31*Math.cos(i)],
+      halfSize:[1.3, .7+.1*(i%5), .8], yaw:.31*i, density:.12+.02*(i%7)
+    }));
+    const lines=[];
+    for (const {center:[x,y,z],halfSize:[a,b,c],yaw} of boxes) {
+      for(let i=0;i<n;i++) for(let k=0;k<n;k++) {
+        const s=Math.sin(yaw), r=Math.cos(yaw), u=a*((2*i+1)/n-1), w=c*((2*k+1)/n-1);
+        lines.push(Array.from({length:n},(_,j)=>[x+r*u+s*w,y+b*((2*j+1)/n-1),z-s*u+r*w]));
+      }
+    }
+    const out=new Float64Array(2*lines.length*n);
+    function base() {
+      let j=0;
+      for(const line of lines) for(const p of line) {
+        out[j++]=fogDepth(boxes,p,up);
+        out[j++]=fogDepth(boxes,p,down);
+      }
+    }
+    function shared(events) {
+      let j=0;
+      for(const line of lines) {
+        // All test boxes are strictly above -2 and each line hits its own box.
+        const spans=[], p=[line[0][0],-2,line[0][2]];
+        for(const v of boxes) {
+          const hit=interval(v,p,up,Infinity);
+          if(hit) spans.push([hit.start-2,hit.end-2,v.density]);
+        }
+        if(!events) {
+          for(const [,y] of line) {
+            let above=0, below=0;
+            for(const [lo,hi,d] of spans) {
+              const m=Math.min(hi,Math.max(lo,y));
+              above+=(hi-m)*d;
+              below+=(m-lo)*d;
+            }
+            out[j++]=above;
+            out[j++]=below;
+          }
+          continue;
+        }
+        const edges=[];
+        for(const [lo,hi,d] of spans) edges.push([lo,d],[hi,-d]);
+        edges.sort((a,b)=>a[0]-b[0]);
+        for(const sign of [1,-1]) {
+          let m=sign>0 ? 0 : edges.length-1, tau=0, rho=0, last=edges[m][0];
+          for(let i=sign>0 ? 0 : n-1; i>=0 && i<n; i+=sign) {
+            const y=line[i][1];
+            while(m>=0 && m<edges.length && sign*(edges[m][0]-y)<=0) {
+              const [edge,d]=edges[m];
+              tau+=rho*sign*(edge-last);
+              rho+=sign*d;
+              last=edge;
+              m+=sign;
+            }
+            tau+=rho*sign*(y-last);
+            last=y;
+            out[j+2*i+(sign>0 ? 1 : 0)]=tau;
+          }
+        }
+        j+=n*2;
+      }
+    }
+    base();
+    const reference=out.slice(), fns=[base,()=>shared(false),()=>shared(true)];
+    const timings=fns.map(()=>[]), errors=[];
+    for(const f of fns) {
+      out.fill(NaN);
+      f();
+      const err=out.reduce((v,x,i)=>Math.max(v,Math.abs(x-reference[i])),0);
+      assert.ok(err<1e-11);
+      errors.push(err);
+    }
+    for(let i=0;i<15;i++) for(let k=0;k<3;k++) {
+      const id=(i+k)%3, t=performance.now();
+      fns[id]();
+      if(i>=3) timings[id].push(performance.now()-t);
+    }
+    const ms=timings.map(a=>{
+      a.sort((x,y)=>x-y);
+      return (a[5]+a[6])/2;
+    });
+    console.log({B,gap,n,lines:lines.length,ms,errors});
+  }
+}
