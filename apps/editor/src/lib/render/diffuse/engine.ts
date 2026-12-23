@@ -13,7 +13,7 @@
  */
 import type { OpticalScene } from '../optics/scene';
 import { dielectricSceneSignature } from '../optics/query';
-import { buildPatchSet, globalPatch, type PatchSet } from './exchange';
+import { buildPatchSet, globalPatch, type ChordMode, type PatchSet } from './exchange';
 import { patchOfHit } from './patches';
 import { applyGather, compressGather } from './gather';
 import { buildOperator } from './operator';
@@ -564,6 +564,9 @@ export class DiffuseEngine {
 		}));
 		await lap('patches');
 
+		// WS8 chord reduction: ordinary D1 stays RGB; only the signed spectral
+		// caustic-coupled D1 solve evaluates dual-lane spectral chord weights.
+		const chordMode: ChordMode = request.caustic?.signedSpectral === true ? 'spectral' : 'rgb';
 		// Exchange records: carry, invalidate, recast, birth, then deterministic
 		// refinement replayed on retained prefixes.
 		let sharedExchange: SharedExchange | null = null;
@@ -577,6 +580,7 @@ export class DiffuseEngine {
 				options: o,
 				cache: this.#assemblyCache,
 				guideActive: exchangeGuide !== null,
+				chordMode,
 			});
 			if (prepared.ok) {
 				sharedExchange = prepared.exchange;
@@ -601,6 +605,7 @@ export class DiffuseEngine {
 				guide: exchangeGuide,
 				checkpoint,
 				shared: sharedExchange,
+				chordMode,
 			});
 			rows = phase.rows;
 			exchangeChanged = phase.exchangeChanged;
@@ -611,7 +616,6 @@ export class DiffuseEngine {
 		await lap('refine');
 
 		const mediumKey = JSON.stringify(fog ?? []);
-		const chordMode = request.caustic?.signedSpectral === true ? 'spectral' : 'rgb';
 		const operator =
 			!exchangeChanged &&
 			previous &&
@@ -649,7 +653,18 @@ export class DiffuseEngine {
 		await lap('hierarchy');
 		await lap('operator');
 
-		const pass: Pass = { scene, set, previous, reused, boxes, options: o, work, guide, checkpoint };
+		const pass: Pass = {
+			scene,
+			set,
+			previous,
+			reused,
+			boxes,
+			options: o,
+			work,
+			guide,
+			checkpoint,
+			chordMode,
+		};
 
 		// H0: sky from exchange escapes, direct from shadow rows.
 		const n = set.patches.length;

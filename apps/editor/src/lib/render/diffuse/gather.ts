@@ -42,6 +42,7 @@ export function gatherRays(
 	offset: number,
 	work: CastWork,
 	guide: PortalGuide | null = null,
+	chordMode: ChordMode = 'rgb',
 ): RayRow {
 	const out = row ?? emptyRow(receiverKey(receiver));
 	if (!row) out.streamDomain = guide?.streamDomain ?? '';
@@ -57,7 +58,7 @@ export function gatherRays(
 		out.weight = grow(out.weight, count);
 		const sample = streamForKey(seed, out.key, out.streamDomain);
 		for (let k = out.stored; k < count; k++)
-			castReceiverRay(scene, set, receiver, out, sample, k, offset, work, guide);
+			castReceiverRay(scene, set, receiver, out, sample, k, offset, work, guide, chordMode);
 		out.stored = count;
 		out.proposal = guide?.key ?? '';
 	}
@@ -76,12 +77,13 @@ export function castReceiverRay(
 	offset: number,
 	work: CastWork,
 	guide: PortalGuide | null = null,
+	chordMode: ChordMode = 'rgb',
 ) {
 	const origin = vec3((j) => position[j]! + normal[j]! * offset);
 	const proposal = guide ? guide.propose(origin, normal, sample, k) : null;
 	const d =
 		proposal?.direction ?? cosineDirection(normal, basis(normal), sample(k, 3), sample(k, 4));
-	const hit = classify(set, castRay(scene, origin, d, work));
+	const hit = classify(set, castRay(scene, origin, d, work, chordMode));
 	countHit(work, hit.target);
 	if (hit.chromaticChordGated) work.chromaticChordGated = (work.chromaticChordGated ?? 0) + 1;
 	row.target[k] = hit.target;

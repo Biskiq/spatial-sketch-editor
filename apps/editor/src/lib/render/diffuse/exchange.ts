@@ -451,13 +451,19 @@ export function classify(
 }
 
 /** One ray, cast through V1 as an incident path from an offset origin. */
-export function castRay(scene: OpticalScene, origin: Vec3, direction: Vec3, work: CastWork) {
+export function castRay(
+	scene: OpticalScene,
+	origin: Vec3,
+	direction: Vec3,
+	work: CastWork,
+	chordMode: ChordMode = 'rgb',
+) {
 	const result = queryOpticalScene(scene, {
 		kind: 'incident',
 		ray: { origin, direction, mip: 0, blockBackfaces: true },
 		dielectrics: 'chord',
-		/** WS8: rows retain dual-lane spectral chord weights for the spectral solve. */
-		spectral: { kind: 'dual-lane' },
+		/** WS8: only the spectral D1 solve pays for dual-lane spectral chord weights. */
+		...(chordMode === 'spectral' ? { spectral: { kind: 'dual-lane' as const } } : {}),
 	});
 	work.rays++;
 	work.triangles += result.work.triangles;
@@ -491,6 +497,7 @@ export function extendRow(
 	work: CastWork,
 	guide: PortalGuide | null = null,
 	cast: RowCast | null = null,
+	chordMode: ChordMode = 'rgb',
 ) {
 	if (count > row.stored) {
 		const patch = set.patches[i]!;
@@ -507,7 +514,7 @@ export function extendRow(
 		row.weight = grow(row.weight, count);
 		for (let k = row.stored; k < count; k++) {
 			if (cast) cast({ scene, set, patch, occurrence, sample, row, k, offset, work, guide });
-			else castInto(scene, set, patch, occurrence, sample, row, k, offset, work, guide);
+			else castInto(scene, set, patch, occurrence, sample, row, k, offset, work, guide, chordMode);
 		}
 		row.stored = count;
 		row.proposal = guide?.key ?? '';
@@ -534,6 +541,7 @@ export function castInto(
 	offset: number,
 	work: CastWork,
 	guide: PortalGuide | null = null,
+	chordMode: ChordMode = 'rgb',
 ) {
 	const point = samplePatch(patch, sample(k, 0), sample(k, 1), sample(k, 2));
 	if (patch.covered && !coveredAt(occurrence, patch, point.face, point.position)) {
@@ -548,7 +556,7 @@ export function castInto(
 	const d =
 		proposal?.direction ??
 		cosineDirection(point.normal, basis(point.normal), sample(k, 3), sample(k, 4));
-	const hit = classify(set, castRay(scene, origin, d, work));
+	const hit = classify(set, castRay(scene, origin, d, work, chordMode));
 	countHit(work, hit.target);
 	if (hit.chromaticChordGated) work.chromaticChordGated = (work.chromaticChordGated ?? 0) + 1;
 	row.target[k] = hit.target;

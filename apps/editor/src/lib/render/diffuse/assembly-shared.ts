@@ -34,6 +34,7 @@ import {
 	coveredAt,
 	samplePatch,
 	type CastArgs,
+	type ChordMode,
 	type PatchSet,
 	type RowCast,
 } from './exchange';
@@ -302,6 +303,7 @@ function castShared(
 	work: CastWorkLike,
 	stats: SharedAssemblyWork,
 	cache: AssemblyRowCache,
+	chordMode: ChordMode,
 ): void {
 	const { runtime, pL, framePath, targetMap } = descriptor;
 	const slot = runtime.table.slots[pL]!;
@@ -332,7 +334,7 @@ function castShared(
 	]);
 	if (targetLocal === SHARED_CAST) {
 		// Non-local/uncertain prototype outcome: cast this occurrence's own ray.
-		const result = castRay(scene, origin, direction, work);
+		const result = castRay(scene, origin, direction, work, chordMode);
 		stats.externalQueries++;
 		const hit = classify(set, result);
 		countHit(work, hit.target);
@@ -383,6 +385,7 @@ export function prepareSharedExchange(args: {
 	options: DiffuseOptions;
 	cache: AssemblyRowCache;
 	guideActive: boolean;
+	chordMode?: ChordMode;
 }): PrepareSharedResult {
 	const { scene, set, plan, options: o, cache, guideActive } = args;
 	const groups = plan.groups.filter((group) => group.eligible.length > 0 && group.localPatches > 0);
@@ -509,6 +512,7 @@ export function prepareSharedExchange(args: {
 							castArgs.work as CastWorkLike,
 							work,
 							cache,
+							args.chordMode ?? 'rgb',
 						);
 					descriptors.set(global, descriptor);
 				}

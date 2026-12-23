@@ -5,6 +5,7 @@ import {
 	emptyRow,
 	extendRow,
 	recount,
+	type ChordMode,
 	type PatchSet,
 	type RayRow,
 	type RowCast,
@@ -39,21 +40,26 @@ export async function exchangePhase(args: {
 	guide: PortalGuide | null;
 	checkpoint: () => Promise<void>;
 	shared?: SharedExchange | null;
+	chordMode?: ChordMode;
 }): Promise<ExchangePhaseResult> {
 	const { scene, set, previous, reused, boxes, options: o, work, guide, checkpoint, shared } = args;
-	let exchangeChanged = !previous || previous.set.patches.length !== set.patches.length;
+	const chordMode = args.chordMode ?? 'rgb';
+	// A chord-mode change invalidates recorded spectral chord weights: cast fresh
+	// rows so a spectral solve never falls back to RGB chord transmission.
+	const modeChanged = previous !== null && (previous.operatorChordMode ?? 'rgb') !== chordMode;
+	let exchangeChanged = !previous || modeChanged || previous.set.patches.length !== set.patches.length;
 	const rows: RayRow[] = [];
 	const casterFor = (index: number): RowCast | null => shared?.castFor(index) ?? null;
 	for (const [i, patch] of set.patches.entries()) {
 		await checkpoint();
-		const old = previous ? samePatch(previous.set, patch, reused) : undefined;
+		const old = previous && !modeChanged ? samePatch(previous.set, patch, reused) : undefined;
 		const proposal = guide?.key ?? '';
 		if (old === undefined) {
 			exchangeChanged = true;
 			const row = emptyRow(patch.key);
 			row.proposal = proposal;
 			row.streamDomain = guide?.streamDomain ?? '';
-			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide, casterFor(i));
+			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide, casterFor(i), chordMode);
 			rows.push(row);
 			continue;
 		}
@@ -93,7 +99,7 @@ export async function exchangePhase(args: {
 					});
 			} else {
 				for (const k of stale)
-					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange, guide);
+					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange, guide, chordMode);
 			}
 			work.exchange.recast += stale.length;
 			recount(row);
@@ -106,7 +112,7 @@ export async function exchangePhase(args: {
 	const before = rows.map((row) => row.cast);
 	for (const [i, row] of rows.entries()) {
 		await checkpoint();
-		extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide, casterFor(i));
+		extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide, casterFor(i), chordMode);
 	}
 	for (let pass = 0; o.rays * 2 ** pass < o.maxRays; pass++) {
 		const z = disagreement(set, rows);
@@ -125,6 +131,7 @@ export async function exchangePhase(args: {
 					work.exchange,
 					guide,
 					casterFor(i),
+					chordMode,
 				);
 				refined++;
 			}
