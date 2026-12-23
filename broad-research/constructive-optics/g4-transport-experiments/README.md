@@ -19,6 +19,23 @@ the temporary kernel edits: refusal attribution, triangle normals, ideal spheres
 samplers and the split scores. **None of them is production code.** The exact spheres that shipped were
 written separately under the [analytic-sphere rule](../../../docs/plans/t2-light-and-form/transport.md#analytic-spheres).
 
+## WS8 benches
+
+`harness/ws8/` holds the benches behind the [WS8 evidence](../../../docs/qa/g4-stage-6b/ws8-evidence.md).
+They run on the production CPU path, without a browser:
+
+```sh
+export LAB=../../../../g4-lab            # a scratch checkout of the WS8 head
+SCENE=hall CELL=0.125 REPS=4 ROOTS=8192 HASH=1 ./run-ws8.sh path-phases
+SCENE=full CELL=0.125 W=480 H=300 SPP=2 ROOTS=1024 ./run-ws8.sh refusal-tally
+SCENE=hall CELL=0.125 SPP=16 ./run-ws8.sh final-image
+./run-ws8.sh wavelength-variance
+```
+
+`HASH=1` prints fingerprints of the field and moments, which is how a faster version is held to the same
+light. `PROF=<path>` writes a CPU profile. `mesh-parity`, `operator-parity` and `rhs-parity` compare a
+rewritten module with a copy of its predecessor saved beside it under the name each file imports.
+
 ## Reproduce
 
 Node 26.7.0 on a base M2 with 16 GB, with repository dependencies installed. Use a scratch checkout,
