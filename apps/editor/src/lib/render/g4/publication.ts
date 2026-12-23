@@ -698,7 +698,9 @@ function buildResidentPublication(
 		...(spectralFirst ? { spectralFirst: true } : {}),
 		...(candidate.dispersiveReplay ? { dispersiveReplay: candidate.dispersiveReplay } : {}),
 	};
-	const estimatedBytes = Math.max(0, Math.floor(generation.residentBytes));
+	// The generation stays in the worker, and its commit is already mirrored in this ledger
+	// (`g4-caustic-committed`). Charging `residentBytes` here would hold the same buffers twice.
+	const estimatedBytes = estimateCausticPublicationBytes(trace);
 	const publication: CausticResidentPublication = {
 		contract: CAUSTIC_PUBLICATION_CONTRACT,
 		version,

@@ -1230,7 +1230,7 @@ const ws8SpectralFirstPublication = {
 	capabilities: ['ws8-spectral'],
 	evaluate(o, gate) {
 		const outcome = o.row?.initialCausticOutcome;
-		const postG4 = o.row?.postG4Settle;
+		const postG4 = o.row?.initialPostG4Settle;
 		const stageCaustic = () =>
 			need(o.row?.full?.snapshots?.stage?.caustic, 'full Stage caustic state was not collected');
 		const report = () =>
