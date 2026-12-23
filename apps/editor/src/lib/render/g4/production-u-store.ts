@@ -92,6 +92,8 @@ export type ProductionUCollector = {
 	readonly bytes: number;
 	/** Most bytes held while `buildSteps` runs, the collected rows included. */
 	buildPeakBytes(last: boolean): number;
+	/** Give up for lack of memory: free every row and withhold U light from here on. */
+	abandon(): void;
 	collect(root: CollectedRoot): void;
 	/**
 	 * Build the store of everything collected so far; pauses between rows. The `last` build
@@ -448,8 +450,11 @@ export function* createProductionUCollectorSteps(
 		if (closed) throw new Error('The U collector is closed after its last build.');
 		if (!active || withheld) return;
 		collectRoot(root);
-		if (!withheld) return;
-		// Partial light is never published, so nothing collected is worth its bytes.
+		if (withheld) dropRows();
+	};
+
+	/** Partial light is never published, so nothing collected is worth its bytes. */
+	const dropRows = (): void => {
 		rowOf.clear();
 		moments.clear();
 		deposits.clear();
@@ -711,6 +716,10 @@ export function* createProductionUCollectorSteps(
 			return bytes;
 		},
 		buildPeakBytes,
+		abandon() {
+			withheld ??= 'u-store-capacity';
+			dropRows();
+		},
 		collect,
 		buildSteps,
 	};

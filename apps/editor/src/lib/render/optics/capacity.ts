@@ -79,6 +79,8 @@ export type CapacityTimelinePhase = {
 export type CapacityTrueUpOptions = {
 	/** Exact post-measurement bytes per declared phase, replacing the preflight estimate. */
 	readonly phaseTable?: readonly { readonly name: string; readonly bytes: CapacityBytes }[];
+	/** The bytes do not exist yet: a refusal leaves the charge and the phases as they were. */
+	readonly bid?: boolean;
 };
 
 export type CapacityTimelineAdmission =
@@ -718,8 +720,12 @@ export function createOpticalCapacity(
 				const deltaCpu = measured.cpu - entry.cpu;
 				const ok = (deltaGpu <= 0 && deltaCpu <= 0) || fits(deltaGpu, deltaCpu);
 				if (!ok) {
-					overruns += 1;
 					lastRefusal = makeRefusal(currentPhaseName, owner, deltaGpu, deltaCpu, 0, 0);
+					if (options?.bid) {
+						refusals += 1;
+						return false;
+					}
+					overruns += 1;
 				}
 				charge(entry, measured);
 				if (table) {

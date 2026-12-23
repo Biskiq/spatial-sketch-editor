@@ -974,6 +974,59 @@ describe('WS8 production explicit-U receiver responses', () => {
 		expect(sum(againStore) / sum(firstStore)).toBeCloseTo(2, 12);
 	});
 
+	it('drops only U light when memory runs out, and leaves nothing behind when stopped', async () => {
+		const fixture = await settled();
+		const floorId = fixture.shading[0]![0];
+		const job = fixture.causticJob(SMALL);
+		const shaded = job.shading.map(([id, surface]) =>
+			id === floorId
+				? ([id, U_PRODUCTION_CASES[0]!.shading] as [string, SurfaceShading])
+				: ([id, surface] as [string, SurfaceShading]),
+		);
+		const limit = 64 * 2 ** 20;
+		let id = 10;
+		/** One update with `free` bytes left over by the rest of the editor. */
+		const run = async (free: number, stopIn?: string) => {
+			const capacity = createOpticalCapacity({ gpu: 16 * 2 ** 20, cpu: limit });
+			const rest = capacity.reserve('rest-of-the-editor', { gpu: 0, cpu: limit - free });
+			if (!rest) throw new Error('the rest of the editor does not fit');
+			let stop = false;
+			const outcome = await produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				id++,
+				fixture.epoch(),
+				{ ...job, shading: shaded, spectral: 'spectral-first' },
+				() => stop,
+				{ capacity, onPhase: (phase) => void (stop ||= phase === stopIn) },
+			);
+			const { peak, used } = capacity.stats();
+			return { outcome, peak: peak.cpu - (limit - free), used: used.cpu - (limit - free) };
+		};
+		const roomy = await run(limit / 4);
+		const full = requirePublished(roomy.outcome);
+		expect(full.candidate.uStore).not.toBeNull();
+
+		const tight = await run(roomy.peak - 1);
+		const without = requirePublished(tight.outcome);
+		expect(without.candidate.uStore ?? null).toBeNull();
+		expect(without.report.labels).toContain('u-store-withheld:u-store-capacity');
+		expect(without.report.memory).toMatchObject({
+			uStoreBytes: 0,
+			uStoreWithheldReason: 'u-store-capacity',
+		});
+		// The refused bytes were never held, and Q light does not depend on them.
+		expect(tight.peak).toBeLessThan(roomy.peak);
+		expect(without.candidate.field.cellIds.length).toBeGreaterThan(0);
+		expect(without.candidate.field.cells).toEqual(full.candidate.field.cells);
+
+		for (const phase of ['forward', 'reconstruction']) {
+			const stopped = await run(limit / 4, phase);
+			expect(stopped.outcome.status).toBe('cancelled');
+			expect(stopped.used).toBe(0);
+		}
+	}, 60_000);
+
 	it('resolves a worker-resident U store and expected identity through the generation store', async () => {
 		const fixture = await settled();
 		const receiverCase = U_PRODUCTION_CASES[0]!;

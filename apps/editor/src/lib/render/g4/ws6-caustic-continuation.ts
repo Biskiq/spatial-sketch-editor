@@ -617,7 +617,7 @@ async function runProductionSession(
 	let reserveStatistics: ((entries: number) => boolean) | null = null;
 	/** Charge the U table while it is built, then what is left of it: collected rows and table. */
 	let chargeUBuild: ((peak: number) => boolean) | null = null;
-	let chargeUTable: ((rows: number, table: number, storeHeld: boolean) => void) | null = null;
+	let chargeUTable: ((rows: number, table: number, storeHeld: boolean) => boolean) | null = null;
 	let dispersiveReplayReport: CausticDispersiveReplayReport = {
 		required: false,
 		admitted: false,
@@ -1457,7 +1457,7 @@ async function runProductionSession(
 					!timelineLease ||
 					timelineLease.trueUp(
 						{ gpu: 0, cpu: exactForward + grown + u },
-						{ phaseTable: phaseTable(u, grown) },
+						{ phaseTable: phaseTable(u, grown), bid: true },
 					);
 				if (fits) [chargedU, grownStatistics] = [u, grown];
 				return fits;
@@ -1472,21 +1472,26 @@ async function runProductionSession(
 				!timelineLease ||
 				timelineLease.trueUp(
 					{ gpu: 0, cpu: exactForward + grownStatistics + peak },
-					{ phaseTable: phaseTable(chargedU, grownStatistics, peak) },
+					{ phaseTable: phaseTable(chargedU, grownStatistics, peak), bid: true },
 				);
+			// The field is solved beside the table, so ask for that room before keeping it.
 			chargeUTable = (rows, table, storeHeld) => {
+				const beside = { gpu: 0, cpu: exactPeak + grownStatistics + rows + table };
+				const fits = !timelineLease || timelineLease.trueUp(beside, { bid: true });
+				const kept = fits ? rows + table : 0;
 				timelineLease?.trueUp(
-					{ gpu: 0, cpu: exactForward + grownStatistics + rows + table },
+					{ gpu: 0, cpu: exactForward + grownStatistics + kept },
 					{
 						phaseTable: phaseTable(
-							rows,
+							fits ? rows : 0,
 							grownStatistics,
-							rows + table,
+							kept,
 							storeHeld ? exactForward + grownStatistics : 0,
 						),
 					},
 				);
-				chargedU = rows;
+				chargedU = fits ? rows : 0;
+				return fits;
 			};
 			reserveStatistics = (entries) => {
 				const steps = Math.ceil(entries / STATISTICS_CHUNK);
@@ -2459,15 +2464,17 @@ async function runProductionSession(
 						totalRootsBySource[entry.sourceId] =
 							(totalRootsBySource[entry.sourceId] ?? 0) + entry.roots;
 					sliceClock.beginUnit('u-receiver-table');
-					if (chargeUBuild?.(uCollector.buildPeakBytes(last)) === false)
-						uStoreOutcome = {
-							store: null,
-							withheldReason: 'u-store-capacity',
-							entries: uCollector.entryCount,
-							events: 0,
-							bytes: 0,
-						};
-					else {
+					const refusedU = (): ProductionUStoreOutcome => ({
+						store: null,
+						withheldReason: 'u-store-capacity',
+						entries: uCollector!.entryCount,
+						events: 0,
+						bytes: 0,
+					});
+					if (chargeUBuild?.(uCollector.buildPeakBytes(last)) === false) {
+						uStoreOutcome = refusedU();
+						if (last) uCollector.abandon();
+					} else {
 						const builtU = await runCooperativeSteps(
 							uCollector.buildSteps({ totalRootsBySource, last }),
 							sliceClock,
@@ -2477,7 +2484,14 @@ async function runProductionSession(
 						uStoreOutcome = builtU.value;
 					}
 					sliceClock.beginUnit(SESSION_PHASE);
-					chargeUTable?.(uCollector.bytes, uStoreOutcome.bytes, holdScratch);
+					const keepU = () =>
+						chargeUTable?.(uCollector!.bytes, uStoreOutcome!.bytes, holdScratch) !== false;
+					if (!keepU()) {
+						// First the table: the rows alone can still make the next one.
+						uStoreOutcome = refusedU();
+						if (last || !keepU()) uCollector.abandon();
+						keepU();
+					}
 					if (uStoreOutcome.store) labels.add('u-store-built');
 					else if (uStoreOutcome.withheldReason) {
 						labels.add('u-store-withheld');

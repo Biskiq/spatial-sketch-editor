@@ -328,14 +328,20 @@ function hitOf(scene: OpticalScene, ray: Omit<RayInput, 'mip'>): OpticalHit | nu
 }
 
 /** Follow one ray until it leaves the exact solid; sums the energy a clear one keeps. */
-function walk(scene: OpticalScene, origin: Vec3, direction: Vec3, next: () => number) {
+function walk(
+	scene: OpticalScene,
+	origin: Vec3,
+	direction: Vec3,
+	next: () => number,
+	wavelengthNm: number | null = null,
+) {
 	let ray: Omit<RayInput, 'mip'> = { origin, direction };
 	let stack: readonly unknown[] = [];
 	let weight = 1;
 	const parts: number[] = [];
 	for (let step = 0; step < 96; step++) {
 		const hit = hitOf(scene, ray);
-		if (!hit || hit.meshRevision.indexOf('|cylinder/') < 0)
+		if (!hit || !/\|(cylinder|sphere)\//.test(hit.meshRevision))
 			return {
 				end: 'out' as const,
 				weight,
@@ -353,7 +359,7 @@ function walk(scene: OpticalScene, origin: Vec3, direction: Vec3, next: () => nu
 						hit.mediumInterface.medium,
 						d,
 						stack as never,
-						null,
+						wavelengthNm,
 						next(),
 						next(),
 						next(),
@@ -447,6 +453,34 @@ describe('light on the exact cylinder', () => {
 			expect(path.direction[2]).toBeCloseTo(-Math.cos(turn), 12);
 		}
 	});
+
+	for (const kind of ['cylinder', 'sphere'] as const)
+		it(`splits white light through a dispersive ${kind} by the lens formula of each colour`, async () => {
+			const [a, b] = [1.5, 0.012];
+			const flint = createOpticalSolidMaterial({
+				transmittance: [1, 1, 1],
+				distance: 0.5,
+				refraction: { kind: 'cauchy', a, b },
+				roughness: 0,
+			});
+			const { scene } = await install(solid(kind, flint, [0, 1, 0], [0.56, 0.56, 0.56]));
+			const offset = 0.7;
+			const turns = [420, 550, 680].map((wavelengthNm) => {
+				const random = sampler(13, wavelengthNm, 0);
+				let path;
+				do
+					path = walk(scene, [offset * 0.28, 1, 3], [0, 0, -1], () => random.next(), wavelengthNm);
+				while (path.end !== 'out' || path.parts.length !== 2 || path.direction[2]! > 0);
+				const index = a + b / (wavelengthNm / 1000) ** 2;
+				const turn = 2 * (Math.asin(offset) - Math.asin(offset / index));
+				expect(path.direction[0]).toBeCloseTo(-Math.sin(turn), 12);
+				expect(path.direction[2]).toBeCloseTo(-Math.cos(turn), 12);
+				return turn;
+			});
+			// Blue bends most, and by far more than the tolerance above.
+			expect(turns[0]! - turns[1]!).toBeGreaterThan(0.01);
+			expect(turns[1]! - turns[2]!).toBeGreaterThan(0.005);
+		});
 
 	it('keeps every ray of a clear glass column or traps it, and closes its media', async () => {
 		const { scene } = await install(column(glass(), 1));
