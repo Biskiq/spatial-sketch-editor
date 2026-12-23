@@ -34,7 +34,7 @@ import {
 } from './path';
 import { hashKey, sampler } from './random';
 import { specularOwned } from './surface';
-import { causticGuideSteps } from '../g4/caustic-guide';
+import { solveCausticSteps, type SolvedCaustic } from '../g4/caustic-closure';
 import { bouncedLight, traceEyePathSample } from '../g4/eye-transport';
 import { uReceiverEntryForLeaf } from '../g4/u-receiver';
 import { findUReceiverTableLeaf } from '../g4/u-receiver-table';
@@ -373,7 +373,7 @@ export function createTraceHost(
 		readonly key: string;
 		readonly targets: GuideTargets;
 		readonly ordinary: BroadGuide;
-		caustic: { readonly of: object; readonly guide: BroadGuide } | null;
+		caustic: { readonly of: object; readonly solved: SolvedCaustic } | null;
 	} | null = null;
 	const aimsFor = (closure: DiffuseClosure | null, epoch: Epoch, sources: string) => {
 		const { solution, targets } = closure ?? {};
@@ -536,7 +536,7 @@ export function createTraceHost(
 					...(g4Runtime.dispersiveReplay ? { dispersiveReplay: g4Runtime.dispersiveReplay } : {}),
 				};
 				if (aim && g4Runtime && eyeSource && aim.caustic?.of !== g4Runtime.provider) {
-					const steps = causticGuideSteps(ctx, eyeSource, aim.targets);
+					const steps = solveCausticSteps(ctx, eyeSource, aim.targets);
 					let sliceStarted = performance.now();
 					let step = steps.next();
 					for (; !step.done; step = steps.next()) {
@@ -545,9 +545,9 @@ export function createTraceHost(
 						if (stopped()) return stop(epoch, scene);
 						sliceStarted = performance.now();
 					}
-					aim.caustic = { of: g4Runtime.provider, guide: step.value };
+					aim.caustic = { of: g4Runtime.provider, solved: step.value };
 				}
-				const causticGuide = g4Runtime ? (aim?.caustic?.guide ?? null) : null;
+				const solvedCaustic = g4Runtime ? (aim?.caustic?.solved ?? null) : null;
 
 				const passes = (job.passes ?? DEFAULT_PASSES).filter((n) => n > 0);
 				const final = passes[passes.length - 1] ?? 0;
@@ -625,7 +625,8 @@ export function createTraceHost(
 										transient: true,
 										...(sample.first ? { first: sample.first } : {}),
 										...eyeSource,
-										guide: causticGuide,
+										guide: solvedCaustic?.guide ?? null,
+										closure: solvedCaustic?.closure ?? null,
 									});
 								}
 								const composed = composeCausticSample({
@@ -965,7 +966,7 @@ export function createTraceHost(
 								lights.bytes +
 								bounce.bytes +
 								(aim?.ordinary.bytes ?? 0) +
-								(causticGuide?.bytes ?? 0) +
+								(solvedCaustic?.bytes ?? 0) +
 								g4Bytes,
 							...(g4Pass ? { g4: g4Pass } : {}),
 						},

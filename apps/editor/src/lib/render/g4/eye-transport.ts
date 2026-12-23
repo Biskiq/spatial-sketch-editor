@@ -34,7 +34,14 @@ import {
 	type BroadGuide,
 } from '../transport/broad-guide';
 import { LAMBDA_PDF, projection, sampleWavelength, upsample } from '../transport/spectrum';
-import { broadShare, lobes, sampleSurface, scatterSurface } from '../transport/surface';
+import {
+	broadShare,
+	diffuseClosureScale,
+	hasSpecularLobe,
+	lobes,
+	sampleSurface,
+	scatterSurface,
+} from '../transport/surface';
 import { MAX_STACK } from '../transport/vertex';
 import { Band, dot, neg, toLocal, toWorld, type From, type StackEntry } from '../transport/context';
 import { fogDepth } from '../weather/bounds';
@@ -91,6 +98,16 @@ export type EyeTransportContext = {
 };
 
 /**
+ * The caustic light every patch sends out by matte reflection, all further bounces included. A path
+ * that has bounced off a broad lobe reads it and stops there, as ordinary paths stop at D1.
+ */
+export type CausticClosure = {
+	/** Mean radiance over the patch and over all directions, or `null` where none is known. */
+	radiance(hit: OpticalHit): Rgb | null;
+};
+export const CAUSTIC_CLOSURE_EMITTER = 'caustic-closure';
+
+/**
  * Opt-in Stage 4c physical dispersive eye-suffix replay data. When supplied at
  * a dispersive interface the stage-4b common-node quadrature replay selects
  * the wavelength and estimator weight, and the contribution is qualified with
@@ -129,6 +146,8 @@ export type EyeTransportInput = {
 	readonly rouletteDepth?: number;
 	/** Where broad bounces find caustic light. Without it the lobe alone draws them. */
 	readonly guide?: BroadGuide | null;
+	/** Without it paths go on until roulette ends them. */
+	readonly closure?: CausticClosure | null;
 };
 
 export type EyeContributionOwner = 'retained-Q' | 'explicit-U';
@@ -143,7 +162,7 @@ export type EyeContributionTag = {
 	readonly owner: EyeContributionOwner;
 	readonly term: 'Q' | 'U';
 	readonly responseClass: 'Q' | 'U';
-	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u';
+	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u' | 'g4-caustic-closure';
 	readonly emitter: string;
 	readonly sourceId: string | null;
 	readonly eventIds: readonly string[];
@@ -248,7 +267,7 @@ type PendingContribution = {
 	readonly eyeOrder: number;
 	readonly owner: EyeContributionOwner;
 	readonly term: 'Q' | 'U';
-	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u';
+	readonly authority: 'stage-3a-local-q' | 'g4-explicit-u' | 'g4-caustic-closure';
 	readonly emitter: string;
 	readonly sourceId: string | null;
 	readonly eventIds: readonly string[];
@@ -1178,14 +1197,51 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			const [tx, bx] = tangentFrame(ns);
 			const woL = toLocal(wo, tx, bx, ns);
 			const eyeOrder: number = pathLettersEyeToLight.length;
-			const hasDiffuse = shading.rho.some((value) => value > 0);
+			const familyName = shading.rho.some((value) => value > 0)
+				? diffuseResponseFamily(shading)
+				: null;
+			const solved = bounced && familyName !== null ? input.closure?.radiance(hit) : null;
+			if (solved) {
+				const { scale } = diffuseClosureScale(shading, woL);
+				const response = rgbTuple([solved[0] * scale, solved[1] * scale, solved[2] * scale]);
+				const matte = familyName === 'lambert-uncoupled' ? 'Q' : 'U';
+				labels.add(CAUSTIC_CLOSURE_EMITTER);
+				pendingContributions.push({
+					eyeOrder,
+					owner: matte === 'Q' ? 'retained-Q' : 'explicit-U',
+					term: matte,
+					authority: 'g4-caustic-closure',
+					emitter: CAUSTIC_CLOSURE_EMITTER,
+					sourceId: null,
+					eventIds: [],
+					side: hit.side,
+					medium: state.stack[state.stack.length - 1]?.path ?? 'air',
+					response,
+					...projectBandContribution(band, state.beta, response),
+					labels: [CAUSTIC_CLOSURE_EMITTER],
+					fallbackLabel: null,
+				});
+				if (!hasSpecularLobe(shading)) {
+					pathLettersEyeToLight.push(matte);
+					termination = {
+						reason: CAUSTIC_CLOSURE_EMITTER,
+						order: step,
+						label: CAUSTIC_CLOSURE_EMITTER,
+						terminalApproximation: false,
+						omittedMassBound: 0,
+					};
+					break;
+				}
+			}
+			/** Its matte light is still to be found. */
+			const hasDiffuse = familyName !== null && !solved;
 			const uInfo = hasDiffuse
 				? resolveUHitInfo(input, hit)
 				: { available: false as const, reason: 'no-diffuse-lobe' };
 			let qResult: CausticQResult | null = null;
 			const qProvider = input.qProvider;
-			const familyName = hasDiffuse ? diffuseResponseFamily(shading) : null;
-			const prefixEligible = state.allowQ || state.gap;
+			// The closure holds D1's bounce of this light too, so each matte surface shows its own alone.
+			const prefixEligible = state.allowQ || state.gap || Boolean(input.closure);
 			const qEligible =
 				prefixEligible &&
 				modeInfo.mode === 'gated-hybrid' &&
@@ -1195,12 +1251,21 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				stats.qQueries += 1;
 				qResult = qProvider.query(hit);
 				if (!qResult.ok) labels.add(`q-unavailable:${qResult.reason}`);
+				else if (input.closure) {
+					const [x, y, z] = qResult.localExitance;
+					qResult = {
+						...qResult,
+						radiance: [x / Math.PI, y / Math.PI, z / Math.PI],
+						bounceExitance: [0, 0, 0],
+						totalExitance: qResult.localExitance,
+					};
+				}
 			}
 			const route = hasDiffuse
 				? resolveEyeDiffuseRoute({
 						policy: modeInfo.mode,
 						shading,
-						family: familyName,
+						family: hasDiffuse ? familyName : null,
 						qAvailable: qResult?.ok === true,
 						...(qResult && !qResult.ok ? { qFailureReason: qResult.reason } : {}),
 						qStateEligible: prefixEligible,
@@ -1219,7 +1284,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				explicitUUsed = true;
 				labels.add('explicit-u-fallback');
 			}
-			const lobe = lobes(shading, woL, false);
+			const lobe = lobes(shading, woL, !hasDiffuse && familyName !== null);
 			const share = input.guide ? AIMED_SHARE * broadShare(lobe) : 0;
 			const place = share > 0 ? input.guide!.at(hit.position as Vec3, side) : null;
 			const aimed = place
@@ -1233,7 +1298,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			else if (sample.lobe === 'specular') chosenTerm = 'S';
 			else chosenTerm = route.kind === 'Q' || route.kind === 'gated-out' ? 'Q' : 'U';
 			const walkStep = stepEyeWalk(
-				{ allowQ: state.allowQ, gap: state.gap },
+				{ allowQ: prefixEligible, gap: state.gap },
 				{
 					kind: 'surface',
 					hasQ: route.kind === 'Q',
