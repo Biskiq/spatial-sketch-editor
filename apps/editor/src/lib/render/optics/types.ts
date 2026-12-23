@@ -1,5 +1,6 @@
 import type { Vec3 } from '../atmosphere/types';
 import type { ActiveTraceRange } from '../correspondence/trace-primitive';
+import type { AnalyticSurface } from './exact-sphere';
 import type { OpticalIdentity } from './identity';
 import type { Coverage } from '../skylight/surface-coverage';
 import type { SolidMedium } from '../optical/solid-medium';
@@ -20,6 +21,8 @@ export type MeshBytes = {
 	index: Uint32Array | null;
 	ranges: readonly ActiveTraceRange[];
 	attributes: Readonly<Record<string, { size: number; values: Float32Array }>>;
+	/** The mesh is this exact surface; its triangles are a proxy (rendering contract). */
+	analytic?: AnalyticSurface;
 };
 
 export type Interface =
@@ -209,6 +212,7 @@ export type OpticalHit = {
 	instancePath: string;
 	identity: OpticalIdentity | null;
 	meshRevision: string;
+	/** Always 0 on an analytic surface, which has one face. */
 	sourceTriangle: number;
 	groupIndex: number;
 	materialIndex: number;

@@ -59,6 +59,8 @@ const THIN_PANE = `${LIB}/render/resources/thin-pane-material.ts`;
 const SHEET = `${LIB}/render/optical/sheet-optics.ts`;
 /** G3: the store-delegated optical-solid recipe and its plain medium record. */
 const OPTICAL_SOLID = `${LIB}/render/resources/optical-solid-material.ts`;
+/** The admitted exact sphere's raster graph (V1 analytic surface): Three and TSL only. */
+const EXACT_SPHERE = `${LIB}/render/resources/exact-sphere-surface.ts`;
 const SOLID_MEDIUM = `${LIB}/render/optical/solid-medium.ts`;
 const TEXTURE_STORE = `${LIB}/render/resources/texture-store.ts`;
 const DESCRIPTION = `${LIB}/render/scene-render-description.ts`;
@@ -158,6 +160,7 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 					specifier !== './material-treatment' &&
 					specifier !== './thin-pane-material' &&
 					specifier !== './optical-solid-material' &&
+					specifier !== './exact-sphere-surface' &&
 					specifier !== './reflection-store' &&
 					specifier !== '$lib/render/clip/slice-clip-mask'
 			)
@@ -181,6 +184,7 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 				THIN_PANE,
 				SHEET,
 				OPTICAL_SOLID,
+				EXACT_SPHERE,
 				SOLID_MEDIUM
 			].sort()
 		);

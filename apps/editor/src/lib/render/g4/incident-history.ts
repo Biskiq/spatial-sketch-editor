@@ -10,12 +10,13 @@
 import type { Vec3 } from '../atmosphere/types';
 import {
 	G4_IDENTITY_VERSION,
-	dot3,
 	encodeCanonicalElement,
 	encodeCanonicalStringElement,
 	encodeCanonicalTuple,
-	joinCanonicalTuple,
 	freezeContract,
+	joinCanonicalTuple,
+	sealContract,
+	isFrozenContract,
 	issue,
 	isNonEmptyString,
 	isNonNegativeInteger,
@@ -45,13 +46,16 @@ import {
 	type SinkPayload,
 	type SpectralContributionPayload,
 } from './incident-quantity';
+import { sideCosine } from './surface-address';
 import { prefixAllowsIncidentDeposit, type PrefixFlags } from './path';
 import {
+	PLAN_KEY_STEP,
 	getRegisteredPlanSpec,
 	type ResolvedDraw,
 	type SamplingPlan,
 	type SamplingPlanSpec,
 } from './sampling-plan';
+import { createRecentWeakMap } from './recent-weak-map';
 import type { QualifiedUnitConversion } from './units';
 
 export type { DescendantOutcome, DescendantStatus, HistoryNode, MediumStackEntry };
@@ -114,12 +118,11 @@ export type ClosedRootRecord = {
 	readonly canonicalDigest: string;
 };
 
-/** Compact 128-bit digest of the canonical root tuple; retained per committed root. */
-function compactCanonicalDigest(canonical: string): string {
-	let a = 0x811c9dc5;
-	let b = 0x9e3779b9;
-	let c = 0x85ebca6b;
-	let d = 0xc2b2ae35;
+type DigestState = readonly [number, number, number, number];
+const DIGEST_SEED: DigestState = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+
+function feedDigest(state: DigestState, canonical: string): DigestState {
+	let [a, b, c, d] = state;
 	for (let i = 0; i < canonical.length; i++) {
 		const code = canonical.charCodeAt(i);
 		a = Math.imul(a ^ code, 0x01000193);
@@ -127,18 +130,87 @@ function compactCanonicalDigest(canonical: string): string {
 		c = Math.imul(c ^ code, 0xc2b2ae35) ^ (a >>> 13);
 		d = Math.imul(d ^ code, 0x27d4eb2f) ^ (b >>> 15);
 	}
-	return `g4-closed-root-digest/v1:${[a, b, c, d]
+	return [a, b, c, d];
+}
+
+/** Digest states after the plan-constant prefix; one or two proposals per live plan. */
+const DIGEST_PREFIX_STATES: {
+	readonly planKey: string;
+	readonly proposalId: string;
+	readonly state: DigestState;
+}[] = [];
+const DIGEST_PREFIX_LIMIT = 16;
+
+const digestPrefixText = (planKey: string, proposalId: string): string =>
+	`["arr",[${encodeCanonicalStringElement('g4-closed-root-digest/v2')},${encodeCanonicalStringElement(planKey)},${encodeCanonicalStringElement(proposalId)}`;
+
+const digestPrefixState = (planKey: string, proposalId: string): DigestState | undefined =>
+	DIGEST_PREFIX_STATES.find((known) => known.planKey === planKey && known.proposalId === proposalId)
+		?.state;
+
+function keepDigestPrefix(planKey: string, proposalId: string, state: DigestState): DigestState {
+	if (DIGEST_PREFIX_STATES.length >= DIGEST_PREFIX_LIMIT) DIGEST_PREFIX_STATES.shift();
+	DIGEST_PREFIX_STATES.push({ planKey, proposalId, state });
+	return state;
+}
+
+/** Digest a plan's constant prefix in small steps, before its first root needs it. */
+export function* primeClosedRootDigestSteps(
+	planKey: string,
+	proposalId: string,
+): Generator<void, void, void> {
+	if (digestPrefixState(planKey, proposalId)) return;
+	const text = digestPrefixText(planKey, proposalId);
+	let state = DIGEST_SEED;
+	for (let at = 0; at < text.length; at += PLAN_KEY_STEP) {
+		yield;
+		state = feedDigest(state, text.slice(at, at + PLAN_KEY_STEP));
+	}
+	keepDigestPrefix(planKey, proposalId, state);
+}
+
+/**
+ * Compact 128-bit digest of the canonical root tuple; retained per committed
+ * root. The plan key and proposal embed whole scene recipes (tens of KiB), so
+ * they lead the tuple and their digest state is computed once per plan.
+ */
+function compactRootTupleDigest(
+	planKey: string,
+	proposalId: string,
+	rootElements: readonly string[],
+): string {
+	// Compared by value, not joined into a lookup key: every root of a plan passes
+	// the same strings, so the comparison is one pointer check.
+	const state =
+		digestPrefixState(planKey, proposalId) ??
+		keepDigestPrefix(
+			planKey,
+			proposalId,
+			feedDigest(DIGEST_SEED, digestPrefixText(planKey, proposalId)),
+		);
+	return `g4-closed-root-digest/v2:${feedDigest(state, `,${rootElements.join(',')}]]`)
 		.map((value) => (value >>> 0).toString(16).padStart(8, '0'))
 		.join('')}`;
 }
 
-const REGISTERED_CLOSED_ROOTS = new WeakMap<ClosedRootRecord, ClosedRootRecord>();
+/**
+ * Every admitted root, split by its digest: one table for all of them would regrow in a
+ * single step long enough to stall the worker.
+ */
+const REGISTERED_CLOSED_ROOTS = Array.from({ length: 256 }, () => new WeakSet<ClosedRootRecord>());
+
+function closedRootTable(record: ClosedRootRecord): WeakSet<ClosedRootRecord> | undefined {
+	const digest: unknown = record.canonicalDigest;
+	return typeof digest === 'string'
+		? REGISTERED_CLOSED_ROOTS[Number.parseInt(digest.slice(-2), 16)]
+		: undefined;
+}
 
 export function isRegisteredClosedRoot(value: unknown): value is ClosedRootRecord {
 	return (
 		typeof value === 'object' &&
 		value !== null &&
-		REGISTERED_CLOSED_ROOTS.has(value as ClosedRootRecord)
+		closedRootTable(value as ClosedRootRecord)?.has(value as ClosedRootRecord) === true
 	);
 }
 
@@ -334,12 +406,12 @@ function bindSinkEvents(
 			return;
 		}
 		const address = sink.address as SurfaceAddress;
-		if (!(dot3(sink.incomingDirection, address.geometricNormal) > 0)) {
+		if (!(sideCosine(address, sink.incomingDirection) > 0)) {
 			issues.push(
 				issue(
 					`${base}.incomingDirection`,
 					'wrong-hemisphere-side',
-					'Incoming direction must lie in the geometric normal hemisphere.',
+					'Incoming direction must lie on the struck side of the surface.',
 				),
 			);
 			return;
@@ -415,14 +487,61 @@ function reconcileNodeSinks(
 	});
 }
 
+type AdmissionOptions = {
+	readonly allowBoundedTruncation?: boolean;
+	readonly unitConversion?: QualifiedUnitConversion;
+};
+
+/**
+ * Admissions of frozen histories. The walk admits a root to read its sensor power
+ * and the store admits the same object again; the history, plan and domain are
+ * immutable, so the first record stands. Refusals are never remembered.
+ */
+const ADMITTED_HISTORIES = createRecentWeakMap<
+	object,
+	{
+		readonly plan: SamplingPlan;
+		readonly domain: AcceptedDomain;
+		readonly allowBoundedTruncation: boolean;
+		readonly unitConversion: QualifiedUnitConversion | undefined;
+		readonly record: ClosedRootRecord;
+	}
+>();
+
 export function admitClosedRootHistory(
 	raw: unknown,
 	plan: SamplingPlan,
 	domain: AcceptedDomain,
-	options: {
-		readonly allowBoundedTruncation?: boolean;
-		readonly unitConversion?: QualifiedUnitConversion;
-	} = {},
+	options: AdmissionOptions = {},
+): ValidationResult<ClosedRootRecord> {
+	if (!isFrozenContract(raw)) return validateClosedRootHistory(raw, plan, domain, options);
+	const allowBoundedTruncation = Boolean(options.allowBoundedTruncation);
+	const known = ADMITTED_HISTORIES.get(raw);
+	if (
+		known &&
+		known.plan === plan &&
+		known.domain === domain &&
+		known.allowBoundedTruncation === allowBoundedTruncation &&
+		known.unitConversion === options.unitConversion
+	)
+		return { ok: true, value: known.record };
+	const admitted = validateClosedRootHistory(raw, plan, domain, options);
+	if (admitted.ok)
+		ADMITTED_HISTORIES.set(raw, {
+			plan,
+			domain,
+			allowBoundedTruncation,
+			unitConversion: options.unitConversion,
+			record: admitted.value,
+		});
+	return admitted;
+}
+
+function validateClosedRootHistory(
+	raw: unknown,
+	plan: SamplingPlan,
+	domain: AcceptedDomain,
+	options: AdmissionOptions,
 ): ValidationResult<ClosedRootRecord> {
 	const issues: ValidationIssue[] = [];
 	const spec = getRegisteredPlanSpec(plan);
@@ -575,25 +694,31 @@ export function admitClosedRootHistory(
 	// Canonical tuple is hashed to a compact 128-bit digest: intervals retain one
 	// digest per committed root, so storing the full tuple would grow retained
 	// memory with every root's complete event payload (~16-100 KiB per root).
-	const canonicalTuple = joinCanonicalTuple([
-		encodeCanonicalElement('g4-closed-root-digest/v1'),
-		encodeCanonicalElement(resolvedDraw.launchKey),
-		encodeCanonicalStringElement(plan.planKey),
-		encodeCanonicalElement(raw.proposalId),
-		encodeCanonicalElement(
-			bound.deposits.map((d) => [
-				d.eventId,
-				d.historyId,
-				d.leafId,
-				d.domainKey,
-				d.incomingDirection,
-				d.payload,
-			]),
+	const element = encodeCanonicalElement;
+	const payloads = new Map(rawSinks.map((sink) => [sink.payload, element(sink.payload)]));
+	const canonicalDigest = compactRootTupleDigest(plan.planKey, raw.proposalId as string, [
+		element(resolvedDraw.launchKey),
+		joinCanonicalTuple(
+			bound.deposits.map((d) =>
+				joinCanonicalTuple([
+					element(d.eventId),
+					element(d.historyId),
+					element(d.leafId),
+					encodeCanonicalStringElement(d.domainKey),
+					element(d.incomingDirection),
+					payloads.get(d.payload)!,
+				]),
+			),
 		),
-		encodeCanonicalElement(rawSinks.map((s) => [s.eventId, s.historyId, s.payload])),
+		joinCanonicalTuple(
+			rawSinks.map((s) =>
+				joinCanonicalTuple([element(s.eventId), element(s.historyId), payloads.get(s.payload)!]),
+			),
+		),
 	]);
-	const canonicalDigest = compactCanonicalDigest(canonicalTuple);
-	const record = freezeContract<ClosedRootRecord>({
+	// A frozen history already owns every part of its record.
+	const own = isFrozenContract(raw) ? sealContract : freezeContract;
+	const record = own<ClosedRootRecord>({
 		contract: 'g4-closed-root/v1',
 		launchKey: resolvedDraw.launchKey,
 		planKey: plan.planKey,
@@ -608,7 +733,7 @@ export function admitClosedRootHistory(
 		descendantCount: nodes.length,
 		canonicalDigest,
 	});
-	REGISTERED_CLOSED_ROOTS.set(record, record);
+	closedRootTable(record)!.add(record);
 	return { ok: true, value: record };
 }
 

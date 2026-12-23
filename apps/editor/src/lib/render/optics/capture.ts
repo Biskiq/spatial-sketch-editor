@@ -24,6 +24,8 @@ import {
 import { worldTriangles } from '../optical/pane-geometry';
 import { transformAperture } from '../layout-apertures';
 import { captureDependency, digest } from './capture-dependency';
+import { ANALYTIC_SPHERE, ANALYTIC_SPHERE_KEY } from './exact-sphere';
+import { isExactSphere } from './exact-sphere-admission';
 import type { OpticalAperture } from './types';
 
 const ATTRIBUTES = ['normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color'];
@@ -379,7 +381,7 @@ function createMaterialResolver(
 export function createOpticalCapture() {
 	const meshCache = new WeakMap<
 		BufferGeometry,
-		Map<boolean, { stamp: unknown[]; key: string; bytes: number }>
+		Map<string, { stamp: unknown[]; key: string; bytes: number }>
 	>();
 	return async function capture(
 		roots: readonly Object3D[],
@@ -436,20 +438,26 @@ export function createOpticalCapture() {
 			];
 			const entries = meshCache.get(geometry) ?? new Map();
 			meshCache.set(geometry, entries);
-			let entry = entries.get(drawMaterials);
+			// The representation is part of the content key: see `exact-sphere.ts`.
+			const analytic = isExactSphere(source);
+			const variant = `${drawMaterials}|${analytic}`;
+			let entry = entries.get(variant);
 			if (
 				!entry ||
 				!sameValues(stamp, entry.stamp) ||
 				(!payload.has(entry.key) && !previous?.meshes.has(entry.key))
 			) {
 				try {
-					const data = await copyMesh(geometry, ranges);
+					const copy = await copyMesh(geometry, ranges);
+					const data: MeshBytes = analytic
+						? { ...copy, key: copy.key + ANALYTIC_SPHERE_KEY, analytic: ANALYTIC_SPHERE }
+						: copy;
 					const dataBytes =
 						data.position.byteLength +
 						(data.index?.byteLength ?? 0) +
 						Object.values(data.attributes).reduce((sum, { values }) => sum + values.byteLength, 0);
 					entry = { stamp, key: data.key, bytes: dataBytes };
-					entries.set(drawMaterials, entry);
+					entries.set(variant, entry);
 					if (!previous?.meshes.has(data.key)) payload.set(data.key, data);
 				} catch {
 					unqualified.push(path);

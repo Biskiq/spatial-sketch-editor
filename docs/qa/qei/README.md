@@ -51,15 +51,23 @@ Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never
 
 - **WS1:** take this branch's harness files (they extend `c83041bd5`), run `ws1-preview` while
   fixing the Preview regression, then `ws1` once for requalification.
-- **WS6-correct:** set `ws6-correct.landed` to `true` in `capabilities.json` when it lands. Its two
-  witnesses then count.
-- **WS8:** add a witness to `witnesses.mjs` and a `capabilities.json` entry, regenerate
-  `inventory.json`, and remove `ws8.spectral` from `OBLIGATIONS`.
+- **WS6-correct:** set `ws6-correct.landed` to `true` in `capabilities.json` when it lands.
+- **WS8:** owns `ws6.full-scene-g4-qualification` (14 gates) and `ws6.matched-g4-on-qualification`
+  (15 gates), transferred from WS6 on 2026-12-21 with ids, gates and thresholds unchanged. It also owns
+  `ws6.exhibition-artwork-qualification` (17 gates), added on 2026-12-22 when WS6's matte witness
+  moved to a matte court. All three need `ws8-explicit-u`, because the exhibition's glossy dielectrics can only be qualified by the
+  explicit-U path. They block WS8: #638 is not merge-ready until all three pass at acceptance tier on its
+  head with `ws8-explicit-u.landed` set to `true`. WS8 also adds its own witnesses, regenerates
+  `inventory.json`, and removes `ws8.spectral` from `OBLIGATIONS`.
 - **Offline references:** `cachedReference()` in `qei.mjs` keys an artifact by problem, algorithm,
   precision, sampling and generator digest. No producer uses it yet.
 
 A new witness calls `gate(id, check)` unconditionally and wraps observations that may be absent
 in `need()`.
+
+`--trace-gc` records Chrome garbage collection beside the run and lists each slice over 16 ms
+with the collection time inside it (`row.gcTrace`). Tracing has a cost, so these runs are always
+`diagnostic`.
 
 ## Decisions
 
@@ -69,7 +77,7 @@ in `need()`.
 | One coarse dependency group set for all mounted witnesses | They observe the same product; finer groups risk stale evidence |
 | Preview waits for its own terminal and a current final pass carrying G4 | The Stage convergence waits do not affect what this witness checks |
 | Canonical witnesses keep every earlier action | Their acceptance depends on journey history |
-| Cell size, qualified-pixel and matched-ON gates belong to WS6-correct | They need WS6 output. **Provisional: WS1 and the programme owner should confirm** |
+| Cell size, qualified-pixel and matched-ON gates belong to WS8 | They need both WS6 output and WS8's explicit-U receivers. Transferred by the programme owner on 2026-12-21; WS6 lands first and is not fully qualified until they pass |
 
 ## Turnaround
 
@@ -110,4 +118,8 @@ has not merged, so its times are not a like-for-like comparison with the WS1 bas
   narrower dependency groups would need proof that they are safe.
 - `cachedReference()` is tested but no producer uses it yet.
 - Evidence is local to one clone and has no automatic cleanup.
-- Capacity, responsiveness and watchdog qualification on the physical M2 are outside this runner.
+- Capacity, responsiveness and watchdog qualification on the physical M2 are outside this runner. The
+  `ws7.m2-capacity-responsiveness-watchdog` obligation tracks them against
+  [Stage 6b §5.3](../../plans/t2-light-and-form/g4-stage-6b.md#53-responsiveness-and-continuity-targets):
+  zero worker units over 32 ms, frame p95 ≤33.3 ms and ≤10% over G4 off, and cancellation p95 ≤50 ms.
+  Units over 16 ms are diagnostics.

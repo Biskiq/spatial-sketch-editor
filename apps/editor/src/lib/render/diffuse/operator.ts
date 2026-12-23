@@ -14,6 +14,8 @@
  * The mass moved by projection is recorded. Empty rows stay empty (ai = 0 ⇒ si = 0).
  * F = S / A is frozen for one solve; new rays make a new generation.
  */
+import { drainSteps } from '../optics/cooperative';
+import { rayBeer, type Fog } from '../weather/bounds';
 import {
 	chordModeScalar,
 	chordModeWeight,
@@ -55,26 +57,38 @@ export const operatorRowSum = (op: Operator, i: number, channel: number) =>
 export const operatorObserved = (op: Operator, i: number, channel: number) =>
 	op.observedRgb ? op.observedRgb[i * 3 + channel]! : op.observed[i]!;
 
+/** Exchange entries handled between two pauses of an assembly; about a third of a millisecond. */
+const ENTRIES_PER_PAUSE = 4096;
+
+/** Says when `ENTRIES_PER_PAUSE` entries have been handled since the last pause. */
+class Pacer {
+	private entries = 0;
+	did(entries: number): boolean {
+		// One is added so that empty rows count too.
+		this.entries += entries + 1;
+		if (this.entries < ENTRIES_PER_PAUSE) return false;
+		this.entries = 0;
+		return true;
+	}
+}
+
 /** Hit counts per (i → j) from retained rows. */
-import { rayBeer, type Fog } from '../weather/bounds';
-export function countRows(
-	rows: readonly RayRow[],
-	fog?: Fog,
-	chordMode: ChordMode = 'rgb',
-) {
-	return rows.map((row) => {
-		const counts = new Map<number, number>();
-		for (let k = 0; k < row.cast; k++) {
-			const t = row.target[k]!;
-			if (t >= 0)
-				counts.set(
-					t,
-					(counts.get(t) ?? 0) +
-						row.weight[k]! * chordModeScalar(row, k, chordMode) * rayBeer(fog, row, k),
-				);
-		}
-		return counts;
-	});
+export function countRows(rows: readonly RayRow[], fog?: Fog, chordMode: ChordMode = 'rgb') {
+	return rows.map((row) => countRow(row, fog, chordMode));
+}
+
+function countRow(row: RayRow, fog: Fog | undefined, chordMode: ChordMode) {
+	const counts = new Map<number, number>();
+	for (let k = 0; k < row.cast; k++) {
+		const t = row.target[k]!;
+		if (t >= 0)
+			counts.set(
+				t,
+				(counts.get(t) ?? 0) +
+					row.weight[k]! * chordModeScalar(row, k, chordMode) * rayBeer(fog, row, k),
+			);
+	}
+	return counts;
 }
 
 export function coveredArea(set: PatchSet, rows: readonly RayRow[]) {
@@ -86,17 +100,19 @@ export function coveredArea(set: PatchSet, rows: readonly RayRow[]) {
 
 export type Projection = 'clamp' | 'balance';
 
-function buildChromaticOperator(
+function* chromaticOperatorSteps(
 	set: PatchSet,
 	rows: readonly RayRow[],
 	generation: number,
 	projection: Projection,
 	fog: Fog | undefined,
 	chordMode: ChordMode,
-): Operator {
+): Generator<void, Operator, void> {
+	const pacer = new Pacer();
 	const n = set.patches.length;
 	const area = coveredArea(set, rows);
-	const counts = rows.map((row) => {
+	const counts: [Map<number, number>, Map<number, number>, Map<number, number>][] = [];
+	for (const row of rows) {
 		const maps: [Map<number, number>, Map<number, number>, Map<number, number>] = [
 			new Map(),
 			new Map(),
@@ -113,8 +129,9 @@ function buildChromaticOperator(
 				map.set(t, (map.get(t) ?? 0) + value);
 			}
 		}
-		return maps;
-	});
+		counts.push(maps);
+		if (pacer.did(3 * row.cast)) yield;
+	}
 	const raw = (channel: number, i: number, j: number) => {
 		const row = rows[i]!;
 		return row.accepted ? (counts[i]![channel]!.get(j) ?? 0) / row.accepted : 0;
@@ -128,28 +145,35 @@ function buildChromaticOperator(
 			observedRgb[i * 3 + c] = accepted ? hits / accepted : 0;
 		}
 	}
-	const pairSet = new Set<string>();
+	yield;
+	const pairSet = new Set<number>();
 	const pairs: [number, number][] = [];
-	for (let i = 0; i < n; i++)
+	for (let i = 0; i < n; i++) {
+		let seen = 0;
 		for (let c = 0; c < 3; c++)
 			for (const j of counts[i]![c]!.keys()) {
+				seen++;
 				const a = Math.min(i, j);
 				const b = Math.max(i, j);
-				const key = `${a}:${b}`;
+				const key = a * n + b;
 				if (pairSet.has(key)) continue;
 				pairSet.add(key);
 				pairs.push([a, b]);
 			}
+		if (pacer.did(seen)) yield;
+	}
 	const neighbours = [0, 1, 2].map(() =>
 		Array.from({ length: n }, () => new Map<number, number>()),
 	);
-	for (const [a, b] of pairs)
+	for (const [a, b] of pairs) {
 		for (let c = 0; c < 3; c++) {
 			const s = 0.5 * (area[a]! * raw(c, a, b) + area[b]! * raw(c, b, a));
 			if (!(s > 0)) continue;
 			neighbours[c]![a]!.set(b, s);
 			neighbours[c]![b]!.set(a, s);
 		}
+		if (pacer.did(6)) yield;
+	}
 	const scales = [0, 1, 2].map(() => new Float64Array(n).fill(1));
 	const clamps = [0, 1, 2].map(() => new Float64Array(n).fill(1));
 	let balanceSweeps = 0;
@@ -168,6 +192,7 @@ function buildChromaticOperator(
 					const factor = available[i]! > 0 ? Math.sqrt(available[i]! / (scale[i]! * sum)) : 0;
 					deviation = Math.max(deviation, Math.abs(factor - 1));
 					scale[i] *= factor;
+					if (pacer.did(adj[i]!.size)) yield;
 				}
 				if (deviation < 1e-12) break;
 			}
@@ -178,13 +203,21 @@ function buildChromaticOperator(
 			let sum = 0;
 			for (const [j, s] of adj[i]!) sum += s * scale[i]! * scale[j]!;
 			clamp[i] = sum > 0 ? available[i]! / sum : 1;
+			if (pacer.did(adj[i]!.size)) yield;
 		}
 	}
 	const directed = Array.from({ length: n }, () => new Set<number>());
 	for (let c = 0; c < 3; c++)
-		for (let i = 0; i < n; i++) for (const j of neighbours[c]![i]!.keys()) directed[i]!.add(j);
+		for (let i = 0; i < n; i++) {
+			for (const j of neighbours[c]![i]!.keys()) directed[i]!.add(j);
+			if (pacer.did(neighbours[c]![i]!.size)) yield;
+		}
 	const rowPtr = new Int32Array(n + 1);
-	const sorted = directed.map((set) => [...set].sort((a, b) => a - b));
+	const sorted: number[][] = [];
+	for (const targets of directed) {
+		sorted.push([...targets].sort((a, b) => a - b));
+		if (pacer.did(4 * targets.size)) yield;
+	}
 	for (let i = 0; i < n; i++) rowPtr[i + 1] = rowPtr[i]! + sorted[i]!.length;
 	const col = new Int32Array(rowPtr[n]!);
 	const value = new Float64Array(col.length);
@@ -215,6 +248,7 @@ function buildChromaticOperator(
 			rowSum[i] = rowSum[i]! + mean / 3;
 			col[e++] = j;
 		}
+		if (pacer.did(6 * sorted[i]!.length)) yield;
 	}
 	const observed = Float64Array.from(
 		{ length: n },
@@ -255,11 +289,28 @@ export function buildOperator(
 	fog?: Fog,
 	chordMode: ChordMode = 'rgb',
 ): Operator {
+	return drainSteps(operatorSteps(set, rows, generation, projection, fog, chordMode));
+}
+
+/** The same assembly, pausing after every few thousand exchange entries. */
+export function* operatorSteps(
+	set: PatchSet,
+	rows: readonly RayRow[],
+	generation: number,
+	projection: Projection = 'balance',
+	fog?: Fog,
+	chordMode: ChordMode = 'rgb',
+): Generator<void, Operator, void> {
 	if (hasChromaticChords(rows, chordMode))
-		return buildChromaticOperator(set, rows, generation, projection, fog, chordMode);
+		return yield* chromaticOperatorSteps(set, rows, generation, projection, fog, chordMode);
+	const pacer = new Pacer();
 	const n = set.patches.length;
 	const area = coveredArea(set, rows);
-	const counts = countRows(rows, fog, chordMode);
+	const counts: Map<number, number>[] = [];
+	for (const row of rows) {
+		counts.push(countRow(row, fog, chordMode));
+		if (pacer.did(row.cast)) yield;
+	}
 	const raw = (i: number, j: number) => {
 		const row = rows[i]!;
 		return row.accepted ? (counts[i]!.get(j) ?? 0) / row.accepted : 0;
@@ -270,13 +321,15 @@ export function buildOperator(
 		return rows[i]!.accepted ? hits / rows[i]!.accepted : 0;
 	});
 	const neighbours: Map<number, number>[] = Array.from({ length: n }, () => new Map());
-	for (let i = 0; i < n; i++)
+	for (let i = 0; i < n; i++) {
 		for (const j of counts[i]!.keys()) {
 			if (neighbours[i]!.has(j)) continue;
 			const s = 0.5 * (area[i]! * raw(i, j) + area[j]! * raw(j, i));
 			neighbours[i]!.set(j, s);
 			neighbours[j]!.set(i, s);
 		}
+		if (pacer.did(2 * counts[i]!.size)) yield;
+	}
 	const available = Float64Array.from(area, (a, i) => a * observed[i]!);
 	const scale = new Float64Array(n).fill(1);
 	let balanceSweeps = 0;
@@ -290,14 +343,17 @@ export function buildOperator(
 				const factor = available[i]! > 0 ? Math.sqrt(available[i]! / (scale[i]! * sum)) : 0;
 				deviation = Math.max(deviation, Math.abs(factor - 1));
 				scale[i] *= factor;
+				if (pacer.did(neighbours[i]!.size)) yield;
 			}
 			if (deviation < 1e-12) break;
 		}
-	const balanced = neighbours.map((row, i) => {
+	const balanced: Map<number, number>[] = [];
+	for (let i = 0; i < n; i++) {
 		const out = new Map<number, number>();
-		for (const [j, s] of row) out.set(j, s * scale[i]! * scale[j]!);
-		return out;
-	});
+		for (const [j, s] of neighbours[i]!) out.set(j, s * scale[i]! * scale[j]!);
+		balanced.push(out);
+		if (pacer.did(2 * out.size)) yield;
+	}
 	// Guard: no row gives away more than it observed (exact when balancing converged).
 	const c = new Float64Array(n);
 	for (let i = 0; i < n; i++) {
@@ -323,6 +379,7 @@ export function buildOperator(
 			projectionMass += Math.abs(scaled - area[i]! * raw(i, j));
 			rawMass += area[i]! * raw(i, j);
 		}
+		if (pacer.did(4 * balanced[i]!.size)) yield;
 	}
 	return {
 		generation,

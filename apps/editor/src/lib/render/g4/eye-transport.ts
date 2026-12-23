@@ -61,7 +61,8 @@ import {
 	type DispersiveEyeSuffixReplay,
 } from './spectral-eye-suffix';
 
-export const EYE_TRANSPORT_DEFAULT_MAX_DEPTH = 48;
+/** A safety stop only: roulette ends paths without bias, so this must stay practically unreachable. */
+export const EYE_TRANSPORT_DEFAULT_MAX_DEPTH = 256;
 export const EYE_TRANSPORT_DEFAULT_TRIANGLE_BUDGET = 4_000_000;
 export const EYE_TRANSPORT_DEFAULT_ROULETTE_DEPTH = 3;
 

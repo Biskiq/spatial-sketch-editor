@@ -47,12 +47,14 @@ import {
 import {
 	createReceiverMesh,
 	createReceiverMeshCooperative,
+	getRegisteredReceiverMeshSupport,
 	plainDataAccountedBytes,
 	plainDataAccountedBytesCooperative,
 	type CoverageQuadrantClass,
 	type ReceiverBounds,
 	type ReceiverLeafSpec,
 	type ReceiverMesh,
+	type ReceiverMeshSupportRegistration,
 	type ReceiverSeamProof,
 } from './receiver-coverage';
 
@@ -1434,6 +1436,17 @@ function subdivideRect(bounds: ReceiverBounds, cellSize: number): SubdividedLeaf
 			out.push({ bounds: rect, boundsArea, area: boundsArea });
 		}
 	return out;
+}
+
+/**
+ * WS6 support registration for a V1 mesh built by either geometry entry point.
+ * The support forest/index is built on first use; result fields and accounting
+ * are unchanged.
+ */
+export function getV1ReceiverGeometrySupport(
+	mesh: ReceiverMesh,
+): ReceiverMeshSupportRegistration | null {
+	return getRegisteredReceiverMeshSupport(mesh);
 }
 
 /** Convenience: total covered area of a receiver mesh. */

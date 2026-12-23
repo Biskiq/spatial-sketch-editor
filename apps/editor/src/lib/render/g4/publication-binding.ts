@@ -52,6 +52,8 @@ export type CausticStageRequest = {
 export type CausticStageSource = {
 	readonly surface?: CausticSurface;
 	readonly read: () => CausticStageRequest | null;
+	/** True while an update runs, so any product `read` returns is about to be replaced. */
+	readonly updating?: () => boolean;
 };
 
 export type CausticPresentationConsumer = {

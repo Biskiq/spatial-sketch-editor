@@ -1,5 +1,6 @@
 import type { Vec3 } from '../atmosphere/types';
 import { readCoverage } from './surface-coverage';
+import { intersectSphere } from '../optics/exact-sphere';
 import type { SurfaceTriangle } from './surface-meshes';
 
 type Triangle = SurfaceTriangle & { u: Vec3; v: Vec3; centre: Vec3; index: number };
@@ -137,6 +138,11 @@ function surfaceAreaSplit(triangles: Triangle[]): [Triangle[], Triangle[]] | nul
 /** Ray distance to a covered triangle point, or -1. Coverage is not read for
  * a point at or beyond `limit`. */
 function intersect(triangle: Triangle, origin: Vec3, ray: Vec3, limit = Infinity): number {
+	if (triangle.sphere) {
+		for (const root of intersectSphere(origin, ray, triangle.sphere) ?? [])
+			if (root > EPSILON) return root < limit ? root : -1;
+		return -1;
+	}
 	const { a, u, v } = triangle;
 	const px = ray[1] * v[2] - ray[2] * v[1];
 	const py = ray[2] * v[0] - ray[0] * v[2];
@@ -331,10 +337,11 @@ export function createSurfaceOcclusion(source: readonly SurfaceTriangle[]) {
 			const triangle = best.triangle;
 			if (triangle === null) return 0;
 			if (primitive) primitive.index = triangle.index;
-			const { u, v } = triangle;
-			const nx = u[1] * v[2] - u[2] * v[1];
-			const ny = u[2] * v[0] - u[0] * v[2];
-			const nz = u[0] * v[1] - u[1] * v[0];
+			const { u, v, sphere } = triangle;
+			const outward = (k: number) => origin[k]! + best.t * ray[k]! - sphere!.centre[k]!;
+			const nx = sphere ? outward(0) : u[1] * v[2] - u[2] * v[1];
+			const ny = sphere ? outward(1) : u[2] * v[0] - u[0] * v[2];
+			const nz = sphere ? outward(2) : u[0] * v[1] - u[1] * v[0];
 			const side = ray[0] * nx + ray[1] * ny + ray[2] * nz;
 			if (facing) {
 				const scale = (side < 0 ? 1 : -1) / Math.hypot(nx, ny, nz);

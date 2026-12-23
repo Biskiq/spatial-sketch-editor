@@ -184,10 +184,17 @@ function makeField(
 		covarianceSamplingLaw: 'iid',
 	}));
 	const reconstruction: CausticReconstructionReport = {
-		selected: (options.method ?? 'neumann-diffusion') as 'neumann-diffusion' | 'identity',
+		selected: 'ws6-neumann-1',
+		recipe: 'ws6-neumann-1',
 		reason: 'test-reconstruction',
-		patchRelativeL1: 0.01,
-		bound: 0.08,
+		operatorKey: 'test-operator',
+		bandwidthKey: 'test-bandwidth',
+		steps: 4,
+		minimumCumulativeRoots: 64,
+		laneCount: sourceIds.length * 3,
+		iterations: 0,
+		maxRelativeResidualInf: 0,
+		massDrift: 0,
 	};
 	return { field, statistics, reconstruction, leafPatchKeys };
 }
@@ -1094,6 +1101,13 @@ describe('Stage 6b WS4b relightable retention store', () => {
 		const baseFieldBytes = plainDataAccountedBytes(built.field);
 		const baseShared = store.sharedFieldBytes(entry.id, built.field);
 		expect(baseShared).toBe(entry.retainedFieldBytes);
+		const { retainedGraph } = entry as unknown as { readonly retainedGraph: object };
+		const pair = plainDataAccountedBytes([null, null]);
+		expect(baseShared).toBe(
+			baseFieldBytes +
+				plainDataAccountedBytes(retainedGraph) -
+				(plainDataAccountedBytes([built.field, retainedGraph]) - pair),
+		);
 		expect(baseShared).toBeGreaterThan(0);
 		expect(baseShared).toBeLessThan(baseFieldBytes);
 

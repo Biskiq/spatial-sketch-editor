@@ -21,6 +21,7 @@
 import { Color, DoubleSide } from 'three';
 import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
 import { mediumIndex, solidMedium, type SolidMedium } from '../optical/solid-medium';
+import { applyExactSphere } from './exact-sphere-surface';
 import type { OpticalSolidDescriptor } from './material-descriptor';
 
 /** three's physical IOR range. A higher recipe index is previewed at the cap. */
@@ -55,7 +56,10 @@ export function createOpticalSolidMaterial(
  * medium tag so V1 admission stays stable while preventing the raster from
  * drawing a refused mesh as fake physical transmission.
  */
-export function createRefusedSolidFallback(medium: SolidMedium): MeshStandardNodeMaterial {
+export function createRefusedSolidFallback(
+	medium: SolidMedium,
+	sphere: number | null = null,
+): MeshStandardNodeMaterial {
 	const material = new MeshStandardNodeMaterial({
 		color: new Color().setRGB(...medium.transmittance),
 		roughness: 0.85,
@@ -65,5 +69,6 @@ export function createRefusedSolidFallback(medium: SolidMedium): MeshStandardNod
 	material.side = DoubleSide;
 	material.userData.biskiqOpticalSolid = medium;
 	material.userData.biskiqSolidRefusedFallback = true;
+	if (sphere !== null) applyExactSphere(material, sphere);
 	return material;
 }

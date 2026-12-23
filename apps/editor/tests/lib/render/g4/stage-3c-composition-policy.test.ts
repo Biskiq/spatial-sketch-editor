@@ -530,4 +530,29 @@ describe('Stage 3c ownership filters and fractional boundaries', () => {
 		expect(metalControl.channels.combined).toEqual([0.1, 0.1, 0.1]);
 		expect(metalControl.additive.ok).toBe(true);
 	});
+
+	it('keeps a mirrored sun additive through filtering, and still reports a mismatched sample', () => {
+		const ordinary = [25046923.624555707, 1.1e7, 3.3e6] as const;
+		const retainedQ = [0.1, 0.7, 0.3] as const;
+		const sun = channels({
+			ordinary: [...ordinary],
+			retainedQ: [...retainedQ],
+			explicitU: [0, 0, 0],
+			combined: [0, 1, 2].map((c) => ordinary[c]! + retainedQ[c]!) as [number, number, number],
+		});
+		const weighted = (value: CausticLinearChannels) =>
+			Array.from({ length: 5 }, () => ({
+				weight: 0.2,
+				alpha: 1,
+				foregroundOccluder: false,
+				channels: value,
+			}));
+		const exact = filterFractionalComposition(weighted(sun));
+		expect(exact.additive).toEqual({ ok: true, maxError: 0 });
+		const wrong = filterFractionalComposition(
+			weighted({ ...sun, combined: [sun.combined[0] + 1, sun.combined[1], sun.combined[2]] }),
+		);
+		expect(wrong.additive.ok).toBe(false);
+		expect(wrong.labels).toContain('composition-additive-mismatch');
+	});
 });

@@ -2,7 +2,6 @@
  * G4 · sensor and exclusive energy ledgers.
  */
 import {
-	freezeContract,
 	issue,
 	isNonNegativeFinite,
 	type ValidationIssue,
@@ -129,7 +128,7 @@ export function evaluateExclusiveLedger(
 		};
 	return {
 		ok: true,
-		value: freezeContract({
+		value: Object.freeze({
 			launchPower: input.launchPower,
 			accountedTerminalPower,
 			rouletteResidual: input.rouletteResidual,

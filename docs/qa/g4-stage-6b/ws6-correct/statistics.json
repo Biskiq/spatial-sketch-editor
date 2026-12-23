@@ -1,0 +1,67 @@
+{
+  "seed": 1705842460,
+  "R": 8,
+  "M": 200,
+  "audit": 32,
+  "stopping": {
+    "trials": 100000,
+    "sd": 0.096,
+    "boundary": 0.1,
+    "checkpoints": [
+      1,
+      2,
+      4,
+      8,
+      16,
+      32,
+      64
+    ],
+    "stops": [
+      2404,
+      1789,
+      1624,
+      1563,
+      1495,
+      1542,
+      89583
+    ],
+    "reusedPilot": {
+      "coverage": 0.85607,
+      "falsePass": 0.11931
+    },
+    "frozenIndependent": {
+      "coverage": 0.94933,
+      "falsePass": 0.02527
+    }
+  },
+  "peak": {
+    "trials": 30000,
+    "sd": 0.08,
+    "location": 0.034042308783942696,
+    "truePublishedMean": 0.05,
+    "analyticSmallMean": 0.0791774754677632,
+    "smallMean": 0.07919457864090679,
+    "publishedMean": 0.05001179481309482,
+    "wholeRunCoverage": 0.9465,
+    "boundaryPass": 0.0287,
+    "widened": 2.4528241934026394,
+    "widerPass": 0.010933333333333333,
+    "widerCovers": 0.9795
+  },
+  "tail": {
+    "trials": 20000,
+    "p": 0.005,
+    "sd": 0.01,
+    "shift": 0.03,
+    "boundary": 0.1,
+    "expectedMissedPathProbability": 0.8518018596003469,
+    "wholeRunCoverage": 0.14770000000000005,
+    "boundaryPass": 0.85225,
+    "rank193Coverage": 0.95905,
+    "expectedRank193Coverage": 0.9601990049751243,
+    "rank196Coverage": 0.97525,
+    "rankWithinTolerance": 0.99015,
+    "rankMassBelow95": 0.02655,
+    "exactRankMassBelow95": 0.026446800009124985
+  }
+}

@@ -1,0 +1,1238 @@
+/**
+ * WS6-correct · single-continuation milestone protocol through the scene host,
+ * worker client and caustic controller.
+ *
+ * Exercises (a) the controller's first-light 8 × 512 publication followed by
+ * one WS6 delivery transaction with reachable first/refining/settled labels,
+ * withheld/cancel/fallback paths, and (b) the real worker recipe with a tiny
+ * canonical-aligned plan so no-retrace stepping, resident generation install,
+ * protocol refusal and continuation release are exercised end to end.
+ */
+import { describe, expect, it } from 'vitest';
+import { Group, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
+import { createOpticalCapture } from '$lib/render/optics/capture';
+import type {
+	BoundedWorkerResponse,
+	InstallSnapshot,
+	ProductResponse,
+	RequestProduct,
+} from '$lib/render/optics/bounded-protocol';
+import { decodePayload, encodePackedPayload, encodeReferencePayload } from '$lib/render/optics/payload';
+import { createSceneHost } from '$lib/render/optics/scene-host';
+import {
+	SCENE_MANIFEST_VERSION,
+	SCENE_PAGE_RANGE,
+	SCENE_RECIPES,
+} from '$lib/render/optics/scene-recipes';
+import type { Epoch } from '$lib/render/optics/types';
+import {
+	createCausticController,
+	type CausticControllerClient,
+	type CausticControllerEvent,
+} from '$lib/render/g4/caustic-controller';
+import type {
+	CausticAllocationReport,
+	CausticJob,
+	CausticOutcome,
+	CausticReport,
+} from '$lib/render/g4/caustic-producer';
+import type { CausticResidentPublished } from '$lib/render/g4/resident-generation';
+import type { D1Settled } from '$lib/render/skylight/bounce-d1';
+import {
+	createWs6ProductionPlan,
+	type Ws6ProductionPlan,
+} from '$lib/render/g4/ws6-allocation';
+import {
+	WS6_ALLOCATION_REPLY_CONTRACT,
+	WS6_MILESTONE_REPLY_CONTRACT,
+	WS6_MILESTONE_REQUEST_CONTRACT,
+	type Ws6AllocationReply,
+	type Ws6MilestoneReply,
+	type Ws6MilestoneRequest,
+} from '$lib/render/g4/ws6-delivery';
+import { mirrorScene } from '../stage-6a-fixtures';
+import { setup, until as untilHarness } from '../stage-6a-worker-harness';
+
+const EPOCH: Epoch = { project: 'ws6-test', source: 1, assets: 0, acceptance: 1 };
+const epochKeyOf = (epoch: Epoch) =>
+	`${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
+
+function cumulativeRanges(plan: Ws6ProductionPlan, step: number) {
+	return plan.milestones
+		.slice(0, step + 1)
+		.flatMap((milestone) => milestone.ranges.map((range) => ({ ...range })));
+}
+
+function publicationReply(
+	request: Ws6MilestoneRequest,
+	plan: Ws6ProductionPlan,
+): Ws6MilestoneReply<CausticResidentPublished> {
+	const milestone = plan.milestones[request.step]!;
+	const sealedBySource: Record<string, number[]> = {};
+	for (const source of plan.sources) {
+		const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+		sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(
+			entry?.cumulativePerReplicate ?? 0,
+		);
+	}
+	return {
+		contract: WS6_MILESTONE_REPLY_CONTRACT,
+		continuationId: request.continuationId,
+		tokenId: request.tokenId,
+		physicalKey: request.physicalKey,
+		realizationKey: request.realizationKey,
+		planKey: request.planKey,
+		epochKey: request.epochKey,
+		captureKey: request.captureKey,
+		step: request.step,
+		finalSeal: request.finalSeal,
+		sealedRanges: cumulativeRanges(plan, request.step),
+		sealedBySource,
+		outcome: 'publication',
+		candidate: residentPublished(EPOCH),
+	};
+}
+
+function canonicalPlan(exponent = 1, sourceIds = ['sun']): Ws6ProductionPlan {
+	const targetRoots = 32768 * 2 ** exponent;
+	const created = createWs6ProductionPlan({
+		sources: sourceIds.map((sourceId) => ({ sourceId, targetRoots, exponent })),
+		replicateCount: 8,
+	});
+	if (!created.ok) throw new Error(created.message);
+	return created.plan;
+}
+
+function tinyPlan(steps = 2, replicateCount = 2, sourceIds = ['sun']): Ws6ProductionPlan {
+	const perStep = 256;
+	const targetPerReplicate = perStep * steps;
+	const targetRoots = targetPerReplicate * replicateCount;
+	const sources = sourceIds.map((sourceId) => ({
+		sourceId,
+		targetRoots,
+		targetPerReplicate,
+		exponent: steps - 1,
+		sparse: false,
+		unresolvedFlags: [],
+		planReasons: [],
+		milestones: Array.from({ length: steps }, (_, step) => ({
+			sourceId,
+			step,
+			cumulativeRootsTotal: perStep * (step + 1) * replicateCount,
+			cumulativePerReplicate: perStep * (step + 1),
+			appendTotal: perStep * replicateCount,
+			appendPerReplicate: perStep,
+		})),
+	}));
+	const milestones = Array.from({ length: steps }, (_, step) => ({
+		step,
+		sources: sources.map((source) => ({ ...source.milestones[step]! })),
+		ranges: sources.flatMap((source) =>
+			Array.from({ length: replicateCount }, (_, replicateIndex) => ({
+				sourceId: source.sourceId,
+				replicateIndex,
+				firstOrdinal: perStep * step,
+				count: perStep,
+			})),
+		),
+	}));
+	return {
+		contract: 'g4-ws6-production-plan/v1',
+		planKey: 'tiny-plan',
+		replicateCount,
+		sources,
+		milestones,
+		unresolvedFlags: [],
+		planReasons: [],
+		deterministicZeroSources: [],
+	} as unknown as Ws6ProductionPlan;
+}
+
+function allocationFor(plan: Ws6ProductionPlan): CausticAllocationReport {
+	return {
+		status: 'allocated',
+		reason: null,
+		planKey: plan.planKey,
+		pilotReplicates: 1,
+		pilotRootsPerReplicate: 32,
+		sources: plan.sources.map((source) => ({
+			sourceId: source.sourceId,
+			allocatedRoots: source.targetRoots,
+			actualRootsPerReplicate: source.targetPerReplicate,
+			budgetCapped: false,
+			sparse: source.sparse,
+			unresolvedFlags: [...source.unresolvedFlags],
+		})),
+		unresolvedFlags: [],
+		budgetCapped: false,
+	};
+}
+
+function fakeReport(labels: string[]): CausticReport {
+	return {
+		version: 'g4-caustic-producer/1',
+		route: 'd1-coupled',
+		spectral: {} as never,
+		dispersiveReplay: {} as never,
+		receiverFamilies: [],
+		lifecycle: {} as never,
+		modes: {} as never,
+		casters: ['mirror-material'],
+		casterAdmission: [],
+		transmissionFallback: null,
+		sources: ['sun'],
+		untransported: [],
+		cellSizeM: 0.5,
+		roots: 512,
+		slices: 1,
+		timingsMs: {},
+		memory: null,
+		variability: null,
+		reconstruction: null,
+		allocation: null,
+		guideKey: null,
+		labels,
+		detail: null,
+	};
+}
+
+let generationSerial = 0;
+function residentPublished(
+	epoch: Epoch,
+	labels: string[] = [],
+): CausticResidentPublished {
+	generationSerial += 1;
+	return {
+		status: 'published',
+		epoch,
+		sourcesKey: 'sun',
+		generation: {
+			contract: 'g4-caustic-generation/v1',
+			generationId: `gen-${generationSerial}`,
+			epochKey: epochKeyOf(epoch),
+			patchKeysDigest: 'digest',
+			residentBytes: 1024,
+			readback: {} as never,
+			reflectance: [['mat', { rho: [0.5, 0.5, 0.5] }]],
+			providerAvailable: false,
+		},
+		identity: {
+			snapshotKey: 'snapshot',
+			partitionGeneration: 'partition',
+			coverageRevision: 'coverage',
+			contactRevision: 'contact',
+			basisKey: 'basis',
+		},
+		casterKey: 'mirror-material',
+		maxCasterRoughness: 0,
+		report: fakeReport(labels),
+	};
+}
+
+function controllerHarness(options: {
+	readonly canonical?: boolean;
+	readonly withAllocate?: boolean;
+	readonly allocationReply?: () => Ws6AllocationReply | null;
+	readonly sustainedLatencyBreach?: () => boolean;
+	readonly onMilestone?: (
+		request: Ws6MilestoneRequest,
+		plan: Ws6ProductionPlan,
+		context: { readonly epoch: Epoch },
+	) => Promise<Ws6MilestoneReply<CausticResidentPublished> | null>;
+}) {
+	const root = new Group();
+	const mirrorMat = new MeshStandardMaterial({ metalness: 1, roughness: 0 });
+	root.add(new Mesh(new PlaneGeometry(1, 1), mirrorMat));
+	const settled: D1Settled = {
+		serial: 1,
+		sources: {
+			sky: null,
+			lights: [
+				{
+					kind: 'distant',
+					key: 'sun',
+					direction: [0, 1, 0],
+					irradiance: [10, 10, 10],
+				},
+			],
+			key: 'sun',
+		} as unknown as D1Settled['sources'],
+		reflectance: [[mirrorMat.uuid, { rho: [0, 0, 0], labels: [] }]],
+		labels: [],
+	};
+	const causticCalls: { readonly job: CausticJob; readonly purpose?: string }[] = [];
+	const allocateCalls: { readonly job: CausticJob }[] = [];
+	const milestoneCalls: {
+		readonly job: CausticJob;
+		readonly request: Ws6MilestoneRequest;
+		readonly plan: Ws6ProductionPlan;
+		readonly purpose?: string;
+	}[] = [];
+	const releasedContinuations: string[] = [];
+	const releasedGenerations: string[] = [];
+	const client: CausticControllerClient = {
+		epoch: () => EPOCH,
+		dependencyKey: () => 'dep-1',
+		residencyKey: () => 'realm:1:snap:1',
+		caustic: async (job, _dependency, _signal, callOptions) => {
+			causticCalls.push({ job, purpose: callOptions?.purpose });
+			return residentPublished(EPOCH, ['ws6-launch-guide']);
+		},
+		...(options.withAllocate === false
+			? {}
+			: {
+					causticAllocate: async (job: CausticJob) => {
+						allocateCalls.push({ job });
+						if (options.allocationReply) return options.allocationReply();
+						const plan = canonicalPlan(1, ['sun']);
+						return {
+							contract: WS6_ALLOCATION_REPLY_CONTRACT,
+							ok: true,
+							plan,
+							allocation: allocationFor(plan),
+							guideKey: 'guide',
+							labels: ['ws6-allocation'],
+						};
+					},
+				}),
+		causticMilestone: async (job, request, plan, _dependency, _signal, callOptions) => {
+			milestoneCalls.push({ job, request, plan, purpose: callOptions?.purpose });
+			if (options.onMilestone) return options.onMilestone(request, plan, { epoch: EPOCH });
+			const milestone = plan.milestones[request.step]!;
+			const sealedBySource: Record<string, number[]> = {};
+			for (const source of plan.sources) {
+				const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+				sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(
+					entry?.cumulativePerReplicate ?? 0,
+				);
+			}
+			return {
+				contract: WS6_MILESTONE_REPLY_CONTRACT,
+				continuationId: request.continuationId,
+				tokenId: request.tokenId,
+				physicalKey: request.physicalKey,
+				realizationKey: request.realizationKey,
+				planKey: request.planKey,
+				epochKey: request.epochKey,
+				captureKey: request.captureKey,
+				step: request.step,
+				finalSeal: request.finalSeal,
+				sealedRanges: cumulativeRanges(plan, request.step),
+				sealedBySource,
+				outcome: 'publication',
+				candidate: residentPublished(EPOCH),
+			};
+		},
+		releaseCausticContinuation: async (continuationId) => {
+			releasedContinuations.push(continuationId);
+			return { acknowledged: true, released: true };
+		},
+		releaseCausticGeneration: async (generationId) => {
+			releasedGenerations.push(generationId);
+			return true;
+		},
+	};
+	const events: CausticControllerEvent[] = [];
+	const controller = createCausticController({
+		client,
+		settled: () => settled,
+		roots: () => [root],
+		invalidate: () => {},
+		budget: options.canonical === false
+			? { replicates: 2, rootsPerReplicate: 128, cellSizeM: 0.25 }
+			: { replicates: 8, rootsPerReplicate: 8192, cellSizeM: 0.25 },
+		...(options.sustainedLatencyBreach
+			? { sustainedLatencyBreach: options.sustainedLatencyBreach }
+			: {}),
+	});
+	controller.observe((event) => events.push(event));
+	return {
+		controller,
+		events,
+		settled,
+		causticCalls,
+		allocateCalls,
+		milestoneCalls,
+		releasedContinuations,
+		releasedGenerations,
+	};
+}
+
+async function until(check: () => boolean, timeoutMs = 5000): Promise<void> {
+	const started = performance.now();
+	while (!check()) {
+		if (performance.now() - started > timeoutMs) throw new Error('timeout');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	}
+}
+
+describe('WS6 controller single-continuation protocol', () => {
+	it('publishes first light, then refines and settles one continuation with reachable labels', async () => {
+		const harness = controllerHarness({ canonical: true });
+		try {
+			expect(harness.controller.read()).toBeNull();
+			await until(
+				() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
+			);
+			expect(harness.causticCalls).toHaveLength(1);
+			const firstLight = harness.causticCalls[0]!;
+			expect(firstLight.purpose).toBe('first-valid');
+			expect(firstLight.job.designEpochTag).toBe('first-light');
+			expect(firstLight.job.budget).toMatchObject({ replicates: 8, rootsPerReplicate: 512 });
+			expect(harness.allocateCalls).toHaveLength(1);
+			expect(harness.allocateCalls[0]!.job.budget).toMatchObject({
+				replicates: 8,
+				rootsPerReplicate: 8192,
+			});
+			expect(harness.milestoneCalls.map((call) => call.request.step)).toEqual([0, 1]);
+			expect(harness.milestoneCalls.map((call) => call.purpose)).toEqual([
+				'first-valid',
+				'settled',
+			]);
+			for (const call of harness.milestoneCalls) {
+				expect(call.job.designEpochTag).toBeUndefined();
+				expect(call.request.contract).toBe(WS6_MILESTONE_REQUEST_CONTRACT);
+				expect(call.request.expectedContinuationId).toBe(
+					call.request.step === 0 ? undefined : call.request.continuationId,
+				);
+									expect(call.request.finalSeal).toBe(call.request.step === 1);
+				expect(call.plan.planKey).toBe(canonicalPlan(1).planKey);
+				expect(call.job.ws6Allocation?.status).toBe('allocated');
+				expect(call.job.ws6Allocation?.planKey).toBe(call.plan.planKey);
+				expect(call.job.ws6Allocation?.pilotReplicates).toBe(1);
+			}
+			const publishedReasons = harness.events
+				.filter((event) => event.event === 'published')
+				.map((event) => event.reason ?? '');
+			expect(publishedReasons).toHaveLength(3);
+			expect(publishedReasons[0]!.split(',')).toContain('first');
+			expect(publishedReasons[1]!.split(',')).toContain('refining');
+			expect(publishedReasons[2]!.split(',')).toContain('settled');
+			const stats = harness.controller.stats();
+			expect(stats.starts).toBe(1);
+			expect(stats.published).toBe(1);
+			expect(stats.running).toBe(false);
+			expect(stats.lastStatus).toBe('published');
+			expect(stats.lastReason).toBeNull();
+			expect(stats.ws6Milestones).toBe(2);
+			expect(stats.ws6Progress?.state).toBe('settled');
+			expect(stats.ws6FirstLightMs).not.toBeNull();
+			expect(stats.retainedKey).toBeTruthy();
+			expect(stats.generationId).toBe(`gen-${generationSerial}`);
+			expect(harness.releasedContinuations).toHaveLength(1);
+			expect(harness.controller.read()).not.toBeNull();
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('releases the first-light incumbent and surfaces a withheld continuation refusal', async () => {
+		const harness = controllerHarness({
+			canonical: true,
+						onMilestone: async (request, plan) => {
+				// Truthful refusal: nothing sealed, zero committed roots.
+				const sealedBySource: Record<string, number[]> = {};
+				for (const source of plan.sources) {
+					sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(0);
+				}
+				return {
+					contract: WS6_MILESTONE_REPLY_CONTRACT,
+					continuationId: request.continuationId,
+					tokenId: request.tokenId,
+					physicalKey: request.physicalKey,
+					realizationKey: request.realizationKey,
+					planKey: request.planKey,
+					epochKey: request.epochKey,
+					captureKey: request.captureKey,
+					step: request.step,
+					finalSeal: request.finalSeal,
+					sealedRanges: [],
+					sealedBySource,
+					outcome: 'withheld',
+					flags: { invalidSolver: true },
+					reason: 'ws6-reconstruction-invalid-solver',
+				};
+			},
+		});
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().withheld === 1);
+			const stats = harness.controller.stats();
+			expect(stats.published).toBe(1);
+			expect(stats.withheld).toBe(1);
+			expect(stats.running).toBe(false);
+			expect(stats.lastStatus).toBe('withheld');
+			expect(stats.lastReason).toBe('ws6-reconstruction-invalid-solver');
+			expect(stats.retainedOutcome).toBe('withheld');
+			expect(stats.retainedKey).toBeNull();
+			expect(harness.releasedGenerations).toHaveLength(1);
+			expect(harness.controller.read()).toBeNull();
+			expect(harness.releasedContinuations).toHaveLength(1);
+			expect(harness.events.some((event) => event.event === 'withheld')).toBe(true);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('releases the first-light incumbent when allocation returns terminal withheld or absent', async () => {
+		for (const status of ['withheld', 'absent'] as const) {
+			const harness = controllerHarness({
+				canonical: true,
+				allocationReply: () =>
+					({
+						contract: WS6_ALLOCATION_REPLY_CONTRACT,
+						ok: false,
+						outcome: {
+							status,
+							epoch: EPOCH,
+							reason: status === 'withheld' ? 'failed-physical-law' : 'no-transported-source',
+							report: fakeReport([status === 'withheld' ? 'failed-physical-law' : 'no-transported-source']),
+						},
+					}) as unknown as Ws6AllocationReply,
+			});
+			try {
+				harness.controller.read();
+				await until(
+					() => harness.controller.stats()[status === 'withheld' ? 'withheld' : 'absent'] === 1,
+				);
+				const stats = harness.controller.stats();
+				expect(stats.retainedKey).toBeNull();
+				expect(stats.generationId).toBeNull();
+				expect(harness.releasedGenerations).toHaveLength(1);
+				expect(harness.controller.read()).toBeNull();
+			} finally {
+				harness.controller.dispose();
+			}
+		}
+	});
+
+	it('keeps first light as a limited result when allocation is refused for capacity', async () => {
+		const harness = controllerHarness({
+			canonical: true,
+			allocationReply: () =>
+				({
+					contract: WS6_ALLOCATION_REPLY_CONTRACT,
+					ok: false,
+					outcome: {
+						status: 'withheld',
+						epoch: EPOCH,
+						reason: 'capacity-admission-refused',
+						report: fakeReport(['capacity-admission-refused']),
+					},
+				}) as unknown as Ws6AllocationReply,
+		});
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().withheld === 1);
+			for (let i = 0; i < 5; i++) {
+				expect(harness.controller.read()).not.toBeNull();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+			const stats = harness.controller.stats();
+			expect(stats.starts).toBe(1);
+			expect(stats.running).toBe(false);
+			expect(stats.generationId).not.toBeNull();
+			expect(stats.lastReason).toBe('capacity-admission-refused');
+			expect(stats.ws6FirstLightMs).not.toBeNull();
+			expect(harness.allocateCalls).toHaveLength(1);
+			expect(harness.milestoneCalls).toHaveLength(0);
+			expect(harness.releasedGenerations).toHaveLength(0);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('retries a cancelled transaction after D1 resettles instead of reusing provisional first light', async () => {
+		let milestoneAttempts = 0;
+		const harness = controllerHarness({
+			canonical: true,
+			onMilestone: async (request, plan) => {
+				milestoneAttempts += 1;
+				if (milestoneAttempts === 1) return null;
+				const milestone = plan.milestones[request.step]!;
+				const sealedBySource: Record<string, number[]> = {};
+				for (const source of plan.sources) {
+					const entry = milestone.sources.find((s) => s.sourceId === source.sourceId);
+					sealedBySource[source.sourceId] = new Array(plan.replicateCount).fill(
+						entry?.cumulativePerReplicate ?? 0,
+					);
+				}
+				return {
+					contract: WS6_MILESTONE_REPLY_CONTRACT,
+					continuationId: request.continuationId,
+					tokenId: request.tokenId,
+					physicalKey: request.physicalKey,
+					realizationKey: request.realizationKey,
+					planKey: request.planKey,
+					epochKey: request.epochKey,
+					captureKey: request.captureKey,
+					step: request.step,
+					finalSeal: request.finalSeal,
+					sealedRanges: cumulativeRanges(plan, request.step),
+					sealedBySource,
+					outcome: 'publication',
+					candidate: residentPublished(EPOCH),
+				};
+			},
+		});
+		try {
+			harness.controller.read();
+			await until(
+				() =>
+					harness.controller.stats().cancelled === 1 &&
+					!harness.controller.stats().running,
+			);
+			expect(harness.controller.stats().retainedKey).toBeTruthy();
+			expect(harness.causticCalls).toHaveLength(1);
+			// Same D1 serial: no hot retry and the provisional first light may display.
+			expect(harness.controller.read()).not.toBeNull();
+			expect(harness.causticCalls).toHaveLength(1);
+			// D1 resettles: the provisional product must not short-circuit the retry.
+			(harness.settled as { serial: number }).serial = 2;
+			harness.controller.read();
+			await until(
+				() =>
+					harness.controller.stats().ws6Milestones >= 2 &&
+					!harness.controller.stats().running,
+			);
+			expect(harness.causticCalls).toHaveLength(2);
+			expect(harness.controller.stats().lastStatus).toBe('published');
+			expect(harness.controller.stats().ws6Progress?.state).toBe('settled');
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('reuses a provisional product while the WS6 job is still running', async () => {
+		const deferred: {
+			readonly request: Ws6MilestoneRequest;
+			readonly plan: Ws6ProductionPlan;
+			readonly resolve: (reply: Ws6MilestoneReply<CausticResidentPublished>) => void;
+		}[] = [];
+		const harness = controllerHarness({
+			canonical: true,
+			onMilestone: (request, plan) =>
+				new Promise((resolve) => {
+					deferred.push({ request, plan, resolve });
+				}),
+		});
+		try {
+			expect(harness.controller.read()).toBeNull();
+			await until(() => deferred.length === 1);
+			const started = harness.controller.stats();
+			expect(started.running).toBe(true);
+			expect(started.starts).toBe(1);
+			expect(started.published).toBe(1);
+			expect(started.generationId).not.toBeNull();
+			expect(started.retainedKey).toBeTruthy();
+
+			// A frame read while milestone 0 is pending must reuse the provisional
+			// first light, not release it or restart the transaction.
+			expect(harness.controller.read()).not.toBeNull();
+			const whileStep0 = harness.controller.stats();
+			expect(whileStep0.starts).toBe(1);
+			expect(whileStep0.published).toBe(1);
+			expect(whileStep0.generationId).toBe(started.generationId);
+			expect(whileStep0.running).toBe(true);
+			expect(harness.causticCalls).toHaveLength(1);
+			expect(harness.allocateCalls).toHaveLength(1);
+			expect(harness.milestoneCalls).toHaveLength(1);
+			expect(harness.releasedContinuations).toHaveLength(0);
+			expect(harness.releasedGenerations).toHaveLength(0);
+
+			deferred[0]!.resolve(publicationReply(deferred[0]!.request, deferred[0]!.plan));
+			await until(() => deferred.length === 2);
+			// After milestone 0 installs, the product is still provisional and the
+			// final milestone is pending: a frame read must still not restart.
+			expect(harness.controller.read()).not.toBeNull();
+			const whileStep1 = harness.controller.stats();
+			expect(whileStep1.starts).toBe(1);
+			expect(whileStep1.generationId).not.toBeNull();
+			expect(whileStep1.generationId).not.toBe(started.generationId);
+			expect(whileStep1.running).toBe(true);
+			expect(harness.causticCalls).toHaveLength(1);
+			expect(harness.milestoneCalls).toHaveLength(2);
+			expect(harness.releasedContinuations).toHaveLength(0);
+			expect(harness.releasedGenerations).toHaveLength(0);
+
+			deferred[1]!.resolve(publicationReply(deferred[1]!.request, deferred[1]!.plan));
+			await until(() => !harness.controller.stats().running);
+			const settled = harness.controller.stats();
+			expect(settled.starts).toBe(1);
+			expect(settled.published).toBe(1);
+			expect(settled.ws6Milestones).toBe(2);
+			expect(settled.ws6Progress?.state).toBe('settled');
+			expect(settled.lastStatus).toBe('published');
+			expect(harness.releasedContinuations).toHaveLength(1);
+			expect(harness.controller.read()).not.toBeNull();
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('releases a provisional product and restarts after a withholding stop clears', async () => {
+		let breached = false;
+		const deferred: {
+			readonly request: Ws6MilestoneRequest;
+			readonly plan: Ws6ProductionPlan;
+			readonly resolve: (reply: Ws6MilestoneReply<CausticResidentPublished> | null) => void;
+		}[] = [];
+		const harness = controllerHarness({
+			canonical: true,
+			sustainedLatencyBreach: () => breached,
+			onMilestone: (request, plan) =>
+				new Promise((resolve) => {
+					deferred.push({ request, plan, resolve });
+				}),
+		});
+		try {
+			harness.controller.read();
+			await until(() => deferred.length === 1);
+			const started = harness.controller.stats();
+			expect(started.running).toBe(true);
+			expect(started.generationId).not.toBeNull();
+			// WS5/C15: L5 + sustained latency breach withholds and stops the job.
+			for (let level = 0; level < 5; level++) harness.controller.stepDownDegradation();
+			breached = true;
+			expect(harness.controller.read()).toBeNull();
+			const withheld = harness.controller.stats();
+			expect(withheld.lastStatus).toBe('withheld');
+			expect(withheld.lastReason).toBe('g4-withheld-latency');
+			expect(withheld.running).toBe(false);
+			expect(withheld.starts).toBe(1);
+			expect(harness.releasedContinuations).toHaveLength(1);
+			deferred[0]!.resolve(null);
+			// While the trigger persists, no new job starts.
+			expect(harness.controller.read()).toBeNull();
+			expect(harness.controller.stats().starts).toBe(1);
+			// Clearing the trigger must release the provisional product and restart.
+			breached = false;
+			harness.controller.resetDegradation();
+			expect(harness.controller.read()).toBeNull();
+			await until(() => deferred.length === 2);
+			const restarted = harness.controller.stats();
+			expect(restarted.starts).toBe(2);
+			expect(restarted.running).toBe(true);
+			expect(harness.releasedGenerations).toContain(started.generationId);
+			deferred[1]!.resolve(publicationReply(deferred[1]!.request, deferred[1]!.plan));
+			await until(() => deferred.length === 3);
+			deferred[2]!.resolve(publicationReply(deferred[2]!.request, deferred[2]!.plan));
+			await until(() => !harness.controller.stats().running);
+			const settled = harness.controller.stats();
+			expect(settled.starts).toBe(2);
+			expect(settled.published).toBe(2);
+			expect(settled.ws6Milestones).toBe(2);
+			expect(settled.ws6Progress?.state).toBe('settled');
+			expect(settled.lastStatus).toBe('published');
+			expect(harness.releasedContinuations).toHaveLength(2);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('restarts after withholding stops an in-flight first light', async () => {
+		let breached = false;
+		const harness = controllerHarness({
+			canonical: true,
+			sustainedLatencyBreach: () => breached,
+		});
+		try {
+			// Start first light, then trigger withholding before it can publish.
+			expect(harness.controller.read()).toBeNull();
+			for (let level = 0; level < 5; level++) harness.controller.stepDownDegradation();
+			breached = true;
+			expect(harness.controller.read()).toBeNull();
+			expect(harness.controller.stats().running).toBe(false);
+			expect(harness.controller.stats().published).toBe(0);
+			breached = false;
+			harness.controller.resetDegradation();
+			expect(harness.controller.read()).toBeNull();
+			await until(
+				() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
+			);
+			const stats = harness.controller.stats();
+			expect(stats.starts).toBe(2);
+			expect(stats.published).toBe(1);
+			expect(stats.ws6Milestones).toBe(2);
+			expect(stats.ws6Progress?.state).toBe('settled');
+			expect(stats.lastStatus).toBe('published');
+			expect(harness.releasedGenerations.length).toBeGreaterThanOrEqual(1);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('cancels a pending continuation on dispose and releases the late candidate', async () => {
+		let releaseReply!: (reply: Ws6MilestoneReply<CausticResidentPublished> | null) => void;
+		let capturedRequest: Ws6MilestoneRequest | null = null;
+		const harness = controllerHarness({
+			canonical: true,
+			onMilestone: (request, plan) =>
+				new Promise((resolve) => {
+					capturedRequest = request;
+					releaseReply = resolve;
+					expect(plan.planKey).toBeTruthy();
+				}),
+		});
+		try {
+			harness.controller.read();
+			await until(() => capturedRequest !== null);
+			harness.controller.dispose();
+			expect(harness.releasedContinuations).toHaveLength(1);
+			const request = capturedRequest!;
+			const milestone = canonicalPlan(1).milestones[request.step]!;
+			const late = residentPublished(EPOCH, ['late']);
+			releaseReply({
+				contract: WS6_MILESTONE_REPLY_CONTRACT,
+				continuationId: request.continuationId,
+				tokenId: request.tokenId,
+				physicalKey: request.physicalKey,
+				realizationKey: request.realizationKey,
+				planKey: request.planKey,
+				epochKey: request.epochKey,
+				captureKey: request.captureKey,
+				step: request.step,
+				finalSeal: request.finalSeal,
+									sealedRanges: cumulativeRanges(canonicalPlan(1), request.step),
+					sealedBySource: {
+						[request.ranges[0]!.sourceId]: new Array(8).fill(
+							milestone.sources[0]!.cumulativePerReplicate,
+						),
+					},
+				outcome: 'publication',
+				candidate: late,
+			});
+			await until(() => harness.releasedGenerations.includes(late.generation.generationId));
+			expect(harness.controller.stats().generationId).toBeNull();
+			expect(harness.events.filter((event) => event.event === 'published')).toHaveLength(1);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('keeps the legacy path for a canonical client without causticAllocate', async () => {
+		const harness = controllerHarness({ canonical: true, withAllocate: false });
+		try {
+			harness.controller.read();
+			await until(
+				() => harness.causticCalls.length === 2 && !harness.controller.stats().running,
+			);
+			expect(harness.allocateCalls).toHaveLength(0);
+			expect(harness.milestoneCalls).toHaveLength(0);
+			expect(harness.controller.stats().ws6Milestones).toBe(0);
+			expect(harness.controller.stats().lastStatus).toBe('published');
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('fails closed on a malformed allocation reply without starting a continuation', async () => {
+		const harness = controllerHarness({
+			canonical: true,
+			allocationReply: () =>
+				({
+					contract: WS6_ALLOCATION_REPLY_CONTRACT,
+					ok: true,
+					plan: canonicalPlan(1, ['sun']),
+					guideKey: null,
+					labels: [],
+				}) as unknown as Ws6AllocationReply,
+		});
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().failed === 1);
+			const stats = harness.controller.stats();
+			expect(stats.running).toBe(false);
+			expect(stats.lastReason).toBe('ws6-allocation-shape');
+			expect(harness.milestoneCalls).toHaveLength(0);
+			expect(harness.causticCalls).toHaveLength(1);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('cancels without a uniform-plan fallback when allocation returns null', async () => {
+		const harness = controllerHarness({ canonical: true, allocationReply: () => null });
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().cancelled === 1);
+			const stats = harness.controller.stats();
+			expect(stats.running).toBe(false);
+			expect(stats.lastReason).toBe('allocation-cancelled');
+			expect(harness.milestoneCalls).toHaveLength(0);
+			expect(harness.causticCalls).toHaveLength(1);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
+	it('falls back to the legacy path when the client lacks milestone support or the budget is non-canonical', async () => {
+		const noMilestoneHarness = controllerHarness({ canonical: false });
+		try {
+			noMilestoneHarness.controller.read();
+			await until(() => noMilestoneHarness.controller.stats().published === 1);
+							expect(noMilestoneHarness.milestoneCalls).toHaveLength(0);
+			expect(noMilestoneHarness.allocateCalls).toHaveLength(0);
+			expect(noMilestoneHarness.causticCalls).toHaveLength(1);
+			expect(noMilestoneHarness.causticCalls[0]!.job.designEpochTag).toBeUndefined();
+			expect(noMilestoneHarness.controller.stats().ws6Milestones).toBe(0);
+		} finally {
+			noMilestoneHarness.controller.dispose();
+		}
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Real scene-host worker recipe with a tiny canonical-aligned plan
+// ---------------------------------------------------------------------------
+
+function requestProduct(
+	id: number,
+	epoch: Epoch,
+	snapshotId: string,
+	recipe: string,
+	value: unknown,
+): RequestProduct {
+	const encoded = encodePackedPayload(value, 8 << 20);
+	return {
+		family: 'request-product',
+		realm: 1,
+		snapshotId,
+		token: {
+			id,
+			project: epoch.project,
+			epoch,
+			acceptedRevision: `rev-${epoch.acceptance}`,
+			dependencySignature: 'v1-scene',
+			producer: recipe,
+			producerVersion: '1',
+			purpose: 'accepted',
+			deviceGeneration: 1,
+		},
+		recipe: {
+			name: recipe,
+			version: '1',
+			sourceMask: [],
+			pathMask: [],
+			pageRange: SCENE_PAGE_RANGE,
+			resolution: 1,
+			seedRange: [0, 0],
+		},
+		input: encoded.schema,
+		inputBuffers: encoded.buffers,
+	};
+}
+
+describe('WS6 real controller to scene-host continuation integration', () => {
+	it('drives two real milestones to 65,536 roots through the production controller and scene host', async () => {
+		const state = setup(
+			{ replicates: 8, rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 2048 },
+			{ allocationPlanExponent: 1, deterministicMaterials: true, glossyFloor: true },
+		);
+		try {
+			await state.settle();
+			state.frame();
+			await untilHarness(
+				() => state.controller.stats().ws6Milestones >= 2 && !state.controller.stats().running,
+				'two real WS6 milestones',
+				230_000,
+			);
+			const stats = state.controller.stats();
+			expect(stats.lastStatus).toBe('published');
+			expect(stats.ws6Milestones).toBe(2);
+			// Unguided sun roots can bounce off the rough dielectric floor into the mirror. One such
+			// root exceeds 1% of a replicate, so the mirror is sparse and needs 2^21 roots.
+			// The harness caps the plan at 65,536, so it must finish limited, not settled.
+			expect(stats.ws6Progress?.state).toBe('limited');
+			expect(stats.ws6Progress?.reason).toEqual(
+				expect.arrayContaining([
+					'missing-sampled-strata',
+					'predicted-target-shortfall:sun',
+					'terminal-linear-se-missed:flux:chart-component:combined',
+				]),
+			);
+			// The bounced contribution lands on the mirror chart, far above its frozen target.
+			const charts = stats.lastReport?.terminal?.groups.find(
+				(group) => group.group === 'flux:chart-component',
+			);
+			expect(charts!.worstSe).toBeGreaterThan(charts!.worstTarget);
+			expect(stats.lastReport?.allocation?.sources[0]?.unresolvedFlags).toContain(
+				'sparse-caster-support',
+			);
+			expect(stats.lastReport?.roots).toBe(65_536);
+			// Real first light, allocation preflight and both milestones ran on the
+			// resident scene host with one producer resident at a time.
+			expect(state.worker().causticRequests).toBeGreaterThanOrEqual(1);
+			expect(state.frame().state).toBe('valid');
+		} finally {
+			state.dispose();
+		}
+	}, 240_000);
+});
+
+describe('WS6 scene-host continuation recipe (real producer)', () => {
+	it('steps one live continuation, installs generations, refuses mismatches and releases on demand', async () => {
+		const fixture = await mirrorScene();
+		const epoch: Epoch = { project: 'ws6-host', source: 1, assets: 0, acceptance: 1 };
+		const snapshotId = `snap-${epoch.acceptance}`;
+		const capture = createOpticalCapture();
+		const prepared = await capture([fixture.floor, fixture.mirror], epoch, null);
+		const update = { ...prepared.update, meshes: [] };
+		const encoded = encodeReferencePayload({ update, meshes: prepared.update.meshes });
+		const installMessage: InstallSnapshot = {
+			family: 'install-snapshot',
+			requestId: 1,
+			realm: 1,
+			deviceGeneration: 1,
+			epoch,
+			acceptedRevision: `rev-${epoch.acceptance}`,
+			dependencySignature: 'v1-scene',
+			snapshotId,
+			manifest: {
+				version: SCENE_MANIFEST_VERSION,
+				hash: epochKeyOf(epoch),
+				geometryHash: '',
+				coverageHash: '',
+				textureHash: '',
+				byteLength: encoded.buffers.reduce((sum, bytes) => sum + bytes.byteLength, 0),
+			},
+			changed: encoded.buffers.map((bytes, index) => ({
+				name: `c${index}`,
+				bytes,
+				byteLength: bytes.byteLength,
+			})),
+			content: encoded.schema,
+			released: [],
+		};
+		const created = createSceneHost();
+		const host = created.host();
+		const responses: BoundedWorkerResponse[] = [];
+		const receive = (message: unknown) => host.receive(message, (r) => responses.push(r));
+		const product = async <T,>(id: number, recipe: string, value: unknown): Promise<T> => {
+			await receive(requestProduct(id, epoch, snapshotId, recipe, value));
+			const pages = responses.filter(
+				(r): r is ProductResponse => r.family === 'product' && r.tokenId === id,
+			);
+			const final = pages.at(-1)?.page;
+			if (!final?.payload)
+				throw new Error(
+					`no product payload for ${recipe}: ${JSON.stringify(
+						responses.map((r) => {
+							const response = r as unknown as Record<string, unknown>;
+							return {
+								family: response.family,
+								tokenId: response.tokenId,
+								ok: response.ok,
+								reason: response.reason,
+								error: response.error,
+							};
+						}),
+					)}`,
+				);
+			return decodePayload<T>(
+				final.payload,
+				pages.map((page) => page.page!.bytes),
+			);
+		};
+		try {
+			await receive(installMessage);
+			const d1 = await product<{ outcome: CausticOutcome }>(
+				10,
+				SCENE_RECIPES.diffuse.name,
+				{ epoch, job: fixture.d1Job() },
+			);
+			expect(d1.outcome.status).toBe('published');
+			const allocationJob = fixture.causticJob({
+				replicates: 8,
+				rootsPerReplicate: 4096,
+				cellSizeM: 0.5,
+				maxLeaves: 2048,
+			});
+			const allocated = await product<{ reply: Ws6AllocationReply | null }>(
+				12,
+				SCENE_RECIPES.causticAllocate.name,
+				{ epoch, job: allocationJob },
+			);
+			expect(allocated.reply?.ok).toBe(true);
+			if (allocated.reply?.ok) {
+				expect(allocated.reply.contract).toBe(WS6_ALLOCATION_REPLY_CONTRACT);
+				expect(allocated.reply.plan.replicateCount).toBe(8);
+				expect(allocated.reply.allocation.status).toBe('allocated');
+				expect(allocated.reply.allocation.pilotReplicates).toBe(8);
+				// One 16,384-root pilot over eight replicates.
+				expect(allocated.reply.allocation.pilotRootsPerReplicate).toBe(2048);
+				expect(allocated.reply.allocation.planKey).toBe(allocated.reply.plan.planKey);
+				expect(allocated.reply.labels).toContain('ws6-allocation');
+			}
+			expect(created.causticContinuationCount()).toBe(0);
+			expect(created.generations.stats().resident).toBe(0);
+			const plan = tinyPlan(2, 2, ['sun']);
+			const baseJob = fixture.causticJob({
+				replicates: 2,
+				rootsPerReplicate: 512,
+				cellSizeM: 0.5,
+				maxLeaves: 2048,
+			});
+			const job: CausticJob = {
+				...baseJob,
+				ws6Allocation: {
+					status: 'allocated',
+					reason: null,
+					planKey: plan.planKey,
+					pilotReplicates: 1,
+					pilotRootsPerReplicate: 32,
+					sources: [
+						{
+							sourceId: 'sun',
+							allocatedRoots: 999,
+							actualRootsPerReplicate: 999,
+							budgetCapped: false,
+							sparse: false,
+							unresolvedFlags: [],
+						},
+					],
+					unresolvedFlags: [],
+					budgetCapped: false,
+				},
+			};
+			const baseRequest = {
+				contract: WS6_MILESTONE_REQUEST_CONTRACT,
+				continuationId: 'cont-tiny',
+				tokenId: 21,
+				physicalKey: 'phys-tiny',
+				realizationKey: 'real-tiny',
+				planKey: plan.planKey,
+				epochKey: epochKeyOf(epoch),
+				captureKey: 'cap-tiny',
+			};
+			const step0 = await product<{
+				reply: Ws6MilestoneReply<CausticResidentPublished> | null;
+			}>(20, SCENE_RECIPES.causticMilestone.name, {
+				epoch,
+				job,
+				plan,
+				request: {
+					...baseRequest,
+					step: 0,
+					ranges: plan.milestones[0]!.ranges,
+					finalSeal: false,
+				},
+			});
+			expect(step0.reply?.outcome).toBe('publication');
+			if (!step0.reply || step0.reply.outcome !== 'publication') return;
+			expect(step0.reply.sealedBySource.sun).toEqual([256, 256]);
+			expect(step0.reply.sealedRanges).toHaveLength(2);
+			expect(step0.reply.contract).toBe(WS6_MILESTONE_REPLY_CONTRACT);
+			expect(step0.reply.candidate!.report.labels).toContain('ws6-allocation-untrusted');
+			expect(step0.reply.candidate!.report.labels).toContain('ws6-allocation-frozen');
+			expect(step0.reply.candidate!.report.allocation?.pilotReplicates).toBe(0);
+			const firstGeneration = step0.reply.candidate!.generation.generationId;
+			expect(created.generations.inspect(firstGeneration)).not.toBeNull();
+			expect(created.causticContinuationCount()).toBe(1);
+			const step1 = await product<{
+				reply: Ws6MilestoneReply<CausticResidentPublished> | null;
+			}>(22, SCENE_RECIPES.causticMilestone.name, {
+				epoch,
+				job,
+				plan,
+				request: {
+					...baseRequest,
+					tokenId: 23,
+					step: 1,
+					expectedContinuationId: 'cont-tiny',
+					ranges: plan.milestones[1]!.ranges,
+					finalSeal: true,
+				},
+			});
+			expect(step1.reply?.outcome).toBe('publication');
+			if (!step1.reply || step1.reply.outcome !== 'publication') return;
+			expect(step1.reply.sealedBySource.sun).toEqual([512, 512]);
+			expect(step1.reply.sealedRanges).toHaveLength(4);
+			const secondGeneration = step1.reply.candidate!.generation.generationId;
+			expect(secondGeneration).not.toBe(firstGeneration);
+			expect(created.generations.inspect(secondGeneration)).not.toBeNull();
+			expect(created.generations.inspect(firstGeneration)).toBeNull();
+			expect(created.causticContinuationCount()).toBe(0);
+			expect(created.capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+
+			// Protocol refusal: a step-one request without a live continuation.
+			const missing = await product<{
+				reply: Ws6MilestoneReply<CausticResidentPublished> | null;
+			}>(24, SCENE_RECIPES.causticMilestone.name, {
+				epoch,
+				job,
+				plan,
+				request: {
+					...baseRequest,
+					continuationId: 'cont-missing',
+					step: 1,
+					expectedContinuationId: 'cont-missing',
+					ranges: plan.milestones[1]!.ranges,
+					finalSeal: true,
+				},
+			});
+			expect(missing.reply?.outcome).toBe('withheld');
+			expect(missing.reply?.reason).toMatch(/^ws6-protocol-/);
+			expect(created.causticContinuationCount()).toBe(0);
+
+			// Prefix/range mismatch inside a live continuation refuses and releases it.
+			await product<{ reply: Ws6MilestoneReply<CausticResidentPublished> | null }>(
+				25,
+				SCENE_RECIPES.causticMilestone.name,
+				{
+					epoch,
+					job,
+					plan,
+					request: {
+						...baseRequest,
+						continuationId: 'cont-bad',
+						step: 0,
+						ranges: plan.milestones[1]!.ranges,
+						finalSeal: false,
+					},
+				},
+			);
+			expect(created.causticContinuationCount()).toBe(0);
+			expect(created.capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+
+			// Explicit continuation release discards an idle live prefix.
+			const live = await product<{ reply: Ws6MilestoneReply<CausticResidentPublished> | null }>(
+				26,
+				SCENE_RECIPES.causticMilestone.name,
+				{
+					epoch,
+					job,
+					plan,
+					request: {
+						...baseRequest,
+						continuationId: 'cont-release',
+						step: 0,
+						ranges: plan.milestones[0]!.ranges,
+						finalSeal: false,
+					},
+				},
+			);
+			expect(live.reply?.outcome).toBe('publication');
+			expect(created.causticContinuationCount()).toBe(1);
+			const released = await product<{
+				released: boolean;
+				continuationId: string;
+			}>(27, SCENE_RECIPES.causticGeneration.name, {
+				epoch,
+				operation: 'release-continuation',
+				continuationId: 'cont-release',
+			});
+			expect(released).toMatchObject({ released: true, continuationId: 'cont-release' });
+			expect(created.causticContinuationCount()).toBe(0);
+			expect(created.capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+			// Release the installed generation left by the publication.
+			await product(28, SCENE_RECIPES.causticGeneration.name, {
+				epoch,
+				operation: 'release',
+				generationId: secondGeneration,
+			});
+		} finally {
+			host.dispose();
+		}
+	}, 120_000);
+});

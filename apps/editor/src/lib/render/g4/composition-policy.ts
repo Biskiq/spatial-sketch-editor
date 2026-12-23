@@ -502,6 +502,7 @@ export function filterFractionalComposition(
 		combined: zero(),
 	};
 	let alpha = 0;
+	let sampleError = 0;
 	for (const sample of samples) {
 		const weight = sample.weight;
 		if (!Number.isFinite(weight) || weight < 0 || !Number.isFinite(sample.alpha)) {
@@ -534,6 +535,7 @@ export function filterFractionalComposition(
 		const k = weight * coverage;
 		if (k === 0) continue;
 		alpha += k;
+		sampleError = Math.max(sampleError, checkAdditiveChannels(sample.channels).maxError);
 		for (const term of ['ordinary', 'retainedQ', 'explicitU', 'combined'] as const) {
 			const source = sample.channels[term];
 			acc[term][0] += k * source[0];
@@ -546,7 +548,11 @@ export function filterFractionalComposition(
 		ordinary: acc.ordinary,
 		retainedQ: acc.retainedQ,
 		explicitU: acc.explicitU,
-		combined: acc.combined,
+		// Additive inputs filter to an exact sum; a mismatched input keeps its own total and fails.
+		combined:
+			sampleError <= ADDITIVE_TOLERANCE
+				? sum3(acc.ordinary, acc.retainedQ, acc.explicitU)
+				: acc.combined,
 	};
 	const additive = checkAdditiveChannels(channels);
 	if (!additive.ok) labels.add('composition-additive-mismatch');

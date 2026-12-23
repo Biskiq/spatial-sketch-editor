@@ -13,10 +13,10 @@
  */
 import type { OpticalScene } from '../optics/scene';
 import { dielectricSceneSignature } from '../optics/query';
-import { buildPatchSet, globalPatch, type ChordMode, type PatchSet } from './exchange';
+import { patchSetSteps, globalPatch, type ChordMode, type PatchSet } from './exchange';
 import { patchOfHit } from './patches';
 import { applyGather, compressGather } from './gather';
-import { buildOperator } from './operator';
+import { operatorSteps } from './operator';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
 import { FactorCache } from './coarse';
@@ -36,7 +36,7 @@ import {
 } from './passes';
 import { vec3 } from './random';
 import { changedBoxes, retentionDomain } from './retention';
-import { allFinite, type Solution, solve, solveCooperative } from './solve';
+import { allFinite, runWith, type Solution, solve, solveCooperative } from './solve';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
 import { newPortalStats } from './portal';
@@ -535,12 +535,15 @@ export class DiffuseEngine {
 			hasInternalSource: (box) => hasInternalSource(box, request.sources),
 		});
 		// Patches.
-		const { set, rebuilt, contact } = buildPatchSet(
-			scene,
-			o.patch,
-			previous?.set ?? null,
-			request.changes,
-			assemblyPlan.localFrames,
+		const { set, rebuilt, contact } = await runWith(
+			patchSetSteps(
+				scene,
+				o.patch,
+				previous?.set ?? null,
+				request.changes,
+				assemblyPlan.localFrames,
+			),
+			checkpoint,
 		);
 		const boundAssemblyPlan =
 			o.assemblies === 'off' ? assemblyPlan : bindAssemblyPlan(assemblyPlan, set, scene);
@@ -622,7 +625,10 @@ export class DiffuseEngine {
 			previous.mediumKey === mediumKey &&
 			(previous.operatorChordMode ?? 'rgb') === chordMode
 				? previous.operator
-				: buildOperator(set, rows, ++this.#generation, o.projection, fog, chordMode);
+				: await runWith(
+						operatorSteps(set, rows, ++this.#generation, o.projection, fog, chordMode),
+						checkpoint,
+					);
 		work.operatorRebuilt = operator !== previous?.operator;
 		// D2: the hierarchy is a function of the frozen operator's measured links.
 		// A new operator generation invalidates it; a repaint does not.
@@ -924,42 +930,12 @@ export class DiffuseEngine {
 			work.paired.milliseconds = now() - baselineStart;
 		}
 		await checkpoint();
-		const publishLiveFailure = causticResolution?.inject
-			? causticLiveFailure(request.caustic)
-			: null;
-		if (publishLiveFailure) return retryWithoutCaustic(publishLiveFailure);
-		if (causticFinal?.injected && causticFinal.readback.status === 'provisional')
-			labels.add('caustic-provisional-diagnostic');
-
 		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
 		const retained = retainedDiagnostics(rows, shadows, gathered);
 		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
 		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
-		if (work.retainedUncertain) labels.add('uncertain-rays');
-		if (work.retainedLost) labels.add('unresolved-contact');
-		if (work.contact.uncertainArea > 0) labels.add('approximate-contact');
-		// Publication safety: a non-finite value anywhere downstream of the solve
-		// invalidates the result (the solve itself checks its operator and solution).
-		let status = solution.status;
-		const causticFinite =
-			!causticFinal ||
-			!causticFinal.injected ||
-			((causticFinal.rhs ? allFinite(causticFinal.rhs) : true) &&
-				(causticFinal.receiverFirstResponse
-					? allFinite(causticFinal.receiverFirstResponse)
-					: true) &&
-				(causticFinal.readback.incident ? allFinite(causticFinal.readback.incident) : true));
-		const finite =
-			allFinite(h0) &&
-			causticFinite &&
-			Object.values(receivers).every((v) => typeof v === 'number' || allFinite(v)) &&
-			(product?.stats.nonFinite ?? 0) === 0;
-		if (!finite) {
-			status = 'invalid';
-			labels.add('non-finite');
-		}
-
-		this.#state = {
+		await checkpoint();
+		const next: State = {
 			mediumKey,
 			dielectricKey,
 			optionsKey,
@@ -981,14 +957,39 @@ export class DiffuseEngine {
 		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
 		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
 		const before = prior && { extras: this.#extras, state: held(prior) };
-		work.memory = memoryLedger(
-			held(this.#state),
-			W.bytes,
-			before,
-			product,
-			multigridBytes,
-			causticBytes,
-		);
+		work.memory = memoryLedger(held(next), W.bytes, before, product, multigridBytes, causticBytes);
+		await checkpoint();
+		const publishLiveFailure = causticResolution?.inject
+			? causticLiveFailure(request.caustic)
+			: null;
+		if (publishLiveFailure) return retryWithoutCaustic(publishLiveFailure);
+		if (causticFinal?.injected && causticFinal.readback.status === 'provisional')
+			labels.add('caustic-provisional-diagnostic');
+
+		if (work.retainedUncertain) labels.add('uncertain-rays');
+		if (work.retainedLost) labels.add('unresolved-contact');
+		// Publication safety: a non-finite value anywhere downstream of the solve
+		// invalidates the result (the solve itself checks its operator and solution).
+		let status = solution.status;
+		const causticFinite =
+			!causticFinal ||
+			!causticFinal.injected ||
+			((causticFinal.rhs ? allFinite(causticFinal.rhs) : true) &&
+				(causticFinal.receiverFirstResponse
+					? allFinite(causticFinal.receiverFirstResponse)
+					: true) &&
+				(causticFinal.readback.incident ? allFinite(causticFinal.readback.incident) : true));
+		const finite =
+			allFinite(h0) &&
+			causticFinite &&
+			Object.values(receivers).every((v) => typeof v === 'number' || allFinite(v)) &&
+			(product?.stats.nonFinite ?? 0) === 0;
+		if (!finite) {
+			status = 'invalid';
+			labels.add('non-finite');
+		}
+
+		this.#state = next;
 		const cacheStats = this.#assemblyCache.stats();
 		const assemblyBytes = cacheStats.retainedBytes;
 		const assemblyPeakExtra = Math.max(0, cacheStats.peakBytes - assemblyBytes);

@@ -26,16 +26,38 @@ import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
 import { createTransportShadingMemo, type TransportShadingMemo } from '../transport/shading';
 import type { Epoch } from '../optics/types';
+import type { OpticalCapacity } from '../optics/capacity';
 import type { DiffuseSources } from '../diffuse/types';
 import {
+	CAUSTIC_BASIS,
 	DEFAULT_CAUSTIC_BUDGET,
 	progressiveRootStages,
+	type CausticAllocationReport,
 	type CausticBudget,
 	type CausticJob,
 	type CausticOutcome,
 	type CausticReport,
 } from './caustic-producer';
-import type { CausticReleaseAck, CausticResidentOutcome } from './resident-generation';
+import {
+	verifyWs6ProductionPlan,
+	WS6_REPLICATE_COUNT,
+	type Ws6MilestoneRange,
+	type Ws6ProductionPlan,
+	type Ws6Progress,
+} from './ws6-allocation';
+import {
+	createWs6DeliveryTransaction,
+	WS6_ALLOCATION_REPLY_CONTRACT,
+	type Ws6AllocationReply,
+	type Ws6DeliveryTransaction,
+	type Ws6MilestoneReply,
+	type Ws6MilestoneRequest,
+} from './ws6-delivery';
+import type {
+	CausticReleaseAck,
+	CausticResidentOutcome,
+	CausticResidentPublished,
+} from './resident-generation';
 import { PRODUCTION_DIFFUSE_OPTIONS } from '../skylight/bounce-d1';
 import {
 	degradationSpec,
@@ -63,6 +85,26 @@ export type CausticControllerClient = {
 		signal?: AbortSignal,
 		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
 	): Promise<CausticOutcome | CausticResidentOutcome>;
+	/** WS6 validation-pilot allocation preflight (absent in legacy mocks). */
+	causticAllocate?(
+		job: CausticJob,
+		dependency: string,
+		signal?: AbortSignal,
+	): Promise<Ws6AllocationReply | null>;
+	/** WS6 single-continuation milestone dispatch (absent in legacy mocks). */
+	causticMilestone?(
+		job: CausticJob,
+		request: Ws6MilestoneRequest,
+		plan: Ws6ProductionPlan,
+		dependency: string,
+		signal?: AbortSignal,
+		options?: { readonly purpose?: 'first-valid' | 'refinement' | 'settled' },
+	): Promise<Ws6MilestoneReply<CausticResidentPublished> | null>;
+	/** WS6 release of a live producer continuation (optional in mocks). */
+	releaseCausticContinuation?(
+		continuationId: string,
+		epoch?: Epoch,
+	): Promise<boolean | CausticReleaseAck> | boolean | CausticReleaseAck | void;
 	epoch(): Epoch;
 	dependencyKey(): string | null;
 	/** WS3 explicit release of a worker-resident generation by ID (optional in mocks). */
@@ -137,6 +179,12 @@ export type CausticControllerStats = {
 	readonly shadingMemo: ReturnType<TransportShadingMemo['stats']>;
 	/** WS5/C13 current degradation ladder rung (0..6). */
 	readonly degradationLevel: DegradationLevel;
+	/** WS6 production progress descriptor from the latest accepted milestone. */
+	readonly ws6Progress: Ws6Progress | null;
+	/** WS6 time from the request to the first light installed for it. */
+	readonly ws6FirstLightMs: number | null;
+	/** WS6 milestones accepted by this controller. */
+	readonly ws6Milestones: number;
 };
 
 export type CausticControllerEventKind =
@@ -193,6 +241,8 @@ type RetainedProduct = {
 	readonly route: CausticRoute;
 	/** Last D1 scheduling serial the product was served on (derived state only). */
 	serial: number;
+	/** First-light/in-flight refinement product; never a settled proof for reuse. */
+	provisional: boolean;
 };
 
 const epochKey = (epoch: Epoch) =>
@@ -235,6 +285,10 @@ function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
 	return false;
 }
 
+/** Refusals about room, never about physics, solver validity or identity. */
+const CAPACITY_REFUSAL =
+	/^(capacity-|budget-|receiver-leaf-budget-exceeded|forward-reservation-refused)/;
+
 export function createCausticController(options: {
 	readonly client: CausticControllerClient;
 	readonly settled: () => D1Settled | null;
@@ -254,6 +308,8 @@ export function createCausticController(options: {
 	readonly spectral?: CausticJob['spectral'];
 	/** WS8 explicit dispersive eye-suffix replay provider; omitted keeps the labelled required boundary. */
 	readonly dispersiveReplay?: () => EyeDispersiveReplayInput | null | undefined;
+	/** Optional shared optical capacity ledger for delivery admission accounting. */
+	readonly capacity?: OpticalCapacity;
 }) {
 	const shadingMemo = options.shadingMemo ?? createTransportShadingMemo();
 	let disposed = false;
@@ -291,6 +347,12 @@ export function createCausticController(options: {
 	let acknowledgedReleases = 0;
 	let releaseFailures = 0;
 	let degradationLevel: DegradationLevel = 0;
+	let ws6Progress: Ws6Progress | null = null;
+	let ws6FirstLightMs: number | null = null;
+	let ws6Milestones = 0;
+	let ws6TokenSerial = 0;
+	let activeTransaction: { readonly tx: Ws6DeliveryTransaction; readonly key: string } | null =
+		null;
 	const pendingReleases = new Map<string, PendingRelease>();
 	let lastResidency: string | null | undefined = undefined;
 	const observers = new Set<(event: CausticControllerEvent) => void>();
@@ -394,6 +456,34 @@ export function createCausticController(options: {
 		requestRelease(entry.token.id, entry.token.epoch);
 	}
 
+	function releaseProvisionalFor(targetKey: string, reason: string): void {
+		if (current?.key === targetKey && current.provisional) releaseCurrent(reason);
+	}
+
+	function markProvisionalFor(targetKey: string): void {
+		if (current?.key === targetKey) current.provisional = true;
+	}
+
+	/**
+	 * A capacity refusal ends refinement, not the light already on screen: the
+	 * published generation is still valid for this key, so it stays as the
+	 * explicitly limited result. Returns false when there is nothing to keep.
+	 */
+	function keepAsCapacityLimited(targetKey: string, reason: string): boolean {
+		if (current?.key !== targetKey || !CAPACITY_REFUSAL.test(reason)) return false;
+		current.provisional = false;
+		withheld++;
+		lastStatus = 'published';
+		lastReason = reason;
+		if (lastReport)
+			lastReport = {
+				...lastReport,
+				labels: [...new Set([...lastReport.labels, 'capacity-limited'])].sort(),
+			};
+		emit('withheld', targetKey, reason);
+		return true;
+	}
+
 	function releaseUninstalled(outcome: Published, reason: string): void {
 		if (!('generation' in outcome)) return;
 		releasedGenerations++;
@@ -405,6 +495,11 @@ export function createCausticController(options: {
 	}
 
 	function stop(): void {
+		if (activeTransaction) {
+			const active = activeTransaction;
+			activeTransaction = null;
+			active.tx.cancel('superseded');
+		}
 		running?.abort('superseded');
 		running = null;
 	}
@@ -538,6 +633,596 @@ export function createCausticController(options: {
 		};
 	}
 
+	function isCanonicalWs6Budget(budget: Partial<CausticBudget>): boolean {
+		const replicates = budget.replicates ?? DEFAULT_CAUSTIC_BUDGET.replicates;
+		if (replicates !== WS6_REPLICATE_COUNT) return false;
+		const rootsPerReplicate = budget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
+		const targetRoots = replicates * rootsPerReplicate;
+		if (!Number.isSafeInteger(targetRoots) || targetRoots < 32768 || targetRoots > 2 ** 24)
+			return false;
+		return rootsPerReplicate % 256 === 0;
+	}
+
+	function isCanonicalWs6TargetRoots(targetRoots: number): boolean {
+		if (!Number.isSafeInteger(targetRoots) || targetRoots < 32768 || targetRoots > 2 ** 24)
+			return false;
+		const exponent = Math.round(Math.log2(targetRoots / 32768));
+		return (
+			Number.isInteger(exponent) &&
+			exponent >= 0 &&
+			exponent <= 9 &&
+			32768 * 2 ** exponent === targetRoots
+		);
+	}
+
+	function validateWs6AllocationReply(
+		reply: Extract<Ws6AllocationReply, { ok: true }>,
+		budget: Partial<CausticBudget>,
+	): string | null {
+		if (!reply || typeof reply !== 'object' || reply.contract !== WS6_ALLOCATION_REPLY_CONTRACT)
+			return 'ws6-allocation-contract';
+		const plan = reply.plan as Ws6ProductionPlan | undefined;
+		const allocation = reply.allocation as CausticAllocationReport | undefined;
+		if (
+			!plan ||
+			typeof plan !== 'object' ||
+			typeof plan.planKey !== 'string' ||
+			!Array.isArray(plan.sources) ||
+			!allocation ||
+			typeof allocation !== 'object' ||
+			typeof allocation.planKey !== 'string' ||
+			!Array.isArray(allocation.sources) ||
+			!Array.isArray(allocation.unresolvedFlags) ||
+			typeof allocation.budgetCapped !== 'boolean' ||
+			typeof allocation.status !== 'string'
+		)
+			return 'ws6-allocation-shape';
+		const verified = verifyWs6ProductionPlan(plan);
+		if (!verified.ok) return `ws6-allocation-plan-invalid:${verified.issues[0] ?? 'unknown'}`;
+		if (plan.planKey !== allocation.planKey) return 'ws6-allocation-plan-key-mismatch';
+		if (plan.replicateCount !== WS6_REPLICATE_COUNT) return 'ws6-allocation-replicates';
+		if (allocation.status !== 'allocated') return `ws6-allocation-${allocation.status}`;
+		const pilotBypassedByRelight = allocation.reason === 'relight-reused';
+		if (
+			!Number.isSafeInteger(allocation.pilotReplicates) ||
+			(pilotBypassedByRelight
+				? allocation.pilotReplicates !== 0
+				: allocation.pilotReplicates < 1) ||
+			!Number.isSafeInteger(allocation.pilotRootsPerReplicate) ||
+			(pilotBypassedByRelight
+				? allocation.pilotRootsPerReplicate !== 0
+				: allocation.pilotRootsPerReplicate < 2)
+		)
+			return 'ws6-allocation-pilot-missing';
+		const replicates = budget.replicates ?? DEFAULT_CAUSTIC_BUDGET.replicates;
+		const rootsPerReplicate = budget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
+		const cap = replicates * rootsPerReplicate;
+		if (plan.sources.length === 0) return 'ws6-allocation-empty-plan';
+		for (const source of plan.sources) {
+			if (typeof source.sourceId !== 'string' || !isCanonicalWs6TargetRoots(source.targetRoots))
+				return `ws6-allocation-target:${source.sourceId}`;
+			if (source.targetRoots > cap) return `ws6-allocation-cap:${source.sourceId}`;
+			if (source.targetRoots % replicates !== 0) return `ws6-allocation-target:${source.sourceId}`;
+			const allocated = allocation.sources.find((entry) => entry.sourceId === source.sourceId);
+			if (!allocated) return `ws6-allocation-source-missing:${source.sourceId}`;
+			if (allocated.actualRootsPerReplicate !== source.targetPerReplicate)
+				return `ws6-allocation-target-mismatch:${source.sourceId}`;
+		}
+		for (const allocated of allocation.sources) {
+			if (!plan.sources.some((source) => source.sourceId === allocated.sourceId))
+				return `ws6-allocation-source-extra:${allocated.sourceId}`;
+		}
+		return null;
+	}
+
+	/** The stage traces its full budget only once no update runs, so it must see this. */
+	function finishRunning(controller: AbortController): void {
+		if (running !== controller) return;
+		running = null;
+		options.invalidate();
+	}
+
+	function startWs6Transaction(
+		nextKey: string,
+		job: CausticJob,
+		serial: number,
+		route: CausticRoute,
+		dependencies: CausticTransportDependencies,
+		sceneRevision: string,
+		degradedBudget: Partial<CausticBudget>,
+		replayDigest: string,
+	): void {
+		const controller = new AbortController();
+		running = controller;
+		ws6Progress = null;
+		ws6FirstLightMs = null;
+		const requestedAtMs = performance.now();
+		const tokenId = ++ws6TokenSerial;
+		const firstLightJob: CausticJob = {
+			...job,
+			designEpochTag: 'first-light',
+			budget: { ...degradedBudget, replicates: WS6_REPLICATE_COUNT, rootsPerReplicate: 512 },
+		};
+		const beginTransaction = (
+			plan: Ws6ProductionPlan,
+			allocation: CausticAllocationReport,
+		): void => {
+			if (disposed || controller.signal.aborted || key !== nextKey) return;
+			const basisDimension = CAUSTIC_BASIS.dimension;
+			const maxLeaves = Math.max(
+				1,
+				Math.floor(degradedBudget.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves),
+			);
+			const maxBounces = Math.max(
+				0,
+				Math.floor(degradedBudget.maxBounces ?? DEFAULT_CAUSTIC_BUDGET.maxBounces),
+			);
+			const nodes = maxBounces + 1;
+			const perRootBytes =
+				384 + nodes * 704 + 4 * maxBounces * nodes + 640 + nodes * 448 + 384 + 256;
+			// Real WS6 raw-store bound: 8(L + domains)(D + D(D+1)/2) per
+			// source/replicate, with domains bounded by leaves until the worker
+			// measures the exact count. Add receiver, field and slice staging.
+			const storeBytes =
+				8 *
+				(maxLeaves + maxLeaves) *
+				(basisDimension + (basisDimension * (basisDimension + 1)) / 2) *
+				plan.sources.length *
+				plan.replicateCount;
+			const receiverBytes = maxLeaves * 768;
+			const fieldBytes =
+				8 * maxLeaves * basisDimension * (2 * (Math.min(4, plan.sources.length) + 1) + 1);
+			const sliceRoots = Math.min(256, Math.max(1, Math.floor(degradedBudget.sliceRoots ?? 256)));
+			const estimateMilestoneBytes = (ranges: readonly Ws6MilestoneRange[]): number =>
+				receiverBytes +
+				storeBytes +
+				fieldBytes +
+				(ranges.length > 0 ? sliceRoots * perRootBytes : 0);
+			const targetPerReplicate = Math.max(
+				...plan.sources.map((source) => source.targetPerReplicate),
+			);
+			const stageJob: CausticJob = {
+				...job,
+				ws6Allocation: allocation,
+				budget: {
+					...degradedBudget,
+					replicates: plan.replicateCount,
+					rootsPerReplicate: targetPerReplicate,
+				},
+			};
+			const epoch = options.client.epoch();
+			const realizationKey = `ws6:${nextKey}:${route}:${plan.planKey}`;
+			const tx = createWs6DeliveryTransaction<CausticResidentPublished>(
+				{
+					plan,
+					tokenId,
+					physicalKey: nextKey,
+					realizationKey,
+					epochKey: epochKey(epoch),
+					captureKey: dependencies.capture,
+				},
+				{
+					now: () => performance.now(),
+					estimateBytes: ({ ranges }) => estimateMilestoneBytes(ranges),
+					admit: ({ step, ranges, estimateBytes }) => {
+						if (options.capacity) {
+							const admission = options.capacity.admitTimeline(
+								'g4-caustic-delivery',
+								[
+									{
+										name: `milestone-${step}`,
+										bytes: { gpu: 0, cpu: estimateBytes },
+										residencyClass: 'job-scratch',
+									},
+								],
+								{ allowEviction: false },
+							);
+							if (!admission.ok) {
+								return {
+									ok: false,
+									reason: `capacity-denied:${admission.refusal.domain}:${admission.refusal.deficitBytes}`,
+								};
+							}
+							admission.lease.release();
+						}
+						const ceiling = degradedBudget.cpuBytes ?? DEFAULT_CAUSTIC_BUDGET.cpuBytes;
+						const residentBytes = current?.token?.bytes ?? 0;
+						const required = estimateMilestoneBytes(ranges);
+						if (!options.capacity && residentBytes + required > ceiling)
+							return {
+								ok: false,
+								reason: `budget-denied:cpu:${Math.round(residentBytes + required - ceiling)}`,
+							};
+						return { ok: true };
+					},
+					dispatch: async (request) => {
+						if (!options.client.causticMilestone) return null;
+						const purpose = request.finalSeal
+							? 'settled'
+							: request.step === 0
+								? 'first-valid'
+								: 'refinement';
+						return options.client.causticMilestone(
+							stageJob,
+							request,
+							plan,
+							nextKey,
+							controller.signal,
+							{ purpose },
+						);
+					},
+					installAtomic: (candidate, meta) => {
+						if (disposed || controller.signal.aborted || key !== nextKey)
+							return { ok: false, reason: 'stale' };
+						const labels = [...new Set([...candidate.report.labels, meta.progress.state])].sort();
+						const labeled: CausticResidentPublished = {
+							...candidate,
+							report: { ...candidate.report, labels },
+						};
+						const residency = options.client.residencyKey?.();
+						const built = requestOf(
+							labeled,
+							sceneRevision,
+							residency,
+							job.dispersiveReplay,
+							replayDigest,
+						);
+						if (current?.token) {
+							current.token.live = false;
+							current.token.reason = 'superseded';
+						}
+						current = {
+							key: nextKey,
+							residency,
+							request: built.request,
+							token: built.token,
+							generation: built.generation,
+							replayDigest: built.generation.replayDigest ?? '',
+							dependencies,
+							route,
+							serial,
+							provisional: !meta.final,
+						};
+						lastDependencyProof = bindCausticProductDependencies(dependencies);
+						sawUnsettled = false;
+						clearOutcome();
+						lastStatus = 'published';
+						lastReason = null;
+						lastReport = labeled.report;
+						ws6Progress = meta.progress;
+						ws6Milestones += 1;
+						emit(
+							'published',
+							nextKey,
+							labels.join(','),
+							built.token
+								? {
+										generationId: built.token.id,
+										residentBytes: built.token.bytes,
+									}
+								: undefined,
+						);
+						options.invalidate();
+						return { ok: true };
+					},
+					releaseCandidate: (candidate, reason) => {
+						releaseUninstalled(candidate as Published, reason);
+					},
+					releaseContinuation: (continuationId) => {
+						void options.client.releaseCausticContinuation?.(
+							continuationId,
+							options.client.epoch(),
+						);
+					},
+					onMilestone: (meta) => {
+						ws6Progress = meta.progress;
+					},
+				},
+			);
+			activeTransaction = { tx, key: nextKey };
+			void tx.start().then((result) => {
+				if (activeTransaction?.tx === tx) activeTransaction = null;
+				if (disposed || controller.signal.aborted || key !== nextKey) {
+					staleRejected++;
+					emit('stale-rejected', nextKey, result.status);
+					return;
+				}
+				finishRunning(controller);
+				ws6Progress = result.lastProgress ?? ws6Progress;
+				if (result.status === 'settled' || result.status === 'limited') {
+					if (current?.key === nextKey) current.provisional = false;
+					lastStatus = 'published';
+					lastReason = result.status === 'limited' ? result.reason : null;
+				} else if (
+					(result.status === 'withheld' || result.status === 'capacity-limited') &&
+					keepAsCapacityLimited(nextKey, result.reason ?? '')
+				) {
+					// The installed milestone stays; nothing else to settle.
+				} else if (result.status === 'withheld' || result.status === 'capacity-limited') {
+					withheld++;
+					releaseProvisionalFor(nextKey, result.reason ?? 'withheld');
+					outcomeKey = nextKey;
+					outcomeStatus = 'withheld';
+					outcomeDependencies = dependencies;
+					lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+					lastStatus = 'withheld';
+					lastReason = result.reason ?? result.reasons[0] ?? 'withheld';
+					emit('withheld', nextKey, lastReason);
+				} else if (result.status === 'cancelled') {
+					markProvisionalFor(nextKey);
+					cancelled++;
+					emit('cancelled', nextKey, result.reason ?? 'cancelled');
+					retryAfter = { serial, key: nextKey };
+					key = null;
+				} else if (result.status === 'stale-discarded') {
+					markProvisionalFor(nextKey);
+					staleRejected++;
+					emit('stale-rejected', nextKey, result.reason ?? 'stale');
+					retryAfter = { serial, key: nextKey };
+					key = null;
+				} else {
+					markProvisionalFor(nextKey);
+					failed++;
+					stepDownDegradationInternal();
+					lastStatus = 'failed';
+					lastReason = result.reason ?? result.status;
+					emit('failed', nextKey, lastReason);
+					retryAfter = { serial, key: nextKey };
+					key = null;
+				}
+			});
+		};
+		const requestAllocation = (): void => {
+			const allocate = options.client.causticAllocate;
+			if (!allocate) {
+				finishRunning(controller);
+				markProvisionalFor(nextKey);
+				stepDownDegradationInternal();
+				failed++;
+				lastStatus = 'failed';
+				lastReason = 'ws6-allocation-unavailable';
+				emit('failed', nextKey, lastReason);
+				retryAfter = { serial, key: nextKey };
+				key = null;
+				return;
+			}
+			void allocate({ ...job, budget: degradedBudget }, nextKey, controller.signal).then(
+				(reply) => {
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						finishRunning(controller);
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'stale');
+						return;
+					}
+					if (!reply) {
+						finishRunning(controller);
+						markProvisionalFor(nextKey);
+						cancelled++;
+						lastStatus = 'cancelled';
+						lastReason = 'allocation-cancelled';
+						emit('cancelled', nextKey, lastReason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+						return;
+					}
+					if (!reply.ok) {
+						finishRunning(controller);
+						const outcome = reply.outcome;
+						const reason = 'reason' in outcome ? outcome.reason : null;
+						lastStatus = outcome.status;
+						lastReason = reason;
+						if (outcome.status === 'absent') {
+							absent++;
+							releaseProvisionalFor(nextKey, reason ?? 'ws6-allocation-absent');
+							outcomeKey = nextKey;
+							outcomeStatus = 'absent';
+							outcomeDependencies = dependencies;
+							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+							emit('absent', nextKey, reason ?? 'ws6-allocation-absent');
+						} else if (
+							outcome.status === 'withheld' &&
+							keepAsCapacityLimited(nextKey, reason ?? '')
+						) {
+							// First light stays; the design it lacked room for is not retried.
+						} else if (outcome.status === 'withheld') {
+							withheld++;
+							releaseProvisionalFor(nextKey, reason ?? 'ws6-allocation-withheld');
+							outcomeKey = nextKey;
+							outcomeStatus = 'withheld';
+							outcomeDependencies = dependencies;
+							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+							emit('withheld', nextKey, reason ?? 'ws6-allocation-withheld');
+						} else if (outcome.status === 'cancelled') {
+							markProvisionalFor(nextKey);
+							cancelled++;
+							emit('cancelled', nextKey, reason ?? 'ws6-allocation-cancelled');
+							retryAfter = { serial, key: nextKey };
+							key = null;
+						} else if (outcome.status === 'superseded') {
+							markProvisionalFor(nextKey);
+							superseded++;
+							emit('superseded', nextKey, reason ?? 'ws6-allocation-superseded');
+							retryAfter = { serial, key: nextKey };
+							key = null;
+						} else {
+							markProvisionalFor(nextKey);
+							stepDownDegradationInternal();
+							failed++;
+							emit('failed', nextKey, reason ?? 'ws6-allocation-failed');
+							retryAfter = { serial, key: nextKey };
+							key = null;
+						}
+						return;
+					}
+					let invalid: string | null;
+					try {
+						invalid = validateWs6AllocationReply(reply, degradedBudget);
+					} catch (error) {
+						invalid = `ws6-allocation-invalid-reply:${error instanceof Error ? error.message : String(error)}`;
+					}
+					if (invalid) {
+						finishRunning(controller);
+						markProvisionalFor(nextKey);
+						stepDownDegradationInternal();
+						failed++;
+						lastStatus = 'failed';
+						lastReason = invalid;
+						emit('failed', nextKey, invalid);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+						return;
+					}
+					try {
+						beginTransaction(reply.plan, reply.allocation);
+					} catch (error) {
+						finishRunning(controller);
+						markProvisionalFor(nextKey);
+						stepDownDegradationInternal();
+						failed++;
+						const reason = `ws6-allocation-start-failed:${error instanceof Error ? error.message : String(error)}`;
+						lastStatus = 'failed';
+						lastReason = reason;
+						emit('failed', nextKey, reason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					}
+				},
+				() => {
+					finishRunning(controller);
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'rejected');
+						return;
+					}
+					markProvisionalFor(nextKey);
+					stepDownDegradationInternal();
+					cancelled++;
+					lastStatus = 'cancelled';
+					lastReason = 'transport-rejected';
+					emit('cancelled', nextKey, lastReason);
+					retryAfter = { serial, key: nextKey };
+					key = null;
+				},
+			);
+		};
+		// First-light publication is deliberately separate from the production
+		// estimator: an independent design epoch at 8 × 512 roots per source.
+		// The validation-pilot allocator then derives the canonical plan.
+		void options.client
+			.caustic(firstLightJob, nextKey, controller.signal, { purpose: 'first-valid' })
+			.then(
+				(outcome) => {
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						finishRunning(controller);
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'stale');
+						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
+						return;
+					}
+					lastStatus = outcome.status;
+					lastReason = 'reason' in outcome ? outcome.reason : null;
+					// A refusal keeps its report, so diagnostics can say why light is withheld.
+					if ('report' in outcome) lastReport = outcome.report;
+					if (outcome.status === 'published') {
+						const existingLabels = Array.isArray(outcome.report.labels)
+							? outcome.report.labels
+							: [];
+						const labels = [...new Set([...existingLabels, 'first'])].sort();
+						const labeledOutcome = {
+							...outcome,
+							report: { ...outcome.report, labels },
+						} as Published;
+						lastReport = labeledOutcome.report;
+						ws6FirstLightMs = performance.now() - requestedAtMs;
+						published++;
+						const residency = options.client.residencyKey?.();
+						const built = requestOf(
+							labeledOutcome,
+							sceneRevision,
+							residency,
+							job.dispersiveReplay,
+							replayDigest,
+						);
+						if (current?.token) {
+							current.token.live = false;
+							current.token.reason = 'superseded';
+						}
+						current = {
+							key: nextKey,
+							residency,
+							request: built.request,
+							token: built.token,
+							generation: built.generation,
+							replayDigest: built.generation.replayDigest ?? '',
+							dependencies,
+							route,
+							serial,
+							provisional: true,
+						};
+						lastDependencyProof = bindCausticProductDependencies(dependencies);
+						sawUnsettled = false;
+						clearOutcome();
+						emit(
+							'published',
+							nextKey,
+							labels.join(','),
+							built.token
+								? { generationId: built.token.id, residentBytes: built.token.bytes }
+								: undefined,
+						);
+						options.invalidate();
+						requestAllocation();
+						return;
+					}
+					finishRunning(controller);
+					if (outcome.status === 'absent') {
+						absent++;
+						outcomeKey = nextKey;
+						outcomeStatus = 'absent';
+						outcomeDependencies = dependencies;
+						lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+						emit('absent', nextKey, lastReason);
+					} else if (outcome.status === 'withheld') {
+						withheld++;
+						outcomeKey = nextKey;
+						outcomeStatus = 'withheld';
+						outcomeDependencies = dependencies;
+						lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+						emit('withheld', nextKey, lastReason);
+					} else if (outcome.status === 'cancelled') {
+						cancelled++;
+						emit('cancelled', nextKey, lastReason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					} else if (outcome.status === 'failed') {
+						stepDownDegradationInternal();
+						failed++;
+						emit('failed', nextKey, lastReason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					} else {
+						superseded++;
+						emit('superseded', nextKey, lastReason);
+						retryAfter = { serial, key: nextKey };
+						key = null;
+					}
+				},
+				() => {
+					finishRunning(controller);
+					if (disposed || controller.signal.aborted || key !== nextKey) {
+						staleRejected++;
+						emit('stale-rejected', nextKey, 'rejected');
+						return;
+					}
+					stepDownDegradationInternal();
+					cancelled++;
+					emit('cancelled', nextKey, 'transport-rejected');
+					retryAfter = { serial, key: nextKey };
+					key = null;
+				},
+			);
+	}
+
 	function start(
 		nextKey: string,
 		job: CausticJob,
@@ -557,6 +1242,24 @@ export function createCausticController(options: {
 		// revision rather than as a dependency edit under the old one (fail-closed).
 		const sceneRevision = nextKey;
 		const degradedBudget = applyDegradationBudget(job.budget);
+		if (
+			options.client.causticMilestone &&
+			options.client.causticAllocate &&
+			isCanonicalWs6Budget(degradedBudget)
+		) {
+			running = null;
+			startWs6Transaction(
+				nextKey,
+				job,
+				serial,
+				route,
+				dependencies,
+				sceneRevision,
+				degradedBudget,
+				replayDigest,
+			);
+			return;
+		}
 		const targetRoots =
 			degradedBudget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
 		const useProgressive = options.progressive ?? targetRoots >= 1024;
@@ -579,7 +1282,7 @@ export function createCausticController(options: {
 			void options.client.caustic(stageJob, nextKey, controller.signal, { purpose }).then(
 				(outcome) => {
 					if (disposed || controller.signal.aborted || key !== nextKey) {
-						if (running === controller) running = null;
+						finishRunning(controller);
 						staleRejected++;
 						emit('stale-rejected', nextKey, 'stale');
 						if (outcome.status === 'published') releaseUninstalled(outcome, 'stale');
@@ -619,6 +1322,7 @@ export function createCausticController(options: {
 							dependencies,
 							route,
 							serial,
+							provisional: false,
 						};
 						lastDependencyProof = bindCausticProductDependencies(dependencies);
 						sawUnsettled = false;
@@ -643,7 +1347,7 @@ export function createCausticController(options: {
 						}
 						return;
 					}
-					if (running === controller) running = null;
+					finishRunning(controller);
 					if (outcome.status === 'absent') {
 						absent++;
 						outcomeKey = nextKey;
@@ -678,7 +1382,7 @@ export function createCausticController(options: {
 					}
 				},
 				() => {
-					if (running === controller) running = null;
+					finishRunning(controller);
 					if (disposed || controller.signal.aborted || key !== nextKey) {
 						staleRejected++;
 						emit('stale-rejected', nextKey, 'rejected');
@@ -772,6 +1476,10 @@ export function createCausticController(options: {
 			});
 			if (withholding.withhold || degradationLevel >= 6) {
 				stop();
+				// Drop the requested key so a job stopped before first light, or a
+				// provisional product stopped mid-transaction, restarts when the
+				// withholding clears.
+				key = null;
 				lastStatus = 'withheld';
 				lastReason = withholding.withhold ? withholding.label : 'g4-withheld-pressure';
 				return null;
@@ -896,7 +1604,13 @@ export function createCausticController(options: {
 					dependencies,
 				);
 				lastDependencyProof = proof.proof;
-				if (proof.outcome === 'reusable') {
+				// Reuse a provisional product only while its WS6 job is running. A
+				// provisional product left behind by a retry, failure or withholding stop
+				// must not short-circuit recovery when that stop clears.
+				if (
+					proof.outcome === 'reusable' &&
+					!(current.provisional && current.key === nextKey && running === null)
+				) {
 					key = nextKey;
 					const schedulingChanged =
 						sawUnsettled || (route === 'd1-coupled' && serial !== current.serial);
@@ -950,6 +1664,8 @@ export function createCausticController(options: {
 			// no verified product is available for this key yet, so presentation fails closed.
 			return null;
 		},
+		/** True while an update is in flight: the current product will be replaced. */
+		updating: (): boolean => running !== null,
 		stats(): CausticControllerStats {
 			// A11 cold start: before the first report arrives, a scene that actually
 			// holds a dielectric caster is pending, so the labelled raster-only
@@ -998,6 +1714,9 @@ export function createCausticController(options: {
 				releaseAttempts,
 				shadingMemo: shadingMemo.stats(),
 				degradationLevel,
+				ws6Progress,
+				ws6FirstLightMs,
+				ws6Milestones,
 			};
 		},
 		/** WS5/C13 step down one degradation rung on worker restart or capacity refusal. */

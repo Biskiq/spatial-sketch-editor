@@ -16,9 +16,20 @@ import {
 	immutableReadonlyMap,
 	isPlainObject,
 } from './contract';
-import { pointDistanceFalloffResidual, sampleForwardEmission } from './forward-emission';
+import {
+	pointDistanceFalloffResidual,
+	sampleForwardEmission,
+	sampleForwardEmissionWithGuide,
+} from './forward-emission';
+import {
+	isRegisteredLaunchGuide,
+	validateLaunchGuideAgainstEstimation,
+	validateLaunchGuideForAperture,
+} from './launch-guide';
 import { isAdmittedForwardSurfaceResolver } from './forward-receiver-resolver';
-import { createRootRandomStream } from './forward-rng';
+import { createRootRandomStream, primeRandomPrefixSteps } from './forward-rng';
+import { primeClosedRootDigestSteps } from './incident-history';
+import { primePlanKeyDigestSteps } from './measure-stage';
 import {
 	initForwardMediumStack,
 	isCoincidentDuplicateCrossing,
@@ -139,6 +150,7 @@ function ownForwardTransportContext(
 	const {
 		shading,
 		resolveSurfaceAddress,
+		launchGuide,
 		scene: _scene,
 		domain: _domain,
 		plan: _plan,
@@ -154,11 +166,14 @@ function ownForwardTransportContext(
 	const ownedShading = immutableReadonlyMap(
 		[...shading].map(([id, s]) => [id, freezeContract(s)] as const),
 	);
+	// A launch guide is a registered capability handle; cloning it through
+	// freezeContract would forge an unregistered copy and fail derivation.
 	return Object.freeze({
 		...ownedInputs,
 		...handles,
 		shading: ownedShading,
 		...(resolveSurfaceAddress !== undefined ? { resolveSurfaceAddress } : {}),
+		...(launchGuide !== undefined ? { launchGuide } : {}),
 	}) as OwnedForwardTransportContext;
 }
 
@@ -188,6 +203,60 @@ export function validateForwardProducerBinding(
 		!isAdmittedForwardSurfaceResolver(ctx.resolveSurfaceAddress)
 	)
 		return fail('unqualified-receiver-resolver', 'Resolver is not admitted.');
+	if (ctx.launchGuide !== undefined) {
+		if (ctx.skyCasterGuide)
+			return fail('nested-launch-guides', 'A root has one launch mixture; guides cannot nest.');
+		if (!isRegisteredLaunchGuide(ctx.launchGuide))
+			return fail('unregistered-launch-guide', 'Launch guide is not registered.');
+		if (source.kind === 'emissive-mesh')
+			return fail(
+				'unsupported-launch-guide-source',
+				'Launch guides are not defined for emissive mesh sources.',
+			);
+		const guideIssues = validateLaunchGuideAgainstEstimation(ctx.launchGuide, {
+			measurementEpoch: spec.measurementEpoch,
+			designEpoch: spec.designEpoch,
+			randomizationIds: spec.replicates.map((rep) => rep.randomizationId),
+			proposalEpoch: spec.proposalEpoch,
+		});
+		if (guideIssues.length > 0)
+			return fail(
+				'launch-guide-provenance',
+				guideIssues[0]?.message ?? 'Launch guide provenance is invalid.',
+			);
+		const provenance = ctx.launchGuide.provenance;
+		if (ctx.launchGuide.mode === 'receiver' && provenance.kind !== 'frozen-pilot')
+			return fail(
+				'launch-guide-provenance',
+				'Receiver launch guides require frozen-pilot provenance.',
+			);
+		if (provenance.kind === 'frozen-pilot') {
+			const origin = spec.proposalOrigin;
+			if (
+				!origin ||
+				origin.kind !== 'frozen-pilot' ||
+				origin.pilotPurpose !== provenance.pilotPurpose ||
+				origin.pilotMeasurementEpoch !== provenance.pilotMeasurementEpoch ||
+				origin.pilotDesignEpoch !== provenance.pilotDesignEpoch
+			)
+				return fail(
+					'launch-guide-provenance',
+					'Launch guide provenance disagrees with SamplingPlan proposalOrigin.',
+				);
+		}
+		if (source.kind === 'distant' || source.kind === 'sky') {
+			const apertureIssues = validateLaunchGuideForAperture(ctx.launchGuide, {
+				center: ctx.aperture.center,
+				radius: ctx.aperture.radius,
+				launchDistance: ctx.aperture.launchDistance,
+			});
+			if (apertureIssues.length > 0)
+				return fail(
+					'launch-guide-aperture',
+					apertureIssues[0]?.message ?? 'Launch guide leaves the certified aperture disc.',
+				);
+		}
+	}
 	if (source.sourceId !== spec.sourceId)
 		return fail('source-id-mismatch', `Source "${source.sourceId}" != "${spec.sourceId}".`);
 	if (Math.abs(source.storedGain - spec.baseGain) > 1e-12 * Math.max(1, spec.baseGain))
@@ -340,6 +409,8 @@ function stepForwardPhoton(
 	}
 
 	const hit: OpticalHit | null = qRes.status === 'hit' ? qRes.hit : null;
+	if (hit && ws.firstCasterOccurrencePath === null && ws.casterPathSet?.has(hit.instancePath))
+		ws.firstCasterOccurrencePath = hit.instancePath;
 	const far = hit ? hit.distance : Number.POSITIVE_INFINITY;
 	const topMedium = ws.stack[ws.stack.length - 1] ?? null;
 
@@ -426,6 +497,19 @@ function stepForwardPhoton(
 }
 
 /** Trace one deterministic forward root `(replicateId, ordinal)`, seal it, and compute both energy ledgers. */
+/**
+ * Per-plan hashing that the first root and the first range would otherwise do in one piece.
+ * The plan key embeds whole scene recipes. Results are identical with or without it.
+ */
+export function* primeForwardPlanSteps(binding: ProducerBindingCheck): Generator<void, void, void> {
+	const verified = VERIFIED_BINDINGS.get(binding);
+	if (!verified) return;
+	const { plan } = verified.generation.context;
+	yield* primeRandomPrefixSteps(plan);
+	yield* primeClosedRootDigestSteps(plan.planKey, verified.proposalId);
+	yield* primePlanKeyDigestSteps(plan.planKey);
+}
+
 export function traceForwardRoot(
 	ctx: ForwardTransportContext,
 	replicateId: string,
@@ -481,17 +565,32 @@ export function traceForwardRoot(
 			? 1
 			: planSpec.units.spectrumScale * planSpec.units.powerConversion;
 
-	const emission = sampleForwardEmission(
-		execCtx.source,
-		execCtx.aperture,
-		rng.launch('source-position-u'),
-		rng.launch('source-position-v'),
-		rng.launch('source-direction-u'),
-		rng.launch('source-direction-v'),
-		rng.launch('proposal-choice'),
-		execCtx.skyCasterGuide ?? null,
-		rng.launch('launch-fallback'),
-	);
+	const launchUniforms = {
+		pos1: rng.launch('source-position-u'),
+		pos2: rng.launch('source-position-v'),
+		dir1: rng.launch('source-direction-u'),
+		dir2: rng.launch('source-direction-v'),
+		choice: rng.launch('proposal-choice'),
+		fallback: rng.launch('launch-fallback'),
+	};
+	const emission = execCtx.launchGuide
+		? sampleForwardEmissionWithGuide(
+				execCtx.source,
+				execCtx.aperture,
+				launchUniforms,
+				execCtx.launchGuide,
+			)
+		: sampleForwardEmission(
+				execCtx.source,
+				execCtx.aperture,
+				launchUniforms.pos1,
+				launchUniforms.pos2,
+				launchUniforms.dir1,
+				launchUniforms.dir2,
+				launchUniforms.choice,
+				execCtx.skyCasterGuide ?? null,
+				launchUniforms.fallback,
+			);
 
 	let throughput: Rgb;
 	let scalarPower: number | null;
@@ -530,6 +629,8 @@ export function traceForwardRoot(
 
 	const ws: ForwardWalkState = {
 		ctx: execCtx,
+		casterPathSet: ctx.casterOccurrencePaths ? new Set(ctx.casterOccurrencePaths) : null,
+		firstCasterOccurrencePath: null,
 		limits,
 		rng,
 		emission,
@@ -617,5 +718,10 @@ export function traceForwardRoot(
 		sink: ws.sinks,
 	};
 
-	return finalizeForwardRoot(ws, rawHistory);
+	return finalizeForwardRoot(ws, rawHistory, {
+		...(emission.launchTrace ? { launchTrace: freezeContract(emission.launchTrace) } : {}),
+		...(ws.firstCasterOccurrencePath
+			? { firstCasterOccurrencePath: ws.firstCasterOccurrencePath }
+			: {}),
+	});
 }

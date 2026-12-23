@@ -47,6 +47,8 @@ export type MirrorSceneOptions = {
 	readonly noMirror?: boolean;
 	/** A second distant source from the opposite side. */
 	readonly twoSources?: boolean;
+	/** Edge length of the square mirror in metres (default 1). */
+	readonly mirrorSize?: number;
 };
 
 /** Stable material ids, so shading tables are fixed across fixtures. */
@@ -62,7 +64,8 @@ export async function mirrorScene(options: MirrorSceneOptions = {}) {
 	floor.rotation.x = -Math.PI / 2;
 	const mirrorMaterial = new MeshStandardMaterial({ metalness: 1, roughness: 0 });
 	setUuid(mirrorMaterial, 'mirror-material');
-	const mirror = new Mesh(new PlaneGeometry(1, 1), mirrorMaterial);
+	const mirrorSize = options.mirrorSize ?? 1;
+	const mirror = new Mesh(new PlaneGeometry(mirrorSize, mirrorSize), mirrorMaterial);
 	mirror.uuid = 'mirror';
 	mirror.position.set(-1, 1, 0);
 	mirror.rotation.y = Math.PI / 2; // normal +x, toward the sun side

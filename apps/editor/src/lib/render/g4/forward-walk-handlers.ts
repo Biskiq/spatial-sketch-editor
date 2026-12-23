@@ -16,7 +16,7 @@ import type { OpticalHit, SurfaceShading } from '../optics/types';
 import { dot, luminance, neg, toLocal } from '../transport/context';
 import { upsample } from '../transport/spectrum';
 import { evaluateSurfaceSplit, hasSpecularLobe, lobes, sampleSurface } from '../transport/surface';
-import { dot3, freezeContract } from './contract';
+import { freezeContract, sealContract } from './contract';
 import {
 	scatterForwardDielectric,
 	scatterForwardOpaqueSpecular,
@@ -32,6 +32,7 @@ import {
 	type ForwardWalkState,
 	type ResolvedReceiverAddress,
 } from './forward-surface-address';
+import { sideCosine } from './surface-address';
 import {
 	admitClosedRootHistory,
 	computeSensorLedgerPower,
@@ -256,8 +257,10 @@ function resolveOpaqueReceiverDeposit(
 		return 'unresolved';
 	}
 
+	// Frozen here so the history keeps this exact object and is not located again.
+	const address = sealContract(rawResolved.address);
 	const supportCheck = ws.ctx.domain.resolvePoint(
-		rawResolved.address,
+		address,
 		rawResolved.domainKey,
 		ws.ctx.expectedPartitionGeneration,
 	);
@@ -278,7 +281,7 @@ function resolveOpaqueReceiverDeposit(
 		return 'unresolved';
 	}
 
-	if (!(dot3(incomingDir, rawResolved.address.geometricNormal) > 0)) {
+	if (!(sideCosine(address, incomingDir) > 0)) {
 		const reason = 'support:wrong-hemisphere-side';
 		ws.omittedMassBound += pArrive;
 		ws.unresolved = true;
@@ -297,7 +300,7 @@ function resolveOpaqueReceiverDeposit(
 			ws.lambdaNm,
 			ws.currentNode.splitAncestry,
 		),
-		address: rawResolved.address,
+		address,
 		...(rawResolved.domainKey ? { domainKey: rawResolved.domainKey } : {}),
 		incomingDirection: incomingDir,
 	});
@@ -609,8 +612,10 @@ export function handleNonOpaqueWalkHit(
 
 export function finalizeForwardRoot(
 	ws: ForwardWalkState,
-	rawHistory: RootHistoryInput,
+	history: RootHistoryInput,
+	extras: Pick<ForwardRootTraceResult, 'launchTrace' | 'firstCasterOccurrencePath'> = {},
 ): ForwardRootTraceResult {
+	const rawHistory = sealContract(history);
 	const admitted = admitClosedRootHistory(rawHistory, ws.ctx.plan, ws.ctx.domain, {
 		allowBoundedTruncation: ws.limits.allowBoundedTruncation,
 		unitConversion: ws.ctx.unitConversion,
@@ -632,15 +637,18 @@ export function finalizeForwardRoot(
 	if (!ledgerRes.ok) {
 		throw new Error(`Exclusive ledger failed: ${ledgerRes.issues.map((i) => i.code).join(',')}`);
 	}
-	return freezeContract({
+	// The admitted record is already an owned frozen copy; cloning it again per
+	// root would cost more than tracing the path.
+	return Object.freeze({
+		...extras,
 		rawHistory,
 		closedRoot: admitted.ok ? admitted.value : null,
-		admissionIssues: admitted.ok
-			? []
-			: admitted.issues.map((i) => ({ code: i.code, message: i.message })),
+		admissionIssues: freezeContract(
+			admitted.ok ? [] : admitted.issues.map((i) => ({ code: i.code, message: i.message })),
+		),
 		sensorPower,
 		exclusiveLedger: ledgerRes.value,
-		exclusiveBreakdown: {
+		exclusiveBreakdown: Object.freeze({
 			launchPower: ws.launchPower,
 			diffuseTerminatedPower: ws.diffuseTerminatedPower,
 			absorbedPower: ws.absorbedPower,
@@ -650,8 +658,8 @@ export function finalizeForwardRoot(
 			rouletteResidual: ws.rouletteResidual,
 			passivityExcess: ws.passivityExcess,
 			nonPassiveEvents: ws.nonPassiveEvents,
-		},
-		stats: {
+		}),
+		stats: Object.freeze({
 			queries: ws.queries,
 			triangles: ws.triangles,
 			bounces: Math.max(0, ws.mNodes.length - 1),
@@ -662,7 +670,7 @@ export function finalizeForwardRoot(
 			unresolved: ws.unresolved,
 			unresolvedReason: ws.unresolvedReason,
 			nonPassiveEvents: ws.nonPassiveEvents,
-		},
-		labels: [...ws.labels].sort(),
+		}),
+		labels: Object.freeze([...ws.labels].sort()),
 	});
 }

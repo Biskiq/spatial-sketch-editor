@@ -13,6 +13,7 @@ import {
 	isPositiveFinite,
 	type ValidationIssue,
 } from './contract';
+import { drainSteps } from '../optics/cooperative';
 import type { DomainLeaf, SupportCoverageStatus, SupportRectBounds } from './domain';
 import { acceptedSnapshotKey, type AcceptedSnapshot, type ParticipantTransform } from './snapshot';
 import { IMPLICIT_MATERIAL_GROUP } from './surface-address';
@@ -208,11 +209,23 @@ function validateDomainLeaf(
 	return issues.length === startIssues ? (raw as unknown as DomainLeaf) : null;
 }
 
+/** Leaves handled between two pauses of a paused partition walk. */
+export const DOMAIN_STEP_LEAVES = 64;
+
 export function validateDomainPartition(
 	partitionInput: unknown,
 	snapshot: AcceptedSnapshot,
 	path = '$',
 ): ValidationIssue[] {
+	return drainSteps(validateDomainPartitionSteps(partitionInput, snapshot, path));
+}
+
+/** The caller must not change the partition until the last step. */
+export function* validateDomainPartitionSteps(
+	partitionInput: unknown,
+	snapshot: AcceptedSnapshot,
+	path = '$',
+): Generator<void, ValidationIssue[], void> {
 	const issues: ValidationIssue[] = [];
 	if (!isPlainObject(partitionInput)) {
 		issues.push(issue(path, 'missing-domain-partition', 'A domain partition is required.'));
@@ -268,15 +281,17 @@ export function validateDomainPartition(
 	const participants = new Map(snapshot.participants.map((p) => [p.path, p]));
 	const seenLeafIds = new Set<string>();
 	const byChartDomain = new Map<string, { leaf: DomainLeaf; index: number }[]>();
-	partitionInput.leaves.forEach((raw, index) => {
+	const leaves: readonly unknown[] = partitionInput.leaves;
+	for (let index = 0; index < leaves.length; index++) {
+		if (index % DOMAIN_STEP_LEAVES === DOMAIN_STEP_LEAVES - 1) yield;
 		const leaf = validateDomainLeaf(
-			raw,
+			leaves[index],
 			`${path}.leaves[${index}]`,
 			participants,
 			seenLeafIds,
 			issues,
 		);
-		if (!leaf) return;
+		if (!leaf) continue;
 		const key = chartKeyOfLeaf(leaf);
 		const group = byChartDomain.get(key) ?? [];
 		for (const other of group) {
@@ -291,6 +306,6 @@ export function validateDomainPartition(
 		}
 		group.push({ leaf, index });
 		byChartDomain.set(key, group);
-	});
+	}
 	return issues;
 }

@@ -183,7 +183,7 @@ Nothing is reclassified downward.
 | C1 | P1; ADR §5 (S includes solid transmission; diffuse-first stays ordinary) | Whole-scene dielectric withholding; D1 open, occluding or lossy depending on estimator; no sky through glass | Definite G4-owned zero in G1, H₀ rows and raster; no refracted G4 history from shadow-off sources. Guarded straight-chord transmission in D1 exchange and display gather, counted only on diffuse-patch hits; W5a/W5b production/D1 witnesses pass, while mounted WS1 qualification remains open ([ws1-evidence.md](../../qa/g4-stage-6b/ws1-evidence.md)). G4 sky emission through casters. Per-caster admission, with labelled raster transmission while a caster has no current G4 result. Glazing uses the thin-sheet recipe. |
 | C2 | Navigation consumes retained light; P6 | Caustic only in settled G3 tiles | Raster world-surface term: Q × local response, once, through the D1 display and material bank |
 | C3 | P2; ADR §7 | Private allowances; D1 charged after dispatch; modeled bytes | Every family reserves through one shared ledger before dispatch, using a phase timeline. Measured accounting. Separate CPU, GPU and joint unified-memory caps. Four residency classes in one pool. Degradation ladder. Budget from §5.4. |
-| C4 | ADR §7.2; P6 longest unit ≤16 ms | Synchronous receiver build, CG and RHS; polling wait | Sliced CG and assembly; awaitable D1 settle; first-valid G4 ahead of G3 rest tiles, then 2 : 1 alternation with floored ageing (R3) |
+| C4 | ADR §7.2; P6 longest unit (§5.3) | Synchronous receiver build, CG and RHS; polling wait | Sliced CG and assembly; awaitable D1 settle; first-valid G4 ahead of G3 rest tiles, then 2 : 1 alternation with floored ageing (R3) |
 | C5 | ADR §7 change classes | D1 page replan and camera rest recompute G4 | Key products on their true dependencies: epoch, D1 operator and patch set, sources, shading. Keep receiver geometry per geometry epoch. |
 | C6 | A8, ADR §7 | Gain-only retrace | Retain relightable channels inside admitted capacity; replay when evicted |
 | C7 | ADR §7.4 transfer rule; P2 no duplication | Per-frame rebuild, per-tile round trip | Worker-resident generation referenced by id; memoize by (roots revision, D1 serial) |
@@ -256,13 +256,36 @@ verified WebGPU, paired against the same journey with G4 off.
 | --- | --- |
 | Stage frame-time p95 | Within 10% of the G4-off control |
 | Cancellation p95 (request to scratch released) | ≤50 ms |
-| Longest non-yielding worker unit | ≤16 ms |
+| Stage frame-time p95 on the M2 floor | ≤33.3 ms (30 FPS) acceptable; ≤16.7 ms (60 FPS) aspirational and not blocking |
+| Longest non-yielding worker unit (hard watchdog) | ≤32 ms, zero breaches, with no exemption for garbage collection |
 | Navigation-induced caustic disappearance | Zero |
 | Camera-motion-triggered world sampling | Zero |
 | Stale-field or wrong-epoch presentation | Zero |
 
+**Worker slice policy** (owner decision, 2026-12-22; it replaces the original ≤16 ms longest-unit
+gate):
+
+| Level | Limit | Role |
+| --- | --- | --- |
+| Preferred cooperative slice | 8 ms | Design target for yielding |
+| Soft watchdog | 16 ms | Recorded and attributed by phase; never blocks acceptance by itself |
+| Hard watchdog | 32 ms | Zero breaches required during qualification |
+
+- The limits apply to dedicated workers only. They do not authorize main-thread blocking of the
+  same length; the frame-time rows govern the main thread.
+- Viewport responsiveness and throughput rank above finer slicing. Do not split a unit only to
+  clear the soft watchdog.
+- Cancellation, the ≤10% overhead bound, and every correctness, memory and lifecycle gate are
+  unchanged.
+- **WS5** is accepted under a scoped exception that covers only its outstanding watchdog
+  obligation. **WS6-correct** implements the correction, **WS8** must not regress it on the
+  spectral path, and **WS7** verifies the integrated tree. The recorded captures (longest unit
+  33.5–101.6 ms) do not meet the hard limit, so the obligation is open.
+- Evidence recorded before this decision keeps its original 16 ms threshold and verdict.
+
 Also measured and reported, with no fixed threshold:
 
+- soft-watchdog breaches, by phase and garbage-collection overlap
 - edit-to-first-valid-light
 - settled refinement time
 - G3 tile delay with and without G4
@@ -343,6 +366,11 @@ transitions, withholding integrity and recovery, never for physical ceilings.
 
 ## 6. Workstreams
 
+The [WS6-correct implementation plan](./ws6-correct.md) specifies the proposed numerical
+pipeline, its ownership boundaries and [qualification matrix](../../qa/g4-stage-6b/ws6-correct/README.md).
+Its isolated experiments support design selection only. Production qualification and the
+joint §5.4 budget lock remain open.
+
 | WS | Content | Class | Depends on | Effort | Agent tier |
 | --- | --- | --- | --- | --- | --- |
 | WS0 | **Qualification runner, telemetry and exhibition World.** Boot Stage and detached Preview on production bindings, on verified WebGPU. Wrong-epoch frame probe; per-term linear readback; ledger phase timelines and device indicators; scheduling event log; M2 runbook. Author the exhibition World in ordinary F2 source: reflective and refractive objects, glazing, multiple rooms. Register reconciliation. | Mandatory (enabling) | — | M–L | Strong implementer |
@@ -350,10 +378,10 @@ transitions, withholding integrity and recovery, never for physical ceilings.
 | WS2 | **Navigation world term.** Q × local response once in the D1 display bank. Owned G3 pixels replace it. Valid during motion; withdrawn on the first affected draw. | Correction | WS3 | L | Frontier design; strong implementer |
 | WS3 | **Resident generation and publication.** Worker-resident caustic generation referenced by id; memoized publication and shading; no per-tile field round trip. | Correction | WS0 | M | Strong implementer |
 | WS4 | **Lifecycle and reuse.** (a) Dependency-keyed reuse across D1 transitions and camera rest; receiver geometry per geometry epoch; studio/no-D1 explicit route; remaining non-glass W8 journeys. (b) Relightable retention at the §5.4 allocation: the per-source unprojected linear field under a frozen reconstruction operator, plus per-source data sufficient for the reported intervals; gain edits recombine, project, restrict and solve; a residual bucket whose gain edits replay ([C16](./g4-stage-6b-adjudication.md#packet-c--shared-capacity-retention-and-scheduling)). (c) **G3 pixel-withholding and graded-frame visual-convergence gate:** track owned/unresolved/`withheldRatio` readback across lifecycle changes, work with WS1 to root-cause residual `uncertain-paths`/`shading-normal-leak` withholding and reject settled frames with severe speckle. | Mandatory + correction | (a) WS0; (b) WS5 | L | Strong implementer; frontier review of proofs |
-| WS5 | **Shared capacity, efficient residency and scheduling.** One pool with four residency classes and CPU, GPU and unified caps. Reserve-before-dispatch for every family: whole-job timelines, and preflight envelopes with labelled clamping for D1 and adaptive G4. Dry-run eviction by cost-aware GreedyDual-Size. The §5.4 protocol, ladder and withholding criterion. Cursor-sliced receivers, roots, CG row blocks, RHS and coupled solve at 8 ms, yielding through `MessageChannel`. Resumable rank-5 quanta; split 5a/5b with G3 : G4 = 2 : 1; floored ageing; navigation cooldown; upload pacing. Epoch-gated transferable publication and worker-resident G3 handles. (inventory — **complete for the measured headless CPU receiver/candidate path**, [evidence](../../qa/g4-stage-6b/ws5-inventory/README.md)): the WS6-measure defect (`ReceiverMesh.estimatedBytes` understated retained V1 mesh about 10.6× at 31.25 mm) is corrected with a calibrated V8 heap-shape model; the receiver graph is compacted (retained 2.76–3.21× lower, post-build heap about 1.5–3.8× lower, mesh amplification 1.01–1.26×) and the geometry wrapper is accounted, reported and charged separately (combined receiver estimate 1.00–1.21× observed retention); finding 10/adjudication C7 duplication is absent on the WS3 resident path. Single per-Canvas UMA capacity propagation (`CausticCapacitySync`), D1 ledger calibration (`2.0×`), reserve-before-dispatch phase-timeline admission, cooperative `MessageChannel` slicing, rank 5a/5b + 2:1 WRR + resumable quanta, 2-stage progressive `12.5% → 100%` delivery, dual-slot `installAtomic()`, physical M2 WebGPU verification (`B_min = 306.8 MiB`, `B_max = 1,200 MiB` at `alpha_tree = 7.04`, `m = 0.25`; settled-presentation orbit WebGPU AB/BA `[+0.37%, +5.53%]` at `8732298b1`, worker-reported cancel p95 `15.4 ms` (main-thread `5.4 ms` figure withdrawn), 10-edit leak slope `-23 MiB/edit`; 16 ms watchdog targets **not met**, coarse `raw-field` unit), and provisional operating point `OPTICAL_FLOOR_POLICY` (`status: 'provisional-pre-measurement'`, `320 CPU / 96 GPU / 384 unified MiB`) are **complete** ([evidence](../../qa/g4-stage-6b/ws5/README.md)); full §5.4 64 MiB knee sweep awaits WS1 dielectric qualification closeout and WS6-correct adaptive focus leaves; WebGL2 G4 obligations are superseded by the owner's WebGPU-exclusive G4 directive. | Mandatory + correction | WS0; WS3 | L–XL | Frontier policy; strong implementer |
-| WS6 | **Production-scale spatial accuracy.** (measure — **complete**, [evidence](../../qa/g4-stage-6b/ws6-measure/README.md)) The five-term decomposition, the three-tier reference, both ladders, a 10-phase sweep of U2, and M = 200 calibration of the current configuration on pinned post-WS0 baseline `0d4d41312`. Revised after review: every Neumann field is evaluated on the production bandwidth schedule; the guard does not track true L1; all gates pass for h/σ ≤ 0.25 on the isotropic-Gaussian fixture; the 5% lens peak gate is still inconclusive at 500k launched rays; repeated progressive looks need a sequential correction. (correct) Adaptive 2:1 leaves by the ADR §4 pilot protocol, with runtime, memory and pilot discovery still to be verified. Retire or replace the disagreement guard; Replicate-SURE is an unverified candidate that needs an N-decay law, a heteroscedastic tr(S_τ Σ̂) risk with off-diagonal terms, and qualification on discontinuities and the h/σ ≤ 0.25 envelope before selection. Progressive accumulation to a settled field. Caster-guided emission. Selection of h_min and R. Recalibration. | Mandatory | Measure: WS0 (done). Correct: WS5 value curves and settle-time policy | L | Frontier statistics; strong implementer |
-| WS8 | **Accepted 4c policies in production.** Spectral-first composition with display projection; dispersive replay for glass casters; full state-gated suffix with a labelled terminal fallback; 4c receiver families; RGB kept as a labelled control. | Mandatory | WS3; WS1 for dispersive casters | M–L | Strong implementer; frontier review |
-| WS7 | **Final qualification.** Live Stage and Preview on WebGPU; Grand Hall with mirror and lens witness; exhibition visual review; **graded-frame visual-convergence acceptance and G3 pixel-withholding gates** (reject severe speckle or highlight clipping on settled graded frames); U9, U11, D10, H5; H8 audit; I6 promotion; reconciled register; unresolved-limit record. | Mandatory | All | L | Strong implementer; independent auditor |
+| WS5 | **Shared capacity, efficient residency and scheduling.** One pool with four residency classes and CPU, GPU and unified caps. Reserve-before-dispatch for every family: whole-job timelines, and preflight envelopes with labelled clamping for D1 and adaptive G4. Dry-run eviction by cost-aware GreedyDual-Size. The §5.4 protocol, ladder and withholding criterion. Cursor-sliced receivers, roots, CG row blocks, RHS and coupled solve at 8 ms, yielding through `MessageChannel`. Resumable rank-5 quanta; split 5a/5b with G3 : G4 = 2 : 1; floored ageing; navigation cooldown; upload pacing. Epoch-gated transferable publication and worker-resident G3 handles. (inventory — **complete for the measured headless CPU receiver/candidate path**, [evidence](../../qa/g4-stage-6b/ws5-inventory/README.md)): the WS6-measure defect (`ReceiverMesh.estimatedBytes` understated retained V1 mesh about 10.6× at 31.25 mm) is corrected with a calibrated V8 heap-shape model; the receiver graph is compacted (retained 2.76–3.21× lower, post-build heap about 1.5–3.8× lower, mesh amplification 1.01–1.26×) and the geometry wrapper is accounted, reported and charged separately (combined receiver estimate 1.00–1.21× observed retention); finding 10/adjudication C7 duplication is absent on the WS3 resident path. Single per-Canvas UMA capacity propagation (`CausticCapacitySync`), D1 ledger calibration (`2.0×`), reserve-before-dispatch phase-timeline admission, cooperative `MessageChannel` slicing, rank 5a/5b + 2:1 WRR + resumable quanta, 2-stage progressive `12.5% → 100%` delivery, dual-slot `installAtomic()`, physical M2 WebGPU verification (`B_min = 306.8 MiB`, `B_max = 1,200 MiB` at `alpha_tree = 7.04`, `m = 0.25`; settled-presentation orbit WebGPU AB/BA `[+0.37%, +5.53%]` at `8732298b1`, worker-reported cancel p95 `15.4 ms` (main-thread `5.4 ms` figure withdrawn), 10-edit leak slope `-23 MiB/edit`; original 16 ms watchdog targets **not met**, coarse `raw-field` unit; accepted under the scoped §5.3 exception, with the ≤32 ms hard watchdog owned by WS6-correct and verified by WS7), and provisional operating point `OPTICAL_FLOOR_POLICY` (`status: 'provisional-pre-measurement'`, `320 CPU / 96 GPU / 384 unified MiB`) are **complete** ([evidence](../../qa/g4-stage-6b/ws5/README.md)); full §5.4 64 MiB knee sweep awaits WS1 dielectric qualification closeout and WS6-correct adaptive focus leaves; WebGL2 G4 obligations are superseded by the owner's WebGPU-exclusive G4 directive. | Mandatory + correction | WS0; WS3 | L–XL | Frontier policy; strong implementer |
+| WS6 | **Production-scale spatial accuracy.** (measure — **complete**, [evidence](../../qa/g4-stage-6b/ws6-measure/README.md)) The five-term decomposition, the three-tier reference, both ladders, a 10-phase sweep of U2, and M = 200 calibration of the current configuration on pinned post-WS0 baseline `0d4d41312`. Revised after review: every Neumann field is evaluated on the production bandwidth schedule; the guard does not track true L1; all gates pass for h/σ ≤ 0.25 on the isotropic-Gaussian fixture; the 5% lens peak gate is still inconclusive at 500k launched rays; repeated progressive looks need a sequential correction. (correct) Adaptive 2:1 leaves by the ADR §4 pilot protocol, with runtime, memory and pilot discovery still to be verified. Retire or replace the disagreement guard; Replicate-SURE is an unverified candidate that needs an N-decay law, a heteroscedastic tr(S_τ Σ̂) risk with off-diagonal terms, and qualification on discontinuities and the h/σ ≤ 0.25 envelope before selection. Progressive accumulation to a settled field. Caster-guided emission. Selection of h_min and R. Recalibration. Owns the worker watchdog correction transferred from WS5: zero units over 32 ms on settled refinement ([§5.3](#53-responsiveness-and-continuity-targets), [acceptance condition](../../qa/g4-stage-6b/ws5/README.md#watchdog-obligation-transferred-to-ws6-correct)). | Mandatory | Measure: WS0 (done). Correct: WS5 value curves and settle-time policy | L | Frontier statistics; strong implementer |
+| WS8 | **Accepted 4c policies in production.** Spectral-first composition with display projection; dispersive replay for glass casters; full state-gated suffix with a labelled terminal fallback; 4c receiver families; RGB kept as a labelled control. Spectral and dispersive worker units stay inside the §5.3 slice limits. | Mandatory | WS3; WS1 for dispersive casters | M–L | Strong implementer; frontier review |
+| WS7 | **Final qualification.** Live Stage and Preview on WebGPU; Grand Hall with mirror and lens witness; exhibition visual review; **graded-frame visual-convergence acceptance and G3 pixel-withholding gates** (reject severe speckle or highlight clipping on settled graded frames); U9, U11, D10, H5; every §5.3 target on the integrated tree, including zero hard-watchdog (32 ms) breaches and frame p95 ≤33.3 ms; H8 audit; I6 promotion; reconciled register; unresolved-limit record. | Mandatory | All | L | Strong implementer; independent auditor |
 
 ### 6.1 Sequencing
 
@@ -366,16 +394,56 @@ Wave 1  (no open decision)     WS0 ─┬─ WS3 ─┬─ WS2
 Wave 2  (adjudicated)          WS1 a–c, e; WS6-correct design
                                WS5 policy, slicing and selection ── WS4b, WS1d
                                WS1 (a, b first; then c, e; d after WS5) ── WS8 dispersive
-                               WS6-correct (uses WS5 value curves)
-Wave 3                         WS7
+                               WS6-correct (uses WS5 value curves) → WS8 production port and joint witnesses
+Wave 3                         WS7 on the integrated tree
 ```
 
+- **After WS6.** WS6 has landed. WS8 ports onto its kernel and qualifies the joint witnesses. The
+  [transport handoff](./g4-transport-handoff.md) holds the WS8 scope, the WS6 baseline, remaining
+  limitations and the WS7 audit. Later research candidates add no Stage 6b gates.
 - **Wave 1 produces the evidence the selections need.** It measures current spatial error,
   byte inventory, duplication and phase timings. It also removes waste that would otherwise
   distort the budget.
 - **Serialized files.** WS5 → WS4b → WS6-correct all edit `caustic-producer.ts`. WS3 → WS2 →
   WS8 share the publication and Stage files. WS1 owns the `diffuse/` estimators and caster
   admission.
+
+### 6.2 WS6 before WS8, and the transferred gates
+
+Owner decision, 2026-12-21. WS6 and WS8 each needed the other to pass the full-scene gates. WS6
+lands first, WS8 ports onto its production kernel, and WS8 then carries the joint evidence.
+
+| Transferred witness | Gates | Receiving owner |
+| --- | --- | --- |
+| `ws6.full-scene-g4-qualification` | 14 | WS8, PR #638 |
+| `ws6.matched-g4-on-qualification` | 15 | WS8, PR #638 |
+| `ws6.exhibition-artwork-qualification` | 17 | WS8, PR #638 |
+
+- **Unchanged.** The ids, every gate and every threshold are those WS6 owned. The gate ids are listed
+  in [`inventory.json`](../../../apps/editor/tests/e2e/g4-stage-6b/inventory.json).
+- **Prerequisites.** `ws6-correct` and `ws8-explicit-u` in `capabilities.json` must both be landed.
+  Until then all three witnesses report `outstanding`, which is neither a pass nor a failure.
+- **Evidence.** Acceptance-tier mounted WebGPU runs on the 16 GB floor M2, on the WS8 head, with the
+  full exhibition. The matched witness keeps its canonical journey history.
+- **Effect.** They block WS8 from being merge-ready. WS6 may merge before they run, and is **not
+  fully qualified** until they pass. WS7 keeps the final integrated qualification.
+- **Why the Artwork view moved.** The Artwork is matte, but light reaches it after bouncing off
+  the exhibition's dielectric walls and floor. That light needs explicit U, so before WS8 every
+  such pixel is refused, which is correct. WS6 added this witness on 2026-12-22 so that the view
+  stays required, and blocking, on the WS8 head.
+- **What WS6 proves alone.** `ws6.matte-receiver-qualification` applies the per-pixel gates to a
+  matte court: the exhibition's casters and matte Artwork without dielectric receivers. It
+  covers the adaptive retained-Q field and says nothing about light on glossy receivers. A matte
+  pass never offsets a glossy failure.
+- **One production path.** WS8 supplies spectral lanes, explicit-U transport, its covariance,
+  capacity, publication and relight through the WS6 kernel. No second kernel, and no WS8 event store
+  in WS6.
+- **One receiver rule.** Transport and display classify receivers with the accepted Stage 4a contract
+  (`responseFamilyCompatibilityIssues`). An ordinary dielectric reflectance selects explicit U; it
+  never drops the receiver's events.
+- **Partly metallic receivers** may use the diffuse family scaled by (1 − metalness). D1 reflectance
+  already contains that factor, so WS8 must show that it is applied exactly once, preserve Fresnel
+  and the energy balance, and cover matte, dielectric, intermediate and fully metallic cases.
 
 ## 7. Infrastructure, risks and alternatives
 
@@ -385,7 +453,7 @@ Wave 3                         WS7
 | --- | --- | --- |
 | Dependency-keyed product reuse (`DependencyProof` on product keys) | WS4, WS2, later D1 and G3 | Removes 4–8 s recomputes after camera rest and gain edits |
 | Worker-resident generation handles | WS3, WS2, WS8 | One owner of field bytes; no per-tile copies |
-| Cooperative sparse linear algebra on `runCooperativeBatches` | WS5, D1 | Meets the 16 ms unit target for G4 and D1 alike |
+| Cooperative sparse linear algebra on `runCooperativeBatches` | WS5, D1 | Meets the §5.3 worker slice limits for G4 and D1 alike |
 | Measured phase-timeline telemetry from the shared ledger | WS5, WS7, I2 | The §5.4 inventory; replaces modeled bytes |
 | Production Stage qualification runner | WS0, WS7, I4, F12, later L1 | One route from production bindings to evidence |
 
@@ -475,7 +543,7 @@ These are the starting choices. Evidence or adjudication may revise them.
 - h_min, the replicate split R × n, and caster-guided emission weights (WS6)
 - The rough-sheet disposition (adjudication A8)
 - Per-component invalidation (adjudication A12)
-- The slice parameters that meet the 16 ms unit (WS5) — **WS5 open (watchdog not met):** `3–8 ms` soft / `16 ms` watchdog via `MessageChannel` (`yieldCooperative`, in-worker p50 `0.0 ms` vs `setTimeout(0)` `5.0 ms`), cursor-sliced receivers/mesh/FV-graph/bandwidth/raw-read/PCG/RHS/D1 (`4.22 ms` mean over 13,776 WebGPU slices at `8732298b1`; `longestUnitLe16Ms` and `zeroWatchdogBreaches` false: 3 breaches, max `33.5 ms`; traced diagnostic: 20 breaches, 14 coarse `raw-field` units of 16.8–35.5 ms, 6 `forward-transport`, 7 of 20 overlapping worker GC; the earlier V8 GC attribution is withdrawn). Corrective owner and acceptance condition: [WS5 README §6](../../qa/g4-stage-6b/ws5/README.md); WS6-correct owns the 16 ms raw-field watchdog exception, with integrated verification in WS7
+- The slice parameters that meet the §5.3 worker limits (8 ms preferred, 16 ms soft, 32 ms hard) — **WS6-correct decided (2026-12-22):** the producer yields at 3 ms, soft watchdog 16 ms, hard watchdog 32 ms; [measured result](../../qa/g4-stage-6b/ws6-correct/README.md#browser-qualification-2026-12-22). Earlier WS5 record against the original 16 ms gate, not met: `3–8 ms` soft / `16 ms` watchdog via `MessageChannel` (`yieldCooperative`, in-worker p50 `0.0 ms` vs `setTimeout(0)` `5.0 ms`), cursor-sliced receivers/mesh/FV-graph/bandwidth/raw-read/PCG/RHS/D1 (`4.22 ms` mean over 13,776 WebGPU slices at `8732298b1`; `longestUnitLe16Ms` and `zeroWatchdogBreaches` false: 3 breaches, max `33.5 ms`; traced diagnostic: 20 breaches, 14 coarse `raw-field` units of 16.8–35.5 ms, 6 `forward-transport`, 7 of 20 overlapping worker GC; the earlier V8 GC attribution is withdrawn). Corrective owner and acceptance condition: [WS5 README §6](../../qa/g4-stage-6b/ws5/README.md#watchdog-obligation-transferred-to-ws6-correct); integrated verification in WS7
 - The margin m, the generalization factor, ageing intervals, cooldown and eviction half-life
   (WS5) — **WS5 provisional operating point:** `m = 0.25`, generalization `1.15`, ageing `500 ms` (floors `4.5`/`5.75`), navigation cooldown `150 ms`, upload cap `4 MiB`, eviction half-life `30,000 ms`
 - float32 retained RHS against the gates; top-K and the residual bucket (WS4b)
@@ -483,7 +551,7 @@ These are the starting choices. Evidence or adjudication may revise them.
 - Whether message-based cancellation needs a `SharedArrayBuffer` path (WS5) — **WS5 decided:** No (`message-channel-abort`; physical M2 WebGPU worker-reported request-to-exit cancel p95 = `15.4 ms ≤ 50 ms` over 30 trials; the earlier main-thread `5.4 ms` figure is withdrawn; no COOP/COEP required)
 - The advisor constants, which are starting values only
   ([list](./g4-stage-6b-adjudication.md#advisor-constants))
-- The runtime latency window behind the withholding trigger (WS5) — **WS5 wired:** `2,000 ms` window, `5` samples above `24 ms`
+- The runtime latency window behind the withholding trigger (WS5) — **WS5 wired:** `2,000 ms` window, `5` samples above `24 ms`. This runtime trigger is stricter than the 30 FPS floor (33.3 ms); WS7 decides whether to retune it from integrated measurements
 
 ### 8.5 Owner escalation
 

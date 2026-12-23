@@ -147,11 +147,23 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		// The selected reconstruction conserves the measured flux.
 		expect(floorFlux(outcome)).toBeCloseTo(variability.meanFlux, 6);
 		expect(outcome.report.reconstruction).toMatchObject({
-			selected: 'neumann-diffusion',
-			reason: 'neumann-identity-disagreement-within-bound',
-			bound: 0.08,
+			selected: 'ws6-neumann-1',
+			recipe: 'ws6-neumann-1',
+			steps: 4,
 		});
-		expect(outcome.report.reconstruction!.patchRelativeL1).toBeLessThanOrEqual(0.08);
+		const reconstruction = outcome.report.reconstruction!;
+		expect(reconstruction.operatorKey.length).toBeGreaterThan(0);
+		expect(reconstruction.bandwidthKey.length).toBeGreaterThan(0);
+		expect(reconstruction.minimumCumulativeRoots).toBe(8 * 512);
+		expect(reconstruction.laneCount).toBe(3);
+		expect(reconstruction.massDrift).toBeLessThanOrEqual(1e-8);
+		expect(reconstruction.maxRelativeResidualInf).toBeLessThanOrEqual(1e-8);
+		expect(reconstruction.patchRelativeL1).toBeUndefined();
+		// 8 × 512 is first light: published before any pilot or allocation.
+		expect(outcome.report.allocation).toBeNull();
+		expect(outcome.report.labels).toContain('ws6-first-light');
+		expect(outcome.report.labels).toContain('ws6-launch-guide');
+		expect(outcome.report.guideKey).toBeTruthy();
 		const memory = outcome.report.memory!;
 		expect(memory.denseQualificationMatrixBytes).toBe(0);
 		expect(memory.ledgerPeakLiveCpuBytes).toBeGreaterThan(0);
@@ -171,17 +183,23 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expectReleased(released);
 	}, 120_000);
 
-	it('falls back to identity where Neumann-vs-identity patch disagreement exceeds bound, conserving flux', async () => {
+	it('reconstructs with ws6-neumann-1 at low root budgets, conserving flux with bounded mass drift', async () => {
 		const fixture = await settled();
 		const { outcome, released } = await run(fixture, { ...SMALL, rootsPerReplicate: 512 });
 		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 		const reconstruction = outcome.report.reconstruction!;
-		expect(reconstruction.patchRelativeL1).toBeGreaterThan(0.08);
 		expect(reconstruction).toMatchObject({
-			selected: 'identity',
-			reason: 'neumann-identity-disagreement-exceeds-bound',
+			selected: 'ws6-neumann-1',
+			recipe: 'ws6-neumann-1',
+			reason: 'ws6-neumann-1',
+			steps: 4,
+			laneCount: 3,
+			minimumCumulativeRoots: 2 * 512,
 		});
-		expect(outcome.report.labels).toContain('reconstruction-identity-fallback');
+		expect(reconstruction.massDrift).toBeLessThanOrEqual(1e-8);
+		expect(reconstruction.maxRelativeResidualInf).toBeLessThanOrEqual(1e-8);
+		expect(outcome.report.labels).not.toContain('reconstruction-identity-fallback');
+		expect(outcome.candidate.field.effectiveMethodBySource.sun).toBe('ws6-neumann-1');
 		expect(floorFlux(outcome)).toBeCloseTo(outcome.report.variability!.meanFlux, 6);
 		expectReleased(released);
 	}, 60_000);

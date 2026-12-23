@@ -26,6 +26,9 @@ import type { CausticBudget } from '$lib/render/g4/caustic-producer';
 import type { CausticGenerationEvent } from '$lib/render/g4/resident-generation';
 import { createCausticPublicationBinding } from '$lib/render/g4/publication-binding';
 import type { OpticalCapacity } from '$lib/render/optics/capacity';
+import { createWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import { openWs6TerminalTargetsSteps } from '$lib/render/g4/ws6-terminal-checks';
+import { drainSteps } from '$lib/render/optics/cooperative';
 import { lambert } from '../diffuse/fixtures';
 
 const COS45 = Math.SQRT1_2;
@@ -83,9 +86,11 @@ export class SceneWorker {
 	}
 }
 
-function world(deterministicMaterials = false, diffuseWall = false) {
+function world(deterministicMaterials = false, diffuseWall = false, glossyFloor = false) {
 	const root = new Group();
-	const floorMaterial = lambert(0.5, DoubleSide);
+	const floorMaterial = glossyFloor
+		? new MeshStandardMaterial({ roughness: 1, side: DoubleSide })
+		: lambert(0.5, DoubleSide);
 	if (deterministicMaterials) {
 		(floorMaterial as unknown as { uuid: string }).uuid = 'floor-material-fixed';
 	}
@@ -149,17 +154,21 @@ export type WorkerHarnessOptions = {
 	readonly deterministicMaterials?: boolean;
 	/** Adds a diffuse wall behind the mirror/floor scene for nonzero patch return. */
 	readonly diffuseWall?: boolean;
+	/** Rough dielectric floor whose interface lobe can bounce sun roots into the mirror. */
+	readonly glossyFloor?: boolean;
 	/** Optional optical capacity shared with the publication binding. */
 	readonly capacity?: OpticalCapacity;
 	/** Explicit spectral policy override; production default is spectral-first. */
 	readonly spectral?: 'spectral-first' | 'rgb-control';
+	/** Test-only canonical production-plan exponent override after real allocation. */
+	readonly allocationPlanExponent?: number;
 };
 
 export function setup(
 	budget: Partial<CausticBudget> = SMALL_BUDGET,
 	options: WorkerHarnessOptions = {},
 ) {
-	const scene = world(options.deterministicMaterials === true, options.diffuseWall === true);
+	const scene = world(options.deterministicMaterials === true, options.diffuseWall === true, options.glossyFloor === true);
 	const workers: SceneWorker[] = [];
 	class StubWorker extends SceneWorker {
 		constructor() {
@@ -195,8 +204,65 @@ export function setup(
 	const unsettle = () => {
 		settled = null;
 	};
+	const controllerClient =
+		options.allocationPlanExponent === undefined
+			? queries
+			: {
+					...queries,
+					causticAllocate: async (job: Parameters<NonNullable<typeof queries.causticAllocate>>[0]) => {
+						const real = await queries.causticAllocate(job, 'ws6-integration');
+						if (!real?.ok) return real;
+						const exponent = options.allocationPlanExponent!;
+						const targetRoots = 32768 * 2 ** exponent;
+						const created = createWs6ProductionPlan({
+							sources: real.plan.sources.map((source) => ({
+								sourceId: source.sourceId,
+								targetRoots,
+								exponent,
+								sparse: source.sparse,
+								unresolvedFlags: source.unresolvedFlags,
+								planReasons: source.planReasons,
+							})),
+							replicateCount: real.plan.replicateCount,
+							unresolvedFlags: real.plan.unresolvedFlags,
+							planReasons: real.plan.planReasons,
+							...(real.plan.terminalTargets
+								? {
+										terminalTargets: drainSteps(
+											openWs6TerminalTargetsSteps(real.plan.terminalTargets),
+										),
+									}
+								: {}),
+							...(real.plan.partitionRefinement
+								? { partitionRefinement: real.plan.partitionRefinement }
+								: {}),
+						});
+						if (!created.ok) return real;
+						const bySource = new Map(
+							created.plan.sources.map((source) => [source.sourceId, source] as const),
+						);
+						return {
+							...real,
+							plan: created.plan,
+							allocation: {
+								...real.allocation,
+								planKey: created.plan.planKey,
+								budgetCapped: false,
+								sources: real.allocation.sources.map((source) => {
+									const planned = bySource.get(source.sourceId)!;
+									return {
+										...source,
+										allocatedRoots: planned.targetRoots,
+										actualRootsPerReplicate: planned.targetPerReplicate,
+										budgetCapped: false,
+									};
+								}),
+							},
+						};
+					},
+			  };
 	const controller = createCausticController({
-		client: queries,
+		client: controllerClient,
 		settled: () => settled,
 		...(options.studio ? { studio: options.studio } : {}),
 		...(options.spectral ? { spectral: options.spectral } : {}),

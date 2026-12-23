@@ -118,11 +118,41 @@ Bundle: [`simulated-pressure.json`](./simulated-pressure.json) (`allPassed: true
 
 **Genuine unresolved limits:**
 - **Policy lock deferred to post-WS1/WS6-correct (Path B):** `OPTICAL_FLOOR_POLICY.status` remains `provisional-pre-measurement`; full §5.4 64 MiB knee sweep requires WS1 dielectric qualification closeout and WS6-correct adaptive focus leaf subdivision.
-- **Watchdog breaches on 32,768-root settled refinement (tracked follow-up):** `longestUnitLe16Ms` and `zeroWatchdogBreaches` remain **false** (3–121 breaches per capture, max 33.5–101.6 ms). Per §3, most breaches are coarse `raw-field` slices (~17–25 ms) rather than GC; a minority overlap worker GC pauses. Splitting the `raw-field` read unit is deferred out of PR #631 and the gate is **not** declared passed.
-  - *Why not in this PR:* `resolveRawReceiverFieldFromReaderCooperative` has three unyielded segments: the leaf-ID set and sort before the read loop, any single `readRawMeasure` that exceeds the soft budget on its own (per-source replicate scans and covariance), and the synchronous `verifyRawReceiverFieldScaling` pass over every cell × source × channel. Chunking the first and last is mechanical. Which segment produces the 17–35 ms slices on M2 is not resolved by the current telemetry. Splitting a single measure read changes the estimator path that WS6-correct is replacing. Proving the gate also needs a new physical M2 capture. That is new work, not a WS5 correction.
-  - *Corrective owner:* **WS6-correct**, which reworks the receiver read path (adaptive 2:1 leaves, progressive accumulation to a settled field) and follows WS5 → WS4b in the serialized `caustic-producer.ts` order. **WS7** owns the final verification.
-  - *Acceptance condition:* add per-segment `SliceClock` units inside `raw-field` and keep a bit-identical raw-field parity test against the synchronous reader. Then, on the physical M2 WebGPU AB/BA harness at a clean commit, settled 32,768-root refinement must report `longestUnitLe16Ms: true` and `zeroWatchdogBreaches: true`. Any residual breach that overlaps a traced worker GC pause must be listed individually.
-  - *Ownership note:* WS6-correct owns the 16 ms raw-field watchdog correction and any scoped infrastructure acceptance exception request covering only this watchdog target, with integrated verification in WS7, until the acceptance condition is met. WS1 does not absorb or grant that exception.
+- **Worker watchdog:** open and transferred to WS6-correct (below).
 - **Dielectric casters & uniform Grand Hall cap:** Dielectric casters are admitted in WS1 production (PR #632) with strict mounted qualification still open (WS8 U-store/receiver families, 0.5 m receiver coarsening and WS1 lifecycle gates; see [`../ws1-evidence.md`](../ws1-evidence.md)); Grand Hall uniform `0.5 m` still exceeds the uniform `8,192`-leaf cap (`receiver-leaf-budget-exceeded`) pending WS6-correct adaptive focus leaves.
 - **Higher hardware tiers (Tier 2/3):** Remain **`unqualified`**; only the 16 GiB base Apple M2 floor tier (`Mac14,2`) is measured.
 - **Superseded WebGL2 obligations:** Dual-backend WebGL2 G4 qualification is superseded by the owner's WebGPU-exclusive G4 directive; historical WebGL2 records are preserved in the JSON bundles.
+
+### Watchdog obligation transferred to WS6-correct
+
+**Update (WS6-correct, 2026-12-22): met on the acceptance scene.** Result and limits:
+[WS6-correct browser qualification](../ws6-correct/README.md#browser-qualification-2026-12-22).
+WS7 repeats it on the merged tree. The WS5 record below is unchanged.
+
+**Owner decision (2026-12-22).** WS5 is accepted under a scoped exception that covers only its
+outstanding watchdog obligation. WS6-correct owns the implementation and WS7 the final integrated
+verification. The gate is **not** declared passed.
+
+The [responsiveness policy](../../../plans/t2-light-and-form/g4-stage-6b.md#53-responsiveness-and-continuity-targets)
+now sets 8 ms as the preferred worker slice, 16 ms as a soft diagnostic watchdog and 32 ms as the
+hard watchdog. The evidence above was captured against the original 16 ms gate and keeps that
+threshold and verdict.
+
+- **Original gate:** `longestUnitLe16Ms` and `zeroWatchdogBreaches` are **false** (3–121 breaches per
+  capture, longest unit 33.5–101.6 ms). Most breaches are coarse `raw-field` slices (§3).
+- **Against the new hard limit:** also **not met**. Every recorded capture has a unit over 32 ms; the
+  authoritative one reached 33.5 ms.
+- **Why it was not corrected in PR #631:** `resolveRawReceiverFieldFromReaderCooperative` has three unyielded segments: the leaf-ID set and sort before the read loop, any single `readRawMeasure` that exceeds the soft budget on its own (per-source replicate scans and covariance), and the synchronous `verifyRawReceiverFieldScaling` pass over every cell × source × channel. Chunking the first and last is mechanical. Which segment produces the 17–35 ms slices on M2 is not resolved by the current telemetry. Splitting a single measure read changes the estimator path that WS6-correct is replacing. Proving the gate also needs a new physical M2 capture. That is new work, not a WS5 correction.
+- **Acceptance condition (WS6-correct):**
+  - Label the `raw-field` segments separately in the slice telemetry, and keep a bit-identical parity
+    test against the synchronous reader. Split only what the hard limit needs.
+  - On the physical M2 WebGPU AB/BA harness at a clean commit, settled 32,768-root refinement reports
+    `longestUnitLe32Ms: true`. A breach that overlaps garbage collection still counts.
+  - Soft-watchdog breaches are reported by phase and do not block.
+  - The producer still yields at 3 ms. WS6-correct may raise it toward the preferred 8 ms if that
+    improves throughput and the cancellation gate holds.
+  - Cancellation p95 ≤50 ms, frame-time overhead ≤10%, frame p95 ≤33.3 ms and every correctness,
+    memory and lifecycle gate hold in the same capture.
+- **WS8:** the spectral and dispersive paths meet the same limits.
+- **WS7:** repeats the capture on the final merged tree. Both write to a new output path, so the WS5
+  bundles stay as recorded.

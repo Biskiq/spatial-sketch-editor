@@ -107,7 +107,8 @@ export function chartCuts(
 	const max = [0, 1, 2].map((i) => limit(Math.max, i) + TOLERANCE) as unknown as Vec3;
 	const cuts: ChartCut[] = [];
 	visit(min, max, (triangle) => {
-		if (triangle.coverage) return true;
+		// An exact sphere is admitted only clear of the tap plane (`SPHERE_CLEARANCE`).
+		if (triangle.coverage || triangle.sphere) return true;
 		const points = slice(chart, triangle);
 		if (points.length !== 2) return true;
 		const cut = clip([points[0]!, points[1]!], chart.rectangle);

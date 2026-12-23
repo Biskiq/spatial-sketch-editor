@@ -26,7 +26,9 @@
 	import type { NavigationGraph, RuntimeScene } from '@portfolio/project-model/scene';
 	import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 	import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
+	import { createArtworkScope } from '$lib/render/artwork/artwork-scope';
 	import {
+		EXHIBITION_ARTWORK,
 		EXHIBITION_POSES,
 		exhibitionEnvelope,
 		exhibitionEvaluation,
@@ -59,6 +61,16 @@
 	const scenePick = createScenePickSource();
 	const resolveTexture = () => null;
 
+	const artworkBytes = Uint8Array.from(atob(EXHIBITION_ARTWORK.base64), (char) => char.charCodeAt(0));
+	const artworkScope = () =>
+		createArtworkScope(async () => ({ bytes: artworkBytes, mime: EXHIBITION_ARTWORK.mime }));
+	const stageArtwork = artworkScope();
+	const previewArtwork = artworkScope();
+	// Decode once before the first mount, so the image never arrives as a second epoch.
+	const artworkReady = Promise.all(
+		[stageArtwork, previewArtwork].map((scope) => scope.acquire(EXHIBITION_ARTWORK.source).ready),
+	);
+
 	const boundsRect = $derived.by(() => {
 		const bounds: LayoutBounds3 | null = source?.geometry.bounds ?? null;
 		if (bounds === null) return null;
@@ -68,12 +80,14 @@
 	export async function load(options: LoadOptions = {}): Promise<unknown> {
 		try {
 			loadCount += 1;
+			await artworkReady;
 			const envelope = await exhibitionEnvelope({
 				...options,
 				revisionId: options.revisionId ?? `g4-stage-6b-mount-${loadCount}`,
 				compact:
 					options.compact ??
 					(options.variant === 'ws2' ||
+						options.variant === 'matteCourt' ||
 						options.variant === 'ws8U' ||
 						options.variant === 'ws8Dielectric'),
 			});
@@ -104,6 +118,7 @@
 			if (options.variant === 'ws2') pose = EXHIBITION_POSES.ws2;
 			else if (options.variant === 'ws8U') pose = EXHIBITION_POSES.ws8U;
 			else if (options.variant === 'ws8Dielectric') pose = EXHIBITION_POSES.ws8Dielectric;
+			else if (options.variant === 'matteCourt') pose = EXHIBITION_POSES.matteCourt;
 			evaluationGeneration += 1;
 			evaluation = exhibitionEvaluation(pose, PANE, evaluationGeneration);
 			lastError = null;
@@ -169,6 +184,7 @@
 				snapshotBounds={source.geometry.bounds}
 				contentBounds={boundsRect}
 				datumMeters={physicalGroundDatum(source.geometry)}
+				artworkScope={stageArtwork}
 			/>
 		{:else}
 			<p class="waiting">Stage idle</p>
@@ -182,6 +198,7 @@
 				geometry={source.geometry}
 				graph={source.graph}
 				{resolveTexture}
+				artworkScope={previewArtwork}
 				mode="preview"
 				startMode="free"
 				active={true}

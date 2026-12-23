@@ -276,9 +276,8 @@ describe('WS8 production spectral-first pipeline', () => {
 			},
 		};
 		console.log('WS8_SPECTRAL_MEASUREMENT ' + JSON.stringify(measurement));
-		expect(sp.report.memory!.storeMomentBytes).toBeGreaterThan(
-			rc.report.memory!.storeMomentBytes,
-		);
+		// Both layouts keep three lanes with their full covariance.
+		expect(sp.report.memory!.storeMomentBytes).toBe(rc.report.memory!.storeMomentBytes);
 		expect(sp.report.memory!.ledgerPeakLiveCpuBytes).toBeGreaterThan(0);
 		expect(rc.report.memory!.ledgerPeakLiveCpuBytes).toBeGreaterThan(0);
 		expect(Number.isFinite(spectral.elapsedMs)).toBe(true);

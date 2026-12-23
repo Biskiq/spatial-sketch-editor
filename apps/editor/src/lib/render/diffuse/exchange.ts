@@ -10,6 +10,7 @@
  */
 import { Vector3 } from 'three';
 import type { Vec3 } from '../atmosphere/types';
+import { drainSteps } from '../optics/cooperative';
 import { opacityAt } from '../optics/hit';
 import { queryOpticalScene } from '../optics/query';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
@@ -61,7 +62,12 @@ const meets = (a: Box, b: Box) =>
  * Reuse every occurrence whose mesh, transform, patch size and material sides are
  * unchanged, and every contact decision whose patch no changed box meets.
  */
-export function buildPatchSet(
+export function buildPatchSet(...input: Parameters<typeof patchSetSteps>) {
+	return drainSteps(patchSetSteps(...input));
+}
+
+/** The same assembly, pausing after every occurrence and every patch tested for contact. */
+export function* patchSetSteps(
 	scene: OpticalScene,
 	h: number,
 	previous: PatchSet | null,
@@ -80,6 +86,7 @@ export function buildPatchSet(
 			rebuilt++;
 		}
 		locals.set(path, { local: local! });
+		yield;
 	}
 	const { boxes } = changedBoxes(changes, previous, { occurrences: locals });
 	const solids: Solid[] = [];
@@ -87,7 +94,7 @@ export function buildPatchSet(
 	const occurrences = new Map<string, OccurrenceEntry>();
 	const contacts = new Map<string, ContactSplit>();
 	const patches: PatchGeometry[] = [];
-	const contact = { clipped: 0, removedArea: 0, uncertainArea: 0, adaptive: 0 };
+	const contact = { clipped: 0, removedArea: 0 };
 	for (const [path, occurrence] of sorted) {
 		const { local } = locals.get(path)!;
 		const reused = previous?.occurrences.get(path)?.local === local;
@@ -106,7 +113,7 @@ export function buildPatchSet(
 					? patch
 					: { ...patch, material: id(patch)! },
 			);
-		local.patches.forEach((patch, p) => {
+		for (const [p, patch] of local.patches.entries()) {
 			let split: ContactSplit | null = null;
 			if (reused && !boxes.some((box) => meets(box, patchBounds(patch))))
 				split = previous!.contacts.get(patch.key) ?? null;
@@ -116,22 +123,21 @@ export function buildPatchSet(
 					split = contactSplit(patch, touching);
 					contact.clipped++;
 				}
+				yield;
 			}
 			if (split) {
 				contact.removedArea += patch.area * (1 - split.exposed);
-				contact.uncertainArea += split.uncertainArea;
-				if (split.adaptive) contact.adaptive++;
 			}
 			if (!split) {
 				entry.global[p] = patches.length;
 				push(patch);
-				return;
+				continue;
 			}
 			contacts.set(patch.key, split);
 			entry.global[p] = -1;
 			entry.splits.set(p, { split, first: patches.length });
 			for (const part of split.patches) push(part);
-		});
+		}
 		occurrences.set(path, entry);
 	}
 	const index = new Map(patches.map((patch, i) => [patch.key, i]));

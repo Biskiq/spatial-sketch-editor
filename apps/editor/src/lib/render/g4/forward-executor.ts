@@ -7,6 +7,7 @@ import type { AllocationCeilings, AllocationPlan } from './allocation';
 import { freezeContract } from './contract';
 import {
 	DEFAULT_FORWARD_LIMITS,
+	primeForwardPlanSteps,
 	traceForwardRoot,
 	validateForwardProducerBinding,
 	validatedForwardTransportContextFor,
@@ -19,9 +20,15 @@ import { evaluateExclusiveLedger, type ExclusiveLedgerReport } from './incident-
 import {
 	getRegisteredStoreBasisLayout,
 	getRegisteredStoreMemoryCounts,
+	isRegisteredOrderedPrefixStore,
 	type RangeCommitResult,
 	type RawMeasureStore,
 } from './measure-store';
+import {
+	ORDERED_PREFIX_BLOCK_METADATA_BYTES,
+	ORDERED_PREFIX_BLOCK_SIZE,
+	ORDERED_PREFIX_REPLICATE_METADATA_BYTES,
+} from './ordered-prefix';
 import type { OwnershipLedger, OwnershipLedgerStatus } from './ownership';
 import type { AcceptedSnapshot } from './snapshot';
 
@@ -93,6 +100,53 @@ export function computeConservativeForwardRangeBytes(
 }
 
 /**
+ * Compact bound for the registered ordered-prefix store path. Both the
+ * per-prior-root 544-byte retained term and the per-prior-root 384-byte
+ * staging term are removed because the ordered store keeps only accumulated
+ * moments and O(1) per-block metadata, with no retained launch-key set or
+ * per-root history. Staging still includes the bounded prepared roots and
+ * touched-accumulator delta clone. Never use this unless
+ * `isRegisteredOrderedPrefixStore(store)` is true.
+ */
+export function computeConservativeOrderedPrefixRangeBytes(
+	input: ForwardRangeMemoryEstimateInput & { readonly priorOrderedBlocks?: number },
+): ConservativeRangeMemoryBounds {
+	const count = Math.max(0, Math.floor(input.count));
+	const maxBounces = Math.max(0, Math.floor(input.maxBounces));
+	const nodes = maxBounces + 1;
+	const d = Math.max(1, Math.floor(input.basisDimension));
+	const leaves = Math.max(1, Math.floor(input.leafCount));
+	const domains = Math.max(1, Math.floor(input.domainCount ?? 1));
+	const priorRepRoots = Math.max(0, Math.floor(input.priorReplicateRoots ?? 0));
+	const priorRepIntervals = Math.max(0, Math.floor(input.priorReplicateIntervals ?? 0));
+	const priorRepCount = Math.max(0, Math.floor(input.priorReplicateCount ?? 0));
+	const isNewRep = input.isNewReplicate ?? priorRepRoots === 0;
+
+	// Same prepared-root/history terms; the touched-accumulator delta clone omits
+	// the non-retained per-prior-root launch-key/digest term.
+	const momentAccumBytes = (d + (d * (d + 1)) / 2) * 8 + 160;
+	const perRootHistoryBytes = 384 + nodes * 704 + 4 * maxBounces * nodes;
+	const perRootClosedBytes = 640 + nodes * 448;
+	const perRootPreparedBytes =
+		perRootClosedBytes +
+		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
+		256;
+	const stagedRepCloneBytes = (leaves + domains) * momentAccumBytes + priorRepIntervals * 160 + 512;
+	const minStagingCpuBytes =
+		count * (perRootHistoryBytes + perRootClosedBytes + perRootPreparedBytes) + stagedRepCloneBytes;
+
+	const totalReplicates = Math.max(1, priorRepCount + (isNewRep ? 1 : 0));
+	const retainedReplicatesBytes = totalReplicates * ((leaves + domains) * momentAccumBytes + 512);
+	const priorBlocks = Math.max(0, Math.floor(input.priorOrderedBlocks ?? 0));
+	const newBlocks = Math.ceil(count / ORDERED_PREFIX_BLOCK_SIZE);
+	const retainedOrderedMetadataBytes =
+		(priorBlocks + newBlocks) * ORDERED_PREFIX_BLOCK_METADATA_BYTES +
+		totalReplicates * ORDERED_PREFIX_REPLICATE_METADATA_BYTES;
+	const minRetainedCpuBytes = retainedReplicatesBytes + retainedOrderedMetadataBytes + 1024;
+	return freezeContract({ minStagingCpuBytes, minRetainedCpuBytes });
+}
+
+/**
  * Compute conservative staging and retained CPU bounds from a registered
  * `RawMeasureStore` (deriving basis dimension directly from its registered
  * `BasisLayout`, never from caller-provided numbers).
@@ -116,7 +170,7 @@ export function computeForwardRangeMemoryBoundsForStore(input: {
 			'unregistered-measure-store: Cannot derive authoritative basis layout from an unregistered RawMeasureStore.',
 		);
 	}
-	return computeConservativeForwardRangeBytes({
+	const common = {
 		count: input.count,
 		maxBounces: input.transport.limits?.maxBounces ?? DEFAULT_FORWARD_LIMITS.maxBounces,
 		basisDimension: layout.dimension,
@@ -127,7 +181,13 @@ export function computeForwardRangeMemoryBoundsForStore(input: {
 		priorTotalStoreRoots: memCounts.priorTotalStoreRoots,
 		priorReplicateCount: memCounts.priorReplicateCount,
 		isNewReplicate: memCounts.isNewReplicate,
-	});
+	};
+	if (isRegisteredOrderedPrefixStore(input.store))
+		return computeConservativeOrderedPrefixRangeBytes({
+			...common,
+			priorOrderedBlocks: memCounts.priorOrderedBlocks,
+		});
+	return computeConservativeForwardRangeBytes(common);
 }
 
 export type ExecuteForwardRangeRequest = {
@@ -142,11 +202,8 @@ export type ExecuteForwardRangeRequest = {
 	readonly memory: ForwardRangeMemoryBudget;
 	/** Optional cancellation probe checked before each root; returns true to abort cleanly. */
 	readonly shouldCancel?: (completedInBatch: number) => boolean;
-	/**
-	 * Optional observer of each successfully traced closed root. WS8 uses it to
-	 * retain exact U-receiver incident deposits without changing store commits.
-	 */
-	readonly onClosedRoot?: (root: ForwardRootTraceResult) => void;
+	/** Optional observer of the traced roots, called only after they are committed. */
+	readonly onCommitted?: (roots: readonly ForwardRootTraceResult[]) => void;
 };
 
 export type ForwardRangeAggregateStats = {
@@ -211,6 +268,12 @@ function buildRangeAllocationPlan(
 		sharedHeadroomOwner: memory.sharedHeadroomOwner,
 		streaming: true,
 	};
+}
+
+/** Names the first root that ended unresolved, which is what a refused commit rejects. */
+function unresolvedNote(roots: readonly ForwardRootTraceResult[]): string {
+	const root = roots.find((entry) => entry.stats.unresolvedReason !== null);
+	return root ? ` First unresolved root: ${root.stats.unresolvedReason}.` : '';
 }
 
 function aggregateRoots(roots: readonly ForwardRootTraceResult[]): {
@@ -318,6 +381,44 @@ function aggregateRoots(roots: readonly ForwardRootTraceResult[]): {
 export function executeForwardRange(
 	request: ExecuteForwardRangeRequest,
 ): ExecuteForwardRangeResult {
+	const steps = forwardRangeSteps(request);
+	for (;;) {
+		const step = steps.next(true);
+		if (step.done) return step.value;
+	}
+}
+
+/** Roots traced between two cooperative checkpoints. */
+export const FORWARD_RANGE_MICRO_BATCH_ROOTS = 8;
+
+/**
+ * `executeForwardRange` with a pause point before and after the first root,
+ * every `FORWARD_RANGE_MICRO_BATCH_ROOTS` roots and before the commit. A checkpoint
+ * resolving false cancels the range; nothing is committed and the reservation
+ * is retired.
+ */
+export async function executeForwardRangeCooperative(
+	request: ExecuteForwardRangeRequest,
+	checkpoint: () => Promise<boolean>,
+): Promise<ExecuteForwardRangeResult> {
+	const steps = forwardRangeSteps(request);
+	let proceed = true;
+	try {
+		for (;;) {
+			const step = steps.next(proceed);
+			if (step.done) return step.value;
+			proceed = await checkpoint();
+		}
+	} finally {
+		// A throwing checkpoint still retires the open reservation.
+		steps.return(undefined as never);
+	}
+}
+
+/** One implementation for both drivers; each yield receives whether to proceed. */
+function* forwardRangeSteps(
+	request: ExecuteForwardRangeRequest,
+): Generator<void, ExecuteForwardRangeResult, boolean> {
 	const {
 		transport,
 		ownership,
@@ -352,6 +453,7 @@ export function executeForwardRange(
 			'producer-refused',
 			'unvalidated-forward-binding: Missing immutable validated producer generation for execution.',
 		);
+	for (const _ of primeForwardPlanSteps(binding)) if (!(yield)) break;
 	if (!getRegisteredStoreBasisLayout(store)) {
 		return refuse(
 			'producer-refused',
@@ -422,8 +524,25 @@ export function executeForwardRange(
 	let settled = false;
 	try {
 		const traced: ForwardRootTraceResult[] = [];
-		for (let i = 0; i < count; i += 1) {
-			if (request.shouldCancel?.(i)) {
+		// Ordered stores admit roots as they are traced, so the final commit only
+		// publishes prepared moments. A replayed range has no writer and is
+		// verified whole by `commitRange`.
+		const begun = isRegisteredOrderedPrefixStore(store)
+			? store.beginOrderedRange?.(reservation.handle)
+			: undefined;
+		const writer = begun?.ok ? begun.writer : null;
+		let appended = 0;
+		let appendFailure: Extract<RangeCommitResult, { ok: false }> | null = null;
+		for (let i = 0; i <= count; i += 1) {
+			// The first root of a session runs cold and can cost most of a slice alone.
+			const paused = i <= 1 || i === count || i % FORWARD_RANGE_MICRO_BATCH_ROOTS === 0;
+			if (paused && writer && !appendFailure && traced.length > appended) {
+				const append = writer.append(traced.slice(appended).map((r) => r.rawHistory));
+				if (append.ok) appended = traced.length;
+				else appendFailure = append;
+			}
+			const proceed = paused ? yield : true;
+			if (!proceed || (i < count && request.shouldCancel?.(i))) {
 				ownership.cancelReservation(reservation.handle);
 				settled = true;
 				const agg = aggregateRoots(traced);
@@ -435,9 +554,8 @@ export function executeForwardRange(
 					labels: agg.labels,
 				});
 			}
-			const tracedRoot = traceForwardRoot(transport, replicateId, firstOrdinal + i, binding);
-			traced.push(tracedRoot);
-			if (tracedRoot.closedRoot) request.onClosedRoot?.(tracedRoot);
+			if (i < count)
+				traced.push(traceForwardRoot(transport, replicateId, firstOrdinal + i, binding));
 		}
 
 		const agg = aggregateRoots(traced);
@@ -453,14 +571,20 @@ export function executeForwardRange(
 				labels: agg.labels,
 			});
 		}
-		const rawHistories = traced.map((r) => r.rawHistory);
-		const commit = store.commitRange(reservation.handle, rawHistories);
+		const commit: RangeCommitResult =
+			appendFailure ??
+			(writer
+				? writer.commit()
+				: store.commitRange(
+						reservation.handle,
+						traced.map((r) => r.rawHistory),
+					));
 		if (!commit.ok) {
 			ownership.releaseReservation(reservation.handle);
 			settled = true;
 			return freezeContract({
 				status: 'commit-refused',
-				reason: `${commit.reason}: ${commit.message}`,
+				reason: `${commit.reason}: ${commit.message}${unresolvedNote(traced)}`,
 				stats: agg.stats,
 				ownershipStatus: ownership.getStatus(),
 				labels: agg.labels,
@@ -468,6 +592,7 @@ export function executeForwardRange(
 		}
 
 		settled = true;
+		request.onCommitted?.(traced);
 		return freezeContract({
 			status: 'committed',
 			commit,

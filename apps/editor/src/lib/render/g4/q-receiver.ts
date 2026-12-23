@@ -9,6 +9,7 @@
  * opt-in. A missing local field/return is a labelled failure so the eye
  * estimator can take the explicit U fallback.
  */
+import { drainSteps } from '../optics/cooperative';
 import type { Vec3 } from '../atmosphere/types';
 import type { ReflectanceTable } from '../diffuse/types';
 import {
@@ -921,13 +922,42 @@ function buildBindingGroupIndex(
 	};
 }
 
-function buildBindingLookup(bindings: readonly V1PatchChartBinding[]): {
+type BindingLookup = {
 	readonly bindingGroupsByPathSide: ReadonlyMap<string, readonly BindingGroupIndex[]>;
 	readonly drawableIdByBinding: ReadonlyMap<V1PatchChartBinding, string | null>;
-} {
+};
+
+/** Lookups of finished geometry built ahead of the synchronous install that needs them. */
+const PREPARED_BINDINGS = new WeakMap<object, BindingLookup>();
+const PREPARED_CELLS = new WeakMap<object, Map<string, CellGroupIndex>>();
+/** Bindings or cells indexed between two pauses. */
+const LOOKUP_STEP_ITEMS = 64;
+
+/**
+ * Build the lookups of finished receiver geometry in small steps. Every provider over the same
+ * geometry then shares them.
+ */
+export function* prepareReceiverLookupSteps(
+	mesh: ReceiverMesh,
+	bindings: readonly V1PatchChartBinding[],
+): Generator<void, void, void> {
+	if (!PREPARED_BINDINGS.has(bindings))
+		PREPARED_BINDINGS.set(bindings, yield* bindingLookupSteps(bindings));
+	if (!PREPARED_CELLS.has(mesh)) PREPARED_CELLS.set(mesh, yield* cellLookupSteps(mesh));
+}
+
+function buildBindingLookup(bindings: readonly V1PatchChartBinding[]): BindingLookup {
+	return PREPARED_BINDINGS.get(bindings) ?? drainSteps(bindingLookupSteps(bindings));
+}
+
+function* bindingLookupSteps(
+	bindings: readonly V1PatchChartBinding[],
+): Generator<void, BindingLookup, void> {
 	const grouped = new Map<string, Map<string, V1PatchChartBinding[]>>();
 	const drawableIdByBinding = new Map<V1PatchChartBinding, string | null>();
+	let indexed = 0;
 	for (const binding of bindings) {
+		if (++indexed % LOOKUP_STEP_ITEMS === 0) yield;
 		const key = `${binding.path}\0${binding.side}`;
 		const sig = frameSignature(binding.frame);
 		let byFrame = grouped.get(key);
@@ -943,16 +973,27 @@ function buildBindingLookup(bindings: readonly V1PatchChartBinding[]): {
 	const bindingGroupsByPathSide = new Map<string, BindingGroupIndex[]>();
 	for (const [key, byFrame] of grouped) {
 		const groups: BindingGroupIndex[] = [];
-		for (const list of byFrame.values()) groups.push(buildBindingGroupIndex(list, list[0]!.frame));
+		for (const list of byFrame.values()) {
+			groups.push(buildBindingGroupIndex(list, list[0]!.frame));
+			yield;
+		}
 		bindingGroupsByPathSide.set(key, groups);
 	}
 	return { bindingGroupsByPathSide, drawableIdByBinding };
 }
 
 function buildCellLookup(mesh: ReceiverMesh | undefined): Map<string, CellGroupIndex> {
+	return (mesh && PREPARED_CELLS.get(mesh)) ?? drainSteps(cellLookupSteps(mesh));
+}
+
+function* cellLookupSteps(
+	mesh: ReceiverMesh | undefined,
+): Generator<void, Map<string, CellGroupIndex>, void> {
 	const grouped = new Map<string, ReceiverCell[]>();
 	if (Array.isArray(mesh?.cells)) {
+		let indexed = 0;
 		for (const cell of mesh.cells) {
+			if (++indexed % LOOKUP_STEP_ITEMS === 0) yield;
 			if (!cell.isLeaf) continue;
 			const key = cellGroupKey(
 				cell.chartKey,
@@ -967,7 +1008,10 @@ function buildCellLookup(mesh: ReceiverMesh | undefined): Map<string, CellGroupI
 		}
 	}
 	const cellsByKey = new Map<string, CellGroupIndex>();
-	for (const [key, cells] of grouped) cellsByKey.set(key, buildCellGroupIndex(cells));
+	for (const [key, cells] of grouped) {
+		cellsByKey.set(key, buildCellGroupIndex(cells));
+		yield;
+	}
 	return cellsByKey;
 }
 

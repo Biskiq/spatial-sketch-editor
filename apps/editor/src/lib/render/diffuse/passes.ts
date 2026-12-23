@@ -70,12 +70,10 @@ export type Phase =
 export type DiffuseWork = {
 	patches: number;
 	patchesRebuilt: number;
-	/** Contact cuts (contact.ts): patches clipped, area removed and left unresolved, m². */
+	/** Contact cuts (contact.ts): patches clipped, area removed, m². */
 	contact: {
 		clipped: number;
 		removedArea: number;
-		uncertainArea: number;
-		adaptive: number;
 	};
 	exchange: CastWork & {
 		recast: number;
@@ -187,7 +185,7 @@ export function newWork(): DiffuseWork {
 	return {
 		patches: 0,
 		patchesRebuilt: 0,
-		contact: { clipped: 0, removedArea: 0, uncertainArea: 0, adaptive: 0 },
+		contact: { clipped: 0, removedArea: 0 },
 		exchange: cast(),
 		shadow: cast(),
 		gather: cast(),
