@@ -154,6 +154,7 @@ function eyeSample(
 		mode: 'gated-hybrid',
 		radiance: total,
 		contributions: [],
+		bounce: null,
 		ownership: {
 			retainedQ,
 			explicitU,

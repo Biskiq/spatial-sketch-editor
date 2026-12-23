@@ -55,7 +55,7 @@ isolated coloured squares, fine speckle, and a stepped edge on the sun patch.
 It cost time: caustic stage 133 → 210 s, first light 5.05 → 5.8 s, and the longest worker step rose to
 44.3 ms, **over the 32 ms limit**.
 
-## 5. Wider smoothing for skylight only · picture pending
+## 5. Wider smoothing for skylight only · `5fe18cafe` · run `20261223T175148Z-807a09`
 
 The remaining squares are rare sky paths. Squared error against independent samples, relative to signal,
 over the four views (`bench/sm.test.ts`; sky, 8 samples per cell):
@@ -74,6 +74,40 @@ this one scene and is not yet checked on another.
 
 Provisional pictures also skip smoothing of the wavelength bands, which only a view through dispersive
 glass reads. Reconstruction in the first-light bench fell from 9.7 to 4.0 s.
+
+The picture lost most coloured patches on the left wall. Left over: a few single squares, fine speckle,
+and the stepped edge of the sun patch. 24 of 28 gates passed. The four others expect the retired sampler
+(4096 paths per replicate, the `sky-caster-guided` label, no word "allocation"); they fail the same way on
+main and were left as they are. The longest step, 91.9 ms, is unreliable: other work ran at the same time.
+
+Smoothing leaves about 82 % of the noise at 131,072 paths, not one third as WS6 assumed, so the noise
+target now describes the smoothed field (0.05) instead of the raw one.
+
+## 6. Light after the first broad bounce, averaged along a surface · picture pending
+
+The speckle comes from the viewing pass, not from the stored light. By path from the eye, nearly all of
+it follows a first matte bounce; paths that start with a reflection carry 5 % or less
+(`bench/eyec.test.ts`). That light is now averaged over neighbours on the same surface, within 20 % of the
+harmonic mean way to the surfaces around and at least 5 cm. Texture is divided out first. Weights never
+look at brightness. Direct light, sharp reflections and single-wavelength paths are untouched.
+
+Root squared error over signal, against two independent 96-sample references (`bench/eyef-3.test.ts`,
+100 pixels wide, 2048 paths per batch):
+
+| View | 16 raw | 16 averaged | 64 raw | 64 averaged | Squared bias |
+| --- | --- | --- | --- | --- | --- |
+| Gallery | .877 | .367 | .415 | .158 | .0019 ± .0015 |
+| Enfilade | 1.013 | .264 | .549 | .141 | .0045 ± .0034 |
+| West | 1.195 | .366 | .585 | .170 | −.0011 ± .0028 |
+| WS8 glossy view | 1.041 | .341 | .534 | .143 | −.0007 ± .0023 |
+
+Sixteen averaged samples beat 64 raw ones in every view. **Rejected:** 40 % with a 10 cm minimum is less
+noisy still, but its squared bias in the gallery is .0051 ± .0018.
+
+**Invalid measurement, kept on record** (`outputs/eyef-*.txt`, `outputs/eyeg-*.txt`): the first two
+comparisons scored only pixels where the two references summed to 100 or less. Ordinary walls exceed that,
+so the noise itself chose the pixels, which looked like a squared bias of .02 to .41. The mask now comes
+from a separate render.
 
 ## Tried and rejected
 

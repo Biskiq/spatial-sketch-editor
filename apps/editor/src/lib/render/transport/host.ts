@@ -15,6 +15,7 @@
  * buffers. A new install, a cancel, or a superseding job stops the run at the
  * next chunk; nothing published by a stopped run is ever reused.
  */
+import { createBounceFilter } from './bounce-filter';
 import type { OpticalScene } from '../optics/scene';
 import { queryOpticalScene } from '../optics/query';
 import type { Epoch, OpticalHit, SurfaceShading } from '../optics/types';
@@ -31,7 +32,7 @@ import {
 } from './path';
 import { hashKey, sampler } from './random';
 import { specularOwned } from './surface';
-import { traceEyePathSample } from '../g4/eye-transport';
+import { bouncedLight, traceEyePathSample } from '../g4/eye-transport';
 import { uReceiverEntryForLeaf } from '../g4/u-receiver';
 import { findUReceiverTableLeaf } from '../g4/u-receiver-table';
 import {
@@ -498,6 +499,7 @@ export function createTraceHost(
 				const g4Sum = g4Enabled ? new Float64Array(width * height * 9) : null;
 				const g4Flags = g4Enabled ? new Uint8Array(width * height) : null;
 				const g4Unqualified = g4Enabled ? new Uint8Array(width * height) : null;
+				const g4Bounce = g4Enabled ? createBounceFilter(width, height) : null;
 				const g4Labels = new Set<string>();
 				let g4MaxSampleAdditiveError = 0;
 				const G4_PROVISIONAL = 1;
@@ -576,6 +578,8 @@ export function createTraceHost(
 											: {}),
 									});
 								}
+								if (g4Bounce && eyeSample?.bounce)
+									g4Bounce.add(pixel, eyeSample.bounce, bouncedLight(eyeSample));
 								const composed = composeCausticSample({
 									ordinary: sample.radiance,
 									ordinaryQualified: sample.qualified,
@@ -622,6 +626,20 @@ export function createTraceHost(
 							validCount[pixel]! += 1;
 						}
 					done = target;
+					let bounceCorrection: Float64Array | null = null;
+					if (g4Bounce) {
+						const steps = g4Bounce.correctionSteps();
+						for (let step = steps.next(); ; step = steps.next()) {
+							if (step.done) {
+								bounceCorrection = step.value;
+								break;
+							}
+							if (performance.now() - chunkStarted < CHUNK_BUDGET_MS) continue;
+							await yieldTask();
+							if (stopped()) return stop(epoch, scene);
+							chunkStarted = performance.now();
+						}
+					}
 					const radiance = new Float32Array(width * height * 4);
 					let validOwned = 0;
 					let withheldPixels = 0;
@@ -687,16 +705,10 @@ export function createTraceHost(
 								g4Sum[base + 1]! / count,
 								g4Sum[base + 2]! / count,
 							];
-							let rq: Rgb = [
-								g4Sum[base + 3]! / count,
-								g4Sum[base + 4]! / count,
-								g4Sum[base + 5]! / count,
-							];
-							let eu: Rgb = [
-								g4Sum[base + 6]! / count,
-								g4Sum[base + 7]! / count,
-								g4Sum[base + 8]! / count,
-							];
+							const averaged = (c: number) =>
+								(g4Sum[base + 3 + c]! + (bounceCorrection?.[pixel * 6 + c] ?? 0)) / count;
+							let rq: Rgb = [averaged(0), averaged(1), averaged(2)];
+							let eu: Rgb = [averaged(3), averaged(4), averaged(5)];
 							// Each sample proved its own sum; averaging the total separately would only
 							// add rounding, which a mirrored sun lifts above the additive tolerance.
 							let cb: Rgb = [o[0] + rq[0] + eu[0], o[1] + rq[1] + eu[1], o[2] + rq[2] + eu[2]];
@@ -874,7 +886,8 @@ export function createTraceHost(
 							g4Channels.combined.byteLength +
 							(g4Sum?.byteLength ?? 0) +
 							(g4Flags?.byteLength ?? 0) +
-							(g4Unqualified?.byteLength ?? 0)
+							(g4Unqualified?.byteLength ?? 0) +
+							(g4Bounce?.bytes ?? 0)
 						: 0;
 					last = {
 						status: 'pass',

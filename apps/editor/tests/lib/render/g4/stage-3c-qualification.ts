@@ -988,6 +988,7 @@ export async function runStage3cQualification() {
 			mode: 'gated-hybrid',
 			radiance: total,
 			contributions: [],
+			bounce: null,
 			ownership: { retainedQ, explicitU, total, bySource: {}, byOrder: [] },
 			omissions: [],
 			termination: {

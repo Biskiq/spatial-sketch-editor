@@ -11,6 +11,7 @@
  */
 import {
 	beerTransmittance,
+	ggxAlpha,
 	isDispersive,
 	sampleDielectric,
 } from '@portfolio/project-model/materials';
@@ -23,6 +24,7 @@ import type { OpticalHit, QueryResult, SurfaceShading } from '../optics/types';
 import type { OpticalScene } from '../optics/scene';
 import { sampler as createSampler } from '../transport/random';
 import type { Sampler } from '../transport/random';
+import { BOUNCE_MIN_BREADTH, type BouncedLight, type EyeBounce } from '../transport/bounce-filter';
 import { LAMBDA_PDF, projection, sampleWavelength, upsample } from '../transport/spectrum';
 import { lobes, sampleSurface } from '../transport/surface';
 import { MAX_STACK } from '../transport/vertex';
@@ -207,6 +209,8 @@ export type EyePathSample = {
 			readonly rgb: Rgb;
 		}[];
 	};
+	/** The first matte bounce, when the path has one and carries no single wavelength there. */
+	readonly bounce: EyeBounce | null;
 	readonly omissions: readonly EyeOmission[];
 	readonly termination: EyeTermination;
 	readonly labels: readonly string[];
@@ -216,6 +220,19 @@ export type EyePathSample = {
 	readonly qualified: boolean;
 	readonly stats: EyeTraceStats;
 };
+
+/** The light of a path that reaches the eye through its first broad bounce. */
+export function bouncedLight({
+	bounce,
+	contributions,
+}: Pick<EyePathSample, 'bounce' | 'contributions'>): BouncedLight {
+	const [retainedQ, explicitU] = [zeroRgb(), zeroRgb()];
+	if (bounce)
+		for (const { tag } of contributions)
+			if (tag.eyeOrder > bounce.eyeOrder)
+				addRgb(tag.owner === 'retained-Q' ? retainedQ : explicitU, tag.rgb);
+	return { retainedQ, explicitU };
+}
 
 type PendingContribution = {
 	readonly eyeOrder: number;
@@ -457,6 +474,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 					mode: modeInfo.mode,
 					radiance: zeroRgb(),
 					contributions: [] as readonly EyeContribution[],
+					bounce: null,
 					ownership: {
 						retainedQ: zeroRgb(),
 						explicitU: zeroRgb(),
@@ -530,6 +548,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 				mode: modeInfo.mode,
 				radiance: zeroRgb(),
 				contributions: [],
+				bounce: null,
 				ownership: {
 					retainedQ: zeroRgb(),
 					explicitU: zeroRgb(),
@@ -563,6 +582,8 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 	const rouletteDepth = input.rouletteDepth ?? EYE_TRANSPORT_DEFAULT_ROULETTE_DEPTH;
 	const exchangePolicy: ExchangeSheetPolicy = input.exchangePolicy ?? 'stage3a-d1-reject-all';
 	const pathLettersEyeToLight: string[] = [];
+	let bounced = false;
+	let bounce: EyeBounce | null = null;
 	let termination: EyeTermination | null = null;
 	let activeReplay: DispersiveEyeSuffixReplay | null = null;
 	let replayConsumed = false;
@@ -824,6 +845,8 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			break;
 		}
 		const hit = result.hit;
+		if (bounce && pathLettersEyeToLight.length === bounce.eyeOrder + 1)
+			bounce.inverseReach ||= 1 / Math.max(1e-6, bounce.breadth * hit.distance);
 		applySegmentTransmittance(hit.distance);
 		if (!(state.beta[0] > 0 || state.beta[1] > 0 || state.beta[2] > 0)) {
 			termination = {
@@ -1117,7 +1140,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			const side = dot(wo, ng) > 0 ? ng : neg(ng);
 			const [tx, bx] = tangentFrame(ns);
 			const woL = toLocal(wo, tx, bx, ns);
-			const eyeOrder = pathLettersEyeToLight.length;
+			const eyeOrder: number = pathLettersEyeToLight.length;
 			const hasDiffuse = shading.rho.some((value) => value > 0);
 			const uInfo = hasDiffuse
 				? resolveUHitInfo(input, hit)
@@ -1292,6 +1315,21 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 			}
 			state.allowQ = walkStep.stateAfter.allowQ;
 			state.gap = walkStep.stateAfter.gap;
+			// How wide the directions fan out: a dull reflection is as smooth as its lobe is wide.
+			const breadth = chosenTerm === 'S' ? ggxAlpha(shading.roughness, 0).y : 1;
+			if (!bounced && breadth >= BOUNCE_MIN_BREADTH) {
+				if (band.lambda === null)
+					bounce = {
+						surface: `${hit.instancePath}|${hit.materialId}|${chosenTerm === 'S' ? 'S' : 'D'}`,
+						position: hit.position as Vec3,
+						normal: ns,
+						weight: rgbTuple(state.beta),
+						eyeOrder,
+						breadth,
+						inverseReach: 0,
+					};
+				bounced = true;
+			}
 			if (chosenTerm === 'S') {
 				pathLettersEyeToLight.push('S');
 				labels.add('specular-continuation');
@@ -1430,6 +1468,7 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 		mode: modeInfo.mode,
 		radiance,
 		contributions,
+		bounce,
 		ownership: {
 			retainedQ,
 			explicitU,
