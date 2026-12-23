@@ -4,7 +4,8 @@
  * A receiver whose response factors as `c(λ)·a(ω_in)·b(ω_out)/π` needs one signed moment per
  * lit cell and source: `M_k = Σ Φ c(λ) a(ω_in) w_k(λ) / (π A N)`. The eye then reads
  * `b(ω_out)·M` for any exit direction. Nothing is approximated, and the size does not grow with
- * the number of paths. A row also keeps incident power and the covariance of the mean.
+ * the number of paths. A row also keeps incident power. Every value of a row is linear in the
+ * light, so rows of one response may be reconstructed like any other field.
  *
  * Sheen does not factor. Its rows are single deposits: incident direction, power, and the
  * spectral sum of each response term. The angular terms are evaluated at the eye.
@@ -31,8 +32,8 @@ import {
 	wavelengthTables,
 } from './wavelength-lanes';
 
-/** Signed rgb moment, incident power, then the covariance of the mean (rr rg rb gg gb bb). */
-export const U_MOMENT_STRIDE = 10;
+/** Signed rgb moment, then incident power. */
+export const U_MOMENT_STRIDE = 4;
 /** Incident direction, power, then the rgb sums of the first and second response term. */
 export const U_DEPOSIT_STRIDE = 10;
 /** The signed rgb moment of each wavelength band. */

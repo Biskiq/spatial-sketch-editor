@@ -232,6 +232,13 @@ export function* verifyRawReceiverFieldScalingSteps(
 	});
 }
 
+export type ScalingCheckOptions = {
+	readonly relativeTolerance?: number;
+	readonly absoluteTolerance?: number;
+	/** Light the receivers gathered on a cell of `field`; the raw field holds only photons. */
+	readonly gatheredDensity?: (sourceId: string, row: number, channel: number) => number;
+};
+
 /**
  * Verify the reconstructed-field scaling invariant:
  * `totalFluxBase = Σ area · raw densityBase` (per-root mean, not scaled by N),
@@ -241,7 +248,7 @@ export function* verifyRawReceiverFieldScalingSteps(
 export function verifyReconstructedFieldScaling(
 	rawField: RawReceiverField,
 	field: ReconstructedReceiverField,
-	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
+	options: ScalingCheckOptions = {},
 ): ScalingCheck {
 	return drainSteps(verifyReconstructedFieldScalingSteps(rawField, field, options));
 }
@@ -250,7 +257,7 @@ export function verifyReconstructedFieldScaling(
 export function* verifyReconstructedFieldScalingSteps(
 	rawField: RawReceiverField,
 	field: ReconstructedReceiverField,
-	options: { readonly relativeTolerance?: number; readonly absoluteTolerance?: number } = {},
+	options: ScalingCheckOptions = {},
 ): Generator<void, ScalingCheck, void> {
 	const relTol = options.relativeTolerance ?? 1e-8;
 	const absTol = options.absoluteTolerance ?? 1e-10;
@@ -289,9 +296,12 @@ export function* verifyReconstructedFieldScalingSteps(
 			}
 			for (let channel = 0; channel < dimension; channel++) {
 				checkedChannels += 1;
+				const gathered =
+					rawCell.coveredAreaM2 * (options.gatheredDensity?.(sourceId, row, channel) ?? 0);
 				rawMean[channel] =
-					rawMean[channel]! + rawCell.coveredAreaM2 * rawEntry.densityBase[channel]!;
-				rawCumulative[channel] = rawCumulative[channel]! + rawEntry.fluxBase[channel]!;
+					rawMean[channel]! + rawCell.coveredAreaM2 * rawEntry.densityBase[channel]! + gathered;
+				rawCumulative[channel] =
+					rawCumulative[channel]! + rawEntry.fluxBase[channel]! + rawSource.roots * gathered;
 				reconstructedMean[channel] =
 					reconstructedMean[channel]! + rawCell.coveredAreaM2 * valueAt(row, channel)!;
 			}

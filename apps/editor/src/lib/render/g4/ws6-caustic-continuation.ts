@@ -145,6 +145,7 @@ import {
 } from './ws6-allocation';
 import {
 	buildProducerSnapshot,
+	ws6FieldOperatorSteps,
 	ws6ReconstructedFieldSteps,
 	causticSourceCandidates,
 	causticLanesFor,
@@ -190,6 +191,16 @@ import {
 	type ProductionUCollector,
 	type ProductionUStoreOutcome,
 } from './production-u-store';
+import { createUFieldSmootherSteps } from './u-field-smoother';
+import {
+	GATHER_BATCHES,
+	createGatheredLight,
+	gatheredLightBytes,
+	type GatheredField,
+	type GatheredLight,
+} from './gathered-light';
+import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
+import { hashString128 } from './measure-stage';
 import { relightUReceiverStore } from './u-receiver';
 
 /** Modeled heap bytes of one retained pilot observation with its root id and scores. */
@@ -289,6 +300,10 @@ type ProductionSessionResult =
 
 const yieldTask = yieldCooperative;
 /** Slice label for session work outside a named phase. */
+/** Samples each of the eight gather batches has taken on every cell when a run settles. */
+const GATHER_SAMPLES_PER_BATCH = 4;
+/** First light gathers one sample in each of these batches. */
+const GATHER_FIRST_LIGHT_BATCHES = 2;
 const SESSION_PHASE = 'session';
 
 function epochKeyOf(epoch: Epoch): string {
@@ -611,6 +626,9 @@ async function runProductionSession(
 	let retainedStatistics: readonly RetainedSourceMoment[] = [];
 	let uCollector: ProductionUCollector | null = null;
 	let uStoreOutcome: ProductionUStoreOutcome | null = null;
+	/** Flat rough sheets whose daylight the receivers gather, and that light. */
+	let gatherSheets: GatherSheets | null = null;
+	let gatheredLight: GatheredLight | null = null;
 	/** Charges the U rows to this session's lease as they grow. */
 	let reserveU: ((bytes: number) => boolean) | null = null;
 	/** Charge the store for this many lit entries; false when they do not fit. */
@@ -1372,12 +1390,23 @@ async function runProductionSession(
 				receiverAccountedBytes - receiverHolds.reduce((sum, hold) => sum + hold.bytes(), 0),
 			);
 		const leaves = activeMesh.cells.filter((cell) => cell.isLeaf);
+		if (!relightMode && spectralFirst && admitted.some(isGatheredSource)) {
+			const found = await runCooperativeSteps(gatherSheetsSteps(scene), sliceClock, halted);
+			if (!found) return failOpen(cancelled());
+			if (found.value.byPath.size > 0) gatherSheets = found.value;
+		}
+		const gatheredSources = gatherSheets ? admitted.filter(isGatheredSource) : [];
+		const gatheredSheetPaths = gatherSheets ? [...gatherSheets.byPath.keys()].sort() : [];
+		/** What the photons of a source leave to the receivers. */
+		const gatheredSheetsOf = (source: ForwardTransportContext['source']) =>
+			gatherSheets && isGatheredSource(source) ? { gatheredSheets: gatheredSheetPaths } : {};
 		if (timelineLease && sharedCapacity) {
 			const exactStoreBytes = relightMode
 				? 0
 				: kind === 'allocate'
 					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
-					: STATISTICS_CHUNK * momentEntryBytes(laneCount);
+					: STATISTICS_CHUNK * momentEntryBytes(laneCount) +
+						gatheredLightBytes(leaves.length, gatheredSources.length);
 			const exactCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * leaves.length * 8;
 			const exactFieldBytes =
 				relightMode || kind === 'allocate'
@@ -1471,7 +1500,7 @@ async function runProductionSession(
 			chargeUBuild = (peak) =>
 				!timelineLease ||
 				timelineLease.trueUp(
-					{ gpu: 0, cpu: exactForward + grownStatistics + peak },
+					{ gpu: 0, cpu: exactForward + exactCgScratch + grownStatistics + peak },
 					{ phaseTable: phaseTable(chargedU, grownStatistics, peak), bid: true },
 				);
 			// The field is solved beside the table, so ask for that room before keeping it.
@@ -1708,6 +1737,7 @@ async function runProductionSession(
 				...(launchGuide ? { launchGuide } : {}),
 				...(rectEmitters.length ? { rectEmitters } : {}),
 				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+				...gatheredSheetsOf(source),
 				coverageRevision: snapshot.coverage.revision,
 				expectedPartitionGeneration: support.mesh.partitionGeneration,
 				resolveSurfaceAddress: support.resolveSurfaceAddress,
@@ -1728,6 +1758,7 @@ async function runProductionSession(
 					...(launchGuide ? { launchGuide } : {}),
 					...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 					...(rectEmitters.length ? { rectEmitters } : {}),
+					...gatheredSheetsOf(source),
 					spectral: lanes.forward,
 					limits,
 				});
@@ -2256,6 +2287,24 @@ async function runProductionSession(
 						if (entry.class === 'U' && entry.qualified)
 							labels.add(`u-receiver-transport:${entry.transport}`);
 			}
+			if (gatherSheets) {
+				const collector = uCollector?.active ? uCollector : null;
+				gatheredLight = createGatheredLight({
+					ctx: {
+						scene,
+						...(rectEmitters.length ? { rectEmitters } : {}),
+						...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
+					},
+					mesh: activeMesh,
+					bindings: activePatchBindings,
+					leafPatchKeys: activeLeafPatchKeys,
+					sheets: gatherSheets,
+					sources: gatheredSources,
+					seed: Number.parseInt(hashString128(`g4-gather/v1:${designEpoch}`).slice(0, 8), 16),
+					...(collector ? { onSample: (deposit) => collector.collectGathered(deposit) } : {}),
+				});
+				labels.add('receiver-gathered-daylight');
+			}
 			storeOwned = store;
 			await pause();
 			if (halted()) return failOpen(cancelled());
@@ -2402,6 +2451,20 @@ async function runProductionSession(
 			return { status: 'ok' };
 		};
 
+		/** Bring every gathered source to `samples` samples per batch; false when stopped. */
+		let gatheredPerBatch = 0;
+		const gatherTo = async (batches: number, samples: number): Promise<boolean> => {
+			if (!gatheredLight || samples <= gatheredPerBatch) return true;
+			sliceClock.beginUnit('receiver-gather');
+			for (const sourceId of gatheredLight.sourceIds) {
+				const steps = gatheredLight.gatherSteps(sourceId, batches, samples - gatheredPerBatch);
+				if (!(await runCooperativeSteps(steps, sliceClock, halted))) return false;
+			}
+			gatheredPerBatch = samples;
+			sliceClock.beginUnit(SESSION_PHASE);
+			return true;
+		};
+
 		const executeStep = async (holdScratch: boolean): Promise<CausticOutcome> => {
 			let field: ReconstructedReceiverField;
 			let reconstruction: CausticReconstructionReport;
@@ -2457,12 +2520,43 @@ async function runProductionSession(
 				await pause();
 				if (halted()) return cancelled();
 			} else {
+				const committed = store!.getCommittedCounts();
+				const committedBySource: Record<string, number[]> = {};
+				for (const source of admitted) {
+					committedBySource[source.sourceId] = committed.bySourceReplicate
+						.filter((entry) => entry.sourceId === source.sourceId)
+						.sort((a, b) =>
+							a.replicateId < b.replicateId ? -1 : a.replicateId > b.replicateId ? 1 : 0,
+						)
+						.map((entry) => entry.roots);
+				}
+				const gathered = new Map<string, GatheredField>();
+				for (const sourceId of gatheredLight?.sourceIds ?? []) {
+					const light = gatheredLight!.read(sourceId);
+					if (light) gathered.set(sourceId, light);
+				}
+				sliceClock.beginUnit('ws6-reconstruction');
+				const operatorRun = await runCooperativeSteps(
+					ws6FieldOperatorSteps({ mesh: activeMesh, committedBySource, sourceIds }),
+					sliceClock,
+					halted,
+				);
+				sliceClock.beginUnit(SESSION_PHASE);
+				if (!operatorRun) return cancelled();
+				const pooled = operatorRun.value;
+				if (!pooled.ok) {
+					labels.add('failed-physical-law');
+					labels.add('ws6-reconstruction-failed');
+					return refuse('withheld', `ws6-reconstruction-${pooled.reason}`, pooled.message);
+				}
 				if (uCollector?.active) {
 					const last = !holdScratch;
-					const totalRootsBySource: Record<string, number> = {};
-					for (const entry of store!.getCommittedCounts().bySourceReplicate)
-						totalRootsBySource[entry.sourceId] =
-							(totalRootsBySource[entry.sourceId] ?? 0) + entry.roots;
+					const totalRootsBySource = Object.fromEntries(
+						Object.entries(committedBySource).map(([id, counts]) => [
+							id,
+							counts.reduce((sum, count) => sum + count, 0),
+						]),
+					);
 					sliceClock.beginUnit('u-receiver-table');
 					const refusedU = (): ProductionUStoreOutcome => ({
 						store: null,
@@ -2471,18 +2565,35 @@ async function runProductionSession(
 						events: 0,
 						bytes: 0,
 					});
-					if (chargeUBuild?.(uCollector.buildPeakBytes(last)) === false) {
-						uStoreOutcome = refusedU();
-						if (last) uCollector.abandon();
-					} else {
-						const builtU = await runCooperativeSteps(
-							uCollector.buildSteps({ totalRootsBySource, last }),
-							sliceClock,
-							halted,
-						);
-						if (!builtU) return cancelled();
-						uStoreOutcome = builtU.value;
-					}
+					const smoothing = await runCooperativeSteps(
+						createUFieldSmootherSteps({
+							mesh: activeMesh,
+							operator: pooled.operator,
+							minimumCumulativeRoots: pooled.minimumCumulativeRoots,
+							responseOf: uCollector.responseOf,
+						}),
+						sliceClock,
+						halted,
+					);
+					if (!smoothing) return cancelled();
+					if (!smoothing.value.ok)
+						return refuse('withheld', `u-reconstruction-${smoothing.value.reason}`);
+					const builtU = await runCooperativeSteps(
+						uCollector.buildSteps({
+							totalRootsBySource,
+							last,
+							gatheredSamples: Object.fromEntries(
+								[...gathered].map(([id, light]) => [id, light.samplesPerCell]),
+							),
+							smoother: smoothing.value.smoother,
+							...(chargeUBuild ? { charge: chargeUBuild } : {}),
+						}),
+						sliceClock,
+						halted,
+					);
+					if (!builtU) return cancelled();
+					uStoreOutcome = builtU.value;
+					if (last && !uStoreOutcome.store) uCollector.abandon();
 					sliceClock.beginUnit(SESSION_PHASE);
 					const keepU = () =>
 						chargeUTable?.(uCollector!.bytes, uStoreOutcome!.bytes, holdScratch) !== false;
@@ -2542,23 +2653,15 @@ async function runProductionSession(
 				sliceClock.beginUnit(SESSION_PHASE);
 				if (!raw.ok && raw.reason === 'cancelled') return cancelled();
 				if (!raw.ok) return refuse('withheld', `raw-${raw.reason}`);
-				const committed = live.getCommittedCounts();
-				const committedBySource: Record<string, number[]> = {};
-				for (const source of admitted) {
-					committedBySource[source.sourceId] = committed.bySourceReplicate
-						.filter((entry) => entry.sourceId === source.sourceId)
-						.sort((a, b) =>
-							a.replicateId < b.replicateId ? -1 : a.replicateId > b.replicateId ? 1 : 0,
-						)
-						.map((entry) => entry.roots);
-				}
 				sliceClock.beginUnit('ws6-reconstruction');
 				const solved = await runCooperativeSteps(
 					ws6ReconstructedFieldSteps({
 						mesh: activeMesh,
 						raw: raw.field,
 						committedBySource,
-						sourceIds: admitted.map((source) => source.sourceId),
+						sourceIds,
+						operator: pooled.operator,
+						gathered,
 					}),
 					sliceClock,
 					halted,
@@ -2618,6 +2721,12 @@ async function runProductionSession(
 								for (let j = 0; j < 3; j++)
 									covarianceSum[i]![j] = covarianceSum[i]![j]! + covariance.fullMatrix[i]![j]!;
 						}
+					}
+					const light = gathered.get(source.sourceId);
+					if (light) {
+						for (let c = 0; c < 3; c++) fluxVec[c]! += light.flux[c]!;
+						for (let i = 0; light.covariance && i < 3; i++)
+							for (let j = 0; j < 3; j++) covarianceSum[i]![j]! += light.covariance[i]![j]!;
 					}
 					retainedMoments.push({
 						sourceId: source.sourceId,
@@ -3190,6 +3299,14 @@ async function runProductionSession(
 								range.firstOrdinal + range.count;
 						}
 						stepDone += 1;
+						// Gathered light refines in step with the photons, up to its own fixed count.
+						if (!relightMode) {
+							const share = (stepInput.step + 1) / plan.milestones.length;
+							if (!(await gatherTo(GATHER_BATCHES, Math.ceil(GATHER_SAMPLES_PER_BATCH * share)))) {
+								release();
+								return cancelled();
+							}
+						}
 						phase('forward');
 						const outcome = await executeStep(!stepInput.finalSeal);
 						if (outcome.status !== 'published' || stepInput.finalSeal) {
@@ -3226,6 +3343,7 @@ async function runProductionSession(
 						return failOpen(traced.outcome as CausticContinuationRefusal);
 				}
 			}
+			if (!(await gatherTo(GATHER_FIRST_LIGHT_BATCHES, 1))) return failOpen(cancelled());
 			phase('forward');
 			if (halted()) return failOpen(cancelled());
 			await pause();

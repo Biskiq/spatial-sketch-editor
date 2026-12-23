@@ -76,6 +76,14 @@ export type ProductionUStoreOutcome = {
 	readonly bytes: number;
 };
 
+/** A reconstruction of one value per cell of the mesh; a constant stays constant. */
+export type UFieldSmoother = {
+	/** Cells in the order of `smooth`'s values. */
+	readonly cellIds: readonly string[];
+	/** Reconstructs densities in place; `false` when the solve failed. */
+	smooth(density: Float64Array, signed: boolean): Generator<void, boolean, void>;
+};
+
 type CollectedRoot = {
 	readonly closedRoot: {
 		readonly deposits: readonly BoundIncidentDeposit[];
@@ -84,17 +92,19 @@ type CollectedRoot = {
 
 export type ProductionUCollector = {
 	readonly active: boolean;
+	/** Which response a cell's moments hold; −1 for a cell that has none. */
+	responseOf(cellId: string): number;
 	/** Supported U receiver leaf count, including leaves with no deposits. */
 	readonly entryCount: number;
 	/** Diffuse leaves whose material has no accepted family. */
 	readonly withheldLeafCount: number;
 	/** Bytes held now. */
 	readonly bytes: number;
-	/** Most bytes held while `buildSteps` runs, the collected rows included. */
-	buildPeakBytes(last: boolean): number;
 	/** Give up for lack of memory: free every row and withhold U light from here on. */
 	abandon(): void;
 	collect(root: CollectedRoot): void;
+	/** One sample of light gathered at a receiver, as spectral irradiance on its cell. */
+	collectGathered(deposit: GatheredDeposit): void;
 	/**
 	 * Build the store of everything collected so far; pauses between rows. The `last` build
 	 * frees the rows as it reads them, and nothing can be collected after it.
@@ -102,12 +112,24 @@ export type ProductionUCollector = {
 	buildSteps(input: {
 		readonly totalRootsBySource: Readonly<Record<string, number>>;
 		readonly last?: boolean;
+		/** Samples gathered on every cell, for the sources that gather. */
+		readonly gatheredSamples?: Readonly<Record<string, number>>;
+		readonly smoother?: UFieldSmoother;
+		/** Told the most bytes the rows and the new table will hold together; may refuse. */
+		readonly charge?: (peakBytes: number) => boolean;
 	}): Generator<void, ProductionUStoreOutcome, void>;
 };
+
+export type GatheredDeposit = Pick<
+	BoundIncidentDeposit,
+	'leafId' | 'sourceId' | 'payload' | 'incomingDirection'
+> & { readonly shadingNormal: Vec3 };
 
 const FRAME_GENERATION = 'production-frame-v1' as const;
 const ROWS_PER_PAGE = 1024;
 const BUILD_STEP_ROWS = 512;
+/** Share of the brightest cell below which the far tail of a reconstruction is dropped. */
+const DARK = 1e-9;
 /** Map entry and bucket share of one leaf index. */
 const LEAF_INDEX_BYTES = 40;
 
@@ -314,7 +336,7 @@ export function* createProductionUCollectorSteps(
 		partitionGeneration: input.partitionGeneration,
 		fieldGeneration: `production-u-field:${hashString128(
 			encodeCanonicalTuple([
-				'g4-ws8-u-field/v3',
+				'g4-ws8-u-field/v4',
 				keepSpectrum,
 				input.snapshotKey,
 				input.partitionGeneration,
@@ -335,8 +357,6 @@ export function* createProductionUCollectorSteps(
 
 	const sourceIndex = new Map(input.sourceIds.map((id, index) => [id, index] as const));
 	const sourceCount = input.sourceIds.length;
-	// `leaf·sources + source` → row. Sparse: most cells of a room never see a caustic.
-	const rowOf = new Map<number, number>();
 	let bytes = active
 		? leaves.length * (LEAF_INDEX_BYTES + 8 + 2) + responses.length * WAVELENGTH_NODES * 24
 		: 0;
@@ -347,61 +367,39 @@ export function* createProductionUCollectorSteps(
 		return true;
 	};
 	if (active && input.reserve && !input.reserve(bytes)) withheld = 'u-store-capacity';
-	const moments = new RowPages(Float64Array, U_MOMENT_STRIDE, grow);
-	const deposits = new RowPages(Float64Array, U_DEPOSIT_STRIDE + 1, grow);
-	// Same rows as `moments`, and as `deposits`: first node, lanes, then the weights.
-	// Single precision, like the table they become: a cell sums a few thousand deposits at most.
-	const bands = new RowPages(Float32Array, U_BAND_STRIDE, grow);
-	const lanes = new RowPages(Float32Array, 2 + SPECTRAL_BUNDLE_LANES, grow);
+	/** Photons and gathered samples are averaged over different counts, so each keeps its rows. */
+	const rowSet = () => ({
+		// `leaf·sources + source` → row. Sparse: most cells of a room never see a caustic.
+		rowOf: new Map<number, number>(),
+		moments: new RowPages(Float64Array, U_MOMENT_STRIDE, grow),
+		deposits: new RowPages(Float64Array, U_DEPOSIT_STRIDE + 1, grow),
+		// Same rows as `moments`, and as `deposits`: first node, lanes, then the weights.
+		// Single precision, like the table they become: a cell sums a few thousand deposits at most.
+		bands: new RowPages(Float32Array, U_BAND_STRIDE, grow),
+		lanes: new RowPages(Float32Array, 2 + SPECTRAL_BUNDLE_LANES, grow),
+	});
+	type RowSet = ReturnType<typeof rowSet>;
+	const traced = rowSet();
+	const gathered = rowSet();
+	const sets = [traced, gathered] as const;
 	let closed = false;
 	let events = 0;
 
-	/** This root's sums, one row per leaf it reached: a root is one sample, however often it lands. */
-	const rootKeys: number[] = [];
-	const rootValues: number[] = [];
-	const rootBands: number[] = [];
-
-	const flushRoot = (): void => {
-		for (let i = 0; i < rootKeys.length; i++) {
-			const key = rootKeys[i]!;
-			let row = rowOf.get(key);
-			if (row === undefined) {
-				if (rowOf.size % ROWS_PER_PAGE === 0 && !grow(ROWS_PER_PAGE * LEAF_INDEX_BYTES))
-					withheld = 'u-store-capacity';
-				row = withheld ? -1 : moments.add();
-				if (row < 0 || (keepSpectrum && bands.add() < 0)) {
-					withheld ??= 'u-store-capacity';
-					break;
-				}
-				rowOf.set(key, row);
-			}
-			const page = moments.page(row);
-			const at = moments.offset(row);
-			const r = rootValues[i * 4]!;
-			const g = rootValues[i * 4 + 1]!;
-			const b = rootValues[i * 4 + 2]!;
-			page[at]! += r;
-			page[at + 1]! += g;
-			page[at + 2]! += b;
-			page[at + 3]! += rootValues[i * 4 + 3]!;
-			page[at + 4]! += r * r;
-			page[at + 5]! += r * g;
-			page[at + 6]! += r * b;
-			page[at + 7]! += g * g;
-			page[at + 8]! += g * b;
-			page[at + 9]! += b * b;
-			if (!keepSpectrum) continue;
-			const split = bands.page(row);
-			const to = bands.offset(row);
-			for (let k = 0; k < U_BAND_STRIDE; k++) split[to + k]! += rootBands[i * U_BAND_STRIDE + k]!;
-		}
-		rootKeys.length = 0;
-		rootValues.length = 0;
-		rootBands.length = 0;
+	/** The moment row of `key`, made on first use, or −1 when memory was refused. */
+	const momentRow = ({ rowOf, moments, bands }: RowSet, key: number): number => {
+		const known = rowOf.get(key);
+		if (known !== undefined) return known;
+		const row =
+			rowOf.size % ROWS_PER_PAGE === 0 && !grow(ROWS_PER_PAGE * LEAF_INDEX_BYTES)
+				? -1
+				: moments.add();
+		if (row < 0 || (keepSpectrum && bands.add() < 0)) return -1;
+		rowOf.set(key, row);
+		return row;
 	};
 
 	/** Power of a deposit, or a reason why this light cannot be stored. */
-	const powerOf = (deposit: BoundIncidentDeposit): number | string => {
+	const powerOf = (deposit: Pick<BoundIncidentDeposit, 'payload'>): number | string => {
 		const { payload } = deposit;
 		if (input.spectralMode === 'spectral-first')
 			return payload.kind === 'spectral-bundle'
@@ -413,10 +411,10 @@ export function* createProductionUCollectorSteps(
 	};
 
 	const termSum = (
-		{ payload }: BoundIncidentDeposit,
+		{ payload }: Pick<BoundIncidentDeposit, 'payload'>,
 		factors: Float64Array,
 		scale: number,
-		out: number[],
+		out: number[] | Float64Array,
 		to: number,
 	): void => {
 		if (payload.kind === 'spectral-bundle') {
@@ -431,131 +429,122 @@ export function* createProductionUCollectorSteps(
 			for (let c = 0; c < 3; c++) out[to + c]! += payload.linearRgb[c]! * factors[c]! * scale;
 	};
 
+	/** Bands of one deposit. Summed here first: single precision then rounds once, not per lane. */
+	const bandScratch = new Float64Array(U_BAND_STRIDE);
 	const bandSum = (
-		{ payload }: BoundIncidentDeposit,
+		{ payload }: Pick<BoundIncidentDeposit, 'payload'>,
 		factors: Float64Array,
 		scale: number,
+		out: Float32Array,
 		to: number,
 	): void => {
 		if (payload.kind !== 'spectral-bundle') return;
 		const stride = spectralBundleStride(payload);
+		bandScratch.fill(0);
 		for (let j = 0, node = payload.firstNode; j < payload.weights.length; j++, node += stride) {
 			const weight = payload.weights[j]! * scale;
-			const at = to + NODE_BAND[node]! * 3;
-			for (let c = 0; c < 3; c++) rootBands[at + c]! += weight * factors[node * 3 + c]!;
+			const at = NODE_BAND[node]! * 3;
+			for (let c = 0; c < 3; c++) bandScratch[at + c]! += weight * factors[node * 3 + c]!;
 		}
+		for (let k = 0; k < U_BAND_STRIDE; k++)
+			if (bandScratch[k] !== 0) out[to + k]! += bandScratch[k]!;
 	};
 
 	const collect = (root: CollectedRoot): void => {
 		if (closed) throw new Error('The U collector is closed after its last build.');
 		if (!active || withheld) return;
-		collectRoot(root);
+		for (const deposit of root.closedRoot?.deposits ?? []) {
+			add(traced, deposit, deposit.address.shadingNormal);
+			if (!withheld) continue;
+			dropRows();
+			return;
+		}
+	};
+
+	const collectGathered = (deposit: GatheredDeposit): void => {
+		if (closed) throw new Error('The U collector is closed after its last build.');
+		if (!active || withheld) return;
+		add(gathered, deposit, deposit.shadingNormal);
 		if (withheld) dropRows();
 	};
 
 	/** Partial light is never published, so nothing collected is worth its bytes. */
 	const dropRows = (): void => {
-		rowOf.clear();
-		moments.clear();
-		deposits.clear();
-		bands.clear();
-		lanes.clear();
+		for (const set of sets)
+			for (const rows of [set.rowOf, set.moments, set.deposits, set.bands, set.lanes]) rows.clear();
 		bytes = 0;
 	};
 
-	const collectRoot = ({ closedRoot }: CollectedRoot): void => {
-		if (!closedRoot) return;
-		for (const deposit of closedRoot.deposits) {
-			const leaf = leafIndex.get(deposit.leafId);
-			if (leaf === undefined) continue;
-			const source = sourceIndex.get(deposit.sourceId);
-			if (source === undefined) {
-				withheld = 'u-store-source-unknown';
-				return;
-			}
-			const power = powerOf(deposit);
-			if (typeof power === 'string') {
-				withheld = power;
-				return;
-			}
-			const ns: Vec3 = [
-				deposit.address.shadingNormal[0],
-				deposit.address.shadingNormal[1],
-				deposit.address.shadingNormal[2],
-			];
-			const [tx, bx] = tangentFrame(ns);
-			const local = toLocal(deposit.incomingDirection, tx, bx, ns);
-			const norm = Math.hypot(local[0], local[1], local[2]);
-			// Bent normals can put an arrival below the shading horizon, where the response is zero.
-			if (!(local[2] > 1e-12 * norm) || !(power > 0)) continue;
-			const wi: Dir = [local[0] / norm, local[1] / norm, local[2] / norm];
-			const key = leaf * sourceCount + source;
-			const response = responses[leafResponse[leaf]!]!;
-			events += 1;
-			if (response.separable) {
-				let slot = rootKeys.indexOf(key);
-				if (slot < 0) {
-					slot = rootKeys.length;
-					rootKeys.push(key);
-					rootValues.push(0, 0, 0, 0);
-					if (keepSpectrum) for (let k = 0; k < U_BAND_STRIDE; k++) rootBands.push(0);
-				}
-				// The Lambert term holds its own 1/π.
-				const into =
-					response.descriptor.family === 'lambert-uncoupled'
-						? 1
-						: response.kernel.material.incidentFactor(wi) / Math.PI;
-				termSum(deposit, response.terms[0]!, into, rootValues, slot * 4);
-				if (keepSpectrum) bandSum(deposit, response.terms[0]!, into, slot * U_BAND_STRIDE);
-				rootValues[slot * 4 + 3]! += power;
-				continue;
-			}
-			const { payload } = deposit;
-			if (
-				keepSpectrum &&
-				payload.kind === 'spectral-bundle' &&
-				payload.laneCount !== SPECTRAL_BUNDLE_LANES
-			) {
-				withheld = 'u-store-lane-count';
-				return;
-			}
-			const row = deposits.add();
-			if (row < 0 || (keepSpectrum && lanes.add() < 0)) {
+	const add = (
+		set: RowSet,
+		deposit: Omit<GatheredDeposit, 'shadingNormal'>,
+		normal: readonly number[],
+	): void => {
+		const leaf = leafIndex.get(deposit.leafId);
+		if (leaf === undefined) return;
+		const source = sourceIndex.get(deposit.sourceId);
+		if (source === undefined) {
+			withheld = 'u-store-source-unknown';
+			return;
+		}
+		const power = powerOf(deposit);
+		if (typeof power === 'string') {
+			withheld = power;
+			return;
+		}
+		const ns: Vec3 = [normal[0]!, normal[1]!, normal[2]!];
+		const [tx, bx] = tangentFrame(ns);
+		const local = toLocal(deposit.incomingDirection, tx, bx, ns);
+		const norm = Math.hypot(local[0], local[1], local[2]);
+		// Bent normals can put an arrival below the shading horizon, where the response is zero.
+		if (!(local[2] > 1e-12 * norm) || !(power > 0)) return;
+		const wi: Dir = [local[0] / norm, local[1] / norm, local[2] / norm];
+		const key = leaf * sourceCount + source;
+		const response = responses[leafResponse[leaf]!]!;
+		events += 1;
+		if (response.separable) {
+			const row = momentRow(set, key);
+			if (row < 0) {
 				withheld = 'u-store-capacity';
 				return;
 			}
-			const sums = [0, 0, 0, 0, 0, 0];
-			for (let t = 0; t < response.terms.length; t++)
-				termSum(deposit, response.terms[t]!, 1, sums, t * 3);
-			deposits.page(row).set([key, ...wi, power, ...sums], deposits.offset(row));
-			if (keepSpectrum && payload.kind === 'spectral-bundle')
-				lanes
-					.page(row)
-					.set([payload.firstNode, payload.weights.length, ...payload.weights], lanes.offset(row));
+			// The Lambert term holds its own 1/π.
+			const into =
+				response.descriptor.family === 'lambert-uncoupled'
+					? 1
+					: response.kernel.material.incidentFactor(wi) / Math.PI;
+			const { moments, bands } = set;
+			const page = moments.page(row);
+			const at = moments.offset(row);
+			termSum(deposit, response.terms[0]!, into, page, at);
+			page[at + 3]! += power;
+			if (keepSpectrum)
+				bandSum(deposit, response.terms[0]!, into, bands.page(row), bands.offset(row));
+			return;
 		}
-		flushRoot();
-	};
-
-	/** Bytes of the table's rows, by the pages they are read from. */
-	const tableParts = () => ({
-		moments: rowOf.size * (U_MOMENT_STRIDE * 8 + 4),
-		bands: keepSpectrum ? rowOf.size * U_BAND_STRIDE * 4 : 0,
-		// The sort order, then the rows; keys and starts are at most one a row.
-		deposits: deposits.rows * (8 + 8 + U_DEPOSIT_STRIDE * 8),
-		lanes: keepSpectrum ? deposits.rows * (3 + SPECTRAL_BUNDLE_LANES * 4) : 0,
-	});
-
-	const buildPeakBytes = (last: boolean): number => {
-		if (!active || withheld) return bytes;
-		const table = tableParts();
-		const sheen = table.deposits + table.lanes;
-		if (!last) return bytes + table.moments + table.bands + sheen;
-		const afterMoments = bytes - moments.bytes + table.moments + table.bands;
-		return Math.max(
-			bytes + table.moments,
-			afterMoments,
-			afterMoments - bands.bytes - rowOf.size * LEAF_INDEX_BYTES + sheen,
-		);
+		const { payload } = deposit;
+		if (
+			keepSpectrum &&
+			payload.kind === 'spectral-bundle' &&
+			payload.laneCount !== SPECTRAL_BUNDLE_LANES
+		) {
+			withheld = 'u-store-lane-count';
+			return;
+		}
+		const { deposits, lanes } = set;
+		const row = deposits.add();
+		if (row < 0 || (keepSpectrum && lanes.add() < 0)) {
+			withheld = 'u-store-capacity';
+			return;
+		}
+		const sums = [0, 0, 0, 0, 0, 0];
+		for (let t = 0; t < response.terms.length; t++)
+			termSum(deposit, response.terms[t]!, 1, sums, t * 3);
+		deposits.page(row).set([key, ...wi, power, ...sums], deposits.offset(row));
+		if (keepSpectrum && payload.kind === 'spectral-bundle')
+			lanes
+				.page(row)
+				.set([payload.firstNode, payload.weights.length, ...payload.weights], lanes.offset(row));
 	};
 
 	/** Free pages that the last build has read. */
@@ -567,10 +556,14 @@ export function* createProductionUCollectorSteps(
 	function* buildSteps({
 		totalRootsBySource,
 		last = false,
-	}: {
-		readonly totalRootsBySource: Readonly<Record<string, number>>;
-		readonly last?: boolean;
-	}): Generator<void, ProductionUStoreOutcome, void> {
+		gatheredSamples = {},
+		smoother,
+		charge,
+	}: Parameters<ProductionUCollector['buildSteps']>[0]): Generator<
+		void,
+		ProductionUStoreOutcome,
+		void
+	> {
 		closed ||= last;
 		if (!active)
 			return {
@@ -584,51 +577,147 @@ export function* createProductionUCollectorSteps(
 		const roots = input.sourceIds.map((id) => totalRootsBySource[id] ?? 0);
 		if (!roots.every((count) => Number.isInteger(count) && count > 1))
 			return withheldOutcome('u-store-source-roots-unavailable', leaves.length, events);
-
-		const momentKeys = Uint32Array.from(rowOf.keys()).sort();
+		const samples = input.sourceIds.map((id) => gatheredSamples[id] ?? 0);
+		/** Turns the sum of a row into the mean light of its cell. */
+		const scaleOf = (set: RowSet, key: number): number =>
+			set === traced
+				? 1 / (areas[Math.floor(key / sourceCount)]! * roots[key % sourceCount]!)
+				: 1 / samples[key % sourceCount]!;
+		if ([...gathered.rowOf.keys()].some((key) => !(samples[key % sourceCount]! > 0)))
+			return withheldOutcome('u-store-gathered-samples-unavailable', leaves.length, events);
 		yield;
-		const values = new Float64Array(momentKeys.length * U_MOMENT_STRIDE);
-		for (let i = 0; i < momentKeys.length; i++) {
-			if (i % BUILD_STEP_ROWS === 0) yield;
-			const key = momentKeys[i]!;
-			const n = roots[key % sourceCount]!;
-			const area = areas[Math.floor(key / sourceCount)]!;
-			const row = rowOf.get(key)!;
-			const page = moments.page(row);
-			const at = moments.offset(row);
-			const to = i * U_MOMENT_STRIDE;
-			const scale = 1 / (area * n);
-			for (let c = 0; c < 4; c++) values[to + c] = page[at + c]! * scale;
-			// Covariance of the mean over all roots, the ones that miss this cell included.
-			const spread = 1 / (area * area * n * (n - 1));
-			let slot = 4;
-			for (let c = 0; c < 3; c++)
-				for (let d = c; d < 3; d++, slot++)
-					values[to + slot] = (page[at + slot]! - (page[at + c]! * page[at + d]!) / n) * spread;
-		}
-		if (last) free(moments);
-		const split = new Float32Array(keepSpectrum ? momentKeys.length * U_BAND_STRIDE : 0);
-		if (keepSpectrum)
-			for (let i = 0; i < momentKeys.length; i++) {
-				if (i % BUILD_STEP_ROWS === 0) yield;
-				const key = momentKeys[i]!;
-				const scale = 1 / (areas[Math.floor(key / sourceCount)]! * roots[key % sourceCount]!);
-				const row = rowOf.get(key)!;
-				const from = bands.page(row);
-				const start = bands.offset(row);
-				for (let k = 0; k < U_BAND_STRIDE; k++)
-					split[i * U_BAND_STRIDE + k] = from[start + k]! * scale;
-			}
-		if (last) {
-			free(bands);
-			bytes -= Math.ceil(rowOf.size / ROWS_PER_PAGE) * ROWS_PER_PAGE * LEAF_INDEX_BYTES;
-			rowOf.clear();
-		}
 
-		const order: number[] = [];
-		const keyOfRow = (row: number) => deposits.page(row)[deposits.offset(row)]!;
-		for (let row = 0; row < deposits.rows; row++) order.push(row);
-		order.sort((a, b) => keyOfRow(a) - keyOfRow(b) || a - b);
+		// Raw rows by source, with the cell each belongs to in the reconstruction's order.
+		const cellCount = smoother ? smoother.cellIds.length : leaves.length;
+		const cellOfLeaf = new Uint32Array(leaves.length);
+		const leafOfCell = new Int32Array(cellCount).fill(-1);
+		for (let cell = 0; cell < cellCount; cell++) {
+			if (cell % LEAF_STEP === 0) yield;
+			const leaf = smoother ? leafIndex.get(smoother.cellIds[cell]!) : cell;
+			if (leaf === undefined) continue;
+			cellOfLeaf[leaf] = cell;
+			leafOfCell[cell] = leaf;
+		}
+		const rawRows: { set: RowSet; row: number; cell: number; scale: number }[][] =
+			input.sourceIds.map(() => []);
+		let seen = 0;
+		for (const set of sets)
+			for (const [key, row] of set.rowOf) {
+				if (++seen % LEAF_STEP === 0) yield;
+				rawRows[key % sourceCount]!.push({
+					set,
+					row,
+					cell: cellOfLeaf[Math.floor(key / sourceCount)]!,
+					scale: scaleOf(set, key),
+				});
+			}
+		const density = new Float64Array(cellCount);
+		/** Reconstruct one value of every row of a source into `density`. */
+		function* solve(
+			source: number,
+			pages: (set: RowSet) => RowPages<Float64Array> | RowPages<Float32Array>,
+			component: number,
+			signed: boolean,
+		): Generator<void, boolean, void> {
+			yield;
+			density.fill(0);
+			for (const { set, row, cell, scale } of rawRows[source]!) {
+				const from = pages(set);
+				density[cell]! += from.page(row)[from.offset(row) + component]! * scale;
+			}
+			return smoother ? yield* smoother.smooth(density, signed) : true;
+		}
+		const failed = () => withheldOutcome('u-store-reconstruction-failed', leaves.length, events);
+
+		// Power decides which cells have a row. It is never negative and bounds the other values.
+		const lit: { cells: Uint32Array; power: Float64Array }[] = [];
+		for (let source = 0; source < sourceCount; source++) {
+			if (!(yield* solve(source, (set) => set.moments, 3, false))) return failed();
+			let peak = 0;
+			for (const value of density) peak = Math.max(peak, value);
+			const cells: number[] = [];
+			for (let cell = 0; cell < cellCount; cell++)
+				if (leafOfCell[cell]! >= 0 && density[cell]! > DARK * peak) cells.push(cell);
+			lit.push({
+				cells: Uint32Array.from(cells),
+				power: Float64Array.from(cells, (cell) => density[cell]!),
+			});
+		}
+		yield;
+		const momentKeys = new Uint32Array(lit.reduce((sum, { cells }) => sum + cells.length, 0));
+		let filled = 0;
+		for (const [source, { cells }] of lit.entries())
+			for (const cell of cells) momentKeys[filled++] = leafOfCell[cell]! * sourceCount + source;
+		momentKeys.sort();
+		yield;
+		const rowOfKey = new Map<number, number>();
+		for (let i = 0; i < momentKeys.length; i++) {
+			if (i % LEAF_STEP === 0) yield;
+			rowOfKey.set(momentKeys[i]!, i);
+		}
+		const targets = lit.map(({ cells }, source) =>
+			Uint32Array.from(cells, (cell) => rowOfKey.get(leafOfCell[cell]! * sourceCount + source)!),
+		);
+		rowOfKey.clear();
+		yield;
+
+		const depositRows = sets.reduce((sum, set) => sum + set.deposits.rows, 0);
+		const table = {
+			moments: momentKeys.length * (U_MOMENT_STRIDE * 8 + 4),
+			bands: keepSpectrum ? momentKeys.length * U_BAND_STRIDE * 4 : 0,
+			// The sort order, then the rows; keys and starts are at most one a row.
+			deposits: depositRows * (8 + 8 + U_DEPOSIT_STRIDE * 8),
+			lanes: keepSpectrum ? depositRows * (3 + SPECTRAL_BUNDLE_LANES * 4) : 0,
+		};
+		const momentPages = sets.reduce((sum, set) => sum + set.moments.bytes, 0);
+		const bandPages = sets.reduce((sum, set) => sum + set.bands.bytes, 0);
+		const sheen = table.deposits + table.lanes;
+		// The last build frees the pages of the moments, then of the bands, as it reads them.
+		const buildPeak = last
+			? Math.max(
+					bytes + table.moments,
+					bytes - momentPages + table.moments + table.bands,
+					bytes - momentPages - bandPages + table.moments + table.bands + sheen,
+				)
+			: bytes + table.moments + table.bands + sheen;
+		if (charge && !charge(buildPeak))
+			return withheldOutcome('u-store-capacity', leaves.length, events);
+
+		const values = new Float64Array(momentKeys.length * U_MOMENT_STRIDE);
+		for (let source = 0; source < sourceCount; source++) {
+			const { cells, power } = lit[source]!;
+			const rows = targets[source]!;
+			for (let i = 0; i < rows.length; i++) values[rows[i]! * U_MOMENT_STRIDE + 3] = power[i]!;
+			for (let c = 0; c < 3 && cells.length > 0; c++) {
+				if (!(yield* solve(source, (set) => set.moments, c, true))) return failed();
+				for (let i = 0; i < rows.length; i++)
+					values[rows[i]! * U_MOMENT_STRIDE + c] = density[cells[i]!]!;
+			}
+		}
+		if (last) for (const set of sets) free(set.moments);
+		const split = new Float32Array(keepSpectrum ? momentKeys.length * U_BAND_STRIDE : 0);
+		for (let source = 0; keepSpectrum && source < sourceCount; source++) {
+			const { cells } = lit[source]!;
+			const rows = targets[source]!;
+			for (let k = 0; k < U_BAND_STRIDE && cells.length > 0; k++) {
+				if (!(yield* solve(source, (set) => set.bands, k, true))) return failed();
+				for (let i = 0; i < rows.length; i++)
+					split[rows[i]! * U_BAND_STRIDE + k] = density[cells[i]!]!;
+			}
+		}
+		if (last)
+			for (const { bands, rowOf } of sets) {
+				free(bands);
+				bytes -= Math.ceil(rowOf.size / ROWS_PER_PAGE) * ROWS_PER_PAGE * LEAF_INDEX_BYTES;
+				rowOf.clear();
+			}
+
+		// A deposit is one direction, so a cell's deposits are listed and never averaged.
+		const order: { set: RowSet; row: number; key: number }[] = [];
+		for (const set of sets)
+			for (let row = 0; row < set.deposits.rows; row++)
+				order.push({ set, row, key: set.deposits.page(row)[set.deposits.offset(row)]! });
+		order.sort((a, b) => a.key - b.key);
 		yield;
 		const depositKeys: number[] = [];
 		const depositStarts: number[] = [];
@@ -639,29 +728,30 @@ export function* createProductionUCollectorSteps(
 		const laneWeights = new Float32Array(laneRows * SPECTRAL_BUNDLE_LANES);
 		for (let i = 0; i < order.length; i++) {
 			if (i % BUILD_STEP_ROWS === 0) yield;
-			const page = deposits.page(order[i]!);
-			const at = deposits.offset(order[i]!);
-			const key = page[at]!;
+			const { set, row, key } = order[i]!;
+			const page = set.deposits.page(row);
+			const at = set.deposits.offset(row);
 			if (depositKeys[depositKeys.length - 1] !== key) {
 				depositKeys.push(key);
 				depositStarts.push(i);
 			}
-			const scale = 1 / (areas[Math.floor(key / sourceCount)]! * roots[key % sourceCount]!);
+			const scale = scaleOf(set, key);
 			for (let c = 0; c < U_DEPOSIT_STRIDE; c++)
 				depositValues[i * U_DEPOSIT_STRIDE + c] = page[at + 1 + c]! * (c < 3 ? 1 : scale);
 			if (!keepSpectrum) continue;
-			const from = lanes.page(order[i]!);
-			const start = lanes.offset(order[i]!);
+			const from = set.lanes.page(row);
+			const start = set.lanes.offset(row);
 			laneNodes[i] = from[start]!;
 			laneSizes[i] = from[start + 1]!;
 			for (let j = 0; j < SPECTRAL_BUNDLE_LANES; j++)
 				laneWeights[i * SPECTRAL_BUNDLE_LANES + j] = from[start + 2 + j]! * scale;
 		}
 		depositStarts.push(order.length);
-		if (last) {
-			free(deposits);
-			free(lanes);
-		}
+		if (last)
+			for (const set of sets) {
+				free(set.deposits);
+				free(set.lanes);
+			}
 		yield;
 		try {
 			const store = createUReceiverStore({
@@ -711,17 +801,23 @@ export function* createProductionUCollectorSteps(
 
 	return {
 		active,
+		responseOf(cellId) {
+			const leaf = leafIndex.get(cellId);
+			return leaf !== undefined && responses[leafResponse[leaf]!]!.separable
+				? leafResponse[leaf]!
+				: -1;
+		},
 		entryCount: leaves.length,
 		withheldLeafCount,
 		get bytes() {
 			return bytes;
 		},
-		buildPeakBytes,
 		abandon() {
 			withheld ??= 'u-store-capacity';
 			dropRows();
 		},
 		collect,
+		collectGathered,
 		buildSteps,
 	};
 }

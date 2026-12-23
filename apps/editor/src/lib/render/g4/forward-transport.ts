@@ -661,6 +661,7 @@ export function traceForwardRoot(
 		currentNode: rootNode,
 		stack: initialStack,
 		flags: EMPTY_PREFIX_FLAGS,
+		gathering: execCtx.gatheredSheets?.length ? 'clear' : 'off',
 		throughput,
 		scalarPower,
 		origin: emission.origin,

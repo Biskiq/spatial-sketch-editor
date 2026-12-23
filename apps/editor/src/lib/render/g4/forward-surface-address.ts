@@ -97,6 +97,11 @@ export type ForwardTransportContext = {
 	readonly expectedPartitionGeneration?: string;
 	readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
 	readonly spectral: ForwardSpectralConfig;
+	/**
+	 * Flat rough sheets whose single-scattered light the receivers gather (`receiver-gather.ts`).
+	 * This source's photons do not deposit on that path; they carry on past it.
+	 */
+	readonly gatheredSheets?: readonly string[];
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly proposalId?: string;
 	/** Optional registered WS6 launch guide; its key enters the proposal identity. */
@@ -322,6 +327,7 @@ export function deriveForwardProducerRecipe(input: {
 	readonly resolveSurfaceAddress?: ForwardSurfaceResolver;
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly launchGuide?: LaunchGuide;
+	readonly gatheredSheets?: readonly string[];
 	readonly limits?: Partial<ForwardTransportLimits>;
 }): ForwardProducerRecipe {
 	if (input.launchGuide !== undefined) {
@@ -368,6 +374,9 @@ export function deriveForwardProducerRecipe(input: {
 		physicalSourceDescriptor(input.source),
 		transportInputsDescriptor(input),
 		resolverDescriptor,
+		...(input.gatheredSheets?.length
+			? [['receiver-gathered/v1', [...input.gatheredSheets].sort(compareCodeUnits)]]
+			: []),
 	]);
 	const proposalKey = encodeCanonicalTuple([
 		'g4-forward-proposal/v1',
@@ -563,6 +572,8 @@ export type ForwardWalkState = {
 	currentNode: MutableWalkNode;
 	stack: readonly ForwardMediumEntry[];
 	flags: typeof EMPTY_PREFIX_FLAGS;
+	/** `clear` until the first scattering, `gathered` while a gathered sheet is the only one. */
+	gathering: 'off' | 'clear' | 'gathered';
 	throughput: Rgb;
 	/** Independent scalar power (mean conditional integrand of the lanes in spectral mode, or explicit power in rgb-control). */
 	scalarPower: number | null;

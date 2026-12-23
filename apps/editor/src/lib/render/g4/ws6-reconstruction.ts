@@ -1650,6 +1650,8 @@ export type Ws6MeshOperatorInput = {
 	readonly topologyRevision?: string;
 	readonly metricRevision?: string;
 	readonly barrierRevision?: string;
+	/** Further groups that light must not be spread across. */
+	readonly barrierOf?: (cellId: string) => string | number;
 	readonly laneOrdering?: readonly string[];
 	readonly arithmeticVersion?: string;
 };
@@ -1702,6 +1704,7 @@ export function* ws6NeumannOperatorFromMeshSteps(
 				`WS6 mesh face ${link.cellA}|${link.cellB} references an unknown or non-leaf cell.`,
 			);
 		if (cellA.barrierGroup !== cellB.barrierGroup) continue;
+		if (input.barrierOf && input.barrierOf(link.cellA) !== input.barrierOf(link.cellB)) continue;
 		for (const fragment of link.fragments) {
 			const lengthM = fragment.lengthM;
 			if (!(Number.isFinite(lengthM) && lengthM > 0))

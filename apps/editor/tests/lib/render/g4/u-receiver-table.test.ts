@@ -113,10 +113,12 @@ function build(input: CollectorInput, roots: readonly Root[], last = false) {
 	for (const closedRoot of roots)
 		collector.collect({ closedRoot } as unknown as Parameters<typeof collector.collect>[0]);
 	const collected = collector.bytes;
-	const steps = collector.buildSteps({ totalRootsBySource: ROOTS, last });
+	let peak = 0;
+	const charge = (bytes: number) => ((peak = bytes), true);
+	const steps = collector.buildSteps({ totalRootsBySource: ROOTS, last, charge });
 	let step = steps.next();
 	while (!step.done) step = steps.next();
-	return { collector, collected, outcome: step.value };
+	return { collector, collected, peak, outcome: step.value };
 }
 
 /** One explicit event per wavelength: the reference the table must match. */
@@ -253,38 +255,6 @@ describe('WS8 compact U table', () => {
 		expect(outcome.store!.table!.momentKeys).toHaveLength(1);
 	});
 
-	it('measures the covariance of the mean over roots, not over landings', () => {
-		const { roots, input } = scene(PLAIN, 'front');
-		const table = build(input, roots).outcome.store!.table!;
-		const n = ROOTS.key;
-		// Per-root contribution to the first moment, from the explicit events of that root alone.
-		const response = table.responses[0]!;
-		const wo: Dir = [0, 0, 1];
-		const total = evaluateExactResponse(
-			response,
-			events(roots.slice(0, n), PLAIN, 'front'),
-			wo,
-		).rgb;
-		const exit = total[0]! / table.moments[0]!;
-		const samples = roots
-			.slice(0, n)
-			.map((root) =>
-				evaluateExactResponse(response, events([root], PLAIN, 'front'), wo).rgb.map(
-					(value) => (value * n) / exit,
-				),
-			);
-		const mean = [0, 1, 2].map((c) => samples.reduce((sum, s) => sum + s[c]!, 0) / n);
-		let slot = 4;
-		for (let c = 0; c < 3; c++)
-			for (let d = c; d < 3; d++, slot++) {
-				const covariance =
-					samples.reduce((sum, s) => sum + (s[c]! - mean[c]!) * (s[d]! - mean[d]!), 0) /
-					(n * (n - 1));
-				expect(table.moments[slot]! / covariance).toBeCloseTo(1, 9);
-			}
-		expect(table.moments.length).toBe(table.momentKeys.length * U_MOMENT_STRIDE);
-	});
-
 	it('relights by source gain without tracing, and names the new light', () => {
 		for (const shading of [PLAIN, CHARLIE_SHADING as unknown as SurfaceShading]) {
 			const { roots, input } = scene(shading, 'front');
@@ -340,7 +310,7 @@ describe('WS8 compact U table', () => {
 			expect(kept.collector.bytes).toBe(kept.collected);
 			expect(freed.collector.bytes).toBeLessThan(freed.collected / 5);
 			// Sheen rows are the last to go, so only separable rows lower the peak.
-			const saved = kept.collector.buildPeakBytes(false) - kept.collector.buildPeakBytes(true);
+			const saved = kept.peak - freed.peak;
 			if (shading === PLAIN) expect(saved).toBeGreaterThan(0);
 			else expect(saved).toBe(0);
 			expect(() =>

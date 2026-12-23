@@ -383,7 +383,9 @@ export function handleOpaqueWalkHit(
 		return false;
 	}
 
-	const canDeposit = prefixAllowsIncidentDeposit(ws.flags) && hit.receives;
+	const gathered = ws.gathering === 'gathered';
+	const canDeposit = prefixAllowsIncidentDeposit(ws.flags) && !gathered;
+	ws.gathering = 'off';
 	let depositedHere = false;
 
 	if (canDeposit) {
@@ -434,7 +436,11 @@ export function handleOpaqueWalkHit(
 		terminateNoDepositWalk(
 			ws,
 			'absorbed',
-			canDeposit ? 'intentionally-excluded-receiver' : 'ordinary-direct-diffuse',
+			canDeposit
+				? 'intentionally-excluded-receiver'
+				: gathered
+					? 'gathered-at-receiver'
+					: 'ordinary-direct-diffuse',
 		);
 	}
 	return false;
@@ -489,6 +495,12 @@ export function handleNonOpaqueWalkHit(
 			terminateNoDepositWalk(ws, 'absorbed', 'shadow-disabled-rough-sheet');
 			return false;
 		}
+		if (ws.gathering !== 'off' && (rough || res.outcome === 'reflect'))
+			ws.gathering =
+				rough && ws.gathering === 'clear' && ws.ctx.gatheredSheets!.includes(hit.instancePath)
+					? 'gathered'
+					: 'off';
+		else if (ws.gathering === 'gathered') ws.gathering = 'off';
 		if (res.fallbackConstant) ws.labels.add('sheet-constant-fallback');
 		scaleThroughputAndPower(ws, res.weight, luminance(res.weight));
 		ws.absorbedPower += pBefore * sheetAlb.absorbed;
@@ -507,6 +519,7 @@ export function handleNonOpaqueWalkHit(
 	}
 
 	if (face.kind === 'dielectric') {
+		ws.gathering = 'off';
 		const pBefore = curWalkPower(ws);
 		// WS1c per-caster admission: an occurrence whose solid V1 refused has no
 		// G4 medium (overlap, containment, non-qualified surface). It is not an

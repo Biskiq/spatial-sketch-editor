@@ -62,6 +62,7 @@ import type { ReceiverMesh } from './receiver-coverage';
 import type { ReconstructedReceiverField } from './receiver-reconstruction';
 import { packedCells, packedRadii, sparseRows, type PackedSource } from './packed-field';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
+import type { GatheredField } from './gathered-light';
 import { createSamplingPlan, type SamplingPlan, type SpectralSamplingSpec } from './sampling-plan';
 import { createAcceptedSnapshot, type AcceptedSnapshot } from './snapshot';
 import { G4_SPECTRAL_VERSION, G4_UNITS_VERSION } from './contract';
@@ -1106,6 +1107,10 @@ export type Ws6FieldInput = {
 	readonly raw: import('./receiver-reconstruction').RawReceiverField;
 	readonly committedBySource: Readonly<Record<string, readonly number[]>>;
 	readonly sourceIds: readonly string[];
+	/** The operator of `ws6FieldOperatorSteps`, when the caller already built it. */
+	readonly operator?: Ws6NeumannOperator;
+	/** Light that receivers gathered, by source, as density per cell in the operator's order. */
+	readonly gathered?: ReadonlyMap<string, Pick<GatheredField, 'density'>>;
 };
 
 export type Ws6FieldResult =
@@ -1120,6 +1125,38 @@ export type Ws6FieldResult =
 			readonly message: string;
 			readonly label: string;
 	  };
+
+/** The one operator that every light field of a mesh is reconstructed with. */
+export function* ws6FieldOperatorSteps(
+	input: Pick<Ws6FieldInput, 'mesh' | 'committedBySource' | 'sourceIds'>,
+): Generator<
+	void,
+	| {
+			readonly ok: true;
+			readonly operator: Ws6NeumannOperator;
+			readonly minimumCumulativeRoots: number;
+	  }
+	| { readonly ok: false; readonly reason: string; readonly message: string },
+	void
+> {
+	const sourceIds = [...input.sourceIds].sort();
+	const minRoots = resolveWs6MinimumCumulativeRoots(
+		sourceIds.map((sourceId) => ({
+			stratumId: sourceId,
+			replicateRoots: input.committedBySource[sourceId] ?? [],
+			required: true,
+		})),
+	);
+	if (!minRoots.ok) return minRoots;
+	const { minimumCumulativeRoots } = minRoots;
+	const created = yield* ws6NeumannOperatorFromMeshSteps({
+		mesh: input.mesh,
+		minimumCumulativeRoots,
+		topologyRevision: input.mesh.partitionGeneration,
+		laneOrdering: sourceIds,
+	});
+	return created.ok ? { ok: true, operator: created.operator, minimumCumulativeRoots } : created;
+}
 
 export function buildWs6ReconstructedField(input: Ws6FieldInput): Ws6FieldResult {
 	return drainSteps(ws6ReconstructedFieldSteps(input));
@@ -1138,21 +1175,12 @@ export function* ws6ReconstructedFieldSteps(
 	const sourceIds = [...input.sourceIds].sort();
 	if (sourceIds.length === 0)
 		return fail('no-sources', 'WS6 reconstruction requires at least one source.');
-	const strata = sourceIds.map((sourceId) => ({
-		stratumId: sourceId,
-		replicateRoots: input.committedBySource[sourceId] ?? [],
-		required: true,
-	}));
-	const minRoots = resolveWs6MinimumCumulativeRoots(strata);
-	if (!minRoots.ok) return fail(minRoots.reason, minRoots.message, 'failed-physical-law');
-	const created = yield* ws6NeumannOperatorFromMeshSteps({
-		mesh: input.mesh,
-		minimumCumulativeRoots: minRoots.minimumCumulativeRoots,
-		topologyRevision: input.mesh.partitionGeneration,
-		laneOrdering: sourceIds,
-	});
-	if (!created.ok) return fail(created.reason, created.message, 'failed-physical-law');
-	const operator: Ws6NeumannOperator = created.operator;
+	let { operator } = input;
+	if (!operator) {
+		const created = yield* ws6FieldOperatorSteps(input);
+		if (!created.ok) return fail(created.reason, created.message, 'failed-physical-law');
+		operator = created.operator;
+	}
 	yield;
 	const raw = input.raw;
 	const dimension = raw.dimension;
@@ -1200,6 +1228,13 @@ export function* ws6ReconstructedFieldSteps(
 				'failed-physical-law',
 			);
 		const gainFactor = gainRes.value.factor;
+		const gathered = input.gathered?.get(sourceId)?.density;
+		if (gathered && gathered.length !== cellCount * dimension)
+			return fail('dimension-mismatch', `Gathered light of ${sourceId} is on another mesh.`);
+		/** Raw density of a cell: what photons brought and what the receivers gathered. */
+		const densityOf = (row: number, channel: number): number =>
+			raw.cells[cellIds[row]!]!.perSource[sourceId]!.densityBase[channel]! +
+			(gathered ? gathered[row * dimension + channel]! : 0);
 		const values = new Float64Array(cellCount * dimension);
 		for (let channel = 0; channel < dimension; channel++) {
 			yield;
@@ -1212,7 +1247,13 @@ export function* ws6ReconstructedFieldSteps(
 						`WS6 reconstruction is missing ${sourceId} flux for cell ${cellIds[i]}.`,
 						'failed-physical-law',
 					);
-				extensiveSums[i] = entry.fluxBase[channel]!;
+				extensiveSums[i] =
+					entry.fluxBase[channel]! +
+					(gathered
+						? gathered[i * dimension + channel]! *
+							leafById.get(cellIds[i]!)!.coveredAreaM2 *
+							committedRoots
+						: 0);
 			}
 			const lane = yield* operator.reconstructLaneSteps({
 				laneId: `${sourceId}:c${channel}`,
@@ -1257,12 +1298,11 @@ export function* ws6ReconstructedFieldSteps(
 			maxInheritedCountFraction = Math.max(maxInheritedCountFraction, inheritedCountFraction);
 			for (let channel = 0; channel < dimension; channel++) {
 				totalFluxBase[channel] =
-					totalFluxBase[channel]! + leaf.coveredAreaM2 * rawEntry.densityBase[channel]!;
+					totalFluxBase[channel]! + leaf.coveredAreaM2 * densityOf(i, channel);
 				totalFluxReconstructed[channel] =
 					totalFluxReconstructed[channel]! + leaf.coveredAreaM2 * solved[channel]!;
 				totalFluxAbsBase[channel] =
-					totalFluxAbsBase[channel]! +
-					leaf.coveredAreaM2 * Math.abs(rawEntry.densityBase[channel]!);
+					totalFluxAbsBase[channel]! + leaf.coveredAreaM2 * Math.abs(densityOf(i, channel));
 			}
 		}
 		yield;
@@ -1272,7 +1312,7 @@ export function* ws6ReconstructedFieldSteps(
 			roots: rawSource.roots,
 			gainFactor,
 			values,
-			densities: sparseRows(cellCount, dimension, (row, c) => rawAt(row).densityBase[c]!),
+			densities: sparseRows(cellCount, dimension, densityOf),
 			radii,
 			collapsed: sparseRows(cellCount, 1, (row) => rawAt(row).collapsedFraction ?? 0),
 			inherited: sparseRows(cellCount, 1, (row) => {
@@ -1354,7 +1394,10 @@ export function* ws6ReconstructedFieldSteps(
 		}),
 	});
 	yield;
-	const scaling = yield* verifyReconstructedFieldScalingSteps(raw, field);
+	const scaling = yield* verifyReconstructedFieldScalingSteps(raw, field, {
+		gatheredDensity: (sourceId, row, channel) =>
+			input.gathered?.get(sourceId)?.density[row * dimension + channel] ?? 0,
+	});
 	if (!scaling.ok)
 		return fail(
 			'raw-field-scaling-mismatch',
@@ -1372,7 +1415,7 @@ export function* ws6ReconstructedFieldSteps(
 			operatorKey: operator.operatorKey,
 			bandwidthKey,
 			steps: 4,
-			minimumCumulativeRoots: minRoots.minimumCumulativeRoots,
+			minimumCumulativeRoots: operator.minimumCumulativeRoots,
 			laneCount,
 			iterations,
 			maxRelativeResidualInf,
