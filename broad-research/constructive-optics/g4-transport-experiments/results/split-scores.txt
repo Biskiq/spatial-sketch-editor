@@ -1,0 +1,55 @@
+# Copied from the session log of 2026-12-22. The raw baseline fields were overwritten later.
+# m0, m1, m2 = 32,768, 65,536 and 131,072 paths per source. Each tuple: mean, [seeds 1-4].
+
+# Glass focus: squared error against two independent references (fluxes on the first line)
+2 [2.4008, 2.3986]
+1.6cm base {'m0': (0.01977, [0.0186, 0.0224, 0.0183, 0.01979]), 'm1': (0.01458, [0.01309, 0.0169, 0.01463, 0.01371]), 'm2': (0.01184, [0.01031, 0.01394, 0.0113, 0.01183])}
+1.6cm cov {'m0': (0.01669, [0.01434, 0.01967, 0.01697, 0.01579]), 'm1': (0.01363, [0.01128, 0.01748, 0.01339, 0.01235]), 'm2': (0.01202, [0.00977, 0.01633, 0.01188, 0.01012])}
+1.6cm trace {'m0': (0.02439, [0.02354, 0.02419, 0.02739, 0.02243]), 'm1': (0.01757, [0.01596, 0.01699, 0.02018, 0.01715]), 'm2': (0.01394, [0.01288, 0.01414, 0.01522, 0.01353])}
+1.6cm half {'m0': (0.02883, [0.03171, 0.03102, 0.0274, 0.02518]), 'm1': (0.01987, [0.02043, 0.02214, 0.01937, 0.01755]), 'm2': (0.01593, [0.01494, 0.01749, 0.01543, 0.01587])}
+6cm base {'m0': (0.00508, [0.00535, 0.00459, 0.00525, 0.00513]), 'm1': (0.00277, [0.00275, 0.00245, 0.00365, 0.00225]), 'm2': (0.00169, [0.00172, 0.00129, 0.00227, 0.00149])}
+6cm cov {'m0': (0.0049, [0.00428, 0.00584, 0.00454, 0.00494]), 'm1': (0.0032, [0.0027, 0.00443, 0.00276, 0.0029]), 'm2': (0.00201, [0.00154, 0.00343, 0.00167, 0.00141])}
+6cm trace {'m0': (0.00569, [0.00647, 0.00518, 0.00541, 0.0057]), 'm1': (0.00317, [0.00356, 0.00259, 0.0033, 0.00325]), 'm2': (0.00172, [0.00198, 0.00142, 0.00196, 0.00154])}
+6cm half {'m0': (0.00537, [0.00702, 0.0046, 0.00472, 0.00513]), 'm1': (0.0028, [0.00343, 0.00263, 0.00246, 0.00267]), 'm2': (0.00147, [0.00142, 0.00122, 0.00153, 0.00169])}
+25cm base {'m0': (0.00074, [0.00046, 0.00093, 0.00084, 0.00073]), 'm1': (0.00046, [0.00035, 0.00043, 0.00052, 0.00053]), 'm2': (0.00027, [0.00023, 0.00019, 0.00031, 0.00034])}
+25cm cov {'m0': (0.00113, [0.00097, 0.00136, 0.00111, 0.00108]), 'm1': (0.00064, [0.00058, 0.00062, 0.00062, 0.00076]), 'm2': (0.00041, [0.00047, 0.00037, 0.00043, 0.00037])}
+25cm trace {'m0': (0.00076, [0.00043, 0.00042, 0.00049, 0.0017]), 'm1': (0.00035, [0.0003, 0.00018, 0.00026, 0.00066]), 'm2': (0.00026, [0.00019, 0.00022, 0.00021, 0.00041])}
+25cm half {'m0': (0.00059, [0.00074, 0.00043, 0.00058, 0.00059]), 'm1': (0.0004, [0.00058, 0.00029, 0.00033, 0.0004]), 'm2': (0.00027, [0.00022, 0.0003, 0.00026, 0.00029])}
+
+# Mirror and hall: against the analytic field
+## base
+mirror analytic flux 6.365
+  adaptive-m0            n=4 point L1  9.65% relMSE 0.00925 | 6cm L1  9.65% relMSE 0.00925 | 25cm L1  3.64% relMSE 0.00143 | 14.5s leaves 2355
+  adaptive-m1            n=4 point L1  8.75% relMSE 0.00788 | 6cm L1  8.75% relMSE 0.00788 | 25cm L1  3.01% relMSE 0.00106 | 21.7s leaves 2355
+  adaptive-m2            n=4 point L1  8.06% relMSE 0.00709 | 6cm L1  8.06% relMSE 0.00709 | 25cm L1  2.65% relMSE 0.00077 | 35.1s leaves 2355
+hall analytic flux 19.096
+  adaptive-m0            n=4 point L1 11.83% relMSE 0.01061 | 6cm L1 11.83% relMSE 0.01061 | 25cm L1  6.11% relMSE 0.00276 | 23.8s leaves 4431
+  adaptive-m1            n=4 point L1 10.45% relMSE 0.00832 | 6cm L1 10.45% relMSE 0.00832 | 25cm L1  5.23% relMSE 0.00199 | 34.7s leaves 4431
+  adaptive-m2            n=4 point L1  9.42% relMSE 0.00704 | 6cm L1  9.42% relMSE 0.00704 | 25cm L1  4.55% relMSE 0.00147 | 54.4s leaves 4431
+## cov
+mirror analytic flux 6.365
+  adaptive-m0            n=4 point L1  8.82% relMSE 0.00747 | 6cm L1  8.82% relMSE 0.00747 | 25cm L1  3.48% relMSE 0.00120 | 13.2s leaves 2136
+  adaptive-m1            n=4 point L1  7.94% relMSE 0.00626 | 6cm L1  7.94% relMSE 0.00626 | 25cm L1  2.94% relMSE 0.00079 | 20.2s leaves 2136
+  adaptive-m2            n=4 point L1  7.17% relMSE 0.00530 | 6cm L1  7.17% relMSE 0.00530 | 25cm L1  2.75% relMSE 0.00070 | 33.4s leaves 2136
+hall analytic flux 19.096
+  adaptive-m0            n=4 point L1 11.55% relMSE 0.00921 | 6cm L1 11.55% relMSE 0.00921 | 25cm L1  6.21% relMSE 0.00280 | 22.2s leaves 4266
+  adaptive-m1            n=4 point L1 10.20% relMSE 0.00738 | 6cm L1 10.20% relMSE 0.00738 | 25cm L1  5.36% relMSE 0.00200 | 32.8s leaves 4266
+  adaptive-m2            n=4 point L1  9.05% relMSE 0.00605 | 6cm L1  9.05% relMSE 0.00605 | 25cm L1  4.80% relMSE 0.00152 | 52.2s leaves 4266
+## trace
+mirror analytic flux 6.365
+  adaptive-m0            n=4 p | 6cm L1  9.55% relMSE 0.00946 | 25cm L1  3.40% relMSE 0.00131 | 12.3s leaves 2520
+  adaptive-m1            n=4 p | 6cm L1  8.42% relMSE 0.00766 | 25cm L1  2.88% relMSE 0.00088 | 18.3s leaves 2520
+  adaptive-m2            n=4 p | 6cm L1  7.65% relMSE 0.00668 | 25cm L1  2.74% relMSE 0.00081 | 30.1s leaves 2520
+hall analytic flux 19.096
+  adaptive-m0            n=4 p | 6cm L1 12.14% relMSE 0.01175 | 25cm L1  5.72% relMSE 0.00252 | 11.9s leaves 4599
+  adaptive-m1            n=4 p | 6cm L1 10.63% relMSE 0.00927 | 25cm L1  5.00% relMSE 0.00192 | 16.8s leaves 4599
+  adaptive-m2            n=4 p | 6cm L1  9.48% relMSE 0.00770 | 25cm L1  4.37% relMSE 0.00144 | 25.1s leaves 4599
+## half
+mirror analytic flux 6.365
+  adaptive-m0            n=4 p | 6cm L1  8.18% relMSE 0.00729 | 25cm L1  2.81% relMSE 0.00092 | 9.9s leaves 2760
+  adaptive-m1            n=4 p | 6cm L1  7.00% relMSE 0.00558 | 25cm L1  2.47% relMSE 0.00071 | 14.4s leaves 2760
+  adaptive-m2            n=4 p | 6cm L1  5.99% relMSE 0.00430 | 25cm L1  1.98% relMSE 0.00045 | 22.4s leaves 2760
+hall analytic flux 19.096
+  adaptive-m0            n=4 p | 6cm L1 12.08% relMSE 0.01292 | 25cm L1  5.63% relMSE 0.00280 | 11.8s leaves 4797
+  adaptive-m1            n=4 p | 6cm L1 10.55% relMSE 0.00981 | 25cm L1  4.66% relMSE 0.00184 | 16.6s leaves 4797
+  adaptive-m2            n=4 p | 6cm L1  9.36% relMSE 0.00799 | 25cm L1  3.89% relMSE 0.00123 | 23.7s leaves 4797

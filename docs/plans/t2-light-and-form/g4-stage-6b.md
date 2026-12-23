@@ -394,10 +394,13 @@ Wave 1  (no open decision)     WS0 ─┬─ WS3 ─┬─ WS2
 Wave 2  (adjudicated)          WS1 a–c, e; WS6-correct design
                                WS5 policy, slicing and selection ── WS4b, WS1d
                                WS1 (a, b first; then c, e; d after WS5) ── WS8 dispersive
-                               WS6-correct (uses WS5 value curves)
-Wave 3                         WS7
+                               WS6-correct (uses WS5 value curves) → WS8 production port and joint witnesses
+Wave 3                         WS7 on the integrated tree
 ```
 
+- **After WS6.** WS6 has landed. WS8 ports onto its kernel and qualifies the joint witnesses. The
+  [transport handoff](./g4-transport-handoff.md) holds the WS8 scope, the WS6 baseline, remaining
+  limitations and the WS7 audit. Later research candidates add no Stage 6b gates.
 - **Wave 1 produces the evidence the selections need.** It measures current spatial error,
   byte inventory, duplication and phase timings. It also removes waste that would otherwise
   distort the budget.

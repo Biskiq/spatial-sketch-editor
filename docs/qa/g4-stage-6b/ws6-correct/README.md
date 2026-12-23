@@ -188,7 +188,7 @@ with more attempts.
 
 ### Transport review
 
-The advisory report on [PR #642](https://github.com/Biskiq/spatial-sketch-editor/pull/642) was
+The [transport advisory](../../../../broad-research/constructive-optics/g4-transport-advisory.md) was
 tested against this kernel. Each recommendation has a recorded outcome and its evidence in the
 [transport review](./transport-review.md).
 
