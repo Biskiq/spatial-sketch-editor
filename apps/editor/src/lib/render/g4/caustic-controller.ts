@@ -22,6 +22,7 @@
  * and request the worker release explicitly.
  */
 import { momentEntryBytes, touchedMomentEntries } from './forward-executor';
+import { rootNodeLimit } from './forward-surface-address';
 import { fieldBoundBytes } from './packed-field';
 import type { Object3D } from 'three';
 import type { D1Settled } from '../skylight/bounce-d1';
@@ -773,7 +774,7 @@ export function createCausticController(options: {
 				0,
 				Math.floor(degradedBudget.maxBounces ?? DEFAULT_CAUSTIC_BUDGET.maxBounces),
 			);
-			const nodes = maxBounces + 1;
+			const nodes = rootNodeLimit(maxBounces);
 			const perRootBytes =
 				384 + nodes * 704 + 4 * maxBounces * nodes + 640 + nodes * 448 + 384 + 256;
 			// The design measured the receivers. Statistics grow with the cells that receive light,

@@ -44,6 +44,7 @@ import {
 	deriveForwardProducerRecipe,
 	fallbackRelativePower,
 	nearestRectEmitterHit,
+	rootNodeLimit,
 	toLedgerStack,
 	type ForwardRootTraceResult,
 	type ForwardTransportContext,
@@ -60,6 +61,7 @@ import {
 	scaleThroughputAndPower,
 	syncLanePower,
 	terminateNoDepositWalk,
+	resumeForwardBranch,
 } from './forward-walk-handlers';
 import type { RootHistoryInput } from './incident-history';
 import { EMPTY_PREFIX_FLAGS } from './path';
@@ -137,6 +139,8 @@ export function validatedForwardTransportContextFor(binding: ProducerBindingChec
 		plan: context.plan,
 		source: context.source,
 		domain: context.domain,
+		scene: context.scene,
+		spectral: context.spectral,
 		limits: context.limits,
 	});
 }
@@ -376,6 +380,13 @@ function stepForwardPhoton(
 		ws.omittedMassBound += p;
 		ws.truncated = true;
 		terminateNoDepositWalk(ws, 'truncated', 'max-bounces', p);
+		return false;
+	}
+	if (ws.mNodes.length + ws.waiting.length >= rootNodeLimit(ws.limits.maxBounces)) {
+		const p = curWalkPower(ws);
+		ws.omittedMassBound += p;
+		ws.truncated = true;
+		terminateNoDepositWalk(ws, 'truncated', 'max-nodes', p);
 		return false;
 	}
 	if (ws.triangles >= ws.limits.maxTrianglesPerRoot) {
@@ -653,6 +664,9 @@ export function traceForwardRoot(
 		rng,
 		emission,
 		lanes,
+		branch: null,
+		branchShare: 1,
+		waiting: [],
 		spectralWeightScale,
 		launchPower,
 		labels: new Set<string>(execCtx.source.labels),
@@ -707,9 +721,17 @@ export function traceForwardRoot(
 		let step = 0;
 		let lane = 0;
 		let physicalDepth = 0;
+		let resumed: boolean | null = null;
 		for (;;) {
 			assertSceneGenerationCurrent(generation.scene);
-			if (!stepForwardPhoton(ws, step, lane, physicalDepth)) break;
+			if (!(resumed ?? stepForwardPhoton(ws, step, lane, physicalDepth))) {
+				const next = ws.waiting.pop();
+				if (!next) break;
+				({ step, lane, physicalDepth } = next);
+				resumed = resumeForwardBranch(ws, next);
+				continue;
+			}
+			resumed = null;
 			physicalDepth += 1;
 			if (ws.foldSameStep && lane < MAX_FOLDED_INTERNAL_LANES) lane += 1;
 			else {

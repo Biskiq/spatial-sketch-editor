@@ -1367,6 +1367,7 @@ describe('WS6-correct Slice 1 · ordered-prefix accumulation (K1)', () => {
 		const transportStub = {
 			source: { sourceId: 'A' },
 			domain,
+			spectral: { mode: 'rgb-control' },
 			limits: { maxBounces: 32 },
 		} as unknown as Parameters<typeof computeForwardRangeMemoryBoundsForStore>[0]['transport'];
 		const oBounds = computeForwardRangeMemoryBoundsForStore({

@@ -7,7 +7,7 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { intersectEmitter, type RectEmitter } from '../emitters/sampling';
 import type { OpticalScene } from '../optics/scene';
-import type { Interface, SurfaceShading } from '../optics/types';
+import type { Interface, OpticalHit, SurfaceShading } from '../optics/types';
 import { luminance, type From } from '../transport/context';
 import type { Weather } from '../weather/clouds';
 import { compareCodeUnits, encodeCanonicalTuple } from './contract';
@@ -50,7 +50,7 @@ import {
 import { EMPTY_PREFIX_FLAGS, advancePrefixFlags } from './path';
 import type { SamplingPlan } from './sampling-plan';
 import type { QualifiedUnitConversion } from './units';
-import type { SpectralLanes } from './wavelength-lanes';
+import { dispersive, SPECTRAL_BUNDLE_LANES, type SpectralLanes } from './wavelength-lanes';
 
 export type ForwardSpectralConfig =
 	| {
@@ -72,6 +72,26 @@ export type ForwardTransportLimits = {
 	readonly allowBoundedTruncation: boolean;
 	readonly maxMediumProbeSteps: number;
 };
+
+/**
+ * Most history nodes one root may hold. A path has one node per bounce; where its wavelengths
+ * part, each goes on alone. The room for that is four nodes a wavelength: over 131,072 sun paths
+ * of the exhibition the largest root held 34. Light beyond it is booked as omitted, like light
+ * beyond the last bounce.
+ */
+export const rootNodeLimit = (maxBounces: number): number =>
+	maxBounces + 1 + 4 * SPECTRAL_BUNDLE_LANES;
+
+/** Whether paths carry several wavelengths and the scene holds a solid that sends them apart. */
+export function wavelengthsCanPart(run: {
+	readonly scene: Pick<OpticalScene, 'occurrences'>;
+	readonly spectral: ForwardSpectralConfig;
+}): boolean {
+	if (run.spectral.mode !== 'hero-wavelength-bundle' || run.spectral.laneCount < 2) return false;
+	for (const { solid } of run.scene.occurrences.values())
+		if (solid?.status === 'qualified' && dispersive(solid.medium)) return true;
+	return false;
+}
 
 export const DEFAULT_FORWARD_LIMITS: ForwardTransportLimits = Object.freeze({
 	maxBounces: 32,
@@ -498,6 +518,8 @@ export const toLedgerStack = (stack: readonly ForwardMediumEntry[]): MediumStack
 
 export const fallbackRelativePower = (rgb: Rgb): number => Math.max(0, luminance(rgb));
 
+const ONLY_CHILD = { index: 0, count: 1 } as const;
+
 export function appendChildWalkNode(
 	mNodes: MutableWalkNode[],
 	currentNode: MutableWalkNode,
@@ -507,16 +529,17 @@ export function appendChildWalkNode(
 	event: HistoryNode['event'],
 	measure: 'mass' | 'density',
 	sheetBreaksExchange?: boolean,
+	branch: { readonly index: number; readonly count: number } = ONLY_CHILD,
 ): { readonly node: MutableWalkNode; readonly flags: typeof EMPTY_PREFIX_FLAGS } {
 	const nextFlags = advancePrefixFlags(flags, event, { sheetBreaksExchange });
 	currentNode.status = 'continuing';
 	currentNode.outcome = null;
-	currentNode.expectedChildCount = 1;
+	currentNode.expectedChildCount = branch.count;
 	const child: MutableWalkNode = {
 		historyId: `h${mNodes.length}`,
 		parentHistoryId: currentNode.historyId,
 		lane: 0,
-		splitAncestry: [...currentNode.splitAncestry, 0],
+		splitAncestry: [...currentNode.splitAncestry, branch.index],
 		expectedChildCount: 0,
 		bounce: currentNode.bounce + 1,
 		event,
@@ -555,6 +578,20 @@ export function appendNoDepositSink(
 	});
 }
 
+/** One wavelength of a path at the dispersive solid where the wavelengths part. */
+export type WaitingBranch = {
+	readonly lanes: SpectralLanes;
+	readonly index: number;
+	readonly hit: OpticalHit;
+	readonly step: number;
+	readonly lane: number;
+	readonly physicalDepth: number;
+	readonly at: Pick<
+		ForwardWalkState,
+		'currentNode' | 'stack' | 'flags' | 'origin' | 'direction' | 'from' | 'lastPath' | 'branchShare'
+	>;
+};
+
 export type ForwardWalkState = {
 	readonly ctx: ForwardTransportContext;
 	readonly casterPathSet: ReadonlySet<string> | null;
@@ -563,7 +600,13 @@ export type ForwardWalkState = {
 	readonly rng: RootRandomStream;
 	readonly emission: ForwardEmissionSample;
 	/** Wavelengths this path carries; absent in rgb-control. */
-	readonly lanes: SpectralLanes | null;
+	lanes: SpectralLanes | null;
+	/** Set while the next history node starts one of several branches. */
+	branch: { readonly index: number; readonly count: number } | null;
+	/** Share of the launch power this branch can carry. */
+	branchShare: number;
+	/** Branches still to be walked. */
+	readonly waiting: WaitingBranch[];
 	readonly spectralWeightScale: number;
 	readonly launchPower: number;
 	readonly labels: Set<string>;

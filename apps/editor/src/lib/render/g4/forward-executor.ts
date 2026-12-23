@@ -17,6 +17,7 @@ import {
 	type ForwardTransportContext,
 	type ProducerBindingCheck,
 } from './forward-transport';
+import { rootNodeLimit, wavelengthsCanPart } from './forward-surface-address';
 import { evaluateExclusiveLedger, type ExclusiveLedgerReport } from './incident-ledgers';
 import {
 	getRegisteredStoreBasisLayout,
@@ -49,6 +50,8 @@ export type ConservativeRangeMemoryBounds = {
 export type ForwardRangeMemoryEstimateInput = {
 	readonly count: number;
 	readonly maxBounces: number;
+	/** See `wavelengthsCanPart`. */
+	readonly wavelengthsPart?: boolean;
 	readonly basisDimension: number;
 	readonly leafCount: number;
 	readonly domainCount?: number;
@@ -96,8 +99,9 @@ export function computeConservativeForwardRangeBytes(
 	const isNewRep = input.isNewReplicate ?? priorRepRoots === 0;
 
 	const momentAccumBytes = momentEntryBytes(d);
-	const perRootHistoryBytes = 384 + nodes * 704 + 4 * maxBounces * nodes;
-	const perRootClosedBytes = 640 + nodes * 448;
+	const historyNodes = input.wavelengthsPart ? rootNodeLimit(maxBounces) : nodes;
+	const perRootHistoryBytes = 384 + historyNodes * 704 + 4 * maxBounces * historyNodes;
+	const perRootClosedBytes = 640 + historyNodes * 448;
 	const perRootPreparedBytes =
 		perRootClosedBytes +
 		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
@@ -111,7 +115,7 @@ export function computeConservativeForwardRangeBytes(
 	const totalIntervals = Math.max(totalReplicates, priorRepIntervals + 1);
 	const retainedReplicatesBytes = totalReplicates * ((leaves + domains) * momentAccumBytes + 512);
 	const retainedRootsBytes =
-		priorStoreRoots * 544 + count * (416 + nodes * 192) + totalIntervals * 160;
+		priorStoreRoots * 544 + count * (416 + historyNodes * 192) + totalIntervals * 160;
 	const minRetainedCpuBytes = retainedReplicatesBytes + retainedRootsBytes + 1024;
 	return freezeContract({ minStagingCpuBytes, minRetainedCpuBytes });
 }
@@ -147,8 +151,9 @@ export function computeConservativeOrderedPrefixRangeBytes(
 	// Same prepared-root/history terms; the touched-accumulator delta clone omits
 	// the non-retained per-prior-root launch-key/digest term.
 	const momentAccumBytes = momentEntryBytes(d);
-	const perRootHistoryBytes = 384 + nodes * 704 + 4 * maxBounces * nodes;
-	const perRootClosedBytes = 640 + nodes * 448;
+	const historyNodes = input.wavelengthsPart ? rootNodeLimit(maxBounces) : nodes;
+	const perRootHistoryBytes = 384 + historyNodes * 704 + 4 * maxBounces * historyNodes;
+	const perRootClosedBytes = 640 + historyNodes * 448;
 	const perRootPreparedBytes =
 		perRootClosedBytes +
 		(Math.min(nodes, leaves) + Math.min(nodes, domains)) * momentAccumBytes +
@@ -183,7 +188,7 @@ export function computeConservativeOrderedPrefixRangeBytes(
  */
 export function computeForwardRangeMemoryBoundsForStore(input: {
 	readonly store: RawMeasureStore;
-	readonly transport: Pick<ForwardTransportContext, 'source' | 'domain'> & {
+	readonly transport: Pick<ForwardTransportContext, 'source' | 'domain' | 'scene' | 'spectral'> & {
 		readonly limits?: Partial<ForwardTransportContext['limits']>;
 	};
 	readonly replicateId: string;
@@ -203,6 +208,7 @@ export function computeForwardRangeMemoryBoundsForStore(input: {
 	const common = {
 		count: input.count,
 		maxBounces: input.transport.limits?.maxBounces ?? DEFAULT_FORWARD_LIMITS.maxBounces,
+		wavelengthsPart: wavelengthsCanPart(input.transport),
 		basisDimension: layout.dimension,
 		leafCount: input.transport.domain.listLeafIds().length,
 		domainCount: input.transport.domain.listDomainKeys().length,

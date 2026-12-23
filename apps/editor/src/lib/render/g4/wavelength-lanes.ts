@@ -13,10 +13,10 @@
  * One wavelength per path would add 4–9 times the squared mean to every root's
  * variance. Eight strata add under 0.3%.
  *
- * At the first dispersive solid the lanes would part. The path keeps the hero
- * only, at `N` times its share of the mean. The hero is uniform over the lanes and
- * independent of every earlier choice, so the estimate stays unbiased; its
- * wavelength follows exactly the single-wavelength law.
+ * At the first dispersive solid the lanes part, and each goes on alone with its share of
+ * the mean. They keep the path's random numbers, so they land side by side and their
+ * colours still cancel, except where the glass really spreads them. Keeping one of them at
+ * `N` times its share is unbiased too, but then every deposit has one saturated colour.
  */
 import type { Rgb } from '../diffuse/types';
 import type { SolidMedium } from '../optics/types';
@@ -103,7 +103,7 @@ export type SpectralBundlePayload = {
 	readonly laneCount: number;
 	/** Node of the first weight; the others follow one stratum apart. */
 	readonly firstNode: number;
-	/** `laneCount` weights, or the hero's alone after a dispersive solid. */
+	/** `laneCount` weights, or a single lane's after a dispersive solid. */
 	readonly weights: readonly number[];
 };
 
@@ -155,7 +155,7 @@ export function validateSpectralBundlePayload(
 		return;
 	}
 	if (!Array.isArray(weights) || (weights.length !== laneCount && weights.length !== 1)) {
-		add('.weights', 'incomplete-spectral-bundle', 'A bundle keeps every lane or only its hero.');
+		add('.weights', 'incomplete-spectral-bundle', 'A bundle keeps every lane or only one.');
 		return;
 	}
 	if (!weights.every(isNonNegativeFinite))
@@ -202,14 +202,13 @@ export function projectSpectralBundle(payload: SpectralBundlePayload): Rgb {
 	return out;
 }
 
-const dispersive = (medium: SolidMedium): boolean =>
+export const dispersive = (medium: SolidMedium): boolean =>
 	medium.refraction.kind === 'cauchy' && medium.refraction.b > 0;
 
 /** The lanes one path carries: unweighted conditional integrands at fixed wavelengths. */
 export class SpectralLanes {
 	readonly laneCount: number;
-	readonly heroNm: number;
-	readonly #heroNode: number;
+	#heroNode: number;
 	readonly #basis = wavelengthTables().basis;
 	#node: number;
 	readonly #stride: number;
@@ -219,10 +218,14 @@ export class SpectralLanes {
 	constructor(laneCount: number, u: number) {
 		this.laneCount = laneCount;
 		this.#heroNode = Math.min(WAVELENGTH_NODES - 1, Math.floor(u * WAVELENGTH_NODES));
-		this.heroNm = nodeWavelength(this.#heroNode);
 		this.#stride = WAVELENGTH_NODES / laneCount;
 		this.#node = this.#heroNode % this.#stride;
 		this.#weights = new Array<number>(laneCount).fill(1);
+	}
+
+	/** The wavelength of a path that carries only one. */
+	get heroNm(): number {
+		return nodeWavelength(this.#heroNode);
 	}
 
 	/** Mean conditional integrand: over the joint PDF this is the path's expected power. */
@@ -273,6 +276,17 @@ export class SpectralLanes {
 			this.#weights.length > 1 &&
 			(dispersive(medium) || stack.some((entry) => dispersive(entry.medium)))
 		);
+	}
+
+	/** Every lane on its own, with its share of the mean. */
+	part(): SpectralLanes[] {
+		return this.#weights.map((weight, j) => {
+			const node = this.#node + j * this.#stride;
+			const lane = new SpectralLanes(this.laneCount, (node + 0.5) / WAVELENGTH_NODES);
+			lane.#node = node;
+			lane.#weights = [weight / this.#weights.length];
+			return lane;
+		});
 	}
 
 	/** Keep the hero alone. */

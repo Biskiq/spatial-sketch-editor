@@ -80,6 +80,23 @@ describe('coupled wavelengths on one path', () => {
 		}
 	});
 
+	it('parts into eight wavelengths that together carry exactly the bundle', () => {
+		const lanes = new SpectralLanes(SPECTRAL_BUNDLE_LANES, 0.37);
+		lanes.scale([0.7, 0.5, 0.9]);
+		const whole = projectSpectralBundle(payloadOf(lanes));
+		const parts = lanes.part();
+		expect(parts.map((part) => part.heroNm)).toEqual(
+			spectralBundleLanes(payloadOf(lanes)).map((lane) => lane.wavelengthNm),
+		);
+		expect(parts.reduce((sum, part) => sum + part.mean, 0)).toBeCloseTo(lanes.mean, 14);
+		const sum = [0, 0, 0];
+		for (const part of parts) {
+			expect(issuesOf(payloadOf(part))).toEqual([]);
+			projectSpectralBundle(payloadOf(part)).forEach((value, c) => (sum[c]! += value));
+		}
+		sum.forEach((value, c) => expect(value).toBeCloseTo(whole[c]!, 12));
+	});
+
 	it('parts only at a solid whose index depends on wavelength', () => {
 		const lanes = new SpectralLanes(8, 0.3);
 		const plain = medium(0, [1, 1, 1]);

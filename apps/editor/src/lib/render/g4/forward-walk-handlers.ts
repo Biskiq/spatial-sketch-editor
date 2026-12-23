@@ -31,6 +31,7 @@ import {
 	surfaceAddressFromOpticalHit,
 	type ForwardRootTraceResult,
 	type ForwardWalkState,
+	type WaitingBranch,
 	type ResolvedReceiverAddress,
 } from './forward-surface-address';
 import { sideCosine } from './surface-address';
@@ -203,7 +204,9 @@ export function pushChildWalkNode(
 		event,
 		measure,
 		sheetBreaksExchange,
+		ws.branch ?? undefined,
 	);
+	ws.branch = null;
 	ws.currentNode = next.node;
 	ws.flags = next.flags;
 }
@@ -214,6 +217,8 @@ export function terminateNoDepositWalk(
 	diagnostic?: string,
 	omitted?: number,
 ): void {
+	// A branch that ends where it starts still needs its own node.
+	if (ws.branch) pushChildWalkNode(ws, 'transmission', 'density');
 	appendNoDepositSink(
 		ws.sinks,
 		ws.currentNode,
@@ -320,7 +325,7 @@ function applyContinuationRoulette(
 ): boolean {
 	if (physicalDepth + 1 < ws.limits.rouletteStartBounce) return true;
 	const pNow = curWalkPower(ws);
-	const q = Math.min(0.95, Math.max(0.05, pNow / Math.max(1e-12, ws.launchPower)));
+	const q = Math.min(0.95, Math.max(0.05, pNow / Math.max(1e-12, ws.launchPower * ws.branchShare)));
 	if (ws.rng.bounce(step, 'roulette', { lane }) >= q) {
 		ws.rouletteKills += 1;
 		ws.rouletteResidual += pNow;
@@ -547,12 +552,16 @@ export function handleNonOpaqueWalkHit(
 			terminateNoDepositWalk(ws, 'absorbed', 'shadow-disabled-dielectric');
 			return false;
 		}
-		// The lanes part here, so the hero carries the whole path from this vertex on. The change
-		// in this path's power is sampling noise with zero mean, like roulette.
 		if (ws.lanes?.partsAt(face.medium, ws.stack)) {
-			ws.lanes.collapse();
-			syncLanePower(ws, ws.lanes);
-			ws.rouletteResidual += pBefore - curWalkPower(ws);
+			if (ws.stack.length === 0) {
+				partWavelengths(ws, ws.lanes, hit, step, lane, physicalDepth);
+			} else {
+				// Light already inside a solid is rare, and its node may still be folded into: keep the
+				// hero alone. The change in power is sampling noise with zero mean, like roulette.
+				ws.lanes.collapse();
+				syncLanePower(ws, ws.lanes);
+				ws.rouletteResidual += pBefore - curWalkPower(ws);
+			}
 		}
 		const pHero = curWalkPower(ws);
 		const res = scatterForwardDielectric(
@@ -628,6 +637,39 @@ export function handleNonOpaqueWalkHit(
 	}
 
 	return handleOpaqueWalkHit(ws, hit, step, lane, physicalDepth);
+}
+
+/** Leave every wavelength but the first waiting at `hit`, and go on with that one. */
+function partWavelengths(
+	ws: ForwardWalkState,
+	lanes: SpectralLanes,
+	hit: OpticalHit,
+	step: number,
+	lane: number,
+	physicalDepth: number,
+): void {
+	const parts = lanes.part();
+	const { currentNode, stack, flags, origin, direction, from, lastPath } = ws;
+	const branchShare = ws.branchShare / parts.length;
+	const at = { currentNode, stack, flags, origin, direction, from, lastPath, branchShare };
+	for (let index = parts.length - 1; index >= 0; index--)
+		ws.waiting.push({ lanes: parts[index]!, index, hit, step, lane, physicalDepth, at });
+	startBranch(ws, ws.waiting.pop()!, parts.length);
+}
+
+function startBranch(ws: ForwardWalkState, branch: WaitingBranch, count: number): void {
+	Object.assign(ws, branch.at);
+	ws.lanes = branch.lanes;
+	ws.gathering = 'off';
+	ws.branch = { index: branch.index, count };
+	syncLanePower(ws, branch.lanes);
+}
+
+/** Take up a waiting branch at its solid; whether it goes on. */
+export function resumeForwardBranch(ws: ForwardWalkState, branch: WaitingBranch): boolean {
+	ws.foldSameStep = false;
+	startBranch(ws, branch, branch.lanes.laneCount);
+	return handleNonOpaqueWalkHit(ws, branch.hit, branch.step, branch.lane, branch.physicalDepth);
 }
 
 export function finalizeForwardRoot(

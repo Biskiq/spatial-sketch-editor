@@ -299,11 +299,11 @@ type ProductionSessionResult =
 	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
 
 const yieldTask = yieldCooperative;
-/** Slice label for session work outside a named phase. */
 /** Samples each of the eight gather batches has taken on every cell when a run settles. */
 const GATHER_SAMPLES_PER_BATCH = 2;
 /** First light gathers one sample in each of these batches. */
 const GATHER_FIRST_LIGHT_BATCHES = 2;
+/** Slice label for session work outside a named phase. */
 const SESSION_PHASE = 'session';
 
 function epochKeyOf(epoch: Epoch): string {
@@ -2867,6 +2867,7 @@ async function runProductionSession(
 				if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
 				await pause();
 				if (halted()) return cancelled();
+				sliceClock.beginUnit('rhs-resident');
 				if (!capacity) capacity = createOpticalCapacity({ cpu: budget.cpuBytes, gpu: 0 });
 				const resident = createCausticRhsResident({
 					capacity,
@@ -2904,6 +2905,7 @@ async function runProductionSession(
 					if (halted()) return cancelled();
 					return { status: 'superseded', epoch, reason: 'd1-superseded' };
 				}
+				sliceClock.beginUnit('coupled-readback');
 				const combinedResult = combinedOutcome.result as unknown as DiffuseResult;
 				const ordinary = ordinaryBaselineResult(combinedOutcome.result);
 				if (!ordinary) {
@@ -2922,6 +2924,7 @@ async function runProductionSession(
 				readback = coupled.readback;
 				combined = combinedResult;
 				capacityPeakCpuBytes = capacity.stats().peak.cpu;
+				sliceClock.beginUnit(SESSION_PHASE);
 				phase('coupled-d1');
 				if (halted()) return cancelled();
 			}

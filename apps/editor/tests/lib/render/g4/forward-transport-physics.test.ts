@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	BoxGeometry,
+	CylinderGeometry,
 	DoubleSide,
 	FrontSide,
 	Mesh,
@@ -48,6 +49,7 @@ import {
 	type ForwardTransportContext,
 	type ForwardTransportLimits,
 } from '$lib/render/g4/forward-transport';
+import { rootNodeLimit } from '$lib/render/g4/forward-surface-address';
 import { createRawMeasureStore } from '$lib/render/g4/measure-store';
 import { createOwnershipLedger } from '$lib/render/g4/ownership';
 import { createSamplingPlan, type SamplingPlanSpec } from '$lib/render/g4/sampling-plan';
@@ -746,6 +748,132 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		// A smooth sheet stays T on both settings: D1 owns it.
 		expect((await throughPane(0, true)).deposits).toBe(0);
 	}, 30_000);
+
+	it('WS8: wavelengths go on apart from dispersive glass, with the energy of one-wavelength paths', async () => {
+		const floorMat = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'floor-prism');
+		const glassMat = stableMaterial(
+			createOpticalSolidMaterial(
+				glassRecipe({
+					transmittance: [0.9, 0.7, 0.5],
+					refraction: { kind: 'cauchy', a: 1.49, b: 0.008, unit: 'micrometre' },
+				}),
+			),
+			'glass-prism',
+		);
+		// Flat faces: a normal smoothed around the corner would bend light the wrong way.
+		const prism = new CylinderGeometry(0.5, 0.5, 1, 3).toNonIndexed();
+		prism.computeVertexNormals();
+		const { scene } = await buildV1Scene([
+			{ geometry: prism, material: glassMat, at: [0, 0, 0], uuid: 'prism' },
+			{
+				geometry: new PlaneGeometry(4, 4),
+				material: floorMat,
+				at: [0, -1, 0],
+				uuid: 'floor-prism',
+				rotation: [-Math.PI / 2, 0, 0],
+			},
+		]);
+		const dom = buildDomainForSensors(
+			scene,
+			[{ occurrencePath: 'floor-prism', leafId: 'leaf-prism', areaM2: 16 }],
+			radiometricCoupledUnits(),
+		);
+		const shading = new Map([[floorMat.uuid, opaqueShading({ rho: [0.5, 0.5, 0.5] })]]);
+		const source = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0.1, 0.6, Math.sqrt(0.63)], angularRadius: 0 },
+				irradiance: [100, 100, 100],
+				calibration: 'exact-normal-irradiance',
+			},
+		]).admitted[0]!;
+		const aperture = computeOpticalSceneAperture(scene);
+		const count = 12_000;
+		const run = (laneCount: number, maxBounces = 16) => {
+			const spectral: ForwardSpectralConfig = {
+				mode: 'hero-wavelength-bundle',
+				laneCount,
+				spectralBasisId: 'basis',
+				measureTag: 'radiometric-extensive',
+			};
+			const recipe = {
+				resolveSurfaceAddress: dom.resolveSurfaceAddress,
+				spectral,
+				limits: { maxBounces, rouletteStartBounce: 4 },
+			};
+			const context: ForwardTransportContext = {
+				scene,
+				domain: dom.domain,
+				plan: buildPlan(
+					dom.snapshotKey,
+					source,
+					scene,
+					shading,
+					aperture,
+					[{ replicateId: 'r0', randomizationId: `rand-prism-${laneCount}`, count }],
+					recipe,
+				),
+				source,
+				aperture,
+				shading,
+				coverageRevision: 'cov-1',
+				...recipe,
+			};
+			return Array.from({ length: count }, (_, ordinal) => traceForwardRoot(context, 'r0', ordinal));
+		};
+		const one = run(1);
+		const eight = run(8);
+		let ordered = 0;
+		for (const root of eight) {
+			expect(root.admissionIssues).toEqual([]);
+			const e = root.exclusiveBreakdown;
+			const booked =
+				e.diffuseTerminatedPower +
+				e.absorbedPower +
+				e.escapedPower +
+				e.interceptedPower +
+				e.omittedMassBound +
+				e.rouletteResidual;
+			expect(booked / e.launchPower).toBeCloseTo(1, 12);
+			const landed = root.rawHistory.sink.filter((event) => event.payload?.kind === 'spectral-bundle');
+			if (landed.length < 8) continue;
+			const across = landed.map((event) => ({
+				node: (event.payload as { firstNode: number }).firstNode,
+				across: event.incomingDirection![0],
+			}));
+			across.sort((a, b) => a.node - b.node);
+			// Same prism face in and out: shorter waves turn further, so the order never breaks.
+			const steps = across.slice(1).map((entry, i) => entry.across - across[i]!.across);
+			if (steps.every((step) => step > 0) || steps.every((step) => step < 0)) ordered += 1;
+		}
+		expect(ordered).toBeGreaterThan(50);
+		const moments = (roots: typeof one) => {
+			const rgb = roots.map((root) => {
+				const sum = [0, 0, 0];
+				for (const { payload } of root.rawHistory.sink)
+					if (payload?.kind === 'spectral-bundle')
+						projectSpectralBundle(payload).forEach((value, c) => (sum[c]! += value));
+				return sum;
+			});
+			return [0, 1, 2].map((c) => {
+				const mean = rgb.reduce((sum, v) => sum + v[c]!, 0) / count;
+				const spread = rgb.reduce((sum, v) => sum + (v[c]! - mean) ** 2, 0) / (count - 1);
+				return { mean, error2: spread / count };
+			});
+		};
+		const [single, split] = [moments(one), moments(eight)];
+		for (let c = 0; c < 3; c++) {
+			const [a, b] = [single[c]!, split[c]!];
+			expect(b.mean).toBeGreaterThan(0);
+			expect(Math.abs(a.mean - b.mean)).toBeLessThan(4 * Math.sqrt(a.error2 + b.error2));
+			// The colour noise of one wavelength a path is gone.
+			expect(b.error2).toBeLessThan(a.error2 / 2);
+		}
+		// A root holds what the memory bound was charged for, however short its bounce limit.
+		for (const root of run(8, 2))
+			expect(root.rawHistory.descendants.length).toBeLessThanOrEqual(rootNodeLimit(2));
+	}, 60_000);
 
 	it('A1: the unlit back of a one-sided ceiling stops light, as D1 and G3 require', async () => {
 		const count = 500;

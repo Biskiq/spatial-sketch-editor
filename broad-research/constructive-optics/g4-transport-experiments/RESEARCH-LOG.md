@@ -154,7 +154,7 @@ remove it (.0053 ± .0020 at 3 %). Its cause is open.
 only for G4 joined their neighbours' averages. The two kinds of pixel now average apart, and the ordinary
 light is again the same bit for bit.
 
-## 8. Window daylight was counted twice, and the sky was too coarse · picture pending
+## 8. Window daylight counted twice, sky too coarse · `9b073a498` · run `20261223T195302Z-f6f2d0`
 
 Every picture up to entry 7 is too bright beside the windows. The parts had only been checked one by one;
 adding ordinary and G4 light and comparing with a full path trace showed skylight 1.2 to 1.9 times too
@@ -185,6 +185,40 @@ With few photons its rainbow is a scatter of tinted cells, the likely source of 
 
 **Consequence to know.** Until G4 has published, or where it refuses, matte surfaces show no window daylight.
 The diffuse solve already behaved so.
+
+**The picture** (`pictures/08-daylight-once.png`) is darker, for a physical reason. The same 24 of 28 gates passed.
+The caustic stage took 167 s and the viewing pass 758 s. Left over: coloured squares, single pale squares on
+the walls, a stepped sun patch, faint stripes beside windows. One worker step per milestone still takes 36 to 45 ms
+against the 32 ms limit. Its two likely causes now carry their own labels, and are not measured yet.
+
+The very dark centre floor is no fault: the walnut's tint times its texture reflects about 8 / 4 / 2 %.
+
+## 9. Wavelengths go on apart from dispersive glass · picture pending
+
+A path carries eight wavelengths. At the first dispersive solid it used to keep one and drop seven, so each
+path behind the glass block landed as one saturated colour. Now all eight go on, each with an eighth of the
+power and the same random numbers. Path statistics add up all eight before squaring, so paths stay independent.
+
+Root mean squared error over the mean, sun only, 8 × 1024 paths against 8 × 8192
+(`bench/wsplit.test.ts`, `outputs/wsplit-1.txt`):
+
+| Surface | Colour, one kept | Colour, all kept | Brightness, one kept | Brightness, all kept |
+| --- | --- | --- | --- | --- |
+| Whole floor | 3.02 | .376 | 1.50 | .775 |
+| Centre floor | 5.15 | .829 | 1.41 | 1.51 |
+| Plinth top | .649 | .331 | .293 | .234 |
+
+**Limits of this result.** One realization of each, and the reference itself uses the new method. The times in the
+output are not comparable, because the first run includes the warm-up.
+
+**Memory.** The largest of 131,072 sun paths held 34 nodes. A path may hold 49 at 16 bounces; light beyond is
+booked as omitted. Charging every run for that broke nine tests with tight budgets, so only scenes with
+a dispersive solid pay.
+
+**Test.** A prism: each path's energy balances to rounding, eight wavelengths leave in order, the mean
+agrees with one-wavelength paths, and the squared error is less than half of theirs. Two earlier forms of this test failed through
+their own faults: smoothed normals on a three-sided prism, and an order check along the prism's axis, where
+the direction does not change.
 
 ## Tried and rejected
 
